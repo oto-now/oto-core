@@ -18,12 +18,21 @@ import { purgeVersion } from "../../packages/plateforme/cli/private-connector-pu
 import { pendingMigrations } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
 import { ERP, erpDefinition } from "../helpers/private-connectors"
-import { codeOf, createSqlFixtures, SQL_SKIP_REASON, sqlConfigured, type SqlFixtures, type SqlReferenceOrg } from "../helpers/sql"
+import { codeOf, createSqlFixtures, spyDb, SQL_SKIP_REASON, sqlConfigured, type SqlFixtures, type SqlReferenceOrg } from "../helpers/sql"
 
-/** La résolution des adresses jugées : toutes publiques, les domaines de test ne se résolvant pas. */
+/**
+ * La résolution des adresses jugées : toutes publiques, les domaines de test ne se résolvant pas. `during` : ce qu'un
+ * test fait pendant la résolution d'un contrôle (une purge entre le contrôle et l'écriture d'un retour).
+ */
+const resolution = vi.hoisted(() => ({ during: null as null | (() => Promise<unknown>) }))
 vi.mock("../../packages/plateforme/server/connectors/address-guard", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../packages/plateforme/server/connectors/address-guard")>()),
-  resolutionFault: async () => null,
+  resolutionFault: async () => {
+    const during = resolution.during
+    resolution.during = null
+    await during?.()
+    return null
+  },
 }))
 
 const VERSION = "20261127170000"
@@ -65,15 +74,33 @@ describe.skipIf(!sqlConfigured || pending)(sqlConfigured && !pending ? SUITE : `
   })
 
   afterAll(async () => {
+    // Les lignes de purge au journal de l'équipe plateforme, avant l'organisation.
+    if (o) await fx.admin`delete from platform.admin_journal where org_id = ${o.org.id} and tool = 'private_connector'`
     await fx?.cleanup()
   })
 
-  it("should reserve every write to the platform team, and let members read", async () => {
-    expect(await codeOf(checkPrivateConnector(lea.db, lea.identity, erpDefinition()))).toBe("forbidden")
-    expect(await codeOf(savePrivateConnector(lea.db, lea.identity, erpDefinition()))).toBe("forbidden")
-    expect(await codeOf(removePrivateConnector(lea.db, lea.identity, ERP))).toBe("forbidden")
-    expect(await codeOf(restorePrivateConnector(lea.db, lea.identity, ERP, 1))).toBe("forbidden")
-    expect(await listPrivateConnectors(lea.db, lea.identity)).toEqual([])
+  it("should reserve every write to the platform team, refused before any query, and let members read", async () => {
+    const read = "custom_lu"
+    expect(await savePrivateConnector(staff.db, staff.identity, erpDefinition(read))).toMatchObject({ kind: "saved", view: { version: 1 } })
+    // Le refus part avant toute requête : la RLS seule ne le prouverait pas.
+    const { db, sent } = spyDb(lea.db)
+    expect(await codeOf(checkPrivateConnector(db, lea.identity, erpDefinition()))).toBe("forbidden")
+    expect(await codeOf(savePrivateConnector(db, lea.identity, erpDefinition()))).toBe("forbidden")
+    expect(await codeOf(removePrivateConnector(db, lea.identity, read))).toBe("forbidden")
+    expect(await codeOf(restorePrivateConnector(db, lea.identity, read, 1))).toBe("forbidden")
+    expect(sent).toEqual([])
+    expect(await listPrivateConnectors(lea.db, lea.identity)).toEqual(expect.arrayContaining([expect.objectContaining({ namespace: read, version: 1 })]))
+  })
+
+  it("should take two first saves of a namespace at once: one connector, two versions or one unchanged", async () => {
+    const [a, b] = [erpDefinition("custom_course"), erpDefinition("custom_course")]
+    b.connector.label = "ERP bis"
+    const both = await Promise.all([savePrivateConnector(staff.db, staff.identity, a), savePrivateConnector(staff.db, staff.identity, b)])
+    expect(both.map((outcome) => outcome.kind)).toEqual(["saved", "saved"])
+    expect(both.map((outcome) => (outcome.kind === "refused" ? 0 : outcome.view.version)).sort()).toEqual([1, 2])
+    const same = await Promise.all([0, 1].map(() => savePrivateConnector(staff.db, staff.identity, erpDefinition("custom_course_bis"))))
+    expect(same.map((outcome) => outcome.kind).sort()).toEqual(["saved", "unchanged"])
+    expect((await readPrivateConnector(lea.db, lea.identity, "custom_course_bis")).versions.map((item) => item.version)).toEqual([1])
   })
 
   it("should save versions, refuse a definition with all its problems while the previous one stays served, restore and remove", async () => {
@@ -117,12 +144,14 @@ describe.skipIf(!sqlConfigured || pending)(sqlConfigured && !pending ? SUITE : `
     expect(await codeOf(removePrivateConnector(staff.db, staff.identity, ERP))).toBe("not_found")
     // Retiré, le connecteur garde sa clé ; réenregistré, il revient à la version suivante, sous la même clé.
     expect(await savePrivateConnector(staff.db, staff.identity, erpDefinition())).toMatchObject({ kind: "saved", view: { version: 4, removedAt: null, key: first.view.key } })
-    expect(await listPrivateConnectors(lea.db, lea.identity)).toEqual([expect.objectContaining({ namespace: ERP, version: 4 })])
+    expect((await listPrivateConnectors(lea.db, lea.identity)).filter((view) => view.namespace === ERP)).toEqual([expect.objectContaining({ version: 4 })])
   })
 
   it("should keep a private connector out of reach of another organisation", async () => {
+    const kept = "custom_isole"
+    expect(await savePrivateConnector(staff.db, staff.identity, erpDefinition(kept))).toMatchObject({ kind: "saved" })
     expect(await listPrivateConnectors(outsider.db, outsider.identity)).toEqual([])
-    expect(await codeOf(readPrivateConnector(outsider.db, outsider.identity, ERP))).toBe("not_found")
+    expect(await codeOf(readPrivateConnector(outsider.db, outsider.identity, kept))).toBe("not_found")
   })
 
   it("should let no session of a person write the tables, even a platform team member: the server role only", async () => {
@@ -148,39 +177,75 @@ describe.skipIf(!sqlConfigured || pending)(sqlConfigured && !pending ? SUITE : `
       "server",
     )
     expect(await codeOf(own)).toBe("42501")
+    // Une ligne de version écrite telle quelle, sans dépendre d'un connecteur posé par un autre test : la RLS refuse avant la clé.
     const ownVersion = lea.db.tx(
       (sql) => sql`
         insert into platform.private_connector_versions (private_connector_id, org_id, version, document)
-        select id, org_id, 99, '{}'::jsonb from platform.private_connectors where org_id = ${o.org.id}`,
+        values (gen_random_uuid(), ${o.org.id}, 99, '{}'::jsonb)`,
       "server",
     )
     expect(await codeOf(ownVersion)).toBe("42501")
   })
 
-  it("should purge a version that is not served, by the host's command, journaled, never served again", async () => {
+  it("should purge a version and its copies with the same content, by the host's command, journaled, never served again", async () => {
+    const ns = "custom_purge"
     const purge = (version: number, apply: boolean, by?: string) =>
-      purgeVersion(fx.admin, { slug: o.org.slug, namespace: ERP, version, by, apply }).catch((error: Error) => error.message)
-    // Après le test des versions : 4 est servie, 1 à 3 ne le sont pas.
-    expect(await purge(4, true, samEmail)).toMatch(/^la version 4 de custom_erp est servie : servez-en une autre d'abord/)
-    expect(await purge(9, false)).toBe("custom_erp n'a pas de version 9")
-    expect(await purge(2, false)).toMatchObject({ state: "would", version: 2, bytes: expect.any(Number) })
-    expect(await purge(2, true, o.people.lea.email)).toMatch(/n'est pas un membre de l'équipe plateforme/)
-    expect(await purge(2, true, samEmail)).toMatchObject({ state: "purged", version: 2 })
-    expect(await purge(2, true, samEmail)).toMatchObject({ state: "already" })
+      purgeVersion(fx.admin, { slug: o.org.slug, namespace: ns, version, by, apply }).catch((error: Error) => error.message)
+    const labelled = (label: string) => {
+      const definition = erpDefinition(ns)
+      definition.connector.label = label
+      return definition
+    }
+    // 1 (A), 2 (B), 3 : retour à 1, même contenu que 1 ; 4 (C), servie.
+    await savePrivateConnector(staff.db, staff.identity, labelled("A"))
+    await savePrivateConnector(staff.db, staff.identity, labelled("B"))
+    await restorePrivateConnector(staff.db, staff.identity, ns, 1)
+    expect(await savePrivateConnector(staff.db, staff.identity, labelled("C"))).toMatchObject({ kind: "saved", view: { version: 4 } })
 
-    const read = await readPrivateConnector(lea.db, lea.identity, ERP, 2)
+    expect(await purge(4, true, samEmail)).toMatch(/^la version 4 de custom_purge est servie : servez-en une autre d'abord/)
+    expect(await purge(9, false)).toBe("custom_purge n'a pas de version 9")
+    expect(await purge(1, false)).toMatchObject({ state: "would", version: 1, versions: [1, 3], bytes: expect.any(Number) })
+    expect(await purge(1, true, o.people.lea.email)).toMatch(/n'est pas un membre de l'équipe plateforme/)
+    expect(await purge(1, true, samEmail)).toMatchObject({ state: "purged", version: 1, versions: [1, 3] })
+    expect(await purge(3, true, samEmail)).toMatchObject({ state: "already" })
+
+    const read = await readPrivateConnector(lea.db, lea.identity, ns, 3)
     expect(read.document).toEqual({})
-    expect(read.versions.find((item) => item.version === 2)?.purgedAt).toEqual(expect.any(String))
-    expect(read.versions.filter((item) => item.purgedAt).map((item) => item.version)).toEqual([2])
-    expect(await codeOf(restorePrivateConnector(staff.db, staff.identity, ERP, 2))).toBe("conflict")
-    const lines = await fx.admin<{ op: string; target: string; args: unknown }[]>`
-      select op, target, args from platform.admin_journal where org_id = ${o.org.id} and tool = 'private_connector'`
-    expect(lines).toEqual([{ op: "purge_version", target: `private_connector:${ERP} v2 purged`, args: { namespace: ERP, version: 2 } }])
+    expect(read.versions.filter((item) => item.purgedAt).map((item) => item.version)).toEqual([3, 1])
+    expect(await codeOf(restorePrivateConnector(staff.db, staff.identity, ns, 1))).toBe("conflict")
+    expect(await codeOf(restorePrivateConnector(staff.db, staff.identity, ns, 3))).toBe("conflict")
 
-    // Retiré, le connecteur laisse purger sa dernière version ; un nouvel enregistrement le sert à la suivante.
-    await removePrivateConnector(staff.db, staff.identity, ERP)
-    expect(await purge(4, true, samEmail)).toMatchObject({ state: "purged", version: 4 })
-    expect(await savePrivateConnector(staff.db, staff.identity, erpDefinition())).toMatchObject({ kind: "saved", view: { version: 5, removedAt: null } })
-    await fx.admin`delete from platform.admin_journal where org_id = ${o.org.id} and tool = 'private_connector'`
+    // Une copie servie protège la version qu'elle reprend : 5 reprend 2, la purge de 2 est refusée.
+    expect(await restorePrivateConnector(staff.db, staff.identity, ns, 2)).toMatchObject({ kind: "saved", view: { version: 5 } })
+    expect(await purge(2, true, samEmail)).toMatch(/^la version 5, au même contenu que la version 2, de custom_purge est servie/)
+    // Retiré, le connecteur laisse purger sa dernière version et ses copies ; un nouvel enregistrement le sert à la suivante.
+    await removePrivateConnector(staff.db, staff.identity, ns)
+    expect(await purge(2, true, samEmail)).toMatchObject({ state: "purged", versions: [2, 5] })
+    expect(await savePrivateConnector(staff.db, staff.identity, erpDefinition(ns))).toMatchObject({ kind: "saved", view: { version: 6, removedAt: null } })
+
+    const lines = await fx.admin<{ op: string; target: string; args: unknown }[]>`
+      select op, target, args from platform.admin_journal where org_id = ${o.org.id} and tool = 'private_connector' and target like ${`private_connector:${ns} %`} order by id`
+    expect(lines).toEqual([
+      { op: "purge_version", target: `private_connector:${ns} v1,v3 purged`, args: { namespace: ns, version: 1, versions: [1, 3] } },
+      { op: "purge_version", target: `private_connector:${ns} v2,v5 purged`, args: { namespace: ns, version: 2, versions: [2, 5] } },
+    ])
+  })
+
+  it("should read the source of a return again under lock: a purge between its check and its write refuses it", async () => {
+    const ns = "custom_retour"
+    const second = erpDefinition(ns)
+    second.connector.label = "ERP 2"
+    await savePrivateConnector(staff.db, staff.identity, erpDefinition(ns))
+    expect(await savePrivateConnector(staff.db, staff.identity, second)).toMatchObject({ kind: "saved", view: { version: 2 } })
+    // La purge de 1 passe pendant le contrôle du retour à 1, après sa lecture.
+    resolution.during = () => purgeVersion(fx.admin, { slug: o.org.slug, namespace: ns, version: 1, by: samEmail, apply: true })
+    expect(await codeOf(restorePrivateConnector(staff.db, staff.identity, ns, 1))).toBe("conflict")
+    expect(resolution.during).toBeNull()
+    const read = await readPrivateConnector(lea.db, lea.identity, ns)
+    expect(read).toMatchObject({ version: 2, label: "ERP 2" })
+    expect(read.versions.map((item) => [item.version, item.purgedAt !== null])).toEqual([
+      [2, false],
+      [1, true],
+    ])
   })
 })

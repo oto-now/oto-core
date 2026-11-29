@@ -1,7 +1,7 @@
 # Connecteurs privés
 
 - **Statut** : validé avec JB le 27/11/2026
-- **Dernière révision** : 2026-11-27 (relecture de sécurité)
+- **Dernière révision** : 2026-11-29 (reprise de la relecture)
 
 ## Résumé
 
@@ -70,8 +70,11 @@ connu de l'organisation est une version de son connecteur.
    `https://<logo_domain>/`, que le serveur lit pour le logo) est lisible (`private_connector_address_unreadable`), en
    `https` (`_not_https`), sans identifiants `user:pass@` (`_userinfo`), sans query ni fragment (`_query`), sur le port
    443 (`_port`) ; puis elle passe la garde **par sa résolution** (`resolutionFault`, `address-guard.ts`) : une adresse
-   résolue interne (`_internal`, IPv4 décimale, `169.254.…`, ULA et formes IPv6 qui portent une IPv4 comprises) ou un nom
-   qui ne se résout pas en 5 s (`_unresolved`) sont refusés. Aucune valeur fixe ne ressemble à un secret
+   résolue interne (`_internal`, IPv4 décimale, `169.254.…`, ULA, site-local, IPv6 mappées ou traduites, et NAT64 jugé
+   par ses 32 derniers bits, compris) ou un nom qui ne se résout pas en 5 s (`_unresolved`) sont refusés ; la résolution
+   elle-même lève sur une adresse illisible ou autre que `https`. `logo_domain` est un nom d'hôte nu
+   (`private_connector_logo_domain`), et aucune autre valeur du connecteur ou de son `auth` n'est une adresse absolue
+   (`private_connector_address_not_admitted`), même là où le profil refuse déjà la clé. Aucune valeur fixe ne ressemble à un secret
    (`private_connector_literal_secret`, `literals.ts`) : en-têtes du connecteur, constantes d'en-tête, de query et de
    corps de chaque fonction, sous un nom dont le dernier mot porte un secret (`Authorization`, `X-Erp-Key`, `token`,
    `apiKey`, `password`…) ou en forme de schéma d'authentification (`Bearer …`) ; le message ne cite jamais la valeur.
@@ -81,17 +84,23 @@ connu de l'organisation est une version de son connecteur.
    colle à `base_url`, la pagination lit un curseur ou un numéro dans la réponse, jamais une adresse, et `base_urls`,
    `settings` et le fichier rendu par adresse (`output.file`) sont refusés.
 
-**Service** (`server/private-connectors/service.ts`). `checkPrivateConnector` : le contrôle à blanc, tous les problèmes et
-ce qui est servi sous l'espace, rien d'écrit. `savePrivateConnector` : contrôlée de même ; refusée, rien n'est écrit et la
+**Service** (`server/private-connectors/service.ts`). `checkPrivateConnector` : le contrôle à blanc, réservé lui aussi à
+l'équipe plateforme, tous les problèmes et ce qui est servi sous l'espace, rien d'écrit. `savePrivateConnector` : contrôlée de même ; refusée, rien n'est écrit et la
 version précédente reste servie ; acceptée, une version s'ajoute et devient celle servie (le même document déjà servi ne
 change rien). `restorePrivateConnector` : le document d'une version passée, contrôlé à nouveau (l'instance a pu changer),
-devient une version neuve qui la nomme. `removePrivateConnector` : le connecteur cesse d'être servi, sa clé et ses
-versions restent ; un enregistrement ou un retour sous le même espace le rouvre. Les trois écritures sont réservées à
-l'équipe plateforme (`forbidden` sinon) ; `listPrivateConnectors` et `readPrivateConnector` lisent sous la session de qui
+devient une version neuve qui la nomme ; sa source est relue à l'écriture, sous le verrou du connecteur et non purgée
+(`conflict` sinon). Deux premiers enregistrements simultanés d'un même espace donnent un connecteur et deux versions :
+l'insertion du connecteur est sans effet sur conflit, et le second prend la branche d'une version suivante, sous verrou.
+`removePrivateConnector` : le connecteur cesse d'être servi, sa clé et ses versions restent ; un enregistrement ou un
+retour sous le même espace le rouvre ; sa ligne se lit d'abord sous verrou (`not_found` si absente ou déjà retirée). Les
+trois écritures, leur aperçu et le contrôle à blanc sont réservés à l'équipe plateforme (`forbidden` sinon, avant toute
+requête) ; `listPrivateConnectors` et `readPrivateConnector` lisent sous la session de qui
 appelle.
 
 **Administration** (`mcp/admin/tools/private-connector.ts`). `admin_connector` gagne `private_connectors`,
-`private_connector` (ses versions, et le document servi ou d'une version donnée), `save_private_connector` (la définition
+`private_connector` (ses versions, et le document servi ou d'une version donnée, en JSON compact : entier s'il tient sous
+le plafond de 45 000 caractères, ses données le gardant s'il tient sous le leur ; sinon par parties, le connecteur puis
+chaque fonction, la suite par `next_cursor`, qui nomme la version lue), `save_private_connector` (la définition
 en texte JSON, un schéma d'outil plat n'ayant ni objet ni liste ; son premier temps est le contrôle à blanc),
 `restore_private_connector` et `remove_private_connector`, les trois écritures en deux temps. Chaque appel a sa ligne au
 journal d'administration (auteur, organisation, arguments bornés) ; la cible d'une écriture nomme l'espace et la
@@ -105,8 +114,10 @@ remplacé par son empreinte SHA-256 et sa taille (`adminJournalEntry`), qui suff
 `oto-platform private-connector purge-version --org <slug> --namespace <custom_…> --version <n>`, sous le rôle
 propriétaire : sans `--yes`, elle dit ce qu'elle ferait ; avec `--yes --by <email>` (un membre de l'équipe plateforme),
 elle remplace le document de la version par un tombeau `{}` daté (`purged_at`) et écrit la ligne `cli
-private_connector purge_version` au journal d'administration, en une transaction. La version garde son numéro, sa date et
-sa place ; elle ne peut plus être servie à nouveau (un retour est refusé, `conflict`). La version servie est refusée :
+private_connector purge_version` au journal d'administration, en une transaction. La purge couvre les versions au contenu
+identique (un retour copie le document qu'il reprend ; un enregistrement peut reprendre un document passé) : toutes sont
+purgées ensemble et nommées au compte rendu. La version garde son numéro, sa date et sa place ; elle ne peut plus être
+servie à nouveau (un retour est refusé, `conflict`). Une version servie, ou dont une copie est servie, est refusée :
 l'équipe plateforme en sert d'abord une autre (un retour, ou une définition corrigée), ou retire le connecteur, dont la
 dernière version devient alors purgeable.
 
@@ -167,6 +178,9 @@ exportées, comme l'API de l'hôte : sur un hôte cible, l'équipe plateforme re
 
 ## Historique
 
+- 2026-11-29 : reprise de la relecture : enregistrements simultanés, retrait sous verrou, retour qui relit sa source sous
+  verrou, purge des copies au même contenu, lecture d'une définition par parties, `logo_domain` nu, aucune autre adresse
+  absolue, garde IPv6 étendue (revue de JB et seconde relecture de sécurité, 27-29/11/2026).
 - 2026-11-27 : relecture de sécurité : adresses jugées par oto lui-même (identifiants, query, port, `logo_domain`),
   valeurs fixes secrètes refusées, définition réduite à son empreinte au journal, purge d'une version par la commande de
   l'hôte, clé étrangère de la version servie.

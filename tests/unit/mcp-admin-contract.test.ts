@@ -77,7 +77,7 @@ const PROPERTIES: Record<string, string[]> = {
   ],
   admin_team: ["ctx", "op", "org", "team", "name", "email", "confirm"],
   admin_node: ["ctx", "op", "org", "path", "new_path", "owner", "subject", "level", "confirm"],
-  admin_connector: ["ctx", "op", "org", "connector", "account", "owner", "mode", "subject", "level", "address", "namespace", "version", "definition", "confirm"],
+  admin_connector: ["ctx", "op", "org", "connector", "account", "owner", "mode", "subject", "level", "address", "namespace", "version", "definition", "cursor", "confirm"],
   admin_journal: ["ctx", "op", "org", "code", "team", "email", "errors", "days", "cursor"],
   admin_feedback: ["ctx", "op", "org", "ticket", "state", "type", "resolution", "days", "cursor"],
   admin_cell: ["ctx", "op"],
@@ -164,7 +164,7 @@ describe("the eight admin tools (AC4)", () => {
 describe("admin server (AC5)", () => {
   it("should announce oto-platform-admin with the tools capability only and the one-sentence instructions", async () => {
     const { client } = await connectAdminMcp(simulatedAdmin().deps)
-    expect(client.getServerVersion()).toEqual({ name: "oto-platform-admin", title: "Platform admin", version: "1.0.0" })
+    expect(client.getServerVersion()).toEqual({ name: "oto-platform-admin", title: "Platform admin", version: "1.1.0" })
     expect(client.getServerCapabilities()).toEqual({ tools: {} })
     expect(client.getInstructions()).toBe(
       "Platform admin: call admin_context first in every conversation, because every other admin_ tool requires the ctx code it returns, and pass org = the organisation slug on every call.",

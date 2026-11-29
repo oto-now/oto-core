@@ -148,6 +148,7 @@ export const ADMIN_INPUTS = {
       .string()
       .optional()
       .describe("Private connector definition, as JSON text: a Custom API connector.yaml, {connector, functions}, name and namespace custom_… (save_private_connector)"),
+    cursor: z.string().optional().describe("next_cursor returned by the previous page of a definition (private_connector)"),
     confirm: confirm("deactivate, disable_account, refresh_host_api, save_private_connector, restore_private_connector, remove_private_connector"),
   }),
   admin_journal: z.object({

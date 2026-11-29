@@ -29,7 +29,7 @@ export type AdminToolKey = (typeof ADMIN_TOOL_KEYS)[number]
  * version` la sert (E08-S06). Ici, avec la déclaration des outils, pour que `tools/cell.ts` la lise sans
  * importer `server.ts`, qui importe les tables d'opérations.
  */
-export const ADMIN_SERVER_VERSION = "1.0.0"
+export const ADMIN_SERVER_VERSION = "1.1.0"
 
 /** Première phrase des sept outils autres qu'`admin_context` : le prérequis, en consigne impérative (H25). */
 const ADMIN_PREREQUISITE = "Requires the ctx code from admin_context; call it first."

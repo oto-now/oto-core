@@ -13,8 +13,14 @@ import { Readable } from "node:stream"
 import { PlatformError } from "../errors"
 import type { Fetch } from "./http"
 
-/** Plages jamais jointes depuis une adresse saisie : privées, bouclage, lien-local (métadonnées), réservées, et les formes IPv6 qui portent une IPv4 (compatible ::/96, 6to4, Teredo). */
+/**
+ * Plages jamais jointes depuis une adresse saisie : privées, bouclage, lien-local (métadonnées), réservées, site-local
+ * (`fec0::/10`), et les formes IPv6 qui portent une IPv4 (compatible `::/96`, mappée `::ffff:0:0/96`, traduite SIIT
+ * `::ffff:0:0:0/96`, 6to4, Teredo). Seul le préfixe NAT64 `64:ff9b::/96` se juge par l'IPv4 qu'il porte. Deux listes :
+ * une liste qui porte `::ffff:0:0/96` juge toute IPv4 comme mappée (`BlockList`), donc interne.
+ */
 const INTERNAL = new BlockList()
+const INTERNAL_V6 = new BlockList()
 for (const [network, prefix] of [
   ["0.0.0.0", 8],
   ["10.0.0.0", 8],
@@ -36,6 +42,8 @@ for (const [network, prefix] of [
 for (const [network, prefix] of [
   ["::", 96],
   ["::1", 128],
+  ["::ffff:0:0", 96],
+  ["::ffff:0:0:0", 96],
   ["64:ff9b:1::", 48],
   ["100::", 64],
   ["2001::", 32],
@@ -43,18 +51,30 @@ for (const [network, prefix] of [
   ["2002::", 16],
   ["fc00::", 7],
   ["fe80::", 10],
+  ["fec0::", 10],
   ["ff00::", 8],
 ] as const) {
-  INTERNAL.addSubnet(network, prefix, "ipv6")
+  INTERNAL_V6.addSubnet(network, prefix, "ipv6")
 }
 
-/** L'IPv4 que porte une IPv6 (`::ffff:10.0.0.1`, `64:ff9b::a00:1`), contrôlée comme une IPv4. */
-function embeddedIpv4(address: string): string | null {
-  const dotted = /^(?:::ffff:|64:ff9b::)(\d+\.\d+\.\d+\.\d+)$/i.exec(address)
-  if (dotted) return dotted[1]
-  const hex = /^(?:::ffff:|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(address)
-  if (!hex) return null
-  const [high, low] = [parseInt(hex[1], 16), parseInt(hex[2], 16)]
+/** Les huit groupes de 16 bits d'une IPv6 valide (`isIP`), quelle que soit son écriture (`::`, IPv4 finale). */
+function ipv6Groups(address: string): number[] {
+  const dotted = /(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(address)
+  const text = dotted
+    ? `${address.slice(0, dotted.index)}${((Number(dotted[1]) << 8) | Number(dotted[2])).toString(16)}:${((Number(dotted[3]) << 8) | Number(dotted[4])).toString(16)}`
+    : address
+  const [head, tail] = text.split("::")
+  const left = head ? head.split(":") : []
+  const right = tail === undefined ? [] : tail ? tail.split(":") : []
+  const zeros = tail === undefined ? [] : Array.from({ length: 8 - left.length - right.length }, () => "0")
+  return [...left, ...zeros, ...right].map((group) => parseInt(group, 16))
+}
+
+/** L'IPv4 que porte une adresse du préfixe NAT64 `64:ff9b::/96` (ses 32 derniers bits), quelle que soit son écriture. */
+function nat64Ipv4(address: string): string | null {
+  const groups = ipv6Groups(address)
+  if (groups[0] !== 0x64 || groups[1] !== 0xff9b || groups.slice(2, 6).some((group) => group !== 0)) return null
+  const [high, low] = [groups[6], groups[7]]
   return [high >> 8, high & 255, low >> 8, low & 255].join(".")
 }
 
@@ -62,9 +82,10 @@ function embeddedIpv4(address: string): string | null {
 export function isPublicAddress(address: string): boolean {
   const family = isIP(address)
   if (family === 0) return false
-  const v4 = family === 6 ? embeddedIpv4(address) : address
-  if (v4 !== null) return !INTERNAL.check(v4, "ipv4")
-  return !INTERNAL.check(address, "ipv6")
+  if (family === 4) return !INTERNAL.check(address, "ipv4")
+  if (INTERNAL_V6.check(address, "ipv6")) return false
+  const v4 = nat64Ipv4(address)
+  return v4 === null || !INTERNAL.check(v4, "ipv4")
 }
 
 type Lookup = typeof dnsLookup

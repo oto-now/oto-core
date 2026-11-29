@@ -612,7 +612,7 @@ registerConnectors([messagerie.connector], {
   l'équipe plateforme restent, anonymisées. Relancez la même commande après un échec.
 - **Purge d'une version de connecteur privé** (un secret écrit par erreur dans une définition) : `pnpm exec oto-platform
   private-connector purge-version --org <slug> --namespace <custom_…> --version <n>` dit ce qui serait purgé ;
-  `--yes --by <email>` remplace son document par un tombeau vide et l'écrit au journal de l'équipe plateforme. La version
+  `--yes --by <email>` remplace son document, et celui de ses copies au même contenu, par un tombeau vide et l'écrit au journal de l'équipe plateforme. La version
   servie est refusée : en servir une autre d'abord, ou retirer le connecteur.
 
 - **Clé** : `PLATFORM_VAULT_KEY`, 32 octets en base64 (`openssl rand -base64 32`), dans l'environnement serveur de

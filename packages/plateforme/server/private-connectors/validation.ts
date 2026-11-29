@@ -42,9 +42,32 @@ function addressesOf(connector: Record<string, unknown>): [string, string][] {
     ["connector.auth.token_url", auth.token_url],
     ["connector.auth.authorize_url", auth.authorize_url],
     ["connector.auth.identity.url", identity.url],
-    ["connector.logo_domain", typeof connector.logo_domain === "string" ? `https://${connector.logo_domain}/` : undefined],
+    ["connector.logo_domain", typeof connector.logo_domain === "string" && LOGO_DOMAIN.test(connector.logo_domain) ? `https://${connector.logo_domain}/` : undefined],
   ]
   return found.filter((entry): entry is [string, string] => typeof entry[1] === "string")
+}
+
+/** Un nom d'hôte nu : deux étiquettes ou plus en minuscules, la dernière en lettres ; ni schéma, ni port, ni chemin. */
+const LOGO_DOMAIN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/
+
+/**
+ * Les places contrôlées comme adresses (`addressesOf`), et `logo_domain`, jugé comme nom d'hôte (`LOGO_DOMAIN`) : aucune
+ * autre valeur du connecteur n'est une adresse.
+ */
+const ADDRESS_PLACES = new Set(["connector.base_url", "connector.auth.token_url", "connector.auth.authorize_url", "connector.auth.identity.url", "connector.logo_domain"])
+
+/** Une valeur entière en forme d'adresse absolue (`https://…`, `ftp://…`, `//…`), sans espace : pas une phrase qui en cite une. */
+const ABSOLUTE_ADDRESS = /^(?:[a-z][a-z0-9+.-]*:)?\/\/\S*$/i
+
+/**
+ * Les places du bloc `connector` (son `auth` compris) dont la valeur est une adresse absolue hors des adresses
+ * contrôlées : défense en profondeur, même là où le profil refuse déjà la clé.
+ */
+function strayAddresses(value: unknown, at: string): string[] {
+  if (typeof value === "string") return !ADDRESS_PLACES.has(at) && ABSOLUTE_ADDRESS.test(value.trim()) ? [at] : []
+  if (Array.isArray(value)) return value.flatMap((item, i) => strayAddresses(item, `${at}.${i}`))
+  if (isJsonObject(value)) return Object.entries(value).flatMap(([key, item]) => strayAddresses(item, `${at}.${key}`))
+  return []
 }
 
 /** Ce qu'une adresse fixe d'une définition refuse avant toute résolution : son code et son message, ou `null`. */
@@ -68,6 +91,9 @@ const LITERAL_SECRET = "a fixed value under a name or in a form that carries a s
 function declarationProblems(document: unknown): PrivateConnectorProblem[] {
   let definition: ConnectorDefinition
   try {
+    // La lib rend sa propre forme de la définition (son type `Connector`, sans dépendance vers oto-core) : la même
+    // structure que `ConnectorDefinition`, mais TypeScript ne relie pas deux types de paquets différents, d'où le
+    // passage par `unknown` ; `declarationProblem` contrôle ensuite ce qui compte.
     definition = toDefinition(document) as unknown as ConnectorDefinition
   } catch (error) {
     if (error instanceof NotGenerated) return [problem("private_connector_not_generated", "functions", error.message)]
@@ -97,6 +123,12 @@ async function otoProblems(document: unknown, reserved: ReadonlySet<string>, nam
   const kind = isJsonObject(connector.auth) ? connector.auth.kind : undefined
   if (typeof kind === "string" && !PRIVATE_AUTH_KINDS.includes(kind) && !named.has("connector.auth.kind")) {
     out.push(problem("private_connector_auth_not_supported", "connector.auth.kind", `${kind} is not available to a private connector yet (${PRIVATE_AUTH_KINDS.join(", ")})`))
+  }
+  if (typeof connector.logo_domain === "string" && !LOGO_DOMAIN.test(connector.logo_domain)) {
+    out.push(problem("private_connector_logo_domain", "connector.logo_domain", "the logo domain is a bare host name in lowercase (example.com): no scheme, port, path or user"))
+  }
+  for (const path of strayAddresses(connector, "connector")) {
+    out.push(problem("private_connector_address_not_admitted", path, "an absolute address is admitted only in base_url, auth.token_url, auth.authorize_url and auth.identity.url"))
   }
   const judged: [string, string][] = []
   for (const [path, url] of addressesOf(connector)) {

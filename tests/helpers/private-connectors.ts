@@ -5,12 +5,13 @@
 /** L'espace servi de l'ERP fictif. */
 export const ERP = "custom_erp"
 
-export function erpDefinition() {
+/** La définition de l'ERP fictif ; `namespace` : la même sous un autre espace, pour un test qui pose son propre état. */
+export function erpDefinition(namespace: string = ERP) {
   return {
     connector: {
-      name: ERP,
+      name: namespace,
       label: "ERP",
-      namespace: ERP,
+      namespace,
       version: "1.0.0",
       api_version: "v1",
       base_url: "https://erp.exemple.test/api",

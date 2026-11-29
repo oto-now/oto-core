@@ -95,6 +95,26 @@ describe("privateConnectorProblems", () => {
     ])
   })
 
+  it("should take as logo domain a bare host name only", async () => {
+    const at = async (domain: string) =>
+      (await codesOf({ ...erpDefinition(), connector: { ...erpDefinition().connector, logo_domain: domain } })).filter((code) => code.startsWith("private_connector_"))
+    expect(await at("erp.exemple.test")).toEqual([])
+    for (const domain of ["erp.exemple.test/logo", "erp.exemple.test:8443", "localhost", "Erp.exemple.test"]) {
+      expect(await at(domain)).toEqual(["private_connector_logo_domain connector.logo_domain"])
+    }
+  })
+
+  it("should refuse an absolute address anywhere else in the connector and its auth, and keep a sentence that cites one", async () => {
+    const definition = erpDefinition()
+    Object.assign(definition.connector, { headers: { "X-Callback": "https://hooks.exemple.test/in" }, description: "The ERP, documented at https://docs.exemple.test." })
+    Object.assign(definition.connector.auth, { revocation_url: "https://id.exemple.test/revoke", userinfo: "//id.exemple.test/me" })
+    expect((await codesOf(definition)).filter((code) => code.startsWith("private_connector_address"))).toEqual([
+      "private_connector_address_not_admitted connector.auth.revocation_url",
+      "private_connector_address_not_admitted connector.auth.userinfo",
+      "private_connector_address_not_admitted connector.headers.X-Callback",
+    ])
+  })
+
   it("should refuse a fixed value that looks like a secret, header, query or body, and keep an argument or an account field", async () => {
     const definition = erpDefinition()
     Object.assign(definition.connector, { headers: { "X-Client-Token": "abc123", Accept: "application/json", "X-Trace": "Bearer abc" } })

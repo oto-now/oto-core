@@ -510,7 +510,7 @@ describe.skipIf(!sqlConfigured)(portable("admin observation on a real database")
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://cell-secret.example")
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-value-123")
       vi.stubEnv("NEXT_PUBLIC_SITE_URL", "")
-      expect((await call("admin_cell", { op: "version" })).text).toBe(`Package @otomata_tech/oto_platform ${packageVersion}; admin connector 1.0.0.`)
+      expect((await call("admin_cell", { op: "version" })).text).toBe(`Package @otomata_tech/oto_platform ${packageVersion}; admin connector 1.1.0.`)
       // Le vrai `cellStatus` lit l'historique réel, que le test remplace par celui de la base simulée, sa table fictive
       // (HN-E01S10-t10b-10) : une migration de l'hôte et une sans nom, que le compte des migrations du paquet écarte.
       const actual = await vi.importActual<typeof import("../../packages/plateforme/server/cell")>("../../packages/plateforme/server/cell")

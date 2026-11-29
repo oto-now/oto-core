@@ -2,9 +2,13 @@
 // les lister, en lire un et ses versions, en enregistrer un (son premier temps est le contrôle à blanc), revenir à une
 // version, le retirer ; les trois écritures en deux temps. Chaque écriture se lit au journal d'administration, sa cible
 // nommant l'espace et la version. Aucun droit ne se décide ici : le service réserve l'écriture à l'équipe plateforme.
+// Une définition va jusqu'à 256 Ko : `private_connector` la sert en JSON compact, entière si elle tient sous le plafond
+// de 45 000 caractères, sinon par parties (le connecteur, puis chaque fonction), la suite par `next_cursor`.
 import * as z from "zod/v4"
 import { orgSlugSchema } from "../../../schemas"
 import { PlatformError } from "../../../server/errors"
+import { fittedPage, type PagePiece } from "../../../server/journal-model"
+import { isJsonObject } from "../../../server/json"
 import {
   checkPrivateConnector,
   PRIVATE_CONNECTOR_FORBIDDEN,
@@ -12,11 +16,14 @@ import {
   readPrivateConnector,
   removePrivateConnector,
   requireNotPurged,
+  requirePlatformTeam,
   restorePrivateConnector,
   savePrivateConnector,
+  type PrivateConnectorDetail,
   type PrivateConnectorOutcome,
   type PrivateConnectorView,
 } from "../../../server/private-connectors/service"
+import { MAX_DATA_CHARS, MAX_RESULT_CHARS } from "../../../server/tool-output"
 import type { PrivateConnectorProblem } from "../../../server/private-connectors/validation"
 import { listLines, nothingWas, targetOf, type AdminOutput, type OpCall, type OpTable } from "../ops"
 
@@ -50,20 +57,81 @@ async function list(call: OpCall): Promise<AdminOutput> {
   return { text, data: { private_connectors: views.map(summaryOf) }, target: "private_connectors", nextActions: AFTER_WRITE }
 }
 
+/** La suite d'une définition servie par parties : sa version, puis la partie d'où reprendre (0 : le connecteur). */
+const CURSOR = /^v([1-9]\d{0,8}):([1-9]\d{0,3})$/
+
+/** La version et la partie d'un curseur ; un curseur mal formé ou d'une autre version est refusé. */
+function cursorOf(cursor: string, version: number | undefined): { version: number; part: number } {
+  const match = CURSOR.exec(cursor)
+  if (!match) throw new PlatformError("invalid_arguments", "cursor is not a next_cursor of private_connector: call again without it.")
+  const at = { version: Number(match[1]), part: Number(match[2]) }
+  if (version !== undefined && version !== at.version) {
+    throw new PlatformError("invalid_arguments", `cursor continues version ${at.version}, not ${version}: pass the cursor alone.`)
+  }
+  return at
+}
+
+/** Ce qui tient dans une page, texte et données comptés ensemble (H26). */
+const fitsPage = (text: string, data: Record<string, unknown>) =>
+  JSON.stringify(data).length <= MAX_DATA_CHARS && JSON.stringify({ ...data, text, next_actions: [] }).length <= MAX_RESULT_CHARS
+
+/** Au plus, une partie servie sur une page : de quoi laisser la tête et la suite. */
+const MAX_PART_CHARS = MAX_RESULT_CHARS - 5_000
+
+/** Les parties d'une définition, en JSON compact : le connecteur, puis chaque fonction. */
+function partsOf(document: Record<string, unknown>): PagePiece[] {
+  const functions = Array.isArray(document.functions) ? document.functions : []
+  const parts: [string, string | null, unknown][] = [
+    ["connector", null, document.connector],
+    ...functions.map((fn, i): [string, string | null, unknown] => [`functions[${i}]`, isJsonObject(fn) && typeof fn.name === "string" ? fn.name : null, fn]),
+  ]
+  return parts.map(([part, name, value]) => {
+    const json = JSON.stringify(value) ?? "null"
+    // Une partie plus grande qu'une page ne se coupe pas en silence : sa taille est dite, sans son contenu.
+    const line = json.length > MAX_PART_CHARS ? `${part}: ${json.length} characters, more than one page holds; not shown` : `${part}: ${json}`
+    return { lines: [line], data: { part, ...(name ? { name } : {}) } }
+  })
+}
+
 async function read(call: OpCall): Promise<AdminOutput> {
   const identity = targetOf(call)
   const namespace = String(call.input.namespace)
-  const version = typeof call.input.version === "number" ? call.input.version : undefined
-  const detail = await readPrivateConnector(call.deps.db, identity, namespace, version)
+  const asked = typeof call.input.version === "number" ? call.input.version : undefined
+  const at = typeof call.input.cursor === "string" ? cursorOf(call.input.cursor, asked) : null
+  const version = at?.version ?? asked
+  const detail: PrivateConnectorDetail = await readPrivateConnector(call.deps.db, identity, namespace, version)
   const shown = version ?? detail.version
-  const lines = [
+  const target = `private_connector:${namespace}`
+  const { document, ...summary } = detail
+  const head = [
     viewLine(detail),
     "Versions:",
     ...listLines(detail.versions, (item) => `- ${item.version}, saved ${item.savedAt}${item.restoredFrom ? `, back to version ${item.restoredFrom}` : ""}${item.purgedAt ? `, purged on ${item.purgedAt}` : ""}`),
-    `Definition of version ${shown}:`,
-    JSON.stringify(detail.document, null, 2),
   ]
-  return { text: lines.join("\n"), data: { private_connector: detail }, target: `private_connector:${namespace}`, nextActions: [] }
+  if (!at) {
+    // Entière si elle tient ; ses données gardent le document s'il y tient aussi.
+    const text = [...head, `Definition of version ${shown} (compact JSON):`, JSON.stringify(document)].join("\n")
+    const whole = { private_connector: detail }
+    if (fitsPage(text, whole)) return { text, data: whole, target, nextActions: [] }
+    const bare = { private_connector: summary }
+    if (fitsPage(text, bare)) return { text, data: bare, target, nextActions: [] }
+  }
+  const parts = partsOf(document)
+  const from = at?.part ?? 0
+  if (from >= parts.length) throw new PlatformError("invalid_arguments", "cursor is past the end of the definition: call again without it.")
+  const page = fittedPage(
+    {
+      head: from === 0 ? [...head, `Definition of version ${shown}, in ${parts.length} parts (the connector, then each function), compact JSON:`] : [`Definition of version ${shown} of ${namespace}, from part ${from + 1} of ${parts.length}:`],
+      tail: [],
+      data: { private_connector: summary },
+      items: "parts",
+      nextActions: [],
+      cursorFor: (count) => (from + count < parts.length ? `v${shown}:${from + count}` : null),
+      continueLine: (cursor) => `next_cursor: ${cursor} (call private_connector again with cursor to read the next parts)`,
+    },
+    parts.slice(from),
+  )
+  return { text: page.text, data: page.data, target, nextActions: [] }
 }
 
 /** Le texte d'une écriture faite, refusée, ou sans effet. */
@@ -106,6 +174,7 @@ async function restore(call: OpCall): Promise<AdminOutput> {
   const namespace = String(call.input.namespace)
   const version = Number(call.input.version)
   if (call.input.confirm !== true) {
+    requirePlatformTeam(identity)
     const detail = await readPrivateConnector(db, identity, namespace, version)
     requireNotPurged(detail, version)
     const head = `About to serve again version ${version} of ${namespace} as a new version (served: version ${detail.version}${detail.removedAt ? ", removed" : ""}); it is checked again first.`
@@ -119,7 +188,9 @@ async function remove(call: OpCall): Promise<AdminOutput> {
   const identity = targetOf(call)
   const namespace = String(call.input.namespace)
   if (call.input.confirm !== true) {
+    requirePlatformTeam(identity)
     const detail = await readPrivateConnector(db, identity, namespace)
+    if (detail.removedAt) throw new PlatformError("not_found", `No private connector ${namespace} served in this organisation.`)
     const head = `About to stop serving ${namespace} (version ${detail.version}) in ${identity.org.slug}; its versions are kept, and saving it again serves it back.`
     return { text: [head, nothingWas("changed")].join("\n"), data: { namespace }, target: `private_connector:${namespace}`, nextActions: [] }
   }
@@ -155,12 +226,17 @@ export const PRIVATE_CONNECTOR_OPS: OpTable = {
     run: list,
   },
   private_connector: {
-    schema: z.object({ org: orgSlugSchema, namespace, version: version.optional() }),
+    schema: z.object({ org: orgSlugSchema, namespace, version: version.optional(), cursor: z.string().max(40).optional() }),
     org: "target",
     twoStep: false,
-    summary: "Shows one private connector: its versions and the definition served (or of the version given).",
+    summary:
+      "Shows one private connector: its versions and the definition served (or of the version given), as compact JSON; a definition longer than a page comes in parts (the connector, then each function), the next ones by next_cursor.",
     example: { org: "acme", namespace: "custom_erp" },
-    refusals: ["not_found: No private connector <namespace> in this organisation.", "not_found: <namespace> has no version <version>."],
+    refusals: [
+      "not_found: No private connector <namespace> in this organisation.",
+      "not_found: <namespace> has no version <version>.",
+      "invalid_arguments: cursor is not a next_cursor of private_connector: call again without it.",
+    ],
     run: read,
   },
   save_private_connector: {

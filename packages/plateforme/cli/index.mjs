@@ -125,7 +125,8 @@ const USAGE = `Usage : oto-platform migrations <sync|check> [options]
 
   private-connector purge-version [--db-url <url>] --org <slug> --namespace <custom_…> --version <n> [--yes --by <email>]
     Efface le document d'une version d'un connecteur privé (un secret écrit par erreur dans sa définition) :
-    il devient un tombeau vide, daté ; la version garde son numéro et sa place, et ne peut plus être servie.
+    il devient un tombeau vide, daté, comme celui des versions au même contenu ; la version garde son numéro et
+    sa place, et ne peut plus être servie.
     La version servie est refusée : servir une autre version d'abord, ou retirer le connecteur. Sans --yes,
     dit ce qui serait purgé et n'écrit rien ; avec --yes, purge et l'écrit au journal de l'équipe
     plateforme au nom de --by. Déjà purgée : le dit, ne change rien.

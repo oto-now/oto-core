@@ -4,7 +4,9 @@
  * définition, que tous les membres de l'organisation lisent, sort ainsi de son historique. Le document devient un
  * tombeau vide, daté (`purged_at`) ; la version garde son numéro, sa date et sa place dans l'historique, et ne peut plus
  * être servie à nouveau. La version servie est refusée : en servir une autre d'abord (un retour, un enregistrement
- * corrigé) ou retirer le connecteur. Sans `--yes`, la commande dit ce qu'elle ferait et n'écrit rien ; avec `--yes`, au
+ * corrigé) ou retirer le connecteur. La purge couvre les versions au contenu identique (un retour copie le document
+ * d'une version, un réenregistrement peut le reprendre) : toutes sont purgées ensemble, et si l'une d'elles est servie,
+ * la purge est refusée. Sans `--yes`, la commande dit ce qu'elle ferait et n'écrit rien ; avec `--yes`, au
  * nom d'un membre de l'équipe plateforme (`--by`), elle purge et l'écrit au journal de l'équipe plateforme, en une
  * transaction. Relancée sur une version déjà purgée, elle le dit et ne change rien. Le journal ne garde jamais la
  * définition elle-même (son empreinte seulement) : il n'y a rien à y effacer. Rien du mot de passe de l'URL n'est
@@ -24,11 +26,12 @@ const PURGE = { method: 'cli', tool: 'private_connector', op: 'purge_version' }
 export class PurgeRefusal extends Error {}
 
 /**
- * La purge, en une transaction : le connecteur verrouillé, la version contrôlée (connue, pas déjà purgée, pas celle
- * servie), puis, avec `apply`, le tombeau et la ligne du journal.
+ * La purge, en une transaction : le connecteur verrouillé, la version contrôlée (connue, pas déjà purgée), ses copies
+ * (les versions non purgées au document identique) relevées, aucune d'elles servie ; puis, avec `apply`, le tombeau de
+ * chacune et la ligne du journal.
  * @param {import('postgres').Sql} sql
  * @param {{ slug: string, namespace: string, version: number, by?: string, apply: boolean }} request
- * @returns {Promise<{ state: 'purged' | 'would' | 'already', slug: string, namespace: string, version: number, bytes: number }>}
+ * @returns {Promise<{ state: 'purged' | 'would' | 'already', slug: string, namespace: string, version: number, versions: number[], bytes: number }>}
  */
 export async function purgeVersion(sql, { slug, namespace, version, by, apply }) {
   const started = Date.now()
@@ -43,19 +46,28 @@ export async function purgeVersion(sql, { slug, namespace, version, by, apply })
          for update of c`
     if (!found) throw new PurgeRefusal(`aucun connecteur privé ${namespace} dans l'organisation ${slug}`)
     if (!found.known) throw new PurgeRefusal(`${namespace} n'a pas de version ${version}`)
-    const report = { slug, namespace, version, bytes: found.bytes }
-    if (found.purged) return { state: 'already', ...report }
-    if (found.served === version && !found.removed) {
+    if (found.purged) return { state: 'already', slug, namespace, version, versions: [version], bytes: found.bytes }
+    // La version et ses copies : les versions non purgées du connecteur au document identique.
+    const copies = await tx`
+      select v.version from platform.private_connector_versions v
+       where v.private_connector_id = ${found.id} and v.purged_at is null
+         and v.document = (select s.document from platform.private_connector_versions s where s.private_connector_id = ${found.id} and s.version = ${version})
+       order by v.version`
+    const versions = copies.map((row) => row.version)
+    const report = { slug, namespace, version, versions, bytes: found.bytes }
+    if (versions.includes(found.served) && !found.removed) {
+      const which = found.served === version ? `la version ${version}` : `la version ${found.served}, au même contenu que la version ${version},`
       throw new PurgeRefusal(
-        `la version ${version} de ${namespace} est servie : servez-en une autre d'abord (admin_connector restore_private_connector, ou save_private_connector corrigé), ou retirez le connecteur (remove_private_connector), puis relancez`,
+        `${which} de ${namespace} est servie : servez-en une autre d'abord (admin_connector restore_private_connector, ou save_private_connector corrigé), ou retirez le connecteur (remove_private_connector), puis relancez`,
       )
     }
     if (!apply) return { state: 'would', ...report }
     const staff = await staffOf(tx, by ?? '')
-    await tx`
+    const purged = await tx`
       update platform.private_connector_versions set document = '{}'::jsonb, purged_at = now()
-       where private_connector_id = ${found.id} and version = ${version}`
-    const line = { user_id: staff, ...PURGE, org_id: found.org_id, target: `private_connector:${namespace} v${version} purged`, args: tx.json({ namespace, version }), duration_ms: Date.now() - started }
+       where private_connector_id = ${found.id} and version in ${tx(versions)} and purged_at is null returning version`
+    if (purged.length !== versions.length) throw new PurgeRefusal(`${namespace} a changé pendant la purge : relancez`)
+    const line = { user_id: staff, ...PURGE, org_id: found.org_id, target: `private_connector:${namespace} v${versions.join(',v')} purged`, args: tx.json({ namespace, version, versions }), duration_ms: Date.now() - started }
     await tx`insert into platform.admin_journal ${tx(line)}`
     return { state: 'purged', ...report }
   })
@@ -63,7 +75,8 @@ export async function purgeVersion(sql, { slug, namespace, version, by, apply })
 
 /** Le compte rendu d'une purge, en une ligne. */
 export function purgeLine(report) {
-  const what = `version ${report.version} de ${report.namespace} (${report.slug})`
+  const copies = report.versions.filter((version) => version !== report.version)
+  const what = `version ${report.version} de ${report.namespace} (${report.slug})${copies.length ? `, et ses copies au même contenu : version${copies.length > 1 ? 's' : ''} ${copies.join(', ')}` : ''}`
   if (report.state === 'already') return `private-connector purge-version : ${what} déjà purgée, rien n'est changé.`
   if (report.state === 'would') return `private-connector purge-version : ${what}, ${report.bytes} octet(s) de définition : rien n'est purgé sans --yes.`
   return `private-connector purge-version : ${what} purgée (${report.bytes} octet(s) remplacés par un tombeau), au journal de l'équipe plateforme.`

@@ -857,6 +857,45 @@ describe.skipIf(!sqlConfigured)(portable("admin MCP on a real database"), { time
         ["private_connector", `private_connector:${ERP}`, false],
       ])
     })
+
+    it("should serve a definition longer than a page in parts, compact JSON, the next ones by next_cursor, the document out of the data", async () => {
+      const mine = await ownSeed()
+      const { session, code } = await opened(mine.admin)
+      const org = mine.admin.orgs.acme.slug
+      const call = (args: Record<string, unknown>) => session.call("admin_connector", { ctx: code, org, ...args })
+      const big = erpDefinition()
+      const [search] = big.functions
+      // 90 lectures de 900 caractères de description : bien plus qu'une page de 45 000 caractères.
+      big.functions = Array.from({ length: 90 }, (_, i) => ({ ...search, name: `search_${i}`, description: `Products, part ${i}. ${"x".repeat(880)}` }))
+      expect((await call({ op: "save_private_connector", definition: JSON.stringify(big), confirm: true })).text).toBe(`Saved: ${ERP} of ${org} is served at version 1.`)
+
+      const parts: string[] = []
+      let page = await call({ op: "private_connector", namespace: ERP })
+      expect(page.text).toContain("Definition of version 1, in 91 parts (the connector, then each function), compact JSON:")
+      expect(page.structured?.private_connector).not.toHaveProperty("document")
+      for (let turn = 0; turn < 10; turn++) {
+        expect(JSON.stringify(page.structured ?? {}).length + page.text.length).toBeLessThan(45_000 * 2)
+        parts.push(...page.text.split("\n").filter((line) => /^(connector|functions\[\d+\]): /.test(line)))
+        const cursor = page.structured?.next_cursor
+        if (!cursor) break
+        expect(page.text.split("\n").at(-1)).toMatch(/^next_cursor: v1:\d+ /)
+        page = await call({ op: "private_connector", namespace: ERP, cursor })
+      }
+      expect(parts.length).toBe(91)
+      expect(JSON.parse(parts[0].slice("connector: ".length))).toEqual(big.connector)
+      expect(parts.slice(1).map((line, i) => JSON.parse(line.slice(`functions[${i}]: `.length)))).toEqual(big.functions)
+      expect((await call({ op: "private_connector", namespace: ERP, cursor: "v2:1" })).text).toMatch(/has no version 2/)
+      expect((await call({ op: "private_connector", namespace: ERP, cursor: "page 2" })).text).toMatch(/cursor is not a next_cursor of private_connector/)
+
+      // Une définition qui tient : entière, en JSON compact, et son document dans les données.
+      const small = await call({ op: "remove_private_connector", namespace: ERP, confirm: true })
+      expect(small.text).toBe(`${ERP} of ${org} is no longer served; its versions are kept.`)
+      expect((await call({ op: "save_private_connector", definition: JSON.stringify(erpDefinition()), confirm: true })).text).toBe(`Saved: ${ERP} of ${org} is served at version 2.`)
+      const whole = await call({ op: "private_connector", namespace: ERP })
+      // Le document revient de la base (jsonb), ses clés dans l'ordre de la base : comparé en valeur.
+      expect(JSON.parse(whole.text.split("\n").at(-1) ?? "")).toEqual(erpDefinition())
+      expect(whole.structured?.private_connector).toMatchObject({ document: erpDefinition() })
+    })
   })
 
   describe("long lists (AC23)", () => {
