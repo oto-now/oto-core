@@ -13,7 +13,7 @@ import { Readable } from "node:stream"
 import { PlatformError } from "../errors"
 import type { Fetch } from "./http"
 
-/** Plages jamais jointes depuis une adresse saisie : privées, bouclage, lien-local (métadonnées), réservées. */
+/** Plages jamais jointes depuis une adresse saisie : privées, bouclage, lien-local (métadonnées), réservées, et les formes IPv6 qui portent une IPv4 (compatible ::/96, 6to4, Teredo). */
 const INTERNAL = new BlockList()
 for (const [network, prefix] of [
   ["0.0.0.0", 8],
@@ -34,11 +34,13 @@ for (const [network, prefix] of [
   INTERNAL.addSubnet(network, prefix, "ipv4")
 }
 for (const [network, prefix] of [
-  ["::", 128],
+  ["::", 96],
   ["::1", 128],
   ["64:ff9b:1::", 48],
   ["100::", 64],
+  ["2001::", 32],
   ["2001:db8::", 32],
+  ["2002::", 16],
   ["fc00::", 7],
   ["fe80::", 10],
   ["ff00::", 8],
@@ -95,8 +97,12 @@ export type ResolutionFault = "internal" | "unresolved"
  * adresse IP interne, un nom dont l'une des adresses résolues est interne, ou un nom qui ne se résout pas (en 5 s) ;
  * `null` : toutes publiques. Le même jugement que le transport gardé à chaque connexion (`isPublicAddress`), qui reste
  * la garde : une résolution qui change ensuite est refusée à l'appel. `resolve` : la résolution, remplacée par les tests.
+ * Une adresse illisible ou autre que `https` lève : elle ne se juge pas, quel que soit l'appelant.
  */
 export async function resolutionFault(url: string, resolve: Lookup = dnsLookup): Promise<ResolutionFault | null> {
+  if (!URL.canParse(url) || new URL(url).protocol !== "https:") {
+    throw new Error("[platform] connectors: only a readable https address is judged by its resolution")
+  }
   const host = new URL(url).hostname.replace(/^\[|\]$/g, "")
   if (isIP(host)) return isPublicAddress(host) ? null : "internal"
   const addresses = await new Promise<LookupAddress[] | null>((settle) => {

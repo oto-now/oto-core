@@ -2,14 +2,18 @@
 // contrôles, dont tous les problèmes se rendent d'un coup. 1. Le profil Custom API de la lib (`validate`), qui borne
 // aussi la définition à 100 fonctions et 256 Ko. 2. Sa projection (`toDefinition`), puis le contrôle de déclaration
 // d'oto-core sur elle seule (`declarationProblem`). 3. Ce qu'oto exige en plus : l'espace servi est le nom, il n'est pas
-// déjà servi par l'instance, l'authentification est de la V1, et chaque adresse passe la garde par sa résolution. Sans
-// ce module, une définition s'enregistrerait sans que rien ne dise qu'elle se déclarerait ni où elle enverrait.
+// déjà servi par l'instance, l'authentification est de la V1, chaque adresse est une adresse `https` fixe, sans
+// identifiants, query ni autre port que 443, qui passe la garde par sa résolution, et aucune valeur fixe ne ressemble à
+// un secret (la définition est lue par tous les membres). Oto juge les adresses et les secrets lui-même, sans s'en
+// remettre au profil. Sans ce module, une définition s'enregistrerait sans que rien ne dise qu'elle se déclarerait, où
+// elle enverrait, ni ce qu'elle montre.
 import { NotGenerated, toDefinition, validate, type Problem } from "@otomata_tech/connectors/custom-api"
 import { resolutionFault, type ResolutionFault } from "../connectors/address-guard"
 import { declarationProblem } from "../connectors/declaration-check"
 import type { ConnectorDefinition } from "../connectors/definition"
 import { schemaCompiler } from "../host-api/document"
 import { isJsonObject } from "../json"
+import { literalSecretPlaces } from "./literals"
 
 /** Un problème d'une définition : son code (`custom_api_*` du profil, `private_connector_*` d'oto), sa place, son message. */
 export type PrivateConnectorProblem = { code: string; path: string; message: string; rule?: string }
@@ -24,7 +28,12 @@ const RESOLUTION_MESSAGES: Record<ResolutionFault, string> = {
 
 const problem = (code: string, path: string, message: string): PrivateConnectorProblem => ({ code, path, message })
 
-/** Les adresses fixes d'une définition, avec leur place : l'API, le jeton, l'autorisation et l'identité. */
+/**
+ * Les adresses fixes d'une définition, avec leur place : l'API, le jeton, l'autorisation, l'identité, et le domaine du
+ * logo, que le serveur lit (`https://<domaine>/favicon.ico`). Le profil n'en admet pas d'autre : le chemin d'une
+ * fonction est relatif (`/…`, sans query), la pagination lit un curseur ou un numéro dans la réponse, jamais une
+ * adresse, et ni `base_urls`, ni `settings`, ni le fichier rendu (`output.file`) n'y sont admis.
+ */
 function addressesOf(connector: Record<string, unknown>): [string, string][] {
   const auth = isJsonObject(connector.auth) ? connector.auth : {}
   const identity = isJsonObject(auth.identity) ? auth.identity : {}
@@ -33,18 +42,27 @@ function addressesOf(connector: Record<string, unknown>): [string, string][] {
     ["connector.auth.token_url", auth.token_url],
     ["connector.auth.authorize_url", auth.authorize_url],
     ["connector.auth.identity.url", identity.url],
+    ["connector.logo_domain", typeof connector.logo_domain === "string" ? `https://${connector.logo_domain}/` : undefined],
   ]
   return found.filter((entry): entry is [string, string] => typeof entry[1] === "string")
 }
 
-/** Une adresse que la résolution doit juger : `https` et lisible ; le profil nomme déjà les autres. */
-function resolvable(url: string): boolean {
+/** Ce qu'une adresse fixe d'une définition refuse avant toute résolution : son code et son message, ou `null`. */
+function staticFault(raw: string): [string, string] | null {
+  let url: URL
   try {
-    return new URL(url).protocol === "https:"
+    url = new URL(raw)
   } catch {
-    return false
+    return ["private_connector_address_unreadable", "the address is not a valid absolute address"]
   }
+  if (url.protocol !== "https:") return ["private_connector_address_not_https", "the address must start with https://"]
+  if (url.username || url.password) return ["private_connector_address_userinfo", "the address carries a user or a password (user:pass@): the definition is read by every member, a secret lives in the account"]
+  if (url.search || url.hash || /[?#]/.test(raw)) return ["private_connector_address_query", "the address carries a query or a fragment: the definition is read by every member, a key goes in the account, a parameter in a function"]
+  if (url.port !== "" && url.port !== "443") return ["private_connector_address_port", "the address must use the port 443"]
+  return null
 }
+
+const LITERAL_SECRET = "a fixed value under a name or in a form that carries a secret: the definition is read by every member; declare a credential field (secret: true) or an argument instead"
 
 /** 2. La projection de la définition, puis le contrôle de déclaration d'oto-core sur elle seule. */
 function declarationProblems(document: unknown): PrivateConnectorProblem[] {
@@ -60,7 +78,11 @@ function declarationProblems(document: unknown): PrivateConnectorProblem[] {
   return found ? [problem("private_connector_declaration", "", found)] : []
 }
 
-/** 3. Ce qu'oto exige en plus du profil, sur ce qui se lit de la définition, même refusée par ailleurs. */
+/**
+ * 3. Ce qu'oto exige en plus du profil, sur ce qui se lit de la définition, même refusée par ailleurs. Adresses et
+ * secrets se jugent toujours, même là où le profil a déjà nommé un problème ; une adresse ne se résout qu'une fois
+ * passés ses contrôles fixes.
+ */
 async function otoProblems(document: unknown, reserved: ReadonlySet<string>, named: ReadonlySet<string>): Promise<PrivateConnectorProblem[]> {
   if (!isJsonObject(document) || !isJsonObject(document.connector)) return []
   const { connector } = document
@@ -76,12 +98,18 @@ async function otoProblems(document: unknown, reserved: ReadonlySet<string>, nam
   if (typeof kind === "string" && !PRIVATE_AUTH_KINDS.includes(kind) && !named.has("connector.auth.kind")) {
     out.push(problem("private_connector_auth_not_supported", "connector.auth.kind", `${kind} is not available to a private connector yet (${PRIVATE_AUTH_KINDS.join(", ")})`))
   }
-  const judged = addressesOf(connector).filter(([path, url]) => !named.has(path) && resolvable(url))
+  const judged: [string, string][] = []
+  for (const [path, url] of addressesOf(connector)) {
+    const fault = staticFault(url)
+    if (fault) out.push(problem(fault[0], path, fault[1]))
+    else judged.push([path, url])
+  }
   const faults = await Promise.all(judged.map(([, url]) => resolutionFault(url)))
   judged.forEach(([path], i) => {
     const fault = faults[i]
     if (fault) out.push(problem(`private_connector_address_${fault}`, path, RESOLUTION_MESSAGES[fault]))
   })
+  for (const path of literalSecretPlaces(document)) out.push(problem("private_connector_literal_secret", path, LITERAL_SECRET))
   return out
 }
 

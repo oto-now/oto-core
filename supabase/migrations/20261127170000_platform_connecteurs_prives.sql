@@ -7,7 +7,10 @@
 --   historique, et un nouvel enregistrement sous le même espace le rouvre).
 -- - `private_connector_versions` : chaque version enregistrée, en ajout seul (ni modification ni suppression sous une
 --   session) : le document validé, la version dont elle est le retour (`restored_from`, nul pour un enregistrement), sa
---   date. Le document servi est celui de la version de `private_connectors.version`.
+--   date. Le document servi est celui de la version de `private_connectors.version`, qui existe toujours (clé
+--   contrôlée en fin de transaction). Seule la purge (`oto-platform private-connector purge-version`, sous le rôle
+--   propriétaire, journalisée) remplace le document d'une version non servie par un tombeau `{}` daté (`purged_at`) :
+--   un secret écrit par erreur dans une définition s'efface de son historique.
 -- Lecture : les membres de l'organisation (la définition ne porte aucun secret). Écriture : sous le rôle du serveur
 -- seulement (`platform_server`), une fois que le service a décidé (l'équipe plateforme, sur une organisation qu'elle
 -- atteint : `member_orgs()` et `is_staff()`). Aucune colonne de personne : l'auteur de chaque version est au journal
@@ -50,13 +53,15 @@ CREATE TABLE platform.private_connector_versions (
     version integer NOT NULL,
     document jsonb NOT NULL,
     restored_from integer,
+    purged_at timestamp with time zone,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT private_connector_versions_version_check CHECK ((version >= 1)),
     CONSTRAINT private_connector_versions_document_check CHECK ((jsonb_typeof(document) = 'object'::text)),
-    CONSTRAINT private_connector_versions_restored_from_check CHECK (((restored_from IS NULL) OR ((restored_from >= 1) AND (restored_from < version))))
+    CONSTRAINT private_connector_versions_restored_from_check CHECK (((restored_from IS NULL) OR ((restored_from >= 1) AND (restored_from < version)))),
+    CONSTRAINT private_connector_versions_purged_check CHECK (((purged_at IS NULL) OR (document = '{}'::jsonb)))
 );
 
-COMMENT ON TABLE platform.private_connector_versions IS 'Versions d''un connecteur privé, en ajout seul : document validé, version reprise par un retour, date. Lues par les membres, écrites sous le rôle du serveur.';
+COMMENT ON TABLE platform.private_connector_versions IS 'Versions d''un connecteur privé, en ajout seul : document validé (un tombeau vide une fois purgé), version reprise par un retour, purge, date. Lues par les membres, écrites sous le rôle du serveur.';
 
 ALTER TABLE ONLY platform.private_connector_versions
     ADD CONSTRAINT private_connector_versions_pkey PRIMARY KEY (private_connector_id, version);
@@ -68,6 +73,10 @@ ALTER TABLE ONLY platform.private_connector_versions
     ADD CONSTRAINT private_connector_versions_org_id_fkey FOREIGN KEY (org_id) REFERENCES platform.orgs(id) ON DELETE CASCADE;
 
 CREATE INDEX idx_private_connector_versions_org_id ON platform.private_connector_versions USING btree (org_id);
+
+-- La version servie existe : contrôlée en fin de transaction, un connecteur neuf s'écrivant avant sa version 1.
+ALTER TABLE ONLY platform.private_connectors
+    ADD CONSTRAINT private_connectors_version_fkey FOREIGN KEY (id, version) REFERENCES platform.private_connector_versions(private_connector_id, version) DEFERRABLE INITIALLY DEFERRED;
 
 ALTER TABLE platform.private_connectors ENABLE ROW LEVEL SECURITY;
 ALTER TABLE platform.private_connector_versions ENABLE ROW LEVEL SECURITY;

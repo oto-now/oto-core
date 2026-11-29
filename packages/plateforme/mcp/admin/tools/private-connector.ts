@@ -11,6 +11,7 @@ import {
   listPrivateConnectors,
   readPrivateConnector,
   removePrivateConnector,
+  requireNotPurged,
   restorePrivateConnector,
   savePrivateConnector,
   type PrivateConnectorOutcome,
@@ -58,7 +59,7 @@ async function read(call: OpCall): Promise<AdminOutput> {
   const lines = [
     viewLine(detail),
     "Versions:",
-    ...listLines(detail.versions, (item) => `- ${item.version}, saved ${item.savedAt}${item.restoredFrom ? `, back to version ${item.restoredFrom}` : ""}`),
+    ...listLines(detail.versions, (item) => `- ${item.version}, saved ${item.savedAt}${item.restoredFrom ? `, back to version ${item.restoredFrom}` : ""}${item.purgedAt ? `, purged on ${item.purgedAt}` : ""}`),
     `Definition of version ${shown}:`,
     JSON.stringify(detail.document, null, 2),
   ]
@@ -106,6 +107,7 @@ async function restore(call: OpCall): Promise<AdminOutput> {
   const version = Number(call.input.version)
   if (call.input.confirm !== true) {
     const detail = await readPrivateConnector(db, identity, namespace, version)
+    requireNotPurged(detail, version)
     const head = `About to serve again version ${version} of ${namespace} as a new version (served: version ${detail.version}${detail.removedAt ? ", removed" : ""}); it is checked again first.`
     return { text: [head, nothingWas("changed")].join("\n"), data: { namespace, version }, target: `private_connector:${namespace}`, nextActions: [] }
   }
@@ -177,7 +179,12 @@ export const PRIVATE_CONNECTOR_OPS: OpTable = {
     twoStep: true,
     summary: "Serves a past version of a private connector again, checked again first, as a new version.",
     example: { org: "acme", namespace: "custom_erp", version: 2 },
-    refusals: [FORBIDDEN_REFUSAL, "not_found: No private connector <namespace> in this organisation.", "not_found: <namespace> has no version <version>."],
+    refusals: [
+      FORBIDDEN_REFUSAL,
+      "not_found: No private connector <namespace> in this organisation.",
+      "not_found: <namespace> has no version <version>.",
+      "conflict: Version <version> of <namespace> was purged: it cannot be served again.",
+    ],
     run: restore,
   },
   remove_private_connector: {

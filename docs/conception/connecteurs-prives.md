@@ -1,7 +1,7 @@
 # Connecteurs privés
 
 - **Statut** : validé avec JB le 27/11/2026
-- **Dernière révision** : 2026-11-27
+- **Dernière révision** : 2026-11-27 (relecture de sécurité)
 
 ## Résumé
 
@@ -43,8 +43,10 @@ hex>`, unique dans l'instance), sa version servie (`version`, montée par oto à
 (`removed_at`). `platform.private_connector_versions` : chaque version enregistrée, en ajout seul, avec le document validé,
 la version qu'un retour reprend (`restored_from`) et sa date ; une clé composée la garde dans l'organisation de son
 connecteur. Le document servi est celui de la version de `private_connectors.version` : il n'est écrit qu'une fois.
-Lecture : les membres de l'organisation. Écriture : le rôle du serveur seul (`platform_server`), une fois que le service
-a décidé, pour l'équipe plateforme sur une organisation qu'elle atteint ; aucune suppression sous une session.
+La version servie existe toujours : une clé étrangère de `private_connectors (id, version)` vers les versions, contrôlée
+en fin de transaction. Lecture : les membres de l'organisation. Écriture : le rôle du serveur seul (`platform_server`),
+une fois que le service a décidé, pour l'équipe plateforme sur une organisation qu'elle atteint ; aucune suppression ni
+modification d'une version sous une session. Seule la purge (§ Purge) réécrit le document d'une version.
 
 **Espace servi et clé.** L'espace servi est le nom de la définition (`connector.name`) : oto sert les fonctions sous lui
 (`custom_erp.search_produits`, `custom_erp_act.create_commande`), et `connector.namespace` doit lui être égal. Deux
@@ -61,10 +63,23 @@ connu de l'organisation est une version de son connecteur.
 3. ce qu'oto exige en plus, sur ce qui se lit de la définition, sauf une place que le profil a déjà nommée : l'espace
    est le nom (`private_connector_namespace_mismatch`) ; il n'est pas déjà servi par l'instance, seul ou en `_act`
    (`private_connector_namespace_taken`, les espaces réservés de `reservedNamespaces`) ; l'authentification est de la V1
-   (`private_connector_auth_not_supported` : `none`, `api_key`, `bearer`, `basic`, `oauth2_client_credentials`) ;
-   chaque adresse (`base_url`, `token_url`, `authorize_url`, l'adresse d'identité) passe la garde **par sa résolution**
-   (`resolutionFault`, `address-guard.ts`) : une adresse résolue interne (`private_connector_address_internal`) ou un
-   nom qui ne se résout pas en 5 s (`private_connector_address_unresolved`) sont refusés.
+   (`private_connector_auth_not_supported` : `none`, `api_key`, `bearer`, `basic`, `oauth2_client_credentials`).
+
+   Adresses et secrets, qu'oto juge **lui-même**, sans s'en remettre au profil, même là où le profil a déjà nommé un
+   problème. Chaque adresse fixe (`base_url`, `token_url`, `authorize_url`, l'adresse d'identité, et
+   `https://<logo_domain>/`, que le serveur lit pour le logo) est lisible (`private_connector_address_unreadable`), en
+   `https` (`_not_https`), sans identifiants `user:pass@` (`_userinfo`), sans query ni fragment (`_query`), sur le port
+   443 (`_port`) ; puis elle passe la garde **par sa résolution** (`resolutionFault`, `address-guard.ts`) : une adresse
+   résolue interne (`_internal`, IPv4 décimale, `169.254.…`, ULA et formes IPv6 qui portent une IPv4 comprises) ou un nom
+   qui ne se résout pas en 5 s (`_unresolved`) sont refusés. Aucune valeur fixe ne ressemble à un secret
+   (`private_connector_literal_secret`, `literals.ts`) : en-têtes du connecteur, constantes d'en-tête, de query et de
+   corps de chaque fonction, sous un nom dont le dernier mot porte un secret (`Authorization`, `X-Erp-Key`, `token`,
+   `apiKey`, `password`…) ou en forme de schéma d'authentification (`Bearer …`) ; le message ne cite jamais la valeur.
+   Une valeur qui vient d'un argument ou d'un champ du compte reste permise : la définition n'en porte que le nom.
+
+   Le profil n'admet pas d'autre adresse : le chemin d'une fonction est relatif (`/…`, sans query ni fragment) et se
+   colle à `base_url`, la pagination lit un curseur ou un numéro dans la réponse, jamais une adresse, et `base_urls`,
+   `settings` et le fichier rendu par adresse (`output.file`) sont refusés.
 
 **Service** (`server/private-connectors/service.ts`). `checkPrivateConnector` : le contrôle à blanc, tous les problèmes et
 ce qui est servi sous l'espace, rien d'écrit. `savePrivateConnector` : contrôlée de même ; refusée, rien n'est écrit et la
@@ -81,6 +96,19 @@ en texte JSON, un schéma d'outil plat n'ayant ni objet ni liste ; son premier t
 `restore_private_connector` et `remove_private_connector`, les trois écritures en deux temps. Chaque appel a sa ligne au
 journal d'administration (auteur, organisation, arguments bornés) ; la cible d'une écriture nomme l'espace et la
 version servie après elle (`private_connector:custom_erp v3`).
+
+**Journal.** Le journal d'administration ne garde jamais une définition : l'argument `definition` d'un appel y est
+remplacé par son empreinte SHA-256 et sa taille (`adminJournalEntry`), qui suffisent à dire quelle version un appel a
+écrite. Une purge n'a donc rien à y effacer.
+
+**Purge.** Un secret écrit par erreur dans une définition se retire de l'historique par la commande de l'hôte
+`oto-platform private-connector purge-version --org <slug> --namespace <custom_…> --version <n>`, sous le rôle
+propriétaire : sans `--yes`, elle dit ce qu'elle ferait ; avec `--yes --by <email>` (un membre de l'équipe plateforme),
+elle remplace le document de la version par un tombeau `{}` daté (`purged_at`) et écrit la ligne `cli
+private_connector purge_version` au journal d'administration, en une transaction. La version garde son numéro, sa date et
+sa place ; elle ne peut plus être servie à nouveau (un retour est refusé, `conflict`). La version servie est refusée :
+l'équipe plateforme en sert d'abord une autre (un retour, ou une définition corrigée), ou retire le connecteur, dont la
+dernière version devient alors purgeable.
 
 **Suppression et transfert.** Les deux tables partent avec l'organisation (`oto-platform org delete`) et ne sont jamais
 exportées, comme l'API de l'hôte : sur un hôte cible, l'équipe plateforme relit la définition et la réenregistre.
@@ -105,11 +133,18 @@ exportées, comme l'API de l'hôte : sur un hôte cible, l'équipe plateforme re
   déjà l'auteur de chaque version.
 - **Un retrait qui supprime** : écarté ; l'historique en ajout seul garde les versions, et la clé reste celle de
   l'espace.
+- **Purge** (relecture de sécurité, 27/11/2026) : une commande de l'hôte sous le rôle propriétaire, journalisée, qui
+  remplace le document par un tombeau ; la version servie est refusée plutôt que purgée en place, qui laisserait servi
+  un connecteur sans définition. Écartés : une opération du MCP admin, qui ouvrirait la réécriture d'une version au rôle
+  du serveur, et la suppression de la ligne, qui trouerait l'historique.
+- **Journal par empreinte** (relecture de sécurité, 27/11/2026) : la définition n'est jamais copiée au journal
+  d'administration ; écarté, la purger aussi du journal, qui réécrirait une table de traces.
 
 ## Sécurité et confidentialité
 
-- Aucun secret dans une définition : le profil refuse tout en-tête qui authentifie ou route la requête ; les champs du
-  coffre sont nommés, jamais remplis. Elle est donc lisible par les membres de l'organisation.
+- Aucun secret dans une définition, qui est lisible par les membres de l'organisation : le profil refuse tout en-tête
+  qui authentifie ou route la requête, oto refuse en plus identifiants et query dans une adresse et toute valeur fixe qui
+  ressemble à un secret ; les champs du coffre sont nommés, jamais remplis. Un secret passé malgré tout se purge (§ Purge).
 - Une adresse se juge à l'écriture par sa résolution, sur toutes les adresses rendues. Ce contrôle ne remplace pas la
   garde de chaque requête : une résolution qui change ensuite est refusée à l'appel, par le transport gardé.
 - Aucune écriture sous la session d'une personne, membre de l'équipe plateforme comprise : le rôle du serveur seul, et la
@@ -122,6 +157,8 @@ exportées, comme l'API de l'hôte : sur un hôte cible, l'équipe plateforme re
   compte ne s'y ouvre, `platform.connectors` ne le connaît pas) ; la garde de sortie sur ses requêtes et l'origine d'un
   secret gardée sur son compte ; les fonctions natives de rédaction derrière `call` ; l'écran.
 - L'espace d'un connecteur privé n'est pas confronté à ceux de l'API de l'hôte de l'organisation.
+- Le jugement à l'écriture ne remplace pas la garde à l'appel : à l'étape de l'exposition, toute requête d'un connecteur
+  privé, jeton (`token_url`) et pages suivantes compris, passera par le transport gardé.
 
 ## Questions ouvertes
 
@@ -130,6 +167,9 @@ exportées, comme l'API de l'hôte : sur un hôte cible, l'équipe plateforme re
 
 ## Historique
 
+- 2026-11-27 : relecture de sécurité : adresses jugées par oto lui-même (identifiants, query, port, `logo_domain`),
+  valeurs fixes secrètes refusées, définition réduite à son empreinte au journal, purge d'une version par la commande de
+  l'hôte, clé étrangère de la version servie.
 - 2026-11-27 : première version ; qui écrit (l'équipe plateforme), clé interne et espace par organisation, sans
   `oauth2_user` ni exception de sortie, définition en lecture à l'écran, versions en ajout seul avec retour — décidé par
   JB (source : décisions sur la proposition de conception du chantier, 27/11/2026).

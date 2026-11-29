@@ -39,6 +39,7 @@ describe("privateConnectorProblems", () => {
       expect.stringMatching(/^custom_api_schema_invalid /),
       "private_connector_namespace_mismatch connector.namespace",
       "private_connector_auth_not_supported connector.auth.kind",
+      "private_connector_address_not_https connector.base_url",
     ])
   })
 
@@ -60,6 +61,63 @@ describe("privateConnectorProblems", () => {
     expect(await privateConnectorProblems(definition, new Set())).toEqual([
       { code: "private_connector_declaration", path: "", message: `${ERP}: label must be 1 to 80 characters.` },
     ])
+  })
+
+  it("should refuse by itself, whatever the profile says, an address that is not a fixed https address on port 443", async () => {
+    const at = async (base: string) => (await codesOf({ ...erpDefinition(), connector: { ...erpDefinition().connector, base_url: base } })).filter((code) => code.startsWith("private_connector_address"))
+    expect(await at("http://erp.exemple.test/api")).toEqual(["private_connector_address_not_https connector.base_url"])
+    // L'adresse à identifiants se compose à l'exécution, sans sa forme en littéral, que `check-public` refuse.
+    const withUser = new URL("https://erp.exemple.test/api")
+    withUser.username = "user"
+    withUser.password = "pass"
+    expect(await at(withUser.toString())).toEqual(["private_connector_address_userinfo connector.base_url"])
+    expect(await at("https://erp.exemple.test/api?api_key=abc")).toEqual(["private_connector_address_query connector.base_url"])
+    expect(await at("https://erp.exemple.test/api#x")).toEqual(["private_connector_address_query connector.base_url"])
+    expect(await at("https://erp.exemple.test:8443/api")).toEqual(["private_connector_address_port connector.base_url"])
+    expect(await at("https://erp.exemple.test:443/api")).toEqual([])
+    expect(await at("not an address")).toEqual(["private_connector_address_unreadable connector.base_url"])
+  })
+
+  it("should judge the token and logo addresses as the API's", async () => {
+    const definition = erpDefinition()
+    Object.assign(definition.connector, {
+      auth: { kind: "oauth2_client_credentials", token_url: "https://id.exemple.test/token?secret=1", client_id: "client_id", client_secret: "client_secret" },
+      credential: [
+        { name: "client_id", label: "Client id", secret: false },
+        { name: "client_secret", label: "Client secret", secret: true },
+      ],
+      logo_domain: "intranet.exemple.test",
+    })
+    dns.fault.set("intranet.exemple.test", "internal")
+    expect((await codesOf(definition)).filter((code) => code.startsWith("private_connector_"))).toEqual([
+      "private_connector_address_query connector.auth.token_url",
+      "private_connector_address_internal connector.logo_domain",
+    ])
+  })
+
+  it("should refuse a fixed value that looks like a secret, header, query or body, and keep an argument or an account field", async () => {
+    const definition = erpDefinition()
+    Object.assign(definition.connector, { headers: { "X-Client-Token": "abc123", Accept: "application/json", "X-Trace": "Bearer abc" } })
+    Object.assign(definition.functions[0].call, { constants: { query: { apiKey: "abc", format: "json", page_token: 1 }, headers: { "X-Erp-Version": "2" } } })
+    Object.assign(definition.functions[1].call, { constants: { body: { meta: { password: "hunter2", source: "oto" } } } })
+    expect((await codesOf(definition)).filter((code) => code.startsWith("private_connector_"))).toEqual([
+      "private_connector_literal_secret connector.headers.X-Client-Token",
+      "private_connector_literal_secret connector.headers.X-Trace",
+      "private_connector_literal_secret functions.0.call.constants.query.apiKey",
+      "private_connector_literal_secret functions.0.call.constants.query.page_token",
+      "private_connector_literal_secret functions.1.call.constants.body.meta.password",
+    ])
+    // Une clé en en-tête par le compte (`auth`), un argument en query : permis, la définition n'en porte que le nom.
+    const argument = erpDefinition()
+    Object.assign(argument.functions[0].call, { query: { q: "q", token: "q" } })
+    expect((await codesOf(argument)).filter((code) => code.startsWith("private_connector_literal"))).toEqual([])
+  })
+
+  it("should never quote the value of a fixed secret in its problem", async () => {
+    const definition = erpDefinition()
+    Object.assign(definition.connector, { headers: { "X-Client-Token": "s3cr3t-value" } })
+    const problems = await privateConnectorProblems(definition, new Set())
+    expect(JSON.stringify(problems)).not.toContain("s3cr3t-value")
   })
 
   it("should bound a definition to 100 functions", async () => {
@@ -86,6 +144,18 @@ describe("resolutionFault", () => {
     expect(await real("https://erp.exemple.test/api", resolving([]))).toBe("unresolved")
     expect(await real("https://127.0.0.1/api")).toBe("internal")
     expect(await real("https://[::1]/api")).toBe("internal")
+    // Une IPv4 décimale, que `URL` ramène à sa forme pointée ; les métadonnées en clair ; une ULA ; les formes IPv6 qui portent une IPv4.
+    expect(await real("https://2130706433/api")).toBe("internal")
+    expect(await real("https://169.254.169.254/latest")).toBe("internal")
+    expect(await real("https://[fd00:ec2::254]/api")).toBe("internal")
+    expect(await real("https://[fc00::1]/api")).toBe("internal")
+    expect(await real("https://[::a00:1]/api")).toBe("internal")
+    expect(await real("https://[2002:a00:1::1]/api")).toBe("internal")
+    expect(await real("https://[2001:0:4136:e378::1]/api")).toBe("internal")
+    expect(await real("https://[2606:4700:4700::1111]/api")).toBeNull()
+    // Une adresse illisible ou autre que `https` ne se juge pas : elle lève, quel que soit l'appelant.
+    await expect(real("http://erp.exemple.test/api", resolving(["93.184.216.34"]))).rejects.toThrow(/only a readable https address/)
+    await expect(real("not an address", resolving(["93.184.216.34"]))).rejects.toThrow(/only a readable https address/)
     expect(resolutionFault).not.toBe(real)
   })
 })

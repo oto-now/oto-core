@@ -13,6 +13,7 @@
 // organisation et sa cible ; le même texte dans les deux canaux, les données en champs ; une page qui tient sous le
 // plafond de 45 000 caractères et dont la suite reprend après le dernier élément servi. La graine porte pour eux
 // l'arbre d'acme, `mail` actif, un compte, une conversation et un ticket.
+import { createHash } from "node:crypto"
 import * as z from "zod/v4"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { day } from "../../packages/plateforme/mcp/admin/ops"
@@ -813,8 +814,9 @@ describe.skipIf(!sqlConfigured)(portable("admin MCP on a real database"), { time
       const refused = await call({ op: "save_private_connector", definition: JSON.stringify(broken) })
       expect(refused.text).toBe(
         [
-          "The definition is refused (1 problem); nothing was saved. Fix them all, then call again.",
+          "The definition is refused (2 problems); nothing was saved. Fix them all, then call again.",
           "- custom_api_base_url_not_https at connector.base_url: the address must start with https://",
+          "- private_connector_address_not_https at connector.base_url: the address must start with https://",
         ].join("\n"),
       )
       const first = await call({ op: "save_private_connector", definition: JSON.stringify(erpDefinition()) })
@@ -838,6 +840,12 @@ describe.skipIf(!sqlConfigured)(portable("admin MCP on a real database"), { time
       const lines = await mine.seed.admin<{ op: string; target: string | null; is_error: boolean }[]>`
         select op, target, is_error from platform.admin_journal
          where user_id = ${mine.admin.persons.sam.id} and id > ${mark} and tool = 'admin_connector' order by id`
+      // La définition n'est jamais copiée au journal : son empreinte et sa taille seulement (une purge n'a rien à y effacer).
+      const text = JSON.stringify(erpDefinition())
+      const [saved] = await mine.seed.admin<{ args: Record<string, unknown> }[]>`
+        select args from platform.admin_journal
+         where user_id = ${mine.admin.persons.sam.id} and id > ${mark} and op = 'save_private_connector' and target like 'private_connector:%' order by id`
+      expect(saved.args.definition).toEqual({ sha256: createHash("sha256").update(text).digest("hex"), bytes: Buffer.byteLength(text) })
       expect(lines.map((line) => [line.op, line.target, line.is_error])).toEqual([
         ["save_private_connector", "private_connector", false],
         ["save_private_connector", "private_connector", false],

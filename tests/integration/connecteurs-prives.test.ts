@@ -14,6 +14,7 @@ import {
   restorePrivateConnector,
   savePrivateConnector,
 } from "../../packages/plateforme/server/private-connectors/service"
+import { purgeVersion } from "../../packages/plateforme/cli/private-connector-purge.mjs"
 import { pendingMigrations } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
 import { ERP, erpDefinition } from "../helpers/private-connectors"
@@ -40,6 +41,7 @@ describe.skipIf(!sqlConfigured || pending)(sqlConfigured && !pending ? SUITE : `
   let staff: Session
   let lea: Session
   let outsider: Session
+  let samEmail: string
 
   beforeAll(async () => {
     fx = createSqlFixtures()
@@ -47,6 +49,7 @@ describe.skipIf(!sqlConfigured || pending)(sqlConfigured && !pending ? SUITE : `
     other = await fx.buildReferenceOrg()
     const sam = await fx.createUser({ fullName: "Sam Staff" })
     await fx.makeStaff(sam.id)
+    samEmail = sam.email
     await fx.grantPlatformAccess(o.org.id, sam.id, null)
     const session = async (person: { id: string; email: string }, org: SqlReferenceOrg): Promise<Session> => {
       const db = fx.as(person)
@@ -84,7 +87,14 @@ describe.skipIf(!sqlConfigured || pending)(sqlConfigured && !pending ? SUITE : `
     broken.connector.base_url = "http://erp.exemple.test/api"
     broken.connector.label = "x".repeat(81)
     const refused = await savePrivateConnector(staff.db, staff.identity, broken)
-    expect(refused).toMatchObject({ kind: "refused", current: { version: 1 }, problems: [{ code: "custom_api_base_url_not_https", path: "connector.base_url" }] })
+    expect(refused).toMatchObject({
+      kind: "refused",
+      current: { version: 1 },
+      problems: [
+        { code: "custom_api_base_url_not_https", path: "connector.base_url" },
+        { code: "private_connector_address_not_https", path: "connector.base_url" },
+      ],
+    })
     expect((await readPrivateConnector(lea.db, lea.identity, ERP)).version).toBe(1)
 
     const second = erpDefinition()
@@ -132,5 +142,45 @@ describe.skipIf(!sqlConfigured || pending)(sqlConfigured && !pending ? SUITE : `
       "server",
     )
     expect(await codeOf(foreign)).toBe("42501")
+    // Sous le rôle du serveur, une personne hors de l'équipe plateforme n'écrit pas non plus sur sa propre organisation.
+    const own = lea.db.tx(
+      (sql) => sql`insert into platform.private_connectors (org_id, name, namespace, version) values (${o.org.id}, ${`custom_${hex(4)}`}, 'custom_autre', 1)`,
+      "server",
+    )
+    expect(await codeOf(own)).toBe("42501")
+    const ownVersion = lea.db.tx(
+      (sql) => sql`
+        insert into platform.private_connector_versions (private_connector_id, org_id, version, document)
+        select id, org_id, 99, '{}'::jsonb from platform.private_connectors where org_id = ${o.org.id}`,
+      "server",
+    )
+    expect(await codeOf(ownVersion)).toBe("42501")
+  })
+
+  it("should purge a version that is not served, by the host's command, journaled, never served again", async () => {
+    const purge = (version: number, apply: boolean, by?: string) =>
+      purgeVersion(fx.admin, { slug: o.org.slug, namespace: ERP, version, by, apply }).catch((error: Error) => error.message)
+    // Après le test des versions : 4 est servie, 1 à 3 ne le sont pas.
+    expect(await purge(4, true, samEmail)).toMatch(/^la version 4 de custom_erp est servie : servez-en une autre d'abord/)
+    expect(await purge(9, false)).toBe("custom_erp n'a pas de version 9")
+    expect(await purge(2, false)).toMatchObject({ state: "would", version: 2, bytes: expect.any(Number) })
+    expect(await purge(2, true, o.people.lea.email)).toMatch(/n'est pas un membre de l'équipe plateforme/)
+    expect(await purge(2, true, samEmail)).toMatchObject({ state: "purged", version: 2 })
+    expect(await purge(2, true, samEmail)).toMatchObject({ state: "already" })
+
+    const read = await readPrivateConnector(lea.db, lea.identity, ERP, 2)
+    expect(read.document).toEqual({})
+    expect(read.versions.find((item) => item.version === 2)?.purgedAt).toEqual(expect.any(String))
+    expect(read.versions.filter((item) => item.purgedAt).map((item) => item.version)).toEqual([2])
+    expect(await codeOf(restorePrivateConnector(staff.db, staff.identity, ERP, 2))).toBe("conflict")
+    const lines = await fx.admin<{ op: string; target: string; args: unknown }[]>`
+      select op, target, args from platform.admin_journal where org_id = ${o.org.id} and tool = 'private_connector'`
+    expect(lines).toEqual([{ op: "purge_version", target: `private_connector:${ERP} v2 purged`, args: { namespace: ERP, version: 2 } }])
+
+    // Retiré, le connecteur laisse purger sa dernière version ; un nouvel enregistrement le sert à la suivante.
+    await removePrivateConnector(staff.db, staff.identity, ERP)
+    expect(await purge(4, true, samEmail)).toMatchObject({ state: "purged", version: 4 })
+    expect(await savePrivateConnector(staff.db, staff.identity, erpDefinition())).toMatchObject({ kind: "saved", view: { version: 5, removedAt: null } })
+    await fx.admin`delete from platform.admin_journal where org_id = ${o.org.id} and tool = 'private_connector'`
   })
 })

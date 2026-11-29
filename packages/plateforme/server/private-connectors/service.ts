@@ -14,8 +14,11 @@ import { isJsonObject } from "../json"
 import type { Tx } from "../sql"
 import { privateConnectorProblems, type PrivateConnectorProblem } from "./validation"
 
-/** Une version d'un connecteur privé : son numéro, sa date, et la version qu'elle reprend (un retour). */
-export type PrivateConnectorVersion = { version: number; savedAt: string; restoredFrom: number | null }
+/**
+ * Une version d'un connecteur privé : son numéro, sa date, la version qu'elle reprend (un retour), et sa purge (son
+ * document remplacé par un tombeau vide, par la commande de l'hôte).
+ */
+export type PrivateConnectorVersion = { version: number; savedAt: string; restoredFrom: number | null; purgedAt: string | null }
 
 /** Un connecteur privé, tel que l'administration le montre : la version servie et son document, ou retiré. */
 export type PrivateConnectorView = {
@@ -101,7 +104,7 @@ export async function readPrivateConnector(db: PlatformDb, identity: Identity, n
     const row = await rowOf(sql, identity.org.id, namespace)
     if (!row) throw new PlatformError("not_found", `No private connector ${namespace} in this organisation.`)
     const versions = await sql<(PrivateConnectorVersion & { document: Record<string, unknown> })[]>`
-      select v.version, to_json(v.created_at)#>>'{}' as "savedAt", v.restored_from as "restoredFrom", v.document
+      select v.version, to_json(v.created_at)#>>'{}' as "savedAt", v.restored_from as "restoredFrom", to_json(v.purged_at)#>>'{}' as "purgedAt", v.document
         from platform.private_connector_versions v join platform.private_connectors c on c.id = v.private_connector_id
        where c.org_id = ${identity.org.id} and c.namespace = ${namespace}
        order by v.version desc`
@@ -110,7 +113,7 @@ export async function readPrivateConnector(db: PlatformDb, identity: Identity, n
     return {
       ...viewOf(row),
       document: shown.document,
-      versions: versions.map(({ version: number, savedAt, restoredFrom }) => ({ version: number, savedAt, restoredFrom })),
+      versions: versions.map(({ version: number, savedAt, restoredFrom, purgedAt }) => ({ version: number, savedAt, restoredFrom, purgedAt })),
     }
   })
 }
@@ -186,14 +189,22 @@ export async function savePrivateConnector(db: PlatformDb, identity: Identity, d
   return writeVersion(db, identity, { namespace: checked.namespace, document, restoredFrom: null })
 }
 
+/** Le refus de servir à nouveau une version purgée : son document n'est plus qu'un tombeau. */
+export function requireNotPurged(detail: PrivateConnectorDetail, version: number): void {
+  if (detail.versions.find((item) => item.version === version)?.purgedAt) {
+    throw new PlatformError("conflict", `Version ${version} of ${detail.namespace} was purged: it cannot be served again.`)
+  }
+}
+
 /**
  * Le retour à une version passée, réservé à l'équipe plateforme : son document, contrôlé à nouveau (l'instance a pu
  * changer depuis), devient une version neuve qui la nomme (`restoredFrom`). Refus : connecteur ou version inconnus
- * (`not_found`) ; une version refusée aujourd'hui rend ses problèmes, rien n'est écrit.
+ * (`not_found`), version purgée (`conflict`) ; une version refusée aujourd'hui rend ses problèmes, rien n'est écrit.
  */
 export async function restorePrivateConnector(db: PlatformDb, identity: Identity, namespace: string, version: number): Promise<PrivateConnectorOutcome> {
   requirePlatformTeam(identity)
   const detail = await readPrivateConnector(db, identity, namespace, version)
+  requireNotPurged(detail, version)
   const checked = await judged(db, identity, detail.document)
   if (checked.problems.length > 0) return { kind: "refused", problems: checked.problems, current: checked.current }
   if (version === detail.version && !detail.removedAt) return { kind: "unchanged", view: detail }
