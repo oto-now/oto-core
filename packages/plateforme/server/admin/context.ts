@@ -11,6 +11,7 @@
 // Face SQL (E01-S10, lot d2) : chaque lecture et chaque écriture passe par `db.tx` sous l'appelant
 // (`inTransaction`, `members.ts`) ; la résolution d'une organisation lit sa ligne et l'identité dans la
 // même transaction.
+import { createHash } from "node:crypto"
 import type * as z from "zod/v4"
 import { CTX_PATTERN, type AccountView, type OwnerRef, type TeamView } from "../../schemas"
 import { isOrgAdmin } from "../access"
@@ -20,6 +21,7 @@ import type { PlatformDb } from "../db"
 import { memberDirectory, sameEmail, type DirectoryEntry } from "../directory"
 import { boundedList, inTransaction, isPlatformError, PlatformError } from "../errors"
 import { identityInOrg, type Identity, type IdentityOrg } from "../identity"
+import { isJsonObject } from "../json"
 import { loggedArgs } from "../journal"
 import { pseudonymizedLines } from "../pseudonym/journal"
 import { listTeams } from "../teams"
@@ -281,13 +283,33 @@ export async function findStaff(db: PlatformDb, email: string): Promise<StaffEnt
 }
 
 /**
+ * Les arguments journalisés par leur seule empreinte (SHA-256) et leur taille, jamais en entier : la définition d'un
+ * connecteur privé (`connecteurs-prives.md` § Journal), qu'une purge doit pouvoir effacer de partout ; l'empreinte
+ * suffit à dire quelle version un appel a écrite.
+ */
+const FINGERPRINTED_ARGS = ["definition"]
+
+function fingerprinted(params: unknown): unknown {
+  if (!isJsonObject(params)) return params
+  const out: Record<string, unknown> = { ...params }
+  for (const name of FINGERPRINTED_ARGS) {
+    const value = params[name]
+    if (value === undefined) continue
+    const text = typeof value === "string" ? value : (JSON.stringify(value) ?? "")
+    out[name] = { sha256: createHash("sha256").update(text).digest("hex"), bytes: Buffer.byteLength(text) }
+  }
+  return out
+}
+
+/**
  * La ligne du journal admin d'une requête de l'appelant (N15) : ses arguments masqués puis bornés
- * (`loggedArgs`, H07) et leur taille ; sans `params`, aucun argument (ligne `initialize`).
+ * (`loggedArgs`, H07), une définition réduite à son empreinte (`FINGERPRINTED_ARGS`), et leur taille réelle ; sans
+ * `params`, aucun argument (ligne `initialize`).
  */
 export function adminJournalEntry(staff: StaffCaller, request: { method: string; params?: unknown; userAgent: string | null }): AdminJournalEntry {
   const entry: AdminJournalEntry = { user_id: staff.userId, method: request.method, user_agent: request.userAgent }
   if (request.params === undefined) return entry
-  return { ...entry, args: loggedArgs(request.params), args_chars: JSON.stringify(request.params).length }
+  return { ...entry, args: loggedArgs(fingerprinted(request.params)), args_chars: JSON.stringify(request.params).length }
 }
 
 /**

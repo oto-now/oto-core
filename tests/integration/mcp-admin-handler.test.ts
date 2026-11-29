@@ -156,7 +156,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     it("should initialize the admin server and journal the client signature after the response", async () => {
       const { response, text, tasks } = await call(post({ bearer: await tokenOf("sam") }))
       expect(response.status).toBe(200)
-      expect(text).toContain('"serverInfo":{"name":"oto-platform-admin","title":"Platform admin","version":"1.0.0"}')
+      expect(text).toContain('"serverInfo":{"name":"oto-platform-admin","title":"Platform admin","version":"1.1.0"}')
       expect(await journalOf("sam")).toEqual([])
       for (const task of tasks) await task()
       expect(await journalOf("sam")).toEqual([
