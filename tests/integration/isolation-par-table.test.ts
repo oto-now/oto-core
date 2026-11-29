@@ -32,7 +32,7 @@ const SUITE = "isolation between organisations, table by table"
 /** Les tables du contenu d'un nœud, que la base ne rend qu'à qui lit le nœud (`20261021130000` ; ses commentaires, `20261112090000`). */
 const CONTENT = ["blocks", "comment_threads", "comments", "files", "links", "node_drafts", "node_shares", "node_versions"]
 
-/** Les équipes d'une invitation, que seuls un administrateur et le responsable de l'équipe lisent (`20261127150000`). */
+/** Les équipes d'une invitation, que seuls un administrateur et le responsable de l'équipe lisent (`20261128150000`). */
 const ADMIN_OR_LEAD = ["invitation_teams"]
 
 /** Tables sans écriture accordée à `authenticated` : rien à tenter (AC4). */
@@ -198,7 +198,7 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
     ids.simA = outbox.find((row) => row.org_id === a.org.id)?.id ?? ""
     const [toBea] = await admin<{ id: string }[]>`
       insert into platform.invitations (org_id, email, invited_by) values (${a.org.id}, ${people.bea.email}, ${ada.id}) returning id`
-    // Une invitation à une équipe dans A et dans B : le déclencheur de `20261127150000` recopie son équipe dans `invitation_teams`.
+    // Une invitation à une équipe dans A et dans B : le déclencheur de `20261128150000` recopie son équipe dans `invitation_teams`.
     const [toTeamA] = await admin<{ id: string }[]>`
       insert into platform.invitations (org_id, email, team_id, invited_by) values (${a.org.id}, ${`test-${hex(6)}@example.invalid`}, ${a.teams.ventes}, ${claire.id}) returning id`
     await admin`insert into platform.invitations (org_id, email, team_id, invited_by) values (${b.id}, ${`test-${hex(6)}@example.invalid`}, ${ids.teamB}, ${people.bea.id})`

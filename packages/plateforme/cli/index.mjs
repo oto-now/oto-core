@@ -27,8 +27,10 @@ const USAGE = `Usage : oto-platform migrations <sync|check> [options]
         oto-platform journal purge [--db-url <url>] [--journal-days <jours>] [--feedback-days <jours>]
         oto-platform comments notify [--db-url <url>]
         oto-platform org delete [--db-url <url>] --org <slug> [--yes --by <email>] [--without-storage]
+        oto-platform private-connector purge-version [--db-url <url>] --org <slug> --namespace <custom_…> --version <n> [--yes --by <email>]
 
-  Adresse de la base (db prepare, accounts secret, journal purge, comments notify, org delete)
+  Adresse de la base (db prepare, accounts secret, journal purge, comments notify, org delete,
+  private-connector purge-version)
     Celle d'un rôle d'administration, lue dans PLATFORM_ADMIN_DATABASE_URL, mot de passe compris ; ou
     --db-url <url> SANS mot de passe, celui-ci dans PGPASSWORD (un argument se lit dans ps et l'historique
     du shell). --db-url à mot de passe (admin:…@, vide compris, ou ?password=) : refusé. Les deux, ou
@@ -121,6 +123,20 @@ const USAGE = `Usage : oto-platform migrations <sync|check> [options]
     --without-storage  hôte sans stockage ; refusé si les variables sont posées ou si l'organisation
                        porte un fichier joint
 
+  private-connector purge-version [--db-url <url>] --org <slug> --namespace <custom_…> --version <n> [--yes --by <email>]
+    Efface le document d'une version d'un connecteur privé (un secret écrit par erreur dans sa définition) :
+    il devient un tombeau vide, daté, comme celui des versions au même contenu ; la version garde son numéro et
+    sa place, et ne peut plus être servie.
+    La version servie est refusée : servir une autre version d'abord, ou retirer le connecteur. Sans --yes,
+    dit ce qui serait purgé et n'écrit rien ; avec --yes, purge et l'écrit au journal de l'équipe
+    plateforme au nom de --by. Déjà purgée : le dit, ne change rien.
+    --db-url     adresse de la base sans mot de passe (Adresse de la base, ci-dessus)
+    --org        slug de l'organisation
+    --namespace  espace servi du connecteur privé (custom_…)
+    --version    numéro de la version à purger
+    --yes        purge (sans lui, rien n'est écrit)
+    --by         email d'un membre de l'équipe plateforme (platform_staff) ; exigé avec --yes
+
   -h, --help  cette aide
 
 Codes de sortie : 0 succès, 1 copie, migration, préparation, build, secret, purge, envoi ou suppression refusé, 2 usage incorrect
@@ -143,6 +159,8 @@ const OPTIONS = {
   by: { type: 'string' },
   yes: { type: 'boolean' },
   'without-storage': { type: 'boolean' },
+  namespace: { type: 'string' },
+  version: { type: 'string' },
   help: { type: 'boolean', short: 'h' },
 }
 // Options de chaque sous-commande : celle d'une autre y est une option inconnue.
@@ -154,6 +172,7 @@ const COMMANDS = {
   journal: { purge: ['db-url', 'journal-days', 'feedback-days'] },
   comments: { notify: ['db-url'] },
   org: { delete: ['db-url', 'org', 'by', 'yes', 'without-storage'] },
+  'private-connector': { 'purge-version': ['db-url', 'org', 'namespace', 'version', 'by', 'yes'] },
 }
 
 /** Usage incorrect : le problème nommé sur stderr, puis l'usage, code 2. */
@@ -199,6 +218,10 @@ function parse(argv, env) {
   if (command === 'accounts' && !values.account) throw new UsageError('« accounts secret » attend --account <id>')
   if (command === 'org' && !values.org) throw new UsageError('« org delete » attend --org <slug>')
   if (command === 'org' && values.yes && !values.by) throw new UsageError('« org delete --yes » attend --by <email>')
+  if (command === 'private-connector' && (!values.org || !values.namespace || !values.version)) {
+    throw new UsageError('« private-connector purge-version » attend --org <slug>, --namespace <custom_…> et --version <n>')
+  }
+  if (command === 'private-connector' && values.yes && !values.by) throw new UsageError('« private-connector purge-version --yes » attend --by <email>')
   if (command === 'widgets' && (!values.views || !values.out)) throw new UsageError('« widgets build » attend --views <dossier> et --out <fichier>')
   // Une commande à connexion d'administration : celle qui admet --db-url (`admin-url.mjs`).
   if (!subcommands[subcommand].includes('db-url')) return { command, subcommand, ...values }
@@ -274,6 +297,20 @@ export async function run(argv) {
       yes: options.yes === true,
       withoutStorage: options['without-storage'] === true,
       env: process.env,
+      print: (line) => console.log(line),
+      printError: (line) => console.error(line),
+    })
+  }
+  if (options.command === 'private-connector') {
+    // Chargé à la demande, comme `db prepare` : le pilote Postgres ne sert qu'ici.
+    const { privateConnectorPurgeCommand } = await import('./private-connector-purge.mjs')
+    return privateConnectorPurgeCommand({
+      dbUrl: options.dbUrl,
+      org: options.org,
+      namespace: options.namespace,
+      version: options.version,
+      by: options.by,
+      yes: options.yes === true,
       print: (line) => console.log(line),
       printError: (line) => console.error(line),
     })
