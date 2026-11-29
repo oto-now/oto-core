@@ -131,6 +131,8 @@ const UPDATED_BY_SERVER_ONLY: Record<string, string[]> = {
     "settings",
     "secret_fields",
     "secret_updated_at",
+    // L'origine pour laquelle le secret d'un compte de connecteur privé a été posé (`20261129180000`), écrite avec lui.
+    "secret_origin",
     "token_ciphertext",
     "token_expires_at",
     "status_reason",

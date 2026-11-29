@@ -233,9 +233,10 @@ async function callRefusals(scope: Scope, block: StoredBlock): Promise<Procedure
 export async function checkProcedureBlocks(db: PlatformDb, identity: Identity, blocks: readonly DocBlock[]): Promise<ProcedureRefusal[]> {
   const ordered = orderBlocks(blocks.filter(stored))
   const refusals: ProcedureRefusal[] = []
+  const called = ordered.flatMap((block) => (block.type === "call" && typeof block.data.function === "string" ? [block.data.function] : []))
   const calls = ordered.some((block) => block.type === "call")
   const active = calls ? await loadOpenConnectors(db, identity.org.id) : new Set<string>()
-  const scope: Scope = { db, identity, blocks: ordered, functions: calls ? await orgAssistantFunctions(db, identity) : assistantFunctions(), active }
+  const scope: Scope = { db, identity, blocks: ordered, functions: calls ? await orgAssistantFunctions(db, identity, called) : assistantFunctions(), active }
   for (const block of ordered) refusals.push(...(block.type === "call" ? await callRefusals(scope, block) : fenceRefusals(ordered, block)))
   return refusals
 }

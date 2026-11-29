@@ -30,6 +30,13 @@ vi.mock("../../packages/plateforme/server/prompts", async (importOriginal) => {
   return { ...original, listPrompts: vi.fn(original.listPrompts), getPrompt: vi.fn(original.getPrompt) }
 })
 
+// Les connecteurs privés de l'organisation, lus en base par `find` : aucun ici. Leur lecture est jouée par
+// `connecteurs-prives-exposition.test.ts`.
+vi.mock("../../packages/plateforme/server/private-connectors/served", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../packages/plateforme/server/private-connectors/served")>()
+  return { ...original, privateCatalogFunctions: vi.fn(async () => []) }
+})
+
 const ORG = {
   id: "org-1",
   slug: "acme",

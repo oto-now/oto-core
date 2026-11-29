@@ -31,6 +31,13 @@ vi.mock("../../packages/plateforme/server/catalog/registry", async (importOrigin
   return { ...original, catalogFunctions: vi.fn(original.catalogFunctions) }
 })
 
+// Les connecteurs privés de l'organisation, lus en base : aucun ici, la vue est celle de l'instance. Leur lecture est
+// jouée par `connecteurs-prives-exposition.test.ts`.
+vi.mock("../../packages/plateforme/server/private-connectors/served", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../packages/plateforme/server/private-connectors/served")>()
+  return { ...original, orgConnectorScope: vi.fn(async () => original.connectorScopeFor(null as unknown as PlatformDb, null as unknown as Identity)) }
+})
+
 // Toute lecture ou écriture en base lève : ce qui passe ici ne l'a pas touchée. Un Proxy vide n'a
 // pas le type du client : l'assertion le fait passer pour lui.
 const untouchable = new Proxy(
@@ -333,7 +340,7 @@ describe.skipIf(!sqlConfigured)(portable("connector services on a real database 
 })
 
 describe("listConnectorsForOrg (AC3)", () => {
-  it("should return an empty list, without reading, when the catalog has no connector to activate", async () => {
+  it("should return an empty list, without reading the activations, when the catalog has no connector to activate", async () => {
     vi.mocked(catalogFunctions).mockReturnValueOnce([fn("table.rows", "paquet")])
     expect(await listConnectorsForOrg(untouchable, ADMIN)).toEqual([])
   })

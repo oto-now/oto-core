@@ -33,7 +33,7 @@ import { teamSharesFunction } from "../team-shares"
 import { nodeExportTree, nodeImportTree } from "../transfer/functions"
 import { nodeCheck, nodeTree } from "../transfer/inspect"
 import { argumentsJsonSchema } from "./arguments"
-import { declaredConnector, declaredConnectors } from "./connector-source"
+import { declaredConnector, declaredConnectors, type ConnectorScope } from "./connector-source"
 import type { CatalogFunction } from "./define"
 import { erpFunctions } from "./erp-source"
 import { hostSurface } from "./surface-source"
@@ -53,6 +53,9 @@ export const NATIVE_CONNECTOR = "table"
 export function catalogFunctions(): CatalogFunction[] {
   return [...packageFunctions(), ...hostFunctions()]
 }
+
+/** Les connecteurs de l'instance seule, sans connecteur privé : la vue de qui ne nomme aucune organisation. */
+export const instanceScope: ConnectorScope = { declared: declaredConnector, catalog: catalogFunctions, secretOrigin: () => null }
 
 /** Les fonctions que l'hôte inscrit lui-même : celles de l'ERP et celles de ses connecteurs décrits. */
 function hostFunctions(): CatalogFunction[] {

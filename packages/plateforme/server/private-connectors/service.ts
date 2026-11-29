@@ -8,10 +8,11 @@
 import { randomBytes } from "node:crypto"
 import type { PlatformDb } from "../db"
 import { changedMeanwhile, inTransaction, PlatformError } from "../errors"
-import { reservedNamespaces } from "../host-api/served"
+import { reservedNamespaces, servedHost } from "../host-api/served"
 import type { Identity } from "../identity"
 import { isJsonObject } from "../json"
 import type { Tx } from "../sql"
+import { secretOrigin } from "./served"
 import { privateConnectorProblems, type PrivateConnectorProblem } from "./validation"
 
 /**
@@ -36,8 +37,17 @@ export type PrivateConnectorView = {
 /** Un connecteur privé et ses versions, de la plus récente à la plus ancienne. */
 export type PrivateConnectorDetail = PrivateConnectorView & { versions: PrivateConnectorVersion[] }
 
-/** Ce qu'a donné un contrôle à blanc : l'espace servi lu dans la définition, ses problèmes, et ce qui est servi sous lui. */
-export type PrivateConnectorCheck = { namespace: string | null; problems: PrivateConnectorProblem[]; current: PrivateConnectorView | null }
+/**
+ * Le changement d'origine d'une définition acceptée par rapport à la version servie (`from`, `to` : `secretOrigin`) et
+ * les comptes dont le secret, posé pour l'ancienne, sera refusé jusqu'à sa nouvelle saisie (`accounts`).
+ */
+export type OriginChange = { from: string; to: string; accounts: number }
+
+/**
+ * Ce qu'a donné un contrôle à blanc : l'espace servi lu dans la définition, ses problèmes, ce qui est servi sous lui, et,
+ * pour une définition acceptée dont l'origine change, les comptes touchés (`origin`, `null` sinon).
+ */
+export type PrivateConnectorCheck = { namespace: string | null; problems: PrivateConnectorProblem[]; current: PrivateConnectorView | null; origin: OriginChange | null }
 
 /** Ce qu'a donné un enregistrement ou un retour : une version neuve, rien à changer (déjà servie), ou un refus nommé. */
 export type PrivateConnectorOutcome =
@@ -120,12 +130,36 @@ export async function readPrivateConnector(db: PlatformDb, identity: Identity, n
   })
 }
 
+/**
+ * L'espace que l'API de l'hôte de l'organisation sert déjà, seul ou en `_act` : un problème à la place du nom, ou rien.
+ * Les espaces de l'instance et ceux en `_act` d'un autre connecteur privé sont jugés par la validation (un nom en `_act`
+ * est refusé par la déclaration) ; un même espace est une version du même connecteur.
+ */
+async function hostNamespaceProblem(db: PlatformDb, identity: Identity, namespace: string | null): Promise<PrivateConnectorProblem[]> {
+  if (!namespace) return []
+  const host = await servedHost(db, identity)
+  const taken = new Set((host?.imported.connectors ?? []).map(({ definition }) => definition.name))
+  if (!taken.has(namespace) && !taken.has(`${namespace}_act`)) return []
+  return [{ code: "private_connector_namespace_taken", path: "connector.name", message: `${namespace} is already served by the API of this organisation's host: choose another name` }]
+}
+
+/** Les comptes du connecteur dont le secret a été posé pour une autre origine que `origin`, lus sous la session. */
+async function rekeyedAccounts(db: PlatformDb, identity: Identity, key: string, origin: string): Promise<number> {
+  const [row] = await inTransaction(db, "checkPrivateConnector: accounts", (sql) => sql<{ count: number }[]>`
+    select count(*)::int as count from platform.accounts
+     where org_id = ${identity.org.id} and connector = ${key} and cardinality(secret_fields) > 0 and secret_origin is distinct from ${origin}`)
+  return row?.count ?? 0
+}
+
 /** Les problèmes d'une définition et ce qui est servi sous son espace, lus sous la session de qui appelle. */
 async function judged(db: PlatformDb, identity: Identity, document: unknown): Promise<PrivateConnectorCheck> {
   const namespace = namespaceOf(document)
-  const problems = await privateConnectorProblems(document, reservedNamespaces())
-  const current = namespace ? await inTransaction(db, "checkPrivateConnector: current", (sql) => rowOf(sql, identity.org.id, namespace)) : null
-  return { namespace, problems, current: current ? viewOf(current) : null }
+  const problems = [...(await privateConnectorProblems(document, reservedNamespaces())), ...(await hostNamespaceProblem(db, identity, namespace))]
+  const row = namespace ? await inTransaction(db, "checkPrivateConnector: current", (sql) => rowOf(sql, identity.org.id, namespace)) : null
+  const current = row ? viewOf(row) : null
+  const [from, to] = [current ? secretOrigin(current.document) : null, secretOrigin(document)]
+  const origin = problems.length === 0 && current && from !== to && from !== null ? { from, to, accounts: await rekeyedAccounts(db, identity, current.key, to) } : null
+  return { namespace, problems, current, origin }
 }
 
 /**

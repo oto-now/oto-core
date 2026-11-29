@@ -39,6 +39,12 @@ export type PreparedFunction = {
   auth: PreparedAuth
   /** L'argument qui porte le curseur de la page suivante (`pagination.requestParam`), s'il y a pagination. */
   cursorArgument: string | null
+  /**
+   * Toute requête de l'appel part par le transport gardé (`guardedFetch`) : la fonction, ses pages, le jeton d'un échange,
+   * un fichier rendu ; jamais par le transport d'un appelant (`DescribedCall.fetcher`). Un connecteur privé, dont les
+   * adresses sont une saisie.
+   */
+  guarded?: true
 }
 
 /**
@@ -304,8 +310,8 @@ export async function executeDescribed(
   }
   runChecks(fn, args)
   const upload = await uploadFor(fn, call, args)
-  // `fetch` lu à l'appel, jamais au chargement : l'hôte (et un test) peut le remplacer.
-  const fetcherFor = (guarded: boolean): Fetch => call.fetcher ?? (guarded ? guardedFetch() : (input, init) => fetch(input, init))
+  // `fetch` lu à l'appel, jamais au chargement : l'hôte (et un test) peut le remplacer, sauf pour une fonction gardée.
+  const fetcherFor = (guarded: boolean): Fetch => (prepared.guarded ? guardedFetch() : (call.fetcher ?? (guarded ? guardedFetch() : (input, init) => fetch(input, init))))
   const identity = connector.accountIdentity && credential.linkedId !== undefined ? { name: connector.accountIdentity.name, value: credential.linkedId } : undefined
   const address = resolveAddress(prepared.address, credential.settings, connector.settings ?? [], identity)
   const api: ConnectorApi = { ...prepared.api, baseUrl: address.url }
