@@ -19,6 +19,15 @@ export function serializedLength(text: string): number {
   return JSON.stringify(text).length - 2
 }
 
+/**
+ * Le fichier lui-même, servi à côté du texte (`lecture-des-fichiers.md` § Une image ou un PDF) : une image que l'assistant
+ * voit, ou un PDF en ressource intégrée. Ses octets en base64 ne vont que dans `content`, jamais dans `structuredContent`
+ * ni dans la mesure du plafond de 45 000 caractères.
+ */
+export type ToolMedia =
+  | { type: "image"; data: string; mimeType: string }
+  | { type: "resource"; resource: { uri: string; mimeType: string; blob: string } }
+
 export type ToolOutput = {
   /** Ce que le modèle lit, servi à l'identique en texte et en `structuredContent.text` (H26). */
   text: string
@@ -65,4 +74,6 @@ export type ToolOutput = {
    * les widgets sont allumés (`structuredContent.view`), l'ignore sinon (story widgets-dans-la-conversation).
    */
   view?: ServedViewKind
+  /** Le fichier lui-même, que seul `formatResult` met en forme, après le texte (`read {file}` d'une image ou d'un PDF). */
+  media?: ToolMedia
 }
