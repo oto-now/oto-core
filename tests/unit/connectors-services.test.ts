@@ -25,10 +25,19 @@ import { seedReferenceOrg, type ReferenceOrgSql } from "../helpers/reference-org
 import type { Row } from "../helpers/simulated-db"
 import { namesOf, sqlConfigured, recordDb, recordPeople, seedWithAdmin, spyDb, type SeededData, type SentQuery, portable } from "../helpers/sql"
 
-// Le vrai catalogue, sauf quand un test le vide (« catalogue sans connecteur activable »).
+// Le vrai catalogue, sauf quand un test le vide (« catalogue sans connecteur activable ») ; la vue de l'instance le lit
+// par ce double, comme les services.
 vi.mock("../../packages/plateforme/server/catalog/registry", async (importOriginal) => {
   const original = await importOriginal<typeof import("../../packages/plateforme/server/catalog/registry")>()
-  return { ...original, catalogFunctions: vi.fn(original.catalogFunctions) }
+  const catalogFunctions = vi.fn(original.catalogFunctions)
+  return { ...original, catalogFunctions, instanceScope: { ...original.instanceScope, catalog: () => catalogFunctions() } }
+})
+
+// Les connecteurs privés de l'organisation, lus en base : aucun ici, la vue est celle de l'instance. Leur lecture est
+// jouée par `connecteurs-prives-exposition.test.ts`.
+vi.mock("../../packages/plateforme/server/private-connectors/served", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../packages/plateforme/server/private-connectors/served")>()
+  return { ...original, orgConnectorScope: vi.fn(async () => original.connectorScopeFor(null as unknown as PlatformDb, null as unknown as Identity)) }
 })
 
 // Toute lecture ou écriture en base lève : ce qui passe ici ne l'a pas touchée. Un Proxy vide n'a
@@ -333,7 +342,7 @@ describe.skipIf(!sqlConfigured)(portable("connector services on a real database 
 })
 
 describe("listConnectorsForOrg (AC3)", () => {
-  it("should return an empty list, without reading, when the catalog has no connector to activate", async () => {
+  it("should return an empty list, without reading the activations, when the catalog has no connector to activate", async () => {
     vi.mocked(catalogFunctions).mockReturnValueOnce([fn("table.rows", "paquet")])
     expect(await listConnectorsForOrg(untouchable, ADMIN)).toEqual([])
   })

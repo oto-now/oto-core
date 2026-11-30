@@ -45,7 +45,7 @@ import { familyOf, kindOf, memberNames, ownerOf, ownerTexts, ownerView, statusOf
  */
 async function readFunction(db: PlatformDb, identity: Identity, name: string): Promise<ToolOutput> {
   const prefix = identity.org.prefix
-  const fn = findFunction(await orgAssistantFunctions(db, identity), name)
+  const fn = findFunction(await orgAssistantFunctions(db, identity, [name]), name)
   const contract = fn ? null : getContract(name)
   if (contract) return { ...renderContract(contract, prefix), nextActions: [`${prefix}_write`], target: contract.name }
   if (!fn || !isActive(fn, await loadOpenConnectors(db, identity.org.id))) {

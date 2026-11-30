@@ -10,6 +10,7 @@ import { fromDatabaseError, inTransaction, invalidInput, isUniqueViolation, Plat
 import type { Identity } from "../identity"
 import { orgLimits, requireAdmittedAccountOwner, requireUnderAccountsPerOwner, type LimitScope } from "../limits"
 import { ownerNames } from "../directory"
+import { connectorScopeFor } from "../private-connectors/served"
 import { accountOwner, accountRows, accountView, labelTaken, managedAccount, summary, type AccountSummary } from "./accounts"
 import { openConnectorForAccount } from "./activations"
 import { closedConnector } from "./adoption"
@@ -113,11 +114,12 @@ export async function enableAccount(db: PlatformDb, identity: Identity, input: u
   const owner = accountOwner(row)
   const scope: LimitScope = { db, identity, limits: await orgLimits(identity.org) }
   requireAdmittedAccountOwner(scope, owner.kind)
+  const connectors = await connectorScopeFor(db, identity, row.connector)
   const enabled = await inTransaction(
     db,
     "enableAccount: accounts update",
     async (sql) => {
-      const opened = await openConnectorForAccount(sql, identity, row.connector)
+      const opened = await openConnectorForAccount(sql, identity, row.connector, connectors)
       if (opened !== "open") return opened
       await requireUnderAccountsPerOwner(sql, scope, { connector: row.connector, owner })
       return sql`update platform.accounts set status = 'active' where id = ${id} and status = 'disabled' returning id`

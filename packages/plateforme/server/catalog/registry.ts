@@ -33,7 +33,7 @@ import { teamSharesFunction } from "../team-shares"
 import { nodeExportTree, nodeImportTree } from "../transfer/functions"
 import { nodeCheck, nodeTree } from "../transfer/inspect"
 import { argumentsJsonSchema } from "./arguments"
-import { declaredConnector, declaredConnectors } from "./connector-source"
+import { declaredConnector, declaredConnectors, type ConnectorScope } from "./connector-source"
 import type { CatalogFunction } from "./define"
 import { erpFunctions } from "./erp-source"
 import { hostSurface } from "./surface-source"
@@ -53,6 +53,9 @@ export const NATIVE_CONNECTOR = "table"
 export function catalogFunctions(): CatalogFunction[] {
   return [...packageFunctions(), ...hostFunctions()]
 }
+
+/** Les connecteurs de l'instance seule, sans connecteur privé : la vue de qui ne nomme aucune organisation. */
+export const instanceScope: ConnectorScope = { declared: declaredConnector, catalog: catalogFunctions, secretOrigin: () => null }
 
 /** Les fonctions que l'hôte inscrit lui-même : celles de l'ERP et celles de ses connecteurs décrits. */
 function hostFunctions(): CatalogFunction[] {
@@ -150,11 +153,12 @@ export function isActive(fn: CatalogFunction, activeConnectors: ReadonlySet<stri
 
 /**
  * Une fonction qui ne s'appelle que par un compte : celle d'un connecteur, sauf un connecteur sans clé (`auth: none`,
- * `isKeylessConnector`) ; les fonctions du paquet et de l'ERP s'appellent sans compte. Le classement des propositions
- * met devant celles que la personne peut appeler (`rankFunctions`, `usable`).
+ * `isKeylessConnector`, ou ce que porte la fonction d'un connecteur privé) ; les fonctions du paquet et de l'ERP
+ * s'appellent sans compte. Le classement des propositions met devant celles que la personne peut appeler
+ * (`rankFunctions`, `usable`).
  */
 export function needsAccount(fn: CatalogFunction): boolean {
-  return fn.origin === "connecteur" && !isKeylessConnector(fn.connector)
+  return fn.origin === "connecteur" && !(fn.privateConnector ? fn.privateConnector.keyless : isKeylessConnector(fn.connector))
 }
 
 /** Mots de 3 lettres au moins, sans casse ni accent (`normalizeTitle`, comme les noms d'équipes et de comptes). */
@@ -193,11 +197,13 @@ export function searchFunctions(
 }
 
 /**
- * La description d'un connecteur déclaré (`ConnectorDefinition.description`), ce que l'outil est et quand s'en servir ;
- * `null` pour une fonction d'une autre origine ou d'un connecteur qui n'en déclare pas.
+ * La description d'un connecteur déclaré (`ConnectorDefinition.description`, ou celle que porte la fonction d'un
+ * connecteur privé), ce que l'outil est et quand s'en servir ; `null` pour une fonction d'une autre origine ou d'un
+ * connecteur qui n'en déclare pas.
  */
 export function connectorDescription(fn: CatalogFunction): string | null {
-  return fn.origin === "connecteur" ? (declaredConnector(fn.connector)?.definition.description ?? null) : null
+  if (fn.origin !== "connecteur") return null
+  return fn.privateConnector ? fn.privateConnector.description : (declaredConnector(fn.connector)?.definition.description ?? null)
 }
 
 /**

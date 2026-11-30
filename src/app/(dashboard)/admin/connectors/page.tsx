@@ -4,7 +4,6 @@ import { redirect } from "next/navigation"
 import type { AccountView } from "@otomata_tech/oto_platform/schemas"
 import {
   accountOwnerChoices,
-  connectorAccountForms,
   deactivationImpacts,
   isOrgAdmin,
   listAccountRules,
@@ -12,6 +11,7 @@ import {
   listMembers,
   listOrgAccounts,
   listTeams,
+  orgConnectorAccountForms,
   type Identity,
   type PlatformDb,
 } from "@otomata_tech/oto_platform/server"
@@ -61,14 +61,16 @@ async function administration(db: PlatformDb, identity: Identity, connectors: Do
 }
 
 async function lire(db: PlatformDb, identity: Identity, ouvert: string | null): Promise<DonneesDesConnecteurs> {
-  // Cinq lectures indépendantes, en parallèle (`performance-patterns.md § Data Fetching Performance`). L'annuaire sert au
-  // partage, dans le détail comme dans la fiche d'ajout (« Qui pourra s'en servir »).
-  const [accounts, connectors, teams, proprietaires, members] = await Promise.all([
+  // Six lectures indépendantes, en parallèle (`performance-patterns.md § Data Fetching Performance`). L'annuaire sert au
+  // partage, dans le détail comme dans la fiche d'ajout (« Qui pourra s'en servir ») ; les formulaires comprennent ceux
+  // des connecteurs privés de l'organisation.
+  const [accounts, connectors, teams, proprietaires, members, formulaires] = await Promise.all([
     listOrgAccounts(db, identity),
     listConnectorsForOrg(db, identity),
     listTeams(db, identity),
     accountOwnerChoices(db, identity),
     listMembers(db, identity),
+    orgConnectorAccountForms(db, identity),
   ])
   const [partages, reserve] = await Promise.all([
     partagesDe(db, identity, accounts, ouvert),
@@ -77,7 +79,7 @@ async function lire(db: PlatformDb, identity: Identity, ouvert: string | null): 
   return {
     accounts,
     connectors,
-    formulaires: connectorAccountForms(),
+    formulaires,
     partages,
     sujets: { equipes: teams.map(({ id, name }) => ({ id, nom: name })), personnes: members.map(({ userId, name }) => ({ id: userId, nom: name })) },
     proprietaires,
