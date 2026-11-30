@@ -520,7 +520,7 @@ propre workflow (`supabase db push`, sur Supabase comme sur un Postgres sans Sup
   (`member_orgs()` et `is_staff()`) ; aucune suppression sous une session. Ni secret, ni colonne de personne ; jamais
   exportées (`NEVER_EXPORTED`), supprimées avec l'organisation. Additif ; le paquet sans elles échoue sur
   l'administration d'un connecteur privé. Rien à relancer avant.
-- `20261129180000_platform_origine_du_secret.sql` (connecteurs privés, § Origine d'un secret) : la colonne
+- `20261129180000_platform_origine_du_secret.sql` (connecteurs privés, exposition, § Origine d'un secret) : la colonne
   `platform.accounts.secret_origin`, l'origine de la définition servie d'un connecteur privé quand le secret d'un de ses
   comptes est posé ; à l'appel, une origine changée depuis refuse le compte jusqu'à une nouvelle saisie. Nulle pour un
   compte d'un connecteur de l'instance. Lue par `authenticated`, mise à jour sous le rôle du serveur seul
