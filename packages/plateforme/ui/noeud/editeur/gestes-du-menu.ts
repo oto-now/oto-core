@@ -86,7 +86,7 @@ async function convertirEnTableau(etat: EtatDeLEditeur, cle: string): Promise<vo
   const page = tete.data.title
   const titre = titreQuiPrecede(modele.current, cle) ?? MARKDOWN_DANS_L_EDITEUR.tableauDe(page)
   const noms = columnNames(simple.columns)
-  const deduit = inferTable(simple.rows, noms)
+  const deduit = inferTable(simple.rows, noms, simple.columns)
   const genere = deduit.key === null ? withLineKey(noms, simple.rows) : null
   const colonnes = genere ? [{ name: genere.key, type: "text" as const }, ...deduit.columns] : deduit.columns
   const lignes = genere?.rows ?? simple.rows
