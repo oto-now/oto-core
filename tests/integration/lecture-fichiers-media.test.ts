@@ -135,6 +135,11 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
     expect(large.text).toContain(`[Download grand.jpg](${data.url}): the link expires in 5 minutes (${data.url_expires_at}); follow it with a tool that fetches URLs.`)
     expect(signed(data.url)).toMatchObject({ type: "image/jpeg", disposition: "attachment; filename*=UTF-8''grand.jpg" })
     expect(Math.abs(signed(data.url).seconds - 300)).toBeLessThanOrEqual(5)
+    // Le journal ne garde aucun résultat : ni les octets montrés (texte, `content`), ni l'URL ou son échéance, qui sortent
+    // aussi en `structuredContent`.
+    const logged = JSON.stringify(mcp.journal)
+    for (const leaked of [base64Of(PNG), base64Of(PDF), data.url, data.url_expires_at]) expect(logged).not.toContain(leaked)
+    expect(mcp.journal.filter((entry) => entry.tool?.endsWith("_read")).every((entry) => !("result" in entry) && !("structured_content" in entry))).toBe(true)
   })
 
   it("should serve the original on raw: a download link for a binary, the source of a text format (svg included, never shown), and keep the URL out of the journal", async () => {
@@ -162,6 +167,7 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
     expect(line?.target).toBe(path)
     expect(JSON.stringify(line)).not.toContain("memory.invalid")
     expect(JSON.stringify(mcp.journal)).not.toContain(url)
+    expect(JSON.stringify(mcp.journal)).not.toContain((link.result.structuredContent as { url_expires_at: string }).url_expires_at)
   })
 
   it("should refuse raw with section or cursor or without file, and a type without reader with raw offered", async () => {
