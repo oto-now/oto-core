@@ -189,8 +189,8 @@ export const TABLES = [
     journal: true,
     key: ['code'],
     newKey: 'ctx',
-    columns: cols('code org_id user_id rules_version contexts host user_agent created_at'),
-    refs: { org_id: 'orgs' },
+    columns: cols('code org_id user_id rules_version contexts host user_agent created_at root'),
+    refs: { org_id: 'orgs', root: 'ctx' },
     people: { user_id: 'sauter' },
   }),
   table('journal', {

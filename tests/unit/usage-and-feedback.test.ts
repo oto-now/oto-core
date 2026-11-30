@@ -138,8 +138,54 @@ describe.skipIf(!sqlConfigured)(portable("usage and feedback services on a real 
       expect(usage.procedures.map((procedure) => [procedure.path, procedure.title, procedure.served])).toEqual([["ventes/qualifier_prospects", "Qualifier les prospects", 1]])
       expect(ref.readable(usage.unmatched)).toEqual({
         count: 1,
-        items: [{ ctx: "CLA1-0001", at: minutesAgo(DAY), person: "Claire Morel", phrase: "Combien de prospects à Valbrune ?", host: "claude-ai@0.1.0" }],
+        items: [{ ctx: "CLA1-0001", at: minutesAgo(DAY), person: "Claire Morel", phrase: "", host: "claude-ai@0.1.0" }],
       })
+    })
+
+    it("should count a pending invitation without an end date, not an expired one, and under a team filter those of the team only", async () => {
+      const db = await ref.db("ada")
+      const pending = async (team?: string) => (await usageSummary(db, ref.identityOf("ada"), { period: 7, team })).statistics.adoption.pendingInvitations
+      const [before, beforeVentes] = [await pending(), await pending(ref.id(TEAMS.ventes.id))]
+      await ref.write({
+        invitations: [
+          // Sans échéance (inscription sans email) : ouverte, comme pour `accept_invitations`.
+          { id: "INV-STATS-1", org_id: ORG.id, email: "test-stats1@example.invalid", expires_at: null },
+          // L'horloge du test est figée en 2026-09 : une échéance écrite en clair, ouverte quelle que soit l'horloge de la base.
+          { id: "INV-STATS-2", org_id: ORG.id, email: "test-stats2@example.invalid", team_id: TEAMS.ventes.id, expires_at: "2099-01-01T00:00:00+00:00" },
+          { id: "INV-STATS-3", org_id: ORG.id, email: "test-stats3@example.invalid", created_at: minutesAgo(3 * DAY), expires_at: minutesAgo(DAY) },
+        ],
+      })
+      expect([(await pending()) - before, (await pending(ref.id(TEAMS.ventes.id))) - beforeVentes]).toEqual([2, 1])
+    })
+
+    it("should count once a conversation whose code was renewed, and a procedure read by read in it", async () => {
+      // Le second code remplace le premier dans la même conversation (code périmé renouvelé, `ctx.root`).
+      await ref.write({
+        ctx: [
+          { code: "ROO1-0001", org_id: ORG.id, user_id: PEOPLE.lea.id, rules_version: 1 },
+          { code: "ROO1-0002", org_id: ORG.id, user_id: PEOPLE.lea.id, rules_version: 1, root: "ROO1-0001" },
+        ],
+      })
+      await ref.write({
+        journal: [
+          { ...journalLine({ ctx: "ROO1-0001", person: "lea", tool: "context", at: 50 }), args: { phrase: "[masked]" } },
+          journalLine({ ctx: "ROO1-0002", person: "lea", tool: "read", at: 40, target: "ventes/qualifier_prospects" }),
+          journalLine({ ctx: "ROO1-0002", person: "lea", tool: "read", at: 30, target: "ventes/qualifier_prospects" }),
+        ],
+      })
+
+      const usage = await usageSummary(await ref.db("ada"), ref.identityOf("ada"), { period: 7 })
+
+      expect(usage.totals).toMatchObject({ calls: 3, conversations: 1 })
+      expect(usage.procedures.map(({ path, served, conversations }) => [path, served, conversations])).toEqual([["ventes/qualifier_prospects", 1, 1]])
+      expect(usage.unmatched.count).toBe(0)
+      expect(usage.statistics.adoption.weeks.reduce((total, week) => total + week.conversations, 0)).toBe(1)
+      const lea = usage.statistics.people.find((person) => person.userId === ref.id(PEOPLE.lea.id))
+      expect(lea?.conversations).toBe(1)
+      // Le tableau par équipe lit la même lecture : Léa est dans Ventes.
+      const ventes = usage.statistics.teams.find((team) => team.name === "Ventes")
+      expect(ventes && [ventes.proceduresServed, ventes.topProcedure?.path]).toEqual([1, "ventes/qualifier_prospects"])
+      expect(usage.statistics.content.mostRead.map(({ path, reads, conversations }) => [path, reads, conversations])).toEqual([["ventes/qualifier_prospects", 2, 1]])
     })
 
     it("should keep the calls of the team's members today, and ignore an unknown team", async () => {
@@ -155,7 +201,7 @@ describe.skipIf(!sqlConfigured)(portable("usage and feedback services on a real 
       expect(unknown.totals.calls).toBe(3)
     })
 
-    it("should serve of a call on another person's personal space its demand cut to private/<handle> and only the code of its error (D44, M14)", async () => {
+    it("should serve of a call on another person's personal space no demand and only the code of its error (D44, M14)", async () => {
       const failed = (spec: LineSpec, error: string, args: unknown): Row => ({ ...journalLine(spec), is_error: true, error, args })
       await ref.write({
         journal: [
@@ -181,10 +227,9 @@ describe.skipIf(!sqlConfigured)(portable("usage and feedback services on a real 
         ],
       })
       const usage = await usageSummary(await ref.db("ada"), ref.identityOf("ada"), { period: 7 })
-      expect(ref.readable(usage.unmatched.items.map((item) => [item.ctx, item.phrase]))).toEqual([
-        ["CLA3-0001", "private/claire"],
-        ["CLA1-0001", "Combien de prospects à Valbrune ?"],
-      ])
+      // La demande n'est jamais servie, pas même coupée : seule la conversation se liste.
+      expect(ref.readable(usage.unmatched.items.map((item) => item.ctx))).toEqual(["CLA3-0001", "CLA1-0001"])
+      expect(JSON.stringify(usage.unmatched)).not.toContain("private/claire")
       expect(usage.functions.map((entry) => [entry.name, entry.lastError?.message])).toEqual([
         ["table.rows", "invalid_arguments"],
         ["table.schema", "not_found: Unknown table ventes/suivi."],

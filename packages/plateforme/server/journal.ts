@@ -38,8 +38,8 @@ const MAX_SIGNATURE_CHARS = 200
 /** `journal.error` : « <code>: <message> » coupé à 500 caractères (N4), aux deux portes et à la lecture (E05-S05). */
 export const MAX_ERROR_CHARS = 500
 /**
- * `journal.target` venu d'un texte libre (phrase de `context`, requête de `find`) : 200 caractères au
- * plus, par `clip` (colonne indexée) ; la phrase que `context` reprend dans sa ligne de routage aussi.
+ * `journal.target` venu d'un texte libre (fonction, libellé, connecteur) : 200 caractères au plus, par `clip` (colonne
+ * indexée) ; la phrase que `context` reprend dans sa ligne de routage aussi, qui ne va jamais au journal.
  */
 export const MAX_TARGET_CHARS = 200
 
@@ -108,6 +108,25 @@ function masked(value: unknown, depth: number): unknown {
  */
 export function maskSecretArgs(args: unknown, depth = MASK_DEPTH): unknown {
   return masked(args, depth)
+}
+
+/**
+ * L'argument qui porte la demande d'une personne en ses mots, par outil (nom sans préfixe) : la phrase de `context`,
+ * souvent son premier message recopié, et les mots cherchés par `find`. Jamais gardé : le journal se lit par
+ * l'administrateur, le responsable d'équipe et l'équipe plateforme, et une demande peut dire ce que la personne ne
+ * partagerait pas avec eux.
+ */
+const REQUEST_ARGS: Readonly<Record<string, string>> = { context: "phrase", find: "query" }
+
+/**
+ * Les arguments d'un appel sans la demande de la personne (`REQUEST_ARGS`) : à l'écriture, avant la coupe, et à la
+ * lecture des lignes écrites avant la règle (des arguments déjà coupés de ces outils perdent leur `head`).
+ */
+export function withoutRequest(tool: string | null, args: unknown): unknown {
+  const key = tool === null ? undefined : REQUEST_ARGS[tool]
+  if (key === undefined || !isJsonObject(args)) return args
+  if (args._truncated === true) return { _truncated: true, head: MASKED }
+  return key in args ? { ...args, [key]: MASKED } : args
 }
 
 /**

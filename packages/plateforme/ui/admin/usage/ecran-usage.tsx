@@ -53,7 +53,8 @@ export type EcranUsageProps = {
 const AUCUNE_PROCEDURE = "Aucune procédure servie sur cette période. Essayez une période plus large."
 const AUCUN_APPEL = "Aucun appel de fonction sur cette période."
 const TOUTES_TROUVEES = "Toutes les demandes de la période ont trouvé une procédure ou mené à un appel."
-const EXPLICATION = "Ces demandes n'ont trouvé ni procédure ni appel : elles nourrissent le titre et le résumé des procédures."
+const EXPLICATION =
+  "Ces conversations n'ont mené ni à une procédure ni à une fonction. La demande n'est pas gardée au journal : demandez à la personne ce qu'elle cherchait, pour compléter vos procédures."
 
 /** AC8 : la borne que le service applique (`USAGE_MAX_LINES`, face `schemas/`). */
 function troncature(depuis: string | null): string {
@@ -183,17 +184,17 @@ function SansProcedure({ sansProcedure, periode, Lien, hrefDeConversation }: San
       ) : (
         <div className="flex flex-col gap-3">
           <p className="oto-caption">{EXPLICATION}</p>
-          <TableServeur legende="Conversations sans procédure" colonnes={[{ entete: "Quand" }, { entete: "Personne" }, { entete: "Demande" }, { entete: "Host" }]}>
+          {/* La demande n'est jamais gardée au journal : la conversation s'ouvre par sa date. */}
+          <TableServeur legende="Conversations sans procédure" colonnes={[{ entete: "Quand" }, { entete: "Personne" }, { entete: "Host" }]}>
             {items.map((item) => (
               <tr key={item.ctx}>
-                <td>{dateEtHeureLisibles(item.at) ?? ABSENT}</td>
-                <td>{item.person ?? PERSONNE_RETIREE}</td>
                 <td data-primary="">
                   <LienDeCellule Lien={Lien} href={hrefDeConversation(item.ctx, periode)}>
-                    <span className="block max-w-md whitespace-normal text-start">{item.phrase}</span>
+                    {dateEtHeureLisibles(item.at) ?? ABSENT}
                     <span className="oto-sr-only">{` (conversation ${item.ctx})`}</span>
                   </LienDeCellule>
                 </td>
+                <td>{item.person ?? PERSONNE_RETIREE}</td>
                 <td>{item.host ?? ABSENT}</td>
               </tr>
             ))}

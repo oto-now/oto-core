@@ -20,9 +20,9 @@ const NEVER_NAMED = 20
 const ROWS_MAX = 20_000
 const DAY_MS = 86_400_000
 
-/** Une conversation de la fenêtre : sa personne, son client, son premier appel. */
+/** Une conversation de la fenêtre (le code qui l'a ouverte, `ctx.root`, sinon son code) : sa personne, son client, son premier appel. */
 export type ConversationRow = { ctx: string; user_id: string | null; host: string | null; first: string }
-/** Les appels `read` et `call` de la fenêtre, par outil et cible. */
+/** Les appels `read` et `call` de la fenêtre, par outil et cible ; `conversations` : conversations distinctes. */
 export type TargetRow = { tool: string; target: string; calls: number; errors: number; conversations: number }
 
 export type StatisticsReads = Omit<PeopleReads, "conversations"> & {
@@ -97,7 +97,9 @@ function adoptionOf(reads: StatisticsReads, input: StatisticsInput, weeks: reado
     assistants.set(name, (assistants.get(name) ?? 0) + 1)
   }
   const scope = input.team ? new Set(input.team.userIds) : null
-  const never = input.directory.filter((person) => person.lastSignInAt === null && (scope === null || scope.has(person.userId)))
+  // Un appel d'assistant vaut une connexion : une personne qui ne passe que par le MCP s'est connectée.
+  const assisted = new Set(reads.activity.filter((row) => row.last !== null).map((row) => row.user_id))
+  const never = input.directory.filter((person) => person.lastSignInAt === null && !assisted.has(person.userId) && (scope === null || scope.has(person.userId)))
   return {
     weeks: weeks.map((week) => ({ week, people: perWeek.get(week)?.people.size ?? 0, conversations: perWeek.get(week)?.conversations ?? 0 })),
     assistants: [...assistants].map(([name, conversations]) => ({ name, conversations })).sort(byCount((item) => item.conversations)),
@@ -110,10 +112,12 @@ function contentOf(reads: StatisticsReads, input: StatisticsInput, weeks: readon
   const count = (what: "created" | "published", week: UsageWeek) => reads.contentWeeks.find((row) => row.what === what && row.week === week)?.count ?? 0
   const written = (origin: string) => reads.written.find((row) => row.origin === origin)?.count ?? 0
   const read = `${input.prefix}_read`
+  // Une lecture en échec n'a rien lu : seules les lectures réussies comptent.
   const mostRead = reads.targets
     .flatMap((row) => {
       const title = row.tool === read ? input.titles.get(row.target) : undefined
-      return title === undefined ? [] : [{ path: row.target, title, reads: row.calls, conversations: row.conversations }]
+      const reads = row.calls - row.errors
+      return title === undefined || reads === 0 ? [] : [{ path: row.target, title, reads, conversations: row.conversations }]
     })
     .sort((a, b) => b.reads - a.reads || a.path.localeCompare(b.path))
     .slice(0, TOP_READ)
@@ -150,26 +154,33 @@ export function aggregateStatistics(reads: StatisticsReads, input: StatisticsInp
   }
 }
 
-type Scope = { orgId: string; since: Date; userIds: readonly string[] | null; prefix: string }
+type Scope = { orgId: string; since: Date; userIds: readonly string[] | null; teamId: string | null; prefix: string }
 
-/** Les conversations de la fenêtre, une ligne chacune (sa personne, son client, son premier appel). */
+/**
+ * Les conversations de la fenêtre, une ligne chacune (sa personne, son client, son premier appel). Une conversation est
+ * le code qui l'a ouverte (`ctx.root`) : un code renouvelé en cours de route (Contexte publié entre-temps) ne la
+ * compte pas deux fois. Un client qui change de signature au milieu d'une conversation la compte une fois par signature.
+ */
 async function readConversations(db: PlatformDb, scope: Scope): Promise<ConversationRow[]> {
   return inTransaction(db, "usageStatistics: conversations", (sql) => sql<ConversationRow[]>`
-    select j.ctx, j.user_id, j.host, to_json(min(j.ts)) #>> '{}' as first
+    select coalesce(c.root, j.ctx) as ctx, j.user_id, j.host, to_json(min(j.ts)) #>> '{}' as first
     from platform.journal j
+    left join platform.ctx c on c.code = j.ctx and c.org_id = j.org_id
     where j.org_id = ${scope.orgId} and j.method = 'tools/call' and j.ts >= ${scope.since} and j.ctx is not null
       and (${scope.userIds}::uuid[] is null or j.user_id = any(${scope.userIds}::uuid[]))
-    group by j.ctx, j.user_id, j.host
+    group by coalesce(c.root, j.ctx), j.user_id, j.host
     order by min(j.ts) desc
     limit ${ROWS_MAX}`)
 }
 
-/** Les appels `read` et `call` de la fenêtre, comptés par cible. */
+/** Les appels `read` et `call` de la fenêtre, comptés par cible ; les conversations par le code qui les a ouvertes. */
 async function readTargets(db: PlatformDb, scope: Scope): Promise<TargetRow[]> {
   const tools = [`${scope.prefix}_read`, `${scope.prefix}_call`]
   return inTransaction(db, "usageStatistics: targets", (sql) => sql<TargetRow[]>`
-    select j.tool, j.target, count(*)::int as calls, (count(*) filter (where j.is_error))::int as errors, count(distinct j.ctx)::int as conversations
+    select j.tool, j.target, count(*)::int as calls, (count(*) filter (where j.is_error))::int as errors,
+           count(distinct coalesce(c.root, j.ctx))::int as conversations
     from platform.journal j
+    left join platform.ctx c on c.code = j.ctx and c.org_id = j.org_id
     where j.org_id = ${scope.orgId} and j.method = 'tools/call' and j.ts >= ${scope.since} and j.tool = any(${tools}) and j.target is not null
       and (${scope.userIds}::uuid[] is null or j.user_id = any(${scope.userIds}::uuid[]))
     group by j.tool, j.target
@@ -178,12 +189,13 @@ async function readTargets(db: PlatformDb, scope: Scope): Promise<TargetRow[]> {
 }
 
 /**
- * Par personne : ses appels de la fenêtre et son dernier appel au-delà d'elle ; les demandes de `context` de la fenêtre ;
- * les contenus dont un bloc publié a été écrit dans la fenêtre, par auteur et origine. Trois agrégats, une transaction.
+ * Par personne : ses appels de la fenêtre et son dernier appel au-delà d'elle ; les cibles servies par `context` ou lues
+ * par `read` dans la fenêtre, comptées une fois par conversation (un appel hors conversation compte seul) ; les contenus
+ * dont un bloc publié a été écrit dans la fenêtre, par auteur et origine. Trois agrégats, une transaction.
  */
 async function readPeople(db: PlatformDb, scope: Scope): Promise<Omit<PeopleReads, "conversations">> {
   const users = scope.userIds
-  const context = `${scope.prefix}_context`
+  const tools = [`${scope.prefix}_context`, `${scope.prefix}_read`]
   return inTransaction(db, "usageStatistics: people", async (sql) => {
     const [activity, demands, authorship] = await Promise.all([
       sql<PeopleReads["activity"][number][]>`
@@ -194,12 +206,13 @@ async function readPeople(db: PlatformDb, scope: Scope): Promise<Omit<PeopleRead
         group by j.user_id
         limit ${ROWS_MAX}`,
       sql<PeopleReads["demands"][number][]>`
-        select j.user_id, j.target, count(*)::int as count
+        select j.user_id, j.target, count(distinct coalesce(c.root, j.ctx, '#' || j.id::text))::int as count
         from platform.journal j
-        where j.org_id = ${scope.orgId} and j.method = 'tools/call' and j.ts >= ${scope.since} and j.tool = ${context}
+        left join platform.ctx c on c.code = j.ctx and c.org_id = j.org_id
+        where j.org_id = ${scope.orgId} and j.method = 'tools/call' and j.ts >= ${scope.since} and j.tool = any(${tools})
           and not j.is_error and j.target is not null and (${users}::uuid[] is null or j.user_id = any(${users}::uuid[]))
         group by j.user_id, j.target
-        order by count(*) desc, j.target
+        order by 3 desc, j.target
         limit ${ROWS_MAX}`,
       // Tout le contenu de l'organisation, espaces personnels compris, que l'administrateur ne lit pas (D44) : la fonction
       // `security definer` le compte pour lui seul (`20261021130000`).
@@ -210,7 +223,10 @@ async function readPeople(db: PlatformDb, scope: Scope): Promise<Omit<PeopleRead
   })
 }
 
-/** Créations et publications par semaine, blocs publiés écrits par origine ; invitations, liens publics, activations. */
+/**
+ * Créations et publications par semaine, blocs publiés écrits par origine ; invitations (une échéance nulle reste
+ * ouverte, comme pour `accept_invitations`) et liens publics, ceux de l'équipe du filtre et de ses personnes ; activations.
+ */
 async function readOrgCounts(db: PlatformDb, scope: Scope): Promise<Omit<StatisticsReads, "conversations" | "targets" | keyof Omit<PeopleReads, "conversations">>> {
   return inTransaction(db, "usageStatistics: counts", async (sql) => {
     const users = scope.userIds
@@ -226,9 +242,12 @@ async function readOrgCounts(db: PlatformDb, scope: Scope): Promise<Omit<Statist
         select origin, count from platform.usage_written(${scope.orgId}, ${scope.since}, ${users}::uuid[])`,
       sql<{ pending: number; active: number; created: number }[]>`
         select (select count(*)::int from platform.invitations i
-                 where i.org_id = ${scope.orgId} and i.accepted_at is null and i.declined_at is null and i.revoked_at is null and i.expires_at > now()) as pending,
-               (select count(*)::int from platform.node_shares s where s.org_id = ${scope.orgId} and s.revoked_at is null) as active,
-               (select count(*)::int from platform.node_shares s where s.org_id = ${scope.orgId} and s.created_at >= ${scope.since}) as created`,
+                 where i.org_id = ${scope.orgId} and i.accepted_at is null and i.declined_at is null and i.revoked_at is null
+                   and (i.expires_at is null or i.expires_at > now()) and (${scope.teamId}::uuid is null or i.team_id = ${scope.teamId}::uuid)) as pending,
+               (select count(*)::int from platform.node_shares s
+                 where s.org_id = ${scope.orgId} and s.revoked_at is null and (${users}::uuid[] is null or s.created_by = any(${users}::uuid[]))) as active,
+               (select count(*)::int from platform.node_shares s
+                 where s.org_id = ${scope.orgId} and s.created_at >= ${scope.since} and (${users}::uuid[] is null or s.created_by = any(${users}::uuid[]))) as created`,
       sql<StatisticsReads["activations"]>`
         select a.connector as name, c.label from platform.connector_activations a join platform.connectors c on c.name = a.connector
         where a.org_id = ${scope.orgId} and a.state = 'active'
@@ -241,8 +260,8 @@ async function readOrgCounts(db: PlatformDb, scope: Scope): Promise<Omit<Statist
 type Readable = { titles: Map<string, string>; procedures: Map<string, string> }
 
 /**
- * Les contenus lus par `read` et les procédures demandées par `context` que l'appelant lit (niveau 1, `nodeLevels`),
- * en une lecture ; les autres ne sont ni nommés ni comptés.
+ * Les contenus lus par `read` et les procédures servies par `context` ou lues par `read` que l'appelant lit (niveau 1,
+ * `nodeLevels`), en une lecture ; les autres ne sont ni nommés ni comptés.
  */
 async function readableNodes(db: PlatformDb, identity: Identity, targets: readonly TargetRow[], demands: PeopleReads["demands"]): Promise<Readable> {
   const read = `${identity.org.prefix}_read`
@@ -269,7 +288,7 @@ export async function usageStatistics(
   identity: Identity,
   input: Omit<StatisticsInput, "prefix" | "titles" | "procedures">,
 ): Promise<UsageStatistics> {
-  const scope: Scope = { orgId: identity.org.id, since: input.since, userIds: input.team?.userIds ?? null, prefix: identity.org.prefix }
+  const scope: Scope = { orgId: identity.org.id, since: input.since, userIds: input.team?.userIds ?? null, teamId: input.team?.id ?? null, prefix: identity.org.prefix }
   // Une transaction pour toutes les lectures, celle de `usageSummary` quand il appelle (`server/sql.ts` la reprend).
   return inTransaction(db, "usageStatistics", async () => {
     const [conversations, targets, counts, people] = await Promise.all([readConversations(db, scope), readTargets(db, scope), readOrgCounts(db, scope), readPeople(db, scope)])

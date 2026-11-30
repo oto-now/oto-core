@@ -468,7 +468,7 @@ describe.skipIf(!sqlConfigured)(portable("routing on the real database, Acme on 
         )
         expect(text, failure).not.toContain("(best match;")
         expect(result.structuredContent, failure).toMatchObject({ served: null, candidates: [], data_question: false })
-        expect(session.journal.at(-1)?.target, failure).toBe("relance les devis en attente")
+        expect(session.journal.at(-1)?.target, failure).toBeNull()
         expect(log).toHaveBeenCalledWith(`[platform] context: ${failure}`, expect.anything())
       }
     })

@@ -520,6 +520,12 @@ propre workflow (`supabase db push`, sur Supabase comme sur un Postgres sans Sup
   (`member_orgs()` et `is_staff()`) ; aucune suppression sous une session. Ni secret, ni colonne de personne ; jamais
   exportées (`NEVER_EXPORTED`), supprimées avec l'organisation. Additif ; le paquet sans elles échoue sur
   l'administration d'un connecteur privé. Rien à relancer avant.
+- `20261130150000_platform_conversation_d_un_ctx.sql` (contexte servi, § Le code `ctx`) : la colonne `ctx.root`, le
+  code qui a ouvert la conversation, posée quand un code en remplace un autre (code périmé renouvelé, `context` léger
+  dont un Contexte a changé), nulle pour le premier code ; les statistiques comptent une conversation par
+  `coalesce(root, code)`. Écrite à l'émission, sous le privilège d'insertion existant ; exportée, remplacée à l'import
+  comme `code`. Additif, aucune ligne réécrite ; le paquet sans elle échoue à l'émission d'un code. Rien à relancer
+  avant.
 
 ## Installer sur un hôte neuf
 
