@@ -19,6 +19,48 @@ Version 1.0.0 describes the whole package; each later version lists what it chan
 
 ## Unreleased
 
+## 2.1.0 — 2026-11-30
+
+### Assistants
+- `context` proposes up to three functions for every request, also under a served procedure, ranked like procedures (full text, trigrams, typos); `find` ranks its functions the same way.
+- `find` and `context` put first the functions you can call; one without your account, or above its level, comes after, only if clearly better, marked "to connect" or "ask for access".
+- The description of `find` says "up to five functions" (three before), and `find` serves five.
+- `find` scores a function between 0 and 1 like a node, no longer as the share of words found, and leaves out those under 0.40, as `context` does.
+- `read` of path `functions` becomes an outline by connector past 45,000 characters; `section` set to a connector name, or to the name of the host's API, reads its functions.
+- `context` names the personal accounts colleagues shared with you, with their owner and your level: used only when named in `call`, never one not shared with you.
+- A table column may declare an optional `label` (1 to 100 characters, trimmed), written with the header of `write` and merged like the other attributes.
+- `table.schema` serves a column's label in `columns` and on its line (« shown as « Montant estimé » »); publishing names its change (« changed ref (label) »).
+- `read {file}` shows a png, jpeg, gif or webp image as an MCP `image`, and a PDF as an embedded resource, up to 3 MB; beyond, a download link valid 5 minutes.
+- The text of a PDF read by `read {file}` always offers `"raw": true` for a download link.
+- New optional `read` field `raw`, with `file` alone: the source of html, md, txt, csv, json or svg; else a download link valid 5 minutes (`url`, `url_expires_at`).
+- A type without a reader (docx, pptx, zip, audio, svg…) is refused with `"raw": true` offered; an svg is never shown.
+- Under pseudonymization, an image, a PDF and a download link are refused (`pseudonymized_bytes`); text and a text source by `raw` are served.
+
+### Hosts
+- UI: on the Connectors screen, a tool that opens by several accesses has one card in « Ajouter un connecteur », never one per access; its sheet says « Deux façons de se connecter » and lets the person choose the way in radio cards (oneself first), the body of the chosen way remounted on a change. A way is said by how it connects and for whom (« Avec mon compte <outil> », « Avec ma clé », « Avec une clé », « Avec une clé, pour l'organisation », « Avec une clé, pour une équipe »), never by the access's declared label, which only tells apart two ways that would read the same. In the list, an account of such a tool says its way after the tool (« · clé », « · connexion au service »). An account that retains no access of a tool that now opens by several says « À remplacer », first in the list, without a gesture. The connection page says each access of `choose_access` by the same sentence.
+- Schemas: `ConnectAccessChoice` gains `owner` (optional: the kind of the space the access's plan retains), served by `choose_access`.
+- UI: in the « Ajouter un connecteur » sheet, the share decides the owner at creation, with no owner menu any more: opened to the whole organisation by an administrator, the connector is the organisation's; shared to a single team the person may endow, that team's; otherwise it stays theirs, shared as chosen (several teams included; always theirs at a third party). « Ouvrir à toute l'organisation » replaces the « Aucun accès » line; the « Ajouter une personne ou une équipe » field also offers « Toute l'organisation », and what the person may not give (the organisation for a non-administrator, a team they do not endow) is offered greyed, with its reason, by keyboard as by pointer. The name is always asked, proposed after that owner (« <outil> de <prénom> », « <outil> · <équipe> », « <outil> · <organisation> », numbered in brackets after that owner's connectors of the tool, « Pennylane · Démo (3) ») and follows the share until the person types one. In a connector's drawer: a pencil for « Modifier le nom », « Remplacer la clé » next to « Tester », the share field and list directly under « Qui peut s'en servir » (no « Partager » button nor dialog), « Journal des partages » as a link. The level menu shows all its choices, without a scrollbar.
+- UI: `DonneesDesConnecteurs` gains `organisation` (optional): the organisation's name, for the proposed name of an organisation connector; absent, « <outil> de l'organisation ». A host passes `organisation: identity.org.name` (the reference host does).
+- UI: `ChampDAjoutDAcces` gains two optional entries, `organisation` (« Toute l'organisation » among the answers) and a `refus` per candidate (greyed, `aria-disabled`, its reason described); a page's share passes neither and is unchanged.
+- UI: on the Connectors screen, the whole row of a connector opens its drawer (the name's link stays the only keyboard target; the row's gestures keep their action); `table.css` gains the opt-in `data-ligne-ouvrante` (pointer on the row).
+- CLI: `oto-platform private-connector purge-version --org <slug> --namespace <custom_…> --version <n> [--yes --by <email>]` replaces the document of a private connector version that is not served by an empty tombstone (`purged_at`), on the administration connection, and writes it at the admin journal; a purged version can't be served again.
+- Server: a private connector definition is refused on any address with user info, a query or a fragment, a port other than 443, and on any fixed header, query or body value that looks like a secret; `logo_domain` is judged like the other addresses.
+- MCP: the admin journal keeps only the SHA-256 fingerprint and the size of a `definition` argument, never the definition.
+- Server: the address guard of account settings also refuses IPv4-compatible IPv6 (`::/96`), 6to4 (`2002::/16`) and Teredo (`2001::/32`).
+- Migrations: `20261127170000_platform_connecteurs_prives.sql` adds `platform.private_connectors` and `platform.private_connector_versions` (additive; read by the organisation's members, written under the server role for platform team members). Apply it before deploying: without it, the administration of a private connector fails.
+- Server: `server/private-connectors` checks a private connector definition (Custom API profile of the connectors lib, then oto-core's declaration check, then oto's own checks: namespace equal to the name and not served by the instance, V1 auth kinds, addresses judged by their resolution), saves it as a new version, restores a past version as a new one, and removes it (versions kept). Nothing is served to assistants yet.
+- MCP: `admin_connector` gains `private_connectors`, `private_connector`, `save_private_connector` (the definition as JSON text; its first step is the dry-run check), `restore_private_connector` and `remove_private_connector`, the writes in two steps, each at the admin journal.
+- CLI: `org delete` removes both tables with the organisation; `org:export` never exports them.
+- Schemas: `TableColumn` and `TableColumnPatch` gain `label` (optional).
+- UI: the table screens show a column's label wherever they show the column (header, filter, provenance, totals, review, view), else its name.
+- MCP: `admin_connector private_connector` serves the definition as compact JSON, whole when it fits, otherwise in parts (the connector, then each function) with `next_cursor` (new `cursor` field); the admin contract is at 1.1.0.
+- Server: two first saves of a private connector at once give one connector and two versions; a removal of a connector already removed is `not_found`; a restore reads its source again under lock and is refused if it was purged; the previews of a restore or a removal are refused outside the platform team.
+- CLI: `private-connector purge-version` also purges the versions with the same content, and is refused when one of them is served.
+- Server: a private connector definition is refused on a `logo_domain` that is not a bare host name, and on any absolute address in the connector or its auth outside `base_url`, `token_url`, `authorize_url` and the identity address.
+- Server: the address guard also refuses IPv4-mapped and translated IPv6 (`::ffff:0:0/96`, `::ffff:0:0:0/96`) and site-local (`fec0::/10`), and always judges a NAT64 address (`64:ff9b::/96`) by its last 32 bits.
+- Server: `ToolOutput` gains an optional `media`, formatted by `formatResult` after the text in `content`, never in `structuredContent` nor in the 45,000-character cap.
+- Server: a host that withholds file contents (`fileContents: "metadata"`) also refuses the image, the PDF and `raw`.
+
 ## 2.0.0 — 2026-11-26
 
 ### Assistants
