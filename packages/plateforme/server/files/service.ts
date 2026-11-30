@@ -352,6 +352,14 @@ export function readResponse(file: { name: string }, inline: boolean): ObjectRes
 }
 
 /**
+ * Le téléchargement d'un fichier pendant `seconds` (`read {file, raw}`) : le type de `readResponse`, toujours en
+ * `attachment`, une image comprise, pour qu'une adresse rejouable ne rende jamais le fichier en place.
+ */
+export function downloadResponse(file: { name: string }, seconds: number): ObjectResponse {
+  return { contentType: readResponse(file, false).contentType, disposition: `attachment; filename*=UTF-8''${encodedFileName(file.name)}`, seconds }
+}
+
+/**
  * Les octets d'une URL de lecture : 10 s au plus (ou jusqu'à `signal`, l'échéance d'une lecture), coupés au-delà de `max`,
  * 4 Mo à défaut (`too_large`) ; objet absent : `not_found`.
  */

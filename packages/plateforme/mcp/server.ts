@@ -133,7 +133,9 @@ const SERVICES: { [K in ToolKey]: Service<K> } = {
     return find(db, identity, input, { functions: [...instance, ...host], activeConnectors: await activeConnectors(), notice: hostUnavailableNotice(visibility, identity.org.prefix) })
   },
   // L'origine de la requête rend absolue l'adresse d'un fichier joint (E10-S02, AC-d1).
-  read: ({ db, identity, origin, widgets, accessToken }, input, ctx) => readNode(db, identity, input, { origin, views: widgets, viewer: { accessToken, ctx: ctx?.code ?? null, host: ctx?.host ?? null } }),
+  // `pseudonymized` : sous la porte, `read` refuse l'image, le PDF et l'URL d'un fichier avant toute lecture.
+  read: ({ db, identity, origin, widgets, accessToken, gate }, input, ctx) =>
+    readNode(db, identity, input, { origin, views: widgets, viewer: { accessToken, ctx: ctx?.code ?? null, host: ctx?.host ?? null }, pseudonymized: Boolean(gate) }),
   call: ({ db, identity, origin, activeConnectors, trace, accessToken, gate, entry }, input, ctx) =>
     runCall({ db, identity, ctxCode: ctx?.code ?? null, ctxHost: ctx?.host ?? null, origin, activeConnectors, trace, accessToken, dictionary: entry?.dictionary, gated: Boolean(gate) }, input),
   // La provenance d'un bloc écrit par un assistant porte le code `ctx` de la conversation (AC28).

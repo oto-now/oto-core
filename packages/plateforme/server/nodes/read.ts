@@ -152,14 +152,17 @@ function fileRouteOf(origin: string | undefined): string {
  * parties au-delà de 45 000 caractères. Un nœud invisible répond comme un chemin inconnu (H68).
  * `origin` (E10-S02, AC-d1) : l'origine de la requête MCP, qui rend absolue l'adresse d'un fichier joint ;
  * `file` (AC-d2) : le texte d'un fichier joint au nœud. `views` : les widgets sont allumés, une page servie
- * entière porte ses blocs et la vue `page` (`withPageView`).
+ * entière porte ses blocs et la vue `page` (`withPageView`). `pseudonymized` : la porte pseudonymise ce qui part, aucun
+ * octet d'un fichier n'est servi (`read-file-media.ts`).
  */
-export async function readNode(db: PlatformDb, identity: Identity, input: ReadNodeInput, options: { origin?: string; views?: boolean; viewer?: Omit<HostViewer, "origin"> } = {}): Promise<ToolOutput> {
+export async function readNode(db: PlatformDb, identity: Identity, input: ReadNodeInput, options: { origin?: string; views?: boolean; viewer?: Omit<HostViewer, "origin">; pseudonymized?: boolean } = {}): Promise<ToolOutput> {
   const prefix = identity.org.prefix
+  // Un fichier lu : sa ressource porte son adresse stable ; sous la pseudonymisation, aucun de ses octets ne part.
+  const serving = { route: fileRouteOf(options.origin), pseudonymized: options.pseudonymized === true }
   // Un chemin et un identifiant ensemble sont refusés par le service aussi, quelle que soit la porte.
   const target = nodeTarget(input)
   // `file` seul : un fichier désigné par son identifiant, joint (lu sur son nœud) ou en transit.
-  if (target === null) return readFileAlone(db, identity, input, (path) => readNode(db, identity, { ...input, path }, options))
+  if (target === null) return readFileAlone(db, identity, input, { readAt: (path) => readNode(db, identity, { ...input, path }, options), serving })
   if ("path" in target) {
     const { path } = target
     if (looksLikeFunction(path)) return readFunction(db, identity, path)
@@ -174,7 +177,7 @@ export async function readNode(db: PlatformDb, identity: Identity, input: ReadNo
   if (input.file !== undefined) {
     // Un curseur périmé est refusé avant la lecture de l'objet (AC14).
     checkCursor(input, found.node)
-    return readNodeFile(db, identity, { input, file: input.file, node: found.node, prefix })
+    return readNodeFile(db, identity, { input, file: input.file, node: found.node, prefix }, serving)
   }
   checkTable(input, found.node, prefix)
   checkCursor(input, found.node)
