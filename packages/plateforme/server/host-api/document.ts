@@ -8,9 +8,9 @@ import Ajv2020, { type ValidateFunction } from "ajv/dist/2020"
 import { readBounded } from "../bounded-read"
 import { JsonSchemaArguments, PERSONAL_KEYWORD } from "../catalog/arguments"
 import type { FunctionClass } from "../catalog/define"
-import { actName } from "../catalog/registry"
+import { servedName } from "../catalog/registry"
 import { guardedFetch } from "../connectors/address-guard"
-import type { ConnectorDefinition, ConnectorFunctionDefinition } from "../connectors/definition"
+import type { ConnectorDefinition } from "../connectors/definition"
 import type { Fetch } from "../connectors/http"
 import { isResource, RESOURCE_RULE } from "../connectors/oauth-user"
 import { PlatformError } from "../errors"
@@ -89,11 +89,6 @@ export async function readHostDocument(address: string, etag: string | null): Pr
  * personne et sa ligne d'index (`summary`).
  */
 export type HostIndexEntry = { operationId: string; served: string; family: string; class: FunctionClass; label: string; summary: string }
-
-/** Le nom qu'une fonction de l'API porte au catalogue : une fonction qui écrit est servie sous `<espace>_act.<verbe>`. */
-export function servedName(fn: Pick<ConnectorFunctionDefinition, "name" | "act">): string {
-  return fn.act ? (actName(fn.name) ?? fn.name) : fn.name
-}
 
 /**
  * Ce qu'oto garde d'un document accepté : son titre et sa version, l'API à l'émetteur, le scope de chaque fonction, ses

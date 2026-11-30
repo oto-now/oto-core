@@ -9,7 +9,7 @@
 // log nomme le connecteur, la fonction, le statut et le refus.
 import { FILE_MAX_BYTES, FILE_TYPES, fileExtension, fileLink, filePath, type TransitFile } from "../../schemas"
 import type { FunctionOutput } from "../catalog/define"
-import { actName } from "../catalog/registry"
+import { servedName } from "../catalog/registry"
 import { PlatformError, type PlatformErrorCode } from "../errors"
 import { MEDIA_TYPE, REFUSED_MIMES } from "../files/readers/registry"
 import { requireStore } from "../files/service"
@@ -172,7 +172,7 @@ function refusalsOf(prepared: PreparedFunction, file: ConnectorFileOutput) {
     console.error(`[platform] connector ${connector.name}: ${fn.name}: file not kept (${refusal}${status === undefined ? "" : `, HTTP ${status}`})`)
     return new PlatformError(code, `${fn.name}: ${message}`, { refusal })
   }
-  const served = fn.act ? (actName(fn.name) ?? fn.name) : fn.name
+  const served = servedName(fn)
   return {
     missing: (where: string) => refused("not_found", "file_missing", `${label} answered without a file (${where}). Nothing was kept.`),
     downloadRefused: (status: number) =>
@@ -385,7 +385,7 @@ function keptOutput(fn: ConnectorFunctionDefinition, kept: TransitFile, route: s
   const expires = new Date(kept.expiresAt)
   return {
     text: [
-      `${fn.name}: file ready: ${fileLink(kept, route)}, yours until ${untilText(expires)} UTC.`,
+      `${servedName(fn)}: file ready: ${fileLink(kept, route)}, yours until ${untilText(expires)} UTC.`,
       `Pass its id ${kept.id} as is to a function that takes a file; it is deleted once sent, or at that time.`,
     ].join("\n"),
     data: { file: { id: kept.id, name: kept.name, mime: kept.mime, size: kept.size, expires_at: expires.toISOString(), url: filePath(kept.id, route) } },

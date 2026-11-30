@@ -141,6 +141,11 @@ export function actName(name: string): string | null {
   return space && fn && rest.length === 0 ? `${space}${ACT_SUFFIX}.${fn}` : null
 }
 
+/** Le nom qu'un assistant appelle d'une fonction déclarée : `<espace>_act.<fonction>` pour celle qui engage ou détruit. */
+export function servedName(fn: { name: string; act: boolean }): string {
+  return fn.act ? (actName(fn.name) ?? fn.name) : fn.name
+}
+
 /** Nom de fonction (`table.rows`) plutôt que chemin de nœud (`ventes/relance_devis`). */
 export function looksLikeFunction(path: string): boolean {
   return /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/.test(path.trim())
