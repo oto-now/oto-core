@@ -23,7 +23,7 @@ export type PrivateConnectorVersion = { version: number; savedAt: string; restor
 
 /** Un connecteur privé, tel que l'administration le montre : la version servie et son document, ou retiré. */
 export type PrivateConnectorView = {
-  /** La clé interne (`custom_<8 hex>`), jamais montrée à un assistant. */
+  /** La clé interne (`custom_<8 hex>`), que nomment ses comptes et ses fonctions servies, montrée telle quelle aux assistants. */
   key: string
   namespace: string
   label: string

@@ -34,7 +34,7 @@ vi.mock("../../packages/plateforme/server/prompts", async (importOriginal) => {
 // `connecteurs-prives-exposition.test.ts`.
 vi.mock("../../packages/plateforme/server/private-connectors/served", async (importOriginal) => {
   const original = await importOriginal<typeof import("../../packages/plateforme/server/private-connectors/served")>()
-  return { ...original, privateCatalogFunctions: vi.fn(async () => []) }
+  return { ...original, servedPrivateConnectors: vi.fn(async () => []) }
 })
 
 const ORG = {

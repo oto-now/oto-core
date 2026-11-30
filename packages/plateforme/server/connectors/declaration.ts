@@ -281,8 +281,8 @@ function firstAccessProblem(accesses: readonly PreparedAccess[], check: (access:
 
 /**
  * Un connecteur contrôlé et préparé, chacun de ses accès compris ; au premier problème, `CatalogRegistrationError`.
- * `given.guarded` : toute requête de ses fonctions, sa sonde et son jeton compris, part par le transport gardé (un
- * connecteur privé, dont les adresses sont une saisie : `engine.ts`).
+ * `given.guarded` : toute requête de ses fonctions, sa sonde, son jeton et son adresse d'identité compris, part par le
+ * transport gardé (un connecteur privé, dont les adresses sont une saisie : `engine.ts`).
  */
 export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<string>, seen: Set<string>, given: HostGiven & { guarded?: true }): DeclaredConnector {
   const shape = connectorProblem(definition, reserved, seen) ?? presentationProblem(definition) ?? accessesProblem(definition)
@@ -330,7 +330,7 @@ export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<
   if (problemOfProbe) throw new CatalogRegistrationError(problemOfProbe)
   const accesses = prepared.map(({ access, auth, probe, identity }): DeclaredAccess => {
     const consent = auth.kind === "user_consent"
-    const read = consent && "url" in auth.identity ? identityAddress(access.view, auth, auth.identity.url) : identity
+    const read = consent && "url" in auth.identity ? { ...identityAddress(access.view, auth, auth.identity.url), ...(given.guarded ? { guarded: true as const } : {}) } : identity
     return {
       name: access.name,
       label: access.label,

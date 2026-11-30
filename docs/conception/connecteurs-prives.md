@@ -1,7 +1,7 @@
 # Connecteurs privés
 
 - **Statut** : validé avec JB le 27/11/2026
-- **Dernière révision** : 2026-11-29 (exposition aux assistants)
+- **Dernière révision** : 2026-11-30 (relecture de l'exposition)
 
 ## Résumé
 
@@ -51,8 +51,9 @@ modification d'une version sous une session. Seule la purge (§ Purge) réécrit
 **Espace servi et clé.** L'espace servi est le nom de la définition (`connector.name`) : oto sert les fonctions sous lui
 (`custom_erp.search_produits`, `custom_erp_act.create_commande`), et `connector.namespace` doit lui être égal. Deux
 organisations peuvent servir le même espace sans que l'une apprenne l'existence de l'autre ; la clé interne est celle
-que nomment les comptes de l'organisation, ses activations et le connecteur d'une fonction servie (§ Exposition). Un
-enregistrement sous un espace déjà connu de l'organisation est une version de son connecteur.
+que nomment les comptes de l'organisation, ses activations et le connecteur d'une fonction servie (§ Exposition), montrée
+telle quelle aux assistants (`find`, `read`, les refus). Un enregistrement sous un espace déjà connu de l'organisation est
+une version de son connecteur.
 
 **Validation** (`server/private-connectors/validation.ts`). Trois contrôles, dont tous les problèmes se rendent ensemble :
 
@@ -125,8 +126,11 @@ dernière version devient alors purgeable.
 **Exposition** (`server/private-connectors/served.ts`). Une organisation voit ses connecteurs privés servis dans une
 **vue** (`ConnectorScope` : `declared`, `catalog`, `secretOrigin`), construite par requête : ceux de l'instance, puis les
 siens sous leur clé. Aucune organisation ne modifie le registre du processus ; seule la déclaration d'une version servie
-se garde en mémoire, sous (id, version), relue quand la version monte. La version servie se déclare comme un connecteur
-de l'hôte (`declared`, sans application OAuth, champ de l'hôte ni branchement hébergé), son transport gardé. Ses
+se garde en mémoire, par organisation et sous (id, version), relue quand la version monte, dans la même transaction que
+la liste, et oubliée quand le connecteur est retiré. La version servie se déclare comme un connecteur de l'hôte
+(`declared`, sans application OAuth, champ de l'hôte ni branchement hébergé), son transport gardé. Une version servie qui
+ne se déclare plus (un paquet monté depuis son enregistrement la refuse) est écartée, avec une ligne au log une fois par
+version, comme une fonction dont le nom est déjà servi : le reste du catalogue de l'organisation reste servi. Ses
 fonctions sont servies sous l'espace de l'organisation (`custom_erp.search_produits`, `custom_erp_act.create_commande`)
 et nomment la clé interne pour connecteur : `find`, `read` et `call` les rendent comme celles d'un connecteur décrit
 (lecture, action, sensible avec son récapitulatif), ouvertes dès qu'elles sont servies, sauf blocage par un
@@ -135,7 +139,9 @@ sont ceux de tout connecteur (`byo_user`, `byo_org`), ouverts sous la clé : cr�
 connexion et écran Connecteurs passent par la vue de l'organisation (`connectorScopeFor`, qui ne lit rien hors d'une clé
 `custom_<8 hex>`). La ligne de `platform.connectors`, lisible de toute organisation, porte la clé pour libellé, jamais
 celui de la définition. Le logo d'un connecteur privé n'est jamais lu. Une autre organisation ne voit ni ses fonctions,
-ni son formulaire, ni son connecteur, et peut servir le même espace.
+ni son formulaire, ni son connecteur, et peut servir le même espace. Chaque lecture filtre par l'organisation de la session
+dans le service, pas par la RLS seule : le personnel de la plateforme, qui atteint plusieurs organisations, ne voit dans
+chacune que ses connecteurs.
 
 **Garde de sortie.** Toute requête d'un connecteur privé part par le transport gardé (`guardedFetch`), quel que soit le
 transport qu'un appelant passe : la fonction et ses pages suivantes, le jeton d'un échange (`token_url`), l'identité, la
@@ -143,14 +149,19 @@ sonde. L'adresse se juge à la connexion, sur la résolution qui sert à se conn
 suivie : un nom qui résolvait public à l'écriture et résout interne à l'appel est refusé à l'appel, rien n'est envoyé.
 
 **Origine d'un secret.** Le secret d'un compte d'un connecteur privé est lié aux origines vers lesquelles il part
-(`secretOrigin` : les origines de `base_url`, `token_url` et de l'adresse d'identité, triées), gardées à la saisie sur
+(`secretOrigin` : les origines des adresses que la validation contrôle, `addressesOf`, hors du logo, lu sans secret, et
+de l'adresse d'autorisation, ouverte par le navigateur ; soit `base_url`, `token_url` et l'adresse d'identité, triées),
+gardées à la saisie sur
 le compte (`platform.accounts.secret_origin`, migration `20261129180000`). Si la version servie part ailleurs, l'appel
 est refusé avant tout envoi (« l'adresse a changé, reposez la clé », raison `reconnect`) jusqu'à une nouvelle saisie,
 qui ne reprend pas les champs gardés pour l'ancienne origine. Le premier temps de `save_private_connector` dit combien de
 comptes un changement d'origine touche.
 
 **Suppression et transfert.** Les deux tables partent avec l'organisation (`oto-platform org delete`) et ne sont jamais
-exportées, comme l'API de l'hôte : sur un hôte cible, l'équipe plateforme relit la définition et la réenregistre.
+exportées, comme l'API de l'hôte : sur un hôte cible, l'équipe plateforme relit la définition et la réenregistre. Les
+comptes et les activations d'un connecteur privé, et les lignes qui nomment un de ces comptes, restent aussi hors de
+l'export (`notPrivate` de `scripts/lib/org-transfer.mjs`) : sur l'hôte cible, la définition réenregistrée tire une autre
+clé, que ces lignes ne retrouveraient jamais, et une clé absente de `platform.connectors` y est refusée.
 
 ## Décisions et alternatives écartées
 
@@ -160,6 +171,11 @@ exportées, comme l'API de l'hôte : sur un hôte cible, l'équipe plateforme re
 - **Origine par compte** (exposition, 29/11/2026) : une colonne du compte, en clair (une origine n'est pas un secret),
   écrite à la saisie. Écarté : l'origine dans le chiffré du secret, qui demanderait de déchiffrer pour compter les
   comptes touchés.
+- **Clé montrée aux assistants** (décidé par JB, relecture de #232) : le connecteur d'une fonction privée est sa clé
+  interne (`custom_0a1b2c3d`), que `find`, `read` et les refus montrent telle quelle ; elle ne dit rien d'une autre
+  organisation. Écarté : l'espace à la place, qui demandait une traduction dans chaque rendu.
+- **Version qui ne se déclare plus** (relecture de #232) : écartée, une ligne au log par version. Écarté : une panne
+  (`internal`), qui faisait tomber `find`, l'écran Connecteurs et tout appel d'un connecteur privé de l'organisation.
 - **Qui écrit la définition** (décidé par JB le 27/11/2026) : l'équipe plateforme seule, comme l'API d'un hôte. Écarté :
   l'administrateur de l'organisation sous une capacité que l'hôte lui ouvrirait (`private_connectors`), qui portait le
   besoin « à chaud, sans nous » ; la capacité n'est pas créée.
@@ -202,19 +218,22 @@ exportées, comme l'API de l'hôte : sur un hôte cible, l'équipe plateforme re
   secret gardée sur son compte.
 - Pas encore écrit : les fonctions natives de rédaction derrière `call` ; la définition en lecture à l'écran.
 - Un retour à une version (`restore_private_connector`) ne dit pas dans son aperçu combien de comptes un changement
-  d'origine touche ; l'appel les refuse de même.
+  d'origine touche ; l'appel les refuse de même (#242).
 
 ## Questions ouvertes
 
-- Le sort d'une définition au transfert d'une organisation : refaite à la main aujourd'hui. L'export emporte les comptes
-  d'un connecteur privé (sous sa clé), sans leur origine : à l'import, la clé n'existe pas sur l'hôte cible tant que la
-  définition n'y est pas réenregistrée.
+- Le transfert d'une organisation qui a des connecteurs privés (#243) : la définition est refaite à la main sur l'hôte
+  cible, et ses comptes et activations restent hors de l'export tant que le rattachement à la clé tirée sur l'hôte cible
+  n'est pas conçu.
 
 ## Historique
 
+- 2026-11-30 : relecture de l'exposition : une version qui ne se déclare plus est écartée, l'origine d'un secret part des
+  adresses de la validation, lectures en une transaction et filtrées par l'organisation sous la session du personnel,
+  comptes et activations d'un connecteur privé hors de l'export (revue de JB de #232).
 - 2026-11-29 : exposition aux assistants : vue par organisation, fonctions servies sous l'espace et appelées sous un
   compte ordinaire, garde de sortie sur toute requête, origine d'un secret gardée sur son compte, espace confronté à
-  l'API de l'hôte.
+  l'API de l'hôte ; clé interne montrée aux assistants telle quelle — décidé par JB (relecture de #232).
 - 2026-11-29 : reprise de la relecture : enregistrements simultanés, retrait sous verrou, retour qui relit sa source sous
   verrou, purge des copies au même contenu, lecture d'une définition par parties, `logo_domain` nu, aucune autre adresse
   absolue, garde IPv6 étendue (revue de JB et seconde relecture de sécurité, 27-29/11/2026).

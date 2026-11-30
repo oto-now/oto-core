@@ -4,6 +4,7 @@
 // fonction et ses pages, le jeton d'un échange, la sonde ; une adresse résolue interne au moment de la connexion est
 // refusée et rien ne part ; le logo n'est jamais lu. Le réseau est simulé (`private-connector-wire.ts`).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { connectorDescription, needsAccount } from "../../packages/plateforme/server/catalog/registry"
 import { executeDescribed, type PreparedFunction } from "../../packages/plateforme/server/connectors/engine"
 import { connectorLogo } from "../../packages/plateforme/server/connectors/logo"
 import { PlatformError } from "../../packages/plateforme/server/errors"
@@ -68,6 +69,23 @@ function stockDefinition() {
 }
 
 const ROW = { id: "00000000-0000-4000-8000-000000000001", name: "custom_0a1b2c3d", namespace: "custom_stock", version: 1 }
+
+/** La version servie de `document` sous `ROW`, qui doit se déclarer. */
+function served(document: unknown = stockDefinition()) {
+  const declared = declaredVersion(ROW, document)
+  if (!declared) throw new Error("the version does not declare")
+  return declared
+}
+
+/** Un annuaire public, sans clé (`auth: none`), qui se décrit. */
+function keylessDefinition() {
+  const erp = erpDefinition("custom_annuaire")
+  return {
+    ...erp,
+    connector: { ...erp.connector, description: "A public directory of the products. Use it to look a product up.", auth: { kind: "none" }, credential: [], modes: ["byo_org"] },
+    functions: [erp.functions[0]],
+  }
+}
 /** Un compte ouvert : ses deux champs, et un jeton gardé le temps de l'appel. */
 function credential() {
   let kept: { token: string; expiresAt: Date | null } | null = null
@@ -111,8 +129,7 @@ describe("the egress guard of a private connector", () => {
   })
 
   it("should send the token request and every page by the guarded transport, never by fetch nor by the caller's transport", async () => {
-    const served = declaredVersion(ROW, stockDefinition())
-    const prepared = served.connector.accesses[0].probe as PreparedFunction
+    const prepared = served().connector.accesses[0].probe as PreparedFunction
     const caller = vi.fn(forbidden)
     const { answers: pages } = await executeDescribed(prepared, { credential: credential(), accountId: "a1", fetcher: caller }, { all_pages: true })
     expect(pages).toHaveLength(2)
@@ -126,14 +143,13 @@ describe("the egress guard of a private connector", () => {
   })
 
   it("should serve the functions under the namespace of the organisation and name the internal key as their connector", () => {
-    const served = declaredVersion(ROW, stockDefinition())
-    expect(served.connector.functions.map((fn) => [fn.name, fn.connector])).toEqual([["custom_stock.list_articles", "custom_0a1b2c3d"]])
-    expect(served.origin).toBe("https://auth.exemple.test https://stock.exemple.test")
+    const stock = served()
+    expect(stock.connector.functions.map((fn) => [fn.name, fn.connector])).toEqual([["custom_stock.list_articles", "custom_0a1b2c3d"]])
+    expect(stock.origin).toBe("https://auth.exemple.test https://stock.exemple.test")
   })
 
   it("should refuse an address that resolves to an internal host at the connection, the token request included, and send nothing", async () => {
-    const served = declaredVersion(ROW, stockDefinition())
-    const prepared = served.connector.accesses[0].probe as PreparedFunction
+    const prepared = served().connector.accesses[0].probe as PreparedFunction
     net.wire.addresses["auth.exemple.test"] = "10.0.0.7"
     const refused = await executeDescribed(prepared, { credential: credential(), accountId: "a1" }, {}).catch((error: unknown) => error)
     expect(refused).toBeInstanceOf(PlatformError)
@@ -154,8 +170,21 @@ describe("the egress guard of a private connector", () => {
     expect(get).not.toHaveBeenCalled()
   })
 
-  it("should bind a secret to the origins of the API and of the token, the logo apart", () => {
+  it("should bind a secret to the origins of the API and of the token, the logo and the authorization address apart", () => {
     expect(secretOrigin({ connector: { ...erpDefinition().connector, logo_domain: "exemple.test" } })).toBe("https://erp.exemple.test")
+    const auth = { kind: "oauth2_user", authorize_url: "https://login.exemple.test/authorize", token_url: "https://auth.exemple.test/token" }
+    expect(secretOrigin({ connector: { ...erpDefinition().connector, auth } })).toBe("https://auth.exemple.test https://erp.exemple.test")
+  })
+
+  it("should set aside a served version that no longer declares, with one line at the log, instead of failing", () => {
+    expect(declaredVersion(ROW, { connector: { name: "custom_stock" }, functions: [] })).toBeNull()
+    expect(vi.mocked(console.error).mock.calls.map(([line]) => String(line).split(" (")[0])).toEqual(["[platform] private connector custom_0a1b2c3d v1 no longer declares, not served"])
+  })
+
+  it("should call the functions of a keyless private connector without an account, and serve its description", () => {
+    const [fn] = served(keylessDefinition()).connector.functions
+    const [withKey] = served(erpDefinition()).connector.functions
+    expect([needsAccount(fn), connectorDescription(fn), needsAccount(withKey)]).toEqual([false, "A public directory of the products. Use it to look a product up.", true])
   })
 
   it("should refuse a namespace that ends in _act, the served namespace of another private connector's writes", async () => {

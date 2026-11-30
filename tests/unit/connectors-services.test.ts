@@ -25,10 +25,12 @@ import { seedReferenceOrg, type ReferenceOrgSql } from "../helpers/reference-org
 import type { Row } from "../helpers/simulated-db"
 import { namesOf, sqlConfigured, recordDb, recordPeople, seedWithAdmin, spyDb, type SeededData, type SentQuery, portable } from "../helpers/sql"
 
-// Le vrai catalogue, sauf quand un test le vide (« catalogue sans connecteur activable »).
+// Le vrai catalogue, sauf quand un test le vide (« catalogue sans connecteur activable ») ; la vue de l'instance le lit
+// par ce double, comme les services.
 vi.mock("../../packages/plateforme/server/catalog/registry", async (importOriginal) => {
   const original = await importOriginal<typeof import("../../packages/plateforme/server/catalog/registry")>()
-  return { ...original, catalogFunctions: vi.fn(original.catalogFunctions) }
+  const catalogFunctions = vi.fn(original.catalogFunctions)
+  return { ...original, catalogFunctions, instanceScope: { ...original.instanceScope, catalog: () => catalogFunctions() } }
 })
 
 // Les connecteurs privés de l'organisation, lus en base : aucun ici, la vue est celle de l'instance. Leur lecture est
