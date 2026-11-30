@@ -151,7 +151,7 @@ describe("ImportDeFichier — a CSV (AC-b1 to AC-b4)", () => {
     expect(envoyes[1].corps).toMatchObject({
       file_name: "Prospects 2026.csv",
       columns: ["nom", "montant"],
-      create: { title: "Prospects 2026", summary: `Importé de Prospects 2026.csv (${nombreLisible(501)} lignes)`, header: { key: "nom", columns: [{ name: "nom", type: "text" }, { name: "montant", type: "number" }] } },
+      create: { title: "Prospects 2026", summary: `Importé de Prospects 2026.csv (${nombreLisible(501)} lignes)`, header: { key: "nom", columns: [{ name: "nom", label: "Nom", type: "text" }, { name: "montant", label: "Montant", type: "number" }] } },
     })
   })
 
@@ -354,7 +354,7 @@ describe("EditeurDeBlocs — convert a simple table (AC-b7)", () => {
           create: {
             title: "Objet",
             summary: MARKDOWN_DANS_L_EDITEUR.convertiDepuis("Modèle de relance", "2"),
-            header: { columns: [{ name: "nom", type: "text" }, { name: "montant", type: "number" }], key: "nom" },
+            header: { columns: [{ name: "nom", label: "Nom", type: "text" }, { name: "montant", label: "Montant", type: "number" }], key: "nom" },
           },
           columns: ["nom", "montant"],
           rows: [["Atelier", "12,5"], ["Forge", "3"]],

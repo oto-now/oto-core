@@ -100,6 +100,8 @@ export function Grille({ entete, reglages, adresse, prefixeDesPages, lignes, leg
   const liens = prefixeDesPages === undefined ? undefined : { Lien: LienDeLaCellule, hrefDuChemin: (chemin: string) => `${prefixeDesPages}${chemin}` }
   return (
     <Table<TableRowRead>
+      // En-têtes en casse de phrase (variante opt-in `data-compacte` de `table.css`) : un libellé déclaré se lit tel qu'écrit, « Montant estimé ».
+      data-compacte=""
       caption={legende}
       // Défile en largeur dans son îlot, jamais en cartes : une fenêtre de bureau étroite garde tri et filtres par colonne (fiche D97 B).
       responsive="scroll"
