@@ -8,7 +8,7 @@
 // (`security-patterns.md § Validation des inputs`).
 import { chars } from "./blocks"
 import { IMPORT_CELL_MAX, IMPORT_COLUMNS_MAX, IMPORT_ROWS_MAX, LINK_PATTERN } from "./table-write"
-import { COLUMN_TEXT_MAX, instantOf, isEmail, isValidDate, KEY_COLUMN_TYPES, maxLengthOf, ROW_KEY_MAX, type CellValue, type ColumnType } from "./tables"
+import { COLUMN_TEXT_MAX, instantOf, isEmail, isValidDate, KEY_COLUMN_TYPES, maxLengthOf, ROW_KEY_MAX, tableColumnSchema, type CellValue, type ColumnType } from "./tables"
 
 const count = (value: number) => value.toLocaleString("en-US")
 
@@ -19,7 +19,7 @@ function quote(value: string): string {
 }
 
 /** Une colonne lue ou écrite par un import : celle d'un en-tête de tableau, ou déduite (`inferTable`). */
-export type ImportColumn = { name: string; type: ColumnType; options?: string[]; max_length?: number }
+export type ImportColumn = { name: string; label?: string; type: ColumnType; options?: string[]; max_length?: number }
 
 export type CellRead = { value: CellValue } | { empty: true } | { expected: string }
 
@@ -166,9 +166,23 @@ function proposedKey(columns: readonly ImportColumn[], rows: readonly (readonly 
 
 export type InferredTable = { columns: ImportColumn[]; key: string | null }
 
-/** Les types et la clé d'un tableau tirés de ses lignes (AC-b2) ; `enum` n'est jamais déduit (HN-E10S01-3). */
-export function inferTable(rows: readonly (readonly string[])[], names: readonly string[]): InferredTable {
-  const columns = names.map((name, index) => inferColumn(name, rows.map((row) => row[index] ?? "")))
+/**
+ * Une colonne et son libellé : l'en-tête sans ses blancs de bord (« Montant estimé » pour `montant_estime`), quand il
+ * diffère du nom et que `tableColumnSchema` l'admet (1 à 100 caractères) ; sinon aucun, l'écran montre le nom.
+ */
+function withLabel(column: ImportColumn, header: string | undefined): ImportColumn {
+  const label = tableColumnSchema.shape.label.safeParse(header)
+  return label.success && label.data !== undefined && label.data !== column.name ? { ...column, label: label.data } : column
+}
+
+/**
+ * Les types, les libellés et la clé d'un tableau tirés de ses lignes et de son en-tête (AC-b2) ; `enum` n'est jamais
+ * déduit (HN-E10S01-3). `names` vient de `columnNames(headers)` ; l'écran, `table.import`, le dépôt par lien et la
+ * conversion d'un tableau simple tirent ainsi les mêmes colonnes d'un même fichier. `headers` est facultatif parce
+ * que `./schemas` l'exporte et que le paquet ne fait qu'ajouter (ADR-006) : sans lui, aucun libellé.
+ */
+export function inferTable(rows: readonly (readonly string[])[], names: readonly string[], headers: readonly string[] = []): InferredTable {
+  const columns = names.map((name, index) => withLabel(inferColumn(name, rows.map((row) => row[index] ?? "")), headers[index]))
   return { columns, key: proposedKey(columns, rows) }
 }
 
