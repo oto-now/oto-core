@@ -1,4 +1,4 @@
-// Les connecteurs privés servis à une organisation (`connecteurs-prives.md` § Exposition) : la version servie de chacun,
+// Les connecteurs privés servis à une organisation (`connecteurs-prives-exposition.md` § Exposition) : la version servie de chacun,
 // déclarée comme un connecteur de l'hôte (`declared`, son transport gardé), gardée en mémoire sous (id, version), et la
 // vue de l'organisation (`ConnectorScope`) qui les ajoute à ceux de l'instance, construite par requête. Ses fonctions
 // sont servies sous l'espace de l'organisation (`custom_erp.search_produits`) ; ses comptes, ses activations et ses

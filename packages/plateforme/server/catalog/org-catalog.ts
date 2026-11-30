@@ -1,7 +1,7 @@
 // Le catalogue d'une organisation (`fonctions-d-un-hote.md` § Source par organisation) : celui de l'instance
 // (`assistantFunctions`), puis les fonctions de l'API de l'hôte de l'organisation (`host-api/`), qui y entrent comme des
 // fonctions de l'ERP, puis celles de ses connecteurs privés (`private-connectors/served.ts`), d'origine connecteur, vues
-// de ses membres seuls (`connecteurs-prives.md` § Exposition). Lu par les portes qui servent un assistant dans une
+// de ses membres seuls (`connecteurs-prives-exposition.md` § Exposition). Lu par les portes qui servent un assistant dans une
 // organisation : `read` d'une fonction, `call` et le contrôle d'une procédure, entier ; `find`, `read functions` et
 // `context`, filtré par la liste de la personne (`visibleOrgFunctions`, § Visibilité par personne). Module à part : le
 // registre reste synchrone et sans base.
