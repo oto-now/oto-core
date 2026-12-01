@@ -3,7 +3,8 @@
 // § Exposition) : l'ERP fictif enregistré par l'équipe plateforme se trouve par `find`, se lit par `read` et s'appelle
 // par `call` sous un compte ordinaire de l'organisation, avec sa clé d'API ; ses fonctions et ses formulaires restent
 // invisibles d'une autre organisation, qui nomme le sien pareil, sous une session ordinaire comme sous celle du
-// personnel de la plateforme, qui voit les deux organisations ; toute requête part par le transport gardé, et une
+// personnel de la plateforme, qui voit les deux organisations, et sa clé interne, nommée d'une autre organisation, n'y
+// ouvre ni compte, ni sonde, ni connexion ; toute requête part par le transport gardé, et une
 // adresse qui résout interne à l'appel, publique à l'écriture, est refusée ; une origine changée refuse le compte jusqu'à
 // une nouvelle saisie de sa clé ; une version qui ne se déclare plus est écartée ; l'export d'organisation n'emporte ni
 // compte ni activation d'un connecteur privé. Le réseau est simulé (`private-connector-wire.ts`) ; `fetch` lève s'il est
@@ -17,6 +18,7 @@ import { runCall, type CallInput } from "../../packages/plateforme/server/calls"
 import { orgConnectorAccountForms, setAccountSecret } from "../../packages/plateforme/server/connectors/account-secret"
 import { createAccount } from "../../packages/plateforme/server/connectors/accounts"
 import { listConnectorsForOrg, loadOpenConnectors } from "../../packages/plateforme/server/connectors/activations"
+import { probeConnector } from "../../packages/plateforme/server/connectors/probe"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import { find } from "../../packages/plateforme/server/find"
@@ -183,6 +185,23 @@ describe.skipIf(!sqlConfigured || pending.length > 0)(suite, { timeout: 120_000 
     expect([refused.message.includes("ERP Acme"), net.wire.requests]).toEqual([false, []])
     const [shared] = await fx.admin<{ label: string }[]>`select label from platform.connectors where name = ${key}`
     expect(shared.label).toBe(key)
+  })
+
+  it("should refuse the internal key of another organisation's private connector: no account, no dry-run probe, no connection", async () => {
+    // La clé interne d'Autre (`custom_<8 hex>`), nommée telle quelle sous une session d'Acme : sa vue n'a que ses connecteurs.
+    const [account, probe, connect] = await Promise.all([
+      refusal(createAccount(ada.db, ada.identity, { connector: theirKey, owner_kind: "org", label: "Leur ERP", mode: "reel" })),
+      refusal(probeConnector(ada.db, ada.identity, { connector: theirKey, input: { fields: { token: secret } } })),
+      refusal(call(ada, { function: "connector.connect", arguments: { connector: theirKey } })),
+    ])
+    expect([account, probe, connect].map((refused) => [refused.code, refused.message.startsWith(`Unknown connector ${theirKey}.`)])).toEqual([
+      ["not_found", true],
+      ["not_found", true],
+      ["not_found", true],
+    ])
+    expect(net.wire.requests).toEqual([])
+    const [{ count }] = await fx.admin<{ count: number }[]>`select count(*)::int as count from platform.accounts where connector = ${theirKey} and org_id = ${o.org.id}`
+    expect(count).toBe(0)
   })
 
   it("should let each organisation serve the same namespace and see its own only, under the platform staff who sees both too", async () => {

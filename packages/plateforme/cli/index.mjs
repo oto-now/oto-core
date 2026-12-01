@@ -27,7 +27,7 @@ const USAGE = `Usage : oto-platform migrations <sync|check> [options]
         oto-platform journal purge [--db-url <url>] [--journal-days <jours>] [--feedback-days <jours>]
         oto-platform comments notify [--db-url <url>]
         oto-platform org delete [--db-url <url>] --org <slug> [--yes --by <email>] [--without-storage]
-        oto-platform private-connector purge-version [--db-url <url>] --org <slug> --namespace <custom_…> --version <n> [--yes --by <email>]
+        oto-platform private-connector purge-version [--db-url <url>] --org <slug> --namespace <custom_…> --version <n> [--version <n> …] [--place <place>] [--yes --by <email>]
 
   Adresse de la base (db prepare, accounts secret, journal purge, comments notify, org delete,
   private-connector purge-version)
@@ -123,17 +123,20 @@ const USAGE = `Usage : oto-platform migrations <sync|check> [options]
     --without-storage  hôte sans stockage ; refusé si les variables sont posées ou si l'organisation
                        porte un fichier joint
 
-  private-connector purge-version [--db-url <url>] --org <slug> --namespace <custom_…> --version <n> [--yes --by <email>]
-    Efface le document d'une version d'un connecteur privé (un secret écrit par erreur dans sa définition) :
+  private-connector purge-version [--db-url <url>] --org <slug> --namespace <custom_…> --version <n> [--version <n> …] [--place <place>] [--yes --by <email>]
+    Efface le document de versions d'un connecteur privé (un secret écrit par erreur dans sa définition) :
     il devient un tombeau vide, daté, comme celui des versions au même contenu ; la version garde son numéro et
     sa place, et ne peut plus être servie.
     La version servie est refusée : servir une autre version d'abord, ou retirer le connecteur. Sans --yes,
     dit ce qui serait purgé et n'écrit rien ; avec --yes, purge et l'écrit au journal de l'équipe
-    plateforme au nom de --by. Déjà purgée : le dit, ne change rien.
+    plateforme au nom de --by. Déjà purgée : le dit, ne change rien. Une purge ne dispense pas de faire
+    tourner le secret chez le fournisseur : il reste quelques jours dans les sauvegardes de la base.
     --db-url     adresse de la base sans mot de passe (Adresse de la base, ci-dessus)
     --org        slug de l'organisation
     --namespace  espace servi du connecteur privé (custom_…)
-    --version    numéro de la version à purger
+    --version    numéro d'une version à purger ; se répète (un secret repris par plusieurs versions)
+    --place      place du secret dans la définition, en notation pointée (connector.headers.X-Token) : dit
+                 aussi les versions non purgées, servie comprise, qui portent la même valeur à cette place
     --yes        purge (sans lui, rien n'est écrit)
     --by         email d'un membre de l'équipe plateforme (platform_staff) ; exigé avec --yes
 
@@ -160,7 +163,8 @@ const OPTIONS = {
   yes: { type: 'boolean' },
   'without-storage': { type: 'boolean' },
   namespace: { type: 'string' },
-  version: { type: 'string' },
+  version: { type: 'string', multiple: true },
+  place: { type: 'string' },
   help: { type: 'boolean', short: 'h' },
 }
 // Options de chaque sous-commande : celle d'une autre y est une option inconnue.
@@ -172,7 +176,7 @@ const COMMANDS = {
   journal: { purge: ['db-url', 'journal-days', 'feedback-days'] },
   comments: { notify: ['db-url'] },
   org: { delete: ['db-url', 'org', 'by', 'yes', 'without-storage'] },
-  'private-connector': { 'purge-version': ['db-url', 'org', 'namespace', 'version', 'by', 'yes'] },
+  'private-connector': { 'purge-version': ['db-url', 'org', 'namespace', 'version', 'place', 'by', 'yes'] },
 }
 
 /** Usage incorrect : le problème nommé sur stderr, puis l'usage, code 2. */
@@ -309,6 +313,7 @@ export async function run(argv) {
       org: options.org,
       namespace: options.namespace,
       version: options.version,
+      place: options.place,
       by: options.by,
       yes: options.yes === true,
       print: (line) => console.log(line),

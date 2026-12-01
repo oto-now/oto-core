@@ -1,7 +1,7 @@
 # Connecteurs privés
 
 - **Statut** : validé avec JB le 27/11/2026
-- **Dernière révision** : 2026-11-30 (relecture de l'exposition)
+- **Dernière révision** : 2026-12-01 (suite de la relecture de sécurité)
 
 ## Résumé
 
@@ -72,11 +72,16 @@ une version de son connecteur.
    `https://<logo_domain>/`, que le serveur lit pour le logo) est lisible (`private_connector_address_unreadable`), en
    `https` (`_not_https`), sans identifiants `user:pass@` (`_userinfo`), sans query ni fragment (`_query`), sur le port
    443 (`_port`) ; puis elle passe la garde **par sa résolution** (`resolutionFault`, `address-guard.ts`) : une adresse
-   résolue interne (`_internal`, IPv4 décimale, `169.254.…`, ULA, site-local, IPv6 mappées ou traduites, et NAT64 jugé
-   par ses 32 derniers bits, compris) ou un nom qui ne se résout pas en 5 s (`_unresolved`) sont refusés ; la résolution
-   elle-même lève sur une adresse illisible ou autre que `https`. `logo_domain` est un nom d'hôte nu
-   (`private_connector_logo_domain`), et aucune autre valeur du connecteur ou de son `auth` n'est une adresse absolue
-   (`private_connector_address_not_admitted`), même là où le profil refuse déjà la clé. Aucune valeur fixe ne ressemble à un secret
+   résolue interne (`_internal`, IPv4 décimale, `169.254.…`, ULA, site-local, IPv6 mappées ou traduites, tout
+   `64:ff9b::/32` hors du NAT64 bien connu `64:ff9b::/96`, jugé par ses 32 derniers bits, compris) ou un nom qui ne se
+   résout pas en 5 s (`_unresolved`) sont refusés ; la résolution elle-même lève sur une adresse illisible ou autre que
+   `https`. `logo_domain` est un nom d'hôte nu (`private_connector_logo_domain`). Aucune autre valeur n'est une adresse
+   (`private_connector_address_not_admitted`), même là où le profil refuse déjà la clé ou la forme : une valeur se juge
+   par son origine, comme le parseur d'adresses la lit (tabulations et sauts de ligne effacés, `\` pour `/`), sous deux
+   bases, `https` et `http`, sans quoi `https:hôte` et `https:/hôte` se liraient relatifs. Le chemin d'une fonction,
+   collé à `base_url`, commence par `/` et reste sous sa base (ni `//hôte`, ni `/\hôte`, que le profil admet) ; une
+   autre valeur du connecteur, de son `auth` ou de l'appel d'une fonction (correspondances, constantes), sans espace
+   (une phrase qui cite une adresse reste permise), ne mène à aucune autre origine web ni n'a la forme `schéma://`. Aucune valeur fixe ne ressemble à un secret
    (`private_connector_literal_secret`, `literals.ts`) : en-têtes du connecteur, constantes d'en-tête, de query et de
    corps de chaque fonction, tableaux compris, et segments de chemin des adresses fixes : sous un nom dont le dernier
    mot porte un secret (`Authorization`, `X-Erp-Key`, `token`, `apiKey`, `password`…), ou par sa forme, quel que soit son
@@ -95,6 +100,8 @@ change rien). `restorePrivateConnector` : le document d'une version passée, con
 devient une version neuve qui la nomme ; sa source est relue à l'écriture, sous le verrou du connecteur et non purgée
 (`conflict` sinon). Deux premiers enregistrements simultanés d'un même espace donnent un connecteur et deux versions :
 l'insertion du connecteur est sans effet sur conflit, et le second prend la branche d'une version suivante, sous verrou.
+Un retour qui trouve le verrou tenu par une purge l'attend, puis relit sa source dans l'état validé : `db.tx` doit rester
+en READ COMMITTED, car en REPEATABLE READ cette relecture lirait l'instantané d'avant la purge, une source périmée.
 `removePrivateConnector` : le connecteur cesse d'être servi, sa clé et ses versions restent ; un enregistrement ou un
 retour sous le même espace le rouvre ; sa ligne se lit d'abord sous verrou (`not_found` si absente ou déjà retirée). Les
 trois écritures, leur aperçu et le contrôle à blanc sont réservés à l'équipe plateforme (`forbidden` sinon, avant toute
@@ -115,7 +122,8 @@ remplacé par son empreinte SHA-256 et sa taille (`adminJournalEntry`), qui suff
 écrite. Une purge n'a donc rien à y effacer.
 
 **Purge.** Un secret écrit par erreur dans une définition se retire de l'historique par la commande de l'hôte
-`oto-platform private-connector purge-version --org <slug> --namespace <custom_…> --version <n>`, sous le rôle
+`oto-platform private-connector purge-version --org <slug> --namespace <custom_…> --version <n>` (`--version` se
+répète : un secret repris par plusieurs versions, un libellé changé depuis, se purge en une fois), sous le rôle
 propriétaire : sans `--yes`, elle dit ce qu'elle ferait ; avec `--yes --by <email>` (un membre de l'équipe plateforme),
 elle remplace le document de la version par un tombeau `{}` daté (`purged_at`) et écrit la ligne `cli
 private_connector purge_version` au journal d'administration, en une transaction. La purge couvre les versions au contenu
@@ -123,7 +131,10 @@ identique (un retour copie le document qu'il reprend ; un enregistrement peut re
 purgées ensemble et nommées au compte rendu. La version garde son numéro, sa date et sa place ; elle ne peut plus être
 servie à nouveau (un retour est refusé, `conflict`). Une version servie, ou dont une copie est servie, est refusée :
 l'équipe plateforme en sert d'abord une autre (un retour, ou une définition corrigée), ou retire le connecteur, dont la
-dernière version devient alors purgeable.
+dernière version devient alors purgeable. `--place <place>` (en notation pointée, `connector.headers.X-Token`) dit en
+plus les versions non purgées, servie comprise, qui portent la même valeur à cette place, sans la citer : la purge ne
+les prend pas sans qu'on les nomme par `--version`. Une purge ne dispense jamais de faire tourner le secret chez le
+fournisseur : il a été lu par les membres, et reste quelques jours dans les sauvegardes de la base managée.
 
 **Exposition, garde de sortie et origine d'un secret** : [connecteurs-prives-exposition.md](connecteurs-prives-exposition.md).
 
@@ -201,6 +212,11 @@ clé, que ces lignes ne retrouveraient jamais, et une clé absente de `platform.
 
 ## Historique
 
+- 2026-12-01 : suite de la relecture de sécurité : valeurs jugées par leur origine, sous deux bases, chemins des
+  fonctions et appels compris ; tout `64:ff9b::/32` refusé hors du NAT64 bien connu ; purge de plusieurs versions et
+  versions qui portent la même valeur à une place nommée ; une purge ne dispense pas de faire tourner le secret, qui
+  reste dans les sauvegardes de la base ; `db.tx` en READ COMMITTED (source : relecture de sécurité des connecteurs
+  privés, 30/11/2026).
 - 2026-11-30 : relecture de l'exposition : une version qui ne se déclare plus est écartée, l'origine d'un secret part des
   adresses de la validation, lectures en une transaction et filtrées par l'organisation sous la session du personnel,
   comptes et activations d'un connecteur privé hors de l'export, exposition et garde de sortie tirées dans un document

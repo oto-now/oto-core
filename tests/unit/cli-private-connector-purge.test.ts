@@ -1,6 +1,6 @@
 // @vitest-environment node
 // `oto-platform private-connector purge-version` sans base (`connecteurs-prives.md` § Purge) : l'usage, et les refus
-// rendus avant toute connexion (slug, espace ou version mal écrits), sans rien du mot de passe de l'URL. La purge
+// rendus avant toute connexion (slug, espace, version ou place mal écrits), sans rien du mot de passe de l'URL. La purge
 // elle-même se joue sur une vraie base (`tests/integration/connecteurs-prives.test.ts`).
 import { spawnSync } from "child_process"
 import { randomBytes } from "crypto"
@@ -17,7 +17,7 @@ function cli(args: string[]) {
   return { code: result.status, first: result.stderr.split("\n")[0] }
 }
 
-async function run(options: { org?: string; namespace?: string; version?: string }) {
+async function run(options: { org?: string; namespace?: string; version?: string | string[]; place?: string }) {
   // L'adresse à mot de passe se compose à l'exécution, sans sa forme en littéral, que `check-public` refuse.
   const dbUrl = new URL("postgresql://db.example.invalid:5432/app")
   dbUrl.username = "admin"
@@ -29,6 +29,7 @@ async function run(options: { org?: string; namespace?: string; version?: string
     org: options.org ?? "acme",
     namespace: options.namespace ?? "custom_erp",
     version: options.version ?? "2",
+    place: options.place,
     yes: true,
     by: "staff@example.invalid",
     print: (line) => printed.push(line),
@@ -48,6 +49,8 @@ describe("oto-platform private-connector purge-version", () => {
       cli(base),
       cli([...base, "--db-url", "postgresql://x", "--org", "acme", "--namespace", "custom_erp", "--version", "2", "--yes"]),
       cli([...base, "--org", "acme", "--namespace", "custom_erp", "--version", "2"]),
+      // `--version` se répète, `--place` est admis : la ligne de commande passe jusqu'à l'adresse de la base.
+      cli([...base, "--org", "acme", "--namespace", "custom_erp", "--version", "2", "--version", "3", "--place", "connector.headers.X-Token"]),
     ]).toEqual([
       { code: 2, first: "oto-platform : « private-connector purge-version » attend --org <slug>, --namespace <custom_…> et --version <n>" },
       { code: 2, first: "oto-platform : « private-connector purge-version --yes » attend --by <email>" },
@@ -55,18 +58,31 @@ describe("oto-platform private-connector purge-version", () => {
         code: 2,
         first: "oto-platform : « private-connector purge-version » : adresse de la base absente : PLATFORM_ADMIN_DATABASE_URL dans l'environnement, ou --db-url <url> sans mot de passe",
       },
+      {
+        code: 2,
+        first: "oto-platform : « private-connector purge-version » : adresse de la base absente : PLATFORM_ADMIN_DATABASE_URL dans l'environnement, ou --db-url <url> sans mot de passe",
+      },
     ])
   })
 
-  it("should refuse a malformed slug, namespace or version before any connection, without the password", async () => {
-    const results = await Promise.all([run({ org: "Acme!" }), run({ namespace: "erp" }), run({ version: "0" }), run({ version: "2.5" })])
-    expect(results.map(({ code, connected }) => [code, connected])).toEqual([
-      [1, false],
-      [1, false],
-      [1, false],
-      [1, false],
+  it("should refuse a malformed slug, namespace, version (one of several) or place before any connection, without the password", async () => {
+    const results = await Promise.all([
+      run({ org: "Acme!" }),
+      run({ namespace: "erp" }),
+      run({ version: "0" }),
+      run({ version: "2.5" }),
+      run({ version: ["2", "3x"] }),
+      run({ place: "connector..headers" }),
     ])
-    expect(results.map(({ printed }) => printed.split(" : ")[1])).toEqual(["--org attend le slug d'une organisation (« Acme! »)", "--namespace attend l'espace servi d'un connecteur privé, custom_… (« erp »)", "--version attend un numéro de version, un entier à partir de 1 (« 0 »)", "--version attend un numéro de version, un entier à partir de 1 (« 2.5 »)"])
+    expect(results.map(({ code, connected }) => [code, connected])).toEqual(results.map(() => [1, false]))
+    expect(results.map(({ printed }) => printed.split(" : ")[1])).toEqual([
+      "--org attend le slug d'une organisation (« Acme! »)",
+      "--namespace attend l'espace servi d'un connecteur privé, custom_… (« erp »)",
+      "--version attend un numéro de version, un entier à partir de 1 (« 0 »)",
+      "--version attend un numéro de version, un entier à partir de 1 (« 2.5 »)",
+      "--version attend un numéro de version, un entier à partir de 1 (« 3x »)",
+      "--place attend une place de la définition en notation pointée, connector.headers.X-Token (« connector..headers »)",
+    ])
     for (const { printed, password } of results) expect(printed).not.toContain(password)
   })
 })
