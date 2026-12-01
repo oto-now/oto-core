@@ -6,7 +6,7 @@
 // règles de l'espace. `context` et son aperçu (E05-S04) dérivent du même assemblage : un seul rendu.
 //
 // Repris de la maquette (`mcp-test/src/proto/services/context.ts` l. 238-269) : phrase nettoyée,
-// routage en parallèle de l'émission du code, cible du journal = procédure servie, sinon la phrase,
+// routage en parallèle de l'émission du code, cible du journal = procédure servie (jamais la phrase),
 // borne des nouveautés lue avant l'émission du code. Repris d'Oto (`oto_mcp/instructions.py`
 // l. 258-294) : une seule liste de blocs ordonnés dont dérivent le texte servi et la vue de
 // transparence ; un contexte servi même quand une lecture échoue (« fail-open »). Retiré : lecture par
@@ -15,7 +15,7 @@ import { ctxChanges, issueCtx, lastCtxAt } from "../ctx"
 import type { PlatformDb } from "../db"
 import { inTransaction } from "../errors"
 import type { Identity } from "../identity"
-import { clip, lastHostSignature, MAX_TARGET_CHARS } from "../journal"
+import { lastHostSignature } from "../journal"
 import {
   CANDIDATES_SHOWN,
   decide,
@@ -133,12 +133,13 @@ function routingData({ candidates, served, kind, revision }: Routing) {
 
 /**
  * Émet le `ctx` avec la signature du dernier `initialize` de cette personne à ce même agent (N3) ; `contexts` : les
- * révisions déjà lues à garder (`context` léger, HN-E11S19-2), relues sinon.
+ * révisions déjà lues à garder (`context` léger, HN-E11S19-2), relues sinon ; `root` : le code qui a ouvert la
+ * conversation, quand ce code en remplace un autre.
  */
-async function issueWithHost(db: PlatformDb, identity: Identity, request: { userAgent: string | null; contexts?: Record<string, number> }) {
-  const { userAgent, contexts } = request
+async function issueWithHost(db: PlatformDb, identity: Identity, request: { userAgent: string | null; contexts?: Record<string, number>; root?: string }) {
+  const { userAgent, contexts, root } = request
   const host = await lastHostSignature(db, identity, userAgent)
-  const code = await issueCtx(db, identity, { host, userAgent, contexts })
+  const code = await issueCtx(db, identity, { host, userAgent, contexts, root })
   return { code, host }
 }
 
@@ -249,7 +250,7 @@ export async function assembleContext(db: PlatformDb, identity: Identity, assemb
 async function lightContext(
   db: PlatformDb,
   identity: Identity,
-  input: { phrase?: string; since: { code: string; host: string | null; changed: string[]; seen: Record<string, number> } },
+  input: { phrase?: string; since: { code: string; root: string; host: string | null; changed: string[]; seen: Record<string, number> } },
   request: ContextRequest,
 ): Promise<ToolOutput> {
   const { since } = input
@@ -267,7 +268,7 @@ async function lightContext(
     : []
   if (parts === null) return fullContext(db, identity, input, request)
   const [issued, routing] = await Promise.all([
-    changed ? issueWithHost(db, identity, { userAgent: request.userAgent, contexts: since.seen }) : { code: since.code, host: since.host },
+    changed ? issueWithHost(db, identity, { userAgent: request.userAgent, contexts: since.seen, root: since.root }) : { code: since.code, host: since.host },
     phrase === undefined ? NO_REQUEST : routePhrase(db, identity, phrase),
   ])
   const { candidates, kind, settings } = routing
@@ -277,7 +278,7 @@ async function lightContext(
   return {
     text: renderContext(blocks, CONTEXT_BUDGET, identity.org.prefix).text,
     data: { ctx: issued.code, ...routingData(routing) },
-    target: routing.served?.path ?? (phrase === undefined ? null : clip(phrase, MAX_TARGET_CHARS)),
+    target: routing.served?.path ?? null,
     ctx: issued.code,
     host: issued.host,
   }
@@ -328,7 +329,7 @@ async function fullContext(
   // La conversation précédente borne les nouveautés : lue avant l'émission du nouveau code (AC2).
   const since = await newsSince(db, identity)
   const issued = issueWithHost(db, identity, { userAgent: request.userAgent })
-  const { code, text, routing, phrase } = await assembleContext(db, identity, {
+  const { code, text, routing } = await assembleContext(db, identity, {
     phrase: input.phrase,
     origin: request.origin,
     code: issued.then((ctx) => ctx.code),
@@ -340,8 +341,8 @@ async function fullContext(
   return {
     text: request.pseudonymized ? `${text}\n\n${PSEUDONYM_NOTICE}` : text,
     data: { ctx: code, ...routingData(routing) },
-    // La procédure servie, sinon la phrase : ce que relisent l'usage (E08-S09) et le bonus d'usage.
-    target: routing.served?.path ?? (phrase === undefined ? null : clip(phrase, MAX_TARGET_CHARS)),
+    // La procédure servie, que relisent l'usage (E08-S09) et le bonus d'usage ; jamais la phrase (`withoutRequest`).
+    target: routing.served?.path ?? null,
     ctx: code,
     host,
   }

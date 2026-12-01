@@ -297,7 +297,7 @@ demandée.
 et ce qui sert ; le serveur le raconte, jamais le modèle.
 
 Le journal regroupe les appels par code `ctx`, donc par conversation, sans outil de début ni de fin
-à demander au modèle. Les demandes restées sans procédure nourrissent les résumés ; les retours des
+à demander au modèle. Les conversations restées sans procédure se listent, sans leur demande, que le journal ne garde pas : l'administrateur demande à la personne ce qu'elle cherchait pour enrichir les résumés ; les retours des
 assistants sont recoupés avec le journal avant toute décision.
 
 | Écran | Référence UI | Ce qu'il montre |
@@ -580,7 +580,7 @@ qu'Oto fait et qui ne revient pas (`docs/conception/vue-d-ensemble.md`).
 | L'enregistrement dynamique des clients cède la place aux Client ID Metadata Documents dans la spécification MCP | Un host nouveau ne s'enregistre plus chez l'émetteur | Émetteur choisi sur sa prise en charge des deux ; mesure à chaque émetteur nouveau |
 | Le rafraîchissement silencieux d'un jeton au-delà d'une heure n'a pas été éprouvé en campagne | Un host qui ne se reconnecte pas seul | Retirer le membre reste la coupure immédiate ; mesure à la première campagne longue |
 | Un autre connecteur de l'utilisateur capte une demande (un connecteur de prospection tiers, Slack) | `context` n'est pas appelé, la procédure pas servie | Nom du connecteur et phrase de préférences ; effet de la phrase à mesurer sur claude.ai |
-| Une paraphrase éloignée du résumé n'est pas servie ; une question de données ressemble à une procédure | Une question de plus, ou une procédure servie à tort | Résumés enrichis des demandes du journal ; consigne données ou action ; aucune écriture sans l'étape demandée |
+| Une paraphrase éloignée du résumé n'est pas servie ; une question de données ressemble à une procédure | Une question de plus, ou une procédure servie à tort | Résumés enrichis de ce que les personnes cherchaient, demandé à partir des conversations sans procédure (le journal ne garde pas les demandes) ; consigne données ou action ; aucune écriture sans l'étape demandée |
 | ChatGPT bloque un appel avant le serveur, ou écrit sans preuve | Une étape manque, ou une valeur sans source | Compte-rendu identifiant par identifiant ; `table.write` refuse une valeur nouvelle sans preuve dans un tableau qui l'exige |
 | Un jeton de lien public fuite | Lecture du contenu jusqu'à la désactivation | Lien révocable, listé à l'admin, jamais indexé |
 

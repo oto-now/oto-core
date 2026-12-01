@@ -477,6 +477,7 @@ export type Database = {
           created_at: string
           host: string | null
           org_id: string
+          root: string | null
           rules_version: number
           user_agent: string | null
           user_id: string
@@ -487,6 +488,7 @@ export type Database = {
           created_at?: string
           host?: string | null
           org_id: string
+          root?: string | null
           rules_version: number
           user_agent?: string | null
           user_id: string
@@ -497,6 +499,7 @@ export type Database = {
           created_at?: string
           host?: string | null
           org_id?: string
+          root?: string | null
           rules_version?: number
           user_agent?: string | null
           user_id?: string

@@ -36,13 +36,9 @@ export type ListeDesConversationsProps = {
   sansFiltre: string
 }
 
-/**
- * La procédure servie ; sinon « Aucune » et la demande, déjà coupée par le service
- * (`JOURNAL_REQUEST_CHARS`) ; « — » sans `context` visible.
- */
+/** « Aucune » sans procédure servie (la demande n'est jamais gardée au journal) ; « — » sans `context` visible. */
 function servie(conversation: ConversationSummary): string {
-  if (!conversation.context) return ABSENT
-  return conversation.request ? `Aucune « ${conversation.request} »` : "Aucune"
+  return conversation.context ? "Aucune" : ABSENT
 }
 
 function versLigne(conversation: ConversationSummary, props: Pick<ListeDesConversationsProps, "hrefDOuverture" | "hrefDuNoeud">): LigneDeConversation {

@@ -33,7 +33,7 @@ const USAGE: UsageSummary = {
   ],
   unmatched: {
     count: 2,
-    items: [{ ctx: "DEMO-0004", at: "2026-09-23T13:00:00.000Z", person: null, phrase: "Prépare le planning des tournées de la semaine", host: null }],
+    items: [{ ctx: "DEMO-0004", at: "2026-09-23T13:00:00.000Z", person: null, phrase: "", host: null }],
   },
   statistics: {
     adoption: {
@@ -217,9 +217,9 @@ describe("EcranUsage islands (AC3 to AC6, AC8)", () => {
 
     const sansProcedure = within(ilot("Conversations sans procédure"))
     expect(sansProcedure.getByText("2 conversations sans procédure trouvée")).toBeInTheDocument()
-    expect(sansProcedure.getByText("Ces demandes n'ont trouvé ni procédure ni appel : elles nourrissent le titre et le résumé des procédures.")).toBeInTheDocument()
+    expect(sansProcedure.getByText(/La demande n'est pas gardée au journal/)).toBeInTheDocument()
     const [demande] = sansProcedure.getAllByRole("row").slice(1)
-    expect(cellules(demande)).toEqual(["23 septembre 2026 à 15:00", "Personne retirée", "Prépare le planning des tournées de la semaine (conversation DEMO-0004)", "—"])
+    expect(cellules(demande)).toEqual(["23 septembre 2026 à 15:00 (conversation DEMO-0004)", "Personne retirée", "—"])
     expect(within(demande).getByRole("link")).toHaveAttribute("href", "/journal?conversation=DEMO-0004&period=7")
   })
 

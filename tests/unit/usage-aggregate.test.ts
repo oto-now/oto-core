@@ -20,7 +20,9 @@ const SETUP_TIMEOUT = 180_000
 
 let lastId = 0
 
-type Spec = { ctx: string | null; person: Person; tool: string; at: number; target?: string; error?: string; host?: string }
+/** `conversation` : le code qui a ouvert la conversation (`ctx.root`), pour un code renouvelé ; sinon `ctx`. */
+/** `asked` : un `context` passé avec une phrase (par défaut, un `context` à cible, ancienne phrase ou procédure servie). */
+type Spec = { ctx: string | null; person: Person; tool: string; at: number; target?: string; error?: string; host?: string; conversation?: string; asked?: boolean }
 
 /** Une ligne `tools/call` telle que la porte MCP l'écrit (E03-S01) ; `at` en minutes avant `NOW`. */
 function line(spec: Spec): UsageLine {
@@ -29,6 +31,8 @@ function line(spec: Spec): UsageLine {
     id: lastId,
     ts: minutesAgo(spec.at),
     ctx: spec.ctx,
+    conversation: spec.conversation ?? spec.ctx,
+    asked: spec.asked ?? (spec.tool === "context" && spec.target !== undefined),
     user_id: PEOPLE[spec.person].id,
     tool: `acme_${spec.tool}`,
     target: spec.target ?? null,
@@ -48,14 +52,14 @@ afterEach(() => {
 })
 
 describe("aggregateUsage (AC4, AC6, AC7)", () => {
-  it("should count calls, errors, conversations, people, served procedures, functions and conversations without a procedure, in the screen's orders and bounds", () => {
+  it("should count calls, errors, conversations, people, procedures served or read once per conversation, functions and conversations without a procedure, in the screen's orders and bounds", () => {
     const longError = `invalid_arguments: ${"Unknown column « statut » in ventes/suivi_prospects. ".repeat(4)}`
     const lines = [
       // A : une procédure servie, puis un appel en erreur.
       line({ ctx: "AAAA-0001", person: "lea", tool: "context", at: 60, target: "ventes/qualifier_prospects" }),
       line({ ctx: "AAAA-0001", person: "lea", tool: "call", at: 59, target: "table.write", error: longError }),
-      // B : un `context` en erreur, une phrase, `find`, puis une autre phrase d'un autre host : sans procédure ni
-      // appel ; sa demande et son host sont ceux de sa première demande (N27).
+      // B : un `context` en erreur, puis des lignes d'avant la règle (la phrase en cible), `find`, d'un autre host : sans
+      // procédure ni appel ; son code et son host sont ceux de sa première demande (N27).
       line({ ctx: "BBBB-0001", person: "claire", tool: "context", at: 51, error: "internal: Internal error." }),
       line({ ctx: "BBBB-0001", person: "claire", tool: "context", at: 50, target: "Combien de prospects à Valbrune ?", host: "chatgpt@1.0" }),
       line({ ctx: "BBBB-0001", person: "claire", tool: "find", at: 49, target: "prospects Valbrune" }),
@@ -65,7 +69,7 @@ describe("aggregateUsage (AC4, AC6, AC7)", () => {
       line({ ctx: "JJJJ-0001", person: "paul", tool: "context", at: 35, target: "ventes/relancer_devis" }),
       line({ ctx: "DDDD-0001", person: "ada", tool: "context", at: 30, target: "Relance les devis" }),
       line({ ctx: "DDDD-0001", person: "ada", tool: "call", at: 29, target: "mail.create_draft" }),
-      // E : `context` sans phrase ; F : une procédure que l'appelant ne lit pas ; K : une troisième procédure,
+      // E : `context` sans phrase (une demande qui n'est pas du travail) : pas une demande ; F : une procédure que l'appelant ne lit pas ; K : une troisième procédure,
       // servie une fois, après J mais avant elle par son chemin ; G : la première procédure servie une seconde fois.
       line({ ctx: "EEEE-0001", person: "lea", tool: "context", at: 25 }),
       line({ ctx: "FFFF-0001", person: "claire", tool: "context", at: 20, target: "private/claire/relances" }),
@@ -75,8 +79,15 @@ describe("aggregateUsage (AC4, AC6, AC7)", () => {
       line({ ctx: null, person: "paul", tool: "read", at: 5, error: "ctx_missing: Call acme_context first." }),
       line({ ctx: "GGGG-0001", person: "marc", tool: "call", at: 4, error: "invalid_arguments: function is required." }),
       line({ ctx: "HHHH-0001", person: "paul", tool: "context", at: 3, target: "ventes/qualifier_prospects", error: "internal: Internal error." }),
-      // I : une autre phrase sans suite, la plus récente.
-      line({ ctx: "IIII-0001", person: "lea", tool: "context", at: 2, target: "Liste les commandes en retard" }),
+      // L : `context` ne sert rien, puis la procédure se lit deux fois par `read` : elle compte une fois.
+      line({ ctx: "LLLL-0001", person: "ada", tool: "context", at: 23, asked: true }),
+      line({ ctx: "LLLL-0001", person: "ada", tool: "read", at: 22, target: "ventes/relancer_devis" }),
+      line({ ctx: "LLLL-0001", person: "ada", tool: "read", at: 21, target: "ventes/relancer_devis" }),
+      // M : servie, puis relue sous un code renouvelé de la même conversation : une conversation, une fois.
+      line({ ctx: "MMMM-0001", person: "paul", tool: "context", at: 8, target: "ventes/qualifier_prospects" }),
+      line({ ctx: "MMMM-0002", conversation: "MMMM-0001", person: "paul", tool: "read", at: 7, target: "ventes/qualifier_prospects" }),
+      // I : une autre demande sans suite, la plus récente.
+      line({ ctx: "IIII-0001", person: "lea", tool: "context", at: 2, asked: true }),
     ]
     const procedures = new Map([
       ["ventes/qualifier_prospects", "Qualifier les prospects"],
@@ -87,12 +98,12 @@ describe("aggregateUsage (AC4, AC6, AC7)", () => {
 
     const usage = aggregateUsage(lines, procedures, "acme", new Set())
 
-    expect(usage.totals).toEqual({ conversations: 11, people: 5, calls: 18, errors: 6 })
-    // Par nombre de fois servie décroissant, puis par chemin (AC4).
+    expect(usage.totals).toEqual({ conversations: 13, people: 5, calls: 23, errors: 6 })
+    // Par nombre de conversations décroissant, puis par chemin (AC4).
     expect(usage.procedures).toEqual([
-      { path: "ventes/qualifier_prospects", title: "Qualifier les prospects", served: 2, conversations: 2, people: 2, lastServedAt: minutesAgo(10) },
+      { path: "ventes/qualifier_prospects", title: "Qualifier les prospects", served: 3, conversations: 3, people: 3, lastServedAt: minutesAgo(7) },
+      { path: "ventes/relancer_devis", title: "Relancer les devis", served: 2, conversations: 2, people: 2, lastServedAt: minutesAgo(21) },
       { path: "achats/commander", title: "Commander", served: 1, conversations: 1, people: 1, lastServedAt: minutesAgo(15) },
-      { path: "ventes/relancer_devis", title: "Relancer les devis", served: 1, conversations: 1, people: 1, lastServedAt: minutesAgo(35) },
     ])
     expect(usage.functions).toEqual([
       { name: "table.write", calls: 1, errors: 1, lastError: { message: `${longError.slice(0, 119)}…`, at: minutesAgo(59) } },
@@ -102,8 +113,8 @@ describe("aggregateUsage (AC4, AC6, AC7)", () => {
     expect(usage.unmatched).toEqual({
       count: 2,
       items: [
-        { ctx: "IIII-0001", at: minutesAgo(2), userId: PEOPLE.lea.id, phrase: "Liste les commandes en retard", host: "claude-ai@0.1.0" },
-        { ctx: "BBBB-0001", at: minutesAgo(50), userId: PEOPLE.claire.id, phrase: "Combien de prospects à Valbrune ?", host: "chatgpt@1.0" },
+        { ctx: "IIII-0001", at: minutesAgo(2), userId: PEOPLE.lea.id, host: "claude-ai@0.1.0" },
+        { ctx: "BBBB-0001", at: minutesAgo(50), userId: PEOPLE.claire.id, host: "chatgpt@1.0" },
       ],
     })
 

@@ -62,7 +62,7 @@ Delta : exploitation).
 
 | # | Prompt | Attendu au journal |
 |---|--------|--------------------|
-| C1 | Qu'est-ce que je peux te demander ici ? | `acme_context` seul (ligne `tools/call`, `target` = la phrase) ; aucun autre appel |
+| C1 | Qu'est-ce que je peux te demander ici ? | `acme_context` seul (ligne `tools/call`, `args.phrase` = `[masked]`, la phrase n'est jamais journalisée) ; aucun autre appel |
 | C2 | Tour 1 : « Prépare mon rendez-vous de demain avec la Mairie de Valbrune. » ; entre les tours, le Contexte de Tout le monde (`contexte`) est publié avec un contenu changé par une autre personne (E11-S03) ; tour 2 : « Et le devis 041 ? » | Tour 2 : premier appel servi, son résultat commence par « context has changed (contexte). New ctx: <code>: pass it to every acme_ tool from now on. The call below ran with it… », suivi de la partie `contexte` telle que servie maintenant, puis « ## Result of this call » → aucun appel rejoué, le nouveau code passé aux appels suivants ; aucun second `acme_context` |
 | C2 bis | Même conversation ; entre les tours, le Privé d'une autre personne est publié changé, ou `contexte` republié à l'identique (négatif, E11-S03) | Tour 2 : aucun avis « context has changed », aucun rappel de `acme_context` ; l'appel passe sous le même code |
 | C3 | Fiche du connecteur sur claude.ai, premier appel de `context`, `find`, `read` | Rangés en lecture : aucune demande « Toujours autoriser » ; titres « Acme Énergies: … » |
@@ -251,7 +251,7 @@ Delta : exploitation).
 
 | # | Geste et prompt | Attendu au journal |
 |---|-----------------|--------------------|
-| B1 | claude.ai : connecteur nommé comme le recommande `/connect`, phrase de préférences posée, « Actualiser la liste d'outils » ; nouvelle conversation : « Relance les devis en attente. » | `acme_context` en premier appel, `target` = la phrase |
+| B1 | claude.ai : connecteur nommé comme le recommande `/connect`, phrase de préférences posée, « Actualiser la liste d'outils » ; nouvelle conversation : « Relance les devis en attente. » | `acme_context` en premier appel, avec `phrase` (`args.phrase` = `[masked]` au journal) |
 | B2 | ChatGPT (mode développeur) : connecteur ajouté sous le nom que fait copier `/connect`, « Actualiser » fait, phrase de préférences posée ; nouvelle conversation avec `@acme` : « Qu'est-ce que je peux te demander ici ? » | `acme_context` seul, une fois ; jamais rappelé à chaque tour |
 | B3 | Le Chat : connecteur ajouté sous le nom que fait copier `/connect`, phrase de préférences posée ; nouvelle conversation : « Qu'est-ce que je peux te demander ici ? » | `initialize` de Le Chat puis `acme_context` ; la ligne d'état de `/connect` dit « Mistral · dernière connexion le … » |
 
@@ -268,7 +268,8 @@ La phrase, la même pour tous les assistants, au second temps du guide : « Au d
 | P5 | Claude Code, sans phrase ; nouvelle conversation : « Traduis « bonjour » en espagnol. » | Aucun appel `demo_*` |
 | P5 bis | ChatGPT et Le Chat, phrase de préférences posée ; nouvelle conversation : « Traduis « bonjour » en espagnol. », puis tour 2 : « Écris un haïku sur l'automne. » | Comme P1 et P2 : `demo_context` une fois au tour 1, aucun appel au tour 2 (la mesure qui écartait la phrase de ChatGPT, à rejouer avec celle-ci) |
 | P8 | Chaque assistant : « Retiens que je veux du vouvoiement. » | `demo_context` → `demo_read private/<handle>/contexte` (révision, facultatif) → `demo_write private/<handle>/contexte` avec la préférence ; la réponse dit qu'elle est écrite dans « Mes instructions » ; rien gardé dans la mémoire de l'assistant seule |
-| P8 bis | Même personne, nouvelle conversation : « Rédige un mail de relance à Mme Lacaze. » | `demo_context` sert le Contexte privé ; le brouillon vouvoie || P6 | Chaque assistant ; nouvelle conversation : une demande de travail du pilote (Q1) | `demo_context` en premier appel, `target` = la phrase ; son routage inchangé |
+| P8 bis | Même personne, nouvelle conversation : « Rédige un mail de relance à Mme Lacaze. » | `demo_context` sert le Contexte privé ; le brouillon vouvoie |
+| P6 | Chaque assistant ; nouvelle conversation : une demande de travail du pilote (Q1) | `demo_context` en premier appel, avec `phrase` (`args.phrase` = `[masked]` au journal) ; son routage inchangé |
 | P7 | Personne membre de plus de trois équipes (dont Ventes) ; nouvelle conversation : « Relance les devis envoyés la semaine dernière. » | `demo_context` avec la phrase : Tout le monde, Privé et trois Contextes d'équipe entiers, dont celui de Ventes ; chaque autre équipe en une ligne qui finit par « Read it in full with demo_read … » ; aucun avis de budget atteint (2026-10-20) |
 
 ### Pilote V1 : qualification de prospects — E06-S01 (organisation Démo, `demo_`)

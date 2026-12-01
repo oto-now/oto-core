@@ -33,7 +33,7 @@ import { isPlatformError, PlatformError, type PlatformErrorCode } from "../serve
 import { recordFeedback } from "../server/feedback"
 import { find } from "../server/find"
 import type { Identity, IdentityOrg } from "../server/identity"
-import { clip, failedEntry, journalError, openedEntry, servedEntry, type JournalEntry } from "../server/journal"
+import { clip, failedEntry, journalError, openedEntry, servedEntry, withoutRequest, type JournalEntry } from "../server/journal"
 import { preferredTheme } from "../server/language"
 import { sayingPublished, withoutDraftRequest } from "../server/nodes/publish-always"
 import { readNode } from "../server/nodes/read"
@@ -222,7 +222,8 @@ async function runTool(
   const trace: CallTrace = {}
   const member: MemberDeps = { ...deps, identity: deps.caller.identity, trace }
   const started = Date.now()
-  const opened = openEntry(member, "tools/call", args)
+  // La demande de la personne (phrase de `context`, mots de `find`) ne va jamais au journal ; sa taille réelle, si.
+  const opened = { ...openEntry(member, "tools/call", withoutRequest(toolKey(deps.org.prefix, name), args)), args_chars: JSON.stringify(args).length }
   const entry: JournalEntry = { ...opened, tool: clip(name, MAX_NAME_CHARS), ctx: ctxOfArgs(args) }
   // La fonction demandée, posée avant les gardes : un `call` refusé la garde (E03-S04, N7).
   if (toolKey(deps.org.prefix, name) === "call") entry.target = functionOfArgs(args)

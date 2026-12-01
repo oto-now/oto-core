@@ -182,6 +182,21 @@ describe("tools/call guards before the database (AC11, AC15)", () => {
     expect(session.journal[0]).toMatchObject({ is_error: true, args_chars: size, args: { _truncated: true } })
   })
 
+  it("should never journal the phrase of context nor the words of find, served or refused, and keep their real size", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const session = await member()
+    // Plus de 2 ko : coupée, la phrase aurait laissé son début dans le `head` des arguments.
+    const phrase = "Mon augmentation de salaire est-elle validée ? ".repeat(60)
+    await session.call("context", { phrase })
+    await session.call("find", { ctx: "AAAA-BBBB", query: "salaire de Léa" })
+    expect(JSON.stringify(session.journal)).not.toContain("salaire")
+    // Refusés ici (la base n'est pas jointe) : aucune cible posée.
+    expect(session.journal.map(({ tool, args, args_chars, target }) => ({ tool, args, args_chars, target: target ?? null }))).toEqual([
+      { tool: "acme_context", args: { phrase: "[masked]" }, args_chars: JSON.stringify({ phrase }).length, target: null },
+      { tool: "acme_find", args: { ctx: "AAAA-BBBB", query: "[masked]" }, args_chars: JSON.stringify({ ctx: "AAAA-BBBB", query: "salaire de Léa" }).length, target: null },
+    ])
+  })
+
   it("should refuse a missing or malformed ctx before validating the other fields", async () => {
     const session = await member()
     for (const tool of ["find", "read", "call", "write", "feedback"]) {
