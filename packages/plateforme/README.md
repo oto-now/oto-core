@@ -629,8 +629,9 @@ registerConnectors([messagerie.connector], {
   `admin_connector` `create_account` avec `mode: "reel"`, ou par `createAccount` de `/server`. Un compte simulé d'un connecteur réel est refusé
   (`invalid_arguments`), un compte réel ou de bac à sable d'un connecteur simulé aussi (`unavailable_in_v1`).
 - **Secret et réglages** : jamais par un outil MCP. À l'écran Connecteurs, « Saisir la clé » ou « Remplacer la clé »
-  dans le détail d'un compte réel : la page passe à l'écran `formulaires: connectorAccountForms()` (de `/server`) dans
-  `DonneesDesConnecteurs` ; sans eux, l'écran ne crée que des comptes simulés. L'écran écrit par
+  dans le détail d'un compte réel : la page passe à l'écran `formulaires: await orgConnectorAccountForms(db, identity)`
+  (de `/server` : ceux de l'instance et des connecteurs privés de l'organisation) dans `DonneesDesConnecteurs` ; sans
+  eux, l'écran ne crée que des comptes simulés. L'écran écrit par
   `POST /api/platform/admin/accounts/<id>/secret` (`{ secret?: { champ: valeur | null }, settings?: { réglage:
   valeur | null } }`), réservée à qui gère le compte ; un nom absent est gardé, `null` ou vide l'efface ; le secret
   n'est jamais relu (« posé le … »). Par le service `setAccountSecret(db, identity, { account_id, input })` de

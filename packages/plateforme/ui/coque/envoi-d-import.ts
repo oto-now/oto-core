@@ -53,17 +53,18 @@ function valeursDe(lignes: readonly (readonly string[])[], rang: number): string
   return [...new Set(lignes.map((ligne) => (ligne[rang] ?? "").trim()).filter((valeur) => valeur !== ""))]
 }
 
-/** Une colonne déduite, au type choisi : une liste prend ses valeurs, un autre type perd `max_length`. */
+/** Une colonne déduite, au type choisi : une liste prend ses valeurs, un autre type perd `max_length` ; le libellé reste. */
 function colonneChoisie(colonne: ImportColumn, type: ColumnType | undefined, options: () => string[]): ImportColumn {
   if (type === undefined || type === colonne.type) return colonne
-  if (type === "enum") return { name: colonne.name, type, options: options() }
-  return type === "text" ? { ...colonne, type } : { name: colonne.name, type }
+  const base = colonne.label === undefined ? { name: colonne.name } : { name: colonne.name, label: colonne.label }
+  if (type === "enum") return { ...base, type, options: options() }
+  return type === "text" ? { ...colonne, type } : { ...base, type }
 }
 
-/** Le plan d'un tableau nouveau (AC-b1, AC-b2) : noms, types déduits puis choisis, clé proposée, sinon `ligne` générée. */
+/** Le plan d'un tableau nouveau (AC-b1, AC-b2) : noms, types et libellés déduits, types choisis, clé proposée, sinon `ligne` générée. */
 function planNouveau(entete: readonly string[], lignes: string[][], choix: Choix): PlanDuCsv {
   const noms = columnNames(entete)
-  const deduit = inferTable(lignes, noms)
+  const deduit = inferTable(lignes, noms, entete)
   const colonnes = deduit.columns.map((colonne, rang) => colonneChoisie(colonne, choix.types[colonne.name], () => valeursDe(lignes, rang)))
   const cle = choix.cle === undefined ? deduit.key : choix.cle
   if (cle !== null) return { columns: colonnes, key: cle, names: noms, rows: lignes, ignorees: [], entete: { columns: colonnes, key: cle }, cleGeneree: false, entetes: [...entete] }

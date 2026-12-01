@@ -1,8 +1,11 @@
 // Le catalogue d'une organisation (`fonctions-d-un-hote.md` § Source par organisation) : celui de l'instance
 // (`assistantFunctions`), puis les fonctions de l'API de l'hôte de l'organisation (`host-api/`), qui y entrent comme des
-// fonctions de l'ERP. Lu par les portes qui servent un assistant dans une organisation : `read` d'une fonction, `call` et
-// le contrôle d'une procédure, entier ; `find`, `read functions` et `context`, filtré par la liste de la personne
-// (`visibleOrgFunctions`, § Visibilité par personne). Module à part : le registre reste synchrone et sans base.
+// fonctions de l'ERP, puis celles de ses connecteurs privés (`private-connectors/served.ts`), d'origine connecteur, vues
+// de ses membres seuls (`connecteurs-prives-exposition.md` § Exposition). Lu par les portes qui servent un assistant dans une
+// organisation : `read` d'une fonction, `call` et le contrôle d'une procédure, entier ; `find`, `read functions` et
+// `context`, filtré par la liste de la personne (`visibleOrgFunctions`, § Visibilité par personne). Module à part : le
+// registre reste synchrone et sans base.
+import { PREFIX } from "@otomata_tech/connectors/custom-api"
 import { loadOpenConnectors } from "../connectors/activations"
 import type { PlatformDb } from "../db"
 import { functionCatalog } from "../find"
@@ -11,35 +14,46 @@ import { hostApiFunctions } from "../host-api/service"
 import { hostVisibility, type HostViewer, type HostVisibility } from "../host-api/visibility"
 import type { Identity } from "../identity"
 import { oidcMode } from "../issuer"
+import { privateCatalogFunctions, servedPrivateConnectors } from "../private-connectors/served"
 import type { ToolOutput } from "../tool-output"
 import { contractNames } from "./contracts"
 import type { CatalogFunction } from "./define"
 import { assistantFunctions, isActive } from "./registry"
 
 /**
- * Ce que voit l'assistant dans l'organisation de `identity` : l'instance, puis l'API de son hôte. Sans émetteur OIDC, une
- * instance n'a aucune API d'hôte (l'échange de jeton en exige un, le rafraîchissement refuse le document) : rien n'est lu.
+ * Ce que voit l'assistant dans l'organisation de `identity` : l'instance, puis l'API de son hôte, puis ses connecteurs
+ * privés. Sans émetteur OIDC, une instance n'a aucune API d'hôte (l'échange de jeton en exige un, le rafraîchissement
+ * refuse le document) : elle n'est pas lue. Avec `names`, le catalogue où chercher ces seuls noms.
  */
-export async function orgAssistantFunctions(db: PlatformDb, identity: Identity): Promise<CatalogFunction[]> {
-  if (!oidcMode()) return assistantFunctions()
-  return [...assistantFunctions(), ...(await hostApiFunctions(db, identity))]
+export async function orgAssistantFunctions(db: PlatformDb, identity: Identity, names?: readonly string[]): Promise<CatalogFunction[]> {
+  const served = oidcMode() ? [...assistantFunctions(), ...(await hostApiFunctions(db, identity))] : assistantFunctions()
+  // Pour des noms donnés (`call`, `read`, une procédure) : une fonction privée est servie sous le préfixe réservé, d'autres
+  // noms ne les lisent pas.
+  if (names !== undefined && !names.some((name) => name.trim().toLowerCase().startsWith(PREFIX))) return served
+  return [...served, ...privateCatalogFunctions(await servedPrivateConnectors(db, identity), served)]
 }
 
 /**
- * Le catalogue que la personne voit : celui de l'instance, les fonctions de l'hôte de sa liste, et cette visibilité
- * (`visibility`), dont l'index dit la raison quand la liste est indisponible.
+ * Le catalogue que la personne voit : celui de l'instance et des connecteurs privés de l'organisation (`instance`), les
+ * fonctions de l'hôte de sa liste, et cette visibilité (`visibility`), dont l'index dit la raison quand la liste est
+ * indisponible.
  */
 export type VisibleOrgFunctions = { instance: CatalogFunction[]; host: CatalogFunction[]; visibility: HostVisibility }
 
 /**
- * Ce que l'index montre à la personne (`find`, `read functions`, `context`) : l'instance, puis les seules fonctions de
- * l'hôte que sa liste (`/me/functions`) nomme ; une liste indisponible n'en montre aucune. Le routage seul : `call` lit
+ * Ce que l'index montre à la personne (`find`, `read functions`, `context`) : l'instance et les connecteurs privés de
+ * l'organisation, puis les seules fonctions de l'hôte que sa liste (`/me/functions`) nomme ; une liste indisponible n'en
+ * montre aucune. Les fonctions de l'hôte ne se lisent que pour cette liste, ou, liste indisponible, pour écarter une
+ * fonction privée qui prendrait un de leurs noms quand un connecteur privé est servi. Le routage seul : `call` lit
  * `orgAssistantFunctions`, et l'hôte décide.
  */
 export async function visibleOrgFunctions(db: PlatformDb, identity: Identity, viewer: HostViewer): Promise<VisibleOrgFunctions> {
-  const visibility = await hostVisibility(db, identity, viewer)
-  const host = visibility.kind === "visible" ? visibleHostFunctions(await hostApiFunctions(db, identity), visibility) : []
-  return { instance: assistantFunctions(), host, visibility }
+  const [visibility, served] = await Promise.all([hostVisibility(db, identity, viewer), servedPrivateConnectors(db, identity)])
+  const readHost = visibility.kind === "visible" || (visibility.kind === "unavailable" && served.length > 0)
+  const hostFunctions = readHost ? await hostApiFunctions(db, identity) : []
+  const host = visibility.kind === "visible" ? visibleHostFunctions(hostFunctions, visibility) : []
+  const instance = assistantFunctions()
+  return { instance: [...instance, ...privateCatalogFunctions(served, [...instance, ...hostFunctions])], host, visibility }
 }
 
 /**

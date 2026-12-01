@@ -181,6 +181,15 @@ describe("a file returned by a third party", () => {
     expect(logged()).not.toContain(SECRET_MARK)
   })
 
+  it("should name a function that engages by the name the assistant calls, in the text of the file it keeps", async () => {
+    const base = fileConnector()
+    registerConnectors([{ ...base, functions: base.functions.map((fn) => (fn.name === "crm.get_call_recording" ? { ...fn, class: "write" as const, act: true } : fn)) }])
+    api(json({ call: { id: 987654321, recording: SIGNED } }))
+    download(audio(1_900_000))
+    const output = await run("crm_act.get_call_recording", { call_id: 987654321 })
+    expect(output.text.split("\n")[0]).toMatch(/^crm_act\.get_call_recording: file ready: /)
+  })
+
   it("should refuse not_enabled before calling the third party when files are not enabled", async () => {
     state.storage = false
     const calls = api(json({ call: { recording: SIGNED } }))

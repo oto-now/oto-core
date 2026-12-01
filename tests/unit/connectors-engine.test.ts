@@ -184,6 +184,15 @@ describe("described connector engine", () => {
     const summary = await fn?.summarize?.(context(secret()), { label: "Fees", lines: [] } as never)
     expect(summary).toEqual({ text: 'Post entry "Fees": it cannot be deleted.', data: { arguments: { label: "Fees", lines: [] } } })
   })
+
+  it("should name a function that engages by the name the assistant calls, in its result text", async () => {
+    stub(json({ id: 9 }), json(null))
+    const entry = { label: "Fees", lines: [{ debit: "15.00" }, { credit: "15" }] }
+    expect([(await run("crm_act.post_entry", entry)).text, (await run("crm_act.post_entry", entry)).text]).toEqual([
+      'crm_act.post_entry:\n{"id":9}',
+      "crm_act.post_entry: done; Crm returned no content.",
+    ])
+  })
 })
 
 describe("described connector engine, account state (oto-core#69)", () => {

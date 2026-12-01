@@ -298,7 +298,7 @@ export async function importLot(context: ImportContext, body: unknown): Promise<
  */
 export function inferredHeader(headers: readonly string[], rows: readonly (readonly string[])[], key: string | undefined): ImportedHeader {
   const names = columnNames(headers)
-  const inferred = inferTable(rows, names)
+  const inferred = inferTable(rows, names, headers)
   if (key === undefined) {
     if (inferred.key === null) throw new PlatformError("invalid_arguments", "no column has a value on every line, all distinct: pass key, the column that identifies a row")
     return { columns: inferred.columns, key: inferred.key }
@@ -313,7 +313,7 @@ function importReport(outcome: ImportOutcome, created: ImportedHeader | undefine
   const path = outcome.table.node.path
   const { ignored } = outcome
   const lines = [
-    ...(created ? [`Created and published ${path}: ${created.columns.map((column) => `${column.name} (${column.type})`).join(", ")}; key ${created.key}.`] : []),
+    ...(created ? [`Created and published ${path}: ${created.columns.map((column) => `${column.name}${column.label === undefined ? "" : ` « ${column.label} »`} (${column.type})`).join(", ")}; key ${created.key}.`] : []),
     `${path}: ${formatCount(outcome.created)} row(s) created, ${formatCount(outcome.updated)} updated, ${formatCount(outcome.unchanged)} unchanged.`,
     ...(ignored.length > 0 ? [`Ignored columns, not in the table or its state column: ${ignored.join(", ")}.`] : []),
   ]
