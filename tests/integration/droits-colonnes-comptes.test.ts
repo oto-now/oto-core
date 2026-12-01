@@ -37,6 +37,7 @@ const NOT_INSERTED: Record<string, string> = {
   secret_ciphertext: BY_THE_SERVER,
   secret_fields: BY_THE_SERVER,
   secret_updated_at: BY_THE_SERVER,
+  secret_origin: BY_THE_SERVER,
   token_ciphertext: BY_THE_SERVER,
   token_expires_at: BY_THE_SERVER,
   granted_scopes: BY_THE_SERVER,
@@ -50,6 +51,8 @@ const UPDATED_BY_SERVER = [
   "secret_ciphertext",
   "secret_fields",
   "secret_updated_at",
+  // L'origine d'un secret de connecteur privé (`20261129180000`), écrite avec lui.
+  "secret_origin",
   "token_ciphertext",
   "token_expires_at",
   "granted_scopes",

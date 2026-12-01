@@ -19,7 +19,6 @@ import {
   type TableHeader,
   type TableImportBody,
 } from "../../schemas"
-import { tableColumnSchema } from "../../schemas/tables"
 import { appelerPlateforme, type ErreurPlateforme } from "../api/client"
 
 /** L'encodage d'un CSV lu (AC-b1) : UTF-8 s'il se décode sans faute, sinon Windows-1252 ; modifiable. */
@@ -54,29 +53,19 @@ function valeursDe(lignes: readonly (readonly string[])[], rang: number): string
   return [...new Set(lignes.map((ligne) => (ligne[rang] ?? "").trim()).filter((valeur) => valeur !== ""))]
 }
 
-/** Une colonne déduite, au type choisi : une liste prend ses valeurs, un autre type perd `max_length`. */
+/** Une colonne déduite, au type choisi : une liste prend ses valeurs, un autre type perd `max_length` ; le libellé reste. */
 function colonneChoisie(colonne: ImportColumn, type: ColumnType | undefined, options: () => string[]): ImportColumn {
   if (type === undefined || type === colonne.type) return colonne
-  if (type === "enum") return { name: colonne.name, type, options: options() }
-  return type === "text" ? { ...colonne, type } : { name: colonne.name, type }
+  const base = colonne.label === undefined ? { name: colonne.name } : { name: colonne.name, label: colonne.label }
+  if (type === "enum") return { ...base, type, options: options() }
+  return type === "text" ? { ...colonne, type } : { ...base, type }
 }
 
-/**
- * Une colonne créée par l'import, avec son en-tête d'origine pour libellé (#228) : rogné, quand il diffère du nom tiré
- * et tient dans un libellé ; « Montant estimé » le garde, « ref » ne prend rien.
- */
-function avecLibelle(colonne: ImportColumn, cellule: string | undefined): ImportColumn & { label?: string } {
-  const libelle = (cellule ?? "").trim()
-  // La borne et le rognage sont ceux du schéma de la colonne : un libellé qu'il refuse n'est pas posé.
-  if (libelle === colonne.name || !tableColumnSchema.shape.label.safeParse(libelle).success) return colonne
-  return { ...colonne, label: libelle }
-}
-
-/** Le plan d'un tableau nouveau (AC-b1, AC-b2) : noms, types déduits puis choisis, libellés, clé proposée, sinon `ligne` générée. */
+/** Le plan d'un tableau nouveau (AC-b1, AC-b2) : noms, types et libellés déduits, types choisis, clé proposée, sinon `ligne` générée. */
 function planNouveau(entete: readonly string[], lignes: string[][], choix: Choix): PlanDuCsv {
   const noms = columnNames(entete)
-  const deduit = inferTable(lignes, noms)
-  const colonnes = deduit.columns.map((colonne, rang) => avecLibelle(colonneChoisie(colonne, choix.types[colonne.name], () => valeursDe(lignes, rang)), entete[rang]))
+  const deduit = inferTable(lignes, noms, entete)
+  const colonnes = deduit.columns.map((colonne, rang) => colonneChoisie(colonne, choix.types[colonne.name], () => valeursDe(lignes, rang)))
   const cle = choix.cle === undefined ? deduit.key : choix.cle
   if (cle !== null) return { columns: colonnes, key: cle, names: noms, rows: lignes, ignorees: [], entete: { columns: colonnes, key: cle }, cleGeneree: false, entetes: [...entete] }
   const genere = withLineKey(noms, lignes)

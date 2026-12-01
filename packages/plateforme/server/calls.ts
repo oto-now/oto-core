@@ -27,6 +27,7 @@ import { connectorBarrier, paidByHostKey } from "./connectors/adoption"
 import { isSimulatedConnector, modeLabel } from "./connectors/modes"
 import { resolveAccount, runningTeam, type ResolvedAccount, type RunningTeam } from "./connectors/resolution"
 import type { PlatformDb } from "./db"
+import { connectorScopeFor } from "./private-connectors/served"
 import { issuesText, PlatformError } from "./errors"
 import type { Identity } from "./identity"
 import type { Dictionary } from "./pseudonym/dictionary"
@@ -270,7 +271,7 @@ const pseudonymizerOf = (dictionary: Dictionary) => (text: string): string => ps
 export async function runCall(deps: CallDeps, input: CallInput): Promise<CallOutput> {
   const { db, identity } = deps
   const prefix = identity.org.prefix
-  const functions = deps.functions ?? (await orgAssistantFunctions(db, identity))
+  const functions = deps.functions ?? (await orgAssistantFunctions(db, identity, [input.function]))
   const fn = findFunction(functions, input.function.trim().toLowerCase())
   if (!fn) throw unknownFunction(functions, input.function, prefix)
   const trace: CallTrace = deps.trace ?? {}
@@ -287,9 +288,11 @@ export async function runCall(deps: CallDeps, input: CallInput): Promise<CallOut
   const tablePath = fn.connector === NATIVE_CONNECTOR && typeof args.table === "string" ? args.table : undefined
   const team = await runningTeam(db, identity, { fn, team: input.team, tablePath, ctxCode: deps.ctxCode })
   trace.teamId = journalTeam(identity, team?.id)
-  // Un connecteur sans clé (`auth: none`, open data) s'appelle sans compte : aucun n'est résolu.
+  // Un connecteur sans clé (`auth: none`, open data) s'appelle sans compte : aucun n'est résolu. Celui d'un connecteur
+  // privé se lit dans la vue de l'organisation.
+  const keyless = fn.origin === "connecteur" && isKeylessConnector(fn.connector, await connectorScopeFor(db, identity, fn.connector))
   const account =
-    fn.origin === "connecteur" && !isKeylessConnector(fn.connector)
+    fn.origin === "connecteur" && !keyless
       ? await resolveAccount(db, identity, { fn, team, account: input.account, origin: deps.origin })
       : undefined
   trace.accountId = account?.id ?? null

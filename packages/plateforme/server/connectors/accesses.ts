@@ -5,7 +5,8 @@
 // compte ne change jamais d'accès. Lu par la déclaration (`declaration.ts`), la création d'un compte, le consentement,
 // la sonde et l'appel ; sans ce module, chacun redirait la vue d'un accès et ses refus, et un appel pourrait se signer
 // par un accès que le compte n'a pas.
-import { declaredConnector, type DeclaredAccess, type DeclaredConnector } from "../catalog/connector-source"
+import type { ConnectorScope, DeclaredAccess, DeclaredConnector } from "../catalog/connector-source"
+import { instanceScope } from "../catalog/registry"
 import { PlatformError } from "../errors"
 import { isJsonObject } from "../json"
 import type { ConnectorDefinition, ConnectorView } from "./definition"
@@ -115,8 +116,8 @@ export function singleAccess(declared: DeclaredConnector): DeclaredAccess {
  * consentement (`oauth2_user`) n'a pas de compte créé à la main, quel qu'en soit le titulaire : ses jetons ne naissent
  * que du consentement d'une personne, qui en fait un compte personnel, partagé ensuite comme tout compte personnel.
  */
-export function creationAccess(connector: string, given: string | undefined): DeclaredAccess | null {
-  const declared = declaredConnector(connector)
+export function creationAccess(connector: string, given: string | undefined, scope: ConnectorScope = instanceScope): DeclaredAccess | null {
+  const declared = scope.declared(connector)
   if (!declared) {
     if (given !== undefined) throw new PlatformError("invalid_arguments", `${connector} opens by no access: access is not given.`, { reason: "access" })
     return null

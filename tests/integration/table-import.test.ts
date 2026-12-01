@@ -64,11 +64,19 @@ describe.skipIf(!sqlConfigured)(portable("table.import and POST tables/import on
     expect([created.isError, created.text.split("\n").slice(0, 2)]).toEqual([
       false,
       [
-        "Created and published ventes/clients: nom (text), ville (text), montant (number), inscrit_le (date), actif (bool); key nom.",
+        "Created and published ventes/clients: nom « Nom » (text), ville « Ville » (text), montant « Montant » (number), inscrit_le « Inscrit le » (date), actif « Actif » (bool); key nom.",
         "ventes/clients: 2 row(s) created, 0 updated, 0 unchanged.",
       ],
     ])
-    expect(created.result.structuredContent).toMatchObject({ result: { table: CLIENTS, created: 2, updated: 0, unchanged: 0, key: "nom" } })
+    // L'en-tête du fichier devient le libellé de sa colonne, comme à l'écran et par la conversion d'un tableau simple.
+    const columns = [
+      { name: "nom", label: "Nom", type: "text" },
+      { name: "ville", label: "Ville", type: "text" },
+      { name: "montant", label: "Montant", type: "number" },
+      { name: "inscrit_le", label: "Inscrit le", type: "date" },
+      { name: "actif", label: "Actif", type: "bool" },
+    ]
+    expect(created.result.structuredContent).toMatchObject({ result: { table: CLIENTS, created: 2, updated: 0, unchanged: 0, key: "nom", columns } })
     const [node] = await seed.admin<{ revision: number; status: string }[]>`select revision, status from platform.nodes where org_id = ${ref.org.id} and path = ${CLIENTS}`
     expect(node).toEqual({ revision: 1, status: "published" })
     const boulangerie = (await rowsOf(CLIENTS)).find((row) => row.key === "Boulangerie du Pont")
@@ -103,8 +111,8 @@ describe.skipIf(!sqlConfigured)(portable("table.import and POST tables/import on
     const merged = await claire.run("table.import", { table: "ventes/journees", csv: "Jour;Ventes\n30/09/2026;16" })
 
     expect([first.text.split("\n")[0], named.text.split("\n")[0], merged.text.split("\n")[0]]).toEqual([
-      "Created and published ventes/journees: jour (date), ventes (number); key jour.",
-      "Created and published ventes/journees_vendeur: vendeur (text), jour (date); key jour.",
+      "Created and published ventes/journees: jour « Jour » (date), ventes « Ventes » (number); key jour.",
+      "Created and published ventes/journees_vendeur: vendeur « Vendeur » (text), jour « Jour » (date); key jour.",
       "ventes/journees: 0 row(s) created, 1 updated, 0 unchanged.",
     ])
     expect((await rowsOf("ventes/journees")).map((row) => [row.key, (row.data as { ventes: number }).ventes])).toEqual([

@@ -3,13 +3,13 @@
 // règles « Aucun accès » (`none`) de l'original, sur le nœud copié comme sur ses descendants ; les règles qui
 // ouvrent ne sont pas reprises. Personne ne lit dans la copie ce qu'il ne lisait pas dans l'original. La base est le
 // sujet : `duplicate_subtree`, `access_rules` et le niveau que la base calcule (`node_level_for`). Organisation de
-// référence jetable (H120). Migration `20261128120000`. Suite portable.
+// référence jetable (H120). Migration `20261201120000`. Suite portable.
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { duplicateNode, findNode, resolveIdentity, type Identity, type PlatformDb } from "@otomata_tech/oto_platform/server"
 import { createSqlFixtures, SQL_SKIP_REASON, sqlConfigured, sqlNodeLevel, type SqlFixtures, type SqlReferenceOrg } from "../helpers/sql"
 import { pendingMigrations, pendingReason, PRIVATE_FOLDER_VERSION } from "../helpers/pending-migrations"
 
-const VERSION = "20261128120000"
+const VERSION = "20261201120000"
 const waiting = (await pendingMigrations()).filter((version) => version === PRIVATE_FOLDER_VERSION || version === VERSION)
 
 const NETWORK_TIMEOUT = 60_000

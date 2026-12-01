@@ -7,10 +7,10 @@
 // La liste `platform.connectors` en est tenue : le nom d'un connecteur déclaré s'y ajoute à son premier usage
 // (`keepDeclaredConnector`), jamais retiré. Sans ce module, un connecteur réel ne s'ajouterait qu'en code du paquet.
 import { compileJsonArguments, checkArguments, type JsonSchemaArguments } from "../catalog/arguments"
-import { declaredConnector, declaredConnectors, replaceDeclaredConnectors, type DeclaredAccess, type DeclaredConnector } from "../catalog/connector-source"
+import { declaredConnector, declaredConnectors, replaceDeclaredConnectors, type ConnectorScope, type DeclaredAccess, type DeclaredConnector } from "../catalog/connector-source"
 import { contractNames } from "../catalog/contracts"
 import { CatalogRegistrationError } from "../catalog/erp"
-import { ACT_SUFFIX, catalogFunctions, looksLikeFunction } from "../catalog/registry"
+import { ACT_SUFFIX, catalogFunctions, instanceScope, looksLikeFunction } from "../catalog/registry"
 import { issuesText } from "../errors"
 import { backgroundRunnerProblem, declareBackgroundRunner, type BackgroundRunner } from "../jobs/trigger"
 import { isJsonObject } from "../json"
@@ -279,8 +279,12 @@ function firstAccessProblem(accesses: readonly PreparedAccess[], check: (access:
   return null
 }
 
-/** Un connecteur contrôlé et préparé, chacun de ses accès compris ; au premier problème, `CatalogRegistrationError`. */
-export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<string>, seen: Set<string>, given: HostGiven): DeclaredConnector {
+/**
+ * Un connecteur contrôlé et préparé, chacun de ses accès compris ; au premier problème, `CatalogRegistrationError`.
+ * `given.guarded` : toute requête de ses fonctions, sa sonde, son jeton et son adresse d'identité compris, part par le
+ * transport gardé (un connecteur privé, dont les adresses sont une saisie : `engine.ts`).
+ */
+export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<string>, seen: Set<string>, given: HostGiven & { guarded?: true }): DeclaredConnector {
   const shape = connectorProblem(definition, reserved, seen) ?? presentationProblem(definition) ?? accessesProblem(definition)
   if (shape) throw new CatalogRegistrationError(shape)
   const views = accessViews(definition)
@@ -315,7 +319,7 @@ export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<
     for (const access of prepared) {
       const { view } = access.access
       const { auth } = access
-      const one: PreparedFunction = { connector: view, fn, api: functionApi(view, fn), address, auth, cursorArgument: typeof cursor === "string" ? cursor : null }
+      const one: PreparedFunction = { connector: view, fn, api: functionApi(view, fn), address, auth, cursorArgument: typeof cursor === "string" ? cursor : null, ...(given.guarded ? { guarded: true as const } : {}) }
       byAccess.set(access.access.name, one)
       if (fn.name === definition.probe?.function) access.probe = one
       if (auth.kind === "user_consent" && "function" in auth.identity && fn.name === auth.identity.function) access.identity = one
@@ -326,7 +330,7 @@ export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<
   if (problemOfProbe) throw new CatalogRegistrationError(problemOfProbe)
   const accesses = prepared.map(({ access, auth, probe, identity }): DeclaredAccess => {
     const consent = auth.kind === "user_consent"
-    const read = consent && "url" in auth.identity ? identityAddress(access.view, auth, auth.identity.url) : identity
+    const read = consent && "url" in auth.identity ? { ...identityAddress(access.view, auth, auth.identity.url), ...(given.guarded ? { guarded: true as const } : {}) } : identity
     return {
       name: access.name,
       label: access.label,
@@ -404,10 +408,12 @@ export function registerConnectors(definitions: readonly ConnectorDefinition[], 
  * Tient la liste `platform.connectors` depuis la déclaration : le nom d'un connecteur déclaré et son libellé s'y
  * ajoutent avant la première ligne qui le cite (activation, compte), dans la transaction de cette écriture, qui court
  * sous le rôle du serveur (`declare_connector` lui est réservée : le libellé est celui que déclare l'hôte) ; un nom
- * présent ne change pas, et rien n'est jamais retiré. Un connecteur non déclaré (`mail`, natif) n'écrit rien.
+ * présent ne change pas, et rien n'est jamais retiré. Un connecteur non déclaré (`mail`, natif) n'écrit rien. Un
+ * connecteur privé de la vue (`scope`) s'y inscrit sous sa clé interne, qui est aussi son libellé : la liste est lue par
+ * toutes les organisations, qui n'apprennent ainsi ni son espace ni son libellé.
  */
-export async function keepDeclaredConnector(sql: Tx, name: string): Promise<void> {
-  const connector = declaredConnector(name)
+export async function keepDeclaredConnector(sql: Tx, name: string, scope: ConnectorScope = instanceScope): Promise<void> {
+  const connector = scope.declared(name)
   if (!connector) return
-  await sql`select platform.declare_connector(${name}, ${connector.definition.label})`
+  await sql`select platform.declare_connector(${name}, ${declaredConnector(name) === connector ? connector.definition.label : name})`
 }

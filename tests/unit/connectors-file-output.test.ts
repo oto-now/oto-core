@@ -181,6 +181,15 @@ describe("a file returned by a third party", () => {
     expect(logged()).not.toContain(SECRET_MARK)
   })
 
+  it("should name a function that engages by the name the assistant calls, in the text of the file it keeps", async () => {
+    const base = fileConnector()
+    registerConnectors([{ ...base, functions: base.functions.map((fn) => (fn.name === "crm.get_call_recording" ? { ...fn, class: "write" as const, act: true } : fn)) }])
+    api(json({ call: { id: 987654321, recording: SIGNED } }))
+    download(audio(1_900_000))
+    const output = await run("crm_act.get_call_recording", { call_id: 987654321 })
+    expect(output.text.split("\n")[0]).toMatch(/^crm_act\.get_call_recording: file ready: /)
+  })
+
   it("should refuse not_enabled before calling the third party when files are not enabled", async () => {
     state.storage = false
     const calls = api(json({ call: { recording: SIGNED } }))
@@ -220,15 +229,6 @@ describe("a file returned by a third party", () => {
     const output = await run("crm.get_attachment", { attachment_id: 5 })
     expect(output.data).toMatchObject({ file: { name: "attachment-5.pdf", size: 13 } })
     expect(new TextDecoder().decode(state.kept[0]?.bytes)).toBe("%PDF-1.7 ok?>")
-  })
-
-  it("should name a function that engages and returns a file by its served _act name in its result text", async () => {
-    const base = fileConnector()
-    const engaging = (fn: ConnectorFunctionDefinition): ConnectorFunctionDefinition => (fn.name === "crm.get_attachment" ? { ...fn, class: "write", act: true } : fn)
-    registerConnectors([{ ...base, functions: base.functions.map(engaging) }])
-    api(json({ data: Buffer.from("%PDF-1.7 ok?>").toString("base64url") }))
-    const output = await run("crm_act.get_attachment", { attachment_id: 5 })
-    expect(output.text.split("\n")[0]).toMatch(/^crm_act\.get_attachment: file ready: /)
   })
 
   it("should send the account's authentication to an address of the API's origin only, and nothing to an address without auth", async () => {

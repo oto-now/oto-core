@@ -1,7 +1,7 @@
 // Propriétaire d'un nœud (E08-S06, AC3, AC4 ; N2, N3, N19) : ce que change un transfert, puis le
 // transfert. Le service décide avant toute écriture (H123) : la gestion du nœud (`requireNodeLevel`,
 // action `transfer`), puis l'écriture dans l'espace qui le reçoit (règle de JB du 27/11, qui remplace la
-// fiche D18 B : `refuseDestination`) ; `nodes_guard` d'E01-S04 et `nodes_gesture_guard` (`20261128150000`)
+// fiche D18 B : `refuseDestination`) ; `nodes_guard` d'E01-S04 et `nodes_gesture_guard` (`20261201150000`)
 // restent les secondes barrières.
 // Seul `nodes` s'écrit : blocs publiés, brouillons et lignes suivent le niveau du nœud (ADR-011 § 2).
 // Sans ce module, aucun service ne change le propriétaire d'un nœud ; un futur écran s'en sert aussi.
@@ -113,7 +113,7 @@ async function inheritorsOf(db: PlatformDb, identity: Identity, node: NodeRow): 
  * L'espace qui reçoit le nœud (règle de JB du 27/11, qui remplace la fiche D18 B) : y écrire, comme pour y créer un
  * contenu, administrateur compris. Son propre Privé : toujours ; le Privé d'une autre personne : jamais, décidé sans
  * requête ; Tout le monde : l'écriture sur la racine ; une équipe : l'écriture sur son dossier ; `inherit` : l'écriture
- * sur le parent, dont le nœud tiendra son propriétaire. `nodes_gesture_guard` (`20261128150000`) juge la même règle.
+ * sur le parent, dont le nœud tiendra son propriétaire. `nodes_gesture_guard` (`20261201150000`) juge la même règle.
  */
 async function refuseDestination(db: PlatformDb, identity: Identity, node: NodeRow, target: { resolved: ResolvedRef; parent: string }): Promise<void> {
   const { resolved } = target

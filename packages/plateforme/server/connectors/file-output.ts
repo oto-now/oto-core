@@ -9,10 +9,9 @@
 // log nomme le connecteur, la fonction, le statut et le refus.
 import { FILE_MAX_BYTES, FILE_TYPES, fileExtension, fileLink, filePath, type TransitFile } from "../../schemas"
 import type { FunctionOutput } from "../catalog/define"
-import { actName } from "../catalog/registry"
+import { servedName } from "../catalog/registry"
 import { PlatformError, type PlatformErrorCode } from "../errors"
 import { MEDIA_TYPE, REFUSED_MIMES } from "../files/readers/registry"
-import { servedName } from "../host-api/document"
 import { requireStore } from "../files/service"
 import { isJsonObject } from "../json"
 import type { ConnectorDefinition, ConnectorFileOutput, ConnectorFunctionDefinition } from "./definition"
@@ -173,7 +172,7 @@ function refusalsOf(prepared: PreparedFunction, file: ConnectorFileOutput) {
     console.error(`[platform] connector ${connector.name}: ${fn.name}: file not kept (${refusal}${status === undefined ? "" : `, HTTP ${status}`})`)
     return new PlatformError(code, `${fn.name}: ${message}`, { refusal })
   }
-  const served = fn.act ? (actName(fn.name) ?? fn.name) : fn.name
+  const served = servedName(fn)
   return {
     missing: (where: string) => refused("not_found", "file_missing", `${label} answered without a file (${where}). Nothing was kept.`),
     downloadRefused: (status: number) =>

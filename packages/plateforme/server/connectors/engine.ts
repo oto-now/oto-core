@@ -11,8 +11,8 @@
 // l'authentification de la requête (`auth.ts`) : jamais dans un argument, un texte, une erreur ni un log.
 import type { AccountMarkReason } from "../../schemas"
 import type { FunctionOutput, FunctionSummary } from "../catalog/define"
+import { servedName } from "../catalog/registry"
 import { PlatformError, type PlatformErrorCode } from "../errors"
-import { servedName } from "../host-api/document"
 import { cut } from "../journal"
 import { isJsonObject } from "../json"
 import { guardedFetch } from "./address-guard"
@@ -40,6 +40,12 @@ export type PreparedFunction = {
   auth: PreparedAuth
   /** L'argument qui porte le curseur de la page suivante (`pagination.requestParam`), s'il y a pagination. */
   cursorArgument: string | null
+  /**
+   * Toute requête de l'appel part par le transport gardé (`guardedFetch`) : la fonction, ses pages, le jeton d'un échange,
+   * un fichier rendu ; jamais par le transport d'un appelant (`DescribedCall.fetcher`). Un connecteur privé, dont les
+   * adresses sont une saisie.
+   */
+  guarded?: true
 }
 
 /**
@@ -198,7 +204,7 @@ function buildRequest(prepared: PreparedFunction, args: Record<string, unknown>,
   const spec = fn.request
   const placed = (argument: string): unknown => placedValue(fn, args, argument)
   const path = spec.path.replace(/\{([^{}]+)\}/g, (_whole, name: string) => {
-    if (args[name] === undefined || args[name] === null) throw new PlatformError("invalid_arguments", `${fn.name}: argument ${name} is required.`)
+    if (args[name] === undefined || args[name] === null) throw new PlatformError("invalid_arguments", `${servedName(fn)}: argument ${name} is required.`)
     return encodeURIComponent(asText(args[name]))
   })
   const headers: Record<string, string> = {}
@@ -237,7 +243,7 @@ function builtBody(fn: ConnectorFunctionDefinition, args: Record<string, unknown
   const spec = fn.request
   const whole = bodyArgument(spec)
   if (whole !== null) {
-    if (!isJsonObject(args[whole])) throw new PlatformError("invalid_arguments", `${fn.name}: argument ${whole} is required.`)
+    if (!isJsonObject(args[whole])) throw new PlatformError("invalid_arguments", `${servedName(fn)}: argument ${whole} is required.`)
     return args[whole]
   }
   const withBody = Object.keys(bodyTable(spec)).length > 0 || spec.constants?.body !== undefined
@@ -305,8 +311,8 @@ export async function executeDescribed(
   }
   runChecks(fn, args)
   const upload = await uploadFor(fn, call, args)
-  // `fetch` lu à l'appel, jamais au chargement : l'hôte (et un test) peut le remplacer.
-  const fetcherFor = (guarded: boolean): Fetch => call.fetcher ?? (guarded ? guardedFetch() : (input, init) => fetch(input, init))
+  // `fetch` lu à l'appel, jamais au chargement : l'hôte (et un test) peut le remplacer, sauf pour une fonction gardée.
+  const fetcherFor = (guarded: boolean): Fetch => (prepared.guarded ? guardedFetch() : (call.fetcher ?? (guarded ? guardedFetch() : (input, init) => fetch(input, init))))
   const identity = connector.accountIdentity && credential.linkedId !== undefined ? { name: connector.accountIdentity.name, value: credential.linkedId } : undefined
   const address = resolveAddress(prepared.address, credential.settings, connector.settings ?? [], identity)
   const api: ConnectorApi = { ...prepared.api, baseUrl: address.url }
@@ -399,9 +405,7 @@ function itemsOf(prepared: PreparedFunction, answers: readonly unknown[], path: 
  */
 export async function runDescribed(prepared: PreparedFunction, call: DescribedCall, args: Record<string, unknown>): Promise<FunctionOutput> {
   const { fn, connector } = prepared
-  // Le texte nomme la fonction comme l'assistant l'appelle (`servedName`) : `<connecteur>_act.<fonction>` pour une qui engage.
-  const file = fn.output?.file
-  if (file) return runFileOutput(prepared, call, args, file)
+  if (fn.output?.file) return runFileOutput(prepared, call, args, fn.output.file)
   const { answers, next } = await executeDescribed(prepared, call, args)
   const more =
     next !== null && prepared.cursorArgument !== null

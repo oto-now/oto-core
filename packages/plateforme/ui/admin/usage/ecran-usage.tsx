@@ -241,8 +241,8 @@ export function ReglagesDeLUsage({ donnees, filtres, hrefDeFenetre, actionDuFilt
 }
 
 /**
- * « Sur les 30 derniers jours · équipe Ventes » : la méta de l'en-tête ; rien sans données. `data-entete-empile` : la phrase
- * passe sous le titre, et sous 640 px les réglages passent dessous, à la ligne, au lieu de déborder à 375 px.
+ * « Sur les 30 derniers jours · équipe Ventes » : la méta de l'en-tête, sous le titre (`data-entete-empile`, `product.css`),
+ * pour que la fenêtre et l'équipe tiennent à 375 px ; rien sans données.
  */
 export function metaDeLUsage(resultat: EcranUsageProps["resultat"]): ReactNode {
   const usage = resultat.data?.usage

@@ -507,7 +507,8 @@ propre workflow (`supabase db push`, sur Supabase comme sur un Postgres sans Sup
   Lue par les membres de l'organisation (`member_orgs()`), écrite par l'équipe plateforme (`member_orgs()` et
   `is_staff()`) ; ni secret, ni colonne de personne ; jamais exportée (`NEVER_EXPORTED`). Additif ; le paquet sans elle
   échoue sur le catalogue d'une organisation. Rien à relancer avant.
-- `20261127170000_platform_connecteurs_prives.sql` (connecteurs privés, § Stockage) : les tables
+- `20261127170000_platform_connecteurs_prives.sql` (version 2.1.0, sa seule migration, gardée sous son nom comme
+  `20261123150000` en 2.0.0 : un seul fichier par version, fiche D124 ; connecteurs privés, § Stockage) : les tables
   `platform.private_connectors` (un connecteur privé par espace servi `custom_…`, unique dans l'organisation ; sa clé
   interne `custom_<8 hex>`, unique dans l'instance ; sa version servie ; son retrait, qui garde clé et historique) et
   `platform.private_connector_versions` (chaque version enregistrée, en ajout seul : le document validé, la version
@@ -519,7 +520,14 @@ propre workflow (`supabase db push`, sur Supabase comme sur un Postgres sans Sup
   (`member_orgs()` et `is_staff()`) ; aucune suppression sous une session. Ni secret, ni colonne de personne ; jamais
   exportées (`NEVER_EXPORTED`), supprimées avec l'organisation. Additif ; le paquet sans elles échoue sur
   l'administration d'un connecteur privé. Rien à relancer avant.
-- `20261128100000_platform_profil_d_arrivee.sql` (le nom d'une personne qui arrive dans un espace, décidé par JB le
+- `20261129180000_platform_origine_du_secret.sql` (version 2.2.0, sa seule migration, gardée sous son nom comme
+  `20261127170000` en 2.1.0 : un seul fichier par version, fiche D124 ; connecteurs privés, exposition, § Origine d'un secret) : la colonne
+  `platform.accounts.secret_origin`, l'origine de la définition servie d'un connecteur privé quand le secret d'un de ses
+  comptes est posé ; à l'appel, une origine changée depuis refuse le compte jusqu'à une nouvelle saisie. Nulle pour un
+  compte d'un connecteur de l'instance. Lue par `authenticated`, mise à jour sous le rôle du serveur seul
+  (`platform_server`), avec le secret. Additif ; le paquet sans elle échoue sur la saisie d'un secret et sur l'appel
+  d'un compte. Rien à relancer avant.
+- `20261201100000_platform_profil_d_arrivee.sql` (le nom d'une personne qui arrive dans un espace, décidé par JB le
   19/11, borné le 26/11 ; identité et connexion) : la fonction `members_profile_on_arrival` et son déclencheur
   `before insert` sur `members` : dans un espace que la personne crée (l'organisation née dans la transaction de son
   arrivée, sans membre avant elle), un profil sans nom reprend le nom, le prénom et le nom de famille du profil de la
@@ -527,12 +535,12 @@ propre workflow (`supabase db push`, sur Supabase comme sur un Postgres sans Sup
   vierge. Aucune ligne existante reprise ; aucune table, colonne ni policy. Le paquet
   ne dépend pas d'elle ; rien à relancer avant. Fichier de développement, à réunir avec les autres de la version avant
   le tag.
-- `20261128120000_platform_copie_garde_les_masquages.sql` (non publiée ; droits d'accès, § Règles d'accès) :
+- `20261201120000_platform_copie_garde_les_masquages.sql` (non publiée ; droits d'accès, § Règles d'accès) :
   `duplicate_subtree` recréée sous sa signature, son retour et son droit : chaque copie reprend les règles `none` de
   son original, `created_by` à l'appelant ; quand elles cachent la copie à qui copie, qui lit l'original, une règle à
   son seul nom lui rend sur cette copie le niveau auquel il lit l'original. Aucune table, colonne ni policy ; rien à
   relancer avant. Rollback dans le fichier.
-- `20261128150000_platform_equipes_d_une_invitation.sql` (non publiée ; identité et connexion, § Personne en attente,
+- `20261201150000_platform_equipes_d_une_invitation.sql` (non publiée ; identité et connexion, § Personne en attente,
   sans email) : la table `platform.invitation_teams` (`invitation_id`, `team_id`, clé composée ; index sur `team_id`),
   les équipes où une personne invitée ou inscrite sans email entre à sa première connexion. Lue par l'administrateur et
   le responsable de l'équipe de la ligne, ajoutée et retirée par eux sur une invitation ouverte, une équipe de la même

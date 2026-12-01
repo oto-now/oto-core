@@ -360,7 +360,7 @@ describe("EditeurDeBlocs — convert a simple table (AC-b7)", () => {
           create: {
             title: "Objet",
             summary: MARKDOWN_DANS_L_EDITEUR.convertiDepuis("Modèle de relance", "2"),
-            header: { columns: [{ name: "nom", type: "text" }, { name: "montant", type: "number" }], key: "nom" },
+            header: { columns: [{ name: "nom", label: "Nom", type: "text" }, { name: "montant", label: "Montant", type: "number" }], key: "nom" },
           },
           columns: ["nom", "montant"],
           rows: [["Atelier", "12,5"], ["Forge", "3"]],

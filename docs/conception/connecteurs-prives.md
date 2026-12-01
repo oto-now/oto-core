@@ -1,7 +1,7 @@
 # Connecteurs privés
 
 - **Statut** : validé avec JB le 27/11/2026
-- **Dernière révision** : 2026-11-29 (reprise de la relecture)
+- **Dernière révision** : 2026-11-30 (relecture de l'exposition)
 
 ## Résumé
 
@@ -50,9 +50,10 @@ modification d'une version sous une session. Seule la purge (§ Purge) réécrit
 
 **Espace servi et clé.** L'espace servi est le nom de la définition (`connector.name`) : oto sert les fonctions sous lui
 (`custom_erp.search_produits`, `custom_erp_act.create_commande`), et `connector.namespace` doit lui être égal. Deux
-organisations peuvent servir le même espace sans que l'une apprenne l'existence de l'autre ; la clé interne, jamais
-montrée à un assistant, est celle que les comptes de l'organisation nommeront. Un enregistrement sous un espace déjà
-connu de l'organisation est une version de son connecteur.
+organisations peuvent servir le même espace sans que l'une apprenne l'existence de l'autre ; la clé interne est celle
+que nomment les comptes de l'organisation, ses activations et le connecteur d'une fonction servie ([exposition](connecteurs-prives-exposition.md)), montrée
+telle quelle aux assistants (`find`, `read`, les refus). Un enregistrement sous un espace déjà connu de l'organisation est
+une version de son connecteur.
 
 **Validation** (`server/private-connectors/validation.ts`). Trois contrôles, dont tous les problèmes se rendent ensemble :
 
@@ -62,7 +63,8 @@ connu de l'organisation est une version de son connecteur.
    `registerConnectors` (`private_connector_declaration`, son message) ;
 3. ce qu'oto exige en plus, sur ce qui se lit de la définition, sauf une place que le profil a déjà nommée : l'espace
    est le nom (`private_connector_namespace_mismatch`) ; il n'est pas déjà servi par l'instance, seul ou en `_act`
-   (`private_connector_namespace_taken`, les espaces réservés de `reservedNamespaces`) ; l'authentification est de la V1
+   (`private_connector_namespace_taken`, les espaces réservés de `reservedNamespaces`), ni par l'API de l'hôte de
+   l'organisation (même code) ; l'authentification est de la V1
    (`private_connector_auth_not_supported` : `none`, `api_key`, `bearer`, `basic`, `oauth2_client_credentials`).
 
    Adresses et secrets, qu'oto juge **lui-même**, sans s'en remettre au profil, même là où le profil a déjà nommé un
@@ -121,11 +123,27 @@ servie à nouveau (un retour est refusé, `conflict`). Une version servie, ou do
 l'équipe plateforme en sert d'abord une autre (un retour, ou une définition corrigée), ou retire le connecteur, dont la
 dernière version devient alors purgeable.
 
+**Exposition, garde de sortie et origine d'un secret** : [connecteurs-prives-exposition.md](connecteurs-prives-exposition.md).
+
 **Suppression et transfert.** Les deux tables partent avec l'organisation (`oto-platform org delete`) et ne sont jamais
-exportées, comme l'API de l'hôte : sur un hôte cible, l'équipe plateforme relit la définition et la réenregistre.
+exportées, comme l'API de l'hôte : sur un hôte cible, l'équipe plateforme relit la définition et la réenregistre. Les
+comptes et les activations d'un connecteur privé, et les lignes qui nomment un de ces comptes, restent aussi hors de
+l'export (`notPrivate` de `scripts/lib/org-transfer.mjs`) : sur l'hôte cible, la définition réenregistrée tire une autre
+clé, que ces lignes ne retrouveraient jamais, et une clé absente de `platform.connectors` y est refusée.
 
 ## Décisions et alternatives écartées
 
+- **Vue par organisation** (JB, 27/11/2026) : une vue construite par requête, passée en paramètre aux services qui
+  déclarent ou listent un connecteur. Écartés : un état global par organisation, et un contexte implicite par requête
+  (`AsyncLocalStorage`), qui cacherait quelle vue sert.
+- **Origine par compte** (exposition, 29/11/2026) : une colonne du compte, en clair (une origine n'est pas un secret),
+  écrite à la saisie. Écarté : l'origine dans le chiffré du secret, qui demanderait de déchiffrer pour compter les
+  comptes touchés.
+- **Clé montrée aux assistants** (décidé par JB, relecture du 30/11/2026) : le connecteur d'une fonction privée est sa clé
+  interne (`custom_0a1b2c3d`), que `find`, `read` et les refus montrent telle quelle ; elle ne dit rien d'une autre
+  organisation. Écarté : l'espace à la place, qui demandait une traduction dans chaque rendu.
+- **Version qui ne se déclare plus** (relecture du 30/11/2026) : écartée, une ligne au log par version. Écarté : une panne
+  (`internal`), qui faisait tomber `find`, l'écran Connecteurs et tout appel d'un connecteur privé de l'organisation.
 - **Qui écrit la définition** (décidé par JB le 27/11/2026) : l'équipe plateforme seule, comme l'API d'un hôte. Écarté :
   l'administrateur de l'organisation sous une capacité que l'hôte lui ouvrirait (`private_connectors`), qui portait le
   besoin « à chaud, sans nous » ; la capacité n'est pas créée.
@@ -163,21 +181,29 @@ exportées, comme l'API de l'hôte : sur un hôte cible, l'équipe plateforme re
 
 ## Écart avec le code
 
-- Écrit : le stockage, la validation, le service et l'administration.
-- Pas encore écrit : l'exposition aux assistants (aucune fonction d'un connecteur privé n'est servie ni appelée, aucun
-  compte ne s'y ouvre, `platform.connectors` ne le connaît pas) ; la garde de sortie sur ses requêtes et l'origine d'un
-  secret gardée sur son compte ; les fonctions natives de rédaction derrière `call` ; l'écran.
-- L'espace d'un connecteur privé n'est pas confronté à ceux de l'API de l'hôte de l'organisation.
-- Le jugement à l'écriture ne remplace pas la garde à l'appel : à l'étape de l'exposition, toute requête d'un connecteur
-  privé, jeton (`token_url`) et pages suivantes compris, passera par le transport gardé.
+- Écrit : le stockage, la validation, le service et l'administration ; l'exposition (vue par organisation, `find`,
+  `read`, `call`, comptes, formulaire de l'écran Connecteurs), la garde de sortie sur toute requête et l'origine d'un
+  secret gardée sur son compte.
+- Pas encore écrit : les fonctions natives de rédaction derrière `call` ; la définition en lecture à l'écran.
+- Un retour à une version (`restore_private_connector`) ne dit pas dans son aperçu combien de comptes un changement
+  d'origine touche ; l'appel les refuse de même.
 
 ## Questions ouvertes
 
-- Le sort d'une définition au transfert d'une organisation : refaite à la main aujourd'hui ; à reprendre si l'export
-  emporte un jour les comptes d'un connecteur privé.
+- Le transfert d'une organisation qui a des connecteurs privés : la définition est refaite à la main sur l'hôte
+  cible, et ses comptes et activations restent hors de l'export tant que le rattachement à la clé tirée sur l'hôte cible
+  n'est pas conçu.
 
 ## Historique
 
+- 2026-11-30 : relecture de l'exposition : une version qui ne se déclare plus est écartée, l'origine d'un secret part des
+  adresses de la validation, lectures en une transaction et filtrées par l'organisation sous la session du personnel,
+  comptes et activations d'un connecteur privé hors de l'export, exposition et garde de sortie tirées dans un document
+  à part — décidé par JB (source : revue de la PR du chantier, 30/11/2026).
+- 2026-11-29 : exposition aux assistants : vue par organisation, fonctions servies sous l'espace et appelées sous un
+  compte ordinaire, garde de sortie sur toute requête, origine d'un secret gardée sur son compte, espace confronté à
+  l'API de l'hôte ; clé interne montrée aux assistants telle quelle — décidé par JB (source : relecture de l'exposition,
+  29-30/11/2026).
 - 2026-11-29 : reprise de la relecture : enregistrements simultanés, retrait sous verrou, retour qui relit sa source sous
   verrou, purge des copies au même contenu, lecture d'une définition par parties, `logo_domain` nu, aucune autre adresse
   absolue, garde IPv6 étendue (revue de JB et seconde relecture de sécurité, 27-29/11/2026).

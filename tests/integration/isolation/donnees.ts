@@ -379,7 +379,7 @@ async function seedRows(fx: LocalFixtures, admin: TestSql, of: { b: Place; peopl
   await admin`insert into platform.access_rules (org_id, account_id, subject_org, level, created_by) values (${b.id}, ${account.id}, true, 'read', ${people.b.id})`
   await one(admin`select id from platform.account_share_events where org_id = ${b.id} and account_id = ${account.id}`, "share journal of B read")
   const team = await one(admin<{ id: string }[]>`select id from platform.teams where org_id = ${b.id} and slug = 'support'`, "team of B read")
-  // Une équipe de l'invitation de B (`20261128150000`) : lue par l'administrateur et le responsable de l'équipe de B seuls.
+  // Une équipe de l'invitation de B (`20261201150000`) : lue par l'administrateur et le responsable de l'équipe de B seuls.
   await admin`insert into platform.invitation_teams (invitation_id, team_id) values (${invitation.id}, ${team.id})`
   // Le lexique (E01-S13) : les déclencheurs de la publication le remplissent (script Démo, marqueurs), aucun
   // client ne l'écrit ; le mot témoin de B y est.

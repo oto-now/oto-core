@@ -10,13 +10,14 @@
 // personne cherchait l'écran et la clé à la main.
 import type { ConnectAccessChoice } from "../../schemas/connectors"
 import { ACCOUNT_LEVELS, accountLevel, administratorNames, describeOwner, isOrgAdmin } from "../access"
-import { declaredConnector, type DeclaredAccess } from "../catalog/connector-source"
-import { catalogFunctions } from "../catalog/registry"
+import type { ConnectorScope, DeclaredAccess } from "../catalog/connector-source"
+import { instanceScope } from "../catalog/registry"
 import type { PlatformDb } from "../db"
 import { memberDirectory, teamsWithLeads } from "../directory"
 import { inTransaction, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { orgLimits } from "../limits"
+import { connectorScopeFor } from "../private-connectors/served"
 import { hasAccesses, requestedAccess } from "./accesses"
 import { admittedOwnerKinds, formOwnerKinds, type OwnerKind } from "./account-owners"
 import type { AccountOwner } from "./accounts"
@@ -101,8 +102,8 @@ export function connectionUrl(
  * celui à consentement (un seul geste chez le tiers), sinon le premier déclaré. `null` : un connecteur non déclaré
  * (simulé), qui n'a ni clé ni consentement.
  */
-export function connectAccess(connector: string, access?: string | null): DeclaredAccess | null {
-  const declared = declaredConnector(connector)
+export function connectAccess(connector: string, access?: string | null, scope: ConnectorScope = instanceScope): DeclaredAccess | null {
+  const declared = scope.declared(connector)
   if (!declared) return null
   if (access) return requestedAccess(declared, access)
   if (declared.accesses.length === 1) return declared.accesses[0]
@@ -123,8 +124,8 @@ export function gestureOf(connector: string, access: DeclaredAccess | null): Exc
  * les propose à côté de son geste, et le refus d'un appel sans compte les nomme. Vide pour un connecteur à un seul accès
  * ou non déclaré. Rien n'en est cru : l'accès choisi revient par l'adresse, revérifié (`connectAccess`).
  */
-export function accessChoices(connector: string, except: string | null = null): ConnectAccessChoice[] {
-  const declared = declaredConnector(connector)
+export function accessChoices(connector: string, except: string | null = null, scope: ConnectorScope = instanceScope): ConnectAccessChoice[] {
+  const declared = scope.declared(connector)
   if (!declared || !hasAccesses(declared)) return []
   return declared.accesses.flatMap((access) =>
     access.name === null || access.label === null || access.name === except ? [] : [{ name: access.name, label: access.label, gesture: gestureOf(connector, access) }],
@@ -143,9 +144,9 @@ function ownerKindsOf(connector: string, access: DeclaredAccess | null): OwnerKi
   return form.length > 0 ? form : admittedOwnerKinds(access.definition)
 }
 
-/** Le libellé d'un connecteur : celui de sa déclaration, à défaut son nom. */
-export function connectorLabel(connector: string): string {
-  return declaredConnector(connector)?.definition.label ?? connector
+/** Le libellé d'un connecteur : celui de sa déclaration (dans la vue `scope`), à défaut son nom. */
+export function connectorLabel(connector: string, scope: ConnectorScope = instanceScope): string {
+  return scope.declared(connector)?.definition.label ?? connector
 }
 
 /** L'état du connecteur dans l'organisation : actif, fermé par un administrateur, ou jamais activé. L'API de l'hôte est toujours ouverte. */
@@ -239,8 +240,9 @@ export type ConnectionPlan = {
 export async function planConnection(where: ConnectWhere, input: { connector: string; access?: string | null; space?: ConnectSpace }): Promise<ConnectionPlan> {
   const { db, identity, origin } = where
   const { connector } = input
-  if (connector !== HOST_CONSENT_CONNECTOR) requireActivable(connector, catalogFunctions())
-  const access = connector === HOST_CONSENT_CONNECTOR ? null : connectAccess(connector, input.access)
+  const scope = await connectorScopeFor(db, identity, connector)
+  if (connector !== HOST_CONSENT_CONNECTOR) requireActivable(connector, scope.catalog())
+  const access = connector === HOST_CONSENT_CONNECTOR ? null : connectAccess(connector, input.access, scope)
   const accessName = access?.name ?? null
   const kinds = ownerKindsOf(connector, access)
   let read: Promise<Team[]> | null = null
@@ -248,7 +250,7 @@ export async function planConnection(where: ConnectWhere, input: { connector: st
   const space = input.space ?? (await defaultSpace(identity, kinds, teams))
   const problem = await spaceProblem(where, space, kinds, teams)
   if (problem && input.space) {
-    throw new PlatformError("forbidden", `You cannot connect ${connectorLabel(connector)} in ${spaceParam(space)}: ${problem}.`, { reason: "space", space: spaceParam(space) })
+    throw new PlatformError("forbidden", `You cannot connect ${connectorLabel(connector, scope)} in ${spaceParam(space)}: ${problem}.`, { reason: "space", space: spaceParam(space) })
   }
   const team = space.kind === "team" ? ((await teams()).find((candidate) => candidate.slug === space.slug) ?? null) : null
   const state = await connectorState(db, identity, connector)
@@ -260,7 +262,7 @@ export async function planConnection(where: ConnectWhere, input: { connector: st
   const { administrators, names } = byCaller ? { administrators: [], names: "" } : await administratorsOf(db, identity)
   return {
     connector,
-    label: connectorLabel(connector),
+    label: connectorLabel(connector, scope),
     access,
     space,
     gesture,
@@ -401,14 +403,15 @@ export async function ownerNameOf(where: ConnectWhere, account: { id: string; ow
 export async function planAccountKey(where: ConnectWhere, input: { connector: string; account: KeyAccount }): Promise<ConnectionPlan> {
   const { db, identity, origin } = where
   const { connector, account } = input
-  const access = connectAccess(connector, account.access ?? null)
+  const scope = await connectorScopeFor(db, identity, connector)
+  const access = connectAccess(connector, account.access ?? null, scope)
   const { space, team } = await accountSpace(where, account.owner)
   const byCaller = (await accountLevel(db, identity, account.id)) >= ACCOUNT_LEVELS.manage
   const managers = byCaller ? "" : account.owner.kind === "user" ? await ownerNameOf(where, account) : await describeOwner(db, identity, account.owner)
   const { administrators } = !byCaller && account.owner.kind === "org" ? await administratorsOf(db, identity) : { administrators: [] }
   return {
     connector,
-    label: connectorLabel(connector),
+    label: connectorLabel(connector, scope),
     access,
     space,
     gesture: "key",

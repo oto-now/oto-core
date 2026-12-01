@@ -366,7 +366,7 @@
   .oto-table[data-responsive="cards"] .oto-table-select { inline-size: auto; }
 }
 
-/* Le tableau compact, opt-in : un écran le demande par `data-compacte` sur l'enveloppe (Connecteurs). En-têtes de colonnes en casse normale, `--fs-xs` ; en cartes, ni étiquette par cellule ni filet, des lignes resserrées. Aucun autre tableau ne change. */
+/* Le tableau compact, opt-in : un écran le demande par `data-compacte` sur l'enveloppe (Connecteurs, la grille de l'écran d'un tableau). En-têtes de colonnes en casse normale, `--fs-xs`, en `--mute` (5,4:1 au moins sur `--island` dans les huit teintes, jour et nuit, mesure d'`editeur.css` ; `--faint` n'y tient pas 4,5:1) ; en cartes, ni étiquette par cellule ni filet, des lignes resserrées : la grille défile (`scroll`), ses cartes ne changent donc rien. Aucun autre tableau ne change. */
 .oto-table-wrap[data-compacte] .oto-table thead th {
   font-family: inherit;
   font-size: var(--fs-xs);
@@ -374,6 +374,10 @@
   text-transform: none;
   color: var(--mute);
 }
+/* trié ou survolé, l'en-tête reprend l'encre, comme hors de la variante : sans cette règle, le `--mute` ci-dessus l'emporterait. */
+.oto-table-wrap[data-compacte] .oto-table th[aria-sort]:hover,
+.oto-table-wrap[data-compacte] .oto-table th[aria-sort="ascending"],
+.oto-table-wrap[data-compacte] .oto-table th[aria-sort="descending"] { color: var(--ink); }
 @media (max-width: 767px) {
   .oto-table-wrap[data-compacte] .oto-table[data-responsive="cards"] tbody tr { padding: var(--space-3); }
   .oto-table-wrap[data-compacte] .oto-table[data-responsive="cards"] tbody td { min-block-size: 0; padding: var(--space-1) 0; border-block-end: 0; }

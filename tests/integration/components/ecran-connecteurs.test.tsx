@@ -1310,6 +1310,16 @@ describe("EcranConnecteurs, a tool that connects in several ways", () => {
     expect(screen.queryByDisplayValue(cle)).toBeNull()
   })
 
+  it("should number the proposed name and say its help after the connectors of the chosen way only, that the owner already has", () => {
+    // L'organisation a deux connecteurs Console Web, un par façon : seul celui de la clé compte pour la clé.
+    rendre({ ...FACONS, ...ADMINISTRE, organisation: "Mortier & Co", accounts: [PAR_LA_CLE, { ...PAR_LE_SERVICE, owner: { kind: "org" } }] })
+    const fenetre = ouvrirLaFiche()
+    fireEvent.click(fenetre.getByRole("radio", { name: "Avec une clé, pour l'organisation" }))
+    const formulaire = within(fenetre.getByRole("form", { name: "Ajouter Console Web" }))
+    expect(formulaire.getByLabelText("Nom")).toHaveValue("Console Web · Mortier & Co (2)")
+    expect(formulaire.getByText("L'organisation en a déjà 1. Remplacez « (2) » par ce qui les distingue, par exemple « Console Web · Filiale ABC ».")).toBeInTheDocument()
+  })
+
   it("should give a member the only way open to them, said in the header, without a choice", () => {
     rendre(FACONS)
     const fenetre = ouvrirLaFiche()

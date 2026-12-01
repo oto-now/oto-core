@@ -6,6 +6,7 @@
 import type { PlatformDb } from "../server/db"
 import type { Identity } from "../server/identity"
 import { PlatformError } from "../server/errors"
+import { pseudonymizedBytes } from "../server/nodes/read-file-media"
 import { getPrompt, type ProcedurePrompt, unknownPromptMessage } from "../server/prompts"
 import { checkTokens, designatedText } from "../server/pseudonym/arguments"
 import { resolvedPath, type TokenInputs } from "../server/pseudonym/inputs"
@@ -13,9 +14,13 @@ import type { Pseudonymizer } from "../server/pseudonym/service"
 import type { ToolOutput } from "../server/tool-output"
 import type { ToolKey } from "./tools"
 
-/** Le résultat d'un outil tel qu'il part : texte, données et suite pseudonymisés ; le reste (journal, vue) intact. */
+/**
+ * Le résultat d'un outil tel qu'il part : texte, données et suite pseudonymisés ; le reste (journal, vue) intact. Un
+ * fichier en octets (`media`) ne se pseudonymise pas : `read` le refuse avant de le lire, et la porte le refuse encore.
+ */
 export function gatedOutput(gate: Pseudonymizer | null, output: ToolOutput): ToolOutput {
   if (!gate) return output
+  if (output.media) throw pseudonymizedBytes(null)
   return {
     ...output,
     text: gate.text(output.text),
