@@ -6,7 +6,7 @@
 import type { JsonSchemaArguments } from "../catalog/arguments"
 import { declaredConnector } from "../catalog/connector-source"
 import type { CatalogFunction, FunctionContext } from "../catalog/define"
-import { actName } from "../catalog/registry"
+import { servedName } from "../catalog/registry"
 import { PlatformError } from "../errors"
 import { accountAccess, type AccessView } from "./accesses"
 import { backgroundTraits, servedDescription } from "./background-declaration"
@@ -109,7 +109,7 @@ export function catalogFunction({ connector, fn, byAccess, schema, refusals }: S
   const summary = fn.confirm?.summary
   return {
     // Une fonction qui engage ou détruit est servie sous `<connecteur>_act.<fonction>` ; `connector` reste le connecteur.
-    name: fn.act ? (actName(fn.name) ?? fn.name) : fn.name,
+    name: servedName(fn),
     connector: connector.name,
     class: fn.class,
     origin: "connecteur",

@@ -109,6 +109,21 @@ describe("the shared whole-body cases", () => {
     expect(fetcher).not.toHaveBeenCalled()
   })
 
+  it("should name a function that engages by the name the assistant calls, when the engine refuses a missing path argument or whole body", async () => {
+    const { fetcher } = recorder()
+    const fn = findFunction(catalogFunctions(), served(createLead))
+    const credential = { fields: { api_key: "key_test" }, settings: {}, tokens: memoryTokens() }
+    // Seuls `account.id` et `credential` sont lus par le moteur : le reste du contexte ne sert pas ici.
+    const context = { db: {}, identity: {}, credential, account: { id: "account-1" } } as unknown as FunctionContext
+    // Arguments passés sans le contrôle de `call` : seuls les refus du moteur répondent.
+    const refusal = (args: Record<string, unknown>) => fn?.run(context, args as never).then(() => null, (error: unknown) => (error instanceof PlatformError ? error.message : String(error)))
+    expect([await refusal({ lead: { email: "ada@example.test" } }), await refusal({ campaign_id: "cam-1" })]).toEqual([
+      "body_cases_act.create_lead: argument campaign_id is required.",
+      "body_cases_act.create_lead: argument lead is required.",
+    ])
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+
   it.todo("should play the whole-body cases of @otomata_tech/connectors/body-cases, shared with the Python lib, once the connectors pin brings them")
 })
 
