@@ -209,14 +209,15 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
       const node = await page(path)
       const other = await page(`ventes/d_autre_texte_${hex(3)}`)
       const notes = await attached(node, "notes.md", bytesOf("notes"))
-      const pdf = await attached(node, "rapport.pdf", bytesOf("%PDF"))
+      // Un PDF se montre désormais (`lecture-fichiers-media.test.ts`) : le type refusé est un docx.
+      const docx = await attached(node, "contrat.docx", bytesOf("PK"))
       const pending = await attached(node, "en_cours.md", bytesOf("x"), { status: "pending" })
       const elsewhere = await attached(other, "ailleurs.md", bytesOf("x"))
       const unknown = "0b6f3c1e-5a2d-4c8e-9f10-2b3c4d5e6f71"
 
       const combined = await Promise.all([{ outline: true }, { since_revision: 0 }, { draft: true }].map((mode) => claire.call("read", { path, file: notes, ...mode })))
       const missing = await Promise.all([unknown, pending, elsewhere].map((id) => claire.call("read", { path, file: id })))
-      const binary = await claire.call("read", { path, file: pdf })
+      const binary = await claire.call("read", { path, file: docx })
 
       expect(combined.map((one) => [one.isError, one.text])).toEqual(
         Array(3).fill([true, "Give only one of outline, since_revision or file; file reads the text of a file, or one part with section, without draft."]),
@@ -224,7 +225,10 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
       expect(missing.map((one) => [one.isError, one.text])).toEqual(
         [unknown, pending, elsewhere].map((id) => [true, `Unknown file ${id} in ${path}: read the page to get its file links.`]),
       )
-      expect([binary.isError, binary.text]).toEqual([true, "rapport.pdf is a pdf file; only html, md, txt, csv, json and xlsx files are read as text."])
+      expect([binary.isError, binary.text]).toEqual([
+        true,
+        'contrat.docx is a docx file; only html, md, txt, csv, json and xlsx files are read as text, and png, jpeg, gif, webp and pdf files are shown. Read it again with "raw": true for its source or a download link.',
+      ])
     })
 
     it("should serve a long text as an outline, cut its whole text at 45,000 characters and read the rest with the cursor, the file and the section in the cursor's request", async () => {

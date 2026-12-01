@@ -139,9 +139,10 @@ function mesConnecteurs(donnees: DonneesDesConnecteurs, moi: string): MonConnect
 
 /** Les connecteurs que la personne voit, par propriétaire : les siens, ceux de l'organisation, ceux de chaque équipe. */
 function comptesExistants(donnees: DonneesDesConnecteurs, moi: string): CompteExistant[] {
-  return donnees.accounts.flatMap(({ connector, label, owner }) => {
-    if (owner.kind === "user") return owner.userId === moi ? [{ connecteur: connector, libelle: label, proprietaire: "user" }] : []
-    return [{ connecteur: connector, libelle: label, proprietaire: owner.kind === "org" ? "org" : `team:${owner.teamName ?? ""}` }]
+  return donnees.accounts.flatMap(({ connector, label, owner, access }) => {
+    const acces = access === undefined ? {} : { acces: access }
+    if (owner.kind === "user") return owner.userId === moi ? [{ connecteur: connector, libelle: label, proprietaire: "user", ...acces }] : []
+    return [{ connecteur: connector, libelle: label, proprietaire: owner.kind === "org" ? "org" : `team:${owner.teamName ?? ""}`, ...acces }]
   })
 }
 

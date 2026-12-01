@@ -92,7 +92,7 @@ La porte est une fonction pure du dictionnaire, appliquée au `ToolOutput` (text
 | `tools/list`, instructions du serveur, `serverInfo` de l'`initialize` | `buildTools`, `serverInstructions` (`mcp/tools.ts`) | non : réglages de l'organisation et noms de fonctions, jamais une entité ; les hosts les gardent en cache |
 | `resources/list`, `resources/read` (bundle du widget) | `installWidgetResources` | non : aucune donnée |
 | Erreurs JSON-RPC de la route (401, 404 d'une adresse inconnue), refus d'un non-membre | `mcp/handler.ts` | non : ne nomment que l'appelant ou l'adresse |
-| Original binaire d'un fichier (`read {file, raw}`, prévu par [lecture des fichiers](lecture-des-fichiers.md)) | non écrit | refusé quand la pseudonymisation est active : des octets ne se pseudonymisent pas |
+| Image, PDF et URL de l'original binaire d'un fichier (`read {file}`, `read {file, raw}`, [lecture des fichiers](lecture-des-fichiers.md)) | `server/nodes/read-file-media.ts`, `gatedOutput` (`media`) | refusés avant toute lecture quand la pseudonymisation est active (`pseudonymized_bytes`) : des octets ne se pseudonymisent pas ; le source d'un format texte par `raw` passe la porte comme un texte |
 
 Hors du serveur MCP, rien ne passe la porte : écrans, API, exports, liens publics (des personnes les lisent), et `callFunction`, qui rend en clair à l'hôte.
 
@@ -296,7 +296,7 @@ Mesures de J2 (19/10, entités synthétiques à cinq valeurs : prénom, nom, cou
 - J3, troisième partie : les détecteurs de courriels et de téléphones (`server/pseudonym/detectors.ts`), appliqués par la porte (`gate.ts`) ; le jeton de valeur reçu est reconnu par sa forme (`arguments.ts`). Écart : toujours actifs, sans liste de détecteurs au choix de l'hôte.
 - Allumer par organisation (20/10) : `enabled` de `registerSensitiveEntities` (`declaration.ts`), lu par `pseudonymizationFor` (`service.ts`), qui rend la porte et l'entrée ; le MCP résout les jetons par l'entrée, pose la porte et l'avis de `context` seulement allumée, et `runCall` ne fait des champs déclarés des jetons qu'allumée (`gated`). La clé n'est pas lue au démarrage : une organisation allumée sans clé refuse ses appels, une organisation éteinte ne la lit que pour résoudre un jeton reçu.
 - Rien d'autre n'est écrit : ni `withhold`, ni les détecteurs de NIR, d'IBAN et de carte, ni `reidentify`, ni `resolveForDisplay`.
-- Aujourd'hui : le journal ne masque que les clés de secret et les arguments marqués ; une fonction de l'hôte n'a pas de schéma de sortie ; `output.schema` d'un connecteur décrit est ignoré par le moteur ; l'aperçu, le plan et `raw` de [lecture des fichiers](lecture-des-fichiers.md), pas encore écrits, devront suivre `fileContents`.
+- Aujourd'hui : le journal ne masque que les clés de secret et les arguments marqués ; une fonction de l'hôte n'a pas de schéma de sortie ; `output.schema` d'un connecteur décrit est ignoré par le moteur ; l'aperçu de [lecture des fichiers](lecture-des-fichiers.md), pas encore écrit, devra suivre `fileContents` (le plan, l'image, le PDF et `raw` le suivent).
 - Les mots `withhold` et `generalize` du format de description sont à ajouter dans `oto-connectors` (`format-de-description.md`, `fabrique.md`) ; `personal` y arrive avec J1, par un commit séparé.
 
 ## Reste à faire

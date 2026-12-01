@@ -7,6 +7,7 @@
 // `202 { status: "needs_confirmation", summary }` ; avec, la requête porte `?confirm=true`.
 import type { JsonSchemaArguments } from "../catalog/arguments"
 import type { CatalogFunction, FunctionContext, FunctionSummary } from "../catalog/define"
+import { servedName } from "../catalog/registry"
 import type { AccountCredential } from "../connectors/auth"
 import { functionApi } from "../connectors/catalog-function"
 import type { ConnectorDefinition, ConnectorFunctionDefinition, ConnectorView } from "../connectors/definition"
@@ -16,7 +17,7 @@ import { PlatformError } from "../errors"
 import { cut } from "../journal"
 import { isJsonObject } from "../json"
 import { assistantName } from "../usage-statistics"
-import { servedName, type ImportedHost } from "./document"
+import type { ImportedHost } from "./document"
 import { hostBearer } from "./consent"
 import { hostProblems } from "./problem-json"
 

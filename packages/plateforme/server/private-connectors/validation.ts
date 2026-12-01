@@ -32,9 +32,10 @@ const problem = (code: string, path: string, message: string): PrivateConnectorP
  * Les adresses fixes d'une définition, avec leur place : l'API, le jeton, l'autorisation, l'identité, et le domaine du
  * logo, que le serveur lit (`https://<domaine>/favicon.ico`). Le profil n'en admet pas d'autre : le chemin d'une
  * fonction est relatif (`/…`, sans query), la pagination lit un curseur ou un numéro dans la réponse, jamais une
- * adresse, et ni `base_urls`, ni `settings`, ni le fichier rendu (`output.file`) n'y sont admis.
+ * adresse, et ni `base_urls`, ni `settings`, ni le fichier rendu (`output.file`) n'y sont admis. L'origine d'un secret
+ * (`secretOrigin`, `served.ts`) part de cette liste.
  */
-function addressesOf(connector: Record<string, unknown>): [string, string][] {
+export function addressesOf(connector: Record<string, unknown>): [string, string][] {
   const auth = isJsonObject(connector.auth) ? connector.auth : {}
   const identity = isJsonObject(auth.identity) ? auth.identity : {}
   const found: [string, unknown][] = [

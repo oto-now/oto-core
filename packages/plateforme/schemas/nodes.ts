@@ -236,12 +236,19 @@ export const readNodeSchema = z.object({
     .max(100)
     .optional()
     .describe(
-      `Id of a file (html, md, txt, csv, json, or a format the host reads), from its link ${FILE_ADDRESS}/<id>, to read its text alone: attached to the page of path, or, without path, any file you can open, your transit files included; a long file comes as an outline of its parts, read one with section (default: the whole page).`,
+      `Id of a file (html, md, txt, csv, json, or a format the host reads), from its link ${FILE_ADDRESS}/<id>, to read its text alone: attached to the page of path, or, without path, any file you can open, your transit files included; a long file comes as an outline of its parts, read one with section (default: the whole page). A png, jpeg, gif or webp image or a pdf comes as such, up to 3 MB; beyond, a download link.`,
     ),
   // Un nœud désigné par son identifiant stable, à la place de `path` (ajout facultatif, ADR-002), en dernier comme tout ajout : `refineReadTarget`.
   id: nodeIdSchema
     .optional()
     .describe(`Stable id of a page, procedure or table, as read, find and write return it, e.g. ${NODE_ID_EXAMPLE}, instead of path: it does not change when the node moves (default: none, read by path).`),
+  // `lecture-des-fichiers.md` § L'original par `raw` : ajout facultatif (ADR-002), exclusif de `section` et `cursor`.
+  raw: z
+    .boolean()
+    .optional()
+    .describe(
+      "With file only, without section or cursor: true returns the original, the source of html, md, txt, csv, json or svg, or else a download link valid 5 minutes, e.g. an xlsx to open with code (default false).",
+    ),
 })
 
 export type ReadNodeInput = z.infer<typeof readNodeSchema>

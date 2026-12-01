@@ -19,6 +19,7 @@ import {
   requirePlatformTeam,
   restorePrivateConnector,
   savePrivateConnector,
+  type OriginChange,
   type PrivateConnectorDetail,
   type PrivateConnectorOutcome,
   type PrivateConnectorView,
@@ -148,6 +149,12 @@ function outcomeOutput(org: string, outcome: PrivateConnectorOutcome, done: stri
   return { text: head, data: { outcome: outcome.kind, private_connector: summaryOf(outcome.view) }, target: targetOfView(outcome.view), nextActions: AFTER_WRITE }
 }
 
+/** Ce que change une nouvelle origine : les comptes dont la clé, posée pour l'ancienne, sera refusée jusqu'à sa nouvelle saisie. */
+function originLine({ from, to, accounts }: OriginChange): string {
+  const touched = accounts === 0 ? "no account holds a key set for it" : `${accounts} account${accounts === 1 ? "" : "s"} will be refused until their key is set again`
+  return `The address changes from ${from} to ${to}: a key is only sent to the address it was set for, so ${touched}.`
+}
+
 async function save(call: OpCall): Promise<AdminOutput> {
   const { db } = call.deps
   const identity = targetOf(call)
@@ -163,7 +170,9 @@ async function save(call: OpCall): Promise<AdminOutput> {
     const head = current
       ? `About to save a new version of ${checked.namespace} (served: version ${current.version}${current.removedAt ? ", removed" : ""}); it will be served to ${org} at once.`
       : `About to create the private connector ${checked.namespace} in ${org}, served at once; its members then set its keys in the Connectors screen.`
-    return { text: [`The definition is valid. ${head}`, nothingWas("saved")].join("\n"), data: { problems: [], namespace: checked.namespace }, target: "private_connector", nextActions: [] }
+    const origin = checked.origin ? [originLine(checked.origin)] : []
+    const data = { problems: [], namespace: checked.namespace, ...(checked.origin ? { origin: checked.origin } : {}) }
+    return { text: [`The definition is valid. ${head}`, ...origin, nothingWas("saved")].join("\n"), data, target: "private_connector", nextActions: [] }
   }
   return outcomeOutput(org, await savePrivateConnector(db, identity, definition), "Saved")
 }

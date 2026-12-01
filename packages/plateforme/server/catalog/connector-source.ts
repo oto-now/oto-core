@@ -38,6 +38,19 @@ export type DeclaredConnector = {
   functions: readonly CatalogFunction[]
 }
 
+/**
+ * Les connecteurs que voit une organisation : ceux de l'instance, et, pour une vue d'organisation
+ * (`private-connectors/served.ts`), ses connecteurs privés, sous leur clé interne. Construite par requête : aucune
+ * organisation ne change la déclaration du processus. `declared` : le connecteur de ce nom ; `catalog` : les fonctions
+ * qu'on y active ; `secretOrigin` : l'origine à laquelle le secret d'un compte de ce connecteur est lié (un connecteur
+ * privé), `null` pour un connecteur de l'instance.
+ */
+export type ConnectorScope = {
+  declared(name: string): DeclaredConnector | null
+  catalog(): readonly CatalogFunction[]
+  secretOrigin(name: string): string | null
+}
+
 let declared: readonly DeclaredConnector[] = []
 
 /** Les connecteurs déclarés, dans l'ordre de la déclaration. */

@@ -6,7 +6,7 @@
 // Repris de la maquette (`mcp-test/src/proto/result.ts` l. 6-23) : la frontière entre refus
 // actionnable (texte lu par le modèle) et panne (cachée). Retiré : `structuredContent: { text }` seul.
 import type { ServedView } from "../schemas/views"
-import { MAX_DATA_CHARS, MAX_RESULT_CHARS, serializedLength, type ToolOutput } from "../server/tool-output"
+import { MAX_DATA_CHARS, MAX_RESULT_CHARS, serializedLength, type ToolMedia, type ToolOutput } from "../server/tool-output"
 
 // Définis dans `server/tool-output.ts`, que `read` lit pour paginer : server/ n'importe pas mcp/
 // (architecture § 3, E03-S03 N36). Réexportés, valeurs inchangées.
@@ -18,7 +18,8 @@ const ERROR_CUT_NOTICE = "\n\n[Message cut at 45,000 characters.]"
 type TextContent = { type: "text"; text: string }
 
 export type ToolResult = {
-  content: TextContent[]
+  /** Le texte d'abord, toujours ; puis le fichier lui-même quand le résultat en porte un (`ToolOutput.media`). */
+  content: [TextContent, ...ToolMedia[]]
   structuredContent?: Record<string, unknown>
   isError?: true
 }
@@ -63,21 +64,23 @@ function dataFields(data: Record<string, unknown> | undefined): Record<string, u
  * le même texte dans les deux. `next_actions` ne propose jamais une fonction sensible. Au-delà de
  * 45 000 caractères sérialisés, le texte est coupé à la ligne et dit comment lire la suite. `view` : la vue
  * du widget, posée par la porte quand les widgets sont allumés ; elle part avec les données omises, qu'elle
- * rendrait.
+ * rendrait. `media` (une image, un PDF) suit le texte dans `content` seulement : ses octets ne comptent pas dans le
+ * plafond, mesuré sur `structuredContent`, et n'y entrent jamais.
  */
 export function formatResult(output: ToolOutput, isSensitive: (name: string) => boolean, view?: ServedView): ToolResult {
+  const media = output.media ? [output.media] : []
   const fields = dataFields(output.data)
   const data = fields === null ? { data_omitted: true } : { ...fields, ...(view ? { view } : {}) }
   const nextActions = (output.nextActions ?? []).filter((name) => !isSensitive(name))
   const whole = { ...data, text: output.text, next_actions: nextActions }
   if (JSON.stringify(whole).length <= MAX_RESULT_CHARS) {
-    return { content: [{ type: "text", text: output.text }], structuredContent: whole }
+    return { content: [{ type: "text", text: output.text }, ...media], structuredContent: whole }
   }
   const notice = `\n\n[Result cut at 45,000 characters. ${output.continuation ?? DEFAULT_CONTINUATION}]`
   const frame = JSON.stringify({ ...data, text: notice, next_actions: nextActions, truncated: true }).length
   const text = cutText(output.text, MAX_RESULT_CHARS - frame) + notice
   return {
-    content: [{ type: "text", text }],
+    content: [{ type: "text", text }, ...media],
     structuredContent: { ...data, text, next_actions: nextActions, truncated: true },
   }
 }
