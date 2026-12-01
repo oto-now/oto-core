@@ -8,87 +8,18 @@
 // avec `node:https` seul, à la forme de `Fetch`.
 import { lookup as dnsLookup, type LookupAddress, type LookupOptions } from "node:dns"
 import { request } from "node:https"
-import { BlockList, isIP } from "node:net"
+import { isIP } from "node:net"
 import { Readable } from "node:stream"
+import { isPublicIp } from "../address-ranges"
 import { PlatformError } from "../errors"
 import type { Fetch } from "./http"
 
 /**
- * Plages jamais jointes depuis une adresse saisie : privées, bouclage, lien-local (métadonnées), réservées, site-local
- * (`fec0::/10`), et les formes IPv6 qui portent une IPv4 (compatible `::/96`, mappée `::ffff:0:0/96`, traduite SIIT
- * `::ffff:0:0:0/96`, 6to4, Teredo, et tout `64:ff9b::/32`). Seul le préfixe NAT64 bien connu `64:ff9b::/96` se juge
- * par l'IPv4 qu'il porte, avant la liste : un DNS64 y traduit les IPv4 publiques. Le reste du `/32` (NAT64 local
- * `64:ff9b:1::/48` et la part réservée) n'a aucun usage public et une passerelle peut le traduire vers n'importe quelle
- * IPv4 : refusé entier. Deux listes : une liste qui porte `::ffff:0:0/96` juge toute IPv4 comme mappée (`BlockList`),
- * donc interne.
+ * Vrai pour une adresse IP publique ; faux pour une adresse interne, ou pour ce qui n'est pas une adresse IP. La liste
+ * partagée (`address-ranges.ts`) ; le préfixe NAT64 bien connu `64:ff9b::/96` se juge par l'IPv4 qu'il porte.
  */
-const INTERNAL = new BlockList()
-const INTERNAL_V6 = new BlockList()
-for (const [network, prefix] of [
-  ["0.0.0.0", 8],
-  ["10.0.0.0", 8],
-  ["100.64.0.0", 10],
-  ["127.0.0.0", 8],
-  ["169.254.0.0", 16],
-  ["172.16.0.0", 12],
-  ["192.0.0.0", 24],
-  ["192.0.2.0", 24],
-  ["192.168.0.0", 16],
-  ["198.18.0.0", 15],
-  ["198.51.100.0", 24],
-  ["203.0.113.0", 24],
-  ["224.0.0.0", 4],
-  ["240.0.0.0", 4],
-] as const) {
-  INTERNAL.addSubnet(network, prefix, "ipv4")
-}
-for (const [network, prefix] of [
-  ["::", 96],
-  ["::1", 128],
-  ["::ffff:0:0", 96],
-  ["::ffff:0:0:0", 96],
-  ["64:ff9b::", 32],
-  ["100::", 64],
-  ["2001::", 32],
-  ["2001:db8::", 32],
-  ["2002::", 16],
-  ["fc00::", 7],
-  ["fe80::", 10],
-  ["fec0::", 10],
-  ["ff00::", 8],
-] as const) {
-  INTERNAL_V6.addSubnet(network, prefix, "ipv6")
-}
-
-/** Les huit groupes de 16 bits d'une IPv6 valide (`isIP`), quelle que soit son écriture (`::`, IPv4 finale). */
-function ipv6Groups(address: string): number[] {
-  const dotted = /(\d+)\.(\d+)\.(\d+)\.(\d+)$/.exec(address)
-  const text = dotted
-    ? `${address.slice(0, dotted.index)}${((Number(dotted[1]) << 8) | Number(dotted[2])).toString(16)}:${((Number(dotted[3]) << 8) | Number(dotted[4])).toString(16)}`
-    : address
-  const [head, tail] = text.split("::")
-  const left = head ? head.split(":") : []
-  const right = tail === undefined ? [] : tail ? tail.split(":") : []
-  const zeros = tail === undefined ? [] : Array.from({ length: 8 - left.length - right.length }, () => "0")
-  return [...left, ...zeros, ...right].map((group) => parseInt(group, 16))
-}
-
-/** L'IPv4 que porte une adresse du préfixe NAT64 `64:ff9b::/96` (ses 32 derniers bits), quelle que soit son écriture. */
-function nat64Ipv4(address: string): string | null {
-  const groups = ipv6Groups(address)
-  if (groups[0] !== 0x64 || groups[1] !== 0xff9b || groups.slice(2, 6).some((group) => group !== 0)) return null
-  const [high, low] = [groups[6], groups[7]]
-  return [high >> 8, high & 255, low >> 8, low & 255].join(".")
-}
-
-/** Vrai pour une adresse IP publique ; faux pour une adresse interne, ou pour ce qui n'est pas une adresse IP. */
 export function isPublicAddress(address: string): boolean {
-  const family = isIP(address)
-  if (family === 0) return false
-  if (family === 4) return !INTERNAL.check(address, "ipv4")
-  const v4 = nat64Ipv4(address)
-  if (v4 !== null) return !INTERNAL.check(v4, "ipv4")
-  return !INTERNAL_V6.check(address, "ipv6")
+  return isPublicIp(address, "by_ipv4")
 }
 
 type Lookup = typeof dnsLookup

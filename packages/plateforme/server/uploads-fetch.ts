@@ -7,8 +7,9 @@
 // que le formulaire de dépôt.
 import { lookup as dnsLookup } from "node:dns/promises"
 import { request as httpsRequest } from "node:https"
-import { BlockList, isIP, type LookupFunction } from "node:net"
+import { isIP, type LookupFunction } from "node:net"
 import { UPLOAD_BYTES_MAX } from "../schemas"
+import { isPublicIp } from "./address-ranges"
 import { readBounded } from "./bounded-read"
 import { fetchesCallerUrls } from "./catalog/surface-source"
 
@@ -30,55 +31,12 @@ export const SOURCE_FAILURES = {
 } as const
 
 /**
- * Ce qu'aucune adresse fournie ne joint : réseaux privés et partagés (RFC 1918, 100.64/10, qui porte aussi les
- * métadonnées d'Alibaba), bouclage, lien-local (169.254/16, dont les métadonnées d'AWS, de GCP et d'Azure ; fe80::/10),
- * adresses non spécifiées, de documentation, réservées et de multidiffusion, ULA (fc00::/7, dont fd00:ec2::254), et les
- * formes IPv6 qui portent une adresse IPv4 (compatible, mappée, NAT64 et NAT64 local, 6to4, Teredo), refusées entières.
- * Une liste par famille : une seule `BlockList` confronte aussi une adresse IPv4 aux règles IPv6 par sa forme mappée,
- * et `::ffff:0:0/96` y refuserait toute adresse IPv4.
+ * Une adresse publique : ni interne ni illisible, par la liste partagée avec la garde des adresses saisies
+ * (`address-ranges.ts` : privées et partagées, bouclage, lien-local et métadonnées, réservées, ULA, site-local), et
+ * toute IPv6 qui porte une IPv4 refusée entière, NAT64 bien connu compris.
  */
-const BLOCKED = { ipv4: new BlockList(), ipv6: new BlockList() } as const
-for (const [network, prefix] of [
-  ["0.0.0.0", 8],
-  ["10.0.0.0", 8],
-  ["100.64.0.0", 10],
-  ["127.0.0.0", 8],
-  ["169.254.0.0", 16],
-  ["172.16.0.0", 12],
-  ["192.0.0.0", 24],
-  ["192.0.2.0", 24],
-  ["192.168.0.0", 16],
-  ["198.18.0.0", 15],
-  ["198.51.100.0", 24],
-  ["203.0.113.0", 24],
-  ["224.0.0.0", 4],
-  ["240.0.0.0", 4],
-] as const) {
-  BLOCKED.ipv4.addSubnet(network, prefix, "ipv4")
-}
-for (const [network, prefix] of [
-  ["::", 96],
-  ["::1", 128],
-  ["::ffff:0:0", 96],
-  ["64:ff9b::", 96],
-  ["64:ff9b:1::", 48],
-  ["100::", 64],
-  ["2001::", 32],
-  ["2001:db8::", 32],
-  ["2002::", 16],
-  ["fc00::", 7],
-  ["fe80::", 10],
-  ["ff00::", 8],
-] as const) {
-  BLOCKED.ipv6.addSubnet(network, prefix, "ipv6")
-}
-
-/** Une adresse publique : ni bloquée ni illisible. */
 export function isPublicAddress(address: string): boolean {
-  const family = isIP(address)
-  if (family === 0) return false
-  const type = family === 6 ? "ipv6" : "ipv4"
-  return !BLOCKED[type].check(address, type)
+  return isPublicIp(address, "refused")
 }
 
 /** Une adresse résolue, comme la rend `dns.lookup` avec `all: true`. */
