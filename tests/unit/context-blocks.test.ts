@@ -390,21 +390,14 @@ describe.skipIf(!sqlConfigured)(portable("buildContext target (AC16, N31)"), { t
     ref = await seedO(oTables())
   }, REAL_BASE_TIMEOUT)
 
-  // Revue du cycle 1 : une moitié d'emoji en fin de cible faisait refuser tout le lot du journal.
-  it("should journal the phrase cut at 200 characters, never inside an emoji", async () => {
-    const phrase = `${"x".repeat(199)}😀 et la suite`
-    const output = await buildContext(await ref.db("claire"), ref.identityOf("claire", { teams: [] }), { phrase }, { userAgent: null })
-    expect(output.target).toBe("x".repeat(199))
-  })
-
-  // E03-S02, AC8 : sans étape servie, la cible est la phrase ; sans phrase, rien de routé.
+  // E03-S02, AC8 : sans étape servie, aucune cible (la phrase n'est jamais journalisée) ; sans phrase, rien de routé.
   it("should serve no step and no candidate for an unmatched request, and null routing fields without a request (AC8)", async () => {
     const db = await ref.db("claire")
     const claire = ref.identityOf("claire", { teams: [] })
     const prefix = ref.org.prefix
     const unmatched = await buildContext(db, claire, { phrase: "donne-moi une recette de crêpes" }, { userAgent: null })
     expect(unmatched.data).toMatchObject({ served: null, candidates: [], data_question: false })
-    expect(unmatched.target).toBe("donne-moi une recette de crêpes")
+    expect(unmatched.target).toBeNull()
     // La question passe par `requestKind` jusqu'à la consigne « chercher et répondre » (banc, preuve 11).
     const question = "Combien de prospects avons-nous à Valbrune, et lesquels ?"
     const asked = await buildContext(db, claire, { phrase: question }, { userAgent: null })
@@ -936,7 +929,7 @@ describe.skipIf(!sqlConfigured)(portable("acme_context through MCP (E03-S08, AC1
     const code = /^ctx: (\S+)/.exec(text)?.[1]
     expect(result.structuredContent).toEqual({ ctx: code, text, next_actions: [], served: null, candidates: [], data_question: false })
     expect(session.journal).toEqual([
-      expect.objectContaining({ method: "tools/call", tool: `${ref.org.prefix}_context`, target: "bonjour", ctx: code, result_chars: text.length }),
+      expect.objectContaining({ method: "tools/call", tool: `${ref.org.prefix}_context`, target: null, args: { phrase: "[masked]" }, ctx: code, result_chars: text.length }),
     ])
   })
 })

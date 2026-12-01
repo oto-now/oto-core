@@ -49,7 +49,9 @@
   --base-dk:#302612; --desk-dk:#141007; --card-dk:#382f1b; --island-bd-dk:#433a27;
   --rail-tint:#1f1a14;
   --island:    var(--base);
-  --desk:      var(--desk-l);
+  /* Le fond du bureau, posé à plat sous la page : un blanc cassé, tiré du blanc de l'îlot (maquette de la refonte,
+     validée par JB), le gris du bureau d'origine n'en gardant qu'un tiers. */
+  --desk:      color-mix(in srgb, var(--desk-l) 35%, var(--base));
   --card:      var(--card-l);
   --field:     var(--base);
   --island-bd: var(--island-bd-l);
@@ -401,6 +403,11 @@
   --r-switch: var(--r-action);
   --r-chip:   var(--r-action);
 }
+/* Les arrondis de Tailwind suivent ces rayons sous `.oto` : l'hôte les tire de son `--radius`, qu'il
+   écrit en dur dans l'utilitaire (`@theme inline`), si bien qu'aucun jeton redéclaré ici ne les atteint ;
+   hors couche, la règle bat `@layer utilities`, et `:where()` la laisse sous les feuilles de `ui/ds/`,
+   chargées après. Ce qui contient prend `--r-container` ; `rounded-full` reste la pilule. */
+.oto :where(.rounded-sm, .rounded-md, .rounded-lg, .rounded-xl) { border-radius: var(--r-container); }
 
 /* Typographie : Inter et JetBrains Mono (`ui/ds/tokens/fonts.css`) ; rien sous 11 px, sauf la
    micro-étiquette mono de 10 px. */
@@ -419,6 +426,18 @@
   --fs-3xl:  30px;
   --fs-4xl:  38px;
   --fs-mono-label: 10px;
+
+  /* Les tailles de Tailwind suivent cette échelle sous `.oto` : `text-sm` lit `--text-sm`, déclaré par
+     Tailwind sur `:root` et redéclaré ici, sans toucher l'hôte hors de la coque. Les interlignes restent
+     ceux de Tailwind, des rapports sans unité qui suivent la taille. */
+  --text-xs:   var(--fs-xs);
+  --text-sm:   var(--fs-sm);
+  --text-base: var(--fs-base);
+  --text-lg:   var(--fs-lg);
+  --text-xl:   var(--fs-xl);
+  --text-2xl:  var(--fs-2xl);
+  --text-3xl:  var(--fs-3xl);
+  --text-4xl:  var(--fs-4xl);
 
   --lh-tight:   1.15;
   --lh-snug:    1.3;

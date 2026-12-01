@@ -10,19 +10,24 @@ export const CONNECTOR_DESCRIPTION_MAX = 2000
 
 /** Le logo déclaré d'un connecteur, une fois décodé : 16 Ko au plus. */
 export const DECLARED_LOGO_BYTES_MAX = 16 * 1024
-const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10]
+/** Le côté du logo déclaré, en pixels : la fabrique de `connectors` le pose à 64 × 64. */
+const DECLARED_LOGO_SIDE = 64
+/** La signature PNG, puis le premier bloc, `IHDR` de 13 octets, dont la largeur et la hauteur ouvrent les données. */
+const PNG_HEADER = [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]
 /** La longueur base64 de `DECLARED_LOGO_BYTES_MAX` octets : au-delà, le texte n'est pas décodé. */
 const DECLARED_LOGO_TEXT_MAX = Math.ceil(DECLARED_LOGO_BYTES_MAX / 3) * 4
 
 /**
  * Les octets d'un logo déclaré (base64 sans préfixe `data:`), ou `null` : pas du texte, pas du base64 canonique (le
- * décodage réencodé ne rend pas le texte), pas une image PNG (ses 8 premiers octets), ou plus de 16 Ko.
+ * décodage réencodé ne rend pas le texte), pas une image PNG (sa signature et son bloc `IHDR`), pas de 64 × 64 pixels,
+ * ou plus de 16 Ko.
  */
 export function declaredLogoBytes(logo: unknown): Uint8Array | null {
   if (typeof logo !== "string" || logo.length === 0 || logo.length > DECLARED_LOGO_TEXT_MAX) return null
   const bytes = Buffer.from(logo, "base64")
   if (bytes.toString("base64") !== logo || bytes.byteLength > DECLARED_LOGO_BYTES_MAX) return null
-  return PNG_SIGNATURE.every((octet, rang) => bytes[rang] === octet) ? new Uint8Array(bytes) : null
+  if (bytes.byteLength < 24 || PNG_HEADER.some((octet, rang) => bytes[rang] !== octet)) return null
+  return bytes.readUInt32BE(16) === DECLARED_LOGO_SIDE && bytes.readUInt32BE(20) === DECLARED_LOGO_SIDE ? new Uint8Array(bytes) : null
 }
 
 /**
@@ -37,7 +42,7 @@ export function presentationProblem(definition: ConnectorDefinition): string | n
   if (description !== undefined && (typeof description !== "string" || !description.trim() || description.length > CONNECTOR_DESCRIPTION_MAX)) {
     return `${name}: description must be 1 to ${CONNECTOR_DESCRIPTION_MAX} characters.`
   }
-  if (logo !== undefined && !declaredLogoBytes(logo)) return `${name}: logo must be a base64 PNG of 16 KB at most.`
+  if (logo !== undefined && !declaredLogoBytes(logo)) return `${name}: logo must be a base64 PNG of 64x64 pixels and 16 KB at most.`
   if (logoDomain !== undefined && (typeof logoDomain !== "string" || !LOGO_DOMAIN.test(logoDomain))) {
     return `${name}: logoDomain must be a lowercase domain name, without scheme, port or path (example.com).`
   }

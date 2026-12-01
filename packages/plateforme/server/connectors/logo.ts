@@ -8,6 +8,7 @@
 // script. Sans ce module, la tuile n'a que l'initiale de l'outil.
 import { declaredConnector } from "../catalog/connector-source"
 import { fetchSource, type Resolve, type SourceGet } from "../uploads-fetch"
+import type { ConnectorDefinition } from "./definition"
 import { declaredLogoBytes } from "./presentation-declaration"
 
 export type ConnectorLogo = { bytes: Uint8Array; type: string }
@@ -34,15 +35,27 @@ export async function faviconOf(domain: string, deps: LogoDeps = {}): Promise<Co
   return RASTER_TYPES.has(type) ? { bytes: fetched.bytes, type } : null
 }
 
+// Le logo déclaré, décodé une fois par déclaration : une nouvelle déclaration (rechargement) le décode à nouveau.
+const declaredLogos = new WeakMap<ConnectorDefinition, ConnectorLogo | null>()
+
+/** L'image PNG que la déclaration porte, contrôlée à la déclaration (`presentationProblem`) ; `null` sans elle. */
+function declaredLogo(definition: ConnectorDefinition): ConnectorLogo | null {
+  if (definition.logo === undefined) return null
+  if (!declaredLogos.has(definition)) {
+    const bytes = declaredLogoBytes(definition.logo)
+    declaredLogos.set(definition, bytes ? { bytes, type: "image/png" } : null)
+  }
+  return declaredLogos.get(definition) ?? null
+}
+
 /**
  * Le logo d'un connecteur déclaré : son image déclarée, sinon le favicon de son domaine, gardé en mémoire ; `null` sans
  * l'une ni l'autre, ou sans favicon.
  */
 export async function connectorLogo(connector: string, deps: LogoDeps = {}): Promise<ConnectorLogo | null> {
   const definition = declaredConnector(connector)?.definition
-  // Contrôlé à la déclaration (`presentationProblem`) : décodé ici, il est l'image PNG que la déclaration a admise.
-  const declared = definition?.logo !== undefined ? declaredLogoBytes(definition.logo) : null
-  if (declared) return { bytes: declared, type: "image/png" }
+  const declared = definition ? declaredLogo(definition) : null
+  if (declared) return declared
   const domain = definition?.logoDomain
   if (!domain) return null
   const now = (deps.now ?? Date.now)()

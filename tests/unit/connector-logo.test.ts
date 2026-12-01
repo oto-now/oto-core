@@ -65,9 +65,11 @@ describe("connectorLogo", () => {
   it("should serve the declared PNG ahead of the domain favicon, without reading the network", async () => {
     // Le domaine sert un favicon d'autres octets : l'image servie dit laquelle a gagné.
     const favicon = new Uint8Array([...PNG, 1])
-    registerConnectors([{ ...describedConnector(), logo: Buffer.from(PNG).toString("base64"), logoDomain: "declare.example" }])
+    // La signature et le bloc `IHDR` d'une image de 64 × 64 pixels, que la déclaration exige.
+    const declare = new Uint8Array(Buffer.from([...PNG, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 64, 0, 0, 0, 64]))
+    registerConnectors([{ ...describedConnector(), logo: Buffer.from(declare).toString("base64"), logoDomain: "declare.example" }])
     const { get, lues } = reseau({ "https://declare.example/favicon.ico": { type: "image/png", corps: favicon } })
-    expect(await connectorLogo("crm", { resolve: PUBLIQUE, get })).toEqual({ bytes: PNG, type: "image/png" })
+    expect(await connectorLogo("crm", { resolve: PUBLIQUE, get })).toEqual({ bytes: declare, type: "image/png" })
     expect(lues).toEqual([])
   })
 })

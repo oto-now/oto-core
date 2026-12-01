@@ -5,9 +5,10 @@
 // valeurs de l'écran répéteraient chacune leur copie et leur statut.
 //
 // Porté d'oto-frontend (`src/components/shared/lien-copiable.tsx`, forme `entier`) : la valeur en `code`
-// mono qui prend la ligne (`min-w-0 flex-1`), le bouton secondaire `sm` du design system au glyphe de
-// copie, qui ne rétrécit pas ; ce qui s'affiche est ce qui se copie (une seule prop). Changé : la valeur
-// passe à la ligne entre les mots (`break-words` : une phrase de préférences garde ses mots) ; la copie
+// mono, le bouton secondaire `sm` du design system au glyphe de copie, qui ne rétrécit pas, juste après
+// elle (refonte #216 : plus au bout de la ligne) ; ce qui s'affiche est ce qui se copie (une seule prop). Changé : la valeur
+// passe à la ligne entre les mots (`break-words` : une phrase de préférences garde ses mots) et garde ses
+// lignes (`whitespace-pre-line` : une phrase sur plusieurs lignes se lit comme elle se copie) ; la copie
 // se dit dans une région montée vide, « Copié » puis rien, ou « Copie impossible » (oto-frontend avalait
 // l'échec) ; le nom accessible du bouton dit ce qu'il copie. Retiré : la forme `tronque`.
 import { useEffect, useState } from "react"
@@ -19,22 +20,6 @@ import { Button } from "../ds/react/primitives"
 const COPIE = "Copié"
 /** « Copié » s'efface : resté à l'écran, il se lirait encore après une copie faite ailleurs. */
 const DUREE_DE_COPIE_MS = 2000
-
-/**
- * Une valeur en plusieurs lignes (la phrase de préférences) : chaque ligne voulue dans son bloc, une petite marge entre
- * elles, pour qu'on la distingue d'un retour automatique ; une valeur d'une ligne, telle quelle. Ce qui se copie reste la
- * valeur entière (`copier`).
- */
-function LignesDeLaValeur({ valeur }: { valeur: string }) {
-  const lignes = valeur.split("\n")
-  if (lignes.length === 1) return valeur
-  // L'ordre des lignes ne change jamais pour une même valeur : leur rang suffit comme clé.
-  return lignes.map((ligne, rang) => (
-    <span key={rang} className="mb-1 block last:mb-0">
-      {ligne}
-    </span>
-  ))
-}
 
 type ValeurCopiableProps = {
   /** Ce qui s'affiche et ce qui se copie, à l'identique. */
@@ -59,10 +44,9 @@ export function ValeurCopiable({ valeur, cible }: ValeurCopiableProps) {
 
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex items-start gap-2">
-        <code className="oto-mono min-w-0 flex-1 select-all break-words">
-          <LignesDeLaValeur valeur={valeur} />
-        </code>
+      {/* « Copier » suit la valeur qu'il copie, jamais au bout de la ligne ; quand la ligne ne les tient pas tous deux, il descend sous elle. */}
+      <div className="flex flex-wrap items-start gap-2">
+        <code className="oto-mono min-w-0 select-all whitespace-pre-line break-words">{valeur}</code>
         <Button
           variant="secondary"
           size="sm"

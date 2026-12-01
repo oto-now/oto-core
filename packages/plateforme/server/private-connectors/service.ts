@@ -183,7 +183,9 @@ type Written = { namespace: string; document: Record<string, unknown>; restoredF
  * rien. Deux enregistrements simultanés d'un même connecteur neuf : l'insertion sans effet (`on conflict do nothing`)
  * attend le premier, puis le second prend la branche d'une version suivante, sur la ligne verrouillée. Un retour relit
  * sa source sous ce verrou, non purgée (`purged_at is null`), et écrit ce document-là : une purge passée entre le
- * contrôle et l'écriture refuse le retour (`conflict`).
+ * contrôle et l'écriture refuse le retour (`conflict`), et une purge qui tient déjà le verrou le fait attendre, puis
+ * relire l'état qu'elle a validé. Cela tient tant que `db.tx` reste en READ COMMITTED : en REPEATABLE READ, la
+ * relecture sous le verrou lirait l'instantané pris avant la purge, une source périmée.
  *
  * `sql.json` attend un `JSONValue` de postgres.js, que `Record<string, unknown>` ne satisfait pas sans copie (sa valeur
  * `unknown` n'est pas un `JSONValue`) ; le document vient d'un `JSON.parse` contrôlé par le profil : `as never` le passe.

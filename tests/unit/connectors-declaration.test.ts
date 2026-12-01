@@ -20,11 +20,16 @@ afterEach(() => {
 
 const declaredNames = () => catalogFunctions().filter((fn) => fn.connector === "crm").map((fn) => fn.name)
 
-/** Un logo tel que la bibliothèque le stocke : le base64 de `size` octets qui commencent par la signature PNG. */
-function pngLogo(size: number): string {
-  const bytes = new Uint8Array(size)
-  bytes.set([137, 80, 78, 71, 13, 10, 26, 10])
-  return Buffer.from(bytes).toString("base64")
+/**
+ * Un logo tel que la bibliothèque le stocke : le base64 de `size` octets qui commencent par la signature PNG et le bloc
+ * `IHDR` d'une image de `width` × 64 pixels.
+ */
+function pngLogo(size: number, width = 64): string {
+  const bytes = Buffer.alloc(size)
+  Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]).copy(bytes)
+  bytes.writeUInt32BE(width, 16)
+  bytes.writeUInt32BE(64, 20)
+  return bytes.toString("base64")
 }
 
 /** Le connecteur de test, une fonction (par son nom court) remplacée par `change`. */
@@ -127,18 +132,19 @@ describe("registerConnectors", () => {
     ["an empty description", () => [{ ...describedConnector(), description: "  " }], "crm: description must be 1 to 2000 characters."],
     ["a description too long", () => [{ ...describedConnector(), description: "a".repeat(2001) }], "crm: description must be 1 to 2000 characters."],
     ["a description that is not text", () => [{ ...describedConnector(), description: 42 } as unknown as ConnectorView], "crm: description must be 1 to 2000 characters."],
-    // Le logo stocké par la bibliothèque : base64 sans préfixe d'une image PNG de 16 Ko au plus.
+    // Le logo stocké par la bibliothèque : base64 sans préfixe d'une image PNG de 64 × 64 pixels et 16 Ko au plus.
     ...(
       [
         ["a logo over 16 KB", pngLogo(16 * 1024 + 1)],
-        ["a logo that is not a PNG", Buffer.from("GIF89a-not-a-png").toString("base64")],
-        ["a logo with a data: prefix", `data:image/png;base64,${pngLogo(8)}`],
-        ["a logo that is not base64", `${pngLogo(8)}!`],
+        ["a logo that is not a PNG", Buffer.from("GIF89a-not-a-png-but-long-enough").toString("base64")],
+        ["a PNG logo of 32 × 64 pixels", pngLogo(64, 32)],
+        ["a logo with a data: prefix", `data:image/png;base64,${pngLogo(64)}`],
+        ["a logo that is not base64", `${pngLogo(64)}!`],
         ["an empty logo", ""],
       ] as const
-    ).map(([cas, logo]): [string, () => ConnectorView[], string] => [cas, () => [{ ...describedConnector(), logo }], "crm: logo must be a base64 PNG of 16 KB at most."]),
+    ).map(([cas, logo]): [string, () => ConnectorView[], string] => [cas, () => [{ ...describedConnector(), logo }], "crm: logo must be a base64 PNG of 64x64 pixels and 16 KB at most."]),
     // Un nombre, que le type refuse : la déclaration vient d'un module JavaScript de l'hôte, que rien ne type.
-    ["a logo that is not text", () => [{ ...describedConnector(), logo: 42 } as unknown as ConnectorView], "crm: logo must be a base64 PNG of 16 KB at most."],
+    ["a logo that is not text", () => [{ ...describedConnector(), logo: 42 } as unknown as ConnectorView], "crm: logo must be a base64 PNG of 64x64 pixels and 16 KB at most."],
     ...(["https://crm.example.test", "crm.example.test/app", "Crm.Example.test", "crm.example.test:443", "crm", "crm.example.test.", "-crm.example.test", ""] as const).map(
       (logoDomain): [string, () => ConnectorView[], string] => [
         `a logo domain ${JSON.stringify(logoDomain)}`,

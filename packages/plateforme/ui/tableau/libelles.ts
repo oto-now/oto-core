@@ -14,10 +14,12 @@ function compte(n: number, singulier: string, pluriel: string): string {
 
 /**
  * Ce que l'écran affiche d'une colonne (#225), partout où il la montre (en-tête, totaux, filtre, provenance, revue,
- * vue) : son libellé déclaré, sinon son nom.
+ * vue) : son libellé déclaré, sinon son nom en casse de phrase (« montant_estime » devient « Montant estime »).
  */
 export function libelleDeColonne(colonne: Pick<TableColumn, "name" | "label">): string {
-  return colonne.label ?? colonne.name
+  if (colonne.label !== undefined) return colonne.label
+  const mots = colonne.name.replaceAll("_", " ")
+  return mots.charAt(0).toUpperCase() + mots.slice(1)
 }
 
 /** Le libellé de la colonne d'un nom parmi `colonnes` ; un nom hors des colonnes se dit tel quel. */
@@ -52,9 +54,9 @@ export const GRILLE = {
   retirer: "Retirer",
   presence: "Cellule",
   peuImporte: "Peu importe",
-  /** Le bouton du filtre d'une colonne et l'intitulé de son panneau (AC6) : « Filtrer sur ville ». */
+  /** Le bouton du filtre d'une colonne et l'intitulé de son panneau (AC6) : « Filtrer sur Ville ». */
   filtrerSur: (colonne: string) => `Filtrer sur ${colonne}`,
-  /** « le filtre de ville » : ce que retire « Retirer », dit aux lecteurs d'écran (AC6). */
+  /** « le filtre de Ville » : ce que retire « Retirer », dit aux lecteurs d'écran (AC6). */
   leFiltreDe: (colonne: string) => ` le filtre de ${colonne}`,
   /** Le bail en cours dans la cellule clé (AC2) : « en cours · claude-claire jusqu'à 14:05 ». */
   bail: (etat: string | undefined, travailleur: string, heure: string) => `${etat ?? "réservée"} · ${travailleur} jusqu'à ${heure}`,
@@ -109,12 +111,11 @@ export const REVUE = {
 
 /**
  * Le nom de l'assistant de la personne dans le vide d'un tableau (E11-S05, AC-h1 ; HN-E11S05-17, HN-E11S05-18) : la
- * famille de sa connexion la plus récente (`lastConnections`), « Claude » pour claude.ai et Claude Code, « ChatGPT »,
- * sinon « votre assistant » (famille inconnue, client non identifié, aucune connexion ou lecture en échec).
+ * famille de sa connexion la plus récente (`lastConnections`), « Claude » ou « ChatGPT », sinon « votre assistant »
+ * (famille inconnue, client non identifié, aucune connexion ou lecture en échec).
  */
 export function nomDeLAssistant(famille: string | undefined): string {
-  if (famille === "claude.ai" || famille === "Claude Code") return "Claude"
-  if (famille === "ChatGPT") return "ChatGPT"
+  if (famille === "Claude" || famille === "ChatGPT") return famille
   return "votre assistant"
 }
 
@@ -194,7 +195,6 @@ export const REFERENCES = {
 
 /** Les réglages d'un tableau à l'écran (E11-S01, AC-g1 à AC-g6) : le bouton, le panneau, ses trois interrupteurs. */
 export const OPTIONS = {
-  bouton: "Réglages",
   titre: "Réglages du tableau",
   preuve: {
     intitule: "Preuve exigée",

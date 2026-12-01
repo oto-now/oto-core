@@ -9,20 +9,17 @@ import type { PlatformDb } from "./db"
 import { inTransaction } from "./errors"
 import type { Identity } from "./identity"
 import { MCP_RESOURCE_PATH } from "./oauth"
+import { assistantName } from "./usage-statistics"
 
 /** Ce que la page fait copier, pour l'organisation de l'adresse. */
 export type ConnectAddress = {
   /** L'adresse du serveur MCP de l'organisation (`https://acme.oto.cx/api/mcp`, ADR-004). */
   url: string
-  /** Nom recommandé du connecteur : celui que le modèle voit sur claude.ai et ChatGPT (HN-E02S04-1). */
+  /** Nom affiché de l'organisation ; le connecteur, lui, se nomme `cliName`, celui que le guide fait copier et que la phrase cite (HN-E02S04-1). */
   name: string
   /** Nom du serveur pour Claude Code : le préfixe, en ASCII (`mcp-patterns.md § 3`). */
   cliName: string
-  /**
-   * Phrase des préférences personnelles de claude.ai, en quatre lignes : `context` chargé au début de chaque conversation,
-   * ce que l'Oto sait faire, les réflexes (chercher dans l'Oto avant de répondre de mémoire, suivre la procédure
-   * trouvée), et, pour qui a plusieurs Oto, ne charger que celui que la demande concerne (`mcp-patterns.md § 9`).
-   */
+  /** Phrase des préférences personnelles, la même pour tous les assistants : `context` chargé une fois par conversation, pour que les consignes de la personne s'appliquent aussi à une demande qui n'est pas du travail (`mcp-patterns.md § 9`) ; ses préférences vivent dans son Contexte privé, « Mes instructions » à l'écran ; une seconde ligne, pour qui a plusieurs Oto. */
   preferenceSentence: string
 }
 
@@ -35,40 +32,32 @@ export type LastConnection = { family: string; signature: string; at: string }
  */
 const LAST_CONNECTIONS_ROWS = 200
 
-/** L'espace insécable (U+00A0), composé : un caractère invisible ne s'écrit pas en littéral. */
-const INSECABLE = String.fromCharCode(160)
-
 /** Adresse, noms et phrase de la page ; `origin` : l'origine appelée par le navigateur (fonction pure). */
 export function connectAddress(identity: Identity, origin: string): ConnectAddress {
   const { name, prefix } = identity.org
-  // Le nom entre guillemets français et les deux-points, tenus par des espaces insécables : la phrase se colle telle quelle.
-  const nomCite = `«${INSECABLE}${name}${INSECABLE}»`
   return {
     url: `${origin.replace(/\/+$/, "")}${MCP_RESOURCE_PATH}`,
     name,
     cliName: prefix,
+    // Le connecteur se nomme du préfixe, celui que le guide fait copier : la phrase nomme le même.
+    // Seconde ligne (décision de JB, 01/12/2026) : à qui a plusieurs Oto, chacun avec sa phrase, elle ne fait charger que le bon.
     preferenceSentence: [
-      `Au début de chaque conversation, charge le contexte de mon Oto ${nomCite} avec son outil context.`,
-      `Dans ${nomCite}, tu peux${INSECABLE}: suivre nos procédures, lire et écrire nos pages et tableaux, utiliser nos connecteurs (emails, comptabilité, CRM…).`,
-      `Réflexes${INSECABLE}: cherche d'abord dans ${nomCite} avant de répondre de mémoire, de chercher sur le web ou de dire que tu ne peux pas ; suis la procédure trouvée pas à pas.`,
+      `Au début de chaque conversation, appelle une fois l'outil de contexte du connecteur « ${prefix} » : il porte mes consignes. Mes préférences sont dans mes instructions Oto. Utilise ensuite ses autres outils seulement quand la demande concerne mon travail (mes pages, mes procédures, mes données).`,
       "Si j'ai plusieurs Oto, charge seulement celui que la demande concerne.",
     ].join("\n"),
   }
 }
 
 /**
- * Famille d'un assistant d'après la signature `client_name@version` de son `initialize` (H29, table
- * de HN-E02S04-2, empreintes du banc E03) ; une signature inconnue forme sa propre famille, nommée par
- * la partie avant `@`.
+ * Famille d'un assistant d'après la signature `client_name@version` de son `initialize` (H29) : le nom
+ * de l'assistant des statistiques (« Claude », « ChatGPT », « Mistral »…), un seul classement pour les
+ * deux écrans ; une signature inconnue forme sa propre famille, nommée par la partie avant `@`.
  */
 function hostFamily(signature: string): string {
   const at = signature.lastIndexOf("@")
   const client = at === -1 ? signature : signature.slice(0, at)
-  if (client === "claude-ai" || client.startsWith("Anthropic/")) return "claude.ai"
-  if (client === "claude-code") return "Claude Code"
-  if (client === "openai-mcp") return "ChatGPT"
-  if (client === "?" || client === "") return "Client non identifié"
-  return client
+  if (client === "?" || client.trim() === "") return "Client non identifié"
+  return assistantName(signature) ?? "Client non identifié"
 }
 
 /**

@@ -9,6 +9,8 @@
 // communs.
 import { randomBytes } from "crypto"
 import type { LookupAddress } from "node:dns"
+import https from "node:https"
+import tls from "node:tls"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { credentialValue, jwtBearerCases } from "@otomata_tech/connectors/jwt-bearer-cases"
 import { declaredConnector } from "../../packages/plateforme/server/catalog/connector-source"
@@ -343,6 +345,12 @@ describe("address guard", () => {
     ["64:ff9b::10.0.0.1", false],
     ["64:ff9b:0:0:0:0:a9fe:a9fe", false],
     ["64:ff9b::808:808", true],
+    // Le reste de `64:ff9b::/32` (NAT64 local, part réservée) refusé entier, même s'il finit sur une IPv4 publique.
+    ["64:ff9b::1:a9fe:a9fe", false],
+    ["64:ff9b::ffff:808:808", false],
+    ["64:ff9b::1:808:808", false],
+    ["64:ff9b:1::808:808", false],
+    ["64:ff9b:ffff::1", false],
     ["fd00:ec2::254", false],
     ["fe80::1", false],
     ["100.64.0.1", false],
@@ -362,5 +370,28 @@ describe("address guard", () => {
       "The address of this account resolves to a private or internal host (rebind.example.test): refused. Ask whoever manages the account to fix its settings.",
     ])
     expect((await refusal(guardedFetch(resolve)("http://example.test/me", init))).code).toBe("not_enabled")
+  })
+
+  it("should connect to the address the guard resolved, once, on a connection of its own, never one of the shared pool", async () => {
+    // La connexion part vers ce que la garde a résolu, sans seconde résolution (`.test` ne se résout pas ailleurs) ; une
+    // adresse locale de bouclage fait échouer la connexion vers une adresse publique dans le noyau, avant tout paquet :
+    // rien ne quitte la machine. Le code d'erreur dépend du système : EINVAL sous Linux et macOS, ENETUNREACH sous Windows.
+    const resolved: string[] = []
+    // Rendue au tour suivant, comme une vraie résolution : la requête tient alors sa connexion et en reçoit l'erreur.
+    const resolve = ((host: string, _options: unknown, done: (error: null, addresses: LookupAddress[]) => void) => {
+      resolved.push(host)
+      setImmediate(() => done(null, [{ address: "93.184.215.14", family: 4 }]))
+    }) as never
+    const connect = tls.connect
+    const opened = vi.spyOn(tls, "connect").mockImplementation(((options: tls.ConnectionOptions) => connect({ ...options, localAddress: "127.0.0.1" } as tls.ConnectionOptions)) as never)
+    // `addRequest` est la porte du pool d'un agent, absente des types de Node.
+    const pooled = vi.spyOn(https.globalAgent as unknown as { addRequest: (...args: unknown[]) => void }, "addRequest")
+    const init = { method: "GET", headers: {}, redirect: "error" as const }
+    const failed = await guardedFetch(resolve)("https://pinned.example.test/me", init).then(
+      () => null,
+      (error: NodeJS.ErrnoException & { address?: string }) => error,
+    )
+    expect(["EINVAL", "ENETUNREACH"]).toContain(failed?.code)
+    expect([failed?.address, resolved, opened.mock.calls.length, pooled.mock.calls.length]).toEqual(["93.184.215.14", ["pinned.example.test"], 1, 0])
   })
 })

@@ -288,9 +288,11 @@ Une seule coque est visible, quel que soit le niveau choisi :
    ```
 
 2. **Les morceaux du rail dans la barre latérale de l'ERP**, sans second rail : `EntrepriseDuRail`
-   (l'organisation et son menu), `RechercheDuRail` (« Rechercher », ⌘K et la palette),
+   (le logo et le nom de l'organisation, qui mènent à l'accueil, et « Changer d'espace » à partir de
+   deux organisations), `RechercheDuRail` (« Rechercher », ⌘K et la palette),
    `SectionsDuRail` (Tout le monde, les équipes, Privé : le Contexte en tête, l'arbre, ses menus
-   « ⋯ » et « + »), `PiedDuRail` (Connecteurs, le compte et son menu), sous une `CoquilleOto` et le même
+   « ⋯ » et « + »), `PiedDuRail` (la ligne du compte et son menu : la personne, « Vous » avec
+   Connecteurs, l'organisation avec ses écrans, « Apparence », la déconnexion), sous une `CoquilleOto` et le même
    fournisseur ; les primitives qui les composent sont exportées aussi (`Desk`, `Content`, `Rail`,
    `RailSection`, `RailTree`, `RailItem`, `DropdownMenu`), à employer dans un composant client : elles
    reçoivent des fonctions. Leurs gestes passent par l'API du paquet (`/api/platform/*`, même
@@ -613,7 +615,10 @@ registerConnectors([messagerie.connector], {
 - **Purge d'une version de connecteur privé** (un secret écrit par erreur dans une définition) : `pnpm exec oto-platform
   private-connector purge-version --org <slug> --namespace <custom_…> --version <n>` dit ce qui serait purgé ;
   `--yes --by <email>` remplace son document, et celui de ses copies au même contenu, par un tombeau vide et l'écrit au journal de l'équipe plateforme. La version
-  servie est refusée : en servir une autre d'abord, ou retirer le connecteur.
+  servie est refusée : en servir une autre d'abord, ou retirer le connecteur. `--version` se répète (un secret repris
+  par plusieurs versions) ; `--place <place>` (`connector.headers.X-Token`) dit aussi les versions non purgées qui
+  portent la même valeur à cette place. Une purge ne dispense pas de faire tourner le secret chez le fournisseur : il
+  reste quelques jours dans les sauvegardes de la base.
 
 - **Clé** : `PLATFORM_VAULT_KEY`, 32 octets en base64 (`openssl rand -base64 32`), dans l'environnement serveur de
   l'application, jamais en `NEXT_PUBLIC_`. Lue à l'usage seulement : sans elle, l'application démarre, et poser un

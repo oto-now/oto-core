@@ -17,16 +17,11 @@ Par ailleurs, les règles servies (3 750 caractères) répètent des description
 ### Ce que l'assistant lit pour décider d'appeler Oto
 
 - **AC1** — La description de `context` cite, après les domaines de travail, les noms des connecteurs que l'organisation utilise : six environ, les plus appelés sur 30 jours, sinon les adoptés. Elle ne cite jamais le catalogue entier. C'est une description qui s'allonge d'un domaine, comme le permet ADR-002.
-- **AC2** — La phrase de préférences de l'écran « Brancher » (`preferenceSentence`, `server/connect.ts`) devient, décidée par JB après le retour d'un utilisateur qui ne comprenait ni « outils » ni « mon travail » :
+- **AC2** — Livré sous une autre forme (arbitrage de JB du 01/12/2026, à la fusion avec l'écran « Brancher » refait) : la phrase de préférences reste la phrase courte, la même pour tous les assistants (`preferenceSentence`, `server/connect.ts`), et gagne une dernière ligne :
 
-  > Au début de chaque conversation, charge le contexte de mon Oto « X » avec son outil context.
-  > Dans « X », tu peux : suivre nos procédures, lire et écrire nos pages et tableaux, utiliser nos connecteurs (emails, comptabilité, CRM…).
-  > Réflexes : cherche d'abord dans « X » avant de répondre de mémoire, de chercher sur le web ou de dire que tu ne peux pas ; suis la procédure trouvée pas à pas.
   > Si j'ai plusieurs Oto, charge seulement celui que la demande concerne.
 
-  Le mot « espace » n'y apparaît pas (décision de JB du 26/11 : « mon Oto « X » », « plusieurs Oto »).
-
-  La note de l'écran qui dit de ne pas coller la phrase quand on a plusieurs connecteurs d'organisation part : la dernière ligne de la phrase couvre désormais ce cas.
+  La phrase en quatre lignes d'abord proposée ici n'est pas reprise. La consigne de ne pas coller la phrase quand on a plusieurs connecteurs d'organisation part : la dernière ligne couvre ce cas.
 
 ### Les règles servies (bloc A)
 

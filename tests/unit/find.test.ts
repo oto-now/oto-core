@@ -421,7 +421,8 @@ describe.skipIf(!sqlConfigured)(portable("find on the real database, Acme on O")
         functions: [],
         next_actions: [`${prefix}_read`],
       })
-      expect(session.journal.at(-1)?.target).toBe(query.slice(0, 200))
+      // Les mots cherchés ne sont jamais journalisés.
+      expect([session.journal.at(-1)?.target ?? null, session.journal.at(-1)?.args]).toEqual([null, { ctx: code, query: "[masked]" }])
 
       const none = await session.call("find", { ctx: code, query: "zzz qqq www" })
       expect(none.result.structuredContent).toMatchObject({ matches: [], more_nodes: 0, functions: [], next_actions: [] })

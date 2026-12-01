@@ -1,7 +1,7 @@
 # Connecteurs privés : exposition et garde de sortie
 
 - **Statut** : validé avec JB le 27/11/2026 (tiré de [connecteurs privés](connecteurs-prives.md) le 30/11/2026)
-- **Dernière révision** : 2026-11-30
+- **Dernière révision** : 2026-12-01 (connexion propre à chaque requête gardée)
 
 ## Résumé
 
@@ -38,6 +38,9 @@ Toute requête d'un connecteur privé part par le transport gardé (`guardedFetc
 transport qu'un appelant passe : la fonction et ses pages suivantes, le jeton d'un échange (`token_url`), l'identité, la
 sonde. L'adresse se juge à la connexion, sur la résolution qui sert à se connecter, et une redirection n'est jamais
 suivie : un nom qui résolvait public à l'écriture et résout interne à l'appel est refusé à l'appel, rien n'est envoyé.
+Chaque requête ouvre sa propre connexion (`agent: false`), vers l'adresse que la résolution gardée a rendue : jamais une
+connexion du pool global, qu'une requête non gardée vers le même hôte aurait pu laisser ouverte, sa clé ignorant la
+résolution.
 
 ## Origine d'un secret
 
@@ -52,5 +55,7 @@ comptes un changement d'origine touche.
 
 ## Historique
 
+- 2026-12-01 : une connexion propre à chaque requête gardée, hors du pool global (source : relecture de sécurité des
+  connecteurs privés, 30/11/2026).
 - 2026-11-30 : tiré de `connecteurs-prives.md` sans changer le fond — décidé par JB (source : relecture de l'exposition
   des connecteurs privés, 30/11/2026).
