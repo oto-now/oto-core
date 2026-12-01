@@ -1,6 +1,6 @@
 // @vitest-environment node
-// Le logo d'un outil de l'écran Connecteurs : le favicon du domaine déclaré, raster et borné en taille, gardé en mémoire,
-// et servi par la porte à une session seulement, en image, jamais en JSON. Le réseau est simulé par le transport de
+// Le logo d'un outil de l'écran Connecteurs : celui de sa déclaration, sans réseau, sinon le favicon du domaine déclaré,
+// raster et borné en taille, gardé en mémoire, et servi par la porte à une session seulement, en image, jamais en JSON. Le réseau est simulé par le transport de
 // `fetchSource`, dont les gardes (https, adresses privées, redirections) ont leurs propres tests ; la session est celle
 // que rend la vérification simulée.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -8,7 +8,7 @@ import { connectorLogoResponse, isConnectorLogoRoute } from "../../packages/plat
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import { connectorLogo, faviconOf, LOGO_BYTES_MAX } from "../../packages/plateforme/server/connectors/logo"
 import type { Resolve, SourceGet } from "../../packages/plateforme/server/uploads-fetch"
-import { describedConnector } from "../factories/described-connector"
+import { DECLARED_LOGO, describedConnector } from "../factories/described-connector"
 
 vi.mock("../../packages/plateforme/api/session", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../packages/plateforme/api/session")>()),
@@ -17,6 +17,7 @@ vi.mock("../../packages/plateforme/api/session", async (importOriginal) => ({
 }))
 
 const PNG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])
+const DECLARE = new Uint8Array(Buffer.from(DECLARED_LOGO, "base64"))
 const PUBLIQUE: Resolve = async () => [{ address: "93.184.216.34", family: 4 }]
 
 /** Un faux réseau : chaque adresse rend son type et son corps, 404 sinon ; les adresses lues sont notées. */
@@ -61,10 +62,23 @@ describe("connectorLogo", () => {
     await lire("rien", 2 * heure)
     expect(lues.slice(2)).toEqual(["https://cache.example/favicon.ico", "https://rien.example/favicon.ico"])
   })
+
+  it("should serve the declared logo as a PNG without any network call, even when a domain is declared too", async () => {
+    // Le domaine déclaré aussi : le logo déclaré passe d'abord, et aucun site n'est lu.
+    registerConnectors([{ ...describedConnector(), logo: DECLARED_LOGO, logoDomain: "redirige.example" }])
+    const get = vi.fn<SourceGet>()
+    const servis = [await connectorLogo("crm", { resolve: PUBLIQUE, get }), await connectorLogo("crm", { resolve: PUBLIQUE, get })]
+    expect(servis).toEqual([
+      { bytes: DECLARE, type: "image/png" },
+      { bytes: DECLARE, type: "image/png" },
+    ])
+    expect(servis[0]?.bytes).toBe(servis[1]?.bytes)
+    expect(get).not.toHaveBeenCalled()
+  })
 })
 
 describe("connector logo route", () => {
-  beforeEach(() => registerConnectors([{ ...describedConnector(), logoDomain: "route.example" }]))
+  beforeEach(() => registerConnectors([{ ...describedConnector(), logoDomain: "route.example" }, { ...describedConnector("declare"), logo: DECLARED_LOGO }]))
   afterEach(() => registerConnectors([]))
 
   it("should route connectors/<name>/logo alone, GET only", () => {
@@ -93,5 +107,11 @@ describe("connector logo route", () => {
       "x-content-type-options": "nosniff",
     })
     expect(new Uint8Array(await servi.arrayBuffer())).toEqual(PNG)
+  })
+
+  it("should serve a declared logo as a PNG, with the same headers, without any read before", async () => {
+    const servi = await connectorLogoResponse(new Request("https://acme.example.test/api/platform/connectors/declare/logo"), { accessToken: "jeton", host: "acme.example.test" }, ["connectors", "declare", "logo"])
+    expect([servi.status, servi.headers.get("content-type"), servi.headers.get("x-content-type-options")]).toEqual([200, "image/png", "nosniff"])
+    expect(new Uint8Array(await servi.arrayBuffer())).toEqual(DECLARE)
   })
 })

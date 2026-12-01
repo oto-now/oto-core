@@ -20,7 +20,7 @@ import type { PlatformDb } from "../../packages/plateforme/server/db"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import { resolveIdentity, type Identity } from "../../packages/plateforme/server/identity"
 import { registerOrgLimits } from "../../packages/plateforme/server/limits"
-import { describedConnector } from "../factories/described-connector"
+import { DECLARED_LOGO, describedConnector } from "../factories/described-connector"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex, REFERENCE_PEOPLE, type ReferencePerson } from "../helpers/plateforme"
 import { createSqlFixtures, SQL_SKIP_REASON, sqlConfigured, testAdminSql, type SqlFixtures, type SqlReferenceOrg } from "../helpers/sql"
@@ -35,7 +35,10 @@ const pending = missing.length > 0
 const NETWORK_TIMEOUT = 120_000
 const SETUP_TIMEOUT = 180_000
 
-/** Le connecteur activé du passage, deux jamais activés, et un que l'éditeur ne vend qu'aux organisations. */
+/**
+ * Le connecteur activé du passage, deux jamais activés, et un que l'éditeur ne vend qu'aux organisations. Le premier
+ * déclare son logo, le deuxième le domaine de son outil.
+ */
 const LIVE = `t${hex(4)}`
 const FRESH = `t${hex(4)}`
 const SPARE = `t${hex(4)}`
@@ -100,7 +103,12 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
 
   beforeAll(async () => {
     process.env.PLATFORM_VAULT_KEY = randomBytes(32).toString("base64")
-    registerConnectors([describedConnector(LIVE), describedConnector(FRESH), describedConnector(SPARE), orgOnly()])
+    registerConnectors([
+      { ...describedConnector(LIVE), logo: DECLARED_LOGO },
+      { ...describedConnector(FRESH), logoDomain: "fresh.example" },
+      describedConnector(SPARE),
+      orgOnly(),
+    ])
     fx = createSqlFixtures()
     // Les connecteurs du passage en base, posés par l'administration : comptes et activations s'y rattachent.
     for (const name of CONNECTORS) await fx.admin`insert into platform.connectors (name, label) values (${name}, 'Crm')`
@@ -344,6 +352,17 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
       const lea = as("lea")
       const modes = new Map((await listConnectorsForOrg(lea.db, lea.identity)).map((connector) => [connector.connector, connector.accountModes]))
       expect([modes.get("mail"), modes.get(LIVE)]).toEqual([["simule"], ["reel"]])
+    })
+
+    it("should say which tool has a logo, declared or from its domain, and never serve the declared logo itself", async () => {
+      const lea = as("lea")
+      const seen = new Map((await listConnectorsForOrg(lea.db, lea.identity)).map((connector) => [connector.connector, connector]))
+      expect([LIVE, FRESH, SPARE].map((name) => [seen.get(name)?.hasLogo, seen.get(name)?.logoDomain])).toEqual([
+        [true, undefined],
+        [true, "fresh.example"],
+        [undefined, undefined],
+      ])
+      expect(JSON.stringify([...seen.values()])).not.toContain(DECLARED_LOGO)
     })
 
     it("should say for whom each person may create an account, as the creation decides it", async () => {

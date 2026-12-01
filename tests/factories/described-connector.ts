@@ -137,6 +137,9 @@ function functions(name: string): ConnectorFunctionDefinition[] {
   ]
 }
 
+/** Un logo déclaré (`logo`), tel que la fabrique le porte : une image PNG de 64 × 64 pixels, en base64. */
+export const DECLARED_LOGO = "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAAAAACPAi4CAAAAG0lEQVR42u3BgQAAAADDoPlT3+AEVQEAAAB8AxBAAAG9PLePAAAAAElFTkSuQmCC"
+
 /** Le connecteur décrit de test, sous le nom `name` (un nom propre au passage pour une suite sur base réelle). */
 export function describedConnector(name = "crm"): ConnectorView {
   return {

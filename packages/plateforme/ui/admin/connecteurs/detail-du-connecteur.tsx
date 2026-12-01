@@ -284,7 +284,7 @@ type DetailDuConnecteurProps = {
   formulaire: ConnectorAccountForm | undefined
   /** Le nom lisible de l'outil. */
   outil: string
-  /** L'adresse du logo de l'outil (`logoDe`), `null` sans domaine déclaré. */
+  /** L'adresse du logo de l'outil (`logoDe`), `null` sans logo ni domaine déclaré. */
   logo: string | null
   fonctions: OrgConnector["functions"]
   /** Qui a bloqué son outil pour l'organisation (`bloquePar`) ; `null` : il ne l'est pas. */

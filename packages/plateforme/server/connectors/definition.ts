@@ -474,8 +474,15 @@ type ConnectorShared = {
    */
   readonly description?: string
   /**
+   * Le logo de l'outil (le `logo.png` du format, que la fabrique porte en base64) : une image PNG carrée de 64 × 64
+   * pixels, 16 Ko au plus, en base64 standard avec remplissage. Servi par `GET connectors/<nom>/logo` avant le favicon de
+   * `logoDomain`, sans lire aucun site ; jamais rendu à l'écran Connecteurs, qui n'en reçoit que l'existence
+   * (`OrgConnector.hasLogo`).
+   */
+  readonly logo?: string
+  /**
    * Le domaine de l'outil (`connector.logo_domain` du format : `attio.com`), en minuscules, sans schéma, port ni chemin,
-   * d'où l'écran tire son logo ; rendu tel quel à l'écran Connecteurs (`OrgConnector.logoDomain`).
+   * d'où l'écran tire son logo sans `logo` déclaré ; rendu tel quel à l'écran Connecteurs (`OrgConnector.logoDomain`).
    */
   readonly logoDomain?: string
   /**

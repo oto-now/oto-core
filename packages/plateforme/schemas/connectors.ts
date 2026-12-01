@@ -175,9 +175,14 @@ export type OrgConnector = {
   description?: string
   /**
    * Le domaine de l'outil (`attio.com`), en minuscules, sans schéma ni chemin, tel que sa déclaration le donne
-   * (`ConnectorDefinition.logoDomain`), d'où l'écran tire son logo (`connectorLogoAddress`) ; absent sans lui.
+   * (`ConnectorDefinition.logoDomain`), d'où le serveur tire son logo sans logo déclaré ; absent sans lui.
    */
   logoDomain?: string
+  /**
+   * Présent quand l'outil a de quoi montrer un logo, celui de sa déclaration (`ConnectorDefinition.logo`) ou le favicon
+   * de son domaine : l'écran demande alors son adresse (`connectorLogoAddress`), qui seule en sert les octets.
+   */
+  hasLogo?: true
   state: "active" | "inactive"
   /** Actif : depuis quand ; inactif : `null`. */
   activatedAt: string | null

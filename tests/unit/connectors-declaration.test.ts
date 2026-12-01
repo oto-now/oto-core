@@ -11,12 +11,19 @@ import { registerConnectors } from "../../packages/plateforme/server/connectors/
 import { functionCatalog } from "../../packages/plateforme/server/find"
 import type { ConnectorApiError, ConnectorView, ConnectorFunctionDefinition, ConnectorProbeBalance } from "../../packages/plateforme/server/connectors/definition"
 import { errorTable } from "../../packages/plateforme/server/connectors/error-table"
-import { describedConnector, markingConnector, timedConnector } from "../factories/described-connector"
+import { DECLARED_LOGO, describedConnector, markingConnector, timedConnector } from "../factories/described-connector"
 
 afterEach(() => {
   registerConnectors([])
   registerFunctions([])
 })
+
+/** Le logo déclaré de test, sa largeur changée dans l'en-tête `IHDR` (octets 16 à 19). */
+function withWidth(width: number): string {
+  const bytes = Buffer.from(DECLARED_LOGO, "base64")
+  bytes.writeUInt32BE(width, 16)
+  return bytes.toString("base64")
+}
 
 const declaredNames = () => catalogFunctions().filter((fn) => fn.connector === "crm").map((fn) => fn.name)
 
@@ -84,9 +91,9 @@ describe("registerConnectors", () => {
     expect(checkArguments(fn.schema, {})).toEqual({ success: false, issues: [{ path: ["contact_id"], message: "Required", code: "required" }] })
   })
 
-  it("should accept a description and a logo domain, and serve the description in the contract and atop the connector in the list", () => {
+  it("should accept a description, a logo and a logo domain, and serve the description in the contract and atop the connector in the list", () => {
     const description = "Crm is the sales CRM of the team. Use it for companies and their contacts, never for invoices."
-    registerConnectors([{ ...describedConnector(), description, logoDomain: "crm.example.co.uk" }])
+    registerConnectors([{ ...describedConnector(), description, logo: DECLARED_LOGO, logoDomain: "crm.example.co.uk" }])
     const contact = findFunction(catalogFunctions(), "crm.get_contact")
     if (!contact) throw new Error("crm.get_contact is not declared")
     const lines = describeFunction(contact, "acme").text.split("\n")
@@ -120,6 +127,24 @@ describe("registerConnectors", () => {
     ["an empty description", () => [{ ...describedConnector(), description: "  " }], "crm: description must be 1 to 2000 characters."],
     ["a description too long", () => [{ ...describedConnector(), description: "a".repeat(2001) }], "crm: description must be 1 to 2000 characters."],
     ["a description that is not text", () => [{ ...describedConnector(), description: 42 } as unknown as ConnectorView], "crm: description must be 1 to 2000 characters."],
+    // Le logo déclaré (`logo.png` du format, en base64) : servi en `image/png` depuis l'application, d'où le contrôle.
+    ...(
+      [
+        ["not text", 42, "standard base64 with padding"],
+        ["empty", "", "standard base64 with padding"],
+        ["not base64", "iVBORw0K!!", "standard base64 with padding"],
+        ["base64 without padding", "iVBORw0KGgo", "standard base64 with padding"],
+        ["base64 cut by lines", `${DECLARED_LOGO.slice(0, 76)}\n${DECLARED_LOGO.slice(76)}`, "standard base64 with padding"],
+        ["base64url", "_-8=", "standard base64 with padding"],
+        ["a JPEG", Buffer.from([0xff, 0xd8, 0xff, 0xe0, ...new Array(40).fill(0)]).toString("base64"), "a PNG image"],
+        ["a PNG over 16 Ko", Buffer.concat([Buffer.from(DECLARED_LOGO, "base64"), Buffer.alloc(16 * 1024)]).toString("base64"), "16384 bytes at most"],
+        ["a PNG of 32 × 64", withWidth(32), "64x64 pixels"],
+      ] as const
+    ).map(([what, logo, rule]): [string, () => ConnectorView[], string] => [
+      `a logo ${what}`,
+      () => [{ ...describedConnector(), logo } as unknown as ConnectorView],
+      `crm: logo must be ${rule}.`,
+    ]),
     ...(["https://crm.example.test", "crm.example.test/app", "Crm.Example.test", "crm.example.test:443", "crm", "crm.example.test.", "-crm.example.test", ""] as const).map(
       (logoDomain): [string, () => ConnectorView[], string] => [
         `a logo domain ${JSON.stringify(logoDomain)}`,
