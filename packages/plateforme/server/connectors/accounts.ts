@@ -34,7 +34,6 @@ import {
   type AccountLevel,
   type Owner,
 } from "../access"
-import { catalogFunctions } from "../catalog/registry"
 import type { PlatformDb } from "../db"
 import { leadNames, leadWord, memberDirectory, ownerNames, ownerView, teamsWithLeads } from "../directory"
 import { fromDatabaseError, inTransaction, invalidInput, isUniqueViolation, PlatformError } from "../errors"
@@ -42,6 +41,7 @@ import type { Identity } from "../identity"
 import { isJsonObject } from "../json"
 import type { Tx } from "../sql"
 import { orgLimits, requireAdmittedAccountOwner, requireUnderAccountsPerOwner, type LimitScope } from "../limits"
+import { connectorScopeFor } from "../private-connectors/served"
 import { creationAccess } from "./accesses"
 import { requireAdmittedOwner } from "./account-owners"
 import { openConnectorForAccount, requireActivable } from "./activations"
@@ -314,8 +314,9 @@ export async function createAccount(db: PlatformDb, identity: Identity, input: u
   const parsed = createAccountSchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
   const account = parsed.data
-  requireActivable(account.connector, catalogFunctions())
-  const access = creationAccess(account.connector, account.access)
+  const connectors = await connectorScopeFor(db, identity, account.connector)
+  requireActivable(account.connector, connectors.catalog())
+  const access = creationAccess(account.connector, account.access, connectors)
   requireCreatableMode(account.connector, account.mode)
   await requireCreationRight(db, identity, account)
   if (access) requireAdmittedOwner(access.definition, account.owner_kind)
@@ -328,10 +329,10 @@ export async function createAccount(db: PlatformDb, identity: Identity, input: u
   const orgId = identity.org.id
   const row = await db
     .tx(async (sql) => {
-      const opened = await openConnectorForAccount(sql, identity, account.connector)
+      const opened = await openConnectorForAccount(sql, identity, account.connector, connectors)
       if (opened !== "open") return opened
       await requireUnderAccountsPerOwner(sql, scope, { connector: account.connector, owner: { kind: account.owner_kind, teamId, userId } })
-      await keepDeclaredConnector(sql, account.connector)
+      await keepDeclaredConnector(sql, account.connector, connectors)
       const [created] = await sql<{ id: string }[]>`
         insert into platform.accounts (org_id, connector, owner_kind, owner_team_id, owner_user_id, label, mode, access)
         values (${orgId}, ${account.connector}, ${account.owner_kind}, ${teamId}, ${userId}, ${label}, ${account.mode}, ${access?.name ?? null})
@@ -426,9 +427,8 @@ export async function listUsableAccounts(
 ): Promise<(AccountSummary & { level: LevelName })[]> {
   const parsed = connectorRefSchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
-  requireActivable(parsed.data.connector, catalogFunctions())
-  const accounts = await connectorAccounts(db, identity, parsed.data.connector)
-  return accounts
+  requireActivable(parsed.data.connector, (await connectorScopeFor(db, identity, parsed.data.connector)).catalog())
+  return (await connectorAccounts(db, identity, parsed.data.connector))
     .filter((account) => account.status === "active" && account.ownerLeft !== true)
     .map(({ id, label, connector: name, mode, owner, level }) => ({ id, label, connector: name, mode, owner, level: levelName(level) }))
 }

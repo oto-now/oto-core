@@ -8,6 +8,7 @@ import { httpsAddressProblem } from "../connectors/settings"
 import type { PlatformDb } from "../db"
 import { inTransaction, PlatformError } from "../errors"
 import type { Identity } from "../identity"
+import { privateNamespaces } from "../private-connectors/served"
 import { importHostDocument, readHostDocument, type HostDocumentProblem } from "./document"
 import { hostCatalogFunctions } from "./functions"
 import { forgetServedHosts, reservedNamespaces, servedHost, type ServedHost } from "./served"
@@ -113,7 +114,8 @@ export async function refreshHostApi(db: PlatformDb, identity: Identity, input: 
       update platform.host_apis set refreshed_at = now(), refused_address = null, refused_at = null, problems = null where org_id = ${orgId}`)
     return { kind: "unchanged", view: viewOf((await rowOf(db, identity)) as HostApiRow) }
   }
-  const imported = importHostDocument(reading.document, reservedNamespaces())
+  // Les espaces des connecteurs privés de l'organisation, servis ou retirés, sont pris aussi (`connecteurs-prives.md`).
+  const imported = importHostDocument(reading.document, [...reservedNamespaces(), ...(await privateNamespaces(db, identity))])
   if ("problems" in imported) return refuse(imported.problems)
   const document = reading.document as Record<string, unknown>
   const unchanged = sameAddress && current?.version === imported.imported.version && JSON.stringify(current.document) === JSON.stringify(document)

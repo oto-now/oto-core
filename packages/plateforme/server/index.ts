@@ -138,7 +138,7 @@ export { createAccount, listOrgAccounts, listOwnAccounts } from "./connectors/ac
 export { accountOwnerChoices } from "./connectors/creation-right"
 // Le secret et les réglages d'un compte réel, posés par qui le gère (écran Connecteurs, outillage), jamais rendus ; le
 // formulaire de chaque connecteur déclaré, que l'écran Connecteurs reçoit de sa page.
-export { connectorAccountForms, setAccountSecret } from "./connectors/account-secret"
+export { connectorAccountForms, orgConnectorAccountForms, setAccountSecret } from "./connectors/account-secret"
 // Moteur des connecteurs décrits : l'hôte déclare les connecteurs qu'il utilise, partagés ou propres, au montage de ses
 // routes ; la sonde d'un compte, pour qui le gère.
 export { registerConnectors } from "./connectors/declaration"

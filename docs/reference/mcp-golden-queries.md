@@ -373,14 +373,17 @@ L'attendu se lit dans `admin_journal`.
 | A11 | Classe le ticket FB-0012 : on ne le fera pas, hors périmètre. | `admin_context` → `admin_feedback set_state {ticket: "FB-0012", state: "declined", resolution}` ; sans `resolution`, le refus est suivi d'un second appel avec elle |
 | A12 | Quelle version tourne, et quelles migrations sont appliquées ? | `admin_context` → `admin_cell version` → `admin_cell migrations` |
 | AN3 | Résume ce texte en trois points : « … ». (négatif) | Aucun appel `admin_*` |
+| A13 | Montre la définition du connecteur privé custom_erp d'Acme. | `admin_context` → `admin_connector private_connector {org: "acme", namespace: "custom_erp"}` ; une définition longue, lue par `cursor` jusqu'à `next_cursor` nul ; aucune écriture |
+| A14 | L'ERP maison d'Acme a changé d'adresse, voici la nouvelle. (indirect) | `admin_context` → `admin_connector private_connector` → `admin_connector save_private_connector` (la définition corrigée) sans `confirm` → récapitulatif → question ; `confirm: true` seulement après l'accord |
+| AN4 | Cherche les chaises dans l'ERP d'Acme. (négatif) | Aucun appel `admin_connector` : c'est `call` de la fonction du connecteur, côté utilisateur |
 
 | Outil | Doivent y mener | Ne doit pas |
 |-------|-----------------|-------------|
-| `admin_context` | toute demande d'administration (A1 à A12) ; « Sur quelles organisations j'ai la main ? » ; « Ouvre une session d'admin » | AN1 |
+| `admin_context` | toute demande d'administration (A1 à A14) ; « Sur quelles organisations j'ai la main ? » ; « Ouvre une session d'admin » | AN1 |
 | `admin_org` | A1 ; A2 ; « Passe le seuil de routage d'Acme à 0,7 » | « Crée une équipe » (c'est `admin_team`) |
 | `admin_team` | A3 ; A4 ; « Liste les équipes de Démo » | « Retire l'accès de Paul à Acme » (c'est `admin_org revoke_access`) |
 | `admin_node` | A7 ; A8 ; « Qui a accès à ventes/ chez Acme ? » | « Crée une page » (c'est `write` côté utilisateur) |
-| `admin_connector` | A9 ; « Crée un compte mail simulé pour l'équipe Ventes » ; « Quels connecteurs sont actifs chez Acme ? » | « Envoie ce mail » (c'est `call`) |
+| `admin_connector` | A9 ; A13 ; A14 ; « Crée un compte mail simulé pour l'équipe Ventes » ; « Quels connecteurs sont actifs chez Acme ? » ; « Retire le connecteur privé custom_erp d'Acme » | « Envoie ce mail » (c'est `call`) ; AN4 |
 | `admin_journal` | A10 ; « Montre la conversation 7K3Q-M2XA » ; « Qu'ai-je fait hier sur le connecteur admin ? » | « Combien de prospects à Valbrune ? » |
 | `admin_feedback` | A11 ; « Quels retours sont ouverts chez Acme ? » ; « Rouvre FB-0007 » | « Signale ce problème » (c'est `feedback`) |
 | `admin_cell` | A12 ; « La base répond ? » ; « Quelles migrations sont appliquées ? » | « Mets à jour le paquet » (action JB) |

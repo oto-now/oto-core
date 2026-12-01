@@ -19,7 +19,7 @@ import {
   type CommentThreadView,
   type CommentView,
   type NodeCommentsView,
-} from "../../schemas"
+} from "../../schemas"
 import { COMMENT_THREADS_UNDER } from "../../schemas/comments"
 import { ACCESS_LEVELS, describeOwner, nodeDecisions, nodeLevel, unknownPath, type AccessLevel } from "../access"
 import type { PlatformDb } from "../db"

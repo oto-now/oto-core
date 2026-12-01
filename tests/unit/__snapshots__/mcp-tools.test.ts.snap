@@ -73,7 +73,7 @@ exports[`input schemas (AC8) > should keep the JSON Schemas frozen (ADR-002: add
           "type": "boolean",
         },
         "file": {
-          "description": "Id of a file (html, md, txt, csv, json, or a format the host reads), from its link /f/<id>, to read its text alone: attached to the page of path, or, without path, any file you can open, your transit files included; a long file comes as an outline of its parts, read one with section (default: the whole page).",
+          "description": "Id of a file (html, md, txt, csv, json, or a format the host reads), from its link /f/<id>, to read its text alone: attached to the page of path, or, without path, any file you can open, your transit files included; a long file comes as an outline of its parts, read one with section (default: the whole page). A png, jpeg, gif or webp image or a pdf comes as such, up to 3 MB; beyond, a download link.",
           "maxLength": 100,
           "minLength": 1,
           "type": "string",
@@ -93,6 +93,10 @@ exports[`input schemas (AC8) > should keep the JSON Schemas frozen (ADR-002: add
           "maxLength": 200,
           "minLength": 1,
           "type": "string",
+        },
+        "raw": {
+          "description": "With file only, without section or cursor: true returns the original, the source of html, md, txt, csv, json or svg, or else a download link valid 5 minutes, e.g. an xlsx to open with code (default false).",
+          "type": "boolean",
         },
         "refs": {
           "description": "true: each block comes with its reference, e.g. <!-- ref: 3f9a2c1b -->, for the block operations of write (default false).",

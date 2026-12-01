@@ -55,6 +55,8 @@ vi.mock("@otomata_tech/oto_platform/server", async (importOriginal) => ({
   accountOwnerChoices: vi.fn(async () => ({ user: true, org: false, teams: [] })),
   deactivationImpacts: vi.fn(),
   listShares: vi.fn(),
+  // Les formulaires de compte, connecteurs privés de l'organisation compris (lus en base) : ceux de l'instance ici.
+  orgConnectorAccountForms: vi.fn(async () => (await importOriginal<typeof import("@otomata_tech/oto_platform/server")>()).connectorAccountForms()),
   loadNode: vi.fn(),
   // L'aperçu du Contexte servi de la même page (E05-S13, lot A), vide ici.
   previewContext: vi.fn(async () => ({ text: "", blocks: [], budget: 20_000, served: null, candidates: [] })),
