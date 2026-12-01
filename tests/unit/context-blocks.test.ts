@@ -13,6 +13,7 @@ import { candidate } from "../integration/fixtures/acme"
 import { SERVED_GUESTS } from "../../packages/plateforme/schemas"
 import { buildContext, previewContext } from "../../packages/plateforme/server/context"
 import { codeBlock, workspaceRules } from "../../packages/plateforme/server/context/blocks/code"
+import { routingHints } from "../../packages/plateforme/server/context/hints"
 import { contextBodies } from "../../packages/plateforme/server/context/blocks/contexts"
 import { newsItems } from "../../packages/plateforme/server/context/blocks/news"
 import { orgAddress, orgFacts } from "../../packages/plateforme/server/context/blocks/org"
@@ -44,7 +45,8 @@ import {
 } from "../helpers/reference-org"
 import { seedReferenceTables, type ReferenceOrgSql } from "../helpers/reference-org-sql"
 import type { Row, Tables } from "../helpers/simulated-db"
-import { seedWithAdmin, sqlConfigured, type SeededData, portable } from "../helpers/sql"
+import { loggedText } from "../helpers/logs"
+import { seedWithAdmin, spyDb, sqlConfigured, type SeededData, portable } from "../helpers/sql"
 import { privateFolderPending, privateFolderSuite } from "../helpers/pending-migrations"
 
 // Ces tests supposent le dossier `private` en base (fiche D107) : sautés, la version nommée, tant que
@@ -259,6 +261,17 @@ describe("codeBlock", () => {
     expect(routing(asked, "action", [served])).toBe([...head(asked, "créer, projet"), follow].join("\n"))
   })
 
+  // Fonctions toujours proposées (AC2) : sous une procédure servie, après sa consigne, en recours, sans le guide.
+  it("should list the functions close to the request after a served procedure, as a fallback", () => {
+    const served = candidate("todo/creer_un_projet", 0.78)
+    const hints = { functions: [{ name: "brevo_act.update_template", sentence: "Update a transactional template, the fields given only." }], help: null }
+    const lines = codeBlock({ prefix: "demo", code: "7K3Q-M2XA", phrase: "mets à jour mon template Brevo", served, candidates: [served], kind: "edit", hints }).text.split("\n")
+    expect(lines.slice(-2)).toEqual([
+      "Functions close to the request, for what the procedure does not cover (read a contract with demo_read path <function>, run it with demo_call):",
+      "- brevo_act.update_template: Update a transactional template, the fields given only.",
+    ])
+  })
+
   // 2026-10-27 (JB) : l'adresse d'Oto en première règle ; le `context` léger ne redit pas les règles, ni elle.
   it("should give the address of Oto as the first rule, and not in a light context", () => {
     const address = orgAddress("https://demo.example.test/api/mcp")
@@ -346,7 +359,7 @@ describe.skipIf(!sqlConfigured)(portable("teamFacts (AC22)"), { timeout: REAL_BA
     expect((await teamFacts(await ref.db("claire"), claireOf(ref))).teams).toEqual(["Team Ventes.", "Team Support."])
   })
 
-  // E04-S01 N17 : sans équipe, les faits lisent encore les connecteurs actifs (aucun ici).
+  // E04-S01 N17 : sans équipe, les faits lisent encore les connecteurs adoptés (aucun ici : `mail` est bloqué).
   it("should give no team line when the identity has none", async () => {
     const ref = await seedO(oTables())
     expect(await teamFacts(await ref.db("claire"), ref.identityOf("claire", { teams: [] }))).toEqual({ teams: [], teamConnectors: [], connectors: [] })
@@ -414,7 +427,9 @@ function ago(hours: number): string {
 
 /** O et son contenu (E03-S03), plus les tables que lit E03-S08. */
 function oTables(nodes: ContentNode[] = [], rules: RuleSpec[] = []): Tables {
-  return { ...contentTables(rules, nodes), ctx: [], journal: [], connector_activations: [], node_aliases: [] }
+  // `mail` bloqué : ouvert par défaut, il dirait ses comptes ; ces cas portent sur les Contextes, pas sur les connecteurs.
+  const blocked = [{ org_id: O.id, connector: "mail", state: "inactive" }]
+  return { ...contentTables(rules, nodes), ctx: [], journal: [], connector_activations: blocked, node_aliases: [] }
 }
 
 /** Le bloc de niveau 2 du texte qui commence par `heading`, jusqu'au bloc de niveau 2 suivant. */
@@ -572,7 +587,8 @@ describe.skipIf(!sqlConfigured)(portable("what's new (E03-S08, AC2, AC3)"), { ti
     )
     const activation = (orgId: string, connector: string, state: string, at: string) => ({ org_id: orgId, connector, state, created_at: "2026-09-01T00:00:00.000Z", updated_at: at })
     // Des connecteurs de `platform.connectors` (clés étrangères) : `notion`, activé avant la borne, est désactivé plus
-    // bas, après elle.
+    // bas, après elle. Les activations de ce cas remplacent le blocage de `mail` d'`oTables`.
+    tables.connector_activations.splice(0)
     tables.connector_activations.push(
       activation(O.id, "mail", "active", "2026-09-24T12:00:00.000Z"),
       activation(O.id, "notion", "active", "2026-09-18T12:00:00.000Z"),
@@ -902,7 +918,7 @@ describe.skipIf(!sqlConfigured)(portable("acme_context through MCP (E03-S08, AC1
     const ref = await seedO(tables)
     const lea = leaOf(ref)
     const deps = { db: await ref.db("lea"), org: lea.org, caller: { kind: "member" as const, identity: lea }, userAgent: "unit-test", journal: [], origin: "https://acme.test" }
-    const session = await connectDeps({ ...deps, activeConnectors: () => Promise.resolve(new Set<string>()) })
+    const session = await connectDeps({ ...deps, activeConnectors: () => Promise.resolve(new Set<string>()), adoptedConnectors: () => Promise.resolve(new Set<string>()) })
 
     const { text, result, isError } = await session.call("context", { phrase: "bonjour" })
     expect(isError).toBe(false)
@@ -1044,5 +1060,26 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(portable("f
     expect(section((await previewContext(db, lea, {})).text, "## Context: everyone")).toBe(everyoneNotLoaded)
     for (const message of log.mock.calls.flat()) expect(String(message)).not.toContain("statement timeout")
     for (const call of log.mock.calls) expect(call[0]).toMatch(/^\[platform\] /)
+  })
+})
+
+// Les propositions de `context` (AC2, AC4) : le guide seulement sans procédure servie ; une panne de lecture des connecteurs
+// actifs ne prive que des fonctions, dite au log.
+describe.skipIf(!sqlConfigured)(portable("routingHints (AC2, AC4)"), { timeout: REAL_BASE_TIMEOUT }, () => {
+  it("should propose functions with or without a served procedure, the guide only without, and no function when the active connectors cannot be read", async () => {
+    const ref = await seedO(oTables())
+    const db = await ref.db("claire")
+    const claire = ref.identityOf("claire")
+    const phrase = "importe un CSV dans le tableau"
+    const names = (hints: Awaited<ReturnType<typeof routingHints>>) => hints.functions.map(({ name }) => name)
+    const none = Promise.resolve(new Set<string>())
+    const free = await routingHints(db, claire, phrase, { served: false, used: none })
+    const underProcedure = await routingHints(db, claire, phrase, { served: true, used: none })
+    expect([names(free).includes("table.import"), free.help === null, names(underProcedure), underProcedure.help]).toEqual([true, false, names(free), null])
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
+    const down = spyDb(db, { fail: (query) => (query.target === "connector_activations" ? { code: "57014" } : null) }).db
+    expect(await routingHints(down, claire, phrase, { served: false, used: none })).toMatchObject({ functions: [], help: free.help })
+    expect(loggedText(error)).toContain("[platform] context: open connectors read failed")
+    error.mockRestore()
   })
 })

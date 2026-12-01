@@ -9,10 +9,10 @@
 // contenu des fichiers (`registerDataPolicy`, `fileContents: "metadata"`) le fait refuser avant toute lecture. `file` seul
 // (étape 2 du chantier « fichier ») désigne un fichier quel que soit son état : joint, il se lit sur son nœud ; en
 // transit, à son seul auteur, avec les mêmes lecteurs, bornes et curseur, sans nœud ni équipe, son nom hors du journal.
-// Fichier à part de `read.ts` (borne de 300 lignes).
+// Une image ou un PDF, et l'original sur `raw` : `read-file-media.ts`. Fichier à part de `read.ts` (borne de 300 lignes).
 import type { FileOriginView } from "../../schemas"
 import { fileOrigin } from "../files/origin"
-import { normalizeTitle, type ReadNodeInput } from "../../schemas"
+import { normalizeTitle, READ_TARGET_MISSING, type ReadNodeInput } from "../../schemas"
 import { fenceFor } from "../../schemas/blocks-render"
 import { fileExtension } from "../../schemas/csv"
 import { fileSizeText, fileTypeOf } from "../../schemas/files"
@@ -33,6 +33,7 @@ import type { NodeRow } from "./lookup"
 import { plural, quotedList } from "./op-kit"
 import { callArguments, type Served } from "./read-body"
 import { checkCursor, paginate, type PageSubject } from "./read-pages"
+import { servedOriginal, type FileServing } from "./read-file-media"
 import { ownerOf, teamOf } from "./view"
 
 /** Le mot de tête de la clôture d'un fichier texte (AC-d2) ; `text` pour un autre type. */
@@ -44,7 +45,7 @@ const WHOLE = "*"
 type Request = { input: ReadNodeInput; file: string; subject: PageSubject; prefix: string }
 
 /** Un fichier dont la lecture est décidée : sa ligne et son origine, ce que ses données portent avant lui, l'équipe de l'appel. */
-type Decided = {
+export type Decided = {
   request: Request
   store: FileStore
   file: { id: string; name: string; size: number; origin: FileOriginView | null }
@@ -57,9 +58,12 @@ function said(items: readonly string[]): string {
   return items.length > 1 ? `${items.slice(0, -1).join(", ")} and ${items.at(-1)}` : items.join("")
 }
 
-/** Le refus d'un type sans lecteur, avant toute lecture de l'objet, qui dit les formats lisibles. */
+/** Le refus d'un type sans lecteur, avant toute lecture de l'objet, qui dit les formats lisibles et propose `raw`. */
 function unreadable(name: string): PlatformError {
-  return new PlatformError("invalid_arguments", `${name} is a ${fileTypeOf(name) ?? "binary"} file; only ${said(readableExtensions())} files are read as text.`)
+  return new PlatformError(
+    "invalid_arguments",
+    `${name} is a ${fileTypeOf(name) ?? "binary"} file; only ${said(readableExtensions())} files are read as text, and png, jpeg, gif, webp and pdf files are shown. Read it again with "raw": true for its source or a download link.`,
+  )
 }
 
 /** La partie que nomme `section` : à l'identique, sinon sans casse ni accents si une seule s'y lit ; sinon le refus. */
@@ -121,10 +125,13 @@ async function servedOf(read: ReadText, request: Request, file: { name: string }
   }
 }
 
-/** `file` avec un mode de page : refusé, avec ou sans `path`. */
+/** `file` avec un mode de page : refusé, avec ou sans `path` ; `raw` sans `file`, ou avec `section` ou `cursor` : refusé. */
 export function checkFileModes(input: ReadNodeInput): void {
   if (input.file !== undefined && (input.outline === true || input.since_revision !== undefined || input.draft === true)) {
     throw new PlatformError("invalid_arguments", "Give only one of outline, since_revision or file; file reads the text of a file, or one part with section, without draft.")
+  }
+  if (input.raw === true && (input.file === undefined || input.section !== undefined || input.cursor !== undefined)) {
+    throw new PlatformError("invalid_arguments", "raw goes with file alone: it serves the original of the file, without section or cursor.")
   }
 }
 
@@ -138,8 +145,14 @@ async function refuseWithheld(identity: Identity, shown: string | null): Promise
   )
 }
 
-/** Le texte d'un fichier dont la lecture est décidée, en une ou plusieurs parties (`paginate`). */
-async function fileText({ request, store, file, data, teamId }: Decided, orgId: string): Promise<ToolOutput> {
+/**
+ * Un fichier dont la lecture est décidée : l'original ou le fichier lui-même (`servedOriginal`), sinon son texte, en une
+ * ou plusieurs parties (`paginate`).
+ */
+async function fileText(decided: Decided, orgId: string, serving: FileServing): Promise<ToolOutput> {
+  const original = await servedOriginal(decided, orgId, serving)
+  if (original) return original
+  const { request, store, file, data, teamId } = decided
   const found = readerFor(fileExtension(file.name))
   if (!found) throw unreadable(file.name)
   const deadline = startDeadline()
@@ -164,22 +177,22 @@ async function fileText({ request, store, file, data, teamId }: Decided, orgId: 
   }
 }
 
-/** Le texte d'un fichier joint au nœud lu (AC-d2), en une ou plusieurs parties (`paginate`). */
-export async function readNodeFile(db: PlatformDb, identity: Identity, request: { input: ReadNodeInput; file: string; node: NodeRow; prefix: string }): Promise<ToolOutput> {
+/** Un fichier joint au nœud lu (AC-d2) : son texte, en une ou plusieurs parties (`paginate`), le fichier lui-même ou son original. */
+export async function readNodeFile(db: PlatformDb, identity: Identity, request: { input: ReadNodeInput; file: string; node: NodeRow; prefix: string }, serving: FileServing): Promise<ToolOutput> {
   const { node } = request
   await refuseWithheld(identity, node.path)
   const store = requireStore()
   const file = await attachedFile(db, identity, request.file, { id: node.id, path: node.path })
   const teamId = teamOf(await ownerOf(db, node.id))
   const origin = await fileOrigin(db, identity, file.id)
-  return fileText({ request: { ...request, subject: node }, store, file: { ...file, origin }, data: { path: node.path }, teamId }, identity.org.id)
+  return fileText({ request: { ...request, subject: node }, store, file: { ...file, origin }, data: { path: node.path }, teamId }, identity.org.id, serving)
 }
 
 /**
  * Le texte d'un fichier en transit de l'appelant : son seul auteur, avant l'échéance (`readyTransitFile`), son échéance
  * dans les données ; un fichier effacé, le refus qui le date ; tout autre, un fichier inconnu.
  */
-async function readTransitFile(db: PlatformDb, identity: Identity, request: Omit<Request, "subject">): Promise<ToolOutput> {
+async function readTransitFile(db: PlatformDb, identity: Identity, request: Omit<Request, "subject">, serving: FileServing): Promise<ToolOutput> {
   await refuseWithheld(identity, null)
   const store = requireStore()
   const file = await readyTransitFile(db, identity, request.file).catch((error: unknown) => {
@@ -189,20 +202,21 @@ async function readTransitFile(db: PlatformDb, identity: Identity, request: Omit
   const subject = { id: file.id, path: null, title: file.name }
   checkCursor(request.input, subject)
   const origin = await fileOrigin(db, identity, file.id)
-  return fileText({ request: { ...request, subject }, store, file: { ...file, origin }, data: { expires_at: new Date(file.expires_at).toISOString() }, teamId: null }, identity.org.id)
+  return fileText({ request: { ...request, subject }, store, file: { ...file, origin }, data: { expires_at: new Date(file.expires_at).toISOString() }, teamId: null }, identity.org.id, serving)
 }
 
 /**
  * `read {file}` sans `path` : un fichier désigné par son identifiant, quel que soit son état. Joint et lisible, il se lit
  * sur son nœud (`readAt`), comme avec son chemin ; sinon en transit, à son seul auteur.
  */
-export async function readFileAlone(db: PlatformDb, identity: Identity, input: ReadNodeInput, readAt: (path: string) => Promise<ToolOutput>): Promise<ToolOutput> {
-  if (input.file === undefined) throw new PlatformError("invalid_arguments", "Give path, or file alone to read a file by its id.")
+export async function readFileAlone(db: PlatformDb, identity: Identity, input: ReadNodeInput, at: { readAt: (path: string) => Promise<ToolOutput>; serving: FileServing }): Promise<ToolOutput> {
+  const { readAt, serving } = at
+  if (input.file === undefined) throw new PlatformError("invalid_arguments", READ_TARGET_MISSING)
   checkFileModes(input)
   const attached = await readableFile(db, identity, input.file).catch((error: unknown) => {
     if (error instanceof PlatformError && error.code === "not_found") return null
     throw error
   })
   if (attached) return readAt(attached.path)
-  return readTransitFile(db, identity, { input, file: input.file, prefix: identity.org.prefix })
+  return readTransitFile(db, identity, { input, file: input.file, prefix: identity.org.prefix }, serving)
 }

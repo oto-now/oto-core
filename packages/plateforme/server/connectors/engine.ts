@@ -11,6 +11,7 @@
 // l'authentification de la requête (`auth.ts`) : jamais dans un argument, un texte, une erreur ni un log.
 import type { AccountMarkReason } from "../../schemas"
 import type { FunctionOutput, FunctionSummary } from "../catalog/define"
+import { servedName } from "../catalog/registry"
 import { PlatformError, type PlatformErrorCode } from "../errors"
 import { cut } from "../journal"
 import { isJsonObject } from "../json"
@@ -18,7 +19,7 @@ import { guardedFetch } from "./address-guard"
 import { renewsOnUnauthorized, sign, type AccountCredential, type AccountMarker, type PreparedAuth, type Signature, type Signer } from "./auth"
 import { bodyArgument, bodyTable } from "./body-argument"
 import { bodyEntries, tableBody } from "./body-table"
-import type { ConnectorDefinition, ConnectorFunctionDefinition, ConnectorPagination } from "./definition"
+import type { ConnectorView, ConnectorFunctionDefinition, ConnectorPagination } from "./definition"
 import { runFileOutput } from "./file-output"
 import { requestJson, type ApiRequest, type ConnectorApi, type Fetch } from "./http"
 import { declaredLevels, refuseUnserved } from "./levels"
@@ -29,7 +30,7 @@ import { resolveAddress, type AddressSpec } from "./settings"
 
 /** Une fonction décrite prête à courir, préparée une fois à la déclaration (`declaration.ts`). */
 export type PreparedFunction = {
-  connector: ConnectorDefinition
+  connector: ConnectorView
   fn: ConnectorFunctionDefinition
   /** Le tiers, avec la table d'erreurs de la fonction : ses refus à statut HTTP, puis ceux du connecteur ; l'adresse se résout à l'appel. */
   api: Omit<ConnectorApi, "baseUrl">
@@ -39,6 +40,12 @@ export type PreparedFunction = {
   auth: PreparedAuth
   /** L'argument qui porte le curseur de la page suivante (`pagination.requestParam`), s'il y a pagination. */
   cursorArgument: string | null
+  /**
+   * Toute requête de l'appel part par le transport gardé (`guardedFetch`) : la fonction, ses pages, le jeton d'un échange,
+   * un fichier rendu ; jamais par le transport d'un appelant (`DescribedCall.fetcher`). Un connecteur privé, dont les
+   * adresses sont une saisie.
+   */
+  guarded?: true
 }
 
 /**
@@ -197,7 +204,7 @@ function buildRequest(prepared: PreparedFunction, args: Record<string, unknown>,
   const spec = fn.request
   const placed = (argument: string): unknown => placedValue(fn, args, argument)
   const path = spec.path.replace(/\{([^{}]+)\}/g, (_whole, name: string) => {
-    if (args[name] === undefined || args[name] === null) throw new PlatformError("invalid_arguments", `${fn.name}: argument ${name} is required.`)
+    if (args[name] === undefined || args[name] === null) throw new PlatformError("invalid_arguments", `${servedName(fn)}: argument ${name} is required.`)
     return encodeURIComponent(asText(args[name]))
   })
   const headers: Record<string, string> = {}
@@ -236,7 +243,7 @@ function builtBody(fn: ConnectorFunctionDefinition, args: Record<string, unknown
   const spec = fn.request
   const whole = bodyArgument(spec)
   if (whole !== null) {
-    if (!isJsonObject(args[whole])) throw new PlatformError("invalid_arguments", `${fn.name}: argument ${whole} is required.`)
+    if (!isJsonObject(args[whole])) throw new PlatformError("invalid_arguments", `${servedName(fn)}: argument ${whole} is required.`)
     return args[whole]
   }
   const withBody = Object.keys(bodyTable(spec)).length > 0 || spec.constants?.body !== undefined
@@ -304,8 +311,8 @@ export async function executeDescribed(
   }
   runChecks(fn, args)
   const upload = await uploadFor(fn, call, args)
-  // `fetch` lu à l'appel, jamais au chargement : l'hôte (et un test) peut le remplacer.
-  const fetcherFor = (guarded: boolean): Fetch => call.fetcher ?? (guarded ? guardedFetch() : (input, init) => fetch(input, init))
+  // `fetch` lu à l'appel, jamais au chargement : l'hôte (et un test) peut le remplacer, sauf pour une fonction gardée.
+  const fetcherFor = (guarded: boolean): Fetch => (prepared.guarded ? guardedFetch() : (call.fetcher ?? (guarded ? guardedFetch() : (input, init) => fetch(input, init))))
   const identity = connector.accountIdentity && credential.linkedId !== undefined ? { name: connector.accountIdentity.name, value: credential.linkedId } : undefined
   const address = resolveAddress(prepared.address, credential.settings, connector.settings ?? [], identity)
   const api: ConnectorApi = { ...prepared.api, baseUrl: address.url }
@@ -355,7 +362,7 @@ const isMarkReason = (code: PlatformErrorCode): code is AccountMarkReason => cod
 
 /**
  * Un refus du tiers qui marque le compte (`marksAccount` : `credential_rejected`, `quota_exhausted`) pose la marque,
- * puis se dit avec elle, sa date et à qui demander ; tout autre refus passe tel quel. Sans marque ouverte (l'identité
+ * puis devient le refus que la marque dit (`AccountMarker.refusal`) ; tout autre refus passe tel quel. Sans marque ouverte (l'identité
  * lue au consentement, avant le compte), le refus passe tel quel. Une pose qui échoue rend le refus du tiers tel quel,
  * sans la phrase de la marque, qui n'est pas posée.
  */
@@ -367,7 +374,7 @@ async function markedRefusal(mark: AccountMarker | undefined, error: unknown, wh
     markWriteFailed(mark, "mark_failed", where, failure)
     return error
   }
-  return new PlatformError(error.code, `${error.message} ${await mark.remedy()}`, error.details)
+  return mark.refusal(error)
 }
 
 /**
@@ -398,8 +405,7 @@ function itemsOf(prepared: PreparedFunction, answers: readonly unknown[], path: 
  */
 export async function runDescribed(prepared: PreparedFunction, call: DescribedCall, args: Record<string, unknown>): Promise<FunctionOutput> {
   const { fn, connector } = prepared
-  const file = fn.output?.file
-  if (file) return runFileOutput(prepared, call, args, file)
+  if (fn.output?.file) return runFileOutput(prepared, call, args, fn.output.file)
   const { answers, next } = await executeDescribed(prepared, call, args)
   const more =
     next !== null && prepared.cursorArgument !== null
@@ -411,15 +417,15 @@ export async function runDescribed(prepared: PreparedFunction, call: DescribedCa
   if (path !== undefined) {
     const items = itemsOf(prepared, answers, path)
     const pages = answers.length > 1 ? ` from ${answers.length} pages` : ""
-    const head = `${fn.name}: ${items.length} ${items.length === 1 ? "item" : "items"}${pages}${items.length > 0 ? ":" : "."}`
+    const head = `${servedName(fn)}: ${items.length} ${items.length === 1 ? "item" : "items"}${pages}${items.length > 0 ? ":" : "."}`
     return {
       text: [head, ...items.map((item) => `- ${JSON.stringify(item)}`), ...more].join("\n"),
       data: { items, next_cursor: next, pages: answers.length },
     }
   }
   const value = shaped(answers[0], fn)
-  if (value === null) return { text: `${fn.name}: done; ${connector.label} returned no content.`, data: {} }
-  return { text: [`${fn.name}:`, JSON.stringify(value), ...more].join("\n"), data: isJsonObject(value) ? value : { value } }
+  if (value === null) return { text: `${servedName(fn)}: done; ${connector.label} returned no content.`, data: {} }
+  return { text: [`${servedName(fn)}:`, JSON.stringify(value), ...more].join("\n"), data: isJsonObject(value) ? value : { value } }
 }
 
 /** Au plus, en caractères, une valeur citée dans un récapitulatif. */

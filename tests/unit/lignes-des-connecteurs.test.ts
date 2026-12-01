@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
-import type { AccountView, ConnectorAccountForm } from "@otomata_tech/oto_platform/schemas"
-import { etatDuCompte } from "../../packages/plateforme/ui/admin/connecteurs/etat-du-compte"
+import type { AccountView, ConnectorAccountForm, OrgConnector } from "@otomata_tech/oto_platform/schemas"
+import { etatDuCompte, formulaireDuCompte } from "../../packages/plateforme/ui/admin/connecteurs/etat-du-compte"
 import { adresseDeLaVue, comptesAuxPartagesLus, lignesDesConnecteurs, vueDesConnecteurs, type VueDesConnecteurs } from "../../packages/plateforme/ui/admin/connecteurs/lignes-des-connecteurs"
 
 // L'état d'un compte et les lignes de la liste de l'écran Connecteurs : fonctions pures, sur des comptes en mémoire.
@@ -36,6 +36,8 @@ describe("etatDuCompte", () => {
       ["à reconnecter, à un autre", compte({ connector: "microsoft", owner: A_PAUL, status: "error", viewerLevel: "read" }), CONSENTEMENT],
       ["à reconnecter, rattaché", compte({ connector: "reseau", owner: A_MOI, status: "error" }), RATTACHE],
       ["à reconnecter, rattaché sans port", compte({ connector: "reseau", owner: A_MOI, status: "error" }), { ...RATTACHE, hosted: { ready: false } }],
+      ["à reconnecter, à clé, géré", compte({ status: "error" }), CLE],
+      ["à reconnecter, à clé, lu", compte({ status: "error", viewerLevel: "read" }), CLE],
       ["clé refusée, géré", compte({ mark: marque }), CLE],
       ["clé refusée, lu", compte({ mark: marque, viewerLevel: "sensitive" }), CLE],
       ["refusé, à consentement", compte({ connector: "microsoft", owner: A_MOI, mark: marque }), CONSENTEMENT],
@@ -64,6 +66,8 @@ describe("etatDuCompte", () => {
       ["à reconnecter, à un autre", "À reconnecter", "Demandez à Paul Durand de le reconnecter.", null, true],
       ["à reconnecter, rattaché", "À reconnecter", "La connexion au service est à refaire.", "reconnecter", true],
       ["à reconnecter, rattaché sans port", "À reconnecter", "La connexion au service est à refaire.", null, true],
+      ["à reconnecter, à clé, géré", "À reconnecter", "La connexion au service est à refaire.", "remplacer", true],
+      ["à reconnecter, à clé, lu", "À reconnecter", "Demandez à qui le gère de le reconnecter.", null, true],
       ["clé refusée, géré", "Clé refusée", "Refusée par le service le 5 novembre 2026.", "remplacer", true],
       ["clé refusée, lu", "Clé refusée", "Refusée par le service le 5 novembre 2026.", null, true],
       ["refusé, à consentement", "À reconnecter", "La connexion au service est à refaire.", "reconnecter", true],
@@ -71,11 +75,44 @@ describe("etatDuCompte", () => {
       ["clé refusée puis remplacée", "Non testé", null, null, false],
       ["clé refusée à l'instant de sa saisie", "Clé refusée", "Refusée par le service le 5 novembre 2026.", "remplacer", true],
       ["crédits épuisés", "Crédits épuisés", "Depuis le 5 novembre 2026. La clé reste bonne.", null, true],
-      ["testé, sain, avec un solde", "Fonctionne", "Testé le 3 novembre 2026. Solde : 1\u202f200 crédits.", null, false],
+      ["testé, sain, avec un solde", "Connecté", "Testé le 3 novembre 2026. Solde : 1\u202f200 crédits.", null, false],
       ["testé, en échec", "Test en échec", "Le service est injoignable. Testé le 3 novembre 2026.", null, true],
       ["refusé, puis testé", "Clé refusée", "Refusée par le service le 5 novembre 2026.", "remplacer", true],
       ["réel sans formulaire, sans clé", "Non testé", null, null, false],
       ["désactivé", "Désactivé", null, null, false],
+    ])
+  })
+
+  it("should say an account whose tool an administrator blocked, by whom, without a gesture, even in error; a disabled one stays disabled", () => {
+    const parClaire = { userId: "0b6f1f0e-1c1a-4a8e-9a51-0d7c1a2b3c09", name: "Claire Morel" }
+    const lus = [
+      etatDuCompte(compte({ owner: A_MOI, status: "error" }), CLE, MOI, { bloquePar: parClaire }),
+      etatDuCompte(compte({ owner: A_MOI }), CLE, MOI, { bloquePar: { userId: MOI, name: "Léa Bernard" } }),
+      etatDuCompte(compte({}), CLE, MOI, { bloquePar: { userId: null, name: null } }),
+      etatDuCompte(compte({ status: "disabled" }), CLE, MOI, { bloquePar: parClaire }),
+    ].map(({ code, mot, precision, geste }) => [code, mot, precision, geste])
+    expect(lus).toEqual([
+      ["bloque", "Bloqué par un administrateur", "Par Claire Morel. Plus aucun assistant ne s'en sert ; rien n'est effacé.", null],
+      ["bloque", "Bloqué par un administrateur", "Par vous. Plus aucun assistant ne s'en sert ; rien n'est effacé.", null],
+      ["bloque", "Bloqué par un administrateur", "Par un administrateur. Plus aucun assistant ne s'en sert ; rien n'est effacé.", null],
+      ["desactive", "Désactivé", null, null],
+    ])
+  })
+
+  it("should say an account without access of a tool that now connects in several ways is to replace, without a gesture, after disabled and blocked, before any other state", () => {
+    const lus = [
+      etatDuCompte(compte({ status: "error", mark: { reason: "credential_rejected", at: "2026-11-05T09:00:00.000Z" } }), undefined, MOI, { sansSonAcces: true }),
+      etatDuCompte(compte({ owner: A_PAUL, viewerLevel: "read" }), undefined, MOI, { sansSonAcces: true }),
+      etatDuCompte(compte({ viewerLevel: "write" }), undefined, MOI, { sansSonAcces: true }),
+      etatDuCompte(compte({}), undefined, MOI, { bloquePar: { userId: null, name: null }, sansSonAcces: true }),
+      etatDuCompte(compte({ status: "disabled" }), undefined, MOI, { sansSonAcces: true }),
+    ].map(({ code, precision, point, geste, demandeUnGeste }) => [code, precision, point, geste, demandeUnGeste])
+    expect(lus).toEqual([
+      ["a_remplacer", "Cet outil se connecte maintenant de plusieurs façons : ajoutez-en un nouveau, puis désactivez celui-ci.", "failed", null, true],
+      ["a_remplacer", "Cet outil se connecte maintenant de plusieurs façons : demandez à Paul Durand d'en ajouter un nouveau.", "failed", null, true],
+      ["a_remplacer", "Cet outil se connecte maintenant de plusieurs façons : demandez à qui le gère d'en ajouter un nouveau.", "failed", null, true],
+      ["bloque", "Par un administrateur. Plus aucun assistant ne s'en sert ; rien n'est effacé.", "paused", null, false],
+      ["desactive", null, "paused", null, false],
     ])
   })
 })
@@ -100,12 +137,38 @@ describe("lignesDesConnecteurs", () => {
     },
     [prive.id]: { general: null, rules: [] },
   }
-  const sources = { comptes, formulaires: [CLE], partages, moi: MOI, ici: ICI }
+  // Seul « crm » déclare le domaine de son outil : ses lignes portent l'adresse de son logo.
+  const CRM: OrgConnector = { connector: "crm", label: "Crm Pro", logoDomain: "crm.example", state: "active", activatedAt: null, activatedBy: null, functions: [], closedBy: null, accountModes: ["reel"] }
+  const MICROSOFT: OrgConnector = { connector: "microsoft", label: "Microsoft 365", state: "active", activatedAt: null, activatedBy: null, functions: [], closedBy: null, accountModes: ["reel"] }
+  const sources = { comptes, connecteurs: [CRM, MICROSOFT], formulaires: [CLE], partages, moi: MOI, ici: ICI }
   const vue = (champs: Partial<VueDesConnecteurs> = {}): VueDesConnecteurs => ({ filtre: "all", q: "", compte: null, ...champs })
   const libelles = (une: VueDesConnecteurs) => lignesDesConnecteurs(sources, une).lignes.map((ligne) => ligne.libelle)
 
-  it("should put first the accounts waiting for a gesture, then the others by label, the disabled ones last", () => {
+  it("should give the lines of a connector that declares its domain the address of its logo, and none to the others", () => {
+    const comptesDeDeuxOutils = [compte({ label: "Banque" }), compte({ label: "Agenda", connector: "microsoft" })]
+    const lignes = lignesDesConnecteurs({ ...sources, comptes: comptesDeDeuxOutils }, vue()).lignes
+    expect(lignes.map((ligne) => [ligne.libelle, ligne.logo])).toEqual([
+      ["Agenda", null],
+      ["Banque", "/api/platform/connectors/crm/logo"],
+    ])
+  })
+
+  it("should put first the accounts waiting for a gesture, then the others by label, the disabled ones and those of a blocked tool last", () => {
     expect(libelles(vue())).toEqual(["Zèbre", "Agenda de Paul", "Annuaire", "Banque", "Écritures", "Zoho Ventes", "Ancien"])
+    // L'outil de « Agenda de Paul » bloqué : la ligne part en dernier, avec les désactivées, et se grise.
+    const bloque = { ...MICROSOFT, state: "inactive" as const, closedBy: { userId: PAUL, name: "Paul Durand" } }
+    const agenda = compte({ label: "Agenda", connector: "microsoft", owner: A_MOI })
+    const lignes = lignesDesConnecteurs({ ...sources, comptes: [...comptes, agenda], connecteurs: [CRM, bloque] }, vue()).lignes
+    expect(lignes.map((ligne) => [ligne.libelle, ligne.desactive])).toEqual([
+      ["Zèbre", false],
+      ["Agenda de Paul", false],
+      ["Annuaire", false],
+      ["Banque", false],
+      ["Écritures", false],
+      ["Zoho Ventes", false],
+      ["Agenda", true],
+      ["Ancien", true],
+    ])
   })
 
   it("should keep the person's own accounts under « À moi », every other under « Partagés avec moi », and count each filter before the search", () => {
@@ -124,12 +187,12 @@ describe("lignesDesConnecteurs", () => {
   it("should say who has access: private, the first subject then the count, who shares it, the team or the whole organisation, with the person's level", () => {
     const acces = Object.fromEntries(lignesDesConnecteurs(sources, vue()).lignes.map((ligne) => [ligne.libelle, [ligne.acces, ligne.niveau]]))
     expect(acces).toEqual({
-      Écritures: ["Privé", "Vous seul"],
+      Écritures: ["Privé", "Non partagé"],
       Banque: ["Toute l'organisation +2", "Partagé par vous"],
-      Ancien: ["Privé", "Vous seul"],
-      "Agenda de Paul": ["Partagé par Paul Durand", "Lecture seule"],
-      "Zoho Ventes": ["Équipe Ventes", "Lecture et écriture"],
-      Annuaire: ["Toute l'organisation", "Toutes les actions"],
+      Ancien: ["Privé", "Non partagé"],
+      "Agenda de Paul": ["Partagé par Paul Durand", "Lire"],
+      "Zoho Ventes": ["Équipe Ventes", "Lire et modifier"],
+      Annuaire: ["Toute l'organisation", "Tout, avec accord"],
       Zèbre: ["Toute l'organisation", "Gestion"],
     })
   })
@@ -156,5 +219,42 @@ describe("vueDesConnecteurs", () => {
     expect(ids(null)).toEqual([mien.id])
     expect(ids(gere.id)).toEqual([mien.id, gere.id])
     expect(ids(lu.id)).toEqual([mien.id])
+  })
+})
+
+describe("formulaireDuCompte et lignes d'un connecteur à plusieurs accès", () => {
+  const CLE_DE_SERVICE: ConnectorAccountForm = { ...CLE, connector: "console", label: "Search Console", access: { name: "service_account", label: "Compte de service" } }
+  const CONNEXION: ConnectorAccountForm = { ...CONSENTEMENT, connector: "console", label: "Search Console", access: { name: "google_account", label: "Compte Google" } }
+  const formulaires = [CLE, CLE_DE_SERVICE, CONNEXION]
+
+  it("should take the form of the access the account retains, and the single form of a connector with one access", () => {
+    expect([
+      formulaireDuCompte(formulaires, { connector: "console", access: "google_account" }),
+      formulaireDuCompte(formulaires, { connector: "console", access: "service_account" }),
+      formulaireDuCompte(formulaires, { connector: "console" }),
+      formulaireDuCompte(formulaires, { connector: "crm" }),
+    ]).toEqual([CONNEXION, CLE_DE_SERVICE, undefined, CLE])
+  })
+
+  it("should say after the tool the way of each account, put first an account without access to replace, and say nothing more for a tool with one way", () => {
+    const comptes = [
+      compte({ label: "Console A", connector: "console", access: "service_account" }),
+      compte({ label: "Console B", connector: "console", access: "google_account", owner: A_MOI, lastProbe: { at: "2026-11-03T09:00:00.000Z", healthy: true, code: null, reason: null, balance: null } }),
+      compte({ label: "Console C", connector: "console", lastProbe: { at: "2026-11-03T09:00:00.000Z", healthy: true, code: null, reason: null, balance: null } }),
+      compte({ label: "Banque" }),
+    ]
+    const { lignes } = lignesDesConnecteurs({ comptes, connecteurs: [], formulaires, partages: {}, moi: MOI, ici: ICI }, { filtre: "all", q: "", compte: null })
+    expect(lignes.map((ligne) => [ligne.libelle, ligne.outil, ligne.facon, ligne.etat.mot, ligne.geste])).toEqual([
+      ["Console C", "Search Console", null, "À remplacer", null],
+      ["Banque", "Crm Pro", null, "Non testé", null],
+      ["Console A", "Search Console", "clé", "Non testé", null],
+      ["Console B", "Search Console", "connexion au service", "Connecté", null],
+    ])
+  })
+
+  it("should reconnect a person's account by the access it retains", () => {
+    const aReconnecter = compte({ connector: "console", access: "google_account", owner: A_MOI, status: "error" })
+    const [ligne] = lignesDesConnecteurs({ comptes: [aReconnecter], connecteurs: [], formulaires, partages: {}, moi: MOI, ici: ICI }, { filtre: "all", q: "", compte: null }).lignes
+    expect(ligne.geste).toEqual({ genre: "connexion", libelle: "Reconnecter", ressource: "connector-consent", connecteur: "console", acces: "google_account" })
   })
 })

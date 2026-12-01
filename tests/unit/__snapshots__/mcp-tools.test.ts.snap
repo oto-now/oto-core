@@ -73,9 +73,15 @@ exports[`input schemas (AC8) > should keep the JSON Schemas frozen (ADR-002: add
           "type": "boolean",
         },
         "file": {
-          "description": "Id of a file (html, md, txt, csv, json, or a format the host reads), from its link /f/<id>, to read its text alone: attached to the page of path, or, without path, any file you can open, your transit files included; a long file comes as an outline of its parts, read one with section (default: the whole page).",
+          "description": "Id of a file (html, md, txt, csv, json, or a format the host reads), from its link /f/<id>, to read its text alone: attached to the page of path, or, without path, any file you can open, your transit files included; a long file comes as an outline of its parts, read one with section (default: the whole page). A png, jpeg, gif or webp image or a pdf comes as such, up to 3 MB; beyond, a download link.",
           "maxLength": 100,
           "minLength": 1,
+          "type": "string",
+        },
+        "id": {
+          "description": "Stable id of a page, procedure or table, as read, find and write return it, e.g. 0b7f3c2e-5d4a-4e8b-9c1f-2a6d8e4b7c90, instead of path: it does not change when the node moves (default: none, read by path).",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
           "type": "string",
         },
         "outline": {
@@ -87,6 +93,10 @@ exports[`input schemas (AC8) > should keep the JSON Schemas frozen (ADR-002: add
           "maxLength": 200,
           "minLength": 1,
           "type": "string",
+        },
+        "raw": {
+          "description": "With file only, without section or cursor: true returns the original, the source of html, md, txt, csv, json or svg, or else a download link valid 5 minutes, e.g. an xlsx to open with code (default false).",
+          "type": "boolean",
         },
         "refs": {
           "description": "true: each block comes with its reference, e.g. <!-- ref: 3f9a2c1b -->, for the block operations of write (default false).",
@@ -181,6 +191,12 @@ exports[`input schemas (AC8) > should keep the JSON Schemas frozen (ADR-002: add
           },
           "type": "object",
         },
+        "id": {
+          "description": "Stable id of an existing page, procedure or table to edit, as read, find and write return it, e.g. 0b7f3c2e-5d4a-4e8b-9c1f-2a6d8e4b7c90, instead of path; creating needs path (default: none).",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$",
+          "type": "string",
+        },
         "kind": {
           "description": "Kind of a new node: page, procedure or table (default page).",
           "enum": [
@@ -259,7 +275,7 @@ exports[`input schemas (AC8) > should keep the JSON Schemas frozen (ADR-002: add
           "type": "array",
         },
         "path": {
-          "description": "Path of the page, procedure or table to create or edit, e.g. conseil/cr_client_2026_09.",
+          "description": "Path of the page, procedure or table to create or edit, e.g. conseil/cr_client_2026_09; required unless id is given.",
           "maxLength": 200,
           "minLength": 1,
           "pattern": "^[a-z0-9_]+(\\/[a-z0-9_]+)*$",
@@ -284,7 +300,6 @@ exports[`input schemas (AC8) > should keep the JSON Schemas frozen (ADR-002: add
       },
       "required": [
         "ctx",
-        "path",
       ],
       "type": "object",
     },

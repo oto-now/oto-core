@@ -16,7 +16,7 @@ sans étape de build, sous licence MIT.
 | `api/` | `@otomata_tech/oto_platform/api` | Route handlers `/api/platform/*` : adaptateurs des services |
 | `server/` | `@otomata_tech/oto_platform/server` | Services : la seule porte d'écriture (Zod → droits → écriture → journal) |
 | `migrations/` | `@otomata_tech/oto_platform/migrations/*` | SQL du schéma `platform`, additif, copié par l'application hôte |
-| `cli/` | commande `oto-platform` | Copie et contrôle des migrations dans l'application hôte ; préparation d'une base (`db prepare`) ; bundle du widget avec les vues de l'ERP (`widgets build`) ; purge du journal (`journal purge`) ; email groupé des commentaires (`comments notify`) ; suppression d'une organisation (`org delete`) |
+| `cli/` | commande `oto-platform` | Copie et contrôle des migrations dans l'application hôte ; préparation d'une base (`db prepare`) ; bundle du widget avec les vues de l'ERP (`widgets build`) ; purge du journal (`journal purge`) ; email groupé des commentaires (`comments notify`) ; suppression d'une organisation (`org delete`) ; purge d'une version de connecteur privé (`private-connector purge-version`) |
 | `widgets/` | `@otomata_tech/oto_platform/widgets` | Widget routeur dans la conversation (sources construites par Vite) ; l'export ne porte que les types d'une vue de l'ERP (`ErpView`, `ErpViewProps`) |
 
 ## Règle de dépendance entre faces
@@ -610,6 +610,10 @@ registerConnectors([messagerie.connector], {
   `PLATFORM_ADMIN_DATABASE_URL`) compte ce qui partirait ; `--yes --by <email>` (un membre de l'équipe plateforme) supprime ses objets du stockage
   (les cinq variables `PLATFORM_STORAGE_*`, ou `--without-storage`), puis toutes ses lignes ; ses lignes du journal de
   l'équipe plateforme restent, anonymisées. Relancez la même commande après un échec.
+- **Purge d'une version de connecteur privé** (un secret écrit par erreur dans une définition) : `pnpm exec oto-platform
+  private-connector purge-version --org <slug> --namespace <custom_…> --version <n>` dit ce qui serait purgé ;
+  `--yes --by <email>` remplace son document, et celui de ses copies au même contenu, par un tombeau vide et l'écrit au journal de l'équipe plateforme. La version
+  servie est refusée : en servir une autre d'abord, ou retirer le connecteur.
 
 - **Clé** : `PLATFORM_VAULT_KEY`, 32 octets en base64 (`openssl rand -base64 32`), dans l'environnement serveur de
   l'application, jamais en `NEXT_PUBLIC_`. Lue à l'usage seulement : sans elle, l'application démarre, et poser un
@@ -625,8 +629,9 @@ registerConnectors([messagerie.connector], {
   `admin_connector` `create_account` avec `mode: "reel"`, ou par `createAccount` de `/server`. Un compte simulé d'un connecteur réel est refusé
   (`invalid_arguments`), un compte réel ou de bac à sable d'un connecteur simulé aussi (`unavailable_in_v1`).
 - **Secret et réglages** : jamais par un outil MCP. À l'écran Connecteurs, « Saisir la clé » ou « Remplacer la clé »
-  dans le détail d'un compte réel : la page passe à l'écran `formulaires: connectorAccountForms()` (de `/server`) dans
-  `DonneesDesConnecteurs` ; sans eux, l'écran ne crée que des comptes simulés. L'écran écrit par
+  dans le détail d'un compte réel : la page passe à l'écran `formulaires: await orgConnectorAccountForms(db, identity)`
+  (de `/server` : ceux de l'instance et des connecteurs privés de l'organisation) dans `DonneesDesConnecteurs` ; sans
+  eux, l'écran ne crée que des comptes simulés. L'écran écrit par
   `POST /api/platform/admin/accounts/<id>/secret` (`{ secret?: { champ: valeur | null }, settings?: { réglage:
   valeur | null } }`), réservée à qui gère le compte ; un nom absent est gardé, `null` ou vide l'efface ; le secret
   n'est jamais relu (« posé le … »). Par le service `setAccountSecret(db, identity, { account_id, input })` de
@@ -882,37 +887,42 @@ CI exigée avant toute fusion.
 
 Numérotation sémantique : le paquet ne fait qu'ajouter, un changement cassant est donc une
 majeure. `CHANGELOG.md`, embarqué dans le paquet, a un titre par version publiée,
-`## <x.y.z> — <AAAA-MM-JJ>`, la plus récente en tête, et `## Unreleased` au-dessus pour ce qui
-n'est pas encore publié. Sous chaque titre, au plus deux listes, en anglais :
+`## <x.y.z> — <AAAA-MM-JJ>`, la plus récente en tête, et `## Unreleased`, vide, au-dessus : les
+lignes en attente vivent dans `changelog.d/` du dépôt jusqu'à la version. Sous chaque titre, au plus deux listes, en anglais :
 
 - `### Assistants` : ce qu'un assistant connecté à la plateforme sait faire de nouveau, une phrase
   de 200 caractères au plus par entrée, servie aux assistants dans les nouveautés de `context` ;
 - `### Hosts` : ce qu'une application qui installe le paquet doit savoir ou faire, lu dans les
   pull requests Renovate.
 
-Tout changement visible d'un hôte ou d'un assistant a sa ligne sous `## Unreleased`, dans le
-commit qui le livre.
+Tout changement visible d'un hôte ou d'un assistant a ses lignes dans un fichier neuf du dépôt,
+`packages/plateforme/changelog.d/AAAA-MM-JJ-<sujet>.md` (ses listes `### Assistants` et
+`### Hosts`, au format du CHANGELOG), dans le commit qui le livre ; rien ne s'écrit sous
+`## Unreleased`, qui reste vide. Ces fichiers ne sont pas publiés.
 
 ## Publier une version
 
 Réservé aux mainteneurs du dépôt.
 
-1. Dans `CHANGELOG.md`, renommer `## Unreleased` en `## <x.y.z> — <AAAA-MM-JJ>`, et rouvrir un
-   `## Unreleased` vide au-dessus.
+1. `pnpm changelog:version <x.y.z>` : verse les fragments de `changelog.d/` (et toute ligne restée
+   sous `## Unreleased`) dans la section `## <x.y.z> — <AAAA-MM-JJ>` de `CHANGELOG.md`, puis les
+   supprime ; le tag est refusé s'il en reste un.
 2. Porter la même version dans `version` de `packages/plateforme/package.json`, et réunir les
    migrations écrites depuis la version précédente en un seul `<horodatage>_vX_Y_0.sql` au contenu
    identique (fiche D124, `migrations/README.md`).
-3. `pnpm verify`, puis le commit par le skill `commit-push`.
-4. JB pousse le tag de la version :
-
-   ```bash
-   git tag v<x.y.z>
-   git push origin v<x.y.z>
-   ```
-
-5. Le workflow `.github/workflows/publish.yml` contrôle les secrets de l'arbre et de l'historique
-   et les migrations, vérifie que le tag, la version et le CHANGELOG concordent, puis publie sur
-   npmjs.com avec provenance. Chaque application hôte reçoit sa pull request Renovate.
+3. `pnpm verify`, puis le commit, poussé sur une branche du dépôt, et la pull request de version
+   vers `main` (ou vers `release/x.y.z`, créée sur le tag de départ, pour une version corrective).
+4. JB ou Alexis approuve la pull request ; elle fusionne quand la CI est verte. En cas de blocage
+   seulement (relecteur absent, correctif urgent), Alexis fusionne sans approbation et le dit en
+   commentaire sur la pull request, avec la raison ; le contournement reste tracé. Toute autre
+   fusion sans approbation ne publie rien.
+5. À la fusion, le workflow `.github/workflows/publish.yml` vérifie cette approbation, pose le tag
+   `v<x.y.z>` sur le commit de fusion, contrôle les secrets de l'arbre et de l'historique et les
+   migrations, vérifie que le tag, la version et le CHANGELOG concordent, puis publie sur
+   npmjs.com avec provenance. Aucun tag ne se pousse à la main. Chaque application hôte reçoit sa
+   pull request Renovate.
+6. Pour une version corrective partie de `release/x.y.z`, son auteur reporte aussitôt sa section
+   du `CHANGELOG.md` sur `main` par une pull request, en y supprimant les fragments qu'elle a versés.
 
 Une version fautive ne se republie pas : JB la signale par
 `npm deprecate @otomata_tech/oto_platform@<x.y.z> "<raison>"`, et une version corrective la

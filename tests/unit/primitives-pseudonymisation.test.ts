@@ -160,10 +160,12 @@ describe("file contents withheld by the host", () => {
   it("should refuse to serve the contents of a file before reading anything, naming the page that shows its name", async () => {
     registerDataPolicy({ fileContents: "metadata" })
     const node = { id: "node-1", path: "clients/dossier" } as unknown as NodeRow
-    const error = await refusal(readNodeFile(noDb, identity, { input: { path: node.path, file: "file-1" }, file: "file-1", node, prefix: "acme" }))
-    // Une partie du fichier (`section`, lecteurs de fichiers) est retenue de même.
-    const part = await refusal(readNodeFile(noDb, identity, { input: { path: node.path, file: "file-1", section: "*" }, file: "file-1", node, prefix: "acme" }))
-    for (const refused of [error, part]) {
+    const serving = { route: "https://acme.test/f", pseudonymized: false }
+    const error = await refusal(readNodeFile(noDb, identity, { input: { path: node.path, file: "file-1" }, file: "file-1", node, prefix: "acme" }, serving))
+    // Une partie du fichier (`section`, lecteurs de fichiers) est retenue de même, et l'original (`raw`).
+    const part = await refusal(readNodeFile(noDb, identity, { input: { path: node.path, file: "file-1", section: "*" }, file: "file-1", node, prefix: "acme" }, serving))
+    const raw = await refusal(readNodeFile(noDb, identity, { input: { path: node.path, file: "file-1", raw: true }, file: "file-1", node, prefix: "acme" }, serving))
+    for (const refused of [error, part, raw]) {
       expect(refused instanceof PlatformError && [refused.code, refused.message, refused.details]).toEqual([
         "forbidden",
         "The contents of files are not served to assistants at Acme: only their name, size and type, shown in clients/dossier. Ask the user to open the file.",

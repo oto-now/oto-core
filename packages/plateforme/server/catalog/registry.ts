@@ -1,15 +1,20 @@
-// Catalogue des fonctions derrière `call` (H80, H81) : recherche, activation, contrat servi par
+// Catalogue des fonctions derrière `call` (H80, H81) : activation, contrat servi par
 // `read` (E03-S03), exemples cités par la description de `call` (H25). Sans lui, `find` n'a aucune
 // fonction à trouver ni `read` de contrat à servir. Fonctions pures sur un tableau passé en
-// argument : les tests passent leurs fonctions, la route passe `catalogFunctions()`.
+// argument : les tests passent leurs fonctions, la route passe `catalogFunctions()`. Le classement des
+// fonctions pour une demande vit à part (`ranking.ts`).
 //
-// Repris de la maquette (`mcp-test/src/proto/functions/registry.ts` l. 13-59) : recherche par mots,
-// contrat, forme du nom. Retiré : le catalogue en dur (sources : E07-S01, E04-S01, E08-S05).
+// Repris de la maquette (`mcp-test/src/proto/functions/registry.ts` l. 13-59) : contrat, forme du nom.
+// Retiré : le catalogue en dur (sources : E07-S01, E04-S01, E08-S05), la recherche par mots de `find` et `context` (→ `ranking.ts`) ;
+// `searchFunctions` ne sert plus que l'index des fonctions de l'hôte.
 import { normalizeTitle } from "../../schemas"
 import { commentAdd, commentDelete, commentEdit, commentList, commentResolve } from "../comments/functions"
+import { isKeylessConnector } from "../connectors/keyless"
 import { mailCreateDraft, mailSendDraft } from "../connectors/simulated/mail"
 import { fileKeep } from "../files/keep-function"
 import { jobRead } from "../jobs/read-function"
+import { memberFunctions } from "../member-functions"
+import { nodeDescribe } from "../nodes/describe"
 import { nodeDiscardDraft } from "../nodes/discard"
 import { nodeMove } from "../nodes/move-function"
 import { nodePublicLink } from "../nodes/public-link-function"
@@ -28,10 +33,11 @@ import { teamSharesFunction } from "../team-shares"
 import { nodeExportTree, nodeImportTree } from "../transfer/functions"
 import { nodeCheck, nodeTree } from "../transfer/inspect"
 import { argumentsJsonSchema } from "./arguments"
-import { declaredConnector, declaredConnectors } from "./connector-source"
+import { declaredConnector, declaredConnectors, type ConnectorScope } from "./connector-source"
 import type { CatalogFunction } from "./define"
 import { erpFunctions } from "./erp-source"
 import { hostSurface } from "./surface-source"
+import { connectorConnect } from "./connector-connect"
 import { uploadLink } from "./upload-link"
 
 /** Le connecteur natif du paquet (H80) : toujours actif et sans compte, même avant ses fonctions (E07-S01). */
@@ -41,12 +47,15 @@ export const NATIVE_CONNECTOR = "table"
  * Catalogue de la V1 (H80) : `mail` simulé (E04-S01), lecture des tableaux (E07-S01), écriture et file
  * de travail (E07-S02), import d'un CSV (E10-S01), suppression de lignes, abandon d'un brouillon et
  * corbeille (E11-S02, connecteur natif `node`) ; ERP (E08-S05) s'y ajoute ; le dépôt par lien (E10-S02 lot f, connecteur
- * `upload`, ADR-018) ; déplacement et écriture par lot (E11-S18, connecteur `node`) ; export et import d'une arborescence d'un MCP Oto à un autre (connecteur `node`) ; partage d'un nœud et lien public (1.4.13, connecteur `node`) ; garder un fichier sur une page (étape 3 du chantier « fichier », connecteur `file`) ; relever un travail en tâche de fond (fonctions longues, connecteur `job`) ; les commentaires d'une page (connecteur `comment`) ; les fonctions des connecteurs
+ * `upload`, ADR-018) ; déplacement et écriture par lot (E11-S18, connecteur `node`) ; l'état d'un lot de nœuds par identifiant (`node.describe`, connecteur `node`) ; export et import d'une arborescence d'un MCP Oto à un autre (connecteur `node`) ; partage d'un nœud et lien public (1.4.13, connecteur `node`) ; garder un fichier sur une page (étape 3 du chantier « fichier », connecteur `file`) ; relever un travail en tâche de fond (fonctions longues, connecteur `job`) ; les commentaires d'une page (connecteur `comment`) ; les membres et les équipes (connecteurs `member` et `team`) ; l'adresse de la connexion d'un connecteur (`connector.connect`) ; les fonctions des connecteurs
  * décrits que l'hôte déclare (`registerConnectors`).
  */
 export function catalogFunctions(): CatalogFunction[] {
   return [...packageFunctions(), ...hostFunctions()]
 }
+
+/** Les connecteurs de l'instance seule, sans connecteur privé : la vue de qui ne nomme aucune organisation. */
+export const instanceScope: ConnectorScope = { declared: declaredConnector, catalog: catalogFunctions, secretOrigin: () => null }
 
 /** Les fonctions que l'hôte inscrit lui-même : celles de l'ERP et celles de ses connecteurs décrits. */
 function hostFunctions(): CatalogFunction[] {
@@ -69,6 +78,7 @@ export function packageFunctions(): CatalogFunction[] {
     nodeDiscardDraft,
     nodeTrash,
     nodeMove,
+    nodeDescribe,
     nodeWriteMany,
     nodeExportTree,
     nodeImportTree,
@@ -78,6 +88,7 @@ export function packageFunctions(): CatalogFunction[] {
     nodeShareFunction,
     nodePublicLink,
     uploadLink,
+    connectorConnect,
     fileKeep,
     jobRead,
     commentList,
@@ -86,6 +97,8 @@ export function packageFunctions(): CatalogFunction[] {
     commentDelete,
     commentResolve,
     teamSharesFunction,
+    // Les membres et les équipes d'une organisation, sous le jeton de la personne qui agit.
+    ...memberFunctions,
   ]
 }
 
@@ -128,6 +141,11 @@ export function actName(name: string): string | null {
   return space && fn && rest.length === 0 ? `${space}${ACT_SUFFIX}.${fn}` : null
 }
 
+/** Le nom qu'un assistant appelle d'une fonction déclarée : `<espace>_act.<fonction>` pour celle qui engage ou détruit. */
+export function servedName(fn: { name: string; act: boolean }): string {
+  return fn.act ? (actName(fn.name) ?? fn.name) : fn.name
+}
+
 /** Nom de fonction (`table.rows`) plutôt que chemin de nœud (`ventes/relance_devis`). */
 export function looksLikeFunction(path: string): boolean {
   return /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/.test(path.trim())
@@ -136,6 +154,16 @@ export function looksLikeFunction(path: string): boolean {
 /** Native et ERP : toujours actives ; fonction de connecteur : seulement s'il est activé (H81). */
 export function isActive(fn: CatalogFunction, activeConnectors: ReadonlySet<string>): boolean {
   return fn.origin !== "connecteur" || activeConnectors.has(fn.connector)
+}
+
+/**
+ * Une fonction qui ne s'appelle que par un compte : celle d'un connecteur, sauf un connecteur sans clé (`auth: none`,
+ * `isKeylessConnector`, ou ce que porte la fonction d'un connecteur privé) ; les fonctions du paquet et de l'ERP
+ * s'appellent sans compte. Le classement des propositions met devant celles que la personne peut appeler
+ * (`rankFunctions`, `usable`).
+ */
+export function needsAccount(fn: CatalogFunction): boolean {
+  return fn.origin === "connecteur" && !(fn.privateConnector ? fn.privateConnector.keyless : isKeylessConnector(fn.connector))
 }
 
 /** Mots de 3 lettres au moins, sans casse ni accent (`normalizeTitle`, comme les noms d'équipes et de comptes). */
@@ -151,8 +179,9 @@ function matches(wanted: string, found: string): boolean {
 }
 
 /**
- * Recherche lexicale (nom, connecteur, description) : score = part des mots de la requête
- * trouvés ; à score égal, par nom. `hits` : le nombre de mots trouvés.
+ * Recherche lexicale (nom, connecteur, description) : score = part des mots de la requête trouvés ; à score égal, par
+ * nom. `hits` : le nombre de mots trouvés. Seul lecteur : les fonctions de l'hôte proches de la demande dans leur index
+ * (`host-api/index-view.ts`) ; `context` et `find` classent par `rankFunctions` (`ranking.ts`).
  */
 export function searchFunctions(
   functions: readonly CatalogFunction[],
@@ -173,11 +202,13 @@ export function searchFunctions(
 }
 
 /**
- * La description d'un connecteur déclaré (`ConnectorDefinition.description`), ce que l'outil est et quand s'en servir ;
- * `null` pour une fonction d'une autre origine ou d'un connecteur qui n'en déclare pas.
+ * La description d'un connecteur déclaré (`ConnectorDefinition.description`, ou celle que porte la fonction d'un
+ * connecteur privé), ce que l'outil est et quand s'en servir ; `null` pour une fonction d'une autre origine ou d'un
+ * connecteur qui n'en déclare pas.
  */
 export function connectorDescription(fn: CatalogFunction): string | null {
-  return fn.origin === "connecteur" ? (declaredConnector(fn.connector)?.definition.description ?? null) : null
+  if (fn.origin !== "connecteur") return null
+  return fn.privateConnector ? fn.privateConnector.description : (declaredConnector(fn.connector)?.definition.description ?? null)
 }
 
 /**
