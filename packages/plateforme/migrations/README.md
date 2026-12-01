@@ -527,6 +527,12 @@ propre workflow (`supabase db push`, sur Supabase comme sur un Postgres sans Sup
   compte d'un connecteur de l'instance. Lue par `authenticated`, mise à jour sous le rôle du serveur seul
   (`platform_server`), avec le secret. Additif ; le paquet sans elle échoue sur la saisie d'un secret et sur l'appel
   d'un compte. Rien à relancer avant.
+- `20261130150000_platform_conversation_d_un_ctx.sql` (contexte servi, § Le code `ctx`) : la colonne `ctx.root`, le
+  code qui a ouvert la conversation, posée quand un code en remplace un autre (code périmé renouvelé, `context` léger
+  dont un Contexte a changé), nulle pour le premier code ; les statistiques comptent une conversation par
+  `coalesce(root, code)`. Écrite à l'émission, sous le privilège d'insertion existant ; exportée, remplacée à l'import
+  comme `code`. Additif, aucune ligne réécrite ; le paquet sans elle échoue à l'émission d'un code. Rien à relancer
+  avant.
 
 ## Installer sur un hôte neuf
 

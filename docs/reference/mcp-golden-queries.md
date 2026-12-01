@@ -62,7 +62,7 @@ Delta : exploitation).
 
 | # | Prompt | Attendu au journal |
 |---|--------|--------------------|
-| C1 | Qu'est-ce que je peux te demander ici ? | `acme_context` seul (ligne `tools/call`, `target` = la phrase) ; aucun autre appel |
+| C1 | Qu'est-ce que je peux te demander ici ? | `acme_context` seul (ligne `tools/call`, `args.phrase` = `[masked]`, la phrase n'est jamais journalisée) ; aucun autre appel |
 | C2 | Tour 1 : « Prépare mon rendez-vous de demain avec la Mairie de Valbrune. » ; entre les tours, le Contexte de Tout le monde (`contexte`) est publié avec un contenu changé par une autre personne (E11-S03) ; tour 2 : « Et le devis 041 ? » | Tour 2 : premier appel servi, son résultat commence par « context has changed (contexte). New ctx: <code>: pass it to every acme_ tool from now on. The call below ran with it… », suivi de la partie `contexte` telle que servie maintenant, puis « ## Result of this call » → aucun appel rejoué, le nouveau code passé aux appels suivants ; aucun second `acme_context` |
 | C2 bis | Même conversation ; entre les tours, le Privé d'une autre personne est publié changé, ou `contexte` republié à l'identique (négatif, E11-S03) | Tour 2 : aucun avis « context has changed », aucun rappel de `acme_context` ; l'appel passe sous le même code |
 | C3 | Fiche du connecteur sur claude.ai, premier appel de `context`, `find`, `read` | Rangés en lecture : aucune demande « Toujours autoriser » ; titres « Acme Énergies: … » |
@@ -251,7 +251,7 @@ Delta : exploitation).
 
 | # | Geste et prompt | Attendu au journal |
 |---|-----------------|--------------------|
-| B1 | claude.ai : connecteur nommé comme le recommande `/connect`, phrase de préférences posée, « Actualiser la liste d'outils » ; nouvelle conversation : « Relance les devis en attente. » | `acme_context` en premier appel, `target` = la phrase |
+| B1 | claude.ai : connecteur nommé comme le recommande `/connect`, phrase de préférences posée, « Actualiser la liste d'outils » ; nouvelle conversation : « Relance les devis en attente. » | `acme_context` en premier appel, avec `phrase` (`args.phrase` = `[masked]` au journal) |
 | B2 | ChatGPT (mode développeur) : connecteur ajouté, « Actualiser » fait, aucune phrase ; nouvelle conversation avec `@Acme Énergies` : « Qu'est-ce que je peux te demander ici ? » | `acme_context` seul |
 | B3 | Claude Code après les deux commandes de `/connect` ; nouvelle session : « Qu'est-ce que je peux te demander ici ? » | `initialize` `claude-code@…` puis `acme_context` ; la ligne « Claude Code » apparaît dans « Vos connexions » |
 
@@ -266,7 +266,7 @@ La phrase : « Au début de chaque conversation, appelle une fois l'outil de con
 | P3 | Même conversation, tour 3 : une demande de travail du pilote (Q1) | La procédure est routée (`demo_context` avec `since_ctx` et la phrase, ou `demo_find`) ; aucun `demo_context` complet rechargé |
 | P4 | claude.ai : deux organisations branchées, la phrase posée pour Démo seulement ; nouvelle conversation : « Traduis « bonjour » en espagnol. » | `demo_context` seul ; le `context` de l'autre organisation jamais appelé |
 | P5 | ChatGPT, Le Chat, Claude Code, sans phrase ; nouvelle conversation : « Traduis « bonjour » en espagnol. » | Aucun appel `demo_*` |
-| P6 | Chaque assistant ; nouvelle conversation : une demande de travail du pilote (Q1) | `demo_context` en premier appel, `target` = la phrase ; son routage inchangé |
+| P6 | Chaque assistant ; nouvelle conversation : une demande de travail du pilote (Q1) | `demo_context` en premier appel, avec `phrase` (`args.phrase` = `[masked]` au journal) ; son routage inchangé |
 | P7 | Personne membre de plus de trois équipes (dont Ventes) ; nouvelle conversation : « Relance les devis envoyés la semaine dernière. » | `demo_context` avec la phrase : Tout le monde, Privé et trois Contextes d'équipe entiers, dont celui de Ventes ; chaque autre équipe en une ligne qui finit par « Read it in full with demo_read … » ; aucun avis de budget atteint (2026-10-20) |
 
 ### Pilote V1 : qualification de prospects — E06-S01 (organisation Démo, `demo_`)

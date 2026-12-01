@@ -318,7 +318,8 @@ describe.skipIf(!sqlConfigured)(
         }
         // Sans connecteur actif, `call` cite les fonctions natives toujours actives (`table.rows`, E07-S01).
         expect(rows?.[0].result_chars).toBe(JSON.stringify(buildTools(session.deps.org, callExamples(catalogFunctions(), new Set()))).length)
-        expect(rows?.[1].target).toBe("Relance les devis en attente")
+        // La phrase n'est jamais journalisée : ni en cible, ni en argument.
+        expect([rows?.[1].target, rows?.[1].args]).toEqual([null, { phrase: "[masked]" }])
         expect(rows?.[2].args).toMatchObject({ ctx: code, api_key: "[masked]", type: "gap" })
       })
 
@@ -337,7 +338,7 @@ describe.skipIf(!sqlConfigured)(
 
         const rows = await journalOf(userAgent)
         expect(rows).toHaveLength(4)
-        expect(rows?.[0].target).toBe("x".repeat(199))
+        expect([rows?.[0].target, rows?.[0].args]).toEqual([null, { phrase: "[masked]" }])
         expect(rows?.[1].args).toEqual({
           _truncated: true,
           head: JSON.stringify({ ctx: code, type: "gap", text }).slice(0, MAX_LOGGED_ARGS_CHARS - 1),

@@ -285,7 +285,8 @@ describe.skipIf(!sqlConfigured)(portable("admin observation on a real database")
         expect(read.text).toBe(
           [
             `Conversation ${when(AT.call)} · ${claire} · Claire Morel · claude-ai@0.1.0 · served ventes/relance · 2 calls, 1 error`,
-            `- ${clock(AT.context)} · context ventes/relance · ok · 40 ms · args {"phrase":"relance devis"}`,
+            // La phrase d'une ligne écrite avant la règle ne se relit plus.
+            `- ${clock(AT.context)} · context ventes/relance · ok · 40 ms · args {"phrase":"[masked]"}`,
             `- ${clock(AT.call)} · call mail.send_draft · error: invalid_arguments: The account is refused. · 120 ms · args ${JSON.stringify(shown)}`,
           ].join("\n"),
         )
@@ -305,7 +306,7 @@ describe.skipIf(!sqlConfigured)(portable("admin observation on a real database")
       expect(isoInstants(admin.readable(read.structured?.conversation))).toEqual({ ctx: "AAAA-0001", started_at: AT.context, last_at: AT.call, ...fields, calls: 2, errors: 1 })
       const ventes = { team: "Ventes", account: null }
       expect(isoInstants(read.structured?.calls)).toEqual([
-        { at: AT.context, tool: "context", target: "ventes/relance", ...ventes, duration_ms: 40, is_error: false, error: null, args: { phrase: "relance devis" } },
+        { at: AT.context, tool: "context", target: "ventes/relance", ...ventes, duration_ms: 40, is_error: false, error: null, args: { phrase: "[masked]" } },
         {
           at: AT.call,
           tool: "call",

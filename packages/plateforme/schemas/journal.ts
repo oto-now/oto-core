@@ -17,9 +17,6 @@ export const JOURNAL_PATH = "journal"
 /** Lignes regroupées au plus par lecture d'une période, les plus récentes (HN-E05S05-1) ; l'écran et `read` le disent (AC6). */
 export const JOURNAL_ROWS_SCANNED = 2000
 
-/** La demande citée d'une conversation sans procédure servie, coupée une fois par le service (AC3, AC9). */
-export const JOURNAL_REQUEST_CHARS = 80
-
 export const journalPeriodSchema = z.coerce.number().pipe(z.union([z.literal(7), z.literal(30), z.literal(90)]))
 
 /**
@@ -83,7 +80,7 @@ export type JournalArgs = null | boolean | number | string | JournalArgs[] | { [
 /**
  * Une conversation : les lignes de la portée de l'appelant qui portent le même `ctx` (AC5,
  * HN-E05S05-1). `context` : un appel `context` y est visible ; il a servi `procedurePath` quand c'est
- * une procédure que l'appelant lit, sinon sa cible est la demande (`request`, nulle sans phrase).
+ * une procédure que l'appelant lit. La demande de la personne n'est jamais gardée au journal (`withoutRequest`).
  */
 export type ConversationSummary = {
   ctx: string
@@ -95,7 +92,7 @@ export type ConversationSummary = {
   host: string | null
   context: boolean
   procedurePath: string | null
-  /** La demande, coupée à `JOURNAL_REQUEST_CHARS` (« … » compris). */
+  /** Toujours `null` : la demande n'est plus gardée au journal. Champ gardé, le paquet ne fait qu'ajouter (ADR-006). */
   request: string | null
   calls: number
   errors: number
