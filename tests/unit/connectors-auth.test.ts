@@ -377,9 +377,10 @@ describe("address guard", () => {
     // adresse locale de bouclage fait échouer la connexion vers une adresse publique dans le noyau (EINVAL), avant
     // tout paquet : rien ne quitte la machine.
     const resolved: string[] = []
+    // Rendue au tour suivant, comme une vraie résolution : la requête tient alors sa connexion et en reçoit l'erreur.
     const resolve = ((host: string, _options: unknown, done: (error: null, addresses: LookupAddress[]) => void) => {
       resolved.push(host)
-      done(null, [{ address: "93.184.215.14", family: 4 }])
+      setImmediate(() => done(null, [{ address: "93.184.215.14", family: 4 }]))
     }) as never
     const connect = tls.connect
     const opened = vi.spyOn(tls, "connect").mockImplementation(((options: tls.ConnectionOptions) => connect({ ...options, localAddress: "127.0.0.1" } as tls.ConnectionOptions)) as never)
