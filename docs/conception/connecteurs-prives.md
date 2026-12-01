@@ -184,8 +184,7 @@ clé, que ces lignes ne retrouveraient jamais, et une clé absente de `platform.
 
 - Aucun secret dans une définition, qui est lisible par les membres de l'organisation : le profil refuse tout en-tête
   qui authentifie ou route la requête, oto refuse en plus identifiants et query dans une adresse et toute valeur fixe qui
-  ressemble à un secret ; les champs du coffre sont nommés, jamais remplis. Un secret passé malgré tout se purge (§ Purge)
-  et se fait tourner chez le fournisseur : la purge ne l'efface pas des sauvegardes de la base.
+  ressemble à un secret ; les champs du coffre sont nommés, jamais remplis. Un secret passé malgré tout se purge (§ Purge).
 - Une adresse se juge à l'écriture par sa résolution, sur toutes les adresses rendues. Ce contrôle ne remplace pas la
   garde de chaque requête : une résolution qui change ensuite est refusée à l'appel, par le transport gardé.
 - Aucune écriture sous la session d'une personne, membre de l'équipe plateforme comprise : le rôle du serveur seul, et la
