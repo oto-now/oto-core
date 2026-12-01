@@ -33,7 +33,7 @@ const USAGE: UsageSummary = {
   ],
   unmatched: {
     count: 2,
-    items: [{ ctx: "DEMO-0004", at: "2026-09-23T13:00:00.000Z", person: null, phrase: "Prépare le planning des tournées de la semaine", host: null }],
+    items: [{ ctx: "DEMO-0004", at: "2026-09-23T13:00:00.000Z", person: null, phrase: "", host: null }],
   },
   statistics: {
     adoption: {
@@ -142,7 +142,9 @@ describe("EcranUsage states (AC15)", () => {
 describe("EcranUsage window and team (AC2)", () => {
   it("should offer the three windows as a segmented choice, the active one checked, each opening its address by the host", () => {
     rendre(donnees(USAGE))
-    expect(screen.getByText("Sur les 7 derniers jours · équipe Ventes")).toBeInTheDocument()
+    // La phrase passe sous le titre, les réglages dessous à 375 px : l'en-tête empilé du design system, demandé par la méta.
+    expect(screen.getByText("Sur les 7 derniers jours · équipe Ventes")).toHaveAttribute("data-entete-empile")
+    expect(screen.getByText("Sur les 7 derniers jours · équipe Ventes").parentElement).toHaveClass("oto-screen-header-meta")
     const fenetres = within(screen.getByRole("radiogroup", { name: "La période observée" })).getAllByRole("radio")
     expect(fenetres.map((fenetre) => [fenetre.textContent, fenetre.getAttribute("aria-checked")])).toEqual([
       ["7 jours", "true"],
@@ -215,9 +217,9 @@ describe("EcranUsage islands (AC3 to AC6, AC8)", () => {
 
     const sansProcedure = within(ilot("Conversations sans procédure"))
     expect(sansProcedure.getByText("2 conversations sans procédure trouvée")).toBeInTheDocument()
-    expect(sansProcedure.getByText("Ces demandes n'ont trouvé ni procédure ni appel : elles nourrissent le titre et le résumé des procédures.")).toBeInTheDocument()
+    expect(sansProcedure.getByText(/La demande n'est pas gardée au journal/)).toBeInTheDocument()
     const [demande] = sansProcedure.getAllByRole("row").slice(1)
-    expect(cellules(demande)).toEqual(["23 septembre 2026 à 15:00", "Personne retirée", "Prépare le planning des tournées de la semaine (conversation DEMO-0004)", "—"])
+    expect(cellules(demande)).toEqual(["23 septembre 2026 à 15:00 (conversation DEMO-0004)", "Personne retirée", "—"])
     expect(within(demande).getByRole("link")).toHaveAttribute("href", "/journal?conversation=DEMO-0004&period=7")
   })
 

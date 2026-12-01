@@ -3,8 +3,8 @@
 // aussi la définition à 100 fonctions et 256 Ko. 2. Sa projection (`toDefinition`), puis le contrôle de déclaration
 // d'oto-core sur elle seule (`declarationProblem`). 3. Ce qu'oto exige en plus : l'espace servi est le nom, il n'est pas
 // déjà servi par l'instance, l'authentification est de la V1, chaque adresse est une adresse `https` fixe, sans
-// identifiants, query ni autre port que 443, qui passe la garde par sa résolution, et aucune valeur fixe ne ressemble à
-// un secret (la définition est lue par tous les membres). Oto juge les adresses et les secrets lui-même, sans s'en
+// identifiants, query ni autre port que 443, qui passe la garde par sa résolution, et aucune valeur fixe, segment de
+// chemin d'une adresse compris, ne ressemble à un secret (la définition est lue par tous les membres). Oto juge les adresses et les secrets lui-même, sans s'en
 // remettre au profil. Sans ce module, une définition s'enregistrerait sans que rien ne dise qu'elle se déclarerait, où
 // elle enverrait, ni ce qu'elle montre.
 import { NotGenerated, toDefinition, validate, type Problem } from "@otomata_tech/connectors/custom-api"
@@ -13,7 +13,7 @@ import { declarationProblem } from "../connectors/declaration-check"
 import type { ConnectorDefinition } from "../connectors/definition"
 import { schemaCompiler } from "../host-api/document"
 import { isJsonObject } from "../json"
-import { literalSecretPlaces } from "./literals"
+import { literalSecretPlaces, secretInPath } from "./literals"
 
 /** Un problème d'une définition : son code (`custom_api_*` du profil, `private_connector_*` d'oto), sa place, son message. */
 export type PrivateConnectorProblem = { code: string; path: string; message: string; rule?: string }
@@ -178,6 +178,7 @@ async function otoProblems(document: unknown, reserved: ReadonlySet<string>, nam
     const fault = faults[i]
     if (fault) out.push(problem(`private_connector_address_${fault}`, path, RESOLUTION_MESSAGES[fault]))
   })
+  for (const [path, url] of addressesOf(connector)) if (secretInPath(url)) out.push(problem("private_connector_literal_secret", path, LITERAL_SECRET))
   for (const path of literalSecretPlaces(document)) out.push(problem("private_connector_literal_secret", path, LITERAL_SECRET))
   return out
 }

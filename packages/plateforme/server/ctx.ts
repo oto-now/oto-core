@@ -140,7 +140,7 @@ export async function lastCtxAt(db: PlatformDb, identity: Identity): Promise<str
 export async function issueCtx(
   db: PlatformDb,
   identity: Identity,
-  request: { host: string | null; userAgent: string | null; contexts?: Record<string, number> },
+  request: { host: string | null; userAgent: string | null; contexts?: Record<string, number>; root?: string },
 ): Promise<string> {
   const paths = expectedContextPaths(identity)
   const seen = request.contexts
@@ -161,8 +161,8 @@ export async function issueCtx(
     // 32^8 codes : une collision est improbable, deux de suite impossibles en pratique.
     for (let attempt = 0; attempt < 2; attempt += 1) {
       const code = newCtxCode()
-      const inserted = await sql`insert into platform.ctx (code, org_id, user_id, rules_version, contexts, host, user_agent)
-                                 values (${code}, ${identity.org.id}, ${identity.user.id}, ${org.rules_version}, ${sql.json(contexts)}, ${request.host}, ${request.userAgent})
+      const inserted = await sql`insert into platform.ctx (code, org_id, user_id, rules_version, contexts, host, user_agent, root)
+                                 values (${code}, ${identity.org.id}, ${identity.user.id}, ${org.rules_version}, ${sql.json(contexts)}, ${request.host}, ${request.userAgent}, ${request.root ?? null})
                                  on conflict (code) do nothing`.catch((error) => {
         throw fromDatabaseError(error, "issueCtx: ctx")
       })
@@ -198,8 +198,11 @@ export async function acceptOwnContextWrite(
   return updated.count > 0
 }
 
-/** Une ligne `ctx` lue par la garde : la personne, l'organisation, les Contextes gardés, le host et l'agent. */
-type CtxRow = { user_id: string; org_id: string; contexts: Record<string, unknown> | null; host: string | null; user_agent: string | null }
+/**
+ * Une ligne `ctx` lue par la garde : la personne, l'organisation, les Contextes gardés, le host, l'agent, et `root`,
+ * le code qui a ouvert la conversation (nul : ce code l'a ouverte).
+ */
+type CtxRow = { user_id: string; org_id: string; contexts: Record<string, unknown> | null; host: string | null; user_agent: string | null; root: string | null }
 
 /**
  * Ce que la garde a lu d'un code : sa ligne, les Contextes gardés dont le contenu servi a changé depuis son émission
@@ -218,7 +221,7 @@ async function ctxState(db: PlatformDb, identity: Identity, code: string, staleA
   return inTransaction(db, "requireCtx", async (sql) => {
     // Les deux lectures partent ensemble (AC-a8) ; leurs refus se décident dans l'ordre : le code, puis ses Contextes.
     const [ctx, current] = await Promise.allSettled([
-      sql<CtxRow[]>`select user_id, org_id, contexts, host, user_agent from platform.ctx where code = ${code}`,
+      sql<CtxRow[]>`select user_id, org_id, contexts, host, user_agent, root from platform.ctx where code = ${code}`,
       staleAllowed ? Promise.resolve([]) : publishedContexts(sql, identity, paths),
     ])
     if (ctx.status === "rejected") throw fromDatabaseError(ctx.reason, "requireCtx: ctx")
@@ -252,11 +255,12 @@ export type CtxChange = { paths: string[]; served: string }
  * la révision gardée : le nouveau code reçoit l'avis une fois de plus, jamais gardé au-delà de ce qui a été servi.
  * En panne de l'une ou de l'autre, le refus d'E11-S03 (AC-b3) : rappeler `context`, rien ne dit ce qui a changé.
  */
-async function renewedCtx(db: PlatformDb, identity: Identity, state: CtxState & { changed: string[] }): Promise<{ code: string; change: CtxChange }> {
+async function renewedCtx(db: PlatformDb, identity: Identity, state: CtxState & { changed: string[]; code: string }): Promise<{ code: string; change: CtxChange }> {
   const { row, changed, seen } = state
   try {
     const [code, served] = await Promise.all([
-      issueCtx(db, identity, { host: row.host, userAgent: row.user_agent, contexts: seen }),
+      // Le nouveau code reste dans la conversation de l'ancien : les statistiques la comptent une fois.
+      issueCtx(db, identity, { host: row.host, userAgent: row.user_agent, contexts: seen, root: row.root ?? state.code }),
       changedContextsText(db, identity, changed),
     ])
     return { code, change: { paths: changed, served } }
@@ -291,13 +295,13 @@ export async function requireCtx(
   const { changed } = state
   if (changed === null) throw new PlatformError("ctx_stale", staleCtxMessage(prefix))
   if (changed.length === 0) return { code, host: state.row.host }
-  const renewed = await renewedCtx(db, identity, { ...state, changed })
+  const renewed = await renewedCtx(db, identity, { ...state, changed, code })
   return { code: renewed.code, host: state.row.host, changed: renewed.change }
 }
 
 /**
  * Ce qu'a changé depuis un code précédent de la personne (E11-S19, `context` léger, AC-c1 à AC-c3) : le code
- * normalisé, son host et son agent, les Contextes gardés changés (vide : aucun) et les révisions lues par la garde,
+ * normalisé, le code qui a ouvert sa conversation (`root`), son host et son agent, les Contextes gardés changés (vide : aucun) et les révisions lues par la garde,
  * que garde un code émis ensuite (`seen`, HN-E11S19-2). `null` pour un code mal formé, inconnu, d'une autre personne
  * ou d'une autre organisation, ou émis avant la 1.1.0 : `context` sert alors tout.
  */
@@ -305,10 +309,10 @@ export async function ctxChanges(
   db: PlatformDb,
   identity: Identity,
   raw: string,
-): Promise<{ code: string; host: string | null; userAgent: string | null; changed: string[]; seen: Record<string, number> } | null> {
+): Promise<{ code: string; root: string; host: string | null; userAgent: string | null; changed: string[]; seen: Record<string, number> } | null> {
   const code = raw.trim().toUpperCase()
   if (!CTX_PATTERN.test(code)) return null
   const state = await ctxState(db, identity, code, false)
   if (!state || state.changed === null) return null
-  return { code, host: state.row.host, userAgent: state.row.user_agent, changed: state.changed, seen: state.seen }
+  return { code, root: state.row.root ?? code, host: state.row.host, userAgent: state.row.user_agent, changed: state.changed, seen: state.seen }
 }

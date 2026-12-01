@@ -148,8 +148,13 @@ export const ADMIN_INPUTS = {
       .string()
       .optional()
       .describe("Private connector definition, as JSON text: a Custom API connector.yaml, {connector, functions}, name and namespace custom_… (save_private_connector)"),
-    cursor: z.string().optional().describe("next_cursor returned by the previous page of a definition (private_connector)"),
+    cursor: z.string().optional().describe("next_cursor returned by the previous page: of a definition (private_connector), or of the catalogue, with the same filter (catalogue)"),
     confirm: confirm("deactivate, disable_account, refresh_host_api, save_private_connector, restore_private_connector, remove_private_connector"),
+    // Ajoutés en dernier, le schéma servi n'évoluant que par ajout : le catalogue entier dépasse le plafond d'un résultat.
+    filter: z
+      .string()
+      .optional()
+      .describe("Text to look for in a connector's name, label, tool domain (e.g. pennylane.com) or description, case and accents ignored (catalogue)"),
   }),
   admin_journal: z.object({
     ctx,

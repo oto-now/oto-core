@@ -27,8 +27,8 @@ const SERVIE: ConversationSummary = {
   calls: 9,
   errors: 2,
 }
-// La demande arrive coupée par le service (`journal-read.test.ts`, AC3) : l'écran la montre telle quelle.
-const DEMANDE: ConversationSummary = { ...SERVIE, ctx: "P4QR-2XYZ", procedurePath: null, request: "Combien de prospects à Valbrune ?", errors: 0 }
+// Sans procédure servie : la demande n'est jamais gardée au journal, l'écran dit « Aucune ».
+const DEMANDE: ConversationSummary = { ...SERVIE, ctx: "P4QR-2XYZ", procedurePath: null, errors: 0 }
 const SANS_CONTEXTE: ConversationSummary = { ...SERVIE, ctx: "ZZZZ-0001", userId: null, userName: null, host: null, context: false, procedurePath: null, errors: 0 }
 
 const PAGE: JournalPage = { conversations: [SERVIE, DEMANDE, SANS_CONTEXTE], total: 3, calls: 27, withErrors: 1, truncated: false, restarted: false, nextCursor: null }
@@ -169,7 +169,7 @@ describe("EcranDuJournal states (AC2)", () => {
 })
 
 describe("EcranDuJournal list (AC3, AC14)", () => {
-  it("should show one row per conversation with its start, person, host, served procedure or request, calls, errors and an « Ouvrir » link keeping the filters", () => {
+  it("should show one row per conversation with its start, person, host, served procedure or « Aucune », calls, errors and an « Ouvrir » link keeping the filters", () => {
     rendre({ period: "30", person: CLAIRE })
     const tableau = screen.getByRole("table", { name: "Conversations, la plus récente d'abord" })
     expect(within(tableau).getAllByRole("columnheader").map((entete) => [entete.textContent, entete.getAttribute("scope")])).toEqual(
@@ -188,7 +188,7 @@ describe("EcranDuJournal list (AC3, AC14)", () => {
     expect(within(servie).getByRole("link", { name: "ventes/qualifier_prospects" })).toHaveAttribute("href", "/n/ventes/qualifier_prospects")
     // Le mot et une icône, jamais la couleur seule.
     expect(within(servie).getAllByRole("cell")[5].querySelector('.oto-icon[aria-hidden="true"]')).not.toBeNull()
-    expect(within(demande).getAllByRole("cell")[3]).toHaveTextContent("Aucune « Combien de prospects à Valbrune ? »")
+    expect(within(demande).getAllByRole("cell")[3]).toHaveTextContent(/^Aucune$/)
     expect(within(sansContexte).getAllByRole("cell").map(texte).slice(1, 6)).toEqual(["Personne retirée", "—", "—", "9", "Aucune"])
     // « Ouvrir » garde les filtres et ouvre le tiroir de la conversation.
     expect(lien("Ouvrir la conversation K7M2-9QXR")).toHaveAttribute("href", `/journal?period=30&person=${CLAIRE}&conversation=K7M2-9QXR`)

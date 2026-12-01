@@ -4,12 +4,12 @@
 // journal (H123, `security-patterns.md § Droits dans le service`) ; le filtre de l'organisation est
 // posé dans chaque requête. Aucune fonction SQL (H01) : une lecture bornée, puis un calcul pur. Sans ce
 // module, l'administrateur ne voit ni ce que les assistants servent, ni ce qui ne trouve rien. Un appel
-// d'une autre personne sur un espace personnel qui n'est pas celui de l'appelant n'y livre que sa demande
-// coupée à `private/<handle>` et son code d'erreur, comme au journal (D44, M14 ; D107) ; le message d'erreur d'un
+// d'une autre personne sur un espace personnel qui n'est pas celui de l'appelant n'y livre que son code d'erreur, comme
+// au journal (D44, M14 ; D107), et aucune demande n'est jamais servie (elle n'est pas gardée) ; le message d'erreur d'un
 // autre appel y nomme un tel espace sans le chemin dessous (D52, M14b).
 //
 // Repris de la maquette (`mcp-test/src/proto/services/journal.ts` l. 38-49, `mcp/server.ts` l. 73-83) :
-// la forme des lignes lues (`tool` préfixé, `target` = chemin servi, phrase ou fonction). Repris d'Oto
+// la forme des lignes lues (`tool` préfixé, `target` = chemin servi ou fonction). Repris d'Oto
 // (`outils-du-suivi.tsx`, `adoption-des-membres.tsx`) : aucun total recomposé depuis une liste coupée,
 // la troncature dite. Retiré : durées, adoption par personne, clés de connecteur (hors FR-OBS-04). 1.4.13 : l'écran
 // devient « Statistiques » et s'y ajoutent adoption, contenu, partage et connecteurs (`usage-statistics.ts`).
@@ -20,7 +20,7 @@ import { memberDirectory, teamRoster, type Membership, type RosterTeam } from ".
 import { inTransaction, PlatformError } from "./errors"
 import type { Identity } from "./identity"
 import { cut } from "./journal"
-import { errorCode, errorFor, hidesContent, journalReader, targetFor } from "./journal-rows"
+import { errorCode, errorFor, hidesContent, journalReader } from "./journal-rows"
 import { usageStatistics } from "./usage-statistics"
 
 /** Procédures montrées, les plus servies (AC4). */
@@ -36,6 +36,10 @@ export type UsageLine = {
   id: number
   ts: string
   ctx: string | null
+  /** Le code qui a ouvert la conversation de `ctx` (`ctx.root`), sinon `ctx` : la conversation que comptent les totaux. */
+  conversation: string | null
+  /** Un `context` passé avec une phrase (la clé reste dans les arguments, sa valeur masquée) : une demande. */
+  asked: boolean
   user_id: string | null
   tool: string | null
   target: string | null
@@ -45,13 +49,13 @@ export type UsageLine = {
 }
 
 /**
- * Les procédures de l'organisation parmi les cibles de `context` : chemin → titre, ou `null` pour une
- * procédure que l'appelant ne lit pas (niveau 0) : servie, elle n'est ni nommée ni comptée, et sa
+ * Les procédures de l'organisation parmi les cibles de `context` et de `read` : chemin → titre, ou `null` pour une
+ * procédure que l'appelant ne lit pas (niveau 0) : servie ou lue, elle n'est ni nommée ni comptée, et sa
  * conversation n'est pas « sans procédure ».
  */
 export type UsageProcedures = ReadonlyMap<string, string | null>
 
-type UnmatchedItem = { ctx: string; at: string; userId: string | null; phrase: string; host: string | null }
+type UnmatchedItem = { ctx: string; at: string; userId: string | null; host: string | null }
 
 export type UsageAggregate = Pick<UsageSummary, "totals" | "procedures" | "functions"> & {
   unmatched: { count: number; items: UnmatchedItem[] }
@@ -85,7 +89,7 @@ function proceduresOf(served: readonly UsageLine[], procedures: UsageProcedures)
     const title = procedures.get(path)
     if (title === null || title === undefined) return []
     const last = [...group].sort(newestFirst)[0]
-    const counts = { served: group.length, conversations: distinct(group.map((line) => line.ctx)), people: distinct(group.map((line) => line.user_id)) }
+    const counts = { served: group.length, conversations: distinct(group.map((line) => line.conversation)), people: distinct(group.map((line) => line.user_id)) }
     return [{ path, title, ...counts, lastServedAt: last.ts }]
   })
   return rows.sort((a, b) => b.served - a.served || byText(a.path, b.path)).slice(0, TOP_PROCEDURES)
@@ -119,38 +123,59 @@ function functionsOf(groups: ReadonlyMap<string, UsageLine[]>, hidden: ReadonlyS
     .sort((a, b) => b.errors - a.errors || b.calls - a.calls || byText(a.name, b.name))
 }
 
-type Tools = { context: string; call: string }
+type Tools = { context: string; read: string; call: string }
 
-/** Une demande : une ligne `context` sans erreur et à cible (la phrase, ou le chemin servi, E03-S02). */
-const isDemand = (tools: Tools) => (line: UsageLine) => line.tool === tools.context && !line.is_error && line.target !== null
+/**
+ * Une demande : une ligne `context` sans erreur, passée avec une phrase (`asked` : la clé `phrase` gardée, valeur masquée,
+ * ou une cible, procédure servie ou phrase d'une ligne d'avant la règle). Un `context` sans phrase (demande qui n'est
+ * pas du travail) n'est pas une demande.
+ */
+const isDemand = (tools: Tools) => (line: UsageLine) => line.tool === tools.context && !line.is_error && line.asked
+
+/** Une procédure servie par `context` ou lue par `read`, sans erreur : la cible est le chemin d'une procédure. */
+const reachesProcedure = (tools: Tools, procedures: UsageProcedures) => (line: UsageLine) =>
+  (line.tool === tools.context || line.tool === tools.read) && !line.is_error && procedures.has(line.target ?? "")
+
+/**
+ * Une procédure compte une fois par conversation, servie ou relue autant de fois qu'on voudra, à sa dernière lecture ;
+ * un appel hors conversation, une fois.
+ */
+function oncePerConversation(lines: readonly UsageLine[]): UsageLine[] {
+  const seen = new Set<string>()
+  return [...lines].sort(newestFirst).filter((line) => {
+    const key = [line.conversation ?? `#${line.id}`, line.target].join(" ")
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
 
 function unmatchedOf(lines: readonly UsageLine[], tools: Tools, procedures: UsageProcedures): UsageAggregate["unmatched"] {
-  const items = [...groupBy(lines.filter((line) => line.ctx !== null), (line) => line.ctx ?? "")].flatMap(([ctx, group]): UnmatchedItem[] => {
+  const reached = reachesProcedure(tools, procedures)
+  const items = [...groupBy(lines.filter((line) => line.conversation !== null), (line) => line.conversation ?? "")].flatMap(([, group]): UnmatchedItem[] => {
     const demands = group.filter(isDemand(tools)).sort(newestFirst)
-    if (demands.length === 0 || group.some((line) => line.tool === tools.call)) return []
-    if (demands.some((line) => procedures.has(line.target ?? ""))) return []
+    if (demands.length === 0 || group.some((line) => line.tool === tools.call || reached(line))) return []
     const first = demands[demands.length - 1]
-    return [{ ctx, at: first.ts, userId: first.user_id, phrase: first.target ?? "", host: first.host }]
+    return [{ ctx: first.ctx ?? "", at: first.ts, userId: first.user_id, host: first.host }]
   })
   items.sort((a, b) => instant(b.at) - instant(a.at) || byText(a.ctx, b.ctx))
   return { count: items.length, items: items.slice(0, UNMATCHED_LIST) }
 }
 
 /**
- * Le calcul d'AC7, sans base : appel = une ligne ; erreur = `is_error` ; conversation = un `ctx` non
- * nul distinct ; personne active = un `user_id` distinct ; procédure servie = une demande dont la cible
- * est le chemin d'une procédure (`procedures`) ; appel de fonction = une ligne `<préfixe>_call`,
- * groupée par sa cible (N10 : sans cible, il ne compte que dans les totaux) ; conversation sans
- * procédure = un `ctx` qui a une demande, aucune procédure servie et aucun `call`, sa demande et son
- * host lus sur sa première demande. `hidden` : les ids des appels dont l'appelant ne lit que le code
- * d'erreur (D44, M14).
+ * Le calcul d'AC7, sans base : appel = une ligne ; erreur = `is_error` ; conversation = une `conversation` non nulle
+ * distincte (le code qui l'a ouverte) ; personne active = un `user_id` distinct ; procédure servie = une procédure
+ * servie par `context` ou lue par `read`, une fois par conversation (`oncePerConversation`) ; appel de fonction = une
+ * ligne `<préfixe>_call`, groupée par sa cible (N10 : sans cible, il ne compte que dans les totaux) ; conversation sans
+ * procédure = une conversation qui a une demande, aucune procédure servie ni lue et aucun `call`, son code et son host
+ * lus sur sa première demande. `hidden` : les ids des appels dont l'appelant ne lit que le code d'erreur (D44, M14).
  */
 export function aggregateUsage(lines: readonly UsageLine[], procedures: UsageProcedures, prefix: string, hidden: ReadonlySet<number>): UsageAggregate {
-  const tools: Tools = { context: `${prefix}_context`, call: `${prefix}_call` }
-  const served = lines.filter((line) => isDemand(tools)(line) && procedures.has(line.target ?? ""))
+  const tools: Tools = { context: `${prefix}_context`, read: `${prefix}_read`, call: `${prefix}_call` }
+  const served = oncePerConversation(lines.filter(reachesProcedure(tools, procedures)))
   return {
     totals: {
-      conversations: distinct(lines.map((line) => line.ctx)),
+      conversations: distinct(lines.map((line) => line.conversation)),
       people: distinct(lines.map((line) => line.user_id)),
       calls: lines.length,
       errors: lines.filter((line) => line.is_error).length,
@@ -180,8 +205,9 @@ async function windowLines(db: PlatformDb, identity: Identity, request: LinesReq
   // Une équipe sans personne aujourd'hui : aucune ligne, et aucune requête.
   if (request.userIds?.length === 0) return []
   const rows = await inTransaction(db, "usageSummary: journal", (sql) => sql<{ row: UsageLine }[]>`
-    select (select to_json(r) from (select j.id, j.ts, j.ctx, j.user_id, j.tool, j.target, j.is_error, j.error, j.host) r) as row
+    select (select to_json(r) from (select j.id, j.ts, j.ctx, coalesce(c.root, j.ctx) as conversation, (j.target is not null or coalesce(j.args ? 'phrase', false)) as asked, j.user_id, j.tool, j.target, j.is_error, j.error, j.host) r) as row
     from platform.journal j
+    left join platform.ctx c on c.code = j.ctx and c.org_id = j.org_id
     where j.org_id = ${identity.org.id} and j.method = 'tools/call' and j.ts >= ${new Date(request.since)}
       ${request.userIds ? sql`and j.user_id = any(${request.userIds})` : sql``}
     order by j.ts desc, j.id desc
@@ -190,13 +216,13 @@ async function windowLines(db: PlatformDb, identity: Identity, request: LinesReq
 }
 
 /**
- * Les procédures de l'organisation parmi les cibles de `context` qui ont la forme d'un chemin (une
- * phrase ne va jamais dans un filtre), en une lecture, aucune pour une liste vide ; niveaux de
+ * Les procédures de l'organisation parmi les cibles de `context` et de `read` qui ont la forme d'un chemin (la phrase
+ * d'une ligne ancienne ne va jamais dans un filtre), en une lecture, aucune pour une liste vide ; niveaux de
  * l'appelant en un lot (`nodeLevels`, seuil 1), après la transaction de la lecture.
  */
 async function readProcedures(db: PlatformDb, identity: Identity, lines: readonly UsageLine[]): Promise<UsageProcedures> {
-  const context = `${identity.org.prefix}_context`
-  const paths = [...new Set(lines.flatMap((line) => (line.tool === context && line.target && NODE_PATH_PATTERN.test(line.target) ? [line.target] : [])))]
+  const tools = [`${identity.org.prefix}_context`, `${identity.org.prefix}_read`]
+  const paths = [...new Set(lines.flatMap((line) => (line.tool !== null && tools.includes(line.tool) && line.target && NODE_PATH_PATTERN.test(line.target) ? [line.target] : [])))]
   const found: readonly { id: string; path: string; title: string }[] =
     paths.length === 0
       ? []
@@ -283,8 +309,7 @@ async function summaryOf(db: PlatformDb, identity: Identity, query: UsageQuery):
     functions: aggregate.functions,
     unmatched: {
       count: aggregate.unmatched.count,
-      // Une demande sur l'espace personnel d'autrui (procédure déplacée ou retirée depuis) : `private/<handle>` (D44).
-      items: aggregate.unmatched.items.map(({ userId, ...item }) => ({ ...item, phrase: targetFor(reader, userId, item.phrase), person: userId ? (names.get(userId) ?? null) : null })),
+      items: aggregate.unmatched.items.map(({ userId, ...item }) => ({ ...item, phrase: "", person: userId ? (names.get(userId) ?? null) : null })),
     },
     statistics,
   }

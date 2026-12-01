@@ -218,7 +218,7 @@ const WRITTEN = {
   connector_activations: { org_id: REQUIRED, connector: REQUIRED, state: "active", activated_by: null, closed_by: null, created_at: now, updated_at: now },
   // `rules_version` : celle d'une organisation neuve (`orgs.rules_version`, défaut 1).
   // `contexts` : aucun Contexte gardé, jamais périmé (E11-S03) ; un test pose les révisions qu'il garde.
-  ctx: { code: REQUIRED, org_id: REQUIRED, user_id: REQUIRED, rules_version: 1, contexts: {}, host: null, user_agent: null, created_at: now },
+  ctx: { code: REQUIRED, org_id: REQUIRED, user_id: REQUIRED, rules_version: 1, contexts: {}, host: null, user_agent: null, created_at: now, root: null },
   // `connector` et `function` : ceux du seul écrivain de la table, `mail.create_draft` (connecteur simulé).
   sim_outbox: {
     id: REQUIRED,

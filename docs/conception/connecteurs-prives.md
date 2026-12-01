@@ -83,8 +83,10 @@ une version de son connecteur.
    autre valeur du connecteur, de son `auth` ou de l'appel d'une fonction (correspondances, constantes), sans espace
    (une phrase qui cite une adresse reste permise), ne mène à aucune autre origine web ni n'a la forme `schéma://`. Aucune valeur fixe ne ressemble à un secret
    (`private_connector_literal_secret`, `literals.ts`) : en-têtes du connecteur, constantes d'en-tête, de query et de
-   corps de chaque fonction, sous un nom dont le dernier mot porte un secret (`Authorization`, `X-Erp-Key`, `token`,
-   `apiKey`, `password`…) ou en forme de schéma d'authentification (`Bearer …`) ; le message ne cite jamais la valeur.
+   corps de chaque fonction, tableaux compris, et segments de chemin des adresses fixes : sous un nom dont le dernier
+   mot porte un secret (`Authorization`, `X-Erp-Key`, `token`, `apiKey`, `password`…), ou par sa forme, quel que soit son
+   nom (schéma d'authentification `Bearer …`, préfixe de clé connu, JWT, jeton de 32 caractères et plus à forte
+   entropie) ; un UUID avec ses tirets passe, comme identifiant ; le message ne cite jamais la valeur.
    Une valeur qui vient d'un argument ou d'un champ du compte reste permise : la définition n'en porte que le nom.
 
    Le profil n'admet pas d'autre adresse : le chemin d'une fonction est relatif (`/…`, sans query ni fragment) et se
@@ -184,7 +186,10 @@ clé, que ces lignes ne retrouveraient jamais, et une clé absente de `platform.
 
 - Aucun secret dans une définition, qui est lisible par les membres de l'organisation : le profil refuse tout en-tête
   qui authentifie ou route la requête, oto refuse en plus identifiants et query dans une adresse et toute valeur fixe qui
-  ressemble à un secret ; les champs du coffre sont nommés, jamais remplis. Un secret passé malgré tout se purge (§ Purge).
+  ressemble à un secret, par son nom ou par sa forme quel que soit son nom (clé à préfixe connu, JWT, jeton aléatoire de
+  32 caractères et plus, `literals.ts`), tableaux du corps et segments de chemin des adresses fixes compris ; les champs
+  du coffre sont nommés, jamais remplis. Une détection par la forme n'est pas exhaustive (un jeton court ou en forme
+  d'UUID passe) : un secret passé malgré tout se purge (§ Purge).
 - Une adresse se juge à l'écriture par sa résolution, sur toutes les adresses rendues. Ce contrôle ne remplace pas la
   garde de chaque requête : une résolution qui change ensuite est refusée à l'appel, par le transport gardé.
 - Aucune écriture sous la session d'une personne, membre de l'équipe plateforme comprise : le rôle du serveur seul, et la

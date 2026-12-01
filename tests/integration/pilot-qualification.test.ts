@@ -456,7 +456,8 @@ describe.skipIf(!sqlConfigured || privatePending)(
           ["call", "table.write", false],
           ["call", "table.release", true],
           ["call", "table.release", true],
-          ["find", QUERY, false],
+          // Les mots cherchés ne sont jamais journalisés.
+          ["find", null, false],
           ["call", "table.write", false],
           ["call", "table.release", false],
           ["call", "table.release", false],

@@ -11,15 +11,16 @@
 // la fenêtre gelée, refusé s'il vient d'une autre lecture, et « une pièce qui ne dit pas si elle est
 // complète n'atteste de rien » (`truncated`). Retiré : `run_id`, la portée « org du run », l'export REST.
 import { CTX_PATTERN, NODE_PATH_PATTERN, type ConversationDetail, type ConversationSummary, type JournalCall, type JournalPage } from "../schemas"
-import { JOURNAL_REQUEST_CHARS, JOURNAL_ROWS_SCANNED } from "../schemas/journal"
+import { JOURNAL_ROWS_SCANNED } from "../schemas/journal"
 import { ACCESS_LEVELS, accountLevels, isOrgAdmin, leadsTeam, nodeLevels } from "./access"
 import type { PlatformDb } from "./db"
 import { memberDirectory } from "./directory"
 import { inTransaction } from "./errors"
 import type { Identity } from "./identity"
-import { cut } from "./journal"
+import { withoutRequest } from "./journal"
 import { bareTool, displayArgs, displayError, errorCode, errorFor, groupConversations, hidesContent, journalReader, targetFor, type ConversationGroup, type JournalRow } from "./journal-rows"
 import { fingerprint } from "./nodes/read-format"
+import { FUNCTIONS_PATH } from "./reserved-paths"
 import type { Tx } from "./sql"
 
 export const CONVERSATIONS_PER_PAGE = 50
@@ -104,8 +105,6 @@ async function readableProcedures(db: PlatformDb, identity: Identity, targets: s
 function summaryOf(group: ConversationGroup, names: Map<string, string>, procedures: ReadonlySet<string>): ConversationSummary {
   const target = group.contextTarget ?? null
   const served = target !== null && procedures.has(target)
-  // Coupée ici une fois, pour l'écran comme pour le modèle (AC3, AC9).
-  const request = served || target === null ? null : cut(target, JOURNAL_REQUEST_CHARS)
   return {
     ctx: group.ctx,
     startedAt: group.startedAt,
@@ -115,7 +114,7 @@ function summaryOf(group: ConversationGroup, names: Map<string, string>, procedu
     host: group.host,
     context: group.contextTarget !== undefined,
     procedurePath: served ? target : null,
-    request,
+    request: null,
     calls: group.calls,
     errors: group.errors,
   }
@@ -262,27 +261,41 @@ async function accountLabels(db: PlatformDb, identity: Identity, ids: string[]):
   return new Map(rows.map((row) => [row.id, row.label]))
 }
 
+/**
+ * La cible montrée d'un appel : celle de `context` n'est que la procédure servie, celle de `find` que la liste des
+ * fonctions. Une ligne écrite avant que la demande cesse d'être gardée (`withoutRequest`) porte la phrase ou les mots
+ * cherchés en cible : ils ne se montrent plus.
+ */
+function shownTarget(tool: string, target: string | null, procedures: ReadonlySet<string>): string | null {
+  if (tool === "context") return target !== null && procedures.has(target) ? target : null
+  if (tool === "find") return target === FUNCTIONS_PATH ? target : null
+  return target
+}
+
 async function callsOf(db: PlatformDb, identity: Identity, request: { page: JournalRow[]; start: number }): Promise<JournalCall[]> {
   const { page } = request
-  const details = await callDetails(db, identity, page.map((row) => row.id))
+  const prefix = identity.org.prefix
+  const contextTargets = page.flatMap((row) => (bareTool(row.tool, prefix) === "context" && row.target ? [row.target] : []))
+  const [details, procedures] = await Promise.all([callDetails(db, identity, page.map((row) => row.id)), readableProcedures(db, identity, contextTargets)])
   const teamIds = [...new Set(page.flatMap((row) => (row.team_id ? [row.team_id] : [])))]
   const accountIds = [...details.values()].flatMap((row) => (row.account_id ? [row.account_id] : []))
   const [teams, accounts] = await Promise.all([teamNames(db, identity, teamIds), accountLabels(db, identity, accountIds)])
   const reader = journalReader(identity)
   return page.map((row, index) => {
     const detail = details.get(row.id)
+    const tool = bareTool(row.tool, prefix)
     const call: JournalCall = {
       id: row.id,
       rank: request.start + index + 1,
       ts: row.ts,
-      tool: bareTool(row.tool, identity.org.prefix),
-      target: row.target,
+      tool,
+      target: shownTarget(tool, row.target, procedures),
       teamName: row.team_id ? (teams.get(row.team_id) ?? null) : null,
       accountLabel: detail?.account_id ? (accounts.get(detail.account_id) ?? null) : null,
       durationMs: detail?.duration_ms ?? null,
       isError: row.is_error,
       error: displayError(errorFor(reader, row.user_id, detail?.error ?? null)),
-      args: displayArgs(detail?.args ?? null),
+      args: displayArgs(withoutRequest(tool, detail?.args ?? null)),
     }
     // Sur l'espace personnel d'autrui, restent l'outil, l'heure, l'issue et le code d'erreur (D44).
     return hidesContent(reader, row, detail?.args ?? null) ? { ...call, error: errorCode(detail?.error ?? null), args: null, hidden: true } : call

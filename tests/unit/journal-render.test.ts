@@ -30,7 +30,6 @@ const DEMANDE: ConversationSummary = {
   userName: "Léa Roux",
   host: "openai-mcp@1.0.0",
   procedurePath: null,
-  request: "combien de prospects à Valbrune",
   calls: 3,
   errors: 0,
 }
@@ -44,7 +43,6 @@ const SANS_CONTEXTE: ConversationSummary = {
   userName: null,
   host: null,
   context: false,
-  request: null,
   calls: 2,
 }
 
@@ -62,7 +60,7 @@ function call(rank: number, fields: Partial<JournalCall>): JournalCall {
 }
 
 describe("read journal: conversations of a period (AC9)", () => {
-  it("should serve the exact list, most recent first, procedure or request, and the same data in fields", () => {
+  it("should serve the exact list, most recent first, procedure or « no procedure », and the same data in fields", () => {
     const served = list(page([SERVIE, DEMANDE, SANS_CONTEXTE]))
     expect(served.text).toBe(
       [
@@ -70,7 +68,7 @@ describe("read journal: conversations of a period (AC9)", () => {
         "Scope: every call of Acme Test.",
         "3 conversations, 14 calls, 1 with errors. Most recent first.",
         "- K7M2-9QXR · Claire Morel · claude-ai@0.1.0 · started 2026-09-23 14:02 UTC · last 14:09 UTC · procedure ventes/qualifier_prospects · 9 calls · 1 error",
-        "- P4QR-2XYZ · Léa Roux · openai-mcp@1.0.0 · started 2026-09-23 12:00 UTC · last 12:01 UTC · request « combien de prospects à Valbrune » · 3 calls · 0 errors",
+        "- P4QR-2XYZ · Léa Roux · openai-mcp@1.0.0 · started 2026-09-23 12:00 UTC · last 12:01 UTC · no procedure · 3 calls · 0 errors",
         "- ZZZZ-0001 · removed person · unknown host · started 2026-09-22 23:58 UTC · last 2026-09-23 00:03 UTC · 2 calls · 0 errors",
         'Read a conversation with acme_read {"path": "journal", "section": "<code>"}.',
       ].join("\n"),
@@ -95,7 +93,7 @@ describe("read journal: conversations of a period (AC9)", () => {
           calls: 9,
           errors: 1,
         },
-        expect.objectContaining({ ctx: "P4QR-2XYZ", procedure: null, request: "combien de prospects à Valbrune" }),
+        expect.objectContaining({ ctx: "P4QR-2XYZ", procedure: null, request: null }),
         expect.objectContaining({ ctx: "ZZZZ-0001", person: null, host: null }),
       ],
     })

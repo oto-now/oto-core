@@ -18,7 +18,7 @@ import { usablePredicate } from "./connectors/usable-accounts"
 import type { PlatformDb } from "./db"
 import { boundedList, inTransaction, PlatformError } from "./errors"
 import type { Identity } from "./identity"
-import { clip, cut, MAX_TARGET_CHARS } from "./journal"
+import { cut } from "./journal"
 import { FUNCTIONS_PATH } from "./reserved-paths"
 import { formatScore, rankCandidates, requestKind, roundScore, usedPaths, type Candidate } from "./routing"
 import { MAX_RESULT_CHARS, type ToolOutput } from "./tool-output"
@@ -419,6 +419,5 @@ export async function find(
       functions: functions.map(({ fn, score }) => ({ name: fn.name, class: fn.class, connector: fn.connector, score: roundScore(score) })),
     },
     nextActions: nodes.length + functions.length > 0 ? [`${prefix}_read`] : [],
-    target: clip(query, MAX_TARGET_CHARS),
   }
 }

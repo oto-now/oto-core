@@ -374,8 +374,8 @@ describe("address guard", () => {
 
   it("should connect to the address the guard resolved, once, on a connection of its own, never one of the shared pool", async () => {
     // La connexion part vers ce que la garde a résolu, sans seconde résolution (`.test` ne se résout pas ailleurs) ; une
-    // adresse locale de bouclage fait échouer la connexion vers une adresse publique dans le noyau (EINVAL), avant
-    // tout paquet : rien ne quitte la machine.
+    // adresse locale de bouclage fait échouer la connexion vers une adresse publique dans le noyau, avant tout paquet :
+    // rien ne quitte la machine. Le code d'erreur dépend du système : EINVAL sous Linux et macOS, ENETUNREACH sous Windows.
     const resolved: string[] = []
     // Rendue au tour suivant, comme une vraie résolution : la requête tient alors sa connexion et en reçoit l'erreur.
     const resolve = ((host: string, _options: unknown, done: (error: null, addresses: LookupAddress[]) => void) => {
@@ -391,6 +391,7 @@ describe("address guard", () => {
       () => null,
       (error: NodeJS.ErrnoException & { address?: string }) => error,
     )
-    expect([failed?.code, failed?.address, resolved, opened.mock.calls.length, pooled.mock.calls.length]).toEqual(["EINVAL", "93.184.215.14", ["pinned.example.test"], 1, 0])
+    expect(["EINVAL", "ENETUNREACH"]).toContain(failed?.code)
+    expect([failed?.address, resolved, opened.mock.calls.length, pooled.mock.calls.length]).toEqual(["93.184.215.14", ["pinned.example.test"], 1, 0])
   })
 })
