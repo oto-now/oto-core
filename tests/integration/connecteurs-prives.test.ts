@@ -14,7 +14,7 @@ import {
   restorePrivateConnector,
   savePrivateConnector,
 } from "../../packages/plateforme/server/private-connectors/service"
-import { purgeVersion } from "../../packages/plateforme/cli/private-connector-purge.mjs"
+import { purgeLine, purgeVersion } from "../../packages/plateforme/cli/private-connector-purge.mjs"
 import { pendingMigrations } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
 import { ERP, erpDefinition } from "../helpers/private-connectors"
@@ -190,7 +190,7 @@ describe.skipIf(!sqlConfigured || pending)(sqlConfigured && !pending ? SUITE : `
   it("should purge a version and its copies with the same content, by the host's command, journaled, never served again", async () => {
     const ns = "custom_purge"
     const purge = (version: number, apply: boolean, by?: string) =>
-      purgeVersion(fx.admin, { slug: o.org.slug, namespace: ns, version, by, apply }).catch((error: Error) => error.message)
+      purgeVersion(fx.admin, { slug: o.org.slug, namespace: ns, versions: [version], by, apply }).catch((error: Error) => error.message)
     const labelled = (label: string) => {
       const definition = erpDefinition(ns)
       definition.connector.label = label
@@ -204,9 +204,9 @@ describe.skipIf(!sqlConfigured || pending)(sqlConfigured && !pending ? SUITE : `
 
     expect(await purge(4, true, samEmail)).toMatch(/^la version 4 de custom_purge est servie : servez-en une autre d'abord/)
     expect(await purge(9, false)).toBe("custom_purge n'a pas de version 9")
-    expect(await purge(1, false)).toMatchObject({ state: "would", version: 1, versions: [1, 3], bytes: expect.any(Number) })
+    expect(await purge(1, false)).toMatchObject({ state: "would", requested: [1], versions: [1, 3], bytes: expect.any(Number) })
     expect(await purge(1, true, o.people.lea.email)).toMatch(/n'est pas un membre de l'équipe plateforme/)
-    expect(await purge(1, true, samEmail)).toMatchObject({ state: "purged", version: 1, versions: [1, 3] })
+    expect(await purge(1, true, samEmail)).toMatchObject({ state: "purged", requested: [1], versions: [1, 3] })
     expect(await purge(3, true, samEmail)).toMatchObject({ state: "already" })
 
     const read = await readPrivateConnector(lea.db, lea.identity, ns, 3)
@@ -226,8 +226,77 @@ describe.skipIf(!sqlConfigured || pending)(sqlConfigured && !pending ? SUITE : `
     const lines = await fx.admin<{ op: string; target: string; args: unknown }[]>`
       select op, target, args from platform.admin_journal where org_id = ${o.org.id} and tool = 'private_connector' and target like ${`private_connector:${ns} %`} order by id`
     expect(lines).toEqual([
-      { op: "purge_version", target: `private_connector:${ns} v1,v3 purged`, args: { namespace: ns, version: 1, versions: [1, 3] } },
-      { op: "purge_version", target: `private_connector:${ns} v2,v5 purged`, args: { namespace: ns, version: 2, versions: [2, 5] } },
+      { op: "purge_version", target: `private_connector:${ns} v1,v3 purged`, args: { namespace: ns, requested: [1], versions: [1, 3] } },
+      { op: "purge_version", target: `private_connector:${ns} v2,v5 purged`, args: { namespace: ns, requested: [2], versions: [2, 5] } },
+    ])
+  })
+
+  it("should purge several versions at once, and name the unpurged versions that carry the same value at the place named", async () => {
+    const ns = "custom_meme_valeur"
+    const purge = (versions: number[], options: { place?: string; apply?: boolean } = {}) =>
+      purgeVersion(fx.admin, { slug: o.org.slug, namespace: ns, versions, place: options.place, by: samEmail, apply: options.apply ?? false }).catch((error: Error) => error.message)
+    // 1 : sans la valeur ; 2 : la valeur à une place ; 3 : la même, le libellé changé ; 4, servie : la même, libellé encore changé.
+    const carrying = (label: string, value?: string) => {
+      const definition = erpDefinition(ns)
+      definition.connector.label = label
+      if (value) Object.assign(definition.functions[0].call, { constants: { query: { format: value } } })
+      return definition
+    }
+    const value = `v_${hex(8)}`
+    await savePrivateConnector(staff.db, staff.identity, carrying("A"))
+    await savePrivateConnector(staff.db, staff.identity, carrying("B", value))
+    await savePrivateConnector(staff.db, staff.identity, carrying("C", value))
+    expect(await savePrivateConnector(staff.db, staff.identity, carrying("D", value))).toMatchObject({ kind: "saved", view: { version: 4 } })
+    const place = "functions.0.call.constants.query.format"
+    // La purge de 2 seule purgerait 2 : 3 et la servie 4 portent la même valeur, ni 1 ni une autre place.
+    const one = await purge([2], { place })
+    expect(one).toMatchObject({ state: "would", requested: [2], versions: [2], place, sharing: [3, 4], served: 4 })
+    expect(purgeLine(one as Parameters<typeof purgeLine>[0])).toContain(`même valeur à ${place}, non purgées : versions 3, 4 (servie)`)
+    expect(JSON.stringify(one)).not.toContain(value)
+    expect(await purge([2], { place: "connector.headers.X-Absent" })).toBe("la version 2 de custom_meme_valeur n'a aucune valeur à connector.headers.X-Absent")
+    expect(await purge([2, 9])).toBe("custom_meme_valeur n'a pas de version 9")
+    // 2 et 3 ensemble, en une ligne du journal ; la servie 4 reste à remplacer avant d'être purgée.
+    expect(await purge([3, 2], { place, apply: true })).toMatchObject({ state: "purged", requested: [2, 3], versions: [2, 3], sharing: [4] })
+    expect(await purge([2, 3])).toMatchObject({ state: "already" })
+    expect(await purge([2, 4], { apply: true })).toMatch(/^la version 4 de custom_meme_valeur est servie/)
+    const [line] = await fx.admin<{ target: string; args: unknown }[]>`
+      select target, args from platform.admin_journal where org_id = ${o.org.id} and tool = 'private_connector' and target like ${`private_connector:${ns} %`}`
+    expect(line).toEqual({ target: `private_connector:${ns} v2,v3 purged`, args: { namespace: ns, requested: [2, 3], versions: [2, 3] } })
+  })
+
+  it("should make a return wait for a purge that holds the connector, then read the state the purge left (db.tx in read committed)", async () => {
+    const ns = "custom_attente"
+    const second = erpDefinition(ns)
+    second.connector.label = "ERP 2"
+    await savePrivateConnector(staff.db, staff.identity, erpDefinition(ns))
+    expect(await savePrivateConnector(staff.db, staff.identity, second)).toMatchObject({ kind: "saved", view: { version: 2 } })
+    // La purge de 1 tient le verrou du connecteur (`for update`), ses écritures faites et pas encore validées : le retour
+    // à 1 part alors, lit la version 1 non purgée (une lecture n'attend pas), puis attend le verrou à son écriture.
+    let restoring: Promise<string | null> = Promise.resolve(null)
+    const holding = {
+      begin: <T>(work: (tx: typeof fx.admin) => Promise<T>) =>
+        fx.admin.begin(async (tx) => {
+          const done = await work(tx as never)
+          const [{ pid }] = await tx<{ pid: number }[]>`select pg_backend_pid() as pid`
+          restoring = codeOf(restorePrivateConnector(staff.db, staff.identity, ns, 1))
+          const deadline = Date.now() + 10_000
+          for (;;) {
+            const [{ waiting }] = await fx.admin<{ waiting: boolean }[]>`
+              select exists (select 1 from pg_catalog.pg_stat_activity where ${pid} = any (pg_catalog.pg_blocking_pids(pid))) as waiting`
+            if (waiting) break
+            if (Date.now() > deadline) throw new Error("the return never waited for the lock of the purge")
+            await new Promise((resolve) => setTimeout(resolve, 20))
+          }
+          return done
+        }),
+    }
+    expect(await purgeVersion(holding as never, { slug: o.org.slug, namespace: ns, versions: [1], by: samEmail, apply: true })).toMatchObject({ state: "purged", versions: [1] })
+    // Le verrou rendu, le retour relit sa source dans l'état validé par la purge : purgée, refusée.
+    expect(await restoring).toBe("conflict")
+    const read = await readPrivateConnector(lea.db, lea.identity, ns)
+    expect(read.versions.map((item) => [item.version, item.purgedAt !== null])).toEqual([
+      [2, false],
+      [1, true],
     ])
   })
 
@@ -238,7 +307,7 @@ describe.skipIf(!sqlConfigured || pending)(sqlConfigured && !pending ? SUITE : `
     await savePrivateConnector(staff.db, staff.identity, erpDefinition(ns))
     expect(await savePrivateConnector(staff.db, staff.identity, second)).toMatchObject({ kind: "saved", view: { version: 2 } })
     // La purge de 1 passe pendant le contrôle du retour à 1, après sa lecture.
-    resolution.during = () => purgeVersion(fx.admin, { slug: o.org.slug, namespace: ns, version: 1, by: samEmail, apply: true })
+    resolution.during = () => purgeVersion(fx.admin, { slug: o.org.slug, namespace: ns, versions: [1], by: samEmail, apply: true })
     expect(await codeOf(restorePrivateConnector(staff.db, staff.identity, ns, 1))).toBe("conflict")
     expect(resolution.during).toBeNull()
     const read = await readPrivateConnector(lea.db, lea.identity, ns)

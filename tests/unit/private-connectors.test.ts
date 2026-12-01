@@ -115,6 +115,46 @@ describe("privateConnectorProblems", () => {
     ])
   })
 
+  it("should refuse a function path or a value that the address parser reads absolute, judged by its origin, in the connector and in each call", async () => {
+    // Sans base, le parseur lit chacune de ces formes absolue : `https:` sans `//`, `\` pour `/`, une tabulation effacée.
+    const forms = ["https:/169.254.169.254", "https:\\169.254.169.254", "https:hote.exemple.test", "/\\hote.exemple.test", "\\\\hote.exemple.test", "https://hote.exemple\t.test/x", "//hote.exemple.test"]
+    const at = async (change: (definition: ReturnType<typeof erpDefinition>, form: string) => void) =>
+      Promise.all(
+        forms.map(async (form) => {
+          const definition = erpDefinition()
+          change(definition, form)
+          return codesOf(definition)
+        }),
+      )
+    // Le chemin d'une fonction : le profil refuse ce qui ne commence pas par `/` ou porte une espace ; oto refuse chaque forme.
+    const path = "functions.0.call.path"
+    expect(await at((definition, form) => (definition.functions[0].call.path = form))).toEqual([
+      [`custom_api_schema_invalid ${path}`, `private_connector_address_not_admitted ${path}`],
+      [`custom_api_schema_invalid ${path}`, `private_connector_address_not_admitted ${path}`],
+      [`custom_api_schema_invalid ${path}`, `private_connector_address_not_admitted ${path}`],
+      [`private_connector_address_not_admitted ${path}`],
+      [`custom_api_schema_invalid ${path}`, `private_connector_address_not_admitted ${path}`],
+      [`custom_api_schema_invalid ${path}`, `private_connector_address_not_admitted ${path}`],
+      [`private_connector_address_not_admitted ${path}`],
+    ])
+    // Une constante d'une fonction, un en-tête du connecteur : oto seul les refuse.
+    const constant = "functions.1.call.constants.body.next"
+    expect((await at((definition, form) => Object.assign(definition.functions[1].call, { constants: { body: { next: form } } }))).flat()).toEqual(forms.map(() => `private_connector_address_not_admitted ${constant}`))
+    expect((await at((definition, form) => Object.assign(definition.connector, { headers: { "X-Next": form } }))).flat()).toEqual(forms.map(() => "private_connector_address_not_admitted connector.headers.X-Next"))
+    // Un chemin qui ne commence pas par `/` changerait l'hôte auquel il se colle (`@`, `.`, `:port`).
+    for (const glued of ["@hote.exemple.test/x", ".hote.exemple.test/x", ":8443/x"]) {
+      const definition = erpDefinition()
+      definition.functions[0].call.path = glued
+      expect(await codesOf(definition)).toContain(`private_connector_address_not_admitted ${path}`)
+    }
+    // Un chemin sous sa base, une valeur à schéma opaque, une phrase qui cite une adresse : permis.
+    const kept = erpDefinition()
+    kept.functions[0].call.path = "/produits/a\\b"
+    Object.assign(kept.functions[0].call, { constants: { query: { sort: "name:asc", format: "json" } } })
+    Object.assign(kept.connector, { headers: { Accept: "application/json" }, description: "Documented at https://docs.exemple.test, see //docs." })
+    expect(await codesOf(kept)).toEqual([])
+  })
+
   it("should refuse a fixed value that looks like a secret, header, query or body, and keep an argument or an account field", async () => {
     const definition = erpDefinition()
     Object.assign(definition.connector, { headers: { "X-Client-Token": "abc123", Accept: "application/json", "X-Trace": "Bearer abc" } })

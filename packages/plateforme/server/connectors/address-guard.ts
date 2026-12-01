@@ -16,8 +16,11 @@ import type { Fetch } from "./http"
 /**
  * Plages jamais jointes depuis une adresse saisie : privées, bouclage, lien-local (métadonnées), réservées, site-local
  * (`fec0::/10`), et les formes IPv6 qui portent une IPv4 (compatible `::/96`, mappée `::ffff:0:0/96`, traduite SIIT
- * `::ffff:0:0:0/96`, 6to4, Teredo). Seul le préfixe NAT64 `64:ff9b::/96` se juge par l'IPv4 qu'il porte. Deux listes :
- * une liste qui porte `::ffff:0:0/96` juge toute IPv4 comme mappée (`BlockList`), donc interne.
+ * `::ffff:0:0:0/96`, 6to4, Teredo, et tout `64:ff9b::/32`). Seul le préfixe NAT64 bien connu `64:ff9b::/96` se juge
+ * par l'IPv4 qu'il porte, avant la liste : un DNS64 y traduit les IPv4 publiques. Le reste du `/32` (NAT64 local
+ * `64:ff9b:1::/48` et la part réservée) n'a aucun usage public et une passerelle peut le traduire vers n'importe quelle
+ * IPv4 : refusé entier. Deux listes : une liste qui porte `::ffff:0:0/96` juge toute IPv4 comme mappée (`BlockList`),
+ * donc interne.
  */
 const INTERNAL = new BlockList()
 const INTERNAL_V6 = new BlockList()
@@ -44,7 +47,7 @@ for (const [network, prefix] of [
   ["::1", 128],
   ["::ffff:0:0", 96],
   ["::ffff:0:0:0", 96],
-  ["64:ff9b:1::", 48],
+  ["64:ff9b::", 32],
   ["100::", 64],
   ["2001::", 32],
   ["2001:db8::", 32],
@@ -83,9 +86,9 @@ export function isPublicAddress(address: string): boolean {
   const family = isIP(address)
   if (family === 0) return false
   if (family === 4) return !INTERNAL.check(address, "ipv4")
-  if (INTERNAL_V6.check(address, "ipv6")) return false
   const v4 = nat64Ipv4(address)
-  return v4 === null || !INTERNAL.check(v4, "ipv4")
+  if (v4 !== null) return !INTERNAL.check(v4, "ipv4")
+  return !INTERNAL_V6.check(address, "ipv6")
 }
 
 type Lookup = typeof dnsLookup
@@ -171,7 +174,10 @@ export function guardedFetch(resolve: Lookup = dnsLookup): Fetch {
       const headers = Object.fromEntries(new Headers(init.headers))
       // Avant toute connexion : un corps d'une autre forme rejette l'appel sans rien ouvrir.
       const payload = sentBody(init.body)
-      const sent = request(url, { method: init.method, headers, signal: init.signal ?? undefined, lookup: guardedLookup(resolve) }, (answer) => {
+      // Sans agent (`agent: false`) : une connexion neuve à chaque appel, jamais une connexion du pool global gardée
+      // ouverte par une requête non gardée vers le même hôte, que la clé du pool (sans `lookup`) laisserait reprendre.
+      const options = { method: init.method, headers, signal: init.signal ?? undefined, lookup: guardedLookup(resolve), agent: false as const }
+      const sent = request(url, options, (answer) => {
         const status = answer.statusCode ?? 502
         const body = status === 204 || status === 304 ? null : (Readable.toWeb(answer) as ReadableStream<Uint8Array>)
         settle(new Response(body, { status, headers: headersOf(answer.headers) }))

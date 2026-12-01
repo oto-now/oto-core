@@ -57,18 +57,53 @@ const LOGO_DOMAIN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a
  */
 const ADDRESS_PLACES = new Set(["connector.base_url", "connector.auth.token_url", "connector.auth.authorize_url", "connector.auth.identity.url", "connector.logo_domain"])
 
-/** Une valeur entière en forme d'adresse absolue (`https://…`, `ftp://…`, `//…`), sans espace : pas une phrase qui en cite une. */
-const ABSOLUTE_ADDRESS = /^(?:[a-z][a-z0-9+.-]*:)?\/\/\S*$/i
+/** Une valeur en forme d'adresse à schéma et autorité (`ftp://…`, `foo://…`), que le test d'origine dit opaque. */
+const SCHEME_AUTHORITY = /^[a-z][a-z0-9+.-]*:\/\//i
 
 /**
- * Les places du bloc `connector` (son `auth` compris) dont la valeur est une adresse absolue hors des adresses
- * contrôlées : défense en profondeur, même là où le profil refuse déjà la clé.
+ * Les deux bases du test d'origine : sous une seule, une valeur au même schéma sans `//` (`https:hôte`, `https:/hôte`)
+ * se lit relative ; sous l'autre, elle mène à son hôte, comme le parseur la lit sans base.
+ */
+const LOCAL_BASES = ["https://x.invalid/", "http://x.invalid/"].map((base) => new URL(base))
+
+/** Les origines où mène une valeur lue relative à chaque base (`URL`), hors de cette base ; une valeur illisible n'en a pas. */
+function originsOutside(value: string): string[] {
+  return LOCAL_BASES.flatMap((base) => (URL.canParse(value, base) && new URL(value, base).origin !== base.origin ? [new URL(value, base).origin] : []))
+}
+
+/**
+ * Une valeur qui mène hors de l'adresse où elle se lit, comme le parseur d'adresses la lit : une tabulation ou un saut
+ * de ligne effacés, `\` pris pour `/`, un schéma sans `//`. Un chemin (`call.path`), qui se colle à `base_url`,
+ * commence par `/` et reste sous sa base, lisible (sinon `@hôte`, `.hôte` ou `:port` changeraient l'hôte collé) ; une
+ * autre valeur, sans espace (pas une phrase qui en cite une), ne mène à aucune autre origine web ni n'a la forme
+ * `schéma://`.
+ */
+function leavesItsBase(value: string, path: boolean): boolean {
+  const compact = value.replace(/[\t\n\r]/g, "").trim()
+  if (path) return !value.startsWith("/") || LOCAL_BASES.some((base) => !URL.canParse(compact, base)) || originsOutside(compact).length > 0
+  if (/\s/.test(compact)) return false
+  return SCHEME_AUTHORITY.test(compact) || originsOutside(compact).some((origin) => origin !== "null")
+}
+
+/** Le chemin d'une fonction (`functions.<i>.call.path`), qui se colle à `base_url`. */
+const FUNCTION_PATH = /^functions\.\d+\.call\.path$/
+
+/**
+ * Les places du bloc `connector` (son `auth` compris) et de l'appel de chaque fonction (`functions.<i>.call` : chemin,
+ * correspondances, constantes) dont la valeur mène hors de l'adresse où elle se lit, hors des adresses contrôlées :
+ * défense en profondeur, même là où le profil refuse déjà la clé ou la forme.
  */
 function strayAddresses(value: unknown, at: string): string[] {
-  if (typeof value === "string") return !ADDRESS_PLACES.has(at) && ABSOLUTE_ADDRESS.test(value.trim()) ? [at] : []
+  if (typeof value === "string") return !ADDRESS_PLACES.has(at) && leavesItsBase(value, FUNCTION_PATH.test(at)) ? [at] : []
   if (Array.isArray(value)) return value.flatMap((item, i) => strayAddresses(item, `${at}.${i}`))
   if (isJsonObject(value)) return Object.entries(value).flatMap(([key, item]) => strayAddresses(item, `${at}.${key}`))
   return []
+}
+
+/** Les appels des fonctions d'une définition, avec leur place (`functions.<i>.call`). */
+function functionCalls(document: Record<string, unknown>): [string, unknown][] {
+  const functions = Array.isArray(document.functions) ? document.functions : []
+  return functions.flatMap((fn, i): [string, unknown][] => (isJsonObject(fn) && fn.call !== undefined ? [[`functions.${i}.call`, fn.call]] : []))
 }
 
 /** Ce qu'une adresse fixe d'une définition refuse avant toute résolution : son code et son message, ou `null`. */
@@ -128,8 +163,9 @@ async function otoProblems(document: unknown, reserved: ReadonlySet<string>, nam
   if (typeof connector.logo_domain === "string" && !LOGO_DOMAIN.test(connector.logo_domain)) {
     out.push(problem("private_connector_logo_domain", "connector.logo_domain", "the logo domain is a bare host name in lowercase (example.com): no scheme, port, path or user"))
   }
-  for (const path of strayAddresses(connector, "connector")) {
-    out.push(problem("private_connector_address_not_admitted", path, "an absolute address is admitted only in base_url, auth.token_url, auth.authorize_url and auth.identity.url"))
+  const strays = [...strayAddresses(connector, "connector"), ...functionCalls(document).flatMap(([at, call]) => strayAddresses(call, at))]
+  for (const path of strays) {
+    out.push(problem("private_connector_address_not_admitted", path, "an absolute address is admitted only in base_url, auth.token_url, auth.authorize_url and auth.identity.url; a function path stays under base_url"))
   }
   const judged: [string, string][] = []
   for (const [path, url] of addressesOf(connector)) {

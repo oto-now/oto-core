@@ -613,7 +613,10 @@ registerConnectors([messagerie.connector], {
 - **Purge d'une version de connecteur privé** (un secret écrit par erreur dans une définition) : `pnpm exec oto-platform
   private-connector purge-version --org <slug> --namespace <custom_…> --version <n>` dit ce qui serait purgé ;
   `--yes --by <email>` remplace son document, et celui de ses copies au même contenu, par un tombeau vide et l'écrit au journal de l'équipe plateforme. La version
-  servie est refusée : en servir une autre d'abord, ou retirer le connecteur.
+  servie est refusée : en servir une autre d'abord, ou retirer le connecteur. `--version` se répète (un secret repris
+  par plusieurs versions) ; `--place <place>` (`connector.headers.X-Token`) dit aussi les versions non purgées qui
+  portent la même valeur à cette place. Une purge ne dispense pas de faire tourner le secret chez le fournisseur : il
+  reste quelques jours dans les sauvegardes de la base.
 
 - **Clé** : `PLATFORM_VAULT_KEY`, 32 octets en base64 (`openssl rand -base64 32`), dans l'environnement serveur de
   l'application, jamais en `NEXT_PUBLIC_`. Lue à l'usage seulement : sans elle, l'application démarre, et poser un
