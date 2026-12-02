@@ -19,6 +19,95 @@ Version 1.0.0 describes the whole package; each later version lists what it chan
 
 ## Unreleased
 
+## 2.3.0 — 2026-12-02
+
+### Assistants
+- A write refused to a user who reads the page first proposes the change by the exact `comment.add` call, then access; `read` says « access: read (suggest changes with comment.add) ».
+- `comment.list {path, under: true}` serves the threads of every page under a folder that the user reads, grouped by page, 50 at most with the count of the rest.
+- Threads served by `read` and `comment.list` say that a comment changes nothing until a writer applies it.
+- A new thread is followed in `context` by those who manage the page (administrators, team leads, the owner of a space, full access), no longer by the team leads alone.
+- The rules of `context` are shorter: nothing a tool's description already says; one line on a procedure's title and summary; a tool not named may exist: `find` it first.
+- `context` lists the closest procedures and contents without score nor words in common, and serves each summary as its first sentence, 160 characters at most; `read` serves it whole.
+- « Recent content » in `context` holds 10 lines (20 before); `read path journal` gives the rest.
+- « Shared with you by other teams » lists 25 entry points at most, then says how many more and to `find` them.
+- The guide (section procedures) and `write.procedure` say how to title a procedure (a verb and an object) and what its summary holds (three to five ways people ask for it).
+- `admin_connector catalogue` takes `filter` and `cursor`, and a page cut under the size cap says the total and the `next_cursor` to read the rest.
+- `admin_node transfer_owner` gives a node only to a space the caller writes in (own private space, a team, the organisation); never to another person's private space.
+- `member.add` puts a pending person in several teams; they join all of them at their first sign-in (the one-team refusal `pending_single_team` is gone).
+- `member.set_teams` replaces the teams of a pending person without replacing them: `member_id` stays; a lead changes only the teams they lead.
+- `context` serves a rule: « remember that… », « from now on… » or « my instructions » is written in `private/<handle>/contexte` with `write`, not in the assistant's memory, and said.
+- `read journal` no longer serves a conversation's request: a conversation without a served procedure says "no procedure", and its `request` field is always null.
+- A connector function that engages or destroys is named as you call it (`brevo_act.create_list`) in its result, its « file ready » text and a missing-argument refusal.
+- A table created by `table.import` keeps each CSV header as its column's label when it differs from the column name (« Montant estimé » for `montant_estime`).
+- The outline `read` serves for a long page, or on `outline`, also names the page's attached files, each with its section and how to read its text.
+
+### Hosts
+- UI: the remaining hand-made buttons of the package screens (deactivate a connector, revoke, remove, decline, filter, confirm in place, copy the version) are now the design system's pill `Button`, sized like their neighbours.
+- CLI: `comments notify` emails a new thread to those who manage the page: administrators for Tout le monde, leads of a team folder, the person of a space, anyone with full access.
+- UI: the `manage` level reads « Accès complet - Responsable », « Modifie, partage, déplace, supprime et reçoit les nouveaux commentaires. »
+- Server: `previewContext` also returns `related` (the close pages and tables, with `score` and `words`) and `words` on each candidate; the « Contexte » screen reads the scores and words there, no longer in the served text.
+- UI: the preference sentence (`preferenceSentence`) gains a last line for people with several Oto; the note against pasting it with several connectors is gone. People who pasted the former sentence replace it.
+- Schemas: `SERVED_GUESTS` loses `cutMark`, `countOne`, `countMany`, `countEnd` (the size tiers of the guest view are gone) and gains `moreStart`, `moreMiddle`, `moreEnd`; `SERVED_RELATED.score` is only in `find` lines now.
+- Server: a connector may declare `logo` (base64 PNG of 64x64 pixels, 16 KB at most), served by `GET connectors/<name>/logo` before the `logoDomain` favicon; `OrgConnector.hasLogo` tells the screen. Nothing to do.
+- Migrations: apply `20261202185231_v2_3_0.sql`, the only migration of this version, together with the package (`oto-platform migrations sync|check`); its four parts are described in this section. Its part 2 (written as `20261201100000_platform_profil_d_arrivee.sql`): a person who creates an organisation (`signup_org`, or `create_org` then `claim_org_admin`) and arrives there without a profile name takes the names of their profile in another organisation, each cut to 80 characters; joining someone else's organisation leaves the profile blank. No existing row is rewritten; the package does not depend on it.
+- Server: the identity names a person without a profile name by their account name (`members.name`) before the start of their email, as the directory does.
+- Server: reconnecting an account at its third party (consent return, hosted link) forgets its last test, as a new key does: the screen says « Non testé ». Nothing to do for a host.
+- UI: the organisation block at the top of the rail is the link to the home page (tooltip « Accueil », marked current there); the « Accueil » line is gone. « Changer d'espace » sits on its right from two reachable organisations, or when the host gives its signup address. « Rechercher » follows, outside the scrolling area.
+- UI: the company menu at the top of the rail is gone. Its screens (Organisation, Équipes & accès, Activité, Abonnement, Retours) are in the account menu, under the organisation's name and logo; « Connecteurs » leaves the foot of the rail for the « Vous » group of the same menu; the « Contexte » view is reached from the palette only. The account menu opens on the person (avatar, name, email), and « Mode sombre » is a switch under « Apparence ».
+- UI: the rail never scrolls sideways by itself any more, however the page was reached.
+- UI: `RailApplication` and `DonneesDuRail` take an optional `email`; `PiedDuRail` takes optional `email` and `entreprise`; `EntrepriseDuRail`'s `administre` is now optional and ignored.
+- UI: the design system gains `DropdownMenu`'s `head`, `MenuItem`'s `switch` and a group's `icon`, `RailAccount`'s `email`, and `RailItem`'s `org` variant; menu group headings and rail headings are small, grey and in sentence case.
+- UI: under `.oto`, Tailwind's text sizes (`text-xs` to `text-4xl`) and radii (`rounded-sm` to `rounded-xl`) now follow the design system's scales (`--fs-*`, `--r-container`) instead of Tailwind's and the host's `--radius`; outside `.oto`, nothing changes.
+- UI: the design system gains a text link (`.oto-link`, underlined at rest, in the colour of its text, behind `LIEN` and `LienDeCellule`) and an island intertitle role (`.oto-section-title`); `.oto-label` is now in `--mute`, at 4.5:1 at least in every theme.
+- UI: `EcranConnexion` (`/connect`) shows the guide in two times, add the connector (with direct links to Claude, ChatGPT and Mistral) then paste the sentence in the personal preferences, which names the connector by the same name as the Copy field, under a status line of the last connections; no tabs, no Claude Code, no requests to try. Its `prompts` prop stays accepted and is no longer read.
+- Server: `lastConnections` names each family by its assistant, like the usage statistics: `Claude` (claude.ai, Claude Desktop and Claude Code in one line), `ChatGPT`, `Mistral`; `claude.ai` and `Claude Code` are no longer returned.
+- UI: `Progress` (`label`, `value`, `max`), the design system's progress bar named by its label, is exported; the sentence of the guide is the same for every assistant.
+- UI: in the page editor, a block no longer turns into its field under the mouse; a click that leaves no text selection opens it at the clicked character, a drag selects text across blocks to copy, and blocks are selected from the margin only. On touch, a tap edits and a long press selects. Nothing to do for a host.
+- Migrations: part 4 of `20261202185231_v2_3_0.sql` (written as `20261201150000_platform_equipes_d_une_invitation.sql`) also recreates `nodes_gesture_guard`: a changed owner of a node needs the caller's write level in the space that receives it (the root, the team folder, the parent for an inherited owner; their own private space only).
+- Server: `transferOwner` and `describeTransfer` (`server/admin/nodes.ts`) refuse `forbidden` before any write when the caller does not write in the destination space, administrators included.
+- API: `GET nodes/history`, `GET nodes/history/diff` and `POST nodes/restore` (the version history of a node, and going back to a version as a new revision); served by the existing `/api/platform/[...route]` route, nothing to mount.
+- UI: `TiroirDHistorique` (`ui/noeud/historique/`), the « Historique des versions » drawer of the node screen; the design system gains `HistoryList`, `HistoryItem`, `DiffLine`, `Diff` and a non-modal `Drawer` (`modal={false}`).
+- Server: `nodeHistory`, `nodeHistoryDiff` (`server/nodes/history.ts`) and `restoreRevision` (`server/nodes/restore.ts`); read rights are decided before any read, restoring needs write access and is refused on a table.
+- Migrations: part 4 of `20261202185231_v2_3_0.sql` (written as `20261201150000_platform_equipes_d_une_invitation.sql`): the table `platform.invitation_teams` (the teams of an invitation), a trigger that copies `invitations.team_id` into it, and `accept_invitations`, which adds the person to all of them. Additive; the package without it fails on inviting and listing invitations.
+- Schemas: `inviteSchema` takes `teamIds` (several teams, none for an administrator); `teamId` is still read, and comes first.
+- Server: `inviteMember` and `listInvitations` give `teamIds` (the teams the caller sees: all for an administrator, those they lead for a lead) next to `teamId`, now the first of them.
+- UI: « Inviter quelqu'un » offers « Équipes », one box per team, and the design system gains `CheckboxGroup` and `FieldError`.
+- UI: the people table shows every team of a pending person, and its « + » adds or removes one, as for a member.
+- API: `POST` and `DELETE invitations/<id>/teams/<teamId>` add a team to a pending person or remove it, without replacing the invitation; served by the existing `/api/platform/[...route]` route, nothing to mount.
+- Server: `changeInvitationTeams` (`server/pending-members.ts`) refuses an id that is not a UUID (`invalid_arguments`) before any query, then decides each team (all for an administrator, those they lead for a lead).
+- Migrations: part 3 of `20261202185231_v2_3_0.sql` (written as `20261201120000_platform_copie_garde_les_masquages.sql`): `duplicate_subtree` is recreated under the same signature, return and grant, and copies the "no access" (`none`) rules of each copied page onto its copy, plus, where they hide that copy from the person who duplicates, one rule in their name at the level they read the original. No table, column or policy; no row rewritten; without it, what the original hides becomes readable in the copy.
+- UI: `LogoDOrganisation`, exported by `/ui`, becomes a client component, gains `tuile` (a tool's tile on the Connecteurs screen) and shows the initial when the logo fails to load; its outline becomes `ring-hair`.
+- UI: the private Context shows as « Mes instructions » in the rail, its title and its page, which carries a sentence to copy into the assistant to move the preferences it keeps there. `PiedDuRail` takes an optional `handle`: with it, « Mes instructions » opens the account menu.
+- UI: the header of a page or a procedure gains, for who writes it, an icon button showing its kind (« Page ⇄ Procédure »): one click publishes the other kind, without confirmation, then reads the page again. A write from the screen that changes only `kind` is now all or nothing: a refused `call` block leaves the page a page, with no draft kept. Nothing to change on the host's side.
+- MCP: `write`'s structured result gains `warnings` (the publication warnings: links, procedure writing advice; the first 20, with `warnings_total` beyond) when a page or a procedure is published with some; a table keeps its header warnings there as before. Added only.
+- UI: the screen of a content (`EcranDeNoeud`) is flat: no right column, no card around the text; the title once, without glyph, the meta under it (« Procédure · Modifiée il y a 3 jours par Claire · Ventes »), then the text and a foot « Sous-pages · N », « Cité dans N contenus », « Cite N contenus ».
+- UI: the header of a content holds Commentaires, Liens (with a popover), Historique des versions, « Partager » (filled, label only) and « ⋯ »; download, « Transformer en procédure / en page », « Importer un fichier… » and « Réglages du tableau… » (a dialog) moved into « ⋯ ».
+- UI: comments open in a panel beside the text from 1 024 px (a drawer below), on arrival only when a thread is unread for the person; hovering a block shows « Commenter ce bloc » and « Historique du bloc ».
+- UI: `EcranDeNoeud` takes `fils`, the promise of `listComments` for the node, started by the host page before it counts the view (`recordNodeView` in `after`), not awaited: without it, the panel reads the threads once hydrated, after the view counted, and no thread is unread.
+- Server: `listComments` is exported; each `CommentThreadView` carries `unread` (open, meant for the caller, and a comment of another after their last visit of the page: the rule of the home's « Commentaires »).
+- UI: `AnnexesDuContexte` takes `place?: "tete" | "pied"`: pass it twice, in `annexes` (default, under the meta) and with `place="pied"` in `piedDeColonne` (« Ce que reçoit votre assistant »: the gauge, then the reading order); a host that keeps `JaugeDuBudget` in `piedDeColonne` shows the gauge without the reading order.
+- UI: the design system gains `ui/ds/components/css/node-page.css` (flat page, header gestures, foot, comments panel); `OptionsDuTableau` is replaced by `ReglagesDuTableau` (`open`, `onClose`), internal to the package.
+- UI: the « Partager » panel of a content reads top to bottom « Accès par défaut », « Partager avec » (the owner team first, its members folded under « N membres », then the added people and teams) and « Publier sur le web » with its switch at the end of the line; the capital-letter headings, their icons and counts, the « Membres de l'équipe … » section and the empty-list sentence are gone; the level pills keep their colours, smaller; the panel is 440 px wide.
+- UI: `ECRAN.panneauDePartage(titre)` names the panel « Partager « <titre> » », without a dash; the header passes the content's title.
+- UI: the design system gains the `.oto-group-title` role (a small grey sentence-case heading of a group in a panel or a menu).
+- UI: an open page keeps itself up to date: `EcranDeNoeud` rereads its published revision every 30 seconds while the tab is visible and refreshes through the host's `useRafraichir`, or offers « Recharger la page » in one `Alert` line under the meta while the person is writing.
+- API: `GET /api/platform/nodes/revision?path=` renders a node's published revision alone (`{path, revision}`), a read without a journal line.
+- Server: a private connector definition is also refused on a fixed value that has the form of a secret under any name (known key prefix, JWT, long random token), in the arrays of a body, and in a path segment of its fixed addresses.
+- Server: the journal never keeps the phrase of `context` nor the words of `find` (`[masked]` in `args`, real size in `args_chars`); older lines no longer show them when read.
+- Schemas: `ConversationSummary.request` is always `null` and `UsageSummary.unmatched.items[].phrase` always empty; both stay for compatibility, the screens of the package no longer read them.
+- Server: statistics count an assistant call as a connection, a procedure served or read once per conversation, and a conversation by the code that opened it (`ctx.root`).
+- Server: pending invitations count those without an end date; under a team filter, invitations and public links are the team's; most read contents count successful reads only.
+- Migrations: part 1 of `20261202185231_v2_3_0.sql` (written as `20261130150000_platform_conversation_d_un_ctx.sql`) adds `ctx.root`, written when a code replaces another; additive, without it issuing a code fails.
+- UI: the Statistics tab of Activity puts its sentence (« Sur les 30 derniers jours ») under the title, and below 640 px its period and team settings wrap instead of overflowing.
+- UI: in « Ajouter un connecteur », the proposed name and its help count, for a tool that connects in several ways, only the chosen owner's connectors of the chosen way; an account without an access counts for none.
+- Schemas: `inferTable(rows, names, headers?)` takes the header line as an optional third argument, and sets `label` on each column whose trimmed header differs from its name and holds 1 to 100 characters; `ImportColumn` gains `label` (optional).
+- UI: a table created by importing a CSV on screen, or by converting a simple table, keeps the same labels; a type chosen in the import dialog keeps the label.
+- UI: the grid of a table screen shows its column headers in sentence case, no longer in mono capitals; the grid sets the existing opt-in `data-compacte` of `table.css`, whose sorted or hovered column header now takes the ink color, and no other table changes.
+- Server: the guarded transport of a private connector opens a connection of its own for each request (`agent: false`), never one of the shared pool; the whole `64:ff9b::/32` is refused, except the well-known NAT64 prefix `64:ff9b::/96`, still judged by the IPv4 it carries.
+- Server: a private connector definition is refused (`private_connector_address_not_admitted`) when a function path does not start with `/` or leaves its base, and when a value of the connector or of a function call leads to another web origin as the address parser reads it (`https:/…`, `https:…`, `\\…`, `/\…`, a tab inside).
+- Server: downloading a file from a given address judges addresses with the same list of internal ranges as the guard of a private connector (`64:ff9b::/32`, the translated `::ffff:0:0:0/96` and site-local `fec0::/10` forms now included); the well-known NAT64 prefix stays refused whole there.
+- CLI: `private-connector purge-version` takes `--version` several times, to purge a secret kept by several versions at once, and `--place <dotted place>`, which also names the unpurged versions, the served one included, that carry the same value at that place.
+
 ## 2.2.0 — 2026-11-30
 
 ### Assistants
