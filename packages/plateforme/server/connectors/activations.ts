@@ -124,12 +124,15 @@ function connectorView(
   }
   const definition = scope.declared(connector)?.definition
   // Le logo d'un connecteur privé n'est pas lu : seul celui d'un connecteur de l'instance a son domaine.
-  const logoDomain = declaredConnector(connector)?.definition.logoDomain
+  const instance = declaredConnector(connector)?.definition
+  const logoDomain = instance?.logoDomain
   return {
     connector,
     label: definition?.label ?? connector,
     ...(definition?.description !== undefined ? { description: definition.description } : {}),
     ...(logoDomain !== undefined ? { logoDomain } : {}),
+    // Ce que sert `connectorLogo` : l'image déclarée, sinon le favicon du domaine.
+    ...(instance?.logo !== undefined || logoDomain !== undefined ? { hasLogo: true as const } : {}),
     // Ouvert par défaut : `inactive` dit un connecteur bloqué, ou payé par l'hôte et à adopter ; `activatedAt` et `activatedBy`, une adoption.
     state: closed ? "inactive" : "active",
     activatedAt: active ? row.updated_at : null,

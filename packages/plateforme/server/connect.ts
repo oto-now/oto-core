@@ -19,7 +19,7 @@ export type ConnectAddress = {
   name: string
   /** Nom du serveur pour Claude Code : le préfixe, en ASCII (`mcp-patterns.md § 3`). */
   cliName: string
-  /** Phrase des préférences personnelles, la même pour tous les assistants : `context` chargé une fois par conversation, pour que les consignes de la personne s'appliquent aussi à une demande qui n'est pas du travail (`mcp-patterns.md § 9`) ; ses préférences vivent dans son Contexte privé, « Mes instructions » à l'écran. */
+  /** Phrase des préférences personnelles, la même pour tous les assistants : `context` chargé une fois par conversation, pour que les consignes de la personne s'appliquent aussi à une demande qui n'est pas du travail (`mcp-patterns.md § 9`) ; ses préférences vivent dans son Contexte privé, « Mes instructions » à l'écran ; une seconde ligne, pour qui a plusieurs Oto. */
   preferenceSentence: string
 }
 
@@ -40,7 +40,11 @@ export function connectAddress(identity: Identity, origin: string): ConnectAddre
     name,
     cliName: prefix,
     // Le connecteur se nomme du préfixe, celui que le guide fait copier : la phrase nomme le même.
-    preferenceSentence: `Au début de chaque conversation, appelle une fois l'outil de contexte du connecteur « ${prefix} » : il porte mes consignes. Mes préférences sont dans mes instructions Oto. Utilise ensuite ses autres outils seulement quand la demande concerne mon travail (mes pages, mes procédures, mes données).`,
+    // Seconde ligne (décision de JB, 01/12/2026) : à qui a plusieurs Oto, chacun avec sa phrase, elle ne fait charger que le bon.
+    preferenceSentence: [
+      `Au début de chaque conversation, appelle une fois l'outil de contexte du connecteur « ${prefix} » : il porte mes consignes. Mes préférences sont dans mes instructions Oto. Utilise ensuite ses autres outils seulement quand la demande concerne mon travail (mes pages, mes procédures, mes données).`,
+      "Si j'ai plusieurs Oto, charge seulement celui que la demande concerne.",
+    ].join("\n"),
   }
 }
 

@@ -90,6 +90,16 @@ describe("EcranConnexion address (AC1)", () => {
     expect(preferenceSentence).toContain(`du connecteur « ${cliName} »`)
     expect(preferenceSentence).not.toContain("Acme Énergies")
   })
+
+  // Décision de JB (01/12/2026) : la phrase sert aussi qui a plusieurs Oto, par sa dernière ligne ; plus de note contre.
+  it("should end the preference sentence with the line for several Oto, and show no note against pasting it", () => {
+    const { preferenceSentence } = connectAddress(ACME, "https://acme.example.test")
+    rendre()
+
+    expect(preferenceSentence.split("\n")).toHaveLength(2)
+    expect(preferenceSentence.split("\n")[1]).toBe("Si j'ai plusieurs Oto, charge seulement celui que la demande concerne.")
+    expect(screen.queryByText(/N'ajoutez pas/)).toBeNull()
+  })
 })
 
 describe("EcranConnexion status line (AC7)", () => {
