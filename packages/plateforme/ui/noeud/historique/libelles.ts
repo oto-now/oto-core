@@ -15,6 +15,8 @@ export function quandLaVersion(iso: string): string {
 export const HISTORIQUE = {
   titre: "Historique des versions",
   fermer: "Fermer",
+  /** Les blocs changés que l'écart ne sert pas : le compteur nomme son objet. */
+  autresBlocs: (nombre: number) => (nombre > 1 ? `et ${nombre} autres blocs` : "et 1 autre bloc"),
   portee: "Portée de l'historique",
   page: "Page",
   bloc: "Ce bloc",

@@ -105,8 +105,21 @@ describe("ModaleDHistorique", () => {
     expect(volet().getByText("Ajouté")).toBeTruthy()
     expect(volet().getByText("Claire Morel · 3 blocs modifiés")).toBeTruthy()
     // Tous les blocs servis sont montrés ; les 2 que le service n'a pas servis se comptent.
-    expect(volet().getByText("et 2 autres")).toBeTruthy()
+    expect(volet().getByText("et 2 autres blocs")).toBeTruthy()
     expect((await versionDeLAssistant()).getAttribute("aria-current")).toBe("true")
+  })
+
+  it("should show one pane at a time under 768 px: the list with no version chosen, then the touched version, and back to the list by « Versions »", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: true, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+    servir(vue())
+    rendre()
+    const ecriteParLAssistant = await versionDeLAssistant()
+    expect(screen.queryByRole("region", { name: /^Version du / })).toBeNull()
+    fireEvent.click(ecriteParLAssistant)
+    expect(await volet().findByText("Claire Morel · 3 blocs modifiés")).toBeTruthy()
+    fireEvent.click(volet().getByRole("button", { name: "Versions" }))
+    await waitFor(() => expect(screen.queryByRole("region", { name: /^Version du / })).toBeNull())
+    expect(await versionDeLAssistant()).toBeTruthy()
   })
 
   it("should say a failed read with Réessayer, then an empty history", async () => {

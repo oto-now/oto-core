@@ -27,11 +27,9 @@
 .oto-history-lead { flex: none; display: grid; place-items: center; }
 .oto-history-text { flex: 1; min-inline-size: 0; display: flex; flex-direction: column; gap: var(--space-0-5); }
 .oto-history-top { display: flex; justify-content: space-between; gap: var(--space-2); }
-/* La date, puis l'étiquette « Actuelle » de la version actuelle, sur la même ligne. */
-.oto-history-meta { display: inline-flex; align-items: center; gap: var(--space-1-5); }
+/* La date, puis l'étiquette « Actuelle » de la version actuelle, sur la même ligne. `--mute` sur `--card` (la version choisie) : 4,78:1 au plus bas des huit teintes, de nuit (5,65:1 de jour). */
+.oto-history-meta { display: inline-flex; align-items: center; gap: var(--space-1-5); flex: none; font-size: var(--fs-xs); color: var(--mute); white-space: nowrap; }
 .oto-history-title { display: inline-flex; align-items: center; gap: var(--space-1); font-weight: var(--fw-semibold); min-inline-size: 0; }
-/* `--mute` sur `--card` (la version choisie) : 4,78:1 au plus bas des huit teintes, de nuit (5,65:1 de jour). */
-.oto-history-meta { flex: none; font-size: var(--fs-xs); color: var(--mute); white-space: nowrap; }
 .oto-history-desc { font-size: var(--fs-xs); color: var(--mute); }
 
 /* L'écart : un mot en pastille d'état (`Badge`, paire vérifiée), puis le texte sur la teinte d'état à 14 % ; encre sur teinte : 8,80:1 au plus bas des huit teintes, jour et nuit. Retiré barré, ajouté sans soulignement : le mot porte le sens, jamais la couleur seule. */

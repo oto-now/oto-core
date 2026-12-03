@@ -9,7 +9,6 @@ import { messageDErreur } from "../../api/messages"
 import { Diff, DiffLine } from "../../ds/react/history-list"
 import { Alert, Button } from "../../ds/react/primitives"
 import { SkeletonText } from "../../ds/react/skeleton"
-import { ENCARTS } from "../libelles"
 import { lireLEcart } from "./api"
 import { HISTORIQUE, MOTS_DE_L_ECART } from "./libelles"
 
@@ -116,7 +115,7 @@ export function ApercuDeLEcart({ chemin, revision, bloc }: ApercuDeLEcartProps) 
       <EnTeteChange ecart={ecart} />
       <Blocs blocs={ecart.blocks} />
       {vide && <p className="oto-caption">{HISTORIQUE.aucunTexte}</p>}
-      {nonServis > 0 && <p className="oto-caption">{ENCARTS.autres(nonServis)}</p>}
+      {nonServis > 0 && <p className="oto-caption">{HISTORIQUE.autresBlocs(nonServis)}</p>}
     </>
   )
 }

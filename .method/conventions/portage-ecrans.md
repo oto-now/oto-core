@@ -12,7 +12,7 @@ exclut et ce qu'exige `ui-patterns.md`, qui l'emporte (§ 8). Source en lecture 
 
 - L'application a **une seule coque** : le rail d'oto-frontend (`src/components/coque/rail-application.tsx`
   et ses voisins : entreprise en tête, Accueil, recherche, une section par espace avec le Contexte en
-  tête puis l'arbre, et le pied avec Connecteurs pour qui administre et le menu du compte : Mes instructions, Contexte, Profil, Brancher mon Claude, ChatGPT ou Mistral, Corbeille, Déconnexion), porté dans `ui/` et monté une fois par le
+  tête puis l'arbre, et le pied avec Connecteurs pour chaque membre et le menu du compte : Mes instructions, Contexte, Profil, Brancher mon Claude, ChatGPT ou Mistral, Corbeille, Déconnexion), porté dans `ui/` et monté une fois par le
   layout de l'hôte. L'hôte ne pose **aucune navigation propre**, et aucun écran ne rend un second arbre
   dans son contenu.
 - **Tout ce que l'arbre porte est une page** : page, tableau, procédure et Contexte s'ouvrent à
@@ -215,7 +215,7 @@ exclut et ce qu'exige `ui-patterns.md`, qui l'emporte (§ 8). Source en lecture 
 
 - Ce qui relève d'Oto seul : agents, exécutions, runs, toolbox, conventions `_org` / `_project` /
   `_run_id`. Jusqu'au service connecteurs (V2) : le bloc Connecteurs de l'accueil (l'entrée Connecteurs du rail est
-  portée au pied, pour qui administre). Les menus « ⋯ » et « + » du rail, eux, se portent.
+  portée au pied, pour chaque membre). Les menus « ⋯ » et « + » du rail, eux, se portent.
 - Les commentaires d'historique d'oto-frontend (dates, numéros de ticket) : garder le pourquoi
   qui vaut encore, en une ligne. Une feuille portée garde chaque pourquoi de son original en une ligne ;
   aucun bloc de commentaire de plusieurs lignes d'oto-frontend n'y entre tel quel.
