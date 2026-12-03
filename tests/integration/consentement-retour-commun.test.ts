@@ -2,15 +2,19 @@
 // Le retour commun du consentement d'une personne (`connecteurs-et-comptes.md` § Consentement d'une personne), sur une
 // vraie base et par la vraie porte : avec `consentReturnOrigin`, une seule adresse de retour pour toutes les
 // organisations ; le retour commun, servi sans session, renvoie à l'adresse de l'organisation d'où le consentement est
-// parti, sans consommer la demande, et refuse un `state` sans demande en cours sans renvoyer nulle part ; un `state`
+// parti, sans consommer la demande, et refuse un `state` sans demande en cours sans renvoyer nulle part ; l'origine
+// retenue est celle de confiance de l'organisation, et n'est rendue que si son hôte est une de ses adresses ; un `state`
 // rejoué sur une autre organisation y est refusé ; sans l'option, l'adresse de retour de chaque organisation, et pas de
 // retour commun. Deux organisations aux mêmes personnes ; un fournisseur OAuth simulé (`fetch` remplacé, aucun réseau),
 // qui exige au code la même adresse de retour qu'à l'autorisation. Jetons et secrets tirés à l'exécution.
 import { createHash, randomBytes } from "crypto"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { handlePlateforme } from "@otomata_tech/oto_platform/api"
+import { startConnectorConsent } from "../../packages/plateforme/server/connectors/consent"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import type { Fetch } from "../../packages/plateforme/server/connectors/http"
+import { PlatformError } from "../../packages/plateforme/server/errors"
+import { resolveIdentity } from "../../packages/plateforme/server/identity"
 import { consentConnector, TEST_APPLICATION } from "../factories/described-connector"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
@@ -191,6 +195,50 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
       expect([response.status, response.headers.get("location"), response.headers.get("content-type")]).toEqual([400, null, "text/plain; charset=utf-8"])
       expect(await response.text()).toContain("unknown, already used or expired")
     }
+  })
+
+  /** Une demande posée à la main pour lea dans `a`, avec cette origine : son `state`. */
+  async function requestWith(origin: string): Promise<string> {
+    const state = randomBytes(32).toString("base64url")
+    await admin`
+      insert into platform.connector_consents (state_hash, org_id, user_id, connector, origin, expires_at)
+      values (${hashOf(state)}, ${a.org.id}, ${a.people.lea.id}, ${CONNECTOR}, ${origin}, now() + interval '10 minutes')`
+    return state
+  }
+
+  /** Le code de l'erreur de la base, ou « accepted ». */
+  const databaseCode = (work: Promise<unknown>) =>
+    work.then(
+      () => "accepted",
+      (error: { code?: string }) => error.code ?? "unknown",
+    )
+
+  it("should refuse a host with userinfo, or any retained origin other than https and a host name (hôte avec userinfo refusé)", async () => {
+    for (const origin of [`https://user@${a.host}`, `http://${a.host}`, `https://${a.host}/api`, `https://${a.host.toUpperCase()}`, `https://${a.host}?x=1`]) {
+      expect([origin, await databaseCode(requestWith(origin))]).toEqual([origin, "23514"])
+    }
+    // Le poste local seul garde `http`.
+    expect(await databaseCode(requestWith("http://localhost:3000"))).toBe("accepted")
+  })
+
+  it("should send back only to an address of the request's organisation", async () => {
+    // Une origine bien écrite, mais d'une autre organisation : le retour commun ne la rend pas.
+    const elsewhere = await commonReturn({ code: "x", state: await requestWith(originOf(b)) })
+    expect([elsewhere.status, elsewhere.headers.get("location")]).toEqual([400, null])
+    const own = await commonReturn({ code: "x", state: await requestWith(originOf(a)) })
+    expect([own.status, new URL(own.headers.get("location") ?? "").origin]).toEqual([302, originOf(a)])
+  })
+
+  it("should refuse to start a consent without the organisation's trusted origin when a common return is declared", async () => {
+    const lea = a.people.lea
+    const db = fx.as(lea)
+    const identity = await resolveIdentity(db, a.host, { userId: lea.id, email: lea.email })
+    const error = await startConnectorConsent(db, identity, { connector: CONNECTOR }, { origin: originOf(a) }).then(
+      () => null,
+      (reason: unknown) => reason,
+    )
+    expect(error instanceof PlatformError ? error.code : error).toBe("internal")
+    expect(provider.exchanged).toEqual([])
   })
 
   it("should keep each organisation's own return address without the option, and serve no common return then", async () => {

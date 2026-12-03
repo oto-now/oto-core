@@ -26,8 +26,8 @@ export const connectorConsentRoutes: ResourceRoutes = {
   POST: {
     params: 0,
     target: ({ body }) => (typeof body === "object" && body !== null && "connector" in body && typeof body.connector === "string" ? clip(body.connector, MAX_TARGET_CHARS) : null),
-    async handle({ db, identity, body, origin }) {
-      const { url } = await startConnectorConsent(db, identity, body, { origin })
+    async handle({ db, identity, body, origin, linkOrigin }) {
+      const { url } = await startConnectorConsent(db, identity, body, { origin, linkOrigin })
       const connector = (body as { connector: string }).connector
       return { status: 200, data: { url }, journal: { target: connector } }
     },
