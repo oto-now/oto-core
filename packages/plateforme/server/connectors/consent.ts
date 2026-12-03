@@ -120,8 +120,7 @@ async function consentAccessOf(db: PlatformDb, identity: Identity, name: string,
  * `identityLinkOrigin`, l'hôte qui a résolu l'identité), où le retour commun renvoie ; sans elle, aucune, ce que le retour
  * commun refuse : avec une origine de retour commune déclarée, son absence est une erreur de l'appelant, dite et
  * journalisée. `returnTo` : l'écran où revenir (`null` : l'écran Connecteurs).
- * Les demandes échues de l'organisation sont purgées au passage. Lu par `startConnectorConsent` et par le lien d'un refus
- * de l'API d'un hôte (`host-api/consent.ts`).
+ * Les demandes échues de l'organisation sont purgées au passage. Lu par `startConnectorConsent` seul.
  */
 export async function beginConsent(
   db: PlatformDb,
