@@ -127,6 +127,9 @@
   background: var(--rail-bg);
   border-color: var(--rail-bd);
   color: var(--rail-fg);
+  /* Le pouce des barres teinté du texte du rail (`oto.css`), sombre de jour comme de nuit : celui de `--ink` s'y perdait (décidé par JB le 03/12/2026). */
+  --scroll-thumb: var(--rail-scroll-thumb);
+  --scroll-thumb-hover: var(--rail-scroll-thumb-hover);
   padding: var(--space-3) var(--space-2-5);
   gap: var(--space-0-5);
   overflow: visible;    /* les infobulles du mode réduit doivent sortir */

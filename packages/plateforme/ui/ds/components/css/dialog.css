@@ -131,8 +131,9 @@
   margin-block: var(--inset);
   border-radius: var(--r-sheet);
 }
-.oto-drawer[data-side="right"] { margin-inline: auto var(--inset); animation: oto-slide-r var(--dur-slow) var(--ease-out) both; }
-.oto-drawer[data-side="left"]  { margin-inline: var(--inset) auto; animation: oto-slide-l var(--dur-slow) var(--ease-out) both; }
+/* `backwards`, aux trois côtés, comme `.oto-dialog` : un panneau resté bloc conteneur posait la liste d'un `Select` hors de lui, et la ligne surlignée, amenée à l'écran, faisait défiler tout le panneau. */
+.oto-drawer[data-side="right"] { margin-inline: auto var(--inset); animation: oto-slide-r var(--dur-slow) var(--ease-out) backwards; }
+.oto-drawer[data-side="left"]  { margin-inline: var(--inset) auto; animation: oto-slide-l var(--dur-slow) var(--ease-out) backwards; }
 
 /* latéral non modal (`modal={false}`) : hors de la couche du dessus, il se pose lui-même contre le bord, au-dessus de la page et sous les menus (60) ; la page reste active à côté. */
 .oto-drawer[data-modal="false"] {
@@ -149,7 +150,7 @@
   margin: auto var(--inset) var(--inset);
   max-block-size: calc(100dvh - var(--space-16));
   border-radius: var(--r-sheet);
-  animation: oto-slide-b var(--dur-slow) var(--ease-out) both;
+  animation: oto-slide-b var(--dur-slow) var(--ease-out) backwards;
 }
 
 /* ── ancrages : un tiroir bas s'ouvre à trois hauteurs prévisibles, jamais à une taille traînée à la main. */

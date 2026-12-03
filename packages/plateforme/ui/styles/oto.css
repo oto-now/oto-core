@@ -80,6 +80,9 @@
   --overlay:           color-mix(in srgb, #0d0c0a 44%, transparent);
   --scroll-thumb:      color-mix(in srgb, var(--ink) 20%, transparent);
   --scroll-thumb-hover:color-mix(in srgb, var(--ink) 34%, transparent);
+  /* Le pouce dans le rail, sombre de jour comme de nuit : teinté de son texte, celui de l'encre s'y perdait. */
+  --rail-scroll-thumb:       color-mix(in srgb, var(--rail-fg) 24%, transparent);
+  --rail-scroll-thumb-hover: color-mix(in srgb, var(--rail-fg) 40%, transparent);
   --ring-solid:        color-mix(in srgb, var(--primary) 22%, var(--island));
   --skeleton:          var(--card);
   --skeleton-sheen:    color-mix(in srgb, var(--ink) 6%, transparent);
