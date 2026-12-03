@@ -1,5 +1,5 @@
-// Les appels du tiroir « Historique des versions » à l'API du paquet (`api/node-history.ts`) : la liste des versions
-// (de la page ou d'un bloc, par pages), l'écart d'une version, et le retour à une version. Sans ce module, le tiroir
+// Les appels de la modale « Historique des versions » à l'API du paquet (`api/node-history.ts`) : la liste des versions
+// (de la page ou d'un bloc, par pages), l'écart d'une version, et le retour à une version. Sans ce module, la modale
 // écrirait ses adresses et la forme de leurs réponses.
 import type { NodeHistoryDiffView, NodeHistoryView, RestoreRevisionResult } from "../../../schemas/node-history"
 import { appelerPlateforme } from "../../api/client"

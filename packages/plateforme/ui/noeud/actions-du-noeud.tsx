@@ -1,11 +1,11 @@
 "use client"
 
-// La droite de la rangée d'en-tête d'un contenu (refonte #218, maquette validée, décision de JB du 27/11 sur l'historique) :
-// Commentaires, Liens, Historique des versions, puis « Partager » et « ⋯ » (« Plus d'actions »). Le menu « ⋯ » porte,
+// La droite de la rangée d'en-tête d'un contenu (refonte #218, maquette validée, décisions de JB du 27/11 sur l'historique
+// et du 03/12 sur l'ordre) : Historique des versions, Commentaires, Liens, puis « Partager » et « ⋯ » (« Plus d'actions »). Le menu « ⋯ » porte,
 // chacun seulement si son droit l'offre : « Télécharger en .md » ou « en .csv » (un contenu publié), « Transformer en
 // procédure » ou « en page » (qui écrit une page ou une procédure, depuis PR #176), et pour qui écrit un tableau
 // « Importer un fichier… » et « Réglages du tableau… », qui ouvrent leur dialogue. Un menu vide n'est pas rendu. L'issue
-// d'un geste se dit sous la rangée (`order-last`, pleine largeur). Sous 640 px, « Liens » et « Historique des versions »
+// d'un geste se dit sous la rangée (`order-last`, pleine largeur). Sous 640 px, « Historique des versions » et « Liens »
 // passent de la rangée en tête du menu (maquette « Mobile »), pour que la rangée tienne sur une ligne. Reçoit les liens
 // et le partage déjà rendus par le serveur. Sans lui, les gestes rares d'un contenu resteraient en boutons visibles, au même poids que « Partager ».
 import { cloneElement, createContext, isValidElement, useContext, useMemo, useRef, useState, type ComponentProps, type ReactElement, type ReactNode, type Ref } from "react"
@@ -75,9 +75,9 @@ function useTelechargement(chemin: string, format: "md" | "csv" | null) {
 }
 
 type EntreesDuMenu = {
-  /** Sous 640 px seulement, Liens et Historique, passés de la rangée dans le menu (maquette « Mobile »). */
-  liens: (() => void) | null
+  /** Sous 640 px seulement, Historique et Liens, passés de la rangée dans le menu (maquette « Mobile »). */
   historique: (() => void) | null
+  liens: (() => void) | null
   telecharger: MenuItem | null
   transformer: MenuItem | null
   importer: (() => void) | null
@@ -86,10 +86,10 @@ type EntreesDuMenu = {
 
 /** Les entrées du menu, dans l'ordre de la maquette, seulement celles que le droit offre. */
 function entreesDuMenu(entrees: EntreesDuMenu): MenuItem[] {
-  const { liens, historique, telecharger, transformer, importer, regler } = entrees
+  const { historique, liens, telecharger, transformer, importer, regler } = entrees
   return [
-    ...(liens ? [{ label: ACTIONS.liens, icon: glyphe(LinkSimple), onSelect: liens }] : []),
     ...(historique ? [{ label: ACTIONS.historique, icon: glyphe(ClockCounterClockwise), onSelect: historique }] : []),
+    ...(liens ? [{ label: ACTIONS.liens, icon: glyphe(LinkSimple), onSelect: liens }] : []),
     ...(telecharger ? [telecharger] : []),
     ...(transformer ? [{ ...transformer, icon: glyphe(ArrowsLeftRight) }] : []),
     ...(importer ? [{ label: IMPORT.entree, icon: glyphe(UploadSimple), onSelect: importer }] : []),
@@ -159,8 +159,8 @@ function Rangee({ chemin, telechargement, tableau, liens, partage, transformer, 
   const rafraichir = useRafraichir()
   const etroites = useEntreesEtroites(telechargement)
   const items = entreesDuMenu({
-    liens: etroites.liens,
     historique: etroites.historique,
+    liens: etroites.liens,
     telecharger,
     transformer,
     importer: tableau ? () => setDialogue("import") : null,
@@ -168,9 +168,9 @@ function Rangee({ chemin, telechargement, tableau, liens, partage, transformer, 
   })
   return (
     <>
+      {telechargement !== null && <BoutonDHistorique />}
       <BoutonDesCommentaires />
       <ContexteDesLiens.Provider value={etroites.contexte}>{liens}</ContexteDesLiens.Provider>
-      {telechargement !== null && <BoutonDHistorique />}
       {partage}
       {items.length > 0 && (
         <DropdownMenu

@@ -83,7 +83,7 @@ Oto faisait de la procédure un objet à part (slots liés par projet, équipeme
 ## Écart avec le code
 
 - L'écran n'édite qu'en texte un bloc `call` déjà écrit (HN-M59-1) ; l'éditeur d'appels complet attend les connecteurs réels (V2).
-- Les avertissements de `procedureAdvice` n'ont pas de code stable : l'écran les montre en anglais, tels que le service les sert (`data.warnings` de `write`), après un passage en procédure.
+- Les avertissements de `procedureAdvice` n'ont pas de code stable : l'écran ne les montre pas après un passage en procédure (`data.warnings` de `write`, servis en anglais), et le succès du passage ne s'annonce qu'aux lecteurs d'écran, la méta « Procédure · … » le disant déjà.
 
 ## Questions ouvertes
 

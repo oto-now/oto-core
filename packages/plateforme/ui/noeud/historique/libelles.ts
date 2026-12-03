@@ -1,5 +1,5 @@
-// Les textes du tiroir « Historique des versions » (maquette validée de la refonte) et la ligne de résumé d'une version,
-// tirée de ce que le service compte (`HistorySummary`). Sans module directive : lu par le tiroir et par ses tests.
+// Les textes de la modale « Historique des versions » (maquette validée de la refonte) et la ligne de résumé d'une version,
+// tirée de ce que le service compte (`HistorySummary`). Sans module directive : lu par la modale et par ses tests.
 import type { NodeKind } from "../../../schemas"
 import type { HistoryEntry, HistorySummary } from "../../../schemas/node-history"
 
@@ -15,6 +15,8 @@ export function quandLaVersion(iso: string): string {
 export const HISTORIQUE = {
   titre: "Historique des versions",
   fermer: "Fermer",
+  /** Les blocs changés que l'écart ne sert pas : le compteur nomme son objet. */
+  autresBlocs: (nombre: number) => (nombre > 1 ? `et ${nombre} autres blocs` : "et 1 autre bloc"),
   portee: "Portée de l'historique",
   page: "Page",
   bloc: "Ce bloc",
@@ -30,7 +32,6 @@ export const HISTORIQUE = {
   ancienMembre: "Ancien membre",
   lignesDuTableau: "L'historique des lignes viendra plus tard.",
   debutDeLaPage: "Début de la page",
-  autresBlocs: (n: number) => (n === 1 ? "Voir l'autre bloc" : `Voir les ${n} autres blocs`),
   aucunTexte: "Le texte n'a pas changé.",
   version: (quand: string) => `Version du ${quand}`,
   revenir: "Revenir à cette version",
@@ -38,7 +39,10 @@ export const HISTORIQUE = {
   confirmer: "Revenir",
   revenu: (quand: string) => `La version du ${quand} est publiée de nouveau.`,
   lectureSeule: "Seuls ceux qui écrivent ce contenu peuvent revenir à une version.",
-  courante: "C'est la version actuelle.",
+  /** L'étiquette de la version actuelle dans la liste, et la fin du titre de son volet. */
+  actuelle: "Actuelle",
+  /** Sous 768 px, le retour du volet d'une version à la liste. */
+  versions: "Versions",
 } as const
 
 /** Les mots de l'écart, ceux de la maquette. */

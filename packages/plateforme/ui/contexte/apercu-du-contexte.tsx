@@ -20,6 +20,8 @@
 // que son Claude reçoit », mesuré par couche, dans l'ordre d'injection ; retiré : la notice, la toolbox, les
 // déroulés. Refonte #216 : une liste simple, celle du pied (`.oto-node-foot-list`), ni note encadrée (`NotePanel`) ni
 // carte par couche (`LayerLink`) ; la couche ouverte se marque par « (ce contexte) » en demi-gras et `aria-current`.
+// Retours de JB du 03/12/2026 : une liste ordonnée, chaque couche précédée de son rang (sans trou, « Règles Oto » ôté),
+// sur trois colonnes remplies l'une après l'autre dès 768 px ; chaque nom sur une ligne, entier au survol.
 import type { Resultat } from "../api/resultat"
 import type { LienDeLHote } from "../arbre/navigateur-d-arbre"
 import { LIEN } from "../components/classes"
@@ -63,29 +65,36 @@ type ApercuDuContexteProps = {
 type CouchesProps = Pick<ApercuDuContexteProps, "cheminCourant" | "equipes" | "hrefDuContexteServi" | "Lien"> & { apercu: DonneesDeLApercu }
 
 /**
- * Les couches servies, dans l'ordre, chacune un lien vers sa partie ; le Contexte ouvert marqué. Sans taille ni état
- * (E05-S13, AC-13) ; « Ordre de lecture » reste le nom accessible de la liste. Sans « Règles Oto » (E11-S10, AC-g2) :
- * chaque autre ligne garde l'ancre de son rang d'origine.
+ * Les couches servies, dans l'ordre, chacune son rang puis un lien vers sa partie ; le Contexte ouvert marqué. Sans
+ * taille ni état (E05-S13, AC-13) ; « Ordre de lecture » reste le nom accessible de la liste. Sans « Règles Oto »
+ * (E11-S10, AC-g2) : les rangs se suivent sans trou, chaque ligne garde l'ancre de son rang d'origine.
  */
 function Couches({ apercu, cheminCourant, equipes, hrefDuContexteServi, Lien }: CouchesProps) {
+  // Un bloc servi n'a pas d'identité propre : son rang dans l'ordre servi, que rien ne réordonne.
+  const lues = apercu.blocks.map((bloc, rang) => ({ bloc, rang })).filter(({ bloc }) => bloc.name !== "code")
   return (
-    <ul className="oto-node-foot-list" aria-label={APERCU_DU_CONTEXTE.legende}>
-      {apercu.blocks.map((bloc, rang) => {
-        if (bloc.name === "code") return null
+    <ol className="oto-node-foot-list oto-reading-order" aria-label={APERCU_DU_CONTEXTE.legende}>
+      {lues.map(({ bloc, rang }, place) => {
         // Par le nom, le chemin du Contexte même quand il n'est pas servi (brouillon, vide : E05-S12, AC-8).
         const ici = bloc.name === cheminCourant
-        // Un bloc servi n'a pas d'identité propre : son rang dans l'ordre servi, que rien ne réordonne.
+        const nom = nomDuBloc(bloc, equipes)
         return (
           <li key={rang} className="oto-node-foot-item">
+            {/* Le rang se lit à l'œil ; la liste ordonnée le dit déjà au lecteur d'écran. */}
+            <span className="oto-reading-rank" aria-hidden="true">
+              {place + 1}
+            </span>
             <Lien href={`${hrefDuContexteServi}#${ancreDeLaPartie(bloc, rang)}`} className={LIEN} aria-current={ici ? "page" : undefined}>
-              {nomDuBloc(bloc, equipes)}
-              {/* Le Contexte ouvert se marque par ces seuls mots, en demi-gras : ni fond ni bordure. */}
+              <span className="oto-node-foot-name" title={ici ? `${nom} ${APERCU_DU_CONTEXTE.ceContexte}` : nom}>
+                {nom}
+              </span>
+              {/* Le Contexte ouvert se marque par ces seuls mots, en demi-gras : ni fond ni bordure ; hors du nom, qui se coupe, pour rester lus. */}
               {ici && <span className="oto-node-foot-here"> {APERCU_DU_CONTEXTE.ceContexte}</span>}
             </Lien>
           </li>
         )
       })}
-    </ul>
+    </ol>
   )
 }
 

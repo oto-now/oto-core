@@ -201,9 +201,9 @@ afterEach(() => {
 })
 
 describe("RailApplication zones (AC-a3)", () => {
-  // #221 (D5, D6) : le bloc de l'organisation mène à l'accueil, qui n'a plus de ligne ; « Rechercher » le suit ; le pied ne
-  // porte que la personne, « Connecteurs » est au menu du compte.
-  it("should lay out the organisation leading home, Rechercher, one section per space opened by its Contexte, then the account alone at the foot, without Accueil, Connecteurs, Agents, Procédures, the colour nor the bin as lines", () => {
+  // #221 (D5, D6) : le bloc de l'organisation mène à l'accueil, qui n'a plus de ligne ; « Rechercher » le suit. Le pied porte
+  // « Connecteurs » au-dessus de la personne (revenu le 03/12/2026, décidé par JB).
+  it("should lay out the organisation leading home, Rechercher, one section per space opened by its Contexte, then Connecteurs and the account at the foot, without Accueil, Agents, Procédures, the colour nor the bin as lines", () => {
     const rail = monter({}, "/")
 
     const accueil = within(rail).getByRole("link", { name: "Démo" })
@@ -217,6 +217,7 @@ describe("RailApplication zones (AC-a3)", () => {
       within(rail).getByRole("link", { name: "Contexte · Ventes" }),
       within(rail).getByRole("button", { name: "Replier Privé" }),
       within(rail).getByRole("link", { name: "Mes instructions" }),
+      within(rail).getByRole("link", { name: "Connecteurs" }),
       within(rail).getByRole("button", { name: "Compte : Claire Morel. Ouvrir le menu" }),
     ]
     for (const [rang, element] of ordre.slice(0, -1).entries()) {
@@ -230,7 +231,8 @@ describe("RailApplication zones (AC-a3)", () => {
     expect(accueil).toHaveAttribute("aria-describedby", screen.getByRole("tooltip").id)
     // Chaque liste de l'arbre porte le nom de sa section, comme le navigateur d'arbre remplacé.
     expect(within(rail).getByRole("list", { name: "Ventes" })).toContainElement(within(rail).getByRole("link", { name: "Qualifier un prospect" }))
-    expect(within(rail).queryByRole("link", { name: /^(Accueil|Connecteurs|Agents|Procédures|Corbeille)$/ })).toBeNull()
+    expect(within(rail).getByRole("link", { name: "Connecteurs" })).toHaveAttribute("href", "/admin/connectors")
+    expect(within(rail).queryByRole("link", { name: /^(Accueil|Agents|Procédures|Corbeille)$/ })).toBeNull()
     expect(within(rail).queryByRole("button", { name: /^(Agents|Couleur du thème|Entreprise : .*)$/ })).toBeNull()
     cleanup()
 
@@ -273,14 +275,16 @@ describe("RailApplication zones (AC-a3)", () => {
 })
 
 describe("RailApplication menus (AC-a4)", () => {
-  /** Le menu du compte ouvert : ses titres de groupe (entre crochets, sans l'initiale du logo qui les précède) et ses lignes, dans l'ordre. */
+  /** Le menu du compte ouvert : ses filets (« ── »), ses titres de groupe (entre crochets, sans l'initiale du logo qui les précède) et ses lignes, dans l'ordre. */
   function lignesDuCompte(rail: HTMLElement) {
     fireEvent.click(within(rail).getByRole("button", { name: "Compte : Claire Morel. Ouvrir le menu" }))
-    return [...screen.getByRole("menu").querySelectorAll(".oto-menu-group-label, [role^='menuitem']")].map((ligne) => (ligne.matches(".oto-menu-group-label") ? `[${ligne.lastChild?.textContent}]` : ligne.textContent))
+    return [...screen.getByRole("menu").querySelectorAll("[role='separator'], .oto-menu-group-label, [role^='menuitem']")].map((ligne) =>
+      ligne.matches("[role='separator']") ? "──" : ligne.matches(".oto-menu-group-label") ? `[${ligne.lastChild?.textContent}]` : ligne.textContent,
+    )
   }
 
-  // #221 (D5) : le menu de l'entreprise est descendu au menu du compte, sous le nom de l'organisation ; « Connecteurs » est
-  // dans « Vous », pour chacun, qui y voit ses comptes personnels ; la vue « Contexte » n'y est plus, même servie (la palette
+  // #221 (D5) : le menu de l'entreprise est descendu au menu du compte, sous le nom de l'organisation ; « Connecteurs » n'y
+  // est plus (une ligne du pied) ; la vue « Contexte » n'y est plus, même servie (la palette
   // la garde). Ni Marque, ni Drapeaux, ni Accès plateforme, même quand l'hôte en sert l'adresse ; Retours pour qui administre
   // quand l'hôte en sert l'adresse ; ni « Journal » ni « Statistiques » à part, même servis.
   it.each([
@@ -293,11 +297,13 @@ describe("RailApplication menus (AC-a4)", () => {
       "[Vous]",
       "Mes instructions",
       "Profil",
-      "Connecteurs",
       "Brancher mon Claude, ChatGPT ou Mistral",
       "Corbeille",
+      // Un filet avant chaque groupe sauf le premier (décision de JB du 03/12/2026).
+      "──",
       "[Démo]",
       ...organisation,
+      "──",
       "Déconnexion",
     ])
     const tete = screen.getByRole("menu").querySelector(".oto-menu-head")
@@ -310,7 +316,7 @@ describe("RailApplication menus (AC-a4)", () => {
     }
     choisir("Mes instructions")
     expect(hote.naviguer).toHaveBeenLastCalledWith(`${ADRESSES.pages}private/claire/contexte`)
-    for (const [nom, adresse] of [["Profil", "/profile"], ["Connecteurs", "/admin/connectors"], ["Corbeille", "/trash"], ["Équipes & accès", "/teams"], ["Activité", "/journal"]] as const) {
+    for (const [nom, adresse] of [["Profil", "/profile"], ["Corbeille", "/trash"], ["Équipes & accès", "/teams"], ["Activité", "/journal"]] as const) {
       choisir(nom)
       expect(hote.naviguer).toHaveBeenLastCalledWith(adresse)
     }
