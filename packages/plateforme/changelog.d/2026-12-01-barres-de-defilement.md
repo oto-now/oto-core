@@ -1,2 +1,2 @@
 ### Hosts
-- UI: in Chrome and Edge, the scrollbars of the package's screens are the design system's thin ones everywhere, the rail included; the standard `scrollbar-width` and `scrollbar-color` now only apply where `::-webkit-scrollbar` does not exist (Firefox), on every element.
+- UI: in Chrome and Edge, the scrollbars of the package's screens are the design system's thin ones everywhere, the rail included; the standard `scrollbar-width` and `scrollbar-color` now only apply where `::-webkit-scrollbar` does not exist (Firefox), on every element. In the rail, the thumb takes the rail's text colour (`--scroll-thumb` set on `.oto-rail`), visible on its dark background by day and by night.
