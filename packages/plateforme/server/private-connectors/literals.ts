@@ -37,16 +37,24 @@ const TOKEN_SEPARATOR = /[^A-Za-z0-9+/=_-]+/
  */
 const ENTROPY_MIN_LENGTH = 32
 
-/** L'entropie, en bits par caractère, d'un jeton aléatoire hexadécimal de 32 caractères : 3,06 au plus bas (mesuré sur 2 000 tirages). */
+/**
+ * L'entropie minimale, en bits par caractère, d'un jeton hexadécimal jugé aléatoire : les 2 000 jetons hexadécimaux
+ * aléatoires de 32 caractères du test « should refuse random tokens of 32 characters » (`private-connectors.test.ts`)
+ * sont tous refusés.
+ */
 const HEX_MIN_ENTROPY = 3
 
-/** L'entropie d'un jeton aléatoire base62 ou base64 de 32 caractères : 3,93 au plus bas (mesuré sur 2 000 tirages). */
+/**
+ * L'entropie minimale d'un jeton base62 ou base64 jugé aléatoire : dans le même test, les 1 109 jetons base62 qui ont
+ * les trois classes sans suite de quatre minuscules, jugés sur leur seule entropie, sont tous refusés.
+ */
 const MIXED_MIN_ENTROPY = 3.9
 
 /**
  * La part d'un jeton faite de mots (quatre minuscules ou plus d'affilée) au-delà de laquelle il est un identifiant
- * composé (`CustomerAccountNumber12345Europe` : 0,72), même d'entropie élevée ; un jeton aléatoire base62 de 32
- * caractères y reste sous 0,34 dans 99 tirages sur 100.
+ * composé, même d'entropie élevée (`CustomerAccountNumber12345Europe` : 23 caractères sur 32, 0,72). Elle laisse passer
+ * des jetons aléatoires : dans le même test, 1 982 jetons base62 sur 2 000 sont refusés, les 18 autres écartés par cette
+ * part ou par une classe de caractères manquante.
  */
 const MAX_WORD_SHARE = 0.4
 
@@ -119,7 +127,10 @@ export function secretInPath(address: string): boolean {
  */
 function secretPlaces(table: unknown, at: string, deep: boolean): string[] {
   if (!isJsonObject(table)) return []
-  return Object.entries(table).flatMap(([name, value]) => (deep ? deepPlaces(name, value, `${at}.${name}`) : looksSecret(name, value) ? [`${at}.${name}`] : []))
+  return Object.entries(table).flatMap(([name, value]) => {
+    if (deep) return deepPlaces(name, value, `${at}.${name}`)
+    return looksSecret(name, value) ? [`${at}.${name}`] : []
+  })
 }
 
 /** Les places d'un littéral secret dans une valeur du corps, sous le nom qui la porte. */
