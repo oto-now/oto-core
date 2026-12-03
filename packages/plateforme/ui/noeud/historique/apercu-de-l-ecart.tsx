@@ -1,8 +1,8 @@
 "use client"
 
-// L'aperçu de ce qu'une version a changé, sous la version choisie du tiroir : le premier bloc changé (sa section, puis
-// « Supprimé » et « Ajouté »), « Voir les N autres blocs » pour le reste, et les changements de l'en-tête. Lu à la
-// demande (`GET nodes/history/diff`) ; chargement, échec avec « Réessayer », et rien à montrer, chacun dit.
+// Ce qu'une version a changé, dans le volet de la version choisie : les changements de l'en-tête, puis chaque bloc
+// changé (sa section, puis « Supprimé » et « Ajouté ») ; au-delà des blocs servis, leur nombre. Lu à la demande
+// (`GET nodes/history/diff`) ; chargement, échec avec « Réessayer », et rien à montrer, chacun dit.
 import { useCallback, useEffect, useState } from "react"
 import type { HistoryBlockChange, NodeHistoryDiffView } from "../../../schemas/node-history"
 import { messageDErreur } from "../../api/messages"
@@ -83,10 +83,10 @@ function EnTeteChange({ ecart }: { ecart: NodeHistoryDiffView }) {
   )
 }
 
-function Blocs({ blocs, tous }: { blocs: readonly HistoryBlockChange[]; tous: boolean }) {
+function Blocs({ blocs }: { blocs: readonly HistoryBlockChange[] }) {
   return (
     <>
-      {(tous ? blocs : blocs.slice(0, 1)).map((change) => (
+      {blocs.map((change) => (
         <BlocChange key={change.id} change={change} />
       ))}
     </>
@@ -97,8 +97,7 @@ type ApercuDeLEcartProps = { chemin: string; revision: number; bloc?: string }
 
 export function ApercuDeLEcart({ chemin, revision, bloc }: ApercuDeLEcartProps) {
   const { lecture, relire } = useEcart(chemin, revision, bloc)
-  const [tous, setTous] = useState(false)
-  if (lecture.etat === "chargement") return <SkeletonText lines={2} />
+  if (lecture.etat === "chargement") return <SkeletonText lines={4} />
 
   if (lecture.etat === "echec") {
     return (
@@ -108,18 +107,15 @@ export function ApercuDeLEcart({ chemin, revision, bloc }: ApercuDeLEcartProps) 
     )
   }
   const { ecart } = lecture
-  const autres = ecart.total - 1
+  // Le service sert au plus `HISTORY_DIFF_BLOCKS_MAX` blocs : les autres se comptent, sans se taire.
+  const nonServis = ecart.total - ecart.blocks.length
   const vide = ecart.blocks.length === 0 && Object.keys(ecart.header).length === 0 && !ecart.schema
   return (
     <>
       <EnTeteChange ecart={ecart} />
-      <Blocs blocs={ecart.blocks} tous={tous} />
+      <Blocs blocs={ecart.blocks} />
       {vide && <p className="oto-caption">{HISTORIQUE.aucunTexte}</p>}
-      {!tous && autres > 0 && (
-        <Button variant="link" size="sm" className="self-start" onClick={() => setTous(true)}>
-          {HISTORIQUE.autresBlocs(autres)}
-        </Button>
-      )}
+      {nonServis > 0 && <p className="oto-caption">{HISTORIQUE.autresBlocs(nonServis)}</p>}
     </>
   )
 }

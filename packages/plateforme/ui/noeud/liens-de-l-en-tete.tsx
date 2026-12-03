@@ -1,6 +1,7 @@
 // Le bouton « Liens » de l'en-tête d'un contenu (refonte #218, D1) : le glyphe et le total des liens ; il ouvre un popover
 // « Cité dans N contenus » puis « Cite N contenus », chaque ligne un lien précédé du glyphe de son genre, son espace en
-// fin de ligne. Les liens arrivent après la page, sous leur `<Suspense>` : en attendant, le bouton est là sans total ni
+// fin de ligne ; un contenu déplacé, un lien ordinaire vers sa nouvelle place ; un contenu introuvable, son chemin et
+// « Introuvable » dessous. Les liens arrivent après la page, sous leur `<Suspense>` : en attendant, le bouton est là sans total ni
 // geste ; sans lien, ou leur lecture en échec (le pied la dit), il n'est pas rendu. Server Component : le popover
 // (client) reçoit ses lignes déjà rendues. Les mêmes liens se lisent aussi au pied (`pied-du-noeud.tsx`), décision D1.
 import { Suspense, use } from "react"
@@ -48,10 +49,14 @@ function Groupe({ titre, lignes, espace, Lien }: GroupeProps) {
       <h3 className="oto-group-title">{titre}</h3>
       <ul className="oto-node-links-list">
         {lignes.map((ligne) => (
-          <li key={ligne.chemin} className="oto-node-foot-item">
+          <li key={ligne.chemin} className="oto-node-foot-item" data-note={ligne.note ? "" : undefined}>
             <GlypheDeNature nature={ligne.nature} />
             {ligne.href === null ? (
-              <span className="oto-node-foot-name">{ligne.nom}</span>
+              // Un contenu introuvable : son chemin, la note dessous, comme au pied.
+              <span className="oto-node-foot-text">
+                <span className="oto-node-foot-name">{ligne.nom}</span>
+                {ligne.note && <span className="oto-caption">{ligne.note}</span>}
+              </span>
             ) : (
               <Lien href={ligne.href} className="oto-node-links-link">
                 <span className="oto-node-foot-name">{ligne.nom}</span>

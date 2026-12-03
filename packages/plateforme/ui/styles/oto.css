@@ -44,16 +44,17 @@
 .oto {
   --primary:#f0b41e; --primary-on:#141210; --primary-text:#8c6912;
   --primary-dk:#f0b41e; --on-primary-dk:#141210; --primary-text-dk:#f0b41e;
-  --base:#fefcf5; --desk-l:#edeae3; --card-l:#f8efda;
+  --base:#fefcf5; --card-l:#f8efda;
   --island-bd-l:#e0ddd4; --hair-l:#efede5;
   --base-dk:#302612; --desk-dk:#141007; --card-dk:#382f1b; --island-bd-dk:#433a27;
   --rail-tint:#1f1a14;
-  --island:    var(--base);
-  /* Le fond du bureau, posé à plat sous la page : un blanc cassé, tiré du blanc de l'îlot (maquette de la refonte,
-     validée par JB), le gris du bureau d'origine n'en gardant qu'un tiers. */
-  --desk:      color-mix(in srgb, var(--desk-l) 35%, var(--base));
+  /* Les fonds de jour, blanc pur pour les huit teintes (décidé par JB le 03/12/2026, après essai) : la page, les
+     panneaux, les popovers et les champs ; la teinte reste au rail, aux cartes, aux filets et aux accents. Les paires
+     de texte (`--ink`, `--mute`, `--faint`, `--link`) ne peuvent que gagner en contraste : leur fond s'éclaircit. */
+  --island:    #ffffff;
+  --desk:      #ffffff;
   --card:      var(--card-l);
-  --field:     var(--base);
+  --field:     #ffffff;
   --island-bd: var(--island-bd-l);
   --hair:      var(--hair-l);
   --ink:   color-mix(in srgb, var(--base) 10%, #0d0c0a);
@@ -80,6 +81,9 @@
   --overlay:           color-mix(in srgb, #0d0c0a 44%, transparent);
   --scroll-thumb:      color-mix(in srgb, var(--ink) 20%, transparent);
   --scroll-thumb-hover:color-mix(in srgb, var(--ink) 34%, transparent);
+  /* Le pouce dans le rail, sombre de jour comme de nuit : teinté de son texte, celui de l'encre s'y perdait. */
+  --rail-scroll-thumb:       color-mix(in srgb, var(--rail-fg) 24%, transparent);
+  --rail-scroll-thumb-hover: color-mix(in srgb, var(--rail-fg) 40%, transparent);
   --ring-solid:        color-mix(in srgb, var(--primary) 22%, var(--island));
   --skeleton:          var(--card);
   --skeleton-sheen:    color-mix(in srgb, var(--ink) 6%, transparent);
@@ -92,7 +96,7 @@
 .oto[data-oto-theme="manuscrit"] {
   --primary:#f0b41e; --primary-on:#141210; --primary-text:#8c6912;
   --primary-dk:#f0b41e; --on-primary-dk:#141210; --primary-text-dk:#f0b41e;
-  --base:#fefcf5; --desk-l:#edeae3; --card-l:#f8efda;
+  --base:#fefcf5; --card-l:#f8efda;
   --island-bd-l:#e0ddd4; --hair-l:#efede5;
   --base-dk:#302612; --desk-dk:#141007; --card-dk:#382f1b; --island-bd-dk:#433a27;
   --rail-tint:#1f1a14;
@@ -100,7 +104,7 @@
 .oto[data-oto-theme="ardoise"] {
   --primary:#101011; --primary-on:#ffffff; --primary-text:#101011;
   --primary-dk:#f2f2ef; --on-primary-dk:#141210; --primary-text-dk:#f2f2ef;
-  --base:#ffffff; --desk-l:#ededed; --card-l:#f2f2f2;
+  --base:#ffffff; --card-l:#f2f2f2;
   --island-bd-l:#e0e0e0; --hair-l:#f0f0f0;
   --base-dk:#1b1b1e; --desk-dk:#080707; --card-dk:#252528; --island-bd-dk:#303032;
   --rail-tint:#100f0d;
@@ -108,7 +112,7 @@
 .oto[data-oto-theme="grenat"] {
   --primary:#b3261e; --primary-on:#ffffff; --primary-text:#b3261e;
   --primary-dk:#f4796d; --on-primary-dk:#141210; --primary-text-dk:#f4796d;
-  --base:#fdfbfb; --desk-l:#ece9e8; --card-l:#f3eded;
+  --base:#fdfbfb; --card-l:#f3eded;
   --island-bd-l:#dfdcdb; --hair-l:#eeecec;
   --base-dk:#3f1714; --desk-dk:#110907; --card-dk:#48211f; --island-bd-dk:#512d2a;
   --rail-tint:#241614;
@@ -116,7 +120,7 @@
 .oto[data-oto-theme="brique"] {
   --primary:#b4482b; --primary-on:#ffffff; --primary-text:#af462a;
   --primary-dk:#f2926f; --on-primary-dk:#141210; --primary-text-dk:#f2926f;
-  --base:#fcfaf9; --desk-l:#ebe8e7; --card-l:#f2edec;
+  --base:#fcfaf9; --card-l:#f2edec;
   --island-bd-l:#dddbda; --hair-l:#edebea;
   --base-dk:#361e16; --desk-dk:#110a08; --card-dk:#3f2820; --island-bd-dk:#48322b;
   --rail-tint:#261b17;
@@ -124,7 +128,7 @@
 .oto[data-oto-theme="foret"] {
   --primary:#1f6b4a; --primary-on:#ffffff; --primary-text:#1f6b4a;
   --primary-dk:#6ecb9c; --on-primary-dk:#141210; --primary-text-dk:#6ecb9c;
-  --base:#fbfcfb; --desk-l:#e6ebe9; --card-l:#edf0ee;
+  --base:#fbfcfb; --card-l:#edf0ee;
   --island-bd-l:#dbdddc; --hair-l:#ecedec;
   --base-dk:#17271e; --desk-dk:#090c09; --card-dk:#203027; --island-bd-dk:#2c3a32;
   --rail-tint:#181e1a;
@@ -132,7 +136,7 @@
 .oto[data-oto-theme="lagune"] {
   --primary:#0f6f78; --primary-on:#ffffff; --primary-text:#0f6f78;
   --primary-dk:#5ecad3; --on-primary-dk:#141210; --primary-text-dk:#5ecad3;
-  --base:#fafcfc; --desk-l:#e6ebeb; --card-l:#ecf0f0;
+  --base:#fafcfc; --card-l:#ecf0f0;
   --island-bd-l:#dbdddd; --hair-l:#ebeded;
   --base-dk:#132727; --desk-dk:#080c0c; --card-dk:#1c3030; --island-bd-dk:#283a3a;
   --rail-tint:#161f1e;
@@ -140,7 +144,7 @@
 .oto[data-oto-theme="cobalt"] {
   --primary:#1a5fbf; --primary-on:#ffffff; --primary-text:#1a5fbf;
   --primary-dk:#71a9f5; --on-primary-dk:#141210; --primary-text-dk:#71a9f5;
-  --base:#fbfbfc; --desk-l:#e8eaec; --card-l:#eceff3;
+  --base:#fbfbfc; --card-l:#eceff3;
   --island-bd-l:#dbdcde; --hair-l:#ececee;
   --base-dk:#152439; --desk-dk:#090b0f; --card-dk:#1e2d41; --island-bd-dk:#2a384b;
   --rail-tint:#171d24;
@@ -148,7 +152,7 @@
 .oto[data-oto-theme="violet"] {
   --primary:#6a45c4; --primary-on:#ffffff; --primary-text:#6a45c4;
   --primary-dk:#b79bf5; --on-primary-dk:#141210; --primary-text-dk:#b79bf5;
-  --base:#fbfafd; --desk-l:#eae9ed; --card-l:#efedf3;
+  --base:#fbfafd; --card-l:#efedf3;
   --island-bd-l:#dcdbde; --hair-l:#ecebee;
   --base-dk:#291e3c; --desk-dk:#0d0a10; --card-dk:#322744; --island-bd-dk:#3c324e;
   --rail-tint:#1e1b25;
@@ -162,7 +166,9 @@
   --primary:      var(--primary-dk);
   --primary-on:   var(--on-primary-dk);
   --primary-text: var(--primary-text-dk);
-  --island:    var(--base-dk);
+  /* Les panneaux et popovers de nuit, plus clairs que le bureau sans la teinte dominante (décidé par JB le 03/12/2026) :
+     un tiers de la teinte sur un gris neutre ; plus sombre que `--base-dk`, il ne fait que creuser les paires de texte. */
+  --island:    color-mix(in srgb, var(--base-dk) 35%, #161618);
   --desk:      var(--desk-dk);
   --card:      var(--card-dk);
   --field:     var(--desk-dk);
@@ -181,7 +187,8 @@
   --oto-bg:  color-mix(in srgb, var(--primary-dk) 12%, var(--island));
   --oto-bd:  color-mix(in srgb, var(--primary-dk) 32%, var(--island));
   --oto-ink: var(--primary-text-dk);
-  --rail-bg:    var(--island);
+  /* La teinte de l'îlot d'origine, que le rail garde quand les panneaux la perdent. */
+  --rail-bg:    var(--base-dk);
   --rail-fg:    color-mix(in srgb, var(--base-dk) 26%, #ffffff);
   --rail-mute:  color-mix(in srgb, var(--base-dk) 48%, #ffffff);
   --rail-bd:    var(--island-bd);
@@ -368,7 +375,7 @@
   --touch:             44px;
   /* Le cadre de tout écran de contenu, et celui d'un document. */
   --content-max:       1160px;
-  --content-max-doc:   830px;
+  --content-max-doc:   730px;
   --content-max-wide:  1420px;
   /* `ch` se résout sur la police de l'élément : ces deux mesures valent pour un corps en --fs-sm. */
   --reader-measure:    68ch;

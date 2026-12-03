@@ -1,8 +1,8 @@
 "use client"
 
-// La liste des versions du tiroir : lue à l'ouverture et à chaque changement de portée (page ou bloc), page par page
+// La liste des versions de la modale : lue à l'ouverture et à chaque changement de portée (page ou bloc), page par page
 // (« Voir les versions plus anciennes » ajoute la suivante), relue sur demande (après un échec, après un retour à une
-// version). Une réponse arrivée après un changement de portée est ignorée. Sans lui, le tiroir mêlerait ses lectures à
+// version). Une réponse arrivée après un changement de portée est ignorée. Sans lui, la modale mêlerait ses lectures à
 // son rendu.
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { HistoryEntry, NodeHistoryView } from "../../../schemas/node-history"

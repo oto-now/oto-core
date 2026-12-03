@@ -12,7 +12,7 @@ exclut et ce qu'exige `ui-patterns.md`, qui l'emporte (§ 8). Source en lecture 
 
 - L'application a **une seule coque** : le rail d'oto-frontend (`src/components/coque/rail-application.tsx`
   et ses voisins : entreprise en tête, Accueil, recherche, une section par espace avec le Contexte en
-  tête puis l'arbre, et le pied avec Connecteurs pour qui administre et le menu du compte : Mes instructions, Contexte, Profil, Brancher mon Claude, ChatGPT ou Mistral, Corbeille, Déconnexion), porté dans `ui/` et monté une fois par le
+  tête puis l'arbre, et le pied avec Connecteurs pour chaque membre et le menu du compte : Mes instructions, Contexte, Profil, Brancher mon Claude, ChatGPT ou Mistral, Corbeille, Déconnexion), porté dans `ui/` et monté une fois par le
   layout de l'hôte. L'hôte ne pose **aucune navigation propre**, et aucun écran ne rend un second arbre
   dans son contenu.
 - **Tout ce que l'arbre porte est une page** : page, tableau, procédure et Contexte s'ouvrent à
@@ -215,7 +215,7 @@ exclut et ce qu'exige `ui-patterns.md`, qui l'emporte (§ 8). Source en lecture 
 
 - Ce qui relève d'Oto seul : agents, exécutions, runs, toolbox, conventions `_org` / `_project` /
   `_run_id`. Jusqu'au service connecteurs (V2) : le bloc Connecteurs de l'accueil (l'entrée Connecteurs du rail est
-  portée au pied, pour qui administre). Les menus « ⋯ » et « + » du rail, eux, se portent.
+  portée au pied, pour chaque membre). Les menus « ⋯ » et « + » du rail, eux, se portent.
 - Les commentaires d'historique d'oto-frontend (dates, numéros de ticket) : garder le pourquoi
   qui vaut encore, en une ligne. Une feuille portée garde chaque pourquoi de son original en une ligne ;
   aucun bloc de commentaire de plusieurs lignes d'oto-frontend n'y entre tel quel.
@@ -282,15 +282,15 @@ exclut et ce qu'exige `ui-patterns.md`, qui l'emporte (§ 8). Source en lecture 
     tiennent pas dans des segments à 375 px, que la phrase dit déjà ce qu'on choisit et que la variante
     du design system reste telle quelle ; décidé par JB, sur le brief de design de la fiche à plusieurs
     façons.
-  - `§ Composition` (titre de section jamais en muted) : les petits intertitres d'un groupe sont petits,
-    gris (`--rail-mute` dans le rail, `--mute` ailleurs), en casse de phrase, sans capitales ni chasse
-    ni mono, à la même taille (`--fs-sm`) et à la même graisse partout : sections du rail
-    (`.oto-rail-group`), groupes des menus, celui du compte compris, et groupes d'un panneau comme
-    « Accès par défaut » et « Partager avec » de « Partager », un seul style (`.oto-group-title`,
-    `ui/ds/tokens/typography.css`, dont `.oto-menu-group-label` est l'alias), parce qu'ils nomment le groupe
-    sans concurrencer ses lignes et que la petite capitale grise est une signature interdite
-    (`§ Signatures IA`) ; décidé par JB le 27/11/2026 (décision D4 du brief de la refonte,
-    `docs/conception/ecrans-et-coque.md`).
+  - `§ Composition` (titre de section jamais en muted) : les sections du rail (`.oto-rail-group`) restent
+    petites et grises (`--rail-mute`), en casse de phrase, sans capitales ni chasse ni mono, parce
+    qu'elles nomment l'espace sans concurrencer l'arbre sur le panneau d'encre et que la petite capitale
+    grise est une signature interdite (`§ Signatures IA`) ; décidé par JB le 27/11/2026 (décision D4 du
+    brief de la refonte, `docs/conception/ecrans-et-coque.md`). Les autres petits intertitres de groupe
+    (groupes des menus, celui du compte compris, groupes d'un panneau comme « Accès par défaut » et
+    « Partager avec », colonnes du pied d'un contenu) ne sont plus un écart : en encre et demi-gras, à la
+    taille des sections du rail (`--fs-sm`), un seul style (`.oto-group-title`,
+    `ui/ds/tokens/typography.css`, dont `.oto-menu-group-label` est l'alias) ; décidé par JB le 03/12/2026.
 - **Vérifiable :** en revue, tout écart à une règle de `ui-patterns.md` dans `packages/plateforme/ui/**`
   ou `src/app/(dashboard)/**` cite sa ligne ci-dessus ; un écart sans ligne est un finding sourcé
   `portage-ecrans.md § 8. Écarts à ui-patterns.md, décidés par JB`, et une ligne ajoutée sans

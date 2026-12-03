@@ -84,13 +84,13 @@ test.describe("écrans du Contexte (E05-S12, lot C)", () => {
         expect(await sansDefilementHorizontal(page)).toBe(true)
         await capturer(page, testInfo, `page-${nom}`)
 
-        // Le Contexte Privé : la ligne de portée sous la méta ; au pied, « Ce que reçoit votre assistant » en premier, puis
-        // « Sous-pages · N » (la page rangée sous lui).
+        // Le Contexte Privé : la ligne de portée sous la méta ; au pied, « Sous-pages · N » (la page rangée sous lui), puis
+        // « Ce que reçoit votre assistant » en dernier.
         await page.goto(`${ESPACE.adresse}/n/private/${handle}/contexte`)
         await attendre(page.locator(".oto-node-lead")).toBeVisible()
         await piedSousLeTexte(page, page.getByRole("region", { name: "Ce que reçoit votre assistant" }))
         const intitules = await intitulesDuPied(page)
-        expect(intitules[0]).toBe("Ce que reçoit votre assistant")
+        expect(intitules.at(-1)).toBe("Ce que reçoit votre assistant")
         expect(intitules).toContainEqual(expect.stringMatching(/^Sous-pages · \d+$/))
         expect(await sansDefilementHorizontal(page)).toBe(true)
         await capturer(page, testInfo, `contexte-${nom}`)

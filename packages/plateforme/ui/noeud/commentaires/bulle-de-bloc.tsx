@@ -3,7 +3,7 @@
 // La bulle de commentaire d'un bloc (parcours 5.4, AC14), à droite du bloc, en lecture comme en édition (l'emplacement
 // `menu` de `BlockRow`) : quand le bloc a des fils ouverts, la pastille reste, avec leur nombre, et ouvre le premier, dont
 // le passage est surligné. Refonte #217 : au survol ou au focus du bloc, un petit groupe flottant de deux icônes,
-// « Commenter ce bloc » (un nouveau fil sur lui) et « Historique du bloc » (le tiroir de l'historique sur ce bloc). Rien sur un bloc jamais
+// « Commenter ce bloc » (un nouveau fil sur lui) et « Historique du bloc » (la modale de l'historique sur ce bloc). Rien sur un bloc jamais
 // publié (le service ne commente que la version publiée), ni hors du fournisseur des commentaires (page publique,
 // widget). Sans elle, un fil ne se poserait que sur la page entière.
 import { ChatText } from "@phosphor-icons/react/dist/csr/ChatText"
@@ -23,7 +23,7 @@ type BulleDeBlocProps = {
   mots: string
 }
 
-/** « Historique du bloc », qui ouvre le tiroir de l'en-tête sur ce bloc ; rien hors de l'écran d'un contenu. */
+/** « Historique du bloc », qui ouvre la modale de l'historique sur ce bloc ; rien hors de l'écran d'un contenu. */
 function HistoriqueDuBloc({ bloc, mots }: { bloc: string; mots: string }) {
   const historique = useHistorique()
   if (!historique) return null

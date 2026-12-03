@@ -77,9 +77,8 @@ async function organisation({ page, capturer }: Parcours) {
 }
 
 async function connecteurs({ page, capturer }: Parcours) {
-  // Au menu du compte, groupe « Vous » (#221) ; son écran n'a pas de fil (aucun groupe de l'organisation).
-  await page.getByRole("navigation", { name: "Navigation principale" }).getByRole("button", { name: /^Compte : .*Ouvrir le menu$/ }).click()
-  await page.getByRole("menu").getByRole("menuitem", { name: "Connecteurs", exact: true }).click()
+  // Une ligne du pied du rail, au-dessus du compte ; son écran n'a pas de fil (aucun groupe de l'organisation).
+  await page.getByRole("navigation", { name: "Navigation principale" }).getByRole("link", { name: "Connecteurs", exact: true }).click()
   // Seule spec à ouvrir « Connecteurs » : un serveur de développement y compile l'écran, au-delà des 5 s par défaut
   // sous une campagne complète (constaté).
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Connecteurs", { timeout: 20_000 })

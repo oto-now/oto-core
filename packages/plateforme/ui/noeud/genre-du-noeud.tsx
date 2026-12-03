@@ -4,9 +4,10 @@
 // « Transformer en procédure » ou « Transformer en page ». Au choix, sans confirmation dans un sens ni dans l'autre (décision de JB), le
 // genre opposé part en une écriture publiée par la file d'opérations de la page (`POST /api/platform/nodes`, la porte
 // de `write`), puis la page se relit ; le service l'écrit tout ou rien (`writesAtomically`) : un refus des blocs `call`
-// laisse la page en page, sans brouillon. L'issue s'annonce (`role="status"`), suivie après un passage en procédure des
-// conseils d'écriture que sert la publication (`data.warnings`, phrases anglaises sans code, montrées telles quelles et
-// repliées, sans bloquer) ; un refus se dit sous la rangée
+// laisse la page en page, sans brouillon. Le succès ne se montre pas : la méta « Procédure · … » dit déjà le changement,
+// et un texte sous la rangée cachait le fil d'Ariane (décision de JB du 03/12/2026) ; il s'annonce aux seuls lecteurs
+// d'écran (`role="status"` en `oto-sr-only`), et les avertissements de la publication (`data.warnings`) ne s'affichent
+// pas ; un refus se dit sous la rangée
 // (`role="alert"`), refus par refus quand c'est le contrôle d'une procédure. Bloqué, et dit dans son infobulle : une page
 // rangée sous une procédure (ses sous-étapes restent des pages), et un brouillon que la page n'a pas écrit (le geste le
 // publierait sans qu'on l'ait vu, comme « Réglages » d'un tableau) : l'entrée est `aria-disabled`, sa raison en seconde
@@ -14,7 +15,6 @@
 import { useRef, useState, type ReactNode } from "react"
 import type { ErreurPlateforme } from "../api/client"
 import { messageDErreur } from "../api/messages"
-import { LIEN } from "../components/classes"
 import type { MenuItem } from "../ds/react/overlays"
 import { Alert } from "../ds/react/primitives"
 import { useRafraichir } from "../hote/rafraichir"
@@ -38,28 +38,14 @@ type TransformationProps = {
   blocs: readonly BlocAncre[]
 }
 
-/** L'issue d'un geste : l'annonce et les conseils d'une procédure, ou le refus (la liste du contrôle, sinon une phrase). */
-type Issue = { annonce: string; conseils: readonly string[]; alerte: string; refus: RefusLu[] | null }
+/** L'issue d'un geste : l'annonce, ou le refus (la liste du contrôle, sinon une phrase). */
+type Issue = { annonce: string; alerte: string; refus: RefusLu[] | null }
 
-const AUCUNE: Issue = { annonce: "", conseils: [], alerte: "", refus: null }
+const AUCUNE: Issue = { annonce: "", alerte: "", refus: null }
 
 function issueDuRefus(erreur: ErreurPlateforme): Issue {
   const refus = erreur.code === "invalid_arguments" ? lireLesRefus(erreur.details) : null
   return { ...AUCUNE, alerte: refus ? "" : messageDErreur(erreur), refus }
-}
-
-/** Les conseils servis, repliés sous leur compte ; le texte anglais du service tel quel, faute de code stable. */
-function ConseilsDEcriture({ conseils }: { conseils: readonly string[] }) {
-  return (
-    <details className="order-last basis-full text-sm text-ink">
-      <summary className={`w-fit cursor-pointer ${LIEN}`}>{GENRE.conseils(conseils.length)}</summary>
-      <ul lang="en" className="oto-advice-list">
-        {conseils.map((conseil) => (
-          <li key={conseil}>{conseil}</li>
-        ))}
-      </ul>
-    </details>
-  )
 }
 
 /** L'envoi du genre opposé : un seul à la fois, son issue, puis la relecture (ou celle d'une page changée ailleurs). */
@@ -90,8 +76,7 @@ function useChangerDeGenre({ genre, titre }: Pick<TransformationProps, "genre" |
           if (resultat.erreur.code === "stale_revision" || resultat.erreur.code === "not_found") rafraichir()
           return
         }
-        const conseils = cible === "procedure" ? (resultat.data.warnings ?? []) : []
-        setIssue({ ...AUCUNE, annonce: GENRE.devenue[cible](titre), conseils })
+        setIssue({ ...AUCUNE, annonce: GENRE.devenue[cible](titre) })
         rafraichir()
       },
     })
@@ -101,15 +86,14 @@ function useChangerDeGenre({ genre, titre }: Pick<TransformationProps, "genre" |
   return { envoi, issue, changer, brouillonDAilleurs: brouillon && !ecrit }
 }
 
-/** L'issue d'un geste, sous la rangée de l'en-tête : l'annonce montée vide, les conseils, le refus. */
+/** L'issue d'un geste, sous la rangée de l'en-tête : l'annonce montée vide, aux seuls lecteurs d'écran, puis le refus. */
 function IssueDuGenre({ issue, blocs }: { issue: Issue; blocs: readonly BlocAncre[] }) {
   return (
     <>
-      {/* Montée vide, sous la rangée de l'en-tête : l'issue s'annonce quand elle arrive. */}
-      <p role="status" className={issue.annonce ? "order-last basis-full text-sm text-ink" : "oto-sr-only"}>
+      {/* Montée vide, hors de la vue : l'issue s'annonce quand elle arrive, sans rien montrer. */}
+      <p role="status" className="oto-sr-only">
         {issue.annonce}
       </p>
-      {issue.conseils.length > 0 && <ConseilsDEcriture conseils={issue.conseils} />}
       {issue.alerte && (
         <p role="alert" className="oto-field-error order-last basis-full">
           {issue.alerte}

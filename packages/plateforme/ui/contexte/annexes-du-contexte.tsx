@@ -2,8 +2,8 @@
 // deux places sur l'écran du nœud. Sous la méta (`place="tete"`, l'emplacement `annexes`) : la phrase de portée
 // (`aQuoiSert`), qui dit qui le reçoit, en corps et en encre, toujours visible ; pour « Mes instructions », dessous,
 // l'explication, la phrase de reprise et « Copier » (`ValeurCopiable`), sans intertitre. Au pied (`place="pied"`,
-// l'emplacement `piedDeColonne`) : la section « Ce que reçoit votre assistant », la jauge du budget puis l'ordre de
-// lecture (`ApercuDuContexte`). La portée se lit dans le chemin du Contexte, que la base garde figé (`is_context_path`,
+// l'emplacement `piedDeColonne`, en dernier sous les colonnes des liens) : la section « Ce que reçoit votre assistant »,
+// son titre à l'encre, la phrase du budget collée dessous, puis l'ordre de lecture numéroté (`ApercuDuContexte`). La portée se lit dans le chemin du Contexte, que la base garde figé (`is_context_path`,
 // P39). Server Component, passé par l'hôte. Sans lui, rien ne dit qui reçoit un Contexte ni ce que le modèle en recevra.
 //
 // Porté d'oto-frontend (`routes/context.$sectionId.lazy.tsx`, `contexte/annexes-du-contexte.tsx`, DS `context.jsx`) :
@@ -46,7 +46,7 @@ function porteeOuverte(chemin: string, equipes: EquipesNommees, handle: string |
   return portee.genre === "private" && chemin !== `${PERSO}/${handle}/contexte` ? { genre: "private-d-autrui" } : portee
 }
 
-/** La section du pied : la jauge (rien sans le poids entier), puis l'ordre de lecture ou son échec, dit avec « Réessayer ». */
+/** La section du pied : la phrase du budget (rien sans le poids entier), puis l'ordre de lecture ou son échec, dit avec « Réessayer ». */
 function CeQueRecoitLAssistant({ apercu, ...props }: Omit<AnnexesDuContexteProps, "handle" | "place">) {
   return (
     <section className="oto-context-foot" aria-label={PIED_DU_CONTEXTE.titre}>
