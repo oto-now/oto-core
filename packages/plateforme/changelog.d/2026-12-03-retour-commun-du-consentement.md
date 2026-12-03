@@ -1,0 +1,3 @@
+### Hosts
+- Server: `registerConnectors(definitions, { consentReturnOrigin })` gives every `oauth2_user` consent one common return address, `<consentReturnOrigin>/api/platform/connector-consent/return`, the only redirect URI to declare per OAuth application whatever the number of organisations (Google and Microsoft accept no wildcard); the gate serves it without a session and sends the browser back to the callback of the organisation the consent started from. Without the option, nothing changes.
+- Migrations: `20261203054135_platform_retour_commun_du_consentement.sql` adds `platform.connector_consents.origin` and `platform.connector_consent_origin` (additive). Apply it before deploying: without it, starting a consent fails.

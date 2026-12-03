@@ -28,7 +28,7 @@ import type { PreparedFunction } from "./engine"
 import { backgroundProblem } from "./background-declaration"
 import { asyncProblem, costProblem, functionKeysProblem } from "./cost-declaration"
 import { fileOutputProblem } from "./file-output"
-import { accountIdentityProblem, baseAddressProblem, checkedApplications, checkedHostGifts, FIELD_NAME, functionHostProblem, holderProblem, type HostGiven, type HostOptions } from "./host-declaration"
+import { accountIdentityProblem, baseAddressProblem, checkedApplications, checkedHostGifts, consentReturnOriginProblem, FIELD_NAME, functionHostProblem, holderProblem, type HostGiven, type HostOptions } from "./host-declaration"
 import { filesProblem } from "./multipart"
 import { declaredLevels, functionScopesProblem, type AccessLevels } from "./levels"
 import { stripProblem } from "./output"
@@ -382,7 +382,8 @@ export type ConnectorOptions = HostOptions & {
  * l'identité d'un consentement (une fonction, ou une adresse complète). Un connecteur à plusieurs accès (`accesses`,
  * `accesses.ts`) : chaque accès contrôlé comme un connecteur à un seul, son refus nommé, ses fonctions préparées pour
  * chacun et servies une fois. `options.oauthApplications` : l'application OAuth de chaque
- * connecteur `oauth2_user` ; `options.hostCredentials` : le lecteur des champs `holder: host` ; `options.hostedLinks` :
+ * connecteur `oauth2_user` ; `options.consentReturnOrigin` : l'origine de retour commune des consentements ;
+ * `options.hostCredentials` : le lecteur des champs `holder: host` ; `options.hostedLinks` :
  * le port du branchement hébergé d'un connecteur à `accountIdentity` ; `options.serverOnly` : les fonctions réservées au
  * serveur de l'hôte (`server-only.ts`) ; `options.backgroundRunner` : le déclencheur des travaux en tâche de fond ; tous
  * fournis par l'hôte. Au premier refus, `CatalogRegistrationError` et rien n'est déclaré ;
@@ -395,13 +396,13 @@ export function registerConnectors(definitions: readonly ConnectorDefinition[], 
   const reserved = new Set([...[...others.map((fn) => fn.name), ...contractNames()].map(namespaceOf), HOST_CONSENT_CONNECTOR])
   const seen = new Set<string>()
   const applications = checkedApplications(definitions, options.oauthApplications)
-  const runnerProblem = backgroundRunnerProblem(options.backgroundRunner)
-  if (runnerProblem) throw new CatalogRegistrationError(runnerProblem)
+  const optionProblem = backgroundRunnerProblem(options.backgroundRunner) ?? consentReturnOriginProblem(options.consentReturnOrigin)
+  if (optionProblem) throw new CatalogRegistrationError(optionProblem)
   const { readers, ports } = checkedHostGifts(definitions, options)
   const gift = (name: string): HostGiven => ({ application: applications.get(name) ?? null, hostCredentials: readers.get(name) ?? null, hostedLinks: ports.get(name) ?? null })
   const connectors = definitions.map((definition) => declared(definition, reserved, seen, gift(definition.name)))
   declareBackgroundRunner(options.backgroundRunner)
-  replaceDeclaredConnectors(withServerOnly(connectors, options.serverOnly))
+  replaceDeclaredConnectors(withServerOnly(connectors, options.serverOnly), options.consentReturnOrigin ?? null)
 }
 
 /**
