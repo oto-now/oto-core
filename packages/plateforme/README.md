@@ -322,7 +322,7 @@ d'identité de l'hôte dans une version prochaine, qui en portera le guide compl
    `--db-url <url>` sans mot de passe, celui-ci dans `PGPASSWORD` (`.pgpass` n'est pas lu) : un
    argument se lit dans `ps` et dans l'historique du shell. Une `--db-url` qui porte un mot de passe
    (`admin:…@`, vide compris, ou `?password=`) est refusée, comme les deux adresses à la fois ou aucune
-   (code 2) ; de même pour `accounts secret`, `journal purge` et `org delete`.
+   (code 2) ; de même pour `accounts secret`, `accounts reseal`, `journal purge` et `org delete`.
 
    Elle crée les rôles `anon` et `authenticated`, le schéma `auth` réduit à `uid()`, `jwt()` et
    `role()` (lus dans `request.jwt.claims`), le schéma `extensions` et ses trois extensions, et le
@@ -368,7 +368,8 @@ les fonctions natives, sans outil de plus. Un besoin nouveau devient une fonctio
   l'inscription. Au moins un exemple, chacun accepté par le schéma. La description, en anglais, dit
   d'abord ce que fait la fonction (1 000 caractères au plus). Classe `read`, `write` ou `sensitive` ;
   une fonction `sensitive` (envoyer, supprimer, payer) déclare `summarize`, le récapitulatif montré
-  avant l'accord de la personne, et ne court qu'avec `confirm: true`. `next` ne cite que des
+  avant l'accord de la personne, et ne court qu'une fois confirmée : sur MCP, avec le jeton
+  `confirm_token` du récapitulatif quand `PLATFORM_VAULT_KEY` est posée, sinon avec `confirm: true`. `next` ne cite que des
   fonctions du catalogue ; une fonction sensible n'y est jamais proposée.
 - **Refus** : une liste mal déclarée lève `CatalogRegistrationError` au chargement de la route, et
   rien n'est inscrit.
@@ -622,8 +623,12 @@ registerConnectors([messagerie.connector], {
 
 - **Clé** : `PLATFORM_VAULT_KEY`, 32 octets en base64 (`openssl rand -base64 32`), dans l'environnement serveur de
   l'application, jamais en `NEXT_PUBLIC_`. Lue à l'usage seulement : sans elle, l'application démarre, et poser un
-  secret ou appeler un connecteur réel lève `PlatformConfigError` qui la nomme. La changer rend illisibles les
-  secrets déjà posés : les reposer.
+  secret ou appeler un connecteur réel lève `PlatformConfigError` qui la nomme. Pour la changer : la nouvelle dans
+  `PLATFORM_VAULT_KEY`, l'ancienne dans `PLATFORM_VAULT_KEY_PREVIOUS` (déchiffrement seul), déployer, puis
+  `pnpm exec oto-platform accounts reseal` (à blanc) et `accounts reseal --yes`, qui rechiffre sous la nouvelle clé ce
+  qui l'est encore sous l'ancienne ; retirer `PLATFORM_VAULT_KEY_PREVIOUS` quand il n'y a plus rien à rechiffrer
+  (`docs/exploitation/installer-un-hote.md` du dépôt). Sans la précédente, un secret chiffré sous une autre clé est
+  illisible : le reposer.
 - **Écran Connecteurs** (lot 1) : un membre y ajoute son compte personnel (`POST admin/accounts`, `owner_kind:
   "user"`, à son nom ; le premier compte d'un connecteur jamais activé l'active, un connecteur fermé par un
   administrateur le refuse), renomme et décrit un compte qu'il gère (`PATCH admin/accounts/<id>`, `{ label?,
@@ -824,7 +829,11 @@ Une personne connectée crée une organisation, autant qu'elle en veut, et en de
   alors `accepted_terms: true`, qu'`admit` reçoit (`acceptedTerms`) pour refuser sans elle et en garder la preuve.
 - **Comptes** : l'inscription marche dans les deux modes d'émetteur. En mode OIDC (Logto, Keycloak), l'inscription chez l'émetteur est la sienne, et l'inscription au paquet
   crée l'identité de la personne. En mode Supabase, `hook_before_user_created` refuse tout compte sans
-  invitation : l'hôte qui ouvre l'inscription retire ce hook de ses réglages d'Auth.
+  invitation : l'hôte qui ouvre l'inscription retire ce hook de ses réglages d'Auth. Le lien magique d'une invitation
+  porte un jeton dans les métadonnées du compte créé (`user_metadata.platform_invitation`) : une invitation qui en garde
+  l'empreinte n'admet que ce jeton, jamais la seule présence de la métadonnée. Un hôte qui écrit son propre hook (rôle
+  `supabase_auth_admin`) appelle `platform.verify_invitation_token(email, jeton)`, vrai pour une invitation ouverte de
+  cette adresse et de ce jeton.
 - **Plusieurs organisations** : la page passe `listMyOrganisations(db, identity, requestHost)` à `RailApplication`
   (`organisations`) : à partir de deux, le menu de l'entreprise porte la bascule, qui mène à l'adresse de
   l'organisation choisie. `AdressesDuRail.inscription` (le chemin de la page d'inscription) y ajoute « Créer une

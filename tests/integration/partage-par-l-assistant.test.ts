@@ -90,18 +90,37 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "sharing through call" : `sharin
 
   it("should give a person found by name without case nor accents a level, then remove it, and list the candidates of a vague name without writing", async () => {
     const page = await pageDeVentes()
-    const set = await call("claire", { function: "node.share", arguments: { path: page.path, subject: "person", name: "MARC petit", level: "read" } })
+    const set = await call("claire", { function: "node.share", arguments: { path: page.path, subject: "person", name: "MARC petit", level: "read" }, confirm: true })
     expect(resultOf(set)).toMatchObject({ changed: true, access: { added: [{ kind: "user", name: "Marc Petit", level: "read" }] } })
     expect(await rulesOf(page.id)).toEqual([{ subject_team_id: null, subject_user_id: o.people.marc.id, subject_org: false, level: "read" }])
 
-    const removed = await call("claire", { function: "node.share", arguments: { path: page.path, subject: "person", name: o.people.marc.email, level: "remove" } })
+    const removed = await call("claire", { function: "node.share", arguments: { path: page.path, subject: "person", name: o.people.marc.email, level: "remove" }, confirm: true })
     expect(resultOf(removed)).toMatchObject({ changed: true })
     expect(await rulesOf(page.id)).toEqual([])
 
     // « t » est dans Ventes et dans Support : les deux sont rendus, rien n'est écrit.
-    const vague = await call("claire", { function: "node.share", arguments: { path: page.path, subject: "team", name: "t", level: "read" } })
+    const vague = await call("claire", { function: "node.share", arguments: { path: page.path, subject: "team", name: "t", level: "read" }, confirm: true })
     expect(resultOf(vague)).toEqual({ changed: false, candidates: ["Support", "Ventes"] })
     expect(vague.writes).toEqual([])
+  })
+
+  it("should summarize a share without writing when called without confirm", async () => {
+    const page = await pageDeVentes()
+    const recap = await call("claire", { function: "node.share", arguments: { path: page.path, subject: "person", name: "Marc Petit", level: "read" } })
+    expect(recap.result?.data).toMatchObject({ status: "needs_confirmation", summary: { path: page.path, subject: "person", level: "read" } })
+    expect(recap.result?.text).toContain(`About to give person Marc Petit read on ${page.path} « Page partagée »`)
+    expect([recap.writes, await rulesOf(page.id)]).toEqual([[], []])
+  })
+
+  // Un récapitulatif porte toujours un jeton d'accord : une ambiguïté, ou rien à retirer, se refuse avant lui.
+  it("should refuse a vague name or nothing to remove before any summary, with the candidates and without writing", async () => {
+    const page = await pageDeVentes()
+    const vague = await call("claire", { function: "node.share", arguments: { path: page.path, subject: "team", name: "t", level: "read" } })
+    expect(vague.result).toBeNull()
+    expect(vague.error).toMatchObject({ code: "invalid_arguments", message: expect.stringContaining("Several teams match « t »"), details: { candidates: ["Support", "Ventes"] } })
+    const none = await call("claire", { function: "node.share", arguments: { path: page.path, subject: "person", name: "Marc Petit", level: "remove" } })
+    expect([none.result, none.error]).toEqual([null, expect.objectContaining({ code: "invalid_arguments", message: `person Marc Petit has no rule on ${page.path}: nothing to remove.` })])
+    expect([vague.writes, none.writes, await rulesOf(page.id)]).toEqual([[], [], []])
   })
 
   // Le droit avant l'annuaire : sans la gestion du nœud, la réponse ne dit rien d'une personne, membre ou non.
@@ -109,7 +128,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "sharing through call" : `sharin
     const page = await pageDeVentes()
     const answers: { message: string | null; writes: unknown[] }[] = []
     for (const name of ["Marc Petit", o.people.marc.email, "a", "Personne Inconnue"]) {
-      const refused = await call("lea", { function: "node.share", arguments: { path: page.path, subject: "person", name, level: "read" } })
+      const refused = await call("lea", { function: "node.share", arguments: { path: page.path, subject: "person", name, level: "read" }, confirm: true })
       answers.push({ message: refused.error instanceof Error ? refused.error.message : null, writes: refused.writes })
     }
     expect(answers[0].message).toContain("Claire Morel")
@@ -117,9 +136,9 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "sharing through call" : `sharin
     expect(answers[0].message).not.toMatch(/@|Marc/)
 
     // Qui gère le nœud : un inconnu ne fait lister personne, et aucun email ne revient.
-    const unknown = await call("claire", { function: "node.share", arguments: { path: page.path, subject: "person", name: "Personne Inconnue", level: "read" } })
+    const unknown = await call("claire", { function: "node.share", arguments: { path: page.path, subject: "person", name: "Personne Inconnue", level: "read" }, confirm: true })
     expect(unknown.error).toMatchObject({ code: "not_found", message: expect.stringMatching(/^No member of .+ named Personne Inconnue\. Ask the user for the full name or the email of the member\.$/) })
-    const vague = await call("claire", { function: "node.share", arguments: { path: page.path, subject: "person", name: "a", level: "read" } })
+    const vague = await call("claire", { function: "node.share", arguments: { path: page.path, subject: "person", name: "a", level: "read" }, confirm: true })
     expect(JSON.stringify(vague.result?.data)).not.toContain("@")
     expect(vague.writes).toEqual([])
   })
@@ -133,38 +152,38 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "sharing through call" : `sharin
     const token = pseudonymizedText(dictionary, "Marc Petit")
     expect(token).not.toBe("Marc Petit")
 
-    const set = await call("claire", { function: "node.share", arguments: { path: page.path, subject: "person", name: token, level: "read" } }, dictionary)
+    const set = await call("claire", { function: "node.share", arguments: { path: page.path, subject: "person", name: token, level: "read" }, confirm: true }, dictionary)
     expect(resultOf(set)).toMatchObject({ changed: true })
     expect(await rulesOf(page.id)).toEqual([{ subject_team_id: null, subject_user_id: o.people.marc.id, subject_org: false, level: "read" }])
 
-    const unknown = await call("claire", { function: "node.share", arguments: { path: page.path, subject: "person", name: tokenOf("contact", "0".repeat(13)), level: "read" } }, dictionary)
+    const unknown = await call("claire", { function: "node.share", arguments: { path: page.path, subject: "person", name: tokenOf("contact", "0".repeat(13)), level: "read" }, confirm: true }, dictionary)
     expect(unknown.error).toMatchObject({ code: "invalid_arguments" })
   })
 
   it("should share with a team by its name, and refuse manage to a lead who is not an administrator", async () => {
     const page = await pageDeVentes()
-    await call("claire", { function: "node.share", arguments: { path: page.path, subject: "team", name: "support", level: "write" } })
+    await call("claire", { function: "node.share", arguments: { path: page.path, subject: "team", name: "support", level: "write" }, confirm: true })
     expect(await rulesOf(page.id)).toEqual([{ subject_team_id: o.teams.support, subject_user_id: null, subject_org: false, level: "write" }])
 
-    const manage = await call("claire", { function: "node.share", arguments: { path: page.path, subject: "person", name: "Léa Roux", level: "manage" } })
+    const manage = await call("claire", { function: "node.share", arguments: { path: page.path, subject: "person", name: "Léa Roux", level: "manage" }, confirm: true })
     expect(manage.error).toMatchObject({ code: "forbidden" })
   })
 
   it("should set the owner team's default, raise it with the organisation, and refuse it below the organisation", async () => {
     const page = await pageDeVentes()
-    await call("claire", { function: "node.share", arguments: { path: page.path, subject: "owner_team", level: "read" } })
-    const opened = await call("claire", { function: "node.share", arguments: { path: page.path, subject: "organisation", level: "write" } })
+    await call("claire", { function: "node.share", arguments: { path: page.path, subject: "owner_team", level: "read" }, confirm: true })
+    const opened = await call("claire", { function: "node.share", arguments: { path: page.path, subject: "organisation", level: "write" }, confirm: true })
     expect(resultOf(opened)).toMatchObject({ changed: true, access: { organisation: "write", owner_team_default: { level: "write", set_here: true } } })
     expect(await rulesOf(page.id)).toEqual([
       { subject_team_id: o.teams.ventes, subject_user_id: null, subject_org: false, level: "write" },
       { subject_team_id: null, subject_user_id: null, subject_org: true, level: "write" },
     ])
 
-    const below = await call("claire", { function: "node.share", arguments: { path: page.path, subject: "owner_team", level: "read" } })
+    const below = await call("claire", { function: "node.share", arguments: { path: page.path, subject: "owner_team", level: "read" }, confirm: true })
     expect(below.error).toMatchObject({ code: "invalid_arguments" })
     expect(below.writes).toEqual([])
 
-    const closed = await call("claire", { function: "node.share", arguments: { path: page.path, subject: "organisation", level: "remove" } })
+    const closed = await call("claire", { function: "node.share", arguments: { path: page.path, subject: "organisation", level: "remove" }, confirm: true })
     expect(resultOf(closed)).toMatchObject({ changed: true, access: { organisation: "none" } })
   })
 

@@ -5,6 +5,7 @@
 // `unique_handle` (le rôle du serveur d'auth et de l'outillage). Suite portable depuis E01-S10 f2 (plus de
 // PostgREST ni de Supabase Auth) : le job `bare-postgres` la joue. Les tables qu'anon ne lit pas sont
 // prouvées par `isolation-par-table.test.ts` (AC3) ; les refus d'anon, réunis en un test (M11b).
+import { createHash, randomBytes } from "crypto"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { withAnonSession, withCallerSession, type Tx } from "../../packages/plateforme/server/sql"
 import { hex } from "../helpers/plateforme"
@@ -41,8 +42,8 @@ function providerHookEvent(provider: string, email: string) {
   }
 }
 
-/** Événement du hook « Before User Created », forme de la doc Supabase. */
-function hookEvent(email: string | undefined) {
+/** Événement du hook « Before User Created », forme de la doc Supabase ; `userMetadata` : `options.data` de la demande. */
+function hookEvent(email: string | undefined, userMetadata: Record<string, unknown> = {}) {
   return {
     metadata: { uuid: crypto.randomUUID(), time: new Date().toISOString(), name: "before-user-created", ip_address: "127.0.0.1" },
     user: {
@@ -52,7 +53,7 @@ function hookEvent(email: string | undefined) {
       email,
       phone: "",
       app_metadata: { provider: "email", providers: ["email"] },
-      user_metadata: {},
+      user_metadata: userMetadata,
       identities: [],
       is_anonymous: false,
     },
@@ -117,8 +118,9 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
         refusedCode((sql) => sql`select * from platform.org_contact(${crypto.randomUUID()})`),
         refusedCode((sql) => sql`select platform.accept_invitations()`),
         refusedCode((sql) => callHook(sql, hookEvent("a@x.test"))),
+        refusedCode((sql) => sql`select platform.verify_invitation_token(${"a@x.test"}, ${"x"})`),
       ])
-      expect(refused).toEqual(["42501", "42501", "42501", "42501"])
+      expect(refused).toEqual(["42501", "42501", "42501", "42501", "42501"])
     })
   })
 
@@ -278,6 +280,50 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     it("should refuse a signed-in person", async () => {
       const person = seed.person()
       await expect(asCaller(person.id, person.email).tx((sql) => callHook(sql, hookEvent("a@x.test")))).rejects.toMatchObject({ code: "42501" })
+      await expect(asCaller(person.id, person.email).tx((sql) => sql`select platform.verify_invitation_token(${"a@x.test"}, ${"x"})`)).rejects.toMatchObject({
+        code: "42501",
+      })
+    })
+
+    /** Une invitation dont la base garde l'empreinte d'un jeton tiré ici, comme `inviteMember` ; rend l'adresse et le jeton. */
+    async function invitedWithToken(org: SeededOrg, columns: { expires_at?: Date; accepted_at?: Date } = {}) {
+      const email = `tok-${hex(4)}@example.invalid`
+      const token = randomBytes(32).toString("base64url")
+      const digest = createHash("sha256").update(token, "utf8").digest("hex")
+      await seed.admin`insert into platform.invitations (org_id, email, token_hash, expires_at, accepted_at)
+                       values (${org.id}, ${email}, ${digest}, ${columns.expires_at ?? new Date(Date.now() + 3600_000)}, ${columns.accepted_at ?? null})`
+      return { email, token }
+    }
+
+    it("should tell an open invitation by its address and token only: wrong token, other address, expired or accepted refused", async () => {
+      const org = await seed.createOrg()
+      const open = await invitedWithToken(org)
+      const other = await invitedWithToken(org)
+      const expired = await invitedWithToken(org, { expires_at: PAST })
+      const accepted = await invitedWithToken(org, { accepted_at: new Date() })
+      const verify = (email: string | null, token: string | null) =>
+        seed.admin<{ ok: boolean }[]>`select platform.verify_invitation_token(${email}, ${token}) as ok`.then(([row]) => row.ok)
+
+      expect({
+        right: await verify(open.email.toUpperCase(), open.token),
+        wrong: await verify(open.email, randomBytes(32).toString("base64url")),
+        otherAddress: await verify(open.email, other.token),
+        expired: await verify(expired.email, expired.token),
+        accepted: await verify(accepted.email, accepted.token),
+        noToken: await verify(open.email, null),
+        emptyToken: await verify(open.email, ""),
+        noAddress: await verify(null, open.token),
+      }).toEqual({ right: true, wrong: false, otherAddress: false, expired: false, accepted: false, noToken: false, emptyToken: false, noAddress: false })
+    })
+
+    it("should admit an address invited with a token only on that token, the metadata alone admitting nothing", async () => {
+      const org = await seed.createOrg()
+      const invited = await invitedWithToken(org)
+
+      expect(await hookAnswer(hookEvent(invited.email, { platform_invitation: invited.token }))).toEqual({})
+      for (const metadata of [{}, { platform_invitation: "" }, { platform_invitation: randomBytes(32).toString("base64url") }]) {
+        expect(await hookAnswer(hookEvent(invited.email, metadata)), JSON.stringify(metadata)).toMatchObject(HOOK_REFUSAL)
+      }
     })
   })
 })

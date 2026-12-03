@@ -32,7 +32,7 @@ export declare function linkOrigin(hosts: readonly string[]): string | null
 export declare function excerpt(text: string): string
 export declare function digestSubject(count: number): string
 
-export type DigestLine = { title: string; path: string; author: string | null; viaAssistant: boolean; text: string }
+export type DigestLine = { title: string; path: string; author: string | null; viaAssistant: boolean; unnamed?: boolean; text: string }
 
 export declare function commentsDigestMail(input: {
   to: string

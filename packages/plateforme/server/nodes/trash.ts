@@ -288,7 +288,7 @@ export const nodeTrash = defineFunction({
   class: "sensitive",
   origin: "paquet",
   description:
-    "Moves a page, procedure or table to the trash with everything under it, as Delete does on the screen: it disappears at once, and a manager can restore it from the Trash screen for 30 days before it is erased. Use it when the user asks to delete a content. Two steps: a summary of what would go, then confirm: true after the user agreed. Needs the manage level.",
+    "Moves a page, procedure or table to the trash with everything under it, as Delete does on the screen: it disappears at once, and a manager can restore it from the Trash screen for 30 days before it is erased. Use it when the user asks to delete a content. Two steps: a summary of what would go, then confirm set to its confirm_token after the user agreed. Needs the manage level.",
   schema: nodePathArgsSchema,
   examples: [{ path: "ventes/essai" }],
   refusals: [

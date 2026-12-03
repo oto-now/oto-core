@@ -208,11 +208,14 @@ function identityTeams(rows: TeamRow[], memberships: { team_id: string; role: st
     .sort((a, b) => a.name.localeCompare(b.name, "fr"))
 }
 
-/** Le refus d'une personne connectée qui n'entre pas dans l'organisation : à qui demander. */
-function notMember(org: IdentityOrg, email: string): PlatformError {
+/**
+ * Le refus d'une personne connectée qui n'entre pas dans l'organisation : à qui demander. Sans son adresse : le refus
+ * part vers l'assistant et le journal, où l'adresse n'a rien à faire.
+ */
+function notMember(org: IdentityOrg): PlatformError {
   return new PlatformError(
     "not_member",
-    `You are signed in as ${email} but you are not a member of ${org.name}. Ask an administrator of ${org.name} to add you.`,
+    `You are signed in, but not as a member of ${org.name}. Ask an administrator of ${org.name} to add you.`,
   )
 }
 
@@ -237,7 +240,7 @@ async function sessionPerson(sql: Tx): Promise<{ userId: string | null; kind: st
  * celui de la session, que la base a traduit (E01-S11) : sans identifiant, `not_member` (AC-a5). Un
  * appelant d'un émetteur OIDC sans ligne `members` dans l'organisation voit d'abord ses invitations en
  * attente acceptées (`accept_invitations`, AC-a4) : il n'est passé par aucun écran pour les accepter.
- * `caller.email` : le texte du refus et le nom de repli.
+ * `caller.email` : l'adresse et le nom de repli de l'identité.
  *
  * Une personne de la session refusée `not_member` tente l'entrée sans invitation de l'organisation (`enterOrg`,
  * `open_entry`) : admise, elle devient membre et son identité se relit ; sinon le refus reste le même, sauf au plafond
@@ -271,7 +274,7 @@ async function identityAtHost(
     }
     if (caller.userId) return identityInOrg(db, org, { userId: caller.userId, email: caller.email }).then((identity) => ({ identity }), refused)
     const person = await sessionPerson(sql)
-    if (!person.userId) return { refusal: notMember(org, caller.email), org }
+    if (!person.userId) return { refusal: notMember(org), org }
     if (person.kind === "oidc") {
       // Une instruction : l'acceptation ne court que sans ligne `members` visible dans l'organisation.
       await sql`select platform.accept_invitations()
@@ -327,7 +330,7 @@ export async function identityInOrg(
     const { member, teams, memberships, isStaff } = await personInOrg(sql, org.id, caller.userId)
     const openGrant = isStaff && (await hasOpenGrant(sql, org.id, caller.userId))
     const viaGrant = !member && openGrant
-    if (!member && !viaGrant) throw notMember(org, caller.email)
+    if (!member && !viaGrant) throw notMember(org)
     const profile = member ? memberProfile(member.profile) : {}
     const role: MemberRole = member ? memberRole(member.role) : "admin"
     return {

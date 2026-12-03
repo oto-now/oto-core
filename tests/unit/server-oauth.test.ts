@@ -141,6 +141,156 @@ describe("consentRequest: the request refused before any read (AC9 to AC11)", ()
   })
 })
 
+// L'enregistrement dynamique des clients est ouvert : un client au nom d'un assistant connu, avec une adresse de
+// retour chez qui l'a enregistré, recevrait le code après « Autoriser ». Seuls les hôtes admis le reçoivent.
+describe("consent: the admitted return hosts", () => {
+  const CYRILLIC_A = String.fromCodePoint(0x430)
+  const RETURNS: [cas: string, hosts: string | undefined, redirectUri: string][] = [
+    ["claude.ai", undefined, "https://claude.ai/api/mcp/auth_callback"],
+    ["claude.com", undefined, "https://claude.com/api/mcp/auth_callback"],
+    ["chatgpt.com", undefined, "https://chatgpt.com/connector/oauth/abc123"],
+    ["chat.mistral.ai", undefined, "https://chat.mistral.ai/oauth/callback"],
+    ["localhost on a random port", undefined, "http://localhost:53682/callback"],
+    ["127.0.0.1", undefined, "http://127.0.0.1:9/callback"],
+    ["[::1]", undefined, "http://[::1]:8080/callback"],
+    ["a lookalike suffix", undefined, "https://claude.ai.exemple.test/api/mcp/auth_callback"],
+    ["a subdomain", undefined, "https://evil.claude.ai/api/mcp/auth_callback"],
+    ["a homograph", undefined, `https://cl${CYRILLIC_A}ude.ai/api/mcp/auth_callback`],
+    ["http on an assistant", undefined, "http://claude.ai/api/mcp/auth_callback"],
+    ["http on a lookalike local name", undefined, "http://localhost.exemple.test/callback"],
+    ["credentials before the host", undefined, "https://claude.ai@evil.exemple.test/callback"],
+    ["the host's own client", "erp.exemple.test", "https://erp.exemple.test/oauth/callback"],
+    ["the second host of a list split by spaces", "crm.exemple.test erp.exemple.test", "https://erp.exemple.test/oauth/callback"],
+    ["an assistant beside the host's list", "erp.exemple.test", "https://chatgpt.com/connector/oauth/abc123"],
+    ["localhost beside the host's list", "erp.exemple.test", "http://localhost:53682/callback"],
+    ["http on the host's client", "erp.exemple.test", "http://erp.exemple.test/oauth/callback"],
+  ]
+
+  it("should approve only a request whose return address is admitted", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const verdicts: Record<string, string> = {}
+    for (const [cas, hosts, redirectUri] of RETURNS) {
+      vi.unstubAllEnvs()
+      if (hosts !== undefined) vi.stubEnv("PLATFORM_OAUTH_RETURN_HOSTS", hosts)
+      oauth.approveAuthorization.mockClear()
+      oauth.getAuthorizationDetails.mockResolvedValue({ data: { ...DETAILS, redirect_uri: redirectUri }, error: null })
+      oauth.approveAuthorization.mockResolvedValue({ data: { redirect_url: `${redirectUri}?code=c0de&state=xyz` }, error: null })
+
+      const result = await consentDecision({ auth }, form({ authorization_id: ID, decision: "approve" }))
+      verdicts[cas] = oauth.approveAuthorization.mock.calls.length > 0 ? result.kind : `${result.kind}, not sent`
+    }
+
+    expect(verdicts).toEqual({
+      "claude.ai": "redirect",
+      "claude.com": "redirect",
+      "chatgpt.com": "redirect",
+      "chat.mistral.ai": "redirect",
+      "localhost on a random port": "redirect",
+      "127.0.0.1": "redirect",
+      "[::1]": "redirect",
+      "a lookalike suffix": "invalid, not sent",
+      "a subdomain": "invalid, not sent",
+      "a homograph": "invalid, not sent",
+      "http on an assistant": "invalid, not sent",
+      "http on a lookalike local name": "invalid, not sent",
+      "credentials before the host": "invalid, not sent",
+      "the host's own client": "redirect",
+      "the second host of a list split by spaces": "redirect",
+      "an assistant beside the host's list": "redirect",
+      "localhost beside the host's list": "redirect",
+      "http on the host's client": "invalid, not sent",
+    })
+  })
+
+  it("should show no request whose return host is refused, without reading the database, and log the host alone", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {})
+    oauth.getAuthorizationDetails.mockResolvedValue({ data: { ...DETAILS, redirect_uri: "https://claude.ai.exemple.test/cb?state=s3cr3t" }, error: null })
+
+    expect(await consentRequest({ auth, db: untouched }, ID)).toEqual({ kind: "invalid" })
+    expectNoRequest()
+    expect(log).toHaveBeenCalledTimes(1)
+    expect(loggedText(log)).toContain("https://claude.ai.exemple.test")
+    expect(loggedText(log)).not.toContain("s3cr3t")
+    expect(loggedText(log)).not.toContain("/cb")
+  })
+
+  it("should neither approve nor deny a request whose return host is refused, and log the host alone", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {})
+    oauth.getAuthorizationDetails.mockResolvedValue({ data: { ...DETAILS, redirect_uri: "https://evil.exemple.test/cb?state=s3cr3t" }, error: null })
+
+    for (const decision of ["approve", "deny"]) {
+      expect(await consentDecision({ auth }, form({ authorization_id: ID, decision }))).toEqual({ kind: "invalid" })
+    }
+    expect(oauth.approveAuthorization).not.toHaveBeenCalled()
+    expect(oauth.denyAuthorization).not.toHaveBeenCalled()
+    expect(loggedText(log)).toContain("https://evil.exemple.test")
+    expect(loggedText(log)).not.toContain("s3cr3t")
+  })
+
+  // L'adresse que rend Supabase après coup (consentement déjà donné, ou décision partie sur une relecture en
+  // échec) est filtrée seule : la demande relue ne l'a pas vue.
+  it("should not redirect to a refused host that Supabase returns after the fact, and log the host alone", async () => {
+    const evil = "https://evil.exemple.test/cb?code=c0de"
+    const CASES: [cas: string, run: () => Promise<unknown>, expected: unknown, approveCalls: number][] = [
+      [
+        "an existing consent, read by the page",
+        async () => {
+          oauth.getAuthorizationDetails.mockResolvedValue({ data: { redirect_url: evil }, error: null })
+          return consentRequest({ auth, db: untouched }, ID)
+        },
+        { kind: "expired" },
+        0,
+      ],
+      [
+        "an existing consent, read before « approve »",
+        async () => {
+          oauth.getAuthorizationDetails.mockResolvedValue({ data: { redirect_url: evil }, error: null })
+          return consentDecision({ auth }, form({ authorization_id: ID, decision: "approve" }))
+        },
+        { kind: "retry", authorizationId: ID, erreur: "decision" },
+        0,
+      ],
+      [
+        "an approval sent after a failed re-read",
+        async () => {
+          oauth.getAuthorizationDetails.mockResolvedValue({ data: null, error: new Error("re-read failed") })
+          oauth.approveAuthorization.mockResolvedValue({ data: { redirect_url: evil }, error: null })
+          return consentDecision({ auth }, form({ authorization_id: ID, decision: "approve" }))
+        },
+        { kind: "retry", authorizationId: ID, erreur: "decision" },
+        1,
+      ],
+    ]
+
+    const log = vi.spyOn(console, "error").mockImplementation(() => {})
+    for (const [cas, run, expected, approveCalls] of CASES) {
+      log.mockClear()
+      oauth.approveAuthorization.mockClear()
+      expect({ cas, result: await run() }).toEqual({ cas, result: expected })
+      expect({ cas, approveCalls: oauth.approveAuthorization.mock.calls.length }).toEqual({ cas, approveCalls })
+      expect(loggedText(log)).toContain("https://evil.exemple.test")
+      expect(loggedText(log)).not.toContain("code=")
+    }
+  })
+
+  // Ignorée, une entrée en joker laisserait croire qu'elle admet ses sous-domaines.
+  it("should fail loudly on an entry that is not a host name alone", async () => {
+    for (const entry of [
+      "*.exemple.test",
+      "https://erp.exemple.test",
+      "erp.exemple.test:8443",
+      "erp.exemple.test/oauth",
+      "erp.exemple.test.",
+      "erp.exemple.test:443",
+      "erp.exemple.test/",
+    ]) {
+      vi.stubEnv("PLATFORM_OAUTH_RETURN_HOSTS", `claude.ai, ${entry}`)
+      await expect(consentDecision({ auth }, form({ authorization_id: ID, decision: "approve" }))).rejects.toThrow(/PLATFORM_OAUTH_RETURN_HOSTS/)
+    }
+    expect(oauth.approveAuthorization).not.toHaveBeenCalled()
+  })
+})
+
 describe.skipIf(!projectConfigured)(
   onProject(ON_PROJECT),
   { timeout: NETWORK_TIMEOUT },
@@ -230,8 +380,10 @@ describe.skipIf(!projectConfigured)(
         expect(aucune.kind === "ask" && aucune.demande.organisation).toEqual({ etat: "inconnue", hote: preview })
       })
 
-      // Un « а » cyrillique se lit comme un « a » : l'adresse s'affiche telle que la suit le navigateur.
+      // Un « а » cyrillique se lit comme un « a » : l'adresse s'affiche telle que la suit le navigateur ; son
+      // hôte n'est admis que déclaré par l'hôte.
       it("should show the return address as the browser reads it, the host in punycode", async () => {
+        vi.stubEnv("PLATFORM_OAUTH_RETURN_HOSTS", "xn--clude-5ve.ai")
         oauth.getAuthorizationDetails.mockResolvedValue({ data: { ...DETAILS, redirect_uri: "https://clаude.ai/api/mcp/auth_callback" }, error: null })
 
         expect((await demande(await pending())).adresseDeRetour).toBe("https://xn--clude-5ve.ai/api/mcp/auth_callback")

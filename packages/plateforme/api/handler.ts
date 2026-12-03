@@ -22,6 +22,7 @@ import { connectorLogoResponse, isConnectorLogoRoute } from "./connector-logo"
 import { fileHtmlResponse, isFileHtmlRoute } from "./files-html"
 import { homeRoutes } from "./home"
 import { invitationsRoutes } from "./invitations"
+import { readJson } from "./json-body"
 import { membersRoutes } from "./members"
 import { nodesRoutes } from "./nodes"
 import { platformAccessRoutes } from "./platform-access"
@@ -241,15 +242,6 @@ function matchRoute(segments: readonly string[], method: string): MatchedRoute |
   } catch {
     // Un `%` mal formé ne désigne aucune ressource.
     return null
-  }
-}
-
-async function readJson(request: Request): Promise<Json> {
-  const text = await request.text()
-  try {
-    return JSON.parse(text)
-  } catch {
-    throw new PlatformError("invalid_arguments", "Request body must be JSON.")
   }
 }
 

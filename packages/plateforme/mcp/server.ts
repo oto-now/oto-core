@@ -33,6 +33,7 @@ import { isPlatformError, PlatformError, type PlatformErrorCode } from "../serve
 import { recordFeedback } from "../server/feedback"
 import { find } from "../server/find"
 import type { Identity, IdentityOrg } from "../server/identity"
+import { jsonShapeRefusal } from "../server/json"
 import { clip, failedEntry, journalError, openedEntry, servedEntry, withoutRequest, type JournalEntry } from "../server/journal"
 import { preferredTheme } from "../server/language"
 import { sayingPublished, withoutDraftRequest } from "../server/nodes/publish-always"
@@ -137,7 +138,7 @@ const SERVICES: { [K in ToolKey]: Service<K> } = {
   read: ({ db, identity, origin, widgets, accessToken, gate }, input, ctx) =>
     readNode(db, identity, input, { origin, views: widgets, viewer: { accessToken, ctx: ctx?.code ?? null, host: ctx?.host ?? null }, pseudonymized: Boolean(gate) }),
   call: ({ db, identity, origin, activeConnectors, trace, accessToken, gate, entry }, input, ctx) =>
-    runCall({ db, identity, ctxCode: ctx?.code ?? null, ctxHost: ctx?.host ?? null, origin, activeConnectors, trace, accessToken, dictionary: entry?.dictionary, gated: Boolean(gate) }, input),
+    runCall({ db, identity, ctxCode: ctx?.code ?? null, ctxHost: ctx?.host ?? null, origin, activeConnectors, trace, accessToken, dictionary: entry?.dictionary, gated: Boolean(gate), confirmByToken: true }, input),
   // La provenance d'un bloc écrit par un assistant porte le code `ctx` de la conversation (AC28).
   // `places` : `find` de `replace_text` qui porte un jeton se cherche dans le texte pseudonymisé (pseudonymisation).
   // Un assistant ne laisse plus de brouillon : `publish: false` est retiré, et la réponse le dit (`publish-always.ts`).
@@ -190,7 +191,7 @@ function failureOf(error: unknown, prefix: string): { code: PlatformErrorCode; m
   return { code: "internal", message: `Internal error. Retry once, then report it with ${prefix}_feedback (type error).` }
 }
 
-/** Gardes dans l'ordre : nom d'outil, taille, `ctx` (sauf `context`), Zod ; puis le service. */
+/** Gardes dans l'ordre, après la forme (`runTool`) : nom d'outil, taille, `ctx` (sauf `context`), Zod ; puis le service. */
 async function serve(deps: MemberDeps, call: ToolCall, validated: { ctx: ValidCtx | null }) {
   const { name, args, size } = call
   const prefix = deps.org.prefix
@@ -222,8 +223,13 @@ async function runTool(
   const trace: CallTrace = {}
   const member: MemberDeps = { ...deps, identity: deps.caller.identity, trace }
   const started = Date.now()
+  // La forme d'abord : sérialiser, masquer ou pseudonymiser une imbrication sans borne épuiserait la pile avant toute
+  // garde. Refusée, la ligne de journal ne porte pas les arguments, ni leur taille.
+  const misshapen = jsonShapeRefusal(args, "Arguments")
   // La demande de la personne (phrase de `context`, mots de `find`) ne va jamais au journal ; sa taille réelle, si.
-  const opened = { ...openEntry(member, "tools/call", withoutRequest(toolKey(deps.org.prefix, name), args)), args_chars: JSON.stringify(args).length }
+  const opened = misshapen
+    ? { ...openEntry(member, "tools/call", {}), args_chars: null }
+    : { ...openEntry(member, "tools/call", withoutRequest(toolKey(deps.org.prefix, name), args)), args_chars: JSON.stringify(args).length }
   const entry: JournalEntry = { ...opened, tool: clip(name, MAX_NAME_CHARS), ctx: ctxOfArgs(args) }
   // La fonction demandée, posée avant les gardes : un `call` refusé la garde (E03-S04, N7).
   if (toolKey(deps.org.prefix, name) === "call") entry.target = functionOfArgs(args)
@@ -231,11 +237,12 @@ async function runTool(
   // La porte (pseudonymisation) : lue avant le service, fermée en cas de panne ; rien ne part en clair.
   let gate: Pseudonymizer | null = null
   try {
+    if (misshapen) throw misshapen
     const pseudonymization = await pseudonymizationFor(member.db, member.identity.org.id)
     gate = pseudonymization.gate
     member.gate = gate
     member.entry = await pseudonymization.entry(args)
-    const served = await serve(member, { name, args, size: opened.args_chars }, validated)
+    const served = await serve(member, { name, args, size: opened.args_chars ?? 0 }, validated)
     // Un code périmé : l'avis en tête du texte, le nouveau code aussi en champ (`new_ctx`).
     const output = validated.ctx?.changed
       ? { ...served, text: withCtxNotice(served.text, deps.org.prefix, validated.ctx), data: { ...served.data, new_ctx: validated.ctx.code } }

@@ -168,14 +168,25 @@ describe.skipIf(!sqlConfigured)(
         const claire = spyDb(dbOf(ref, "claire"), { before: (query) => void order.push(`${query.op} ${query.target}`) })
         const created = await inviteMember(claire.db, ref.identityOf("claire"), { email: ` ${invited.toUpperCase()} `, role: "member", teamId: ventes }, REDIRECT)
         expect(order).toEqual(["select teams", "insert invitations", "signInWithOtp, committed: 1"])
-        expect(otp).toHaveBeenCalledWith({ email: invited, options: { shouldCreateUser: true, emailRedirectTo: REDIRECT.redirectTo } })
+        expect(otp).toHaveBeenCalledWith({
+          email: invited,
+          options: { shouldCreateUser: true, emailRedirectTo: REDIRECT.redirectTo, data: { platform_invitation: expect.any(String) } },
+        })
         // L'échéance a la forme que PostgREST lui donnait : celle que lisent l'API et l'écran.
         const [stored] = await seed.admin`
           select org_id, email, role, team_id, invited_by, revoked_at, to_json(expires_at) #>> '{}' as expires_at
             from platform.invitations where id = ${created.invitation.id}`
         expect(ref.readable({ created, stored })).toEqual({
           created: { invitation: { id: expect.any(String), email: invited, role: "member", teamId: TEAMS.ventes.id, teamIds: [TEAMS.ventes.id], expiresAt: stored.expires_at }, emailed: true },
-          stored: { org_id: ORG.id, email: invited, role: "member", team_id: TEAMS.ventes.id, invited_by: PEOPLE.claire.id, revoked_at: null, expires_at: stored.expires_at },
+          stored: {
+            org_id: ORG.id,
+            email: invited,
+            role: "member",
+            team_id: TEAMS.ventes.id,
+            invited_by: PEOPLE.claire.id,
+            revoked_at: null,
+            expires_at: stored.expires_at,
+          },
         })
       })
 

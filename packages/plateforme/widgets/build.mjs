@@ -95,6 +95,11 @@ function erpViewsPlugin(views, sources) {
   }
 }
 
+/** Un avertissement `INVALID_ANNOTATION` venu d'un module de zod, et lui seul. */
+function zodAnnotation(warning) {
+  return warning.code === 'INVALID_ANNOTATION' && (warning.id ?? '').split(sep).join('/').includes('/node_modules/zod/')
+}
+
 /** Le HTML du bundle : vues du paquet, et `views` de l'ERP (nom → fichier `.tsx` absolu). */
 async function buildWidgetHtml({ views = {}, sources = [] } = {}) {
   const { build, react, viteSingleFile, tailwind } = await buildTools()
@@ -110,7 +115,14 @@ async function buildWidgetHtml({ views = {}, sources = [] } = {}) {
       dedupe: ['react', 'react-dom'],
     },
     css: { postcss: { plugins: [tailwind()] } },
-    build: { write: false, reportCompressedSize: false, chunkSizeWarningLimit: 4096 },
+    build: {
+      write: false,
+      reportCompressedSize: false,
+      chunkSizeWarningLimit: 4096,
+      // Zod 4.6 place des commentaires `@__PURE__` que Rollup ne sait pas lire et retire : un avertissement par build,
+      // sans effet sur le bundle, que `oto-platform widgets build` ne montre pas à l'hôte.
+      rollupOptions: { onwarn: (warning, warn) => (zodAnnotation(warning) ? undefined : warn(warning)) },
+    },
   })
   const outputs = (Array.isArray(output) ? output : [output]).flatMap((one) => one.output ?? [])
   const page = outputs.find((one) => one.fileName === 'index.html')

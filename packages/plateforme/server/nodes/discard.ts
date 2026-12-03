@@ -128,7 +128,7 @@ export const nodeDiscardDraft = defineFunction({
   class: "sensitive",
   origin: "paquet",
   description:
-    "Discards the pending draft of a published page, procedure, Contexte or table: its draft blocks, pending title and summary, and a pending table header go; the published revision stays as it is. Use it when a publication was refused and the user wants to go back to the published version, e.g. a table header change refused on publish. Two steps: a summary of what would be lost, then confirm: true after the user agreed. Cannot be undone.",
+    "Discards the pending draft of a published page, procedure, Contexte or table: its draft blocks, pending title and summary, and a pending table header go; the published revision stays as it is. Use it when a publication was refused and the user wants to go back to the published version, e.g. a table header change refused on publish. Two steps: a summary of what would be lost, then confirm set to its confirm_token after the user agreed. Cannot be undone.",
   schema: nodePathArgsSchema,
   examples: [{ path: "ventes/salons" }],
   refusals: [

@@ -569,6 +569,14 @@ propre workflow (`supabase db push`, sur Supabase comme sur un Postgres sans Sup
      invitations ; un paquet plus ancien avec elle garde son comportement (une équipe), et son `transfer_owner` vers un
      espace où l'appelant n'écrit pas est refusé par la base (`42501`, traduit en `forbidden`). Rien à relancer avant.
      Rollback dans le fichier.
+- `20261203120000_platform_jeton_d_invitation.sql` (identité et connexion, mode Supabase, le jeton d'une invitation) : la
+  colonne `invitations.token_hash` (empreinte SHA-256 en hexadécimal, contrôlée par `invitations_token_hash_check`,
+  écrite par `inviteMember` sous la session de qui invite), la fonction `verify_invitation_token(email, token)`
+  (`security definer`, accordée au seul `supabase_auth_admin` quand le rôle existe) et `hook_before_user_created`
+  recréé (corps de `20261122184838`, droit inchangé) : une invitation ouverte qui porte une empreinte n'admet que son
+  jeton, lu dans les métadonnées du compte demandé ; une invitation ouverte sans empreinte, écrite avant ou inscrite
+  sans email, admet l'adresse comme avant. Additif, aucune ligne réécrite ; le paquet sans elle échoue à l'invitation
+  par email. Rien à relancer avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

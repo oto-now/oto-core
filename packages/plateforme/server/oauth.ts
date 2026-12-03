@@ -18,6 +18,7 @@ import type { PlatformDb } from "./db"
 import { fromDatabaseError, isPlatformError, PlatformError } from "./errors"
 import { normalizeHost, resolveOrg, servedHost, type ServedHost } from "./identity"
 import { oidcMode } from "./issuer"
+import { PlatformConfigError } from "./sql"
 
 export const CONSENT_PATH = "/oauth/consent"
 
@@ -89,17 +90,71 @@ export type ConsentDecisionResult = ToAssistant | { kind: "retry"; authorization
 const UNDETERMINED: ConsentOrg = { etat: "indeterminee" }
 const ADMINISTRATION: ConsentOrg = { etat: "administration" }
 
+/** Les hôtes du poste : admis aussi en `http`, sur tout port (Claude Code écoute sur un port tiré au hasard). */
+const LOCAL_RETURN_HOSTS: ReadonlySet<string> = new Set(["localhost", "127.0.0.1", "[::1]"])
+
+/**
+ * Hôtes de retour toujours admis : ceux des assistants, hôte exact sans sous-domaine
+ * (`mcp-patterns.md § 6`), et ceux du poste.
+ */
+const DEFAULT_RETURN_HOSTS = ["claude.ai", "claude.com", "chatgpt.com", "chat.mistral.ai", ...LOCAL_RETURN_HOSTS]
+
+/**
+ * Le nom d'hôte d'une entrée de `PLATFORM_OAUTH_RETURN_HOSTS`, tel que le lit le navigateur (punycode,
+ * minuscules). Une entrée qui n'est pas un nom d'hôte seul (schéma, port, chemin, joker, point final) lève
+ * `PlatformConfigError` : ignorée, un `*.exemple.fr` laisserait croire qu'il admet ses sous-domaines.
+ * `URL` efface un port par défaut ou vide et une barre finale, et garde le point final, que le
+ * navigateur garde aussi : `exemple.fr.` n'admettrait jamais `exemple.fr`. Ils sont refusés sur l'entrée.
+ */
+function declaredReturnHost(entry: string): string {
+  try {
+    const url = new URL(`https://${entry}`)
+    const notAlone = /\.$|:\d*$|[/\\]/.test(entry) || url.hostname.includes("*")
+    if (!notAlone && url.href === `https://${url.hostname}/`) return url.hostname
+  } catch {
+    // Illisible : refusée ci-dessous.
+  }
+  throw new PlatformConfigError(`PLATFORM_OAUTH_RETURN_HOSTS: "${entry}" is not a host name alone (no scheme, port, path nor wildcard)`)
+}
+
+/**
+ * Les hôtes de retour admis : la liste par défaut, étendue de ceux de `PLATFORM_OAUTH_RETURN_HOSTS`
+ * (séparés par des virgules ou des espaces). Étendue et non remplacée : un hôte y ajoute son propre
+ * client, et un hôte ajouté plus tard à la liste par défaut atteint tous les hôtes. Lue à chaque
+ * demande, comme `oidcMode`.
+ */
+function returnHosts(): ReadonlySet<string> {
+  const declared = (process.env.PLATFORM_OAUTH_RETURN_HOSTS ?? "").split(/[\s,]+/).filter(Boolean)
+  return new Set([...DEFAULT_RETURN_HOSTS, ...declared.map(declaredReturnHost)])
+}
+
+/**
+ * L'adresse de retour d'un client, si elle est admise : `http:` ou `https:` sans identifiants
+ * (`webUrl`), en `https` sur un hôte admis, ou en `http` aussi sur un hôte du poste. L'enregistrement
+ * dynamique des clients est ouvert : sans cette liste, n'importe qui enregistrerait un client au nom
+ * d'un assistant connu, avec une adresse de retour chez lui, qui recevrait le code après « Autoriser ».
+ * L'adresse peut porter le code ou l'état : le journal ne dit que son schéma et son hôte. `null` si refusée.
+ */
+function admittedReturn(address: string): string | null {
+  const href = webUrl(address)
+  if (!href) {
+    console.error("[platform] consent: return address refused, neither http nor https")
+    return null
+  }
+  const { protocol, hostname } = new URL(href)
+  if (returnHosts().has(hostname) && (protocol === "https:" || LOCAL_RETURN_HOSTS.has(hostname))) return href
+  console.error(`[platform] consent: return host refused, not admitted by PLATFORM_OAUTH_RETURN_HOSTS or its default list: ${protocol}//${hostname}`)
+  return null
+}
+
 /**
  * Retour vers l'assistant par l'adresse que rend Supabase. Elle est bâtie sur la `redirect_uri` que
- * le client a lui-même enregistrée (enregistrement dynamique ouvert) et part dans `redirect()`, dont
- * Next fait un `location.assign` sans filtrer `javascript:` : `http:` et `https:` seulement, ceux des
- * trois hosts (`mcp-patterns.md § 6`). Elle porte le code : jamais au journal. `null` si refusée.
+ * le client a lui-même enregistrée et part dans `redirect()`, dont Next fait un `location.assign` sans
+ * filtrer `javascript:` : une adresse admise seulement (`admittedReturn`). `null` si refusée.
  */
 function toAssistant(redirectUrl: string): ToAssistant | null {
-  const url = webUrl(redirectUrl)
-  if (url) return { kind: "redirect", url }
-  console.error("[platform] consent: return address refused, neither http nor https")
-  return null
+  const url = admittedReturn(redirectUrl)
+  return url ? { kind: "redirect", url } : null
 }
 
 /**
@@ -196,8 +251,9 @@ async function consentOrg(db: PlatformDb, authorizationId: string, chooseHost?: 
 
 /**
  * La demande d'autorisation, lue avec la session de la personne. `invalid` : identifiant hors motif,
- * aucun appel au SDK ; `expired` : demande expirée, déjà tranchée ou ouverte avec un autre compte, ou
- * adresse de retour ni `http:` ni `https:` ; `redirect` : consentement déjà donné ; `ask` : l'écran
+ * aucun appel au SDK, ou adresse de retour non admise (`admittedReturn`), aucune lecture de la base ;
+ * `expired` : demande expirée, déjà tranchée ou ouverte avec un autre compte, ou consentement déjà
+ * donné vers une adresse de retour non admise ; `redirect` : consentement déjà donné ; `ask` : l'écran
  * à montrer. En mode OIDC, `not_found` avant tout appel : le consentement des assistants se donne chez
  * l'émetteur, et Supabase Auth n'a aucune demande à montrer (E01-S11, AC-a10).
  */
@@ -217,6 +273,8 @@ export async function consentRequest(
   }
   // Un consentement existe déjà : cette première lecture vient d'approuver la demande.
   if (!("authorization_id" in data)) return toAssistant(data.redirect_url) ?? { kind: "expired" }
+  // Une demande dont le code partirait hors des hôtes admis n'est pas montrée : « lien invalide ».
+  if (!admittedReturn(data.redirect_uri)) return { kind: "invalid" }
 
   // Supabase omet `scope` quand il est vide (omitempty), malgré son type ; l'ordre et les doublons
   // restent ceux du host.
@@ -238,8 +296,10 @@ export async function consentRequest(
  * La décision du formulaire (`authorization_id`, `decision`), partie avec `skipBrowserRedirect` :
  * l'hôte redirige. La demande est relue d'abord (AC15). Tranchée dans un autre onglet ou expirée, elle
  * répond en erreur (400) à la relecture comme à la décision : `retry`, et la page, qui ne peut plus
- * la lire, dit qu'elle ne peut plus être tranchée (HN-E02S02-20). Sur un échec passager de la
- * relecture, la décision part quand même : son propre échec dira de réessayer.
+ * la lire, dit qu'elle ne peut plus être tranchée (HN-E02S02-20). Relue vers une adresse de retour non
+ * admise, rien ne part chez Supabase : `invalid`. Sur un échec passager de la relecture, la décision
+ * part quand même : son propre échec dira de réessayer, et l'adresse qu'elle rend est filtrée
+ * (`toAssistant`) avant toute redirection.
  */
 export async function consentDecision(deps: { auth: ConsentAuth }, formData: FormData): Promise<ConsentDecisionResult> {
   const parsed = consentDecisionSchema.safeParse(Object.fromEntries(formData))
@@ -249,6 +309,8 @@ export async function consentDecision(deps: { auth: ConsentAuth }, formData: For
 
   const current = await deps.auth.oauth.getAuthorizationDetails(authorizationId)
   if (current.error) console.error("[platform] consent: re-read before the decision", current.error)
+  // Ni accord ni refus vers une adresse de retour non admise : le code n'est jamais émis pour elle.
+  if (current.data && "authorization_id" in current.data && !admittedReturn(current.data.redirect_uri)) return { kind: "invalid" }
   // Seule la première lecture d'une demande rend l'adresse de retour à la place des détails, quand un
   // consentement existe déjà : elle vient de l'approuver. « Autoriser » y va ; « Refuser » n'a plus
   // rien à refuser.

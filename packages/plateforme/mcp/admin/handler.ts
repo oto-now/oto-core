@@ -17,7 +17,7 @@ import { rawRequestHost, requestOrigin } from "../../server/identity"
 import { initializeSignatures } from "../../server/journal"
 import { MCP_ADMIN_RESOURCE_PATH } from "../../server/oauth"
 import { verifiedCaller, type VerifyToken } from "../auth"
-import { rpcError } from "../handler"
+import { readRpcBody, rpcError } from "../handler"
 import { buildAdminServerOptions, installAdmin, type AdminMcpDeps } from "./server"
 
 const RESOURCE_METADATA_PATH = `/.well-known/oauth-protected-resource${MCP_ADMIN_RESOURCE_PATH}`
@@ -78,10 +78,12 @@ function initializeEntries(deps: AdminMcpDeps, body: string): AdminJournalEntry[
   return initializeSignatures(body).map((host) => ({ ...adminJournalEntry(deps.caller, { method: "initialize", userAgent: deps.userAgent }), host }))
 }
 
-type RequestContext = { body: string; userAgent: string | null; defer: Defer; orgCreation: OrgCreationHook | undefined }
+type RequestContext = { userAgent: string | null; defer: Defer; orgCreation: OrgCreationHook | undefined }
 
 async function serveAdmin(request: Request, context: RequestContext): Promise<Response> {
-  if (!parses(context.body)) return rpcError(400, -32700, "Parse error")
+  const body = await readRpcBody(request)
+  if (body instanceof Response) return body
+  if (!parses(body)) return rpcError(400, -32700, "Parse error")
   const auth = request.auth
   // Impossible derrière `withMcpAuth` (`required`) : gardé pour que le type ne mente pas.
   if (!auth) return rpcError(401, -32001, "Authentication required.")
@@ -103,7 +105,7 @@ async function serveAdmin(request: Request, context: RequestContext): Promise<Re
   })
   const response = await mcp(request)
   // Refus du transport (406, 415, version de protocole) : rien n'a été servi, aucun `initialize`.
-  if (response.status < 400) deps.journal.push(...initializeEntries(deps, context.body))
+  if (response.status < 400) deps.journal.push(...initializeEntries(deps, body))
   // Les outils écrivent encore pendant le flux de la réponse : le journal part après elle.
   context.defer(() => flushAdminJournal(deps.db, deps.caller, deps.journal))
   return response
@@ -112,7 +114,8 @@ async function serveAdmin(request: Request, context: RequestContext): Promise<Re
 /**
  * `POST /api/mcp-admin`. `verifyToken` : `makeVerifyToken()` de `../auth` ; `defer` : `after` de Next ;
  * `orgCreation` : le point de création de l'hôte (E09-S02), à relire à chaque requête, absent chez un ERP.
- * Sans jeton valide : 401 avec métadonnées ; hors de l'équipe plateforme : 401 sans ; base injoignable : 503.
+ * Sans jeton valide : 401 avec métadonnées ; corps au-delà de 4 Mio : 413 ; hors de l'équipe plateforme : 401 sans ;
+ * base injoignable : 503.
  */
 export async function handleAdminMcp(
   request: Request,
@@ -121,7 +124,6 @@ export async function handleAdminMcp(
   // Avant toute validation : chez un hôte empaqueté, Zod n'a pas ses messages (`schemas/zod-messages.ts`).
   ensureZodMessages()
   const context: RequestContext = {
-    body: await request.clone().text(),
     userAgent: request.headers.get("user-agent"),
     defer: options.defer,
     orgCreation: options.orgCreation,

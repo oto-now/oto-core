@@ -6,8 +6,10 @@
 // Repris du banc E03 (`mcp-test/src/auth-test/http.ts` l. 98-156) : `withMcpAuth`, handler construit
 // par requête, corps illisible refusé avant mcp-handler, 405. Retiré : l'organisation résolue
 // avant le jeton par une clé de service (N1) et les lignes de refus au journal (N2, AC2).
+import { DEFAULT_MAX_REQUEST_BODY_SIZE, requestBodyTooLargeMessage } from "@modelcontextprotocol/sdk/server/requestBody.js"
 import { createMcpHandler, getPublicOrigin, withMcpAuth } from "mcp-handler"
 import { ensureZodMessages } from "../schemas/zod-messages"
+import { readBounded } from "../server/bounded-read"
 import { servesCapability } from "../server/catalog/surface-source"
 import { loadActiveConnectors, loadOpenConnectors } from "../server/connectors/activations"
 import { createPlatformDb } from "../server/db"
@@ -41,6 +43,20 @@ export type ResolvedMcpRequest =
 
 export function rpcError(status: number, code: number, message: string): Response {
   return Response.json({ jsonrpc: "2.0", error: { code, message }, id: null }, { status })
+}
+
+/**
+ * Le corps JSON-RPC d'une porte (celle-ci, `admin/handler.ts`), lu après le jeton sous la borne du transport du SDK
+ * (4 Mio) : un `Content-Length` au-delà est refusé sans rien lire, sinon la lecture s'arrête au premier morceau de trop
+ * (`readBounded`). Le 413 est celui que le transport rendrait ; sans cette lecture, la copie du corps se lisait entière.
+ */
+export async function readRpcBody(request: Request): Promise<string | Response> {
+  const tooLarge = () => rpcError(413, -32000, requestBodyTooLargeMessage(DEFAULT_MAX_REQUEST_BODY_SIZE))
+  if (Number(request.headers.get("content-length")) > DEFAULT_MAX_REQUEST_BODY_SIZE) return tooLarge()
+  const source = request.clone().body
+  if (!source) return ""
+  const bytes = await readBounded(source, DEFAULT_MAX_REQUEST_BODY_SIZE, tooLarge)
+  return bytes instanceof Response ? bytes : new TextDecoder().decode(bytes)
 }
 
 /** GET et DELETE : ni flux SSE ni session (ADR-009). */
@@ -112,11 +128,13 @@ function initializeEntries(deps: McpDeps, body: string): JournalEntry[] {
   }))
 }
 
-type RequestContext = { body: string; host: string | null; chooseHost?: ServedHost; origin: string; userAgent: string | null; defer: Defer; widgets: boolean }
+type RequestContext = { host: string | null; chooseHost?: ServedHost; origin: string; userAgent: string | null; defer: Defer; widgets: boolean }
 
 async function serveAuthenticated(request: Request, context: RequestContext): Promise<Response> {
+  const body = await readRpcBody(request)
+  if (body instanceof Response) return body
   // mcp-handler lit le corps sans attendre son échec : il ne répondrait jamais (banc E03).
-  if (!isJson(context.body)) return rpcError(400, -32700, "Parse error")
+  if (!isJson(body)) return rpcError(400, -32700, "Parse error")
   const auth = request.auth
   // Impossible derrière `withMcpAuth` (`required`) : gardé pour que le type ne mente pas.
   if (!auth) return rpcError(401, -32001, "Authentication required.")
@@ -142,7 +160,7 @@ async function serveAuthenticated(request: Request, context: RequestContext): Pr
   })
   const response = await mcp(request)
   // Refus du transport (406, 415, version de protocole) : rien n'a été servi, aucun `initialize`.
-  if (response.status < 400) deps.journal.push(...initializeEntries(deps, context.body))
+  if (response.status < 400) deps.journal.push(...initializeEntries(deps, body))
   // Les outils écrivent encore pendant le flux de la réponse : le journal part après elle (AC17).
   if (deps.caller.kind === "member") context.defer(() => writeJournal(deps.db, deps.journal))
   return response
@@ -153,13 +171,12 @@ async function serveAuthenticated(request: Request, context: RequestContext): Pr
  * widget routeur sur `call` et `read` (éteint par défaut : texte seul, story widgets-dans-la-conversation) ; `host` :
  * l'adresse à servir, choisie par l'hôte (`ServedHost`), à défaut l'adresse appelée ; l'origine du 401 et des liens reste
  * celle de la requête.
- * Sans jeton valide : 401 ; adresse sans organisation : 404 ; base injoignable : 503.
+ * Sans jeton valide : 401 ; corps au-delà de 4 Mio : 413 ; adresse sans organisation : 404 ; base injoignable : 503.
  */
 export async function handleMcpPost(request: Request, options: { verifyToken: VerifyToken; defer: Defer; widgets?: boolean; host?: ServedHost }): Promise<Response> {
   // Avant toute validation : chez un hôte empaqueté, Zod n'a pas ses messages (`schemas/zod-messages.ts`).
   ensureZodMessages()
   const context: RequestContext = {
-    body: await request.clone().text(),
     host: requestHost(request.headers),
     chooseHost: options.host,
     origin: getPublicOrigin(request),

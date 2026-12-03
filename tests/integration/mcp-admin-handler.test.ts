@@ -108,6 +108,28 @@ describe("POST /api/mcp-admin without a valid token (AC1)", () => {
   })
 })
 
+describe("POST /api/mcp-admin with a body over 4 MiB", () => {
+  it("should refuse it sent without Content-Length with 413, stopped at the bound, before reading the platform team", async () => {
+    // Un flux sans fin, compté : lu en entier, le test ne finirait pas.
+    let sent = 0
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += 65_536
+        controller.enqueue(new Uint8Array(65_536).fill(0x20))
+      },
+    })
+    const headers = new Headers({ "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${await token()}` })
+    // `duplex` n'est pas encore dans le type `RequestInit` de TypeScript, et Node l'exige pour un corps en flux.
+    const request = new Request("http://localhost:3000/api/mcp-admin", { method: "POST", headers, body: endless, duplex: "half" } as RequestInit)
+    const { response, text, tasks } = await call(request)
+    expect(response.status).toBe(413)
+    expect(JSON.parse(text)).toEqual({ jsonrpc: "2.0", error: { code: -32000, message: "Payload Too Large: Request body must not exceed 4194304 bytes" }, id: null })
+    expect(sent).toBeLessThanOrEqual(4 * 1024 * 1024 + 262_144)
+    expect(tasks).toEqual([])
+    expect(createPlatformDb).not.toHaveBeenCalled()
+  })
+})
+
 const SUITE = "admin door on a real database (AC2, AC5, AC22, E09-S02)"
 
 describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_REASON})`, { timeout: NETWORK_TIMEOUT }, () => {

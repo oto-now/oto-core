@@ -210,7 +210,7 @@ export const commentDelete = defineFunction({
   class: "sensitive",
   origin: "paquet",
   description:
-    "Deletes a comment written by the user (or by their assistant in their name); the first comment of a thread takes the thread and all its replies with it, and nothing brings them back. Use it when the user asks to remove one of their comments; to close a discussion, use comment.resolve instead. Two steps: a summary of what would go, then confirm: true after the user agreed. Get the comment id with comment.list. In French: supprimer, retirer un commentaire.",
+    "Deletes a comment written by the user (or by their assistant in their name); the first comment of a thread takes the thread and all its replies with it, and nothing brings them back. Use it when the user asks to remove one of their comments; to close a discussion, use comment.resolve instead. Two steps: a summary of what would go, then confirm set to its confirm_token after the user agreed. Get the comment id with comment.list. In French: supprimer, retirer un commentaire.",
   schema: commentDeleteArgsSchema,
   examples: [{ comment: "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d" }],
   refusals: ["Unknown comment: not a comment of a page you can read.", "A comment of someone else: only its author deletes it; the refusal names them.", CHANGED],

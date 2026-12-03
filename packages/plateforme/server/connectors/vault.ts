@@ -3,8 +3,12 @@
 // seul appel au tiers. Le format vit dans `cli/vault.mjs`, partagé avec la commande `oto-platform accounts secret` ; ce
 // module lit la clé de l'hôte à l'usage (jamais au démarrage : un hôte sans connecteur réel ne la pose pas) et traduit
 // les refus du coffre en erreurs du paquet. Pas de Supabase Vault : le paquet reste portable sur un Postgres nu (ADR-012).
+// Rotation : un chiffré se lit sous la clé courante ou sous `PLATFORM_VAULT_KEY_PREVIOUS` ; tout chiffrement et toute
+// empreinte (HMAC) se font sous la clé courante seule. Aucune empreinte n'est durable : un jeton de confirmation vit une
+// heure, une preuve PKCE le temps d'un consentement, l'empreinte d'un travail le temps qu'il court. Un travail identique
+// en cours au moment de la bascule n'est plus dédoublonné une fois : son empreinte se recalcule sous la nouvelle clé.
 import { createHmac } from "node:crypto"
-import { open, openCredential, parseVaultKey, seal, sealCredential, TOKEN_COLUMN, VAULT_KEY_VARIABLE, VaultError } from "../../cli/vault.mjs"
+import { open, openCredential, parseVaultKey, readVaultKeys, seal, sealCredential, TOKEN_COLUMN, VAULT_KEY_VARIABLE, VaultError } from "../../cli/vault.mjs"
 import { PlatformError } from "../errors"
 import { PlatformConfigError } from "../sql"
 
@@ -13,14 +17,24 @@ type Env = Record<string, string | undefined>
 /** Le secret d'un compte ouvert : ses champs, ou le secret brut d'un seul champ posé au format v1. */
 export type OpenedCredential = { fields: Record<string, string> } | { single: string }
 
-/** La clé de l'hôte ; absente ou mal écrite, `PlatformConfigError` qui nomme la variable (la porte la journalise). */
-function vaultKey(env: Env): Buffer {
+/** Une lecture de clé ; absente ou mal écrite, `PlatformConfigError` qui nomme la variable (la porte la journalise). */
+function configured<T>(read: () => T): T {
   try {
-    return parseVaultKey(env[VAULT_KEY_VARIABLE])
+    return read()
   } catch (error) {
     if (error instanceof VaultError) throw new PlatformConfigError(error.message)
     throw error
   }
+}
+
+/** La clé courante de l'hôte, la seule qui chiffre et signe. */
+function vaultKey(env: Env): Buffer {
+  return configured(() => parseVaultKey(env[VAULT_KEY_VARIABLE]))
+}
+
+/** Les clés qui déchiffrent : la courante, puis la précédente quand elle est posée. */
+function decryptionKeys(env: Env): Buffer[] {
+  return configured(() => readVaultKeys(env))
 }
 
 /**
@@ -44,8 +58,8 @@ export function encryptCredential(accountId: string, fields: Readonly<Record<str
 
 /** Le secret de `accountId`, lu dans `accounts.secret_ciphertext`. */
 export function decryptCredential(accountId: string, ciphertext: string, env: Env = process.env): OpenedCredential {
-  const key = vaultKey(env)
-  return opened(accountId, "secret", () => openCredential(key, accountId, ciphertext))
+  const keys = decryptionKeys(env)
+  return opened(accountId, "secret", () => openCredential(keys, accountId, ciphertext))
 }
 
 /** Le chiffré du jeton d'un échange, à écrire dans `accounts.token_ciphertext`. */
@@ -55,8 +69,8 @@ export function encryptToken(accountId: string, token: string, env: Env = proces
 
 /** Le jeton d'un échange de `accountId`, lu dans `accounts.token_ciphertext`. */
 export function decryptToken(accountId: string, ciphertext: string, env: Env = process.env): string {
-  const key = vaultKey(env)
-  return opened(accountId, "token", () => open(key, accountId, TOKEN_COLUMN, ciphertext).text)
+  const keys = decryptionKeys(env)
+  return opened(accountId, "token", () => open(keys, accountId, TOKEN_COLUMN, ciphertext).text)
 }
 
 /**
@@ -65,6 +79,16 @@ export function decryptToken(accountId: string, ciphertext: string, env: Env = p
  */
 export function consentVerifier(state: string, env: Env = process.env): string {
   return createHmac("sha256", vaultKey(env)).update(`pkce/${state}`, "utf8").digest("base64url")
+}
+
+/**
+ * La signature d'un jeton de confirmation (`confirm-token.ts`) par la clé de l'hôte (HMAC-SHA-256, préfixe `confirm/`),
+ * en hexadécimal : un mot sans séparateur, que la pseudonymisation ne coupe pas. `null` sans clé posée : l'hôte sans
+ * coffre garde `confirm: true` ; une clé mal écrite reste une panne de l'hôte (`PlatformConfigError`).
+ */
+export function confirmationMac(payload: string, env: Env = process.env): string | null {
+  if (!env[VAULT_KEY_VARIABLE]?.trim()) return null
+  return createHmac("sha256", vaultKey(env)).update(`confirm/${payload}`, "utf8").digest("hex")
 }
 
 /**
@@ -78,9 +102,9 @@ export function encryptJobText(subject: string, column: string, text: string, en
 
 /** Le texte d'un travail ; illisible (autre clé, autre travail, autre colonne), panne de l'hôte, sans le chiffré au log. */
 export function decryptJobText(subject: string, column: string, ciphertext: string, env: Env = process.env): string {
-  const key = vaultKey(env)
+  const keys = decryptionKeys(env)
   try {
-    return open(key, subject, column, ciphertext).text
+    return open(keys, subject, column, ciphertext).text
   } catch (error) {
     if (!(error instanceof VaultError)) throw error
     console.error(`[platform] vault: ${column} of job ${subject} unreadable (another key, another job or an unknown format)`)

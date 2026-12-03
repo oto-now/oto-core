@@ -171,7 +171,7 @@ importers:
     dependencies:
       '@hookform/resolvers':
         specifier: ^5
-        version: 5.9.1(@standard-schema/spec@1.1.0)(ajv@8.20.0)(react-hook-form@7.71.2(react@19.2.4))(zod@3.25.76)
+        version: 5.9.1(@standard-schema/spec@1.1.0)(ajv@8.20.0)(react-hook-form@7.71.2(react@19.2.4))(zod@4.6.7)
       '@otomata_tech/oto_platform':
         specifier: workspace:*
         version: link:packages/plateforme
@@ -260,12 +260,12 @@ importers:
         specifier: ^2
         version: 2.6.1
       zod:
-        specifier: ^3
-        version: 3.25.76
+        specifier: ^4.6.6
+        version: 4.6.7
     devDependencies:
       '@modelcontextprotocol/sdk':
         specifier: 1.32.1
-        version: 1.32.1(supports-color@7.2.0)(zod@3.25.76)
+        version: 1.32.1(supports-color@7.2.0)(zod@4.6.7)
       '@otomata_tech/connectors':
         specifier: github:oto-now/connectors#92aa6bb39d032e72533482125332dba67a38ff41&path:/ts
         version: https://codeload.github.com/oto-now/connectors/tar.gz/92aa6bb39d032e72533482125332dba67a38ff41#path:/ts
@@ -343,10 +343,10 @@ importers:
     dependencies:
       '@hookform/resolvers':
         specifier: ^5
-        version: 5.9.1(@standard-schema/spec@1.1.0)(ajv@8.20.0)(react-hook-form@7.71.2(react@19.2.4))(zod@3.25.76)
+        version: 5.9.1(@standard-schema/spec@1.1.0)(ajv@8.20.0)(react-hook-form@7.71.2(react@19.2.4))(zod@4.6.7)
       '@modelcontextprotocol/sdk':
         specifier: 1.32.1
-        version: 1.32.1(supports-color@7.2.0)(zod@3.25.76)
+        version: 1.32.1(supports-color@7.2.0)(zod@4.6.7)
       '@phosphor-icons/react':
         specifier: ^2
         version: 2.1.10(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
@@ -367,7 +367,7 @@ importers:
         version: 6.2.12
       mcp-handler:
         specifier: 1.1.0
-        version: 1.1.0(@modelcontextprotocol/sdk@1.32.1(supports-color@7.2.0)(zod@3.25.76))(next@16.4.6(@babel/core@7.29.0(supports-color@7.2.0))(@playwright/test@1.58.2)(@types/node@22.19.15)(react-dom@19.2.4(react@19.2.4))(react@19.2.4))
+        version: 1.1.0(@modelcontextprotocol/sdk@1.32.1(supports-color@7.2.0)(zod@4.6.7))(next@16.4.6(@babel/core@7.29.0(supports-color@7.2.0))(@playwright/test@1.58.2)(@types/node@22.19.15)(react-dom@19.2.4(react@19.2.4))(react@19.2.4))
       mermaid:
         specifier: 11.17.2
         version: 11.17.2
@@ -375,8 +375,8 @@ importers:
         specifier: ^15 || ^16
         version: 16.4.6(@babel/core@7.29.0(supports-color@7.2.0))(@playwright/test@1.58.2)(@types/node@22.19.15)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       nodemailer:
-        specifier: 10.0.10
-        version: 10.0.10
+        specifier: 10.6.2
+        version: 10.6.2
       postgres:
         specifier: 3.4.9
         version: 3.4.9
@@ -390,12 +390,12 @@ importers:
         specifier: ^7.55
         version: 7.71.2(react@19.2.4)
       zod:
-        specifier: ^3.25
-        version: 3.25.76
+        specifier: ^3.25 || ^4.6.6
+        version: 4.6.7
     devDependencies:
       '@modelcontextprotocol/ext-apps':
         specifier: 1.7.5
-        version: 1.7.5(@modelcontextprotocol/sdk@1.32.1(supports-color@7.2.0)(zod@3.25.76))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@3.25.76)
+        version: 1.7.5(@modelcontextprotocol/sdk@1.32.1(supports-color@7.2.0)(zod@4.6.7))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.6.7)
       '@otomata_tech/connectors':
         specifier: github:oto-now/connectors#92aa6bb39d032e72533482125332dba67a38ff41&path:/ts
         version: https://codeload.github.com/oto-now/connectors/tar.gz/92aa6bb39d032e72533482125332dba67a38ff41#path:/ts
@@ -3766,8 +3766,8 @@ packages:
   node-releases@2.0.36:
     resolution: {integrity: sha512-TdC8FSgHz8Mwtw9g5L4gR/Sh9XhSP/0DEkQxfEFXOpiul5IiHgHan2VhYYb6agDSfp4KuvltmGApc8HMgUrIkA==}
 
-  nodemailer@10.0.10:
-    resolution: {integrity: sha512-He9XskOFms62SyAKkLu8CcGcYHAo+BSHSsORI8s4PJH8qZgZY4L4lDfvyN0twvmbpyG+eGrxpyBlskj9d9rJ8A==}
+  nodemailer@10.6.2:
+    resolution: {integrity: sha512-YZFYjE+wUnu1/lCmB/maoHrU2S1WEsHX+1+91CBX4YCEuvr+Gh/ZJ0GWlaaUJ0iMfzKwYEBXfOK4YO5QLEbRMw==}
     engines: {node: '>=20.0.0'}
 
   nwsapi@2.2.23:
@@ -4596,8 +4596,8 @@ packages:
     peerDependencies:
       zod: ^3.25.28 || ^4
 
-  zod@3.25.76:
-    resolution: {integrity: sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ==}
+  zod@4.6.7:
+    resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
 
 snapshots:
 
@@ -4922,14 +4922,14 @@ snapshots:
     dependencies:
       hono: 4.13.13
 
-  '@hookform/resolvers@5.9.1(@standard-schema/spec@1.1.0)(ajv@8.20.0)(react-hook-form@7.71.2(react@19.2.4))(zod@3.25.76)':
+  '@hookform/resolvers@5.9.1(@standard-schema/spec@1.1.0)(ajv@8.20.0)(react-hook-form@7.71.2(react@19.2.4))(zod@4.6.7)':
     dependencies:
       '@standard-schema/utils': 0.3.0
       react-hook-form: 7.71.2(react@19.2.4)
     optionalDependencies:
       '@standard-schema/spec': 1.1.0
       ajv: 8.20.0
-      zod: 3.25.76
+      zod: 4.6.7
 
   '@humanfs/core@0.19.1': {}
 
@@ -5084,16 +5084,16 @@ snapshots:
     dependencies:
       '@chevrotain/types': 11.1.2
 
-  '@modelcontextprotocol/ext-apps@1.7.5(@modelcontextprotocol/sdk@1.32.1(supports-color@7.2.0)(zod@3.25.76))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@3.25.76)':
+  '@modelcontextprotocol/ext-apps@1.7.5(@modelcontextprotocol/sdk@1.32.1(supports-color@7.2.0)(zod@4.6.7))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.6.7)':
     dependencies:
-      '@modelcontextprotocol/sdk': 1.32.1(supports-color@7.2.0)(zod@3.25.76)
+      '@modelcontextprotocol/sdk': 1.32.1(supports-color@7.2.0)(zod@4.6.7)
       '@standard-schema/spec': 1.1.0
-      zod: 3.25.76
+      zod: 4.6.7
     optionalDependencies:
       react: 19.2.4
       react-dom: 19.2.4(react@19.2.4)
 
-  '@modelcontextprotocol/sdk@1.32.1(supports-color@7.2.0)(zod@3.25.76)':
+  '@modelcontextprotocol/sdk@1.32.1(supports-color@7.2.0)(zod@4.6.7)':
     dependencies:
       '@hono/node-server': 1.19.17(hono@4.13.13)
       ajv: 8.20.0
@@ -5110,8 +5110,8 @@ snapshots:
       json-schema-typed: 8.0.2
       pkce-challenge: 5.0.1
       raw-body: 3.0.2
-      zod: 3.25.76
-      zod-to-json-schema: 3.25.2(zod@3.25.76)
+      zod: 4.6.7
+      zod-to-json-schema: 3.25.2(zod@4.6.7)
     transitivePeerDependencies:
       - supports-color
 
@@ -7777,9 +7777,9 @@ snapshots:
 
   math-intrinsics@1.1.0: {}
 
-  mcp-handler@1.1.0(@modelcontextprotocol/sdk@1.32.1(supports-color@7.2.0)(zod@3.25.76))(next@16.4.6(@babel/core@7.29.0(supports-color@7.2.0))(@playwright/test@1.58.2)(@types/node@22.19.15)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)):
+  mcp-handler@1.1.0(@modelcontextprotocol/sdk@1.32.1(supports-color@7.2.0)(zod@4.6.7))(next@16.4.6(@babel/core@7.29.0(supports-color@7.2.0))(@playwright/test@1.58.2)(@types/node@22.19.15)(react-dom@19.2.4(react@19.2.4))(react@19.2.4)):
     dependencies:
-      '@modelcontextprotocol/sdk': 1.32.1(supports-color@7.2.0)(zod@3.25.76)
+      '@modelcontextprotocol/sdk': 1.32.1(supports-color@7.2.0)(zod@4.6.7)
       chalk: 5.6.2
       commander: 11.1.0
       redis: 4.7.1
@@ -7893,7 +7893,7 @@ snapshots:
 
   node-releases@2.0.36: {}
 
-  nodemailer@10.0.10: {}
+  nodemailer@10.6.2: {}
 
   nwsapi@2.2.23: {}
 
@@ -8793,8 +8793,8 @@ snapshots:
 
   yocto-queue@0.1.0: {}
 
-  zod-to-json-schema@3.25.2(zod@3.25.76):
+  zod-to-json-schema@3.25.2(zod@4.6.7):
     dependencies:
-      zod: 3.25.76
+      zod: 4.6.7
 
-  zod@3.25.76: {}
+  zod@4.6.7: {}
