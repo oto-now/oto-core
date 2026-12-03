@@ -4,6 +4,7 @@
 // `calls.test.ts` joue la matrice entière : ici, qu'ils s'appliquent tels quels (connecteur inactif refusé, fonction
 // sensible sans `confirm` récapitulée sans rien exécuter), que la sortie est typée, et que chaque appel, refus compris,
 // laisse la ligne de journal de `<p>_call` à l'origine près (`method` `api`, ni `ctx` ni `host`).
+import { randomBytes } from "node:crypto"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { mailSendDraft } from "../../packages/plateforme/server/connectors/simulated/mail"
 import { callFunction, HOST_CALL_JOURNAL, type FunctionCallInput } from "../../packages/plateforme/server/function-call"
@@ -23,6 +24,7 @@ let ref: ReferenceOrgSql
 
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllEnvs()
 })
 
 /** Le brouillon de « Mail Ventes » de chaque cas. */
@@ -128,7 +130,9 @@ describe.skipIf(!sqlConfigured)(portable("callFunction on a real database"), { t
     ])
   })
 
-  it("should answer a sensitive function without confirm with its summary and run nothing, then run it with confirm", async () => {
+  // Le serveur de l'hôte est un appelant de confiance : `confirm: true` y vaut accord, la clé du coffre posée ou non.
+  it("should answer a sensitive function without confirm with its summary and run nothing, then run it with confirm: true, the vault key set", async () => {
+    vi.stubEnv("PLATFORM_VAULT_KEY", randomBytes(32).toString("base64"))
     const run = vi.spyOn(mailSendDraft, "run")
     const claire = ref.identityOf("claire")
     const draftId = ref.id(DRAFT_ID)

@@ -8,8 +8,10 @@
  * partie en base64url ; `<clé>` identifie la clé qui a chiffré (empreinte, jamais la clé), de sorte qu'une rotation de
  * `PLATFORM_VAULT_KEY` sache quels chiffrés reposer. Données associées = l'identifiant du compte et le nom de la colonne
  * (`secret_ciphertext`, `token_ciphertext`) : un chiffré recopié sur un autre compte ou dans une autre colonne ne
- * s'ouvre pas. Le format v1 (`v1:<vecteur>:<étiquette>:<chiffré>`, données associées = l'identifiant du compte, un
- * secret brut d'un seul champ) reste lisible dans `secret_ciphertext`. Aucun message d'erreur ne cite le secret, le
+ * s'ouvre pas. Le temps d'une rotation, la clé précédente (`PLATFORM_VAULT_KEY_PREVIOUS`) ouvre encore ce qu'elle a
+ * chiffré ; tout chiffrement se fait sous la clé courante, et `oto-platform accounts reseal` reprend le reste. Le
+ * format v1 (`v1:<vecteur>:<étiquette>:<chiffré>`, données associées = l'identifiant du compte, un secret brut d'un
+ * seul champ) reste lisible dans `secret_ciphertext`. Aucun message d'erreur ne cite le secret, le
  * chiffré ni la clé.
  *
  * Le secret d'un compte est un objet de champs (`credential[]` de son connecteur), sérialisé en JSON avant d'être
@@ -19,6 +21,8 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:
 
 /** La variable de l'hôte qui porte la clé. */
 export const VAULT_KEY_VARIABLE = 'PLATFORM_VAULT_KEY'
+/** La variable de la clé précédente, lue pour déchiffrer seulement, le temps d'une rotation. */
+export const PREVIOUS_VAULT_KEY_VARIABLE = 'PLATFORM_VAULT_KEY_PREVIOUS'
 
 /** La colonne du secret d'un compte, la seule où un chiffré v1 se lit encore. */
 export const SECRET_COLUMN = 'secret_ciphertext'
@@ -49,16 +53,29 @@ export class VaultError extends Error {
  * La clé du coffre : 32 octets écrits en base64 (`openssl rand -base64 32`). Lue à l'usage, jamais au démarrage :
  * un hôte sans connecteur réel n'a pas à la poser.
  * @param {string | undefined} value
+ * @param {string} [variable] la variable nommée par un refus
  * @returns {Buffer}
  */
-export function parseVaultKey(value) {
+export function parseVaultKey(value, variable = VAULT_KEY_VARIABLE) {
   const text = value?.trim()
-  if (!text) throw new VaultError('missing', `${VAULT_KEY_VARIABLE} manquante dans l'environnement du serveur de l'hôte`)
+  if (!text) throw new VaultError('missing', `${variable} manquante dans l'environnement du serveur de l'hôte`)
   const key = Buffer.from(text, 'base64')
   if (key.length !== KEY_BYTES || key.toString('base64') !== text) {
-    throw new VaultError('invalid', `${VAULT_KEY_VARIABLE} n'est pas une clé de 32 octets en base64 (openssl rand -base64 32)`)
+    throw new VaultError('invalid', `${variable} n'est pas une clé de 32 octets en base64 (openssl rand -base64 32)`)
   }
   return key
+}
+
+/**
+ * Les clés qui ouvrent un chiffré : la courante, puis la précédente quand elle est posée (rotation). La courante est
+ * exigée ; une précédente mal écrite est refusée comme elle, en nommant sa variable.
+ * @param {Record<string, string | undefined>} env
+ * @returns {Buffer[]}
+ */
+export function readVaultKeys(env) {
+  const current = parseVaultKey(env[VAULT_KEY_VARIABLE])
+  if (!env[PREVIOUS_VAULT_KEY_VARIABLE]?.trim()) return [current]
+  return [current, parseVaultKey(env[PREVIOUS_VAULT_KEY_VARIABLE], PREVIOUS_VAULT_KEY_VARIABLE)]
 }
 
 /**
@@ -104,26 +121,30 @@ function decipher(key, [iv, tag, sealed], associated) {
 }
 
 /**
- * Déchiffre une valeur d'une colonne d'un compte. Rend sa version : `v1` (un secret brut, `secret_ciphertext` seule)
- * ou `v2`. Refus (`unreadable`) : autre clé (nommée par son identifiant), autre compte, autre colonne, format inconnu.
- * @param {Buffer} key
+ * Déchiffre une valeur d'une colonne d'un compte, sous une clé ou la première de `keys` qui l'ouvre (la courante, puis
+ * la précédente : `readVaultKeys`). Rend sa version : `v1` (un secret brut, `secret_ciphertext` seule) ou `v2`.
+ * Refus (`unreadable`) : clé inconnue (nommée par son identifiant), autre compte, autre colonne, format inconnu.
+ * @param {Buffer | readonly Buffer[]} keys
  * @param {string} accountId
  * @param {string} column
  * @param {string} ciphertext
  * @returns {{ version: 'v1' | 'v2', text: string }}
  */
-export function open(key, accountId, column, ciphertext) {
+export function open(keys, accountId, column, ciphertext) {
+  const candidates = Array.isArray(keys) ? keys : [keys]
   const unreadable = (why = 'autre clé, autre compte, autre colonne ou format inconnu') =>
     new VaultError('unreadable', `${column} du compte ${accountId} illisible : ${why}`)
   const [version, ...parts] = ciphertext.split(':')
   if (version === 'v1' && column === SECRET_COLUMN && parts.length === 3) {
-    const text = decipher(key, parts, Buffer.from(accountId, 'utf8'))
-    if (text === null) throw unreadable()
+    // Le v1 ne nomme pas sa clé : chacune est essayée.
+    const text = candidates.map((key) => decipher(key, parts, Buffer.from(accountId, 'utf8'))).find((opened) => opened !== null)
+    if (text === undefined) throw unreadable()
     return { version: 'v1', text }
   }
   if (version !== 'v2' || parts.length !== 4) throw unreadable()
   const [keyId, ...sealedParts] = parts
-  if (keyId !== vaultKeyId(key)) throw unreadable(`chiffré par une autre clé (${keyId})`)
+  const key = candidates.find((candidate) => vaultKeyId(candidate) === keyId)
+  if (!key) throw unreadable(`chiffré par une clé inconnue (${keyId}), ni ${VAULT_KEY_VARIABLE} ni ${PREVIOUS_VAULT_KEY_VARIABLE}`)
   const text = decipher(key, sealedParts, aad(accountId, column))
   if (text === null) throw unreadable()
   return { version: 'v2', text }
@@ -143,13 +164,13 @@ export function sealCredential(key, accountId, fields) {
 /**
  * Le secret d'un compte : ses champs (v2), ou le secret brut d'un seul champ posé avant les champs multiples (v1), que
  * le serveur range sous le champ que nomme l'authentification de son connecteur.
- * @param {Buffer} key
+ * @param {Buffer | readonly Buffer[]} keys la clé, ou les clés essayées (`open`)
  * @param {string} accountId
  * @param {string} ciphertext
  * @returns {{ fields: Record<string, string> } | { single: string }}
  */
-export function openCredential(key, accountId, ciphertext) {
-  const { version, text } = open(key, accountId, SECRET_COLUMN, ciphertext)
+export function openCredential(keys, accountId, ciphertext) {
+  const { version, text } = open(keys, accountId, SECRET_COLUMN, ciphertext)
   if (version === 'v1') return { single: text }
   let fields
   try {

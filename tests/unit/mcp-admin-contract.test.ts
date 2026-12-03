@@ -171,6 +171,19 @@ describe("admin server (AC5)", () => {
     )
     expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(KEYS)
   })
+
+  it("should refuse arguments nested too deep before serialising them and before the ctx, journaled without them and without reading the database", async () => {
+    const { deps, calls } = simulatedAdmin()
+    const session = await connectAdminMcp(deps)
+    let nested: unknown = {}
+    // Assez profond pour que `JSON.stringify` épuise la pile : la garde passe avant la ligne de journal.
+    for (let level = 1; level < 100_000; level += 1) nested = { a: nested }
+    const refused = await session.call("admin_org", { ctx: "AAAA-BBBB", op: "get", org: nested })
+    expect({ isError: refused.isError, text: refused.text, calls }).toEqual({ isError: true, text: "Arguments: more than 32 levels of nested objects or arrays.", calls: [] })
+    expect(deps.journal.map(({ tool, op, args, args_chars, is_error, error }) => ({ tool, op, args, args_chars, is_error, error }))).toEqual([
+      { tool: "admin_org", op: "get", args: {}, args_chars: null, is_error: true, error: "too_large: Arguments: more than 32 levels of nested objects or arrays." },
+    ])
+  })
 })
 
 describe.skipIf(!sqlConfigured)(portable("operations of E08-S06 (AC20)"), { timeout: NETWORK_TIMEOUT }, () => {

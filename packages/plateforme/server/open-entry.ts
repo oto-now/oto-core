@@ -32,13 +32,13 @@ export async function readOpenEntry(db: PlatformDb, identity: Identity): Promise
 }
 
 /**
- * Ouvre ou ferme l'entrée sans invitation : un administrateur, au moins un domaine pour ouvrir (`openEntrySchema`). Les
+ * Ouvre ou ferme l'entrée sans invitation : un administrateur, décidé avant la validation, puis au moins un domaine pour ouvrir (`openEntrySchema`). Les
  * domaines sont gardés à la fermeture. Les autres clés de `settings` ne bougent pas.
  */
 export async function setOpenEntry(db: PlatformDb, identity: Identity, input: unknown): Promise<{ data: OpenEntry; target: string; teamId: null }> {
+  requireAdmin(identity, "open the organisation to accounts without an invitation")
   const parsed = openEntrySchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
-  requireAdmin(identity, "open the organisation to accounts without an invitation")
   const next: OpenEntry = { enabled: parsed.data.enabled, email_domains: [...new Set(parsed.data.email_domains)] }
   const [row] = await inTransaction(db, "setOpenEntry: orgs", (sql) => sql<{ settings: unknown }[]>`
     update platform.orgs set settings = jsonb_set(settings, '{open_entry}', ${sql.json(next)})

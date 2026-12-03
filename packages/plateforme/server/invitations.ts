@@ -12,6 +12,7 @@
 // critère « en attente », doublons `already_member` / `already_invited`, jamais de rétrogradation,
 // rôles rendus = rôles écrits. Retiré : jeton maison dans l'URL, organisation personnelle, refus
 // par l'invité (hors V1, N5), acceptation sans email vérifié.
+import { createHash, randomBytes } from "node:crypto"
 import { createClient } from "@supabase/supabase-js"
 import * as z from "zod/v4"
 import {
@@ -23,13 +24,12 @@ import {
   type InvitationState,
 } from "../schemas"
 import { isOrgAdmin, leadsTeam } from "./access"
-import { readBrand } from "./brand"
 import type { PlatformDb } from "./db"
-import { fromDatabaseError, inTransaction, isPlatformError, PlatformError } from "./errors"
+import { fromDatabaseError, inTransaction, PlatformError } from "./errors"
 import { memberRole, type Identity, type MemberRole } from "./identity"
 import { oidcMode } from "./issuer"
 import { orgLimits, requireUnderLimit } from "./limits"
-import { invitationMail, mailSender, type MailContent } from "./mail"
+import { EMAIL_NOT_SENT, platformEmail, type InvitationEmail } from "./invitation-email"
 import { addInvitationTeams, requireAllowedTeams, visibleTeamIds } from "./invitation-teams"
 import { PlatformConfigError } from "./sql"
 
@@ -161,24 +161,16 @@ function magicLinkAuth() {
 
 type CreatedRow = { id: string; email: string; role: string; team_id: string | null; expires_at: string | null }
 
-/** Le refus d'un email qui n'est pas parti, l'invitation retirée (AC17, AC-a8b). */
-const EMAIL_NOT_SENT = "The invitation email could not be sent; the invitation was withdrawn. Try again."
-
-/**
- * L'envoi de l'email d'une invitation, préparé avant son insertion : une configuration qui manque
- * refuse avant qu'aucune invitation n'existe. Rend, après l'envoi, le refus à servir une fois
- * l'invitation retirée, ou `null`.
- */
-type InvitationEmail = (email: string) => Promise<PlatformError | null>
-
 /**
  * Le lien magique de Supabase (`shouldCreateUser: true` : le hook « Before User Created » laisse créer
- * le compte d'une adresse invitée), qui ramène à `redirectTo`.
+ * le compte d'une adresse invitée), qui ramène à `redirectTo`. `token`, le jeton de l'invitation, part dans les
+ * métadonnées du compte créé (`platform_invitation`) : le hook le confronte à l'empreinte gardée en base
+ * (`verify_invitation_token`), et distingue ainsi l'invitation d'une inscription d'un tiers sur la même adresse.
  */
-function magicLinkEmail(redirectTo: string): InvitationEmail {
+function magicLinkEmail(redirectTo: string, token: string): InvitationEmail {
   const auth = magicLinkAuth()
   return async (email) => {
-    const { error } = await auth.signInWithOtp({ email, options: { shouldCreateUser: true, emailRedirectTo: redirectTo } })
+    const { error } = await auth.signInWithOtp({ email, options: { shouldCreateUser: true, emailRedirectTo: redirectTo, data: { platform_invitation: token } } })
     if (!error) return null
     console.error("[platform] inviteMember: signInWithOtp failed", error.status)
     if (error.status === 429) {
@@ -187,44 +179,6 @@ function magicLinkEmail(redirectTo: string): InvitationEmail {
       })
     }
     return new PlatformError("internal", EMAIL_NOT_SENT)
-  }
-}
-
-/** L'origine d'une adresse, `""` quand elle est illisible : `invitationMail` la refuse alors. */
-function originOf(address: string): string {
-  try {
-    return new URL(address).origin
-  } catch {
-    // Illisible : aucune origine, et l'email refusé avant l'invitation.
-    return ""
-  }
-}
-
-/**
- * Mode OIDC (E01-S11 a2, AC-a8) : l'email de la plateforme, envoyé par le relais SMTP de l'hôte, à la
- * marque de l'organisation (`readBrand`) et au nom de qui invite s'il est connu, avec le lien
- * `<origine>/login` sur l'adresse d'où l'on invite, celle de `redirectTo` (hypothèse N2). Les variables
- * du relais et le modèle se contrôlent ici, avant l'insertion ; chaque refus part au log.
- */
-function platformEmail(identity: Identity, to: string, redirectTo: string): InvitationEmail {
-  const send = mailSender()
-  let content: MailContent
-  try {
-    content = invitationMail({ to, brand: readBrand(identity.org), inviterName: identity.member.profile.name ?? null, origin: originOf(redirectTo) })
-  } catch (error) {
-    // Le modèle est pur et n'écrit rien : son refus (une origine ni `http:` ni `https:`) part au log ici.
-    console.error("[platform] inviteMember: invitation email refused before the invitation, the request origin is not http(s)")
-    throw error
-  }
-  return async () => {
-    try {
-      await send(content)
-      return null
-    } catch (error) {
-      // `mailSender` a écrit au log le code du relais, jamais son adresse ; une autre erreur remonte.
-      if (!isPlatformError(error)) throw error
-      return new PlatformError("internal", EMAIL_NOT_SENT)
-    }
   }
 }
 
@@ -250,17 +204,18 @@ async function authorizeInvitation(db: PlatformDb, identity: Identity, invite: I
  * `registered` : une inscription sans email, sans échéance, qui révoque d'abord dans la même transaction l'attente
  * qu'elle remplace (`replacing`) ; un refus de l'insertion annule la révocation. Sans lui, l'échéance par défaut.
  * La première équipe va dans `team_id`, d'où le déclencheur `invitation_teams_from_team_id` la recopie ; les autres
- * s'ajoutent à `invitation_teams` dans la même transaction.
+ * s'ajoutent à `invitation_teams` dans la même transaction. `tokenHash` : l'empreinte du jeton du lien magique, nulle
+ * sans lui (mode OIDC, inscription sans email).
  */
-async function insertInvitation(db: PlatformDb, identity: Identity, invite: Invite, registered?: { replacing?: string }): Promise<CreatedInvitation> {
+async function insertInvitation(db: PlatformDb, identity: Identity, invite: Invite, { registered, tokenHash = null }: { registered?: { replacing?: string }; tokenHash?: string | null } = {}): Promise<CreatedInvitation> {
   const limits = await orgLimits(identity.org)
   return db
     .tx(async (sql) => {
       if (registered?.replacing) await revokeInvitation(db, identity, registered.replacing)
       await requireUnderLimit(sql, { db, identity, limits }, "members_max")
       const [row] = await sql<CreatedRow[]>`
-        insert into platform.invitations (org_id, email, role, team_id, invited_by, expires_at)
-        values (${identity.org.id}, ${invite.email}, ${invite.role}, ${invite.teamIds[0] ?? null}, ${identity.user.id}, ${registered ? sql`null` : sql`default`})
+        insert into platform.invitations (org_id, email, role, team_id, invited_by, expires_at, token_hash)
+        values (${identity.org.id}, ${invite.email}, ${invite.role}, ${invite.teamIds[0] ?? null}, ${identity.user.id}, ${registered ? sql`null` : sql`default`}, ${tokenHash})
         returning id, email, role, team_id, to_json(expires_at) as expires_at`
       await addInvitationTeams(sql, row.id, invite.teamIds.slice(1))
       return row
@@ -297,9 +252,11 @@ export async function inviteMember(
   const invite = parsedInvite(input)
   await authorizeInvitation(db, identity, invite)
 
-  // L'envoi avant l'insertion : une variable manquante ne laisse aucune invitation sans email.
-  const email = oidcMode() ? platformEmail(identity, invite.email, options.redirectTo) : magicLinkEmail(options.redirectTo)
-  const data = await insertInvitation(db, identity, invite)
+  // L'envoi avant l'insertion : une variable manquante ne laisse aucune invitation sans email. En mode Supabase, un jeton
+  // de 256 bits pour le lien magique, jamais gardé ni journalisé : la base n'en reçoit que l'empreinte SHA-256.
+  const token = oidcMode() ? null : randomBytes(32).toString("base64url")
+  const email = token === null ? platformEmail(identity, invite.email, options.redirectTo) : magicLinkEmail(options.redirectTo, token)
+  const data = await insertInvitation(db, identity, invite, { tokenHash: token && createHash("sha256").update(token, "utf8").digest("hex") })
 
   // L'invitation écrite, sa transaction close : l'email part hors de toute transaction.
   const refused = await email(data.email)
@@ -324,7 +281,7 @@ export async function inviteMember(
 export async function registerInvitation(db: PlatformDb, identity: Identity, input: unknown, replacing?: string): Promise<CreatedInvitation> {
   const invite = parsedInvite(input)
   await authorizeInvitation(db, identity, invite)
-  return insertInvitation(db, identity, invite, { replacing })
+  return insertInvitation(db, identity, invite, { registered: { replacing } })
 }
 
 type InvitationRow = {

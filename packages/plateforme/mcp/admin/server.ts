@@ -13,6 +13,7 @@ import type { OrgCreationHook } from "../../server/admin/org-creation"
 import { newCtxCode } from "../../server/ctx"
 import type { PlatformDb } from "../../server/db"
 import { isPlatformError, PlatformError, type PlatformErrorCode } from "../../server/errors"
+import { jsonShapeRefusal } from "../../server/json"
 import { clip, journalError, lastHostSignature } from "../../server/journal"
 import { pseudonymizerFor } from "../../server/pseudonym/service"
 import { gatedOutput } from "../pseudonym"
@@ -102,7 +103,7 @@ function failureOf(error: unknown): { code: PlatformErrorCode; message: string }
 type Call = { name: string; args: Record<string, unknown>; size: number }
 
 /**
- * Gardes dans l'ordre : outil, taille, `ctx` (sauf `admin_context`, qui l'émet), table de l'outil ; puis
+ * Gardes dans l'ordre, après la forme (`runAdminCall`) : outil, taille, `ctx` (sauf `admin_context`, qui l'émet), table de l'outil ; puis
  * l'opération. `session.host` : la signature du client (P6), celle du dernier `initialize` pour un code
  * émis, celle de l'ancrage pour un code reçu ; posée dès la garde passée, un refus la garde.
  */
@@ -125,7 +126,12 @@ async function serve(deps: AdminMcpDeps, call: Call, trace: OpTrace, session: { 
 
 async function runAdminCall(deps: AdminMcpDeps, name: string, args: Record<string, unknown>): Promise<ToolResult> {
   const started = Date.now()
-  const opened = adminJournalEntry(deps.caller, { method: "tools/call", params: args, userAgent: deps.userAgent })
+  // La forme d'abord : sérialiser une imbrication sans borne épuiserait la pile avant toute garde. Refusée, la ligne de
+  // journal ne porte pas les arguments, ni leur taille.
+  const misshapen = jsonShapeRefusal(args, "Arguments")
+  const opened = misshapen
+    ? { ...adminJournalEntry(deps.caller, { method: "tools/call", params: {}, userAgent: deps.userAgent }), args_chars: null }
+    : adminJournalEntry(deps.caller, { method: "tools/call", params: args, userAgent: deps.userAgent })
   const op = typeof args.op === "string" ? clip(args.op, MAX_NAME_CHARS) : name === "admin_context" ? "ctx" : null
   // `admin_context` n'a pas de `ctx` : sa ligne porte le code qu'il émet, ou aucun.
   const entry: AdminJournalEntry = { ...opened, tool: clip(name, MAX_NAME_CHARS), op, ctx: name === "admin_context" ? null : ctxOfArgs(args) }
@@ -151,6 +157,7 @@ async function runAdminCall(deps: AdminMcpDeps, name: string, args: Record<strin
   let served: { output: AdminOutput; issued: string | null }
   let shown: AdminOutput
   try {
+    if (misshapen) throw misshapen
     served = await serve(deps, { name, args, size: opened.args_chars ?? 0 }, trace, session)
     // Une opération sur une organisation : ce qu'elle sert passe par la porte de cette organisation (pseudonymisation).
     const orgId = served.output.orgId ?? trace.orgId

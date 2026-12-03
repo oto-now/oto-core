@@ -4,6 +4,7 @@
 // référence. Le catalogue est le vrai, plus les fonctions de test (`tests/factories/test-functions.ts`) :
 // un résultat de 60 000 caractères, une panne et une équipe rendue par la fonction, que le `mail` simulé
 // ne produit pas.
+import { randomBytes } from "node:crypto"
 import { afterAll, afterEach, beforeAll, describe, expect, expectTypeOf, it, vi } from "vitest"
 import { MAX_RESULT_CHARS } from "../../packages/plateforme/mcp/result"
 import type { ToolInput } from "../../packages/plateforme/mcp/schemas"
@@ -133,6 +134,41 @@ describe.skipIf(!sqlConfigured)(portable("acme_call through the MCP gate"), { ti
     expect(lines.map((line) => [line.method, line.tool, line.ctx])).toEqual(Array.from({ length: 6 }, () => ["tools/call", `${ref.org.prefix}_call`, CTX]))
     expect(journal[2].error).toMatch(new RegExp(`^conflict: Draft ${draftId} was already sent on \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} UTC\\.$`))
     expect(journal[3].error).toBe(`not_found: Unknown function sellsy.list_estimates. Use ${ref.org.prefix}_find with type function.`)
+  })
+
+  // La clé du coffre posée : `confirm: true` ou un jeton retouché ne font rien courir, seul le jeton du récapitulatif.
+  it("should run a sensitive function on the confirm_token of its summary only, and keep no token in the journal", async () => {
+    vi.stubEnv("PLATFORM_VAULT_KEY", randomBytes(32).toString("base64"))
+    try {
+      const { run, journal } = await session()
+      const draftId = ref.id(DRAFT_ID)
+      const account = ACCOUNTS.ventes.label
+      const send = { function: "mail.send_draft", account, arguments: { id: draftId } }
+      const status = async () => (await seed.admin<{ status: string }[]>`select status from platform.sim_outbox where org_id = ${ref.org.id}`).map((row) => row.status)
+
+      const early = await run({ ...send, confirm: true })
+      expect(early.result.structuredContent).toMatchObject({ status: "needs_confirmation", confirm_token: expect.stringMatching(/^\d+\.[0-9a-f]{64}$/), next_actions: [] })
+      const content: unknown = early.result.structuredContent
+      const token = content && typeof content === "object" && "confirm_token" in content ? String(content.confirm_token) : ""
+      expect(early.text).toContain(`then call again with the same arguments and confirm: "${token}".`)
+      const retouched = await run({ ...send, confirm: `${token.slice(0, -1)}${token.endsWith("0") ? "1" : "0"}` })
+      expect(retouched.result.structuredContent).toMatchObject({ status: "needs_confirmation" })
+      expect(await status()).toEqual(["draft"])
+      // Refusé avant la décision (arguments invalides) : la ligne ne garde pas le jeton, masqué dès son ouverture.
+      const invalid = await run({ ...send, arguments: { id: draftId, cc: "x" }, confirm: token })
+      expect(invalid.isError).toBe(true)
+
+      const sent = await run({ ...send, confirm: token })
+      expect(ref.readable(sent.result.structuredContent)).toMatchObject({ result: { sent_ids: [DRAFT_ID] } })
+      expect(await status()).toEqual(["sent"])
+
+      const logged = { ctx: CTX, function: "mail.send_draft", account, arguments: { id: DRAFT_ID } }
+      const refused = { ...logged, arguments: { id: DRAFT_ID, cc: "x" }, confirm: "[masked]" }
+      expect(ref.readable(journal).map((line) => line.args)).toEqual([logged, logged, refused, { ...logged, confirm: true }])
+      expect(JSON.stringify(journal)).not.toContain(token)
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   it("should hide a failure of the function behind the internal instruction, the error in the server log only (AC17)", async () => {

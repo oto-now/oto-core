@@ -201,7 +201,7 @@ describe.skipIf(!sqlConfigured)(
     })
 
     it("should list the six tools of the address only, and refuse every call of a non-member (AC8)", async () => {
-      const { a, b, people } = data
+      const { a, b } = data
       const listOf = async (place: Place, who: Who) => (await (await connect(place, who, `isolation-list-${hex(3)}`)).client.listTools()).tools
       const [ofA, ofB] = [await listOf(a, "c"), await listOf(b, "c")]
       const citing = (tools: unknown, place: Place) => [place.name, `${place.prefix}_`, place.domains].filter((marker) => JSON.stringify(tools).includes(marker))
@@ -215,7 +215,7 @@ describe.skipIf(!sqlConfigured)(
       const outsider = await connect(b, "a", `isolation-outsider-${hex(3)}`)
       expect(outsider.kind).toBe("not_member")
       expect((await outsider.client.listTools()).tools.map((tool) => tool.name)).toEqual(TOOLS.map((tool) => `${b.prefix}_${tool}`))
-      const refusal = `You are signed in as ${people.a.email} but you are not a member of ${b.name}. Ask an administrator of ${b.name} to add you.`
+      const refusal = `You are signed in, but not as a member of ${b.name}. Ask an administrator of ${b.name} to add you.`
       const answers = []
       for (const tool of TOOLS) answers.push(await outsider.call(tool, { ctx: "AAAA-BBBB" }))
       expect(answers.map((answer) => ({ isError: answer.isError, text: answer.text }))).toEqual(TOOLS.map(() => ({ isError: true, text: refusal })))

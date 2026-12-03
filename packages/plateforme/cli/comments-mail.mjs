@@ -131,13 +131,18 @@ export function digestSubject(count) {
  * @property {string} path  son chemin
  * @property {string | null} author  le nom de l'auteur du commentaire, nul quand il n'est plus membre
  * @property {boolean} viaAssistant  écrit par l'assistant de son auteur
+ * @property {boolean} [unnamed]  son auteur est un membre sans nom (`author` le dit « Un membre »)
  * @property {string} text  le texte du commentaire
  */
 
-/** L'auteur tel que l'écran le nomme : « Ancien membre » sans nom, « Assistant de <nom> » pour un assistant. */
+/**
+ * L'auteur tel que l'écran le nomme : « Ancien membre » sans nom, « Assistant de <nom> » pour un assistant,
+ * « Assistant d'un membre » pour celui d'un membre sans nom.
+ */
 function authorLabel(/** @type {DigestLine} */ line) {
   const name = line.author ?? 'Ancien membre'
-  return line.viaAssistant ? `Assistant de ${name}` : name
+  if (!line.viaAssistant) return name
+  return line.unnamed ? "Assistant d'un membre" : `Assistant de ${name}`
 }
 
 /**

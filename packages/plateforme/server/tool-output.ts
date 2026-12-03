@@ -70,6 +70,12 @@ export type ToolOutput = {
    */
   cost?: { quantity: number; unit: string; from: string }
   /**
+   * Pour le journal : l'accord d'une fonction sensible de `call`, écrit en `args.confirm` à la place de ce que l'appel a
+   * envoyé (`true` accordé, retiré sinon) : le jeton de confirmation n'est jamais gardé, et le fil d'activité ne compte
+   * que les exécutions accordées.
+   */
+  confirmed?: boolean
+  /**
    * La vue du widget qui rend ce résultat ; ses données sont déjà dans `data`. La porte la sert avec le thème quand
    * les widgets sont allumés (`structuredContent.view`), l'ignore sinon (story widgets-dans-la-conversation).
    */

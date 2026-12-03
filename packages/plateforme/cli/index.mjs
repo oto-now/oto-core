@@ -2,7 +2,7 @@
  * oto-platform — la ligne de commande du paquet, pour l'application hôte qui l'installe : copie
  * et contrôle des migrations du schéma `platform` (ADR-006), préparation d'une base (ADR-012 § 1),
  * bundle du widget avec les vues de l'ERP (story widgets-dans-la-conversation), secret et réglages d'un
- * compte réel de connecteur (connecteurs-et-comptes), purge du journal et des retours au-delà de la rétention de l'hôte
+ * compte réel de connecteur et rechiffrement du coffre après une rotation (connecteurs-et-comptes), purge du journal et des retours au-delà de la rétention de l'hôte
  * (pseudonymisation), email groupé des commentaires (parcours 5.4), suppression d'une organisation
  * (administration-et-cellule).
  *
@@ -24,13 +24,14 @@ const USAGE = `Usage : oto-platform migrations <sync|check> [options]
         oto-platform db prepare [--db-url <url>]
         oto-platform widgets build --views <dossier> --out <fichier>
         oto-platform accounts secret [--db-url <url>] --account <id> [--setting nom=valeur …] < champs.json
+        oto-platform accounts reseal [--db-url <url>] [--yes]
         oto-platform journal purge [--db-url <url>] [--journal-days <jours>] [--feedback-days <jours>]
         oto-platform comments notify [--db-url <url>]
         oto-platform org delete [--db-url <url>] --org <slug> [--yes --by <email>] [--without-storage]
         oto-platform private-connector purge-version [--db-url <url>] --org <slug> --namespace <custom_…> --version <n> [--version <n> …] [--place <place>] [--yes --by <email>]
 
-  Adresse de la base (db prepare, accounts secret, journal purge, comments notify, org delete,
-  private-connector purge-version)
+  Adresse de la base (db prepare, accounts secret, accounts reseal, journal purge, comments notify,
+  org delete, private-connector purge-version)
     Celle d'un rôle d'administration, lue dans PLATFORM_ADMIN_DATABASE_URL, mot de passe compris ; ou
     --db-url <url> SANS mot de passe, celui-ci dans PGPASSWORD (un argument se lit dans ps et l'historique
     du shell). --db-url à mot de passe (admin:…@, vide compris, ou ?password=) : refusé. Les deux, ou
@@ -89,6 +90,11 @@ const USAGE = `Usage : oto-platform migrations <sync|check> [options]
     --account  identifiant (uuid) du compte
     --setting  un réglage non secret, nom=valeur (nom= l'efface) ; répétable
 
+  accounts reseal [--db-url <url>] [--yes]
+    Après une rotation, rechiffre sous PLATFORM_VAULT_KEY ce qui l'est encore sous PLATFORM_VAULT_KEY_PREVIOUS
+    (comptes, travaux) ; sans --yes, compte et n'écrit rien. Code 0 seulement quand tout est sous la clé courante ; un
+    chiffré laissé (aucune clé ne l'ouvre, secret v1 à reposer) est nommé. Rien d'un secret n'est affiché.
+
   journal purge [--db-url <url>] [--journal-days <jours>] [--feedback-days <jours>]
     Retire, pour toutes les organisations, les lignes du journal des appels et du journal de l'équipe
     plateforme plus anciennes que --journal-days, et les retours (feedback) plus anciens que
@@ -142,8 +148,8 @@ const USAGE = `Usage : oto-platform migrations <sync|check> [options]
 
   -h, --help  cette aide
 
-Codes de sortie : 0 succès, 1 copie, migration, préparation, build, secret, purge, envoi ou suppression refusé, 2 usage incorrect
-(adresse de la base refusée comprise).`
+Codes de sortie : 0 succès, 1 copie, migration, préparation, build, secret, rechiffrement, purge, envoi ou suppression refusé,
+2 usage incorrect (adresse de la base refusée comprise).`
 
 const OPTIONS = {
   from: { type: 'string' },
@@ -172,7 +178,7 @@ const COMMANDS = {
   migrations: { sync: ['from', 'to'], check: ['file', 'tags', 'json'] },
   db: { prepare: ['db-url'] },
   widgets: { build: ['views', 'out'] },
-  accounts: { secret: ['db-url', 'account', 'setting'] },
+  accounts: { secret: ['db-url', 'account', 'setting'], reseal: ['db-url', 'yes'] },
   journal: { purge: ['db-url', 'journal-days', 'feedback-days'] },
   comments: { notify: ['db-url'] },
   org: { delete: ['db-url', 'org', 'by', 'yes', 'without-storage'] },
@@ -219,7 +225,7 @@ function parse(argv, env) {
     if (value === '' || (Array.isArray(value) && value.includes(''))) throw new UsageError(`l'option « --${name} » attend une valeur`)
   }
   if (values.tags !== undefined && !values.tags.split(',').every((tag) => tag.trim())) throw new UsageError(`l'option « --tags » attend des étiquettes séparées par des virgules`)
-  if (command === 'accounts' && !values.account) throw new UsageError('« accounts secret » attend --account <id>')
+  if (command === 'accounts' && subcommand === 'secret' && !values.account) throw new UsageError('« accounts secret » attend --account <id>')
   if (command === 'org' && !values.org) throw new UsageError('« org delete » attend --org <slug>')
   if (command === 'org' && values.yes && !values.by) throw new UsageError('« org delete --yes » attend --by <email>')
   if (command === 'private-connector' && (!values.org || !values.namespace || !values.version)) {
@@ -256,6 +262,11 @@ export async function run(argv) {
       print: (line) => console.log(line),
       printError: (line) => console.error(line),
     })
+  }
+  if (options.command === 'accounts' && options.subcommand === 'reseal') {
+    // Chargé à la demande, comme `db prepare` : le pilote Postgres ne sert qu'ici. Une ligne : le fichier est au plafond.
+    const { resealCommand } = await import('./account-reseal.mjs')
+    return resealCommand({ dbUrl: options.dbUrl, yes: options.yes === true, env: process.env, print: (line) => console.log(line), printError: (line) => console.error(line) })
   }
   if (options.command === 'accounts') {
     // Chargé à la demande, comme `db prepare` : le pilote Postgres ne sert qu'ici.

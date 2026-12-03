@@ -379,7 +379,7 @@ describe.skipIf(!sqlConfigured)(
         expect(tools.map((tool) => tool.name)).toHaveLength(6)
         expect(tools[0].name).toBe(`${orgA.prefix}_context`)
 
-        const refusal = `You are signed in as ${people.outsider.email} but you are not a member of ${orgA.name}. Ask an administrator of ${orgA.name} to add you.`
+        const refusal = `You are signed in, but not as a member of ${orgA.name}. Ask an administrator of ${orgA.name} to add you.`
         for (const tool of ["context", "find", "feedback"]) {
           const refused = await session.call(tool, { ctx: "AAAA-BBBB" })
           expect(refused.isError, tool).toBe(true)

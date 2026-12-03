@@ -72,6 +72,8 @@ describe.skipIf(!sqlConfigured || pending)(pending ? `${suite} (${pendingReason(
     expect(await refusal(setOpenEntry(db, identity, { enabled: true, email_domains: ["@acme.fr"] }))).toMatchObject({ code: "invalid_arguments" })
     const lea = await resolveIdentity(fx.as(o.people.lea), o.host, { userId: o.people.lea.id, email: o.people.lea.email })
     expect(await refusal(setOpenEntry(fx.as(o.people.lea), lea, { enabled: true, email_domains: [DOMAIN] }))).toMatchObject({ code: "forbidden" })
+    // Le droit avant la validation : un corps invalide d'un membre simple reçoit le refus de droit, jamais la forme attendue.
+    expect(await refusal(setOpenEntry(fx.as(o.people.lea), lea, { enabled: true, email_domains: [] }))).toMatchObject({ code: "forbidden" })
     expect(await readOpenEntry(db, identity)).toEqual({ enabled: false, email_domains: [] })
   })
 

@@ -212,7 +212,9 @@ const filterOperatorsSchema = z.strictObject({
   lte: filterScalarSchema.optional().describe("number, date, datetime: less than or equal to."),
   empty: z.boolean().optional().describe("true: the cell has no value."),
   not_empty: z.boolean().optional().describe("true: the cell has a value."),
-})
+  // Un objet n'a qu'une option de l'union à son type : Zod rend alors les problèmes de cette option, sans passer
+  // par le message de l'union, et la clé inconnue se refuse ici.
+}, { error: (issue) => filterValueError(issue.path, issue.input) })
 
 /**
  * Une seule grammaire (H95) : `{colonne: valeur}` (égalité) ou `{colonne: {opérateur: valeur}}` ;

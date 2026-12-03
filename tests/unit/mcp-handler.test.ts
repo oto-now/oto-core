@@ -109,6 +109,26 @@ describe("POST /api/mcp without a valid token (AC2)", () => {
     expect(tasks).toEqual([])
     expect(resolveIdentity).not.toHaveBeenCalled()
   })
+
+  it("should refuse a body over 4 MiB sent without Content-Length with 413, stopped at the bound, before any resolution", async () => {
+    // Un flux sans fin, compté : lu en entier, le test ne finirait pas.
+    let sent = 0
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += 65_536
+        controller.enqueue(new Uint8Array(65_536).fill(0x20))
+      },
+    })
+    const headers = new Headers({ "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${await token()}` })
+    // `duplex` n'est pas encore dans le type `RequestInit` de TypeScript, et Node l'exige pour un corps en flux.
+    const request = new Request("http://localhost:3000/api/mcp", { method: "POST", headers, body: endless, duplex: "half" } as RequestInit)
+    const { response, tasks } = await call(request)
+    expect(response.status).toBe(413)
+    expect(await response.json()).toEqual({ jsonrpc: "2.0", error: { code: -32000, message: "Payload Too Large: Request body must not exceed 4194304 bytes" }, id: null })
+    expect(sent).toBeLessThanOrEqual(4 * 1024 * 1024 + 262_144)
+    expect(tasks).toEqual([])
+    expect(resolveIdentity).not.toHaveBeenCalled()
+  })
 })
 
 describe("organisation of the called address (AC4)", () => {

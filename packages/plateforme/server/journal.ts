@@ -151,9 +151,18 @@ export function openedEntry(identity: Identity, request: { method: string; param
     user_id: identity.user.id,
     user_agent: request.userAgent,
     method: request.method,
-    args: loggedArgs(request.params ?? {}),
+    args: loggedArgs(withoutConfirmToken(request.params ?? {})),
     args_chars: JSON.stringify(request.params ?? {}).length,
   }
+}
+
+/**
+ * Un `confirm` en chaîne est un jeton de confirmation (`confirm-token.ts`) : masqué dès l'ouverture de la ligne, avant la
+ * sérialisation et la coupe, car un appel refusé avant la décision (fonction inactive, arguments invalides, équipe ou
+ * compte refusés) ou une fonction non sensible n'atteignent jamais `reservedArgs`, qui réécrit seul l'accord.
+ */
+function withoutConfirmToken(params: unknown): unknown {
+  return isJsonObject(params) && typeof params.confirm === "string" ? { ...params, confirm: MASKED } : params
 }
 
 /**
@@ -200,13 +209,15 @@ export function withoutWithheld(text: string | null, values: readonly string[]):
 
 /**
  * La ligne sans les valeurs des arguments marqués « donnée personnelle » (`pseudonymisation.md` § Les quatre
- * primitives) : dans les arguments gardés (leur `head` coupé compris), la cible et le message d'erreur, où qu'un tiers
- * les ait recopiées. Une valeur égale à toute une chaîne ou à un nombre devient `[personal]` ; une valeur d'au moins
- * trois caractères est retirée de tout texte.
+ * primitives) : dans les arguments gardés, la cible et le message d'erreur, où qu'un tiers les ait recopiées. Une valeur
+ * égale à toute une chaîne ou à un nombre devient `[personal]` ; une valeur d'au moins trois caractères est retirée de
+ * tout texte. Des arguments coupés (`loggedArgs`) perdent tout leur `head`, comme sous `withoutRequest` : les places
+ * marquées ne se connaissent qu'après l'appel, et dans ce texte sérialisé une valeur coupée par la borne, ou échappée
+ * (guillemets, sauts de ligne), ne se retrouverait plus.
  */
 function withoutPersonal(entry: JournalEntry, values: readonly string[] | undefined): void {
   if (!values || values.length === 0) return
-  entry.args = scrubbedJson(entry.args, values) as Json
+  entry.args = isJsonObject(entry.args) && entry.args._truncated === true ? { _truncated: true, head: PERSONAL } : (scrubbedJson(entry.args, values) as Json)
   if (typeof entry.target === "string") entry.target = scrubbed(entry.target, values)
   if (typeof entry.error === "string") entry.error = clip(scrubbed(entry.error, values), MAX_ERROR_CHARS)
 }
@@ -215,8 +226,12 @@ function withoutPersonal(entry: JournalEntry, values: readonly string[] | undefi
  * Les clés réservées des arguments d'une ligne de `call` : ce que la fonction a fait, à qui était le compte servi, et le
  * travail en tâche de fond et sa quantité.
  */
-function reservedArgs(entry: JournalEntry, output: Pick<ToolOutput, "outcome" | "lentBy" | "job" | "cost">): void {
+function reservedArgs(entry: JournalEntry, output: Pick<ToolOutput, "outcome" | "lentBy" | "job" | "cost" | "confirmed">): void {
   if (!isJsonObject(entry.args)) return
+  if (output.confirmed !== undefined) {
+    const rest = Object.fromEntries(Object.entries(entry.args).filter(([key]) => key !== "confirm"))
+    entry.args = output.confirmed ? { ...rest, confirm: true } : rest
+  }
   if (output.outcome) entry.args = { ...entry.args, _outcome: output.outcome }
   if (output.lentBy) entry.args = { ...entry.args, _lent_by: output.lentBy }
   if (output.job) entry.args = { ...entry.args, _job: output.job }
@@ -250,7 +265,7 @@ export function servedEntry(entry: JournalEntry, output: ToolOutput, served: Ser
 export function failedEntry(
   entry: JournalEntry,
   failure: { code: string; message: string },
-  served: ServedEntry & { trace: Pick<ToolOutput, "teamId" | "accountId" | "outcome" | "lentBy" | "personal" | "job" | "cost"> },
+  served: ServedEntry & { trace: Pick<ToolOutput, "teamId" | "accountId" | "outcome" | "lentBy" | "personal" | "job" | "cost" | "confirmed"> },
 ): void {
   Object.assign(entry, {
     ctx: served.ctx,
@@ -258,7 +273,8 @@ export function failedEntry(
     team_id: served.trace.teamId ?? null,
     account_id: served.trace.accountId ?? null,
     is_error: true,
-    error: journalError(failure.code, failure.message),
+    // Les valeurs personnelles retirées avant la coupe à 500 caractères : coupée, une valeur laisserait son début.
+    error: journalError(failure.code, scrubbed(failure.message, served.trace.personal ?? [])),
     result_chars: served.resultChars,
   })
   withoutPersonal(entry, served.trace.personal)
