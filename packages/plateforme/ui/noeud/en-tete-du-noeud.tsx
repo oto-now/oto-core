@@ -1,7 +1,7 @@
 // L'en-tête d'un nœud (E05-S02, AC2, AC8, AC19, AC20 ; E05-S09, partie c1 ; E05-S10, partie b ; refonte #217, #218) :
-// l'en-tête d'écran du design system, à plat : à gauche le fil qui finit par le titre (D2), à droite Commentaires,
-// Liens, Historique des versions, « Partager » et « ⋯ » (`ActionsDuNoeud`) ; puis le grand titre en `<h1>`, une seule
-// fois, sans glyphe ; sous lui, la méta à gauche, « Procédure · Modifiée il y a … par … · Ventes » (la nature en tête
+// l'en-tête d'écran du design system, à plat : à gauche le fil qui finit par le titre (D2), à droite Historique des
+// versions, Commentaires, Liens, « Partager » et « ⋯ » (`ActionsDuNoeud`) ; puis le grand titre en `<h1>`, une seule
+// fois, sans glyphe ; sous lui (dès 1 024 px, sur la rangée du fil, avant les gestes : `product.css`), la méta, « Procédure · Modifiée il y a … par … · Ventes » (la nature en tête
 // sauf pour une page), et son infobulle ; puis le chapô de la plateforme (le résumé d'une procédure). Au niveau
 // écriture, le titre et le résumé s'écrivent en place (AC-a1). Server Component : la navigation vient de l'hôte, les
 // îlots reçoivent des données et du `ReactNode` déjà rendu.

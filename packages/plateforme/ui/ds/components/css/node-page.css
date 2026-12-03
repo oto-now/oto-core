@@ -2,7 +2,7 @@
 
 /* ── LES GESTES DE L'EN-TÊTE */
 
-/* Commentaires, Liens, Historique et « ⋯ » : des boutons fantômes serrés, glyphe et nombre ; le nombre au corps des boutons `sm`. */
+/* Historique, Commentaires, Liens et « ⋯ » : des boutons fantômes serrés, glyphe et nombre ; le nombre au corps des boutons `sm`. */
 .oto-btn.oto-node-action { position: relative; padding-inline: var(--space-2); color: var(--mute); }
 .oto-btn.oto-node-action:hover:not(:disabled) { color: var(--ink); }
 .oto-btn.oto-node-action[aria-expanded="true"] { background: var(--hair); color: var(--ink); }
@@ -40,21 +40,16 @@
   }
 }
 
-/* Les conseils d'écriture servis après « Transformer en procédure », sous leur repli : une liste à puces resserrée ; `.oto ul.…` bat le reset (`.oto ul`, qui retire les puces). */
-.oto ul.oto-advice-list { display: flex; flex-direction: column; gap: var(--space-1); margin: var(--space-1) 0 0; padding-inline-start: var(--space-5); list-style: disc; }
-.oto ul.oto-advice-list > li { list-style: inherit; }
-
 /* Le menu « ⋯ » : une entrée bloquée dit sa raison en seconde ligne, fine, sous son libellé (`meta` du `DropdownMenu`). */
 .oto-node-more .oto-menu-item[aria-disabled="true"] { flex-wrap: wrap; }
 .oto-node-more .oto-menu-item[aria-disabled="true"] > .oto-pop-meta { flex-basis: 100%; margin-inline-start: 0; white-space: normal; text-align: start; }
 
-/* Le popover « Liens » : deux groupes, des lignes d'une hauteur de menu, l'espace en fin de ligne. */
+/* Le popover « Liens » : deux groupes, des lignes du pied (leur survol compris), l'espace en fin de ligne ; les lignes restent dans le rembourrage du popover, alignées sur l'intitulé, au lieu de déborder vers son bord comme au pied. */
 .oto-pop.oto-node-links { inline-size: min(340px, calc(100vw - var(--space-8))); padding: var(--space-2); }
 .oto-node-links-group + .oto-node-links-group { margin-block-start: var(--space-2); padding-block-start: var(--space-2); border-block-start: 1px solid var(--hair); }
 .oto-node-links .oto-group-title { margin: 0; padding: var(--space-2) var(--space-2) var(--space-1); }
 .oto-node-links-list { margin: 0; padding: 0; list-style: none; }
-.oto-node-links-list > .oto-node-foot-item { padding: var(--space-1-5) var(--space-2); border-radius: var(--r-ctrl); }
-.oto-node-links-list > .oto-node-foot-item:hover { background: var(--hair); }
+.oto-node-links-list > .oto-node-foot-item { margin-inline: 0; }
 .oto-node-links-link { flex: 1; min-inline-size: 0; display: flex; color: var(--ink); text-decoration: none; border-radius: var(--r-ctrl); }
 
 /* ── LA LIGNE PROPRE AU GENRE, sous la méta : le résumé d'une procédure, la portée d'un Contexte et sa reprise. */
@@ -91,13 +86,23 @@
   transition: opacity var(--dur-fast) var(--ease-standard);
 }
 :is(.oto-bloc-lu, .oto-block-row):is(:hover, :focus-within) > .oto-block-menu > .oto-block-tools { opacity: 1; pointer-events: auto; }
-@container (min-width: 1000px) {
+@container (min-width: 900px) {
   .oto-content > .oto-content-max[data-width="document"] .oto-node-document .oto-block-tools { inset-inline-end: auto; inset-inline-start: 100%; }
+  /* Le pont de survol : le groupe posé dans la marge est à la largeur de la bulle du bord du bloc, et le pointeur qui allait du bloc au groupe traversait cet écart, où le survol tombait et le groupe s'effaçait. Une bande invisible, de la hauteur du groupe, comble l'écart ; elle suit le `pointer-events` du groupe, inerte tant qu'il est caché. */
+  @media (hover: hover) {
+    .oto-content > .oto-content-max[data-width="document"] .oto-node-document .oto-block-tools::before {
+      content: "";
+      position: absolute;
+      inset-block: 0;
+      inset-inline-end: 100%;
+      inline-size: calc(var(--block-comment) + var(--space-1));
+    }
+  }
 }
 
-/* La gouttière d'un bloc écrit (« + » et poignée, `blocks.css`) hors de la colonne : le texte d'un bloc s'aligne sur le titre, la méta et le pied, au lieu de s'en décaler de 48 px. Quand le contenu laisse 48 px de chaque côté de la colonne (830 + 2 × 48 = 926 px), elle se pose dans la marge de gauche ; plus étroit, rien n'est réservé au repos (le texte d'un téléphone n'était plus coupé en deux tiers), et seul le bloc qu'on écrit ou qu'on déplace reprend sa gouttière. */
+/* La gouttière d'un bloc écrit (« + » et poignée, `blocks.css`) hors de la colonne : le texte d'un bloc s'aligne sur le titre, la méta et le pied, au lieu de s'en décaler de 48 px. Quand le contenu laisse 48 px de chaque côté de la colonne (730 + 2 × 48 = 826 px), elle se pose dans la marge de gauche ; plus étroit, rien n'est réservé au repos (le texte d'un téléphone n'était plus coupé en deux tiers), et seul le bloc qu'on écrit ou qu'on déplace reprend sa gouttière. */
 .oto-node-document .oto-block-row { margin-inline: 0; }
-@container (max-width: 925px) {
+@container (max-width: 825px) {
   .oto-node-document .oto-block-row:not([data-state]) > .oto-block-gutter { display: none; }
   .oto-node-document .oto-block-row[data-state] { margin-inline-start: var(--block-gutter); }
 }
@@ -109,7 +114,7 @@
 /* La pastille des fils ouverts d'un bloc, neutre (D10, un seul accent) : le texte en `--ink` sur `--hair`, la paire des boutons fantômes survolés. */
 .oto-node-document .oto-bulle-compte { background: var(--hair); color: var(--ink); }
 
-/* ── LA PISTE DE DROITE, dès 1 024 px, monté seulement ouverte (`ColonnesDuNoeud`) : le panneau des commentaires ou celui de l'historique, sur une piste de 360 px (22,5 rem, au lieu des 280 des annexes) ; collé en haut pendant qu'on fait défiler le texte. L'en-tête ne bouge pas, le texte non plus : son bord gauche reste celui de la colonne centrée (la première piste en vaut la marge), seule sa largeur cède la place du panneau. Les pistes sans écart, l'écart porté par le panneau : une première piste nulle laisserait sinon 10 px devant le texte. Les lignes du texte gardent leur rythme (pas d'écart de grille entre elles). */
+/* ── LA PISTE DE DROITE, dès 1 024 px, monté seulement ouverte (`ColonnesDuNoeud`) : le panneau des commentaires, sur une piste de 360 px (22,5 rem, au lieu des 280 des annexes) ; collé en haut pendant qu'on fait défiler le texte. L'en-tête ne bouge pas, le texte non plus : son bord gauche reste celui de la colonne centrée (la première piste en vaut la marge), seule sa largeur cède la place du panneau. Les pistes sans écart, l'écart porté par le panneau : une première piste nulle laisserait sinon 10 px devant le texte. Les lignes du texte gardent leur rythme (pas d'écart de grille entre elles). */
 .oto-two-columns[data-aside="panneau"]:not([data-main]) { grid-template-columns: minmax(0, 1fr) calc(22.5rem + var(--space-2-5)); column-gap: 0; }
 .oto-two-columns[data-main="document"][data-aside="panneau"] {
   grid-template-columns: max(0px, calc((100% - var(--content-max-doc)) / 2)) minmax(0, var(--content-max-doc)) calc(22.5rem + var(--space-2-5));
@@ -121,8 +126,7 @@
 .oto-two-columns[data-main="document"][data-aside="panneau"] > .oto-two-columns-aside { grid-column: 3; }
 .oto-two-columns[data-aside="panneau"] > .oto-two-columns-main { row-gap: 0; }
 .oto-two-columns[data-aside="panneau"] > .oto-two-columns-aside { padding-inline-start: var(--space-2-5); }
-.oto-comments-panel,
-.oto-history-panel {
+.oto-comments-panel {
   position: sticky;
   inset-block-start: 0;
   display: flex;
@@ -138,10 +142,8 @@
 }
 .oto-comments-panel-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
 .oto-comments-panel-head > h2 { margin: 0; }
-/* Le pied de l'historique (« Revenir à cette version ») sous la liste, sous un filet, comme le pied d'un tiroir. */
-.oto-history-panel-foot { padding-block-start: var(--space-3); border-block-start: 1px solid var(--hair); }
 
-/* ── LE PIED : sous un filet, trois colonnes à partir de 768 px, empilées dessous ; la section d'un Contexte d'abord, sur toute la largeur. Sans colonne, ni filet ni marge (`:empty` ne compte pas les marques du flux). */
+/* ── LE PIED : sous un filet, trois colonnes à partir de 768 px, empilées dessous ; la section d'un Contexte en dernier, sur toute la largeur. Sans colonne, ni filet ni marge (`:empty` ne compte pas les marques du flux). */
 .oto-node-foot {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -152,21 +154,69 @@
 }
 .oto-node-foot:empty { display: none; }
 .oto-node-foot-wide { grid-column: 1 / -1; }
+/* « Ce que reçoit votre assistant », après les colonnes : 32 px au-dessus (l'écart des rangées en donne 24), sans second filet. */
+.oto-node-foot > .oto-node-foot-wide:last-child:not(:first-child) { margin-block-start: var(--space-2); }
 .oto-node-foot-column { min-inline-size: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
 .oto-node-foot-column > .oto-group-title { margin: 0; }
-.oto-node-foot-count { font-weight: var(--fw-regular); }
-.oto-node-foot-list { align-self: stretch; display: flex; flex-direction: column; gap: var(--space-2-5); margin: 0; padding: 0; list-style: none; }
-.oto-node-foot-item { display: flex; align-items: center; gap: var(--space-2); min-inline-size: 0; color: var(--mute); }
+/* Le « · 2 » de « Sous-pages · 2 » : un compte, pas le titre ; gris et en graisse normale sous l'intitulé à l'encre (`--mute` sur le bureau : 4,5:1 au moins, mesure du haut de ce fichier). */
+.oto-node-foot-count { font-weight: var(--fw-regular); color: var(--mute); }
+.oto-node-foot-list { align-self: stretch; display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+/* Une ligne de liens (les trois colonnes, « Ce que reçoit votre assistant », le popover « Liens ») : survolée, toute la ligne prend le fond `--hair`, arrondi, peint sous elle par un pseudo-élément dont seule l'opacité change ; le nom ne change pas de couleur et rien ne bouge. La ligne déborde la colonne de son rembourrage, pour que son texte reste aligné sur l'intitulé. */
+.oto-node-foot-item {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-inline-size: 0;
+  margin-inline: calc(var(--space-2) * -1);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--r-ctrl);
+  color: var(--mute);
+}
+.oto-node-foot-item::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--hair);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease-standard);
+}
+.oto-node-foot-item:hover::before { opacity: 1; }
+/* Survolée ou au focus, le rang et la note passent à l'encre : `--mute` sur `--hair` tombe sous 4,5:1 la nuit dans sept teintes sur huit (4,22:1 en Manuscrit) ; `--ink` sur `--hair` tient 9,26:1 au plus bas (Manuscrit, nuit ; 13,08:1 de jour). */
+.oto-node-foot-item:is(:hover, :has(:focus-visible)) :is(.oto-reading-rank, .oto-caption) { color: var(--ink); }
+@media (prefers-reduced-motion: reduce) {
+  .oto-node-foot-item::before { transition: none; }
+}
 /* Le lien centre son texte : sous 640 px il prend les 44 px du doigt, et l'icône doit rester en face du nom. */
 .oto-node-foot-item > a { min-inline-size: 0; display: inline-flex; align-items: center; }
 .oto-node-foot-name { display: block; min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink); }
+/* Une ligne avec une note (« Introuvable ») : la note sous le nom, chacun sur une ligne coupée par « … », le glyphe en face du nom. */
+.oto-node-foot-item[data-note] { align-items: flex-start; }
+/* Le bloc nom et note prend la place restante, comme le lien d'une ligne sans note : l'espace du popover reste au bout de la ligne, en face du nom. */
+.oto-node-foot-text { flex: 1; min-inline-size: 0; display: flex; flex-direction: column; }
+.oto-node-links-list > .oto-node-foot-item[data-note] > :is(.oto-node-foot-text, .oto-caption) { align-self: baseline; }
+.oto-node-foot-text > .oto-caption { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 @media (max-width: 767px) {
   .oto-node-foot { grid-template-columns: minmax(0, 1fr); }
 }
-.oto-context-foot { display: flex; flex-direction: column; gap: var(--space-2); }
+/* « Ce que reçoit votre assistant » : le titre, la phrase du budget collée dessous, puis l'ordre de lecture à 12 px. */
+.oto-context-foot { display: flex; flex-direction: column; }
 .oto-context-foot > .oto-group-title { margin: 0; }
-/* « Ce que reçoit votre assistant » : une liste simple, celle du pied, sans boîte ni bordure de couleur ; le Contexte ouvert ne se marque que par « (ce contexte) », en demi-gras, à la couleur de son lien. */
-.oto-node-foot-here { font-weight: var(--fw-semibold); }
+.oto-context-foot > :not(:first-child) { margin-block-start: var(--space-3); }
+.oto-context-foot > .oto-budget { margin-block-start: var(--space-1); }
+/* L'ordre de lecture : une liste simple, sans boîte ni bordure de couleur ; dès 768 px, trois colonnes remplies l'une après l'autre (la première couche en haut à gauche, la suite dessous), une seule dessous. Chaque ligne : son rang, gris, aligné à droite sur deux chiffres, puis le lien sur une ligne coupée par « … ». Le Contexte ouvert ne se marque que par « (ce contexte) », en demi-gras, à la couleur de son lien. */
+.oto-node-foot-list.oto-reading-order { display: block; columns: 3; column-gap: var(--space-6); }
+.oto-reading-order > .oto-node-foot-item { break-inside: avoid; margin-block-end: var(--space-1); }
+.oto-reading-rank { flex: none; inline-size: 2ch; text-align: end; color: var(--mute); font-variant-numeric: tabular-nums; }
+@media (max-width: 767px) {
+  .oto-node-foot-list.oto-reading-order { columns: 1; }
+}
+/* Hors du nom, qui se coupe par « … », pour rester entier ; `pre` garde l'espace qui le précède (au début d'un élément flexible, il tomberait), souligné avec le lien. */
+.oto-node-foot-here { flex: none; white-space: pre; font-weight: var(--fw-semibold); }
 
 /* ── LE TABLEAU : la grille dans un filet arrondi, sans ombre ni fond de carte ; elle a besoin d'un cadre pour se lire en défilement horizontal (D97). */
 .oto-island.oto-node-table-frame { background: transparent; border-color: var(--island-bd); box-shadow: none; }

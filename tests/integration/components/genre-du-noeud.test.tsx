@@ -153,7 +153,8 @@ describe("useTransformation, the gesture", () => {
       expect(api.envoyes[0], genre).toEqual({ path: CHEMIN, base_revision: 4, kind: cible, publish: true })
       expect(bouton).toHaveAttribute("aria-disabled", "true")
       relacher()
-      expect(await screen.findByText(annonce)).toHaveAttribute("role", "status")
+      const statut = await screen.findByText(annonce)
+      expect([statut.getAttribute("role"), statut.className]).toEqual(["status", "oto-sr-only"])
       expect(rafraichir).toHaveBeenCalledTimes(1)
       expect(bouton).not.toHaveAttribute("aria-disabled")
       expect(api.envoyes).toHaveLength(1)
@@ -172,17 +173,14 @@ describe("useTransformation, the gesture", () => {
     expect(api.envoyes[1]).toEqual({ path: CHEMIN, base_revision: 4, draft_stamp: "2026-09-24T10:00:01.000000+00:00", kind: "procedure", publish: true })
   })
 
-  it("should show the writing advice served by the publication, folded and as served, after a page became a procedure", async () => {
+  it("should not show the publication warnings after a page became a procedure", async () => {
     const conseil = "Procedure: no part « When to use it » (or « Quand l'utiliser »): say when to use it, when not, and where to go instead (read path help, section procedures)."
     const publiee = { path: CHEMIN, revision: 5, status: "published", has_draft: false, touched: [], draft_stamp: null, warnings: [conseil] }
     vi.stubGlobal("fetch", vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: publiee }), { status: 200 })))
     monter()
     fireEvent.click(screen.getByRole("button", { name: "Transformer en procédure" }))
     await screen.findByText("« Modèle de relance » est maintenant une procédure : l'assistant peut la proposer.")
-    const titre = screen.getByText("1 avertissement de la publication (texte du service, en anglais)")
-    expect(titre.tagName).toBe("SUMMARY")
-    expect(titre.closest("details")).not.toHaveAttribute("open")
-    expect(within(titre.closest("details") ?? document.body).getByText(conseil)).toBeInTheDocument()
+    expect(screen.queryByText(conseil)).toBeNull()
   })
 
   it("should list the refused call blocks in an alert under the header, each leading to its block, the page left a page and not read again", async () => {

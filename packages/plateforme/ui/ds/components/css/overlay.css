@@ -150,6 +150,8 @@
 .oto-menu-dot[data-oto-theme] { background: var(--primary); }
 
 .oto-menu-sep { block-size: 1px; background: var(--hair); margin: var(--space-1) 0; }
+/* Le menu du compte (le seul à tête, `RailAccount`) : un filet et de l'air avant chaque groupe, sans quoi ses trois groupes se lisaient comme une seule longue liste (décidé par JB le 03/12/2026). */
+.oto-pop:has(> .oto-menu-head) .oto-menu-sep { margin-block: var(--space-1-5); }
 
 /* Le titre d'un groupe (D4, `portage-ecrans.md § 8`) : sa taille, sa graisse et sa couleur sont celles d'`.oto-group-title`, dont il est l'alias (`tokens/typography.css`) ; ici, sa place dans le menu. */
 .oto-menu-group-label {

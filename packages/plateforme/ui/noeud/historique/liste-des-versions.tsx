@@ -1,22 +1,25 @@
 "use client"
 
-// La liste du tiroir « Historique des versions », dans ses quatre états : chargement (squelettes), échec (« Réessayer »),
-// aucune version, et les versions (avatar, auteur, date, ce qui a changé ; la choisie marquée, son aperçu sous elle),
-// puis « Voir les versions plus anciennes » quand une page suit. Interne au tiroir.
+// La liste de la modale « Historique des versions », dans ses quatre états : chargement (squelettes), échec (« Réessayer »),
+// aucune version, et les versions (avatar, auteur, date, ce qui a changé ; la version actuelle étiquetée « Actuelle », la
+// choisie marquée, son écart lu dans le volet d'à côté), puis « Voir les versions plus anciennes » quand une page suit.
+// Interne à la modale.
 import type { HistoryEntry, NodeHistoryView } from "../../../schemas/node-history"
 import { HistoryItem, HistoryList } from "../../ds/react/history-list"
 import { Alert, Avatar, Button } from "../../ds/react/primitives"
 import { Skeleton } from "../../ds/react/skeleton"
-import { ApercuDeLEcart } from "./apercu-de-l-ecart"
+import { Tag } from "../../ds/react/tag"
 import { auteurDeLaVersion, HISTORIQUE, quandLaVersion, resumeDeLaVersion } from "./libelles"
 import type { LectureDesVersions } from "./use-versions"
 
 type ListeDesVersionsProps = {
-  chemin: string
   bloc: string | undefined
   lecture: LectureDesVersions
+  /** La version marquée choisie : celle du volet, `null` quand aucun volet n'est montré (sous 768 px). */
   choisie: number | null
-  choisir: (revision: number | null) => void
+  /** La version étiquetée « Actuelle » : celle publiée pour la page, la plus récente de la liste pour un bloc. */
+  actuelle: number | null
+  choisir: (revision: number) => void
   relire: () => void
   plus: () => void
 }
@@ -37,24 +40,32 @@ function Chargement() {
   )
 }
 
-function Version({ version, vue, ouverte, choisir, chemin, bloc }: { version: HistoryEntry; vue: NodeHistoryView; ouverte: boolean; choisir: (revision: number | null) => void; chemin: string; bloc: string | undefined }) {
+function Version({ version, vue, choisie, actuelle, choisir }: { version: HistoryEntry; vue: NodeHistoryView; choisie: boolean; actuelle: boolean; choisir: (revision: number) => void }) {
   const auteur = auteurDeLaVersion(version)
+  const quand = quandLaVersion(version.at)
   return (
     <HistoryItem
       // Le nom se lit déjà dans la ligne : l'avatar est muet, sinon le bouton dirait le nom deux fois.
       lead={<Avatar size="sm" aria-hidden="true" name={version.author?.name ?? HISTORIQUE.ancienMembre} />}
       title={auteur}
-      meta={quandLaVersion(version.at)}
+      meta={
+        actuelle ? (
+          <>
+            {quand}
+            <Tag>{HISTORIQUE.actuelle}</Tag>
+          </>
+        ) : (
+          quand
+        )
+      }
       description={resumeDeLaVersion(version.summary, vue.kind)}
-      selected={ouverte}
-      onSelect={() => choisir(ouverte ? null : version.revision)}
-    >
-      <ApercuDeLEcart chemin={chemin} revision={version.revision} bloc={bloc} />
-    </HistoryItem>
+      selected={choisie}
+      onSelect={() => choisir(version.revision)}
+    />
   )
 }
 
-export function ListeDesVersions({ chemin, bloc, lecture, choisie, choisir, relire, plus }: ListeDesVersionsProps) {
+export function ListeDesVersions({ bloc, lecture, choisie, actuelle, choisir, relire, plus }: ListeDesVersionsProps) {
   if (lecture.etat === "chargement") return <Chargement />
   if (lecture.etat === "echec") {
     return (
@@ -68,10 +79,10 @@ export function ListeDesVersions({ chemin, bloc, lecture, choisie, choisir, reli
   return (
     <>
       <HistoryList aria-label={HISTORIQUE.liste}>
-        <Versions versions={versions} vue={vue} choisie={choisie} choisir={choisir} chemin={chemin} bloc={bloc} />
+        <Versions versions={versions} vue={vue} choisie={choisie} actuelle={actuelle} choisir={choisir} />
       </HistoryList>
       {suite !== "aucune" && (
-        <Button variant="secondary" size="sm" className="self-start" loading={suite === "en-cours"} onClick={plus}>
+        <Button variant="secondary" size="sm" loading={suite === "en-cours"} onClick={plus}>
           {HISTORIQUE.plus}
         </Button>
       )}
@@ -80,11 +91,11 @@ export function ListeDesVersions({ chemin, bloc, lecture, choisie, choisir, reli
   )
 }
 
-function Versions({ versions, ...rest }: { versions: readonly HistoryEntry[]; vue: NodeHistoryView; choisie: number | null; choisir: (revision: number | null) => void; chemin: string; bloc: string | undefined }) {
+function Versions({ versions, vue, choisie, actuelle, choisir }: { versions: readonly HistoryEntry[]; vue: NodeHistoryView; choisie: number | null; actuelle: number | null; choisir: (revision: number) => void }) {
   return (
     <>
       {versions.map((version) => (
-        <Version key={version.revision} version={version} ouverte={rest.choisie === version.revision} {...rest} />
+        <Version key={version.revision} version={version} vue={vue} choisie={choisie === version.revision} actuelle={actuelle === version.revision} choisir={choisir} />
       ))}
     </>
   )

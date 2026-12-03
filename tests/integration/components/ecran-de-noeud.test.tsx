@@ -110,9 +110,9 @@ describe("EcranDeNoeud, en-tête (AC2 ; AC-a2 ; refonte #217, #218)", () => {
     const document_ = screen.getByRole("region", { name: "Modèle de relance" })
     expect(document_).not.toHaveClass("oto-island")
     expect(document_.closest(".oto-island")).toBeNull()
-    // À droite, dans cet ordre : Commentaires, Historique, Partager, puis « ⋯ » (les liens ne sont pas servis ici).
+    // À droite, dans cet ordre (décision de JB du 03/12/2026) : Historique, Commentaires, Partager, puis « ⋯ » (les liens ne sont pas servis ici).
     const gestes = Array.from(document.querySelectorAll<HTMLElement>(".oto-screen-header-access button")).map((bouton) => bouton.getAttribute("aria-label") ?? bouton.textContent)
-    expect(gestes).toEqual(["Commentaires", "Historique des versions", "Partager", "Plus d'actions"])
+    expect(gestes).toEqual(["Historique des versions", "Commentaires", "Partager", "Plus d'actions"])
   })
 
   it("should make each link of the trail open its siblings, the current one checked, each leading through the host, an invisible segment staying inert", async () => {
@@ -227,13 +227,14 @@ describe("EcranDeNoeud, le pied et les liens (refonte #217, #218 ; E11-S05, AC-e
       ["Note", "/n/ventes/modele_relance/note"],
     ])
     expect(colonne("Sous-pages").getByText("Exemple")).toHaveAttribute("title", "Exemple")
-    // Deux ancres d'un même contenu : une ligne ; un contenu rangé ailleurs mène à sa nouvelle place ; sans cible, un texte.
+    // Deux ancres d'un même contenu : une ligne ; un contenu rangé ailleurs mène à sa nouvelle place, sans mention ;
+    // introuvable, son chemin en texte et « Introuvable » dessous.
     expect(liens(colonne("Cite"))).toEqual([
       ["Grille", "/n/ventes/grille"],
       ["Nouveau", "/n/conseil/nouveau"],
     ])
-    expect(colonne("Cite").getByText("déplacé vers conseil/nouveau")).toBeInTheDocument()
-    expect(colonne("Cite").getByText("sans cible")).toBeInTheDocument()
+    expect(colonne("Cite").queryByText(/déplacé/)).toBeNull()
+    expect(colonne("Cite").getByText("Introuvable")).toBeInTheDocument()
     expect(liens(colonne("Cité dans"))).toEqual([["Guide du conseil", "/n/conseil/guide"]])
 
     // « Liens » de l'en-tête : leur total, et le popover « Cité dans » puis « Cite », chaque ligne avec son espace (D1).
@@ -244,7 +245,7 @@ describe("EcranDeNoeud, le pied et les liens (refonte #217, #218 ; E11-S05, AC-e
     expect(popover.getByRole("link", { name: "Guide du conseil" })).toHaveAttribute("href", "/n/conseil/guide")
   })
 
-  it("should move Liens and Historique into « ⋯ » under 640 px, « Liens » opening its popover and « Historique des versions » the history", async () => {
+  it("should move Historique and Liens into « ⋯ » under 640 px, « Liens » opening its popover and « Historique des versions » the history", async () => {
     // La fenêtre d'un téléphone : toute rupture répond (maquette « Mobile », la rangée tient sur une ligne).
     simulerLesDialogues()
     vi.stubGlobal("matchMedia", (requete: string) => ({ matches: true, media: requete, addEventListener: () => {}, removeEventListener: () => {} }))
@@ -255,7 +256,7 @@ describe("EcranDeNoeud, le pied et les liens (refonte #217, #218 ; E11-S05, AC-e
       await screen.findByRole("button", { name: "Liens, 4 contenus" })
       const menu = () => within(screen.getByRole("menu"))
       fireEvent.click(screen.getByRole("button", { name: "Plus d'actions" }))
-      expect(menu().getAllByRole("menuitem").map((ligne) => ligne.textContent).slice(0, 2)).toEqual(["Liens", "Historique des versions"])
+      expect(menu().getAllByRole("menuitem").map((ligne) => ligne.textContent).slice(0, 2)).toEqual(["Historique des versions", "Liens"])
       fireEvent.click(menu().getByRole("menuitem", { name: "Liens" }))
       expect(await screen.findByRole("dialog", { name: "Liens de la page" })).toBeInTheDocument()
       fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" })

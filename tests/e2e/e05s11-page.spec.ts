@@ -8,7 +8,7 @@ import { CHEMINS, ESPACE, PROCEDURE, SANS_ESPACE } from "./fixtures/espace"
 // `private/<handle>/essai_e05s11`. Tout le texte d'un bloc sélectionné ouvre le menu de sa poignée, le focus restant
 // au texte (AC-28) ; « Enregistrement… » puis « Enregistré. » paraissent en haut à droite de la carte sans qu'aucun
 // bloc ne bouge, puis se taisent (AC-1, AC-2) ; au repos, la page citée se lit par son titre et l'adresse par son
-// domaine, dans la phrase (AC-26, AC-27) ; le document s'élargit à 830 px et les blocs n'ont plus de marge droite
+// domaine, dans la phrase (AC-26, AC-27) ; le document se lit sur 730 px et les blocs n'ont plus de marge droite
 // (AC-30) ; un Contexte se titre « Contexte · Tout le monde » (AC-17). Une capture par étape dans `test-results/`.
 
 const email = process.env.E2E_USER_EMAIL ?? ""
@@ -115,11 +115,11 @@ test.describe("page d'un nœud après les retours de JB (E05-S11, lot b)", () =>
         await attendre(statut(page, /Enregistr/)).toHaveCount(0)
         expect(await hautDuPremierBloc(page)).toBe(avant)
 
-        // AC-30 : plus de marge droite aux blocs ; à 1 280 px, la colonne du document fait 830 px.
+        // AC-30 : plus de marge droite aux blocs ; à 1 280 px, la colonne du document fait 730 px.
         const rangee = await boite(page.locator(".oto-block-row").first())
         const ilot = await boite(page.locator(".oto-island").filter({ has: page.locator(".oto-block-row") }))
         expect(ilot.x + ilot.width - (rangee.x + rangee.width)).toBeLessThan(24)
-        if (largeur === 1_280) expect(Math.round((await boite(page.locator('.oto-content-max[data-width="document"]'))).width)).toBe(830)
+        if (largeur === 1_280) expect(Math.round((await boite(page.locator('.oto-content-max[data-width="document"]'))).width)).toBe(730)
         await capturer(page, testInfo, `page-${nom}`)
 
         // AC-17 : le titre d'un Contexte est composé, jamais écrit en place.

@@ -70,7 +70,7 @@ export const ENTREPRISE = {
 
 /**
  * Le menu du compte, ouvert par la personne au pied du rail (#221) : la personne en tête, « Vous » (Mes instructions,
- * Profil, Connecteurs, « Brancher mon Claude, ChatGPT ou Mistral », Corbeille), l'organisation, « Apparence », puis
+ * Profil, « Brancher mon Claude, ChatGPT ou Mistral », Corbeille), l'organisation, « Apparence », puis
  * Déconnexion.
  */
 export const COMPTE = {

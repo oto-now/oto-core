@@ -1,16 +1,15 @@
-// Le tiroir « Historique des versions » (maquette validée de la refonte) : ses quatre états, l'auteur d'une version
-// écrite par un assistant ou par un ancien membre, l'aperçu « Supprimé » / « Ajouté » de la version choisie, « Revenir
-// à cette version » confirmé en ligne (et désactivé pour qui lit), un tableau sans ses lignes, la ligne de résumé, et
-// l'historique d'un bloc ouvert sur ce bloc, en panneau de la piste de droite.
-// `fetch` simulé pour l'API du paquet : chaque cas sert ses réponses et lit ce qui est parti.
+// La modale « Historique des versions » (décision de JB du 03/12/2026, au lieu du tiroir) : ses quatre états, l'auteur
+// d'une version écrite par un assistant ou par un ancien membre, la version actuelle étiquetée et montrée à l'ouverture,
+// l'écart de la version choisie dans le volet d'à côté, « Revenir à cette version » confirmé en ligne (et désactivé pour
+// qui lit, absent de la version actuelle et de l'historique d'un bloc, dont l'actuelle est la plus récente), un tableau sans ses lignes, la ligne de résumé, et l'historique d'un bloc
+// ouvert sur ce bloc, en modale. `fetch` simulé pour l'API du paquet : chaque cas sert ses réponses et lit ce qui est parti.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { HistoryEntry, HistorySummary, NodeHistoryDiffView, NodeHistoryView } from "../../../packages/plateforme/schemas/node-history"
 import { ContexteDeRafraichissement } from "../../../packages/plateforme/ui/hote/rafraichir"
-import { ColonnesDuNoeud } from "../../../packages/plateforme/ui/noeud/colonnes-du-noeud"
 import { FournisseurDHistorique, useHistorique } from "../../../packages/plateforme/ui/noeud/historique-du-noeud"
 import { resumeDeLaVersion } from "../../../packages/plateforme/ui/noeud/historique/libelles"
-import { TiroirDHistorique } from "../../../packages/plateforme/ui/noeud/historique/tiroir-d-historique"
+import { ModaleDHistorique } from "../../../packages/plateforme/ui/noeud/historique/modale-d-historique"
 import { simulerLesDialogues } from "../../helpers/dialogue"
 
 const CHEMIN = "ventes/strapi"
@@ -60,16 +59,12 @@ const relireLaPage = vi.fn()
 const rendre = (scope: "page" | { block: string } = "page") =>
   render(
     <ContexteDeRafraichissement.Provider value={relireLaPage}>
-      <TiroirDHistorique node={{ chemin: CHEMIN, titre: "Strapi x IA" }} scope={scope} open onClose={() => {}} />
+      <ModaleDHistorique node={{ chemin: CHEMIN, titre: "Strapi x IA" }} scope={scope} open onClose={() => {}} />
     </ContexteDeRafraichissement.Provider>,
   )
 
 beforeAll(() => {
   simulerLesDialogues()
-  // jsdom n'implémente pas `show()` (le tiroir non modal) : il s'ouvre par son attribut, comme le navigateur.
-  HTMLDialogElement.prototype.show = function show(this: HTMLDialogElement) {
-    this.setAttribute("open", "")
-  }
 })
 
 beforeEach(() => {
@@ -85,20 +80,32 @@ afterEach(() => {
 /** La version 2, écrite par l'assistant de Claire Morel : son bouton se lit à son nom, puis à ce qu'elle a changé. */
 const versionDeLAssistant = () => screen.findByRole("button", { name: /^Claire Morel.*3 blocs modifiés$/ })
 
-describe("TiroirDHistorique", () => {
-  it("should list the versions with their author, the person's name alone for one her assistant wrote, a former member's, and show what the chosen one changed", async () => {
+/** Le volet de la version montrée, nommé par son titre (« Version du … »). */
+const volet = () => within(screen.getByRole("region", { name: /^Version du / }))
+
+describe("ModaleDHistorique", () => {
+  it("should list the versions with their author, the person's name alone for one her assistant wrote, a former member's, open on the current one, and show what the chosen one changed beside the list", async () => {
     servir(vue())
     rendre()
+    const modale = screen.getByRole("dialog", { name: "Historique des versions" })
+    expect(within(modale).getByText("Strapi x IA")).toBeTruthy()
     expect(screen.getByRole("status", { name: "Chargement de l'historique" })).toBeTruthy()
     const ecriteParLAssistant = await versionDeLAssistant()
     expect(screen.queryByText(/Claude pour|Assistant pour/)).toBeNull()
     expect(screen.getByRole("button", { name: /^Ancien membre/ })).toBeTruthy()
     expect(screen.getByText("Page créée")).toBeTruthy()
+    // À l'ouverture, la version actuelle, étiquetée, montrée à côté sans « Revenir ».
+    const actuelle = screen.getByRole("button", { name: /^Claire Morel.*Actuelle.*1 bloc modifié$/ })
+    expect(actuelle.getAttribute("aria-current")).toBe("true")
+    expect(await volet().findByRole("heading", { name: /· Actuelle$/ })).toBeTruthy()
+    expect(volet().queryByRole("button", { name: "Revenir à cette version" })).toBeNull()
     fireEvent.click(ecriteParLAssistant)
-    expect(await screen.findByText("Cache de 3 mois, en cours avec Kevin")).toBeTruthy()
-    expect(screen.getByText("Supprimé")).toBeTruthy()
-    expect(screen.getByText("Ajouté")).toBeTruthy()
-    expect(screen.getByRole("button", { name: "Voir les 2 autres blocs" })).toBeTruthy()
+    expect(await volet().findByText("Cache de 3 mois, en cours avec Kevin")).toBeTruthy()
+    expect(volet().getByText("Supprimé")).toBeTruthy()
+    expect(volet().getByText("Ajouté")).toBeTruthy()
+    expect(volet().getByText("Claire Morel · 3 blocs modifiés")).toBeTruthy()
+    // Tous les blocs servis sont montrés ; les 2 que le service n'a pas servis se comptent.
+    expect(volet().getByText("et 2 autres")).toBeTruthy()
     expect((await versionDeLAssistant()).getAttribute("aria-current")).toBe("true")
   })
 
@@ -115,7 +122,7 @@ describe("TiroirDHistorique", () => {
     servir(vue())
     const { unmount } = rendre()
     fireEvent.click(await versionDeLAssistant())
-    fireEvent.click(screen.getByRole("button", { name: "Revenir à cette version" }))
+    fireEvent.click(volet().getByRole("button", { name: "Revenir à cette version" }))
     fireEvent.click(screen.getByRole("button", { name: "Revenir" }))
     await waitFor(() => expect(fetchMock.mock.calls.some(([, init]) => init?.method === "POST")).toBe(true))
     const [, envoi] = fetchMock.mock.calls.find(([, init]) => init?.method === "POST") ?? []
@@ -139,9 +146,8 @@ describe("TiroirDHistorique", () => {
     expect(screen.queryByRole("button", { name: "Revenir à cette version" })).toBeNull()
   })
 
-  it("should open a block's history on that block, as a panel of the right track from 1 024 px", async () => {
-    // L'icône d'un bloc ouvre l'historique par le fournisseur de l'écran ; la piste de droite (`ColonnesDuNoeud`) le monte
-    // à côté du texte (jsdom ne répond à aucune rupture : la fenêtre est large).
+  it("should open a block's history on that block, in the modal", async () => {
+    // L'icône d'un bloc ouvre l'historique par le fournisseur de l'écran (jsdom ne répond à aucune rupture : la fenêtre est large).
     servir(vue())
     function IconeDuBloc() {
       const historique = useHistorique()
@@ -155,21 +161,34 @@ describe("TiroirDHistorique", () => {
       <ContexteDeRafraichissement.Provider value={relireLaPage}>
         <FournisseurDHistorique noeud={{ chemin: CHEMIN, titre: "Strapi x IA" }}>
           <IconeDuBloc />
-          <ColonnesDuNoeud mesure="document">
-            <p>Le texte</p>
-          </ColonnesDuNoeud>
         </FournisseurDHistorique>
       </ContexteDeRafraichissement.Provider>,
     )
-    expect(screen.queryByRole("region", { name: "Historique des versions" })).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: "Historique du bloc" }))
-    const panneau = await screen.findByRole("region", { name: "Historique des versions" })
-    expect(panneau.closest("aside")).not.toBeNull()
     expect(screen.queryByRole("dialog")).toBeNull()
-    expect(within(panneau).getByRole("radio", { name: "Ce bloc" })).toHaveAttribute("aria-checked", "true")
+    fireEvent.click(screen.getByRole("button", { name: "Historique du bloc" }))
+    const modale = await screen.findByRole("dialog", { name: "Historique des versions" })
+    expect(within(modale).getByRole("radio", { name: "Ce bloc" })).toHaveAttribute("aria-checked", "true")
     await waitFor(() => expect(fetchMock.mock.calls.map(([adresse]) => String(adresse)).some((adresse) => adresse.includes("block=b1"))).toBe(true))
-    fireEvent.click(within(panneau).getByRole("button", { name: "Fermer" }))
-    expect(screen.queryByRole("region", { name: "Historique des versions" })).toBeNull()
+    fireEvent.click(within(modale).getByRole("button", { name: "Fermer" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  })
+
+  it("should label a block's most recent version as current and offer no restore in the block scope, but still on an older page version", async () => {
+    // La page a été publiée depuis (révision 5) sans toucher le bloc : sa plus récente, la 3, est son état présent.
+    servir(vue({ revision: 5 }))
+    rendre({ block: "b1" })
+    const plusRecente = await screen.findByRole("button", { name: /^Claire Morel.*Actuelle.*1 bloc modifié$/ })
+    expect(plusRecente.getAttribute("aria-current")).toBe("true")
+    expect(await volet().findByRole("heading", { name: /· Actuelle$/ })).toBeTruthy()
+    fireEvent.click(await versionDeLAssistant())
+    expect(await volet().findByText("Claire Morel · 3 blocs modifiés")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Revenir à cette version" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: /^Ancien membre/ }))
+    expect(await volet().findByText("Ancien membre · Page créée")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Revenir à cette version" })).toBeNull()
+    fireEvent.click(screen.getByRole("radio", { name: "Page" }))
+    fireEvent.click(await versionDeLAssistant())
+    expect(await volet().findByRole("button", { name: "Revenir à cette version" })).toBeTruthy()
   })
 
   it("should write what a version changed in one line", () => {

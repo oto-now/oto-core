@@ -12,7 +12,8 @@
 // qu'oto-frontend laissait sans déclencheur ; son bouton est le `.oto-rail-toggle` du design system.
 // E11-S20 : l'arbre servi est l'état de départ, remplacé par les relectures du rail (`useArbreDuRail`). #221 : la ligne
 // « Accueil » part, le bloc de l'organisation y mène ; « Rechercher » suit ce bloc, hors de la zone qui défile ; le pied
-// ne porte plus que la personne et son menu, où sont descendus les écrans de l'organisation et « Connecteurs ».
+// porte « Connecteurs » (revenu le 03/12/2026, décidé par JB), puis la personne et son menu, où sont descendus les écrans
+// de l'organisation.
 import { useCallback, useId, useRef, useState } from "react"
 import { List } from "@phosphor-icons/react/dist/csr/List"
 import { ErreurDeLecture } from "../components/erreur-de-lecture"
