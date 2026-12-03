@@ -527,42 +527,48 @@ propre workflow (`supabase db push`, sur Supabase comme sur un Postgres sans Sup
   compte d'un connecteur de l'instance. Lue par `authenticated`, mise à jour sous le rôle du serveur seul
   (`platform_server`), avec le secret. Additif ; le paquet sans elle échoue sur la saisie d'un secret et sur l'appel
   d'un compte. Rien à relancer avant.
-- `20261130150000_platform_conversation_d_un_ctx.sql` (contexte servi, § Le code `ctx`) : la colonne `ctx.root`, le
-  code qui a ouvert la conversation, posée quand un code en remplace un autre (code périmé renouvelé, `context` léger
-  dont un Contexte a changé), nulle pour le premier code ; les statistiques comptent une conversation par
-  `coalesce(root, code)`. Écrite à l'émission, sous le privilège d'insertion existant ; exportée, remplacée à l'import
-  comme `code`. Additif, aucune ligne réécrite ; le paquet sans elle échoue à l'émission d'un code. Rien à relancer
-  avant.
-- `20261201100000_platform_profil_d_arrivee.sql` (le nom d'une personne qui arrive dans un espace, décidé par JB le
-  19/11, borné le 26/11 ; identité et connexion) : la fonction `members_profile_on_arrival` et son déclencheur
-  `before insert` sur `members` : dans un espace que la personne crée (l'organisation née dans la transaction de son
-  arrivée, sans membre avant elle), un profil sans nom reprend le nom, le prénom et le nom de famille du profil de la
-  même personne dans un autre espace, chacun coupé à 80 caractères ; rejoindre l'espace d'un autre laisse le profil
-  vierge. Aucune ligne existante reprise ; aucune table, colonne ni policy. Le paquet
-  ne dépend pas d'elle ; rien à relancer avant. Fichier de développement, à réunir avec les autres de la version avant
-  le tag.
-- `20261201120000_platform_copie_garde_les_masquages.sql` (non publiée ; droits d'accès, § Règles d'accès) :
-  `duplicate_subtree` recréée sous sa signature, son retour et son droit : chaque copie reprend les règles `none` de
-  son original, `created_by` à l'appelant ; quand elles cachent la copie à qui copie, qui lit l'original, une règle à
-  son seul nom lui rend sur cette copie le niveau auquel il lit l'original. Aucune table, colonne ni policy ; rien à
-  relancer avant. Rollback dans le fichier.
-- `20261201150000_platform_equipes_d_une_invitation.sql` (non publiée ; identité et connexion, § Personne en attente,
-  sans email) : la table `platform.invitation_teams` (`invitation_id`, `team_id`, clé composée ; index sur `team_id`),
-  les équipes où une personne invitée ou inscrite sans email entre à sa première connexion. Lue par l'administrateur et
-  le responsable de l'équipe de la ligne, ajoutée et retirée par eux sur une invitation ouverte, une équipe de la même
-  organisation (`is_org_admin`, `leads_team`) ; aucune colonne de personne. `invitations.team_id` reste, écrit comme
-  avant avec la première équipe ; le déclencheur `invitation_teams_from_team_id` (`security invoker`, exécutable par
-  aucun rôle client) la recopie dans la table, et les invitations déjà écrites y entrent à l'application (aucune ligne
-  d'`invitations` réécrite). `accept_invitations` recréée, privilèges redits, ne lit plus que `invitation_teams`, et
-  prend d'abord le verrou de classe 7101 de chaque invitation ouverte (organisation, adresse), celui que prend
-  `changeInvitationTeams` avant d'écrire les équipes. Second changement, l'espace d'un contenu (droits d'accès, règle
-  de JB du 27/11, qui remplace D18 B) : `nodes_gesture_guard` recréée (`create or replace`, corps de `20261021120000`),
-  un propriétaire de nœud changé sous une session exigeant en plus l'écriture (2) de l'appelant dans l'espace qui le
-  reçoit, lue sur la ligne écrite : l'appelant seul pour une personne, la racine pour l'organisation, le dossier de
-  l'équipe, le parent pour un propriétaire hérité ; refus `42501`. `transferOwner` décide la même règle avant d'écrire.
-  Additif ; le paquet sans elle échoue sur l'invitation et la liste des invitations ; un paquet plus ancien avec elle
-  garde son comportement (une équipe), et son `transfer_owner` vers un espace où l'appelant n'écrit pas est refusé par
-  la base (`42501`, traduit en `forbidden`). Rien à relancer avant. Rollback dans le fichier.
+- `20261202185231_v2_3_0.sql` (version 2.3.0 ; un seul fichier de migration par version publiée, fiche D124) : les
+  quatre migrations ajoutées depuis 2.2.0, écrites une par lot pendant le développement puis réunies avant le tag, au
+  contenu identique, dans l'ordre de leurs horodatages ; une bannière nomme le fichier d'origine de chaque partie, et
+  les parties 2 à 4 gardent leur bloc `-- ROLLBACK:` à leur fin (aucune ligne changée) : pour défaire, les parties dans
+  l'ordre inverse. Aucune version publiée ne portait les quatre fichiers d'origine (§ « Hôtes qui avaient appliqué une
+  migration de la 2.3.0 »).
+  1. `20261130150000_platform_conversation_d_un_ctx.sql` (contexte servi, § Le code `ctx`) : la colonne `ctx.root`, le
+     code qui a ouvert la conversation, posée quand un code en remplace un autre (code périmé renouvelé, `context` léger
+     dont un Contexte a changé), nulle pour le premier code ; les statistiques comptent une conversation par
+     `coalesce(root, code)`. Écrite à l'émission, sous le privilège d'insertion existant ; exportée, remplacée à
+     l'import comme `code`. Additif, aucune ligne réécrite ; le paquet sans elle échoue à l'émission d'un code. Rien à
+     relancer avant.
+  2. `20261201100000_platform_profil_d_arrivee.sql` (le nom d'une personne qui arrive dans un espace, décidé par JB le
+     19/11, borné le 26/11 ; identité et connexion) : la fonction `members_profile_on_arrival` et son déclencheur
+     `before insert` sur `members` : dans un espace que la personne crée (l'organisation née dans la transaction de son
+     arrivée, sans membre avant elle), un profil sans nom reprend le nom, le prénom et le nom de famille du profil de la
+     même personne dans un autre espace, chacun coupé à 80 caractères ; rejoindre l'espace d'un autre laisse le profil
+     vierge. Aucune ligne existante reprise ; aucune table, colonne ni policy. Le paquet ne dépend pas d'elle ; rien à
+     relancer avant.
+  3. `20261201120000_platform_copie_garde_les_masquages.sql` (droits d'accès, § Règles d'accès) : `duplicate_subtree`
+     recréée sous sa signature, son retour et son droit : chaque copie reprend les règles `none` de son original,
+     `created_by` à l'appelant ; quand elles cachent la copie à qui copie, qui lit l'original, une règle à son seul nom
+     lui rend sur cette copie le niveau auquel il lit l'original. Aucune table, colonne ni policy ; rien à relancer
+     avant. Rollback dans le fichier.
+  4. `20261201150000_platform_equipes_d_une_invitation.sql` (identité et connexion, § Personne en attente, sans email) :
+     la table `platform.invitation_teams` (`invitation_id`, `team_id`, clé composée ; index sur `team_id`), les équipes
+     où une personne invitée ou inscrite sans email entre à sa première connexion. Lue par l'administrateur et le
+     responsable de l'équipe de la ligne, ajoutée et retirée par eux sur une invitation ouverte, une équipe de la même
+     organisation (`is_org_admin`, `leads_team`) ; aucune colonne de personne. `invitations.team_id` reste, écrit comme
+     avant avec la première équipe ; le déclencheur `invitation_teams_from_team_id` (`security invoker`, exécutable par
+     aucun rôle client) la recopie dans la table, et les invitations déjà écrites y entrent à l'application (aucune
+     ligne d'`invitations` réécrite). `accept_invitations` recréée, privilèges redits, ne lit plus que
+     `invitation_teams`, et prend d'abord le verrou de classe 7101 de chaque invitation ouverte (organisation, adresse),
+     celui que prend `changeInvitationTeams` avant d'écrire les équipes. Second changement, l'espace d'un contenu
+     (droits d'accès, règle de JB du 27/11, qui remplace D18 B) : `nodes_gesture_guard` recréée (`create or replace`,
+     corps de `20261021120000`), un propriétaire de nœud changé sous une session exigeant en plus l'écriture (2) de
+     l'appelant dans l'espace qui le reçoit, lue sur la ligne écrite : l'appelant seul pour une personne, la racine pour
+     l'organisation, le dossier de l'équipe, le parent pour un propriétaire hérité ; refus `42501`. `transferOwner`
+     décide la même règle avant d'écrire. Additif ; le paquet sans elle échoue sur l'invitation et la liste des
+     invitations ; un paquet plus ancien avec elle garde son comportement (une équipe), et son `transfer_owner` vers un
+     espace où l'appelant n'écrit pas est refusé par la base (`42501`, traduit en `forbidden`). Rien à relancer avant.
+     Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 
@@ -829,6 +835,29 @@ appliquer. Comme pour la 1.8.0 (§ précédent), par qui exploite la base, jamai
   fichier d'origine), puis le cas précédent.
 
 Les copies des deux dans `supabase/migrations/` de l'hôte se suppriment : `migrations sync` ajoute, il ne retire rien.
+
+## Hôtes qui avaient appliqué une migration de la 2.3.0
+
+Les quatre fichiers d'origine de `20261202185231_v2_3_0.sql` (`20261130150000`, `20261201100000`, `20261201120000`,
+`20261201150000`) n'ont été publiés par aucune version : seule une base de développement, une base d'essai d'un hôte,
+ou le projet de test de ce dépôt, a pu en appliquer. Comme pour la 1.9.0 (§ précédent), par qui exploite la base,
+jamais par la CI, à la racine d'un dépôt dont `supabase/migrations/` porte `20261202185231_v2_3_0.sql` et plus aucun
+des quatre fichiers, `DB_URL` posée comme au § « marquer la ligne de base V1 appliquée » :
+
+- **Base locale de test** : `pnpm db:local --reset` la recrée, rien d'autre.
+- **Les quatre appliquées** (`supabase migration list` les montre côté base) : seul l'historique change.
+
+  ```bash
+  npx supabase migration repair --db-url "$DB_URL" --status reverted 20261130150000 20261201100000 20261201120000 20261201150000
+  npx supabase migration repair --db-url "$DB_URL" --status applied 20261202185231
+  npx supabase migration list --db-url "$DB_URL"
+  npx supabase db push --db-url "$DB_URL" --dry-run   # « Remote database is up to date »
+  ```
+
+- **Une partie seulement** : appliquer d'abord, à la main et dans l'ordre, les parties du fichier de version dont le
+  fichier d'origine manque (sa bannière le nomme), puis le cas précédent.
+
+Les copies des quatre dans `supabase/migrations/` de l'hôte se suppriment : `migrations sync` ajoute, il ne retire rien.
 
 ## Supprimer une personne
 

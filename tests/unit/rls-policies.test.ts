@@ -152,7 +152,7 @@ ADDED.push("host_apis_select_member", "host_apis_insert_staff", "host_apis_updat
 // écrits sous le rôle du serveur seul, pour l'équipe plateforme sur une organisation qu'elle atteint (`STAFF_ROLE_REQUIRED`).
 ADDED.push("private_connectors_select_member", "private_connectors_insert_staff", "private_connectors_update_staff")
 ADDED.push("private_connector_versions_select_member", "private_connector_versions_insert_staff")
-// Les équipes d'une invitation (`20261201150000`, personne en attente) : lues, ajoutées et retirées par l'administrateur
+// Les équipes d'une invitation (`20261202185231`, personne en attente) : lues, ajoutées et retirées par l'administrateur
 // ou le responsable de l'équipe de la ligne, sur une invitation ouverte de l'organisation (`ROLE_REQUIRED`).
 ADDED.push("invitation_teams_select_admin_lead", "invitation_teams_insert_admin_lead", "invitation_teams_delete_admin_lead")
 

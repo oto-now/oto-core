@@ -210,7 +210,7 @@ ou changé (déclencheur des gestes, `20261021120000`) ; celui d'un bloc (`block
 que la règle dépend de l'ancienne valeur, un déclencheur sous `authenticated` et `platform_server` juge le geste sur
 l'avant et l'après (`nodes_gesture_guard` : le niveau lu sur la ligne d'avant, jamais sur celle qu'écrit le geste ;
 exception, le propriétaire changé, dont l'espace qui reçoit le nœud se lit sur la ligne écrite, l'écriture de l'appelant
-y étant exigée comme à la création, `20261201150000`) ; une
+y étant exigée comme à la création, `20261202185231`) ; une
 policy de `nodes` ne relisant pas `nodes` (42P17), le niveau du parent d'une création s'y lit aussi, avant chaque ajout
 (`nodes_guard_creation`, `20261021110000`). Une colonne qu'aucun service n'écrit sous une session ne s'accorde pas : la
 table s'accorde colonne par colonne, à l'ajout comme à la mise à jour, et ce qu'on ne peut pas poser n'a pas à être

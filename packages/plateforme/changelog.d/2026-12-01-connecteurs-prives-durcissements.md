@@ -1,5 +1,0 @@
-### Hosts
-- Server: the guarded transport of a private connector opens a connection of its own for each request (`agent: false`), never one of the shared pool; the whole `64:ff9b::/32` is refused, except the well-known NAT64 prefix `64:ff9b::/96`, still judged by the IPv4 it carries.
-- Server: a private connector definition is refused (`private_connector_address_not_admitted`) when a function path does not start with `/` or leaves its base, and when a value of the connector or of a function call leads to another web origin as the address parser reads it (`https:/…`, `https:…`, `\\…`, `/\…`, a tab inside).
-- Server: downloading a file from a given address judges addresses with the same list of internal ranges as the guard of a private connector (`64:ff9b::/32`, the translated `::ffff:0:0:0/96` and site-local `fec0::/10` forms now included); the well-known NAT64 prefix stays refused whole there.
-- CLI: `private-connector purge-version` takes `--version` several times, to purge a secret kept by several versions at once, and `--place <dotted place>`, which also names the unpurged versions, the served one included, that carry the same value at that place.
