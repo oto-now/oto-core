@@ -153,6 +153,38 @@ describe("ui/ design tokens (ADR-008)", () => {
     expect(redeclares).toEqual([])
   })
 
+  it("should style the scrollbars by ::-webkit-scrollbar where it exists, and by the standard properties elsewhere, on every element", () => {
+    // Chrome ignore `::-webkit-scrollbar` dès qu'un élément porte `scrollbar-color` ou `scrollbar-width` : il rend alors
+    // sa barre native, flèches comprises, visible sur fond sombre. `scrollbar-width` ne s'hérite pas : posé sur `.oto`
+    // seul, il ne touche aucune zone qui défile dessous.
+    const reset = fs.readFileSync(path.join(uiDir, "ds/tokens/reset.css"), "utf8")
+    const standard = /@supports not selector\(::-webkit-scrollbar\)\s*\{\s*\.oto,\s*\.oto \*\s*\{[^}]*scrollbar-width: thin;[^}]*scrollbar-color:[^}]*\}\s*\}/
+    const horsDuSupports = reset.replace(standard, "")
+    expect([standard.test(reset), /scrollbar-(width|color)\s*:/.test(horsDuSupports)]).toEqual([true, false])
+  })
+
+  it("should not keep the entrance transform of a layer a Select list can open in", () => {
+    // `Select` monte sa liste, en `position: fixed`, dans le `.oto-pop` ou le `<dialog>` de son déclencheur : un `transform`
+    // animé qui persiste (`both`, `forwards`) en fait le bloc conteneur de la liste, qui se pose alors hors du panneau.
+    const entrees = ["dialog.css", "overlay.css"].flatMap((nom) => {
+      const trouvees: string[] = []
+      postcss.parse(fs.readFileSync(path.join(uiDir, "ds/components/css", nom), "utf8")).walkDecls("animation", (declaration) => {
+        const regle = declaration.parent
+        if (!(regle instanceof postcss.Rule) || !/^\.oto-(pop|dialog|drawer)\b(?!.*(::backdrop|data-closing))/.test(regle.selector)) return
+        if (/oto-(slide|zoom|drop|rise)/.test(declaration.value)) trouvees.push(`${regle.selector} ${declaration.value.split(" ").at(-1)}`)
+      })
+      return trouvees
+    })
+    expect(entrees).toEqual([
+      ".oto-dialog[open] backwards",
+      '.oto-drawer[data-side="right"] backwards',
+      '.oto-drawer[data-side="left"] backwards',
+      '.oto-drawer[data-side="bottom"] backwards',
+      '.oto-pop[data-side="bottom"] backwards',
+      '.oto-pop[data-side="top"] backwards',
+    ])
+  })
+
   it("should not find the class used only in packages/plateforme/ui anywhere in src/", () => {
     const hits = fichiers(path.join(root, "src"), /\.(ts|tsx|css)$/).filter((file) => fs.readFileSync(file, "utf8").includes(PACKAGE_ONLY_CLASS))
     expect(hits).toEqual([])
