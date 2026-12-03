@@ -15,6 +15,7 @@ import type { ConnectorView } from "../../packages/plateforme/server/connectors/
 import { executeDescribed } from "../../packages/plateforme/server/connectors/engine"
 import type { Fetch } from "../../packages/plateforme/server/connectors/http"
 import { authorizationAddress, exchangeCode } from "../../packages/plateforme/server/connectors/oauth-user"
+import { connectorConsentRedirectUri } from "../../packages/plateforme/server/connectors/consent"
 import { CatalogRegistrationError } from "../../packages/plateforme/server/catalog/erp"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import { consentConnector, leveledConsentConnector, memoryConsent, memoryTokens, TEST_APPLICATION } from "../factories/described-connector"
@@ -134,6 +135,35 @@ describe("oauth2_user declaration", () => {
     expect(registrationProblem(consentConnector(), { other: TEST_APPLICATION })).toBe("OAuth application for other: no oauth2_user connector of this name is declared.")
     expect(registrationProblem(consentConnector(), { crm: { clientId: "id", clientSecret: "" } })).toBe("OAuth application for crm needs a non-empty clientId and clientSecret.")
   })
+
+  it("should keep the return address of each organisation without a common return origin, and give every organisation the common one with it", () => {
+    register()
+    expect(connectorConsentRedirectUri("https://a.example.com")).toBe("https://a.example.com/api/platform/connector-consent/callback")
+    registerConnectors([consentConnector()], { oauthApplications: { crm: TEST_APPLICATION }, consentReturnOrigin: "https://app.example.com" })
+    expect(["https://a.example.com", "https://b.example.com"].map(connectorConsentRedirectUri)).toEqual([
+      "https://app.example.com/api/platform/connector-consent/return",
+      "https://app.example.com/api/platform/connector-consent/return",
+    ])
+    // Une nouvelle déclaration sans elle revient au retour de chaque organisation.
+    register()
+    expect(connectorConsentRedirectUri("https://b.example.com")).toBe("https://b.example.com/api/platform/connector-consent/callback")
+  })
+
+  it.each([["https://app.example.com/"], ["https://app.example.com/api"], ["https://app.example.com?x=1"], ["https://user@app.example.com"], ["ftp://app.example.com"], ["app.example.com"], [""], [42]])(
+    "should refuse %s as a common return origin, keeping the previous declaration",
+    (origin) => {
+      register()
+      let problem = "accepted"
+      try {
+        registerConnectors([consentConnector()], { oauthApplications: { crm: TEST_APPLICATION }, consentReturnOrigin: origin as string })
+      } catch (error) {
+        if (!(error instanceof CatalogRegistrationError)) throw error
+        problem = error.message
+      }
+      expect(problem).toBe("consentReturnOrigin must be an origin, such as https://app.example.com: a scheme http or https, a host, an optional port, nothing else.")
+      expect(connectorConsentRedirectUri("https://a.example.com")).toBe("https://a.example.com/api/platform/connector-consent/callback")
+    },
+  )
 
   it("should build the authorization address: code, client, return address, scopes joined by spaces, state, PKCE, constants", () => {
     register()
