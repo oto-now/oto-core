@@ -19,6 +19,57 @@ Version 1.0.0 describes the whole package; each later version lists what it chan
 
 ## Unreleased
 
+## 2.4.0 — 2026-12-03
+
+### Assistants
+- Arguments nested more than 32 levels deep, with an array of more than 10,000 items or more than 100,000 values in all are refused `too_large` before anything else is read.
+- The refusal of a signed-in person who is not a member no longer quotes their email: « You are signed in, but not as a member of <organisation>. Ask an administrator of <organisation> to add you. »
+- The refusal of a write to another person's personal space no longer quotes the caller's email; it names the organisation the connection is signed in to.
+- That refusal reads « private/<handle> is not your personal space: this connection is signed in to <organisation>, where your personal space is private/<own handle>. »
+- `call`: the summary of a sensitive function carries a `confirm_token` (in its fields and its text); call again with the same arguments and `confirm` set to it after the user's explicit approval.
+- A `confirm_token` is bound to the person, the function, its arguments, the team and the account, and expires after an hour.
+- `confirm: true`, an expired or altered token, or a token of another call returns a new summary, and nothing runs.
+- `node.share` works in two steps: a summary of who would get what on which page, then the confirmation.
+- `node.share` without approval refuses a vague name (`invalid_arguments`, the candidates listed) or a rule to remove that does not exist, instead of a summary.
+- Supabase mode: consent sends the code only to an admitted return host; a client registered with another redirect address sees « invalid link » and cannot be authorised.
+
+### Hosts
+- UI: in Chrome and Edge, the scrollbars of the package's screens are the design system's thin ones everywhere, the rail included; the standard `scrollbar-width` and `scrollbar-color` now only apply where `::-webkit-scrollbar` does not exist (Firefox), on every element. In the rail, the thumb takes the rail's text colour (`--scroll-thumb` set on `.oto-rail`), visible on its dark background by day and by night.
+- UI: in a side panel (the detail of a connector), the list of access levels opens under its button; it used to open outside the panel and push its content to the left.
+- API: the JSON body of a `POST` or `PATCH` under `/api/platform/*` is read up to 10 MB (`too_large`, 413, beyond; a larger `Content-Length` is refused unread), then refused `too_large` if nested more than 32 levels deep, with an array of more than 10,000 items or more than 100,000 values in all.
+- MCP: the same shape bounds apply to the arguments of every tool, before any other guard; the journal line of such a refusal keeps neither the arguments nor their size (`args` empty, `args_chars` null). The admin MCP does the same.
+- MCP: `/api/mcp` and `/api/mcp-admin` read the JSON-RPC body of an authenticated request up to 4 MiB and stop there, with the same 413 as the MCP transport; a copy of the whole body was read before.
+- Server: `setOpenEntry` checks that the caller administers the organisation before reading the setting sent: a member who does not gets `forbidden`, whatever the body.
+- Install: the `zod` peer is `^3.25 || ^4.6.6`: a host can move to zod 4.6.6 or later (GHSA-mrhx-c7xc-m3w5); `@hookform/resolvers` 5 reads it as is.
+- Install: nodemailer 10.6.2 (address parser and SMTP AUTH advisories fixed in 10.1.4): a host that overrode nodemailer for them can remove its override.
+- Install: mermaid stays 11.17.2, whose katex ^0.16 has a low, browser-side advisory (GHSA-238p-pmpm-9mq7), left until a mermaid 11 release moves to a fixed katex.
+- MCP: a JSON-RPC body over 4 MiB sent without `Content-Length` is refused 413 as soon as the bound is passed; the refusal waited for a stream that nothing else read.
+- Journal: under zod 4.6, `journalFiltersSchema` reads Next's `searchParams` again (a class instance, refused as a record); `/journal?tab=journal` no longer throws.
+- CLI: the grouped comments email (`oto-platform comments notify`) names an author without a profile or account name « Un membre », and the assistant of such an author « Assistant d'un membre », never after the start of their email.
+- Server: the journal line of a call whose arguments were cut at 2,048 characters keeps no `head` when the call carried a value marked personal (`{ "_truncated": true, "head": "[personal]" }`); the personal values are taken out of the error message before it is cut at 500 characters.
+- UI: the day backgrounds of the package screens (`--island`, `--desk`, `--field`) are pure white in the eight themes; at night, panels and popovers lose most of the theme tint (the rail keeps it). A host that painted its own surface next to the package against the former off-white may want to check the seam.
+- UI: `--content-max-doc` is 730 px (830 before): a page, the sign-in screen and the public page read on a narrower column.
+- UI: in the « Ce bloc » scope of the history, the latest version of the block is marked « Actuelle » and no version offers « Revenir à cette version » any more (it republished the whole page). Nothing to do.
+- UI: the version history of a content opens in a centred modal (`Dialog size="xl"`), the list on the left and the chosen version beside it; the side drawer and its panel in the right track are gone. Nothing to do.
+- UI: small group headings (`.oto-group-title`, `.oto-menu-group-label`) are in ink and semibold; the content header reads Historique, Commentaires, Liens; a moved link reads as a plain link, a missing one says « Introuvable »; the account menu has a rule before each group; « Connecteurs » is back as a rail line above the account (`ecransPermis` gives it the new `rangement: "pied"`) and leaves the account menu; « Transformer en procédure / en page » shows nothing on success (the announcement goes to screen readers only) and no longer shows the publication warnings. Nothing to do.
+- Migrations: `20261203120000_v2_4_0.sql` adds `invitations.token_hash`, the function `verify_invitation_token(email, token)` and recreates `hook_before_user_created`; apply it before deploying this version, or an emailed invitation fails.
+- Server: in Supabase mode, `inviteMember` sends the magic link with `options.data.platform_invitation`, a random token (256 bits); the base keeps only its SHA-256 (`invitations.token_hash`).
+- Supabase Auth: `hook_before_user_created` admits an address whose open invitation carries a token only on that token, read in `user_metadata.platform_invitation`; the metadata alone admits nothing.
+- Supabase Auth: an open invitation without a token (written before this version, sent in OIDC mode, or registered without email) still admits its address, as before.
+- Supabase Auth: a host that writes its own `before_user_created` hook calls `platform.verify_invitation_token(email, token)`, granted to `supabase_auth_admin` only; it is true for an open invitation of that address and token.
+- MCP: with `PLATFORM_VAULT_KEY` set, a sensitive function runs only on the `confirm_token` of its summary; without it, `confirm: true` is still accepted, and the server log says so once per process. The `confirm` field of `call` also accepts a string.
+- Server: the summary of `node.share` raises `invalid_arguments` for a name that matches several members or teams (`details.candidates`, also in the message) and for `level: "remove"` on a subject without a rule here; the call with approval still answers them as before.
+- Server: `callFunction` keeps `confirm: true`. The journal line of a sensitive call writes `confirm: true` only when it ran on an approval, and never keeps the token.
+- Journal: a `confirm` sent as a string is masked as soon as the line opens, before the arguments are cut at 2,048 characters: a call refused before the decision (inactive function, invalid arguments, team or account refused), or to a function that is not sensitive, keeps `confirm: "[masked]"`.
+- Server: `consentRequest` answers `invalid` (the « invalid link » screen) for a request whose return address is not on an admitted host, without reading the database; `consentDecision` answers `invalid` for it and sends neither approve nor deny to Supabase; the redirect after a decision is checked the same way. The refused host is logged (`console.error`), never the address.
+- Install: admitted return hosts: `claude.ai`, `claude.com`, `chatgpt.com`, `chat.mistral.ai` in `https`, exact host, and `localhost`, `127.0.0.1`, `[::1]` also in `http` on any port. To add your own client, set `PLATFORM_OAUTH_RETURN_HOSTS` to its host names alone, separated by commas or spaces (`erp.example.com`), admitted in `https`, exact host: they extend the default list, never replace it. An entry with a scheme, port, path, trailing dot or wildcard makes the consent page fail. A client of your own whose return address is not on this list is now refused until its host is declared in `PLATFORM_OAUTH_RETURN_HOSTS`.
+- Vault: `PLATFORM_VAULT_KEY_PREVIOUS`, the previous vault key, decrypts what it sealed during a rotation; everything is sealed and signed under `PLATFORM_VAULT_KEY` only.
+- CLI: `oto-platform accounts reseal [--yes]` reseals under the current key the account secrets and tokens and the job arguments and outcomes still under the previous key; without `--yes` it writes nothing.
+- CLI: `accounts reseal` prints how many values it resealed, found under the current key or left; a left value (no key opens it, or a v1 secret under the previous key, to set again) is named by its row and exits 1.
+- CLI: `accounts secret` opens the secret in place with the previous key as well, and seals under the current key.
+- Rotation: set the new key and the old one in `PLATFORM_VAULT_KEY_PREVIOUS`, deploy, run `accounts reseal --yes`, then remove `PLATFORM_VAULT_KEY_PREVIOUS` once `accounts reseal` has nothing left.
+- Rotation: confirmation tokens (one hour) and a pending consent are signed by the current key and are simply issued again after the switch.
+
 ## 2.3.0 — 2026-12-02
 
 ### Assistants

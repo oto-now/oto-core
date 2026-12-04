@@ -1,6 +1,0 @@
-### Assistants
-- Supabase mode: consent sends the code only to an admitted return host; a client registered with another redirect address sees « invalid link » and cannot be authorised.
-
-### Hosts
-- Server: `consentRequest` answers `invalid` (the « invalid link » screen) for a request whose return address is not on an admitted host, without reading the database; `consentDecision` answers `invalid` for it and sends neither approve nor deny to Supabase; the redirect after a decision is checked the same way. The refused host is logged (`console.error`), never the address.
-- Install: admitted return hosts: `claude.ai`, `claude.com`, `chatgpt.com`, `chat.mistral.ai` in `https`, exact host, and `localhost`, `127.0.0.1`, `[::1]` also in `http` on any port. To add your own client, set `PLATFORM_OAUTH_RETURN_HOSTS` to its host names alone, separated by commas or spaces (`erp.example.com`), admitted in `https`, exact host: they extend the default list, never replace it. An entry with a scheme, port, path, trailing dot or wildcard makes the consent page fail. A client of your own whose return address is not on this list is now refused until its host is declared in `PLATFORM_OAUTH_RETURN_HOSTS`.

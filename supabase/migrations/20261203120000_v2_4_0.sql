@@ -1,3 +1,11 @@
+-- Version 2.4.0 du paquet (un seul fichier de migration par version publiée, database-patterns.md § Règles) :
+-- la migration ajoutée depuis la version précédente, réunies au contenu identique, dans l'ordre
+-- de leurs horodatages, chacune précédée d'une bannière qui nomme son fichier d'origine. Aucune ligne n'est changée.
+
+-- ====================================================================================================
+-- Partie 1 sur 1 : écrite en 20261203120000_platform_jeton_d_invitation.sql.
+-- ====================================================================================================
+
 -- Le jeton d'une invitation (mode Supabase, identité et connexion) : `inviteMember` passe au lien magique une valeur
 -- tirée au hasard (`platform_invitation`, 256 bits), que Supabase Auth range dans les métadonnées du compte qu'il crée ;
 -- la base n'en garde que l'empreinte (`invitations.token_hash`, SHA-256 en hexadécimal). La fonction
