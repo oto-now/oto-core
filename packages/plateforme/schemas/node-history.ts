@@ -20,11 +20,12 @@ export const nodeHistoryQuerySchema = z.strictObject({ path: nodePathSchema, blo
 /** `GET nodes/history/diff?path=&revision=&block=` : la révision lue contre la précédente gardée. */
 export const nodeHistoryDiffQuerySchema = z.strictObject({ path: nodePathSchema, revision: revisionSchema, block: blockIdSchema.optional() })
 
-/** `POST nodes/restore` : la version à rétablir, sur la révision que l'écran a lue. */
+/** `POST nodes/restore` : la version à rétablir, sur la révision que l'écran a lue ; `block` : ce seul bloc (« Ce bloc »). */
 export const restoreRevisionSchema = z.strictObject({
   path: nodePathSchema,
   revision: z.number().int().min(1).max(2_147_483_647),
   base_revision: z.number().int().min(1).max(2_147_483_647),
+  block: blockIdSchema.optional(),
 })
 
 export type NodeHistoryQuery = z.infer<typeof nodeHistoryQuerySchema>
@@ -66,6 +67,8 @@ export type NodeHistoryView = {
   entries: HistoryEntry[]
   /** Le curseur de la page suivante, `null` à la dernière. */
   next: number | null
+  /** Portée « Ce bloc » seulement : le bloc n'est plus dans la page publiée (un retour le remettra) ; absent pour la page. */
+  block_deleted?: boolean
 }
 
 export type HistoryBlockChange = {

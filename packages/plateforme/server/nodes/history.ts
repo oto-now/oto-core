@@ -95,16 +95,36 @@ export function summaryOf(before: Snapshot | null, after: Snapshot): HistorySumm
   }
 }
 
-/** La révision d'un bloc dans chaque version, de la plus ancienne à la plus récente (`null` : il n'y est pas). */
-async function blockRevisions(db: PlatformDb, nodeId: string, blockId: string): Promise<{ revision: number; block: number | null }[]> {
-  return inTransaction(db, "node_versions: block history", (sql) => sql<{ revision: number; block: number | null }[]>`
-    select v.revision,
-           (select (e ->> 'revision')::int from jsonb_array_elements(v.blocks) e where e ->> 'id' = ${blockId} limit 1) as block
-      from platform.node_versions v where v.node_id = ${nodeId} order by v.revision`)
+type BlockRevision = { revision: number; block: number | null }
+
+/**
+ * La révision d'un bloc dans chaque version, de la plus ancienne à la plus récente (`null` : il n'y est pas), et s'il
+ * n'est plus dans la page publiée (`deleted`, que la confirmation d'un retour dit avant) : lu dans l'instantané de la
+ * révision courante, sinon, sans cet instantané, dans les blocs publiés, dans la même transaction.
+ */
+async function blockRevisions(db: PlatformDb, node: Pick<NodeRow, "id" | "revision">, blockId: string): Promise<{ rows: BlockRevision[]; deleted: boolean }> {
+  return inTransaction(db, "node_versions: block history", async (sql) => {
+    const rows = await sql<BlockRevision[]>`
+      select v.revision,
+             (select (e ->> 'revision')::int from jsonb_array_elements(v.blocks) e where e ->> 'id' = ${blockId} limit 1) as block
+        from platform.node_versions v where v.node_id = ${node.id} order by v.revision`
+    const last = rows.at(-1)
+    if (last?.revision === node.revision) return { rows, deleted: last.block === null }
+    const published = await sql<{ id: string }[]>`select id from platform.blocks where node_id = ${node.id} and state = 'published' and id = ${blockId}`
+    return { rows, deleted: published.length === 0 }
+  })
 }
 
-/** Les révisions d'une page de la liste, et la précédente gardée de chacune : toutes, ou celles où le bloc a changé. */
-async function listedRevisions(db: PlatformDb, nodeId: string, request: { block?: string; cursor?: number }): Promise<{ listed: number[]; previous: Map<number, number | null>; more: boolean }> {
+/**
+ * Les révisions d'une page de la liste, et la précédente gardée de chacune : toutes, ou celles où le bloc a changé ;
+ * pour un bloc, s'il n'est plus dans la page publiée.
+ */
+async function listedRevisions(
+  db: PlatformDb,
+  node: Pick<NodeRow, "id" | "revision">,
+  request: { block?: string; cursor?: number },
+): Promise<{ listed: number[]; previous: Map<number, number | null>; more: boolean; deleted?: boolean }> {
+  const nodeId = node.id
   const { block, cursor } = request
   if (block === undefined) {
     const rows = await inTransaction(db, "node_versions: page", (sql) => sql<{ revision: number }[]>`
@@ -115,11 +135,11 @@ async function listedRevisions(db: PlatformDb, nodeId: string, request: { block?
     const listed = revisions.slice(0, HISTORY_PAGE_SIZE)
     return { listed, previous: new Map(listed.map((revision, rank) => [revision, revisions[rank + 1] ?? null])), more: revisions.length > HISTORY_PAGE_SIZE }
   }
-  const rows = await blockRevisions(db, nodeId, block)
+  const { rows, deleted } = await blockRevisions(db, node, block)
   const previous = new Map(rows.map((row, rank) => [row.revision, rank > 0 ? rows[rank - 1].revision : null]))
   const changed = rows.filter((row, rank) => row.block !== (rank > 0 ? rows[rank - 1].block : null)).map((row) => row.revision)
   const after = changed.reverse().filter((revision) => cursor === undefined || revision < cursor)
-  return { listed: after.slice(0, HISTORY_PAGE_SIZE), previous, more: after.length > HISTORY_PAGE_SIZE }
+  return { listed: after.slice(0, HISTORY_PAGE_SIZE), previous, more: after.length > HISTORY_PAGE_SIZE, deleted }
 }
 
 /**
@@ -131,7 +151,7 @@ export async function nodeHistory(db: PlatformDb, identity: Identity, input: unk
   if (!parsed.success) throw invalidInput(parsed.error)
   const { node, level } = await readableNode(db, identity, parsed.data.path)
   checkBlockScope(node, parsed.data.block)
-  const { listed, previous, more } = await listedRevisions(db, node.id, parsed.data)
+  const { listed, previous, more, deleted } = await listedRevisions(db, node, parsed.data)
   const wanted = [...new Set(listed.flatMap((revision) => [revision, previous.get(revision) ?? null]).filter((revision) => revision !== null))]
   const [snapshots, names] = await Promise.all([loadSnapshots(db, node.id, wanted), memberNames(db, identity.org.id)])
   const entries = listed.flatMap((revision): HistoryEntry[] => {
@@ -141,7 +161,7 @@ export async function nodeHistory(db: PlatformDb, identity: Identity, input: unk
     const name = after.author === null ? undefined : names.get(after.author)
     return [{ revision, at: after.at, author: name === undefined ? null : { name }, summary: summaryOf(before, after) }]
   })
-  return { path: node.path, kind: kindOf(node.kind), revision: node.revision, writable: level >= ACCESS_LEVELS.write, entries, next: more ? (listed.at(-1) ?? null) : null }
+  return { path: node.path, kind: kindOf(node.kind), revision: node.revision, writable: level >= ACCESS_LEVELS.write, entries, next: more ? (listed.at(-1) ?? null) : null, ...(deleted === undefined ? {} : { block_deleted: deleted }) }
 }
 
 /** Les champs de l'en-tête qui ont changé, avant et après. */

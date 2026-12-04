@@ -38,6 +38,15 @@ export const HISTORIQUE = {
   question: "Publier de nouveau cette version ? La version actuelle reste dans l'historique.",
   confirmer: "Revenir",
   revenu: (quand: string) => `La version du ${quand} est publiée de nouveau.`,
+  /** Portée « Ce bloc » : la question du retour du seul bloc, puis son succès (décision de JB du 03/12/2026). */
+  questionDuBloc: (quand: string) => `Ce bloc revient au ${quand} ; le reste de la page ne change pas.`,
+  revenuDuBloc: (quand: string) => `Ce bloc est revenu au ${quand}.`,
+  /** Le bloc avait été retiré depuis : dit par la confirmation avant le retour. */
+  remisDansLaPage: "Ce bloc, supprimé depuis, est remis dans la page.",
+  /** Le succès d'un retour qui a remis le bloc : il y vit sous un identifiant neuf (décision de JB du 04/12/2026). */
+  remisAu: (quand: string) => `Ce bloc est remis dans la page, revenu au ${quand} ; son historique repart de cette version.`,
+  /** À la place du bouton, sur toute autre version choisie après une remise, sur le modèle de `lectureSeule`. */
+  dejaRemis: "Ce bloc a été remis dans la page : son ancien historique ne permet plus d'y revenir.",
   lectureSeule: "Seuls ceux qui écrivent ce contenu peuvent revenir à une version.",
   /** L'étiquette de la version actuelle dans la liste, et la fin du titre de son volet. */
   actuelle: "Actuelle",

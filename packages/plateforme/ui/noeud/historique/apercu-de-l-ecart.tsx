@@ -2,13 +2,16 @@
 
 // Ce qu'une version a changé, dans le volet de la version choisie : les changements de l'en-tête, puis chaque bloc
 // changé (sa section, puis « Supprimé » et « Ajouté ») ; au-delà des blocs servis, leur nombre. Lu à la demande
-// (`GET nodes/history/diff`) ; chargement, échec avec « Réessayer », et rien à montrer, chacun dit.
-import { useCallback, useEffect, useState } from "react"
+// (`GET nodes/history/diff`) ; chargement, échec avec « Réessayer », et rien à montrer, chacun dit. Le texte d'un bloc se
+// lit comme dans la page pour ses liens internes (le libellé, souligné) et ses titres (sans `#`) ; le reste tel quel.
+import { useCallback, useEffect, useState, type ReactNode } from "react"
 import type { HistoryBlockChange, NodeHistoryDiffView } from "../../../schemas/node-history"
 import { messageDErreur } from "../../api/messages"
+import { LIEN } from "../../components/classes"
 import { Diff, DiffLine } from "../../ds/react/history-list"
 import { Alert, Button } from "../../ds/react/primitives"
 import { SkeletonText } from "../../ds/react/skeleton"
+import { liensDuTexte } from "../en-ligne"
 import { lireLEcart } from "./api"
 import { HISTORIQUE, MOTS_DE_L_ECART } from "./libelles"
 
@@ -32,6 +35,33 @@ function useEcart(chemin: string, revision: number, bloc: string | undefined) {
   return { lecture, relire: useCallback(() => setTour((n) => n + 1), []) }
 }
 
+/** Les marqueurs d'un titre en tête du markdown d'un bloc (`## Possible`) : le seul bloc dont le texte commence ainsi. */
+const MARQUEURS_DU_TITRE = /^#{1,6}[ \t]+/u
+
+/**
+ * Le texte d'un bloc lu : un titre sans ses `#`, un lien interne `[[chemin|libellé]]` par son libellé souligné, lu par
+ * `liensDuTexte` comme la page le lit ; le reste du texte tel quel, balisage compris. Un lien sans libellé (`[[chemin]]`)
+ * reste écrit, sans soulignement : la page le lit par le titre de sa cible, que la modale ne connaît pas, et son chemin ne
+ * se fait pas passer pour un titre. Le libellé n'est pas un lien : l'aperçu ne quitte pas la modale.
+ */
+function TexteDuBloc({ texte }: { texte: string }): ReactNode {
+  const lu = texte.replace(MARQUEURS_DU_TITRE, "")
+  const parts: ReactNode[] = []
+  let depuis = 0
+  for (const { debut, fin, forme, lien } of liensDuTexte(lu)) {
+    if (forme !== "page" || lien.genre !== "lien" || lien.libelle === "") continue
+    parts.push(lu.slice(depuis, debut))
+    parts.push(
+      <span key={debut} className={LIEN}>
+        {lien.libelle}
+      </span>,
+    )
+    depuis = fin
+  }
+  parts.push(lu.slice(depuis))
+  return parts
+}
+
 /** Un bloc changé : où il est, puis son texte d'avant et d'après ; un déplacement seul le dit. */
 function BlocChange({ change }: { change: HistoryBlockChange }) {
   return (
@@ -41,12 +71,12 @@ function BlocChange({ change }: { change: HistoryBlockChange }) {
         {change.change === "moved" && <p className="oto-caption">Bloc déplacé</p>}
         {change.change !== "moved" && change.before !== null && (
           <DiffLine change="deleted" label={MOTS_DE_L_ECART.deleted}>
-            {change.before}
+            <TexteDuBloc texte={change.before} />
           </DiffLine>
         )}
         {change.change !== "moved" && change.after !== null && (
           <DiffLine change="added" label={MOTS_DE_L_ECART.added}>
-            {change.after}
+            <TexteDuBloc texte={change.after} />
           </DiffLine>
         )}
       </Diff>

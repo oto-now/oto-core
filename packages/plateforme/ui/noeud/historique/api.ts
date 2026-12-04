@@ -19,7 +19,8 @@ export function lireLEcart(chemin: string, revision: number, bloc?: string) {
   return appelerPlateforme<NodeHistoryDiffView>({ methode: "GET", ressource: `nodes/history/diff?${adresse(chemin, { revision, block: bloc })}` })
 }
 
-/** Publie de nouveau `revision`, sur la révision lue (`base`). */
-export function revenirALaVersion(chemin: string, revision: number, base: number) {
-  return appelerPlateforme<RestoreRevisionResult>({ methode: "POST", ressource: "nodes/restore", corps: { path: chemin, revision, base_revision: base } })
+/** Publie de nouveau `revision`, sur la révision lue (`base`) ; `bloc` : ce seul bloc, le reste de la page inchangé. */
+export function revenirALaVersion(chemin: string, revision: number, base: number, bloc?: string) {
+  const corps = { path: chemin, revision, base_revision: base, ...(bloc === undefined ? {} : { block: bloc }) }
+  return appelerPlateforme<RestoreRevisionResult>({ methode: "POST", ressource: "nodes/restore", corps })
 }

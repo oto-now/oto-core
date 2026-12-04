@@ -4,13 +4,17 @@
 // laisse pas l'API poser `blocks.id`, `migrations/README.md`, Blocs). L'écriture est exigée avant toute requête
 // d'écriture ; un tableau, dont les lignes n'ont pas d'historique, est refusé. Fichier à part de `history.ts`, qui ne
 // fait que lire. Sans lui, revenir en arrière demanderait de recopier l'ancienne version à la main.
+// Portée « Ce bloc » (`block`, décision de JB du 03/12/2026) : seul ce bloc reprend son texte de la version, le reste de
+// la page ne change pas ; retiré depuis, il revient après le bloc qui le précédait dans la version, ou en fin de page si
+// celui-ci n'existe plus (décision de JB). Sans elle, revenir sur un bloc effaçait ce qui avait changé ailleurs.
 import { restoreRevisionSchema, type RestoreRevisionResult } from "../../schemas/node-history"
 import { ACCESS_LEVELS, requireNodeLevel } from "../access"
 import type { PlatformDb } from "../db"
 import { invalidInput, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { samePublishedContent } from "./diff"
-import { loadSnapshots, readableNode } from "./history"
+import { placeBlocks, type DocBlock } from "./document"
+import { loadSnapshots, readableNode, type Snapshot } from "./history"
 import type { NodeRow } from "./lookup"
 import { publishNode } from "./publish"
 import { loadBlocks, loadDraft, openDraft, publishedMeanwhile, saveDraft } from "./store"
@@ -18,8 +22,10 @@ import { ownerOf, teamOf } from "./view"
 import { writeAtomically } from "./write-atomic"
 import { provenanceOf } from "./write-result"
 
+type Header = { title?: string; summary?: string; kind?: string }
+
 /** L'en-tête en attente qui ramène celui de la version : les seuls champs qui diffèrent. */
-function restoredHeader(node: NodeRow, version: { title: string; summary: string; kind: string }): { title?: string; summary?: string; kind?: string } | null {
+function restoredHeader(node: NodeRow, version: { title: string; summary: string; kind: string }): Header | null {
   const header = {
     ...(version.title === node.title ? {} : { title: version.title }),
     ...(version.summary === node.summary ? {} : { summary: version.summary }),
@@ -40,26 +46,46 @@ function checkRestore(node: NodeRow, input: { revision: number; base_revision: n
 }
 
 /**
- * `POST nodes/restore` : la révision `revision` d'une page, d'une procédure ou d'un Contexte publiée de nouveau, sur la
- * révision lue (`base_revision`), entière ou rien (`writeAtomically`). Refusé sans le droit d'écrire (le refus dit à qui
- * demander), sur un tableau, sur un brouillon ouvert (il serait écrasé) et quand la version a déjà le contenu courant.
+ * Le brouillon voulu pour remettre le seul bloc `blockId` à son contenu de `version` (type, texte, données, clé), le
+ * reste de `current` tel quel. Retiré depuis, il revient comme un bloc neuf, après le bloc qui le précédait dans la
+ * version, en tête s'il y était le premier, en fin de page si ce précédent n'existe plus. Il ne reprend pas son
+ * identifiant : l'API ne pose jamais `blocks.id` (privilèges de colonnes, `migrations/README.md`, Blocs). `null` : la
+ * version n'a pas ce bloc. Fonction pure.
  */
-export async function restoreRevision(db: PlatformDb, identity: Identity, input: unknown): Promise<{ data: RestoreRevisionResult; target: string; teamId: string | null }> {
-  const parsed = restoreRevisionSchema.safeParse(input)
-  if (!parsed.success) throw invalidInput(parsed.error)
-  const { revision } = parsed.data
-  const found = await readableNode(db, identity, parsed.data.path)
-  const { node } = found
-  if (found.level < ACCESS_LEVELS.write) await requireNodeLevel(db, identity, { id: node.id, path: node.path }, "write")
-  checkRestore(node, parsed.data)
-  const version = (await loadSnapshots(db, node.id, [revision])).get(revision)
-  if (!version) throw new PlatformError("not_found", `Unknown revision ${revision} of ${node.path}.`)
-  const current = await loadBlocks(db, node.id, "published")
+export function blockRestored(current: readonly DocBlock[], version: readonly DocBlock[], blockId: string): DocBlock[] | null {
+  const at = version.findIndex((block) => block.id === blockId)
+  if (at === -1) return null
+  const { type, text, data, key } = version[at]
+  if (current.some((block) => block.id === blockId)) return current.map((block) => (block.id === blockId ? { ...block, type, text, data, key } : block))
+  const previous = at === 0 ? -1 : current.findIndex((block) => block.id !== null && block.id === version[at - 1].id)
+  const rank = at === 0 ? 0 : previous === -1 ? current.length : previous + 1
+  const recreated: DocBlock = { ...version[at], id: null, position: null }
+  return placeBlocks([...current.slice(0, rank), recreated, ...current.slice(rank)])
+}
+
+/** Le brouillon voulu pour le seul bloc `blockId` : refusé quand la version ne l'a pas, ou qu'il a déjà son contenu. */
+function restoredBlock(node: NodeRow, current: readonly DocBlock[], version: Snapshot, blockId: string): DocBlock[] {
+  const next = blockRestored(current, version.blocks, blockId)
+  if (!next) throw new PlatformError("invalid_arguments", `Block ${blockId} is not in revision ${version.revision} of ${node.path}: choose a version that has it.`)
+  if (samePublishedContent(current, next)) {
+    throw new PlatformError("invalid_arguments", `Block ${blockId} of ${node.path} already has its content of revision ${version.revision}: nothing to restore.`)
+  }
+  return next
+}
+
+/** Le brouillon voulu pour toute la page : celui de la version, en-tête compris ; refusé quand rien ne change. */
+function restoredPage(node: NodeRow, current: readonly DocBlock[], version: Snapshot): { next: DocBlock[]; header: Header | null } {
   const header = restoredHeader(node, version)
   if (!header && samePublishedContent(current, version.blocks)) {
-    throw new PlatformError("invalid_arguments", `${node.path} already has the content of revision ${revision}: nothing to restore.`)
+    throw new PlatformError("invalid_arguments", `${node.path} already has the content of revision ${version.revision}: nothing to restore.`)
   }
-  const data = await writeAtomically(db, identity, { path: node.path }, async () => {
+  return { next: version.blocks, header }
+}
+
+/** Le brouillon voulu écrit puis publié sur la révision lue, entier ou rien ; rend le chemin et la révision publiée. */
+async function publishRestored(db: PlatformDb, identity: Identity, node: NodeRow, restore: { revision: number; current: readonly DocBlock[]; next: readonly DocBlock[]; header: Header | null }) {
+  const { revision, current, next, header } = restore
+  return writeAtomically(db, identity, { path: node.path }, async () => {
     // L'ouverture du brouillon part dans la transaction de l'écriture, sous son verrou : un brouillon qu'elle trouve déjà
     // ouvert, même écrit pendant l'appel, serait écrasé, et refuse le retour ; le tampon garde l'en-tête en attente.
     const open = async (): Promise<string | null> => {
@@ -76,7 +102,7 @@ export async function restoreRevision(db: PlatformDb, identity: Identity, input:
       orgId: identity.org.id,
       userId: identity.user.id,
       current,
-      next: version.blocks,
+      next,
       header,
       stamp: null,
       provenance: provenanceOf(identity, { kind: "human" }),
@@ -85,5 +111,27 @@ export async function restoreRevision(db: PlatformDb, identity: Identity, input:
     const published = await publishNode(db, identity, node, { baseRevision: node.revision, draftStamp: saved.stamp ?? undefined })
     return { path: published.renamed?.to ?? node.path, revision: published.revision, restored: revision }
   })
+}
+
+/**
+ * `POST nodes/restore` : la révision `revision` d'une page, d'une procédure ou d'un Contexte publiée de nouveau, sur la
+ * révision lue (`base_revision`), entière ou rien (`writeAtomically`) ; avec `block`, ce seul bloc, le reste inchangé
+ * (recréé s'il a été retiré depuis : l'écran le sait par `block_deleted`, lu sur la même révision). Refusé sans le droit
+ * d'écrire (le refus dit à qui demander), sur un tableau, sur un brouillon ouvert (il serait écrasé), quand la version a
+ * déjà le contenu courant, et pour un bloc absent de la version.
+ */
+export async function restoreRevision(db: PlatformDb, identity: Identity, input: unknown): Promise<{ data: RestoreRevisionResult; target: string; teamId: string | null }> {
+  const parsed = restoreRevisionSchema.safeParse(input)
+  if (!parsed.success) throw invalidInput(parsed.error)
+  const { revision, block } = parsed.data
+  const found = await readableNode(db, identity, parsed.data.path)
+  const { node } = found
+  if (found.level < ACCESS_LEVELS.write) await requireNodeLevel(db, identity, { id: node.id, path: node.path }, "write")
+  checkRestore(node, parsed.data)
+  const version = (await loadSnapshots(db, node.id, [revision])).get(revision)
+  if (!version) throw new PlatformError("not_found", `Unknown revision ${revision} of ${node.path}.`)
+  const current = await loadBlocks(db, node.id, "published")
+  const { next, header } = block === undefined ? restoredPage(node, current, version) : { next: restoredBlock(node, current, version, block), header: null }
+  const data = await publishRestored(db, identity, node, { revision, current, next, header })
   return { data, target: data.path, teamId: teamOf(await ownerOf(db, node.id)) }
 }

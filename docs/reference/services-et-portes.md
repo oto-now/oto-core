@@ -84,10 +84,12 @@ rejoue sur chaque lot, et les règles d'une valeur de tableau (`tables.ts` : `is
   l'état d'un fil), chaque mutation journalisée sous le chemin du nœud.
   Historique des versions : `api/node-history.ts`, monté par `nodes` : `GET nodes/history?path=&block=&cursor=`
   (`nodeHistory`, `server/nodes/history.ts` : `NodeHistoryView`, 20 versions par page, la plus récente d'abord,
-  `next` la révision sous laquelle part la page suivante), `GET nodes/history/diff?path=&revision=&block=`
+  `next` la révision sous laquelle part la page suivante ; avec `block`, `block_deleted` : le bloc n'est plus dans la page
+  publiée), `GET nodes/history/diff?path=&revision=&block=`
   (`nodeHistoryDiff` : `NodeHistoryDiffView`, la version contre la précédente gardée, 50 blocs au plus et `total`),
-  lectures sans ligne de journal ; `POST nodes/restore` `{path, revision, base_revision}` (`restoreRevision`,
-  `server/nodes/restore.ts` : la version publiée de nouveau comme une révision de plus, `{path, revision, restored}`),
+  lectures sans ligne de journal ; `POST nodes/restore` `{path, revision, base_revision, block?}` (`restoreRevision`,
+  `server/nodes/restore.ts` : la version publiée de nouveau comme une révision de plus ; avec `block`, ce seul bloc, le
+  reste de la page inchangé, recréé sous un identifiant neuf s'il a été retiré depuis ; `{path, revision, restored}`),
   journalisée sous le chemin du nœud. Formes et schémas : `schemas/node-history.ts`.
   **Porte sans session qui écrit** (ADR-018) : `api/uploads.ts`, `POST uploads/<jeton>`, avant le
   jeton de session, texte brut, toute requête à `Origin` ou d'une autre méthode que `POST` refusée
