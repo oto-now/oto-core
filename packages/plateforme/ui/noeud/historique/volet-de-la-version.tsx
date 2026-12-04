@@ -20,13 +20,17 @@ import { Button } from "../../ds/react/primitives"
 import { useRafraichir } from "../../hote/rafraichir"
 import { ApercuDeLEcart } from "./apercu-de-l-ecart"
 import { revenirALaVersion } from "./api"
-import { auteurDeLaVersion, HISTORIQUE, quandLaVersion, resumeDeLaVersion } from "./libelles"
+import { auteurDeLaVersion, HISTORIQUE, placeDuBlocRemis, quandLaVersion, resumeDeLaVersion } from "./libelles"
 
-/** Les refus propres au retour à une version ; les autres suivent la table commune. */
+/**
+ * Les refus propres au retour à une version ; les autres suivent la table commune. Un conflit se dit par sa raison :
+ * « modifications non publiées » pour le seul brouillon ouvert, jamais pour un autre conflit.
+ */
 const REFUS: MessagesDuGeste = {
   forbidden: HISTORIQUE.lectureSeule,
   stale_revision: "Le contenu a été publié depuis : l'historique est relu, choisissez de nouveau la version.",
-  conflict: "Ce contenu a des modifications non publiées : publiez-les ou abandonnez-les, puis revenez à la version.",
+  draft_open: "Ce contenu a des modifications non publiées : publiez-les ou abandonnez-les, puis revenez à la version.",
+  already_in_page: HISTORIQUE.dejaDansLaPage,
 }
 
 type VoletDeLaVersionProps = {
@@ -90,8 +94,8 @@ function useRetour({ chemin, bloc, vue, version, apres, remis, remettre, titreId
     }
   }
 
-  // Un bloc supprimé depuis : la confirmation dit qu'il sera remis dans la page (décision de JB du 03/12/2026).
-  const question = bloc === undefined ? HISTORIQUE.question : retire ? `${HISTORIQUE.questionDuBloc(quand)} ${HISTORIQUE.remisDansLaPage}` : HISTORIQUE.questionDuBloc(quand)
+  // Un bloc supprimé depuis : la confirmation dit qu'il sera remis dans la page (décision de JB du 03/12/2026), et où.
+  const question = bloc === undefined ? HISTORIQUE.question : retire ? `${HISTORIQUE.questionDuBloc(quand)} ${placeDuBlocRemis(version.block_place)}` : HISTORIQUE.questionDuBloc(quand)
   const confirmation = useConfirmationEnLigne({ question, libelleConfirmer: HISTORIQUE.confirmer, confirmer: () => void confirmer(), envoi })
 
   return {
