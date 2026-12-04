@@ -10,7 +10,7 @@ import { assurerLeNoeud, attendre, capturer, lireLeHtml, ouvrirAQuoiSert, ouvrir
 // sa sous-page et une page qui la cite : au pied, sous le texte et sans colonne de droite (refonte #217), « Sous-pages
 // · N » et « Cité dans N contenus » sur la page, « Cite N contenus » sur celle qui la cite ; le Contexte Privé : sa
 // ligne de portée sous la méta (AC-e2) ; le tableau de l'équipe : ses encarts en ligne au-dessus de la grille, le chevron
-// d'une cellule au survol, puis ouverte, la ligne à revoir, « Télécharger en .csv » (AC-a1, AC-a4, AC-c1, AC-e3) ; un
+// d'une cellule au survol, puis ouverte, la ligne à revoir, « Télécharger » du « ⋯ » (AC-a1, AC-a4, AC-c1, AC-e3) ; un
 // tableau et une page créés par le « + » du rail : le vide nommé par l'assistant (AC-h1), le Texte vide, son invite et
 // le focus (AC-g1, AC-g2), puis mis à la corbeille. Aucun défilement horizontal. Une capture par étape dans `test-results/`.
 
@@ -139,7 +139,10 @@ test.describe("écrans d'un contenu (E11-S05)", () => {
         const grille = page.getByRole("table").first()
         await attendre(grille).toBeVisible()
         await expect(page.locator(".oto-two-columns")).toHaveCount(0)
-        await expect(page.getByRole("button", { name: "Télécharger en .csv" })).toBeVisible()
+        // « Télécharger » du menu « ⋯ » de l'en-tête (refonte #218 ; #270 : le format en aide).
+        await page.getByRole("button", { name: "Plus d'actions" }).click()
+        await expect(page.getByRole("menuitem", { name: "Télécharger pour tableur (.csv)" })).toBeVisible()
+        await page.keyboard.press("Escape")
         // Les lignes à revoir de la première page, et elles seules, sont marquées (AC-a4).
         const aRevoir = await clesARevoir()
         const affichees = (await grille.locator("tbody td[data-primary]").allInnerTexts()).map((texte) => texte.split("\n")[0].trim())

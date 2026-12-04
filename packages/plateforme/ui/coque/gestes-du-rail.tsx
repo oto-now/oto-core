@@ -168,7 +168,12 @@ export function useGestesDuRail({ prefixe, sousContenus, precedente }: Lecture):
   }
 
   const exportPour = (cible: Cible): MenuItem[] => [
-    { label: cible.genre === "table" ? EXPORTS.csv : EXPORTS.markdown, icon: <AnimatedIcon as={DownloadSimple} size="xs" />, onSelect: () => void exporter(cible) },
+    {
+      label: cible.genre === "table" ? EXPORTS.csv : EXPORTS.markdown,
+      meta: cible.genre === "table" ? EXPORTS.formatCsv : EXPORTS.formatMarkdown,
+      icon: <AnimatedIcon as={DownloadSimple} size="xs" />,
+      onSelect: () => void exporter(cible),
+    },
   ]
 
   const nombre = aSupprimer ? sousContenus(aSupprimer.chemin) : 0

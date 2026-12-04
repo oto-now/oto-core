@@ -127,7 +127,7 @@ test.describe("E05-S10 partie d : le partage public", () => {
         await expect(lecteur.getByRole("link", { name: "le Contexte de Tout le monde" })).toHaveCount(0)
         await expect(lecteur.getByRole("navigation", { name: "Dessous" })).toHaveCount(0)
         // E11-S05 (AC-d2, AC-f2) : le `.md` de la page, et pas de résumé sous le titre d'une page.
-        expect(await telechargerSansRequete(lecteur, "Télécharger en .md")).toBe("e05s10d_partage.md")
+        expect(await telechargerSansRequete(lecteur, "Télécharger")).toBe("e05s10d_partage.md")
         await expect(lecteur.getByText("Page jetable du contrôle visuel d'E05-S10, partie d.")).toHaveCount(0)
         await capturer(lecteur, testInfo, `page-publique-${suffixe}`)
         expect((await lecteur.goto(`${adresse}/${enfant}`))?.status()).toBe(404)
@@ -179,7 +179,7 @@ test.describe("E05-S10 partie d : le partage public", () => {
         try {
           await lecteur.goto(adresse)
           await attendre(lecteur.getByRole("table")).toBeVisible()
-          expect(await telechargerSansRequete(lecteur, /^Télécharger en \.csv/)).toBe(`${CHEMINS.tableau.split("/").at(-1)}.csv`)
+          expect(await telechargerSansRequete(lecteur, /^Télécharger/)).toBe(`${CHEMINS.tableau.split("/").at(-1)}.csv`)
           await capturer(lecteur, testInfo, `tableau-public-${mode}-${largeur}`)
         } finally {
           await ouvrirLePartage(page)

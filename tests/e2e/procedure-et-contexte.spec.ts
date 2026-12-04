@@ -122,15 +122,17 @@ test.describe("procédure et contexte", () => {
       await seConnecterSurLEspace(page, { email, password })
 
       // L'écran de la procédure, depuis le rail : une page de l'arbre, sans page de liste (E05-S09, AC-a5) ;
-      // le résumé, et chaque appel déjà écrit à sa place, en texte, dans un bloc de Texte lu, nommé comme son champ :
-      // le HTML servi les porte avant l'hydratation (E05-S08, AC1 ; M59).
+      // le résumé, et chaque appel déjà écrit à sa place, « Appel de <fonction> » et ses arguments repliés (#270), dans un
+      // groupe lu nommé comme son champ : le HTML servi les porte avant l'hydratation (E05-S08, AC1 ; M59).
       const rail = page.getByRole("navigation", { name: "Navigation principale" })
       await rail.getByRole("link", { name: TITRE_DE_LA_PROCEDURE }).click()
       await attendre(page).toHaveURL(`${ADRESSE}/n/${PROCEDURE}`)
       // La page se compile à son premier appel : son chargement peut durer bien au-delà des 5 s par défaut.
       await attendre(page.getByText(/^Complète les fiches des prospects \(contact, email, montant estimé\)/)).toBeVisible()
       for (const fonction of ["table.schema", "table.claim", "table.write", "table.release"]) {
-        await expect(page.getByRole("textbox", { name: `Modifier ce texte — ${fonction}` })).toHaveText(new RegExp(`^Appel de ${fonction.replace(".", "\\.")}`))
+        const appel = page.getByRole("group", { name: `Modifier ce texte — ${fonction}` })
+        await expect(appel.locator("p")).toHaveText(`Appel de ${fonction}`)
+        await expect(appel.getByText("Détail pour l'assistant")).toBeVisible()
       }
       const servie = await lireLeHtml(page, `/n/${PROCEDURE}`)
       for (const retire of ["Arguments (JSON)", "Contrôle du brouillon", "Tester une phrase", "Appel · "]) expect(servie).not.toContain(retire)
@@ -141,10 +143,13 @@ test.describe("procédure et contexte", () => {
       await expect(page.getByRole("menu").getByText(/appel/i)).toHaveCount(0)
       await page.keyboard.press("Escape")
 
-      // Sa version publiée se lit comme une page : chaque appel en une ligne de texte (ses clés dans l'ordre de
-      // `jsonb`, qui n'est pas celui de l'écriture).
+      // Sa version publiée se lit comme une page : chaque appel en une ligne, ses arguments sous « Détail pour l'assistant »
+      // (ses clés dans l'ordre de `jsonb`, qui n'est pas celui de l'écriture).
       await page.goto(`${ADRESSE}/n/${PROCEDURE}?version=published`)
-      await attendre(page.getByText(new RegExp(`^Appel de table\\.claim : \\{ .*"table": "${CHEMINS.tableau}"`))).toBeVisible()
+      const claim = page.locator("div", { has: page.getByText("Appel de table.claim", { exact: true }) }).last()
+      await attendre(claim.getByText("Appel de table.claim", { exact: true })).toBeVisible()
+      await claim.getByText("Détail pour l'assistant").click()
+      await expect(claim.locator("pre")).toContainText(`"table": "${CHEMINS.tableau}"`)
       await expect(page.getByRole("textbox", { name: /^Modifier ce texte/ })).toHaveCount(0)
       await capturer(page, testInfo, `procedure-lue-${theme}`)
 

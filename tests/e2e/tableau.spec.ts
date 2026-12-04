@@ -168,7 +168,7 @@ test.describe("tableau, vue et revue", () => {
       await expect(file.getByText(`Une ligne entre à « ${attendu.cycle.states[0]} »`, { exact: false })).toBeVisible()
       // E11-S05 (AC-c1, AC-c2 ; refonte #218) : « Télécharger en .csv » du menu « ⋯ » de l'en-tête rend le fichier de tout le tableau.
       await page.getByRole("button", { name: "Plus d'actions" }).click()
-      const telecharger = page.getByRole("menuitem", { name: "Télécharger en .csv" })
+      const telecharger = page.getByRole("menuitem", { name: "Télécharger pour tableur (.csv)" })
       const [fichier] = await Promise.all([page.waitForEvent("download"), telecharger.click()])
       expect(fichier.suggestedFilename()).toBe(`${TABLEAU.split("/").at(-1)}.csv`)
       // E11-S05 (AC-a1) : l'icône de provenance, invisible au repos, paraît au survol de sa cellule.

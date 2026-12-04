@@ -224,14 +224,20 @@ describe("« Importer un fichier… » of a table (E11-S15, AC-a7 ; refonte #218
 })
 
 describe("the « Contexte » view explained (E11-S15, AC-a8)", () => {
-  it("should say under its title what the context is, how it lives and its order, open", () => {
+  // #270 (option C de JB) : tout replié ; deux phrases, puis « En savoir plus », replié lui aussi, qui porte le reste.
+  it("should say under its title what the context is and when it is read, folded, the rest folded again under « En savoir plus »", () => {
     render(<EcranDuContexte resultat={{ data: { apercu: { data: { text: "", budget: 35_000, blocks: [] } }, contextes: {}, equipes: [] } }} Lien={LienDeTest} prefixeDesPages="/n/" ici="/context" />)
     const aide = screen.getByRole("group", { name: "À quoi sert cette page" })
-    expect(aide).toHaveAttribute("open")
+    expect(aide).not.toHaveAttribute("open")
     expect(screen.getByRole("heading", { level: 1, name: "Contexte" }).compareDocumentPosition(aide) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(within(aide).getByText(EXPLICATION_DU_CONTEXTE.ceQuEst)).toBeInTheDocument()
-    expect(within(aide).getByText(EXPLICATION_DU_CONTEXTE.fonctionnement)).toBeInTheDocument()
-    expect(within(aide).getAllByRole("listitem").map((etape) => etape.textContent)).toEqual([...EXPLICATION_DU_CONTEXTE.etapes])
+    const plus = within(aide).getByText(EXPLICATION_DU_CONTEXTE.enSavoirPlus).closest<HTMLElement>("details")
+    if (plus === null) throw new Error("« En savoir plus » n'est pas un repli")
+    expect(plus).not.toHaveAttribute("open")
+    expect([...aide.querySelectorAll(":scope > .oto-linked-body > div > p")].map((phrase) => phrase.textContent)).toEqual([EXPLICATION_DU_CONTEXTE.ceQuEst, EXPLICATION_DU_CONTEXTE.publication])
+    expect([...plus.querySelectorAll("p")].map((phrase) => phrase.textContent)).toEqual([EXPLICATION_DU_CONTEXTE.pendantUneConversation, EXPLICATION_DU_CONTEXTE.ordre, EXPLICATION_DU_CONTEXTE.plafond])
+    expect(within(plus).getAllByRole("listitem", { hidden: true }).map((etape) => etape.textContent)).toEqual([...EXPLICATION_DU_CONTEXTE.etapes])
+    // Ni le nom de l'outil, ni le brouillon : la publication suit la frappe (D135).
+    expect(aide.textContent).not.toMatch(/outil « context »|brouillon/)
     // Un hôte qui ne demande pas « Tester une demande » garde l'écran d'avant : ni champ, ni texte exact.
     expect(screen.queryByRole("textbox", { name: "Tester une demande" })).toBeNull()
     expect(screen.queryByRole("group", { name: "Texte exact envoyé à l'assistant" })).toBeNull()

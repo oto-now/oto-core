@@ -369,9 +369,10 @@ describe("EcranDeNoeud, le pied et les liens (refonte #217, #218 ; E11-S05, AC-e
     expect(within(screen.getByText("Relire").closest("li") ?? document.body).getByText("(fait)")).toBeInTheDocument()
     expect(within(screen.getByText("Envoyer").closest("li") ?? document.body).getByText("(à faire)")).toBeInTheDocument()
     expect(screen.getByText("Code · sql")).toBeInTheDocument()
-    // Un appel déjà écrit se lit comme un texte (M59) : sa fonction, puis ses arguments.
-    expect(ancre(container, "70000000")?.tagName).toBe("P")
-    expect(ancre(container, "70000000")?.textContent).toBe('Appel de mail.create_draft : { "to": "x" }')
+    // Un appel déjà écrit (M59) : sa fonction, puis ses arguments repliés sous « Détail pour l'assistant » (#270).
+    expect(ancre(container, "70000000")?.querySelector("p")?.textContent).toBe("Appel de mail.create_draft")
+    expect(ancre(container, "70000000")?.querySelector("details:not([open]) > summary")?.textContent).toBe("Détail pour l'assistant")
+    expect(ancre(container, "70000000")?.querySelector("details pre")?.textContent).toBe('{\n  "to": "x"\n}')
     expect(screen.getByText("Diagramme (texte)")).toBeInTheDocument()
     expect(screen.getByRole("img", { name: "Plan" })).toHaveAttribute("src", "https://exemple.test/plan.png")
     // L'hôte de l'image ne reçoit pas l'adresse de la page qui l'affiche.
@@ -685,10 +686,10 @@ describe("EcranDeNoeud, réglages d'un tableau (E11-S01, AC-g1, AC-g6 ; refonte 
 
   beforeEach(() => simulerLesDialogues())
 
-  it("should offer « Importer un fichier… » and « Réglages du tableau… » after « Télécharger en .csv » in « ⋯ » for a table read at the write or manage level, the latter opening « Réglages du tableau »", () => {
+  it("should offer « Importer un fichier… » and « Réglages du tableau… » after « Télécharger » (.csv) in « ⋯ » for a table read at the write or manage level, the latter opening « Réglages du tableau »", () => {
     for (const level of [2, 3] as const) {
       rendre({ noeud: { data: tableau({ level }) }, complement: <p>La grille du tableau</p> })
-      expect(entreesDuMenu()).toEqual(["Télécharger en .csv", "Importer un fichier…", "Réglages du tableau…"])
+      expect(entreesDuMenu()).toEqual(["Télécharger pour tableur (.csv)", "Importer un fichier…", "Réglages du tableau…"])
       fireEvent.click(screen.getByRole("menuitem", { name: "Réglages du tableau…" }))
       expect(screen.getByRole("dialog", { name: "Réglages du tableau" })).toBeInTheDocument()
       cleanup()
@@ -697,10 +698,10 @@ describe("EcranDeNoeud, réglages d'un tableau (E11-S01, AC-g1, AC-g6 ; refonte 
 
   it("should give no settings to a reader, on ?version=published, or to a page, a procedure or a Contexte", () => {
     rendre({ noeud: { data: tableau({ level: 1 }) } })
-    expect(entreesDuMenu()).toEqual(["Télécharger en .csv"])
+    expect(entreesDuMenu()).toEqual(["Télécharger pour tableur (.csv)"])
     cleanup()
     rendre({ noeud: { data: tableau({ level: 2 }) }, versionPubliee: true })
-    expect(entreesDuMenu()).toEqual(["Télécharger en .csv"])
+    expect(entreesDuMenu()).toEqual(["Télécharger pour tableur (.csv)"])
     cleanup()
     for (const kind of ["page", "procedure", "context"] as const) {
       rendre({ noeud: { data: vueDuNoeud({ kind, level: 2, meta: ENTETE }) } })
@@ -736,8 +737,8 @@ describe("EcranDeNoeud, télécharger (E11-S05, AC-c1 to AC-c3 ; refonte #218)",
     vi.restoreAllMocks()
   })
 
-  it("should offer « Télécharger en .md » for a page, a procedure or a Contexte and « Télécharger en .csv » for a table in « ⋯ », none for a node never published (AC-c1)", () => {
-    for (const [kind, libelle] of [["page", "Télécharger en .md"], ["procedure", "Télécharger en .md"], ["context", "Télécharger en .md"], ["table", "Télécharger en .csv"]] as const) {
+  it("should offer « Télécharger » (.md) for a page, a procedure or a Contexte and « Télécharger » (.csv) for a table in « ⋯ », none for a node never published (AC-c1)", () => {
+    for (const [kind, libelle] of [["page", "Télécharger fichier texte (.md)"], ["procedure", "Télécharger fichier texte (.md)"], ["context", "Télécharger fichier texte (.md)"], ["table", "Télécharger pour tableur (.csv)"]] as const) {
       rendre({ noeud: { data: vueDuNoeud({ kind, blocks: [] }) } })
       expect(entreesDuMenu(), kind).toEqual([libelle])
       cleanup()
@@ -762,16 +763,16 @@ describe("EcranDeNoeud, télécharger (E11-S05, AC-c1 to AC-c3 ; refonte #218)",
     rendre({ noeud: { data: vueDuNoeud({ kind: "table", blocks: [] }) } })
 
     entreesDuMenu()
-    fireEvent.click(screen.getByRole("menuitem", { name: "Télécharger en .csv" }))
+    fireEvent.click(screen.getByRole("menuitem", { name: "Télécharger pour tableur (.csv)" }))
     expect(requetes).toHaveBeenCalledWith("/api/platform/tables/export?path=ventes%2Fmodele_relance", expect.objectContaining({ method: "GET" }))
     entreesDuMenu()
-    await waitFor(() => expect(screen.getByRole("menuitem", { name: "Télécharger en .csv" })).toHaveAttribute("aria-disabled", "true"))
+    await waitFor(() => expect(screen.getByRole("menuitem", { name: "Télécharger pour tableur (.csv)" })).toHaveAttribute("aria-disabled", "true"))
     await act(async () => {
       repondre(new Response(JSON.stringify({ data: { filename: "modele_relance.csv", content: "nom\r\n" } }), { status: 200 }))
     })
     await waitFor(() => expect(clic).toHaveBeenCalledTimes(1))
     expect(creer).toHaveBeenCalledWith(expect.objectContaining({ type: "text/csv;charset=utf-8" }))
-    expect(screen.getByRole("menuitem", { name: "Télécharger en .csv" })).not.toHaveAttribute("aria-disabled")
+    expect(screen.getByRole("menuitem", { name: "Télécharger pour tableur (.csv)" })).not.toHaveAttribute("aria-disabled")
     cleanup()
 
     // Un refus : sa phrase sous l'en-tête, aucun fichier.
@@ -780,7 +781,7 @@ describe("EcranDeNoeud, télécharger (E11-S05, AC-c1 to AC-c3 ; refonte #218)",
     )
     rendre()
     entreesDuMenu()
-    fireEvent.click(screen.getByRole("menuitem", { name: "Télécharger en .md" }))
+    fireEvent.click(screen.getByRole("menuitem", { name: "Télécharger fichier texte (.md)" }))
     expect(await screen.findByRole("alert")).toHaveTextContent("Ce tableau a trop de lignes pour un export : filtrez-le, ou demandez à un assistant de le lire par pages.")
     expect(requetes).toHaveBeenLastCalledWith("/api/platform/nodes/export?path=ventes%2Fmodele_relance", expect.objectContaining({ method: "GET" }))
     expect(clic).toHaveBeenCalledTimes(1)

@@ -208,7 +208,7 @@
 .oto-context-foot > .oto-group-title { margin: 0; }
 .oto-context-foot > :not(:first-child) { margin-block-start: var(--space-3); }
 .oto-context-foot > .oto-budget { margin-block-start: var(--space-1); }
-/* L'ordre de lecture : une liste simple, sans boîte ni bordure de couleur ; dès 768 px, trois colonnes remplies l'une après l'autre (la première couche en haut à gauche, la suite dessous), une seule dessous. Chaque ligne : son rang, gris, aligné à droite sur deux chiffres, puis le lien sur une ligne coupée par « … ». Le Contexte ouvert ne se marque que par « (ce contexte) », en demi-gras, à la couleur de son lien. */
+/* L'ordre de lecture : une liste simple, sans boîte ni bordure de couleur ; dès 768 px, trois colonnes remplies l'une après l'autre (la première couche en haut à gauche, la suite dessous), une seule dessous. Chaque ligne : son rang, gris, aligné à droite sur deux chiffres, puis le lien sur une ligne coupée par « … ». Le Contexte ouvert ne se marque que par « (cette page) », en demi-gras, à la couleur de son lien. */
 .oto-node-foot-list.oto-reading-order { display: block; columns: 3; column-gap: var(--space-6); }
 .oto-reading-order > .oto-node-foot-item { break-inside: avoid; margin-block-end: var(--space-1); }
 .oto-reading-rank { flex: none; inline-size: 2ch; text-align: end; color: var(--mute); font-variant-numeric: tabular-nums; }

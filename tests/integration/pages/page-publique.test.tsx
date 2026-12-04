@@ -70,7 +70,7 @@ describe("/p/<jeton> public page (AC-d2, AC-d3, AC-d4)", () => {
     expect(screen.getByRole("heading", { level: 2, name: "Prix" })).toBeInTheDocument()
     // Lecture seule : aucun champ, aucun bouton d'écriture ; un bouton télécharge (E11-S05, AC-d2), le chevron d'un titre replie sa section.
     expect(screen.queryByRole("textbox")).toBeNull()
-    expect(screen.getAllByRole("button").map((bouton) => bouton.textContent || bouton.getAttribute("aria-label"))).toEqual(["Télécharger en .md", "Replier la section — Prix"])
+    expect(screen.getAllByRole("button").map((bouton) => bouton.textContent || bouton.getAttribute("aria-label"))).toEqual(["Télécharger", "Replier la section — Prix"])
     // 1.4.12 : le document prend la pleine largeur de son îlot, comme dans l'éditeur, sans la colonne centrée de la lecture.
     expect(screen.getByRole("heading", { level: 2, name: "Prix" }).closest(".oto-island-body")).toHaveAttribute("data-reading", "blocs")
   })
@@ -190,7 +190,7 @@ describe("/p/<jeton> table rows (D103)", () => {
     expect(screen.queryByText("brut")).toBeNull()
     expect(screen.queryByText(/ne s'affichent pas/)).toBeNull()
     expect(screen.queryByText(/500 premières lignes/)).toBeNull()
-    expect(screen.getAllByRole("button").map((bouton) => bouton.textContent)).toEqual(["Télécharger en .csv"])
+    expect(screen.getAllByRole("button").map((bouton) => bouton.textContent)).toEqual(["Télécharger"])
     expect(screen.queryByRole("textbox")).toBeNull()
   })
 
@@ -208,7 +208,7 @@ describe("/p/<jeton> table rows (D103)", () => {
     render(await PagePubliqueDuLien(params()))
 
     expect(screen.getByText("Les 500 premières lignes, dans l'ordre de leur clé.")).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Télécharger en .csv (500 premières lignes)" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Télécharger les 500 premières lignes" })).toBeInTheDocument()
   })
 
   it("should render no grid for a content that is not a table", async () => {
@@ -232,7 +232,7 @@ describe("/p/<jeton> download (E11-S05, AC-d1 to AC-d4, AC-f2)", () => {
     })
     const requetes = vi.fn()
     vi.stubGlobal("fetch", requetes)
-    fireEvent.click(screen.getByRole("button", { name: /^Télécharger en/ }))
+    fireEvent.click(screen.getByRole("button", { name: /^Télécharger/ }))
     // Aucune requête au clic (AC-d3) : le fichier vient de la vue déjà lue.
     expect(requetes).not.toHaveBeenCalled()
     const [blob] = blobs

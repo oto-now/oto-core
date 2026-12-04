@@ -1,9 +1,10 @@
 // Les annexes d'un Contexte (E05-S04, AC10, AC12 ; P39, HN-E05S04-6, HN-E05S04-7 ; E05-S09, partie c1 ; refonte #217) :
 // deux places sur l'écran du nœud. Sous la méta (`place="tete"`, l'emplacement `annexes`) : la phrase de portée
-// (`aQuoiSert`), qui dit qui le reçoit, en corps et en encre, toujours visible ; pour « Mes instructions », dessous,
-// l'explication, la phrase de reprise et « Copier » (`ValeurCopiable`), sans intertitre. Au pied (`place="pied"`,
+// (`aQuoiSert`), qui dit qui le reçoit, en corps et en encre, toujours visible, seule. Au pied (`place="pied"`,
 // l'emplacement `piedDeColonne`, en dernier sous les colonnes des liens) : la section « Ce que reçoit votre assistant »,
-// son titre à l'encre, la phrase du budget collée dessous, puis l'ordre de lecture numéroté (`ApercuDuContexte`). La portée se lit dans le chemin du Contexte, que la base garde figé (`is_context_path`,
+// son titre à l'encre, la phrase du budget collée dessous ; pour « Mes instructions », l'explication, la phrase de reprise
+// et « Copier » (`ValeurCopiable`), sans intertitre (#270, décidé par JB : la tête ne garde que la définition) ; puis
+// l'ordre de lecture numéroté (`ApercuDuContexte`). La portée se lit dans le chemin du Contexte, que la base garde figé (`is_context_path`,
 // P39). Server Component, passé par l'hôte. Sans lui, rien ne dit qui reçoit un Contexte ni ce que le modèle en recevra.
 //
 // Porté d'oto-frontend (`routes/context.$sectionId.lazy.tsx`, `contexte/annexes-du-contexte.tsx`, DS `context.jsx`) :
@@ -46,23 +47,15 @@ function porteeOuverte(chemin: string, equipes: EquipesNommees, handle: string |
   return portee.genre === "private" && chemin !== `${PERSO}/${handle}/contexte` ? { genre: "private-d-autrui" } : portee
 }
 
-/** La section du pied : la phrase du budget (rien sans le poids entier), puis l'ordre de lecture ou son échec, dit avec « Réessayer ». */
-function CeQueRecoitLAssistant({ apercu, ...props }: Omit<AnnexesDuContexteProps, "handle" | "place">) {
+/**
+ * La section du pied : la phrase du budget (rien sans le poids entier), la reprise des préférences de « Mes instructions »,
+ * puis l'ordre de lecture ou son échec, dit avec « Réessayer ».
+ */
+function CeQueRecoitLAssistant({ apercu, portee, ...props }: Omit<AnnexesDuContexteProps, "handle" | "place"> & { portee: Portee }) {
   return (
     <section className="oto-context-foot" aria-label={PIED_DU_CONTEXTE.titre}>
       <h2 className="oto-group-title">{PIED_DU_CONTEXTE.titre}</h2>
       {apercu.error === undefined && <JaugeDuBudget apercu={apercu.data} cheminCourant={props.cheminCourant} />}
-      <ApercuDuContexte apercu={apercu} {...props} />
-    </section>
-  )
-}
-
-export function AnnexesDuContexte({ place = "tete", handle, ...props }: AnnexesDuContexteProps) {
-  if (place === "pied") return <CeQueRecoitLAssistant {...props} />
-  const portee = porteeOuverte(props.cheminCourant, props.equipes, handle)
-  return (
-    <>
-      <p className="oto-body">{aQuoiSert(portee)}</p>
       {/* « Mes instructions » seulement : la phrase qui y range les préférences que l'assistant garde dans sa mémoire. */}
       {portee.genre === "private" && (
         <div className="oto-context-reprise">
@@ -70,6 +63,13 @@ export function AnnexesDuContexte({ place = "tete", handle, ...props }: AnnexesD
           <ValeurCopiable valeur={REPRISE_DES_PREFERENCES.phrase} cible={REPRISE_DES_PREFERENCES.cible} />
         </div>
       )}
-    </>
+      <ApercuDuContexte apercu={apercu} {...props} />
+    </section>
   )
+}
+
+export function AnnexesDuContexte({ place = "tete", handle, ...props }: AnnexesDuContexteProps) {
+  const portee = porteeOuverte(props.cheminCourant, props.equipes, handle)
+  if (place === "pied") return <CeQueRecoitLAssistant portee={portee} {...props} />
+  return <p className="oto-body">{aQuoiSert(portee)}</p>
 }

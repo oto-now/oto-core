@@ -9,8 +9,8 @@ import { ouvrirLeChamp } from "../../helpers/champ-du-bloc"
 import { bloc, simulerLAPI, vueDuNoeud } from "../../helpers/noeud"
 
 // L'écran d'un Contexte (E05-S04, AC10 à AC12 ; P39 ; E05-S09, partie c1 : porté d'oto-frontend ; refonte #217) :
-// l'écran de nœud d'E05-S02, à plat ; sous la méta, la phrase qui dit qui le reçoit (et, pour « Mes instructions », la
-// reprise) ; au pied, « Ce que reçoit votre assistant » : la jauge, puis ce que l'assistant va lire, chaque ligne un lien
+// l'écran de nœud d'E05-S02, à plat ; sous la méta, la phrase qui dit qui le reçoit ; au pied, « Ce que reçoit votre
+// assistant » : la jauge, pour « Mes instructions » la reprise, puis ce que l'assistant va lire, chaque ligne un lien
 // vers la vue « Contexte » de l'accueil (E05-S11, AC-8 à AC-11 ; E11-S10, lot g) ; la publication d'un Contexte. `fetch`
 // simulé pour `POST /api/platform/nodes`, relecture espionnée.
 
@@ -125,21 +125,31 @@ describe("écran d'un Contexte (AC10 ; refonte #217)", () => {
     expect(screen.queryByText("Ma fiche")).toBeNull()
   })
 
-  // « Mes instructions » : la phrase de reprise, sur le Contexte privé de la personne seulement, copiée telle quelle, sans intertitre.
-  it("should give the take-over sentence to copy on the person's own Contexte only, without its title", async () => {
+  // « Mes instructions » : la phrase de reprise, sur le Contexte privé de la personne seulement, copiée telle quelle, sans
+  // intertitre. #270 (décidé par JB) : au pied, avant l'ordre de lecture ; la tête ne garde que la définition.
+  it("should give the take-over sentence to copy at the foot of the person's own Contexte only, before the reading order, without its title", async () => {
     const ecrire = vi.fn(async () => {})
     Object.defineProperty(navigator, "clipboard", { value: { writeText: ecrire }, configurable: true })
+    const REPRISE = "Range mes préférences actuelles dans mes instructions Oto, sans doublon"
     monterLesAnnexes({ cheminCourant: "private/lea/contexte" })
-    expect(screen.getByText("Votre assistant garde déjà des préférences ? Copiez-lui cette phrase : il les range ici.")).toBeInTheDocument()
-    expect(screen.getByText("Range mes préférences actuelles dans mes instructions Oto, sans doublon")).toBeInTheDocument()
+    expect(screen.getByText("Ce que votre assistant suit pour vous, quel qu'il soit ; vous seul le recevez.")).toBeInTheDocument()
+    expect(screen.queryByText(REPRISE)).toBeNull()
+    expect(screen.queryByRole("button", { name: "Copier la phrase de reprise" })).toBeNull()
+    cleanup()
+    monterLesAnnexes({ cheminCourant: "private/lea/contexte", place: "pied" })
+    expect(pied().getByText("Votre assistant garde déjà des préférences ? Copiez-lui cette phrase : il les range ici.")).toBeInTheDocument()
+    const phrase = pied().getByText(REPRISE)
+    expect(phrase.compareDocumentPosition(pied().getByRole("list", { name: "Ordre de lecture" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.queryByText("Reprendre vos préférences")).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: "Copier la phrase de reprise" }))
-    await waitFor(() => expect(ecrire).toHaveBeenCalledWith("Range mes préférences actuelles dans mes instructions Oto, sans doublon"))
+    fireEvent.click(pied().getByRole("button", { name: "Copier la phrase de reprise" }))
+    await waitFor(() => expect(ecrire).toHaveBeenCalledWith(REPRISE))
     cleanup()
     for (const chemin of ["ventes/contexte", "contexte", "private/marc/contexte"]) {
-      monterLesAnnexes({ cheminCourant: chemin })
-      expect(screen.queryByRole("button", { name: "Copier la phrase de reprise" })).toBeNull()
-      cleanup()
+      for (const place of ["tete", "pied"] as const) {
+        monterLesAnnexes({ cheminCourant: chemin, place })
+        expect(screen.queryByRole("button", { name: "Copier la phrase de reprise" })).toBeNull()
+        cleanup()
+      }
     }
   })
 })
@@ -228,7 +238,7 @@ describe("voici ce que votre agent va lire (AC12 ; E05-S11, AC-9 à AC-11)", () 
     expect(couches).toEqual([
       ["Contexte : Tout le monde", null],
       ["Mes instructions", null],
-      ["Contexte : équipe Ventes (ce contexte)", "page"],
+      ["Contexte : équipe Ventes (cette page)", "page"],
       ["Contenus récents et nouveautés", null],
       ["calendar", null],
     ])

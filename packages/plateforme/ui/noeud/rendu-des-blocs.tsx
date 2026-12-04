@@ -37,7 +37,7 @@ import type { LienDeLHote } from "../arbre/navigateur-d-arbre"
 import { LIEN } from "../components/classes"
 import { EmbedCard } from "../ds/react/embed-card"
 import { ReaderHeading, ReaderList, ReaderParagraph } from "../ds/react/reader"
-import { texteDUnAppel } from "../procedure/libelles"
+import { AppelLu } from "./appel-lu"
 import { CadreIntegre } from "./cadre-integre"
 import { DiagrammeMermaid } from "./diagramme-mermaid"
 import { adresseSansIdentifiants, cibleDe, estUnTableau, libelleDUneAdresse, segmentsEnLigne, texteLu, titreDuLien, type CiblesDesLiens, type Segment } from "./en-ligne"
@@ -396,14 +396,11 @@ export function RenduDUnBloc(props: RenduProps & { rendu?: ReactNode; baliseDeTi
       const langage = chaine(bloc.data.language)
       return <Preformate id={bloc.ref} genre="code" legende={langage ? `Code · ${langage}` : "Code"} texte={bloc.text ?? ""} />
     }
-    // Un appel déjà écrit se lit comme un texte (M59, HN-M59-1), jamais exécuté par l'écran ; son texte n'est
-    // pas lu en balisage : les arguments se montrent tels qu'ils sont.
+    // Un appel déjà écrit se lit (M59, HN-M59-1), jamais exécuté par l'écran ; son texte n'est pas lu en balisage.
+    // #270 : « Appel de <fonction> » seul, les arguments repliés dessous, tels qu'ils sont, comme le code d'un diagramme.
     case "call":
-      return (
-        <ReaderParagraph id={bloc.ref} className="whitespace-pre-line">
-          {texteDUnAppel(bloc.data)}
-        </ReaderParagraph>
-      )
+      return <AppelLu id={bloc.ref} data={bloc.data} code={(legende, texte) => <Preformate genre="code" legende={legende} texte={texte} />} />
+
     // Dessiné dans le navigateur (1.1.3) ; le texte, rendu ici, reste le repli (`diagramme-mermaid.tsx`).
     case "mermaid":
       return (

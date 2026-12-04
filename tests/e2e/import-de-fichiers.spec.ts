@@ -62,7 +62,7 @@ test.describe("import et export de fichiers (E10-S01)", () => {
 
       await page.getByRole("button", { name: `Autres actions sur clients_${jeton}` }).click()
       const telechargement = page.waitForEvent("download")
-      await page.getByRole("menuitem", { name: "Télécharger en .csv" }).click()
+      await page.getByRole("menuitem", { name: "Télécharger pour tableur (.csv)" }).click()
       expect((await telechargement).suggestedFilename()).toBe(`clients_${jeton}.csv`)
       await context.close()
     })
