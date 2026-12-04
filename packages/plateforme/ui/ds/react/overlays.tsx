@@ -85,6 +85,9 @@ function LigneDeMenu({ id, item, surligne, surSurvol, choisir }: LigneProps) {
       {!radio && coche}
       {item.icon}
       <span className="oto-menu-label">{item.label}</span>
+      {/* Un espace dans le nom accessible entre le libellé et l'aide (« Télécharger fichier texte (.md) ») ; entre deux
+          éléments d'une ligne flexible, il ne se dessine pas. */}
+      {item.meta != null && " "}
       {item.meta != null && <span className="oto-pop-meta">{item.meta}</span>}
       {item.shortcut && <span className="oto-menu-shortcut">{item.shortcut}</span>}
       {radio && coche}

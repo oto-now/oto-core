@@ -55,7 +55,7 @@ export const PAGE_PUBLIQUE = {
   lignesDu: (titre: string) => `Lignes de ${titre}`,
   tronque: `Les ${nombreLisible(PUBLIC_TABLE_ROWS_MAX)} premières lignes, dans l'ordre de leur clé.`,
   /** Le `.csv` d'un tableau coupé : il ne porte que les lignes que la page montre (AC-d1). */
-  csvTronque: `${EXPORTS.csv} (${nombreLisible(PUBLIC_TABLE_ROWS_MAX)} premières lignes)`,
+  csvTronque: `${EXPORTS.csv} les ${nombreLisible(PUBLIC_TABLE_ROWS_MAX)} premières lignes`,
   echec: "Cette page n'a pas pu être chargée",
   introuvable: "Page introuvable",
   introuvableDetail: "Ce lien n'existe pas ou n'est plus actif.",

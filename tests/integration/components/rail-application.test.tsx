@@ -493,15 +493,15 @@ describe("RailApplication menus (AC-a4)", () => {
     expect(appels).toEqual([{ url: "/api/platform/nodes", methode: "POST", corps: { path: "ventes/qualifier/sans_titre", ...NEUF, summary: RESUMES.page, kind: "page" } }])
   })
 
-  // E10-S01 (AC-a5) : « Télécharger en .md » s'ajoute, et c'est le seul geste du « ⋯ » d'un Contexte.
-  it("should offer « Déplacer », « Dupliquer », « Télécharger en .md » and « Supprimer » in the « ⋯ » of a content, no « Renommer », and only the download on a Contexte (AC-b8)", () => {
+  // E10-S01 (AC-a5) : « Télécharger » (.md) s'ajoute, et c'est le seul geste du « ⋯ » d'un Contexte.
+  it("should offer « Déplacer », « Dupliquer », « Télécharger » (.md) and « Supprimer » in the « ⋯ » of a content, no « Renommer », and only the download on a Contexte (AC-b8)", () => {
     const rail = monter()
     fireEvent.click(within(rail).getByRole("button", { name: "Autres actions sur Contexte · Tout le monde" }))
-    expect(itemsDuMenu()).toEqual(["Télécharger en .md"])
+    expect(itemsDuMenu()).toEqual(["Télécharger fichier texte (.md)"])
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" })
     fireEvent.click(within(rail).getByRole("button", { name: "Autres actions sur Conseil" }))
 
-    expect(itemsDuMenu()).toEqual(["Déplacer", "Dupliquer", "Télécharger en .md", "Supprimer"])
+    expect(itemsDuMenu()).toEqual(["Déplacer", "Dupliquer", "Télécharger fichier texte (.md)", "Supprimer"])
   })
 })
 
@@ -513,13 +513,13 @@ describe("RailApplication, files (E10-S01, AC-a3, AC-a5, AC-b1, AC-b6)", () => {
     const clic = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined)
     const rail = monter()
     fireEvent.click(within(rail).getByRole("button", { name: "Autres actions sur Grille tarifaire" }))
-    fireEvent.click(menu().getByRole("menuitem", { name: "Télécharger en .csv" }))
+    fireEvent.click(menu().getByRole("menuitem", { name: "Télécharger pour tableur (.csv)" }))
     await waitFor(() => expect(clic).toHaveBeenCalledTimes(1))
     expect(appels).toEqual([{ url: "/api/platform/tables/export?path=conseil%2Fgrille", methode: "GET", corps: undefined }])
     expect(creer).toHaveBeenCalledWith(expect.objectContaining({ type: "text/csv;charset=utf-8" }))
 
     fireEvent.click(within(rail).getByRole("button", { name: "Autres actions sur Contexte · Tout le monde" }))
-    fireEvent.click(menu().getByRole("menuitem", { name: "Télécharger en .md" }))
+    fireEvent.click(menu().getByRole("menuitem", { name: "Télécharger fichier texte (.md)" }))
     expect(await screen.findByRole("alert")).toHaveTextContent("Ce contenu n'est plus visible.")
     expect(appels[1].url).toMatch(/^\/api\/platform\/nodes\/export\?path=/)
   })
@@ -866,7 +866,7 @@ describe("RailApplication, ordering siblings (E05-S10, b2, AC-b9)", () => {
     const appels = simulerLAPI({ data: {} }, { error: { code: "forbidden", message: "Only a manager of tarifs can order it." } })
     render(rangees("/"))
     fireEvent.click(screen.getByRole("button", { name: "Autres actions sur Offres" }))
-    expect(itemsDuMenu()).toEqual(["Déplacer", "Descendre", "Dupliquer", "Télécharger en .md", "Supprimer"])
+    expect(itemsDuMenu()).toEqual(["Déplacer", "Descendre", "Dupliquer", "Télécharger fichier texte (.md)", "Supprimer"])
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" })
 
     choisirAuClavier(screen.getByRole("button", { name: "Autres actions sur Conseil" }), 1)
@@ -874,7 +874,7 @@ describe("RailApplication, ordering siblings (E05-S10, b2, AC-b9)", () => {
     expect(appels[0].corps).toEqual({ path: "conseil", after: null })
 
     fireEvent.click(screen.getByRole("button", { name: "Autres actions sur Tarifs" }))
-    expect(itemsDuMenu()).toEqual(["Déplacer", "Monter", "Dupliquer", "Télécharger en .md", "Supprimer"])
+    expect(itemsDuMenu()).toEqual(["Déplacer", "Monter", "Dupliquer", "Télécharger fichier texte (.md)", "Supprimer"])
     fireEvent.click(menu().getByRole("menuitem", { name: "Monter" }))
     expect(await screen.findByRole("alert")).toHaveTextContent("Ranger ce contenu vous est refusé : il faut sa gestion.")
     expect(appels[1].corps).toEqual({ path: "tarifs", after: "offres" })
@@ -1072,7 +1072,7 @@ describe("RailApplication, contents under a Contexte (E05-S12, AC-25 to AC-27)",
     const appels = simulerLAPI({ data: {} }, impact({ changes: false }), { data: { path: "contexte/conseil", moves: [] } })
     render(sousContexte("/n/contexte/relance"))
     fireEvent.click(within(rail()).getByRole("button", { name: "Autres actions sur Tarifs" }))
-    expect(itemsDuMenu()).toEqual(["Déplacer", "Descendre", "Dupliquer", "Télécharger en .md", "Supprimer"])
+    expect(itemsDuMenu()).toEqual(["Déplacer", "Descendre", "Dupliquer", "Télécharger fichier texte (.md)", "Supprimer"])
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" })
 
     choisirAuClavier(within(rail()).getByRole("button", { name: "Autres actions sur Relancer les devis" }), 1)

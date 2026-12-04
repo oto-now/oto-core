@@ -358,7 +358,7 @@ describe("/n/[...chemin] page, procedure and Contexte (E05-S04)", () => {
     expect(encart.queryByRole("link", { name: "Règles Oto" })).toBeNull()
     expect(screen.queryByRole("region", { name: "Ma fiche" })).toBeNull()
     // Refonte #217 : la jauge du budget en tête de « Ce que reçoit votre assistant », au pied, puis l'ordre de lecture.
-    const jauge = screen.getByText(/^Votre assistant reçoit/)
+    const jauge = screen.getByText(/^Votre assistant lit tout son contexte/)
     expect(jauge.closest("[aria-label='Ce que reçoit votre assistant']")?.closest(".oto-node-foot")).not.toBeNull()
     expect(jauge.compareDocumentPosition(screen.getByRole("list", { name: "Ordre de lecture" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })

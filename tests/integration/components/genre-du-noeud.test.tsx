@@ -57,10 +57,10 @@ describe("EcranDeNoeud, « Transformer » in the « ⋯ » menu", () => {
     if (menu) fireEvent.click(menu)
   }
 
-  it("should offer the gesture after « Télécharger en .md » to who writes a page or a procedure, and to nobody else", () => {
+  it("should offer the gesture after « Télécharger » (.md) to who writes a page or a procedure, and to nobody else", () => {
     rendre()
     const entrees = screen.getAllByRole("menuitem").map((entree) => entree.textContent)
-    expect(entrees).toEqual(["Télécharger en .md", "Transformer en procédure"])
+    expect(entrees).toEqual(["Télécharger fichier texte (.md)", "Transformer en procédure"])
     expect(transformer()).not.toHaveAttribute("aria-disabled")
     cleanup()
 

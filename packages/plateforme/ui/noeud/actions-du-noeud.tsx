@@ -61,6 +61,7 @@ function useTelechargement(chemin: string, format: "md" | "csv" | null) {
   if (format === null) return { entree: null, refus }
   const entree: MenuItem = {
     label: format === "csv" ? EXPORTS.csv : EXPORTS.markdown,
+    meta: format === "csv" ? EXPORTS.formatCsv : EXPORTS.formatMarkdown,
     icon: glyphe(DownloadSimple),
     disabled: enCours,
     onSelect: () => {

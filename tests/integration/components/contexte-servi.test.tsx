@@ -238,7 +238,7 @@ describe("une partie par Contexte (E05-S12, lot C)", () => {
   // Les écrans du Contexte après E05-S12, lot C (D109, retours 1, 2 et 4) : la vue « Contexte » de l'accueil et
   // l'encart d'un Contexte nomment une partie par Contexte, servie ou non (AC-6) ; dans une partie, la tête servie
   // se lit toujours, l'éditeur dessous quand la personne peut écrire le Contexte, même non servi (AC-7) ; ancres et
-  // « (ce contexte) » par le nom de la partie (AC-8). E11-S10 (lot f, lot g) : la tête servie n'est plus montrée, ni
+  // « (cette page) » par le nom de la partie (AC-8). E11-S10 (lot f, lot g) : la tête servie n'est plus montrée, ni
   // « Modifier dans Profil », ni « Règles Oto », dans la vue comme dans l'encart. Le rapport est celui du moteur
   // (`head`, lot A) ; les parties servies nommées et leurs ancres sont aussi relues par la vue d'E05-S11, plus haut,
   // et `contexte.test.tsx`. L'échec de lecture d'un Contexte servi se dit sous son texte servi : « should say an omitted
@@ -361,7 +361,7 @@ describe("une partie par Contexte (E05-S12, lot C)", () => {
       monterLEncart("ventes/contexte")
       const lignes = within(screen.getByRole("list", { name: "Ordre de lecture" })).getAllByRole("link")
       // E05-S13 (AC-13) : le nom seul, sans taille ni état.
-      expect(lignes.map((ligne) => ligne.textContent?.replace(/ \(ce contexte\)$/, ""))).toEqual(noms)
+      expect(lignes.map((ligne) => ligne.textContent?.replace(/ \(cette page\)$/, ""))).toEqual(noms)
     })
   })
 
@@ -388,7 +388,7 @@ describe("une partie par Contexte (E05-S12, lot C)", () => {
     })
   })
 
-  describe("ancres et « (ce contexte) » par le nom de la partie (AC-8)", () => {
+  describe("ancres et « (cette page) » par le nom de la partie (AC-8)", () => {
     it("should lead each line of the insert to its anchor, and mark the opened Contexte even when it is not published", () => {
       monterLEncart("private/lea/contexte")
       const liste = within(screen.getByRole("list", { name: "Ordre de lecture" }))
@@ -396,7 +396,7 @@ describe("une partie par Contexte (E05-S12, lot C)", () => {
         ["everyone-context", "private-context", "context-ventes", "context-conseil", "recent-content"].map((ancre) => `/context#${ancre}`),
       )
       const marquees = liste.getAllByRole("link").filter((lien) => lien.getAttribute("aria-current") === "page")
-      expect(marquees.map((lien) => lien.textContent?.startsWith("Mes instructions (ce contexte)"))).toEqual([true])
+      expect(marquees.map((lien) => lien.textContent?.startsWith("Mes instructions (cette page)"))).toEqual([true])
       cleanup()
       monterLaVue()
       expect(screen.getAllByRole("region").map((region) => region.id)).toEqual(["everyone-context", "private-context", "context-ventes", "context-conseil", "recent-content"])

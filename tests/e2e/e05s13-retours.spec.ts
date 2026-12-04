@@ -125,7 +125,7 @@ test.describe("E05-S13 : les retours du soir", () => {
         const lecture = page.getByRole("region", { name: "Ce que reçoit votre assistant" })
         await expect(lecture.getByRole("list", { name: "Ordre de lecture" })).toBeVisible()
         await expect(lecture.getByText("Ordre de lecture", { exact: true })).toHaveCount(0)
-        await expect(lecture.getByText(/\(ce contexte\)/)).toBeVisible()
+        await expect(lecture.getByText(/\(cette page\)/)).toBeVisible()
         for (const retire of [/caractères sur/, /reflète les versions/, /· complet/]) await expect(lecture.getByText(retire)).toHaveCount(0)
         await expect(page.getByRole("button", { name: "Déplacer", exact: true })).toHaveCount(0)
         await capturer(page, testInfo, `contexte-equipe-${nom}`)

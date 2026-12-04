@@ -19,7 +19,7 @@
 // chaque couche dit son état. Repris d'Oto (`capabilities/agent_context.py` l. 1-17, 44-52) : « exactement ce
 // que son Claude reçoit », mesuré par couche, dans l'ordre d'injection ; retiré : la notice, la toolbox, les
 // déroulés. Refonte #216 : une liste simple, celle du pied (`.oto-node-foot-list`), ni note encadrée (`NotePanel`) ni
-// carte par couche (`LayerLink`) ; la couche ouverte se marque par « (ce contexte) » en demi-gras et `aria-current`.
+// carte par couche (`LayerLink`) ; la couche ouverte se marque par « (cette page) » en demi-gras et `aria-current`.
 // Retours de JB du 03/12/2026 : une liste ordonnée, chaque couche précédée de son rang (sans trou, « Règles Oto » ôté),
 // sur trois colonnes remplies l'une après l'autre dès 768 px ; chaque nom sur une ligne, entier au survol.
 import type { Resultat } from "../api/resultat"
