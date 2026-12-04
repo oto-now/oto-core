@@ -14,7 +14,7 @@ import { invalidInput, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { samePublishedContent } from "./diff"
 import { placeBlocks, type DocBlock } from "./document"
-import { loadSnapshots, readableNode, type Snapshot } from "./history"
+import { loadSnapshots, readableNode, restoredPlace, type Snapshot } from "./history"
 import type { NodeRow } from "./lookup"
 import { publishNode } from "./publish"
 import { loadBlocks, loadDraft, openDraft, publishedMeanwhile, saveDraft } from "./store"
@@ -47,26 +47,50 @@ function checkRestore(node: NodeRow, input: { revision: number; base_revision: n
 
 /**
  * Le brouillon voulu pour remettre le seul bloc `blockId` à son contenu de `version` (type, texte, données, clé), le
- * reste de `current` tel quel. Retiré depuis, il revient comme un bloc neuf, après le bloc qui le précédait dans la
- * version, en tête s'il y était le premier, en fin de page si ce précédent n'existe plus. Il ne reprend pas son
- * identifiant : l'API ne pose jamais `blocks.id` (privilèges de colonnes, `migrations/README.md`, Blocs). `null` : la
- * version n'a pas ce bloc. Fonction pure.
+ * reste de `current` tel quel. Retiré depuis, il revient comme un bloc neuf, à la place que dit `restoredPlace`. Il ne
+ * reprend pas son identifiant : l'API ne pose jamais `blocks.id` (privilèges de colonnes, `migrations/README.md`, Blocs) ;
+ * ni sa clé quand un autre bloc de la page la porte aujourd'hui : il garde alors sa clé actuelle si elle est libre, et
+ * revient sans clé sinon, sans quoi l'unicité des clés d'une page (`uq_blocks_node_id_state_key`) refuserait tout le
+ * retour. `null` : la version n'a pas ce bloc.
+ * Fonction pure.
  */
 export function blockRestored(current: readonly DocBlock[], version: readonly DocBlock[], blockId: string): DocBlock[] | null {
   const at = version.findIndex((block) => block.id === blockId)
   if (at === -1) return null
-  const { type, text, data, key } = version[at]
-  if (current.some((block) => block.id === blockId)) return current.map((block) => (block.id === blockId ? { ...block, type, text, data, key } : block))
-  const previous = at === 0 ? -1 : current.findIndex((block) => block.id !== null && block.id === version[at - 1].id)
-  const rank = at === 0 ? 0 : previous === -1 ? current.length : previous + 1
-  const recreated: DocBlock = { ...version[at], id: null, position: null }
+  const { type, text, data } = version[at]
+  const free = (candidate: string | null) => candidate !== null && !current.some((block) => block.id !== blockId && block.key === candidate)
+  const own = current.find((block) => block.id === blockId)
+  // La clé de la version si elle est libre ; sinon, encore dans la page, sa clé actuelle si elle l'est (hypothèse du pilote).
+  const key = version[at].key === null || free(version[at].key) ? version[at].key : own && free(own.key) ? own.key : null
+  if (own) return current.map((block) => (block.id === blockId ? { ...block, type, text, data, key } : block))
+  const { rank } = restoredPlace(current, version, at)
+  const recreated: DocBlock = { ...version[at], key, id: null, position: null }
   return placeBlocks([...current.slice(0, rank), recreated, ...current.slice(rank)])
 }
 
-/** Le brouillon voulu pour le seul bloc `blockId` : refusé quand la version ne l'a pas, ou qu'il a déjà son contenu. */
+/**
+ * Le bloc supprimé depuis que le retour recréerait est déjà dans la page, sous un autre identifiant : un bloc de même
+ * type et de même texte y est (un premier retour, depuis un autre onglet ou par l'API). Un bloc sans texte (séparateur,
+ * image) ne se reconnaît pas ainsi et n'est pas gardé.
+ */
+function alreadyInPage(current: readonly DocBlock[], version: readonly DocBlock[], blockId: string): boolean {
+  if (current.some((block) => block.id === blockId)) return false
+  const wanted = version.find((block) => block.id === blockId)
+  return wanted !== undefined && wanted.text !== null && current.some((block) => block.type === wanted.type && block.text === wanted.text)
+}
+
+/**
+ * Le brouillon voulu pour le seul bloc `blockId` : refusé quand la version ne l'a pas, qu'il a déjà son contenu, ou que,
+ * supprimé depuis, il est déjà revenu dans la page (`already_in_page` : le recréer en ferait un second exemplaire).
+ */
 function restoredBlock(node: NodeRow, current: readonly DocBlock[], version: Snapshot, blockId: string): DocBlock[] {
   const next = blockRestored(current, version.blocks, blockId)
   if (!next) throw new PlatformError("invalid_arguments", `Block ${blockId} is not in revision ${version.revision} of ${node.path}: choose a version that has it.`)
+  if (alreadyInPage(current, version.blocks, blockId)) {
+    throw new PlatformError("conflict", `Block ${blockId} was deleted from ${node.path}, and a block with its content of revision ${version.revision} is already in the page: nothing to restore.`, {
+      reason: "already_in_page",
+    })
+  }
   if (samePublishedContent(current, next)) {
     throw new PlatformError("invalid_arguments", `Block ${blockId} of ${node.path} already has its content of revision ${version.revision}: nothing to restore.`)
   }
@@ -91,7 +115,8 @@ async function publishRestored(db: PlatformDb, identity: Identity, node: NodeRow
     const open = async (): Promise<string | null> => {
       const opened = await openDraft(db, node)
       if (!opened.created) {
-        throw new PlatformError("conflict", `${node.path} has unpublished changes: publish or discard them, then restore revision ${revision}.`)
+        // Sa raison propre : l'écran ne dit « modifications non publiées » que pour ce refus, jamais pour un autre conflit.
+        throw new PlatformError("conflict", `${node.path} has unpublished changes: publish or discard them, then restore revision ${revision}.`, { reason: "draft_open" })
       }
       if (opened.baseRevision !== node.revision) throw publishedMeanwhile(node.path, opened.baseRevision)
       return header ? ((await loadDraft(db, node.id))?.stamp ?? null) : null
@@ -117,8 +142,9 @@ async function publishRestored(db: PlatformDb, identity: Identity, node: NodeRow
  * `POST nodes/restore` : la révision `revision` d'une page, d'une procédure ou d'un Contexte publiée de nouveau, sur la
  * révision lue (`base_revision`), entière ou rien (`writeAtomically`) ; avec `block`, ce seul bloc, le reste inchangé
  * (recréé s'il a été retiré depuis : l'écran le sait par `block_deleted`, lu sur la même révision). Refusé sans le droit
- * d'écrire (le refus dit à qui demander), sur un tableau, sur un brouillon ouvert (il serait écrasé), quand la version a
- * déjà le contenu courant, et pour un bloc absent de la version.
+ * d'écrire (le refus dit à qui demander), sur un tableau, sur un brouillon ouvert (il serait écrasé, `draft_open`), quand
+ * la version a déjà le contenu courant, pour un bloc absent de la version, et pour un bloc supprimé déjà revenu
+ * (`already_in_page`).
  */
 export async function restoreRevision(db: PlatformDb, identity: Identity, input: unknown): Promise<{ data: RestoreRevisionResult; target: string; teamId: string | null }> {
   const parsed = restoreRevisionSchema.safeParse(input)
