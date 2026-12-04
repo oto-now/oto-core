@@ -2,7 +2,7 @@
 // L'historique des versions d'un contenu sur une vraie base : la liste (de la plus récente à la plus ancienne, auteur,
 // porte, ligne de résumé, portée d'un bloc, pages), l'écart d'une version à la précédente, et le retour à une version
 // (`restoreRevision`), publié comme une révision de plus, refusé sans le droit d'écrire, sur un tableau, sur une
-// révision périmée et sur un brouillon ouvert. Suite portable.
+// révision périmée et sur un brouillon ouvert ; le retour d'un seul bloc, le reste de la page inchangé. Suite portable.
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { nodesRoutes } from "../../packages/plateforme/api/nodes"
 import type { Route } from "../../packages/plateforme/api/handler"
@@ -66,6 +66,53 @@ describe.skipIf(!sqlConfigured)(portable("the version history of a node"), { tim
     expect(after.slice(0, 2).map((block) => block.id)).toEqual(before.slice(0, 2).map((block) => block.id))
     const created = before.filter((block) => block.text === "C" || block.text === "c1").map((block) => block.id)
     expect(after.filter((block) => created.includes(block.id))).toEqual([])
+  })
+
+  it("should restore one block alone as a new revision, the rest of the page unchanged, and bring back a block deleted since", async () => {
+    const path = "ventes/hist_bloc"
+    await write("claire", { path, title: "Historique", summary: "Trois versions.", ops: [{ op: "add_section", section: "A", text: "a1" }, { op: "add_section", section: "B", text: "b1" }] })
+    await write("claire", { path, base_revision: 1, ops: [{ op: "replace_text", section: "A", find: "a1", text: "a2" }] })
+    const second = await published(path)
+    await write("claire", { path, base_revision: 2, ops: [{ op: "delete_section", section: "B" }, { op: "add_section", section: "C", text: "c1" }] })
+    const third = await published(path)
+    const { db, identity } = await as("claire")
+    // Le texte de A revient à la version 1 ; la section C, ajoutée depuis, reste.
+    const restored = await restoreRevision(db, identity, { path, revision: 1, base_revision: 3, block: second[1].id })
+    expect(restored.data).toEqual({ path, revision: 4, restored: 1 })
+    const fourth = await published(path)
+    expect(fourth.map(({ text }) => text)).toEqual(["A", "a1", "C", "c1"])
+    expect(fourth.map(({ id }) => id)).toEqual(third.map(({ id }) => id))
+    // b1, retiré avec sa section B à la version 3 ; le bloc qui le précédait (B) n'existe plus : il revient en fin de page.
+    const back = await restoreRevision(db, identity, { path, revision: 2, base_revision: 4, block: second[3].id })
+    expect(back.data).toEqual({ path, revision: 5, restored: 2 })
+    expect((await published(path)).map(({ text }) => text)).toEqual(["A", "a1", "C", "c1", "b1"])
+  })
+
+  it("should say in a block's history whether the block is still in the published page, even when the current revision has no snapshot", async () => {
+    const path = "ventes/hist_bloc_retire"
+    await write("claire", { path, title: "Historique", summary: "Trois versions.", ops: [{ op: "add_section", section: "A", text: "a1" }, { op: "add_section", section: "B", text: "b1" }] })
+    const first = await published(path)
+    await write("claire", { path, base_revision: 1, ops: [{ op: "delete_section", section: "B" }] })
+    const { db, identity } = await as("claire")
+    const deleted = async () =>
+      [
+        (await nodeHistory(db, identity, { path, block: first[3].id })).block_deleted,
+        (await nodeHistory(db, identity, { path, block: first[1].id })).block_deleted,
+        (await nodeHistory(db, identity, { path })).block_deleted,
+      ]
+    expect(await deleted()).toEqual([true, false, undefined])
+    // Sans l'instantané de la révision courante, la présence se lit dans les blocs publiés.
+    await seed.admin`delete from platform.node_versions v using platform.nodes n where v.node_id = n.id and n.org_id = ${ref.org.id} and n.path = ${path} and v.revision = 2`
+    expect(await deleted()).toEqual([true, false, undefined])
+  })
+
+  it("should refuse to restore a block the version has not, or one that already has its content", async () => {
+    const path = "ventes/hist_bloc_refus"
+    await threeVersions(path)
+    const [, a2, c] = await published(path)
+    const { db, identity } = await as("claire")
+    expect(await failure(restoreRevision(db, identity, { path, revision: 1, base_revision: 3, block: c.id }))).toMatchObject({ code: "invalid_arguments" })
+    expect(await failure(restoreRevision(db, identity, { path, revision: 2, base_revision: 3, block: a2.id }))).toMatchObject({ code: "invalid_arguments" })
   })
 
   it("should refuse a restore without the right to write, before any write", async () => {

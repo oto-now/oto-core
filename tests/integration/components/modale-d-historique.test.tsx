@@ -1,8 +1,9 @@
 // La modale « Historique des versions » (décision de JB du 03/12/2026, au lieu du tiroir) : ses quatre états, l'auteur
 // d'une version écrite par un assistant ou par un ancien membre, la version actuelle étiquetée et montrée à l'ouverture,
-// l'écart de la version choisie dans le volet d'à côté, « Revenir à cette version » confirmé en ligne (et désactivé pour
-// qui lit, absent de la version actuelle et de l'historique d'un bloc, dont l'actuelle est la plus récente), un tableau sans ses lignes, la ligne de résumé, et l'historique d'un bloc
-// ouvert sur ce bloc, en modale. `fetch` simulé pour l'API du paquet : chaque cas sert ses réponses et lit ce qui est parti.
+// l'écart de la version choisie dans le volet d'à côté (liens internes par leur libellé, titres sans `#`), « Revenir à
+// cette version » confirmé en ligne (et désactivé pour qui lit, absent de la version actuelle ; dans l'historique d'un
+// bloc, dont l'actuelle est la plus récente, le retour de ce seul bloc), un tableau sans ses lignes, la ligne de résumé,
+// et l'historique d'un bloc ouvert sur ce bloc, en modale. `fetch` simulé pour l'API du paquet : chaque cas sert ses réponses et lit ce qui est parti.
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { HistoryEntry, HistorySummary, NodeHistoryDiffView, NodeHistoryView } from "../../../packages/plateforme/schemas/node-history"
@@ -45,11 +46,11 @@ const ECART: NodeHistoryDiffView = {
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
 
 /** Sert la liste, l'écart et le retour ; `liste` peut être une réponse d'échec. */
-function servir(liste: NodeHistoryView | Response, retour: Response = json(200, { data: { path: CHEMIN, revision: 4, restored: 2 } })) {
+function servir(liste: NodeHistoryView | Response, retour: Response = json(200, { data: { path: CHEMIN, revision: 4, restored: 2 } }), ecart: NodeHistoryDiffView = ECART) {
   fetchMock.mockImplementation(async (adresse, init) => {
     const url = String(adresse)
     if (init?.method === "POST") return retour.clone()
-    if (url.includes("history/diff")) return json(200, { data: ECART })
+    if (url.includes("history/diff")) return json(200, { data: ecart })
     return liste instanceof Response ? liste.clone() : json(200, { data: liste })
   })
 }
@@ -186,22 +187,66 @@ describe("ModaleDHistorique", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
   })
 
-  it("should label a block's most recent version as current and offer no restore in the block scope, but still on an older page version", async () => {
+  it("should label a block's most recent version as current, and restore that block alone from an older one after a confirmation that says so", async () => {
     // La page a été publiée depuis (révision 5) sans toucher le bloc : sa plus récente, la 3, est son état présent.
     servir(vue({ revision: 5 }))
     rendre({ block: "b1" })
     const plusRecente = await screen.findByRole("button", { name: /^Claire Morel.*Actuelle.*1 bloc modifié$/ })
     expect(plusRecente.getAttribute("aria-current")).toBe("true")
     expect(await volet().findByRole("heading", { name: /· Actuelle$/ })).toBeTruthy()
-    fireEvent.click(await versionDeLAssistant())
-    expect(await volet().findByText("Claire Morel · 3 blocs modifiés")).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Revenir à cette version" })).toBeNull()
+    fireEvent.click(await versionDeLAssistant())
+    fireEvent.click(await volet().findByRole("button", { name: "Revenir à cette version" }))
+    expect(screen.getByText(/^Ce bloc revient au 12 nov\..* ; le reste de la page ne change pas\.$/)).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Revenir" }))
+    expect(await screen.findByText(/^Ce bloc est revenu au 12 nov\./)).toBeTruthy()
+    const [, envoi] = fetchMock.mock.calls.find(([, init]) => init?.method === "POST") ?? []
+    expect(JSON.parse(String(envoi?.body))).toEqual({ path: CHEMIN, revision: 2, base_revision: 5, block: "b1" })
+  })
+
+  it("should say before and after the restore that a block deleted since is put back in the page, then offer no second restore of it", async () => {
+    // La liste relue après le retour : la révision 6, sans le bloc sous son ancien identifiant, qui reste retiré.
+    servir(vue({ revision: 5, block_deleted: true }))
+    rendre({ block: "b1" })
+    fireEvent.click(await versionDeLAssistant())
+    fireEvent.click(await volet().findByRole("button", { name: "Revenir à cette version" }))
+    expect(screen.getByText(/ne change pas\. Ce bloc, supprimé depuis, est remis dans la page\.$/)).toBeTruthy()
+    servir(vue({ revision: 6, block_deleted: true }), json(200, { data: { path: CHEMIN, revision: 6, restored: 2 } }))
+    fireEvent.click(screen.getByRole("button", { name: "Revenir" }))
+    expect(await screen.findByText(/^Ce bloc est remis dans la page, revenu au 12 nov\..* ; son historique repart de cette version\.$/)).toBeTruthy()
+    // Le succès a retiré le bouton qui a lancé le geste : le focus est sur le titre du volet, pas sur `<body>`.
+    await waitFor(() => expect(document.activeElement).toBe(volet().getByRole("heading", { level: 3 })))
+    // Relu sur la révision 6, l'ancien identifiant n'offre plus de retour, sur cette version ni sur une autre.
+    const envoye = fetchMock.mock.calls.findIndex(([, init]) => init?.method === "POST")
+    await waitFor(() => expect(fetchMock.mock.calls.slice(envoye + 1).some(([adresse]) => String(adresse).includes("nodes/history?"))).toBe(true))
+    expect(volet().queryByRole("button", { name: "Revenir à cette version" })).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: /^Ancien membre/ }))
     expect(await volet().findByText("Ancien membre · Page créée")).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Revenir à cette version" })).toBeNull()
-    fireEvent.click(screen.getByRole("radio", { name: "Page" }))
+    expect(volet().getByText("Ce bloc a été remis dans la page : son ancien historique ne permet plus d'y revenir.")).toBeTruthy()
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1)
+  })
+
+  it("should read a block's text in the diff: an internal link by its label, underlined, one without a label as written, a heading without its markers, the rest as written", async () => {
+    const ecart: NodeHistoryDiffView = {
+      ...ECART,
+      total: 2,
+      blocks: [
+        { id: "b2", change: "changed", section: "Suivi", before: "Voir [[ventes/qualifier_prospects]] **avant**", after: "Voir [[ventes/qualifier_prospects|Qualifier les prospects]] **avant**" },
+        { id: "b3", change: "added", section: null, before: null, after: "## Possible" },
+      ],
+    }
+    servir(vue(), undefined, ecart)
+    rendre()
     fireEvent.click(await versionDeLAssistant())
-    expect(await volet().findByRole("button", { name: "Revenir à cette version" })).toBeTruthy()
+    const libelle = await volet().findByText("Qualifier les prospects")
+    expect(libelle.classList.contains("oto-link")).toBe(true)
+    expect(libelle.closest("ins")?.textContent).toBe("Voir Qualifier les prospects **avant**")
+    // Sans libellé, le titre de la cible n'est pas connu de la modale : le lien reste écrit, sans soulignement.
+    const sansLibelle = volet().getByText("Voir [[ventes/qualifier_prospects]] **avant**")
+    expect([sansLibelle.tagName, sansLibelle.querySelector(".oto-link")]).toEqual(["DEL", null])
+    expect(volet().getByText("Possible").textContent).toBe("Possible")
+    expect(volet().queryByText(/##/)).toBeNull()
   })
 
   it("should write what a version changed in one line", () => {

@@ -1,6 +1,6 @@
 // L'historique des versions d'un contenu, pour le tiroir « Historique des versions » de l'écran (`ui/noeud/historique/`) :
 // `GET nodes/history` (la liste), `GET nodes/history/diff` (l'écart d'une version) et `POST nodes/restore` (revenir à une
-// version). Adaptateur mince : validation, droits et écritures sont dans `server/nodes/history.ts` et `restore.ts`.
+// version, ou d'un seul bloc avec `block`). Adaptateur mince : validation, droits et écritures sont dans `server/nodes/history.ts` et `restore.ts`.
 // Aucun outil MCP ne les porte (liste figée, ADR-002). Fichier à part de `nodes.ts`, qui en monte les routes.
 import { restoreRevisionSchema } from "../schemas/node-history"
 import { nodeHistory, nodeHistoryDiff } from "../server/nodes/history"

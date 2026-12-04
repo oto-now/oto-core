@@ -4,8 +4,8 @@
 // un `Dialog` large et centré, le fond assombri, Échap et le focus rendu par le dialogue natif. Sa tête nomme le contenu.
 // À gauche, « Page » ou « Ce bloc » (pas pour un tableau), puis les versions publiées, de la plus récente à la plus
 // ancienne (qui, quand, ce qui a changé ; le nom de la personne seul, même quand son assistant a écrit) ; à droite, la
-// version choisie, la plus récente à l'ouverture : son écart et « Revenir à cette version », offert à qui écrit le contenu,
-// pour la page seulement.
+// version choisie, la plus récente à l'ouverture : son écart et « Revenir à cette version », offert à qui écrit le contenu
+// (pour un bloc, ce seul bloc ; plus aucun retour sur un bloc que la modale vient de remettre dans la page).
 // Chaque volet défile seul. Sous 768 px, un volet à la fois : la liste, puis la version touchée. Un tableau ne montre que
 // les versions de son en-tête, ses lignes n'ayant pas d'historique. Les quatre états : chargement, échec avec
 // « Réessayer », aucune version, données. Ouverte par l'en-tête (la page) ou par l'icône d'un bloc (`historique-du-noeud.tsx`).
@@ -43,10 +43,13 @@ export function ModaleDHistorique({ node, scope, open, onClose }: ModaleDHistori
   const etroit = useBreakpoint("md")
   const [portee, setPortee] = useState<"page" | "bloc">(bloc === undefined ? "page" : "bloc")
   const [choisie, setChoisie] = useState<number | null>(null)
+  // Le bloc ouvert a été remis dans la page par un retour : sous un identifiant neuf, son ancien historique n'offre plus de retour.
+  const [remis, setRemis] = useState(false)
   // Rouverte sur une autre portée (l'icône d'un autre bloc), la modale repart de celle demandée.
   useEffect(() => {
     setPortee(bloc === undefined ? "page" : "bloc")
     setChoisie(null)
+    setRemis(false)
   }, [bloc, open])
   const blocLu = portee === "bloc" ? bloc : undefined
   const { lecture, relire, plus } = useVersions(node.chemin, blocLu, open)
@@ -100,6 +103,8 @@ export function ModaleDHistorique({ node, scope, open, onClose }: ModaleDHistori
             version={montree}
             actuelle={montree.revision === actuelle}
             apres={relire}
+            remis={remis && blocLu !== undefined}
+            remettre={() => setRemis(true)}
             retour={etroit ? () => setChoisie(null) : null}
           />
         )}
