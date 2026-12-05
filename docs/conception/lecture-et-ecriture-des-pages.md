@@ -1,7 +1,7 @@
 # Lecture et écriture des pages
 
 - **Statut** : validé avec JB le 24/09/2026
-- **Dernière révision** : 2026-11-19
+- **Dernière révision** : 2026-12-05
 
 ## Résumé
 
@@ -64,7 +64,7 @@ Un assistant lit et écrit du texte : les six outils ne transportent que du mark
 
 ### Écrire, publier, refuser
 
-- E03-S03 N18 : l'écriture d'un brouillon (`open_draft` au besoin, en-tête, mises à jour, insertions, suppressions) tient en une transaction : arrêtée au milieu, elle n'écrit rien ; la publication est atomique. E03-S03 N19 : le brouillon s'ouvre à la première écriture qui enregistre quelque chose et se partage ; concurrence au bloc (`revision`) et sur l'en-tête (`node_drafts.updated_at`) : deux blocs différents s'écrivent en même temps. E03-S03 N46 : chaque écriture de bloc `draft` exige la ligne `node_drafts` (verrou, sinon `PT409`) et avance `node_drafts.updated_at` ; `publishNode` lit ce tampon avant ses contrôles et le passe en `p_draft_stamp` (`PT409` → `stale_revision`).
+- E03-S03 N18 : l'écriture d'un brouillon (`open_draft` au besoin, en-tête, clés reprises libérées, mises à jour, insertions, suppressions) tient en une transaction : arrêtée au milieu, elle n'écrit rien ; la publication est atomique. Une clé que le brouillon voulu donne à un bloc, alors qu'un autre la quitte dans la même écriture (retiré, ou sa clé change), est d'abord retirée à ce dernier : l'index unique `uq_blocks_node_id_state_key` se vérifie à chaque instruction. Ainsi un bloc retiré et un autre ajouté à sa clé, une clé passée d'un bloc à un autre, ou le retour de toute une page à une version dont un bloc avait la clé qu'un bloc créé depuis porte, s'écrivent sans refus : c'est le brouillon voulu qui garde ses clés. E03-S03 N19 : le brouillon s'ouvre à la première écriture qui enregistre quelque chose et se partage ; concurrence au bloc (`revision`) et sur l'en-tête (`node_drafts.updated_at`) : deux blocs différents s'écrivent en même temps. E03-S03 N46 : chaque écriture de bloc `draft` exige la ligne `node_drafts` (verrou, sinon `PT409`) et avance `node_drafts.updated_at` ; `publishNode` lit ce tampon avant ses contrôles et le passe en `p_draft_stamp` (`PT409` → `stale_revision`).
 - E03-S03 N20 : provenance d'un bloc écrit : `{origin: "agent", by, ctx, at}` par le MCP, `{origin: "human", by, at}` par l'API ; révision + 1 quand type, texte, données ou clé changent, inchangée sur un déplacement seul.
 - E03-S03 N22 : publication en trois temps (préparer, `publish_node`, dériver), avec des branches explicites par genre.
 - HN-E11S18-1 : « assistant » = toute écriture de porte `agent` : `write` du MCP, `upload.link`, la création du tableau de `table.import`, `node.write_many`. Toute l'écriture (création du nœud, brouillon, publication, adresse qui suit le titre, ligne du `ctx` de l'auteur) tient dans une transaction ; tout refus l'annule (décision de JB, amende ADR-011 § 3). L'écran garde son brouillon (il sauve la frappe d'une personne), sauf pour une écriture publiée qui ne change que le genre, tenue elle aussi tout ou rien quelle que soit la porte (« Page ⇄ Procédure », [procédures](procedures.md)) ; `admin_node publish` publie un brouillon qui existe déjà : inchangé.
@@ -114,3 +114,4 @@ Aucune à ce jour.
 - 2026-10-01 : refonte en document de conception vivant, qui reprend ADR-011 § 4, § 5 et § 7, la fiche D153 et les choix H54, H57, E03-S03, E11-S18 — décidé par Alexis, accord de JB.
 - 2026-11-17 : `publish: false` d'un assistant n'a plus d'effet, et le refus d'une procédure ne le conseille plus — décidé par le responsable du produit, validé par le mainteneur du moteur (source : échange du 17/11/2026).
 - 2026-11-19 : le plan d'une page nomme ses fichiers joints, avec leur section et l'appel qui en lit le texte — demandé par le responsable du produit (source : retour d'un assistant en usage).
+- 2026-12-05 : une clé reprise dans la même écriture du brouillon est d'abord libérée par le bloc qui la quitte ; le retour de toute une page à une version garde les clés de la version, plutôt que d'être refusé par un message nommé — hypothèse du pilote, la plus proche du retour d'un seul bloc, à confirmer par JB (source : relecture du retour d'un seul bloc, 04/12/2026).
