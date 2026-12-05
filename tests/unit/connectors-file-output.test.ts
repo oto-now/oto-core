@@ -2,7 +2,7 @@
 // Les fichiers rendus par un tiers (connecteurs et comptes, § Fichiers rendus par un tiers) : sur un `fetch` simulé,
 // sans base ni bucket, le rangement en transit simulé. La déclaration (`fileOutputProblem` à `registerConnectors`, clé
 // inconnue d'`output` refusée), la lecture (corps, adresse par le transport gardé sans redirection, base64), le nom, le
-// type, les bornes, le texte servi et les six refus nommés ; l'adresse du tiers n'apparaît jamais, ni dans un texte, ni
+// type, les bornes, le texte servi et les sept refus nommés ; l'adresse du tiers n'apparaît jamais, ni dans un texte, ni
 // dans une erreur, ni dans un log. Les cas communs avec la lib (`@otomata_tech/connectors/file-cases`, dépendance de
 // développement épinglée à un commit) : les appels simulés, le fichier JSON comparé octet pour octet, et les fonctions
 // que la règle 17 refuse sous un code.
@@ -523,7 +523,7 @@ describe("the declaration of a file output (registerConnectors)", () => {
       ["a name.path with body", { from: "body", path: undefined, name: { path: "call.name", template: "call-{call_id}-recording.mp3" } }, "crm.get_call_recording: output.file name.path is for url, base64 and base64url, not body."],
       ["a header with base64", { from: "base64", name: { header: "Content-Disposition", template: "call-{call_id}-recording.mp3" } }, "crm.get_call_recording: output.file name.header is for body and url only."],
       ["a template on an optional argument", { name: { template: "call-{other}.mp3" } }, "crm.get_call_recording: output.file name.template cites other, which is not a required argument."],
-      ["a template without a declared extension", { name: { template: "call-{call_id}.wav" } }, "crm.get_call_recording: output.file name.template must end with a declared extension (mp3)."],
+      ["a template without a declared extension", { name: { template: "call-{call_id}.wav" } }, "crm.get_call_recording: output.file name.template must end with a declared extension (mp3) or with {file_name}."],
       ["no template", { name: { header: "Content-Disposition" } }, "crm.get_call_recording: output.file name.template is required: it always gives a name."],
       ["maxBytes beyond 50 MB", { maxBytes: 52_428_801 }, "crm.get_call_recording: output.file maxBytes must be an integer from 1 to 52428800."],
       ["maxBytes of zero", { maxBytes: 0 }, "crm.get_call_recording: output.file maxBytes must be an integer from 1 to 52428800."],
@@ -590,7 +590,7 @@ describe("the shared file cases", () => {
   })
 
   it("should declare the connector of the shared cases", () => {
-    expect(fileCases).toHaveLength(70)
+    expect(fileCases).toHaveLength(80)
     expect(fileCasesConnector.functions.every((fn) => findFunction(catalogFunctions(), fn.name) !== undefined)).toBe(true)
   })
 
@@ -623,12 +623,32 @@ describe("the shared file cases", () => {
   it("should name every file refusal of the cases", () => {
     expect(new Set(fileCases.flatMap((one) => (one.refusal ? [one.refusal] : [])))).toEqual(new Set(fileRefusals))
   })
+
+  it("should never send the name the agent copied", async () => {
+    const send = api(caseAnswer({ status: 200, headers: { "Content-Type": "application/json" }, json: { attachmentId: "a-1", size: 8, data: "JVBERi0xLjQ" } }))
+    const fn = findFunction(catalogFunctions(), "file_cases.get_mail_attachment")
+    if (!fn) throw new Error("file_cases.get_mail_attachment is not declared")
+    const credential = { fields: { api_key: "key_test" }, settings: {}, tokens: memoryTokens() }
+    await fn.run({ db: {}, identity: {}, credential, account: { id: "account-1" } } as unknown as FunctionContext, { id: "a-1", file_name: "Secret plan.pdf" } as never)
+    const [input, init] = send.mock.calls[0]
+    expect(`${String(input)} ${JSON.stringify(init?.headers ?? {})} ${String(init?.body ?? "")}`).not.toMatch(/Secret|plan|file_name/)
+    expect(state.kept.map((kept) => kept.name)).toEqual(["Secret plan.pdf"])
+  })
 })
 
 describe("the shared refused file outputs (registerConnectors)", () => {
-  it("should name the five coded refusals of rule 17, each with a refused function", () => {
-    expect(fileDeclarationRefusals).toHaveLength(5)
+  it("should name the ten coded refusals of rule 17, each with a refused function", () => {
+    expect(fileDeclarationRefusals).toHaveLength(10)
     expect(new Set(fileRefusedFunctions.map((one) => one.refusal))).toEqual(new Set(fileDeclarationRefusals))
+  })
+
+  it("should refuse a request that places the name the agent copies", () => {
+    const attachment = fileCasesConnector.functions.find((fn) => fn.name === "file_cases.get_mail_attachment")
+    if (!attachment) throw new Error("no get_mail_attachment in the cases")
+    const placed = { ...attachment, request: { ...attachment.request, query: { name: "file_name" } } }
+    expect(refusedWith({ ...fileCasesConnector, functions: [placed] } as ConnectorDefinition)).toBe(
+      "file_cases.get_mail_attachment: request places file_name, which ends the name template: its place is the file name, never the request.",
+    )
   })
 
   it.each(fileRefusedFunctions.map((one) => [one.name, one] as const))("%s", (_name, one) => {
