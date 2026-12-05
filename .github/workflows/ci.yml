@@ -2,7 +2,8 @@
 # Type-check, lint et tests restent en local via commit-push ; la CI relit le reçu de chaque commit (`recu`), lance `check:migrations`
 # (FR-INST-04) puis `build`, le build d'un hôte qui installe le paquet empaqueté (`packed-host-build`), et
 # prouve la portabilité du schéma (E01-S09) : la ligne de base s'installe
-# sur un Postgres sans Supabase (`bare-postgres`). La ligne de base V1 égale l'ancienne chaîne : comparaison
+# sur un Postgres sans Supabase (`bare-postgres`) ; les suites propres à Supabase tournent sur un Supabase jetable
+# (`supabase-local`). La ligne de base V1 égale l'ancienne chaîne : comparaison
 # jouée une fois, hors de la CI (E01-S12 partie d ; un dépôt neuf n'a pas l'historique de la chaîne, D96).
 name: CI — Build
 
@@ -176,9 +177,115 @@ jobs:
         run: pnpm widgets:build
 
       # Le serveur par `platform_app`, l'administration des tests par `postgres` ; tous deux sans mot de
-      # passe (`trust`), sur la machine du job : le pool du paquet s'y passe de TLS.
+      # passe (`trust`), sur la machine du job : le pool du paquet s'y passe de TLS. `PLATFORM_TEST_DB=external` : ces
+      # connexions, pas la base du poste que Vitest prend par défaut.
       - name: Portable tests
         env:
+          PLATFORM_TEST_DB: external
           PLATFORM_DATABASE_URL: postgresql://platform_app@localhost:5432/postgres
           PLATFORM_ADMIN_DATABASE_URL: ${{ env.DB_URL }}
         run: pnpm exec vitest run tests/integration tests/unit
+
+  # Les suites propres à Supabase (Auth, serveur OAuth, Data API, scripts à comptes), que `pnpm verify` saute sur le
+  # Postgres du poste et que `bare-postgres` saute aussi : les fichiers de `scripts/sauts-toleres.txt`, et les suites
+  # mixtes, dont une partie seulement se saute, jouées en entier sur un Supabase jetable que la CLI démarre, épinglée (une version `latest` changerait la pile sous les tests sans
+  # commit). La base se prépare comme chez un hôte (`docs/exploitation/installer-un-hote.md`) : `db prepare`, que
+  # les migrations exigent, puis `supabase db push` ; `supabase start` part donc sans les migrations, rendues
+  # aussitôt. Le serveur OAuth et l'enregistrement dynamique s'ouvrent par les variables de la CLI, sans toucher
+  # `supabase/config.toml`. Adresses et clés lues dans `supabase status`, jamais écrites ici : une URL qui porte un
+  # mot de passe, le contrôle pré-public la refuse.
+  supabase-local:
+    name: Supabase suites (disposable local stack)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Les connexions de la pile, pas la base du poste que Vitest prend par défaut.
+      PLATFORM_TEST_DB: external
+      SUPABASE_AUTH_OAUTH_SERVER_ENABLED: "true"
+      SUPABASE_AUTH_OAUTH_SERVER_ALLOW_DYNAMIC_REGISTRATION: "true"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - uses: supabase/setup-cli@v3
+        with:
+          version: 3.5.0
+
+      # Sans les services que ces suites n'appellent pas : seuls Postgres, Auth, PostgREST, Kong et Mailpit démarrent.
+      - name: supabase start, without the migrations
+        run: |
+          mv supabase/migrations "$RUNNER_TEMP/migrations"
+          supabase start -x studio,imgproxy,edge-runtime,logflare,vector,realtime,storage-api,postgres-meta,supavisor
+          mv "$RUNNER_TEMP/migrations" supabase/migrations
+
+      # Les connexions en clair (`sslmode=disable`) : la pile locale n'a pas de TLS, que le pool du paquet exige sinon.
+      # `platform_app` reçoit un mot de passe tiré ici, que `db prepare` lui pose.
+      - name: Addresses and keys of the stack
+        run: |
+          supabase status -o env \
+            --override-name api.url=NEXT_PUBLIC_SUPABASE_URL \
+            --override-name auth.anon_key=NEXT_PUBLIC_SUPABASE_ANON_KEY \
+            --override-name auth.secret_key=SUPABASE_SECRET_KEY \
+            --override-name db.url=SUPABASE_DB_URL > "$RUNNER_TEMP/stack.env"
+          set -a; . "$RUNNER_TEMP/stack.env"; set +a
+          PLATFORM_APP_PASSWORD="$(openssl rand -hex 16)"
+          export PLATFORM_APP_PASSWORD
+          echo "::add-mask::$SUPABASE_SECRET_KEY"
+          echo "::add-mask::$PLATFORM_APP_PASSWORD"
+          admin="$(node -e 'const u = new URL(process.env.SUPABASE_DB_URL); u.searchParams.set("sslmode", "disable"); console.log(u.href)')"
+          app="$(node -e 'const u = new URL(process.env.SUPABASE_DB_URL); u.username = "platform_app"; u.password = process.env.PLATFORM_APP_PASSWORD; u.searchParams.set("sslmode", "disable"); console.log(u.href)')"
+          {
+            echo "NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL"
+            echo "NEXT_PUBLIC_SUPABASE_ANON_KEY=$NEXT_PUBLIC_SUPABASE_ANON_KEY"
+            echo "SUPABASE_SECRET_KEY=$SUPABASE_SECRET_KEY"
+            echo "SUPABASE_DB_URL=$admin"
+            echo "PLATFORM_ADMIN_DATABASE_URL=$admin"
+            echo "PLATFORM_DATABASE_URL=$app"
+            echo "PLATFORM_APP_PASSWORD=$PLATFORM_APP_PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - name: db prepare, as a host does
+        run: node packages/plateforme/cli/bin.mjs db prepare
+
+      # Sans cible, la CLI v3 vise la pile locale.
+      - name: Migrations by supabase db push
+        run: supabase db push
+
+      # Le serveur importe le bundle du widget, généré et jamais commité (`mcp/widget-meta.ts`).
+      - name: Widget bundle
+        run: pnpm widgets:build
+
+      # Un fichier tout sauté ne prouverait rien (variable absente, serveur OAuth fermé) : le job échoue sur tout test
+      # sauté, en le nommant.
+      # Suites mixtes : la section « Suites mixtes » de `tests/unit/gardes-supabase.test.ts`.
+      - name: Supabase suites (scripts/sauts-toleres.txt and mixed suites)
+        run: |
+          mapfile -t fichiers < <(tr -d '\r' < scripts/sauts-toleres.txt | grep -v -e '^#' -e '^[[:space:]]*$')
+          fichiers+=(
+            tests/integration/mcp-core.test.ts
+            tests/integration/portabilite-schema.test.ts
+            tests/integration/oauth-consent-page.test.tsx
+            tests/integration/platform-staff-script.test.ts
+            tests/unit/server-oauth.test.ts
+            tests/integration/org-transfer.test.ts
+          )
+          pnpm exec vitest run "${fichiers[@]}" --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/vitest.json"
+          node -e '
+            const path = require("path")
+            const [rapport, ...attendus] = process.argv.slice(1)
+            const { testResults } = JSON.parse(require("fs").readFileSync(rapport, "utf8"))
+            const joues = new Set(testResults.map((file) => path.relative(process.cwd(), file.name).split(path.sep).join("/")))
+            const absents = attendus.filter((fichier) => !joues.has(fichier))
+            if (absents.length) { console.error(`fichiers attendus non joués :\n${absents.join("\n")}`); process.exit(1) }
+            const sautes = testResults.flatMap((file) => file.assertionResults.filter((test) => test.status !== "passed").map((test) => `${file.name} > ${test.fullName}`))
+            if (sautes.length) { console.error(`tests sautés ou non joués :\n${sautes.join("\n")}`); process.exit(1) }
+          ' "$RUNNER_TEMP/vitest.json" "${fichiers[@]}"

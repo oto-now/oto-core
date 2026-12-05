@@ -84,9 +84,6 @@
 ### Integration tests
 - [ ] <!-- Décrire chaque test d'intégration attendu -->
 
-### E2E tests (si applicable)
-- [ ] <!-- Décrire chaque test E2E attendu -->
-
 ## Post-implémentation
 
 <!-- Rempli APRÈS le dev par /dev -->
