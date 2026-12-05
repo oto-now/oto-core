@@ -33,7 +33,8 @@ du code :
 | 3 | `pnpm lint` | ESLint |
 | 4 | `pnpm test` | Vitest (unit + integration) |
 
-`pnpm test:e2e` n'est pas dans la séquence — le lancer explicitement quand la story le demande.
+Les suites propres à Supabase (`scripts/sauts-toleres.txt`) s'y sautent sur le Postgres du poste : elles tournent
+en CI, dans le job `supabase-local`.
 
 **Ne jamais lancer les 4 commandes séparément.** `pnpm verify` est le seul chemin qui écrit le
 reçu ; sans lui, `commit-push` rejouera l'intégralité de la suite quelques instants plus tard

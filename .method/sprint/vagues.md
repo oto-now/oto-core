@@ -67,31 +67,26 @@ puis fusionne. Ces règles s'ajoutent à `CLAUDE.md` ; le sémaphore des command
   `verify` lance Vitest avec `VITEST_MAX_WORKERS=4` (`scripts/verify.mjs`).
 - **Aucune commande longue avant le commit** : pendant l'implémentation, la correction et la revue,
   un agent ne lance que `type-check`, `lint` et `check:framework` ; il écrit ses tests sans les
-  exécuter, et la revue les lit. Vitest, `verify`, Playwright et `build` tournent une seule fois, au
+  exécuter, et la revue les lit. Vitest, `verify` et `build` tournent une seule fois, au
   moment du commit, sur toutes les stories fusionnées d'un coup : un `pnpm verify`, puis un commit,
   la machine étant partagée entre les vagues (vérifiable : aucun rapport d'agent ne cite une
-  commande Vitest, Playwright ou `build`).
+  commande Vitest ou `build`).
 
 ## Base de test et migrations
 
-- Chaque export reçoit une copie de `.env.local`. Les tests tournent sur la base locale du poste, une
-  base par export (`testing-strategy.md § Base de test locale`), le `verify` de la fusion aussi ; les fichiers qu'il
-  saute tournent sur le projet Supabase partagé, avec des données jetables (`CLAUDE.md § Vérifier,
-  commiter, pousser`, `testing-strategy.md § Base de test`).
-- **Une seule migration non fusionnée appliquée à la fois au projet partagé** (Ⓜ dans `status.md`),
-  dans l'ordre des horodatages : l'historique des migrations du projet reste égal à celui de `main`,
-  sinon le déploiement des migrations par la CI échoue. L'agent l'applique par
-  `supabase db push --db-url`, jamais `migration repair`. Une migration appliquée n'est jamais
-  modifiée ni renommée : une correction est une nouvelle migration additive.
-- **Toute migration appliquée part sur `main`**, même si la story est bloquée ensuite : additive ne
-  veut pas dire sans effet, et tant qu'elle n'y est pas, la base porte un schéma que `main` ignore.
-  Le pilote fusionne les stories déjà approuvées avant de lancer une story Ⓜ, fusionne la Ⓜ en
-  premier et recale les autres sur `main` ; leurs revues nomment comme connus les échecs hors du
-  diff que cette migration explique. Une spécification Ⓜ ne promet jamais une migration « sans
-  effet sur les tests de main ».
+- Chaque export reçoit une copie de `.env.local`. Ses tests et le `verify` de la fusion tournent sur
+  le Postgres du poste, une base par export ; les suites propres à Supabase tournent en CI
+  (`testing-strategy.md § Base de test locale`).
+- **Une migration non fusionnée ne s'applique qu'à la base de son export** (`pnpm db:local`, puis
+  `pnpm db:local --reset` si elle est réécrite) : aucune base partagée ne la reçoit avant `main`. Une
+  migration fusionnée n'est jamais modifiée ni renommée : une correction est une nouvelle migration
+  additive (`database-patterns.md § Règles`).
+- **Le pilote fusionne la story Ⓜ en premier**, et les autres exports se refont sur la nouvelle tête
+  de `main` ; leurs revues nomment comme connus les échecs hors du diff
+  que cette migration explique. Une spécification Ⓜ ne promet jamais une migration « sans effet sur
+  les tests de main ».
 - **Un seul fichier de migration par version publiée** du paquet : chaque story Ⓜ garde le sien
-  pendant le développement, et le pilote les réunit en `<horodatage>_vX_Y_0.sql` avant le tag, puis
-  répare l'historique du projet de test (fiche D124).
+  pendant le développement, et le pilote les réunit en `<horodatage>_vX_Y_0.sql` avant le tag.
 
 ## Cycle, revue et fusion
 

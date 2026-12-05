@@ -108,12 +108,12 @@ Ce document répond à : d'où viennent les écrans du paquet, et comment l'hôt
 
 - M65 : retirer `RailThemePicker`, les écrans Marque, Drapeaux et Accès plateforme et leurs clés d'adresse.
 - `OrgSwitcher` (`ui/ds/react/product.tsx`) et `.oto-org-switcher` ne sont plus montés depuis #221 : à retirer.
-- M52 : restes de la reprise des écrans (export de `recentDocuments` par `./server`, `connexionsDe` en double entre `/` et `/connect`, lien d'évitement `#main-content`, `/auth/confirmer` au `Button` du design system, aides des specs e2e).
+- M52 : restes de la reprise des écrans (export de `recentDocuments` par `./server`, `connexionsDe` en double entre `/` et `/connect`, lien d'évitement `#main-content`, `/auth/confirmer` au `Button` du design system).
 - M69 : après un déplacement par « ⋯ », le focus tombe sur le document au lieu du nœud déplacé.
 - M72 : dans la vue « Contexte », la ligne « Not loaded: … » d'un Contexte écrivable est masquée par l'éditeur.
 - M73 : lignes de faits et de connecteurs du Contexte encore en anglais à l'écran ; `EcranUsage` est monté depuis la 1.4.13 comme onglet Statistiques d'« Activité ».
 - M96 : campagne visuelle à mener dans les deux thèmes (zoom, « Partager », filet de `/connect` et de « Brancher », explication de la vue « Contexte »).
-- La spec e2e `rail.spec.ts` d'E11-S20 est écrite, non lancée ; la famille « Mistral » attend le banc Le Chat (HN-E11S09-6).
+- La famille « Mistral » attend le banc Le Chat (HN-E11S09-6).
 
 ## Questions ouvertes
 

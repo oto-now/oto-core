@@ -1,5 +1,6 @@
 # Fichiers de test que `pnpm verify` peut sauter en entier sur une base Postgres locale : ils ne tournent que sur
-# le projet Supabase (Auth, serveur OAuth, Data API, données de démonstration, nettoyage du projet de test).
+# un Supabase (Auth, serveur OAuth, Data API, données de démonstration, nettoyage des données de test), celui que
+# le job `supabase-local` de `.github/workflows/ci.yml` démarre, et qui lit cette liste.
 # `commit-depuis-export.mjs` refuse un reçu dont un autre fichier a sauté en entier (un test sauté faute de base
 # ne prouve rien). La liste lue est celle du commit de base : l'étendre passe par une PR qui ne fait que ça.
 tests/integration/data-api-platform.test.ts

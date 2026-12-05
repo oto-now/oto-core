@@ -3,7 +3,7 @@
 // sert la même vue à tout membre : les comptes qu'il voit, les partages des siens et du compte ouvert ; à qui administre,
 // en plus, l'impact de chaque désactivation.
 // « Organisation » porte aussi la marque et le Contexte de Tout le monde (E05-S11, AC-22, AC-24) ; « Drapeaux »
-// et « Accès plateforme » n'ont plus d'adresse : 404 (E11-S07, `tests/e2e/e11s07-adresses.spec.ts`).
+// et « Accès plateforme » n'ont plus d'adresse : 404 (E11-S07).
 // Session de l'hôte et services du paquet simulés ; `isOrgAdmin`, `readBrand` et les écrans sont les vrais.
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"

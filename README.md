@@ -168,16 +168,10 @@ tourner la suite sur un Postgres nu.
 
 Les tests tournent sur une vraie base. `.env.local` n'est jamais commité : chaque poste a le sien.
 
-- **Sans aucun secret** : Postgres 16 installé, `pnpm db:local`, puis `PLATFORM_TEST_DB=local pnpm verify`.
+- **Sans aucun secret** : Postgres 16 installé, `pnpm db:local`, puis `pnpm verify` (le Postgres du poste est la base par défaut).
   Toute la suite y tourne, sauf les suites propres à Supabase (Auth, serveur OAuth, Data API, outillage à
-  comptes).
-- **Sur le projet Supabase de test** (le défaut, sans `PLATFORM_TEST_DB`) : le responsable du dépôt invite la
-  personne sur le projet et lui transmet les valeurs hors du dépôt (gestionnaire de secrets, jamais un mail ni
-  un commit). Les noms des variables sont ceux de `.env.example` ; `PLATFORM_TEST_PROJECT_ID` égale
-  `SUPABASE_PROJECT_ID`, sinon la garde arrête la campagne avant la première suite. Chacun crée son propre
-  `SUPABASE_ACCESS_TOKEN` ; un jeton personnel ne se partage pas.
-- **Le projet est partagé** : les données de test sont jetables (`pnpm test:cleanup` retire les restes), et une
-  seule migration non fusionnée y est appliquée à la fois : prévenir avant un `supabase db push`.
+  comptes), que le job `supabase-local` de la CI joue sur un Supabase jetable. Aucun projet Supabase distant ne
+  sert de base de test.
 
 Détail : `.method/conventions/testing-strategy.md § Base de test locale`.
 
@@ -192,8 +186,7 @@ Un changement se fait ici (retours produit compris), se commite sur `main`, puis
    (ajout, migration additive) ; une majeure demande un ADR (le paquet n'ajoute que, ADR-006).
 3. Commit de version : les migrations écrites depuis la version précédente réunies en un seul
    fichier `<horodatage>_vX_Y_0.sql`, au contenu identique, dans le paquet et dans
-   `supabase/migrations/` (fiche D124 ; historique du projet de test réparé si l'une y était
-   appliquée : `packages/plateforme/migrations/README.md`) ; `"version"` de
+   `supabase/migrations/` (fiche D124) ; `"version"` de
    `packages/plateforme/package.json`, les fragments versés dans la section
    `## <version> — <AAAA-MM-JJ>` par `pnpm changelog:version <version>` ; `pnpm verify`, commit, poussé sur
    une branche du dépôt, puis la pull request de version vers `main` (ou vers `release/x.y.z`, créée

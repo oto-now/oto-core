@@ -24,7 +24,8 @@ exclut et ce qu'exige `ui-patterns.md`, qui l'emporte (§ 8). Source en lecture 
   `procedures` sous `src/app/` ; le navigateur d'arbre n'est importé que par le rail.
 - **Le contenu est un bloc conteneur** : `.oto-content` est `position: relative`, la racine `.oto` n'étant
   pas `<html>` ; sans lui, un élément absolu du contenu (un texte `sr-only`) allonge le document sous le
-  bureau. **Vérifiable :** `tests/e2e/connect.spec.ts` exige que la fenêtre ne défile pas.
+  bureau. **Vérifiable :** la capture pleine page `pnpm ui:shots /connect` à 1280 px n'est pas plus haute que la
+  fenêtre (800 px).
 - **Un élément ajouté à un écran se place dans le conteneur de mise en page de ses voisins** (la colonne
   de la vue, `TwoColumns`, `.oto-content-max`), jamais en frère de ce conteneur au niveau de l'écran : un
   enfant direct de `.oto-content` n'est centré que par la marge `auto` de `.oto-content > *`, que la marge
@@ -77,8 +78,8 @@ exclut et ce qu'exige `ui-patterns.md`, qui l'emporte (§ 8). Source en lecture 
   (`id`) ; un élément sans donnée, `useId`. Un compteur de module ne nomme que ce que le navigateur crée
   après l'hydratation (bloc neuf de l'éditeur). **Vérifiable :** dans `ui/`, un `let` de module
   n'alimente aucune valeur rendue au premier rendu ; le test du modèle d'un îlot lit deux fois les mêmes
-  données et compare leurs clés (`ui-editeur-modele.test.ts`), et la spec E2E de l'écran échoue sur une
-  erreur d'hydratation (`tests/e2e/page.spec.ts`).
+  données et compare leurs clés (`ui-editeur-modele.test.ts`), et les captures `pnpm ui:shots` de l'écran ne
+  montrent aucune erreur au badge de dev de Next.
 - **Un îlot qui écrit dans le `<head>` que rend l'hôte traite chaque élément visé, jamais le premier
   seul.** Quand un script a changé le `<link rel="icon">` servi, Next en ajoute un second, à l'icône
   statique, après l'hydratation : un seul lien repeint en laisse un autre à l'ancienne valeur, et chaque
@@ -104,7 +105,7 @@ exclut et ce qu'exige `ui-patterns.md`, qui l'emporte (§ 8). Source en lecture 
 - **Un `<Suspense>` n'entoure que ce qui attend sa promesse ; son repli ne recopie jamais un contenu déjà
   prêt.** Pendant le flux, le repli et le segment résolu (dans le `div hidden` de React) sont servis tous
   deux : un repli qui recopiait le document servait chaque bloc deux fois, ancres comprises, et une
-  recherche stricte de Playwright y trouvait deux éléments. Une lecture qui n'enrichit qu'un détail (le
+  recherche stricte par rôle y trouvait deux éléments. Une lecture qui n'enrichit qu'un détail (le
   titre d'un lien, `LienInterne` de `rendu-des-blocs.tsx`) se suspend au niveau de ce détail.
   **Vérifiable :** le test d'un écran à lecture différée le sert par `renderToReadableStream`, la promesse
   résolue après l'enveloppe, et compte une fois le texte prêt dans le HTML émis

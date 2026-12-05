@@ -8,7 +8,7 @@ Texte complet : `.method/conventions/database-patterns.md`. La fiche suffit pour
 - Aucune modification manuelle en base : tout passe par une migration. § Règles
 - Portable, Supabase comme Postgres nu : aucune clé ni lecture vers `auth.users`, aucune extension hors `pg_trgm`, `unaccent` et `ltree` ; une colonne de personne entre dans `platform.forget_user` dans sa migration ; un privilège de `service_role` ou `supabase_auth_admin` s'accorde dans un bloc `do` qui vérifie le rôle. § Règles
 - Jamais `IF NOT EXISTS` sur un schéma, une table ou un index (seule exception : `CREATE EXTENSION`) : une migration qui ne peut pas s'appliquer échoue. § Règles
-- Une migration appliquée est figée, commentaires compris : ni modifiée ni renommée, elle ne cite qu'un renvoi déjà écrit à son application ; une correction est une nouvelle migration ; un agent l'applique par `supabase db push`, jamais par `migration repair`, qui ne nomme jamais une version absente de `supabase/migrations/`. § Règles
+- Une migration appliquée est figée, commentaires compris : ni modifiée ni renommée, elle ne cite qu'un renvoi déjà écrit à son application ; une correction est une nouvelle migration ; un agent l'applique par `supabase db push`, jamais par `migration repair` (geste du responsable). § Règles
 - Une migration qui crée une fonction posant un paramètre de `pg_trgm` commence par `DO $$ begin perform extensions.similarity('a', 'a'); end $$;` (un rôle non superutilisateur ne pose le paramètre que d'une bibliothèque chargée). § Règles
 - `CREATE POLICY` et `CREATE TRIGGER` sont précédés d'un `DROP … IF EXISTS` (la ligne de base exceptée). § Règles
 - La RLS s'active et les policies se créent dans la migration de la table ; toute policy `FOR UPDATE` déclare `WITH CHECK`. § Règles
@@ -19,7 +19,6 @@ Texte complet : `.method/conventions/database-patterns.md`. La fiche suffit pour
 - Une migration n'arrive jamais seule dans un diff : une entrée de `supabase/seed.sql` ou un test qui lit ou écrit la table l'accompagne. § Règles
 - NULL passe un `CHECK` et saute un `if` : une comparaison à une valeur nullable s'écrit `is not distinct from` ou `coalesce(…, false)`, ou le cas NULL à part ; le test essaie NULL, SQL donné « tel quel » par une story compris. § Règles
 - Dans un déclencheur `security invoker`, l'appel d'une fonction accordée au seul `authenticated` vit dans un `if` imbriqué sous `current_user = 'authenticated'`, jamais dans la même condition. § Règles
-- Sur une branche dont la migration n'est pas encore appliquée au projet partagé, tout test qui confronte le projet au dépôt passe par `pendingMigrations` et se saute en nommant la version ; une migration appliquée part sur `main` sans attendre. § Règles
 - Une table, une vue ou une colonne ajoutée à `platform` entre dans `TABLES` de `scripts/lib/org-transfer.mjs` dans la même story : `columns`, `excluded` si générée ou secrète, `NEVER_EXPORTED` si sans organisation, vue ou table dérivée. § Règles
 - Une table ajoutée à `platform` reçoit une ligne de B dans `seedRows` de `tests/integration/isolation/donnees.ts` (et `PARENTS` sans `org_id`), et `AUTHORS` ou `CREATION` de `tables.test.ts` si sa policy d'insertion l'exige. § Règles
 - Une colonne générée qui peut échouer (`text2ltree`, cast) a son entrée contrôlée par un déclencheur `BEFORE` ; le test essaie la valeur fautive. § Règles

@@ -3,18 +3,17 @@ import path from "path"
 import { parseEnv } from "util"
 import { defineConfig } from "vitest/config"
 import react from "@vitejs/plugin-react"
+import { modeLocal } from "./scripts/lib/base-de-verify.mjs"
 import { localUrls } from "./scripts/lib/test-db-local.mjs"
-import { testProjectRefusal } from "./tests/helpers/test-project-guard.mjs"
 
-// Les tests d'intégration RLS tournent sur le projet Supabase cloud : ils lisent l'URL, la clé
+// Les suites propres à Supabase tournent sur un Supabase jetable (job `supabase-local` de la CI) : elles lisent l'URL, la clé
 // anon et la clé secrète dans `.env` puis `.env.local` (le second l'emporte, l'environnement du
 // processus l'emporte sur les deux). Seules `NEXT_PUBLIC_*`, `SUPABASE_SECRET_KEY` et
 // `SUPABASE_DB_URL` passent : le jeton d'accès reste hors des tests. L'URL de la base ne sert que la
 // connexion d'administration des tests (`tests/helpers/admin-sql.ts`, E01-S09) : lectures de
 // catalogue et sessions aux claims choisis, que PostgREST ne sert pas. Le port de base (E01-S10) : la
 // connexion du serveur (`PLATFORM_DATABASE_URL`) et celle d'administration des suites portables
-// (`PLATFORM_ADMIN_DATABASE_URL`, `tests/helpers/sql.ts`). `SUPABASE_PROJECT_ID` et
-// `PLATFORM_TEST_PROJECT_ID` servent la garde du projet de test, plus bas. `util.parseEnv` (Node) plutôt
+// (`PLATFORM_ADMIN_DATABASE_URL`, `tests/helpers/sql.ts`). `util.parseEnv` (Node) plutôt
 // que `loadEnv` de Vite : la lecture ne dépend pas de la version de Vite que la racine déclare pour Vitest.
 function loadTestEnv(): Record<string, string> {
   const env: Record<string, string> = {}
@@ -25,20 +24,20 @@ function loadTestEnv(): Record<string, string> {
     for (const [key, value] of Object.entries(parsed)) {
       const kept =
         key.startsWith("NEXT_PUBLIC_") ||
-        ["SUPABASE_SECRET_KEY", "SUPABASE_DB_URL", "PLATFORM_DATABASE_URL", "PLATFORM_ADMIN_DATABASE_URL", "PLATFORM_TEST_DB", "SUPABASE_PROJECT_ID", "PLATFORM_TEST_PROJECT_ID"].includes(key)
+        ["SUPABASE_SECRET_KEY", "SUPABASE_DB_URL", "PLATFORM_DATABASE_URL", "PLATFORM_ADMIN_DATABASE_URL"].includes(key)
       if (kept && value !== undefined && process.env[key] === undefined) env[key] = value
     }
   }
   return env
 }
 
-// Base de test locale (M62) : `PLATFORM_TEST_DB=local`, dans l'environnement ou `.env.local`, fait tourner
-// les suites sur la base du checkout dans le Postgres du poste (`pnpm db:local`), comme le job
-// `bare-postgres` : les deux connexions y pointent, et les variables de Supabase sont retirées, pour que
-// ses suites (Auth, `auth.users`, Data API) se sautent. Sans la variable, rien ne change.
+// Base de test locale (M62), le défaut : les suites tournent sur la base du checkout dans le Postgres du poste
+// (`pnpm db:local`) ; les deux connexions y pointent, et les variables de Supabase sont retirées, pour que ses
+// suites (Auth, `auth.users`, Data API) se sautent. Seul `PLATFORM_TEST_DB=external`, lu dans l'environnement du
+// processus et jamais dans `.env.local`, garde les connexions données : jobs de CI et base d'un `pnpm verify`.
 const SUPABASE_VARIABLES = ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY", "SUPABASE_SECRET_KEY", "SUPABASE_DB_URL"]
 const testEnv = loadTestEnv()
-const localDb = (process.env.PLATFORM_TEST_DB ?? testEnv.PLATFORM_TEST_DB) === "local"
+const localDb = modeLocal(process.env.PLATFORM_TEST_DB)
 if (localDb) {
   const urls = localUrls(__dirname)
   for (const key of SUPABASE_VARIABLES) {
@@ -49,11 +48,6 @@ if (localDb) {
   testEnv.PLATFORM_DATABASE_URL = urls.app
   testEnv.PLATFORM_ADMIN_DATABASE_URL = urls.admin
 }
-
-// Aucune suite ne part vers un autre projet que celui de `PLATFORM_TEST_PROJECT_ID` : jugé sur les
-// variables que verront les suites (celles du processus, recouvertes par `testEnv`).
-const refusal = testProjectRefusal({ ...process.env, ...testEnv })
-if (refusal) throw new Error(refusal)
 
 export default defineConfig({
   plugins: [react()],

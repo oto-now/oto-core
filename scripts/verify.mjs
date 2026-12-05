@@ -145,7 +145,7 @@ if (serveur) {
   base = await construireLaBase(ROOT, serveur, (ligne) => console.log(ligne))
   console.log(`── base ${base.nom} : migrations ${base.empreinte.slice(0, 12)}`)
 } else if (etapes.flat().includes('test')) {
-  console.log("\n── aucune base du passage : ni `PLATFORM_TEST_DB=local` ni `PLATFORM_ADMIN_DATABASE_URL` sur le poste ; le reçu n'attestera aucune base")
+  console.log("\n── aucune base du passage : `PLATFORM_TEST_DB=external` sans `PLATFORM_ADMIN_DATABASE_URL` sur le poste ; le reçu n'attestera aucune base")
 }
 try {
   for (const [i, checks] of etapes.entries()) {
