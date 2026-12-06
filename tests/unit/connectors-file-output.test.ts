@@ -626,13 +626,21 @@ describe("the shared file cases", () => {
 
   it("should never send the name the agent copied", async () => {
     const send = api(caseAnswer({ status: 200, headers: { "Content-Type": "application/json" }, json: { attachmentId: "a-1", size: 8, data: "JVBERi0xLjQ" } }))
-    const fn = findFunction(catalogFunctions(), "file_cases.get_mail_attachment")
-    if (!fn) throw new Error("file_cases.get_mail_attachment is not declared")
-    const credential = { fields: { api_key: "key_test" }, settings: {}, tokens: memoryTokens() }
-    await fn.run({ db: {}, identity: {}, credential, account: { id: "account-1" } } as unknown as FunctionContext, { id: "a-1", file_name: "Secret plan.pdf" } as never)
+    await run("file_cases.get_mail_attachment", { id: "a-1", file_name: "Secret plan.pdf" })
     const [input, init] = send.mock.calls[0]
     expect(`${String(input)} ${JSON.stringify(init?.headers ?? {})} ${String(init?.body ?? "")}`).not.toMatch(/Secret|plan|file_name/)
     expect(state.kept.map((kept) => kept.name)).toEqual(["Secret plan.pdf"])
+  })
+
+  it("should refuse a copied name without a declared extension, after the answer and before anything is kept", async () => {
+    const send = api(caseAnswer({ status: 200, headers: { "Content-Type": "application/json" }, json: { attachmentId: "a-1", size: 8, data: "JVBERi0xLjQ" } }))
+    expect(await refusal(run("file_cases.get_mail_attachment", { id: "a-1", file_name: "setup.exe" }))).toMatchObject({
+      code: "invalid_arguments",
+      message: "file_cases.get_mail_attachment: file_name must end with a declared extension (.pdf, .txt). Nothing was kept.",
+      details: { refusal: "file_extension_refused" },
+    })
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(state.kept).toEqual([])
   })
 })
 
@@ -645,8 +653,8 @@ describe("the shared refused file outputs (registerConnectors)", () => {
   it("should refuse a request that places the name the agent copies", () => {
     const attachment = fileCasesConnector.functions.find((fn) => fn.name === "file_cases.get_mail_attachment")
     if (!attachment) throw new Error("no get_mail_attachment in the cases")
-    const placed = { ...attachment, request: { ...attachment.request, query: { name: "file_name" } } }
-    expect(refusedWith({ ...fileCasesConnector, functions: [placed] } as ConnectorDefinition)).toBe(
+    const placed: ConnectorFunctionDefinition = { ...attachment, request: { ...attachment.request, query: { name: "file_name" } } }
+    expect(refusedWith({ ...fileCasesConnector, functions: [placed] })).toBe(
       "file_cases.get_mail_attachment: request places file_name, which ends the name template: its place is the file name, never the request.",
     )
   })

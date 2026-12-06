@@ -42,14 +42,15 @@ function accepted(definitions: readonly ConnectorDefinition[]): ConnectorDefinit
 
 /**
  * Les demandes directes que le classement manque aujourd'hui (dans les trois propositions), mesurées. Depuis les formules
- * françaises de chaque fonction partagée (connectors #307), HubSpot, Linear, Yousign, Sirene, Crisp et SharePoint sont
+ * françaises de chaque fonction partagée (connectors v1.267.0), HubSpot, Linear, Yousign, Sirene, Crisp et SharePoint sont
  * trouvés ; le brouillon Gmail et le lead lemlist ne le sont plus.
  */
 const MISSED_DIRECT = ["envoie le draft Gmail", "crée un lead dans une campagne lemlist"]
 
 /**
- * Les négatives qui reçoivent une proposition aujourd'hui, au seuil de 0,40 : « rédige » et « compte rendu », formules
- * françaises de connecteurs partagés, l'homographe « comment », « créer », formule française déclarée par `team.create`,
+ * Les négatives qui reçoivent une proposition aujourd'hui, au seuil de 0,40 : le compte rendu, par `granola.list_notes`
+ * et `apollo.get_conversation`, dont les formules françaises (« comptes rendus de réunion ») décrivent justement ces
+ * fonctions, gardées telles quelles, l'homographe « comment », « créer », formule française déclarée par `team.create`,
  * et une description de `fod` qui porte des mots français.
  */
 const NOISY_NEGATIVES = ["rédige le compte rendu de la réunion d'hier", "bonjour, comment vas-tu ?", "quels sont nos horaires d'ouverture ?", "créer une tâche"]

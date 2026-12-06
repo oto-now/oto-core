@@ -75,7 +75,7 @@ describe("rankFunctions: usable first (test of 26/11/2026)", () => {
       contacts: ranked("liste de contacts").slice(0, 2),
       // Le score de 1,00 d'allo, d'amplitude, d'affinity et d'aircall venait d'un mot du catalogue qui commençait celui
       // de la demande (« new », « email ») : aucune n'est plus proposée. Brevo, branché, l'est depuis ses formules
-      // françaises (connectors #307).
+      // françaises (connectors v1.267.0).
       newsletter: connectors("newsletter"),
       emailing: connectors("emailing"),
       subscribers: connectors("combien d'abonnés"),

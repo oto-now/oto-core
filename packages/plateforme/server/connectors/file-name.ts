@@ -11,7 +11,7 @@ import { valueAt } from "./engine"
 /** Un nom de fichier : 255 caractères au plus, comme la ligne `files`. */
 const NAME_MAX = 255
 /** L'argument qui peut finir le gabarit du nom : le nom que l'agent recopie (règle 17) ; sa place est ce nom, jamais la requête. */
-const FILE_NAME_ARGUMENT = "file_name"
+export const FILE_NAME_ARGUMENT = "file_name"
 export const FILE_NAME_AT_END = `{${FILE_NAME_ARGUMENT}}`
 
 /** Les arguments que place une requête : chemin, query, corps (en table ou entier), en-têtes. */

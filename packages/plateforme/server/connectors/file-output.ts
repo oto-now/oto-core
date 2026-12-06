@@ -15,7 +15,7 @@ import { MEDIA_TYPE, REFUSED_MIMES } from "../files/readers/registry"
 import { requireStore } from "../files/service"
 import { isJsonObject } from "../json"
 import type { ConnectorDefinition, ConnectorFileOutput, ConnectorFunctionDefinition } from "./definition"
-import { FILE_NAME_AT_END, fileNameProblem, nameOf, type NamingAnswer } from "./file-name"
+import { FILE_NAME_ARGUMENT, FILE_NAME_AT_END, fileNameProblem, nameOf, type NamingAnswer } from "./file-name"
 import { executeDescribed, nonEmpty, valueAt, type DescribedCall, type Exchange, type PreparedFunction } from "./engine"
 import { MAX_ANSWER_BYTES, requestDownload, requestFile, requestJson, type ApiRequest, type FileAnswer } from "./http"
 import { DOTTED_PATH } from "./probe-declaration"
@@ -80,10 +80,10 @@ function nameProblem(fn: ConnectorFunctionDefinition, at: string, file: Record<s
 }
 
 /**
- * Les cinq refus codés de la règle 17, jugés avant les autres et dans cet ordre, le message finissant par son code :
- * `output.file` seul (`file_output_not_alone`) ; `auth` avec `url` seulement (`file_auth_not_url`) ; pour `from: json`,
- * sans `types` (`file_json_types`), nommé par son gabarit seul, fini par `.json` (`file_json_name`), 4 Mo au plus
- * (`file_json_max_bytes`).
+ * Les dix refus codés de la règle 17, jugés avant les autres et dans cet ordre, le message finissant par son code :
+ * `output.file` seul (`file_output_not_alone`) ; `auth` avec `url` seulement (`file_auth_not_url`) ; hors `from: json`,
+ * les cinq de l'argument `{file_name}` qui finit le gabarit du nom (`fileNameProblem`) ; pour `from: json`, sans `types`
+ * (`file_json_types`), nommé par son gabarit seul, fini par `.json` (`file_json_name`), 4 Mo au plus (`file_json_max_bytes`).
  */
 function codedProblem(fn: ConnectorFunctionDefinition, at: string, output: Record<string, unknown>, file: Record<string, unknown>): string | null {
   const shaping = SHAPING_KEYS.find((key) => output[key] !== undefined)
@@ -102,9 +102,9 @@ function codedProblem(fn: ConnectorFunctionDefinition, at: string, output: Recor
 /**
  * Le problème de la sortie d'une fonction ; `null` : aucun. Toute clé d'`output` hors de celles que le paquet exécute est
  * refusée, jamais ignorée : un paquet qui ignorerait `file` rendrait l'adresse signée. Puis `output.file`, comme la règle
- * 17 de la fabrique : ses cinq refus codés d'abord (`codedProblem`), puis ni pagination, ni travail asynchrone ni
+ * 17 de la fabrique : ses dix refus codés d'abord (`codedProblem`), puis ni pagination, ni travail asynchrone ni
  * relève ; `path` exigé avec `url`, `base64` et `base64url`, facultatif avec `json`, refusé avec `body` ; `header` avec
- * `body` ou `url`, `name.path` hors `body` ; gabarit sur les arguments requis, à une extension déclarée ; extensions et
+ * `body` ou `url`, `name.path` hors `body` ; gabarit sur les arguments requis, fini par une extension déclarée ou par `{file_name}` ; extensions et
  * types MIME bien formés, jamais un type qu'un navigateur rend ; `maxBytes` de 1 à 50 Mo ; `expect` refusé avec `body`.
  * De plus : chaque extension est un type du paquet (`FILE_TYPES`), à son premier type MIME (une description partagée sert
  * tous les hôtes : un type ouvert par `registerReaders` n'y vaut pas).
@@ -188,7 +188,7 @@ function refusalsOf(prepared: PreparedFunction, file: ConnectorFileOutput) {
       refused(
         "invalid_arguments",
         "file_extension_refused",
-        `the file name does not end with a declared extension (${Object.keys(typesOf(file)).map((extension) => `.${extension}`).join(", ")}). Nothing was kept.`,
+        `${FILE_NAME_ARGUMENT} must end with a declared extension (${Object.keys(typesOf(file)).map((extension) => `.${extension}`).join(", ")}). Nothing was kept.`,
       ),
   }
 }
