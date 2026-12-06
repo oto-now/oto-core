@@ -39,6 +39,14 @@ const MIXED: Record<string, string> = {
   "tests/integration/org-transfer.test.ts": "export and import read and match the emails of Auth accounts (the AC14 describe is portable)",
 }
 
+/**
+ * Suites sans garde du projet dont un cas lit l'historique de la CLI de Supabase, que seul `supabase db push` pose :
+ * sautées ailleurs, le job `supabase-local` les joue en entier.
+ */
+const CLI_HISTORY: Record<string, string> = {
+  "tests/integration/role-plateforme.test.ts": "applied_migrations() reads supabase_migrations.schema_migrations",
+}
+
 /** Les fichiers qui importent un nom de `GUARDED_NAMES`, et pourquoi ils gardent le projet. */
 const SUPABASE_GUARDED: Record<string, string> = { ...HELPERS, ...SUPABASE_ONLY, ...MIXED }
 
@@ -94,11 +102,11 @@ describe("the supabase-local job of the CI", () => {
     expect(job).toContain("< scripts/sauts-toleres.txt")
   })
 
-  it("should play the mixed suites in full, and no other test file", () => {
+  it("should play the mixed suites and those reading the CLI history in full, and no other test file", () => {
     const added = job.match(/fichiers\+=\(\n([^)]*)\)/)
     expect(added).not.toBeNull()
     const listed = added![1].split("\n").map((line) => line.trim()).filter(Boolean)
-    expect(listed.sort()).toEqual(Object.keys(MIXED).sort())
+    expect(listed.sort()).toEqual(Object.keys({ ...MIXED, ...CLI_HISTORY }).sort())
     const cited = [...new Set(job.match(/tests\/[\w./-]+\.test\.tsx?/g) ?? [])]
     expect(cited.sort()).toEqual(listed)
   })

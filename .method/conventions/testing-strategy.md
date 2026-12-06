@@ -147,8 +147,8 @@ le paquet ne suppose pas Supabase. Aucun projet Supabase distant n'est une base 
   `sqlConfigured` : un jeton de Supabase Auth ne prouve rien du paquet qu'un jeton signé localement ne
   prouve. Les suites sautées restent « toujours testées » (§ Budget de tests) : le job `supabase-local`
   de la CI les joue sur un Supabase jetable (`supabase start`, `db prepare`, `supabase db push`), d'après
-  `scripts/sauts-toleres.txt`, avec les suites mixtes jouées en entier (section « Suites mixtes » de
-  `tests/unit/gardes-supabase.test.ts`), et échoue sur tout test sauté (`CLAUDE.md § Vérifier, commiter, pousser`).
+  `scripts/sauts-toleres.txt`, avec les suites mixtes et celles qui lisent l'historique de la CLI jouées en entier (`MIXED` et
+  `CLI_HISTORY` de `tests/unit/gardes-supabase.test.ts`), et échoue sur tout test sauté (`CLAUDE.md § Vérifier, commiter, pousser`).
 - **Vérifiable :** en mode local, `tests/unit/test-db-local.test.ts` échoue si une variable de Supabase
   atteint les suites ; la sortie de Vitest nomme chaque suite sautée et sa raison.
 

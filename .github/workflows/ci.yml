@@ -266,7 +266,7 @@ jobs:
 
       # Un fichier tout sauté ne prouverait rien (variable absente, serveur OAuth fermé) : le job échoue sur tout test
       # sauté, en le nommant.
-      # Suites mixtes : la section « Suites mixtes » de `tests/unit/gardes-supabase.test.ts`.
+      # Suites mixtes et suites qui lisent l'historique de la CLI : `MIXED` et `CLI_HISTORY` de `tests/unit/gardes-supabase.test.ts`.
       - name: Supabase suites (scripts/sauts-toleres.txt and mixed suites)
         run: |
           mapfile -t fichiers < <(tr -d '\r' < scripts/sauts-toleres.txt | grep -v -e '^#' -e '^[[:space:]]*$')
@@ -277,6 +277,7 @@ jobs:
             tests/integration/platform-staff-script.test.ts
             tests/unit/server-oauth.test.ts
             tests/integration/org-transfer.test.ts
+            tests/integration/role-plateforme.test.ts
           )
           pnpm exec vitest run "${fichiers[@]}" --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/vitest.json"
           node -e '
