@@ -12,7 +12,7 @@ import { ACCESS_LEVELS, requireNodeLevel } from "../access"
 import type { PlatformDb } from "../db"
 import { invalidInput, PlatformError } from "../errors"
 import type { Identity } from "../identity"
-import { samePublishedContent } from "./diff"
+import { sameContent, samePublishedContent } from "./diff"
 import { placeBlocks, type DocBlock } from "./document"
 import { loadSnapshots, readableNode, restoredPlace, type Snapshot } from "./history"
 import type { NodeRow } from "./lookup"
@@ -70,13 +70,24 @@ export function blockRestored(current: readonly DocBlock[], version: readonly Do
 
 /**
  * Le bloc supprimé depuis que le retour recréerait est déjà dans la page, sous un autre identifiant : un bloc de même
- * type et de même texte y est (un premier retour, depuis un autre onglet ou par l'API). Un bloc sans texte (séparateur,
- * image) ne se reconnaît pas ainsi et n'est pas gardé.
+ * contenu est à la place où il reviendrait (un premier retour, depuis un autre onglet ou par l'API). Même contenu : même
+ * type, même texte et mêmes données (`sameContent`), un titre d'un autre niveau n'est donc pas le même. Un bloc au texte vide, ou sans texte ni
+ * données (séparateur), ne se reconnaît pas ainsi et n'est pas gardé (décision de JB du 06/12/2026).
+ * Fonction pure.
  */
-function alreadyInPage(current: readonly DocBlock[], version: readonly DocBlock[], blockId: string): boolean {
+export function alreadyInPage(current: readonly DocBlock[], version: readonly DocBlock[], blockId: string): boolean {
   if (current.some((block) => block.id === blockId)) return false
-  const wanted = version.find((block) => block.id === blockId)
-  return wanted !== undefined && wanted.text !== null && current.some((block) => block.type === wanted.type && block.text === wanted.text)
+  const at = version.findIndex((block) => block.id === blockId)
+  if (at === -1) return false
+  const wanted = version[at]
+  if (wanted.text === null ? Object.keys(wanted.data).length === 0 : wanted.text.trim() === "") return false
+  // La place que `blockRestored` prendrait : le bloc au rang d'insertion, celui qui suit le précédent de la version (ou le
+  // premier de la page) ; en fin de page, le rang est la longueur de la page, et le bloc qu'un premier retour y a posé est
+  // le dernier.
+  const place = restoredPlace(current, version, at)
+  const there = current[place.at === "end" ? place.rank - 1 : place.rank]
+  if (there === undefined) return false
+  return sameContent(there, wanted)
 }
 
 /**

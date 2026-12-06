@@ -92,7 +92,7 @@ rejoue sur chaque lot, et les règles d'une valeur de tableau (`tables.ts` : `is
   lectures sans ligne de journal ; `POST nodes/restore` `{path, revision, base_revision, block?}` (`restoreRevision`,
   `server/nodes/restore.ts` : la version publiée de nouveau comme une révision de plus ; avec `block`, ce seul bloc, le
   reste de la page inchangé, recréé sous un identifiant neuf s'il a été retiré depuis ; sa clé de la version si elle
-  est libre, sinon sa clé actuelle si elle l'est, sinon sans clé ; refus `conflict` de raison `draft_open` (brouillon ouvert) ou `already_in_page` (bloc supprimé déjà revenu) ;
+  est libre, sinon sa clé actuelle si elle l'est, sinon sans clé ; refus `conflict` de raison `draft_open` (brouillon ouvert) ou `already_in_page` (bloc supprimé déjà revenu : un bloc de même contenu à la place où il reviendrait) ;
   `{path, revision, restored}`),
   journalisée sous le chemin du nœud. Formes et schémas : `schemas/node-history.ts`.
   **Porte sans session qui écrit** (ADR-018) : `api/uploads.ts`, `POST uploads/<jeton>`, avant le

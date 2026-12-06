@@ -207,7 +207,7 @@ const ROLE_REQUIRED: Record<string, string> = {
   // L'ajout d'un bloc n'y est plus (`20261021180000`) : l'écriture de son nœud se juge une fois par instruction, par le
   // déclencheur `blocks_write_guard` (`tests/integration/ecriture-des-blocs-par-instruction.test.ts`).
   blocks_update_writer:
-    "updateRow (server/tables/row-store.ts), writeDecision (server/tables/review.ts) after requireWrite for table.write, table.claim, table.release, the review and the import; writePurge (server/tables/evolution-publish.ts) after requireNodeLevel publish: a row, node_level_for >= 2 on that row alone; writeUpdate of saveDraft (server/nodes/store.ts): a draft block, its draft (blocks_select_level) and blocks_write_guard",
+    "updateRow (server/tables/row-store.ts), writeDecision (server/tables/review.ts) after requireWrite for table.write, table.claim, table.release, the review and the import; writePurge (server/tables/evolution-publish.ts) after requireNodeLevel publish: a row, node_level_for >= 2 on that row alone; writeUpdate and releaseKeys of saveDraft (server/nodes/store.ts): a draft block, its draft (blocks_select_level) and blocks_write_guard",
   blocks_delete_writer:
     "deleteJudged (server/tables/delete-rows.ts) after requireWrite: a row, node_level_for >= 2 on that row alone; deleteBlocks of saveDraft (server/nodes/store.ts) after requireNodeLevel write: a draft block, its draft (blocks_select_level) and blocks_write_guard",
   // Les lectures du contenu (migration `20261021130000`) ; `nodes_select_level` reste à l'appartenance, en attente d'une décision.
