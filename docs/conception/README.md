@@ -37,6 +37,7 @@ peut encore changer. « Validé avec JB » : repris d'au moins un ADR accepté p
 | [Vue d'ensemble](vue-d-ensemble.md) | Comment la plateforme est-elle découpée, par quelles portes y entre-t-on, et qu'est-ce qui ne change pas sans décision ? | validé avec JB le 23/09/2026 |
 | [Distribution du paquet](distribution-du-paquet.md) | Comment le paquet est-il publié, versionné, et mis à jour chez un hôte ? | validé avec JB le 23/09/2026 |
 | [Base et portabilité](base-et-portabilite.md) | De quoi le paquet a-t-il besoin chez l'hôte (une base Postgres, un émetteur), et où se décident les droits en base ? | validé avec JB le 24/09/2026 |
+| [Moteur hors de Next](moteur-hors-next.md) | Comment un hôte Node qui n'est pas Next charge-t-il le moteur du paquet (services, MCP, API, schémas) et applique-t-il ses migrations sans la CLI Supabase ? | proposé |
 | [Identité et connexion](identite-et-connexion.md) | Comment une personne et un assistant prouvent-ils qui ils sont, et dans quelle organisation entrent-ils ? | validé avec JB le 23/09/2026 |
 | [Droits d'accès](droits-d-acces.md) | Qui lit, écrit et gère quoi, et comment ces droits se posent et se retirent ? | validé avec JB le 27/09/2026 |
 | [Mode contrôle](mode-controle.md) | Comment un administrateur lit-il, puis corrige-t-il, le contenu personnel d'un membre, et qu'en garde la trace ? | validé avec Alexis le 23/10/2026 |
