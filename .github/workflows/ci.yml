@@ -276,6 +276,8 @@ jobs:
             tests/integration/oauth-consent-page.test.tsx
             tests/integration/platform-staff-script.test.ts
             tests/unit/server-oauth.test.ts
+            tests/integration/demo-seed.test.ts
+            tests/integration/test-cleanup.test.ts
             tests/integration/org-transfer.test.ts
             tests/integration/role-plateforme.test.ts
           )

@@ -1,13 +1,15 @@
 // @vitest-environment node
-// Export-import d'une organisation de bout en bout (E09-S04, AC1 à AC14), sur le projet Supabase
-// d'oto-platform (H120) : organisation source semée par `pnpm demo:seed --slug t<hex>` (compte E2E
-// jetable, passé par l'environnement du processus), complétée par la connexion d'administration
-// (brouillon, lien, déplacement, bail, journal, invitation, accès plateforme) ; seconde organisation
-// témoin ; export, import sous d'autres slugs, refus. Organisations `t<hex>` et personnes
+// Export-import d'une organisation de bout en bout (E09-S04, AC1 à AC14), sur une base Postgres sans
+// Supabase : organisation source semée par `pnpm demo:seed --slug t<hex>` en mode OIDC (la personne E2E
+// passée par `--user`, une personne sans compte de `createSqlFixtures`), complétée par la connexion
+// d'administration (brouillon, lien, déplacement, bail, journal, invitation, accès plateforme) ; seconde
+// organisation témoin ; export, import sous d'autres slugs, refus. Organisations `t<hex>` et personnes
 // `test-<hex>@example.invalid`, supprimées en `afterAll`, même en échec. La connexion d'administration
-// sert au test et aux scripts, jamais au paquet. Marqué Supabase : le script Démo crée ses comptes par
-// l'API d'administration de Supabase Auth (AC-f4 d'E01-S10) ; depuis E01-S10 f2, plus rien ne passe par
-// PostgREST. Le `describe` AC14, la carte face aux tables lues dans le catalogue, est portable (E11-S14).
+// sert au test et aux scripts, jamais au paquet. Les scripts lisent les emails des personnes par l'API
+// d'administration d'Auth (outillage, AC-f4 d'E01-S10) : ici un faux serveur de cette API (`fakeAuth`),
+// comme le faux S3, sert les personnes du test ; la lecture des réponses d'Auth est prouvée en unitaire
+// (`targetPeople`, `tests/unit/org-transfer.test.ts`), et un test de fumée gardé par Supabase, en fin de
+// fichier, fait lire un vrai compte d'Auth à l'export et le fait retrouver par l'import.
 import { execFile } from "child_process"
 import fs from "fs"
 import http from "http"
@@ -21,8 +23,8 @@ import { NEVER_EXPORTED, orgRowsSql, TABLES } from "../../scripts/lib/org-transf
 import { filesDir, STORAGE_VARIABLES } from "../../scripts/lib/org-transfer-files.mjs"
 import { pendingMigrations, pendingReason, privateFolderPending, privateFolderSuite } from "../helpers/pending-migrations"
 import { platformTables } from "../helpers/platform-tables"
-import { createFixtures, ctxCode, hex, SKIP_REASON, supabaseConfigured, type Fixtures, type TestUser } from "../helpers/plateforme"
-import { adminConnectionSecrets, asCaller, portable, SQL_SKIP_REASON, sqlConfigured, testAdminSql, type TestSql } from "../helpers/sql"
+import { createFixtures, ctxCode, hex, type Fixtures } from "../helpers/plateforme"
+import { adminConnectionSecrets, asCaller, createSqlFixtures, onProject, portable, projectConfigured, sqlConfigured, testAdminSql, type SqlFixtures, type SqlUser, type TestSql } from "../helpers/sql"
 
 // Ces tests supposent le dossier `private` en base (fiche D107) : sautés, la version nommée, tant que
 // 20260928120000 n'est pas appliquée au projet (`database-patterns.md § Règles`).
@@ -86,6 +88,44 @@ function fakeS3() {
 }
 const s3 = fakeS3()
 
+/**
+ * Un faux serveur de l'API d'administration de Supabase Auth, les deux routes que lisent les scripts : `GET
+ * /auth/v1/admin/users/<id>` (l'export, 404 pour une personne inconnue) et `GET /auth/v1/admin/users?page=` (l'import,
+ * toutes les personnes en page 1, puis une page vide), chaque email confirmé. La clé n'est pas contrôlée.
+ * `env` : l'adresse et la clé que les scripts lisent, clé factice construite à l'exécution.
+ */
+function fakeAuth() {
+  const users = new Map<string, string>()
+  const account = (id: string, email: string) => ({ id, aud: "authenticated", email, email_confirmed_at: "2026-01-01T00:00:00Z" })
+  const server = http.createServer((request, response) => {
+    const url = new URL(request.url ?? "/", "http://127.0.0.1")
+    const json = (status: number, body: unknown) => response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body))
+    const id = /^\/auth\/v1\/admin\/users\/([^/]+)$/.exec(url.pathname)?.[1]
+    if (request.method !== "GET") return json(405, { code: 405, error_code: "method_not_allowed", msg: "Method not allowed" })
+    if (id) {
+      const email = users.get(id)
+      return email ? json(200, account(id, email)) : json(404, { code: 404, error_code: "user_not_found", msg: "User not found" })
+    }
+    if (url.pathname !== "/auth/v1/admin/users") return json(404, { code: 404, error_code: "not_found", msg: "Not found" })
+    const page = Number(url.searchParams.get("page") || "1")
+    json(200, { aud: "authenticated", users: page === 1 ? [...users].map(([userId, email]) => account(userId, email)) : [] })
+  })
+  const env: Record<string, string> = {}
+  return {
+    users,
+    env,
+    async start() {
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+      // Écouté sur un port TCP : `address()` rend un `AddressInfo`, jamais le nom d'un tube.
+      Object.assign(env, { NEXT_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, SUPABASE_SECRET_KEY: hex(16) })
+    },
+    stop: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  }
+}
+const auth = fakeAuth()
+/** Posée, `demo:seed` passe en mode OIDC : sa seule présence compte, aucun émetteur n'est joint. */
+const OIDC_ISSUER = "https://issuer.example.invalid/oidc"
+
 type Row = Record<string, unknown>
 type ExportFile = {
   format: string
@@ -99,11 +139,11 @@ type Outcome = { code: number; stdout: string; stderr: string }
 
 const run = promisify(execFile)
 
-/** Lance un script de `scripts/`, sur le faux S3 sauf `env` contraire ; ne lève pas : son code de sortie et ses deux sorties. */
+/** Lance un script de `scripts/`, sur le faux S3 et le faux Auth sauf `env` contraire ; ne lève pas : son code de sortie et ses deux sorties. */
 async function script(name: string, args: string[], env: Record<string, string> = {}): Promise<Outcome> {
   try {
     const { stdout, stderr } = await run(process.execPath, [path.join(SCRIPTS, name), ...args], {
-      env: { ...process.env, ...s3.env, ...env },
+      env: { ...process.env, ...s3.env, ...auth.env, ...env },
       timeout: TIMEOUT - 60_000,
     })
     return { code: 0, stdout, stderr }
@@ -122,7 +162,7 @@ function readExport(file: string): ExportFile {
 
 /** Aucune valeur secrète dans une sortie ; l'échec ne nomme que la variable. */
 function expectNoSecret(output: string) {
-  const secrets = { secretKey: process.env.SUPABASE_SECRET_KEY, anonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY, ...adminConnectionSecrets() }
+  const secrets = { secretKey: auth.env.SUPABASE_SECRET_KEY, anonKey: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY, ...adminConnectionSecrets() }
   expect(Object.entries(secrets).filter(([, value]) => value && output.includes(value)).map(([name]) => name)).toEqual([])
 }
 
@@ -133,14 +173,10 @@ const org = () => {
 
 // Les scripts lisent et écrivent `platform` par la connexion d'administration (E01-S10, AC-f4) ; le
 // test compte les lignes de la base par celle des tests, par la même variable.
-const configured = supabaseConfigured && sqlConfigured
-
-describe.skipIf(!configured || accountFieldsPending)(
-  !configured
-    ? `org:export and org:import end to end (${supabaseConfigured ? SQL_SKIP_REASON : SKIP_REASON})`
-    : accountFieldsPending
-      ? `org:export and org:import end to end (${pendingReason([ACCOUNT_FIELDS_VERSION])})`
-      : "org:export and org:import end to end",
+describe.skipIf(!sqlConfigured || accountFieldsPending)(
+  accountFieldsPending
+    ? `org:export and org:import end to end (${pendingReason([ACCOUNT_FIELDS_VERSION])})`
+    : portable("org:export and org:import end to end"),
   { timeout: TIMEOUT },
   () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "org-transfer-"))
@@ -153,11 +189,11 @@ describe.skipIf(!configured || accountFieldsPending)(
     const cipher = `ciphertext-${hex(8)}`
     const pendingEmail = `test-${hex(6)}@example.invalid`
     const witness = `temoin${hex(6)}`
-    let fx: Fixtures
+    let fx: SqlFixtures
     let admin: TestSql
-    let e2e: TestUser
-    let q: TestUser
-    let staff: TestUser
+    let e2e: SqlUser
+    let q: SqlUser
+    let staff: SqlUser
     let exported: Outcome
     let imported: Outcome
     let sourceDoc: ExportFile
@@ -284,15 +320,27 @@ describe.skipIf(!configured || accountFieldsPending)(
       Object.assign(other, { id: created.id, slug: created.slug, ids: [created.id, tree.root, tree.private, tree.contexte, page, ...blockIds], email: member.email })
     }
 
+    /** Une personne de `createSqlFixtures`, servie par le faux Auth, où les scripts lisent son email. */
+    async function person(fullName: string): Promise<SqlUser> {
+      const user = await fx.createUser({ fullName })
+      auth.users.set(user.id, user.email)
+      return user
+    }
+
     beforeAll(async () => {
       await s3.start()
-      fx = createFixtures()
+      await auth.start()
+      fx = createSqlFixtures()
       admin = testAdminSql()
-      e2e = await fx.createUser({ fullName: "Compte E2E" })
-      q = await fx.createUser({ fullName: "Quentin Test" })
-      staff = await fx.createUser({ fullName: "Staff Test" })
+      e2e = await person("Compte E2E")
+      q = await person("Quentin Test")
+      staff = await person("Staff Test")
       slugs.push(source.slug, copy.slug)
-      const seeded = await script("demo-seed.mjs", ["--slug", source.slug], { E2E_USER_EMAIL: e2e.email, E2E_USER_PASSWORD: e2e.password })
+      const seeded = await script("demo-seed.mjs", ["--slug", source.slug, "--user", e2e.id], {
+        PLATFORM_OIDC_ISSUER: OIDC_ISSUER,
+        E2E_USER_EMAIL: e2e.email,
+        E2E_USER_PASSWORD: "",
+      })
       if (seeded.code !== 0) throw new Error(`demo:seed failed: ${seeded.stderr}`)
       source.id = (await orgId(source.slug)) ?? ""
       fx.trackOrg(source.id)
@@ -321,6 +369,7 @@ describe.skipIf(!configured || accountFieldsPending)(
         fs.rmSync(dir, { recursive: true, force: true })
         await admin?.end({ timeout: 5 })
         await s3.stop()
+        await auth.stop()
       }
       if (deleted) throw new Error(`orgs delete failed: ${deleted.code}`)
     }, TIMEOUT)
@@ -332,7 +381,7 @@ describe.skipIf(!configured || accountFieldsPending)(
       expect(sourceDoc).toMatchObject({
         format: "oto-platform-org-export",
         version: 1,
-        source: { host: new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").host, org: { id: source.id, slug: source.slug, prefix: source.prefix, name: `Démo ${source.slug}` } },
+        source: { host: new URL(auth.env.NEXT_PUBLIC_SUPABASE_URL).host, org: { id: source.id, slug: source.slug, prefix: source.prefix, name: `Démo ${source.slug}` } },
       })
       expect(Date.parse(sourceDoc.exported_at)).not.toBeNaN()
       expect(Object.keys(sourceDoc.tables).sort()).toEqual(TABLES.map((spec) => spec.name).sort())
@@ -684,3 +733,49 @@ describe.skipIf(!sqlConfigured)(
     })
   },
 )
+
+// Fumée sur un vrai Supabase Auth (job `supabase-local`) : l'export lit l'email d'un compte créé par l'API
+// d'administration, l'import le retrouve par cet email confirmé et le pose membre de la copie.
+describe.skipIf(!projectConfigured)(onProject("org:export and org:import against real Auth accounts"), { timeout: TIMEOUT }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "org-transfer-auth-"))
+  const file = path.join(dir, "auth.org-export.json")
+  const copy = org()
+  // L'adresse et la clé du projet, pas celles du faux Auth que `script` pose par défaut.
+  const real = { NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL ?? "", SUPABASE_SECRET_KEY: process.env.SUPABASE_SECRET_KEY ?? "" }
+  let fx: Fixtures
+  let admin: TestSql
+
+  beforeAll(() => {
+    fx = createFixtures()
+    admin = testAdminSql()
+  })
+
+  afterAll(async () => {
+    try {
+      if (admin) await admin`delete from platform.orgs where slug = ${copy.slug}`
+    } finally {
+      try {
+        await fx?.cleanup()
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true })
+        await admin?.end({ timeout: 5 })
+      }
+    }
+  }, TIMEOUT)
+
+  it("should export the email of a real Auth account and match it back on import", async () => {
+    const source = await fx.createOrg()
+    const person = await fx.createUser()
+    await fx.addMember(source.id, person.id, { role: "admin" })
+
+    const exported = await script("org-export.mjs", ["--org", source.slug, "--out", file], real)
+    const imported = await script("org-import.mjs", ["--in", file, "--slug", copy.slug, "--prefix", copy.prefix], real)
+    const people = exported.code === 0 ? readExport(file).people : []
+    const members = await admin<{ user_id: string }[]>`
+      select m.user_id from platform.members m join platform.orgs o on o.id = m.org_id where o.slug = ${copy.slug}`
+
+    expect({ exported: exported.code, imported: imported.code, stderr: imported.stderr }).toEqual({ exported: 0, imported: 0, stderr: "" })
+    expect(people).toContainEqual({ id: person.id, email: person.email })
+    expect(members.map((row) => row.user_id)).toContain(person.id)
+  })
+})
