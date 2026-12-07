@@ -1,7 +1,7 @@
 # Identité et connexion
 
 - **Statut** : validé avec JB le 23/09/2026
-- **Dernière révision** : 2026-12-03
+- **Dernière révision** : 2026-12-07
 
 ## Résumé
 
@@ -61,7 +61,7 @@ Une personne a un compte dans l'annuaire de l'application hôte : il sert aux é
 - **Accueil d'une invitation** (2026-10-20) : quand le clic sur « Continuer » de `/auth/confirm` accepte une invitation (`acceptPendingInvitations` rend les organisations rejointes), la personne arrive sur `/welcome` : « Bienvenue dans <organisation> », un mot de passe à choisir (`resetPasswordAction`, qui ramène à `next`), Google ou Microsoft si l'instance les a, et « Plus tard » vers la page demandée ; un lien de connexion par email suffira toujours pour revenir. Sans lui, l'invitée entrait sans jamais choisir de mot de passe ni savoir comment revenir.
 - **Adresse commune** (1.4.12) : connectée à une adresse qui ne désigne aucune organisation (l'adresse commune d'un hôte), la personne voit ses organisations, chacune avec un lien vers son adresse (`listOrganisationsOfPerson`, sur la session seule ; `AucuneOrganisation`, `organisations`), au lieu de « Adresse inconnue ». La session se reprend à l'adresse de l'organisation.
 - E02-S01 N41 : Supabase Auth garde « Confirm email » actif (`mailer_autoconfirm: false`, `enable_confirmations` en local) : sans lui, une inscription à une adresse invitée serait confirmée d'office et acceptée.
-- **Mode OIDC.** D54 et HN-E01S11-3 : la plateforme envoie elle-même l'email d'invitation, par le relais SMTP de l'hôte (`nodemailer`, `PLATFORM_SMTP_URL`), sur un modèle en français à la marque de l'organisation ; la personne entre à sa première connexion chez l'émetteur. D79 : la page de connexion est celle de l'émetteur (Logto ou Keycloak), habillée aux couleurs d'Oto par sa propre configuration, sans code dans le paquet.
+- **Mode OIDC.** D54 et HN-E01S11-3 : la plateforme envoie elle-même l'email d'invitation, par le relais SMTP de l'hôte (`nodemailer`, `PLATFORM_SMTP_URL`), sur un modèle en français à la marque de l'organisation, aux couleurs que l'hôte donne à ses emails (`PLATFORM_MAIL_*`, partagées avec l'email des commentaires ; le paquet garde un habillage neutre et ne choisit aucune marque) ; la personne entre à sa première connexion chez l'émetteur. D79 : la page de connexion est celle de l'émetteur (Logto ou Keycloak), habillée aux couleurs d'Oto par sa propre configuration, sans code dans le paquet.
 - **Google et Microsoft** (mode Supabase, SAML sur exigence d'un client) : boutons des seuls fournisseurs activés, comptes filtrés par le hook d'inscription. HN-E09S03-1 : la page de connexion n'affiche que les boutons des fournisseurs activés, lus dans `GET /auth/v1/settings` (relu au plus toutes les 300 s) ; une panne de lecture masque les deux. HN-E09S03-4 : boutons en texte seul (« Continuer avec Google », « Continuer avec Microsoft »), sans logo de marque. HN-E09S03-5 : ils arrivent en streaming : `fournisseursActives()` est lancée sans être attendue et rendue sous un `<Suspense fallback={null}>` ; titre et formulaire n'attendent pas `GET /auth/v1/settings`. HN-E09S03-7 : au rappel `/auth/callback`, `error_code=otp_expired` (lien email expiré, réinitialisation comprise) mène à `/login?error=auth_callback_error` ; toute autre erreur à `error=oauth`.
 - HN-E02S02-16 : la redirection du middleware prend chemin et requête ; `/login` avec session mène à `redirect` validé par `safeRedirect`, sinon à `/`, sans recopier la requête de `/login`.
 
@@ -140,3 +140,4 @@ Aucune à ce jour.
 - 2026-12-03 : le refus d'un non-membre ne cite plus son email ; le nom tiré du début de l'email reste servi par l'annuaire, en risque accepté — décidé par JB (source : retours de l'agent de l'ERP d'un partenaire, 03/12/2026).
 - 2026-12-03 : le consentement n'envoie le code qu'à un hôte de retour admis, liste par défaut étendue par `PLATFORM_OAUTH_RETURN_HOSTS` — décidé par JB (source : retours de l'ERP d'un partenaire, 03/12/2026).
 - 2026-12-03 : l'invitation par lien magique porte un jeton dont la base garde l'empreinte, et le hook d'inscription n'admet que lui pour une invitation qui en porte une ; `verify_invitation_token` ouverte au hook d'un hôte — décidé par JB (source : retours de l'ERP d'un partenaire, 03/12/2026).
+- 2026-12-07 : l'email d'invitation du mode OIDC prend les couleurs et le logo de plateforme de l'hôte (`PLATFORM_MAIL_*`), l'habillage neutre sans eux — demandé par JB (source : charte d'oto.now, l'invitation était le seul email resté en noir).

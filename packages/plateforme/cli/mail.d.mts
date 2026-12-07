@@ -12,4 +12,26 @@ export declare function failureCode(error: unknown): string
 
 export declare function escapeHtml(text: string): string
 
-export declare const MAIL_STYLES: { readonly body: string; readonly card: string; readonly button: string; readonly note: string }
+export declare const MAIL_STYLE_VARIABLES: {
+  readonly button: "PLATFORM_MAIL_BUTTON_COLOR"
+  readonly buttonText: "PLATFORM_MAIL_BUTTON_TEXT_COLOR"
+  readonly ink: "PLATFORM_MAIL_INK_COLOR"
+  readonly hairline: "PLATFORM_MAIL_HAIRLINE_COLOR"
+  readonly logoUrl: "PLATFORM_MAIL_LOGO_URL"
+}
+
+export type MailStyles = {
+  readonly body: string
+  readonly card: string
+  readonly button: string
+  readonly note: string
+  readonly section: string
+  readonly quote: string
+  readonly logoUrl: string | null
+}
+
+export declare function httpsLogo(value: unknown): string | null
+
+export declare function mailStyles(env: Readonly<Record<string, string | undefined>>): MailStyles
+
+export declare const MAIL_STYLES: MailStyles

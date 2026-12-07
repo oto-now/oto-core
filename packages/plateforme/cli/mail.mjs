@@ -89,10 +89,63 @@ export function escapeHtml(text) {
   return text.replace(/[&<>"']/g, (character) => HTML_ENTITIES[character])
 }
 
-/** L'habillage commun des emails : le fond, la carte, le bouton, la note de fin. */
-export const MAIL_STYLES = {
-  body: 'margin:0;padding:24px 12px;background-color:#f4f4f5;color:#18181b;font-family:Helvetica,Arial,sans-serif;font-size:16px;line-height:1.5',
-  card: 'max-width:560px;margin:0 auto;padding:32px;background-color:#ffffff;border-radius:8px',
-  button: 'display:inline-block;padding:12px 24px;background-color:#18181b;color:#ffffff;border-radius:6px;text-decoration:none;font-weight:bold',
-  note: 'margin:0 0 16px;font-size:14px;color:#52525b',
+/**
+ * Les couleurs et le logo que l'hôte donne aux emails du paquet (l'invitation, l'email groupé des commentaires) : le
+ * fond du bouton et son texte, l'encre du texte, les filets, et le logo de la plateforme, montré quand l'organisation
+ * n'a pas le sien. Chacune facultative : absente, l'habillage neutre reste.
+ */
+export const MAIL_STYLE_VARIABLES = /** @type {const} */ ({
+  button: 'PLATFORM_MAIL_BUTTON_COLOR',
+  buttonText: 'PLATFORM_MAIL_BUTTON_TEXT_COLOR',
+  ink: 'PLATFORM_MAIL_INK_COLOR',
+  hairline: 'PLATFORM_MAIL_HAIRLINE_COLOR',
+  logoUrl: 'PLATFORM_MAIL_LOGO_URL',
+})
+
+/** Une couleur `#rgb` ou `#rrggbb`, seule forme admise : la valeur entre telle quelle dans un attribut `style`. */
+const COLOR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i
+
+/**
+ * Une adresse de logo `https:` lisible, de 2048 caractères au plus ; sinon `null`.
+ * @param {unknown} value
+ * @returns {string | null}
+ */
+export function httpsLogo(value) {
+  if (typeof value !== 'string' || value.length > 2048) return null
+  try {
+    return new URL(value).protocol === 'https:' ? value : null
+  } catch {
+    return null
+  }
 }
+
+/**
+ * L'habillage des emails : le fond, la carte, le bouton, la note de fin, le filet d'une section et celui d'une
+ * citation, aux couleurs de l'hôte (`MAIL_STYLE_VARIABLES`), et le logo de la plateforme (`null` sans lui). Une couleur
+ * qui n'est pas `#rgb` ou `#rrggbb`, un logo qui n'est pas en `https:` ne comptent pas : la valeur neutre reste. Sans
+ * variable, l'habillage d'avant, au caractère près (`MAIL_STYLES`).
+ * @param {Readonly<Record<string, string | undefined>>} env
+ */
+export function mailStyles(env) {
+  const color = (/** @type {string} */ name, /** @type {string} */ fallback) => {
+    const value = env[name]?.trim()
+    return value && COLOR.test(value) ? value : fallback
+  }
+  const button = color(MAIL_STYLE_VARIABLES.button, '#18181b')
+  const buttonText = color(MAIL_STYLE_VARIABLES.buttonText, '#ffffff')
+  const ink = color(MAIL_STYLE_VARIABLES.ink, '#18181b')
+  // Un seul filet donné par l'hôte sert aux deux : la section et la citation, de deux gris voisins sans lui.
+  const hairline = color(MAIL_STYLE_VARIABLES.hairline, '')
+  return {
+    body: `margin:0;padding:24px 12px;background-color:#f4f4f5;color:${ink};font-family:Helvetica,Arial,sans-serif;font-size:16px;line-height:1.5`,
+    card: 'max-width:560px;margin:0 auto;padding:32px;background-color:#ffffff;border-radius:8px',
+    button: `display:inline-block;padding:12px 24px;background-color:${button};color:${buttonText};border-radius:6px;text-decoration:none;font-weight:bold`,
+    note: 'margin:0 0 16px;font-size:14px;color:#52525b',
+    section: `margin:0 0 24px;padding:20px 0 0;border-top:1px solid ${hairline || '#e4e4e7'}`,
+    quote: `margin:0 0 16px;padding:0 0 0 12px;border-left:3px solid ${hairline || '#d4d4d8'};color:#3f3f46`,
+    logoUrl: httpsLogo(env[MAIL_STYLE_VARIABLES.logoUrl]?.trim()),
+  }
+}
+
+/** L'habillage neutre, sans couleur de l'hôte. */
+export const MAIL_STYLES = mailStyles({})
