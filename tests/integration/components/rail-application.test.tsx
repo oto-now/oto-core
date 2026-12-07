@@ -309,6 +309,8 @@ describe("RailApplication menus (AC-a4)", () => {
     const tete = screen.getByRole("menu").querySelector(".oto-menu-head")
     expect(tete).toHaveTextContent("Claire Morel")
     expect(tete).toHaveTextContent("claire@demo.test")
+    // Sans plafond de 420px (`overlay.css`) : le menu du compte, avec l'entrée Abonnement, défilait d'environ 20px.
+    expect(screen.getByRole("menu")).toHaveClass("oto-menu-du-compte")
 
     const choisir = (nom: string) => {
       if (!screen.queryByRole("menu")) fireEvent.click(within(rail).getByRole("button", { name: "Compte : Claire Morel. Ouvrir le menu" }))

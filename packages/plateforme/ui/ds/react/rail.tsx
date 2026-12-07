@@ -134,6 +134,7 @@ export function RailAccount({ name, email, avatarSrc, items }: { name: string; e
     <DropdownMenu
       side="top"
       align="start"
+      className="oto-menu-du-compte"
       head={
         <>
           <Avatar name={name} src={avatarSrc} size="lg" self aria-hidden="true" />
