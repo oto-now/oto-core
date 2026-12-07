@@ -22,11 +22,9 @@ const HELPERS: Record<string, string> = {
 /** Suites de l'adaptateur Supabase, sautées en entier hors de Supabase : les lignes de `scripts/sauts-toleres.txt`. */
 const SUPABASE_ONLY: Record<string, string> = {
   "tests/integration/data-api-platform.test.ts": "the Data API of the project, closed to the platform schema",
-  "tests/integration/demo-seed.test.ts": "the Demo script in its Supabase mode, E2E account by the Auth admin API",
   "tests/integration/oauth-clients.test.ts": "the OAuth administration API of Supabase",
   "tests/integration/oauth-consent.test.ts": "the OAuth server of Supabase and the auth schema",
   "tests/integration/oauth-lectures.test.ts": "the OAuth server of Supabase and the auth schema",
-  "tests/integration/test-cleanup.test.ts": "the script lists and deletes Auth accounts",
 }
 
 /** Suites mixtes : seule leur partie Supabase se saute ; le job `supabase-local` les joue en entier. */
@@ -36,7 +34,9 @@ const MIXED: Record<string, string> = {
   "tests/integration/oauth-consent-page.test.tsx": "one describe drives the OAuth server of Supabase",
   "tests/integration/platform-staff-script.test.ts": "one describe runs the script in its Supabase mode",
   "tests/unit/server-oauth.test.ts": "one describe drives the OAuth server of Supabase",
-  "tests/integration/org-transfer.test.ts": "export and import read and match the emails of Auth accounts (the AC14 describe is portable)",
+  "tests/integration/org-transfer.test.ts": "one describe reads a real Auth account through the admin API; the rest is portable",
+  "tests/integration/demo-seed.test.ts": "the smoke test and the guard run the Demo script in its Supabase mode, E2E account by the Auth admin API (the replayed sections are portable)",
+  "tests/integration/test-cleanup.test.ts": "the smoke test runs the script, which lists and deletes Auth accounts (forgetting members without an account is portable)",
 }
 
 /**
