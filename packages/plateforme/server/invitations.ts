@@ -152,13 +152,26 @@ async function withdraw(db: PlatformDb, id: string): Promise<void> {
  * chargement du module : un hôte sans Supabase (dépendance paire facultative) charge le moteur sans lui
  * (`moteur-hors-next.md`).
  */
-async function magicLinkAuth() {
+async function magicLinkAuth(): Promise<MagicLinkAuth> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
   if (!url) throw new PlatformConfigError("NEXT_PUBLIC_SUPABASE_URL manquante dans l'environnement de l'hôte")
   if (!anonKey) throw new PlatformConfigError("NEXT_PUBLIC_SUPABASE_ANON_KEY manquante dans l'environnement de l'hôte")
+  // Absent, le module ne se résout pas à la vérification des types (TS2307) : un hôte sans Supabase vérifie le moteur
+  // sans lui, et `MagicLinkAuth` type la suite. Installé (l'hôte de référence), `pnpm type-check` confronte le vrai client
+  // à `MagicLinkAuth` ; `@ts-expect-error` y échouerait, faute d'erreur.
+  // eslint-disable-next-line @typescript-eslint/ban-ts-comment -- la directive ne sert que chez un hôte sans Supabase
+  // @ts-ignore
   const { createClient } = await import("@supabase/supabase-js")
   return createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } }).auth
+}
+
+/** Ce que le lien magique emploie du client Supabase Auth. */
+type MagicLinkAuth = {
+  signInWithOtp(credentials: {
+    email: string
+    options: { shouldCreateUser: boolean; emailRedirectTo: string; data: Record<string, string> }
+  }): Promise<{ error: { status?: number } | null }>
 }
 
 type CreatedRow = { id: string; email: string; role: string; team_id: string | null; expires_at: string | null }

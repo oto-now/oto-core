@@ -4,10 +4,10 @@
 // d'elle, 401 sans métadonnées et rien d'annoncé (AC2, N2) ; puis un serveur construit pour la
 // requête, sans état (ADR-009). Le journal à part part après la réponse.
 //
-// Repris du banc E03 (`mcp-test/src/auth-test/http.ts` l. 111-155) : `withMcpAuth`, `resourceMetadataPath`
-// suffixé, 401 sans motif au client ; (`src/app/api/proto/u/[user]/[transport]/route.ts` l. 49-59) :
-// handler par requête, `disableSse`, journal dans `after()` ; retiré : l'identité par segment d'URL.
-import { createMcpHandler, withMcpAuth } from "mcp-handler"
+// Repris du banc E03 (`mcp-test/src/auth-test/http.ts` l. 111-155) : jeton exigé (`withBearer`), métadonnées
+// suffixées, 401 sans motif au client ; (`src/app/api/proto/u/[user]/[transport]/route.ts` l. 49-59) :
+// serveur par requête, sans SSE, journal dans `after()` ; retiré : l'identité par segment d'URL.
+import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js"
 import { ensureZodMessages } from "../../schemas/zod-messages"
 import { adminJournalEntry, flushAdminJournal, requireStaff, type AdminJournalEntry } from "../../server/admin/context"
 import type { OrgCreationHook } from "../../server/admin/org-creation"
@@ -18,6 +18,7 @@ import { initializeSignatures } from "../../server/journal"
 import { MCP_ADMIN_RESOURCE_PATH } from "../../server/oauth"
 import { verifiedCaller, type VerifyToken } from "../auth"
 import { readRpcBody, rpcError } from "../handler"
+import { serveStateless, withBearer } from "../transport"
 import { buildAdminServerOptions, installAdmin, type AdminMcpDeps } from "./server"
 
 const RESOURCE_METADATA_PATH = `/.well-known/oauth-protected-resource${MCP_ADMIN_RESOURCE_PATH}`
@@ -68,7 +69,7 @@ function parses(body: string): boolean {
     JSON.parse(body)
     return true
   } catch {
-    // Illisible : la porte répond l'erreur JSON-RPC elle-même (mcp-handler ne répondrait jamais).
+    // Illisible : la porte répond l'erreur JSON-RPC elle-même, avant le transport.
     return false
   }
 }
@@ -80,13 +81,10 @@ function initializeEntries(deps: AdminMcpDeps, body: string): AdminJournalEntry[
 
 type RequestContext = { userAgent: string | null; defer: Defer; orgCreation: OrgCreationHook | undefined }
 
-async function serveAdmin(request: Request, context: RequestContext): Promise<Response> {
+async function serveAdmin(request: Request, auth: AuthInfo, context: RequestContext): Promise<Response> {
   const body = await readRpcBody(request)
   if (body instanceof Response) return body
   if (!parses(body)) return rpcError(400, -32700, "Parse error")
-  const auth = request.auth
-  // Impossible derrière `withMcpAuth` (`required`) : gardé pour que le type ne mente pas.
-  if (!auth) return rpcError(401, -32001, "Authentication required.")
 
   let deps: AdminMcpDeps
   try {
@@ -97,13 +95,7 @@ async function serveAdmin(request: Request, context: RequestContext): Promise<Re
     console.error("[platform] mcp-admin: platform team unavailable", error)
     return rpcError(503, -32603, SERVICE_UNAVAILABLE)
   }
-  // `streamableHttpEndpoint` explicite : `basePath` ferait servir `…/mcp` (mcp-handler 1.1.0).
-  const mcp = createMcpHandler((server) => installAdmin(server, deps), buildAdminServerOptions(), {
-    streamableHttpEndpoint: MCP_ADMIN_RESOURCE_PATH,
-    maxDuration: 60,
-    disableSse: true,
-  })
-  const response = await mcp(request)
+  const response = await serveStateless(request, auth, { options: buildAdminServerOptions(), install: (server) => installAdmin(server, deps) })
   // Refus du transport (406, 415, version de protocole) : rien n'a été servi, aucun `initialize`.
   if (response.status < 400) deps.journal.push(...initializeEntries(deps, body))
   // Les outils écrivent encore pendant le flux de la réponse : le journal part après elle.
@@ -128,9 +120,5 @@ export async function handleAdminMcp(
     defer: options.defer,
     orgCreation: options.orgCreation,
   }
-  const authenticated = withMcpAuth((authorized) => serveAdmin(authorized, context), options.verifyToken, {
-    required: true,
-    resourceMetadataPath: RESOURCE_METADATA_PATH,
-  })
-  return authenticated(request)
+  return withBearer(request, options.verifyToken, RESOURCE_METADATA_PATH, (authorized, auth) => serveAdmin(authorized, auth, context))
 }

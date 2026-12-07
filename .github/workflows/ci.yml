@@ -112,6 +112,29 @@ jobs:
       - name: Pack, install in a bare Node host, load the engine under tsx
         run: node scripts/ci/moteur-hors-next.mjs
 
+  # Les types du moteur chez un hôte npm nu (`scripts/ci/moteur-tsc-hote-nu.mjs`) : TypeScript 5.9, sans Next, React ni
+  # Supabase ; tsc vérifie les sources du paquet avec celles de l'hôte. npm, pas pnpm : son ERESOLVE et `npm ls` disent un
+  # peer exact qu'une dépendance du paquet ne trouve pas.
+  engine-typecheck:
+    name: Engine types in a bare npm host (TypeScript 5.9)
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      # `pnpm pack` construit le bundle du widget (`prepack`) ; la lib de connecteurs s'empaquette depuis son installation.
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Pack, install with npm in a bare host, tsc --noEmit on the engine faces
+        run: node scripts/ci/moteur-tsc-hote-nu.mjs
+
   # Le reçu de chaque commit poussé (`scripts/ci/recu.mjs`, #84) : son `Verified-tree:`, posé par `pnpm commit:export`
   # après un `pnpm verify` complet, égale son arbre de code ; ou son arbre de code est celui de son parent (documents
   # de méthode seuls). Sans installation : git et node suffisent. Le SHA de départ et d'arrivée passe par `env`.
