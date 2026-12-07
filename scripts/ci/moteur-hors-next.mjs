@@ -4,10 +4,12 @@
 // et `schemas` se chargent sous `tsx`, sans erreur ; la première transaction sans `PLATFORM_DATABASE_URL` lève
 // `PlatformConfigError` (l'adresse se lit au premier appel, pas au chargement) ; la ligne de commande répond. Sans ce
 // passage, un import de Next, de React, d'un `.css` ou de Supabase au chargement d'un module du moteur ne se verrait
-// que chez un tel hôte : le build du workspace et `packed-host-build` ont Next et React installés.
+// que chez un tel hôte : le build du workspace et `packed-host-build` ont Next et React installés. Puis la sonde HTTP
+// (`moteur-hors-next-http.mjs`, `docs/conception/portes-http-hors-next.md`) : `createPlatformHandler` sur `node:http`,
+// devant un émetteur OIDC local.
 // Usage : `node scripts/ci/moteur-hors-next.mjs` depuis la racine ; code de sortie 1 au premier écart.
 import { spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { tmpdir } from "node:os"
 import path from "node:path"
@@ -72,6 +74,9 @@ try {
   // esbuild, sous tsx, pose son binaire par un script d'installation.
   writeFileSync(path.join(host, "pnpm-workspace.yaml"), "allowBuilds:\n  esbuild: true\n")
   writeFileSync(path.join(host, "probe.mjs"), PROBE)
+  // La sonde HTTP et le pont `node:http` qu'elle monte, celui des tests et de l'exemple de la documentation.
+  copyFileSync(path.join(ROOT, "scripts/ci/moteur-hors-next-http.mjs"), path.join(host, "probe-http.mjs"))
+  copyFileSync(path.join(ROOT, "tests/helpers/pont-node.ts"), path.join(host, "pont-node.ts"))
   run("pnpm install", host)
 
   // Résolues depuis le paquet installé, comme ses modules les résoudraient : aucune ne doit l'être.
@@ -90,8 +95,9 @@ try {
   const env = { ...process.env }
   delete env.PLATFORM_DATABASE_URL
   run("node --import tsx probe.mjs", host, env)
+  run("node --import tsx probe-http.mjs", host, env)
   run("pnpm exec oto-platform --help", host)
-  console.log(`\nmoteur-hors-next: ${tarball} se charge chez un hôte Node sans Next, React ni Supabase.`)
+  console.log(`\nmoteur-hors-next: ${tarball} se charge chez un hôte Node sans Next, React ni Supabase, et sert ses portes HTTP.`)
 } catch (error) {
   console.error(`\nmoteur-hors-next: ${error.message}`)
   process.exitCode = 1

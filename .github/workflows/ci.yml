@@ -109,7 +109,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Pack, install in a bare Node host, load the engine under tsx
+      - name: Pack, install in a bare Node host, load the engine under tsx, serve its HTTP gates on node:http
         run: node scripts/ci/moteur-hors-next.mjs
 
   # Le reçu de chaque commit poussé (`scripts/ci/recu.mjs`, #84) : son `Verified-tree:`, posé par `pnpm commit:export`

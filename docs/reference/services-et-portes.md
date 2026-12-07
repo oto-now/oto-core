@@ -99,6 +99,9 @@ rejoue sur chaque lot, et les règles d'une valeur de tableau (`tables.ts` : `is
   jeton de session, texte brut, toute requête à `Origin` ou d'une autre méthode que `POST` refusée
   (`forbidden`, sans lire la base ni consommer le ticket) ; à côté, la route à session du
   formulaire, `POST uploads/<jeton>/form`, que monte la page `/upload/<token>` de l'hôte.
+- `api/platform-handler.ts` : `createPlatformHandler(options)`, toutes les portes (`/api/mcp`, `/api/mcp-admin`,
+  `/.well-known/oauth-protected-resource[/…]`, `/api/platform/*`, `/f/<id>`) derrière un gestionnaire
+  `(Request) => Promise<Response>`, pour un hôte sans Next ([portes HTTP hors de Next](../conception/portes-http-hors-next.md)).
 - `ui/` : écrans en Server Components, qui reçoivent leurs données et leurs rappels par props
   (`.method/conventions/portage-ecrans.md`) ; mutations par `api/`. Le rail (`RailApplication`) part de
   l'arbre servi par le layout, que Next ne rejoue pas à la navigation client, puis relit son arbre seul par
