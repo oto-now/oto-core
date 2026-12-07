@@ -55,12 +55,25 @@ function encodedWords(text: string): string {
   return words.map((word) => `=?UTF-8?B?${Buffer.from(word).toString("base64")}?=`).join(FOLD)
 }
 
+/**
+ * Le texte sans ses espaces de bout (U+0020), par deux indices : linéaire quelle que soit sa longueur, quand ` +$` sous
+ * `g` reprend sa recherche à chaque espace d'une suite qui ne finit pas le texte (`security-patterns.md` § Validation
+ * des inputs ; une adresse de l'agent n'a de borne que celle de sa description).
+ */
+function trimSpaces(text: string): string {
+  let start = 0
+  let end = text.length
+  while (start < end && text.charCodeAt(start) === 32) start += 1
+  while (end > start && text.charCodeAt(end - 1) === 32) end -= 1
+  return text.slice(start, end)
+}
+
 /** Le nom (`null` sans `<…>` final) et l'addr-spec d'une entrée, espaces de bout retirés. */
 export function splitAddress(item: string): { name: string | null; mailbox: string } {
-  const text = item.replace(/^ +| +$/g, "")
+  const text = trimSpaces(item)
   if (text.endsWith(">") && text.includes("<")) {
     const cut = text.lastIndexOf("<")
-    return { name: text.slice(0, cut).replace(/^ +| +$/g, ""), mailbox: text.slice(cut + 1, -1) }
+    return { name: trimSpaces(text.slice(0, cut)), mailbox: text.slice(cut + 1, -1) }
   }
   return { name: null, mailbox: text }
 }

@@ -68,14 +68,9 @@ async function attachedFiles(fn: ConnectorFunctionDefinition, ids: readonly stri
 
 /**
  * Le message d'une fonction qui en compose un (`request.message`), refusé ou composé avant tout envoi ; `null` pour une
- * autre. `draw` : le tirage des frontières, injecté par les tests.
+ * autre. Les frontières se tirent au hasard (`drawBoundary`, que les tests remplacent par module).
  */
-export async function messageFor(
-  fn: ConnectorFunctionDefinition,
-  files: TransitFiles | undefined,
-  args: Record<string, unknown>,
-  draw: () => string = drawBoundary,
-): Promise<SentMessage | null> {
+export async function messageFor(fn: ConnectorFunctionDefinition, files: TransitFiles | undefined, args: Record<string, unknown>): Promise<SentMessage | null> {
   const message = fn.request.message
   if (message === undefined) return null
   const given = givenValues(fn, args)
@@ -105,7 +100,7 @@ export async function messageFor(
     text: text("text"),
     html: text("html"),
   }
-  const composed = composeMessage(values, read, draw)
+  const composed = composeMessage(values, read, drawBoundary)
   const raw = Buffer.from(composed, "utf8").toString("base64url")
   return { raw, sent: [...new Set(read.filter((file) => !file.attached).map((file) => file.id))] }
 }

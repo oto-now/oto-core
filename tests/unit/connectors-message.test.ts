@@ -23,10 +23,11 @@ import { catalogFunctions, findFunction } from "../../packages/plateforme/server
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import type { ConnectorDefinition, ConnectorFunctionDefinition } from "../../packages/plateforme/server/connectors/definition"
 import type { Fetch } from "../../packages/plateforme/server/connectors/http"
-import { composeMessage } from "../../packages/plateforme/server/connectors/message-compose"
+import { composeMessage, splitAddress } from "../../packages/plateforme/server/connectors/message-compose"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import { isJsonObject } from "../../packages/plateforme/server/json"
 import { memoryTokens } from "../factories/described-connector"
+import { readingRatio } from "../helpers/temps-lineaire"
 
 const state = vi.hoisted(() => ({ boundaries: [] as string[], drawn: 0, consumed: [] as string[] }))
 
@@ -82,6 +83,7 @@ async function call(fn: ConnectorFunctionDefinition, input: Record<string, unkno
   const credential = { fields: { api_key: "key_test" }, settings: {}, tokens: memoryTokens() }
   // Le moteur ne lit du contexte que le compte, son secret et les fichiers de l'appelant (simulés) : le reste ne sert pas.
   const context = { db: {}, identity: {}, credential, account: { id: "account-1" } } as unknown as FunctionContext
+  // `run` prend les arguments que le contrôle a rendus, typés par le schéma déclaré, que ce fichier ne connaît pas.
   await declared.run(context, checked.data as never)
   return { refused: null }
 }
@@ -213,14 +215,16 @@ describe("the shared refused built messages (registerConnectors)", () => {
     )
   })
 
-  it("should refuse a message field the package does not compose, and a message argument placed elsewhere", () => {
+  it("should refuse a message field the package does not compose, a message argument placed elsewhere and a message without a field", () => {
     const [createDraft] = connector.functions
     const field = { replyTo: "to" }
     const replyTo: ConnectorFunctionDefinition = { ...createDraft, request: { ...createDraft.request, message: { at: "message.raw", to: "to", ...field } } }
     const twice: ConnectorFunctionDefinition = { ...createDraft, request: { ...createDraft.request, query: { subject: "subject" }, message: { at: "message.raw", subject: "subject" } } }
-    expect([refusedWith({ ...connector, functions: [replyTo] }), refusedWith({ ...connector, functions: [twice] })]).toEqual([
+    const bare: ConnectorFunctionDefinition = { ...createDraft, request: { ...createDraft.request, message: { at: "message.raw" } } }
+    expect([replyTo, twice, bare].map((fn) => refusedWith({ ...connector, functions: [fn] }))).toEqual([
       "message_cases.create_draft: request.message: unknown field replyTo: this package does not compose it, so the function is refused.",
       "message_cases.create_draft: message argument subject is placed elsewhere or encoded: its place is the message.",
+      "message_cases.create_draft: request.message names no field: give at least one argument of the message.",
     ])
   })
 })
@@ -240,5 +244,21 @@ describe("the boundaries of a built message", () => {
     const message = composeMessage({ text: "a", html: "b" }, [{ name: "a.txt", mime: "text/plain", bytes: new TextEncoder().encode("x") }], () => draws.shift() ?? "")
     expect(message).toContain('boundary="inner-2"')
     expect(draws).toEqual([])
+  })
+})
+
+describe("the reading of an address the agent gives", () => {
+  // Une suite d'espaces qui ne finit pas l'adresse : ` +$` sous `g` y reprenait sa recherche à chaque espace.
+  const hostile = (chars: number) => `a${" ".repeat(Math.max(chars - 2, 0))}b`
+  const whole = 200_000
+
+  it("should split an address in linear time, whatever its blanks", () => {
+    expect(readingRatio(splitAddress, hostile(whole / 4), hostile(whole)).linear).toBe(true)
+    expect(splitAddress("  Ada Lovelace   <ada@example.test>  ")).toEqual({ name: "Ada Lovelace", mailbox: "ada@example.test" })
+  })
+
+  it("should compose a message in linear time, whatever the blanks of an address", () => {
+    const compose = (text: string) => composeMessage({ to: [`${text} <someone@example.test>`], text: "Hello" }, [], () => "b-1")
+    expect(readingRatio(compose, hostile(whole / 4), hostile(whole)).linear).toBe(true)
   })
 })

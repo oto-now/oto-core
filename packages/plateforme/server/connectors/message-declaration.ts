@@ -10,7 +10,7 @@ import type { ConnectorBuiltMessage, ConnectorFunctionDefinition } from "./defin
 import { DOTTED_PATH } from "./probe-declaration"
 
 /** Les champs d'un message qui nomment un argument, dans l'ordre de la description. */
-export const MESSAGE_FIELDS = ["to", "cc", "bcc", "subject", "inReplyTo", "references", "text", "html", "attachments"] as const
+const MESSAGE_FIELDS = ["to", "cc", "bcc", "subject", "inReplyTo", "references", "text", "html", "attachments"] as const
 export type MessageField = (typeof MESSAGE_FIELDS)[number]
 /** Les champs qui prennent une liste d'adresses. */
 export const ADDRESS_FIELDS: readonly MessageField[] = ["to", "cc", "bcc"]
@@ -42,7 +42,7 @@ function typed(field: MessageField, property: unknown): boolean {
   return listed && (field !== "attachments" || Number.isInteger(property.maxItems))
 }
 
-/** La forme du message : un objet aux seuls champs connus, `at` un chemin pointé, chaque champ un nom d'argument. */
+/** La forme du message : un objet aux seuls champs connus, `at` un chemin pointé, chaque champ un nom d'argument, un au moins. */
 function shapeProblem(fn: ConnectorFunctionDefinition, message: unknown): string | null {
   const known = ["at", "maxBytes", ...MESSAGE_FIELDS]
   const where = `${fn.name}: request.message`
@@ -52,6 +52,8 @@ function shapeProblem(fn: ConnectorFunctionDefinition, message: unknown): string
   if (typeof message.at !== "string" || !DOTTED_PATH.test(message.at)) return `${where}.at must be a dotted path of the body.`
   const field = MESSAGE_FIELDS.find((name) => message[name] !== undefined && typeof message[name] !== "string")
   if (field !== undefined) return `${where}.${field} must name an argument.`
+  // Le schéma de la description l'exige aussi (`minProperties`), sans code de la règle 31 : un message sans champ.
+  if (!MESSAGE_FIELDS.some((name) => message[name] !== undefined)) return `${where} names no field: give at least one argument of the message.`
   if (message.maxBytes !== undefined && !Number.isInteger(message.maxBytes)) return `${where}.maxBytes must be an integer.`
   return null
 }
@@ -91,7 +93,7 @@ export function messageProblem(fn: ConnectorFunctionDefinition): string | null {
   if (message === undefined) return null
   const shape = shapeProblem(fn, message) ?? ruleProblem(fn, message)
   if (shape) return shape
-  if (message.attachments !== undefined && message.maxBytes === undefined) return `${fn.name}: request.message.maxBytes is given with attachments.`
+  if (message.attachments !== undefined && message.maxBytes === undefined) return `${fn.name}: request.message.maxBytes must be given with attachments.`
   const spec = fn.request
   const elsewhere = [...spec.pathParams, ...Object.values(spec.query), ...bodyArguments(spec), ...Object.values(spec.headers), ...Object.values(spec.files ?? {})]
   const twice = messageArguments(message).find(([, argument]) => elsewhere.includes(argument) || spec.encode?.[argument] !== undefined)
