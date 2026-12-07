@@ -49,12 +49,30 @@ export type HistorySummary = {
   section: { title: string; change: "added" | "deleted" } | null
 }
 
+/**
+ * Les types d'un bloc sans texte lisible, que la place d'un retour nomme à la place d'un extrait : un code et un schéma
+ * toujours (leur source ne se lit pas), un paragraphe et un encadré vides, les blocs sans texte.
+ */
+export type HistoryPlaceKind = "image" | "divider" | "call" | "reference" | "embed" | "simple_table" | "file" | "paragraph" | "code" | "mermaid" | "callout"
+
+/**
+ * Où un retour à une version remet un bloc supprimé depuis : après un bloc de la page (le début de son texte lisible,
+ * sinon son type), en tête de la page, ou en fin de page. Propre à chaque version : le bloc qui le précédait n'est pas
+ * le même dans toutes.
+ */
+export type HistoryBlockPlace = { at: "after"; excerpt: string } | { at: "after"; kind: HistoryPlaceKind } | { at: "start" } | { at: "end" }
+
 export type HistoryEntry = {
   revision: number
   at: string
   /** `null` : l'auteur n'est plus membre, ou son compte a été supprimé (« Ancien membre »). */
   author: { name: string } | null
   summary: HistorySummary
+  /**
+   * Portée « Ce bloc », bloc supprimé depuis, version qui l'a : où un retour à cette version le remet ; absent sinon, et
+   * après un bloc qui n'a ni texte lisible ni type nommé (une liste aux éléments vides).
+   */
+  block_place?: HistoryBlockPlace
 }
 
 export type NodeHistoryView = {

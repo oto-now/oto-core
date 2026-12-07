@@ -9,7 +9,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { HistoryEntry, HistorySummary, NodeHistoryDiffView, NodeHistoryView } from "../../../packages/plateforme/schemas/node-history"
 import { ContexteDeRafraichissement } from "../../../packages/plateforme/ui/hote/rafraichir"
 import { FournisseurDHistorique, useHistorique } from "../../../packages/plateforme/ui/noeud/historique-du-noeud"
-import { resumeDeLaVersion } from "../../../packages/plateforme/ui/noeud/historique/libelles"
+import { placeDuBlocRemis, resumeDeLaVersion } from "../../../packages/plateforme/ui/noeud/historique/libelles"
 import { ModaleDHistorique } from "../../../packages/plateforme/ui/noeud/historique/modale-d-historique"
 import { simulerLesDialogues } from "../../helpers/dialogue"
 
@@ -204,14 +204,18 @@ describe("ModaleDHistorique", () => {
     expect(JSON.parse(String(envoi?.body))).toEqual({ path: CHEMIN, revision: 2, base_revision: 5, block: "b1" })
   })
 
-  it("should say before and after the restore that a block deleted since is put back in the page, then offer no second restore of it", async () => {
+  it("should say before and after the restore that a block deleted since is put back in the page, and where, then offer no second restore of it", async () => {
     // La liste relue après le retour : la révision 6, sans le bloc sous son ancien identifiant, qui reste retiré.
-    servir(vue({ revision: 5, block_deleted: true }))
+    const retire = (propres: Partial<NodeHistoryView>) => {
+      const { entries } = vue()
+      return vue({ block_deleted: true, entries: entries.map((une) => (une.revision === 2 ? { ...une, block_place: { at: "after", excerpt: "Pas possible ou bloqué" } } : une)), ...propres })
+    }
+    servir(retire({ revision: 5 }))
     rendre({ block: "b1" })
     fireEvent.click(await versionDeLAssistant())
     fireEvent.click(await volet().findByRole("button", { name: "Revenir à cette version" }))
-    expect(screen.getByText(/ne change pas\. Ce bloc, supprimé depuis, est remis dans la page\.$/)).toBeTruthy()
-    servir(vue({ revision: 6, block_deleted: true }), json(200, { data: { path: CHEMIN, revision: 6, restored: 2 } }))
+    expect(screen.getByText(/ne change pas\. Ce bloc, supprimé depuis, revient après «\sPas possible ou bloqué\s»\.$/)).toBeTruthy()
+    servir(retire({ revision: 6 }), json(200, { data: { path: CHEMIN, revision: 6, restored: 2 } }))
     fireEvent.click(screen.getByRole("button", { name: "Revenir" }))
     expect(await screen.findByText(/^Ce bloc est remis dans la page, revenu au 12 nov\..* ; son historique repart de cette version\.$/)).toBeTruthy()
     // Le succès a retiré le bouton qui a lancé le geste : le focus est sur le titre du volet, pas sur `<body>`.
@@ -225,6 +229,52 @@ describe("ModaleDHistorique", () => {
     expect(screen.queryByRole("button", { name: "Revenir à cette version" })).toBeNull()
     expect(volet().getByText("Ce bloc a été remis dans la page : son ancien historique ne permet plus d'y revenir.")).toBeTruthy()
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1)
+  })
+
+  it("should say each refusal of a block's restore by its own cause: already back in the page, a draft open, any other conflict", async () => {
+    const refus = async (erreur: { code: string; details?: { reason: string } }) => {
+      servir(vue({ revision: 5, block_deleted: true }), json(409, { error: { message: "refused", ...erreur } }))
+      const { unmount } = rendre({ block: "b1" })
+      fireEvent.click(await versionDeLAssistant())
+      fireEvent.click(await volet().findByRole("button", { name: "Revenir à cette version" }))
+      fireEvent.click(screen.getByRole("button", { name: "Revenir" }))
+      const texte = (await screen.findByRole("alert")).textContent
+      unmount()
+      return texte
+    }
+    expect({
+      dejaLa: await refus({ code: "conflict", details: { reason: "already_in_page" } }),
+      brouillon: await refus({ code: "conflict", details: { reason: "draft_open" } }),
+      autre: await refus({ code: "conflict" }),
+    }).toEqual({
+      dejaLa: "Ce bloc est déjà dans la page.",
+      brouillon: "Ce contenu a des modifications non publiées : publiez-les ou abandonnez-les, puis revenez à la version.",
+      autre: "L'action entre en conflit avec l'état actuel. Rechargez la page.",
+    })
+  })
+
+  it("should say where a block deleted since comes back: after the block before it, first, or last", () => {
+    // L'extrait tient à ses guillemets par des espaces insécables.
+    const insecable = String.fromCharCode(160)
+    expect({
+      apres: placeDuBlocRemis({ at: "after", excerpt: "Pas possible ou bloqué" }),
+      enTete: placeDuBlocRemis({ at: "start" }),
+      enFin: placeDuBlocRemis({ at: "end" }),
+      apresUneImage: placeDuBlocRemis({ at: "after", kind: "image" }),
+      apresUnParagrapheVide: placeDuBlocRemis({ at: "after", kind: "paragraph" }),
+      apresLeCode: placeDuBlocRemis({ at: "after", kind: "code" }),
+      apresLeSchema: placeDuBlocRemis({ at: "after", kind: "mermaid" }),
+      apresLEncadre: placeDuBlocRemis({ at: "after", kind: "callout" }),
+    }).toEqual({
+      apresLeCode: "Ce bloc, supprimé depuis, revient après le code.",
+      apresLeSchema: "Ce bloc, supprimé depuis, revient après le schéma.",
+      apresLEncadre: "Ce bloc, supprimé depuis, revient après l'encadré.",
+      apresUneImage: "Ce bloc, supprimé depuis, revient après l'image.",
+      apresUnParagrapheVide: "Ce bloc, supprimé depuis, revient après un paragraphe vide.",
+      apres: `Ce bloc, supprimé depuis, revient après «${insecable}Pas possible ou bloqué${insecable}».`,
+      enTete: "Ce bloc, supprimé depuis, revient en tête de la page.",
+      enFin: "Ce bloc, supprimé depuis, revient en fin de page.",
+    })
   })
 
   it("should read a block's text in the diff: an internal link by its label, underlined, one without a label as written, a heading without its markers, the rest as written", async () => {
