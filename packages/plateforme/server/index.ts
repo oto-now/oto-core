@@ -57,7 +57,7 @@ export {
 export type { Identity, IdentityOrg, IdentityTeam, MemberProfile, TrustedOriginOptions } from "./identity"
 export { acceptInvitations, invitationOptions, inviteMember, listInvitations, revokeInvitation } from "./invitations"
 export type { InvitationOptions } from "./invitations"
-export { brandSettings, readBrand, updateBrand } from "./brand"
+export { brandSettings, defaultTheme, readBrand, updateBrand } from "./brand"
 export type { Brand, BrandSettings } from "./brand"
 export { listPrompts } from "./prompts"
 export type { ProcedurePrompt } from "./prompts"

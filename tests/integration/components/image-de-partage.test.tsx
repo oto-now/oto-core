@@ -103,7 +103,7 @@ describe("ImageDePartage (AC-1)", () => {
 })
 
 describe("colours of the share image (AC-2)", () => {
-  it("should hold --primary, --primary-on and --base of each of the eight themes of oto.css", () => {
+  it("should hold --primary, --primary-on and --base of each of the nine themes of oto.css", () => {
     const css = fs.readFileSync(path.resolve(__dirname, "../../../packages/plateforme/ui/styles/oto.css"), "utf8")
     const jeton = (bloc: string, nom: string) => new RegExp(`--${nom}:\\s*(#[0-9a-f]{6})`).exec(bloc)?.[1]
     const lues = Object.fromEntries(

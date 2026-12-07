@@ -1,13 +1,14 @@
-// Marque d'une organisation (E09-S01, H110) : un des huit thèmes du jeu Oto, un logo par adresse
+// Marque d'une organisation (E09-S01, H110) : un des neuf thèmes du jeu Oto, un logo par adresse
 // `https://`, un nom affiché. Un schéma pour le formulaire (ui/), l'API (api/) et les services
 // (server/) : `server/` n'importe pas `ui/`, la liste des thèmes vit donc ici et nulle part ailleurs.
 //
 // Repris d'oto-frontend (`OTO_THEMES` de `design-system/components/react/product.jsx`) : les huit
-// thèmes nommés et leur famille. Retiré : « DA Oto » dans la famille de Manuscrit.
+// thèmes nommés et leur famille. Retiré : « DA Oto » dans la famille de Manuscrit. Ajouté : Prune, la teinte
+// de la charte d'oto.now, offerte à tout hôte.
 import * as z from "zod/v4"
 
-/** Les huit thèmes : les clés des blocs `.oto[data-oto-theme="…"]` de `ui/styles/oto.css`. */
-export const OTO_THEMES = ["manuscrit", "ardoise", "grenat", "brique", "foret", "lagune", "cobalt", "violet"] as const
+/** Les neuf thèmes : les clés des blocs `.oto[data-oto-theme="…"]` de `ui/styles/oto.css`. */
+export const OTO_THEMES = ["manuscrit", "ardoise", "grenat", "brique", "foret", "lagune", "cobalt", "violet", "prune"] as const
 
 export const themeSchema = z.enum(OTO_THEMES)
 
@@ -23,6 +24,7 @@ export const THEME_LABELS = {
   lagune: ["Lagune", "cyan"],
   cobalt: ["Cobalt", "bleu"],
   violet: ["Violet", "violet"],
+  prune: ["Prune", "prune"],
 } as const satisfies Record<Theme, readonly [string, string]>
 
 /**

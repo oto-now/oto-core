@@ -109,8 +109,8 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
       expect(Object.keys(profile as object).sort()).toEqual(["handle", "tone"])
     })
 
-    // Parité de la liste SQL (`v_themes`) et de `OTO_THEMES` (Zod) : chacun des huit thèmes s'écrit.
-    it("should write each of the eight themes", async (ctx) => {
+    // Parité de la liste SQL (`v_themes`) et de `OTO_THEMES` (Zod) : chacun des neuf thèmes s'écrit.
+    it("should write each of the nine themes", async (ctx) => {
       await skipIfPending(ctx)
       const written: Record<string, unknown> = {}
       for (const theme of OTO_THEMES) {

@@ -35,6 +35,7 @@ export const COULEURS_DE_L_IMAGE: Record<Theme, { primary: string; primaryOn: st
   lagune: { primary: "#0f6f78", primaryOn: "#ffffff", base: "#fafcfc" },
   cobalt: { primary: "#1a5fbf", primaryOn: "#ffffff", base: "#fbfbfc" },
   violet: { primary: "#6a45c4", primaryOn: "#ffffff", base: "#fbfafd" },
+  prune: { primary: "#3a1430", primaryOn: "#ffffff", base: "#fcfafb" },
 }
 
 /** L'encre du contrat `.oto` (`#0d0c0a`), que `--ink` et `--mute` mélangent au fond. */
