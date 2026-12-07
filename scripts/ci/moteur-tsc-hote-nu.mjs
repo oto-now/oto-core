@@ -71,8 +71,10 @@ try {
   }
   writeFileSync(path.join(host, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`)
   writeFileSync(path.join(host, "tsconfig.json"), `${JSON.stringify(TSCONFIG, null, 2)}\n`)
+  // Chaque face entière, et nommément le gestionnaire HTTP unique de l'hôte sans Next (`createPlatformHandler`, face `api`).
   const imports = ENGINE_FACES.map((face, i) => `import * as face${i} from "${PACKAGE}/${face}"`)
-  writeFileSync(path.join(host, "engine.ts"), `${imports.join("\n")}\nexport const faces = [${ENGINE_FACES.map((_, i) => `face${i}`).join(", ")}]\n`)
+  imports.push(`import { createPlatformHandler } from "${PACKAGE}/api"`)
+  writeFileSync(path.join(host, "engine.ts"), `${imports.join("\n")}\nexport const faces = [${ENGINE_FACES.map((_, i) => `face${i}`).join(", ")}, createPlatformHandler]\n`)
 
   run("npm install --no-audit --no-fund", host)
   const present = ABSENT.filter((name) => existsSync(path.join(host, "node_modules", name)))

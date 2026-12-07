@@ -60,7 +60,9 @@ Pour une application Next 15 (App Router) sur Supabase.
    suffisent ; les faces `server`, `mcp`, `api` et `schemas` se chargent sous `tsx`
    (`node --import tsx server.ts`) ou par un bundler qui transpile le paquet sous `node_modules`
    (Node seul refuse d'y retirer les types). `PLATFORM_DATABASE_URL` se lit à la première transaction ;
-   les migrations s'appliquent par `oto-platform migrations apply` (section « Migrations »).
+   les migrations s'appliquent par `oto-platform migrations apply` (section « Migrations ») ; les portes HTTP
+   (MCP, MCP admin, découverte OAuth, API, fichiers) se montent toutes par `createPlatformHandler` de la face
+   `api`, un gestionnaire `(Request) => Promise<Response>` (`docs/exploitation/installer-un-hote.md`, exemple Fastify).
 
 2. pnpm 12 refuse d'installer une version publiée trop récemment (`minimumReleaseAge`). Pour
    recevoir chaque version dès sa publication, exclure le paquet de ce délai dans le

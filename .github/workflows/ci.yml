@@ -109,7 +109,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Pack, install in a bare Node host, load the engine under tsx
+      - name: Pack, install in a bare Node host, load the engine under tsx, serve its HTTP gates on node:http
         run: node scripts/ci/moteur-hors-next.mjs
 
   # Les types du moteur chez un hôte npm nu (`scripts/ci/moteur-tsc-hote-nu.mjs`) : TypeScript 5.9, sans Next, React ni
