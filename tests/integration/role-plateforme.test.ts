@@ -197,7 +197,7 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
   describe("reading functions (AC19)", () => {
     // L'historique du projet change à la ligne de base (E01-S09, AC16 : la procédure de JB) : la
     // forme de chaque migration appliquée, pas une version. L'historique est la table de la CLI de
-    // Supabase (`supabase_migrations.schema_migrations`), que le job `bare-postgres` pose aussi (`supabase
+    // Supabase (`supabase_migrations.schema_migrations`), que seul le job `supabase-local` pose (`supabase
     // db push`) ; sur une base migrée sans elle, le cas se saute en le disant.
     it("should serve the applied migrations to the staff only", async (ctx) => {
       const [{ history }] = await fx.admin<{ history: boolean }[]>`

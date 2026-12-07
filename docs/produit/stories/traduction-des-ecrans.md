@@ -42,7 +42,9 @@ AC-38 et AC-39.
   golden queries relues.
 - [ ] **AC-38** Tous les écrans du paquet (`ui/`) et les pages de l'hôte (titres, métadonnées, connexion)
   s'affichent en anglais pour une personne dont la langue effective est l'anglais : aucun texte français (test :
-  chaque catalogue anglais a toutes les clés du français, vérifié par `tsc` ; campagne Playwright en anglais) ;
+  chaque catalogue anglais a toutes les clés du français, vérifié par `tsc` ; hypothèse, consigne du pilote du
+  05/12/2026 faute de spec Playwright : un test d'intégration des écrans rendus en anglais, et les captures
+  `pnpm ui:shots` en anglais) ;
   `<html lang>` suit ; dates et nombres par `Intl` dans cette langue ; les refus de l'API passent par la table
   des messages de la langue.
 - [ ] **AC-39** Changer sa langue dans Profil change l'interface à la relecture de la page, sans reconnexion.
@@ -68,6 +70,6 @@ Fichiers (liste arrêtée par le pilote au lancement : g part seul, après f) :
   `src/app/(dashboard)/layout.tsx`, les `page.tsx` de l'hôte (métadonnées), et les composants de `ui/` hors `ds/`
   qui portent un texte en dur : 61 fichiers sur la base (`git ls-files 'packages/plateforme/ui/**/*.tsx' | grep -v /ds/ | xargs rg -l '>[^<{}]*[a-zà-ü]{3,}[^<{}]*<|"[A-ZÀ-Ü][a-zà-ü]+ [a-zà-ü]'`), plus les
   textes du design system (`ds/react/*.tsx` : 5 fichiers, libellés d'accessibilité)
-- Tests : `tests/unit/e05s11-catalogues.test.ts` (clés et gabarits identiques), `tests/integration/components/e05s11-langue.test.tsx`,
-  `tests/e2e/e05s11-anglais.spec.ts` (créés) ; les tests existants restent en français (langue par défaut).
+- Tests : `tests/unit/e05s11-catalogues.test.ts` (clés et gabarits identiques), `tests/integration/components/e05s11-langue.test.tsx`
+  (créés), captures `pnpm ui:shots` en anglais ; les tests existants restent en français (langue par défaut).
 

@@ -120,9 +120,9 @@ méthode`) : il produit ce rayon dans son rapport et **remonte** l'item 4 sans l
 ### 3. Implémenter
 
 Ordre quand plusieurs couches sont touchées : migration DB → schemas Zod → Server Actions +
-tests unit → composants + tests unit → page + tests d'intégration → E2E si demandé.
+tests unit → composants + tests unit → page + tests d'intégration → captures `pnpm ui:shots` d'un écran.
 
-Placement des tests (`testing-strategy.md`) : `tests/unit/` · `tests/integration/` · `tests/e2e/`.
+Placement des tests (`testing-strategy.md`) : `tests/unit/` · `tests/integration/` ; aucune spec de bout en bout.
 
 **Edits chirurgicaux** : chaque ligne changée trace à la demande. Pas de cleanup adjacent, pas de
 reformatage opportuniste. Dead code repéré → le mentionner, pas le supprimer. Un refacto repéré

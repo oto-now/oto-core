@@ -91,7 +91,7 @@ Un hôte n'est pas toujours un projet Supabase : un client a déjà son fourniss
 - Une lecture en panne ne se provoque pas sur la base partagée : les tests de `context` font rejeter les exports des modules de blocs (`vi.mock`) ; chaque module prouve son propre rejet (HN-E01S10-t1c2-4). Ce que la base ne produit pas à la demande (`57014` de `node_owner`, `22023` d'`update_my_profile`) reste injecté par le test (HN-E01S10-t1e1-3).
 - Dans les tests de `find` et du routage, l'espion (`watchDb`, option `rpc`) rend sans requête les lignes de `search_content` et `route_candidates`, dont le classement a ses propres tests (HN-E01S10-t1e2b2-1). `draftReads` (`tests/helpers/sql.ts`) relève les lectures de `node_drafts` et des blocs `draft` d'une instruction SQL ; un filtre `state` porté par un fragment n'est pas vu (HN-E01S10-t1b-9).
 - La garde « encore ouverte » de l'écriture de `revokeInvitation` n'a pas de preuve propre : la policy `invitations_update_revoke` porte le même invariant ; la décision et la branche du conflit sont prouvées (HN-E01S10-e1b3-9).
-- La spec E2E du tableau calcule ses nombres attendus sur l'en-tête et les blocs `row` lus, juste avant chaque vérification, par la connexion d'administration ; aucun n'est écrit en dur (HN-E01S10-f2e2e-3). Le reste de la stratégie : [tests et données de démo](tests-et-donnees-de-demo.md).
+- La stratégie de test : [tests et données de démo](tests-et-donnees-de-demo.md).
 
 ## Décisions et alternatives écartées
 

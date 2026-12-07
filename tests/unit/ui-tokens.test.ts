@@ -332,5 +332,5 @@ describe("authentication screens under the page's CoquilleOto (E05-S07, AC11)", 
 
 // La section « écrans d'authentification » d'oto.css (E05-S07, AC3, AC11) n'est plus lue règle par
 // règle (M11b : on ne teste pas le CSS) : ses jetons sont gardés ci-dessus, l'animation unique et
-// coupée sous « réduire les animations » et le contraste du panneau d'encre sont mesurés dans le
-// navigateur (`tests/e2e/ecrans-d-authentification.spec.ts`, AC3 et AC12).
+// coupée sous « réduire les animations » et le contraste du panneau d'encre se jugent dans le
+// navigateur, aucun test ne les mesure : captures `pnpm ui:shots` en revue (AC3 et AC12).

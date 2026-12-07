@@ -25,19 +25,31 @@ function variables(root, env) {
   return Object.assign({}, ...fichiers.map((chemin) => parseEnv(readFileSync(chemin, 'utf8'))), env)
 }
 
+/** La valeur de `PLATFORM_TEST_DB` qui sort du mode local : les connexions données servent telles quelles. */
+export const BASE_FOURNIE = 'external'
+
+/**
+ * Le mode local, défaut des tests (`vitest.config.ts`) et de la base d'un `pnpm verify` : la base du checkout dans le
+ * Postgres du poste. Seul `PLATFORM_TEST_DB=external`, posé dans l'environnement du processus (jobs de CI, tests du
+ * passage), en sort ; `local`, ou toute autre valeur, y reste. Lu hors de `.env.local` : un fichier oublié ne fait
+ * jamais viser aux suites une autre base que celle du poste.
+ * @param {string | undefined} valeur
+ */
+export const modeLocal = (valeur) => valeur !== BASE_FOURNIE
+
 /** Un hôte du poste : `localhost`, `127.0.0.1` ou `[::1]`. */
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]'])
 
 /**
- * Le serveur où construire la base : le Postgres du poste en mode local (`PLATFORM_TEST_DB=local`), sinon celui de
- * `PLATFORM_ADMIN_DATABASE_URL` s'il est sur le poste (conteneur jetable, job `bare-postgres`). `null` sans l'un ni
- * l'autre, et pour un serveur distant (le projet Supabase) : aucune base ne s'y crée, le reçu n'en atteste aucune.
+ * Le serveur où construire la base : le Postgres du poste en mode local (le défaut), sinon, sous
+ * `PLATFORM_TEST_DB=external`, celui de `PLATFORM_ADMIN_DATABASE_URL` s'il est sur le poste (conteneur jetable).
+ * `null` sans lui, et pour un serveur distant : aucune base ne s'y crée, le reçu n'en atteste aucune.
  * @param {string} root
  * @param {Record<string, string | undefined>} [env]
  */
 export async function serveurDeTest(root, env = process.env) {
   const vars = variables(root, env)
-  if (vars.PLATFORM_TEST_DB === 'local') return (await outils()).localUrls(root, 'postgres')
+  if (modeLocal(env.PLATFORM_TEST_DB)) return (await outils()).localUrls(root, 'postgres')
   if (!vars.PLATFORM_ADMIN_DATABASE_URL || !LOOPBACK.has(new URL(vars.PLATFORM_ADMIN_DATABASE_URL).hostname)) return null
   return { admin: vars.PLATFORM_ADMIN_DATABASE_URL, app: vars.PLATFORM_DATABASE_URL || null }
 }
@@ -102,13 +114,13 @@ export async function supprimerLaBase(serveur, nom) {
 }
 
 /**
- * Les variables du check `test` sur la base du passage : les deux connexions y pointent, le mode local et les
- * variables de Supabase sont neutralisés (vides, donc prioritaires sur `.env.local`), comme `vitest.config.ts` le
- * fait en mode local : les suites de l'adaptateur Supabase se sautent.
+ * Les variables du check `test` sur la base du passage : les deux connexions y pointent, le mode local est quitté
+ * (`external`) et les variables de Supabase sont neutralisées (vides, donc prioritaires sur `.env.local`), comme
+ * `vitest.config.ts` le fait en mode local : les suites de l'adaptateur Supabase se sautent.
  */
 export function variablesDesTests(base) {
   return {
-    PLATFORM_TEST_DB: '',
+    PLATFORM_TEST_DB: BASE_FOURNIE,
     PLATFORM_DATABASE_URL: base.app,
     PLATFORM_ADMIN_DATABASE_URL: base.admin,
     NEXT_PUBLIC_SUPABASE_URL: '',

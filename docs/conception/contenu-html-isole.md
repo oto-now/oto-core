@@ -41,7 +41,6 @@ JB veut déposer une page HTML (un rapport, une petite application générés pa
 
 - **Fermés** (F1 à F16 de la story E10-S02, AC-c6) : requêtes d'un script (`fetch`, XHR, WebSocket, EventSource, `sendBeacon`), cookies, stockage, document parent, ressources extérieures (images, CSS, polices), envoi de formulaire, cadres imbriqués, workers `blob:`, navigation de l'onglet, téléchargement, `<base>`, ouverture hors iframe, fenêtres ouvertes (le `sandbox` s'y hérite), messages à l'écran, envoi vers la route de dépôt.
 - **Ouverts, acceptés** (O1 à O7) : navigation de l'iframe elle-même (`location`, `meta refresh`), que l'écran voit par un second chargement et remplace par « Ce contenu a tenté de quitter la page », la requête déjà partie ; navigation vers une adresse qui répond 204, invisible ; fenêtre ouverte sur un clic (`allow-popups`, pour les liens d'un rapport) ; résolution DNS par `dns-prefetch` et `preconnect` ; WebRTC (serveurs STUN) ; les trois CDN admis, qui reçoivent l'IP du lecteur ; O7 : vu par un lien public, le script lit le jeton du lien dans `location` et peut l'envoyer en naviguant (O1) ; ce jeton ne donne que ce que le lien sert déjà, et seul un rédacteur de la page peut y joindre un tel script, sous la bannière (HN-E10S02-86).
-- La spec e2e d'AC-c6 (`e10s02-voir`) dépose ses fichiers par les routes du paquet et se saute quand le serveur n'a pas de stockage (`GET files` → `enabled: false`) (HN-E10S02-66).
 
 ### Partage public (ADR-017 § 4 et § 5)
 
@@ -75,7 +74,7 @@ JB veut déposer une page HTML (un rapport, une petite application générés pa
 
 ## Écart avec le code
 
-- M88 : la spec d'isolation du HTML (`tests/e2e/e10s02-voir.spec.ts`, F1 à F16, O1 à O7) ne tourne pas en CI, faute de stockage.
+- M88 : l'isolation du HTML dans le navigateur (F1 à F16, O1 à O7 : en-têtes reçus, « Voir », lien public) n'est prouvée par aucun test automatique depuis le retrait des specs Playwright ; elle se contrôle à la main sur un hôte qui a un stockage.
 - M103 : à 375 px, l'en-tête de la visionneuse (« Télécharger » + « Ouvrir la page … ») ne passe pas à la ligne et fait défiler la zone de contenu en largeur.
 
 ## Questions ouvertes
