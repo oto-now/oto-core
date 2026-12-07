@@ -3,7 +3,8 @@
 Le SQL de ce dossier ne touche que le schéma `platform` et ne fait qu'ajouter (ADR-006).
 
 L'application hôte copie ces fichiers dans `supabase/migrations/` et les applique par son
-propre workflow (`supabase db push`, sur Supabase comme sur un Postgres sans Supabase).
+propre workflow (`supabase db push`, sur Supabase comme sur un Postgres sans Supabase), ou les
+applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le même historique.
 
 ## Fichiers
 

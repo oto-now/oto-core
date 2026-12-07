@@ -21,6 +21,7 @@ type Manifest = {
   exports: Record<string, string>
   dependencies: Record<string, string>
   peerDependencies: Record<string, string>
+  peerDependenciesMeta: Record<string, { optional?: boolean }>
 }
 
 // Relu à chaque test plutôt qu'importé : le manifeste est la chose testée, pas une dépendance.
@@ -83,6 +84,11 @@ describe("package manifest (AC1)", () => {
     // git, faute d'être publiée sur npm : pnpm refuse une dépendance git dans les sous-dépendances, et une version venue de
     // git ne satisfait aucun intervalle semver.
     expect(pkg.peerDependencies["@otomata_tech/connectors"]).toBe("*")
+    // Un hôte sans écrans (serveur Node, `moteur-hors-next.md`) n'installe ni Next, ni React, ni les bibliothèques des
+    // écrans, ni Supabase (lien magique seul, chargé au premier envoi) : facultatives. Le moteur, lui, exige zod et la lib
+    // de connecteurs ; `scripts/ci/moteur-hors-next.mjs` le charge sans les facultatives.
+    const optional = Object.keys(pkg.peerDependencies).filter((name) => pkg.peerDependenciesMeta[name]?.optional === true)
+    expect(Object.keys(pkg.peerDependencies).filter((name) => !optional.includes(name))).toEqual(["@otomata_tech/connectors", "zod"])
   })
 })
 

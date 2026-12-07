@@ -51,7 +51,16 @@ Pour une application Next 15 (App Router) sur Supabase.
    Dépendances pairs, à installer dans l'application : `next` 15, `react` et `react-dom` 19,
    `@supabase/supabase-js` 2, `@phosphor-icons/react` 2, `zod` 3 (3.25 au moins),
    `react-hook-form` 7 (7.55 au moins), `@hookform/resolvers` 5. La liste qui fait foi est
-   `peerDependencies` dans le `package.json` du paquet.
+   `peerDependencies` dans le `package.json` du paquet. Seules `zod` et `@otomata_tech/connectors` y sont
+   obligatoires : les autres, que demandent les écrans et le mode Supabase, sont facultatives, et le
+   gestionnaire de paquets ne les installe pas d'office ; une application Next les déclare dans ses
+   dépendances.
+
+   Hôte Node sans Next (un serveur Fastify, sans les écrans) : `zod` et `@otomata_tech/connectors`
+   suffisent ; les faces `server`, `mcp`, `api` et `schemas` se chargent sous `tsx`
+   (`node --import tsx server.ts`) ou par un bundler qui transpile le paquet sous `node_modules`
+   (Node seul refuse d'y retirer les types). `PLATFORM_DATABASE_URL` se lit à la première transaction ;
+   les migrations s'appliquent par `oto-platform migrations apply` (section « Migrations »).
 
 2. pnpm 12 refuse d'installer une version publiée trop récemment (`minimumReleaseAge`). Pour
    recevoir chaque version dès sa publication, exclure le paquet de ce délai dans le
@@ -878,6 +887,24 @@ pnpm exec oto-platform migrations check
 - `pnpm exec oto-platform --help` : usage et codes de sortie (0 succès, 1 refus, 2 usage incorrect).
 
 Après chaque montée de version du paquet : `sync`, puis le workflow de migrations de l'application.
+
+Sans la CLI Supabase, ni copie : `oto-platform migrations apply`, après `db prepare`, sur la connexion
+d'administration (`PLATFORM_ADMIN_DATABASE_URL`, ou `--db-url` sans mot de passe), à chaque déploiement.
+
+```bash
+pnpm exec oto-platform migrations apply
+```
+
+- Elle applique chaque migration du paquet qui manque à la base, dans l'ordre du nom, chacune dans sa
+  transaction avec sa ligne d'historique, sur une seule session ; un second passage n'applique rien.
+- L'historique est celui de `supabase db push`, `supabase_migrations.schema_migrations`, créé s'il
+  manque : un hôte qui a déjà appliqué les migrations par la CLI Supabase ne rejoue rien, et peut
+  passer de l'une à l'autre.
+- Une migration en échec est annulée entière et nommée (code 1) ; celles d'avant restent appliquées,
+  et la commande relancée reprend au fichier en échec.
+- Refusée, sans rien appliquer : pendant qu'une autre application des migrations tient la base, ou sur
+  une base qui porte le schéma `platform` sans aucune version du paquet dans l'historique (migrations
+  appliquées sous d'autres noms) ; ce cas se reprend à la main.
 
 ## Mises à jour par Renovate
 
