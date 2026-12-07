@@ -74,7 +74,8 @@ describe("rankFunctions: usable first (test of 26/11/2026)", () => {
     expect({
       contacts: ranked("liste de contacts").slice(0, 2),
       // Le score de 1,00 d'allo, d'amplitude, d'affinity et d'aircall venait d'un mot du catalogue qui commençait celui
-      // de la demande (« new », « email ») : aucune n'est plus proposée.
+      // de la demande (« new », « email ») : aucune n'est plus proposée. Brevo, branché, l'est depuis ses formules
+      // françaises (connectors v1.267.0).
       newsletter: connectors("newsletter"),
       emailing: connectors("emailing"),
       subscribers: connectors("combien d'abonnés"),
@@ -84,20 +85,20 @@ describe("rankFunctions: usable first (test of 26/11/2026)", () => {
       nothingUsable: ranked("liste les appels Aircall", 2),
     }).toEqual({
       contacts: [
-        ["brevo.list_contacts_of_list", null],
         ["brevo.list_contacts", null],
+        ["brevo.list_lists", null],
       ],
-      newsletter: [],
-      emailing: [],
-      subscribers: [],
+      newsletter: ["brevo"],
+      emailing: ["brevo"],
+      subscribers: ["brevo"],
       better: [
         ["brevo.list_contacts", null],
         ["brevo.list_contacts_of_list", null],
-        ["aircall.get_contact", "connect"],
+        ["aircall.list_contacts", "connect"],
       ],
       nothingUsable: [
         ["aircall.list_calls", "connect"],
-        ["aircall.list_contacts", "connect"],
+        ["aircall.search_calls", "connect"],
       ],
     })
     expect(connectors("liste de contacts")).toEqual(["brevo"])
