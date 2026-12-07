@@ -292,6 +292,30 @@ export type ConnectorRequest = {
   }
   /** Argument → `json` : sérialisé en chaîne avant d'être placé. */
   readonly encode?: { readonly [argument: string]: "json" }
+  /**
+   * Un message que le moteur compose à partir d'arguments (RFC 5322, MIME, UTF-8 ; `message-compose.ts`), encodé en
+   * base64url sans remplissage et posé au corps JSON au chemin `at`, après les constantes et les arguments du corps
+   * (règle 31 de la fabrique de `connectors`, `message-declaration.ts`) : le `raw` d'un brouillon Gmail.
+   */
+  readonly message?: ConnectorBuiltMessage
+}
+
+/**
+ * Un message construit : chaque champ nomme l'argument qui le donne (`to`, `cc`, `bcc` et `attachments` des listes de
+ * textes, les autres des textes) ; `maxBytes`, toujours dit avec `attachments`, borne le total des octets joints.
+ */
+export type ConnectorBuiltMessage = {
+  readonly at: string
+  readonly to?: string
+  readonly cc?: string
+  readonly bcc?: string
+  readonly subject?: string
+  readonly inReplyTo?: string
+  readonly references?: string
+  readonly text?: string
+  readonly html?: string
+  readonly attachments?: string
+  readonly maxBytes?: number
 }
 
 /** Suivie quand l'agent passe `all_pages` : `next` (chemin pointé de la réponse) va dans l'argument `requestParam`. */
