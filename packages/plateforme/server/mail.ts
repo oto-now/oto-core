@@ -12,7 +12,7 @@
 // Textes repris des modèles Supabase d'E02-S01 (`pnpm auth:settings`) : « Vous êtes invité·e à
 // rejoindre… », « Si vous n'attendiez pas cette invitation, ignorez ce message. » Retiré : « Ce lien
 // ne sert qu'une fois » : le lien mène ici à la page de connexion, pas à un jeton.
-import { escapeHtml, failureCode, MAIL_STYLES, relaySettings as readRelaySettings, smtpTransport } from "../cli/mail.mjs"
+import { escapeHtml, failureCode, mailStyles, relaySettings as readRelaySettings, smtpTransport } from "../cli/mail.mjs"
 import { webUrl } from "../schemas/oauth"
 import type { Brand } from "./brand"
 import { PlatformError } from "./errors"
@@ -39,30 +39,32 @@ function invitedBy(inviterName: string | null, orgName: string): string {
   return inviterName ? `${inviterName} vous invite à rejoindre ${orgName}` : `Vous êtes invité·e à rejoindre ${orgName}`
 }
 
-const { body: BODY_STYLE, card: CARD_STYLE, button: BUTTON_STYLE, note: NOTE_STYLE } = MAIL_STYLES
-
 function invitationHtml(input: InvitationMailInput, loginUrl: string): string {
+  // Les couleurs et le logo de la plateforme que l'hôte donne à ses emails (`PLATFORM_MAIL_*`), le neutre sans eux.
+  const styles = mailStyles(process.env)
   const org = escapeHtml(input.brand.displayName)
   const link = escapeHtml(loginUrl)
   const inviter = input.inviterName === null ? null : escapeHtml(input.inviterName)
-  // Le logo est décoratif : le nom affiché le suit en titre, et le texte reste lisible images bloquées.
-  const logo = input.brand.logoUrl
-    ? `<img src="${escapeHtml(input.brand.logoUrl)}" alt="" height="40" style="display:block;height:40px;width:auto;max-width:200px;margin:0 0 24px">`
+  // Le logo est décoratif : le nom affiché le suit en titre, et le texte reste lisible images bloquées. Celui de
+  // l'organisation, sinon celui de la plateforme.
+  const logoUrl = input.brand.logoUrl ?? styles.logoUrl
+  const logo = logoUrl
+    ? `<img src="${escapeHtml(logoUrl)}" alt="" height="40" style="display:block;height:40px;width:auto;max-width:200px;margin:0 0 24px">`
     : null
   return [
     "<!doctype html>",
     '<html lang="fr">',
     '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>',
-    `<body style="${BODY_STYLE}">`,
-    `<div style="${CARD_STYLE}">`,
+    `<body style="${styles.body}">`,
+    `<div style="${styles.card}">`,
     logo,
     `<h1 style="margin:0 0 24px;font-size:22px;line-height:1.3">${org}</h1>`,
     '<p style="margin:0 0 16px">Bonjour,</p>',
     `<p style="margin:0 0 16px">${invitedBy(inviter, org)}.</p>`,
     `<p style="margin:0 0 24px">Pour accepter l'invitation, créez votre compte avec l'adresse <strong>${escapeHtml(input.to)}</strong>, ou connectez-vous avec elle si vous en avez déjà un.</p>`,
-    `<p style="margin:0 0 24px"><a href="${link}" style="${BUTTON_STYLE}">Accepter l'invitation</a></p>`,
-    `<p style="${NOTE_STYLE}">Le bouton ne s'ouvre pas ? Copiez cette adresse dans votre navigateur : ${link}</p>`,
-    `<p style="${NOTE_STYLE}">Si vous n'attendiez pas cette invitation, ignorez ce message.</p>`,
+    `<p style="margin:0 0 24px"><a href="${link}" style="${styles.button}">Accepter l'invitation</a></p>`,
+    `<p style="${styles.note}">Le bouton ne s'ouvre pas ? Copiez cette adresse dans votre navigateur : ${link}</p>`,
+    `<p style="${styles.note}">Si vous n'attendiez pas cette invitation, ignorez ce message.</p>`,
     "</div>",
     "</body>",
     "</html>",
@@ -76,7 +78,8 @@ function invitationHtml(input: InvitationMailInput, loginUrl: string): string {
  * l'organisation, avec le nom de qui invite s'il est connu et le lien `<origine>/login`, qui mène à la
  * connexion chez l'émetteur de l'hôte (AC-a8). Le lien porte, sous leurs noms OIDC, l'adresse invitée
  * (`login_hint`) et la création de compte en premier écran (`first_screen=register`) : l'invité n'a
- * le plus souvent pas encore de compte ; un hôte OIDC les transmet à son émetteur, un autre les ignore. Fonction pure : le HTML échappe tout ce qu'il reçoit,
+ * le plus souvent pas encore de compte ; un hôte OIDC les transmet à son émetteur, un autre les ignore. Aux couleurs et au logo de
+ * plateforme de l'hôte (`PLATFORM_MAIL_*`, `mailStyles`), lus dans l'environnement ; le HTML échappe tout ce qu'il reçoit,
  * et une origine que `webUrl` refuse (ni `http:` ni `https:`, illisible, ou à identifiants) lève
  * `internal` avant qu'un lien n'existe : l'origine du MCP admin prend le protocole dans `x-forwarded-proto`,
  * qu'un proxy peut transmettre du client, et un lien n'interpole jamais un autre protocole

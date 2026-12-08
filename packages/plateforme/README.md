@@ -289,7 +289,12 @@ OIDC :
   `PLATFORM_MAIL_FROM` : l'expéditeur (`Invitations <invitations@exemple.fr>`), sur un domaine
   qui publie SPF et DKIM pour ce relais. Une variable qui manque refuse l'invitation en la nommant,
   sans rien créer ; un relais qui refuse retire l'invitation. Sur Supabase, Supabase envoie le lien
-  magique, comme avant.
+  magique, comme avant. Les couleurs de l'email, facultatives, sont celles de l'hôte :
+  `PLATFORM_MAIL_BUTTON_COLOR` et `PLATFORM_MAIL_BUTTON_TEXT_COLOR` (le bouton), `PLATFORM_MAIL_INK_COLOR`
+  (le texte), `PLATFORM_MAIL_HAIRLINE_COLOR` (les filets), `PLATFORM_MAIL_BACKGROUND_COLOR` (le fond de la
+  page autour de la carte, `#f4f4f5` sans elle), en `#rgb` ou `#rrggbb`, et `PLATFORM_MAIL_LOGO_URL`
+  (`https://`), le logo de la plateforme quand l'organisation n'a pas le sien ; l'email groupé des
+  commentaires les prend aussi. Sans elles, l'habillage neutre.
 - **Équipe plateforme** : `pnpm platform:staff add <email>` crée la ligne par son email, sans compte
   Supabase ; la personne entre au MCP admin avec un jeton dont l'email vérifié est celui-là.
 - **Équipe plateforme, retour d'une personne retirée** : `pnpm platform:staff add <email> --user <identifiant>`
@@ -662,7 +667,8 @@ registerConnectors([messagerie.connector], {
   `pnpm exec oto-platform comments notify`, avec `PLATFORM_ADMIN_DATABASE_URL`, `PLATFORM_SMTP_URL` et
   `PLATFORM_MAIL_FROM` dans son environnement, dans les deux modes (Supabase et OIDC). Une personne reçoit au plus un
   email par heure, qui réunit les commentaires qui la concernent sur les pages qu'elle lit. Sans relais, la commande le
-  dit et sort à 0, et l'écran n'annonce aucun email.
+  dit et sort à 0, et l'écran n'annonce aucun email. Aux couleurs de l'hôte, `PLATFORM_MAIL_*` (« Invitations »
+  plus haut), posées dans le même environnement.
 - **Suppression d'une organisation** : `pnpm exec oto-platform org delete --org <slug>` (URL dans
   `PLATFORM_ADMIN_DATABASE_URL`) compte ce qui partirait ; `--yes --by <email>` (un membre de l'équipe plateforme) supprime ses objets du stockage
   (les cinq variables `PLATFORM_STORAGE_*`, ou `--without-storage`), puis toutes ses lignes ; ses lignes du journal de

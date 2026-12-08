@@ -96,6 +96,8 @@ affichée, jamais commitée.
 | `PLATFORM_SESSION_SECRET` | OIDC | hôte | Clé du cookie de session (AES-GCM, 32 caractères au moins) ; la changer ferme toutes les sessions | oui |
 | `PLATFORM_SMTP_URL` | les deux | `cli/mail.mjs` | Relais des emails, `smtps://…:465` ou `smtp://…:587`, TLS exigé : l'email groupé des commentaires (`oto-platform comments notify`), et l'invitation en mode OIDC | oui |
 | `PLATFORM_MAIL_FROM` | les deux | `cli/mail.mjs` | Expéditeur, `Nom <adresse>`, domaine à SPF et DKIM | non |
+| `PLATFORM_MAIL_BUTTON_COLOR`, `PLATFORM_MAIL_BUTTON_TEXT_COLOR`, `PLATFORM_MAIL_INK_COLOR`, `PLATFORM_MAIL_HAIRLINE_COLOR`, `PLATFORM_MAIL_BACKGROUND_COLOR` | les deux | `cli/mail.mjs` (`mailStyles`) | Couleurs des emails du paquet (invitation, email des commentaires) : fond du bouton, son texte, encre, filets, fond de la page autour de la carte (`#f4f4f5` sans elle), en `#rgb` ou `#rrggbb` ; absentes : habillage neutre | non |
+| `PLATFORM_MAIL_LOGO_URL` | les deux | `cli/mail.mjs` (`mailStyles`) | Logo de la plateforme dans ces emails, en `https://`, quand l'organisation n'a pas le sien | non |
 
 Jamais dans l'environnement de l'application déployée : `PLATFORM_ADMIN_DATABASE_URL` (connexion
 d'administration), `PLATFORM_APP_PASSWORD`, `SUPABASE_SECRET_KEY`, `SUPABASE_DB_URL`,
