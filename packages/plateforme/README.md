@@ -405,9 +405,9 @@ les fonctions natives, sans outil de plus. Un besoin nouveau devient une fonctio
   `call` ne la cite pas, `find` la trouve. Un contrat servi ne se durcit pas en place : une fonction
   dont les arguments changent s'inscrit sous un autre nom.
 
-### Choisir l'adresse servie au MCP (previews, ERP sur un seul domaine)
+### Choisir l'adresse servie (previews, ERP sur un seul domaine, organisation à plusieurs adresses)
 
-Par défaut, l'organisation est celle de l'adresse appelée. Une preview a une adresse nouvelle à chaque déploiement, et un ERP peut n'avoir qu'un domaine : l'hôte passe alors **la même fonction** aux trois points qui lisent l'organisation.
+Par défaut, l'organisation est celle de l'adresse appelée. Une preview a une adresse nouvelle à chaque déploiement, un ERP peut n'avoir qu'un domaine, une organisation peut avoir plusieurs adresses dont une seule figure dans `org_domains` : l'hôte passe alors **la même fonction** aux points qui lisent l'organisation.
 
 ```ts
 import type { ServedHost } from "@otomata_tech/oto_platform/server"
@@ -418,9 +418,12 @@ export const adresseServie: ServedHost = ({ host }) => (process.env.APP_ENV === 
 handleMcpPost(request, { verifyToken, defer, host: adresseServie })   // app/api/mcp/route.ts
 handleResourceMetadata(request, { host: adresseServie })             // route des métadonnées OAuth
 consentRequest({ auth, db, host: adresseServie }, authorizationId)   // page de consentement (mode Supabase)
+handlePlateforme(request, { accessToken, host: rawRequestHost(request.headers), servedHost: adresseServie, defer }) // app/api/platform/[...route]/route.ts
 ```
 
-La fonction reçoit `{ host, request? }` : l'adresse appelée, normalisée, et la requête (absente au consentement, qui lit l'adresse de la ressource demandée). L'option ne choisit qu'une adresse : le jeton est vérifié avant, l'appartenance est relue à chaque appel, l'origine du 401 et de `resource` reste l'adresse appelée. Une exception de la fonction répond 503 ; aucune organisation n'est servie par défaut. Le MCP admin n'a pas cette option.
+Un hôte sans Next la passe une fois, en `host` de `createPlatformHandler`, qui la donne à toutes ses portes.
+
+La fonction reçoit `{ host, request? }` : l'adresse appelée, normalisée, et la requête (absente au consentement, qui lit l'adresse de la ressource demandée). L'option ne choisit qu'une adresse : le jeton est vérifié avant, l'appartenance est relue à chaque appel, l'origine du 401 et de `resource` reste l'adresse appelée, comme le contrôle d'`Origin` des mutations de l'API ; les liens envoyés hors de la requête (l'email d'invitation) partent de l'adresse servie. Une exception de la fonction répond 503 au MCP, 500 à l'API ; aucune organisation n'est servie par défaut. Le MCP admin n'a pas cette option.
 
 ### Lecteurs de fichiers
 

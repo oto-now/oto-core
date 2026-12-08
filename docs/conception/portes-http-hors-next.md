@@ -16,7 +16,7 @@ Le [moteur hors de Next](moteur-hors-next.md) se charge chez un hôte Node nu. S
 | `POST /api/mcp` | `handleMcpPost` (`mcp/handler.ts`) | `verifyToken`, `defer`, `widgets`, `host` (`ServedHost`) |
 | `POST /api/mcp-admin` | `handleAdminMcp` (`mcp/admin/handler.ts`) | `verifyToken`, `defer`, `orgCreation` |
 | `GET` et `OPTIONS /.well-known/oauth-protected-resource[/api/mcp \| /api/mcp-admin]` | `handleResourceMetadata`, `metadataOptions` (`mcp/metadata.ts`) | `host` |
-| `/api/platform/*` et `GET /f/<id>` | `handlePlateforme` (`api/handler.ts`) | jeton de la session, hôte appelé, `defer`, `verifyToken`, `signup` |
+| `/api/platform/*` et `GET /f/<id>` | `handlePlateforme` (`api/handler.ts`) | jeton de la session, hôte appelé, `servedHost` (`ServedHost`), `defer`, `verifyToken`, `signup` |
 
 Une application Next les monte par une route chacune (l'hôte de référence, `src/app/`, comme les hôtes Next en place) et y recopie : le 405 des méthodes que la route n'exporte pas, `after` de Next pour `defer`, l'import des fonctions métier en tête de chaque route (un état de module par bundle serverless), et la lecture du jeton de sa session. Un hôte sans Next devait recopier tout cela, plus l'aiguillage des chemins, et trouver lui-même un équivalent d'`after` : la porte du MCP confie son journal à `defer` avant que les outils aient fini d'écrire dans le flux de la réponse, et une tâche lancée aussitôt écrirait un journal incomplet.
 
@@ -48,9 +48,22 @@ Les chemins sont ceux du paquet, fixes : les métadonnées RFC 9728 et l'audienc
 - `verifyToken` : le vérificateur des trois portes à jeton ; défaut `makeVerifyToken()`, l'émetteur de la configuration (§ suivante).
 - `defer` : où part le travail d'après la réponse ; défaut : à la fin du corps (§ Travail après la réponse).
 - `accessToken(request)` : le jeton de la session pour l'API et les fichiers ; défaut, le `Bearer` de `Authorization`. Un hôte à cookie de session passe sa lecture, comme l'hôte de référence (`getSessionAccessToken`).
-- `host` : l'adresse servie sur le canal MCP (`ServedHost`, [identité et connexion](identite-et-connexion.md)) ; l'API garde l'adresse appelée.
+- `host` : l'adresse servie (`ServedHost`, [identité et connexion](identite-et-connexion.md)), une même fonction pour le MCP, les métadonnées, l'API et les fichiers (§ Adresse appelée et adresse servie).
 - `widgets`, `orgCreation`, `signup` : passés tels quels à `handleMcpPost`, `handleAdminMcp` et `handlePlateforme`.
 - `connectors` (et `connectorOptions`), `functions` : déclarés à la création par `registerConnectors` puis `registerFunctions`, dans cet ordre, chaque liste remplaçant la précédente ; absents, rien n'est touché, et l'hôte peut les déclarer lui-même avant, comme les autres `register*` du paquet (`registerHostSurface`, `registerDataPolicy`…). Dans un processus Node, une déclaration au démarrage vaut pour toutes les routes.
+
+### Adresse appelée et adresse servie
+
+Sans `host`, une seule adresse : celle que le navigateur ou l'assistant a appelée (`X-Forwarded-Host`, sinon `Host`). Avec `host`, l'hôte en tire l'adresse servie, par exemple l'adresse canonique d'une organisation qui en a plusieurs (portails, domaines propres) mais n'en déclare qu'une dans `org_domains`. Les deux se séparent ainsi, sur l'API comme sur le MCP :
+
+| Usage | Adresse |
+|---|---|
+| L'organisation (identité, lien public, dépôt par lien), revérifiée dans `org_domains` avec l'appartenance | servie ; `null` : le refus d'une adresse inconnue (404 `unknown_org`) |
+| L'origine des liens envoyés hors de la requête (l'email d'invitation) | servie, une adresse d'`org_domains` |
+| Le contrôle d'`Origin` des mutations, les retours du navigateur (consentement, dépôt) | appelée : c'est elle que le navigateur envoie |
+| L'origine du 401 du MCP et `resource` des métadonnées | appelée |
+
+La fonction reçoit l'adresse appelée, normalisée, et la requête ; sur l'API, elle n'est lue qu'après le jeton de la session, sauf pour les routes qui n'en ont pas (lien public, dépôt par lien) ou le vérifient elles-mêmes. Une exception de l'hôte est une panne (503 sur le MCP, 500 sur l'API), jamais une organisation par défaut. Un hôte Next passe la même fonction à `handlePlateforme` (`servedHost`), à côté de l'adresse appelée (`host`).
 
 Rien d'autre n'est lu à la création : l'émetteur, sa découverte, ses clés et la base se lisent au premier appel, comme dans les routes Next.
 
@@ -74,7 +87,8 @@ L'hôte traduit sa requête en `Request` et écrit la `Response` dans la sienne 
 ### La garde
 
 - `tests/unit/platform-handler.test.ts` : aiguillage, 404, 405, préflight, jeton `Bearer`, travail après la fin du corps ; puis, sur `node:http`, un émetteur OIDC servi lui aussi en `node:http` : la découverte qui l'annonce, le 401 sans jeton ou d'une autre clé, un jeton de sa JWKS accepté.
-- `tests/integration/portes-http-hors-next.test.ts` (base des suites portables, job `bare-postgres`) : le MCP servi sur `node:http` à un jeton de l'émetteur (`initialize`, `tools/list`), le journal écrit après la fin du corps, l'API au jeton `Bearer`.
+- `tests/integration/portes-http-hors-next.test.ts` (base des suites portables, job `bare-postgres`) : le MCP servi sur `node:http` à un jeton de l'émetteur (`initialize`, `tools/list`), le journal écrit après la fin du corps, l'API au jeton `Bearer`, à l'adresse que choisit `host`, et le 404 d'une adresse pour laquelle il n'en choisit aucune.
+- `tests/unit/api-served-host.test.ts` : l'identité lue à l'adresse servie, après le jeton ; une mutation acceptée sur l'`Origin` de l'adresse appelée, refusée sur une autre, l'adresse servie comprise ; le lien d'invitation sur l'adresse servie ; sans l'option, l'adresse appelée brute partout.
 - Le job `engine-without-next` (`scripts/ci/moteur-hors-next-http.mjs`) : dans l'hôte nu, depuis le paquet empaqueté, sous `tsx`, le gestionnaire sur `node:http` devant un émetteur local, sans base.
 
 ## Décisions et alternatives écartées
@@ -88,7 +102,7 @@ L'hôte traduit sa requête en `Request` et écrit la `Response` dans la sienne 
 ## Sécurité et confidentialité
 
 - Aucun mode anonyme : les portes à jeton répondent 401 sans jeton valide, le MCP admin 401 hors de l'équipe plateforme.
-- Le jeton de l'API se lit par défaut dans `Authorization`, jamais dans un cookie : aucune requête intersite ne le porte d'office. Les mutations exigent toujours une `Origin` égale à l'adresse appelée.
+- Le jeton de l'API se lit par défaut dans `Authorization`, jamais dans un cookie : aucune requête intersite ne le porte d'office. Les mutations exigent toujours une `Origin` égale à l'adresse appelée, jamais à l'adresse servie : une page de l'adresse canonique ne mute pas au nom d'un portail, ni l'inverse.
 - **En-têtes de proxy** : l'organisation se lit dans `X-Forwarded-Host` (sinon `Host`), l'origine du 401 et des métadonnées dans `X-Forwarded-*`. Un hôte exposé sans proxy de confiance les retire ou les réécrit avant le gestionnaire ; l'appartenance, revérifiée à chaque appel, et l'audience du jeton bornent ce qu'un en-tête forgé ouvre.
 - Une tâche différée en échec part au log serveur, sans le contenu de la requête.
 
@@ -109,3 +123,4 @@ L'hôte traduit sa requête en `Request` et écrit la `Response` dans la sienne 
 ## Historique
 
 - 2026-12-08 : document ouvert ; `createPlatformHandler`, travail différé à la fin du corps, garde sur `node:http` — plan décidé par Alexis (montage des portes par un hôte Node sans Next, sans crochets dans le paquet), à relire par JB.
+- 2026-12-08 : l'option `host` vaut aussi pour `/api/platform/*` et `/f/<id>` (`servedHost` de `handlePlateforme`), le contrôle d'`Origin` restant sur l'adresse appelée — correctif, à relire par JB.

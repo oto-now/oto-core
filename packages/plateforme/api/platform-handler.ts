@@ -37,7 +37,12 @@ export type PlatformHandlerOptions = {
    * `Authorization`. Un hôte à cookie de session passe sa lecture.
    */
   accessToken?: (request: Request) => string | null | undefined | Promise<string | null | undefined>
-  /** L'adresse à servir sur le canal MCP (`ServedHost`) : MCP et métadonnées ; l'API garde l'adresse appelée. */
+  /**
+   * L'adresse à servir (`ServedHost`), à la place de l'adresse appelée, sur toutes les portes qui lisent l'organisation par
+   * l'adresse : MCP, métadonnées, `/api/platform/*` et `/f/<id>` (`servedHost` de `handlePlateforme`). L'organisation reste
+   * lue dans `org_domains` et l'appartenance revérifiée ; `null` : aucune organisation. L'origine du 401, de `resource` et
+   * le contrôle d'`Origin` des mutations gardent l'adresse appelée. Le MCP admin ne la lit pas.
+   */
   host?: ServedHost
   /** Le widget routeur dans la conversation (`handleMcpPost`) ; éteint par défaut. */
   widgets?: boolean
@@ -142,7 +147,7 @@ function gateOf(request: Request, options: PlatformHandlerOptions, verifyToken: 
     if (!allowed.includes(method)) return methodNotAllowed(allowed)
     const accessToken = options.accessToken ?? bearerToken
     return async (r, defer) =>
-      handlePlateforme(r, { accessToken: await accessToken(r), host: rawRequestHost(r.headers), defer, verifyToken, signup: options.signup })
+      handlePlateforme(r, { accessToken: await accessToken(r), host: rawRequestHost(r.headers), servedHost: options.host, defer, verifyToken, signup: options.signup })
   }
   return errorResponse(new PlatformError("not_found", `Nothing is served at ${pathname}.`))
 }

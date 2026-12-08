@@ -55,8 +55,9 @@ rejoue sur chaque lot, et les règles d'une valeur de tableau (`tables.ts` : `is
 **Portes.**
 - `mcp/` : handlers bas niveau, outils calculés par organisation, un seul formateur de résultat,
   garde `ctx` ; `makeVerifyToken()` injecté par la route ; métadonnées de ressource protégée.
-- `api/` : un handler unique, `handlePlateforme(request, { accessToken, host, defer?, verifyToken? })`, qui
-  vérifie le jeton, résout l'organisation de l'adresse puis dispatche `/api/platform/<ressource>`
+- `api/` : un handler unique, `handlePlateforme(request, { accessToken, host, servedHost?, defer?, verifyToken? })`, qui
+  vérifie le jeton, résout l'organisation de l'adresse (l'adresse servie, que choisit `servedHost`, sinon `host`, l'adresse
+  appelée, qui garde le contrôle d'`Origin`) puis dispatche `/api/platform/<ressource>`
   vers le service. Réponses `{ data }` ou `{ error: { code, message } }` avec le statut HTTP. Une
   ressource sans organisation (`cell`, équipe plateforme) se reconnaît avant l'identité par
   l'adresse. Routes du tableau de bord sous `admin/*`, droits décidés par chaque service : le partage d'un compte,

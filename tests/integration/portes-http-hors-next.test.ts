@@ -4,7 +4,7 @@
 // (sa découverte et sa JWKS lues par le réseau, comme chez l'hôte), et la base des suites portables. La découverte
 // OAuth de l'organisation annonce l'émetteur de l'hôte ; un MCP sans jeton est refusé ; avec un jeton signé par la
 // JWKS de l'émetteur, le MCP est servi (`initialize`, `tools/list`), et le journal part après la fin du corps, sans
-// `after` de Next ; l'API répond au jeton `Bearer` ; un autre chemin rend 404. Données jetables (`t<hex>`).
+// `after` de Next ; l'API répond au jeton `Bearer`, à l'adresse que choisit l'hôte (`host`) ; un autre chemin rend 404. Données jetables (`t<hex>`).
 import { randomBytes } from "crypto"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { createPlatformHandler } from "../../packages/plateforme/api/platform-handler"
@@ -103,6 +103,24 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "platform gates on node:http (no
     const response = await call("/api/platform/invitations", { bearer: await adaToken() })
     expect(response.status).toBe(200)
     expect(await response.json()).toHaveProperty("data")
+  })
+
+  it("should serve the API at the address the host chooses, and refuse an address for which it chooses none", async () => {
+    // Une autre adresse de l'organisation, absente d'`org_domains` : seule la fonction de l'hôte la rattache.
+    const portal = `portal-${hex()}.example.invalid`
+    const served = await serveOnNode(createPlatformHandler({ host: ({ host }) => (host === portal ? org.host : null) }))
+    closers.push(served.close)
+    const bearer = await adaToken()
+    const at = (address: string) => fetch(`${served.origin}/api/platform/invitations`, { headers: { "x-forwarded-host": address, "x-forwarded-proto": "https", authorization: `Bearer ${bearer}` } })
+
+    const atPortal = await at(portal)
+    expect(atPortal.status).toBe(200)
+    expect(await atPortal.json()).toHaveProperty("data")
+    for (const address of [`other-${hex()}.example.invalid`, org.host]) {
+      const refused = await at(address)
+      expect(refused.status, address).toBe(404)
+      expect((await refused.json()).error.code, address).toBe("unknown_org")
+    }
   })
 
   it("should answer 404 on a path the package does not serve", async () => {
