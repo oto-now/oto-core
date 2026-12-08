@@ -582,6 +582,10 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
      qui porte une empreinte n'admet que son jeton, lu dans les métadonnées du compte demandé ; une invitation ouverte
      sans empreinte, écrite avant ou inscrite sans email, admet l'adresse comme avant. Additif, aucune ligne réécrite ;
      le paquet sans elle échoue à l'invitation par email. Rien à relancer avant. Rollback dans le fichier.
+- `20261207120000_platform_teinte_prune.sql` (une neuvième teinte, Prune, charte d'oto.now) : `update_my_profile`
+  re-versionnée avec sa signature et ses privilèges, son corps celui de `20260928110000` ; la couleur d'une personne
+  (`theme`) peut être `prune`. Additif, aucune table ni colonne, aucune ligne réécrite ; le paquet sans elle refuse
+  `prune` dans Profil (22023). Rien à relancer avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

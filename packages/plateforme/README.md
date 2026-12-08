@@ -300,9 +300,12 @@ OIDC :
 ## Monter les écrans : trois niveaux
 
 `@otomata_tech/oto_platform/ui/styles.css` charge le design system porté d'oto-frontend (jetons,
-huit thèmes, grammaire d'îlots, composants, polices Inter et JetBrains Mono servies avec le paquet),
+neuf thèmes, grammaire d'îlots, composants, polices Inter et JetBrains Mono servies avec le paquet),
 sous une racine `.oto` : `CoquilleOto`, que l'hôte pose une fois, au thème de l'organisation
-(`readBrand(identity.org).theme`) ; la nuit suit la classe `.dark` de l'hôte. Les écrans n'importent
+(`readBrand(identity.org).theme`) ; la nuit suit la classe `.dark` de l'hôte. Une organisation qui n'a pas
+choisi de thème prend celui de l'instance, `PLATFORM_DEFAULT_THEME` (un des thèmes d'`OTO_THEMES`, Manuscrit
+sans elle) ; là où aucune organisation n'est connue, l'hôte passe `defaultTheme()` à `CoquilleOto` ; l'image de partage
+d'une adresse sans organisation le prend d'elle-même (`shareImageData`). Les écrans n'importent
 aucun routeur : l'hôte leur prête, dans un composant client, son lien, l'adresse courante, sa
 navigation et sa déconnexion (`ContexteDeLHote`), et sa relecture (`ContexteDeRafraichissement`) :
 

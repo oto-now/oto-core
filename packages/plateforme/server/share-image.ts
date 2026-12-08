@@ -4,7 +4,7 @@
 // lien donne (ADR-013 § 3). Ne lève jamais : une image se dessine toujours, au pire générique. Sans ce module, chaque
 // hôte recomposerait ces lectures et leurs replis.
 import type { ShareImageData } from "../schemas"
-import { readBrand } from "./brand"
+import { defaultTheme, readBrand } from "./brand"
 import { createAnonPlatformDb } from "./db"
 import { isPlatformError } from "./errors"
 import { resolveOrg } from "./identity"
@@ -55,9 +55,9 @@ async function pageOf(host: string | null, link: { token: string; path: string |
 /**
  * L'image de partage de l'adresse `host` : l'organisation seule, ou, avec `link`, le contenu que ce lien public sert
  * (`path` : un contenu dessous). Sans `link`, aucun nœud n'est lu : l'image d'une adresse privée ne porte jamais un
- * titre (HN-E11S21-2).
+ * titre (HN-E11S21-2). Sans organisation, l'image prend le thème par défaut de l'hôte (`defaultTheme`).
  */
 export async function shareImageData(host: string | null, link?: { token: string; path: string | null }): Promise<ShareImageData> {
   const [org, page] = await Promise.all([orgOf(host), link ? pageOf(host, link) : null])
-  return { org, page }
+  return { org, page, defaultTheme: defaultTheme() }
 }

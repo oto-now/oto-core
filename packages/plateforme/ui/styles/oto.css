@@ -6,6 +6,8 @@
  * générées et vérifiées hors ligne là-bas (neuf contrôles de contraste par
  * thème, scripts/verify-contrast.mjs). Ne rien recalculer à la main ici ;
  * un nouveau thème se vérifie d'abord dans oto-frontend.
+ * Sauf Prune, la neuvième, écrite ici depuis la charte d'oto.now : ses
+ * paires de texte se mesurent dans tests/unit/teinte-prune.test.ts.
  *
  *   <div class="oto" data-oto-theme="foret">   ← CoquilleOto, jamais à la main
  *
@@ -40,7 +42,7 @@
   --color-island-bd: var(--island-bd);
 }
 
-/* ── 1 · le contrat (défaut : Manuscrit) · 2 · les huit teintes ──── */
+/* ── 1 · le contrat (défaut : Manuscrit) · 2 · les neuf teintes ──── */
 .oto {
   --primary:#f0b41e; --primary-on:#141210; --primary-text:#8c6912;
   --primary-dk:#f0b41e; --on-primary-dk:#141210; --primary-text-dk:#f0b41e;
@@ -156,6 +158,16 @@
   --island-bd-l:#dcdbde; --hair-l:#ecebee;
   --base-dk:#291e3c; --desk-dk:#0d0a10; --card-dk:#322744; --island-bd-dk:#3c324e;
   --rail-tint:#1e1b25;
+}
+/* La charte d'oto.now : l'encre prune du bouton et du rail, le prune clair des liens, les filets lilas ; la nuit, un
+   prune pâle sur un bureau prune sombre. */
+.oto[data-oto-theme="prune"] {
+  --primary:#3a1430; --primary-on:#ffffff; --primary-text:#5a2847;
+  --primary-dk:#e3a9d2; --on-primary-dk:#141210; --primary-text-dk:#e3a9d2;
+  --base:#fcfafb; --card-l:#f5eff3;
+  --island-bd-l:#ddd3da; --hair-l:#ece4ea;
+  --base-dk:#33182b; --desk-dk:#100a0e; --card-dk:#3c2134; --island-bd-dk:#4a2f42;
+  --rail-tint:#3a1430;
 }
 
 /* ── 3 · la nuit, EN DERNIER ─────────────────────────────────────────
