@@ -16,7 +16,7 @@ function LienDeTest({ children, ...props }: { href: string; className?: string; 
   return <a {...props}>{children}</a>
 }
 
-const noeud = (path: string, title: string): TreeNode => ({ id: `id:${path}`, path, kind: "page", title, status: "published", children: [] })
+const noeud = (path: string, title: string): TreeNode => ({ id: `id:${path}`, path, kind: "page", title, status: "published", level: 3, children: [] })
 
 describe("EcranDeNoeud, servi en flux pendant la lecture des liens (M64)", () => {
   // La phrase se sert une fois rendue ; dans l'éditeur, une fois de plus en texte brut de son champ au repos (1.1.3).

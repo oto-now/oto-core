@@ -170,7 +170,8 @@ export function useMenuDeCreation(prefixe: string, pris: ReadonlySet<string>, mo
     }
     setEtat({ enCours: false, erreur: null })
     // Créé publié (`POST nodes` sans `publish` : écrire publie, E11-S02, AC-c1).
-    montrer({ id: issue.id, path: issue.chemin, title: CREATION.sansTitre, kind: demande.genre, status: "published", children: [] })
+    // Niveau 2 au moins : la personne vient de l'écrire ; la relecture de l'arbre porte le niveau exact.
+    montrer({ id: issue.id, path: issue.chemin, title: CREATION.sansTitre, kind: demande.genre, status: "published", level: 2, children: [] })
     naviguer(`${prefixe}${issue.chemin}`)
     rafraichir()
   }

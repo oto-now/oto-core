@@ -9,6 +9,7 @@
 import * as z from "zod/v4"
 import { FILE_ADDRESS } from "./api"
 import type { BlockType } from "./blocks"
+import type { TreeFile, TreeLink, TreeRules } from "./tree"
 
 export const NODE_PATH_PATTERN = /^[a-z0-9_]+(\/[a-z0-9_]+)*$/
 
@@ -415,8 +416,23 @@ export type NodeView = {
   rowsTotal?: number
 }
 
-/** Un nœud de l'arbre des écrans (AC36) : triés par chemin, rattachés à l'ancêtre visible ; `id`, son identifiant stable. */
-export type TreeNode = { id: string; path: string; title: string; kind: NodeKind; status: "draft" | "published"; children: TreeNode[] }
+/**
+ * Un nœud de l'arbre des écrans (AC36) : triés par chemin, rattachés à l'ancêtre visible ; `id`, son identifiant stable ;
+ * `level`, le niveau de la personne sur lui (1 lire, 2 écrire, 3 gérer). `rules`, `file` et `links` : les parties
+ * demandées par `include` (`TREE_PARTS`), absentes sinon ; `links` vaut `null` hors d'une procédure.
+ */
+export type TreeNode = {
+  id: string
+  path: string
+  title: string
+  kind: NodeKind
+  status: "draft" | "published"
+  level: 1 | 2 | 3
+  children: TreeNode[]
+  rules?: TreeRules | null
+  file?: TreeFile | null
+  links?: TreeLink[] | null
+}
 
 /**
  * Le paramètre `version` de la page d'un nœud (E05-S02, AC9) : `published` (E11-S07) montre la version publiée à

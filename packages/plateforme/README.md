@@ -126,6 +126,11 @@ Pour une application Next 15 (App Router) sur Supabase.
      aussi `?id=` (l'identifiant stable) à la place de `?path=`, exactement l'un des deux ; un identifiant inconnu ou
      illisible est refusé comme un chemin inconnu (`not_found`). L'arbre, la recherche, l'accueil et les liens rendent
      l'`id` de chaque nœud.
+   - `GET nodes/tree` : l'arbre visible de la personne, chaque nœud avec `level` (1 lire, 2 écrire, 3 gérer). `?root=<chemin>`
+     sert le sous-arbre de ce nœud (une racine illisible ou inconnue : `not_found`) ; `?include=rules,file,links` ajoute à
+     la demande les règles propres du nœud (`{ general, teams: [{ id, name, level }], people }`, sans nom de personne,
+     `null` sans règle propre), le fichier d'une page réduite à un bloc `file` publié (`{ id, name, mime, size }`) et les
+     liens sortants publiés d'une procédure vers les nœuds lus (`[{ id, path }]`, `null` hors d'une procédure).
    - `GET nodes/links?path=|id=` : liens sortants et entrants d'un nœud (« Contenus liés »), avec l'`id` et le `kind`
      du nœud lié (`null` pour un lien sans cible).
    - `GET nodes/impact?path=&new_path=` : qui gagne, perd ou change d'accès si le nœud se déplace.

@@ -55,8 +55,7 @@ export {
   disableAccountSchema,
 } from "./connectors"
 export type { AccountChange, AccountMode, AccountSecretInput, ConnectAccessChoice, ConnectionStepView, ConnectorConnectArgs, ConnectorProbeInput } from "./connectors"
-export { createTeamSchema, equipesSearchSchema, teamMemberSchema, updateMemberSchema, updateTeamSchema } from "./teams"
-export { teamRoleSchema } from "./teams"
+export { createTeamSchema, equipesSearchSchema, teamMemberSchema, teamRoleSchema, updateMemberSchema, updateTeamSchema } from "./teams"
 export { BROKEN_LINKS_MAX, teamSharesArgsSchema } from "./team-shares"
 export {
   MEMBER_LIST_PAGE,
@@ -87,6 +86,7 @@ export type { AccessLevelName, NodeRulesView, RuledNodeView, RuleSubject } from 
 export { BLOCK_OPS, NODE_KINDS, nodeKindSchema, readNodeSchema, SECTION_OPS, strictWriteOpsSchema, writeNodeSchema, writeOpSchema } from "./nodes"
 export { NODE_ID_EXAMPLE, nodeAddressSchema, nodeIdSchema, pathOrIdIssue, READ_TARGET_MISSING, refinePathOrId, refineReadTarget } from "./nodes"
 export type { BlockView, NodeKind, NodeView, ReadNodeInput, TreeNode, WriteNodeInput, WriteOp } from "./nodes"
+export { TREE_PARTS, treeQuerySchema, type TreeFile, type TreeLink, type TreePart, type TreeRules } from "./tree"
 export { writeNodeBodySchema } from "./node-body"
 export type { WriteNodeBody, WriteOpBody } from "./node-body"
 export { JOURNAL_PERIODS, journalFiltersSchema, journalSectionSchema } from "./journal"

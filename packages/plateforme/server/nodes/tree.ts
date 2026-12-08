@@ -7,13 +7,18 @@
 // E11-S10 (lot b, HN-E11S10-5) : l'arbre des écrans se calcule sur l'identité de membre de la personne,
 // sans le pouvoir d'administrateur ni l'accès plateforme ; un administrateur n'y voit que ce qu'un membre
 // verrait (ses équipes, ce qui lui est partagé), ses droits réels ne changeant pas ailleurs.
-import type { TreeNode } from "../../schemas"
-import { ACCESS_LEVELS, nodeLevels } from "../access"
+//
+// Pour un hôte dont les écrans lisent par l'API : chaque nœud porte le niveau de l'identité réelle (`level`), calculé sur
+// les chaînes lues pour le filtre (`treeAccess`) ; `root` sert un sous-arbre, `include` les parties à la demande
+// (`tree-parts.ts`). Sans paramètre, l'arbre du rail, `level` en plus.
+import { treeQuerySchema, type TreeNode, type TreePart } from "../../schemas"
+import { ACCESS_LEVELS, treeAccess, type AccessLevel } from "../access"
 import type { PlatformDb } from "../db"
-import { inTransaction } from "../errors"
+import { inTransaction, invalidInput } from "../errors"
 import type { Identity } from "../identity"
 import { TREE_MAX } from "./limits"
-import { parentPath } from "./lookup"
+import { parentPath, ROOT_PATH, unknownScreenPath } from "./lookup"
+import { treeParts, type TreeParts } from "./tree-parts"
 import { comparePaths, compareSiblings, kindOf, statusOf } from "./view"
 
 /** Les frères de chaque liste de l'arbre rangés dans leur ordre, à toute profondeur. */
@@ -31,27 +36,55 @@ export function asMember(identity: Identity): Identity {
   return { ...identity, member: { ...identity.member, role: "member" }, isStaff: false, hasOpenGrant: false }
 }
 
+type TreeRow = { id: string; path: string; title: string; kind: string; status: string; position: number | null }
+
+/** Le niveau servi d'un nœud visible : 1, 2 ou 3. */
+function servedLevel(level: AccessLevel): TreeNode["level"] {
+  return level === ACCESS_LEVELS.none ? ACCESS_LEVELS.read : level
+}
+
+/** Un nœud gardé, avec les parties demandées : `links` vaut `null` hors d'une procédure. */
+function treeNode(row: TreeRow, level: AccessLevel, parts: TreeParts): TreeNode {
+  const node: TreeNode = { id: row.id, path: row.path, title: row.title, kind: kindOf(row.kind), status: statusOf(row.status), level: servedLevel(level), children: [] }
+  if (parts.rules) node.rules = parts.rules.get(row.id) ?? null
+  if (parts.file) node.file = parts.file.get(row.id) ?? null
+  if (parts.links) node.links = parts.links.get(row.id) ?? null
+  return node
+}
+
+/** `root` et les parties demandées, validés (`treeQuerySchema`) ; un paramètre mal formé : `invalid_arguments`. */
+function treeQuery(input: unknown): { root: string | undefined; parts: Set<TreePart> } {
+  const parsed = treeQuerySchema.safeParse(input)
+  if (!parsed.success) throw invalidInput(parsed.error)
+  return { root: parsed.data.root, parts: new Set(parsed.data.include) }
+}
+
 /**
  * `{ tree, truncated }` (AC36) : `tree` porte les nœuds visibles sans ancêtre visible (la racine
  * `guide` d'ordinaire), chacun avec ses enfants visibles, les frères dans leur ordre ; un nœud visible
  * sous un parent invisible est rattaché à son ancêtre visible le plus proche. 5 000 nœuds au plus,
  * comptés après le filtre et pris dans l'ordre des chemins (un parent avant ses enfants, HN-E01S07-8) ;
- * au-delà, `truncated`. Visible : au niveau de lecture de la personne comme membre (`asMember`).
+ * au-delà, `truncated`. Visible : au niveau de lecture de la personne comme membre (`asMember`) ; `level` : celui de
+ * l'identité réelle. `query` (`GET nodes/tree`) : `root`, le sous-arbre de ce nœud, seul en tête, refusé comme un chemin
+ * inconnu s'il n'est pas visible (H68) ; `include`, les parties `rules`, `file` et `links` (`treeParts`).
  */
-export async function visibleTree(db: PlatformDb, identity: Identity): Promise<{ tree: TreeNode[]; truncated: boolean }> {
-  // Les nœuds de l'organisation, en une lecture : la face SQL n'a pas la coupe de `max_rows` (N48) ; puis leurs
-  // niveaux, dans la même transaction (E05-S10, partie c).
-  const { rows, levels } = await inTransaction(db, "nodes: tree", async (sql) => {
-    const read = await sql<{ id: string; path: string; title: string; kind: string; status: string; position: number | null }[]>`
-      select id, path, title, kind, status, position from platform.nodes where org_id = ${identity.org.id}`
-    // Un filtre de liste compare `nodeLevels` à 1 seulement (`security-patterns.md § Droits dans le service`).
-    return { rows: read, levels: await nodeLevels(db, asMember(identity), read.map((row) => row.id)) }
+export async function visibleTree(db: PlatformDb, identity: Identity, query: unknown = {}): Promise<{ tree: TreeNode[]; truncated: boolean }> {
+  const { root, parts } = treeQuery(query)
+  const under = root !== undefined && root !== ROOT_PATH ? root : null
+  // Les nœuds de l'organisation (du sous-arbre), en une lecture : la face SQL n'a pas la coupe de `max_rows` (N48) ; puis
+  // leurs niveaux, dans la même transaction (E05-S10, partie c). Le sous-arbre en paramètre, sans fragment : une instruction.
+  const { rows, access } = await inTransaction(db, "nodes: tree", async (sql) => {
+    const read = await sql<TreeRow[]>`
+      select id, path, title, kind, status, position from platform.nodes where org_id = ${identity.org.id}
+         and (${under}::text is null or path = ${under} or starts_with(path, ${under === null ? null : `${under}/`}))`
+    return { rows: read, access: await treeAccess(db, identity, asMember(identity), read.map((row) => row.id)) }
   })
-  const visible = rows.filter((row) => (levels.get(row.id) ?? ACCESS_LEVELS.none) >= ACCESS_LEVELS.read).sort(comparePaths)
+  // Un filtre de liste compare le niveau de membre à 1 seulement (`security-patterns.md § Droits dans le service`).
+  const visible = rows.filter((row) => (access.get(row.id)?.visible ?? ACCESS_LEVELS.none) >= ACCESS_LEVELS.read).sort(comparePaths)
+  if (root !== undefined && !visible.some((row) => row.path === root)) throw unknownScreenPath(root)
   const kept = visible.slice(0, TREE_MAX)
-  const byPath = new Map<string, TreeNode>(
-    kept.map((row) => [row.path, { id: row.id, path: row.path, title: row.title, kind: kindOf(row.kind), status: statusOf(row.status), children: [] }]),
-  )
+  const added = await treeParts(db, identity, { kept, access }, parts)
+  const byPath = new Map<string, TreeNode>(kept.map((row) => [row.path, treeNode(row, access.get(row.id)?.level ?? ACCESS_LEVELS.none, added)]))
   const tree: TreeNode[] = []
   for (const row of kept) {
     const node = byPath.get(row.path)

@@ -79,7 +79,7 @@ function identite(role: "admin" | "member"): Identity {
 
 const connecte = (role: "admin" | "member" = "member") => ({ data: { identity: identite(role), session: SESSION } })
 
-const arbre = (path: string, title: string, children: TreeNode[] = [], kind: TreeNode["kind"] = "page"): TreeNode => ({ id: `id:${path}`, path, kind, title, status: "published", children })
+const arbre = (path: string, title: string, children: TreeNode[] = [], kind: TreeNode["kind"] = "page"): TreeNode => ({ id: `id:${path}`, path, kind, title, status: "published", level: 3, children })
 
 const ARBRE: TreeNode[] = [
   arbre("guide", "Guide de Démo", [

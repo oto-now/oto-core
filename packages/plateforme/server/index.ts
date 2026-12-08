@@ -10,9 +10,10 @@ export {
   requireAccountLevel,
   requireNodeLevel,
   reservedTo,
+  treeAccess,
   unknownPath,
 } from "./access"
-export type { AccessAction, AccessLevel, AccountLevel, NodeAction, NodeOwner, Owner } from "./access"
+export type { AccessAction, AccessLevel, AccountLevel, NodeAction, NodeOwner, OwnRule, Owner, TreeAccess } from "./access"
 export { cellStatus } from "./cell"
 export type { CellStatus } from "./cell"
 export { createAnonPlatformDb, createPlatformDb, PlatformConfigError, PLATFORM_SCHEMA } from "./db"
