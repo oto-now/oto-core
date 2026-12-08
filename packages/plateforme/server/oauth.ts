@@ -10,7 +10,6 @@
 // « déjà autorisé » (mesuré : une demande déjà affichée n'est jamais relue approuvée, HN-E02S02-20).
 // `getAuthorizationDetails` ne rend pas `resource` : la base le lit, pour la seule demande en
 // attente de l'appelant (`oauth_pending_resource`, E01-S06, fiche D10).
-import type { AuthOAuthServerApi } from "@supabase/supabase-js"
 import type { Theme } from "../schemas"
 import { authorizationIdSchema, consentDecisionSchema, webUrl, type DecisionError } from "../schemas/oauth"
 import { readBrand } from "./brand"
@@ -53,9 +52,34 @@ function scopeLine(scope: string): string {
 
 const UNNAMED_CLIENT = "Client sans nom"
 
-/** Les méthodes serveur OAuth du client d'auth de l'hôte (session à cookies du starter). */
+/** Ce que rend une méthode serveur OAuth de Supabase Auth : la donnée, ou l'erreur. */
+type OAuthResult<T> = { data: T; error: null } | { data: null; error: Error }
+
+/** Une demande d'autorisation, telle que la lit l'écran (`OAuthAuthorizationDetails` de Supabase Auth). */
+type AuthorizationDetails = {
+  authorization_id: string
+  redirect_uri: string
+  client: { name: string; uri: string; logo_uri: string }
+  user: { email: string }
+  /** Omis quand il est vide (omitempty), malgré le type du SDK. */
+  scope?: string
+}
+
+/** Un consentement déjà donné, ou la décision partie : l'adresse de retour vers l'assistant. */
+type AuthorizationRedirect = { redirect_url: string }
+
+/**
+ * Les méthodes serveur OAuth du client d'auth de l'hôte (`supabase.auth.oauth`, session à cookies du starter), décrites
+ * ici et pas importées de `@supabase/supabase-js` : un hôte sans Supabase (dépendance paire facultative) vérifie les types
+ * du moteur sans lui (`moteur-hors-next.md`). L'hôte de référence passe le vrai client : `pnpm type-check` y confronte
+ * ce type.
+ */
 export type ConsentAuth = {
-  oauth: Pick<AuthOAuthServerApi, "getAuthorizationDetails" | "approveAuthorization" | "denyAuthorization">
+  oauth: {
+    getAuthorizationDetails(authorizationId: string): Promise<OAuthResult<AuthorizationDetails | AuthorizationRedirect>>
+    approveAuthorization(authorizationId: string, options: { skipBrowserRedirect: boolean }): Promise<OAuthResult<AuthorizationRedirect>>
+    denyAuthorization(authorizationId: string, options: { skipBrowserRedirect: boolean }): Promise<OAuthResult<AuthorizationRedirect>>
+  }
 }
 
 /**
@@ -276,8 +300,7 @@ export async function consentRequest(
   // Une demande dont le code partirait hors des hôtes admis n'est pas montrée : « lien invalide ».
   if (!admittedReturn(data.redirect_uri)) return { kind: "invalid" }
 
-  // Supabase omet `scope` quand il est vide (omitempty), malgré son type ; l'ordre et les doublons
-  // restent ceux du host.
+  // L'ordre et les doublons restent ceux du host.
   const scopes = (data.scope ?? "").split(/\s+/).filter(Boolean)
   return {
     kind: "ask",

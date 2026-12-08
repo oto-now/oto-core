@@ -1,7 +1,7 @@
 # Moteur hors de Next
 
 - **Statut** : proposé
-- **Dernière révision** : 2026-12-07
+- **Dernière révision** : 2026-12-08
 
 ## Résumé
 
@@ -31,11 +31,11 @@ Trois obstacles l'en empêchaient :
 | Face | Ce qu'elle tire au chargement |
 |---|---|
 | `server` | `postgres`, `zod`, `@otomata_tech/connectors`, `jose`, `ajv`, `aws4fetch`, `fflate`, `nodemailer`, modules de Node |
-| `mcp` | `server`, `@modelcontextprotocol/sdk`, `mcp-handler` (dont Next est une dépendance paire facultative, jamais importée), le bundle du widget généré à l'empaquetage (`mcp/widgets/generated.ts`) |
+| `mcp` | `server`, `@modelcontextprotocol/sdk` (son `McpServer` et son transport Streamable HTTP Web Standard, `mcp/transport.ts`), le bundle du widget généré à l'empaquetage (`mcp/widgets/generated.ts`) |
 | `api` | `server`, `mcp` (noms des outils) |
 | `schemas` | `zod` |
 
-Aucun module de ces faces n'importe `next`, `react`, un `.css` ni `ui/` (relevé le 2026-12-07 ; aucune règle ESLint ne l'interdit hors de `schemas/`, c'est le job `engine-without-next` qui le garde), et `server/oauth.ts` ne prend de Supabase qu'un type, effacé à la transpilation. `@supabase/supabase-js` ne se charge qu'au premier lien magique (`import()` dans `server/invitations.ts`), en mode Supabase seulement. Les faces `ui`, `share` et `widgets` restent propres à un hôte Next et React.
+Aucun module de ces faces n'importe `next`, `react`, un `.css` ni `ui/` (relevé le 2026-12-07 ; aucune règle ESLint ne l'interdit hors de `schemas/`, c'est le job `engine-without-next` qui le garde), et aucun n'importe un type de Supabase : `server/oauth.ts` décrit lui-même les méthodes OAuth du client qu'il reçoit (`ConsentAuth`), que l'hôte de référence confronte au vrai client à son `type-check`, et la règle ESLint des imports `@supabase/*` ne l'exempte plus. `@supabase/supabase-js` ne se charge qu'au premier lien magique (`import()` dans `server/invitations.ts`), en mode Supabase seulement ; cet `import()` porte un `@ts-ignore`, sans quoi `tsc` d'un hôte sans Supabase le refuserait (TS2307), et la suite est typée par `MagicLinkAuth`. Les faces `ui`, `share` et `widgets` restent propres à un hôte Next et React.
 
 ### Dépendances paires
 
@@ -44,9 +44,19 @@ Aucun module de ces faces n'importe `next`, `react`, un `.css` ni `ui/` (relevé
 
 ### Comment un hôte sans Next charge le TypeScript
 
-- Par `tsx` (`node --import tsx`, ou `tsx server.ts`), qui transpile aussi ce qui est sous `node_modules`, ou par un bundler qui transpile `node_modules/@otomata_tech/oto_platform` (esbuild, Vite, webpack). Le paquet ne déclare pas de `type` : `tsx` charge ses fichiers en CommonJS transpilé, qu'un hôte ESM importe sans changement.
+- Par `tsx` (`node --import tsx`, ou `tsx server.ts`), qui transpile aussi ce qui est sous `node_modules`, ou par un bundler qui transpile `node_modules/@otomata_tech/oto_platform` (esbuild, Vite, webpack). Le paquet ne déclare pas de `type` : `tsx` charge ses fichiers en CommonJS transpilé, qu'un hôte ESM importe sans changement. D'où `--import tsx` et pas `--import tsx/esm`, qui n'installe que le crochet ESM : les imports relatifs du paquet, chargés en CommonJS par Node seul, échouent (« Cannot find module './access' »).
 - Node seul ne suffit pas : sa suppression native des types refuse tout fichier sous `node_modules` (`ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`), et les imports relatifs du paquet sont sans extension.
 - La garde : le job `engine-without-next` de la CI (`scripts/ci/moteur-hors-next.mjs`) empaquette le paquet (`pnpm pack`), l'installe dans un projet Node nu, ESM, avec ses seules dépendances paires obligatoires et `tsx` ; il échoue si une dépendance facultative y est installée, si une face du moteur ne se charge pas sous `tsx`, si la première transaction sans `PLATFORM_DATABASE_URL` ne lève pas `PlatformConfigError`, ou si `oto-platform --help` ne répond pas ; puis il monte les portes HTTP sur `node:http` ([portes HTTP hors de Next](portes-http-hors-next.md)). Le job `packed-host-build` garde l'autre cas, l'hôte Next.
+
+### Les types du moteur chez l'hôte
+
+`tsc` de l'hôte vérifie les sources du paquet avec les siennes : `skipLibCheck` n'écarte que les `.d.ts`, et le paquet est publié en `.ts`. Trois règles en découlent, pour toute face du moteur :
+
+- **Aucun type d'une dépendance facultative** : absente, elle fait échouer `tsc` (TS2307), puis tout ce qui en dépend (`any` implicite). Le moteur décrit lui-même ce qu'il emploie d'un client fourni par l'hôte.
+- **TypeScript 5.8 et 5.9** : la 5.9 n'admet plus un `Uint8Array` quelconque comme `BlobPart` ou `BodyInit`, seulement un `Uint8Array<ArrayBuffer>` ; les octets passés à un `Blob` ou à `fetch` passent par `sendableBytes` (`server/bytes.ts`), qui ne copie que des octets posés sur un `SharedArrayBuffer`.
+- **Un seul SDK MCP** : une dépendance du paquet qui exige une autre version du SDK installe deux SDK chez un hôte npm (ERESOLVE s'il déclare le sien, `npm ls` en erreur sinon), et leurs `McpServer` ne s'accordent pas en types. Les deux portes MCP n'emploient que le SDK (`mcp/transport.ts`).
+
+L'hôte vérifie en `moduleResolution: "bundler"` (ou `module: "preserve"`) : les imports relatifs du paquet sont sans extension, ce que `nodenext` refuse. La garde : le job `engine-typecheck` (`scripts/ci/moteur-tsc-hote-nu.mjs`) empaquette le paquet, l'installe par npm dans un projet nu, ESM, avec ses dépendances paires obligatoires, le SDK MCP du paquet et TypeScript 5.9.3, sans Next, React ni Supabase, puis lance `npm ls --all` et `tsc --noEmit` sur un fichier qui importe les quatre faces, et nommément `createPlatformHandler` ([portes HTTP hors de Next](portes-http-hors-next.md)).
 
 ### Adresse de la base, lue au premier appel
 
@@ -72,6 +82,8 @@ Un hôte qui applique ainsi les migrations n'a pas besoin de `migrations sync` ;
 - **Attendre le verrou** au lieu de refuser : deux instances qui démarrent en même temps s'attendraient sans le dire. Écarté.
 - **Exécuter le fichier instruction par instruction**, découpé par le paquet : un découpage faux casserait une migration que Postgres lit bien. Écarté : le fichier part entier ; le découpage ne sert qu'à l'historique.
 - **Retirer le lien magique du paquet** pour ne plus dépendre de Supabase : le mode Supabase en a besoin. Écarté au profit d'un import à la demande.
+- **Garder `mcp-handler`** (1.1.0), qui exige le SDK 1.26.0 exact : **l'aligner** rendrait au paquet les trois failles que corrige la 1.32 ; sa **version 2** demande le SDK 2 (`@modelcontextprotocol/server`), un autre paquet et une migration à part ; un **`overrides`** du SDK reviendrait à chaque hôte npm. Écarté le 2026-12-08 : le paquet n'en employait que le jeton exigé, l'origine publique et un serveur par requête sans SSE, repris dans `mcp/transport.ts` sur le transport Web Standard du SDK ; Redis, SSE et un `setInterval` jamais arrêté partent avec lui.
+- **Un `@ts-expect-error`** sur l'`import()` de Supabase : il échoue là où Supabase est installé (l'hôte de référence), faute d'erreur. **Un module JavaScript** chargeant Supabase, avec sa déclaration : la confrontation au vrai client se perdrait. **Un `import()` au nom non littéral** : les bundlers ne l'empaquettent plus, et l'hôte Next le perdrait. Écartés au profit d'un `@ts-ignore` borné à cette ligne.
 - **Appliquer les migrations au démarrage du serveur** : toujours écarté (ADR-006, [distribution du paquet](distribution-du-paquet.md)) ; `migrations apply` est une commande lancée par l'hôte, à son déploiement.
 
 ## Sécurité et confidentialité
@@ -83,6 +95,7 @@ Un hôte qui applique ainsi les migrations n'a pas besoin de `migrations sync` ;
 ## Écart avec le code
 
 - Le job `bare-postgres` applique toujours la ligne de base par `psql`, et `supabase-local` par `supabase db push` ; `migrations apply` est prouvé par `tests/integration/migrations-apply.test.ts` (une base neuve : tout s'applique, puis rien ; un fichier en échec annulé, puis repris ; une base sans historique refusée), que joue `bare-postgres`. La base locale des tests (`pnpm db:local`, `pnpm verify`) passe encore par la CLI Supabase.
+- `engine-typecheck` ne vérifie qu'une configuration de l'hôte (`module: "preserve"`, `strict`, types de Node) et une version de TypeScript (5.9.3) ; une 6 s'ajoute par commit.
 - La forme de l'historique n'est lue que sur la CLI 2.107 ; la 3.5 du job `supabase-local` n'est pas relue.
 - Aucune API ne laisse l'hôte passer son pool ou sa connexion au moteur : le pool du paquet est unique (`server/sql.ts`).
 
@@ -95,3 +108,4 @@ Un hôte qui applique ainsi les migrations n'a pas besoin de `migrations sync` ;
 ## Historique
 
 - 2026-12-07 : document ouvert ; dépendances paires des écrans et de Supabase facultatives, Supabase chargé au premier lien magique, garde `engine-without-next`, `oto-platform migrations apply` dans l'historique de la CLI Supabase — plan décidé par Alexis (publication en TypeScript gardée, sans découpage), à relire par JB.
+- 2026-12-08 : types du moteur vérifiables chez un hôte nu (types Supabase locaux, `sendableBytes`, `mcp-handler` retiré au profit de `mcp/transport.ts`), `node --import tsx` et pas `tsx/esm`, garde `engine-typecheck` — constat d'un hôte Node non Next, à relire par JB.

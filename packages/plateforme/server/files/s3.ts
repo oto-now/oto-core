@@ -11,6 +11,7 @@
 // commande `oto-platform org delete`.
 import type { AwsClient } from "aws4fetch"
 import { bucketBase, listKeys, OPERATION_TIMEOUT_MS, removeObject, s3Client, storageFailure, type StorageConfig } from "../../cli/storage.mjs"
+import { sendableBytes } from "../bytes"
 import { PlatformConfigError } from "../db"
 import { READ_URL_SECONDS, UPLOAD_URL_SECONDS, type FileStore, type ObjectHead, type ObjectResponse } from "./store"
 
@@ -121,7 +122,7 @@ export function s3FileStore(config: S3Config): FileStore {
       const answer = await client.fetch(objectUrl(key), {
         method: "PUT",
         headers: { "content-type": mime, "content-length": String(bytes.byteLength) },
-        body: bytes,
+        body: sendableBytes(bytes),
         signal: AbortSignal.timeout(OPERATION_TIMEOUT_MS),
       })
       await answer.body?.cancel()
