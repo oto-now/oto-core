@@ -1,5 +1,0 @@
-### Hosts
-- Install: `next`, `react`, `react-dom`, `@phosphor-icons/react`, `react-hook-form`, `@hookform/resolvers` and `@supabase/supabase-js` are now optional peer dependencies: npm and pnpm no longer install them for you. A Next host keeps them in its own `dependencies` (the reference host already does); only `zod` and `@otomata_tech/connectors` remain required.
-- Install: a Node host without Next (a Fastify server, no package screens) loads the `server`, `mcp`, `api` and `schemas` faces under `tsx` or a bundler that transpiles the package in `node_modules`, without Next, React or Supabase installed; `PLATFORM_DATABASE_URL` is read at the first transaction.
-- Server: `@supabase/supabase-js` is loaded on the first magic link (Supabase mode), no longer when `server/` is imported. Nothing to do.
-- CLI: `oto-platform migrations apply` applies the package migrations missing from the database without the Supabase CLI, each in its transaction, in the history of `supabase db push` (`supabase_migrations.schema_migrations`); a second run applies nothing. It refuses a database that has the `platform` schema without any package version in that history.

@@ -1,6 +1,0 @@
-### Hosts
-- API: `GET /api/platform/nodes/view?path=|id=` serves the whole page of a node, the `NodeView` that `loadNode` returns (header, blocks, children, draft for a writer, level), for a host whose screens read through the API; a read without a journal line.
-- API: `GET nodes`, `nodes/links`, `nodes/export`, `nodes/revision`, `rules` and `trash/impact` take `?id=` (the stable id of the node) instead of `?path=`, exactly one of the two (`invalid_arguments` otherwise); an unknown id, or the id of a node the caller cannot read, is refused `not_found` like an unknown path.
-- API: an `id` field is added to each node of `GET nodes/tree`, each match of `GET search` and `GET search/recent`, each line of `GET home`, each link of `GET nodes/links` (with `kind`, both `null` for a link without target) and the answer of `POST nodes/duplicate` (the id of the copy); no existing field changes.
-- Schemas: `TreeNode`, `HomeContent`, `SearchMatch`, `NodeLinksView` and the children of `NodeView` carry `id`; `nodeAddressSchema` validates a path or an id.
-- Server: `loadNode` takes `{ path }` or `{ id }` (`NodeTarget`); `exportNode`, `nodeRevision` and `trashImpact` are exported, and with `nodeLinks` take `{ path }` or `{ id }`.

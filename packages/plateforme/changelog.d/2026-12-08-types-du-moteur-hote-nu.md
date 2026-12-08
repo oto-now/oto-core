@@ -1,6 +1,0 @@
-### Hosts
-- Install: the package no longer depends on `mcp-handler`, nor through it on `redis`, `chalk`, `commander` and a second MCP SDK (1.26.0): an npm host that declares `@modelcontextprotocol/sdk` 1.32.1 installs without ERESOLVE, and `npm ls` passes. A host that imported `mcp-handler` itself declares it in its own dependencies.
-- Install: the `server`, `mcp`, `api` and `schemas` faces pass the host's `tsc` under TypeScript 5.8 and 5.9, without `@supabase/supabase-js` installed, with `moduleResolution: "bundler"` (or `module: "preserve"`). Nothing to do.
-- Install: a Node host without Next loads the package with `node --import tsx`, not `--import tsx/esm`, which fails with « Cannot find module './access' ».
-- MCP: `handleMcpPost` and `handleAdminMcp` answer as before (401 with `WWW-Authenticate`, 406, 415, 413, SSE answers), on any path the host mounts them at, and no longer set `request.auth`. A request other than `POST` with a valid token and a JSON body answers 405 with `Allow: POST`. Nothing to do.
-- Server: `ConsentAuth` (the `auth` passed to `consentRequest` and `consentDecision`) is described by the package instead of being picked from `@supabase/supabase-js`; `supabase.auth` still fits it. Nothing to do.
