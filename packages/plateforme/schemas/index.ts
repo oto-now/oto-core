@@ -87,6 +87,7 @@ export { BLOCK_OPS, NODE_KINDS, nodeKindSchema, readNodeSchema, SECTION_OPS, str
 export { NODE_ID_EXAMPLE, nodeAddressSchema, nodeIdSchema, pathOrIdIssue, READ_TARGET_MISSING, refinePathOrId, refineReadTarget } from "./nodes"
 export type { BlockView, NodeKind, NodeView, ReadNodeInput, TreeNode, WriteNodeInput, WriteOp } from "./nodes"
 export { TREE_PARTS, treeQuerySchema, type TreeFile, type TreeLink, type TreePart, type TreeRules } from "./tree"
+export { NODES_DESCRIBE_MAX, nodesDescribeQuerySchema, type NodeDescription } from "./node-describe"
 export { writeNodeBodySchema } from "./node-body"
 export type { WriteNodeBody, WriteOpBody } from "./node-body"
 export { JOURNAL_PERIODS, journalFiltersSchema, journalSectionSchema } from "./journal"
@@ -101,8 +102,7 @@ export type {
   JournalSection,
 } from "./journal"
 // E05-S12 (lot B) : les activités et les procédures utiles de l'accueil.
-export { USEFUL_PROCEDURES_SHOWN } from "./activity"
-export type { Activity, ActivityPage, ActivityVerb, UsefulProcedure } from "./activity"
+export { USEFUL_PROCEDURES_SHOWN, type Activity, type ActivityPage, type ActivityVerb, type UsefulProcedure } from "./activity"
 // 1.4.13 : la carte « Reprendre » et les vues des pages de l'accueil.
 export {
   HOME_COMMENT_EXCERPT_CHARS,

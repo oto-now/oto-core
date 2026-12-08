@@ -131,6 +131,11 @@ Pour une application Next 15 (App Router) sur Supabase.
      la demande les règles propres du nœud (`{ general, teams: [{ id, name, level }], people }`, sans nom de personne,
      `null` sans règle propre), le fichier d'une page réduite à un bloc `file` publié (`{ id, name, mime, size }`) et les
      liens sortants publiés d'une procédure vers les nœuds lus (`[{ id, path }]`, `null` hors d'une procédure).
+   - `GET nodes/describe?ids=<id>,<id>` : un lot de 100 identifiants au plus (au-delà, ou un identifiant mal formé :
+     `invalid_arguments`), `{ nodes }` dans l'ordre demandé. Chacun porte l'état de `node.describe` (`state` : `present`,
+     `trashed` ou `missing` ; `can_read`) ; un nœud illisible vaut `missing`, comme un inconnu. Un nœud `present` porte
+     aussi `kind`, `path`, `title`, `summary`, `updatedAt`, `updatedByName`, `childrenCount` (ses enfants lus), `level`,
+     `rules` et `file` (les formes de l'arbre). En processus : `describeNodesForScreen` (face `server`).
    - `GET nodes/links?path=|id=` : liens sortants et entrants d'un nœud (« Contenus liés »), avec l'`id` et le `kind`
      du nœud lié (`null` pour un lien sans cible).
    - `GET nodes/impact?path=&new_path=` : qui gagne, perd ou change d'accès si le nœud se déplace.
