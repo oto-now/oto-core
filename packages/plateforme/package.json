@@ -31,6 +31,7 @@
     "LICENSE"
   ],
   "sideEffects": false,
+  "type": "module",
   "exports": {
     "./ui": "./ui/index.ts",
     "./ui/styles.css": "./ui/styles.css",
