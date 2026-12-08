@@ -19,6 +19,12 @@ Version 1.0.0 describes the whole package; each later version lists what it chan
 
 ## Unreleased
 
+## 2.7.0 — 2026-12-08
+
+### Hosts
+- Server: the e-mails the package sends itself, the invitation (OIDC mode) and the grouped comments e-mail, take the host's colours: `PLATFORM_MAIL_BUTTON_COLOR` and `PLATFORM_MAIL_BUTTON_TEXT_COLOR` (the button), `PLATFORM_MAIL_INK_COLOR` (the text), `PLATFORM_MAIL_HAIRLINE_COLOR` (the hairlines of the comments e-mail), `PLATFORM_MAIL_BACKGROUND_COLOR` (the page background around the white card, `#f4f4f5` without it), each `#rgb` or `#rrggbb`, and `PLATFORM_MAIL_LOGO_URL` (`https://`), the platform logo shown when the organisation has none. Each optional; absent or of another form, the former neutral styling, unchanged. Nothing to do to keep it.
+- CLI: `comments notify` reads them from its environment, like `PLATFORM_SMTP_URL`. `cli/mail.mjs` exports `mailStyles(env)` and `httpsLogo`; `MAIL_STYLES` is the neutral styling, with three more keys (`section`, `quote`, `logoUrl`).
+
 ## 2.6.0 — 2026-12-08
 
 ### Hosts
