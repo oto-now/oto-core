@@ -75,9 +75,9 @@ beforeEach(() => {
       { id: 7, at: "2026-09-20T08:05:00Z", userId: IDENTITE.user.id, userName: IDENTITE.user.name, verb: "ran", kind: "procedure", path: "ventes/relance", title: "Relancer les impayés", count: 1, ctx: "K7M2-9QXR" },
     ],
   })
-  vi.mocked(usefulProcedures).mockResolvedValue([{ path: "ventes/relance", title: "Relancer les impayés" }])
+  vi.mocked(usefulProcedures).mockResolvedValue([{ id: "id:ventes/relance", path: "ventes/relance", title: "Relancer les impayés" }])
   vi.mocked(homeContents).mockResolvedValue({
-    items: [{ id: "id:ventes/grille", path: "ventes/grille", title: "Grille tarifaire", kind: "page", space: { kind: "team", name: "Ventes" }, at: "2026-09-20T08:00:00Z" }],
+    items: [{ id: "id:ventes/grille", path: "ventes/grille", title: "Grille tarifaire", kind: "page", space: { kind: "team", name: "Ventes" }, at: "2026-09-20T08:00:00Z", updatedByName: "Claire Morel" }],
     hasMore: false,
   })
   vi.mocked(homeComments).mockResolvedValue({

@@ -70,7 +70,11 @@ rejoue sur chaque lot, et les règles d'une valeur de tableau (`tables.ts` : `is
   réduite à lui et les liens publiés d'une procédure (`tree-parts.ts`) ; `GET nodes/describe?ids=` lit un lot de 100
   identifiants au plus (`describeNodesForScreen`, `node-descriptions.ts`) : l'état de `node.describe` et, d'un nœud lu,
   genre, chemin, titre, résumé, dernière modification et son auteur, enfants lus, niveau, règles sans nom de personne et
-  fichier, en un nombre fixe d'instructions, lecture sans journal ; `GET nodes/view?path=|id=` rend la page entière d'un nœud
+  fichier, en un nombre fixe d'instructions, lecture sans journal ; `GET home` (`homeContents`) se filtre par sous-arbre
+  (`root`), genres (`kinds`), auteur de la dernière modification (`author`) et taille de page (`limit`, 20 au plus), chaque
+  ligne avec `updatedByName` ; `GET home/procedures?limit=` sert `usefulProcedures` ; `GET search` prend `kind`, `root` et
+  `limit` (20 au plus, les suivants de `find` sans extrait) ; la racine d'une liste filtrée se décide en un point
+  (`readableSubtree`, `server/nodes/subtree.ts`), refusée comme un chemin inconnu ; `GET nodes/view?path=|id=` rend la page entière d'un nœud
   (`loadNode`, `NodeView`, chaque enfant avec son `id`), pour un hôte dont les écrans lisent par l'API ; `GET nodes`,
   `nodes/links`, `nodes/export`, `nodes/revision`, `rules` et `trash/impact` prennent `?id=` à la place de `?path=`
   (exactement l'un des deux, un identifiant inconnu ou illisible refusé comme un chemin inconnu), et `search`,
