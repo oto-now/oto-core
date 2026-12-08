@@ -19,6 +19,7 @@ const contenu = (rang: number, surcharge: Partial<HomeContent> = {}): HomeConten
   kind: "page",
   space: { kind: "team", name: "Ventes" },
   at: "2026-09-26T08:00:00Z",
+  updatedByName: "Claire Morel",
   ...surcharge,
 })
 

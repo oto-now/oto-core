@@ -7,8 +7,26 @@ import { nodePathSchema } from "./nodes"
 /** Une recherche de la palette tient sur une ligne : 200 caractères au plus, comme un titre. */
 export const SEARCH_QUERY_MAX = 200
 
-/** `GET /api/platform/search?q=` : les mots cherchés, espaces retirés. */
-export const searchQuerySchema = z.object({ q: z.string().trim().min(1).max(SEARCH_QUERY_MAX) })
+/** Les genres que la recherche filtre (`kind`), ceux de `type` de `find` : `page` garde aussi les Contextes (N12). */
+export const SEARCH_KINDS = ["page", "procedure", "table"] as const
+
+/** Nœuds rendus par défaut : les trois que `find` sert en détail, avec leur extrait. */
+export const SEARCH_LIMIT_DEFAULT = 3
+
+/** Nœuds demandés au plus (`limit`), comme une page de l'accueil ; `find` en sert treize au plus, trois en détail puis dix. */
+export const SEARCH_LIMIT_MAX = 20
+
+/**
+ * `GET /api/platform/search?q=` : les mots cherchés, espaces retirés. Pour un hôte dont les écrans lisent par l'API :
+ * `kind`, un genre ; `root`, le sous-arbre d'un nœud (lui compris), filtré sur les nœuds trouvés ; `limit`, les nœuds
+ * rendus, `SEARCH_LIMIT_MAX` au plus.
+ */
+export const searchQuerySchema = z.object({
+  q: z.string().trim().min(1).max(SEARCH_QUERY_MAX),
+  kind: z.enum(SEARCH_KINDS).optional(),
+  root: nodePathSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(SEARCH_LIMIT_MAX).default(SEARCH_LIMIT_DEFAULT),
+})
 
 /** `GET /api/platform/search/recent?exclude=` (E11-S15, AC-b4) : la page qu'on édite, que la liste de « @ » ne propose pas. */
 export const recentQuerySchema = z.object({ exclude: nodePathSchema.optional() })

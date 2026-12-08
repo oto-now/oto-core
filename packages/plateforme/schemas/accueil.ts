@@ -3,7 +3,8 @@
 // (`ui/` ne lit pas `server/`). Sans ce module, le service, l'API et l'écran décriraient chacun une ligne, et
 // l'écran écrirait en chiffres les bornes du service.
 import * as z from "zod/v4"
-import { nodePathSchema, type NodeKind } from "./nodes"
+import { NODE_KINDS, nodePathSchema, type NodeKind } from "./nodes"
+import { commaList } from "./tree"
 
 /** Les onglets lus par le service : les contenus modifiés récemment, puis les plus consultés. « Fil » est le journal par gestes. */
 export const HOME_TABS = ["recent", "viewed"] as const
@@ -33,12 +34,27 @@ export const LAUNCH_PROCEDURES_SHOWN = 10
 /** Les vues d'une page se gardent 90 jours : assez pour la période des plus consultés, et rien au-delà. */
 export const NODE_VIEWS_KEPT_DAYS = 90
 
-/** `GET /api/platform/home?tab=&scope=&offset=` : une page de la carte « Reprendre ». */
+/** Le nombre de lignes qu'une liste de l'accueil demande (`limit`) : de 1 à `HOME_PAGE_SIZE` ; au-delà, `invalid_arguments`. */
+const homeLimit = (byDefault: number) => z.coerce.number().int().min(1).max(HOME_PAGE_SIZE).default(byDefault)
+
+/**
+ * `GET /api/platform/home?tab=&scope=&offset=` : une page de la carte « Reprendre ». Pour un hôte dont les écrans lisent
+ * par l'API : `root`, le sous-arbre d'un nœud (lui compris) ; `kinds`, les genres gardés, séparés par des virgules (sans
+ * genre, tous) ; `author`, la personne de la dernière modification (`updatedByName`) ; `limit`, les lignes de la page,
+ * `HOME_PAGE_SIZE` au plus.
+ */
 export const homeContentsQuerySchema = z.strictObject({
   tab: z.enum(HOME_TABS),
   scope: z.enum(HOME_SCOPES).default("teams"),
   offset: z.coerce.number().int().min(0).max(HOME_OFFSET_MAX).default(0),
+  limit: homeLimit(HOME_PAGE_SIZE),
+  root: nodePathSchema.optional(),
+  kinds: commaList(z.enum(NODE_KINDS)),
+  author: z.uuid().optional(),
 })
+
+/** `GET /api/platform/home/procedures?limit=` : les procédures utiles de « Lancer avec Claude » (`usefulProcedures`). */
+export const homeProceduresQuerySchema = z.strictObject({ limit: homeLimit(LAUNCH_PROCEDURES_SHOWN) })
 
 /** `GET /api/platform/home/activities?scope=` : le fil de l'accueil, au filtre choisi (1.4.13). */
 export const homeActivitiesQuerySchema = z.strictObject({ scope: z.enum(HOME_SCOPES).default("teams") })
@@ -54,8 +70,9 @@ export type HomeSpace = { kind: "team"; name: string } | { kind: "org" } | { kin
 
 /**
  * Une ligne de la carte : le contenu (identifiant stable ; chemin courant, qui l'ouvre ; titre, genre), son espace, la date de sa dernière
- * modification (`recent`) ou de sa dernière consultation (`viewed`). `views` : sur l'onglet `viewed`, les consultations
- * à l'écran et les lectures par un assistant sur `HOME_VIEWED_DAYS` jours.
+ * modification (`recent`) ou de sa dernière consultation (`viewed`), le nom de l'auteur de sa dernière modification
+ * (`updatedByName`, celui que sa page montre ; nul sans auteur ou hors de l'organisation). `views` : sur l'onglet
+ * `viewed`, les consultations à l'écran et les lectures par un assistant sur `HOME_VIEWED_DAYS` jours.
  */
 export type HomeContent = {
   id: string
@@ -64,6 +81,7 @@ export type HomeContent = {
   kind: NodeKind
   space: HomeSpace
   at: string
+  updatedByName: string | null
   views?: { screen: number; assistant: number }
 }
 

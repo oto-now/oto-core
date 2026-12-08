@@ -11,16 +11,24 @@ export const TREE_PARTS = ["rules", "file", "links"] as const
 export type TreePart = (typeof TREE_PARTS)[number]
 
 /**
+ * Une liste de valeurs d'une adresse, séparées par des virgules (`include` de l'arbre, `kinds` de l'accueil) : chacune une
+ * fois, sans vide ; absente, la liste vide. Une valeur hors de `item` : `invalid_arguments`.
+ */
+export function commaList<T extends z.ZodType<string, string>>(item: T) {
+  return z
+    .string()
+    .optional()
+    .transform((value) => [...new Set((value ?? "").split(",").map((part) => part.trim()).filter((part) => part !== ""))])
+    .pipe(z.array(item))
+}
+
+/**
  * Les paramètres de `GET nodes/tree` : `root`, le chemin du sous-arbre servi ; `include`, les parties demandées,
  * séparées par des virgules. Une partie inconnue : `invalid_arguments`.
  */
 export const treeQuerySchema = z.object({
   root: nodePathSchema.optional(),
-  include: z
-    .string()
-    .optional()
-    .transform((value) => [...new Set((value ?? "").split(",").map((part) => part.trim()).filter((part) => part !== ""))])
-    .pipe(z.array(z.enum(TREE_PARTS))),
+  include: commaList(z.enum(TREE_PARTS)),
 })
 
 /**

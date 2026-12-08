@@ -42,7 +42,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(getPlatformIdentity).mockResolvedValue({ data: { identity: IDENTITE, session: SESSION } })
   vi.mocked(getRequestOrigin).mockResolvedValue("https://acme.example.test")
-  vi.mocked(usefulProcedures).mockResolvedValue([{ path: "ventes/qualifier_prospects", title: "Qualifier un prospect" }])
+  vi.mocked(usefulProcedures).mockResolvedValue([{ id: "id:ventes/qualifier_prospects", path: "ventes/qualifier_prospects", title: "Qualifier un prospect" }])
   vi.mocked(lastConnections).mockResolvedValue([{ family: "Claude", signature: "claude-code@2.1.280", at: "2026-09-23T09:00:00Z" }])
 })
 

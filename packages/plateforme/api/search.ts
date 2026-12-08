@@ -3,12 +3,14 @@
 // contenu publié, par le service de l'outil `find` (même recherche, architecture § 5 : « MCP,
 // écrans »). Adaptateur mince : la recherche et le filtre de niveau sont dans `server/find.ts` ; sans
 // catalogue passé, aucune fonction n'est cherchée. Sans elle, la palette ne cherche que les titres
-// que le rail montre.
+// que le rail montre. Pour un hôte dont les écrans lisent par l'API (la palette, « @ ») : un genre (`kind`, le `type` de
+// `find`), un sous-arbre (`root`, filtré sur les nœuds trouvés, qu'elle lit déjà) et le nombre de nœuds (`limit`).
 import { isRecord } from "../schemas/tables"
 import { recentQuerySchema, searchQuerySchema, type SearchMatch } from "../schemas/search"
 import { recentDocuments } from "../server/context/blocks/recent"
 import { invalidInput } from "../server/errors"
 import { find } from "../server/find"
+import { inSubtree, readableSubtree, type Subtree } from "../server/nodes/subtree"
 import type { ResourceRoutes, Route } from "./handler"
 
 /** Le premier extrait d'un nœud trouvé, là où la requête est (titre, résumé ou bloc). */
@@ -17,14 +19,26 @@ function extrait(places: unknown): string | null {
   return isRecord(premier) && typeof premier.snippet === "string" && premier.snippet !== "" ? premier.snippet : null
 }
 
-/** Les nœuds trouvés, lus champ par champ dans les données de `find`. */
-function correspondances(data: Record<string, unknown> | undefined): SearchMatch[] {
-  const lus = Array.isArray(data?.matches) ? data.matches : []
-  return lus.flatMap((match) =>
+/** Les nœuds d'une liste de `find` (`matches`, en détail ; `others`, les suivants, sans extrait), lus champ par champ. */
+function correspondances(lus: unknown): SearchMatch[] {
+  return (Array.isArray(lus) ? lus : []).flatMap((match) =>
     isRecord(match) && typeof match.id === "string" && typeof match.path === "string" && typeof match.kind === "string" && typeof match.title === "string"
       ? [{ id: match.id, path: match.path, kind: match.kind, title: match.title, snippet: extrait(match.places) }]
       : [],
   )
+}
+
+/**
+ * Les nœuds rendus et ce qui reste : les nœuds en détail de `find`, puis ses suivants, ceux du sous-arbre, `limit` au
+ * plus. `more` : sans sous-arbre, les nœuds trouvés au-delà de ceux rendus (`more_nodes` compte ceux qui suivent les
+ * nœuds en détail) ; avec un sous-arbre, ceux du sous-arbre parmi les nœuds lus, au-delà de ceux rendus.
+ */
+function resultats(data: Record<string, unknown> | undefined, subtree: Subtree, limit: number): { matches: SearchMatch[]; more: number } {
+  const detail = correspondances(data?.matches)
+  const trouves = [...detail, ...correspondances(data?.others)].filter((match) => inSubtree(subtree, match.path))
+  const matches = trouves.slice(0, limit)
+  const total = subtree === null ? detail.length + (typeof data?.more_nodes === "number" ? data.more_nodes : 0) : trouves.length
+  return { matches, more: Math.max(0, total - matches.length) }
 }
 
 const searchRoute: Route = {
@@ -32,8 +46,11 @@ const searchRoute: Route = {
   async handle({ db, identity, request }) {
     const parsed = searchQuerySchema.safeParse(Object.fromEntries(new URL(request.url).searchParams))
     if (!parsed.success) throw invalidInput(parsed.error)
-    const output = await find(db, identity, { query: parsed.data.q }, { functions: [], activeConnectors: new Set<string>() })
-    return { status: 200, data: { matches: correspondances(output.data), more: typeof output.data?.more_nodes === "number" ? output.data.more_nodes : 0 } }
+    const { q, kind, root, limit } = parsed.data
+    // Une racine que la personne ne lit pas est refusée avant toute recherche, comme un chemin inconnu (H68).
+    const subtree = await readableSubtree(db, identity, root)
+    const output = await find(db, identity, { query: q, type: kind }, { functions: [], activeConnectors: new Set<string>() })
+    return { status: 200, data: resultats(output.data, subtree, limit) }
   },
 }
 

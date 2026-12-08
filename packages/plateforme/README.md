@@ -136,6 +136,17 @@ Pour une application Next 15 (App Router) sur Supabase.
      `trashed` ou `missing` ; `can_read`) ; un nœud illisible vaut `missing`, comme un inconnu. Un nœud `present` porte
      aussi `kind`, `path`, `title`, `summary`, `updatedAt`, `updatedByName`, `childrenCount` (ses enfants lus), `level`,
      `rules` et `file` (les formes de l'arbre). En processus : `describeNodesForScreen` (face `server`).
+   - `GET home?tab=recent|viewed&scope=me|teams|org&offset=` : une page de la carte « Reprendre » (`homeContents`),
+     chaque ligne avec `updatedByName` (le nom de l'auteur de la dernière modification, celui que sa page montre). Filtres :
+     `root=<chemin>` (le sous-arbre de ce nœud, lui compris ; une racine illisible ou inconnue : `not_found`),
+     `kinds=page,procedure` (les genres gardés), `author=<id d'une personne>` (l'auteur de la dernière modification) et
+     `limit=` (de 1 à 20, 20 par défaut ; au-delà : `invalid_arguments`).
+   - `GET home/procedures?limit=` : les procédures utiles de la personne (`usefulProcedures`), `{ procedures: [{ id, path,
+     title }] }`, 10 par défaut, 20 au plus.
+   - `GET search?q=` : `{ matches: [{ id, path, kind, title, snippet }], more }`, les trois nœuds que `find` sert en
+     détail. `kind=page|procedure|table` (le `type` de `find`, Contextes compris dans `page`), `root=<chemin>` (filtré sur
+     les nœuds trouvés ; une racine illisible ou inconnue : `not_found`) et `limit=` (de 1 à 20 ; au-delà de trois, les
+     nœuds suivants de `find`, treize au plus, sans extrait).
    - `GET nodes/links?path=|id=` : liens sortants et entrants d'un nœud (« Contenus liés »), avec l'`id` et le `kind`
      du nœud lié (`null` pour un lien sans cible).
    - `GET nodes/impact?path=&new_path=` : qui gagne, perd ou change d'accès si le nœud se déplace.

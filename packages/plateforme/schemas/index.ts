@@ -104,18 +104,9 @@ export type {
 // E05-S12 (lot B) : les activités et les procédures utiles de l'accueil.
 export { USEFUL_PROCEDURES_SHOWN, type Activity, type ActivityPage, type ActivityVerb, type UsefulProcedure } from "./activity"
 // 1.4.13 : la carte « Reprendre » et les vues des pages de l'accueil.
-export {
-  HOME_COMMENT_EXCERPT_CHARS,
-  HOME_COMMENTS_SHOWN,
-  HOME_PAGE_SIZE,
-  HOME_SCOPES,
-  HOME_VIEWED_DAYS,
-  homeActivitiesQuerySchema,
-  homeContentsQuerySchema,
-  LAUNCH_PROCEDURES_SHOWN,
-  NODE_VIEWS_KEPT_DAYS,
-  nodeViewSchema,
-} from "./accueil"
+export { HOME_COMMENT_EXCERPT_CHARS, HOME_COMMENTS_SHOWN, HOME_PAGE_SIZE, HOME_SCOPES, HOME_VIEWED_DAYS } from "./accueil"
+export { homeActivitiesQuerySchema, homeContentsQuerySchema, homeProceduresQuerySchema } from "./accueil"
+export { LAUNCH_PROCEDURES_SHOWN, NODE_VIEWS_KEPT_DAYS, nodeViewSchema } from "./accueil"
 export type { HomeComments, HomeCommentThread, HomeContent, HomeContentsPage, HomeScope, HomeSpace, HomeTab } from "./accueil"
 // Les bornes du nom, des domaines de travail, des seuils, du motif et du préfixe ne sortent que par les
 // schémas qui les composent : les schémas servis du MCP admin les en tirent (`orgSettingsSchema.shape`,
