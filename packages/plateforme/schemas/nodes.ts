@@ -46,6 +46,13 @@ export function refinePathOrId(optional = false) {
   }
 }
 
+/**
+ * Un nœud désigné dans l'adresse d'une lecture de l'API (`GET nodes`, `nodes/view`, `nodes/links`, `nodes/export`,
+ * `nodes/revision`, `trash/impact`) : son chemin ou son identifiant stable, exactement l'un des deux (`refinePathOrId`).
+ * Sans lui, un hôte qui garde ses pages par identifiant devrait d'abord retrouver leur chemin.
+ */
+export const nodeAddressSchema = z.object({ path: nodePathSchema.optional(), id: nodeIdSchema.optional() }).superRefine(refinePathOrId())
+
 /** Le refus d'une lecture sans cible, du schéma comme du service (`readFileAlone`). */
 export const READ_TARGET_MISSING = "Give path or id, or file alone to read a file by its id."
 
@@ -389,7 +396,7 @@ export type NodeView = {
   owner: { kind: "org" | "team" | "user"; teamName?: string; leadName?: string; userName?: string; you?: boolean }
   level: 1 | 2 | 3
   parent: { path: string; title: string } | null
-  children: { path: string; title: string; summary: string; kind: NodeKind; status: "draft" | "published" }[]
+  children: { id: string; path: string; title: string; summary: string; kind: NodeKind; status: "draft" | "published" }[]
   childrenTotal: number
   blocks: BlockView[]
   outline: { blockId: string; title: string; level: number; chars: number }[]
@@ -408,8 +415,8 @@ export type NodeView = {
   rowsTotal?: number
 }
 
-/** Un nœud de l'arbre des écrans (AC36) : triés par chemin, rattachés à l'ancêtre visible. */
-export type TreeNode = { path: string; title: string; kind: NodeKind; status: "draft" | "published"; children: TreeNode[] }
+/** Un nœud de l'arbre des écrans (AC36) : triés par chemin, rattachés à l'ancêtre visible ; `id`, son identifiant stable. */
+export type TreeNode = { id: string; path: string; title: string; kind: NodeKind; status: "draft" | "published"; children: TreeNode[] }
 
 /**
  * Le paramètre `version` de la page d'un nœud (E05-S02, AC9) : `published` (E11-S07) montre la version publiée à

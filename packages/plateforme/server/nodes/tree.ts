@@ -50,7 +50,7 @@ export async function visibleTree(db: PlatformDb, identity: Identity): Promise<{
   const visible = rows.filter((row) => (levels.get(row.id) ?? ACCESS_LEVELS.none) >= ACCESS_LEVELS.read).sort(comparePaths)
   const kept = visible.slice(0, TREE_MAX)
   const byPath = new Map<string, TreeNode>(
-    kept.map((row) => [row.path, { path: row.path, title: row.title, kind: kindOf(row.kind), status: statusOf(row.status), children: [] }]),
+    kept.map((row) => [row.path, { id: row.id, path: row.path, title: row.title, kind: kindOf(row.kind), status: statusOf(row.status), children: [] }]),
   )
   const tree: TreeNode[] = []
   for (const row of kept) {

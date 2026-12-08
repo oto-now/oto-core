@@ -21,8 +21,8 @@ function extrait(places: unknown): string | null {
 function correspondances(data: Record<string, unknown> | undefined): SearchMatch[] {
   const lus = Array.isArray(data?.matches) ? data.matches : []
   return lus.flatMap((match) =>
-    isRecord(match) && typeof match.path === "string" && typeof match.kind === "string" && typeof match.title === "string"
-      ? [{ path: match.path, kind: match.kind, title: match.title, snippet: extrait(match.places) }]
+    isRecord(match) && typeof match.id === "string" && typeof match.path === "string" && typeof match.kind === "string" && typeof match.title === "string"
+      ? [{ id: match.id, path: match.path, kind: match.kind, title: match.title, snippet: extrait(match.places) }]
       : [],
   )
 }
@@ -50,7 +50,7 @@ const recentRoute: Route = {
     const parsed = recentQuerySchema.safeParse(Object.fromEntries(new URL(request.url).searchParams))
     if (!parsed.success) throw invalidInput(parsed.error)
     const documents = await recentDocuments(db, identity)
-    const matches: SearchMatch[] = documents.flatMap(({ path, kind, title }) => (path === parsed.data.exclude ? [] : [{ path, kind, title, snippet: null }]))
+    const matches: SearchMatch[] = documents.flatMap(({ id, path, kind, title }) => (path === parsed.data.exclude ? [] : [{ id, path, kind, title, snippet: null }]))
     return { status: 200, data: { matches } }
   },
 }

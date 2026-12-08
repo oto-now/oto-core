@@ -19,7 +19,7 @@ import { fileStore } from "../files/store"
 import type { Identity } from "../identity"
 import type { Mutation } from "../members"
 import { purgeExpiredExports } from "../transfer/files"
-import { findNode, NODE_SQL_COLUMNS, unknownNode, type NodeRow } from "./lookup"
+import { findTarget, NODE_SQL_COLUMNS, nodeAddress, type NodeRow, type NodeTarget } from "./lookup"
 import { structureOf } from "./move"
 import { freePath, lastSegment } from "./segments"
 import { sharedWith, sharedWithLine } from "./trash-impact"
@@ -81,14 +81,13 @@ async function liveDescendants(db: PlatformDb, identity: Identity, node: NodeRow
 type TrashPlan = { node: NodeRow; descendants: { id: string; path: string }[] }
 
 /**
- * La décision de la corbeille (AC-b11), sans écrire : le nœud lu par `findNode` ; ce que l'arbre garde en
+ * La décision de la corbeille (AC-b11), sans écrire : le nœud lu par `findTarget` ; ce que l'arbre garde en
  * place refusé ; la gestion exigée ; un sous-arbre qui porte un contenu que la personne ne voit pas refusé
  * (sa purge l'effacerait sans que son propriétaire le sache, HN-E05S10e-3). Lue par `trashNode` et par le
  * récapitulatif de `node.trash` (E11-S02, AC-e1).
  */
-async function trashPlan(db: PlatformDb, identity: Identity, path: string): Promise<TrashPlan> {
-  const found = await findNode(db, identity, path)
-  if (!found) throw unknownNode(path, identity.org.prefix)
+async function trashPlan(db: PlatformDb, identity: Identity, target: NodeTarget): Promise<TrashPlan> {
+  const found = await findTarget(db, identity, target)
   const { node } = found
   await refuseStructure(db, identity, node)
   if (found.level < ACCESS_LEVELS.manage) await requireNodeLevel(db, identity, { id: node.id, path: node.path }, "trash")
@@ -113,7 +112,7 @@ async function trashPlan(db: PlatformDb, identity: Identity, path: string): Prom
 export async function trashNode(db: PlatformDb, identity: Identity, input: unknown): Promise<Mutation<{ path: string; count: number }>> {
   const parsed = nodePathBodySchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
-  const plan = await trashPlan(db, identity, parsed.data.path)
+  const plan = await trashPlan(db, identity, { path: parsed.data.path })
   const { node } = plan
   const descendants = plan.descendants.map((row) => row.id)
   const teamId = teamOf(await ownerOf(db, node.id))
@@ -257,13 +256,11 @@ function underIt(count: number): string {
 }
 
 /**
- * Qui perd l'accès si ce contenu part à la corbeille (`GET trash/impact`, le dialogue de suppression de l'écran) : les
- * contrôles de `trashNode` d'abord (`trashPlan` : la gestion, tout ce qu'il porte visible), sans rien écrire.
+ * Qui perd l'accès si ce contenu part à la corbeille (`GET trash/impact?path=|id=`, le dialogue de suppression de l'écran) :
+ * les contrôles de `trashNode` d'abord (`trashPlan` : la gestion, tout ce qu'il porte visible), sans rien écrire.
  */
 export async function trashImpact(db: PlatformDb, identity: Identity, input: unknown): Promise<TrashImpact> {
-  const parsed = nodePathBodySchema.safeParse(input)
-  if (!parsed.success) throw invalidInput(parsed.error)
-  const { node, descendants } = await trashPlan(db, identity, parsed.data.path)
+  const { node, descendants } = await trashPlan(db, identity, nodeAddress(input))
   const ownerTeamId = teamOf(await ownerOf(db, node.id))
   return { path: node.path, shared: await sharedWith(db, identity, { nodeIds: [node.id, ...descendants.map((row) => row.id)], ownerTeamId }) }
 }
@@ -273,7 +270,7 @@ export async function trashImpact(db: PlatformDb, identity: Identity, input: unk
  * perd l'accès, quand le contenu ou un contenu dessous est partagé hors de son équipe.
  */
 async function summarizeTrash(context: FunctionContext, args: { path: string }): Promise<FunctionSummary> {
-  const { node, descendants } = await trashPlan(context.db, context.identity, args.path)
+  const { node, descendants } = await trashPlan(context.db, context.identity, { path: args.path })
   const listed = descendants.length > 0 ? [boundedList(descendants.map((row) => `- ${row.path}`), "\n")] : []
   const under = descendants.length > 0 ? `, ${underIt(descendants.length)}:` : "."
   const ownerTeamId = teamOf(await ownerOf(context.db, node.id))

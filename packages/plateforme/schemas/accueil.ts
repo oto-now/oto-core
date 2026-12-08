@@ -53,11 +53,12 @@ export const nodeViewSchema = z.strictObject({ path: nodePathSchema })
 export type HomeSpace = { kind: "team"; name: string } | { kind: "org" } | { kind: "user" }
 
 /**
- * Une ligne de la carte : le contenu (chemin courant, qui l'ouvre ; titre, genre), son espace, la date de sa dernière
+ * Une ligne de la carte : le contenu (identifiant stable ; chemin courant, qui l'ouvre ; titre, genre), son espace, la date de sa dernière
  * modification (`recent`) ou de sa dernière consultation (`viewed`). `views` : sur l'onglet `viewed`, les consultations
  * à l'écran et les lectures par un assistant sur `HOME_VIEWED_DAYS` jours.
  */
 export type HomeContent = {
+  id: string
   path: string
   title: string
   kind: NodeKind

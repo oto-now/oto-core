@@ -121,10 +121,16 @@ Pour une application Next 15 (App Router) sur Supabase.
 
    Routes de `/api/platform/*` des gestes du rail et du partage public, servies par la même route
    de l'hôte :
-   - `GET nodes/links?path=` : liens sortants et entrants d'un nœud (« Contenus liés »).
+   - `GET nodes/view?path=|id=` : la page entière d'un nœud (`NodeView` de `loadNode`), pour un hôte dont les écrans
+     lisent par l'API. `GET nodes`, `nodes/links`, `nodes/export`, `nodes/revision`, `rules` et `trash/impact` prennent
+     aussi `?id=` (l'identifiant stable) à la place de `?path=`, exactement l'un des deux ; un identifiant inconnu ou
+     illisible est refusé comme un chemin inconnu (`not_found`). L'arbre, la recherche, l'accueil et les liens rendent
+     l'`id` de chaque nœud.
+   - `GET nodes/links?path=|id=` : liens sortants et entrants d'un nœud (« Contenus liés »), avec l'`id` et le `kind`
+     du nœud lié (`null` pour un lien sans cible).
    - `GET nodes/impact?path=&new_path=` : qui gagne, perd ou change d'accès si le nœud se déplace.
    - `POST nodes/position` `{ path, after }` : range un nœud juste après un frère (`null` : en tête).
-   - `POST nodes/duplicate` `{ path }` : copie le nœud et son sous-arbre, juste après lui ; les fichiers joints
+   - `POST nodes/duplicate` `{ path }` : copie le nœud et son sous-arbre, juste après lui, et rend l'`id` de la copie ; les fichiers joints
      que ses blocs publiés citent sont copiés sous des identifiants neufs (objets copiés dans le bucket).
    - `POST nodes/access` `{ path, access, level? }` : accès général, `organisation` (niveau `read`,
      `write` ou `manage`, `read` par défaut ; `manage` à l'administrateur) ou `restricted`.

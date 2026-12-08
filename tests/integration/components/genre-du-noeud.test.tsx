@@ -23,7 +23,7 @@ afterEach(() => {
 })
 
 describe("EcranDeNoeud, « Transformer » in the « ⋯ » menu", () => {
-  const noeud = (path: string, kind: TreeNode["kind"], children: TreeNode[] = []): TreeNode => ({ path, kind, title: path, status: "published", children })
+  const noeud = (path: string, kind: TreeNode["kind"], children: TreeNode[] = []): TreeNode => ({ id: `id:${path}`, path, kind, title: path, status: "published", children })
   const arbre = (parent: TreeNode["kind"]): TreeNode[] => [noeud("guide", "page", [noeud("ventes", parent, [noeud(CHEMIN, "page")])])]
   const transformer = () => screen.queryByRole("menuitem", { name: /^Transformer en (procédure|page)/ })
 

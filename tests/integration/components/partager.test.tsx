@@ -52,7 +52,7 @@ const SUJETS = {
   ],
 }
 
-const ARBRE: TreeNode[] = [{ path: "guide", kind: "page", title: "Guide", status: "published", children: [{ path: "ventes", kind: "page", title: "Ventes", status: "published", children: [] }] }]
+const ARBRE: TreeNode[] = [{ id: "id:guide", path: "guide", kind: "page", title: "Guide", status: "published", children: [{ id: "id:ventes", path: "ventes", kind: "page", title: "Ventes", status: "published", children: [] }] }]
 
 const rafraichir = vi.fn()
 const fetchMock = vi.fn<typeof fetch>()
