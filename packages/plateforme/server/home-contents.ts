@@ -131,7 +131,7 @@ function spaceOf(node: Pick<Candidate, "owner_kind" | "owner_team_name">): HomeS
 /** Une ligne de la carte. */
 function contentOf(node: Candidate & Partial<Pick<Viewed, "screen" | "assistant">>, kind: NodeKind): HomeContent {
   const views = node.screen === undefined ? {} : { views: { screen: node.screen, assistant: node.assistant ?? 0 } }
-  return { path: node.path, title: node.title, kind, space: spaceOf(node), at: node.at, ...views }
+  return { id: node.id, path: node.path, title: node.title, kind, space: spaceOf(node), at: node.at, ...views }
 }
 
 /**

@@ -12,7 +12,7 @@ import { choisirDansLaListe, libellesDesChoix } from "../../helpers/liste-de-cho
 
 const fetchMock = vi.fn<typeof fetch>()
 
-const noeud = (path: string, title: string, children: TreeNode[] = []): TreeNode => ({ path, kind: "page", title, status: "published", children })
+const noeud = (path: string, title: string, children: TreeNode[] = []): TreeNode => ({ id: `id:${path}`, path, kind: "page", title, status: "published", children })
 
 const ARBRE: TreeNode[] = [
   noeud("guide", "Guide de Démo", [

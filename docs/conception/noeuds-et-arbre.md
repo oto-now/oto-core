@@ -1,7 +1,7 @@
 # Nœuds et arbre
 
 - **Statut** : validé avec JB le 24/09/2026
-- **Dernière révision** : 2026-11-22
+- **Dernière révision** : 2026-12-08
 
 ## Résumé
 
@@ -38,6 +38,7 @@ Le contenu se présente sous quatre formes ; les garder dans un seul modèle de 
 - Un nœud se désigne aussi par son identifiant (`nodes.id`, un uuid), qui ne change ni au déplacement, ni au renommage, ni à la restauration : `read`, `write` et `node.move` prennent `id` à la place de `path`, jamais les deux (`refinePathOrId`, refus nommé) ; `read`, `find`, `write` et `node.tree` le servent (en-tête `id: …` de `read`, champ `id` des données). Sans outil ajouté (ADR-002) : des champs facultatifs, en dernier dans les schémas, et `path` n'est plus requis par celui de `write`.
 - Résolution en un point, `findNodeById` (`server/nodes/lookup.ts`), à côté de `findNode` : même niveau (`nodeDecisions`), même refus qu'un chemin inconnu pour un identifiant inconnu, d'une autre organisation ou invisible (H68). Un nœud à la corbeille que l'appelant lisait est refusé par un `conflict` qui le dit, avec son chemin : ni contenu, ni faux « introuvable ».
 - Par identifiant, `write` ne fait que modifier : il ne crée jamais, pas même la création « Sans titre » redirigée (M68) ; `node.move` résout l'identifiant en chemin courant puis déplace comme par chemin. Publier une page (la ranger dans un autre dossier) est ce déplacement. `node.write_many`, la route `nodes/move` et le formulaire « Déplacer… » restent par chemin.
+- L'API HTTP de l'écran suit, sans rien changer au MCP : `GET nodes`, `nodes/view` (la page entière, `NodeView` de `loadNode`), `nodes/links`, `nodes/export`, `nodes/revision`, `rules` et `trash/impact` prennent `?id=` à la place de `?path=`, exactement l'un des deux (`nodeAddress`, `server/nodes/lookup.ts`) ; un identifiant inconnu ou illisible y répond `not_found` comme un chemin inconnu. L'arbre (`GET nodes/tree`), la recherche (`search`, `search/recent`), l'accueil (`home`), les liens d'un nœud (avec leur genre, `null` pour un lien sans cible), les enfants d'une page et la réponse de `POST nodes/duplicate` portent le champ `id`. Les champs de `read` (`links_in`, `links_out`) restent ceux de la surface figée.
 - `node.describe {ids}` (classe `read`, 200 identifiants au plus) rend pour chacun `{id, state, can_read, title?, path?}` : `present` (lu : chemin et titre), `trashed` (à la corbeille, et l'appelant le lisait : ni chemin ni titre), `missing` (inconnu, purgé, d'une autre organisation ou invisible, sans distinction). Une lecture des lignes et un lot de décisions (`nodeLevels` avec `trashed`), quel que soit le nombre d'identifiants.
 
 ### L'espace personnel
@@ -141,3 +142,4 @@ Aucune à ce jour.
 - 2026-10-20 : la base juge les gestes d'une mise à jour d'un nœud et sa suppression au niveau du service (déclencheur `nodes_gesture_guard`, `nodes_delete_manager`, `20261021090000`) — décidé par Alexis (source : revue des policies d'écriture).
 - 2026-11-17 : un assistant ne laisse plus de brouillon : `publish: false` est retiré à sa porte (`write`, `node.write_many`, `upload.link`), l'écriture est publiée et la réponse le dit ; l'écran garde son brouillon d'une publication refusée — décidé par le responsable du produit, validé par le mainteneur du moteur (source : échange du 17/11/2026).
 - 2026-11-22 : un nœud se désigne aussi par son identifiant stable (`read`, `write`, `node.move`), servi par `read`, `find`, `write` et `node.tree` ; `node.describe` en lot ; une page à la corbeille lue par identifiant refusée en le disant — proposé pour un hôte qui garde ses pages par identifiant, à valider par JB.
+- 2026-12-08 : l'API HTTP de l'écran lit un nœud par son identifiant et sert l'`id` dans l'arbre, la recherche, l'accueil, les liens, les enfants d'une page et la duplication ; `GET nodes/view` sert la page entière — décidé par Alexis (source : étude d'écart d'un hôte dont les écrans lisent par l'API).

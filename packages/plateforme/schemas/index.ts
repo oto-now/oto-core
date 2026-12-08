@@ -85,7 +85,7 @@ export type {
 export { ACCESS_LEVEL_NAMES, setNodeRuleSchema } from "./rules"
 export type { AccessLevelName, NodeRulesView, RuledNodeView, RuleSubject } from "./rules"
 export { BLOCK_OPS, NODE_KINDS, nodeKindSchema, readNodeSchema, SECTION_OPS, strictWriteOpsSchema, writeNodeSchema, writeOpSchema } from "./nodes"
-export { NODE_ID_EXAMPLE, nodeIdSchema, pathOrIdIssue, READ_TARGET_MISSING, refinePathOrId, refineReadTarget } from "./nodes"
+export { NODE_ID_EXAMPLE, nodeAddressSchema, nodeIdSchema, pathOrIdIssue, READ_TARGET_MISSING, refinePathOrId, refineReadTarget } from "./nodes"
 export type { BlockView, NodeKind, NodeView, ReadNodeInput, TreeNode, WriteNodeInput, WriteOp } from "./nodes"
 export { writeNodeBodySchema } from "./node-body"
 export type { WriteNodeBody, WriteOpBody } from "./node-body"

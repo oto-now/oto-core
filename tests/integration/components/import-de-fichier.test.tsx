@@ -255,7 +255,7 @@ const rafraichir = vi.fn()
 
 describe("SectionsDuRail — the notice of a .md imported from the rail (AC-a2, accessibility-patterns.md § Régions dynamiques)", () => {
   const naviguer = vi.fn()
-  const noeud = (path: string, kind: TreeNode["kind"], title: string, children: TreeNode[] = []): TreeNode => ({ path, kind, title, status: "published", children })
+  const noeud = (path: string, kind: TreeNode["kind"], title: string, children: TreeNode[] = []): TreeNode => ({ id: `id:${path}`, path, kind, title, status: "published", children })
   const ARBRE = [noeud("guide", "page", "Guide", [noeud("contexte", "context", "Contexte"), noeud("conseil", "page", "Conseil")])]
   const rail = (chemin: string) => (
     <ContexteDeRafraichissement.Provider value={rafraichir}>

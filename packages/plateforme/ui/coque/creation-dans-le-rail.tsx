@@ -73,11 +73,11 @@ function corpsDe(path: string, genre: Genre) {
  */
 const adressePrise = (code: string) => code === "conflict" || code === "stale_revision"
 
-async function creerLeNoeud({ parent, genre }: Demande, pris: ReadonlySet<string>): Promise<{ chemin: string } | { erreur: string }> {
+async function creerLeNoeud({ parent, genre }: Demande, pris: ReadonlySet<string>): Promise<{ id: string; chemin: string } | { erreur: string }> {
   for (const chemin of adressesAEssayer(parent, pris)) {
     if (!nodePathSchema.safeParse(chemin).success) return { erreur: CREATION.tropProfond }
-    const reponse = await appelerPlateforme<{ path: string }>({ methode: "POST", ressource: "nodes", corps: corpsDe(chemin, genre) })
-    if (!reponse.erreur) return { chemin: reponse.data.path }
+    const reponse = await appelerPlateforme<{ id: string; path: string }>({ methode: "POST", ressource: "nodes", corps: corpsDe(chemin, genre) })
+    if (!reponse.erreur) return { id: reponse.data.id, chemin: reponse.data.path }
     if (!adressePrise(reponse.erreur.code)) return { erreur: messageDErreur(reponse.erreur) }
   }
   return { erreur: CREATION.aucuneAdresse }
@@ -170,7 +170,7 @@ export function useMenuDeCreation(prefixe: string, pris: ReadonlySet<string>, mo
     }
     setEtat({ enCours: false, erreur: null })
     // Créé publié (`POST nodes` sans `publish` : écrire publie, E11-S02, AC-c1).
-    montrer({ path: issue.chemin, title: CREATION.sansTitre, kind: demande.genre, status: "published", children: [] })
+    montrer({ id: issue.id, path: issue.chemin, title: CREATION.sansTitre, kind: demande.genre, status: "published", children: [] })
     naviguer(`${prefixe}${issue.chemin}`)
     rafraichir()
   }

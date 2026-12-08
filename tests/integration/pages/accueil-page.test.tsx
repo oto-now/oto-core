@@ -77,7 +77,7 @@ beforeEach(() => {
   })
   vi.mocked(usefulProcedures).mockResolvedValue([{ path: "ventes/relance", title: "Relancer les impayés" }])
   vi.mocked(homeContents).mockResolvedValue({
-    items: [{ path: "ventes/grille", title: "Grille tarifaire", kind: "page", space: { kind: "team", name: "Ventes" }, at: "2026-09-20T08:00:00Z" }],
+    items: [{ id: "id:ventes/grille", path: "ventes/grille", title: "Grille tarifaire", kind: "page", space: { kind: "team", name: "Ventes" }, at: "2026-09-20T08:00:00Z" }],
     hasMore: false,
   })
   vi.mocked(homeComments).mockResolvedValue({

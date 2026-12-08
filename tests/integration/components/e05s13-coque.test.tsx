@@ -37,11 +37,12 @@ describe("EcranDeLaCorbeille, the purge column (AC-11)", () => {
 describe("EcranDeNoeud, no « Déplacer » in the header (AC-20)", () => {
   const ARBRE: TreeNode[] = [
     {
+      id: "id:guide",
       path: "guide",
       kind: "page",
       title: "Guide de Démo",
       status: "published",
-      children: [{ path: "ventes", kind: "page", title: "Ventes", status: "published", children: [] }],
+      children: [{ id: "id:ventes", path: "ventes", kind: "page", title: "Ventes", status: "published", children: [] }],
     },
   ]
 

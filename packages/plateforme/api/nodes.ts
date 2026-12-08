@@ -14,9 +14,12 @@
 // seul à la navigation client, où Next ne rejoue pas le layout. `GET nodes/revision?path=` (retour RET-008) : la seule
 // révision, que l'écran d'une page ouverte relit toutes les 30 secondes pour voir ce qu'un assistant y a écrit.
 // `GET nodes/history`, `GET nodes/history/diff` et `POST nodes/restore` : l'historique des versions (`node-history.ts`).
+// `GET nodes/view?path=|id=` : la page entière d'un nœud (`NodeView` de `loadNode`, que l'hôte de référence lit en
+// processus), pour un hôte dont les écrans lisent par l'API. Sans elle, le corps d'une page ne se lit par aucune route.
+// Les lectures d'un nœud (`nodes`, `view`, `links`, `export`, `revision`) le prennent par son chemin ou par son
+// identifiant stable (`nodeAddress`) ; un identifiant inconnu ou illisible est refusé comme un chemin inconnu (H68).
 import { generalAccessSchema, moveNodeSchema, nodePathBodySchema, placeNodeSchema, writeNodeBodySchema } from "../schemas"
-import { nodeHeadQuerySchema, type NodeHead } from "../schemas/search"
-import { invalidInput } from "../server/errors"
+import type { NodeHead } from "../schemas/search"
 import { setGeneralAccess } from "../server/general-access"
 import { duplicateNode } from "../server/nodes/duplicate"
 import { exportNode } from "../server/nodes/export"
@@ -25,6 +28,7 @@ import { moveNode } from "../server/nodes/move"
 import { nodeLinks } from "../server/nodes/node-links"
 import { placeNode } from "../server/nodes/order"
 import { nodeRevision } from "../server/nodes/revision"
+import { nodeAddress } from "../server/nodes/lookup"
 import { loadNode } from "../server/nodes/read"
 import { visibleTree } from "../server/nodes/tree"
 import { writeNode } from "../server/nodes/write"
@@ -48,9 +52,7 @@ export const nodesRoutes: ResourceRoutes = {
       params: 0,
       // Le service de la page d'un nœud décide : un nœud invisible est inconnu, le brouillon ne se lit qu'au niveau écriture.
       async handle({ db, identity, request }) {
-        const parsed = nodeHeadQuerySchema.safeParse(queryOf(request))
-        if (!parsed.success) throw invalidInput(parsed.error)
-        const view = await loadNode(db, identity, parsed.data)
+        const view = await loadNode(db, identity, nodeAddress(queryOf(request)))
         const head: NodeHead = {
           path: view.path,
           title: view.title,
@@ -58,6 +60,14 @@ export const nodesRoutes: ResourceRoutes = {
           draft: view.draft ? { title: view.draft.title, stamp: view.draft.draftStamp } : null,
         }
         return { status: 200, data: head }
+      },
+    },
+    {
+      // La page entière, telle que `loadNode` la rend à l'écran de l'hôte de référence. Une lecture : aucune ligne de journal.
+      params: 1,
+      fixed: { 0: "view" },
+      async handle({ db, identity, request }) {
+        return { status: 200, data: await loadNode(db, identity, nodeAddress(queryOf(request))) }
       },
     },
     {
