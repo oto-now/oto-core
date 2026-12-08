@@ -21,7 +21,7 @@ function levelName(level: number): AccessLevelName {
 }
 
 /** Les équipes que nomment des règles, par identifiant ; aucune lecture sans équipe. */
-async function teamNames(db: PlatformDb, orgId: string, teamIds: readonly string[]): Promise<Map<string, string>> {
+export async function teamNames(db: PlatformDb, orgId: string, teamIds: readonly string[]): Promise<Map<string, string>> {
   if (teamIds.length === 0) return new Map()
   const rows = await inTransaction(db, "nodes: tree teams", (sql) => sql<{ id: string; name: string }[]>`
     select id, name from platform.teams where org_id = ${orgId} and id = any(${teamIds}::uuid[])`)
@@ -29,7 +29,7 @@ async function teamNames(db: PlatformDb, orgId: string, teamIds: readonly string
 }
 
 /** Les règles propres d'un nœud en partie de l'arbre ; `null` sans règle propre. Une équipe illisible garde son identifiant pour nom, comme `GET rules`. */
-function rulesView(rules: readonly OwnRule[], names: ReadonlyMap<string, string>): TreeRules | null {
+export function rulesView(rules: readonly OwnRule[], names: ReadonlyMap<string, string>): TreeRules | null {
   if (rules.length === 0) return null
   const general = rules.find((rule) => rule.org)
   const teams = rules

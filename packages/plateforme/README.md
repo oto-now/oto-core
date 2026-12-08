@@ -155,6 +155,16 @@ Pour une application Next 15 (App Router) sur Supabase.
      que ses blocs publiés citent sont copiés sous des identifiants neufs (objets copiés dans le bucket).
    - `POST nodes/access` `{ path, access, level? }` : accès général, `organisation` (niveau `read`,
      `write` ou `manage`, `read` par défaut ; `manage` à l'administrateur) ou `restricted`.
+   - `GET nodes/rules/impact?path=|id=&rules=<JSON>&align=<id>,<id>` : l'aperçu d'un « pour qui » sur le nœud et ceux à
+     aligner (100 au plus), sans rien écrire. `rules` : `{ general, teams: [{ id, level }], people? }` ou `null`. Rend
+     `{ nodes, changes, organisation: { gained, lost }, teams: { gained, lost }, people: { gained, lost, changed },
+     inheriting, inheritingTotal, blocked }` : les équipes par leur nom, les personnes comptées, jamais nommées ; les
+     sous-pages lues qui suivent ; les nœuds qui bloqueraient l'écriture.
+   - `PATCH nodes/rules` `{ nodes: [{ path|id, rules }] }` : écrit le jeu de règles propres de chaque nœud (100 au plus ;
+     `people` absent, celles des personnes restent ; `rules: null`, aucune règle propre), **tout ou rien**. Un nœud
+     non géré, introuvable (illisible compris) ou une règle refusée : rien n'est écrit, `error.details.blocked` nomme
+     chaque nœud (`{ id, path, code, message }`). Réussi : `{ nodes: [{ id, path, before, rules, changed }] }` ; renvoyer
+     `before` par le même `PATCH` annule. En processus : `nodeRulesImpact`, `setNodesRules` (face `server`).
    - `GET trash`, `POST trash` `{ path }`, `POST trash/restore` `{ path }` : la corbeille (30 jours) ; la
      purge supprime aussi les fichiers joints des nœuds purgés et leurs objets.
    - `GET shares?path=`, `GET shares`, `POST shares` `{ path, include_children? }`, `DELETE shares/<id>` :
