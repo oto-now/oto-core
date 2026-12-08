@@ -97,10 +97,10 @@ describe("the foot of a page (E11-S15, AC-a2 ; refonte #217)", () => {
 })
 
 describe("a cited Contexte, named as elsewhere on screen (E11-S15, AC-a9)", () => {
-  const CONTEXTE = { kind: "context" as const, status: "published" as const, title: "Contexte", children: [] }
+  const CONTEXTE = { kind: "context" as const, status: "published" as const, level: 1 as const, title: "Contexte", children: [] }
   const ARBRE = [
     { ...CONTEXTE, id: "id:contexte", path: "contexte" },
-    { id: "id:sav", path: "sav", title: "SAV", kind: "page" as const, status: "published" as const, children: [{ ...CONTEXTE, id: "id:sav/contexte", path: "sav/contexte" }] },
+    { id: "id:sav", path: "sav", title: "SAV", kind: "page" as const, status: "published" as const, level: 1 as const, children: [{ ...CONTEXTE, id: "id:sav/contexte", path: "sav/contexte" }] },
   ]
   const LIENS = {
     links_out: [

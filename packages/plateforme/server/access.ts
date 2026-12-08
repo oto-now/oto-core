@@ -12,7 +12,7 @@
 // organisation admins » (H68 nomme les personnes). Repris d'Oto (`capabilities/_authz.py` l. 26-49) :
 // un refus nomme le périmètre et propose une issue ; retiré : l'administrateur désigné par son rôle,
 // sans nom.
-import { nodeOwner, readAccountFacts, readMemberCallers, readNodeChains, type ReadNodeChain } from "./access-facts"
+import { nodeOwner, nodeOwners, readAccountFacts, readMemberCallers, readNodeChains, type ReadNodeChain } from "./access-facts"
 import {
   ACCESS_LEVELS,
   ACCOUNT_LEVELS,
@@ -161,6 +161,37 @@ export async function nodeDecisions(
     decisions.set(id, chain ? { level: nodeLevelOf(caller, chain), owner: effectiveOwner(chain) } : INVISIBLE)
   }
   return decisions
+}
+
+/** Une règle posée sur un nœud même : son sujet (une équipe, une personne ou toute l'organisation) et son niveau. */
+export type OwnRule = { teamId: string | null; userId: string | null; org: boolean; level: AccessLevel }
+
+/**
+ * Ce que l'arbre des écrans sait d'un nœud : `visible`, le niveau de l'identité de membre, qui filtre l'arbre (exact au
+ * seuil de la lecture, comme `nodeLevels`) ; `level`, le niveau exact de l'identité réelle, jamais sous `visible` (un
+ * administrateur garde la gestion) ; `rules`, les règles posées sur le nœud même.
+ */
+export type TreeAccess = { visible: AccessLevel; level: AccessLevel; rules: OwnRule[] }
+
+/**
+ * `TreeAccess` de chacun des nœuds, sur les chaînes lues une fois pour les deux identités (`identity`, la réelle, et
+ * `member`, son identité de membre) : une lecture des faits, et une de `node_owner` pour toutes les chaînes incomplètes,
+ * s'il en est (`nodeDecisions` en fait une par chaîne). Un nœud inconnu, à la corbeille ou d'une autre organisation
+ * manque à la carte.
+ */
+export async function treeAccess(db: PlatformDb, identity: Identity, member: Identity, nodeIds: readonly string[]): Promise<Map<string, TreeAccess>> {
+  const chains = await readNodeChains(db, identity.org.id, nodeIds)
+  const owners = await nodeOwners(db, [...chains.values()].filter((chain) => !chain.complete).map((chain) => chain.node.id))
+  const [real, asMember] = [callerOf(identity), callerOf(member)]
+  const access = new Map<string, TreeAccess>()
+  for (const [id, read] of chains) {
+    const seen = nodeLevelOf(asMember, read)
+    const visible = read.complete || seen <= ACCESS_LEVELS.read ? seen : ACCESS_LEVELS.read
+    const exact = nodeLevelOf(real, read.complete ? read : { ...read, owner: owners.get(id) ?? null })
+    const rules = read.rules.filter((rule) => rule.targetId === id).map(({ teamId, userId, org, level }) => ({ teamId, userId, org: org === true, level }))
+    access.set(id, { visible, level: exact > visible ? exact : visible, rules })
+  }
+  return access
 }
 
 /**

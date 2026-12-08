@@ -104,7 +104,7 @@ describe("Publication, the address of a renamed content (AC-b12)", () => {
   })
 })
 
-const noeud = (path: string, kind: TreeNode["kind"], title: string, children: TreeNode[] = []): TreeNode => ({ id: `id:${path}`, path, kind, title, status: "published", children })
+const noeud = (path: string, kind: TreeNode["kind"], title: string, children: TreeNode[] = []): TreeNode => ({ id: `id:${path}`, path, kind, title, status: "published", level: 3, children })
 
 // L'arbre relu après le renommage : la page porte son nouveau chemin.
 const ARBRE: TreeNode[] = [

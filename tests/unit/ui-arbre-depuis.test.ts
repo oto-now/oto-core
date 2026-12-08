@@ -5,7 +5,7 @@ import { destinationsDuDeplacement, noeudsDArbreDepuis, sectionsDeLArbre } from 
 // L'arbre visible servi par `visibleTree` (E03-S03, AC36) en données de l'écran de nœud (E05-S02,
 // AC1, AC20) : sections d'équipes de P39 et nouveaux parents d'un déplacement.
 
-const noeud = (path: string, kind: TreeNode["kind"], title: string, children: TreeNode[] = []): TreeNode => ({ id: `id:${path}`, path, kind, title, status: "published", children })
+const noeud = (path: string, kind: TreeNode["kind"], title: string, children: TreeNode[] = []): TreeNode => ({ id: `id:${path}`, path, kind, title, status: "published", level: 3, children })
 
 // L'arbre de Claire, membre de Ventes : Support n'est pas partagé ; `support/faq` l'est, sans son dossier.
 const ARBRE: TreeNode[] = [

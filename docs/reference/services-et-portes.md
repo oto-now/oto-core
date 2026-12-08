@@ -65,7 +65,9 @@ rejoue sur chaque lot, et les règles d'une valeur de tableau (`tables.ts` : `is
   qui n'administre pas. `GET nodes/export` et `GET tables/export`
   rendent `{filename, content}`, des lectures sans ligne de journal (D138) ; `GET nodes/tree` rend l'arbre
   visible de la personne (`visibleTree`, `{tree, truncated}`), celui que le layout de l'hôte passe au rail,
-  lecture sans journal (E11-S20), chaque nœud avec son `id` ; `GET nodes/view?path=|id=` rend la page entière d'un nœud
+  lecture sans journal (E11-S20), chaque nœud avec son `id` et le niveau de la personne (`level`), un sous-arbre par
+  `?root=<chemin>` et, par `?include=rules,file,links`, les règles propres sans nom de personne, le fichier d'une page
+  réduite à lui et les liens publiés d'une procédure (`tree-parts.ts`) ; `GET nodes/view?path=|id=` rend la page entière d'un nœud
   (`loadNode`, `NodeView`, chaque enfant avec son `id`), pour un hôte dont les écrans lisent par l'API ; `GET nodes`,
   `nodes/links`, `nodes/export`, `nodes/revision`, `rules` et `trash/impact` prennent `?id=` à la place de `?path=`
   (exactement l'un des deux, un identifiant inconnu ou illisible refusé comme un chemin inconnu), et `search`,
