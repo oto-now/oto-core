@@ -77,7 +77,7 @@ export async function visibleTree(db: PlatformDb, identity: Identity, query: unk
     const read = await sql<TreeRow[]>`
       select id, path, title, kind, status, position from platform.nodes where org_id = ${identity.org.id}
          and (${under}::text is null or path = ${under} or starts_with(path, ${under === null ? null : `${under}/`}))`
-    return { rows: read, access: await treeAccess(db, identity, asMember(identity), read.map((row) => row.id)) }
+    return { rows: read, access: await treeAccess(db, identity, read.map((row) => row.id), { member: asMember(identity) }) }
   })
   // Un filtre de liste compare le niveau de membre à 1 seulement (`security-patterns.md § Droits dans le service`).
   const visible = rows.filter((row) => (access.get(row.id)?.visible ?? ACCESS_LEVELS.none) >= ACCESS_LEVELS.read).sort(comparePaths)

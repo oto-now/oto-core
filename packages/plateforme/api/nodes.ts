@@ -18,6 +18,8 @@
 // `GET nodes/history`, `GET nodes/history/diff` et `POST nodes/restore` : l'historique des versions (`node-history.ts`).
 // `GET nodes/view?path=|id=` : la page entière d'un nœud (`NodeView` de `loadNode`, que l'hôte de référence lit en
 // processus), pour un hôte dont les écrans lisent par l'API. Sans elle, le corps d'une page ne se lit par aucune route.
+// `GET nodes/describe?ids=` : la lecture en lot par identifiants (100 au plus), l'état de `node.describe` et, d'un nœud lu,
+// ce qu'un écran en montre en carte (`describeNodesForScreen`).
 // Les lectures d'un nœud (`nodes`, `view`, `links`, `export`, `revision`) le prennent par son chemin ou par son
 // identifiant stable (`nodeAddress`) ; un identifiant inconnu ou illisible est refusé comme un chemin inconnu (H68).
 import { generalAccessSchema, moveNodeSchema, nodePathBodySchema, placeNodeSchema, writeNodeBodySchema } from "../schemas"
@@ -26,6 +28,7 @@ import { setGeneralAccess } from "../server/general-access"
 import { duplicateNode } from "../server/nodes/duplicate"
 import { exportNode } from "../server/nodes/export"
 import { moveImpact } from "../server/nodes/move-impact"
+import { describeNodesForScreen } from "../server/nodes/node-descriptions"
 import { moveNode } from "../server/nodes/move"
 import { nodeLinks } from "../server/nodes/node-links"
 import { placeNode } from "../server/nodes/order"
@@ -93,6 +96,14 @@ export const nodesRoutes: ResourceRoutes = {
       fixed: { 0: "export" },
       async handle({ db, identity, request }) {
         return { status: 200, data: await exportNode(db, identity, queryOf(request)) }
+      },
+    },
+    {
+      // La lecture en lot par identifiants ; `?ids=` : le service le valide. Une lecture : aucune ligne de journal.
+      params: 1,
+      fixed: { 0: "describe" },
+      async handle({ db, identity, request }) {
+        return { status: 200, data: await describeNodesForScreen(db, identity, queryOf(request)) }
       },
     },
     {

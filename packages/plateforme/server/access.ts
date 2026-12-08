@@ -175,12 +175,19 @@ export type TreeAccess = { visible: AccessLevel; level: AccessLevel; rules: OwnR
 
 /**
  * `TreeAccess` de chacun des nœuds, sur les chaînes lues une fois pour les deux identités (`identity`, la réelle, et
- * `member`, son identité de membre) : une lecture des faits, et une de `node_owner` pour toutes les chaînes incomplètes,
- * s'il en est (`nodeDecisions` en fait une par chaîne). Un nœud inconnu, à la corbeille ou d'une autre organisation
- * manque à la carte.
+ * `member`, son identité de membre pour l'arbre ; la réelle par défaut) : une lecture des faits, et une de `node_owner`
+ * pour toutes les chaînes incomplètes, s'il en est (`nodeDecisions` en fait une par chaîne). Un nœud inconnu, à la
+ * corbeille ou d'une autre organisation manque à la carte. `trashed` : les nœuds à la corbeille se décident aussi, comme
+ * vivants (`nodeLevels`). Sans `member`, `visible` est le niveau de `nodeLevels`, le filtre de `node.describe` : celui de
+ * la lecture en lot de l'écran (`GET nodes/describe`), qui passe `trashed`.
  */
-export async function treeAccess(db: PlatformDb, identity: Identity, member: Identity, nodeIds: readonly string[]): Promise<Map<string, TreeAccess>> {
-  const chains = await readNodeChains(db, identity.org.id, nodeIds)
+export async function treeAccess(
+  db: PlatformDb,
+  identity: Identity,
+  nodeIds: readonly string[],
+  { member = identity, trashed = false }: { member?: Identity; trashed?: boolean } = {},
+): Promise<Map<string, TreeAccess>> {
+  const chains = await readNodeChains(db, identity.org.id, nodeIds, { trashed })
   const owners = await nodeOwners(db, [...chains.values()].filter((chain) => !chain.complete).map((chain) => chain.node.id))
   const [real, asMember] = [callerOf(identity), callerOf(member)]
   const access = new Map<string, TreeAccess>()
