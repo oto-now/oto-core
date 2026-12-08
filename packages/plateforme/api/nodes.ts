@@ -20,9 +20,11 @@
 // processus), pour un hôte dont les écrans lisent par l'API. Sans elle, le corps d'une page ne se lit par aucune route.
 // `GET nodes/describe?ids=` : la lecture en lot par identifiants (100 au plus), l'état de `node.describe` et, d'un nœud lu,
 // ce qu'un écran en montre en carte (`describeNodesForScreen`).
+// `GET nodes/rules/impact` et `PATCH nodes/rules` : le « pour qui » de plusieurs nœuds d'un seul tenant, son aperçu sans
+// rien écrire et son écriture tout ou rien (`rule-sets-impact.ts`, `rule-sets.ts`), pour « Aligner » et « Annuler ».
 // Les lectures d'un nœud (`nodes`, `view`, `links`, `export`, `revision`) le prennent par son chemin ou par son
 // identifiant stable (`nodeAddress`) ; un identifiant inconnu ou illisible est refusé comme un chemin inconnu (H68).
-import { generalAccessSchema, moveNodeSchema, nodePathBodySchema, placeNodeSchema, writeNodeBodySchema } from "../schemas"
+import { generalAccessSchema, moveNodeSchema, nodePathBodySchema, nodeRulesBodySchema, placeNodeSchema, writeNodeBodySchema } from "../schemas"
 import type { NodeHead } from "../schemas/search"
 import { setGeneralAccess } from "../server/general-access"
 import { duplicateNode } from "../server/nodes/duplicate"
@@ -37,6 +39,8 @@ import { nodeAddress } from "../server/nodes/lookup"
 import { loadNode } from "../server/nodes/read"
 import { visibleTree } from "../server/nodes/tree"
 import { writeNode } from "../server/nodes/write"
+import { setNodesRules } from "../server/rule-sets"
+import { nodeRulesImpact } from "../server/rule-sets-impact"
 import type { ResourceRoutes } from "./handler"
 import { historyReadRoutes, restoreRoute } from "./node-history"
 
@@ -115,6 +119,14 @@ export const nodesRoutes: ResourceRoutes = {
         return { status: 200, data: await visibleTree(db, identity, queryOf(request)) }
       },
     },
+    {
+      // L'aperçu d'un « pour qui » en lot ; `?path=|id=`, `rules` (JSON) et `align` : le service les valide. Aucune ligne de journal.
+      params: 2,
+      fixed: { 0: "rules", 1: "impact" },
+      async handle({ db, identity, request }) {
+        return { status: 200, data: await nodeRulesImpact(db, identity, queryOf(request)) }
+      },
+    },
     ...historyReadRoutes,
     {
       // Retour RET-008 : la révision seule, relue toutes les 30 secondes par une page ouverte. Une lecture : aucune ligne de journal.
@@ -188,4 +200,17 @@ export const nodesRoutes: ResourceRoutes = {
     },
     restoreRoute,
   ],
+  PATCH: {
+    // Une ligne de journal pour le lot : la cible, le premier nœud ; les arguments, chaque nœud écrit et ses règles.
+    params: 1,
+    fixed: { 0: "rules" },
+    target: ({ body }) => {
+      const parsed = nodeRulesBodySchema.safeParse(body)
+      return parsed.success ? (parsed.data.nodes[0].path ?? null) : null
+    },
+    async handle({ db, identity, body }) {
+      const { data, target, teamId } = await setNodesRules(db, identity, body)
+      return { status: 200, data, journal: { target, teamId, args: { nodes: data.nodes.map(({ id, path, rules }) => ({ id, path, rules })) } } }
+    },
+  },
 }

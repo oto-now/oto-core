@@ -66,6 +66,8 @@ export { CONSENT_PATH, consentDecision, consentPath, consentRequest } from "./oa
 export { listMembers, listPlatformAccess, removeMember, revokePlatformAccess, updateMember } from "./members"
 export { addTeamMember, createTeam, deleteTeam, listTeams, removeTeamMember, teamSlug, updateTeam } from "./teams"
 export { listNodeRules, listRuledNodes, removeRule, setNodeRule } from "./rules"
+export { setNodesRules } from "./rule-sets"
+export { nodeRulesImpact } from "./rule-sets-impact"
 export { connectAddress, lastConnections } from "./connect"
 export type { ConnectAddress, LastConnection } from "./connect"
 export { closestExisting, findNode, findNodeById, parentPath, ROOT_PATH } from "./nodes/lookup"
