@@ -91,17 +91,17 @@ describe("schemas/ boundary (eslint.config.mjs)", { timeout: 30_000 }, () => {
 })
 
 // E01-S10 f2, AC-f3 : server/, api/ et mcp/ parlent à la base par `db.tx` ; `@supabase/*` n'entre que dans
-// l'implémentation Supabase du port (ADR-012 § 1), server/oauth.ts et server/invitations.ts.
+// l'implémentation Supabase du port (ADR-012 § 1), server/invitations.ts. server/oauth.ts n'en prend plus aucun type :
+// un hôte sans Supabase vérifie les types du moteur sans lui (`moteur-hors-next.md`).
 describe("server/, api/ and mcp/ boundary (eslint.config.mjs)", { timeout: 30_000 }, () => {
   const faceFixture = (face: string) => path.join(root, `packages/plateforme/${face}/boundary-fixture.ts`)
   const code = `import { createClient } from "@supabase/supabase-js"\nexport const c = createClient\n`
 
-  it("should reject @supabase/* in server/, api/ and mcp/, and accept it in server/oauth.ts and server/invitations.ts only", async () => {
+  it("should reject @supabase/* in server/, api/ and mcp/, server/oauth.ts included, and accept it in server/invitations.ts only", async () => {
     for (const face of ["server", "server/admin", "api", "mcp"]) {
       expect(await ruleIds(code, faceFixture(face)), face).toContain("no-restricted-imports")
     }
-    for (const port of ["server/oauth.ts", "server/invitations.ts"]) {
-      expect(await boundaryErrors(code, path.join(root, `packages/plateforme/${port}`)), port).toEqual([])
-    }
+    expect(await ruleIds(code, path.join(root, "packages/plateforme/server/oauth.ts"))).toContain("no-restricted-imports")
+    expect(await boundaryErrors(code, path.join(root, "packages/plateforme/server/invitations.ts"))).toEqual([])
   })
 })
