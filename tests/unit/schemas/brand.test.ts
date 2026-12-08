@@ -80,10 +80,10 @@ describe("brandInputSchema", () => {
 })
 
 describe("OTO_THEMES (AC2)", () => {
-  it("should hold exactly the eight theme blocks of ui/styles/oto.css", () => {
+  it("should hold exactly the nine theme blocks of ui/styles/oto.css", () => {
     const css = fs.readFileSync(path.resolve(__dirname, "../../../packages/plateforme/ui/styles/oto.css"), "utf8")
     const blocs = [...css.matchAll(/\.oto\[data-oto-theme="([a-z]+)"\]/g)].map((m) => m[1])
-    expect(blocs).toHaveLength(8)
+    expect(blocs).toHaveLength(9)
     expect([...OTO_THEMES].sort()).toEqual([...blocs].sort())
   })
 

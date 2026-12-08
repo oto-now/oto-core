@@ -49,5 +49,5 @@ export type Activity = {
 /** Les activités de la période, la plus récente d'abord ; `truncated` : la période compte plus de lignes que la lecture n'en prend. */
 export type ActivityPage = { activities: Activity[]; truncated: boolean }
 
-/** Une procédure utile (AC-18) : publiée, lue par la personne, dans l'ordre du bloc servi (usage 90 jours, puis chemin). */
-export type UsefulProcedure = { path: string; title: string }
+/** Une procédure utile (AC-18) : publiée, lue par la personne, dans l'ordre du bloc servi (usage 90 jours, puis chemin) ; son identifiant stable, son chemin, son titre. */
+export type UsefulProcedure = { id: string; path: string; title: string }

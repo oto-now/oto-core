@@ -51,7 +51,18 @@ Pour une application Next 15 (App Router) sur Supabase.
    Dépendances pairs, à installer dans l'application : `next` 15, `react` et `react-dom` 19,
    `@supabase/supabase-js` 2, `@phosphor-icons/react` 2, `zod` 3 (3.25 au moins),
    `react-hook-form` 7 (7.55 au moins), `@hookform/resolvers` 5. La liste qui fait foi est
-   `peerDependencies` dans le `package.json` du paquet.
+   `peerDependencies` dans le `package.json` du paquet. Seules `zod` et `@otomata_tech/connectors` y sont
+   obligatoires : les autres, que demandent les écrans et le mode Supabase, sont facultatives, et le
+   gestionnaire de paquets ne les installe pas d'office ; une application Next les déclare dans ses
+   dépendances.
+
+   Hôte Node sans Next (un serveur Fastify, sans les écrans) : `zod` et `@otomata_tech/connectors`
+   suffisent ; les faces `server`, `mcp`, `api` et `schemas` se chargent sous `tsx`
+   (`node --import tsx server.ts`) ou par un bundler qui transpile le paquet sous `node_modules`
+   (Node seul refuse d'y retirer les types). `PLATFORM_DATABASE_URL` se lit à la première transaction ;
+   les migrations s'appliquent par `oto-platform migrations apply` (section « Migrations ») ; les portes HTTP
+   (MCP, MCP admin, découverte OAuth, API, fichiers) se montent toutes par `createPlatformHandler` de la face
+   `api`, un gestionnaire `(Request) => Promise<Response>` (`docs/exploitation/installer-un-hote.md`, exemple Fastify).
 
 2. pnpm 12 refuse d'installer une version publiée trop récemment (`minimumReleaseAge`). Pour
    recevoir chaque version dès sa publication, exclure le paquet de ce délai dans le
@@ -110,13 +121,50 @@ Pour une application Next 15 (App Router) sur Supabase.
 
    Routes de `/api/platform/*` des gestes du rail et du partage public, servies par la même route
    de l'hôte :
-   - `GET nodes/links?path=` : liens sortants et entrants d'un nœud (« Contenus liés »).
+   - `GET nodes/view?path=|id=` : la page entière d'un nœud (`NodeView` de `loadNode`), pour un hôte dont les écrans
+     lisent par l'API. `GET nodes`, `nodes/links`, `nodes/export`, `nodes/revision`, `rules` et `trash/impact` prennent
+     aussi `?id=` (l'identifiant stable) à la place de `?path=`, exactement l'un des deux ; un identifiant inconnu ou
+     illisible est refusé comme un chemin inconnu (`not_found`). L'arbre, la recherche, l'accueil et les liens rendent
+     l'`id` de chaque nœud.
+   - `GET nodes/tree` : l'arbre visible de la personne, chaque nœud avec `level` (1 lire, 2 écrire, 3 gérer). `?root=<chemin>`
+     sert le sous-arbre de ce nœud (une racine illisible ou inconnue : `not_found`) ; `?include=rules,file,links` ajoute à
+     la demande les règles propres du nœud (`{ general, teams: [{ id, name, level }], people }`, sans nom de personne,
+     `null` sans règle propre), le fichier d'une page réduite à un bloc `file` publié (`{ id, name, mime, size }`) et les
+     liens sortants publiés d'une procédure vers les nœuds lus (`[{ id, path }]`, `null` hors d'une procédure).
+   - `GET nodes/describe?ids=<id>,<id>` : un lot de 100 identifiants au plus (au-delà, ou un identifiant mal formé :
+     `invalid_arguments`), `{ nodes }` dans l'ordre demandé. Chacun porte l'état de `node.describe` (`state` : `present`,
+     `trashed` ou `missing` ; `can_read`) ; un nœud illisible vaut `missing`, comme un inconnu. Un nœud `present` porte
+     aussi `kind`, `path`, `title`, `summary`, `updatedAt`, `updatedByName`, `childrenCount` (ses enfants lus), `level`,
+     `rules` et `file` (les formes de l'arbre). En processus : `describeNodesForScreen` (face `server`).
+   - `GET home?tab=recent|viewed&scope=me|teams|org&offset=` : une page de la carte « Reprendre » (`homeContents`),
+     chaque ligne avec `updatedByName` (le nom de l'auteur de la dernière modification, celui que sa page montre). Filtres :
+     `root=<chemin>` (le sous-arbre de ce nœud, lui compris ; une racine illisible ou inconnue : `not_found`),
+     `kinds=page,procedure` (les genres gardés), `author=<id d'une personne>` (l'auteur de la dernière modification) et
+     `limit=` (de 1 à 20, 20 par défaut ; au-delà : `invalid_arguments`).
+   - `GET home/procedures?limit=` : les procédures utiles de la personne (`usefulProcedures`), `{ procedures: [{ id, path,
+     title }] }`, 10 par défaut, 20 au plus.
+   - `GET search?q=` : `{ matches: [{ id, path, kind, title, snippet }], more }`, les trois nœuds que `find` sert en
+     détail. `kind=page|procedure|table` (le `type` de `find`, Contextes compris dans `page`), `root=<chemin>` (filtré sur
+     les nœuds trouvés ; une racine illisible ou inconnue : `not_found`) et `limit=` (de 1 à 20 ; au-delà de trois, les
+     nœuds suivants de `find`, treize au plus, sans extrait).
+   - `GET nodes/links?path=|id=` : liens sortants et entrants d'un nœud (« Contenus liés »), avec l'`id` et le `kind`
+     du nœud lié (`null` pour un lien sans cible).
    - `GET nodes/impact?path=&new_path=` : qui gagne, perd ou change d'accès si le nœud se déplace.
    - `POST nodes/position` `{ path, after }` : range un nœud juste après un frère (`null` : en tête).
-   - `POST nodes/duplicate` `{ path }` : copie le nœud et son sous-arbre, juste après lui ; les fichiers joints
+   - `POST nodes/duplicate` `{ path }` : copie le nœud et son sous-arbre, juste après lui, et rend l'`id` de la copie ; les fichiers joints
      que ses blocs publiés citent sont copiés sous des identifiants neufs (objets copiés dans le bucket).
    - `POST nodes/access` `{ path, access, level? }` : accès général, `organisation` (niveau `read`,
      `write` ou `manage`, `read` par défaut ; `manage` à l'administrateur) ou `restricted`.
+   - `GET nodes/rules/impact?path=|id=&rules=<JSON>&align=<id>,<id>` : l'aperçu d'un « pour qui » sur le nœud et ceux à
+     aligner (100 au plus), sans rien écrire. `rules` : `{ general, teams: [{ id, level }], people? }` ou `null`. Rend
+     `{ nodes, changes, organisation: { gained, lost }, teams: { gained, lost }, people: { gained, lost, changed },
+     inheriting, inheritingTotal, blocked }` : les équipes par leur nom, les personnes comptées, jamais nommées ; les
+     sous-pages lues qui suivent ; les nœuds qui bloqueraient l'écriture.
+   - `PATCH nodes/rules` `{ nodes: [{ path|id, rules }] }` : écrit le jeu de règles propres de chaque nœud (100 au plus ;
+     `people` absent, celles des personnes restent ; `rules: null`, aucune règle propre), **tout ou rien**. Un nœud
+     non géré, introuvable (illisible compris) ou une règle refusée : rien n'est écrit, `error.details.blocked` nomme
+     chaque nœud (`{ id, path, code, message }`). Réussi : `{ nodes: [{ id, path, before, rules, changed }] }` ; renvoyer
+     `before` par le même `PATCH` annule. En processus : `nodeRulesImpact`, `setNodesRules` (face `server`).
    - `GET trash`, `POST trash` `{ path }`, `POST trash/restore` `{ path }` : la corbeille (30 jours) ; la
      purge supprime aussi les fichiers joints des nœuds purgés et leurs objets.
    - `GET shares?path=`, `GET shares`, `POST shares` `{ path, include_children? }`, `DELETE shares/<id>` :
@@ -243,7 +291,8 @@ OIDC :
   sans rien créer ; un relais qui refuse retire l'invitation. Sur Supabase, Supabase envoie le lien
   magique, comme avant. Les couleurs de l'email, facultatives, sont celles de l'hôte :
   `PLATFORM_MAIL_BUTTON_COLOR` et `PLATFORM_MAIL_BUTTON_TEXT_COLOR` (le bouton), `PLATFORM_MAIL_INK_COLOR`
-  (le texte), `PLATFORM_MAIL_HAIRLINE_COLOR` (les filets), en `#rgb` ou `#rrggbb`, et `PLATFORM_MAIL_LOGO_URL`
+  (le texte), `PLATFORM_MAIL_HAIRLINE_COLOR` (les filets), `PLATFORM_MAIL_BACKGROUND_COLOR` (le fond de la
+  page autour de la carte, `#f4f4f5` sans elle), en `#rgb` ou `#rrggbb`, et `PLATFORM_MAIL_LOGO_URL`
   (`https://`), le logo de la plateforme quand l'organisation n'a pas le sien ; l'email groupé des
   commentaires les prend aussi. Sans elles, l'habillage neutre.
 - **Équipe plateforme** : `pnpm platform:staff add <email>` crée la ligne par son email, sans compte
@@ -256,9 +305,12 @@ OIDC :
 ## Monter les écrans : trois niveaux
 
 `@otomata_tech/oto_platform/ui/styles.css` charge le design system porté d'oto-frontend (jetons,
-huit thèmes, grammaire d'îlots, composants, polices Inter et JetBrains Mono servies avec le paquet),
+neuf thèmes, grammaire d'îlots, composants, polices Inter et JetBrains Mono servies avec le paquet),
 sous une racine `.oto` : `CoquilleOto`, que l'hôte pose une fois, au thème de l'organisation
-(`readBrand(identity.org).theme`) ; la nuit suit la classe `.dark` de l'hôte. Les écrans n'importent
+(`readBrand(identity.org).theme`) ; la nuit suit la classe `.dark` de l'hôte. Une organisation qui n'a pas
+choisi de thème prend celui de l'instance, `PLATFORM_DEFAULT_THEME` (un des thèmes d'`OTO_THEMES`, Manuscrit
+sans elle) ; là où aucune organisation n'est connue, l'hôte passe `defaultTheme()` à `CoquilleOto` ; l'image de partage
+d'une adresse sans organisation le prend d'elle-même (`shareImageData`). Les écrans n'importent
 aucun routeur : l'hôte leur prête, dans un composant client, son lien, l'adresse courante, sa
 navigation et sa déconnexion (`ContexteDeLHote`), et sa relecture (`ContexteDeRafraichissement`) :
 
@@ -398,9 +450,9 @@ les fonctions natives, sans outil de plus. Un besoin nouveau devient une fonctio
   `call` ne la cite pas, `find` la trouve. Un contrat servi ne se durcit pas en place : une fonction
   dont les arguments changent s'inscrit sous un autre nom.
 
-### Choisir l'adresse servie au MCP (previews, ERP sur un seul domaine)
+### Choisir l'adresse servie (previews, ERP sur un seul domaine, organisation à plusieurs adresses)
 
-Par défaut, l'organisation est celle de l'adresse appelée. Une preview a une adresse nouvelle à chaque déploiement, et un ERP peut n'avoir qu'un domaine : l'hôte passe alors **la même fonction** aux trois points qui lisent l'organisation.
+Par défaut, l'organisation est celle de l'adresse appelée. Une preview a une adresse nouvelle à chaque déploiement, un ERP peut n'avoir qu'un domaine, une organisation peut avoir plusieurs adresses dont une seule figure dans `org_domains` : l'hôte passe alors **la même fonction** aux points qui lisent l'organisation.
 
 ```ts
 import type { ServedHost } from "@otomata_tech/oto_platform/server"
@@ -411,9 +463,12 @@ export const adresseServie: ServedHost = ({ host }) => (process.env.APP_ENV === 
 handleMcpPost(request, { verifyToken, defer, host: adresseServie })   // app/api/mcp/route.ts
 handleResourceMetadata(request, { host: adresseServie })             // route des métadonnées OAuth
 consentRequest({ auth, db, host: adresseServie }, authorizationId)   // page de consentement (mode Supabase)
+handlePlateforme(request, { accessToken, host: rawRequestHost(request.headers), servedHost: adresseServie, defer }) // app/api/platform/[...route]/route.ts
 ```
 
-La fonction reçoit `{ host, request? }` : l'adresse appelée, normalisée, et la requête (absente au consentement, qui lit l'adresse de la ressource demandée). L'option ne choisit qu'une adresse : le jeton est vérifié avant, l'appartenance est relue à chaque appel, l'origine du 401 et de `resource` reste l'adresse appelée. Une exception de la fonction répond 503 ; aucune organisation n'est servie par défaut. Le MCP admin n'a pas cette option.
+Un hôte sans Next la passe une fois, en `host` de `createPlatformHandler`, qui la donne à toutes ses portes.
+
+La fonction reçoit `{ host, request? }` : l'adresse appelée, normalisée, et la requête (absente au consentement, qui lit l'adresse de la ressource demandée). L'option ne choisit qu'une adresse : le jeton est vérifié avant, l'appartenance est relue à chaque appel, l'origine du 401 et de `resource` reste l'adresse appelée, comme le contrôle d'`Origin` des mutations de l'API ; les liens envoyés hors de la requête (l'email d'invitation) partent de l'adresse servie. Une exception de la fonction répond 503 au MCP, 500 à l'API ; aucune organisation n'est servie par défaut. Le MCP admin n'a pas cette option.
 
 ### Lecteurs de fichiers
 
@@ -883,6 +938,24 @@ pnpm exec oto-platform migrations check
 - `pnpm exec oto-platform --help` : usage et codes de sortie (0 succès, 1 refus, 2 usage incorrect).
 
 Après chaque montée de version du paquet : `sync`, puis le workflow de migrations de l'application.
+
+Sans la CLI Supabase, ni copie : `oto-platform migrations apply`, après `db prepare`, sur la connexion
+d'administration (`PLATFORM_ADMIN_DATABASE_URL`, ou `--db-url` sans mot de passe), à chaque déploiement.
+
+```bash
+pnpm exec oto-platform migrations apply
+```
+
+- Elle applique chaque migration du paquet qui manque à la base, dans l'ordre du nom, chacune dans sa
+  transaction avec sa ligne d'historique, sur une seule session ; un second passage n'applique rien.
+- L'historique est celui de `supabase db push`, `supabase_migrations.schema_migrations`, créé s'il
+  manque : un hôte qui a déjà appliqué les migrations par la CLI Supabase ne rejoue rien, et peut
+  passer de l'une à l'autre.
+- Une migration en échec est annulée entière et nommée (code 1) ; celles d'avant restent appliquées,
+  et la commande relancée reprend au fichier en échec.
+- Refusée, sans rien appliquer : pendant qu'une autre application des migrations tient la base, ou sur
+  une base qui porte le schéma `platform` sans aucune version du paquet dans l'historique (migrations
+  appliquées sous d'autres noms) ; ce cas se reprend à la main.
 
 ## Mises à jour par Renovate
 

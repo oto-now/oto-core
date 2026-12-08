@@ -1,6 +1,6 @@
 {
   "name": "@otomata_tech/oto_platform",
-  "version": "2.4.0",
+  "version": "2.5.0",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -31,6 +31,7 @@
     "LICENSE"
   ],
   "sideEffects": false,
+  "type": "module",
   "exports": {
     "./ui": "./ui/index.ts",
     "./ui/styles.css": "./ui/styles.css",
@@ -49,7 +50,6 @@
     "aws4fetch": "1.0.20",
     "fflate": "0.8.3",
     "jose": "6.2.12",
-    "mcp-handler": "1.1.0",
     "mermaid": "11.17.2",
     "nodemailer": "10.6.2",
     "postgres": "3.4.9"
@@ -88,6 +88,27 @@
       "optional": true
     },
     "@modelcontextprotocol/ext-apps": {
+      "optional": true
+    },
+    "next": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    },
+    "@supabase/supabase-js": {
+      "optional": true
+    },
+    "@phosphor-icons/react": {
+      "optional": true
+    },
+    "react-hook-form": {
+      "optional": true
+    },
+    "@hookform/resolvers": {
       "optional": true
     }
   },

@@ -10,9 +10,10 @@ export {
   requireAccountLevel,
   requireNodeLevel,
   reservedTo,
+  treeAccess,
   unknownPath,
 } from "./access"
-export type { AccessAction, AccessLevel, AccountLevel, NodeAction, NodeOwner, Owner } from "./access"
+export type { AccessAction, AccessLevel, AccountLevel, NodeAction, NodeOwner, OwnRule, Owner, TreeAccess } from "./access"
 export { cellStatus } from "./cell"
 export type { CellStatus } from "./cell"
 export { createAnonPlatformDb, createPlatformDb, PlatformConfigError, PLATFORM_SCHEMA } from "./db"
@@ -57,7 +58,7 @@ export {
 export type { Identity, IdentityOrg, IdentityTeam, MemberProfile, TrustedOriginOptions } from "./identity"
 export { acceptInvitations, invitationOptions, inviteMember, listInvitations, revokeInvitation } from "./invitations"
 export type { InvitationOptions } from "./invitations"
-export { brandSettings, readBrand, updateBrand } from "./brand"
+export { brandSettings, defaultTheme, readBrand, updateBrand } from "./brand"
 export type { Brand, BrandSettings } from "./brand"
 export { listPrompts } from "./prompts"
 export type { ProcedurePrompt } from "./prompts"
@@ -65,10 +66,12 @@ export { CONSENT_PATH, consentDecision, consentPath, consentRequest } from "./oa
 export { listMembers, listPlatformAccess, removeMember, revokePlatformAccess, updateMember } from "./members"
 export { addTeamMember, createTeam, deleteTeam, listTeams, removeTeamMember, teamSlug, updateTeam } from "./teams"
 export { listNodeRules, listRuledNodes, removeRule, setNodeRule } from "./rules"
+export { setNodesRules } from "./rule-sets"
+export { nodeRulesImpact } from "./rule-sets-impact"
 export { connectAddress, lastConnections } from "./connect"
 export type { ConnectAddress, LastConnection } from "./connect"
 export { closestExisting, findNode, findNodeById, parentPath, ROOT_PATH } from "./nodes/lookup"
-export type { NodeRow } from "./nodes/lookup"
+export type { NodeRow, NodeTarget } from "./nodes/lookup"
 export { loadBlocks } from "./nodes/store"
 export { loadNode, readNode } from "./nodes/read"
 export { writeNode } from "./nodes/write"
@@ -76,6 +79,7 @@ export type { WriteOrigin } from "./nodes/write"
 export { publishNode } from "./nodes/publish"
 export type { PublishResult } from "./nodes/publish"
 export { visibleTree } from "./nodes/tree"
+export { describeNodesForScreen } from "./nodes/node-descriptions"
 export { parseMarkdown } from "./nodes/markdown-parse"
 export { displayRefs, positionBetween, resolveBlockRef, sectionSizes } from "./nodes/document"
 export type { DocBlock } from "./nodes/document"
@@ -210,11 +214,13 @@ export type { AccountRulesView } from "./rules"
 // E05-S10 (partie e) : ordre des frères, corbeille, duplication, aperçu d'un déplacement, accès général,
 // liens d'un nœud ; (partie d, ADR-013) liens publics et leur lecture hors session.
 export { placeNode } from "./nodes/order"
-export { listTrash, purgeTrash, restoreNode, trashNode, TRASH_DAYS } from "./nodes/trash"
+export { listTrash, purgeTrash, restoreNode, trashImpact, trashNode, TRASH_DAYS } from "./nodes/trash"
 export { duplicateNode } from "./nodes/duplicate"
 export { moveImpact } from "./nodes/move-impact"
 export { setGeneralAccess } from "./general-access"
 export { nodeLinks } from "./nodes/node-links"
+export { exportNode, type ExportedFile } from "./nodes/export"
+export { nodeRevision } from "./nodes/revision"
 export { listShares, nodeShare, readPublicNode, revokeShare, shareNode } from "./shares"
 // E11-S21 : les données de l'image de partage d'une adresse, lues sans session (organisation, lien public).
 export { shareImageData } from "./share-image"

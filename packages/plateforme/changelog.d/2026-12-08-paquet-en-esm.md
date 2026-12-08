@@ -1,0 +1,2 @@
+### Hosts
+- Install: the package is now ESM (`"type": "module"`). An ESM host imports the faces by name (`import { createPlatformHandler } from "@otomata_tech/oto_platform/api"`) under any `tsx` version, where `tsx` 4.21.0 and earlier failed with « does not provide an export named »; `node --import tsx/esm` works too. A CommonJS host still loads them by `require` (Node 20.19, 22.12 and later). A host that read a face through its `default` export must import its names instead. Next hosts: nothing to do.

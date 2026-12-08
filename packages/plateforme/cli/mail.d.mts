@@ -17,6 +17,7 @@ export declare const MAIL_STYLE_VARIABLES: {
   readonly buttonText: "PLATFORM_MAIL_BUTTON_TEXT_COLOR"
   readonly ink: "PLATFORM_MAIL_INK_COLOR"
   readonly hairline: "PLATFORM_MAIL_HAIRLINE_COLOR"
+  readonly background: "PLATFORM_MAIL_BACKGROUND_COLOR"
   readonly logoUrl: "PLATFORM_MAIL_LOGO_URL"
 }
 

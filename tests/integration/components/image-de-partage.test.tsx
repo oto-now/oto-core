@@ -103,7 +103,7 @@ describe("ImageDePartage (AC-1)", () => {
 })
 
 describe("colours of the share image (AC-2)", () => {
-  it("should hold --primary, --primary-on and --base of each of the eight themes of oto.css", () => {
+  it("should hold --primary, --primary-on and --base of each of the nine themes of oto.css", () => {
     const css = fs.readFileSync(path.resolve(__dirname, "../../../packages/plateforme/ui/styles/oto.css"), "utf8")
     const jeton = (bloc: string, nom: string) => new RegExp(`--${nom}:\\s*(#[0-9a-f]{6})`).exec(bloc)?.[1]
     const lues = Object.fromEntries(
@@ -168,6 +168,18 @@ describe("share image routes of the host (AC-5, AC-10)", () => {
     // Le filet à gauche est à la couleur du thème ; le fond est celui du thème.
     expect(pixel(png, 4, 20)).toBe(COULEURS_DE_L_IMAGE.foret.primary)
     expect(pixel(png, 600, 20)).toBe(COULEURS_DE_L_IMAGE.foret.base)
+  })
+
+  it("should draw an address without an organisation in the host's default theme, Manuscrit without it", async () => {
+    vi.mocked(headers).mockResolvedValue(new Headers({ host: HOTE }))
+    vi.mocked(shareImageData).mockResolvedValue({ org: null, page: null, defaultTheme: "prune" })
+    const prune = Buffer.from(await (await ImageDeLOrganisation()).arrayBuffer())
+    expect(pixel(prune, 4, 20)).toBe(COULEURS_DE_L_IMAGE.prune.primary)
+    expect(pixel(prune, 600, 20)).toBe(COULEURS_DE_L_IMAGE.prune.base)
+
+    vi.mocked(shareImageData).mockResolvedValue({ org: null, page: null })
+    const sansDefaut = Buffer.from(await (await ImageDeLOrganisation()).arrayBuffer())
+    expect(pixel(sansDefaut, 4, 20)).toBe(COULEURS_DE_L_IMAGE.manuscrit.primary)
   })
 
   it("should draw a public link by its token and path, without a shared cache", async () => {

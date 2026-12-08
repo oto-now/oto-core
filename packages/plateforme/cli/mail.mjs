@@ -91,7 +91,7 @@ export function escapeHtml(text) {
 
 /**
  * Les couleurs et le logo que l'hôte donne aux emails du paquet (l'invitation, l'email groupé des commentaires) : le
- * fond du bouton et son texte, l'encre du texte, les filets, et le logo de la plateforme, montré quand l'organisation
+ * fond du bouton et son texte, l'encre du texte, les filets, le fond de la page autour de la carte, et le logo de la plateforme, montré quand l'organisation
  * n'a pas le sien. Chacune facultative : absente, l'habillage neutre reste.
  */
 export const MAIL_STYLE_VARIABLES = /** @type {const} */ ({
@@ -99,6 +99,7 @@ export const MAIL_STYLE_VARIABLES = /** @type {const} */ ({
   buttonText: 'PLATFORM_MAIL_BUTTON_TEXT_COLOR',
   ink: 'PLATFORM_MAIL_INK_COLOR',
   hairline: 'PLATFORM_MAIL_HAIRLINE_COLOR',
+  background: 'PLATFORM_MAIL_BACKGROUND_COLOR',
   logoUrl: 'PLATFORM_MAIL_LOGO_URL',
 })
 
@@ -134,10 +135,11 @@ export function mailStyles(env) {
   const button = color(MAIL_STYLE_VARIABLES.button, '#18181b')
   const buttonText = color(MAIL_STYLE_VARIABLES.buttonText, '#ffffff')
   const ink = color(MAIL_STYLE_VARIABLES.ink, '#18181b')
+  const background = color(MAIL_STYLE_VARIABLES.background, '#f4f4f5')
   // Un seul filet donné par l'hôte sert aux deux : la section et la citation, de deux gris voisins sans lui.
   const hairline = color(MAIL_STYLE_VARIABLES.hairline, '')
   return {
-    body: `margin:0;padding:24px 12px;background-color:#f4f4f5;color:${ink};font-family:Helvetica,Arial,sans-serif;font-size:16px;line-height:1.5`,
+    body: `margin:0;padding:24px 12px;background-color:${background};color:${ink};font-family:Helvetica,Arial,sans-serif;font-size:16px;line-height:1.5`,
     card: 'max-width:560px;margin:0 auto;padding:32px;background-color:#ffffff;border-radius:8px',
     button: `display:inline-block;padding:12px 24px;background-color:${button};color:${buttonText};border-radius:6px;text-decoration:none;font-weight:bold`,
     note: 'margin:0 0 16px;font-size:14px;color:#52525b',

@@ -12,6 +12,7 @@ const HOTE = {
   PLATFORM_MAIL_BUTTON_TEXT_COLOR: "#fff",
   PLATFORM_MAIL_INK_COLOR: "#2a1023",
   PLATFORM_MAIL_HAIRLINE_COLOR: "#ECE4EA",
+  PLATFORM_MAIL_BACKGROUND_COLOR: "#F7F3F6",
   PLATFORM_MAIL_LOGO_URL: "https://cdn.example.invalid/plateforme.png",
 }
 
@@ -56,7 +57,7 @@ describe("mail styling of the host", () => {
     const invitation = invitationMail(INVITATION).html
     const commentaires = commentsDigestMail({ ...COMMENTAIRES, styles: mailStyles(process.env) }).html
     for (const html of [invitation, commentaires]) {
-      expect(html).toContain("background-color:#f4f4f5;color:#2a1023;")
+      expect(html).toContain("background-color:#F7F3F6;color:#2a1023;")
       expect(html).toContain("background-color:#3A1430;color:#fff;")
       expect(html).toContain('<img src="https://cdn.example.invalid/plateforme.png" alt=""')
     }
@@ -68,12 +69,24 @@ describe("mail styling of the host", () => {
     expect(commentsDigestMail({ ...COMMENTAIRES, logoUrl: avecLogo.logoUrl, styles: mailStyles(process.env) }).html).not.toContain("plateforme.png")
   })
 
+  it("should change only the page background with PLATFORM_MAIL_BACKGROUND_COLOR alone", () => {
+    const styles = mailStyles({ PLATFORM_MAIL_BACKGROUND_COLOR: " #F7F3F6 " })
+    expect(styles).toEqual({ ...MAIL_STYLES, body: MAIL_STYLES.body.replace("background-color:#f4f4f5;", "background-color:#F7F3F6;") })
+    vi.stubEnv("PLATFORM_MAIL_BACKGROUND_COLOR", "#F7F3F6")
+    const invitation = invitationMail(INVITATION).html
+    expect(invitation).toContain('<body style="margin:0;padding:24px 12px;background-color:#F7F3F6;color:#18181b;')
+    expect(invitation).not.toContain("#f4f4f5")
+    // La carte reste blanche.
+    expect(invitation).toContain(`<div style="${MAIL_STYLES.card}">`)
+  })
+
   it("should ignore a colour that is not #rgb or #rrggbb and a logo that is not https, keeping the neutral value", () => {
     const styles = mailStyles({
       PLATFORM_MAIL_BUTTON_COLOR: "red",
       PLATFORM_MAIL_BUTTON_TEXT_COLOR: '#fff;background:url("https://x.invalid")',
       PLATFORM_MAIL_INK_COLOR: "#12345",
       PLATFORM_MAIL_HAIRLINE_COLOR: '#eee"><script>',
+      PLATFORM_MAIL_BACKGROUND_COLOR: "gainsboro",
       PLATFORM_MAIL_LOGO_URL: "http://cdn.example.invalid/plateforme.png",
     })
     expect(styles).toEqual(MAIL_STYLES)

@@ -3,11 +3,11 @@
 // l'organisation par l'adresse et l'appartenance, relues à chaque requête (ADR-004) ; puis un
 // serveur MCP construit pour cette requête, sans état (ADR-009). Le journal part après la réponse.
 //
-// Repris du banc E03 (`mcp-test/src/auth-test/http.ts` l. 98-156) : `withMcpAuth`, handler construit
-// par requête, corps illisible refusé avant mcp-handler, 405. Retiré : l'organisation résolue
+// Repris du banc E03 (`mcp-test/src/auth-test/http.ts` l. 98-156) : jeton exigé (`withBearer`), serveur construit
+// par requête (`serveStateless`), corps illisible refusé avant le transport, 405. Retiré : l'organisation résolue
 // avant le jeton par une clé de service (N1) et les lignes de refus au journal (N2, AC2).
+import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js"
 import { DEFAULT_MAX_REQUEST_BODY_SIZE, requestBodyTooLargeMessage } from "@modelcontextprotocol/sdk/server/requestBody.js"
-import { createMcpHandler, getPublicOrigin, withMcpAuth } from "mcp-handler"
 import { ensureZodMessages } from "../schemas/zod-messages"
 import { readBounded } from "../server/bounded-read"
 import { servesCapability } from "../server/catalog/surface-source"
@@ -18,6 +18,9 @@ import { requestHost, resolveIdentity, resolveOrg, servedHost, type IdentityOrg,
 import { initializeSignatures, writeJournal, type JournalEntry } from "../server/journal"
 import { verifiedCaller, type VerifyToken } from "./auth"
 import { installPlatformMcp, serverOptions, type McpDeps } from "./server"
+import { mcpMethodNotAllowed, publicOrigin, serveStateless, withBearer } from "./transport"
+
+export { mcpMethodNotAllowed }
 
 /** Forme suffixée des métadonnées RFC 9728, celle que lisent les trois hosts (E02-S02 la sert). */
 const RESOURCE_METADATA_PATH = "/.well-known/oauth-protected-resource/api/mcp"
@@ -32,7 +35,7 @@ export type McpRequestFacts = {
   claims: Record<string, unknown> | undefined
   /** Hôte appelé, normalisé : il désigne l'organisation. */
   host: string | null
-  /** Origine appelée, lue comme `withMcpAuth` la lit pour le 401 (`getPublicOrigin`) : lien d'un refus de `call` (E03-S04). */
+  /** Origine appelée, lue comme pour le 401 (`publicOrigin`) : lien d'un refus de `call` (E03-S04). */
   origin: string
   userAgent: string | null
 }
@@ -57,11 +60,6 @@ export async function readRpcBody(request: Request): Promise<string | Response> 
   if (!source) return ""
   const bytes = await readBounded(source, DEFAULT_MAX_REQUEST_BODY_SIZE, tooLarge)
   return bytes instanceof Response ? bytes : new TextDecoder().decode(bytes)
-}
-
-/** GET et DELETE : ni flux SSE ni session (ADR-009). */
-export function mcpMethodNotAllowed(): Response {
-  return new Response(null, { status: 405, headers: { Allow: "POST" } })
 }
 
 /**
@@ -130,14 +128,11 @@ function initializeEntries(deps: McpDeps, body: string): JournalEntry[] {
 
 type RequestContext = { host: string | null; chooseHost?: ServedHost; origin: string; userAgent: string | null; defer: Defer; widgets: boolean }
 
-async function serveAuthenticated(request: Request, context: RequestContext): Promise<Response> {
+async function serveAuthenticated(request: Request, auth: AuthInfo, context: RequestContext): Promise<Response> {
   const body = await readRpcBody(request)
   if (body instanceof Response) return body
-  // mcp-handler lit le corps sans attendre son échec : il ne répondrait jamais (banc E03).
+  // Refusé avant le transport, dans la forme que le banc E03 a fixée (`-32700`, « Parse error »).
   if (!isJson(body)) return rpcError(400, -32700, "Parse error")
-  const auth = request.auth
-  // Impossible derrière `withMcpAuth` (`required`) : gardé pour que le type ne mente pas.
-  if (!auth) return rpcError(401, -32001, "Authentication required.")
 
   let resolved: ResolvedMcpRequest
   try {
@@ -153,12 +148,7 @@ async function serveAuthenticated(request: Request, context: RequestContext): Pr
   // Le widget tient par les ressources MCP : un hôte qui ne les sert pas (`registerHostSurface`) sert le texte seul.
   const widgets = Boolean(context.widgets) && servesCapability("resources")
   const deps: McpDeps = { ...resolved.deps, widgets }
-  const mcp = createMcpHandler((server) => installPlatformMcp(server, deps), serverOptions(resolved.org, { widgets }), {
-    basePath: "/api", // → /api/mcp
-    maxDuration: 60,
-    disableSse: true,
-  })
-  const response = await mcp(request)
+  const response = await serveStateless(request, auth, { options: serverOptions(resolved.org, { widgets }), install: (server) => installPlatformMcp(server, deps) })
   // Refus du transport (406, 415, version de protocole) : rien n'a été servi, aucun `initialize`.
   if (response.status < 400) deps.journal.push(...initializeEntries(deps, body))
   // Les outils écrivent encore pendant le flux de la réponse : le journal part après elle (AC17).
@@ -179,14 +169,10 @@ export async function handleMcpPost(request: Request, options: { verifyToken: Ve
   const context: RequestContext = {
     host: requestHost(request.headers),
     chooseHost: options.host,
-    origin: getPublicOrigin(request),
+    origin: publicOrigin(request),
     userAgent: request.headers.get("user-agent"),
     defer: options.defer,
     widgets: options.widgets === true,
   }
-  const authenticated = withMcpAuth((authorized) => serveAuthenticated(authorized, context), options.verifyToken, {
-    required: true,
-    resourceMetadataPath: RESOURCE_METADATA_PATH,
-  })
-  return authenticated(request)
+  return withBearer(request, options.verifyToken, RESOURCE_METADATA_PATH, (authorized, auth) => serveAuthenticated(authorized, auth, context))
 }

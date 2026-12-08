@@ -6,7 +6,7 @@
 // chaque page par `read`, une par une, pour savoir si elle tient encore.
 import * as z from "zod/v4"
 import { NODE_ID_EXAMPLE, nodeIdSchema } from "../../schemas"
-import { ACCESS_LEVELS, nodeLevels } from "../access"
+import { ACCESS_LEVELS, nodeLevels, type AccessLevel } from "../access"
 import { defineFunction } from "../catalog/define"
 import type { PlatformDb } from "../db"
 import { inTransaction } from "../errors"
@@ -43,12 +43,17 @@ export async function describeNodes(db: PlatformDb, identity: Identity, ids: rea
     nodeLevels(db, identity, wanted, { trashed: true }),
   ])
   const byId = new Map(rows.map((row) => [row.id, row]))
-  return wanted.map((id): NodeState => {
-    const row = byId.get(id)
-    if (!row || (levels.get(id) ?? ACCESS_LEVELS.none) < ACCESS_LEVELS.read) return { id, state: "missing", can_read: false }
-    if (row.trashed) return { id, state: "trashed", can_read: false }
-    return { id, state: "present", can_read: true, title: row.title, path: row.path }
-  })
+  return wanted.map((id) => nodeState(id, byId.get(id), levels.get(id) ?? ACCESS_LEVELS.none))
+}
+
+/**
+ * L'état d'un identifiant pour l'appelant, sur sa ligne (`undefined` : inconnue ou d'une autre organisation) et son niveau
+ * au seuil de la lecture : la règle de `node.describe`, que suit aussi la lecture en lot de l'écran (`node-descriptions.ts`).
+ */
+export function nodeState(id: string, row: { path: string; title: string; trashed: boolean } | undefined, level: AccessLevel): NodeState {
+  if (!row || level < ACCESS_LEVELS.read) return { id, state: "missing", can_read: false }
+  if (row.trashed) return { id, state: "trashed", can_read: false }
+  return { id, state: "present", can_read: true, title: row.title, path: row.path }
 }
 
 function stateLine(node: NodeState): string {

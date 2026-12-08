@@ -34,7 +34,7 @@ import * as LIBELLES_DE_LA_COQUE from "../../../packages/plateforme/ui/coque/lib
 import { simulerLesDialogues } from "../../helpers/dialogue"
 import { choisirDansLaListe } from "../../helpers/liste-de-choix"
 
-const noeud = (path: string, kind: TreeNode["kind"], title: string, children: TreeNode[] = []): TreeNode => ({ path, kind, title, status: "published", children })
+const noeud = (path: string, kind: TreeNode["kind"], title: string, children: TreeNode[] = []): TreeNode => ({ id: `id:${path}`, path, kind, title, status: "published", level: 3, children })
 
 // L'arbre de Claire, membre de Ventes : Tout le monde (son Contexte, Conseil et sa grille), Ventes (son
 // Contexte et une procédure), Privé (son Contexte et ses notes).
@@ -309,6 +309,8 @@ describe("RailApplication menus (AC-a4)", () => {
     const tete = screen.getByRole("menu").querySelector(".oto-menu-head")
     expect(tete).toHaveTextContent("Claire Morel")
     expect(tete).toHaveTextContent("claire@demo.test")
+    // Sans plafond de 420px (`overlay.css`) : le menu du compte, avec l'entrée Abonnement, défilait d'environ 20px.
+    expect(screen.getByRole("menu")).toHaveClass("oto-menu-du-compte")
 
     const choisir = (nom: string) => {
       if (!screen.queryByRole("menu")) fireEvent.click(within(rail).getByRole("button", { name: "Compte : Claire Morel. Ouvrir le menu" }))

@@ -48,7 +48,7 @@ function LienDeTest({ children, ...props }: { href: string; className?: string; 
   )
 }
 
-const noeud = (path: string, kind: TreeNode["kind"], title: string, children: TreeNode[] = []): TreeNode => ({ path, kind, title, status: "published", children })
+const noeud = (path: string, kind: TreeNode["kind"], title: string, children: TreeNode[] = []): TreeNode => ({ id: `id:${path}`, path, kind, title, status: "published", level: 3, children })
 
 const ARBRE: TreeNode[] = [
   noeud("guide", "page", "Guide de Démo", [
@@ -190,8 +190,8 @@ describe("EcranDeNoeud, la ligne sous le titre (E05-S10, AC-a7 ; brief § 5.6)",
 })
 
 describe("EcranDeNoeud, le pied et les liens (refonte #217, #218 ; E11-S05, AC-e1)", () => {
-  const ENFANT = { path: "ventes/modele_relance/exemple", title: "Exemple", summary: "Un cas réel.", kind: "procedure" as const, status: "published" as const }
-  const NOTE = { path: "ventes/modele_relance/note", title: "Note", summary: "Un résumé de page.", kind: "page" as const, status: "published" as const }
+  const ENFANT = { id: "id:exemple", path: "ventes/modele_relance/exemple", title: "Exemple", summary: "Un cas réel.", kind: "procedure" as const, status: "published" as const }
+  const NOTE = { id: "id:note", path: "ventes/modele_relance/note", title: "Note", summary: "Un résumé de page.", kind: "page" as const, status: "published" as const }
   const LIENS = {
     links_out: [
       { path: "ventes/grille", key: "tarifs", title: "Grille", status: "ok" },

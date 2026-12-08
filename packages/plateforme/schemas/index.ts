@@ -55,8 +55,7 @@ export {
   disableAccountSchema,
 } from "./connectors"
 export type { AccountChange, AccountMode, AccountSecretInput, ConnectAccessChoice, ConnectionStepView, ConnectorConnectArgs, ConnectorProbeInput } from "./connectors"
-export { createTeamSchema, equipesSearchSchema, teamMemberSchema, updateMemberSchema, updateTeamSchema } from "./teams"
-export { teamRoleSchema } from "./teams"
+export { createTeamSchema, equipesSearchSchema, teamMemberSchema, teamRoleSchema, updateMemberSchema, updateTeamSchema } from "./teams"
 export { BROKEN_LINKS_MAX, teamSharesArgsSchema } from "./team-shares"
 export {
   MEMBER_LIST_PAGE,
@@ -85,8 +84,12 @@ export type {
 export { ACCESS_LEVEL_NAMES, setNodeRuleSchema } from "./rules"
 export type { AccessLevelName, NodeRulesView, RuledNodeView, RuleSubject } from "./rules"
 export { BLOCK_OPS, NODE_KINDS, nodeKindSchema, readNodeSchema, SECTION_OPS, strictWriteOpsSchema, writeNodeSchema, writeOpSchema } from "./nodes"
-export { NODE_ID_EXAMPLE, nodeIdSchema, pathOrIdIssue, READ_TARGET_MISSING, refinePathOrId, refineReadTarget } from "./nodes"
+export { NODE_ID_EXAMPLE, nodeAddressSchema, nodeIdSchema, pathOrIdIssue, READ_TARGET_MISSING, refinePathOrId, refineReadTarget } from "./nodes"
 export type { BlockView, NodeKind, NodeView, ReadNodeInput, TreeNode, WriteNodeInput, WriteOp } from "./nodes"
+export { TREE_PARTS, treeQuerySchema, type TreeFile, type TreeLink, type TreePart, type TreeRules } from "./tree"
+export { NODES_DESCRIBE_MAX, nodesDescribeQuerySchema, type NodeDescription } from "./node-describe"
+export { NODE_RULES_MAX, nodeRulesBodySchema, nodeRulesImpactQuerySchema, ruleSetSchema } from "./rule-sets"
+export type { ImpactTeam, NodeRuleSet, NodeRulesBody, NodeRulesImpact, NodeRulesWritten, RuleSetInput, RuleSetRefusal } from "./rule-sets"
 export { writeNodeBodySchema } from "./node-body"
 export type { WriteNodeBody, WriteOpBody } from "./node-body"
 export { JOURNAL_PERIODS, journalFiltersSchema, journalSectionSchema } from "./journal"
@@ -101,21 +104,11 @@ export type {
   JournalSection,
 } from "./journal"
 // E05-S12 (lot B) : les activités et les procédures utiles de l'accueil.
-export { USEFUL_PROCEDURES_SHOWN } from "./activity"
-export type { Activity, ActivityPage, ActivityVerb, UsefulProcedure } from "./activity"
+export { USEFUL_PROCEDURES_SHOWN, type Activity, type ActivityPage, type ActivityVerb, type UsefulProcedure } from "./activity"
 // 1.4.13 : la carte « Reprendre » et les vues des pages de l'accueil.
-export {
-  HOME_COMMENT_EXCERPT_CHARS,
-  HOME_COMMENTS_SHOWN,
-  HOME_PAGE_SIZE,
-  HOME_SCOPES,
-  HOME_VIEWED_DAYS,
-  homeActivitiesQuerySchema,
-  homeContentsQuerySchema,
-  LAUNCH_PROCEDURES_SHOWN,
-  NODE_VIEWS_KEPT_DAYS,
-  nodeViewSchema,
-} from "./accueil"
+export { HOME_COMMENT_EXCERPT_CHARS, HOME_COMMENTS_SHOWN, HOME_PAGE_SIZE, HOME_SCOPES, HOME_VIEWED_DAYS } from "./accueil"
+export { homeActivitiesQuerySchema, homeContentsQuerySchema, homeProceduresQuerySchema } from "./accueil"
+export { LAUNCH_PROCEDURES_SHOWN, NODE_VIEWS_KEPT_DAYS, nodeViewSchema } from "./accueil"
 export type { HomeComments, HomeCommentThread, HomeContent, HomeContentsPage, HomeScope, HomeSpace, HomeTab } from "./accueil"
 // Les bornes du nom, des domaines de travail, des seuils, du motif et du préfixe ne sortent que par les
 // schémas qui les composent : les schémas servis du MCP admin les en tirent (`orgSettingsSchema.shape`,

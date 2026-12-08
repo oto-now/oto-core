@@ -76,7 +76,7 @@ d'authentification de Supabase. Une page sans session renvoie à `/auth/oidc/log
 ### 2.4 Thème et écrans
 
 `CoquilleOto` se pose une fois dans le layout, au thème de l'organisation
-(`readBrand(identity.org).theme`) ; trois niveaux de montage (coque entière, morceaux du rail, écran
+(`readBrand(identity.org).theme`, celui de `PLATFORM_DEFAULT_THEME` quand elle n'en a pas choisi) ; trois niveaux de montage (coque entière, morceaux du rail, écran
 seul) : README du paquet, « Monter les écrans : trois niveaux ».
 
 ### 2.5 Variables d'environnement
@@ -88,6 +88,7 @@ affichée, jamais commitée.
 |---|---|---|---|---|
 | `NEXT_PUBLIC_SITE_URL` | les deux | outillage, `admin_cell`, `getRequestOrigin` | Adresse commune du site ; adresse d'entrée d'où partent aussi les liens de connexion | non |
 | `PLATFORM_DATABASE_URL` | les deux | `server/sql.ts` | Connexion du serveur, rôle `platform_app` ; TLS exigé hors de la machine locale | oui |
+| `PLATFORM_DEFAULT_THEME` | les deux | `server/brand.ts` (`defaultTheme`) | Thème d'une organisation qui n'en a pas choisi, et de l'image de partage sans organisation, un des neuf d'`OTO_THEMES` ; absente ou hors de la liste : Manuscrit | non |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase | middleware, `issuer.ts`, `invitations.ts` | Projet Supabase, émetteur par défaut | non |
 | `PLATFORM_OIDC_ISSUER` | OIDC | paquet et hôte | Émetteur, **exactement** comme dans `iss` ; sa présence choisit le mode | non |
 | `PLATFORM_OIDC_AUDIENCE` | OIDC | paquet et hôte | Audience exigée dans `aud` de chaque jeton ; une par hôte | non |
@@ -95,7 +96,7 @@ affichée, jamais commitée.
 | `PLATFORM_SESSION_SECRET` | OIDC | hôte | Clé du cookie de session (AES-GCM, 32 caractères au moins) ; la changer ferme toutes les sessions | oui |
 | `PLATFORM_SMTP_URL` | les deux | `cli/mail.mjs` | Relais des emails, `smtps://…:465` ou `smtp://…:587`, TLS exigé : l'email groupé des commentaires (`oto-platform comments notify`), et l'invitation en mode OIDC | oui |
 | `PLATFORM_MAIL_FROM` | les deux | `cli/mail.mjs` | Expéditeur, `Nom <adresse>`, domaine à SPF et DKIM | non |
-| `PLATFORM_MAIL_BUTTON_COLOR`, `PLATFORM_MAIL_BUTTON_TEXT_COLOR`, `PLATFORM_MAIL_INK_COLOR`, `PLATFORM_MAIL_HAIRLINE_COLOR` | les deux | `cli/mail.mjs` (`mailStyles`) | Couleurs des emails du paquet (invitation, email des commentaires) : fond du bouton, son texte, encre, filets, en `#rgb` ou `#rrggbb` ; absentes : habillage neutre | non |
+| `PLATFORM_MAIL_BUTTON_COLOR`, `PLATFORM_MAIL_BUTTON_TEXT_COLOR`, `PLATFORM_MAIL_INK_COLOR`, `PLATFORM_MAIL_HAIRLINE_COLOR`, `PLATFORM_MAIL_BACKGROUND_COLOR` | les deux | `cli/mail.mjs` (`mailStyles`) | Couleurs des emails du paquet (invitation, email des commentaires) : fond du bouton, son texte, encre, filets, fond de la page autour de la carte (`#f4f4f5` sans elle), en `#rgb` ou `#rrggbb` ; absentes : habillage neutre | non |
 | `PLATFORM_MAIL_LOGO_URL` | les deux | `cli/mail.mjs` (`mailStyles`) | Logo de la plateforme dans ces emails, en `https://`, quand l'organisation n'a pas le sien | non |
 
 Jamais dans l'environnement de l'application déployée : `PLATFORM_ADMIN_DATABASE_URL` (connexion

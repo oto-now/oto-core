@@ -119,9 +119,9 @@ Tables et colonnes : `docs/reference/schema-platform.md`.
 ## 4. Design system
 
 Les écrans du paquet reprennent fidèlement ceux d'oto-frontend : son design system, copié tel quel,
-et ses huit thèmes, sous la coquille `CoquilleOto` que l'hôte pose une fois, avec une seule coque de
+et ses neuf thèmes, sous la coquille `CoquilleOto` que l'hôte pose une fois, avec une seule coque de
 navigation, le rail (ADR-008, `.method/conventions/portage-ecrans.md`). La marque d'une organisation
-choisit l'un des huit thèmes, son logo et son nom affiché, et la favicon prend la couleur du thème ; la nuit suit
+choisit l'un des neuf thèmes, son logo et son nom affiché, et la favicon prend la couleur du thème ; la nuit suit
 l'hôte. Tout nœud (page, procédure, Contexte, tableau) s'ouvre à la même adresse de nœud, sans page
 de liste par type.
 

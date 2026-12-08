@@ -97,7 +97,7 @@ Décision du 2026-10-14 : une organisation créée par l'équipe plateforme a to
 
 ### Marque
 
-- H110 : la marque d'une organisation est `orgs.brand` `{theme, logo_url, display_name}`, `theme` parmi les huit thèmes d'Oto ; la favicon suit le thème ; les emails de Supabase Auth, un modèle par projet, ne portent pas la marque d'une organisation.
+- H110 : la marque d'une organisation est `orgs.brand` `{theme, logo_url, display_name}`, `theme` parmi les neuf thèmes d'Oto (absent : celui de l'instance, `PLATFORM_DEFAULT_THEME`) ; la favicon suit le thème ; les emails de Supabase Auth, un modèle par projet, ne portent pas la marque d'une organisation.
 
 ### Sous-domaines : un point d'extension de l'hôte
 

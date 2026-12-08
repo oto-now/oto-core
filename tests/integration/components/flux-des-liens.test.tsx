@@ -16,7 +16,7 @@ function LienDeTest({ children, ...props }: { href: string; className?: string; 
   return <a {...props}>{children}</a>
 }
 
-const noeud = (path: string, title: string): TreeNode => ({ path, kind: "page", title, status: "published", children: [] })
+const noeud = (path: string, title: string): TreeNode => ({ id: `id:${path}`, path, kind: "page", title, status: "published", level: 3, children: [] })
 
 describe("EcranDeNoeud, servi en flux pendant la lecture des liens (M64)", () => {
   // La phrase se sert une fois rendue ; dans l'éditeur, une fois de plus en texte brut de son champ au repos (1.1.3).
@@ -60,7 +60,7 @@ describe("EcranDeNoeud, the encarts streamed while the links are read (E11-S05, 
   it("should stream « Sous-pages » once, outside the boundary of the links, and « Lecture des liens… » in their place", async () => {
     let servir: (lu: { data: Record<string, unknown> }) => void = () => {}
     const liens = new Promise<{ data: Record<string, unknown> }>((resolve) => (servir = resolve))
-    const enfant = { path: "ventes/modele_relance/cas_unique_de_relance", title: "Cas unique de relance", summary: "Un cas.", kind: "page" as const, status: "published" as const }
+    const enfant = { id: "id:cas", path: "ventes/modele_relance/cas_unique_de_relance", title: "Cas unique de relance", summary: "Un cas.", kind: "page" as const, status: "published" as const }
     const flux = await renderToReadableStream(
       <ContexteDeLHote.Provider value={{ Lien: "a", chemin: "", naviguer: () => {} }}>
         <EcranDeNoeud

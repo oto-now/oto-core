@@ -151,7 +151,7 @@
   padding-block-start: var(--space-1);
 }
 
-/* Un intertitre du rail (D4, `portage-ecrans.md § 8`) : petit, gris, en casse de phrase, sans capitales, chasse ni mono. `--rail-mute` sur `--rail-bg` : 6,08:1 de jour, 5,11:1 de nuit, au plus bas des huit teintes. */
+/* Un intertitre du rail (D4, `portage-ecrans.md § 8`) : petit, gris, en casse de phrase, sans capitales, chasse ni mono. `--rail-mute` sur `--rail-bg` : 5,82:1 de jour (Prune), 5,11:1 de nuit, au plus bas des neuf teintes. */
 .oto-rail-group {
   font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
@@ -186,7 +186,7 @@
   color: var(--rail-mute);
 }
 
-/* La pastille de la couleur courante, à la place du glyphe : elle lit `--rail-on-bg` (`--primary-dk`) et non `--primary`, le rail est une surface sombre même en mode clair ; elle suit les huit thèmes. */
+/* La pastille de la couleur courante, à la place du glyphe : elle lit `--rail-on-bg` (`--primary-dk`) et non `--primary`, le rail est une surface sombre même en mode clair ; elle suit les neuf thèmes. */
 .oto-rail-item > .oto-rail-dot {
   flex: none;
   inline-size: 12px;

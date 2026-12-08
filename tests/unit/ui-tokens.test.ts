@@ -163,6 +163,14 @@ describe("ui/ design tokens (ADR-008)", () => {
     expect([standard.test(reset), /scrollbar-(width|color)\s*:/.test(horsDuSupports)]).toEqual([true, false])
   })
 
+  it("should let the account menu grow past the 420px cap of a menu, bounded by the window only", () => {
+    const plafonds: Record<string, string> = {}
+    postcss.parse(fs.readFileSync(path.join(uiDir, "ds/components/css/overlay.css"), "utf8")).walkDecls("max-block-size", (declaration) => {
+      if (declaration.parent instanceof postcss.Rule) plafonds[declaration.parent.selector] = declaration.value
+    })
+    expect([plafonds[".oto-menu"], plafonds[".oto-pop.oto-menu-du-compte > .oto-menu"]]).toEqual(["min(420px, 60vh)", "calc(100dvh - var(--space-8))"])
+  })
+
   it("should not keep the entrance transform of a layer a Select list can open in", () => {
     // `Select` monte sa liste, en `position: fixed`, dans le `.oto-pop` ou le `<dialog>` de son déclencheur : un `transform`
     // animé qui persiste (`both`, `forwards`) en fait le bloc conteneur de la liste, qui se pose alors hors du panneau.
