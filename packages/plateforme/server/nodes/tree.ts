@@ -70,13 +70,13 @@ function treeQuery(input: unknown): { root: string | undefined; parts: Set<TreeP
  */
 export async function visibleTree(db: PlatformDb, identity: Identity, query: unknown = {}): Promise<{ tree: TreeNode[]; truncated: boolean }> {
   const { root, parts } = treeQuery(query)
-  const under = root !== undefined && root !== ROOT_PATH ? root : undefined
+  const under = root !== undefined && root !== ROOT_PATH ? root : null
   // Les nœuds de l'organisation (du sous-arbre), en une lecture : la face SQL n'a pas la coupe de `max_rows` (N48) ; puis
-  // leurs niveaux, dans la même transaction (E05-S10, partie c).
+  // leurs niveaux, dans la même transaction (E05-S10, partie c). Le sous-arbre en paramètre, sans fragment : une instruction.
   const { rows, access } = await inTransaction(db, "nodes: tree", async (sql) => {
     const read = await sql<TreeRow[]>`
       select id, path, title, kind, status, position from platform.nodes where org_id = ${identity.org.id}
-      ${under === undefined ? sql`` : sql`and (path = ${under} or starts_with(path, ${`${under}/`}))`}`
+         and (${under}::text is null or path = ${under} or starts_with(path, ${under === null ? null : `${under}/`}))`
     return { rows: read, access: await treeAccess(db, identity, asMember(identity), read.map((row) => row.id)) }
   })
   // Un filtre de liste compare le niveau de membre à 1 seulement (`security-patterns.md § Droits dans le service`).
