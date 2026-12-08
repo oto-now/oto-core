@@ -5,22 +5,24 @@
 //
 // Repris du banc E03 (`mcp-test/src/auth-test/http.ts` l. 17-31 et 158-194) : chemins servis, 404
 // pour une adresse sans organisation ou une autre ressource, CORS. Retiré : `https://` forcé
-// (→ `getPublicOrigin`), le journal des lectures, `resource_documentation` vers les autorisations du
+// (→ `publicOrigin`), le journal des lectures, `resource_documentation` vers les autorisations du
 // banc (→ `/connect`, E02-S04).
-// Repris du starter MCP du gabarit : `generateProtectedResourceMetadata`, CORS, `OPTIONS` ;
+// Repris du starter MCP du gabarit : le document (`resource`, `authorization_servers`), CORS, `OPTIONS` ;
 // retiré : l'adresse fixe de la ressource (→ origine de chaque requête) et ses scopes (→ ceux du banc). La troisième forme d'URL
 // (`/api/mcp/.well-known/…`) n'est pas servie : aucun des trois hosts ne la lit (banc E03, preuve 5).
-import { generateProtectedResourceMetadata, getPublicOrigin, metadataCorsOptionsRequestHandler } from "mcp-handler"
 import { createAnonPlatformDb } from "../server/db"
 import { isPlatformError } from "../server/errors"
 import { requestHost, resolveOrg, servedHost, type IdentityOrg, type ServedHost } from "../server/identity"
 import { issuerConfig } from "../server/issuer"
 import { MCP_ADMIN_RESOURCE_PATH, MCP_RESOURCE_PATH } from "../server/oauth"
+import { publicOrigin } from "./transport"
 
 const METADATA_ROOT = "/.well-known/oauth-protected-resource"
 /** Scopes standard d'OpenID Connect, ceux de Supabase Auth comme d'un émetteur OIDC ; aucun n'ouvre de droit ici, l'appartenance fait tout (ADR-004). */
 const SCOPES_SUPPORTED = ["openid", "email", "profile", "offline_access"]
 const CORS = { "Access-Control-Allow-Origin": "*" }
+/** Le préflight : la lecture seule, depuis toute origine, gardé un jour par le navigateur. */
+const PREFLIGHT = { ...CORS, "Access-Control-Allow-Methods": "GET, OPTIONS", "Access-Control-Allow-Headers": "*", "Access-Control-Max-Age": "86400" }
 const SERVICE_UNAVAILABLE = "Service unavailable. Retry in a moment."
 
 /**
@@ -57,22 +59,20 @@ function refusal(status: number, code: "not_found" | "unknown_org" | "internal",
 
 function metadata(issuer: string, origin: string, resourcePath: string): Response {
   const isAdmin = resourcePath === MCP_ADMIN_RESOURCE_PATH
-  const body = generateProtectedResourceMetadata({
-    authServerUrls: [issuer],
-    resourceUrl: `${origin}${resourcePath}`,
-    additionalMetadata: {
-      scopes_supported: SCOPES_SUPPORTED,
-      bearer_methods_supported: ["header"],
-      // La page qui explique comment brancher son assistant (E02-S04) : celle de l'organisation.
-      ...(isAdmin ? {} : { resource_documentation: `${origin}/connect` }),
-    },
-  })
+  const body = {
+    resource: `${origin}${resourcePath}`,
+    authorization_servers: [issuer],
+    scopes_supported: SCOPES_SUPPORTED,
+    bearer_methods_supported: ["header"],
+    // La page qui explique comment brancher son assistant (E02-S04) : celle de l'organisation.
+    ...(isAdmin ? {} : { resource_documentation: `${origin}/connect` }),
+  }
   return Response.json(body, { headers: CORS })
 }
 
 /**
  * `GET /.well-known/oauth-protected-resource[/api/mcp | /api/mcp-admin]`. `resource` part de
- * l'origine appelée, lue comme `withMcpAuth` la lit pour le 401 (`getPublicOrigin` : en-têtes
+ * l'origine appelée, lue comme pour le 401 (`publicOrigin` : en-têtes
  * `X-Forwarded-*`, `Forwarded`, sinon l'URL) ; l'organisation vient de l'hôte normalisé, ou de l'adresse que choisit
  * l'hôte de l'application (`host`), `resource` restant l'adresse appelée. Autre
  * chemin : 404 `not_found` ; adresse sans organisation : 404 `unknown_org` ; panne : 503 `internal`.
@@ -108,8 +108,10 @@ export async function handleResourceMetadata(
     console.error(`[platform] metadata: ${error instanceof Error ? error.message : "issuer unavailable"}, no authorization server to announce`)
     return refusal(503, "internal", SERVICE_UNAVAILABLE)
   }
-  return metadata(issuer, getPublicOrigin(request), resourcePath)
+  return metadata(issuer, publicOrigin(request), resourcePath)
 }
 
 /** `OPTIONS` : préflight CORS des clients qui lisent les métadonnées depuis un navigateur. */
-export const metadataOptions = metadataCorsOptionsRequestHandler()
+export function metadataOptions(): Response {
+  return new Response(null, { status: 200, headers: PREFLIGHT })
+}

@@ -77,7 +77,7 @@ export async function usefulProcedures(db: PlatformDb, identity: Identity, limit
   // Les procédures, l'usage et les niveaux dans une transaction (`supabase-patterns.md § Couplage à Supabase (ADR-012)`).
   return inTransaction(db, "home: useful procedures", async (sql) => {
     const [rows, uses] = await Promise.all([
-      sql<(UsefulProcedure & { id: string })[]>`
+      sql<UsefulProcedure[]>`
         select id, path, title from platform.nodes
          where org_id = ${identity.org.id} and status = 'published' and kind = 'procedure'`,
       usageByPath(db, identity),
@@ -87,6 +87,6 @@ export async function usefulProcedures(db: PlatformDb, identity: Identity, limit
       .filter((row) => (levels.get(row.id) ?? ACCESS_LEVELS.none) >= ACCESS_LEVELS.read)
       .sort(byUsage(uses))
       .slice(0, limit)
-      .map(({ path, title }) => ({ path, title }))
+      .map(({ id, path, title }) => ({ id, path, title }))
   })
 }

@@ -1,6 +1,6 @@
 // @vitest-environment node
 // Porte HTTP du MCP admin (E08-S02, AC1 à AC3, sécurité ; AC22 pour la ligne `initialize`) : la vraie
-// chaîne mcp-handler (`withMcpAuth`), une JWKS locale, et, à la place du client au jeton de l'appelant, le
+// chaîne de transport (`withBearer`), une JWKS locale, et, à la place du client au jeton de l'appelant, le
 // client de la face SQL sous l'appelant que la porte tire du jeton (`asCaller`). Les autres jetons invalides
 // sont ceux du vérificateur d'E03-S01, déjà testé.
 // E01-S10, lot d2 : `requireStaff` et le journal admin passent au SQL (`db.tx`), que la base simulée ne sert

@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Métadonnées RFC 9728 des ressources protégées (E02-S02, AC1 à AC6), sans base : `findOrg` injecté,
 // ou `resolveOrg` simulé derrière la route de l'hôte ; cohérence avec le 401 d'E03-S01, dont la vraie
-// chaîne mcp-handler répond avant toute résolution d'organisation.
+// chaîne de transport (`withBearer`) répond avant toute résolution d'organisation.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { GET, OPTIONS } from "@/app/.well-known/oauth-protected-resource/[[...chemin]]/route"
 import { makeVerifyToken } from "../../packages/plateforme/mcp/auth"

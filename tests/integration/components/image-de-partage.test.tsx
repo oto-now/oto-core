@@ -170,6 +170,18 @@ describe("share image routes of the host (AC-5, AC-10)", () => {
     expect(pixel(png, 600, 20)).toBe(COULEURS_DE_L_IMAGE.foret.base)
   })
 
+  it("should draw an address without an organisation in the host's default theme, Manuscrit without it", async () => {
+    vi.mocked(headers).mockResolvedValue(new Headers({ host: HOTE }))
+    vi.mocked(shareImageData).mockResolvedValue({ org: null, page: null, defaultTheme: "prune" })
+    const prune = Buffer.from(await (await ImageDeLOrganisation()).arrayBuffer())
+    expect(pixel(prune, 4, 20)).toBe(COULEURS_DE_L_IMAGE.prune.primary)
+    expect(pixel(prune, 600, 20)).toBe(COULEURS_DE_L_IMAGE.prune.base)
+
+    vi.mocked(shareImageData).mockResolvedValue({ org: null, page: null })
+    const sansDefaut = Buffer.from(await (await ImageDeLOrganisation()).arrayBuffer())
+    expect(pixel(sansDefaut, 4, 20)).toBe(COULEURS_DE_L_IMAGE.manuscrit.primary)
+  })
+
   it("should draw a public link by its token and path, without a shared cache", async () => {
     vi.mocked(shareImageData).mockResolvedValue({ org: { name: "Démo", theme: "violet", logo: null }, page: { title: "Remises", summary: "Les remises de l'année." } })
 

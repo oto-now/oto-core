@@ -144,7 +144,7 @@ describe.skipIf(!ready || privatePending)(privateFolderSuite(ready ? SUITE : `${
       expect(await ventesChildren("lea")).not.toContain("ventes/t")
       expect((await searched("lea", "Zanzibar")).matches).toEqual([])
       const links = await nodeLinks(lea.db, lea.identity, { path: "ventes/cite" })
-      expect(links.links_out).toEqual([{ path: "ventes/t", status: "missing" }])
+      expect(links.links_out).toEqual([{ path: "ventes/t", status: "missing", id: null, kind: null }])
 
       const items = await listTrash(claire.db, claire.identity)
       expect(items.map((item) => [item.path, item.count])).toEqual([["ventes/t", 2]])
@@ -227,7 +227,7 @@ describe.skipIf(!ready || privatePending)(privateFolderSuite(ready ? SUITE : `${
 
       const lea = as("lea")
       const copied = await duplicateNode(lea.db, lea.identity, { path: "ventes/dup" })
-      expect(copied.data).toEqual({ path: "ventes/dup_copie", from: "ventes/dup", count: 3 })
+      expect(copied.data).toEqual({ id: await fx.nodeId(o.org.id, "ventes/dup_copie"), path: "ventes/dup_copie", from: "ventes/dup", count: 3 })
 
       const nodes = await fx.admin<{ path: string; title: string; status: string; revision: number; owner_kind: string | null }[]>`
         select path, title, status, revision, owner_kind from platform.nodes where org_id = ${o.org.id} and starts_with(path, 'ventes/dup_copie') order by path`
@@ -522,12 +522,13 @@ describe.skipIf(!ready || privatePending)(privateFolderSuite(ready ? SUITE : `${
 
   describe("links of a node (AC-b6)", () => {
     it("should give the outgoing and incoming links the person reads, with their totals", async () => {
-      await page("ventes/lie", { blocks: ["Voir [[ventes/devis]]."], links: [{ block: 0, path: "ventes/devis" }] })
+      const lie = await page("ventes/lie", { blocks: ["Voir [[ventes/devis]]."], links: [{ block: 0, path: "ventes/devis" }] })
       const lea = as("lea")
       const out = await nodeLinks(lea.db, lea.identity, { path: "ventes/lie" })
-      expect([out.links_out, out.links_out_total]).toEqual([[{ path: "ventes/devis", title: "Devis", status: "ok" }], 1])
+      const devis = await fx.nodeId(o.org.id, "ventes/devis")
+      expect([out.links_out, out.links_out_total]).toEqual([[{ path: "ventes/devis", title: "Devis", status: "ok", id: devis, kind: "page" }], 1])
       const into = await nodeLinks(lea.db, lea.identity, { path: "ventes/devis" })
-      expect(into.links_in).toContainEqual({ path: "ventes/lie", title: "ventes/lie" })
+      expect(into.links_in).toContainEqual({ path: "ventes/lie", title: "ventes/lie", id: lie, kind: "page" })
       await expect(nodeLinks(as("marc").db, as("marc").identity, { path: "ventes/lie" })).rejects.toMatchObject({ code: "not_found" })
     })
   })

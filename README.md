@@ -88,7 +88,7 @@ affichée, jamais commitée.
 |---|---|---|---|---|
 | `NEXT_PUBLIC_SITE_URL` | les deux | outillage, `admin_cell`, `getRequestOrigin` | Adresse commune du site ; adresse d'entrée d'où partent aussi les liens de connexion | non |
 | `PLATFORM_DATABASE_URL` | les deux | `server/sql.ts` | Connexion du serveur, rôle `platform_app` ; TLS exigé hors de la machine locale | oui |
-| `PLATFORM_DEFAULT_THEME` | les deux | `server/brand.ts` (`defaultTheme`) | Thème d'une organisation qui n'en a pas choisi, un des neuf d'`OTO_THEMES` ; absente ou hors de la liste : Manuscrit | non |
+| `PLATFORM_DEFAULT_THEME` | les deux | `server/brand.ts` (`defaultTheme`) | Thème d'une organisation qui n'en a pas choisi, et de l'image de partage sans organisation, un des neuf d'`OTO_THEMES` ; absente ou hors de la liste : Manuscrit | non |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase | middleware, `issuer.ts`, `invitations.ts` | Projet Supabase, émetteur par défaut | non |
 | `PLATFORM_OIDC_ISSUER` | OIDC | paquet et hôte | Émetteur, **exactement** comme dans `iss` ; sa présence choisit le mode | non |
 | `PLATFORM_OIDC_AUDIENCE` | OIDC | paquet et hôte | Audience exigée dans `aud` de chaque jeton ; une par hôte | non |

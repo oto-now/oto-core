@@ -28,7 +28,7 @@ import type { ToolOutput } from "../tool-output"
 import { displayRefs, type DocBlock } from "./document"
 import { OUTLINE_DATA_MAX, REFERENCES_DATA_MAX, REVISIONS_LISTED } from "./limits"
 import { linkHeader } from "./link-lines"
-import { checkNodePath, findNode, findTarget, movedNotice, nodeTarget, type FoundNode, type NodeRow } from "./lookup"
+import { checkNodePath, findTarget, movedNotice, nodeTarget, unknownScreenPath, type FoundNode, type NodeRow, type NodeTarget } from "./lookup"
 import { serveBody, type Served } from "./read-body"
 import { checkFileModes, readFileAlone, readNodeFile } from "./read-file"
 import { headerLines, outlineOf, pendingOf, type Version } from "./read-format"
@@ -326,14 +326,15 @@ function blockViews(blocks: readonly DocBlock[]): BlockView[] {
  * Le nœud complet pour l'écran (AC35) : tous les blocs publiés, sans plan servi ni plafond ; le
  * brouillon complet à partir du niveau 2 seulement, jamais lu en dessous ; mêmes refus que `read`.
  * Un tableau n'a pas de bloc de document : ses lignes sont comptées (E07-S03, AC1), jamais lues.
+ * Par son chemin ou par son identifiant stable (`findTarget`) : un identifiant inconnu ou illisible est refusé comme un
+ * chemin inconnu (H68). Chaque enfant porte son identifiant.
  */
-export async function loadNode(db: PlatformDb, identity: Identity, request: { path: string }): Promise<NodeView> {
+export async function loadNode(db: PlatformDb, identity: Identity, request: NodeTarget): Promise<NodeView> {
   return inTransaction(db, "nodes: load", () => loadNodeIn(db, identity, request))
 }
 
-async function loadNodeIn(db: PlatformDb, identity: Identity, request: { path: string }): Promise<NodeView> {
-  const found = await findNode(db, identity, request.path)
-  if (!found) throw new PlatformError("not_found", `Unknown path ${request.path}.`)
+async function loadNodeIn(db: PlatformDb, identity: Identity, request: NodeTarget): Promise<NodeView> {
+  const found = await findTarget(db, identity, request, unknownScreenPath)
   const { node, level } = found
   const writer = level >= ACCESS_LEVELS.write
   const table = node.kind === "table"
@@ -358,10 +359,10 @@ async function loadNodeIn(db: PlatformDb, identity: Identity, request: { path: s
     updatedAt: node.updated_at,
     updatedByName: node.updated_by ? (names.get(node.updated_by) ?? null) : null,
     owner: await ownerView(db, identity, owner, names),
-    // `findNode` ne rend jamais le niveau 0 : un nœud servi est lu, écrit ou géré.
+    // `findTarget` ne rend jamais le niveau 0 : un nœud servi est lu, écrit ou géré.
     level: level as NodeView["level"],
     parent,
-    children: children.children.map(({ path, title, summary, kind, status }) => ({ path, title, summary, kind, status })),
+    children: children.children.map(({ id, path, title, summary, kind, status }) => ({ id, path, title, summary, kind, status })),
     childrenTotal: children.total,
     blocks: blockViews(published),
     outline: outlineOf(published, null).map((entry) => ({ blockId: entry.blockId ?? "", title: entry.title, level: entry.level, chars: entry.chars })),

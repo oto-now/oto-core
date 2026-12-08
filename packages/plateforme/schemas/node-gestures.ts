@@ -5,7 +5,7 @@
 // fichier, chaque route validerait son corps à sa façon.
 import * as z from "zod/v4"
 import type { Language } from "./brand"
-import { nodePathSchema } from "./nodes"
+import { nodePathSchema, type NodeKind } from "./nodes"
 import { ACCESS_LEVEL_NAMES } from "./rules"
 
 /** Un nœud désigné par son chemin : corbeille, restauration, duplication, liens, lien public d'un nœud. */
@@ -178,10 +178,13 @@ export type PublicNodeView = {
   language: Language
 }
 
-/** Les liens d'un nœud pour ses encarts « Cite » et « Cité dans » (E11-S05, AC-e1) : champs de `read` (`links_out`, `links_in`, leurs totaux). */
+/**
+ * Les liens d'un nœud pour ses encarts « Cite » et « Cité dans » (E11-S05, AC-e1) : champs de `read` (`links_out`, `links_in`,
+ * leurs totaux), et pour l'écran seul l'identifiant stable et le genre du nœud lié (`null` pour une cible absente ou invisible).
+ */
 export type NodeLinksView = {
-  links_out: { path: string; key?: string; title?: string; status: "ok" | "missing" | "moved"; moved_to?: string; key_found?: boolean }[]
-  links_in: { path: string; title: string }[]
+  links_out: { path: string; key?: string; title?: string; status: "ok" | "missing" | "moved"; moved_to?: string; key_found?: boolean; id: string | null; kind: NodeKind | null }[]
+  links_in: { path: string; title: string; id: string; kind: NodeKind }[]
   links_out_total: number
   links_in_total: number
 }

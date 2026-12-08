@@ -10,10 +10,10 @@
 // sous l'appelant de la requête ; la décision reste celle d'`access.ts`. E05-S10 (partie c) : le nœud et son
 // niveau se lisent dans une seule transaction (chacune coûte quatre allers-retours de plus que ses requêtes) ;
 // elle ne tient que ses requêtes et le calcul du niveau (`supabase-patterns.md § Couplage à Supabase (ADR-012)`).
-import { NODE_PATH_PATTERN, nodeIdSchema, pathOrIdIssue } from "../../schemas"
+import { NODE_PATH_PATTERN, nodeAddressSchema, nodeIdSchema, pathOrIdIssue } from "../../schemas"
 import { ACCESS_LEVELS, ancestorPaths, nodeDecisions, nodeDepth, nodeLevel, nodeLevels, ROOT_PATH, type AccessLevel } from "../access"
 import type { PlatformDb } from "../db"
-import { inTransaction, PlatformError } from "../errors"
+import { inTransaction, invalidInput, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { cut } from "../journal"
 import { day } from "./read-format"
@@ -191,20 +191,47 @@ export function nodeTarget(input: { path?: string; id?: string }): { path: strin
   return input.id !== undefined ? { id: input.id } : input.path !== undefined ? { path: input.path.trim() } : null
 }
 
+/** Un nœud désigné par son chemin ou par son identifiant stable. */
+export type NodeTarget = { path: string } | { id: string }
+
+/**
+ * La cible d'une lecture de l'API (`GET nodes?path=|id=` et ses voisines), validée par `nodeAddressSchema` : exactement
+ * un chemin ou un identifiant, sinon `invalid_arguments`.
+ */
+export function nodeAddress(input: unknown): NodeTarget {
+  const parsed = nodeAddressSchema.safeParse(input)
+  if (!parsed.success) throw invalidInput(parsed.error)
+  const target = nodeTarget(parsed.data)
+  if (target === null) throw new PlatformError("invalid_arguments", "Give path or id.")
+  return target
+}
+
 /**
  * Le nœud lu par son chemin, ancien chemin compris (`findNode`), ou par son identifiant stable (`findNodeById`) : même
  * niveau, mêmes refus ; un nœud invisible répond comme inconnu (H68), un nœud à la corbeille lu par son identifiant le dit.
+ * `unknown` : le refus d'un chemin inconnu propre à l'appelant (`unknownNode` par défaut) ; un identifiant inconnu ou
+ * illisible a celui de `findNodeById`, le même code, sans dire lequel des deux.
  */
-export async function findTarget(db: PlatformDb, identity: Identity, target: { path: string } | { id: string }): Promise<FoundNode> {
+export async function findTarget(
+  db: PlatformDb,
+  identity: Identity,
+  target: NodeTarget,
+  unknown: (path: string) => PlatformError = (path) => unknownNode(path, identity.org.prefix),
+): Promise<FoundNode> {
   if ("id" in target) return { ...(await findNodeById(db, identity, target.id)), movedFrom: null, movedAt: null }
   const found = await findNode(db, identity, target.path)
-  if (!found) throw unknownNode(target.path, identity.org.prefix)
+  if (!found) throw unknown(target.path)
   return found
 }
 
 /** La ligne servie en tête de ce qu'on sert par un ancien chemin (AC7) : « ventes/a/x moved to ventes/b/x on 2026-09-24: use the new path. » */
 export function movedNotice(movedFrom: string, node: { path: string }, movedAt: string): string {
   return `${movedFrom} moved to ${node.path} on ${day(movedAt)}: use the new path.`
+}
+
+/** Un chemin inconnu ou invisible (H68), sans outil à suivre : les lectures d'un écran (page, révision, export). */
+export function unknownScreenPath(path: string): PlatformError {
+  return new PlatformError("not_found", `Unknown path ${path}.`)
 }
 
 /** Un chemin inconnu ou invisible (H68), avec l'outil qui le trouve : `read` et le déplacement. */
