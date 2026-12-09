@@ -5,7 +5,7 @@
 
 ## Stack recommandée
 
-> **Écrans du paquet (`packages/plateforme/ui/`) : pas de `next-intl`** (ADR-015) — tables de libellés typées par
+> **Écrans du paquet (`packages/plateforme/ui/`) : pas de `next-intl`** — tables de libellés typées par
 > écran (jumeau `*.en.ts`, `satisfies Catalogue<…>`), langue posée par l'hôte. Ce qui suit vaut pour `src/`.
 
 - **next-intl** — intégration native App Router, Server Components, typesafe
