@@ -214,6 +214,6 @@ Les agents IA sont des visiteurs. Ils lisent le HTML servi et ne cliquent nulle 
   `process.env.VERCEL_ENV !== "production"`
 - **URL renommée ou supprimée d'une page publique indexée** → redirection `permanent: true` (301)
   dans `redirects()` de `next.config.ts`, source unique. Une 302 ne transmet pas le référencement ;
-  une page authentifiée ou `noindex` renommée répond 404, sans alias (ADR-020)
+  une page authentifiée ou `noindex` renommée répond 404, sans alias
 - **Images** : toujours un `alt` descriptif
 - **Headings** : un seul `h1` par page, hiérarchie logique

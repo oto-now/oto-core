@@ -1,6 +1,6 @@
 # Uploads Patterns — fichiers et images
 
-> Dans le paquet, les fichiers passent par le port de stockage S3 d'ADR-016 (`server/files/`),
+> Dans le paquet, les fichiers passent par le port de stockage S3 (`server/files/`),
 > jamais par Supabase Storage appelé par son client (garde de portabilité, `CLAUDE.md § Projet`).
 > Hors du paquet, Supabase Storage : chaque policy du bucket (`select`, `insert`, et `update` pour un `upsert`) filtre
 > sur le préfixe de dossier `(select auth.uid())::text` ; un `USING (bucket_id = '…')` sans ce filtre
@@ -37,7 +37,7 @@ const fileSchema = z.object({
 **`file.type` vient du client : il est falsifiable.** Pour un contenu sensible, vérifier les
 magic bytes côté serveur, ou servir le fichier avec `Content-Disposition: attachment` et un
 `Content-Type` forcé. Ne jamais servir un upload utilisateur en `text/html` depuis le domaine
-de l'application. Seule exception : le fichier HTML d'ADR-017, servi par ses deux routes avec la CSP
+de l'application. Seule exception : le fichier HTML servi dans la visionneuse, servi par ses deux routes avec la CSP
 `sandbox` (sans `allow-same-origin`) et le refus hors iframe par `Sec-Fetch-Dest`.
 
 ## Nommage du chemin

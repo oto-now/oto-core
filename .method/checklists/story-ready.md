@@ -31,7 +31,7 @@
 - [ ] **Schémas Zod partagés** nommés, avec leur fichier
 - [ ] Tests attendus par niveau : unitaires, intégration et RLS (données jetables), MCP par `InMemoryTransport` si un outil est touché, golden queries, contrôle visuel pour un écran
 - [ ] **Dépend de** (IDs exacts) et **Porteuse de migration** renseignés dans Meta, cohérents avec les issues dont la story dépend
-- [ ] Section **Actions JB** présente : gestes réservés (service extérieur, vrai secret, publication), ou « Aucune »
+- [ ] Section **Actions du mainteneur** présente : gestes réservés (service extérieur, vrai secret, publication), ou « Aucune »
 - [ ] Estimation S, M ou L — jamais XL : sinon découper
 
 Si un item bloque, le signaler et s'arrêter : implémenter une story non prête produit un
