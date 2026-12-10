@@ -18,7 +18,7 @@ import { runImport } from "../../packages/plateforme/server/transfer/import"
 import { writeUpload, type UploadTicket } from "../../packages/plateforme/server/uploads-write"
 import type { Person } from "../helpers/reference-org"
 import { seedReferenceOrg, type ReferenceOrgSql } from "../helpers/reference-org-sql"
-import { asCaller, failureOf, seedWithAdmin, SQL_SKIP_REASON, sqlConfigured, type SeededData } from "../helpers/sql"
+import { asCaller, failureOf, seedWithAdmin, spyDb, SQL_SKIP_REASON, sqlConfigured, writesOf, type SeededData } from "../helpers/sql"
 
 const SETUP_TIMEOUT = 180_000
 const NETWORK_TIMEOUT = 60_000
@@ -240,6 +240,38 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     expect(await ownerAt(`${copy.data.path}/secret`)).toBeUndefined()
     expect(await levels("claire", (await ownerAt("annonces/plan_ada/secret"))!.id)).toEqual([0, 0])
     expect(await ownerAt("annonces/plan_ada")).toMatchObject({ owner_kind: "user", owner_user_id: ref.people.ada.id })
+  })
+
+  it("should refuse to copy a page of another person for someone with no private space: the service before any query, the database by 42501", async () => {
+    // La page d'Ada, partagée à Claire : sa copie irait dans le Privé de Claire.
+    await write("ada", page("annonces/plan_sans_prive"))
+    await rule("annonces/plan_sans_prive", "claire", "read")
+    const before = await seed.admin`select count(*)::int as n from platform.nodes where org_id = ${ref.org.id}`
+    // Le service : une identité sans Privé est refusée avant `duplicate_subtree`, sans rien écrire.
+    const identity = ref.identityOf("claire")
+    const handleless = { ...identity, member: { ...identity.member, profile: { ...identity.member.profile, handle: undefined } } }
+    const { db, sent } = spyDb(dbOf("claire"))
+    await expect(duplicateNode(db, handleless, { path: "annonces/plan_sans_prive" })).rejects.toMatchObject({
+      code: "invalid_arguments",
+      message: expect.stringContaining("annonces/plan_sans_prive belongs to another person: its copy goes to your private space, and you have no private space in"),
+    })
+    expect([sent.filter((query) => query.target === "duplicate_subtree"), writesOf(sent)]).toEqual([[], []])
+    // La base : la fonction appelée directement, sous la session de Claire dont le Privé n'est pas trouvé (un `handle` sans
+    // espace à ce chemin), refuse en `42501`, sans rien copier.
+    const source = (await ownerAt("annonces/plan_sans_prive"))!.id
+    const [{ handle }] = await seed.admin<{ handle: string }[]>`
+      select profile ->> 'handle' as handle from platform.members where org_id = ${ref.org.id} and user_id = ${ref.people.claire.id}`
+    await seed.admin`update platform.members set profile = profile || '{"handle": "sans_prive"}'::jsonb where org_id = ${ref.org.id} and user_id = ${ref.people.claire.id}`
+    try {
+      const refusal = await failureOf(
+        dbOf("claire").tx((sql) => sql`
+          select * from platform.duplicate_subtree(p_source => ${source}, p_nodes => ${[]}::uuid[], p_segment => ${"plan_copie"}, p_title => ${"Plan (copie)"}, p_position => ${null})`),
+      )
+      expect(refusal).toMatchObject({ code: "42501", message: expect.stringContaining("needs a private space of the caller") })
+    } finally {
+      await seed.admin`update platform.members set profile = profile || jsonb_build_object('handle', ${handle}::text) where org_id = ${ref.org.id} and user_id = ${ref.people.claire.id}`
+    }
+    expect(await seed.admin`select count(*)::int as n from platform.nodes where org_id = ${ref.org.id}`).toEqual(before)
   })
 
   it("should refuse a member who writes a content, without managing it, to change its space by a direct write (42501)", async () => {
