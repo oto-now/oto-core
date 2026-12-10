@@ -606,10 +606,10 @@ registerConnectors([microsoft.connector], {
   `https://<adresse de l'organisation>/api/platform/connector-consent/callback` (`connectorConsentRedirectUri(origin)`).
   La porte du paquet la sert : votre route `/api/platform/[...route]` doit répondre aux `GET` avec la session.
 - **Retour commun**, quand chaque organisation a son adresse et que le tiers n'admet pas de joker (Google, Microsoft) :
-  passez `consentReturnOrigin: "https://app.example.com"` à `registerConnectors`, et déclarez chez le tiers la seule
-  adresse `https://app.example.com/api/platform/connector-consent/return`. La porte la sert sans session et renvoie le
-  navigateur au retour de l'organisation d'où le consentement est parti ; votre route doit donc aussi répondre à
-  cette origine.
+  passez `consentReturnOrigin: "https://app.example.com"` à `registerConnectors` (`https` ; `http` sur le poste local
+  seul), et déclarez chez le tiers la seule adresse `https://app.example.com/api/platform/connector-consent/return`.
+  La porte la sert sans session et renvoie le navigateur au retour de l'organisation d'où le consentement est parti ;
+  votre route doit donc aussi répondre à cette origine.
 - **Départ** : `startConnectorConsent(db, identity, { connector, return_to? }, { origin, linkOrigin? })` (face
   `server`), ou `POST /api/platform/connector-consent`, rend `{ url }` ; envoyez-y le navigateur. `origin` : l'origine
   de l'adresse appelée, qui bâtit l'adresse de retour de l'organisation. `linkOrigin` : l'origine de confiance de
@@ -620,7 +620,7 @@ registerConnectors([microsoft.connector], {
   ou `?consent=failed&reason=<code>`.
 - **Écran** : le vôtre ; l'écran Connecteurs du paquet n'en porte que le bouton par défaut « Connecter mon compte ».
 - **Base** : migration `20261016090000_platform_consentement.sql` (demandes en cours, droits accordés), et
-  `20261203054135_platform_retour_commun_du_consentement.sql` (l'origine retenue, pour le retour commun).
+  `20261210073911_platform_retour_commun_du_consentement.sql` (l'origine retenue, pour le retour commun).
 ### Compte de l'hôte et compte rattaché (`holder: host`, `accountIdentity`)
 
 Un champ de `credential` marqué `holder: "host"` est le vôtre, une fois pour toutes vos organisations (la clé d'une

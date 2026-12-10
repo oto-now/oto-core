@@ -19,9 +19,9 @@ import { consentConnector, TEST_APPLICATION } from "../factories/described-conne
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
 import { createLocalFixtures, type LocalFixtures } from "../helpers/session-locale"
-import { SQL_SKIP_REASON, sqlConfigured, testAdminSql, type SqlReferenceOrg, type TestSql } from "../helpers/sql"
+import { spyDb, SQL_SKIP_REASON, sqlConfigured, testAdminSql, writesOf, type SqlReferenceOrg, type TestSql } from "../helpers/sql"
 
-const VERSION = "20261203054135"
+const VERSION = "20261210073911"
 const pending = (await pendingMigrations()).includes(VERSION)
 
 const CONNECTOR = `t${hex(4)}`
@@ -229,15 +229,21 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect([own.status, new URL(own.headers.get("location") ?? "").origin]).toEqual([302, originOf(a)])
   })
 
-  it("should refuse to start a consent without the organisation's trusted origin when a common return is declared", async () => {
+  it("should refuse to start a consent without the organisation's trusted origin when a common return is declared, before any write", async () => {
     const lea = a.people.lea
-    const db = fx.as(lea)
-    const identity = await resolveIdentity(db, a.host, { userId: lea.id, email: lea.email })
+    const identity = await resolveIdentity(fx.as(lea), a.host, { userId: lea.id, email: lea.email })
+    const before = await admin`select count(*)::int as n from platform.connector_consents where org_id = ${a.org.id} and user_id = ${lea.id}`
+    const { db, sent } = spyDb(fx.as(lea))
     const error = await startConnectorConsent(db, identity, { connector: CONNECTOR }, { origin: originOf(a) }).then(
       () => null,
       (reason: unknown) => reason,
     )
     expect(error instanceof PlatformError ? error.code : error).toBe("internal")
+    // Le refus tombe avant la transaction de la demande : aucune écriture (le départ n'a fait que lire le connecteur),
+    // aucune demande posée, et l'erreur de l'appelant est journalisée.
+    expect(writesOf(sent)).toEqual([])
+    expect(await admin`select count(*)::int as n from platform.connector_consents where org_id = ${a.org.id} and user_id = ${lea.id}`).toEqual(before)
+    expect(console.error).toHaveBeenCalledWith("[platform] startConnectorConsent: a common consent return is declared, but no trusted organisation origin (linkOrigin) was given")
     expect(provider.exchanged).toEqual([])
   })
 

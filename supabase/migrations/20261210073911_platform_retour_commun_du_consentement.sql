@@ -11,7 +11,7 @@ ALTER TABLE platform.connector_consents ADD COLUMN origin text;
 
 ALTER TABLE platform.connector_consents ADD CONSTRAINT connector_consents_origin_check CHECK (((char_length(origin) <= 300) AND ((origin ~ '^https://[a-z0-9.-]+(:[0-9]{1,5})?$'::text) OR (origin ~ '^http://(localhost|[a-z0-9.-]+\.localhost|127\.0\.0\.1)(:[0-9]{1,5})?$'::text))));
 
-GRANT INSERT(origin) ON TABLE platform.connector_consents TO authenticated;
+GRANT INSERT(origin) ON TABLE platform.connector_consents TO platform_server;
 
 -- 2. Le retour commun (`GET connector-consent/return`) arrive sans session, à une origine qui ne sert aucune
 --    organisation : il lit l'origine retenue de la demande en cours dont il tient l'empreinte du `state`, et rien
@@ -37,5 +37,5 @@ GRANT EXECUTE ON FUNCTION platform.connector_consent_origin(p_state_hash text) T
 
 -- ROLLBACK: (jamais exécuté depuis le paquet)
 --   drop function platform.connector_consent_origin(text) ;
---   revoke insert(origin) on platform.connector_consents from authenticated ;
+--   revoke insert(origin) on platform.connector_consents from platform_server ;
 --   alter table platform.connector_consents drop constraint connector_consents_origin_check, drop column origin.

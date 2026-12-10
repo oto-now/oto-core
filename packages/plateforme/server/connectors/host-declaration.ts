@@ -6,6 +6,7 @@
 // module à part pour garder la déclaration à sa taille ; il n'en importe rien.
 import { CatalogRegistrationError } from "../catalog/erp"
 import { isJsonObject } from "../json"
+import { isLocalHost } from "../../schemas/link-origin"
 import type { ConnectorAccessFields, ConnectorDefinition, ConnectorFunctionDefinition, ConnectorView, HostCredentialReader, HostedLinkProvider, OAuthApplication } from "./definition"
 import { addressProblem, citesIdentity, type AddressSpec } from "./settings"
 
@@ -86,16 +87,18 @@ export type HostOptions = {
 }
 
 /**
- * Le problème de l'origine de retour commune : une origine `http` ou `https` écrite telle que `URL` la rend
- * (`https://app.example.com`, sans chemin, query, fragment, identifiants ni barre finale). `null` : aucun, ou aucune
- * origine.
+ * Le problème de l'origine de retour commune : une origine `https` écrite telle que `URL` la rend
+ * (`https://app.example.com`, sans chemin, query, fragment, identifiants ni barre finale) ; `http` sur le poste local
+ * seul (`isLocalHost`), comme la colonne `connector_consents.origin` : ailleurs, le code OAuth repartirait en clair.
+ * `null` : aucun, ou aucune origine.
  */
 export function consentReturnOriginProblem(value: unknown): string | null {
   if (value === undefined) return null
-  const problem = "consentReturnOrigin must be an origin, such as https://app.example.com: a scheme http or https, a host, an optional port, nothing else."
+  const problem = "consentReturnOrigin must be an origin, such as https://app.example.com: a scheme https (http on the local machine only), a host, an optional port, nothing else."
   try {
     const url = new URL(String(value))
-    return typeof value === "string" && (url.protocol === "https:" || url.protocol === "http:") && url.origin === value ? null : problem
+    const scheme = url.protocol === "https:" || (url.protocol === "http:" && isLocalHost(url.hostname))
+    return typeof value === "string" && scheme && url.origin === value ? null : problem
   } catch {
     return problem
   }

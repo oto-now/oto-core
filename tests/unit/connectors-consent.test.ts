@@ -149,21 +149,55 @@ describe("oauth2_user declaration", () => {
     expect(connectorConsentRedirectUri("https://b.example.com")).toBe("https://b.example.com/api/platform/connector-consent/callback")
   })
 
-  it.each([["https://app.example.com/"], ["https://app.example.com/api"], ["https://app.example.com?x=1"], ["https://user@app.example.com"], ["ftp://app.example.com"], ["app.example.com"], [""], [42]])(
-    "should refuse %s as a common return origin, keeping the previous declaration",
-    (origin) => {
+  it("should accept an https origin, and http on the local machine only, as a common return origin, refusing anything else and keeping the previous declaration", () => {
+    const refused = "consentReturnOrigin must be an origin, such as https://app.example.com: a scheme https (http on the local machine only), a host, an optional port, nothing else."
+    // `42` : une valeur d'un autre type, qu'un hôte en JavaScript ou une configuration lue passerait ; le paramètre est
+    // typé `string`, la déclaration la refuse quand même.
+    const origins: unknown[] = [
+      "https://app.example.com",
+      "https://app.example.com:8443",
+      "http://localhost:3000",
+      "http://app.localhost:3000",
+      "http://127.0.0.1:3000",
+      "http://app.example.com",
+      "https://app.example.com/",
+      "https://app.example.com/api",
+      "https://app.example.com?x=1",
+      "https://user@app.example.com",
+      "ftp://app.example.com",
+      "app.example.com",
+      "",
+      42,
+    ]
+    const verdicts = origins.map((origin) => {
       register()
-      let problem = "accepted"
       try {
         registerConnectors([consentConnector()], { oauthApplications: { crm: TEST_APPLICATION }, consentReturnOrigin: origin as string })
       } catch (error) {
         if (!(error instanceof CatalogRegistrationError)) throw error
-        problem = error.message
+        // Refusée : la déclaration précédente, sans origine commune, reste en place.
+        return [origin, error.message === refused ? "refused" : error.message, connectorConsentRedirectUri("https://a.example.com")]
       }
-      expect(problem).toBe("consentReturnOrigin must be an origin, such as https://app.example.com: a scheme http or https, a host, an optional port, nothing else.")
-      expect(connectorConsentRedirectUri("https://a.example.com")).toBe("https://a.example.com/api/platform/connector-consent/callback")
-    },
-  )
+      return [origin, "accepted", connectorConsentRedirectUri("https://a.example.com")]
+    })
+    const own = "https://a.example.com/api/platform/connector-consent/callback"
+    expect(verdicts).toEqual([
+      ["https://app.example.com", "accepted", "https://app.example.com/api/platform/connector-consent/return"],
+      ["https://app.example.com:8443", "accepted", "https://app.example.com:8443/api/platform/connector-consent/return"],
+      ["http://localhost:3000", "accepted", "http://localhost:3000/api/platform/connector-consent/return"],
+      ["http://app.localhost:3000", "accepted", "http://app.localhost:3000/api/platform/connector-consent/return"],
+      ["http://127.0.0.1:3000", "accepted", "http://127.0.0.1:3000/api/platform/connector-consent/return"],
+      ["http://app.example.com", "refused", own],
+      ["https://app.example.com/", "refused", own],
+      ["https://app.example.com/api", "refused", own],
+      ["https://app.example.com?x=1", "refused", own],
+      ["https://user@app.example.com", "refused", own],
+      ["ftp://app.example.com", "refused", own],
+      ["app.example.com", "refused", own],
+      ["", "refused", own],
+      [42, "refused", own],
+    ])
+  })
 
   it("should build the authorization address: code, client, return address, scopes joined by spaces, state, PKCE, constants", () => {
     register()
