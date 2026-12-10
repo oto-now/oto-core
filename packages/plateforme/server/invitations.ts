@@ -13,7 +13,6 @@
 // rôles rendus = rôles écrits. Retiré : jeton maison dans l'URL, organisation personnelle, refus
 // par l'invité (hors V1, N5), acceptation sans email vérifié.
 import { createHash, randomBytes } from "node:crypto"
-import { createClient } from "@supabase/supabase-js"
 import * as z from "zod/v4"
 import {
   invitationIdSchema,
@@ -149,14 +148,30 @@ async function withdraw(db: PlatformDb, id: string): Promise<void> {
  * l'hôte, sans session ni jeton ; la clé publique suffit, le hook « Before User Created » filtre les
  * adresses (fiches D1 et D13). Construit ici, pas tiré de `db` : la face PostgREST part à la partie
  * f2, Supabase Auth reste (implémentation Supabase du port, ADR-012 § 1). Une variable manquante est
- * nommée, jamais sa valeur.
+ * nommée, jamais sa valeur. `@supabase/supabase-js` est chargé ici, au premier lien magique, jamais au
+ * chargement du module : un hôte sans Supabase (dépendance paire facultative) charge le moteur sans lui
+ * (`moteur-hors-next.md`).
  */
-function magicLinkAuth() {
+async function magicLinkAuth(): Promise<MagicLinkAuth> {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
   if (!url) throw new PlatformConfigError("NEXT_PUBLIC_SUPABASE_URL manquante dans l'environnement de l'hôte")
   if (!anonKey) throw new PlatformConfigError("NEXT_PUBLIC_SUPABASE_ANON_KEY manquante dans l'environnement de l'hôte")
+  // Absent, le module ne se résout pas à la vérification des types (TS2307) : un hôte sans Supabase vérifie le moteur
+  // sans lui, et `MagicLinkAuth` type la suite. Installé (l'hôte de référence), `pnpm type-check` confronte le vrai client
+  // à `MagicLinkAuth` ; `@ts-expect-error` y échouerait, faute d'erreur.
+  // eslint-disable-next-line @typescript-eslint/ban-ts-comment -- la directive ne sert que chez un hôte sans Supabase
+  // @ts-ignore
+  const { createClient } = await import("@supabase/supabase-js")
   return createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } }).auth
+}
+
+/** Ce que le lien magique emploie du client Supabase Auth. */
+type MagicLinkAuth = {
+  signInWithOtp(credentials: {
+    email: string
+    options: { shouldCreateUser: boolean; emailRedirectTo: string; data: Record<string, string> }
+  }): Promise<{ error: { status?: number } | null }>
 }
 
 type CreatedRow = { id: string; email: string; role: string; team_id: string | null; expires_at: string | null }
@@ -167,8 +182,8 @@ type CreatedRow = { id: string; email: string; role: string; team_id: string | n
  * métadonnées du compte créé (`platform_invitation`) : le hook le confronte à l'empreinte gardée en base
  * (`verify_invitation_token`), et distingue ainsi l'invitation d'une inscription d'un tiers sur la même adresse.
  */
-function magicLinkEmail(redirectTo: string, token: string): InvitationEmail {
-  const auth = magicLinkAuth()
+async function magicLinkEmail(redirectTo: string, token: string): Promise<InvitationEmail> {
+  const auth = await magicLinkAuth()
   return async (email) => {
     const { error } = await auth.signInWithOtp({ email, options: { shouldCreateUser: true, emailRedirectTo: redirectTo, data: { platform_invitation: token } } })
     if (!error) return null
@@ -255,7 +270,7 @@ export async function inviteMember(
   // L'envoi avant l'insertion : une variable manquante ne laisse aucune invitation sans email. En mode Supabase, un jeton
   // de 256 bits pour le lien magique, jamais gardé ni journalisé : la base n'en reçoit que l'empreinte SHA-256.
   const token = oidcMode() ? null : randomBytes(32).toString("base64url")
-  const email = token === null ? platformEmail(identity, invite.email, options.redirectTo) : magicLinkEmail(options.redirectTo, token)
+  const email = token === null ? platformEmail(identity, invite.email, options.redirectTo) : await magicLinkEmail(options.redirectTo, token)
   const data = await insertInvitation(db, identity, invite, { tokenHash: token && createHash("sha256").update(token, "utf8").digest("hex") })
 
   // L'invitation écrite, sa transaction close : l'email part hors de toute transaction.

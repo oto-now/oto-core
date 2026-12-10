@@ -6,7 +6,7 @@
 // passe au jeton de la personne, sous RLS ; la connexion d'administration ne sert qu'à poser et relire.
 // Suite portable (E11-S14) : personnes sans compte, jetons signés localement
 // (`tests/helpers/session-locale.ts`) ; relectures par la connexion d'administration.
-// La porte HTTP (E03-S01 : AC9, AC18, AC19) : vraie chaîne mcp-handler, jetons vérifiés par `verifyToken` ; `defer`
+// La porte HTTP (E03-S01 : AC9, AC18, AC19) : vraie chaîne de transport (`mcp/transport.ts`), jetons vérifiés par `verifyToken` ; `defer`
 // collecte les tâches, lancées une fois la réponse lue en entier. L'adresse sans organisation (AC4) et le jeton
 // forgé (AC2) sont prouvés sans base (`tests/unit/mcp-handler.test.ts`) ; un vrai jeton de Supabase Auth vérifié
 // par la JWKS du projet, sur le projet seul, par le dernier describe de ce fichier (HN-E11S14-4).

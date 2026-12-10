@@ -2,6 +2,7 @@
 // branche avant la table de dispatch, qui ne rend que du JSON : ici, l'image, ou un 404 sans corps que la tuile lit
 // comme « pas de logo ». À session : un membre de l'organisation de l'adresse, jamais un relais ouvert vers les sites
 // tiers. Une lecture : aucune ligne de journal. Sans elle, l'écran Connecteurs n'aurait que l'initiale de chaque outil.
+import { sendableBytes } from "../server/bytes"
 import { connectorLogo } from "../server/connectors/logo"
 import { asPlatformError, authenticationRequired, errorResponse, sessionIdentity, verifiedSession, type SessionOptions } from "./session"
 
@@ -37,7 +38,7 @@ export async function connectorLogoResponse(request: Request, options: LogoRoute
     const name = connectorName(segments[1])
     const logo = name ? await connectorLogo(name) : null
     if (!logo) return new Response(null, { status: 404, headers: MISSING_HEADERS })
-    return new Response(new Blob([logo.bytes]), {
+    return new Response(new Blob([sendableBytes(logo.bytes)]), {
       status: 200,
       headers: {
         "Content-Type": logo.type,

@@ -68,7 +68,7 @@ describe.skipIf(!ready || waiting.length > 0)(suite, { timeout: NETWORK_TIMEOUT 
 
     const claire = as("claire")
     const copied = await duplicateNode(claire.db, claire.identity, { path: "ventes/masq" })
-    expect(copied.data).toEqual({ path: "ventes/masq_copie", from: "ventes/masq", count: 2 })
+    expect(copied.data).toEqual({ id: await fx.nodeId(o.org.id, "ventes/masq_copie"), path: "ventes/masq_copie", from: "ventes/masq", count: 2 })
 
     expect(await seen("lea", "ventes/masq_copie/cache")).toEqual({ level: 0, found: false })
     // Qui copie garde ce qu'il lit ; le reste de la copie reste lisible par Léa.

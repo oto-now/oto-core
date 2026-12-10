@@ -11,7 +11,7 @@ import { deleteOrgs, deleteUsers, forgetStaff, NOT_STALE_TEST_DATA, STAFF_IN_USE
 import { createFixtures, hex, SKIP_REASON, supabaseConfigured, type Fixtures } from "../helpers/plateforme"
 import { adminConnectionSecrets, portable as portableSuite, seedWithAdmin, SQL_SKIP_REASON, sqlConfigured, testAdminSql, type SeededPerson, type TestSql } from "../helpers/sql"
 
-// `pnpm test:cleanup` (M11) sur le projet Supabase cloud : un test de fumée, qui joue le refus de
+// `pnpm test:cleanup` (M11) sur un Supabase, en CI le job `supabase-local` : un test de fumée, qui joue le refus de
 // `security-patterns.md § Outillage à clé service`. Le script lancé sans `--delete` ne fait que
 // compter ; l'étape de suppression est appelée sur les seules organisations du test (`--delete`
 // purgerait aussi les restes des autres passages). Seule l'organisation marquée de plus de 2 h part ;
@@ -39,8 +39,8 @@ const configured = supabaseConfigured && sqlConfigured
 
 describe.skipIf(!configured)(
   configured
-    ? "test:cleanup on the cloud Supabase project"
-    : `test:cleanup on the cloud Supabase project (${supabaseConfigured ? SQL_SKIP_REASON : SKIP_REASON})`,
+    ? "test:cleanup on Supabase"
+    : `test:cleanup on Supabase (${supabaseConfigured ? SQL_SKIP_REASON : SKIP_REASON})`,
   { timeout: NETWORK_TIMEOUT },
   () => {
     // Renseignés par `beforeAll` : organisation de test de 3 h, organisation de test récente,

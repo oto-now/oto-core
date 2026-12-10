@@ -1,5 +1,5 @@
 // @vitest-environment node
-// `pnpm platform:staff` (E08-S02, AC26) sur le projet Supabase cloud : un test de fumée, le script en
+// `pnpm platform:staff` (E08-S02, AC26) sur un Supabase, en CI le job `supabase-local` : un test de fumée, le script en
 // sous-processus sur un compte jetable. `add` pose la ligne `platform_staff` (`added_by` nul), `list`
 // la montre, `remove` la retire ; aucune valeur de variable n'est imprimée. Pendant le test, une
 // personne sans compte Auth est aussi de l'équipe plateforme, posée par la connexion d'administration
@@ -36,8 +36,8 @@ const configured = supabaseConfigured && sqlConfigured
 
 describe.skipIf(!configured)(
   configured
-    ? "platform:staff on the cloud project"
-    : `platform:staff on the cloud project (${supabaseConfigured ? SQL_SKIP_REASON : SKIP_REASON})`,
+    ? "platform:staff on Supabase"
+    : `platform:staff on Supabase (${supabaseConfigured ? SQL_SKIP_REASON : SKIP_REASON})`,
   { timeout: NETWORK_TIMEOUT * 2 },
   () => {
     let fx: Fixtures

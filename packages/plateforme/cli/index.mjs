@@ -45,7 +45,7 @@ const OPTIONS = {
 }
 // Options de chaque sous-commande : celle d'une autre y est une option inconnue.
 const COMMANDS = {
-  migrations: { sync: ['from', 'to'], check: ['file', 'tags', 'json'] },
+  migrations: { sync: ['from', 'to'], check: ['file', 'tags', 'json'], apply: ['db-url'] },
   db: { prepare: ['db-url'] },
   widgets: { build: ['views', 'out'] },
   accounts: { secret: ['db-url', 'account', 'setting'], reseal: ['db-url', 'yes'] },
@@ -133,6 +133,11 @@ export async function run(argv) {
       print: (line) => console.log(line),
       printError: (line) => console.error(line),
     })
+  }
+  if (options.command === 'migrations' && options.subcommand === 'apply') {
+    // Chargé à la demande, comme `db prepare` : le pilote Postgres ne sert qu'ici.
+    const { applyMigrations } = await import('./migrations-apply.mjs')
+    return applyMigrations({ dbUrl: options.dbUrl, from: PACKAGE_MIGRATIONS, print: (line) => console.log(line), printError: (line) => console.error(line) })
   }
   if (options.command === 'accounts' && options.subcommand === 'reseal') {
     // Chargé à la demande, comme `db prepare` : le pilote Postgres ne sert qu'ici. Une ligne : le fichier est au plafond.

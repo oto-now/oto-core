@@ -224,6 +224,26 @@ export async function readMemberCallers(db: PlatformDb, orgId: string): Promise<
 }
 
 /**
+ * Le propriétaire effectif de chacun des nœuds (H52), par `platform.node_owner`, en une lecture : ce que `nodeOwner` lit
+ * d'un nœud, pour un lot de chaînes incomplètes (l'arbre des écrans), jamais une lecture par nœud. Un nœud sans
+ * propriétaire trouvé manque à la carte. Aucune lecture sans nœud.
+ */
+export async function nodeOwners(db: PlatformDb, nodeIds: readonly string[]): Promise<Map<string, NodeOwner>> {
+  const owners = new Map<string, NodeOwner>()
+  const ids = [...new Set(nodeIds)]
+  if (ids.length === 0) return owners
+  const rows = await inTransaction(
+    db,
+    "nodeOwners: node_owner",
+    (sql) => sql<(OwnerColumns & { node_id: string; owner_node_id: string })[]>`
+      select n.id as node_id, o.owner_kind, o.owner_team_id, o.owner_user_id, o.owner_node_id
+        from unnest(${ids}::uuid[]) as n(id) cross join lateral platform.node_owner(n.id) as o`,
+  )
+  for (const row of rows) owners.set(row.node_id, { ...ownerOf(row), nodeId: row.owner_node_id })
+  return owners
+}
+
+/**
  * Propriétaire effectif d'un nœud (H52) et le nœud qui le porte, par `platform.node_owner` (fonction
  * de faits, definer) ; `null` hors des organisations de l'appelant. Sert une décision sur une chaîne
  * incomplète, où le porteur peut être un ancêtre invisible (HN-E01S07-4).

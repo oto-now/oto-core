@@ -1,11 +1,11 @@
 # Administration et cellule
 
 - **Statut** : proposé
-- **Dernière révision** : 2026-11-27
+- **Dernière révision** : 2026-12-09
 
 ## Résumé
 
-L'équipe plateforme administre une cellule par un MCP admin à part (`/api/mcp-admin`, huit outils `admin_<objet>` à `op`), et l'administrateur d'une organisation par le tableau de bord `/admin/*` ; les deux partagent les mêmes opérations de `server/admin/`. L'équipe plateforme liste toutes les organisations, leurs membres et leurs chiffres sans accès daté (supervision) ; leur contenu exige toujours cet accès. Une organisation créée par l'équipe plateforme a toujours un premier administrateur : le créateur lui-même, membre sans email, ou une personne invitée. Drapeaux, marque, état de la cellule, export-import et suppression d'une organisation complètent l'exploitation ; sous-domaines et appel à l'hébergeur restent chez l'hôte.
+L'équipe plateforme administre une cellule par un MCP admin à part (`/api/mcp-admin`, huit outils `admin_<objet>` à `op`, puis ceux que l'hôte déclare), et l'administrateur d'une organisation par le tableau de bord `/admin/*` ; les deux partagent les mêmes opérations de `server/admin/`. L'équipe plateforme liste toutes les organisations, leurs membres et leurs chiffres sans accès daté (supervision) ; leur contenu exige toujours cet accès. Une organisation créée par l'équipe plateforme a toujours un premier administrateur : le créateur lui-même, membre sans email, ou une personne invitée. Drapeaux, marque, état de la cellule, export-import et suppression d'une organisation complètent l'exploitation ; sous-domaines et appel à l'hébergeur restent chez l'hôte.
 
 ## Contexte
 
@@ -97,7 +97,7 @@ Décision du 2026-10-14 : une organisation créée par l'équipe plateforme a to
 
 ### Marque
 
-- H110 : la marque d'une organisation est `orgs.brand` `{theme, logo_url, display_name}`, `theme` parmi les huit thèmes d'Oto ; la favicon suit le thème ; les emails de Supabase Auth, un modèle par projet, ne portent pas la marque d'une organisation.
+- H110 : la marque d'une organisation est `orgs.brand` `{theme, logo_url, display_name}`, `theme` parmi les neuf thèmes d'Oto (absent : celui de l'instance, `PLATFORM_DEFAULT_THEME`) ; la favicon suit le thème ; les emails de Supabase Auth, un modèle par projet, ne portent pas la marque d'une organisation.
 
 ### Sous-domaines : un point d'extension de l'hôte
 
@@ -105,6 +105,13 @@ Décision du 2026-10-14 : une organisation créée par l'équipe plateforme a to
 - H111 : l'hôte pose le sous-domaine `<slug>.<domaine de base>` à la création d'une organisation, désactivé sans `CELL_BASE_DOMAIN`, `VERCEL_TOKEN`, `VERCEL_PROJECT_ID` ; les étiquettes réservées sont refusées. HN-E09S02-1 : le domaine de base se lit dans `CELL_BASE_DOMAIN` (une valeur que `hostSchema` refuse vaut absente) ; `VERCEL_TEAM_ID` est facultatif. HN-E09S02-2 : sous-domaines jamais servis à une organisation : `app`, `www`, `api`, `mcp`, `manage`, `admin`, `docs`, `status`, `auth`, `mail`, `oto`, `share`, `dashboard` ; un seul niveau sous la base ; une étiquette avec `--` est refusée.
 - HN-E09S02-3 : la base d'abord (`create_org`), l'hébergeur ensuite : un échec chez Vercel laisse l'organisation et son adresse en place, à finir à la main dans Vercel par JB ; aucune opération de reprise. HN-E09S02-9 : une exception du point de création de l'hôte n'est jamais servie : `internal` sans message avant la création, ligne constante après ; ni son message ni sa pile ne vont au log.
 - H-cellule-saas : le test des sous-domaines de la cellule (oto-saas : `tests/unit/cellule-sous-domaines.test.ts`) passe par la porte publique `handleAdminMcp`, avec un vérificateur injecté et une graine en ligne par le pilote `postgres`, sans `tests/helpers/` : il se résout contre le paquet publié dans le dépôt du SaaS, qui garde `postgres` en `devDependencies`.
+
+### Outils d'administration de l'hôte
+
+- L'hôte déclare ses propres outils `admin_<objet>` à `handleAdminMcp` (`hostTools`, `mcp/admin/host-tools.ts`), pour un réglage qui vit chez lui (un prix sur devis, un fournisseur qu'il est seul à connaître) : le paquet ne sait pas ce qu'ils font, comme pour le point de création (D24). Ils sont servis après les huit outils, par la même porte : équipe plateforme, bornes de forme, garde `ctx`, champs vérifiés par leur schéma Zod (un champ en trop nommé), refus `PlatformError` servis tels quels, journal admin, porte de pseudonymisation de l'organisation résolue ; `admin_context` les liste, sans opérations.
+- La déclaration est vérifiée à chaque requête, avant le jeton : un nom hors de `admin_[a-z0-9_]+`, celui d'un outil du paquet ou deux fois le même, un schéma qui déclare `ctx`, une description vide ou trop longue lèvent une `Error` qui nomme l'outil, et rien n'est servi.
+- `run(args, ctx)` reçoit l'appelant (`userId`, `email`), l'origine appelée, le code de session et `resolveOrg(slug)`, la résolution d'`admin_org get` (`resolveAdminOrg`, accès plateforme en cours ou appartenance, sinon `not_found`), qui pose l'organisation et la cible `org:<slug>` de la ligne de journal. Le paquet ne leur prête aucun client de base : ce qu'ils écrivent est chez l'hôte.
+- Annotations : sans déclaration de l'hôte, `readOnlyHint: false` et `openWorldHint: true`, le paquet supposant que l'outil sort de la plateforme (P29).
 
 ### Export-import d'une organisation
 
@@ -157,7 +164,7 @@ Décision du 2026-10-19 (besoin d'un hôte en fin de contrat, RGPD) : `oto-platf
 ## Sécurité et confidentialité
 
 - Le MCP admin refuse tout jeton hors équipe plateforme sans servir de métadonnées (E08-S02 N2) ; une organisation sans accès se dit inconnue (E08-S02 N9).
-- `admin_cell` ne sert jamais la valeur d'une variable (E08-S04 NH5) ; une exception du point d'extension n'est jamais servie ni journalisée (HN-E09S02-9).
+- `admin_cell` ne sert jamais la valeur d'une variable (E08-S04 NH5) ; une exception du point d'extension n'est jamais servie ni journalisée (HN-E09S02-9) ; une exception d'un outil de l'hôte autre qu'une `PlatformError` est servie en panne sans son message, ni au modèle ni au log, par la même règle.
 - La RLS reprend le rôle des gestes d'administration (`20261019150000` pour les suppressions, `20261020190000` pour les ajouts et modifications, `20261021090000` pour l'exclusion de l'entrée sans invitation) : sous son seul jeton, un membre simple n'exclut personne de l'entrée sans invitation, ne retire, n'ajoute ni ne promeut un membre, ne crée, ne renomme ni ne retire une équipe, ne s'en nomme pas responsable, n'invite pas, ne révoque que ses propres invitations, ne crée ni compte d'organisation ni compte d'équipe, n'active pas de connecteur, ne règle pas l'organisation (`settings.demo` compris) et ne pose de règle que sur un nœud qu'il gère ; un responsable n'ajoute ou ne retire qu'un membre de son équipe et n'y invite qu'au rôle membre ; rattacher ou retirer une adresse et accorder un accès plateforme sont à l'équipe plateforme qui administre ; traiter un retour aussi, et à l'administrateur du client quand « Retours visibles » est allumé.
 - `platform_staff` ne s'écrit par aucune porte du paquet (E08-S02 N21) ; l'export-import passe par la connexion d'administration, jamais importée par l'application.
 - Se nommer administrateur (`claim_org_admin`) est réservé à qui administre déjà l'organisation comme membre de l'équipe plateforme : aucun pouvoir de plus qu'une invitation acceptée. Il ne lève pas une exclusion (`member_exclusions`), que seule une invitation acceptée lève.
@@ -190,3 +197,4 @@ Aucune à ce jour.
 - 2026-10-20 : les policies d'ajout et de modification exigent aussi le rôle de leur service (`20261020190000`) — décidé par Alexis (source : même revue, un membre simple se promouvait administrateur ou invitait avec son seul jeton).
 - 2026-11-02 : supervision de la plateforme : la liste des organisations (identité, membres et rôles, appels sur 30 jours, connecteurs actifs, comptes par connecteur et titulaire, sans clé) ouverte à toute l'équipe plateforme par trois fonctions gardées par `is_staff()`, `admin_org overview` et `members`, l'écran `/platform/supervision` ; contenu, administration et fiche restent derrière l'accès daté — décidé par Alexis le 2026-10-30 et JB le 2026-11-02 (source : la proposition d'un espace de supervision de la plateforme).
 - 2026-11-27 : `admin_connector catalogue` se filtre (`filter` : nom, libellé, domaine, description) et se sert par pages sous le plafond de 45 000 caractères, la coupe disant le total et `next_cursor` — décidé par JB (source : un catalogue coupé au milieu par le formateur, sans dire ce qui manquait).
+- 2026-12-09 : outils d'administration de l'hôte (`hostTools` de `handleAdminMcp`), servis après les huit outils du paquet aux mêmes gardes et au même journal — demandé par JB (source : le prix Business sur devis d'une organisation, réglé par l'hôte).

@@ -197,7 +197,7 @@ sur son `with check`, pour qu'un membre simple ne les fasse pas avec son seul je
 `tests/integration/role-dans-les-vues.test.ts`). La lecture du contenu d'un nœud suit la même règle : contenu publié
 à la lecture, brouillon à l'écriture, lien public à la gestion ou à l'administrateur ; le titre et le résumé d'un nœud
 (`nodes_select_level`) restent à l'appartenance, en attente d'une décision. Un agrégat de toute l'organisation qu'un
-service rend sans le contenu (statistiques d'usage, D44) passe par une fonction `security definer` qui exige le rôle du
+service rend sans le contenu (statistiques d'usage) passe par une fonction `security definer` qui exige le rôle du
 service, jamais par une policy élargie ; de même une rétention qui supprime ce que l'appelant ne lit pas (la purge de
 la corbeille, `purge_trash` et `erase_team_trash`, `20261021140000`), bornée à l'organisation, à la corbeille et au rôle
 du service, rend ce que le service retire ensuite (les identifiants des fichiers) ; une fois la fonction en place, la
@@ -226,10 +226,10 @@ sans niveau, la purge de la corbeille seule, bornée à `deleted_at` et au rôle
 requête et porte le message « à qui demander » ; « aucune ligne rendue » n'est jamais lu
 comme un refus. **Vérifiable :** un test par service, avec une base qui rend des lignes interdites, prouve que le
 service les filtre, et qu'il refuse une écriture interdite sans envoyer la requête ; retirer du
-service ce filtre ou ce refus fait échouer ce test (ADR-012 § 3).
+service ce filtre ou ce refus fait échouer ce test.
 
 **Porte sans session qui écrit.** Il n'y en a qu'une : `POST /api/platform/uploads/<jeton>`
-(ADR-018, E10-S02 lot f). Le ticket prouve **qui** et **où**, jamais le droit : l'appartenance et chaque
+(E10-S02 lot f). Le ticket prouve **qui** et **où**, jamais le droit : l'appartenance et chaque
 droit se relisent à l'envoi, comme sous une session. **Vérifiable :** un test retire le droit entre
 le lien et l'envoi, et l'envoi échoue sans rien écrire. Une autre route sans jeton de l'émetteur qui
 écrit est un défaut de revue.
@@ -285,4 +285,4 @@ const securityHeaders = [
 ]
 ```
 
-Exception : les deux routes HTML d'ADR-017 (`/api/platform/files/<id>/html`, `/api/platform/public/<jeton>/files/<id>/html`) sont exclues de `X-Frame-Options` et de la `Referrer-Policy` globale : l'iframe de la visionneuse les charge, et elles posent leurs propres en-têtes (`server/files/html.ts`).
+Exception : les deux routes HTML des fichiers (`/api/platform/files/<id>/html`, `/api/platform/public/<jeton>/files/<id>/html`) sont exclues de `X-Frame-Options` et de la `Referrer-Policy` globale : l'iframe de la visionneuse les charge, et elles posent leurs propres en-têtes (`server/files/html.ts`).

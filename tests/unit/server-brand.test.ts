@@ -3,7 +3,7 @@
 // requête. L'écriture, la lecture et leurs refus sur la base réelle (E01-S07 AC15 ; E01-S10, lot e2b) :
 // `tests/integration/orgs-settings-sql.test.ts`.
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { PlatformError, preferredTheme, readBrand, updateBrand, type Identity, type PlatformDb } from "@otomata_tech/oto_platform/server"
+import { defaultTheme, PlatformError, preferredTheme, readBrand, updateBrand, type Identity, type PlatformDb } from "@otomata_tech/oto_platform/server"
 
 const NAME = "Acme Énergies"
 const IDENTITY: Identity = {
@@ -38,6 +38,7 @@ async function refusal(promise: Promise<unknown>): Promise<PlatformError> {
 
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllEnvs()
 })
 
 describe("readBrand (AC1)", () => {
@@ -77,6 +78,23 @@ describe("readBrand (AC1)", () => {
   it("should give the language fr or en, and none for another value", () => {
     expect(readBrand({ name: NAME, brand: { language: "en" } }).language).toBe("en")
     expect(readBrand({ name: NAME, brand: { language: "de" } })).toEqual(defaults)
+  })
+})
+
+// #304 : le thème d'une organisation sans choix vient de l'hôte (`PLATFORM_DEFAULT_THEME`) ; le paquet reste en Manuscrit
+// sans elle, ou avec une valeur hors de la liste.
+describe("defaultTheme", () => {
+  it("should give the host theme to an organisation without one, and manuscrit without a valid host theme", () => {
+    const lu = (valeur: string | undefined) => {
+      vi.stubEnv("PLATFORM_DEFAULT_THEME", valeur)
+      return [defaultTheme(), readBrand({ name: NAME, brand: {} }).theme, readBrand({ name: NAME, brand: { theme: "foret" } }).theme]
+    }
+    expect([lu("prune"), lu(" prune "), lu(undefined), lu("rose")]).toEqual([
+      ["prune", "prune", "foret"],
+      ["prune", "prune", "foret"],
+      ["manuscrit", "manuscrit", "foret"],
+      ["manuscrit", "manuscrit", "foret"],
+    ])
   })
 })
 

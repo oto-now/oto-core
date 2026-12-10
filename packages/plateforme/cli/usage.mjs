@@ -4,6 +4,7 @@
  * sa borne.
  */
 export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
+        oto-platform migrations apply [--db-url <url>]
         oto-platform db prepare [--db-url <url>]
         oto-platform widgets build --views <dossier> --out <fichier>
         oto-platform accounts secret [--db-url <url>] --account <id> [--setting nom=valeur …] < champs.json
@@ -14,8 +15,8 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
         oto-platform org delete [--db-url <url>] --org <slug> [--yes --by <email>] [--without-storage]
         oto-platform private-connector purge-version [--db-url <url>] --org <slug> --namespace <custom_…> --version <n> [--version <n> …] [--place <place>] [--yes --by <email>]
 
-  Adresse de la base (db prepare, accounts secret, accounts reseal, journal purge, transit purge,
-  comments notify, org delete, private-connector purge-version)
+  Adresse de la base (migrations apply, db prepare, accounts secret, accounts reseal, journal purge,
+  transit purge, comments notify, org delete, private-connector purge-version)
     Celle d'un rôle d'administration, lue dans PLATFORM_ADMIN_DATABASE_URL, mot de passe compris ; ou
     --db-url <url> SANS mot de passe, celui-ci dans PGPASSWORD (un argument se lit dans ps et l'historique
     du shell). --db-url à mot de passe (admin:…@, vide compris, ou ?password=) : refusé. Les deux, ou
@@ -46,6 +47,15 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
             un retrait)
     --json  un seul objet JSON sur la sortie standard : { ok, files: [{ file, retraits,
             errors }], requires }, requires étant la plus haute version déclarée (ou null)
+
+  migrations apply [--db-url <url>]
+    Applique à la base les migrations du paquet qui lui manquent, sans la CLI Supabase, après db prepare.
+    Chaque fichier, dans l'ordre de son nom, part dans sa transaction avec sa ligne d'historique, dans
+    supabase_migrations.schema_migrations (celui de supabase db push, créé s'il manque) : un échec
+    l'annule et arrête la commande, ceux d'avant restent appliqués ; un second passage n'applique rien.
+    Refusé si une autre application tient la base, ou si le schéma platform existe sans aucune version
+    du paquet dans l'historique (migrations appliquées sous d'autres noms) : rien n'est appliqué.
+    --db-url  adresse de la base sans mot de passe (Adresse de la base, ci-dessus)
 
   db prepare [--db-url <url>]
     Prépare une base avant les migrations, une fois ; un second passage ne change rien. Sur un

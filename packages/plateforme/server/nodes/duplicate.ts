@@ -66,9 +66,9 @@ async function copiedDescendants(db: PlatformDb, identity: Identity, node: NodeR
 /**
  * Duplique un nœud et son sous-arbre (AC-b10) : le nœud lu par `findNode` (lecture) ; ce que l'arbre garde
  * en place refusé ; l'écriture exigée sous son parent ; puis, dans une transaction, sa position juste après
- * l'original et `duplicate_subtree`. Rend le chemin de la copie et le nombre de nœuds copiés.
+ * l'original et `duplicate_subtree`. Rend l'identifiant et le chemin de la copie et le nombre de nœuds copiés.
  */
-export async function duplicateNode(db: PlatformDb, identity: Identity, input: unknown): Promise<Mutation<{ path: string; from: string; count: number }>> {
+export async function duplicateNode(db: PlatformDb, identity: Identity, input: unknown): Promise<Mutation<{ id: string; path: string; from: string; count: number }>> {
   const parsed = nodePathBodySchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
   const found = await findNode(db, identity, parsed.data.path)
@@ -87,15 +87,18 @@ export async function duplicateNode(db: PlatformDb, identity: Identity, input: u
   const path = await freePath(db, identity, { parent: parentAt, segment: titleSegment(title) })
   // Lu chez l'hôte avant la transaction (E12-S02) : la copie ne sait qu'après l'insertion si elle porte des fichiers.
   const quota = await orgStorageQuota(identity.org)
-  const { count, files } = await inTransaction(db, "duplicate: copy", async (sql) => {
+  const { id, count, files } = await inTransaction(db, "duplicate: copy", async (sql) => {
     const position = await positionAfter(sql, identity.org.id, { parentId, afterId: node.id, movingId: null })
-    const copies = await sql<{ copy_path: string; copied_files: Record<string, string> }[]>`
-      select copy_path, copied_files from platform.duplicate_subtree(p_source => ${node.id}, p_nodes => ${descendants}::uuid[],
+    const copies = await sql<{ source_id: string; copy_id: string; copy_path: string; copied_files: Record<string, string> }[]>`
+      select source_id, copy_id, copy_path, copied_files from platform.duplicate_subtree(p_source => ${node.id}, p_nodes => ${descendants}::uuid[],
                                                        p_segment => ${lastSegment(path)}, p_title => ${title}, p_position => ${position})`
     const pairs = copies.flatMap((copy) => Object.entries(copy.copied_files))
     // E10-S02 (AC-e3) : les fichiers copiés comptent au quota de l'organisation, relu sous son verrou après l'insertion.
     if (pairs.length > 0) await requireQuota(sql, identity, { adding: 0, what: `A copy of ${node.path}`, quota })
-    return { count: copies.length, files: pairs }
+    // L'identifiant de la copie du nœud lui-même, que la fonction rend avec celui de sa source.
+    const copy = copies.find((row) => row.source_id === node.id)
+    if (!copy) throw new PlatformError("internal", `The copy of ${node.path} was not returned.`)
+    return { id: copy.copy_id, count: copies.length, files: pairs }
   }).catch((error: unknown) => {
     // Le chemin pris entre la lecture et la copie (la fonction revérifie sous le verrou de l'arbre).
     throw error instanceof PlatformError && error.code === "conflict" ? notAvailable(path) : error
@@ -103,5 +106,5 @@ export async function duplicateNode(db: PlatformDb, identity: Identity, input: u
   // E10-S02 (AC-e3) : les objets des fichiers copiés, après le commit ; une copie en échec laisse sa ligne `pending`.
   await copyFileObjects(db, identity, files)
   // La copie hérite du propriétaire de son parent : l'équipe du journal est la sienne.
-  return { data: { path, from: node.path, count }, target: path, teamId: teamOf(await ownerOf(db, parentId)) }
+  return { data: { id, path, from: node.path, count }, target: path, teamId: teamOf(await ownerOf(db, parentId)) }
 }

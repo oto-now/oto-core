@@ -79,7 +79,7 @@ export type McpDeps = {
    * `tools/list` : le catalogue ouvert n'y entre pas. Lus comme `activeConnectors`.
    */
   adoptedConnectors: () => Promise<ReadonlySet<string>>
-  /** Origine appelée (`getPublicOrigin`, celle du 401) : lien du tableau de bord d'un refus de `call` (E03-S04, AC8). */
+  /** Origine appelée (`publicOrigin`, celle du 401) : lien du tableau de bord d'un refus de `call` (E03-S04, AC8). */
   origin: string
   /** Jeton vérifié de la requête : une fonction ERP s'exécute sous lui (E08-S05, NH4) ; sans lui, aucune ne court. */
   accessToken?: string
