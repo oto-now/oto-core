@@ -9,9 +9,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import type { Database } from "../../packages/plateforme/server/database"
 import { deleteOrgs, deleteUsers, forgetStaff, NOT_STALE_TEST_DATA, STAFF_IN_USE, staleTestData } from "../../scripts/test-cleanup.mjs"
 import { createFixtures, hex, SKIP_REASON, supabaseConfigured, type Fixtures } from "../helpers/plateforme"
-import { adminConnectionSecrets, seedWithAdmin, SQL_SKIP_REASON, sqlConfigured, testAdminSql, type SeededPerson, type TestSql } from "../helpers/sql"
+import { adminConnectionSecrets, portable as portableSuite, seedWithAdmin, SQL_SKIP_REASON, sqlConfigured, testAdminSql, type SeededPerson, type TestSql } from "../helpers/sql"
 
-// `pnpm test:cleanup` (M11) sur le projet Supabase cloud : un test de fumée, qui joue le refus de
+// `pnpm test:cleanup` (M11) sur un Supabase, en CI le job `supabase-local` : un test de fumée, qui joue le refus de
 // `security-patterns.md § Outillage à clé service`. Le script lancé sans `--delete` ne fait que
 // compter ; l'étape de suppression est appelée sur les seules organisations du test (`--delete`
 // purgerait aussi les restes des autres passages). Seule l'organisation marquée de plus de 2 h part ;
@@ -19,6 +19,7 @@ import { adminConnectionSecrets, seedWithAdmin, SQL_SKIP_REASON, sqlConfigured, 
 // organisation de test récente restent identiques. Un passage interrompu laisse l'organisation
 // `tesla<hex>` : le ménage ne la reconnaît pas, par construction. Une personne sans compte de l'équipe
 // plateforme, qui sert l'organisation marquée de plus de 2 h, est comptée sans `--delete` (M23).
+// L'oubli des personnes sans compte (`forgetStaff`) ne lit que `platform` : sa suite est portable.
 
 type OrgRow = Database["platform"]["Tables"]["orgs"]["Row"]
 
@@ -38,8 +39,8 @@ const configured = supabaseConfigured && sqlConfigured
 
 describe.skipIf(!configured)(
   configured
-    ? "test:cleanup on the cloud Supabase project"
-    : `test:cleanup on the cloud Supabase project (${supabaseConfigured ? SQL_SKIP_REASON : SKIP_REASON})`,
+    ? "test:cleanup on Supabase"
+    : `test:cleanup on Supabase (${supabaseConfigured ? SQL_SKIP_REASON : SKIP_REASON})`,
   { timeout: NETWORK_TIMEOUT },
   () => {
     // Renseignés par `beforeAll` : organisation de test de 3 h, organisation de test récente,
@@ -136,7 +137,13 @@ describe.skipIf(!configured)(
       expect(await orgRow(recent.id)).toEqual(recent)
       expect(await orgRow(client.id)).toEqual(client)
     })
+  },
+)
 
+describe.skipIf(!sqlConfigured)(
+  portableSuite("test:cleanup forgetting platform team members without an account"),
+  { timeout: NETWORK_TIMEOUT },
+  () => {
     // M23 : une personne sans compte Auth des fixtures portables (E01-S10 t1-0), que la base admin date
     // au 1er septembre (`added_at`) : son âge se lit par les organisations qu'elle sert. Données à ce
     // test, par la connexion d'administration : organisations `t<hex>`, l'une vieillie de 3 h ; deux

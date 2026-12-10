@@ -3,7 +3,8 @@
 Le SQL de ce dossier ne touche que le schéma `platform` et ne fait qu'ajouter (ADR-006).
 
 L'application hôte copie ces fichiers dans `supabase/migrations/` et les applique par son
-propre workflow (`supabase db push`, sur Supabase comme sur un Postgres sans Supabase).
+propre workflow (`supabase db push`, sur Supabase comme sur un Postgres sans Supabase), ou les
+applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le même historique.
 
 ## Fichiers
 
@@ -569,10 +570,26 @@ propre workflow (`supabase db push`, sur Supabase comme sur un Postgres sans Sup
      invitations ; un paquet plus ancien avec elle garde son comportement (une équipe), et son `transfer_owner` vers un
      espace où l'appelant n'écrit pas est refusé par la base (`42501`, traduit en `forbidden`). Rien à relancer avant.
      Rollback dans le fichier.
-- `20261203054135_platform_retour_commun_du_consentement.sql` (non publiée ; connecteurs et comptes, § Consentement
+- `20261203120000_v2_4_0.sql` (version 2.4.0 ; un seul fichier de migration par version publiée, fiche D124) : la
+  migration ajoutée depuis 2.3.0, écrite pendant le développement puis réunie avant le tag, au contenu identique, sous
+  une bannière qui nomme son fichier d'origine, son bloc `-- ROLLBACK:` à sa fin. Aucune version publiée ne portait le
+  fichier d'origine.
+  1. `20261203120000_platform_jeton_d_invitation.sql` (identité et connexion, mode Supabase, le jeton d'une
+     invitation) : la colonne `invitations.token_hash` (empreinte SHA-256 en hexadécimal, contrôlée par
+     `invitations_token_hash_check`, écrite par `inviteMember` sous la session de qui invite), la fonction
+     `verify_invitation_token(email, token)` (`security definer`, accordée au seul `supabase_auth_admin` quand le rôle
+     existe) et `hook_before_user_created` recréé (corps de `20261122184838`, droit inchangé) : une invitation ouverte
+     qui porte une empreinte n'admet que son jeton, lu dans les métadonnées du compte demandé ; une invitation ouverte
+     sans empreinte, écrite avant ou inscrite sans email, admet l'adresse comme avant. Additif, aucune ligne réécrite ;
+     le paquet sans elle échoue à l'invitation par email. Rien à relancer avant. Rollback dans le fichier.
+- `20261207120000_platform_teinte_prune.sql` (une neuvième teinte, Prune, charte d'oto.now) : `update_my_profile`
+  re-versionnée avec sa signature et ses privilèges, son corps celui de `20260928110000` ; la couleur d'une personne
+  (`theme`) peut être `prune`. Additif, aucune table ni colonne, aucune ligne réécrite ; le paquet sans elle refuse
+  `prune` dans Profil (22023). Rien à relancer avant. Rollback dans le fichier.
+- `20261210073911_platform_retour_commun_du_consentement.sql` (non publiée ; connecteurs et comptes, § Consentement
   d'une personne) : la colonne `connector_consents.origin` (l'origine de confiance de l'organisation d'où part un
   consentement, `https://<hôte>[:port]`, `http` sur le poste local seul, 300 caractères au plus ; nulle sans elle et pour
-  une demande posée avant), écrite au départ, et la fonction `platform.connector_consent_origin(p_state_hash)` (`security
+  une demande posée avant), écrite au départ par le seul rôle du serveur (`platform_server`), et la fonction `platform.connector_consent_origin(p_state_hash)` (`security
   definer`, `stable`, exécutable par `anon` seul), qui rend l'origine retenue d'une demande en cours par l'empreinte de
   son `state`, si son hôte est une adresse de l'organisation de la demande (`org_domains`), sans la consommer : le retour commun
   d'un hôte qui déclare `consentReturnOrigin` y lit où renvoyer le navigateur. Additif ; le paquet sans elle échoue au

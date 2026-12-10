@@ -8,7 +8,7 @@
  * fichier nommé dans `packages/plateforme/migrations`. Écrit le fichier réuni dans `packages/plateforme/migrations` et
  * sa copie dans `supabase/migrations`, retire les parties des deux dossiers, puis contrôle les migrations du paquet
  * (`oto-platform migrations check`, fichier réuni compris). Refuse, sans rien écrire, une partie dont la copie de `supabase/migrations`
- * diffère. La réparation de l'historique du projet de test reste un geste du pilote.
+ * diffère.
  */
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'

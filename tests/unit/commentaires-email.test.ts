@@ -131,6 +131,16 @@ describe("grouped email of the comments", () => {
     expect([mail.text.includes("FIN-DU-TEXTE"), mail.html.includes("FIN-DU-TEXTE")]).toEqual([false, false])
   })
 
+  it("should name a member without a name, and the assistant of one, without inventing a name", () => {
+    const unnamed = { ...line, author: "Un membre", unnamed: true }
+    const mail = commentsDigestMail({ ...input, lines: [unnamed, { ...unnamed, viaAssistant: true }] })
+
+    expect(mail.text.split("\n").filter((ligne) => ligne.startsWith("- "))).toEqual([
+      "- Un membre : « Le tarif est-il à jour ? »",
+      "- Assistant d'un membre : « Le tarif est-il à jour ? »",
+    ])
+  })
+
   it("should escape what it puts in the HTML, and show a logo only from an https address", () => {
     const html = (logoUrl: unknown) => commentsDigestMail({ ...input, logoUrl, lines: [{ ...line, text: `<script>alert("x")</script>` }] }).html
 

@@ -134,7 +134,7 @@ function unknownKey(fn: CatalogFunction, key: string, keys: readonly string[], p
   if (CALL_OPTIONS.has(key)) {
     const hint =
       key === "confirm"
-        ? "say in the step's text to call again with confirm: true after the user's explicit approval"
+        ? "say in the step's text to call again with the confirm_token of the summary after the user's explicit approval"
         : "the team comes from where the procedure lives, and the account from that team or the organisation"
     return { kind: "unknown_key", element: key, message: `« ${key} » is an option of ${prefix}_call, not an argument of ${fn.name}; ${hint}` }
   }

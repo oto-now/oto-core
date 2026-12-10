@@ -1,8 +1,8 @@
 // Le pied d'un contenu (refonte #217, maquette validée) : sous un filet, trois colonnes sans repli, « Sous-pages · N »,
 // « Cité dans N contenus » et « Cite N contenus » (décision de JB du 27/11) ; chaque ligne est un lien précédé du glyphe de son genre (celui du rail), son nom
 // sur une ligne coupé par « … » et entier au survol ; cinq lignes, puis « Voir les N autres ». Une colonne vide n'est
-// pas rendue, un pied sans colonne n'a pas de filet. Un Contexte pose avant elles « Ce que reçoit votre assistant »
-// (`avant`). Les colonnes s'empilent sur un téléphone. Server Component : « Sous-pages » est connu avec le nœud, les
+// pas rendue, un pied sans colonne n'a pas de filet. Un Contexte pose après elles « Ce que reçoit votre assistant »
+// (`apres`, décision de JB du 03/12/2026). Les colonnes s'empilent sur un téléphone. Server Component : « Sous-pages » est connu avec le nœud, les
 // liens arrivent sous leur `<Suspense>`. Il remplace les encarts de la colonne de droite (`ContenusLies`, E11-S05, AC-e1).
 import { Suspense, use, type ReactNode } from "react"
 import type { NodeView, TreeNode } from "../../schemas"
@@ -17,12 +17,15 @@ import { ENCARTS, PIED } from "./libelles"
 import { liensDeLaLecture, naturesParChemin, type LiensDuNoeud, type NomsDesContextes } from "./sous-pages"
 import { VoirLaSuite } from "./voir-la-suite"
 
-/** Une ligne du pied ou du popover des liens : `href` nul, un contenu cité sans cible, lu en texte. */
+/** Une ligne du pied ou du popover des liens : `href` nul, un contenu cité introuvable, lu en texte, sa note dessous. */
 export type LigneLiee = { chemin: string; nom: string; nature: NatureDeNoeud; href: string | null; note?: string }
 
 type Navigation = { Lien: LienDeLHote; hrefDuChemin: (chemin: string) => string }
 
-/** Les lignes de « Cité dans » et de « Cite » : un contenu rangé ailleurs mène à sa nouvelle place, un Contexte sous son nom montré. */
+/**
+ * Les lignes de « Cité dans » et de « Cite » : un contenu rangé ailleurs mène à sa nouvelle place, comme un lien ordinaire,
+ * sans mention (décision de JB du 03/12/2026) ; un Contexte sous son nom montré ; un contenu introuvable, par son chemin.
+ */
 export function lignesDesLiens(liens: LiensDuNoeud, natures: ReadonlyMap<string, NatureDeNoeud>, contextes: NomsDesContextes, hrefDuChemin: (chemin: string) => string) {
   const citeDans: LigneLiee[] = liens.citant.map((source) => ({
     chemin: source.chemin,
@@ -31,9 +34,9 @@ export function lignesDesLiens(liens: LiensDuNoeud, natures: ReadonlyMap<string,
     href: hrefDuChemin(source.chemin),
   }))
   const cite: LigneLiee[] = liens.cites.map((lien) => {
-    if (lien.etat === "missing") return { chemin: lien.chemin, nom: lien.chemin, nature: "page", href: null, note: ENCARTS.sansCible }
+    if (lien.etat === "missing") return { chemin: lien.chemin, nom: lien.chemin, nature: "page", href: null, note: ENCARTS.introuvable }
     const ici = lien.etat === "moved" && lien.vers ? lien.vers : lien.chemin
-    return { chemin: lien.chemin, nom: contextes.get(ici) ?? lien.titre ?? lien.chemin, nature: natures.get(ici) ?? "page", href: hrefDuChemin(ici), note: ici !== lien.chemin ? ENCARTS.deplace(ici) : undefined }
+    return { chemin: lien.chemin, nom: contextes.get(ici) ?? lien.titre ?? lien.chemin, nature: natures.get(ici) ?? "page", href: hrefDuChemin(ici) }
   })
   return { citeDans, cite }
 }
@@ -56,10 +59,17 @@ function NomDeLaLigne({ ligne, Lien }: { ligne: LigneLiee; Lien: LienDeLHote }) 
 
 function Ligne({ ligne, Lien, suite }: { ligne: LigneLiee; Lien: LienDeLHote; suite?: boolean }) {
   return (
-    <li className="oto-node-foot-item" data-suite={suite ? "" : undefined}>
+    <li className="oto-node-foot-item" data-suite={suite ? "" : undefined} data-note={ligne.note ? "" : undefined}>
       <GlypheDeNature nature={ligne.nature} />
-      <NomDeLaLigne ligne={ligne} Lien={Lien} />
-      {ligne.note && <span className="oto-caption">{ligne.note}</span>}
+      {ligne.note ? (
+        // La note sous le nom, chacun sur sa ligne : le nom d'un contenu introuvable est son chemin, souvent long.
+        <span className="oto-node-foot-text">
+          <NomDeLaLigne ligne={ligne} Lien={Lien} />
+          <span className="oto-caption">{ligne.note}</span>
+        </span>
+      ) : (
+        <NomDeLaLigne ligne={ligne} Lien={Lien} />
+      )}
     </li>
   )
 }
@@ -124,16 +134,15 @@ export type PiedDuNoeudProps = Navigation & {
   liens?: Promise<Resultat<Record<string, unknown>>>
   contextes: NomsDesContextes
   ici: string
-  /** Une section posée avant les colonnes, sur toute la largeur : « Ce que reçoit votre assistant » d'un Contexte. */
-  avant?: ReactNode
+  /** Une section posée après les colonnes, sur toute la largeur : « Ce que reçoit votre assistant » d'un Contexte. */
+  apres?: ReactNode
 }
 
-export function PiedDuNoeud({ vue, arbre, liens, contextes, ici, avant, Lien, hrefDuChemin }: PiedDuNoeudProps) {
+export function PiedDuNoeud({ vue, arbre, liens, contextes, ici, apres, Lien, hrefDuChemin }: PiedDuNoeudProps) {
   const sousPages: LigneLiee[] = vue.children.map((enfant) => ({ chemin: enfant.path, nom: contextes.get(enfant.path) ?? enfant.title, nature: natureDuGenre(enfant.kind), href: hrefDuChemin(enfant.path) }))
   return (
     // Sans colonne ni section, le pied part avec son filet (`:empty` ne compte pas les marques du flux).
     <footer className="oto-node-foot">
-      {avant && <div className="oto-node-foot-wide">{avant}</div>}
       <Colonne titre={ENCARTS.sousPages} total={vue.childrenTotal} lignes={sousPages} Lien={Lien} />
       {liens && (
         <Suspense
@@ -146,6 +155,7 @@ export function PiedDuNoeud({ vue, arbre, liens, contextes, ici, avant, Lien, hr
           <LiensDuPied lecture={liens} natures={naturesParChemin(arbre)} contextes={contextes} ici={ici} Lien={Lien} hrefDuChemin={hrefDuChemin} />
         </Suspense>
       )}
+      {apres && <div className="oto-node-foot-wide">{apres}</div>}
     </footer>
   )
 }

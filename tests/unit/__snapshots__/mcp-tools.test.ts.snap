@@ -141,8 +141,16 @@ exports[`input schemas (AC8) > should keep the JSON Schemas frozen (ADR-002: add
           "type": "object",
         },
         "confirm": {
-          "description": "true only after the user explicitly approved the summary of a sensitive function, or the content it sends (default false).",
-          "type": "boolean",
+          "anyOf": [
+            {
+              "type": "boolean",
+            },
+            {
+              "maxLength": 200,
+              "type": "string",
+            },
+          ],
+          "description": "The confirm_token of the summary of a sensitive function (true if the summary says so), only after the user explicitly approved it (default: none).",
         },
         "ctx": {
           "description": "ctx code returned by acme_context, e.g. 7K3Q-M2XA. Required: call acme_context first.",

@@ -81,4 +81,16 @@ describe("shared-first-load-js", () => {
     expect(() => assertRouteBudgets(route, { "/(auth)/login/page": (attendu - 1) / 1000 })).toThrow(/\/\(auth\)\/login\/page.*optimizePackageImports.*§ Bundle Size/)
     expect(() => routeFirstLoadJs(route, "/absente/page")).toThrow(/absente/)
   })
+
+  // Toutes les routes mesurées avant de lever : une première route hors budget ne cache pas la suivante.
+  it("should name every route above its budget in a single error", () => {
+    const deux = path.join(dir, "deux")
+    fs.mkdirSync(path.join(deux, "static"), { recursive: true })
+    for (const nom of ["login", "admin"]) fs.writeFileSync(path.join(deux, `static/${nom}.js`), `${nom}:` + Math.random().toString(36).repeat(500))
+    manifestes(deux, { "/(auth)/login/page": { "/(auth)/login/page": ["static/login.js"] }, "/(dashboard)/admin/page": { "/(dashboard)/admin/page": ["static/admin.js"] } })
+
+    expect(() => assertRouteBudgets(deux, { "/(auth)/login/page": 0.001, "/(dashboard)/admin/page": 0.001 })).toThrow(
+      /\/\(auth\)\/login\/page.*budget 0\.001 kB.*\/\(dashboard\)\/admin\/page.*budget 0\.001 kB/,
+    )
+  })
 })

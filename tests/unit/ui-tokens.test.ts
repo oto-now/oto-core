@@ -153,6 +153,46 @@ describe("ui/ design tokens (ADR-008)", () => {
     expect(redeclares).toEqual([])
   })
 
+  it("should style the scrollbars by ::-webkit-scrollbar where it exists, and by the standard properties elsewhere, on every element", () => {
+    // Chrome ignore `::-webkit-scrollbar` dès qu'un élément porte `scrollbar-color` ou `scrollbar-width` : il rend alors
+    // sa barre native, flèches comprises, visible sur fond sombre. `scrollbar-width` ne s'hérite pas : posé sur `.oto`
+    // seul, il ne touche aucune zone qui défile dessous.
+    const reset = fs.readFileSync(path.join(uiDir, "ds/tokens/reset.css"), "utf8")
+    const standard = /@supports not selector\(::-webkit-scrollbar\)\s*\{\s*\.oto,\s*\.oto \*\s*\{[^}]*scrollbar-width: thin;[^}]*scrollbar-color:[^}]*\}\s*\}/
+    const horsDuSupports = reset.replace(standard, "")
+    expect([standard.test(reset), /scrollbar-(width|color)\s*:/.test(horsDuSupports)]).toEqual([true, false])
+  })
+
+  it("should let the account menu grow past the 420px cap of a menu, bounded by the window only", () => {
+    const plafonds: Record<string, string> = {}
+    postcss.parse(fs.readFileSync(path.join(uiDir, "ds/components/css/overlay.css"), "utf8")).walkDecls("max-block-size", (declaration) => {
+      if (declaration.parent instanceof postcss.Rule) plafonds[declaration.parent.selector] = declaration.value
+    })
+    expect([plafonds[".oto-menu"], plafonds[".oto-pop.oto-menu-du-compte > .oto-menu"]]).toEqual(["min(420px, 60vh)", "calc(100dvh - var(--space-8))"])
+  })
+
+  it("should not keep the entrance transform of a layer a Select list can open in", () => {
+    // `Select` monte sa liste, en `position: fixed`, dans le `.oto-pop` ou le `<dialog>` de son déclencheur : un `transform`
+    // animé qui persiste (`both`, `forwards`) en fait le bloc conteneur de la liste, qui se pose alors hors du panneau.
+    const entrees = ["dialog.css", "overlay.css"].flatMap((nom) => {
+      const trouvees: string[] = []
+      postcss.parse(fs.readFileSync(path.join(uiDir, "ds/components/css", nom), "utf8")).walkDecls("animation", (declaration) => {
+        const regle = declaration.parent
+        if (!(regle instanceof postcss.Rule) || !/^\.oto-(pop|dialog|drawer)\b(?!.*(::backdrop|data-closing))/.test(regle.selector)) return
+        if (/oto-(slide|zoom|drop|rise)/.test(declaration.value)) trouvees.push(`${regle.selector} ${declaration.value.split(" ").at(-1)}`)
+      })
+      return trouvees
+    })
+    expect(entrees).toEqual([
+      ".oto-dialog[open] backwards",
+      '.oto-drawer[data-side="right"] backwards',
+      '.oto-drawer[data-side="left"] backwards',
+      '.oto-drawer[data-side="bottom"] backwards',
+      '.oto-pop[data-side="bottom"] backwards',
+      '.oto-pop[data-side="top"] backwards',
+    ])
+  })
+
   it("should not find the class used only in packages/plateforme/ui anywhere in src/", () => {
     const hits = fichiers(path.join(root, "src"), /\.(ts|tsx|css)$/).filter((file) => fs.readFileSync(file, "utf8").includes(PACKAGE_ONLY_CLASS))
     expect(hits).toEqual([])
@@ -300,5 +340,5 @@ describe("authentication screens under the page's CoquilleOto (E05-S07, AC11)", 
 
 // La section « écrans d'authentification » d'oto.css (E05-S07, AC3, AC11) n'est plus lue règle par
 // règle (M11b : on ne teste pas le CSS) : ses jetons sont gardés ci-dessus, l'animation unique et
-// coupée sous « réduire les animations » et le contraste du panneau d'encre sont mesurés dans le
-// navigateur (`tests/e2e/ecrans-d-authentification.spec.ts`, AC3 et AC12).
+// coupée sous « réduire les animations » et le contraste du panneau d'encre se jugent dans le
+// navigateur, aucun test ne les mesure : captures `pnpm ui:shots` en revue (AC3 et AC12).

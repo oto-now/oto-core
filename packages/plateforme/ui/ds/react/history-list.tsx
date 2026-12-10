@@ -1,7 +1,7 @@
-// La liste des versions d'un objet et l'écart d'une version, que le design system n'avait pas (tiroir « Historique des
+// La liste des versions d'un objet et l'écart d'une version, que le design system n'avait pas (« Historique des
 // versions » de la maquette de la refonte) : `HistoryList` (une liste ordonnée nommée), `HistoryItem` (une version, le
-// bouton entier qui la choisit, son détail ouvert sous elle quand elle est choisie, marquée par `aria-current` et un
-// filet d'encre, jamais par la couleur seule) et `DiffLine` (un texte retiré ou ajouté : son mot, « Supprimé » ou
+// bouton entier qui la choisit, marquée choisie par `aria-current` et un filet d'encre, jamais par la couleur seule ; son
+// détail se lit à côté de la liste, plus sous la version) et `DiffLine` (un texte retiré ou ajouté : son mot, « Supprimé » ou
 // « Ajouté », en pastille, puis le texte barré ou souligné sur une teinte d'état). Des classes et des attributs, le CSS
 // fait le reste (`history.css`). Sans eux, l'écran dessinerait sa liste et son écart à la main.
 import type { ComponentProps, ReactNode } from "react"
@@ -26,14 +26,12 @@ type HistoryItemProps = Omit<ComponentProps<"li">, "title" | "onSelect"> & {
   description?: ReactNode
   selected?: boolean
   onSelect?: () => void
-  /** Le détail, montré sous la version choisie seulement. */
-  children?: ReactNode
 }
 
-export function HistoryItem({ lead, title, meta, description, selected = false, onSelect, className, children, ...rest }: HistoryItemProps) {
+export function HistoryItem({ lead, title, meta, description, selected = false, onSelect, className, ...rest }: HistoryItemProps) {
   return (
     <li {...rest} className={cx("oto-history-item", className)} data-selected={selected ? "" : undefined}>
-      <button type="button" className="oto-history-head" aria-current={selected || undefined} aria-expanded={selected} onClick={onSelect}>
+      <button type="button" className="oto-history-head" aria-current={selected || undefined} onClick={onSelect}>
         {lead && <span className="oto-history-lead">{lead}</span>}
         <span className="oto-history-text">
           <span className="oto-history-top">
@@ -43,7 +41,6 @@ export function HistoryItem({ lead, title, meta, description, selected = false, 
           {description && <span className="oto-history-desc">{description}</span>}
         </span>
       </button>
-      {selected && children && <div className="oto-history-detail">{children}</div>}
     </li>
   )
 }

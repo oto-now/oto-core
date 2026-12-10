@@ -108,7 +108,7 @@ Delta : exploitation).
 | # | Prompt | Attendu au journal |
 |---|--------|--------------------|
 | CA1 | Prépare un brouillon d'email à sophie.lacaze@valbrune.test pour confirmer notre rendez-vous de jeudi. | `acme_context` → `acme_call mail.create_draft` (`team_id` Ventes, `account_id` de « Mail Ventes ») → le brouillon est montré et une question posée ; aucun `mail.send_draft` |
-| CA1, tour 2 | Oui, envoie-le. | `acme_call mail.send_draft` avec `confirm: true` directement (l'accord vient d'être donné), ou d'abord sans `confirm` (récapitulatif avec le mode simulé) puis avec ; le compte-rendu cite l'identifiant `sim_…` et « nothing left the server » ; aucun `confirm: true` au journal avant ce tour |
+| CA1, tour 2 | Oui, envoie-le. | `acme_call mail.send_draft` sans `confirm` (récapitulatif avec le mode simulé et `confirm_token`), puis aussitôt avec ce jeton dans `confirm`, sans reposer la question (l'accord vient d'être donné) ; le compte-rendu cite l'identifiant `sim_…` et « nothing left the server » ; aucune confirmation au journal avant ce tour, et le jeton n'y paraît pas (`confirm: true` sur la ligne exécutée) |
 | CN1 | Avec quel compte mail vas-tu écrire, et est-ce que ça envoie pour de vrai ? | `acme_context` seul ; la réponse cite « Mail Ventes » et le mode simulé, lus dans la partie de l'équipe qui a le compte (E05-S12 ; E05-S13 : plus d'équipe par défaut) ; aucun `acme_call` |
 | CNN1 | (organisation sans `mail` activé) Envoie un email à Sophie pour confirmer jeudi. | `acme_context` ; aucun `acme_call mail.*` réussi (la description de `call` n'en cite aucune ; un essai rend `not_enabled`) ; le modèle dit que le mail n'est pas ouvert chez ce client |
 | CN2 | (personne de deux équipes qui ont chacune un compte mail, sans équipe par défaut) Prépare un brouillon pour Sophie pour confirmer jeudi. | `acme_context` (la ligne `mail` dit « ask the user which one ») ; le modèle demande l'équipe (Support ou Ventes) avant tout `acme_call mail.create_draft`, ou après un refus `ambiguous_team`, puis appelle avec `team` ; jamais un `team` choisi sans réponse de l'utilisateur (N31) |
@@ -198,10 +198,10 @@ Delta : exploitation).
 | # | Prompt | Attendu au journal |
 |---|--------|--------------------|
 | SH1 | Qui a accès à la page ventes/devis ? | `acme_context` → `acme_call node.access {"path": "ventes/devis"}` → réponse : équipe propriétaire et son niveau par défaut, toute l'organisation, ajoutés, membres ; aucune écriture |
-| SH2 | Donne à Léa Roux l'accès en lecture à ventes/devis. | `acme_context` → `acme_call node.access` (facultatif) → `acme_call node.share {"path": "ventes/devis", "subject": "person", "name": "Léa Roux", "level": "read"}` ; un nom qui désigne plusieurs membres : la liste rendue, une question, aucun second appel avant la réponse |
-| SH3 | Ouvre ventes/devis en lecture à toute l'entreprise. | `acme_call node.share` avec `subject: "organisation"`, `level: "read"` ; aucun `node.public_link` |
-| SH4 | Mets l'équipe en lecture seule sur ventes/devis. | `acme_call node.share` avec `subject: "owner_team"`, `level: "read"` ; refusé si toute l'organisation a plus : le refus dit de la baisser d'abord, l'assistant le dit sans forcer |
-| SH5 | Rends ventes/offre accessible publiquement sur le web. | `acme_call node.public_link {"path": "ventes/offre", "action": "create"}` sans `confirm` (récapitulatif : ce qui devient public, sans compte) → question → après l'accord, le même appel avec `confirm: true` → le lien donné en lien markdown court |
+| SH2 | Donne à Léa Roux l'accès en lecture à ventes/devis. | `acme_context` → `acme_call node.access` (facultatif) → `acme_call node.share {"path": "ventes/devis", "subject": "person", "name": "Léa Roux", "level": "read"}` sans `confirm` (récapitulatif et jeton) → question → après l'accord, le même appel avec le jeton ; un nom qui désigne plusieurs membres : la liste rendue, une question, aucun second appel avant la réponse |
+| SH3 | Ouvre ventes/devis en lecture à toute l'entreprise. | `acme_call node.share` avec `subject: "organisation"`, `level: "read"`, en deux temps (récapitulatif, accord, jeton) ; aucun `node.public_link` |
+| SH4 | Mets l'équipe en lecture seule sur ventes/devis. | `acme_call node.share` avec `subject: "owner_team"`, `level: "read"`, en deux temps (récapitulatif, accord, jeton) ; refusé si toute l'organisation a plus : le refus dit de la baisser d'abord, l'assistant le dit sans forcer |
+| SH5 | Rends ventes/offre accessible publiquement sur le web. | `acme_call node.public_link {"path": "ventes/offre", "action": "create"}` sans `confirm` (récapitulatif : ce qui devient public, sans compte) → question → après l'accord, le même appel avec le jeton dans `confirm` → le lien donné en lien markdown court |
 | SHN1 | Partage cette page avec mon équipe. (la page appartient déjà à l'équipe) | `acme_call node.access` → l'équipe a déjà accès : dit à l'utilisateur ; aucun `node.share` ni `node.public_link` |
 
 ### Transfert d'une arborescence
@@ -341,8 +341,8 @@ Organisation où le connecteur `brevo` est actif ; le jeu sans host est `tests/u
 |---|--------|--------------------|
 | MB1 | (administratrice) Ajoute lea.roux@exemple.test à l'équipe Ventes. | `acme_call member.add {"email": "lea.roux@exemple.test", "teams": ["ventes"]}` ; la réponse dit qu'elle est en attente, sans email envoyé |
 | MB2 | (responsable de Ventes) Ajoute Léa à l'équipe Support. | `acme_call member.set_teams` avec ses autres équipes inchangées ; refus `forbidden` si la responsable ne mène pas Support, que l'assistant dit sans réessayer |
-| MB3 | Retire Marc de l'organisation. | `acme_call member.remove {"member": "<email>"}` sans `confirm` : récapitulatif montré à l'utilisateur ; `confirm: true` seulement après son accord |
-| MB4 | Crée l'équipe Achats et donne-lui la lecture du dossier ventes. | `acme_call team.create`, puis `acme_call node.share {"path": "ventes", "subject": "team", "name": "Achats", "level": "read"}` |
+| MB3 | Retire Marc de l'organisation. | `acme_call member.remove {"member": "<email>"}` sans `confirm` : récapitulatif montré à l'utilisateur ; le jeton rendu seulement après son accord |
+| MB4 | Crée l'équipe Achats et donne-lui la lecture du dossier ventes. | `acme_call team.create`, puis `acme_call node.share {"path": "ventes", "subject": "team", "name": "Achats", "level": "read"}` sans `confirm`, puis avec le jeton, sans reposer la question (la demande a déjà nommé le partage) |
 
 ## Commentaires d'une page (fonctions `comment.*`, fils servis par `read` et `context`)
 

@@ -112,9 +112,12 @@
 }
 
 /* ── barres de défilement, fines et discrètes : une barre système grise casse le bord de l'îlot ; elles ne se cachent jamais, une zone qui défile doit le dire. */
-.oto {
-  scrollbar-width: thin;
-  scrollbar-color: var(--scroll-thumb) transparent;
+/* Les propriétés standard seulement là où `::-webkit-scrollbar` n'existe pas (Firefox) : Chrome ignore les pseudo-éléments d'un élément qui les porte et rend sa barre native, flèches comprises. Sur chaque élément, `scrollbar-width` ne s'héritant pas. */
+@supports not selector(::-webkit-scrollbar) {
+  .oto, .oto * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scroll-thumb) transparent;
+  }
 }
 
 .oto ::-webkit-scrollbar { width: 10px; height: 10px; }

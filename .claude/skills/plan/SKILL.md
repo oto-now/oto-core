@@ -13,7 +13,7 @@ obligatoire : **une liste d'artefacts dont seuls les manquants ou les impactés 
 
 > **RÈGLE CRITIQUE — zéro code, zéro commande système.**
 > Ce skill ne modifie que des Markdown dans `docs/` et `.method/sprint/` ; les issues GitHub se
-> proposent, et ne se créent qu'avec l'accord de JB (`CLAUDE.md § Projet`). Interdit pendant un
+> proposent, et ne se créent qu'avec l'accord du mainteneur (`CLAUDE.md § Projet`). Interdit pendant un
 > cadrage : installer des dépendances, créer/modifier `.ts` `.tsx` `.js` `.css` `.json`, lancer
 > un build/lint/test, créer des dossiers dans `src/`,
 > `supabase/`, `.github/`. L'installation technique est faite par `dev`, dans la story de setup.
@@ -122,7 +122,7 @@ référençant son parcours ; ses chantiers sont des sous-issues (type, étiquet
 jalon). Une story (`.method/templates/story.tmpl.md`, contexte, AC Given/When/Then, fichiers à
 créer, tests attendus, référence UI) ne s'écrit que si l'issue ne suffit pas : fichier
 `docs/produit/stories/<sujet>.md`, chemin porté par le corps de l'issue (`CLAUDE.md § Issues et
-stories`). Les issues se proposent en liste et ne se créent qu'avec l'accord de JB.
+stories`). Les issues se proposent en liste et ne se créent qu'avec l'accord du mainteneur.
 
 Chaque story déclare ses tags `Conventions` (liste dans `.method/conventions/_index.md`). Ils
 s'ajoutent aux tags déduits des globs au moment du dev — les déclarer sert à couvrir ce que les
@@ -139,14 +139,14 @@ aucune story de setup à prévoir. Une demande qui touche la surface MCP (outil,
 résultat) lit `.method/conventions/mcp-patterns.md` et passe `.method/checklists/mcp-design.md`
 pendant le PRD (phrases réelles des utilisateurs, une fiche par outil, golden queries dans
 `docs/reference/mcp-golden-queries.md`, depuis `.method/templates/mcp-golden-queries.tmpl.md` s'il manque) ;
-la liste des six outils est figée, ajout seulement (ADR-002).
+la liste des six outils est figée, ajout seulement.
 
 ## Gate de sortie
 
 Passer `.method/checklists/readiness-gate.md` (+ `prd-evolution.md` en Évolution). Vérifier la
 cohérence PRD ↔ conception ↔ design ↔ issues et stories. Si KO, corriger avant de clore.
 
-Ouvrir ou mettre à jour les issues du cadrage, avec l'accord de JB : l'épic en issue parente, ses chantiers en
+Ouvrir ou mettre à jour les issues du cadrage, avec l'accord du mainteneur : l'épic en issue parente, ses chantiers en
 sous-issues, chacune pointant sa story s'il y en a une. Puis résumer : ce qui a été produit, ce qui a été volontairement laissé de côté,
 et la première story à implémenter.
 

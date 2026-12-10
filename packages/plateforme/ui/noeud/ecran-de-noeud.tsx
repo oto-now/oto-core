@@ -18,7 +18,7 @@
 // E05-S13 (AC-20) : plus de « Déplacer » en tête, à aucun niveau : le rail déplace (« ⋯ », glisser-déposer).
 // Refonte #217 : plus de colonne de droite ni d'îlot autour du document (HN-E11S05-13 et -14 retirés) ; les liens au
 // pied et dans « Liens » de l'en-tête (D1). Refonte #218 : les commentaires dans un panneau ouvert à la demande, à droite
-// dès 1 024 px (D8) ; l'historique des versions de la page et d'un bloc dans un tiroir (`FournisseurDHistorique`).
+// dès 1 024 px (D8) ; l'historique des versions de la page et d'un bloc dans une modale (`FournisseurDHistorique`).
 // E10-S02 (lot c, AC-c2) : `?view=<id>` : la visionneuse d'un fichier joint remplace l'écran du nœud trouvé.
 import type { ReactNode } from "react"
 import { FileText } from "@phosphor-icons/react/dist/ssr/FileText"
@@ -85,7 +85,7 @@ type EcranDeNoeudProps = {
    */
   annexes?: ReactNode
   /**
-   * Le pied d'un Contexte (refonte #217) : la section « Ce que reçoit votre assistant », posée au pied avant les
+   * Le pied d'un Contexte (refonte #217) : la section « Ce que reçoit votre assistant », posée au pied après les
    * colonnes des liens (`AnnexesDuContexte` en `place="pied"`). Le nom vient de l'ancienne colonne de droite.
    */
   piedDeColonne?: ReactNode
@@ -197,7 +197,7 @@ function PageDuNoeud(props: PageDuNoeudProps) {
       echec={arbre.error !== undefined || equipes.error !== undefined ? <LecturesEnEchec arbre={arbre} equipes={equipes} ici={props.ici} Lien={props.Lien} /> : null}
     />
   )
-  const pied = <PiedDuNoeud vue={vue} arbre={arbreLu} liens={props.liens} contextes={contextes} ici={props.ici} avant={props.piedDeColonne} {...navigation} />
+  const pied = <PiedDuNoeud vue={vue} arbre={arbreLu} liens={props.liens} contextes={contextes} ici={props.ici} apres={props.piedDeColonne} {...navigation} />
   // L'en-tête et le corps sont frères dans le contenu ; l'en-tête prend la largeur du contenu quel que soit le genre, son
   // titre et sa méta alignés sur la colonne du document (`product.css`) ; la ligne du genre, le bandeau de la veille de la
   // page ouverte (retour RET-008, brief § 5.1 point 5 : une ligne en `Alert` sous la méta, rien tant qu'elle n'a pas

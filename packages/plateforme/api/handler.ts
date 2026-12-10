@@ -9,7 +9,7 @@ import { ensureZodMessages } from "../schemas/zod-messages"
 import type { Json } from "../server/database"
 import type { PlatformDb } from "../server/db"
 import { PlatformError } from "../server/errors"
-import type { Identity } from "../server/identity"
+import { normalizeHost, servedHost, type Identity, type ServedHost } from "../server/identity"
 import { journalError, loggedArgs, wellFormed, withheldValues, withoutWithheld, writeJournal } from "../server/journal"
 import { brandRoutes } from "./brand"
 import { cellRoutes } from "./cell"
@@ -22,6 +22,7 @@ import { connectorLogoResponse, isConnectorLogoRoute } from "./connector-logo"
 import { fileHtmlResponse, isFileHtmlRoute } from "./files-html"
 import { homeRoutes } from "./home"
 import { invitationsRoutes } from "./invitations"
+import { readJson } from "./json-body"
 import { membersRoutes } from "./members"
 import { nodesRoutes } from "./nodes"
 import { platformAccessRoutes } from "./platform-access"
@@ -62,7 +63,7 @@ type RouteContext = {
   params: string[]
   /** Corps JSON d'un `POST` ou d'un `PATCH` ; `undefined` sinon. */
   body: unknown
-  /** Origine appelée (`https://acme.oto.cx`), protocole de `x-forwarded-proto` compris : contrôle d'`Origin`, retours du navigateur. */
+  /** Origine appelée (`https://acme.oto.cx`), protocole de `x-forwarded-proto` compris : contrôle d'`Origin`, retours du navigateur ; jamais l'adresse servie. */
   origin: string
   /** Origine des liens envoyés hors de la requête, l'email d'invitation (hypothèse N2) : `identityLinkOrigin`. */
   linkOrigin: string
@@ -169,8 +170,21 @@ const RESOURCES: Record<string, ResourceRoutes> = {
 type PlatformRequestOptions = {
   /** Jeton de la session de l'hôte ; vérifié ici par `verifyToken`. */
   accessToken: string | null | undefined
-  /** Hôte brut de la requête (`x-forwarded-host` puis `host`) : il désigne l'organisation. */
+  /**
+   * Hôte brut de la requête (`x-forwarded-host` puis `host`), l'adresse appelée : l'origine contrôlée des mutations et
+   * des retours du navigateur ; sans `servedHost`, il désigne aussi l'organisation.
+   */
   host: string | null
+  /**
+   * L'adresse à servir, choisie par l'hôte de l'application à la place de l'adresse appelée (`ServedHost`, la même
+   * fonction que l'option `host` du MCP) : une organisation à plusieurs adresses dont une seule figure dans
+   * `org_domains`, une preview. Elle reçoit `host`, normalisé, et la requête ; ce qu'elle rend désigne l'organisation
+   * (identité, lien public, dépôt par lien) et l'origine des liens envoyés hors de la requête ; `null` : aucune
+   * organisation, le refus d'une adresse inconnue (`unknown_org`) ; une exception, une panne (500). L'organisation reste
+   * lue dans `org_domains`, l'appartenance revérifiée ; le contrôle d'`Origin` garde l'adresse appelée. Absente :
+   * l'adresse appelée partout, comme avant.
+   */
+  servedHost?: ServedHost
   /** Exécute une tâche après la réponse (`after` de `next/server` dans l'hôte). */
   defer?: (task: () => Promise<void>) => void
   /**
@@ -241,15 +255,6 @@ function matchRoute(segments: readonly string[], method: string): MatchedRoute |
   } catch {
     // Un `%` mal formé ne désigne aucune ressource.
     return null
-  }
-}
-
-async function readJson(request: Request): Promise<Json> {
-  const text = await request.text()
-  try {
-    return JSON.parse(text)
-  } catch {
-    throw new PlatformError("invalid_arguments", "Request body must be JSON.")
   }
 }
 
@@ -347,6 +352,15 @@ function journalLine(served: Served, request: { method: string; tool: string; id
 }
 
 /**
+ * L'adresse qui désigne l'organisation : celle que choisit l'hôte (`servedHost`), lue à chaque requête, sinon l'adresse
+ * appelée, brute (port compris, que `linkOrigin` garde sur le poste local).
+ */
+function orgHost(request: Request, options: PlatformRequestOptions): Promise<string | null> {
+  if (!options.servedHost) return Promise.resolve(options.host)
+  return servedHost(options.servedHost, { host: normalizeHost(options.host), request })
+}
+
+/**
  * La porte : jeton vérifié, origine contrôlée pour les mutations, route, identité par l'adresse,
  * service, réponse ; puis la ligne de journal d'une mutation, confiée à `defer` pour partir après
  * la réponse. Sans `defer`, la promesse n'est pas attendue ; son échec part au log serveur.
@@ -358,15 +372,16 @@ export async function handlePlateforme(request: Request, options: PlatformReques
   try {
     // La lecture d'un lien public (E05-S10 partie d, ADR-013 § 4) : hors session, avant le jeton, sans journal.
     const publicSegments = routeSegments(request)
-    if (isPublicRoute(publicSegments, request.method)) return await publicResponse(request, options.host, publicSegments)
+    if (isPublicRoute(publicSegments, request.method)) return await publicResponse(request, await orgHost(request, options), publicSegments)
     // La route isolée d'un fichier HTML (E10-S02, AC-c3, ADR-017) : du texte, jamais du JSON, 401 compris ; elle vérifie le jeton elle-même.
-    if (isFileHtmlRoute(publicSegments, request.method)) return await fileHtmlResponse(request, options, publicSegments)
+    if (isFileHtmlRoute(publicSegments, request.method)) return await fileHtmlResponse(request, { ...options, host: await orgHost(request, options) }, publicSegments)
     // Le logo d'un outil de l'écran Connecteurs : une image, jamais du JSON ; elle vérifie le jeton elle-même.
-    if (isConnectorLogoRoute(publicSegments, request.method)) return await connectorLogoResponse(request, options, publicSegments)
+    if (isConnectorLogoRoute(publicSegments, request.method)) return await connectorLogoResponse(request, { ...options, host: await orgHost(request, options) }, publicSegments)
     // Le dépôt par lien (E10-S02 lot f, ADR-018) : la seule porte sans session qui écrit, le ticket en tient lieu, en texte
     // brut ; puis le formulaire de dépôt, à session, qui vérifie le jeton lui-même. Le corps de l'une et l'autre est le fichier.
-    if (isUploadRoute(publicSegments)) return await uploadResponse(request, options, publicSegments)
-    if (isUploadFormRoute(publicSegments, request.method)) return await uploadFormResponse(request, options, publicSegments)
+    const uploads = async () => ({ ...options, host: await orgHost(request, options), origin: addressOrigin(request, options.host) })
+    if (isUploadRoute(publicSegments)) return await uploadResponse(request, await uploads(), publicSegments)
+    if (isUploadFormRoute(publicSegments, request.method)) return await uploadFormResponse(request, await uploads(), publicSegments)
     // Le retour commun des consentements, quand l'hôte en déclare un : le tiers y renvoie un navigateur sans session à
     // cette origine ; la demande désigne l'adresse de l'organisation, où le retour se fait sous la session.
     if (isConsentReturnRoute(publicSegments, request.method)) return await consentReturnResponse(request)
@@ -375,6 +390,7 @@ export async function handlePlateforme(request: Request, options: PlatformReques
     const { db } = session
 
     const method = request.method.toUpperCase()
+    // L'adresse appelée, jamais l'adresse servie : c'est elle que le navigateur envoie dans `Origin`.
     const origin = addressOrigin(request, options.host)
     // Une mutation vient de l'adresse elle-même ; le refus rejoint le `catch` de la porte, même réponse.
     if (MUTATIONS.has(method)) requireSameOrigin(request, origin)
@@ -389,14 +405,16 @@ export async function handlePlateforme(request: Request, options: PlatformReques
     const match = fileAddressMatch(request, method) ?? matchRoute(segments, method)
     if (!match) return errorResponse(new PlatformError("not_found", "Unknown route."))
 
+    // L'adresse choisie par l'hôte ne se lit qu'après le jeton, comme au MCP.
+    const host = await orgHost(request, options)
     let identity: Identity
     try {
-      identity = await sessionIdentity(session, options.host)
+      identity = await sessionIdentity(session, host)
     } catch (error) {
       return errorResponse(asPlatformError(error))
     }
 
-    const served = await serve(match, { db, identity, request, origin, linkOrigin: identityLinkOrigin(options.host) })
+    const served = await serve(match, { db, identity, request, origin, linkOrigin: identityLinkOrigin(host) })
     if (MUTATIONS.has(method) || match.route.journaled) {
       const userAgent = request.headers.get("user-agent")
       const line = journalLine(served, { method, tool: match.tool, identity, started, userAgent })

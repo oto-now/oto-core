@@ -6,6 +6,7 @@
 // rendu par un tiers (`file-output.ts`) s'y lit en octets, corps de la réponse (`requestFile`) ou adresse téléchargée
 // (`requestDownload`), sous le même délai, lecture du corps comprise, et sous sa borne.
 import { readBounded } from "../bounded-read"
+import { sendableBytes } from "../bytes"
 import { PlatformError, type PlatformErrorCode } from "../errors"
 
 /** Une réponse plus grosse ne se lit pas : le résultat d'un outil tient de toute façon en 45 000 caractères. */
@@ -174,7 +175,7 @@ async function send(api: ConnectorApi, request: ApiRequest, fetcher: Fetch): Pro
   if (request.form !== undefined) headers["content-type"] = "application/x-www-form-urlencoded"
   if (request.raw !== undefined) headers["content-type"] = request.raw.contentType
   const body = request.form !== undefined ? new URLSearchParams(request.form.map(([key, value]) => [key, value])).toString() : request.body
-  const sent = request.raw !== undefined ? request.raw.bytes : body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body)
+  const sent = request.raw !== undefined ? sendableBytes(request.raw.bytes) : body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body)
   await pace(request.pacingKey, api.rateLimit)
   return deliver(api, `${api.baseUrl}${request.path}${query}`, { method: request.method, headers, body: sent }, { fetcher })
 }

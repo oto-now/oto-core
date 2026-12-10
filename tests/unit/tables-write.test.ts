@@ -187,6 +187,8 @@ describe("bare values of table.write: ignored when equal to the stored one, othe
   it("should admit a bare value or {value} without proof in the schema, and refuse another shape saying the documented form", () => {
     expect(schemaRefusal([{ key: "Atelier 2", set: { contact: "Anne Roy", montant_estime: 1500, actif: true, notes: { value: "x" } } }])).toBeNull()
     expect(schemaRefusal([{ key: "Atelier 2", set: { contact: ["Anne Roy"] } }])).toBe(`rows.0.set.contact: ${SHAPE}`)
+    // Une clé inconnue dans l'objet de la cellule : la même forme documentée, pas le message générique de Zod.
+    expect(schemaRefusal([{ key: "Atelier 2", set: { contact: { value: "Anne Roy", source: "site" } } }])).toBe(`rows.0.set.contact: ${SHAPE}`)
   })
 
   it("should drop a bare value equal to the stored one, compared in the column type, and keep a value with its proof and a null", () => {

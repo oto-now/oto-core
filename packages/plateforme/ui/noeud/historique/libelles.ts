@@ -1,7 +1,7 @@
-// Les textes du tiroir « Historique des versions » (maquette validée de la refonte) et la ligne de résumé d'une version,
-// tirée de ce que le service compte (`HistorySummary`). Sans module directive : lu par le tiroir et par ses tests.
+// Les textes de la modale « Historique des versions » (maquette validée de la refonte) et la ligne de résumé d'une version,
+// tirée de ce que le service compte (`HistorySummary`). Sans module directive : lu par la modale et par ses tests.
 import type { NodeKind } from "../../../schemas"
-import type { HistoryEntry, HistorySummary } from "../../../schemas/node-history"
+import type { HistoryBlockPlace, HistoryEntry, HistoryPlaceKind, HistorySummary } from "../../../schemas/node-history"
 
 // « 12 nov., 16:42 » : le jour et la minute d'une version, `fr-FR`, Europe/Paris comme les autres dates du paquet
 // (`format/dates.ts`, où ce format pourrait rejoindre les autres).
@@ -15,6 +15,8 @@ export function quandLaVersion(iso: string): string {
 export const HISTORIQUE = {
   titre: "Historique des versions",
   fermer: "Fermer",
+  /** Les blocs changés que l'écart ne sert pas : le compteur nomme son objet. */
+  autresBlocs: (nombre: number) => (nombre > 1 ? `et ${nombre} autres blocs` : "et 1 autre bloc"),
   portee: "Portée de l'historique",
   page: "Page",
   bloc: "Ce bloc",
@@ -30,16 +32,57 @@ export const HISTORIQUE = {
   ancienMembre: "Ancien membre",
   lignesDuTableau: "L'historique des lignes viendra plus tard.",
   debutDeLaPage: "Début de la page",
-  autresBlocs: (n: number) => (n === 1 ? "Voir l'autre bloc" : `Voir les ${n} autres blocs`),
   aucunTexte: "Le texte n'a pas changé.",
   version: (quand: string) => `Version du ${quand}`,
   revenir: "Revenir à cette version",
   question: "Publier de nouveau cette version ? La version actuelle reste dans l'historique.",
   confirmer: "Revenir",
   revenu: (quand: string) => `La version du ${quand} est publiée de nouveau.`,
+  /** Portée « Ce bloc » : la question du retour du seul bloc, puis son succès (décision de JB du 03/12/2026). */
+  questionDuBloc: (quand: string) => `Ce bloc revient au ${quand} ; le reste de la page ne change pas.`,
+  revenuDuBloc: (quand: string) => `Ce bloc est revenu au ${quand}.`,
+  /** Le bloc avait été retiré depuis : dit par la confirmation avant le retour, quand la liste n'a pas dit où il revient. */
+  remisDansLaPage: "Ce bloc, supprimé depuis, est remis dans la page.",
+  /** Le refus d'un retour qui recréerait un bloc déjà revenu dans la page (`already_in_page`). */
+  dejaDansLaPage: "Ce bloc est déjà dans la page.",
+  /** Le succès d'un retour qui a remis le bloc : il y vit sous un identifiant neuf (décision de JB du 04/12/2026). */
+  remisAu: (quand: string) => `Ce bloc est remis dans la page, revenu au ${quand} ; son historique repart de cette version.`,
+  /** À la place du bouton, sur toute autre version choisie après une remise, sur le modèle de `lectureSeule`. */
+  dejaRemis: "Ce bloc a été remis dans la page : son ancien historique ne permet plus d'y revenir.",
   lectureSeule: "Seuls ceux qui écrivent ce contenu peuvent revenir à une version.",
-  courante: "C'est la version actuelle.",
+  /** L'étiquette de la version actuelle dans la liste, et la fin du titre de son volet. */
+  actuelle: "Actuelle",
+  /** Sous 768 px, le retour du volet d'une version à la liste. */
+  versions: "Versions",
 } as const
+
+/** Le bloc d'avant, nommé par son type quand il n'a pas de texte lisible (choix du pilote). */
+const APRES_UN_BLOC_SANS_TEXTE: Record<HistoryPlaceKind, string> = {
+  image: "l'image",
+  divider: "le séparateur",
+  call: "un appel de fonction",
+  reference: "une référence",
+  embed: "un cadre intégré",
+  simple_table: "le tableau",
+  file: "le fichier",
+  paragraph: "un paragraphe vide",
+  code: "le code",
+  mermaid: "le schéma",
+  callout: "l'encadré",
+}
+
+/**
+ * Où revient un bloc supprimé depuis, dit par la confirmation avant le retour (`block_place` de la version) : après le
+ * bloc qui le précède (le début de son texte entre guillemets, sinon son type), en tête de la page, ou en fin de page,
+ * où il peut changer de section.
+ */
+// Les espaces entre les guillemets et l'extrait sont insécables (U+00A0) : la ligne ne se coupe pas après « .
+export function placeDuBlocRemis(place: HistoryBlockPlace | undefined): string {
+  if (place === undefined) return HISTORIQUE.remisDansLaPage
+  if ("kind" in place) return `Ce bloc, supprimé depuis, revient après ${APRES_UN_BLOC_SANS_TEXTE[place.kind]}.`
+  if (place.at === "after") return `Ce bloc, supprimé depuis, revient après « ${place.excerpt} ».`
+  return place.at === "start" ? "Ce bloc, supprimé depuis, revient en tête de la page." : "Ce bloc, supprimé depuis, revient en fin de page."
+}
 
 /** Les mots de l'écart, ceux de la maquette. */
 export const MOTS_DE_L_ECART = { deleted: "Supprimé", added: "Ajouté" } as const

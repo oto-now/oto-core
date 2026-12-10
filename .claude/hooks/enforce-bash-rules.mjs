@@ -60,9 +60,8 @@ const CHECK = new RegExp(
   DEBUT +
     PREFIXE +
     '(?:' +
-    '(?:pnpm|npm|yarn)\\s+(?:--%\\s+)?(?:run\\s+)?(?:type-check|lint|test|test:e2e|build|check:framework|verify|verify:cached)(?![\\w.-])' +
+    '(?:pnpm|npm|yarn)\\s+(?:--%\\s+)?(?:run\\s+)?(?:type-check|lint|test|build|check:framework|verify|verify:cached)(?![\\w.-])' +
     '|' + LANCEUR + '(?:tsc|vitest|eslint)(?![\\w.-])' +
-    '|(?:npx\\s+)?playwright\\s+test(?![\\w.-])' +
     '|next\\s+build(?![\\w.-])' +
     // `rtk lint` est l'ESLint de rtk, celui qu'il substitue à `pnpm lint`.
     '|rtk\\s+lint(?![\\w.-])' +

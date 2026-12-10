@@ -131,7 +131,7 @@ Mobile d'abord : un écran se conçoit à 375 px puis s'élargit.
   largeur fixe porte dans le **même** composant son comportement sous `md` : empilement,
   scroll horizontal, `Sheet`, masquage. « Tailwind gère » n'est pas une déclaration.
 - **Trois largeurs de référence** : 375 (mobile), 768 (tablette, apparition du sidebar),
-  1280 (desktop). Aucun débordement horizontal à 375 : le smoke e2e le vérifie sur `/`.
+  1280 (desktop). Aucun débordement horizontal à 375 : les captures `pnpm ui:shots` le montrent.
 - **Hauteur de viewport** : `min-h-dvh`, `h-dvh`, jamais `h-screen` *(mécanisé)* : la barre
   d'adresse iOS fait sauter `100vh`.
 - **Tables sous `md`** : décision écrite dans la lecture de design, parmi deux : scroll
@@ -322,8 +322,8 @@ Une UI se juge en la regardant, pas en lisant ses classes.
 - **Ce que la capture doit montrer** : aucun débordement à 375, sidebar à partir de 768,
   les deux thèmes lisibles, titres sur deux lignes maximum, bouton principal visible sans
   scroll sur un formulaire court.
-- **Avant mise en production** : `pnpm test:e2e` (projets `chromium`, `mobile`, `dark` ; smoke
-  de débordement, axe dont le contraste des paires réelles).
+- **Avant mise en production** : axe DevTools en clair et en sombre sur les pages touchées, contraste
+  des paires réelles compris (`deployment-patterns.md § Pre-deploy checklist`).
 - **Mesurer sur le bon serveur** : avant une mesure ou une capture sur `next start`, vérifier que
   le PID qui écoute sur le port est celui qu'on vient de lancer (un serveur orphelin sert
   l'ancien build et fausse la mesure), et l'arrêter ensuite par PID, jamais « par port ». Vu le
@@ -342,5 +342,5 @@ Une UI se juge en la regardant, pas en lisant ses classes.
 |-------|---------|
 | Tokens seuls, pas de `dark:` couleur, pas d'arbitraire, `dvh`, pas de lucide, pas de tiret | `pnpm check:framework` |
 | Collapse mobile déclaré, 3 largeurs, 2 thèmes | captures `.ui-shots/` citées en review |
-| Débordement à 375, violations axe, contraste des paires réelles | `pnpm test:e2e` |
+| Débordement à 375, violations axe, contraste des paires réelles | captures `.ui-shots/` en review ; axe DevTools avant mise en production |
 | Lecture de design, réutilisation, états, libellés, signatures IA, objet et gestes | citation de ce fichier en review |

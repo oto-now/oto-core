@@ -6,7 +6,7 @@
  * Sans ce module, la règle « un email par personne et par heure » et le choix des destinataires ne se testeraient que
  * sur une base.
  */
-import { escapeHtml, MAIL_STYLES } from './mail.mjs'
+import { escapeHtml, httpsLogo, MAIL_STYLES } from './mail.mjs'
 
 /** Un email par personne et par heure au plus. */
 export const MAIL_WINDOW_MS = 60 * 60 * 1000
@@ -131,13 +131,18 @@ export function digestSubject(count) {
  * @property {string} path  son chemin
  * @property {string | null} author  le nom de l'auteur du commentaire, nul quand il n'est plus membre
  * @property {boolean} viaAssistant  écrit par l'assistant de son auteur
+ * @property {boolean} [unnamed]  son auteur est un membre sans nom (`author` le dit « Un membre »)
  * @property {string} text  le texte du commentaire
  */
 
-/** L'auteur tel que l'écran le nomme : « Ancien membre » sans nom, « Assistant de <nom> » pour un assistant. */
+/**
+ * L'auteur tel que l'écran le nomme : « Ancien membre » sans nom, « Assistant de <nom> » pour un assistant,
+ * « Assistant d'un membre » pour celui d'un membre sans nom.
+ */
 function authorLabel(/** @type {DigestLine} */ line) {
   const name = line.author ?? 'Ancien membre'
-  return line.viaAssistant ? `Assistant de ${name}` : name
+  if (!line.viaAssistant) return name
+  return line.unnamed ? "Assistant d'un membre" : `Assistant de ${name}`
 }
 
 /**
@@ -147,20 +152,6 @@ function authorLabel(/** @type {DigestLine} */ line) {
  */
 function pageUrl(origin, path) {
   return new URL(`/n/${path.split('/').map(encodeURIComponent).join('/')}`, origin).href
-}
-
-/**
- * Un logo se montre s'il est une adresse `https:` (la règle de `readBrand`, `server/brand.ts`) ; sinon aucun.
- * @param {unknown} logoUrl
- * @returns {string | null}
- */
-function safeLogo(logoUrl) {
-  if (typeof logoUrl !== 'string' || logoUrl.length > 2048) return null
-  try {
-    return new URL(logoUrl).protocol === 'https:' ? logoUrl : null
-  } catch {
-    return null
-  }
 }
 
 /**
@@ -184,21 +175,20 @@ function byPage(lines) {
 const openLabel = (/** @type {number} */ count) => (count === 1 ? 'Voir le commentaire et répondre' : 'Voir les commentaires et répondre')
 
 const STYLES = {
-  page: 'margin:0 0 24px;padding:20px 0 0;border-top:1px solid #e4e4e7',
   title: 'margin:0 0 12px;font-size:17px;line-height:1.3',
   author: 'margin:0 0 4px;font-weight:bold',
-  quote: 'margin:0 0 16px;padding:0 0 0 12px;border-left:3px solid #d4d4d8;color:#3f3f46',
 }
 
 /**
  * L'email groupé d'une personne, en français : l'objet, puis un bloc par page commentée (son titre, chaque commentaire
  * avec son auteur et un extrait de son texte, un bouton qui ouvre la page pour les voir et y répondre), au nom et au
- * logo de l'organisation. Aucun contenu de la page n'y entre, et du commentaire son seul extrait. Fonction pure : le
- * HTML échappe tout ce qu'il reçoit.
- * @param {{ to: string, orgName: string, logoUrl: unknown, origin: string, lines: readonly DigestLine[] }} input
+ * logo de l'organisation (celui de la plateforme, `styles.logoUrl`, quand elle n'en a pas), aux couleurs de l'hôte
+ * (`styles`, `mailStyles` de `mail.mjs` ; l'habillage neutre sans elles). Aucun contenu de la page n'y entre, et du
+ * commentaire son seul extrait. Fonction pure : le HTML échappe tout ce qu'il reçoit.
+ * @param {{ to: string, orgName: string, logoUrl: unknown, origin: string, lines: readonly DigestLine[], styles?: ReturnType<typeof import('./mail.mjs').mailStyles> }} input
  * @returns {{ to: string, subject: string, text: string, html: string }}
  */
-export function commentsDigestMail({ to, orgName, logoUrl, origin, lines }) {
+export function commentsDigestMail({ to, orgName, logoUrl, origin, lines, styles = MAIL_STYLES }) {
   const count = lines.length
   const intro = `${count === 1 ? '1 nouveau commentaire vous concerne' : `${count} nouveaux commentaires vous concernent`} sur les pages de l'organisation ${orgName}.`
   const note = "Vous recevez au plus un email par heure : il réunit les commentaires arrivés depuis le précédent."
@@ -211,26 +201,26 @@ export function commentsDigestMail({ to, orgName, logoUrl, origin, lines }) {
     ...pages.flatMap((page) => [page.title, ...page.comments.map((comment) => `- ${comment.author} : « ${comment.quote} »`), `${page.open} : ${page.url}`, '']),
     note,
   ].join('\n')
-  const logo = safeLogo(logoUrl)
+  const logo = httpsLogo(logoUrl) ?? styles.logoUrl
   const html = [
     '<!doctype html>',
     '<html lang="fr">',
     '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>',
-    `<body style="${MAIL_STYLES.body}">`,
-    `<div style="${MAIL_STYLES.card}">`,
+    `<body style="${styles.body}">`,
+    `<div style="${styles.card}">`,
     // Le logo est décoratif : le nom de l'organisation le suit en titre, et le texte reste lisible images bloquées.
     logo ? `<img src="${escapeHtml(logo)}" alt="" height="40" style="display:block;height:40px;width:auto;max-width:200px;margin:0 0 24px">` : null,
     `<h1 style="margin:0 0 24px;font-size:22px;line-height:1.3">${escapeHtml(orgName)}</h1>`,
     '<p style="margin:0 0 16px">Bonjour,</p>',
     `<p style="margin:0 0 24px">${escapeHtml(intro)}</p>`,
     ...pages.flatMap((page) => [
-      `<div style="${STYLES.page}">`,
+      `<div style="${styles.section}">`,
       `<h2 style="${STYLES.title}">${escapeHtml(page.title)}</h2>`,
-      ...page.comments.flatMap((comment) => [`<p style="${STYLES.author}">${escapeHtml(comment.author)}</p>`, `<p style="${STYLES.quote}">« ${escapeHtml(comment.quote)} »</p>`]),
-      `<p style="margin:0"><a href="${escapeHtml(page.url)}" style="${MAIL_STYLES.button}">${escapeHtml(page.open)}</a></p>`,
+      ...page.comments.flatMap((comment) => [`<p style="${STYLES.author}">${escapeHtml(comment.author)}</p>`, `<p style="${styles.quote}">« ${escapeHtml(comment.quote)} »</p>`]),
+      `<p style="margin:0"><a href="${escapeHtml(page.url)}" style="${styles.button}">${escapeHtml(page.open)}</a></p>`,
       '</div>',
     ]),
-    `<p style="${MAIL_STYLES.note}">${escapeHtml(note)}</p>`,
+    `<p style="${styles.note}">${escapeHtml(note)}</p>`,
     '</div>',
     '</body>',
     '</html>',

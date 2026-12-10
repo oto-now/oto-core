@@ -131,7 +131,7 @@ describe.skipIf(!sqlConfigured)(
         })
         expect(otp).toHaveBeenCalledWith({
           email: address,
-          options: { shouldCreateUser: true, emailRedirectTo: `https://${host}/auth/confirm?next=/` },
+          options: { shouldCreateUser: true, emailRedirectTo: `https://${host}/auth/confirm?next=/`, data: { platform_invitation: expect.any(String) } },
         })
         expect(await journal("POST invitations", address)).toEqual([])
 

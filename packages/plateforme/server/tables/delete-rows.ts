@@ -187,7 +187,7 @@ export const tableDeleteRows = defineFunction({
   class: "sensitive",
   origin: "paquet",
   description:
-    "Deletes rows of a table for good, by key: their values and proofs cannot be restored. Use it when the user asks to remove rows; to empty cells instead, use table.write with clear. Two steps: a summary of the rows that would go (rows waiting for review included, which leave the review queue), then confirm: true after the user agreed. 50 keys at most per call; a row claimed by someone else is refused.",
+    "Deletes rows of a table for good, by key: their values and proofs cannot be restored. Use it when the user asks to remove rows; to empty cells instead, use table.write with clear. Two steps: a summary of the rows that would go (rows waiting for review included, which leave the review queue), then confirm set to its confirm_token after the user agreed. 50 keys at most per call; a row claimed by someone else is refused.",
   schema: tableDeleteRowsArgsSchema,
   examples: [{ table: "ventes/suivi_prospects", keys: ["Atelier 2", "Atelier 10"] }],
   refusals: [

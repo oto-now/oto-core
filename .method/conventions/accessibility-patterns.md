@@ -296,7 +296,7 @@ sous la même garde (plus aucune classe `border-<couleur>`). Sous `.oto`, une bo
 
 ```bash
 # axe-core dans les tests
-pnpm add -D jest-axe @axe-core/playwright
+pnpm add -D jest-axe
 ```
 
 ```typescript

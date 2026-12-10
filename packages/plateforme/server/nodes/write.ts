@@ -89,9 +89,10 @@ export function checkPath(identity: Identity, path: string): void {
   const space = /^private\/([^/]+)$/.exec(path)
   const handle = identity.member.profile.handle
   if (space && space[1] !== handle) {
-    // Le compte et l'organisation de l'appel disent la cause : un connecteur ouvert sous un autre compte ou vers
-    // une autre organisation (le handle est propre à chacune), ou une identité sans handle (accès de l'équipe plateforme).
-    const signedIn = `this connection is signed in as ${identity.user.email} in ${identity.org.name}`
+    // L'organisation de l'appel et le handle disent la cause : un connecteur ouvert sous un autre compte ou vers une
+    // autre organisation (le handle est propre à chacune), ou une identité sans handle (accès de l'équipe plateforme).
+    // Sans l'adresse de la personne, comme `notMember` (`identity.ts`) : le refus part vers l'assistant et le journal.
+    const signedIn = `this connection is signed in to ${identity.org.name}`
     const own = handle ? `, where your personal space is private/${handle}` : "; you have no personal space here"
     throw new PlatformError("forbidden", `private/${space[1]} is not your personal space: ${signedIn}${own}.`)
   }

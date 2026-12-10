@@ -87,19 +87,19 @@ describe.skipIf(!sqlConfigured)(portable("personal space, screens and tree on a 
         code: "not_found",
         message: "Cannot create private/lea/x: its parent private/lea does not exist. Closest existing page: private. Create private/lea first, or choose a path under private.",
       })
-      // Le refus nomme le compte et l'organisation de l'appel, et l'espace de la personne (FB-0011).
+      // Le refus nomme l'organisation de l'appel et l'espace de la personne, jamais son adresse (FB-0011).
       const signedIn = who("lea")
       for (const path of ["private/claire", "private/zoe"]) {
         expect((await write("lea", { path, title: "X", summary: "X" })).error).toMatchObject({
           code: "forbidden",
-          message: `${path} is not your personal space: this connection is signed in as ${signedIn.user.email} in ${signedIn.org.name}, where your personal space is private/lea.`,
+          message: `${path} is not your personal space: this connection is signed in to ${signedIn.org.name}, where your personal space is private/lea.`,
         })
       }
       // Sans handle (accès de l'équipe plateforme sans ligne de membre) : aucun espace ici, et la phrase le dit.
       const staff = who("s")
       expect((await write("s", { path: "private/lea", title: "X", summary: "X" })).error).toMatchObject({
         code: "forbidden",
-        message: `private/lea is not your personal space: this connection is signed in as ${staff.user.email} in ${staff.org.name}; you have no personal space here.`,
+        message: `private/lea is not your personal space: this connection is signed in to ${staff.org.name}; you have no personal space here.`,
       })
     })
 

@@ -97,7 +97,7 @@ export function nomDuBloc(bloc: { name: string }, equipes: EquipesNommees): stri
  */
 export const APERCU_DU_CONTEXTE = {
   legende: "Ordre de lecture",
-  ceContexte: "(ce contexte)",
+  ceContexte: "(cette page)",
   echec: "L'aperçu n'a pas pu être calculé.",
 } as const
 
@@ -106,9 +106,17 @@ export const APERCU_DU_CONTEXTE = {
  * sans plafond, et ce qui se passe au-delà. Les nombres viennent de l'aperçu, jamais écrits ici.
  */
 export const JAUGE_DU_BUDGET = {
-  /** « Votre assistant reçoit 13 971 caractères de contexte sur 35 000 possibles ; celui-ci en pèse 64. » */
-  phrase: ({ total, budget, poids, depasse }: { total: string; budget: string; poids: string | null; depasse: boolean }) =>
-    `Votre assistant reçoit ${total} caractères de contexte sur ${budget} possibles${depasse ? " : la suite est coupée ou résumée." : " ;"} ${depasse ? "Celui-ci" : "celui-ci"} ${poids === null ? "n'est pas encore servi." : `en pèse ${poids}.`}`,
+  /**
+   * #270 : la place occupée en pourcentage, sans chiffres bruts. « Votre assistant lit tout son contexte : il occupe 21 % de
+   * la place disponible, dont 2 % pour cette page. » Au-delà du plafond, aucun pourcentage du total ; `part` est
+   * absent quand ce Contexte n'est pas servi.
+   */
+  phrase: ({ total, part, depasse }: { total: string; part: string | null; depasse: boolean }) =>
+    depasse
+      ? `Le contexte de votre assistant dépasse la place disponible : la fin est coupée, il peut la lire à la demande. ${part === null ? "Cette page n'en fait pas encore partie." : `Cette page en occupe ${part}.`}`
+      : `Votre assistant lit tout son contexte : il occupe ${total} de la place disponible${part === null ? ". Cette page n'en fait pas encore partie." : `, dont ${part} pour cette page.`}`,
+  /** Une part non nulle qui s'arrondit à 0 % : « moins de 1 % ». */
+  moinsDe: (unPourcent: string) => `moins de ${unPourcent}`,
   tient: "Tout tient.",
   depasse: "Le plafond est dépassé.",
 } as const
@@ -131,21 +139,23 @@ export const CONTEXTE_SERVI = {
  * conversation, seul le publié ; relu quand un Contexte reçu change : `server/ctx.ts`, `requireCtx`), la procédure servie
  * quand le routage la reconnaît dans la demande (`decide` de `server/routing.ts` : seuil et écart), et son ordre (`assembleContext` de
  * `server/context/index.ts`, `contextPaths` et `contextBody` de `blocks/contexts.ts`, le bloc `recent` et ses nouveautés,
- * le plafond de `engine.ts`). Aucune borne chiffrée : elles vivent dans `server/`, que l'écran ne lit pas.
+ * le plafond de `engine.ts`). Aucune borne chiffrée : elles vivent dans `server/`, que l'écran ne lit pas. #270 : deux
+ * phrases, le reste sous « En savoir plus » ; ni le nom de l'outil ni le brouillon (la publication suit la frappe, D135).
  */
 export const EXPLICATION_DU_CONTEXTE = {
-  ceQuEst: "Le contexte, c'est ce que votre Claude/ChatGPT/Mistral lit au début de chaque conversation sur votre travail, avant de vous répondre.",
-  fonctionnement:
-    "Oto le lui donne par son outil « context », au début de chaque nouvelle conversation : ce que vous publiez dans un Contexte y arrive dès la suivante, un brouillon jamais. Si la version publiée d'un Contexte que vous recevez change pendant une conversation, l'assistant relit le contexte avant de continuer.",
-  ordre: "Il est assemblé dans cet ordre :",
+  ceQuEst: "Le contexte, c'est ce que votre Claude/ChatGPT/Mistral lit au début de chaque conversation, avant de vous répondre.",
+  publication: "Ce qui est écrit dans un Contexte est publié quelques secondes après la dernière frappe ; votre assistant le lit dès la conversation suivante.",
+  enSavoirPlus: "En savoir plus",
+  pendantUneConversation: "Si un Contexte que vous recevez change pendant une conversation, votre assistant reçoit la nouvelle version à sa prochaine action dans Oto.",
+  ordre: "Le contexte est assemblé dans cet ordre :",
   etapes: [
-    "l'adresse de cet Oto et ses règles, les mêmes pour tous (non montrées ici) ;",
-    "les procédures les plus proches de votre demande, la meilleure en tête quand Oto en reconnaît clairement une, que l'assistant lit avant d'en suivre les étapes, et les pages et tableaux proches (montrés quand vous testez une demande) ;",
-    "le Contexte de Tout le monde, puis le vôtre (Privé), puis celui de chacune de vos équipes : chacun s'ouvre sur quelques faits (l'organisation, vous, l'équipe et ses connecteurs), puis son texte, puis la liste des contenus rangés dessous et des pages qu'il cite, par leur titre et leur résumé, sans leur contenu ;",
-    "ce que d'autres équipes partagent avec vous, calculé d'après les partages : votre assistant sait ce qu'il peut lire dans les équipes dont vous n'êtes pas membre ;",
-    "vos contenus récents, les pages et tableaux que vous avez lus ou écrits ces derniers temps, avec les nouveautés depuis votre dernière conversation (contenus publiés, marqués comme tels, et connecteurs activés).",
+    "les règles de cet Oto, les mêmes pour tous (non montrées ici) ;",
+    "les procédures et les pages les plus proches de votre demande (montrées quand vous testez une demande) ;",
+    "le Contexte de Tout le monde, puis vos instructions, puis celui de chacune de vos équipes, chacun avec la liste des contenus rangés dessous, par leur titre et leur résumé ;",
+    "ce que d'autres équipes partagent avec vous ;",
+    "vos contenus récents et les nouveautés depuis votre dernière conversation.",
   ],
-  plafond: "Le tout a une longueur maximale : ce qui dépasse est coupé, et le texte le signale.",
+  plafond: "Le tout a une longueur maximale : ce qui dépasse est coupé, et votre assistant peut lire la suite à la demande.",
 } as const
 
 /**

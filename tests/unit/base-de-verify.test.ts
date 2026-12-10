@@ -53,33 +53,33 @@ describe("migration fingerprint", () => {
 describe("server of the test base", () => {
   const LOCAL = "postgresql://postgres@127.0.0.1:32778/postgres?sslmode=disable"
 
-  it("should build on the Postgres of the machine in local mode, from the environment or .env.local", async () => {
-    const at = dossier({}, "PLATFORM_TEST_DB=local\n")
+  it("should build on the Postgres of the machine by default, PLATFORM_TEST_DB=local still accepted, .env.local never leaving the local mode", async () => {
+    const at = dossier({})
     expect(await serveurDeTest(at, {})).toEqual(localUrls(at, "postgres"))
-    expect(await serveurDeTest(dossier({}), { PLATFORM_TEST_DB: "local" })).toEqual(localUrls(dossier({}), "postgres"))
+    expect(await serveurDeTest(at, { PLATFORM_TEST_DB: "local" })).toEqual(localUrls(at, "postgres"))
+    const fichier = dossier({}, `PLATFORM_TEST_DB=external\nPLATFORM_ADMIN_DATABASE_URL=${LOCAL}\n`)
+    expect(await serveurDeTest(fichier, {})).toEqual(localUrls(fichier, "postgres"))
   })
 
-  it("should build on the server of PLATFORM_ADMIN_DATABASE_URL when it is on the machine, the environment over .env.local", async () => {
+  it("should build on the server of PLATFORM_ADMIN_DATABASE_URL out of the local mode when it is on the machine, the environment over .env.local", async () => {
     const at = dossier({}, `PLATFORM_ADMIN_DATABASE_URL=https://db.example.supabase.co/postgres\n`)
-    expect(await serveurDeTest(at, { PLATFORM_ADMIN_DATABASE_URL: LOCAL, PLATFORM_DATABASE_URL: "postgresql://platform_app@127.0.0.1:32778/postgres" })).toEqual({
+    expect(await serveurDeTest(at, { PLATFORM_TEST_DB: "external", PLATFORM_ADMIN_DATABASE_URL: LOCAL, PLATFORM_DATABASE_URL: "postgresql://platform_app@127.0.0.1:32778/postgres" })).toEqual({
       admin: LOCAL,
       app: "postgresql://platform_app@127.0.0.1:32778/postgres",
     })
   })
 
-  it("should build nowhere without a server, or on a remote one", async () => {
-    expect(await serveurDeTest(dossier({}), {})).toBeNull()
-    expect(await serveurDeTest(dossier({}), { PLATFORM_ADMIN_DATABASE_URL: "postgresql://postgres@db.example.supabase.co:5432/postgres" })).toBeNull()
-    // Le mode local neutralisé (vide) par l'environnement l'emporte sur `.env.local`.
-    expect(await serveurDeTest(dossier({}, "PLATFORM_TEST_DB=local\n"), { PLATFORM_TEST_DB: "" })).toBeNull()
+  it("should build nowhere out of the local mode without a server, or on a remote one", async () => {
+    expect(await serveurDeTest(dossier({}), { PLATFORM_TEST_DB: "external" })).toBeNull()
+    expect(await serveurDeTest(dossier({}), { PLATFORM_TEST_DB: "external", PLATFORM_ADMIN_DATABASE_URL: "postgresql://postgres@db.example.supabase.co:5432/postgres" })).toBeNull()
   })
 })
 
 describe("variables of the tests", () => {
-  it("should point both connections to the base of the run, and blank the local mode and the Supabase variables", () => {
+  it("should point both connections to the base of the run, leave the local mode and blank the Supabase variables", () => {
     const base = { nom: "verify_x", empreinte: "e".repeat(64), admin: "postgresql://postgres@127.0.0.1:1/verify_x", app: "postgresql://platform_app@127.0.0.1:1/verify_x" }
     expect(variablesDesTests(base)).toEqual({
-      PLATFORM_TEST_DB: "",
+      PLATFORM_TEST_DB: "external",
       PLATFORM_DATABASE_URL: base.app,
       PLATFORM_ADMIN_DATABASE_URL: base.admin,
       NEXT_PUBLIC_SUPABASE_URL: "",

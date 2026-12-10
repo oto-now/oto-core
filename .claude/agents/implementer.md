@@ -59,7 +59,7 @@ story. La méthode ci-dessous ne t'est pas répétée : elle s'applique toujours
 1. Conventions chargées.
 2. Rayon d'impact (dès Standard).
 3. Diff résumé par fichier ; surfaces nouvelles et option plus simple écartée.
-4. Sorties des commandes (`type-check`, tests ciblés, et selon la tâche `verify`, `test:e2e`,
+4. Sorties des commandes (`type-check`, tests ciblés, et selon la tâche `verify`, `ui:shots`,
    `build`, `mcp:smoke`), avec les extraits d'erreur.
 5. Lot UI : ce que montrent les deux thèmes, et les écarts à la story.
 6. Arbitrages remontés, non tranchés.

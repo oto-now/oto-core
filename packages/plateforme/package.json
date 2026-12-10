@@ -1,6 +1,6 @@
 {
   "name": "@otomata_tech/oto_platform",
-  "version": "2.3.0",
+  "version": "2.7.0",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -31,6 +31,7 @@
     "LICENSE"
   ],
   "sideEffects": false,
+  "type": "module",
   "exports": {
     "./ui": "./ui/index.ts",
     "./ui/styles.css": "./ui/styles.css",
@@ -49,9 +50,8 @@
     "aws4fetch": "1.0.20",
     "fflate": "0.8.3",
     "jose": "6.2.12",
-    "mcp-handler": "1.1.0",
     "mermaid": "11.17.2",
-    "nodemailer": "10.0.10",
+    "nodemailer": "10.6.2",
     "postgres": "3.4.9"
   },
   "peerDependencies": {
@@ -69,7 +69,7 @@
     "tailwindcss": "^4",
     "vite": "^7",
     "vite-plugin-singlefile": "^2.3",
-    "zod": "^3.25"
+    "zod": "^3.25 || ^4.6.6"
   },
   "peerDependenciesMeta": {
     "vite": {
@@ -89,11 +89,32 @@
     },
     "@modelcontextprotocol/ext-apps": {
       "optional": true
+    },
+    "next": {
+      "optional": true
+    },
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    },
+    "@supabase/supabase-js": {
+      "optional": true
+    },
+    "@phosphor-icons/react": {
+      "optional": true
+    },
+    "react-hook-form": {
+      "optional": true
+    },
+    "@hookform/resolvers": {
+      "optional": true
     }
   },
   "devDependencies": {
     "@modelcontextprotocol/ext-apps": "1.7.5",
-    "@otomata_tech/connectors": "github:oto-now/connectors#92aa6bb39d032e72533482125332dba67a38ff41&path:/ts",
+    "@otomata_tech/connectors": "github:oto-now/connectors#7a9606cf24cc08986879cdd19adcc9240130d98f&path:/ts",
     "@tailwindcss/postcss": "4.2.1",
     "@vitejs/plugin-react": "4.7.0",
     "tailwindcss": "4.2.1",

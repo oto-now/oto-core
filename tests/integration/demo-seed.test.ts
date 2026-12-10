@@ -1,9 +1,10 @@
 // @vitest-environment node
 // Sans `window` (jsdom), supabase-js ne se croit pas dans un navigateur : pas d'avertissement
 // « Multiple GoTrueClient instances » pour les clients du test.
-import { execFileSync } from "child_process"
+import { execFile, execFileSync } from "child_process"
 import { randomBytes } from "crypto"
 import path from "path"
+import { promisify } from "util"
 import { createClient, type SupabaseClient } from "@supabase/supabase-js"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { blockInputSchema, tableViewSchema } from "../../packages/plateforme/schemas"
@@ -17,18 +18,20 @@ import { section as procedureSection } from "../../scripts/demo/60-procedure.mjs
 import { section as usageSection } from "../../scripts/demo/80-usage.mjs"
 import { PILOT_CONTEXTS, PILOT_DOMAINS, PILOT_PAGES, PILOT_PROCEDURE, PILOT_TABLE } from "../../scripts/lib/pilot-qualification.mjs"
 import { createFixtures, SKIP_REASON, supabaseConfigured, type Fixtures, type TestOrg } from "../helpers/plateforme"
-import { adminConnectionSecrets, SQL_SKIP_REASON, sqlConfigured, testAdminSql, type TestSql } from "../helpers/sql"
+import { adminConnectionSecrets, createSqlFixtures, portable, SQL_SKIP_REASON, sqlConfigured, testAdminSql, type SqlFixtures, type SqlUser, type TestSql } from "../helpers/sql"
 
-// `pnpm demo:seed` sur le projet Supabase cloud (H120) : organisations `t<hex>` et comptes
+// `pnpm demo:seed` sur un Supabase, en CI le job `supabase-local` (H120) : organisations `t<hex>` et comptes
 // `test-<hex>@example.invalid` jetables, passés au script par l'environnement du processus, qui
 // l'emporte sur `.env.local` (N4) ; jamais l'organisation `demo` ni le compte E2E de `.env.local`.
 // Comme le script (E01-S10 f1, AC-f4), le test lit et écrit `platform` par la connexion
 // d'administration (`testAdminSql`) ; la clé secrète ne sert plus qu'aux comptes (API
-// d'administration d'Auth), que le script crée aussi : la suite ne tourne donc que sur Supabase. Un
-// test de fumée et la garde (`security-patterns.md § Outillage à clé service`) : trois lancements du
-// script (M11). Le pilote (E06-S01, AC14) : ses domaines de travail, ses documents et son tableau sont
-// ceux de `scripts/lib/pilot-qualification.mjs`, rejoués en place par les sections `identite`, `contenu`,
-// `tableau` et `procedure`, sans nouveau lancement (NH23).
+// d'administration d'Auth), que le script crée aussi : le test de fumée et la garde
+// (`security-patterns.md § Outillage à clé service`), trois lancements du script (M11), ne tournent donc
+// que sur Supabase. Les sections rejouées sur une organisation semée ne lisent que `platform` : leur suite
+// est portable, l'organisation semée en mode OIDC (la personne E2E passée par `--user`, une personne sans
+// compte de `createSqlFixtures`). Le pilote (E06-S01, AC14) : ses domaines de travail, ses documents et son
+// tableau sont ceux de `scripts/lib/pilot-qualification.mjs`, rejoués en place par les sections `identite`,
+// `contenu`, `tableau` et `procedure`, sans nouveau lancement (NH23).
 
 type Tables = Database["platform"]["Tables"]
 /** Une ligne rendue par `to_jsonb` : dates en texte, comme les rendait PostgREST, à la microseconde. */
@@ -47,6 +50,8 @@ const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
 const secretKey = process.env.SUPABASE_SECRET_KEY
 
 const script = path.resolve(__dirname, "../../scripts/demo-seed.mjs")
+const execFileAsync = promisify(execFile)
+const OIDC_ISSUER = "https://issuer.example.invalid/oidc"
 const NETWORK_TIMEOUT = 120_000
 const USERS_PER_PAGE = 200
 
@@ -214,34 +219,35 @@ async function pilotState(sql: TestSql, orgId: string, paths: string[]) {
   }
 }
 
+/** L'organisation `slug`, ses équipes, ses membres et ceux de ses équipes, par la connexion d'administration. */
+async function snapshot(sql: TestSql, slug: string): Promise<Snapshot> {
+  const [org] = rowsOf(await sql<JsonRow<Tables["orgs"]["Row"]>[]>`select to_jsonb(o) as row from platform.orgs o where o.slug = ${slug}`)
+  if (!org) throw new Error("orgs read failed: no organization")
+  const teams = rowsOf(
+    await sql<JsonRow<Tables["teams"]["Row"]>[]>`select to_jsonb(t) as row from platform.teams t where t.org_id = ${org.id} order by t.slug`,
+  )
+  const members = rowsOf(
+    await sql<JsonRow<Tables["members"]["Row"]>[]>`select to_jsonb(m) as row from platform.members m where m.org_id = ${org.id} order by m.user_id`,
+  )
+  const teamMembers = rowsOf(
+    await sql<JsonRow<Tables["team_members"]["Row"]>[]>`
+      select to_jsonb(tm) as row from platform.team_members tm
+       where tm.team_id in ${sql(teams.map((team) => team.id))}
+       order by tm.team_id, tm.user_id`,
+  )
+  return { org, teams, members, teamMembers }
+}
+
 describe.skipIf(!supabaseConfigured || !sqlConfigured)(
   supabaseConfigured && sqlConfigured
-    ? "demo:seed on the cloud Supabase project"
-    : `demo:seed on the cloud Supabase project (${supabaseConfigured ? SQL_SKIP_REASON : SKIP_REASON})`,
+    ? "demo:seed on Supabase"
+    : `demo:seed on Supabase (${supabaseConfigured ? SQL_SKIP_REASON : SKIP_REASON})`,
   { timeout: NETWORK_TIMEOUT },
   () => {
     // Renseignés par `beforeAll` ; `describe.skipIf` garantit les variables ici. `admin` : l'API
     // d'administration d'Auth seulement (comptes) ; `sql` : `platform`.
     let admin: SupabaseClient
     let sql: TestSql
-
-    async function snapshot(slug: string): Promise<Snapshot> {
-      const [org] = rowsOf(await sql<JsonRow<Tables["orgs"]["Row"]>[]>`select to_jsonb(o) as row from platform.orgs o where o.slug = ${slug}`)
-      if (!org) throw new Error("orgs read failed: no organization")
-      const teams = rowsOf(
-        await sql<JsonRow<Tables["teams"]["Row"]>[]>`select to_jsonb(t) as row from platform.teams t where t.org_id = ${org.id} order by t.slug`,
-      )
-      const members = rowsOf(
-        await sql<JsonRow<Tables["members"]["Row"]>[]>`select to_jsonb(m) as row from platform.members m where m.org_id = ${org.id} order by m.user_id`,
-      )
-      const teamMembers = rowsOf(
-        await sql<JsonRow<Tables["team_members"]["Row"]>[]>`
-          select to_jsonb(tm) as row from platform.team_members tm
-           where tm.team_id in ${sql(teams.map((team) => team.id))}
-           order by tm.team_id, tm.user_id`,
-      )
-      return { org, teams, members, teamMembers }
-    }
 
     async function findUserId(email: string): Promise<string | null> {
       for (let page = 1; ; page += 1) {
@@ -290,7 +296,7 @@ describe.skipIf(!supabaseConfigured || !sqlConfigured)(
         if (error || !data.user) throw new Error(`createUser failed: ${error?.message}`)
         userId = data.user.id
         output = runSeed(["--slug", slug], account)
-        seeded = await snapshot(slug)
+        seeded = await snapshot(sql, slug)
       }, NETWORK_TIMEOUT)
 
       afterAll(() => cleanup(slug, userId || null), NETWORK_TIMEOUT)
@@ -306,6 +312,107 @@ describe.skipIf(!supabaseConfigured || !sqlConfigured)(
         expect(output).toContain("compte E2E : existant, laissé tel quel")
         expectNoSecret(output, account)
       })
+    })
+
+    // Garde de l'exécuteur : une organisation que le script n'a pas créée (sans `settings.demo`)
+    // n'est ni semée ni supprimée, et le compte E2E jetable n'est pas créé.
+    describe("on an existing organization that is not a demonstration", () => {
+      const account = newAccount()
+      let fx: Fixtures
+      let org: TestOrg
+      let before: Snapshot
+      let after: Snapshot
+      let seeded: ReturnType<typeof runSeedOutcome>
+      let reset: ReturnType<typeof runSeedOutcome>
+      let directReset = ""
+
+      beforeAll(async () => {
+        fx = createFixtures()
+        org = await fx.createOrg()
+        const member = await fx.createUser()
+        await fx.addMember(org.id, member.id, { role: "admin" })
+        await fx.createTeam(org.id, { slug: "ventes", name: "Ventes", leadUserId: member.id })
+        before = await snapshot(sql, org.slug)
+        seeded = runSeedOutcome(["--slug", org.slug], account)
+        reset = runSeedOutcome(["--reset", "--slug", org.slug], account)
+        // Seconde barrière, sans la garde : la suppression elle-même exige la marque (id connu).
+        directReset = await resetOrg(sql, org.slug, org.id, () => {}).then(
+          () => "résolue",
+          (error: unknown) => (error instanceof Error ? error.message : String(error)),
+        )
+        after = await snapshot(sql, org.slug)
+      }, NETWORK_TIMEOUT)
+
+      // Si la garde a laissé passer : organisation resemée sous le même slug (nouvel identifiant) et
+      // compte E2E jetable créé, retrouvé par son email.
+      afterAll(async () => {
+        try {
+          await fx?.cleanup()
+        } finally {
+          await cleanup(org?.slug ?? "", await findUserId(account.email))
+        }
+      }, NETWORK_TIMEOUT)
+
+      it("should refuse --slug and --reset --slug with code 1, naming the organization, and the reset called by its id, the organization lacking the mark", () => {
+        expect(seeded.status).toBe(1)
+        expect(seeded.stderr).toContain(`Refusé : l'organisation ${org.slug} (« ${org.name} »)`)
+        expect(reset.status).toBe(1)
+        expect(reset.stderr).toContain(`Refusé : l'organisation ${org.slug} (« ${org.name} »)`)
+        expect(directReset).toContain(`Réinitialisation refusée : l'organisation ${org.slug}`)
+      })
+
+      it("should leave every row identical, identifiers and dates included, and not create the E2E account", async () => {
+        expect(after).toEqual(before)
+        expect(await findUserId(account.email)).toBeNull()
+      })
+
+      it("should print no key, password or email", () => {
+        expectNoSecret([seeded, reset].map((run) => run.stdout + run.stderr).join("\n"), account)
+      })
+    })
+  },
+)
+
+// Les sections rejouées sur une organisation semée : `platform` seul, la personne E2E sans compte (mode OIDC).
+describe.skipIf(!sqlConfigured)(
+  portable("demo:seed sections replayed on a seeded demonstration organization"),
+  { timeout: NETWORK_TIMEOUT },
+  () => {
+    let fx: SqlFixtures
+    let sql: TestSql
+
+    beforeAll(() => {
+      fx = createSqlFixtures()
+      sql = fx.admin
+    })
+
+    afterAll(() => fx?.cleanup(), NETWORK_TIMEOUT)
+
+    describe("seeded in OIDC mode, the E2E person without an account", () => {
+      const slug = `t${hex(4)}`
+      let e2e: SqlUser
+      let userId = ""
+      let output = ""
+      let seeded: Snapshot
+
+      beforeAll(async () => {
+        e2e = await fx.createUser()
+        userId = e2e.id
+        try {
+          const { stdout } = await execFileAsync(process.execPath, [script, "--slug", slug, "--user", userId], {
+            encoding: "utf8",
+            timeout: 90_000,
+            // Posée, la variable passe le script en mode OIDC : sa seule présence compte, aucun émetteur n'est joint.
+            env: { ...process.env, PLATFORM_OIDC_ISSUER: OIDC_ISSUER, E2E_USER_EMAIL: e2e.email, E2E_USER_PASSWORD: "" },
+          })
+          output = stdout
+        } finally {
+          // Suivie même quand le script échoue en cours de route : l'organisation `t<hex>` ne reste pas en base.
+          const [created] = await sql<{ id: string }[]>`select id from platform.orgs where slug = ${slug}`
+          if (created) fx.trackOrg(created.id)
+        }
+        seeded = await snapshot(sql, slug)
+      }, NETWORK_TIMEOUT)
 
       // E08-S09, AC14 : la section `usage`, rejouée seule sur l'organisation semée, laisse le même état.
       it("should replay the usage section to the same state: DEMO-0004 without a procedure and three demo tickets", async () => {
@@ -319,7 +426,7 @@ describe.skipIf(!supabaseConfigured || !sqlConfigured)(
         }
         const before = await usage()
 
-        await usageSection.run({ sql, spec: { prefix: slug }, org: { id: seeded.org.id }, e2eUser: { id: userId, email: account.email }, report: () => {} })
+        await usageSection.run({ sql, spec: { prefix: slug }, org: { id: seeded.org.id }, e2eUser: { id: userId, email: e2e.email }, report: () => {} })
 
         expect(await usage()).toEqual(before)
         expect(output).toContain("[usage]")
@@ -406,8 +513,8 @@ describe.skipIf(!supabaseConfigured || !sqlConfigured)(
         // les équipes que lisent les suivantes ; elle ne lit de l'environnement que le compte E2E, qui existe.
         const ctx = {
           sql,
-          auth: admin.auth.admin,
-          env: { supabaseUrl: "", anonKey: "", siteUrl: undefined, e2eEmail: account.email, e2ePassword: account.password },
+          auth: null,
+          env: { supabaseUrl: "", anonKey: "", siteUrl: undefined, e2eEmail: e2e.email, e2ePassword: undefined, e2eUserId: userId },
           spec: orgSpec(slug),
           org: null,
           e2eUser: null,
@@ -483,7 +590,7 @@ describe.skipIf(!supabaseConfigured || !sqlConfigured)(
         const ctx = {
           sql,
           org: { id: orgId },
-          e2eUser: { id: userId, email: account.email },
+          e2eUser: { id: userId, email: e2e.email },
           teams: Object.fromEntries(seeded.teams.map((team) => [team.slug, team.id])),
           report: (line: string) => reports.push(line),
         }
@@ -507,63 +614,6 @@ describe.skipIf(!supabaseConfigured || !sqlConfigured)(
         expect(reports.filter((line) => line.includes("remis à son chemin"))).toEqual(
           ["conseil", "conseil/grille_tarifaire", PILOT_TABLE.path].map((nodePath) => `nœud ${nodePath} : déplacé depuis, remis à son chemin`),
         )
-      })
-    })
-
-    // Garde de l'exécuteur : une organisation que le script n'a pas créée (sans `settings.demo`)
-    // n'est ni semée ni supprimée, et le compte E2E jetable n'est pas créé.
-    describe("on an existing organization that is not a demonstration", () => {
-      const account = newAccount()
-      let fx: Fixtures
-      let org: TestOrg
-      let before: Snapshot
-      let after: Snapshot
-      let seeded: ReturnType<typeof runSeedOutcome>
-      let reset: ReturnType<typeof runSeedOutcome>
-      let directReset = ""
-
-      beforeAll(async () => {
-        fx = createFixtures()
-        org = await fx.createOrg()
-        const member = await fx.createUser()
-        await fx.addMember(org.id, member.id, { role: "admin" })
-        await fx.createTeam(org.id, { slug: "ventes", name: "Ventes", leadUserId: member.id })
-        before = await snapshot(org.slug)
-        seeded = runSeedOutcome(["--slug", org.slug], account)
-        reset = runSeedOutcome(["--reset", "--slug", org.slug], account)
-        // Seconde barrière, sans la garde : la suppression elle-même exige la marque (id connu).
-        directReset = await resetOrg(sql, org.slug, org.id, () => {}).then(
-          () => "résolue",
-          (error: unknown) => (error instanceof Error ? error.message : String(error)),
-        )
-        after = await snapshot(org.slug)
-      }, NETWORK_TIMEOUT)
-
-      // Si la garde a laissé passer : organisation resemée sous le même slug (nouvel identifiant) et
-      // compte E2E jetable créé, retrouvé par son email.
-      afterAll(async () => {
-        try {
-          await fx?.cleanup()
-        } finally {
-          await cleanup(org?.slug ?? "", await findUserId(account.email))
-        }
-      }, NETWORK_TIMEOUT)
-
-      it("should refuse --slug and --reset --slug with code 1, naming the organization, and the reset called by its id, the organization lacking the mark", () => {
-        expect(seeded.status).toBe(1)
-        expect(seeded.stderr).toContain(`Refusé : l'organisation ${org.slug} (« ${org.name} »)`)
-        expect(reset.status).toBe(1)
-        expect(reset.stderr).toContain(`Refusé : l'organisation ${org.slug} (« ${org.name} »)`)
-        expect(directReset).toContain(`Réinitialisation refusée : l'organisation ${org.slug}`)
-      })
-
-      it("should leave every row identical, identifiers and dates included, and not create the E2E account", async () => {
-        expect(after).toEqual(before)
-        expect(await findUserId(account.email)).toBeNull()
-      })
-
-      it("should print no key, password or email", () => {
-        expectNoSecret([seeded, reset].map((run) => run.stdout + run.stderr).join("\n"), account)
       })
     })
   },

@@ -13,11 +13,13 @@ import type { OrgCreationHook } from "../../server/admin/org-creation"
 import { newCtxCode } from "../../server/ctx"
 import type { PlatformDb } from "../../server/db"
 import { isPlatformError, PlatformError, type PlatformErrorCode } from "../../server/errors"
+import { jsonShapeRefusal } from "../../server/json"
 import { clip, journalError, lastHostSignature } from "../../server/journal"
 import { pseudonymizerFor } from "../../server/pseudonym/service"
 import { gatedOutput } from "../pseudonym"
 import { formatError, formatResult, type ToolResult } from "../result"
 import { MAX_ARGS_CHARS } from "../server"
+import { runHostTool, type AdminHostTool } from "./host-tools"
 import { MAX_NAME_CHARS, runAdminOp, type AdminOutput, type OpTable, type OpTrace } from "./ops"
 import { ADMIN_INSTRUCTIONS, ADMIN_SERVER_VERSION, adminToolKey, buildAdminTools, type AdminToolKey } from "./tools"
 import { CELL_OPS } from "./tools/cell"
@@ -40,6 +42,8 @@ export type AdminMcpDeps = {
   journal: AdminJournalEntry[]
   /** Le point de création de l'hôte (E09-S02), absent chez un ERP : `admin_org` le déclare et le passe à `createOrg`. */
   orgCreation?: OrgCreationHook
+  /** Les outils d'administration de l'hôte, vérifiés par la porte (`checkHostTools`), servis après ceux du paquet. */
+  hostTools?: readonly AdminHostTool[]
 }
 
 /**
@@ -102,13 +106,15 @@ function failureOf(error: unknown): { code: PlatformErrorCode; message: string }
 type Call = { name: string; args: Record<string, unknown>; size: number }
 
 /**
- * Gardes dans l'ordre : outil, taille, `ctx` (sauf `admin_context`, qui l'émet), table de l'outil ; puis
- * l'opération. `session.host` : la signature du client (P6), celle du dernier `initialize` pour un code
+ * Gardes dans l'ordre, après la forme (`runAdminCall`) : outil, taille, `ctx` (sauf `admin_context`, qui l'émet), table de l'outil ; puis
+ * l'opération, ou l'outil de l'hôte. `session.host` : la signature du client (P6), celle du dernier `initialize` pour un code
  * émis, celle de l'ancrage pour un code reçu ; posée dès la garde passée, un refus la garde.
  */
 async function serve(deps: AdminMcpDeps, call: Call, trace: OpTrace, session: { host: string | null }): Promise<{ output: AdminOutput; issued: string | null }> {
   const key = adminToolKey(call.name)
-  if (!key) throw new PlatformError("not_found", `Unknown tool ${clip(call.name, MAX_NAME_CHARS)}. The tools of this server all start with admin_.`)
+  // Un outil de l'hôte ne porte jamais le nom d'un outil du paquet (`checkHostTools`).
+  const hostTool = key ? undefined : deps.hostTools?.find((tool) => tool.name === call.name)
+  if (!key && !hostTool) throw new PlatformError("not_found", `Unknown tool ${clip(call.name, MAX_NAME_CHARS)}. The tools of this server all start with admin_.`)
   if (call.size > MAX_ARGS_CHARS) throw new PlatformError("too_large", `Arguments too large (${call.size} characters, max ${MAX_ARGS_CHARS}).`)
   if (key === "admin_context") {
     const code = newCtxCode()
@@ -118,6 +124,9 @@ async function serve(deps: AdminMcpDeps, call: Call, trace: OpTrace, session: { 
   }
   const ctx = await requireAdminCtx(deps.db, deps.caller, call.args.ctx)
   session.host = ctx.host
+  if (hostTool) return { output: await runHostTool(hostTool, call.args, { deps, ctx: ctx.code, trace }), issued: null }
+  // Impossible : sans clé, l'outil de l'hôte a été servi ou refusé plus haut ; gardé pour que le type ne mente pas.
+  if (!key) throw new PlatformError("internal", BARE_INTERNAL)
   const table = TABLES[key]
   if (!table) throw new PlatformError("unavailable_in_v1", "Not available yet in this version.")
   return { output: await runAdminOp(key, table, call.args, { deps, ctx: ctx.code, trace }), issued: null }
@@ -125,7 +134,12 @@ async function serve(deps: AdminMcpDeps, call: Call, trace: OpTrace, session: { 
 
 async function runAdminCall(deps: AdminMcpDeps, name: string, args: Record<string, unknown>): Promise<ToolResult> {
   const started = Date.now()
-  const opened = adminJournalEntry(deps.caller, { method: "tools/call", params: args, userAgent: deps.userAgent })
+  // La forme d'abord : sérialiser une imbrication sans borne épuiserait la pile avant toute garde. Refusée, la ligne de
+  // journal ne porte pas les arguments, ni leur taille.
+  const misshapen = jsonShapeRefusal(args, "Arguments")
+  const opened = misshapen
+    ? { ...adminJournalEntry(deps.caller, { method: "tools/call", params: {}, userAgent: deps.userAgent }), args_chars: null }
+    : adminJournalEntry(deps.caller, { method: "tools/call", params: args, userAgent: deps.userAgent })
   const op = typeof args.op === "string" ? clip(args.op, MAX_NAME_CHARS) : name === "admin_context" ? "ctx" : null
   // `admin_context` n'a pas de `ctx` : sa ligne porte le code qu'il émet, ou aucun.
   const entry: AdminJournalEntry = { ...opened, tool: clip(name, MAX_NAME_CHARS), op, ctx: name === "admin_context" ? null : ctxOfArgs(args) }
@@ -151,6 +165,7 @@ async function runAdminCall(deps: AdminMcpDeps, name: string, args: Record<strin
   let served: { output: AdminOutput; issued: string | null }
   let shown: AdminOutput
   try {
+    if (misshapen) throw misshapen
     served = await serve(deps, { name, args, size: opened.args_chars ?? 0 }, trace, session)
     // Une opération sur une organisation : ce qu'elle sert passe par la porte de cette organisation (pseudonymisation).
     const orgId = served.output.orgId ?? trace.orgId
@@ -184,7 +199,7 @@ async function runAdminCall(deps: AdminMcpDeps, name: string, args: Record<strin
 export function installAdmin(server: McpServer, deps: AdminMcpDeps): void {
   server.server.setRequestHandler(ListToolsRequestSchema, async (request) => {
     const started = Date.now()
-    const tools = buildAdminTools({ orgCreation: deps.orgCreation !== undefined })
+    const tools = buildAdminTools({ orgCreation: deps.orgCreation !== undefined, hostTools: deps.hostTools })
     const entry = adminJournalEntry(deps.caller, { method: "tools/list", params: request.params ?? {}, userAgent: deps.userAgent })
     deps.journal.push({ ...entry, result_chars: JSON.stringify(tools).length, duration_ms: Date.now() - started })
     return { tools }

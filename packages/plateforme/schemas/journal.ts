@@ -51,9 +51,11 @@ function readParam<K extends JournalParam>(raw: Record<string, unknown>, key: K,
 /**
  * Les paramètres de `/journal`, lus par la page et jamais passés bruts à une requête
  * (`api-patterns.md § Search & Filter`). Une valeur illisible (période 12, identifiant mal formé,
- * valeur répétée) retombe sur son défaut et son nom va dans `ignored`, que l'écran dit (AC4).
+ * valeur répétée) retombe sur son défaut et son nom va dans `ignored`, que l'écran dit (AC4). Un objet « lâche », jamais
+ * `z.record` : zod 4 refuse en `record` un objet qui n'est pas « plain », et les `searchParams` de Next sont une
+ * instance de classe.
  */
-export const journalFiltersSchema = z.record(z.string(), z.unknown()).transform((raw) => {
+export const journalFiltersSchema = z.looseObject({}).transform((raw) => {
   const ignored: JournalParam[] = []
   return {
     period: readParam(raw, "period", ignored) ?? 7,

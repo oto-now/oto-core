@@ -70,7 +70,7 @@ export const ENTREPRISE = {
 
 /**
  * Le menu du compte, ouvert par la personne au pied du rail (#221) : la personne en tête, « Vous » (Mes instructions,
- * Profil, Connecteurs, « Brancher mon Claude, ChatGPT ou Mistral », Corbeille), l'organisation, « Apparence », puis
+ * Profil, « Brancher mon Claude, ChatGPT ou Mistral », Corbeille), l'organisation, « Apparence », puis
  * Déconnexion.
  */
 export const COMPTE = {
@@ -193,10 +193,15 @@ export const PALETTE = {
     nombre > 1 ? `${nombre} autres pages contiennent ces mots : précisez la recherche.` : "Une autre page contient ces mots : précisez la recherche.",
 } as const
 
-/** Les exports du « ⋯ » d'une ligne (E10-S01, AC-a5, AC-b6) : un fichier téléchargé, ou le refus. */
+/**
+ * Les exports du « ⋯ » d'une ligne (E10-S01, AC-a5, AC-b6) : un fichier téléchargé, ou le refus. #270 : « Télécharger »
+ * seul, le format en aide grise d'un menu (`formatMarkdown`, `formatCsv`).
+ */
 export const EXPORTS = {
-  markdown: "Télécharger en .md",
-  csv: "Télécharger en .csv",
+  markdown: "Télécharger",
+  csv: "Télécharger",
+  formatMarkdown: "fichier texte (.md)",
+  formatCsv: "pour tableur (.csv)",
   enCours: "Préparation du fichier…",
   pret: (nom: string) => `« ${nom} » est téléchargé.`,
   /** Les refus qui ont leur phrase ; les autres passent par `messageDErreur`. */

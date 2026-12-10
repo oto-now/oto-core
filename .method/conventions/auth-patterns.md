@@ -258,10 +258,10 @@ export type SignupData = z.infer<typeof signupSchema>
 - **Sessions :** cookie `httpOnly`, `secure`, `sameSite=lax`
 - **Vérifier l'auth dans CHAQUE Server Action** — le middleware ne suffit pas
 - **Un garde qui repose sur un réglage du projet Supabase** (« Confirm email » pour « seul un email
-  vérifié entre », URLs de redirection, hook) : la story nomme ce réglage dans ses actions JB, avec
+  vérifié entre », URLs de redirection, hook) : la story nomme ce réglage dans ses actions du mainteneur, avec
   la consigne de le garder, et `supabase/config.toml` porte la même valeur pour la pile locale.
   **Vérifiable :** chaque réglage dont dépend une hypothèse de sécurité de la story figure dans ses
-  actions JB et dans `config.toml`.
+  actions du mainteneur et dans `config.toml`.
 
 ## OAuth (si applicable)
 

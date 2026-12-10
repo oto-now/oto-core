@@ -1,6 +1,6 @@
 // @vitest-environment node
 // Porte HTTP du MCP admin (E08-S02, AC1 à AC3, sécurité ; AC22 pour la ligne `initialize`) : la vraie
-// chaîne mcp-handler (`withMcpAuth`), une JWKS locale, et, à la place du client au jeton de l'appelant, le
+// chaîne de transport (`withBearer`), une JWKS locale, et, à la place du client au jeton de l'appelant, le
 // client de la face SQL sous l'appelant que la porte tire du jeton (`asCaller`). Les autres jetons invalides
 // sont ceux du vérificateur d'E03-S01, déjà testé.
 // E01-S10, lot d2 : `requireStaff` et le journal admin passent au SQL (`db.tx`), que la base simulée ne sert
@@ -8,7 +8,9 @@
 // le projet comme sur un Postgres nu (job `bare-postgres`) ; ceux qui ne la lisent pas tournent partout.
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTVerifyGetKey } from "jose"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import * as z from "zod/v4"
 import { handleAdminMcp } from "../../packages/plateforme/mcp/admin/handler"
+import { defineAdminHostTool, type AdminHostTool } from "../../packages/plateforme/mcp/admin/host-tools"
 import { makeVerifyToken } from "../../packages/plateforme/mcp/auth"
 import type { OrgCreationHook } from "../../packages/plateforme/server/admin/org-creation"
 import { createPlatformDb } from "../../packages/plateforme/server/db"
@@ -78,14 +80,14 @@ function post({ bearer, forwarded = true, body = MESSAGES.initialize, userAgent 
  * La porte, le client de chaque requête étant celui de la face SQL sous l'appelant qu'elle passe (le `sub`
  * et l'email du jeton vérifié) ; `tasks` : le journal différé.
  */
-async function call(request: Request, orgCreation?: OrgCreationHook) {
+async function call(request: Request, orgCreation?: OrgCreationHook, hostTools?: AdminHostTool[]) {
   vi.mocked(createPlatformDb).mockImplementation(({ caller }) => {
     if (!caller) throw new Error("the admin door passed no verified caller")
     // Un appelant émis par Supabase (E01-S11 a1-wire) a pour sujet l'identifiant interne.
     return asCaller("userId" in caller ? caller.userId : caller.subject, caller.email ?? undefined)
   })
   const tasks: (() => Promise<void>)[] = []
-  const response = await handleAdminMcp(request, { verifyToken: makeVerifyToken({ jwks, issuer: ISSUER }), defer: (task) => tasks.push(task), orgCreation })
+  const response = await handleAdminMcp(request, { verifyToken: makeVerifyToken({ jwks, issuer: ISSUER }), defer: (task) => tasks.push(task), orgCreation, hostTools })
   // Le corps lu en entier : les outils ont fini d'écrire avant la fin du flux.
   const text = await response.text()
   return { response, text, tasks }
@@ -103,6 +105,28 @@ describe("POST /api/mcp-admin without a valid token (AC1)", () => {
     const { response, tasks } = await call(post({ bearer: await make(), forwarded }))
     expect(response.status).toBe(401)
     expect(response.headers.get("www-authenticate")).toBe(WWW_AUTHENTICATE(origin))
+    expect(tasks).toEqual([])
+    expect(createPlatformDb).not.toHaveBeenCalled()
+  })
+})
+
+describe("POST /api/mcp-admin with a body over 4 MiB", () => {
+  it("should refuse it sent without Content-Length with 413, stopped at the bound, before reading the platform team", async () => {
+    // Un flux sans fin, compté : lu en entier, le test ne finirait pas.
+    let sent = 0
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += 65_536
+        controller.enqueue(new Uint8Array(65_536).fill(0x20))
+      },
+    })
+    const headers = new Headers({ "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${await token()}` })
+    // `duplex` n'est pas encore dans le type `RequestInit` de TypeScript, et Node l'exige pour un corps en flux.
+    const request = new Request("http://localhost:3000/api/mcp-admin", { method: "POST", headers, body: endless, duplex: "half" } as RequestInit)
+    const { response, text, tasks } = await call(request)
+    expect(response.status).toBe(413)
+    expect(JSON.parse(text)).toEqual({ jsonrpc: "2.0", error: { code: -32000, message: "Payload Too Large: Request body must not exceed 4194304 bytes" }, id: null })
+    expect(sent).toBeLessThanOrEqual(4 * 1024 * 1024 + 262_144)
     expect(tasks).toEqual([])
     expect(createPlatformDb).not.toHaveBeenCalled()
   })
@@ -149,6 +173,17 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
       expect(tasks).toEqual([])
       expect(await journalOf("ada")).toEqual([])
       expect(warn).toHaveBeenCalledWith("[platform] mcp-admin: caller outside the platform team refused")
+    })
+
+    it("should refuse a host tool with the same 401, without running it", async () => {
+      vi.spyOn(console, "warn").mockImplementation(() => {})
+      const run = vi.fn(() => "served")
+      const tool = defineAdminHostTool({ name: "admin_business", description: "Sets the quoted Business price.", inputSchema: z.object({}), run })
+      const body = { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "admin_business", arguments: {} } }
+      const { response, tasks } = await call(post({ bearer: await tokenOf("ada"), body }), undefined, [tool])
+      expect(response.status).toBe(401)
+      expect(run).not.toHaveBeenCalled()
+      expect(tasks).toEqual([])
     })
   })
 
