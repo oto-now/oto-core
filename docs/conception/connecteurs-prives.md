@@ -196,9 +196,10 @@ clé, que ces lignes ne retrouveraient jamais, et une clé absente de `platform.
   ressemble à un secret, par son nom ou par sa forme quel que soit son nom (clé à préfixe connu, JWT, jeton aléatoire de
   32 caractères et plus, `literals.ts`), tableaux du corps et segments de chemin des adresses fixes compris ; les champs
   du coffre sont nommés, jamais remplis. Une détection par la forme n'est pas exhaustive (un jeton court ou en forme
-  d'UUID passe, de même qu'environ un jeton aléatoire base62 de 32 caractères sur 85, écarté par sa part de mots ou une
-  classe de caractères manquante, ce que le test des seuils mesure ; le chemin relatif d'une fonction, `call.path`, et
-  le nom d'hôte d'une adresse fixe ne sont pas jugés par leur forme) : un secret passé malgré tout se purge (§ Purge).
+  d'UUID passe, de même qu'environ un jeton aléatoire base62 de 32 caractères sur 110, écarté par sa part de mots ou une
+  classe de caractères manquante : 18 sur 2 000 dans le test des seuils, à graine fixe ; le chemin relatif d'une
+  fonction, `call.path`, et le nom d'hôte d'une adresse fixe ne sont pas jugés par leur forme) : un secret passé malgré
+  tout se purge (§ Purge).
 - Une adresse se juge à l'écriture par sa résolution, sur toutes les adresses rendues. Ce contrôle ne remplace pas la
   garde de chaque requête : une résolution qui change ensuite est refusée à l'appel, par le transport gardé.
 - Aucune écriture sous la session d'une personne, membre de l'équipe plateforme comprise : le rôle du serveur seul, et la

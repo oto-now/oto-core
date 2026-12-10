@@ -138,6 +138,24 @@ describe("read of a page holding unknown blocks (M67)", () => {
   it("should serve each unknown block at its place in a section", () => {
     expect(serve({ section: "Suite" })).toBe(["## Suite", line("carousel"), line("heading"), "Un devis ancien se requalifie.", "Il se relance."].join("\n\n"))
   })
+
+  it("should neither list nor count under the outline a file block this version does not know", () => {
+    const known: Seed = { type: "file", text: null, data: { file_id: blockUuid(0xf001), name: "Brief.pdf", size: 1200, mime: "application/pdf" } }
+    // Un bloc `file` d'une version plus récente, que le schéma refuse : sans taille.
+    const unknown: Seed = { type: "file", text: null, data: { file_id: blockUuid(0xf002), name: "Format futur.pdf", mime: "application/pdf" } }
+    const { body } = serveBody({
+      input: { path: PATH, outline: true },
+      context: { node, level: ACCESS_LEVELS.read },
+      prefix: "acme",
+      draftMode: false,
+      blocks: doc([heading("Pièces", 1), known, unknown]),
+      since: null,
+      draft: null,
+      reference: (block) => renderBlock(block),
+    })
+    expect(body.split("\n").slice(body.split("\n").indexOf("files (1):"))).toEqual(["files (1):", expect.stringContaining("Brief.pdf"), expect.stringContaining("Read the text of a file")])
+    expect(body).not.toContain("Format futur.pdf")
+  })
 })
 
 describe("write around a block this platform version does not know (M67)", () => {
