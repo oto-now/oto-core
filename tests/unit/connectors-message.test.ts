@@ -5,7 +5,8 @@
 // (chemin, query, en-têtes posés par les arguments, corps où le message est posé en base64url), les fichiers consommés ;
 // les quatre refus d'un appel, rien d'envoyé ni de consommé ; les entrées que le schéma refuse ; les six fonctions que la
 // règle 31 refuse, avec leur code. Puis ce que les cas ne disent pas : une clé de requête inconnue refuse la fonction,
-// une frontière qui paraît dans le contenu se tire de nouveau, le contenu ne part jamais au log.
+// aucun connecteur de la bibliothèque épinglée n'est refusé, une frontière qui paraît dans le contenu se tire de
+// nouveau, le contenu ne part jamais au log.
 import {
   connector,
   messageCallRefusals,
@@ -15,6 +16,7 @@ import {
   messageRejectedInputs,
   messageStore,
 } from "@otomata_tech/connectors/message-cases"
+import * as connectorsLibrary from "@otomata_tech/connectors"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { checkArguments } from "../../packages/plateforme/server/catalog/arguments"
 import type { FunctionContext } from "../../packages/plateforme/server/catalog/define"
@@ -31,7 +33,7 @@ import { readingRatio } from "../helpers/temps-lineaire"
 
 const state = vi.hoisted(() => ({ boundaries: [] as string[], drawn: 0, consumed: [] as string[] }))
 
-vi.mock("../../packages/plateforme/server/connectors/message-boundary", () => ({
+vi.mock("../../packages/plateforme/server/connectors/boundary", () => ({
   drawBoundary: () => {
     state.drawn += 1
     const next = state.boundaries.shift()
@@ -213,6 +215,19 @@ describe("the shared refused built messages (registerConnectors)", () => {
     expect(refusedWith({ ...connector, functions: [unknown] })).toBe(
       "message_cases.create_draft: unknown request key inlineFiles: this package does not execute it, so the function is refused, not sent without it.",
     )
+  })
+
+  it("should declare every connector of the pinned library but the one frozen here, and none for a request key", () => {
+    // Chaque module généré exporte son connecteur sous `connector`, au format de `ConnectorDefinition` (« Structural
+    // data only ») : le paquet le valide à la déclaration. La liste des refusés est figée : une clé de `request` que la
+    // bibliothèque écrit et que le paquet n'exécute pas (`multipart` avant le corps `multipart/related`) refuserait toute
+    // la déclaration d'un hôte. Seul refusé : salesforce, pour un réglage d'un `oauth2_user`, pas pour une clé.
+    const library = Object.values(connectorsLibrary).flatMap((module: unknown) =>
+      typeof module === "object" && module !== null && "connector" in module ? [module.connector as ConnectorDefinition] : [],
+    )
+    expect(library.length).toBeGreaterThan(1)
+    const refused = library.map((definition) => [definition.name, refusedWith(definition)]).filter(([, verdict]) => verdict !== "declared")
+    expect(refused).toEqual([["salesforce", "salesforce: auth oauth2_user takes no settings in this version of the package."]])
   })
 
   it("should refuse a message field the package does not compose, a message argument placed elsewhere and a message without a field", () => {

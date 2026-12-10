@@ -10,7 +10,7 @@ import { DOTTED_PATH } from "./probe-declaration"
 
 const COST_KEYS = ["per", "quantity", "items", "times", "weights", "unit", "settle"]
 const ASYNC_KEYS = ["collect", "jobId", "withinMs", "noDeadline"]
-const REQUEST_KEYS = ["method", "path", "pathParams", "query", "body", "bodyList", "headers", "files", "message", "constants", "encode"]
+const REQUEST_KEYS = ["method", "path", "pathParams", "query", "body", "bodyList", "headers", "files", "multipart", "message", "constants", "encode"]
 const FUNCTION_KEYS = ["name", "connector", "class", "act", "scopes", "description", "schema", "examples", "refusals", "checks", "expect", "request", "pagination", "output", "timeoutMs", "async", "background", "cost", "confirm"]
 /** Le délai de relève : des secondes entières dans la description (`within_s`), d'une seconde à un jour. */
 const COLLECT_MIN_MS = 1_000

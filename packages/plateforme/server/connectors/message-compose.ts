@@ -161,7 +161,7 @@ function rendered(part: Part, boundaries: ReadonlyMap<Part, string>): { headers:
 }
 
 /**
- * Le message composé, chaque ligne finie par CRLF. `draw` tire une frontière (`message-boundary.ts`), la plus extérieure
+ * Le message composé, chaque ligne finie par CRLF. `draw` tire une frontière (`boundary.ts`), la plus extérieure
  * d'abord, tirée de nouveau quand elle paraît dans le contenu ou dans une autre, ou l'inverse.
  */
 export function composeMessage(values: MessageValues, files: readonly MessageFile[], draw: () => string): string {
