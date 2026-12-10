@@ -15,11 +15,31 @@ Deux jeux coexistent :
 
 ## Direction
 
-Celle d'`oto-frontend` : les écrans se copient fidèles à 90 ou 95 % de l'original et ne changent
-que le routeur, la donnée et les icônes (`portage-ecrans.md`, ADR-008 § 1 et § 6). Le thème est
-celui de l'organisation ou de la personne, parmi les huit du contrat, jour et nuit. Aucune
-audience, densité ni ton n'est écrit au-delà : un écran nouveau prend ceux de l'écran porté le
-plus proche, et une direction qui s'en écarte se pose en question.
+Celle de la refonte de l'écran d'un contenu et de la coque (décision D10 de JB, 27/11/2026,
+maquette validée), qui remplace la fidélité à 90 ou 95 % d'`oto-frontend` :
+
+- **Léger** : l'écran ne parle que de son objet ; ce qui n'est pas lu tous les jours ne s'affiche
+  pas en permanence.
+- **À plat** : le contenu est posé sur le fond de la coque, sans carte, sans ombre ni bordure ;
+  un cadre ne reste que là où il porte un sens (le filet d'une grille qui défile en largeur, un
+  flottant au-dessus du texte).
+- **Un seul accent** : la couleur du thème ne porte, dans la zone de contenu, que les liens, la
+  pastille de ce qui attend la personne, l'anneau de focus et l'action pleine de l'écran
+  (« Partager ») ; compteurs, pastilles et lignes actives sont neutres.
+- **Titres en encre** : un titre se distingue par son corps et son poids, jamais par la couleur
+  du thème ; les petits intertitres de groupe (panneaux, menus, pied d'un contenu) sont en encre,
+  demi-gras, en casse de phrase (`.oto-group-title`, décidé par JB le 03/12/2026) ; seules les
+  sections du rail restent grises (`portage-ecrans.md § 8`).
+- **Gestes à la demande** : les gestes rares vont dans un menu « ⋯ », les panneaux (commentaires,
+  liens, historique, partage) s'ouvrent au clic ; les gestes d'un bloc paraissent au survol et au
+  focus, et restent montrés sans survol.
+- **Coque en îlots** : le rail reste détaché des bords, arrondi, le fond visible autour ; la page,
+  elle, est à plat.
+
+Le thème est celui de l'organisation ou de la personne, parmi les huit du contrat, jour et nuit.
+Les écrans portés d'`oto-frontend` gardent leur routeur, leur donnée et leurs icônes
+(`portage-ecrans.md`, ADR-008 § 1 et § 6) ; un écart à leur dessin qui suit cette direction ne se
+pose plus en question, un écart qui s'en éloigne, si.
 
 ## Patterns de page
 
@@ -55,7 +75,10 @@ Aucune page `/design-system` n'existe dans ce dépôt : le design system de réf
 ## Typographie
 
 Section « Typographie » de `packages/plateforme/ui/styles/oto.css` (Inter et JetBrains Mono, rien
-sous 11 px) ; polices dans `packages/plateforme/ui/ds/tokens/`.
+sous 11 px) ; polices dans `packages/plateforme/ui/ds/tokens/`. Sous `.oto`, les tailles de Tailwind
+(`text-sm`…) y sont rapportées à cette échelle. Les rôles (titre d'écran, de carte, intertitre d'un îlot,
+corps, légende, étiquette) sont dans `packages/plateforme/ui/ds/tokens/typography.css` ; le lien de
+texte (`.oto-link`, derrière `LIEN`) dans `ui/ds/components/css/button.css`.
 
 ## Spacing
 
@@ -64,5 +87,6 @@ Section « Espacement » d'`oto.css` : grille de 4 px, demi-pas réservés au ch
 ## Shadows
 
 Section « Élévation » d'`oto.css` : trois distances (îlot, flottant, dialogue), ombres teintées à
-l'encre du thème. Rayons : section « Rayons » du même fichier. Un nouvel empilement (`z-index`) se
+l'encre du thème. Rayons : section « Rayons » du même fichier, à laquelle les arrondis de Tailwind
+(`rounded-sm` à `rounded-xl`) sont rapportés sous `.oto`. Un nouvel empilement (`z-index`) se
 documente dans cette section d'`oto.css`.

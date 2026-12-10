@@ -1,9 +1,9 @@
 # Portage des écrans d'oto-frontend dans `ui/`
 
 > Tag : `portage` — routé sur `packages/plateforme/ui/**`.
-> Décisions dans ADR-008 (copie fidèle, coque unique).
+> Décisions : copie fidèle, coque unique.
 
-Un écran d'`oto-frontend` se **copie puis s'adapte**, fidèle à 90 ou 95 % de l'original (ADR-008). Son design
+Un écran d'`oto-frontend` se **copie puis s'adapte**, fidèle à 90 ou 95 % de l'original. Son design
 system (CSS et composants) est porté tel quel dans `ui/`, et chaque écran se recopie sur lui. Ne
 changent que le routeur (§ 1), la donnée (l'API du paquet, § 4), les icônes (§ 3), ce que le § 5
 exclut et ce qu'exige `ui-patterns.md`, qui l'emporte (§ 8). Source en lecture seule : `src/components/` et `src/design-system/` du dépôt `oto-frontend`.
@@ -12,7 +12,7 @@ exclut et ce qu'exige `ui-patterns.md`, qui l'emporte (§ 8). Source en lecture 
 
 - L'application a **une seule coque** : le rail d'oto-frontend (`src/components/coque/rail-application.tsx`
   et ses voisins : entreprise en tête, Accueil, recherche, une section par espace avec le Contexte en
-  tête puis l'arbre, et le pied avec Connecteurs pour qui administre et le menu du compte : Contexte, Profil, Brancher mon Claude, ChatGPT ou Mistral, Corbeille, Déconnexion), porté dans `ui/` et monté une fois par le
+  tête puis l'arbre, et le pied avec Connecteurs pour chaque membre et le menu du compte : Mes instructions, Contexte, Profil, Brancher mon Claude, ChatGPT ou Mistral, Corbeille, Déconnexion), porté dans `ui/` et monté une fois par le
   layout de l'hôte. L'hôte ne pose **aucune navigation propre**, et aucun écran ne rend un second arbre
   dans son contenu.
 - **Tout ce que l'arbre porte est une page** : page, tableau, procédure et Contexte s'ouvrent à
@@ -24,7 +24,8 @@ exclut et ce qu'exige `ui-patterns.md`, qui l'emporte (§ 8). Source en lecture 
   `procedures` sous `src/app/` ; le navigateur d'arbre n'est importé que par le rail.
 - **Le contenu est un bloc conteneur** : `.oto-content` est `position: relative`, la racine `.oto` n'étant
   pas `<html>` ; sans lui, un élément absolu du contenu (un texte `sr-only`) allonge le document sous le
-  bureau. **Vérifiable :** `tests/e2e/connect.spec.ts` exige que la fenêtre ne défile pas.
+  bureau. **Vérifiable :** la capture pleine page `pnpm ui:shots /connect` à 1280 px n'est pas plus haute que la
+  fenêtre (800 px).
 - **Un élément ajouté à un écran se place dans le conteneur de mise en page de ses voisins** (la colonne
   de la vue, `TwoColumns`, `.oto-content-max`), jamais en frère de ce conteneur au niveau de l'écran : un
   enfant direct de `.oto-content` n'est centré que par la marge `auto` de `.oto-content > *`, que la marge
@@ -41,7 +42,7 @@ exclut et ce qu'exige `ui-patterns.md`, qui l'emporte (§ 8). Source en lecture 
   qu'aucune fonction ni aucun composant ne traverse, et une fonction qui construit l'adresse (`hrefDuNoeud`), plus l'état courant
   (`cheminActif`). Il n'importe aucun routeur : `next/navigation`, `next/link` et `@tanstack/*`
   sont refusés par ESLint dans `ui/` (test : `tests/unit/ui-boundary.test.ts`).
-- L'hôte monte l'écran dans **sa** route (`src/app/(dashboard)/<route>/page.tsx`, segment en anglais : ADR-020) et y
+- L'hôte monte l'écran dans **sa** route (`src/app/(dashboard)/<route>/page.tsx`, segment en anglais) et y
   lit ses paramètres ; l'état partageable reste dans l'URL de l'hôte (`state-management.md`).
 - **Vérifiable :** un `Link` d'oto-frontend devient `<Lien href={…}>` ; une valeur de
   `useParams`/`useSearch` devient une prop.
@@ -77,8 +78,8 @@ exclut et ce qu'exige `ui-patterns.md`, qui l'emporte (§ 8). Source en lecture 
   (`id`) ; un élément sans donnée, `useId`. Un compteur de module ne nomme que ce que le navigateur crée
   après l'hydratation (bloc neuf de l'éditeur). **Vérifiable :** dans `ui/`, un `let` de module
   n'alimente aucune valeur rendue au premier rendu ; le test du modèle d'un îlot lit deux fois les mêmes
-  données et compare leurs clés (`ui-editeur-modele.test.ts`), et la spec E2E de l'écran échoue sur une
-  erreur d'hydratation (`tests/e2e/page.spec.ts`).
+  données et compare leurs clés (`ui-editeur-modele.test.ts`), et les captures `pnpm ui:shots` de l'écran ne
+  montrent aucune erreur au badge de dev de Next.
 - **Un îlot qui écrit dans le `<head>` que rend l'hôte traite chaque élément visé, jamais le premier
   seul.** Quand un script a changé le `<link rel="icon">` servi, Next en ajoute un second, à l'icône
   statique, après l'hydratation : un seul lien repeint en laisse un autre à l'ancienne valeur, et chaque
@@ -104,7 +105,7 @@ exclut et ce qu'exige `ui-patterns.md`, qui l'emporte (§ 8). Source en lecture 
 - **Un `<Suspense>` n'entoure que ce qui attend sa promesse ; son repli ne recopie jamais un contenu déjà
   prêt.** Pendant le flux, le repli et le segment résolu (dans le `div hidden` de React) sont servis tous
   deux : un repli qui recopiait le document servait chaque bloc deux fois, ancres comprises, et une
-  recherche stricte de Playwright y trouvait deux éléments. Une lecture qui n'enrichit qu'un détail (le
+  recherche stricte par rôle y trouvait deux éléments. Une lecture qui n'enrichit qu'un détail (le
   titre d'un lien, `LienInterne` de `rendu-des-blocs.tsx`) se suspend au niveau de ce détail.
   **Vérifiable :** le test d'un écran à lecture différée le sert par `renderToReadableStream`, la promesse
   résolue après l'enveloppe, et compte une fois le texte prêt dans le HTML émis
@@ -137,6 +138,18 @@ exclut et ce qu'exige `ui-patterns.md`, qui l'emporte (§ 8). Source en lecture 
   (contour invisible la nuit). `mute` mesure plus de 3:1 sur l'îlot, jour et
   nuit. **Vérifiable :** aucune classe `border-<token>` dans un écran porté (`ui-tokens.test.ts`
   n'exempte aucun écran).
+- **Un bouton des écrans du paquet est le `Button` du design system (`oto-btn`), jamais une chaîne d'utilitaires
+  Tailwind** : une chaîne refaite à la main (`rounded-md px-3 py-2`) perd la pilule et les tailles du DS, et le bouton
+  détonne à côté de ses voisins. Sa taille (`size`) est celle des boutons qui l'entourent : `sm` dans une ligne de
+  tableau ou un panneau aux gestes `sm`, `md` par défaut ailleurs. **Vérifiable :** `ui-tokens.test.ts` (« should draw
+  no button by hand ») refuse, dans `ui/` hors de `ui/ds/`, toute chaîne qui porte un arrondi et les deux marges
+  internes, constante comprise ; exception nommée : la ligne de l'arbre (`arbre/navigateur-d-arbre.tsx`, un lien).
+- **Un lien de texte est `LIEN` (`.oto-link` du DS), `LienDeCellule` dans une cellule de `TableServeur` ; un intertitre
+  d'îlot porte le rôle `.oto-section-title`** : un `underline` ou un `text-sm font-semibold` posé à la main redonne à
+  chaque écran son dessin (soulignement collé, couleur, taille et graisse d'un intertitre). Sous `.oto`, les tailles
+  (`text-sm`) et les arrondis (`rounded-md`) de Tailwind sont rapportés aux échelles du DS (`oto.css`, section 5).
+  **Vérifiable :** `rg -n "\bunderline\b" packages/plateforme/ui --glob '!**/ui/ds/**' --glob '!**/classes.ts'` ne
+  trouve rien ; `rg -n "<h[2-6][^>]*\btext-(sm|base)\b" packages/plateforme/ui --glob '!**/ui/ds/**'` non plus.
 - **Une propriété que pose une classe `oto-*` ne se change pas par un utilitaire sur le même élément** : les feuilles
   du design system sont hors couche et battent `@layer utilities` (`overflow-x-auto` sur un `pre.oto-code`, que
   `overflow: hidden` rognait sans défilement) ; elle se change dans la feuille, sous un sélecteur de contexte.
@@ -203,12 +216,12 @@ exclut et ce qu'exige `ui-patterns.md`, qui l'emporte (§ 8). Source en lecture 
 
 - Ce qui relève d'Oto seul : agents, exécutions, runs, toolbox, conventions `_org` / `_project` /
   `_run_id`. Jusqu'au service connecteurs (V2) : le bloc Connecteurs de l'accueil (l'entrée Connecteurs du rail est
-  portée au pied, pour qui administre). Les menus « ⋯ » et « + » du rail, eux, se portent.
+  portée au pied, pour chaque membre). Les menus « ⋯ » et « + » du rail, eux, se portent.
 - Les commentaires d'historique d'oto-frontend (dates, numéros de ticket) : garder le pourquoi
   qui vaut encore, en une ligne. Une feuille portée garde chaque pourquoi de son original en une ligne ;
   aucun bloc de commentaire de plusieurs lignes d'oto-frontend n'y entre tel quel.
 - **Vérifiable :** chaque écran porté se compare côte à côte à son original : une capture
-  d'oto-frontend (prise sur son application, ou fournie par JB) et celle du portage,
+  d'oto-frontend (prise sur son application, ou fournie par le mainteneur) et celle du portage,
   prise au contrôle visuel. Chaque écart visible est listé dans la section « Écarts avec la référence
   UI » de la story, avec sa raison parmi celles de ce paragraphe et des §§ 1, 3, 4 et 8 ; un écart non
   listé est un défaut de revue.
@@ -244,33 +257,41 @@ exclut et ce qu'exige `ui-patterns.md`, qui l'emporte (§ 8). Source en lecture 
   une mesure faite au montage. Écart connu, à corriger : `TableCell` (`ui/ds/react/table.tsx`, effet de
   mise en page qui lit `getComputedStyle`, `scrollWidth` et `clientWidth` par cellule), M101.
 
-## 8. Écarts à ui-patterns.md, décidés par JB
+## 8. Écarts à ui-patterns.md, décidés par le mainteneur
 
 - **`ui-patterns.md` l'emporte sur cette convention**, sur les écrans du paquet comme sur les pages du
-  groupe `(dashboard)`. La fidélité à l'original (ADR-008 § 6) n'autorise pas seule un écart : une
+  groupe `(dashboard)`. La fidélité à l'original n'autorise pas seule un écart : une
   copie qui contredirait une règle de `ui-patterns.md` est une contradiction.
-- **Une contradiction ne se tranche pas** : l'agent qui la rencontre s'arrête et la pose à JB par
+- **Une contradiction ne se tranche pas** : l'agent qui la rencontre s'arrête et la pose à le mainteneur par
   `AskUserQuestion` (la règle de chaque convention, le cas précis, par option sa conséquence et son
   coût, la recommandation en premier) ; un sous-agent la remonte au pilote. La décision s'écrit
   ensuite ci-dessous, une ligne par écart : la règle de `ui-patterns.md` écartée (§), ce qui la
   remplace, la décision et sa source.
 - Écarts décidés :
   - `§ Design system verrouillé`, `§ Composition` (tokens de l'hôte, `text-muted-foreground`) : jeu
-    de tokens d'`oto-frontend` (`text-ink`, `text-mute`…, § 3), ADR-008 § 3
-    (`docs/conception/ecrans-et-coque.md`, validé avec JB le 23/09/2026).
-  - `§ Composition` (réutiliser `src/components/ui/`) : design system porté, `ui/ds/`, ADR-008 § 1
+    de tokens d'`oto-frontend` (`text-ink`, `text-mute`…, § 3)
+    (`docs/conception/ecrans-et-coque.md`, validé avec le mainteneur le 23/09/2026).
+  - `§ Composition` (réutiliser `src/components/ui/`) : design system porté, `ui/ds/`
     (même document).
   - `§ Composition` (`PageContainer`, `NAV_ITEMS`) : la coque unique, le rail et `TwoColumns` /
-    `.oto-content-max` (§ 0, § 7), ADR-008 § 7 (même document).
+    `.oto-content-max` (§ 0, § 7) (même document).
   - `§ Fiches et gestes sur l'objet` (choix à 2 ou 3 options exclusives : contrôle segmenté, option
     active sans `primary`, aide d'une ligne) : le choix de la façon de se connecter dans la fiche d'ajout
     d'un connecteur se fait en cartes radio (`RadioGroup variant="cards"`, `ajout-d-un-connecteur.tsx`),
     sans texte d'aide sous les options, l'option cochée marquée par le style de la variante (bordure
     `primary`), parce que ses options sont des phrases (« Avec une clé, pour l'organisation ») qui ne
     tiennent pas dans des segments à 375 px, que la phrase dit déjà ce qu'on choisit et que la variante
-    du design system reste telle quelle ; décidé par JB, sur le brief de design de la fiche à plusieurs
+    du design system reste telle quelle ; décidé par le mainteneur, sur le brief de design de la fiche à plusieurs
     façons.
+  - `§ Composition` (titre de section jamais en muted) : les sections du rail (`.oto-rail-group`) restent
+    petites et grises (`--rail-mute`), en casse de phrase, sans capitales ni chasse ni mono, parce
+    qu'elles nomment l'espace sans concurrencer l'arbre sur le panneau d'encre et que la petite capitale
+    grise est une signature interdite (`§ Signatures IA`) ; décidé par le mainteneur le 27/11/2026 (brief de la refonte, `docs/conception/ecrans-et-coque.md`). Les autres petits intertitres de groupe
+    (groupes des menus, celui du compte compris, groupes d'un panneau comme « Accès par défaut » et
+    « Partager avec », colonnes du pied d'un contenu) ne sont plus un écart : en encre et demi-gras, à la
+    taille des sections du rail (`--fs-sm`), un seul style (`.oto-group-title`,
+    `ui/ds/tokens/typography.css`, dont `.oto-menu-group-label` est l'alias) ; décidé par le mainteneur le 03/12/2026.
 - **Vérifiable :** en revue, tout écart à une règle de `ui-patterns.md` dans `packages/plateforme/ui/**`
   ou `src/app/(dashboard)/**` cite sa ligne ci-dessus ; un écart sans ligne est un finding sourcé
-  `portage-ecrans.md § 8. Écarts à ui-patterns.md, décidés par JB`, et une ligne ajoutée sans
-  décision de JB citée aussi.
+  `portage-ecrans.md § 8. Écarts à ui-patterns.md, décidés par le mainteneur`, et une ligne ajoutée sans
+  décision du mainteneur citée aussi.

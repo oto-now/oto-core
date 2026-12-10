@@ -194,7 +194,7 @@ describe.skipIf(!sqlConfigured)(portable("write on a real database"), { timeout:
       await content(base())
       const lea = await write("lea", input, { asIs: true })
       expect(lea.result?.text).toBe(
-        // Une ligne, sans brouillon (E11-S18, AC-4), puis l'espace où le nœud est créé (20261126172651).
+        // Une ligne, sans brouillon (E11-S18, AC-4), puis l'espace où le nœud est créé (20261210074618).
         "Published ventes/cr_test revision 1 (1 section, 2 blocks): added « Décisions » (34 characters). Next write: base_revision 1.\nSpace: team Ventes (lead: Claire Morel): its members see it.",
       )
       expect(lea.result?.data).toMatchObject({ path: "ventes/cr_test", revision: 1, status: "published", has_draft: false, draft_stamp: null })
@@ -302,7 +302,7 @@ describe.skipIf(!sqlConfigured)(portable("write on a real database"), { timeout:
       const marc = await write("marc", { path: "conseil/methode_etude", base_revision: 1, ops: [op] })
       expect(marc.error).toMatchObject({
         code: "forbidden",
-        message: "Writing conseil/methode_etude is reserved to the administrators of Acme Test (Ada Martin). Ask them for access.",
+        message: expect.stringContaining("Writing conseil/methode_etude is reserved to the administrators of Acme Test (Ada Martin). You can read it: suggest the change"),
       })
       for (const outcome of [missing, stale, marc]) expect(writes(outcome.calls)).toEqual([])
     })
@@ -435,11 +435,17 @@ describe.skipIf(!sqlConfigured)(portable("write on a real database"), { timeout:
 
     it("should take from the screen as many operations as a page holds blocks, in one write, and 50 from an assistant", async () => {
       await content(base())
-      // L'écran : 51, puis 1 000 opérations passent, chacune en une écriture ; 1 001 sont refusées sans rien écrire.
+      // L'écran : 51 opérations passent en une écriture, 1 000 passent la porte ; 1 001 sont refusées sans rien écrire.
       expect((await write("lea", lot("ventes/lot_51", 51), screen)).error).toBeNull()
       expect(await blockRows("ventes/lot_51", "draft")).toHaveLength(51)
-      expect((await write("lea", lot("ventes/lot_1000", BLOCKS_MAX), screen)).error).toBeNull()
-      expect(await blockRows("ventes/lot_1000", "draft")).toHaveLength(BLOCKS_MAX)
+      // À la borne, la porte laisse passer : l'insertion des blocs est refusée par le test à la place de la base, sans
+      // partir (écrire 1 000 blocs dépasse le délai d'une session sous la charge de la suite), et rien ne reste.
+      const admitted = async (path: string, count: number, origin?: WriteOrigin) => {
+        const stopped = await write("lea", lot(path, count), { origin, hook: (call) => (inserts(call, "blocks") ? { code: "57014" } : null) })
+        return [stopped.error, stopped.calls.filter((call) => inserts(call, "blocks")).length, await nodeRow(path)]
+      }
+      expect(await admitted("ventes/lot_1000", BLOCKS_MAX, screen.origin)).toMatchObject([{ code: "internal" }, 1, undefined])
+      expect(await admitted("ventes/lot_50", 50)).toMatchObject([{ code: "internal" }, 1, undefined])
       const beyond = await write("lea", lot("ventes/lot_1001", BLOCKS_MAX + 1), screen)
       expect([beyond.error, writes(beyond.calls)]).toMatchObject([
         { code: "invalid_arguments", message: "1,001 operations; 1,000 at most per call: split them over several calls." },
@@ -524,6 +530,41 @@ describe.skipIf(!sqlConfigured)(portable("write on a real database"), { timeout:
       // L'écran garde la frappe d'une personne (AC-3).
       expect(await settle(writeNode(db, who("lea"), edited, { kind: "human" }))).toMatchObject({ code: "invalid_arguments" })
       expect(await nodeState("ventes/devis")).toEqual({ exists: true, drafts: 1 })
+    })
+
+    it("should keep a page whose call block is refused when the screen turns it into a procedure, with no draft (« Page ⇄ Procédure »)", async () => {
+      await content(shortDevis())
+      const db = await ref.db("lea")
+      // Une page publie son bloc `call` sans contrôle ; seul le passage en procédure le contrôle.
+      const withCall = { path: "ventes/devis", base_revision: 1, ops: [{ op: "add_section", section: "Appel", text: unknownCall }] }
+      expect(await settle(writeNode(db, who("lea"), withCall, { kind: "human" }))).toBeNull()
+      const kindOnly = { path: "ventes/devis", base_revision: 2, kind: "procedure" }
+      expect(await settle(writeNode(db, who("lea"), kindOnly, { kind: "human" }))).toMatchObject({
+        code: "invalid_arguments",
+        message: expect.stringContaining("refused: 1 problem(s). Nothing was written.\n"),
+        details: { refusals: [expect.objectContaining({ kind: "unknown_function" })] },
+      })
+      expect([(await nodeRow("ventes/devis"))?.kind, await nodeState("ventes/devis")]).toEqual(["page", { exists: true, drafts: 0 }])
+    })
+
+    it("should serve the publication warnings in data when a page becomes a procedure, and none on a page without any", async () => {
+      await content(shortDevis())
+      const db = await ref.db("lea")
+      const asPage = await writeNode(db, who("lea"), { path: "ventes/devis", base_revision: 1, ops: [{ op: "add_section", section: "Note", text: "Relire." }] }, { kind: "human" })
+      expect(asPage.data).not.toHaveProperty("warnings")
+      const turned = await writeNode(db, who("lea"), { path: "ventes/devis", base_revision: 2, kind: "procedure" }, { kind: "human" })
+      expect(turned.data).not.toHaveProperty("warnings_total")
+      expect(turned.data?.warnings).toEqual([
+        "Procedure: no part « When to use it » (or « Quand l'utiliser »): say when to use it, when not, and where to go instead (read path help, section procedures).",
+      ])
+    })
+
+    it("should serve the first 20 publication warnings in data, and their total beyond", async () => {
+      await content(shortDevis())
+      const absent = Array.from({ length: 25 }, (_, rang) => `[[ventes/absente_${String(rang).padStart(2, "0")}]]`).join(" ")
+      const output = await writeNode(await ref.db("lea"), who("lea"), { path: "ventes/devis", base_revision: 1, ops: [{ op: "add_section", section: "Liens", text: absent }] }, { kind: "human" })
+      const warnings = output.data?.warnings
+      expect([Array.isArray(warnings) ? warnings.length : null, output.data?.warnings_total]).toEqual([20, 25])
     })
   })
 

@@ -1,10 +1,13 @@
 // « Dupliquer » (E05-S10, AC-b10 ; HN-E05S10e-6) : un nœud et son sous-arbre copiés sous le même parent,
-// juste après l'original, sous « <titre> (copie) » et un chemin neuf tiré de ce titre ; blocs publiés et
-// lignes d'un tableau compris ; aucune règle d'accès, et chaque copie garde l'espace de sa source (son propriétaire,
-// écrit sur elle, migration 20261126172651), sauf la copie du contenu d'une autre personne, qui appartient à qui la
-// copie : une page d'une autre personne se copie dans le Privé de qui la copie (`private/<handle>`, rangée par son
-// chemin comme une création), pas à côté de l'original (décidé par Alexis le 26/11) ; sans cela, la copie restait au
-// Privé de l'autre, sans règle, invisible de qui l'avait faite. Les descendants que la personne ne lit pas restent (et ce qui est sous eux). Décidé par le
+// juste après l'original (sauf le contenu d'une autre personne, ci-dessous), sous « <titre> (copie) » et un chemin neuf tiré de ce titre ; blocs publiés et
+// lignes d'un tableau compris ; aucune règle qui ouvre, mais les règles « Aucun accès » de chaque page copiée, que
+// `duplicate_subtree` reprend, plus une règle au nom de qui copie là où elles lui cacheraient la copie (la copie garde
+// les masquages, JB, 27/11). Chaque copie garde l'espace de sa source (son propriétaire, écrit sur elle, migration
+// 20261210074618), sauf la copie du contenu d'une autre personne, qui appartient à qui la copie : une page d'une autre
+// personne se copie dans le Privé de qui la copie (`private/<handle>`, rangée par son chemin comme une création), pas
+// sous le parent ni juste après l'original (décidé par Alexis le 26/11) ; sans cela, la copie restait au Privé de
+// l'autre, sans règle, invisible de qui l'avait faite. Les descendants que la personne ne lit pas restent (et ce qui
+// est sous eux). Décidé par le
 // service seul (ADR-012 § 3) : lire le nœud et chaque descendant copié, écrire sous son parent ; puis
 // `duplicate_subtree`, une transaction, qui ne calcule aucun niveau et borne sous le verrou de l'arbre
 // l'organisation et la forme de la copie (HN-E05S10e-18). Sans lui, un contenu ne se copie pas.
@@ -85,9 +88,9 @@ async function copyPlace(db: PlatformDb, identity: Identity, node: NodeRow & { p
 /**
  * Duplique un nœud et son sous-arbre (AC-b10) : le nœud lu par `findNode` (lecture) ; ce que l'arbre garde
  * en place refusé ; l'écriture exigée sous son parent ; puis, dans une transaction, sa position juste après
- * l'original et `duplicate_subtree`. Rend le chemin de la copie et le nombre de nœuds copiés.
+ * l'original (dans le Privé de qui copie, rangée par son chemin) et `duplicate_subtree`. Rend l'identifiant et le chemin de la copie et le nombre de nœuds copiés.
  */
-export async function duplicateNode(db: PlatformDb, identity: Identity, input: unknown): Promise<Mutation<{ path: string; from: string; count: number }>> {
+export async function duplicateNode(db: PlatformDb, identity: Identity, input: unknown): Promise<Mutation<{ id: string; path: string; from: string; count: number }>> {
   const parsed = nodePathBodySchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
   const found = await findNode(db, identity, parsed.data.path)
@@ -105,22 +108,26 @@ export async function duplicateNode(db: PlatformDb, identity: Identity, input: u
   const path = await freePath(db, identity, { parent: parentAt, segment: titleSegment(title) })
   // Lu chez l'hôte avant la transaction (E12-S02) : la copie ne sait qu'après l'insertion si elle porte des fichiers.
   const quota = await orgStorageQuota(identity.org)
-  const { count, files } = await inTransaction(db, "duplicate: copy", async (sql) => {
+  const { id, count, files } = await inTransaction(db, "duplicate: copy", async (sql) => {
     // Dans le Privé de qui copie, la copie se range par son chemin, comme une création.
     const position = foreign ? null : await positionAfter(sql, identity.org.id, { parentId, afterId: node.id, movingId: null })
-    const copies = await sql<{ copy_path: string; copied_files: Record<string, string> }[]>`
-      select copy_path, copied_files from platform.duplicate_subtree(p_source => ${node.id}, p_nodes => ${descendants}::uuid[],
+    const copies = await sql<{ source_id: string; copy_id: string; copy_path: string; copied_files: Record<string, string> }[]>`
+      select source_id, copy_id, copy_path, copied_files from platform.duplicate_subtree(p_source => ${node.id}, p_nodes => ${descendants}::uuid[],
                                                        p_segment => ${lastSegment(path)}, p_title => ${title}, p_position => ${position})`
     const pairs = copies.flatMap((copy) => Object.entries(copy.copied_files))
     // E10-S02 (AC-e3) : les fichiers copiés comptent au quota de l'organisation, relu sous son verrou après l'insertion.
     if (pairs.length > 0) await requireQuota(sql, identity, { adding: 0, what: `A copy of ${node.path}`, quota })
-    return { count: copies.length, files: pairs }
+    // L'identifiant de la copie du nœud lui-même, que la fonction rend avec celui de sa source.
+    const copy = copies.find((row) => row.source_id === node.id)
+    if (!copy) throw new PlatformError("internal", `The copy of ${node.path} was not returned.`)
+    return { id: copy.copy_id, count: copies.length, files: pairs }
   }).catch((error: unknown) => {
     // Le chemin pris entre la lecture et la copie (la fonction revérifie sous le verrou de l'arbre).
     throw error instanceof PlatformError && error.code === "conflict" ? notAvailable(path) : error
   })
   // E10-S02 (AC-e3) : les objets des fichiers copiés, après le commit ; une copie en échec laisse sa ligne `pending`.
   await copyFileObjects(db, identity, files)
-  // La copie garde l'espace de sa source : l'équipe du journal est celle de la source, qui est la sienne.
-  return { data: { path, from: node.path, count }, target: path, teamId: teamOf(await ownerOf(db, node.id)) }
+  // La copie garde l'espace de sa source : l'équipe du journal est celle de la source (aucune pour la copie du
+  // contenu d'une autre personne, qui va au Privé de qui copie).
+  return { data: { id, path, from: node.path, count }, target: path, teamId: teamOf(await ownerOf(db, node.id)) }
 }

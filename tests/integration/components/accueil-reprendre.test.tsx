@@ -13,11 +13,13 @@ import { Reprendre } from "../../../packages/plateforme/ui/accueil/reprendre"
 const MAINTENANT = new Date("2026-09-26T10:00:00Z")
 
 const contenu = (rang: number, surcharge: Partial<HomeContent> = {}): HomeContent => ({
+  id: `id:${rang}`,
   path: `ventes/page_${rang}`,
   title: `Page ${rang}`,
   kind: "page",
   space: { kind: "team", name: "Ventes" },
   at: "2026-09-26T08:00:00Z",
+  updatedByName: "Claire Morel",
   ...surcharge,
 })
 

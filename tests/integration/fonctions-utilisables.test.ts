@@ -104,7 +104,7 @@ describe.skipIf(!sqlConfigured)(suite, { timeout: 120_000 }, () => {
     const catalog = { functions: assistantFunctions(), activeConnectors: new Set(CONNECTORS) }
     const { prefix } = o.org
     const contacts = await find(marc.db, marc.identity, { query: "liste de contacts", type: "function" }, catalog)
-    expect(contacts.data).toMatchObject({ functions: [{ name: "brevo.list_contacts_of_list" }, { name: "brevo.list_contacts" }, {}, {}, {}] })
+    expect(contacts.data).toMatchObject({ functions: [{ name: "brevo.list_contacts" }, { name: "brevo.list_lists" }, {}, {}, {}] })
     expect(contacts.text).not.toContain("to connect")
 
     const calls = (await find(marc.db, marc.identity, { query: "liste les appels Aircall", type: "function" }, catalog)).text.split("\n")
@@ -116,9 +116,9 @@ describe.skipIf(!sqlConfigured)(suite, { timeout: 120_000 }, () => {
     const none = Promise.resolve(new Set<string>())
     const hints = await routingHints(marc.db, marc.identity, "liste de contacts", { served: false, used: none })
     expect(hints.functions.map(({ name, missing }) => [name, missing ?? null])).toEqual([
-      ["brevo.list_contacts_of_list", null],
       ["brevo.list_contacts", null],
-      ["brevo_act.remove_from_list", null],
+      ["brevo.list_lists", null],
+      ["brevo.list_contacts_of_list", null],
     ])
   })
 

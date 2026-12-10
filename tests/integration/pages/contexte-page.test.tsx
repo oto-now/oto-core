@@ -6,7 +6,7 @@
 import type { ReactNode } from "react"
 import { act, cleanup, render, screen, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { loadNode, PlatformError, previewContext, type PlatformDb } from "@otomata_tech/oto_platform/server"
+import { loadNode, PlatformError, previewContext, type NodeTarget, type PlatformDb } from "@otomata_tech/oto_platform/server"
 import { EcranDuContexteChargement } from "@otomata_tech/oto_platform/ui"
 import ContextePage, { metadata } from "@/app/(dashboard)/context/page"
 import { getPlatformIdentitySafely, type PlatformSession } from "@/lib/plateforme/session"
@@ -58,6 +58,8 @@ const APERCU = {
 /** L'adresse de la page sans paramètre, puis avec une demande à tester. */
 const SANS_DEMANDE = { searchParams: Promise.resolve({}) }
 const avec = (q: string | string[]) => ({ searchParams: Promise.resolve({ q }) })
+// Le chemin que la page passe à `loadNode` (elle ne lit jamais par identifiant).
+const cheminDe = (cible: NodeTarget): string => ("path" in cible ? cible.path : cible.id)
 
 /** Rend sous un `act` attendu : l'écran, suspendu sur ses lectures, se rend dans le même tour. */
 async function montrer(page: ReactNode) {
@@ -73,10 +75,10 @@ beforeEach(() => {
   vi.mocked(getPlatformIdentitySafely).mockResolvedValue({ data: { identity: IDENTITE, session: SESSION } })
   vi.mocked(previewContext).mockResolvedValue(APERCU)
   // Le service décide des niveaux : Tout le monde en lecture, Ventes en gestion.
-  vi.mocked(loadNode).mockImplementation(async (_db, _identite, { path }) =>
-    path === "contexte"
-      ? vueDuNoeud({ id: "n-contexte", path, kind: "context", level: 1 })
-      : vueDuNoeud({ id: "n-ventes", path, kind: "context", level: 3, blocks: [bloc("b2000000-0000-4000-8000-000000000002", "paragraph", "Tutoie.")] }),
+  vi.mocked(loadNode).mockImplementation(async (_db, _identite, cible) =>
+    cheminDe(cible) === "contexte"
+      ? vueDuNoeud({ id: "n-contexte", path: cheminDe(cible), kind: "context", level: 1 })
+      : vueDuNoeud({ id: "n-ventes", path: cheminDe(cible), kind: "context", level: 3, blocks: [bloc("b2000000-0000-4000-8000-000000000002", "paragraph", "Tutoie.")] }),
   )
 })
 
@@ -126,8 +128,9 @@ describe("/context page tests a request", () => {
     ...APERCU,
     served: { path: "ventes/relance_devis", revision: 3, score: 0.82 },
     candidates: [
-      { path: "ventes/relance_devis", title: "Relancer les devis en attente", kind: "procedure", score: 0.82 },
-      { path: "ventes/relance_prospects", title: "Relancer les prospects", kind: "procedure", score: 0.5 },
+      // Contexte plus court (AC7) : les mots en commun en données de l'aperçu, que l'écran montre à l'auteur.
+      { path: "ventes/relance_devis", title: "Relancer les devis en attente", kind: "procedure", score: 0.82, words: ["relance", "devis", "attente"] },
+      { path: "ventes/relance_prospects", title: "Relancer les prospects", kind: "procedure", score: 0.5, words: [] },
     ],
   }
 
@@ -148,16 +151,16 @@ describe("/context page tests a request", () => {
     expect(screen.getByText(/^Ce que votre assistant recevrait pour : « relance les devis en attente »/)).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Revenir au contexte sans demande" })).toHaveAttribute("href", "/context")
     const routage = partie("Procédures pour cette demande")
-    expect(routage.getByText(/^Procédure retenue : /).textContent).toBe("Procédure retenue : Relancer les devis en attente — score 0,82")
+    expect(routage.getByText(/^Procédure retenue : /).textContent).toBe("Procédure retenue : Relancer les devis en attente (score 0,82 ; mots en commun : relance, devis, attente)")
     expect(routage.getByRole("link", { name: "Relancer les devis en attente" })).toHaveAttribute("href", "/n/ventes/relance_devis")
-    expect(within(routage.getByRole("list", { name: "Procédures proches" })).getAllByRole("listitem").map((ligne) => ligne.textContent)).toEqual(["Relancer les prospects — score 0,50"])
+    expect(within(routage.getByRole("list", { name: "Procédures proches" })).getAllByRole("listitem").map((ligne) => ligne.textContent)).toEqual(["Relancer les prospects (score 0,50 ; aucun mot en commun)"])
     const exact = screen.getByRole("group", { name: "Texte exact envoyé à l'assistant" })
     expect(exact).toHaveAttribute("open")
     expect(exact.querySelector("summary")?.textContent).toMatch(new RegExp(`${TEXTE.length} caractères sur 20\\s000$`))
     expect(exact.querySelector("pre")?.textContent).toBe(TEXTE)
     // Le titre entier dans le résumé ; sa fin se masque sur un écran étroit, le nom accessible reste entier.
     expect(exact.querySelector("summary strong")?.textContent).toBe("Texte exact envoyé à l'assistant")
-    // L'explication se replie pendant un test : le résultat vient d'abord.
+    // L'explication reste repliée, avec ou sans demande.
     expect(screen.getByRole("group", { name: "À quoi sert cette page" })).not.toHaveAttribute("open")
   })
 
@@ -196,7 +199,7 @@ describe("/context page reads (AC-e2, AC-f7)", () => {
     await montrer(await ContextePage(SANS_DEMANDE))
 
     expect(previewContext).toHaveBeenCalledWith(SESSION.db, IDENTITE, {})
-    expect(vi.mocked(loadNode).mock.calls.map(([db, identite, lu]) => [db, identite, lu.path])).toEqual([
+    expect(vi.mocked(loadNode).mock.calls.map(([db, identite, lu]) => [db, identite, cheminDe(lu)])).toEqual([
       [SESSION.db, IDENTITE, "contexte"],
       [SESSION.db, IDENTITE, "ventes/contexte"],
     ])
@@ -222,7 +225,8 @@ describe("/context page reads (AC-e2, AC-f7)", () => {
         { name: "support/contexte", chars: support.length, status: "full", path: null, head: support.length },
       ],
     })
-    vi.mocked(loadNode).mockImplementation(async (_db, _identite, { path }) => {
+    vi.mocked(loadNode).mockImplementation(async (_db, _identite, cible) => {
+      const path = cheminDe(cible)
       if (path === "conseil/contexte") throw new PlatformError("not_found", "Not found.")
       if (path === "support/contexte") throw new PlatformError("internal", "Internal error.")
       return vueDuNoeud({ id: `n-${path}`, path, kind: "context", level: 1 })
@@ -230,7 +234,7 @@ describe("/context page reads (AC-e2, AC-f7)", () => {
 
     await montrer(await ContextePage(SANS_DEMANDE))
 
-    expect(vi.mocked(loadNode).mock.calls.map(([, , lu]) => lu.path)).toEqual(["contexte", "ventes/contexte", "conseil/contexte", "support/contexte"])
+    expect(vi.mocked(loadNode).mock.calls.map(([, , lu]) => cheminDe(lu))).toEqual(["contexte", "ventes/contexte", "conseil/contexte", "support/contexte"])
     expect(partie("Contexte : équipe conseil").queryByRole("alert")).toBeNull()
     expect(partie("Contexte : équipe support").getByRole("alert")).toHaveTextContent(ECHEC)
   })

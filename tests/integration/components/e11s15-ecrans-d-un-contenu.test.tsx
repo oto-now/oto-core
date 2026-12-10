@@ -82,25 +82,25 @@ describe("the « Contexte » view, index lists (E11-S15, AC-a1)", () => {
   })
 })
 
-describe("the encarts of a page (E11-S15, AC-a2)", () => {
-  const LONG = "Un titre de sous-page assez long pour ne jamais tenir sur la ligne d'un encart de la colonne de droite"
+describe("the foot of a page (E11-S15, AC-a2 ; refonte #217)", () => {
+  const LONG = "Un titre de sous-page assez long pour ne jamais tenir sur la ligne d'une colonne du pied"
 
   it("should show a line by its full name, cut on screen only, with no summary, a procedure included", () => {
-    const enfant = { path: "ventes/modele_relance/long", title: LONG, summary: "Un résumé qui ne se montre plus.", kind: "procedure" as const, status: "published" as const }
+    const enfant = { id: "id:long", path: "ventes/modele_relance/long", title: LONG, summary: "Un résumé qui ne se montre plus.", kind: "procedure" as const, status: "published" as const }
     rendreLeNoeud(vueDuNoeud({ children: [enfant], childrenTotal: 1 }))
     const lien = within(screen.getByRole("list", { name: "Sous-pages" })).getByRole("link", { name: /^Un titre de sous-page/ })
     // Le nom entier reste le texte du lien (lecteur d'écran) et son `title` (survol) ; seule la vue le coupe.
     expect(within(lien).getByTitle(LONG)).toHaveTextContent(LONG)
-    expect(lien.textContent).toBe(`${LONG}Procédure`)
+    expect(lien.textContent).toBe(LONG)
     expect(screen.queryByText(/Un résumé qui ne se montre plus/)).toBeNull()
   })
 })
 
 describe("a cited Contexte, named as elsewhere on screen (E11-S15, AC-a9)", () => {
-  const CONTEXTE = { kind: "context" as const, status: "published" as const, title: "Contexte", children: [] }
+  const CONTEXTE = { kind: "context" as const, status: "published" as const, level: 1 as const, title: "Contexte", children: [] }
   const ARBRE = [
-    { ...CONTEXTE, path: "contexte" },
-    { path: "sav", title: "SAV", kind: "page" as const, status: "published" as const, children: [{ ...CONTEXTE, path: "sav/contexte" }] },
+    { ...CONTEXTE, id: "id:contexte", path: "contexte" },
+    { id: "id:sav", path: "sav", title: "SAV", kind: "page" as const, status: "published" as const, level: 1 as const, children: [{ ...CONTEXTE, id: "id:sav/contexte", path: "sav/contexte" }] },
   ]
   const LIENS = {
     links_out: [
@@ -190,21 +190,21 @@ describe("« Partager », anchored to its button (E11-S15, AC-a4)", () => {
 
 describe("the connection guide (E11-S15, AC-a5)", () => {
   it("should mark its steps as separated from one another", () => {
-    render(<GuideDeBranchement adresse={{ url: "https://acme.example.test/api/mcp", nom: "Acme", nomCli: "acme", phrase: "Commence par le contexte." }} exemples={{ data: [] }} connexions={{ data: [] }} />)
-    const etapes = screen.getByRole("tabpanel").querySelector("ol")
+    render(<GuideDeBranchement adresse={{ url: "https://acme.example.test/api/mcp", nom: "Acme", nomCli: "acme", phrase: "Commence par le contexte." }} />)
+    const etapes = document.querySelector("ol")
     expect(etapes).toHaveClass("oto-etapes")
     expect(etapes?.children.length).toBeGreaterThan(1)
   })
 })
 
-describe("« Importer un fichier… » of a table (E11-S15, AC-a7)", () => {
+describe("« Importer un fichier… » of a table (E11-S15, AC-a7 ; refonte #218)", () => {
   const ENTETE: TableHeader = { columns: [{ name: "entreprise", type: "text" }], key: "entreprise", closed: false, proof: false }
 
-  it("should sit in the row of the header buttons, before « Réglages », and open the import into this table", () => {
+  it("should sit in the « ⋯ » menu of the header, before « Réglages du tableau… », and open the import into this table", () => {
     rendreLeNoeud(vueDuNoeud({ kind: "table", level: 2, blocks: [], meta: ENTETE, title: "Prospects" }), { complement: <p>La grille du tableau</p> })
-    const importer = screen.getByRole("button", { name: "Importer un fichier…" })
-    const reglages = screen.getByRole("button", { name: "Réglages" })
-    expect(importer.closest(".oto-screen-header-access")).toBe(reglages.closest(".oto-screen-header-access"))
+    fireEvent.click(screen.getByRole("button", { name: "Plus d'actions" }))
+    const importer = screen.getByRole("menuitem", { name: "Importer un fichier…" })
+    const reglages = screen.getByRole("menuitem", { name: "Réglages du tableau…" })
     expect(importer.compareDocumentPosition(reglages) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     fireEvent.click(importer)
     expect(screen.getByRole("dialog", { name: "Importer dans « Prospects »" })).toBeInTheDocument()
@@ -224,14 +224,20 @@ describe("« Importer un fichier… » of a table (E11-S15, AC-a7)", () => {
 })
 
 describe("the « Contexte » view explained (E11-S15, AC-a8)", () => {
-  it("should say under its title what the context is, how it lives and its order, open", () => {
+  // #270 (option C de JB) : tout replié ; deux phrases, puis « En savoir plus », replié lui aussi, qui porte le reste.
+  it("should say under its title what the context is and when it is read, folded, the rest folded again under « En savoir plus »", () => {
     render(<EcranDuContexte resultat={{ data: { apercu: { data: { text: "", budget: 35_000, blocks: [] } }, contextes: {}, equipes: [] } }} Lien={LienDeTest} prefixeDesPages="/n/" ici="/context" />)
     const aide = screen.getByRole("group", { name: "À quoi sert cette page" })
-    expect(aide).toHaveAttribute("open")
+    expect(aide).not.toHaveAttribute("open")
     expect(screen.getByRole("heading", { level: 1, name: "Contexte" }).compareDocumentPosition(aide) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(within(aide).getByText(EXPLICATION_DU_CONTEXTE.ceQuEst)).toBeInTheDocument()
-    expect(within(aide).getByText(EXPLICATION_DU_CONTEXTE.fonctionnement)).toBeInTheDocument()
-    expect(within(aide).getAllByRole("listitem").map((etape) => etape.textContent)).toEqual([...EXPLICATION_DU_CONTEXTE.etapes])
+    const plus = within(aide).getByText(EXPLICATION_DU_CONTEXTE.enSavoirPlus).closest<HTMLElement>("details")
+    if (plus === null) throw new Error("« En savoir plus » n'est pas un repli")
+    expect(plus).not.toHaveAttribute("open")
+    expect([...aide.querySelectorAll(":scope > .oto-linked-body > div > p")].map((phrase) => phrase.textContent)).toEqual([EXPLICATION_DU_CONTEXTE.ceQuEst, EXPLICATION_DU_CONTEXTE.publication])
+    expect([...plus.querySelectorAll("p")].map((phrase) => phrase.textContent)).toEqual([EXPLICATION_DU_CONTEXTE.pendantUneConversation, EXPLICATION_DU_CONTEXTE.ordre, EXPLICATION_DU_CONTEXTE.plafond])
+    expect(within(plus).getAllByRole("listitem", { hidden: true }).map((etape) => etape.textContent)).toEqual([...EXPLICATION_DU_CONTEXTE.etapes])
+    // Ni le nom de l'outil, ni le brouillon : la publication suit la frappe (D135).
+    expect(aide.textContent).not.toMatch(/outil « context »|brouillon/)
     // Un hôte qui ne demande pas « Tester une demande » garde l'écran d'avant : ni champ, ni texte exact.
     expect(screen.queryByRole("textbox", { name: "Tester une demande" })).toBeNull()
     expect(screen.queryByRole("group", { name: "Texte exact envoyé à l'assistant" })).toBeNull()

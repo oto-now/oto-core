@@ -125,13 +125,13 @@ describe.skipIf(!sqlConfigured)(
         expect(response.status).toBe(201)
         expect(answer).toEqual({
           data: {
-            invitation: { id: expect.any(String), email: address, role: "member", teamId: ventes, expiresAt: expect.any(String) },
+            invitation: { id: expect.any(String), email: address, role: "member", teamId: ventes, teamIds: [ventes], expiresAt: expect.any(String) },
             emailed: true,
           },
         })
         expect(otp).toHaveBeenCalledWith({
           email: address,
-          options: { shouldCreateUser: true, emailRedirectTo: `https://${host}/auth/confirm?next=/` },
+          options: { shouldCreateUser: true, emailRedirectTo: `https://${host}/auth/confirm?next=/`, data: { platform_invitation: expect.any(String) } },
         })
         expect(await journal("POST invitations", address)).toEqual([])
 

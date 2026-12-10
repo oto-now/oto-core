@@ -123,6 +123,20 @@ describe("inferTable and the proposed key (AC-b2)", () => {
     })
   })
 
+  it("should keep the trimmed header as label when it differs from the name, and none when it is the name, empty or over 100 characters", () => {
+    const headers = ["ref", " Montant estimé ", "Nom", "", "x".repeat(101)]
+    const { columns } = inferTable([["a", "1", "Café", "z", "w"]], columnNames(headers), headers)
+    expect(columns.map((column) => [column.name, column.label ?? null])).toEqual([
+      ["ref", null],
+      ["montant_estime", "Montant estimé"],
+      ["nom", "Nom"],
+      ["colonne_4", null],
+      ["x".repeat(60), null],
+    ])
+    // Sans la ligne d'en-tête (un hôte qui appelle encore inferTable(rows, names)), aucun libellé.
+    expect(inferTable([["a", "1"]], ["nom", "montant_estime"]).columns.map((column) => column.label ?? null)).toEqual([null, null])
+  })
+
   it("should propose the first text, number or email column whose values are all present and distinct, or none", () => {
     expect(inferTable([["oui", "", "1"], ["non", "b", "2"]], ["actif", "nom", "rang"]).key).toBe("rang")
     expect(inferTable([["a", "1"], ["a", "1"]], ["nom", "rang"]).key).toBeNull()

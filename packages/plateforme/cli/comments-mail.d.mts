@@ -1,6 +1,8 @@
 // Types de `comments-mail.mjs`, dont le serveur du paquet importe la règle des destinataires
 // (`server/comments/followed.ts`) : un hôte compile le paquet sans `allowJs`, et sans ce fichier l'import y prend le
 // type `any` implicite, refusé par `next build` (job `packed-host-build`).
+import type { MailStyles } from "./mail.mjs"
+
 export declare const MAIL_WINDOW_MS: number
 export declare const WINDOW_SLACK_MS: number
 export declare const EXCERPT_CHARS: number
@@ -11,8 +13,18 @@ export type NotifiedComment = {
   first: boolean
   threadAuthor: string | null
   earlierAuthors: readonly string[]
-  teamLeads: readonly string[]
+  managers: readonly string[]
 }
+
+export type PageManagerFacts = {
+  ownerKind: string | null
+  ownerUser: string | null
+  admins: readonly string[]
+  teamLeads: readonly string[]
+  fullAccess: readonly string[]
+}
+
+export declare function managersOf(facts: PageManagerFacts): string[]
 
 export declare function recipientsOf(comment: NotifiedComment): string[]
 
@@ -22,7 +34,7 @@ export declare function linkOrigin(hosts: readonly string[]): string | null
 export declare function excerpt(text: string): string
 export declare function digestSubject(count: number): string
 
-export type DigestLine = { title: string; path: string; author: string | null; viaAssistant: boolean; text: string }
+export type DigestLine = { title: string; path: string; author: string | null; viaAssistant: boolean; unnamed?: boolean; text: string }
 
 export declare function commentsDigestMail(input: {
   to: string
@@ -30,4 +42,5 @@ export declare function commentsDigestMail(input: {
   logoUrl: unknown
   origin: string
   lines: readonly DigestLine[]
+  styles?: MailStyles
 }): { to: string; subject: string; text: string; html: string }

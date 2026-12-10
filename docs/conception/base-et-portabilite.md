@@ -1,7 +1,7 @@
 # Base et portabilité
 
 - **Statut** : validé avec JB le 24/09/2026
-- **Dernière révision** : 2026-10-21
+- **Dernière révision** : 2026-12-07
 
 ## Résumé
 
@@ -70,7 +70,7 @@ Un hôte n'est pas toujours un projet Supabase : un client a déjà son fourniss
 
 ### Ligne de base portable (E01-S09)
 
-- La ligne de base et les migrations s'appliquent par la CLI Supabase (`supabase db push --db-url`), sur Supabase comme sur Postgres nu ; l'historique est tenu dans `supabase_migrations` (HN-E01S09-2).
+- La ligne de base et les migrations s'appliquent par la CLI Supabase (`supabase db push --db-url`), sur Supabase comme sur Postgres nu ; l'historique est tenu dans `supabase_migrations` (HN-E01S09-2). Sans la CLI, `oto-platform migrations apply` les applique, chacune dans sa transaction, sur une seule session, dans le même historique ([moteur hors de Next](moteur-hors-next.md)).
 - La ligne de base ne fait précéder d'aucun `drop … if exists` ses policies et déclencheurs, car elle crée le schéma `platform` ; toute migration qui la suit y reste soumise (HN-E01S09-21).
 - La ligne de base n'accorde au hook d'Auth (`supabase_auth_admin`) son droit que si ce rôle existe (Supabase) ; sur un Postgres nu, rien n'est accordé ; aucun droit n'est accordé à `service_role` (HN-E01S09-6). `service_role` n'a aucun privilège sur `platform` ; `supabase_auth_admin` garde le hook d'inscription (E01-S12, HN-E01S12c-4).
 - `platform_access_directory` lit l'email et le nom dans `platform_staff`, sinon dans `members` de l'organisation, sinon dans la copie posée sur l'accès : un consultant retiré reste nommé dans l'historique (HN-E01S09-9). Un ancien membre sans accès plateforme qui a accordé ou révoqué un accès reste sans nom ni email (identifiant seul) ; les copies de `platform_grants` ne se lisent que par `platform_access_directory` (HN-E01S09-22).
@@ -91,7 +91,7 @@ Un hôte n'est pas toujours un projet Supabase : un client a déjà son fourniss
 - Une lecture en panne ne se provoque pas sur la base partagée : les tests de `context` font rejeter les exports des modules de blocs (`vi.mock`) ; chaque module prouve son propre rejet (HN-E01S10-t1c2-4). Ce que la base ne produit pas à la demande (`57014` de `node_owner`, `22023` d'`update_my_profile`) reste injecté par le test (HN-E01S10-t1e1-3).
 - Dans les tests de `find` et du routage, l'espion (`watchDb`, option `rpc`) rend sans requête les lignes de `search_content` et `route_candidates`, dont le classement a ses propres tests (HN-E01S10-t1e2b2-1). `draftReads` (`tests/helpers/sql.ts`) relève les lectures de `node_drafts` et des blocs `draft` d'une instruction SQL ; un filtre `state` porté par un fragment n'est pas vu (HN-E01S10-t1b-9).
 - La garde « encore ouverte » de l'écriture de `revokeInvitation` n'a pas de preuve propre : la policy `invitations_update_revoke` porte le même invariant ; la décision et la branche du conflit sont prouvées (HN-E01S10-e1b3-9).
-- La spec E2E du tableau calcule ses nombres attendus sur l'en-tête et les blocs `row` lus, juste avant chaque vérification, par la connexion d'administration ; aucun n'est écrit en dur (HN-E01S10-f2e2e-3). Le reste de la stratégie : [tests et données de démo](tests-et-donnees-de-demo.md).
+- La stratégie de test : [tests et données de démo](tests-et-donnees-de-demo.md).
 
 ## Décisions et alternatives écartées
 
@@ -141,3 +141,4 @@ Un hôte n'est pas toujours un projet Supabase : un client a déjà son fourniss
 - 2026-10-20 : la règle s'étend à la création d'un nœud et aux colonnes de `nodes` (`20261021110000`) : l'écriture du parent, et les seules colonnes que les services écrivent sous une session, à l'ajout comme à la mise à jour — décidé par Alexis (source : un membre simple créait une page sous un parent qu'il ne fait que lire, ou qui lui est caché, s'en posait propriétaire, ou réécrivait le titre d'une page, avec son seul jeton).
 - 2026-10-20 : la règle s'étend aux fonctions `security definer` qui écrivent un nœud (`20261021100000`) : `open_draft`, `publish_node`, `discard_draft`, `duplicate_subtree` — décidé par Alexis (source : un membre dupliquait sous un dossier qu'il lit une page qui lui est cachée, et la copie, héritant de son parent, lui devenait lisible).
 - 2026-10-20 : la règle s'étend aux écritures des nœuds (`20261021090000`) : brouillon, lien public, suppression d'un nœud, courriel simulé, exclusion ; la mise à jour d'un nœud, dont une policy ne distingue pas les gestes, est jugée par un déclencheur qui voit l'avant et l'après — décidé par Alexis (source : un membre simple réécrivait, mettait à la corbeille, déplaçait ou supprimait une page qu'il ne fait que lire, avec son seul jeton).
+- 2026-12-07 : les migrations s'appliquent aussi par `oto-platform migrations apply`, sans la CLI Supabase, dans l'historique de celle-ci ; limite des rôles partagés par toute l'instance nommée dans [moteur hors de Next](moteur-hors-next.md) — décidé par Alexis (source : plan du 2026-12-07), à relire par JB.

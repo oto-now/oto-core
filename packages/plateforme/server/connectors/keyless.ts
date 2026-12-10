@@ -2,15 +2,16 @@
 // par défaut comme tout connecteur déclaré, ils s'exécutent sans compte ni secret. `runCall` ne leur résout aucun compte,
 // et le moteur les court sur un credential vide, qui ne lit ni n'écrit aucun jeton. Sans ce module, un connecteur
 // d'open data demanderait un compte à créer, sans rien à y saisir.
-import { declaredConnector } from "../catalog/connector-source"
+import { declaredConnector, type ConnectorScope } from "../catalog/connector-source"
 import type { Identity } from "../identity"
 import { PlatformError } from "../errors"
 import type { AccountCredential } from "./auth"
 import type { DescribedCall } from "./engine"
 
-/** Vrai pour un connecteur déclaré dont l'accès est `auth: none` : il s'appelle sans compte. */
-export function isKeylessConnector(connector: string): boolean {
-  const declared = declaredConnector(connector)
+/** Vrai pour un connecteur déclaré (dans la vue `scope`) dont l'accès est `auth: none` : il s'appelle sans compte. */
+// La vue de l'instance par défaut, lue dans `connector-source` : le registre importe ce module.
+export function isKeylessConnector(connector: string, scope: Pick<ConnectorScope, "declared"> = { declared: declaredConnector }): boolean {
+  const declared = scope.declared(connector)
   return declared !== null && declared.accesses.length > 0 && declared.accesses.every((access) => access.auth.kind === "none")
 }
 

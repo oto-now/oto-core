@@ -7,8 +7,8 @@
 import { randomUUID } from "node:crypto"
 import { disableAccountSchema, type AccountHealth, type AccountMarkReason, type AccountProbe, type ProbedBalance, type ProbeFailureCode } from "../../schemas"
 import { connectorProbeSchema } from "../../schemas/connectors"
-import { declaredConnector, type DeclaredAccess } from "../catalog/connector-source"
-import { catalogFunctions } from "../catalog/registry"
+import type { DeclaredAccess } from "../catalog/connector-source"
+import { connectorScopeFor } from "../private-connectors/served"
 import type { PlatformDb } from "../db"
 import { inTransaction, invalidInput, isPlatformError, PlatformError } from "../errors"
 import type { Identity } from "../identity"
@@ -169,7 +169,7 @@ export async function probeAccount(db: PlatformDb, identity: Identity, input: un
   const row = await managedAccount(db, identity, id, { service: "probeAccount", gesture: "Probing" })
   // Bloqué, ou payé par la clé de l'hôte sans adoption : le test d'un compte ne joint pas le tiers (`closed`, `not_adopted`).
   await requireUsableConnector(db, identity, row.connector)
-  const connector = declaredConnector(row.connector)
+  const connector = (await connectorScopeFor(db, identity, row.connector)).declared(row.connector)
   // La sonde de l'accès que le compte retient, jouée par lui.
   const declared = connector ? accountAccess(connector, { label: row.label, access: row.access }) : null
   if (!declared?.probe) throw noProbe(row.connector)
@@ -230,9 +230,10 @@ export async function probeConnector(db: PlatformDb, identity: Identity, input: 
   const parsed = connectorProbeSchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
   const { connector, input: given } = parsed.data
-  requireActivable(connector, catalogFunctions())
+  const scope = await connectorScopeFor(db, identity, connector)
+  requireActivable(connector, scope.catalog())
   await requireUsableConnector(db, identity, connector)
-  const found = declaredConnector(connector)
+  const found = scope.declared(connector)
   if (!found) throw noProbe(connector)
   // L'accès du compte à créer : celui que la saisie nomme pour un connecteur à plusieurs accès.
   const declared = requestedAccess(found, given.access)

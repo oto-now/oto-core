@@ -1,6 +1,6 @@
 /* Porté d'oto-frontend (src/design-system/components/css/brand.css), tel quel ; chaque pourquoi en une ligne, l'historique retiré (portage-ecrans.md § 5). */
 
-/* Le panneau de marque, la bande d'encre du site portée en îlot (grille fine fondue, halo safran, mark en filigrane, phrase à mot-clé, barre de repères) : ses couleurs sont des `color-mix` sur les jetons du rail, la seule autre surface d'encre, pour suivre les huit thèmes ; la boucle permanente n'est permise que sur cette surface, le mark y tourne. */
+/* Le panneau de marque, la bande d'encre du site portée en îlot (grille fine fondue, halo safran, mark en filigrane, phrase à mot-clé, barre de repères) : ses couleurs sont des `color-mix` sur les jetons du rail, la seule autre surface d'encre, pour suivre les neuf thèmes ; la boucle permanente n'est permise que sur cette surface, le mark y tourne. */
 
 .oto-brand-panel {
   position: relative;

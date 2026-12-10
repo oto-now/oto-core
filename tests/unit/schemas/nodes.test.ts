@@ -90,11 +90,19 @@ function strip(field: Json, added: string): void {
 describe("read and write input schemas, extended by additions only (AC1)", () => {
   const served = inputSchemas("acme")
 
-  it("should serve the E03-S01 JSON Schema of read plus the optional refs, then the optional file, then the optional id, last", () => {
+  it("should serve the E03-S01 JSON Schema of read plus the optional refs, then the optional file, then the optional id, then the optional raw, last", () => {
     const read = structuredClone(toInputSchema(served.read))
     const properties = at(read, "properties")
-    // Les ajouts, dans leur ordre : `refs` (E03-S03), puis `file` (E10-S02 AC-d2, fiche D119), puis `id` (l'identifiant stable).
-    expect(Object.keys(properties).slice(-3)).toEqual(["refs", "file", "id"])
+    // Les ajouts, dans leur ordre : `refs` (E03-S03), puis `file` (E10-S02 AC-d2, fiche D119), puis `id` (l'identifiant
+    // stable), puis `raw` (l'original d'un fichier, `lecture-des-fichiers.md`).
+    expect(Object.keys(properties).slice(-4)).toEqual(["refs", "file", "id", "raw"])
+    expect(properties.raw).toEqual({
+      description:
+        "With file only, without section or cursor: true returns the original, the source of html, md, txt, csv, json or svg, or else a download link valid 5 minutes, e.g. an xlsx to open with code (default false).",
+      type: "boolean",
+    })
+    // Une image ou un PDF rendu à l'assistant : la description de `file` le dit en fin.
+    strip(at(properties, "file"), " A png, jpeg, gif or webp image or a pdf comes as such, up to 3 MB; beyond, a download link.")
     expect(properties.id).toEqual({
       description:
         "Stable id of a page, procedure or table, as read, find and write return it, e.g. 0b7f3c2e-5d4a-4e8b-9c1f-2a6d8e4b7c90, instead of path: it does not change when the node moves (default: none, read by path).",
@@ -123,6 +131,7 @@ describe("read and write input schemas, extended by additions only (AC1)", () =>
     read.required = ["ctx", "path"]
     delete properties.refs
     delete properties.file
+    delete properties.raw
     delete properties.id
     expect(read).toEqual(E03_S01.read)
   })
@@ -176,7 +185,7 @@ describe("read and write input schemas, extended by additions only (AC1)", () =>
     delete fields.count
     expect(items.required).toEqual(["op"])
     items.required = ["op", "section"]
-    // 20261126172651 : `space` place un nœud créé, par addition.
+    // 20261210074618 : `space` place un nœud créé, par addition.
     expect(at(properties, "space").enum).toEqual(["everyone", "private"])
     delete properties.space
     expect(write).toEqual(E03_S01.write)

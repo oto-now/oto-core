@@ -6,7 +6,7 @@
 // passe au jeton de la personne, sous RLS ; la connexion d'administration ne sert qu'à poser et relire.
 // Suite portable (E11-S14) : personnes sans compte, jetons signés localement
 // (`tests/helpers/session-locale.ts`) ; relectures par la connexion d'administration.
-// La porte HTTP (E03-S01 : AC9, AC18, AC19) : vraie chaîne mcp-handler, jetons vérifiés par `verifyToken` ; `defer`
+// La porte HTTP (E03-S01 : AC9, AC18, AC19) : vraie chaîne de transport (`mcp/transport.ts`), jetons vérifiés par `verifyToken` ; `defer`
 // collecte les tâches, lancées une fois la réponse lue en entier. L'adresse sans organisation (AC4) et le jeton
 // forgé (AC2) sont prouvés sans base (`tests/unit/mcp-handler.test.ts`) ; un vrai jeton de Supabase Auth vérifié
 // par la JWKS du projet, sur le projet seul, par le dernier describe de ce fichier (HN-E11S14-4).
@@ -318,7 +318,8 @@ describe.skipIf(!sqlConfigured)(
         }
         // Sans connecteur actif, `call` cite les fonctions natives toujours actives (`table.rows`, E07-S01).
         expect(rows?.[0].result_chars).toBe(JSON.stringify(buildTools(session.deps.org, callExamples(catalogFunctions(), new Set()))).length)
-        expect(rows?.[1].target).toBe("Relance les devis en attente")
+        // La phrase n'est jamais journalisée : ni en cible, ni en argument.
+        expect([rows?.[1].target, rows?.[1].args]).toEqual([null, { phrase: "[masked]" }])
         expect(rows?.[2].args).toMatchObject({ ctx: code, api_key: "[masked]", type: "gap" })
       })
 
@@ -337,7 +338,7 @@ describe.skipIf(!sqlConfigured)(
 
         const rows = await journalOf(userAgent)
         expect(rows).toHaveLength(4)
-        expect(rows?.[0].target).toBe("x".repeat(199))
+        expect([rows?.[0].target, rows?.[0].args]).toEqual([null, { phrase: "[masked]" }])
         expect(rows?.[1].args).toEqual({
           _truncated: true,
           head: JSON.stringify({ ctx: code, type: "gap", text }).slice(0, MAX_LOGGED_ARGS_CHARS - 1),
@@ -378,7 +379,7 @@ describe.skipIf(!sqlConfigured)(
         expect(tools.map((tool) => tool.name)).toHaveLength(6)
         expect(tools[0].name).toBe(`${orgA.prefix}_context`)
 
-        const refusal = `You are signed in as ${people.outsider.email} but you are not a member of ${orgA.name}. Ask an administrator of ${orgA.name} to add you.`
+        const refusal = `You are signed in, but not as a member of ${orgA.name}. Ask an administrator of ${orgA.name} to add you.`
         for (const tool of ["context", "find", "feedback"]) {
           const refused = await session.call(tool, { ctx: "AAAA-BBBB" })
           expect(refused.isError, tool).toBe(true)

@@ -6,6 +6,7 @@
 import type { LookupAddress } from "node:dns"
 import { describe, expect, it } from "vitest"
 import { UPLOAD_BYTES_MAX } from "../../packages/plateforme/schemas"
+import { isPublicAddress as isTypedAddressPublic } from "../../packages/plateforme/server/connectors/address-guard"
 import { fetchSource, isPublicAddress, SOURCE_FAILURES, textSourceFailure, type Resolve, type SourceGet } from "../../packages/plateforme/server/uploads-fetch"
 
 type Reply = { status?: number; location?: string; length?: number; type?: string; chunks?: Uint8Array[]; hang?: boolean }
@@ -76,14 +77,30 @@ describe("addresses a source_url never reaches (AC-f13)", () => {
       "::a9fe:a9fe",
       "64:ff9b:1::a9fe:a9fe",
       "64:ff9b:1:ffff::1",
+      // NAT64 bien connu refusé entier, même vers une IPv4 publique ; tout le reste de `64:ff9b::/32` aussi.
+      "64:ff9b::808:808",
+      "64:ff9b:2::1",
+      "64:ff9b::1:a9fe:a9fe",
+      "64:ff9b:ffff::1",
+      // Traduite SIIT et site-local, de la liste partagée avec la garde des adresses saisies.
+      "::ffff:0:808:808",
+      "fec0::1",
       "not-an-address",
     ]
     expect(verdicts(refused)).toEqual(Object.fromEntries(refused.map((address) => [address, false])))
   })
 
   it("should let a public address pass, the neighbours of the refused ranges included", () => {
-    const passed = ["93.184.216.34", "2606:4700:4700::1111", "::1:0:0:1", "64:ff9b:2::1"]
+    const passed = ["93.184.216.34", "2606:4700:4700::1111", "::1:0:0:1", "64:ff9a:ffff::1", "64:ff9c::1", "2a00:1450::1"]
     expect(verdicts(passed)).toEqual(Object.fromEntries(passed.map((address) => [address, true])))
+  })
+})
+
+describe("one list of internal ranges for both guards", () => {
+  it("should judge every address as the guard of a typed address does, except the well-known NAT64 prefix, refused whole here", () => {
+    const addresses = ["10.0.0.1", "169.254.169.254", "::ffff:10.0.0.1", "::ffff:0:808:808", "fec0::1", "64:ff9b::a00", "64:ff9b:1::808:808", "64:ff9b::1:808:808", "2002::1", "93.184.216.34", "2606:4700:4700::1111", "64:ff9c::1"]
+    expect(addresses.map((address) => isPublicAddress(address))).toEqual(addresses.map((address) => isTypedAddressPublic(address)))
+    expect([isPublicAddress("64:ff9b::808:808"), isTypedAddressPublic("64:ff9b::808:808")]).toEqual([false, true])
   })
 })
 

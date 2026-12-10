@@ -2,7 +2,10 @@
 // Le formateur unique des résultats (E03-S01, AC20, H26) : même texte dans les deux canaux, données
 // en champs, `next_actions` sans fonction sensible, plafond de 45 000 caractères sur la sérialisation.
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { gatedOutput } from "../../packages/plateforme/mcp/pseudonym"
 import { formatError, formatResult, MAX_DATA_CHARS, MAX_RESULT_CHARS } from "../../packages/plateforme/mcp/result"
+import { PlatformError } from "../../packages/plateforme/server/errors"
+import type { Pseudonymizer } from "../../packages/plateforme/server/pseudonym/service"
 
 const notSensitive = () => false
 const DEFAULT_NOTICE = "\n\n[Result cut at 45,000 characters. Ask for a smaller part: one section, a filter or the next page.]"
@@ -23,6 +26,35 @@ describe("formatResult (AC20)", () => {
     expect(result.structuredContent).toEqual({ ctx: "AAAA-BBBB", text: "ctx: AAAA-BBBB", next_actions: [] })
     expect(result.structuredContent?.text).toBe(result.content[0].text)
     expect(result.isError).toBeUndefined()
+  })
+
+  it("should serve a file after the text in content only, its base64 neither in structuredContent nor in the 45,000-character cap", () => {
+    const data = "A".repeat(200_000)
+    const image = { type: "image" as const, data, mimeType: "image/png" }
+    const pdf = { type: "resource" as const, resource: { uri: "https://acme.test/f/file-1", mimeType: "application/pdf", blob: data } }
+    for (const media of [image, pdf]) {
+      const result = formatResult({ text: "photo.png (150,000 bytes, image/png)", data: { file: { id: "file-1" } }, media }, notSensitive)
+      expect(result.content).toEqual([{ type: "text", text: "photo.png (150,000 bytes, image/png)" }, media])
+      expect(result.structuredContent).toEqual({ file: { id: "file-1" }, text: "photo.png (150,000 bytes, image/png)", next_actions: [] })
+      expect(JSON.stringify(result.structuredContent)).not.toContain("AAAA")
+    }
+    // Coupé au plafond, le texte garde le fichier après lui.
+    const cut = formatResult({ text: longText(1000, 60), media: image }, notSensitive)
+    expect([cut.content.length, cut.content[1], cut.structuredContent?.truncated]).toEqual([2, image, true])
+  })
+
+  it("should refuse a file at the pseudonymization gate, its bytes cannot be pseudonymized", () => {
+    const gate = { text: (value: string) => value, json: <T,>(value: T) => value } as unknown as Pseudonymizer
+    const media = { type: "image" as const, data: "AAAA", mimeType: "image/png" }
+    expect(gatedOutput(null, { text: "photo.png", media }).media).toEqual(media)
+    let refused: unknown = null
+    try {
+      gatedOutput(gate, { text: "photo.png", media })
+    } catch (error) {
+      refused = error
+    }
+    expect(refused instanceof PlatformError && [refused.code, refused.details]).toEqual(["forbidden", { reason: "pseudonymized_bytes" }])
+    expect(gatedOutput(gate, { text: "notes.md" })).toEqual({ text: "notes.md" })
   })
 
   it("should default next_actions to an empty list", () => {

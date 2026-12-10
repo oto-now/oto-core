@@ -112,6 +112,14 @@ async function champ(nom: string): Promise<HTMLTextAreaElement> {
   return ouvrirLeChamp(nom)
 }
 
+/** Le champ d'un appel inchangé, ouvert : au repos, un groupe lu comme à la lecture (#270), dont le focus monte le champ. */
+function ouvrirLAppel(nom: string): HTMLTextAreaElement {
+  const ouvert = screen.queryByRole("textbox", { name: nom })
+  if (ouvert instanceof HTMLTextAreaElement) return ouvert
+  act(() => screen.getByRole("group", { name: nom }).focus())
+  return ouvrirLeChamp(nom)
+}
+
 /** Un tour de boucle : la sortie d'un champ se décide au tour suivant (E05-S08). */
 const unTour = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)))
 
@@ -125,7 +133,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-/** Le texte d'un appel déjà écrit, tel que l'écran le lit et l'écrit (M59, HN-M59-1). */
+/** Le texte d'un appel déjà écrit, tel que le champ ouvert l'écrit (M59, HN-M59-1). */
 const LU = {
   schema: 'Appel de table.schema : { "table": "ventes/suivi_prospects" }',
   claim: 'Appel de table.claim : { "table": "ventes/suivi_prospects", "worker": "<ton prénom>", "limit": 3 }',
@@ -142,7 +150,7 @@ function entreesDuMenu(): string[] {
 }
 
 describe("écran d'une procédure, celui d'une page (M59)", () => {
-  it("should read a procedure like a page: its h2 titles, its numbered steps, each call where it is as a line of text, and no procedure island; in the editor, its steps numbered next to their fields", async () => {
+  it("should read a procedure like a page: its h2 titles, its numbered steps, each call where it is as one line with its arguments folded, and no procedure island; in the editor, its steps numbered next to their fields", async () => {
     const { container } = ecran()
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Qualifier les prospects à traiter")
     for (const titre of ["Quand l'utiliser", "Étapes", "Règles"]) expect(screen.getByRole("heading", { level: 2, name: titre })).toBeInTheDocument()
@@ -151,25 +159,26 @@ describe("écran d'une procédure, celui d'une page (M59)", () => {
     const rendus = Array.from(container.querySelectorAll("[id]")).filter((element) => refs.has(element.id))
     expect(rendus.map((element) => element.id)).toEqual(PROCEDURE.map((un) => un.ref))
     const appels = new Set(PROCEDURE.filter((un) => un.type === "call").map((un) => un.ref))
+    // #270 : « Appel de <fonction> » sur sa ligne, les arguments sous « Détail pour l'assistant », replié.
     const lu = (element: Element) =>
       element.tagName === "OL"
         ? `étapes ${Array.from(element.children, (_, rang) => Number(element.getAttribute("start") ?? 1) + rang).join(", ")}`
         : appels.has(element.id)
-          ? `${element.tagName} ${element.textContent}`
+          ? `${element.querySelector("p")?.textContent} · ${element.querySelector("details:not([open]) > summary")?.textContent}`
           : undefined
     expect(rendus.map(lu).filter(Boolean)).toEqual([
       "étapes 1, 2",
-      `P ${LU.schema}`,
+      "Appel de table.schema · Détail pour l'assistant",
       "étapes 3",
-      `P ${LU.claim}`,
+      "Appel de table.claim · Détail pour l'assistant",
       "étapes 4, 5",
-      `P ${LU.write}`,
+      "Appel de table.write · Détail pour l'assistant",
       "étapes 6",
-      `P ${LU.release}`,
+      "Appel de table.release · Détail pour l'assistant",
       "étapes 7",
     ])
-    // Ni légende d'appel, ni contrôle du brouillon, ni « Tester une phrase ».
-    expect(container.querySelector("figure")).toBeNull()
+    // Le JSON n'est que dans le repli ; ni légende « Appel · », ni contrôle du brouillon, ni « Tester une phrase ».
+    expect([...container.querySelectorAll("figure")].every((cadre) => cadre.closest("details:not([open])") !== null)).toBe(true)
     expect(screen.queryByText(/^Appel · |Contrôle du brouillon|Tester une phrase/)).toBeNull()
     cleanup()
 
@@ -223,7 +232,7 @@ describe("un appel déjà écrit, sur l'écran d'une page (M59)", () => {
   const claim = avecCle(appel(20, "table.claim", { table: TABLE, worker: "<ton prénom>", limit: 3 }), "reserver")
   const schema = appel(21, "table.schema", {})
 
-  it("should read a call as its function and arguments in plain text, markup not read, never run", () => {
+  it("should read a call as its function, its arguments as they are under « Détail pour l'assistant », markup not read, never run", () => {
     // Seule requête de l'écran : la lecture des fils de commentaires, par l'encart « Commentaires » ; aucun appel n'est exécuté.
     const envois = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: { path: "ventes/contexte", threads: [], readers: [], mailEnabled: false } }), { status: 200 }))
     vi.stubGlobal("fetch", envois)
@@ -231,11 +240,16 @@ describe("un appel déjà écrit, sur l'écran d'une page (M59)", () => {
     const { container } = ecran({ chemin: "ventes/contexte", noeud: { data: vueDuNoeud({ path: "ventes/contexte", kind: "context", blocks: [claim, schema, brut] }) } })
     // Une référence peut commencer par un chiffre : l'ancre se lit par son attribut, jamais par `#`.
     const ancre = (ref: string) => container.querySelector(`[id="${ref}"]`)
-    expect(ancre(claim.ref)?.textContent).toBe(LU.claim)
+    expect(ancre(claim.ref)?.querySelector("p")?.textContent).toBe("Appel de table.claim")
+    expect(ancre(claim.ref)?.querySelector("details pre")?.textContent).toBe(JSON.stringify({ table: TABLE, worker: "<ton prénom>", limit: 3 }, null, 2))
+    // Sans argument : la ligne seule, sans repli.
+    expect(ancre(schema.ref)?.tagName).toBe("P")
     expect(ancre(schema.ref)?.textContent).toBe("Appel de table.schema")
-    expect(ancre(brut.ref)?.textContent).toBe('Appel de mail.create_draft : { "subject": "<b>Relance</b>", "body": "**gras** _ici_ [[ventes/contexte]]" }')
-    // Dans le document : la pastille d'un encart de la colonne de droite a son titre en gras.
-    expect(container.querySelector(".oto-two-columns-main")?.querySelector("b, strong, em, script, a[href='/n/ventes/contexte']")).toBeNull()
+    expect(ancre(brut.ref)?.querySelector("p")?.textContent).toBe("Appel de mail.create_draft")
+    expect(ancre(brut.ref)?.querySelector("details pre")?.textContent).toBe(JSON.stringify({ subject: "<b>Relance</b>", body: "**gras** _ici_ [[ventes/contexte]]" }, null, 2))
+    // Dans le document seul (refonte #217 : plus de colonne de droite à demeure) : les annexes d'un Contexte, sous la méta
+    // et au pied, ont leurs titres en gras.
+    expect(container.querySelector(".oto-node-document")?.querySelector("b, strong, em, script, a[href='/n/ventes/contexte']")).toBeNull()
     expect(envois.mock.calls.map(([adresse]) => String(adresse))).toEqual(["/api/platform/comments?path=ventes%2Fcontexte"])
   })
 
@@ -243,17 +257,25 @@ describe("un appel déjà écrit, sur l'écran d'une page (M59)", () => {
     const lie = appel(23, "mail.create_draft", { body: "[[ventes/contexte]]" })
     const texteLie = bloc(idDe(24), "paragraph", "Voir [[ventes/contexte]].")
     editeur({ blocs: [claim, schema, lie, texteLie], genre: "procedure" })
-    await screen.findByRole("textbox", { name: "Modifier ce texte — table.claim" })
-    expect(texteDuBloc("Modifier ce texte — table.claim")).toBe(LU.claim)
-    expect(texteDuBloc("Modifier ce texte — table.schema")).toBe("Appel de table.schema")
+    // #270 : au repos, l'appel se lit comme à la lecture ; ouvrir « Détail pour l'assistant » ne monte pas le champ.
+    const auRepos = await screen.findByRole("group", { name: "Modifier ce texte — table.claim" })
+    expect(auRepos.querySelector("p")?.textContent).toBe("Appel de table.claim")
+    const detail = within(auRepos).getByText("Détail pour l'assistant")
+    act(() => detail.focus())
+    fireEvent.click(detail)
+    expect(detail.closest("details")).toHaveAttribute("open")
+    expect(screen.queryByRole("textbox", { name: "Modifier ce texte — table.claim" })).toBeNull()
+    // Ouvert, le champ garde le texte d'avant, en entier.
+    expect(texteDuBloc("Modifier ce texte — table.claim", ouvrirLAppel("Modifier ce texte — table.claim").closest<HTMLElement>("[id]") ?? undefined)).toBe(LU.claim)
+    expect(texteDuBloc("Modifier ce texte — table.schema", ouvrirLAppel("Modifier ce texte — table.schema").closest<HTMLElement>("[id]") ?? undefined)).toBe("Appel de table.schema")
     // Ses arguments se lisent en texte brut : un appel ne rend pas ses liens au repos ; un texte, les siens (E05-S11, AC-26).
     expect([...document.querySelectorAll(".oto-block-rendu")].map((rendu) => rendu.closest("[id]")?.id)).toEqual([texteLie.ref])
     // Ouvert, puis quitté ou enregistré sans changement : rien ne part, le bloc reste un appel en base.
-    ouvrirLeChamp("Modifier ce texte — table.claim")
+    ouvrirLAppel("Modifier ce texte — table.claim")
     act(() => bouton("Ailleurs").focus())
     await unTour()
     // Quitté, le champ s'est démonté (1.1.3) : il se rouvre pour être enregistré, puis réécrit.
-    const champClaim = ouvrirLeChamp("Modifier ce texte — table.claim")
+    const champClaim = ouvrirLAppel("Modifier ce texte — table.claim")
     fireEvent.keyDown(champClaim, { key: "s", ctrlKey: true })
     await unTour()
     expect(api.fetchMock).not.toHaveBeenCalled()

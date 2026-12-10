@@ -348,6 +348,8 @@
 .oto-diagramme-code { margin-block-start: var(--space-1-5); }
 .oto-diagramme-code > summary { inline-size: fit-content; cursor: pointer; }
 .oto-diagramme-code[open] > summary { margin-block-end: var(--space-1-5); }
+/* Le titre d'un appel (`rendu-des-blocs.tsx`, #270) garde son « Détail pour l'assistant » contre lui : l'écart entre deux blocs passe sous le repli. */
+.oto-island-body[data-reading] .oto-reader-para:has(+ .oto-diagramme-code) { margin-block-end: 0; }
 
 /* Tree : l'indentation est une variable de profondeur posée par l'enveloppe ; imbriquer des `<ul>` casserait la navigation au clavier à plat. */
 

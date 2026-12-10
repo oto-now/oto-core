@@ -17,18 +17,18 @@ Texte complet : `.method/conventions/supabase-patterns.md`. La fiche suffit pour
 - Une insertion supabase-js de lignes aux clés différentes porte `{ defaultToNull: false }`. § Error Handling
 - Toute coupe d'une chaîne écrite en base passe par `clip`, jamais une moitié de paire de substitution ; une chaîne d'arguments du catalogue écrite en base passe par `wellFormed`. § Error Handling
 - Le paquet ne lit `platform` que par `db.tx` : aucun `.from(` ni `.rpc(` dans `server/`, `api/`, `mcp/` ; `READ_PAGE_ROWS` borne les lectures SQL bornées. § Error Handling
-- Aucun nouvel appel à `supabase.auth.*` ni nouvelle lecture du schéma `auth` hors des points admis (`auth.uid()` et `auth.jwt()` restent permis). § Couplage à Supabase (ADR-012)
-- La vérification du jeton s'injecte sur chaque porte (`VerifyToken`, `makeVerifyToken`) ; une porte n'appelle ni `jwtVerify` ni `getUser`. § Couplage à Supabase (ADR-012)
-- Le port de stockage ne lit d'un `HEAD` que l'existence et la taille, jamais le type (Supabase Storage relit `text/html` en `text/plain`) ; le bucket en mémoire joue ce fournisseur. § Couplage à Supabase (ADR-012)
-- Une lecture de taille au stockage envoie `accept-encoding: identity` hors de la signature, et ne lit jamais un `content-length` absent ou compressé (le CDN compresse `text/plain`) : repli sur `content-range` d'un `GET bytes=0-0`, sinon taille `null`, jamais `NaN`. § Couplage à Supabase (ADR-012)
-- Une hypothèse sur PostgREST (code `PGRST…`, `PT409`, `READ_PAGE_ROWS`, droit par colonne) ne s'écrit que dans `server/errors.ts`. § Couplage à Supabase (ADR-012)
-- La face SQL ne pose aucun `set` de session : rôle, claims et délais par `set_config(…, true)` ou `set local`, dans `server/sql.ts` seul. § Couplage à Supabase (ADR-012)
-- Un `db.tx` ne tient que ses requêtes : il n'ouvre pas la transaction d'une autre session, et son `fn` n'appelle ni `fetch`, ni `db.auth`, ni un client Auth, ni le service connecteurs. § Couplage à Supabase (ADR-012)
-- Dans un `db.tx`, aucun `catch` ne rattrape une erreur de base ; une course sur une clé unique se lit par `insert … on conflict do nothing returning` sans ligne. Exception écrite : sous l'écriture atomique d'un assistant (`write-atomic.ts`), l'erreur rattrapée par un service perd toute l'écriture, rejouée une fois. § Couplage à Supabase (ADR-012)
-- Tout `update` et tout `delete` de la face SQL portent un `where`. § Couplage à Supabase (ADR-012)
-- Un paramètre `json` ou `jsonb` passe par `sql.json(valeur)`, jamais `JSON.stringify(…)` (réservé à un paramètre `text`) ; une chaîne lue en `::text` se réécrit par `${chaine}::text::jsonb`, jamais `${chaine}::jsonb`. § Couplage à Supabase (ADR-012)
-- `sql(rows)` prend les colonnes de la première ligne : ses lignes sortent d'une même fabrique ou d'un groupe par colonnes. § Couplage à Supabase (ADR-012)
-- Une ligne insérée se retrouve dans le `returning` par son rang (ordre des valeurs), jamais par l'égalité d'une valeur flottante relue. § Couplage à Supabase (ADR-012)
-- Un paramètre `timestamptz` est une `Date` à la milliseconde ; une date relue pour être réécrite ou comparée à l'égalité reste en base ou passe en texte (`${tampon}::text::timestamptz`). § Couplage à Supabase (ADR-012)
-- Un ordre promis se pose par `order by` au niveau qui rend les lignes, jamais dans une sous-requête lue par `to_json` ou `json_agg`. § Couplage à Supabase (ADR-012)
-- Un `order by` ne nomme jamais seul l'alias d'une expression du `select` : qualifier la colonne (`blocks.updated_at`). § Couplage à Supabase (ADR-012)
+- Aucun nouvel appel à `supabase.auth.*` ni nouvelle lecture du schéma `auth` hors des points admis (`auth.uid()` et `auth.jwt()` restent permis). § Couplage à Supabase
+- La vérification du jeton s'injecte sur chaque porte (`VerifyToken`, `makeVerifyToken`) ; une porte n'appelle ni `jwtVerify` ni `getUser`. § Couplage à Supabase
+- Le port de stockage ne lit d'un `HEAD` que l'existence et la taille, jamais le type (Supabase Storage relit `text/html` en `text/plain`) ; le bucket en mémoire joue ce fournisseur. § Couplage à Supabase
+- Une lecture de taille au stockage envoie `accept-encoding: identity` hors de la signature, et ne lit jamais un `content-length` absent ou compressé (le CDN compresse `text/plain`) : repli sur `content-range` d'un `GET bytes=0-0`, sinon taille `null`, jamais `NaN`. § Couplage à Supabase
+- Une hypothèse sur PostgREST (code `PGRST…`, `PT409`, `READ_PAGE_ROWS`, droit par colonne) ne s'écrit que dans `server/errors.ts`. § Couplage à Supabase
+- La face SQL ne pose aucun `set` de session : rôle, claims et délais par `set_config(…, true)` ou `set local`, dans `server/sql.ts` seul. § Couplage à Supabase
+- Un `db.tx` ne tient que ses requêtes : il n'ouvre pas la transaction d'une autre session, et son `fn` n'appelle ni `fetch`, ni `db.auth`, ni un client Auth, ni le service connecteurs. § Couplage à Supabase
+- Dans un `db.tx`, aucun `catch` ne rattrape une erreur de base ; une course sur une clé unique se lit par `insert … on conflict do nothing returning` sans ligne. Exception écrite : sous l'écriture atomique (`write-atomic.ts` : un assistant, ou le genre seul publié par toute porte), l'erreur rattrapée par un service perd toute l'écriture, rejouée une fois. § Couplage à Supabase
+- Tout `update` et tout `delete` de la face SQL portent un `where`. § Couplage à Supabase
+- Un paramètre `json` ou `jsonb` passe par `sql.json(valeur)`, jamais `JSON.stringify(…)` (réservé à un paramètre `text`) ; une chaîne lue en `::text` se réécrit par `${chaine}::text::jsonb`, jamais `${chaine}::jsonb`. § Couplage à Supabase
+- `sql(rows)` prend les colonnes de la première ligne : ses lignes sortent d'une même fabrique ou d'un groupe par colonnes. § Couplage à Supabase
+- Une ligne insérée se retrouve dans le `returning` par son rang (ordre des valeurs), jamais par l'égalité d'une valeur flottante relue. § Couplage à Supabase
+- Un paramètre `timestamptz` est une `Date` à la milliseconde ; une date relue pour être réécrite ou comparée à l'égalité reste en base ou passe en texte (`${tampon}::text::timestamptz`). § Couplage à Supabase
+- Un ordre promis se pose par `order by` au niveau qui rend les lignes, jamais dans une sous-requête lue par `to_json` ou `json_agg`. § Couplage à Supabase
+- Un `order by` ne nomme jamais seul l'alias d'une expression du `select` : qualifier la colonne (`blocks.updated_at`). § Couplage à Supabase

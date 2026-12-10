@@ -1,7 +1,7 @@
 # Outils MCP
 
 - **Statut** : validé avec JB le 23/09/2026
-- **Dernière révision** : 2026-11-22 (ADR-009 § 3 révisé au statut proposé le 2026-10-02, en attente de la mesure du banc)
+- **Dernière révision** : 2026-12-03 (ADR-009 § 3 révisé au statut proposé le 2026-10-02, en attente de la mesure du banc)
 
 ## Résumé
 
@@ -84,7 +84,7 @@ Une ligne par appel, écrite après la réponse ([journal et retours](journal-et
 - E03-S01 N2 : les refus d'un non-membre ne sont pas journalisés : la porte rend son refus sans ligne, le journal n'admettant que les membres de l'organisation.
 - E03-S01 N4 : `journal.error` s'écrit `<code>: <message>`, coupé à 500 caractères (`journalError`) aux deux portes, jamais au milieu d'une paire de substitution.
 - E03-S01 N5 : toute valeur dont la clé contient `secret`, `token`, `passw`, `authorization`, `apikey` ou `privatekey` (sans casse, sans `-` ni `_`) est masquée ; une clé `key` seule ne l'est pas (clé métier des lignes). E03-S01 N29 : le masquage descend de six niveaux, un par objet ou tableau traversé (`MASK_DEPTH`) ; au-delà, la valeur est gardée telle quelle et le parcours reste borné.
-- E03-S01 N19 : jeton sans email : le refus du non-membre le nomme « user <sub> », et ce libellé sert de nom de repli à un membre sans nom ni email (bloc personne, annuaire).
+- E03-S01 N19 : jeton sans email : le refus du non-membre ne nomme ni la personne ni son email ; « user <sub> » sert de nom de repli à un membre sans nom ni email (bloc personne, annuaire).
 - E03-S01 N31 : aucune chaîne du journal ni aucun nom servi au host ne porte une moitié de paire de substitution : toute coupe passe par `clip`, et ce que le host envoie est rendu bien formé (U+FFFD).
 
 ### Résultats et refus (ADR-002 § 4, § 7)
@@ -103,7 +103,7 @@ Le détail des opérations vit dans [lecture et écriture des pages](lecture-et-
 - HN-E11S03-22 : dans le résultat d'`append` qui prolonge une liste, « +N » est la croissance de la section en caractères. HN-E11S03-23 : « the list continues with N more items » compte les éléments ajoutés, sous-éléments compris.
 - HN-E11S03-10 : la ligne « - (start of page, N characters) » n'est que dans le texte du plan et de `staleState` : compte de sections, `data.outline` et plan de l'écran inchangés. HN-E11S03-24 : `staleState` d'une page sans titre : la ligne de début de page, puis « - (no section) ».
 - HN-E11S03-25 : le résultat de `move_block` vers une section cite son titre tel que rangé, non tel que demandé. HN-E11S03-26 : un titre déplacé vers une sous-section de la section qu'il ouvre n'est pas refusé ; seul `section` égal à la section qu'il ouvre l'est (« a heading cannot move into the section it heads. »).
-- HN-E11S19-5 : P37 gardée : pas de champ `triggers`. Les « words in common » d'une candidate (`wordsInCommon`) approchent les lexèmes du score : mots de quatre lettres au moins, sans casse ni accents, égaux ou de mêmes cinq premières lettres ; ils disent quoi ajouter au résumé, pas le calcul (trigrammes et correction par le lexique non montrés). Sans procédure servie, la ligne dit le seuil et l'écart de l'organisation.
+- HN-E11S19-5 : P37 gardée : pas de champ `triggers`. Les « words in common » d'une candidate (`wordsInCommon`) approchent les lexèmes du score : mots de quatre lettres au moins, sans casse ni accents, égaux ou de mêmes cinq premières lettres ; ils disent quoi ajouter au résumé, pas le calcul (trigrammes et correction par le lexique non montrés). Depuis le 2026-11-26 (décision de JB), ni eux, ni le score, ni le seuil et l'écart ne sont servis à l'assistant : l'aperçu de l'écran « Contexte » les rend en données (`previewContext`, `candidates[].words`, `related`), pour l'auteur.
 - HN-E11S19-6 : genre `edit` : liste fermée de verbes qui modifient un texte (`modifie`, `corrige`, `change`, `remplace`, `mets à jour`, `réécris`, `reformule`, `renomme`, et leurs infinitifs après une formule de demande). Ni « ajoute » (une création), ni `supprime`, `retire`, `efface` : une suppression passe par `node.trash`, `table.delete_rows` ou l'en-tête d'un tableau par `write` (golden TDN1, PD2, TB3) (AC-d3).
 - HN-E11S19-7 : une question dont la personne est le sujet et un tiers (`lui`, `leur`) l'objet, avant le verbe, est une action (« Qu'est-ce que je lui réponds ? ») ; « Qu'est-ce que j'ai à faire ? » reste une question de données (golden TD4) ; « Qu'est-ce que je leur dois ? » passe en action : accepté.
 - HN-E11S19-8 : `functions` est un chemin réservé de `read`, comme `journal` (P22) : un nœud à ce chemin n'est plus lisible par `read` (l'écran le lit) ; `write` refuse ce chemin et le slug d'équipe `functions` est réservé (`server/teams.ts`) ; aucune contrainte de base : une équipe existante au slug `functions` ferait échouer la migration.
@@ -153,6 +153,8 @@ Le détail des opérations vit dans [lecture et écriture des pages](lecture-et-
 - Les cas de test du contrat figé et du routage sont dans [les requêtes de référence](../reference/mcp-golden-queries.md).
 - Les noms `<connecteur>_act.<fonction>` ne valent que pour les connecteurs décrits : les fonctions natives, celle du connecteur simulé `mail` (`mail.send_draft`) et celles de l'ERP gardent leur nom, quelle que soit leur classe (issue « `call` porte aussi les envois », oto-now/oto-core#61). `read` d'un nom simple ne donne pas le nom `_act` (refus ordinaire), et les exemples de la description de `call` peuvent citer une écriture `_act`.
 
+- `call` reste figé par ajout (ADR-002 § 1), mais son champ `confirm` accepte en plus le jeton `confirm_token`, et `confirm: true` n'exécute plus une fonction sensible sur MCP quand l'hôte a posé `PLATFORM_VAULT_KEY` ([connecteurs et comptes](connecteurs-et-comptes.md), H86). Une conversation à l'ancienne description reçoit le récapitulatif et son jeton, et confirme au tour suivant ; un nouveau nom d'outil a été écarté, il aurait cassé toutes les connexions existantes.
+
 ## Questions ouvertes
 
 - Ce qui rouvrirait ADR-009 § 1 et § 2 : un besoin de notification du serveur vers le client (inopérant de toute façon sur claude.ai et ChatGPT).
@@ -177,3 +179,5 @@ Le détail des opérations vit dans [lecture et écriture des pages](lecture-et-
 - 2026-11-17 : la description de `find` gagne une phrase, la relance en cours de tâche (« Also use it in the middle of a task… ») — décidé par le responsable du produit (source : cadrage du 17/11/2026 sur la vue invité).
 - 2026-11-17 : la fonction `team.shares` derrière `call` (connecteur natif `team`, classe `read`) : les partages d'une équipe, sans rien changer aux six outils — décidé par le responsable du produit (source : cadrage du 17/11/2026 sur la vue invité).
 - 2026-11-22 : les fonctions `member.list`, `member.add`, `member.set_teams`, `member.remove` (connecteur natif `member`) et `team.create` (connecteur natif `team`) derrière `call` : un hôte qui sert de client MCP gère les membres et les équipes d'une organisation sous le jeton de la personne qui agit, sans rien changer aux six outils — demandé par le responsable d'Oto (source : besoin d'un hôte en marque blanche, 22/11/2026).
+- 2026-11-26 : HN-E11S19-5 amendée : les mots en commun, le score et le seuil quittent le texte servi pour les données de l'aperçu — décidé par JB (source : deux ratés de découverte du 26/11/2026).
+- 2026-12-03 : `confirm` de `call` accepte le jeton de confirmation, écart à ADR-002 § 1 noté — décidé par JB (source : choix « jeton sans base » du 03/12).

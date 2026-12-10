@@ -217,9 +217,10 @@ function ChampsDuBloc({ rangee, forme, verrouille, liens, menuOuvert, ouvert, su
       joindre={joindre}
       integrer={integrer}
       // Hors du focus, un diagramme non vide se lit comme à la lecture ; pendant la frappe, rien ne se redessine. Sans
-      // sa référence : l'ancre est déjà sur l'élément du bloc (`BlocEcrit`).
+      // sa référence : l'ancre est déjà sur l'élément du bloc (`BlocEcrit`). Un appel inchangé aussi (#270) : son titre,
+      // ses arguments repliés ; le champ ouvert garde `texteDUnAppel`.
       diagrammeLu={
-        forme === "diagramme" && texte.trim() !== "" ? (
+        (forme === "diagramme" && texte.trim() !== "") || bloc.type === "call" ? (
           <RenduDUnBloc bloc={{ type: bloc.type, text: texte, data: bloc.data }} Lien="a" hrefDuChemin={(chemin) => `${liens.prefixe}${chemin}`} />
         ) : undefined
       }

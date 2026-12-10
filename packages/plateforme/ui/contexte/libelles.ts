@@ -6,9 +6,12 @@
 // cloisonnement par grain, jamais le nom d'un collègue. Retiré : « déposé dans les instructions du
 // serveur MCP » (architecture § 10), l'aide servie (`help`).
 import type { TeamView } from "../../schemas"
-import { PERSO, SECTION_PERSO, TOUT_LE_MONDE } from "../arbre/depuis-l-arbre"
-import { nombreLisible } from "../format/nombres"
-import { estUnContexte } from "./parties-du-contexte"
+import { PERSO, SECTION_PERSO, titreDeContexte, TOUT_LE_MONDE } from "../arbre/depuis-l-arbre"
+import { nombreLisible, scoreLisible } from "../format/nombres"
+import { estUnContexte, type PourLAuteur } from "./parties-du-contexte"
+
+/** Les mots de la demande trouvés dans un titre ou un résumé (le routage les compte) : ce qu'un auteur ajouterait au résumé. */
+const motsEnCommun = (mots: readonly string[]) => (mots.length === 0 ? "aucun mot en commun" : `mots en commun : ${mots.join(", ")}`)
 
 /** Les équipes de l'organisation (`listTeams`) : le nom d'un Contexte d'équipe. */
 export type EquipesNommees = readonly Pick<TeamView, "slug" | "name">[]
@@ -34,8 +37,6 @@ export function porteeDe(chemin: string, equipes: EquipesNommees): Portee {
  */
 export const ANNEXES = {
   titre: "À quoi sert cette page",
-  /** La seconde phrase (HN-E05S13-16) : la fin de l'introduction d'oto-frontend, seule gardée. */
-  ecriture: "Vous l'écrivez comme n'importe quelle page.",
 } as const
 
 /**
@@ -46,9 +47,23 @@ export const ANNEXES = {
 export function aQuoiSert(portee: Portee): string {
   if (portee.genre === "all") return "Ce que votre Claude/ChatGPT/Mistral, comme celui de chaque membre de l'organisation, lit à chaque conversation."
   if (portee.genre === "equipe") return `Ce que votre Claude/ChatGPT/Mistral, comme celui de chaque membre de l'équipe ${portee.nom}, lit à chaque conversation.`
-  if (portee.genre === "private") return "Ce que votre assistant lit à chaque conversation ; vous seul le recevez."
+  // « Mes instructions » : ce que suit l'assistant de la personne, quel qu'il soit.
+  if (portee.genre === "private") return "Ce que votre assistant suit pour vous, quel qu'il soit ; vous seul le recevez."
   return "Ce que l'assistant de la personne de cet espace lit à chaque conversation ; elle seule le reçoit."
 }
+
+/**
+ * La reprise sur « Mes instructions » : la phrase que la personne copie dans son assistant, qui range dans la page les
+ * préférences qu'il garde dans sa mémoire ; sans elle, ces préférences restent dans un seul assistant.
+ */
+/** La section du pied d'un Contexte (refonte #217) : la jauge, puis l'ordre de lecture. */
+export const PIED_DU_CONTEXTE = { titre: "Ce que reçoit votre assistant" } as const
+
+export const REPRISE_DES_PREFERENCES = {
+  explication: "Votre assistant garde déjà des préférences ? Copiez-lui cette phrase : il les range ici.",
+  phrase: "Range mes préférences actuelles dans mes instructions Oto, sans doublon",
+  cible: "la phrase de reprise",
+} as const
 
 /**
  * Les blocs de `context` qui ne sont pas un Contexte, par leur nom servi (E03-S08) ; un nom inconnu se montre
@@ -72,7 +87,8 @@ export function nomDuBloc(bloc: { name: string }, equipes: EquipesNommees): stri
   if (!estUnContexte(bloc.name)) return NOMS_DES_BLOCS[bloc.name] ?? bloc.name
   const portee = porteeDe(bloc.name, equipes)
   if (portee.genre === "equipe") return `Contexte : équipe ${portee.nom}`
-  return `Contexte : ${portee.genre === "all" ? TOUT_LE_MONDE : SECTION_PERSO}`
+  // Le Privé servi se nomme comme son titre, « Mes instructions » : un seul nom pour la même page.
+  return portee.genre === "all" ? `Contexte : ${TOUT_LE_MONDE}` : titreDeContexte(SECTION_PERSO)
 }
 
 /**
@@ -80,9 +96,8 @@ export function nomDuBloc(bloc: { name: string }, equipes: EquipesNommees): stri
  * sans taille, état, note des versions ni total ; « Ordre de lecture » ne reste que le nom accessible de la liste.
  */
 export const APERCU_DU_CONTEXTE = {
-  titre: "Voici ce que votre agent va lire",
   legende: "Ordre de lecture",
-  ceContexte: "(ce contexte)",
+  ceContexte: "(cette page)",
   echec: "L'aperçu n'a pas pu être calculé.",
 } as const
 
@@ -91,9 +106,17 @@ export const APERCU_DU_CONTEXTE = {
  * sans plafond, et ce qui se passe au-delà. Les nombres viennent de l'aperçu, jamais écrits ici.
  */
 export const JAUGE_DU_BUDGET = {
-  /** « Votre assistant reçoit 13 971 caractères de contexte sur 35 000 possibles ; celui-ci en pèse 64. » */
-  phrase: ({ total, budget, poids, depasse }: { total: string; budget: string; poids: string | null; depasse: boolean }) =>
-    `Votre assistant reçoit ${total} caractères de contexte sur ${budget} possibles${depasse ? " : la suite est coupée ou résumée." : " ;"} ${depasse ? "Celui-ci" : "celui-ci"} ${poids === null ? "n'est pas encore servi." : `en pèse ${poids}.`}`,
+  /**
+   * #270 : la place occupée en pourcentage, sans chiffres bruts. « Votre assistant lit tout son contexte : il occupe 21 % de
+   * la place disponible, dont 2 % pour cette page. » Au-delà du plafond, aucun pourcentage du total ; `part` est
+   * absent quand ce Contexte n'est pas servi.
+   */
+  phrase: ({ total, part, depasse }: { total: string; part: string | null; depasse: boolean }) =>
+    depasse
+      ? `Le contexte de votre assistant dépasse la place disponible : la fin est coupée, il peut la lire à la demande. ${part === null ? "Cette page n'en fait pas encore partie." : `Cette page en occupe ${part}.`}`
+      : `Votre assistant lit tout son contexte : il occupe ${total} de la place disponible${part === null ? ". Cette page n'en fait pas encore partie." : `, dont ${part} pour cette page.`}`,
+  /** Une part non nulle qui s'arrondit à 0 % : « moins de 1 % ». */
+  moinsDe: (unPourcent: string) => `moins de ${unPourcent}`,
   tient: "Tout tient.",
   depasse: "Le plafond est dépassé.",
 } as const
@@ -116,21 +139,23 @@ export const CONTEXTE_SERVI = {
  * conversation, seul le publié ; relu quand un Contexte reçu change : `server/ctx.ts`, `requireCtx`), la procédure servie
  * quand le routage la reconnaît dans la demande (`decide` de `server/routing.ts` : seuil et écart), et son ordre (`assembleContext` de
  * `server/context/index.ts`, `contextPaths` et `contextBody` de `blocks/contexts.ts`, le bloc `recent` et ses nouveautés,
- * le plafond de `engine.ts`). Aucune borne chiffrée : elles vivent dans `server/`, que l'écran ne lit pas.
+ * le plafond de `engine.ts`). Aucune borne chiffrée : elles vivent dans `server/`, que l'écran ne lit pas. #270 : deux
+ * phrases, le reste sous « En savoir plus » ; ni le nom de l'outil ni le brouillon (la publication suit la frappe, D135).
  */
 export const EXPLICATION_DU_CONTEXTE = {
-  ceQuEst: "Le contexte, c'est ce que votre Claude/ChatGPT/Mistral lit au début de chaque conversation sur votre travail, avant de vous répondre.",
-  fonctionnement:
-    "Oto le lui donne par son outil « context », au début de chaque nouvelle conversation : ce que vous publiez dans un Contexte y arrive dès la suivante, un brouillon jamais. Si la version publiée d'un Contexte que vous recevez change pendant une conversation, l'assistant relit le contexte avant de continuer.",
-  ordre: "Il est assemblé dans cet ordre :",
+  ceQuEst: "Le contexte, c'est ce que votre Claude/ChatGPT/Mistral lit au début de chaque conversation, avant de vous répondre.",
+  publication: "Ce qui est écrit dans un Contexte est publié quelques secondes après la dernière frappe ; votre assistant le lit dès la conversation suivante.",
+  enSavoirPlus: "En savoir plus",
+  pendantUneConversation: "Si un Contexte que vous recevez change pendant une conversation, votre assistant reçoit la nouvelle version à sa prochaine action dans Oto.",
+  ordre: "Le contexte est assemblé dans cet ordre :",
   etapes: [
-    "l'adresse de cet Oto et ses règles, les mêmes pour tous (non montrées ici) ;",
-    "les procédures les plus proches de votre demande, la meilleure en tête quand Oto en reconnaît clairement une, que l'assistant lit avant d'en suivre les étapes, et les pages et tableaux proches (montrés quand vous testez une demande) ;",
-    "le Contexte de Tout le monde, puis le vôtre (Privé), puis celui de chacune de vos équipes : chacun s'ouvre sur quelques faits (l'organisation, vous, l'équipe et ses connecteurs), puis son texte, puis la liste des contenus rangés dessous et des pages qu'il cite, par leur titre et leur résumé, sans leur contenu ;",
-    "ce que d'autres équipes partagent avec vous, calculé d'après les partages : votre assistant sait ce qu'il peut lire dans les équipes dont vous n'êtes pas membre ;",
-    "vos contenus récents, les pages et tableaux que vous avez lus ou écrits ces derniers temps, avec les nouveautés depuis votre dernière conversation (contenus publiés, marqués comme tels, et connecteurs activés).",
+    "les règles de cet Oto, les mêmes pour tous (non montrées ici) ;",
+    "les procédures et les pages les plus proches de votre demande (montrées quand vous testez une demande) ;",
+    "le Contexte de Tout le monde, puis vos instructions, puis celui de chacune de vos équipes, chacun avec la liste des contenus rangés dessous, par leur titre et leur résumé ;",
+    "ce que d'autres équipes partagent avec vous ;",
+    "vos contenus récents et les nouveautés depuis votre dernière conversation.",
   ],
-  plafond: "Le tout a une longueur maximale : ce qui dépasse est coupé, et le texte le signale.",
+  plafond: "Le tout a une longueur maximale : ce qui dépasse est coupé, et votre assistant peut lire la suite à la demande.",
 } as const
 
 /**
@@ -147,7 +172,8 @@ export const TEST_D_UNE_DEMANDE = {
   retenue: "Procédure retenue",
   aucune: "Aucune procédure retenue",
   proches: "Procédures proches",
-  score: (score: number) => `score ${score.toFixed(2).replace(".", ",")}`,
+  /** Le score d'une procédure, puis ses mots en commun avec la demande quand l'aperçu les donne. */
+  score: (score: number, mots?: readonly string[]) => `(score ${scoreLisible(score)}${mots === undefined ? "" : ` ; ${motsEnCommun(mots)}`})`,
   texteExact: "Texte exact envoyé à l'assistant",
   /** Le titre en deux morceaux : sur un écran étroit, seul le premier est montré, pour que la taille tienne sur sa ligne. */
   texteExactCourt: "Texte exact",
@@ -180,10 +206,11 @@ export const LIGNES_SERVIES = {
   linked: "Pages citées",
   /** L'équipe d'une vue invité, et ses responsables quand elle en nomme. */
   equipe: (nom: string, responsables: string) => (responsables === "" ? `Équipe ${nom}` : `Équipe ${nom} · ${responsables.includes(", ") ? "Responsables" : "Responsable"} : ${responsables}`),
-  /** Un contenu proche de la demande testée : son genre et son score. */
-  proche: (nature: string, score: string) => `${NATURES[nature] ?? nature}, score ${score.replace(".", ",")}`,
-  /** Le dernier repli : les contenus qu'une équipe partage, comptés. */
-  partages: (nombre: number) => (nombre > 1 ? `${nombreLisible(nombre)} contenus partagés avec vous` : "1 contenu partagé avec vous"),
+  /** Un contenu proche de la demande testée : son genre, puis, lus dans les données de l'aperçu, son score et ses mots en commun. */
+  proche: (nature: string, auteur?: PourLAuteur) =>
+    auteur ? `${NATURES[nature] ?? nature} ${TEST_D_UNE_DEMANDE.score(auteur.score, auteur.mots)}` : (NATURES[nature] ?? nature),
+  /** La dernière ligne de la vue invité : les points d'entrée au-delà de ceux listés, que l'assistant trouve par `find`. */
+  partages: (nombre: number) => (nombre > 1 ? `et ${nombreLisible(nombre)} autres contenus partagés avec vous` : "et 1 autre contenu partagé avec vous"),
   /** Les contenus lisibles sous un dossier partagé. */
   dessous: (nombre: number) => `et ${accorde(nombre, "contenu", "contenus")} dessous`,
   suite: "La suite de ce contexte est lue à la demande.",

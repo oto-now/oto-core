@@ -23,7 +23,7 @@ import { createPlatformDb, type PlatformDb } from "../../packages/plateforme/ser
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import { callFunction } from "../../packages/plateforme/server/function-call"
 import type { Identity } from "../../packages/plateforme/server/identity"
-import { failedEntry, PERSONAL, servedEntry, withheldValues, withoutWithheld, type JournalEntry } from "../../packages/plateforme/server/journal"
+import { failedEntry, loggedArgs, PERSONAL, servedEntry, withheldValues, withoutWithheld, type JournalEntry } from "../../packages/plateforme/server/journal"
 import type { NodeRow } from "../../packages/plateforme/server/nodes/lookup"
 import { readNodeFile } from "../../packages/plateforme/server/nodes/read-file"
 import { describedConnector } from "../factories/described-connector"
@@ -102,10 +102,37 @@ describe("arguments marked personal", () => {
     failedEntry(failed, { code: "not_found", message: `No person has the email ${EMAIL}.` }, { ctx: null, host: null, resultChars: 0, trace: { personal: [EMAIL] } })
     expect(failed.error).toBe(`not_found: No person has the email ${PERSONAL}.`)
     expect(JSON.stringify(failed.args)).not.toContain(EMAIL)
-    // Coupés à 2 048 caractères, les arguments gardent leur début (`head`) : la valeur en est retirée aussi.
+    // Coupés à 2 048 caractères, les arguments perdent leur début (`head`) : la valeur n'en sort pas.
     const long = { ...opened(), args: { _truncated: true, head: `{"function":"erp.lookup_person","arguments":{"email":"${EMAIL}"` } }
     servedEntry(long, { text: "", personal: [EMAIL] }, { ctx: null, host: null, resultChars: 0 })
     expect(JSON.stringify(long.args)).not.toContain(EMAIL)
+  })
+
+  // Les arguments sont coupés à 2 048 caractères dès l'ouverture de la ligne, avant que l'appel ne dise ses places
+  // marquées : une valeur coupée par la borne, ou échappée par la sérialisation, ne se retrouvait plus dans le `head`.
+  it("should leave no part of a long or escaped personal value in the line, arguments and error", () => {
+    const long = `camille-${"x".repeat(2992)}`
+    const escaped = `Camille "Cam" Exemple\nligne 2`
+    const lineOf = (value: string, padding: number): JournalEntry => ({
+      org_id: "org-1",
+      user_id: "user-1",
+      method: "tools/call",
+      args: loggedArgs({ function: "erp.lookup_person", arguments: { email: value, note: "n".repeat(padding) } }),
+    })
+    const lines = [lineOf(long, 0), lineOf(escaped, 2100), lineOf(escaped, 0)]
+    servedEntry(lines[0], { text: "", personal: [long] }, { ctx: null, host: null, resultChars: 0 })
+    failedEntry(lines[1], { code: "not_found", message: `No person is named ${escaped}.` }, { ctx: null, host: null, resultChars: 0, trace: { personal: [escaped] } })
+    const refused = lineOf("x", 0)
+    failedEntry(refused, { code: "not_found", message: `No person has the email ${long}.` }, { ctx: null, host: null, resultChars: 0, trace: { personal: [long] } })
+    servedEntry(lines[2], { text: "", personal: [escaped] }, { ctx: null, host: null, resultChars: 0 })
+
+    const written = [...lines, refused].map((line) => JSON.stringify(line))
+    expect(written.map((text) => [text.includes("camille-x"), text.includes("Camille")])).toEqual(written.map(() => [false, false]))
+    expect([lines[0].args, lines[2].args, refused.error]).toEqual([
+      { _truncated: true, head: PERSONAL },
+      { function: "erp.lookup_person", arguments: { email: PERSONAL, note: "" } },
+      `not_found: No person has the email ${PERSONAL}.`,
+    ])
   })
 
   it("should keep out of the target of an HTTP line every value of the body that the route's list leaves out", () => {
@@ -160,10 +187,12 @@ describe("file contents withheld by the host", () => {
   it("should refuse to serve the contents of a file before reading anything, naming the page that shows its name", async () => {
     registerDataPolicy({ fileContents: "metadata" })
     const node = { id: "node-1", path: "clients/dossier" } as unknown as NodeRow
-    const error = await refusal(readNodeFile(noDb, identity, { input: { path: node.path, file: "file-1" }, file: "file-1", node, prefix: "acme" }))
-    // Une partie du fichier (`section`, lecteurs de fichiers) est retenue de même.
-    const part = await refusal(readNodeFile(noDb, identity, { input: { path: node.path, file: "file-1", section: "*" }, file: "file-1", node, prefix: "acme" }))
-    for (const refused of [error, part]) {
+    const serving = { route: "https://acme.test/f", pseudonymized: false }
+    const error = await refusal(readNodeFile(noDb, identity, { input: { path: node.path, file: "file-1" }, file: "file-1", node, prefix: "acme" }, serving))
+    // Une partie du fichier (`section`, lecteurs de fichiers) est retenue de même, et l'original (`raw`).
+    const part = await refusal(readNodeFile(noDb, identity, { input: { path: node.path, file: "file-1", section: "*" }, file: "file-1", node, prefix: "acme" }, serving))
+    const raw = await refusal(readNodeFile(noDb, identity, { input: { path: node.path, file: "file-1", raw: true }, file: "file-1", node, prefix: "acme" }, serving))
+    for (const refused of [error, part, raw]) {
       expect(refused instanceof PlatformError && [refused.code, refused.message, refused.details]).toEqual([
         "forbidden",
         "The contents of files are not served to assistants at Acme: only their name, size and type, shown in clients/dossier. Ask the user to open the file.",

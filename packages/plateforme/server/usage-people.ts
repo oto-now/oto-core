@@ -12,7 +12,7 @@ export type PeopleReads = {
   conversations: readonly { user_id: string | null; assistant: string | null }[]
   /** Par personne : ses appels de la fenêtre et son dernier appel, au-delà de la fenêtre. */
   activity: readonly { user_id: string; calls: number; last: string | null }[]
-  /** Les demandes de `context` de la fenêtre, par personne et cible. */
+  /** Les cibles servies par `context` ou lues par `read` dans la fenêtre, par personne, comptées une fois par conversation. */
   demands: readonly { user_id: string | null; target: string; count: number }[]
   /** Les contenus dont un bloc publié a été écrit dans la fenêtre, par auteur et origine (`agent`, `human`). */
   authorship: readonly { user_id: string | null; origin: string | null; node_id: string }[]
@@ -65,13 +65,14 @@ function personRow(person: DirectoryEntry, reads: PeopleReads, input: PeopleInpu
   const conversations = reads.conversations.filter((row) => row.user_id === person.userId)
   const activity = reads.activity.find((row) => row.user_id === person.userId)
   const pages = (origin: string) => new Set(reads.authorship.filter((row) => row.user_id === person.userId && row.origin === origin).map((row) => row.node_id)).size
+  // Un appel d'assistant vaut une connexion : la connexion à l'écran n'est notée que par la session de l'hôte.
   const last = latest([person.lastSignInAt, activity?.last])
-  const neverSignedIn = person.lastSignInAt === null
+  const neverSignedIn = last === null
   return {
     userId: person.userId,
     name: person.name,
     teams: input.roster.memberships.flatMap((link) => (link.userId === person.userId ? (teamNames.get(link.teamId) ?? []) : [])).sort((a, b) => a.localeCompare(b, "fr")),
-    lastSignInAt: person.lastSignInAt,
+    lastSignInAt: last,
     lastAssistantUse: activity?.last ?? null,
     conversations: conversations.length,
     calls: activity?.calls ?? 0,
@@ -79,7 +80,7 @@ function personRow(person: DirectoryEntry, reads: PeopleReads, input: PeopleInpu
     pagesByAssistant: pages("agent"),
     assistant: mostFrequent(conversations.map((row) => row.assistant)),
     neverSignedIn,
-    inactive: !neverSignedIn && (last === null || Date.parse(last) < input.now.getTime() - INACTIVE_DAYS * DAY_MS),
+    inactive: last !== null && Date.parse(last) < input.now.getTime() - INACTIVE_DAYS * DAY_MS,
   }
 }
 

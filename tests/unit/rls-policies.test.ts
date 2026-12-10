@@ -148,6 +148,13 @@ ADDED.push("connector_activations_insert_server")
 // L'API de l'hôte d'une organisation (`20261123150000`, fonctions d'un hôte) : lue par les membres, écrite par l'équipe
 // plateforme sur une organisation qu'elle atteint (`STAFF_ROLE_REQUIRED`).
 ADDED.push("host_apis_select_member", "host_apis_insert_staff", "host_apis_update_staff")
+// Les connecteurs privés d'une organisation et leurs versions (`20261127170000`, connecteurs privés) : lus par les membres,
+// écrits sous le rôle du serveur seul, pour l'équipe plateforme sur une organisation qu'elle atteint (`STAFF_ROLE_REQUIRED`).
+ADDED.push("private_connectors_select_member", "private_connectors_insert_staff", "private_connectors_update_staff")
+ADDED.push("private_connector_versions_select_member", "private_connector_versions_insert_staff")
+// Les équipes d'une invitation (`20261202185231`, personne en attente) : lues, ajoutées et retirées par l'administrateur
+// ou le responsable de l'équipe de la ligne, sur une invitation ouverte de l'organisation (`ROLE_REQUIRED`).
+ADDED.push("invitation_teams_select_admin_lead", "invitation_teams_insert_admin_lead", "invitation_teams_delete_admin_lead")
 
 /** Portée plateforme : les seules policies où `is_staff()` reste (HN-E01S08-3). */
 const PLATFORM_SCOPE = [
@@ -178,6 +185,9 @@ const ROLE_REQUIRED: Record<string, string> = {
   members_update_admin: "updateMember (server/members.ts): requireAdmin, isOrgAdmin",
   invitations_insert_admin: "inviteMember (server/invitations.ts): invitationOptions, isOrgAdmin, or a lead inviting a member into a team she leads (leadsTeam)",
   invitations_update_revoke: "revokeInvitation, withdraw (server/invitations.ts): its sender or isOrgAdmin",
+  invitation_teams_select_admin_lead: "listInvitations, openInvitation (server/invitations.ts, pending-members.ts): visibleTeamIds, isOrgAdmin, or the lead of the row's team (leadsTeam)",
+  invitation_teams_insert_admin_lead: "insertInvitation, changeInvitationTeams (server/invitations.ts, pending-members.ts): invitationOptions, isOrgAdmin, or the lead of the added team (leadsTeam), on an open invitation",
+  invitation_teams_delete_admin_lead: "changeInvitationTeams (server/pending-members.ts): invitationOptions, isOrgAdmin, or the lead of the removed team (leadsTeam), on an open invitation",
   teams_insert_admin: "createTeam (server/teams.ts): requireAdmin, isOrgAdmin",
   teams_update_admin: "updateTeam (server/teams.ts): requireAdmin, isOrgAdmin",
   team_members_insert_admin: "addTeamMember (server/teams.ts): requireComposer, isOrgAdmin, or a lead adding a member (leadsTeam); setSoleLead: isOrgAdmin",
@@ -197,7 +207,7 @@ const ROLE_REQUIRED: Record<string, string> = {
   // L'ajout d'un bloc n'y est plus (`20261021180000`) : l'écriture de son nœud se juge une fois par instruction, par le
   // déclencheur `blocks_write_guard` (`tests/integration/ecriture-des-blocs-par-instruction.test.ts`).
   blocks_update_writer:
-    "updateRow (server/tables/row-store.ts), writeDecision (server/tables/review.ts) after requireWrite for table.write, table.claim, table.release, the review and the import; writePurge (server/tables/evolution-publish.ts) after requireNodeLevel publish: a row, node_level_for >= 2 on that row alone; writeUpdate of saveDraft (server/nodes/store.ts): a draft block, its draft (blocks_select_level) and blocks_write_guard",
+    "updateRow (server/tables/row-store.ts), writeDecision (server/tables/review.ts) after requireWrite for table.write, table.claim, table.release, the review and the import; writePurge (server/tables/evolution-publish.ts) after requireNodeLevel publish: a row, node_level_for >= 2 on that row alone; writeUpdate and releaseKeys of saveDraft (server/nodes/store.ts): a draft block, its draft (blocks_select_level) and blocks_write_guard",
   blocks_delete_writer:
     "deleteJudged (server/tables/delete-rows.ts) after requireWrite: a row, node_level_for >= 2 on that row alone; deleteBlocks of saveDraft (server/nodes/store.ts) after requireNodeLevel write: a draft block, its draft (blocks_select_level) and blocks_write_guard",
   // Les lectures du contenu (migration `20261021130000`) ; `nodes_select_level` reste à l'appartenance, en attente d'une décision.
@@ -231,6 +241,11 @@ const STAFF_ROLE_REQUIRED = [
   // refreshHostApi (server/host-api/service.ts) : isStaff, sur une organisation atteinte (member_orgs).
   "host_apis_insert_staff",
   "host_apis_update_staff",
+  // savePrivateConnector, restorePrivateConnector, removePrivateConnector (server/private-connectors/service.ts) : isStaff,
+  // sur une organisation atteinte (member_orgs), sous le rôle du serveur.
+  "private_connectors_insert_staff",
+  "private_connectors_update_staff",
+  "private_connector_versions_insert_staff",
 ]
 
 /** Un niveau ou un rôle calculé en base. */

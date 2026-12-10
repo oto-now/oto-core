@@ -130,7 +130,8 @@ describe.skipIf(!sqlConfigured || privatePending)(
       // Chaque session écrit ses lignes d'un coup : l'ordre se lit par personne.
       const of = (person: Person) => lines.filter((line) => line.user_id === ref.people[person].id).map((line) => [line.tool?.replace(`${prefix}_`, ""), line.target, line.is_error])
       expect(of("lea")).toEqual([
-        ["context", "Écris une procédure de relance", false],
+        // Aucune procédure servie : la cible est vide, la phrase n'est jamais journalisée.
+        ["context", null, false],
         ["write", path, false],
         ["context", path, false],
         ["read", path, false],

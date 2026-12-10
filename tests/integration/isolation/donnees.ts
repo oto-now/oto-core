@@ -47,6 +47,7 @@ export const MARKERS = {
 /** Rattachement d'une table sans `org_id` à son organisation, par sa ligne parente (AC3). */
 const PARENTS: Readonly<Record<string, { table: string; column: string }>> = {
   team_members: { table: "teams", column: "team_id" },
+  invitation_teams: { table: "invitations", column: "invitation_id" },
   node_versions: { table: "nodes", column: "node_id" },
   node_drafts: { table: "nodes", column: "node_id" },
 }
@@ -328,6 +329,15 @@ async function seedRows(fx: LocalFixtures, admin: TestSql, of: { b: Place; peopl
     insert into platform.host_apis (org_id, address, document, version, served_at, refused_address, refused_at, problems)
     values (${b.id}, 'https://hote-b.example.test', ${admin.json({ openapi: "3.1.0", info: { title: "B", version: "1" } })}, '1', now(),
       'https://hote-b.example.test', now(), ${admin.json([{ code: "host_document_status", message: "HTTP 500" }])})`
+  // Un connecteur privé de B et sa version (connecteurs privés, `20261127170000`) : écrits sous le rôle du serveur pour
+  // l'équipe plateforme ; lus par les membres de B seuls. En une instruction : sa version servie existe en fin de transaction.
+  await one(
+    admin<{ id: string }[]>`
+      with c as (insert into platform.private_connectors (org_id, name, namespace, version) values (${b.id}, ${`custom_${hex(4)}`}, 'custom_tournees', 1) returning id, org_id)
+      insert into platform.private_connector_versions (private_connector_id, org_id, version, document)
+      select id, org_id, 1, ${admin.json({ connector: { name: "custom_tournees" }, functions: [] })} from c returning private_connector_id as id`,
+    "private connector of B insert",
+  )
   // Un fichier joint de B (E10-S02, ADR-016) : sa ligne seule, aucun objet dans un bucket.
   await admin`
     insert into platform.files (org_id, node_id, name, mime, size, status, created_by)
@@ -369,6 +379,8 @@ async function seedRows(fx: LocalFixtures, admin: TestSql, of: { b: Place; peopl
   await admin`insert into platform.access_rules (org_id, account_id, subject_org, level, created_by) values (${b.id}, ${account.id}, true, 'read', ${people.b.id})`
   await one(admin`select id from platform.account_share_events where org_id = ${b.id} and account_id = ${account.id}`, "share journal of B read")
   const team = await one(admin<{ id: string }[]>`select id from platform.teams where org_id = ${b.id} and slug = 'support'`, "team of B read")
+  // Une équipe de l'invitation de B (`20261202185231`) : lue par l'administrateur et le responsable de l'équipe de B seuls.
+  await admin`insert into platform.invitation_teams (invitation_id, team_id) values (${invitation.id}, ${team.id})`
   // Le lexique (E01-S13) : les déclencheurs de la publication le remplissent (script Démo, marqueurs), aucun
   // client ne l'écrit ; le mot témoin de B y est.
   await one(admin`select word from platform.lexicon where org_id = ${b.id} and word = ${MARKERS.page.word}`, "lexicon of B read")

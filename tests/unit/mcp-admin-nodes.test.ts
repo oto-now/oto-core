@@ -218,12 +218,9 @@ describe.skipIf(!sqlConfigured)(portable("admin_node on a real database"), { tim
         ].join("\n"),
       )
       expect(team.structured?.next_actions).toEqual([])
+      // L'espace qui reçoit le nœud (règle de JB du 27/11) : le Privé d'une autre personne, jamais, administrateur compris.
       expect((await node({ op: "transfer_owner", path: "ventes/tarifs", owner: `user:${admin.persons.claire.email}` })).text).toBe(
-        [
-          "About to give ventes/tarifs and its 1 descendant that inherits its owner to Claire Morel (personal).",
-          `Only Claire Morel will see these nodes: the administrators of ${acme} and the platform team lose access (personal space).`,
-          NOTHING,
-        ].join("\n"),
+        "ventes/tarifs cannot go to the private space of Claire Morel: only they put content there. Give it to yourself, or to a team or the organisation you write in.",
       )
       expect((await node({ op: "transfer_owner", path: "ventes/tarifs/remises", owner: "inherit" })).text).toBe(
         [
@@ -257,8 +254,9 @@ describe.skipIf(!sqlConfigured)(portable("admin_node on a real database"), { tim
       try {
         const { node } = await session(admin, "claire")
         const before = await nodesOf(admin, seed)
+        // Vers son propre Privé, où elle écrit toujours (règle de JB du 27/11) : seul le descendant qu'elle ne gère pas refuse.
         for (const confirm of [false, true]) {
-          const refused = await node({ op: "transfer_owner", path: "ventes/tarifs", owner: "team:support", confirm })
+          const refused = await node({ op: "transfer_owner", path: "ventes/tarifs", owner: `user:${admin.persons.claire.email}`, confirm })
           expect(refused).toMatchObject({
             isError: true,
             text: "ventes/tarifs holds 1 content of the same space that you do not manage: the transfer would move them too. Ask an administrator of the organisation.",
@@ -289,7 +287,7 @@ describe.skipIf(!sqlConfigured)(portable("admin_node on a real database"), { tim
       expect(done.text).toBe("ventes/tarifs now belongs to team Support (2 nodes changed owner).")
       const transferred = await nodesOf(mine.admin, mine.seed)
       expect(transferred["ventes/tarifs"]).toMatchObject({ owner_kind: "team", owner_team_id: TEAMS.support.id, owner_user_id: null, updated_by: PERSONS.sam.id })
-      // Le descendant du même propriétaire le suit, écrit dans la même transaction (20261126172651) ; aucun bloc ni
+      // Le descendant du même propriétaire le suit, écrit dans la même transaction (20261210074618) ; aucun bloc ni
       // brouillon n'est touché (ADR-011 § 2).
       expect(transferred["ventes/tarifs/grille"]).toMatchObject({ owner_kind: "team", owner_team_id: TEAMS.support.id })
       expect(rewritten(before, transferred).sort()).toEqual(["ventes/tarifs", "ventes/tarifs/grille"])

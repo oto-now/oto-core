@@ -1068,7 +1068,7 @@ describe("EditeurDeBlocs, refus et pannes (AC18 d'E05-S02)", () => {
 // E05-S11, lot b : l'indication d'enregistrement dans la carte du document, qui se tait 5 s après la dernière écriture
 // réussie, titre compris (AC-1, AC-2) ; les pages citées lues dans la phrase au repos (AC-26, AC-27) ; tout le texte d'un
 // bloc sélectionné ouvre le menu de sa poignée, sans prendre le focus (AC-28). La position de l'indication (rien ne
-// bouge) se mesure dans un navigateur : `tests/e2e/e05s11-page.spec.ts`.
+// bouge) se juge dans un navigateur, sur les captures `pnpm ui:shots`.
 describe("EditeurDeBlocs, indication d'enregistrement (E05-S11, AC-1, AC-2)", () => {
   /** L'indication d'enregistrement de la carte : une seule région pour les blocs, le titre et la publication. */
   function indication(): HTMLElement {

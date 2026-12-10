@@ -160,7 +160,7 @@ export const mailSendDraft = defineFunction({
   class: "sensitive",
   origin: "connecteur",
   description:
-    "Sends an email draft saved by mail.create_draft, from the account it was saved on. Sensitive: without confirm it returns a summary (recipient, subject, body, account and its mode) and sends nothing; call again with confirm: true only after the user explicitly approved it. Mail accounts are simulated in this version: nothing leaves the server.",
+    "Sends an email draft saved by mail.create_draft, from the account it was saved on. Sensitive: without confirm it returns a summary (recipient, subject, body, account and its mode) and sends nothing; call again with confirm set to the confirm_token of the summary only after the user explicitly approved it. Mail accounts are simulated in this version: nothing leaves the server.",
   schema: z.strictObject({
     id: z
       .string()

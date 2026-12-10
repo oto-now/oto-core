@@ -27,15 +27,34 @@ export const AIDE_DU_RESUME = "Dites ce que fait la procédure et comment on la 
 
 /**
  * Un bloc `call` déjà écrit, lu comme un texte (M59, HN-M59-1) : « Appel de table.claim : { "table": … } »,
- * les arguments en JSON sur une ligne ; sans argument, « Appel de table.schema ». Le même texte se lit à
- * l'écran et s'écrit dans le champ : le modifier fait du bloc un Texte, le laisser le garde tel quel en base.
+ * les arguments en JSON sur une ligne ; sans argument, « Appel de table.schema ». Le texte du champ ouvert (à l'écran,
+ * `titreDUnAppel`) : le modifier fait du bloc un Texte, le laisser le garde tel quel en base.
  */
 export function texteDUnAppel(data: Record<string, unknown>): string {
-  const fonction = typeof data.function === "string" && data.function !== "" ? data.function : "(fonction sans nom)"
+  const { debut, fonction } = titreDUnAppel(data)
+  const args = argumentsDe(data)
+  // `JSON.stringify` échappe tout saut de ligne d'une chaîne : ceux qu'il rend sont ceux de l'indentation, repliés ici.
+  return args === null ? `${debut}${fonction}` : `${debut}${fonction} : ${JSON.stringify(args, null, 1).replace(/\n\s*/g, " ")}`
+}
+
+/** Les arguments d'un bloc `call`, `null` quand il n'en a pas. */
+function argumentsDe(data: Record<string, unknown>): unknown {
   const args = data.args
   const vides = args === undefined || args === null || (typeof args === "object" && Object.keys(args).length === 0)
-  // `JSON.stringify` échappe tout saut de ligne d'une chaîne : ceux qu'il rend sont ceux de l'indentation, repliés ici.
-  return vides ? `Appel de ${fonction}` : `Appel de ${fonction} : ${JSON.stringify(args, null, 1).replace(/\n\s*/g, " ")}`
+  return vides ? null : args
+}
+
+/** Le repli sous le titre d'un appel, qui garde ses arguments pour qui veut les lire (#270). */
+export const DETAIL_D_UN_APPEL = "Détail pour l'assistant"
+
+/**
+ * Un appel à l'écran (#270) : « Appel de table.schema », la fonction à part pour se lire en code, et ses arguments en JSON
+ * indenté (`null` sans argument), repliés sous `DETAIL_D_UN_APPEL`. Le texte du champ reste `texteDUnAppel`.
+ */
+export function titreDUnAppel(data: Record<string, unknown>): { debut: string; fonction: string; detail: string | null } {
+  const fonction = typeof data.function === "string" && data.function !== "" ? data.function : "(fonction sans nom)"
+  const args = argumentsDe(data)
+  return { debut: "Appel de ", fonction, detail: args === null ? null : JSON.stringify(args, null, 2) }
 }
 
 /** Les refus de publication (AC7). */

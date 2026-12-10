@@ -26,14 +26,14 @@ import { useHote } from "../hote/navigation"
 import { adresseDuTableau, avecTri, type Reglages } from "./adresse"
 import { contenuDeCellule, valeurDe } from "./cellule"
 import { FiltreDeColonne } from "./filtre-de-colonne"
-import { GRILLE } from "./libelles"
+import { GRILLE, libelleDeColonne } from "./libelles"
 
 type Ecran = { entete: TableHeader; reglages: Reglages; adresse: string; liens?: Pick<Liens, "Lien" | "hrefDuChemin"> }
 
 /** Le bail en cours d'une ligne réservée, dans sa cellule clé (AC2) : « en cours · claude-claire jusqu'à 14:05 ». */
 function Bail({ ligne, entete }: { ligne: TableRowRead; entete: TableHeader }) {
   if (!ligne.claim) return null
-  return <span className="block text-xs font-normal text-mute">{GRILLE.bail(entete.lifecycle?.working, ligne.claim.worker, heureCourte(ligne.claim.until) ?? "")}</span>
+  return <span className="oto-caption block">{GRILLE.bail(entete.lifecycle?.working, ligne.claim.worker, heureCourte(ligne.claim.until) ?? "")}</span>
 }
 
 /** Le lien de l'hôte, pour un lien `[[…]]` d'une cellule : la navigation sans recharger le document. */
@@ -74,7 +74,7 @@ function colonneDuDS(colonne: TableColumn, ecran: Ecran): Column<TableRowRead> {
   const { entete, reglages, adresse } = ecran
   return {
     key: colonne.name,
-    header: colonne.name,
+    header: libelleDeColonne(colonne),
     numeric: colonne.type === "number",
     primary: colonne.name === entete.key,
     sortable: true,
@@ -100,6 +100,8 @@ export function Grille({ entete, reglages, adresse, prefixeDesPages, lignes, leg
   const liens = prefixeDesPages === undefined ? undefined : { Lien: LienDeLaCellule, hrefDuChemin: (chemin: string) => `${prefixeDesPages}${chemin}` }
   return (
     <Table<TableRowRead>
+      // En-têtes en casse de phrase (variante opt-in `data-compacte` de `table.css`) : un libellé déclaré se lit tel qu'écrit, « Montant estimé ».
+      data-compacte=""
       caption={legende}
       // Défile en largeur dans son îlot, jamais en cartes : une fenêtre de bureau étroite garde tri et filtres par colonne (fiche D97 B).
       responsive="scroll"

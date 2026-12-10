@@ -23,6 +23,7 @@ const THEMES = [
   ["lagune", "Lagune", "cyan"],
   ["cobalt", "Cobalt", "bleu"],
   ["violet", "Violet", "violet"],
+  ["prune", "Prune", "prune"],
 ] as const
 
 const fetchMock = vi.fn<typeof fetch>()
@@ -52,14 +53,14 @@ afterEach(() => {
 })
 
 describe("EcranMarque for an administrator (AC6)", () => {
-  it("should title the screen and offer the eight named themes as native radios, the current one checked", () => {
+  it("should title the screen and offer the nine named themes as native radios, the current one checked", () => {
     rendre()
 
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Marque de l'organisation")
     expect(screen.getAllByRole("heading", { level: 2 }).map((titre) => titre.textContent)).toEqual(["Le logo", "La couleur"])
     const groupe = screen.getByRole("group", { name: "Thème" })
     const radios = within(groupe).getAllByRole("radio")
-    expect(radios.map((radio) => radio.getAttribute("type"))).toEqual(Array(8).fill("radio"))
+    expect(radios.map((radio) => radio.getAttribute("type"))).toEqual(Array(9).fill("radio"))
     expect(radios.map((radio) => radio.getAttribute("value"))).toEqual(THEMES.map(([cle]) => cle))
     for (const [cle, nom, famille] of THEMES) {
       const radio = within(groupe).getByRole("radio", { name: nom })

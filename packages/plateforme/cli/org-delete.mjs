@@ -15,7 +15,7 @@ import { bucketObjects, STORAGE_VARIABLES, storageConfig } from './storage.mjs'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /** Le slug d'une organisation (E08-S02 N18). */
-const SLUG = /^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$/
+export const SLUG = /^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$/
 /** Suppressions d'objets menées ensemble. */
 const CONCURRENCY = 8
 /** La ligne « organisation supprimée » du journal admin. */
@@ -57,7 +57,7 @@ async function findTarget(sql, slug) {
  * @param {string} email
  * @returns {Promise<string>} son identifiant
  */
-async function staffOf(sql, email) {
+export async function staffOf(sql, email) {
   const found = await sql`select user_id from platform.platform_staff where email = ${email.trim().toLowerCase()} limit 2`
   if (found.length !== 1) throw new OrgDeleteRefusal(`--by : ${email} n'est pas un membre de l'équipe plateforme (platform_staff)`)
   return found[0].user_id

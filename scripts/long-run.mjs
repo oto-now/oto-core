@@ -3,7 +3,7 @@
  * long-run — une seule commande longue à la fois sur ce checkout, partagée entre les sessions.
  *
  * Le problème : plusieurs sessions Claude travaillent dans le même dossier. Chacune lançait
- * `pnpm verify`, `build`, `test:e2e`, `ui:shots`… de son côté : les runs saturaient la machine
+ * `pnpm verify`, `build`, `ui:shots`… de son côté : les runs saturaient la machine
  * (timeouts de tests), se marchaient dessus (verrou `.next`, port 3000, `.ui-shots/` écrasé), et
  * un `verify` couvrait un arbre qu'une autre session modifiait au même moment.
  *
@@ -110,9 +110,8 @@ async function waitForFree(log) {
 }
 
 /**
- * Le reçu couvre l'arbre ET déclare un verify complet. Un reçu doc (`scope: "docs"`, seul
- * `check:framework` a tourné) ne dispense pas d'un `verify` : le gate le demande justement quand
- * le commit touche du code (décision JB, 2026-11-26).
+ * Le reçu couvre l'arbre ET déclare un verify complet. Un reçu doc (`scope: "docs"`, seuls `check:framework` et
+ * `check:public` ont tourné) ne dispense pas d'un `verify` : le gate le demande justement quand le commit touche du code.
  */
 export async function receiptCovers() {
   try {

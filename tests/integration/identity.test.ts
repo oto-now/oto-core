@@ -93,7 +93,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
 
     await expect(resolveAtO(outsider)).rejects.toMatchObject({
       code: "not_member",
-      message: `You are signed in as ${outsider.email} but you are not a member of Acme Test. Ask an administrator of Acme Test to add you.`,
+      message: `You are signed in, but not as a member of Acme Test. Ask an administrator of Acme Test to add you.`,
     })
   })
 

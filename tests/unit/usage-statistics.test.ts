@@ -17,7 +17,9 @@ const READS: StatisticsReads = {
     { ctx: "A-4", user_id: "marc", host: null, first: "2026-09-23T10:00:00+00:00" },
   ],
   targets: [
-    { tool: "demo_read", target: "ventes/tarifs", calls: 7, errors: 0, conversations: 3 },
+    // Deux lectures en échec n'ont rien lu ; une page lue seulement en échec n'est pas « lue ».
+    { tool: "demo_read", target: "ventes/tarifs", calls: 7, errors: 2, conversations: 3 },
+    { tool: "demo_read", target: "ventes/archive", calls: 2, errors: 2, conversations: 1 },
     { tool: "demo_read", target: "private/claire/notes", calls: 9, errors: 0, conversations: 1 },
     { tool: "demo_call", target: "mail.create_draft", calls: 3, errors: 1, conversations: 2 },
     { tool: "demo_call", target: "mail.send_draft", calls: 1, errors: 0, conversations: 1 },
@@ -62,10 +64,15 @@ const INPUT: StatisticsInput = {
     { userId: "lea", email: "lea@x.test", name: "Léa Roux", role: "member", lastSignInAt: "2026-09-22T09:00:00Z" },
     { userId: "zoe", email: "zoe@x.test", name: "Zoé Blanc", role: "member", lastSignInAt: null },
     { userId: "marc", email: "marc@x.test", name: "Marc Petit", role: "member", lastSignInAt: null },
+    // Ni connexion à l'écran ni appel : la seule jamais connectée.
+    { userId: "nina", email: "nina@x.test", name: "Nina Morel", role: "member", lastSignInAt: null },
   ],
   team: null,
   // Les notes de Claire ne se lisent pas : jamais nommées.
-  titles: new Map([["ventes/tarifs", "Tarifs"]]),
+  titles: new Map([
+    ["ventes/tarifs", "Tarifs"],
+    ["ventes/archive", "Archive"],
+  ]),
   procedures: new Map([
     ["ventes/qualifier", "Qualifier"],
     ["ventes/relancer", "Relancer"],
@@ -83,7 +90,7 @@ describe("weekOf and assistantName", () => {
 })
 
 describe("aggregateStatistics (1.4.13)", () => {
-  it("should count the adoption each week of the window and by assistant, and name the members never signed in", () => {
+  it("should count the adoption each week of the window and by assistant, and name the members never signed in, an assistant call counting as one", () => {
     const { adoption } = aggregateStatistics(READS, INPUT)
     expect(adoption.weeks).toEqual([
       { week: "2026-09-07", people: 1, conversations: 1 },
@@ -95,14 +102,15 @@ describe("aggregateStatistics (1.4.13)", () => {
       { name: "ChatGPT", conversations: 1 },
       { name: null, conversations: 1 },
     ])
-    expect(adoption.neverSignedIn).toEqual({ count: 2, names: ["Marc Petit", "Zoé Blanc"] })
+    // Marc et Zoé ne se sont jamais connectés à l'écran, mais leur assistant a appelé : connectés.
+    expect(adoption.neverSignedIn).toEqual({ count: 1, names: ["Nina Morel"] })
     expect(adoption.pendingInvitations).toBe(2)
   })
 
   it("should keep the filtered team only, its own members never signed in and its own people", () => {
     const statistics = aggregateStatistics(READS, { ...INPUT, team: { id: "t-compta", userIds: ["marc"] } })
     expect(statistics.teams.map((team) => team.name)).toEqual(["Compta"])
-    expect(statistics.adoption.neverSignedIn).toEqual({ count: 1, names: ["Marc Petit"] })
+    expect(statistics.adoption.neverSignedIn).toEqual({ count: 0, names: [] })
     expect(statistics.people.map((person) => person.name)).toEqual(["Marc Petit"])
   })
 
@@ -115,12 +123,14 @@ describe("aggregateStatistics (1.4.13)", () => {
     ])
   })
 
-  it("should give each person, by name, their teams, last uses, pages by hand and by assistant, assistant, never signed in or inactive", () => {
+  it("should give each person, by name, their teams, last connection (screen or assistant), pages by hand and by assistant, assistant, never signed in or inactive", () => {
     const { people } = aggregateStatistics(READS, INPUT)
     expect(people).toEqual([
-      { userId: "lea", name: "Léa Roux", teams: ["Ventes"], lastSignInAt: "2026-09-22T09:00:00Z", lastAssistantUse: "2026-09-22T09:30:00+00:00", conversations: 2, calls: 12, pagesByHand: 1, pagesByAssistant: 1, assistant: "ChatGPT", neverSignedIn: false, inactive: false },
-      { userId: "marc", name: "Marc Petit", teams: ["Compta"], lastSignInAt: null, lastAssistantUse: "2026-09-23T10:30:00+00:00", conversations: 1, calls: 1, pagesByHand: 0, pagesByAssistant: 0, assistant: null, neverSignedIn: true, inactive: false },
-      { userId: "zoe", name: "Zoé Blanc", teams: [], lastSignInAt: null, lastAssistantUse: "2026-07-01T10:00:00+00:00", conversations: 0, calls: 0, pagesByHand: 0, pagesByAssistant: 0, assistant: null, neverSignedIn: true, inactive: false },
+      // Son dernier appel, plus récent que sa connexion à l'écran, fait sa dernière connexion.
+      { userId: "lea", name: "Léa Roux", teams: ["Ventes"], lastSignInAt: "2026-09-22T09:30:00+00:00", lastAssistantUse: "2026-09-22T09:30:00+00:00", conversations: 2, calls: 12, pagesByHand: 1, pagesByAssistant: 1, assistant: "ChatGPT", neverSignedIn: false, inactive: false },
+      { userId: "marc", name: "Marc Petit", teams: ["Compta"], lastSignInAt: "2026-09-23T10:30:00+00:00", lastAssistantUse: "2026-09-23T10:30:00+00:00", conversations: 1, calls: 1, pagesByHand: 0, pagesByAssistant: 0, assistant: null, neverSignedIn: false, inactive: false },
+      { userId: "nina", name: "Nina Morel", teams: [], lastSignInAt: null, lastAssistantUse: null, conversations: 0, calls: 0, pagesByHand: 0, pagesByAssistant: 0, assistant: null, neverSignedIn: true, inactive: false },
+      { userId: "zoe", name: "Zoé Blanc", teams: [], lastSignInAt: "2026-07-01T10:00:00+00:00", lastAssistantUse: "2026-07-01T10:00:00+00:00", conversations: 0, calls: 0, pagesByHand: 0, pagesByAssistant: 0, assistant: null, neverSignedIn: false, inactive: true },
     ])
   })
 
@@ -134,7 +144,7 @@ describe("aggregateStatistics (1.4.13)", () => {
 
   it("should name the most read contents the caller reads only, and count the calls by family, activated or not", () => {
     const { content, sharing } = aggregateStatistics(READS, INPUT)
-    expect(content.mostRead).toEqual([{ path: "ventes/tarifs", title: "Tarifs", reads: 7, conversations: 3 }])
+    expect(content.mostRead).toEqual([{ path: "ventes/tarifs", title: "Tarifs", reads: 5, conversations: 3 }])
     expect(content.written).toEqual({ assistant: 3, human: 1 })
     expect(content.weeks.at(-1)).toEqual({ week: "2026-09-21", created: 4, published: 6 })
     expect(sharing.connectors).toEqual([

@@ -32,7 +32,7 @@ const writeProcedure: Contract = {
   content: (p) => ({
     summary: `how to write a procedure with ${p}_write (not a function; nothing to call).`,
     description: [
-      `A procedure is a node of kind procedure, read and written like a page: a title, a summary of 1 to 200 characters that says what it does and how people ask for it (${p}_context matches requests on the title and the summary), then blocks: headings, paragraphs, lists, callouts, and call blocks that hold the exact calls to make.`,
+      `A procedure is a node of kind procedure, read and written like a page: a title, the action in the words of those who ask for it (a verb and an object, never the name of a deliverable alone); a summary of 1 to 200 characters that says what it does, then three to five ways people ask for it, abbreviations included (${p}_context matches requests on the title and the summary); then blocks: headings, paragraphs, lists, callouts, and call blocks that hold the exact calls to make.`,
       `Recommended: a heading « Étapes » followed by numbered steps, each step that calls a function followed by its call block; headings « Quand l'utiliser » and « Règles » when useful. No section is required: call blocks are checked wherever they are.`,
       `A procedure has no header (header is for tables only). Create it with kind "procedure", a title and a summary; each write publishes it. Publishing checks every block first and, if anything is wrong, lists every problem at once with where its block is: nothing is written. Writing it in several calls: each call is published, so write complete call blocks only, and add the other steps in later calls.`,
       "A procedure never goes under another procedure: only the main procedure is a procedure, routed and listed; each of its sub-steps is a page (kind page) under it, which its steps link to with [[path]].",
@@ -45,7 +45,7 @@ const writeProcedure: Contract = {
           `2. Write it in the text of an operation, by section (add_section, append, replace_section…) or by block (insert_after, replace_block on the reference of a block read with refs: true), as a fence: a line \`\`\`call, then <function> <arguments JSON> (the JSON may span several lines; a name alone means {}; the fence may be indented under a numbered step), then a line \`\`\`. ${p}_read shows each call block as this same fence: what you read can be written back as is.`,
           `3. The function name looks like table.rows or mail.create_draft: lowercase, one dot, never prefixed by the organisation nor written ${p}_call.`,
           `4. A string value that is exactly "<…>" (e.g. "<email du contact>", "<id>") is a placeholder filled in when the procedure runs: its key is checked, its value is not, at every level (nested objects and lists). A key is never a placeholder.`,
-          `5. confirm, team and account are options of ${p}_call, never arguments in a block: say it in the step's text instead, e.g. « call again with confirm: true after the user's explicit approval ».`,
+          `5. confirm, team and account are options of ${p}_call, never arguments in a block: say it in the step's text instead, e.g. « call again with the confirm_token of the summary after the user's explicit approval ».`,
           "6. Only call blocks are checked. A code block marked call, or a text line starting with a call fence, is refused: write a call block instead. Any other code block, or a sentence that names a function, is left as is.",
           "7. A problem says where its block is, e.g. section « Étapes », call block 2 (step 3): the nearest heading before the block, the rank of the block among the call blocks after that heading, and the number of the numbered step just before it.",
           `8. To run a step, copy its call block into ${p}_call {"function": "<function>", "arguments": <arguments JSON>}, replacing each "<…>" value with the real one.`,
@@ -54,7 +54,7 @@ const writeProcedure: Contract = {
     ],
     examples: [
       "Create a procedure whose steps call functions:",
-      `${p}_write {"path": "ventes/relance_devis", "kind": "procedure", "title": "Relancer les devis en attente", "summary": "Relance par email les devis envoyés sans réponse depuis 7 jours, sur demande « relance les devis en attente ».", "ops": [{"op": "add_section", "section": "Étapes", "text": "1. Annonce en une phrase ce que tu vas faire.\\n2. Prépare un brouillon pour chaque devis :\\n\\n${callFence('mail.create_draft {\\"to\\": \\"<email du contact>\\", \\"subject\\": \\"Votre devis\\", \\"body\\": \\"<texte>\\"}')}\\n\\n3. Après l'accord explicite de la personne, envoie chaque brouillon ; rappelle avec confirm: true :\\n\\n${callFence('mail.send_draft {\\"id\\": \\"<id du brouillon>\\"}')}"}]}`,
+      `${p}_write {"path": "ventes/relance_devis", "kind": "procedure", "title": "Relancer les devis en attente", "summary": "Relance par email les devis envoyés sans réponse depuis 7 jours. Se demande : « relance les devis en attente », « devis sans réponse », « relance devis ».", "ops": [{"op": "add_section", "section": "Étapes", "text": "1. Annonce en une phrase ce que tu vas faire.\\n2. Prépare un brouillon pour chaque devis :\\n\\n${callFence('mail.create_draft {\\"to\\": \\"<email du contact>\\", \\"subject\\": \\"Votre devis\\", \\"body\\": \\"<texte>\\"}')}\\n\\n3. Après l'accord explicite de la personne, envoie chaque brouillon ; rappelle avec le confirm_token du récapitulatif :\\n\\n${callFence('mail.send_draft {\\"id\\": \\"<id du brouillon>\\"}')}"}]}`,
       "Add a step at the end of « Étapes »:",
       `${p}_write {"path": "ventes/relance_devis", "base_revision": 3, "ops": [{"op": "append", "section": "Étapes", "text": "4. Relis le suivi des prospects :\\n\\n${callFence('table.rows {\\"table\\": \\"ventes/suivi_prospects\\"}')}"}]}`,
       "Add a call block after a given block, by its reference:",
@@ -104,7 +104,7 @@ const writeTable: Contract = {
       {
         title: "Rules:",
         lines: [
-          "1. columns are merged by name: an existing column receives the attributes given (type, options, required, allow_verified_empty, max_length) and keeps the others; a new column needs its type and is added at the end; the order of the existing columns never changes.",
+          "1. columns are merged by name: an existing column receives the attributes given (type, options, required, allow_verified_empty, max_length, label) and keeps the others; a new column needs its type and is added at the end; the order of the existing columns never changes.",
           "2. remove_columns names the columns to remove; the key column cannot be removed, and a name cannot be both in columns and remove_columns.",
           "3. key, lifecycle, closed and proof replace their value; lifecycle is replaced whole, and the options of its state column change in the same header as its states.",
           `4. Columns cannot be renamed: add the new column, copy the values with ${p}_call table.write, then remove the old one.`,

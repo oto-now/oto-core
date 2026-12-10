@@ -1,0 +1,5 @@
+## [2026-11-29] — Connecteurs privés : un secret reconnu par sa forme
+**Quoi :** la validation d'une définition de connecteur privé juge aussi la valeur d'un littéral, quel que soit son nom : clé à préfixe connu (Stripe, Supabase, GitHub, GitLab, npm, Slack, Anthropic et OpenAI, AWS, Google, SendGrid, clé privée PEM), JWT, jeton aléatoire de 32 caractères et plus (hexadécimal d'entropie 3 et plus, ou mêlant minuscules, majuscules et chiffres d'entropie 3,9 et plus, hors assemblage de mots). Les tableaux du corps sont parcourus, et chaque segment de chemin des adresses fixes (`base_url`, `token_url`, `authorize_url`, identité) est jugé. Le refus garde son code (`private_connector_literal_secret`) et ne cite jamais la valeur ; un UUID écrit avec ses tirets, une version d'API et un identifiant de compte restent permis.
+**Pourquoi :** un secret posé sous un nom anodin, dans un tableau ou dans le chemin passait la validation.
+**Problèmes :** aucun.
+**Fichiers :** `server/private-connectors/{literals,validation}.ts`, `docs/conception/connecteurs-prives.md`, `.method/conventions/component-registry.md`, `tests/unit/private-connectors.test.ts`.

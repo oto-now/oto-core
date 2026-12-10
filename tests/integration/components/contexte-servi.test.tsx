@@ -103,7 +103,7 @@ describe("la vue « Contexte » servie (E05-S11)", () => {
       // Sans « Règles Oto » (E11-S10, AC-f4) : les autres parties gardent leur ancre.
       expect(parties.map((une) => [une.getAttribute("aria-labelledby") ? within(une).getByRole("heading", { level: 2 }).textContent : une.getAttribute("aria-label"), une.id])).toEqual([
         ["Contexte : Tout le monde", "everyone-context"],
-        ["Contexte : Privé", "private-context"],
+        ["Mes instructions", "private-context"],
         ["Contexte : équipe Ventes", "context-ventes"],
         ["Contenus récents et nouveautés", "recent-content"],
         ["Fin du texte", ""],
@@ -123,10 +123,10 @@ describe("la vue « Contexte » servie (E05-S11)", () => {
       monter()
       // Gestion (Ventes) et écriture (Privé) : l'éditeur d'une page, chaque bloc modifiable (lu au repos, champ monté au focus).
       expect(partie("Contexte : équipe Ventes").getByRole("textbox", { name: "Modifier ce texte — Tutoie les clients." })).toBeInTheDocument()
-      expect(partie("Contexte : Privé").getByRole("textbox", { name: "Modifier ce texte — Signature : Léa." })).toBeInTheDocument()
+      expect(partie("Mes instructions").getByRole("textbox", { name: "Modifier ce texte — Signature : Léa." })).toBeInTheDocument()
       // Écrire publie (E11-S02, AC-c2) : au niveau écriture aussi, la publication seule, sans phrase.
-      expect(partie("Contexte : Privé").getByRole("group", { name: "Publication" })).toBeInTheDocument()
-      expect(partie("Contexte : Privé").queryByText(/La publication revient/)).toBeNull()
+      expect(partie("Mes instructions").getByRole("group", { name: "Publication" })).toBeInTheDocument()
+      expect(partie("Mes instructions").queryByText(/La publication revient/)).toBeNull()
       // Lecture (Tout le monde) : le texte servi, aucun champ.
       expect(partie("Contexte : Tout le monde").queryByRole("textbox")).toBeNull()
       expect(partie("Contexte : Tout le monde").getByText("Nous vendons des logiciels.", { selector: "pre" })).toBeInTheDocument()
@@ -238,7 +238,7 @@ describe("une partie par Contexte (E05-S12, lot C)", () => {
   // Les écrans du Contexte après E05-S12, lot C (D109, retours 1, 2 et 4) : la vue « Contexte » de l'accueil et
   // l'encart d'un Contexte nomment une partie par Contexte, servie ou non (AC-6) ; dans une partie, la tête servie
   // se lit toujours, l'éditeur dessous quand la personne peut écrire le Contexte, même non servi (AC-7) ; ancres et
-  // « (ce contexte) » par le nom de la partie (AC-8). E11-S10 (lot f, lot g) : la tête servie n'est plus montrée, ni
+  // « (cette page) » par le nom de la partie (AC-8). E11-S10 (lot f, lot g) : la tête servie n'est plus montrée, ni
   // « Modifier dans Profil », ni « Règles Oto », dans la vue comme dans l'encart. Le rapport est celui du moteur
   // (`head`, lot A) ; les parties servies nommées et leurs ancres sont aussi relues par la vue d'E05-S11, plus haut,
   // et `contexte.test.tsx`. L'échec de lecture d'un Contexte servi se dit sous son texte servi : « should say an omitted
@@ -338,6 +338,7 @@ describe("une partie par Contexte (E05-S12, lot C)", () => {
         hrefDuContexteServi="/context"
         ici={`/n/${cheminCourant}`}
         Lien={LienDeTest}
+        place="pied"
       />,
     )
   }
@@ -349,18 +350,18 @@ describe("une partie par Contexte (E05-S12, lot C)", () => {
     it("should name every part in the view and in the insert, a Contexte not served by its name, and none after the old blocks", () => {
       monterLaVue()
       // Sans « Règles Oto » (E11-S10, AC-f4, AC-g2) ; plus de « Nouveautés » à part depuis le 2026-10-27.
-      const noms = ["Contexte : Tout le monde", "Contexte : Privé", "Contexte : équipe Ventes", "Contexte : équipe Conseil", "Contenus récents et nouveautés"]
+      const noms = ["Contexte : Tout le monde", "Mes instructions", "Contexte : équipe Ventes", "Contexte : équipe Conseil", "Contenus récents et nouveautés"]
       expect(screen.getAllByRole("region").map((region) => region.getAttribute("aria-labelledby") && document.getElementById(region.getAttribute("aria-labelledby") ?? "")?.textContent)).toEqual(noms)
       for (const ancien of ["Vous", "Organisation", "Vos équipes", "Connecteurs", "Code de la conversation", "Documents récents"]) {
         expect(screen.queryByRole("region", { name: ancien })).toBeNull()
       }
       // Le Privé d'une personne sans `handle` s'appelle `private` (AC-3) : c'est toujours sa partie Privé.
-      expect(nomDuBloc({ name: "private" }, EQUIPES)).toBe("Contexte : Privé")
+      expect(nomDuBloc({ name: "private" }, EQUIPES)).toBe("Mes instructions")
       cleanup()
       monterLEncart("ventes/contexte")
       const lignes = within(screen.getByRole("list", { name: "Ordre de lecture" })).getAllByRole("link")
       // E05-S13 (AC-13) : le nom seul, sans taille ni état.
-      expect(lignes.map((ligne) => ligne.textContent?.replace(/ \(ce contexte\)$/, ""))).toEqual(noms)
+      expect(lignes.map((ligne) => ligne.textContent?.replace(/ \(cette page\)$/, ""))).toEqual(noms)
     })
   })
 
@@ -376,8 +377,8 @@ describe("une partie par Contexte (E05-S12, lot C)", () => {
       expect(textesServis("Contexte : équipe Ventes")).toEqual([])
       expect(partie("Contexte : équipe Ventes").getByRole("textbox", { name: "Modifier ce texte — Tutoie les clients." })).toBeInTheDocument()
       // Le Privé, jamais publié donc non servi, mais écrivable : son éditeur, sans lien vers Profil.
-      expect(textesServis("Contexte : Privé")).toEqual([])
-      expect(partie("Contexte : Privé").getByRole("textbox", { name: "Modifier ce texte — Signature : Léa." })).toBeInTheDocument()
+      expect(textesServis("Mes instructions")).toEqual([])
+      expect(partie("Mes instructions").getByRole("textbox", { name: "Modifier ce texte — Signature : Léa." })).toBeInTheDocument()
       expect(screen.queryByRole("link", { name: "Modifier dans Profil" })).toBeNull()
       // Conseil, non servi et en échec de lecture pour la page : rien de servi, aucun champ, et l'échec se dit
       // (portage-ecrans.md § 4 ; un Contexte absent, `not_found`, la page ne le lit pas en erreur).
@@ -387,7 +388,7 @@ describe("une partie par Contexte (E05-S12, lot C)", () => {
     })
   })
 
-  describe("ancres et « (ce contexte) » par le nom de la partie (AC-8)", () => {
+  describe("ancres et « (cette page) » par le nom de la partie (AC-8)", () => {
     it("should lead each line of the insert to its anchor, and mark the opened Contexte even when it is not published", () => {
       monterLEncart("private/lea/contexte")
       const liste = within(screen.getByRole("list", { name: "Ordre de lecture" }))
@@ -395,7 +396,7 @@ describe("une partie par Contexte (E05-S12, lot C)", () => {
         ["everyone-context", "private-context", "context-ventes", "context-conseil", "recent-content"].map((ancre) => `/context#${ancre}`),
       )
       const marquees = liste.getAllByRole("link").filter((lien) => lien.getAttribute("aria-current") === "page")
-      expect(marquees.map((lien) => lien.textContent?.startsWith("Contexte : Privé (ce contexte)"))).toEqual([true])
+      expect(marquees.map((lien) => lien.textContent?.startsWith("Mes instructions (cette page)"))).toEqual([true])
       cleanup()
       monterLaVue()
       expect(screen.getAllByRole("region").map((region) => region.id)).toEqual(["everyone-context", "private-context", "context-ventes", "context-conseil", "recent-content"])
@@ -504,13 +505,25 @@ describe("les parties servies en français (E05-S13, lot A)", () => {
         name: "guests",
         texte: [
           "## Shared with you by other teams (generated from access rights)",
-          "You are not a member of these teams: you read only what is listed here and what sits under a listed folder. Read one with demo_read; search them with demo_find.",
+          "You are not a member of these teams: you read only what they shared with you, whether listed here or not. Read one with demo_read; search them with demo_find.",
           "### Team Finance. Lead: Paul Girard, Marc Petit.",
           "- finance/mandat — Mandat SEPA — Quand un client paie par prélèvement.",
           "- finance/esg (+4 under it) — Politique ESG — Ce que nous publions chaque année.",
           "### Team Support. Lead: Paul Girard.",
           "- support/contexte — Contexte — Les règles du Support.",
           "- support/faq — FAQ",
+          // Contexte plus court : au-delà de 25 points d'entrée, la ligne qui compte les autres.
+          "and 12 more shared with you: search them with demo_find and the words of what you need.",
+        ].join("\n"),
+      },
+      {
+        // Contexte plus court (AC7) : le texte servi sans score ; l'écran le lit, avec les mots en commun, dans `related`.
+        name: "related",
+        texte: [
+          "## Pages and tables close to the request",
+          "- ventes/tarifs (table): Tarifs 2026. La grille de l'année.",
+          "- ventes/notes (page): Notes",
+          'Read one with demo_read {"path": "<path>"}.',
         ].join("\n"),
       },
       {
@@ -524,11 +537,18 @@ describe("les parties servies en français (E05-S13, lot A)", () => {
         ].join("\n"),
       },
     ]
+    /** Les données de l'aperçu des contenus proches (`previewContext`) : `ventes/notes` sans mot en commun. */
+    const PROCHES = [
+      { path: "ventes/tarifs", title: "Tarifs 2026", kind: "table", score: 0.73, words: ["tarifs", "grille"] },
+      { path: "ventes/notes", title: "Notes", kind: "page", score: 0.4, words: [] },
+    ]
+    // L'aperçu tel que `previewContext` le rend, contenus proches compris (`related`).
+    const AVEC_PROCHES: DonneesDeLApercu = { ...apercu(PARTIES), related: PROCHES }
 
     function monter() {
       render(
         <ContexteServi
-          donnees={{ apercu: { data: apercu(PARTIES) }, contextes: {}, equipes: [] }}
+          donnees={{ apercu: { data: AVEC_PROCHES }, contextes: {}, equipes: [] }}
           Lien={LienDeTest}
           prefixeDesPages="/n/"
           ici="/context"
@@ -571,6 +591,16 @@ describe("les parties servies en français (E05-S13, lot A)", () => {
         ["Contexte · SupportLes règles du Support.", "/n/support/contexte"],
         ["FAQ", "/n/support/faq"],
       ])
+      // Contexte plus court : les points d'entrée au-delà des 25 listés, comptés.
+      expect(invites.getByText("et 12 autres contenus partagés avec vous")).toBeInTheDocument()
+    })
+
+    // Contexte plus court (AC7, décision de JB) : le score et les mots en commun d'un contenu proche viennent des données
+    // de l'aperçu, le texte servi à l'assistant ne les portant plus.
+    it("should read each content close to the request with its kind, its score and its words in common from the preview data", () => {
+      monter()
+      const proches = carte("Pages et tableaux proches de la demande").getAllByRole("listitem").map((ligne) => ligne.textContent ?? "")
+      expect([proches[0].includes("tableau (score 0,73 ; mots en commun : tarifs, grille)"), proches[1].includes("page (score 0,40 ; aucun mot en commun)")]).toEqual([true, true])
     })
 
     it("should leave none of the served English headers in the page", () => {

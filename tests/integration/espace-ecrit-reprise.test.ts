@@ -1,5 +1,5 @@
 // @vitest-environment node
-// La reprise de la migration 20261126172651 (l'espace écrit sur le nœud), rejouée sur une vraie base dans une
+// La reprise de la migration 20261210074618 (l'espace écrit sur le nœud), rejouée sur une vraie base dans une
 // transaction annulée : l'état d'avant est recréé (contrainte `nodes_owner_written_check` retirée, propriétaires remis
 // à nul), puis la section 1 du fichier est jouée telle qu'elle est écrite. Elle s'arrête, sans rien écrire, quand un
 // contenu Privé recevrait le partage d'un dossier de la même personne au-dessus de lui
@@ -14,8 +14,8 @@ import { seedReferenceOrg, type ReferenceOrgSql } from "../helpers/reference-org
 import { seedWithAdmin, SQL_SKIP_REASON, sqlConfigured, type SeededData } from "../helpers/sql"
 
 const SETUP_TIMEOUT = 180_000
-const SUITE = "the data migration of the space written on a node (20261126172651)"
-const MIGRATION = path.resolve(__dirname, "../../packages/plateforme/migrations/20261126172651_platform_espace_ecrit.sql")
+const SUITE = "the data migration of the space written on a node (20261210074618)"
+const MIGRATION = path.resolve(__dirname, "../../packages/plateforme/migrations/20261210074618_platform_espace_ecrit.sql")
 const ROLLBACK = new Error("rollback")
 
 /** La section 1 de la migration : la vérification, puis la reprise, jusqu'aux déclencheurs rallumés. */

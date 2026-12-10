@@ -9,6 +9,7 @@
 import * as z from "zod/v4"
 import { FILE_ADDRESS } from "./api"
 import type { BlockType } from "./blocks"
+import type { TreeFile, TreeLink, TreeRules } from "./tree"
 
 export const NODE_PATH_PATTERN = /^[a-z0-9_]+(\/[a-z0-9_]+)*$/
 
@@ -45,6 +46,13 @@ export function refinePathOrId(optional = false) {
     if (issue !== null) context.addIssue({ code: "custom", message: issue, path: ["id"] })
   }
 }
+
+/**
+ * Un nœud désigné dans l'adresse d'une lecture de l'API (`GET nodes`, `nodes/view`, `nodes/links`, `nodes/export`,
+ * `nodes/revision`, `trash/impact`) : son chemin ou son identifiant stable, exactement l'un des deux (`refinePathOrId`).
+ * Sans lui, un hôte qui garde ses pages par identifiant devrait d'abord retrouver leur chemin.
+ */
+export const nodeAddressSchema = z.object({ path: nodePathSchema.optional(), id: nodeIdSchema.optional() }).superRefine(refinePathOrId())
 
 /** Le refus d'une lecture sans cible, du schéma comme du service (`readFileAlone`). */
 export const READ_TARGET_MISSING = "Give path or id, or file alone to read a file by its id."
@@ -236,12 +244,19 @@ export const readNodeSchema = z.object({
     .max(100)
     .optional()
     .describe(
-      `Id of a file (html, md, txt, csv, json, or a format the host reads), from its link ${FILE_ADDRESS}/<id>, to read its text alone: attached to the page of path, or, without path, any file you can open, your transit files included; a long file comes as an outline of its parts, read one with section (default: the whole page).`,
+      `Id of a file (html, md, txt, csv, json, or a format the host reads), from its link ${FILE_ADDRESS}/<id>, to read its text alone: attached to the page of path, or, without path, any file you can open, your transit files included; a long file comes as an outline of its parts, read one with section (default: the whole page). A png, jpeg, gif or webp image or a pdf comes as such, up to 3 MB; beyond, a download link.`,
     ),
   // Un nœud désigné par son identifiant stable, à la place de `path` (ajout facultatif, ADR-002), en dernier comme tout ajout : `refineReadTarget`.
   id: nodeIdSchema
     .optional()
     .describe(`Stable id of a page, procedure or table, as read, find and write return it, e.g. ${NODE_ID_EXAMPLE}, instead of path: it does not change when the node moves (default: none, read by path).`),
+  // `lecture-des-fichiers.md` § L'original par `raw` : ajout facultatif (ADR-002), exclusif de `section` et `cursor`.
+  raw: z
+    .boolean()
+    .optional()
+    .describe(
+      "With file only, without section or cursor: true returns the original, the source of html, md, txt, csv, json or svg, or else a download link valid 5 minutes, e.g. an xlsx to open with code (default false).",
+    ),
 })
 
 export type ReadNodeInput = z.infer<typeof readNodeSchema>
@@ -331,36 +346,6 @@ export const writeManyArgsSchema = z.strictObject({
     ),
 })
 
-/**
- * Le déplacement d'un nœud (E03-S07, AC14, P12) : un seul schéma pour la route
- * `POST /api/platform/nodes/move`, le formulaire « Déplacer… » d'E05-S02 et `moveNode`. Sans lui,
- * la route et le formulaire valideraient chacun leur chemin.
- */
-export const moveNodeSchema = z.strictObject({
-  // E11-S18 (AC-5) : aussi les arguments de `node.move`, décrits pour le contrat que `read` sert (`mcp-patterns.md § 3`).
-  path: nodePathSchema.describe("Current path of the page, procedure, table or folder to move, e.g. ventes/relance_devis."),
-  new_path: nodePathSchema.describe(
-    "Path it moves to, e.g. ventes/procedures/relance_devis; its parent must exist. The pages under it follow, and the old paths still lead to it.",
-  ),
-})
-
-export type MoveNodeInput = z.infer<typeof moveNodeSchema>
-
-/**
- * Les arguments de `node.move` : ceux de `moveNodeSchema`, le nœud désigné par son chemin ou par son identifiant stable
- * (`refinePathOrId`). La route et le formulaire « Déplacer… » gardent `moveNodeSchema`, par chemin.
- */
-export const moveNodeArgsSchema = moveNodeSchema
-  .extend({
-    path: nodePathSchema
-      .optional()
-      .describe("Current path of the page, procedure, table or folder to move, e.g. ventes/relance_devis; required unless id is given."),
-    id: nodeIdSchema
-      .optional()
-      .describe(`Stable id of the node to move, as read, find and write return it, e.g. ${NODE_ID_EXAMPLE}, instead of path (default: none).`),
-  })
-  .superRefine(refinePathOrId())
-
 /** Un bloc tel que l'écran le lit (AC35) : id complet, référence servie, contenu, révision. */
 export type BlockView = {
   id: string
@@ -388,7 +373,7 @@ export type NodeView = {
   owner: { kind: "org" | "team" | "user"; teamName?: string; leadName?: string; userName?: string; you?: boolean }
   level: 1 | 2 | 3
   parent: { path: string; title: string } | null
-  children: { path: string; title: string; summary: string; kind: NodeKind; status: "draft" | "published" }[]
+  children: { id: string; path: string; title: string; summary: string; kind: NodeKind; status: "draft" | "published" }[]
   childrenTotal: number
   blocks: BlockView[]
   outline: { blockId: string; title: string; level: number; chars: number }[]
@@ -407,8 +392,23 @@ export type NodeView = {
   rowsTotal?: number
 }
 
-/** Un nœud de l'arbre des écrans (AC36) : triés par chemin, rattachés à l'ancêtre visible. */
-export type TreeNode = { path: string; title: string; kind: NodeKind; status: "draft" | "published"; children: TreeNode[] }
+/**
+ * Un nœud de l'arbre des écrans (AC36) : triés par chemin, rattachés à l'ancêtre visible ; `id`, son identifiant stable ;
+ * `level`, le niveau de la personne sur lui (1 lire, 2 écrire, 3 gérer). `rules`, `file` et `links` : les parties
+ * demandées par `include` (`TREE_PARTS`), absentes sinon ; `links` vaut `null` hors d'une procédure.
+ */
+export type TreeNode = {
+  id: string
+  path: string
+  title: string
+  kind: NodeKind
+  status: "draft" | "published"
+  level: 1 | 2 | 3
+  children: TreeNode[]
+  rules?: TreeRules | null
+  file?: TreeFile | null
+  links?: TreeLink[] | null
+}
 
 /**
  * Le paramètre `version` de la page d'un nœud (E05-S02, AC9) : `published` (E11-S07) montre la version publiée à

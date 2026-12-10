@@ -1,0 +1,283 @@
+// @vitest-environment node
+// La validation d'un connecteur privé à l'écriture (`connecteurs-prives.md` § Validation), sans base : les trois
+// contrôles (profil Custom API, déclaration d'oto-core, contrôles d'oto), dont tous les problèmes se rendent d'un coup ;
+// et le jugement d'une adresse par sa résolution (`resolutionFault`), sous une résolution remplacée.
+import { createHash } from "node:crypto"
+import type { LookupAddress } from "node:dns"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import { resolutionFault } from "../../packages/plateforme/server/connectors/address-guard"
+import { looksSecret, secretInPath } from "../../packages/plateforme/server/private-connectors/literals"
+import { privateConnectorProblems } from "../../packages/plateforme/server/private-connectors/validation"
+import { ERP, erpDefinition } from "../helpers/private-connectors"
+import { readingRatio } from "../helpers/temps-lineaire"
+
+// Les faux secrets se composent à l'exécution, jamais en littéral (`testing-strategy.md § Anti-patterns`) : un jeton
+// aléatoire base64url et hexadécimal, fixes d'un passage à l'autre, une clé à préfixe connu, un JWT.
+const RANDOM_TOKEN = createHash("sha256").update("oto-core").digest("base64url")
+const HEX_TOKEN = createHash("sha1").update("oto-core").digest("hex")
+const PREFIXED_KEY = ["sk", "live", ""].join("_") + "a1B2c3D4".repeat(4)
+const JWT_TOKEN = [{ alg: "HS256" }, { sub: "1234" }].map((part) => Buffer.from(JSON.stringify(part)).toString("base64url")).join(".") + ".c2lnbmF0dXJlLWJ5dGVz"
+
+/** La résolution des adresses jugées : publique par défaut ; un test en change le défaut. */
+const dns = vi.hoisted(() => ({ fault: new Map<string, "internal" | "unresolved">() }))
+
+vi.mock("../../packages/plateforme/server/connectors/address-guard", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../packages/plateforme/server/connectors/address-guard")>()
+  return { ...original, resolutionFault: async (url: string) => dns.fault.get(new URL(url).hostname) ?? null }
+})
+
+const codesOf = async (document: unknown, reserved: Iterable<string> = []) =>
+  (await privateConnectorProblems(document, new Set(reserved))).map((problem) => `${problem.code} ${problem.path}`)
+
+afterEach(() => {
+  dns.fault.clear()
+})
+
+describe("privateConnectorProblems", () => {
+  it("should accept the ERP: a key in a header, a read and a sensitive write", async () => {
+    expect(await codesOf(erpDefinition())).toEqual([])
+  })
+
+  it("should name every problem at once: the profile's, then oto's, the declaration not judged on a refused profile", async () => {
+    const definition = erpDefinition()
+    definition.connector.base_url = "http://erp.exemple.test/api"
+    definition.connector.namespace = "custom_autre"
+    Object.assign(definition.connector.auth, { kind: "oauth2_user" })
+    dns.fault.set("erp.exemple.test", "internal")
+    expect(await codesOf(definition)).toEqual([
+      "custom_api_base_url_not_https connector.base_url",
+      expect.stringMatching(/^custom_api_schema_invalid /),
+      "private_connector_namespace_mismatch connector.namespace",
+      "private_connector_auth_not_supported connector.auth.kind",
+      "private_connector_address_not_https connector.base_url",
+    ])
+  })
+
+  it("should refuse a namespace the instance already serves, alone or with _act", async () => {
+    expect(await codesOf(erpDefinition(), [ERP])).toEqual(["private_connector_namespace_taken connector.name"])
+    expect(await codesOf(erpDefinition(), [`${ERP}_act`])).toEqual(["private_connector_namespace_taken connector.name"])
+  })
+
+  it("should refuse an address that resolves to an internal host, or does not resolve", async () => {
+    dns.fault.set("erp.exemple.test", "internal")
+    expect(await codesOf(erpDefinition())).toEqual(["private_connector_address_internal connector.base_url"])
+    dns.fault.set("erp.exemple.test", "unresolved")
+    expect(await codesOf(erpDefinition())).toEqual(["private_connector_address_unresolved connector.base_url"])
+  })
+
+  it("should refuse what oto-core would not declare, which the profile accepts", async () => {
+    const definition = erpDefinition()
+    definition.connector.label = "x".repeat(81)
+    expect(await privateConnectorProblems(definition, new Set())).toEqual([
+      { code: "private_connector_declaration", path: "", message: `${ERP}: label must be 1 to 80 characters.` },
+    ])
+  })
+
+  it("should refuse by itself, whatever the profile says, an address that is not a fixed https address on port 443", async () => {
+    const at = async (base: string) => (await codesOf({ ...erpDefinition(), connector: { ...erpDefinition().connector, base_url: base } })).filter((code) => code.startsWith("private_connector_address"))
+    expect(await at("http://erp.exemple.test/api")).toEqual(["private_connector_address_not_https connector.base_url"])
+    // L'adresse à identifiants se compose à l'exécution, sans sa forme en littéral, que `check-public` refuse.
+    const withUser = new URL("https://erp.exemple.test/api")
+    withUser.username = "user"
+    withUser.password = "pass"
+    expect(await at(withUser.toString())).toEqual(["private_connector_address_userinfo connector.base_url"])
+    expect(await at("https://erp.exemple.test/api?api_key=abc")).toEqual(["private_connector_address_query connector.base_url"])
+    expect(await at("https://erp.exemple.test/api#x")).toEqual(["private_connector_address_query connector.base_url"])
+    expect(await at("https://erp.exemple.test:8443/api")).toEqual(["private_connector_address_port connector.base_url"])
+    expect(await at("https://erp.exemple.test:443/api")).toEqual([])
+    expect(await at("not an address")).toEqual(["private_connector_address_unreadable connector.base_url"])
+  })
+
+  it("should judge the token and logo addresses as the API's", async () => {
+    const definition = erpDefinition()
+    Object.assign(definition.connector, {
+      auth: { kind: "oauth2_client_credentials", token_url: "https://id.exemple.test/token?secret=1", client_id: "client_id", client_secret: "client_secret" },
+      credential: [
+        { name: "client_id", label: "Client id", secret: false },
+        { name: "client_secret", label: "Client secret", secret: true },
+      ],
+      logo_domain: "intranet.exemple.test",
+    })
+    dns.fault.set("intranet.exemple.test", "internal")
+    expect((await codesOf(definition)).filter((code) => code.startsWith("private_connector_"))).toEqual([
+      "private_connector_address_query connector.auth.token_url",
+      "private_connector_address_internal connector.logo_domain",
+    ])
+  })
+
+  it("should take as logo domain a bare host name only", async () => {
+    const at = async (domain: string) =>
+      (await codesOf({ ...erpDefinition(), connector: { ...erpDefinition().connector, logo_domain: domain } })).filter((code) => code.startsWith("private_connector_"))
+    expect(await at("erp.exemple.test")).toEqual([])
+    for (const domain of ["erp.exemple.test/logo", "erp.exemple.test:8443", "localhost", "Erp.exemple.test"]) {
+      expect(await at(domain)).toEqual(["private_connector_logo_domain connector.logo_domain"])
+    }
+  })
+
+  it("should refuse an absolute address anywhere else in the connector and its auth, and keep a sentence that cites one", async () => {
+    const definition = erpDefinition()
+    Object.assign(definition.connector, { headers: { "X-Callback": "https://hooks.exemple.test/in" }, description: "The ERP, documented at https://docs.exemple.test." })
+    Object.assign(definition.connector.auth, { revocation_url: "https://id.exemple.test/revoke", userinfo: "//id.exemple.test/me" })
+    expect((await codesOf(definition)).filter((code) => code.startsWith("private_connector_address"))).toEqual([
+      "private_connector_address_not_admitted connector.auth.revocation_url",
+      "private_connector_address_not_admitted connector.auth.userinfo",
+      "private_connector_address_not_admitted connector.headers.X-Callback",
+    ])
+  })
+
+  it("should refuse a function path or a value that the address parser reads absolute, judged by its origin, in the connector and in each call", async () => {
+    // Sans base, le parseur lit chacune de ces formes absolue : `https:` sans `//`, `\` pour `/`, une tabulation effacée.
+    const forms = ["https:/169.254.169.254", "https:\\169.254.169.254", "https:hote.exemple.test", "/\\hote.exemple.test", "\\\\hote.exemple.test", "https://hote.exemple\t.test/x", "//hote.exemple.test"]
+    const at = async (change: (definition: ReturnType<typeof erpDefinition>, form: string) => void) =>
+      Promise.all(
+        forms.map(async (form) => {
+          const definition = erpDefinition()
+          change(definition, form)
+          return codesOf(definition)
+        }),
+      )
+    // Le chemin d'une fonction : le profil refuse ce qui ne commence pas par `/` ou porte une espace ; oto refuse chaque forme.
+    const path = "functions.0.call.path"
+    expect(await at((definition, form) => (definition.functions[0].call.path = form))).toEqual([
+      [`custom_api_schema_invalid ${path}`, `private_connector_address_not_admitted ${path}`],
+      [`custom_api_schema_invalid ${path}`, `private_connector_address_not_admitted ${path}`],
+      [`custom_api_schema_invalid ${path}`, `private_connector_address_not_admitted ${path}`],
+      [`private_connector_address_not_admitted ${path}`],
+      [`custom_api_schema_invalid ${path}`, `private_connector_address_not_admitted ${path}`],
+      [`custom_api_schema_invalid ${path}`, `private_connector_address_not_admitted ${path}`],
+      [`private_connector_address_not_admitted ${path}`],
+    ])
+    // Une constante d'une fonction, un en-tête du connecteur : oto seul les refuse.
+    const constant = "functions.1.call.constants.body.next"
+    expect((await at((definition, form) => Object.assign(definition.functions[1].call, { constants: { body: { next: form } } }))).flat()).toEqual(forms.map(() => `private_connector_address_not_admitted ${constant}`))
+    expect((await at((definition, form) => Object.assign(definition.connector, { headers: { "X-Next": form } }))).flat()).toEqual(forms.map(() => "private_connector_address_not_admitted connector.headers.X-Next"))
+    // Un chemin qui ne commence pas par `/` changerait l'hôte auquel il se colle (`@`, `.`, `:port`).
+    for (const glued of ["@hote.exemple.test/x", ".hote.exemple.test/x", ":8443/x"]) {
+      const definition = erpDefinition()
+      definition.functions[0].call.path = glued
+      expect(await codesOf(definition)).toContain(`private_connector_address_not_admitted ${path}`)
+    }
+    // Un chemin sous sa base, une valeur à schéma opaque, une phrase qui cite une adresse : permis.
+    const kept = erpDefinition()
+    kept.functions[0].call.path = "/produits/a\\b"
+    Object.assign(kept.functions[0].call, { constants: { query: { sort: "name:asc", format: "json" } } })
+    Object.assign(kept.connector, { headers: { Accept: "application/json" }, description: "Documented at https://docs.exemple.test, see //docs." })
+    expect(await codesOf(kept)).toEqual([])
+  })
+
+  it("should refuse a fixed value that looks like a secret, header, query or body, and keep an argument or an account field", async () => {
+    const definition = erpDefinition()
+    Object.assign(definition.connector, { headers: { "X-Client-Token": "abc123", Accept: "application/json", "X-Trace": "Bearer abc" } })
+    Object.assign(definition.functions[0].call, { constants: { query: { apiKey: "abc", format: "json", page_token: 1 }, headers: { "X-Erp-Version": "2" } } })
+    Object.assign(definition.functions[1].call, { constants: { body: { meta: { password: "hunter2", source: "oto" } } } })
+    expect((await codesOf(definition)).filter((code) => code.startsWith("private_connector_"))).toEqual([
+      "private_connector_literal_secret connector.headers.X-Client-Token",
+      "private_connector_literal_secret connector.headers.X-Trace",
+      "private_connector_literal_secret functions.0.call.constants.query.apiKey",
+      "private_connector_literal_secret functions.0.call.constants.query.page_token",
+      "private_connector_literal_secret functions.1.call.constants.body.meta.password",
+    ])
+    // Une clé en en-tête par le compte (`auth`), un argument en query : permis, la définition n'en porte que le nom.
+    const argument = erpDefinition()
+    Object.assign(argument.functions[0].call, { query: { q: "q", token: "q" } })
+    expect((await codesOf(argument)).filter((code) => code.startsWith("private_connector_literal"))).toEqual([])
+  })
+
+  it("should never quote the value of a fixed secret in its problem", async () => {
+    const definition = erpDefinition()
+    Object.assign(definition.connector, { headers: { "X-Client-Token": "s3cr3t-value" } })
+    const problems = await privateConnectorProblems(definition, new Set())
+    expect(JSON.stringify(problems)).not.toContain("s3cr3t-value")
+  })
+
+  it("should refuse a fixed value by its form under an ordinary name, in an array of the body and in a path segment, without quoting it", async () => {
+    const definition = erpDefinition()
+    definition.connector.base_url = `https://erp.exemple.test/api/${RANDOM_TOKEN}`
+    Object.assign(definition.connector, { headers: { "X-Trace": PREFIXED_KEY } })
+    Object.assign(definition.functions[0].call, { constants: { query: { ref: JWT_TOKEN } } })
+    Object.assign(definition.functions[1].call, { constants: { body: { tags: ["oto", HEX_TOKEN], lines: [{ note: `ref ${RANDOM_TOKEN}` }] } } })
+    const problems = await privateConnectorProblems(definition, new Set())
+    expect(problems.filter((item) => item.code.startsWith("private_connector_")).map((item) => `${item.code} ${item.path}`)).toEqual([
+      "private_connector_literal_secret connector.base_url",
+      "private_connector_literal_secret connector.headers.X-Trace",
+      "private_connector_literal_secret functions.0.call.constants.query.ref",
+      "private_connector_literal_secret functions.1.call.constants.body.tags.1",
+      "private_connector_literal_secret functions.1.call.constants.body.lines.0.note",
+    ])
+    for (const secret of [RANDOM_TOKEN, PREFIXED_KEY, JWT_TOKEN, HEX_TOKEN]) expect(JSON.stringify(problems)).not.toContain(secret)
+  })
+
+  it("should refuse a secret name inside an array of the body, and keep its ordinary items", async () => {
+    const definition = erpDefinition()
+    Object.assign(definition.functions[1].call, { constants: { body: { auth: [{ password: "hunter2" }], tags: ["oto", "erp"] } } })
+    expect((await codesOf(definition)).filter((code) => code.startsWith("private_connector_"))).toEqual(["private_connector_literal_secret functions.1.call.constants.body.auth.0.password"])
+  })
+
+  describe("looksSecret and secretInPath", () => {
+    it.each([
+      ["an account id", "acct_1Nv0FGQ9RKHgCVdK"],
+      ["a dated API version", "2024-01-01"],
+      ["a short API version", "v2"],
+      ["a UUID", "0b9f3c2e-1a4d-4e5f-9a8b-7c6d5e4f3a2b"],
+      ["a media type", "application/vnd.github.v3+json"],
+      ["a composed identifier", "CustomerAccountNumber12345Europe"],
+      ["a resource path", "projects/my-project-123456/locations/europe-west1"],
+      ["a long number", "12345678901234567890123456789012345"],
+      ["a timestamp", "2024-01-01T00:00:00.000Z"],
+      ["a user agent", "oto-platform/1.2.3 (+https://docs.exemple.test/agent)"],
+    ])("should keep %s as a fixed value and as a path segment", (_label, value) => {
+      expect(looksSecret("ref", value)).toBe(false)
+      expect(secretInPath(`https://erp.exemple.test/api/${value}/{tenant}`)).toBe(false)
+    })
+
+    it("should judge a fixed value and an address in linear time, on hostile texts of the size of a definition", () => {
+      const whole = 256_000
+      const hostile = (unit: string) => (chars: number) => unit.repeat(Math.ceil(chars / unit.length)).slice(0, chars)
+      // Chaque motif mis en échec au plus tard : un JWT sans second point, du remplissage suivi d'une lettre, un préfixe sans corps, une clé PEM sans fin, un jeton sans fin.
+      for (const unit of [" eyJaaaaaaaaaaaa", "====a", " ghp_x", "-----BEGIN P", "aB3dE", "abcd"]) {
+        const text = hostile(unit)
+        expect(readingRatio((value) => looksSecret("ref", value), text(whole / 4), text(whole)).linear).toBe(true)
+        expect(readingRatio((value) => secretInPath(`https://erp.exemple.test/${value}`), text(whole / 4), text(whole)).linear).toBe(true)
+      }
+    })
+  })
+
+  it("should bound a definition to 100 functions", async () => {
+    const definition = erpDefinition()
+    const [read] = definition.functions
+    definition.functions = Array.from({ length: 101 }, (_, i) => ({ ...read, name: `search_${i}` }))
+    expect(await codesOf(definition)).toContain("custom_api_too_large functions")
+  })
+})
+
+describe("resolutionFault", () => {
+  type Done = (error: NodeJS.ErrnoException | null, addresses: LookupAddress[]) => void
+  const resolving = (addresses: string[] | Error) => ((_host: string, _options: unknown, done: Done) =>
+    addresses instanceof Error ? done(addresses as NodeJS.ErrnoException, []) : done(null, addresses.map((address) => ({ address, family: address.includes(":") ? 6 : 4 })))) as never
+
+  it("should judge every address resolved, and an address written as an IP", async () => {
+    const { resolutionFault: real } = await vi.importActual<typeof import("../../packages/plateforme/server/connectors/address-guard")>(
+      "../../packages/plateforme/server/connectors/address-guard",
+    )
+    expect(await real("https://erp.exemple.test/api", resolving(["93.184.216.34"]))).toBeNull()
+    expect(await real("https://erp.exemple.test/api", resolving(["93.184.216.34", "10.0.0.7"]))).toBe("internal")
+    expect(await real("https://erp.exemple.test/api", resolving(["::ffff:169.254.169.254"]))).toBe("internal")
+    expect(await real("https://erp.exemple.test/api", resolving(new Error("ENOTFOUND")))).toBe("unresolved")
+    expect(await real("https://erp.exemple.test/api", resolving([]))).toBe("unresolved")
+    expect(await real("https://127.0.0.1/api")).toBe("internal")
+    expect(await real("https://[::1]/api")).toBe("internal")
+    // Une IPv4 décimale, que `URL` ramène à sa forme pointée ; les métadonnées en clair ; une ULA ; les formes IPv6 qui portent une IPv4.
+    expect(await real("https://2130706433/api")).toBe("internal")
+    expect(await real("https://169.254.169.254/latest")).toBe("internal")
+    expect(await real("https://[fd00:ec2::254]/api")).toBe("internal")
+    expect(await real("https://[fc00::1]/api")).toBe("internal")
+    expect(await real("https://[::a00:1]/api")).toBe("internal")
+    expect(await real("https://[2002:a00:1::1]/api")).toBe("internal")
+    expect(await real("https://[2001:0:4136:e378::1]/api")).toBe("internal")
+    expect(await real("https://[2606:4700:4700::1111]/api")).toBeNull()
+    // Une adresse illisible ou autre que `https` ne se juge pas : elle lève, quel que soit l'appelant.
+    await expect(real("http://erp.exemple.test/api", resolving(["93.184.216.34"]))).rejects.toThrow(/only a readable https address/)
+    await expect(real("not an address", resolving(["93.184.216.34"]))).rejects.toThrow(/only a readable https address/)
+    expect(resolutionFault).not.toBe(real)
+  })
+})

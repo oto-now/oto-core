@@ -238,12 +238,11 @@ const ANCIENS_NOMS = [
   [/#partie-(\d+)/g, (m) => `#part-${m[1]}`],
 ]
 
-/** Où une adresse s'écrit ; seuls la garde, son test et la spec d'AC-a1, qui citent les anciens noms, en sont exclus. */
+/** Où une adresse s'écrit ; seuls la garde, son test et le CHANGELOG du paquet, qui citent les anciens noms, en sont exclus. */
 const LIEUX_DES_ADRESSES = ['src', 'packages/plateforme', 'scripts', 'tests', 'next.config.ts']
 const CITENT_LES_ANCIENS_NOMS = new Set([
   'scripts/check-framework-invariants.mjs',
   'tests/unit/check-framework.test.ts',
-  'tests/e2e/e11s07-adresses.spec.ts',
   'packages/plateforme/CHANGELOG.md',
 ])
 const TEXTE = /\.(?:[cm]?[jt]sx?|json|md|css|snap|sql|html|txt|ya?ml)$/

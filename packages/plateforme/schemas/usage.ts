@@ -34,6 +34,10 @@ export type UsageSummary = {
   totals: { conversations: number; people: number; calls: number; errors: number }
   procedures: { path: string; title: string; served: number; conversations: number; people: number; lastServedAt: string }[]
   functions: { name: string; calls: number; errors: number; lastError: { message: string; at: string } | null }[]
+  /**
+   * Les conversations sans procédure servie ni lue, ni fonction appelée. `phrase` : toujours vide, la demande n'est plus
+   * gardée au journal ; champ gardé, le paquet ne fait qu'ajouter (ADR-006).
+   */
   unmatched: { count: number; items: { ctx: string; at: string; person: string | null; phrase: string; host: string | null }[] }
   /** Les blocs des statistiques (1.4.13) : adoption, contenu, partage et connecteurs, sur la même fenêtre. */
   statistics: UsageStatistics
@@ -59,7 +63,7 @@ export type UsageStatistics = {
     /** Les conversations par assistant (Claude, ChatGPT…), lu sur le client de la conversation ; `null` : non dit. */
     assistants: { name: string | null; conversations: number }[]
     pendingInvitations: number
-    /** Les membres qui ne se sont jamais connectés, par nom (20 au plus). */
+    /** Les membres qui ne se sont jamais connectés, ni à l'écran ni par un assistant, par nom (20 au plus). */
     neverSignedIn: { count: number; names: string[] }
   }
   content: {
@@ -100,9 +104,11 @@ export type UsageTeamRow = {
 }
 
 /**
- * Une personne : ses équipes, sa dernière connexion à l'écran (`members.last_sign_in_at`), son dernier appel d'assistant
- * (au-delà de la fenêtre), ses conversations et appels de la fenêtre, les contenus écrits à la main ou par son assistant,
- * l'assistant qu'elle emploie le plus ; jamais connectée, ou inactive depuis 30 jours (ni connexion ni appel).
+ * Une personne : ses équipes, sa dernière connexion (`lastSignInAt` : la plus récente de la connexion à l'écran,
+ * `members.last_sign_in_at`, et du dernier appel d'assistant ; un appel d'assistant vaut une connexion), son dernier appel
+ * d'assistant (au-delà de la fenêtre), ses conversations et appels de la fenêtre, les contenus écrits à la main ou par son
+ * assistant, l'assistant qu'elle emploie le plus ; jamais connectée (ni connexion à l'écran ni appel), ou inactive depuis
+ * 30 jours.
  */
 export type UsagePersonRow = {
   userId: string

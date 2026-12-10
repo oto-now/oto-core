@@ -8,7 +8,9 @@ import * as z from "zod/v4"
 import { createTeamSchema, orgSettingsSchema, platformAccessSchema, setAccountRuleSchema, themeSchema } from "../../schemas"
 import type { AdminToolKey } from "./tools"
 
-const ctx = z.string().describe("Admin ctx code returned by admin_context, e.g. 7K3Q-M2XA. Required: call admin_context first.")
+/** Le champ `ctx` des sept outils, et de ceux de l'hôte (`tools.ts`). */
+export const ADMIN_CTX_FIELD = z.string().describe("Admin ctx code returned by admin_context, e.g. 7K3Q-M2XA. Required: call admin_context first.")
+const ctx = ADMIN_CTX_FIELD
 const org = z.string().optional().describe("Organisation slug, e.g. acme (admin_context op orgs lists yours)")
 const cursor = z.string().optional().describe("next_cursor returned by the previous page")
 const level = z.enum(["none", "read", "write", "manage"])
@@ -44,6 +46,11 @@ export const ADMIN_OPS = {
     "remove_account_rule",
     "host_api",
     "refresh_host_api",
+    "private_connectors",
+    "private_connector",
+    "save_private_connector",
+    "restore_private_connector",
+    "remove_private_connector",
   ],
   admin_journal: ["help", "conversations", "conversation", "admin_log"],
   admin_feedback: ["help", "list", "set_state"],
@@ -137,7 +144,19 @@ export const ADMIN_INPUTS = {
     subject: z.string().optional().describe("Who a rule applies to: team:<slug> or user:<email> (add_account_rule, remove_account_rule)"),
     level: setAccountRuleSchema.shape.level.optional().describe("Rule level (add_account_rule); sensitive opens the sensitive functions, write does not"),
     address: z.string().optional().describe("Address of the host API, https without trailing slash, e.g. https://erp.example.test (refresh_host_api; omitted: the served one)"),
-    confirm: confirm("deactivate, disable_account, refresh_host_api"),
+    namespace: z.string().optional().describe("Namespace of a private connector, custom_… (private_connector, restore_private_connector, remove_private_connector)"),
+    version: z.number().int().optional().describe("Version of a private connector (private_connector: show it; restore_private_connector: serve it again)"),
+    definition: z
+      .string()
+      .optional()
+      .describe("Private connector definition, as JSON text: a Custom API connector.yaml, {connector, functions}, name and namespace custom_… (save_private_connector)"),
+    cursor: z.string().optional().describe("next_cursor returned by the previous page: of a definition (private_connector), or of the catalogue, with the same filter (catalogue)"),
+    confirm: confirm("deactivate, disable_account, refresh_host_api, save_private_connector, restore_private_connector, remove_private_connector"),
+    // Ajoutés en dernier, le schéma servi n'évoluant que par ajout : le catalogue entier dépasse le plafond d'un résultat.
+    filter: z
+      .string()
+      .optional()
+      .describe("Text to look for in a connector's name, label, tool domain (e.g. pennylane.com) or description, case and accents ignored (catalogue)"),
   }),
   admin_journal: z.object({
     ctx,

@@ -134,7 +134,7 @@ function unknownKey(fn: CatalogFunction, key: string, keys: readonly string[], p
   if (CALL_OPTIONS.has(key)) {
     const hint =
       key === "confirm"
-        ? "say in the step's text to call again with confirm: true after the user's explicit approval"
+        ? "say in the step's text to call again with the confirm_token of the summary after the user's explicit approval"
         : "the team comes from where the procedure lives, and the account from that team or the organisation"
     return { kind: "unknown_key", element: key, message: `« ${key} » is an option of ${prefix}_call, not an argument of ${fn.name}; ${hint}` }
   }
@@ -233,9 +233,10 @@ async function callRefusals(scope: Scope, block: StoredBlock): Promise<Procedure
 export async function checkProcedureBlocks(db: PlatformDb, identity: Identity, blocks: readonly DocBlock[]): Promise<ProcedureRefusal[]> {
   const ordered = orderBlocks(blocks.filter(stored))
   const refusals: ProcedureRefusal[] = []
+  const called = ordered.flatMap((block) => (block.type === "call" && typeof block.data.function === "string" ? [block.data.function] : []))
   const calls = ordered.some((block) => block.type === "call")
   const active = calls ? await loadOpenConnectors(db, identity.org.id) : new Set<string>()
-  const scope: Scope = { db, identity, blocks: ordered, functions: calls ? await orgAssistantFunctions(db, identity) : assistantFunctions(), active }
+  const scope: Scope = { db, identity, blocks: ordered, functions: calls ? await orgAssistantFunctions(db, identity, called) : assistantFunctions(), active }
   for (const block of ordered) refusals.push(...(block.type === "call" ? await callRefusals(scope, block) : fenceRefusals(ordered, block)))
   return refusals
 }

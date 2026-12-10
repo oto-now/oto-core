@@ -11,13 +11,14 @@
 import { connectorRefSchema, type DeactivationImpact, type OrgConnector } from "../../schemas"
 import { ACCESS_LEVELS, accountLevels, administratorNames, isOrgAdmin, nodeLevels, type AccessLevel, type AccountLevel } from "../access"
 import type { CatalogFunction } from "../catalog/define"
-import { declaredConnector } from "../catalog/connector-source"
-import { ACT_SUFFIX, catalogFunctions, NATIVE_CONNECTOR } from "../catalog/registry"
+import { declaredConnector, type ConnectorScope } from "../catalog/connector-source"
+import { ACT_SUFFIX, catalogFunctions, instanceScope, NATIVE_CONNECTOR } from "../catalog/registry"
 import type { PlatformDb } from "../db"
 import { memberDirectory, type DirectoryEntry } from "../directory"
 import { boundedList, inTransaction, invalidInput, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { isJsonObject } from "../json"
+import { connectorScopeFor, orgConnectorScope } from "../private-connectors/served"
 import type { Tx } from "../sql"
 import { barrierIn, lockActivation, paidByHostKey, type ConnectorBarrier } from "./adoption"
 import { keepDeclaredConnector } from "./declaration"
@@ -54,24 +55,23 @@ export function requireActivable(connector: string, functions: readonly CatalogF
   throw new PlatformError("not_found", `Unknown connector ${connector}. Connectors you can activate: ${names}.`)
 }
 
-/** Les connecteurs qu'un administrateur a bloqués dans l'organisation (une ligne `inactive`), relus à chaque appel (N9). */
-export async function loadClosedConnectors(db: PlatformDb, orgId: string): Promise<Set<string>> {
-  const rows = await inTransaction(
-    db,
-    "loadClosedConnectors: connector_activations",
-    (sql) => sql<{ connector: string }[]>`select connector from platform.connector_activations where org_id = ${orgId} and state = 'inactive'`,
-  )
-  return new Set(rows.map((row) => row.connector))
-}
-
 /**
- * Les connecteurs ouverts de l'organisation, relus à chaque appel (N9) : chaque connecteur activable déclaré, sauf ceux
- * qu'un administrateur a bloqués. Ce que voient `find`, `read`, `call`, les pistes de `context` et le contrôle des
- * procédures (`isActive`).
+ * Les connecteurs ouverts de l'organisation, relus à chaque appel (N9) : chaque connecteur activable déclaré, et chaque
+ * connecteur privé servi à l'organisation (sa clé), sauf ceux qu'un administrateur a bloqués (une ligne `inactive`), lus
+ * en une requête. Ce que voient `find`, `read`, `call`, les pistes de `context` et le contrôle des procédures (`isActive`).
  */
 export async function loadOpenConnectors(db: PlatformDb, orgId: string): Promise<Set<string>> {
-  const closed = await loadClosedConnectors(db, orgId)
-  return new Set([...activableConnectors(catalogFunctions()).keys()].filter((connector) => !closed.has(connector)))
+  const rows = await inTransaction(
+    db,
+    "loadOpenConnectors: connector_activations, private_connectors",
+    (sql) => sql<{ connector: string; closed: boolean }[]>`
+      select connector, true as closed from platform.connector_activations where org_id = ${orgId} and state = 'inactive'
+      union all
+      select name, false from platform.private_connectors where org_id = ${orgId} and removed_at is null`,
+  )
+  const closed = new Set(rows.filter((row) => row.closed).map((row) => row.connector))
+  const own = rows.filter((row) => !row.closed).map((row) => row.connector)
+  return new Set([...activableConnectors(catalogFunctions()).keys(), ...own].filter((connector) => !closed.has(connector)))
 }
 
 /**
@@ -112,7 +112,7 @@ function connectorView(
   connector: string,
   functions: readonly CatalogFunction[],
   row: ActivationRow | null,
-  directory: DirectoryEntry[],
+  { directory, scope }: { directory: DirectoryEntry[]; scope: ConnectorScope },
 ): OrgConnector {
   const active = row?.state === "active"
   // Payé par la clé de l'hôte et jamais adopté : arrêté (`inactive`) sans auteur de fermeture (`closedBy` nul).
@@ -122,12 +122,17 @@ function connectorView(
     const entry = userId ? directory.find((candidate) => candidate.userId === userId) : undefined
     return entry ? { userId: entry.userId, name: entry.name } : { userId: null, name: null }
   }
-  const definition = declaredConnector(connector)?.definition
+  const definition = scope.declared(connector)?.definition
+  // Le logo d'un connecteur privé n'est pas lu : seul celui d'un connecteur de l'instance a son domaine.
+  const instance = declaredConnector(connector)?.definition
+  const logoDomain = instance?.logoDomain
   return {
     connector,
     label: definition?.label ?? connector,
     ...(definition?.description !== undefined ? { description: definition.description } : {}),
-    ...(definition?.logoDomain !== undefined ? { logoDomain: definition.logoDomain } : {}),
+    ...(logoDomain !== undefined ? { logoDomain } : {}),
+    // Ce que sert `connectorLogo` : l'image déclarée, sinon le favicon du domaine.
+    ...(instance?.logo !== undefined || logoDomain !== undefined ? { hasLogo: true as const } : {}),
     // Ouvert par défaut : `inactive` dit un connecteur bloqué, ou payé par l'hôte et à adopter ; `activatedAt` et `activatedBy`, une adoption.
     state: closed ? "inactive" : "active",
     activatedAt: active ? row.updated_at : null,
@@ -140,10 +145,12 @@ function connectorView(
 
 /**
  * Chaque connecteur activable du catalogue avec son état (ouvert sans ligne, `inactive` bloqué), qui l'a adopté et
- * quand, et ses fonctions (AC3). Catalogue sans connecteur activable : liste vide, sans lecture.
+ * quand, et ses fonctions (AC3), les connecteurs privés de l'organisation compris (sous leur clé, leurs fonctions sous
+ * leur nom servi). Catalogue sans connecteur activable : liste vide, sans lecture des activations.
  */
 export async function listConnectorsForOrg(db: PlatformDb, identity: Identity): Promise<OrgConnector[]> {
-  const activable = activableConnectors(catalogFunctions())
+  const scope = await orgConnectorScope(db, identity)
+  const activable = activableConnectors(scope.catalog())
   if (activable.size === 0) return []
   const [rows, directory] = await Promise.all([
     inTransaction(db, "listConnectorsForOrg: connector_activations", (sql) => sql<ActivationRow[]>`
@@ -153,7 +160,7 @@ export async function listConnectorsForOrg(db: PlatformDb, identity: Identity): 
     memberDirectory(db, identity.org.id),
   ])
   return [...activable.entries()].map(([connector, functions]) =>
-    connectorView(connector, functions, rows.find((row) => row.connector === connector) ?? null, directory),
+    connectorView(connector, functions, rows.find((row) => row.connector === connector) ?? null, { directory, scope }),
   )
 }
 
@@ -172,9 +179,10 @@ async function checkedConnector(db: PlatformDb, identity: Identity, input: unkno
   const parsed = connectorRefSchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
   const { connector } = parsed.data
-  const functions = requireActivable(connector, catalogFunctions())
+  const scope = await connectorScopeFor(db, identity, connector)
+  const functions = requireActivable(connector, scope.catalog())
   if (!isOrgAdmin(identity)) throw await reservedToAdministrators(db, identity)
-  return { connector, functions }
+  return { connector, functions, scope }
 }
 
 /**
@@ -194,14 +202,14 @@ export type ActivationGesture = "adopted" | "unblocked" | "unchanged"
 
 /** `activateConnector`, avec ce qu'il a fait (`ActivationGesture`), décidé sur la ligne lue sous le verrou exclusif. */
 export async function activateConnectorGesture(db: PlatformDb, identity: Identity, input: unknown): Promise<{ connector: OrgConnector; gesture: ActivationGesture }> {
-  const { connector, functions } = await checkedConnector(db, identity, input)
+  const { connector, functions, scope } = await checkedConnector(db, identity, input)
   const orgId = identity.org.id
   // La ligne lue, puis écrite si elle n'est pas active, dans la même transaction, sous le verrou de l'activation.
   const { row, gesture } = await inTransaction(db, "activateConnector: connector_activations", async (sql) => {
     await lockActivation(sql, orgId, connector, "exclusive")
     const current = await activationRow(sql, orgId, connector)
     if (current?.state === "active") return { row: current, gesture: "unchanged" as const }
-    await keepDeclaredConnector(sql, connector)
+    await keepDeclaredConnector(sql, connector, scope)
     const [written] = await sql<ActivationRow[]>`
       insert into platform.connector_activations (org_id, connector, state, activated_by)
       values (${orgId}, ${connector}, 'active', ${identity.user.id})
@@ -209,7 +217,7 @@ export async function activateConnectorGesture(db: PlatformDb, identity: Identit
       returning connector, state, activated_by, closed_by, to_json(updated_at) as updated_at`
     return { row: written, gesture: current ? ("unblocked" as const) : ("adopted" as const) }
   }, "server")
-  return { connector: connectorView(connector, functions, row, await memberDirectory(db, orgId)), gesture }
+  return { connector: connectorView(connector, functions, row, { directory: await memberDirectory(db, orgId), scope }), gesture }
 }
 
 /**
@@ -221,7 +229,7 @@ export async function activateConnectorGesture(db: PlatformDb, identity: Identit
  * (`keepDeclaredConnector`), comme `activateConnector`.
  */
 export async function deactivateConnector(db: PlatformDb, identity: Identity, input: unknown): Promise<OrgConnector> {
-  const { connector, functions } = await checkedConnector(db, identity, input)
+  const { connector, functions, scope } = await checkedConnector(db, identity, input)
   const orgId = identity.org.id
   const userId = identity.user.id
   const { stillActive, closed } = await inTransaction(db, "deactivateConnector: connector_activations", async (sql) => {
@@ -230,7 +238,7 @@ export async function deactivateConnector(db: PlatformDb, identity: Identity, in
     const before = await activationRow(sql, orgId, connector)
     if (before?.state === "inactive") return { stillActive: false, closed: before }
     if (!before) {
-      await keepDeclaredConnector(sql, connector)
+      await keepDeclaredConnector(sql, connector, scope)
       const [inserted] = await sql<ActivationRow[]>`
         insert into platform.connector_activations (org_id, connector, state, activated_by, closed_by)
         values (${orgId}, ${connector}, 'inactive', ${userId}, ${userId})
@@ -252,7 +260,7 @@ export async function deactivateConnector(db: PlatformDb, identity: Identity, in
     console.error(`[platform] deactivateConnector: ${connector} still active after the update`)
     throw new PlatformError("conflict", `Connector ${connector} at ${identity.org.name} changed meanwhile. Reload it and retry.`)
   }
-  return connectorView(connector, functions, closed, closed ? await memberDirectory(db, orgId) : [])
+  return connectorView(connector, functions, closed, { directory: closed ? await memberDirectory(db, orgId) : [], scope })
 }
 
 /**
@@ -263,14 +271,15 @@ export async function deactivateConnector(db: PlatformDb, identity: Identity, in
  * `closedConnector`, hors de la transaction. Deux comptes ajoutés en même temps sur un connecteur jamais touché lisent
  * tous deux « aucune ligne » sous le verrou partagé : la seconde écriture de la ligne `active` ne fait rien
  * (`on conflict do nothing`), et les deux comptes s'ajoutent. Seul l'ouvreur peut l'avoir posée entre-temps : un
- * blocage prend le verrou exclusif, qui attend la fin de cette transaction.
+ * blocage prend le verrou exclusif, qui attend la fin de cette transaction. `scope` : la vue qui connaît le connecteur
+ * (un connecteur privé, `keepDeclaredConnector`).
  */
-export async function openConnectorForAccount(sql: Tx, identity: Identity, connector: string): Promise<"open" | ConnectorBarrier> {
+export async function openConnectorForAccount(sql: Tx, identity: Identity, connector: string, scope: ConnectorScope = instanceScope): Promise<"open" | ConnectorBarrier> {
   const barrier = await barrierIn(sql, identity.org.id, connector)
   if (barrier) return barrier
   const current = await activationRow(sql, identity.org.id, connector)
   if (current) return "open"
-  await keepDeclaredConnector(sql, connector)
+  await keepDeclaredConnector(sql, connector, scope)
   await sql`
     insert into platform.connector_activations (org_id, connector, state, activated_by)
     values (${identity.org.id}, ${connector}, 'active', ${identity.user.id})
@@ -279,12 +288,19 @@ export async function openConnectorForAccount(sql: Tx, identity: Identity, conne
 }
 
 /**
- * Un bloc `call` qui appelle une fonction du connecteur : le préfixe `<connecteur>.` ou `<connecteur>_act.` comparé tel
- * quel, jamais par `like`, dont `_` est un joker.
+ * Un bloc `call` qui appelle une fonction du connecteur : le préfixe `<espace>.` ou `<espace>_act.` comparé tel quel,
+ * jamais par `like`, dont `_` est un joker. Les espaces : le nom du connecteur, et celui de ses fonctions (l'espace
+ * servi d'un connecteur privé, dont le nom est la clé interne).
  */
-function callsConnector(data: unknown, connector: string): boolean {
+function callsConnector(data: unknown, spaces: ReadonlySet<string>): boolean {
   if (!isJsonObject(data) || typeof data.function !== "string") return false
-  return data.function.startsWith(`${connector}.`) || data.function.startsWith(`${connector}${ACT_SUFFIX}.`)
+  const space = data.function.split(".")[0]
+  return spaces.has(space) || (space.endsWith(ACT_SUFFIX) && spaces.has(space.slice(0, -ACT_SUFFIX.length)))
+}
+
+/** Les espaces d'un connecteur : son nom, et l'espace de chacune de ses fonctions, sans `_act`. */
+function spacesOf(connector: string, functions: readonly CatalogFunction[]): Set<string> {
+  return new Set([connector, ...functions.map((fn) => fn.name.split(".")[0].replace(/_act$/, ""))])
 }
 
 /** Lu au niveau 1 au moins : la lecture a le même rang sur l'échelle des nœuds et sur celle des comptes. */
@@ -310,7 +326,7 @@ export async function deactivationImpact(db: PlatformDb, identity: Identity, con
  * natif est refusé comme à l'activation, avant toute lecture ; aucun connecteur : rien n'est lu.
  */
 export async function deactivationImpacts(db: PlatformDb, identity: Identity, connectors: readonly string[]): Promise<Record<string, DeactivationImpact>> {
-  const catalog = catalogFunctions()
+  const catalog = (await connectorScopeFor(db, identity, ...connectors)).catalog()
   const functions = new Map(connectors.map((connector) => [connector, requireActivable(connector, catalog)]))
   if (functions.size === 0) return {}
   const orgId = identity.org.id
@@ -324,7 +340,12 @@ export async function deactivationImpacts(db: PlatformDb, identity: Identity, co
     accounts: await sql<{ id: string; connector: string }[]>`
       select id, connector from platform.accounts where org_id = ${orgId} and connector = any(${names}::text[])`,
   }))
-  const calling = new Map(names.map((connector) => [connector, new Map(blocks.filter((block) => callsConnector(block.data, connector)).map((block) => [block.node_id, block.path]))]))
+  const calling = new Map(
+    names.map((connector) => {
+      const spaces = spacesOf(connector, functions.get(connector) ?? [])
+      return [connector, new Map(blocks.filter((block) => callsConnector(block.data, spaces)).map((block) => [block.node_id, block.path]))]
+    }),
+  )
   const [nodeLevel, accountLevel] = await Promise.all([
     nodeLevels(db, identity, [...new Set([...calling.values()].flatMap((nodes) => [...nodes.keys()]))]),
     accountLevels(db, identity, accounts.map((account) => account.id)),

@@ -1,6 +1,6 @@
 // Jeton d'accès du MCP (ADR-004 § 3, H20, mcp-patterns.md § 6) : signature par la JWKS de l'émetteur
 // de l'hôte, `iss` exact, `exp` et `sub` exigés, `nbf` jugé par jose. Sans ce vérificateur,
-// `withMcpAuth` ne rendrait aucun 401 sur un jeton faux ou expiré. Émetteur configuré (E01-S11,
+// `withBearer` ne rendrait aucun 401 sur un jeton faux ou expiré. Émetteur configuré (E01-S11,
 // `server/issuer.ts`) : Supabase Auth par défaut, dont `aud` vaut `authenticated` pour tout jeton du
 // projet et n'est pas vérifiée (l'appartenance, relue à chaque appel, compense) ; un émetteur OIDC,
 // dont les clés viennent de la découverte et dont `aud` doit porter `PLATFORM_OIDC_AUDIENCE` ou la
@@ -14,13 +14,13 @@
 // l'émetteur, le relais d'autorisation et les jetons maison (ADR-004, ADR-012 § 2).
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js"
 import { createRemoteJWKSet, errors, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from "jose"
-import { getPublicOrigin } from "mcp-handler"
 import { discover, issuerConfig } from "../server/issuer"
 import { isJsonObject } from "../server/json"
 import { MCP_ADMIN_RESOURCE_PATH, MCP_RESOURCE_PATH } from "../server/oauth"
 import { callerName, PlatformConfigError, type Caller, type IssuedCaller } from "../server/sql"
+import { publicOrigin } from "./transport"
 
-/** Signature attendue par `withMcpAuth` (mcp-handler) : `undefined` → 401. */
+/** Le vérificateur du jeton porteur des portes MCP (`withBearer`) : `undefined` → 401. */
 export type VerifyToken = (request: Request, bearer?: string) => Promise<AuthInfo | undefined>
 
 /** Horloges de l'émetteur et de l'hébergeur : quelques secondes d'écart ne refusent pas un jeton. */
@@ -69,7 +69,7 @@ const RESOURCE_PATHS = new Set([MCP_RESOURCE_PATH, MCP_ADMIN_RESOURCE_PATH])
  */
 function audiencesOf(configured: string, request: Request): string[] {
   const path = new URL(request.url).pathname
-  return RESOURCE_PATHS.has(path) ? [configured, `${getPublicOrigin(request)}${path}`] : [configured]
+  return RESOURCE_PATHS.has(path) ? [configured, `${publicOrigin(request)}${path}`] : [configured]
 }
 
 /** Clés de l'émetteur injoignables ou illisibles (jose) : une panne de configuration, pas un jeton faux. */
@@ -178,7 +178,7 @@ async function verify(bearer: string, check: TokenCheck): Promise<AuthInfo | und
   try {
     const { payload } = await jwtVerify(bearer, check.keys, { issuer: check.issuer, audience: check.audience, clockTolerance: CLOCK_TOLERANCE_S, requiredClaims: ["exp", "sub"] })
     const scope = claimText(payload.scope)
-    // Pas d'`expiresAt` : `withMcpAuth` revérifierait `exp` sans la tolérance ; jose l'a jugé.
+    // Pas d'`expiresAt` : `withBearer` revérifierait `exp` sans la tolérance ; jose l'a jugé.
     return {
       token: bearer,
       clientId: claimText(payload.client_id) ?? "",
@@ -222,7 +222,7 @@ export function verifiedCaller(extra: Record<string, unknown> | undefined): Call
 }
 
 /**
- * Vérificateur pour `withMcpAuth`, et défaut de `handlePlateforme` (M10). Par défaut, l'émetteur de la
+ * Vérificateur pour `withBearer`, et défaut de `handlePlateforme` (M10). Par défaut, l'émetteur de la
  * configuration (`server/issuer.ts`) et ses clés ; les tests passent une JWKS locale
  * (`createLocalJWKSet`) et, pour la forme de Supabase Auth, son émetteur. Tout refus rend `undefined`.
  */

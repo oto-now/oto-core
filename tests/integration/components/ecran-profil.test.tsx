@@ -59,7 +59,7 @@ describe("EcranProfil (AC-3)", () => {
     expect(langue()).toHaveValue("fr")
     expect(libellesDesChoix(langue())).toEqual(["Celle de l'organisation (English)", "Français", "English"])
     expect(screen.getByText("La langue dans laquelle l'assistant vous répond. Les écrans restent en français.")).toBeInTheDocument()
-    // Sans couleur choisie, « Celle de l'organisation » est pressé ; puis les huit thèmes, nommés.
+    // Sans couleur choisie, « Celle de l'organisation » est pressé ; puis les neuf thèmes, nommés.
     expect(within(couleur()).getAllByRole("button").map((bouton) => [bouton.getAttribute("aria-label") ?? bouton.textContent, bouton.getAttribute("aria-pressed")])).toEqual([
       ["Celle de l'organisation", "true"],
       ["Manuscrit", "false"],
@@ -70,6 +70,7 @@ describe("EcranProfil (AC-3)", () => {
       ["Lagune", "false"],
       ["Cobalt", "false"],
       ["Violet", "false"],
+      ["Prune", "false"],
     ])
     expect(enregistrer()).toBeDisabled()
     // Le `handle` fonde `private/<handle>` : aucun champ ne l'écrit.

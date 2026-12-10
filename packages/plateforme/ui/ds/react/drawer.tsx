@@ -23,9 +23,9 @@ type DrawerProps = Omit<ComponentProps<"dialog">, "title" | "open"> & {
 
 export function Drawer({ open, onClose, side = "right", snap, title, footer, handle, closeLabel = "Fermer", className, children, ref: leurRef, ...rest }: DrawerProps) {
   const ref = useRef<HTMLDialogElement>(null)
-  const closing = useNativeDialog(ref, open, onClose)
   const narrow = useBreakpoint("sm")
   const effectiveSide = narrow && side !== "bottom" ? "bottom" : side
+  const closing = useNativeDialog(ref, open, onClose)
   const titleId = useId()
 
   return (

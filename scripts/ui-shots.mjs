@@ -11,7 +11,7 @@
  * `defaultTheme="system"`, donc next-themes pose la classe `dark` d'après prefers-color-scheme.
  *
  * Écrans protégés : avec le compte des contrôles visuels, `E2E_USER_EMAIL` et `E2E_USER_PASSWORD`
- * (environnement, puis `.env.local` et `.env`), le script se connecte une fois à `<base>/login`, par les gestes des tests de bout en bout,
+ * (environnement, puis `.env.local` et `.env`), le script se connecte une fois à `<base>/login`, par les gestes de l'écran,
  * et capture chaque route sous cette session. Sans elles, une route qui finit sur `/login` fait
  * sortir le script en échec, la capture retirée : une page de connexion n'est jamais prise pour
  * l'écran demandé. Aucune valeur de variable n'est écrite. Comptes de test seulement, jamais la
@@ -87,7 +87,7 @@ function loginCredentials() {
   return { email: values[emailKey], password: values[passwordKey] }
 }
 
-/** La session d'une connexion par mot de passe, par les gestes de `tests/e2e/fixtures/connexion.ts`. */
+/** La session d'une connexion par mot de passe, par les gestes de l'écran `/login`. */
 async function loggedInState(browser, credentials) {
   const context = await browser.newContext()
   try {

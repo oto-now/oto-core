@@ -24,6 +24,7 @@ import {
 } from "../../schemas"
 import { ACCESS_LEVELS, nodeLevel, requireNodeLevel } from "../access"
 import { readBounded } from "../bounded-read"
+import { sendableBytes } from "../bytes"
 import type { PlatformDb } from "../db"
 import { boundedList, inTransaction, invalidInput, PlatformError } from "../errors"
 import type { Identity } from "../identity"
@@ -219,7 +220,7 @@ const NOT_REACHED = "the file storage could not be reached"
 async function sendObject(store: FileStore, key: string, object: { bytes: Uint8Array; mime: string }): Promise<string | null> {
   const size = object.bytes.byteLength
   const upload = await store.uploadUrl(key, { size, mime: object.mime })
-  const answer = await fetch(upload.url, { method: "PUT", headers: upload.headers, body: new Blob([object.bytes]), signal: AbortSignal.timeout(STORE_TIMEOUT_MS), redirect: "error" })
+  const answer = await fetch(upload.url, { method: "PUT", headers: upload.headers, body: new Blob([sendableBytes(object.bytes)]), signal: AbortSignal.timeout(STORE_TIMEOUT_MS), redirect: "error" })
   await answer.body?.cancel()
   if (!answer.ok) return `the file storage refused it (HTTP ${answer.status})`
   const head = await store.head(key)
@@ -349,6 +350,14 @@ export function readResponse(file: { name: string }, inline: boolean): ObjectRes
   if (inline && type === "pdf") return { contentType, disposition: "inline" }
   if (inline && (type === "txt" || type === "csv")) return { contentType: "text/plain; charset=utf-8", disposition: "inline" }
   return { contentType, disposition: `attachment; filename*=UTF-8''${encodedFileName(file.name)}` }
+}
+
+/**
+ * Le téléchargement d'un fichier pendant `seconds` (`read {file, raw}`) : le type de `readResponse`, toujours en
+ * `attachment`, une image comprise, pour qu'une adresse rejouable ne rende jamais le fichier en place.
+ */
+export function downloadResponse(file: { name: string }, seconds: number): ObjectResponse {
+  return { contentType: readResponse(file, false).contentType, disposition: `attachment; filename*=UTF-8''${encodedFileName(file.name)}`, seconds }
 }
 
 /**
