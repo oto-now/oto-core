@@ -1,0 +1,2 @@
+### Hosts
+- Server: a described function that declares `request.multipart: "related"` now sends its file and its metadata in one `multipart/related` body (the metadata in JSON, then the file with its type), as the Drive upload takes it, instead of a `multipart/form-data` body the third party refuses. `registerConnectors` refuses another `multipart` value, and the three coded refusals of rule 30 of the connectors fabrique (`multipart_without_files`, `multipart_related_file_count`, `multipart_related_file_optional`).

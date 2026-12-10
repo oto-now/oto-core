@@ -1,6 +1,6 @@
 // @vitest-environment node
 // Porte HTTP du MCP sans base (E03-S01, AC2 et AC3) : le 401 passe avant toute résolution
-// d'organisation, avec la vraie chaîne mcp-handler (`withMcpAuth`) et une JWKS locale.
+// d'organisation, avec la vraie chaîne (`withBearer`, `mcp/transport.ts`) et une JWKS locale.
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTVerifyGetKey } from "jose"
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { makeVerifyToken } from "../../packages/plateforme/mcp/auth"

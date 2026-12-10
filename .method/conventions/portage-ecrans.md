@@ -1,9 +1,9 @@
 # Portage des écrans d'oto-frontend dans `ui/`
 
 > Tag : `portage` — routé sur `packages/plateforme/ui/**`.
-> Décisions dans ADR-008 (copie fidèle, coque unique).
+> Décisions : copie fidèle, coque unique.
 
-Un écran d'`oto-frontend` se **copie puis s'adapte**, fidèle à 90 ou 95 % de l'original (ADR-008). Son design
+Un écran d'`oto-frontend` se **copie puis s'adapte**, fidèle à 90 ou 95 % de l'original. Son design
 system (CSS et composants) est porté tel quel dans `ui/`, et chaque écran se recopie sur lui. Ne
 changent que le routeur (§ 1), la donnée (l'API du paquet, § 4), les icônes (§ 3), ce que le § 5
 exclut et ce qu'exige `ui-patterns.md`, qui l'emporte (§ 8). Source en lecture seule : `src/components/` et `src/design-system/` du dépôt `oto-frontend`.
@@ -42,7 +42,7 @@ exclut et ce qu'exige `ui-patterns.md`, qui l'emporte (§ 8). Source en lecture 
   qu'aucune fonction ni aucun composant ne traverse, et une fonction qui construit l'adresse (`hrefDuNoeud`), plus l'état courant
   (`cheminActif`). Il n'importe aucun routeur : `next/navigation`, `next/link` et `@tanstack/*`
   sont refusés par ESLint dans `ui/` (test : `tests/unit/ui-boundary.test.ts`).
-- L'hôte monte l'écran dans **sa** route (`src/app/(dashboard)/<route>/page.tsx`, segment en anglais : ADR-020) et y
+- L'hôte monte l'écran dans **sa** route (`src/app/(dashboard)/<route>/page.tsx`, segment en anglais) et y
   lit ses paramètres ; l'état partageable reste dans l'URL de l'hôte (`state-management.md`).
 - **Vérifiable :** un `Link` d'oto-frontend devient `<Lien href={…}>` ; une valeur de
   `useParams`/`useSearch` devient une prop.
@@ -221,7 +221,7 @@ exclut et ce qu'exige `ui-patterns.md`, qui l'emporte (§ 8). Source en lecture 
   qui vaut encore, en une ligne. Une feuille portée garde chaque pourquoi de son original en une ligne ;
   aucun bloc de commentaire de plusieurs lignes d'oto-frontend n'y entre tel quel.
 - **Vérifiable :** chaque écran porté se compare côte à côte à son original : une capture
-  d'oto-frontend (prise sur son application, ou fournie par JB) et celle du portage,
+  d'oto-frontend (prise sur son application, ou fournie par le mainteneur) et celle du portage,
   prise au contrôle visuel. Chaque écart visible est listé dans la section « Écarts avec la référence
   UI » de la story, avec sa raison parmi celles de ce paragraphe et des §§ 1, 3, 4 et 8 ; un écart non
   listé est un défaut de revue.
@@ -257,42 +257,41 @@ exclut et ce qu'exige `ui-patterns.md`, qui l'emporte (§ 8). Source en lecture 
   une mesure faite au montage. Écart connu, à corriger : `TableCell` (`ui/ds/react/table.tsx`, effet de
   mise en page qui lit `getComputedStyle`, `scrollWidth` et `clientWidth` par cellule), M101.
 
-## 8. Écarts à ui-patterns.md, décidés par JB
+## 8. Écarts à ui-patterns.md, décidés par le mainteneur
 
 - **`ui-patterns.md` l'emporte sur cette convention**, sur les écrans du paquet comme sur les pages du
-  groupe `(dashboard)`. La fidélité à l'original (ADR-008 § 6) n'autorise pas seule un écart : une
+  groupe `(dashboard)`. La fidélité à l'original n'autorise pas seule un écart : une
   copie qui contredirait une règle de `ui-patterns.md` est une contradiction.
-- **Une contradiction ne se tranche pas** : l'agent qui la rencontre s'arrête et la pose à JB par
+- **Une contradiction ne se tranche pas** : l'agent qui la rencontre s'arrête et la pose à le mainteneur par
   `AskUserQuestion` (la règle de chaque convention, le cas précis, par option sa conséquence et son
   coût, la recommandation en premier) ; un sous-agent la remonte au pilote. La décision s'écrit
   ensuite ci-dessous, une ligne par écart : la règle de `ui-patterns.md` écartée (§), ce qui la
   remplace, la décision et sa source.
 - Écarts décidés :
   - `§ Design system verrouillé`, `§ Composition` (tokens de l'hôte, `text-muted-foreground`) : jeu
-    de tokens d'`oto-frontend` (`text-ink`, `text-mute`…, § 3), ADR-008 § 3
-    (`docs/conception/ecrans-et-coque.md`, validé avec JB le 23/09/2026).
-  - `§ Composition` (réutiliser `src/components/ui/`) : design system porté, `ui/ds/`, ADR-008 § 1
+    de tokens d'`oto-frontend` (`text-ink`, `text-mute`…, § 3)
+    (`docs/conception/ecrans-et-coque.md`, validé avec le mainteneur le 23/09/2026).
+  - `§ Composition` (réutiliser `src/components/ui/`) : design system porté, `ui/ds/`
     (même document).
   - `§ Composition` (`PageContainer`, `NAV_ITEMS`) : la coque unique, le rail et `TwoColumns` /
-    `.oto-content-max` (§ 0, § 7), ADR-008 § 7 (même document).
+    `.oto-content-max` (§ 0, § 7) (même document).
   - `§ Fiches et gestes sur l'objet` (choix à 2 ou 3 options exclusives : contrôle segmenté, option
     active sans `primary`, aide d'une ligne) : le choix de la façon de se connecter dans la fiche d'ajout
     d'un connecteur se fait en cartes radio (`RadioGroup variant="cards"`, `ajout-d-un-connecteur.tsx`),
     sans texte d'aide sous les options, l'option cochée marquée par le style de la variante (bordure
     `primary`), parce que ses options sont des phrases (« Avec une clé, pour l'organisation ») qui ne
     tiennent pas dans des segments à 375 px, que la phrase dit déjà ce qu'on choisit et que la variante
-    du design system reste telle quelle ; décidé par JB, sur le brief de design de la fiche à plusieurs
+    du design system reste telle quelle ; décidé par le mainteneur, sur le brief de design de la fiche à plusieurs
     façons.
   - `§ Composition` (titre de section jamais en muted) : les sections du rail (`.oto-rail-group`) restent
     petites et grises (`--rail-mute`), en casse de phrase, sans capitales ni chasse ni mono, parce
     qu'elles nomment l'espace sans concurrencer l'arbre sur le panneau d'encre et que la petite capitale
-    grise est une signature interdite (`§ Signatures IA`) ; décidé par JB le 27/11/2026 (décision D4 du
-    brief de la refonte, `docs/conception/ecrans-et-coque.md`). Les autres petits intertitres de groupe
+    grise est une signature interdite (`§ Signatures IA`) ; décidé par le mainteneur le 27/11/2026 (brief de la refonte, `docs/conception/ecrans-et-coque.md`). Les autres petits intertitres de groupe
     (groupes des menus, celui du compte compris, groupes d'un panneau comme « Accès par défaut » et
     « Partager avec », colonnes du pied d'un contenu) ne sont plus un écart : en encre et demi-gras, à la
     taille des sections du rail (`--fs-sm`), un seul style (`.oto-group-title`,
-    `ui/ds/tokens/typography.css`, dont `.oto-menu-group-label` est l'alias) ; décidé par JB le 03/12/2026.
+    `ui/ds/tokens/typography.css`, dont `.oto-menu-group-label` est l'alias) ; décidé par le mainteneur le 03/12/2026.
 - **Vérifiable :** en revue, tout écart à une règle de `ui-patterns.md` dans `packages/plateforme/ui/**`
   ou `src/app/(dashboard)/**` cite sa ligne ci-dessus ; un écart sans ligne est un finding sourcé
-  `portage-ecrans.md § 8. Écarts à ui-patterns.md, décidés par JB`, et une ligne ajoutée sans
-  décision de JB citée aussi.
+  `portage-ecrans.md § 8. Écarts à ui-patterns.md, décidés par le mainteneur`, et une ligne ajoutée sans
+  décision du mainteneur citée aussi.

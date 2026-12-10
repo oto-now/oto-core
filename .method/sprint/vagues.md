@@ -1,6 +1,6 @@
-# Vagues de stories menées sans JB
+# Vagues de stories menées sans le mainteneur
 
-Quand JB demande d'avancer sans lui, un pilote lance un agent par story 🟢 Ready de
+Quand le mainteneur demande d'avancer sans lui, un pilote lance un agent par story 🟢 Ready de
 [`status.md`](status.md), chacun dans son export de `main` (`CLAUDE.md § Vérifier, commiter, pousser`),
 puis fusionne. Ces règles s'ajoutent à `CLAUDE.md` ; le sémaphore des commandes lourdes et le script de workflow vivent hors du dépôt.
 
@@ -17,20 +17,20 @@ puis fusionne. Ces règles s'ajoutent à `CLAUDE.md` ; le sémaphore des command
 - **Hypothèses, jamais bloquantes.** Face à une ambiguïté, l'agent prend l'option la plus proche des
   documents de `docs/conception/`, sinon la plus simple, et l'écrit sourcée dans la section
   « Hypothèses » de la story ; le pilote la reporte dans le document de conception du sujet. Ce qui
-  changerait l'expérience d'un client ou coûterait cher à défaire devient aussi une question à JB
+  changerait l'expérience d'un client ou coûterait cher à défaire devient aussi une question à le mainteneur
   (une issue, `CLAUDE.md § Issues et stories`), et la story avance sous l'option recommandée.
 - **Une consigne du pilote ne contredit pas un AC en silence** : une consigne qui s'en écarte cite
   l'AC et dit pourquoi ; sans cette citation, l'AC prévaut sur la consigne, et l'agent qui voit le
   conflit suit l'AC et le signale en tête de rapport. Le pilote relit chaque consigne contre les AC
   du lot avant de la donner, l'agent ne connaissant l'intention que par le texte (vérifiable : toute
   hypothèse « contraire à la lettre d'un AC » cite une consigne qui cite cet AC).
-- **Le pilote n'attend pas JB** : avant une question (`AskUserQuestion`), il lance tout le travail qui
+- **Le pilote n'attend pas le mainteneur** : avant une question (`AskUserQuestion`), il lance tout le travail qui
   n'en dépend pas ; celui qui en dépend part sous l'option recommandée, hypothèse notée. Vérifiable
   sur la trace : aucune question n'est suivie d'une attente alors qu'un lot indépendant restait à lancer.
 - **Oto est une source de détails, jamais de conception** : une reprise d'un fichier d'Oto dit ce
   qu'elle reprend et ce qu'elle retire ; la revue refuse celle qui réintroduit une ligne de
   `docs/conception/vue-d-ensemble.md` (« Oto : ce qui ne revient jamais »).
-- **Actions réservées à JB**, listées dans le rapport, jamais exécutées : vrais secrets, création de
+- **Actions réservées à le mainteneur**, listées dans le rapport, jamais exécutées : vrais secrets, création de
   services ou de comptes externes, réglages des projets Supabase et Vercel.
 - **Fichiers partagés, écrits par le pilote seul à la fusion** :
   `.method/sprint/status.md`, `.method/conventions/component-registry.md`, `.method/conventions/_index.md`,
@@ -41,7 +41,7 @@ puis fusionne. Ces règles s'ajoutent à `CLAUDE.md` ; le sémaphore des command
   de l'agent, qui les écrit avant son `pnpm verify` : elles comptent dans l'arbre de code. Seule son
   entrée `docs/changelog.d/AAAA-MM-JJ-<sujet>.md`, hors de l'arbre de code, peut être écrite par le
   pilote après les checks.
-- **Rapport de fin de vague** : stories livrées, hypothèses prises, actions JB en attente.
+- **Rapport de fin de vague** : stories livrées, hypothèses prises, actions du mainteneur en attente.
 
 ## Parallélisme
 
@@ -99,7 +99,7 @@ puis fusionne. Ces règles s'ajoutent à `CLAUDE.md` ; le sémaphore des command
   MOYENNE de sécurité, de droits ou d'AC, la bloque. Une tâche sans story reçoit en revue les
   hypothèses et les écarts de son rapport : un reste qu'il ne source pas est un critère non livré.
 - **Fusion** : le diff de l'export, pris contre sa base, s'applique au checkout principal (le gate
-  bloque `git merge` et `git rebase`), sans commit ni `verify`. Quand JB veut commiter, toutes les stories fusionnées
+  bloque `git merge` et `git rebase`), sans commit ni `verify`. Quand le mainteneur veut commiter, toutes les stories fusionnées
   passent ensemble : un `pnpm verify` sur `main`, puis un commit qui les nomme toutes ; les
   migrations Ⓜ sont appliquées avant le `verify`, dans l'ordre de leurs horodatages.
 - **Signature changée** : une story qui change une signature exportée ou un type partagé casse les

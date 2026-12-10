@@ -13,7 +13,7 @@
 
 - [ ] `docs/produit/prd.md` est rempli, organisé par parcours utilisateur
 - [ ] `docs/conception/` couvre les sujets touchés (un document par sujet, `docs/conception/README.md` à jour) et le modèle de données est décrit dans `docs/reference/` (ou « sans base de données », déclaré)
-- [ ] oto-saas : `docs/design/system.md` a les tokens (couleurs, typo, spacing)
+- [ ] l'application hôte : `docs/design/system.md` a les tokens (couleurs, typo, spacing)
 - [ ] Au moins une issue parente (l'épic) et ses sous-issues ; une story 🟢 Ready dans `docs/produit/stories/` pour chaque sous-issue que l'issue seule ne spécifie pas, son chemin dans le corps de l'issue
 - [ ] (niveau Initial) `docs/produit/brief.md` est rempli et validé — en Évolution sur un projet qui n'a jamais eu de brief, déclarer sans objet
 

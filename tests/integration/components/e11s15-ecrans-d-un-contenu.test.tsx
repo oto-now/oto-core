@@ -86,7 +86,7 @@ describe("the foot of a page (E11-S15, AC-a2 ; refonte #217)", () => {
   const LONG = "Un titre de sous-page assez long pour ne jamais tenir sur la ligne d'une colonne du pied"
 
   it("should show a line by its full name, cut on screen only, with no summary, a procedure included", () => {
-    const enfant = { path: "ventes/modele_relance/long", title: LONG, summary: "Un résumé qui ne se montre plus.", kind: "procedure" as const, status: "published" as const }
+    const enfant = { id: "id:long", path: "ventes/modele_relance/long", title: LONG, summary: "Un résumé qui ne se montre plus.", kind: "procedure" as const, status: "published" as const }
     rendreLeNoeud(vueDuNoeud({ children: [enfant], childrenTotal: 1 }))
     const lien = within(screen.getByRole("list", { name: "Sous-pages" })).getByRole("link", { name: /^Un titre de sous-page/ })
     // Le nom entier reste le texte du lien (lecteur d'écran) et son `title` (survol) ; seule la vue le coupe.
@@ -97,10 +97,10 @@ describe("the foot of a page (E11-S15, AC-a2 ; refonte #217)", () => {
 })
 
 describe("a cited Contexte, named as elsewhere on screen (E11-S15, AC-a9)", () => {
-  const CONTEXTE = { kind: "context" as const, status: "published" as const, title: "Contexte", children: [] }
+  const CONTEXTE = { kind: "context" as const, status: "published" as const, level: 1 as const, title: "Contexte", children: [] }
   const ARBRE = [
-    { ...CONTEXTE, path: "contexte" },
-    { path: "sav", title: "SAV", kind: "page" as const, status: "published" as const, children: [{ ...CONTEXTE, path: "sav/contexte" }] },
+    { ...CONTEXTE, id: "id:contexte", path: "contexte" },
+    { id: "id:sav", path: "sav", title: "SAV", kind: "page" as const, status: "published" as const, level: 1 as const, children: [{ ...CONTEXTE, id: "id:sav/contexte", path: "sav/contexte" }] },
   ]
   const LIENS = {
     links_out: [

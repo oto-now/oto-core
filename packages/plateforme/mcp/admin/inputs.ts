@@ -8,7 +8,9 @@ import * as z from "zod/v4"
 import { createTeamSchema, orgSettingsSchema, platformAccessSchema, setAccountRuleSchema, themeSchema } from "../../schemas"
 import type { AdminToolKey } from "./tools"
 
-const ctx = z.string().describe("Admin ctx code returned by admin_context, e.g. 7K3Q-M2XA. Required: call admin_context first.")
+/** Le champ `ctx` des sept outils, et de ceux de l'hôte (`tools.ts`). */
+export const ADMIN_CTX_FIELD = z.string().describe("Admin ctx code returned by admin_context, e.g. 7K3Q-M2XA. Required: call admin_context first.")
+const ctx = ADMIN_CTX_FIELD
 const org = z.string().optional().describe("Organisation slug, e.g. acme (admin_context op orgs lists yours)")
 const cursor = z.string().optional().describe("next_cursor returned by the previous page")
 const level = z.enum(["none", "read", "write", "manage"])

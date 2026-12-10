@@ -484,8 +484,8 @@ describe("home activities and right column (E05-S12, lot B)", () => {
 
   describe("home right column (E05-S12, AC-18)", () => {
     const PROCEDURES: UsefulProcedure[] = [
-      { path: "ventes/relance_devis", title: "Relancer les devis" },
-      { path: "achats/commande", title: "Passer une commande" },
+      { id: "id:ventes/relance_devis", path: "ventes/relance_devis", title: "Relancer les devis" },
+      { id: "id:achats/commande", path: "achats/commande", title: "Passer une commande" },
     ]
 
     it("should list the procedures to launch in the order served, each with its glyph and its title, opening the procedure", () => {
@@ -512,7 +512,7 @@ describe("home activities and right column (E05-S12, lot B)", () => {
   // 1.4.13 : « Lancer avec Claude » ouvre Claude sur la demande.
   describe("home Lancer avec Claude (1.4.13)", () => {
     it("should open Claude in a new tab on the request of a procedure, by a link", () => {
-      monterLeFil({ procedures: { data: [{ path: "ventes/relance_devis", title: "Relancer les devis" }] } })
+      monterLeFil({ procedures: { data: [{ id: "id:ventes/relance_devis", path: "ventes/relance_devis", title: "Relancer les devis" }] } })
       const lancer = within(screen.getByRole("region", { name: "Lancer avec Claude" }))
 
       const lien = lancer.getByRole("link", { name: "Lancer dans Claude : Relancer les devis" })

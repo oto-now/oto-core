@@ -1,7 +1,7 @@
 # [Titre de l'épic]
 
 <!-- INSTRUCTIONS : corps d'une issue parente GitHub (type Feature), créée par /plan avec l'accord
-     de JB (`CLAUDE.md § Issues et stories`). Ses chantiers sont des sous-issues ; une sous-issue
+     du mainteneur (`CLAUDE.md § Issues et stories`). Ses chantiers sont des sous-issues ; une sous-issue
      dont l'issue seule ne suffit pas porte dans son corps le chemin de sa story,
      `docs/produit/stories/<sujet>.md`. L'état se lit sur les issues, jamais recopié ici.
      Étiquettes : `area: …`, `bloquant`, `leçon oto 1` ; échéance : le jalon. -->

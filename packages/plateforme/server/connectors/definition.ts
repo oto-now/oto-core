@@ -285,6 +285,11 @@ export type ConnectorRequest = {
    * en `POST`, `PUT` ou `PATCH`, sans pagination ; le fichier se consomme après un appel réussi.
    */
   readonly files?: ConnectorArgumentMap
+  /**
+   * `"related"` : le corps de `files` part en `multipart/related` (les métadonnées de `body` et ses constantes en JSON,
+   * puis le seul fichier, d'un argument requis ; règle 30 de la fabrique), au lieu de `multipart/form-data`.
+   */
+  readonly multipart?: "related"
   readonly constants?: {
     readonly query?: { readonly [apiName: string]: string | number | boolean }
     readonly body?: { readonly [apiName: string]: ConnectorJsonValue }

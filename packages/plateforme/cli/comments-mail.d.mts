@@ -1,6 +1,8 @@
 // Types de `comments-mail.mjs`, dont le serveur du paquet importe la règle des destinataires
 // (`server/comments/followed.ts`) : un hôte compile le paquet sans `allowJs`, et sans ce fichier l'import y prend le
 // type `any` implicite, refusé par `next build` (job `packed-host-build`).
+import type { MailStyles } from "./mail.mjs"
+
 export declare const MAIL_WINDOW_MS: number
 export declare const WINDOW_SLACK_MS: number
 export declare const EXCERPT_CHARS: number
@@ -40,4 +42,5 @@ export declare function commentsDigestMail(input: {
   logoUrl: unknown
   origin: string
   lines: readonly DigestLine[]
+  styles?: MailStyles
 }): { to: string; subject: string; text: string; html: string }

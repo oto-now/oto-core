@@ -24,6 +24,7 @@ import {
 } from "../../schemas"
 import { ACCESS_LEVELS, nodeLevel, requireNodeLevel } from "../access"
 import { readBounded } from "../bounded-read"
+import { sendableBytes } from "../bytes"
 import type { PlatformDb } from "../db"
 import { boundedList, inTransaction, invalidInput, PlatformError } from "../errors"
 import type { Identity } from "../identity"
@@ -219,7 +220,7 @@ const NOT_REACHED = "the file storage could not be reached"
 async function sendObject(store: FileStore, key: string, object: { bytes: Uint8Array; mime: string }): Promise<string | null> {
   const size = object.bytes.byteLength
   const upload = await store.uploadUrl(key, { size, mime: object.mime })
-  const answer = await fetch(upload.url, { method: "PUT", headers: upload.headers, body: new Blob([object.bytes]), signal: AbortSignal.timeout(STORE_TIMEOUT_MS), redirect: "error" })
+  const answer = await fetch(upload.url, { method: "PUT", headers: upload.headers, body: new Blob([sendableBytes(object.bytes)]), signal: AbortSignal.timeout(STORE_TIMEOUT_MS), redirect: "error" })
   await answer.body?.cancel()
   if (!answer.ok) return `the file storage refused it (HTTP ${answer.status})`
   const head = await store.head(key)

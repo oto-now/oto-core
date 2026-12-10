@@ -16,6 +16,7 @@ import { issuesText, PlatformError } from "../../server/errors"
 import type { Identity } from "../../server/identity"
 import { clip } from "../../server/journal"
 import type { ToolOutput } from "../../server/tool-output"
+import type { AdminHostTool } from "./host-tools"
 import type { AdminToolKey } from "./tools"
 
 /**
@@ -28,8 +29,9 @@ export type OrgTarget = "target" | "new" | "named" | "none"
 /**
  * `orgCreation` : le point de création que branche l'hôte (E09-S02), lu par `admin_org create` et son aide. `origin` :
  * l'origine du MCP admin appelé (`https://cell.example.com`), dont le lien d'une invitation reprend protocole et port.
+ * `hostTools` : les outils de l'hôte (`host-tools.ts`), qu'`admin_context` liste avec ceux du paquet.
  */
-export type AdminDeps = { db: PlatformDb; caller: StaffCaller; origin: string; orgCreation?: OrgCreationHook }
+export type AdminDeps = { db: PlatformDb; caller: StaffCaller; origin: string; orgCreation?: OrgCreationHook; hostTools?: readonly AdminHostTool[] }
 
 /** Ce que reçoit une opération : ses champs validés, l'organisation visée s'il y en a une, le code de la session. */
 export type OpCall = { deps: AdminDeps; identity: Identity | null; input: Record<string, unknown>; ctx: string }
