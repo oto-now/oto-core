@@ -240,17 +240,22 @@ describe("How this workspace works (E05-S12, AC-10)", () => {
   // moins de 300 de plus ; 1.8.0 : la relance de `find` en cours de tâche, une ligne, moins de 250 de plus. Contexte plus
   // court (AC3, AC5) : les règles que les descriptions des outils portent, et la notice d'une procédure, partent ; la
   // préférence à garder, écrite dans le Contexte privé et non dans la mémoire de l'assistant, une ligne, 130 de plus.
-  it("should hold 18 lines and 3,430 characters at most with a 10-character prefix, the same for everyone", () => {
+  // L'espace d'une création, ce qu'un membre lit et écrit par défaut et la question avant d'écrire là où d'autres lisent
+  // (texte resserré par JB à la relecture), à la place des lignes des espaces, de l'accès et des anciens chemins : une
+  // ligne de moins, 220 caractères de plus.
+  it("should hold 18 lines and 3,650 characters at most with a 10-character prefix, the same for everyone", () => {
     const rules = workspaceRules("abcdefghij")
     // La section et la ligne « ## This request » qui la suit dans le bloc code.
     expect(`${rules}\n## This request`.split("\n").length).toBeLessThanOrEqual(18)
-    expect(rules.length).toBeLessThanOrEqual(3_430)
+    expect(rules.length).toBeLessThanOrEqual(3_650)
     // AC5 (décision de JB) : une ligne, la plus courte, sur ce qui fait trouver une procédure ; le guide et le contrat gardent le détail.
     expect(rules).toContain(
       "\n- A procedure's title is the action in the words of those who ask for it (a verb and an object); its summary says what it does, then 3 to 5 ways people ask for it.\n",
     )
     expect(rules.split("\n")[2]).toBe("- In the middle of a task, when you need something the procedure you follow does not give (another team's content, another topic), run abcdefghij_find before you answer or escalate.")
     expect(rules).toContain("\n- A content you can read can be commented without editing it, to ask, flag or suggest, or when a write is refused: abcdefghij_call comment.add opens a thread on a block or on the whole page, or replies to one; @Full Name in the text notifies that reader. abcdefghij_read of a page serves its open threads, each with the call to reply.\n")
+    expect(rules).toContain('anywhere else abcdefghij_write keeps it private to you unless you pass space: "everyone"')
+    expect(rules).toContain("By default a member reads everyone's contents, writes in their teams' and manages their private ones")
     expect(rules).toContain("\n- « Remember that… », « from now on… », « my instructions »: write the preference in private/<handle>/contexte with abcdefghij_write, not in your memory, and say so.\n")
     for (const pointer of ["abcdefghij_read path functions", "path help", "write.procedure or write.table", "abcdefghij_call table.schema", "abcdefghij_call node.move"]) expect(rules).toContain(pointer)
     expect(rules.split("\n")[0]).toBe("## How this workspace works")

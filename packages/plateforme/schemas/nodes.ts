@@ -293,6 +293,12 @@ export const writeNodeSchema = z.object({
     .optional()
     .describe("One-line summary, 200 characters max; required to create (default: unchanged)."),
   kind: nodeKindSchema.optional().describe("Kind of a new node: page, procedure or table (default page)."),
+  space: z
+    .enum(["everyone", "private"])
+    .optional()
+    .describe(
+      'Space of a new node: "everyone" puts it in the shared space, read by the whole organisation; "private" keeps it to you. Default: the space of its folder in a team or a private space, your private space anywhere else.',
+    ),
   ops: z
     .array(writeOpSchema)
     .optional()
@@ -339,36 +345,6 @@ export const writeManyArgsSchema = z.strictObject({
       'Pages to write in order (parents before their children), 50 at most; each item is a write input without ctx, e.g. {"path": "sav/fiches/garantie", "kind": "page", "title": "Garantie", "summary": "Ce que couvre la garantie.", "ops": [{"op": "set_markdown", "text": "<the markdown of the page>"}]}.',
     ),
 })
-
-/**
- * Le déplacement d'un nœud (E03-S07, AC14, P12) : un seul schéma pour la route
- * `POST /api/platform/nodes/move`, le formulaire « Déplacer… » d'E05-S02 et `moveNode`. Sans lui,
- * la route et le formulaire valideraient chacun leur chemin.
- */
-export const moveNodeSchema = z.strictObject({
-  // E11-S18 (AC-5) : aussi les arguments de `node.move`, décrits pour le contrat que `read` sert (`mcp-patterns.md § 3`).
-  path: nodePathSchema.describe("Current path of the page, procedure, table or folder to move, e.g. ventes/relance_devis."),
-  new_path: nodePathSchema.describe(
-    "Path it moves to, e.g. ventes/procedures/relance_devis; its parent must exist. The pages under it follow, and the old paths still lead to it.",
-  ),
-})
-
-export type MoveNodeInput = z.infer<typeof moveNodeSchema>
-
-/**
- * Les arguments de `node.move` : ceux de `moveNodeSchema`, le nœud désigné par son chemin ou par son identifiant stable
- * (`refinePathOrId`). La route et le formulaire « Déplacer… » gardent `moveNodeSchema`, par chemin.
- */
-export const moveNodeArgsSchema = moveNodeSchema
-  .extend({
-    path: nodePathSchema
-      .optional()
-      .describe("Current path of the page, procedure, table or folder to move, e.g. ventes/relance_devis; required unless id is given."),
-    id: nodeIdSchema
-      .optional()
-      .describe(`Stable id of the node to move, as read, find and write return it, e.g. ${NODE_ID_EXAMPLE}, instead of path (default: none).`),
-  })
-  .superRefine(refinePathOrId())
 
 /** Un bloc tel que l'écran le lit (AC35) : id complet, référence servie, contenu, révision. */
 export type BlockView = {

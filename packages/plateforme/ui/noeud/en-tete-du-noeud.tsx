@@ -9,6 +9,7 @@
 // Porté d'oto-frontend (l'en-tête de `routes/n.$nodeId.lazy.tsx`, `components/noeud/meta-modifiee.tsx`,
 // `acces-du-noeud.tsx`) : `ScreenHeader` et ses créneaux, « Modifiée … par … » calculé au rendu (une moitié inconnue
 // se tait), le détail du partage dans un popover. Changé : le panneau est celui du partage d'un nœud (E05-S10, AC-b5) ;
+// l'espace de la méta est celui écrit sur le nœud (son propriétaire, depuis le 03/11 ; la section de son chemin avant) ;
 // le type, l'état, la révision et le propriétaire passent dans une infobulle (AC-a7) ; le champ du titre est celui de la
 // plateforme (`TitreModifiable`). Retiré : la pile d'avatars ; « Déplacer » (AC-b4), que le rail porte (E05-S13, AC-20) ;
 // le glyphe du titre, « Télécharger », « Importer », « Réglages » et « Page ⇄ Procédure » en boutons visibles, passés
@@ -23,7 +24,7 @@ import { proprietaire } from "../equipes/libelles"
 import { ilYA } from "../format/dates"
 import { ActionsDuNoeud, type GenreModifiable, type TableauModifiable } from "./actions-du-noeud"
 import { ResumeModifiable, TitreModifiable } from "./en-tete-modifiable"
-import { filDuChemin, sectionDuChemin } from "./fil"
+import { espaceDuNoeud, filDuChemin } from "./fil"
 import { FilDuNoeud } from "./fil-du-noeud"
 import { detailsDuNoeud, ECRAN, genreDuNoeud, INFOBULLE, metaDuNoeud, modifieeDuNoeud, resumeMontre } from "./libelles"
 
@@ -100,7 +101,8 @@ function tableauModifiable(vue: NodeView, ecrit: boolean): TableauModifiable | n
 }
 
 export function EnTeteDuNoeud({ vue, titre, arbre, equipes, handle, prefixeDesPages, modifiable, partage, liens }: EnTeteDuNoeudProps) {
-  const section = sectionDuChemin(vue.path, equipes, handle)
+  // L'espace écrit sur le nœud, pas la section de son chemin (décidé avec JB le 03/11).
+  const espace = espaceDuNoeud(vue.owner)
   // Un nœud jamais publié n'a rien à télécharger ni d'historique (HN-E11S05-9).
   const telechargement = vue.status !== "published" ? null : vue.kind === "table" ? "csv" : "md"
   // « Partager » seul, la seule action pleine de l'écran ; l'espace est passé dans la méta.
@@ -113,7 +115,7 @@ export function EnTeteDuNoeud({ vue, titre, arbre, equipes, handle, prefixeDesPa
         className="oto-node-header"
         breadcrumb={<FilDuNoeud maillons={filDuChemin({ chemin: vue.path, titre, arbre, equipes, handle, prefixe: prefixeDesPages })} />}
         title={modifiable ? <TitreModifiable titre={titre} revisionServie={vue.revision} tamponServi={vue.draft?.draftStamp ?? null} /> : titre}
-        meta={<MetaDuNoeud vue={vue} espace={section.titre} />}
+        meta={<MetaDuNoeud vue={vue} espace={espace.titre} />}
         access={
           <ActionsDuNoeud
             chemin={vue.path}
