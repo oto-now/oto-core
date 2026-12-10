@@ -338,6 +338,42 @@ describe("oauth2_user at the call", () => {
     ])
   })
 
+  it("should read a refusal sent with status 200 and no access token (Slack's ok false) as a refusal, never as a retry", async () => {
+    register()
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const expired = { fields: {}, settings: {}, tokens: memoryTokens({ token: "old", expiresAt: new Date(Date.now() - 1000) }) }
+    const revoked = memoryConsent(token())
+    stub(json({ ok: false, error: "invalid_refresh_token" }))
+    const grant = await refusal(getCompany({ ...expired, consent: revoked }))
+    expect([grant.code, revoked.revocations]).toEqual(["not_enabled", ["Crm no longer accepts its authorization (expired or revoked)"]])
+    const kept = memoryConsent(token())
+    stub(json({ ok: false, error: "bad_client_secret" }))
+    const client = await refusal(getCompany({ ...expired, consent: kept }))
+    expect([client.code, client.message, kept.revocations]).toEqual([
+      "upstream_error",
+      "Crm refused the OAuth application of this application: ask whoever runs this application to check its client id and secret.",
+      [],
+    ])
+    stub(json({ ok: false, error: "pkce_not_allowed" }))
+    const other = await refusal(getCompany({ ...expired, consent: memoryConsent(token()) }))
+    expect([other.code, other.message]).toEqual(["upstream_error", "Crm refused the token request (pkce_not_allowed)."])
+  })
+
+  it("should refuse an authorization code that the third party refuses with status 200 (invalid_code), asking to connect again", async () => {
+    register()
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const declared = declaredConnector("crm")?.accesses[0]
+    if (declared?.auth.kind !== "user_consent") throw new Error("not a consent")
+    const { send } = stub(json({ ok: false, error: "invalid_code" }))
+    const error = await refusal(
+      exchangeCode(
+        { definition: declared.definition, auth: declared.auth, application: TEST_APPLICATION, pacingKey: "token:test", fetcher: send },
+        { code: "code-1", redirectUri: "https://acme.test/cb", verifier: "v" },
+      ),
+    )
+    expect([error.code, error.message]).toEqual(["invalid_arguments", "Crm refused the authorization code (expired or already used). Connect the account again."])
+  })
+
   it("should ask to connect again an expired token that does not renew (refresh none), sending nothing", async () => {
     register(consentVariant({ refresh: "none", rotates: undefined }))
     const consent = memoryConsent(null)

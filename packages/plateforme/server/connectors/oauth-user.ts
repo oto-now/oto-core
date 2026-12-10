@@ -228,6 +228,7 @@ async function tokenRequest(call: TokenEndpointCall, pairs: [string, string][]):
   if (!answer.ok) {
     if (answer.error === "invalid_grant") return { refused: "grant" }
     if (answer.error === "invalid_client" || answer.error === "unauthorized_client" || answer.status === 401) throw applicationRefused(definition.label)
+    if (answer.status < 300) throw new PlatformError("upstream_error", `${definition.label} refused the token request (${answer.error ?? "no reason given"}).`)
     throw new PlatformError("upstream_error", `${definition.label} refused the token request (status ${answer.status}). Retry later.`)
   }
   const body = answer.answer
