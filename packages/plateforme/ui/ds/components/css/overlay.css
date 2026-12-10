@@ -179,6 +179,9 @@
 .oto-menu-head-name { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink); }
 .oto-menu-head-meta { font-size: var(--fs-xs); color: var(--mute); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* Le menu du compte (`RailAccount`) : une liste courte et fixe, ouverte vers le haut depuis le pied de la fenêtre ; le plafond de 420px d'un menu la faisait défiler. Seule une fenêtre très basse la borne encore. */
+.oto-pop.oto-menu-du-compte > .oto-menu { max-block-size: calc(100dvh - var(--space-8)); }
+
 /* La ligne à interrupteur (`switch`) : la piste de `Switch` (`choice.css`) en fin de ligne, l'état lu sur `aria-checked` de la ligne, qui n'a pas d'`input`. */
 .oto-menu-item > .oto-switch-track { margin-inline-start: auto; }
 .oto-menu-item[aria-checked="true"] > .oto-switch-track { background: var(--btn-bg); }

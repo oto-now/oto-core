@@ -1,15 +1,18 @@
 // La carte « Reprendre » de l'accueil (1.4.13) : les contenus modifiés récemment et les plus consultés (vues à l'écran,
 // `node_views`, et lectures des assistants, au journal), filtrés par ce que la personne a touché, ce que possèdent ses
-// équipes ou tout ce qu'elle lit. Une ligne dit l'espace du contenu (son équipe propriétaire, Tout le monde, Privé), jamais son chemin ni
-// son auteur. Une lecture par service, dans une transaction ; les candidats lus dans l'organisation, puis gardés
+// équipes ou tout ce qu'elle lit. Une ligne dit l'espace du contenu (son équipe propriétaire, Tout le monde, Privé) et le
+// nom de l'auteur de sa dernière modification, jamais son créateur. Une lecture par service, dans une transaction ; les candidats lus dans l'organisation, puis gardés
 // au seuil de la lecture par `nodeLevels` (`security-patterns.md § Droits dans le service` : un filtre de liste compare
 // au niveau 1). Le journal ne se lit que dans la portée de la personne (H74, `journalScope`) : un membre compte les
 // lectures de ses assistants et de ceux des équipes qu'il mène, un administrateur celles de toute l'organisation.
 //
 // Repris : `recentDocuments` (bloc « Recent content » de `context`) lit les contenus de la personne seule, lectures
 // comprises, sans page ni filtre, 20 au plus : il ne sert pas la carte telle quelle.
+//
+// Pour un hôte dont les écrans lisent par l'API : un sous-arbre (`root`, refusé s'il n'est pas lu), des genres
+// (`kinds`), l'auteur de la dernière modification (`author`) et la taille de la page (`limit`) ; chaque ligne dit le nom
+// de cet auteur (`updatedByName`), celui que la page du contenu montre déjà à qui la lit.
 import {
-  HOME_PAGE_SIZE,
   HOME_VIEWED_DAYS,
   homeContentsQuerySchema,
   NODE_KINDS,
@@ -25,6 +28,8 @@ import type { PlatformDb } from "./db"
 import { inTransaction, invalidInput } from "./errors"
 import type { Identity } from "./identity"
 import { inScope, journalScope } from "./journal-read"
+import { inSubtree, readableSubtree, type Subtree } from "./nodes/subtree"
+import { memberNames } from "./nodes/view"
 import type { Tx } from "./sql"
 
 const DAY_MS = 86_400_000
@@ -51,6 +56,12 @@ const kindOf = (value: string): NodeKind | null => NODE_KINDS.find((kind) => kin
 /** Les outils d'un assistant qui écrivent ou lisent, avec et sans le préfixe de l'organisation (`activities.ts`). */
 const toolNames = (identity: Identity, tool: string) => [`${identity.org.prefix}_${tool}`, tool]
 
+/**
+ * Les filtres d'une page : le filtre de la carte (`scope`), le sous-arbre (`null` : tout), les genres (vide : tous) et
+ * l'auteur de la dernière modification (`null` : tout auteur).
+ */
+type HomeFilters = { scope: HomeScope; subtree: Subtree; kinds: NodeKind[]; author: string | null }
+
 /** Le filtre de la carte, sur un candidat : touché par la personne, ou possédé par l'une de ses équipes, ou tout. */
 function inHomeScope(identity: Identity, scope: HomeScope, candidate: Pick<Candidate, "created_by" | "updated_by" | "owner_team_id">): boolean {
   if (scope === "org") return true
@@ -59,12 +70,20 @@ function inHomeScope(identity: Identity, scope: HomeScope, candidate: Pick<Candi
   return scope === "teams" && candidate.owner_team_id !== null && identity.teams.some((team) => team.id === candidate.owner_team_id)
 }
 
+/** Les filtres d'une page, sur un candidat lu sans eux (les plus consultés) : ceux de la requête des récents. */
+function inHomeFilters(identity: Identity, filters: HomeFilters, candidate: Candidate): boolean {
+  if (!inHomeScope(identity, filters.scope, candidate) || !inSubtree(filters.subtree, candidate.path)) return false
+  if (filters.kinds.length > 0 && !filters.kinds.some((kind) => kind === candidate.kind)) return false
+  return filters.author === null || candidate.updated_by === filters.author
+}
+
 /**
  * Les contenus vivants de l'organisation, les plus récemment modifiés d'abord, `SCANNED` au plus ; ni la racine, ni le
  * dossier des espaces personnels, ni un espace personnel lui-même (la structure de l'arbre). Le filtre « Moi » ou
- * « Mes équipes » est posé dans la requête par des paramètres, jamais par un fragment.
+ * « Mes équipes », le sous-arbre, les genres et l'auteur sont posés dans la requête par des paramètres, jamais par un
+ * fragment : `SCANNED` compte les contenus filtrés.
  */
-async function recentCandidates(sql: Tx, identity: Identity, scope: HomeScope): Promise<Candidate[]> {
+async function recentCandidates(sql: Tx, identity: Identity, { scope, subtree, kinds, author }: HomeFilters): Promise<Candidate[]> {
   const teams = identity.teams.map((team) => team.id)
   return sql<Candidate[]>`
     select n.id, n.path, n.title, n.kind, to_json(n.updated_at) #>> '{}' as at, n.updated_by, n.created_by, o.owner_kind, o.owner_team_id, t.name as owner_team_name
@@ -75,6 +94,9 @@ async function recentCandidates(sql: Tx, identity: Identity, scope: HomeScope): 
        and n.path <> 'private' and n.path !~ '^private/[^/]+$'
        and (${scope === "org"}::boolean or n.created_by = ${identity.user.id} or n.updated_by = ${identity.user.id}
             or (${scope === "teams"}::boolean and o.owner_team_id = any(${teams}::uuid[])))
+       and (${subtree?.root ?? null}::text is null or n.path = ${subtree?.root ?? null} or starts_with(n.path, ${subtree?.prefix ?? null}))
+       and (${kinds.length === 0}::boolean or n.kind = any(${kinds}::text[]))
+       and (${author}::uuid is null or n.updated_by = ${author})
      order by n.updated_at desc, n.id
      limit ${SCANNED}`
 }
@@ -128,32 +150,37 @@ function spaceOf(node: Pick<Candidate, "owner_kind" | "owner_team_name">): HomeS
   return node.owner_kind === "user" ? { kind: "user" } : { kind: "org" }
 }
 
-/** Une ligne de la carte. */
-function contentOf(node: Candidate & Partial<Pick<Viewed, "screen" | "assistant">>, kind: NodeKind): HomeContent {
+/** Une ligne de la carte ; `names` : l'annuaire de l'organisation, par identifiant. */
+function contentOf(node: Candidate & Partial<Pick<Viewed, "screen" | "assistant">>, kind: NodeKind, names: ReadonlyMap<string, string>): HomeContent {
   const views = node.screen === undefined ? {} : { views: { screen: node.screen, assistant: node.assistant ?? 0 } }
-  return { path: node.path, title: node.title, kind, space: spaceOf(node), at: node.at, ...views }
+  const updatedByName = node.updated_by === null ? null : (names.get(node.updated_by) ?? null)
+  return { id: node.id, path: node.path, title: node.title, kind, space: spaceOf(node), at: node.at, updatedByName, ...views }
 }
 
 /**
- * Une page de la carte « Reprendre » (1.4.13) : `query` validé par `homeContentsQuerySchema` (onglet, filtre, décalage) ;
- * les candidats de l'onglet, filtrés, puis gardés au seuil de la lecture ; `HOME_PAGE_SIZE` lignes à partir du
- * décalage ; `hasMore` quand d'autres suivent parmi les candidats lus.
+ * Une page de la carte « Reprendre » (1.4.13) : `query` validé par `homeContentsQuerySchema` (onglet, filtre, décalage,
+ * sous-arbre, genres, auteur, taille) ; une racine que la personne ne lit pas est refusée comme un chemin inconnu (H68) ;
+ * les candidats de l'onglet, filtrés, puis gardés au seuil de la lecture ; `limit` lignes (`HOME_PAGE_SIZE` par défaut)
+ * à partir du décalage, avec le nom de l'auteur de leur dernière modification (l'annuaire, lu une fois s'il en faut un) ;
+ * `hasMore` quand d'autres suivent parmi les candidats lus.
  */
 export async function homeContents(db: PlatformDb, identity: Identity, query: unknown): Promise<HomeContentsPage> {
   const parsed = homeContentsQuerySchema.safeParse(query)
   if (!parsed.success) throw invalidInput(parsed.error)
-  const { tab, scope, offset } = parsed.data
+  const { tab, scope, offset, limit, root, kinds, author } = parsed.data
   return inTransaction(db, "home: contents", async (sql) => {
-    const candidates: (Candidate & Partial<Pick<Viewed, "screen" | "assistant">>)[] = tab === "recent" ? await recentCandidates(sql, identity, scope) : (await viewedCandidates(sql, identity)).filter((node) => inHomeScope(identity, scope, node))
+    const filters: HomeFilters = { scope, subtree: await readableSubtree(db, identity, root), kinds, author: author ?? null }
+    const candidates: (Candidate & Partial<Pick<Viewed, "screen" | "assistant">>)[] = tab === "recent" ? await recentCandidates(sql, identity, filters) : (await viewedCandidates(sql, identity)).filter((node) => inHomeFilters(identity, filters, node))
     const levels = await nodeLevels(db, identity, candidates.map((node) => node.id))
     const readable = candidates.filter((node) => (levels.get(node.id) ?? ACCESS_LEVELS.none) >= ACCESS_LEVELS.read)
-    const page = readable.slice(offset, offset + HOME_PAGE_SIZE)
+    const page = readable.slice(offset, offset + limit)
+    const names = page.some((node) => node.updated_by !== null) ? await memberNames(db, identity.org.id) : new Map<string, string>()
     const items = page.flatMap((node) => {
       const kind = kindOf(node.kind)
-      return kind === null ? [] : [contentOf(node, kind)]
+      return kind === null ? [] : [contentOf(node, kind, names)]
     })
     // Au-delà du dernier décalage permis, « Voir plus » demanderait une page refusée : il n'y en a pas d'autre.
-    return { items, hasMore: readable.length > offset + HOME_PAGE_SIZE && offset + HOME_PAGE_SIZE <= HOME_OFFSET_MAX }
+    return { items, hasMore: readable.length > offset + limit && offset + limit <= HOME_OFFSET_MAX }
   })
 }
 

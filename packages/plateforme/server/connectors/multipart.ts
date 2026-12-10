@@ -5,6 +5,7 @@
 // fichier en transit, après un appel réussi ; un fichier joint n'est jamais consommé. Sans ce module, un dépôt
 // chez un tiers ferait passer les octets par l'agent. Le contenu d'un fichier n'est jamais rendu, journalisé ni cité
 // dans une erreur ; un log ne nomme que la fonction.
+import { sendableBytes } from "../bytes"
 import type { FunctionContext } from "../catalog/define"
 import { PlatformError } from "../errors"
 import { FILE_ADDRESS, type TransitFile } from "../../schemas"
@@ -104,7 +105,7 @@ export async function uploadOf(
   }
   const form = new FormData()
   for (const [name, value] of values) form.append(name, asText(value))
-  for (const [part, file] of read) form.append(part, new Blob([file.bytes], { type: file.mime }), file.name)
+  for (const [part, file] of read) form.append(part, new Blob([sendableBytes(file.bytes)], { type: file.mime }), file.name)
   // L'encodeur de la plateforme : limites et noms échappés comme un navigateur ; un corps en octets, renvoyable tel quel.
   const encoded = new Response(form)
   const contentType = encoded.headers.get("content-type")

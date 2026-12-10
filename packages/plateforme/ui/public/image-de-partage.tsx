@@ -35,6 +35,7 @@ export const COULEURS_DE_L_IMAGE: Record<Theme, { primary: string; primaryOn: st
   lagune: { primary: "#0f6f78", primaryOn: "#ffffff", base: "#fafcfc" },
   cobalt: { primary: "#1a5fbf", primaryOn: "#ffffff", base: "#fbfbfc" },
   violet: { primary: "#6a45c4", primaryOn: "#ffffff", base: "#fbfafd" },
+  prune: { primary: "#3a1430", primaryOn: "#ffffff", base: "#fcfafb" },
 }
 
 /** L'encre du contrat `.oto` (`#0d0c0a`), que `--ink` et `--mute` mélangent au fond. */
@@ -97,11 +98,11 @@ function Logo({ org, couleurs, cote }: { org: ShareImageData["org"]; couleurs: C
 /**
  * L'image de partage : fond clair du thème, filet et anneau à sa couleur ; avec une page, le logo et le nom en tête,
  * le titre (teinté comme `--title`) et le résumé en bas ; sans page, le logo et le nom en grand. Sans organisation,
- * « Oto » au thème Manuscrit.
+ * « Oto » au thème par défaut de l'hôte (`defaultTheme` des données), Manuscrit sans lui.
  */
 export function ImageDePartage({ donnees }: { donnees: ShareImageData }) {
   const { org, page } = donnees
-  const couleurs = couleursDe(org?.theme ?? "manuscrit")
+  const couleurs = couleursDe(org?.theme ?? donnees.defaultTheme ?? "manuscrit")
   const nom = couper(org?.name ?? OTO, BORNES.nom)
   const titre = page ? couper(page.title, BORNES.titre) : ""
   const resume = page ? couper(page.summary, BORNES.resume) : ""

@@ -1,7 +1,7 @@
 # Écrans et coque
 
 - **Statut** : validé avec JB le 23/09/2026
-- **Dernière révision** : 2026-12-03
+- **Dernière révision** : 2026-12-07
 
 ## Résumé
 
@@ -26,7 +26,7 @@ Ce document répond à : d'où viennent les écrans du paquet, et comment l'hôt
 
 - **ADR-008 § 1** : le design system (CSS et composants, `ui/ds/`) et chaque écran sont recopiés puis adaptés au routeur, à la donnée et aux icônes ; l'accueil n'a ni agents ni connecteurs. Méthode : `.method/conventions/portage-ecrans.md`.
 - **ADR-008 § 2** : un écran reçoit la navigation de l'hôte (liens, `onNavigate`, paramètres), n'importe ni TanStack Router ni `next/navigation` ; l'hôte monte l'écran dans sa route et lui passe son rafraîchissement.
-- **ADR-008 § 3** : le contrat `.oto` et ses huit thèmes, portés à l'identique dans `ui/styles/oto.css`, s'appliquent sous `CoquilleOto`, au thème de l'organisation. Classes sémantiques du jeu (`bg-island`, `text-ink`…) ; aucune couleur numérotée, aucun token de l'hôte absent du jeu (test et `check:framework`). Le client choisit l'un des huit thèmes, avec son logo et son nom affiché ; la favicon prend la couleur du thème ; la nuit suit la classe `.dark` de l'hôte. La couleur de l'organisation est le défaut de tout compte sans choix, nouveau ou non, lue à chaque page, sans copie à la création d'un compte ; un compte qui a choisi garde son choix (HN-E05S11-3).
+- **ADR-008 § 3** : le contrat `.oto` et ses neuf thèmes, les huit d'`oto-frontend` portés à l'identique dans `ui/styles/oto.css` et Prune, écrite ici depuis la charte d'oto.now et offerte à tout hôte, s'appliquent sous `CoquilleOto`, au thème de l'organisation. Classes sémantiques du jeu (`bg-island`, `text-ink`…) ; aucune couleur numérotée, aucun token de l'hôte absent du jeu (test et `check:framework`). Le client choisit l'un des neuf thèmes, avec son logo et son nom affiché ; la favicon prend la couleur du thème ; la nuit suit la classe `.dark` de l'hôte. La couleur de l'organisation est le défaut de tout compte sans choix, nouveau ou non, lue à chaque page, sans copie à la création d'un compte ; un compte qui a choisi garde son choix (HN-E05S11-3). Une organisation sans choix prend le thème de l'instance, que l'hôte nomme dans `PLATFORM_DEFAULT_THEME` (`defaultTheme`, lu par `readBrand`), Manuscrit sans lui : le paquet ne choisit pas de marque ; l'hôte passe `defaultTheme()` à `CoquilleOto` là où aucune organisation n'est connue.
 - **ADR-008 § 4** : `ui/` n'importe jamais `server/`, `migrations/` ni un client de base ; il parle à `api/` par HTTP, même origine, avec la session de l'utilisateur (FR-INST-03, lint et test) ; ses mutations passent par `/api/platform/*` (H03, [vue d'ensemble](vue-d-ensemble.md)).
 - **ADR-008 § 5** : les mêmes composants servent au widget routeur dans la conversation (`packages/plateforme/widgets/`, [outils MCP](outils-mcp.md), ADR-009 § 3 proposé) : `Table`, `RenduDUnBloc`, `EmptyState`, `Skeleton`, `Alert` et `Button`, sous `.oto` au thème de la personne sinon de l'organisation ; le widget n'importe ni `server/`, ni `api/`, ni `mcp/` (ESLint).
 - **ADR-008 § 6** : une copie, pas un import ; un écran porté ne change que le routeur, la donnée et les icônes.
@@ -40,7 +40,7 @@ Ce document répond à : d'où viennent les écrans du paquet, et comment l'hôt
 - Le logo fait un tour à l'arrivée, en 5 s au plus, puis reste immobile (WCAG 2.2.2) (D15) ; les écrans portent la mention « Données hébergées en France » (D16).
 - La marque de l'adresse est attendue 1 000 ms au plus avant le rendu ; au-delà, thème par défaut, sans ligne d'organisation, et `console.error` (HN-E05S07-4).
 - Un seul bloc de marque porte le `h1` et la promesse à toute largeur : sous `lg`, il reste dans l'arbre d'accessibilité (`sr-only`), la marque compacte étant `aria-hidden` (HN-E05S07-7).
-- Sur le panneau d'encre, mot-clé, grand mark et halo sont en `--rail-on-bg` (au moins 5,81:1 sur les huit thèmes), jamais en `--primary` (1,01:1 en Ardoise, le jour) (HN-E05S07-8).
+- Sur le panneau d'encre, mot-clé, grand mark et halo sont en `--rail-on-bg` (au moins 5,81:1 sur les neuf thèmes), jamais en `--primary` (1,01:1 en Ardoise, le jour) (HN-E05S07-8).
 - `/login` porte la légende « Pas encore de compte ? On entre sur invitation : demandez-en une à l'administrateur de votre organisation. » ; `/forgot-password` le lien « Retour à la connexion » ; aucune ailleurs (HN-E05S07-12). L'inscription libre, quand l'hôte l'active : [offres de l'hôte](offres-de-l-hote.md).
 
 ### Rail et menus
@@ -83,7 +83,8 @@ Ce document répond à : d'où viennent les écrans du paquet, et comment l'hôt
 
 ## Décisions et alternatives écartées
 
-- **Les tokens de l'hôte, que la marque du client remplit** : un seul jeu dans le dépôt, mais les écrans perdent les surfaces (îlot, bureau, carte) et les huit thèmes vérifiés. Écartée (ADR-008).
+- **Les tokens de l'hôte, que la marque du client remplit** : un seul jeu dans le dépôt, mais les écrans perdent les surfaces (îlot, bureau, carte) et les thèmes vérifiés. Écartée (ADR-008).
+- **Prune comme nouveau défaut du contrat `.oto`** (pour qu'oto.now démarre en prune) : chaque autre hôte changerait de couleur à la montée de version ; le défaut de l'instance vient de l'hôte. **Le thème par défaut passé en option d'enregistrement** plutôt qu'en variable : le paquet lit déjà ses réglages d'instance dans l'environnement (relais d'envoi, adresses de retour OAuth), et `readBrand` est appelée partout sans contexte d'hôte. **Une option d'hôte pour la marque de la favicon** : écartée, un hôte qui veut sa propre icône ne monte pas `FaviconDuTheme` et sert la sienne.
 - **Réécrire les écrans sur Shadcn/ui** : perte du travail d'`oto-frontend`. Rejetée (ADR-008).
 - **`oto-frontend` en SPA à côté de l'ERP** : deux applications, deux thèmes, intégration en cadre ; contredit ADR-001. Rejetée.
 - **Imposer TanStack Router** : incompatible avec l'App Router de l'hôte. Rejetée.
@@ -102,7 +103,7 @@ Ce document répond à : d'où viennent les écrans du paquet, et comment l'hôt
 - `ui/` ne voit jamais `server/` ni la base : toute donnée arrive par props depuis la page serveur de l'hôte, toute mutation par l'API sous la session (ADR-008 § 4) ; les droits se décident dans le service ([droits d'accès](droits-d-acces.md)).
 - Le rail ne montre que l'arbre visible de la personne (`visibleTree`), y compris pour un admin.
 - Les vues des pages (`node_views`) ne se lisent en base que par leur auteur (`20261021150000`) ; les comptes de l'organisation passent par `node_view_counts`, `security definer`, réduits aux pages que l'appelant lit, et le service n'en rend que des comptes, jamais qui a vu quoi ; une personne n'écrit que ses propres lignes, sur une page qu'elle lit (la base l'exige, et `recordNodeView` refuse avant). Les contenus de « Reprendre » sont gardés au seuil de la lecture (`nodeLevels`).
-- Deux écarts de contraste du design system porté restent tels quels, par fidélité : le contour des champs contre l'îlot et le halo d'un champ refusé et focalisé ; un thème nouveau se vérifie d'abord dans `oto-frontend` (`verify-contrast.mjs`).
+- Deux écarts de contraste du design system porté restent tels quels, par fidélité : le contour des champs contre l'îlot et le halo d'un champ refusé et focalisé ; un thème nouveau se vérifie d'abord dans `oto-frontend` (`verify-contrast.mjs`). Prune, qui n'en vient pas, a ses paires de texte mesurées au seuil AA (4,5:1), jour et nuit, par `tests/unit/teinte-prune.test.ts`.
 
 ## Écart avec le code
 
@@ -145,3 +146,4 @@ Ce document répond à : d'où viennent les écrans du paquet, et comment l'hôt
 - 2026-12-01 : la phrase de préférences gagne une dernière ligne pour qui a plusieurs Oto, au lieu de la consigne de ne pas la poser — décidé par JB (source : arbitrage du 01/12/2026 à la fusion du lot du 26/11).
 - 2026-12-03 : les intertitres des menus passent en encre et demi-gras, seules les sections du rail restent grises ; un filet entre chaque groupe du menu du compte — décidé par JB (source : issue de retours du 03/12).
 - 2026-12-03 : « Connecteurs » revient en ligne au pied du rail, au-dessus du compte, et quitte le groupe « Vous » : dans le menu, l'écran ne se trouvait plus — décidé par JB (source : conversation du 03/12, constat sur oto.now).
+- 2026-12-07 : une neuvième teinte, Prune (charte d'oto.now), et le thème par défaut d'une instance choisi par l'hôte (`PLATFORM_DEFAULT_THEME`) — demandé par JB (source : besoin d'oto.now, charte du site).

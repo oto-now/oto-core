@@ -22,10 +22,10 @@ const DROITS = {
 };
 const SUPABASE_HORS_DU_PORT = {
   group: ["@supabase/*"],
-  message: "server/, api/ et mcp/ parlent à la base par db.tx : @supabase/* n'entre que dans server/oauth.ts et server/invitations.ts (ADR-012 § 1).",
+  message: "server/, api/ et mcp/ parlent à la base par db.tx : @supabase/* n'entre que dans server/invitations.ts (ADR-012 § 1), chargé à la demande.",
 };
 const ACCESS_FILES = ["packages/plateforme/server/access.ts", "packages/plateforme/server/access-facts.ts"];
-const SUPABASE_PORT_FILES = ["packages/plateforme/server/oauth.ts", "packages/plateforme/server/invitations.ts"];
+const SUPABASE_PORT_FILES = ["packages/plateforme/server/invitations.ts"];
 
 const eslintConfig = [
   // Sans cette liste, `eslint .` parcourt la sortie de build : après un premier `pnpm build`,

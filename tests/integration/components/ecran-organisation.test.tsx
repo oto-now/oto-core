@@ -140,7 +140,7 @@ describe("EcranOrganisation, the brand (E05-S11, AC-22)", () => {
     expect(screen.queryByLabelText("Nom affiché")).toBeNull()
     expect(screen.getAllByRole("textbox", { name: /^Nom/ }).map((champ) => champ.getAttribute("name"))).toEqual(["name"])
     const couleur = within(screen.getByRole("region", { name: "La couleur" }))
-    expect(couleur.getAllByRole("radio")).toHaveLength(8)
+    expect(couleur.getAllByRole("radio")).toHaveLength(9)
     expect(couleur.getByRole("radio", { name: "Cobalt" })).toBeChecked()
     expect(couleur.getByText("La couleur de chaque compte qui n'a pas choisi la sienne dans son profil.")).toBeInTheDocument()
   })

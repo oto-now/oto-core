@@ -10,7 +10,6 @@ import { readBounded } from "../server/bounded-read"
 import { HTTP_STATUS, PlatformError } from "../server/errors"
 import { receiveFormUpload, receiveLinkUpload, unknownUploadLink } from "../server/uploads"
 import {
-  addressOrigin,
   asPlatformError,
   authenticationRequired,
   errorResponse,
@@ -20,8 +19,11 @@ import {
   type SessionOptions,
 } from "./session"
 
-/** Ce que la porte reçoit de l'hôte : l'adresse, et l'exécution après la réponse (journal). */
-type UploadRouteOptions = { host: string | null; defer?: (task: () => Promise<void>) => void }
+/**
+ * Ce que la porte passe à la route : l'adresse qui désigne l'organisation (l'adresse servie, `handler.ts`), l'origine de
+ * l'adresse appelée (contrôle d'`Origin`, liens du dépôt), et l'exécution après la réponse (journal).
+ */
+type UploadRouteOptions = { host: string | null; origin: string; defer?: (task: () => Promise<void>) => void }
 
 /** Les en-têtes de toute réponse de la porte sans session (AC-f8) : du texte, jamais gardé, jamais indexé. */
 export const UPLOAD_HEADERS = { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow" } as const
@@ -69,8 +71,7 @@ export async function uploadResponse(request: Request, options: UploadRouteOptio
     const token = segments[1] ?? ""
     if (!UPLOAD_TOKEN_PATTERN.test(token)) throw unknownUploadLink()
     const bytes = await boundedBody(request)
-    const origin = addressOrigin(request, options.host)
-    const result = await receiveLinkUpload(options.host, token, { bytes, origin, userAgent: request.headers.get("user-agent"), defer: options.defer })
+    const result = await receiveLinkUpload(options.host, token, { bytes, origin: options.origin, userAgent: request.headers.get("user-agent"), defer: options.defer })
     return new Response(`${result.text}\n`, { status: 200, headers: UPLOAD_HEADERS })
   } catch (error) {
     const failure = asPlatformError(error)
@@ -88,13 +89,12 @@ export async function uploadFormResponse(request: Request, options: SessionOptio
   try {
     const session = await verifiedSession(request, options)
     if (!session) return errorResponse(authenticationRequired(), 401)
-    const origin = addressOrigin(request, options.host)
-    requireSameOrigin(request, origin)
+    requireSameOrigin(request, options.origin)
     const identity = await sessionIdentity(session, options.host)
     const token = segments[1] ?? ""
     if (!UPLOAD_TOKEN_PATTERN.test(token)) throw unknownUploadLink()
     const bytes = await boundedBody(request)
-    const result = await receiveFormUpload(session.db, identity, token, { bytes, origin, userAgent: request.headers.get("user-agent"), defer: options.defer })
+    const result = await receiveFormUpload(session.db, identity, token, { bytes, origin: options.origin, userAgent: request.headers.get("user-agent"), defer: options.defer })
     return Response.json({ data: result.data }, { status: 200, headers: { "Cache-Control": "private, no-store" } })
   } catch (error) {
     return errorResponse(asPlatformError(error))

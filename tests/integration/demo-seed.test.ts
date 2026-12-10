@@ -20,7 +20,7 @@ import { PILOT_CONTEXTS, PILOT_DOMAINS, PILOT_PAGES, PILOT_PROCEDURE, PILOT_TABL
 import { createFixtures, SKIP_REASON, supabaseConfigured, type Fixtures, type TestOrg } from "../helpers/plateforme"
 import { adminConnectionSecrets, createSqlFixtures, portable, SQL_SKIP_REASON, sqlConfigured, testAdminSql, type SqlFixtures, type SqlUser, type TestSql } from "../helpers/sql"
 
-// `pnpm demo:seed` sur le projet Supabase cloud (H120) : organisations `t<hex>` et comptes
+// `pnpm demo:seed` sur un Supabase, en CI le job `supabase-local` (H120) : organisations `t<hex>` et comptes
 // `test-<hex>@example.invalid` jetables, passés au script par l'environnement du processus, qui
 // l'emporte sur `.env.local` (N4) ; jamais l'organisation `demo` ni le compte E2E de `.env.local`.
 // Comme le script (E01-S10 f1, AC-f4), le test lit et écrit `platform` par la connexion
@@ -240,8 +240,8 @@ async function snapshot(sql: TestSql, slug: string): Promise<Snapshot> {
 
 describe.skipIf(!supabaseConfigured || !sqlConfigured)(
   supabaseConfigured && sqlConfigured
-    ? "demo:seed on the cloud Supabase project"
-    : `demo:seed on the cloud Supabase project (${supabaseConfigured ? SQL_SKIP_REASON : SKIP_REASON})`,
+    ? "demo:seed on Supabase"
+    : `demo:seed on Supabase (${supabaseConfigured ? SQL_SKIP_REASON : SKIP_REASON})`,
   { timeout: NETWORK_TIMEOUT },
   () => {
     // Renseignés par `beforeAll` ; `describe.skipIf` garantit les variables ici. `admin` : l'API
@@ -398,15 +398,20 @@ describe.skipIf(!sqlConfigured)(
       beforeAll(async () => {
         e2e = await fx.createUser()
         userId = e2e.id
-        const { stdout } = await execFileAsync(process.execPath, [script, "--slug", slug, "--user", userId], {
-          encoding: "utf8",
-          timeout: 90_000,
-          // Posée, la variable passe le script en mode OIDC : sa seule présence compte, aucun émetteur n'est joint.
-          env: { ...process.env, PLATFORM_OIDC_ISSUER: OIDC_ISSUER, E2E_USER_EMAIL: e2e.email, E2E_USER_PASSWORD: "" },
-        })
-        output = stdout
+        try {
+          const { stdout } = await execFileAsync(process.execPath, [script, "--slug", slug, "--user", userId], {
+            encoding: "utf8",
+            timeout: 90_000,
+            // Posée, la variable passe le script en mode OIDC : sa seule présence compte, aucun émetteur n'est joint.
+            env: { ...process.env, PLATFORM_OIDC_ISSUER: OIDC_ISSUER, E2E_USER_EMAIL: e2e.email, E2E_USER_PASSWORD: "" },
+          })
+          output = stdout
+        } finally {
+          // Suivie même quand le script échoue en cours de route : l'organisation `t<hex>` ne reste pas en base.
+          const [created] = await sql<{ id: string }[]>`select id from platform.orgs where slug = ${slug}`
+          if (created) fx.trackOrg(created.id)
+        }
         seeded = await snapshot(sql, slug)
-        fx.trackOrg(seeded.org.id)
       }, NETWORK_TIMEOUT)
 
       // E08-S09, AC14 : la section `usage`, rejouée seule sur l'organisation semée, laisse le même état.

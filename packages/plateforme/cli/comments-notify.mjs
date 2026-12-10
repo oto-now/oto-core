@@ -10,7 +10,7 @@
  */
 import postgres from 'postgres'
 import { commentsDigestMail, dueBefore, isDue, linkOrigin, managersOf, recipientsOf } from './comments-mail.mjs'
-import { failureCode, relaySettings, smtpTransport } from './mail.mjs'
+import { failureCode, mailStyles, relaySettings, smtpTransport } from './mail.mjs'
 import { mask, urlPassword } from './masking.mjs'
 import { sslOption } from './ssl-option.mjs'
 
@@ -187,12 +187,13 @@ function markSent(sql, { orgId, userId }, commentIds, now) {
 /**
  * Le service : un passage. Pour chaque personne qui a des commentaires à recevoir, lisibles par elle aujourd'hui, et
  * dont l'heure est passée : un email, puis ses commentaires marqués. Rend le compte du passage ; un échec d'envoi est
- * compté et nommé sur `printError`, jamais levé. `send` : l'envoi par le relais, ou un transport de capture.
+ * compté et nommé sur `printError`, jamais levé. `send` : l'envoi par le relais, ou un transport de capture ;
+ * `styles` : l'habillage aux couleurs de l'hôte (`mailStyles`), le neutre sans lui.
  * @param {{ sql: import('postgres').Sql, send: (mail: { to: string, subject: string, text: string, html: string }) => Promise<unknown>,
- *   now: Date, printError: (line: string) => void }} deps
+ *   now: Date, printError: (line: string) => void, styles?: ReturnType<typeof mailStyles> }} deps
  * @returns {Promise<{ mails: number, comments: number, failures: number }>}
  */
-export async function notifyComments({ sql, send, now, printError }) {
+export async function notifyComments({ sql, send, now, printError, styles }) {
   const report = { mails: 0, comments: 0, failures: 0 }
   const people = [...(await pendingByPerson(sql)).values()]
   if (people.length === 0) return report
@@ -219,7 +220,7 @@ export async function notifyComments({ sql, send, now, printError }) {
     const started = Date.now()
     if (!(await claimHour(sql, person, now))) continue
     try {
-      await send(commentsDigestMail({ to: member.email, orgName: org.name, logoUrl: org.logo_url, origin, lines }))
+      await send(commentsDigestMail({ to: member.email, orgName: org.name, logoUrl: org.logo_url, origin, lines, styles }))
     } catch (error) {
       await recordFailure(sql, { person, previous: member.sent_at_text, now, error, started })
       report.failures += 1
@@ -257,7 +258,7 @@ export async function commentsNotifyCommand({ dbUrl, env, print, printError, con
   const secrets = [urlPassword(dbUrl), urlPassword(relay.url)]
   const sql = connect(dbUrl, { max: 1, ...sslOption(dbUrl), connection: { application_name: 'oto-platform comments notify' } })
   try {
-    const report = await notifyComments({ sql, send: (mail) => smtp.sendMail({ ...mail, from: relay.from }), now, printError })
+    const report = await notifyComments({ sql, send: (mail) => smtp.sendMail({ ...mail, from: relay.from }), now, printError, styles: mailStyles(env) })
     print(`comments notify : ${report.mails} email(s) envoyé(s), ${report.comments} commentaire(s), ${report.failures} échec(s).`)
     return report.failures > 0 ? 1 : 0
   } catch (error) {

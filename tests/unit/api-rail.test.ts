@@ -95,7 +95,7 @@ describe.skipIf(!sqlConfigured)(portable("GET /api/platform/search?q= (AC-a7)"),
 
     expect(trouve).toEqual({
       status: 200,
-      body: { data: { matches: [{ path: "annonces", kind: "page", title: "Annonces", snippet: "**grille** des tarifs 2026" }], more: 0 } },
+      body: { data: { matches: [{ id: ref.nodeId("annonces"), path: "annonces", kind: "page", title: "Annonces", snippet: "**grille** des tarifs 2026" }], more: 0 } },
     })
     expect(await lireSous("search?q=%20%20", "claire")).toMatchObject({ status: 400, body: { error: { code: "invalid_arguments" } } })
   })
@@ -131,8 +131,8 @@ describe.skipIf(!sqlConfigured)(portable("GET /api/platform/search/recent (E11-S
     // les deux premières reviennent, la plus récente d'abord.
     const lu = (target: string, heures: number) => ({ org_id: ORG.id, user_id: PEOPLE.paul.id, tool: `${ref.org.prefix}_read`, target, ts: new Date(Date.now() - heures * 3_600_000).toISOString() })
     await ref.write({ journal: [lu("annonces", 3), lu("support/faq", 2), lu("ventes/devis", 1)] })
-    const faq = { path: "support/faq", kind: "page", title: "support/faq", snippet: null }
-    const annonces = { path: "annonces", kind: "page", title: "Annonces", snippet: null }
+    const faq = { id: ref.nodeId("support/faq"), path: "support/faq", kind: "page", title: "support/faq", snippet: null }
+    const annonces = { id: ref.nodeId("annonces"), path: "annonces", kind: "page", title: "Annonces", snippet: null }
 
     expect(await lireSous("search/recent", "paul")).toEqual({ status: 200, body: { data: { matches: [faq, annonces] } } })
     // La page qu'on édite ne se propose pas à elle-même ; un chemin mal formé est une erreur de saisie.

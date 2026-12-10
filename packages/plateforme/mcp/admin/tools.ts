@@ -7,9 +7,11 @@
 // impérative, la borne de l'outil qui émet le code, les instructions en une phrase ; retiré : le
 // préfixe par organisation. Repris d'Oto (`oto_mcp/capabilities/procedure_console.py:109`) : un outil
 // par objet, le verbe en `op` ; retiré : les consoles `oto_admin_*` dans la liste des outils métier.
+import * as z from "zod/v4"
 import { toInputSchema } from "../schemas"
 import type { ToolDefinition } from "../tools"
-import { ADMIN_INPUTS } from "./inputs"
+import type { AdminHostTool } from "./host-tools"
+import { ADMIN_CTX_FIELD, ADMIN_INPUTS } from "./inputs"
 
 export const ADMIN_TOOL_KEYS = [
   "admin_context",
@@ -31,8 +33,8 @@ export type AdminToolKey = (typeof ADMIN_TOOL_KEYS)[number]
  */
 export const ADMIN_SERVER_VERSION = "1.1.0"
 
-/** Première phrase des sept outils autres qu'`admin_context` : le prérequis, en consigne impérative (H25). */
-const ADMIN_PREREQUISITE = "Requires the ctx code from admin_context; call it first."
+/** Première phrase des sept outils autres qu'`admin_context`, et de ceux de l'hôte : le prérequis, en consigne impérative (H25). */
+export const ADMIN_PREREQUISITE = "Requires the ctx code from admin_context; call it first."
 
 /** Une phrase (mcp-patterns.md § 2) ; rien de vital n'y est seul : claude.ai ne la montre jamais. */
 export const ADMIN_INSTRUCTIONS =
@@ -71,8 +73,8 @@ const READ_ONLY: ReadonlySet<AdminToolKey> = new Set(["admin_context", "admin_jo
  * `orgCreation` : l'hôte branche un point de création (E09-S02). Le paquet ignore ce qu'il fait et
  * suppose qu'il sort de la plateforme : `admin_org` est alors déclaré `openWorldHint: true` (P29).
  */
-export function buildAdminTools({ orgCreation = false }: { orgCreation?: boolean } = {}): ToolDefinition[] {
-  return ADMIN_TOOL_KEYS.map((key) => ({
+export function buildAdminTools({ orgCreation = false, hostTools = [] }: { orgCreation?: boolean; hostTools?: readonly AdminHostTool[] } = {}): ToolDefinition[] {
+  const own: ToolDefinition[] = ADMIN_TOOL_KEYS.map((key) => ({
     name: key,
     title: TITLES[key],
     description: DESCRIPTIONS[key],
@@ -81,6 +83,22 @@ export function buildAdminTools({ orgCreation = false }: { orgCreation?: boolean
     // Sans cette déclaration, ChatGPT n'affiche jamais « Se connecter » (mcp-patterns.md § 3).
     _meta: { securitySchemes: [{ type: "oauth2" }] },
   }))
+  return [...own, ...hostTools.map(hostToolDefinition)]
+}
+
+/**
+ * Un outil de l'hôte, après ceux du paquet : le prérequis en tête de sa description, `ctx` en tête de son schéma. Le
+ * paquet ignore ce que fait l'outil : sans déclaration contraire, il le suppose en écriture et hors de la plateforme (P29).
+ */
+function hostToolDefinition(tool: AdminHostTool): ToolDefinition {
+  return {
+    name: tool.name,
+    title: `Platform admin: ${tool.title ?? tool.name}`,
+    description: `${ADMIN_PREREQUISITE} ${tool.description}`,
+    inputSchema: toInputSchema(z.object({ ctx: ADMIN_CTX_FIELD, ...tool.inputSchema.shape })),
+    annotations: { readOnlyHint: tool.readOnly ?? false, openWorldHint: tool.openWorld ?? true },
+    _meta: { securitySchemes: [{ type: "oauth2" }] },
+  }
 }
 
 /** `admin_org` → `admin_org` ; tout autre nom → `null`. */
