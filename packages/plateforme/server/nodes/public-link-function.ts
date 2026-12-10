@@ -71,7 +71,7 @@ export const nodePublicLink = defineFunction({
   class: "sensitive",
   origin: "paquet",
   description:
-    "Makes a page, procedure or table readable on the web by anyone who has its link, without an account, or disables that link, as Share on the web does on the screen. Use it only when the user asks to publish a content outside the organisation. Two steps: a summary of what would become public, then confirm: true after the user agreed. Needs the manage level. In French: lien public, publier sur le web, partager à l'extérieur, désactiver le lien.",
+    "Makes a page, procedure or table readable on the web by anyone who has its link, without an account, or disables that link, as Share on the web does on the screen. Use it only when the user asks to publish a content outside the organisation. Two steps: a summary of what would become public, then confirm set to its confirm_token after the user agreed. Needs the manage level. In French: lien public, publier sur le web, partager à l'extérieur, désactiver le lien.",
   schema: nodePublicLinkArgsSchema,
   examples: [{ path: "ventes/offre", action: "create" }],
   refusals: [

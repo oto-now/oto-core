@@ -127,7 +127,7 @@ Témoin Notion
 - `scripts/lib/org-transfer.mjs` (`connectors` jamais exportée)
 - Tests existants qui nomment l'origine, un connecteur arbitraire en base ou la liste des connecteurs activables
 - Docs : `docs/conception/connecteurs-et-comptes.md`, `docs/reference/schema-platform.md`,
-  `packages/plateforme/migrations/README.md`, `docs/changelog.md`, registry
+  `packages/plateforme/migrations/README.md`, une entrée dans `docs/changelog.d/`, registry
 
 ### Patterns à suivre
 - `database-patterns.md § Règles SECURITY DEFINER`, `§ Règles` (additive, rollback en commentaire)
@@ -176,7 +176,6 @@ Témoin Notion
   refusé, `mail` sur compte réel refusé (AC11 à AC14).
 - [ ] Clé étrangère, `account_secret` d'une autre organisation, `select secret_ciphertext` refusé (AC3, AC5, AC10).
 - [ ] NFR-ADMIN-01 sur `listOrgAccounts`, `context`, journal de `call`, `read`, export (AC15).
-- [ ] Les suites qui demandent la migration se sautent par `pendingMigrations()` tant qu'elle manque au projet.
 
 ## Actions réservées (service extérieur, vrai secret, publication)
 - Fumée réelle du témoin Notion avec un vrai jeton d'intégration (hors CI).

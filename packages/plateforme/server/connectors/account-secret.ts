@@ -11,12 +11,13 @@ import { mergeCredential } from "../../cli/vault.mjs"
 import type { AccountMode, ConnectorAccountForm } from "../../schemas"
 import { accountSecretSchema } from "../../schemas/connectors"
 import { describeOwner } from "../access"
-import { declaredConnector, declaredConnectors, type DeclaredAccess, type DeclaredConnector } from "../catalog/connector-source"
+import { declaredConnectors, type ConnectorScope, type DeclaredAccess, type DeclaredConnector } from "../catalog/connector-source"
 import type { PlatformDb } from "../db"
 import { inTransaction, invalidInput, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { cut } from "../journal"
 import { isJsonObject } from "../json"
+import { connectorScopeFor, servedPrivateConnectors } from "../private-connectors/served"
 import { accountAccess } from "./accesses"
 import { formOwnerKinds } from "./account-owners"
 import { managedAccount, refuseLinkedId, summary, type AccountOwner, type AccountSummary } from "./accounts"
@@ -32,20 +33,26 @@ import { decryptCredential, decryptToken, encryptCredential, encryptToken, type 
 /** Ce que l'appel lit d'un compte résolu pour l'ouvrir ; `access` : celui qu'il retient, pour un connecteur à plusieurs. */
 export type CallAccount = { id: string; label: string; access?: string; mode: AccountMode; owner: AccountOwner }
 
-/** Le chiffré du secret, les réglages, les champs posés, la version de la dernière saisie et la marque d'un compte. */
-type SecretRow = { secret: string | null; settings: Record<string, string>; secret_fields: string[]; secret_updated_at: string | null; mark: unknown }
+/**
+ * Le chiffré du secret, les réglages, les champs posés, la version de la dernière saisie, l'origine pour laquelle le
+ * secret a été posé (`secret_origin`, celui d'un connecteur privé) et la marque d'un compte.
+ */
+type SecretRow = { secret: string | null; settings: Record<string, string>; secret_fields: string[]; secret_updated_at: string | null; secret_origin: string | null; mark: unknown }
 
 function secretRow(db: PlatformDb, service: string, id: string): Promise<SecretRow | undefined> {
   return inTransaction(db, `${service}: account_secret`, (sql) => sql<SecretRow[]>`
     select platform.account_secret(${id}) as secret, a.settings, a.secret_fields, to_json(a.secret_updated_at) #>> '{}' as secret_updated_at,
-           a.health -> 'mark' as mark
+           a.secret_origin, a.health -> 'mark' as mark
       from platform.accounts a where a.id = ${id}`).then(([row]) => row)
 }
 
 
-/** Le connecteur déclaré d'un compte réel ; un connecteur que l'hôte ne déclare plus n'a ni champs ni réglages. */
-function declaredOf(connector: string): DeclaredConnector {
-  const declared = declaredConnector(connector)
+/**
+ * Le connecteur déclaré d'un compte réel, dans la vue de son organisation ; un connecteur que l'hôte ne déclare plus, ou
+ * un connecteur privé retiré, n'a ni champs ni réglages.
+ */
+function declaredOf(connector: string, scope: ConnectorScope): DeclaredConnector {
+  const declared = scope.declared(connector)
   if (!declared) throw new PlatformError("invalid_arguments", `Connector ${connector} is not declared by this application: its accounts have no fields to set.`)
   return declared
 }
@@ -79,7 +86,9 @@ export function checkedSettings(declared: DeclaredAccess, given: Record<string, 
  * l'écriture est refusée (`stale_revision`). Le dernier test du compte (`lastProbe`) s'efface : il portait sur l'ancienne
  * saisie ; un jeton renouvelé (consentement, échange) n'y touche pas. Rien du secret n'est rendu. Refus : inconnu ou invisible (`not_found`),
  * non géré (`forbidden`), compte simulé, connecteur non déclaré, champ ou réglage inconnu ou invalide, champ que
- * fournit l'hôte (`holder: host`), identifiant chez un tiers (`linked_id`) (`invalid_arguments`).
+ * fournit l'hôte (`holder: host`), identifiant chez un tiers (`linked_id`) (`invalid_arguments`). Le compte d'un
+ * connecteur privé garde l'origine de la définition servie (`secret_origin`) : son secret n'est envoyé que là
+ * (`liveCredential`) ; posé pour une autre origine, l'ancien secret n'est pas repris par la fusion.
  */
 export async function setAccountSecret(db: PlatformDb, identity: Identity, input: unknown): Promise<AccountSummary> {
   refuseLinkedId(input, isJsonObject(input) && isJsonObject(input.input) ? input.input : null)
@@ -88,7 +97,9 @@ export async function setAccountSecret(db: PlatformDb, identity: Identity, input
   const id = parsed.data.account_id
   const row = await managedAccount(db, identity, id, { service: "setAccountSecret", gesture: "Setting the secret of" })
   if (accountMode(row.mode) === "simule") throw new PlatformError("invalid_arguments", `Account « ${row.label} » is simulated: it has no secret.`)
-  const declared = accountAccess(declaredOf(row.connector), { label: row.label, access: row.access })
+  const scope = await connectorScopeFor(db, identity, row.connector)
+  const declared = accountAccess(declaredOf(row.connector, scope), { label: row.label, access: row.access })
+  const origin = scope.secretOrigin(row.connector)
   if (declared.auth.kind === "user_consent") {
     throw new PlatformError("invalid_arguments", `Account « ${row.label} » holds the tokens of a person's consent: it has no secret to set. Connect it again instead.`)
   }
@@ -100,7 +111,9 @@ export async function setAccountSecret(db: PlatformDb, identity: Identity, input
   if (unknown !== undefined) throw new PlatformError("invalid_arguments", `Unknown field ${unknown} of ${row.connector}: its fields are ${fieldNames.join(", ")}.`)
   const settings = checkedSettings(declared, parsed.data.input.settings ?? {})
   const current = await secretRow(db, "setAccountSecret", id)
-  const previous = current?.secret ? fieldsOf(declared, decryptCredential(id, current.secret)) : {}
+  // Un secret posé pour une autre origine ne part jamais vers la nouvelle : il ne se fusionne pas.
+  const sameOrigin = origin === null || current?.secret_origin === origin
+  const previous = current?.secret && sameOrigin ? fieldsOf(declared, decryptCredential(id, current.secret)) : {}
   const fields = mergeCredential(previous, secret)
   const nextSettings = mergeCredential(current?.settings ?? {}, settings)
   const ciphertext = Object.keys(fields).length > 0 ? encryptCredential(id, fields) : null
@@ -110,7 +123,7 @@ export async function setAccountSecret(db: PlatformDb, identity: Identity, input
     const written = await sql`
       update platform.accounts
          set secret_ciphertext = ${ciphertext}, secret_fields = ${Object.keys(fields).sort()}::text[], settings = ${sql.json(nextSettings)},
-             secret_updated_at = now(), token_ciphertext = null, token_expires_at = null
+             secret_updated_at = now(), secret_origin = ${origin}, token_ciphertext = null, token_expires_at = null
        where id = ${id} and secret_updated_at is not distinct from ${version}::text::timestamptz
        returning id`
     if (written.length > 0) await sql`select platform.forget_account_probe(${id})`
@@ -132,16 +145,29 @@ export async function setAccountSecret(db: PlatformDb, identity: Identity, input
  * les `modes` n'admettent ni `byo_user` ni `byo_org` (`platform` seul, servi par la clé de l'hôte) n'en a pas. Un accès
  * `oauth2_user` (`consent`) n'a ni champ ni réglage : chacun y connecte son compte par son consentement. Un connecteur à
  * `accountIdentity` (`hosted`) se branche par la personne, si l'hôte en a fourni le port (`ready`). Sans lecture de
- * base, sans rôle exigé : aucun secret n'y figure.
+ * base, sans rôle exigé : aucun secret n'y figure. Les connecteurs privés d'une organisation : `orgConnectorAccountForms`.
  */
 export function connectorAccountForms(): ConnectorAccountForm[] {
-  return declaredConnectors().flatMap(({ accesses }) =>
-    accesses.flatMap(({ name, label: accessLabel, definition, hostedLinks, probe }) => {
+  return declaredConnectors().flatMap((declared) => connectorForms(declared.definition.name, declared))
+}
+
+/**
+ * Les formulaires de `connectorAccountForms`, et ceux des connecteurs privés servis à l'organisation de `identity`, sous
+ * leur clé : ce que l'écran Connecteurs d'une organisation montre.
+ */
+export async function orgConnectorAccountForms(db: PlatformDb, identity: Identity): Promise<ConnectorAccountForm[]> {
+  const served = await servedPrivateConnectors(db, identity)
+  return [...connectorAccountForms(), ...served.flatMap(({ key, connector }) => connectorForms(key, connector))]
+}
+
+/** Les formulaires d'un connecteur déclaré, nommé `connector` (son nom, ou la clé d'un connecteur privé), un par accès. */
+export function connectorForms(connector: string, declared: DeclaredConnector | null): ConnectorAccountForm[] {
+  return (declared?.accesses ?? []).flatMap(({ name, label: accessLabel, definition, hostedLinks, probe }) => {
       const ownerKinds = formOwnerKinds(definition)
       if (ownerKinds.length === 0) return []
       return [
         {
-          connector: definition.name,
+          connector,
           label: definition.label,
           ...(name !== null && accessLabel !== null ? { access: { name, label: accessLabel } } : {}),
           consent: definition.auth.kind === "oauth2_user",
@@ -152,8 +178,7 @@ export function connectorAccountForms(): ConnectorAccountForm[] {
           settings: (definition.settings ?? []).map((setting) => (setting.type === "choice" ? { ...setting, choices: [...setting.choices] } : { ...setting })),
         },
       ]
-    }),
-  )
+    })
 }
 
 /** Le jeton d'un échange, lu et écrit sur la ligne du compte, chiffré à part du secret saisi. */
@@ -282,7 +307,8 @@ export async function ownConsentCredential(
  * geste (`connectRefusal`). Les champs de l'hôte (`holder: host`) se lisent à
  * l'ouverture et s'ajoutent à ceux du compte ; l'identifiant va à l'adresse de base, jamais à un argument. Un compte
  * marqué (clé refusée, crédits épuisés) n'est pas refusé ici : il s'ouvre avec sa marque, que l'appel pose ou lève, et
- * dont le refus dépend de `use` (`markRefusal`).
+ * dont le refus dépend de `use` (`markRefusal`). Le compte d'un connecteur privé dont l'origine a changé depuis la saisie
+ * de son secret mène à la saisie de sa clé (`reason: reconnect`) : son secret ne part jamais vers une autre origine.
  */
 export async function liveCredential(where: ConnectWhere, account: CallAccount, connector: string, use: CredentialUse): Promise<() => Promise<AccountCredential>> {
   const { db, identity } = where
@@ -293,7 +319,8 @@ export async function liveCredential(where: ConnectWhere, account: CallAccount, 
       `Account « ${account.label} » is simulated, but ${connector} is a live connector: it runs on live accounts only. Ask ${await who()} to connect a live account.`,
     )
   }
-  const connectorDeclared = declaredConnector(connector)
+  const scope = await connectorScopeFor(db, identity, connector)
+  const connectorDeclared = scope.declared(connector)
   if (!connectorDeclared) {
     console.error(`[platform] call: live connector ${connector} is not declared`)
     throw new PlatformError("internal", "Internal error.")
@@ -318,6 +345,11 @@ export async function liveCredential(where: ConnectWhere, account: CallAccount, 
   }
   // Un compte sans champ à lui (tous fournis par l'hôte) n'a pas de secret : il n'en exige pas.
   if (!row.secret && !hostKey) throw await remedy.refuseKey("no_account", `Account « ${account.label} » has no secret yet.`)
+  const origin = scope.secretOrigin(connector)
+  if (origin !== null && row.secret && row.secret_origin !== origin) {
+    const label = declared.definition.label
+    throw await remedy.refuseKey("reconnect", `The address of ${label} changed since the key of account « ${account.label} » was set: the key must be set again, nothing was sent.`)
+  }
   readHostFields(declared, identity.org)
   const linkedId = declared.definition.accountIdentity ? await linkedIdOf(db, account, declared, remedy.refuse) : undefined
   const checked = accountSettings(declared.definition, row.settings)

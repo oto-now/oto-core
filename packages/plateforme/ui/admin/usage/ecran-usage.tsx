@@ -11,6 +11,7 @@
 // l'hôte (Usage, Journal, Retours), reliés par le fil, au lieu d'onglets d'une seule carte. Retiré : onglets,
 // durées, adoption par personne, TanStack Query. 1.4.13 : l'écran s'appelle « Statistiques » et gagne trois îlots, adoption,
 // contenu, partage et connecteurs (`statistiques.tsx`).
+import type { ReactNode } from "react"
 import { ChartBar } from "@phosphor-icons/react/dist/ssr/ChartBar"
 import { JOURNAL_PERIODS, USAGE_MAX_LINES, type UsagePeriod, type UsageQuery, type UsageSummary } from "../../../schemas"
 import type { Resultat } from "../../api/resultat"
@@ -53,7 +54,8 @@ export type EcranUsageProps = {
 const AUCUNE_PROCEDURE = "Aucune procédure servie sur cette période. Essayez une période plus large."
 const AUCUN_APPEL = "Aucun appel de fonction sur cette période."
 const TOUTES_TROUVEES = "Toutes les demandes de la période ont trouvé une procédure ou mené à un appel."
-const EXPLICATION = "Ces demandes n'ont trouvé ni procédure ni appel : elles nourrissent le titre et le résumé des procédures."
+const EXPLICATION =
+  "Ces conversations n'ont mené ni à une procédure ni à une fonction. La demande n'est pas gardée au journal : demandez à la personne ce qu'elle cherchait, pour compléter vos procédures."
 
 /** AC8 : la borne que le service applique (`USAGE_MAX_LINES`, face `schemas/`). */
 function troncature(depuis: string | null): string {
@@ -183,17 +185,17 @@ function SansProcedure({ sansProcedure, periode, Lien, hrefDeConversation }: San
       ) : (
         <div className="flex flex-col gap-3">
           <p className="oto-caption">{EXPLICATION}</p>
-          <TableServeur legende="Conversations sans procédure" colonnes={[{ entete: "Quand" }, { entete: "Personne" }, { entete: "Demande" }, { entete: "Host" }]}>
+          {/* La demande n'est jamais gardée au journal : la conversation s'ouvre par sa date. */}
+          <TableServeur legende="Conversations sans procédure" colonnes={[{ entete: "Quand" }, { entete: "Personne" }, { entete: "Host" }]}>
             {items.map((item) => (
               <tr key={item.ctx}>
-                <td>{dateEtHeureLisibles(item.at) ?? ABSENT}</td>
-                <td>{item.person ?? PERSONNE_RETIREE}</td>
                 <td data-primary="">
                   <LienDeCellule Lien={Lien} href={hrefDeConversation(item.ctx, periode)}>
-                    <span className="block max-w-md whitespace-normal text-start">{item.phrase}</span>
+                    {dateEtHeureLisibles(item.at) ?? ABSENT}
                     <span className="oto-sr-only">{` (conversation ${item.ctx})`}</span>
                   </LienDeCellule>
                 </td>
+                <td>{item.person ?? PERSONNE_RETIREE}</td>
                 <td>{item.host ?? ABSENT}</td>
               </tr>
             ))}
@@ -239,10 +241,13 @@ export function ReglagesDeLUsage({ donnees, filtres, hrefDeFenetre, actionDuFilt
   )
 }
 
-/** « Sur les 30 derniers jours · équipe Ventes » : la méta de l'en-tête ; rien sans données. */
-export function metaDeLUsage(resultat: EcranUsageProps["resultat"]): string | undefined {
+/**
+ * « Sur les 30 derniers jours · équipe Ventes » : la méta de l'en-tête, sous le titre (`data-entete-empile`, `product.css`),
+ * pour que la fenêtre et l'équipe tiennent à 375 px ; rien sans données.
+ */
+export function metaDeLUsage(resultat: EcranUsageProps["resultat"]): ReactNode {
   const usage = resultat.data?.usage
-  return usage && `Sur les ${usage.periode} derniers jours${usage.team ? ` · équipe ${usage.team.name}` : ""}`
+  return usage && <span data-entete-empile="">{`Sur les ${usage.periode} derniers jours${usage.team ? ` · équipe ${usage.team.name}` : ""}`}</span>
 }
 
 /**

@@ -160,37 +160,46 @@ export const testActPeek = defineFunction({
   run: async (context) => ({ text: "Test act peeked.", data: received(context) }),
 })
 
-/** `test.paid_read` : une lecture qui déclare un coût, comme une fonction décrite à `cost` : `read` ne l'exécute pas. */
-export const testPaidRead: CatalogFunction = {
+/**
+ * `mail.test_peek` : une lecture libre du connecteur `mail` (`freeRead`, la marque `free_read` d'une description), sur
+ * un compte résolu comme pour `call` : `read` l'exécute.
+ */
+export const mailTestPeek: CatalogFunction = {
   ...defineFunction({
-    name: "test.paid_read",
-    connector: "test",
+    name: "mail.test_peek",
+    connector: "mail",
     class: "read",
-    origin: "erp",
-    description: "Reads paid test data.",
+    origin: "connecteur",
+    description: "Peeks at the test mailbox.",
     schema: z.strictObject({}),
     examples: [{}],
     refusals: [],
-    run: async (context) => ({ text: "Paid test data read.", data: received(context) }),
+    run: async (context) => ({ text: "Test mailbox peeked.", data: received(context) }),
   }),
-  costs: true,
+  freeRead: true,
 }
 
-/** `mail.test_peek` : une lecture du connecteur `mail`, sur un compte résolu comme pour `call`. */
-export const mailTestPeek = defineFunction({
-  name: "mail.test_peek",
+/**
+ * `mail.test_count` : une lecture du connecteur `mail` sans la marque `free_read` : rien ne dit qu'elle est gratuite et
+ * sans effet (une recherche en POST, des crédits par champ facultatif), donc `read` ne l'exécute pas.
+ */
+export const mailTestCount = defineFunction({
+  name: "mail.test_count",
   connector: "mail",
   class: "read",
   origin: "connecteur",
-  description: "Peeks at the test mailbox.",
+  description: "Counts the test mailbox.",
   schema: z.strictObject({}),
   examples: [{}],
   refusals: [],
-  run: async (context) => ({ text: "Test mailbox peeked.", data: received(context) }),
+  run: async (context) => ({ text: "Test mailbox counted.", data: received(context) }),
 })
 
 /** Les fonctions de la garde de `read` qui exécute (`runRead`) : hors `TEST_FUNCTIONS`, que d'autres suites comptent. */
-export const READ_GATE_FUNCTIONS: CatalogFunction[] = [testActPeek, testPaidRead, mailTestPeek]
+/** `test.off_peek` : une lecture libre du connecteur `off`, qu'aucune organisation de test n'active : le refus de `call`. */
+export const testOffPeek: CatalogFunction = { ...testOff, name: "test.off_peek", freeRead: true }
+
+export const READ_GATE_FUNCTIONS: CatalogFunction[] = [testActPeek, mailTestPeek, mailTestCount, testOffPeek]
 
 type Registry = typeof import("../../packages/plateforme/server/catalog/registry")
 

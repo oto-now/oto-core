@@ -2,6 +2,7 @@
 import fs from "fs"
 import path from "path"
 import { describe, expect, it } from "vitest"
+import { defautsDesListes, defautsDuFragment } from "../../scripts/changelog-version.mjs"
 
 const root = path.resolve(__dirname, "../..")
 const packageDir = path.join(root, "packages/plateforme")
@@ -20,6 +21,7 @@ type Manifest = {
   exports: Record<string, string>
   dependencies: Record<string, string>
   peerDependencies: Record<string, string>
+  peerDependenciesMeta: Record<string, { optional?: boolean }>
 }
 
 // Relu à chaque test plutôt qu'importé : le manifeste est la chose testée, pas une dépendance.
@@ -68,20 +70,25 @@ describe("package manifest (AC1)", () => {
       "react-dom": "^19",
       "@phosphor-icons/react": "^2",
     })
-    // E03-S01 AC1 : le canal MCP à versions exactes ; le SDK 1.32.1 corrige trois failles de la 1.26 (le peer exact 1.26.0 de
-    // mcp-handler 1.1.0 reste non satisfait, sans effet sur ce qu'il emploie),
-    // et `zod/v4` exige zod 3.25 chez l'hôte. E01-S09 : le pilote Postgres de `db prepare` (ADR-012 § 1).
+    // E03-S01 AC1 : le canal MCP à versions exactes ; le SDK 1.32.1 corrige trois failles de la 1.26, et son transport sert
+    // les deux portes sans `mcp-handler`, dont le peer exact 1.26.0 donnait deux SDK chez un hôte npm (`mcp/transport.ts`) ;
+    // et `zod/v4` exige zod 3.25 chez l'hôte, ou 4.6.6 (GHSA-mrhx-c7xc-m3w5). E01-S09 : le pilote Postgres de `db prepare` (ADR-012 § 1).
     // E01-S11 a2 : nodemailer, l'email d'invitation hors Supabase (`server/mail.ts`).
     // 1.1.3 : mermaid, le dessin des blocs mermaid, chargé à la demande dans le navigateur (`ui/noeud/diagramme-mermaid.tsx`).
     // E10-S02 lot a : aws4fetch, la signature SigV4 du port de stockage S3 (`server/files/s3.ts`, ADR-016).
     // Moteur des connecteurs décrits : ajv, la validation du JSON Schema 2020-12 d'un connecteur décrit (`server/catalog/arguments.ts`).
     // fflate : les ZIP du transfert d'une arborescence (`server/transfer/formats.ts`).
-    expect(pkg.dependencies).toEqual({ "@modelcontextprotocol/sdk": "1.32.1", ajv: "8.20.0", aws4fetch: "1.0.20", fflate: "0.8.3", jose: "6.2.12", "mcp-handler": "1.1.0", mermaid: "11.17.2", nodemailer: "10.0.10", postgres: "3.4.9" })
-    expect(pkg.peerDependencies.zod).toBe("^3.25")
+    expect(pkg.dependencies).toEqual({ "@modelcontextprotocol/sdk": "1.32.1", ajv: "8.20.0", aws4fetch: "1.0.20", fflate: "0.8.3", jose: "6.2.12", mermaid: "11.17.2", nodemailer: "10.6.2", postgres: "3.4.9" })
+    expect(pkg.peerDependencies.zod).toBe("^3.25 || ^4.6.6")
     // Fonctions d'un hôte : la lib de connecteurs (profil hôte, `server/host-api/document.ts`), installée par l'hôte depuis
     // git, faute d'être publiée sur npm : pnpm refuse une dépendance git dans les sous-dépendances, et une version venue de
     // git ne satisfait aucun intervalle semver.
     expect(pkg.peerDependencies["@otomata_tech/connectors"]).toBe("*")
+    // Un hôte sans écrans (serveur Node, `moteur-hors-next.md`) n'installe ni Next, ni React, ni les bibliothèques des
+    // écrans, ni Supabase (lien magique seul, chargé au premier envoi) : facultatives. Le moteur, lui, exige zod et la lib
+    // de connecteurs ; `scripts/ci/moteur-hors-next.mjs` le charge sans les facultatives.
+    const optional = Object.keys(pkg.peerDependencies).filter((name) => pkg.peerDependenciesMeta[name]?.optional === true)
+    expect(Object.keys(pkg.peerDependencies).filter((name) => !optional.includes(name))).toEqual(["@otomata_tech/connectors", "zod"])
   })
 })
 
@@ -112,23 +119,25 @@ describe.skipIf(!changelogWritten)("package CHANGELOG (AC7), written by the pilo
     expect(versions[0]).toBe("## Unreleased")
     for (const heading of versions) expect(heading, heading).toMatch(VERSION)
 
+    // Listes `### Assistants` (200 caractères au plus par entrée) et `### Hosts` seules, entrées d'une ligne :
+    // `defautsDesListes`, que `pnpm changelog:version` applique aussi aux fragments avant de les verser.
+    expect(defautsDesListes(lines.slice(lines.findIndex((l) => l.startsWith("## "))))).toEqual([])
+
     let list: string | null = null
     const hostEntries: string[] = []
-    for (const line of lines.slice(lines.findIndex((l) => l.startsWith("## ")))) {
-      if (!line.trim()) continue
-      if (line.startsWith("#")) {
-        expect(line, line).toMatch(/^(?:## .+|### (?:Assistants|Hosts))$/)
-        list = line.startsWith("### ") ? line : null
-        continue
-      }
-      expect(list, `entry outside a list: ${line}`).not.toBeNull()
-      expect(line, line).toMatch(/^- \S/)
-      // Une entrée Assistants est servie au modèle dans `context` : 200 caractères au plus.
-      if (list === "### Assistants") expect(line.length - 2, line).toBeLessThanOrEqual(200)
-      if (list === "### Hosts") hostEntries.push(line)
+    for (const line of lines) {
+      if (line.startsWith("#")) list = line
+      else if (list === "### Hosts" && line.startsWith("- ")) hostEntries.push(line)
     }
     // Sous `## Unreleased` au départ, sous `## 0.1.0 — …` après la première publication.
     expect(hostEntries.some((entry) => entry.includes("oto-platform migrations sync|check"))).toBe(true)
+  })
+
+  // Une pull request écrit ses lignes dans un fragment (`changelog.d/AAAA-MM-JJ-<sujet>.md`), versé à la version : même format.
+  it("should hold well-formed fragments only in changelog.d", () => {
+    const dossier = path.join(packageDir, "changelog.d")
+    const noms = fs.existsSync(dossier) ? fs.readdirSync(dossier) : []
+    expect(noms.flatMap((nom) => defautsDuFragment(nom, read(`packages/plateforme/changelog.d/${nom}`)))).toEqual([])
   })
 })
 

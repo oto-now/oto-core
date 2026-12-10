@@ -8,61 +8,18 @@
 // avec `node:https` seul, à la forme de `Fetch`.
 import { lookup as dnsLookup, type LookupAddress, type LookupOptions } from "node:dns"
 import { request } from "node:https"
-import { BlockList, isIP } from "node:net"
+import { isIP } from "node:net"
 import { Readable } from "node:stream"
+import { isPublicIp } from "../address-ranges"
 import { PlatformError } from "../errors"
 import type { Fetch } from "./http"
 
-/** Plages jamais jointes depuis une adresse saisie : privées, bouclage, lien-local (métadonnées), réservées. */
-const INTERNAL = new BlockList()
-for (const [network, prefix] of [
-  ["0.0.0.0", 8],
-  ["10.0.0.0", 8],
-  ["100.64.0.0", 10],
-  ["127.0.0.0", 8],
-  ["169.254.0.0", 16],
-  ["172.16.0.0", 12],
-  ["192.0.0.0", 24],
-  ["192.0.2.0", 24],
-  ["192.168.0.0", 16],
-  ["198.18.0.0", 15],
-  ["198.51.100.0", 24],
-  ["203.0.113.0", 24],
-  ["224.0.0.0", 4],
-  ["240.0.0.0", 4],
-] as const) {
-  INTERNAL.addSubnet(network, prefix, "ipv4")
-}
-for (const [network, prefix] of [
-  ["::", 128],
-  ["::1", 128],
-  ["64:ff9b:1::", 48],
-  ["100::", 64],
-  ["2001:db8::", 32],
-  ["fc00::", 7],
-  ["fe80::", 10],
-  ["ff00::", 8],
-] as const) {
-  INTERNAL.addSubnet(network, prefix, "ipv6")
-}
-
-/** L'IPv4 que porte une IPv6 (`::ffff:10.0.0.1`, `64:ff9b::a00:1`), contrôlée comme une IPv4. */
-function embeddedIpv4(address: string): string | null {
-  const dotted = /^(?:::ffff:|64:ff9b::)(\d+\.\d+\.\d+\.\d+)$/i.exec(address)
-  if (dotted) return dotted[1]
-  const hex = /^(?:::ffff:|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/i.exec(address)
-  if (!hex) return null
-  const [high, low] = [parseInt(hex[1], 16), parseInt(hex[2], 16)]
-  return [high >> 8, high & 255, low >> 8, low & 255].join(".")
-}
-
-/** Vrai pour une adresse IP publique ; faux pour une adresse interne, ou pour ce qui n'est pas une adresse IP. */
+/**
+ * Vrai pour une adresse IP publique ; faux pour une adresse interne, ou pour ce qui n'est pas une adresse IP. La liste
+ * partagée (`address-ranges.ts`) ; le préfixe NAT64 bien connu `64:ff9b::/96` se juge par l'IPv4 qu'il porte.
+ */
 export function isPublicAddress(address: string): boolean {
-  const family = isIP(address)
-  if (family === 0) return false
-  const v4 = family === 6 ? embeddedIpv4(address) : address
-  if (v4 !== null) return !INTERNAL.check(v4, "ipv4")
-  return !INTERNAL.check(address, "ipv6")
+  return isPublicIp(address, "by_ipv4")
 }
 
 type Lookup = typeof dnsLookup
@@ -82,6 +39,36 @@ function guardedLookup(resolve: Lookup) {
       done(null, addresses[0].address, addresses[0].family)
     })
   }
+}
+
+/** Au plus, la résolution d'une adresse jugée à l'écriture. */
+const RESOLUTION_TIMEOUT_MS = 5_000
+
+/** Le défaut d'une adresse par sa résolution : interne, ou qui ne se résout pas. */
+export type ResolutionFault = "internal" | "unresolved"
+
+/**
+ * Le défaut d'une adresse `https` fixe par sa résolution, jugé à l'écriture d'une définition (un connecteur privé) : une
+ * adresse IP interne, un nom dont l'une des adresses résolues est interne, ou un nom qui ne se résout pas (en 5 s) ;
+ * `null` : toutes publiques. Le même jugement que le transport gardé à chaque connexion (`isPublicAddress`), qui reste
+ * la garde : une résolution qui change ensuite est refusée à l'appel. `resolve` : la résolution, remplacée par les tests.
+ * Une adresse illisible ou autre que `https` lève : elle ne se juge pas, quel que soit l'appelant.
+ */
+export async function resolutionFault(url: string, resolve: Lookup = dnsLookup): Promise<ResolutionFault | null> {
+  if (!URL.canParse(url) || new URL(url).protocol !== "https:") {
+    throw new Error("[platform] connectors: only a readable https address is judged by its resolution")
+  }
+  const host = new URL(url).hostname.replace(/^\[|\]$/g, "")
+  if (isIP(host)) return isPublicAddress(host) ? null : "internal"
+  const addresses = await new Promise<LookupAddress[] | null>((settle) => {
+    const timer = setTimeout(() => settle(null), RESOLUTION_TIMEOUT_MS)
+    resolve(host, { all: true }, (error, found) => {
+      clearTimeout(timer)
+      settle(error || !Array.isArray(found) ? null : found)
+    })
+  })
+  if (!addresses || addresses.length === 0) return "unresolved"
+  return addresses.every((entry) => isPublicAddress(entry.address)) ? null : "internal"
 }
 
 /** En-têtes Node vers `Headers` ; un en-tête répété garde chaque valeur. */
@@ -118,7 +105,10 @@ export function guardedFetch(resolve: Lookup = dnsLookup): Fetch {
       const headers = Object.fromEntries(new Headers(init.headers))
       // Avant toute connexion : un corps d'une autre forme rejette l'appel sans rien ouvrir.
       const payload = sentBody(init.body)
-      const sent = request(url, { method: init.method, headers, signal: init.signal ?? undefined, lookup: guardedLookup(resolve) }, (answer) => {
+      // Sans agent (`agent: false`) : une connexion neuve à chaque appel, jamais une connexion du pool global gardée
+      // ouverte par une requête non gardée vers le même hôte, que la clé du pool (sans `lookup`) laisserait reprendre.
+      const options = { method: init.method, headers, signal: init.signal ?? undefined, lookup: guardedLookup(resolve), agent: false as const }
+      const sent = request(url, options, (answer) => {
         const status = answer.statusCode ?? 502
         const body = status === 204 || status === 304 ? null : (Readable.toWeb(answer) as ReadableStream<Uint8Array>)
         settle(new Response(body, { status, headers: headersOf(answer.headers) }))

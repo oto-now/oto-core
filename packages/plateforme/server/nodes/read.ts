@@ -12,7 +12,7 @@ import { catalogNames, describeFunction, findFunction, isActive, looksLikeFuncti
 import type { HostViewer } from "../host-api/visibility"
 import { blockRefs, bodyWithComments, commentsLine, waitingCount } from "../comments/served"
 import { openThreads } from "../comments/threads"
-import { loadActiveConnectors } from "../connectors/activations"
+import { loadOpenConnectors } from "../connectors/activations"
 import type { Json } from "../database"
 import type { PlatformDb } from "../db"
 import { inTransaction, PlatformError } from "../errors"
@@ -28,7 +28,7 @@ import type { ToolOutput } from "../tool-output"
 import { displayRefs, type DocBlock } from "./document"
 import { OUTLINE_DATA_MAX, REFERENCES_DATA_MAX, REVISIONS_LISTED } from "./limits"
 import { linkHeader } from "./link-lines"
-import { checkNodePath, findNode, findTarget, movedNotice, nodeTarget, type FoundNode, type NodeRow } from "./lookup"
+import { checkNodePath, findTarget, movedNotice, nodeTarget, unknownScreenPath, type FoundNode, type NodeRow, type NodeTarget } from "./lookup"
 import { serveBody, type Served } from "./read-body"
 import { checkFileModes, readFileAlone, readNodeFile } from "./read-file"
 import { headerLines, outlineOf, pendingOf, type Version } from "./read-format"
@@ -45,10 +45,10 @@ import { familyOf, kindOf, memberNames, ownerOf, ownerTexts, ownerView, statusOf
  */
 async function readFunction(db: PlatformDb, identity: Identity, name: string): Promise<ToolOutput> {
   const prefix = identity.org.prefix
-  const fn = findFunction(await orgAssistantFunctions(db, identity), name)
+  const fn = findFunction(await orgAssistantFunctions(db, identity, [name]), name)
   const contract = fn ? null : getContract(name)
   if (contract) return { ...renderContract(contract, prefix), nextActions: [`${prefix}_write`], target: contract.name }
-  if (!fn || !isActive(fn, await loadActiveConnectors(db, identity.org.id))) {
+  if (!fn || !isActive(fn, await loadOpenConnectors(db, identity.org.id))) {
     throw new PlatformError("not_found", `Unknown function ${name}. Use ${prefix}_find with type function.`)
   }
   const { text, data } = describeFunction(fn, prefix)
@@ -152,19 +152,22 @@ function fileRouteOf(origin: string | undefined): string {
  * parties au-delà de 45 000 caractères. Un nœud invisible répond comme un chemin inconnu (H68).
  * `origin` (E10-S02, AC-d1) : l'origine de la requête MCP, qui rend absolue l'adresse d'un fichier joint ;
  * `file` (AC-d2) : le texte d'un fichier joint au nœud. `views` : les widgets sont allumés, une page servie
- * entière porte ses blocs et la vue `page` (`withPageView`).
+ * entière porte ses blocs et la vue `page` (`withPageView`). `pseudonymized` : la porte pseudonymise ce qui part, aucun
+ * octet d'un fichier n'est servi (`read-file-media.ts`).
  */
-export async function readNode(db: PlatformDb, identity: Identity, input: ReadNodeInput, options: { origin?: string; views?: boolean; viewer?: Omit<HostViewer, "origin"> } = {}): Promise<ToolOutput> {
+export async function readNode(db: PlatformDb, identity: Identity, input: ReadNodeInput, options: { origin?: string; views?: boolean; viewer?: Omit<HostViewer, "origin">; pseudonymized?: boolean } = {}): Promise<ToolOutput> {
   const prefix = identity.org.prefix
+  // Un fichier lu : sa ressource porte son adresse stable ; sous la pseudonymisation, aucun de ses octets ne part.
+  const serving = { route: fileRouteOf(options.origin), pseudonymized: options.pseudonymized === true }
   // Un chemin et un identifiant ensemble sont refusés par le service aussi, quelle que soit la porte.
   const target = nodeTarget(input)
   // `file` seul : un fichier désigné par son identifiant, joint (lu sur son nœud) ou en transit.
-  if (target === null) return readFileAlone(db, identity, input, (path) => readNode(db, identity, { ...input, path }, options))
+  if (target === null) return readFileAlone(db, identity, input, { readAt: (path) => readNode(db, identity, { ...input, path }, options), serving })
   if ("path" in target) {
     const { path } = target
     if (looksLikeFunction(path)) return readFunction(db, identity, path)
     if (path === JOURNAL_PATH) return readJournal(db, identity, input)
-    if (path === FUNCTIONS_PATH) return readFunctionCatalog(db, identity, { ...options.viewer, origin: options.origin })
+    if (path === FUNCTIONS_PATH) return readFunctionCatalog(db, identity, { ...options.viewer, origin: options.origin }, input.section)
     // Le guide de la plateforme, servi par le paquet : son plan, ou la section demandée.
     if (path === HELP_PATH) return helpGuide(input.section, prefix)
     checkNodePath(path)
@@ -174,7 +177,7 @@ export async function readNode(db: PlatformDb, identity: Identity, input: ReadNo
   if (input.file !== undefined) {
     // Un curseur périmé est refusé avant la lecture de l'objet (AC14).
     checkCursor(input, found.node)
-    return readNodeFile(db, identity, { input, file: input.file, node: found.node, prefix })
+    return readNodeFile(db, identity, { input, file: input.file, node: found.node, prefix }, serving)
   }
   checkTable(input, found.node, prefix)
   checkCursor(input, found.node)
@@ -323,14 +326,15 @@ function blockViews(blocks: readonly DocBlock[]): BlockView[] {
  * Le nœud complet pour l'écran (AC35) : tous les blocs publiés, sans plan servi ni plafond ; le
  * brouillon complet à partir du niveau 2 seulement, jamais lu en dessous ; mêmes refus que `read`.
  * Un tableau n'a pas de bloc de document : ses lignes sont comptées (E07-S03, AC1), jamais lues.
+ * Par son chemin ou par son identifiant stable (`findTarget`) : un identifiant inconnu ou illisible est refusé comme un
+ * chemin inconnu (H68). Chaque enfant porte son identifiant.
  */
-export async function loadNode(db: PlatformDb, identity: Identity, request: { path: string }): Promise<NodeView> {
+export async function loadNode(db: PlatformDb, identity: Identity, request: NodeTarget): Promise<NodeView> {
   return inTransaction(db, "nodes: load", () => loadNodeIn(db, identity, request))
 }
 
-async function loadNodeIn(db: PlatformDb, identity: Identity, request: { path: string }): Promise<NodeView> {
-  const found = await findNode(db, identity, request.path)
-  if (!found) throw new PlatformError("not_found", `Unknown path ${request.path}.`)
+async function loadNodeIn(db: PlatformDb, identity: Identity, request: NodeTarget): Promise<NodeView> {
+  const found = await findTarget(db, identity, request, unknownScreenPath)
   const { node, level } = found
   const writer = level >= ACCESS_LEVELS.write
   const table = node.kind === "table"
@@ -355,10 +359,10 @@ async function loadNodeIn(db: PlatformDb, identity: Identity, request: { path: s
     updatedAt: node.updated_at,
     updatedByName: node.updated_by ? (names.get(node.updated_by) ?? null) : null,
     owner: await ownerView(db, identity, owner, names),
-    // `findNode` ne rend jamais le niveau 0 : un nœud servi est lu, écrit ou géré.
+    // `findTarget` ne rend jamais le niveau 0 : un nœud servi est lu, écrit ou géré.
     level: level as NodeView["level"],
     parent,
-    children: children.children.map(({ path, title, summary, kind, status }) => ({ path, title, summary, kind, status })),
+    children: children.children.map(({ id, path, title, summary, kind, status }) => ({ id, path, title, summary, kind, status })),
     childrenTotal: children.total,
     blocks: blockViews(published),
     outline: outlineOf(published, null).map((entry) => ({ blockId: entry.blockId ?? "", title: entry.title, level: entry.level, chars: entry.chars })),

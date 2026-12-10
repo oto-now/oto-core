@@ -238,12 +238,11 @@ const ANCIENS_NOMS = [
   [/#partie-(\d+)/g, (m) => `#part-${m[1]}`],
 ]
 
-/** Où une adresse s'écrit ; seuls la garde, son test et la spec d'AC-a1, qui citent les anciens noms, en sont exclus. */
+/** Où une adresse s'écrit ; seuls la garde, son test et le CHANGELOG du paquet, qui citent les anciens noms, en sont exclus. */
 const LIEUX_DES_ADRESSES = ['src', 'packages/plateforme', 'scripts', 'tests', 'next.config.ts']
 const CITENT_LES_ANCIENS_NOMS = new Set([
   'scripts/check-framework-invariants.mjs',
   'tests/unit/check-framework.test.ts',
-  'tests/e2e/e11s07-adresses.spec.ts',
   'packages/plateforme/CHANGELOG.md',
 ])
 const TEXTE = /\.(?:[cm]?[jt]sx?|json|md|css|snap|sql|html|txt|ya?ml)$/
@@ -275,7 +274,8 @@ function adressesEnAnglais({ ROOT, read, walk, err }) {
     .flatMap((p) => (statSync(p).isDirectory() ? walk(p) : [p.replaceAll('\\', '/')]))
   for (const p of fichiers) {
     const rel = p.slice(ROOT.length + 1)
-    if (CITENT_LES_ANCIENS_NOMS.has(rel) || !TEXTE.test(rel)) continue
+    // Les fragments du CHANGELOG du paquet en attente de leur version citent les anciens noms comme lui.
+    if (CITENT_LES_ANCIENS_NOMS.has(rel) || rel.startsWith('packages/plateforme/changelog.d/') || !TEXTE.test(rel)) continue
     read(p)
       .split('\n')
       .forEach((ligne, i) => {

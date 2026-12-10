@@ -5,7 +5,7 @@
 // reste lisible. Clés et secrets tirés à l'exécution, jamais en littéral (`testing-strategy.md § Anti-patterns`).
 import { createCipheriv, randomBytes, randomUUID } from "crypto"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { mergeCredential, parseVaultKey, vaultKeyId } from "../../packages/plateforme/cli/vault.mjs"
+import { mergeCredential, open, parseVaultKey, vaultKeyId } from "../../packages/plateforme/cli/vault.mjs"
 import { decryptCredential, decryptToken, encryptCredential, encryptToken } from "../../packages/plateforme/server/connectors/vault"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import { PlatformConfigError } from "../../packages/plateforme/server/sql"
@@ -64,6 +64,36 @@ describe("connector vault", () => {
     expect(() => decryptCredential(account, sealed.replace(/^v2:/, "v9:"), env)).toThrow(PlatformError)
     expect(loggedText(errors)).not.toContain(sealed.split(":")[4])
     expect(loggedText(errors)).not.toContain(value)
+  })
+
+  it("should open under PLATFORM_VAULT_KEY_PREVIOUS during a rotation, seal under the current key only, and name an unknown key", () => {
+    const [before, after, stranger] = [key(), key(), key()]
+    const account = randomUUID()
+    const fields = { api_key: secret() }
+    const sealedBefore = encryptCredential(account, fields, { PLATFORM_VAULT_KEY: before })
+    const tokenBefore = encryptToken(account, fields.api_key, { PLATFORM_VAULT_KEY: before })
+    const rotating = { PLATFORM_VAULT_KEY: after, PLATFORM_VAULT_KEY_PREVIOUS: before }
+    const v1Before = sealV1(before, account, fields.api_key)
+    expect([
+      decryptCredential(account, sealedBefore, rotating),
+      decryptToken(account, tokenBefore, rotating),
+      decryptCredential(account, v1Before, rotating),
+    ]).toEqual([{ fields }, fields.api_key, { single: fields.api_key }])
+    // Chiffré sous la clé courante seule : il s'ouvre sans la précédente.
+    const sealedAfter = encryptCredential(account, fields, rotating)
+    expect(sealedAfter.split(":")[1]).toBe(vaultKeyId(parseVaultKey(after)))
+    expect(decryptCredential(account, sealedAfter, { PLATFORM_VAULT_KEY: after })).toEqual({ fields })
+    // Une clé que ni la courante ni la précédente ne sont : refus qui nomme son identifiant et les deux variables.
+    const keys = [parseVaultKey(after), parseVaultKey(before)]
+    const unknownId = vaultKeyId(parseVaultKey(stranger))
+    const sealedStranger = encryptCredential(account, fields, { PLATFORM_VAULT_KEY: stranger })
+    expect(() => open(keys, account, "secret_ciphertext", sealedStranger)).toThrow(
+      `secret_ciphertext du compte ${account} illisible : chiffré par une clé inconnue (${unknownId}), ni PLATFORM_VAULT_KEY ni PLATFORM_VAULT_KEY_PREVIOUS`,
+    )
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    expect(() => decryptCredential(account, sealedStranger, rotating)).toThrow(new PlatformError("internal", "Internal error."))
+    // Une précédente mal écrite est une panne de l'hôte qui nomme sa variable.
+    expect(() => decryptCredential(account, sealedBefore, { ...rotating, PLATFORM_VAULT_KEY_PREVIOUS: "x" })).toThrow(/PLATFORM_VAULT_KEY_PREVIOUS/)
   })
 
   it("should keep an absent field, erase a null or empty one, and replace the others", () => {

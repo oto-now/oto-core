@@ -6,7 +6,7 @@
 // règles de l'espace. `context` et son aperçu (E05-S04) dérivent du même assemblage : un seul rendu.
 //
 // Repris de la maquette (`mcp-test/src/proto/services/context.ts` l. 238-269) : phrase nettoyée,
-// routage en parallèle de l'émission du code, cible du journal = procédure servie, sinon la phrase,
+// routage en parallèle de l'émission du code, cible du journal = procédure servie (jamais la phrase),
 // borne des nouveautés lue avant l'émission du code. Repris d'Oto (`oto_mcp/instructions.py`
 // l. 258-294) : une seule liste de blocs ordonnés dont dérivent le texte servi et la vue de
 // transparence ; un contexte servi même quand une lecture échoue (« fail-open »). Retiré : lecture par
@@ -15,7 +15,7 @@ import { ctxChanges, issueCtx, lastCtxAt } from "../ctx"
 import type { PlatformDb } from "../db"
 import { inTransaction } from "../errors"
 import type { Identity } from "../identity"
-import { clip, lastHostSignature, MAX_TARGET_CHARS } from "../journal"
+import { lastHostSignature } from "../journal"
 import {
   CANDIDATES_SHOWN,
   decide,
@@ -23,9 +23,10 @@ import {
   rankCandidates,
   requestKind,
   roundScore,
+  usedPaths,
   type Candidate,
   type RequestKind,
-  type RoutingSettings,
+  wordsInCommon,
 } from "../routing"
 import type { ToolOutput } from "../tool-output"
 import { token } from "../pseudonym/token"
@@ -50,13 +51,13 @@ type Routing = {
   kind: RequestKind | null
   /** La révision de la procédure décidée (`served` en données) ; ses étapes ne sont plus servies (2026-10-27). */
   revision: number | null
-  /** Seuil et écart de l'organisation, dits sans procédure servie (E11-S19, AC-d1) ; `null` sans phrase. */
-  settings: RoutingSettings | null
   /** Les pages et tableaux proches de la phrase (`relatedBlock`) ; aucun sans phrase ou en panne. */
   related: Candidate[]
+  /** Les cibles récentes de la personne (`usedPaths`), lues une fois : bonus d'usage des procédures, des contenus et des fonctions. */
+  used: Promise<ReadonlySet<string>>
 }
 
-const NO_REQUEST: Routing = { candidates: [], served: null, kind: null, revision: null, settings: null, related: [] }
+const NO_REQUEST: Routing = { candidates: [], served: null, kind: null, revision: null, related: [], used: Promise.resolve(new Set()) }
 
 /**
  * La priorité des blocs dans le budget (`renderContext`), l'ordre d'affichage restant celui de P39 : les règles et le
@@ -92,14 +93,16 @@ async function servedRevision(db: PlatformDb, served: Candidate): Promise<number
  * ni procédure ni candidat, la ligne de panne (N30), plutôt que des candidats entre lesquels faire choisir.
  */
 async function routePhrase(db: PlatformDb, identity: Identity, phrase: string): Promise<Routing> {
+  // Une lecture du journal pour les deux classements et les fonctions proposées (`routingHints`) ; jamais en échec.
+  const used = usedPaths(db, identity)
   const [candidates, settings, related] = await Promise.all([
-    rankCandidates(db, identity, { query: phrase, limit: CANDIDATES_SHOWN }).catch((error: unknown) => {
+    rankCandidates(db, identity, { query: phrase, limit: CANDIDATES_SHOWN, used }).catch((error: unknown) => {
       console.error("[platform] context: routing failed", error)
       return null
     }),
     loadRoutingSettings(db, identity.org.id),
     // Les contenus proches ne font qu'aider : leur panne ne prive que d'eux.
-    rankCandidates(db, identity, { query: phrase, limit: RELATED_MAX, kinds: RELATED_KINDS }).catch((error: unknown) => {
+    rankCandidates(db, identity, { query: phrase, limit: RELATED_MAX, kinds: RELATED_KINDS, used }).catch((error: unknown) => {
       console.error("[platform] context: related contents failed", error)
       return []
     }),
@@ -111,8 +114,8 @@ async function routePhrase(db: PlatformDb, identity: Identity, phrase: string): 
         return null
       })
     : null
-  if (decided && revision === null) return { candidates: null, served: null, kind: requestKind(phrase), revision: null, settings, related }
-  return { candidates, served: decided, kind: requestKind(phrase), revision, settings, related }
+  if (decided && revision === null) return { candidates: null, served: null, kind: requestKind(phrase), revision: null, related, used }
+  return { candidates, served: decided, kind: requestKind(phrase), revision, related, used }
 }
 
 /** Données en champs (H26) : la procédure décidée, les candidats montrés, scores à deux décimales. */
@@ -128,12 +131,13 @@ function routingData({ candidates, served, kind, revision }: Routing) {
 
 /**
  * Émet le `ctx` avec la signature du dernier `initialize` de cette personne à ce même agent (N3) ; `contexts` : les
- * révisions déjà lues à garder (`context` léger, HN-E11S19-2), relues sinon.
+ * révisions déjà lues à garder (`context` léger, HN-E11S19-2), relues sinon ; `root` : le code qui a ouvert la
+ * conversation, quand ce code en remplace un autre.
  */
-async function issueWithHost(db: PlatformDb, identity: Identity, request: { userAgent: string | null; contexts?: Record<string, number> }) {
-  const { userAgent, contexts } = request
+async function issueWithHost(db: PlatformDb, identity: Identity, request: { userAgent: string | null; contexts?: Record<string, number>; root?: string }) {
+  const { userAgent, contexts, root } = request
   const host = await lastHostSignature(db, identity, userAgent)
-  const code = await issueCtx(db, identity, { host, userAgent, contexts })
+  const code = await issueCtx(db, identity, { host, userAgent, contexts, root })
   return { code, host }
 }
 
@@ -219,12 +223,12 @@ export async function assembleContext(db: PlatformDb, identity: Identity, assemb
     orOmitted(() => guestsBlock(db, identity), "guest views"),
     viewer === undefined ? null : orOmitted(() => hostFunctionsBlock(db, identity, viewer, phrase), "host functions"),
   ])
-  const { candidates, served, kind, settings } = routing
+  const { candidates, served, kind } = routing
   const facts = { everyone: orgFacts(identity.org), private: personFacts(identity), ...teams }
-  const hints = phrase !== undefined && served === null ? await routingHints(db, identity, phrase) : undefined
+  const hints = phrase !== undefined ? await routingHints(db, identity, phrase, { served: served !== null, used: routing.used }) : undefined
   const prefix = identity.org.prefix
   const blocks = [
-    { ...codeBlock({ prefix, code, phrase, candidates, served, kind, settings, hints, address: orgAddress(assembly.origin) }), priority: PRIORITY.code },
+    { ...codeBlock({ prefix, code, phrase, candidates, served, kind, hints, address: orgAddress(assembly.origin) }), priority: PRIORITY.code },
     ...withPriority(host, PRIORITY.host),
     ...withPriority(relatedBlock(routing.related, prefix), PRIORITY.related),
     ...contextParts(identity, facts, bodies, phrase).map((part, rank) => ({ ...part, priority: PRIORITY.contexts + rank })),
@@ -244,7 +248,7 @@ export async function assembleContext(db: PlatformDb, identity: Identity, assemb
 async function lightContext(
   db: PlatformDb,
   identity: Identity,
-  input: { phrase?: string; since: { code: string; host: string | null; changed: string[]; seen: Record<string, number> } },
+  input: { phrase?: string; since: { code: string; root: string; host: string | null; changed: string[]; seen: Record<string, number> } },
   request: ContextRequest,
 ): Promise<ToolOutput> {
   const { since } = input
@@ -262,17 +266,17 @@ async function lightContext(
     : []
   if (parts === null) return fullContext(db, identity, input, request)
   const [issued, routing] = await Promise.all([
-    changed ? issueWithHost(db, identity, { userAgent: request.userAgent, contexts: since.seen }) : { code: since.code, host: since.host },
+    changed ? issueWithHost(db, identity, { userAgent: request.userAgent, contexts: since.seen, root: since.root }) : { code: since.code, host: since.host },
     phrase === undefined ? NO_REQUEST : routePhrase(db, identity, phrase),
   ])
-  const { candidates, kind, settings } = routing
-  const hints = phrase !== undefined && routing.served === null ? await routingHints(db, identity, phrase) : undefined
-  const code = codeBlock({ prefix: identity.org.prefix, code: issued.code, phrase, candidates, served: routing.served, kind, settings, since: { code: since.code, changed: since.changed }, hints })
+  const { candidates, kind } = routing
+  const hints = phrase !== undefined ? await routingHints(db, identity, phrase, { served: routing.served !== null, used: routing.used }) : undefined
+  const code = codeBlock({ prefix: identity.org.prefix, code: issued.code, phrase, candidates, served: routing.served, kind, since: { code: since.code, changed: since.changed }, hints })
   const blocks = [code, ...withPriority(relatedBlock(routing.related, identity.org.prefix), PRIORITY.related), ...parts]
   return {
     text: renderContext(blocks, CONTEXT_BUDGET, identity.org.prefix).text,
     data: { ctx: issued.code, ...routingData(routing) },
-    target: routing.served?.path ?? (phrase === undefined ? null : clip(phrase, MAX_TARGET_CHARS)),
+    target: routing.served?.path ?? null,
     ctx: issued.code,
     host: issued.host,
   }
@@ -323,7 +327,7 @@ async function fullContext(
   // La conversation précédente borne les nouveautés : lue avant l'émission du nouveau code (AC2).
   const since = await newsSince(db, identity)
   const issued = issueWithHost(db, identity, { userAgent: request.userAgent })
-  const { code, text, routing, phrase } = await assembleContext(db, identity, {
+  const { code, text, routing } = await assembleContext(db, identity, {
     phrase: input.phrase,
     origin: request.origin,
     code: issued.then((ctx) => ctx.code),
@@ -335,8 +339,8 @@ async function fullContext(
   return {
     text: request.pseudonymized ? `${text}\n\n${PSEUDONYM_NOTICE}` : text,
     data: { ctx: code, ...routingData(routing) },
-    // La procédure servie, sinon la phrase : ce que relisent l'usage (E08-S09) et le bonus d'usage.
-    target: routing.served?.path ?? (phrase === undefined ? null : clip(phrase, MAX_TARGET_CHARS)),
+    // La procédure servie, que relisent l'usage (E08-S09) et le bonus d'usage ; jamais la phrase (`withoutRequest`).
+    target: routing.served?.path ?? null,
     ctx: code,
     host,
   }
@@ -349,7 +353,14 @@ export type ContextPreview = {
   budget: number
   /** Le poids sans plafond (`WholeWeights`) : la jauge du budget sur la page d'un Contexte. */
   whole: WholeWeights
-} & Pick<ReturnType<typeof routingData>, "served" | "candidates">
+  /**
+   * Les procédures proches, chacune avec les mots de la demande trouvés dans son titre ou son résumé, pour l'auteur ;
+   * `words` et `related` facultatifs dans le type, toujours rendus : un aperçu d'avant (une doublure d'hôte) reste valide.
+   */
+  candidates: (ReturnType<typeof routingData>["candidates"][number] & { words?: string[] })[]
+  /** Les pages et tableaux proches (`relatedBlock`), leur score et leurs mots en commun, pour l'auteur. */
+  related?: { path: string; title: string; kind: string; score: number; words: string[] }[]
+} & Pick<ReturnType<typeof routingData>, "served">
 
 /**
  * Ce que `context` servirait à la personne pour cette phrase, maintenant (AC8, N14) : le même
@@ -361,5 +372,19 @@ export async function previewContext(db: PlatformDb, identity: Identity, input: 
   const since = await newsSince(db, identity)
   const { text, report, routing, whole } = await assembleContext(db, identity, { phrase: input.phrase, code: PREVIEW_CODE, since, budget: CONTEXT_BUDGET })
   const { served, candidates } = routingData(routing)
-  return { text, blocks: report, budget: CONTEXT_BUDGET, whole, served, candidates }
+  // Score et mots en commun servent l'auteur, jamais l'assistant (contexte plus court, AC7) : en données de l'aperçu seulement.
+  const words = (candidate: Candidate) => (input.phrase === undefined ? [] : wordsInCommon(input.phrase, candidate))
+  const byPath = new Map((routing.candidates ?? []).map((candidate) => [candidate.path, candidate]))
+  return {
+    text,
+    blocks: report,
+    budget: CONTEXT_BUDGET,
+    whole,
+    served,
+    candidates: candidates.map((candidate) => {
+      const found = byPath.get(candidate.path)
+      return { ...candidate, words: found ? words(found) : [] }
+    }),
+    related: routing.related.map((candidate) => ({ path: candidate.path, title: candidate.title, kind: candidate.kind, score: roundScore(candidate.score), words: words(candidate) })),
+  }
 }

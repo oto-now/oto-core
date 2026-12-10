@@ -4,8 +4,8 @@
 // et les déclarations, qui lisent le registre ; la fonction le charge à l'appel, sans cycle d'imports évalués.
 import type { ConnectorConnectArgs } from "../../schemas/connectors"
 import type { CallAccount, CallAccountOwner } from "../calls"
-import { declaredConnector } from "../catalog/connector-source"
 import type { FunctionContext, FunctionOutput } from "../catalog/define"
+import { connectorScopeFor } from "../private-connectors/served"
 import { requestedAccess } from "./accesses"
 import { connectorAccounts, type ConnectorAccount } from "./accounts"
 import { actionSentence, parseSpace, planConnection, spaceParam, type ConnectionPlan } from "./connect-link"
@@ -49,7 +49,7 @@ async function workingAccount(context: FunctionContext, plan: ConnectionPlan): P
 
 export async function runConnectorConnect(context: FunctionContext, args: ConnectorConnectArgs): Promise<FunctionOutput> {
   // Un connecteur à plusieurs accès se connecte par l'accès nommé, jamais par un accès choisi à la place de la personne.
-  const declared = declaredConnector(args.connector)
+  const declared = (await connectorScopeFor(context.db, context.identity, args.connector)).declared(args.connector)
   if (declared && !args.access) requestedAccess(declared, undefined)
   const plan = await planConnection(context, { connector: args.connector, access: args.access, ...(args.space ? { space: parseSpace(args.space) } : {}) })
   const space = spaceParam(plan.space)

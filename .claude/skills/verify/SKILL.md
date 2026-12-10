@@ -33,14 +33,16 @@ du code :
 | 3 | `pnpm lint` | ESLint |
 | 4 | `pnpm test` | Vitest (unit + integration) |
 
-`pnpm test:e2e` n'est pas dans la séquence — le lancer explicitement quand la story le demande.
+Les suites propres à Supabase (`scripts/sauts-toleres.txt`) s'y sautent sur le Postgres du poste : elles tournent
+en CI, dans le job `supabase-local`.
 
 **Ne jamais lancer les 4 commandes séparément.** `pnpm verify` est le seul chemin qui écrit le
 reçu ; sans lui, `commit-push` rejouera l'intégralité de la suite quelques instants plus tard
 sur du code identique, et le hook refusera le commit.
 
 Pour vérifier sans risquer de rejouer inutilement : `pnpm verify:cached` — il ne relance les
-checks que si le code a bougé depuis le dernier passage.
+checks que si le code a bougé depuis le dernier passage, et seulement `check:framework` et le contrôle
+de secrets si seule de la documentation de méthode a changé (reçu doc, `CLAUDE.md § Vérifier, commiter, pousser`).
 
 `check:framework`, `type-check` et `lint` tournent en même temps, la sortie de chacun affichée d'un
 bloc à sa fin ; `test` ne part que s'ils passent tous les trois (`scripts/verify.mjs`). Sur un test

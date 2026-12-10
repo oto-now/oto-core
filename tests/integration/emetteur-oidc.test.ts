@@ -163,7 +163,9 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "issuer wired to the gates (E01-
 
     expect(resolved.kind).toBe("not_member")
     expect(context.isError).toBe(true)
-    expect(context.text).toContain(`You are signed in as ${email} but you are not a member of ${org.name}`)
+    expect(context.text).toContain(`You are signed in, but not as a member of ${org.name}`)
+    // Le refus part vers l'assistant : il ne recopie pas l'adresse de la personne.
+    expect(context.text).not.toContain(email)
     expect([api.status, (await api.json()).error.code]).toEqual([403, "not_member"])
     expect(await identitiesOf(subject)).toEqual([])
   })
@@ -311,7 +313,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "issuer wired to the gates (E01-
     const [row] = await seed.admin`select id, revoked_at from platform.invitations where org_id = ${org.id} and email = ${email}`
 
     expect(response.status).toBe(201)
-    expect(body.data).toEqual({ invitation: { id: row.id, email, role: "member", teamId: null, expiresAt: expect.any(String) }, emailed: true })
+    expect(body.data).toEqual({ invitation: { id: row.id, email, role: "member", teamId: null, teamIds: [], expiresAt: expect.any(String) }, emailed: true })
     expect(row.revoked_at).toBeNull()
     expect(relay.sent).toHaveLength(1)
     const [message] = relay.sent

@@ -2,7 +2,7 @@
 
 - **Statut** : validé avec Alexis le 23/10/2026 (principe et modes) ; la forme reste à revoir avec JB ; le regroupement
   par famille est validé par Alexis le 11/11/2026, sa forme reste à revoir avec JB
-- **Dernière révision** : 2026-11-25
+- **Dernière révision** : 2026-12-10
 
 ## Résumé
 
@@ -128,7 +128,9 @@ fournisseurs, un pour les écritures.
 
 ### Le message d'activation
 
-L'activation (écran et MCP admin) rend un message calculé sur l'état réel :
+Depuis le 25/11, tout connecteur déclaré est ouvert par défaut (`connecteurs-et-comptes.md` § Catalogue et activation) :
+l'activation n'est plus qu'un déblocage, ou l'adoption explicite d'un connecteur, et un connecteur jamais touché se
+trouve et s'appelle sans elle. Elle (écran et MCP admin) rend un message calculé sur l'état réel :
 
 - toujours : « `<c>` est actif : ses fonctions s'appellent tout de suite par `call`. » ;
 - si le connecteur est exposé en `connector` ou en `function` : « Votre client Claude mettra un moment à afficher ses
@@ -139,8 +141,8 @@ L'activation (écran et MCP admin) rend un message calculé sur l'état réel :
 ### Ce qui change pour le gel des six outils, et ce qui se perd
 
 - **Ne change pas, en mode `call`** : c'est le défaut, et un hôte qui ne dit rien garde exactement les six outils. Une
-  fonction de pure lecture (classe `read`, hors `<connecteur>_act`, sans coût déclaré) s'y exécute par `read`, toute
-  autre par `call` (`outils-mcp.md` § Lire et engager).
+  fonction de pure lecture (classe `read`, hors `<connecteur>_act` : marquée `free_read` pour un connecteur, de la liste
+  fermée pour le paquet, de classe `read` pour l'hôte) s'y exécute par `read`, toute autre par `call` (`outils-mcp.md` § Lire et engager).
 - **Change, dès qu'un hôte expose** :
   - la liste d'outils n'est plus la même pour tous les hôtes, ni pour toutes les organisations d'un hôte ;
   - le test qui fige le contrat (D8) fige les six outils, et laisse passer les outils exposés ;

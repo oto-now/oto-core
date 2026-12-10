@@ -7,19 +7,12 @@ import { signUp, type SignupOptions, type SignupResult } from "../server/admin/s
 import { PlatformError } from "../server/errors"
 import { resolveIdentity } from "../server/identity"
 import { loggedArgs, writeJournal } from "../server/journal"
+import { readJson } from "./json-body"
 import { errorResponse, type VerifiedSession } from "./session"
 
 /** La route d'inscription : `POST signup`, un segment. */
 export function isSignupRoute(segments: readonly string[], method: string): boolean {
   return method === "POST" && segments.length === 1 && segments[0] === "signup"
-}
-
-async function readBody(request: Request): Promise<unknown> {
-  try {
-    return JSON.parse(await request.text())
-  } catch {
-    throw new PlatformError("invalid_arguments", "Request body must be JSON.")
-  }
 }
 
 type SignupCall = { session: VerifiedSession; request: Request; body: unknown; started: number }
@@ -56,7 +49,7 @@ export async function signupResponse(
   let body: unknown
   let result: SignupResult
   try {
-    body = await readBody(request)
+    body = await readJson(request)
     result = await signUp(session.db, { email: session.email }, body, { signup: options.signup, request })
   } catch (error) {
     if (error instanceof PlatformError) return errorResponse(error)

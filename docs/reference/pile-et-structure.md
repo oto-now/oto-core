@@ -15,13 +15,13 @@ Versions exactes et règles de montée : `.method/conventions/tech-stack.md`.
 | Zod | 3.25.x (`zod/v4` pour `toJSONSchema`) | Schémas partagés : écrans, API, outils MCP |
 | Postgres | 16, avec `pg_trgm`, `unaccent`, `ltree` (schéma `extensions`) | Seule base ; Supabase ou Postgres nu (ADR-012) |
 | `postgres` (postgres.js) | 3.4.9 exacte | Pilote du serveur, de la CLI, de l'outillage et des tests |
-| `@modelcontextprotocol/sdk`, `mcp-handler`, `jose` | 1.32.1, 1.1.0, 6.2.12 exactes | Serveur MCP sur route handler, vérification des jetons |
+| `@modelcontextprotocol/sdk`, `jose` | 1.32.1, 6.2.12 exactes | Serveur MCP sur route handler (`mcp/transport.ts`), vérification des jetons |
 | `nodemailer` | 10.0.10 exacte | Invitations envoyées par la plateforme en mode OIDC |
 | `@supabase/supabase-js`, `@supabase/ssr` | 2.x, 0.x | Hôte en mode Supabase : session web, lien magique, consentement OAuth |
 | `oauth4webapi` | 3.8.8 exacte | Hôte en mode OIDC : connexion web chez l'émetteur |
 | `@phosphor-icons/react` | 2.x | Icônes des écrans du paquet |
 | pnpm | 12.x (workspace) | Application de base + `packages/plateforme` |
-| Vitest, Testing Library, Playwright | — | Tests unitaires, d'intégration, de bout en bout |
+| Vitest, Testing Library, Playwright | — | Tests unitaires et d'intégration ; Playwright pour les captures `pnpm ui:shots` seul |
 | Renovate, npmjs.com (public) | — | Mises à jour des applications hôtes (ADR-006, ADR-010) |
 
 ## Structure
@@ -58,11 +58,12 @@ Versions exactes et règles de montée : `.method/conventions/tech-stack.md`.
 │   ├── migrations/                             # Ligne de base du schéma platform et migrations additives suivantes
 │   ├── cli/                                    # `oto-platform` : `db prepare`, `migrations sync`, `migrations check`
 │   ├── widgets/                                # Widget routeur dans la conversation (Vite single-file) ; construit dans mcp/widgets/generated.ts, non publié
+│   ├── changelog.d/                            # Lignes du CHANGELOG en attente, une par changement (AAAA-MM-JJ-<sujet>.md), versées à la version, non publiées
 │   └── CHANGELOG.md                            # Notes de version (format testé)
 ├── supabase/                                   # Projet Supabase de l'hôte : configuration, copies des migrations du paquet
 ├── renovate/preset.json                        # Preset Renovate des applications hôtes
 ├── scripts/                                    # Outillage de tout hôte (docs/exploitation/installer-un-hote.md) et contrôles du dépôt
-└── tests/                                      # unit, integration (dont la suite portable), e2e
+└── tests/                                      # unit, integration (dont la suite portable)
 ```
 
 Dépendances entre faces :

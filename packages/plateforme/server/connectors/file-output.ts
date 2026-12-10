@@ -9,12 +9,13 @@
 // log nomme le connecteur, la fonction, le statut et le refus.
 import { FILE_MAX_BYTES, FILE_TYPES, fileExtension, fileLink, filePath, type TransitFile } from "../../schemas"
 import type { FunctionOutput } from "../catalog/define"
-import { actName } from "../catalog/registry"
+import { servedName } from "../catalog/registry"
 import { PlatformError, type PlatformErrorCode } from "../errors"
 import { MEDIA_TYPE, REFUSED_MIMES } from "../files/readers/registry"
 import { requireStore } from "../files/service"
 import { isJsonObject } from "../json"
 import type { ConnectorDefinition, ConnectorFileOutput, ConnectorFunctionDefinition } from "./definition"
+import { FILE_NAME_ARGUMENT, FILE_NAME_AT_END, fileNameProblem, nameOf, type NamingAnswer } from "./file-name"
 import { executeDescribed, nonEmpty, valueAt, type DescribedCall, type Exchange, type PreparedFunction } from "./engine"
 import { MAX_ANSWER_BYTES, requestDownload, requestFile, requestJson, type ApiRequest, type FileAnswer } from "./http"
 import { DOTTED_PATH } from "./probe-declaration"
@@ -30,11 +31,8 @@ const JSON_TYPES: Readonly<Record<string, readonly string[]>> = { json: [FILE_TY
 const EXTENSION = /^[a-z0-9]{1,16}$/
 /** Un nom d'en-tête HTTP (un `token` de la RFC 9110). */
 const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/
-/** Un nom de fichier : 255 caractères au plus, comme la ligne `files`. */
-const NAME_MAX = 255
 /** Les types annoncés qui ne disent rien du fichier, admis quel que soit son type. */
 const NEUTRAL_TYPES = ["application/octet-stream", "binary/octet-stream"]
-
 /** La première clé de `value` hors de `known`. */
 const unknownKey = (value: Record<string, unknown>, known: readonly string[]): string | undefined => Object.keys(value).find((key) => !known.includes(key))
 
@@ -74,21 +72,24 @@ function nameProblem(fn: ConnectorFunctionDefinition, at: string, file: Record<s
   for (const [, argument] of template.matchAll(/\{([^{}]*)\}/g)) {
     if (!required.includes(argument)) return `${at} name.template cites ${argument}, which is not a required argument.`
   }
-  if (!Object.hasOwn(types, fileExtension(template))) return `${at} name.template must end with a declared extension (${Object.keys(types).join(", ")}).`
+  // Un gabarit fini par `{file_name}` n'a pas d'extension écrite : celle du nom recopié se juge à l'appel (`nameOf`).
+  if (!template.endsWith(FILE_NAME_AT_END) && !Object.hasOwn(types, fileExtension(template))) {
+    return `${at} name.template must end with a declared extension (${Object.keys(types).join(", ")}) or with ${FILE_NAME_AT_END}.`
+  }
   return null
 }
 
 /**
- * Les cinq refus codés de la règle 17, jugés avant les autres et dans cet ordre, le message finissant par son code :
- * `output.file` seul (`file_output_not_alone`) ; `auth` avec `url` seulement (`file_auth_not_url`) ; pour `from: json`,
- * sans `types` (`file_json_types`), nommé par son gabarit seul, fini par `.json` (`file_json_name`), 4 Mo au plus
- * (`file_json_max_bytes`).
+ * Les dix refus codés de la règle 17, jugés avant les autres et dans cet ordre, le message finissant par son code :
+ * `output.file` seul (`file_output_not_alone`) ; `auth` avec `url` seulement (`file_auth_not_url`) ; hors `from: json`,
+ * les cinq de l'argument `{file_name}` qui finit le gabarit du nom (`fileNameProblem`) ; pour `from: json`, sans `types`
+ * (`file_json_types`), nommé par son gabarit seul, fini par `.json` (`file_json_name`), 4 Mo au plus (`file_json_max_bytes`).
  */
-function codedProblem(at: string, output: Record<string, unknown>, file: Record<string, unknown>): string | null {
+function codedProblem(fn: ConnectorFunctionDefinition, at: string, output: Record<string, unknown>, file: Record<string, unknown>): string | null {
   const shaping = SHAPING_KEYS.find((key) => output[key] !== undefined)
   if (shaping !== undefined) return `${at} excludes items, strip, projection and schema: ${shaping} (file_output_not_alone).`
   if (file.auth !== undefined && file.from !== "url") return `${at} auth is for url only (file_auth_not_url).`
-  if (file.from !== "json") return null
+  if (file.from !== "json") return fileNameProblem(fn, at, file)
   if (file.types !== undefined) return `${at} from json is application/json: types is refused (file_json_types).`
   const name = file.name
   if (isJsonObject(name) && (name.header !== undefined || name.path !== undefined || (typeof name.template === "string" && !name.template.endsWith(".json")))) {
@@ -101,9 +102,9 @@ function codedProblem(at: string, output: Record<string, unknown>, file: Record<
 /**
  * Le problème de la sortie d'une fonction ; `null` : aucun. Toute clé d'`output` hors de celles que le paquet exécute est
  * refusée, jamais ignorée : un paquet qui ignorerait `file` rendrait l'adresse signée. Puis `output.file`, comme la règle
- * 17 de la fabrique : ses cinq refus codés d'abord (`codedProblem`), puis ni pagination, ni travail asynchrone ni
+ * 17 de la fabrique : ses dix refus codés d'abord (`codedProblem`), puis ni pagination, ni travail asynchrone ni
  * relève ; `path` exigé avec `url`, `base64` et `base64url`, facultatif avec `json`, refusé avec `body` ; `header` avec
- * `body` ou `url`, `name.path` hors `body` ; gabarit sur les arguments requis, à une extension déclarée ; extensions et
+ * `body` ou `url`, `name.path` hors `body` ; gabarit sur les arguments requis, fini par une extension déclarée ou par `{file_name}` ; extensions et
  * types MIME bien formés, jamais un type qu'un navigateur rend ; `maxBytes` de 1 à 50 Mo ; `expect` refusé avec `body`.
  * De plus : chaque extension est un type du paquet (`FILE_TYPES`), à son premier type MIME (une description partagée sert
  * tous les hôtes : un type ouvert par `registerReaders` n'y vaut pas).
@@ -120,7 +121,7 @@ export function fileOutputProblem(definition: ConnectorDefinition, fn: Connector
   if (!isJsonObject(file)) return `${at} must be an object.`
   const unknownOfFile = unknownKey(file, FILE_KEYS)
   if (unknownOfFile !== undefined) return `${fn.name}: output.file.${unknownOfFile} is not known to this package: refused rather than ignored.`
-  const coded = codedProblem(at, output, file)
+  const coded = codedProblem(fn, at, output, file)
   if (coded) return coded
   const collected = definition.functions.some((other) => other.async?.collect === fn.name)
   if (fn.pagination !== undefined || fn.async !== undefined || collected) return `${at} is not for a paginated function, an asynchronous one or the collect of an asynchronous job.`
@@ -161,8 +162,8 @@ function sizeText(bytes: number): string {
   return `${tenth(bytes / MB)} MB`
 }
 
-/** Les six refus nommés communs avec la lib (`connectors : connectors/_cases/file.yaml`). */
-type FileRefusal = "file_missing" | "file_download_refused" | "file_too_large" | "file_type_refused" | "file_unreadable" | "file_foreign_origin"
+/** Les sept refus nommés communs avec la lib (`connectors : connectors/_cases/file.yaml`). */
+type FileRefusal = "file_missing" | "file_download_refused" | "file_too_large" | "file_type_refused" | "file_unreadable" | "file_foreign_origin" | "file_extension_refused"
 
 /** Les refus d'une fonction qui rend un fichier, dits avec elle et le tiers ; chacun nommé au log, jamais avec l'adresse. */
 function refusalsOf(prepared: PreparedFunction, file: ConnectorFileOutput) {
@@ -172,7 +173,7 @@ function refusalsOf(prepared: PreparedFunction, file: ConnectorFileOutput) {
     console.error(`[platform] connector ${connector.name}: ${fn.name}: file not kept (${refusal}${status === undefined ? "" : `, HTTP ${status}`})`)
     return new PlatformError(code, `${fn.name}: ${message}`, { refusal })
   }
-  const served = fn.act ? (actName(fn.name) ?? fn.name) : fn.name
+  const served = servedName(fn)
   return {
     missing: (where: string) => refused("not_found", "file_missing", `${label} answered without a file (${where}). Nothing was kept.`),
     downloadRefused: (status: number) =>
@@ -183,6 +184,12 @@ function refusalsOf(prepared: PreparedFunction, file: ConnectorFileOutput) {
     unreadable: (what = `a file field that is not valid ${file.from}`) => refused("upstream_error", "file_unreadable", `${label} sent ${what}. Nothing was kept.`),
     address: () => refused("upstream_error", "file_download_refused", `${label} gave a file address that cannot be downloaded (a public https address only); nothing was downloaded.`),
     foreign: () => refused("upstream_error", "file_foreign_origin", `${label} gave a file address outside its API; nothing was downloaded.`),
+    extension: () =>
+      refused(
+        "invalid_arguments",
+        "file_extension_refused",
+        `${FILE_NAME_ARGUMENT} must end with a declared extension (${Object.keys(typesOf(file)).map((extension) => `.${extension}`).join(", ")}). Nothing was kept.`,
+      ),
   }
 }
 
@@ -214,61 +221,6 @@ function addressOf(value: string): URL | null {
 /** Une adresse qui se télécharge : `https`, sans identifiants. */
 const downloadable = (url: URL): boolean => url.protocol === "https:" && url.username === "" && url.password === ""
 
-/** Les noms d'un `Content-Disposition` (RFC 6266) : `filename*` (RFC 8187, UTF-8 ou ISO-8859-1), puis `filename`. */
-function dispositionNames(value: string): string[] {
-  const names: string[] = []
-  const extended = /(?:^|;)\s*filename\*\s*=\s*([^;]+)/i.exec(value)
-  const parts = extended ? /^([A-Za-z0-9!#$%&+^_`{}~-]+)'[^']*'(.*)$/.exec(extended[1].trim()) : null
-  if (parts) {
-    try {
-      const charset = parts[1].toLowerCase()
-      if (charset === "utf-8") names.push(decodeURIComponent(parts[2]))
-      if (charset === "iso-8859-1") names.push(parts[2].replace(/%([0-9a-f]{2})/gi, (_whole, hex: string) => String.fromCharCode(parseInt(hex, 16))))
-    } catch {
-      // Un encodage illisible ne nomme rien : le nom suivant est essayé.
-    }
-  }
-  const plain = /(?:^|;)\s*filename\s*=\s*("(?:[^"\\]|\\.)*"|[^;]*)/i.exec(value)
-  if (plain) {
-    const raw = plain[1].trim()
-    names.push(raw.startsWith('"') ? raw.slice(1, -1).replace(/\\(.)/g, "$1") : raw)
-  }
-  return names
-}
-
-/** Un nom réduit à son dernier segment, sans caractère de contrôle, 255 caractères au plus, l'extension gardée. */
-function cleanName(raw: string): string {
-  const last = raw.split(/[\\/]/).pop() ?? ""
-  // Un caractère de contrôle (C0 ou DEL) n'a rien à faire dans un nom affiché et rendu dans un en-tête.
-  const segment = [...last].filter((char) => char.charCodeAt(0) >= 32 && char.charCodeAt(0) !== 127).join("").trim()
-  if (segment.length <= NAME_MAX) return segment
-  const extension = fileExtension(segment)
-  return `${segment.slice(0, NAME_MAX - extension.length - 1)}.${extension}`
-}
-
-/** Un argument cité par le gabarit du nom : un texte tel quel, le reste écrit. */
-const argumentText = (value: unknown): string => (typeof value === "string" ? value : JSON.stringify(value))
-
-/**
- * Le nom du fichier : le premier dont l'extension est déclarée, pris de l'en-tête (`Content-Disposition` selon la RFC
- * 6266, `filename*` d'abord), du champ de la réponse JSON, puis du gabarit sur les arguments, qui en donne toujours un.
- */
-function nameOf(file: ConnectorFileOutput, args: Record<string, unknown>, headers: Headers | null, answer: unknown): string {
-  const candidates: string[] = []
-  const header = file.name.header
-  const announced = header !== undefined ? headers?.get(header) : null
-  if (typeof announced === "string") candidates.push(...(header?.toLowerCase() === "content-disposition" ? dispositionNames(announced) : [announced]))
-  const field = file.name.path !== undefined && answer !== null ? valueAt(answer, file.name.path) : undefined
-  if (typeof field === "string") candidates.push(field)
-  candidates.push(file.name.template.replace(/\{([^{}]+)\}/g, (_whole, argument: string) => argumentText(args[argument])))
-  for (const candidate of candidates) {
-    const name = cleanName(candidate)
-    if (name !== "" && Object.hasOwn(typesOf(file), fileExtension(name))) return name
-  }
-  // La déclaration exige un gabarit à une extension déclarée : sans nom ici, câblage fautif.
-  throw new PlatformError("internal", "Internal error.")
-}
-
 /** Le type annoncé, sans ses paramètres, en minuscules ; `null` s'il n'est pas dit. */
 function announcedType(type: string | null): string | null {
   const media = type?.split(";")[0].trim().toLowerCase() ?? ""
@@ -284,12 +236,19 @@ type ReadFile = { name: string; bytes: Uint8Array; answer: unknown }
 /** Les refus d'une fonction qui rend un fichier. */
 type Refusals = ReturnType<typeof refusalsOf>
 
+/** Le nom du fichier (`nameOf`), ou `file_extension_refused`, comme la lib Python, quand aucun n'a d'extension déclarée. */
+function nameOrRefusal(fail: Refusals, file: ConnectorFileOutput, args: Record<string, unknown>, answer: NamingAnswer): string {
+  const name = nameOf(file, typesOf(file), args, answer)
+  if (name === null) throw fail.extension()
+  return name
+}
+
 /**
  * Le nom d'un fichier, puis son type annoncé, l'un de ceux de l'extension retenue (ou neutre, ou absent), contrôlé avant
  * toute lecture de ses octets ; rend le nom.
  */
 function namedAndTyped(fail: Refusals, file: ConnectorFileOutput, args: Record<string, unknown>, head: { type: string | null; headers: Headers; json: unknown }): string {
-  const name = nameOf(file, args, head.headers, head.json)
+  const name = nameOrRefusal(fail, file, args, head)
   const extension = fileExtension(name)
   const announced = announcedType(head.type)
   if (announced !== null && !NEUTRAL_TYPES.includes(announced) && !typesOf(file)[extension].includes(announced)) {
@@ -328,7 +287,7 @@ async function readFile(prepared: PreparedFunction, file: ConnectorFileOutput, a
     const value = file.path === undefined ? json : valueAt(json, file.path)
     if (!nonEmpty(value)) throw fail.missing(file.path === undefined ? "its answer is empty" : `${file.path} is empty`)
     const bytes = new TextEncoder().encode(JSON.stringify(value))
-    return fileOf(fail, max, { name: nameOf(file, args, null, null), bytes, empty: "its answer is empty", answer: json })
+    return fileOf(fail, max, { name: nameOrRefusal(fail, file, args, { headers: null, json: null }), bytes, empty: "its answer is empty", answer: json })
   }
   const accept = [...new Set(Object.values(typesOf(file)).flat())].join(", ")
   let name = ""
@@ -385,7 +344,7 @@ function keptOutput(fn: ConnectorFunctionDefinition, kept: TransitFile, route: s
   const expires = new Date(kept.expiresAt)
   return {
     text: [
-      `${fn.name}: file ready: ${fileLink(kept, route)}, yours until ${untilText(expires)} UTC.`,
+      `${servedName(fn)}: file ready: ${fileLink(kept, route)}, yours until ${untilText(expires)} UTC.`,
       `Pass its id ${kept.id} as is to a function that takes a file; it is deleted once sent, or at that time.`,
     ].join("\n"),
     data: { file: { id: kept.id, name: kept.name, mime: kept.mime, size: kept.size, expires_at: expires.toISOString(), url: filePath(kept.id, route) } },

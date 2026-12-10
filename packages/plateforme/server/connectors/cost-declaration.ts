@@ -10,7 +10,7 @@ import { DOTTED_PATH } from "./probe-declaration"
 
 const COST_KEYS = ["per", "quantity", "items", "times", "weights", "unit", "settle"]
 const ASYNC_KEYS = ["collect", "jobId", "withinMs", "noDeadline"]
-const FUNCTION_KEYS = ["name", "connector", "class", "act", "scopes", "description", "schema", "examples", "refusals", "checks", "expect", "request", "pagination", "output", "timeoutMs", "async", "background", "cost", "confirm"]
+const FUNCTION_KEYS = ["name", "connector", "class", "act", "scopes", "description", "schema", "examples", "refusals", "checks", "expect", "request", "pagination", "output", "timeoutMs", "async", "background", "cost", "freeRead", "confirm"]
 /** Le délai de relève : des secondes entières dans la description (`within_s`), d'une seconde à un jour. */
 const COLLECT_MIN_MS = 1_000
 const COLLECT_MAX_MS = 86_400_000
@@ -142,5 +142,18 @@ export function asyncProblem(definition: ConnectorDefinition, fn: ConnectorFunct
 /** La première clé d'une fonction que le paquet n'exécute pas ; `null` : aucune. */
 export function functionKeysProblem(fn: ConnectorFunctionDefinition): string | null {
   const unknown = Object.keys(fn).find((key) => !FUNCTION_KEYS.includes(key))
-  return unknown === undefined ? null : `${fn.name}: unknown key ${unknown}: this package does not execute it, so the function is refused, not run otherwise.`
+  if (unknown !== undefined) return `${fn.name}: unknown key ${unknown}: this package does not execute it, so the function is refused, not run otherwise.`
+  return freeReadProblem(fn)
+}
+
+/**
+ * Une lecture libre (`freeRead`) telle que la fabrique la garantit (règle 28) : `true`, une lecture servie hors de
+ * `_act`, par `GET`, sans `cost`, `background` ni `async`. `read` l'exécute sans accord à chaque appel : une marque
+ * posée sur autre chose refuse la fonction plutôt que de la laisser courir. `null` : aucune marque, ou bonne.
+ */
+function freeReadProblem(fn: ConnectorFunctionDefinition): string | null {
+  const mark: unknown = fn.freeRead
+  if (mark === undefined) return null
+  const free = mark === true && fn.class === "read" && !fn.act && fn.request.method === "GET" && fn.cost === undefined && fn.background === undefined && fn.async === undefined
+  return free ? null : `${fn.name}: freeRead is true only on a read served outside _act, sent by GET, without cost, background or async (rule 28): the function is refused.`
 }

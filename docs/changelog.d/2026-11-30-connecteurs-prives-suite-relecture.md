@@ -1,0 +1,5 @@
+## [2026-11-30] — Connecteurs privés : note de conception scindée et registre à jour
+**Quoi :** la note `connecteurs-prives.md` perd sa partie exposition, garde de sortie et origine d'un secret, qui vit dans `connecteurs-prives-exposition.md` (liée depuis la note, inscrite à l'index) sans changement de fond ; plus aucune citation d'issue ou de PR dans la note ; la ligne d'historique du 30/11 prend la forme « décidé par JB (source : …) ». Le commentaire de `CatalogFunction.privateConnector` dit quelle option plus simple est écartée. Le registre recense `scripts/lib/org-transfer-rows.mjs`, `PRIVATE_CONNECTOR_KEY` et le nouvel emplacement d'`orgRowsSql`.
+**Pourquoi :** remarques non bloquantes de JB à la relecture de la PR « Connecteurs privés : fonctions servies à l'organisation et appel sous garde de sortie ».
+**Problèmes :** aucun.
+**Fichiers :** `docs/conception/{connecteurs-prives,connecteurs-prives-exposition,README}.md`, `.method/conventions/component-registry.md`, `server/catalog/define.ts` (commentaire), `server/private-connectors/served.ts` et `server/catalog/org-catalog.ts` (renvois), `migrations/README.md`.

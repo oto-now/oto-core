@@ -371,12 +371,14 @@ describe.skipIf(!sqlConfigured)(portable("find on the real database, Acme on O")
         "Functions:",
       ])
       expect(nodesFirst[6]).toBe("1. table.schema (read, score 1.00): Reads the header of a table: its columns, key and states.")
-      expect(nodesFirst.filter((line) => /^\d\. table\./.test(line))).toHaveLength(3)
+      // Le nom exact en tête, puis les fonctions au-dessus du seuil des fonctions (`rankFunctions`, 0,40) : aucune ici.
+      expect(nodesFirst.filter((line) => /^\d\. table\./.test(line))).toHaveLength(1)
       expect(nodesFirst.at(-1)).toBe(`Read a contract with ${prefix}_read {"path": "<function>"}, then run it with ${prefix}_call.`)
 
       const typed = await find(db, ada, { query: "table.rows", type: "function" }, CATALOG)
       expect(typed.text.startsWith("Top functions for « table.rows »:\n1. table.rows (read, score 1.00): ")).toBe(true)
-      expect(typed.data).toMatchObject({ matches: [], functions: [{ name: "table.rows", class: "read", connector: "table", score: 1 }, {}, {}] })
+      // Cinq fonctions au plus (décidé par JB, issue de test du 26/11/2026).
+      expect(typed.data).toMatchObject({ matches: [], functions: [{ name: "table.rows", class: "read", connector: "table", score: 1 }, {}, {}, {}, {}] })
       expect((await find(db, ada, { query: "sellsy estimates" }, CATALOG)).text).not.toContain("sellsy.list_estimates")
 
       for (const query of ["zzz qqq www", "les", "de la"]) {
@@ -400,7 +402,7 @@ describe.skipIf(!sqlConfigured)(portable("find on the real database, Acme on O")
       })
       const ada = ref.identityOf("ada")
       const { prefix } = ref.org
-      const session = await connectDeps({ db, org: ada.org, caller: { kind: "member", identity: ada }, userAgent: "unit-test", journal: [], activeConnectors: () => Promise.resolve(new Set<string>()), origin: "https://acme.test" })
+      const session = await connectDeps({ db, org: ada.org, caller: { kind: "member", identity: ada }, userAgent: "unit-test", journal: [], activeConnectors: () => Promise.resolve(new Set<string>()), adoptedConnectors: () => Promise.resolve(new Set<string>()), origin: "https://acme.test" })
       const { code } = await session.openContext()
 
       const missing = await session.call("find", { query: "grille" })
@@ -419,7 +421,8 @@ describe.skipIf(!sqlConfigured)(portable("find on the real database, Acme on O")
         functions: [],
         next_actions: [`${prefix}_read`],
       })
-      expect(session.journal.at(-1)?.target).toBe(query.slice(0, 200))
+      // Les mots cherchés ne sont jamais journalisés.
+      expect([session.journal.at(-1)?.target ?? null, session.journal.at(-1)?.args]).toEqual([null, { ctx: code, query: "[masked]" }])
 
       const none = await session.call("find", { ctx: code, query: "zzz qqq www" })
       expect(none.result.structuredContent).toMatchObject({ matches: [], more_nodes: 0, functions: [], next_actions: [] })

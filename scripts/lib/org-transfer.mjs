@@ -39,6 +39,8 @@ export const VERSION = 1
  *   s'exportent (fichiers joints : `ready`)
  * @property {string} [present]  seules les lignes où cette colonne n'est pas nulle s'exportent (fichiers : ceux d'un
  *   nœud ; un fichier en transit, sans nœud, n'est lisible que par son auteur et ne quitte jamais l'organisation)
+ * @property {'connector' | 'account_id'} [notPrivate]  la colonne qui nomme un connecteur, ou un compte : les lignes d'un
+ *   connecteur privé (clé `custom_<8 hex>`), ou d'un de ses comptes, ne s'exportent pas (`PRIVATE_CONNECTOR_KEY`)
  */
 
 /** @returns {TableSpec} */
@@ -78,9 +80,10 @@ export const TABLES = [
   }),
   table('accounts', {
     columns: cols('id org_id connector owner_kind owner_team_id owner_user_id label status health mode created_at updated_at settings status_reason description access'),
+    notPrivate: 'connector',
     // Le secret, ce qui en dit l'état, le jeton d'un échange ou d'un consentement et ses droits accordés ne quittent
     // jamais la base : un compte importé se reconnecte par qui le gère.
-    excluded: ['secret_ciphertext', 'secret_fields', 'secret_updated_at', 'token_ciphertext', 'token_expires_at', 'granted_scopes', 'linked_id', 'linked_at'],
+    excluded: ['secret_ciphertext', 'secret_fields', 'secret_updated_at', 'secret_origin', 'token_ciphertext', 'token_expires_at', 'granted_scopes', 'linked_id', 'linked_at'],
     refs: { org_id: 'orgs', owner_team_id: 'teams' },
     people: { owner_user_id: 'sauter' },
   }),
@@ -157,6 +160,7 @@ export const TABLES = [
     columns: cols('id org_id node_id account_id subject_team_id subject_user_id level created_by created_at subject_org'),
     refs: { org_id: 'orgs', node_id: 'nodes', account_id: 'accounts', subject_team_id: 'teams' },
     people: { subject_user_id: 'sauter', created_by: 'auteur' },
+    notPrivate: 'account_id',
   }),
   // Liens publics (E05-S10, ADR-013) : le jeton est un secret, jamais exporté ; l'import en tire un neuf
   // (défaut de la colonne) et pose le lien désactivé (`finish` du plan) : rien n'est public dans la cible.
@@ -171,14 +175,16 @@ export const TABLES = [
     newKey: null,
     columns: cols('org_id connector state activated_by closed_by created_at updated_at'),
     refs: { org_id: 'orgs' },
+    notPrivate: 'connector',
     // `closed_by` : `null`, jamais l'auteur de l'import, qui n'a pas fermé le connecteur (une fermeture sans auteur connu).
     people: { activated_by: 'auteur', closed_by: 'null' },
   }),
-  table('invitations', {
-    columns: cols('id org_id email role team_id invited_by created_at expires_at accepted_at accepted_by declined_at revoked_at'),
-    refs: { org_id: 'orgs', team_id: 'teams' },
-    people: { invited_by: 'auteur', accepted_by: 'null' },
-  }),
+  // Les équipes d'une invitation suivent la leur (une invitation laissée emporte les siennes, `CASCADING` du plan) ; la
+  // première y est déjà, posée par le déclencheur de l'invitation : l'import saute ce doublon (`org-import.mjs`). Chaque
+  // table sur une ligne : le fichier est au plafond de lignes d'ESLint.
+  // `token_hash` ne sort pas : l'invitation importée perd son jeton et reste admise par son adresse seule.
+  table('invitations', { columns: cols('id org_id email role team_id invited_by created_at expires_at accepted_at accepted_by declined_at revoked_at'), excluded: ['token_hash'], refs: { org_id: 'orgs', team_id: 'teams' }, people: { invited_by: 'auteur', accepted_by: 'null' } }),
+  table('invitation_teams', { parent: { table: 'invitations', column: 'invitation_id' }, key: ['invitation_id', 'team_id'], newKey: null, columns: cols('invitation_id team_id created_at'), refs: { invitation_id: 'invitations', team_id: 'teams' } }),
   table('platform_grants', {
     columns: cols('id org_id user_id granted_by granted_at revoked_at revoked_by reason user_email user_name'),
     refs: { org_id: 'orgs' },
@@ -189,8 +195,8 @@ export const TABLES = [
     journal: true,
     key: ['code'],
     newKey: 'ctx',
-    columns: cols('code org_id user_id rules_version contexts host user_agent created_at'),
-    refs: { org_id: 'orgs' },
+    columns: cols('code org_id user_id rules_version contexts host user_agent created_at root'),
+    refs: { org_id: 'orgs', root: 'ctx' },
     people: { user_id: 'sauter' },
   }),
   table('journal', {
@@ -201,6 +207,7 @@ export const TABLES = [
     refs: { org_id: 'orgs', team_id: 'teams', ctx: 'ctx', account_id: 'accounts' },
     nullWhenSkipped: ['account_id'],
     people: { user_id: 'null' },
+    notPrivate: 'account_id',
   }),
   table('admin_journal', {
     journal: true,
@@ -223,6 +230,7 @@ export const TABLES = [
     newKey: 'sim',
     columns: cols('id org_id account_id connector function payload status created_by created_at sent_by sent_at'),
     refs: { org_id: 'orgs', account_id: 'accounts' },
+    notPrivate: 'connector',
     people: { created_by: 'auteur', sent_by: 'null' },
   }),
 ]
@@ -260,34 +268,19 @@ NEVER_EXPORTED.push('hosted_link_requests')
 // par leur auteur ; un fichier en transit reste hors de l'export, sa trace aussi.
 // Les travaux en tâche de fond (`20261022230000`), chiffrés sous la clé de la source : un travail se relance. L'état de l'email groupé des commentaires (`20261112090000`) : l'hôte cible a son relais et sa tâche horaire, l'organisation importée y repart sans envoi passé.
 // L'API de l'hôte (`host_apis`, fonctions d'un hôte) : un réglage de l'équipe plateforme, refait sur l'hôte cible par l'administration.
-NEVER_EXPORTED.push('account_share_events', 'erased_files', 'jobs', 'comment_mails', 'comment_mail_items', 'host_apis')
+// Les connecteurs privés (`private_connectors`, leurs versions) : écrits par l'équipe plateforme seule, comme l'API de
+// l'hôte ; refaits sur l'hôte cible par l'administration, où leur définition se relit et se réenregistre. Leurs comptes
+// et leurs activations restent aussi hors de l'export (`notPrivate`).
+NEVER_EXPORTED.push('account_share_events', 'erased_files', 'jobs', 'comment_mails', 'comment_mail_items', 'host_apis', 'private_connectors', 'private_connector_versions')
 
 /** @param {string} name */
 function tableSpec(name) {
   return TABLES.find((spec) => spec.name === name) ?? null
 }
 
-/**
- * Les lignes d'une organisation dans une table de la carte, en SQL, sur la connexion d'administration
- * (E01-S10, AC-f4) : par `org_id` (`id` pour `orgs`) ; pour une table rattachée à son parent, par les
- * lignes parentes de l'organisation, lues dans la même requête. La colonne qui rattache une table à son
- * organisation ne se lit qu'ici (E01-S08, M15b-1). L'export le lit (`scripts/org-export.mjs`), avec le
- * test qui compte les lignes de la carte (`tests/integration/org-transfer.test.ts`) ; sa forme PostgREST,
- * `orgRows`, est partie avec la face PostgREST du test d'isolation (E01-S10 f2, M47). Chaque identifiant
- * vient de la carte, jamais du fichier ni d'un argument.
- * @param {import('postgres').Sql} sql  connexion d'administration
- * @param {TableSpec} spec
- * @param {string} orgId
- * @returns {import('postgres').PendingQuery<any>}  un fragment de `where`
- */
-export function orgRowsSql(sql, spec, orgId) {
-  // E10-S02 (AC-e4) : le filtre propre à une table (`only`), lu par l'export et par le compte d'AC1.
-  const kept = sql`${spec.only ? sql` and ${sql(spec.only.column)} = ${spec.only.value}` : sql``}${spec.present ? sql` and ${sql(spec.present)} is not null` : sql``}`
-  if (!spec.parent) return sql`${sql(spec.name === 'orgs' ? 'id' : 'org_id')} = ${orgId}${kept}`
-  const parent = tableSpec(spec.parent.table)
-  if (!parent) throw new Error(`Table parente absente de la carte : ${spec.parent.table}.`)
-  return sql`${sql(spec.parent.column)} in (select "id" from ${sql(`platform.${parent.name}`)} where ${orgRowsSql(sql, parent, orgId)})${kept}`
-}
+// Les lignes d'une organisation dans une table de la carte (`orgRowsSql`), et le filtre des connecteurs privés
+// (`notPrivate`), dans `org-transfer-rows.mjs` : ce fichier est au plafond de lignes d'ESLint.
+export { orgRowsSql, PRIVATE_CONNECTOR_KEY } from './org-transfer-rows.mjs'
 
 /** Base 32 de Crockford, recopiée de `server/ctx.ts` (E03-S01) : un script n'importe pas le paquet. */
 export const CTX_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'

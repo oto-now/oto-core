@@ -87,7 +87,7 @@ exports[`input schemas (AC8) > should keep the JSON Schemas frozen (ADR-002: add
           "type": "boolean",
         },
         "file": {
-          "description": "Id of a file (html, md, txt, csv, json, or a format the host reads), from its link /f/<id>, to read its text alone: attached to the page of path, or, without path, any file you can open, your transit files included; a long file comes as an outline of its parts, read one with section (default: the whole page).",
+          "description": "Id of a file (html, md, txt, csv, json, or a format the host reads), from its link /f/<id>, to read its text alone: attached to the page of path, or, without path, any file you can open, your transit files included; a long file comes as an outline of its parts, read one with section (default: the whole page). A png, jpeg, gif or webp image or a pdf comes as such, up to 3 MB; beyond, a download link.",
           "maxLength": 100,
           "minLength": 1,
           "type": "string",
@@ -107,6 +107,10 @@ exports[`input schemas (AC8) > should keep the JSON Schemas frozen (ADR-002: add
           "maxLength": 200,
           "minLength": 1,
           "type": "string",
+        },
+        "raw": {
+          "description": "With file only, without section or cursor: true returns the original, the source of html, md, txt, csv, json or svg, or else a download link valid 5 minutes, e.g. an xlsx to open with code (default false).",
+          "type": "boolean",
         },
         "refs": {
           "description": "true: each block comes with its reference, e.g. <!-- ref: 3f9a2c1b -->, for the block operations of write (default false).",
@@ -157,8 +161,16 @@ exports[`input schemas (AC8) > should keep the JSON Schemas frozen (ADR-002: add
           "type": "object",
         },
         "confirm": {
-          "description": "true only after the user explicitly approved the summary of a sensitive function, or the content it sends (default false).",
-          "type": "boolean",
+          "anyOf": [
+            {
+              "type": "boolean",
+            },
+            {
+              "maxLength": 200,
+              "type": "string",
+            },
+          ],
+          "description": "The confirm_token of the summary of a sensitive function (true if the summary says so), only after the user explicitly approved it (default: none).",
         },
         "ctx": {
           "description": "ctx code returned by acme_context, e.g. 7K3Q-M2XA. Required: call acme_context first.",

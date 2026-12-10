@@ -60,7 +60,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
   const adminDb = (): PlatformDb => ({ tx: <T,>(fn: (sql: postgres.TransactionSql) => Promise<T>) => seed.admin.begin(fn) as Promise<T> })
   const setRulesVersion = (version: number) => seed.admin`update platform.orgs set rules_version = ${version} where id = ${ref.org.id}`
   const ctxRow = async (code: string) =>
-    (await seed.admin`select code, org_id, user_id, rules_version, contexts, host, user_agent from platform.ctx where code = ${code}`)[0]
+    (await seed.admin`select code, org_id, user_id, rules_version, contexts, host, user_agent, root from platform.ctx where code = ${code}`)[0]
 
   /** Blocs d'un instantané de `node_versions`, tels que `publish_node` les écrit. */
   const snapshot = (text: string, extra: Record<string, postgres.JSONValue> = {}) => [
@@ -96,6 +96,8 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
         contexts: { contexte: await revisionOf("contexte"), "private/lea/contexte": await revisionOf("private/lea/contexte"), "ventes/contexte": await revisionOf("ventes/contexte") },
         host: "claude-ai@0.1.0",
         user_agent: "ua",
+        // Le premier code d'une conversation l'ouvre : aucun code d'origine.
+        root: null,
       })
       // Sans `handle`, aucun Privé gardé ; une équipe sans Contexte, à 0 ; le Contexte d'une équipe d'ailleurs (Support), jamais.
       const achats = { id: ref.id(TEAMS.ventes.id), slug: "achats", name: "Achats", role: "member" as const }
@@ -245,7 +247,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
   describe("the kept Contextes through MCP (E11-S03, AC-a2, AC-a5, AC-a6)", () => {
     async function session() {
       const lea = ref.identityOf("lea")
-      return connectDeps({ db: await dbOf("lea"), org: lea.org, caller: { kind: "member", identity: lea }, userAgent: "vitest", journal: [], activeConnectors: () => Promise.resolve(new Set<string>()), origin: `https://${ref.org.host}` })
+      return connectDeps({ db: await dbOf("lea"), org: lea.org, caller: { kind: "member", identity: lea }, userAgent: "vitest", journal: [], activeConnectors: () => Promise.resolve(new Set<string>()), adoptedConnectors: () => Promise.resolve(new Set<string>()), origin: `https://${ref.org.host}` })
     }
 
     it("should serve read once a served Contexte is published changed, under a new ctx said first with the change, record feedback on the old code, and say nothing after another person's Privé is published", async () => {
@@ -296,7 +298,10 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
       })
       const { code: fresh } = await requireCtx(db, ref.identityOf("lea"), code)
       expect([await meanwhile, (await ctxRow(fresh)).contexts]).toEqual([seen + 1, expect.objectContaining({ "ventes/contexte": seen })])
-      await expect(requireCtx(dbOf("lea"), ref.identityOf("lea"), fresh)).resolves.toMatchObject({ changed: { paths: ["ventes/contexte"] } })
+      const again = await requireCtx(dbOf("lea"), ref.identityOf("lea"), fresh)
+      expect(again).toMatchObject({ changed: { paths: ["ventes/contexte"] } })
+      // Un code renouvelé reste dans la conversation du premier, renouvelé deux fois compris (`ctx.root`).
+      expect([(await ctxRow(fresh)).root, (await ctxRow(again.code)).root]).toEqual([code, code])
     })
 
     // E11-S19 (AC-b3) : l'émission du nouveau code en panne, le refus d'E11-S03, sans code.
@@ -340,6 +345,8 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
       expect(light.text).toContain(marker)
       expect(light.text).not.toContain("## Context: everyone")
       expect((await mcp.call("read", { ctx: fresh, path: "ventes/devis" })).isError).toBe(false)
+      // Le nouveau code reste dans la conversation de celui qu'il remplace.
+      expect((await ctxRow(fresh ?? "")).root).toBe(code)
     })
 
     it("should serve the whole context for a since_ctx unknown, of another person, malformed or issued before 1.1.0", async () => {

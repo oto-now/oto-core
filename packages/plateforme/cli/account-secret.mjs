@@ -13,7 +13,7 @@
 import postgres from 'postgres'
 import { mask, urlPassword } from './masking.mjs'
 import { sslOption } from './ssl-option.mjs'
-import { mergeCredential, openCredential, parseVaultKey, sealCredential, VAULT_KEY_VARIABLE, VaultError } from './vault.mjs'
+import { mergeCredential, openCredential, PREVIOUS_VAULT_KEY_VARIABLE, readVaultKeys, sealCredential, VAULT_KEY_VARIABLE, VaultError } from './vault.mjs'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const NAME = /^[a-z][a-z0-9_]{0,39}$/
@@ -82,9 +82,10 @@ export async function setAccountSecretCommand({ dbUrl, account, settings: pairs 
     printError(`accounts secret : --account attend l'identifiant (uuid) du compte`)
     return 1
   }
-  let key
+  // La clé courante chiffre ; la précédente, posée le temps d'une rotation, ouvre encore le secret en place.
+  let keys
   try {
-    key = parseVaultKey(env[VAULT_KEY_VARIABLE])
+    keys = readVaultKeys(env)
   } catch (error) {
     if (!(error instanceof VaultError)) throw error
     printError(`accounts secret : ${error.message}`)
@@ -99,7 +100,7 @@ export async function setAccountSecretCommand({ dbUrl, account, settings: pairs 
     return 1
   }
   const values = Object.values(fields).filter((value) => typeof value === 'string')
-  const secrets = [...values, text.trim(), urlPassword(dbUrl), env[VAULT_KEY_VARIABLE]?.trim()]
+  const secrets = [...values, text.trim(), urlPassword(dbUrl), env[VAULT_KEY_VARIABLE]?.trim(), env[PREVIOUS_VAULT_KEY_VARIABLE]?.trim()]
   if (Object.keys(fields).length + Object.keys(settings).length === 0) {
     printError("accounts secret : rien à poser : un objet JSON de champs sur l'entrée standard, ou --setting nom=valeur")
     return 1
@@ -117,11 +118,11 @@ export async function setAccountSecretCommand({ dbUrl, account, settings: pairs 
       printError(`accounts secret : le compte « ${row.label} » (${row.connector}) est simulé, il n'a pas de secret`)
       return 1
     }
-    const opened = row.secret_ciphertext ? openCredential(key, account, row.secret_ciphertext) : { fields: {} }
+    const opened = row.secret_ciphertext ? openCredential(keys, account, row.secret_ciphertext) : { fields: {} }
     // Un secret d'un seul champ sans nom (v1) : gardé si la saisie ne touche que les réglages, remplacé sinon.
     const keepsV1 = 'single' in opened && Object.keys(fields).length === 0
     const merged = 'fields' in opened ? mergeCredential(opened.fields, fields) : mergeCredential({}, fields)
-    const ciphertext = keepsV1 ? row.secret_ciphertext : Object.keys(merged).length > 0 ? sealCredential(key, account, merged) : null
+    const ciphertext = keepsV1 ? row.secret_ciphertext : Object.keys(merged).length > 0 ? sealCredential(keys[0], account, merged) : null
     const names = keepsV1 ? [] : Object.keys(merged).sort()
     const updated = await sql`
       update platform.accounts

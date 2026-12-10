@@ -131,7 +131,7 @@ Mobile d'abord : un écran se conçoit à 375 px puis s'élargit.
   largeur fixe porte dans le **même** composant son comportement sous `md` : empilement,
   scroll horizontal, `Sheet`, masquage. « Tailwind gère » n'est pas une déclaration.
 - **Trois largeurs de référence** : 375 (mobile), 768 (tablette, apparition du sidebar),
-  1280 (desktop). Aucun débordement horizontal à 375 : le smoke e2e le vérifie sur `/`.
+  1280 (desktop). Aucun débordement horizontal à 375 : les captures `pnpm ui:shots` le montrent.
 - **Hauteur de viewport** : `min-h-dvh`, `h-dvh`, jamais `h-screen` *(mécanisé)* : la barre
   d'adresse iOS fait sauter `100vh`.
 - **Tables sous `md`** : décision écrite dans la lecture de design, parmi deux : scroll
@@ -232,6 +232,9 @@ qui charge des données, plus deux souvent oubliés :
 - **Moins de texte** : pas d'explication de l'évidence (étapes « comment ça marche », titre
   au-dessus d'un champ déjà labellisé, phrase qui répète le bouton) ; au plus une phrase courte
   près du bouton qu'elle éclaire.
+  Seule exception : l'état vide de première utilisation d'un écran peut montrer trois étapes
+  au plus et une phrase de définition, parce qu'il n'y a encore rien d'évident à lire ; un écran
+  rempli n'en montre jamais.
 - **Accords calculés** : « 1 outil », « 3 outils », « aucun outil » ; jamais « outil(s) ».
 - **Données d'exemple réalistes** (seeds, fixtures, stories, captures) : noms français
   plausibles, montants non ronds, dates variées. « Jean Dupont », « Acme », « 99,99 % » et
@@ -306,14 +309,21 @@ Une UI se juge en la regardant, pas en lisant ses classes.
   pas versionné. Le script réutilise un serveur qui répond, sinon démarre `pnpm dev` et
   l'arrête. Sous Git Bash, `MSYS_NO_PATHCONV=1` devant la commande : sans lui, `/` est
   réécrit en chemin Windows. Le badge de dev de Next reste visible sur les captures ; c'est
-  voulu, il montre aussi l'overlay d'erreur quand l'écran casse.
+  voulu, il montre aussi l'overlay d'erreur quand l'écran casse. Un écran protégé se capture
+  connecté : avec `E2E_USER_EMAIL` et `E2E_USER_PASSWORD` (un compte de test, jamais la
+  production ; `UI_SHOTS_BASE_URL` peut viser l'adresse d'une organisation), le script se
+  connecte une fois puis capture sous cette session. Une route renvoyée sur `/login` fait sortir
+  le script en échec, sans capture : la page de connexion n'est jamais prise pour l'écran.
 - **La review lit les captures** et cite leurs chemins dans son rapport
   (`code-review.md § Preuve visuelle`). Capture absente sur un diff UI = review incomplète.
+- **Ce que `pnpm dev` laisse derrière lui** : Next 16 réécrit `next-env.d.ts` (chemins `.next/dev/`) et crée
+  `AGENTS.md` à chaque démarrage. Avant `pnpm verify`, `git status` ne les montre pas : `next-env.d.ts`
+  repris de `main`, `AGENTS.md` supprimé ; sinon le commit les emporte avec le diff.
 - **Ce que la capture doit montrer** : aucun débordement à 375, sidebar à partir de 768,
   les deux thèmes lisibles, titres sur deux lignes maximum, bouton principal visible sans
   scroll sur un formulaire court.
-- **Avant mise en production** : `pnpm test:e2e` (projets `chromium`, `mobile`, `dark` ; smoke
-  de débordement, axe dont le contraste des paires réelles).
+- **Avant mise en production** : axe DevTools en clair et en sombre sur les pages touchées, contraste
+  des paires réelles compris (`deployment-patterns.md § Pre-deploy checklist`).
 - **Mesurer sur le bon serveur** : avant une mesure ou une capture sur `next start`, vérifier que
   le PID qui écoute sur le port est celui qu'on vient de lancer (un serveur orphelin sert
   l'ancien build et fausse la mesure), et l'arrêter ensuite par PID, jamais « par port ». Vu le
@@ -332,5 +342,5 @@ Une UI se juge en la regardant, pas en lisant ses classes.
 |-------|---------|
 | Tokens seuls, pas de `dark:` couleur, pas d'arbitraire, `dvh`, pas de lucide, pas de tiret | `pnpm check:framework` |
 | Collapse mobile déclaré, 3 largeurs, 2 thèmes | captures `.ui-shots/` citées en review |
-| Débordement à 375, violations axe, contraste des paires réelles | `pnpm test:e2e` |
+| Débordement à 375, violations axe, contraste des paires réelles | captures `.ui-shots/` en review ; axe DevTools avant mise en production |
 | Lecture de design, réutilisation, états, libellés, signatures IA, objet et gestes | citation de ce fichier en review |

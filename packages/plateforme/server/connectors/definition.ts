@@ -432,6 +432,11 @@ export type ConnectorFunctionDefinition = {
   /** Ce que coûte un appel ; contrôlé à la déclaration, lu par `costOf` et `settledQuantity`, ni réservé ni réglé par le moteur. */
   readonly cost?: ConnectorFunctionCost
   /**
+   * Lecture libre (`free_read` de la description, règle 28 de la fabrique) : gratuite chez le tiers et sans effet, ni chez
+   * lui ni chez nous. `read` l'exécute (`runsByRead`) ; absente, la fonction ne court que par `call`.
+   */
+  readonly freeRead?: true
+  /**
    * La confirmation d'une fonction sensible : le gabarit du récapitulatif, avec des `{argument}` ; ou `by: "host"`, les
    * deux temps de l'API elle-même (profil hôte de la lib, règle 26 de la fabrique), réservés aux fonctions de l'API d'un
    * hôte (`host-api/`) et refusés par `registerConnectors`.
@@ -478,6 +483,12 @@ type ConnectorShared = {
    * d'où l'écran tire son logo ; rendu tel quel à l'écran Connecteurs (`OrgConnector.logoDomain`).
    */
   readonly logoDomain?: string
+  /**
+   * Le logo de l'outil, tel que la bibliothèque `connectors` le stocke : le contenu base64 (sans préfixe `data:`) d'une
+   * image PNG carrée, 16 Ko au plus une fois décodée. Servi en premier par `GET connectors/<nom>/logo`, sans lecture
+   * réseau ; à défaut, le favicon de `logoDomain`.
+   */
+  readonly logo?: string
   /**
    * Racine `https://` des chemins, sans `/` final ; gabarit possible sur les réglages (`https://{domain}.example.net`) et
    * sur l'identité du compte, après l'hôte (`https://api.example.com/v2/{account_id}`).

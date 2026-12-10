@@ -2,7 +2,7 @@
  * oto-platform — la ligne de commande du paquet, pour l'application hôte qui l'installe : copie
  * et contrôle des migrations du schéma `platform` (ADR-006), préparation d'une base (ADR-012 § 1),
  * bundle du widget avec les vues de l'ERP (story widgets-dans-la-conversation), secret et réglages d'un
- * compte réel de connecteur (connecteurs-et-comptes), purge du journal et des retours au-delà de la rétention de l'hôte
+ * compte réel de connecteur et rechiffrement du coffre après une rotation (connecteurs-et-comptes), purge du journal et des retours au-delà de la rétention de l'hôte
  * (pseudonymisation), email groupé des commentaires (parcours 5.4), suppression d'une organisation
  * (administration-et-cellule).
  *
@@ -16,115 +16,10 @@ import { parseArgs } from 'node:util'
 import { adminDbUrl } from './admin-url.mjs'
 import { checkMigrations } from './migrations-check.mjs'
 import { sqlFiles, syncMigrations } from './migrations-sync.mjs'
+import { USAGE } from './usage.mjs'
 
 // Les migrations embarquées, voisines de cli/ dans le paquet installé.
 const PACKAGE_MIGRATIONS = fileURLToPath(new URL('../migrations/', import.meta.url))
-
-const USAGE = `Usage : oto-platform migrations <sync|check> [options]
-        oto-platform db prepare [--db-url <url>]
-        oto-platform widgets build --views <dossier> --out <fichier>
-        oto-platform accounts secret [--db-url <url>] --account <id> [--setting nom=valeur …] < champs.json
-        oto-platform journal purge [--db-url <url>] [--journal-days <jours>] [--feedback-days <jours>]
-        oto-platform comments notify [--db-url <url>]
-        oto-platform org delete [--db-url <url>] --org <slug> [--yes --by <email>] [--without-storage]
-
-  Adresse de la base (db prepare, accounts secret, journal purge, comments notify, org delete)
-    Celle d'un rôle d'administration, lue dans PLATFORM_ADMIN_DATABASE_URL, mot de passe compris ; ou
-    --db-url <url> SANS mot de passe, celui-ci dans PGPASSWORD (un argument se lit dans ps et l'historique
-    du shell). --db-url à mot de passe (admin:…@, vide compris, ou ?password=) : refusé. Les deux, ou
-    aucune : refusé. TLS exigé, sauf sslmode écrit dans l'URL (?sslmode=disable pour un Postgres local
-    sans TLS).
-
-  migrations sync [--from <dossier>] [--to <dossier>]
-    Copie les migrations du paquet dans celles de l'application hôte. Une copie qui diffère
-    n'est jamais écrasée : rien n'est écrit et le code de sortie vaut 1.
-    --from  migrations à copier (défaut : celles du paquet)
-    --to    migrations de l'hôte (défaut : supabase/migrations du répertoire courant)
-
-  migrations check [--file <fichier.sql> …] [--tags <v1.6.0,v1.6.1,…>] [--json]
-    Contrôle que le SQL ne touche que le schéma platform et ne fait qu'ajouter, que toute
-    fonction créée dans platform retire l'exécution à public dans le même fichier
-    (revoke execute … from public ; fonctions de déclencheur exceptées), et qu'il reste portable :
-    aucune clé vers auth.users, aucune lecture de auth.users (fonction, vue, requête, bloc) hors
-    des trois fonctions propres à Supabase, aucune extension hors de pg_trgm, unaccent et ltree ;
-    et qu'une fonction redéfinie ne donne l'exécution à aucun rôle de plus qu'avant le fichier.
-    Un retrait (drop, rename, set not null, changement de type) n'est admis que déclaré dans
-    l'en-tête du fichier, une ligne par groupe :
-      -- retrait: platform.<table>.<colonne>, platform.<nom> ; plus lu depuis vX.Y.Z
-    où vX.Y.Z est une étiquette d'oto-core (refus retrait-malformed, retrait-untagged,
-    retrait-untagged-unverifiable, retrait-uncovered, retrait-unused).
-    --file  un fichier à contrôler ; répétable (défaut : les migrations du paquet)
-    --tags  les étiquettes d'oto-core, séparées par des virgules (défaut : git tag --list 'v*'
-            du dépôt qui contient chaque fichier ; lues seulement pour un fichier qui déclare
-            un retrait)
-    --json  un seul objet JSON sur la sortie standard : { ok, files: [{ file, retraits,
-            errors }], requires }, requires étant la plus haute version déclarée (ou null)
-
-  db prepare [--db-url <url>]
-    Prépare une base avant les migrations, une fois ; un second passage ne change rien. Sur un
-    Postgres sans Supabase : rôles anon et authenticated, schéma auth (uid, jwt, role), schéma
-    extensions avec pg_trgm, unaccent et ltree. Partout : le rôle platform_app (connexion du
-    serveur, membre d'anon et d'authenticated), son mot de passe lu dans PLATFORM_APP_PASSWORD.
-    --db-url  adresse de la base sans mot de passe (Adresse de la base, ci-dessus)
-
-  widgets build --views <dossier> --out <fichier>
-    Construit le bundle du widget de la conversation : les vues du paquet et les vues de l'ERP,
-    un fichier .tsx par vue (devis.tsx : la vue devis de defineErpFunction). Écrit un module qui
-    exporte WIDGET_BUNDLE, à passer à registerWidgetViews avant registerFunctions. Demande, en
-    devDependencies de l'hôte : vite, @vitejs/plugin-react, vite-plugin-singlefile,
-    @tailwindcss/postcss, tailwindcss et @modelcontextprotocol/ext-apps.
-    --views  dossier des vues de l'ERP
-    --out    module TypeScript à écrire (ex. src/lib/widgets.generated.ts)
-
-  accounts secret [--db-url <url>] --account <id> [--setting nom=valeur …]
-    Pose le secret et les réglages d'un compte réel de connecteur. Les champs du secret se lisent
-    sur l'entrée standard, en objet JSON ({"api_key": "…"}), jamais en argument ; une saisie
-    fusionne avec ce qui est posé (champ absent gardé, null ou vide effacé). Chiffré par la clé
-    PLATFORM_VAULT_KEY de l'environnement (32 octets en base64, la même que celle du serveur de
-    l'application), puis écrit dans la base ; rien du secret ni de la clé n'est affiché. Refusé
-    pour un compte inconnu ou simulé. Noms et valeurs contrôlés contre la déclaration à l'appel.
-    --db-url   adresse de la base sans mot de passe (Adresse de la base, ci-dessus)
-    --account  identifiant (uuid) du compte
-    --setting  un réglage non secret, nom=valeur (nom= l'efface) ; répétable
-
-  journal purge [--db-url <url>] [--journal-days <jours>] [--feedback-days <jours>]
-    Retire, pour toutes les organisations, les lignes du journal des appels et du journal de l'équipe
-    plateforme plus anciennes que --journal-days, et les retours (feedback) plus anciens que
-    --feedback-days ; une table sans durée reste telle quelle. À lancer par la tâche planifiée de
-    l'hôte. Rend le nombre de lignes retirées.
-    --db-url         adresse de la base sans mot de passe (Adresse de la base, ci-dessus)
-    --journal-days   rétention du journal, en jours (1 à 36 500)
-    --feedback-days  rétention des retours, en jours (1 à 36 500)
-
-  comments notify [--db-url <url>]
-    Envoie l'email groupé des commentaires, pour toutes les organisations : à chaque personne qu'un
-    commentaire concerne et qui lit encore la page, un seul email par heure au plus, qui réunit ce qui est
-    arrivé depuis son précédent email. À lancer chaque heure par la tâche planifiée de l'hôte ; relancée,
-    elle n'envoie rien en double. Le relais se lit dans PLATFORM_SMTP_URL et PLATFORM_MAIL_FROM : sans
-    eux, elle le dit, n'envoie rien et sort à 0. Rend le nombre d'emails, de commentaires et d'échecs ; un
-    envoi en échec (code 1) laisse ses commentaires au passage suivant.
-    --db-url  adresse de la base sans mot de passe (Adresse de la base, ci-dessus)
-
-  org delete [--db-url <url>] --org <slug> [--yes --by <email>] [--without-storage]
-    Supprime une organisation : toutes ses lignes de platform, et ses objets du stockage (sous <org_id>/).
-    Sans --yes, compte ce qui serait supprimé, table par table, et n'écrit rien. Avec --yes : le stockage
-    d'abord, puis la base en une transaction ; les lignes de l'organisation dans le journal de l'équipe
-    plateforme restent, arguments, cible, erreur et code de session vidés, et une ligne « organisation
-    supprimée » s'y ajoute au nom de --by. Relancée après un échec, elle reprend ; après une suppression
-    complète, elle dit « déjà supprimée » et repasse sur le stockage. Le stockage se lit dans
-    PLATFORM_STORAGE_ENDPOINT, _BUCKET, _REGION, _ACCESS_KEY_ID et _SECRET_ACCESS_KEY.
-    --db-url           adresse de la base sans mot de passe (Adresse de la base, ci-dessus)
-    --org              slug de l'organisation
-    --yes              supprime (sans lui, rien n'est écrit)
-    --by               email d'un membre de l'équipe plateforme (platform_staff), au nom de qui supprimer ;
-                       exigé avec --yes
-    --without-storage  hôte sans stockage ; refusé si les variables sont posées ou si l'organisation
-                       porte un fichier joint
-
-  -h, --help  cette aide
-
-Codes de sortie : 0 succès, 1 copie, migration, préparation, build, secret, purge, envoi ou suppression refusé, 2 usage incorrect
-(adresse de la base refusée comprise).`
 
 const OPTIONS = {
   from: { type: 'string' },
@@ -143,17 +38,21 @@ const OPTIONS = {
   by: { type: 'string' },
   yes: { type: 'boolean' },
   'without-storage': { type: 'boolean' },
+  namespace: { type: 'string' },
+  version: { type: 'string', multiple: true },
+  place: { type: 'string' },
   help: { type: 'boolean', short: 'h' },
 }
 // Options de chaque sous-commande : celle d'une autre y est une option inconnue.
 const COMMANDS = {
-  migrations: { sync: ['from', 'to'], check: ['file', 'tags', 'json'] },
+  migrations: { sync: ['from', 'to'], check: ['file', 'tags', 'json'], apply: ['db-url'] },
   db: { prepare: ['db-url'] },
   widgets: { build: ['views', 'out'] },
-  accounts: { secret: ['db-url', 'account', 'setting'] },
+  accounts: { secret: ['db-url', 'account', 'setting'], reseal: ['db-url', 'yes'] },
   journal: { purge: ['db-url', 'journal-days', 'feedback-days'] },
   comments: { notify: ['db-url'] },
   org: { delete: ['db-url', 'org', 'by', 'yes', 'without-storage'] },
+  'private-connector': { 'purge-version': ['db-url', 'org', 'namespace', 'version', 'place', 'by', 'yes'] },
 }
 
 /** Usage incorrect : le problème nommé sur stderr, puis l'usage, code 2. */
@@ -196,9 +95,13 @@ function parse(argv, env) {
     if (value === '' || (Array.isArray(value) && value.includes(''))) throw new UsageError(`l'option « --${name} » attend une valeur`)
   }
   if (values.tags !== undefined && !values.tags.split(',').every((tag) => tag.trim())) throw new UsageError(`l'option « --tags » attend des étiquettes séparées par des virgules`)
-  if (command === 'accounts' && !values.account) throw new UsageError('« accounts secret » attend --account <id>')
+  if (command === 'accounts' && subcommand === 'secret' && !values.account) throw new UsageError('« accounts secret » attend --account <id>')
   if (command === 'org' && !values.org) throw new UsageError('« org delete » attend --org <slug>')
   if (command === 'org' && values.yes && !values.by) throw new UsageError('« org delete --yes » attend --by <email>')
+  if (command === 'private-connector' && (!values.org || !values.namespace || !values.version)) {
+    throw new UsageError('« private-connector purge-version » attend --org <slug>, --namespace <custom_…> et --version <n>')
+  }
+  if (command === 'private-connector' && values.yes && !values.by) throw new UsageError('« private-connector purge-version --yes » attend --by <email>')
   if (command === 'widgets' && (!values.views || !values.out)) throw new UsageError('« widgets build » attend --views <dossier> et --out <fichier>')
   // Une commande à connexion d'administration : celle qui admet --db-url (`admin-url.mjs`).
   if (!subcommands[subcommand].includes('db-url')) return { command, subcommand, ...values }
@@ -229,6 +132,16 @@ export async function run(argv) {
       print: (line) => console.log(line),
       printError: (line) => console.error(line),
     })
+  }
+  if (options.command === 'migrations' && options.subcommand === 'apply') {
+    // Chargé à la demande, comme `db prepare` : le pilote Postgres ne sert qu'ici.
+    const { applyMigrations } = await import('./migrations-apply.mjs')
+    return applyMigrations({ dbUrl: options.dbUrl, from: PACKAGE_MIGRATIONS, print: (line) => console.log(line), printError: (line) => console.error(line) })
+  }
+  if (options.command === 'accounts' && options.subcommand === 'reseal') {
+    // Chargé à la demande, comme `db prepare` : le pilote Postgres ne sert qu'ici. Une ligne : le fichier est au plafond.
+    const { resealCommand } = await import('./account-reseal.mjs')
+    return resealCommand({ dbUrl: options.dbUrl, yes: options.yes === true, env: process.env, print: (line) => console.log(line), printError: (line) => console.error(line) })
   }
   if (options.command === 'accounts') {
     // Chargé à la demande, comme `db prepare` : le pilote Postgres ne sert qu'ici.
@@ -274,6 +187,21 @@ export async function run(argv) {
       yes: options.yes === true,
       withoutStorage: options['without-storage'] === true,
       env: process.env,
+      print: (line) => console.log(line),
+      printError: (line) => console.error(line),
+    })
+  }
+  if (options.command === 'private-connector') {
+    // Chargé à la demande, comme `db prepare` : le pilote Postgres ne sert qu'ici.
+    const { privateConnectorPurgeCommand } = await import('./private-connector-purge.mjs')
+    return privateConnectorPurgeCommand({
+      dbUrl: options.dbUrl,
+      org: options.org,
+      namespace: options.namespace,
+      version: options.version,
+      place: options.place,
+      by: options.by,
+      yes: options.yes === true,
       print: (line) => console.log(line),
       printError: (line) => console.error(line),
     })

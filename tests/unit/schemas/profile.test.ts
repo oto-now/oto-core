@@ -6,7 +6,7 @@ import { profilePatchSchema } from "../../../packages/plateforme/schemas"
 // « Profil » et par `PATCH /api/platform/profile`.
 
 describe("profilePatchSchema (AC13, AC-5)", () => {
-  it("should accept names of 80 characters at most, the language fr or en and one of the eight themes, an empty string removing the key", () => {
+  it("should accept names of 80 characters at most, the language fr or en and one of the nine themes, an empty string removing the key", () => {
     expect(profilePatchSchema.parse({ name: "  Léa Martin  " })).toEqual({ name: "Léa Martin" })
     expect(profilePatchSchema.parse({ name: "x".repeat(80), language: "en" })).toEqual({ name: "x".repeat(80), language: "en" })
     expect(profilePatchSchema.parse({ first_name: " Léa ", last_name: "x".repeat(80), theme: "foret" })).toEqual({

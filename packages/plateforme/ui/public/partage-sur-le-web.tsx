@@ -12,14 +12,15 @@
 // l'intitulé de section, le commutateur en balisage natif habillé du design system (`oto-choice`,
 // `oto-switch-track`), le lien sous lui. Changé : le geste part au réseau, la copie par `ValeurCopiable`, la case
 // des sous-contenus, la désactivation confirmée. Retiré : l'historique du lien.
+// #219 : « Publier sur le web » et sa phrase, l'interrupteur en fin de ligne (`.oto-share-web`), sans intertitre au-dessus.
 import { useEffect, useRef, useState } from "react"
 import { shareNodeSchema, type ShareView } from "../../schemas"
 import { appelerPlateforme } from "../api/client"
 import { messageDErreur } from "../api/messages"
-import { BOUTON_DISCRET } from "../components/classes"
 import { useConfirmationEnLigne } from "../components/confirmation-en-ligne"
 import { ValeurCopiable } from "../connexion/valeur-copiable"
 import { Checkbox } from "../ds/react/checkbox"
+import { Button } from "../ds/react/primitives"
 import { Switch } from "../ds/react/switch"
 import { PARTAGE_WEB, REFUS_DU_PARTAGE_WEB } from "../noeud/libelles"
 
@@ -128,13 +129,13 @@ export function PartageSurLeWeb({ chemin, annoncer, signaler }: { chemin: string
   }
   if (lecture.etat === "echec") {
     return (
-      <button type="button" className={BOUTON_DISCRET} onClick={relire}>
+      <Button type="button" variant="secondary" size="sm" onClick={relire}>
         {PARTAGE_WEB.reessayer}
-      </button>
+      </Button>
     )
   }
   return (
-    <div className="flex flex-col gap-2">
+    <div className="oto-share-web">
       <Switch
         ref={entree}
         label={PARTAGE_WEB.titre}
@@ -156,9 +157,9 @@ export function PartageSurLeWeb({ chemin, annoncer, signaler }: { chemin: string
           {question.ouverte ? (
             question.rendu
           ) : (
-            <button type="button" className={BOUTON_DISCRET} disabled={enCours} onClick={question.demander}>
+            <Button type="button" variant="secondary" size="sm" disabled={enCours} onClick={question.demander}>
               {PARTAGE_WEB.desactiver}
-            </button>
+            </Button>
           )}
         </>
       )}

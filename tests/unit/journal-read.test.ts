@@ -120,23 +120,24 @@ describe.skipIf(!sqlConfigured)(portable("journal reading on a real database (E0
   })
 
   describe("listConversations: served procedure (AC3, HN-E05S05-4)", () => {
-    it("should link the served procedure only when the caller reads it, otherwise keep the request cut at 80 characters", async () => {
+    it("should link the served procedure only when the caller reads it, and never show the request of an older line", async () => {
       await write([
         line({ ctx: "PAU2-0001", person: "paul", tool: "context", at: minutesAgo(5), target: "ventes/qualifier_prospects" }),
         line({ ctx: "PAU3-0001", person: "paul", tool: "context", at: minutesAgo(4), target: `Relance les devis en attente ${"x".repeat(100)}` }),
         line({ ctx: "PAU4-0001", person: "paul", tool: "read", at: minutesAgo(3) }),
       ])
       type Conversations = Awaited<ReturnType<typeof listConversations>>["conversations"]
-      const routing = (conversations: Conversations) =>
-        ref.readable(conversations.map(({ ctx, userName, context, procedurePath, request }) => [ctx, userName, context, procedurePath, request]))
-      // La demande est coupée une fois, ici, pour l'écran comme pour le modèle : 80 caractères, « … » compris.
+      const routing = (conversations: Conversations) => ref.readable(conversations.map(({ ctx, userName, context, procedurePath }) => [ctx, userName, context, procedurePath]))
       expect(routing((await list("ada")).conversations)).toEqual([
-        ["PAU4-0001", "Paul Girard", false, null, null],
-        ["PAU3-0001", "Paul Girard", true, null, `Relance les devis en attente ${"x".repeat(50)}…`],
-        ["PAU2-0001", "Paul Girard", true, "ventes/qualifier_prospects", null],
+        ["PAU4-0001", "Paul Girard", false, null],
+        ["PAU3-0001", "Paul Girard", true, null],
+        ["PAU2-0001", "Paul Girard", true, "ventes/qualifier_prospects"],
       ])
-      // Paul ne lit pas la procédure de Ventes : sa cible reste la demande, sans lien.
-      expect(routing((await list("paul")).conversations)[2]).toEqual(["PAU2-0001", "Paul Girard", true, null, "ventes/qualifier_prospects"])
+      // Une ligne écrite avant la règle porte la phrase en cible : ni la liste ni le détail ne la montrent.
+      const older = await getConversation(await ref.db("ada"), ref.identityOf("ada"), ref.id("PAU3-0001"))
+      expect(older?.calls.map(({ tool, target }) => [tool, target])).toEqual([["context", null]])
+      // Paul ne lit pas la procédure de Ventes : ni lien ni chemin.
+      expect(routing((await list("paul")).conversations)[2]).toEqual(["PAU2-0001", "Paul Girard", true, null])
     })
   })
 
@@ -301,7 +302,8 @@ describe.skipIf(!sqlConfigured)(portable("journal reading on a real database (E0
       const ada = await getConversation(await ref.db("ada"), ref.identityOf("ada"), code)
       const [, , devis, idees] = rows
       const forAda = [
-        { tool: "context", target: "private/lea", args: null, error: null, hidden: true },
+        // La cible d'un `context` n'est montrée que si c'est une procédure servie : jamais la phrase d'une ligne ancienne.
+        { tool: "context", target: null, args: null, error: null, hidden: true },
         { tool: "write", target: "private/lea", args: null, error: null, hidden: true },
         { tool: "write", target: "ventes/devis", args: devis.args, error: null },
         { tool: "write", target: "private/ada/idees", args: idees.args, error: null },
@@ -310,9 +312,8 @@ describe.skipIf(!sqlConfigured)(portable("journal reading on a real database (E0
         { tool: "write", target: null, args: null, error: "unavailable_in_v1", hidden: true },
       ]
       expect(seen(ada)).toEqual(forAda)
-      // La demande coupée elle aussi, au détail comme à la liste (écran et `read journal`).
-      expect(ada?.summary).toMatchObject({ procedurePath: null, request: "private/lea" })
-      expect(ref.readable((await list("ada")).conversations[0])).toMatchObject({ ctx: "LEA5-0001", request: "private/lea" })
+      expect(ada?.summary).toMatchObject({ procedurePath: null, request: null })
+      expect(ref.readable((await list("ada")).conversations[0])).toMatchObject({ ctx: "LEA5-0001", procedurePath: null })
       // Un chemin personnel en clé d'argument compte comme en valeur.
       expect(hidesContent(journalReader(identityOf("ada")), { user_id: PEOPLE.lea.id, target: "table.rows" }, { arguments: { "private/lea/budget": { q: "loyer" } } })).toBe(true)
 
@@ -322,8 +323,10 @@ describe.skipIf(!sqlConfigured)(portable("journal reading on a real database (E0
 
       // Léa, l'autrice, lit ses lignes entières.
       const lea = await getConversation(await ref.db("lea"), ref.identityOf("lea"), code)
-      expect(seen(lea)).toEqual(rows.map((row) => ({ tool: String(row.tool).replace(`${ref.org.prefix}_`, ""), target: row.target, args: row.args, error: row.error })))
-      expect(lea?.summary.request).toBe("private/lea/relances")
+      const asWritten = rows.map((row) => ({ tool: String(row.tool).replace(`${ref.org.prefix}_`, ""), target: row.target, args: row.args, error: row.error }))
+      // Sa phrase non plus : la demande ne se relit plus, pas même par son autrice.
+      expect(seen(lea)).toEqual([{ ...asWritten[0], target: null, args: { phrase: "[masked]" } }, ...asWritten.slice(1)])
+      expect(lea?.summary.procedurePath).toBeNull()
     })
 
     it("should cut to private/<handle> each path under another person's space that an error names, for anyone but the author, the reader's own space whole (D52, M14b)", async () => {

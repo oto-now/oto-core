@@ -9,7 +9,7 @@ import { ContexteDeLHote, ContexteDeRafraichissement, CoquilleOto, RailApplicati
 import { NoeudOuvert } from "../../../packages/plateforme/ui/coque/noeud-ouvert"
 import { simulerLesDialogues } from "../../helpers/dialogue"
 
-const noeud = (path: string, kind: TreeNode["kind"], title: string, children: TreeNode[] = []): TreeNode => ({ path, kind, title, status: "published", children })
+const noeud = (path: string, kind: TreeNode["kind"], title: string, children: TreeNode[] = []): TreeNode => ({ id: `id:${path}`, path, kind, title, status: "published", level: 3, children })
 
 const TITRE_LONG = "Notes du salon Énergies locales de l'automne, stand et rendez-vous pris"
 

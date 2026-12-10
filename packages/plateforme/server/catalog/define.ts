@@ -137,10 +137,18 @@ export type CatalogFunction = {
   /** Une fonction longue d'un connecteur décrit (`background: true`) : mise en file par `call`, jamais courue pendant l'appel. */
   background?: CatalogBackground
   /**
-   * Une fonction d'un connecteur décrit qui déclare un coût (`cost`, lu par `costOf`) : `call` seul l'exécute, jamais
-   * `read` (`runsByRead`). Une fonction native ou de l'hôte n'en porte pas : seule sa classe décide.
+   * Une fonction d'un connecteur décrit marquée `free_read` par sa description (gratuite et sans effet, règle 28 de la
+   * fabrique) : `read` peut l'exécuter (`runsByRead`). Sans elle, une fonction de connecteur ne court que par `call`.
    */
-  costs?: true
+  freeRead?: true
+  /**
+   * Une fonction d'un connecteur privé (`private-connectors/served.ts`) : ce que le registre lirait de son connecteur
+   * déclaré, que seule la vue de l'organisation connaît : sans clé (`auth: none`, aucun compte requis) et sa description.
+   * Écarté, plus simple : passer la vue de l'organisation à `needsAccount` et à `connectorDescription`, qui la liraient
+   * dans la vue au lieu de la fonction. Leurs appelants (`find`, `usable-accounts`, le classement) l'ont rarement sous la
+   * main et la verraient entrer dans chaque signature, quand la fonction servie la porte déjà avec elle.
+   */
+  privateConnector?: { keyless: boolean; description: string | null }
   run: (context: FunctionContext, args: never) => Promise<FunctionOutput>
   /** Fonctions sensibles : récapitulatif nominatif montré avant l'accord, sans rien exécuter. */
   summarize?: (context: FunctionContext, args: never) => Promise<FunctionSummary>

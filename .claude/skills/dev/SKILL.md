@@ -120,9 +120,9 @@ méthode`) : il produit ce rayon dans son rapport et **remonte** l'item 4 sans l
 ### 3. Implémenter
 
 Ordre quand plusieurs couches sont touchées : migration DB → schemas Zod → Server Actions +
-tests unit → composants + tests unit → page + tests d'intégration → E2E si demandé.
+tests unit → composants + tests unit → page + tests d'intégration → captures `pnpm ui:shots` d'un écran.
 
-Placement des tests (`testing-strategy.md`) : `tests/unit/` · `tests/integration/` · `tests/e2e/`.
+Placement des tests (`testing-strategy.md`) : `tests/unit/` · `tests/integration/` ; aucune spec de bout en bout.
 
 **Edits chirurgicaux** : chaque ligne changée trace à la demande. Pas de cleanup adjacent, pas de
 reformatage opportuniste. Dead code repéré → le mentionner, pas le supprimer. Un refacto repéré
@@ -163,7 +163,8 @@ Au-delà de 2 cycles sans converger → s'arrêter et remonter à l'utilisateur.
 
 | | Micro | Standard | Module |
 |---|---|---|---|
-| `docs/changelog.md` | si comportement visible | oui | oui |
+| Entrée `docs/changelog.d/AAAA-MM-JJ-<sujet>.md` (fichier neuf, `commit-push` étape 3) | si comportement visible | oui | oui |
+| Lignes `packages/plateforme/changelog.d/AAAA-MM-JJ-<sujet>.md` (fichier neuf, avant `pnpm verify`) | si visible d'un hôte ou d'un assistant | idem | idem |
 | `component-registry.md` | — | si composant réutilisable | oui |
 | Story post-implémentation | — | si story | si story |
 | Issue du chantier fermée, avec ce qui est livré | — | si issue | si issue |

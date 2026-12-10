@@ -4,39 +4,55 @@
 // system, une ligne par compte que la personne voit : la tuile de son outil, son nom et sa description, à qui il est,
 // son état en un mot de la couleur de l'état, et un geste au plus. L'îlot ne reçoit que des données : les lignes, leurs
 // textes et leurs adresses sont calculés par l'écran (`lignes-des-connecteurs.ts`), le filtre et la recherche vivent
-// dans l'adresse de l'hôte (`useHote().naviguer`), le détail s'ouvre par un lien. L'état se lit par son mot, le point et
-// la couleur ne font que l'accompagner. Sur le modèle de `journal/tableau-des-conversations.tsx`.
+// dans l'adresse de l'hôte (`useHote().naviguer`), le détail s'ouvre par un lien, et toute la ligne le suit au clic
+// (`suivreLeLienDeLaLigne`) ; le lien du nom reste la seule cible du clavier et des lecteurs d'écran. L'état se lit par
+// son mot, le point et la couleur ne font que l'accompagner. Sur le modèle de `journal/tableau-des-conversations.tsx`.
+import { useId, type MouseEvent } from "react"
 import { MagnifyingGlass } from "@phosphor-icons/react/dist/csr/MagnifyingGlass"
 import { AnimatedIcon } from "../../ds/react/icon"
 import { ListTools } from "../../ds/react/list-tools"
+import { ObjectLink } from "../../ds/react/object-link"
 import { Table, type Column } from "../../ds/react/table"
+import { LIEN } from "../../components/classes"
 import { useHote } from "../../hote/navigation"
+import { LogoDOrganisation } from "../../marque/logo-d-organisation"
 import { FiltreSegmente, type ChoixDuFiltre } from "../filtre-segmente"
 import { ConnexionParConsentement } from "./connexion-par-consentement"
 import type { LigneDeConnecteur } from "./lignes-des-connecteurs"
-import { TuileDeLOutil } from "./tuile-de-l-outil"
 
 const RECHERCHER = "Rechercher un connecteur"
 
+/**
+ * La rangée d'objet du DS (`ObjectLink` à tuile) : la tuile, le nom et sa phrase forment le lien. Son nom accessible reste
+ * le nom du connecteur, la phrase le décrit (`aria-describedby`) : un lien nommé de toute sa rangée se lirait mal dans la
+ * liste des liens.
+ */
 function Connecteur({ ligne }: { ligne: LigneDeConnecteur }) {
   const { Lien } = useHote()
+  const phrase = useId()
+  // L'outil sous un nom qui le redit déjà ne s'écrit pas deux fois, sauf suivi de la façon du compte, qui distingue deux connecteurs d'un même outil.
+  const meta = (ligne.description ?? (ligne.outil !== ligne.libelle || ligne.facon ? ligne.outil : null)) ? [ligne.description ?? ligne.outil, ligne.facon].filter(Boolean).join(" · ") : null
   return (
-    <span className="flex min-w-0 items-center gap-3 py-1">
-      <TuileDeLOutil nom={ligne.outil} />
-      <span className="flex min-w-0 flex-col">
-        <Lien href={ligne.ouverture} className={`font-semibold underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ink ${ligne.desactive ? "text-mute" : "text-ink"}`}>
-          {ligne.libelle}
-        </Lien>
-        <span className="oto-caption">{ligne.description ?? ligne.outil}</span>
-      </span>
-    </span>
+    <ObjectLink
+      as={Lien}
+      href={ligne.ouverture}
+      data-ouvre-la-ligne=""
+      aria-label={ligne.libelle}
+      aria-describedby={meta ? phrase : undefined}
+      className="focus-visible:ring-2 focus-visible:ring-ink"
+      lead={<LogoDOrganisation nom={ligne.outil} logo={ligne.logo} taille={40} tuile />}
+      name={<span className={ligne.desactive ? "text-mute" : "text-ink"}>{ligne.libelle}</span>}
+      meta={meta ? <span id={phrase}>{meta}</span> : undefined}
+    />
   )
 }
 
 function Acces({ ligne }: { ligne: LigneDeConnecteur }) {
   return (
-    <span className="flex min-w-0 flex-col">
+    // Sur un téléphone, une ligne : « Privé · Non partagé ».
+    <span className="flex min-w-0 flex-col max-md:flex-row max-md:flex-wrap max-md:items-baseline max-md:gap-x-1.5">
       <span className={`font-medium ${ligne.desactive ? "text-mute" : ""}`}>{ligne.acces}</span>
+      <span aria-hidden="true" className="oto-caption hidden max-md:inline">·</span>
       <span className="oto-caption">{ligne.niveau}</span>
     </span>
   )
@@ -89,6 +105,21 @@ function colonnes(retour: string): Column<LigneDeConnecteur>[] {
   ]
 }
 
+/**
+ * Un clic sur une ligne, hors de ses contrôles, suit le lien du nom (`data-ouvre-la-ligne`) : la ligne entière ouvre le
+ * détail à la souris et au doigt, sans devenir une seconde cible du clavier (le lien l'est déjà). Un clic modifié (nouvel
+ * onglet) ou qui sélectionne du texte n'ouvre rien : le lien du nom reste là pour lui.
+ */
+function suivreLeLienDeLaLigne(evenement: MouseEvent<HTMLElement>, naviguer: (adresse: string) => void) {
+  if (!(evenement.target instanceof Element) || evenement.defaultPrevented) return
+  if (evenement.button !== 0 || evenement.metaKey || evenement.ctrlKey || evenement.shiftKey || evenement.altKey) return
+  if (evenement.target.closest("a, button, input, select, textarea, [role='button']")) return
+  if (window.getSelection()?.toString()) return
+  const lien = evenement.target.closest("tbody tr")?.querySelector("a[data-ouvre-la-ligne]")
+  const adresse = lien?.getAttribute("href")
+  if (adresse) naviguer(adresse)
+}
+
 /** L'adresse de la recherche : les paramètres de la vue, puis `q` quand il n'est pas vide. */
 function adresseDeRecherche({ chemin, parametres }: Recherche, q: string): string {
   const requete = new URLSearchParams(parametres.filter(([cle]) => cle !== "q"))
@@ -127,12 +158,34 @@ export function ListeDesConnecteurs({ lignes, filtres, filtre, q, recherche, ici
           onSearch={(valeur) => naviguer(adresseDeRecherche(recherche, valeur))}
         />
       </div>
+      {/* `data-compacte` : en-têtes en casse normale, cartes sans étiquettes sur un téléphone ; `data-ligne-ouvrante` : la
+          main sur toute la ligne (variantes opt-in de `table.css`). Le clic se délègue à l'enveloppe : le lien du nom reste
+          la cible du clavier, la ligne n'en est pas une. */}
       <Table<LigneDeConnecteur>
+        data-compacte=""
+        data-ligne-ouvrante=""
+        onClick={(evenement) => suivreLeLienDeLaLigne(evenement, naviguer)}
         caption="Connecteurs"
         columns={colonnes(ici)}
         rows={lignes}
-        empty={q ? `Aucun connecteur ne correspond à « ${q} ».` : "Aucun connecteur dans cette vue."}
+        empty={q ? <RechercheSansReponse q={q} effacer={adresseDeRecherche(recherche, "")} /> : "Aucun connecteur dans cette vue."}
       />
     </div>
+  )
+}
+
+/** Une recherche sans réponse : la phrase, où chercher, et le geste qui rend la liste. */
+function RechercheSansReponse({ q, effacer }: { q: string; effacer: string }) {
+  const { Lien } = useHote()
+  return (
+    <span className="flex flex-col items-center gap-1 py-4 text-center">
+      <span className="font-semibold text-ink">{`Aucun connecteur ne correspond à « ${q} ».`}</span>
+      <span className="oto-caption">
+        Cherchez par nom, outil ou description.{" "}
+        <Lien href={effacer} className={LIEN}>
+          Effacer la recherche
+        </Lien>
+      </span>
+    </span>
   )
 }

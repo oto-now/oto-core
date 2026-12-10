@@ -15,27 +15,40 @@ const apercu = (total: number, poids: number | null, budget = 35_000): Apercu =>
 })
 
 /** La phrase de la jauge, les espaces du format français (fines insécables) lus comme des espaces. */
-const phrase = () => (screen.getByText(/^Votre assistant reçoit/).textContent ?? "").replace(/\s/g, " ")
+const phrase = () => (screen.getByText(/^(Votre assistant lit|Le contexte de votre assistant)/).textContent ?? "").replace(/\s/g, " ")
 
 afterEach(cleanup)
 
 describe("JaugeDuBudget", () => {
-  it("should say in one sentence what the assistant receives on the budget and what this Contexte weighs, everything fitting", () => {
-    render(<JaugeDuBudget apercu={apercu(13_971, 64)} cheminCourant="ventes/contexte" />)
-    expect(phrase()).toBe("Votre assistant reçoit 13 971 caractères de contexte sur 35 000 possibles ; celui-ci en pèse 64.")
+  // #270 : la part de la place disponible, arrondie à l'unité, jamais un nombre de caractères ; au-delà du plafond, aucun pourcentage du total.
+  it("should say in one sentence the share of the room taken, and this Contexte's, without any count of characters", () => {
+    const cas: [total: number, poids: number | null][] = [
+      [7_350, 700],
+      [7_350, null],
+      [7_350, 64],
+      [41_000, 3_150],
+      [41_000, null],
+    ]
+    const verdicts = cas.map(([total, poids]) => {
+      render(<JaugeDuBudget apercu={apercu(total, poids)} cheminCourant="ventes/contexte" />)
+      const lu = { phrase: phrase(), etat: screen.getByText(/^(Tout tient|Le plafond est dépassé)\.$/).textContent }
+      cleanup()
+      return lu
+    })
+    const DEPASSE = "Le contexte de votre assistant dépasse la place disponible : la fin est coupée, il peut la lire à la demande."
+    expect(verdicts).toEqual([
+      { phrase: "Votre assistant lit tout son contexte : il occupe 21 % de la place disponible, dont 2 % pour cette page.", etat: "Tout tient." },
+      { phrase: "Votre assistant lit tout son contexte : il occupe 21 % de la place disponible. Cette page n'en fait pas encore partie.", etat: "Tout tient." },
+      { phrase: "Votre assistant lit tout son contexte : il occupe 21 % de la place disponible, dont moins de 1 % pour cette page.", etat: "Tout tient." },
+      { phrase: `${DEPASSE} Cette page en occupe 9 %.`, etat: "Le plafond est dépassé." },
+      { phrase: `${DEPASSE} Cette page n'en fait pas encore partie.`, etat: "Le plafond est dépassé." },
+    ])
+  })
+
+  it("should give its state to screen readers only, and show nothing without the whole weights", () => {
+    render(<JaugeDuBudget apercu={apercu(7_350, 700)} cheminCourant="ventes/contexte" />)
     expect(screen.getByText("Tout tient.")).toHaveClass("oto-sr-only")
     expect(screen.queryByRole("meter")).toBeNull()
-  })
-
-  it("should say what happens beyond the budget", () => {
-    render(<JaugeDuBudget apercu={apercu(41_000, 9_000)} cheminCourant="ventes/contexte" />)
-    expect(phrase()).toBe("Votre assistant reçoit 41 000 caractères de contexte sur 35 000 possibles : la suite est coupée ou résumée. Celui-ci en pèse 9 000.")
-    expect(screen.getByText("Le plafond est dépassé.")).toHaveClass("oto-sr-only")
-  })
-
-  it("should say a Contexte not served yet, and show nothing without the whole weights", () => {
-    render(<JaugeDuBudget apercu={apercu(3_000, null)} cheminCourant="ventes/contexte" />)
-    expect(phrase()).toBe("Votre assistant reçoit 3 000 caractères de contexte sur 35 000 possibles ; celui-ci n'est pas encore servi.")
     cleanup()
     const { container } = render(<JaugeDuBudget apercu={{ ...apercu(3_000, null), whole: undefined }} cheminCourant="ventes/contexte" />)
     expect(container).toBeEmptyDOMElement()

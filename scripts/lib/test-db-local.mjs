@@ -1,6 +1,6 @@
 /**
  * La base de test locale (M62) : un Postgres 16 natif du poste, à la place du projet Supabase, pour les
- * suites portables de Vitest (`PLATFORM_TEST_DB=local`, `vitest.config.ts`). Ce que ça empêche : un
+ * suites portables de Vitest (le défaut, `vitest.config.ts`). Ce que ça empêche : un
  * `pnpm verify` de ~20 min, fait surtout d'allers-retours vers le projet distant ; et, une base par
  * dossier (le checkout, chaque export), qu'une migration d'un export change la base des autres.
  *

@@ -33,7 +33,8 @@ import { isPlatformError, PlatformError, type PlatformErrorCode } from "../serve
 import { recordFeedback } from "../server/feedback"
 import { find } from "../server/find"
 import type { Identity, IdentityOrg } from "../server/identity"
-import { clip, failedEntry, journalError, openedEntry, servedEntry, type JournalEntry } from "../server/journal"
+import { jsonShapeRefusal } from "../server/json"
+import { clip, failedEntry, journalError, openedEntry, servedEntry, withoutRequest, type JournalEntry } from "../server/journal"
 import { preferredTheme } from "../server/language"
 import { sayingPublished, withoutDraftRequest } from "../server/nodes/publish-always"
 import { readNode } from "../server/nodes/read"
@@ -68,11 +69,17 @@ export type McpDeps = {
   /** Lignes empilées pendant la requête ; la porte les écrit après la réponse (AC17). */
   journal: JournalEntry[]
   /**
-   * Connecteurs actifs de l'organisation (E04-S01, N9, N27) : lus au premier appel, puis gardés pour
-   * cette requête seule, jamais d'une requête à l'autre.
+   * Connecteurs ouverts de l'organisation (E04-S01, N9, N27) : tout connecteur déclaré qu'un administrateur n'a pas
+   * bloqué, ce que voient `find`, `read` et `call` ; lus au premier appel, puis gardés pour cette requête seule, jamais
+   * d'une requête à l'autre.
    */
   activeConnectors: () => Promise<ReadonlySet<string>>
-  /** Origine appelée (`getPublicOrigin`, celle du 401) : lien du tableau de bord d'un refus de `call` (E03-S04, AC8). */
+  /**
+   * Connecteurs adoptés (`loadActiveConnectors` : débloqués, ou qui ont un compte), seuls cités par les exemples de
+   * `tools/list` : le catalogue ouvert n'y entre pas. Lus comme `activeConnectors`.
+   */
+  adoptedConnectors: () => Promise<ReadonlySet<string>>
+  /** Origine appelée (`publicOrigin`, celle du 401) : lien du tableau de bord d'un refus de `call` (E03-S04, AC8). */
   origin: string
   /** Jeton vérifié de la requête : une fonction ERP s'exécute sous lui (E08-S05, NH4) ; sans lui, aucune ne court. */
   accessToken?: string
@@ -120,7 +127,7 @@ class JsonRpcError extends Error {
 
 /** Ce que la porte passe à une exécution, par `call` ou par `read` : le même chemin (`runCall`). */
 function callDeps({ db, identity, origin, activeConnectors, trace, accessToken, gate, entry }: MemberDeps, ctx: ValidCtx | null): CallDeps {
-  return { db, identity, ctxCode: ctx?.code ?? null, ctxHost: ctx?.host ?? null, origin, activeConnectors, trace, accessToken, dictionary: entry?.dictionary, gated: Boolean(gate) }
+  return { db, identity, ctxCode: ctx?.code ?? null, ctxHost: ctx?.host ?? null, origin, activeConnectors, trace, accessToken, dictionary: entry?.dictionary, gated: Boolean(gate), confirmByToken: true }
 }
 
 // Une ligne par outil : chaque story de la vague 4 remplace la sienne (E03-S02 à E03-S05).
@@ -133,10 +140,16 @@ const SERVICES: { [K in ToolKey]: Service<K> } = {
   },
   // L'origine de la requête rend absolue l'adresse d'un fichier joint (E10-S02, AC-d1).
   // Avec `arguments` (ou `team`, `account`), une fonction de pure lecture court par le chemin de `call` (`runRead`).
+  // `pseudonymized` : sous la porte, `read` refuse l'image, le PDF et l'URL d'un fichier avant toute lecture.
   read: (deps, input, ctx) =>
     asksToRun(input)
       ? runRead(callDeps(deps, ctx), input)
-      : readNode(deps.db, deps.identity, input, { origin: deps.origin, views: deps.widgets, viewer: { accessToken: deps.accessToken, ctx: ctx?.code ?? null, host: ctx?.host ?? null } }),
+      : readNode(deps.db, deps.identity, input, {
+          origin: deps.origin,
+          views: deps.widgets,
+          viewer: { accessToken: deps.accessToken, ctx: ctx?.code ?? null, host: ctx?.host ?? null },
+          pseudonymized: Boolean(deps.gate),
+        }),
   call: (deps, input, ctx) => runCall(callDeps(deps, ctx), input),
   // La provenance d'un bloc écrit par un assistant porte le code `ctx` de la conversation (AC28).
   // `places` : `find` de `replace_text` qui porte un jeton se cherche dans le texte pseudonymisé (pseudonymisation).
@@ -194,7 +207,7 @@ function failureOf(error: unknown, prefix: string): { code: PlatformErrorCode; m
   return { code: "internal", message: `Internal error. Retry once, then report it with ${prefix}_feedback (type error).` }
 }
 
-/** Gardes dans l'ordre : nom d'outil, taille, `ctx` (sauf `context`), Zod ; puis le service. */
+/** Gardes dans l'ordre, après la forme (`runTool`) : nom d'outil, taille, `ctx` (sauf `context`), Zod ; puis le service. */
 async function serve(deps: MemberDeps, call: ToolCall, validated: { ctx: ValidCtx | null }) {
   const { name, args, size } = call
   const prefix = deps.org.prefix
@@ -226,7 +239,13 @@ async function runTool(
   const trace: CallTrace = {}
   const member: MemberDeps = { ...deps, identity: deps.caller.identity, trace }
   const started = Date.now()
-  const opened = openEntry(member, "tools/call", args)
+  // La forme d'abord : sérialiser, masquer ou pseudonymiser une imbrication sans borne épuiserait la pile avant toute
+  // garde. Refusée, la ligne de journal ne porte pas les arguments, ni leur taille.
+  const misshapen = jsonShapeRefusal(args, "Arguments")
+  // La demande de la personne (phrase de `context`, mots de `find`) ne va jamais au journal ; sa taille réelle, si.
+  const opened = misshapen
+    ? { ...openEntry(member, "tools/call", {}), args_chars: null }
+    : { ...openEntry(member, "tools/call", withoutRequest(toolKey(deps.org.prefix, name), args)), args_chars: JSON.stringify(args).length }
   const entry: JournalEntry = { ...opened, tool: clip(name, MAX_NAME_CHARS), ctx: ctxOfArgs(args) }
   // La fonction demandée, posée avant les gardes : un `call` refusé la garde (E03-S04, N7), un `read` qui l'exécute aussi.
   const key = toolKey(deps.org.prefix, name)
@@ -235,11 +254,12 @@ async function runTool(
   // La porte (pseudonymisation) : lue avant le service, fermée en cas de panne ; rien ne part en clair.
   let gate: Pseudonymizer | null = null
   try {
+    if (misshapen) throw misshapen
     const pseudonymization = await pseudonymizationFor(member.db, member.identity.org.id)
     gate = pseudonymization.gate
     member.gate = gate
     member.entry = await pseudonymization.entry(args)
-    const served = await serve(member, { name, args, size: opened.args_chars }, validated)
+    const served = await serve(member, { name, args, size: opened.args_chars ?? 0 }, validated)
     // Un code périmé : l'avis en tête du texte, le nouveau code aussi en champ (`new_ctx`).
     const output = validated.ctx?.changed
       ? { ...served, text: withCtxNotice(served.text, deps.org.prefix, validated.ctx), data: { ...served.data, new_ctx: validated.ctx.code } }
@@ -273,13 +293,13 @@ function record(deps: McpDeps, request: HandledRequest, fields: Partial<JournalE
 }
 
 /**
- * Connecteurs actifs cités par les exemples de `call` (E04-S01, AC22). Leur lecture en panne sert la
+ * Connecteurs adoptés cités par les exemples de `call` (E04-S01, AC22) : jamais tout le catalogue ouvert. Leur lecture en panne sert la
  * liste sans exemples de connecteur, comme sans connecteur actif, au lieu de refuser `tools/list`
  * (N38) : la description reste vraie, et la liste est servie à tout jeton valide.
  */
 async function exampleConnectors(deps: McpDeps): Promise<ReadonlySet<string>> {
   try {
-    return await deps.activeConnectors()
+    return await deps.adoptedConnectors()
   } catch (error) {
     console.error("[platform] mcp: tools/list served without connector examples", isPlatformError(error) ? error.code : error)
     return new Set()

@@ -1,0 +1,4 @@
+## [2026-12-07] — Menu du compte : plus de barre de défilement
+**Quoi :** `RailAccount` pose la classe `oto-menu-du-compte` sur son `DropdownMenu`, et `overlay.css` lève pour ce seul menu le plafond de 420px d'un `.oto-menu` : il prend la hauteur de son contenu, borné par la fenêtre (`calc(100dvh - var(--space-8))`). Tests : `tests/unit/ui-tokens.test.ts`, `tests/integration/components/rail-application.test.tsx`.
+**Pourquoi :** avec l'entrée Abonnement d'un hôte, le menu d'un administrateur tient environ 441px et défilait d'une vingtaine de pixels. Le plafond sert les menus longs nourris par des données, pas cette liste courte et fixe ouverte depuis le bas de la fenêtre.
+**Fichiers :** `packages/plateforme/ui/ds/react/rail.tsx`, `packages/plateforme/ui/ds/components/css/overlay.css`, `tests/unit/ui-tokens.test.ts`, `tests/integration/components/rail-application.test.tsx`.

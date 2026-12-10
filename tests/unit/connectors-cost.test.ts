@@ -141,3 +141,26 @@ describe("registerConnectors: cost and asynchronous job", () => {
     expect(verdicts).toEqual(Object.fromEntries(REFUSALS.map(([name, , message]) => [name, { message, kept: 6 }])))
   })
 })
+
+describe("registerConnectors: a free read (freeRead, rule 28)", () => {
+  /** Le connecteur décrit, une fonction (par son nom court) remplacée. */
+  const marked = (short: string, change: Change): ConnectorDefinition => {
+    const base = describedConnector()
+    return { ...base, functions: base.functions.map((fn) => (fn.name === `crm.${short}` ? change(fn) : fn)) }
+  }
+  const free: Change = (fn) => ({ ...fn, freeRead: true })
+
+  it("should serve a read by GET marked freeRead with the mark, which read runs, and refuse the mark anywhere else by name", () => {
+    registerConnectors([marked("get_contact", free)])
+    expect(catalogFunctions().find((fn) => fn.name === "crm.get_contact")?.freeRead).toBe(true)
+    expect(catalogFunctions().find((fn) => fn.name === "crm.get_company")?.freeRead).toBeUndefined()
+    const refused = "freeRead is true only on a read served outside _act, sent by GET, without cost, background or async (rule 28): the function is refused."
+    expect([
+      refusalOf(marked("rename_contact", free)),
+      refusalOf(marked("get_contact", (fn) => ({ ...free(fn), request: { ...fn.request, method: "POST" } }))),
+      refusalOf(marked("get_contact", (fn) => ({ ...free(fn), cost: { per: "request" } }))),
+      // Une valeur que la fabrique n'écrit jamais, passée par un hôte en JavaScript : refusée, jamais lue comme vraie.
+      refusalOf(marked("get_contact", (fn) => ({ ...fn, freeRead: "yes" as unknown as true }))),
+    ]).toEqual([`crm.rename_contact: ${refused}`, `crm.get_contact: ${refused}`, `crm.get_contact: ${refused}`, `crm.get_contact: ${refused}`])
+  })
+})

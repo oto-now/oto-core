@@ -12,7 +12,7 @@
 // organisation admins » (H68 nomme les personnes). Repris d'Oto (`capabilities/_authz.py` l. 26-49) :
 // un refus nomme le périmètre et propose une issue ; retiré : l'administrateur désigné par son rôle,
 // sans nom.
-import { nodeOwner, readAccountFacts, readMemberCallers, readNodeChains, type ReadNodeChain } from "./access-facts"
+import { nodeOwner, nodeOwners, readAccountFacts, readMemberCallers, readNodeChains, type ReadNodeChain } from "./access-facts"
 import {
   ACCESS_LEVELS,
   ACCOUNT_LEVELS,
@@ -32,7 +32,7 @@ import { fromDatabaseError, inTransaction, PlatformError } from "./errors"
 import type { Identity } from "./identity"
 
 export { ACCESS_LEVELS, ACCOUNT_LEVELS, emailFor, isOrgAdmin, isStaffWithGrant, leadsTeam, requiredAccountLevel } from "./access-levels"
-export type { AccessLevel, AccountLevel, NodeOwner, Owner } from "./access-levels"
+export type { AccessLevel, AccountLevel, Caller, NodeOwner, Owner } from "./access-levels"
 export { nodeOwner } from "./access-facts"
 // Chemins de l'arbre (H50, H51), sans décision : `server/nodes/` les lit ici, `access-levels.ts` lui
 // étant fermé (ESLint) ; sans eux, `lookup.ts` recopiait racine, ancêtres et profondeur (E03-S03).
@@ -163,6 +163,84 @@ export async function nodeDecisions(
   return decisions
 }
 
+/** Une règle posée sur un nœud même : son sujet (une équipe, une personne ou toute l'organisation) et son niveau. */
+export type OwnRule = { teamId: string | null; userId: string | null; org: boolean; level: AccessLevel }
+
+/**
+ * Ce que l'arbre des écrans sait d'un nœud : `visible`, le niveau de l'identité de membre, qui filtre l'arbre (exact au
+ * seuil de la lecture, comme `nodeLevels`) ; `level`, le niveau exact de l'identité réelle, jamais sous `visible` (un
+ * administrateur garde la gestion) ; `rules`, les règles posées sur le nœud même.
+ */
+export type TreeAccess = { visible: AccessLevel; level: AccessLevel; rules: OwnRule[] }
+
+/**
+ * `TreeAccess` de chacun des nœuds, sur les chaînes lues une fois pour les deux identités (`identity`, la réelle, et
+ * `member`, son identité de membre pour l'arbre ; la réelle par défaut) : une lecture des faits, et une de `node_owner`
+ * pour toutes les chaînes incomplètes, s'il en est (`nodeDecisions` en fait une par chaîne). Un nœud inconnu, à la
+ * corbeille ou d'une autre organisation manque à la carte. `trashed` : les nœuds à la corbeille se décident aussi, comme
+ * vivants (`nodeLevels`). Sans `member`, `visible` est le niveau de `nodeLevels`, le filtre de `node.describe` : celui de
+ * la lecture en lot de l'écran (`GET nodes/describe`), qui passe `trashed`.
+ */
+export async function treeAccess(
+  db: PlatformDb,
+  identity: Identity,
+  nodeIds: readonly string[],
+  { member = identity, trashed = false }: { member?: Identity; trashed?: boolean } = {},
+): Promise<Map<string, TreeAccess>> {
+  const chains = await readNodeChains(db, identity.org.id, nodeIds, { trashed })
+  const owners = await nodeOwners(db, [...chains.values()].filter((chain) => !chain.complete).map((chain) => chain.node.id))
+  const [real, asMember] = [callerOf(identity), callerOf(member)]
+  const access = new Map<string, TreeAccess>()
+  for (const [id, read] of chains) {
+    const seen = nodeLevelOf(asMember, read)
+    const visible = read.complete || seen <= ACCESS_LEVELS.read ? seen : ACCESS_LEVELS.read
+    const exact = nodeLevelOf(real, read.complete ? read : { ...read, owner: owners.get(id) ?? null })
+    const rules = read.rules.filter((rule) => rule.targetId === id).map(({ teamId, userId, org, level }) => ({ teamId, userId, org: org === true, level }))
+    access.set(id, { visible, level: exact > visible ? exact : visible, rules })
+  }
+  return access
+}
+
+/** Un niveau avant et après un changement de règles. */
+export type LevelPair = { before: AccessLevel; after: AccessLevel }
+
+/** Ce qu'un « pour qui » en lot sait d'un nœud : le niveau exact de l'identité, son propriétaire effectif, ses règles propres. */
+export type RuleSetNode = { level: AccessLevel; owner: Owner | null; rules: OwnRule[] }
+
+/** Un membre que rien ne nomme, d'une équipe (`teamId`) ou d'aucune : ce que lit l'équipe, ou toute l'organisation. */
+export function plainCaller(identity: Identity, teamId: string | null): Caller {
+  return { userId: "", orgId: identity.org.id, isOrgAdmin: false, teamIds: new Set(teamId === null ? [] : [teamId]), ledTeamIds: new Set() }
+}
+
+/**
+ * Le « pour qui » de plusieurs nœuds à la fois (`GET nodes/rules/impact`, `PATCH nodes/rules`) : les chaînes lues une
+ * fois, le propriétaire des chaînes incomplètes en une lecture (comme `treeAccess`), et sur demande (`members`) les
+ * membres de l'organisation (`moveLevels`). `compare` rend, pour un appelant, son niveau sur chaque nœud lu avant et
+ * après avoir remplacé les règles propres des nœuds de `replaced` ; la règle d'un nœud hors de la chaîne n'y compte pas.
+ * `teamIds` : les équipes que nomme une règle des chaînes ou qui possèdent un nœud.
+ * Un nœud inconnu, à la corbeille ou d'une autre organisation manque aux cartes. Calcul pur sur les faits lus.
+ */
+export async function ruleSetFacts(db: PlatformDb, identity: Identity, nodeIds: readonly string[], { members = false } = {}) {
+  const [chains, callers] = await Promise.all([readNodeChains(db, identity.org.id, nodeIds), members ? readMemberCallers(db, identity.org.id) : []])
+  const owners = await nodeOwners(db, [...chains.values()].filter((chain) => !chain.complete).map((chain) => chain.node.id))
+  const complete = new Map([...chains].map(([id, read]): [string, NodeChain] => [id, read.complete ? read : { ...read, owner: owners.get(id) ?? null }]))
+  const own = (id: string, chain: NodeChain) => chain.rules.filter((rule) => rule.targetId === id).map(({ teamId, userId, org, level }) => ({ teamId, userId, org: org === true, level }))
+  const real = callerOf(identity)
+  const nodes = new Map([...complete].map(([id, chain]): [string, RuleSetNode] => [id, { level: nodeLevelOf(real, chain), owner: effectiveOwner(chain), rules: own(id, chain) }]))
+  const compare = (who: Caller, replaced: ReadonlyMap<string, readonly OwnRule[]>): Map<string, LevelPair> => {
+    const written = [...replaced].flatMap(([targetId, rules]) => rules.map((rule) => ({ ...rule, targetId })))
+    return new Map(
+      [...complete].map(([id, chain]) => {
+        const rules = [...chain.rules.filter((rule) => !replaced.has(rule.targetId)), ...written]
+        return [id, { before: nodeLevelOf(who, chain), after: nodeLevelOf(who, { ...chain, rules }) }]
+      }),
+    )
+  }
+  // Les équipes que nomme une règle d'une chaîne, ou qui possèdent un nœud : celles dont l'accès peut changer.
+  const teamIds = new Set([...complete.values()].flatMap((chain) => [...chain.rules.map((rule) => rule.teamId), effectiveOwner(chain)?.teamId ?? null]).filter((id) => id !== null))
+  return { nodes, callers, compare, teamIds }
+}
+
 /**
  * Niveau de l'appelant sur chacun des comptes, sur l'échelle des comptes (`ACCOUNT_LEVELS`), en deux lectures ; 0 pour
  * un compte inconnu ou invisible.
@@ -254,16 +332,23 @@ export function unknownPath(path: string): string {
   return `Unknown path ${path}.`
 }
 
-/** « Writing ventes/devis is reserved to team Ventes (lead: Claire Morel). Ask them for access. » */
-export function reservedTo(action: AccessAction, target: string, who: string): string {
+/**
+ * « Writing ventes/devis is reserved to team Ventes (lead: Claire Morel). Ask them for access. » `reader` : l'appelant lit
+ * le nœud qu'il ne peut pas écrire ; le refus d'écrire propose d'abord le changement par un commentaire, l'appel exact de
+ * `comment.add` au préfixe de l'organisation, puis l'accès si la personne doit écrire elle-même.
+ */
+export function reservedTo(action: AccessAction, target: string, who: string, reader?: { prefix: string }): string {
   const { verb, ask } = ACTIONS[action]
-  return `${verb} ${target} is reserved to ${who}. ${ask}`
+  if (action !== "write" || !reader) return `${verb} ${target} is reserved to ${who}. ${ask}`
+  const call = `${reader.prefix}_call {"function": "comment.add", "arguments": {"path": ${JSON.stringify(target)}, "block": "<ref>", "quote": "<passage>", "text": "<the change>"}}`
+  return `${verb} ${target} is reserved to ${who}. You can read it: suggest the change with ${call}, then tell the user it waits for them. If the user must write it themselves, ask them for access.`
 }
 
 /**
  * Exige sur un nœud le niveau de l'action (écrire et publier : 2, gérer : 3) et rend le niveau de
  * l'appelant. Invisible : `not_found` (H68) ; visible sans le niveau : `forbidden`, qui dit à qui
- * demander. Décidé comme `nodeLevel`, exact depuis E01-S08.
+ * demander, et à qui lit le nœud sans l'écrire, de proposer d'abord le changement par un commentaire (`reservedTo`).
+ * Décidé comme `nodeLevel`, exact depuis E01-S08.
  */
 export async function requireNodeLevel(
   db: PlatformDb,
@@ -275,7 +360,8 @@ export async function requireNodeLevel(
   const { level, owner } = await nodeDecision(db, identity, node.id, action === "restore")
   if (level >= NODE_ACTIONS[action]) return level
   if (level === ACCESS_LEVELS.none || !owner) throw new PlatformError("not_found", unknownPath(node.path))
-  throw new PlatformError("forbidden", reservedTo(action, node.path, await describeOwner(db, identity, owner)))
+  const reader = level === ACCESS_LEVELS.read ? { prefix: identity.org.prefix } : undefined
+  throw new PlatformError("forbidden", reservedTo(action, node.path, await describeOwner(db, identity, owner), reader))
 }
 
 /**

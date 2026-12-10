@@ -34,7 +34,6 @@ import {
   type AccountLevel,
   type Owner,
 } from "../access"
-import { catalogFunctions } from "../catalog/registry"
 import type { PlatformDb } from "../db"
 import { leadNames, leadWord, memberDirectory, ownerNames, ownerView, teamsWithLeads } from "../directory"
 import { fromDatabaseError, inTransaction, invalidInput, isUniqueViolation, PlatformError } from "../errors"
@@ -42,9 +41,11 @@ import type { Identity } from "../identity"
 import { isJsonObject } from "../json"
 import type { Tx } from "../sql"
 import { orgLimits, requireAdmittedAccountOwner, requireUnderAccountsPerOwner, type LimitScope } from "../limits"
+import { connectorScopeFor } from "../private-connectors/served"
 import { creationAccess } from "./accesses"
 import { requireAdmittedOwner } from "./account-owners"
-import { closedConnector, openConnectorForAccount, requireActivable } from "./activations"
+import { openConnectorForAccount, requireActivable } from "./activations"
+import { closedConnector } from "./adoption"
 import { mayCreateAccountFor } from "./creation-right"
 import { keepDeclaredConnector } from "./declaration"
 import { accountMode, creatableModes, isSimulatedConnector, modeLabel } from "./modes"
@@ -297,9 +298,9 @@ export function labelTaken(label: string, orgName: string): PlatformError {
 /**
  * Crée un compte pour un connecteur activable, au mode que son connecteur admet (`requireCreatableMode`), pour un
  * propriétaire qu'admettent les `modes` de sa déclaration (`requireAdmittedOwner`) et les capacités de l'hôte
- * (`account_owner_kinds`, `accounts_per_owner_max`, un compte désactivé hors du compte). Le connecteur s'ouvre dans la
- * même transaction (`openConnectorForAccount`) : jamais activé, il l'est au nom de l'appelant, compté contre
- * `connectors_max` ; fermé par un administrateur, le compte est refusé (`not_enabled`, `closed`). Le mode est posé
+ * (`account_owner_kinds`, `accounts_per_owner_max`, un compte désactivé hors du compte). Le connecteur est adopté dans
+ * la même transaction (`openConnectorForAccount`) : jamais touché, une ligne active au nom de l'appelant ; bloqué par un
+ * administrateur, le compte est refusé (`not_enabled`, `closed`). Le mode est posé
  * explicitement : le défaut de la colonne est `reel`. Un libellé déjà pris par le même propriétaire, sans casse, tous
  * connecteurs compris, est refusé par l'index unique (`23505` → `conflict`, `label_taken`). L'identifiant chez un tiers
  * (`linked_id`) n'est jamais une saisie. Pour un connecteur à plusieurs accès, `access` nomme celui du compte, exigé,
@@ -313,8 +314,9 @@ export async function createAccount(db: PlatformDb, identity: Identity, input: u
   const parsed = createAccountSchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
   const account = parsed.data
-  requireActivable(account.connector, catalogFunctions())
-  const access = creationAccess(account.connector, account.access)
+  const connectors = await connectorScopeFor(db, identity, account.connector)
+  requireActivable(account.connector, connectors.catalog())
+  const access = creationAccess(account.connector, account.access, connectors)
   requireCreatableMode(account.connector, account.mode)
   await requireCreationRight(db, identity, account)
   if (access) requireAdmittedOwner(access.definition, account.owner_kind)
@@ -327,9 +329,10 @@ export async function createAccount(db: PlatformDb, identity: Identity, input: u
   const orgId = identity.org.id
   const row = await db
     .tx(async (sql) => {
-      if ((await openConnectorForAccount(sql, scope, account.connector)) === "closed") return null
+      const opened = await openConnectorForAccount(sql, identity, account.connector, connectors)
+      if (opened !== "open") return opened
       await requireUnderAccountsPerOwner(sql, scope, { connector: account.connector, owner: { kind: account.owner_kind, teamId, userId } })
-      await keepDeclaredConnector(sql, account.connector)
+      await keepDeclaredConnector(sql, account.connector, connectors)
       const [created] = await sql<{ id: string }[]>`
         insert into platform.accounts (org_id, connector, owner_kind, owner_team_id, owner_user_id, label, mode, access)
         values (${orgId}, ${account.connector}, ${account.owner_kind}, ${teamId}, ${userId}, ${label}, ${account.mode}, ${access?.name ?? null})
@@ -347,7 +350,7 @@ export async function createAccount(db: PlatformDb, identity: Identity, input: u
       if (isUniqueViolation(error)) throw labelTaken(account.label, identity.org.name)
       throw fromDatabaseError(error, "createAccount: accounts")
     })
-  if (!row) throw await closedConnector(db, identity, account.connector)
+  if (typeof row === "string") throw await closedConnector(db, identity, account.connector, row)
   return summary(row)
 }
 
@@ -424,9 +427,8 @@ export async function listUsableAccounts(
 ): Promise<(AccountSummary & { level: LevelName })[]> {
   const parsed = connectorRefSchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
-  requireActivable(parsed.data.connector, catalogFunctions())
-  const accounts = await connectorAccounts(db, identity, parsed.data.connector)
-  return accounts
+  requireActivable(parsed.data.connector, (await connectorScopeFor(db, identity, parsed.data.connector)).catalog())
+  return (await connectorAccounts(db, identity, parsed.data.connector))
     .filter((account) => account.status === "active" && account.ownerLeft !== true)
     .map(({ id, label, connector: name, mode, owner, level }) => ({ id, label, connector: name, mode, owner, level: levelName(level) }))
 }

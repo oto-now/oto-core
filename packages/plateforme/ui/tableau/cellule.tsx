@@ -26,7 +26,7 @@ import { dateEtHeureLisibles, dateLisible } from "../format/dates"
 import { nombreLisible } from "../format/nombres"
 import { adresseSansIdentifiants, libelleDUneAdresse } from "../noeud/en-ligne"
 import { EnLigne, type Liens } from "../noeud/rendu-des-blocs"
-import { PROVENANCE, TEXTES_DE_CELLULE } from "./libelles"
+import { libelleDeColonne, PROVENANCE, TEXTES_DE_CELLULE } from "./libelles"
 
 type ProvenanceLue = NonNullable<TableRowRead["provenance"]>[string]
 
@@ -46,9 +46,6 @@ function valeurLisible(colonne: TableColumn, valeur: CellValue): string {
 export function valeurDe(ligne: TableRowRead, colonne: TableColumn, cle: string): CellValue | undefined {
   return Object.hasOwn(ligne.set, colonne.name) ? ligne.set[colonne.name] : colonne.name === cle ? ligne.key : undefined
 }
-
-/** Un lien du détail : gris comme le détail, souligné comme tout lien (AC-a2). */
-const LIEN_DU_DETAIL = "rounded-sm text-mute underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-ink"
 
 function LienExterne({ href, children, className = LIEN, title }: { href: string; children: string; className?: string; title?: string }) {
   return (
@@ -73,7 +70,7 @@ function DetailDeProvenance({ colonne, provenance, raison }: DetailProps) {
   const quand = dateEtHeureLisibles(provenance.at)
   const { comment, link, imported } = provenance
   return (
-    <div className="min-w-64 max-w-(--reader-measure) space-y-0.5 text-xs text-mute">
+    <div className="oto-caption min-w-64 max-w-(--reader-measure) space-y-0.5">
       <p>{origine(provenance, raison)}</p>
       {quand && <p>{PROVENANCE.le(quand)}</p>}
       {comment && <p className="whitespace-pre-line">{PROVENANCE.commentaire(comment)}</p>}
@@ -81,7 +78,7 @@ function DetailDeProvenance({ colonne, provenance, raison }: DetailProps) {
         <p>
           {PROVENANCE.preuve}
           {EXTERNE.test(link) ? (
-            <LienExterne href={link} className={LIEN_DU_DETAIL}>
+            <LienExterne href={link}>
               {link}
             </LienExterne>
           ) : (
@@ -134,15 +131,16 @@ export function contenuDeCellule({ colonne, valeur, raisonDuVide, provenance, li
   const texte = valeur !== undefined ? valeurLisible(colonne, valeur) : raisonDuVide !== undefined ? TEXTES_DE_CELLULE.verifieVide : TEXTES_DE_CELLULE.vide
   const corps = corpsDeCellule(colonne, valeur, texte, liens)
   if (!provenance) return corps
+  const nom = TEXTES_DE_CELLULE.provenance(libelleDeColonne(colonne))
   return (
     <span className="oto-cell-info">
       <span className="text-ink">{corps}</span>
       <Popover
         align="start"
         // Un dialogue sans nom n'existe pas pour un lecteur d'écran : le panneau porte celui de son bouton.
-        aria-label={TEXTES_DE_CELLULE.provenance(colonne.name)}
+        aria-label={nom}
         trigger={
-          <IconButton size="sm" className="oto-cell-info-btn" label={TEXTES_DE_CELLULE.provenance(colonne.name)}>
+          <IconButton size="sm" className="oto-cell-info-btn" label={nom}>
             <Icon as={Info} size="xs" />
           </IconButton>
         }

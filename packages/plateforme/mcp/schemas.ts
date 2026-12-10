@@ -92,9 +92,9 @@ export function inputSchemas(prefix: string) {
         .optional()
         .describe(`Arguments of the function, as its contract says; read it with ${prefix}_read, path = the function name (default {}).`),
       confirm: z
-        .boolean()
+        .union([z.boolean(), z.string().max(200)])
         .optional()
-        .describe("true only after the user explicitly approved the summary of a sensitive function, or the content it sends (default false)."),
+        .describe("The confirm_token of the summary of a sensitive function (true if the summary says so), only after the user explicitly approved it (default: none)."),
       team,
       account,
     }),

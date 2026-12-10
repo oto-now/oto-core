@@ -9,13 +9,13 @@
 // jamais posée) montre la saisie de sa clé, à qui le gère seul.
 import { connectionPageSchema, type ConnectAccessChoice, type ConnectionPageInput, type ConnectionStepView } from "../../schemas/connectors"
 import { ACCOUNT_LEVELS } from "../access"
-import { declaredConnector } from "../catalog/connector-source"
 import type { PlatformDb } from "../db"
 import { ownerNames } from "../directory"
 import { invalidInput, isPlatformError, PlatformError } from "../errors"
 import type { Identity } from "../identity"
+import { connectorScopeFor } from "../private-connectors/served"
 import { accountAccess } from "./accesses"
-import { connectorAccountForms } from "./account-secret"
+import { connectorForms } from "./account-secret"
 import { accountOwner, accountView, managedAccount } from "./accounts"
 import { accessChoices, accountSpace, connectorLabel, parseSpace, planConnection, spaceParam, type ConnectWhere } from "./connect-link"
 import { accountFieldNames } from "./host-fields"
@@ -38,13 +38,14 @@ export async function connectionStep(db: PlatformDb, identity: Identity, input: 
   if (parsed.data.account_id) return accountKeyStep(db, identity, { ...parsed.data, account_id: parsed.data.account_id })
   const { connector, access, space, activate } = parsed.data
   const where = { db, identity, origin: options.origin }
+  const scope = await connectorScopeFor(db, identity, connector)
   // Un connecteur à plusieurs accès, sans accès nommé : la personne choisit, jamais un accès pris à sa place.
-  const choices = access || activate ? [] : accessChoices(connector)
+  const choices = access || activate ? [] : accessChoices(connector, null, scope)
   if (choices.length > 0) return chooseAccessStep(where, connector, choices, space)
   const plan = await planConnection(where, { connector, access, ...(space ? { space: parseSpace(space) } : {}) })
   const base = { connector: plan.connector, label: plan.label, space: spaceParam(plan.space) }
   const accessName = plan.access?.name ?? null
-  const others = plan.gesture === "admin_activation" ? [] : keepSpace(accessChoices(plan.connector, accessName), space)
+  const others = plan.gesture === "admin_activation" ? [] : keepSpace(accessChoices(plan.connector, accessName, scope), space)
   const offered = others.length > 0 ? { others } : {}
   if (!plan.byCaller) return { kind: "ask_admin", ...base, url: plan.url, administrators: plan.administrators, ...offered }
   if (plan.gesture === "admin_activation") return { kind: "activate", ...base }
@@ -52,7 +53,7 @@ export async function connectionStep(db: PlatformDb, identity: Identity, input: 
     const elsewhere = plan.gesture === "hosted_link" ? await hostedLinkedElsewhere(db, identity, plan.connector) : []
     return { kind: "authorize", gesture: plan.gesture, ...base, ...(accessName ? { access: accessName } : {}), ...(elsewhere.length > 0 ? { elsewhere } : {}), ...offered }
   }
-  const form = connectorAccountForms().find((candidate) => candidate.connector === plan.connector && (candidate.access?.name ?? null) === accessName) ?? null
+  const form = connectorForms(plan.connector, scope.declared(plan.connector)).find((candidate) => (candidate.access?.name ?? null) === accessName) ?? null
   return {
     kind: "key",
     ...base,
@@ -74,20 +75,21 @@ function keepSpace(choices: ConnectAccessChoice[], space: string | undefined): C
  * Le choix de l'accès (`choose_access`), servi après les contrôles de chaque accès, ceux de son étape (`planConnection`) :
  * un connecteur inconnu ou natif est refusé comme sans choix ; un espace nommé que la personne ne peut prendre pour aucun
  * accès est refusé nommément (`forbidden`, celui du premier accès), et un accès qu'il ne permet pas n'est pas offert.
- * Chaque lien garde l'espace nommé.
+ * Chaque lien garde l'espace nommé ; chaque accès dit le genre de l'espace que son plan retient (`owner`), d'où l'écran
+ * tire sa façon.
  */
 async function chooseAccessStep(where: ConnectWhere, connector: string, choices: ConnectAccessChoice[], space: string | undefined): Promise<ConnectionStepView> {
   const planned = await Promise.allSettled(
     choices.map((choice) => planConnection(where, { connector, access: choice.name, ...(space ? { space: parseSpace(space) } : {}) })),
   )
   const refusals: PlatformError[] = []
-  const allowed = choices.filter((_, index) => {
+  const allowed = choices.flatMap((choice, index): ConnectAccessChoice[] => {
     const outcome = planned[index]
-    if (outcome.status === "fulfilled") return true
+    if (outcome.status === "fulfilled") return [{ ...choice, owner: outcome.value.space.kind }]
     // Seul le refus de l'espace écarte un accès ; tout autre refus (connecteur, équipe, adresse) vaut pour la page.
     if (!isPlatformError(outcome.reason) || outcome.reason.code !== "forbidden" || outcome.reason.details?.reason !== "space") throw outcome.reason
     refusals.push(outcome.reason)
-    return false
+    return []
   })
   if (allowed.length === 0) throw refusals[0]
   return { kind: "choose_access", connector, label: connectorLabel(connector), accesses: keepSpace(allowed, space) }
@@ -101,10 +103,11 @@ async function chooseAccessStep(where: ConnectWhere, connector: string, choices:
  */
 async function accountKeyStep(db: PlatformDb, identity: Identity, input: ConnectionPageInput & { account_id: string }): Promise<ConnectionStepView> {
   const row = await managedAccount(db, identity, input.account_id, { service: "connectionStep", gesture: "Setting the key of" })
-  const label = connectorLabel(input.connector)
+  const scope = await connectorScopeFor(db, identity, row.connector)
+  const label = connectorLabel(input.connector, scope)
   if (row.connector !== input.connector) throw new PlatformError("invalid_arguments", `Account « ${row.label} » is not a ${label} account.`)
   if ((input.access ?? null) !== row.access) throw new PlatformError("invalid_arguments", `Account « ${row.label} » does not open by access ${input.access ?? "none"}.`)
-  const declared = declaredConnector(row.connector)
+  const declared = scope.declared(row.connector)
   if (!declared) throw new PlatformError("invalid_arguments", `Connector ${row.connector} is not declared by this application: its accounts have no key to set.`)
   const access = accountAccess(declared, { label: row.label, access: row.access })
   if (access.auth.kind === "user_consent" || accountFieldNames(access.definition).length === 0) {
@@ -115,7 +118,7 @@ async function accountKeyStep(db: PlatformDb, identity: Identity, input: Connect
   if (input.space !== undefined && input.space !== spaceParam(space)) {
     throw new PlatformError("invalid_arguments", `Account « ${row.label} » is in ${spaceParam(space)}, not in ${input.space}.`)
   }
-  const form = connectorAccountForms().find((candidate) => candidate.connector === row.connector && (candidate.access?.name ?? null) === row.access)
+  const form = connectorForms(row.connector, declared).find((candidate) => (candidate.access?.name ?? null) === row.access)
   if (!form) {
     console.error(`[platform] connectionStep: no account form for ${row.connector} (access ${row.access ?? "none"})`)
     throw new PlatformError("internal", "Internal error.")

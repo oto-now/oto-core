@@ -1,5 +1,5 @@
 import type { AnchorHTMLAttributes } from "react"
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AccountView, ConnectorAccountForm, OrgConnector } from "@otomata_tech/oto_platform/schemas"
 import {
@@ -11,13 +11,13 @@ import {
   type DonneesDesConnecteurs,
   type EcranConnecteursProps,
 } from "@otomata_tech/oto_platform/ui"
-import { simulerLesDialogues } from "../../helpers/dialogue"
+import { coucheDuDessus, simulerLesDialogues } from "../../helpers/dialogue"
 import { choisirDansLaListe, libellesDesChoix } from "../../helpers/liste-de-choix"
 
-// L'écran « Connecteurs » : une seule liste pour un administrateur et pour un membre, le détail d'un connecteur dans un
-// tiroir ouvert par l'adresse, son partage dans le panneau des pages, « Ajouter un connecteur », et pour un
-// administrateur « Outils de l'organisation ». `fetch` simulé pour l'API, relecture et navigation fournies par des
-// contextes de test.
+// L'écran « Connecteurs » : un seul objet, le connecteur, une seule liste pour un administrateur et pour un membre, l'état
+// vide qui apprend à s'en servir, le détail d'un connecteur dans un tiroir ouvert par l'adresse, son partage dans le
+// panneau des pages, « Ajouter un connecteur », et pour un administrateur le blocage d'un outil, geste sur l'outil dans
+// le catalogue et dans le détail. `fetch` simulé pour l'API, relecture et navigation fournies par des contextes de test.
 
 const ICI = "/admin/connectors"
 const LEA = "0b6f1f0e-1c1a-4a8e-9a51-0d7c1a2b3c01"
@@ -142,6 +142,9 @@ const ligneDe = (libelle: string) => {
 
 const detailDe = (compte: AccountView) => within(screen.getByRole("dialog", { name: compte.label }))
 
+/** Les groupes de fonctions du détail d'un compte, par le nom de leur ligne repliable. */
+const groupesDe = (compte: AccountView) => [...screen.getByRole("dialog", { name: compte.label }).querySelectorAll("summary[aria-label]")].map((ligne) => ligne.getAttribute("aria-label"))
+
 beforeAll(simulerLesDialogues)
 
 beforeEach(() => {
@@ -163,24 +166,25 @@ describe("EcranConnecteurs, the list", () => {
     expect(screen.getByText("Les outils que votre assistant peut utiliser pour vous.")).toBeInTheDocument()
 
     const banque = ligneDe("Banque")
-    expect(banque.getByText("Crm Pro", { selector: ".oto-caption" })).toBeInTheDocument()
+    expect(banque.getByRole("link", { name: "Banque" })).toHaveAccessibleDescription("Crm Pro")
     expect(banque.getByText("Équipe Finance +1")).toBeInTheDocument()
     expect(banque.getByText("Non testé")).toBeInTheDocument()
     expect(banque.queryByRole("button")).toBeNull()
 
     const agenda = ligneDe("Agenda de Paul")
-    expect(agenda.getByText("Microsoft 365", { selector: ".oto-caption" })).toBeInTheDocument()
+    expect(agenda.getByRole("link", { name: "Agenda de Paul" })).toHaveAccessibleDescription("Microsoft 365")
     expect(agenda.getByText("Partagé par Paul Durand")).toBeInTheDocument()
-    expect(agenda.getByText("Lecture seule")).toBeInTheDocument()
+    expect(agenda.getByText("Lire")).toBeInTheDocument()
 
     const ventes = ligneDe("Mail Ventes")
-    expect(ventes.getByText("mail", { selector: ".oto-caption" })).toBeInTheDocument()
+    expect(ventes.getByRole("link", { name: "Mail Ventes" })).toHaveAccessibleDescription("mail")
     expect(ventes.getByText("Équipe Ventes")).toBeInTheDocument()
-    expect(ventes.getByText("Lecture et écriture")).toBeInTheDocument()
+    expect(ventes.getByText("Lire et modifier")).toBeInTheDocument()
 
-    expect(screen.getByText("Un connecteur est privé tant que vous ne le partagez pas.")).toBeInTheDocument()
-    // Ni l'îlot de l'administrateur, ni les mots du moteur.
+    expect(screen.getByText(/relié à un compte : le vôtre, celui d'une équipe ou de l'organisation\. Il est privé tant que vous ne le partagez pas\./)).toBeInTheDocument()
+    // Un seul objet : ni liste d'outils, ni « Autorisé », ni les mots du moteur.
     expect(screen.queryByRole("region", { name: "Outils de l'organisation" })).toBeNull()
+    expect(screen.queryByText(/Autorisé/)).toBeNull()
     expect(screen.queryByText(/secret|activ/i)).toBeNull()
   })
 
@@ -206,10 +210,11 @@ describe("EcranConnecteurs, the list", () => {
     expect(naviguer).toHaveBeenLastCalledWith(`${ICI}?filter=shared&q=mail+3`)
   })
 
-  it("should say a search without answer, and keep the field to clear it", () => {
-    rendre({}, { vue: { q: "introuvable" } })
+  it("should say a search without answer, keep the field, and offer to clear it, the filter kept", () => {
+    rendre({}, { vue: { q: "introuvable", filtre: "mine" } })
     expect(screen.getByText("Aucun connecteur ne correspond à « introuvable ».")).toBeInTheDocument()
     expect(screen.getByRole("searchbox", { name: "Rechercher un connecteur" })).toHaveValue("introuvable")
+    expect(screen.getByRole("link", { name: "Effacer la recherche" })).toHaveAttribute("href", `${ICI}?filter=mine`)
   })
 
   it("should offer the gesture of a state to whoever may make it: the key to enter leads to the detail, the owner reconnects, the others read whom to ask", async () => {
@@ -230,18 +235,37 @@ describe("EcranConnecteurs, the list", () => {
     fireEvent.click(ligneDe("Mon agenda").getByRole("button", { name: "Reconnecter Mon agenda" }))
     await waitFor(() => expect(assign).toHaveBeenCalledWith("https://login.example.test/authorize?state=s"))
     expect(envois()).toEqual([{ url: "/api/platform/connector-consent", methode: "POST", corps: { connector: "microsoft", return_to: ICI } }])
+    // Le geste de la ligne garde sa propre action ; un clic ailleurs sur la ligne, la cellule de l'état, ouvre le détail.
+    expect(naviguer).not.toHaveBeenCalled()
+    fireEvent.click(agenda.getByText("À reconnecter"))
+    expect(naviguer).toHaveBeenCalledWith(`${ICI}?connector=${AGENDA.id}`)
   })
 
-  it("should say an empty page and offer to add a connector, once", () => {
+  it("should teach the empty page in three steps, offer to add a connector once, and open the sheet of a tool from its logo, the same for an administrator", () => {
+    for (const donnees of [{ accounts: [] }, { accounts: [], connectors: [MAIL, CRM], ...ADMINISTRE }]) {
+      const { unmount } = rendre(donnees)
+      expect(screen.getByRole("heading", { level: 2, name: "Votre assistant n'a encore accès à aucun outil" })).toBeInTheDocument()
+      expect(screen.getAllByRole("listitem").slice(0, 3).map((etape) => etape.textContent)).toEqual([
+        expect.stringContaining("Choisissez un outil"),
+        expect.stringContaining("Connectez votre compte"),
+        expect.stringContaining("Demandez à votre assistant"),
+      ])
+      expect(screen.getAllByRole("button", { name: "Ajouter un connecteur" })).toHaveLength(1)
+      expect(screen.queryByRole("table")).toBeNull()
+      expect(screen.queryByRole("region", { name: "Outils de l'organisation" })).toBeNull()
+      unmount()
+    }
     rendre({ accounts: [] })
-    expect(screen.getByText("Aucun connecteur pour l'instant")).toBeInTheDocument()
-    expect(screen.getAllByRole("button", { name: "Ajouter un connecteur" })).toHaveLength(1)
-    expect(screen.queryByRole("table")).toBeNull()
+    fireEvent.click(within(screen.getByRole("list", { name: "Quelques outils" })).getByRole("button", { name: "Crm Pro" }))
+    const fenetre = within(screen.getByRole("dialog", { name: "Ajouter un connecteur" }))
+    expect(fenetre.getByRole("heading", { name: "Crm Pro" })).toHaveFocus()
+    fireEvent.click(fenetre.getByRole("button", { name: "Tous les outils" }))
+    expect(fenetre.getByRole("heading", { name: "Choisir un outil" })).toHaveFocus()
   })
 
   it("should say a failed read in an alert, with a way to retry, and render a busy status while loading", () => {
     const { unmount } = rendre({ error: "Une erreur est survenue. Réessayez." })
-    expect(screen.getByRole("alert")).toHaveTextContent("Une erreur est survenue. Réessayez.")
+    expect(screen.getByRole("alert")).toHaveTextContent("Les connecteurs n'ont pas pu être lus.Une erreur est survenue. Réessayez.")
     expect(screen.getByRole("link", { name: "Réessayer" })).toHaveAttribute("href", ICI)
     expect(screen.queryByRole("button", { name: "Ajouter un connecteur" })).toBeNull()
     unmount()
@@ -251,20 +275,29 @@ describe("EcranConnecteurs, the list", () => {
 })
 
 describe("EcranConnecteurs, the detail of a connector", () => {
-  it("should open the account of the address in a drawer: its state, who has access, what the assistant may do and its connection; the close button and Escape lead back to the list", () => {
+  it("should open the account of the address in a drawer: its tool, its state, who may use it, what the assistant may do by group and its connection; the close button and Escape lead back to the list", () => {
     rendre({}, { vue: { filtre: "mine", compte: BANQUE.id } })
     const detail = detailDe(BANQUE)
+    expect(detail.getByText("Crm Pro · clé posée le 2 novembre 2026")).toBeInTheDocument()
     expect(detail.getByText("Non testé")).toBeInTheDocument()
-    expect(detail.getAllByRole("listitem").slice(0, 3).map((ligne) => ligne.textContent)).toEqual([
-      expect.stringMatching(/Léa Bernard.*vous.*Propriétaire$/),
-      expect.stringMatching(/Équipe Finance.*Lecture seule$/),
-      expect.stringMatching(/Paul Durand.*Lecture et écriture$/),
+    const acces = within(detail.getByRole("heading", { name: "Qui peut s'en servir" }).closest("section") ?? document.body)
+    // Le champ et la liste, comme à l'ajout : ni bouton « Partager », ni phrase « Privé », le journal en lien à droite du titre.
+    expect(acces.getByRole("combobox", { name: "Ajouter une personne ou une équipe" })).toBeInTheDocument()
+    expect(acces.getByText("Propriétaire").closest(".oto-pop-row")).toHaveTextContent(/Léa Bernardvous.*Propriétaire$/)
+    expect(acces.getAllByRole("listitem").map((ligne) => ligne.textContent)).toEqual([expect.stringContaining("Équipe Finance"), expect.stringContaining("Paul Durand")])
+    expect(acces.getByRole("button", { name: "Journal des partages de Banque" })).toBeInTheDocument()
+    expect(detail.queryByRole("button", { name: /^Partager/ })).toBeNull()
+    expect(detail.queryByText(/^Privé/)).toBeNull()
+    // « Remplacer la clé » à côté de « Tester », dans la bande d'état.
+    const etat = within(detail.getByRole("group", { name: "État" }))
+    expect([etat.getByRole("button", { name: "Remplacer la clé de Banque" }), etat.getByRole("button", { name: "Tester Banque" })]).toHaveLength(2)
+    // Trois groupes repliés, leur nombre de fonctions ; seules les sensibles demandent l'accord.
+    expect(groupesDe(BANQUE)).toEqual([
+      "Lire. 2 fonctions, afficher la liste",
+      "Créer et modifier. 1 fonction, afficher la liste",
+      "Avec votre accord, il vous demande avant. 1 fonction, afficher la liste",
     ])
-    expect(detail.getByText("actions de lecture").previousElementSibling).toHaveTextContent("2")
-    expect(detail.getByText("action d'écriture").previousElementSibling).toHaveTextContent("1")
-    expect(detail.getByText("action sensible").previousElementSibling).toHaveTextContent("1")
     expect(detail.getByText("crm.delete")).toBeInTheDocument()
-    expect(detail.getByText("Clé posée le 2 novembre 2026. Jamais réaffichée, jamais transmise à l'assistant.")).toBeInTheDocument()
 
     fireEvent.click(detail.getByRole("button", { name: "Fermer le détail" }))
     expect(naviguer).toHaveBeenLastCalledWith(`${ICI}?filter=mine`)
@@ -282,8 +315,10 @@ describe("EcranConnecteurs, the detail of a connector", () => {
   it("should offer nothing reserved to who manages the account under that level, and say who manages it", () => {
     rendre({ accounts: [{ ...BANQUE, owner: A_PAUL, viewerLevel: "sensitive" }], partages: {} }, { vue: { compte: BANQUE.id } })
     const detail = detailDe(BANQUE)
-    expect(detail.getByText("Votre accès : Toutes les actions. Géré par Paul Durand.")).toBeInTheDocument()
-    for (const geste of [/^Partager/, /^Gérer les accès/, /la clé/, /^Désactiver/, /^Journal des partages/, /^Tester/, /^Modifier le nom/]) expect(detail.queryByRole("button", { name: geste })).toBeNull()
+    expect(detail.getByText("Géré par Paul Durand.")).toBeInTheDocument()
+    expect(detail.getAllByRole("listitem")[1]).toHaveTextContent(/^.*Léa Bernard.*vous.*Tout, avec accord$/)
+    expect(detail.queryByRole("heading", { name: "Arrêter" })).toBeNull()
+    for (const geste of [/^Partager/, /^Gérer les accès/, /la clé/, /^Désactiver/, /^Journal des partages/, /^Tester/, /^Modifier le nom/, /^Bloquer/]) expect(detail.queryByRole("button", { name: geste })).toBeNull()
     cleanup()
     rendre({ accounts: [{ ...BANQUE, owner: A_PAUL, viewerLevel: "sensitive", status: "disabled" }], partages: {} }, { vue: { compte: BANQUE.id } })
     for (const geste of [/^Réactiver/, /la clé/, /^Tester/]) expect(detailDe(BANQUE).queryByRole("button", { name: geste })).toBeNull()
@@ -329,7 +364,7 @@ describe("EcranConnecteurs, the detail of a connector", () => {
     await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(1))
     expect(envois()).toEqual([{ url: `/api/platform/admin/accounts/${BANQUE.id}/disable`, methode: "POST", corps: {} }])
     // La relecture emporte le bouton : le focus l'attend au titre de l'état, qui reste.
-    expect(detail.getByRole("heading", { name: "État" })).toHaveFocus()
+    expect(detail.getByRole("group", { name: "État" })).toHaveFocus()
   })
 
   it("should enable a disabled account again without a question, keeping its key form, and say a refusal by its reason", async () => {
@@ -342,11 +377,11 @@ describe("EcranConnecteurs, the detail of a connector", () => {
     fireEvent.click(detail.getByRole("button", { name: "Réactiver Banque" }))
     await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(1))
     expect(envois()).toEqual([{ url: `/api/platform/admin/accounts/${BANQUE.id}/enable`, methode: "POST", corps: {} }])
-    expect(detail.getByRole("heading", { name: "État" })).toHaveFocus()
+    expect(detail.getByRole("group", { name: "État" })).toHaveFocus()
 
     fetchMock.mockImplementation(async () => reponse(403, { error: { code: "not_enabled", details: { reason: "closed", administrators: [{ name: "Claire Morel" }] } } }))
     fireEvent.click(detail.getByRole("button", { name: "Réactiver Banque" }))
-    expect(await detail.findByText("Cet outil a été fermé par un administrateur. Un administrateur peut le rouvrir.")).toBeInTheDocument()
+    expect(await detail.findByText("Cet outil a été bloqué pour l'organisation par un administrateur. Un administrateur peut le débloquer.")).toBeInTheDocument()
   })
 
   it("should test a connector for who manages it, say a failed test and too many tests, and offer no test under that level", async () => {
@@ -373,7 +408,7 @@ describe("EcranConnecteurs, the detail of a connector", () => {
     const { unmount } = rendre({ accounts: [teste] }, { vue: { compte: BANQUE.id } })
     expect(ligneDe("Banque").getByText("Test en échec")).toBeInTheDocument()
     // La raison se dit en français par le code du moteur ; sa phrase reste lisible, repliée.
-    expect(detailDe(BANQUE).getByText("Le service est injoignable. Testé le 14 novembre 2026.")).toBeInTheDocument()
+    expect(detailDe(BANQUE).getByText("· le service est injoignable. Testé le 14 novembre 2026.")).toBeInTheDocument()
     expect(detailDe(BANQUE).getByText("Crm is unreachable.")).toBeInTheDocument()
     unmount()
 
@@ -393,7 +428,7 @@ describe("EcranConnecteurs, the detail of a connector", () => {
     fetchMock.mockImplementation(async () => reponse(200, { data: { account: BANQUE } }))
     rendre({ accounts: [{ ...BANQUE, description: "Les relevés du compte courant" }, AGENDA] }, { vue: { compte: BANQUE.id } })
     // La description remplace le nom de l'outil sous le libellé, et se lit dans le détail.
-    expect(screen.getByRole("link", { name: "Banque" }).closest("td")?.querySelector(".oto-caption")).toHaveTextContent("Les relevés du compte courant")
+    expect(screen.getByRole("link", { name: "Banque" })).toHaveAccessibleDescription("Les relevés du compte courant")
     const detail = detailDe(BANQUE)
     fireEvent.click(detail.getByRole("button", { name: "Modifier le nom de Banque" }))
     const formulaire = within(detail.getByRole("form", { name: "Nom et description de Banque" }))
@@ -432,39 +467,34 @@ describe("EcranConnecteurs, the detail of a connector", () => {
     fireEvent.click(detailDe(BANQUE).getByRole("button", { name: "Journal des partages de Banque" }))
     const journal = await screen.findByRole("list", { name: "Journal des partages de Banque" })
     expect(within(journal).getAllByRole("listitem").map((ligne) => ligne.textContent)).toEqual([
-      expect.stringMatching(/^18 octobre 2026 à \d\d:12 · Léa Bernard a retiré le partage à Paul Durand \(Lecture seule\)$/),
-      expect.stringMatching(/^17 octobre 2026 à \d\d:00 · Une personne qui n'est plus membre a partagé à l'équipe Support \(Lecture et écriture, avant : Lecture seule\)$/),
-      expect.stringMatching(/^16 octobre 2026 à \d\d:00 · Hors session a partagé à toute l'organisation \(Toutes les actions\)$/),
+      expect.stringMatching(/^18 octobre 2026 à \d\d:12 · Léa Bernard a retiré le partage à Paul Durand \(Lire\)$/),
+      expect.stringMatching(/^17 octobre 2026 à \d\d:00 · Une personne qui n'est plus membre a partagé à l'équipe Support \(Lire et modifier, avant : Lire\)$/),
+      expect.stringMatching(/^16 octobre 2026 à \d\d:00 · Hors session a partagé à toute l'organisation \(Tout, avec accord\)$/),
     ])
     expect(envois()).toEqual([{ url: `/api/platform/admin/accounts/${BANQUE.id}/share-journal`, methode: "GET", corps: undefined }])
   })
 })
 
 describe("EcranConnecteurs, sharing a connector", () => {
-  const ouvrir = (libelle: RegExp = /^Partager Banque$/) => {
-    fireEvent.click(detailDe(BANQUE).getByRole("button", { name: libelle }))
-    return within(screen.getByRole("dialog", { name: "Partager « Banque »" }))
-  }
+  /** « Qui peut s'en servir » du détail de `compte` : le champ et la liste, sans dialogue. */
+  const ouvrir = (compte: AccountView = BANQUE) => within(detailDe(compte).getByRole("heading", { name: "Qui peut s'en servir" }).closest("section") ?? document.body)
 
-  it("should open the panel from « Partager » and from « Gérer les accès », with the shares read and what the engine does of a personal account", () => {
+  it("should show the field and the shares read in the detail, with what the engine does of a personal account", () => {
     rendre({}, { vue: { compte: BANQUE.id } })
-    const panneau = ouvrir(/^Gérer les accès de Banque$/)
+    const panneau = ouvrir()
     expect(within(panneau.getByRole("list", { name: "Personnes et équipes ajoutées" })).getAllByRole("listitem").map((ligne) => ligne.textContent)).toEqual([
       expect.stringContaining("Équipe Finance"),
       expect.stringContaining("Paul Durand"),
     ])
-    expect(libellesDesChoix(panneau.getByLabelText("Accès de Paul Durand"))).toEqual(["Toutes les actions", "Lecture et écriture", "Lecture seule", "Retirer l'accès"])
-    expect(panneau.getByText(/L'assistant de la personne s'en servira quand elle le lui demandera en le nommant\. La clé reste cachée : personne ne peut la lire ni la copier\./)).toBeInTheDocument()
-    fireEvent.click(panneau.getByRole("button", { name: "Fermer" }))
-    expect(screen.queryByRole("dialog", { name: "Partager « Banque »" })).toBeNull()
-    expect(ouvrir().getByRole("combobox", { name: "Ajouter une personne ou une équipe" })).toBeInTheDocument()
+    expect(libellesDesChoix(panneau.getByLabelText("Accès de Paul Durand"))).toEqual(["Lire", "Lire et modifier", "Tout, avec accord", "Retirer l'accès"])
+    expect(panneau.getByText("Les personnes ajoutées s'en serviront en le nommant ; la clé reste cachée.")).toBeInTheDocument()
+    expect(panneau.getByRole("combobox", { name: "Ajouter une personne ou une équipe" })).toBeInTheDocument()
   })
 
   it("should say that the assistant of the members uses a team account without naming it", () => {
     const dEquipe: AccountView = { ...MAIL_VENTES, viewerLevel: "manage" }
     rendre({ accounts: [dEquipe], partages: { [dEquipe.id]: { general: null, rules: [] } } }, { vue: { compte: dEquipe.id } })
-    fireEvent.click(detailDe(dEquipe).getByRole("button", { name: "Partager Mail Ventes" }))
-    expect(screen.getByText(/L'assistant des membres s'en sert sans avoir à le nommer\./)).toBeInTheDocument()
+    expect(ouvrir(dEquipe).getByText("Les membres de Ventes s'en servent sans le nommer ; la clé reste cachée.")).toBeInTheDocument()
   })
 
   it("should propose the teams and the people that answer a name, never the owner of a personal account nor a subject already added, and add the chosen one in read only", async () => {
@@ -483,15 +513,15 @@ describe("EcranConnecteurs, sharing a connector", () => {
 
     await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(1))
     expect(envois()).toEqual([{ url: "/api/platform/admin/account-rules", methode: "POST", corps: { accountId: BANQUE.id, subject: { kind: "team", id: VENTES }, level: "read" } }])
-    expect(panneau.getByRole("status")).toHaveTextContent("Équipe Ventes : lecture seule.")
+    expect(panneau.getByRole("status")).toHaveTextContent("Équipe Ventes : lire.")
   })
 
-  it("should change the level of a line, never offering the management, and remove an access without a further question", async () => {
+  it("should change the level of a line, never offering the management to who does not administer, and remove an access without a further question", async () => {
     // Une réponse neuve par appel : le corps d'une `Response` ne se lit qu'une fois.
     fetchMock.mockImplementation(async () => reponse(200, { data: {} }))
     rendre({}, { vue: { compte: BANQUE.id } })
     const panneau = ouvrir()
-    choisirDansLaListe(panneau.getByLabelText("Accès de Équipe Finance"), /^Toutes les actions/)
+    choisirDansLaListe(panneau.getByLabelText("Accès de Équipe Finance"), "Tout, avec accord")
     await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(1))
     choisirDansLaListe(panneau.getByLabelText("Accès de Paul Durand"), "Retirer l'accès")
     await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(2))
@@ -499,20 +529,23 @@ describe("EcranConnecteurs, sharing a connector", () => {
       { url: "/api/platform/admin/account-rules", methode: "POST", corps: { accountId: BANQUE.id, subject: { kind: "team", id: FINANCE }, level: "sensitive" } },
       { url: `/api/platform/admin/account-rules/${PARTAGES_DE_BANQUE.rules[1].id}`, methode: "DELETE", corps: undefined },
     ])
-    await waitFor(() => expect(screen.getByRole("heading", { name: /Personnes et équipes ajoutées/ })).toHaveFocus())
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Qui peut s'en servir" })).toHaveFocus())
   })
 
-  it("should set the rule of the whole organisation, and remove it on « Aucun accès »", async () => {
+  it("should open the connector to the whole organisation from its link, then remove its access from its line", async () => {
     fetchMock.mockImplementation(async () => reponse(200, { data: {} }))
     const { rerender } = rendre({}, { vue: { compte: BANQUE.id } })
     const panneau = ouvrir()
-    expect(libellesDesChoix(panneau.getByLabelText("Accès de toute l'organisation"))).toEqual(["Toutes les actions", "Lecture et écriture", "Lecture seule", "Aucun accès"])
-    choisirDansLaListe(panneau.getByLabelText("Accès de toute l'organisation"), /^Lecture seule/)
+    // Sans accès de toute l'organisation, pas de ligne « Aucun accès » : le lien qui l'ouvre.
+    expect(panneau.queryByLabelText("Accès de toute l'organisation")).toBeNull()
+    fireEvent.click(panneau.getByRole("button", { name: "Ouvrir à toute l'organisation" }))
     await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(1))
 
     const general = { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c09", level: "read" as const }
     rerender(ecran({ partages: { [BANQUE.id]: { ...PARTAGES_DE_BANQUE, general } } }, { vue: { compte: BANQUE.id } }))
-    choisirDansLaListe(panneau.getByLabelText("Accès de toute l'organisation"), "Aucun accès")
+    expect(panneau.queryByRole("button", { name: "Ouvrir à toute l'organisation" })).toBeNull()
+    expect(libellesDesChoix(panneau.getByLabelText("Accès de toute l'organisation"))).toEqual(["Lire", "Lire et modifier", "Tout, avec accord", "Retirer l'accès"])
+    choisirDansLaListe(panneau.getByLabelText("Accès de toute l'organisation"), "Retirer l'accès")
     await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(2))
     expect(envois()).toEqual([
       { url: "/api/platform/admin/account-rules", methode: "POST", corps: { accountId: BANQUE.id, subject: { kind: "org" }, level: "read" } },
@@ -526,23 +559,23 @@ describe("EcranConnecteurs, sharing a connector", () => {
     const maRegle = { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c07", subject: { kind: "user" as const, id: LEA, name: "Léa Bernard" }, level: "manage" as const }
     const { rerender } = rendre({ accounts: [dePaul], partages: { [BANQUE.id]: { general: null, rules: [maRegle] } } }, { vue: { compte: BANQUE.id } })
     const panneau = ouvrir()
-    expect(libellesDesChoix(panneau.getByLabelText("Accès de Léa Bernard"))).toEqual(["Gestion", "Toutes les actions", "Lecture et écriture", "Lecture seule", "Retirer l'accès"])
-    choisirDansLaListe(panneau.getByLabelText("Accès de Léa Bernard"), /^Lecture seule/)
+    expect(libellesDesChoix(panneau.getByLabelText("Accès de Léa Bernard"))).toEqual(["Gestion", "Lire", "Lire et modifier", "Tout, avec accord", "Retirer l'accès"])
+    choisirDansLaListe(panneau.getByLabelText("Accès de Léa Bernard"), "Lire")
     await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(1))
 
-    // La relecture : elle ne gère plus le compte, ni panneau ni « Partager ».
+    // La relecture : elle ne gère plus le compte, ni champ ni niveaux à changer.
     rerender(ecran({ accounts: [{ ...dePaul, viewerLevel: "read" }], partages: {} }, { vue: { compte: BANQUE.id } }))
-    expect(screen.queryByRole("dialog", { name: "Partager « Banque »" })).toBeNull()
-    await waitFor(() => expect(detailDe(BANQUE).getByRole("heading", { name: "État" })).toHaveFocus())
+    expect(detailDe(BANQUE).queryByRole("combobox", { name: "Ajouter une personne ou une équipe" })).toBeNull()
+    await waitFor(() => expect(detailDe(BANQUE).getByRole("group", { name: "État" })).toHaveFocus())
   })
 
   it("should say a refusal of the service and keep the level served", async () => {
     fetchMock.mockResolvedValue(reponse(403, { error: { code: "forbidden", message: "server text" } }))
     rendre({}, { vue: { compte: BANQUE.id } })
     const panneau = ouvrir()
-    choisirDansLaListe(panneau.getByLabelText("Accès de Paul Durand"), /^Lecture seule/)
+    choisirDansLaListe(panneau.getByLabelText("Accès de Paul Durand"), "Lire")
     expect(await panneau.findByRole("alert")).toHaveTextContent("Seule une personne qui gère ce connecteur peut le partager.")
-    expect(panneau.getByLabelText("Accès de Paul Durand")).toHaveTextContent("Lecture et écriture")
+    expect(panneau.getByLabelText("Accès de Paul Durand")).toHaveTextContent("Lire et modifier")
     expect(rafraichir).not.toHaveBeenCalled()
   })
 })
@@ -567,16 +600,23 @@ describe("EcranConnecteurs, adding a connector", () => {
     return within(screen.getByRole("dialog", { name: "Ajouter un connecteur" }))
   }
 
-  /** Le texte d'une carte sans son avatar, caché aux lecteurs d'écran. */
+  /** Le nom d'une carte : son texte sans sa tuile, cachée aux lecteurs d'écran, ni ce qu'elle dit dessous. */
   const nomDe = (carte: HTMLElement) => {
     const copie = carte.cloneNode(true)
     if (!(copie instanceof HTMLElement)) return null
-    copie.querySelectorAll('[aria-hidden="true"]').forEach((cache) => cache.remove())
+    copie.querySelectorAll('[aria-hidden="true"], .oto-caption, [role="img"]').forEach((cache) => cache.remove())
     return copie.textContent
   }
 
-  /** Les noms des cartes du catalogue, dans l'ordre. */
-  const cartes = (fenetre: ReturnType<typeof within>) => within(fenetre.getByRole("list")).getAllByRole("button").map(nomDe)
+  /** Les noms des cartes ouvertes du catalogue, dans l'ordre, sans les gestes de gouvernance. */
+  const cartes = (fenetre: ReturnType<typeof within>) =>
+    within(fenetre.getAllByRole("list")[0])
+      .getAllByRole("button")
+      .filter((bouton) => !/^Bloquer/.test(bouton.getAttribute("aria-label") ?? ""))
+      .map(nomDe)
+
+  /** La carte d'un outil, par le début de son nom : la carte dit aussi ses fonctions. */
+  const carte = (fenetre: ReturnType<typeof within>, nom: string) => fenetre.getByRole("button", { name: new RegExp(`^${nom}`) })
 
   it("should show a member the tools they may add for themselves, never how a tool connects, and connect an account at the third party", async () => {
     const assign = vi.fn()
@@ -596,14 +636,24 @@ describe("EcranConnecteurs, adding a connector", () => {
     expect(fenetre.getByRole("heading", { name: "Choisir un outil" })).toHaveFocus()
   })
 
-  it("should say so to a member who can add nothing, and say a tool closed by an administrator without offering it", () => {
+  it("should say so to a member who can add nothing, and put a tool blocked by an administrator at the bottom, greyed, saying by whom and whom to ask", () => {
     const { unmount } = rendre({ connectors: [MAIL] })
     expect(ouvrirLaFenetre().getByText("Aucun outil à ajouter pour l'instant. Un administrateur peut ajouter un connecteur et le partager avec vous.")).toBeInTheDocument()
     unmount()
-    rendre({ connectors: [{ ...CRM, state: "inactive", closedBy: { userId: "user-claire", name: "Claire Morel" } }] })
+    rendre({ connectors: [{ ...CRM, state: "inactive", closedBy: { userId: "user-claire", name: "Claire Morel" } }, MS] })
     const fenetre = ouvrirLaFenetre()
-    expect(fenetre.getByText("Fermé par un administrateur")).toBeInTheDocument()
-    expect(fenetre.queryByRole("button", { name: "Crm Pro" })).toBeNull()
+    expect(cartes(fenetre)).toEqual(["Microsoft 365"])
+    const bloques = within(fenetre.getByRole("region", { name: "Bloqués pour l'organisation" }))
+    expect(bloques.getByText("Bloqué par Claire Morel. Demandez à un administrateur si vous en avez besoin.")).toBeInTheDocument()
+    expect(bloques.queryByRole("button")).toBeNull()
+    expect(fenetre.queryByRole("button", { name: /^Bloquer/ })).toBeNull()
+  })
+
+  it("should say a search of the catalogue without answer, and where to ask for a missing tool", () => {
+    rendre()
+    const fenetre = ouvrirLaFenetre()
+    fireEvent.change(fenetre.getByRole("searchbox", { name: "Rechercher un outil" }), { target: { value: "introuvable" } })
+    expect(fenetre.getByRole("status")).toHaveTextContent("Aucun outil ne correspond à « introuvable ».Un outil manque ? Dites-le à un administrateur de l'organisation.")
   })
 
   it("should let a member add a key connector: the key tested once complete, then the account, its key, its description and its test, the key never shown again", async () => {
@@ -611,16 +661,17 @@ describe("EcranConnecteurs, adding a connector", () => {
       "POST admin/connectors/crm/probe": () => reponse(200, { data: { probe: SAINE } }),
       "POST admin/accounts": () => reponse(201, { data: { account: { id: CREE, label: "Crm Pro" } } }),
       [`POST admin/accounts/${CREE}/secret`]: () => reponse(200, { data: { account: { id: CREE } } }),
-      [`PATCH admin/accounts/${CREE}`]: () => reponse(200, { data: { account: { id: CREE } } }),
       [`POST admin/accounts/${CREE}/probe`]: () => reponse(200, { data: { probe: { ...SAINE, at: "2026-11-14T09:00:00.000Z" } } }),
     })
-    rendre()
+    rendre({ accounts: [AGENDA] })
     const fenetre = ouvrirLaFenetre()
-    fireEvent.click(fenetre.getByRole("button", { name: "Crm Pro" }))
+    fireEvent.click(carte(fenetre, "Crm Pro"))
     const formulaire = within(fenetre.getByRole("form", { name: "Ajouter Crm Pro" }))
-    // Un membre n'a pas le choix du propriétaire : le connecteur est à lui, et le nom proposé est libre.
-    expect(formulaire.queryByRole("group", { name: "Pour qui" })).toBeNull()
-    expect(formulaire.getByLabelText("Nom")).toHaveValue("Crm Pro")
+    // Plus de choix du propriétaire : sans partage, le connecteur est à lui, et le nom proposé le dit.
+    expect(formulaire.queryByLabelText("Propriétaire")).toBeNull()
+    expect(formulaire.getByLabelText("Nom")).toHaveValue("Crm Pro de Léa")
+    expect(formulaire.getByText("C'est ce nom que vous direz à votre assistant.")).toBeInTheDocument()
+    expect(formulaire.getByRole("heading", { name: "Ce que votre assistant pourra faire" })).toBeInTheDocument()
     const cle = formulaire.getByLabelText("Clé d'API")
     // Sans clé, la sortie d'un champ ne teste rien.
     fireEvent.blur(cle)
@@ -628,16 +679,14 @@ describe("EcranConnecteurs, adding a connector", () => {
     // Une frappe ne teste rien : la clé part à la sortie du champ.
     fireEvent.change(cle, { target: { value: CLE } })
     expect(envois()).toEqual([])
-    fireEvent.change(formulaire.getByLabelText("Description (facultatif)"), { target: { value: "Le suivi des clients" } })
     // « Ajouter » aussitôt sorti du champ, le test encore en cours : la même clé ne part pas deux fois.
     fireEvent.blur(cle)
-    fireEvent.click(formulaire.getByRole("button", { name: "Ajouter" }))
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter le connecteur" }))
     await waitFor(() => expect(naviguer).toHaveBeenLastCalledWith(`${ICI}?connector=${CREE}`))
     expect(envois()).toEqual([
       { url: "/api/platform/admin/connectors/crm/probe", methode: "POST", corps: { fields: { api_key: CLE }, settings: { region: "us" } } },
-      { url: "/api/platform/admin/accounts", methode: "POST", corps: { connector: "crm", owner_kind: "user", label: "Crm Pro", mode: "reel" } },
+      { url: "/api/platform/admin/accounts", methode: "POST", corps: { connector: "crm", owner_kind: "user", label: "Crm Pro de Léa", mode: "reel" } },
       { url: `/api/platform/admin/accounts/${CREE}/secret`, methode: "POST", corps: { secret: { api_key: CLE }, settings: { region: "us" } } },
-      { url: `/api/platform/admin/accounts/${CREE}`, methode: "PATCH", corps: { description: "Le suivi des clients" } },
       { url: `/api/platform/admin/accounts/${CREE}/probe`, methode: "POST", corps: {} },
     ])
     expect(rafraichir).toHaveBeenCalledTimes(1)
@@ -645,31 +694,32 @@ describe("EcranConnecteurs, adding a connector", () => {
     expect(screen.queryByDisplayValue(CLE)).toBeNull()
   })
 
-  it("should ask « Ajouter quand même ? » after a failed test, create only from that question and only for the key that failed, and say a name already taken, the entry kept", async () => {
+  it("should ask « Ajouter quand même ? » after a failed test, create only from that question and only for the key that failed, and show the name to change when it is already taken, the entry kept", async () => {
     const creation = vi.fn(() => reponse(409, { error: { code: "conflict", details: { reason: "label_taken" } } }))
     const sonde = vi.fn(() => reponse(200, { data: { probe: { healthy: false, code: "credential_rejected", reason: "Crm refused the key. (key_rejected)", balance: null } } }))
     parRoute({ "POST admin/connectors/crm/probe": sonde, "POST admin/accounts": creation })
-    rendre()
+    rendre({ accounts: [AGENDA] })
     const fenetre = ouvrirLaFenetre()
-    fireEvent.click(fenetre.getByRole("button", { name: "Crm Pro" }))
+    fireEvent.click(carte(fenetre, "Crm Pro"))
     const formulaire = within(fenetre.getByRole("form", { name: "Ajouter Crm Pro" }))
     fireEvent.change(formulaire.getByLabelText("Clé d'API"), { target: { value: CLE } })
     // « Ajouter » sans être sorti du champ : la clé se teste d'abord, et son échec pose la question au lieu de créer.
-    fireEvent.click(formulaire.getByRole("button", { name: "Ajouter" }))
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter le connecteur" }))
     const question = within(await formulaire.findByRole("group", { name: "Ajouter quand même ?" }))
     expect(formulaire.getByText("Crm refused the key. (key_rejected)")).toBeInTheDocument()
     // « Ajouter » de nouveau, un double clic par exemple : toujours rien de créé, et la même clé ne se reteste pas.
-    fireEvent.click(formulaire.getByRole("button", { name: "Ajouter" }))
-    await waitFor(() => expect(formulaire.getByRole("button", { name: "Ajouter" })).toBeEnabled())
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter le connecteur" }))
+    await waitFor(() => expect(screen.getByRole("button", { name: "Ajouter le connecteur" })).toBeEnabled())
     expect([sonde.mock.calls.length, creation.mock.calls.length]).toEqual([1, 0])
     // Une autre clé, saisie sans sortir du champ : « Ajouter quand même » la teste, et ne crée rien sur son échec.
     fireEvent.change(formulaire.getByLabelText("Clé d'API"), { target: { value: `${CLE}-2` } })
     fireEvent.click(question.getByRole("button", { name: "Ajouter quand même" }))
     await waitFor(() => expect(sonde).toHaveBeenCalledTimes(2))
-    await waitFor(() => expect(formulaire.getByRole("button", { name: "Ajouter" })).toBeEnabled())
+    await waitFor(() => expect(screen.getByRole("button", { name: "Ajouter le connecteur" })).toBeEnabled())
     expect(creation).not.toHaveBeenCalled()
     fireEvent.click(within(formulaire.getByRole("group", { name: "Ajouter quand même ?" })).getByRole("button", { name: "Ajouter quand même" }))
     expect(await formulaire.findByText("Un connecteur du même propriétaire porte déjà ce nom.")).toBeInTheDocument()
+    await waitFor(() => expect(formulaire.getByLabelText("Nom")).toHaveFocus())
     expect([sonde.mock.calls.length, creation.mock.calls.length]).toEqual([2, 1])
     expect(formulaire.getByLabelText("Clé d'API")).toHaveValue(`${CLE}-2`)
     expect(naviguer).not.toHaveBeenCalled()
@@ -680,15 +730,13 @@ describe("EcranConnecteurs, adding a connector", () => {
       "POST admin/connectors/crm/probe": () => reponse(200, { data: { probe: SAINE } }),
       "POST admin/accounts": () => reponse(201, { data: { account: { id: CREE, label: "Crm Pro" } } }),
       [`POST admin/accounts/${CREE}/secret`]: () => reponse(400, { error: { code: "invalid_arguments" } }),
-      [`PATCH admin/accounts/${CREE}`]: () => reponse(200, { data: { account: { id: CREE } } }),
     })
     rendre()
     const fenetre = ouvrirLaFenetre()
-    fireEvent.click(fenetre.getByRole("button", { name: "Crm Pro" }))
+    fireEvent.click(carte(fenetre, "Crm Pro"))
     const formulaire = within(fenetre.getByRole("form", { name: "Ajouter Crm Pro" }))
     fireEvent.change(formulaire.getByLabelText("Clé d'API"), { target: { value: CLE } })
-    fireEvent.change(formulaire.getByLabelText("Description (facultatif)"), { target: { value: "Le suivi des clients" } })
-    fireEvent.click(formulaire.getByRole("button", { name: "Ajouter" }))
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter le connecteur" }))
     expect(await fenetre.findByText("« Crm Pro » est ajouté, mais il reste à terminer.")).toHaveFocus()
     expect(fenetre.getByText("Sa clé n'est pas posée : Certaines valeurs sont invalides.")).toBeInTheDocument()
     // La clé n'est pas posée : le compte ne se teste pas, et la saisie de la clé a quitté le document.
@@ -706,57 +754,160 @@ describe("EcranConnecteurs, adding a connector", () => {
     })
     rendre({ formulaires: [{ ...FORMULAIRE_CRM, probe: { available: false, balance: false } }] })
     const fenetre = ouvrirLaFenetre()
-    fireEvent.click(fenetre.getByRole("button", { name: "Crm Pro" }))
+    fireEvent.click(carte(fenetre, "Crm Pro"))
     const formulaire = within(fenetre.getByRole("form", { name: "Ajouter Crm Pro" }))
     expect(formulaire.getByText("Pas de test automatique pour cet outil : essayez-le dans votre assistant.")).toBeInTheDocument()
     fireEvent.change(formulaire.getByLabelText("Clé d'API"), { target: { value: CLE } })
     fireEvent.blur(formulaire.getByLabelText("Clé d'API"))
-    fireEvent.click(formulaire.getByRole("button", { name: "Ajouter" }))
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter le connecteur" }))
     await waitFor(() => expect(naviguer).toHaveBeenCalledTimes(1))
     expect(envois().map((envoi) => envoi.url)).toEqual(["/api/platform/admin/accounts", `/api/platform/admin/accounts/${CREE}/secret`])
   })
 
-  it("should let an administrator add a connector for a team, of a tool without a form too, and never propose themselves for it", async () => {
-    // « mail » n'a pas de formulaire : son compte se crée au mode que le connecteur admet, simulé, en un seul appel.
-    parRoute({ "POST admin/accounts": () => reponse(201, { data: { account: { id: CREE, label: "mail" } } }) })
+  it("should let an administrator give the connector of a tool without a form to a team by sharing it to that team alone, never to themselves", async () => {
+    // « mail » n'a pas de formulaire : son compte se crée au mode que le connecteur admet, simulé, pour l'organisation ou une équipe.
+    parRoute({ "POST admin/accounts": () => reponse(201, { data: { account: { id: CREE, label: "mail · Finance" } } }), "POST admin/account-rules": () => reponse(201, { data: { rule: {} } }) })
     rendre({ connectors: [MAIL, CRM, MS], ...ADMINISTRE })
     const fenetre = ouvrirLaFenetre()
     expect(cartes(fenetre)).toEqual(["Crm Pro", "mail", "Microsoft 365"])
-    fireEvent.click(fenetre.getByRole("button", { name: "mail" }))
+    fireEvent.click(carte(fenetre, "mail"))
     const formulaire = within(fenetre.getByRole("form", { name: "Ajouter mail" }))
-    const pourQui = within(formulaire.getByRole("group", { name: "Pour qui" }))
-    expect(pourQui.getAllByRole("radio").map((choix) => choix.getAttribute("value"))).toEqual(["org", "team"])
-    fireEvent.click(pourQui.getByLabelText("Une équipe"))
-    choisirDansLaListe(formulaire.getByLabelText("Équipe"), "Finance")
-    fireEvent.click(formulaire.getByRole("button", { name: "Ajouter" }))
+    // Il ne se porte pas par une personne : il part ouvert à toute l'organisation, sans ligne « Propriétaire ».
+    expect(formulaire.queryByText("Propriétaire")).toBeNull()
+    expect(formulaire.getByLabelText("Nom")).toHaveValue("mail de l'organisation")
+    choisirDansLaListe(formulaire.getByLabelText("Accès de toute l'organisation"), "Retirer l'accès")
+    fireEvent.change(formulaire.getByRole("combobox", { name: "Ajouter une personne ou une équipe" }), { target: { value: "finance" } })
+    fireEvent.click(formulaire.getByRole("option", { name: "Équipe Finance" }))
+    expect(formulaire.getByLabelText("Nom")).toHaveValue("mail · Finance")
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter le connecteur" }))
     await waitFor(() => expect(naviguer).toHaveBeenLastCalledWith(`${ICI}?connector=${CREE}`))
-    expect(envois().map((envoi) => envoi.corps)).toEqual([{ connector: "mail", owner_kind: "team", team_id: FINANCE, label: "mail", mode: "simule" }])
+    expect(envois().map((envoi) => envoi.corps)).toEqual([
+      { connector: "mail", owner_kind: "team", team_id: FINANCE, label: "mail · Finance", mode: "simule" },
+      { accountId: CREE, subject: { kind: "team", id: FINANCE }, level: "read" },
+    ])
   })
 
-  it("should let a team lead add a connector for themselves or for the team they lead, never for the organisation nor another team", async () => {
+  it("should let a team lead give a connector to the team they lead, its line carrying the level, never the organisation", async () => {
+    parRoute({ "POST admin/accounts": () => reponse(201, { data: { account: { id: CREE, label: "mail · Finance" } } }), "POST admin/account-rules": () => reponse(201, { data: { rule: {} } }) })
     rendre({ connectors: [MAIL, CRM], proprietaires: { user: true, org: false, teams: [{ id: FINANCE, name: "Finance" }] } })
     const fenetre = ouvrirLaFenetre()
     expect(cartes(fenetre)).toEqual(["Crm Pro", "mail"])
-    fireEvent.click(fenetre.getByRole("button", { name: "Crm Pro" }))
-    const formulaire = within(fenetre.getByRole("form", { name: "Ajouter Crm Pro" }))
-    const pourQui = within(formulaire.getByRole("group", { name: "Pour qui" }))
-    expect(pourQui.getAllByRole("radio").map((choix) => choix.getAttribute("value"))).toEqual(["user", "team"])
-    fireEvent.click(pourQui.getByLabelText("Une équipe"))
-    expect(libellesDesChoix(formulaire.getByLabelText("Équipe"))).toEqual(["Choisir une équipe", "Finance"])
-    fireEvent.click(fenetre.getByRole("button", { name: "Tous les outils" }))
 
-    // « mail » ne se porte que par une équipe ou l'organisation : sans autre choix, l'équipe se demande quand même.
-    parRoute({ "POST admin/accounts": () => reponse(201, { data: { account: { id: CREE, label: "mail" } } }) })
-    fireEvent.click(fenetre.getByRole("button", { name: "mail" }))
+    // « mail » ne se porte que par une équipe ou l'organisation : l'équipe qu'il dirige, d'emblée, avec son niveau.
+    fireEvent.click(carte(fenetre, "mail"))
     const pourLEquipe = within(fenetre.getByRole("form", { name: "Ajouter mail" }))
-    expect(pourLEquipe.queryByRole("group", { name: "Pour qui" })).toBeNull()
-    fireEvent.click(pourLEquipe.getByRole("button", { name: "Ajouter" }))
-    expect(await pourLEquipe.findByText("Choisissez une équipe.")).toBeInTheDocument()
-    expect(envois()).toEqual([])
-    choisirDansLaListe(pourLEquipe.getByLabelText("Équipe"), "Finance")
-    fireEvent.click(pourLEquipe.getByRole("button", { name: "Ajouter" }))
+    expect(pourLEquipe.queryByText("Propriétaire")).toBeNull()
+    expect(pourLEquipe.getByLabelText("Accès de Équipe Finance")).toHaveTextContent("Lire")
+    expect(pourLEquipe.getByText("C'est ce nom que l'équipe dira à son assistant.")).toBeInTheDocument()
+    expect(pourLEquipe.getByText("Les membres de Finance s'en serviront sans le nommer ; il reste si vous partez.")).toBeInTheDocument()
+    expect(pourLEquipe.getByRole("button", { name: "Ouvrir à toute l'organisation" })).toHaveAttribute("aria-disabled", "true")
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter le connecteur" }))
     await waitFor(() => expect(naviguer).toHaveBeenLastCalledWith(`${ICI}?connector=${CREE}`))
-    expect(envois().map((envoi) => envoi.corps)).toEqual([{ connector: "mail", owner_kind: "team", team_id: FINANCE, label: "mail", mode: "simule" }])
+    expect(envois().map((envoi) => envoi.corps)).toEqual([
+      { connector: "mail", owner_kind: "team", team_id: FINANCE, label: "mail · Finance", mode: "simule" },
+      { accountId: CREE, subject: { kind: "team", id: FINANCE }, level: "read" },
+    ])
+  })
+
+  it("should decide the owner by the share: the organisation opened by an administrator, the one team they endow, and theirs for two teams; the proposed name follows until the person types one", async () => {
+    parRoute({
+      "POST admin/accounts": () => reponse(201, { data: { account: { id: CREE, label: "Ma compta" } } }),
+      [`POST admin/accounts/${CREE}/secret`]: () => reponse(200, { data: { account: { id: CREE } } }),
+      "POST admin/account-rules": () => reponse(201, { data: { rule: {} } }),
+    })
+    // L'organisation porte déjà deux connecteurs Crm Pro : le suivant prend le rang 3.
+    const DE_L_ORGANISATION = [
+      { ...BANQUE, id: "6b2f3c1d-4e5a-4b6c-8d7e-9f0a1b2c3d81", label: "Crm Pro · Mortier & Co", owner: { kind: "org" as const } },
+      { ...BANQUE, id: "6b2f3c1d-4e5a-4b6c-8d7e-9f0a1b2c3d82", label: "Crm Pro · Filiale", owner: { kind: "org" as const } },
+    ]
+    rendre({ ...ADMINISTRE, accounts: [AGENDA, ...DE_L_ORGANISATION], organisation: "Mortier & Co", formulaires: [{ ...FORMULAIRE_CRM, fields: [], probe: { available: false, balance: false } }] })
+    const fenetre = ouvrirLaFenetre()
+    fireEvent.click(carte(fenetre, "Crm Pro"))
+    const formulaire = within(fenetre.getByRole("form", { name: "Ajouter Crm Pro" }))
+    const panneau = within(formulaire.getByRole("region", { name: "Qui pourra s'en servir" }))
+    const nom = formulaire.getByLabelText("Nom")
+    const ajouter = (cherche: string, option: string) => {
+      fireEvent.change(panneau.getByRole("combobox", { name: "Ajouter une personne ou une équipe" }), { target: { value: cherche } })
+      fireEvent.click(panneau.getByRole("option", { name: option }))
+    }
+    expect(panneau.getByText("Propriétaire").closest(".oto-pop-row")).toHaveTextContent(/Léa Bernardvous.*Propriétaire$/)
+
+    ajouter("toute", "Toute l'organisation")
+    expect(panneau.queryByText("Propriétaire")).toBeNull()
+    expect(nom).toHaveValue("Crm Pro · Mortier & Co (3)")
+    expect(formulaire.getByText("L'organisation en a déjà 2. Remplacez « (3) » par ce qui les distingue, par exemple « Crm Pro · Filiale ABC ».")).toBeInTheDocument()
+    expect(panneau.getByText("Les membres de l'organisation s'en serviront sans le nommer ; il reste si vous partez.")).toBeInTheDocument()
+
+    choisirDansLaListe(panneau.getByLabelText("Accès de toute l'organisation"), "Retirer l'accès")
+    ajouter("ventes", "Équipe Ventes")
+    expect(nom).toHaveValue("Crm Pro · Ventes")
+    expect(panneau.getByText("Les membres de Ventes s'en serviront sans le nommer ; il reste si vous partez.")).toBeInTheDocument()
+
+    // Deux équipes : le moteur n'admet qu'une équipe propriétaire ; le connecteur reste le sien, partagé aux deux.
+    ajouter("finance", "Équipe Finance")
+    expect(nom).toHaveValue("Crm Pro de Léa")
+    expect(panneau.getByText("Les membres de Ventes et les membres de Finance s'en serviront en le nommant.")).toBeInTheDocument()
+
+    fireEvent.change(nom, { target: { value: "Ma compta" } })
+    choisirDansLaListe(panneau.getByLabelText("Accès de Équipe Finance"), "Retirer l'accès")
+    expect(nom).toHaveValue("Ma compta")
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter le connecteur" }))
+    await waitFor(() => expect(naviguer).toHaveBeenLastCalledWith(`${ICI}?connector=${CREE}`))
+    expect(envois().filter(({ url }) => !String(url).endsWith("/secret")).map(({ corps }) => corps)).toEqual([
+      { connector: "crm", owner_kind: "team", team_id: VENTES, label: "Ma compta", mode: "reel" },
+      { accountId: CREE, subject: { kind: "team", id: VENTES }, level: "read" },
+    ])
+  })
+
+  it("should share a key connector from its sheet: the subjects added with their level and the whole organisation, posed after its creation", async () => {
+    parRoute({
+      "POST admin/accounts": () => reponse(201, { data: { account: { id: CREE, label: "Crm Pro" } } }),
+      [`POST admin/accounts/${CREE}/secret`]: () => reponse(200, { data: { account: { id: CREE } } }),
+      "POST admin/account-rules": () => reponse(201, { data: { rule: {} } }),
+    })
+    rendre({ accounts: [AGENDA], formulaires: [{ ...FORMULAIRE_CRM, fields: [], probe: { available: false, balance: false } }] })
+    const fenetre = ouvrirLaFenetre()
+    fireEvent.click(carte(fenetre, "Crm Pro"))
+    const formulaire = within(fenetre.getByRole("form", { name: "Ajouter Crm Pro" }))
+    const panneau = within(formulaire.getByRole("region", { name: "Qui pourra s'en servir" }))
+    // Le propriétaire en tête : la personne, jamais proposée à elle-même ; « vous » sur la ligne de son nom.
+    expect(panneau.getByText("Propriétaire").closest(".oto-pop-row")).toHaveTextContent(/Léa Bernardvous.*Propriétaire$/)
+    expect(panneau.getByText("Vous pourrez le partager plus tard.")).toBeInTheDocument()
+    // Un membre ne donne pas le connecteur à toute l'organisation : le lien reste grisé, et l'infobulle dit pourquoi.
+    const lien = panneau.getByRole("button", { name: "Ouvrir à toute l'organisation" })
+    expect(lien).toHaveAttribute("aria-disabled", "true")
+    fireEvent.focus(lien)
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Seul un administrateur peut le donner à toute l'organisation")
+    fireEvent.click(lien)
+    expect(panneau.queryByLabelText("Accès de toute l'organisation")).toBeNull()
+    // Le champ propose aussi l'organisation et les équipes ; ce qu'il ne peut pas donner, grisé, sa raison lue et dite au clavier.
+    const champ = panneau.getByRole("combobox", { name: "Ajouter une personne ou une équipe" })
+    fireEvent.change(champ, { target: { value: "toute" } })
+    const organisation = panneau.getByRole("option", { name: "Toute l'organisation" })
+    expect(organisation).toHaveAttribute("aria-disabled", "true")
+    expect(organisation).toHaveAccessibleDescription("Seul un administrateur peut le donner à toute l'organisation")
+    fireEvent.change(champ, { target: { value: "ventes" } })
+    const ventes = panneau.getByRole("option", { name: "Équipe Ventes" })
+    expect(ventes).toHaveAccessibleDescription("Seul le responsable de l'équipe ou un administrateur peut le donner à l'équipe")
+    fireEvent.keyDown(champ, { key: "ArrowDown" })
+    expect(within(ventes).getByText("Seul le responsable de l'équipe ou un administrateur peut le donner à l'équipe")).not.toHaveClass("oto-sr-only")
+    fireEvent.keyDown(champ, { key: "Enter" })
+    fireEvent.click(ventes)
+    expect(panneau.queryByLabelText("Accès de Équipe Ventes")).toBeNull()
+    fireEvent.change(champ, { target: { value: "nadia" } })
+    fireEvent.click(panneau.getByRole("option", { name: "Nadia Finet" }))
+    choisirDansLaListe(panneau.getByLabelText("Accès de Nadia Finet"), "Lire et modifier")
+    // Partagé à une personne : le connecteur reste le sien, nommé.
+    expect(panneau.getByText("Propriétaire")).toBeInTheDocument()
+    expect(formulaire.getByLabelText("Nom")).toHaveValue("Crm Pro de Léa")
+    expect(panneau.getByText("Nadia s'en servira en le nommant.")).toBeInTheDocument()
+    expect(envois()).toEqual([])
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter le connecteur" }))
+    await waitFor(() => expect(naviguer).toHaveBeenLastCalledWith(`${ICI}?connector=${CREE}`))
+    expect(envois().filter(({ url }) => String(url).endsWith("admin/accounts")).map(({ corps }) => corps.owner_kind)).toEqual(["user"])
+    expect(envois().filter(({ url }) => String(url).endsWith("account-rules")).map(({ corps }) => corps)).toEqual([
+      { accountId: CREE, subject: { kind: "user", id: "0b6f1f0e-1c1a-4a8e-9a51-0d7c1a2b3c03" }, level: "write" },
+    ])
   })
 
   it("should say the outcome of a return from the third party, never the text of the address", () => {
@@ -770,54 +921,495 @@ describe("EcranConnecteurs, adding a connector", () => {
   })
 })
 
-describe("EcranConnecteurs, the tools of the organisation (administrator)", () => {
-  const FERME: OrgConnector = { ...MAIL, state: "inactive", activatedAt: null, activatedBy: null, closedBy: { userId: "user-claire", name: "Claire Morel" } }
-  const JAMAIS: OrgConnector = { ...MAIL, connector: "agenda", label: "Agenda", state: "inactive", activatedAt: null, activatedBy: null, functions: [] }
-  // Fermé par une personne partie, ou avant que la fermeture garde son auteur : fermé quand même.
-  const SANS_AUTEUR: OrgConnector = { ...FERME, connector: "paie", label: "Paie", functions: [], closedBy: { userId: null, name: null } }
+describe("EcranConnecteurs, several connectors of one tool", () => {
+  const BANQUE_2: AccountView = { ...BANQUE, id: "6b2f3c1d-4e5a-4b6c-8d7e-9f0a1b2c3d45", label: "Banque 2" }
+  const SAIN = { at: "2026-11-14T09:00:00.000Z", healthy: true, code: null, reason: null, balance: null }
 
-  it("should say each tool open, closed and by whom, or never used, close any tool not closed and open a closed one again without a question", async () => {
-    // Deux gestes dans ce test : une réponse neuve à chaque appel, son corps ne se lit qu'une fois.
-    fetchMock.mockImplementation(async () => reponse(200, { data: { connector: MAIL } }))
-    rendre({ connectors: [FERME, CRM, JAMAIS, SANS_AUTEUR], administration: { impacts: {} } })
-    const ilot = within(screen.getByRole("region", { name: "Outils de l'organisation" }))
-    expect(ilot.getByText("4 outils")).toBeInTheDocument()
-    expect(ilot.getByText("2 fonctions")).toBeInTheDocument()
-    expect(ilot.getByText("Ouvert depuis le 24 septembre 2026")).toBeInTheDocument()
-    expect(ilot.getByText("Fermé par Claire Morel")).toBeInTheDocument()
-    expect(ilot.getByText("Fermé par un administrateur")).toBeInTheDocument()
-    // Un outil jamais utilisé s'ouvre au premier ajout : il se ferme d'avance.
-    expect(ilot.getByText("S'ouvre au premier ajout")).toBeInTheDocument()
-    expect(ilot.getAllByRole("button").map((bouton) => bouton.getAttribute("aria-label") ?? bouton.textContent)).toEqual(["Rouvrir mail", "Fermer Crm Pro", "Fermer Agenda", "Rouvrir Paie"])
-    // Rien ne s'arrête à fermer un outil jamais utilisé : sa question le dit, et ce que rouvrir fera.
-    fireEvent.click(ilot.getByRole("button", { name: "Fermer Agenda" }))
-    const davance = "Fermer « Agenda » d'avance ? Plus personne ne pourra l'ajouter. Le rouvrir l'ouvrira pour toute l'organisation."
-    fireEvent.click(within(screen.getByRole("group", { name: davance })).getByRole("button", { name: "Fermer" }))
-    await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(1))
-    expect(envois()).toEqual([{ url: "/api/platform/admin/connectors/agenda/activation", methode: "DELETE" }])
-    fetchMock.mockClear()
-    rafraichir.mockClear()
-    fireEvent.click(ilot.getByRole("button", { name: "Rouvrir mail" }))
-    await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(1))
-    expect(envois()).toEqual([{ url: "/api/platform/admin/connectors/mail/activation", methode: "POST", corps: {} }])
-    expect(screen.getByRole("heading", { level: 2, name: "Outils de l'organisation" })).toHaveFocus()
+  it("should keep the card of a tool the person already uses open, count hers that passed a test, and ask a name and a description only for a further one", async () => {
+    const CREE = "6b2f3c1d-4e5a-4b6c-8d7e-9f0a1b2c3d61"
+    fetchMock.mockImplementation(async (url, init) => {
+      const route = `${init?.method} ${String(url).replace("/api/platform/", "")}`
+      if (route === "POST admin/accounts") return reponse(201, { data: { account: { id: CREE, label: "Crm Pro 4" } } })
+      return reponse(200, { data: { account: { id: CREE } } })
+    })
+    // « Agenda de Paul » ne compte pas, ni « Banque 3 », jamais testée : « Connecté » attend un test réussi à soi.
+    const BANQUE_3: AccountView = { ...BANQUE, id: "6b2f3c1d-4e5a-4b6c-8d7e-9f0a1b2c3d47", label: "Banque 3" }
+    rendre({ accounts: [{ ...BANQUE, lastProbe: SAIN }, { ...BANQUE_2, lastProbe: SAIN }, BANQUE_3, AGENDA], formulaires: [{ ...FORMULAIRE_CRM, probe: { available: false, balance: false } }] })
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter un connecteur" }))
+    const fenetre = within(screen.getByRole("dialog", { name: "Ajouter un connecteur" }))
+    const crm = fenetre.getByRole("button", { name: /^Crm Pro/ })
+    expect(within(crm).getByRole("img", { name: "Connecté : 2 connecteurs à vous" })).toBeInTheDocument()
+    fireEvent.click(crm)
+    const formulaire = within(fenetre.getByRole("form", { name: "Ajouter Crm Pro" }))
+    expect(formulaire.getByLabelText("Nom")).toHaveValue("Crm Pro de Léa (4)")
+    expect(formulaire.getByText("Vous en avez déjà 3. Remplacez « (4) » par ce qui les distingue, par exemple « Crm Pro · Filiale ABC ».")).toBeInTheDocument()
+    fireEvent.change(formulaire.getByLabelText("Clé d'API"), { target: { value: ["cle", "de", "test"].join("-") } })
+    fireEvent.change(formulaire.getByLabelText("Description (facultatif)"), { target: { value: "Les comptes de la SCI" } })
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter le connecteur" }))
+    await waitFor(() => expect(naviguer).toHaveBeenLastCalledWith(`${ICI}?connector=${CREE}`))
+    expect(envois().map(({ url, methode, corps }) => [methode, url, methode === "POST" && String(url).endsWith("/secret") ? "…" : corps])).toEqual([
+      ["POST", "/api/platform/admin/accounts", { connector: "crm", owner_kind: "user", label: "Crm Pro de Léa (4)", mode: "reel" }],
+      ["POST", `/api/platform/admin/accounts/${CREE}/secret`, "…"],
+      ["PATCH", `/api/platform/admin/accounts/${CREE}`, { description: "Les comptes de la SCI" }],
+    ])
   })
 
-  it("should ask before closing a tool, naming the procedures and the connectors it touches", async () => {
-    fetchMock.mockResolvedValue(reponse(200, { data: { connector: FERME } }))
-    rendre({ connectors: [MAIL], administration: { impacts: { mail: { functions: ["mail.create_draft", "mail.send_draft"], procedures: ["ventes/qualifier_prospects"], accounts: 1 } } } })
-    fireEvent.click(screen.getByRole("button", { name: "Fermer mail" }))
-    const question =
-      "Fermer « mail » ? Ses fonctions cesseront aussitôt de répondre, pour tout le monde, et plus personne ne pourra l'ajouter. 1 procédure publiée le cite dans ses blocs d'appel : ventes/qualifier_prospects. Son connecteur est conservé."
-    fireEvent.click(within(screen.getByRole("group", { name: question })).getByRole("button", { name: "Fermer" }))
-    await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(1))
-    expect(envois()).toEqual([{ url: "/api/platform/admin/connectors/mail/activation", methode: "DELETE", corps: undefined }])
+  it("should ask no description for the first connector of a tool", () => {
+    rendre({ accounts: [AGENDA] })
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter un connecteur" }))
+    const fenetre = within(screen.getByRole("dialog", { name: "Ajouter un connecteur" }))
+    fireEvent.click(fenetre.getByRole("button", { name: /^Crm Pro/ }))
+    expect(fenetre.queryByLabelText("Description (facultatif)")).toBeNull()
   })
 
-  it("should grey the reopening of a closed tool at connectors_max, with the raise link", () => {
-    rendre({ connectors: [FERME], administration: { impacts: {}, limites: { members: null, teams: null, connectors: { max: 0, used: 0 }, raiseUrl: "https://acme.test/billing?from=pkg" } } })
-    expect(screen.getByRole("button", { name: "Rouvrir" })).toBeDisabled()
-    expect(screen.getByText(/Limite atteinte : 0 connecteur actif sur 0\./)).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "Relever la limite" })).toHaveAttribute("href", "https://acme.test/billing?from=pkg&capacity=connectors_max")
+  it("should say the ceiling of connectors of a tool for one person with its way out, from the refusal of the service", async () => {
+    fetchMock.mockImplementation(async () => reponse(403, { error: { code: "forbidden", details: { reason: "limit", limit: "accounts_per_owner_max", max: 2 } } }))
+    rendre({ accounts: [BANQUE, BANQUE_2], formulaires: [{ ...FORMULAIRE_CRM, probe: { available: false, balance: false } }] })
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter un connecteur" }))
+    const fenetre = within(screen.getByRole("dialog", { name: "Ajouter un connecteur" }))
+    fireEvent.click(fenetre.getByRole("button", { name: /^Crm Pro/ }))
+    fireEvent.click(fenetre.getByRole("button", { name: "Ajouter le connecteur" }))
+    expect(await fenetre.findByRole("alert")).toHaveTextContent("Vous avez déjà 2 connecteurs Crm Pro actifs, le maximum. Désactivez-en un pour en ajouter un autre, ou demandez à un administrateur.")
+  })
+
+  it("should show one line per connector in the list, each with its own state", () => {
+    rendre({ accounts: [BANQUE, { ...BANQUE_2, mark: { reason: "credential_rejected", at: "2026-11-05T09:00:00.000Z" } }] })
+    expect(ligneDe("Banque").getByText("Non testé")).toBeInTheDocument()
+    expect(ligneDe("Banque 2").getByText("Clé refusée")).toBeInTheDocument()
+  })
+})
+
+describe("EcranConnecteurs, blocking a tool for the organisation (administrator)", () => {
+  const BLOQUE: OrgConnector = { ...CRM, state: "inactive", activatedAt: null, activatedBy: null, closedBy: { userId: LEA, name: "Léa Bernard" } }
+  // Jamais touché : ouvert par défaut, adopté par personne.
+  const JAMAIS: OrgConnector = { ...CRM, connector: "agenda", label: "Agenda", state: "active", activatedAt: null, activatedBy: null, functions: [] }
+  // Payé par la clé de l'application et jamais adopté : arrêté sans auteur de fermeture.
+  const A_ADOPTER: OrgConnector = { ...JAMAIS, connector: "agenda", label: "Agenda", state: "inactive", closedBy: null }
+  const FORMULAIRE_AGENDA: ConnectorAccountForm = { ...FORMULAIRE_CRM, connector: "agenda", label: "Agenda" }
+  const IMPACT = { functions: [], procedures: ["ventes/qualifier_prospects"], accounts: 1 }
+
+  const ouvrirLaFenetre = () => {
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter un connecteur" }))
+    return within(screen.getByRole("dialog", { name: "Ajouter un connecteur" }))
+  }
+
+  it("should offer a member no gesture on a tool", () => {
+    rendre({ connectors: [MAIL, CRM] })
+    expect(ouvrirLaFenetre().queryByRole("button", { name: /^Bloquer/ })).toBeNull()
+  })
+
+  it("should block a tool from its card after a confirmation listing what stops, its tooltip naming the effect", async () => {
+    fetchMock.mockImplementation(async () => reponse(200, { data: { connector: BLOQUE } }))
+    rendre({ connectors: [MAIL, CRM], ...ADMINISTRE, administration: { impacts: { crm: IMPACT } } })
+    const fenetre = ouvrirLaFenetre()
+    const icone = fenetre.getByRole("button", { name: "Bloquer Crm Pro pour l'organisation" })
+    fireEvent.focus(icone)
+    // L'infobulle entre dans la couche du dessus après le dialogue : elle paraît devant lui.
+    const bulle = screen.getByRole("tooltip")
+    expect(bulle).toHaveTextContent("Bloquer Crm Pro pour l'organisation")
+    expect(coucheDuDessus.indexOf(bulle)).toBeGreaterThan(coucheDuDessus.indexOf(screen.getByRole("dialog", { name: "Ajouter un connecteur" })))
+    fireEvent.click(icone)
+    const question = within(screen.getByRole("alertdialog", { name: "Bloquer Crm Pro pour toute l'organisation ?" }))
+    expect(question.getAllByRole("listitem").map((effet) => effet.textContent)).toEqual([
+      "Tous les connecteurs Crm Pro de l'organisation cessent de répondre aussitôt. Ils ne sont pas supprimés.",
+      "1 procédure publiée s'arrêtera à l'étape qui appelle Crm Pro.",
+      "Plus personne ne pourra ajouter de connecteur Crm Pro.",
+      "Vous pourrez le débloquer depuis « Ajouter un connecteur » : les connecteurs repartiront tels quels.",
+    ])
+    fireEvent.click(question.getByRole("button", { name: "Bloquer Crm Pro" }))
+    await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(1))
+    expect(envois()).toEqual([{ url: "/api/platform/admin/connectors/crm/activation", methode: "DELETE", corps: undefined }])
+    expect(screen.queryByRole("alertdialog")).toBeNull()
+  })
+
+  it("should block a tool open by default like any other: its connectors stop answering", () => {
+    rendre({ connectors: [CRM, JAMAIS], formulaires: [FORMULAIRE_CRM, FORMULAIRE_AGENDA], ...ADMINISTRE })
+    fireEvent.click(ouvrirLaFenetre().getByRole("button", { name: "Bloquer Agenda pour l'organisation" }))
+    expect(within(screen.getByRole("alertdialog")).getAllByRole("listitem").map((effet) => effet.textContent)).toEqual([
+      "Tous les connecteurs Agenda de l'organisation cessent de répondre aussitôt. Ils ne sont pas supprimés.",
+      "Plus personne ne pourra ajouter de connecteur Agenda.",
+      "Vous pourrez le débloquer depuis « Ajouter un connecteur » : les connecteurs repartiront tels quels.",
+    ])
+  })
+
+  it("should put a blocked tool at the bottom with who blocked it, unblock it without a question, and never grey the unblocking: the number of tools is not limited", async () => {
+    fetchMock.mockImplementation(async () => reponse(200, { data: { connector: CRM } }))
+    const { unmount } = rendre({ connectors: [MAIL, BLOQUE], ...ADMINISTRE })
+    const fenetre = ouvrirLaFenetre()
+    const bloques = within(fenetre.getByRole("region", { name: "Bloqués pour l'organisation" }))
+    expect(bloques.getByText("Bloqué par vous.")).toBeInTheDocument()
+    fireEvent.click(bloques.getByRole("button", { name: "Débloquer Crm Pro" }))
+    await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(1))
+    expect(envois()).toEqual([{ url: "/api/platform/admin/connectors/crm/activation", methode: "POST", corps: {} }])
+    unmount()
+
+    rendre({ connectors: [MAIL, BLOQUE], ...ADMINISTRE, administration: { impacts: {}, limites: { members: null, teams: null, connectors: { max: 1, used: 1 }, raiseUrl: "https://acme.test/billing" } } })
+    const sansPlafond = within(ouvrirLaFenetre().getByRole("region", { name: "Bloqués pour l'organisation" }))
+    expect(sansPlafond.getByRole("button", { name: "Débloquer Crm Pro" })).toBeEnabled()
+    expect(sansPlafond.queryByRole("link", { name: "Relever la limite" })).toBeNull()
+  })
+
+  it("should say a tool paid by the application's key waits for an administrator, keep its add closed, and let the administrator adopt it", async () => {
+    fetchMock.mockImplementation(async () => reponse(200, { data: { connector: JAMAIS } }))
+    const { unmount } = rendre({ connectors: [CRM, A_ADOPTER], formulaires: [FORMULAIRE_CRM, FORMULAIRE_AGENDA] })
+    const membre = ouvrirLaFenetre()
+    const carte = membre.getByRole("button", { name: /^Agenda/ })
+    expect(within(carte).getByText("À adopter par un administrateur")).toBeInTheDocument()
+    fireEvent.click(carte)
+    expect(membre.getByText("Agenda est payé par la clé de l'application : un administrateur l'adopte avant tout ajout.")).toBeInTheDocument()
+    expect(membre.getByText("Demandez à un administrateur de l'adopter.")).toBeInTheDocument()
+    // Rien à saisir avant l'adoption : ni clé, ni partage, ni « Ajouter le connecteur » ; ni « Adopter » pour un membre.
+    expect(membre.queryByRole("form")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Ajouter le connecteur" })).toBeNull()
+    expect(membre.queryByRole("button", { name: "Adopter Agenda" })).toBeNull()
+    unmount()
+
+    rendre({ connectors: [CRM, A_ADOPTER], formulaires: [FORMULAIRE_CRM, FORMULAIRE_AGENDA], ...ADMINISTRE })
+    const admin = ouvrirLaFenetre()
+    fireEvent.click(admin.getByRole("button", { name: /^Agenda/ }))
+    fireEvent.click(admin.getByRole("button", { name: "Adopter Agenda" }))
+    await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(1))
+    expect(envois()).toEqual([{ url: "/api/platform/admin/connectors/agenda/activation", methode: "POST", corps: {} }])
+  })
+
+  it("should say to the owner that an administrator blocked the tool of their connector, put it last, and offer the administrator to unblock it in the detail", () => {
+    const { unmount } = rendre({ connectors: [MAIL, { ...BLOQUE, closedBy: { userId: "user-claire", name: "Claire Morel" } }] })
+    expect(screen.getAllByRole("row").at(-1)).toHaveTextContent(/Banque.*Bloqué par un administrateur.*Par Claire Morel\. Plus aucun assistant ne s'en sert ; rien n'est effacé\./)
+    unmount()
+
+    rendre({ connectors: [MAIL, BLOQUE], ...ADMINISTRE }, { vue: { compte: BANQUE.id } })
+    const arreter = within(detailDe(BANQUE).getByRole("heading", { name: "Arrêter" }).closest("section") ?? document.body)
+    expect(arreter.getByRole("button", { name: "Débloquer Crm Pro" })).toBeInTheDocument()
+    expect(detailDe(BANQUE).queryByRole("button", { name: /^Tester/ })).toBeNull()
+  })
+
+  it("should offer an administrator to block the tool from the « Arrêter » zone of a detail, with the same confirmation", () => {
+    rendre({ connectors: [MAIL, CRM], ...ADMINISTRE, administration: { impacts: { crm: IMPACT } } }, { vue: { compte: BANQUE.id } })
+    const arreter = within(detailDe(BANQUE).getByRole("heading", { name: "Arrêter" }).closest("section") ?? document.body)
+    expect(arreter.getByRole("button", { name: "Désactiver Banque" })).toBeInTheDocument()
+    fireEvent.click(arreter.getByRole("button", { name: "Bloquer… Crm Pro pour l'organisation" }))
+    expect(screen.getByRole("alertdialog", { name: "Bloquer Crm Pro pour toute l'organisation ?" })).toBeInTheDocument()
+  })
+})
+
+describe("EcranConnecteurs, a connector received in share", () => {
+  it("should tell who receives a personal connector to name it, through whose key it acts, the groups its level opens and what to ask for more", () => {
+    rendre({ accounts: [{ ...BANQUE, owner: A_PAUL, viewerLevel: "read" }], partages: {} }, { vue: { compte: BANQUE.id } })
+    const detail = detailDe(BANQUE)
+    expect(detail.getByText("Nommez « Banque » quand vous demandez quelque chose à votre assistant : un connecteur partagé ne sert que nommé.")).toBeInTheDocument()
+    expect(detail.getByText("Ce que votre assistant y fait passe par la clé de Paul Durand, qui reste cachée.")).toBeInTheDocument()
+    expect(groupesDe(BANQUE)).toEqual(["Lire. 2 fonctions, afficher la liste"])
+    expect(detail.getByText("Niveau « Lire ». Pour créer ou modifier, demandez « Lire et modifier » à Paul Durand.")).toBeInTheDocument()
+  })
+})
+
+describe("EcranConnecteurs, a connector switched off", () => {
+  it("should not tell who receives a blocked or disabled connector how to use it, nor what level to ask for", () => {
+    const recu: AccountView = { ...BANQUE, owner: A_PAUL, viewerLevel: "read" }
+    for (const donnees of [{ accounts: [{ ...recu, status: "disabled" as const }] }, { accounts: [recu], connectors: [MAIL, { ...CRM, state: "inactive" as const, closedBy: { userId: PAUL, name: "Paul Durand" } }] }]) {
+      const { unmount } = rendre({ ...donnees, partages: {} }, { vue: { compte: BANQUE.id } })
+      expect(detailDe(BANQUE).queryByRole("heading", { name: "Comment vous en servir" })).toBeNull()
+      expect(detailDe(BANQUE).queryByText(/^Niveau « Lire »/)).toBeNull()
+      unmount()
+    }
+  })
+
+  it("should name who blocked a tool to a member, never « vous »", () => {
+    rendre({ connectors: [MAIL, { ...CRM, state: "inactive", closedBy: { userId: LEA, name: "Léa Bernard" } }, { ...CRM, connector: "microsoft", label: "Microsoft 365" }] })
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter un connecteur" }))
+    expect(screen.getByRole("region", { name: "Bloqués pour l'organisation" })).toHaveTextContent("Bloqué par Léa Bernard.")
+  })
+})
+
+describe("EcranConnecteurs, sharing a connector connected at the third party, from its sheet", () => {
+  const MS: OrgConnector = { ...CRM, connector: "microsoft", label: "Microsoft 365" }
+  const CLE = "oto-connecteurs:partage-au-retour"
+  const AVANT = "6b2f3c1d-4e5a-4b6c-8d7e-9f0a1b2c3d47"
+  // Le connecteur Microsoft que Léa avait déjà au départ, son jeton renouvelé depuis : il ne reçoit jamais le partage.
+  const ANCIEN: AccountView = { ...AGENDA, id: AVANT, label: "Ancien agenda", owner: A_LEA, viewerLevel: "manage", secret: { fields: [], updatedAt: new Date(Date.now() + 5000).toISOString() } }
+  const NOUVEAU: AccountView = { ...AGENDA, id: "6b2f3c1d-4e5a-4b6c-8d7e-9f0a1b2c3d48", label: "lea@contoso.test", owner: A_LEA, viewerLevel: "manage" }
+  // Plus récents, mais à une autre personne, ou d'un autre outil : jamais retenus.
+  const DE_PAUL: AccountView = { ...AGENDA, id: "6b2f3c1d-4e5a-4b6c-8d7e-9f0a1b2c3d49", secret: { fields: [], updatedAt: new Date(Date.now() + 5000).toISOString() } }
+  const AUTRE_OUTIL: AccountView = { ...BANQUE, id: "6b2f3c1d-4e5a-4b6c-8d7e-9f0a1b2c3d50", label: "Crm récent" }
+  const garde = () =>
+    window.sessionStorage.setItem(
+      CLE,
+      JSON.stringify({ connecteur: "microsoft", outil: "Microsoft 365", at: Date.now(), avant: [AVANT], partage: { general: null, regles: [{ sujet: { kind: "team", id: VENTES, nom: "Ventes" }, niveau: "read" }] } }),
+    )
+
+  afterEach(() => window.sessionStorage.clear())
+
+  it("should ask the first-share agreement before leaving, keep the share with the connectors already hers, and forget it when leaving fails", async () => {
+    const assign = vi.fn()
+    vi.stubGlobal("location", { ...window.location, assign })
+    fetchMock.mockResolvedValueOnce(reponse(200, { data: { url: "https://login.example.test/authorize?state=s" } }))
+    const partir = () => {
+      rendre({ accounts: [ANCIEN], connectors: [MAIL, CRM, MS] })
+      fireEvent.click(screen.getByRole("button", { name: "Ajouter un connecteur" }))
+      const fenetre = within(screen.getByRole("dialog", { name: "Ajouter un connecteur" }))
+      fireEvent.click(fenetre.getByRole("button", { name: /^Microsoft 365/ }))
+      const panneau = within(fenetre.getByRole("region", { name: "Qui pourra s'en servir" }))
+      fireEvent.change(panneau.getByRole("combobox", { name: "Ajouter une personne ou une équipe" }), { target: { value: "ventes" } })
+      fireEvent.click(panneau.getByRole("option", { name: "Équipe Ventes" }))
+      fireEvent.click(screen.getByRole("button", { name: "Connecter mon compte Microsoft 365" }))
+      fireEvent.click(within(screen.getByRole("alertdialog", { name: "Partager « Microsoft 365 » avec Équipe Ventes ?" })).getByRole("button", { name: "Partager quand même" }))
+    }
+    partir()
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("https://login.example.test/authorize?state=s"))
+    const lu = JSON.parse(window.sessionStorage.getItem(CLE) ?? "null")
+    expect([lu.connecteur, lu.outil, lu.avant, lu.partage]).toEqual(["microsoft", "Microsoft 365", [AVANT], { general: null, regles: [{ sujet: { kind: "team", id: VENTES, nom: "Ventes" }, niveau: "read" }] }])
+
+    // Le départ refusé par la porte : le partage gardé s'oublie.
+    cleanup()
+    fetchMock.mockResolvedValueOnce(reponse(400, { error: { code: "invalid_arguments" } }))
+    partir()
+    await waitFor(() => expect(window.sessionStorage.getItem(CLE)).toBeNull())
+  })
+
+  it("should pose the kept share on the only connector of that tool that was not hers when leaving, never on a renewed, another person's or another tool's one", async () => {
+    fetchMock.mockImplementation(async () => reponse(201, { data: { rule: {} } }))
+    garde()
+    rendre({ accounts: [ANCIEN, DE_PAUL, AUTRE_OUTIL, NOUVEAU], connectors: [MAIL, CRM, MS] }, { consentement: { issue: "connected" } })
+    expect(await screen.findByText("Partagé comme vous l'aviez choisi.")).toBeInTheDocument()
+    expect(envois()).toEqual([{ url: "/api/platform/admin/account-rules", methode: "POST", corps: { accountId: NOUVEAU.id, subject: { kind: "team", id: VENTES }, level: "read" } }])
+    expect(window.sessionStorage.getItem(CLE)).toBeNull()
+  })
+
+  it("should pose nothing without a single new connector of the tool, and lead to the person's connectors to share it", async () => {
+    garde()
+    rendre({ accounts: [ANCIEN, DE_PAUL, AUTRE_OUTIL], connectors: [MAIL, CRM, MS] }, { consentement: { issue: "connected" } })
+    expect(await screen.findByText("Le partage choisi avant la connexion n'a pas pu être posé. Ouvrez votre connecteur Microsoft 365 et partagez-le.")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Vos connecteurs" })).toHaveAttribute("href", `${ICI}?filter=mine`)
+    expect(envois()).toEqual([])
+    cleanup()
+    // Le détail ouvert sur son partage (`?share=1`) : le tiroir posera le focus dans le champ.
+    rendre({ accounts: [NOUVEAU], connectors: [MAIL, CRM, MS], partages: { [NOUVEAU.id]: { general: null, rules: [] } } }, { vue: { compte: NOUVEAU.id, partager: true } })
+    expect(detailDe(NOUVEAU).getByRole("combobox", { name: "Ajouter une personne ou une équipe" })).toHaveAttribute("autofocus")
+  })
+
+  it("should forget the kept share on a failed return, so that a later return poses nothing", async () => {
+    garde()
+    const { unmount } = rendre({ accounts: [ANCIEN], connectors: [MAIL, CRM, MS] }, { consentement: { issue: "failed", raison: "expired" } })
+    await waitFor(() => expect(window.sessionStorage.getItem(CLE)).toBeNull())
+    unmount()
+    rendre({ accounts: [ANCIEN, NOUVEAU], connectors: [MAIL, CRM, MS] }, { consentement: { issue: "connected" } })
+    expect(screen.queryByText(/Partagé comme vous/)).toBeNull()
+    expect(envois()).toEqual([])
+  })
+})
+
+describe("EcranConnecteurs, the first share of a connector connected by authorisation", () => {
+  const MON_AGENDA: AccountView = { ...AGENDA, id: "6b2f3c1d-4e5a-4b6c-8d7e-9f0a1b2c3d46", label: "Mon agenda", owner: A_LEA, viewerLevel: "manage" }
+  const MS: OrgConnector = { ...CRM, connector: "microsoft", label: "Microsoft 365" }
+
+  it("should ask once what sharing an account connected by its owner commits to, send nothing on cancel, and share on agreement", async () => {
+    fetchMock.mockImplementation(async () => reponse(200, { data: { rule: {} } }))
+    rendre({ accounts: [MON_AGENDA], connectors: [MAIL, CRM, MS], partages: { [MON_AGENDA.id]: { general: null, rules: [] } } }, { vue: { compte: MON_AGENDA.id } })
+    const panneau = within(detailDe(MON_AGENDA).getByRole("heading", { name: "Qui peut s'en servir" }).closest("section") ?? document.body)
+    const ajouter = () => {
+      const champ = panneau.getByRole("combobox", { name: "Ajouter une personne ou une équipe" })
+      fireEvent.change(champ, { target: { value: "ventes" } })
+      fireEvent.click(panneau.getByRole("option", { name: "Équipe Ventes" }))
+    }
+    ajouter()
+    const question = () => within(screen.getByRole("alertdialog", { name: "Partager « Mon agenda » avec Équipe Ventes ?" }))
+    expect(question().getByText("Équipe Ventes y agira par votre compte, en votre nom : ce que son assistant y lit ou y fait passe par lui.")).toBeInTheDocument()
+    fireEvent.click(question().getByRole("button", { name: "Annuler" }))
+    expect(screen.queryByRole("alertdialog")).toBeNull()
+    expect(envois()).toEqual([])
+
+    ajouter()
+    fireEvent.click(question().getByRole("button", { name: "Partager quand même" }))
+    await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(1))
+    expect(envois()).toEqual([{ url: "/api/platform/admin/account-rules", methode: "POST", corps: { accountId: MON_AGENDA.id, subject: { kind: "team", id: VENTES }, level: "read" } }])
+  })
+
+  it("should not ask again once the connector is shared, nor for a connector with a key", () => {
+    fetchMock.mockImplementation(async () => reponse(200, { data: { rule: {} } }))
+    rendre({ connectors: [MAIL, CRM] }, { vue: { compte: BANQUE.id } })
+    const panneau = within(detailDe(BANQUE).getByRole("heading", { name: "Qui peut s'en servir" }).closest("section") ?? document.body)
+    fireEvent.change(panneau.getByRole("combobox", { name: "Ajouter une personne ou une équipe" }), { target: { value: "ventes" } })
+    fireEvent.click(panneau.getByRole("option", { name: "Équipe Ventes" }))
+    expect(screen.queryByRole("alertdialog")).toBeNull()
+  })
+})
+
+describe("EcranConnecteurs, a tool that connects in several ways", () => {
+  const CONSOLE: OrgConnector = { ...CRM, connector: "console", label: "Console Web", functions: [CRM.functions[0], CRM.functions[1]] }
+  const PAR_CLE: ConnectorAccountForm = {
+    connector: "console",
+    label: "Console Web",
+    access: { name: "service_account", label: "Service account of the organization" },
+    ownerKinds: ["org", "team"],
+    probe: { available: false, balance: false },
+    fields: [{ name: "service_account_key", label: "Clé du compte", secret: true }],
+    settings: [],
+  }
+  const PAR_CONNEXION: ConnectorAccountForm = { connector: "console", label: "Console Web", access: { name: "google_account", label: "Sign-in of a person" }, consent: true, ownerKinds: ["user"], probe: { available: false, balance: false }, fields: [], settings: [] }
+  const FACONS = { connectors: [MAIL, CRM, CONSOLE], formulaires: [FORMULAIRE_CRM, FORMULAIRE_MS, PAR_CLE, PAR_CONNEXION] }
+  const SAIN = { at: "2026-11-03T09:00:00.000Z", healthy: true, code: null, reason: null, balance: null }
+  const PAR_LE_SERVICE: AccountView = { ...BANQUE, id: "6b2f3c1d-4e5a-4b6c-8d7e-9f0a1b2c3d71", label: "Console perso", connector: "console", access: "google_account", lastProbe: SAIN }
+  const PAR_LA_CLE: AccountView = { ...BANQUE, id: "6b2f3c1d-4e5a-4b6c-8d7e-9f0a1b2c3d72", label: "Console de l'équipe", connector: "console", access: "service_account", owner: { kind: "org" } }
+  const ANCIEN: AccountView = { ...BANQUE, id: "6b2f3c1d-4e5a-4b6c-8d7e-9f0a1b2c3d73", label: "Console ancienne", connector: "console", owner: { kind: "org" }, lastProbe: SAIN }
+
+  const ouvrirLaFiche = () => {
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter un connecteur" }))
+    const fenetre = within(screen.getByRole("dialog", { name: "Ajouter un connecteur" }))
+    fireEvent.click(fenetre.getByRole("button", { name: /^Console Web/ }))
+    return fenetre
+  }
+
+  it("should show one card per tool, said by its functions, ticked once, without the declared label of an access", () => {
+    rendre({ ...FACONS, ...ADMINISTRE, accounts: [PAR_LE_SERVICE] })
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter un connecteur" }))
+    const fenetre = within(screen.getByRole("dialog", { name: "Ajouter un connecteur" }))
+    const cartes = fenetre.getAllByRole("button", { name: /^Console Web/ })
+    expect(cartes).toHaveLength(1)
+    expect(cartes[0]).toHaveTextContent("2 fonctions")
+    expect(fenetre.getAllByRole("img", { name: "Connecté" })).toHaveLength(1)
+    expect(screen.getByRole("dialog", { name: "Ajouter un connecteur" }).textContent).not.toMatch(/Service account|Sign-in/)
+  })
+
+  it("should let an administrator choose the way: two radio cards, the first checked, one primary action and the key field only for the key, never themselves as its owner", () => {
+    rendre({ ...FACONS, ...ADMINISTRE })
+    const fenetre = ouvrirLaFiche()
+    expect(fenetre.getByRole("heading", { name: "Console Web" })).toHaveFocus()
+    expect(fenetre.getByText("Deux façons de se connecter")).toBeInTheDocument()
+    const choix = within(fenetre.getByRole("group", { name: "Choisissez votre façon" }))
+    expect(choix.getAllByRole("radio").map((option) => [option.closest("label")?.textContent, option.matches(":checked")])).toEqual([
+      ["Avec mon compte Console Web", true],
+      ["Avec une clé, pour l'organisation", false],
+    ])
+    // « accès » ne dit jamais une façon : le partage garde le sien (« Aucun accès »).
+    expect(screen.getByRole("dialog", { name: "Ajouter un connecteur" }).textContent).not.toMatch(/Service account|Sign-in/)
+    expect(fenetre.getByRole("group", { name: "Choisissez votre façon" }).textContent).not.toMatch(/accès/)
+    expect(screen.getByRole("button", { name: "Connecter mon compte Console Web" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Annuler" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Ajouter le connecteur" })).toBeNull()
+    expect(fenetre.queryByLabelText("Clé du compte")).toBeNull()
+
+    fireEvent.click(choix.getByRole("radio", { name: "Avec une clé, pour l'organisation" }))
+    const formulaire = within(fenetre.getByRole("form", { name: "Ajouter Console Web" }))
+    expect(formulaire.getByLabelText("Clé du compte")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Ajouter le connecteur" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Connecter mon compte Console Web" })).toBeNull()
+    expect(formulaire.queryByText("Propriétaire")).toBeNull()
+    expect(formulaire.getByLabelText("Accès de toute l'organisation")).toHaveTextContent("Lire")
+  })
+
+  it("should forget the key entered for a way when the person picks another way and comes back", () => {
+    const cle = ["cle", "de", "test"].join("-")
+    rendre({ ...FACONS, ...ADMINISTRE })
+    const fenetre = ouvrirLaFiche()
+    const [parLeService, parLaCle] = fenetre.getAllByRole("radio")
+    fireEvent.click(parLaCle)
+    fireEvent.change(fenetre.getByLabelText("Clé du compte"), { target: { value: cle } })
+    fireEvent.click(parLeService)
+    fireEvent.click(parLaCle)
+    expect(fenetre.getByLabelText("Clé du compte")).toHaveValue("")
+    expect(screen.queryByDisplayValue(cle)).toBeNull()
+  })
+
+  it("should number the proposed name and say its help after the connectors of the chosen way only, that the owner already has", () => {
+    // L'organisation a deux connecteurs Console Web, un par façon : seul celui de la clé compte pour la clé.
+    rendre({ ...FACONS, ...ADMINISTRE, organisation: "Mortier & Co", accounts: [PAR_LA_CLE, { ...PAR_LE_SERVICE, owner: { kind: "org" } }] })
+    const fenetre = ouvrirLaFiche()
+    fireEvent.click(fenetre.getByRole("radio", { name: "Avec une clé, pour l'organisation" }))
+    const formulaire = within(fenetre.getByRole("form", { name: "Ajouter Console Web" }))
+    expect(formulaire.getByLabelText("Nom")).toHaveValue("Console Web · Mortier & Co (2)")
+    expect(formulaire.getByText("L'organisation en a déjà 1. Remplacez « (2) » par ce qui les distingue, par exemple « Console Web · Filiale ABC ».")).toBeInTheDocument()
+  })
+
+  it("should give a member the only way open to them, said in the header, without a choice", () => {
+    rendre(FACONS)
+    const fenetre = ouvrirLaFiche()
+    expect(fenetre.queryByRole("group", { name: "Choisissez votre façon" })).toBeNull()
+    expect(fenetre.queryByRole("radio")).toBeNull()
+    expect(fenetre.getByText("Avec mon compte Console Web")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Connecter mon compte Console Web" })).toBeInTheDocument()
+  })
+
+  it("should tell apart in the list two connectors of a tool by their way, and keep the caption of a tool with one way", () => {
+    rendre({ ...FACONS, accounts: [PAR_LE_SERVICE, PAR_LA_CLE, { ...BANQUE, label: "Banque" }] })
+    expect(ligneDe("Console perso").getByText("Console Web · connexion au service")).toBeInTheDocument()
+    expect(ligneDe("Console de l'équipe").getByText("Console Web · clé")).toBeInTheDocument()
+    expect(ligneDe("Banque").getByText("Crm Pro")).toBeInTheDocument()
+  })
+
+  it("should count in the name hint the connectors of the chosen owner by the chosen way, and follow a change of owner", () => {
+    const PAR_JETON: ConnectorAccountForm = { ...PAR_CLE, access: { name: "api_token", label: "API token" }, fields: [{ name: "token", label: "Jeton", secret: true }] }
+    const DU_JETON: AccountView = { ...PAR_LA_CLE, id: "6b2f3c1d-4e5a-4b6c-8d7e-9f0a1b2c3d74", label: "Console par jeton", access: "api_token" }
+    // La personne a aussi le sien : ni lui ni le connecteur de l'autre façon ne comptent pour l'organisation par la clé.
+    rendre({ ...ADMINISTRE, connectors: [CONSOLE], formulaires: [PAR_CLE, PAR_JETON, PAR_CONNEXION], accounts: [PAR_LE_SERVICE, PAR_LA_CLE, DU_JETON], organisation: "Mortier & Co" })
+    const fenetre = ouvrirLaFiche()
+    const [, parLaCle] = fenetre.getAllByRole("radio")
+    fireEvent.click(parLaCle)
+    const formulaire = within(fenetre.getByRole("form", { name: "Ajouter Console Web" }))
+    expect(formulaire.getByLabelText("Nom")).toHaveValue("Console Web · Mortier & Co (2)")
+    expect(formulaire.getByText("L'organisation en a déjà 1. Remplacez « (2) » par ce qui les distingue, par exemple « Console Web · Filiale ABC ».")).toBeInTheDocument()
+
+    const panneau = within(formulaire.getByRole("region", { name: "Qui pourra s'en servir" }))
+    choisirDansLaListe(panneau.getByLabelText("Accès de toute l'organisation"), "Retirer l'accès")
+    fireEvent.change(panneau.getByRole("combobox", { name: "Ajouter une personne ou une équipe" }), { target: { value: "ventes" } })
+    fireEvent.click(panneau.getByRole("option", { name: "Équipe Ventes" }))
+    expect(formulaire.getByLabelText("Nom")).toHaveValue("Console Web · Ventes")
+    expect(formulaire.getByText("C'est ce nom que l'équipe dira à son assistant.")).toBeInTheDocument()
+  })
+
+  it("should close the choice of the way while the connector is created or the person leaves for the third party", async () => {
+    // Une réponse qui ne vient jamais : l'envoi reste en cours.
+    fetchMock.mockReturnValue(new Promise<Response>(() => {}))
+    const { unmount } = rendre({ ...FACONS, ...ADMINISTRE })
+    let fenetre = ouvrirLaFiche()
+    expect(fenetre.getByRole("group", { name: "Choisissez votre façon" })).toBeEnabled()
+    fireEvent.click(screen.getByRole("button", { name: "Connecter mon compte Console Web" }))
+    await waitFor(() => expect(fenetre.getByRole("group", { name: "Choisissez votre façon" })).toBeDisabled())
+    unmount()
+
+    rendre({ ...FACONS, ...ADMINISTRE })
+    fenetre = ouvrirLaFiche()
+    fireEvent.click(fenetre.getByRole("radio", { name: "Avec une clé, pour l'organisation" }))
+    fireEvent.change(fenetre.getByLabelText("Clé du compte"), { target: { value: ["cle", "de", "test"].join("-") } })
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter le connecteur" }))
+    await waitFor(() => expect(fenetre.getByRole("group", { name: "Choisissez votre façon" })).toBeDisabled())
+    expect(fenetre.getByRole("radio", { name: "Avec mon compte Console Web" })).toBeDisabled()
+  })
+
+  it("should keep the choice of the way closed once the connector is created and a further step failed, so no second one is created", async () => {
+    const cree = "6b2f3c1d-4e5a-4b6c-8d7e-9f0a1b2c3d74"
+    fetchMock.mockImplementation(async (url) =>
+      String(url).endsWith("/secret") ? reponse(500, { error: { code: "internal" } }) : reponse(201, { data: { account: { id: cree, label: "Console Web" } } }),
+    )
+    rendre({ ...FACONS, ...ADMINISTRE })
+    const fenetre = ouvrirLaFiche()
+    fireEvent.click(fenetre.getByRole("radio", { name: "Avec une clé, pour l'organisation" }))
+    fireEvent.change(fenetre.getByLabelText("Clé du compte"), { target: { value: ["cle", "de", "test"].join("-") } })
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter le connecteur" }))
+    await waitFor(() => expect(fenetre.queryByRole("form", { name: "Ajouter Console Web" })).toBeNull())
+    // L'envoi fini (ses promesses vidées), le choix reste fermé.
+    await act(async () => {})
+    expect(fenetre.getByRole("group", { name: "Choisissez votre façon" })).toBeDisabled()
+    fireEvent.click(fenetre.getByRole("radio", { name: "Avec mon compte Console Web" }))
+    expect(fenetre.getByRole("radio", { name: "Avec une clé, pour l'organisation" })).toBeChecked()
+    expect(envois().filter((envoi) => envoi.url === "/api/platform/admin/accounts")).toHaveLength(1)
+  })
+
+  it("should put first, to replace and without a gesture, a connector that retains no way of a tool that now connects in several, and offer in its detail neither test nor key", () => {
+    rendre({ ...FACONS, accounts: [BANQUE, ANCIEN] }, { vue: { compte: ANCIEN.id } })
+    const [premiere] = screen.getAllByRole("row").slice(1)
+    expect(within(premiere).getByRole("link", { name: "Console ancienne" })).toBeInTheDocument()
+    expect(within(premiere).getByText("À remplacer")).toBeInTheDocument()
+    expect(within(premiere).queryByRole("button")).toBeNull()
+    // La liste dit la précision courte ; le détail, la phrase entière, sur sa ligne.
+    expect(within(premiere).getByText("Ajoutez-en un nouveau, puis désactivez celui-ci.")).toBeInTheDocument()
+    const detail = detailDe(ANCIEN)
+    expect(detail.getByText("Cet outil se connecte maintenant de plusieurs façons : ajoutez-en un nouveau, puis désactivez celui-ci.")).toBeInTheDocument()
+    // Aucun geste sur lui, sauf le désactiver.
+    expect(detail.queryByRole("button", { name: /^Partager/ })).toBeNull()
+    expect(detail.queryByRole("button", { name: /^Modifier/ })).toBeNull()
+    expect(detail.getByRole("button", { name: `Désactiver ${ANCIEN.label}` })).toBeInTheDocument()
+    expect(detail.queryByRole("button", { name: /^Tester/ })).toBeNull()
+    expect(detail.queryByRole("button", { name: /la clé$/ })).toBeNull()
+    expect(detail.queryByLabelText("Clé du compte")).toBeNull()
   })
 })

@@ -15,11 +15,11 @@
     "migrations:sync": "node scripts/sync-migrations.mjs",
     "widgets:build": "node packages/plateforme/widgets/build.mjs",
     "verify": "node scripts/long-run.mjs verify --freeze -- \"node scripts/verify.mjs check:framework,type-check,lint test && node scripts/verify-receipt.mjs write\"",
-    "verify:cached": "node scripts/verify-receipt.mjs check || pnpm verify",
+    "verify:cached": "node scripts/verify-receipt.mjs cached",
     "commit:export": "node scripts/commit-depuis-export.mjs",
+    "changelog:version": "node scripts/changelog-version.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test",
     "ui:shots": "node scripts/long-run.mjs ui:shots -- \"node scripts/ui-shots.mjs\"",
     "test:cleanup": "node scripts/test-cleanup.mjs",
     "db:local": "node scripts/test-db-local.mjs",
@@ -67,11 +67,11 @@
     "react-hook-form": "^7",
     "sonner": "^2.0.7",
     "tailwind-merge": "^2",
-    "zod": "^3"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "1.32.1",
-    "@otomata_tech/connectors": "github:oto-now/connectors#92aa6bb39d032e72533482125332dba67a38ff41&path:/ts",
+    "@otomata_tech/connectors": "github:oto-now/connectors#7a9606cf24cc08986879cdd19adcc9240130d98f&path:/ts",
     "@playwright/test": "^1",
     "@tailwindcss/postcss": "^4",
     "@testing-library/jest-dom": "^6",
@@ -93,7 +93,8 @@
     "tailwindcss": "^4",
     "tailwindcss-animate": "^1.0.7",
     "typescript": "~5.8.3",
-    "vitest": "^3"
+    "vite": "^7",
+    "vitest": "^5.1.0"
   },
   "packageManager": "pnpm@12.4.1"
 }

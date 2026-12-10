@@ -285,7 +285,8 @@ describe.skipIf(!sqlConfigured)(portable("admin observation on a real database")
         expect(read.text).toBe(
           [
             `Conversation ${when(AT.call)} · ${claire} · Claire Morel · claude-ai@0.1.0 · served ventes/relance · 2 calls, 1 error`,
-            `- ${clock(AT.context)} · context ventes/relance · ok · 40 ms · args {"phrase":"relance devis"}`,
+            // La phrase d'une ligne écrite avant la règle ne se relit plus.
+            `- ${clock(AT.context)} · context ventes/relance · ok · 40 ms · args {"phrase":"[masked]"}`,
             `- ${clock(AT.call)} · call mail.send_draft · error: invalid_arguments: The account is refused. · 120 ms · args ${JSON.stringify(shown)}`,
           ].join("\n"),
         )
@@ -305,7 +306,7 @@ describe.skipIf(!sqlConfigured)(portable("admin observation on a real database")
       expect(isoInstants(admin.readable(read.structured?.conversation))).toEqual({ ctx: "AAAA-0001", started_at: AT.context, last_at: AT.call, ...fields, calls: 2, errors: 1 })
       const ventes = { team: "Ventes", account: null }
       expect(isoInstants(read.structured?.calls)).toEqual([
-        { at: AT.context, tool: "context", target: "ventes/relance", ...ventes, duration_ms: 40, is_error: false, error: null, args: { phrase: "relance devis" } },
+        { at: AT.context, tool: "context", target: "ventes/relance", ...ventes, duration_ms: 40, is_error: false, error: null, args: { phrase: "[masked]" } },
         {
           at: AT.call,
           tool: "call",
@@ -510,7 +511,7 @@ describe.skipIf(!sqlConfigured)(portable("admin observation on a real database")
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://cell-secret.example")
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-value-123")
       vi.stubEnv("NEXT_PUBLIC_SITE_URL", "")
-      expect((await call("admin_cell", { op: "version" })).text).toBe(`Package @otomata_tech/oto_platform ${packageVersion}; admin connector 1.0.0.`)
+      expect((await call("admin_cell", { op: "version" })).text).toBe(`Package @otomata_tech/oto_platform ${packageVersion}; admin connector 1.1.0.`)
       // Le vrai `cellStatus` lit l'historique réel, que le test remplace par celui de la base simulée, sa table fictive
       // (HN-E01S10-t10b-10) : une migration de l'hôte et une sans nom, que le compte des migrations du paquet écarte.
       const actual = await vi.importActual<typeof import("../../packages/plateforme/server/cell")>("../../packages/plateforme/server/cell")
@@ -520,6 +521,13 @@ describe.skipIf(!sqlConfigured)(portable("admin observation on a real database")
       expect(health.split("\n")[0]).toMatch(/^Database: reachable \(\d+ ms\)\.$/)
       expect(health.split("\n").slice(1, 2)).toEqual(["Settings: NEXT_PUBLIC_SUPABASE_URL present, NEXT_PUBLIC_SUPABASE_ANON_KEY present, NEXT_PUBLIC_SITE_URL missing."])
       expect(health.split("\n")[2]).toMatch(/^Checked at \d{4}-\d{2}-\d{2}T/)
+      // Une clé dépréciée que les capacités de l'hôte posent encore : nommée, sur sa ligne, avant la date.
+      const said = "connectors_max has no effect any more; the key will be refused at the next major version (set for acme)."
+      vi.mocked(cellStatus).mockImplementationOnce(async (db, env) => {
+        const status = await actual.cellStatus(db, env)
+        return { ...status, health: { ...status.health, warnings: [said] } }
+      })
+      expect((await call("admin_cell", { op: "health" })).text.split("\n")[2]).toBe(`Warning: ${said}`)
       const values = { url: "https://cell-secret.example", key: "anon-value-123" }
       expect(Object.entries(values).filter(([, value]) => JSON.stringify(deps.journal).includes(value) || health.includes(value)).map(([name]) => name)).toEqual([])
       expect((await call("admin_cell", { op: "version", org: "acme" })).text).toBe(

@@ -59,7 +59,7 @@ const utc = (iso: string) => new Date(iso).toISOString()
 function routing(summary: ConversationSummary): string[] {
   if (!summary.context) return []
   if (summary.procedurePath) return [`procedure ${summary.procedurePath}`]
-  return summary.request ? [`request « ${oneLine(summary.request)} »`] : ["no request"]
+  return ["no procedure"]
 }
 
 /** « Claire Morel · claude-ai@0.1.0 · started 2026-09-23 14:02 UTC · last 14:09 UTC · … · 9 calls · 1 error » */

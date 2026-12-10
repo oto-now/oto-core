@@ -7,15 +7,17 @@
 import * as z from "zod/v4"
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { formatResult } from "../../packages/plateforme/mcp/result"
-import { renderBlocks, type BlockInput, type ReadNodeInput } from "../../packages/plateforme/schemas"
+import { fileLink, renderBlocks, type BlockInput, type ReadNodeInput } from "../../packages/plateforme/schemas"
 import { defineFunction } from "../../packages/plateforme/server/catalog/define"
 import { catalogFunctions, describeFunction } from "../../packages/plateforme/server/catalog/registry"
+import { functionCatalog } from "../../packages/plateforme/server/find"
 import { diffBlocks, samePublishedContent } from "../../packages/plateforme/server/nodes/diff"
 import { displayRefs, type DocBlock } from "../../packages/plateforme/server/nodes/document"
 import type { NodeRow } from "../../packages/plateforme/server/nodes/lookup"
 import { applyOps } from "../../packages/plateforme/server/nodes/ops"
 import { readNode } from "../../packages/plateforme/server/nodes/read"
 import { staleState } from "../../packages/plateforme/server/nodes/read-format"
+import { nodeRevision } from "../../packages/plateforme/server/nodes/revision"
 import {
   addBlocks,
   addVersion,
@@ -161,7 +163,7 @@ describe.skipIf(!sqlConfigured)(portable("read on a real database"), { timeout: 
       openDraftRow(annonces, "annonces")
       await content(annonces)
       const marc = await read("marc", { path: "annonces" })
-      expect(marc.text).toContain("owner: organisation Acme Test\naccess: read\nparent: guide — guide\n")
+      expect(marc.text).toContain("owner: organisation Acme Test\naccess: read (suggest changes with comment.add)\nparent: guide — guide\n")
       expect(marc.text).not.toContain("draft:")
       expect(marc.text).not.toContain("To edit")
       expect([marc.nextActions, marc.data?.has_draft]).toEqual([[], false])
@@ -172,7 +174,7 @@ describe.skipIf(!sqlConfigured)(portable("read on a real database"), { timeout: 
       // Partagé par une règle sous l'espace de Claire, qu'Ada ne voit pas (D5) : le titre du parent serait une fuite (N56).
       await content(base([], [{ node: "private/claire/notes", user: "ada", level: "read" }]))
       const notes = await read("ada", { path: "private/claire/notes" })
-      expect(notes.text).toContain("owner: Claire Morel (personal)\naccess: read\nparent: none\n")
+      expect(notes.text).toContain("owner: Claire Morel (personal)\naccess: read (suggest changes with comment.add)\nparent: none\n")
       expect(notes.data?.parent).toBeNull()
     })
 
@@ -275,6 +277,38 @@ describe.skipIf(!sqlConfigured)(portable("read on a real database"), { timeout: 
       expect(lea.text.endsWith('\n\noutline (2 sections, 73 characters):\n- Objet (18 characters)\n- Corps (53 characters)\nRead one with acme_read {"path": "ventes/modele_relance", "section": "<title>"}.')).toBe(true)
       expect(lea.text).not.toContain("Bonjour")
       expect(lea.data).not.toHaveProperty("outline")
+    })
+
+    it("should name the attached files under an outline, asked for or served for a long page, each with its section and how to read it, 20 at most", async () => {
+      const joint = (rang: number, name: string) => ({ id: blockUuid(0xf000 + rang), name, size: 1200, mime: "application/pdf" })
+      const bloc = (file: ReturnType<typeof joint>): BlockInput => ({ type: "file", data: { file_id: file.id, name: file.name, size: file.size, mime: file.mime } })
+      const brief = joint(1, "Brief.pdf")
+      const budget = joint(2, "Budget mars.pdf")
+      const tables = base([{ path: "conseil/dossier" }, { path: "conseil/dossier_long" }, { path: "conseil/dossier_plein" }])
+      addBlocks(tables, "conseil/dossier", "published", [bloc(brief), heading("Budget"), paragraph("Voir le tableur."), heading("Détail", 2), bloc(budget)])
+      addBlocks(tables, "conseil/dossier_long", "published", [heading("Contexte"), paragraph("a".repeat(7000)), heading("Pièces"), paragraph("b".repeat(7000)), bloc(budget)])
+      addBlocks(tables, "conseil/dossier_plein", "published", [heading("Pièces"), ...Array.from({ length: 21 }, (_, rang) => bloc(joint(10 + rang, `Annexe ${rang + 1}.pdf`)))])
+      await content(tables)
+
+      const asked = await read("marc", { path: "conseil/dossier", outline: true })
+      expect(asked.text.split("\n").slice(-5)).toEqual([
+        'Read one with acme_read {"path": "conseil/dossier", "section": "<title>"}.',
+        "files (2):",
+        `- ${fileLink(brief)} at the start of the page`,
+        `- ${fileLink(budget)} in « Détail »`,
+        'Read the text of a file with acme_read {"path": "conseil/dossier", "file": "<id>"}: its id ends its address.',
+      ])
+
+      const long = await read("marc", { path: "conseil/dossier_long" })
+      expect(long.text.split("\n").slice(-3)).toEqual([
+        "files (1):",
+        `- ${fileLink(budget)} in « Pièces »`,
+        'Read the text of a file with acme_read {"path": "conseil/dossier_long", "file": "<id>"}: its id ends its address.',
+      ])
+
+      const full = (await read("marc", { path: "conseil/dossier_plein", outline: true })).text.split("\n")
+      const from = full.indexOf("files (21):")
+      expect([from > 0, full.slice(from + 1).filter((line) => line.startsWith("- [")).length, full.at(-2)]).toEqual([true, 20, "- … and 1 more"])
     })
   })
 
@@ -532,8 +566,8 @@ describe.skipIf(!sqlConfigured)(portable("read on a real database"), { timeout: 
       const contract = await read("lea", { path: "table.rows" })
       const expected = describeFunction(rows, "acme")
       expect([contract.text, contract.data, contract.nextActions, contract.target]).toEqual([expected.text, expected.data, ["acme_call"], "table.rows"])
-      // `mail` activé pour une autre organisation seulement : inactif pour O.
-      await content({ ...base(), connector_activations: [{ org_id: OTHER_ORG.id, connector: "mail", state: "active" }] })
+      // `mail` bloqué dans O, actif dans une autre organisation : invisible pour O (ouvert par défaut sinon).
+      await content({ ...base(), connector_activations: [{ org_id: OTHER_ORG.id, connector: "mail", state: "active" }, { org_id: ORG.id, connector: "mail", state: "inactive" }] })
       for (const name of ["x.y", "mail.send"]) {
         expect(await refusal("lea", { path: name })).toMatchObject({ code: "not_found", message: `Unknown function ${name}. Use acme_find with type function.` })
       }
@@ -546,7 +580,7 @@ describe.skipIf(!sqlConfigured)(portable("read on a real database"), { timeout: 
       expect((await read("lea", { path: "journal" })).text.split("\n")[0]).toBe("# Journal — last 24 hours")
     })
 
-    // E11-S19 (AC-e3, HN-E11S19-8) : toutes les fonctions actives, par connecteur, avec leur classe ; un connecteur inactif absent.
+    // E11-S19 (AC-e3, HN-E11S19-8) : toutes les fonctions ouvertes, par connecteur, avec leur classe ; un connecteur bloqué absent.
     it("should list every active function by connector with its class and first sentence, then the contracts", async () => {
       const define = (name: string, fields: { connector: string; class: "read" | "write" | "sensitive"; origin: "paquet" | "connecteur"; description: string }) =>
         defineFunction({ name, ...fields, schema: z.strictObject({}), examples: [], refusals: [], run: async () => ({ text: "" }) })
@@ -554,7 +588,8 @@ describe.skipIf(!sqlConfigured)(portable("read on a real database"), { timeout: 
       const trash = define("node.trash", { connector: "node", class: "write", origin: "paquet", description: "Moves a node to the trash." })
       const send = define("mail.send", { connector: "mail", class: "sensitive", origin: "connecteur", description: "Sends a draft." })
       vi.mocked(catalogFunctions).mockReturnValue([rows, send, trash])
-      await content(base())
+      // `mail` bloqué dans O : absent de la liste.
+      await content({ ...base(), connector_activations: [{ org_id: ORG.id, connector: "mail", state: "inactive" }] })
       const tail = ["Contracts to read before writing: write.procedure, write.table.", 'Read a contract with acme_read {"path": "<function>"}, then run it with acme_call.']
       const listed = await read("lea", { path: "functions" })
       expect(listed.text.split("\n")).toEqual([
@@ -582,6 +617,61 @@ describe.skipIf(!sqlConfigured)(portable("read on a real database"), { timeout: 
       vi.mocked(catalogFunctions).mockReturnValue([wordy])
       const line = (await read("lea", { path: "functions" })).text.split("\n")[2]
       expect([line.length, line.endsWith("…")]).toEqual(["- erp.long (read): ".length + 200, true])
+    })
+
+    // Au-delà de 45 000 caractères, la liste devient un plan par connecteur, et `section` en lit un.
+    it("should outline the functions by connector past 45,000 characters, read one connector with section, and refuse an unknown one", async () => {
+      const many = (connector: string) =>
+        Array.from({ length: 150 }, (_, rank) =>
+          defineFunction({
+            name: `${connector}.fn_${rank}`,
+            connector,
+            class: "read",
+            origin: "paquet",
+            description: `Reads thing ${rank} of ${connector}, ${"with a long explanation ".repeat(6)}.`,
+            schema: z.strictObject({}),
+            examples: [],
+            refusals: [],
+            run: async () => ({ text: "" }),
+          }),
+        )
+      vi.mocked(catalogFunctions).mockReturnValue([...many("alpha"), ...many("beta")])
+      await content(base())
+      const outline = await read("lea", { path: "functions" })
+      expect([outline.text.split("\n").slice(0, 3), outline.data]).toEqual([
+        [
+          '300 functions you can run, in 2 connectors; the whole list is too long, read one connector with acme_read {"path": "functions", "section": "<connector>"}:',
+          "- alpha: 150 functions",
+          "- beta: 150 functions",
+        ],
+        { connectors: [{ name: "alpha", functions: 150 }, { name: "beta", functions: 150 }], contracts: ["write.procedure", "write.table"] },
+      ])
+      const beta = await read("lea", { path: "functions", section: " Beta " })
+      // `data` d'un `ToolOutput` est un objet libre : la liste servie y est un tableau, seule sa longueur compte ici.
+      expect([beta.text.split("\n").slice(0, 2), (beta.data?.functions as unknown[] | undefined)?.length]).toEqual([["150 functions of beta you can run:", "beta:"], 150])
+      await expect(read("lea", { path: "functions", section: "gamma" })).rejects.toMatchObject({
+        code: "invalid_arguments",
+        message: "No active connector gamma in functions. Connectors: alpha, beta.",
+      })
+      // Les fonctions de l'hôte : une ligne du plan à leur nom, et `section` à ce nom sert leurs lignes par famille.
+      const host = { functions: many("erp_api"), lines: ["Functions of ERP open to you, by family:", "Ventes:", "- erp_api.fn_0 (read): Reads thing 0."] }
+      const outlined = functionCatalog(many("alpha"), [], "acme", { host }).text.split("\n")
+      const hostPart = functionCatalog(many("alpha"), [], "acme", { host, section: "erp_api" })
+      // Même lecture de `data.functions`, objet libre d'un `ToolOutput`.
+      expect([outlined.slice(0, 3), hostPart.text.split("\n").slice(0, 3), (hostPart.data?.functions as unknown[] | undefined)?.length]).toEqual([
+        [expect.stringMatching(/^300 functions you can run, in 2 connectors;/), "- alpha: 150 functions", "- erp_api: 150 functions — the API of the host, by family"],
+        host.lines,
+        150,
+      ])
+    })
+
+    // Retour RET-008 : la seule révision, que la veille d'une page ouverte relit ; mêmes droits que la page.
+    it("should give the revision of a node alone, and answer an invisible one as unknown", async () => {
+      const tables = base([MODELE, { path: "support/faq" }])
+      await content(tables)
+      const lea = who("lea")
+      expect(await nodeRevision(await ref.db("lea"), lea, { path: MODELE.path })).toEqual({ path: MODELE.path, revision: 2 })
+      await expect(nodeRevision(await ref.db("lea"), lea, { path: "support/faq" })).rejects.toMatchObject({ code: "not_found", message: "Unknown path support/faq." })
     })
 
     it("should answer an unknown, invisible, personal or foreign node as unknown, and refuse a malformed path (AC17)", async () => {

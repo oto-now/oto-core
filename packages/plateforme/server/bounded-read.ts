@@ -25,7 +25,9 @@ export async function readBounded<Refused>(source: ByteSource, max: number, refu
       const { done, value } = await reader.read()
       if (done) break
       if (!kept(value)) {
-        await reader.cancel()
+        // Sans attendre : l'annulation d'une branche de `tee` (le corps d'un `request.clone()`) ne se résout qu'avec celle
+        // de l'autre branche, que personne ne lit ici, et le refus n'arriverait jamais.
+        reader.cancel().catch(() => {})
         return refuse()
       }
     }

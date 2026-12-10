@@ -20,11 +20,12 @@ export const SHARED_JS_BUDGET_KB = 160
 
 /**
  * Les budgets d'une route entière (page, layouts et `loading` de ses segments), en kB. `/login` : 151 kB en 1.1.7
- * (le formulaire et son zod ; 337 kB en 1.1.6), 176 kB sous Next 16 ; `/admin`, qui redirige, pèse la coque du tableau
- * de bord (219 kB en 1.1.7, 322 kB en 1.1.6, 234 kB en 1.9.0), 258 kB sous Next 16. Les clés sont les chemins des
- * entrées sous `app/` pour l'application de référence.
+ * (le formulaire et son zod ; 337 kB en 1.1.6), 176 kB sous Next 16, 197,5 kB sous zod 4.6 (le zod du formulaire, deux
+ * fois plus lourd qu'en 3.25 ; montée imposée par GHSA-mrhx-c7xc-m3w5) ; `/admin`, qui redirige, pèse la coque du tableau
+ * de bord (219 kB en 1.1.7, 322 kB en 1.1.6, 234 kB en 1.9.0), 258 kB sous Next 16, 272,6 kB sous zod 4.6 (même cause
+ * que `/login`). Les clés sont les chemins des entrées sous `app/` pour l'application de référence.
  */
-export const ROUTE_BUDGETS_KB = { "/(auth)/login/page": 195, "/(dashboard)/admin/page": 265 }
+export const ROUTE_BUDGETS_KB = { "/(auth)/login/page": 205, "/(dashboard)/admin/page": 280 }
 
 /** Les clés d'entrée de l'application dans `entryJSFiles`, selon que `app/` est sous `src/` ou non. */
 const APP_PREFIXES = ["[project]/src/app/", "[project]/app/"]
@@ -124,22 +125,24 @@ export function routeFirstLoadJs(nextDir, page) {
 }
 
 /**
- * Lève si une route dépasse son budget ; rend le poids de chacune, en kB.
+ * Lève si une route dépasse son budget, après les avoir toutes mesurées : le message nomme chaque dépassement, pour
+ * qu'une première route hors budget n'en cache pas une autre ; rend le poids de chacune, en kB.
  * @param {string} nextDir
  * @param {Record<string, number>} [budgets]
  */
 export function assertRouteBudgets(nextDir, budgets = ROUTE_BUDGETS_KB) {
   const weights = {}
+  const over = []
   for (const [page, budgetKb] of Object.entries(budgets)) {
     const kb = routeFirstLoadJs(nextDir, page).bytes / 1000
-    if (kb > budgetKb) {
-      throw new Error(
-        `JS de la route ${page} (page et layouts) : ${kb.toFixed(1)} kB, budget ${budgetKb} kB. Un import serveur du ` +
-          "barrel `@otomata_tech/oto_platform/ui` sans `optimizePackageImports` y met le code client de toute la face : " +
-          "performance-patterns.md § Bundle Size.",
-      )
-    }
+    if (kb > budgetKb) over.push(`JS de la route ${page} (page et layouts) : ${kb.toFixed(1)} kB, budget ${budgetKb} kB.`)
     weights[page] = kb
+  }
+  if (over.length > 0) {
+    throw new Error(
+      `${over.join(" ")} Un import serveur du barrel \`@otomata_tech/oto_platform/ui\` sans \`optimizePackageImports\` y ` +
+        "met le code client de toute la face : performance-patterns.md § Bundle Size.",
+    )
   }
   return weights
 }

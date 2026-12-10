@@ -4,14 +4,15 @@
 // référence. Le catalogue est le vrai, plus les fonctions de test (`tests/factories/test-functions.ts`) :
 // un résultat de 60 000 caractères, une panne et une équipe rendue par la fonction, que le `mail` simulé
 // ne produit pas.
+import { randomBytes } from "node:crypto"
 import { afterAll, afterEach, beforeAll, describe, expect, expectTypeOf, it, vi } from "vitest"
 import { MAX_RESULT_CHARS } from "../../packages/plateforme/mcp/result"
 import type { ToolInput } from "../../packages/plateforme/mcp/schemas"
 import type { CallInput, ReadRunFields } from "../../packages/plateforme/server/calls"
-import { runsByRead } from "../../packages/plateforme/server/catalog/registry"
-import { loadActiveConnectors } from "../../packages/plateforme/server/connectors/activations"
+import { NATIVE_READ_RUNS, packageFunctions, runsByRead } from "../../packages/plateforme/server/catalog/registry"
+import { loadOpenConnectors } from "../../packages/plateforme/server/connectors/activations"
 import type { Identity } from "../../packages/plateforme/server/identity"
-import { mailTestPeek, testActPeek, testPaidRead, testRead, testSend, testWrite } from "../factories/test-functions"
+import { mailTestCount, mailTestPeek, testActPeek, testRead, testSend, testWrite } from "../factories/test-functions"
 import { connectDeps } from "../helpers/mcp"
 import { ACCOUNTS, ORG, PEOPLE, referenceTables, teamOf, TEAMS } from "../helpers/reference-org"
 import { seedReferenceTables, type ReferenceOrgSql } from "../helpers/reference-org-sql"
@@ -45,15 +46,19 @@ describe("acme_read that runs a function", () => {
     expectTypeOf<Pick<ToolInput<"read">, "arguments" | "team" | "account">>().toEqualTypeOf<ReadRunFields>()
   })
 
-  it("should run by read only a function of class read, outside the _act namespace, that declares no cost", () => {
-    expect([testRead, mailTestPeek, testWrite, testSend, testActPeek, testPaidRead].map((fn) => [fn.name, runsByRead(fn)])).toEqual([
+  it("should run by read a read of the host, a connector read marked free_read and the natives of the closed list, nothing else", () => {
+    const natives = packageFunctions().filter((fn) => fn.class === "read")
+    expect([testRead, mailTestPeek, mailTestCount, testWrite, testSend, testActPeek].map((fn) => [fn.name, runsByRead(fn)])).toEqual([
       ["test.read", true],
       ["mail.test_peek", true],
+      ["mail.test_count", false],
       ["test.write", false],
       ["test.send", false],
       ["test_act.peek", false],
-      ["test.paid_read", false],
     ])
+    // Les natives de classe `read` hors de la liste fermée : celles qui écrivent ou font le ménage.
+    expect(natives.filter((fn) => !runsByRead(fn)).map((fn) => fn.name).sort()).toEqual(["job.read", "node.export_tree"])
+    expect([...NATIVE_READ_RUNS].filter((name) => !natives.some((fn) => fn.name === name))).toEqual([])
   })
 })
 
@@ -106,8 +111,8 @@ describe.skipIf(!sqlConfigured)(portable("acme_call through the MCP gate"), { ti
     await ref.write({ sim_outbox: [draftRow()] })
     const db = await ref.db("claire")
     const identity = claire()
-    const activeConnectors = () => loadActiveConnectors(db, ref.org.id)
-    const connected = await connectDeps({ db, org: identity.org, caller: { kind: "member", identity }, userAgent: "unit-test", journal: [], activeConnectors, origin: "https://acme.test" })
+    const activeConnectors = () => loadOpenConnectors(db, ref.org.id)
+    const connected = await connectDeps({ db, org: identity.org, caller: { kind: "member", identity }, userAgent: "unit-test", journal: [], activeConnectors, adoptedConnectors: activeConnectors, origin: "https://acme.test" })
     const run = (fields: Record<string, unknown>) => connected.call("call", { ctx: ref.id(CTX), ...fields })
     return { ...connected, run }
   }
@@ -158,6 +163,41 @@ describe.skipIf(!sqlConfigured)(portable("acme_call through the MCP gate"), { ti
     expect(journal[3].error).toBe(`not_found: Unknown function sellsy.list_estimates. Use ${ref.org.prefix}_find with type function.`)
   })
 
+  // La clé du coffre posée : `confirm: true` ou un jeton retouché ne font rien courir, seul le jeton du récapitulatif.
+  it("should run a sensitive function on the confirm_token of its summary only, and keep no token in the journal", async () => {
+    vi.stubEnv("PLATFORM_VAULT_KEY", randomBytes(32).toString("base64"))
+    try {
+      const { run, journal } = await session()
+      const draftId = ref.id(DRAFT_ID)
+      const account = ACCOUNTS.ventes.label
+      const send = { function: "mail.send_draft", account, arguments: { id: draftId } }
+      const status = async () => (await seed.admin<{ status: string }[]>`select status from platform.sim_outbox where org_id = ${ref.org.id}`).map((row) => row.status)
+
+      const early = await run({ ...send, confirm: true })
+      expect(early.result.structuredContent).toMatchObject({ status: "needs_confirmation", confirm_token: expect.stringMatching(/^\d+\.[0-9a-f]{64}$/), next_actions: [] })
+      const content: unknown = early.result.structuredContent
+      const token = content && typeof content === "object" && "confirm_token" in content ? String(content.confirm_token) : ""
+      expect(early.text).toContain(`then call again with the same arguments and confirm: "${token}".`)
+      const retouched = await run({ ...send, confirm: `${token.slice(0, -1)}${token.endsWith("0") ? "1" : "0"}` })
+      expect(retouched.result.structuredContent).toMatchObject({ status: "needs_confirmation" })
+      expect(await status()).toEqual(["draft"])
+      // Refusé avant la décision (arguments invalides) : la ligne ne garde pas le jeton, masqué dès son ouverture.
+      const invalid = await run({ ...send, arguments: { id: draftId, cc: "x" }, confirm: token })
+      expect(invalid.isError).toBe(true)
+
+      const sent = await run({ ...send, confirm: token })
+      expect(ref.readable(sent.result.structuredContent)).toMatchObject({ result: { sent_ids: [DRAFT_ID] } })
+      expect(await status()).toEqual(["sent"])
+
+      const logged = { ctx: CTX, function: "mail.send_draft", account, arguments: { id: DRAFT_ID } }
+      const refused = { ...logged, arguments: { id: DRAFT_ID, cc: "x" }, confirm: "[masked]" }
+      expect(ref.readable(journal).map((line) => line.args)).toEqual([logged, logged, refused, { ...logged, confirm: true }])
+      expect(JSON.stringify(journal)).not.toContain(token)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it("should hide a failure of the function behind the internal instruction, the error in the server log only (AC17)", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {})
     const { run, journal } = await session()
@@ -187,14 +227,15 @@ describe.skipIf(!sqlConfigured)(portable("acme_call through the MCP gate"), { ti
     expect(ref.readable(peeked.result.structuredContent)).toMatchObject({ function: "mail.test_peek", result: { account: ACCOUNTS.ventes.label } })
   })
 
-  it("should refuse with read a write, a sensitive, an _act and a costly function, run none, and give the call to make", async () => {
+  it("should refuse with read a write, a sensitive, an _act, an unmarked connector read and a native outside the list, run none, and give the call to make", async () => {
     const { read, journal } = await readSession()
     const prefix = ref.org.prefix
     const refusals = [
       ["test.write", { team_id: "x" }, "it writes"],
       ["test.send", { to: "sophie@valbrune.test" }, "it sends, deletes or pays"],
       ["test_act.peek", {}, "it engages or destroys"],
-      ["test.paid_read", {}, "it costs credits"],
+      ["mail.test_count", {}, "it is not marked as a free read with no effect"],
+      ["node.export_tree", { path: "ventes" }, "it does more than read"],
     ] as const
     for (const [name, args, why] of refusals) {
       const refused = await read({ path: name, arguments: args, team: "ventes" })
@@ -233,9 +274,9 @@ describe.skipIf(!sqlConfigured)(portable("acme_call through the MCP gate"), { ti
 
   it("should give by read the refusal of call for an inactive connector or an unknown account", async () => {
     const { read, run } = await readSession()
-    const off = await read({ path: "test.off", arguments: {} })
+    const off = await read({ path: "test.off_peek", arguments: {} })
     expect(off.isError).toBe(true)
-    expect(off.text).toBe((await run({ function: "test.off", arguments: {} })).text)
+    expect(off.text).toBe((await run({ function: "test.off_peek", arguments: {} })).text)
     const unknown = await read({ path: "mail.test_peek", arguments: {}, account: "Mail Inconnu" })
     expect(unknown.isError).toBe(true)
     expect(unknown.text).toBe((await run({ function: "mail.test_peek", arguments: {}, account: "Mail Inconnu" })).text)

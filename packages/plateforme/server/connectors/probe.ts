@@ -7,15 +7,16 @@
 import { randomUUID } from "node:crypto"
 import { disableAccountSchema, type AccountHealth, type AccountMarkReason, type AccountProbe, type ProbedBalance, type ProbeFailureCode } from "../../schemas"
 import { connectorProbeSchema } from "../../schemas/connectors"
-import { declaredConnector, type DeclaredAccess } from "../catalog/connector-source"
-import { catalogFunctions } from "../catalog/registry"
+import type { DeclaredAccess } from "../catalog/connector-source"
+import { connectorScopeFor } from "../private-connectors/served"
 import type { PlatformDb } from "../db"
 import { inTransaction, invalidInput, isPlatformError, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { accountAccess, requestedAccess } from "./accesses"
 import { checkedSettings, liveCredential, missingField } from "./account-secret"
 import { accountOwner, lastProbeOf, managedAccount } from "./accounts"
-import { closedConnector, isConnectorClosed, requireActivable } from "./activations"
+import { requireActivable } from "./activations"
+import { requireUsableConnector } from "./adoption"
 import type { AccountCredential, AccountMarker, StoredToken } from "./auth"
 import type { ConnectorProbeBalance } from "./definition"
 import { executeDescribed, nonEmpty, settleMark, valueAt } from "./engine"
@@ -152,7 +153,8 @@ async function runProbe(declared: DeclaredAccess, accountId: string, open: () =>
  * Joue la sonde du connecteur déclaré sur un compte, le compte ouvert pour ce seul appel, et garde son issue sur lui
  * (`lastProbe`, par `platform.record_account_probe`). Réservée à qui gère le compte, désactivé compris (on vérifie une
  * clé neuve avant de le réactiver) ; hors `call`, elle n'écrit aucune ligne de journal et ne compte dans aucun quota.
- * Refus : compte inconnu ou non géré ; connecteur sans sonde déclarée (`invalid_arguments`, `no_probe`) ; plus de 10
+ * Refus : compte inconnu ou non géré ; connecteur bloqué ou à adopter (`not_enabled`, `closed` ou `not_adopted`), avant
+ * tout appel au tiers ; connecteur sans sonde déclarée (`invalid_arguments`, `no_probe`) ; plus de 10
  * tests par minute de la même personne, les deux sondes comptées ensemble (`rate_limited`, `retry_after_s`). Un compte
  * simulé, sans secret ou mal réglé, un refus ou une panne du tiers : non sain, avec la raison (une clé refusée rend la
  * réponse, jamais un refus de la route) ; une panne du coffre lève. Comme un appel, un refus qui marque le compte pose
@@ -165,7 +167,9 @@ export async function probeAccount(db: PlatformDb, identity: Identity, input: un
   if (!parsed.success) throw invalidInput(parsed.error)
   const id = parsed.data.account_id
   const row = await managedAccount(db, identity, id, { service: "probeAccount", gesture: "Probing" })
-  const connector = declaredConnector(row.connector)
+  // Bloqué, ou payé par la clé de l'hôte sans adoption : le test d'un compte ne joint pas le tiers (`closed`, `not_adopted`).
+  await requireUsableConnector(db, identity, row.connector)
+  const connector = (await connectorScopeFor(db, identity, row.connector)).declared(row.connector)
   // La sonde de l'accès que le compte retient, jouée par lui.
   const declared = connector ? accountAccess(connector, { label: row.label, access: row.access }) : null
   if (!declared?.probe) throw noProbe(row.connector)
@@ -226,9 +230,10 @@ export async function probeConnector(db: PlatformDb, identity: Identity, input: 
   const parsed = connectorProbeSchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
   const { connector, input: given } = parsed.data
-  requireActivable(connector, catalogFunctions())
-  if (await isConnectorClosed(db, identity, connector)) throw await closedConnector(db, identity, connector)
-  const found = declaredConnector(connector)
+  const scope = await connectorScopeFor(db, identity, connector)
+  requireActivable(connector, scope.catalog())
+  await requireUsableConnector(db, identity, connector)
+  const found = scope.declared(connector)
   if (!found) throw noProbe(connector)
   // L'accès du compte à créer : celui que la saisie nomme pour un connecteur à plusieurs accès.
   const declared = requestedAccess(found, given.access)

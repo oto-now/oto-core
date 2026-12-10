@@ -313,7 +313,7 @@ describe.skipIf(!sqlConfigured)(
           "R9 (confirm)": [
             [
               "unknown_key",
-              `${at}: « confirm » is an option of acme_call, not an argument of mail.send_draft; say in the step's text to call again with confirm: true after the user's explicit approval`,
+              `${at}: « confirm » is an option of acme_call, not an argument of mail.send_draft; say in the step's text to call again with the confirm_token of the summary after the user's explicit approval`,
             ],
           ],
           "R9 (team)": [
@@ -339,7 +339,7 @@ describe.skipIf(!sqlConfigured)(
           expect(refusals.map((refusal) => [refusal.kind, refusal.message])).toEqual([
             [
               "function_not_active",
-              "section « Étapes », call block 1: mail.create_draft belongs to connector mail, which is not enabled for Acme Test; an administrator enables it on the dashboard",
+              "section « Étapes », call block 1: mail.create_draft belongs to connector mail, which an administrator blocked for Acme Test; an administrator reopens it on the dashboard",
             ],
           ])
         } finally {

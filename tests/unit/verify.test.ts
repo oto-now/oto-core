@@ -53,7 +53,7 @@ function repo() {
       "  ] }",
       "  mkdirSync(dirname(sortie), { recursive: true })",
       "  writeFileSync(sortie, JSON.stringify(rapport))",
-      "  writeFileSync('forks.txt', String(process.env.VITEST_MAX_FORKS))",
+      "  writeFileSync('forks.txt', String(process.env.VITEST_MAX_WORKERS))",
       "}",
       "process.exit(process.env.VERIFY_ECHEC === process.argv[2] ? 1 : 0)",
       "",
@@ -69,7 +69,7 @@ function repo() {
 function pnpmVerify(at: string, echec = "") {
   const receipt = `${at}-receipt.json`
   // Sans serveur du poste : sous `pnpm verify`, les tests reçoivent la base du passage, qu'un dépôt jetable ne doit pas viser.
-  const env = { ...process.env, VERIFY_RECEIPT_ROOT: at, VERIFY_RECEIPT_PATH: receipt, VERIFY_ECHEC: echec, PLATFORM_TEST_DB: "", PLATFORM_ADMIN_DATABASE_URL: "" }
+  const env = { ...process.env, VERIFY_RECEIPT_ROOT: at, VERIFY_RECEIPT_PATH: receipt, VERIFY_ECHEC: echec, PLATFORM_TEST_DB: "external", PLATFORM_ADMIN_DATABASE_URL: "" }
   // `shell` : sous Windows, pnpm est un script `.cmd`, que Node ne lance pas sans shell.
   const result = spawnSync("pnpm run verify", { cwd: at, env, shell: true, encoding: "utf8" })
   return { status: result.status, stdout: result.stdout, output: result.stdout + result.stderr, receipt }
