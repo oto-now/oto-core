@@ -25,9 +25,10 @@ function reach(org: AdminOrg): string {
   return org.access === "member" ? `${org.role} (member)` : `platform access since ${day(org.since)}`
 }
 
-/** Les outils admin et leurs opérations, `help` retiré. */
-function adminTools(): { name: string; ops: string[] }[] {
-  return ADMIN_TOOL_KEYS.filter((key) => key !== "admin_context").map((key) => ({ name: key, ops: ADMIN_OPS[key].filter((op) => op !== "help") }))
+/** Les outils admin et leurs opérations, `help` retiré ; puis ceux de l'hôte, sans opérations : leur description les dit. */
+function adminTools(call: OpCall): { name: string; ops: string[] }[] {
+  const own = ADMIN_TOOL_KEYS.filter((key) => key !== "admin_context").map((key) => ({ name: key, ops: ADMIN_OPS[key].filter((op) => op !== "help") }))
+  return [...own, ...(call.deps.hostTools ?? []).map((tool) => ({ name: tool.name, ops: [] }))]
 }
 
 /** Ce que portent toutes les opérations : le code, son échéance, qui appelle, les outils (AC6). */
@@ -44,7 +45,7 @@ function sessionData(call: OpCall, me: StaffEntry | undefined, orgs: AdminOrg[])
       ...(org.role ? { role: org.role } : {}),
       since: org.since,
     })),
-    tools: adminTools(),
+    tools: adminTools(call),
   }
 }
 
@@ -71,7 +72,7 @@ async function openSession(call: OpCall): Promise<AdminOutput> {
     signedIn,
     ...where,
     "Admin tools (pass ctx on every call, and org = the organisation slug):",
-    ...adminTools().map((tool) => `- ${tool.name}: ${tool.ops.join(", ")}`),
+    ...adminTools(call).map((tool) => (tool.ops.length > 0 ? `- ${tool.name}: ${tool.ops.join(", ")}` : `- ${tool.name}`)),
     "Call any admin tool with op help for the fields of its operations.",
   ].join("\n")
   return { text, data: sessionData(call, me, orgs), nextActions: NEXT }

@@ -19,6 +19,7 @@ import { MCP_ADMIN_RESOURCE_PATH } from "../../server/oauth"
 import { verifiedCaller, type VerifyToken } from "../auth"
 import { readRpcBody, rpcError } from "../handler"
 import { serveStateless, withBearer } from "../transport"
+import { checkHostTools, type AdminHostTool } from "./host-tools"
 import { buildAdminServerOptions, installAdmin, type AdminMcpDeps } from "./server"
 
 const RESOURCE_METADATA_PATH = `/.well-known/oauth-protected-resource${MCP_ADMIN_RESOURCE_PATH}`
@@ -79,7 +80,7 @@ function initializeEntries(deps: AdminMcpDeps, body: string): AdminJournalEntry[
   return initializeSignatures(body).map((host) => ({ ...adminJournalEntry(deps.caller, { method: "initialize", userAgent: deps.userAgent }), host }))
 }
 
-type RequestContext = { userAgent: string | null; defer: Defer; orgCreation: OrgCreationHook | undefined }
+type RequestContext = { userAgent: string | null; defer: Defer; orgCreation: OrgCreationHook | undefined; hostTools: readonly AdminHostTool[] }
 
 async function serveAdmin(request: Request, auth: AuthInfo, context: RequestContext): Promise<Response> {
   const body = await readRpcBody(request)
@@ -89,7 +90,7 @@ async function serveAdmin(request: Request, auth: AuthInfo, context: RequestCont
   let deps: AdminMcpDeps
   try {
     const opened = await openAdminRequest({ accessToken: auth.token, claims: auth.extra, userAgent: context.userAgent, origin: calledOrigin(request) })
-    deps = { ...opened, orgCreation: context.orgCreation }
+    deps = { ...opened, orgCreation: context.orgCreation, hostTools: context.hostTools }
   } catch (error) {
     if (isPlatformError(error) && error.code === "forbidden") return outsideStaff()
     console.error("[platform] mcp-admin: platform team unavailable", error)
@@ -105,20 +106,24 @@ async function serveAdmin(request: Request, auth: AuthInfo, context: RequestCont
 
 /**
  * `POST /api/mcp-admin`. `verifyToken` : `makeVerifyToken()` de `../auth` ; `defer` : `after` de Next ;
- * `orgCreation` : le point de création de l'hôte (E09-S02), à relire à chaque requête, absent chez un ERP.
+ * `orgCreation` : le point de création de l'hôte (E09-S02), à relire à chaque requête, absent chez un ERP ;
+ * `hostTools` : les outils d'administration de l'hôte (`defineAdminHostTool`), servis après ceux du paquet aux mêmes
+ * gardes ; un outil mal formé ou qui reprend le nom d'un autre lève une `Error` qui le nomme, avant toute lecture.
  * Sans jeton valide : 401 avec métadonnées ; corps au-delà de 4 Mio : 413 ; hors de l'équipe plateforme : 401 sans ;
  * base injoignable : 503.
  */
 export async function handleAdminMcp(
   request: Request,
-  options: { verifyToken: VerifyToken; defer: Defer; orgCreation?: OrgCreationHook },
+  options: { verifyToken: VerifyToken; defer: Defer; orgCreation?: OrgCreationHook; hostTools?: readonly AdminHostTool[] },
 ): Promise<Response> {
   // Avant toute validation : chez un hôte empaqueté, Zod n'a pas ses messages (`schemas/zod-messages.ts`).
   ensureZodMessages()
+  const hostTools = options.hostTools === undefined ? [] : checkHostTools(options.hostTools)
   const context: RequestContext = {
     userAgent: request.headers.get("user-agent"),
     defer: options.defer,
     orgCreation: options.orgCreation,
+    hostTools,
   }
   return withBearer(request, options.verifyToken, RESOURCE_METADATA_PATH, (authorized, auth) => serveAdmin(authorized, auth, context))
 }

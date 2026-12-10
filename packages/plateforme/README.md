@@ -910,6 +910,68 @@ Par défaut, on rejoint une organisation par une invitation. Dans un ERP dont le
 - **Plafond** : `members_max` de `registerOrgLimits` s'applique ; atteint, `resolveIdentity` lève `forbidden` avec `details.reason: "limit"`. L'hôte le traite comme un `not_member` (l'hôte de référence : `src/lib/plateforme/session.ts`) ; la porte MCP le sert elle-même.
 - **Mode Supabase** : garder « Confirm email » ; une inscription ouverte à tous donne un compte vérifié à quiconque possède une adresse du domaine, ce qui est le but.
 
+## Outils d'administration de l'hôte
+
+L'hôte ajoute au MCP admin de l'équipe plateforme (`/api/mcp-admin`) ses propres outils `admin_<objet>`,
+pour un réglage qui vit chez lui (un prix sur devis, un fournisseur qu'il est seul à connaître). Ils sont
+servis après les huit outils du paquet, aux mêmes règles : réservés à l'équipe plateforme (401 sans rien
+annoncer, `run` jamais appelé), bornes de forme des arguments, code de session `ctx` d'`admin_context`
+exigé, champ en trop ou invalide refusé en le nommant, une ligne par appel dans `admin_journal`, et
+listés par `admin_context`.
+
+```ts
+// src/app/api/mcp-admin/route.ts
+import { after } from "next/server"
+import * as z from "zod/v4"
+import { defineAdminHostTool, handleAdminMcp, makeVerifyToken } from "@otomata_tech/oto_platform/mcp"
+import { PlatformError } from "@otomata_tech/oto_platform/server"
+
+const adminBusiness = defineAdminHostTool({
+  name: "admin_business",
+  title: "Business plan",
+  description: "Shows or sets the quoted Business price of an organisation. Pass org = the organisation slug.",
+  inputSchema: z.object({
+    op: z.enum(["get", "set"]).describe("get: the current price; set: a new price"),
+    org: z.string().describe("Organisation slug, e.g. acme"),
+    monthly_cents: z.number().int().positive().optional().describe("Monthly price in cents, excluding tax (set)"),
+  }),
+  async run(args, ctx) {
+    const org = await ctx.resolveOrg(args.org) // not_found sans accès plateforme ; journalisée
+    if (args.op === "get") return { org: org.slug, monthly_cents: await readPrice(org.id) }
+    if (!args.monthly_cents) throw new PlatformError("invalid_arguments", "set needs monthly_cents.")
+    await savePrice(org.id, args.monthly_cents, ctx.caller.email)
+    return `Business price of ${org.slug} set to ${args.monthly_cents / 100} € a month.`
+  },
+})
+
+const verifyToken = makeVerifyToken()
+
+export function POST(request: Request): Promise<Response> {
+  return handleAdminMcp(request, { verifyToken, defer: (task) => after(task), hostTools: [adminBusiness] })
+}
+```
+
+- **Déclaration** (`AdminHostTool`) : `name` (`admin_` puis minuscules ASCII, chiffres et `_`, 64
+  caractères au plus, jamais le nom d'un outil du paquet ni deux fois le même), `title` facultatif
+  (« Platform admin: <title> »), `description` en anglais (servie après « Requires the ctx code from
+  admin_context; call it first. », 1 000 caractères en tout), `inputSchema` (un `z.object` plat de
+  `zod/v4`, sans `ctx`, que le paquet ajoute en tête et vérifie), `readOnly` (`false` par défaut) et
+  `openWorld` (`true` par défaut : le paquet ne sait pas si l'outil sort de la plateforme). Une
+  déclaration fautive fait lever `handleAdminMcp` d'une `Error` qui nomme l'outil et le défaut, avant
+  la lecture du jeton.
+- **Contexte** (`AdminHostToolContext`) : `caller` (`{ userId, email }`, le membre de l'équipe
+  plateforme relu à la requête), `origin` (l'origine appelée), `session` (le code `ctx`) et
+  `resolveOrg(slug)`, qui rend l'organisation (`IdentityOrg` : `id`, `slug`, `name`, `prefix`…) si
+  l'appelant y a un accès plateforme en cours ou en est membre, sinon le refus `not_found`
+  d'`admin_org get` ; la ligne de journal porte alors l'organisation et sa cible (`org:<slug>`), et le
+  résultat passe par sa pseudonymisation.
+- **Résultat** : un texte, servi tel quel, ou un objet JSON, servi indenté en texte et en champs de
+  `structuredContent` ; plafond de 45 000 caractères comme tout résultat.
+- **Refus et pannes** : une `PlatformError` levée par `run` est servie telle quelle, avec son code au
+  journal ; toute autre exception devient « Internal error. Retry once… », sans son message ni au
+  modèle ni au log (ligne constante `host tool <nom> failed`) : journalisez vous-même ce dont vous avez
+  besoin.
+
 ## Mode jour ou nuit
 
 Le mode est à l'hôte : il pose la classe `.dark` (next-themes ou autre), que les écrans du paquet suivent. Pour que le menu du compte du rail en offre la bascule, l'hôte ajoute `apparence` à ce qu'il prête par `ContexteDeLHote` : `{ mode: "light" | "dark", basculer: () => void }`. Absente, aucune entrée.
