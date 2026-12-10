@@ -1,10 +1,10 @@
 // Le partage d'un nœud derrière `call` (1.4.13) : `node.access` lit qui y a accès, comme le panneau « Partager » le montre
 // (équipe propriétaire, toute l'organisation, personnes et équipes ajoutées, membres de l'équipe et leur niveau réel, lien
-// public) ; `node.share` règle l'accès d'un sujet par les services de l'écran (`setNodeRule`, `removeRule`,
+// public) ; `node.share` règle l'accès d'un sujet en deux temps (récapitulatif, puis accord) par les services de l'écran (`setNodeRule`, `removeRule`,
 // `setGeneralAccess`), qui décident chaque droit. Sans elles, un assistant renvoyait la personne au panneau pour
 // partager une page qu'il venait d'écrire.
 import { nodeAccessArgsSchema, nodeShareArgsSchema, normalizeTitle, type NodeRulesView, type NodeShareArgs } from "../../schemas"
-import { defineFunction, type FunctionContext, type FunctionOutput } from "../catalog/define"
+import { defineFunction, type FunctionContext, type FunctionOutput, type FunctionSummary } from "../catalog/define"
 import { memberDirectory, sameEmail, teamsWithLeads, type DirectoryEntry } from "../directory"
 import { RESERVED_KINDS, tokenMatches } from "../pseudonym/token"
 import { boundedList, inTransaction, PlatformError } from "../errors"
@@ -211,13 +211,39 @@ async function share(context: FunctionContext, args: NodeShareArgs): Promise<Fun
   return { text: `${done.change}\n\n${after.text}`, data: { changed: done.changed, change: done.change, access: after.data }, teamId: done.teamId }
 }
 
+/**
+ * Le récapitulatif de `node.share`, sans rien écrire : le droit de partager d'abord (même refus que le geste), puis qui
+ * gagnerait ou perdrait quoi, sur quel nœud. Plusieurs candidats, ou rien à retirer, se refusent `invalid_arguments` :
+ * un récapitulatif porte toujours le jeton et la consigne de demander l'accord (`confirmationRequest`).
+ */
+async function summarizeShare(context: FunctionContext, args: NodeShareArgs): Promise<FunctionSummary> {
+  const view = await listNodeRules(context.db, context.identity, args.path, { people: true, action: "share" })
+  const target = `${view.path} « ${view.title} »`
+  const data = { path: view.path, subject: args.subject, level: args.level }
+  if (args.subject === "organisation") {
+    const org = context.identity.org.name
+    const text =
+      args.level === "remove"
+        ? `About to remove the rule of the whole organisation ${org} on ${target}: the closest rule above applies, otherwise only the owner team and the people or teams added keep access.`
+        : `About to give the whole organisation ${org} ${args.level} on ${target} and everything under it.`
+    return { text, data }
+  }
+  const subject = await subjectOf(context, view, args)
+  // Le même texte en refus, les candidats en `details`, comme `ambiguous_team` : un récapitulatif porterait un jeton d'accord sans sujet.
+  if (subject instanceof Ambiguous) throw new PlatformError("invalid_arguments", subject.output.text, { candidates: subject.output.data?.candidates })
+  if (args.level !== "remove") return { text: `About to give ${subject.text} ${args.level} on ${target} and everything under it, unless a closer rule says otherwise.`, data }
+  const ruled = view.rules.some((rule) => rule.subject.kind === subject.kind && rule.subject.id === subject.id)
+  if (!ruled) throw new PlatformError("invalid_arguments", `${subject.text} has no rule on ${view.path}: nothing to remove.`)
+  return { text: `About to remove the rule of ${subject.text} on ${target}: the closest rule above applies.`, data }
+}
+
 export const nodeShareFunction = defineFunction({
   name: "node.share",
   connector: "node",
-  class: "write",
+  class: "sensitive",
   origin: "paquet",
   description:
-    "Sets or removes the access of one person, one team, the owner team or the whole organisation to a page, procedure, table or folder and everything under it, as the Share panel does: level none, read, write or manage, or remove the rule here. Use it when the user asks to share, open, restrict or hide a content. Needs the manage level; only an administrator grants manage. Read node.access first. In French: partager, donner accès, retirer l'accès, droits, ouvrir à l'entreprise, masquer.",
+    "Sets or removes the access of one person, one team, the owner team or the whole organisation to a page, procedure, table or folder and everything under it, as the Share panel does: level none, read, write or manage, or remove the rule here. Use it when the user asks to share, open, restrict or hide a content. Two steps: a summary of who would get what, then confirm set to its confirm_token after the user agreed. Needs the manage level; only an administrator grants manage. Read node.access first. In French: partager, donner accès, retirer l'accès, droits, ouvrir à l'entreprise, masquer.",
   schema: nodeShareArgsSchema,
   examples: [
     { path: "ventes/devis", subject: "person", name: "Léa Roux", level: "read" },
@@ -232,5 +258,6 @@ export const nodeShareFunction = defineFunction({
     "The rules changed meanwhile: read node.access again, then retry.",
   ],
   next: ["node.access"],
+  summarize: summarizeShare,
   run: (context, args) => share(context, args),
 })

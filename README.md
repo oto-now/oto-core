@@ -76,7 +76,7 @@ d'authentification de Supabase. Une page sans session renvoie à `/auth/oidc/log
 ### 2.4 Thème et écrans
 
 `CoquilleOto` se pose une fois dans le layout, au thème de l'organisation
-(`readBrand(identity.org).theme`) ; trois niveaux de montage (coque entière, morceaux du rail, écran
+(`readBrand(identity.org).theme`, celui de `PLATFORM_DEFAULT_THEME` quand elle n'en a pas choisi) ; trois niveaux de montage (coque entière, morceaux du rail, écran
 seul) : README du paquet, « Monter les écrans : trois niveaux ».
 
 ### 2.5 Variables d'environnement
@@ -88,6 +88,7 @@ affichée, jamais commitée.
 |---|---|---|---|---|
 | `NEXT_PUBLIC_SITE_URL` | les deux | outillage, `admin_cell`, `getRequestOrigin` | Adresse commune du site ; adresse d'entrée d'où partent aussi les liens de connexion | non |
 | `PLATFORM_DATABASE_URL` | les deux | `server/sql.ts` | Connexion du serveur, rôle `platform_app` ; TLS exigé hors de la machine locale | oui |
+| `PLATFORM_DEFAULT_THEME` | les deux | `server/brand.ts` (`defaultTheme`) | Thème d'une organisation qui n'en a pas choisi, et de l'image de partage sans organisation, un des neuf d'`OTO_THEMES` ; absente ou hors de la liste : Manuscrit | non |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase | middleware, `issuer.ts`, `invitations.ts` | Projet Supabase, émetteur par défaut | non |
 | `PLATFORM_OIDC_ISSUER` | OIDC | paquet et hôte | Émetteur, **exactement** comme dans `iss` ; sa présence choisit le mode | non |
 | `PLATFORM_OIDC_AUDIENCE` | OIDC | paquet et hôte | Audience exigée dans `aud` de chaque jeton ; une par hôte | non |
@@ -95,6 +96,8 @@ affichée, jamais commitée.
 | `PLATFORM_SESSION_SECRET` | OIDC | hôte | Clé du cookie de session (AES-GCM, 32 caractères au moins) ; la changer ferme toutes les sessions | oui |
 | `PLATFORM_SMTP_URL` | les deux | `cli/mail.mjs` | Relais des emails, `smtps://…:465` ou `smtp://…:587`, TLS exigé : l'email groupé des commentaires (`oto-platform comments notify`), et l'invitation en mode OIDC | oui |
 | `PLATFORM_MAIL_FROM` | les deux | `cli/mail.mjs` | Expéditeur, `Nom <adresse>`, domaine à SPF et DKIM | non |
+| `PLATFORM_MAIL_BUTTON_COLOR`, `PLATFORM_MAIL_BUTTON_TEXT_COLOR`, `PLATFORM_MAIL_INK_COLOR`, `PLATFORM_MAIL_HAIRLINE_COLOR`, `PLATFORM_MAIL_BACKGROUND_COLOR` | les deux | `cli/mail.mjs` (`mailStyles`) | Couleurs des emails du paquet (invitation, email des commentaires) : fond du bouton, son texte, encre, filets, fond de la page autour de la carte (`#f4f4f5` sans elle), en `#rgb` ou `#rrggbb` ; absentes : habillage neutre | non |
+| `PLATFORM_MAIL_LOGO_URL` | les deux | `cli/mail.mjs` (`mailStyles`) | Logo de la plateforme dans ces emails, en `https://`, quand l'organisation n'a pas le sien | non |
 
 Jamais dans l'environnement de l'application déployée : `PLATFORM_ADMIN_DATABASE_URL` (connexion
 d'administration), `PLATFORM_APP_PASSWORD`, `SUPABASE_SECRET_KEY`, `SUPABASE_DB_URL`,
@@ -168,16 +171,10 @@ tourner la suite sur un Postgres nu.
 
 Les tests tournent sur une vraie base. `.env.local` n'est jamais commité : chaque poste a le sien.
 
-- **Sans aucun secret** : Postgres 16 installé, `pnpm db:local`, puis `PLATFORM_TEST_DB=local pnpm verify`.
+- **Sans aucun secret** : Postgres 16 installé, `pnpm db:local`, puis `pnpm verify` (le Postgres du poste est la base par défaut).
   Toute la suite y tourne, sauf les suites propres à Supabase (Auth, serveur OAuth, Data API, outillage à
-  comptes).
-- **Sur le projet Supabase de test** (le défaut, sans `PLATFORM_TEST_DB`) : le responsable du dépôt invite la
-  personne sur le projet et lui transmet les valeurs hors du dépôt (gestionnaire de secrets, jamais un mail ni
-  un commit). Les noms des variables sont ceux de `.env.example` ; `PLATFORM_TEST_PROJECT_ID` égale
-  `SUPABASE_PROJECT_ID`, sinon la garde arrête la campagne avant la première suite. Chacun crée son propre
-  `SUPABASE_ACCESS_TOKEN` ; un jeton personnel ne se partage pas.
-- **Le projet est partagé** : les données de test sont jetables (`pnpm test:cleanup` retire les restes), et une
-  seule migration non fusionnée y est appliquée à la fois : prévenir avant un `supabase db push`.
+  comptes), que le job `supabase-local` de la CI joue sur un Supabase jetable. Aucun projet Supabase distant ne
+  sert de base de test.
 
 Détail : `.method/conventions/testing-strategy.md § Base de test locale`.
 
@@ -192,8 +189,7 @@ Un changement se fait ici (retours produit compris), se commite sur `main`, puis
    (ajout, migration additive) ; une majeure demande un ADR (le paquet n'ajoute que, ADR-006).
 3. Commit de version : les migrations écrites depuis la version précédente réunies en un seul
    fichier `<horodatage>_vX_Y_0.sql`, au contenu identique, dans le paquet et dans
-   `supabase/migrations/` (fiche D124 ; historique du projet de test réparé si l'une y était
-   appliquée : `packages/plateforme/migrations/README.md`) ; `"version"` de
+   `supabase/migrations/` (fiche D124) ; `"version"` de
    `packages/plateforme/package.json`, les fragments versés dans la section
    `## <version> — <AAAA-MM-JJ>` par `pnpm changelog:version <version>` ; `pnpm verify`, commit, poussé sur
    une branche du dépôt, puis la pull request de version vers `main` (ou vers `release/x.y.z`, créée

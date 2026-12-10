@@ -34,7 +34,7 @@ import * as LIBELLES_DE_LA_COQUE from "../../../packages/plateforme/ui/coque/lib
 import { simulerLesDialogues } from "../../helpers/dialogue"
 import { choisirDansLaListe } from "../../helpers/liste-de-choix"
 
-const noeud = (path: string, kind: TreeNode["kind"], title: string, children: TreeNode[] = []): TreeNode => ({ path, kind, title, status: "published", children })
+const noeud = (path: string, kind: TreeNode["kind"], title: string, children: TreeNode[] = []): TreeNode => ({ id: `id:${path}`, path, kind, title, status: "published", level: 3, children })
 
 // L'arbre de Claire, membre de Ventes : Tout le monde (son Contexte, Conseil et sa grille), Ventes (son
 // Contexte et une procédure), Privé (son Contexte et ses notes).
@@ -201,9 +201,9 @@ afterEach(() => {
 })
 
 describe("RailApplication zones (AC-a3)", () => {
-  // #221 (D5, D6) : le bloc de l'organisation mène à l'accueil, qui n'a plus de ligne ; « Rechercher » le suit ; le pied ne
-  // porte que la personne, « Connecteurs » est au menu du compte.
-  it("should lay out the organisation leading home, Rechercher, one section per space opened by its Contexte, then the account alone at the foot, without Accueil, Connecteurs, Agents, Procédures, the colour nor the bin as lines", () => {
+  // #221 (D5, D6) : le bloc de l'organisation mène à l'accueil, qui n'a plus de ligne ; « Rechercher » le suit. Le pied porte
+  // « Connecteurs » au-dessus de la personne (revenu le 03/12/2026, décidé par JB).
+  it("should lay out the organisation leading home, Rechercher, one section per space opened by its Contexte, then Connecteurs and the account at the foot, without Accueil, Agents, Procédures, the colour nor the bin as lines", () => {
     const rail = monter({}, "/")
 
     const accueil = within(rail).getByRole("link", { name: "Démo" })
@@ -217,6 +217,7 @@ describe("RailApplication zones (AC-a3)", () => {
       within(rail).getByRole("link", { name: "Contexte · Ventes" }),
       within(rail).getByRole("button", { name: "Replier Privé" }),
       within(rail).getByRole("link", { name: "Mes instructions" }),
+      within(rail).getByRole("link", { name: "Connecteurs" }),
       within(rail).getByRole("button", { name: "Compte : Claire Morel. Ouvrir le menu" }),
     ]
     for (const [rang, element] of ordre.slice(0, -1).entries()) {
@@ -230,7 +231,8 @@ describe("RailApplication zones (AC-a3)", () => {
     expect(accueil).toHaveAttribute("aria-describedby", screen.getByRole("tooltip").id)
     // Chaque liste de l'arbre porte le nom de sa section, comme le navigateur d'arbre remplacé.
     expect(within(rail).getByRole("list", { name: "Ventes" })).toContainElement(within(rail).getByRole("link", { name: "Qualifier un prospect" }))
-    expect(within(rail).queryByRole("link", { name: /^(Accueil|Connecteurs|Agents|Procédures|Corbeille)$/ })).toBeNull()
+    expect(within(rail).getByRole("link", { name: "Connecteurs" })).toHaveAttribute("href", "/admin/connectors")
+    expect(within(rail).queryByRole("link", { name: /^(Accueil|Agents|Procédures|Corbeille)$/ })).toBeNull()
     expect(within(rail).queryByRole("button", { name: /^(Agents|Couleur du thème|Entreprise : .*)$/ })).toBeNull()
     cleanup()
 
@@ -273,14 +275,16 @@ describe("RailApplication zones (AC-a3)", () => {
 })
 
 describe("RailApplication menus (AC-a4)", () => {
-  /** Le menu du compte ouvert : ses titres de groupe (entre crochets, sans l'initiale du logo qui les précède) et ses lignes, dans l'ordre. */
+  /** Le menu du compte ouvert : ses filets (« ── »), ses titres de groupe (entre crochets, sans l'initiale du logo qui les précède) et ses lignes, dans l'ordre. */
   function lignesDuCompte(rail: HTMLElement) {
     fireEvent.click(within(rail).getByRole("button", { name: "Compte : Claire Morel. Ouvrir le menu" }))
-    return [...screen.getByRole("menu").querySelectorAll(".oto-menu-group-label, [role^='menuitem']")].map((ligne) => (ligne.matches(".oto-menu-group-label") ? `[${ligne.lastChild?.textContent}]` : ligne.textContent))
+    return [...screen.getByRole("menu").querySelectorAll("[role='separator'], .oto-menu-group-label, [role^='menuitem']")].map((ligne) =>
+      ligne.matches("[role='separator']") ? "──" : ligne.matches(".oto-menu-group-label") ? `[${ligne.lastChild?.textContent}]` : ligne.textContent,
+    )
   }
 
-  // #221 (D5) : le menu de l'entreprise est descendu au menu du compte, sous le nom de l'organisation ; « Connecteurs » est
-  // dans « Vous », pour chacun, qui y voit ses comptes personnels ; la vue « Contexte » n'y est plus, même servie (la palette
+  // #221 (D5) : le menu de l'entreprise est descendu au menu du compte, sous le nom de l'organisation ; « Connecteurs » n'y
+  // est plus (une ligne du pied) ; la vue « Contexte » n'y est plus, même servie (la palette
   // la garde). Ni Marque, ni Drapeaux, ni Accès plateforme, même quand l'hôte en sert l'adresse ; Retours pour qui administre
   // quand l'hôte en sert l'adresse ; ni « Journal » ni « Statistiques » à part, même servis.
   it.each([
@@ -293,16 +297,20 @@ describe("RailApplication menus (AC-a4)", () => {
       "[Vous]",
       "Mes instructions",
       "Profil",
-      "Connecteurs",
       "Brancher mon Claude, ChatGPT ou Mistral",
       "Corbeille",
+      // Un filet avant chaque groupe sauf le premier (décision de JB du 03/12/2026).
+      "──",
       "[Démo]",
       ...organisation,
+      "──",
       "Déconnexion",
     ])
     const tete = screen.getByRole("menu").querySelector(".oto-menu-head")
     expect(tete).toHaveTextContent("Claire Morel")
     expect(tete).toHaveTextContent("claire@demo.test")
+    // Sans plafond de 420px (`overlay.css`) : le menu du compte, avec l'entrée Abonnement, défilait d'environ 20px.
+    expect(screen.getByRole("menu")).toHaveClass("oto-menu-du-compte")
 
     const choisir = (nom: string) => {
       if (!screen.queryByRole("menu")) fireEvent.click(within(rail).getByRole("button", { name: "Compte : Claire Morel. Ouvrir le menu" }))
@@ -310,7 +318,7 @@ describe("RailApplication menus (AC-a4)", () => {
     }
     choisir("Mes instructions")
     expect(hote.naviguer).toHaveBeenLastCalledWith(`${ADRESSES.pages}private/claire/contexte`)
-    for (const [nom, adresse] of [["Profil", "/profile"], ["Connecteurs", "/admin/connectors"], ["Corbeille", "/trash"], ["Équipes & accès", "/teams"], ["Activité", "/journal"]] as const) {
+    for (const [nom, adresse] of [["Profil", "/profile"], ["Corbeille", "/trash"], ["Équipes & accès", "/teams"], ["Activité", "/journal"]] as const) {
       choisir(nom)
       expect(hote.naviguer).toHaveBeenLastCalledWith(adresse)
     }
@@ -487,15 +495,15 @@ describe("RailApplication menus (AC-a4)", () => {
     expect(appels).toEqual([{ url: "/api/platform/nodes", methode: "POST", corps: { path: "ventes/qualifier/sans_titre", ...NEUF, summary: RESUMES.page, kind: "page" } }])
   })
 
-  // E10-S01 (AC-a5) : « Télécharger en .md » s'ajoute, et c'est le seul geste du « ⋯ » d'un Contexte.
-  it("should offer « Déplacer », « Dupliquer », « Télécharger en .md » and « Supprimer » in the « ⋯ » of a content, no « Renommer », and only the download on a Contexte (AC-b8)", () => {
+  // E10-S01 (AC-a5) : « Télécharger » (.md) s'ajoute, et c'est le seul geste du « ⋯ » d'un Contexte.
+  it("should offer « Déplacer », « Dupliquer », « Télécharger » (.md) and « Supprimer » in the « ⋯ » of a content, no « Renommer », and only the download on a Contexte (AC-b8)", () => {
     const rail = monter()
     fireEvent.click(within(rail).getByRole("button", { name: "Autres actions sur Contexte · Tout le monde" }))
-    expect(itemsDuMenu()).toEqual(["Télécharger en .md"])
+    expect(itemsDuMenu()).toEqual(["Télécharger fichier texte (.md)"])
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" })
     fireEvent.click(within(rail).getByRole("button", { name: "Autres actions sur Conseil" }))
 
-    expect(itemsDuMenu()).toEqual(["Déplacer", "Dupliquer", "Télécharger en .md", "Supprimer"])
+    expect(itemsDuMenu()).toEqual(["Déplacer", "Dupliquer", "Télécharger fichier texte (.md)", "Supprimer"])
   })
 })
 
@@ -507,13 +515,13 @@ describe("RailApplication, files (E10-S01, AC-a3, AC-a5, AC-b1, AC-b6)", () => {
     const clic = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined)
     const rail = monter()
     fireEvent.click(within(rail).getByRole("button", { name: "Autres actions sur Grille tarifaire" }))
-    fireEvent.click(menu().getByRole("menuitem", { name: "Télécharger en .csv" }))
+    fireEvent.click(menu().getByRole("menuitem", { name: "Télécharger pour tableur (.csv)" }))
     await waitFor(() => expect(clic).toHaveBeenCalledTimes(1))
     expect(appels).toEqual([{ url: "/api/platform/tables/export?path=conseil%2Fgrille", methode: "GET", corps: undefined }])
     expect(creer).toHaveBeenCalledWith(expect.objectContaining({ type: "text/csv;charset=utf-8" }))
 
     fireEvent.click(within(rail).getByRole("button", { name: "Autres actions sur Contexte · Tout le monde" }))
-    fireEvent.click(menu().getByRole("menuitem", { name: "Télécharger en .md" }))
+    fireEvent.click(menu().getByRole("menuitem", { name: "Télécharger fichier texte (.md)" }))
     expect(await screen.findByRole("alert")).toHaveTextContent("Ce contenu n'est plus visible.")
     expect(appels[1].url).toMatch(/^\/api\/platform\/nodes\/export\?path=/)
   })
@@ -860,7 +868,7 @@ describe("RailApplication, ordering siblings (E05-S10, b2, AC-b9)", () => {
     const appels = simulerLAPI({ data: {} }, { error: { code: "forbidden", message: "Only a manager of tarifs can order it." } })
     render(rangees("/"))
     fireEvent.click(screen.getByRole("button", { name: "Autres actions sur Offres" }))
-    expect(itemsDuMenu()).toEqual(["Déplacer", "Descendre", "Dupliquer", "Télécharger en .md", "Supprimer"])
+    expect(itemsDuMenu()).toEqual(["Déplacer", "Descendre", "Dupliquer", "Télécharger fichier texte (.md)", "Supprimer"])
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" })
 
     choisirAuClavier(screen.getByRole("button", { name: "Autres actions sur Conseil" }), 1)
@@ -868,7 +876,7 @@ describe("RailApplication, ordering siblings (E05-S10, b2, AC-b9)", () => {
     expect(appels[0].corps).toEqual({ path: "conseil", after: null })
 
     fireEvent.click(screen.getByRole("button", { name: "Autres actions sur Tarifs" }))
-    expect(itemsDuMenu()).toEqual(["Déplacer", "Monter", "Dupliquer", "Télécharger en .md", "Supprimer"])
+    expect(itemsDuMenu()).toEqual(["Déplacer", "Monter", "Dupliquer", "Télécharger fichier texte (.md)", "Supprimer"])
     fireEvent.click(menu().getByRole("menuitem", { name: "Monter" }))
     expect(await screen.findByRole("alert")).toHaveTextContent("Ranger ce contenu vous est refusé : il faut sa gestion.")
     expect(appels[1].corps).toEqual({ path: "tarifs", after: "offres" })
@@ -1066,7 +1074,7 @@ describe("RailApplication, contents under a Contexte (E05-S12, AC-25 to AC-27)",
     const appels = simulerLAPI({ data: {} }, impact({ changes: false }), { data: { path: "contexte/conseil", moves: [] } })
     render(sousContexte("/n/contexte/relance"))
     fireEvent.click(within(rail()).getByRole("button", { name: "Autres actions sur Tarifs" }))
-    expect(itemsDuMenu()).toEqual(["Déplacer", "Descendre", "Dupliquer", "Télécharger en .md", "Supprimer"])
+    expect(itemsDuMenu()).toEqual(["Déplacer", "Descendre", "Dupliquer", "Télécharger fichier texte (.md)", "Supprimer"])
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" })
 
     choisirAuClavier(within(rail()).getByRole("button", { name: "Autres actions sur Relancer les devis" }), 1)

@@ -2,13 +2,14 @@
 // (`portage-ecrans.md § 0`) ; l'en-tête, puis la vue (`ContexteServi`), montée telle quelle. Server Component ; les
 // quatre états (`portage-ecrans.md § 4`) : la vue, l'échec de la lecture de l'identité (« Réessayer »), le
 // chargement ; la vue dit elle-même une partie vide. Sans lui, la route n'aurait ni en-tête du paquet ni chargement.
-// E11-S15 (AC-a8) : sous le titre, « À quoi sert cette page » explique le contexte, ouvert.
+// E11-S15 (AC-a8) : sous le titre, « À quoi sert cette page » explique le contexte ; replié (#270, décidé par JB).
 // 1.8.0 : quand l'hôte le demande (`test`), « Tester une demande » en tête, ce que le routage en fait, et le texte exact
-// envoyé à l'assistant en bas (`test-d-une-demande.tsx`) ; l'explication se replie pendant un test.
+// envoyé à l'assistant en bas (`test-d-une-demande.tsx`).
 import { Info } from "@phosphor-icons/react/dist/ssr/Info"
 import type { Resultat } from "../api/resultat"
 import type { LienDeLHote } from "../arbre/navigateur-d-arbre"
 import { ErreurDeLecture } from "../components/erreur-de-lecture"
+import { RepliDiscret } from "../components/repli-discret"
 import { AnimatedIcon, Icon } from "../ds/react/icon"
 import { LinkedContent } from "../ds/react/linked-content"
 import { ScreenHeader } from "../ds/react/screen-header"
@@ -34,24 +35,31 @@ export type EcranDuContexteProps = {
 }
 
 /**
- * « À quoi sert cette page » (E11-S15, AC-a8) : ce qu'est le contexte, comment il vit et son ordre, dans l'encart d'aide
- * d'un Contexte (`AnnexesDuContexte`), ouvert : sans lui, la vue montre des parties sans dire ce qu'elles sont.
+ * « À quoi sert cette page » (E11-S15, AC-a8) : ce qu'est le contexte et quand l'assistant le lit, puis, sous « En savoir
+ * plus », son changement en cours de conversation et son ordre ; sans lui, la vue montre des parties sans dire ce
+ * qu'elles sont. #270 (option C de JB) : tout replié, avec ou sans demande testée.
  */
-function Explication({ ouverte }: { ouverte: boolean }) {
-  const { ceQuEst, fonctionnement, ordre, etapes, plafond } = EXPLICATION_DU_CONTEXTE
+function Explication() {
+  const { ceQuEst, publication, enSavoirPlus, pendantUneConversation, ordre, etapes, plafond } = EXPLICATION_DU_CONTEXTE
   return (
     // Un `<details>` a le rôle `group` sans nom propre : il prend celui de son titre.
-    <LinkedContent open={ouverte} aria-label={ANNEXES.titre} title={ANNEXES.titre} icon={<AnimatedIcon as={Info} size="xs" />}>
+    <LinkedContent aria-label={ANNEXES.titre} title={ANNEXES.titre} icon={<AnimatedIcon as={Info} size="xs" />}>
       <div className="flex flex-col gap-2 text-sm text-ink">
         <p>{ceQuEst}</p>
-        <p>{fonctionnement}</p>
-        <p>{ordre}</p>
-        <ol className="list-decimal space-y-1 ps-6">
-          {etapes.map((etape) => (
-            <li key={etape}>{etape}</li>
-          ))}
-        </ol>
-        <p>{plafond}</p>
+        <p>{publication}</p>
+        {/* Un texte de plus, pas un second encart. */}
+        <RepliDiscret resume={enSavoirPlus}>
+          <div className="flex flex-col gap-2">
+            <p>{pendantUneConversation}</p>
+            <p>{ordre}</p>
+            <ol className="list-decimal space-y-1 ps-6">
+              {etapes.map((etape) => (
+                <li key={etape}>{etape}</li>
+              ))}
+            </ol>
+            <p>{plafond}</p>
+          </div>
+        </RepliDiscret>
       </div>
     </LinkedContent>
   )
@@ -67,7 +75,7 @@ export function EcranDuContexte({ resultat, Lien, prefixeDesPages, ici, test }: 
           par sa marge `auto`, que `.oto-linked { margin: 0 }`, chargée après, efface (portage-ecrans.md § 0). */}
       <div className="flex flex-col gap-5">
         {test && <TesterUneDemande ici={ici} demande={demande} Lien={Lien} />}
-        <Explication ouverte={demande === undefined} />
+        <Explication />
         {resultat.error !== undefined ? (
           <ErreurDeLecture message={resultat.error} href={ici} Lien={Lien} />
         ) : (

@@ -40,21 +40,20 @@ function accepted(definitions: readonly ConnectorDefinition[]): ConnectorDefinit
   })
 }
 
-/** Les demandes directes que le classement manque aujourd'hui (dans les trois propositions), mesurées. */
-const MISSED_DIRECT = [
-  "cherche un record dans le CRM HubSpot",
-  "crée une issue Linear",
-  "crée une demande de signature Yousign depuis un template",
-  "cherche une entreprise par son SIREN dans Sirene",
-  "liste les conversations Crisp",
-  "cherche un site SharePoint",
-]
+/**
+ * Les demandes directes que le classement manque aujourd'hui (dans les trois propositions), mesurées. Depuis les formules
+ * françaises de chaque fonction partagée (connectors v1.267.0), HubSpot, Linear, Yousign, Sirene, Crisp et SharePoint sont
+ * trouvés ; le brouillon Gmail et le lead lemlist ne le sont plus.
+ */
+const MISSED_DIRECT = ["envoie le draft Gmail", "crée un lead dans une campagne lemlist"]
 
 /**
- * Les négatives qui reçoivent une proposition aujourd'hui, au seuil de 0,40 : l'homographe « comment », « créer », formule
- * française déclarée par `team.create`, et une description de `fod` qui porte des mots français.
+ * Les négatives qui reçoivent une proposition aujourd'hui, au seuil de 0,40 : le compte rendu, par `granola.list_notes`
+ * et `apollo.get_conversation`, dont les formules françaises (« comptes rendus de réunion ») décrivent justement ces
+ * fonctions, gardées telles quelles, l'homographe « comment », « créer », formule française déclarée par `team.create`,
+ * et une description de `fod` qui porte des mots français.
  */
-const NOISY_NEGATIVES = ["bonjour, comment vas-tu ?", "quels sont nos horaires d'ouverture ?", "créer une tâche"]
+const NOISY_NEGATIVES = ["rédige le compte rendu de la réunion d'hier", "bonjour, comment vas-tu ?", "quels sont nos horaires d'ouverture ?", "créer une tâche"]
 
 const rate = (found: number, total: number) => `${found}/${total} (${((100 * found) / total).toFixed(1)} %)`
 

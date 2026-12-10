@@ -11,7 +11,7 @@ import { bloc, monterLEditeur, simulerLAPI } from "../../helpers/noeud"
 // par la copie de ses éléments (lot a) ; le panneau « Lien » ouvert par le curseur dans un lien ou par le menu contextuel
 // d'un lien au repos (E11-S15, AC-b9 : un clic le suit), qui réécrit le lien seul par une frappe (lot b) ; le correcteur du
 // navigateur (E11-S15, AC-b7). Sous la file d'écriture (`monterLEditeur`), `fetch` simulé pour `POST /api/platform/nodes`.
-// La place des repères sur les lignes repliées se mesure dans un navigateur : `tests/e2e/e11s06-editeur.spec.ts`.
+// La place des repères sur les lignes repliées se juge dans un navigateur, sur les captures `pnpm ui:shots`.
 
 const ID = { texte: "e1500000-0000-4000-8000-000000000001", liste: "e1500000-0000-4000-8000-000000000002" } as const
 const TEXTE = "Voir [[prive/moi/taches#k1|Mes taches]] et [le site](https://exemple.fr/doc) demain"

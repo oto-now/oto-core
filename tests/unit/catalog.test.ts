@@ -271,7 +271,7 @@ describe("catalog (AC23)", () => {
         "Function table.rows (connector table, origin paquet, class read)",
         "Reads the rows of a table, 20 at a time, with a filter and a sort.",
         "Arguments (JSON Schema):",
-        '{"type":"object","properties":{"table":{"description":"Path of the table, e.g. ventes/suivi_prospects.","type":"string"}},"required":["table"],"additionalProperties":false}',
+        '{"type":"object","properties":{"table":{"type":"string","description":"Path of the table, e.g. ventes/suivi_prospects."}},"required":["table"],"additionalProperties":false}',
         "Examples:",
         'acme_call {"function": "table.rows", "arguments": {"table":"ventes/suivi_prospects"}}',
         "Possible refusals:",

@@ -176,7 +176,6 @@ Témoin Notion
   refusé, `mail` sur compte réel refusé (AC11 à AC14).
 - [ ] Clé étrangère, `account_secret` d'une autre organisation, `select secret_ciphertext` refusé (AC3, AC5, AC10).
 - [ ] NFR-ADMIN-01 sur `listOrgAccounts`, `context`, journal de `call`, `read`, export (AC15).
-- [ ] Les suites qui demandent la migration se sautent par `pendingMigrations()` tant qu'elle manque au projet.
 
 ## Actions réservées (service extérieur, vrai secret, publication)
 - Fumée réelle du témoin Notion avec un vrai jeton d'intégration (hors CI).

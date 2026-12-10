@@ -10,12 +10,15 @@
  */
 import postgres from 'postgres'
 import { commentsDigestMail, dueBefore, isDue, linkOrigin, managersOf, recipientsOf } from './comments-mail.mjs'
-import { failureCode, relaySettings, smtpTransport } from './mail.mjs'
+import { failureCode, mailStyles, relaySettings, smtpTransport } from './mail.mjs'
 import { mask, urlPassword } from './masking.mjs'
 import { sslOption } from './ssl-option.mjs'
 
 /** La ligne du journal de l'équipe plateforme pour un envoi en échec. */
 const NOTIFY = { method: 'cli', tool: 'comments', op: 'notify' }
+
+/** Un auteur encore membre mais sans nom de profil ni de compte, en français comme le reste de l'email. */
+const UNNAMED_AUTHOR = 'Un membre'
 
 /**
  * Les commentaires qui peuvent encore prévenir quelqu'un, du plus ancien au plus récent : ceux d'un fil ouvert, sur une
@@ -91,9 +94,11 @@ async function pendingByPerson(sql) {
 }
 
 /**
- * Ce que l'envoi lit de plus, en trois requêtes pour toutes les personnes : les membres (email, nom d'annuaire comme
- * `platform.member_directory`, dernier email), qui lit encore quelle page (`platform.node_level_of`, le niveau que la
- * RLS des commentaires applique : 1 au moins), et chaque organisation (nom, logo, adresses).
+ * Ce que l'envoi lit de plus, en trois requêtes pour toutes les personnes : les membres (email ; son nom de profil, sinon
+ * de compte, nul sinon, « Un membre » dans l'email, à la différence de `platform.member_directory`, qui retombe sur le
+ * début de l'email ; dernier email), qui lit encore quelle page
+ * (`platform.node_level_of`, le niveau que la RLS des commentaires applique : 1 au moins), et chaque organisation (nom,
+ * logo, adresses).
  * @param {import('postgres').Sql} sql
  * @param {{ orgId: string, userId: string, comments: any[] }[]} people
  */
@@ -104,7 +109,7 @@ async function readFacts(sql, people) {
   const pairs = [...new Set(people.flatMap((person) => person.comments.map((comment) => `${comment.node_id}:${person.userId}`)))].map((pair) => pair.split(':'))
   const [members, reading, orgs] = await Promise.all([
     sql`
-      select m.org_id, m.user_id, m.email, coalesce(nullif(m.profile ->> 'name', ''), nullif(m.name, ''), split_part(m.email, '@', 1)) as name,
+      select m.org_id, m.user_id, m.email, coalesce(nullif(m.profile ->> 'name', ''), nullif(m.name, '')) as name,
              s.sent_at, s.sent_at::text as sent_at_text
         from platform.members m
         left join platform.comment_mails s on s.org_id = m.org_id and s.user_id = m.user_id
@@ -124,6 +129,19 @@ async function readFacts(sql, people) {
     reads: new Set(reading.map((row) => `${row.node_id}:${row.user_id}`)),
     orgs: new Map(orgs.map((org) => [org.id, org])),
   }
+}
+
+/**
+ * Le nom d'un auteur dans l'email : son nom d'annuaire, « Un membre » pour un membre sans nom (jamais le début de son
+ * email), nul pour une personne qui n'est plus membre (« Ancien membre » du modèle).
+ * @param {Map<string, { name: string | null }>} members
+ * @param {string} orgId
+ * @param {string | null} author
+ */
+function authorName(members, orgId, author) {
+  const member = author === null ? undefined : members.get(`${orgId}:${author}`)
+  if (!member) return null
+  return member.name ?? UNNAMED_AUTHOR
 }
 
 /**
@@ -169,12 +187,13 @@ function markSent(sql, { orgId, userId }, commentIds, now) {
 /**
  * Le service : un passage. Pour chaque personne qui a des commentaires à recevoir, lisibles par elle aujourd'hui, et
  * dont l'heure est passée : un email, puis ses commentaires marqués. Rend le compte du passage ; un échec d'envoi est
- * compté et nommé sur `printError`, jamais levé. `send` : l'envoi par le relais, ou un transport de capture.
+ * compté et nommé sur `printError`, jamais levé. `send` : l'envoi par le relais, ou un transport de capture ;
+ * `styles` : l'habillage aux couleurs de l'hôte (`mailStyles`), le neutre sans lui.
  * @param {{ sql: import('postgres').Sql, send: (mail: { to: string, subject: string, text: string, html: string }) => Promise<unknown>,
- *   now: Date, printError: (line: string) => void }} deps
+ *   now: Date, printError: (line: string) => void, styles?: ReturnType<typeof mailStyles> }} deps
  * @returns {Promise<{ mails: number, comments: number, failures: number }>}
  */
-export async function notifyComments({ sql, send, now, printError }) {
+export async function notifyComments({ sql, send, now, printError, styles }) {
   const report = { mails: 0, comments: 0, failures: 0 }
   const people = [...(await pendingByPerson(sql)).values()]
   if (people.length === 0) return report
@@ -193,14 +212,15 @@ export async function notifyComments({ sql, send, now, printError }) {
     const lines = readable.map((comment) => ({
       title: comment.title,
       path: comment.path,
-      author: comment.author === null ? null : (members.get(`${person.orgId}:${comment.author}`)?.name ?? null),
+      author: authorName(members, person.orgId, comment.author),
+      unnamed: comment.author !== null && members.get(`${person.orgId}:${comment.author}`)?.name === null,
       viaAssistant: comment.via_assistant,
       text: comment.text,
     }))
     const started = Date.now()
     if (!(await claimHour(sql, person, now))) continue
     try {
-      await send(commentsDigestMail({ to: member.email, orgName: org.name, logoUrl: org.logo_url, origin, lines }))
+      await send(commentsDigestMail({ to: member.email, orgName: org.name, logoUrl: org.logo_url, origin, lines, styles }))
     } catch (error) {
       await recordFailure(sql, { person, previous: member.sent_at_text, now, error, started })
       report.failures += 1
@@ -238,7 +258,7 @@ export async function commentsNotifyCommand({ dbUrl, env, print, printError, con
   const secrets = [urlPassword(dbUrl), urlPassword(relay.url)]
   const sql = connect(dbUrl, { max: 1, ...sslOption(dbUrl), connection: { application_name: 'oto-platform comments notify' } })
   try {
-    const report = await notifyComments({ sql, send: (mail) => smtp.sendMail({ ...mail, from: relay.from }), now, printError })
+    const report = await notifyComments({ sql, send: (mail) => smtp.sendMail({ ...mail, from: relay.from }), now, printError, styles: mailStyles(env) })
     print(`comments notify : ${report.mails} email(s) envoyé(s), ${report.comments} commentaire(s), ${report.failures} échec(s).`)
     return report.failures > 0 ? 1 : 0
   } catch (error) {

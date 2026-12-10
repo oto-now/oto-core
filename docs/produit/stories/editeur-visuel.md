@@ -293,7 +293,7 @@ Tous sous 300 lignes (`coding-standards.md § Complexité`).
   (marques, Entrée, Retour arrière, `Tab`, vers les gestes) ; `visuel/saisie.ts` (règles de saisie
   markdown) ; `visuel/presse-papiers.ts` (collage, copie, dépôt : `text/plain` seul).
 - Tests : `tests/unit/e11s16-modele-en-ligne.test.ts`, `tests/unit/e11s16-selection.test.ts`,
-  `tests/integration/components/e11s16-editeur.test.tsx`, `tests/e2e/e11s16-editeur.spec.ts`.
+  `tests/integration/components/e11s16-editeur.test.tsx` ; captures `pnpm ui:shots` de l'écran d'une page.
 
 ### Fichiers à modifier
 - **Lot a** : `ui/noeud/editeur/editeur-de-blocs.tsx` (sélection montée, clavier et pointeur de la zone) ;
@@ -367,8 +367,7 @@ de nouveau au lot a).
   `rg -c "oto-block-pile|oto-block-rendu|data-rendu|oto-block-copie|oto-block-element|oto-block-repere" C:/apps/oto-pkg/packages C:/apps/oto-pkg/src C:/apps/oto-pkg/tests`
   → `editeur.css` (19), `blocks.css` (1), `champ-de-bloc.tsx`, `elements-de-liste.tsx` ; tests
   `liens-en-edition.test.tsx` (7), `editeur-de-blocs.test.tsx` (4), `editeur-de-blocs.test.tsx` (4),
-  `editeur-blocs-de-page.test.tsx`, `editeur-de-blocs.test.tsx`, `procedure.test.tsx` (1 chacun) ; e2e
-  `e11s06-editeur.spec.ts` (3), `e05s11-page.spec.ts`, `e05s10a-edition.spec.ts` (1 chacun). Tous réécrits
+  `editeur-blocs-de-page.test.tsx`, `editeur-de-blocs.test.tsx`, `procedure.test.tsx` (1 chacun). Tous réécrits
   aux lots c et d.
 - Opérations sur un rang de la source : `rg -c "\bscinder\(|\bfondre\(|sortirDeLaListe\(|ecrireTexte\(" C:/apps/oto-pkg/packages C:/apps/oto-pkg/tests`
   → `modele.ts` (4), `clavier.ts` (4), `actions.ts` (3), `gestes-du-menu.ts` (1) ; tests
@@ -391,8 +390,8 @@ de nouveau au lot a).
   (17), `ecran-de-noeud.test.tsx` (8), `procedure.test.tsx` (7), `editeur-de-blocs.test.tsx` (6),
   `editeur-de-blocs.test.tsx` (2), `fichiers-dans-l-editeur.test.tsx` (2) ; les autres fichiers de la liste visent des
   formulaires hors de l'éditeur, inchangés. Champ nommé : `rg -l "data-champ|oto-block-field|Modifier ce texte" C:/apps/oto-pkg/tests`
-  → 22 fichiers (16 d'intégration, 6 e2e), triés au lot c : une assertion sur le nom ou le rôle tient, une
-  sur la valeur passe au contenu du champ ou à l'e2e.
+  → 16 fichiers d'intégration, triés au lot c : une assertion sur le nom ou le rôle tient, une
+  sur la valeur passe au contenu du champ, ou aux captures `pnpm ui:shots`.
 - Hôte : `rg -n "segmentsEnLigne|texteLu" C:/apps/oto-pkg/src` → `src/app/(dashboard)/context/page.tsx`,
   `src/app/(dashboard)/n/[...chemin]/page.tsx` (`texteLu`, inchangé). Aucune autre ligne de l'hôte.
 - Dépendance existante : `rg -n "prosemirror|lexical|tiptap|slate-react" C:/apps/oto-pkg/package.json C:/apps/oto-pkg/packages/plateforme/package.json`
@@ -539,22 +538,25 @@ HN-E11S16-5, -6, -7, -8 et -12 tiennent pour le lot a ; HN-E11S16-10 est précis
 - [ ] Régression : les fichiers de « Appelants » réécrits, cas inchangés.
 - [ ] MCP : sans objet, aucun outil touché.
 
-### E2E tests (`tests/e2e/e11s16-editeur.spec.ts`)
-Frappe, sélection, IME et presse-papiers ne se prouvent que dans un navigateur (`testing-strategy.md § Budget
-de tests`). À 390 et 1 280 px, clair puis sombre.
+### Tests de composant et captures (`tests/integration/components/e11s16-editeur.test.tsx`, `pnpm ui:shots`)
+Gestes, frappe, sélection et presse-papiers se prouvent par le champ rendu dans le test d'intégration ; ce qui ne se
+voit que dans un navigateur (mise en page, repères, boîte d'un bloc) se juge sur les captures `pnpm ui:shots`, à
+390 et 1 280 px, clair puis sombre (`testing-strategy.md § Budget de tests`). Hypothèse (consigne du pilote du
+05/12/2026, aucune spec Playwright ne tourne plus) : ce que le DOM simulé ne reproduit pas (touches mortes, IME réel)
+passe au contrôle manuel écrit en post-implémentation.
 - [ ] AC-c1 : au focus et pendant la frappe, le texte du champ ne contient aucune suite de balisage.
 - [ ] AC-c2, AC-c8 : ⌘B puis ⌘Z ; `**mot**` tapé ; lien inséré par « @ » puis ⌘Z.
 - [ ] AC-c4 : clic gauche suit, clic droit ouvre le panneau, « Appliquer », relu publié par son libellé.
 - [ ] AC-c7 : Entrée au milieu d'un gras, Retour arrière de fusion : textes publiés relus.
 - [ ] AC-c9 : collage `text/plain` d'une ligne marquée, Ctrl+Maj+V, collage de plusieurs lignes.
-- [ ] AC-c10 : touches mortes (`page.keyboard` sur disposition française) et composition IME (Chromium,
-  `Input.imeSetComposition`).
+- [ ] AC-c10 : composition simulée (`compositionstart`, `compositionupdate`, `compositionend`) : aucun texte
+  doublé ni perdu ; touches mortes et IME réel au contrôle manuel.
 - [ ] AC-a1, AC-a5 : glissé d'un bloc à l'autre, rectangle depuis la marge ; AC-a6 : suppression groupée puis
   « Annuler », page relue.
-- [ ] AC-d1, AC-d2 : liste à deux niveaux, `Tab`, repères mesurés (comme `e11s06-editeur.spec.ts`).
-- [ ] AC-c15 : boîte d'un bloc avant et après le chargement de l'éditeur.
+- [ ] AC-d1, AC-d2 : liste à deux niveaux, `Tab` dans le test ; repères vus sur les captures.
+- [ ] AC-c15 : boîte d'un bloc avant et après le chargement de l'éditeur, sur les captures.
 - [ ] Contrôle manuel écrit en post-implémentation : NVDA (Firefox), VoiceOver (Safari), Gboard (Android),
-  couleurs forcées.
+  couleurs forcées, touches mortes sur disposition française, composition IME.
 
 ## Post-implémentation
 
@@ -587,8 +589,8 @@ Lot a (2026-09-30), tous sous `packages/plateforme/ui/noeud/editeur/`, aucun exp
 - Lot a : écarts de fichiers avec « Fichiers à créer / à modifier » : les opérations de groupe vivent dans `groupe.ts`,
   non dans `modele.ts`, à sa borne de 300 lignes (`max-lines`) ; les gestes dans `gestes-du-groupe.ts` (`actions.ts` à
   272) ; le pointeur dans `pointeur-de-la-selection.ts`. Tests nommés `e11s17-*` (la story disait `e11s16-*`, son ancien
-  numéro) : `tests/unit/e11s17-selection.test.ts`, `tests/integration/components/e11s17-selection.test.tsx`,
-  `tests/e2e/e11s17-selection.spec.ts` — écrits, non lancés (règle de la vague).
+  numéro) : `tests/unit/e11s17-selection.test.ts`, `tests/integration/components/e11s17-selection.test.tsx`
+  — écrits, non lancés (règle de la vague).
 - Lot a : `useGlisser` reçoit `groupe` et `revenir` (glisser d'un groupe, geste interrompu) ; `rangee-de-bloc.tsx` pose
   `data-selectionnee` ; `use-envois.ts` gagne les écritures groupées (`envoyerSuppressions`, `envoyerInsertions`,
   `envoyerDeplacements`) et `annoncerLeGroupe`.

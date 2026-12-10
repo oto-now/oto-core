@@ -127,6 +127,9 @@
   background: var(--rail-bg);
   border-color: var(--rail-bd);
   color: var(--rail-fg);
+  /* Le pouce des barres teinté du texte du rail (`oto.css`), sombre de jour comme de nuit : celui de `--ink` s'y perdait (décidé par JB le 03/12/2026). */
+  --scroll-thumb: var(--rail-scroll-thumb);
+  --scroll-thumb-hover: var(--rail-scroll-thumb-hover);
   padding: var(--space-3) var(--space-2-5);
   gap: var(--space-0-5);
   overflow: visible;    /* les infobulles du mode réduit doivent sortir */
@@ -148,7 +151,7 @@
   padding-block-start: var(--space-1);
 }
 
-/* Un intertitre du rail (D4, `portage-ecrans.md § 8`) : petit, gris, en casse de phrase, sans capitales, chasse ni mono. `--rail-mute` sur `--rail-bg` : 6,08:1 de jour, 5,11:1 de nuit, au plus bas des huit teintes. */
+/* Un intertitre du rail (D4, `portage-ecrans.md § 8`) : petit, gris, en casse de phrase, sans capitales, chasse ni mono. `--rail-mute` sur `--rail-bg` : 5,82:1 de jour (Prune), 5,11:1 de nuit, au plus bas des neuf teintes. */
 .oto-rail-group {
   font-size: var(--fs-sm);
   font-weight: var(--fw-medium);
@@ -183,7 +186,7 @@
   color: var(--rail-mute);
 }
 
-/* La pastille de la couleur courante, à la place du glyphe : elle lit `--rail-on-bg` (`--primary-dk`) et non `--primary`, le rail est une surface sombre même en mode clair ; elle suit les huit thèmes. */
+/* La pastille de la couleur courante, à la place du glyphe : elle lit `--rail-on-bg` (`--primary-dk`) et non `--primary`, le rail est une surface sombre même en mode clair ; elle suit les neuf thèmes. */
 .oto-rail-item > .oto-rail-dot {
   flex: none;
   inline-size: 12px;
@@ -772,9 +775,9 @@
   min-inline-size: 0;
 }
 
-/* Changé (E05-S12, lot C) : sous 1 410 px de contenu, les deux gouttières qui centrent le document laissaient aux annexes moins que leur largeur (90 px à 1 280 px, rail ouvert) ; le document et les annexes (`--annexes-w`) forment alors une paire, et l'en-tête s'arrête au bord du document. 1 410 = 830 + 2 × (10 + 280) : au-dessus, la piste des annexes vaut déjà `--annexes-w`.
+/* Changé (E05-S12, lot C) : sous 1 310 px de contenu, les deux gouttières qui centrent le document laissaient aux annexes moins que leur largeur (90 px à 1 280 px, rail ouvert) ; le document et les annexes (`--annexes-w`) forment alors une paire, et l'en-tête s'arrête au bord du document. 1 310 = 730 + 2 × (10 + 280) : au-dessus, la piste des annexes vaut déjà `--annexes-w`.
    Changé (E11-S15, AC-a3) : la paire est centrée, le document borné à sa mesure (`--content-max-doc`), l'en-tête posé à son bord gauche ; le zoom du navigateur fait passer le contenu sous ce palier (1 920 px à 125 %), et le document, collé à gauche et élargi, s'y décalait. */
-@container (max-width: 1409px) {
+@container (max-width: 1309px) {
   .oto-two-columns[data-main="document"] {
     grid-template-columns: minmax(0, var(--content-max-doc)) var(--annexes-w);
     justify-content: center;

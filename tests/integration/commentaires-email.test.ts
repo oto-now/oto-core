@@ -282,23 +282,25 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     expect([without.mailEnabled, half.mailEnabled, configured.mailEnabled]).toEqual([false, false, true])
   })
 
-  it("should run as the command of the host, on its administration connection, and report what it sent", async () => {
+  it("should run as the command of the host, on its administration connection, in its mail colours, and report what it sent", async () => {
     await fresh()
     const p = await page("Commande de l'hôte")
     await post("lea", { path: p.path, text: "Un passage de la commande." })
-    const sent: { to: string; from: string }[] = []
+    const sent: { to: string; from: string; html: string }[] = []
     const printed: string[] = []
 
     const code = await commentsNotifyCommand({
       dbUrl: process.env.PLATFORM_ADMIN_DATABASE_URL ?? "",
-      env: { PLATFORM_SMTP_URL: "smtps://relay.example.invalid", PLATFORM_MAIL_FROM: "Acme <no-reply@example.invalid>" },
+      env: { PLATFORM_SMTP_URL: "smtps://relay.example.invalid", PLATFORM_MAIL_FROM: "Acme <no-reply@example.invalid>", PLATFORM_MAIL_BUTTON_COLOR: "#3a1430" },
       print: (line) => printed.push(line),
       printError: (line) => printed.push(line),
-      transport: { sendMail: async (message: { to: string; from: string }) => void sent.push({ to: message.to, from: message.from }) },
+      transport: { sendMail: async (message: { to: string; from: string; html: string }) => void sent.push(message) },
     })
 
     expect(code).toBe(0)
     expect(printed.at(-1)).toMatch(/^comments notify : \d+ email\(s\) envoyé\(s\), \d+ commentaire\(s\), 0 échec\(s\)\.$/)
-    expect(sent.filter((mail) => mail.to === o.people.claire.email)).toEqual([{ to: o.people.claire.email, from: "Acme <no-reply@example.invalid>" }])
+    const pourClaire = sent.filter((mail) => mail.to === o.people.claire.email)
+    expect(pourClaire.map(({ to, from }) => ({ to, from }))).toEqual([{ to: o.people.claire.email, from: "Acme <no-reply@example.invalid>" }])
+    expect(pourClaire[0].html).toContain("background-color:#3a1430;color:#ffffff;")
   })
 })

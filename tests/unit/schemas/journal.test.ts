@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest"
-import { journalFiltersSchema, journalSectionSchema } from "@otomata_tech/oto_platform/schemas"
+import {
+  contextRequestQuerySchema,
+  equipesListesSchema,
+  equipesSearchSchema,
+  feedbackListQuerySchema,
+  journalFiltersSchema,
+  journalSectionSchema,
+  usageQuerySchema,
+} from "@otomata_tech/oto_platform/schemas"
 
 // Paramètres de l'adresse `/journal` (E05-S05, AC4) et sections de `read journal` (AC9, AC11).
 
@@ -19,6 +27,21 @@ describe("journalFiltersSchema (AC4)", () => {
 
   it("should ignore the former French names like any unknown parameter, without naming them (E11-S07, AC-b3)", () => {
     expect(journalFiltersSchema.parse({ periode: "30", personne: CLAIRE, erreurs: "1", curseur: "c-2", appels: "a-2" })).toEqual({ period: 7, ...NONE, ignored: [] })
+  })
+})
+
+// Les `searchParams` de Next sont une instance de classe, pas un objet « plain » : zod 4 en refuse un `z.record`.
+describe("search params schemas", () => {
+  it("should read an instance of a class like a plain object with the same keys", () => {
+    class SearchParams {
+      constructor(entries: Record<string, string>) {
+        Object.assign(this, entries)
+      }
+    }
+    const entries = { period: "30", team: CLAIRE, errors: "1", conversation: "K7M2-9QXR", state: "open", q: "ventes", tab: "teams", order: "desc" }
+    const schemas = { journalFiltersSchema, usageQuerySchema, feedbackListQuerySchema, contextRequestQuerySchema, equipesSearchSchema, equipesListesSchema }
+    const read = (input: object) => Object.values(schemas).map((schema) => schema.safeParse(input)).map(({ success, data }) => ({ success, data }))
+    expect(read(new SearchParams(entries))).toEqual(read({ ...entries }))
   })
 })
 

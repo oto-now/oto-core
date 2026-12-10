@@ -632,7 +632,7 @@
 
 /* E05-S10 (partie b) — l'en-tête d'un nœud et son panneau « Partager ». */
 
-/* L'en-tête d'un nœud (`.oto-node-header`, refonte #217) : le fil et les gestes sur le premier rang, à toutes les largeurs (à 375 px aussi, le fil réduit à son dernier ancêtre par `Breadcrumb`) ; puis le grand titre sur toute la largeur, puis la méta, alignée à gauche sous lui. */
+/* L'en-tête d'un nœud (`.oto-node-header`, refonte #217) : le fil et les gestes sur le premier rang, à toutes les largeurs (à 375 px aussi, le fil réduit à son dernier ancêtre par `Breadcrumb`) ; puis le grand titre sur toute la largeur, puis la méta, alignée à gauche sous lui ; dès 1 024 px, la méta monte sur le premier rang (plus bas). */
 .oto-screen-header.oto-node-header { grid-template-columns: minmax(0, 1fr) auto; row-gap: var(--space-2); margin-block-end: var(--space-6); }
 .oto-screen-header.oto-node-header > .oto-screen-header-path { grid-area: 1 / 1; }
 .oto-screen-header.oto-node-header > .oto-screen-header-side { grid-area: 1 / 2; justify-self: end; }
@@ -646,6 +646,33 @@
 }
 /* Les gestes de l'en-tête serrés comme sur la maquette : des icônes à 4 px, « Partager » et « ⋯ » à la suite. */
 .oto-screen-header.oto-node-header .oto-screen-header-access { gap: var(--space-1); }
+/* Dès 1 024 px, une seule rangée au-dessus du titre (décidé par JB le 03/12/2026) : le fil à gauche, puis la méta, sur une ligne coupée par « … » à 42 caractères, puis les gestes, qui ne rétrécissent jamais ; le fil cède la place le premier. L'ordre du document ne change pas (fil, titre, méta, gestes) : seule la grille les place. Le rembourrage de la méta garde l'anneau de focus de sa ligne, que la coupe rognerait. */
+@media (min-width: 1024px) {
+  .oto-screen-header.oto-node-header { grid-template-columns: minmax(0, 1fr) minmax(0, max-content) auto; column-gap: var(--space-2); }
+  .oto-screen-header.oto-node-header > .oto-screen-header-side { grid-area: 1 / 3; }
+  .oto-screen-header.oto-node-header > .oto-screen-header-meta,
+  .oto-content > .oto-screen-header.oto-node-header > .oto-screen-header-meta {
+    grid-area: 1 / 2;
+    justify-self: end;
+    align-self: center;
+    inline-size: auto;
+    max-inline-size: 42ch;
+    margin: -3px;
+    padding: 3px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  /* Dans cette rangée, le maillon courant répète le titre posé dessous : il cède le premier, et le parent, seul repère du chemin, ne rétrécit pas. Sans quoi, à 1 024 px, la méta repoussait le fil jusqu'à n'en laisser que la page courante. */
+  .oto-node-header .oto-screen-header-path > nav { min-inline-size: 0; }
+  .oto-node-header .oto-breadcrumb > li:nth-last-child(2) { flex-shrink: 0; }
+  .oto-node-header .oto-breadcrumb > li:last-child:not(:only-child) { flex-shrink: 999; }
+}
+/* Entre 1 024 et 1 279 px, la méta s'arrête plus tôt pour laisser au fil sa place. */
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .oto-screen-header.oto-node-header > .oto-screen-header-meta,
+  .oto-content > .oto-screen-header.oto-node-header > .oto-screen-header-meta { max-inline-size: 28ch; }
+}
 @media (max-width: 767px) {
   .oto-screen-header.oto-node-header { grid-template-columns: minmax(0, 1fr) auto; }
   /* `stretch` : le `start` du repli en une colonne (au-dessus) taille le fil à son contenu, qui déborde alors sa colonne sous les gestes au lieu de s'y ellipser. */
@@ -664,6 +691,8 @@
   /* `.oto-btn` dans le sélecteur : `.oto-btn.oto-node-action { position: relative }` (`node-page.css`, chargé après) l'emportait, et le bouton invisible gardait sa place dans la rangée. */
   .oto-node-header .oto-btn.oto-node-links-trigger { position: absolute; visibility: hidden; }
   .oto-node-header .oto-node-history { display: none; }
+  /* La méta reste sous le titre, deux lignes au plus. */
+  .oto-screen-header.oto-node-header > .oto-screen-header-meta { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 }
 
 /* La ligne sous le titre (« modifiée il y a 3 jours, par Claire ») porte une infobulle : le pointillé la signale, le focus l'ouvre au clavier. */

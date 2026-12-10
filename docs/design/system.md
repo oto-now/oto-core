@@ -27,8 +27,9 @@ maquette validée), qui remplace la fidélité à 90 ou 95 % d'`oto-frontend` :
   pastille de ce qui attend la personne, l'anneau de focus et l'action pleine de l'écran
   (« Partager ») ; compteurs, pastilles et lignes actives sont neutres.
 - **Titres en encre** : un titre se distingue par son corps et son poids, jamais par la couleur
-  du thème ; les petits intertitres de groupe sont gris, en casse de phrase (`.oto-group-title`,
-  `portage-ecrans.md § 8`).
+  du thème ; les petits intertitres de groupe (panneaux, menus, pied d'un contenu) sont en encre,
+  demi-gras, en casse de phrase (`.oto-group-title`, décidé par JB le 03/12/2026) ; seules les
+  sections du rail restent grises (`portage-ecrans.md § 8`).
 - **Gestes à la demande** : les gestes rares vont dans un menu « ⋯ », les panneaux (commentaires,
   liens, historique, partage) s'ouvrent au clic ; les gestes d'un bloc paraissent au survol et au
   focus, et restent montrés sans survol.

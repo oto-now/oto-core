@@ -3,13 +3,13 @@
 // règles « Aucun accès » (`none`) de l'original, sur le nœud copié comme sur ses descendants ; les règles qui
 // ouvrent ne sont pas reprises. Personne ne lit dans la copie ce qu'il ne lisait pas dans l'original. La base est le
 // sujet : `duplicate_subtree`, `access_rules` et le niveau que la base calcule (`node_level_for`). Organisation de
-// référence jetable (H120). Migration `20261201120000`. Suite portable.
+// référence jetable (H120). Migration `20261202185231`. Suite portable.
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { duplicateNode, findNode, resolveIdentity, type Identity, type PlatformDb } from "@otomata_tech/oto_platform/server"
 import { createSqlFixtures, SQL_SKIP_REASON, sqlConfigured, sqlNodeLevel, type SqlFixtures, type SqlReferenceOrg } from "../helpers/sql"
 import { pendingMigrations, pendingReason, PRIVATE_FOLDER_VERSION } from "../helpers/pending-migrations"
 
-const VERSION = "20261201120000"
+const VERSION = "20261202185231"
 const waiting = (await pendingMigrations()).filter((version) => version === PRIVATE_FOLDER_VERSION || version === VERSION)
 
 const NETWORK_TIMEOUT = 60_000
@@ -68,7 +68,7 @@ describe.skipIf(!ready || waiting.length > 0)(suite, { timeout: NETWORK_TIMEOUT 
 
     const claire = as("claire")
     const copied = await duplicateNode(claire.db, claire.identity, { path: "ventes/masq" })
-    expect(copied.data).toEqual({ path: "ventes/masq_copie", from: "ventes/masq", count: 2 })
+    expect(copied.data).toEqual({ id: await fx.nodeId(o.org.id, "ventes/masq_copie"), path: "ventes/masq_copie", from: "ventes/masq", count: 2 })
 
     expect(await seen("lea", "ventes/masq_copie/cache")).toEqual({ level: 0, found: false })
     // Qui copie garde ce qu'il lit ; le reste de la copie reste lisible par Léa.

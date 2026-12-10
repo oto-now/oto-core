@@ -10,7 +10,7 @@ import { bloc, ID, PAGE, simulerLAPI } from "../../helpers/noeud"
 // La sélection de blocs de l'éditeur (E11-S17, lot a), sous sa file d'écriture : `fetch` simulé pour
 // `POST /api/platform/nodes`, relecture espionnée. La page : le titre « Objet », le Texte « Objet de la relance », le code
 // « select 1 » et la liste « Lire le devis, Écrire le brouillon ». Le rectangle et le glissé qui quitte son bloc se
-// mesurent dans un navigateur (`tests/e2e/e11s17-selection.spec.ts`) : jsdom ne pose aucune boîte.
+// jugent dans un navigateur (captures `pnpm ui:shots`) : jsdom ne pose aucune boîte.
 
 const rafraichir = vi.fn()
 let api: ReturnType<typeof simulerLAPI>

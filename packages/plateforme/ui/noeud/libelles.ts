@@ -180,8 +180,6 @@ export const GENRE = {
   },
   sousUneProcedure: "Rangée sous une procédure : ses sous-étapes restent des pages.",
   enAttente: "Un brouillon attend sur cette page. Demandez à l'assistant de le publier ou de l'abandonner, puis rechargez la page.",
-  /** Les avertissements servis après un passage en procédure : des phrases du service, en anglais, repliées sous ce titre. */
-  conseils: (nombre: number) => `${nombre > 1 ? `${nombre} avertissements` : "1 avertissement"} de la publication (texte du service, en anglais)`,
   devenue: {
     procedure: (titre: string) => `« ${titre} » est maintenant une procédure : l'assistant peut la proposer.`,
     page: (titre: string) => `« ${titre} » est maintenant une page : l'assistant ne la propose plus.`,
@@ -298,8 +296,8 @@ export const ENCARTS = {
   cite: "Cite",
   sousPages: "Sous-pages",
   chargement: "Lecture des liens…",
-  sansCible: "sans cible",
-  deplace: (vers: string) => `déplacé vers ${vers}`,
+  /** Un contenu cité qui n'existe plus : la note sous son chemin. */
+  introuvable: "Introuvable",
   autres: (nombre: number) => (nombre > 1 ? `et ${nombre} autres` : "et 1 autre"),
 } as const
 

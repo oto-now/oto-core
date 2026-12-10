@@ -15,9 +15,9 @@ dans une transaction, journal. Il rend `{ data }` ou lève `PlatformError`.
 | `access.ts`, `access-levels.ts`, `access-facts.ts` | Niveaux calculés en TypeScript (calcul pur) sur l'identité, les ancêtres du nœud et les règles, lus par lots ; lots `nodeLevels` et `accountLevels` ; messages de refus « à qui demander » ; décision d'un changement de propriétaire | tous les services |
 | `invitations.ts`, `invitation-teams.ts`, `members.ts`, `mail.ts` | Inviter (dans une ou plusieurs équipes, chacune vérifiée par `requireAllowedTeams`), accepter, retirer, fiche de la personne ; lien magique en mode Supabase, email de la plateforme au SMTP de l'hôte en mode OIDC | API, écrans, MCP admin |
 | `member-functions.ts`, `pending-members.ts` | Membres et équipes derrière `call` : `member.list`, `member.add` (une personne en attente inscrite sans email, `registerInvitation`), `member.set_teams`, `member.remove`, `team.create`, sur les services d'invitation, de membres et d'équipes, qui décident chaque droit ; une personne en attente est une invitation ouverte, dans plusieurs équipes ; changer ses équipes change `invitation_teams` sans remplacer l'invitation (`changeInvitationTeams`) | MCP |
-| `teams.ts`, `team-trash.ts`, `rules.ts`, `account-share-journal.ts`, `directory.ts` | Équipes (et le récapitulatif de leur suppression, `GET teams/<slug>/deletion` ; leurs pages à la corbeille effacées avec elles), responsables, règles d'accès d'un nœud ou d'un compte (personne, équipe, organisation ; `GET rules?path=` et, avec `&subjects`, les équipes et membres à ajouter, que lit « Droits de Tout le monde… » sur la racine), journal des partages d'un compte, annuaire | API, écrans, MCP admin |
+| `teams.ts`, `team-trash.ts`, `rules.ts`, `rule-sets.ts`, `rule-sets-impact.ts`, `account-share-journal.ts`, `directory.ts` | Équipes (et le récapitulatif de leur suppression, `GET teams/<slug>/deletion` ; leurs pages à la corbeille effacées avec elles), responsables, règles d'accès d'un nœud ou d'un compte (personne, équipe, organisation ; `GET rules?path=` et, avec `&subjects`, les équipes et membres à ajouter, que lit « Droits de Tout le monde… » sur la racine), journal des partages d'un compte, annuaire | API, écrans, MCP admin |
 | `team-panel.ts` | Une équipe lue par le « ⋯ » de sa section du rail (`GET teams/<slug>`) : elle, les personnes de l'organisation, `compose` et `admin` ; `teamViews`, partagé avec `listTeams` | API (rail) ; `team-shares.ts` : les partages d'une équipe (`GET teams/<slug>/shares`, fonction `team.shares`), réservés à ses membres et aux administrateurs : partagé hors de l'équipe, partagé par d'autres équipes (la vue invité d'un simple membre), liens que ses membres n'ouvrent pas |
-| `oauth.ts`, `connect.ts` | Mode Supabase : consentement OAuth (client, compte, organisation par `resource`, MCP admin nommé) ; page « Brancher mon Claude, ChatGPT ou Mistral » : adresse du serveur, noms recommandés, dernières connexions, prompts d'exemple | hôte, écrans |
+| `oauth.ts`, `connect.ts` | Mode Supabase : consentement OAuth (client, compte, organisation par `resource`, MCP admin nommé ; adresse de retour sur un hôte admis, ceux des assistants et du poste, plus ceux de `PLATFORM_OAUTH_RETURN_HOSTS`, vérifiée avant l'écran, avant la décision et avant la redirection) ; page « Brancher mon Claude, ChatGPT ou Mistral » : adresse du serveur, noms recommandés, dernières connexions, prompts d'exemple | hôte, écrans |
 | `ctx.ts`, `journal.ts` | Émission et garde du `ctx` : le refus d'un code périmé nomme les Contextes changés, porte un nouveau code, avec lequel l'appel se rejoue, et leurs parties telles que `context` les sert maintenant (ADR-002 § 2) ; la ligne de l'auteur d'un Contexte avancée par `write` à la révision qu'il publie, si son code gardait la précédente (`acceptOwnContextWrite`) ; ce qui a changé depuis un code (`ctxChanges`, pour `since_ctx`) ; écriture du journal, pour le MCP et les mutations de l'API | MCP, API |
 | `context/` | Moteur de blocs de `context` : `code` (règles « How this workspace works », l'adresse d'Oto en première règle, et langue de réponse ; les cinq procédures les plus proches, la décidée en tête à lire par `read` ; sans procédure décidée, fonctions et section du guide proposées, `hints.ts`), pages et tableaux proches (huit au plus), une partie par Contexte (Tout le monde, Privé, chaque équipe) ouverte par sa ligne de faits (organisation, personne, équipe, connecteurs de l'équipe par défaut) puis le Contexte, les contenus rangés dessous et ses pages liées, « Recent content » (nouveautés comprises, 10 lignes) ; blocs servis entiers sous un plafond de 35 000 caractères, coupe dite (ADR-002 § 7) ; `BlockReport.head`. Avec `since_ctx` (un code précédent de la personne dans l'organisation) : le routage de la phrase et les seules parties des Contextes changés depuis, le même code si rien n'a changé (aucune ligne écrite), un nouveau sinon ; ni règles, ni contenus récents et nouveautés ; un code refusé sert le contexte complet (E11-S19) | MCP, écrans (aperçu) |
 | `routing.ts`, `find.ts` | Score, décision au seuil de l'organisation, consigne des candidats (titre et première phrase du résumé, sans score, mots en commun ni seuil, qui passent aux données de l'aperçu, `previewContext` ; une demande d'édition sans candidate reçoit la marche `find` puis `write`) ; recherche de `find` (section de chaque bloc de page trouvé ; pour qui écrit le nœud, hors tableau, la ligne « To edit » avec sa révision) ; liste de toutes les fonctions actives, par connecteur, servie par `read functions` | MCP, écrans |
@@ -55,8 +55,9 @@ rejoue sur chaque lot, et les règles d'une valeur de tableau (`tables.ts` : `is
 **Portes.**
 - `mcp/` : handlers bas niveau, outils calculés par organisation, un seul formateur de résultat,
   garde `ctx` ; `makeVerifyToken()` injecté par la route ; métadonnées de ressource protégée.
-- `api/` : un handler unique, `handlePlateforme(request, { accessToken, host, defer?, verifyToken? })`, qui
-  vérifie le jeton, résout l'organisation de l'adresse puis dispatche `/api/platform/<ressource>`
+- `api/` : un handler unique, `handlePlateforme(request, { accessToken, host, servedHost?, defer?, verifyToken? })`, qui
+  vérifie le jeton, résout l'organisation de l'adresse (l'adresse servie, que choisit `servedHost`, sinon `host`, l'adresse
+  appelée, qui garde le contrôle d'`Origin`) puis dispatche `/api/platform/<ressource>`
   vers le service. Réponses `{ data }` ou `{ error: { code, message } }` avec le statut HTTP. Une
   ressource sans organisation (`cell`, équipe plateforme) se reconnaît avant l'identité par
   l'adresse. Routes du tableau de bord sous `admin/*`, droits décidés par chaque service : le partage d'un compte,
@@ -64,7 +65,23 @@ rejoue sur chaque lot, et les règles d'une valeur de tableau (`tables.ts` : `is
   qui n'administre pas. `GET nodes/export` et `GET tables/export`
   rendent `{filename, content}`, des lectures sans ligne de journal (D138) ; `GET nodes/tree` rend l'arbre
   visible de la personne (`visibleTree`, `{tree, truncated}`), celui que le layout de l'hôte passe au rail,
-  lecture sans journal (E11-S20) ; `GET nodes/revision?path=` rend la seule révision publiée d'un nœud
+  lecture sans journal (E11-S20), chaque nœud avec son `id` et le niveau de la personne (`level`), un sous-arbre par
+  `?root=<chemin>` et, par `?include=rules,file,links`, les règles propres sans nom de personne, le fichier d'une page
+  réduite à lui et les liens publiés d'une procédure (`tree-parts.ts`) ; `GET nodes/describe?ids=` lit un lot de 100
+  identifiants au plus (`describeNodesForScreen`, `node-descriptions.ts`) : l'état de `node.describe` et, d'un nœud lu,
+  genre, chemin, titre, résumé, dernière modification et son auteur, enfants lus, niveau, règles sans nom de personne et
+  fichier, en un nombre fixe d'instructions, lecture sans journal ; `PATCH nodes/rules` (`setNodesRules`, `rule-sets.ts`)
+  écrit le jeu de règles propres de 100 nœuds au plus, tout ou rien, et rend leurs règles d'avant ; `GET nodes/rules/impact`
+  (`nodeRulesImpact`, `rule-sets-impact.ts`) en est l'aperçu, sans journal (droits-d-acces.md § Règles d'accès) ; `GET home` (`homeContents`) se filtre par sous-arbre
+  (`root`), genres (`kinds`), auteur de la dernière modification (`author`) et taille de page (`limit`, 20 au plus), chaque
+  ligne avec `updatedByName` ; `GET home/procedures?limit=` sert `usefulProcedures` ; `GET search` prend `kind`, `root` et
+  `limit` (20 au plus, les suivants de `find` sans extrait) ; la racine d'une liste filtrée se décide en un point
+  (`readableSubtree`, `server/nodes/subtree.ts`), refusée comme un chemin inconnu ; `GET nodes/view?path=|id=` rend la page entière d'un nœud
+  (`loadNode`, `NodeView`, chaque enfant avec son `id`), pour un hôte dont les écrans lisent par l'API ; `GET nodes`,
+  `nodes/links`, `nodes/export`, `nodes/revision`, `rules` et `trash/impact` prennent `?id=` à la place de `?path=`
+  (exactement l'un des deux, un identifiant inconnu ou illisible refusé comme un chemin inconnu), et `search`,
+  `search/recent`, `home`, `nodes/links` (avec le genre du nœud lié) et `POST nodes/duplicate` rendent l'`id` de chaque
+  nœud ; `GET nodes/revision?path=` rend la seule révision publiée d'un nœud
   (`nodeRevision`, `{path, revision}`, `not_found` pour un nœud que la personne ne lit pas), que l'écran
   d'une page ouverte relit toutes les 30 secondes, lecture sans journal ; `POST tables/import`
   écrit un lot de 500 lignes d'un CSV. Vérification de la session en deux temps, réponses d'erreur
@@ -84,15 +101,24 @@ rejoue sur chaque lot, et les règles d'une valeur de tableau (`tables.ts` : `is
   l'état d'un fil), chaque mutation journalisée sous le chemin du nœud.
   Historique des versions : `api/node-history.ts`, monté par `nodes` : `GET nodes/history?path=&block=&cursor=`
   (`nodeHistory`, `server/nodes/history.ts` : `NodeHistoryView`, 20 versions par page, la plus récente d'abord,
-  `next` la révision sous laquelle part la page suivante), `GET nodes/history/diff?path=&revision=&block=`
+  `next` la révision sous laquelle part la page suivante ; avec `block`, `block_deleted` : le bloc n'est plus dans la page
+  publiée, et, s'il ne l'est plus, `block_place` sur chaque version qui l'a : où un retour de cette version le remet,
+  `{at: "after", excerpt}`, `{at: "after", kind}` pour un bloc précédent sans texte lisible, `{at: "start"}` ou
+  `{at: "end"}`), `GET nodes/history/diff?path=&revision=&block=`
   (`nodeHistoryDiff` : `NodeHistoryDiffView`, la version contre la précédente gardée, 50 blocs au plus et `total`),
-  lectures sans ligne de journal ; `POST nodes/restore` `{path, revision, base_revision}` (`restoreRevision`,
-  `server/nodes/restore.ts` : la version publiée de nouveau comme une révision de plus, `{path, revision, restored}`),
+  lectures sans ligne de journal ; `POST nodes/restore` `{path, revision, base_revision, block?}` (`restoreRevision`,
+  `server/nodes/restore.ts` : la version publiée de nouveau comme une révision de plus ; avec `block`, ce seul bloc, le
+  reste de la page inchangé, recréé sous un identifiant neuf s'il a été retiré depuis ; sa clé de la version si elle
+  est libre, sinon sa clé actuelle si elle l'est, sinon sans clé ; refus `conflict` de raison `draft_open` (brouillon ouvert) ou `already_in_page` (bloc supprimé déjà revenu : un bloc de même contenu à la place où il reviendrait) ;
+  `{path, revision, restored}`),
   journalisée sous le chemin du nœud. Formes et schémas : `schemas/node-history.ts`.
   **Porte sans session qui écrit** (ADR-018) : `api/uploads.ts`, `POST uploads/<jeton>`, avant le
   jeton de session, texte brut, toute requête à `Origin` ou d'une autre méthode que `POST` refusée
   (`forbidden`, sans lire la base ni consommer le ticket) ; à côté, la route à session du
   formulaire, `POST uploads/<jeton>/form`, que monte la page `/upload/<token>` de l'hôte.
+- `api/platform-handler.ts` : `createPlatformHandler(options)`, toutes les portes (`/api/mcp`, `/api/mcp-admin`,
+  `/.well-known/oauth-protected-resource[/…]`, `/api/platform/*`, `/f/<id>`) derrière un gestionnaire
+  `(Request) => Promise<Response>`, pour un hôte sans Next ([portes HTTP hors de Next](../conception/portes-http-hors-next.md)).
 - `ui/` : écrans en Server Components, qui reçoivent leurs données et leurs rappels par props
   (`.method/conventions/portage-ecrans.md`) ; mutations par `api/`. Le rail (`RailApplication`) part de
   l'arbre servi par le layout, que Next ne rejoue pas à la navigation client, puis relit son arbre seul par

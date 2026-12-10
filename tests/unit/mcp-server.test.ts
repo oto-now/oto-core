@@ -13,6 +13,7 @@ import { requireCtx } from "../../packages/plateforme/server/ctx"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import type { Identity } from "../../packages/plateforme/server/identity"
+import { JSON_ARRAY_MAX } from "../../packages/plateforme/server/json"
 import { getPrompt, listPrompts } from "../../packages/plateforme/server/prompts"
 import { connectDeps } from "../helpers/mcp"
 
@@ -56,7 +57,7 @@ const IDENTITY: Identity = {
 }
 const MISSING_CTX = "Missing or unknown ctx. Call acme_context first and pass its ctx code."
 const INTERNAL = "Internal error. Retry once, then report it with acme_feedback (type error)."
-const REFUSAL = "You are signed in as outsider@example.test but you are not a member of Acme Énergies. Ask an administrator of Acme Énergies to add you."
+const REFUSAL = "You are signed in, but not as a member of Acme Énergies. Ask an administrator of Acme Énergies to add you."
 
 // Toute lecture ou écriture en base lève : ce qui passe ici ne l'a pas touchée. Un Proxy vide n'a
 // pas le type du client : l'assertion le fait passer pour lui.
@@ -180,6 +181,21 @@ describe("tools/call guards before the database (AC11, AC15)", () => {
     const size = JSON.stringify(args).length
     expect(refused.text).toBe(`Arguments too large (${size} characters, max 1000000). Split the content into several calls.`)
     expect(session.journal[0]).toMatchObject({ is_error: true, args_chars: size, args: { _truncated: true } })
+  })
+
+  it("should refuse the arguments of call nested too deep and the operations of write over 10,000 before serialising them, the ctx and the schema, journaled without them", async () => {
+    const session = await member()
+    // Assez profond pour que `JSON.stringify` épuise la pile : la garde passe avant la ligne de journal et la pseudonymisation.
+    let nested: unknown = {}
+    for (let level = 1; level < 100_000; level += 1) nested = { a: nested }
+    // La base intouchable dit que ni la porte ni le `ctx` n'ont été lus.
+    const deep = await session.call("call", { ctx: "AAAA-BBBB", function: "table.rows", arguments: nested })
+    const long = await session.call("write", { ctx: "AAAA-BBBB", path: "ventes/x", ops: Array.from({ length: JSON_ARRAY_MAX + 1 }, () => ({ op: "append" })) })
+    expect([deep.text, long.text]).toEqual(["Arguments: more than 32 levels of nested objects or arrays.", "Arguments: an array of more than 10,000 items."])
+    expect(session.journal.map(({ tool, target, ctx, args, args_chars, is_error, error }) => ({ tool, target, ctx, args, args_chars, is_error, error }))).toEqual([
+      { tool: "acme_call", target: "table.rows", ctx: "AAAA-BBBB", args: {}, args_chars: null, is_error: true, error: "too_large: Arguments: more than 32 levels of nested objects or arrays." },
+      { tool: "acme_write", target: undefined, ctx: "AAAA-BBBB", args: {}, args_chars: null, is_error: true, error: "too_large: Arguments: an array of more than 10,000 items." },
+    ])
   })
 
   it("should never journal the phrase of context nor the words of find, served or refused, and keep their real size", async () => {

@@ -1,7 +1,7 @@
 # Outils MCP
 
 - **Statut** : validé avec JB le 23/09/2026
-- **Dernière révision** : 2026-11-22 (ADR-009 § 3 révisé au statut proposé le 2026-10-02, en attente de la mesure du banc)
+- **Dernière révision** : 2026-12-03 (ADR-009 § 3 révisé au statut proposé le 2026-10-02, en attente de la mesure du banc)
 
 ## Résumé
 
@@ -84,7 +84,7 @@ Une ligne par appel, écrite après la réponse ([journal et retours](journal-et
 - E03-S01 N2 : les refus d'un non-membre ne sont pas journalisés : la porte rend son refus sans ligne, le journal n'admettant que les membres de l'organisation.
 - E03-S01 N4 : `journal.error` s'écrit `<code>: <message>`, coupé à 500 caractères (`journalError`) aux deux portes, jamais au milieu d'une paire de substitution.
 - E03-S01 N5 : toute valeur dont la clé contient `secret`, `token`, `passw`, `authorization`, `apikey` ou `privatekey` (sans casse, sans `-` ni `_`) est masquée ; une clé `key` seule ne l'est pas (clé métier des lignes). E03-S01 N29 : le masquage descend de six niveaux, un par objet ou tableau traversé (`MASK_DEPTH`) ; au-delà, la valeur est gardée telle quelle et le parcours reste borné.
-- E03-S01 N19 : jeton sans email : le refus du non-membre le nomme « user <sub> », et ce libellé sert de nom de repli à un membre sans nom ni email (bloc personne, annuaire).
+- E03-S01 N19 : jeton sans email : le refus du non-membre ne nomme ni la personne ni son email ; « user <sub> » sert de nom de repli à un membre sans nom ni email (bloc personne, annuaire).
 - E03-S01 N31 : aucune chaîne du journal ni aucun nom servi au host ne porte une moitié de paire de substitution : toute coupe passe par `clip`, et ce que le host envoie est rendu bien formé (U+FFFD).
 
 ### Résultats et refus (ADR-002 § 4, § 7)
@@ -153,6 +153,8 @@ Le détail des opérations vit dans [lecture et écriture des pages](lecture-et-
 - Les cas de test du contrat figé et du routage sont dans [les requêtes de référence](../reference/mcp-golden-queries.md).
 - Les noms `<connecteur>_act.<fonction>` ne valent que pour les connecteurs décrits : les fonctions natives, celle du connecteur simulé `mail` (`mail.send_draft`) et celles de l'ERP gardent leur nom, quelle que soit leur classe (issue « `call` porte aussi les envois », oto-now/oto-core#61). `read` d'un nom simple ne donne pas le nom `_act` (refus ordinaire), et les exemples de la description de `call` peuvent citer une écriture `_act`.
 
+- `call` reste figé par ajout (ADR-002 § 1), mais son champ `confirm` accepte en plus le jeton `confirm_token`, et `confirm: true` n'exécute plus une fonction sensible sur MCP quand l'hôte a posé `PLATFORM_VAULT_KEY` ([connecteurs et comptes](connecteurs-et-comptes.md), H86). Une conversation à l'ancienne description reçoit le récapitulatif et son jeton, et confirme au tour suivant ; un nouveau nom d'outil a été écarté, il aurait cassé toutes les connexions existantes.
+
 ## Questions ouvertes
 
 - Ce qui rouvrirait ADR-009 § 1 et § 2 : un besoin de notification du serveur vers le client (inopérant de toute façon sur claude.ai et ChatGPT).
@@ -178,3 +180,4 @@ Le détail des opérations vit dans [lecture et écriture des pages](lecture-et-
 - 2026-11-17 : la fonction `team.shares` derrière `call` (connecteur natif `team`, classe `read`) : les partages d'une équipe, sans rien changer aux six outils — décidé par le responsable du produit (source : cadrage du 17/11/2026 sur la vue invité).
 - 2026-11-22 : les fonctions `member.list`, `member.add`, `member.set_teams`, `member.remove` (connecteur natif `member`) et `team.create` (connecteur natif `team`) derrière `call` : un hôte qui sert de client MCP gère les membres et les équipes d'une organisation sous le jeton de la personne qui agit, sans rien changer aux six outils — demandé par le responsable d'Oto (source : besoin d'un hôte en marque blanche, 22/11/2026).
 - 2026-11-26 : HN-E11S19-5 amendée : les mots en commun, le score et le seuil quittent le texte servi pour les données de l'aperçu — décidé par JB (source : deux ratés de découverte du 26/11/2026).
+- 2026-12-03 : `confirm` de `call` accepte le jeton de confirmation, écart à ADR-002 § 1 noté — décidé par JB (source : choix « jeton sans base » du 03/12).

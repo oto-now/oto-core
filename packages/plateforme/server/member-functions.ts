@@ -280,7 +280,7 @@ export const memberRemove = defineFunction({
   class: "sensitive",
   origin: "paquet",
   description:
-    "Removes a member from the organisation, or withdraws a pending person, by email: they leave their teams and lose every access; their private pages stay, visible to nobody. Two steps: call without confirm for the summary, then with confirm: true. Administrators only for a member (the last administrator stays); a pending person also by whoever added them. In French: retirer membre, supprimer accès, départ.",
+    "Removes a member from the organisation, or withdraws a pending person, by email: they leave their teams and lose every access; their private pages stay, visible to nobody. Two steps: call without confirm for the summary, then with confirm set to its confirm_token. Administrators only for a member (the last administrator stays); a pending person also by whoever added them. In French: retirer membre, supprimer accès, départ.",
   schema: memberRemoveArgsSchema,
   examples: [{ member: "lea.roux@example.com" }],
   refusals: ["Not an administrator (a member) or neither an administrator nor who added them (a pending person).", "The last administrator.", "An unknown person."],

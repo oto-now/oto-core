@@ -62,6 +62,7 @@ describe("shareImageData", () => {
     expect(lu).toEqual({
       org: { name: "Démo", theme: "lagune", logo: `data:image/png;base64,${Buffer.from(PNG).toString("base64")}` },
       page: { title: "Tarifs 2026", summary: "Les prix publics de l'année." },
+      defaultTheme: "manuscrit",
     })
   })
 
@@ -87,12 +88,22 @@ describe("shareImageData", () => {
 
   it("should draw « Oto » for an address without an organisation, silently, and log a failing read (AC-4)", async () => {
     vi.mocked(resolveOrg).mockRejectedValueOnce(new PlatformError("unknown_org", "Unknown organisation."))
-    expect(await shareImageData("127.0.0.1")).toEqual({ org: null, page: null })
+    expect(await shareImageData("127.0.0.1")).toEqual({ org: null, page: null, defaultTheme: "manuscrit" })
     expect(erreurs).not.toHaveBeenCalled()
 
     vi.mocked(resolveOrg).mockRejectedValueOnce(new Error("timeout"))
     expect((await shareImageData(HOST)).org).toBeNull()
     expect(loggedText(erreurs)).toContain("[platform] share image: organisation unreadable")
+  })
+
+  it("should give the host's default theme for an image without an organisation (PLATFORM_DEFAULT_THEME)", async () => {
+    vi.stubEnv("PLATFORM_DEFAULT_THEME", "prune")
+    try {
+      vi.mocked(resolveOrg).mockRejectedValueOnce(new PlatformError("unknown_org", "Unknown organisation."))
+      expect(await shareImageData("127.0.0.1")).toEqual({ org: null, page: null, defaultTheme: "prune" })
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 
   it("should replace the logo by the initial on a type the image does not decode, and on a failed download (AC-3)", async () => {

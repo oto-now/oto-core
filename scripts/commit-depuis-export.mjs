@@ -109,8 +109,8 @@ export function lireLeRecu(chemin, toleres, maintenant = Date.now()) {
   if (recu.tests.echecs !== 0) throw new Refus(`${recu.tests.echecs} test(s) en échec dans le reçu`)
   if (typeof recu.base?.empreinte !== 'string' || !/^[0-9a-f]{64}$/.test(recu.base.empreinte)) {
     throw new Refus(
-      "le reçu n'atteste aucune base de test construite depuis les migrations de l'arbre : relancer `pnpm verify` avec " +
-        '`PLATFORM_TEST_DB=local`, ou `PLATFORM_ADMIN_DATABASE_URL` vers un Postgres du poste'
+      "le reçu n'atteste aucune base de test construite depuis les migrations de l'arbre : relancer `pnpm verify` sur " +
+        'le Postgres du poste (le défaut, `pnpm db:local`), sans `PLATFORM_TEST_DB=external`'
     )
   }
   const horsListe = recu.tests.fichiersSautes.filter((fichier) => !toleres.includes(fichier))

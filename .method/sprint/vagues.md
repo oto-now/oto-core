@@ -1,6 +1,6 @@
-# Vagues de stories menées sans JB
+# Vagues de stories menées sans le mainteneur
 
-Quand JB demande d'avancer sans lui, un pilote lance un agent par story 🟢 Ready de
+Quand le mainteneur demande d'avancer sans lui, un pilote lance un agent par story 🟢 Ready de
 [`status.md`](status.md), chacun dans son export de `main` (`CLAUDE.md § Vérifier, commiter, pousser`),
 puis fusionne. Ces règles s'ajoutent à `CLAUDE.md` ; le sémaphore des commandes lourdes et le script de workflow vivent hors du dépôt.
 
@@ -17,20 +17,20 @@ puis fusionne. Ces règles s'ajoutent à `CLAUDE.md` ; le sémaphore des command
 - **Hypothèses, jamais bloquantes.** Face à une ambiguïté, l'agent prend l'option la plus proche des
   documents de `docs/conception/`, sinon la plus simple, et l'écrit sourcée dans la section
   « Hypothèses » de la story ; le pilote la reporte dans le document de conception du sujet. Ce qui
-  changerait l'expérience d'un client ou coûterait cher à défaire devient aussi une question à JB
+  changerait l'expérience d'un client ou coûterait cher à défaire devient aussi une question à le mainteneur
   (une issue, `CLAUDE.md § Issues et stories`), et la story avance sous l'option recommandée.
 - **Une consigne du pilote ne contredit pas un AC en silence** : une consigne qui s'en écarte cite
   l'AC et dit pourquoi ; sans cette citation, l'AC prévaut sur la consigne, et l'agent qui voit le
   conflit suit l'AC et le signale en tête de rapport. Le pilote relit chaque consigne contre les AC
   du lot avant de la donner, l'agent ne connaissant l'intention que par le texte (vérifiable : toute
   hypothèse « contraire à la lettre d'un AC » cite une consigne qui cite cet AC).
-- **Le pilote n'attend pas JB** : avant une question (`AskUserQuestion`), il lance tout le travail qui
+- **Le pilote n'attend pas le mainteneur** : avant une question (`AskUserQuestion`), il lance tout le travail qui
   n'en dépend pas ; celui qui en dépend part sous l'option recommandée, hypothèse notée. Vérifiable
   sur la trace : aucune question n'est suivie d'une attente alors qu'un lot indépendant restait à lancer.
 - **Oto est une source de détails, jamais de conception** : une reprise d'un fichier d'Oto dit ce
   qu'elle reprend et ce qu'elle retire ; la revue refuse celle qui réintroduit une ligne de
   `docs/conception/vue-d-ensemble.md` (« Oto : ce qui ne revient jamais »).
-- **Actions réservées à JB**, listées dans le rapport, jamais exécutées : vrais secrets, création de
+- **Actions réservées à le mainteneur**, listées dans le rapport, jamais exécutées : vrais secrets, création de
   services ou de comptes externes, réglages des projets Supabase et Vercel.
 - **Fichiers partagés, écrits par le pilote seul à la fusion** :
   `.method/sprint/status.md`, `.method/conventions/component-registry.md`, `.method/conventions/_index.md`,
@@ -41,7 +41,7 @@ puis fusionne. Ces règles s'ajoutent à `CLAUDE.md` ; le sémaphore des command
   de l'agent, qui les écrit avant son `pnpm verify` : elles comptent dans l'arbre de code. Seule son
   entrée `docs/changelog.d/AAAA-MM-JJ-<sujet>.md`, hors de l'arbre de code, peut être écrite par le
   pilote après les checks.
-- **Rapport de fin de vague** : stories livrées, hypothèses prises, actions JB en attente.
+- **Rapport de fin de vague** : stories livrées, hypothèses prises, actions du mainteneur en attente.
 
 ## Parallélisme
 
@@ -67,31 +67,26 @@ puis fusionne. Ces règles s'ajoutent à `CLAUDE.md` ; le sémaphore des command
   `verify` lance Vitest avec `VITEST_MAX_WORKERS=4` (`scripts/verify.mjs`).
 - **Aucune commande longue avant le commit** : pendant l'implémentation, la correction et la revue,
   un agent ne lance que `type-check`, `lint` et `check:framework` ; il écrit ses tests sans les
-  exécuter, et la revue les lit. Vitest, `verify`, Playwright et `build` tournent une seule fois, au
+  exécuter, et la revue les lit. Vitest, `verify` et `build` tournent une seule fois, au
   moment du commit, sur toutes les stories fusionnées d'un coup : un `pnpm verify`, puis un commit,
   la machine étant partagée entre les vagues (vérifiable : aucun rapport d'agent ne cite une
-  commande Vitest, Playwright ou `build`).
+  commande Vitest ou `build`).
 
 ## Base de test et migrations
 
-- Chaque export reçoit une copie de `.env.local`. Les tests tournent sur la base locale du poste, une
-  base par export (`testing-strategy.md § Base de test locale`), le `verify` de la fusion aussi ; les fichiers qu'il
-  saute tournent sur le projet Supabase partagé, avec des données jetables (`CLAUDE.md § Vérifier,
-  commiter, pousser`, `testing-strategy.md § Base de test`).
-- **Une seule migration non fusionnée appliquée à la fois au projet partagé** (Ⓜ dans `status.md`),
-  dans l'ordre des horodatages : l'historique des migrations du projet reste égal à celui de `main`,
-  sinon le déploiement des migrations par la CI échoue. L'agent l'applique par
-  `supabase db push --db-url`, jamais `migration repair`. Une migration appliquée n'est jamais
-  modifiée ni renommée : une correction est une nouvelle migration additive.
-- **Toute migration appliquée part sur `main`**, même si la story est bloquée ensuite : additive ne
-  veut pas dire sans effet, et tant qu'elle n'y est pas, la base porte un schéma que `main` ignore.
-  Le pilote fusionne les stories déjà approuvées avant de lancer une story Ⓜ, fusionne la Ⓜ en
-  premier et recale les autres sur `main` ; leurs revues nomment comme connus les échecs hors du
-  diff que cette migration explique. Une spécification Ⓜ ne promet jamais une migration « sans
-  effet sur les tests de main ».
+- Chaque export reçoit une copie de `.env.local`. Ses tests et le `verify` de la fusion tournent sur
+  le Postgres du poste, une base par export ; les suites propres à Supabase tournent en CI
+  (`testing-strategy.md § Base de test locale`).
+- **Une migration non fusionnée ne s'applique qu'à la base de son export** (`pnpm db:local`, puis
+  `pnpm db:local --reset` si elle est réécrite) : aucune base partagée ne la reçoit avant `main`. Une
+  migration fusionnée n'est jamais modifiée ni renommée : une correction est une nouvelle migration
+  additive (`database-patterns.md § Règles`).
+- **Le pilote fusionne la story Ⓜ en premier**, et les autres exports se refont sur la nouvelle tête
+  de `main` ; leurs revues nomment comme connus les échecs hors du diff
+  que cette migration explique. Une spécification Ⓜ ne promet jamais une migration « sans effet sur
+  les tests de main ».
 - **Un seul fichier de migration par version publiée** du paquet : chaque story Ⓜ garde le sien
-  pendant le développement, et le pilote les réunit en `<horodatage>_vX_Y_0.sql` avant le tag, puis
-  répare l'historique du projet de test (fiche D124).
+  pendant le développement, et le pilote les réunit en `<horodatage>_vX_Y_0.sql` avant le tag.
 
 ## Cycle, revue et fusion
 
@@ -104,7 +99,7 @@ puis fusionne. Ces règles s'ajoutent à `CLAUDE.md` ; le sémaphore des command
   MOYENNE de sécurité, de droits ou d'AC, la bloque. Une tâche sans story reçoit en revue les
   hypothèses et les écarts de son rapport : un reste qu'il ne source pas est un critère non livré.
 - **Fusion** : le diff de l'export, pris contre sa base, s'applique au checkout principal (le gate
-  bloque `git merge` et `git rebase`), sans commit ni `verify`. Quand JB veut commiter, toutes les stories fusionnées
+  bloque `git merge` et `git rebase`), sans commit ni `verify`. Quand le mainteneur veut commiter, toutes les stories fusionnées
   passent ensemble : un `pnpm verify` sur `main`, puis un commit qui les nomme toutes ; les
   migrations Ⓜ sont appliquées avant le `verify`, dans l'ordre de leurs horodatages.
 - **Signature changée** : une story qui change une signature exportée ou un type partagé casse les

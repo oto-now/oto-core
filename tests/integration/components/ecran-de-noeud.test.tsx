@@ -48,7 +48,7 @@ function LienDeTest({ children, ...props }: { href: string; className?: string; 
   )
 }
 
-const noeud = (path: string, kind: TreeNode["kind"], title: string, children: TreeNode[] = []): TreeNode => ({ path, kind, title, status: "published", children })
+const noeud = (path: string, kind: TreeNode["kind"], title: string, children: TreeNode[] = []): TreeNode => ({ id: `id:${path}`, path, kind, title, status: "published", level: 3, children })
 
 const ARBRE: TreeNode[] = [
   noeud("guide", "page", "Guide de Démo", [
@@ -110,9 +110,9 @@ describe("EcranDeNoeud, en-tête (AC2 ; AC-a2 ; refonte #217, #218)", () => {
     const document_ = screen.getByRole("region", { name: "Modèle de relance" })
     expect(document_).not.toHaveClass("oto-island")
     expect(document_.closest(".oto-island")).toBeNull()
-    // À droite, dans cet ordre : Commentaires, Historique, Partager, puis « ⋯ » (les liens ne sont pas servis ici).
+    // À droite, dans cet ordre (décision de JB du 03/12/2026) : Historique, Commentaires, Partager, puis « ⋯ » (les liens ne sont pas servis ici).
     const gestes = Array.from(document.querySelectorAll<HTMLElement>(".oto-screen-header-access button")).map((bouton) => bouton.getAttribute("aria-label") ?? bouton.textContent)
-    expect(gestes).toEqual(["Commentaires", "Historique des versions", "Partager", "Plus d'actions"])
+    expect(gestes).toEqual(["Historique des versions", "Commentaires", "Partager", "Plus d'actions"])
   })
 
   it("should make each link of the trail open its siblings, the current one checked, each leading through the host, an invisible segment staying inert", async () => {
@@ -190,8 +190,8 @@ describe("EcranDeNoeud, la ligne sous le titre (E05-S10, AC-a7 ; brief § 5.6)",
 })
 
 describe("EcranDeNoeud, le pied et les liens (refonte #217, #218 ; E11-S05, AC-e1)", () => {
-  const ENFANT = { path: "ventes/modele_relance/exemple", title: "Exemple", summary: "Un cas réel.", kind: "procedure" as const, status: "published" as const }
-  const NOTE = { path: "ventes/modele_relance/note", title: "Note", summary: "Un résumé de page.", kind: "page" as const, status: "published" as const }
+  const ENFANT = { id: "id:exemple", path: "ventes/modele_relance/exemple", title: "Exemple", summary: "Un cas réel.", kind: "procedure" as const, status: "published" as const }
+  const NOTE = { id: "id:note", path: "ventes/modele_relance/note", title: "Note", summary: "Un résumé de page.", kind: "page" as const, status: "published" as const }
   const LIENS = {
     links_out: [
       { path: "ventes/grille", key: "tarifs", title: "Grille", status: "ok" },
@@ -227,13 +227,14 @@ describe("EcranDeNoeud, le pied et les liens (refonte #217, #218 ; E11-S05, AC-e
       ["Note", "/n/ventes/modele_relance/note"],
     ])
     expect(colonne("Sous-pages").getByText("Exemple")).toHaveAttribute("title", "Exemple")
-    // Deux ancres d'un même contenu : une ligne ; un contenu rangé ailleurs mène à sa nouvelle place ; sans cible, un texte.
+    // Deux ancres d'un même contenu : une ligne ; un contenu rangé ailleurs mène à sa nouvelle place, sans mention ;
+    // introuvable, son chemin en texte et « Introuvable » dessous.
     expect(liens(colonne("Cite"))).toEqual([
       ["Grille", "/n/ventes/grille"],
       ["Nouveau", "/n/conseil/nouveau"],
     ])
-    expect(colonne("Cite").getByText("déplacé vers conseil/nouveau")).toBeInTheDocument()
-    expect(colonne("Cite").getByText("sans cible")).toBeInTheDocument()
+    expect(colonne("Cite").queryByText(/déplacé/)).toBeNull()
+    expect(colonne("Cite").getByText("Introuvable")).toBeInTheDocument()
     expect(liens(colonne("Cité dans"))).toEqual([["Guide du conseil", "/n/conseil/guide"]])
 
     // « Liens » de l'en-tête : leur total, et le popover « Cité dans » puis « Cite », chaque ligne avec son espace (D1).
@@ -244,7 +245,7 @@ describe("EcranDeNoeud, le pied et les liens (refonte #217, #218 ; E11-S05, AC-e
     expect(popover.getByRole("link", { name: "Guide du conseil" })).toHaveAttribute("href", "/n/conseil/guide")
   })
 
-  it("should move Liens and Historique into « ⋯ » under 640 px, « Liens » opening its popover and « Historique des versions » the history", async () => {
+  it("should move Historique and Liens into « ⋯ » under 640 px, « Liens » opening its popover and « Historique des versions » the history", async () => {
     // La fenêtre d'un téléphone : toute rupture répond (maquette « Mobile », la rangée tient sur une ligne).
     simulerLesDialogues()
     vi.stubGlobal("matchMedia", (requete: string) => ({ matches: true, media: requete, addEventListener: () => {}, removeEventListener: () => {} }))
@@ -255,7 +256,7 @@ describe("EcranDeNoeud, le pied et les liens (refonte #217, #218 ; E11-S05, AC-e
       await screen.findByRole("button", { name: "Liens, 4 contenus" })
       const menu = () => within(screen.getByRole("menu"))
       fireEvent.click(screen.getByRole("button", { name: "Plus d'actions" }))
-      expect(menu().getAllByRole("menuitem").map((ligne) => ligne.textContent).slice(0, 2)).toEqual(["Liens", "Historique des versions"])
+      expect(menu().getAllByRole("menuitem").map((ligne) => ligne.textContent).slice(0, 2)).toEqual(["Historique des versions", "Liens"])
       fireEvent.click(menu().getByRole("menuitem", { name: "Liens" }))
       expect(await screen.findByRole("dialog", { name: "Liens de la page" })).toBeInTheDocument()
       fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" })
@@ -368,9 +369,10 @@ describe("EcranDeNoeud, le pied et les liens (refonte #217, #218 ; E11-S05, AC-e
     expect(within(screen.getByText("Relire").closest("li") ?? document.body).getByText("(fait)")).toBeInTheDocument()
     expect(within(screen.getByText("Envoyer").closest("li") ?? document.body).getByText("(à faire)")).toBeInTheDocument()
     expect(screen.getByText("Code · sql")).toBeInTheDocument()
-    // Un appel déjà écrit se lit comme un texte (M59) : sa fonction, puis ses arguments.
-    expect(ancre(container, "70000000")?.tagName).toBe("P")
-    expect(ancre(container, "70000000")?.textContent).toBe('Appel de mail.create_draft : { "to": "x" }')
+    // Un appel déjà écrit (M59) : sa fonction, puis ses arguments repliés sous « Détail pour l'assistant » (#270).
+    expect(ancre(container, "70000000")?.querySelector("p")?.textContent).toBe("Appel de mail.create_draft")
+    expect(ancre(container, "70000000")?.querySelector("details:not([open]) > summary")?.textContent).toBe("Détail pour l'assistant")
+    expect(ancre(container, "70000000")?.querySelector("details pre")?.textContent).toBe('{\n  "to": "x"\n}')
     expect(screen.getByText("Diagramme (texte)")).toBeInTheDocument()
     expect(screen.getByRole("img", { name: "Plan" })).toHaveAttribute("src", "https://exemple.test/plan.png")
     // L'hôte de l'image ne reçoit pas l'adresse de la page qui l'affiche.
@@ -684,10 +686,10 @@ describe("EcranDeNoeud, réglages d'un tableau (E11-S01, AC-g1, AC-g6 ; refonte 
 
   beforeEach(() => simulerLesDialogues())
 
-  it("should offer « Importer un fichier… » and « Réglages du tableau… » after « Télécharger en .csv » in « ⋯ » for a table read at the write or manage level, the latter opening « Réglages du tableau »", () => {
+  it("should offer « Importer un fichier… » and « Réglages du tableau… » after « Télécharger » (.csv) in « ⋯ » for a table read at the write or manage level, the latter opening « Réglages du tableau »", () => {
     for (const level of [2, 3] as const) {
       rendre({ noeud: { data: tableau({ level }) }, complement: <p>La grille du tableau</p> })
-      expect(entreesDuMenu()).toEqual(["Télécharger en .csv", "Importer un fichier…", "Réglages du tableau…"])
+      expect(entreesDuMenu()).toEqual(["Télécharger pour tableur (.csv)", "Importer un fichier…", "Réglages du tableau…"])
       fireEvent.click(screen.getByRole("menuitem", { name: "Réglages du tableau…" }))
       expect(screen.getByRole("dialog", { name: "Réglages du tableau" })).toBeInTheDocument()
       cleanup()
@@ -696,10 +698,10 @@ describe("EcranDeNoeud, réglages d'un tableau (E11-S01, AC-g1, AC-g6 ; refonte 
 
   it("should give no settings to a reader, on ?version=published, or to a page, a procedure or a Contexte", () => {
     rendre({ noeud: { data: tableau({ level: 1 }) } })
-    expect(entreesDuMenu()).toEqual(["Télécharger en .csv"])
+    expect(entreesDuMenu()).toEqual(["Télécharger pour tableur (.csv)"])
     cleanup()
     rendre({ noeud: { data: tableau({ level: 2 }) }, versionPubliee: true })
-    expect(entreesDuMenu()).toEqual(["Télécharger en .csv"])
+    expect(entreesDuMenu()).toEqual(["Télécharger pour tableur (.csv)"])
     cleanup()
     for (const kind of ["page", "procedure", "context"] as const) {
       rendre({ noeud: { data: vueDuNoeud({ kind, level: 2, meta: ENTETE }) } })
@@ -735,8 +737,8 @@ describe("EcranDeNoeud, télécharger (E11-S05, AC-c1 to AC-c3 ; refonte #218)",
     vi.restoreAllMocks()
   })
 
-  it("should offer « Télécharger en .md » for a page, a procedure or a Contexte and « Télécharger en .csv » for a table in « ⋯ », none for a node never published (AC-c1)", () => {
-    for (const [kind, libelle] of [["page", "Télécharger en .md"], ["procedure", "Télécharger en .md"], ["context", "Télécharger en .md"], ["table", "Télécharger en .csv"]] as const) {
+  it("should offer « Télécharger » (.md) for a page, a procedure or a Contexte and « Télécharger » (.csv) for a table in « ⋯ », none for a node never published (AC-c1)", () => {
+    for (const [kind, libelle] of [["page", "Télécharger fichier texte (.md)"], ["procedure", "Télécharger fichier texte (.md)"], ["context", "Télécharger fichier texte (.md)"], ["table", "Télécharger pour tableur (.csv)"]] as const) {
       rendre({ noeud: { data: vueDuNoeud({ kind, blocks: [] }) } })
       expect(entreesDuMenu(), kind).toEqual([libelle])
       cleanup()
@@ -761,16 +763,16 @@ describe("EcranDeNoeud, télécharger (E11-S05, AC-c1 to AC-c3 ; refonte #218)",
     rendre({ noeud: { data: vueDuNoeud({ kind: "table", blocks: [] }) } })
 
     entreesDuMenu()
-    fireEvent.click(screen.getByRole("menuitem", { name: "Télécharger en .csv" }))
+    fireEvent.click(screen.getByRole("menuitem", { name: "Télécharger pour tableur (.csv)" }))
     expect(requetes).toHaveBeenCalledWith("/api/platform/tables/export?path=ventes%2Fmodele_relance", expect.objectContaining({ method: "GET" }))
     entreesDuMenu()
-    await waitFor(() => expect(screen.getByRole("menuitem", { name: "Télécharger en .csv" })).toHaveAttribute("aria-disabled", "true"))
+    await waitFor(() => expect(screen.getByRole("menuitem", { name: "Télécharger pour tableur (.csv)" })).toHaveAttribute("aria-disabled", "true"))
     await act(async () => {
       repondre(new Response(JSON.stringify({ data: { filename: "modele_relance.csv", content: "nom\r\n" } }), { status: 200 }))
     })
     await waitFor(() => expect(clic).toHaveBeenCalledTimes(1))
     expect(creer).toHaveBeenCalledWith(expect.objectContaining({ type: "text/csv;charset=utf-8" }))
-    expect(screen.getByRole("menuitem", { name: "Télécharger en .csv" })).not.toHaveAttribute("aria-disabled")
+    expect(screen.getByRole("menuitem", { name: "Télécharger pour tableur (.csv)" })).not.toHaveAttribute("aria-disabled")
     cleanup()
 
     // Un refus : sa phrase sous l'en-tête, aucun fichier.
@@ -779,7 +781,7 @@ describe("EcranDeNoeud, télécharger (E11-S05, AC-c1 to AC-c3 ; refonte #218)",
     )
     rendre()
     entreesDuMenu()
-    fireEvent.click(screen.getByRole("menuitem", { name: "Télécharger en .md" }))
+    fireEvent.click(screen.getByRole("menuitem", { name: "Télécharger fichier texte (.md)" }))
     expect(await screen.findByRole("alert")).toHaveTextContent("Ce tableau a trop de lignes pour un export : filtrez-le, ou demandez à un assistant de le lire par pages.")
     expect(requetes).toHaveBeenLastCalledWith("/api/platform/nodes/export?path=ventes%2Fmodele_relance", expect.objectContaining({ method: "GET" }))
     expect(clic).toHaveBeenCalledTimes(1)

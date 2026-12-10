@@ -276,6 +276,28 @@ async function writeUpdate(sql: Tx, save: DraftSave<DocBlock>, update: DraftUpda
 }
 
 /**
+ * Les clés que le brouillon voulu reprend à un bloc qui les quitte (retiré, ou sa clé change), libérées en une requête
+ * avant les mises à jour et les insertions : `uq_blocks_node_id_state_key` est un index unique, vérifié à chaque
+ * instruction, et l'écriture qui reprend la clé butait sur le bloc qui la porte encore (retour d'une page à une version,
+ * bloc retiré et un autre ajouté à sa clé, deux clés échangées). Chaque bloc libéré est ensuite mis à jour (garde de
+ * révision) ou retiré (`deleteBlocks`, relu) par la même transaction : un bloc changé ou retiré entre-temps y reste un
+ * conflit, sans garde de plus ici. Aucune requête quand aucune clé n'est reprise.
+ */
+async function releaseKeys(sql: Tx, save: DraftSave<DocBlock>, next: readonly DocBlock[]): Promise<void> {
+  const taken = new Set(next.flatMap((block) => (block.key ? [block.key] : [])))
+  const nextKey = new Map(next.flatMap((block) => (block.id ? [[block.id, block.key ?? null] as const] : [])))
+  const leaving = save.current.filter((block) => block.id !== null && block.key !== null && taken.has(block.key) && nextKey.get(block.id) !== block.key)
+  const ids = leaving.flatMap((block) => (block.id ? [block.id] : []))
+  if (ids.length === 0) return
+  await written(
+    sql`
+      update platform.blocks set ${sql({ key: null, updated_by: save.userId })}
+       where node_id = ${save.node.id} and state = 'draft' and id in ${sql(ids)}`,
+    { what: "block", block: leaving[0] },
+  )
+}
+
+/**
  * Des blocs insérés que les lignes rendues ne redonnent pas (nombre ou genre) : un refus qui dit quoi faire, journalisé
  * d'abord ; jamais `internal`, que la porte MCP masque (E11-S18, AC-8).
  */
@@ -335,7 +357,8 @@ async function deleteBlocks(sql: Tx, save: DraftSave<DocBlock>, deletes: DocBloc
 /**
  * Écrit le brouillon (§ Contrat, point 4 ; N18, N19) après `open_draft` (`save.open`, dans la même
  * transaction, quand l'appel n'a lu aucun brouillon) : l'en-tête en attente d'abord
- * (garde du tampon ; dès M02, chaque écriture de bloc avance ce tampon), puis les mises à jour une à une
+ * (garde du tampon ; dès M02, chaque écriture de bloc avance ce tampon), les clés reprises libérées (`releaseKeys`),
+ * puis les mises à jour une à une
  * (garde de révision ; révision + 1 sur un changement de contenu seulement), les insertions en une
  * requête, les suppressions en une requête. Dans une seule transaction (E01-S10, AC-x4) : une écriture
  * arrêtée au milieu n'écrit rien, et son refus se dit après l'annulation. Rend le brouillon écrit (ids
@@ -349,6 +372,7 @@ export async function saveDraft<B extends DocBlock>(db: PlatformDb, save: DraftS
   try {
     return await db.tx(async (sql) => {
       await writeHeader(sql, save.open ? { ...save, stamp: await save.open() } : save)
+      await releaseKeys(sql, save, plan.next)
       for (const update of plan.updates) await writeUpdate(sql, save, update)
       const inserted = await insertBlocks(sql, save, plan.inserts)
       await deleteBlocks(sql, save, plan.deletes)

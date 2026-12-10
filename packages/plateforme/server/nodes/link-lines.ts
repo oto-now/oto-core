@@ -8,7 +8,7 @@
 //
 // Repris de la maquette (`mcp-test/src/proto/services/read.ts` l. 38-44) : l'en-tête en lignes courtes
 // `clé: valeur`. Retiré : l'équipe portée par une colonne du nœud (→ propriétaire hérité, H52).
-import { NODE_PATH_PATTERN } from "../../schemas"
+import { NODE_PATH_PATTERN, type NodeKind, type NodeLinksView } from "../../schemas"
 import { ACCESS_LEVELS, nodeLevels } from "../access"
 import type { PlatformDb } from "../db"
 import { inTransaction } from "../errors"
@@ -17,6 +17,7 @@ import type { Tx } from "../sql"
 import { formatCount } from "./document"
 import { LINKS_SHOWN } from "./limits"
 import { resolveTargets, targetKey, type LinkTarget, type TargetResolution } from "./link-resolution"
+import { kindOf } from "./view"
 
 /** Un lien sortant tel que `read` le sert en champs (`links_out`, AC4). */
 export type LinkView = {
@@ -30,6 +31,9 @@ export type LinkView = {
 
 /** Une source d'un lien entrant (`links_in`) : son chemin et son titre. */
 type IncomingView = { path: string; title: string }
+
+/** Une source d'un lien entrant telle que l'écran la lit (`GET nodes/links`) : avec son identifiant et son genre. */
+type IncomingSource = IncomingView & { id: string; kind: NodeKind }
 
 type Side<T> = { links: T[]; total: number }
 
@@ -90,7 +94,7 @@ async function pendingAt(sql: Tx, orgId: string, paths: readonly string[]): Prom
  * chemins ; ceux vers les anciens chemins ensuite, pour un nœud déplacé seulement : une lecture en série
  * de moins pour les autres (N24).
  */
-async function incomingLinks(db: PlatformDb, identity: Identity, node: { id: string; path: string }): Promise<Side<IncomingView>> {
+async function incomingLinks(db: PlatformDb, identity: Identity, node: { id: string; path: string }): Promise<Side<IncomingSource>> {
   const org = identity.org.id
   const sources = await inTransaction(db, "links: incoming", async (sql) => {
     const [resolved, pendingHere, oldPaths] = await Promise.all([
@@ -107,9 +111,9 @@ async function incomingLinks(db: PlatformDb, identity: Identity, node: { id: str
   const nodes =
     readable.length === 0
       ? []
-      : await inTransaction(db, "links: sources", (sql) => sql<{ id: string; path: string; title: string }[]>`
-          select id, path, title from platform.nodes where org_id = ${org} and id = any(${readable})`)
-  const sorted = nodes.map(({ path, title }) => ({ path, title })).sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+      : await inTransaction(db, "links: sources", (sql) => sql<{ id: string; path: string; title: string; kind: string }[]>`
+          select id, path, title, kind from platform.nodes where org_id = ${org} and id = any(${readable})`)
+  const sorted = nodes.map(({ id, path, title, kind }) => ({ path, title, id, kind: kindOf(kind) })).sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
   return { links: sorted.slice(0, LINKS_SHOWN), total: sorted.length }
 }
 
@@ -134,6 +138,11 @@ function renderLinkLines(outgoing: Side<LinkView>, incoming: Side<IncomingView>)
   return [sideLine("links in", incoming, (link) => `${link.path} — ${link.title}`), sideLine("links out", outgoing, outgoingLabel)]
 }
 
+/** Les deux sens des liens d'un nœud et leurs niveaux, dans une transaction (E05-S10, partie c) : chacune coûte quatre allers-retours. */
+function bothSides(db: PlatformDb, identity: Identity, node: { id: string; path: string }) {
+  return inTransaction(db, "links: header", () => Promise.all([outgoingLinks(db, identity, node), incomingLinks(db, identity, node)]))
+}
+
 /**
  * Lignes et champs des liens d'un nœud pour `read` (AC4) : `links_out`, `links_in` et leurs totaux ;
  * `targets`, les cibles sortantes relues pour le lecteur, que les blocs `reference` du même `read`
@@ -144,12 +153,29 @@ export async function linkHeader(
   identity: Identity,
   node: { id: string; path: string },
 ): Promise<{ lines: string[]; data: Record<string, unknown>; targets: TargetResolution[] }> {
-  // Les deux sens et leurs niveaux dans une transaction (E05-S10, partie c) : chacune coûte quatre allers-retours.
-  const [outgoing, incoming] = await inTransaction(db, "links: header", () => Promise.all([outgoingLinks(db, identity, node), incomingLinks(db, identity, node)]))
+  const [outgoing, incoming] = await bothSides(db, identity, node)
   const out: Side<LinkView> = { links: outgoing.resolved.map(linkView), total: outgoing.total }
+  // Les champs de `read` (surface MCP figée, ADR-002) : chemin et titre d'une source, sans identifiant ni genre.
+  const sources: Side<IncomingView> = { links: incoming.links.map(({ path, title }) => ({ path, title })), total: incoming.total }
   return {
-    lines: renderLinkLines(out, incoming),
-    data: { links_out: out.links, links_in: incoming.links, links_out_total: out.total, links_in_total: incoming.total },
+    lines: renderLinkLines(out, sources),
+    data: { links_out: out.links, links_in: sources.links, links_out_total: out.total, links_in_total: sources.total },
     targets: outgoing.resolved,
+  }
+}
+
+/**
+ * Les liens d'un nœud pour l'écran (`GET nodes/links`, E05-S10 AC-b6) : les champs de `read`, et l'identifiant et le genre
+ * du nœud lié, `null` pour une cible absente ou invisible. Sans eux, un hôte qui ouvre ses pages par identifiant
+ * relirait chaque lien par son chemin.
+ */
+export async function screenLinks(db: PlatformDb, identity: Identity, node: { id: string; path: string }): Promise<NodeLinksView> {
+  const [outgoing, incoming] = await bothSides(db, identity, node)
+  const linked = (target: TargetResolution) => (target.node ? { id: target.node.id, kind: kindOf(target.node.kind) } : { id: null, kind: null })
+  return {
+    links_out: outgoing.resolved.map((target) => ({ ...linkView(target), ...linked(target) })),
+    links_in: incoming.links,
+    links_out_total: outgoing.total,
+    links_in_total: incoming.total,
   }
 }

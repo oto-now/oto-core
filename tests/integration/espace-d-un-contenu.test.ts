@@ -3,7 +3,7 @@
 // la fiche D18 B) : changer le propriétaire d'un nœud exige de le gérer et d'écrire dans l'espace qui le reçoit. Tout le
 // monde : l'écriture sur la racine ; une autre équipe : l'écriture sur son dossier ; son propre Privé : toujours ; le
 // Privé d'une autre personne : jamais ; `inherit` : l'écriture sur le parent. Le service (`transferOwner`, celui
-// d'`admin_node transfer_owner`) refuse avant toute écriture ; la base (`nodes_gesture_guard`, `20261201150000`) juge
+// d'`admin_node transfer_owner`) refuse avant toute écriture ; la base (`nodes_gesture_guard`, `20261202185231`) juge
 // la même règle sous la session de la personne et sous celle du serveur. Deux organisations O : l'une sans règle (Tout
 // le monde en lecture), l'autre où Tout le monde est en « Peut modifier » et où Claire écrit dans le dossier Support.
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
@@ -14,7 +14,7 @@ import { TEAMS, type Person } from "../helpers/reference-org"
 import { seedReferenceOrg, type ReferenceOrgSql } from "../helpers/reference-org-sql"
 import { asCaller, failureOf, seedWithAdmin, spyDb, SQL_SKIP_REASON, sqlConfigured, writesOf, type SeededData } from "../helpers/sql"
 
-const VERSION = "20261201150000"
+const VERSION = "20261202185231"
 const pending = (await pendingMigrations()).includes(VERSION)
 
 const SETUP_TIMEOUT = 180_000
@@ -136,7 +136,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     })
   })
 
-  describe("the database (nodes_gesture_guard, 20261201150000)", () => {
+  describe("the database (nodes_gesture_guard, 20261202185231)", () => {
     /** Le résultat d'une écriture sous la session de `person` : le nombre de lignes, `guard` pour le refus du déclencheur, sinon l'erreur. */
     async function attempt(ref: ReferenceOrgSql, person: Person, query: (sql: Tx) => PromiseLike<readonly unknown[]>, session?: "server"): Promise<number | string> {
       let rows = 0

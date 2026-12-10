@@ -2,7 +2,7 @@
 
 // Porté d'oto-frontend (src/components/coque/rail-application.tsx) : LE RAIL, la seule coque (ADR-008
 // point 7). Ses zones, dans l'ordre : l'organisation (le chemin de l'accueil), Rechercher (⌘K), une section
-// par espace (le Contexte en tête, puis l'arbre), puis le pied (la personne et son menu). Toute ligne
+// par espace (le Contexte en tête, puis l'arbre), puis le pied (« Connecteurs », puis la personne et son menu). Toute ligne
 // navigue par le lien de l'hôte (`ContexteDeLHote`), jamais par une ancre qui rechargerait le document ;
 // la ligne courante se calcule ici, sur l'adresse que l'hôte donne. Changé : les données viennent de la
 // page de l'hôte (`DonneesDuRail`), lues sous le jeton de la session, au lieu de TanStack Query ; un
@@ -12,7 +12,8 @@
 // qu'oto-frontend laissait sans déclencheur ; son bouton est le `.oto-rail-toggle` du design system.
 // E11-S20 : l'arbre servi est l'état de départ, remplacé par les relectures du rail (`useArbreDuRail`). #221 : la ligne
 // « Accueil » part, le bloc de l'organisation y mène ; « Rechercher » suit ce bloc, hors de la zone qui défile ; le pied
-// ne porte plus que la personne et son menu, où sont descendus les écrans de l'organisation et « Connecteurs ».
+// porte « Connecteurs » (revenu le 03/12/2026, décidé par JB), puis la personne et son menu, où sont descendus les écrans
+// de l'organisation.
 import { useCallback, useId, useRef, useState } from "react"
 import { List } from "@phosphor-icons/react/dist/csr/List"
 import { ErreurDeLecture } from "../components/erreur-de-lecture"

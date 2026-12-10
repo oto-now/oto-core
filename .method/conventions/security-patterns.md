@@ -29,6 +29,7 @@ export async function createItem(formData: FormData) {
 - Whitelister les valeurs : `.enum(["admin", "user"])` plutôt que `.string()`
 - Valider les fichiers : type MIME, taille max, extension
 - **Un texte venu d'un client ne passe que par des lectures en temps linéaire.** Une expression régulière dont deux parties peuvent lire les mêmes caractères (`(.*?)[ \t]*$`, `` (`+)[\s\S]*?\1 ``, ` +$` sous `g`), ou dont un `.*` doit finir sur une ancre (U+2028 et U+2029 le font échouer, puis revenir en arrière), prend un temps quadratique ou pire, et fige la boucle d'événements de l'hôte pour tous (mesuré : de 0,4 à 1,2 s pour une ligne de 40 000 caractères, 11 s pour 4 001 caractères de code en ligne). Sur un texte du client (opération de `write`, bloc de l'API, argument d'outil, clé), une expression est ancrée et chaque caractère n'y a qu'une lecture ; sinon, un parcours à la main (`indexOf`, boucle). **Vérifiable :** chaque fonction qui analyse un texte du client a un test qui lui passe des textes hostiles de la plus grande taille qu'un client envoie et prouve un temps linéaire par le rapport des temps du texte entier et de son quart, jamais par une borne en millisecondes, que la charge de la machine fait échouer (`testing-strategy.md § Anti-patterns` ; `tests/unit/nodes-parse-tolerant.test.ts`, `readingRatio`). Un schéma Zod en est une : Zod v4 exécute `.regex()` même quand un `.max()` placé avant a échoué, et la borne ne protège le motif qu'avec `{ abort: true }` ; un email se lit `[^@\s]+@[^@\s]+`, jamais `.+@.+` (mesuré : 1 s à 64 000 caractères, des minutes à 1 000 000, la taille d'un appel, `MAX_ARGS_CHARS`). **Vérifiable :** un schéma dont le motif compte sur sa borne la pose à `abort: true`, et son test de textes hostiles passe la taille d'un appel (`tests/unit/admin-refs.test.ts`).
+- **Un corps ou des arguments JSON venus d'un client sont bornés avant d'être lus** : la taille avant `JSON.parse` (`readJson`, `readRpcBody`), puis la forme avant tout schéma (`jsonShapeRefusal` : profondeur, longueur d'un tableau, nombre de valeurs), parce qu'un parse ou une validation Zod sur un corps démesuré fige l'hôte avant que la moindre règle métier ne le refuse. Aucune porte du paquet ne lit `request.json()` ni ne passe des arguments d'outil à un schéma sans eux. **Vérifiable :** `rg -n "request\.json\(\)" packages/plateforme` ne trouve rien, et `tests/unit/api-handler.test.ts`, `tests/unit/mcp-server.test.ts`, `tests/unit/mcp-handler.test.ts` refusent un corps et des arguments hors borne.
 - **Un `.md` venu d'un autre outil passe par `splitFrontmatter` avant d'en tirer titre, résumé ou blocs** (`schemas/frontmatter.ts`) : un frontmatter YAML de tête (`---`, `clé: valeur`, `---`) n'est jamais du contenu, sinon ses lignes deviennent un paragraphe, puis le résumé de la page. Lecteurs : `readPageMarkdown` (import de l'écran, `upload.link`) et `set_markdown` de `write`. **Vérifiable :** chaque lecteur d'un `.md` a un cas de test avec un frontmatter (`tests/unit/markdown-aller-retour.test.ts`, `tests/unit/nodes-ops.test.ts`).
 
 ## XSS Prevention
@@ -196,7 +197,7 @@ sur son `with check`, pour qu'un membre simple ne les fasse pas avec son seul je
 `tests/integration/role-dans-les-vues.test.ts`). La lecture du contenu d'un nœud suit la même règle : contenu publié
 à la lecture, brouillon à l'écriture, lien public à la gestion ou à l'administrateur ; le titre et le résumé d'un nœud
 (`nodes_select_level`) restent à l'appartenance, en attente d'une décision. Un agrégat de toute l'organisation qu'un
-service rend sans le contenu (statistiques d'usage, D44) passe par une fonction `security definer` qui exige le rôle du
+service rend sans le contenu (statistiques d'usage) passe par une fonction `security definer` qui exige le rôle du
 service, jamais par une policy élargie ; de même une rétention qui supprime ce que l'appelant ne lit pas (la purge de
 la corbeille, `purge_trash` et `erase_team_trash`, `20261021140000`), bornée à l'organisation, à la corbeille et au rôle
 du service, rend ce que le service retire ensuite (les identifiants des fichiers) ; une fois la fonction en place, la
@@ -210,7 +211,7 @@ ou changé (déclencheur des gestes, `20261021120000`) ; celui d'un bloc (`block
 que la règle dépend de l'ancienne valeur, un déclencheur sous `authenticated` et `platform_server` juge le geste sur
 l'avant et l'après (`nodes_gesture_guard` : le niveau lu sur la ligne d'avant, jamais sur celle qu'écrit le geste ;
 exception, le propriétaire changé, dont l'espace qui reçoit le nœud se lit sur la ligne écrite, l'écriture de l'appelant
-y étant exigée comme à la création, `20261201150000`) ; une
+y étant exigée comme à la création, `20261202185231`) ; une
 policy de `nodes` ne relisant pas `nodes` (42P17), le niveau du parent d'une création s'y lit aussi, avant chaque ajout
 (`nodes_guard_creation`, `20261021110000`). Une colonne qu'aucun service n'écrit sous une session ne s'accorde pas : la
 table s'accorde colonne par colonne, à l'ajout comme à la mise à jour, et ce qu'on ne peut pas poser n'a pas à être
@@ -225,10 +226,10 @@ sans niveau, la purge de la corbeille seule, bornée à `deleted_at` et au rôle
 requête et porte le message « à qui demander » ; « aucune ligne rendue » n'est jamais lu
 comme un refus. **Vérifiable :** un test par service, avec une base qui rend des lignes interdites, prouve que le
 service les filtre, et qu'il refuse une écriture interdite sans envoyer la requête ; retirer du
-service ce filtre ou ce refus fait échouer ce test (ADR-012 § 3).
+service ce filtre ou ce refus fait échouer ce test.
 
 **Porte sans session qui écrit.** Il n'y en a qu'une : `POST /api/platform/uploads/<jeton>`
-(ADR-018, E10-S02 lot f). Le ticket prouve **qui** et **où**, jamais le droit : l'appartenance et chaque
+(E10-S02 lot f). Le ticket prouve **qui** et **où**, jamais le droit : l'appartenance et chaque
 droit se relisent à l'envoi, comme sous une session. **Vérifiable :** un test retire le droit entre
 le lien et l'envoi, et l'envoi échoue sans rien écrire. Une autre route sans jeton de l'émetteur qui
 écrit est un défaut de revue.
@@ -284,4 +285,4 @@ const securityHeaders = [
 ]
 ```
 
-Exception : les deux routes HTML d'ADR-017 (`/api/platform/files/<id>/html`, `/api/platform/public/<jeton>/files/<id>/html`) sont exclues de `X-Frame-Options` et de la `Referrer-Policy` globale : l'iframe de la visionneuse les charge, et elles posent leurs propres en-têtes (`server/files/html.ts`).
+Exception : les deux routes HTML des fichiers (`/api/platform/files/<id>/html`, `/api/platform/public/<jeton>/files/<id>/html`) sont exclues de `X-Frame-Options` et de la `Referrer-Policy` globale : l'iframe de la visionneuse les charge, et elles posent leurs propres en-têtes (`server/files/html.ts`).

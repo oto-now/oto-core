@@ -2,11 +2,11 @@
 // L'écriture des blocs jugée une fois par nœud et par instruction (migration `20261021180000` ; suite de
 // `role-dans-les-blocs.test.ts`, dont les cas ne changent pas) : le déclencheur de fin d'instruction
 // `blocks_write_guard` exige l'écriture (2) de chaque nœud des lignes écrites, un appel par nœud. Sous la session
-// d'une personne comme sous celle du serveur, en SQL direct : une page de 1 000 blocs s'écrit en une instruction sous
-// le délai d'une session ; une instruction qui écrit les blocs d'un nœud qu'on écrit et d'un nœud qu'on ne fait que
-// lire est refusée en entière (42501), rien n'est écrit ; une modification ou une suppression sans filtre, que la
-// lecture ne borne pas, est refusée de même dès qu'elle touche un brouillon qu'on n'écrit pas. La donnée est relue par
-// la connexion d'administration.
+// d'une personne comme sous celle du serveur, en SQL direct : les déclencheurs qui appellent la garde sont des
+// déclencheurs d'instruction (le catalogue, sans chronomètre) et une page de 50 blocs s'écrit en une instruction ; une
+// instruction qui écrit les blocs d'un nœud qu'on écrit et d'un nœud qu'on ne fait que lire est refusée en entière
+// (42501), rien n'est écrit ; une modification ou une suppression sans filtre, que la lecture ne borne pas, est refusée
+// de même dès qu'elle touche un brouillon qu'on n'écrit pas. La donnée est relue par la connexion d'administration.
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { asCaller, failureOf, seedWithAdmin, SQL_SKIP_REASON, sqlConfigured, type SeededData, type SeededOrg, type SeededPerson } from "../helpers/sql"
@@ -19,7 +19,7 @@ const suite = !sqlConfigured
   ? `the writes of the blocks judged once per node and per statement (${SQL_SKIP_REASON})`
   : pending
     ? `the writes of the blocks judged once per node and per statement (${pendingReason([VERSION])})`
-    : "the writes of the blocks judged once per node and per statement: 1 000 blocks in one statement, a statement over a node not written refused whole"
+    : "the writes of the blocks judged once per node and per statement: statement-level triggers, many blocks in one statement, a statement over a node not written refused whole"
 
 /** Les deux sessions d'une personne : la sienne, et celle du serveur, aux mêmes claims. */
 const SESSIONS = [undefined, "server"] as const
@@ -87,15 +87,26 @@ describe.skipIf(!sqlConfigured || pending)(suite, () => {
     await seed?.cleanup()
   })
 
-  it.each(SESSIONS)("should write the 1,000 blocks of a page in one statement, as insertBlocks does (session %s)", async (session) => {
+  it("should call blocks_write_guard from statement-level triggers only, one per kind of write", async () => {
+    const triggers = await seed.admin<{ name: string; perStatement: boolean }[]>`
+      select t.tgname as name, (t.tgtype & 1) = 0 as "perStatement"
+        from pg_catalog.pg_trigger t
+       where t.tgrelid = 'platform.blocks'::regclass and t.tgfoid = 'platform.blocks_write_guard()'::regprocedure
+       order by t.tgname`
+    expect(triggers.map((row) => ({ ...row }))).toEqual(
+      ["blocks_write_guard_delete", "blocks_write_guard_insert", "blocks_write_guard_update"].map((name) => ({ name, perStatement: true })),
+    )
+  })
+
+  it.each(SESSIONS)("should write the blocks of a page in one statement, as insertBlocks does (session %s)", async (session) => {
     const page = await node("page", true)
     const insertMany = (sql: Tx) =>
       sql`insert into platform.blocks (node_id, org_id, state, type, text, data, provenance, position, created_by, updated_by)
           select ${page.id}::uuid, ${org.id}::uuid, 'draft', 'paragraph', 'Bloc ' || g || '.', '{}'::jsonb, '{}'::jsonb, g * 1024, ${marc.id}::uuid, ${marc.id}::uuid
-            from generate_series(1, 1000) g
+            from generate_series(1, 50) g
           returning id`
-    expect(await attempt(insertMany, session)).toBe(1000)
-    expect(await blocksOf(page)).toHaveLength(1000)
+    expect(await attempt(insertMany, session)).toBe(50)
+    expect(await blocksOf(page)).toHaveLength(50)
   })
 
   it.each(SESSIONS)("should refuse whole a statement that writes the blocks of a node it writes and of a node it only reads (session %s)", async (session) => {

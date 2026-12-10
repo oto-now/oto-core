@@ -68,7 +68,8 @@ const CELL_REFUSED =
  * l'union, sur leur propre chemin.
  */
 export const tableCellInputSchema = z
-  .union([z.strictObject({ value: cellValueSchema, comment: z.string().optional(), link: z.string().optional() }), z.string(), z.number(), z.boolean(), z.null()], {
+  // Le refus est aussi posé sur l'objet : seule option de l'union à ce type, Zod rend ses problèmes sans le message de l'union.
+  .union([z.strictObject({ value: cellValueSchema, comment: z.string().optional(), link: z.string().optional() }, { error: CELL_REFUSED }), z.string(), z.number(), z.boolean(), z.null()], {
     error: CELL_REFUSED,
   })
   .superRefine((cell, context) => {

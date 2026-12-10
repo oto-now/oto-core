@@ -163,7 +163,9 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "issuer wired to the gates (E01-
 
     expect(resolved.kind).toBe("not_member")
     expect(context.isError).toBe(true)
-    expect(context.text).toContain(`You are signed in as ${email} but you are not a member of ${org.name}`)
+    expect(context.text).toContain(`You are signed in, but not as a member of ${org.name}`)
+    // Le refus part vers l'assistant : il ne recopie pas l'adresse de la personne.
+    expect(context.text).not.toContain(email)
     expect([api.status, (await api.json()).error.code]).toEqual([403, "not_member"])
     expect(await identitiesOf(subject)).toEqual([])
   })

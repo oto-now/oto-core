@@ -313,7 +313,7 @@ describe.skipIf(!sqlConfigured)(
           "R9 (confirm)": [
             [
               "unknown_key",
-              `${at}: « confirm » is an option of acme_call, not an argument of mail.send_draft; say in the step's text to call again with confirm: true after the user's explicit approval`,
+              `${at}: « confirm » is an option of acme_call, not an argument of mail.send_draft; say in the step's text to call again with the confirm_token of the summary after the user's explicit approval`,
             ],
           ],
           "R9 (team)": [

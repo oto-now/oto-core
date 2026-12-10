@@ -79,7 +79,7 @@ function identite(role: "admin" | "member"): Identity {
 
 const connecte = (role: "admin" | "member" = "member") => ({ data: { identity: identite(role), session: SESSION } })
 
-const arbre = (path: string, title: string, children: TreeNode[] = [], kind: TreeNode["kind"] = "page"): TreeNode => ({ path, kind, title, status: "published", children })
+const arbre = (path: string, title: string, children: TreeNode[] = [], kind: TreeNode["kind"] = "page"): TreeNode => ({ id: `id:${path}`, path, kind, title, status: "published", level: 3, children })
 
 const ARBRE: TreeNode[] = [
   arbre("guide", "Guide de Démo", [
@@ -205,7 +205,7 @@ describe("/n/[...chemin] page reads (AC9, AC19, AC22)", () => {
   })
 
   it("should read the links of the node by nodeLinks, with the page, and list them at the foot in « Cité dans » (E11-S05, AC-e1 ; refonte #217)", async () => {
-    vi.mocked(nodeLinks).mockResolvedValue({ links_out: [], links_out_total: 0, links_in: [{ path: "conseil/guide", title: "Guide du conseil" }], links_in_total: 1 })
+    vi.mocked(nodeLinks).mockResolvedValue({ links_out: [], links_out_total: 0, links_in: [{ id: "id:conseil/guide", kind: "page", path: "conseil/guide", title: "Guide du conseil" }], links_in_total: 1 })
     await monter(await page(["ventes", "modele_relance"]))
     expect(nodeLinks).toHaveBeenCalledWith(SESSION.db, identite("member"), { path: "ventes/modele_relance" })
     expect(await screen.findByRole("heading", { name: "Cité dans 1 contenu" })).toBeInTheDocument()
@@ -358,7 +358,7 @@ describe("/n/[...chemin] page, procedure and Contexte (E05-S04)", () => {
     expect(encart.queryByRole("link", { name: "Règles Oto" })).toBeNull()
     expect(screen.queryByRole("region", { name: "Ma fiche" })).toBeNull()
     // Refonte #217 : la jauge du budget en tête de « Ce que reçoit votre assistant », au pied, puis l'ordre de lecture.
-    const jauge = screen.getByText(/^Votre assistant reçoit/)
+    const jauge = screen.getByText(/^Votre assistant lit tout son contexte/)
     expect(jauge.closest("[aria-label='Ce que reçoit votre assistant']")?.closest(".oto-node-foot")).not.toBeNull()
     expect(jauge.compareDocumentPosition(screen.getByRole("list", { name: "Ordre de lecture" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })

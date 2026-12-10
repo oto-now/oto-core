@@ -11,7 +11,21 @@ import type { Identity } from "./identity"
 import { isJsonObject } from "./json"
 
 /** Thème du contrat `.oto` sans `data-oto-theme` (`ui/styles/oto.css`). */
-const DEFAULT_THEME: Theme = "manuscrit"
+const CONTRACT_THEME: Theme = "manuscrit"
+
+/** La variable par laquelle l'hôte choisit le thème de son instance. */
+const DEFAULT_THEME_VARIABLE = "PLATFORM_DEFAULT_THEME"
+
+/**
+ * Le thème d'une organisation qui n'en a pas choisi : celui que l'hôte nomme dans `PLATFORM_DEFAULT_THEME` (un des
+ * thèmes d'`OTO_THEMES`), sinon Manuscrit, le thème du contrat. Le paquet ne choisit aucune marque : la valeur vient
+ * de l'hôte. Une valeur hors de la liste ne compte pas : l'instance reste en Manuscrit, comme sans la variable. L'hôte
+ * la passe aussi à `CoquilleOto` là où aucune organisation n'est connue (liste des organisations, inscription).
+ */
+export function defaultTheme(env: Readonly<Record<string, string | undefined>> = process.env): Theme {
+  const chosen = themeSchema.safeParse(env[DEFAULT_THEME_VARIABLE]?.trim())
+  return chosen.success ? chosen.data : CONTRACT_THEME
+}
 
 /**
  * La marque telle qu'on l'affiche : toujours complète, jamais une adresse de logo non sûre ; la langue de
@@ -31,7 +45,7 @@ const EXPECTED: Record<string, string> = {
 }
 
 /**
- * `orgs.brand` lu champ par champ, sans jamais lever : un thème hors des huit devient Manuscrit,
+ * `orgs.brand` lu champ par champ, sans jamais lever : un thème absent ou hors de la liste devient celui de l'hôte (`defaultTheme`),
  * un logo qui n'est pas une adresse `https:` disparaît, une langue hors de `fr` et `en` est absente.
  * Le nom montré est toujours celui de l'organisation (E05-S13, AC-3, HN-E05S13-2) : `brand.display_name`,
  * encore accepté à l'écriture, n'est plus lu.
@@ -42,7 +56,7 @@ export function readBrand(org: { name: string; brand: unknown }): Brand {
   const logoUrl = brandInputSchema.shape.logo_url.safeParse(brand.logo_url)
   const language = languageSchema.safeParse(brand.language)
   return {
-    theme: theme.success ? theme.data : DEFAULT_THEME,
+    theme: theme.success ? theme.data : defaultTheme(),
     logoUrl: logoUrl.success ? logoUrl.data : null,
     displayName: org.name,
     ...(language.success ? { language: language.data } : {}),

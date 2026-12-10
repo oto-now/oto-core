@@ -155,16 +155,16 @@ describe("(dashboard) layout brand (AC3, AC4)", () => {
     expect(screen.queryByRole("button", { name: "Couleur du thème" })).toBeNull()
   })
 
-  // E05-S11 (AC-6, AC-e22) et #221 : les adresses que le layout donne au menu du compte, « Connecteurs » compris, la
-  // personne en tête avec son email ; le groupe de l'organisation : `admin-pages.test.tsx`. La vue « Contexte » est dans
-  // la palette. Le compte porte le nom de la personne.
-  it("should give the account menu the person's email, then Profil, Connecteurs, Brancher and Corbeille, without a Connecteurs line in the rail", async () => {
+  // E05-S11 (AC-6, AC-e22) et #221 : les adresses que le layout donne au menu du compte, la personne en tête avec son
+  // email ; le groupe de l'organisation : `admin-pages.test.tsx`. La vue « Contexte » est dans la palette. « Connecteurs »
+  // est une ligne du pied du rail (décidé par JB le 03/12/2026), plus une entrée du menu. Le compte porte le nom de la personne.
+  it("should give the account menu the person's email, then Profil, Brancher and Corbeille, with Connecteurs as a rail line", async () => {
     vi.mocked(getPlatformIdentitySafely).mockResolvedValue(sousLaMarque({}))
 
     render(await DashboardLayout({ children: <p>Contenu</p> }))
 
-    expect(screen.queryByRole("link", { name: "Connecteurs" })).toBeNull()
-    expect(menuDuCompte("claire").slice(0, 4)).toEqual(["Profil", "Connecteurs", "Brancher mon Claude, ChatGPT ou Mistral", "Corbeille"])
+    expect(screen.getByRole("link", { name: "Connecteurs" })).toHaveAttribute("href", "/admin/connectors")
+    expect(menuDuCompte("claire").slice(0, 3)).toEqual(["Profil", "Brancher mon Claude, ChatGPT ou Mistral", "Corbeille"])
     expect(screen.getByRole("menu").querySelector(".oto-menu-head")).toHaveTextContent("claire@acme.test")
   })
 })
