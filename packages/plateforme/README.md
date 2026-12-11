@@ -896,7 +896,9 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
   (sans source, `internal`) et pour un connecteur à sièges (sinon `invalid_arguments`) : le plafond est relu chez l'hôte
   (0 quand la source répond sans `host_seats_max` pour ce connecteur), les désignations les plus récentes au-delà sont retirées comme par `removeConnectorSeat`, et la
   fonction rend `{ removed: [{ userId, releasedLinkedIds }], releasedLinkedIds }` à supprimer chez le tiers. Idempotente ;
-  une organisation inconnue, `not_found`.
+  une organisation inconnue, `not_found`. Les deux sens diffèrent sans source de limites : la garde du branchement ne
+  s'applique pas (sans `host_seats_max` lu, pas de sièges, comme les autres limites), alors que `syncHostSeats` refuse
+  en `internal` plutôt que de déduire un plafond de 0 de cette absence.
 - **Compteurs sans session** : `orgUsage(orgId)` rend `{ members, pendingInvitations }` d'une organisation
   hors de toute requête d'une personne (tâche planifiée, webhook de paiement), pour prévenir d'un seuil sans
   refuser ; `null` pour une organisation inconnue.

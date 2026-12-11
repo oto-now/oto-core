@@ -11,7 +11,7 @@
 --    retire ses lignes `members`) : un retrait en cours fait attendre la lecture, qui le voit ensuite ; un retrait qui
 --    suit attend la fin de la transaction qui a lu, puis désactive ce qu'elle a relié. Une désignation ajoutée ne recule
 --    personne au-delà du plafond : elle se compte au plafond sous le verrou des limites. Une organisation hors de portée
---    de l'appelant lève 42501 ; un plafond nul ou négatif, 22023.
+--    de l'appelant lève 42501 ; un plafond absent ou négatif, 22023 (0 est accepté : aucun siège valide).
 -- 2. `link_hosted_account(demande, identifiant, date, libellé, plafond)`, la surcharge à un paramètre de plus (corps de
 --    20261211141649) : `p_seats_max` nul, aucun siège exigé ; sinon, après le contrôle de la demande et avant le verrou
 --    de l'identifiant, la personne sans siège valide est refusée (`seat_required`), rien n'est écrit. Le plafond est
@@ -151,6 +151,8 @@ $$;
 REVOKE ALL ON FUNCTION platform.link_hosted_account(p_request uuid, p_linked_id text, p_created_at timestamp with time zone, p_label text, p_seats_max integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION platform.link_hosted_account(p_request uuid, p_linked_id text, p_created_at timestamp with time zone, p_label text, p_seats_max integer) TO platform_server;
 
+-- La version à quatre paramètres reste pour la fenêtre de montée où la migration passe avant le paquet : à retirer une
+-- semaine après la montée de la 2.10.0 (issue d'échéance).
 CREATE OR REPLACE FUNCTION platform.link_hosted_account(p_request uuid, p_linked_id text, p_created_at timestamp with time zone, p_label text) RETURNS TABLE(account_id uuid, refusal text)
     LANGUAGE sql SECURITY DEFINER
     SET search_path TO ''
