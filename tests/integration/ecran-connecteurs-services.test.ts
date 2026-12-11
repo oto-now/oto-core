@@ -190,6 +190,10 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
       const beyond = await refusal(personal("paul"))
       expect(said(beyond)).toEqual({ code: "forbidden", details: { reason: "limit", limit: "accounts_per_owner_max", max: 1 } })
       expect(beyond.message).toBe(`Acme Test is limited to 1 ${LIVE} account for one person, disabled ones aside. Ask the administrators of Acme Test (Ada Martin) about it.`)
+      // 0 et plusieurs au pluriel, 1 au singulier.
+      registerOrgLimits({ read: ({ id }) => (id === o.org.id ? { accounts_per_owner_max: 0 } : null) })
+      expect((await refusal(personal("paul"))).message).toBe(`Acme Test is limited to 0 ${LIVE} accounts for one person, disabled ones aside. Ask the administrators of Acme Test (Ada Martin) about it.`)
+      registerOrgLimits({ read: ({ id }) => (id === o.org.id ? { accounts_per_owner_max: 1 } : null) })
       // Le plafond est par propriétaire : Léa crée le sien.
       await personal("lea")
       // Un compte désactivé ne compte pas ; sa réactivation revérifie le plafond.

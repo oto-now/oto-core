@@ -113,6 +113,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     await fx?.cleanup()
     const admin = testAdminSql()
     try {
+      // Les identifiants que la suppression des organisations de test a mis en attente de suppression chez le tiers.
+      await admin`delete from platform.hosted_releases where connector in (${CONNECTOR}, ${HOSTED}, ${PAID})`
       await admin`delete from platform.connectors where name in (${CONNECTOR}, ${HOSTED}, ${PAID})`
     } finally {
       await admin.end({ timeout: 5 })

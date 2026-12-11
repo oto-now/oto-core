@@ -72,7 +72,7 @@ export function parseId(value: unknown, what: string): string {
   return parsed.data
 }
 
-function unknownMember(identity: Identity, userId: string): PlatformError {
+export function unknownMember(identity: Identity, userId: string): PlatformError {
   return new PlatformError("not_found", `No member ${userId} in ${identity.org.name}.`)
 }
 

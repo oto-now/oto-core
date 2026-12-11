@@ -3,6 +3,7 @@
 // `server/limits.ts`) ; une clé absente ne limite rien. Aucune clé n'est un nom d'offre. Sans lui, service, écran et
 // hôte tiendraient chacun leur liste de limites.
 import * as z from "zod/v4"
+import { CONNECTOR_NAME_PATTERN } from "./connectors"
 
 /** Les propriétaires d'un compte de connecteur (`accounts.owner_kind`). */
 export const ACCOUNT_OWNER_KINDS = ["org", "team", "user"] as const
@@ -25,6 +26,11 @@ export const orgLimitsSchema = z
       .max(ACCOUNT_OWNER_KINDS.length)
       .describe("Who may own a connector account; checked when creating or enabling an account (ADR-022 § 8)."),
     accounts_per_owner_max: count("Accounts of one connector per owner at most, disabled ones aside; checked when creating or enabling an account (ADR-022 § 8)."),
+    host_seats_max: z
+      .record(z.string().regex(CONNECTOR_NAME_PATTERN), count("Seats of this connector at most."))
+      .describe(
+        "Designated seats per connector paid by the host's key with linked accounts (accountIdentity and a host field), by connector name; checked when an administrator designates a person. A connector absent has no seats.",
+      ),
   })
   .partial()
 
