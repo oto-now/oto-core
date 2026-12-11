@@ -15,6 +15,7 @@ import type { ConnectorView } from "../../packages/plateforme/server/connectors/
 import { executeDescribed } from "../../packages/plateforme/server/connectors/engine"
 import type { Fetch } from "../../packages/plateforme/server/connectors/http"
 import { authorizationAddress, exchangeCode } from "../../packages/plateforme/server/connectors/oauth-user"
+import { connectorConsentRedirectUri } from "../../packages/plateforme/server/connectors/consent"
 import { CatalogRegistrationError } from "../../packages/plateforme/server/catalog/erp"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import { consentConnector, leveledConsentConnector, memoryConsent, memoryTokens, TEST_APPLICATION } from "../factories/described-connector"
@@ -133,6 +134,69 @@ describe("oauth2_user declaration", () => {
   it("should refuse an OAuth application for an unknown connector, or an empty one", () => {
     expect(registrationProblem(consentConnector(), { other: TEST_APPLICATION })).toBe("OAuth application for other: no oauth2_user connector of this name is declared.")
     expect(registrationProblem(consentConnector(), { crm: { clientId: "id", clientSecret: "" } })).toBe("OAuth application for crm needs a non-empty clientId and clientSecret.")
+  })
+
+  it("should keep the return address of each organisation without a common return origin, and give every organisation the common one with it", () => {
+    register()
+    expect(connectorConsentRedirectUri("https://a.example.com")).toBe("https://a.example.com/api/platform/connector-consent/callback")
+    registerConnectors([consentConnector()], { oauthApplications: { crm: TEST_APPLICATION }, consentReturnOrigin: "https://app.example.com" })
+    expect(["https://a.example.com", "https://b.example.com"].map(connectorConsentRedirectUri)).toEqual([
+      "https://app.example.com/api/platform/connector-consent/return",
+      "https://app.example.com/api/platform/connector-consent/return",
+    ])
+    // Une nouvelle déclaration sans elle revient au retour de chaque organisation.
+    register()
+    expect(connectorConsentRedirectUri("https://b.example.com")).toBe("https://b.example.com/api/platform/connector-consent/callback")
+  })
+
+  it("should accept an https origin, and http on the local machine only, as a common return origin, refusing anything else and keeping the previous declaration", () => {
+    const refused = "consentReturnOrigin must be an origin, such as https://app.example.com: a scheme https (http on the local machine only), a host, an optional port, nothing else."
+    // `42` : une valeur d'un autre type, qu'un hôte en JavaScript ou une configuration lue passerait ; le paramètre est
+    // typé `string`, la déclaration la refuse quand même.
+    const origins: unknown[] = [
+      "https://app.example.com",
+      "https://app.example.com:8443",
+      "http://localhost:3000",
+      "http://app.localhost:3000",
+      "http://127.0.0.1:3000",
+      "http://app.example.com",
+      "https://app.example.com/",
+      "https://app.example.com/api",
+      "https://app.example.com?x=1",
+      "https://user@app.example.com",
+      "ftp://app.example.com",
+      "app.example.com",
+      "",
+      42,
+    ]
+    const verdicts = origins.map((origin) => {
+      register()
+      try {
+        registerConnectors([consentConnector()], { oauthApplications: { crm: TEST_APPLICATION }, consentReturnOrigin: origin as string })
+      } catch (error) {
+        if (!(error instanceof CatalogRegistrationError)) throw error
+        // Refusée : la déclaration précédente, sans origine commune, reste en place.
+        return [origin, error.message === refused ? "refused" : error.message, connectorConsentRedirectUri("https://a.example.com")]
+      }
+      return [origin, "accepted", connectorConsentRedirectUri("https://a.example.com")]
+    })
+    const own = "https://a.example.com/api/platform/connector-consent/callback"
+    expect(verdicts).toEqual([
+      ["https://app.example.com", "accepted", "https://app.example.com/api/platform/connector-consent/return"],
+      ["https://app.example.com:8443", "accepted", "https://app.example.com:8443/api/platform/connector-consent/return"],
+      ["http://localhost:3000", "accepted", "http://localhost:3000/api/platform/connector-consent/return"],
+      ["http://app.localhost:3000", "accepted", "http://app.localhost:3000/api/platform/connector-consent/return"],
+      ["http://127.0.0.1:3000", "accepted", "http://127.0.0.1:3000/api/platform/connector-consent/return"],
+      ["http://app.example.com", "refused", own],
+      ["https://app.example.com/", "refused", own],
+      ["https://app.example.com/api", "refused", own],
+      ["https://app.example.com?x=1", "refused", own],
+      ["https://user@app.example.com", "refused", own],
+      ["ftp://app.example.com", "refused", own],
+      ["app.example.com", "refused", own],
+      ["", "refused", own],
+      [42, "refused", own],
+    ])
   })
 
   it("should build the authorization address: code, client, return address, scopes joined by spaces, state, PKCE, constants", () => {

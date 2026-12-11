@@ -1,5 +1,6 @@
 // La source des connecteurs décrits que l'hôte déclare (`registerConnectors`, `connectors/declaration.ts`) : leurs
-// définitions et les fonctions qu'en tire le moteur, lues par le registre à chaque appel (`catalogFunctions`). Module à
+// définitions et les fonctions qu'en tire le moteur, lues par le registre à chaque appel (`catalogFunctions`), et
+// l'origine de retour commune de leurs consentements, lue par le consentement (`connectors/consent.ts`). Module à
 // part, sans import à l'exécution, comme `erp-source.ts` : logée dans `declaration.ts`, qui lit le registre pour
 // valider, elle ferait s'importer registre et déclaration.
 import type { PreparedAuth } from "../connectors/auth"
@@ -52,6 +53,7 @@ export type ConnectorScope = {
 }
 
 let declared: readonly DeclaredConnector[] = []
+let returnOrigin: string | null = null
 
 /** Les connecteurs déclarés, dans l'ordre de la déclaration. */
 export function declaredConnectors(): readonly DeclaredConnector[] {
@@ -68,7 +70,20 @@ export function declaredAccess(connector: DeclaredConnector, access: string | nu
   return connector.accesses.find((candidate) => candidate.name === access) ?? null
 }
 
-/** Remplace toute la source ; seul appelant : `registerConnectors`, la liste entière validée. */
-export function replaceDeclaredConnectors(connectors: readonly DeclaredConnector[]): void {
+/**
+ * Remplace toute la source ; seul appelant : `registerConnectors`, la liste entière et l'origine de retour commune
+ * validées (`null` : aucune).
+ */
+export function replaceDeclaredConnectors(connectors: readonly DeclaredConnector[], consentReturn: string | null): void {
   declared = [...connectors]
+  returnOrigin = consentReturn
+}
+
+/**
+ * L'origine de retour commune des consentements que l'hôte déclare (`consentReturnOrigin`, `https://app.example.com`) :
+ * le tiers y renvoie le navigateur, qui repart vers l'adresse de l'organisation retenue par la demande. `null` : aucune,
+ * le tiers renvoie à l'adresse de chaque organisation.
+ */
+export function consentReturnOrigin(): string | null {
+  return returnOrigin
 }
