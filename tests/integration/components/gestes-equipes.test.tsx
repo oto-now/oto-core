@@ -201,10 +201,15 @@ describe("member gestures (AC6 to AC9)", () => {
     expect(envoi(1)).toEqual({ url: `/api/platform/invitations/${INVITATION}/teams/${SUPPORT}`, methode: "POST", corps: {} })
   })
 
-  it("should ask before removing someone, and say what falls with them", () => {
+  it("should ask before removing someone under a short title, and say plainly what they lose, what stays and how to come back", () => {
     rendre()
     choisir("Gérer Claire Morel", "menuitem", "Retirer de Démo")
-    expect(dialogue("Retirer Claire Morel de Démo ?").getByText("Ses équipes et ses partages nominatifs tombent ; ses pages personnelles restent, invisibles de tous.")).toBeInTheDocument()
+    const question = dialogue("Retirer Claire Morel ?")
+    expect([...question.getAllByRole("paragraph")].map((phrase) => phrase.textContent)).toEqual([
+      "Claire Morel n'aura plus accès à Démo, ni à ses équipes ni aux contenus qu'on lui partageait. Ses pages personnelles sont conservées, mais plus personne ne les voit.",
+      "Pour revenir, il faudra l'inviter à nouveau.",
+    ])
+    expect(question.getByRole("button", { name: "Retirer de Démo" })).toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
@@ -214,7 +219,10 @@ describe("member gestures (AC6 to AC9)", () => {
 
     choisir("Gérer Ada Martin", "menuitem", "Retirer de Démo")
     const question = dialogue("Vous retirer de Démo ?")
-    expect(question.getByText("Vous perdrez l'accès à Démo.")).toBeInTheDocument()
+    expect([...question.getAllByRole("paragraph")].map((phrase) => phrase.textContent)).toEqual([
+      "Vous n'aurez plus accès à Démo, ni à vos équipes ni aux contenus qu'on vous partageait. Vos pages personnelles sont conservées, mais plus personne ne les voit.",
+      "Pour revenir, il faudra qu'un administrateur vous invite à nouveau.",
+    ])
     fireEvent.click(question.getByRole("button", { name: "Retirer de Démo" }))
 
     await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(1))
@@ -238,7 +246,9 @@ describe("member gestures (AC6 to AC9)", () => {
     rendre()
 
     choisir("Gérer new@demo.test", "menuitem", "Annuler l'invitation")
-    fireEvent.click(dialogue("Annuler l'invitation de new@demo.test ?").getByRole("button", { name: "Annuler l'invitation" }))
+    const question = dialogue("Annuler l'invitation de new@demo.test ?")
+    expect(question.getByText("Cette invitation ne permettra plus de rejoindre Démo. Pour que cette personne vienne, il faudra l'inviter à nouveau.")).toBeInTheDocument()
+    fireEvent.click(question.getByRole("button", { name: "Annuler l'invitation" }))
 
     const echec = within(await screen.findByRole("dialog", { name: "Annuler l'invitation de new@demo.test" }))
     expect(echec.getByRole("alert")).toHaveTextContent("Cette invitation n'est plus en attente : elle a été acceptée ou annulée.")
@@ -397,6 +407,7 @@ describe("team gestures (AC11 to AC14)", () => {
     fireEvent.click(personnes.getByRole("button", { name: "Retirer Claire Morel de cette équipe" }))
     // M36 (fiche D94 B) : rien ne part avant la confirmation.
     const question = dialogue("Retirer Claire Morel de l'équipe Ventes ?")
+    expect(question.getByText("Claire Morel perd les accès que lui donnait l'équipe Ventes. « Ajouter » l'y remet à tout moment.")).toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledTimes(1)
     fireEvent.click(question.getByRole("button", { name: "Retirer de l'équipe" }))
     await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(2))
@@ -431,7 +442,7 @@ describe("team gestures (AC11 to AC14)", () => {
     const part = within(await suppression.findByRole("region", { name: "Ce qui part" }))
     expect(part.getAllByRole("listitem").map((ligne) => ligne.textContent)).toEqual([
       "1 personne quitte l'équipe.",
-      "2 règles d'accès qui la nomment tombent.",
+      "2 règles d'accès qui la nomment sont supprimées.",
       "Son Contexte est supprimé.",
       "3 pages de la corbeille sont effacées définitivement.",
     ])
@@ -471,7 +482,7 @@ describe("focus after a gesture that takes its trigger away (AC20, accessibility
     const vue = rendre()
 
     choisir("Gérer Claire Morel", "menuitem", "Retirer de Démo")
-    fireEvent.click(dialogue("Retirer Claire Morel de Démo ?").getByRole("button", { name: "Retirer de Démo" }))
+    fireEvent.click(dialogue("Retirer Claire Morel ?").getByRole("button", { name: "Retirer de Démo" }))
     await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(1))
     vue.rerender(ecran(sansClaire))
 

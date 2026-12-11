@@ -80,9 +80,10 @@
 /* La barre d'onglets en-tête de l'îlot (`[data-island-head]`), une variante d'`oto-tabs` : quand l'îlot n'a pas de titre, la barre nomme le contenu et prend la bande d'un en-tête, pleine largeur, onglets à parts égales, l'actif à la couleur de l'îlot ; `oto-card-tabs` dessine le même objet sans clavier, un écran qui a besoin des deux prend celle-ci. */
 
 /* ── elle garde l'`overflow-x: auto` de la barre de base : un `hidden` rognait en étroit sans rien laisser atteindre (le dernier onglet invisible et injoignable) ; au repos rien ne change, la barre de défilement reste masquée ; le focus clavier ne fait pas encore défiler un onglet dans la vue, défaut commun à toutes les barres, qui relève de l'enveloppe. */
+/* Le fond des onglets fermés est un voile de la teinte, celui de l'en-tête d'une modale (5 %) : à 14 %, une teinte saturée (le bleu) faisait peser l'onglet fermé plus que l'ouvert, que seuls son fond d'îlot et son filet distinguent. */
 .oto-tabs[data-island-head] {
   gap: 0;
-  background: color-mix(in oklab, var(--primary) 14%, var(--island));
+  background: color-mix(in oklab, var(--primary) 5%, var(--island));
 }
 
 .oto-tabs[data-island-head] .oto-tab {
@@ -354,9 +355,10 @@
 
 /* CardTabs, la barre d'onglets qui est l'en-tête de la carte : les onglets se partagent la largeur, la barre porte la bande d'un en-tête et l'actif remonte à `--island`, un contraste de surface ; un filet vertical sépare deux onglets de même teinte. */
 
+/* Le même voile que la barre en tête d'îlot (`.oto-tabs[data-island-head]`), 5 % : les deux dessinent le même objet. */
 .oto-card-tabs {
   display: flex;
-  background: color-mix(in oklab, var(--primary) 14%, var(--island));
+  background: color-mix(in oklab, var(--primary) 5%, var(--island));
   border-block-end: 1px solid var(--hair);
 }
 

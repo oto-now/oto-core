@@ -6,8 +6,9 @@
 // d'oto-frontend (`remove-member-dialog.tsx`, `revoke-invitation-dialogs.tsx`) : la question nomme la
 // personne, le geste destructeur n'est jamais le bouton par défaut ni celui qui a le focus ; « Garder
 // l'invitation » face à « Annuler l'invitation », « Annuler » face à « Retirer » ; l'échec en
-// `role="alert"`. Changé : ce qui tombe au retrait est ce qui tombe dans la plateforme (équipes, partages
-// nominatifs ; les pages personnelles restent), la question d'un administrateur qui se retire lui-même ;
+// `role="alert"`. Changé : le retrait dit ce que la personne perd dans la plateforme (l'organisation, ses équipes,
+// ce qu'on lui partageait ; ses pages personnelles restent, invisibles), en mots de tous les jours, et la question
+// d'un administrateur qui se retire lui-même ;
 // la phrase d'un refus vient de `messageDErreur`. Retiré : l'effet hors d'Oto (fournisseurs, courriel),
 // « Quitter l'entreprise… ».
 import { ConfirmDialog } from "../ds/react/confirm-dialog"
@@ -28,16 +29,23 @@ export function DialogueDeRetrait({ nom, soi, nomOrganisation, open, onRenoncer,
     <ConfirmDialog
       open={open}
       onCancel={onRenoncer}
-      title={soi ? `Vous retirer de ${nomOrganisation} ?` : `Retirer ${nom} de ${nomOrganisation} ?`}
+      title={soi ? `Vous retirer de ${nomOrganisation} ?` : `Retirer ${nom} ?`}
       confirmLabel={`Retirer de ${nomOrganisation}`}
       onConfirm={onConfirmer}
     >
-      {soi ? (
-        <p>{`Vous perdrez l'accès à ${nomOrganisation}.`}</p>
-      ) : (
-        <p>Ses équipes et ses partages nominatifs tombent ; ses pages personnelles restent, invisibles de tous.</p>
-      )}
-      <p>Il n&apos;y a pas de retour en arrière : pour revenir, il faudra une nouvelle invitation.</p>
+      <div className="flex flex-col gap-2">
+        {soi ? (
+          <>
+            <p>{`Vous n'aurez plus accès à ${nomOrganisation}, ni à vos équipes ni aux contenus qu'on vous partageait. Vos pages personnelles sont conservées, mais plus personne ne les voit.`}</p>
+            <p>Pour revenir, il faudra qu&apos;un administrateur vous invite à nouveau.</p>
+          </>
+        ) : (
+          <>
+            <p>{`${nom} n'aura plus accès à ${nomOrganisation}, ni à ses équipes ni aux contenus qu'on lui partageait. Ses pages personnelles sont conservées, mais plus personne ne les voit.`}</p>
+            <p>Pour revenir, il faudra l&apos;inviter à nouveau.</p>
+          </>
+        )}
+      </div>
     </ConfirmDialog>
   )
 }
@@ -54,8 +62,7 @@ export function DialogueDAnnulation({ email, nomOrganisation, open, onRenoncer, 
       confirmLabel="Annuler l'invitation"
       onConfirm={onConfirmer}
     >
-      <p>{`L'invitation quitte la file d'attente, et ne permettra plus de rejoindre ${nomOrganisation}.`}</p>
-      <p>Il n&apos;y a pas de retour en arrière : pour que cette personne vienne, il faudra l&apos;inviter à nouveau.</p>
+      <p>{`Cette invitation ne permettra plus de rejoindre ${nomOrganisation}. Pour que cette personne vienne, il faudra l'inviter à nouveau.`}</p>
     </ConfirmDialog>
   )
 }

@@ -9,7 +9,10 @@
 // (partie d1), les champs, l'aide et le bouton du design system (`Field`, `Input`, `Select`, `Button`),
 // et le dialogue de l'en-tête qui l'ouvre (`BoutonDInvitation`). Retiré : TanStack Query, lien copiable
 // (`emailed: false`), `useZodForm` local, lucide. Ajouté : rôle et équipes (H72) ; les équipes en cases du design
-// system (`CheckboxGroup`), jamais le menu à cases, qui tombe sous la couche du dialogue modal.
+// system (`CheckboxGroup`), jamais le menu à cases, qui tombe sous la couche du dialogue modal ; sans équipe
+// proposée, ni le groupe ni son aide (un cadre vide) ; un responsable qui ne dirige plus d'équipe lit pourquoi il
+// ne peut pas inviter, plutôt qu'un formulaire que le service refuserait. L'adresse se valide à l'envoi, puis à
+// la frappe, ou à la sortie du champ s'il est rempli : jamais un champ vide quitté juste après l'ouverture.
 import { useId, useState } from "react"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { FormProvider, useController, useForm, useFormContext } from "react-hook-form"
@@ -41,6 +44,7 @@ const ROLES: readonly { id: InvitationRole; nom: string }[] = [
 const EMAIL_INVALIDE = "Saisissez une adresse email valide."
 const AIDE_DES_EQUIPES = "Elle rejoint les équipes cochées à sa première connexion."
 const EQUIPE_EXIGEE = "Cochez au moins une de vos équipes."
+const SANS_EQUIPE_DIRIGEE = "Vous ne dirigez aucune équipe : demandez à un administrateur d'inviter cette personne."
 
 /** Un refus qui se corrige en changeant l'adresse se rend sous elle ; le reste est global. */
 function surLeChampEmail(erreur: ErreurPlateforme): boolean {
@@ -92,14 +96,21 @@ function cochesDeDepart(equipes: readonly Choix[], obligatoire: boolean): string
   return obligatoire && equipes.length === 1 ? equipes.map((equipe) => equipe.id) : []
 }
 
-export function InviterQuelquUn({ equipes, rolesPermis, equipeObligatoire }: InviterQuelquUnProps) {
+export function InviterQuelquUn(props: InviterQuelquUnProps) {
+  // Le service refuse l'invitation d'un responsable sans équipe (`team_required`) : un formulaire n'aurait rien à envoyer.
+  if (props.equipeObligatoire && props.equipes.length === 0) return <p className="text-sm text-mute">{SANS_EQUIPE_DIRIGEE}</p>
+  return <FormulaireDInvitation {...props} />
+}
+
+function FormulaireDInvitation({ equipes, rolesPermis, equipeObligatoire }: InviterQuelquUnProps) {
   const id = useId()
   // L'invitation envoyée apparaît dans le tableau des personnes après relecture (E05-S03, AC5).
   const rafraichir = useRafraichir()
   const [annonce, setAnnonce] = useState("")
   const form = useForm<InviteInput, unknown, Invite>({
     resolver: zodResolver(inviteSchema),
-    mode: "onBlur",
+    // À l'envoi, puis à la frappe : en `onBlur`, quitter le champ vide après l'ouverture affichait l'erreur.
+    mode: "onSubmit",
     defaultValues: { email: "", role: "member", teamIds: cochesDeDepart(equipes, equipeObligatoire) },
   })
   const { errors, isSubmitting } = form.formState
@@ -135,11 +146,20 @@ export function InviterQuelquUn({ equipes, rolesPermis, equipeObligatoire }: Inv
         </div>
 
         <Field id={`${id}-email`} label="Adresse email" error={erreurEmail}>
-          <Input type="email" autoComplete="email" {...form.register("email")} />
+          <Input
+            type="email"
+            autoComplete="email"
+            {...form.register("email", {
+              // Un champ rempli se vérifie à sa sortie ; un champ vide attend l'envoi.
+              onBlur: (evenement: { target: { value: string } }) => {
+                if (evenement.target.value.trim() !== "") void form.trigger("email")
+              },
+            })}
+          />
         </Field>
 
         {rolesPermis.length > 1 && <ChampDuRole choix={ROLES.filter((role) => rolesPermis.includes(role.id))} />}
-        <ChampDesEquipes equipes={equipes} />
+        {equipes.length > 0 && <ChampDesEquipes equipes={equipes} />}
 
         {errors.root?.message && <p role="alert">{errors.root.message}</p>}
 
