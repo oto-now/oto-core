@@ -1,2 +1,0 @@
-### Hosts
-- CLI: the grouped email of comments (`oto-platform comments notify`) names the page and the organisation in its subject, and for a single comment its author and whether it mentions the person. Each thread has its own button, to `/n/<path>?fil=<thread id>`; the page opens the comments panel on that thread at any width, read or not, and the lines of the home « Commentaires » island link there too. The page route must keep the query string through sign-in, as the reference middleware does. Same recipients, same rhythm: nothing to change in the host's scheduler.
