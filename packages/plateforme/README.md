@@ -870,7 +870,9 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
   `accounts_per_owner_max` (contrôlés à la création et à la réactivation d'un compte de connecteur), `host_seats_max`
   (par nom de connecteur à compte rattaché payé par la clé de l'hôte, les personnes qu'un administrateur peut y
   désigner : `assignConnectorSeat`, `admin/connector-seats/<connecteur>` ; `removeConnectorSeat` désactive ses
-  comptes du connecteur et rend les identifiants à supprimer chez le tiers, `releasedLinkedIds` ; une clé qui nomme un
+  comptes du connecteur et rend les identifiants à supprimer chez le tiers, `releasedLinkedIds` ; seule une personne
+  désignée, parmi les `max` premières, branche, relie au retour ou réactive un compte de ce connecteur, sinon
+  `forbidden`, `details: { reason: "seat_required", administrators }` ; une clé qui nomme un
   autre connecteur refuse comme une valeur hors schéma : un hôte qui pose `host_seats_max` appelle donc
   `registerConnectors` avant, au même chargement, sinon chaque geste bridé de l'organisation refuse en `internal`).
   Les identifiants chez le tiers libérés (retrait d'un siège, d'un membre, d'un compte relié ; supprimer une

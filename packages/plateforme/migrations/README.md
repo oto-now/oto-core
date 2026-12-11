@@ -626,6 +626,14 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   récentes au-delà du plafond, sous le verrou des limites, avec une ligne au journal de l'organisation sans personne.
   Additif, aucune ligne réécrite ; le paquet sans elle échoue sur `syncHostSeats` seul. Rien à relancer avant. Rollback
   dans le fichier.
+- `20261211221353_platform_garde_des_sieges.sql` (garde des sièges au branchement, connecteurs et comptes § Compte de
+  l'hôte et compte rattaché) : `holds_host_seat(organisation, personne, connecteur, plafond)`, `security definer`
+  accordée au rôle du serveur seul : sous la ligne de membre de la personne partagée jusqu'à la fin de la transaction,
+  vrai si sa désignation est parmi les `plafond` premières (date de désignation puis personne) ; la surcharge
+  `link_hosted_account(…, p_seats_max integer)` (corps de 20261211141649, plus le refus `seat_required` quand le
+  plafond est donné et le siège manque), accordée au rôle du serveur seul ; `link_hosted_account` à quatre paramètres
+  re-versionnée à signature identique, qui appelle la surcharge sans plafond. Additif, aucune ligne réécrite ; le paquet
+  sans elle échoue au retour de tout branchement hébergé. Rien à relancer avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 
