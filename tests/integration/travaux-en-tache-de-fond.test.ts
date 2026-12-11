@@ -40,7 +40,10 @@ const CONNECTOR = `t${hex(4)}`
 const ORIGIN = "https://acme.test"
 const JOB_ID = /^[0-9a-f-]{36}$/
 
-/** Trois fonctions longues : une transcription (un fichier envoyé, un fichier JSON rendu, un coût réglé), une préparation, une purge sensible. */
+/**
+ * Quatre fonctions longues : une transcription (un fichier envoyé, un fichier JSON rendu, un coût réglé), une préparation,
+ * une purge sensible, un message construit à pièces jointes (une liste de fichiers).
+ */
 function backgroundConnector(): ConnectorDefinition {
   const base = describedConnector(CONNECTOR)
   const fn = (short: string, rest: Omit<ConnectorFunctionDefinition, "name" | "connector" | "examples" | "refusals">): ConnectorFunctionDefinition => ({
@@ -85,7 +88,25 @@ function backgroundConnector(): ConnectorDefinition {
     background: true,
     confirm: { summary: "Purge archive {archive_id}: irreversible." },
   })
-  return { ...base, probe: undefined, functions: [transcribe, draft, purge].map((one) => ({ ...one, examples: [{ title: "One call", input: exampleOf(one.name) }] })) }
+  const notify = fn("notify", {
+    class: "write",
+    act: false,
+    description: "Draft a message with its attachments; nothing is sent.",
+    schema: {
+      type: "object",
+      additionalProperties: false,
+      required: ["to"],
+      properties: {
+        to: { type: "array", minItems: 1, items: { type: "string" } },
+        text: { type: "string" },
+        attachments: { type: "array", maxItems: 5, items: { type: "string", format: "uuid" } },
+      },
+    },
+    request: { method: "POST", path: "/messages", pathParams: [], query: {}, body: {}, headers: {}, message: { at: "raw", to: "to", text: "text", attachments: "attachments", maxBytes: 1_048_576 } },
+    timeoutMs: 10_000,
+    background: true,
+  })
+  return { ...base, probe: undefined, functions: [transcribe, draft, purge, notify].map((one) => ({ ...one, examples: [{ title: "One call", input: exampleOf(one.name) }] })) }
 }
 
 /** Le même connecteur, ses fonctions synchrones : l'appel dont un travail doit rendre exactement la réponse. */
@@ -101,6 +122,7 @@ function synchronousConnector(): ConnectorDefinition {
 function exampleOf(name: string): Record<string, unknown> {
   if (name.endsWith(".transcribe")) return { file: "0f8fad5b-d9cb-469f-a165-70867728950e" }
   if (name.endsWith(".draft")) return { brief: "A spring offer." }
+  if (name.endsWith(".notify")) return { to: ["someone@example.test"] }
   return { archive_id: "arc-1" }
 }
 
@@ -296,6 +318,22 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(lines[1]).toMatchObject({ error: null, account_id: account.id, args: { _job: job, _cost: { quantity: 42, unit: "seconds", from: "response" } } })
     expect(typeof lines[1].duration_ms).toBe("number")
     expect(JSON.stringify(lines)).not.toContain("Durand")
+  })
+
+  it("should check each attachment of a built message at the queueing, and queue nothing for one the author cannot send", async () => {
+    const report = await storeTransitFile(ada.db, ada.identity, { name: "rapport.txt", bytes: new TextEncoder().encode("Rapport."), origin: { kind: "upload" } })
+    const unknown = "0f8fad5b-d9cb-469f-a165-70867728950e"
+
+    const missing = await refusal(call(ada, { function: `${CONNECTOR}.notify`, arguments: { to: ["someone@example.test"], attachments: [report.id, unknown] } }))
+    expect({ code: missing.code, message: missing.message }).toEqual({ code: "not_found", message: "Unknown file." })
+    expect(await fx.admin`select 1 from platform.jobs where org_id = ${o.org.id}`).toHaveLength(0)
+
+    const job = queued(await call(ada, { function: `${CONNECTOR}.notify`, arguments: { to: ["someone@example.test"], text: "Ci-joint.", attachments: [report.id] } }))
+    await runJobs({ limit: 1 })
+
+    expect(((await readJob(ada, job)).data.result as { status: string }).status).toBe("done")
+    expect(sent).toHaveLength(1)
+    expect(await fx.admin`select 1 from platform.files where id = ${report.id}`).toHaveLength(0)
   })
 
   it("should send a file attached to a page the author reads, at the run as at the queueing, and never consume it", async () => {

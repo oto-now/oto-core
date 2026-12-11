@@ -21,6 +21,7 @@ import { authHeader, prepareAuth, RUN_AUTH_KINDS, type PreparedAuth } from "./au
 import { keylessAccessesProblem } from "./keyless"
 import { bodyArgumentProblem } from "./body-argument"
 import { bodyListProblem } from "./body-list"
+import { messageProblem } from "./message-declaration"
 import { bodyArguments, bodyTableProblem, bodyTableShaped } from "./body-table"
 import { HOST_CONSENT_CONNECTOR, type ConnectorDefinition, type ConnectorFunctionDefinition, type ConnectorView, type OAuthApplication } from "./definition"
 import { catalogFunction, functionApi, identityAddress, refusalLines } from "./catalog-function"
@@ -111,10 +112,7 @@ function headerNames(definition: ConnectorDefinition, fn: ConnectorFunctionDefin
 }
 
 /** Le type JSON Schema d'un argument (`type`), en liste. */
-function typesOf(property: unknown): unknown[] {
-  if (!isJsonObject(property)) return []
-  return Array.isArray(property.type) ? property.type : [property.type]
-}
+const typesOf = (property: unknown): unknown[] => (!isJsonObject(property) ? [] : Array.isArray(property.type) ? property.type : [property.type])
 
 /** Le problème de la requête d'une fonction, son corps entier (`body-argument.ts`), emboîté (`body-table.ts`) ou en liste (`body-list.ts`) compris ; `null` : aucun. */
 function requestProblem(definition: ConnectorView, fn: ConnectorFunctionDefinition, auth: PreparedAuth): string | null {
@@ -123,7 +121,7 @@ function requestProblem(definition: ConnectorView, fn: ConnectorFunctionDefiniti
     return `${fn.name}: request needs a method (GET, POST, PUT, PATCH, DELETE) and a path starting with /.`
   }
   const shaped = isJsonObject(spec.query) && (bodyTableShaped(spec.body) || typeof spec.body === "string") && isJsonObject(spec.headers) && Array.isArray(spec.pathParams)
-  const shape = shaped ? (bodyArgumentProblem(fn) ?? bodyTableProblem(fn) ?? bodyListProblem(fn)) : `${fn.name}: request needs pathParams, query, body (a map, or the argument that is the whole body) and headers.`
+  const shape = shaped ? (bodyArgumentProblem(fn) ?? bodyTableProblem(fn) ?? bodyListProblem(fn) ?? messageProblem(fn)) : `${fn.name}: request needs pathParams, query, body (a map, or the argument that is the whole body) and headers.`
   if (shape) return shape
   const properties = isJsonObject(fn.schema.properties) ? fn.schema.properties : {}
   const inPath = [...spec.path.matchAll(/\{([^{}]+)\}/g)].map((match) => match[1])
