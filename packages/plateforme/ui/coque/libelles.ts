@@ -70,8 +70,8 @@ export const ENTREPRISE = {
 
 /**
  * Le menu du compte, ouvert par la personne au pied du rail (#221) : la personne en tête, « Vous » (Mes instructions,
- * Profil, « Brancher mon Claude, ChatGPT ou Mistral », Corbeille), l'organisation, « Apparence », puis
- * Déconnexion.
+ * Profil, « Brancher mon Claude, ChatGPT ou Mistral », Corbeille), l'organisation, « Apparence », puis les textes légaux
+ * de l'hôte et Déconnexion.
  */
 export const COMPTE = {
   /** Le groupe des écrans de la personne. */
@@ -82,6 +82,8 @@ export const COMPTE = {
   contexte: "Contexte",
   profil: "Profil",
   brancher: "Brancher mon Claude, ChatGPT ou Mistral",
+  /** La page des textes légaux de l'hôte, quand il en donne l'adresse : avant Déconnexion, dans le même bloc. */
+  conditions: "Conditions et mentions légales",
   deconnexion: "Déconnexion",
   /** Un interrupteur : il nomme le mode sombre, coché quand l'hôte l'a mis. */
   modeSombre: "Mode sombre",

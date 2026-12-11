@@ -330,7 +330,8 @@ Une seule coque est visible, quel que soit le niveau choisi :
    et le contenu. Le rail reçoit ses données, lues par le layout sous le jeton de la session
    (`visibleTree`, les équipes de `listTeams` réduites à `{ slug, name }`, l'identité, le nom affiché et
    le logo de la marque), et les adresses des écrans que l'hôte sert (une adresse absente retire son
-   entrée ; `profil` et `corbeille` vont au menu du compte, `connecteurs` au pied du rail). La couleur est
+   entrée ; `profil` et `corbeille` vont au menu du compte, `conditions`, la page des textes légaux de l'hôte, en fin
+   de ce menu avant Déconnexion, `connecteurs` au pied du rail). La couleur est
    celle de la personne, sinon celle de l'organisation (`preferredTheme`) :
 
    ```tsx
