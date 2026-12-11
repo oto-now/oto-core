@@ -12,7 +12,7 @@
 // rail en tient lieu) ; les onglets « Règles d'accès » et « Accès plateforme » (E05-S13, AC-5, fiche D127 b,
 // c : les droits se règlent dans « Partager » de chaque contenu, les accès plateforme depuis la console Oto).
 import { Users } from "@phosphor-icons/react/dist/ssr/Users"
-import { limitReached, type EquipesTab, type MemberView, type OpenEntry, type OrgLimitsView, type ReglagesDesListes, type TeamView } from "../../schemas"
+import { limitReached, type EquipesTab, type LimitState, type MemberView, type OpenEntry, type OrgLimitsView, type ReglagesDesListes, type TeamView } from "../../schemas"
 import type { Resultat } from "../api/resultat"
 import type { LienDeLHote } from "../arbre/navigateur-d-arbre"
 import { Icon } from "../ds/react/icon"
@@ -21,7 +21,7 @@ import { Badge } from "../ds/react/primitives"
 import { ScreenHeader } from "../ds/react/screen-header"
 import { Skeleton } from "../ds/react/skeleton"
 import { BoutonDInvitation } from "../invitations/bouton-d-invitation"
-import { LimiteAtteinte } from "../limites/limite-atteinte"
+import { LimiteAtteinte, type NomDeLimite } from "../limites/limite-atteinte"
 import { CreationDEquipe } from "./creation-d-equipe"
 import { OngletEquipes } from "./equipes"
 import { ECRAN, ONGLETS, pluriel } from "./libelles"
@@ -66,21 +66,25 @@ function meta(props: EcranEquipesProps): string | undefined {
   return invitations.data && invitations.data.length > 0 ? `${gens} · ${pluriel(invitations.data.length, "invitation", "invitations")}` : gens
 }
 
+/** La capacité qui ferme le geste de l'onglet, quand l'écran montre ce geste à qui lit ; sinon `null`. */
+function limiteDuGeste({ onglet, moi, optionsDInvitation, limites }: EcranEquipesProps): { nom: NomDeLimite; etat: LimitState } | null {
+  if (onglet === "members" && optionsDInvitation.data && limites?.members && limitReached(limites.members)) return { nom: "members_max", etat: limites.members }
+  if (onglet === "teams" && moi.estAdmin && limites?.teams && limitReached(limites.teams)) return { nom: "teams_max", etat: limites.teams }
+  return null
+}
+
 /**
- * L'action de l'en-tête suit l'onglet : on invite depuis les personnes, on crée une équipe depuis les équipes ; une
- * capacité atteinte grise le geste et le dit (E12-S02), avec le lien de l'hôte pour un administrateur.
+ * L'action de l'en-tête suit l'onglet : on invite depuis les personnes, on crée une équipe depuis les équipes. Une
+ * capacité atteinte ou dépassée retire le geste : l'encart de la limite le remplace, sous l'en-tête (E12-S02).
  */
-function action({ onglet, moi, nomOrganisation, optionsDInvitation, limites }: EcranEquipesProps) {
-  const lien = moi.estAdmin ? (limites?.raiseUrl ?? null) : null
+function action(props: EcranEquipesProps) {
+  const { onglet, moi, nomOrganisation, optionsDInvitation } = props
+  if (limiteDuGeste(props)) return undefined
   if (onglet === "members" && optionsDInvitation.data) {
-    if (limites?.members && limitReached(limites.members)) return <LimiteAtteinte libelle="Inviter quelqu'un" nom="members_max" etat={limites.members} lien={lien} />
     const options = optionsDInvitation.data
     return <BoutonDInvitation equipes={options.teams.map((equipe) => ({ id: equipe.id, nom: equipe.name }))} rolesPermis={options.roles} equipeObligatoire={options.teamRequired} />
   }
-  if (onglet === "teams" && moi.estAdmin) {
-    if (limites?.teams && limitReached(limites.teams)) return <LimiteAtteinte libelle="Créer une équipe" nom="teams_max" etat={limites.teams} lien={lien} />
-    return <CreationDEquipe nomOrganisation={nomOrganisation} />
-  }
+  if (onglet === "teams" && moi.estAdmin) return <CreationDEquipe nomOrganisation={nomOrganisation} />
   return undefined
 }
 
@@ -111,9 +115,11 @@ export function EcranEquipes(props: EcranEquipesProps) {
   const reglages = props.reglages ?? PAR_DEFAUT
   const badges: Partial<Record<EquipesTab, ReturnType<typeof compte>>> = { members: compte(props.membres), teams: compte(props.equipes) }
   const onglets = ONGLETS.map((onglet) => ({ ...onglet, href: props.hrefDOnglet(onglet.cle), badge: badges[onglet.cle] }))
+  const limite = limiteDuGeste(props)
   return (
     <>
       <ScreenHeader title={ECRAN} icon={<Icon as={Users} size="sm" />} meta={meta(props)} actions={action(props)} />
+      {limite && <LimiteAtteinte nom={limite.nom} etat={limite.etat} administrateur={props.moi.estAdmin} lien={props.limites?.raiseUrl ?? null} />}
       {/* Les menus « ⋯ » des lignes s'ancrent dans l'îlot : il ne découpe pas son contenu. */}
       <Island aria-label={ECRAN} overflow="visible">
         <Onglets label="Onglets de l'écran" titre={ECRAN} onglets={onglets} courant={props.onglet}>
