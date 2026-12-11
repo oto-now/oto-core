@@ -7,32 +7,42 @@
 // désactive ses comptes de ce connecteur dans l'organisation et rend ceux de leurs identifiants chez le tiers qu'aucun
 // compte en usage ne porte plus, à supprimer chez le tiers par l'hôte, mis aussi en attente (`hosted_releases`). Sans ce
 // module, un hôte ne pourrait borner ce que lui coûte un connecteur qu'en filtrant les routes du paquet.
-import { connectorRefSchema, connectorSeatSchema, type ConnectorSeatRemoval, type ConnectorSeats } from "../../schemas"
+import { connectorRefSchema, connectorSeatSchema, hostSeatsSyncSchema, type ConnectorSeatRemoval, type ConnectorSeats, type HostSeatsSync } from "../../schemas"
 import type { PlatformDb } from "../db"
 import { memberDirectoryIn, type DirectoryEntry } from "../directory"
 import { inTransaction, invalidInput, PlatformError } from "../errors"
 import type { Identity } from "../identity"
-import { orgLimits, requireHostSeat } from "../limits"
+import { billableAccount, orgLimits, requireHostSeat } from "../limits"
 import { requireAdmin, unknownMember } from "../members"
-import type { Tx } from "../sql"
+import { withRunnerSession, type Tx } from "../sql"
 import { keepDeclaredConnector } from "./declaration"
 
 type SeatRow = { user_id: string; assigned_by: string | null; assigned_at: string }
 
-/** Les sièges du connecteur, lus dans la transaction ouverte, nommés par l'annuaire de l'organisation (relu sans lui). */
+/**
+ * Les sièges du connecteur, lus dans la transaction ouverte, nommés par l'annuaire de l'organisation (relu sans lui), et
+ * ses comptes branchés dans l'organisation (`billableAccount`) : leur nombre, et pour chaque désignée, si elle en a un.
+ */
 async function seatsIn(sql: Tx, seats: { orgId: string; connector: string; max: number | null }, directory?: DirectoryEntry[]): Promise<ConnectorSeats> {
   const { orgId, connector, max } = seats
   const rows = await sql<SeatRow[]>`
     select user_id, assigned_by, to_json(assigned_at) #>> '{}' as assigned_at from platform.connector_seats
      where org_id = ${orgId} and connector = ${connector} order by assigned_at, user_id`
+  const [{ linked, holders }] = await sql<{ linked: number; holders: string[] }[]>`
+    select count(*)::int as linked,
+           coalesce(array_agg(distinct a.owner_user_id::text) filter (where a.owner_kind = 'user'), '{}') as holders
+      from platform.accounts a where a.org_id = ${orgId} and a.connector = ${connector} and ${billableAccount(sql)}`
   const people = new Map((directory ?? (await memberDirectoryIn(sql, orgId))).map((person) => [person.userId, person.name]))
+  const linkedPeople = new Set(holders)
   return {
     max,
     used: rows.length,
+    linked,
     seats: rows.map((row) => ({
       user: { id: row.user_id, name: people.get(row.user_id) ?? `user ${row.user_id}` },
       assignedAt: row.assigned_at,
       assignedBy: row.assigned_by === null ? null : { id: row.assigned_by, name: people.get(row.assigned_by) ?? null },
+      linked: linkedPeople.has(row.user_id),
     })),
   }
 }
@@ -132,4 +142,31 @@ export async function removeConnectorSeat(db: PlatformDb, identity: Identity, in
     if (released === null) throw new PlatformError("not_found", `${userId} has no seat of ${connector} at ${identity.org.name}.`)
     return { userId, releasedLinkedIds: released }
   }, "server")
+}
+
+/** La session du serveur sans personne (`withRunnerSession`), seule à exécuter `org_slug` et `trim_host_seats`. */
+const serverAlone: PlatformDb = { tx: (fn) => withRunnerSession(fn) }
+
+/**
+ * Ramène les sièges d'un connecteur d'une organisation à son plafond, pour le serveur de l'hôte, sans personne connectée
+ * (tâche planifiée, webhook de paiement), quand le plafond baisse ou que l'offre descend. Le plafond est celui des
+ * capacités de l'hôte (`orgLimits`, l'organisation lue par son identifiant) ; sans `host_seats_max` pour ce connecteur,
+ * 0 : l'hôte ne l'ouvre plus. Sous le verrou des limites de l'organisation, les désignations au-delà du plafond, les plus
+ * récentes (rangées par date de désignation puis personne, les premières gardées), sont retirées avec le même effet que
+ * `removeConnectorSeat` (comptes désactivés, identifiants libérés mis en attente et rendus) ; une ligne au journal de
+ * l'organisation, sans personne, quand il en retire. Sous le plafond : rien. Idempotent. Une organisation inconnue :
+ * `not_found`, rien n'est écrit.
+ */
+export async function syncHostSeats(orgId: string, connector: string): Promise<HostSeatsSync> {
+  const parsed = hostSeatsSyncSchema.safeParse({ orgId, connector })
+  if (!parsed.success) throw invalidInput(parsed.error)
+  const { orgId: id, connector: name } = parsed.data
+  const [org] = await inTransaction(serverAlone, "syncHostSeats: org_slug", (sql) => sql<{ slug: string | null }[]>`select platform.org_slug(${id}) as slug`)
+  if (!org?.slug) throw new PlatformError("not_found", `No organisation ${id}.`)
+  const max = (await orgLimits({ id, slug: org.slug })).host_seats_max?.[name] ?? 0
+  const rows = await inTransaction(serverAlone, "syncHostSeats: trim_host_seats", (sql) =>
+    sql<{ user_id: string; released: string[] }[]>`select user_id, released from platform.trim_host_seats(${id}, ${name}, ${max})`,
+  )
+  const removed = rows.map((row) => ({ userId: row.user_id, releasedLinkedIds: row.released }))
+  return { removed, releasedLinkedIds: [...new Set(removed.flatMap((removal) => removal.releasedLinkedIds))].sort() }
 }

@@ -886,7 +886,14 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
   `EcranConnecteurs` (`donnees.administration.limites`) ; le geste au plafond est grisé, et un administrateur voit
   « Relever la limite », vers `<raiseUrl>?capacity=<nom>` (`raiseUrl` : `https://…` ou un chemin de
   l'hôte, résolu sur l'adresse de l'organisation). `AdressesDuRail.abonnement` ajoute l'écran
-  « Abonnement » de l'hôte aux réglages de l'entreprise.
+  « Abonnement » de l'hôte aux réglages de l'entreprise. `orgLimitsView` rend aussi `hostSeats` : pour chaque connecteur
+  de `host_seats_max`, `{ max, used, linked }` (désignées, comptes branchés dans l'organisation, ce que l'hôte facture) ;
+  `{}` sans sièges, sans aucune lecture de plus. La liste des sièges dit de chaque désignée si elle est branchée (`linked`).
+- **Sièges ramenés au plafond** : quand le plafond baisse ou que l'offre descend, le serveur de l'hôte appelle
+  `syncHostSeats(orgId, connector)`, sans personne connectée : le plafond est relu chez l'hôte (0 sans `host_seats_max`
+  pour ce connecteur), les désignations les plus récentes au-delà sont retirées comme par `removeConnectorSeat`, et la
+  fonction rend `{ removed: [{ userId, releasedLinkedIds }], releasedLinkedIds }` à supprimer chez le tiers. Idempotente ;
+  une organisation inconnue, `not_found`.
 - **Compteurs sans session** : `orgUsage(orgId)` rend `{ members, pendingInvitations }` d'une organisation
   hors de toute requête d'une personne (tâche planifiée, webhook de paiement), pour prévenir d'un seuil sans
   refuser ; `null` pour une organisation inconnue.

@@ -53,10 +53,11 @@ export {
   connectorRefSchema,
   connectorSeatSchema,
   createAccountSchema,
+  hostSeatsSyncSchema,
   disableAccountSchema,
 } from "./connectors"
 export type { AccountChange, AccountMode, AccountSecretInput, ConnectAccessChoice, ConnectionStepView, ConnectorConnectArgs, ConnectorProbeInput } from "./connectors"
-export type { ConnectorSeat, ConnectorSeatRemoval, ConnectorSeats } from "./connectors"
+export type { ConnectorSeat, ConnectorSeatRemoval, ConnectorSeats, HostSeatsSync } from "./connectors"
 export { createTeamSchema, equipesSearchSchema, teamMemberSchema, teamRoleSchema, updateMemberSchema, updateTeamSchema } from "./teams"
 export { BROKEN_LINKS_MAX, teamSharesArgsSchema } from "./team-shares"
 export {
@@ -296,7 +297,7 @@ export { FILES_ROUTE, fileHtmlPath, fileLink, filePath, fileViewParamSchema, pub
 export type { FileMarkdown, FileOriginView, FileView, ViewedBlock } from "./files"
 // E12-S02 (ADR-022) : les capacités d'une organisation, fournies par l'hôte, et leur état pour les écrans.
 export { limitReached, orgLimitsSchema } from "./limits"
-export type { LimitState, OrgLimits, OrgLimitsView } from "./limits"
+export type { HostSeatState, LimitState, OrgLimits, OrgLimitsView } from "./limits"
 // E10-S02 (lot f, ADR-018) : le dépôt par lien à usage unique. Entrée d'`upload.link`, jeton, bornes, adresses.
 export { MODES_OF, UPLOAD_BYTES_MAX, UPLOAD_FORM_ROUTE, UPLOAD_KINDS, UPLOAD_MODES, UPLOAD_RULE, UPLOAD_TOKEN_PATTERN, UPLOAD_TTL_MINUTES, UPLOADS_ROUTE, uploadLinkSchema } from "./uploads"
 export type { UploadDone, UploadFormView, UploadKind, UploadLinkArgs, UploadMode } from "./uploads"
