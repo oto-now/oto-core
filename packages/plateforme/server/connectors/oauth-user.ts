@@ -213,6 +213,12 @@ const applicationRefused = (label: string) =>
   new PlatformError("upstream_error", `${label} refused the OAuth application of this application: ask whoever runs this application to check its client id and secret.`)
 
 /**
+ * Les codes d'une panne passagère qu'un tiers rend en HTTP 200 à son point de jeton (Slack : `{ "ok": false, "error":
+ * "internal_error" }`) : ce n'est pas un refus, la demande se refait plus tard.
+ */
+const PASSING_IN_SUCCESS: ReadonlySet<string> = new Set(["internal_error", "service_unavailable", "request_timeout"])
+
+/**
  * Envoie une demande au point de jeton (`grant_type` et ses paires, `resource` s'il est déclaré, le client posé selon
  * `clientAuth`) et rend les
  * jetons, ou la raison d'un refus du tiers : `invalid_grant` (code ou autorisation refusés), l'application refusée.
@@ -228,8 +234,11 @@ async function tokenRequest(call: TokenEndpointCall, pairs: [string, string][]):
   if (!answer.ok) {
     if (answer.error === "invalid_grant") return { refused: "grant" }
     if (answer.error === "invalid_client" || answer.error === "unauthorized_client" || answer.status === 401) throw applicationRefused(definition.label)
-    if (answer.status < 300) throw new PlatformError("upstream_error", `${definition.label} refused the token request (${answer.error ?? "no reason given"}).`)
-    throw new PlatformError("upstream_error", `${definition.label} refused the token request (status ${answer.status}). Retry later.`)
+    if (answer.status < 300 && !PASSING_IN_SUCCESS.has(answer.error ?? "")) {
+      throw new PlatformError("upstream_error", `${definition.label} refused the token request (${answer.error ?? "no reason given"}).`)
+    }
+    const passing = answer.status < 300 ? `, ${answer.error}` : ""
+    throw new PlatformError("upstream_error", `${definition.label} refused the token request (status ${answer.status}${passing}). Retry later.`)
   }
   const body = answer.answer
   const accessToken = isJsonObject(body) ? body.access_token : undefined

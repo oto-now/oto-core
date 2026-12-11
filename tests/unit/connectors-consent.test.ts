@@ -359,6 +359,18 @@ describe("oauth2_user at the call", () => {
     expect([other.code, other.message]).toEqual(["upstream_error", "Crm refused the token request (pkce_not_allowed)."])
   })
 
+  it.each(["internal_error", "service_unavailable", "request_timeout"])(
+    "should keep a passing failure sent with status 200 (%s) as a retry, the account kept",
+    async (code) => {
+      register()
+      vi.spyOn(console, "error").mockImplementation(() => {})
+      const kept = memoryConsent(token())
+      stub(json({ ok: false, error: code }))
+      const error = await refusal(getCompany({ fields: {}, settings: {}, tokens: memoryTokens({ token: "old", expiresAt: new Date(Date.now() - 1000) }), consent: kept }))
+      expect([error.code, error.message, kept.revocations]).toEqual(["upstream_error", `Crm refused the token request (status 200, ${code}). Retry later.`, []])
+    },
+  )
+
   it("should refuse an authorization code that the third party refuses with status 200 (invalid_code), asking to connect again", async () => {
     register()
     vi.spyOn(console, "error").mockImplementation(() => {})
