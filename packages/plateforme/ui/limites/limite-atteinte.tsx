@@ -8,13 +8,14 @@ import type { LimitState } from "../../schemas"
 import { Icon } from "../ds/react/icon"
 import { Alert } from "../ds/react/primitives"
 
-/** Les limites comptées que disent les écrans (`orgLimitsSchema`). */
-export type NomDeLimite = "members_max" | "teams_max"
+/** Les limites comptées que disent les écrans (`orgLimitsSchema`) ; `host_seats_max` : les sièges d'un service. */
+export type NomDeLimite = "members_max" | "teams_max" | "host_seats_max"
 
 /** Par limite : le nom au singulier et au pluriel, puis « inclus » accordé au plafond, au singulier et au pluriel. */
 const MOTS: Record<NomDeLimite, [string, string, string, string]> = {
   members_max: ["membre", "membres", "inclus", "inclus"],
   teams_max: ["équipe", "équipes", "incluse", "incluses"],
+  host_seats_max: ["siège", "sièges", "inclus", "inclus"],
 }
 
 /** Au singulier jusqu'à 1 (« 0 équipe », « 1 membre ») ; `rang` 0 : le nom, 2 : « inclus ». */
@@ -24,9 +25,14 @@ const FERMEE = "La création d'équipes n'est pas ouverte pour cette organisatio
 /** Les invitations en attente comptent dans `members_max` : la phrase le dit. */
 const suite = (nom: NomDeLimite) => (nom === "members_max" ? ", invitations en attente comprises" : "")
 
+/** Les sièges d'un service tous attribués : la désignation d'une personne de plus est refusée. */
+const SIEGES_ATTRIBUES = (max: number) =>
+  max === 0 ? "Ce service n'a aucun siège dans l'offre de cette organisation." : `Tous les sièges de ce service sont attribués (${max}).`
+
 /** Le refus du service dit en français, de sa limite et de son plafond ; `null` si le refus ne les porte pas. */
 export function phraseDeLimite(nom: unknown, max: unknown): string | null {
-  if ((nom !== "members_max" && nom !== "teams_max") || typeof max !== "number") return null
+  if ((nom !== "members_max" && nom !== "teams_max" && nom !== "host_seats_max") || typeof max !== "number") return null
+  if (nom === "host_seats_max") return SIEGES_ATTRIBUES(max)
   if (nom === "teams_max" && max === 0) return FERMEE
   return `L'organisation est limitée à ${max} ${mot(nom, max)}${suite(nom)}.`
 }
@@ -42,7 +48,7 @@ export function lienDeLimite(lien: string, nom: NomDeLimite): string {
   return `${lien}${lien.includes("?") ? "&" : "?"}capacity=${nom}`
 }
 
-const TITRES: Record<NomDeLimite, string> = { members_max: "Limite de membres", teams_max: "Limite d'équipes" }
+const TITRES: Record<NomDeLimite, string> = { members_max: "Limite de membres", teams_max: "Limite d'équipes", host_seats_max: "Limite de sièges" }
 
 type LimiteAtteinteProps = {
   nom: NomDeLimite

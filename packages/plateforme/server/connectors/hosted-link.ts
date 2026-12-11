@@ -22,6 +22,7 @@ import type { ConnectorAccountIdentity, HostedLinkProvider } from "./definition"
 import { readHostFields } from "./host-fields"
 import { returnAddress } from "./return-address"
 import { barrierIn, closedConnector, requireUsableConnector } from "./adoption"
+import { requireSeat, seatCeiling, seatRequired } from "./seat-guard"
 
 /** Le chemin de l'adresse de retour du branchement, sous la porte du paquet. */
 export const HOSTED_LINK_CALLBACK_PATH = "/api/platform/hosted-link/callback"
@@ -115,6 +116,7 @@ const REFUSALS = {
   candidates_dead: "not_enabled",
   ambiguous_candidates: "conflict",
   forbidden: "forbidden",
+  seat_required: "forbidden",
 } as const satisfies Record<string, PlatformErrorCode>
 
 export type HostedRefusal = keyof typeof REFUSALS
@@ -135,6 +137,8 @@ function refusalMessage(refusal: HostedRefusal, label: string): string {
       return `Several ${label} accounts could match this request. Nothing was saved; connect the account again in a few minutes.`
     case "forbidden":
       return `This ${label} account cannot be connected by you.`
+    case "seat_required":
+      return `You have no seat for ${label}: ask an administrator to assign you one.`
   }
 }
 
@@ -197,12 +201,17 @@ const myHostedAccounts = (sql: Tx, connector: string) =>
 /** Une demande posée : son identifiant, sa date et son échéance, posées par la base. */
 type PostedRequest = { id: string; created_at: Date; expires_at: Date }
 
+/** Ce qu'une liaison écrit : la demande, l'identifiant chez le tiers et sa date, qui il est, le plafond de sièges. */
+type Linking = { requestId: string; id: string; createdAt: Date | null; who: string; seatsMax: number | null }
+
 /**
  * Lie l'identifiant sur le compte personnel de la personne, par `platform.link_hosted_account`, qui refait les gardes
  * sous verrou et consomme les demandes ouvertes ; le dernier test du compte, qui portait sur l'ancienne session, s'efface
- * dans la même transaction. Rend le compte lié ; un refus de la base, nommé.
+ * dans la même transaction. `seatsMax` : le plafond de sièges de l'hôte pour ce connecteur (`seatCeiling`), que la base
+ * applique sous la ligne de membre de la personne ; `null` sans sièges. Rend le compte lié ; un refus de la base, nommé ;
+ * une personne sans siège valide, le refus qui nomme les administrateurs (`seat_required`).
  */
-async function link(db: PlatformDb, identity: Identity, connector: HostedConnector, linking: { requestId: string; id: string; createdAt: Date | null; who: string }): Promise<AccountSummary> {
+async function link(db: PlatformDb, identity: Identity, connector: HostedConnector, linking: Linking): Promise<AccountSummary> {
   const name = connector.definition.name
   const label = consentLabel(linking.who, name)
   const linked = await db
@@ -211,7 +220,9 @@ async function link(db: PlatformDb, identity: Identity, connector: HostedConnect
       const barrier = await barrierIn(sql, identity.org.id, name)
       if (barrier) return { barrier }
       const [outcome] = await sql<{ account_id: string | null; refusal: string | null }[]>`
-        select account_id, refusal from platform.link_hosted_account(${linking.requestId}::uuid, ${linking.id}, ${linking.createdAt?.toISOString() ?? null}::timestamptz, ${label})`
+        select account_id, refusal from platform.link_hosted_account(${linking.requestId}::uuid, ${linking.id}, ${linking.createdAt?.toISOString() ?? null}::timestamptz, ${label}, ${linking.seatsMax}::integer)`
+      // Sans siège valide : le refus nomme les administrateurs, lus hors de cette transaction.
+      if (outcome?.refusal === "seat_required") return { seatless: true as const }
       if (outcome?.refusal) {
         if (!(outcome.refusal in REFUSALS)) {
           console.error(`[platform] link_hosted_account: unknown refusal ${outcome.refusal}`)
@@ -232,6 +243,7 @@ async function link(db: PlatformDb, identity: Identity, connector: HostedConnect
       throw fromDatabaseError(error, "linkHostedAccount: link_hosted_account")
     })
   if ("barrier" in linked) throw await closedConnector(db, identity, name, linked.barrier)
+  if ("seatless" in linked) throw await seatRequired(db, identity, name)
   return linked
 }
 
@@ -283,7 +295,9 @@ export async function hostedLinkedElsewhere(db: PlatformDb, identity: Identity, 
  * est alors l'écran de retour, `?hosted=connected&account=<libellé>` ; un identifiant à elle dont la session est morte
  * se reconnecte (`reconnect`), sinon le lien crée un compte (`create`). `return_to` : l'écran de l'hôte où revenir
  * (l'écran Connecteurs par défaut). Refus : saisie invalide, connecteur sans compte rattaché (`invalid_arguments`),
- * port ou champ de l'hôte absent, connecteur bloqué par un administrateur (`not_enabled`, `closed`), panne du tiers ou adresse qui n'est pas `https` (`upstream_error`).
+ * port ou champ de l'hôte absent, connecteur bloqué par un administrateur (`not_enabled`, `closed`), personne sans siège
+ * valide d'un connecteur à sièges (`forbidden`, `seat_required`, avant toute demande posée et tout appel au tiers, relien
+ * direct compris), panne du tiers ou adresse qui n'est pas `https` (`upstream_error`).
  */
 export async function startHostedLink(db: PlatformDb, identity: Identity, input: unknown, options: { origin: string }): Promise<{ url: string }> {
   const parsed = hostedLinkSchema.safeParse(input)
@@ -291,6 +305,8 @@ export async function startHostedLink(db: PlatformDb, identity: Identity, input:
   const connector = hostedConnector(parsed.data.connector, identity.org)
   const name = connector.definition.name
   await requireUsableConnector(db, identity, name)
+  const seatsMax = await seatCeiling(identity, name)
+  await requireSeat(db, identity, name, seatsMax)
   const returnTo = parsed.data.return_to ?? CONSENT_DEFAULT_RETURN
   const owned = await inTransaction(db, "startHostedLink: my_hosted_accounts", async (sql) => {
     await sql`delete from platform.hosted_link_requests where org_id = ${identity.org.id} and expires_at < now()`
@@ -307,7 +323,7 @@ export async function startHostedLink(db: PlatformDb, identity: Identity, input:
     return row
   }, "server")
   if (plan !== null && "relink" in plan) {
-    const account = await link(db, identity, connector, { requestId: posted.id, id: plan.relink, createdAt: null, who: plan.who })
+    const account = await link(db, identity, connector, { requestId: posted.id, id: plan.relink, createdAt: null, who: plan.who, seatsMax })
     return { url: returnAddress(options.origin, returnTo, { hosted: "connected", account: account.label }) }
   }
   try {
@@ -361,7 +377,8 @@ async function listedAccounts(connector: HostedConnector): Promise<HostedListed[
  * aussi sur un refus postérieur à la lecture de la demande (`details.returnTo`). Refus : `not_found` (demande inconnue,
  * d'une autre personne ou consommée ; `no_candidate`), `invalid_arguments` (indice hors liste blanche ; `expired`),
  * `not_enabled` (`candidates_dead`, port ou champ de l'hôte absent), `conflict` (`ambiguous_candidates`, libellé pris),
- * `forbidden`, `upstream_error` ; `not_enabled` (`closed`) : connecteur bloqué depuis le départ, avant tout appel au tiers et
+ * `forbidden` (dont `seat_required` : sans siège valide d'un connecteur à sièges, lu à l'écriture sous verrou),
+ * `upstream_error` ; `not_enabled` (`closed`) : connecteur bloqué depuis le départ, avant tout appel au tiers et
  * encore à l'écriture. Rien n'est rangé sur un refus, et la demande reste ouverte.
  */
 export async function linkHostedAccount(db: PlatformDb, identity: Identity, query: Record<string, string>): Promise<{ account: AccountSummary; returnTo: string }> {
@@ -397,7 +414,8 @@ export async function linkHostedAccount(db: PlatformDb, identity: Identity, quer
     if ("unavailable" in chosen) throw upstream(connector, "probe")
     if ("refusal" in chosen) throw hostedRefusal(chosen.refusal, label)
     const createdAt = ownership.mine.has(chosen.account.id) ? null : chosen.account.createdAt
-    const account = await link(db, identity, connector, { requestId: parsed.data.request, id: chosen.account.id, createdAt, who: chosen.label })
+    const seatsMax = await seatCeiling(identity, name)
+    const account = await link(db, identity, connector, { requestId: parsed.data.request, id: chosen.account.id, createdAt, who: chosen.label, seatsMax })
     return { account, returnTo }
   } catch (error) {
     if (error instanceof PlatformError) throw new PlatformError(error.code, error.message, { ...error.details, returnTo })

@@ -870,7 +870,9 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
   `accounts_per_owner_max` (contrôlés à la création et à la réactivation d'un compte de connecteur), `host_seats_max`
   (par nom de connecteur à compte rattaché payé par la clé de l'hôte, les personnes qu'un administrateur peut y
   désigner : `assignConnectorSeat`, `admin/connector-seats/<connecteur>` ; `removeConnectorSeat` désactive ses
-  comptes du connecteur et rend les identifiants à supprimer chez le tiers, `releasedLinkedIds` ; une clé qui nomme un
+  comptes du connecteur et rend les identifiants à supprimer chez le tiers, `releasedLinkedIds` ; seule une personne
+  désignée, parmi les `max` premières, branche, relie au retour ou réactive un compte de ce connecteur, sinon
+  `forbidden`, `details: { reason: "seat_required", administrators }` ; une clé qui nomme un
   autre connecteur refuse comme une valeur hors schéma : un hôte qui pose `host_seats_max` appelle donc
   `registerConnectors` avant, au même chargement, sinon chaque geste bridé de l'organisation refuse en `internal`).
   Les identifiants chez le tiers libérés (retrait d'un siège, d'un membre, d'un compte relié ; supprimer une
@@ -894,7 +896,9 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
   (sans source, `internal`) et pour un connecteur à sièges (sinon `invalid_arguments`) : le plafond est relu chez l'hôte
   (0 quand la source répond sans `host_seats_max` pour ce connecteur), les désignations les plus récentes au-delà sont retirées comme par `removeConnectorSeat`, et la
   fonction rend `{ removed: [{ userId, releasedLinkedIds }], releasedLinkedIds }` à supprimer chez le tiers. Idempotente ;
-  une organisation inconnue, `not_found`.
+  une organisation inconnue, `not_found`. Les deux sens diffèrent sans source de limites : la garde du branchement ne
+  s'applique pas (sans `host_seats_max` lu, pas de sièges, comme les autres limites), alors que `syncHostSeats` refuse
+  en `internal` plutôt que de déduire un plafond de 0 de cette absence.
 - **Compteurs sans session** : `orgUsage(orgId)` rend `{ members, pendingInvitations }` d'une organisation
   hors de toute requête d'une personne (tâche planifiée, webhook de paiement), pour prévenir d'un seuil sans
   refuser ; `null` pour une organisation inconnue.

@@ -31,7 +31,7 @@ import { estAMoi, etatDuCompte, fonctionne, formulaireDuCompte, sansAcces } from
 import { adresseDeLaVue, bloquePar, fonctionsDe, libelleDuConnecteur, lignesDesConnecteurs, logoDe, type PartagesDuCompte, type VueDesConnecteurs } from "./lignes-des-connecteurs"
 import { ListeDesConnecteurs } from "./liste-des-connecteurs"
 import { PartageAuRetour } from "./partage-au-retour"
-import { CONNEXION_NON_CONFIGUREE, ECHEC_DU_TIERS } from "./refus-des-connecteurs"
+import { CONNEXION_NON_CONFIGUREE, ECHEC_DU_TIERS, SANS_SIEGE } from "./refus-des-connecteurs"
 
 /** Ce que la page lit pour l'écran : les comptes que la personne voit, le catalogue, leurs partages, et à qui partager. */
 export type DonneesDesConnecteurs = {
@@ -110,6 +110,7 @@ const ECHECS_DU_CONSENTEMENT: Readonly<Record<string, string>> = {
   candidates_dead: "La session de ce compte chez le service tiers est déconnectée. Recommencez.",
   ambiguous_candidates: "Plusieurs comptes pourraient correspondre à cette demande ; rien n'a été rangé. Recommencez dans quelques minutes.",
   forbidden: "Ce connecteur ne peut pas être connecté par vous.",
+  seat_required: SANS_SIEGE,
 }
 
 /**
