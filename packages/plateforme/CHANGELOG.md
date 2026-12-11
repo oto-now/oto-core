@@ -19,6 +19,12 @@ Version 1.0.0 describes the whole package; each later version lists what it chan
 
 ## Unreleased
 
+## 2.8.0 — 2026-12-11
+
+### Hosts
+- MCP: `handleAdminMcp` takes an optional `hostTools`: admin tools of the host (`defineAdminHostTool` of `/mcp`: `admin_<name>`, description, flat `zod/v4` input schema, `run(args, ctx)`), served after the eight tools of the package behind the same guards (platform team, shape bounds, `ctx` code, named refusals), journaled in `admin_journal` and listed by `admin_context`. `ctx` gives the caller, the called origin, the session code and `resolveOrg(slug)`. A malformed tool, or one named like a tool of the package or twice, makes `handleAdminMcp` throw an `Error` naming it. Without `hostTools`, nothing changes.
+- Rail: `AdressesDuRail` takes an optional `conditions`, the address of a host page that lists its legal texts. The account menu then shows « Conditions et mentions légales » to every member, in its last block before « Déconnexion », and the palette offers it under « Aller à ». Without it, nothing changes.
+
 ## 2.7.0 — 2026-12-08
 
 ### Hosts
