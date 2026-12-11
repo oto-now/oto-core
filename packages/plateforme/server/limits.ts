@@ -242,7 +242,7 @@ export async function requireUnderAccountsPerOwner(sql: Tx, scope: LimitScope, a
        and owner_team_id is not distinct from ${owner.teamId}::uuid and owner_user_id is not distinct from ${owner.userId}::uuid`
   if (used < max) return
   const whose = owner.kind === "user" ? "one person" : owner.kind === "team" ? "one team" : "the organisation"
-  const text = `${scope.identity.org.name} is limited to ${max} ${connector} ${max > 1 ? "accounts" : "account"} for ${whose}, disabled ones aside.`
+  const text = `${scope.identity.org.name} is limited to ${max} ${connector} ${max === 1 ? "account" : "accounts"} for ${whose}, disabled ones aside.`
   await atLimit(sql, scope, { name: "accounts_per_owner_max", max, used, text })
 }
 

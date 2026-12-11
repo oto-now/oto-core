@@ -79,6 +79,21 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   const queued = async () =>
     await fx.admin<{ linked_id: string; reason: string }[]>`
       select linked_id, reason from platform.hosted_releases where connector = ${CONNECTOR} order by linked_id`
+  /** Une demande de branchement ouverte de `person` dans l'organisation de référence, comme la pose le départ. */
+  const request = async (person: SqlUser): Promise<string> => {
+    const [row] = await fx.admin<{ id: string }[]>`
+      insert into platform.hosted_link_requests (org_id, user_id, connector, kind, expires_at)
+      values (${o.org.id}, ${person.id}, ${CONNECTOR}, 'create', now() + interval '30 minutes') returning id`
+    return row.id
+  }
+  /** La liaison de `linkedId` au retour du tiers, sous le rôle du serveur et la session de `person` : son refus, ou `null`. */
+  const relink = async (person: SqlUser, requestId: string, linkedId: string): Promise<string | null> => {
+    const [row] = await as(person).db.tx(
+      (sql) => sql<{ refusal: string | null }[]>`select refusal from platform.link_hosted_account(${requestId}, ${linkedId}, now(), ${`Compte ${hex(4)}`})`,
+      "server",
+    )
+    return row.refusal
+  }
   /** Les comptes du connecteur reliés chez le tiers dans `orgId` : identifiant, état et raison. */
   const linkedIn = async (orgId: string) =>
     await fx.admin<{ linked_id: string; status: string; status_reason: string | null }[]>`
@@ -103,6 +118,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     await fx.admin`delete from platform.connector_seats where org_id = ${o.org.id}`
     await fx.admin`delete from platform.accounts where org_id = ${o.org.id} and connector in ${fx.admin([CONNECTOR, KEYED])}`
     await fx.admin`delete from platform.hosted_releases where connector in ${fx.admin([CONNECTOR, KEYED])}`
+    await fx.admin`delete from platform.hosted_link_requests where connector = ${CONNECTOR}`
   })
 
   afterAll(async () => {
@@ -286,11 +302,77 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(await queued()).toEqual(
       [
         { linked_id: ids.deleted, reason: "account_deleted" },
-        { linked_id: ids.lea, reason: "org_deleted" },
-        { linked_id: ids.claire, reason: "org_deleted" },
+        { linked_id: ids.lea, reason: "account_deleted" },
+        { linked_id: ids.claire, reason: "account_deleted" },
       ].sort((a, b) => a.linked_id.localeCompare(b.linked_id)),
     )
     expect((await linkedIn(o.org.id)).map((row) => [row.linked_id, row.status])).toEqual([[ids.kept, "active"]])
+  })
+
+  it("should take an id out of the queue when its person links it again", async () => {
+    const { lea } = o.people
+    limit({ host_seats_max: { [CONNECTOR]: 1 } })
+    const linked = `x-${hex(4)}`
+    await assign(lea)
+    await link(o.org.id, lea, linked)
+    await removeConnectorSeat(ada().db, ada().identity, { connector: CONNECTOR, userId: lea.id })
+    expect(await queued()).toEqual([{ linked_id: linked, reason: "seat_removed" }])
+
+    await assign(lea)
+    expect(await relink(lea, await request(lea), linked)).toBeNull()
+
+    expect(await linkedIn(o.org.id)).toEqual([{ linked_id: linked, status: "active", status_reason: null }])
+    expect(await queued()).toEqual([])
+  })
+
+  it("should make a link wait for a concurrent removal of its person, then refuse it, leaving no active account", async () => {
+    const person = await newcomer()
+    const requestId = await request(person)
+    const admin = testAdminSql()
+    try {
+      let deleted: () => void = () => undefined
+      let commit: () => void = () => undefined
+      const removedNow = new Promise<void>((resolve) => (deleted = resolve))
+      const committed = new Promise<void>((resolve) => (commit = resolve))
+      const removal = admin.begin(async (tx) => {
+        await tx`delete from platform.members where org_id = ${o.org.id} and user_id = ${person.id}`
+        deleted()
+        await committed
+      })
+      await removedNow
+      const linking = relink(person, requestId, `y-${hex(4)}`)
+      // Sans le verrou de la ligne de membre, la liaison aboutirait pendant ce délai, avant le retrait.
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      commit()
+      await removal
+      expect(await linking).toBe("not_found")
+      expect(await linkedIn(o.org.id)).toEqual([])
+    } finally {
+      await admin.end({ timeout: 5 })
+    }
+  })
+
+  it("should take over once the linked accounts left by people removed before the trigger, queueing the ids no account still uses", async () => {
+    const [gone, alsoGone] = [await fx.createUser({ fullName: `Partie ${hex(3)}` }), await fx.createUser({ fullName: `Partie ${hex(3)}` })]
+    const ids = { orphan: `o-${hex(4)}`, used: `u-${hex(4)}` }
+    // Des comptes d'une personne qui n'est plus membre, posés comme avant le déclencheur ; l'un porte un identifiant que
+    // Paul, membre, relie aussi ailleurs.
+    await link(o.org.id, gone, ids.orphan)
+    await link(o.org.id, alsoGone, ids.used)
+    const other = await fx.buildReferenceOrg(o.people)
+    await link(other.org.id, o.people.paul, ids.used)
+
+    const [{ disabled }] = await fx.admin<{ disabled: number }[]>`select platform.release_orphan_hosted_accounts() as disabled`
+
+    expect(disabled).toBeGreaterThanOrEqual(2)
+    expect(await linkedIn(o.org.id)).toEqual(
+      [
+        { linked_id: ids.orphan, status: "disabled", status_reason: "member_removed" },
+        { linked_id: ids.used, status: "disabled", status_reason: "member_removed" },
+      ].sort((a, b) => a.linked_id.localeCompare(b.linked_id)),
+    )
+    expect(await queued()).toEqual([{ linked_id: ids.orphan, reason: "member_removed" }])
+    expect((await linkedIn(other.org.id)).map((row) => row.status)).toEqual(["active"])
   })
 
   it("should let no one but an administrator list, designate or remove a seat", async () => {

@@ -609,8 +609,12 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   seul (retrait d'une désignation : comptes désactivés `seat_removed`, identifiants mis en attente et rendus) ; les
   déclencheurs `members_release_hosted` (après le retrait d'un membre : ses comptes reliés de l'organisation désactivés
   `member_removed`, identifiants mis en attente) et `accounts_release_hosted` (après la suppression d'un compte relié,
-  organisation comprise). `forget_user` re-versionnée à signature identique (les sièges de la personne, `assigned_by`).
-  Additif, aucune ligne réécrite ; le paquet sans elle échoue sur les seules routes des sièges. Rien à relancer avant.
+  organisation comprise). `link_hosted_account` re-versionnée à signature identique (la ligne de membre partagée au
+  contrôle d'appartenance, puis relue ; l'identifiant relié sort de `hosted_releases`). Reprise unique à l'application
+  (`release_orphan_hosted_accounts`) : les comptes reliés en usage d'une personne qui n'est plus membre de leur
+  organisation passent `disabled` (`member_removed`), leurs identifiants libérés en file. `forget_user` re-versionnée à signature identique (les sièges de la personne, `assigned_by`).
+  Additif, sauf la reprise (des comptes orphelins désactivés) ; le paquet sans elle échoue sur les seules routes des
+  sièges. Rien à relancer avant.
   Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
