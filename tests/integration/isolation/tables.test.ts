@@ -49,6 +49,8 @@ const ANON_FUNCTIONS: Record<string, string> = {
   consume_upload_ticket: "ADR-018 § 3",
   // E12-S02 : deux compteurs d'une organisation lus sans session (membres, invitations en attente), rien d'autre.
   org_usage: "ADR-022 § 10",
+  // Le retour commun d'un consentement : l'origine retenue d'une demande en cours, par l'empreinte de son `state`, rien d'autre.
+  connector_consent_origin: "connecteurs-et-comptes.md § Consentement d'une personne",
 }
 
 /**
