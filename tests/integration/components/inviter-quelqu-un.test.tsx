@@ -79,6 +79,37 @@ describe("InviterQuelquUn fields", () => {
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
+  it("should show no « Équipes » section, nor its help, when no team can be offered", () => {
+    render(<InviterQuelquUn equipes={[]} rolesPermis={["member", "admin"]} equipeObligatoire={false} />)
+
+    expect(screen.queryByRole("group", { name: "Équipes" })).toBeNull()
+    expect(screen.queryByText("Elle rejoint les équipes cochées à sa première connexion.")).toBeNull()
+    expect(screen.getByRole("button", { name: "Envoyer l'invitation" })).toBeEnabled()
+  })
+
+  it("should tell a lead who leads no team why they cannot invite, rather than a form the service would refuse", () => {
+    render(<InviterQuelquUn equipes={[]} rolesPermis={["member"]} equipeObligatoire />)
+
+    expect(screen.getByText("Vous ne dirigez aucune équipe : demandez à un administrateur d'inviter cette personne.")).toBeInTheDocument()
+    expect(screen.queryByLabelText("Adresse email")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Envoyer l'invitation" })).toBeNull()
+  })
+
+  it("should not say the email is invalid when the empty field is left, only once it was filled, or at sending", async () => {
+    rendreAdmin()
+    const champ = screen.getByLabelText("Adresse email")
+
+    fireEvent.focus(champ)
+    fireEvent.blur(champ)
+    await act(async () => {})
+    expect(screen.queryByText("Saisissez une adresse email valide.")).toBeNull()
+    expect(champ).not.toHaveAttribute("aria-invalid", "true")
+
+    fireEvent.change(champ, { target: { value: "pas-une-adresse" } })
+    fireEvent.blur(champ)
+    expect(await screen.findByText("Saisissez une adresse email valide.")).toBeInTheDocument()
+  })
+
   it("should mount the status region empty from the start", () => {
     rendreAdmin()
     expect(screen.getByRole("status")).toBeEmptyDOMElement()

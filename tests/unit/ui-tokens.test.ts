@@ -171,6 +171,25 @@ describe("ui/ design tokens (ADR-008)", () => {
     expect([plafonds[".oto-menu"], plafonds[".oto-pop.oto-menu-du-compte > .oto-menu"]]).toEqual(["min(420px, 60vh)", "calc(100dvh - var(--space-8))"])
   })
 
+  it("should start a dialog from the root's text, whatever the alignment of the element it is opened from", () => {
+    // Un `<dialog>` hérite de son parent du document, même dans la couche du dessus : ouvert depuis la cellule des gestes
+    // d'un tableau (`text-align: end`, `nowrap`), son titre et son texte s'alignaient à droite.
+    const declarations: Record<string, string> = {}
+    postcss.parse(fs.readFileSync(path.join(uiDir, "ds/components/css/dialog.css"), "utf8")).walkRules(".oto-dialog", (regle) => {
+      regle.walkDecls((declaration) => {
+        declarations[declaration.prop] = declaration.value
+      })
+    })
+    expect(declarations).toMatchObject({
+      "text-align": "start",
+      "white-space": "normal",
+      "font-weight": "var(--fw-regular)",
+      "font-variant-numeric": "normal",
+      "letter-spacing": "normal",
+      "text-transform": "none",
+    })
+  })
+
   it("should not keep the entrance transform of a layer a Select list can open in", () => {
     // `Select` monte sa liste, en `position: fixed`, dans le `.oto-pop` ou le `<dialog>` de son déclencheur : un `transform`
     // animé qui persiste (`both`, `forwards`) en fait le bloc conteneur de la liste, qui se pose alors hors du panneau.

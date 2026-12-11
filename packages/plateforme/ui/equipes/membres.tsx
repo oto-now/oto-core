@@ -1,11 +1,12 @@
-// L'onglet « Membres » (E05-S03, AC4 à AC9 ; porté sur oto-frontend par E05-S09 partie d1) : les tuiles qui
-// filtrent, la recherche, puis le tableau des personnes, où chaque invitation en attente est une ligne.
+// L'onglet « Membres » (E05-S03, AC4 à AC9 ; porté sur oto-frontend par E05-S09 partie d1) : la recherche et la
+// puce des invitations en attente quand elles servent, le tableau des personnes, où chaque invitation en attente est
+// une ligne, puis, pour qui administre, la carte de l'accès par domaine email.
 // Server Component : il lit les données reçues, les cherche, filtre et trie selon l'adresse de l'hôte, et ne
 // passe aux îlots que des données et des adresses. Porté d'oto-frontend (`members-table.tsx`, `MembersTable`) :
-// un seul conteneur, cible du repli du focus hors de la tabulation ; les tuiles en tête. Changé : une lecture
-// dont dépendent les invitations (elles-mêmes, ou les équipes qui les nomment) se dit par son alerte, et le
-// tableau montre alors les membres seuls, sans tuile d'invitations (on ne sait pas), jamais « Équipe
-// inconnue » (AC2). Retiré : TanStack Query et `useMe` (qui regarde est servi par la page).
+// un seul conteneur, cible du repli du focus hors de la tabulation. Changé : une lecture dont dépendent les
+// invitations (elles-mêmes, ou les équipes qui les nomment) se dit par son alerte, et le tableau montre alors les
+// membres seuls, sans filtre d'invitations (on ne sait pas), jamais « Équipe inconnue » (AC2). Retiré : les
+// tuiles de comptes, qui redisaient le compte de l'en-tête et de l'onglet. Retiré : TanStack Query et `useMe` (qui regarde est servi par la page).
 import type { MemberView, OpenEntry, ReglagesDesListes, TeamView } from "../../schemas"
 import type { Resultat } from "../api/resultat"
 import { ErreurDeLecture } from "../components/erreur-de-lecture"
@@ -59,8 +60,7 @@ export function OngletMembres(props: OngletMembresProps) {
   return (
     <div id={ANCRE_DES_PERSONNES} tabIndex={-1} className="flex flex-col gap-4">
       <OutilsDesPersonnes
-        nomOrganisation={nomOrganisation}
-        personnes={membres.data.length}
+        lignes={membres.data.length + (lues ? lues.invitations.length : 0)}
         invitations={lues ? lues.invitations.length : null}
         filtre={reglages.filter}
         q={reglages.q}
