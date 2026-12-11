@@ -595,6 +595,17 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   d'un hôte qui déclare `consentReturnOrigin` y lit où renvoyer le navigateur. Additif ; le paquet sans elle échoue au
   départ d'un consentement ; un paquet plus ancien avec elle laisse la colonne nulle. Rien à relancer avant. Rollback
   dans le fichier.
+- `20261211141649_platform_sieges_des_connecteurs.sql` (sièges désignés d'un connecteur à clé de l'hôte, connecteurs et
+  comptes § Compte de l'hôte et compte rattaché) : la table `connector_seats` (organisation, connecteur, personne,
+  `assigned_by`, `assigned_at` ; clé primaire `(org_id, connector, user_id)`), sa clé vers `members` en cascade (un
+  non-membre refusé, le siège d'une personne retirée libéré dans la même transaction), sa clé vers `connectors`, un index
+  `(org_id, user_id)` ; RLS : lecture par les membres, ajout et retrait sous le rôle du serveur seul (`platform_server`),
+  aucune mise à jour. `hosted_ids_released(connecteur, identifiants)`, `security definer` accordée au rôle du serveur
+  seul : les identifiants chez le tiers qu'aucun compte non désactivé de ce connecteur ne porte plus, dans aucune
+  organisation, à supprimer chez le tiers au retrait d'une désignation. `forget_user` re-versionnée à signature identique
+  (les sièges de la personne, `assigned_by`).
+  Additif, aucune ligne réécrite ; le paquet sans elle échoue sur les seules routes des sièges. Rien à relancer avant.
+  Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

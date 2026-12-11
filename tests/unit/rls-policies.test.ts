@@ -155,6 +155,9 @@ ADDED.push("private_connector_versions_select_member", "private_connector_versio
 // Les équipes d'une invitation (`20261202185231`, personne en attente) : lues, ajoutées et retirées par l'administrateur
 // ou le responsable de l'équipe de la ligne, sur une invitation ouverte de l'organisation (`ROLE_REQUIRED`).
 ADDED.push("invitation_teams_select_admin_lead", "invitation_teams_insert_admin_lead", "invitation_teams_delete_admin_lead")
+// Les sièges désignés d'un connecteur à clé de l'hôte (`20261211141649`) : lus par les membres, écrits sous le rôle du
+// serveur seul, sur l'organisation de l'appelant, à son nom ; le service décide (administrateur, `host_seats_max`).
+ADDED.push("connector_seats_select_member", "connector_seats_insert_server", "connector_seats_delete_server")
 
 /** Portée plateforme : les seules policies où `is_staff()` reste (HN-E01S08-3). */
 const PLATFORM_SCOPE = [

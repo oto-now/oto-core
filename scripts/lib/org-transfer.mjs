@@ -271,7 +271,9 @@ NEVER_EXPORTED.push('hosted_link_requests')
 // Les connecteurs privés (`private_connectors`, leurs versions) : écrits par l'équipe plateforme seule, comme l'API de
 // l'hôte ; refaits sur l'hôte cible par l'administration, où leur définition se relit et se réenregistre. Leurs comptes
 // et leurs activations restent aussi hors de l'export (`notPrivate`).
-NEVER_EXPORTED.push('account_share_events', 'erased_files', 'jobs', 'comment_mails', 'comment_mail_items', 'host_apis', 'private_connectors', 'private_connector_versions')
+// Les sièges désignés d'un connecteur à clé de l'hôte (`connector_seats`) : bornés par la capacité que l'hôte vend à
+// l'organisation, qu'un import ne porte pas ; un administrateur les désigne de nouveau sur l'hôte cible.
+NEVER_EXPORTED.push('account_share_events', 'erased_files', 'jobs', 'comment_mails', 'comment_mail_items', 'host_apis', 'private_connectors', 'private_connector_versions', 'connector_seats')
 
 /** @param {string} name */
 function tableSpec(name) {

@@ -47,6 +47,7 @@ export const ORG_TABLES = [
   deleted('access_rules'),
   deleted('account_share_events'),
   deleted('connector_activations'),
+  deleted('connector_seats'),
   deleted('host_apis'),
   deleted('private_connectors'),
   deleted('private_connector_versions'),

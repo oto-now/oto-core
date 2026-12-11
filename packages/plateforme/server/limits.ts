@@ -9,6 +9,8 @@
 import * as z from "zod/v4"
 import { ORG_QUOTA_BYTES, orgLimitsSchema, type LimitState, type OrgLimits, type OrgLimitsView } from "../schemas"
 import { administrators, isOrgAdmin } from "./access"
+import { declaredConnector } from "./catalog/connector-source"
+import { takesHostKey } from "./connectors/host-fields"
 import { createAnonPlatformDb, type PlatformDb } from "./db"
 import { memberDirectoryIn } from "./directory"
 import { inTransaction, invalidInput, PlatformError } from "./errors"
@@ -101,6 +103,16 @@ export async function deprecatedLimitWarnings(orgs: readonly { id: string; slug:
   ]
 }
 
+/**
+ * Vrai pour un connecteur qui peut avoir des sièges (`host_seats_max`) : déclaré, à compte rattaché (`accountIdentity`,
+ * toujours à un seul accès) et payé par la clé de l'hôte (un champ `holder: host`). Le schéma du registre ne connaît pas
+ * la déclaration : sans ce contrôle, une clé mal nommée chez l'hôte ne limiterait rien, en silence.
+ */
+function seatsConnector(name: string): boolean {
+  const found = declaredConnector(name)
+  return found !== null && found.definition.accountIdentity !== undefined && found.accesses.length === 1 && takesHostKey(found.accesses[0].definition)
+}
+
 /** Les capacités de l'organisation, lues chez l'hôte et validées ; `{}` sans source. */
 export async function orgLimits(org: { id: string; slug: string }): Promise<OrgLimits> {
   if (!source) return {}
@@ -112,6 +124,10 @@ export async function orgLimits(org: { id: string; slug: string }): Promise<OrgL
   }
   const parsed = orgLimitsSchema.safeParse(returned ?? {})
   if (!parsed.success) throw sourceFailure(org.slug, "function returned invalid limits")
+  const unseated = Object.keys(parsed.data.host_seats_max ?? {}).filter((name) => !seatsConnector(name))
+  if (unseated.length > 0) {
+    throw sourceFailure(org.slug, `function set host_seats_max for ${unseated.join(", ")}, not a declared connector with linked accounts on the host's key`)
+  }
   warnDeprecated(org.slug, parsed.data)
   return parsed.data
 }
@@ -228,6 +244,24 @@ export async function requireUnderAccountsPerOwner(sql: Tx, scope: LimitScope, a
   const whose = owner.kind === "user" ? "one person" : owner.kind === "team" ? "one team" : "the organisation"
   const text = `${scope.identity.org.name} is limited to ${max} ${connector} ${max > 1 ? "accounts" : "account"} for ${whose}, disabled ones aside.`
   await atLimit(sql, scope, { name: "accounts_per_owner_max", max, used, text })
+}
+
+/**
+ * La place d'une personne sur un connecteur à sièges (`host_seats_max`), dans la transaction qui la désigne, sous le
+ * verrou des limites : `held` si elle y est déjà désignée (rien n'est compté), `free` s'il reste une place. Au plafond,
+ * comme `requireUnderLimit` ; l'équipe plateforme passe. L'appelant a lu `max` dans les capacités de l'hôte.
+ */
+export async function requireHostSeat(sql: Tx, scope: LimitScope, seat: { connector: string; userId: string; max: number }): Promise<"held" | "free"> {
+  const { connector, userId, max } = seat
+  await lockLimits(sql, scope.identity)
+  const [{ used, held }] = await sql<{ used: number; held: boolean }[]>`
+    select count(*)::int as used, coalesce(bool_or(user_id = ${userId}), false) as held
+      from platform.connector_seats where org_id = ${scope.identity.org.id} and connector = ${connector}`
+  if (held) return "held"
+  if (used < max) return "free"
+  const text = `${scope.identity.org.name} is limited to ${max} ${connector} ${max > 1 ? "seats" : "seat"}.`
+  await atLimit(sql, scope, { name: "host_seats_max", max, used, text })
+  return "free"
 }
 
 /**
