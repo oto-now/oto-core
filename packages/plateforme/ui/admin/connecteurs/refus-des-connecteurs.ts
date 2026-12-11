@@ -30,6 +30,13 @@ const PROPRES: MessagesDuGeste = {
 /** Ce que la réactivation dit de ses refus, par raison (`ActionPlateforme`). */
 export const REFUS_DE_LA_REACTIVATION: MessagesDuGeste = { ...PROPRES, closed: `${FERME}. Un administrateur peut le débloquer.` }
 
+/**
+ * Deux refus d'un consentement ou d'un branchement, que le départ (`ConnexionParConsentement`) et le retour
+ * (`echecDuConsentement`) disent de la même façon : l'application sans la configuration du service, le tiers en échec.
+ */
+export const CONNEXION_NON_CONFIGUREE = "La connexion à ce service n'est pas configurée sur cette application."
+export const ECHEC_DU_TIERS = "Le service tiers n'a pas pu terminer la connexion. Réessayez plus tard."
+
 /** Un nom déjà porté par un connecteur du même propriétaire. */
 export const NOM_PRIS = "Un connecteur du même propriétaire porte déjà ce nom."
 

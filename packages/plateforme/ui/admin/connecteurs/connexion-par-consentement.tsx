@@ -8,10 +8,28 @@
 // sienne : ce bouton n'est que le défaut du paquet.
 import { useState } from "react"
 import { ArrowSquareOut } from "@phosphor-icons/react/dist/csr/ArrowSquareOut"
-import { appelerPlateforme } from "../../api/client"
-import { messageDErreur } from "../../api/messages"
+import { appelerPlateforme, type ErreurPlateforme } from "../../api/client"
+import { messageDErreur, type MessagesDuGeste } from "../../api/messages"
 import { Icon } from "../../ds/react/icon"
 import { Alert, Button } from "../../ds/react/primitives"
+import { CONNEXION_NON_CONFIGUREE, ECHEC_DU_TIERS, refusDuConnecteur } from "./refus-des-connecteurs"
+
+/**
+ * Ce que le départ dit de ses refus nommés (`startConnectorConsent`, `startHostedLink`) : l'hôte qui ne donne pas sa clé
+ * à cette organisation (`host_closed`), l'application sans la configuration du service (`not_enabled`), le tiers qui a
+ * refusé ou n'a pas répondu (`upstream_error`, rien n'est enregistré).
+ */
+const PROPRES_DU_DEPART: MessagesDuGeste = {
+  host_closed: "Ce service n'est pas ouvert à votre organisation sur cette application. Demandez-le à l'équipe qui la gère.",
+  not_enabled: CONNEXION_NON_CONFIGUREE,
+  upstream_error: ECHEC_DU_TIERS,
+}
+
+/** La phrase d'un refus du départ : l'outil bloqué par un administrateur se dit comme ailleurs dans l'écran Connecteurs. */
+function refusDuDepart(erreur: ErreurPlateforme): string {
+  if (erreur.code === "not_enabled" && erreur.raison === "closed") return refusDuConnecteur(erreur)
+  return messageDErreur(erreur, PROPRES_DU_DEPART)
+}
 
 type ConnexionProps = {
   /** La porte du parcours : le consentement (`oauth2_user`) ou le branchement hébergé (`accountIdentity`). */
@@ -51,7 +69,7 @@ export function ConnexionParConsentement({ ressource, connecteur, acces, libelle
     const reponse = await appelerPlateforme<{ url: string }>({ methode: "POST", ressource, corps })
     if (reponse.erreur) {
       apresUnEchec?.()
-      setErreur(messageDErreur(reponse.erreur))
+      setErreur(refusDuDepart(reponse.erreur))
       setEnCours(false)
       return
     }
