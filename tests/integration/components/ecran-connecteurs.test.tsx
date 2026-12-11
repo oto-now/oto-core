@@ -636,6 +636,31 @@ describe("EcranConnecteurs, adding a connector", () => {
     expect(fenetre.getByRole("heading", { name: "Choisir un outil" })).toHaveFocus()
   })
 
+  it("should say each named refusal of the departure to the third party, never the generic sentence", async () => {
+    const refus = [
+      { erreur: { code: "upstream_error" }, phrase: "Le service tiers n'a pas pu terminer la connexion. Réessayez plus tard." },
+      { erreur: { code: "not_enabled" }, phrase: "La connexion à ce service n'est pas configurée sur cette application." },
+      {
+        erreur: { code: "not_enabled", details: { reason: "host_closed" } },
+        phrase: "Ce service n'est pas ouvert à votre organisation sur cette application. Demandez-le à l'équipe qui la gère.",
+      },
+      {
+        erreur: { code: "not_enabled", details: { reason: "closed", administrators: [{ name: "Claire Morel" }] } },
+        phrase: "Cet outil a été bloqué pour l'organisation par un administrateur. Un administrateur peut le débloquer : Claire Morel.",
+      },
+    ]
+    for (const { erreur, phrase } of refus) {
+      fetchMock.mockResolvedValue(reponse(erreur.code === "upstream_error" ? 502 : 403, { error: erreur }))
+      const { unmount } = rendre({ connectors: [MAIL, CRM, MS] })
+      const fenetre = ouvrirLaFenetre()
+      fireEvent.click(fenetre.getByRole("button", { name: "Microsoft 365" }))
+      fireEvent.click(fenetre.getByRole("button", { name: "Connecter mon compte Microsoft 365" }))
+      expect(await fenetre.findByText(phrase)).toBeInTheDocument()
+      expect(fenetre.queryByText(/Une erreur est survenue/)).toBeNull()
+      unmount()
+    }
+  })
+
   it("should say so to a member who can add nothing, and put a tool blocked by an administrator at the bottom, greyed, saying by whom and whom to ask", () => {
     const { unmount } = rendre({ connectors: [MAIL] })
     expect(ouvrirLaFenetre().getByText("Aucun outil à ajouter pour l'instant. Un administrateur peut ajouter un connecteur et le partager avec vous.")).toBeInTheDocument()
