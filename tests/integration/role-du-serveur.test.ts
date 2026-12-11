@@ -92,6 +92,7 @@ const RESERVED: Record<string, string> = {
   "platform.forget_account_probe(uuid)": "the change of the account's key, decided by the server",
   "platform.pseudonym_org(uuid,text,text)": "the salt and the witness of the server's key",
   "platform.purge_transit_files(uuid)": "the transit files of others, which the caller cannot see",
+  "platform.release_seat_accounts(uuid,uuid,text)": "the release of ids at the third party, judged on accounts of other organisations the caller cannot see (removeConnectorSeat)",
   "platform.signup_org(text,text,text,text[])": "the addresses given by the host",
 }
 

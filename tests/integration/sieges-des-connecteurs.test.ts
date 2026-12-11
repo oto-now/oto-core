@@ -2,8 +2,9 @@
 // Les sièges désignés d'un connecteur à clé de l'hôte (`connecteurs-et-comptes.md` § Compte de l'hôte et compte
 // rattaché), sur une vraie base : la capacité `host_seats_max` lue chez l'hôte et contrôlée contre la déclaration,
 // la désignation par un administrateur sous le verrou des limites (plafond, idempotence, non-membre, course), le siège
-// libéré par le retrait du membre, le retrait d'une désignation qui désactive les comptes de la personne et rend les
-// identifiants à supprimer chez le tiers, et la porte `admin/connector-seats`. Un faux port du branchement tient lieu du tiers :
+// libéré par le retrait du membre, qui désactive aussi ses comptes reliés, le retrait d'une désignation qui désactive les
+// comptes de la personne et rend les identifiants à supprimer chez le tiers, leur mise en attente (`hosted_releases`,
+// suppression d'un compte et d'une organisation comprises), et la porte `admin/connector-seats`. Un faux port du branchement tient lieu du tiers :
 // aucun réseau. Clé et identifiants tirés à l'exécution.
 import { randomBytes } from "crypto"
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
@@ -68,6 +69,21 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   const assign = (person: SqlUser, by: Session = ada()) => assignConnectorSeat(by.db, by.identity, { connector: CONNECTOR, userId: person.id })
   const seatsOf = async () =>
     (await fx.admin<{ user_id: string }[]>`select user_id from platform.connector_seats where org_id = ${o.org.id} and connector = ${CONNECTOR}`).map((row) => row.user_id)
+  /** Un compte du connecteur relié chez le tiers à `linkedId`, à `person` dans `orgId`, posé comme le ferait le branchement. */
+  const link = async (orgId: string, person: SqlUser, linkedId: string, status = "active") => {
+    await fx.admin`
+      insert into platform.accounts (org_id, connector, owner_kind, owner_user_id, label, mode, status, linked_id)
+      values (${orgId}, ${CONNECTOR}, 'user', ${person.id}, ${`Compte ${hex(4)}`}, 'reel', ${status}, ${linkedId})`
+  }
+  /** Les identifiants du connecteur en attente de suppression chez le tiers, avec leur raison. */
+  const queued = async () =>
+    await fx.admin<{ linked_id: string; reason: string }[]>`
+      select linked_id, reason from platform.hosted_releases where connector = ${CONNECTOR} order by linked_id`
+  /** Les comptes du connecteur reliés chez le tiers dans `orgId` : identifiant, état et raison. */
+  const linkedIn = async (orgId: string) =>
+    await fx.admin<{ linked_id: string; status: string; status_reason: string | null }[]>`
+      select linked_id, status, status_reason from platform.accounts
+       where org_id = ${orgId} and connector = ${CONNECTOR} and linked_id is not null order by linked_id`
 
   beforeAll(async () => {
     registerConnectors([hostedConnector(CONNECTOR), describedConnector(KEYED)], {
@@ -86,6 +102,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     // Chaque cas part sans siège ni compte du connecteur.
     await fx.admin`delete from platform.connector_seats where org_id = ${o.org.id}`
     await fx.admin`delete from platform.accounts where org_id = ${o.org.id} and connector in ${fx.admin([CONNECTOR, KEYED])}`
+    await fx.admin`delete from platform.hosted_releases where connector in ${fx.admin([CONNECTOR, KEYED])}`
   })
 
   afterAll(async () => {
@@ -93,6 +110,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     await fx?.cleanup()
     const admin = testAdminSql()
     try {
+      // Les identifiants que la suppression des organisations de test a mis en attente de suppression chez le tiers.
+      await admin`delete from platform.hosted_releases where connector in ${admin([CONNECTOR, KEYED])}`
       await admin`delete from platform.connectors where name in ${admin([CONNECTOR, KEYED])}`
     } finally {
       await admin.end({ timeout: 5 })
@@ -161,6 +180,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const removal = await removeConnectorSeat(ada().db, ada().identity, { connector: CONNECTOR, userId: lea.id })
 
     expect(removal).toEqual({ userId: lea.id, releasedLinkedIds: [ids.active, ids.disabled].sort() })
+    // Rendus, et mis en attente de suppression chez le tiers ; celui de Claire, encore en usage, non.
+    expect(await queued()).toEqual([ids.active, ids.disabled].sort().map((linked_id) => ({ linked_id, reason: "seat_removed" })))
     expect(await seatsOf()).toEqual([claire.id])
     const accounts = await fx.admin<{ owner_user_id: string; connector: string; linked_id: string | null; status: string; status_reason: string | null }[]>`
       select owner_user_id, connector, linked_id, status, status_reason from platform.accounts
@@ -203,6 +224,75 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     await fx.admin`delete from platform.accounts where org_id = ${other.org.id} and connector = ${CONNECTOR}`
   })
 
+  it("should name one seat in the singular, and none or several in the plural, at the limit", async () => {
+    limit({ host_seats_max: { [CONNECTOR]: 1 } })
+    await assign(o.people.claire)
+    expect((await refusal(assign(o.people.lea)))?.message).toBe(`${o.org.name} is limited to 1 ${CONNECTOR} seat.`)
+    limit({ host_seats_max: { [CONNECTOR]: 0 } })
+    expect((await refusal(assign(o.people.lea)))?.message).toBe(`${o.org.name} is limited to 0 ${CONNECTOR} seats.`)
+  })
+
+  it("should disable the linked accounts of a member removed from the organisation and queue their ids, leaving one paid account per seat", async () => {
+    limit({ host_seats_max: { [CONNECTOR]: 1 } })
+    const [first, second] = [await newcomer(), await newcomer()]
+    const ids = { first: `a-${hex(4)}`, second: `b-${hex(4)}` }
+    await assign(first)
+    await link(o.org.id, first, ids.first)
+
+    await removeMember(ada().db, ada().identity, first.id)
+
+    expect(await linkedIn(o.org.id)).toEqual([{ linked_id: ids.first, status: "disabled", status_reason: "member_removed" }])
+    expect(await queued()).toEqual([{ linked_id: ids.first, reason: "member_removed" }])
+    await assign(second)
+    await link(o.org.id, second, ids.second)
+    expect((await linkedIn(o.org.id)).filter((row) => row.status === "active").map((row) => row.linked_id)).toEqual([ids.second])
+  })
+
+  it("should not queue an id the removed member still uses in another organisation, then queue it once she leaves that one too", async () => {
+    const other = await fx.buildReferenceOrg(o.people)
+    const otherAda = { db: fx.as(o.people.ada), identity: await resolveIdentity(fx.as(o.people.ada), other.host, { userId: o.people.ada.id, email: o.people.ada.email }) }
+    const person = await newcomer()
+    await fx.addMember(other.org.id, person.id)
+    const shared = `x-${hex(4)}`
+    await link(o.org.id, person, shared)
+    await link(other.org.id, person, shared)
+
+    await removeMember(ada().db, ada().identity, person.id)
+    expect([await linkedIn(o.org.id), (await linkedIn(other.org.id)).map((row) => row.status)]).toEqual([
+      [{ linked_id: shared, status: "disabled", status_reason: "member_removed" }],
+      ["active"],
+    ])
+    expect(await queued()).toEqual([])
+
+    await removeMember(otherAda.db, otherAda.identity, person.id)
+    expect(await linkedIn(other.org.id)).toEqual([{ linked_id: shared, status: "disabled", status_reason: "member_removed" }])
+    expect(await queued()).toEqual([{ linked_id: shared, reason: "member_removed" }])
+  })
+
+  it("should queue the ids of a deleted account, and of every linked account of a deleted organisation", async () => {
+    const gone = await fx.buildReferenceOrg(o.people)
+    const ids = { deleted: `d-${hex(4)}`, lea: `l-${hex(4)}`, claire: `c-${hex(4)}`, kept: `k-${hex(4)}` }
+    await link(gone.org.id, o.people.lea, ids.deleted)
+    await link(gone.org.id, o.people.lea, ids.lea, "disabled")
+    await link(gone.org.id, o.people.claire, ids.claire)
+    // Le même identifiant relié par Paul dans l'organisation de référence, qui reste : il y sert encore.
+    await link(gone.org.id, o.people.paul, ids.kept)
+    await link(o.org.id, o.people.paul, ids.kept)
+
+    await fx.admin`delete from platform.accounts where org_id = ${gone.org.id} and linked_id = ${ids.deleted}`
+    expect(await queued()).toEqual([{ linked_id: ids.deleted, reason: "account_deleted" }])
+
+    await fx.admin`delete from platform.orgs where id = ${gone.org.id}`
+    expect(await queued()).toEqual(
+      [
+        { linked_id: ids.deleted, reason: "account_deleted" },
+        { linked_id: ids.lea, reason: "org_deleted" },
+        { linked_id: ids.claire, reason: "org_deleted" },
+      ].sort((a, b) => a.linked_id.localeCompare(b.linked_id)),
+    )
+    expect((await linkedIn(o.org.id)).map((row) => [row.linked_id, row.status])).toEqual([[ids.kept, "active"]])
+  })
+
   it("should let no one but an administrator list, designate or remove a seat", async () => {
     const { lea, claire } = o.people
     limit({ host_seats_max: { [CONNECTOR]: 5 } })
@@ -223,6 +313,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(await refusal(assign(o.people.lea))).toMatchObject({ code: "not_enabled", details: { reason: "host_closed" } })
     registerOrgLimits(null)
     expect(await refusal(assign(o.people.lea))).toMatchObject({ code: "not_enabled", details: { reason: "host_closed" } })
+    // Déjà désignée : désignée de nouveau, elle retrouve la liste telle quelle, sans refus, comme une seconde désignation.
+    expect(await assign(o.people.claire)).toMatchObject({ max: null, used: 1, seats: [{ user: { id: o.people.claire.id } }] })
     expect(await listConnectorSeats(ada().db, ada().identity, { connector: CONNECTOR })).toMatchObject({ max: null, used: 1 })
     expect(await removeConnectorSeat(ada().db, ada().identity, { connector: CONNECTOR, userId: o.people.claire.id })).toEqual({ userId: o.people.claire.id, releasedLinkedIds: [] })
     expect(await seatsOf()).toEqual([])

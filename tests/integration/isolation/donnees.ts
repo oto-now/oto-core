@@ -54,9 +54,10 @@ const PARENTS: Readonly<Record<string, { table: string; column: string }>> = {
 
 /**
  * Sans organisation : l'équipe plateforme, lue à part (AC5) ; les correspondances d'émetteur (E01-S11), lues par leur
- * personne ; les connecteurs de l'hôte, lus par tous (prise des connecteurs).
+ * personne ; les connecteurs de l'hôte, lus par tous (prise des connecteurs) ; les identifiants libérés en attente de
+ * suppression chez le tiers, lus par le rôle du serveur seul (sièges des connecteurs).
  */
-const WITHOUT_ORG: readonly string[] = ["platform_staff", "identities", "connectors"]
+const WITHOUT_ORG: readonly string[] = ["platform_staff", "identities", "connectors", "hosted_releases"]
 
 export type Place = { id: string; slug: string; prefix: string; name: string; host: string; domains: string }
 export type Who = "a" | "b" | "c" | "p"

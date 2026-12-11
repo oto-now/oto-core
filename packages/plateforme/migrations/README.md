@@ -600,10 +600,16 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   `assigned_by`, `assigned_at` ; clé primaire `(org_id, connector, user_id)`), sa clé vers `members` en cascade (un
   non-membre refusé, le siège d'une personne retirée libéré dans la même transaction), sa clé vers `connectors`, un index
   `(org_id, user_id)` ; RLS : lecture par les membres, ajout et retrait sous le rôle du serveur seul (`platform_server`),
-  aucune mise à jour. `hosted_ids_released(connecteur, identifiants)`, `security definer` accordée au rôle du serveur
-  seul : les identifiants chez le tiers qu'aucun compte non désactivé de ce connecteur ne porte plus, dans aucune
-  organisation, à supprimer chez le tiers au retrait d'une désignation. `forget_user` re-versionnée à signature identique
-  (les sièges de la personne, `assigned_by`).
+  aucune mise à jour. La table `hosted_releases` (connecteur, identifiant chez le tiers, raison, date ; clé primaire
+  `(connector, linked_id)`, clé vers `connectors`, aucune vers `orgs`) : les identifiants libérés en attente de suppression
+  chez le tiers, lus par le rôle du serveur seul, écrits par les fonctions qui suivent. `hosted_ids_released`
+  (identifiants qu'aucun compte en usage ne porte plus : non désactivé et, compte personnel, dont la personne est encore
+  membre) et `queue_hosted_releases` (sous le verrou 7601 de chaque identifiant, celui de `link_hosted_account` ; met en
+  attente et rend), appelées par les seules fonctions de la base ; `release_seat_accounts`, accordée au rôle du serveur
+  seul (retrait d'une désignation : comptes désactivés `seat_removed`, identifiants mis en attente et rendus) ; les
+  déclencheurs `members_release_hosted` (après le retrait d'un membre : ses comptes reliés de l'organisation désactivés
+  `member_removed`, identifiants mis en attente) et `accounts_release_hosted` (après la suppression d'un compte relié,
+  organisation comprise). `forget_user` re-versionnée à signature identique (les sièges de la personne, `assigned_by`).
   Additif, aucune ligne réécrite ; le paquet sans elle échoue sur les seules routes des sièges. Rien à relancer avant.
   Rollback dans le fichier.
 

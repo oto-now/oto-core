@@ -158,6 +158,9 @@ ADDED.push("invitation_teams_select_admin_lead", "invitation_teams_insert_admin_
 // Les sièges désignés d'un connecteur à clé de l'hôte (`20261211141649`) : lus par les membres, écrits sous le rôle du
 // serveur seul, sur l'organisation de l'appelant, à son nom ; le service décide (administrateur, `host_seats_max`).
 ADDED.push("connector_seats_select_member", "connector_seats_insert_server", "connector_seats_delete_server")
+// Les identifiants libérés en attente de suppression chez le tiers (`20261211141649`), sans organisation : lus par le
+// rôle du serveur seul ; écrits par les fonctions de libération seules.
+ADDED.push("hosted_releases_select_server")
 
 /** Portée plateforme : les seules policies où `is_staff()` reste (HN-E01S08-3). */
 const PLATFORM_SCOPE = [

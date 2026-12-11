@@ -871,7 +871,10 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
   (par nom de connecteur à compte rattaché payé par la clé de l'hôte, les personnes qu'un administrateur peut y
   désigner : `assignConnectorSeat`, `admin/connector-seats/<connecteur>` ; `removeConnectorSeat` désactive ses
   comptes du connecteur et rend les identifiants à supprimer chez le tiers, `releasedLinkedIds` ; une clé qui nomme un
-  autre connecteur refuse comme une valeur hors schéma). Elle est appelée à
+  autre connecteur refuse comme une valeur hors schéma : un hôte qui pose `host_seats_max` appelle donc
+  `registerConnectors` avant, au même chargement, sinon chaque geste bridé de l'organisation refuse en `internal`).
+  Les identifiants chez le tiers libérés (retrait d'un siège, d'un membre, d'un compte relié, d'une organisation)
+  attendent leur suppression chez le tiers dans `platform.hosted_releases`, lue par le rôle du serveur. Elle est appelée à
   chaque écriture bridée et par `orgLimitsView` ; une clé inconnue, une valeur hors schéma ou une
   exception refusent l'écriture (`internal`), jamais « sans limite ».
 - **Refus** : `forbidden`, `details: { reason: "limit", limit, max }` ; le stockage, `too_large`,

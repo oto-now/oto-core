@@ -259,7 +259,7 @@ export async function requireHostSeat(sql: Tx, scope: LimitScope, seat: { connec
       from platform.connector_seats where org_id = ${scope.identity.org.id} and connector = ${connector}`
   if (held) return "held"
   if (used < max) return "free"
-  const text = `${scope.identity.org.name} is limited to ${max} ${connector} ${max > 1 ? "seats" : "seat"}.`
+  const text = `${scope.identity.org.name} is limited to ${max} ${connector} ${max === 1 ? "seat" : "seats"}.`
   await atLimit(sql, scope, { name: "host_seats_max", max, used, text })
   return "free"
 }

@@ -3,9 +3,10 @@
 // (`host_seats_max`, `limits.ts`) ; un siège est une personne désignée par un administrateur de l'organisation. Lister,
 // désigner, retirer, pour l'administrateur seul. La liste vit dans `platform.connector_seats`, écrite sous le rôle du
 // serveur ; sa clé vers `members` la garde : une personne retirée de l'organisation perd son siège dans la même
-// transaction. Retirer une désignation désactive ses comptes de ce connecteur dans l'organisation et rend ceux de leurs
-// identifiants chez le tiers qu'aucun compte actif ne porte plus, à supprimer chez le tiers par l'hôte. Sans ce module, un hôte ne pourrait borner ce que lui
-// coûte un connecteur qu'en filtrant les routes du paquet.
+// transaction, et la base désactive ses comptes reliés (déclencheur `members_release_hosted`). Retirer une désignation
+// désactive ses comptes de ce connecteur dans l'organisation et rend ceux de leurs identifiants chez le tiers qu'aucun
+// compte en usage ne porte plus, à supprimer chez le tiers par l'hôte, mis aussi en attente (`hosted_releases`). Sans ce
+// module, un hôte ne pourrait borner ce que lui coûte un connecteur qu'en filtrant les routes du paquet.
 import { connectorRefSchema, connectorSeatSchema, type ConnectorSeatRemoval, type ConnectorSeats } from "../../schemas"
 import type { PlatformDb } from "../db"
 import { memberDirectoryIn, type DirectoryEntry } from "../directory"
@@ -15,9 +16,6 @@ import { orgLimits, requireHostSeat } from "../limits"
 import { requireAdmin, unknownMember } from "../members"
 import type { Tx } from "../sql"
 import { keepDeclaredConnector } from "./declaration"
-
-/** La raison que porte un compte désactivé au retrait du siège de sa personne (`accounts.status_reason`). */
-export const SEAT_REMOVED = "seat_removed"
 
 type SeatRow = { user_id: string; assigned_by: string | null; assigned_at: string }
 
@@ -53,6 +51,21 @@ function noSeats(identity: Identity, connector: string): PlatformError {
   )
 }
 
+/**
+ * Une désignation sur un connecteur dont l'hôte a retiré les sièges : la personne déjà désignée retrouve la liste telle
+ * quelle (désigner deux fois ne change rien) ; toute autre, `not_enabled` (`host_closed`).
+ */
+async function alreadySeated(db: PlatformDb, identity: Identity, seat: { connector: string; userId: string }): Promise<ConnectorSeats> {
+  const { connector, userId } = seat
+  const orgId = identity.org.id
+  const seats = await inTransaction(db, "assignConnectorSeat: connector_seats", async (sql) => {
+    const [held] = await sql`select 1 from platform.connector_seats where org_id = ${orgId} and connector = ${connector} and user_id = ${userId}`
+    return held ? seatsIn(sql, { orgId, connector, max: null }) : null
+  })
+  if (seats === null) throw noSeats(identity, connector)
+  return seats
+}
+
 /** Les sièges d'un connecteur dans l'organisation (administrateur) : plafond de l'hôte, compte et personnes désignées. */
 export async function listConnectorSeats(db: PlatformDb, identity: Identity, input: unknown): Promise<ConnectorSeats> {
   const parsed = connectorRefSchema.safeParse(input)
@@ -65,8 +78,9 @@ export async function listConnectorSeats(db: PlatformDb, identity: Identity, inp
 
 /**
  * Désigne une personne sur un connecteur (administrateur) : un membre de l'organisation, dans la limite de
- * `host_seats_max`, comptée sous le verrou des limites. Déjà désignée : rien n'est écrit. Sans `host_seats_max` pour ce
- * connecteur : `not_enabled` (`host_closed`) ; au plafond : `forbidden` (`reason: "limit"`) ; un non-membre : `not_found`.
+ * `host_seats_max`, comptée sous le verrou des limites. Déjà désignée : rien n'est écrit, rien n'est refusé, même sans
+ * `host_seats_max`. Sans `host_seats_max` pour ce connecteur : `not_enabled` (`host_closed`) ; au plafond : `forbidden`
+ * (`reason: "limit"`) ; un non-membre : `not_found`.
  */
 export async function assignConnectorSeat(db: PlatformDb, identity: Identity, input: unknown): Promise<ConnectorSeats> {
   const parsed = connectorSeatSchema.safeParse(input)
@@ -75,8 +89,8 @@ export async function assignConnectorSeat(db: PlatformDb, identity: Identity, in
   requireAdmin(identity, `designate a person on ${connector}`)
   const limits = await orgLimits(identity.org)
   const max = limits.host_seats_max?.[connector]
-  if (max === undefined) throw noSeats(identity, connector)
   const orgId = identity.org.id
+  if (max === undefined) return alreadySeated(db, identity, { connector, userId })
   return inTransaction(db, "assignConnectorSeat: connector_seats", async (sql) => {
     const directory = await memberDirectoryIn(sql, orgId)
     if (!directory.some((person) => person.userId === userId)) throw unknownMember(identity, userId)
@@ -96,11 +110,12 @@ export async function assignConnectorSeat(db: PlatformDb, identity: Identity, in
 /**
  * Retire la désignation d'une personne sur un connecteur (administrateur), même sans `host_seats_max` (une limite
  * retirée par l'hôte laisse ses lignes) ; dans la même transaction, ses comptes de ce connecteur dans l'organisation
- * passent `disabled` (raison `seat_removed`). Rend les identifiants chez le tiers à supprimer chez le tiers
- * (`releasedLinkedIds`) : ceux de ses comptes de ce connecteur dans l'organisation, désactivés avant compris, qu'aucun
- * compte non désactivé de ce connecteur ne porte plus, dans aucune organisation (`hosted_ids_released`) ; un identifiant
- * que la personne a relié aussi dans une autre organisation y sert encore. Aucune désignation : `not_found`, rien n'est
- * écrit.
+ * passent `disabled` (raison `seat_removed`, `platform.release_seat_accounts`). Rend les identifiants chez le tiers à
+ * supprimer chez le tiers (`releasedLinkedIds`), aussi mis en attente dans `platform.hosted_releases` : ceux de ses
+ * comptes de ce connecteur dans l'organisation, désactivés avant compris, qu'aucun compte en usage de ce connecteur ne
+ * porte plus, dans aucune organisation (`hosted_ids_released`), évalués sous le verrou de chaque identifiant ; un
+ * identifiant que la personne a relié aussi dans une autre organisation y sert encore. Aucune désignation : `not_found`,
+ * rien n'est écrit.
  */
 export async function removeConnectorSeat(db: PlatformDb, identity: Identity, input: unknown): Promise<ConnectorSeatRemoval> {
   const parsed = connectorSeatSchema.safeParse(input)
@@ -112,20 +127,8 @@ export async function removeConnectorSeat(db: PlatformDb, identity: Identity, in
     const removed = await sql`
       delete from platform.connector_seats where org_id = ${orgId} and connector = ${connector} and user_id = ${userId} returning user_id`
     if (removed.length === 0) throw new PlatformError("not_found", `${userId} has no seat of ${connector} at ${identity.org.name}.`)
-    // `linked_id` ne se lit que par sa fonction (jamais accordé en lecture à `authenticated`).
-    const linked = await sql<{ linked_id: string }[]>`
-      with own as (
-        select a.id, platform.account_linked_id(a.id) as linked_id from platform.accounts a
-         where a.org_id = ${orgId} and a.connector = ${connector} and a.owner_kind = 'user' and a.owner_user_id = ${userId}
-      ), disabled as (
-        update platform.accounts a set status = 'disabled', status_reason = ${SEAT_REMOVED}
-          from own where a.id = own.id and a.status <> 'disabled'
-        returning a.id
-      )
-      select linked_id from own where linked_id is not null`
-    // Une seconde instruction : elle voit les comptes que la première vient de désactiver.
     const released = await sql<{ id: string }[]>`
-      select id from platform.hosted_ids_released(${connector}, ${linked.map((row) => row.linked_id)}::text[]) as r(id) order by id`
+      select id from platform.release_seat_accounts(${orgId}, ${userId}, ${connector}) as r(id) order by id`
     return { userId, releasedLinkedIds: released.map((row) => row.id) }
   }, "server")
 }

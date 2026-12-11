@@ -7,12 +7,29 @@
 --    références à un connecteur. Lecture : les membres de l'organisation. Écriture : sous le rôle du serveur seulement
 --    (`platform_server`), une fois que le service a décidé (l'administrateur, la limite comptée sous le verrou des
 --    limites) ; aucune mise à jour, une désignation se pose ou se retire.
--- 2. `hosted_ids_released(connecteur, identifiants)`, `security definer` sur le modèle de `hosted_linked_elsewhere`
---    (20261017090000) : ceux des identifiants chez le tiers qu'aucun compte non désactivé de ce connecteur ne porte plus,
---    dans aucune organisation, que l'appelant ne voit pas toutes (RLS). Le retrait d'une désignation ne rend à l'hôte, à
---    supprimer chez le tiers, que ceux-là : un identifiant relié aussi dans une autre organisation de la personne y sert
---    encore. Accordée au rôle du serveur seul, qui fait ce retrait.
--- 3. `forget_user`, re-versionnée à signature identique (corps de 20261117220000_v1_8_0.sql, partie 2, point 2) : les
+-- 2. `hosted_releases` : les identifiants chez le tiers libérés, en attente de suppression chez le tiers par l'hôte
+--    (connecteur, identifiant, raison, date). Sans clé vers `orgs` : une ligne survit à la suppression de l'organisation
+--    dont un compte la portait. Remplie par les seules fonctions ci-dessous ; lue par le rôle du serveur seul.
+-- 3. `hosted_ids_released(connecteur, identifiants)`, `security definer` sur le modèle de `hosted_linked_elsewhere`
+--    (20261017090000) : ceux des identifiants chez le tiers qu'aucun compte en usage de ce connecteur ne porte plus,
+--    dans aucune organisation, que l'appelant ne voit pas toutes (RLS). En usage : non désactivé, et, pour un compte
+--    personnel, dont la personne est encore membre de son organisation (un compte laissé par une personne retirée avant
+--    ce déclencheur ne retient rien). Appelée par les fonctions de libération seules.
+-- 4. `queue_hosted_releases(connecteur, identifiants, raison)` : sous le verrou de chaque identifiant, celui de
+--    `link_hosted_account` (7601, `connecteur/identifiant`, pris dans l'ordre), les identifiants libérés mis en attente
+--    et rendus ; une liaison concurrente du même identifiant dans une autre organisation attend ou se voit. Appelée par
+--    les fonctions et déclencheurs ci-dessous seuls.
+-- 5. `release_seat_accounts(organisation, personne, connecteur)`, accordée au rôle du serveur seul : au retrait d'une
+--    désignation, les comptes de la personne sur ce connecteur dans l'organisation passent `disabled` (`seat_removed`) ;
+--    les identifiants libérés sont mis en attente et rendus. Une organisation hors de portée de l'appelant lève 42501.
+-- 6. Déclencheur `members_release_hosted`, après le retrait d'un membre (`removeMember`, `forget_user`, tout autre
+--    chemin) : ses comptes reliés chez un tiers dans l'organisation passent `disabled` (`member_removed`) et leurs
+--    identifiants libérés sont mis en attente. Sans effet quand l'organisation entière part : le déclencheur des comptes
+--    s'en charge.
+-- 7. Déclencheur `accounts_release_hosted`, après la suppression d'un compte relié (un compte supprimé, l'organisation
+--    supprimée en cascade, `forget_user`) : son identifiant, s'il est libéré, est mis en attente (`account_deleted`, ou
+--    `org_deleted` quand l'organisation est partie).
+-- 8. `forget_user`, re-versionnée à signature identique (corps de 20261117220000_v1_8_0.sql, partie 2, point 2) : les
 --    sièges de la personne partent, qui a désigné s'efface (`assigned_by`).
 -- Additive : aucune ligne réécrite ; le paquet sans elle échoue sur les seules routes des sièges.
 
@@ -56,18 +73,146 @@ CREATE POLICY connector_seats_delete_server ON platform.connector_seats FOR DELE
 GRANT SELECT ON TABLE platform.connector_seats TO authenticated;
 GRANT INSERT(org_id,connector,user_id,assigned_by),DELETE ON TABLE platform.connector_seats TO platform_server;
 
+CREATE TABLE platform.hosted_releases (
+    connector text NOT NULL,
+    linked_id text NOT NULL,
+    reason text NOT NULL,
+    queued_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT hosted_releases_reason_check CHECK ((reason = ANY (ARRAY['seat_removed'::text, 'member_removed'::text, 'account_deleted'::text, 'org_deleted'::text])))
+);
+
+COMMENT ON TABLE platform.hosted_releases IS 'Identifiants chez le tiers libérés (aucun compte en usage ne les porte plus), en attente de suppression chez le tiers par l''hôte. Sans organisation : une ligne survit à la suppression de l''organisation. Lus par le rôle du serveur seul.';
+
+ALTER TABLE ONLY platform.hosted_releases
+    ADD CONSTRAINT hosted_releases_pkey PRIMARY KEY (connector, linked_id);
+
+ALTER TABLE ONLY platform.hosted_releases
+    ADD CONSTRAINT hosted_releases_connector_fkey FOREIGN KEY (connector) REFERENCES platform.connectors(name) ON UPDATE CASCADE ON DELETE RESTRICT;
+
+ALTER TABLE platform.hosted_releases ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS hosted_releases_select_server ON platform.hosted_releases;
+CREATE POLICY hosted_releases_select_server ON platform.hosted_releases FOR SELECT TO platform_server USING (true);
+
+GRANT SELECT ON TABLE platform.hosted_releases TO platform_server;
+
 CREATE FUNCTION platform.hosted_ids_released(p_connector text, p_ids text[]) RETURNS SETOF text
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO ''
     AS $$
   select distinct i.id from unnest(p_ids) as i(id)
    where i.id is not null
-     and not exists (select 1 from platform.accounts a where a.connector = p_connector and a.linked_id = i.id and a.status <> 'disabled')
+     and not exists (
+       select 1 from platform.accounts a
+        where a.connector = p_connector and a.linked_id = i.id and a.status <> 'disabled'
+          and (a.owner_kind <> 'user'
+               or exists (select 1 from platform.members m where m.org_id = a.org_id and m.user_id = a.owner_user_id)))
 $$;
 
-REVOKE ALL ON FUNCTION platform.hosted_ids_released(p_connector text, p_ids text[]) FROM PUBLIC;
-REVOKE ALL ON FUNCTION platform.hosted_ids_released(p_connector text, p_ids text[]) FROM anon;
-GRANT EXECUTE ON FUNCTION platform.hosted_ids_released(p_connector text, p_ids text[]) TO platform_server;
+REVOKE ALL ON FUNCTION platform.hosted_ids_released(p_connector text, p_ids text[]) FROM PUBLIC, anon, authenticated;
+
+CREATE FUNCTION platform.queue_hosted_releases(p_connector text, p_ids text[], p_reason text) RETURNS SETOF text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  v_id text;
+  v_released text[];
+begin
+  -- Le verrou de `link_hosted_account` pour chaque identifiant, dans un ordre fixe : deux libérations s'attendent sans
+  -- s'interbloquer, une liaison concurrente finit avant l'évaluation ou attend après elle.
+  for v_id in select distinct i.id from unnest(p_ids) as i(id) where i.id is not null order by 1 loop
+    perform pg_catalog.pg_advisory_xact_lock(7601, pg_catalog.hashtext(p_connector || '/' || v_id));
+  end loop;
+  select coalesce(array_agg(r.id order by r.id), '{}') into v_released from platform.hosted_ids_released(p_connector, p_ids) as r(id);
+  insert into platform.hosted_releases (connector, linked_id, reason)
+  select p_connector, r.id, p_reason from unnest(v_released) as r(id)
+  on conflict (connector, linked_id) do nothing;
+  return query select r.id from unnest(v_released) as r(id);
+end
+$$;
+
+REVOKE ALL ON FUNCTION platform.queue_hosted_releases(p_connector text, p_ids text[], p_reason text) FROM PUBLIC, anon, authenticated;
+
+CREATE FUNCTION platform.release_seat_accounts(p_org uuid, p_user uuid, p_connector text) RETURNS SETOF text
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  v_ids text[];
+  v_id text;
+begin
+  if not coalesce(p_org in (select platform.member_orgs()), false) then
+    raise exception 'organisation not reachable' using errcode = '42501';
+  end if;
+  -- Les identifiants de ses comptes de ce connecteur, désactivés avant compris, verrouillés avant de désactiver.
+  select coalesce(array_agg(a.linked_id order by a.linked_id), '{}') into v_ids from platform.accounts a
+   where a.org_id = p_org and a.connector = p_connector and a.owner_kind = 'user' and a.owner_user_id = p_user
+     and a.linked_id is not null;
+  foreach v_id in array v_ids loop
+    perform pg_catalog.pg_advisory_xact_lock(7601, pg_catalog.hashtext(p_connector || '/' || v_id));
+  end loop;
+  update platform.accounts a set status = 'disabled', status_reason = 'seat_removed'
+   where a.org_id = p_org and a.connector = p_connector and a.owner_kind = 'user' and a.owner_user_id = p_user
+     and a.status <> 'disabled';
+  return query select r.id from platform.queue_hosted_releases(p_connector, v_ids, 'seat_removed') as r(id) order by 1;
+end
+$$;
+
+REVOKE ALL ON FUNCTION platform.release_seat_accounts(p_org uuid, p_user uuid, p_connector text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION platform.release_seat_accounts(p_org uuid, p_user uuid, p_connector text) TO platform_server;
+
+CREATE FUNCTION platform.members_release_hosted() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  v_connector text;
+  v_ids text[];
+  v_id text;
+begin
+  -- L'organisation entière part : ses comptes partent aussi, `accounts_release_hosted` met leurs identifiants en attente.
+  if not exists (select 1 from platform.orgs o where o.id = old.org_id) then
+    return old;
+  end if;
+  for v_connector, v_ids in
+    select a.connector, array_agg(a.linked_id order by a.linked_id) from platform.accounts a
+     where a.org_id = old.org_id and a.owner_kind = 'user' and a.owner_user_id = old.user_id and a.linked_id is not null
+     group by a.connector order by a.connector
+  loop
+    foreach v_id in array v_ids loop
+      perform pg_catalog.pg_advisory_xact_lock(7601, pg_catalog.hashtext(v_connector || '/' || v_id));
+    end loop;
+    update platform.accounts a set status = 'disabled', status_reason = 'member_removed'
+     where a.org_id = old.org_id and a.connector = v_connector and a.owner_kind = 'user' and a.owner_user_id = old.user_id
+       and a.linked_id is not null and a.status <> 'disabled';
+    perform platform.queue_hosted_releases(v_connector, v_ids, 'member_removed');
+  end loop;
+  return old;
+end
+$$;
+
+REVOKE ALL ON FUNCTION platform.members_release_hosted() FROM PUBLIC;
+
+-- Après `members_cleanup` (ordre alphabétique des déclencheurs d'un même moment) : indépendants l'un de l'autre.
+CREATE TRIGGER members_release_hosted AFTER DELETE ON platform.members FOR EACH ROW EXECUTE FUNCTION platform.members_release_hosted();
+
+CREATE FUNCTION platform.accounts_release_hosted() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  perform platform.queue_hosted_releases(
+    old.connector,
+    array[old.linked_id],
+    case when exists (select 1 from platform.orgs o where o.id = old.org_id) then 'account_deleted' else 'org_deleted' end);
+  return old;
+end
+$$;
+
+REVOKE ALL ON FUNCTION platform.accounts_release_hosted() FROM PUBLIC;
+
+CREATE TRIGGER accounts_release_hosted AFTER DELETE ON platform.accounts FOR EACH ROW WHEN ((old.linked_id IS NOT NULL)) EXECUTE FUNCTION platform.accounts_release_hosted();
 
 CREATE OR REPLACE FUNCTION platform.forget_user(p_user uuid) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
@@ -186,7 +331,11 @@ $$;
 
 REVOKE ALL ON FUNCTION platform.forget_user(p_user uuid) FROM PUBLIC;
 
--- ROLLBACK: (jamais exécuté depuis le paquet ; avec le paquet de la version précédente, qui ne lit pas cette table)
+-- ROLLBACK: (jamais exécuté depuis le paquet ; avec le paquet de la version précédente, qui ne lit pas ces tables)
 --   forget_user : reprendre le corps de 20261117220000_v1_8_0.sql (partie 2, point 2) ;
+--   drop trigger accounts_release_hosted on platform.accounts ; drop trigger members_release_hosted on platform.members ;
+--   drop function platform.accounts_release_hosted() ; drop function platform.members_release_hosted() ;
+--   drop function platform.release_seat_accounts(uuid, uuid, text) ; drop function platform.queue_hosted_releases(text, text[], text) ;
 --   drop function platform.hosted_ids_released(text, text[]) ;
+--   drop table platform.hosted_releases (les identifiants encore en attente sont perdus : les supprimer chez le tiers avant) ;
 --   drop table platform.connector_seats.

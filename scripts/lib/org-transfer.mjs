@@ -272,8 +272,9 @@ NEVER_EXPORTED.push('hosted_link_requests')
 // l'hôte ; refaits sur l'hôte cible par l'administration, où leur définition se relit et se réenregistre. Leurs comptes
 // et leurs activations restent aussi hors de l'export (`notPrivate`).
 // Les sièges désignés d'un connecteur à clé de l'hôte (`connector_seats`) : bornés par la capacité que l'hôte vend à
-// l'organisation, qu'un import ne porte pas ; un administrateur les désigne de nouveau sur l'hôte cible.
-NEVER_EXPORTED.push('account_share_events', 'erased_files', 'jobs', 'comment_mails', 'comment_mail_items', 'host_apis', 'private_connectors', 'private_connector_versions', 'connector_seats')
+// l'organisation, qu'un import ne porte pas ; un administrateur les désigne de nouveau sur l'hôte cible. Les identifiants
+// libérés en attente de suppression chez le tiers (`hosted_releases`) : sans organisation, propres à l'hôte qui paie la clé.
+NEVER_EXPORTED.push('account_share_events', 'erased_files', 'jobs', 'comment_mails', 'comment_mail_items', 'host_apis', 'private_connectors', 'private_connector_versions', 'connector_seats', 'hosted_releases')
 
 /** @param {string} name */
 function tableSpec(name) {
