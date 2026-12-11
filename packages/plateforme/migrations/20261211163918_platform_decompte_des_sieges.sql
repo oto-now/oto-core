@@ -11,13 +11,14 @@
 --    puis le cœur.
 -- 3. `org_slug(organisation)` : l'adresse courte d'une organisation par son identifiant, `null` si elle n'existe pas,
 --    sur le modèle d'`org_usage` (20261001090000) ; accordée au rôle du serveur seul : le serveur de l'hôte lit les
---    capacités de l'organisation (`orgLimits`) sans appelant.
+--    capacités de l'organisation (`orgLimits`) sans appelant. Une transaction qui porte une personne (`auth.uid()`)
+--    lève 42501 : la fonction est liée à la session du serveur sans personne.
 -- 4. `trim_host_seats(organisation, connecteur, plafond)`, accordée au rôle du serveur seul, sans appelant (session du
 --    serveur sans personne, `withRunnerSession`) : sous le verrou des limites de l'organisation (7601), les désignations
 --    au-delà du plafond, les plus récentes (rangées par date de désignation puis personne, les premières gardées),
 --    retirées une à une par le cœur ; une ligne au journal de l'organisation, sans personne, quand elle en retire. Le plafond est
 --    celui que le serveur lit chez l'hôte, jamais fourni par un client. Une organisation inconnue lève P0002, rien
---    n'est écrit ; un plafond négatif, 22023.
+--    n'est écrit ; un plafond négatif, 22023 ; une transaction qui porte une personne, 42501.
 -- Additive : aucune ligne réécrite ; le paquet sans elle échoue sur `syncHostSeats` seul.
 
 CREATE FUNCTION platform.release_seat_holder(p_org uuid, p_user uuid, p_connector text) RETURNS text[]
@@ -69,10 +70,17 @@ REVOKE ALL ON FUNCTION platform.release_seat_accounts(p_org uuid, p_user uuid, p
 GRANT EXECUTE ON FUNCTION platform.release_seat_accounts(p_org uuid, p_user uuid, p_connector text) TO platform_server;
 
 CREATE FUNCTION platform.org_slug(p_org uuid) RETURNS text
-    LANGUAGE sql STABLE SECURITY DEFINER
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
     SET search_path TO ''
     AS $$
-  select o.slug from platform.orgs o where o.id = p_org
+begin
+  -- La session du serveur sans personne seule (`withRunnerSession`) : `platform_server` sert aussi aux transactions faites
+  -- au nom d'une personne, qui n'appellent pas cette fonction.
+  if (select auth.uid()) is not null then
+    raise exception 'server session without a person only' using errcode = '42501';
+  end if;
+  return (select o.slug from platform.orgs o where o.id = p_org);
+end
 $$;
 
 REVOKE ALL ON FUNCTION platform.org_slug(p_org uuid) FROM PUBLIC, anon, authenticated;
@@ -88,6 +96,11 @@ declare
   v_released text[];
   v_removed integer := 0;
 begin
+  -- La session du serveur sans personne seule (`withRunnerSession`) : `platform_server` sert aussi aux transactions faites
+  -- au nom d'une personne, qui n'appellent pas cette fonction.
+  if (select auth.uid()) is not null then
+    raise exception 'server session without a person only' using errcode = '42501';
+  end if;
   if p_max is null or p_max < 0 then
     raise exception 'trim_host_seats needs a ceiling of 0 or more' using errcode = '22023';
   end if;

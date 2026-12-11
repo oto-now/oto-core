@@ -622,7 +622,7 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   `release_seat_accounts` (appelée par les fonctions de la base seules) ; `release_seat_accounts` re-versionnée à
   signature identique (le contrôle de l'appelant, puis le cœur) ; `org_slug(organisation)` et
   `trim_host_seats(organisation, connecteur, plafond)`, `security definer` accordées au rôle du serveur seul, en session
-  sans personne : l'adresse courte d'une organisation par son identifiant, et le retrait des désignations les plus
+  sans personne (une transaction qui porte une personne lève 42501) : l'adresse courte d'une organisation par son identifiant, et le retrait des désignations les plus
   récentes au-delà du plafond, sous le verrou des limites, avec une ligne au journal de l'organisation sans personne.
   Additif, aucune ligne réécrite ; le paquet sans elle échoue sur `syncHostSeats` seul. Rien à relancer avant. Rollback
   dans le fichier.

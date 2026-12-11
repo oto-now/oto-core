@@ -532,7 +532,39 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(await codeOf(db.tx((sql) => sql`select platform.org_slug(${o.org.id})`))).toBe("42501")
     expect(await codeOf(db.tx((sql) => sql`select platform.release_seat_holder(${o.org.id}, ${o.people.lea.id}, ${CONNECTOR})`))).toBe("42501")
     expect(await codeOf(db.tx((sql) => sql`select platform.release_seat_holder(${o.org.id}, ${o.people.lea.id}, ${CONNECTOR})`, "server"))).toBe("42501")
+    // Le rôle du serveur dans une transaction qui porte une personne : refusé, la session sans personne seule les appelle.
+    expect(await codeOf(db.tx((sql) => sql`select platform.trim_host_seats(${o.org.id}, ${CONNECTOR}, 0)`, "server"))).toBe("42501")
+    expect(await codeOf(db.tx((sql) => sql`select platform.org_slug(${o.org.id})`, "server"))).toBe("42501")
     expect(await seatsOf()).toEqual([o.people.lea.id])
+    expect(await trimLines()).toEqual([])
+  })
+
+  it("should refuse to trim with internal when no source of the host's limits is registered, removing nothing", async () => {
+    const person = await newcomer()
+    limit({ host_seats_max: { [CONNECTOR]: 5 } })
+    await assign(person)
+    await link(o.org.id, person, `n-${hex(4)}`)
+    registerOrgLimits(null)
+    vi.spyOn(console, "error").mockImplementation(() => {})
+
+    expect(await refusal(syncHostSeats(o.org.id, CONNECTOR))).toMatchObject({ code: "internal" })
+    expect(await seatsOf()).toEqual([person.id])
+    expect((await linkedIn(o.org.id)).map((row) => row.status)).toEqual(["active"])
+    expect(await queued()).toEqual([])
+    expect(await trimLines()).toEqual([])
+  })
+
+  it("should refuse to trim a connector that cannot have seats with invalid_arguments, removing nothing", async () => {
+    const person = await newcomer()
+    limit({ host_seats_max: { [CONNECTOR]: 5 } })
+    await assign(person)
+    limit({})
+
+    for (const connector of [KEYED, `absent-${hex(3)}`]) {
+      expect(await refusal(syncHostSeats(o.org.id, connector))).toMatchObject({ code: "invalid_arguments" })
+    }
+    expect(await seatsOf()).toEqual([person.id])
+    expect(await trimLines()).toEqual([])
   })
 
   it("should let no one but an administrator list, designate or remove a seat", async () => {

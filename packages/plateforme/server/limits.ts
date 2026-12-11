@@ -108,9 +108,17 @@ export async function deprecatedLimitWarnings(orgs: readonly { id: string; slug:
  * toujours à un seul accès) et payé par la clé de l'hôte (un champ `holder: host`). Le schéma du registre ne connaît pas
  * la déclaration : sans ce contrôle, une clé mal nommée chez l'hôte ne limiterait rien, en silence.
  */
-function seatsConnector(name: string): boolean {
+export function seatsConnector(name: string): boolean {
   const found = declaredConnector(name)
   return found !== null && found.definition.accountIdentity !== undefined && found.accesses.length === 1 && takesHostKey(found.accesses[0].definition)
+}
+
+/**
+ * Vrai quand l'hôte a enregistré sa source de capacités (`registerOrgLimits`). Un geste qui retire au nom d'un plafond
+ * (`syncHostSeats`) ne lit pas un `{}` sans source comme « aucun siège » : il refuse.
+ */
+export function orgLimitsRegistered(): boolean {
+  return source !== null
 }
 
 /** Les capacités de l'organisation, lues chez l'hôte et validées ; `{}` sans source. */

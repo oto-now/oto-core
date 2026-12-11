@@ -890,8 +890,9 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
   de `host_seats_max`, `{ max, used, linked }` (désignées, comptes branchés dans l'organisation, ce que l'hôte facture) ;
   `{}` sans sièges, sans aucune lecture de plus. La liste des sièges dit de chaque désignée si elle est branchée (`linked`).
 - **Sièges ramenés au plafond** : quand le plafond baisse ou que l'offre descend, le serveur de l'hôte appelle
-  `syncHostSeats(orgId, connector)`, sans personne connectée : le plafond est relu chez l'hôte (0 sans `host_seats_max`
-  pour ce connecteur), les désignations les plus récentes au-delà sont retirées comme par `removeConnectorSeat`, et la
+  `syncHostSeats(orgId, connector)`, sans personne connectée, dans un processus qui a enregistré `registerOrgLimits`
+  (sans source, `internal`) et pour un connecteur à sièges (sinon `invalid_arguments`) : le plafond est relu chez l'hôte
+  (0 quand la source répond sans `host_seats_max` pour ce connecteur), les désignations les plus récentes au-delà sont retirées comme par `removeConnectorSeat`, et la
   fonction rend `{ removed: [{ userId, releasedLinkedIds }], releasedLinkedIds }` à supprimer chez le tiers. Idempotente ;
   une organisation inconnue, `not_found`.
 - **Compteurs sans session** : `orgUsage(orgId)` rend `{ members, pendingInvitations }` d'une organisation

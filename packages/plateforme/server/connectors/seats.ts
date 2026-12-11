@@ -12,7 +12,7 @@ import type { PlatformDb } from "../db"
 import { memberDirectoryIn, type DirectoryEntry } from "../directory"
 import { inTransaction, invalidInput, PlatformError } from "../errors"
 import type { Identity } from "../identity"
-import { billableAccount, orgLimits, requireHostSeat } from "../limits"
+import { billableAccount, orgLimits, orgLimitsRegistered, requireHostSeat, seatsConnector } from "../limits"
 import { requireAdmin, unknownMember } from "../members"
 import { withRunnerSession, type Tx } from "../sql"
 import { keepDeclaredConnector } from "./declaration"
@@ -150,8 +150,11 @@ const serverAlone: PlatformDb = { tx: (fn) => withRunnerSession(fn) }
 /**
  * Ramène les sièges d'un connecteur d'une organisation à son plafond, pour le serveur de l'hôte, sans personne connectée
  * (tâche planifiée, webhook de paiement), quand le plafond baisse ou que l'offre descend. Le plafond est celui des
- * capacités de l'hôte (`orgLimits`, l'organisation lue par son identifiant) ; sans `host_seats_max` pour ce connecteur,
- * 0 : l'hôte ne l'ouvre plus. Sous le verrou des limites de l'organisation, les désignations au-delà du plafond, les plus
+ * capacités de l'hôte (`orgLimits`, l'organisation lue par son identifiant) ; quand la source répond sans
+ * `host_seats_max` pour ce connecteur, 0 : l'hôte ne l'ouvre plus. Sans source enregistrée dans le processus qui appelle,
+ * `internal` : jamais un plafond de 0 déduit de son absence. Un connecteur qui ne peut avoir de sièges (non déclaré, sans
+ * compte rattaché ou sans clé de l'hôte, le contrôle de `host_seats_max`) : `invalid_arguments`. Rien n'est écrit sur un
+ * refus. Sous le verrou des limites de l'organisation, les désignations au-delà du plafond, les plus
  * récentes (rangées par date de désignation puis personne, les premières gardées), sont retirées avec le même effet que
  * `removeConnectorSeat` (comptes désactivés, identifiants libérés mis en attente et rendus) ; une ligne au journal de
  * l'organisation, sans personne, quand il en retire. Sous le plafond : rien. Idempotent. Une organisation inconnue :
@@ -161,6 +164,13 @@ export async function syncHostSeats(orgId: string, connector: string): Promise<H
   const parsed = hostSeatsSyncSchema.safeParse({ orgId, connector })
   if (!parsed.success) throw invalidInput(parsed.error)
   const { orgId: id, connector: name } = parsed.data
+  if (!seatsConnector(name)) {
+    throw new PlatformError("invalid_arguments", `${name} is not a declared connector with linked accounts on the host's key: it has no seats.`)
+  }
+  if (!orgLimitsRegistered()) {
+    console.error("[platform] syncHostSeats: no source of the host's limits registered (registerOrgLimits) in this process")
+    throw new PlatformError("internal", "Internal error.")
+  }
   const [org] = await inTransaction(serverAlone, "syncHostSeats: org_slug", (sql) => sql<{ slug: string | null }[]>`select platform.org_slug(${id}) as slug`)
   if (!org?.slug) throw new PlatformError("not_found", `No organisation ${id}.`)
   const max = (await orgLimits({ id, slug: org.slug })).host_seats_max?.[name] ?? 0
