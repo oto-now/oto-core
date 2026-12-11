@@ -1,2 +1,0 @@
-### Hosts
-- UI: the default « Connecter mon compte » button of the Connectors screen (`connector-consent`, `hosted-link`) says each named refusal of the departure instead of « Une erreur est survenue. Réessayez. »: the third party that refused or did not answer (`upstream_error`) and the application without the configuration of the service (`not_enabled`), in the words of the return; a service the host does not open to this organisation (`not_enabled`, reason `host_closed`), and a tool blocked by an administrator (`closed`, with their names). Nothing to do.

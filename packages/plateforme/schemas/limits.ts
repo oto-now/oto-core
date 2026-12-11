@@ -39,12 +39,21 @@ export type OrgLimits = z.infer<typeof orgLimitsSchema>
 /** Une limite comptée, telle qu'un écran la lit : le plafond et ce qui est déjà pris. */
 export type LimitState = { max: number; used: number }
 
+/**
+ * Les sièges d'un connecteur à clé de l'hôte, tels qu'un écran et l'hôte les lisent : le plafond (`host_seats_max`), les
+ * personnes désignées (`used`) et les comptes de ce connecteur branchés dans l'organisation (`linked` : actifs et reliés
+ * chez le tiers, ce que l'hôte paie et facture).
+ */
+export type HostSeatState = LimitState & { linked: number }
+
 /** Ce que les écrans lisent des capacités (`orgLimitsView`) ; `null` : pas de limite. `raiseUrl` : où un administrateur la relève. */
 export type OrgLimitsView = {
   members: LimitState | null
   teams: LimitState | null
   /** Toujours `null` : le nombre de connecteurs n'est plus limité ; gardé pour les hôtes qui le lisent. */
   connectors: LimitState | null
+  /** Par connecteur présent dans `host_seats_max` ; `{}` sans sièges. */
+  hostSeats: Record<string, HostSeatState>
   raiseUrl: string | null
 }
 

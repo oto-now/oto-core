@@ -245,8 +245,9 @@ export function withAnonSession<T>(fn: (sql: Tx) => Promise<T>): Promise<T> {
 
 /**
  * `fn` dans une transaction du serveur sans appelant : rôle `platform_server`, `auth.uid()` nul. Pour l'exécutant des
- * travaux en tâche de fond seul (`jobs/store.ts`), qui réclame et range les travaux de tous les auteurs par les fonctions
- * réservées à ce rôle (`claim_jobs`, `mark_job_sent`, `finish_job`, `sweep_jobs`) ; la RLS n'y montre aucune ligne.
+ * travaux en tâche de fond (`jobs/store.ts`), qui réclame et range les travaux de tous les auteurs par les fonctions
+ * réservées à ce rôle (`claim_jobs`, `mark_job_sent`, `finish_job`, `sweep_jobs`), et pour la mise au plafond des sièges
+ * par le serveur de l'hôte (`syncHostSeats` : `org_slug`, `trim_host_seats`) ; la RLS n'y montre aucune ligne.
  */
 export function withRunnerSession<T>(fn: (sql: Tx) => Promise<T>): Promise<T> {
   return inSession("platform_server", { role: "platform_server" }, fn)

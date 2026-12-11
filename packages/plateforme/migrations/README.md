@@ -617,6 +617,15 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   Additif, sauf la reprise (des comptes orphelins désactivés) ; le paquet sans elle échoue sur les seules routes des
   sièges. Rien à relancer avant.
   Rollback dans le fichier.
+- `20261211163918_platform_decompte_des_sieges.sql` (sièges ramenés au plafond par le serveur de l'hôte, connecteurs et
+  comptes § Compte de l'hôte et compte rattaché) : `release_seat_holder`, le cœur du retrait d'une désignation sorti de
+  `release_seat_accounts` (appelée par les fonctions de la base seules) ; `release_seat_accounts` re-versionnée à
+  signature identique (le contrôle de l'appelant, puis le cœur) ; `org_slug(organisation)` et
+  `trim_host_seats(organisation, connecteur, plafond)`, `security definer` accordées au rôle du serveur seul, en session
+  sans personne (une transaction qui porte une personne lève 42501) : l'adresse courte d'une organisation par son identifiant, et le retrait des désignations les plus
+  récentes au-delà du plafond, sous le verrou des limites, avec une ligne au journal de l'organisation sans personne.
+  Additif, aucune ligne réécrite ; le paquet sans elle échoue sur `syncHostSeats` seul. Rien à relancer avant. Rollback
+  dans le fichier.
 
 ## Installer sur un hôte neuf
 

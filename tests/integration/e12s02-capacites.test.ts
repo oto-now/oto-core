@@ -85,9 +85,20 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "organisation limits (E12-S02)" 
   }, SETUP_TIMEOUT)
 
   it("should limit nothing and read nothing without a source, the storage quota staying 10 GB (AC-1)", async () => {
-    expect(await orgLimitsView(as("ada").db, as("ada").identity)).toEqual({ members: null, teams: null, connectors: null, raiseUrl: null })
+    expect(await orgLimitsView(as("ada").db, as("ada").identity)).toEqual({ members: null, teams: null, connectors: null, hostSeats: {}, raiseUrl: null })
     const created = await createTeam(as("ada").db, as("ada").identity, { name: `Libre ${hex(3)}` })
     expect(created.data.id).toBeTruthy()
+  })
+
+  it("should read nothing more for a source without host_seats_max: no transaction without a counted limit, one with", async () => {
+    let transactions = 0
+    const counted: PlatformDb = { tx: (fn, session) => ((transactions += 1), as("ada").db.tx(fn, session)) }
+    limit({ account_owner_kinds: ["org"] })
+    expect(await orgLimitsView(counted, as("ada").identity)).toMatchObject({ members: null, teams: null, hostSeats: {} })
+    expect(transactions).toBe(0)
+    limit({ members_max: 1_000 })
+    expect((await orgLimitsView(counted, as("ada").identity)).hostSeats).toEqual({})
+    expect(transactions).toBe(1)
   })
 
   it("should refuse with internal and write nothing when the source throws or returns invalid limits (AC-2)", async () => {

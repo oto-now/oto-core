@@ -59,7 +59,7 @@ export const connectorProbeRoute: Route = {
 
 const SEATS = { 0: "connector-seats" } as const
 
-/** Les sièges du connecteur : `{ max, used, seats }`, `max` nul quand l'hôte n'en vend pas à l'organisation. */
+/** Les sièges du connecteur : `{ max, used, linked, seats }`, `max` nul quand l'hôte n'en vend pas à l'organisation. */
 export const connectorSeatsRoute: Route = {
   params: 2,
   fixed: SEATS,
