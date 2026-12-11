@@ -16,7 +16,7 @@ sans étape de build, sous licence MIT.
 | `api/` | `@otomata_tech/oto_platform/api` | Route handlers `/api/platform/*` : adaptateurs des services |
 | `server/` | `@otomata_tech/oto_platform/server` | Services : la seule porte d'écriture (Zod → droits → écriture → journal) |
 | `migrations/` | `@otomata_tech/oto_platform/migrations/*` | SQL du schéma `platform`, additif, copié par l'application hôte |
-| `cli/` | commande `oto-platform` | Copie et contrôle des migrations dans l'application hôte ; préparation d'une base (`db prepare`) ; bundle du widget avec les vues de l'ERP (`widgets build`) ; purge du journal (`journal purge`) ; email groupé des commentaires (`comments notify`) ; suppression d'une organisation (`org delete`) ; purge d'une version de connecteur privé (`private-connector purge-version`) |
+| `cli/` | commande `oto-platform` | Copie et contrôle des migrations dans l'application hôte ; préparation d'une base (`db prepare`) ; bundle du widget avec les vues de l'ERP (`widgets build`) ; purge du journal (`journal purge`) ; purge des fichiers en transit échus (`transit purge`) ; email groupé des commentaires (`comments notify`) ; suppression d'une organisation (`org delete`) ; purge d'une version de connecteur privé (`private-connector purge-version`) |
 | `widgets/` | `@otomata_tech/oto_platform/widgets` | Widget routeur dans la conversation (sources construites par Vite) ; l'export ne porte que les types d'une vue de l'ERP (`ErpView`, `ErpViewProps`) |
 
 ## Règle de dépendance entre faces
@@ -379,7 +379,7 @@ d'identité de l'hôte dans une version prochaine, qui en portera le guide compl
    `--db-url <url>` sans mot de passe, celui-ci dans `PGPASSWORD` (`.pgpass` n'est pas lu) : un
    argument se lit dans `ps` et dans l'historique du shell. Une `--db-url` qui porte un mot de passe
    (`admin:…@`, vide compris, ou `?password=`) est refusée, comme les deux adresses à la fois ou aucune
-   (code 2) ; de même pour `accounts secret`, `accounts reseal`, `journal purge` et `org delete`.
+   (code 2) ; de même pour `accounts secret`, `accounts reseal`, `journal purge`, `transit purge` et `org delete`.
 
    Elle crée les rôles `anon` et `authenticated`, le schéma `auth` réduit à `uid()`, `jwt()` et
    `role()` (lus dans `request.jwt.claims`), le schéma `extensions` et ses trois extensions, et le
@@ -664,6 +664,11 @@ registerConnectors([messagerie.connector], {
 - **Rétention** : migration `20261019100000_platform_retention.sql`, puis, de votre tâche planifiée, sur la connexion
   d'administration : `pnpm exec oto-platform journal purge --journal-days 365 --feedback-days 730`,
   l'URL dans `PLATFORM_ADMIN_DATABASE_URL` (journal et journal de l'équipe plateforme ; tickets `feedback`). Sans durée, rien n'est purgé.
+- **Fichiers en transit échus** : de votre tâche planifiée, toutes les 15 minutes par exemple, sur la connexion
+  d'administration : `pnpm exec oto-platform transit purge`, avec `PLATFORM_ADMIN_DATABASE_URL` et les cinq variables
+  `PLATFORM_STORAGE_*`. Elle retire, pour toutes les organisations, les fichiers en transit échus (ligne, puis objet)
+  et les traces d'effacement de plus de 30 jours. Sans elle, un fichier échu ne quitte le stockage qu'à l'entrée en
+  transit suivante de son organisation : un fichier jamais consommé y reste au plus 24 h plus la période de la tâche.
 - **Email groupé des commentaires** : de votre tâche planifiée, chaque heure, sur la connexion d'administration :
   `pnpm exec oto-platform comments notify`, avec `PLATFORM_ADMIN_DATABASE_URL`, `PLATFORM_SMTP_URL` et
   `PLATFORM_MAIL_FROM` dans son environnement, dans les deux modes (Supabase et OIDC). Une personne reçoit au plus un

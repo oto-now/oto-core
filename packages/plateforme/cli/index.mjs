@@ -3,8 +3,8 @@
  * et contrôle des migrations du schéma `platform` (ADR-006), préparation d'une base (ADR-012 § 1),
  * bundle du widget avec les vues de l'ERP (story widgets-dans-la-conversation), secret et réglages d'un
  * compte réel de connecteur et rechiffrement du coffre après une rotation (connecteurs-et-comptes), purge du journal et des retours au-delà de la rétention de l'hôte
- * (pseudonymisation), email groupé des commentaires (parcours 5.4), suppression d'une organisation
- * (administration-et-cellule).
+ * (pseudonymisation), purge des fichiers en transit échus (fichiers-et-stockage), email groupé des commentaires
+ * (parcours 5.4), suppression d'une organisation (administration-et-cellule).
  *
  * `run(argv)` rend le code de sortie : 0 succès, 1 copie ou migration refusée, préparation, build, envoi ou suppression
  * en échec, 2 usage incorrect. Appelée par `bin.mjs` (le `bin` du paquet) et par les scripts `migrations:sync`
@@ -50,6 +50,7 @@ const COMMANDS = {
   widgets: { build: ['views', 'out'] },
   accounts: { secret: ['db-url', 'account', 'setting'], reseal: ['db-url', 'yes'] },
   journal: { purge: ['db-url', 'journal-days', 'feedback-days'] },
+  transit: { purge: ['db-url'] },
   comments: { notify: ['db-url'] },
   org: { delete: ['db-url', 'org', 'by', 'yes', 'without-storage'] },
   'private-connector': { 'purge-version': ['db-url', 'org', 'namespace', 'version', 'place', 'by', 'yes'] },
@@ -166,6 +167,11 @@ export async function run(argv) {
       print: (line) => console.log(line),
       printError: (line) => console.error(line),
     })
+  }
+  if (options.command === 'transit') {
+    // Chargé à la demande, comme `db prepare` : le pilote Postgres et le client du stockage ne servent qu'ici.
+    const { transitPurgeCommand } = await import('./transit-purge.mjs')
+    return transitPurgeCommand({ dbUrl: options.dbUrl, env: process.env, print: (line) => console.log(line), printError: (line) => console.error(line) })
   }
   if (options.command === 'comments') {
     // Chargé à la demande, comme `db prepare` : le pilote Postgres et le client SMTP ne servent qu'ici.
