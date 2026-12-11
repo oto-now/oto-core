@@ -116,6 +116,8 @@ export function catalogFunction({ connector, fn, byAccess, schema, refusals }: S
     // Une fonction longue : la phrase fixe du moteur, et ce qu'en lit `call` pour la mettre en file.
     description: servedDescription(fn),
     ...backgroundTraits(fn),
+    // Une lecture libre (`free_read`) : `read` l'exécute (`runsByRead`) ; toute autre ne court que par `call`.
+    ...(fn.freeRead === true ? { freeRead: true as const } : {}),
     schema,
     examples: fn.examples.map((example) => ({ ...example.input })),
     refusals,

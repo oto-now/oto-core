@@ -137,6 +137,11 @@ export type CatalogFunction = {
   /** Une fonction longue d'un connecteur décrit (`background: true`) : mise en file par `call`, jamais courue pendant l'appel. */
   background?: CatalogBackground
   /**
+   * Une fonction d'un connecteur décrit marquée `free_read` par sa description (gratuite et sans effet, règle 28 de la
+   * fabrique) : `read` peut l'exécuter (`runsByRead`). Sans elle, une fonction de connecteur ne court que par `call`.
+   */
+  freeRead?: true
+  /**
    * Une fonction d'un connecteur privé (`private-connectors/served.ts`) : ce que le registre lirait de son connecteur
    * déclaré, que seule la vue de l'organisation connaît : sans clé (`auth: none`, aucun compte requis) et sa description.
    * Écarté, plus simple : passer la vue de l'organisation à `needsAccount` et à `connectorDescription`, qui la liraient
