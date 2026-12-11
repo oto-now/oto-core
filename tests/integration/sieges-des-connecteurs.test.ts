@@ -375,6 +375,41 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect((await linkedIn(other.org.id)).map((row) => row.status)).toEqual(["active"])
   })
 
+  it("should not link the account of a platform team member with an access to the organisation but no membership", async () => {
+    const staff = await fx.createUser({ fullName: `Equipe ${hex(3)}` })
+    await fx.admin`insert into platform.platform_staff (user_id, email) values (${staff.id}, ${staff.email})`
+    await fx.admin`insert into platform.platform_grants (org_id, user_id) values (${o.org.id}, ${staff.id})`
+    try {
+      const db = fx.as(staff)
+      const requestId = await request(staff)
+      const [row] = await db.tx(
+        (sql) => sql<{ refusal: string | null }[]>`select refusal from platform.link_hosted_account(${requestId}, ${`s-${hex(4)}`}, now(), ${`Compte ${hex(4)}`})`,
+        "server",
+      )
+      expect(row.refusal).toBe("not_found")
+      expect(await linkedIn(o.org.id)).toEqual([])
+    } finally {
+      await fx.admin`delete from platform.platform_grants where user_id = ${staff.id}`
+      await fx.admin`delete from platform.platform_staff where user_id = ${staff.id}`
+    }
+  })
+
+  it("should let a seat removal and a member removal of the same person run together without a deadlock", async () => {
+    const person = await newcomer()
+    limit({ host_seats_max: { [CONNECTOR]: 5 } })
+    await assign(person)
+    await link(o.org.id, person, `z-${hex(4)}`)
+    const outcomes = await Promise.all([
+      refusal(removeConnectorSeat(ada().db, ada().identity, { connector: CONNECTOR, userId: person.id })),
+      refusal(removeMember(ada().db, ada().identity, person.id)),
+    ])
+    // L'un passe d'abord ; le retrait de siège qui arrive après le membre ne trouve plus de désignation. Un interblocage
+    // sortirait en `internal`.
+    expect(outcomes.filter((outcome) => outcome !== null).map((outcome) => outcome?.code)).toEqual(outcomes[0] === null ? [] : ["not_found"])
+    expect(await seatsOf()).toEqual([])
+    expect((await linkedIn(o.org.id)).map((row) => row.status)).toEqual(["disabled"])
+  })
+
   it("should let no one but an administrator list, designate or remove a seat", async () => {
     const { lea, claire } = o.people
     limit({ host_seats_max: { [CONNECTOR]: 5 } })

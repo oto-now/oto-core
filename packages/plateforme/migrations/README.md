@@ -599,18 +599,19 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   comptes § Compte de l'hôte et compte rattaché) : la table `connector_seats` (organisation, connecteur, personne,
   `assigned_by`, `assigned_at` ; clé primaire `(org_id, connector, user_id)`), sa clé vers `members` en cascade (un
   non-membre refusé, le siège d'une personne retirée libéré dans la même transaction), sa clé vers `connectors`, un index
-  `(org_id, user_id)` ; RLS : lecture par les membres, ajout et retrait sous le rôle du serveur seul (`platform_server`),
-  aucune mise à jour. La table `hosted_releases` (connecteur, identifiant chez le tiers, raison, date ; clé primaire
+  `(org_id, user_id)` ; RLS : lecture par les membres, ajout sous le rôle du serveur seul (`platform_server`), retrait par
+  `release_seat_accounts` seule, aucune mise à jour. La table `hosted_releases` (connecteur, identifiant chez le tiers, raison, date ; clé primaire
   `(connector, linked_id)`, clé vers `connectors`, aucune vers `orgs`) : les identifiants libérés en attente de suppression
   chez le tiers, lus par le rôle du serveur seul, écrits par les fonctions qui suivent. `hosted_ids_released`
   (identifiants qu'aucun compte en usage ne porte plus : non désactivé et, compte personnel, dont la personne est encore
   membre) et `queue_hosted_releases` (sous le verrou 7601 de chaque identifiant, celui de `link_hosted_account` ; met en
   attente et rend), appelées par les seules fonctions de la base ; `release_seat_accounts`, accordée au rôle du serveur
-  seul (retrait d'une désignation : comptes désactivés `seat_removed`, identifiants mis en attente et rendus) ; les
+  seul (retrait d'une désignation : la ligne de membre verrouillée d'abord, comme le retrait d'un membre, la désignation
+  supprimée, comptes désactivés `seat_removed`, identifiants mis en attente et rendus ; `null` sans désignation) ; les
   déclencheurs `members_release_hosted` (après le retrait d'un membre : ses comptes reliés de l'organisation désactivés
   `member_removed`, identifiants mis en attente) et `accounts_release_hosted` (après la suppression d'un compte relié,
   organisation comprise). `link_hosted_account` re-versionnée à signature identique (la ligne de membre partagée au
-  contrôle d'appartenance, puis relue ; l'identifiant relié sort de `hosted_releases`). Reprise unique à l'application
+  contrôle d'appartenance, lue dans `members` ; l'identifiant relié sort de `hosted_releases`). Reprise unique à l'application
   (`release_orphan_hosted_accounts`) : les comptes reliés en usage d'une personne qui n'est plus membre de leur
   organisation passent `disabled` (`member_removed`), leurs identifiants libérés en file. `forget_user` re-versionnée à signature identique (les sièges de la personne, `assigned_by`).
   Additif, sauf la reprise (des comptes orphelins désactivés) ; le paquet sans elle échoue sur les seules routes des

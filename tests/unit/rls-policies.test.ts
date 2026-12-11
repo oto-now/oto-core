@@ -155,9 +155,10 @@ ADDED.push("private_connector_versions_select_member", "private_connector_versio
 // Les équipes d'une invitation (`20261202185231`, personne en attente) : lues, ajoutées et retirées par l'administrateur
 // ou le responsable de l'équipe de la ligne, sur une invitation ouverte de l'organisation (`ROLE_REQUIRED`).
 ADDED.push("invitation_teams_select_admin_lead", "invitation_teams_insert_admin_lead", "invitation_teams_delete_admin_lead")
-// Les sièges désignés d'un connecteur à clé de l'hôte (`20261211141649`) : lus par les membres, écrits sous le rôle du
-// serveur seul, sur l'organisation de l'appelant, à son nom ; le service décide (administrateur, `host_seats_max`).
-ADDED.push("connector_seats_select_member", "connector_seats_insert_server", "connector_seats_delete_server")
+// Les sièges désignés d'un connecteur à clé de l'hôte (`20261211141649`) : lus par les membres, ajoutés sous le rôle du
+// serveur seul, sur l'organisation de l'appelant, à son nom ; le service décide (administrateur, `host_seats_max`) ;
+// retirés par `release_seat_accounts` seule.
+ADDED.push("connector_seats_select_member", "connector_seats_insert_server")
 // Les identifiants libérés en attente de suppression chez le tiers (`20261211141649`), sans organisation : lus par le
 // rôle du serveur seul ; écrits par les fonctions de libération seules.
 ADDED.push("hosted_releases_select_server")

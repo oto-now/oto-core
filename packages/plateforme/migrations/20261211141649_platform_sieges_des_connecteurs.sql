@@ -6,7 +6,8 @@
 --    personne retirée de l'organisation, dans la transaction qui la retire ; sa clé vers `connectors`, comme les autres
 --    références à un connecteur. Lecture : les membres de l'organisation. Écriture : sous le rôle du serveur seulement
 --    (`platform_server`), une fois que le service a décidé (l'administrateur, la limite comptée sous le verrou des
---    limites) ; aucune mise à jour, une désignation se pose ou se retire.
+--    limites) ; le retrait passe par `release_seat_accounts` seule ; aucune mise à jour, une désignation se pose ou se
+--    retire.
 -- 2. `hosted_releases` : les identifiants chez le tiers libérés, en attente de suppression chez le tiers par l'hôte
 --    (connecteur, identifiant, raison, date). Sans clé vers `orgs` : une ligne survit à la suppression de l'organisation
 --    dont un compte la portait. Remplie par les seules fonctions ci-dessous ; lue par le rôle du serveur seul.
@@ -19,10 +20,11 @@
 --    `link_hosted_account` (7601, `connecteur/identifiant`, pris dans l'ordre), les identifiants libérés mis en attente
 --    et rendus ; une liaison concurrente du même identifiant dans une autre organisation attend ou se voit. Appelée par
 --    les fonctions et déclencheurs ci-dessous seuls.
--- 5. `release_seat_accounts(organisation, personne, connecteur)`, accordée au rôle du serveur seul : au retrait d'une
---    désignation, sous le verrou de la ligne de membre de la personne (une liaison concurrente attend, ou a fini avant la
---    lecture), les comptes de la personne sur ce connecteur dans l'organisation passent `disabled` (`seat_removed`) ;
---    les identifiants libérés sont mis en attente et rendus. Une organisation hors de portée de l'appelant lève 42501.
+-- 5. `release_seat_accounts(organisation, personne, connecteur)`, accordée au rôle du serveur seul, le retrait d'une
+--    désignation : sous le verrou de la ligne de membre de la personne, pris avant tout (comme le retrait d'un membre ;
+--    une liaison concurrente attend, ou a fini avant), la désignation supprimée, les comptes de la personne sur ce
+--    connecteur dans l'organisation passent `disabled` (`seat_removed`) ; les identifiants libérés sont mis en attente
+--    et rendus ; `null` sans désignation, rien n'est écrit. Une organisation hors de portée de l'appelant lève 42501.
 -- 6. Déclencheur `members_release_hosted`, après le retrait d'un membre (`removeMember`, `forget_user`, tout autre
 --    chemin) : ses comptes reliés chez un tiers dans l'organisation passent `disabled` (`member_removed`) et leurs
 --    identifiants libérés sont mis en attente. Sans effet quand l'organisation entière part : le déclencheur des comptes
@@ -31,8 +33,8 @@
 --    d'une organisation supprimée, `forget_user`) : son identifiant, s'il est libéré, est mis en attente
 --    (`account_deleted`).
 -- 8. `link_hosted_account`, re-versionnée à signature identique (corps de 20261017090000) : la ligne de membre de la
---    personne verrouillée en partage au contrôle d'appartenance, puis l'appartenance relue (un retrait concurrent attend
---    la liaison et la désactive, ou s'est vu avant elle) ; l'identifiant relié sort de `hosted_releases`, sous son
+--    personne verrouillée en partage au contrôle d'appartenance, lue dans `members` (un accès de l'équipe plateforme
+--    n'est pas une appartenance ; un retrait concurrent attend la liaison et la désactive, ou s'est vu avant elle) ; l'identifiant relié sort de `hosted_releases`, sous son
 --    verrou 7601 : relié de nouveau, il sert. Aucun geste ne vide encore la file autrement : la fonction qui supprimera
 --    chez le tiers viendra ensuite.
 -- 9. Reprise unique (`release_orphan_hosted_accounts`) : les comptes en usage, reliés chez un tiers, d'une personne qui
@@ -40,7 +42,9 @@
 --    identifiants libérés entrent en file.
 -- 10. `forget_user`, re-versionnée à signature identique (corps de 20261117220000_v1_8_0.sql, partie 2, point 2) : les
 --    sièges de la personne partent, qui a désigné s'efface (`assigned_by`).
--- Additive : aucune ligne réécrite ; le paquet sans elle échoue sur les seules routes des sièges.
+-- Additive, sauf la reprise unique des comptes orphelins (point 9 : les comptes reliés en usage d'une personne déjà
+-- retirée de leur organisation passent `disabled`, `member_removed`) ; le paquet sans elle échoue sur les seules routes
+-- des sièges.
 
 CREATE TABLE platform.connector_seats (
     org_id uuid NOT NULL,
@@ -76,11 +80,9 @@ CREATE POLICY connector_seats_select_member ON platform.connector_seats FOR SELE
 DROP POLICY IF EXISTS connector_seats_insert_server ON platform.connector_seats;
 CREATE POLICY connector_seats_insert_server ON platform.connector_seats FOR INSERT TO platform_server WITH CHECK (((org_id IN ( SELECT platform.member_orgs() AS member_orgs)) AND (assigned_by = ( SELECT auth.uid() AS uid))));
 
-DROP POLICY IF EXISTS connector_seats_delete_server ON platform.connector_seats;
-CREATE POLICY connector_seats_delete_server ON platform.connector_seats FOR DELETE TO platform_server USING ((org_id IN ( SELECT platform.member_orgs() AS member_orgs)));
 
 GRANT SELECT ON TABLE platform.connector_seats TO authenticated;
-GRANT INSERT(org_id,connector,user_id,assigned_by),DELETE ON TABLE platform.connector_seats TO platform_server;
+GRANT INSERT(org_id,connector,user_id,assigned_by) ON TABLE platform.connector_seats TO platform_server;
 
 CREATE TABLE platform.hosted_releases (
     connector text NOT NULL,
@@ -143,7 +145,7 @@ $$;
 
 REVOKE ALL ON FUNCTION platform.queue_hosted_releases(p_connector text, p_ids text[], p_reason text) FROM PUBLIC, anon, authenticated;
 
-CREATE FUNCTION platform.release_seat_accounts(p_org uuid, p_user uuid, p_connector text) RETURNS SETOF text
+CREATE FUNCTION platform.release_seat_accounts(p_org uuid, p_user uuid, p_connector text) RETURNS text[]
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
     AS $$
@@ -154,10 +156,15 @@ begin
   if not coalesce(p_org in (select platform.member_orgs()), false) then
     raise exception 'organisation not reachable' using errcode = '42501';
   end if;
-  -- La ligne de membre de la personne, avant de lire ses comptes : une liaison en cours (`link_hosted_account`, qui la
+  -- La ligne de membre de la personne d'abord, comme le retrait d'un membre (sa ligne, puis la cascade vers son siège) :
+  -- les deux retraits simultanés s'attendent sans s'interbloquer. Une liaison en cours (`link_hosted_account`, qui la
   -- partage) finit avant, une liaison suivante attend la fin du retrait ; aucun compte ne se relie entre la lecture et
   -- la désactivation.
   perform 1 from platform.members m where m.org_id = p_org and m.user_id = p_user for no key update;
+  delete from platform.connector_seats s where s.org_id = p_org and s.connector = p_connector and s.user_id = p_user;
+  if not found then
+    return null;
+  end if;
   -- Les identifiants de ses comptes de ce connecteur, désactivés avant compris, verrouillés avant de désactiver.
   select coalesce(array_agg(a.linked_id order by a.linked_id), '{}') into v_ids from platform.accounts a
    where a.org_id = p_org and a.connector = p_connector and a.owner_kind = 'user' and a.owner_user_id = p_user
@@ -168,7 +175,7 @@ begin
   update platform.accounts a set status = 'disabled', status_reason = 'seat_removed'
    where a.org_id = p_org and a.connector = p_connector and a.owner_kind = 'user' and a.owner_user_id = p_user
      and a.status <> 'disabled';
-  return query select r.id from platform.queue_hosted_releases(p_connector, v_ids, 'seat_removed') as r(id) order by 1;
+  return (select coalesce(array_agg(r.id order by r.id), '{}') from platform.queue_hosted_releases(p_connector, v_ids, 'seat_removed') as r(id));
 end
 $$;
 
@@ -250,8 +257,10 @@ begin
   end if;
   -- Sa ligne de membre partagée jusqu'à la fin : un retrait concurrent de la personne attend la liaison, puis désactive
   -- le compte qu'elle a relié (`members_release_hosted`) ; un retrait déjà fait se voit à la relecture qui suit.
+  -- Lue dans `members` même (un accès de l'équipe plateforme n'est pas une appartenance) : absente, ou partie pendant
+  -- l'attente du verrou, la liaison est refusée.
   perform 1 from platform.members m where m.org_id = v_request.org_id and m.user_id = v_user for share;
-  if not coalesce(v_request.org_id in (select platform.member_orgs()), false) then
+  if not found then
     return query select null::uuid, 'not_found'::text;
     return;
   end if;

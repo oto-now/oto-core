@@ -110,7 +110,8 @@ export async function assignConnectorSeat(db: PlatformDb, identity: Identity, in
 /**
  * Retire la désignation d'une personne sur un connecteur (administrateur), même sans `host_seats_max` (une limite
  * retirée par l'hôte laisse ses lignes) ; dans la même transaction, ses comptes de ce connecteur dans l'organisation
- * passent `disabled` (raison `seat_removed`, `platform.release_seat_accounts`). Rend les identifiants chez le tiers à
+ * passent `disabled` (raison `seat_removed`), le tout dans `platform.release_seat_accounts`, qui verrouille d'abord la
+ * ligne de membre de la personne. Rend les identifiants chez le tiers à
  * supprimer chez le tiers (`releasedLinkedIds`), aussi mis en attente dans `platform.hosted_releases` : ceux de ses
  * comptes de ce connecteur dans l'organisation, désactivés avant compris, qu'aucun compte en usage de ce connecteur ne
  * porte plus, dans aucune organisation (`hosted_ids_released`), évalués sous le verrou de chaque identifiant ; un
@@ -124,11 +125,11 @@ export async function removeConnectorSeat(db: PlatformDb, identity: Identity, in
   requireAdmin(identity, `remove a seat of ${connector}`)
   const orgId = identity.org.id
   return inTransaction(db, "removeConnectorSeat: connector_seats", async (sql) => {
-    const removed = await sql`
-      delete from platform.connector_seats where org_id = ${orgId} and connector = ${connector} and user_id = ${userId} returning user_id`
-    if (removed.length === 0) throw new PlatformError("not_found", `${userId} has no seat of ${connector} at ${identity.org.name}.`)
-    const released = await sql<{ id: string }[]>`
-      select id from platform.release_seat_accounts(${orgId}, ${userId}, ${connector}) as r(id) order by id`
-    return { userId, releasedLinkedIds: released.map((row) => row.id) }
+    // La désignation supprimée par la fonction même, après la ligne de membre : jamais d'interblocage avec un retrait de
+    // membre simultané.
+    const [{ released }] = await sql<{ released: string[] | null }[]>`
+      select platform.release_seat_accounts(${orgId}, ${userId}, ${connector}) as released`
+    if (released === null) throw new PlatformError("not_found", `${userId} has no seat of ${connector} at ${identity.org.name}.`)
+    return { userId, releasedLinkedIds: released }
   }, "server")
 }

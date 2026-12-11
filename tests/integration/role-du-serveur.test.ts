@@ -170,10 +170,8 @@ const DELETED_BY_AUTHENTICATED: Record<string, string> = {
   upload_tickets: "expired tickets swept when a ticket is issued (server/uploads.ts)",
 }
 
-/** Les tables où `platform_server` supprime en plus d'`authenticated`. */
-const DELETED_BY_SERVER_ONLY: Record<string, string> = {
-  connector_seats: "removeConnectorSeat (server/connectors/seats.ts): an administrator removes a designation, decided by the service; a member removed from the organisation loses hers by the cascade of members (20261211141649)",
-}
+/** Les tables où `platform_server` supprime en plus d'`authenticated` : aucune (une désignation se retire par `release_seat_accounts`). */
+const DELETED_BY_SERVER_ONLY: Record<string, string> = {}
 
 const suite = !sqlConfigured
   ? `the server role (${SQL_SKIP_REASON})`
