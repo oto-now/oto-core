@@ -1,34 +1,40 @@
-// Un geste qu'une capacité de l'organisation ferme (E12-S02, ADR-022 § 7) : le bouton grisé, la limite dite dessous, et,
-// pour un administrateur, le lien où l'hôte la fait relever. Les phrases servent aussi le refus du service
-// (`api/messages.ts`) : l'écran et le refus disent la même limite. Server Component : rien ne s'y passe au clic. Sans
-// lui, un geste refusé ne se saurait qu'après l'envoi.
+// Une capacité de l'organisation atteinte ou dépassée (E12-S02, ADR-022 § 7) : à la place du geste qu'elle ferme, un
+// encart qui dit la limite en clair, et ce qu'on peut faire : pour un administrateur, voir les offres de l'hôte ; pour
+// les autres, s'adresser à un administrateur. Rien n'est retiré au-delà d'une limite : seul l'ajout est bloqué. Les
+// phrases servent aussi le refus du service (`api/messages.ts`) : l'écran et le refus disent la même limite. Server
+// Component : aucune fonction n'y est posée, le lien est une adresse. Sans lui, un geste refusé ne se saurait qu'après l'envoi.
+import { Gauge } from "@phosphor-icons/react/dist/ssr/Gauge"
 import type { LimitState } from "../../schemas"
-import { LIEN } from "../components/classes"
-import { Button } from "../ds/react/primitives"
+import { Icon } from "../ds/react/icon"
+import { Alert } from "../ds/react/primitives"
 
 /** Les limites comptées que disent les écrans (`orgLimitsSchema`). */
 export type NomDeLimite = "members_max" | "teams_max"
 
-const MOTS: Record<NomDeLimite, [string, string]> = {
-  members_max: ["membre", "membres"],
-  teams_max: ["équipe", "équipes"],
+/** Par limite : le nom au singulier et au pluriel, puis « inclus » accordé au plafond, au singulier et au pluriel. */
+const MOTS: Record<NomDeLimite, [string, string, string, string]> = {
+  members_max: ["membre", "membres", "inclus", "inclus"],
+  teams_max: ["équipe", "équipes", "incluse", "incluses"],
 }
 
-const mot = (nom: NomDeLimite, nombre: number) => MOTS[nom][nombre > 1 ? 1 : 0]
+/** Au singulier jusqu'à 1 (« 0 équipe », « 1 membre ») ; `rang` 0 : le nom, 2 : « inclus ». */
+const mot = (nom: NomDeLimite, nombre: number, rang: 0 | 2 = 0) => MOTS[nom][rang + (nombre > 1 ? 1 : 0)]
+
+const FERMEE = "La création d'équipes n'est pas ouverte pour cette organisation."
+/** Les invitations en attente comptent dans `members_max` : la phrase le dit. */
+const suite = (nom: NomDeLimite) => (nom === "members_max" ? ", invitations en attente comprises" : "")
 
 /** Le refus du service dit en français, de sa limite et de son plafond ; `null` si le refus ne les porte pas. */
 export function phraseDeLimite(nom: unknown, max: unknown): string | null {
   if ((nom !== "members_max" && nom !== "teams_max") || typeof max !== "number") return null
-  if (nom === "teams_max" && max === 0) return "La création d'équipes n'est pas ouverte pour cette organisation."
-  const suite = nom === "members_max" ? ", invitations en attente comprises" : ""
-  return `L'organisation est limitée à ${max} ${mot(nom, max)}${suite}.`
+  if (nom === "teams_max" && max === 0) return FERMEE
+  return `L'organisation est limitée à ${max} ${mot(nom, max)}${suite(nom)}.`
 }
 
-/** « Limite atteinte : 1 équipe sur 1. », sous le geste grisé. */
+/** « 13 membres sur 2 inclus dans votre offre, invitations en attente comprises. », le compte face au plafond. */
 export function limiteAtteinte(nom: NomDeLimite, etat: LimitState): string {
-  if (nom === "teams_max" && etat.max === 0) return "La création d'équipes n'est pas ouverte pour cette organisation."
-  const suite = nom === "members_max" ? ", invitations en attente comprises" : ""
-  return `Limite atteinte : ${etat.used} ${mot(nom, etat.used)} sur ${etat.max}${suite}.`
+  if (nom === "teams_max" && etat.max === 0) return FERMEE
+  return `${etat.used} ${mot(nom, etat.used)} sur ${etat.max} ${mot(nom, etat.max, 2)} dans votre offre${suite(nom)}.`
 }
 
 /** Le lien de l'hôte, qui apprend quelle limite relever : `<raiseUrl>?capacity=<nom>`. */
@@ -36,33 +42,43 @@ export function lienDeLimite(lien: string, nom: NomDeLimite): string {
   return `${lien}${lien.includes("?") ? "&" : "?"}capacity=${nom}`
 }
 
+const TITRES: Record<NomDeLimite, string> = { members_max: "Limite de membres", teams_max: "Limite d'équipes" }
+
 type LimiteAtteinteProps = {
-  /** Le libellé du geste fermé, tel que l'écran le montrerait ouvert. */
-  libelle: string
   nom: NomDeLimite
   etat: LimitState
-  /** Où relever la limite (`raiseUrl` de l'hôte), montré aux seuls administrateurs ; `null` : pas de lien. */
+  /** Qui lit : un administrateur voit les offres, les autres apprennent à qui s'adresser. */
+  administrateur: boolean
+  /** Où voir les offres (`raiseUrl` de l'hôte) ; `null` : pas de bouton. */
   lien: string | null
 }
 
-export function LimiteAtteinte({ libelle, nom, etat, lien }: LimiteAtteinteProps) {
-  const note = `limite-${nom}`
+export function LimiteAtteinte({ nom, etat, administrateur, lien }: LimiteAtteinteProps) {
+  const fermee = nom === "teams_max" && etat.max === 0
+  const depassee = etat.used > etat.max
+  const titre = fermee ? FERMEE : `${TITRES[nom]} ${depassee ? "dépassée" : "atteinte"}`
+  const voir = administrateur && lien
+  const phrases = [
+    fermee ? null : limiteAtteinte(nom, etat),
+    depassee && !fermee ? "Rien n'est retiré : seul l'ajout est bloqué." : null,
+    administrateur ? null : "Pour en ajouter, adressez-vous à un administrateur de l'organisation.",
+  ].filter(Boolean)
   return (
-    <div className="flex flex-col items-end gap-1">
-      <Button variant="primary" disabled aria-describedby={note}>
-        {libelle}
-      </Button>
-      <p id={note} className="oto-caption text-right">
-        {limiteAtteinte(nom, etat)}
-        {lien && (
-          <>
-            {" "}
-            <a href={lienDeLimite(lien, nom)} className={LIEN}>
-              Relever la limite
-            </a>
-          </>
-        )}
-      </p>
-    </div>
+    // Une information posée, pas une annonce : `role="none"`, comme les autres encarts d'information des écrans.
+    <Alert
+      role="none"
+      tone="review"
+      icon={<Icon as={Gauge} size="sm" />}
+      title={titre}
+      actions={
+        voir ? (
+          <a href={lienDeLimite(lien, nom)} className="oto-btn" data-variant="primary" data-size="sm">
+            Voir les offres
+          </a>
+        ) : undefined
+      }
+    >
+      {phrases.length > 0 ? phrases.join(" ") : undefined}
+    </Alert>
   )
 }
