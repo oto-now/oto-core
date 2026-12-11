@@ -310,16 +310,16 @@ describe("home comments", () => {
     fil("d", { author: null, viaAssistant: true, excerpt: "Relu." }),
   ]
 
-  it("should list the threads in the order served, each a link to its page, the unread one marked in words, in the right column", () => {
+  it("should list the threads in the order served, each a link that opens its page on it, the unread one marked in words, in the right column", () => {
     monter({ data: { ...DONNEES, commentaires: { data: { threads: FILS, more: 0 } } } })
 
     const ilotDesCommentaires = screen.getByRole("region", { name: "Commentaires" })
     const liens = within(ilotDesCommentaires).getAllByRole("link")
     expect(liens.map((lien) => [lien.getAttribute("href"), lien.dataset.lien, lien.textContent])).toEqual([
-      ["/n/ventes/grille", "hote", "Grille tarifaire Non luMarc Petit : Le tarif de base est-il à jour ?il y a 2 heures"],
-      ["/n/ventes/page_b", "hote", "Devis typeAssistant de Léa Roux : Corrigé.hier"],
-      ["/n/ventes/page_c", "hote", "Page cAncien membre : À revoir.il y a 2 heures"],
-      ["/n/ventes/page_d", "hote", "Page dAssistant d'un ancien membre : Relu.il y a 2 heures"],
+      ["/n/ventes/grille?fil=a", "hote", "Grille tarifaire Non luMarc Petit : Le tarif de base est-il à jour ?il y a 2 heures"],
+      ["/n/ventes/page_b?fil=b", "hote", "Devis typeAssistant de Léa Roux : Corrigé.hier"],
+      ["/n/ventes/page_c?fil=c", "hote", "Page cAncien membre : À revoir.il y a 2 heures"],
+      ["/n/ventes/page_d?fil=d", "hote", "Page dAssistant d'un ancien membre : Relu.il y a 2 heures"],
     ])
     expect(within(ilotDesCommentaires).getAllByRole("listitem")).toHaveLength(4)
     expect(within(ilotDesCommentaires).getByRole("heading", { level: 2, name: "Commentaires" })).toBeInTheDocument()
@@ -352,7 +352,7 @@ describe("home comments", () => {
     monter({ data: { ...DONNEES, activites: { data: pageDe([]) }, commentaires: { data: { threads: [FILS[0]], more: 0 } } } })
 
     expect(screen.getByText("Rien n'a encore tourné")).toBeInTheDocument()
-    expect(within(screen.getByRole("region", { name: "Commentaires" })).getByRole("link")).toHaveAttribute("href", "/n/ventes/grille")
+    expect(within(screen.getByRole("region", { name: "Commentaires" })).getByRole("link")).toHaveAttribute("href", "/n/ventes/grille?fil=a")
   })
 })
 

@@ -6,6 +6,8 @@ import type { MailStyles } from "./mail.mjs"
 export declare const MAIL_WINDOW_MS: number
 export declare const WINDOW_SLACK_MS: number
 export declare const EXCERPT_CHARS: number
+export declare const SUBJECT_NAME_CHARS: number
+export declare const THREAD_PARAM: string
 
 export type NotifiedComment = {
   author: string | null
@@ -32,9 +34,18 @@ export declare function isDue(lastSentAt: Date | null, now: Date): boolean
 export declare function dueBefore(now: Date): Date
 export declare function linkOrigin(hosts: readonly string[]): string | null
 export declare function excerpt(text: string): string
-export declare function digestSubject(count: number): string
+export type DigestLine = {
+  title: string
+  path: string
+  threadId: string
+  author: string | null
+  viaAssistant: boolean
+  unnamed?: boolean
+  mentioned: boolean
+  text: string
+}
 
-export type DigestLine = { title: string; path: string; author: string | null; viaAssistant: boolean; unnamed?: boolean; text: string }
+export declare function digestSubject(input: { orgName: string; lines: readonly DigestLine[] }): string
 
 export declare function commentsDigestMail(input: {
   to: string

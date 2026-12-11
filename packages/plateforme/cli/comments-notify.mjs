@@ -31,7 +31,7 @@ const UNNAMED_AUTHOR = 'Un membre'
  */
 function readComments(sql) {
   return sql`
-    select c.id, c.org_id, c.author, c.mentions::text[] as mentions, c.text, c.via_assistant,
+    select c.id, c.org_id, c.thread_id, c.author, c.mentions::text[] as mentions, c.text, c.via_assistant,
            t.created_by as thread_author, n.id as node_id, n.path, n.title,
            not exists (select 1 from platform.comments e where e.thread_id = c.thread_id and (e.created_at, e.id) < (c.created_at, c.id)) as first,
            coalesce((select array_agg(distinct e.author::text) from platform.comments e
@@ -212,9 +212,11 @@ export async function notifyComments({ sql, send, now, printError, styles }) {
     const lines = readable.map((comment) => ({
       title: comment.title,
       path: comment.path,
+      threadId: comment.thread_id,
       author: authorName(members, person.orgId, comment.author),
       unnamed: comment.author !== null && members.get(`${person.orgId}:${comment.author}`)?.name === null,
       viaAssistant: comment.via_assistant,
+      mentioned: comment.mentions.includes(person.userId),
       text: comment.text,
     }))
     const started = Date.now()

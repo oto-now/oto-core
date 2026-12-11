@@ -28,7 +28,7 @@ const COMMENTAIRES = {
   orgName: "Acme",
   logoUrl: null,
   origin: "https://acme.example.invalid",
-  lines: [{ title: "Offre", path: "ventes/offre", author: "Léa Roux", viaAssistant: false, text: "Le tarif est-il à jour ?" }],
+  lines: [{ title: "Offre", path: "ventes/offre", threadId: "f1", author: "Léa Roux", viaAssistant: false, mentioned: false, text: "Le tarif est-il à jour ?" }],
 }
 
 afterEach(() => {

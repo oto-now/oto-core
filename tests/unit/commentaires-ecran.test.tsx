@@ -152,6 +152,27 @@ describe("PanneauDesCommentaires", () => {
     expect(screen.queryByRole("region", { name: "Commentaires" })).not.toBeInTheDocument()
   })
 
+  it("should open on the thread the address names (the link of the grouped email), even on a narrow window with nothing unread, and ignore an unknown one", async () => {
+    fenetreLarge(false)
+    const demande = fil({ id: "f2", status: "resolved", block: null, anchor: "page", quote: null, section: null })
+    window.history.replaceState(null, "", `/n/${CHEMIN}?fil=${demande.id}`)
+    try {
+      rendreLePanneau(vue([fil(), demande]))
+      expect(await screen.findByRole("region", { name: "Commentaires" })).toBeInTheDocument()
+      expect(screen.getByRole("tab", { name: "Résolus 1" })).toHaveAttribute("aria-selected", "true")
+      const ouverte = await carte("Fil sur Sur la page")
+      expect(ouverte).toHaveAttribute("data-actif")
+      await waitFor(() => expect(document.activeElement).toBe(ouverte))
+      cleanup()
+      window.history.replaceState(null, "", `/n/${CHEMIN}?fil=f9`)
+      rendreLePanneau(vue([fil({ unread: true })]))
+      await waitFor(() => expect(screen.getByRole("button", { name: "Commentaires, 1 fil ouvert dont 1 non lu" })).toHaveAttribute("aria-expanded", "false"))
+      expect(screen.queryByRole("region", { name: "Commentaires" })).not.toBeInTheDocument()
+    } finally {
+      window.history.replaceState(null, "", "/")
+    }
+  })
+
   it("should open on its button without a count of zero when no thread is open", async () => {
     servir(vue([fil({ status: "resolved" })]))
     rendreLePanneau()
