@@ -14,7 +14,7 @@ import type { FunctionOutput, FunctionSummary } from "../catalog/define"
 import { servedName } from "../catalog/registry"
 import { PlatformError, type PlatformErrorCode } from "../errors"
 import { cut } from "../journal"
-import { isJsonObject } from "../json"
+import { asText, isJsonObject } from "../json"
 import { guardedFetch } from "./address-guard"
 import { renewsOnUnauthorized, sign, type AccountCredential, type AccountMarker, type PreparedAuth, type Signature, type Signer } from "./auth"
 import { bodyArgument, bodyTable } from "./body-argument"
@@ -158,26 +158,18 @@ function runExpectations(fn: ConnectorFunctionDefinition, answer: unknown): void
   }
 }
 
-/** Une valeur dans une query, un chemin ou un en-tête : texte tel quel, nombre et booléen écrits, le reste en JSON. */
-function asText(value: unknown): string {
-  if (typeof value === "string") return value
-  if (typeof value === "number" || typeof value === "boolean") return String(value)
-  return JSON.stringify(value)
-}
-
 /** Un argument tel qu'il part : sérialisé en JSON si `encode` le dit. */
 function placedValue(fn: ConnectorFunctionDefinition, args: Record<string, unknown>, argument: string): unknown {
   return fn.request.encode?.[argument] === "json" ? JSON.stringify(args[argument]) : args[argument]
 }
 
 /**
- * Les parties texte d'un corps multipart : constantes du corps, puis arguments donnés, en texte. La table y est plate
- * (`body_nested_multipart`) : chaque chemin n'a qu'une clé.
+ * Les valeurs du corps d'une fonction qui envoie des fichiers : constantes du corps, puis arguments donnés, `encode`
+ * appliqué, chacun à sa clé. La table y est plate (`body_nested_multipart`) : chaque chemin n'a qu'une clé.
  */
-function textParts(fn: ConnectorFunctionDefinition, args: Record<string, unknown>): [string, string][] {
-  const constants = Object.entries(fn.request.constants?.body ?? {}).map(([name, value]): [string, string] => [name, asText(value)])
+function fileBodyValues(fn: ConnectorFunctionDefinition, args: Record<string, unknown>): [string, unknown][] {
   const given = bodyEntries(bodyTable(fn.request)).filter(([, argument]) => args[argument] !== undefined)
-  return [...constants, ...given.map(([path, argument]): [string, string] => [path.join("."), asText(placedValue(fn, args, argument))])]
+  return [...Object.entries(fn.request.constants?.body ?? {}), ...given.map(([path, argument]): [string, unknown] => [path.join("."), placedValue(fn, args, argument)])]
 }
 
 /**
@@ -190,7 +182,7 @@ async function uploadFor(fn: ConnectorFunctionDefinition, call: DescribedCall, a
     console.error(`[platform] connector ${fn.connector}: ${fn.name} called without the transit files of the caller`)
     throw new PlatformError("internal", "Internal error.")
   }
-  return uploadOf(fn, args, call.files, textParts(fn, args))
+  return uploadOf(fn, args, call.files, fileBodyValues(fn, args))
 }
 
 /**
