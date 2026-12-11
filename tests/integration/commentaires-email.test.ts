@@ -112,7 +112,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     await fresh()
     const [first, second] = [await page("Offre tarifaire"), await page("Grille de remises")]
     const opened = await post("marc", { path: first.path, text: "Le tarif de base est-il à jour ?" })
-    await post("lea", { path: second.path, text: "Remise à revoir." })
+    const remise = await post("lea", { path: second.path, text: "Remise à revoir." })
     await post("lea", { path: first.path, thread: opened.thread, text: `@${o.people.claire.name} peux-tu confirmer ?` })
     const now = new Date()
 
@@ -126,7 +126,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     // du fil auquel Léa répond. Léa, qui n'est concernée que par ses propres commentaires : rien.
     expect(to(once.mails, "claire").map((mail) => [mail.subject, mail.text])).toEqual([
       [
-        "3 nouveaux commentaires sur vos pages",
+        "3 nouveaux commentaires sur « Offre tarifaire » et 1 autre page · Acme Test",
         [
           "Bonjour,",
           "",
@@ -134,21 +134,21 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
           "",
           "Offre tarifaire",
           "- Marc Petit : « Le tarif de base est-il à jour ? »",
-          "- Léa Roux : « @Claire Morel peux-tu confirmer ? »",
-          `Voir les commentaires et répondre : ${first.url}`,
+          "- Léa Roux, qui vous mentionne : « @Claire Morel peux-tu confirmer ? »",
+          `Voir les commentaires et répondre : ${first.url}?fil=${opened.thread}`,
           "",
           "Grille de remises",
           "- Léa Roux : « Remise à revoir. »",
-          `Voir le commentaire et répondre : ${second.url}`,
+          `Voir le commentaire et répondre : ${second.url}?fil=${remise.thread}`,
           "",
           "Vous recevez au plus un email par heure : il réunit les commentaires arrivés depuis le précédent.",
         ].join("\n"),
       ],
     ])
-    expect(to(once.mails, "marc").map((mail) => mail.subject)).toEqual(["1 nouveau commentaire sur vos pages"])
+    expect(to(once.mails, "marc").map((mail) => mail.subject)).toEqual(["Léa Roux a commenté « Offre tarifaire » · Acme Test"])
     expect(to(once.mails, "lea")).toEqual([])
     expect([again.mails, tenMinutesLater.mails]).toEqual([[], []])
-    expect(anHourLater.mails.map((mail) => [mail.to, mail.subject, mail.text.includes("et la TVA ?")])).toEqual([[o.people.claire.email, "1 nouveau commentaire sur vos pages", true]])
+    expect(anHourLater.mails.map((mail) => [mail.to, mail.subject, mail.text.includes("et la TVA ?")])).toEqual([[o.people.claire.email, "Marc Petit vous mentionne sur « Offre tarifaire » · Acme Test", true]])
   })
 
   it("should leave out a deleted comment and a resolved thread, and send no email without a line (AC2)", async () => {
@@ -164,7 +164,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     const { mails } = await pass(new Date())
 
     // Marc n'était concerné que par la réponse supprimée : aucun email, plutôt qu'un email sans ligne.
-    expect(mails.map((mail) => [mail.to, mail.subject])).toEqual([[o.people.claire.email, "2 nouveaux commentaires sur vos pages"]])
+    expect(mails.map((mail) => [mail.to, mail.subject])).toEqual([[o.people.claire.email, "2 nouveaux commentaires sur « Conditions de vente » · Acme Test"]])
     expect(mails[0].text).not.toMatch(/résolu avant|supprimée avant/)
     expect(await stateOf("marc")).toEqual({ items: [], mailed: false })
   })
@@ -178,7 +178,10 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
 
     const { mails } = await pass(new Date())
 
-    expect(to(mails, "marc").map((mail) => [mail.subject, mail.text.includes(read.url), mail.text.includes(lost.path)])).toEqual([["1 nouveau commentaire sur vos pages", true, false]])
+    // Ni le titre, ni le chemin, ni le fil de la page qu'il ne lit plus : l'objet et le lien ne nomment que la page lue.
+    expect(
+      to(mails, "marc").map((mail) => [mail.subject, mail.text.includes(`${read.url}?fil=${shown.thread}`), [lost.path, hidden.thread, "Page retirée"].some((trace) => `${mail.subject}${mail.html}`.includes(trace))]),
+    ).toEqual([["Léa Roux vous mentionne sur « Page que Marc lit » · Acme Test", true, false]])
     expect((await stateOf("marc")).items).toEqual([shown.comment])
     expect(hidden.comment).not.toBe(shown.comment)
   })
@@ -264,7 +267,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     })
     expect(lines.map((line) => ({ ...line, id: null }))).toEqual([{ id: null, method: "cli", tool: "comments", op: "notify", target: `user:${claire.id}`, is_error: true, error: "EENVELOPE 550", user_id: null }])
     expect(JSON.stringify([lines, failed.errors])).not.toContain(claire.email)
-    expect(to(replayed.mails, "claire").map((mail) => mail.subject)).toEqual(["1 nouveau commentaire sur vos pages"])
+    expect(to(replayed.mails, "claire").map((mail) => mail.subject)).toEqual(["Léa Roux a commenté « Devis type » · Acme Test"])
     expect(await stateOf("claire")).toEqual({ items: [comment], mailed: true })
   })
 

@@ -24,8 +24,8 @@ pour ne pas recevoir dix messages en dix minutes.
 - Qui est prévenu : la personne mentionnée ; l'auteur d'un fil auquel on répond ; les participants du fil ; le
   responsable de l'équipe propriétaire pour un nouveau fil sur une page de son équipe. Jamais l'auteur du
   commentaire lui-même, jamais une personne qui ne lit plus la page.
-- L'email groupé : objet « n nouveaux commentaires sur vos pages », une ligne par commentaire (page, auteur, extrait
-  de 200 caractères), un lien par ligne qui ouvre la page, sans ancre de fil.
+- L'email groupé : un objet qui nomme la page et l'organisation, une ligne par commentaire (page, auteur, extrait
+  de 200 caractères), un lien par fil qui ouvre la page sur ce fil (`docs/conception/commentaires.md § L'email groupé`).
 - L'encadré du champ de commentaire qui annonce l'email à la mention d'une personne.
 
 **Hors périmètre**
