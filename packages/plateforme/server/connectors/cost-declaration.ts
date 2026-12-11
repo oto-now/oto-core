@@ -10,6 +10,7 @@ import { DOTTED_PATH } from "./probe-declaration"
 
 const COST_KEYS = ["per", "quantity", "items", "times", "weights", "unit", "settle"]
 const ASYNC_KEYS = ["collect", "jobId", "withinMs", "noDeadline"]
+const REQUEST_KEYS = ["method", "path", "pathParams", "query", "body", "bodyList", "headers", "files", "multipart", "message", "constants", "encode"]
 const FUNCTION_KEYS = ["name", "connector", "class", "act", "scopes", "description", "schema", "examples", "refusals", "checks", "expect", "request", "pagination", "output", "timeoutMs", "async", "background", "cost", "freeRead", "confirm"]
 /** Le délai de relève : des secondes entières dans la description (`within_s`), d'une seconde à un jour. */
 const COLLECT_MIN_MS = 1_000
@@ -139,10 +140,17 @@ export function asyncProblem(definition: ConnectorDefinition, fn: ConnectorFunct
   return null
 }
 
-/** La première clé d'une fonction que le paquet n'exécute pas ; `null` : aucune. */
+/**
+ * La première clé d'une fonction, puis de sa requête, que le paquet n'exécute pas ; `null` : aucune. Une clé de requête
+ * ignorée enverrait la requête sans elle (un message construit oublié, un brouillon parti vide). Puis une lecture libre
+ * (`freeRead`) mal posée (`freeReadProblem`).
+ */
 export function functionKeysProblem(fn: ConnectorFunctionDefinition): string | null {
   const unknown = Object.keys(fn).find((key) => !FUNCTION_KEYS.includes(key))
   if (unknown !== undefined) return `${fn.name}: unknown key ${unknown}: this package does not execute it, so the function is refused, not run otherwise.`
+  const request: unknown = fn.request
+  const unknownInRequest = isJsonObject(request) ? Object.keys(request).find((key) => !REQUEST_KEYS.includes(key)) : undefined
+  if (unknownInRequest !== undefined) return `${fn.name}: unknown request key ${unknownInRequest}: this package does not execute it, so the function is refused, not sent without it.`
   return freeReadProblem(fn)
 }
 
