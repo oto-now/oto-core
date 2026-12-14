@@ -1,8 +1,9 @@
 // @vitest-environment node
 // Le grand livre de la clé de l'hôte, sur une vraie base (`connecteurs-et-comptes.md` § Grand livre de la clé de l'hôte ;
 // oto-now/oto-core#353, #70 ; migration `20261214183645`) : un appel d'une fonction à coût servi par la clé de l'hôte est
-// réservé au pire cas avant l'appel au tiers, puis réglé au réel ; un échec avant toute réponse libère la réservation ;
-// une consommation illisible se règle au pire cas ; une réservation orpheline se règle au pire cas au balayage ; un appel
+// réservé au pire cas avant l'appel au tiers, puis réglé au réel ; un refus du tiers à la première requête libère la
+// réservation ; un envoi sans réponse se règle au pire cas (`unknown_outcome`), une réponse 2xx refusée ensuite aussi
+// (`worst_case`) ; une consommation illisible se règle au pire cas ; une réservation orpheline se règle au pire cas au balayage ; un appel
 // servi par la clé du client n'est pas inscrit ; `readUsage` ne rend que l'organisation demandée ; la table et ses
 // fonctions sont au rôle du serveur seul, en session sans personne (42501 sinon).
 import { randomBytes, randomUUID } from "crypto"
@@ -188,13 +189,24 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     })
   })
 
-  it("should release the reservation of a call that failed before any answer of the third party, refused or unreachable", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("fetch failed"))))
-    await expect(generate(claire, { prompt: "Hello" })).rejects.toBeInstanceOf(PlatformError)
+  it("should release the reservation of a call the third party refused at its first request", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({ error: "overloaded" }, 503)))
     await expect(generate(claire, { prompt: "Hello" })).rejects.toBeInstanceOf(PlatformError)
     expect(await lines(o.org.id)).toEqual([])
     expect((await readUsage(o.org.id, { month: thisMonth() })).rows).toEqual([])
+  })
+
+  it("should settle at its worst case, unknown_outcome, a call sent without an answer, and a 2xx answer refused afterwards at its worst case", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("fetch failed"))))
+    await expect(generate(claire, { prompt: "Hello", max_tokens: 300 })).rejects.toBeInstanceOf(PlatformError)
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>busy</html>", { status: 200, headers: { "content-type": "text/html" } })))
+    await expect(generate(claire, { prompt: "Hello", max_tokens: 300 })).rejects.toBeInstanceOf(PlatformError)
+    expect((await lines(o.org.id)).map(({ unit, quantity, state, settled_from }) => ({ unit, quantity, state, settled_from }))).toEqual([
+      { unit: "input_tokens", quantity: 1000, state: "settled", settled_from: "unknown_outcome" },
+      { unit: "output_tokens", quantity: 300, state: "settled", settled_from: "unknown_outcome" },
+      { unit: "input_tokens", quantity: 1000, state: "settled", settled_from: "worst_case" },
+      { unit: "output_tokens", quantity: 300, state: "settled", settled_from: "worst_case" },
+    ])
   })
 
   it("should settle at the worst case a successful call whose consumption is unreadable", async () => {
@@ -248,6 +260,16 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(answered).toEqual([[{ text: "Draft.", credits: 12 }]])
     expect((await lines(o.org.id)).map(({ function: fn, unit, worst, quantity, state, settled_from }) => ({ fn, unit, worst, quantity, state, settled_from }))).toEqual([
       { fn: `${LLM}.draft`, unit: "credits", worst: 1, quantity: 12, state: "settled", settled_from: "response" },
+    ])
+  })
+
+  it("should settle at its worst case a long function whose submission timed out after it was sent", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" }))))
+    const job = { beforeSend: async () => {}, answered: () => undefined }
+    const deps = { db: claire.db, identity: claire.identity, ctxCode: null, origin: ORIGIN, activeConnectors: () => loadOpenConnectors(claire.db, o.org.id), functions: catalogFunctions(), job }
+    await expect(runCall(deps, { function: `${LLM}.draft`, arguments: { brief: "A spring offer." }, confirm: true, account: "Llm Acme" })).rejects.toMatchObject({ code: "upstream_error" })
+    expect((await lines(o.org.id)).map(({ unit, quantity, state, settled_from }) => ({ unit, quantity, state, settled_from }))).toEqual([
+      { unit: "credits", quantity: 1, state: "settled", settled_from: "unknown_outcome" },
     ])
   })
 

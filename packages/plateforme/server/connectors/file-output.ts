@@ -368,7 +368,8 @@ export async function runFileOutput(prepared: PreparedFunction, call: DescribedC
   try {
     // Les réponses JSON qui portaient le fichier, pas le fichier : ce que lit la quantité réglée.
     const answered = call.answered && ((answers: readonly unknown[]) => call.answered?.(answers.map((read) => (read as ReadFile).answer)))
-    const { answers } = await executeDescribed(prepared, { ...call, answered }, args, (exchange) => readFile(prepared, file, args, exchange))
+    const meter = call.meter && { ...call.meter, read: (page: number, read: unknown) => call.meter?.read(page, (read as ReadFile).answer) }
+    const { answers } = await executeDescribed(prepared, { ...call, answered, meter }, args, (exchange) => readFile(prepared, file, args, exchange))
     const { name, bytes } = answers[0] as ReadFile
     return keptOutput(fn, await files.keep({ name, bytes }), files.route)
   } catch (error) {

@@ -24,6 +24,7 @@ import type { ConnectorView, ConnectorFunctionDefinition, ConnectorPagination } 
 import { runFileOutput } from "./file-output"
 import { requestJson, type ApiRequest, type ConnectorApi, type Fetch } from "./http"
 import { declaredLevels, refuseUnserved } from "./levels"
+import { metered, type RequestMeter } from "./request-meter"
 import { messageFor, withMessage, type SentMessage } from "./message-call"
 import { consumeSent, uploadOf, type TransitFiles, type Upload } from "./multipart"
 import { shaped } from "./output"
@@ -55,7 +56,8 @@ export type PreparedFunction = {
  * `settlesMark` : l'appelant lève ou pose la marque du compte lui-même après un succès (la sonde à solde, qui juge le
  * solde lu) ; un refus qui marque la pose toujours ici. `files` : les fichiers en transit de l'appelant, pour une
  * fonction qui en envoie (`request.files`) ou qui en rend un (`output.file`, `keep`). `answered` : reçoit les réponses JSON
- * d'un appel réussi, telles que le tiers les a envoyées (un travail en tâche de fond y lit sa quantité réglée).
+ * d'un appel réussi, telles que le tiers les a envoyées (un travail en tâche de fond y lit sa quantité réglée). `meter` :
+ * le compteur du grand livre, page par page (`RequestMeter`).
  */
 export type DescribedCall = {
   credential: AccountCredential | undefined
@@ -64,6 +66,7 @@ export type DescribedCall = {
   settlesMark?: true
   files?: TransitFiles
   answered?: (answers: readonly unknown[]) => void
+  meter?: RequestMeter
 }
 
 /** La valeur au chemin pointé (`items`, `data.next_cursor`, `lines.0.id`), `undefined` s'il manque. */
@@ -318,8 +321,10 @@ export async function executeDescribed(
       const resign = renewsOnUnauthorized(prepared.auth) ? () => signed(true) : undefined
       const request = await signed(false)
       const expect = (json: unknown) => runExpectations(fn, json)
-      const answer = await read({ api, request, fetcher: fetcherFor(address.guarded), resign, signature: () => signature, download: fetcherFor(true), expect })
+      const fetcher = metered(fetcherFor(address.guarded), call.meter, page)
+      const answer = await read({ api, request, fetcher, resign, signature: () => signature, download: fetcherFor(true), expect })
       answers.push(answer)
+      call.meter?.read(page, answer)
       next = nextCursor(answer, pagination)
       if (next === null || prepared.cursorArgument === null) break
       current = { ...current, [prepared.cursorArgument]: next }

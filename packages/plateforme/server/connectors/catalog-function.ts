@@ -131,7 +131,7 @@ export function catalogFunction({ connector, fn, byAccess, schema, refusals }: S
       const call = describedCall(prepared, context)
       // Sur la clé de l'hôte, une fonction qui déclare un coût est réservée, puis réglée au grand livre.
       const ledger = { identity: context.identity, accountId: call.accountId, view: prepared.connector, fn, timeoutMs: prepared.api.timeoutMs }
-      return ledgeredRun(ledger, args, call.answered, (answered) => runDescribed(prepared, { ...call, ...(answered ? { answered } : {}) }, args))
+      return ledgeredRun(ledger, args, (meter) => runDescribed(prepared, { ...call, ...(meter ? { meter } : {}) }, args))
     },
     summarize: fn.class === "sensitive" && summary !== undefined ? async (_context, args: Record<string, unknown>) => describedSummary(summary, args) : undefined,
   }

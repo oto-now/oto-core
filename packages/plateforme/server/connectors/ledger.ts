@@ -1,23 +1,23 @@
 // Le grand livre de la clé de l'hôte (`connecteurs-et-comptes.md` § Grand livre de la clé de l'hôte ; oto-now/oto-core#353,
 // point 4 ; #70) : chaque appel d'une fonction décrite qui déclare un `cost`, servi par la clé de l'hôte (`takesHostKey`),
-// est réservé au pire cas avant l'appel au tiers (`costsOf`), puis réglé au réel (`settledQuantities`) ; un échec avant
-// toute réponse du tiers libère la réservation ; une réservation orpheline (le processus est tombé pendant l'appel) se
-// règle au pire cas au balayage (`sweepUsage`). L'hôte lit le mois d'une organisation par `readUsage`. Des quantités,
+// est réservé au pire cas avant l'appel au tiers (`costsOf`), puis réglé sur ce que le tiers a servi, page par page
+// (`RequestMeter`, `servedQuantities`) : au réel pour une page lue, au pire cas pour une réponse 2xx rejetée ensuite ou
+// un envoi sans réponse (`unknown_outcome`) ; un appel que le tiers n'a pas servi (rien de parti, ou son refus à la
+// première page) libère la réservation ; une réservation orpheline (le processus est tombé pendant l'appel) se règle au
+// pire cas au balayage (`sweepUsage`). L'hôte lit le mois d'une organisation par `readUsage`. Des quantités,
 // jamais un prix ; un appel servi par la clé du client n'y entre pas. La table et ses fonctions sont au rôle du serveur
 // seul, en session sans personne (`withRunnerSession`) : la personne de l'appel est passée par le serveur, jamais lue
 // d'un jeton. Sans ce module, le moteur, l'exécutant des travaux et l'hôte rediraient chacun la règle de l'inscription.
 import { randomUUID } from "crypto"
-import type { PlatformDb } from "../db"
-import { fromDatabaseError, inTransaction, PlatformError } from "../errors"
+import { fromDatabaseError, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { withRunnerSession, type Tx } from "../sql"
-import { costsOf, settledQuantities, type ConnectorCostQuantity } from "./cost"
+import { costsOf, servedQuantities, type ConnectorCostQuantity } from "./cost"
 import type { ConnectorFunctionDefinition, ConnectorView } from "./definition"
 import { pageCount } from "./engine"
+import { longestAnswerMs } from "./http"
 import { takesHostKey } from "./host-fields"
-
-/** La session du serveur sans personne (`withRunnerSession`), seule à exécuter les fonctions du grand livre. */
-const serverAlone: PlatformDb = { tx: (fn) => withRunnerSession(fn) }
+import type { RequestMeter } from "./request-meter"
 
 /** Ce que le grand livre lit d'un appel : qui, par quel compte et quel accès, quelle fonction, et le délai d'une requête. */
 export type LedgerCall = {
@@ -30,16 +30,20 @@ export type LedgerCall = {
   timeoutMs: number
 }
 
-/** Les réponses JSON d'un appel réussi, transmises au moteur (`DescribedCall.answered`). */
-type Answered = (answers: readonly unknown[]) => void
+/** Une réservation ne dure jamais plus de sept jours (`hold_usage`). */
+const HOLD_MAX_SECONDS = 7 * 24 * 3600
 
 /**
- * Ce que dure une réservation avant que le balayage la règle au pire cas : deux fois le délai de chaque requête que
- * l'appel peut envoyer, plus cinq minutes (renouvellement d'un jeton, attente d'un débit). Au-delà, le processus qui la
- * tenait est tombé.
+ * Ce que dure une réservation avant que le balayage la règle au pire cas : pour chaque page que l'appel peut lire, la
+ * plus longue requête au tiers (`longestAnswerMs` : quatre envois sous le délai de la fonction, deux attentes d'un 429),
+ * deux échanges de jeton sous le délai du connecteur (le premier, celui d'après un 401), le téléchargement d'un fichier
+ * rendu, et une fenêtre du débit du compte par envoi ; plus cinq minutes (lecture des fichiers envoyés, base). Sept
+ * jours au plus. Au-delà, le processus qui la tenait est tombé.
  */
-export function holdSeconds(call: Pick<LedgerCall, "fn" | "timeoutMs">, args: Record<string, unknown>): number {
-  return Math.ceil((2 * call.timeoutMs * pageCount(call.fn, args)) / 1000) + 300
+export function holdSeconds(call: Pick<LedgerCall, "fn" | "timeoutMs" | "view">, args: Record<string, unknown>): number {
+  const pacing = call.view.rateLimit?.intervalMs ?? 0
+  const page = longestAnswerMs(call.timeoutMs) + 2 * longestAnswerMs(call.view.timeoutMs) + call.timeoutMs + 4 * pacing
+  return Math.min(Math.ceil((page * pageCount(call.fn, args)) / 1000) + 300, HOLD_MAX_SECONDS)
 }
 
 /** Les quantités d'un appel en colonnes, une valeur par unité, dans l'ordre de `cost.units`. */
@@ -48,68 +52,124 @@ const columns = (quantities: readonly ConnectorCostQuantity[]) => ({ units: quan
 /** Une réservation posée : son appel au grand livre, l'appel, ses arguments et son pire cas. */
 type Held = { entry: string; call: LedgerCall; args: Record<string, unknown>; worst: readonly ConnectorCostQuantity[] }
 
+/** Le nom d'une erreur dans un log : son code, sinon son nom ; jamais son message. */
+const errorName = (error: unknown) => (error instanceof PlatformError ? error.code : error instanceof Error ? error.name : typeof error)
+
+/** Pose la réservation ; un échec, quel qu'il soit, refuse l'appel en `internal` : ce n'est pas l'affaire de l'appelant. */
 async function hold({ entry, call, args, worst }: Held): Promise<void> {
   const { units, values } = columns(worst)
   const seconds = holdSeconds(call, args)
-  await inTransaction(serverAlone, "ledger: hold_usage", (sql) => sql`
-    select platform.hold_usage(${entry}::uuid, ${call.identity.org.id}::uuid, ${call.identity.user.id}::uuid, ${call.accountId}::uuid,
-      ${call.fn.connector}, ${call.fn.name}, ${units}::text[], ${values}::numeric[], ${seconds}::integer)`)
+  try {
+    await withRunnerSession((sql) => sql`
+      select platform.hold_usage(${entry}::uuid, ${call.identity.org.id}::uuid, ${call.identity.user.id}::uuid, ${call.accountId}::uuid,
+        ${call.fn.connector}, ${call.fn.name}, ${units}::text[], ${values}::numeric[], ${seconds}::integer)`)
+  } catch (error) {
+    const code = (error as { code?: unknown } | null)?.code
+    console.error(`[platform] ledger: ${call.fn.name} not held (${typeof code === "string" ? code : errorName(error)}): refused, nothing sent`)
+    throw new PlatformError("internal", "Internal error.")
+  }
+}
+
+/** Une quantité réglée et d'où elle vient (`settled_from`). */
+type Settled = ConnectorCostQuantity & { from: string }
+
+/**
+ * Règle la réservation sur `settled`. Ne lève jamais : l'appel a abouti chez le tiers, son issue ne change pas ; une
+ * réservation restée en cours se règle au pire cas au balayage. Une réservation déjà réglée par le balayage (l'appel a
+ * duré plus que sa réservation) ne change pas, et se dit au log.
+ */
+async function settle({ entry, call }: Held, settled: readonly Settled[]): Promise<void> {
+  try {
+    const { units, values } = columns(settled)
+    const from = settled.map((one) => one.from)
+    const [row] = await withRunnerSession((sql) => sql<{ settled: number }[]>`
+      select platform.settle_usage(${entry}::uuid, ${units}::text[], ${values}::numeric[], ${from}::text[]) as settled`)
+    if (!row?.settled) console.error(`[platform] ledger: ${call.fn.name} settled after its hold expired: the sweep settled it at its worst case`)
+  } catch (error) {
+    console.error(`[platform] ledger: ${call.fn.name} not settled (${errorName(error)}): its worst case stays held until the sweep`)
+  }
+}
+
+/** Libère la réservation d'un appel que le tiers n'a pas servi ; ne lève jamais (le refus de l'appel prime). */
+async function release({ entry, call }: Held): Promise<void> {
+  try {
+    await withRunnerSession((sql) => sql`select platform.release_usage(${entry}::uuid)`)
+  } catch (error) {
+    console.error(`[platform] ledger: ${call.fn.name} not released (${errorName(error)}): its worst case stays held until the sweep`)
+  }
 }
 
 /**
- * Règle la réservation sur les réponses reçues ; sans réponse gardée, au pire cas. Ne lève jamais : l'appel a abouti chez
- * le tiers, son issue ne change pas ; une réservation restée en cours se règle au pire cas au balayage.
+ * Ce qu'un appel a reçu du tiers, page par page (`RequestMeter`) : l'issue de la dernière requête de chaque page (son
+ * statut, `null` sans réponse), et les réponses des pages lues.
  */
-async function settle({ entry, call, args, worst }: Held, answers: readonly unknown[] | null): Promise<void> {
-  try {
-    if (answers === null) console.error(`[platform] ledger: ${call.fn.name} served without its answers: settled at its worst case`)
-    const settled = answers === null ? worst.map((one) => ({ ...one, from: "worst_case" })) : (settledQuantities(call.fn, args, answers) ?? [])
-    const { units, values } = columns(settled)
-    const from = settled.map((one) => one.from)
-    await inTransaction(serverAlone, "ledger: settle_usage", (sql) => sql`select platform.settle_usage(${entry}::uuid, ${units}::text[], ${values}::numeric[], ${from}::text[])`)
-  } catch (error) {
-    console.error(`[platform] ledger: ${call.fn.name} not settled (${error instanceof PlatformError ? error.code : error instanceof Error ? error.name : typeof error}): its worst case stays held until the sweep`)
+function pageMeter() {
+  const outcomes = new Map<number, number | null>()
+  const read = new Map<number, unknown>()
+  const meter: RequestMeter = {
+    answered: (page, status) => void outcomes.set(page, status),
+    read: (page, answer) => void read.set(page, answer),
   }
-}
-
-/** Libère la réservation d'un appel qu'aucune réponse du tiers n'a servi ; ne lève jamais (le refus de l'appel prime). */
-async function release({ entry, call }: Held): Promise<void> {
-  try {
-    await inTransaction(serverAlone, "ledger: release_usage", (sql) => sql`select platform.release_usage(${entry}::uuid)`)
-  } catch (error) {
-    console.error(`[platform] ledger: ${call.fn.name} not released (${error instanceof PlatformError ? error.code : error instanceof Error ? error.name : typeof error}): its worst case stays held until the sweep`)
+  /**
+   * Les pages lues, et d'où vient la quantité de la page en échec quand elle compte : `worst_case`, une réponse 2xx
+   * rejetée ensuite (contrôle, corps illisible ou trop gros, fichier absent) ; `unknown_outcome`, un envoi sans réponse
+   * (délai, coupure). `null` : aucune requête de la page n'est partie, ou le tiers l'a refusée (hors 2xx).
+   */
+  const outcome = () => {
+    const served = [...read.keys()].sort((a, b) => a - b).map((page) => read.get(page))
+    const failing = [...outcomes.keys()].filter((page) => !read.has(page))
+    const status = failing.length === 0 ? undefined : outcomes.get(Math.max(...failing))
+    const failed = status === undefined ? null : status === null ? ("unknown_outcome" as const) : status >= 200 && status < 300 ? ("worst_case" as const) : null
+    return { served, failed }
   }
+  return { meter, outcome }
 }
 
 /**
  * Court `run`, l'appel d'une fonction décrite, inscrit au grand livre quand il sort sur la clé de l'hôte et que la
- * fonction déclare un `cost` ; sinon tel quel. La réservation se pose avant (au pire cas, `costsOf`) : si elle échoue,
- * l'appel est refusé et rien ne part. Dès que le moteur a reçu les réponses du tiers (toutes ses pages), la quantité se
- * règle sur elles (`settledQuantities` : une valeur illisible, au pire cas), même si la suite échoue (une sortie mal
- * formée) ; un échec avant (refus local, réseau, délai, refus du tiers, une page suivante refusée) supprime la
- * réservation. `answered`, celui du contexte (un travail en tâche de fond y lit sa quantité), reçoit toujours les
- * réponses.
+ * fonction déclare un `cost` ; sinon tel quel, sans compteur. La réservation se pose avant (au pire cas, `costsOf`) : si
+ * elle échoue, l'appel est refusé (`internal`) et rien ne part. Après l'appel, le compteur du moteur (`RequestMeter`)
+ * dit ce que le tiers a servi : les pages lues se règlent au réel (`settledQuantities` : une valeur illisible, au pire
+ * cas), même si la suite échoue ; une page en échec compte au pire cas quand le tiers a répondu 2xx (`worst_case`) ou
+ * quand l'envoi n'a rien reçu (`unknown_outcome`), pas quand rien n'est parti ou que le tiers l'a refusée. Rien de
+ * servi : la réservation est libérée.
  */
-export async function ledgeredRun<T>(call: LedgerCall, args: Record<string, unknown>, answered: Answered | undefined, run: (answered: Answered | undefined) => Promise<T>): Promise<T> {
+export async function ledgeredRun<T>(call: LedgerCall, args: Record<string, unknown>, run: (meter: RequestMeter | undefined) => Promise<T>): Promise<T> {
   const worst = takesHostKey(call.view) ? costsOf(call.fn, args) : null
-  if (worst === null) return run(answered)
+  if (worst === null) return run(undefined)
   const held: Held = { entry: randomUUID(), call, args, worst }
   await hold(held)
-  const got: { answers: readonly unknown[] | null } = { answers: null }
-  const relay: Answered = (answers) => {
-    got.answers = answers
-    answered?.(answers)
-  }
+  const { meter, outcome } = pageMeter()
   let output: T
   try {
-    output = await run(relay)
+    output = await run(meter)
   } catch (error) {
-    if (got.answers === null) await release(held)
-    else await settle(held, got.answers)
+    await settleServed(held, outcome())
     throw error
   }
-  await settle(held, got.answers)
+  await settleServed(held, outcome(), true)
   return output
+}
+
+/**
+ * Règle un appel sur ce que le tiers a servi (`servedQuantities`), ou le libère si rien ne compte. Un appel réussi
+ * dont le compteur n'a lu aucune page se règle au pire cas, jamais libéré.
+ */
+async function settleServed(held: Held, { served, failed }: { served: unknown[]; failed: "worst_case" | "unknown_outcome" | null }, succeeded = false): Promise<void> {
+  let settled: Settled[] | null
+  try {
+    settled = servedQuantities(held.call.fn, held.args, served, failed)
+  } catch (error) {
+    console.error(`[platform] ledger: ${held.call.fn.name} quantity not computed (${errorName(error)}): settled at its worst case`)
+    settled = held.worst.map((one) => ({ ...one, from: "worst_case" }))
+  }
+  if (settled === null && succeeded) {
+    console.error(`[platform] ledger: ${held.call.fn.name} served without its answers: settled at its worst case`)
+    settled = held.worst.map((one) => ({ ...one, from: "worst_case" }))
+  }
+  if (settled === null) return release(held)
+  if (failed === "unknown_outcome") console.error(`[platform] ledger: ${held.call.fn.name} sent without an answer: settled at its worst case`)
+  return settle(held, settled)
 }
 
 /**

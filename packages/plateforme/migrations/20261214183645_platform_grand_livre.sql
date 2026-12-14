@@ -5,9 +5,11 @@
 -- 1. `platform.usage_ledger` : l'appel (`call_id`), l'organisation, la personne (`null` : un appel sans personne), le
 --    compte qui a servi l'appel, le connecteur, la fonction (nom déclaré `<connecteur>.<fonction>`), l'unité, le pire
 --    cas, la quantité (le pire cas tant que la ligne est réservée), l'état (`held` ou `settled`), d'où vient la quantité
---    réglée, et les dates de réservation, d'échéance et de règlement. Aucune session n'y voit une ligne ni n'y écrit :
---    lecture fermée (`usage_ledger_select_none`, `false`, comme le lexique), aucun droit d'écriture ; seules les
---    fonctions ci-dessous la touchent.
+--    réglée (`response`, `requests`, `worst_case`, `unreadable` comme `settledQuantities` ; `unknown_outcome`, un envoi
+--    resté sans réponse, délai ou coupure ; `swept`, le balayage), et les dates de réservation, d'échéance et de
+--    règlement. Lecture accordée aux personnes mais fermée par sa politique (`usage_ledger_select_none`, `false`, comme
+--    le lexique) : aucune ligne visible ; aucun droit d'écriture ; seules les fonctions ci-dessous la touchent.
+--    Supprimer une organisation efface son grand livre (cascade) : l'hôte facture avant.
 -- 2. `hold_usage`, `settle_usage`, `release_usage`, `sweep_usage`, `read_usage` : `security definer`, accordées au rôle
 --    du serveur seul, en session sans personne (`withRunnerSession`) ; une transaction qui porte une personne lève 42501.
 --    Réserver vérifie que le compte est de l'organisation et du connecteur ; régler ne touche qu'une réservation en cours
@@ -35,7 +37,7 @@ CREATE TABLE platform.usage_ledger (
     settled_at timestamp with time zone,
     CONSTRAINT usage_ledger_names_check CHECK (((char_length(connector) BETWEEN 1 AND 200) AND (char_length(function) BETWEEN 1 AND 400) AND (char_length(unit) BETWEEN 1 AND 100))),
     CONSTRAINT usage_ledger_quantities_check CHECK (((worst >= (0)::numeric) AND (quantity >= (0)::numeric))),
-    CONSTRAINT usage_ledger_state_check CHECK (((state = 'held'::text) AND (settled_from IS NULL) AND (settled_at IS NULL)) OR ((state = 'settled'::text) AND (settled_from = ANY (ARRAY['response'::text, 'requests'::text, 'worst_case'::text, 'unreadable'::text, 'swept'::text])) AND (settled_at IS NOT NULL)))
+    CONSTRAINT usage_ledger_state_check CHECK (((state = 'held'::text) AND (settled_from IS NULL) AND (settled_at IS NULL)) OR ((state = 'settled'::text) AND (settled_from = ANY (ARRAY['response'::text, 'requests'::text, 'worst_case'::text, 'unreadable'::text, 'unknown_outcome'::text, 'swept'::text])) AND (settled_at IS NOT NULL)))
 );
 
 COMMENT ON TABLE platform.usage_ledger IS 'Grand livre de la clé de l''hôte : une ligne par unité de chaque appel servi par la clé de l''hôte, réservée au pire cas puis réglée au réel ; des quantités, jamais un prix. Touchée par les fonctions du rôle du serveur seules.';
