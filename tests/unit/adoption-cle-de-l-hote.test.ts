@@ -7,8 +7,8 @@ import { declaredConnectors } from "../../packages/plateforme/server/catalog/con
 import { paidByHostKey } from "../../packages/plateforme/server/connectors/adoption"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import type { ConnectorDefinition } from "../../packages/plateforme/server/connectors/definition"
-import { readHostFields } from "../../packages/plateforme/server/connectors/host-fields"
-import { consentConnector, describedConnector, hostedConnector, keyOrSignInConnector, TEST_APPLICATION } from "../factories/described-connector"
+import { hostKeyedAccounts, readHostFields } from "../../packages/plateforme/server/connectors/host-fields"
+import { consentConnector, describedConnector, hostedConnector, KEY_OR_SIGN_IN, keyOrSignInConnector, TEST_APPLICATION } from "../factories/described-connector"
 
 const ORG = { id: "org-1", slug: "acme", name: "Acme", prefix: "acme" } as never
 const HOST_KEY = { host_key: "host-secret" }
@@ -67,5 +67,32 @@ describe("paidByHostKey follows the engine, whatever the form of the declaration
     expect(paidByHostKey(name)).toBe(paid)
     // La même réponse que le moteur : un accès au moins sort sur la clé de l'hôte, ou aucun.
     expect(engineAdds(name).some(Boolean)).toBe(paid)
+  })
+})
+
+// La préséance de la clé du client (`chooseAccount`) lit les comptes que sert la clé de l'hôte : ceux dont l'accès la
+// prend, par la même règle que le moteur.
+describe("hostKeyedAccounts follows the engine, account by account", () => {
+  it("should keep only the accounts whose access takes the host's key, on a connector with the client's key beside it", () => {
+    const two = keyOrSignInConnector("cle_ou_hote")
+    const [signIn, key] = two.accesses ?? []
+    registerConnectors([{ ...two, accesses: [signIn, { ...key, auth: { kind: "bearer", token: "host_key" }, credential: [HOST_FIELD], modes: ["platform"] }] } as ConnectorDefinition], {
+      hostCredentials: { cle_ou_hote: () => HOST_KEY },
+      oauthApplications: { cle_ou_hote: TEST_APPLICATION },
+    })
+    const accounts = [
+      { id: "a-personne", access: KEY_OR_SIGN_IN.signIn },
+      { id: "a-hote", access: KEY_OR_SIGN_IN.key },
+      { id: "a-sans-acces" },
+      { id: "a-retire", access: "retire" },
+    ]
+    expect([...hostKeyedAccounts("cle_ou_hote", accounts)]).toEqual(["a-hote"])
+  })
+
+  it("should take every account of a single access on the host's key, and none of an undeclared connector", () => {
+    const definition = FORMS[0].definition
+    registerConnectors([definition], { hostCredentials: { [definition.name]: () => HOST_KEY } })
+    expect([...hostKeyedAccounts(definition.name, [{ id: "a-1" }, { id: "a-2" }])]).toEqual(["a-1", "a-2"])
+    expect(hostKeyedAccounts("inconnu", [{ id: "a-1" }]).size).toBe(0)
   })
 })

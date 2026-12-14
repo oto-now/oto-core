@@ -105,7 +105,7 @@ describe("connection page of a connector", () => {
   it("should tell the outcome of the return, inviting to go back to the assistant, without starting anything again nor showing the text of the address", async () => {
     await montrer({ space: "me", consent: "connected", account: "Votre compte est suspendu, appelez le 01 23 45 67 89" })
     expect(screen.getByText("Le compte est connecté.")).toBeTruthy()
-    expect(screen.getByText("Vous pouvez revenir à votre assistant et lui demander de reprendre.")).toBeTruthy()
+    expect(screen.getByText("Vous pouvez revenir à votre assistant IA et lui demander de reprendre.")).toBeTruthy()
     expect(document.body.textContent).not.toContain("appelez")
     expect(connectionStep).not.toHaveBeenCalled()
     cleanup()

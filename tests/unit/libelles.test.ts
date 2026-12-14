@@ -11,8 +11,8 @@ describe("nomDeLAssistant (E11-S05, AC-h1)", () => {
   it.each([
     ["Claude", "Claude"],
     ["ChatGPT", "ChatGPT"],
-    ["mistral-le-chat", "votre assistant"],
-    [undefined, "votre assistant"],
+    ["mistral-le-chat", "votre assistant IA"],
+    [undefined, "votre assistant IA"],
   ])("should name the family %s « %s »", (famille, nom) => {
     expect(nomDeLAssistant(famille)).toBe(nom)
   })

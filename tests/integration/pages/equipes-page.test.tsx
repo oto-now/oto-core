@@ -2,7 +2,7 @@
 // l'adresse ; E05-S13, AC-5 : plus d'onglets « Règles d'accès » ni « Accès plateforme ») : la session revérifiée par la page (`nextjs-patterns.md § Un layout n'est JAMAIS une
 // frontière d'autorisation`), les lectures des services avec le client de la session, et leurs refus
 // traduits en états d'écran. Session de l'hôte et services du paquet simulés ; l'écran est le vrai.
-import { cleanup, render, screen, within } from "@testing-library/react"
+import { cleanup, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   invitationOptions,
@@ -150,7 +150,8 @@ describe("/teams page reads (AC1, AC5)", () => {
 
     expect(screen.getByRole("searchbox", { name: "Chercher une personne" })).toHaveValue("ada")
     expect(screen.getByRole("columnheader", { name: /Personne/ })).toHaveAttribute("aria-sort", "descending")
-    expect(within(screen.getByRole("group", { name: "Les personnes en chiffres" })).getAllByRole("button")[0]).toHaveAttribute("aria-pressed", "true")
+    // Le filtre illisible revient au défaut : sans invitation en attente, aucune puce (posé, il en montrerait une, pressée).
+    expect(screen.queryByRole("button", { name: /Invitations en attente/ })).toBeNull()
   })
 
   it("should read the tab, the filter and the search under their English names (E11-S07, AC-b2)", async () => {
@@ -159,7 +160,7 @@ describe("/teams page reads (AC1, AC5)", () => {
     render(await page({ q: "ada", filter: "invitations" }))
 
     expect(screen.getByRole("searchbox", { name: "Chercher une personne" })).toHaveValue("ada")
-    expect(within(screen.getByRole("group", { name: "Les personnes en chiffres" })).getAllByRole("button")[1]).toHaveAttribute("aria-pressed", "true")
+    expect(screen.getByRole("button", { name: "Invitations en attente · 0" })).toHaveAttribute("aria-pressed", "true")
     cleanup()
     render(await page({ tab: "teams", sort: "people", order: "desc" }))
     expect(screen.getByRole("tab", { name: /^Équipes/ })).toHaveAttribute("aria-selected", "true")

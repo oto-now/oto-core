@@ -45,10 +45,10 @@ export const ANNEXES = {
  * Claude/ChatGPT/Mistral » ; la personne reconnaît le sien.
  */
 export function aQuoiSert(portee: Portee): string {
-  if (portee.genre === "all") return "Ce que votre Claude/ChatGPT/Mistral, comme celui de chaque membre de l'organisation, lit à chaque conversation."
-  if (portee.genre === "equipe") return `Ce que votre Claude/ChatGPT/Mistral, comme celui de chaque membre de l'équipe ${portee.nom}, lit à chaque conversation.`
+  if (portee.genre === "all") return "Ce que votre assistant IA (Claude, ChatGPT, Mistral…), comme celui de chaque membre de l'organisation, lit à chaque conversation."
+  if (portee.genre === "equipe") return `Ce que votre assistant IA (Claude, ChatGPT, Mistral…), comme celui de chaque membre de l'équipe ${portee.nom}, lit à chaque conversation.`
   // « Mes instructions » : ce que suit l'assistant de la personne, quel qu'il soit.
-  if (portee.genre === "private") return "Ce que votre assistant suit pour vous, quel qu'il soit ; vous seul le recevez."
+  if (portee.genre === "private") return "Ce que votre assistant IA (Claude, ChatGPT, Mistral…) suit pour vous ; vous seul le recevez."
   return "Ce que l'assistant de la personne de cet espace lit à chaque conversation ; elle seule le reçoit."
 }
 
@@ -57,10 +57,10 @@ export function aQuoiSert(portee: Portee): string {
  * préférences qu'il garde dans sa mémoire ; sans elle, ces préférences restent dans un seul assistant.
  */
 /** La section du pied d'un Contexte (refonte #217) : la jauge, puis l'ordre de lecture. */
-export const PIED_DU_CONTEXTE = { titre: "Ce que reçoit votre assistant" } as const
+export const PIED_DU_CONTEXTE = { titre: "Ce que reçoit votre assistant IA" } as const
 
 export const REPRISE_DES_PREFERENCES = {
-  explication: "Votre assistant garde déjà des préférences ? Copiez-lui cette phrase : il les range ici.",
+  explication: "Votre assistant IA garde déjà des préférences ? Copiez-lui cette phrase : il les range ici.",
   phrase: "Range mes préférences actuelles dans mes instructions Oto, sans doublon",
   cible: "la phrase de reprise",
 } as const
@@ -101,20 +101,32 @@ export const APERCU_DU_CONTEXTE = {
   echec: "L'aperçu n'a pas pu être calculé.",
 } as const
 
+/** Ce que la jauge dit de la page regardée dans le pire cas d'une demande : sa part, servie en résumé, ou absente. */
+type PageDansLaJauge = { genre: "entiere"; part: string } | { genre: "resume" } | { genre: "absente" }
+
 /**
- * La jauge du budget sur la page d'un Contexte (2026-10-20) : son poids, tout ce que l'assistant de la personne recevrait
- * sans plafond, et ce qui se passe au-delà. Les nombres viennent de l'aperçu, jamais écrits ici.
+ * La jauge du budget sur la page d'un Contexte (2026-10-20 ; textes de JB du 14/12/2026) : le vrai pire cas d'une demande,
+ * la part de cette page, puis ce que reçoit l'assistant sans demande. Les nombres viennent de l'aperçu, jamais écrits ici.
  */
 export const JAUGE_DU_BUDGET = {
   /**
-   * #270 : la place occupée en pourcentage, sans chiffres bruts. « Votre assistant lit tout son contexte : il occupe 21 % de
-   * la place disponible, dont 2 % pour cette page. » Au-delà du plafond, aucun pourcentage du total ; `part` est
-   * absent quand ce Contexte n'est pas servi.
+   * #270 : la place occupée en pourcentage, sans chiffres bruts. Au-delà du plafond, l'excès (`exces`) au lieu du total ;
+   * une page servie en résumé dans ce pire cas le dit, jamais « coupée ».
    */
-  phrase: ({ total, part, depasse }: { total: string; part: string | null; depasse: boolean }) =>
-    depasse
-      ? `Le contexte de votre assistant dépasse la place disponible : la fin est coupée, il peut la lire à la demande. ${part === null ? "Cette page n'en fait pas encore partie." : `Cette page en occupe ${part}.`}`
-      : `Votre assistant lit tout son contexte : il occupe ${total} de la place disponible${part === null ? ". Cette page n'en fait pas encore partie." : `, dont ${part} pour cette page.`}`,
+  phrase: ({ total, exces, page, depasse }: { total: string; exces: string; page: PageDansLaJauge; depasse: boolean }) =>
+    `${
+      depasse
+        ? `Pour une demande, votre assistant IA (Claude, ChatGPT, Mistral…) reçoit le contexte de l'organisation, le vôtre et les trois contextes d'équipe les plus proches en entier, les autres en résumé : au pire, cela dépasse la place disponible de ${exces}. La fin ne lui arrive pas, il la lit à la demande.`
+        : `Pour une demande, votre assistant IA (Claude, ChatGPT, Mistral…) reçoit au plus ${total} de la place disponible.`
+    } ${
+      page.genre === "entiere"
+        ? `Cette page en occupe ${page.part}.`
+        : page.genre === "resume"
+          ? "Cette page lui arrive en entier quand la demande la concerne, sinon en résumé."
+          : "Cette page n'en fait pas encore partie."
+    }`,
+  /** La seconde ligne : ce que reçoit l'assistant sans demande (`whole`). */
+  sansDemande: (total: string) => `Sans demande : ${total} de la place disponible.`,
   /** Une part non nulle qui s'arrondit à 0 % : « moins de 1 % ». */
   moinsDe: (unPourcent: string) => `moins de ${unPourcent}`,
   tient: "Tout tient.",
@@ -143,10 +155,10 @@ export const CONTEXTE_SERVI = {
  * phrases, le reste sous « En savoir plus » ; ni le nom de l'outil ni le brouillon (la publication suit la frappe, D135).
  */
 export const EXPLICATION_DU_CONTEXTE = {
-  ceQuEst: "Le contexte, c'est ce que votre Claude/ChatGPT/Mistral lit au début de chaque conversation, avant de vous répondre.",
-  publication: "Ce qui est écrit dans un Contexte est publié quelques secondes après la dernière frappe ; votre assistant le lit dès la conversation suivante.",
+  ceQuEst: "Le contexte, c'est ce que votre assistant IA (Claude, ChatGPT, Mistral…) lit au début de chaque conversation, avant de vous répondre.",
+  publication: "Ce qui est écrit dans un Contexte est publié quelques secondes après la dernière frappe ; votre assistant IA le lit dès la conversation suivante.",
   enSavoirPlus: "En savoir plus",
-  pendantUneConversation: "Si un Contexte que vous recevez change pendant une conversation, votre assistant reçoit la nouvelle version à sa prochaine action dans Oto.",
+  pendantUneConversation: "Si un Contexte que vous recevez change pendant une conversation, votre assistant IA reçoit la nouvelle version à sa prochaine action dans Oto.",
   ordre: "Le contexte est assemblé dans cet ordre :",
   etapes: [
     "les règles de cet Oto, les mêmes pour tous (non montrées ici) ;",
@@ -155,7 +167,7 @@ export const EXPLICATION_DU_CONTEXTE = {
     "ce que d'autres équipes partagent avec vous ;",
     "vos contenus récents et les nouveautés depuis votre dernière conversation.",
   ],
-  plafond: "Le tout a une longueur maximale : ce qui dépasse est coupé, et votre assistant peut lire la suite à la demande.",
+  plafond: "Le tout a une longueur maximale : ce qui dépasse est coupé, et votre assistant IA peut lire la suite à la demande.",
 } as const
 
 /**
@@ -166,7 +178,7 @@ export const TEST_D_UNE_DEMANDE = {
   champ: "Tester une demande",
   indice: "Ex. : relance les devis en attente",
   tester: "Tester",
-  legende: (demande: string) => `Ce que votre assistant recevrait pour : « ${demande} »`,
+  legende: (demande: string) => `Ce que votre assistant IA recevrait pour : « ${demande} »`,
   revenir: "Revenir au contexte sans demande",
   routage: "Procédures pour cette demande",
   retenue: "Procédure retenue",

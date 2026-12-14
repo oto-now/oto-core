@@ -103,7 +103,7 @@ export const SUPPRESSION = {
   reessayer: "Réessayer",
   part: "Ce qui part",
   membres: (nombre: number) => (nombre === 0 ? "Personne n'en fait partie." : `${pluriel(nombre, "personne quitte", "personnes quittent")} l'équipe.`),
-  regles: (nombre: number) => (nombre === 0 ? "Aucune règle d'accès ne la nomme." : `${pluriel(nombre, "règle d'accès qui la nomme tombe", "règles d'accès qui la nomment tombent")}.`),
+  regles: (nombre: number) => (nombre === 0 ? "Aucune règle d'accès ne la nomme." : `${pluriel(nombre, "règle d'accès qui la nomme est supprimée", "règles d'accès qui la nomment sont supprimées")}.`),
   contexte: "Son Contexte est supprimé.",
   corbeille: (nombre: number) => `${pluriel(nombre, "page de la corbeille est effacée", "pages de la corbeille sont effacées")} définitivement.`,
   bloque: "Ce qui bloque",
@@ -116,24 +116,17 @@ export const SUPPRESSION = {
   refus: (equipe: string) => `${equipe} possède encore : {objets}. Transférez-les ou supprimez-les avant de supprimer l'équipe.`,
 } as const
 
-/** Les phrases du tableau des personnes (porté d'oto-frontend, `members-table.tsx`, `members-counters.tsx`). */
+/** Les phrases du tableau des personnes (porté d'oto-frontend, `members-table.tsx`). */
 export const PERSONNES = {
   chercher: "Chercher une personne",
-  compteurs: "Les personnes en chiffres",
-  personnes: "personnes",
-  personne: "personne",
-  dansLOrganisation: (organisation: string) => `dans ${organisation}`,
-  invitations: "invitations",
-  invitation: "invitation",
-  enAttente: "en attente de réponse",
+  invitationsEnAttente: (nombre: number) => `Invitations en attente · ${nombre}`,
   legende: (organisation: string) => `Les personnes de ${organisation}`,
   aucunResultat: "Personne ne correspond",
   aucunResultatTexte: "D'autres personnes font partie de l'organisation, sous un autre état ou sous un autre nom.",
   voirTout: "Voir tout le monde",
   seul: "Vous êtes seul ici",
   seulTexte: "Les personnes que vous inviterez apparaîtront ici, avec les équipes dont elles font partie.",
-  membre: "Membre",
-  invitee: "Invitée",
+  invitee: "En attente",
   vous: " · vous",
   aucune: "Aucune",
   jamais: "Jamais",
@@ -145,7 +138,6 @@ export const PERSONNES = {
 /** Les colonnes du tableau des personnes, dans l'ordre. */
 export const COLONNES_DES_PERSONNES = {
   personne: "Personne",
-  statut: "Statut",
   role: "Rôle",
   equipes: "Équipes",
   connexion: "Dernière connexion",
