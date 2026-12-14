@@ -232,7 +232,7 @@ entier, sans taille propre (fiche D134).
 |---|---|
 | Règles et candidats | Le code `ctx`, « How this workspace works » (outils, espaces, publication directe et brouillon sur demande, confirmation), la langue de réponse, les candidats avec leur score et la consigne qui les accompagne ; toujours servi |
 | Procédure reconnue | Son contenu complet, blocs `call` compris, et la consigne d'accord |
-| Contexte de Tout le monde | Ligne de faits de l'organisation (nom, domaines), puis mission, lexique, règles, ton de marque, les contenus rangés dessous et les pages liées (20 au plus) |
+| Contexte de Tout le monde | Ligne de faits de l'organisation (nom, domaines), puis mission, lexique, règles, ton de marque, les contenus rangés dessous (20 au plus), les liens du texte titrés |
 | Contexte de l'espace Privé | Ligne de faits de la personne (nom, rôle, équipes, langue), puis ton, signature et préférences |
 | Contextes des équipes | Ligne de faits de chaque équipe (responsable ; pour l'équipe par défaut, connecteurs activés, compte et mode), puis son Contexte ; l'équipe par défaut d'abord |
 | Nouveautés | Ce qui a changé dans l'organisation depuis la dernière conversation de la personne (10 au plus) |

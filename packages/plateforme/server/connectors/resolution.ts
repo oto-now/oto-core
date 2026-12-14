@@ -22,6 +22,7 @@ import type { Identity } from "../identity"
 import { accountRefusal, ASK_WHICH, refusalWords } from "./account-refusals"
 import { connectorAccounts, levelName, type AccountOwner, type ConnectorAccount, type LevelName } from "./accounts"
 import { isPersonalConnector } from "./consent-accounts"
+import { hostKeyedAccounts } from "./host-fields"
 
 /** Lignes du journal du `ctx` relues pour trouver la dernière procédure, les plus récentes d'abord (N11). */
 const JOURNAL_LOOKBACK = 50
@@ -88,6 +89,11 @@ export type AccountChoiceInput = {
    * de compte, la personne connecte le sien (ou reconnecte le sien en erreur) au lieu d'en demander un.
    */
   personal?: boolean
+  /**
+   * Les comptes servis par la clé de l'hôte (`hostKeyedAccounts`) : ils passent après tout compte du client, quelle que
+   * soit leur étape ; nommés, ils servent.
+   */
+  hostKeyed?: ReadonlySet<string>
 }
 
 /**
@@ -229,18 +235,24 @@ function namedAccount(input: AccountChoiceInput, wanted: string, needed: Account
  * (H67 ; l'écriture au moins pour une fonction qui dépense, `requiredAccountLevel`) ;
  * deux à la même étape → ambiguïté, jamais de choix silencieux (N5). Le compte personnel d'un autre, même partagé, ne
  * sert que nommé : faute de compte, le refus le nomme avec son propriétaire, sans le prendre ; celui d'une personne
- * partie ne sert plus à personne d'autre.
+ * partie ne sert plus à personne d'autre. La clé du client passe avant celle de l'hôte : les trois étapes se jouent
+ * d'abord sur les comptes du client, puis sur ceux que sert la clé de l'hôte (`hostKeyed`), pour qu'un appel ne soit
+ * jamais payé par l'hôte quand le client a posé sa clé ; le compte nommé reste prioritaire.
  */
 export function chooseAccount(input: AccountChoiceInput): AccountChoice {
   const needed = requiredAccountLevel(input.fn)
   if (input.account !== undefined) return namedAccount(input, input.account.trim(), needed)
   const { team, caller } = input
   const own = input.accounts.filter((account) => account.owner.kind === "user" && account.owner.userId === caller)
-  const steps: { source: ResolvedAccount["source"]; accounts: ConnectorAccount[] }[] = [
+  const byOwner: { source: ResolvedAccount["source"]; accounts: ConnectorAccount[] }[] = [
     { source: "personal", accounts: own },
     ...(team ? [{ source: "team" as const, accounts: input.accounts.filter((account) => account.owner.kind === "team" && account.owner.teamId === team.id) }] : []),
     { source: "organisation", accounts: input.accounts.filter((account) => account.owner.kind === "org") },
   ]
+  const hostKeyed = input.hostKeyed ?? new Set<string>()
+  const steps = [true, false].flatMap((client) =>
+    byOwner.map(({ source, accounts }) => ({ source, accounts: accounts.filter((account) => hostKeyed.has(account.id) !== client) })),
+  )
   for (const { source, accounts } of steps) {
     const usable = accounts.filter((account) => account.status === "active" && account.level >= needed)
     if (usable.length === 1) return resolved(usable[0], source)
@@ -279,6 +291,7 @@ export async function resolveAccount(
     account: input.account,
     caller: identity.user.id,
     personal: isPersonalConnector(input.fn.connector),
+    hostKeyed: hostKeyedAccounts(input.fn.connector, accounts),
   })
   if (choice.kind !== "account") throw accountRefusal(choice, input.fn, await refusalWords(db, identity, choice, { origin: input.origin, connector: input.fn.connector }))
   const { owner } = choice.account

@@ -8,7 +8,8 @@ import { isJsonObject } from "../json"
 import type { ConnectorDefinition, ConnectorFunctionDefinition } from "./definition"
 import { DOTTED_PATH } from "./probe-declaration"
 
-const COST_KEYS = ["per", "quantity", "items", "times", "weights", "unit", "settle"]
+const COST_KEYS = ["per", "quantity", "items", "times", "weights", "unit", "settle", "units"]
+const COST_UNIT_KEYS = ["unit", "worst", "settle"]
 const ASYNC_KEYS = ["collect", "jobId", "withinMs", "noDeadline"]
 const REQUEST_KEYS = ["method", "path", "pathParams", "query", "body", "bodyList", "headers", "files", "multipart", "message", "constants", "encode"]
 const FUNCTION_KEYS = ["name", "connector", "class", "act", "scopes", "description", "schema", "examples", "refusals", "checks", "expect", "request", "pagination", "output", "timeoutMs", "async", "background", "cost", "freeRead", "confirm"]
@@ -55,30 +56,78 @@ function weightsProblem(fn: ConnectorFunctionDefinition, items: string, weights:
   return same ? null : `${fn.name}: cost.weights.field ${weights.field}: its allowed values (items.enum) must be exactly the weighted values (${keys.join(", ")}), so that a value without a weight is refused before the call.`
 }
 
+/** Le problème d'une quantité relue (`settle`, nommée `where`) : un chemin pointé, et son `scale` un entier de deux ou plus ; `null` : bonne. */
+function settleProblem(fn: ConnectorFunctionDefinition, where: string, settle: unknown): string | null {
+  if (!(onlyKeys(settle, ["path", "scale"]) && typeof settle.path === "string" && DOTTED_PATH.test(settle.path))) return `${fn.name}: ${where} must be {path, scale?}, a dotted path.`
+  if (settle.scale !== undefined && !(Number.isInteger(settle.scale) && Number(settle.scale) >= 2)) return `${fn.name}: ${where}.scale must be an integer of 2 or more.`
+  return null
+}
+
+/**
+ * Le pire cas d'une unité (`worst`), comme la règle 12 de la fabrique et son schéma : un entier d'un ou plus, ou
+ * `{argument, default}`, `default` un entier d'un ou plus, `argument` un entier de l'entrée borné d'un `minimum` d'un ou
+ * plus et d'un `maximum`, de sorte que le pire cas soit toujours un entier d'au moins un, jamais sans borne. `null` : bon.
+ */
+function unitWorstProblem(fn: ConnectorFunctionDefinition, unit: string, worst: unknown): string | null {
+  if (Number.isInteger(worst) && Number(worst) >= 1) return null
+  if (!onlyKeys(worst, ["argument", "default"]) || typeof worst.argument !== "string" || !(Number.isInteger(worst.default) && Number(worst.default) >= 1)) {
+    return `${fn.name}: cost.units ${unit}: worst must be an integer of 1 or more, or {argument, default: an integer of 1 or more}.`
+  }
+  const properties = isJsonObject(fn.schema.properties) ? fn.schema.properties : {}
+  const argument = Object.hasOwn(properties, worst.argument) ? properties[worst.argument] : undefined
+  const bounded = isJsonObject(argument) && argument.type === "integer" && Number.isInteger(argument.minimum) && Number(argument.minimum) >= 1 && Number.isInteger(argument.maximum)
+  if (bounded) return null
+  return `${fn.name}: cost.units ${unit}: worst.argument ${JSON.stringify(worst.argument)} must be an integer argument bounded by a minimum of 1 or more and a maximum (type integer, minimum, maximum), so that the worst case is never zero nor unbounded.`
+}
+
+/**
+ * Le problème d'un coût à plusieurs unités (`units`), comme la règle 12 de la fabrique et son schéma : sur `per: request`
+ * seulement, à la place de `quantity`, `unit` et `settle` ; une liste d'au moins une unité, chacune `{unit, worst,
+ * settle?}`, nommée une fois, son pire cas `unitWorstProblem`, sa quantité relue `settleProblem` ; ni pagination ni
+ * travail asynchrone. Une fonction longue (`background`) est refusée aussi, au-delà de la fabrique : son travail ne garde
+ * qu'un pire cas, dans une seule unité (`jobs/queue.ts`). `null` : bon.
+ */
+function unitsProblem(fn: ConnectorFunctionDefinition, cost: Record<string, unknown>): string | null {
+  if (cost.per !== "request") return `${fn.name}: cost.units goes with per request only: one request, settled on its one response.`
+  if (cost.quantity !== undefined || cost.unit !== undefined || cost.settle !== undefined) return `${fn.name}: cost.units replaces cost.quantity, cost.unit and cost.settle: each unit declares its own.`
+  if (cost.items !== undefined || cost.times !== undefined || cost.weights !== undefined) return `${fn.name}: cost.items, cost.times and cost.weights go with per item only.`
+  const units = cost.units
+  if (!Array.isArray(units) || units.length === 0) return `${fn.name}: cost.units must list at least one unit.`
+  const seen = new Set<string>()
+  for (const entry of units as unknown[]) {
+    if (!onlyKeys(entry, COST_UNIT_KEYS) || typeof entry.unit !== "string" || entry.unit === "") return `${fn.name}: each of cost.units must be {unit: non-empty, worst, settle?}.`
+    if (seen.has(entry.unit)) return `${fn.name}: cost.units names ${entry.unit} more than once.`
+    seen.add(entry.unit)
+    const problem = unitWorstProblem(fn, entry.unit, entry.worst) ?? (entry.settle === undefined ? null : settleProblem(fn, `cost.units ${entry.unit}: settle`, entry.settle))
+    if (problem) return problem
+  }
+  for (const key of ["pagination", "async", "background"] as const) {
+    if (fn[key] !== undefined) return `${fn.name}: a cost in several units (cost.units) is read in the one response of one request: not on a function with ${key}.`
+  }
+  return null
+}
+
 /**
  * Le problème du coût d'une fonction (`cost`), comme la règle 12 de la fabrique et son schéma : `per` `request`, `page`
  * ou `item` ; `quantity`, un entier de deux ou plus, sur `request` et `page` seulement ; `items` (exigé) et `times` ou
  * `weights` sur `item` seulement, `times` une liste distincte, les deux listes requises et non vides, `weights` exclusif
  * de `times` ; `unit` non vide, exigée par `item`, `settle` et `quantity` ; `settle` un chemin pointé, et son `scale` un
  * entier de deux ou plus ; ni `item` ni
- * `settle` sur une fonction paginée.
+ * `settle` sur une fonction paginée ; ou plusieurs unités (`units`, `unitsProblem`).
  */
 export function costProblem(fn: ConnectorFunctionDefinition): string | null {
   const cost: unknown = fn.cost
   if (cost === undefined) return null
   if (!onlyKeys(cost, COST_KEYS) || !["request", "page", "item"].includes(String(cost.per))) {
-    return `${fn.name}: cost must be {per: request, page or item, quantity?, items?, times? or weights?, unit?, settle?}.`
+    return `${fn.name}: cost must be {per: request, page or item, quantity?, items?, times? or weights?, unit?, settle?} or {per: request, units}.`
   }
+  if (cost.units !== undefined) return unitsProblem(fn, cost)
   const quantity = cost.quantity
   if (quantity !== undefined && cost.per === "item") return `${fn.name}: cost.quantity goes with per request or page only: per item counts its items.`
   if (quantity !== undefined && !(Number.isInteger(quantity) && Number(quantity) >= 2)) return `${fn.name}: cost.quantity must be an integer of 2 or more (absent, a request costs one).`
   const settle = cost.settle
-  if (settle !== undefined && !(onlyKeys(settle, ["path", "scale"]) && typeof settle.path === "string" && DOTTED_PATH.test(settle.path))) {
-    return `${fn.name}: cost.settle must be {path, scale?}, a dotted path.`
-  }
-  if (settle !== undefined && settle.scale !== undefined && !(Number.isInteger(settle.scale) && Number(settle.scale) >= 2)) {
-    return `${fn.name}: cost.settle.scale must be an integer of 2 or more.`
-  }
+  const settled = settle === undefined ? null : settleProblem(fn, "cost.settle", settle)
+  if (settled) return settled
   const needsUnit = cost.per === "item" || settle !== undefined || quantity !== undefined
   if (cost.unit !== undefined ? typeof cost.unit !== "string" || cost.unit === "" : needsUnit) return `${fn.name}: cost.unit must be non-empty, and is required per item, with settle or with quantity.`
   if (cost.per !== "item") {

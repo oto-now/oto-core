@@ -185,7 +185,7 @@ export function CatalogueDeLAjout({ outils, choisir, auRetour, moi, gouvernance 
       <Bloques outils={trouves} moi={moi} gouvernance={gouvernance} />
       <hr className="oto-separator" data-orientation="horizontal" />
       <p className="oto-caption">
-        Ces connecteurs servent votre assistant à travers Oto, dans toutes vos conversations.
+        Ces connecteurs servent votre assistant IA (Claude, ChatGPT, Mistral…) à travers Oto, dans toutes vos conversations.
         {!gouvernance && !sansReponse && " Un outil manque ? Dites-le à un administrateur."}
       </p>
     </div>

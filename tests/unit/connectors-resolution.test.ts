@@ -462,6 +462,60 @@ describe("chooseAccount: personal accounts and shares (#68)", () => {
   })
 })
 
+describe("chooseAccount: the client's key before the host's", () => {
+  // Les comptes que sert la clé de l'hôte (`hostKeyedAccounts`) : `platform`, sans clé saisie par le client.
+  const HOST_ORG = account("a-host-org", "Mail Hôte", {}, 2)
+  const HOST_VENTES = account("a-host-ventes", "Mail Hôte Ventes", { team: VENTES }, 2)
+  const MAIL_ADA = account("a-ada", "Mail Ada", { personal: true, owner: ADA }, 4)
+  const HOST_KEYED = new Set([HOST_ORG.id, HOST_VENTES.id])
+
+  it("should serve the organisation's own key, not the host's, when both are organisation accounts", () => {
+    // Sans la préséance, deux comptes à la même étape rendraient l'appel ambigu.
+    expect(chooseAccount({ caller: ADA, fn: CREATE, accounts: [HOST_ORG, MAIL_ACME], team: null })).toMatchObject({ kind: "ambiguous_step" })
+    expect(accountOf(chooseAccount({ caller: ADA, fn: CREATE, accounts: [HOST_ORG, MAIL_ACME], team: null, hostKeyed: HOST_KEYED }))).toMatchObject({
+      id: "a-acme",
+      source: "organisation",
+    })
+  })
+
+  it("should serve the caller's own personal key before an organisation account on the host's key", () => {
+    expect(accountOf(chooseAccount({ caller: ADA, fn: CREATE, accounts: [HOST_ORG, MAIL_ADA], team: null, hostKeyed: HOST_KEYED }))).toMatchObject({
+      id: "a-ada",
+      source: "personal",
+    })
+  })
+
+  it("should serve the organisation's own key before a team account on the host's key, though the team comes first", () => {
+    // Sans la préséance, l'équipe porteuse passe avant l'organisation, et l'hôte paierait.
+    expect(accountOf(chooseAccount({ caller: ADA, fn: CREATE, accounts: [HOST_VENTES, MAIL_ACME], team: VENTES })).id).toBe("a-host-ventes")
+    expect(accountOf(chooseAccount({ caller: ADA, fn: CREATE, accounts: [HOST_VENTES, MAIL_ACME], team: VENTES, hostKeyed: HOST_KEYED }))).toMatchObject({
+      id: "a-acme",
+      source: "organisation",
+    })
+    // Et la clé de l'équipe avant celle de l'hôte, à la même étape.
+    expect(accountOf(chooseAccount({ caller: ADA, fn: CREATE, accounts: [HOST_VENTES, MAIL_VENTES, HOST_ORG], team: VENTES, hostKeyed: HOST_KEYED })).id).toBe("a-ventes")
+  })
+
+  it("should serve the host's key last, in the same order, when the client has no usable key of its own", () => {
+    const readOnly = account("a-acme", "Mail Acme", {}, 1)
+    expect(accountOf(chooseAccount({ caller: ADA, fn: CREATE, accounts: [HOST_ORG, readOnly], team: null, hostKeyed: HOST_KEYED }))).toMatchObject({
+      id: "a-host-org",
+      source: "organisation",
+    })
+    expect(accountOf(chooseAccount({ caller: ADA, fn: CREATE, accounts: [HOST_ORG, HOST_VENTES], team: VENTES, hostKeyed: HOST_KEYED }))).toMatchObject({
+      id: "a-host-ventes",
+      source: "team",
+    })
+  })
+
+  it("should serve the host's key when the call names its account", () => {
+    expect(accountOf(chooseAccount({ caller: ADA, fn: CREATE, accounts: [HOST_ORG, MAIL_ACME, MAIL_ADA], team: null, account: "Mail Hôte", hostKeyed: HOST_KEYED }))).toMatchObject({
+      id: "a-host-org",
+      source: "named",
+    })
+  })
+})
+
 describe("spending guard: a function whose cost is billed in a unit needs write access to the account that runs it", () => {
   const SEARCH: FunctionTraits = { ...LIST, name: "mail.search_paid", spends: true }
   const SPEND_WORDS: RefusalWords = {

@@ -1,8 +1,8 @@
 // Blocs « Contexte » de `context` (E03-S08, AC1, AC9, AC12, AC13 ; P39, ADR-011 § 1, § 5, § 6) : les
 // nœuds `context` de Tout le monde, de Perso, puis des équipes par nom (E05-S13), chacun
 // servi par ses blocs publiés — le rendu de `read` (`renderBlocks` de M05), un niveau de titre plus
-// bas, un bloc `reference` par sa ligne résolue (E03-S07) —, puis ses sous-pages et tableaux, puis ses
-// pages liées, en lignes d'index, jamais leur corps. Le service filtre (H123) : Contextes et enfants
+// bas, un bloc `reference` par sa ligne résolue (E03-S07) —, puis ses sous-pages et tableaux en lignes
+// d'index, jamais leur corps (ses liens titrés dans le texte depuis le 2026-12-14). Le service filtre (H123) : Contextes et enfants
 // par leurs niveaux calculés en un lot, cibles des liens par `resolveTargets` ; une lecture par étape
 // pour tous les Contextes, jamais une par Contexte. Sans lui, le contenu de l'organisation, de Perso et
 // des équipes n'est plus servi (le guide ne l'est plus, P39).
@@ -20,20 +20,27 @@
 // sa demande (`fullTeamContexts`, mots en commun comme `wordsInCommon` du routage) ; les autres gardent leur tête et
 // une ligne, leur résumé et comment les lire. Sans elle, dix Contextes d'équipe servis entiers, par nom, remplissaient le
 // budget et les derniers étaient coupés quelle que soit la demande.
+//
+// 2026-12-14 (décidé par JB, après mesure sur une organisation réelle) : plus de liste « Linked pages: » ; un lien nu du
+// texte (`[[chemin]]`) est servi avec le titre de sa cible (`titledLinks`), une seule source, le texte. Le choix des
+// trois équipes lit le titre du Contexte, son texte et les titres de ses enfants (`subject`), jamais ses pages liées ;
+// sans demande aussi, trois Contextes d'équipe au plus sont servis en entier. Sans elle, les pages liées pesaient 29 %
+// du contexte sans demande, et le choix des équipes servies en entier lisait des listes qui n'étaient pas les siennes.
 import { CONTEXT_INDEX, NODE_PATH_PATTERN, orderBlocks, renderBlocks } from "../../../schemas"
+import { closesFence, linksIn, openingFence, type Fence } from "../../../schemas/link-syntax"
 import { ACCESS_LEVELS, nodeLevels, type AccessLevel } from "../../access"
 import type { PlatformDb } from "../../db"
 import { inTransaction } from "../../errors"
 import type { Identity } from "../../identity"
 import { clip } from "../../journal"
 import type { DocBlock } from "../../nodes/document"
-import { resolveTargets, targetKey, type TargetNode, type TargetResolution } from "../../nodes/link-resolution"
+import { resolveTargets, targetKey, type TargetResolution } from "../../nodes/link-resolution"
 import { contextReference, extractReferences, referenceLines, resolvedReferences, type ReferenceBlock } from "../../nodes/references"
 import { BLOCK_SQL_COLUMNS, docBlock } from "../../nodes/store"
 import { wordsInCommon } from "../../routing"
 import { readRest, type ContextBlock } from "../engine"
 
-/** Lignes des deux listes d'un Contexte, enfants d'abord (AC12) ; au-delà, son pointeur le dit (E11-S03, AC-b2). */
+/** Lignes de la liste des enfants d'un Contexte (AC12) ; au-delà, son pointeur le dit (E11-S03, AC-b2). */
 const CONTEXT_LIST_MAX = 20
 
 /**
@@ -57,16 +64,24 @@ export type PartFacts = {
 type ContextPath = { name: string; path: string | null; header: string; facts: (facts: PartFacts) => readonly string[] }
 
 /**
- * Le corps rendu d'un Contexte servi : ses blocs, puis ses listes ; `listsCut` : listes arrêtées à 20 lignes ;
- * `summary` : le résumé du nœud, sinon la première phrase de son texte, la ligne d'un Contexte servi en résumé.
+ * Le corps rendu d'un Contexte servi : ses blocs, puis la liste de ses enfants ; `listsCut` : liste arrêtée à 20 lignes ;
+ * `summary` : le résumé du nœud, sinon la première phrase de son texte, la ligne d'un Contexte servi en résumé ;
+ * `subject` : ce que lit le choix des équipes servies en entier (`closeness`) : le titre du Contexte, son texte tel
+ * qu'écrit (sans les titres ajoutés à ses liens) et les titres de ses enfants ; absent, rien n'est en commun.
  */
-export type ContextBody = { text: string; listsCut: boolean; summary?: string }
+export type ContextBody = { text: string; listsCut: boolean; summary?: string; subject?: string }
 
-/** Contextes d'équipe servis en entier au plus (décidé par JB le 20/10/2026) ; Tout le monde et Privé s'y ajoutent toujours. */
+/** Contextes d'équipe servis en entier au plus (décidé par JB le 20/10/2026 ; sans demande aussi depuis le 14/12/2026) ; Tout le monde et Privé s'y ajoutent toujours. */
 export const FULL_TEAM_CONTEXTS = 3
 
-/** La ligne d'un Contexte d'équipe servi en résumé, avant le pointeur vers `read`. */
+/** La ligne d'un Contexte d'équipe servi en résumé pour une demande, avant le pointeur vers `read`. */
 const CONDENSED = "Summarised here: other team contexts are closer to this request. Read it in full with"
+
+/** La même ligne sans demande (2026-12-14) : les équipes servies en entier sont celles que la personne mène. */
+const CONDENSED_WITHOUT_REQUEST = "Summarised here: only three team contexts are served in full without a request. Read it in full with"
+
+/** La barre oblique inverse : dans une ligne de tableau, le libellé d'un lien se sépare par `\|` (`parseLink`). */
+const BACKSLASH = String.fromCharCode(92)
 
 /** Un résumé servi au plus de cette longueur, « … » compris (`servedSentence` ; 200 jusqu'à l'AC9 bis). */
 const SUMMARY_MAX = 160
@@ -74,7 +89,7 @@ const SUMMARY_MAX = 160
 /** Une ligne d'index d'un Contexte : sous-page, tableau, procédure ou page liée (« cité n'est pas injecté »). */
 type IndexNode = { path: string; title: string; summary: string }
 
-type ContextNode = { id: string; path: string; summary: string | null }
+type ContextNode = { id: string; path: string; title: string; summary: string | null }
 type ChildRow = IndexNode & { id: string; parent_id: string | null }
 type LinkRow = { source_node_id: string; target_path: string }
 /** Un bloc publié d'un Contexte : les colonnes de `docBlock`, plus le nœud (les blocs de tous les Contextes se lisent ensemble). */
@@ -143,22 +158,59 @@ function readable(levels: ReadonlyMap<string, AccessLevel>, id: string): boolean
 
 /**
  * Le corps d'un Contexte (AC1, AC12) : son rendu, puis, après une ligne vide, ses sous-pages, tableaux et
- * procédures (« Pages, tables and procedures here: », D110 b) et ses pages liées (« Linked pages: »), 20
- * lignes au plus pour les deux, enfants d'abord, une liste vide sans titre.
+ * procédures (« Pages, tables and procedures here: », D110 b), 20 lignes au plus, une liste vide sans titre. Ses
+ * pages liées ne sont plus listées (2026-12-14) : leurs titres sont dans le texte (`titledLinks`).
  */
-function contextBody(input: { markdown: string; children: readonly IndexNode[]; linked: readonly IndexNode[] }): ContextBody {
+export function contextBody(input: { markdown: string; children: readonly IndexNode[] }): ContextBody {
   const { item, separator } = CONTEXT_INDEX
   const line = (node: IndexNode) => `${item}${node.path}${separator}${node.title}${separator}${servedSentence(node.summary)}`
   const children = input.children.slice(0, CONTEXT_LIST_MAX)
-  const linked = input.linked.slice(0, CONTEXT_LIST_MAX - children.length)
-  const lists = [
-    ...(children.length > 0 ? [CONTEXT_INDEX.children, ...children.map(line)] : []),
-    ...(linked.length > 0 ? [CONTEXT_INDEX.linked, ...linked.map(line)] : []),
-  ].join("\n")
+  const list = children.length > 0 ? [CONTEXT_INDEX.children, ...children.map(line)].join("\n") : ""
   return {
-    text: [input.markdown, lists].filter((part) => part !== "").join("\n\n"),
-    listsCut: children.length + linked.length < input.children.length + input.linked.length,
+    text: [input.markdown, list].filter((part) => part !== "").join("\n\n"),
+    listsCut: children.length < input.children.length,
   }
+}
+
+/** Un titre en libellé de lien : sans ce qui fermerait le lien ou couperait sa ligne (`]`, `|`, barre oblique inverse, sauts de ligne). */
+function linkLabel(title: string | undefined): string {
+  return (title ?? "").split(BACKSLASH).join(" ").replace(/[\]|]/g, " ").replace(/\s+/g, " ").trim()
+}
+
+/** Une ligne hors clôture de code : chaque lien nu vers une page (`[[chemin]]`, ni clé ni `|`) prend le titre de sa cible. */
+function titledLine(line: string, titleOf: (path: string) => string | undefined): string {
+  const bar = line.trimStart().startsWith("|") ? `${BACKSLASH}|` : "|"
+  let served = ""
+  let at = 0
+  for (const found of linksIn(line)) {
+    if (!found.link || found.link.key !== null || found.raw.includes("|")) continue
+    const label = linkLabel(titleOf(found.link.path))
+    if (label === "") continue
+    served += `${line.slice(at, found.end - 2)}${bar}${label}]]`
+    at = found.end
+  }
+  return served + line.slice(at)
+}
+
+/**
+ * Le texte servi d'un Contexte, ses liens nus titrés (2026-12-14, décidé par JB) : `[[chemin]]` devient
+ * `[[chemin|<titre de la cible>]]` quand `titleOf` connaît la cible (trouvée, publiée, lisible par la personne) ; un lien
+ * qui a un libellé, une clé (`#`), une cible inconnue, et tout ce qui est dans du code (en ligne ou en clôture) restent tels
+ * quels. Sans lui, l'assistant ne voit d'une page liée que son chemin, la liste « Linked pages: » étant retirée.
+ */
+export function titledLinks(markdown: string, titleOf: (path: string) => string | undefined): string {
+  let fence: Fence | null = null
+  return markdown
+    .split("\n")
+    .map((line) => {
+      if (fence !== null) {
+        if (closesFence(line, fence)) fence = null
+        return line
+      }
+      fence = openingFence(line, 3)
+      return fence === null ? titledLine(line, titleOf) : line
+    })
+    .join("\n")
 }
 
 /**
@@ -168,27 +220,32 @@ function contextBody(input: { markdown: string; children: readonly IndexNode[]; 
  * (E11-S03, AC-b1, AC-b4). Ses listes arrêtées à 20 lignes (N20), il finit par le pointeur qui le dit (AC-b2)
  * et la partie compte `cut`. `path` au rapport seulement quand le corps est servi (AC-4).
  */
-function partBlock(entry: ContextPath, factLines: readonly string[], prefix: string, content: { body?: ContextBody; notLoaded?: boolean; condensed?: boolean }): ContextBlock {
+function partBlock(entry: ContextPath, factLines: readonly string[], prefix: string, content: { body?: ContextBody; notLoaded?: boolean; condensed?: string }): ContextBlock {
   const head = [headerOf(entry), ...factLines].join("\n")
   const part = { name: entry.name, head: head.length }
   const { body } = content
   if (content.notLoaded && entry.path) return { ...part, text: `${head}\n${CONTEXT_INDEX.notLoaded}${prefix}_read {"path": "${entry.path}"}.` }
   if (!body || body.text === "" || !entry.path) return { ...part, text: head }
-  if (content.condensed) return { ...part, text: `${head}\n${[body.summary, CONDENSED, `${prefix}_read {"path": "${entry.path}"}.`].filter(Boolean).join(" ")}` }
+  if (content.condensed) return { ...part, text: `${head}\n${[body.summary, content.condensed, `${prefix}_read {"path": "${entry.path}"}.`].filter(Boolean).join(" ")}` }
   if (!body.listsCut) return { ...part, text: `${head}\n${body.text}`, path: entry.path }
   const pointer = `${CONTEXT_INDEX.listsStopped}${CONTEXT_LIST_MAX} entries are listed. ${readRest(prefix, entry.path)}`
   return { ...part, text: `${head}\n${body.text}\n${pointer}`, path: entry.path, cut: true }
 }
 
-/** Les mots de la demande dans le nom d'une équipe et le corps de son Contexte (ses listes comprises : titres de ses pages). */
+/**
+ * Les mots de la demande dans le nom d'une équipe et le sujet de son Contexte (`subject` : son titre, son texte, les titres
+ * de ses enfants ; ni ses pages liées, ni les résumés, depuis le 2026-12-14).
+ */
 function closeness(phrase: string | undefined, name: string, body: ContextBody | undefined): number {
-  return phrase === undefined ? 0 : wordsInCommon(phrase, { title: name, summary: body?.text ?? "" }).length
+  return phrase === undefined ? 0 : wordsInCommon(phrase, { title: name, summary: body?.subject ?? "" }).length
 }
 
 /**
- * Les chemins des Contextes d'équipe servis en entier : tous jusqu'à trois équipes, et tous sans demande (seul le plafond
- * de 35 000 caractères coupe, décidé par JB le 20/10/2026) ; au-delà, avec une demande, les trois les plus proches
- * (mots en commun), puis ceux qui ont un corps, puis les équipes que la personne mène, puis l'ordre des parties (par nom).
+ * Les chemins des Contextes d'équipe servis en entier : tous jusqu'à trois équipes ; au-delà, les trois les plus proches
+ * de la demande (mots en commun), puis ceux qui ont un corps, puis les équipes que la personne mène, puis l'ordre des
+ * parties (par nom). Sans demande (2026-12-14, décidé par JB), le même plafond et le même ordre, tous les scores nuls :
+ * les équipes qui ont un Contexte publié, celles que la personne mène d'abord, puis l'ordre des parties (une équipe menée
+ * sans Contexte publié ne prend pas une place servie en entier).
  */
 export function fullTeamContexts(identity: Identity, bodies: ReadonlyMap<string, ContextBody>, phrase?: string): Set<string> {
   const teams = identity.teams.map((team, rank) => {
@@ -196,8 +253,21 @@ export function fullTeamContexts(identity: Identity, bodies: ReadonlyMap<string,
     const body = bodies.get(path)
     return { path, rank, lead: team.role === "lead", hasBody: Boolean(body?.text), score: closeness(phrase, team.name, body) }
   })
-  if (phrase === undefined || teams.length <= FULL_TEAM_CONTEXTS) return new Set(teams.map((team) => team.path))
+  if (teams.length <= FULL_TEAM_CONTEXTS) return new Set(teams.map((team) => team.path))
   const ranked = [...teams].sort((a, b) => b.score - a.score || Number(b.hasBody) - Number(a.hasBody) || Number(b.lead) - Number(a.lead) || a.rank - b.rank)
+  return new Set(ranked.slice(0, FULL_TEAM_CONTEXTS).map((team) => team.path))
+}
+
+/**
+ * Les trois Contextes d'équipe les plus lourds (texte servi en entier, le plus long d'abord, puis l'ordre des parties) :
+ * le vrai pire cas d'une demande, que mesure la jauge du budget (2026-12-14). Tous jusqu'à trois équipes.
+ */
+export function heaviestTeamContexts(identity: Identity, bodies: ReadonlyMap<string, ContextBody>): Set<string> {
+  const teams = identity.teams.map((team, rank) => {
+    const path = `${team.slug}/contexte`
+    return { path, rank, chars: bodies.get(path)?.text.length ?? 0 }
+  })
+  const ranked = [...teams].sort((a, b) => b.chars - a.chars || a.rank - b.rank)
   return new Set(ranked.slice(0, FULL_TEAM_CONTEXTS).map((team) => team.path))
 }
 
@@ -205,15 +275,35 @@ export function fullTeamContexts(identity: Identity, bodies: ReadonlyMap<string,
  * Les parties de la personne (E05-S12, AC-1 à AC-4), dans l'ordre de `contextPaths`, chacune servie même
  * quand son Contexte manque : `bodies` = les corps lus par `contextBodies`, par chemin ; `null` quand leur
  * lecture a échoué (AC13) : chaque Contexte cherché dit alors de le lire par `read`. Au-delà de trois équipes, celles
- * que `fullTeamContexts` ne retient pas pour `phrase` gardent leur tête et une ligne (2026-10-20).
+ * que `fullTeamContexts` ne retient pas pour `phrase` gardent leur tête et une ligne (2026-10-20 ; sans demande aussi
+ * depuis le 2026-12-14).
  */
 export function contextParts(identity: Identity, facts: PartFacts, bodies: ReadonlyMap<string, ContextBody> | null, phrase?: string): ContextBlock[] {
-  const teamPaths = new Set(identity.teams.map((team) => `${team.slug}/contexte`))
   const full = bodies === null ? null : fullTeamContexts(identity, bodies, phrase)
+  return partsServing(identity, facts, bodies, { full, condensed: phrase === undefined ? CONDENSED_WITHOUT_REQUEST : CONDENSED })
+}
+
+/**
+ * Les parties du vrai pire cas d'une demande (2026-12-14, la jauge du budget) : les trois Contextes d'équipe les plus lourds
+ * en entier (`heaviestTeamContexts`), les autres en résumé, comme pour une demande.
+ */
+export function worstCaseParts(identity: Identity, facts: PartFacts, bodies: ReadonlyMap<string, ContextBody>): ContextBlock[] {
+  return partsServing(identity, facts, bodies, { full: heaviestTeamContexts(identity, bodies), condensed: CONDENSED })
+}
+
+/** Les parties, les Contextes d'équipe hors de `full` servis en résumé, finis par la ligne `condensed`. */
+function partsServing(
+  identity: Identity,
+  facts: PartFacts,
+  bodies: ReadonlyMap<string, ContextBody> | null,
+  choice: { full: ReadonlySet<string> | null; condensed: string },
+): ContextBlock[] {
+  const teamPaths = new Set(identity.teams.map((team) => `${team.slug}/contexte`))
+  const { full: served, condensed: line } = choice
   return contextPaths(identity).map((entry) => {
     if (bodies === null) return partBlock(entry, entry.facts(facts), identity.org.prefix, { notLoaded: true })
-    const condensed = entry.path !== null && teamPaths.has(entry.path) && !full?.has(entry.path)
-    return partBlock(entry, entry.facts(facts), identity.org.prefix, { body: entry.path ? bodies.get(entry.path) : undefined, condensed })
+    const condensed = entry.path !== null && teamPaths.has(entry.path) && !served?.has(entry.path)
+    return partBlock(entry, entry.facts(facts), identity.org.prefix, { body: entry.path ? bodies.get(entry.path) : undefined, condensed: condensed ? line : undefined })
   })
 }
 
@@ -244,7 +334,7 @@ async function readableContexts(db: PlatformDb, identity: Identity, expected: re
     db,
     "context: contexts",
     (sql) => sql<ContextNode[]>`
-      select id, path, summary from platform.nodes
+      select id, path, title, summary from platform.nodes
        where org_id = ${identity.org.id} and kind = 'context' and status = 'published' and revision >= 1
          and path = any(${expected})`,
   )
@@ -299,22 +389,19 @@ async function resolvedTargets(db: PlatformDb, identity: Identity, paths: readon
   return { byTarget: new Map(resolved.map((target) => [targetKey(target), target])), published: new Set(published.map((row) => row.id)) }
 }
 
-/** Les pages liées d'un Contexte : cibles trouvées et publiées, ni lui-même ni un de ses enfants, une fois chacune, par chemin. */
-function linkedPages(node: ContextNode, childIds: ReadonlySet<string>, reads: ContextReads): TargetNode[] {
-  const linked = new Map<string, TargetNode>()
-  for (const link of reads.links.filter((row) => row.source_node_id === node.id)) {
-    const target = reads.byTarget.get(targetKey({ path: link.target_path, key: null }))?.node
-    if (target && reads.published.has(target.id) && target.id !== node.id && !childIds.has(target.id)) linked.set(target.id, target)
-  }
-  return [...linked.values()].sort(byPath)
+/** Le titre d'une cible de lien d'un Contexte : trouvée, publiée et lisible (`resolvedTargets`), sinon rien. */
+function linkTitle(reads: ContextReads, path: string): string | undefined {
+  const target = reads.byTarget.get(targetKey({ path, key: null }))?.node
+  return target && reads.published.has(target.id) ? target.title : undefined
 }
 
 function renderContextNode(node: ContextNode, reads: ContextReads): ContextBody {
   const lines = referenceLines(resolvedReferences(reads.references.get(node.id) ?? [], reads.byTarget, reads.prefix))
   const markdown = renderBlocks(reads.documents.get(node.id) ?? [], { headingBase: 3, reference: contextReference(lines) })
   const children = reads.children.filter((child) => child.parent_id === node.id).sort(byPath)
-  const linked = linkedPages(node, new Set(children.map((child) => child.id)), reads)
-  return { ...contextBody({ markdown, children, linked }), summary: (node.summary ?? "").trim() || firstSentence(markdown) }
+  const body = contextBody({ markdown: titledLinks(markdown, (path) => linkTitle(reads, path)), children })
+  const subject = [node.title, markdown, ...children.map((child) => child.title)].join("\n")
+  return { ...body, summary: (node.summary ?? "").trim() || firstSentence(markdown), subject }
 }
 
 /** La première phrase du texte d'un Contexte : la première ligne de prose (ni titre, ni liste, ni tableau, ni citation), coupée comme un résumé servi. */

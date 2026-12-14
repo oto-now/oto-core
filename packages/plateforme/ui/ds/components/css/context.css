@@ -81,6 +81,8 @@
 .oto-budget { display: flex; align-items: flex-start; gap: var(--space-1-5); margin: var(--space-4) 0 0; font-size: var(--fs-xs); line-height: var(--lh-snug); color: var(--mute); }
 .oto-budget > .oto-icon { flex: none; margin-block-start: 1px; color: var(--st-ok-text); }
 .oto-budget[data-depasse] > .oto-icon { color: var(--st-fail-text); }
+/* Sa seconde ligne (2026-12-14) : ce que reçoit l'assistant sans demande, sous la première phrase, même ton. */
+.oto-budget-ligne { display: block; margin-block-start: var(--space-1); }
 
 /* LayerStack, les couches comme elles sont vraiment (commun, équipe, soi) : `data-here` marque celle qu'on regarde, et l'écran pose aussi `aria-current`, un fond teinté n'est pas une information. */
 

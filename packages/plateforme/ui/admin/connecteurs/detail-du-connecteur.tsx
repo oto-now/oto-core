@@ -107,7 +107,7 @@ function Etat({ compte, formulaire, etat, ici }: Detail) {
       )}
       {etat.precision && surSaLigne && <p className="oto-caption">{etat.precision}</p>}
       {echec && <DetailDuTest raison={echec} />}
-      {gereUnReel && !formulaire.probe.available && connexionDe(formulaire) === "saisie" && <p className="oto-caption">Pas de test automatique pour cet outil : essayez-le dans votre assistant.</p>}
+      {gereUnReel && !formulaire.probe.available && connexionDe(formulaire) === "saisie" && <p className="oto-caption">Pas de test automatique pour cet outil : essayez-le dans votre assistant IA.</p>}
     </div>
   )
 }
@@ -192,11 +192,11 @@ function CommentVousEnServir({ compte, formulaire }: { compte: AccountView; form
   const chezLeTiers = connexionDe(formulaire) !== "saisie"
   return (
     <Section titre="Comment vous en servir">
-      <p className="text-sm text-ink">{`Nommez « ${compte.label} » quand vous demandez quelque chose à votre assistant : un connecteur partagé ne sert que nommé.`}</p>
+      <p className="text-sm text-ink">{`Nommez « ${compte.label} » quand vous demandez quelque chose à votre assistant IA : un connecteur partagé ne sert que nommé.`}</p>
       <p className="oto-caption">
         {chezLeTiers
-          ? `Ce que votre assistant y fait passe par le compte de ${qui}, en son nom. S'il faut le reconnecter, seule cette personne peut le faire.`
-          : `Ce que votre assistant y fait passe par la clé de ${qui}, qui reste cachée.`}
+          ? `Ce que votre assistant IA y fait passe par le compte de ${qui}, en son nom. S'il faut le reconnecter, seule cette personne peut le faire.`
+          : `Ce que votre assistant IA y fait passe par la clé de ${qui}, qui reste cachée.`}
       </p>
     </Section>
   )
@@ -353,7 +353,7 @@ export function DetailDuConnecteur({ compte, formulaire, outil, logo, fonctions,
         />
         {recu && <CommentVousEnServir compte={compte} formulaire={formulaire} />}
         <hr className="oto-separator" data-orientation="horizontal" />
-        <FonctionsDuConnecteur titre="Ce que votre assistant peut faire" fonctions={fonctions} classes={classesDuNiveau(compte.viewerLevel)} pied={!gere && !eteint && <NiveauAManquer compte={compte} />} />
+        <FonctionsDuConnecteur titre="Ce que votre assistant IA peut faire" fonctions={fonctions} classes={classesDuNiveau(compte.viewerLevel)} pied={!gere && !eteint && <NiveauAManquer compte={compte} />} />
         <Arreter compte={compte} outil={outil} bloquePar={bloquePar} gouvernance={gouvernance} />
       </div>
     </TiroirDeConversation>
