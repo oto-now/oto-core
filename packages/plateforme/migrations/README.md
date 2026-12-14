@@ -621,7 +621,8 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   oto-now/oto-core#353, #70) : la table `platform.usage_ledger`, une ligne par unité de chaque appel servi par la clé de
   l'hôte d'une fonction qui déclare un `cost` (appel, organisation, personne, compte, connecteur, fonction, unité, pire
   cas, quantité, état `held` ou `settled`, source de la quantité réglée, dates de réservation, d'échéance et de
-  règlement ; source `unknown_outcome` pour un envoi resté sans réponse), qu'aucune session ne voit ni n'écrit (lecture
+  règlement ; source `unknown_outcome` pour un envoi resté sans réponse ; quantités positives ou nulles et finies, ni `NaN` ni
+  `Infinity`), qu'aucune session ne voit ni n'écrit (lecture
   accordée aux personnes, fermée par `usage_ledger_select_none`, `false`, comme le lexique ; aucun droit d'écriture ;
   effacée avec son organisation, en cascade) ; cinq fonctions `security definer` accordées au
   rôle du serveur seul, en session sans personne (une transaction qui porte une personne lève 42501) : `hold_usage`

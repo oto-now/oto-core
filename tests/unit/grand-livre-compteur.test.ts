@@ -12,6 +12,7 @@ import type { FunctionContext } from "../../packages/plateforme/server/catalog/d
 import { catalogFunctions, findFunction } from "../../packages/plateforme/server/catalog/registry"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import type { ConnectorFunctionDefinition, ConnectorView } from "../../packages/plateforme/server/connectors/definition"
+import { settledQuantities } from "../../packages/plateforme/server/connectors/cost"
 import { holdSeconds } from "../../packages/plateforme/server/connectors/ledger"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import { fileConnector, memoryTokens } from "../factories/described-connector"
@@ -239,6 +240,16 @@ describe("the ledger of the host's key: what the third party served, page by pag
     api(json({ text: "Bonjour", usage: { input_tokens: 120 } }))
     expect(await outcome(call("generate", { prompt: "Hello" }))).toBe("ok")
     expect(error.mock.calls.map((line) => String(line[0]))).toContain(`[platform] ledger: ${NAME}.generate settled after its hold expired: the sweep settled it at its worst case`)
+  })
+
+  it("should settle as unreadable, at its worst case, a value that is not a finite number once read or scaled", () => {
+    const generate = hostConnector().functions.find((one) => one.name === `${NAME}.generate`)
+    if (!generate) throw new Error("generate is not declared")
+    const fn: ConnectorFunctionDefinition = { ...generate, cost: { per: "request", units: [{ unit: "input_tokens", worst: 1000, settle: { path: "usage.input_tokens", scale: 1_000_000 } }] } }
+    const unreadable = [{ quantity: 1000, unit: "input_tokens", from: "unreadable", exceeded: false }]
+    // Finie, mais au-delà des nombres une fois multipliée par `scale` ; puis un nombre JSON que `JSON.parse` lit `Infinity`.
+    expect(settledQuantities(fn, { prompt: "Hello" }, [{ usage: { input_tokens: 1e305 } }])).toEqual(unreadable)
+    expect(settledQuantities(fn, { prompt: "Hello" }, [JSON.parse('{"usage":{"input_tokens":1e400}}')])).toEqual(unreadable)
   })
 
   it("should hold a call as long as its longest request: four sends, two waits, two token exchanges and a download per page, capped at seven days", () => {

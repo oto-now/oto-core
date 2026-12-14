@@ -585,7 +585,8 @@ registerFunctions([/* fonctions de l'ERP */])
   réponse 2xx rejetée ensuite ou un envoi resté sans réponse (`unknown_outcome`) ; un appel que le tiers n'a pas servi
   est libéré. Un appel servi par la clé du client n'est pas inscrit, la sonde d'un compte non plus ; un accès qui
   déclare un champ `holder: host` s'inscrit tout entier comme servi par votre clé, même à côté d'un secret du compte. `readUsage(orgId, { month: "AAAA-MM" })` (face
-  `server`, sans personne connectée) rend les quantités réglées du mois d'une organisation, par connecteur, fonction,
+  `server`, sans personne connectée ; câblée à aucune route ni à aucun outil : c'est à vous d'autoriser qui l'appelle,
+  par exemple les seuls administrateurs de l'organisation concernée) rend les quantités réglées du mois d'une organisation, par connecteur, fonction,
   personne, compte et unité, et ses réservations en cours : des quantités, à multiplier par votre barème ; son balayage
   des réservations échues ne craint pas un règlement concurrent. Supprimer une organisation efface son grand livre :
   facturez avant de la retirer. Le paquet ne refuse ni ne plafonne rien.

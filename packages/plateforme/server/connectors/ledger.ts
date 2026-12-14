@@ -219,7 +219,8 @@ type ReadRow = { state: "settled" | "held"; connector: string; function: string;
  * Le grand livre d'une organisation pour un mois (`AAAA-MM`, mois civil UTC, à la date de règlement), pour le serveur de
  * l'hôte, sans personne connectée : les quantités réglées (`rows`), par connecteur, fonction, personne, compte et unité,
  * et les réservations en cours (`held`, au mois en cours seulement). Le balayage passe d'abord, dans la même transaction.
- * Des quantités, jamais un prix : l'hôte applique son barème. Ni outil MCP ni route : une fonction du serveur.
+ * Des quantités, jamais un prix : l'hôte applique son barème. Elle n'est câblée à aucune route ni à aucun outil : c'est à
+ * l'hôte d'autoriser qui l'appelle (par exemple, les seuls administrateurs de l'organisation concernée).
  * `invalid_arguments` sur un identifiant ou un mois mal formé ; `not_found` pour une organisation inconnue.
  */
 export async function readUsage(orgId: string, options: { month: string }): Promise<UsageReport> {

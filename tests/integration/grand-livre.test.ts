@@ -351,6 +351,17 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect((await lines(o.org.id)).map(({ quantity }) => quantity)).toEqual([10])
   })
 
+  it("should refuse a quantity or a worst case that is NaN or Infinity (23514)", async () => {
+    const insert = (worst: string, quantity: string) =>
+      codeOf(fx.admin`
+        insert into platform.usage_ledger (call_id, org_id, user_id, account_id, connector, function, unit, worst, quantity, state, expires_at)
+        values (${randomUUID()}, ${o.org.id}, null, ${llmAccount}, ${LLM}, ${GENERATE}, 'input_tokens', ${worst}::numeric, ${quantity}::numeric, 'held', now())`)
+    const codes: (string | null)[] = []
+    for (const value of ["NaN", "Infinity"]) codes.push(await insert(value, "1"), await insert("1", value))
+    expect(codes).toEqual(Array(4).fill("23514"))
+    expect(await lines(o.org.id)).toEqual([])
+  })
+
   it("should forget a person in the ledger and keep the quantities", async () => {
     const gone = await fx.createUser()
     await fx.admin`

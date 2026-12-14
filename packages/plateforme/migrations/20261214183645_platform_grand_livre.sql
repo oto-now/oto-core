@@ -36,7 +36,7 @@ CREATE TABLE platform.usage_ledger (
     expires_at timestamp with time zone NOT NULL,
     settled_at timestamp with time zone,
     CONSTRAINT usage_ledger_names_check CHECK (((char_length(connector) BETWEEN 1 AND 200) AND (char_length(function) BETWEEN 1 AND 400) AND (char_length(unit) BETWEEN 1 AND 100))),
-    CONSTRAINT usage_ledger_quantities_check CHECK (((worst >= (0)::numeric) AND (quantity >= (0)::numeric))),
+    CONSTRAINT usage_ledger_quantities_check CHECK (((worst >= (0)::numeric) AND (worst < 'Infinity'::numeric) AND (quantity >= (0)::numeric) AND (quantity < 'Infinity'::numeric))),
     CONSTRAINT usage_ledger_state_check CHECK (((state = 'held'::text) AND (settled_from IS NULL) AND (settled_at IS NULL)) OR ((state = 'settled'::text) AND (settled_from = ANY (ARRAY['response'::text, 'requests'::text, 'worst_case'::text, 'unreadable'::text, 'unknown_outcome'::text, 'swept'::text])) AND (settled_at IS NOT NULL)))
 );
 

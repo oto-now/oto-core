@@ -133,6 +133,8 @@ function settledBy(settle: ConnectorCostSettle, worst: ConnectorCostQuantity, an
   const found = answers.map((answer) => valueAt(answer, settle.path)).find((value): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0)
   if (found === undefined) return { ...worst, from: "unreadable", exceeded: false }
   const read = scaled(found, settle.scale)
+  // Une valeur finie que `scale` porte au-delà des nombres (`Infinity`) n'est pas plus lisible qu'une valeur absente.
+  if (!Number.isFinite(read)) return { ...worst, from: "unreadable", exceeded: false }
   return { quantity: read, unit: worst.unit, from: "response", exceeded: read > worst.quantity }
 }
 
