@@ -171,14 +171,17 @@ export type ConnectorOAuthUser = {
   readonly expiresInDefault?: number
   readonly identity: ConnectorConsentIdentity
   readonly fromToken?: readonly string[]
+  readonly prefix?: string
 } & ConnectorTokenEndpoint &
   ConnectorOAuthRefresh &
   ConnectorOAuthScopes
 
 /**
  * L'authentification : `api_key` (en en-tête ou en query), `bearer`, `basic`, `oauth2_client_credentials`,
- * `oauth2_user` (le consentement d'une personne) et `oauth2_jwt_bearer` (un compte de service) s'exécutent ; toute autre
- * sorte (`none`) se déclare mais est refusée nommément par `registerConnectors`. Chaque valeur qui désigne un secret
+ * `oauth2_refresh_token` (le jeton de rafraîchissement que tient le compte, pour son propre client), `oauth2_user` (le
+ * consentement d'une personne), `oauth2_jwt_bearer` (un compte de service) et `none` s'exécutent ; toute autre sorte se
+ * déclare mais est refusée nommément par `registerConnectors`, comme toute clé que sa sorte ne connaît pas. Les modes
+ * OAuth posent leur jeton derrière `prefix` (`Bearer ` par défaut). Chaque valeur qui désigne un secret
  * nomme un champ de `credential`. `basic` : `Authorization: Basic base64(username + ":" + password)`, en UTF-8 ; sans
  * `username`, l'identifiant est vide (une clé seule passée en mot de passe). `oauth2_jwt_bearer` : `key` nomme le seul
  * champ, secret, qui porte le fichier JSON de la clé ; l'assertion RS256 s'échange à `tokenUrl`, fixe (`service-account.ts`),
@@ -199,9 +202,20 @@ export type ConnectorAuth =
       readonly clientSecret: string
       readonly scope?: string
       readonly expiresInDefault?: number
+      readonly prefix?: string
+    } & ConnectorTokenEndpoint)
+  | ({
+      readonly kind: "oauth2_refresh_token"
+      readonly tokenRequest: "json" | "form"
+      readonly clientAuth: "body" | "basic"
+      readonly clientId: string
+      readonly clientSecret: string
+      readonly refreshToken: string
+      readonly expiresInDefault?: number
+      readonly prefix?: string
     } & ConnectorTokenEndpoint)
   | ConnectorOAuthUser
-  | ({ readonly kind: "oauth2_jwt_bearer"; readonly tokenUrl: string; readonly key: string } & ConnectorServiceAccountScopes)
+  | ({ readonly kind: "oauth2_jwt_bearer"; readonly tokenUrl: string; readonly key: string; readonly prefix?: string } & ConnectorServiceAccountScopes)
   | { readonly kind: "host_delegated"; readonly issuer: string; readonly resource: string }
   | { readonly kind: string }
 
@@ -548,7 +562,10 @@ type ConnectorShared = {
   readonly settings?: readonly ConnectorSetting[]
   readonly timeoutMs: number
   readonly queryArrays?: "repeat" | "brackets" | "comma"
-  /** En-têtes constants de toute requête ; jamais l'en-tête d'authentification. */
+  /**
+   * En-têtes de toute requête ; jamais l'en-tête d'authentification. Une valeur peut citer un réglage `choice` ou `text`
+   * du compte en `{nom}`, résolu à chaque appel comme un gabarit d'adresse (`settings.ts`, `connectorHeaders`).
+   */
   readonly headers?: { readonly [header: string]: string }
   /** Débit maximal du tiers, par compte : `requests` par fenêtre de `intervalMs`. */
   readonly rateLimit?: { readonly requests: number; readonly intervalMs: number }
