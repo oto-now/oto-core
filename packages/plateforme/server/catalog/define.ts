@@ -142,6 +142,12 @@ export type CatalogFunction = {
    */
   freeRead?: true
   /**
+   * Une fonction d'un connecteur décrit qui déclare un coût (`cost`) : chaque appel dépense sur le compte qui la sert,
+   * donc elle exige l'écriture sur ce compte, quelle que soit sa classe (`requiredAccountLevel`, `droits-d-acces.md`
+   * § Niveaux et calcul). Jamais posée avec `freeRead`, que la déclaration refuse avec un coût.
+   */
+  spends?: true
+  /**
    * Une fonction d'un connecteur privé (`private-connectors/served.ts`) : ce que le registre lirait de son connecteur
    * déclaré, que seule la vue de l'organisation connaît : sans clé (`auth: none`, aucun compte requis) et sa description.
    * Écarté, plus simple : passer la vue de l'organisation à `needsAccount` et à `connectorDescription`, qui la liraient

@@ -81,3 +81,14 @@ export async function requireUsableConnector(db: PlatformDb, identity: Identity,
   const barrier = await connectorBarrier(db, identity, connector)
   if (barrier) throw await closedConnector(db, identity, connector, barrier)
 }
+
+/**
+ * Qui a adopté le connecteur dans l'organisation : la personne de sa ligne active (`activated_by`) ; `null` sans ligne
+ * active. Un refus de dépense la nomme en tête quand elle est administratrice (`write_required`).
+ */
+export async function connectorAdopter(db: PlatformDb, identity: Identity, connector: string): Promise<string | null> {
+  const [row] = await inTransaction(db, "connectorAdopter: connector_activations", (sql) => sql<{ activated_by: string | null }[]>`
+    select activated_by from platform.connector_activations
+     where org_id = ${identity.org.id} and connector = ${connector} and state = 'active'`)
+  return row?.activated_by ?? null
+}

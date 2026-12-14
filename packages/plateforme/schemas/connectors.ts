@@ -411,3 +411,18 @@ export type ConnectionStepView =
   | { kind: "activate"; connector: string; label: string; space: string }
   | { kind: "ask_admin"; connector: string; label: string; space: string; url: string; administrators: { name: string }[]; others?: ConnectAccessChoice[] }
   | { kind: "choose_access"; connector: string; label: string; accesses: ConnectAccessChoice[] }
+
+/**
+ * Un refus de dépense sur un compte de connecteur (`forbidden`, ces champs en `details`) : `write_required`, une fonction
+ * qui déclare un coût exige l'écriture sur le compte qui la sert, et la personne n'y a que la lecture ;
+ * `spend_cap_reached` et `spend_cap_too_close`, le plafond de dépense de l'organisation, que l'hôte décide. Les
+ * administrateurs à qui demander, en tête celui qui a adopté le connecteur quand on le sait ; `resumesAt` (date ISO), pour
+ * un plafond seulement. Aucun montant : ni la personne ni l'assistant ne voient de prix.
+ */
+export type SpendRefusal = {
+  refusal: "write_required" | "spend_cap_reached" | "spend_cap_too_close"
+  connector: string
+  function: string
+  askAdministrators: { userId: string; name: string }[]
+  resumesAt?: string
+}
