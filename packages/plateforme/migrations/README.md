@@ -616,6 +616,14 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   `inherit` (23514), le nouveau sur base non migrée refuse toute création privée par défaut (42501) ; migration, puis
   paquet sur tous les hôtes de la base à la fois.
   Privilèges redits ; aucune table, colonne, policy ni index. Seule migration de la 2.10.0 : rien à réunir.
+- `20261215003652_platform_compte_d_un_membre_parti.sql` (non publiée ; le compte personnel d'un membre parti, décidé
+  par Alexis le 15/12/2026 ; droits d'accès, § Partage d'un compte de connecteur) : la fonction
+  `platform.delete_departed_account(p_account)` (`security definer`, exécutable par `authenticated`), qui relit sous le
+  verrou de la ligne du compte que l'appelant administre son organisation (`is_org_admin`), que le compte est personnel
+  et que sa personne n'est plus membre, puis le supprime (règles, journal des partages et messages simulés en cascade) ;
+  `false` sans rien écrire sinon. La suppression directe reste fermée aux sessions (`accounts_delete_admin`). Additif,
+  aucune table, colonne, policy ni index ; le paquet sans elle ne supprime aucun compte, un paquet plus ancien avec elle
+  ne l'appelle pas. Rien à relancer avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

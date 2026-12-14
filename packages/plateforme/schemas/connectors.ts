@@ -302,6 +302,23 @@ export type AccountView = {
 }
 
 /**
+ * Le compte personnel d'un membre parti, tel que le voit l'administrateur, qui le supprime ou en retire les partages sans
+ * s'en servir (`GET admin/accounts/departed`) : ni secret, ni réglages, ni le nom de l'ancien propriétaire, que
+ * l'annuaire ne garde plus. `shares` : ses règles, chacune par son identifiant (`ruleId`, pour `DELETE
+ * admin/account-rules/<id>`), son sujet nommé (`org` : toute l'organisation) et son niveau.
+ */
+export type DepartedAccountView = {
+  id: string
+  label: string
+  connector: string
+  /** L'accès qui ouvre le compte, pour un connecteur à plusieurs accès ; absent pour un connecteur à un seul. */
+  access?: string
+  status: AccountView["status"]
+  ownerLeft: true
+  shares: { ruleId: string; subject: { kind: "org" | "team" | "user"; name: string }; level: AccountLevelName }[]
+}
+
+/**
  * Le formulaire d'un compte d'un connecteur réel déclaré, tiré de sa déclaration (`connectorAccountForms`) : les
  * champs du secret (saisie masquée pour un champ `secret`), puis les réglages. L'écran Connecteurs le lit pour créer un
  * compte réel et pour en saisir le secret, ou, pour un connecteur à consentement, pour proposer « Connecter mon compte ».

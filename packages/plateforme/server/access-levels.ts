@@ -391,6 +391,16 @@ export function accountLevelOf(caller: Caller, facts: AccountFacts): AccountLeve
   return byOrg > byOwner ? byOrg : byOwner
 }
 
+/**
+ * Le compte personnel d'une personne qui n'est plus membre de l'organisation (`ownerLeft`, lu par `accountRows`) : son
+ * administrateur le supprime ou retire ses partages, sans jamais s'en servir (décidé par Alexis le 15/12/2026). Un droit
+ * à part du niveau : `accountLevelOf` ne change pas, l'administrateur reste à 0 sur ce compte (ni appel, ni partage, ni
+ * secret, ni test, ni renommage). Le compte d'un membre présent reste hors de sa portée.
+ */
+export function departedAccountCleanup(caller: Caller, account: AccountFact & { ownerLeft: boolean }): boolean {
+  return caller.isOrgAdmin && account.orgId === caller.orgId && account.owner.kind === "user" && account.ownerLeft
+}
+
 /** Rendre personnel ce qui ne l'était pas : propriétaire effectif `user` après, pas avant. */
 function becomesPersonal(before: Owner | null, after: Owner | null): boolean {
   return after?.kind === "user" && before?.kind !== "user"

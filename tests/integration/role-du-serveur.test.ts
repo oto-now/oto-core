@@ -36,6 +36,8 @@ const CALLABLE: Record<string, string> = {
   "platform.consume_upload_ticket(uuid,text,boolean)": "anon: consumes the ticket whose token the caller holds, nothing affirmed",
   "platform.connector_consent_origin(text)": "read (anon): the origin a pending consent request retains, by the hash of its state",
   "platform.create_org(text,text,text,text[])": "reserved to the platform team, whose decision the arguments are",
+  "platform.delete_departed_account(uuid)":
+    "the administrator deletes the personal account of a former member (deleteAccount); membership, role and owner read in the base under lock; nothing affirmed",
   "platform.discard_draft(uuid,timestamp with time zone)": "the person's own gesture on a draft",
   "platform.duplicate_subtree(uuid,uuid[],text,text,double precision)":
     "the person's own copy; the descendants copied are those the service decided readable, checked inside the organisation only (access rules: lot 2)",

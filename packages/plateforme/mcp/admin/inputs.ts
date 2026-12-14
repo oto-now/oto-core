@@ -51,6 +51,8 @@ export const ADMIN_OPS = {
     "save_private_connector",
     "restore_private_connector",
     "remove_private_connector",
+    "departed_accounts",
+    "delete_account",
   ],
   admin_journal: ["help", "conversations", "conversation", "admin_log"],
   admin_feedback: ["help", "list", "set_state"],
@@ -132,7 +134,7 @@ export const ADMIN_INPUTS = {
     op: op(ADMIN_OPS.admin_connector),
     org,
     connector: z.string().optional().describe("Connector name, e.g. mail"),
-    account: z.string().optional().describe("Account label, e.g. Mail Ventes (the new label for create_account)"),
+    account: z.string().optional().describe("Account label, e.g. Mail Ventes (the new label for create_account; for delete_account, an account of a former member)"),
     owner: z
       .string()
       .optional()
@@ -151,7 +153,7 @@ export const ADMIN_INPUTS = {
       .optional()
       .describe("Private connector definition, as JSON text: a Custom API connector.yaml, {connector, functions}, name and namespace custom_… (save_private_connector)"),
     cursor: z.string().optional().describe("next_cursor returned by the previous page: of a definition (private_connector), or of the catalogue, with the same filter (catalogue)"),
-    confirm: confirm("deactivate, disable_account, refresh_host_api, save_private_connector, restore_private_connector, remove_private_connector"),
+    confirm: confirm("deactivate, disable_account, refresh_host_api, save_private_connector, restore_private_connector, remove_private_connector, delete_account"),
     // Ajoutés en dernier, le schéma servi n'évoluant que par ajout : le catalogue entier dépasse le plafond d'un résultat.
     filter: z
       .string()

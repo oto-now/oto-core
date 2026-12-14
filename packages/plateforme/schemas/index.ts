@@ -178,6 +178,7 @@ export type {
   AccountView,
   ConnectorAccountForm,
   DeactivationImpact,
+  DepartedAccountView,
   AccountOwnerChoices,
   OrgConnector,
   ProbedBalance,

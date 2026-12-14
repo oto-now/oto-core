@@ -13,7 +13,7 @@
 // un refus nomme le périmètre et propose une issue ; retiré : l'administrateur désigné par son rôle,
 // sans nom.
 import { nodeOwner, nodeOwners, readAccountFacts, readMemberCallers, readNodeChains, type ReadNodeChain } from "./access-facts"
-import { ACCESS_LEVELS, ACCOUNT_LEVELS, accountLevelOf, callerOf, effectiveOwner, exposureOf, nodeLevelOf, subjectPairs } from "./access-levels"
+import { ACCESS_LEVELS, ACCOUNT_LEVELS, accountLevelOf, callerOf, departedAccountCleanup, effectiveOwner, exposureOf, nodeLevelOf, subjectPairs } from "./access-levels"
 import type { AccessLevel, AccountLevel, Caller, NodeChain, NodeExposure, Owner } from "./access-levels"
 import type { PlatformDb } from "./db"
 import { leadNames, leadWord, memberDirectory, teamsWithLeads, type DirectoryEntry } from "./directory"
@@ -253,6 +253,15 @@ async function accountDecision(db: PlatformDb, identity: Identity, accountId: st
   const facts = (await readAccountFacts(db, identity.org.id, [accountId])).get(accountId)
   if (!facts) return { level: ACCOUNT_LEVELS.none, owner: null }
   return { level: accountLevelOf(callerOf(identity), facts), owner: facts.account.owner }
+}
+
+/**
+ * L'appelant peut-il supprimer ce compte ou en retirer les partages sans s'en servir (`departedAccountCleanup`) : son
+ * administrateur, sur le compte personnel d'une personne qui n'est plus membre (`ownerLeft`, lu par `accountRows`).
+ * Précondition : le compte lu dans l'organisation de l'identité.
+ */
+export function mayCleanDepartedAccount(identity: Identity, account: { id: string; owner: Owner; ownerLeft: boolean }): boolean {
+  return departedAccountCleanup(callerOf(identity), { ...account, orgId: identity.org.id })
 }
 
 /** Niveau de l'appelant sur un compte de connecteur (`ACCOUNT_LEVELS`) ; 0 pour un compte inconnu ou invisible. */

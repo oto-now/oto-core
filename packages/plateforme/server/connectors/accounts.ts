@@ -211,7 +211,7 @@ export function summary(row: AccountRow): AccountSummary {
 }
 
 /** L'accès d'un compte tel que le rendent les services : présent pour un connecteur à plusieurs accès seulement. */
-const accessOf = (row: AccountRow): { access?: string } => (row.access === null ? {} : { access: row.access })
+export const accessOf = (row: AccountRow): { access?: string } => (row.access === null ? {} : { access: row.access })
 
 /**
  * Les comptes du connecteur que la personne voit (niveau 1 au moins), tous états, avec son niveau
@@ -355,7 +355,7 @@ export async function createAccount(db: PlatformDb, identity: Identity, input: u
 }
 
 /** État lu en base (colonne texte sous contrainte `check`) ; une valeur inconnue compte comme en erreur. */
-function accountStatus(value: string): AccountView["status"] {
+export function accountStatus(value: string): AccountView["status"] {
   return value === "active" || value === "disabled" ? value : "error"
 }
 

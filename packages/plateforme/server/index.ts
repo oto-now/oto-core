@@ -140,6 +140,7 @@ export type { ActivationGesture } from "./connectors/activations"
 export { activateConnector, activateConnectorGesture, deactivateConnector, deactivationImpact, deactivationImpacts, listConnectorsForOrg } from "./connectors/activations"
 export { disableAccount, enableAccount, updateAccount } from "./connectors/account-changes"
 export { createAccount, listOrgAccounts, listOwnAccounts } from "./connectors/accounts"
+export { deleteAccount, listDepartedAccounts } from "./connectors/departed-accounts"
 export { accountOwnerChoices } from "./connectors/creation-right"
 // Le secret et les réglages d'un compte réel, posés par qui le gère (écran Connecteurs, outillage), jamais rendus ; le
 // formulaire de chaque connecteur déclaré, que l'écran Connecteurs reçoit de sa page.
