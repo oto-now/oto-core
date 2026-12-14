@@ -46,6 +46,7 @@ const APERCU = {
   text: TEXTE,
   budget: 20_000,
   whole: { total: 112, blocks: [{ name: "code", chars: 14 }, { name: "contexte", chars: 45 }, { name: "ventes/contexte", chars: 49 }] },
+  worst: { total: 112, blocks: [{ name: "code", chars: 14 }, { name: "contexte", chars: 45 }, { name: "ventes/contexte", chars: 49 }], summarised: [] },
   blocks: [
     { name: "code", chars: 14, status: "full" as const, path: null },
     { name: "contexte", chars: 45, status: "full" as const, path: "contexte" },
@@ -148,7 +149,7 @@ describe("/context page tests a request", () => {
       "get",
       "/context",
     ])
-    expect(screen.getByText(/^Ce que votre assistant recevrait pour : « relance les devis en attente »/)).toBeInTheDocument()
+    expect(screen.getByText(/^Ce que votre assistant IA recevrait pour : « relance les devis en attente »/)).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Revenir au contexte sans demande" })).toHaveAttribute("href", "/context")
     const routage = partie("Procédures pour cette demande")
     expect(routage.getByText(/^Procédure retenue : /).textContent).toBe("Procédure retenue : Relancer les devis en attente (score 0,82 ; mots en commun : relance, devis, attente)")
@@ -172,7 +173,7 @@ describe("/context page tests a request", () => {
       await montrer(await ContextePage(avec(q)))
       verdicts[cas] = {
         lu: vi.mocked(previewContext).mock.calls[0]?.[2],
-        legende: screen.queryByText(/^Ce que votre assistant recevrait pour/) !== null,
+        legende: screen.queryByText(/^Ce que votre assistant IA recevrait pour/) !== null,
         routage: screen.queryByRole("region", { name: "Procédures pour cette demande" }) !== null,
         ouvert: screen.getByRole("group", { name: "Texte exact envoyé à l'assistant" }).hasAttribute("open"),
         champ: screen.getByRole<HTMLInputElement>("textbox", { name: "Tester une demande" }).value,

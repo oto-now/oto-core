@@ -8,7 +8,7 @@
 // ligne d'une activité, ses liens et la colonne de droite sont éprouvés plus bas (« home activities », « home right
 // column »), la mise en page par « should greet the person… ».
 // 1.4.13 : l'îlot principal est « Reprendre », le fil son onglet « Fil » ; la recherche de l'accueil part (celle du rail
-// suffit) ; « Brancher votre assistant » et « Lancer avec Claude » à droite. La carte elle-même :
+// suffit) ; « Brancher votre assistant IA » et « Lancer avec Claude » à droite. La carte elle-même :
 // `accueil-reprendre.test.tsx`.
 import type { AnchorHTMLAttributes } from "react"
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
@@ -29,9 +29,9 @@ import { simulerLesDialogues } from "../../helpers/dialogue"
 const MAINTENANT = new Date("2026-09-26T10:00:00Z")
 const MOI = "0b6f1f0e-1c1a-4a8e-9a51-0d7c1a2b3c02"
 const ADRESSE = { url: "https://demo.example.test/api/mcp", nom: "Démo", nomCli: "demo", phrase: "Commence par le contexte de « Démo »." }
-const BRANCHER = "Brancher votre assistant"
+const BRANCHER = "Brancher votre assistant IA"
 /** La fenêtre du guide garde le titre long : elle nomme ce qu'elle branche. */
-const GUIDE = "Brancher mon Claude, ChatGPT ou Mistral"
+const GUIDE = "Brancher mon assistant IA"
 const ECHEC = "Une erreur est survenue. Réessayez."
 
 const activite = (id: number, at: string, surcharge: Partial<Activity> = {}): Activity => ({
@@ -119,13 +119,13 @@ afterEach(() => {
 })
 
 describe("home screen (AC-b1)", () => {
-  it("should greet the person and lay out « Reprendre », Brancher votre assistant, Lancer and the news, without a home search", () => {
+  it("should greet the person and lay out « Reprendre », Brancher votre assistant IA, Lancer and the news, without a home search", () => {
     monter({ data: DONNEES })
 
     expect(screen.getByRole("heading", { level: 1, name: "Bonjour Claire Morel" })).toBeInTheDocument()
     // 1.4.13 : la recherche de l'accueil part, celle du rail suffit.
     expect(screen.queryByRole("search")).toBeNull()
-    // E05-S12 (AC-18) : « Reprendre » seul à gauche, puis Brancher votre assistant et Lancer à droite, dans cet ordre ;
+    // E05-S12 (AC-18) : « Reprendre » seul à gauche, puis Brancher votre assistant IA et Lancer à droite, dans cet ordre ;
     // « Nouveautés » est parti (21/10) : le fil le dit déjà.
     const principal = screen.getByRole("region", { name: "Reprendre" })
     const brancher = screen.getByRole("region", { name: BRANCHER })

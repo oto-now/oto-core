@@ -32,9 +32,9 @@ const DEPART_MS = 600
 const TEXTE_S = 7
 
 const TEXTES = [
-  "Dans votre espace, vos pages forment le Contexte que lisent vos assistants : ce que vous y écrivez, ils le savent.",
+  "Dans votre espace, vos pages forment le Contexte que lisent vos assistants IA (Claude, ChatGPT, Mistral…) : ce que vous y écrivez, ils le savent.",
   "Les équipes rangent les pages par métier : chacune a son dossier, à côté de ce qui est commun à tous.",
-  "Une fois arrivé, branchez votre assistant (Claude, ChatGPT) : il lira et écrira dans votre espace, avec vos droits.",
+  "Une fois arrivé, branchez votre assistant IA : il lira et écrira dans votre espace, avec vos droits.",
 ] as const
 
 type Etat = "attente" | "pret" | "retard"

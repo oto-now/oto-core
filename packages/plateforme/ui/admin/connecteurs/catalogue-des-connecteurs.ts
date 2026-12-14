@@ -186,6 +186,6 @@ export function nomDuConnecteur(outil: Pick<OutilAAjouter, "connecteur" | "libel
       ? `${DEJA[proprietaire.owner_kind]} déjà ${deja}. Remplacez « ${rang} » par ce qui les distingue, par exemple « ${libelle} · Filiale ABC ».`
       : proprietaire.owner_kind === "team"
         ? "C'est ce nom que l'équipe dira à son assistant."
-        : "C'est ce nom que vous direz à votre assistant."
+        : "C'est ce nom que vous direz à votre assistant IA."
   return { nom, aide, deja }
 }

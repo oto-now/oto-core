@@ -102,7 +102,7 @@ function NomEtDescription({ nomPropose, nom, suitLePartage, erreur, description 
   }, [form, nomSuivi])
   return (
     <>
-      <Field label={suitLePartage ? "Nom" : "Nom (facultatif)"} error={erreur} hint={nom?.aide ?? "C'est ce nom que vous direz à votre assistant."}>
+      <Field label={suitLePartage ? "Nom" : "Nom (facultatif)"} error={erreur} hint={nom?.aide ?? "C'est ce nom que vous direz à votre assistant IA."}>
         {/* Vidé, le nom proposé : il reste celui qu'on dira à l'assistant. */}
         <Input
           type="text"
@@ -242,7 +242,7 @@ export function FormulaireDAjout({ outil, equipes, nomPropose, nommage, bloque, 
   if (bloque) {
     return (
       <>
-        {outil.fonctions.length > 0 && <FonctionsDuConnecteur titre="Ce que votre assistant pourra faire" fonctions={outil.fonctions} />}
+        {outil.fonctions.length > 0 && <FonctionsDuConnecteur titre="Ce que votre assistant IA pourra faire" fonctions={outil.fonctions} />}
         <PiedDeLaFiche>
           <Button type="button" variant="ghost" onClick={annuler}>
             Annuler
@@ -260,7 +260,7 @@ export function FormulaireDAjout({ outil, equipes, nomPropose, nommage, bloque, 
           </div>
         )}
         {sonde && <AnnonceDeLEssai essai={essai} />}
-        {formulaire && !sonde && <p className="oto-caption">Pas de test automatique pour cet outil : essayez-le dans votre assistant.</p>}
+        {formulaire && !sonde && <p className="oto-caption">Pas de test automatique pour cet outil : essayez-le dans votre assistant IA.</p>}
         {!formulaire && <p className="oto-caption">Aucune clé à saisir pour cet outil.</p>}
         {nomDemande && <NomEtDescription nomPropose={nomPropose} nom={nom} suitLePartage={nommage !== undefined} erreur={erreurDuNom} description={(nom ? nom.deja : outil.miens.length) > 0} />}
         {!sansPartage && (
@@ -286,7 +286,7 @@ export function FormulaireDAjout({ outil, equipes, nomPropose, nommage, bloque, 
             </Button>
           </div>
         )}
-        {outil.fonctions.length > 0 && <FonctionsDuConnecteur titre="Ce que votre assistant pourra faire" fonctions={outil.fonctions} />}
+        {outil.fonctions.length > 0 && <FonctionsDuConnecteur titre="Ce que votre assistant IA pourra faire" fonctions={outil.fonctions} />}
         {/* Dans le pied fixe de la fenêtre, hors du formulaire : le bouton principal le désigne (`form`). */}
         <PiedDeLaFiche>
           <Button type="button" variant="ghost" onClick={annuler}>

@@ -3,7 +3,7 @@
 
 export const CONNEXION_D_UN_CONNECTEUR = {
   titre: (outil: string) => `Connecter ${outil}`,
-  description: "Votre assistant vous a envoyé ici : un seul geste, et il pourra s'en servir.",
+  description: "Votre assistant IA vous a envoyé ici : un seul geste, et il pourra s'en servir.",
   ilot: "La connexion",
   impossible: "Connexion impossible",
   /** Le titre qu'on annonce : l'ancre du focus après l'activation. */
@@ -12,7 +12,7 @@ export const CONNEXION_D_UN_CONNECTEUR = {
   reussi: "Le compte est connecté.",
   /** Le compte que le service vient de créer, nommé par sa réponse (jamais par l'adresse). */
   compteConnecte: (compte: string) => `« ${compte} » est connecté.`,
-  revenir: "Vous pouvez revenir à votre assistant et lui demander de reprendre.",
+  revenir: "Vous pouvez revenir à votre assistant IA et lui demander de reprendre.",
   consentement: (outil: string) => `Autorisez l'accès à ${outil} chez son éditeur : vous y partez, puis vous revenez ici.`,
   autoriser: (outil: string) => `Autoriser ${outil}`,
   branchement: (outil: string) => `Connectez votre compte ${outil} chez son éditeur : vous y partez, puis vous revenez ici.`,
