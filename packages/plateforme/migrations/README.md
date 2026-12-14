@@ -615,8 +615,7 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   (canari et production) ne tiennent pas autour d'elle : l'ancien paquet sur base migrée échoue sur `transfer_owner`
   `inherit` (23514), le nouveau sur base non migrée refuse toute création privée par défaut (42501) ; migration, puis
   paquet sur tous les hôtes de la base à la fois.
-  Privilèges redits ; aucune table, colonne, policy ni index. Fichier de développement, à réunir avec les autres de
-  la version avant le tag.
+  Privilèges redits ; aucune table, colonne, policy ni index. Seule migration de la 2.10.0 : rien à réunir.
 
 ## Installer sur un hôte neuf
 
