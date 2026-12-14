@@ -3,10 +3,11 @@
 // 20261210074618), et la ligne de la réponse qui le dit. Une écriture qui ne nomme aucun espace partagé tombe dans le
 // Privé de son auteur : le code le garantit, pas une consigne à l'assistant. Sans ce module, un chemin écrit hors d'un
 // dossier d'équipe ou du Privé publiait la page à toute l'organisation.
-import type { Owner } from "../access"
+import { nodeExposure, type Owner } from "../access"
 import type { PlatformDb } from "../db"
 import { PlatformError } from "../errors"
 import type { Identity } from "../identity"
+import { exposedOf, exposedText, type Exposed } from "./exposure"
 import type { NodeRow } from "./lookup"
 import { ownerTexts } from "./view"
 import type { WriteOrigin } from "./write-result"
@@ -66,15 +67,31 @@ export function ownerAtCreation(identity: Identity, input: { parent: NodeRow; sp
   return own
 }
 
+/** La ligne d'une création et ses champs : l'espace, et ce qui l'ouvre au-delà (`exposed`, vide sans partage). */
+export type SpaceLine = { text: string; space: "everyone" | "team" | "private"; exposed: Exposed[] }
+
 /**
  * La ligne de la réponse d'une création (décidé avec JB le 02/11 : la portée dite après coup) : l'espace où le nœud est
- * tombé et qui le lit ; `defaulted`, quand l'écriture n'a nommé aucun espace et que le Privé l'a pris.
+ * tombé et qui le lit ; `defaulted`, quand l'écriture n'a nommé aucun espace et que le Privé l'a pris. Un nœud créé sous
+ * un dossier partagé hérite du partage (décidé par Alexis le 14/12/2026, sans refus) : la ligne nomme alors à qui il est
+ * exposé, pour que l'assistant valide, revienne vers la personne ou écrive ailleurs. Sans partage, la ligne ne change pas.
  */
-export async function spaceLine(db: PlatformDb, identity: Identity, owner: Owner | null, defaulted: boolean): Promise<{ text: string; space: "everyone" | "team" | "private" }> {
-  const { line } = await ownerTexts(db, identity, owner, false)
-  if (owner?.kind === "org") return { text: `Space: everyone (${line}): every member can read it.`, space: "everyone" }
-  if (owner?.kind === "team") return { text: `Space: ${line}: its members see it.`, space: "team" }
-  if (owner?.userId !== identity.user.id) return { text: `Space: private space of ${line.replace(/ \(personal\)$/, "")}: only its owner and those they share it with see it.`, space: "private" }
+export async function spaceLine(db: PlatformDb, identity: Identity, created: { nodeId: string; owner: Owner | null }, defaulted: boolean): Promise<SpaceLine> {
+  const { owner } = created
+  const [{ line }, exposure] = await Promise.all([ownerTexts(db, identity, owner, false), nodeExposure(db, identity, created.nodeId)])
+  const exposed = exposure ? await exposedOf(db, identity, exposure) : []
+  const through = exposure?.through.join(", ") ?? ""
+  const also = exposed.length > 0 ? ` Also shared through ${through}: ${exposedText(exposed)} see it too.` : ""
+  if (owner?.kind === "org") return { text: `Space: everyone (${line}): every member can read it.${also}`, space: "everyone", exposed }
+  if (owner?.kind === "team") return { text: `Space: ${line}: its members see it.${also}`, space: "team", exposed }
+  if (owner?.userId !== identity.user.id) {
+    return { text: `Space: private space of ${line.replace(/ \(personal\)$/, "")}: only its owner and those they share it with see it.${also}`, space: "private", exposed }
+  }
+  if (exposed.length > 0) {
+    const elsewhere = `private/${identity.member.profile.handle ?? "<handle>"}/`
+    const text = `Space: your private space, but it is shared through ${through}: ${exposedText(exposed)} also see it. If that is not intended, ask the user or write it elsewhere in ${elsewhere}.`
+    return { text, space: "private", exposed }
+  }
   const hint = defaulted ? ` No space was named: to create a content for everyone, write it with space "everyone".` : ""
-  return { text: `Space: your private space: only you see it.${hint}`, space: "private" }
+  return { text: `Space: your private space: only you see it.${hint}`, space: "private", exposed }
 }

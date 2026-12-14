@@ -13,6 +13,7 @@ import { TOUCHED_BLOCKS_MAX } from "./limits"
 import { NODE_COLUMNS, notAvailable, type NodeRow } from "./lookup"
 import { plural, type OpState, type Touched, type WorkBlock } from "./op-kit"
 import type { PublishResult } from "./publish"
+import type { SpaceLine } from "./write-space"
 
 /**
  * La porte d'une écriture (AC28) : le MCP, avec le code `ctx` de la conversation, ou l'écran (API). `file` : un `.md`
@@ -109,8 +110,8 @@ type ResultInput = {
   saved: Saved | null
   published: PublishResult | null
   teamId: string | null
-  /** L'espace d'une création et la ligne qui le dit (`write-space.ts`). */
-  space?: { text: string; space: "everyone" | "team" | "private" }
+  /** L'espace d'une création, la ligne qui le dit et ce qui l'ouvre au-delà (`write-space.ts`). */
+  space?: SpaceLine
 }
 
 /**
@@ -218,8 +219,9 @@ export function savedResult(input: ResultInput): ToolOutput {
     : { id: node.id, path: node.path, revision: node.revision, status: node.status, has_draft: true, touched, blocks_total: saved?.blocks.length ?? 0, draft_stamp: saved?.stamp ?? null }
   // Le compte du mode tolérant (E10-S01, AC-a2), pour l'écran seul : en mode strict, les champs de `write` ne changent pas.
   const kept = saved?.keptAsText ? { kept_as_text: saved.keptAsText } : {}
-  // L'espace d'une création, dit en dernière ligne et en champ (décidé avec JB le 02/11).
+  // L'espace d'une création, dit en dernière ligne et en champ (décidé avec JB le 02/11) ; `exposed`, à qui un partage
+  // hérité l'ouvre au-delà (décidé par Alexis le 14/12/2026), seulement quand il y en a un.
   if (input.space) lines.push(input.space.text)
-  const space = input.space ? { space: input.space.space } : {}
+  const space = input.space ? { space: input.space.space, ...(input.space.exposed.length > 0 ? { exposed: input.space.exposed } : {}) } : {}
   return { text: lines.join("\n"), data: { ...data, ...kept, ...space }, nextActions: [`${prefix}_read`], target: node.path, teamId: input.teamId }
 }

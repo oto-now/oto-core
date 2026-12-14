@@ -760,13 +760,13 @@ describe("RailApplication, moving from the rail (E05-S10, AC-b7)", () => {
     expect(appels[1]).toEqual({ url: "/api/platform/nodes/move", methode: "POST", corps: { path: "conseil", new_path: "ventes/conseil" } })
   })
 
-  it("should say only the owner changes when nobody gains nor loses access", async () => {
+  it("should say that nobody gains nor loses access, the space and owner kept", async () => {
     simulerLAPI(impact({}), { data: { path: "private/claire/notes/grille", moves: [] } })
     const rail = monter()
     glisserSur(lien(rail, "Grille tarifaire"), lien(rail, "Notes"))
 
     const dialogue = within(await screen.findByRole("dialog", { name: "Déplacer « Grille tarifaire » ?" }))
-    expect(dialogue.getByText("Personne ne gagne ni ne perd l'accès, mais son propriétaire change : il prend celui de sa nouvelle place.")).toBeInTheDocument()
+    expect(dialogue.getByText("Personne ne gagne ni ne perd l'accès : il garde son espace et son propriétaire.")).toBeInTheDocument()
   })
 })
 

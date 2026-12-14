@@ -314,7 +314,7 @@ exports[`input schemas (AC8) > should keep the JSON Schemas frozen (ADR-002: add
           "type": "boolean",
         },
         "space": {
-          "description": "Space of a new node: "everyone" puts it in the shared space, read by the whole organisation; "private" keeps it to you. Default: the space of its folder in a team or a private space, your private space anywhere else.",
+          "description": "Space of a new node: "everyone" puts it in the shared space, read by the whole organisation; "private" puts it in your private space, shared only if its folder there is (the answer says with whom). Default: the space of its folder in a team or a private space, your private space anywhere else.",
           "enum": [
             "everyone",
             "private",

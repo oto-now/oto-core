@@ -15,9 +15,10 @@
 -- 4. `node_owner` rend le propriétaire du nœud lui-même et le haut de son espace : le moins profond de la suite
 --    d'ancêtres qui portent le même propriétaire.
 -- 5. `node_level_of`, re-versionné à signature identique : le propriétaire est celui du nœud ; dans un espace personnel,
---    le plancher des règles comptées est le haut de cet espace. Un contenu Privé rangé sous un dossier partagé n'en
---    reçoit donc aucune règle : le déplacer ne le partage pas. Sous une équipe et dans Tout le monde, le plancher ne
---    change pas (1 et 0) : les règles des dossiers au-dessus s'y héritent comme avant, ce que montre l'aperçu d'un
+--    le plancher des règles comptées est le haut de cet espace. Un contenu Privé rangé sous un dossier d'équipe ou de
+--    Tout le monde n'en reçoit donc aucune règle ; sous un dossier partagé de son propre Privé, il hérite de ce partage,
+--    sans refus (décidé le 14/12/2026 ; `write` et `node.move` disent à qui). Sous une équipe et dans Tout le monde,
+--    le plancher ne change pas (1 et 0) : les règles des dossiers au-dessus s'y héritent comme avant, ce que montre l'aperçu d'un
 --    déplacement. Le calcul du service (`nodeLevelOf`, `server/access-levels.ts`) change avec lui ; le test de parité
 --    (`tests/integration/access-parity.test.ts`) les tient égaux.
 -- 6. `duplicate_subtree`, sur le corps de 20261202185231, qui garde les masquages : chaque copie prend l'espace de sa source (une copie d'une page

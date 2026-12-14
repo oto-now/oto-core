@@ -3,12 +3,15 @@
 // 03/11, migration 20261210074618) sur une vraie base : une écriture d'assistant qui ne nomme aucun espace partagé tombe
 // dans le Privé de son auteur, et sa réponse le dit ; `space: "everyone"` crée dans Tout le monde ; un dossier d'équipe
 // ou un Privé nomme son espace ; sous une session, la base n'admet que l'espace du parent ou le Privé de l'auteur ; un
-// déplacement ou une copie ne partagent rien. Les autres portes de création (`node.import_tree`, `table.import`, le dépôt
+// déplacement ou une copie ne partagent rien d'un dossier d'équipe ou de Tout le monde. Sous un dossier partagé de son
+// propre Privé, une page créée ou déplacée hérite du partage, sans refus, et la réponse dit à qui (décidé par Alexis le
+// 14/12/2026) ; `node.share` refuse toute l'organisation sur un Privé dès le récapitulatif. Les autres portes de création (`node.import_tree`, `table.import`, le dépôt
 // par lien) suivent la même règle ; `space` sur un nœud existant d'un autre espace est refusé. Portable : O de
 // `seedReferenceOrg`, sessions `asCaller`.
 import { strToU8, zipSync } from "fflate"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { nodeLevel } from "../../packages/plateforme/server/access"
+import { runCall, type CallInput } from "../../packages/plateforme/server/calls"
 import { duplicateNode } from "../../packages/plateforme/server/nodes/duplicate"
 import { moveNode } from "../../packages/plateforme/server/nodes/move"
 import { writeNode, type WriteOrigin } from "../../packages/plateforme/server/nodes/write"
@@ -109,7 +112,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     expect(await ownerAt("ventes/herite")).toMatchObject({ owner_kind: "team", owner_team_id: ref.id("team-ventes") })
   })
 
-  it("should neither share a private content by moving it under a shared folder, even one opened to all, nor by copying it", async () => {
+  it("should neither share a private content by moving it under a folder of everyone, even one opened to all, nor by copying it", async () => {
     await write("ada", page("annonces/a_ranger"))
     // Tout `annonces` ouvert en écriture à toute l'organisation : une règle au-dessus d'un contenu Privé n'y compte pas.
     await seed.admin`insert into platform.access_rules (org_id, node_id, subject_org, level) values (${ref.org.id}, ${ref.nodeId("annonces")}, true, 'write')`
@@ -209,6 +212,103 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
       [0, 0],
       [0, 0],
     ])
+  })
+
+  /** Un `call` de la personne (`runCall`, la porte de l'assistant) : son résultat ou son refus. */
+  async function call(person: Person, input: CallInput) {
+    const deps = { db: dbOf(person), identity: ref.identityOf(person), ctxCode: null, origin: "https://acme.test", activeConnectors: async () => new Set<string>() }
+    return runCall(deps, input).then(
+      (result) => ({ result, error: null }),
+      (error: unknown) => ({ result: null, error }),
+    )
+  }
+
+  /** Une règle d'équipe ou de personne posée par la connexion d'administration sur le nœud de `path`. */
+  async function share(path: string, subject: { team: string } | { person: Person }, level: "read" | "write") {
+    const { id } = (await ownerAt(path))!
+    const [team, user] = "team" in subject ? [ref.id(subject.team), null] : [null, ref.people[subject.person].id]
+    await seed.admin`
+      insert into platform.access_rules (org_id, node_id, subject_team_id, subject_user_id, level) values (${ref.org.id}, ${id}, ${team}, ${user}, ${level})`
+  }
+
+  describe("a private content under a shared folder of its own private space (decided on 14/12/2026)", () => {
+    const HINT = "If that is not intended, ask the user or write it elsewhere in private/marc/."
+
+    it("should create it with the folder's share, and say to whom it is exposed, in the line and in data.exposed", async () => {
+      // Marc partage son dossier `projets` à l'équipe Ventes en lecture : une page créée dessous en hérite, sans refus.
+      await write("marc", page("private/marc/projets"))
+      await share("private/marc/projets", { team: "team-ventes" }, "read")
+      const team = await write("marc", page("private/marc/projets/plan"))
+      expect(team.text.split("\n").at(-1)).toBe(`Space: your private space, but it is shared through private/marc/projets: team Ventes (read) also see it. ${HINT}`)
+      expect(team.data).toMatchObject({ space: "private", exposed: [{ kind: "team", name: "Ventes", level: "read" }] })
+      const plan = (await ownerAt("private/marc/projets/plan"))!
+      expect(plan).toMatchObject({ owner_kind: "user", owner_user_id: ref.people.marc.id })
+      expect([await levels("lea", plan.id), await levels("paul", plan.id)]).toEqual([
+        [1, 1],
+        [0, 0],
+      ])
+      // Puis à deux personnes en écriture : comptées, jamais nommées.
+      await share("private/marc/projets", { person: "paul" }, "write")
+      await share("private/marc/projets", { person: "ada" }, "write")
+      const people = await write("marc", page("private/marc/projets/budget"))
+      expect(people.text.split("\n").at(-1)).toBe(`Space: your private space, but it is shared through private/marc/projets: team Ventes (read), 2 people (write) also see it. ${HINT}`)
+      expect(people.text).not.toMatch(/Paul|Ada/)
+      expect(people.data).toMatchObject({
+        exposed: [
+          { kind: "team", name: "Ventes", level: "read" },
+          { kind: "people", count: 2, level: "write" },
+        ],
+      })
+      expect(await levels("paul", (await ownerAt("private/marc/projets/budget"))!.id)).toEqual([2, 2])
+    })
+
+    it("should add who else sees a team's content created under a folder shared beyond the team", async () => {
+      await write("lea", page("ventes/devis/dossier_support"))
+      await share("ventes/devis/dossier_support", { team: "team-support" }, "read")
+      const output = await write("lea", page("ventes/devis/dossier_support/offre"))
+      expect(output.text.split("\n").at(-1)).toMatch(/^Space: .+: its members see it\. Also shared through ventes\/devis\/dossier_support: team Support \(read\) see it too\.$/)
+      expect(output.data).toMatchObject({ space: "team", exposed: [{ kind: "team", name: "Support", level: "read" }] })
+    })
+
+    it("should keep the line unchanged, without data.exposed, under a folder that is not shared", async () => {
+      await write("marc", page("private/marc/brouillons"))
+      const output = await write("marc", page("private/marc/brouillons/note"))
+      expect(output.text.split("\n").at(-1)).toBe("Space: your private space: only you see it.")
+      expect(output.data).toMatchObject({ space: "private" })
+      expect(output.data).not.toHaveProperty("exposed")
+    })
+
+    it("should say who gains access when node.move puts it under the shared folder, and nothing more when nobody does", async () => {
+      await write("marc", page("private/marc/a_ranger"))
+      const moved = await call("marc", { function: "node.move", arguments: { path: "private/marc/a_ranger", new_path: "private/marc/projets/a_ranger" } })
+      expect(moved.error).toBeNull()
+      expect(moved.result?.text).toContain(
+        "Moved private/marc/a_ranger to private/marc/projets/a_ranger.\nThe old path stays valid: tools called with it are redirected.\nGain access: team Ventes (read), 2 people (write). If that is not intended, ask the user, or move it elsewhere.",
+      )
+      expect(moved.result?.data).toMatchObject({
+        result: {
+          path: "private/marc/projets/a_ranger",
+          access: { gained: [{ kind: "team", name: "Ventes", level: "read" }, { kind: "people", count: 2, level: "write" }], lost: [], changed: [] },
+        },
+      })
+      expect(await levels("lea", (await ownerAt("private/marc/projets/a_ranger"))!.id)).toEqual([1, 1])
+      // Le même dossier non partagé : le texte du déplacement seul, sans champ `access`.
+      const kept = await call("marc", { function: "node.move", arguments: { path: "private/marc/brouillons/note", new_path: "private/marc/brouillons/note_2" } })
+      expect(kept.error).toBeNull()
+      expect(kept.result?.text).toContain("Moved private/marc/brouillons/note to private/marc/brouillons/note_2.\nThe old path stays valid: tools called with it are redirected.")
+      expect(kept.result?.text).not.toMatch(/Gain access|Lose access|Access changes/)
+      expect((kept.result?.data as { result?: object } | undefined)?.result).not.toHaveProperty("access")
+    })
+
+    it("should refuse node.share to the whole organisation on a private page at the summary, without a confirm_token", async () => {
+      const refused = await call("marc", { function: "node.share", arguments: { path: "private/marc/projets/plan", subject: "organisation", level: "read" } })
+      expect(refused.result).toBeNull()
+      expect(refused.error).toMatchObject({
+        code: "invalid_arguments",
+        message: "private/marc/projets/plan is in a private space: share it with people or teams, not with the whole organisation.",
+      })
+      expect(JSON.stringify(refused.error)).not.toContain("confirm_token")
+    })
   })
 
   /** Une règle posée par la connexion d'administration : `level` pour `person` sur le nœud de `path`. */

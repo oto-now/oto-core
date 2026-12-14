@@ -266,6 +266,85 @@ export function nodeLevelOf(caller: Caller, chain: NodeChain): AccessLevel {
 }
 
 /**
+ * Les règles que `nodeLevelOf` compte sur une chaîne : sous le plancher de son espace, sans celle d'organisation dans un
+ * espace personnel (ADR-014). Ce que voit l'exposition d'un nœud (`nodeExposure`) : une règle ignorée n'ouvre rien.
+ */
+function countedRules(chain: NodeChain): RuleFact[] {
+  const lineage = lineageOf(chain)
+  const placed = placedOwner(chain, lineage)
+  const floor = floorOf(placed)
+  const orgCounts = placed?.owner.kind !== "user"
+  const depths = new Map(lineage.map((n) => [n.id, nodeDepth(n.path)]))
+  return chain.rules.filter((rule) => (depths.get(rule.targetId) ?? -1) >= floor && (orgCounts || rule.org !== true))
+}
+
+/** Un membre que rien ne nomme, d'une équipe (`teamId`) ou d'aucune : ce que lit l'équipe, ou toute l'organisation. */
+function plainMember(orgId: string, teamId: string | null): Caller {
+  return { userId: "", orgId, isOrgAdmin: false, teamIds: new Set(teamId === null ? [] : [teamId]), ledTeamIds: new Set() }
+}
+
+/** Les équipes nommées par une règle comptée d'une des chaînes, hors de l'équipe propriétaire. */
+function ruledTeams(chains: readonly NodeChain[]): string[] {
+  const ids = new Set<string>()
+  for (const chain of chains) {
+    const owner = effectiveOwner(chain)
+    for (const rule of countedRules(chain)) if (rule.teamId !== null && !(owner?.kind === "team" && owner.teamId === rule.teamId)) ids.add(rule.teamId)
+  }
+  return [...ids]
+}
+
+/** Ce que lit toute l'organisation hors de Tout le monde, où elle lit par l'espace même : 0 dans un espace personnel. */
+function orgLevel(orgId: string, chain: NodeChain): AccessLevel {
+  return effectiveOwner(chain)?.kind === "org" ? NONE : nodeLevelOf(plainMember(orgId, null), chain)
+}
+
+/**
+ * Ce qu'un déplacement change pour les sujets nommés (`moveLevels`) : le niveau d'un membre que rien d'autre ne nomme,
+ * avant et après, pour chaque équipe qu'une règle comptée nomme d'un côté ou de l'autre (hors de l'équipe propriétaire),
+ * et pour toute l'organisation.
+ */
+export function subjectPairs(orgId: string, before: NodeChain, after: NodeChain) {
+  const pair = (who: Caller) => ({ before: nodeLevelOf(who, before), after: nodeLevelOf(who, after) })
+  return {
+    teams: new Map(ruledTeams([before, after]).map((teamId) => [teamId, pair(plainMember(orgId, teamId))])),
+    org: { before: orgLevel(orgId, before), after: orgLevel(orgId, after) },
+  }
+}
+
+/**
+ * Ce qu'un nœud ouvre au-delà de son espace (décidé par Alexis le 14/12/2026 : la réponse dit à l'assistant à qui le
+ * contenu est exposé) : pour chaque équipe et chaque personne qu'une règle comptée nomme, le niveau qu'en reçoit un
+ * membre que rien d'autre ne nomme, quand il dépasse celui de tout membre ; `org`, ce que lit toute l'organisation hors
+ * de Tout le monde ; `through`, les chemins des nœuds qui portent ces règles. Ni l'appelant (`viewer`) ni la personne
+ * d'un espace personnel n'y figurent, ni l'équipe propriétaire. Sans partage, tout est vide.
+ */
+export type NodeExposure = { teams: Map<string, AccessLevel>; people: Map<string, AccessLevel>; org: AccessLevel; through: string[] }
+
+export function exposureOf(viewer: { userId: string; orgId: string }, chain: NodeChain): NodeExposure {
+  const owner = effectiveOwner(chain)
+  const anyone = plainMember(viewer.orgId, null)
+  const baseline = nodeLevelOf(anyone, chain)
+  const rules = countedRules(chain)
+  const teams = new Map<string, AccessLevel>()
+  for (const teamId of ruledTeams([chain])) {
+    const level = nodeLevelOf(plainMember(viewer.orgId, teamId), chain)
+    if (level > baseline) teams.set(teamId, level)
+  }
+  const people = new Map<string, AccessLevel>()
+  for (const userId of new Set(rules.flatMap((rule) => (rule.userId === null ? [] : [rule.userId])))) {
+    if (userId === viewer.userId || (owner?.kind === "user" && owner.userId === userId)) continue
+    const level = nodeLevelOf({ ...anyone, userId }, chain)
+    if (level > baseline) people.set(userId, level)
+  }
+  const org = orgLevel(viewer.orgId, chain)
+  const paths = new Map([chain.node, ...chain.ancestors].map((node) => [node.id, node.path]))
+  const opens = (rule: RuleFact) =>
+    (rule.teamId !== null && teams.has(rule.teamId)) || (rule.userId !== null && people.has(rule.userId)) || (rule.org === true && org > NONE)
+  const through = [...new Set(rules.filter(opens).flatMap((rule) => paths.get(rule.targetId) ?? []))].sort()
+  return { teams, people, org, through }
+}
+
+/**
  * Sans règle, le propriétaire d'un compte décide (H67) : un compte d'organisation se lit, un compte d'équipe sert ses
  * membres jusqu'aux fonctions sensibles, comme avant le niveau sensible (son responsable le gère) ; un compte personnel
  * ne s'ouvre à un autre que par une règle (sa personne le gère avant toute règle, `ownsPersonalAccount`).

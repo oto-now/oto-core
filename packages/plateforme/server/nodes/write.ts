@@ -278,7 +278,7 @@ async function finish(db: PlatformDb, identity: Identity, edit: Edit, created?: 
   const published = body.publish !== false ? await publishAfter(db, identity, edit, saved) : null
   const owner = await ownerOf(db, node.id)
   // La portée dite après coup (décidé avec JB le 02/11) : une création dit dans quel espace elle est tombée.
-  const space = edit.created ? await spaceLine(db, identity, owner, edit.defaulted === true) : undefined
+  const space = edit.created ? await spaceLine(db, identity, { nodeId: node.id, owner }, edit.defaulted === true) : undefined
   const output = savedResult({ identity, edit, saved, published, teamId: teamOf(owner), space })
   // E05-S10, AC-b12 : l'adresse a suivi le titre publié, pour l'écran comme pour un assistant (HN-E05S10e-5) ; le chemin
   // se choisit ensuite par `node.move` (E11-S18, AC-6).
@@ -340,8 +340,9 @@ async function create(db: PlatformDb, identity: Identity, body: WriteAtPath, ori
   const owner = ownerAtCreation(identity, { parent: parent.node, space: body.space, origin })
   const spec = { path, parent: parent.node, kind, title: body.title, summary: body.summary, owner }
   // Le nœud, son brouillon et son contenu dans une seule transaction (E01-S10, AC-x4) : une création arrêtée
-  // au milieu ne laisse ni nœud ni brouillon. Un nœud neuf prend l'espace choisi ci-dessus et hérite des règles de son
-  // parent (H66), sauf dans un Privé, qui ne prend que les siennes.
+  // au milieu ne laisse ni nœud ni brouillon. Un nœud neuf prend l'espace choisi ci-dessus et hérite des règles de ses
+  // dossiers dans cet espace (H66) : un Privé créé sous un dossier partagé de ce Privé hérite du partage (décidé par
+  // Alexis le 14/12/2026, sans refus ; la ligne d'espace le dit), mais rien d'un dossier d'équipe ou de Tout le monde.
   const made = await inTransaction(db, "nodes: create", async () => {
     const node = await insertNode(db, identity, spec)
     await openDraft(db, node)

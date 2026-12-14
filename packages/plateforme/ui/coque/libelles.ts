@@ -131,7 +131,7 @@ export const DEPLACEMENT_RAIL = {
   perdent: (noms: string) => `Perdent l'accès : ${noms}.`,
   changent: (noms: string) => `Leur accès change : ${noms}.`,
   etAutres: (noms: string, reste: number) => `${noms} et ${reste} ${reste > 1 ? "autres" : "autre"}`,
-  proprietaireSeul: "Personne ne gagne ni ne perd l'accès, mais son propriétaire change : il prend celui de sa nouvelle place.",
+  proprietaireSeul: "Personne ne gagne ni ne perd l'accès : il garde son espace et son propriétaire.",
   sousContenus: (nombre: number) => (nombre > 1 ? `Ses ${nombre} sous-contenus le suivent.` : "Son sous-contenu le suit."),
   geste: "Déplacer",
   enCours: "Déplacement…",

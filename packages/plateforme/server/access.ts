@@ -13,26 +13,15 @@
 // un refus nomme le périmètre et propose une issue ; retiré : l'administrateur désigné par son rôle,
 // sans nom.
 import { nodeOwner, nodeOwners, readAccountFacts, readMemberCallers, readNodeChains, type ReadNodeChain } from "./access-facts"
-import {
-  ACCESS_LEVELS,
-  ACCOUNT_LEVELS,
-  accountLevelOf,
-  callerOf,
-  effectiveOwner,
-  nodeLevelOf,
-  type AccessLevel,
-  type AccountLevel,
-  type Caller,
-  type NodeChain,
-  type Owner,
-} from "./access-levels"
+import { ACCESS_LEVELS, ACCOUNT_LEVELS, accountLevelOf, callerOf, effectiveOwner, exposureOf, nodeLevelOf, subjectPairs } from "./access-levels"
+import type { AccessLevel, AccountLevel, Caller, NodeChain, NodeExposure, Owner } from "./access-levels"
 import type { PlatformDb } from "./db"
 import { leadNames, leadWord, memberDirectory, teamsWithLeads, type DirectoryEntry } from "./directory"
 import { fromDatabaseError, inTransaction, PlatformError } from "./errors"
 import type { Identity } from "./identity"
 
 export { ACCESS_LEVELS, ACCOUNT_LEVELS, emailFor, isOrgAdmin, isStaffWithGrant, leadsTeam, requiredAccountLevel } from "./access-levels"
-export type { AccessLevel, AccountLevel, Caller, NodeOwner, Owner } from "./access-levels"
+export type { AccessLevel, AccountLevel, Caller, NodeExposure, NodeOwner, Owner } from "./access-levels"
 export { nodeOwner } from "./access-facts"
 // Chemins de l'arbre (H50, H51), sans décision : `server/nodes/` les lit ici, `access-levels.ts` lui
 // étant fermé (ESLint) ; sans eux, `lookup.ts` recopiait racine, ancêtres et profondeur (E03-S03).
@@ -380,12 +369,25 @@ export async function requireAccountLevel(
   throw new PlatformError("forbidden", reservedTo("use", `account « ${account.label} »`, await describeOwner(db, identity, owner)))
 }
 
-/** Les niveaux de chaque membre sur un nœud avant et après un déplacement, et son propriétaire effectif. */
+/**
+ * Les niveaux de chaque membre sur un nœud avant et après un déplacement, et son propriétaire effectif ; `teams` et
+ * `org`, ceux d'un membre que rien d'autre ne nomme, pour chaque équipe qu'une règle comptée nomme d'un côté ou de
+ * l'autre (hors de l'équipe propriétaire) et pour toute l'organisation : ce que la réponse de `node.move` nomme.
+ */
 export type MoveLevels = {
   callers: Caller[]
   before: Map<string, AccessLevel>
   after: Map<string, AccessLevel>
   owners: { before: Owner | null; after: Owner | null }
+  teams: Map<string, LevelPair>
+  org: LevelPair
+}
+
+/** `NodeExposure` d'un nœud, sur sa chaîne lue une fois ; `null` quand il manque. Calcul pur sur les faits lus. */
+export async function nodeExposure(db: PlatformDb, identity: Identity, nodeId: string): Promise<NodeExposure | null> {
+  const read = (await readNodeChains(db, identity.org.id, [nodeId])).get(nodeId)
+  if (!read) return null
+  return exposureOf({ userId: identity.user.id, orgId: identity.org.id }, await completedChain(db, nodeId, read))
 }
 
 /**
@@ -410,6 +412,7 @@ export async function moveLevels(db: PlatformDb, identity: Identity, move: { nod
     before: new Map(callers.map((caller) => [caller.userId, nodeLevelOf(caller, current)])),
     after: new Map(callers.map((caller) => [caller.userId, nodeLevelOf(caller, moved)])),
     owners: { before: effectiveOwner(current), after: effectiveOwner(moved) },
+    ...subjectPairs(identity.org.id, current, moved),
   }
 }
 
