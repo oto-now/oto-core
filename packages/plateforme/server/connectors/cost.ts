@@ -4,9 +4,9 @@
 // (`connectors : docs/conception/format-de-description.md` § Coût d'un appel, § Travail asynchrone). Un coût à
 // plusieurs unités (`cost.units`) se lit par `costsOf` et `settledQuantities`, une valeur par unité, qui lisent aussi un
 // coût à une unité (une liste d'une) ; `costOf` et `settledQuantity` le refusent, jamais compté gratuit ni à une seule
-// unité. Les unités facturées des fonctions d'un connecteur déclaré : `connectorCostUnits`. Le moteur ne s'en sert pas :
-// rien n'est réservé, réglé ni relevé par le paquet ; un service de l'hôte peut s'en servir. Aucune lecture de base,
-// aucun appel.
+// unité. Les unités facturées des fonctions d'un connecteur déclaré : `connectorCostUnits`. Le grand livre de la clé de
+// l'hôte (`ledger.ts`) réserve par `costsOf` et règle par `settledQuantities` ; rien n'est relevé par le paquet. Aucune
+// lecture de base, aucun appel.
 import { declaredConnector } from "../catalog/connector-source"
 import { isJsonObject } from "../json"
 import type { ConnectorCostSettle, ConnectorCostUnitWorst, ConnectorCostWeights, ConnectorFunctionCost, ConnectorFunctionDefinition } from "./definition"

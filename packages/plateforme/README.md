@@ -575,11 +575,16 @@ registerFunctions([/* fonctions de l'ERP */])
   essai après un 429 ; délai de chaque requête, celui de la fonction si elle déclare le sien (`timeoutMs`), sinon
   celui du connecteur. Le JSON Schema d'entrée est validé et servi tel quel.
 - **Coût d'un appel** : `cost` (pire cas avant l'appel, à la requête, à l'élément ou au poids des valeurs que liste chaque
-  élément, quantité relue après) et `async` (travail soumis, relevé plus tard, avec ou sans échéance) sont contrôlés à la déclaration, sans rien réserver ni régler ; `costOf`, `settledQuantity` et `collectionOf`
+  élément, quantité relue après) et `async` (travail soumis, relevé plus tard, avec ou sans échéance) sont contrôlés à la déclaration ; `costOf`, `settledQuantity` et `collectionOf`
   (face `server`), fonctions pures, en donnent le pire cas, la quantité à régler et la relève à votre service. Un coût
   en plusieurs unités (`cost.units`, des jetons à plusieurs tarifs) se lit par `costsOf` et `settledQuantities`, une
   valeur par unité ; `connectorCostUnits(name)` donne les unités facturées de chaque fonction d'un connecteur, à mettre
   à votre barème.
+- **Grand livre de votre clé** : un appel d'une fonction à coût servi par votre clé (`holder: host`) est réservé au pire
+  cas avant l'appel au tiers, puis réglé au réel ; un appel servi par la clé du client n'est pas inscrit.
+  `readUsage(orgId, { month: "AAAA-MM" })` (face `server`, sans personne connectée) rend les quantités réglées du mois
+  d'une organisation, par connecteur, fonction, personne, compte et unité, et ses réservations en cours : des
+  quantités, à multiplier par votre barème. Le paquet ne refuse ni ne plafonne rien.
 - **Fichiers envoyés à un tiers** : `request.files` envoie en `multipart/form-data` un fichier en transit de la
   personne qui appelle, lu sous son identité et consommé après un appel réussi ; l'agent ne passe que son identifiant.
 - **Propriétaires** : `modes` (`platform`, `byo_user`, `byo_org`), requis, tel que la fabrique le sort : `byo_user`

@@ -302,6 +302,10 @@ async function seedRows(fx: LocalFixtures, admin: TestSql, of: { b: Place; peopl
   await admin`
     insert into platform.sim_outbox (org_id, account_id, connector, function, payload, created_by)
     values (${b.id}, ${account.id}, 'mail', 'mail.create_draft', ${admin.json({ to: "tournees@example.invalid" })}, ${people.b.id})`
+  // Une ligne réglée du grand livre de la clé de l'hôte de B : écrite par le serveur seul, lue par aucune session.
+  await admin`
+    insert into platform.usage_ledger (call_id, org_id, user_id, account_id, connector, function, unit, worst, quantity, state, settled_from, expires_at, settled_at)
+    values (gen_random_uuid(), ${b.id}, ${people.b.id}, ${account.id}, 'mail', 'mail.create_draft', 'requests', 1, 1, 'settled', 'requests', now(), now())`
   const ticket = await one(
     admin<{ number: number }[]>`
       insert into platform.feedback (org_id, user_id, type, text, number) values (${b.id}, ${people.b.id}, 'gap', 'Il manque la carte des tournées.', 0) returning number`,

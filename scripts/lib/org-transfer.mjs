@@ -272,6 +272,9 @@ NEVER_EXPORTED.push('hosted_link_requests')
 // l'hôte ; refaits sur l'hôte cible par l'administration, où leur définition se relit et se réenregistre. Leurs comptes
 // et leurs activations restent aussi hors de l'export (`notPrivate`).
 NEVER_EXPORTED.push('account_share_events', 'erased_files', 'jobs', 'comment_mails', 'comment_mail_items', 'host_apis', 'private_connectors', 'private_connector_versions')
+// Le grand livre de la clé de l'hôte (`usage_ledger`) : ce que la clé de l'hôte source a servi, que cet hôte facture ;
+// l'hôte cible n'a rien servi de ce passé.
+NEVER_EXPORTED.push('usage_ledger')
 
 /** @param {string} name */
 function tableSpec(name) {

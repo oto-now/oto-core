@@ -617,6 +617,19 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   paquet sur tous les hôtes de la base à la fois.
   Privilèges redits ; aucune table, colonne, policy ni index. Fichier de développement, à réunir avec les autres de
   la version avant le tag.
+- `20261214183645_platform_grand_livre.sql` (non publiée ; connecteurs et comptes, § Grand livre de la clé de l'hôte ;
+  oto-now/oto-core#353, #70) : la table `platform.usage_ledger`, une ligne par unité de chaque appel servi par la clé de
+  l'hôte d'une fonction qui déclare un `cost` (appel, organisation, personne, compte, connecteur, fonction, unité, pire
+  cas, quantité, état `held` ou `settled`, source de la quantité réglée, dates de réservation, d'échéance et de
+  règlement), qu'aucune session ne voit ni n'écrit (lecture fermée `usage_ledger_select_none`, `false`, comme le lexique ; aucun droit d'écriture) ; cinq fonctions `security definer` accordées au
+  rôle du serveur seul, en session sans personne (une transaction qui porte une personne lève 42501) : `hold_usage`
+  (réserve au pire cas, sur un compte de l'organisation et du connecteur), `settle_usage` (règle une réservation en
+  cours), `release_usage` (supprime une réservation en cours), `sweep_usage` (règle au pire cas les réservations
+  échues, `swept`) et `read_usage` (les quantités réglées d'un mois, à la date de règlement, et au mois en cours les
+  réservations) ; `forget_user` re-versionnée à signature identique, son corps celui de `20261117220000` (la personne
+  s'efface du grand livre, `user_id` à nul). Additif ; le paquet sans elle refuse tout appel d'une fonction à coût sur
+  la clé de l'hôte (`internal`, rien n'est envoyé) ; un paquet plus ancien avec elle n'y écrit rien. Rien à relancer
+  avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

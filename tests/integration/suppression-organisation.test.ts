@@ -102,6 +102,10 @@ describe.skipIf(!sqlConfigured || privatePending)(name(SUITE), () => {
     await admin`
       insert into platform.jobs (org_id, user_id, function, origin, timeout_ms, digest, state, finished_at, outcome_ciphertext)
       values (${org.org.id}, ${claire.id}, 'crm.transcribe', 'https://acme.example.invalid', 120000, ${sha()}, 'done', now(), 'v2:sealed')`
+    // Une ligne réglée du grand livre de la clé de l'hôte : écrite par le serveur seul.
+    await admin`
+      insert into platform.usage_ledger (call_id, org_id, user_id, account_id, connector, function, unit, worst, quantity, state, settled_from, expires_at, settled_at)
+      values (gen_random_uuid(), ${org.org.id}, ${claire.id}, ${account}, 'mail', 'mail.create_draft', 'requests', 1, 1, 'settled', 'requests', now(), now())`
     const code = await fx.seedCtxJournal(org.org, claire, [{ tool: "t_read", target: "ventes/offre" }])
     await admin`insert into platform.feedback (org_id, user_id, type, text, number) values (${org.org.id}, ${lea.id}, 'gap', 'Il manque la grille.', 0)`
     await admin`insert into platform.host_apis (org_id, refused_address, refused_at, problems) values (${org.org.id}, 'https://hote.example.test', now(), '[]'::jsonb)`

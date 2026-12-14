@@ -1,5 +1,5 @@
 // L'exécutant des travaux en tâche de fond (`fonctions-longues.md` § Le moteur) : `runJobs`, que le déclencheur de
-// l'hôte appelle (`jobs/trigger.ts`). Il passe le ménage, réclame des travaux sans doublon (`claim_jobs`, `for update
+// l'hôte appelle (`jobs/trigger.ts`). Il passe le ménage (celui des travaux et celui du grand livre, `ledger.ts`), réclame des travaux sans doublon (`claim_jobs`, `for update
 // skip locked`), puis mène chacun à sa fin en trois transactions courtes : réclamer ; marquer « envoyé » juste avant
 // l'appel ; conclure. L'appel au tiers court entre les deux dernières, hors transaction, par `runCall`, sous l'identité
 // de l'auteur reconstruite depuis la ligne et relue en base : son compte et son secret résolus à l'exécution, son fichier
@@ -8,6 +8,7 @@
 import { runCall, type CallTrace } from "../calls"
 import { catalogFunctions, findFunction } from "../catalog/registry"
 import { loadOpenConnectors } from "../connectors/activations"
+import { sweepUsage } from "../connectors/ledger"
 import { createPlatformDb, type PlatformDb } from "../db"
 import { inTransaction, isPlatformError } from "../errors"
 import { identityInOrg, type Identity, type IdentityOrg } from "../identity"
@@ -52,6 +53,8 @@ export async function runJobs(options: RunJobsOptions): Promise<RunJobsReport> {
   const { limit } = options
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) throw new Error(`[platform] runJobs: limit must be an integer from 1 to ${MAX_LIMIT}, not ${limit}`)
   await sweepJobs(withRunnerSession)
+  // Le grand livre de la clé de l'hôte : ses réservations orphelines, réglées au pire cas.
+  await withRunnerSession(sweepUsage)
   const claimed = await withRunnerSession((sql) => sql<Claimed[]>`
     select job_id, org_id, user_id, email, lease_token from platform.claim_jobs(${limit})`)
   await Promise.all(claimed.map(runClaimed))

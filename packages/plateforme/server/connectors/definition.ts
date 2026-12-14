@@ -476,7 +476,7 @@ export type ConnectorFunctionDefinition = {
    * un travail, que l'exécutant de l'hôte court (`runJobs`) et que relève `job.read`. Exige son propre `timeoutMs`.
    */
   readonly background?: true
-  /** Ce que coûte un appel ; contrôlé à la déclaration, lu par `costOf` et `settledQuantity` (une unité), `costsOf` et `settledQuantities` (chaque unité), ni réservé ni réglé par le moteur. */
+  /** Ce que coûte un appel ; contrôlé à la déclaration, lu par `costOf` et `settledQuantity` (une unité), `costsOf` et `settledQuantities` (chaque unité) ; réservé puis réglé au grand livre sur la clé de l'hôte seulement (`ledger.ts`). */
   readonly cost?: ConnectorFunctionCost
   /**
    * Lecture libre (`free_read` de la description, règle 28 de la fabrique) : gratuite chez le tiers et sans effet, ni chez

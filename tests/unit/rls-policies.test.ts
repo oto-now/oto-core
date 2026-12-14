@@ -155,6 +155,9 @@ ADDED.push("private_connector_versions_select_member", "private_connector_versio
 // Les équipes d'une invitation (`20261202185231`, personne en attente) : lues, ajoutées et retirées par l'administrateur
 // ou le responsable de l'équipe de la ligne, sur une invitation ouverte de l'organisation (`ROLE_REQUIRED`).
 ADDED.push("invitation_teams_select_admin_lead", "invitation_teams_insert_admin_lead", "invitation_teams_delete_admin_lead")
+// Le grand livre de la clé de l'hôte (`20261214183645`) : une lecture fermée (`false`), comme le lexique ; seules ses fonctions
+// `security definer`, au rôle du serveur sans personne, le lisent et l'écrivent.
+ADDED.push("usage_ledger_select_none")
 
 /** Portée plateforme : les seules policies où `is_staff()` reste (HN-E01S08-3). */
 const PLATFORM_SCOPE = [

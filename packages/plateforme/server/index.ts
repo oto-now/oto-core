@@ -174,9 +174,13 @@ export { connectionStep } from "./connectors/connect-page"
 export { HOSTED_LINK_CALLBACK_PATH, hostedLinkReturnUrl, startHostedLink } from "./connectors/hosted-link"
 // Ce que coûte un appel d'une fonction décrite, en fonctions pures : pire cas, quantité à régler (une unité, ou une
 // valeur par unité), relève d'un travail asynchrone ; les unités facturées des fonctions d'un connecteur déclaré, pour
-// le barème de l'hôte ; le paquet ne réserve ni ne règle rien.
+// le barème de l'hôte ; le moteur s'en sert pour le grand livre de la clé de l'hôte (`readUsage`).
 export { collectionOf, connectorCostUnits, ConnectorCostError, costOf, costsOf, settledQuantities, settledQuantity } from "./connectors/cost"
 export type { ConnectorCollection, ConnectorCostQuantity, ConnectorSettlement } from "./connectors/cost"
+// Le grand livre de la clé de l'hôte : les quantités réglées d'un mois d'une organisation et ses réservations en cours,
+// pour le serveur de l'hôte, sans personne connectée ; des quantités, jamais un prix.
+export { readUsage } from "./connectors/ledger"
+export type { UsageHeld, UsageReport, UsageRow } from "./connectors/ledger"
 export { probeAccount, probeConnector } from "./connectors/probe"
 export type { AccountHealth, ProbedBalance } from "./connectors/probe"
 // Une fonction du catalogue lancée par le serveur de l'hôte, sous la personne connectée : contrôles et journal de
