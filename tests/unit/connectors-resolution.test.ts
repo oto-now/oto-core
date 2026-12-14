@@ -462,15 +462,12 @@ describe("chooseAccount: personal accounts and shares (#68)", () => {
   })
 })
 
-describe("spending guard: a function that declares a cost needs write access to the account that runs it", () => {
+describe("spending guard: a function whose cost is billed in a unit needs write access to the account that runs it", () => {
   const SEARCH: FunctionTraits = { ...LIST, name: "mail.search_paid", spends: true }
   const SPEND_WORDS: RefusalWords = {
     ...WORDS,
     ask: "the administrators of Acme Test (Ada Martin, Bob Roux)",
-    askAdministrators: [
-      { userId: "u-bob", name: "Bob Roux" },
-      { userId: "u-ada", name: "Ada Martin" },
-    ],
+    spendAdministrators: [{ name: "Bob Roux" }, { name: "Ada Martin" }],
   }
 
   it("should require the higher of the class level and write, without changing any person's level", () => {
@@ -489,7 +486,7 @@ describe("spending guard: a function that declares a cost needs write access to 
     expect([error.code, error.message, error.details]).toEqual([
       "forbidden",
       "mail.search_paid spends on the mail account that runs it, so it needs write access to that account; you only have read access to « Mail Acme » (organisation). Ask the administrators of Acme Test (Ada Martin, Bob Roux) for write access.",
-      { refusal: "write_required", connector: "mail", function: "mail.search_paid", askAdministrators: SPEND_WORDS.askAdministrators },
+      { reason: "write_required", refusal: "write_required", connector: "mail", function: "mail.search_paid", administrators: [{ name: "Bob Roux" }, { name: "Ada Martin" }] },
     ])
     // Le même compte, sans dépense : la lecture sert ; en écriture : la dépense aussi.
     expect(accountOf(chooseAccount({ caller: ADA, fn: LIST, accounts: [readOnly], team: null }))).toMatchObject({ id: "a-acme", level: "read" })
@@ -520,13 +517,14 @@ describe("spending guard: a function that declares a cost needs write access to 
     const person = (userId: string, name: string, role: "admin" | "member") => ({ userId, name, role, email: `${userId}@example.invalid`, lastSignInAt: null })
     const directory = [person("u-zoe", "Zoé Petit", "admin"), person("u-marc", "Marc Blanc", "member"), person("u-ada", "Ada Martin", "admin"), person("u-bob", "Bob Roux", "admin")]
     const names = (adopter: string | null) => spendAdministrators(directory, adopter).map(({ name }) => name)
-    expect([names("u-bob"), names("u-ada"), names("u-marc"), names(null)]).toEqual([
+    expect([names("Bob Roux"), names("Ada Martin"), names("Marc Blanc"), names(null)]).toEqual([
       ["Bob Roux", "Ada Martin", "Zoé Petit"],
       ["Ada Martin", "Bob Roux", "Zoé Petit"],
       ["Ada Martin", "Bob Roux", "Zoé Petit"],
       ["Ada Martin", "Bob Roux", "Zoé Petit"],
     ])
-    expect(spendAdministrators(directory, "u-zoe")[0]).toEqual({ userId: "u-zoe", name: "Zoé Petit" })
+    // Par leur nom seul : un refus n'expose jamais l'identifiant d'une personne.
+    expect(spendAdministrators(directory, "Zoé Petit")[0]).toEqual({ name: "Zoé Petit" })
   })
 })
 

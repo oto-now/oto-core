@@ -30,7 +30,7 @@ export type AccountLevel = (typeof ACCOUNT_LEVELS)[keyof typeof ACCOUNT_LEVELS]
 /**
  * Niveau exigé sur un compte par une fonction (H67) : celui de sa classe, lecture, écriture, et le niveau sensible,
  * distinct de l'écriture, pour une fonction `sensitive` (`droits-d-acces.md` § Partage d'un compte de connecteur) ;
- * l'écriture au moins pour une fonction qui dépense (`spends`, un `cost` déclaré), sur tout compte : le plus haut des
+ * l'écriture au moins pour une fonction qui dépense (`spends`, un coût en unité facturée), sur tout compte : le plus haut des
  * deux. Le niveau d'une personne sur un compte (`accountLevelOf`) n'en dépend pas.
  */
 export function requiredAccountLevel(fn: { class: FunctionClass; spends?: true }): AccountLevel {

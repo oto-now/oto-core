@@ -39,7 +39,7 @@ export const ASK_WHICH = "Show them to the user and ask which one to use; do not
  * Ce que disent les refus qui nomment des personnes : à qui demander (`describeOwner`), les noms
  * des administrateurs, le nom de la personne à qui est chaque compte personnel nommé (`owners`, par identifiant), et,
  * faute de compte, la connexion à mener (`connect`, `planConnection`), dont le refus porte l'adresse ; pour un refus de
- * dépense, les administrateurs en champs (`askAdministrators`, `spendAdministrators`).
+ * dépense, les administrateurs en champs (`spendAdministrators`).
  */
 export type RefusalWords = {
   orgName: string
@@ -47,7 +47,7 @@ export type RefusalWords = {
   ask: string
   owners?: ReadonlyMap<string, string>
   connect?: ConnectionPlan
-  askAdministrators?: SpendRefusal["askAdministrators"]
+  spendAdministrators?: SpendRefusal["administrators"]
 }
 
 /** La connexion d'un refus faute de compte, décidée par `refusalWords` ; son absence est une faute de câblage. */
@@ -58,23 +58,23 @@ function connectionOf(words: RefusalWords): ConnectionPlan {
 }
 
 /** Les administrateurs d'un refus de dépense, posés par `refusalWords` ; leur absence est une faute de câblage. */
-function spendAdministratorsOf(words: RefusalWords): SpendRefusal["askAdministrators"] {
-  if (words.askAdministrators) return words.askAdministrators
+function spendAdministratorsOf(words: RefusalWords): SpendRefusal["administrators"] {
+  if (words.spendAdministrators) return words.spendAdministrators
   console.error("[platform] accountRefusal: a spending refusal without its administrators")
   throw new PlatformError("internal", "Internal error.")
 }
 
 /**
- * Les administrateurs à qui demander l'écriture qu'exige une dépense : par nom, en tête celui qui a adopté le connecteur
- * (`adopter`) quand il est administrateur. Leurs identifiants vont avec leurs noms : l'écran de l'hôte ouvre la
- * personne à qui demander, au sein de la même organisation.
+ * Les administrateurs à qui demander l'écriture qu'exige une dépense, par leur nom seul (un refus n'expose jamais
+ * l'identifiant d'une personne) : triés, en tête celui qui a adopté le connecteur (`adopter`, son nom) quand il est
+ * administrateur.
  */
-export function spendAdministrators(directory: readonly DirectoryEntry[], adopter: string | null): SpendRefusal["askAdministrators"] {
+export function spendAdministrators(directory: readonly DirectoryEntry[], adopter: string | null): SpendRefusal["administrators"] {
   const admins = directory
     .filter((person) => person.role === "admin")
-    .map((person) => ({ userId: person.userId, name: person.name }))
+    .map((person) => ({ name: person.name }))
     .sort((a, b) => a.name.localeCompare(b.name, "fr"))
-  const first = admins.findIndex((person) => person.userId === adopter)
+  const first = admins.findIndex((person) => person.name === adopter)
   return first > 0 ? [admins[first], ...admins.slice(0, first), ...admins.slice(first + 1)] : admins
 }
 
@@ -178,7 +178,13 @@ export function accountRefusal(refusal: AccountRefusal, fn: FunctionTraits, word
     case "write_required": {
       const held = boundedList(refusal.accounts.map((account) => `« ${account.label} » (${account.owner.description})`))
       const shared = sharedMention(refusal.shared, words)
-      const details: SpendRefusal = { refusal: "write_required", connector: fn.connector, function: fn.name, askAdministrators: spendAdministratorsOf(words) }
+      const details: SpendRefusal = {
+        reason: "write_required",
+        refusal: "write_required",
+        connector: fn.connector,
+        function: fn.name,
+        administrators: spendAdministratorsOf(words),
+      }
       return new PlatformError(
         "forbidden",
         `${fn.name} spends on the ${fn.connector} account that runs it, so it needs write access to that account; you only have read access to ${held}. Ask ${words.ask} for write access.${shared.text}`,
@@ -220,18 +226,18 @@ export async function refusalWords(db: PlatformDb, identity: Identity, refusal: 
   const spending = refusal.kind === "write_required"
   const needsDirectory = refusal.kind === "none" || personal.length > 0 || spending
   const missing = refusal.kind === "none" || refusal.kind === "connect_needed"
-  const [asks, directory, connect, adopter] = await Promise.all([
+  const [asks, directory, connect] = await Promise.all([
     Promise.all(owners.map((owner) => describeOwner(db, identity, owner))),
     needsDirectory ? memberDirectory(db, identity.org.id) : Promise.resolve([]),
     missing ? planConnection({ db, identity, origin: where.origin }, { connector: where.connector, access: refusal.kind === "connect_needed" ? refusal.account?.access : undefined }) : undefined,
-    spending ? connectorAdopter(db, identity, where.connector) : null,
   ])
+  const adopter = spending ? await connectorAdopter(db, identity, where.connector, directory) : null
   return {
     orgName: identity.org.name,
     administrators: refusal.kind === "none" ? administratorNames(directory) : "",
     ask: boundedList([...new Set(asks)], " or "),
     owners: ownerNames(directory, personal),
     ...(connect ? { connect } : {}),
-    ...(spending ? { askAdministrators: spendAdministrators(directory, adopter) } : {}),
+    ...(spending ? { spendAdministrators: spendAdministrators(directory, adopter) } : {}),
   }
 }

@@ -142,9 +142,9 @@ export type CatalogFunction = {
    */
   freeRead?: true
   /**
-   * Une fonction d'un connecteur décrit qui déclare un coût (`cost`) : chaque appel dépense sur le compte qui la sert,
-   * donc elle exige l'écriture sur ce compte, quelle que soit sa classe (`requiredAccountLevel`, `droits-d-acces.md`
-   * § Niveaux et calcul). Jamais posée avec `freeRead`, que la déclaration refuse avec un coût.
+   * Une fonction d'un connecteur décrit dont le coût dit une unité facturée (`spendsOnCall`) : chaque appel dépense sur le
+   * compte qui la sert, donc elle exige l'écriture sur ce compte, quelle que soit sa classe (`requiredAccountLevel`,
+   * `droits-d-acces.md` § Niveaux et calcul). Jamais posée avec `freeRead`, que la déclaration refuse avec un coût.
    */
   spends?: true
   /**

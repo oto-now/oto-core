@@ -244,13 +244,11 @@ describe.skipIf(!sqlConfigured || privatePending)(
         expect([error.code, error.details]).toEqual([
           "forbidden",
           {
+            reason: "write_required",
             refusal: "write_required",
             connector: "mail",
             function: "mail.search_paid",
-            askAdministrators: [
-              { userId: o.people.paul.id, name: "Paul Girard" },
-              { userId: o.people.ada.id, name: "Ada Martin" },
-            ],
+            administrators: [{ name: "Paul Girard" }, { name: "Ada Martin" }],
           },
         ])
         expect(error.message).toContain(`Ask the administrators of ${o.org.name} (Ada Martin and Paul Girard) for write access.`)

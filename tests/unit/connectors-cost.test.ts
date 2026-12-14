@@ -6,6 +6,7 @@
 import { afterEach, describe, expect, it } from "vitest"
 import { CatalogRegistrationError, registerFunctions } from "../../packages/plateforme/server/catalog/erp"
 import { catalogFunctions } from "../../packages/plateforme/server/catalog/registry"
+import { spendsOnCall } from "../../packages/plateforme/server/connectors/cost"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import type { ConnectorDefinition, ConnectorFunctionDefinition } from "../../packages/plateforme/server/connectors/definition"
 import { billedConnector, describedConnector } from "../factories/described-connector"
@@ -72,6 +73,20 @@ describe("registerConnectors: cost and asynchronous job", () => {
       }),
     ])
     expect(catalogFunctions().filter((fn) => fn.connector === "crm")).toHaveLength(8)
+  })
+
+  it("should mark as spending only a cost billed in a unit (unit, or units), never a mere count of calls", () => {
+    registerConnectors([
+      billed({
+        get_company: (fn) => ({ ...fn, cost: { per: "request" } }),
+        list_contacts: (fn) => ({ ...fn, cost: { per: "page" } }),
+        get_contact: (fn) => ({ ...fn, cost: SETTLED }),
+      }),
+    ])
+    const spends = (name: string) => catalogFunctions().find((fn) => fn.name === `crm.${name}`)?.spends ?? false
+    // La forme à plusieurs unités de la fabrique, lue par sa présence avant d'être admise par la déclaration.
+    const units = { ...billedConnector().functions[0], cost: loose({ per: "request", units: [{ name: "input_tokens", worst: 1000 }] }) }
+    expect([spends("get_company"), spends("list_contacts"), spends("get_contact"), spends("get_enrichment"), spendsOnCall(units)]).toEqual([false, false, true, false, true])
   })
 
   it("should accept a weighted cost settled on collection without deadline", () => {

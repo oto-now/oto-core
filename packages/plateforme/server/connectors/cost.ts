@@ -78,6 +78,17 @@ function weighted(fn: ConnectorFunctionDefinition, args: Record<string, unknown>
 const perRequest = (cost: Extract<ConnectorFunctionCost, { per: "request" | "page" }>): number => cost.quantity ?? 1
 
 /**
+ * Vrai quand le coût d'une fonction dit une unité que le fournisseur facture (`unit`, ou `units`, la forme à plusieurs
+ * unités de la fabrique) : chaque appel dépense sur le compte qui la sert (`spends` au catalogue, garde de dépense de
+ * `droits-d-acces.md` § Niveaux et calcul). Un coût sans unité (`per: request` ou `page` seul) ne fait que compter les
+ * appels : il ne dépense pas. `units` est lue par sa présence, la description qui la porte n'étant pas encore admise ici.
+ */
+export function spendsOnCall(fn: ConnectorFunctionDefinition): boolean {
+  const cost = fn.cost
+  return cost !== undefined && (cost.unit !== undefined || Object.hasOwn(cost, "units"))
+}
+
+/**
  * Le pire cas d'un appel, sur ses arguments validés : `request` et `page`, les requêtes qu'il peut envoyer (une, ou les
  * pages d'une lecture avec `all_pages`), fois `quantity` ; `item`, la taille de `items` fois celle de `times` (une sans `times`), ou la
  * somme des poids des valeurs que liste chaque élément (`weights`). `null` pour une fonction sans coût ;
