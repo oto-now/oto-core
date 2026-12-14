@@ -43,9 +43,10 @@ function accepted(definitions: readonly ConnectorDefinition[]): ConnectorDefinit
 /**
  * Les demandes directes que le classement manque aujourd'hui (dans les trois propositions), mesurées. Depuis les formules
  * françaises de chaque fonction partagée (connectors v1.267.0), HubSpot, Linear, Yousign, Sirene, Crisp et SharePoint sont
- * trouvés ; le brouillon Gmail et le lead lemlist ne le sont plus.
+ * trouvés ; depuis connectors v1.271.0, le brouillon Gmail et le lead lemlist aussi (leurs formules recalées). Le
+ * commentaire d'une page du paquet (`comment.add`) ne l'est plus : les commentaires de Pastel, Allo et Attio passent devant.
  */
-const MISSED_DIRECT = ["envoie le draft Gmail", "crée un lead dans une campagne lemlist"]
+const MISSED_DIRECT = ["ajoute un commentaire sur la page"]
 
 /**
  * Les négatives qui reçoivent une proposition aujourd'hui, au seuil de 0,40 : le compte rendu, par `granola.list_notes`

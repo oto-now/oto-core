@@ -576,7 +576,10 @@ registerFunctions([/* fonctions de l'ERP */])
   celui du connecteur. Le JSON Schema d'entrée est validé et servi tel quel.
 - **Coût d'un appel** : `cost` (pire cas avant l'appel, à la requête, à l'élément ou au poids des valeurs que liste chaque
   élément, quantité relue après) et `async` (travail soumis, relevé plus tard, avec ou sans échéance) sont contrôlés à la déclaration, sans rien réserver ni régler ; `costOf`, `settledQuantity` et `collectionOf`
-  (face `server`), fonctions pures, en donnent le pire cas, la quantité à régler et la relève à votre service.
+  (face `server`), fonctions pures, en donnent le pire cas, la quantité à régler et la relève à votre service. Un coût
+  en plusieurs unités (`cost.units`, des jetons à plusieurs tarifs) se lit par `costsOf` et `settledQuantities`, une
+  valeur par unité ; `connectorCostUnits(name)` donne les unités facturées de chaque fonction d'un connecteur, à mettre
+  à votre barème.
 - **Fichiers envoyés à un tiers** : `request.files` envoie en `multipart/form-data` un fichier en transit de la
   personne qui appelle, lu sous son identité et consommé après un appel réussi ; l'agent ne passe que son identifiant.
 - **Propriétaires** : `modes` (`platform`, `byo_user`, `byo_org`), requis, tel que la fabrique le sort : `byo_user`
