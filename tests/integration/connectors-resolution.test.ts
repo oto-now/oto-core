@@ -255,6 +255,19 @@ describe.skipIf(!sqlConfigured || privatePending)(
         await fx.addRule({ orgId: o.org.id, accountId: acme, userId: o.people.lea.id, level: "write" })
         expect(await resolveAccount(lea.db, lea.identity, { fn: search, team: null, origin })).toMatchObject({ id: acme, level: "write" })
       })
+
+      it("should name the team's lead, not the administrators, when the person only reads the team's account", async () => {
+        const ventes = await account("Mail Ventes", { team: o.teams.ventes })
+        await fx.addRule({ orgId: o.org.id, accountId: ventes, userId: o.people.lea.id, level: "read" })
+        const search: FunctionTraits = { name: "mail.search_paid", connector: "mail", class: "read", origin: "connecteur", spends: true }
+        const lea = as("lea")
+        const error = await refusal(resolveAccount(lea.db, lea.identity, { fn: search, team: team.ventes, origin }))
+        expect([error.code, error.details]).toEqual([
+          "forbidden",
+          { reason: "write_required", refusal: "write_required", connector: "mail", function: "mail.search_paid", administrators: [{ name: "Claire Morel" }] },
+        ])
+        expect(error.message).toContain("Ask team Ventes (lead: Claire Morel) for write access.")
+      })
     })
   },
 )

@@ -581,8 +581,10 @@ registerFunctions([/* fonctions de l'ERP */])
   valeur par unité ; `connectorCostUnits(name)` donne les unités facturées de chaque fonction d'un connecteur, à mettre
   à votre barème. Une fonction dont le coût dit une unité facturée (`unit`, ou `units`) exige l'écriture sur le compte
   qui la sert, quel qu'il soit ; sans elle, `forbidden` et `details` de type `SpendRefusal` (face `schemas`) : `reason`
-  et `refusal` `"write_required"`, `connector`, `function`, `administrators` (`{ name }`, l'administrateur qui a adopté
-  le connecteur en tête), sans montant. Un coût sans unité ne compte que les appels : il ne dépense pas.
+  et `refusal` `"write_required"`, `connector`, `function`, `administrators` (`{ name }`, ceux qui donnent l'écriture
+  sur ce compte : les responsables d'un compte d'équipe, la personne à qui est un compte personnel, sinon les
+  administrateurs, l'administrateur qui a adopté le connecteur en tête), sans montant. Un coût sans unité ne compte que
+  les appels : il ne dépense pas.
 - **Fichiers envoyés à un tiers** : `request.files` envoie en `multipart/form-data` un fichier en transit de la
   personne qui appelle, lu sous son identité et consommé après un appel réussi ; l'agent ne passe que son identifiant.
 - **Propriétaires** : `modes` (`platform`, `byo_user`, `byo_org`), requis, tel que la fabrique le sort : `byo_user`

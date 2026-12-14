@@ -8,7 +8,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { requiredAccountLevel, type AccountLevel } from "../../packages/plateforme/server/access-levels"
 import type { ConnectorAccount } from "../../packages/plateforme/server/connectors/accounts"
-import { accountRefusal, spendAdministrators, type RefusalWords } from "../../packages/plateforme/server/connectors/account-refusals"
+import { accountRefusal, spendAdministrators, spendGrantors, type RefusalWords } from "../../packages/plateforme/server/connectors/account-refusals"
 import type { ConnectionPlan } from "../../packages/plateforme/server/connectors/connect-link"
 import {
   chooseAccount,
@@ -579,6 +579,33 @@ describe("spending guard: a function whose cost is billed in a unit needs write 
     ])
     // Par leur nom seul : un refus n'expose jamais l'identifiant d'une personne.
     expect(spendAdministrators(directory, "Zoé Petit")[0]).toEqual({ name: "Zoé Petit" })
+  })
+
+  it("should name those who give write access on the accounts held: a team's leads, the administrators, a personal account's owner", () => {
+    const person = (userId: string, name: string, role: "admin" | "member") => ({ userId, name, role, email: `${userId}@example.invalid`, lastSignInAt: null })
+    const directory = [person("u-ada", "Ada Martin", "admin"), person("u-bob", "Bob Roux", "admin"), person("u-claire", "Claire Morel", "member"), person("u-lea", "Léa Roux", "member")]
+    const teams = [
+      { id: "t-ventes", name: "Ventes", leads: ["u-lea", "u-claire"] },
+      { id: "t-support", name: "Support", leads: [] },
+    ]
+    const owner = (kind: "org" | "team" | "user", id: string | null = null) => ({ kind, teamId: kind === "team" ? id : null, userId: kind === "user" ? id : null })
+    const names = (owners: ReturnType<typeof owner>[]) => spendGrantors(owners, directory, "Bob Roux", teams).map(({ name }) => name)
+    expect([
+      names([owner("team", "t-ventes")]),
+      names([owner("org")]),
+      names([owner("team", "t-support")]),
+      names([owner("user", "u-claire")]),
+      names([owner("team", "t-ventes"), owner("org"), owner("user", "u-claire")]),
+    ]).toEqual([
+      ["Claire Morel", "Léa Roux"],
+      ["Bob Roux", "Ada Martin"],
+      ["Bob Roux", "Ada Martin"],
+      ["Claire Morel"],
+      ["Claire Morel", "Léa Roux", "Bob Roux", "Ada Martin"],
+    ])
+    const error = vi.spyOn(console, "error").mockImplementation(() => {})
+    expect(() => names([owner("user", "u-gone")])).toThrow("Internal error.")
+    error.mockRestore()
   })
 })
 

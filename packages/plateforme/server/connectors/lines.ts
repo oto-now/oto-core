@@ -11,6 +11,7 @@ import type { CatalogFunction } from "../catalog/define"
 import { catalogFunctions } from "../catalog/registry"
 import type { PlatformDb } from "../db"
 import { memberDirectory } from "../directory"
+import { PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { cut } from "../journal"
 import { connectorAccounts, levelName, markWords, type ConnectorAccount, type LevelName } from "./accounts"
@@ -49,11 +50,27 @@ function needOutcome(fn: CatalogFunction, accounts: readonly ConnectorAccount[],
     const mark = accounts.find((account) => account.id === id)?.mark
     return { kind: "account", team, account: { label, mode, level, ...(mark ? { mark } : {}) } }
   }
-  if (choice.kind === "ambiguous_step") return { kind: "several_accounts", team, labels: choice.accounts.map((account) => account.label) }
-  // Comptes visibles mais sous le niveau exigé : le remède est un accès, pas un compte de plus (N39).
-  if (choice.kind === "below_level") return { kind: "read_only", team, labels: choice.accounts.map((account) => account.label) }
-  if (choice.kind === "connect_needed") return { kind: "to_connect", team }
-  return { kind: "no_account", team }
+  switch (choice.kind) {
+    case "ambiguous_step":
+      return { kind: "several_accounts", team, labels: choice.accounts.map((account) => account.label) }
+    // Comptes visibles mais sous le niveau exigé, celui de la classe ou l'écriture qu'exige une dépense
+    // (`write_required`) : le remède est l'écriture sur ces comptes, pas un compte de plus (N39).
+    case "below_level":
+    case "write_required":
+      return { kind: "read_only", team, labels: choice.accounts.map((account) => account.label) }
+    case "connect_needed":
+      return { kind: "to_connect", team }
+    case "none":
+      return { kind: "no_account", team }
+    // Refus d'un compte nommé : `chooseAccount` ne les rend qu'avec `account`, que la ligne ne passe jamais.
+    case "unknown_named":
+    case "ambiguous_named":
+    case "named_below_level":
+    case "named_unavailable":
+    case "named_owner_left":
+      console.error(`[platform] context: a named account refusal (${choice.kind}) without a named account`)
+      throw new PlatformError("internal", "Internal error.")
+  }
 }
 
 /**
