@@ -33,7 +33,9 @@ export const nodeMove = defineFunction({
   ],
   run: async (context, args) => {
     const path = args.id === undefined ? args.path : (await findNodeById(context.db, context.identity, args.id)).node.path
-    const moved = await moveNode(context.db, context.identity, { path, new_path: args.new_path })
-    return { text: moved.text, data: { path: moved.target, moves: moved.moves }, teamId: moved.teamId }
+    const moved = await moveNode(context.db, context.identity, { path, new_path: args.new_path }, { describeAccess: true })
+    // Qui gagne, perd ou change d'accès (décidé par Alexis le 14/12/2026), en champ quand le déplacement le change.
+    const access = moved.access && moved.access.gained.length + moved.access.lost.length + moved.access.changed.length > 0 ? { access: moved.access } : {}
+    return { text: moved.text, data: { path: moved.target, moves: moved.moves, ...access }, teamId: moved.teamId }
   },
 })

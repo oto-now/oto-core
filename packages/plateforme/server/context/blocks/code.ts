@@ -24,24 +24,24 @@ import { servedSentence } from "./contexts"
  * n'y est pas redite (`base_revision`, l'accord avant un envoi, la liste des six outils) ; d'une procédure, une ligne dit
  * ce qui la fait trouver (titre, résumé), le reste vient avec une demande d'en écrire une (`hints.ts`). Les outils de l'organisation :
  * un outil que rien ne nomme peut exister, `find` avant de dire non ; `<connect>` porte `connector.connect` quand l'hôte
- * le sert (`workspaceRules`). Exporté pour les tests qui le comptent.
+ * le sert (`workspaceRules`). Exporté pour les tests qui le comptent. 03/11 (décidé avec JB) :
+ * l'espace d'une création, ce qu'un membre lit et écrit par défaut, la question avant d'écrire là où d'autres lisent.
  */
 export const WORKSPACE_RULES = `${SERVED_RULES.title}
 - Usual order: context, then find to locate, read to learn (a content, or the contract of a function), call or write to act, feedback when a tool, a procedure or an instruction was unclear, missing or wrong (for the platform's maintainers; then tell the user in one short sentence, without a reference number).
 - In the middle of a task, when you need something the procedure you follow does not give (another team's content, another topic), run <p>_find before you answer or escalate.
 - The organisation's tools (email, accounting, CRM…) are functions run with <p>_call: one not mentioned here may still exist, so search it with <p>_find before you say it cannot be done or search the web.<connect>
 - Every content has a path (e.g. <team>/<page>) and a kind: page (text in blocks), table (rows, through <p>_call table.rows, table.aggregate and table.write), procedure (steps to follow, each call in a call block) or context (the sections below: already served, read one only when it says it was cut). Never put a procedure under a procedure: its sub-steps are pages under it, linked from its steps.
-- Spaces: the organisation's contents sit at the root, a team's under its folder (<team>/...), yours under private/<handle>/, served to you only.
+- Spaces: everyone, a team (<team>/...) or private (private/<handle>/). A content created in a team's or a private folder joins it; anywhere else <p>_write keeps it private to you unless you pass space: "everyone". Before writing where others read, say who will see it and ask, unless the user or the procedure named the space.
 - « Remember that… », « from now on… », « my instructions »: write the preference in private/<handle>/contexte with <p>_write, not in your memory, and say so.
-- Access is set per content, for the organisation, a team or a person: read, write or manage. A refusal says who to ask: never work around it.
-- A renamed or moved content keeps its old path: it still leads there.
+- By default a member reads everyone's contents, writes in their teams' and manages their private ones; rules per content change it. A refusal says who to ask: never work around it.
 - A content you can read can be commented without editing it, to ask, flag or suggest, or when a write is refused: <p>_call comment.add opens a thread on a block or on the whole page, or replies to one; @Full Name in the text notifies that reader. <p>_read of a page serves its open threads, each with the call to reply.
 - In a text, [[path]] or [[path|title]] links to another content; name the tools without the organisation prefix (read, write, find, call), so the text stays right in another organisation.
 - The procedures closest to the request are listed right after this part, the best match first when there is one: read the one that fits with <p>_read, then follow its steps in order; otherwise search, and ask the user when nothing fits.
 - A procedure's title is the action in the words of those who ask for it (a verb and an object); its summary says what it does, then 3 to 5 ways people ask for it.
 - <p>_read with path journal shows what was done, call by call: trust it over memory.
 - Reference: <p>_read path functions lists every function (path <function>: its contract); path help is the platform guide (pages and blocks, tables, procedures, paths, import and export), one section at a time; read path write.procedure or write.table before writing one, and <p>_call table.schema before writing rows.
-- Publishing a new title moves the path; to reorganise, <p>_call node.move, never recreate then trash. contexte is the context page of the organisation, a team or your space: give no other page that name.
+- Publishing a new title moves the path; to reorganise, <p>_call node.move, never recreate then trash: a moved or renamed content keeps its space and its old path. contexte is the context page of the organisation, a team or your space: give no other page that name.
 - Never invent a path, a figure or a result: read it, or say you could not.`
 
 /** La fin de la règle des outils de l'organisation, quand l'hôte sert `connector.connect`. */

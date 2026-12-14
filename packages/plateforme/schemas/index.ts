@@ -129,8 +129,8 @@ export {
   OPEN_ENTRY_DOMAINS_MAX,
 } from "./admin"
 export type { OpenEntry, OrgSettings, PersonOrganisation, SignupInput } from "./admin"
-export { moveNodeArgsSchema, moveNodeSchema } from "./nodes"
-export type { MoveNodeInput } from "./nodes"
+export { moveNodeArgsSchema, moveNodeSchema } from "./move-node"
+export type { MoveNodeInput } from "./move-node"
 // Tableaux (E07-S01) : en-tête, grammaire de filtre et arguments des trois fonctions de lecture, que
 // lisent `server/tables/` (forms-patterns.md § Principe). `tableFilterSchema` et `tableRowReadSchema`
 // restent internes à `tables.ts` tant que seuls ses schémas et les tests les lisent.
