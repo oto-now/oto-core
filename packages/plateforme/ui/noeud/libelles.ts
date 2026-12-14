@@ -137,7 +137,7 @@ export const EDITEUR = {
    * rien sur « / ».
    */
   invite: "Commencer à écrire... Utilisez '/' pour afficher tous les types de blocs - Utilisez '@' pour citer un autre contenu (page, tableau, procédure) de l'espace",
-  lectureSeule: "Ce bloc se modifie par votre assistant.",
+  lectureSeule: "Ce bloc se modifie par votre assistant IA.",
   enregistrement: "Enregistrement…",
   supprime: "Bloc supprimé.",
   conflitAReglerDAbord: "Réglez d'abord le bloc en conflit.",
@@ -336,7 +336,7 @@ export const PUBLICATION_SEULE = {
   reessayer: "Réessayer",
   contexteVide: "Ce contexte est vide : il n'est pas publié tant que vous ne le confirmez pas.",
   // E11-S02 (AC-g1) : le refus d'un en-tête de tableau ne se lève pas à l'écran ; l'assistant l'abandonne.
-  enTeteRefuse: "Ce changement d'en-tête est refusé : demandez à votre assistant d'abandonner le brouillon.",
+  enTeteRefuse: "Ce changement d'en-tête est refusé : demandez à votre assistant IA d'abandonner le brouillon.",
 } as const
 
 /** « @ » dans un bloc (E05-S10, AC-a9) : la recherche des contenus à citer. */

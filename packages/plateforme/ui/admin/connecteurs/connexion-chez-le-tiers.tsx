@@ -84,7 +84,7 @@ export function ConnexionChezLeTiers({ outil, ici, sujets, moi, administre, annu
         parAutorisation
       />
       {partageChoisi && !stockageDisponible() && <p className="oto-caption">Ce navigateur ne gardera pas ce partage pendant la connexion : vous le poserez au retour, dans le détail.</p>}
-      <FonctionsDuConnecteur titre="Ce que votre assistant pourra faire" fonctions={outil.fonctions} />
+      <FonctionsDuConnecteur titre="Ce que votre assistant IA pourra faire" fonctions={outil.fonctions} />
       <p className="oto-caption min-w-0">{`Vous autorisez chez ${outil.libelle}, puis vous revenez ici. Le connecteur reste à vous, à votre nom.`}</p>
       <PiedDeLaFiche>
         <Button type="button" variant="ghost" onClick={annuler}>

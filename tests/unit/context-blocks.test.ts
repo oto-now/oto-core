@@ -834,6 +834,8 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(portable("p
     const entier = new Map(preview.whole.blocks.map((bloc) => [bloc.name, bloc.chars]))
     for (const bloc of preview.blocks.filter((un) => un.status === "full")) expect(entier.get(bloc.name), bloc.name).toBe(bloc.chars)
     expect(preview.whole.total).toBeGreaterThanOrEqual(preview.blocks.reduce((somme, bloc) => somme + bloc.chars, 0))
+    // 2026-12-14 : le pire cas d'une demande ; trois équipes au plus, rien n'y est résumé : il pèse ce que pèse l'aperçu.
+    expect(preview.worst).toEqual({ ...preview.whole, summarised: [] })
     const built = await buildContext(db, lea, { phrase }, { userAgent: null })
     expect(preview.text).toBe(built.text.replace(/^ctx: \S+/, "ctx: XXXX-XXXX"))
     // Contexte plus court (AC7, décision de JB) : les mots en commun en données de l'aperçu seulement, pour l'auteur ; ni
@@ -907,7 +909,7 @@ describe.skipIf(!sqlConfigured)(portable("filtering by the service (E03-S08, AC9
       expect(text.replace(guests ?? "", "")).not.toMatch(/ventes\//)
       expect(text).not.toContain("contexte/offres")
       expect(section(text, "## Context: everyone")).toBe(
-        `## Context: everyone (contexte)\n${orgFacts(paul.org)}\nLes pages utiles sont liées ci-dessous.\n\nLinked pages:\n- support/faq — support/faq — Summary of support/faq.`,
+        `## Context: everyone (contexte)\n${orgFacts(paul.org)}\nLes pages utiles sont liées ci-dessous.`,
       )
       expect(section(text, "## Recent content")?.split("\n").slice(1)).toEqual([`- support/faq (page, new v2, ${day(faqAt)}): FAQ révisée`])
     }
@@ -934,13 +936,15 @@ describe.skipIf(!sqlConfigured)(portable("acme_context through MCP (E03-S08, AC1
   })
 })
 
-describe.skipIf(!sqlConfigured)(portable("pages, tables and linked pages of a Contexte (E03-S08, AC12)"), { timeout: REAL_BASE_TIMEOUT }, () => {
+describe.skipIf(!sqlConfigured)(portable("pages, tables and titled links of a Contexte (E03-S08, AC12 ; 2026-12-14)"), { timeout: REAL_BASE_TIMEOUT }, () => {
   function link(tables: Tables, block: string, path: string, target: string | null): void {
     tables.links.push({ id: tables.links.length + 1, org_id: O.id, source_node_id: nodeId("contexte"), source_block_id: block, target_path: path, target_key: null, target_node_id: target })
   }
 
   // E05-S12 (D110 b) : ses procédures aussi, sous « Pages, tables and procedures here: ».
-  it("should list its readable published pages, tables and procedures, then the readable targets of its links by current path, once each, 20 lines at most then the pointer to read", async () => {
+  // 2026-12-14 (décidé par JB) : plus de liste « Linked pages: » ; un lien nu prend le titre de sa cible trouvée, publiée et
+  // lisible (un ancien chemin compris), les autres restent tels qu'écrits.
+  it("should list its readable published pages, tables and procedures, 20 lines at most then the pointer to read, and title its bare links in its text", async () => {
     const tables = oTables([
       { path: "contexte/tarifs", title: "Tarifs 2026", summary: "Les tarifs des études." },
       { path: "contexte/equipe", kind: "table", title: "Équipe", summary: "Qui fait quoi." },
@@ -981,12 +985,11 @@ describe.skipIf(!sqlConfigured)(portable("pages, tables and linked pages of a Co
         "- contexte/accueil — contexte/accueil — Summary of contexte/accueil.",
         "- contexte/equipe — Équipe — Qui fait quoi.",
         "- contexte/tarifs — Tarifs 2026 — Les tarifs des études.",
-        "Linked pages:",
-        "- support/delais — Délais — Délais de réponse.",
-        "- support/faq — FAQ support — Réponses types.",
-        "- support/faq_clients — FAQ clients — Questions des clients.",
       ].join("\n"),
     )
+    expect(contexte).toContain("Voir [[support/faq|FAQ support]], [[ventes/modele_relance]] et [[contexte/tarifs|Tarifs 2026]].")
+    expect(contexte).toContain("Aussi [[support/absente]], [[support/ancienne_faq|FAQ clients]] et [[support/faq|FAQ support]].")
+    expect(contexte).not.toContain("Linked pages:")
 
     // 22 enfants lisibles et un lien vers une page qu'il lit : les 20 lignes sont des enfants, pas de titre
     // pour la liste vide, et le pointeur dit la coupe (N20) ; avant eux par id, 1 000 enfants de Ventes

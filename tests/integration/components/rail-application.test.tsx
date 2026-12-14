@@ -297,7 +297,7 @@ describe("RailApplication menus (AC-a4)", () => {
       "[Vous]",
       "Mes instructions",
       "Profil",
-      "Brancher mon Claude, ChatGPT ou Mistral",
+      "Brancher mon assistant IA",
       "Corbeille",
       // Un filet avant chaque groupe sauf le premier (décision de JB du 03/12/2026).
       "──",

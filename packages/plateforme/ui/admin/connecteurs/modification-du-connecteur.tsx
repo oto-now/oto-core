@@ -56,10 +56,10 @@ function Formulaire({ compte, fermer }: { compte: Compte; fermer: (annonce: stri
 
   return (
     <form noValidate aria-label={`Nom et description de ${compte.label}`} onSubmit={(evenement) => void form.handleSubmit(enregistrer)(evenement)} className="flex w-full flex-col gap-3">
-      <Field label="Nom" error={errors.label?.message} hint="L'ancien nom ne sera plus reconnu par votre assistant.">
+      <Field label="Nom" error={errors.label?.message} hint="L'ancien nom ne sera plus reconnu par votre assistant IA.">
         <Input type="text" {...form.register("label")} />
       </Field>
-      <Field label="Description (facultatif)" hint="Ce à quoi sert ce connecteur : votre assistant la lit pour choisir le bon.">
+      <Field label="Description (facultatif)" hint="Ce à quoi sert ce connecteur : votre assistant IA la lit pour choisir le bon.">
         <Textarea maxLength={ACCOUNT_DESCRIPTION_MAX} {...form.register("description")} />
       </Field>
       {errors.root?.message && <Alert tone="fail" title={errors.root.message} />}
