@@ -6,14 +6,17 @@
 // `host_api`). La demande en cours tient dans `connector_consents` : le
 // `state` est tiré au hasard (256 bits), la base n'en garde que l'empreinte, il est lié à la personne, à
 // l'organisation, au connecteur et à son accès (pour un connecteur à plusieurs accès), vaut dix minutes et ne sert qu'une fois ; la preuve PKCE en est tirée par la clé du
-// coffre, rien d'autre n'est gardé. L'application OAuth est celle que l'hôte a fournie à `registerConnectors` (pour l'API
-// d'un hôte : le client de consentement de l'instance chez son émetteur, `cell.ts`). Sans ce
-// module, un compte `oauth2_user` ne se connecterait pas. Aucun jeton, code ni secret n'est rendu ni journalisé.
+// coffre ; la demande retient aussi l'origine de confiance de l'organisation d'où part le consentement. L'application
+// OAuth est celle que l'hôte a fournie à `registerConnectors` (pour l'API d'un hôte : le client de consentement de l'instance chez son
+// émetteur, `cell.ts`). Avec une origine de retour commune (`consentReturnOrigin` de `registerConnectors`), le tiers
+// renvoie à cette origine, et la demande, retrouvée par son `state`, renvoie le navigateur à l'adresse de retour de
+// l'organisation d'où il est parti. Sans ce module, un compte `oauth2_user` ne se connecterait pas. Aucun jeton, code
+// ni secret n'est rendu ni journalisé.
 import { createHash, randomBytes } from "node:crypto"
 import { connectorConsentReturnSchema, connectorConsentSchema } from "../../schemas/connectors"
-import { declaredConnector } from "../catalog/connector-source"
-import type { PlatformDb } from "../db"
-import { fromDatabaseError, invalidInput, isUniqueViolation, PlatformError } from "../errors"
+import { consentReturnOrigin, declaredConnector } from "../catalog/connector-source"
+import { createAnonPlatformDb, type PlatformDb } from "../db"
+import { fromDatabaseError, inTransaction, invalidInput, isUniqueViolation, PlatformError } from "../errors"
 import { hostConsentAccess } from "../host-api/consent-access"
 import type { Identity } from "../identity"
 import { cut } from "../journal"
@@ -32,14 +35,22 @@ import { barrierIn, closedConnector, requireUsableConnector } from "./adoption"
 
 /** Le chemin de l'adresse de retour, sous la porte du paquet, à déclarer chez le tiers avec l'origine de chaque adresse. */
 export const CONNECTOR_CONSENT_CALLBACK_PATH = "/api/platform/connector-consent/callback"
+/** Le chemin du retour commun, sous la porte du paquet, à déclarer chez le tiers avec l'origine de retour commune. */
+export const CONNECTOR_CONSENT_RETURN_PATH = "/api/platform/connector-consent/return"
 /** L'écran où revenir quand le départ n'en nomme pas : l'écran Connecteurs du paquet. */
 export const CONSENT_DEFAULT_RETURN = "/admin/connectors"
 /** Durée d'une demande de consentement. */
 const CONSENT_TTL_MINUTES = 10
 
-/** L'adresse de retour d'un consentement pour l'adresse de l'organisation (`https://acme.example.com`). */
+/**
+ * L'adresse de retour d'un consentement, celle que l'hôte déclare chez le tiers : le retour commun sous l'origine de
+ * retour commune quand l'hôte en déclare une (`consentReturnOrigin`), la même pour toutes les organisations ; sinon
+ * l'adresse de retour à l'adresse de l'organisation (`https://acme.example.com`). Le départ et l'échange du code la
+ * lisent tous deux : le tiers exige la même.
+ */
 export function connectorConsentRedirectUri(origin: string): string {
-  return `${origin}${CONNECTOR_CONSENT_CALLBACK_PATH}`
+  const common = consentReturnOrigin()
+  return common === null ? `${origin}${CONNECTOR_CONSENT_CALLBACK_PATH}` : `${common}${CONNECTOR_CONSENT_RETURN_PATH}`
 }
 
 const stateHash = (state: string) => createHash("sha256").update(state, "utf8").digest("hex")
@@ -105,12 +116,24 @@ async function consentAccessOf(db: PlatformDb, identity: Identity, name: string,
 /**
  * Pose la demande de consentement de la personne connectée (`state` à usage unique, dix minutes, lié à elle, à son
  * organisation, au connecteur et à son accès) et rend l'adresse d'autorisation du tiers, avec l'adresse de retour du
- * paquet à l'adresse de l'organisation (`origin`). `returnTo` : l'écran où revenir (`null` : l'écran Connecteurs).
- * Les demandes échues de l'organisation sont purgées au passage. Lu par `startConnectorConsent` et par le lien d'un refus
- * de l'API d'un hôte (`host-api/consent.ts`).
+ * paquet (`connectorConsentRedirectUri`). La demande retient l'origine de confiance de l'organisation (`linkOrigin` :
+ * `identityLinkOrigin`, l'hôte qui a résolu l'identité), où le retour commun renvoie ; sans elle, aucune, ce que le retour
+ * commun refuse : avec une origine de retour commune déclarée, son absence est une erreur de l'appelant, dite et
+ * journalisée. `returnTo` : l'écran où revenir (`null` : l'écran Connecteurs).
+ * Les demandes échues de l'organisation sont purgées au passage. Lu par `startConnectorConsent` seul.
  */
-export async function beginConsent(db: PlatformDb, identity: Identity, connector: ConsentAccess, where: { returnTo: string | null; origin: string }): Promise<string> {
+export async function beginConsent(
+  db: PlatformDb,
+  identity: Identity,
+  connector: ConsentAccess,
+  where: { returnTo: string | null; origin: string; linkOrigin?: string },
+): Promise<string> {
   const { returnTo, origin } = where
+  const retained = where.linkOrigin ?? null
+  if (retained === null && consentReturnOrigin() !== null) {
+    console.error("[platform] startConnectorConsent: a common consent return is declared, but no trusted organisation origin (linkOrigin) was given")
+    throw new PlatformError("internal", "Internal error.")
+  }
   const state = randomBytes(32).toString("base64url")
   const challenge = challengeOf(consentVerifier(state))
   await db
@@ -118,8 +141,8 @@ export async function beginConsent(db: PlatformDb, identity: Identity, connector
       await sql`delete from platform.connector_consents where org_id = ${identity.org.id} and expires_at < now()`
       await connector.keep(sql)
       await sql`
-        insert into platform.connector_consents (state_hash, org_id, user_id, connector, access, return_to, expires_at)
-        values (${stateHash(state)}, ${identity.org.id}, ${identity.user.id}, ${connector.definition.name}, ${connector.name}, ${returnTo},
+        insert into platform.connector_consents (state_hash, org_id, user_id, connector, access, return_to, origin, expires_at)
+        values (${stateHash(state)}, ${identity.org.id}, ${identity.user.id}, ${connector.definition.name}, ${connector.name}, ${returnTo}, ${retained},
                 now() + make_interval(mins => ${CONSENT_TTL_MINUTES}))`
     }, "server")
     .catch((error) => {
@@ -133,19 +156,48 @@ export async function beginConsent(db: PlatformDb, identity: Identity, connector
  * saisie nomme d'un connecteur à plusieurs accès (`access`, gardé avec la demande), et rend l'adresse d'autorisation du
  * tiers, où l'envoyer : scopes de la description (ceux du niveau `full` pour un connecteur à niveaux d'accès, que le
  * paquet n'applique pas encore), `state` à usage unique, preuve PKCE (S256), adresse de retour du paquet à l'adresse
- * de l'organisation (`connectorConsentRedirectUri(origin)`). `return_to` : l'écran de l'hôte où revenir ensuite
+ * de l'organisation (`connectorConsentRedirectUri(origin)`) ; `linkOrigin`, l'origine de confiance de l'organisation
+ * que la demande retient pour le retour commun (`beginConsent`). `return_to` : l'écran de l'hôte où revenir ensuite
  * (l'écran Connecteurs par défaut). Les demandes échues de l'organisation sont purgées au passage. Le connecteur
  * `host_api` consent à l'API de l'hôte de l'organisation (`host-api/consent-access.ts`). Refus : saisie invalide,
  * connecteur ou accès sans consentement, accès absent, inconnu ou de trop, organisation sans API d'hôte
  * (`invalid_arguments`), application OAuth absente (`not_enabled`), connecteur bloqué par un administrateur
  * (`not_enabled`, `closed`) : ouvert par défaut, il ne se connecte plus une fois bloqué.
  */
-export async function startConnectorConsent(db: PlatformDb, identity: Identity, input: unknown, options: { origin: string }): Promise<{ url: string }> {
+export async function startConnectorConsent(db: PlatformDb, identity: Identity, input: unknown, options: { origin: string; linkOrigin?: string }): Promise<{ url: string }> {
   const parsed = connectorConsentSchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
   const connector = await consentAccessOf(db, identity, parsed.data.connector, parsed.data.access)
   await requireUsableConnector(db, identity, parsed.data.connector)
-  return { url: await beginConsent(db, identity, connector, { returnTo: parsed.data.return_to ?? null, origin: options.origin }) }
+  return { url: await beginConsent(db, identity, connector, { returnTo: parsed.data.return_to ?? null, origin: options.origin, linkOrigin: options.linkOrigin }) }
+}
+
+/**
+ * Le retour commun (`GET connector-consent/return`), sans session : l'adresse de retour de l'organisation d'où est parti
+ * le consentement du `state` de la query (`input`), lue dans sa demande en cours (`connector_consent_origin`, sous
+ * `anon`, qui ne la rend que si son hôte est une adresse de l'organisation de la demande), sans la consommer : le retour
+ * à l'adresse de l'organisation, sous la session de la personne, la consomme ; relue ici comme une origine que `URL`
+ * rend telle quelle. `null` : aucune demande en cours à ce `state` (inconnu, servi, échu), ou sans origine valable.
+ * Jamais une adresse tirée de la requête.
+ */
+export async function consentReturnTarget(input: unknown): Promise<string | null> {
+  const parsed = connectorConsentReturnSchema.safeParse(input)
+  const state = parsed.success ? parsed.data.state : undefined
+  if (!state) return null
+  const [row] = await inTransaction(createAnonPlatformDb(), "consentReturnTarget: connector_consent_origin", (sql) =>
+    sql<{ origin: string | null }[]>`select platform.connector_consent_origin(${stateHash(state)}) as origin`,
+  )
+  const origin = row?.origin ?? null
+  return origin !== null && sameOrigin(origin) ? `${origin}${CONNECTOR_CONSENT_CALLBACK_PATH}` : null
+}
+
+/** Une origine que `URL` rend telle quelle (`https://acme.example.com`) : ni chemin, ni identifiants, ni autre écriture. */
+function sameOrigin(origin: string): boolean {
+  try {
+    return new URL(origin).origin === origin
+  } catch {
+    return false
+  }
 }
 
 /** Une demande de consentement retrouvée et consommée : son connecteur, son accès et l'écran où revenir. */

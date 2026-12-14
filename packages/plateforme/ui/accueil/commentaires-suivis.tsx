@@ -1,10 +1,10 @@
 // L'îlot « Commentaires » de l'accueil : les fils ouverts destinés à la personne (`homeComments`), non lus d'abord et
-// marqués « Non lu », dix au plus, puis une ligne qui dit combien restent. Une ligne est un lien vers la page du fil :
+// marqués « Non lu », dix au plus, puis une ligne qui dit combien restent. Une ligne est un lien vers la page du fil, ouverte sur lui :
 // son titre, l'auteur du dernier commentaire d'un autre et son extrait dessous, quand à droite (la grille de `FeedItem`,
 // où le fait passe sous le nom). L'ouvrir marque ses fils comme lus, la page enregistrant sa vue. Sans fil, l'îlot
 // n'est pas rendu ; une lecture en échec se dit, avec « Réessayer ». Server Component : le lien de l'hôte arrive en prop.
 // Sans lui, un fil qui attend la personne ne se voit que sur sa page.
-import type { HomeComments, HomeCommentThread } from "../../schemas"
+import { COMMENT_THREAD_PARAM, type HomeComments, type HomeCommentThread } from "../../schemas"
 import type { Resultat } from "../api/resultat"
 import type { LienDeLHote } from "../arbre/navigateur-d-arbre"
 import { ErreurDeLecture } from "../components/erreur-de-lecture"
@@ -32,7 +32,7 @@ function Fil({ fil, Lien, prefixeDesPages }: Navigation & { fil: HomeCommentThre
       <FeedItem
         as={Lien}
         className="oto-fil-suivi"
-        href={`${prefixeDesPages}${fil.path}`}
+        href={`${prefixeDesPages}${fil.path}?${new URLSearchParams({ [COMMENT_THREAD_PARAM]: fil.id })}`}
         name={
           <>
             {fil.title}

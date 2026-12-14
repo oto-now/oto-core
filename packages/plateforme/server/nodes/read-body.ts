@@ -3,10 +3,11 @@
 // révision, et les lignes de fin (`To edit`, `Publish it`). Fonction pure sur les
 // blocs déjà lus. Fichier à part de `read.ts` et de `read-format.ts` : ensemble, ils dépasseraient la
 // borne de 300 lignes (`coding-standards.md § Complexité`).
-import { findSections, splitSections, type ReadNodeInput } from "../../schemas"
+import { findSections, sectionOfBlock, splitSections, type ReadNodeInput } from "../../schemas"
+import { isUnknownBlock } from "../../schemas/blocks-render"
 import { ACCESS_LEVELS, type AccessLevel } from "../access"
 import { PlatformError } from "../errors"
-import { blocksSize, displayRefs, formatCount, headingLevel, type DocBlock } from "./document"
+import { blocksSize, displayRefs, formatCount, type DocBlock } from "./document"
 import { OUTLINE_FILES_MAX, PAGE_FULL_MAX } from "./limits"
 import type { NodeRow } from "./lookup"
 import { plural, quotedList } from "./op-kit"
@@ -59,15 +60,13 @@ function footerOf(request: BodyRequest): string[] {
  * une page sans fichier joint : son plan ne change pas.
  */
 function fileLines(request: BodyRequest): string[] {
-  let section: string | null = null
-  const files: string[] = []
-  for (const block of request.blocks) {
-    if (headingLevel(block) !== null) section = block.text ?? ""
-    else if (block.type === "file") {
+  const files = request.blocks
+    .filter((block) => block.type === "file" && !isUnknownBlock(block))
+    .map((block) => {
+      const section = block.id === null ? null : sectionOfBlock(request.blocks, block.id)
       const where = section === null ? "at the start of the page" : `in « ${section} »`
-      files.push(`- ${renderServed([block], null, request.reference, request.fileRoute)} ${where}`)
-    }
-  }
+      return `- ${renderServed([block], null, request.reference, request.fileRoute)} ${where}`
+    })
   if (files.length === 0) return []
   const more = files.length - OUTLINE_FILES_MAX
   return [

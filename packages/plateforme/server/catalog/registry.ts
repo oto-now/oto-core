@@ -146,6 +146,40 @@ export function servedName(fn: { name: string; act: boolean }): string {
   return fn.act ? (actName(fn.name) ?? fn.name) : fn.name
 }
 
+/**
+ * Les fonctions du paquet que `read` exécute (`outils-mcp.md` § Lire et engager) : une liste fermée de lectures sans
+ * effet ni coût. Hors de la liste, de classe `read` pourtant : `node.export_tree`, qui écrit un fichier et rend une
+ * adresse signée sur tout un sous-arbre, et `job.read`, qui fait le ménage des travaux de l'auteur avant de lire le sien.
+ * Une fonction native ajoutée n'y entre que nommée ici.
+ */
+export const NATIVE_READ_RUNS: ReadonlySet<string> = new Set([
+  "comment.list",
+  "connector.connect",
+  "member.list",
+  "node.access",
+  "node.check",
+  "node.describe",
+  "node.tree",
+  "table.aggregate",
+  "table.rows",
+  "table.schema",
+  "team.shares",
+])
+
+/**
+ * Une fonction que `read` exécute (`outils-mcp.md` § Lire et engager), toujours de classe `read` et servie hors de
+ * l'espace `<connecteur>_act` : une fonction du paquet de la liste fermée (`NATIVE_READ_RUNS`) ; une fonction d'un
+ * connecteur décrit marquée `free_read` par sa description (gratuite et sans effet, contrôlé par la fabrique) ; une
+ * fonction de l'hôte, dont la classe suffit (le profil de son API impose une lecture en `GET`). Toute autre ne court que
+ * par `call`.
+ */
+export function runsByRead(fn: CatalogFunction): boolean {
+  if (fn.class !== "read" || (fn.name.split(".")[0] ?? "").endsWith(ACT_SUFFIX)) return false
+  if (fn.origin === "paquet") return NATIVE_READ_RUNS.has(fn.name)
+  if (fn.origin === "connecteur") return fn.freeRead === true
+  return true
+}
+
 /** Nom de fonction (`table.rows`) plutôt que chemin de nœud (`ventes/relance_devis`). */
 export function looksLikeFunction(path: string): boolean {
   return /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/.test(path.trim())

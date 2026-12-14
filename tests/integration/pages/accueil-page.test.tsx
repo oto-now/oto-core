@@ -125,7 +125,7 @@ describe("/ page reads (AC-b1)", () => {
     expect(listActivities).toHaveBeenCalledWith(SESSION.db, IDENTITE, { periodDays: 7, scope: "teams" })
     expect(homeContents).toHaveBeenCalledWith(SESSION.db, IDENTITE, { tab: "recent", scope: "teams" })
     expect(homeComments).toHaveBeenCalledWith(SESSION.db, IDENTITE)
-    expect(ilot("Commentaires").getByRole("link", { name: /^Grille tarifaire Non lu/ })).toHaveAttribute("href", "/n/ventes/grille")
+    expect(ilot("Commentaires").getByRole("link", { name: /^Grille tarifaire Non lu/ })).toHaveAttribute("href", "/n/ventes/grille?fil=f1")
     expect(usefulProcedures).toHaveBeenCalledWith(SESSION.db, IDENTITE, 10)
     expect(lastConnections).toHaveBeenCalledWith(SESSION.db, IDENTITE)
     expect(screen.getByRole("heading", { level: 1, name: `Bonjour ${IDENTITE.member.profile.name}` })).toBeInTheDocument()

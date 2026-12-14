@@ -147,18 +147,72 @@ export const testInvoice = defineFunction({
 
 export const TEST_FUNCTIONS: CatalogFunction[] = [testRead, testWrite, testSend, testOff, tableTestRead, testBig, testFail, testRelease, testInvoice]
 
+/** `test_act.peek` : de classe `read`, mais servie dans l'espace `_act` : `read` ne l'exécute pas (`runsByRead`). */
+export const testActPeek = defineFunction({
+  name: "test_act.peek",
+  connector: "test",
+  class: "read",
+  origin: "erp",
+  description: "Reads test data, served as engaging.",
+  schema: z.strictObject({}),
+  examples: [{}],
+  refusals: [],
+  run: async (context) => ({ text: "Test act peeked.", data: received(context) }),
+})
+
+/**
+ * `mail.test_peek` : une lecture libre du connecteur `mail` (`freeRead`, la marque `free_read` d'une description), sur
+ * un compte résolu comme pour `call` : `read` l'exécute.
+ */
+export const mailTestPeek: CatalogFunction = {
+  ...defineFunction({
+    name: "mail.test_peek",
+    connector: "mail",
+    class: "read",
+    origin: "connecteur",
+    description: "Peeks at the test mailbox.",
+    schema: z.strictObject({}),
+    examples: [{}],
+    refusals: [],
+    run: async (context) => ({ text: "Test mailbox peeked.", data: received(context) }),
+  }),
+  freeRead: true,
+}
+
+/**
+ * `mail.test_count` : une lecture du connecteur `mail` sans la marque `free_read` : rien ne dit qu'elle est gratuite et
+ * sans effet (une recherche en POST, des crédits par champ facultatif), donc `read` ne l'exécute pas.
+ */
+export const mailTestCount = defineFunction({
+  name: "mail.test_count",
+  connector: "mail",
+  class: "read",
+  origin: "connecteur",
+  description: "Counts the test mailbox.",
+  schema: z.strictObject({}),
+  examples: [{}],
+  refusals: [],
+  run: async (context) => ({ text: "Test mailbox counted.", data: received(context) }),
+})
+
+/** Les fonctions de la garde de `read` qui exécute (`runRead`) : hors `TEST_FUNCTIONS`, que d'autres suites comptent. */
+/** `test.off_peek` : une lecture libre du connecteur `off`, qu'aucune organisation de test n'active : le refus de `call`. */
+export const testOffPeek: CatalogFunction = { ...testOff, name: "test.off_peek", freeRead: true }
+
+export const READ_GATE_FUNCTIONS: CatalogFunction[] = [testActPeek, mailTestPeek, mailTestCount, testOffPeek]
+
 type Registry = typeof import("../../packages/plateforme/server/catalog/registry")
 
 /**
- * La fabrique de `vi.mock` du registre : le catalogue réel complété de `TEST_FUNCTIONS`, celui de l'assistant aussi
+ * La fabrique de `vi.mock` du registre : le catalogue réel complété de `TEST_FUNCTIONS` (et d'`extra`), celui de l'assistant aussi
  * (les portes qui servent un assistant lisent `assistantFunctions`). Appelée par un import dynamique dans la
  * fabrique, que `vi.mock` hisse au-dessus des imports du fichier.
  */
-export async function withTestFunctions(importOriginal: <T = unknown>() => Promise<T>): Promise<Registry> {
+export async function withTestFunctions(importOriginal: <T = unknown>() => Promise<T>, extra: readonly CatalogFunction[] = []): Promise<Registry> {
   const original = await importOriginal<Registry>()
   return {
     ...original,
-    catalogFunctions: () => [...original.catalogFunctions(), ...TEST_FUNCTIONS],
-    assistantFunctions: () => [...original.assistantFunctions(), ...TEST_FUNCTIONS],
+    catalogFunctions: () => [...original.catalogFunctions(), ...TEST_FUNCTIONS, ...extra],
+    assistantFunctions: () => [...original.assistantFunctions(), ...TEST_FUNCTIONS, ...extra],
   }
 }

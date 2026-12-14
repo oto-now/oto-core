@@ -10,12 +10,13 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
         oto-platform accounts secret [--db-url <url>] --account <id> [--setting nom=valeur …] < champs.json
         oto-platform accounts reseal [--db-url <url>] [--yes]
         oto-platform journal purge [--db-url <url>] [--journal-days <jours>] [--feedback-days <jours>]
+        oto-platform transit purge [--db-url <url>]
         oto-platform comments notify [--db-url <url>]
         oto-platform org delete [--db-url <url>] --org <slug> [--yes --by <email>] [--without-storage]
         oto-platform private-connector purge-version [--db-url <url>] --org <slug> --namespace <custom_…> --version <n> [--version <n> …] [--place <place>] [--yes --by <email>]
 
   Adresse de la base (migrations apply, db prepare, accounts secret, accounts reseal, journal purge,
-  comments notify, org delete, private-connector purge-version)
+  transit purge, comments notify, org delete, private-connector purge-version)
     Celle d'un rôle d'administration, lue dans PLATFORM_ADMIN_DATABASE_URL, mot de passe compris ; ou
     --db-url <url> SANS mot de passe, celui-ci dans PGPASSWORD (un argument se lit dans ps et l'historique
     du shell). --db-url à mot de passe (admin:…@, vide compris, ou ?password=) : refusé. Les deux, ou
@@ -96,6 +97,15 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
     --db-url         adresse de la base sans mot de passe (Adresse de la base, ci-dessus)
     --journal-days   rétention du journal, en jours (1 à 36 500)
     --feedback-days  rétention des retours, en jours (1 à 36 500)
+
+  transit purge [--db-url <url>]
+    Retire, pour toutes les organisations, les fichiers en transit échus (ligne, puis objet du stockage) et
+    les traces d'effacement de plus de 30 jours ; sans elle, un fichier échu ne part qu'à l'entrée en transit
+    suivante de son organisation. À lancer par la tâche planifiée de l'hôte : un fichier échu reste dans le
+    stockage au plus la période de la tâche. Le stockage se lit dans PLATFORM_STORAGE_ENDPOINT, _BUCKET,
+    _REGION, _ACCESS_KEY_ID et _SECRET_ACCESS_KEY, exigées. Rend le nombre de fichiers et de traces retirés ;
+    un objet que le stockage n'a pas supprimé est nommé, resté orphelin (code 1).
+    --db-url  adresse de la base sans mot de passe (Adresse de la base, ci-dessus)
 
   comments notify [--db-url <url>]
     Envoie l'email groupé des commentaires, pour toutes les organisations : à chaque personne qu'un

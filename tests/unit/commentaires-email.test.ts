@@ -3,7 +3,20 @@
 // fenêtre d'une heure, l'adresse des liens, l'extrait et le modèle. Le passage sur une base est dans
 // `tests/integration/commentaires-email.test.ts`.
 import { describe, expect, it } from "vitest"
-import { commentsDigestMail, digestSubject, excerpt, EXCERPT_CHARS, isDue, linkOrigin, managersOf, recipientsOf } from "../../packages/plateforme/cli/comments-mail.mjs"
+import { COMMENT_THREAD_PARAM } from "../../packages/plateforme/schemas/comments"
+import {
+  type DigestLine,
+  commentsDigestMail,
+  digestSubject,
+  excerpt,
+  EXCERPT_CHARS,
+  isDue,
+  linkOrigin,
+  managersOf,
+  recipientsOf,
+  SUBJECT_NAME_CHARS,
+  THREAD_PARAM,
+} from "../../packages/plateforme/cli/comments-mail.mjs"
 
 const MINUTE = 60_000
 
@@ -92,39 +105,70 @@ describe("excerpt of a comment", () => {
 })
 
 describe("grouped email of the comments", () => {
-  const line = { title: "Offre <tarifaire>", path: "ventes/offre", author: "Léa Roux", viaAssistant: false, text: "Le tarif est-il à jour ?" }
+  const line: DigestLine = { title: "Offre <tarifaire>", path: "ventes/offre", threadId: "f1", author: "Léa Roux", viaAssistant: false, mentioned: false, text: "Le tarif est-il à jour ?" }
   const input = { to: "claire@example.invalid", orgName: "Acme & Fils", logoUrl: "https://cdn.example.invalid/logo.png", origin: "https://acme.example.invalid" }
 
-  it("should write the subject in the singular and in the plural", () => {
-    expect([digestSubject(1), digestSubject(2), digestSubject(12)]).toEqual([
-      "1 nouveau commentaire sur vos pages",
-      "2 nouveaux commentaires sur vos pages",
-      "12 nouveaux commentaires sur vos pages",
-    ])
+  it("should name the page, the organisation, and for one comment its author and whether it mentions the person, in the subject", () => {
+    const subject = (lines: DigestLine[]) => digestSubject({ orgName: input.orgName, lines })
+    const devis = { ...line, title: "Devis", path: "ventes/devis", threadId: "f2" }
+
+    expect({
+      one: subject([line]),
+      mentioned: subject([{ ...line, viaAssistant: true, mentioned: true }]),
+      formerMember: subject([{ ...line, author: null }]),
+      onePage: subject([line, { ...line, threadId: "f3" }]),
+      twoPages: subject([line, devis, line]),
+      threePages: subject([line, devis, { ...devis, title: "Facture", path: "ventes/facture" }]),
+    }).toEqual({
+      one: "Léa Roux a commenté « Offre <tarifaire> » · Acme & Fils",
+      mentioned: "Assistant de Léa Roux vous mentionne sur « Offre <tarifaire> » · Acme & Fils",
+      formerMember: "Ancien membre a commenté « Offre <tarifaire> » · Acme & Fils",
+      onePage: "2 nouveaux commentaires sur « Offre <tarifaire> » · Acme & Fils",
+      twoPages: "3 nouveaux commentaires sur « Offre <tarifaire> » et 1 autre page · Acme & Fils",
+      threePages: "3 nouveaux commentaires sur « Offre <tarifaire> » et 2 autres pages · Acme & Fils",
+    })
   })
 
-  it("should gather the comments by page (title, each author and excerpt, one link that says what it opens) and carry nothing else of a comment (AC6)", () => {
+  it("should keep the subject on one line and bound the title and the name of the organisation", () => {
+    const subject = digestSubject({ orgName: `Acme\n${"o".repeat(200)}`, lines: [{ ...line, title: `Bcc: x\r\n${"t".repeat(300)}` }] })
+
+    expect(subject).not.toMatch(/[\r\n]/)
+    expect(subject).toBe(`Léa Roux a commenté « Bcc: x ${"t".repeat(SUBJECT_NAME_CHARS - 8)}… » · Acme ${"o".repeat(SUBJECT_NAME_CHARS - 6)}…`)
+  })
+
+  it("should open a page on the thread with the parameter the page reads", () => {
+    expect(THREAD_PARAM).toBe(COMMENT_THREAD_PARAM)
+  })
+
+  it("should gather the comments by page then by thread (title, each author, who mentions the person, excerpt, one link per thread that opens it) and carry nothing else of a comment (AC6)", () => {
     const long = `${"Un très long commentaire. ".repeat(20)}FIN-DU-TEXTE`
     const mail = commentsDigestMail({
       ...input,
-      lines: [line, { ...line, title: "Devis", path: "ventes/devis/modele", author: "Marc Petit", viaAssistant: true, text: long }, { ...line, author: null }],
+      lines: [
+        { ...line, mentioned: true },
+        { ...line, title: "Devis", path: "ventes/devis/modèle", threadId: "f2", author: "Marc Petit", viaAssistant: true, text: long },
+        { ...line, author: null },
+        { ...line, threadId: "f3", author: "Ada Lim" },
+      ],
     })
 
-    expect({ to: mail.to, subject: mail.subject }).toEqual({ to: "claire@example.invalid", subject: "3 nouveaux commentaires sur vos pages" })
+    expect({ to: mail.to, subject: mail.subject }).toEqual({ to: "claire@example.invalid", subject: "4 nouveaux commentaires sur « Offre <tarifaire> » et 1 autre page · Acme & Fils" })
     expect(mail.text.split("\n")).toEqual([
       "Bonjour,",
       "",
-      "3 nouveaux commentaires vous concernent sur les pages de l'organisation Acme & Fils.",
+      "4 nouveaux commentaires vous concernent sur les pages de l'organisation Acme & Fils.",
       "",
-      // Une page commentée deux fois se lit en un bloc, à la place de son premier commentaire.
+      // Une page commentée trois fois se lit en un bloc, à la place de son premier commentaire ; chaque fil a son lien.
       "Offre <tarifaire>",
-      "- Léa Roux : « Le tarif est-il à jour ? »",
+      "- Léa Roux, qui vous mentionne : « Le tarif est-il à jour ? »",
       "- Ancien membre : « Le tarif est-il à jour ? »",
-      "Voir les commentaires et répondre : https://acme.example.invalid/n/ventes/offre",
+      "Voir les commentaires et répondre : https://acme.example.invalid/n/ventes/offre?fil=f1",
+      "- Ada Lim : « Le tarif est-il à jour ? »",
+      "Voir le commentaire et répondre : https://acme.example.invalid/n/ventes/offre?fil=f3",
       "",
       "Devis",
       `- Assistant de Marc Petit : « ${excerpt(long)} »`,
-      "Voir le commentaire et répondre : https://acme.example.invalid/n/ventes/devis/modele",
+      "Voir le commentaire et répondre : https://acme.example.invalid/n/ventes/devis/mod%C3%A8le?fil=f2",
       "",
       "Vous recevez au plus un email par heure : il réunit les commentaires arrivés depuis le précédent.",
     ])
@@ -148,7 +192,7 @@ describe("grouped email of the comments", () => {
     expect(html(input.logoUrl)).toContain(">Léa Roux</p>")
     expect(html(input.logoUrl)).toContain(">« &lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; »</p>")
     expect(html(input.logoUrl)).toContain('<h1 style="margin:0 0 24px;font-size:22px;line-height:1.3">Acme &amp; Fils</h1>')
-    expect(html(input.logoUrl)).toMatch(/<a href="https:\/\/acme\.example\.invalid\/n\/ventes\/offre" style="[^"]+">Voir le commentaire et répondre<\/a>/)
+    expect(html(input.logoUrl)).toMatch(/<a href="https:\/\/acme\.example\.invalid\/n\/ventes\/offre\?fil=f1" style="[^"]+">Voir le commentaire et répondre<\/a>/)
     expect([input.logoUrl, "http://cdn.example.invalid/logo.png", "javascript:alert(1)", null].map((logo) => html(logo).includes("<img"))).toEqual([true, false, false, false])
   })
 })

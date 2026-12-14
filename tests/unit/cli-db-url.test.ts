@@ -1,6 +1,6 @@
 // @vitest-environment node
 // L'adresse de la base des commandes à connexion d'administration (`db prepare`, `accounts secret`, `journal purge`,
-// `org delete`) : lue dans PLATFORM_ADMIN_DATABASE_URL, ou par --db-url sans mot de passe (PGPASSWORD, que lit
+// `transit purge`, `org delete`) : lue dans PLATFORM_ADMIN_DATABASE_URL, ou par --db-url sans mot de passe (PGPASSWORD, que lit
 // postgres.js). Un mot de passe en argument se lit dans `ps` et l'historique du shell : refusé, sans le réécrire.
 // Les adresses à mot de passe se composent à l'exécution, sans leur forme en littéral, que `check-public` refuse.
 import { spawnSync } from "child_process"
@@ -34,6 +34,7 @@ const COMMANDS: string[][] = [
   ["db", "prepare"],
   ["accounts", "secret", "--account", "00000000-0000-4000-8000-000000000000"],
   ["journal", "purge", "--journal-days", "30"],
+  ["transit", "purge"],
   ["org", "delete", "--org", "acme"],
 ]
 

@@ -7,7 +7,7 @@
 // reçoit l'écran déjà rendu par le serveur (`portage-ecrans.md § 2`). Sans lui, la bulle d'un bloc ne saurait ni
 // compter ses fils ni ouvrir le panneau, que l'en-tête ouvre aussi.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import type { CommentThreadStatus, CommentThreadView, NodeCommentsView } from "../../../schemas/comments"
+import { COMMENT_THREAD_PARAM, type CommentThreadStatus, type CommentThreadView, type NodeCommentsView } from "../../../schemas/comments"
 import { messageDErreur } from "../../api/messages"
 import type { Resultat } from "../../api/resultat"
 import { lireLesFils } from "./api"
@@ -21,6 +21,16 @@ function panneauALaPlace(): boolean {
   const racine = document.querySelector(".oto") ?? document.documentElement
   const palier = parseInt(getComputedStyle(racine).getPropertyValue("--bp-lg"), 10) || 1024
   return window.matchMedia(`(min-width: ${palier}px)`).matches
+}
+
+/**
+ * Le fil que l'adresse demande (`?fil=<identifiant>`, le lien de l'email groupé et de l'accueil), s'il est un fil de la
+ * page ; sinon aucun, et l'arrivée suit la règle du « non lu ».
+ */
+function filDemande(fils: readonly CommentThreadView[]): CommentThreadView | null {
+  if (typeof window === "undefined") return null
+  const id = new URLSearchParams(window.location.search).get(COMMENT_THREAD_PARAM)
+  return fils.find((fil) => fil.id === id) ?? null
 }
 
 /** Les fils dans l'ordre du service : ouverts d'abord ; un fil adopté garde sa place, un fil neuf prend la tête. */
@@ -89,8 +99,20 @@ export function FournisseurDeCommentaires({ chemin, revision, blocsPublies, fils
   const [brouillon, setBrouillon] = useState<Brouillon | null>(null)
   const [focus, demanderLeFocus] = useState<string | null>(null)
   // Le panneau s'ouvre à l'arrivée quand un fil est non lu pour la personne (D8), et seulement là où il ne recouvre pas
-  // le texte : en tiroir modal, sous 1 024 px, il prendrait le focus à l'ouverture de la page.
-  const surPremiereLecture = useCallback((vue: NodeCommentsView) => ouvrirLEncart(filsNonLus(vue.threads).length > 0 && panneauALaPlace()), [])
+  // le texte : en tiroir modal, sous 1 024 px, il prendrait le focus à l'ouverture de la page. Un fil demandé par
+  // l'adresse (le lien d'un email) l'ouvre sur ce fil, à toute largeur : la personne est venue pour lui.
+  const surPremiereLecture = useCallback((vue: NodeCommentsView) => {
+    const demande = filDemande(vue.threads)
+    if (!demande) {
+      ouvrirLEncart(filsNonLus(vue.threads).length > 0 && panneauALaPlace())
+      return
+    }
+    setActif(demande.id)
+    choisirLOnglet(demande.status)
+    ouvrirLEncart(true)
+    demanderLeFocus(FOCUS.fil(demande.id))
+    if (demande.block !== null) allerAuBloc(demande.block)
+  }, [])
   const { lecture, setLecture, relire } = useLectureDesFils(chemin, revision, filsServis, surPremiereLecture)
   const publies = useMemo(() => new Set(blocsPublies), [blocsPublies])
   const fils = lecture.phase === "lue" ? lecture.vue.threads : null

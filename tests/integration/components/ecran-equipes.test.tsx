@@ -394,29 +394,56 @@ describe("EcranEquipes accessibility (AC-x3)", () => {
 })
 
 describe("capacités atteintes (E12-S02, AC-10)", () => {
-  it("should grey the header gesture at the limit, with the raise link for an administrator only", () => {
+  /** L'encart de la limite, sous l'en-tête : un seul. */
+  const encart = () => screen.getByText(/^Limite d(e membres|'équipes) (atteinte|dépassée)$/).closest(".oto-alert") as HTMLElement
+
+  it("should replace the header gesture by the limit box, with « Voir les offres » for an administrator", () => {
     const limites = { members: { max: 3, used: 3 }, teams: { max: 2, used: 2 }, connectors: null, raiseUrl: "/billing" }
     const { unmount } = rendre({ limites })
-    expect(screen.getByRole("button", { name: "Inviter quelqu'un" })).toBeDisabled()
-    expect(screen.getByText(/Limite atteinte : 3 membres sur 3, invitations en attente comprises\./)).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "Relever la limite" })).toHaveAttribute("href", "/billing?capacity=members_max")
+    expect(screen.queryByRole("button", { name: "Inviter quelqu'un" })).toBeNull()
+    expect(within(encart()).getByText("Limite de membres atteinte")).toBeInTheDocument()
+    expect(encart()).toHaveTextContent("3 membres sur 3 inclus dans votre offre, invitations en attente comprises.")
+    expect(within(encart()).getByRole("link", { name: "Voir les offres" })).toHaveAttribute("href", "/billing?capacity=members_max")
     unmount()
 
     rendre({ limites, onglet: "teams" })
-    expect(screen.getByRole("button", { name: "Créer une équipe" })).toBeDisabled()
-    expect(screen.getByRole("link", { name: "Relever la limite" })).toHaveAttribute("href", "/billing?capacity=teams_max")
+    expect(screen.queryByRole("button", { name: "Créer une équipe" })).toBeNull()
+    expect(encart()).toHaveTextContent("2 équipes sur 2 incluses dans votre offre.")
+    expect(within(encart()).getByRole("link", { name: "Voir les offres" })).toHaveAttribute("href", "/billing?capacity=teams_max")
   })
 
-  it("should leave the gesture open under the limit, and give no link to a lead", () => {
+  // Une limite abaissée sous l'existant : rien n'est retiré, l'écran montre tout ce qui existe, seul l'ajout se bloque.
+  it("should say an exceeded limit, keep every row, and agree its words", () => {
+    const { unmount } = rendre({ limites: { members: { max: 1, used: 13 }, teams: null, connectors: null, raiseUrl: null } })
+    expect(within(encart()).getByText("Limite de membres dépassée")).toBeInTheDocument()
+    expect(encart()).toHaveTextContent("13 membres sur 1 inclus dans votre offre, invitations en attente comprises. Rien n'est retiré : seul l'ajout est bloqué.")
+    expect(within(encart()).queryByRole("link")).toBeNull()
+    expect(lignes("Les personnes de Démo")).toHaveLength(MEMBRES.length + 1)
+    unmount()
+    rendre({ onglet: "teams", limites: { members: null, teams: { max: 1, used: 4 }, connectors: null, raiseUrl: "/billing" } })
+    expect(encart()).toHaveTextContent("4 équipes sur 1 incluse dans votre offre.")
+    expect(lignes("Les équipes de Démo")).toHaveLength(EQUIPES.length)
+  })
+
+  it("should say that team creation is closed when its limit is 0", () => {
+    rendre({ onglet: "teams", limites: { members: null, teams: { max: 0, used: 0 }, connectors: null, raiseUrl: "/billing" } })
+    const boite = screen.getByText("La création d'équipes n'est pas ouverte pour cette organisation.").closest(".oto-alert") as HTMLElement
+    expect(boite.querySelector(".oto-alert-desc")).toBeNull()
+    expect(within(boite).getByRole("link", { name: "Voir les offres" })).toHaveAttribute("href", "/billing?capacity=teams_max")
+  })
+
+  it("should leave the gesture open under the limit, and send a lead to an administrator", () => {
     const { unmount } = rendre({ limites: { members: { max: 3, used: 2 }, teams: null, connectors: null, raiseUrl: "/billing" } })
     expect(screen.getByRole("button", { name: "Inviter quelqu'un" })).toBeEnabled()
+    expect(screen.queryByText(/inclus dans votre offre/)).toBeNull()
     unmount()
     rendre({
       moi: { userId: ADA, estAdmin: false, equipesDirigees: [VENTES] },
       optionsDInvitation: { data: { roles: ["member"], teams: [{ id: VENTES, name: "Ventes" }], teamRequired: true } },
       limites: { members: { max: 3, used: 3 }, teams: null, connectors: null, raiseUrl: "/billing" },
     })
-    expect(screen.getByRole("button", { name: "Inviter quelqu'un" })).toBeDisabled()
-    expect(screen.queryByRole("link", { name: "Relever la limite" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Inviter quelqu'un" })).toBeNull()
+    expect(encart()).toHaveTextContent("Pour en ajouter, adressez-vous à un administrateur de l'organisation.")
+    expect(screen.queryByRole("link", { name: "Voir les offres" })).toBeNull()
   })
 })

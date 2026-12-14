@@ -121,6 +121,36 @@ describe.skipIf(!sqlConfigured || privatePending)(
       expect(of("lea")).toEqual(expected(["write", "read", "write", "read"]))
     })
 
+    // `read` exécute une fonction du paquet de la liste fermée (`NATIVE_READ_RUNS`) par le chemin de `call` ; une native de
+    // classe `read` hors de la liste lui est refusée sans rien lancer ni écrire. Le refus d'une écriture et le même
+    // résultat que `call` sont tenus par `tests/unit/mcp-call.test.ts`.
+    it("should run node.tree by read, refuse node.export_tree without writing any file, and journal both functions", async () => {
+      const agent = `rx-${hex(4)}`
+      const lea = await session("lea", agent)
+      const path = `ventes/lu_${hex(3)}`
+      await lea.call("write", { path, title: "Lue par read", summary: "Page de test.", ops: [{ op: "add_section", section: "Note", text: "Rien." }] })
+      const tree = await lea.call("read", { path: "node.tree", arguments: { path } })
+      expect(tree.isError).toBe(false)
+      expect(tree.result.structuredContent).toMatchObject({ function: "node.tree" })
+
+      const files = async () => (await admin<{ n: number }[]>`select count(*)::int as n from platform.files where org_id = ${ref.org.id}`)[0].n
+      const before = await files()
+      const exported = await lea.answer("read", { path: "node.export_tree", arguments: { path } })
+      expect(exported.isError).toBe(true)
+      expect(exported.text).toContain(`node.export_tree is not one (it does more than read). Nothing was run. Run it with ${ref.org.prefix}_call {"function": "node.export_tree", "arguments": <the same arguments>}.`)
+      expect(await files()).toBe(before)
+
+      await lea.flush()
+      const lines = await admin<{ tool: string | null; target: string | null; is_error: boolean }[]>`
+        select tool, target, is_error from platform.journal
+        where org_id = ${ref.org.id} and user_agent = ${agent} and method = 'tools/call' and tool <> ${`${ref.org.prefix}_context`} order by id`
+      expect(lines.map((line) => [line.tool, line.target, line.is_error])).toEqual([
+        [`${ref.org.prefix}_write`, path, false],
+        [`${ref.org.prefix}_read`, "node.tree", false],
+        [`${ref.org.prefix}_read`, "node.export_tree", true],
+      ])
+    })
+
     // E11-S02 (AC-b1, AC-a2) : écrire publie, au niveau écriture ; un assistant ne laisse plus de brouillon : `publish: false`
     // est retiré à sa porte, et la réponse le dit.
     it("should publish a write without publish, publish one that asks publish: false and say so, and publish a table header at the write level", async () => {

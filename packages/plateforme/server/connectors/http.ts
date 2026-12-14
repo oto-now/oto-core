@@ -8,6 +8,7 @@
 import { readBounded } from "../bounded-read"
 import { sendableBytes } from "../bytes"
 import { PlatformError, type PlatformErrorCode } from "../errors"
+import { isJsonObject } from "../json"
 
 /** Une réponse plus grosse ne se lit pas : le résultat d'un outil tient de toute façon en 45 000 caractères. */
 export const MAX_ANSWER_BYTES = 4 * 1024 * 1024
@@ -377,10 +378,31 @@ const OAUTH_ERROR = /^[\x20-\x21\x23-\x5B\x5D-\x7E]{1,64}$/
 const OAUTH_DESCRIPTION = /^[\x20-\x21\x23-\x5B\x5D-\x7E]{1,300}$/
 
 /**
+ * Les codes qu'un tiers rend en HTTP 200 à son point de jeton, dans un corps sans `access_token` (Slack :
+ * `{ "ok": false, "error": "invalid_code" }`), ramenés au code de la RFC 6749 § 5.2 qui dit la même chose ; un autre
+ * code se garde tel quel.
+ */
+const REFUSAL_ALIASES: Readonly<Record<string, string>> = {
+  invalid_code: "invalid_grant",
+  invalid_refresh_token: "invalid_grant",
+  invalid_client_id: "invalid_client",
+  bad_client_secret: "invalid_client",
+}
+
+/** Le refus que porte une réponse 2xx sans `access_token` mais avec un code `error` lisible ; sinon `null`. */
+function refusalInSuccess(status: number, body: unknown): TokenAnswer | null {
+  if (!isJsonObject(body) || (typeof body.access_token === "string" && body.access_token)) return null
+  const code = body.error
+  if (typeof code !== "string" || !OAUTH_ERROR.test(code)) return null
+  return { ok: false, status, error: REFUSAL_ALIASES[code] ?? code, description: null }
+}
+
+/**
  * Une requête au point de jeton d'un consentement (`consent.ts`) : comme `requestJson` (délai, rythme, 429), mais une
  * réponse hors 2xx rend son statut, le code `error` de son corps et sa description (RFC 6749 § 5.2), pour distinguer un
- * consentement révoqué (`invalid_grant`) d'une application refusée ou d'une panne. Rien d'autre du corps n'est lu, et
- * rien du corps n'est journalisé.
+ * consentement révoqué (`invalid_grant`) d'une application refusée ou d'une panne. Une réponse 2xx sans `access_token`
+ * qui porte un code `error` (un tiers qui refuse en 200) est un refus aussi, son code ramené à celui de la RFC
+ * (`REFUSAL_ALIASES`). Rien d'autre du corps n'est lu, et rien du corps n'est journalisé.
  */
 export async function requestToken(api: ConnectorApi, request: ApiRequest, fetcher: Fetch): Promise<TokenAnswer> {
   let answer = await send(api, request, fetcher)
@@ -391,7 +413,13 @@ export async function requestToken(api: ConnectorApi, request: ApiRequest, fetch
     await wait(ms)
     answer = await send(api, request, fetcher)
   }
-  if (answer.ok) return { ok: true, answer: await readAnswer(api, answer) }
+  if (answer.ok) {
+    const body = await readAnswer(api, answer)
+    const refused = refusalInSuccess(answer.status, body)
+    if (refused === null) return { ok: true, answer: body }
+    console.error(`[platform] connector ${api.label}: token endpoint refused with status ${answer.status}`)
+    return refused
+  }
   console.error(`[platform] connector ${api.label}: token endpoint status ${answer.status}`)
   let error: string | null = null
   let description: string | null = null

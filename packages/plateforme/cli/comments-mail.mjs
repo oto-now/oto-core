@@ -20,6 +20,15 @@ export const WINDOW_SLACK_MS = 5 * 60 * 1000
 /** Longueur de l'extrait d'un commentaire dans l'email. */
 export const EXCERPT_CHARS = 200
 
+/** Longueur d'un titre de page, et du nom de l'organisation, dans l'objet de l'email. */
+export const SUBJECT_NAME_CHARS = 80
+
+/**
+ * Le paramètre d'adresse qui ouvre un fil à l'arrivée sur sa page : `COMMENT_THREAD_PARAM` de `schemas/comments.ts`,
+ * que la commande ne charge pas (un test tient l'égalité).
+ */
+export const THREAD_PARAM = 'fil'
+
 /**
  * @typedef {object} NotifiedComment
  * @property {string | null} author  son auteur, nul quand la personne est oubliée
@@ -103,35 +112,38 @@ export function linkOrigin(hosts) {
 }
 
 /**
- * L'extrait d'un commentaire : son texte brut, blancs réduits, `EXCERPT_CHARS` caractères au plus, « … » compris quand
- * il est coupé, jamais au milieu d'une paire de substitution (la règle de `clip`, `server/journal.ts`, que la commande
- * ne charge pas).
+ * Un texte sur une ligne, blancs réduits, `max` caractères au plus, « … » compris quand il est coupé, jamais au milieu
+ * d'une paire de substitution (la règle de `clip`, `server/journal.ts`, que la commande ne charge pas).
  * @param {string} text
+ * @param {number} max
  * @returns {string}
  */
-export function excerpt(text) {
+function clipLine(text, max) {
   const plain = text.replace(/\s+/g, ' ').trim()
-  if (plain.length <= EXCERPT_CHARS) return plain
-  const end = EXCERPT_CHARS - 1
+  if (plain.length <= max) return plain
+  const end = max - 1
   const last = plain.charCodeAt(end - 1)
   return `${plain.slice(0, last >= 0xd800 && last <= 0xdbff ? end - 1 : end)}…`
 }
 
 /**
- * L'objet de l'email : « 1 nouveau commentaire sur vos pages », « 3 nouveaux commentaires sur vos pages ».
- * @param {number} count
+ * L'extrait d'un commentaire : son texte brut, blancs réduits, `EXCERPT_CHARS` caractères au plus (`clipLine`).
+ * @param {string} text
+ * @returns {string}
  */
-export function digestSubject(count) {
-  return count === 1 ? '1 nouveau commentaire sur vos pages' : `${count} nouveaux commentaires sur vos pages`
+export function excerpt(text) {
+  return clipLine(text, EXCERPT_CHARS)
 }
 
 /**
  * @typedef {object} DigestLine
  * @property {string} title  le titre de la page
  * @property {string} path  son chemin
+ * @property {string} threadId  le fil du commentaire, que le lien ouvre sur la page
  * @property {string | null} author  le nom de l'auteur du commentaire, nul quand il n'est plus membre
  * @property {boolean} viaAssistant  écrit par l'assistant de son auteur
  * @property {boolean} [unnamed]  son auteur est un membre sans nom (`author` le dit « Un membre »)
+ * @property {boolean} mentioned  le commentaire mentionne la personne qui reçoit l'email
  * @property {string} text  le texte du commentaire
  */
 
@@ -146,33 +158,69 @@ function authorLabel(/** @type {DigestLine} */ line) {
 }
 
 /**
- * L'adresse qui ouvre une page : `<origine>/n/<chemin>`.
+ * L'adresse qui ouvre une page sur un de ses fils : `<origine>/n/<chemin>?fil=<identifiant>`. La page ouvre le panneau
+ * des commentaires sur ce fil, sur un téléphone comme sur un grand écran, lu ou non.
  * @param {string} origin
  * @param {string} path
+ * @param {string} threadId
  */
-function pageUrl(origin, path) {
-  return new URL(`/n/${path.split('/').map(encodeURIComponent).join('/')}`, origin).href
+function threadUrl(origin, path, threadId) {
+  const url = new URL(`/n/${path.split('/').map(encodeURIComponent).join('/')}`, origin)
+  url.searchParams.set(THREAD_PARAM, threadId)
+  return url.href
 }
 
 /**
- * Les commentaires d'un email réunis par page, dans l'ordre où chaque page paraît d'abord : une page commentée trois
- * fois se lit en un bloc et s'ouvre d'un seul lien.
+ * @typedef {{ author: string, mentioned: boolean, quote: string }} DigestComment
+ * @typedef {{ id: string, comments: DigestComment[] }} DigestThread
+ * @typedef {{ title: string, path: string, threads: DigestThread[] }} DigestPage
+ */
+
+/**
+ * Les commentaires d'un email réunis par page, puis par fil, dans l'ordre où chaque page et chaque fil paraissent
+ * d'abord : une page commentée trois fois se lit en un bloc, et chacun de ses fils s'ouvre d'un lien.
  * @param {readonly DigestLine[]} lines
- * @returns {{ title: string, path: string, comments: { author: string, quote: string }[] }[]}
+ * @returns {DigestPage[]}
  */
 function byPage(lines) {
-  /** @type {Map<string, { title: string, path: string, comments: { author: string, quote: string }[] }>} */
+  /** @type {Map<string, { title: string, path: string, threads: Map<string, DigestThread> }>} */
   const pages = new Map()
   for (const line of lines) {
-    const page = pages.get(line.path) ?? { title: line.title, path: line.path, comments: [] }
-    page.comments.push({ author: authorLabel(line), quote: excerpt(line.text) })
+    const page = pages.get(line.path) ?? { title: line.title, path: line.path, threads: new Map() }
+    const thread = page.threads.get(line.threadId) ?? { id: line.threadId, comments: [] }
+    thread.comments.push({ author: authorLabel(line), mentioned: line.mentioned, quote: excerpt(line.text) })
+    page.threads.set(line.threadId, thread)
     pages.set(line.path, page)
   }
-  return [...pages.values()]
+  return [...pages.values()].map((page) => ({ ...page, threads: [...page.threads.values()] }))
 }
 
-/** Ce que dit le lien d'une page : il ouvre la page, où ses commentaires se lisent et où l'on y répond. */
+/**
+ * L'objet de l'email, qui nomme la page et l'organisation : pour un seul commentaire, son auteur, et s'il mentionne la
+ * personne (« Léa Roux a commenté « Offre » · Acme », « Assistant de Léa Roux vous mentionne sur « Offre » · Acme ») ; sinon le compte et la première page
+ * (« 3 nouveaux commentaires sur « Offre » et 1 autre page · Acme »). Titre et nom tenus sur une ligne,
+ * `SUBJECT_NAME_CHARS` caractères chacun au plus.
+ * @param {{ orgName: string, lines: readonly DigestLine[] }} input
+ */
+export function digestSubject({ orgName, lines }) {
+  const pages = byPage(lines)
+  const title = `« ${clipLine(pages[0].title, SUBJECT_NAME_CHARS)} »`
+  const org = clipLine(orgName, SUBJECT_NAME_CHARS)
+  if (lines.length === 1) {
+    const [line] = lines
+    const author = clipLine(authorLabel(line), SUBJECT_NAME_CHARS)
+    return line.mentioned ? `${author} vous mentionne sur ${title} · ${org}` : `${author} a commenté ${title} · ${org}`
+  }
+  const others = pages.length - 1
+  const where = others === 0 ? title : `${title} et ${others === 1 ? '1 autre page' : `${others} autres pages`}`
+  return `${lines.length} nouveaux commentaires sur ${where} · ${org}`
+}
+
+/** Ce que dit le lien d'un fil : il ouvre la page sur ce fil, où ses commentaires se lisent et où l'on y répond. */
 const openLabel = (/** @type {number} */ count) => (count === 1 ? 'Voir le commentaire et répondre' : 'Voir les commentaires et répondre')
+
+/** L'auteur d'un commentaire dans l'email, et s'il mentionne la personne. */
+const byLine = (/** @type {DigestComment} */ comment) => (comment.mentioned ? `${comment.author}, qui vous mentionne` : comment.author)
 
 const STYLES = {
   title: 'margin:0 0 12px;font-size:17px;line-height:1.3',
@@ -180,11 +228,13 @@ const STYLES = {
 }
 
 /**
- * L'email groupé d'une personne, en français : l'objet, puis un bloc par page commentée (son titre, chaque commentaire
- * avec son auteur et un extrait de son texte, un bouton qui ouvre la page pour les voir et y répondre), au nom et au
- * logo de l'organisation (celui de la plateforme, `styles.logoUrl`, quand elle n'en a pas), aux couleurs de l'hôte
- * (`styles`, `mailStyles` de `mail.mjs` ; l'habillage neutre sans elles). Aucun contenu de la page n'y entre, et du
- * commentaire son seul extrait. Fonction pure : le HTML échappe tout ce qu'il reçoit.
+ * L'email groupé d'une personne, en français : l'objet (`digestSubject`), puis un bloc par page commentée (son titre,
+ * puis pour chaque fil ses commentaires, chacun avec son auteur, s'il mentionne la personne, et un extrait de son
+ * texte, et un bouton qui ouvre la page sur ce fil pour les voir et y répondre), au nom et au logo de l'organisation
+ * (celui de la plateforme, `styles.logoUrl`, quand elle n'en a pas), aux couleurs de l'hôte (`styles`, `mailStyles` de
+ * `mail.mjs` ; l'habillage neutre sans elles). Aucun contenu de la page n'y entre, et du commentaire son seul extrait ;
+ * l'appelant n'y met que les pages que la personne lit (`comments-notify.mjs`). Fonction pure : le HTML échappe tout ce
+ * qu'il reçoit.
  * @param {{ to: string, orgName: string, logoUrl: unknown, origin: string, lines: readonly DigestLine[], styles?: ReturnType<typeof import('./mail.mjs').mailStyles> }} input
  * @returns {{ to: string, subject: string, text: string, html: string }}
  */
@@ -192,13 +242,20 @@ export function commentsDigestMail({ to, orgName, logoUrl, origin, lines, styles
   const count = lines.length
   const intro = `${count === 1 ? '1 nouveau commentaire vous concerne' : `${count} nouveaux commentaires vous concernent`} sur les pages de l'organisation ${orgName}.`
   const note = "Vous recevez au plus un email par heure : il réunit les commentaires arrivés depuis le précédent."
-  const pages = byPage(lines).map((page) => ({ ...page, url: pageUrl(origin, page.path), open: openLabel(page.comments.length) }))
+  const pages = byPage(lines).map((page) => ({
+    ...page,
+    threads: page.threads.map((thread) => ({ ...thread, url: threadUrl(origin, page.path, thread.id), open: openLabel(thread.comments.length) })),
+  }))
   const text = [
     'Bonjour,',
     '',
     intro,
     '',
-    ...pages.flatMap((page) => [page.title, ...page.comments.map((comment) => `- ${comment.author} : « ${comment.quote} »`), `${page.open} : ${page.url}`, '']),
+    ...pages.flatMap((page) => [
+      page.title,
+      ...page.threads.flatMap((thread) => [...thread.comments.map((comment) => `- ${byLine(comment)} : « ${comment.quote} »`), `${thread.open} : ${thread.url}`]),
+      '',
+    ]),
     note,
   ].join('\n')
   const logo = httpsLogo(logoUrl) ?? styles.logoUrl
@@ -216,8 +273,10 @@ export function commentsDigestMail({ to, orgName, logoUrl, origin, lines, styles
     ...pages.flatMap((page) => [
       `<div style="${styles.section}">`,
       `<h2 style="${STYLES.title}">${escapeHtml(page.title)}</h2>`,
-      ...page.comments.flatMap((comment) => [`<p style="${STYLES.author}">${escapeHtml(comment.author)}</p>`, `<p style="${styles.quote}">« ${escapeHtml(comment.quote)} »</p>`]),
-      `<p style="margin:0"><a href="${escapeHtml(page.url)}" style="${styles.button}">${escapeHtml(page.open)}</a></p>`,
+      ...page.threads.flatMap((thread, index) => [
+        ...thread.comments.flatMap((comment) => [`<p style="${STYLES.author}">${escapeHtml(byLine(comment))}</p>`, `<p style="${styles.quote}">« ${escapeHtml(comment.quote)} »</p>`]),
+        `<p style="margin:${index === page.threads.length - 1 ? '0' : '0 0 16px'}"><a href="${escapeHtml(thread.url)}" style="${styles.button}">${escapeHtml(thread.open)}</a></p>`,
+      ]),
       '</div>',
     ]),
     `<p style="${styles.note}">${escapeHtml(note)}</p>`,
@@ -227,5 +286,5 @@ export function commentsDigestMail({ to, orgName, logoUrl, origin, lines, styles
   ]
     .filter((line) => line !== null)
     .join('\n')
-  return { to, subject: digestSubject(count), text, html }
+  return { to, subject: digestSubject({ orgName, lines }), text, html }
 }

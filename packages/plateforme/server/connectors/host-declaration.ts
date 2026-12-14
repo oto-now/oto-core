@@ -1,10 +1,12 @@
 // Ce que le compte de l'hôte et le compte rattaché ajoutent à la déclaration des connecteurs (`connecteurs-et-comptes.md`
 // § Compte de l'hôte et compte rattaché) : le titulaire d'un champ (`holder`), l'identité d'un compte rattaché
 // (`accountIdentity`) et sa place dans l'adresse de base, `act` de chaque fonction, et ce que l'hôte passe à
-// `registerConnectors` pour eux (le lecteur de ses champs, le port du branchement) et ses applications OAuth. Lu par `declaration.ts` seule :
+// `registerConnectors` pour eux (le lecteur de ses champs, le port du branchement), ses applications OAuth et l'origine
+// de retour commune de leurs consentements. Lu par `declaration.ts` seule :
 // module à part pour garder la déclaration à sa taille ; il n'en importe rien.
 import { CatalogRegistrationError } from "../catalog/erp"
 import { isJsonObject } from "../json"
+import { isLocalHost } from "../../schemas/link-origin"
 import type { ConnectorAccessFields, ConnectorDefinition, ConnectorFunctionDefinition, ConnectorView, HostCredentialReader, HostedLinkProvider, OAuthApplication } from "./definition"
 import { addressProblem, citesIdentity, type AddressSpec } from "./settings"
 
@@ -75,6 +77,31 @@ export type HostOptions = {
    * avec sa clé. Sans lui, « Connecter mon compte » est refusé nommément.
    */
   hostedLinks?: Readonly<Record<string, HostedLinkProvider>>
+  /**
+   * L'origine de retour commune des consentements (`https://app.example.com`), pour un hôte dont chaque organisation a
+   * son adresse : le tiers renvoie tout consentement à `<origine>/api/platform/connector-consent/return`, la seule
+   * adresse de retour à déclarer par application OAuth, d'où le navigateur repart vers l'adresse de l'organisation
+   * d'où le consentement est parti. Sans elle, l'adresse de retour est celle de chaque organisation.
+   */
+  consentReturnOrigin?: string
+}
+
+/**
+ * Le problème de l'origine de retour commune : une origine `https` écrite telle que `URL` la rend
+ * (`https://app.example.com`, sans chemin, query, fragment, identifiants ni barre finale) ; `http` sur le poste local
+ * seul (`isLocalHost`), comme la colonne `connector_consents.origin` : ailleurs, le code OAuth repartirait en clair.
+ * `null` : aucun, ou aucune origine.
+ */
+export function consentReturnOriginProblem(value: unknown): string | null {
+  if (value === undefined) return null
+  const problem = "consentReturnOrigin must be an origin, such as https://app.example.com: a scheme https (http on the local machine only), a host, an optional port, nothing else."
+  try {
+    const url = new URL(String(value))
+    const scheme = url.protocol === "https:" || (url.protocol === "http:" && isLocalHost(url.hostname))
+    return typeof value === "string" && scheme && url.origin === value ? null : problem
+  } catch {
+    return problem
+  }
 }
 
 /** Ce que l'hôte fournit à un connecteur : son application OAuth, le lecteur de ses champs, le port de son branchement. */

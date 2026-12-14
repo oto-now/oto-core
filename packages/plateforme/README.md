@@ -16,7 +16,7 @@ sans étape de build, sous licence MIT.
 | `api/` | `@otomata_tech/oto_platform/api` | Route handlers `/api/platform/*` : adaptateurs des services |
 | `server/` | `@otomata_tech/oto_platform/server` | Services : la seule porte d'écriture (Zod → droits → écriture → journal) |
 | `migrations/` | `@otomata_tech/oto_platform/migrations/*` | SQL du schéma `platform`, additif, copié par l'application hôte |
-| `cli/` | commande `oto-platform` | Copie et contrôle des migrations dans l'application hôte ; préparation d'une base (`db prepare`) ; bundle du widget avec les vues de l'ERP (`widgets build`) ; purge du journal (`journal purge`) ; email groupé des commentaires (`comments notify`) ; suppression d'une organisation (`org delete`) ; purge d'une version de connecteur privé (`private-connector purge-version`) |
+| `cli/` | commande `oto-platform` | Copie et contrôle des migrations dans l'application hôte ; préparation d'une base (`db prepare`) ; bundle du widget avec les vues de l'ERP (`widgets build`) ; purge du journal (`journal purge`) ; purge des fichiers en transit échus (`transit purge`) ; email groupé des commentaires (`comments notify`) ; suppression d'une organisation (`org delete`) ; purge d'une version de connecteur privé (`private-connector purge-version`) |
 | `widgets/` | `@otomata_tech/oto_platform/widgets` | Widget routeur dans la conversation (sources construites par Vite) ; l'export ne porte que les types d'une vue de l'ERP (`ErpView`, `ErpViewProps`) |
 
 ## Règle de dépendance entre faces
@@ -330,7 +330,8 @@ Une seule coque est visible, quel que soit le niveau choisi :
    et le contenu. Le rail reçoit ses données, lues par le layout sous le jeton de la session
    (`visibleTree`, les équipes de `listTeams` réduites à `{ slug, name }`, l'identité, le nom affiché et
    le logo de la marque), et les adresses des écrans que l'hôte sert (une adresse absente retire son
-   entrée ; `profil` et `corbeille` vont au menu du compte, `connecteurs` au pied du rail). La couleur est
+   entrée ; `profil` et `corbeille` vont au menu du compte, `conditions`, la page des textes légaux de l'hôte, en fin
+   de ce menu avant Déconnexion, `connecteurs` au pied du rail). La couleur est
    celle de la personne, sinon celle de l'organisation (`preferredTheme`) :
 
    ```tsx
@@ -378,7 +379,7 @@ d'identité de l'hôte dans une version prochaine, qui en portera le guide compl
    `--db-url <url>` sans mot de passe, celui-ci dans `PGPASSWORD` (`.pgpass` n'est pas lu) : un
    argument se lit dans `ps` et dans l'historique du shell. Une `--db-url` qui porte un mot de passe
    (`admin:…@`, vide compris, ou `?password=`) est refusée, comme les deux adresses à la fois ou aucune
-   (code 2) ; de même pour `accounts secret`, `accounts reseal`, `journal purge` et `org delete`.
+   (code 2) ; de même pour `accounts secret`, `accounts reseal`, `journal purge`, `transit purge` et `org delete`.
 
    Elle crée les rôles `anon` et `authenticated`, le schéma `auth` réduit à `uid()`, `jwt()` et
    `role()` (lus dans `request.jwt.claims`), le schéma `extensions` et ses trois extensions, et le
@@ -605,12 +606,22 @@ registerConnectors([microsoft.connector], {
 - **Adresse de retour** à déclarer chez le tiers, pour chaque adresse qui sert le consentement :
   `https://<adresse de l'organisation>/api/platform/connector-consent/callback` (`connectorConsentRedirectUri(origin)`).
   La porte du paquet la sert : votre route `/api/platform/[...route]` doit répondre aux `GET` avec la session.
-- **Départ** : `startConnectorConsent(db, identity, { connector, return_to? }, { origin })` (face `server`), ou
-  `POST /api/platform/connector-consent`, rend `{ url }` ; envoyez-y le navigateur. Au retour, la personne revient à
+- **Retour commun**, quand chaque organisation a son adresse et que le tiers n'admet pas de joker (Google, Microsoft) :
+  passez `consentReturnOrigin: "https://app.example.com"` à `registerConnectors` (`https` ; `http` sur le poste local
+  seul), et déclarez chez le tiers la seule adresse `https://app.example.com/api/platform/connector-consent/return`.
+  La porte la sert sans session et renvoie le navigateur au retour de l'organisation d'où le consentement est parti ;
+  votre route doit donc aussi répondre à cette origine.
+- **Départ** : `startConnectorConsent(db, identity, { connector, return_to? }, { origin, linkOrigin? })` (face
+  `server`), ou `POST /api/platform/connector-consent`, rend `{ url }` ; envoyez-y le navigateur. `origin` : l'origine
+  de l'adresse appelée, qui bâtit l'adresse de retour de l'organisation. `linkOrigin` : l'origine de confiance de
+  l'organisation (`https://<hôte qui a résolu l'identité>`, jamais tirée d'un en-tête de protocole), que la demande
+  retient et vers laquelle le retour commun renvoie ; la porte la passe d'elle-même, et avec `consentReturnOrigin` un
+  appel direct sans elle est refusé (`internal`). Au retour, la personne revient à
   `return_to` (un chemin de votre application ; l'écran Connecteurs par défaut) avec `?consent=connected&account=…`
   ou `?consent=failed&reason=<code>`.
 - **Écran** : le vôtre ; l'écran Connecteurs du paquet n'en porte que le bouton par défaut « Connecter mon compte ».
-- **Base** : migration `20261016090000_platform_consentement.sql` (demandes en cours, droits accordés).
+- **Base** : migration `20261016090000_platform_consentement.sql` (demandes en cours, droits accordés), et
+  `20261210073911_platform_retour_commun_du_consentement.sql` (l'origine retenue, pour le retour commun).
 ### Compte de l'hôte et compte rattaché (`holder: host`, `accountIdentity`)
 
 Un champ de `credential` marqué `holder: "host"` est le vôtre, une fois pour toutes vos organisations (la clé d'une
@@ -663,6 +674,11 @@ registerConnectors([messagerie.connector], {
 - **Rétention** : migration `20261019100000_platform_retention.sql`, puis, de votre tâche planifiée, sur la connexion
   d'administration : `pnpm exec oto-platform journal purge --journal-days 365 --feedback-days 730`,
   l'URL dans `PLATFORM_ADMIN_DATABASE_URL` (journal et journal de l'équipe plateforme ; tickets `feedback`). Sans durée, rien n'est purgé.
+- **Fichiers en transit échus** : de votre tâche planifiée, toutes les 15 minutes par exemple, sur la connexion
+  d'administration : `pnpm exec oto-platform transit purge`, avec `PLATFORM_ADMIN_DATABASE_URL` et les cinq variables
+  `PLATFORM_STORAGE_*`. Elle retire, pour toutes les organisations, les fichiers en transit échus (ligne, puis objet)
+  et les traces d'effacement de plus de 30 jours. Sans elle, un fichier échu ne quitte le stockage qu'à l'entrée en
+  transit suivante de son organisation : un fichier jamais consommé y reste au plus 24 h plus la période de la tâche.
 - **Email groupé des commentaires** : de votre tâche planifiée, chaque heure, sur la connexion d'administration :
   `pnpm exec oto-platform comments notify`, avec `PLATFORM_ADMIN_DATABASE_URL`, `PLATFORM_SMTP_URL` et
   `PLATFORM_MAIL_FROM` dans son environnement, dans les deux modes (Supabase et OIDC). Une personne reçoit au plus un

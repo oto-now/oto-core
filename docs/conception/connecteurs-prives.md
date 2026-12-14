@@ -1,7 +1,7 @@
 # Connecteurs privés
 
 - **Statut** : validé avec JB le 27/11/2026
-- **Dernière révision** : 2026-12-01 (suite de la relecture de sécurité)
+- **Dernière révision** : 2026-12-02 (forme d'un secret : décisions et seuils mesurés)
 
 ## Résumé
 
@@ -181,6 +181,13 @@ clé, que ces lignes ne retrouveraient jamais, et une clé absente de `platform.
   du serveur, et la suppression de la ligne, qui trouerait l'historique.
 - **Journal par empreinte** (relecture de sécurité, 27/11/2026) : la définition n'est jamais copiée au journal
   d'administration ; écarté, la purger aussi du journal, qui réécrirait une table de traces.
+- **UUID avec ses tirets** (décidé par Alexis, relecture du 01/12/2026) : il passe, parce qu'il sert surtout
+  d'identifiant (un tenant, un espace de travail) ; une clé en forme d'UUID passe donc aussi, et la même valeur sans
+  tirets, 32 caractères hexadécimaux, est refusée. Écarté : refuser tout UUID, qui refuserait l'identifiant d'un tenant
+  écrit dans une adresse ou une constante.
+- **Aucune dérogation à un faux positif** (décidé par Alexis, relecture du 01/12/2026) : une valeur fixe refusée à tort
+  passe en argument ou en champ du compte, dont la définition ne porte que le nom. Écarté : une dérogation déclarée
+  dans la définition, sous laquelle un vrai secret passerait aussi.
 
 ## Sécurité et confidentialité
 
@@ -189,7 +196,10 @@ clé, que ces lignes ne retrouveraient jamais, et une clé absente de `platform.
   ressemble à un secret, par son nom ou par sa forme quel que soit son nom (clé à préfixe connu, JWT, jeton aléatoire de
   32 caractères et plus, `literals.ts`), tableaux du corps et segments de chemin des adresses fixes compris ; les champs
   du coffre sont nommés, jamais remplis. Une détection par la forme n'est pas exhaustive (un jeton court ou en forme
-  d'UUID passe) : un secret passé malgré tout se purge (§ Purge).
+  d'UUID passe, de même qu'environ un jeton aléatoire base62 de 32 caractères sur 110, écarté par sa part de mots ou une
+  classe de caractères manquante : 18 sur 2 000 dans le test des seuils, à graine fixe ; le chemin relatif d'une
+  fonction, `call.path`, et le nom d'hôte d'une adresse fixe ne sont pas jugés par leur forme) : un secret passé malgré
+  tout se purge (§ Purge).
 - Une adresse se juge à l'écriture par sa résolution, sur toutes les adresses rendues. Ce contrôle ne remplace pas la
   garde de chaque requête : une résolution qui change ensuite est refusée à l'appel, par le transport gardé.
 - Aucune écriture sous la session d'une personne, membre de l'équipe plateforme comprise : le rôle du serveur seul, et la
@@ -212,6 +222,10 @@ clé, que ces lignes ne retrouveraient jamais, et une clé absente de `platform.
 
 ## Historique
 
+- 2026-12-02 : une valeur fixe se juge aussi par sa forme, quel que soit son nom (schéma d'authentification, clé à
+  préfixe connu, JWT, jeton aléatoire de 32 caractères et plus), tableaux du corps et segments de chemin des adresses
+  fixes compris ; un UUID avec ses tirets passe, un faux positif n'a pas de dérogation, et les seuils gardent le taux
+  mesuré de jetons aléatoires qui passent — décidé par Alexis (source : relecture du 01/12/2026).
 - 2026-12-01 : suite de la relecture de sécurité : valeurs jugées par leur origine, sous deux bases, chemins des
   fonctions et appels compris ; tout `64:ff9b::/32` refusé hors du NAT64 bien connu ; purge de plusieurs versions et
   versions qui portent la même valeur à une place nommée ; une purge ne dispense pas de faire tourner le secret, qui

@@ -14,7 +14,7 @@ import { journalError, loggedArgs, wellFormed, withheldValues, withoutWithheld, 
 import { brandRoutes } from "./brand"
 import { cellRoutes } from "./cell"
 import { commentsRoutes, commentThreadsRoutes } from "./comments"
-import { connectorConsentRoutes } from "./connector-consent"
+import { connectorConsentRoutes, consentReturnResponse, isConsentReturnRoute } from "./connector-consent"
 import { feedbackRoutes } from "./feedback"
 import { fileAddressRoute, filesRoutes } from "./files"
 import { hostedLinkRoutes } from "./hosted-link"
@@ -382,6 +382,9 @@ export async function handlePlateforme(request: Request, options: PlatformReques
     const uploads = async () => ({ ...options, host: await orgHost(request, options), origin: addressOrigin(request, options.host) })
     if (isUploadRoute(publicSegments)) return await uploadResponse(request, await uploads(), publicSegments)
     if (isUploadFormRoute(publicSegments, request.method)) return await uploadFormResponse(request, await uploads(), publicSegments)
+    // Le retour commun des consentements, quand l'hôte en déclare un : le tiers y renvoie un navigateur sans session à
+    // cette origine ; la demande désigne l'adresse de l'organisation, où le retour se fait sous la session.
+    if (isConsentReturnRoute(publicSegments, request.method)) return await consentReturnResponse(request)
     const session = await verifiedSession(request, options)
     if (!session) return errorResponse(authenticationRequired(), 401)
     const { db } = session

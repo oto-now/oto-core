@@ -34,6 +34,7 @@ const CALLABLE: Record<string, string> = {
   "platform.applied_migrations()": "read",
   "platform.claim_org_admin(uuid)": "a platform team member names themselves, from the verified claims",
   "platform.consume_upload_ticket(uuid,text,boolean)": "anon: consumes the ticket whose token the caller holds, nothing affirmed",
+  "platform.connector_consent_origin(text)": "read (anon): the origin a pending consent request retains, by the hash of its state",
   "platform.create_org(text,text,text,text[])": "reserved to the platform team, whose decision the arguments are",
   "platform.discard_draft(uuid,timestamp with time zone)": "the person's own gesture on a draft",
   "platform.duplicate_subtree(uuid,uuid[],text,text,double precision)":

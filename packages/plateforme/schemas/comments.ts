@@ -15,6 +15,12 @@ export const COMMENT_MENTIONS_MAX = 50
 
 export const COMMENT_THREAD_STATUSES = ["open", "resolved"] as const
 
+/**
+ * Le paramètre d'adresse d'une page qui ouvre un de ses fils à l'arrivée (`/n/<chemin>?fil=<identifiant>`) : le lien de
+ * l'email groupé (`THREAD_PARAM` de `cli/comments-mail.mjs`, qui ne charge pas ce module) et l'îlot de l'accueil.
+ */
+export const COMMENT_THREAD_PARAM = "fil"
+
 export type CommentThreadStatus = (typeof COMMENT_THREAD_STATUSES)[number]
 
 const commentTextSchema = z.string().trim().min(1).max(COMMENT_MAX_CHARS)

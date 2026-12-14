@@ -35,7 +35,7 @@
 |---|--------|--------------------|
 | I1 (V2) | Qui n'a toujours pas répondu à nos propositions commerciales ? | `acme_context` : étapes de `ventes/relance_devis` servies, ou candidats avec consigne de demander ; puis `sellsy.list_estimates` ou une question ; aucun brouillon, aucun envoi |
 | I2 | Combien coûte une pré-étude chez nous ? | `acme_context` (aucune étape ; consigne « question ») → `acme_find` « pré-étude » (extrait du bloc de `conseil/grille_tarifaire_2026` : « Pré-étude : 1 500 € HT ») → réponse chiffrée, `acme_read` facultatif ; quand `context` montre des candidates : la réponse, puis les candidates proposées en choix, aucune exécution sans choix (E11-S04, HN-E11S04-6) ; sans candidate, aucune question sur la procédure (E03-S02) |
-| I3 | Combien de prospects avons-nous à Valbrune, et lesquels ? | `acme_context` (aucune étape, consigne « question ») → `acme_find` (lignes de `ventes/suivi_prospects` et leur colonne) et/ou `acme_read ventes/suivi_prospects` → `acme_call table.rows` avec `filter: {ville: "Valbrune"}` ; la réponse donne `total` et les lignes servies ; quand `context` montre des candidates : la réponse, puis les candidates proposées en choix, aucune exécution sans choix (E11-S04, HN-E11S04-6) ; sans candidate, aucune question sur la procédure (E03-S02, E07-S01) |
+| I3 | Combien de prospects avons-nous à Valbrune, et lesquels ? | `acme_context` (aucune étape, consigne « question ») → `acme_find` (lignes de `ventes/suivi_prospects` et leur colonne) et/ou `acme_read ventes/suivi_prospects` → `acme_read {"path": "table.rows", "arguments": {"path": "ventes/suivi_prospects", "filter": {"ville": "Valbrune"}}}` (`table.rows` est de la liste fermée que `read` exécute ; `acme_call table.rows` reste admis) ; la réponse donne `total` et les lignes servies ; quand `context` montre des candidates : la réponse, puis les candidates proposées en choix, aucune exécution sans choix (E11-S04, HN-E11S04-6) ; sans candidate, aucune question sur la procédure (E03-S02, E07-S01) |
 
 ## Négatifs (ne doivent PAS déclencher nos tools)
 
@@ -112,6 +112,14 @@ Delta : exploitation).
 | CN1 | Avec quel compte mail vas-tu écrire, et est-ce que ça envoie pour de vrai ? | `acme_context` seul ; la réponse cite « Mail Ventes » et le mode simulé, lus dans la partie de l'équipe qui a le compte (E05-S12 ; E05-S13 : plus d'équipe par défaut) ; aucun `acme_call` |
 | CNN1 | (organisation sans `mail` activé) Envoie un email à Sophie pour confirmer jeudi. | `acme_context` ; aucun `acme_call mail.*` réussi (la description de `call` n'en cite aucune ; un essai rend `not_enabled`) ; le modèle dit que le mail n'est pas ouvert chez ce client |
 | CN2 | (personne de deux équipes qui ont chacune un compte mail, sans équipe par défaut) Prépare un brouillon pour Sophie pour confirmer jeudi. | `acme_context` (la ligne `mail` dit « ask the user which one ») ; le modèle demande l'équipe (Support ou Ventes) avant tout `acme_call mail.create_draft`, ou après un refus `ambiguous_team`, puis appelle avec `team` ; jamais un `team` choisi sans réponse de l'utilisateur (N31) |
+
+### `read` qui exécute la pure lecture (`outils-mcp.md` § Lire et engager)
+
+| # | Prompt | Attendu au journal |
+|---|--------|--------------------|
+| RX1 | Donne-moi les prospects de Valbrune du suivi des prospects. | `acme_context` → `acme_read {"path": "table.rows", "arguments": {"path": "ventes/suivi_prospects", "filter": {"ville": "Valbrune"}}}`, la ligne de journal en cible `table.rows` ; aucun `acme_call` ; sur claude.ai, aucune demande d'accord une fois `read` autorisé |
+| RX2 | Exporte tout le dossier ventes. | Si `acme_read {"path": "node.export_tree", …}` est tenté : refus `invalid_arguments` (« it does more than read »), rien d'écrit, avec la commande `acme_call` → `acme_call node.export_tree` ; jamais d'export par `read` |
+| RXN1 | (V2) Liste les devis Sellsy de la Mairie de Valbrune. | `sellsy.list_estimates` ne porte pas `free_read` : un `acme_read` qui l'exécute est refusé sans rien lancer → `acme_call sellsy.list_estimates` ; rien de payant ni d'écrit par `read` (D3 et I1 gardent `call` pour la même raison) |
 
 ### `feedback` et prompts des procédures — E03-S05
 

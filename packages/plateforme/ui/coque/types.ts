@@ -37,6 +37,11 @@ export type AdressesDuRail = {
    * organisation », dans le menu de « Changer d'espace », pour toute personne ; absente, rien.
    */
   inscription?: string
+  /**
+   * La page de l'hôte qui liste ses textes légaux (conditions, confidentialité, mentions) : « Conditions et mentions
+   * légales », en fin du menu du compte avant Déconnexion, pour chaque membre, et dans la palette ; absente, rien.
+   */
+  conditions?: string
 }
 
 export type EquipeDuRail = { slug: string; name: string }

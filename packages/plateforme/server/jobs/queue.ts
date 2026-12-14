@@ -42,8 +42,12 @@ export async function enqueueJob(db: PlatformDb, identity: Identity, request: Jo
   if (identity.viaGrant) {
     throw new PlatformError("forbidden", `${request.function} runs in the background for a member of ${identity.org.name}: an access of the platform team queues nothing.`)
   }
-  // Un argument fichier absent (facultatif) ne fait pas de partie, comme à l'envoi (`uploadOf`).
-  for (const name of request.background.files) if (request.args[name] !== undefined) await callerFile(db, identity, request.args[name])
+  // Un argument fichier absent (facultatif) ne fait pas de partie, comme à l'envoi (`uploadOf`) ; une liste
+  // (les pièces jointes d'un message construit) se contrôle identifiant par identifiant, comme à l'envoi (`messageFor`).
+  for (const name of request.background.files) {
+    if (request.args[name] === undefined) continue
+    for (const id of [request.args[name]].flat()) await callerFile(db, identity, id)
+  }
   const digest = jobDigestOf({ userId: identity.user.id, function: request.function, teamId: request.journalTeamId, accountId: request.accountId, args: request.args })
   const sealed = sealArguments(digest, request.args)
   const worst = request.background.worst(request.args)

@@ -38,7 +38,9 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       data-loading={loading ? "" : undefined}
       disabled={inerte || undefined}
       aria-disabled={inerte || undefined}
-      onClick={inerte ? bloquer : rest.onClick}
+      // Inerte, seul un `onClick` reçu se bloque : sans lui, aucune fonction n'est posée, et un Server Component peut
+      // rendre le bouton grisé (React y refuse toute fonction sur un élément du DOM).
+      onClick={inerte ? rest.onClick && bloquer : rest.onClick}
       type={rest.type ?? "button"}
     >
       {iconStart}

@@ -285,6 +285,11 @@ export type ConnectorRequest = {
    * en `POST`, `PUT` ou `PATCH`, sans pagination ; le fichier se consomme après un appel réussi.
    */
   readonly files?: ConnectorArgumentMap
+  /**
+   * `"related"` : le corps de `files` part en `multipart/related` (les métadonnées de `body` et ses constantes en JSON,
+   * puis le seul fichier, d'un argument requis ; règle 30 de la fabrique), au lieu de `multipart/form-data`.
+   */
+  readonly multipart?: "related"
   readonly constants?: {
     readonly query?: { readonly [apiName: string]: string | number | boolean }
     readonly body?: { readonly [apiName: string]: ConnectorJsonValue }
@@ -292,6 +297,30 @@ export type ConnectorRequest = {
   }
   /** Argument → `json` : sérialisé en chaîne avant d'être placé. */
   readonly encode?: { readonly [argument: string]: "json" }
+  /**
+   * Un message que le moteur compose à partir d'arguments (RFC 5322, MIME, UTF-8 ; `message-compose.ts`), encodé en
+   * base64url sans remplissage et posé au corps JSON au chemin `at`, après les constantes et les arguments du corps
+   * (règle 31 de la fabrique de `connectors`, `message-declaration.ts`) : le `raw` d'un brouillon Gmail.
+   */
+  readonly message?: ConnectorBuiltMessage
+}
+
+/**
+ * Un message construit : chaque champ nomme l'argument qui le donne (`to`, `cc`, `bcc` et `attachments` des listes de
+ * textes, les autres des textes) ; `maxBytes`, toujours dit avec `attachments`, borne le total des octets joints.
+ */
+export type ConnectorBuiltMessage = {
+  readonly at: string
+  readonly to?: string
+  readonly cc?: string
+  readonly bcc?: string
+  readonly subject?: string
+  readonly inReplyTo?: string
+  readonly references?: string
+  readonly text?: string
+  readonly html?: string
+  readonly attachments?: string
+  readonly maxBytes?: number
 }
 
 /** Suivie quand l'agent passe `all_pages` : `next` (chemin pointé de la réponse) va dans l'argument `requestParam`. */
@@ -431,6 +460,11 @@ export type ConnectorFunctionDefinition = {
   readonly background?: true
   /** Ce que coûte un appel ; contrôlé à la déclaration, lu par `costOf` et `settledQuantity`, ni réservé ni réglé par le moteur. */
   readonly cost?: ConnectorFunctionCost
+  /**
+   * Lecture libre (`free_read` de la description, règle 28 de la fabrique) : gratuite chez le tiers et sans effet, ni chez
+   * lui ni chez nous. `read` l'exécute (`runsByRead`) ; absente, la fonction ne court que par `call`.
+   */
+  readonly freeRead?: true
   /**
    * La confirmation d'une fonction sensible : le gabarit du récapitulatif, avec des `{argument}` ; ou `by: "host"`, les
    * deux temps de l'API elle-même (profil hôte de la lib, règle 26 de la fabrique), réservés aux fonctions de l'API d'un

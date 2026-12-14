@@ -307,8 +307,12 @@ describe.skipIf(!sqlConfigured)(portable("read on a real database"), { timeout: 
       ])
 
       const full = (await read("marc", { path: "conseil/dossier_plein", outline: true })).text.split("\n")
-      const from = full.indexOf("files (21):")
-      expect([from > 0, full.slice(from + 1).filter((line) => line.startsWith("- [")).length, full.at(-2)]).toEqual([true, 20, "- … and 1 more"])
+      expect(full.slice(full.indexOf("files (21):"))).toEqual([
+        "files (21):",
+        ...Array.from({ length: 20 }, (_, rang) => `- ${fileLink(joint(10 + rang, `Annexe ${rang + 1}.pdf`))} in « Pièces »`),
+        "- … and 1 more",
+        'Read the text of a file with acme_read {"path": "conseil/dossier_plein", "file": "<id>"}: its id ends its address.',
+      ])
     })
   })
 

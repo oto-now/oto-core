@@ -326,6 +326,25 @@ describe("RailApplication menus (AC-a4)", () => {
     expect(hote.deconnecter).toHaveBeenCalledTimes(1)
   })
 
+  // La page des textes légaux de l'hôte : dans le dernier bloc du menu, avant Déconnexion, pour un membre comme pour qui
+  // administre, et dans la palette sous « Aller à » ; sans son adresse (le test précédent), ni l'un ni l'autre.
+  it("should offer « Conditions et mentions légales » before Déconnexion to a member, and in the palette, when the host gives its address", () => {
+    const rail = monter({ administre: false, adresses: { ...ADRESSES, conditions: "/legal" } })
+
+    expect(lignesDuCompte(rail).slice(-4)).toEqual(["Activité", "──", "Conditions et mentions légales", "Déconnexion"])
+    fireEvent.click(menu().getByRole("menuitem", { name: "Conditions et mentions légales" }))
+    expect(hote.naviguer).toHaveBeenLastCalledWith("/legal")
+
+    fireEvent.click(within(rail).getByRole("searchbox", { name: "Rechercher" }))
+    const allerA = within(within(screen.getByRole("dialog", { name: "Palette de commandes" })).getByRole("group", { name: "Aller à" }))
+    expect(allerA.getByRole("option", { name: "Conditions et mentions légales" })).toBeInTheDocument()
+    cleanup()
+
+    monter({ administre: false })
+    fireEvent.click(screen.getByRole("searchbox", { name: "Rechercher" }))
+    expect(within(screen.getByRole("dialog", { name: "Palette de commandes" })).queryByRole("option", { name: "Conditions et mentions légales" })).toBeNull()
+  })
+
   // E11-S10 (AC-e1, HN-E11S10-18) : sans l'adresse de la vue, aucune commande de la palette ; avec elle, la palette la
   // propose sous « Aller à ».
   it("should offer « Contexte » in the palette under « Aller à » only when the host gives its address", () => {

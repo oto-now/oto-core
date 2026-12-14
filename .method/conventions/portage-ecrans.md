@@ -63,6 +63,11 @@ exclut et ce qu'exige `ui-patterns.md`, qui l'emporte (§ 8). Source en lecture 
   partagée par le serveur et un îlot vit dans un module sans directive (`largeurDe` et `baliseDuTitre` dans
   `rendu-des-blocs.tsx`). **Vérifiable :** `tests/unit/frontiere-client-serveur.test.ts`, sur les modules que
   le serveur atteint depuis le barrel de `ui/` et `src/app/` sans franchir un module client.
+- **Un composant sans `"use client"` ne pose aucune fonction sur un élément du DOM** (`onClick`…), même sous
+  condition (un bouton grisé) : rendu par un Server Component, React la refuse (« Event handlers cannot be passed
+  to Client Component props ») et la page plante en production, alors que jsdom la laisse passer. **Vérifiable :**
+  l'écran monté par une page de l'hôte se rend aussi sous Flight, état par état
+  (`tests/helpers/rendu-server-component.ts`, `ecran-equipes-serveur.test.ts`).
 - **Un îlot survit à la relecture** (`useRafraichir()`, `router.refresh()` dans Next) : ses props
   changent, ses champs restent. Un champ non contrôlé (`defaultValue`) garde la valeur de son premier
   montage, et `form.reset()` y ramène : l'envoi suivant réécrirait un état que personne n'a choisi.

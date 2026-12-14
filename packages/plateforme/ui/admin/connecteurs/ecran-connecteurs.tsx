@@ -31,6 +31,7 @@ import { estAMoi, etatDuCompte, fonctionne, formulaireDuCompte, sansAcces } from
 import { adresseDeLaVue, bloquePar, fonctionsDe, libelleDuConnecteur, lignesDesConnecteurs, logoDe, type PartagesDuCompte, type VueDesConnecteurs } from "./lignes-des-connecteurs"
 import { ListeDesConnecteurs } from "./liste-des-connecteurs"
 import { PartageAuRetour } from "./partage-au-retour"
+import { CONNEXION_NON_CONFIGUREE, ECHEC_DU_TIERS } from "./refus-des-connecteurs"
 
 /** Ce que la page lit pour l'écran : les comptes que la personne voit, le catalogue, leurs partages, et à qui partager. */
 export type DonneesDesConnecteurs = {
@@ -100,8 +101,8 @@ export function issueDuConsentement(query: Readonly<Record<string, string | stri
 /** Ce que dit l'échec d'un consentement ou d'un branchement, par le code du refus ou sa raison. */
 const ECHECS_DU_CONSENTEMENT: Readonly<Record<string, string>> = {
   invalid_arguments: "La connexion n'a pas abouti : refusée, annulée, expirée ou déjà servie. Recommencez.",
-  upstream_error: "Le service tiers n'a pas pu terminer la connexion. Réessayez plus tard.",
-  not_enabled: "La connexion à ce service n'est pas configurée sur cette application.",
+  upstream_error: ECHEC_DU_TIERS,
+  not_enabled: CONNEXION_NON_CONFIGUREE,
   conflict: "Un autre connecteur de l'organisation porte déjà ce nom.",
   not_found: "Cette demande de connexion est inconnue ou déjà servie. Recommencez.",
   expired: "Cette demande de connexion a expiré. Recommencez.",

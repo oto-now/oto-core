@@ -58,7 +58,8 @@ client tiers, le consentement rangé de la personne ; sinon le refus qui porte l
   `PLATFORM_OIDC_CONSENT_CLIENT_SECRET`, `cell.ts`), distincte du client M2M qui ne fait pas `authorization_code` ; la même
   application sert les deux si « Allow token exchange » y est activé, les deux paires portant alors les mêmes valeurs.
   Adresse de retour : celle d'`oauth2_user`, `<adresse de l'organisation>/api/platform/connector-consent/callback`, à
-  déclarer chez l'émetteur pour chaque adresse. Le retour range les jetons, chiffrés par le coffre, sur le compte
+  déclarer chez l'émetteur pour chaque adresse, ou le retour commun d'un hôte qui déclare `consentReturnOrigin`
+  ([connecteurs et comptes](connecteurs-et-comptes.md) § Consentement d'une personne). Le retour range les jetons, chiffrés par le coffre, sur le compte
   personnel `host_api` de la personne (un seul par personne et organisation, au libellé du titre de l'API, la ressource
   consentie dans `settings.resource`), avec les mêmes renouvellement, rotation et passage à reconnecter qu'un compte
   `oauth2_user`. Le connecteur `host_api` n'est jamais déclaré : `registerConnectors` et l'import d'un document refusent

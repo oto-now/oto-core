@@ -14,15 +14,17 @@ import type { FunctionOutput, FunctionSummary } from "../catalog/define"
 import { servedName } from "../catalog/registry"
 import { PlatformError, type PlatformErrorCode } from "../errors"
 import { cut } from "../journal"
-import { isJsonObject } from "../json"
+import { asText, isJsonObject } from "../json"
 import { guardedFetch } from "./address-guard"
 import { renewsOnUnauthorized, sign, type AccountCredential, type AccountMarker, type PreparedAuth, type Signature, type Signer } from "./auth"
 import { bodyArgument, bodyTable } from "./body-argument"
+import { listedBody } from "./body-list"
 import { bodyEntries, tableBody } from "./body-table"
 import type { ConnectorView, ConnectorFunctionDefinition, ConnectorPagination } from "./definition"
 import { runFileOutput } from "./file-output"
 import { requestJson, type ApiRequest, type ConnectorApi, type Fetch } from "./http"
 import { declaredLevels, refuseUnserved } from "./levels"
+import { messageFor, withMessage, type SentMessage } from "./message-call"
 import { consumeSent, uploadOf, type TransitFiles, type Upload } from "./multipart"
 import { shaped } from "./output"
 import { serviceAccountLevel } from "./service-account"
@@ -158,26 +160,18 @@ function runExpectations(fn: ConnectorFunctionDefinition, answer: unknown): void
   }
 }
 
-/** Une valeur dans une query, un chemin ou un en-tête : texte tel quel, nombre et booléen écrits, le reste en JSON. */
-function asText(value: unknown): string {
-  if (typeof value === "string") return value
-  if (typeof value === "number" || typeof value === "boolean") return String(value)
-  return JSON.stringify(value)
-}
-
 /** Un argument tel qu'il part : sérialisé en JSON si `encode` le dit. */
 function placedValue(fn: ConnectorFunctionDefinition, args: Record<string, unknown>, argument: string): unknown {
   return fn.request.encode?.[argument] === "json" ? JSON.stringify(args[argument]) : args[argument]
 }
 
 /**
- * Les parties texte d'un corps multipart : constantes du corps, puis arguments donnés, en texte. La table y est plate
- * (`body_nested_multipart`) : chaque chemin n'a qu'une clé.
+ * Les valeurs du corps d'une fonction qui envoie des fichiers : constantes du corps, puis arguments donnés, `encode`
+ * appliqué, chacun à sa clé. La table y est plate (`body_nested_multipart`) : chaque chemin n'a qu'une clé.
  */
-function textParts(fn: ConnectorFunctionDefinition, args: Record<string, unknown>): [string, string][] {
-  const constants = Object.entries(fn.request.constants?.body ?? {}).map(([name, value]): [string, string] => [name, asText(value)])
+function fileBodyValues(fn: ConnectorFunctionDefinition, args: Record<string, unknown>): [string, unknown][] {
   const given = bodyEntries(bodyTable(fn.request)).filter(([, argument]) => args[argument] !== undefined)
-  return [...constants, ...given.map(([path, argument]): [string, string] => [path.join("."), asText(placedValue(fn, args, argument))])]
+  return [...Object.entries(fn.request.constants?.body ?? {}), ...given.map(([path, argument]): [string, unknown] => [path.join("."), placedValue(fn, args, argument)])]
 }
 
 /**
@@ -190,16 +184,17 @@ async function uploadFor(fn: ConnectorFunctionDefinition, call: DescribedCall, a
     console.error(`[platform] connector ${fn.connector}: ${fn.name} called without the transit files of the caller`)
     throw new PlatformError("internal", "Internal error.")
   }
-  return uploadOf(fn, args, call.files, textParts(fn, args))
+  return uploadOf(fn, args, call.files, fileBodyValues(fn, args))
 }
 
 /**
  * La requête d'une page, composée des seuls arguments donnés ; l'authentification en dernier, rien ne la remplace ;
- * `sending` : le compte (clé du rythme) et, pour une fonction qui envoie des fichiers, le corps multipart déjà encodé,
+ * `sending` : le compte (clé du rythme), pour une fonction qui compose un message, ce message, posé au corps à `at`
+ * (`message-call.ts`), et, pour une fonction qui envoie des fichiers, le corps multipart déjà encodé,
  * à la place du corps JSON.
  */
-function buildRequest(prepared: PreparedFunction, args: Record<string, unknown>, signature: Signature, sending: { accountId: string; upload: Upload | null }): ApiRequest {
-  const { accountId, upload } = sending
+function buildRequest(prepared: PreparedFunction, args: Record<string, unknown>, signature: Signature, sending: { accountId: string; upload: Upload | null; message: SentMessage | null }): ApiRequest {
+  const { accountId, upload, message } = sending
   const { connector, fn } = prepared
   const spec = fn.request
   const placed = (argument: string): unknown => placedValue(fn, args, argument)
@@ -231,7 +226,8 @@ function buildRequest(prepared: PreparedFunction, args: Record<string, unknown>,
   }
   query.push(...signature.query)
   if (upload) return { method: spec.method, path, query, headers, raw: upload.body, pacingKey: accountId }
-  return { method: spec.method, path, query, headers, body: listed(fn, builtBody(fn, args, placed)), pacingKey: accountId }
+  const body = builtBody(fn, args, placed)
+  return { method: spec.method, path, query, headers, body: message && spec.message ? withMessage(body, spec.message.at, message.raw) : listedBody(fn, body), pacingKey: accountId }
 }
 
 /**
@@ -248,19 +244,6 @@ function builtBody(fn: ConnectorFunctionDefinition, args: Record<string, unknown
   }
   const withBody = Object.keys(bodyTable(spec)).length > 0 || spec.constants?.body !== undefined
   return withBody ? tableBody(spec, args, placed) : undefined
-}
-
-/**
- * Le corps construit, seul élément d'une liste quand `bodyList` le dit (`body-list.ts`). La déclaration refuse le
- * drapeau sans corps : le contraire est un câblage fautif, jamais une liste vide envoyée en silence.
- */
-function listed(fn: ConnectorFunctionDefinition, body: unknown): unknown {
-  if (fn.request.bodyList !== true) return body
-  if (body === undefined) {
-    console.error(`[platform] request body: ${fn.name} sends its body as a list, and has none`)
-    throw new PlatformError("internal", "Internal error.")
-  }
-  return [body]
 }
 
 /** Le curseur de la page suivante, `null` à la dernière page (`more` faux, ou `next` absent ou vide). */
@@ -290,7 +273,8 @@ export function pageCount(fn: ConnectorFunctionDefinition, args: Record<string, 
  * `internal` (le compte réel en a un, `runCall` l'a vérifié). Une adresse issue d'une saisie part par le transport gardé
  * (`address-guard.ts`) ; un échange (`oauth2_client_credentials`, `oauth2_jwt_bearer`) rejoue une fois un 401 sur un jeton neuf. État du
  * compte : un refus de la table qui marque le compte pose sa marque, un appel réussi la lève (`credential.mark`), sauf
- * quand l'appelant la décide (`settlesMark`). Fichiers (`request.files`) : lus avant tout envoi, consommés après un
+ * quand l'appelant la décide (`settlesMark`). Fichiers (`request.files`, et les pièces jointes d'un message construit,
+ * `request.message.attachments`) : lus avant tout envoi, consommés après un
  * appel réussi seulement, jamais après un refus ni un envoi ambigu (délai, panne, 5xx). `read` : la lecture de chaque
  * réponse, JSON à défaut (le fichier d'une sortie `output.file`, `file-output.ts`, lu dans le même appel).
  */
@@ -311,6 +295,7 @@ export async function executeDescribed(
   }
   runChecks(fn, args)
   const upload = await uploadFor(fn, call, args)
+  const message = await messageFor(fn, call.files, args)
   // `fetch` lu à l'appel, jamais au chargement : l'hôte (et un test) peut le remplacer, sauf pour une fonction gardée.
   const fetcherFor = (guarded: boolean): Fetch => (prepared.guarded ? guardedFetch() : (call.fetcher ?? (guarded ? guardedFetch() : (input, init) => fetch(input, init))))
   const identity = connector.accountIdentity && credential.linkedId !== undefined ? { name: connector.accountIdentity.name, value: credential.linkedId } : undefined
@@ -328,7 +313,7 @@ export async function executeDescribed(
       let signature: Signature = { headers: {}, query: [] }
       const signed = async (fresh: boolean) => {
         signature = await sign(signer, fresh)
-        return buildRequest(prepared, pageArgs, signature, { accountId: call.accountId, upload })
+        return buildRequest(prepared, pageArgs, signature, { accountId: call.accountId, upload, message })
       }
       const resign = renewsOnUnauthorized(prepared.auth) ? () => signed(true) : undefined
       const request = await signed(false)
@@ -342,7 +327,7 @@ export async function executeDescribed(
   } catch (error) {
     throw await markedRefusal(credential.mark, error, `connector ${connector.name}: account ${call.accountId}`)
   }
-  if (upload && call.files) await consumeSent(call.files, upload.sent, `connector ${connector.name}: ${fn.name}`)
+  if (call.files) await consumeSent(call.files, [...(upload?.sent ?? []), ...(message?.sent ?? [])], `connector ${connector.name}: ${fn.name}`)
   // Le premier appel réussi lève la marque du compte ; une levée qui échoue ne rend jamais l'appel en échec.
   const mark = credential.mark
   if (mark && !call.settlesMark) await settleMark(mark, null, `connector ${connector.name}: account ${call.accountId}`)

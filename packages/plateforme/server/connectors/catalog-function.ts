@@ -74,7 +74,8 @@ function describedCall(prepared: PreparedFunction, context: FunctionContext): De
 
 /** Les fichiers en transit de l'appelant, quand la fonction en envoie ou en rend, et le relevé d'un travail en tâche de fond. */
 function transit(prepared: PreparedFunction, context: FunctionContext): Pick<DescribedCall, "files" | "answered"> {
-  const files = prepared.fn.request.files !== undefined || prepared.fn.output?.file !== undefined
+  const { request, output } = prepared.fn
+  const files = request.files !== undefined || request.message?.attachments !== undefined || output?.file !== undefined
   return { ...(files ? { files: callerTransitFiles(context, prepared.fn.name) } : {}), ...(context.answered ? { answered: context.answered } : {}) }
 }
 
@@ -116,6 +117,8 @@ export function catalogFunction({ connector, fn, byAccess, schema, refusals }: S
     // Une fonction longue : la phrase fixe du moteur, et ce qu'en lit `call` pour la mettre en file.
     description: servedDescription(fn),
     ...backgroundTraits(fn),
+    // Une lecture libre (`free_read`) : `read` l'exécute (`runsByRead`) ; toute autre ne court que par `call`.
+    ...(fn.freeRead === true ? { freeRead: true as const } : {}),
     schema,
     examples: fn.examples.map((example) => ({ ...example.input })),
     refusals,

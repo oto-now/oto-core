@@ -15,6 +15,7 @@ import type { ConnectorView } from "../../packages/plateforme/server/connectors/
 import { executeDescribed } from "../../packages/plateforme/server/connectors/engine"
 import type { Fetch } from "../../packages/plateforme/server/connectors/http"
 import { authorizationAddress, exchangeCode } from "../../packages/plateforme/server/connectors/oauth-user"
+import { connectorConsentRedirectUri } from "../../packages/plateforme/server/connectors/consent"
 import { CatalogRegistrationError } from "../../packages/plateforme/server/catalog/erp"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import { consentConnector, leveledConsentConnector, memoryConsent, memoryTokens, TEST_APPLICATION } from "../factories/described-connector"
@@ -133,6 +134,69 @@ describe("oauth2_user declaration", () => {
   it("should refuse an OAuth application for an unknown connector, or an empty one", () => {
     expect(registrationProblem(consentConnector(), { other: TEST_APPLICATION })).toBe("OAuth application for other: no oauth2_user connector of this name is declared.")
     expect(registrationProblem(consentConnector(), { crm: { clientId: "id", clientSecret: "" } })).toBe("OAuth application for crm needs a non-empty clientId and clientSecret.")
+  })
+
+  it("should keep the return address of each organisation without a common return origin, and give every organisation the common one with it", () => {
+    register()
+    expect(connectorConsentRedirectUri("https://a.example.com")).toBe("https://a.example.com/api/platform/connector-consent/callback")
+    registerConnectors([consentConnector()], { oauthApplications: { crm: TEST_APPLICATION }, consentReturnOrigin: "https://app.example.com" })
+    expect(["https://a.example.com", "https://b.example.com"].map(connectorConsentRedirectUri)).toEqual([
+      "https://app.example.com/api/platform/connector-consent/return",
+      "https://app.example.com/api/platform/connector-consent/return",
+    ])
+    // Une nouvelle déclaration sans elle revient au retour de chaque organisation.
+    register()
+    expect(connectorConsentRedirectUri("https://b.example.com")).toBe("https://b.example.com/api/platform/connector-consent/callback")
+  })
+
+  it("should accept an https origin, and http on the local machine only, as a common return origin, refusing anything else and keeping the previous declaration", () => {
+    const refused = "consentReturnOrigin must be an origin, such as https://app.example.com: a scheme https (http on the local machine only), a host, an optional port, nothing else."
+    // `42` : une valeur d'un autre type, qu'un hôte en JavaScript ou une configuration lue passerait ; le paramètre est
+    // typé `string`, la déclaration la refuse quand même.
+    const origins: unknown[] = [
+      "https://app.example.com",
+      "https://app.example.com:8443",
+      "http://localhost:3000",
+      "http://app.localhost:3000",
+      "http://127.0.0.1:3000",
+      "http://app.example.com",
+      "https://app.example.com/",
+      "https://app.example.com/api",
+      "https://app.example.com?x=1",
+      "https://user@app.example.com",
+      "ftp://app.example.com",
+      "app.example.com",
+      "",
+      42,
+    ]
+    const verdicts = origins.map((origin) => {
+      register()
+      try {
+        registerConnectors([consentConnector()], { oauthApplications: { crm: TEST_APPLICATION }, consentReturnOrigin: origin as string })
+      } catch (error) {
+        if (!(error instanceof CatalogRegistrationError)) throw error
+        // Refusée : la déclaration précédente, sans origine commune, reste en place.
+        return [origin, error.message === refused ? "refused" : error.message, connectorConsentRedirectUri("https://a.example.com")]
+      }
+      return [origin, "accepted", connectorConsentRedirectUri("https://a.example.com")]
+    })
+    const own = "https://a.example.com/api/platform/connector-consent/callback"
+    expect(verdicts).toEqual([
+      ["https://app.example.com", "accepted", "https://app.example.com/api/platform/connector-consent/return"],
+      ["https://app.example.com:8443", "accepted", "https://app.example.com:8443/api/platform/connector-consent/return"],
+      ["http://localhost:3000", "accepted", "http://localhost:3000/api/platform/connector-consent/return"],
+      ["http://app.localhost:3000", "accepted", "http://app.localhost:3000/api/platform/connector-consent/return"],
+      ["http://127.0.0.1:3000", "accepted", "http://127.0.0.1:3000/api/platform/connector-consent/return"],
+      ["http://app.example.com", "refused", own],
+      ["https://app.example.com/", "refused", own],
+      ["https://app.example.com/api", "refused", own],
+      ["https://app.example.com?x=1", "refused", own],
+      ["https://user@app.example.com", "refused", own],
+      ["ftp://app.example.com", "refused", own],
+      ["app.example.com", "refused", own],
+      ["", "refused", own],
+      [42, "refused", own],
+    ])
   })
 
   it("should build the authorization address: code, client, return address, scopes joined by spaces, state, PKCE, constants", () => {
@@ -336,6 +400,54 @@ describe("oauth2_user at the call", () => {
       "Crm refused the OAuth application of this application: ask whoever runs this application to check its client id and secret.",
       [],
     ])
+  })
+
+  it("should read a refusal sent with status 200 and no access token (Slack's ok false) as a refusal, never as a retry", async () => {
+    register()
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const expired = { fields: {}, settings: {}, tokens: memoryTokens({ token: "old", expiresAt: new Date(Date.now() - 1000) }) }
+    const revoked = memoryConsent(token())
+    stub(json({ ok: false, error: "invalid_refresh_token" }))
+    const grant = await refusal(getCompany({ ...expired, consent: revoked }))
+    expect([grant.code, revoked.revocations]).toEqual(["not_enabled", ["Crm no longer accepts its authorization (expired or revoked)"]])
+    const kept = memoryConsent(token())
+    stub(json({ ok: false, error: "bad_client_secret" }))
+    const client = await refusal(getCompany({ ...expired, consent: kept }))
+    expect([client.code, client.message, kept.revocations]).toEqual([
+      "upstream_error",
+      "Crm refused the OAuth application of this application: ask whoever runs this application to check its client id and secret.",
+      [],
+    ])
+    stub(json({ ok: false, error: "pkce_not_allowed" }))
+    const other = await refusal(getCompany({ ...expired, consent: memoryConsent(token()) }))
+    expect([other.code, other.message]).toEqual(["upstream_error", "Crm refused the token request (pkce_not_allowed)."])
+  })
+
+  it.each(["internal_error", "service_unavailable", "request_timeout"])(
+    "should keep a passing failure sent with status 200 (%s) as a retry, the account kept",
+    async (code) => {
+      register()
+      vi.spyOn(console, "error").mockImplementation(() => {})
+      const kept = memoryConsent(token())
+      stub(json({ ok: false, error: code }))
+      const error = await refusal(getCompany({ fields: {}, settings: {}, tokens: memoryTokens({ token: "old", expiresAt: new Date(Date.now() - 1000) }), consent: kept }))
+      expect([error.code, error.message, kept.revocations]).toEqual(["upstream_error", `Crm refused the token request (status 200, ${code}). Retry later.`, []])
+    },
+  )
+
+  it("should refuse an authorization code that the third party refuses with status 200 (invalid_code), asking to connect again", async () => {
+    register()
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const declared = declaredConnector("crm")?.accesses[0]
+    if (declared?.auth.kind !== "user_consent") throw new Error("not a consent")
+    const { send } = stub(json({ ok: false, error: "invalid_code" }))
+    const error = await refusal(
+      exchangeCode(
+        { definition: declared.definition, auth: declared.auth, application: TEST_APPLICATION, pacingKey: "token:test", fetcher: send },
+        { code: "code-1", redirectUri: "https://acme.test/cb", verifier: "v" },
+      ),
+    )
+    expect([error.code, error.message]).toEqual(["invalid_arguments", "Crm refused the authorization code (expired or already used). Connect the account again."])
   })
 
   it("should ask to connect again an expired token that does not renew (refresh none), sending nothing", async () => {

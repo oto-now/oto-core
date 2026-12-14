@@ -2,12 +2,23 @@
 // (`orgs.brand`, `orgs.flags`, `members.profile`, `sim_outbox.payload`) peut porter `null`, un
 // tableau, une chaîne ou un nombre ; ses champs ne se lisent qu'après cette garde. Sans ce module,
 // chaque lecteur d'une telle colonne recopiait la même garde. Aussi les feuilles d'une valeur, que le journal compare
-// pour retirer une donnée personnelle (`jsonLeaves`), et les bornes de forme d'une entrée (`jsonShapeRefusal`).
+// pour retirer une donnée personnelle (`jsonLeaves`), les bornes de forme d'une entrée (`jsonShapeRefusal`), et une valeur
+// écrite en texte (`asText`).
 import { PlatformError } from "./errors"
 
 /** Vrai pour un objet JSON, jamais pour `null` ni pour un tableau : ses champs se lisent alors par clé. */
 export function isJsonObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
+/**
+ * Une valeur écrite en texte (query, chemin, en-tête, partie d'un formulaire) : texte tel quel, nombre et booléen
+ * écrits, le reste en JSON.
+ */
+export function asText(value: unknown): string {
+  if (typeof value === "string") return value
+  if (typeof value === "number" || typeof value === "boolean") return String(value)
+  return JSON.stringify(value)
 }
 
 /** Chaque chaîne non vide et chaque nombre fini (en texte) d'une valeur, à toute profondeur, clés exclues. */

@@ -11,6 +11,8 @@
 // « Couleur » (E05-S11, AC-6 : la couleur de la personne se choisit dans Profil, celle de l'organisation dans
 // Organisation), la vue « Contexte » (la palette la garde). 2026-12-03 (décidé par JB) : « Connecteurs » revient au pied, en
 // ligne au-dessus du compte, comme avant #221 : dans le menu, l'écran des outils de l'organisation ne se trouvait plus.
+// 2026-12-11 : « Conditions et mentions légales », la page des textes légaux de l'hôte, avant la
+// déconnexion, dans son bloc : l'hôte retire ainsi le pied de page de ses écrans.
 import { Moon } from "@phosphor-icons/react/dist/csr/Moon"
 import { SignOut } from "@phosphor-icons/react/dist/csr/SignOut"
 import { Info } from "@phosphor-icons/react/dist/csr/Info"
@@ -39,8 +41,9 @@ const versEntrees = (ecrans: readonly EcranPermis[], naviguer: (adresse: string)
 
 /**
  * Les items du menu du compte : « Vous » (« Mes instructions » quand la personne a son espace, l'adresse de son Contexte
- * privé, puis ses écrans), l'organisation (ses réglages, puis son suivi), « Apparence » quand l'hôte sert le mode, puis la
- * déconnexion quand l'hôte la sert ; chaque groupe après le premier sous un filet.
+ * privé, puis ses écrans), l'organisation (ses réglages, puis son suivi), « Apparence » quand l'hôte sert le mode, puis un
+ * dernier bloc sans titre : les textes légaux quand l'hôte en donne la page, et la déconnexion quand il la sert ; chaque
+ * groupe après le premier sous un filet.
  */
 function itemsDuCompte(instructions: string | null, ecrans: readonly EcranPermis[], entreprise: Entreprise, { naviguer, deconnecter, apparence }: Pick<Hote, "naviguer" | "deconnecter" | "apparence">): MenuItem[] {
   const mesInstructions: MenuItem[] = instructions ? [{ label: titreDeContexte(SECTION_PERSO), icon: <AnimatedIcon as={Info} size="xs" />, onSelect: () => naviguer(instructions) }] : []
@@ -52,7 +55,12 @@ function itemsDuCompte(instructions: string | null, ecrans: readonly EcranPermis
     // Les réglages d'abord, le suivi (Retours) ensuite : l'ordre de `ecransPermis`.
     groupe(nom, versEntrees(deLOrganisation, naviguer), entreprise ? <LogoDOrganisation nom={entreprise.nom} logo={entreprise.logo} taille={14} /> : undefined),
     groupe(COMPTE.apparence, mode),
-    deconnecter ? [{ label: COMPTE.deconnexion, icon: <AnimatedIcon as={SignOut} size="xs" />, onSelect: deconnecter }] : [],
+    // Les textes légaux de l'hôte rejoignent Déconnexion dans le dernier bloc, sans titre ni filet de plus : une entrée
+    // qu'on ouvre rarement, en fin de menu, qui n'allonge pas le menu d'un groupe.
+    [
+      ...versEntrees(ecrans.filter((ecran) => ecran.rangement === "fin-du-compte"), naviguer),
+      ...(deconnecter ? [{ label: COMPTE.deconnexion, icon: <AnimatedIcon as={SignOut} size="xs" />, onSelect: deconnecter }] : []),
+    ],
   ].filter((entrees) => entrees.length > 0)
   // Un filet avant chaque groupe sauf le premier (décidé par JB le 03/12/2026) : sans lui, le menu se lisait d'un bloc.
   return groupes.flatMap((entrees, rang): MenuItem[] => (rang === 0 ? entrees : [{ separator: true }, ...entrees]))

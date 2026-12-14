@@ -3,10 +3,14 @@
 // d'autorisation du tiers (le bouton « Connecter mon compte » de l'écran Connecteurs, ou l'écran de l'hôte, y envoie
 // le navigateur) ; `GET connector-consent/callback` est l'adresse de retour que l'hôte déclare chez le tiers : le
 // navigateur y revient avec le code, la route le fait ranger puis renvoie à l'écran de départ, `?consent=connected`
-// ou `?consent=failed&reason=<code>`. Adaptateur mince : `startConnectorConsent` et `completeConnectorConsent` décident.
+// ou `?consent=failed&reason=<code>`. Quand l'hôte déclare une origine de retour commune (`consentReturnOrigin`),
+// `GET connector-consent/return` est la seule adresse de retour qu'il déclare chez le tiers : servie sans session, elle
+// renvoie le navigateur, avec la même query, à l'adresse de retour de l'organisation que retient la demande.
+// Adaptateur mince : `startConnectorConsent`, `consentReturnTarget` et `completeConnectorConsent` décident.
 // Le retour, un `GET`, laisse sa ligne de journal comme une mutation (il crée ou reconnecte un compte), sans arguments :
 // ni code ni `state` n'y vont.
-import { CONSENT_DEFAULT_RETURN, completeConnectorConsent, startConnectorConsent } from "../server/connectors/consent"
+import { CONSENT_DEFAULT_RETURN, completeConnectorConsent, consentReturnTarget, startConnectorConsent } from "../server/connectors/consent"
+import { consentReturnOrigin } from "../server/catalog/connector-source"
 import { returnAddress } from "../server/connectors/return-address"
 import { isPlatformError, PlatformError } from "../server/errors"
 import { clip, MAX_TARGET_CHARS } from "../server/journal"
@@ -22,8 +26,8 @@ export const connectorConsentRoutes: ResourceRoutes = {
   POST: {
     params: 0,
     target: ({ body }) => (typeof body === "object" && body !== null && "connector" in body && typeof body.connector === "string" ? clip(body.connector, MAX_TARGET_CHARS) : null),
-    async handle({ db, identity, body, origin }) {
-      const { url } = await startConnectorConsent(db, identity, body, { origin })
+    async handle({ db, identity, body, origin, linkOrigin }) {
+      const { url } = await startConnectorConsent(db, identity, body, { origin, linkOrigin })
       const connector = (body as { connector: string }).connector
       return { status: 200, data: { url }, journal: { target: connector } }
     },
@@ -43,4 +47,26 @@ export const connectorConsentRoutes: ResourceRoutes = {
       }
     },
   },
+}
+
+/** `GET connector-consent/return`, servi par la porte sans session, avant le jeton ; sans origine de retour commune déclarée, il n'existe pas. */
+export function isConsentReturnRoute(segments: readonly string[], method: string): boolean {
+  return consentReturnOrigin() !== null && method.toUpperCase() === "GET" && segments.length === 2 && segments[0] === "connector-consent" && segments[1] === "return"
+}
+
+/** Le refus d'un retour commun sans demande en cours : aucune adresse d'organisation où renvoyer. */
+const UNKNOWN_RETURN = "This connection request is unknown, already used or expired. Go back to your organization and connect the account again."
+
+/**
+ * Le retour commun : 302 vers l'adresse de retour de l'organisation que retient la demande du `state`, la query du
+ * tiers gardée telle quelle (code ou refus, `state`) ; jamais une adresse tirée de la requête. Sans demande en cours :
+ * 400 en texte, sans redirection, l'origine commune ne servant pas forcément l'écran Connecteurs d'une organisation.
+ * Sans journal : aucune identité, et la demande n'est pas consommée ici.
+ */
+export async function consentReturnResponse(request: Request): Promise<Response> {
+  const url = new URL(request.url)
+  const target = await consentReturnTarget(Object.fromEntries(url.searchParams))
+  const headers = { "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow" }
+  if (!target) return new Response(UNKNOWN_RETURN, { status: 400, headers: { ...headers, "Content-Type": "text/plain; charset=utf-8" } })
+  return new Response(null, { status: 302, headers: { ...headers, Location: `${target}${url.search}` } })
 }

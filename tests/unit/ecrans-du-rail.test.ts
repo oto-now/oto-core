@@ -27,3 +27,18 @@ describe("ecransPermis, Connecteurs", () => {
     }
   })
 })
+
+// La page des textes légaux de l'hôte : en fin du menu du compte pour chaque membre, quand l'hôte en donne l'adresse ;
+// absente sinon.
+describe("ecransPermis, Conditions et mentions légales", () => {
+  it("should give the host's legal page at the end of the account menu to a member as to an administrator", () => {
+    const adresses = { pages: "/n/", conditions: "/legal" }
+    for (const administre of [true, false]) {
+      expect(ecransPermis(adresses, administre).find((ecran) => ecran.adresse === "/legal")).toMatchObject({ libelle: "Conditions et mentions légales", rangement: "fin-du-compte" })
+    }
+  })
+
+  it("should list nothing when the host gives no address", () => {
+    expect(ecransPermis({ pages: "/n/", profil: "/profile" }, false).map((ecran) => ecran.rangement)).not.toContain("fin-du-compte")
+  })
+})

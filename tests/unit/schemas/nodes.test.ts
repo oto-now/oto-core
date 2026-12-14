@@ -90,12 +90,13 @@ function strip(field: Json, added: string): void {
 describe("read and write input schemas, extended by additions only (AC1)", () => {
   const served = inputSchemas("acme")
 
-  it("should serve the E03-S01 JSON Schema of read plus the optional refs, then the optional file, then the optional id, then the optional raw, last", () => {
+  it("should serve the E03-S01 JSON Schema of read plus the optional refs, then the optional file, then the optional id, then the optional raw, then arguments, team and account, last", () => {
     const read = structuredClone(toInputSchema(served.read))
     const properties = at(read, "properties")
     // Les ajouts, dans leur ordre : `refs` (E03-S03), puis `file` (E10-S02 AC-d2, fiche D119), puis `id` (l'identifiant
-    // stable), puis `raw` (l'original d'un fichier, `lecture-des-fichiers.md`).
-    expect(Object.keys(properties).slice(-4)).toEqual(["refs", "file", "id", "raw"])
+    // stable), puis `raw` (l'original d'un fichier, `lecture-des-fichiers.md`), puis `arguments`, `team` et `account` (`read`
+    // exécute une fonction de pure lecture), figés par `mcp-tools.test.ts`.
+    expect(Object.keys(properties).slice(-7)).toEqual(["refs", "file", "id", "raw", "arguments", "team", "account"])
     expect(properties.raw).toEqual({
       description:
         "With file only, without section or cursor: true returns the original, the source of html, md, txt, csv, json or svg, or else a download link valid 5 minutes, e.g. an xlsx to open with code (default false).",
@@ -133,6 +134,7 @@ describe("read and write input schemas, extended by additions only (AC1)", () =>
     delete properties.file
     delete properties.raw
     delete properties.id
+    for (const added of ["arguments", "team", "account"]) delete properties[added]
     expect(read).toEqual(E03_S01.read)
   })
 

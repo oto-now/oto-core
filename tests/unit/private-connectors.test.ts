@@ -240,6 +240,24 @@ describe("privateConnectorProblems", () => {
         expect(readingRatio((value) => secretInPath(`https://erp.exemple.test/${value}`), text(whole / 4), text(whole)).linear).toBe(true)
       }
     })
+
+    it("should refuse random tokens of 32 characters, hexadecimal and base62, in the share the thresholds of literals.ts state", () => {
+      // Mulberry32 à graine fixe : les mêmes 2 000 tirages par alphabet à chaque passage.
+      let seed = 1
+      const next = () => {
+        seed = (seed + 0x6d2b79f5) | 0
+        let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+      }
+      const draw = (alphabet: string) => Array.from({ length: 2000 }, () => Array.from({ length: 32 }, () => alphabet[Math.floor(next() * alphabet.length)]).join(""))
+      const hex = draw("0123456789abcdef")
+      const base62 = draw("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789")
+      // Les jetons base62 que ni une classe manquante ni une suite de quatre minuscules n'écartent : jugés sur leur seule entropie.
+      const mixed = base62.filter((token) => /[a-z]/.test(token) && /[A-Z]/.test(token) && /[0-9]/.test(token) && !/[a-z]{4}/.test(token))
+      const refused = (tokens: string[]) => `${tokens.filter((token) => looksSecret("ref", token)).length}/${tokens.length}`
+      expect({ hex: refused(hex), base62: refused(base62), mixed: refused(mixed) }).toEqual({ hex: "2000/2000", base62: "1982/2000", mixed: "1109/1109" })
+    })
   })
 
   it("should bound a definition to 100 functions", async () => {
