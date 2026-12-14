@@ -28,11 +28,14 @@ export const ACCOUNT_LEVELS = { none: 0, read: 1, write: 2, sensitive: 3, manage
 export type AccountLevel = (typeof ACCOUNT_LEVELS)[keyof typeof ACCOUNT_LEVELS]
 
 /**
- * Niveau exigé sur un compte par la classe d'une fonction (H67) : lecture, écriture, et le niveau sensible, distinct de
- * l'écriture, pour une fonction `sensitive` (`droits-d-acces.md` § Partage d'un compte de connecteur).
+ * Niveau exigé sur un compte par une fonction (H67) : celui de sa classe, lecture, écriture, et le niveau sensible,
+ * distinct de l'écriture, pour une fonction `sensitive` (`droits-d-acces.md` § Partage d'un compte de connecteur) ;
+ * l'écriture au moins pour une fonction qui dépense (`spends`, un coût en unité facturée), sur tout compte : le plus haut des
+ * deux. Le niveau d'une personne sur un compte (`accountLevelOf`) n'en dépend pas.
  */
-export function requiredAccountLevel(fnClass: FunctionClass): AccountLevel {
-  return ACCOUNT_LEVELS[fnClass]
+export function requiredAccountLevel(fn: { class: FunctionClass; spends?: true }): AccountLevel {
+  const byClass = ACCOUNT_LEVELS[fn.class]
+  return fn.spends === true && byClass < ACCOUNT_LEVELS.write ? ACCOUNT_LEVELS.write : byClass
 }
 
 /** Propriétaire effectif d'un nœud (H52) ou propriétaire d'un compte (H67). */

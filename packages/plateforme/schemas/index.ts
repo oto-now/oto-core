@@ -332,3 +332,4 @@ export type {
   NodeCommentsView,
   ThreadStatusInput,
 } from "./comments"
+export type { SpendRefusal } from "./connectors"
