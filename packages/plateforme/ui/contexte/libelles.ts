@@ -126,7 +126,7 @@ export const JAUGE_DU_BUDGET = {
           : "Cette page n'en fait pas encore partie."
     }`,
   /** La seconde ligne : ce que reçoit l'assistant sans demande (`whole`). */
-  sansDemande: (total: string) => `Sans demande (pire cas) : ${total} de la place disponible.`,
+  sansDemande: (total: string) => `Sans demande : ${total} de la place disponible.`,
   /** Une part non nulle qui s'arrondit à 0 % : « moins de 1 % ». */
   moinsDe: (unPourcent: string) => `moins de ${unPourcent}`,
   tient: "Tout tient.",

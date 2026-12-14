@@ -47,7 +47,7 @@ describe("JaugeDuBudget", () => {
     const TIENT = "Pour une demande, votre assistant IA (Claude, ChatGPT, Mistral…) reçoit au plus 21 % de la place disponible."
     const DEPASSE =
       "Pour une demande, votre assistant IA (Claude, ChatGPT, Mistral…) reçoit le contexte de l'organisation, le vôtre et les trois contextes d'équipe les plus proches en entier, les autres en résumé : au pire, cela dépasse la place disponible de 52 %. La fin ne lui arrive pas, il la lit à la demande."
-    const SANS = "Sans demande (pire cas) : 20 % de la place disponible."
+    const SANS = "Sans demande : 20 % de la place disponible."
     expect(verdicts).toEqual([
       { texte: `${TIENT} Cette page en occupe 2 %.`, seconde: SANS, etat: "Tout tient." },
       { texte: `${TIENT} Cette page n'en fait pas encore partie.`, seconde: SANS, etat: "Tout tient." },
