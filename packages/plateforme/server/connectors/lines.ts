@@ -18,6 +18,7 @@ import { activableConnectors, loadActiveConnectors } from "./activations"
 import { isKeylessConnector } from "./keyless"
 import { modeLabel } from "./modes"
 import { isPersonalConnector } from "./consent-accounts"
+import { hostKeyedAccounts } from "./host-fields"
 import { chooseAccount, type TeamRef } from "./resolution"
 
 /** Une ligne par connecteur, jamais plus (le moteur de blocs coupe le bloc, H30). */
@@ -41,7 +42,7 @@ const NEEDS: Need[] = ["read", "write"]
 
 /** Ce qu'obtient un appel de `caller` que porte `team` (`null` : aucune équipe), pour la fonction donnée. */
 function needOutcome(fn: CatalogFunction, accounts: readonly ConnectorAccount[], team: TeamRef | null, caller: { id: string; personal: boolean }): NeedOutcome {
-  const choice = chooseAccount({ fn, accounts, team, caller: caller.id, personal: caller.personal })
+  const choice = chooseAccount({ fn, accounts, team, caller: caller.id, personal: caller.personal, hostKeyed: hostKeyedAccounts(fn.connector, accounts) })
   if (choice.kind === "account") {
     const { id, label, mode, level } = choice.account
     // La marque du compte (clé refusée, crédits épuisés) : il est pris quand même, le modèle l'apprend avant l'appel.
