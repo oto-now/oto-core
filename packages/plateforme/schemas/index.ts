@@ -215,7 +215,7 @@ export { PROFILE_TEXT_MAX } from "./profile"
 export type { ProfileSheet } from "./profile"
 export type { Language } from "./brand"
 // MCP admin (E08-S06) : propriétaires et sujets en références plates (N1) ; règles d'un compte.
-export { accountOwnerRefSchema, ownerRefSchema, subjectRefSchema } from "./admin"
+export { accountOwnerRefSchema, accountSubjectRefSchema, ownerRefSchema, subjectRefSchema } from "./admin"
 export type { OwnerRef } from "./admin"
 export { ACCOUNT_LEVEL_NAMES, setAccountRuleSchema } from "./rules"
 export type { AccountLevelName, AccountRuleSubject, AccountShareEventView } from "./rules"

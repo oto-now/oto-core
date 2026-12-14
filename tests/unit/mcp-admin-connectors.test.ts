@@ -475,6 +475,24 @@ describe.skipIf(!sqlConfigured)(portable("admin_connector of the admin MCP (E08-
       ])
     })
 
+    it("should set, replace and remove the rule of the whole organisation on an account (org), as the Connectors screen does", async () => {
+      restoreVentesRules()
+      const { connector, journal } = await session()
+      const rules = (args: Record<string, unknown>) => connector({ account: "Mail Ventes", ...args })
+      const orgRules = async () =>
+        (await seed.admin<{ level: string }[]>`select level from platform.access_rules where account_id = ${admin.id(accountId(1))} and subject_org`).map((rule) => rule.level)
+      const organisation = `organisation ${admin.orgs.acme.name}`
+      expect((await rules({ op: "add_account_rule", subject: "org", level: "read" })).text).toBe(`${organisation} now has read on account Mail Ventes.`)
+      expect((await rules({ op: "add_account_rule", subject: "org", level: "write" })).text).toBe(`${organisation} now has write on account Mail Ventes. It was read.`)
+      expect(await orgRules()).toEqual(["write"])
+      expect((await rules({ op: "account_rules" })).text.split("\n")).toContain(`- ${organisation}: write`)
+      expect((await rules({ op: "remove_account_rule", subject: "org" })).text).toBe(`${organisation} no longer has a rule on account Mail Ventes (it was write). ${DEFAULTS}`)
+      expect((await rules({ op: "remove_account_rule", subject: "org" })).text).toBe(`No rule for ${organisation} on account Mail Ventes.`)
+      expect((await rules({ op: "add_account_rule", subject: "inherit", level: "read" })).text).toBe("subject must be org, team:<slug> or user:<email>.")
+      expect(await orgRules()).toEqual([])
+      expect(codes(journal)).toEqual([null, null, null, null, "not_found", "invalid_arguments"])
+    })
+
     it("should read the rules of an account beyond one page of the database (supabase-patterns.md § Error Handling)", async () => {
       restoreVentesRules()
       // 1 001 règles de plus sur « Mail Ventes » : avec les deux du jeu, 1 003, au-delà d'une lecture (`max_rows`).

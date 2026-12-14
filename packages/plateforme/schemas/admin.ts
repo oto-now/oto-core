@@ -200,6 +200,7 @@ const REF_MAX = 300
 const OWNER_REF = "owner must be team:<slug>, user:<email>, org or inherit"
 const ACCOUNT_OWNER_REF = "owner must be org or team:<slug>: a personal account is created by its owner, not by the platform team"
 const SUBJECT_REF = "subject must be team:<slug> or user:<email>"
+const ACCOUNT_SUBJECT_REF = "subject must be org, team:<slug> or user:<email>"
 
 /** `team:<slug>` ou `user:<email>`, motif déjà vérifié ; l'email ramené en minuscules. */
 function namedRef(text: string): TeamRef | UserRef {
@@ -225,3 +226,8 @@ export const accountOwnerRefSchema = refText(/^(org|team:[a-z0-9_-]+)$/, ACCOUNT
 )
 
 export const subjectRefSchema = refText(/^(team:[a-z0-9_-]+|user:[^@\s]+@[^@\s]+)$/, SUBJECT_REF).transform(namedRef)
+
+/** Sujet d'une règle sur un compte : une équipe, une personne, ou l'organisation entière (`org`, partage des comptes). */
+export const accountSubjectRefSchema = refText(/^(org|team:[a-z0-9_-]+|user:[^@\s]+@[^@\s]+)$/, ACCOUNT_SUBJECT_REF).transform(
+  (text): { kind: "org" } | TeamRef | UserRef => (text === "org" ? { kind: "org" } : namedRef(text)),
+)
