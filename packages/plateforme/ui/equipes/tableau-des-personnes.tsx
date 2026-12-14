@@ -2,13 +2,15 @@
 
 // Le tableau des personnes (E05-S03, AC4 à AC9 ; porté par E05-S09 partie d1). Porté d'oto-frontend
 // (`members-table.tsx`, `members-columns.tsx`) : le `Table` du design system, nommé par sa légende, qui défile
-// sous 768 px au lieu de se replier en cartes ; la personne (visage, nom, « · vous », adresse), son statut en
-// mot et en teinte, ses équipes, ses gestes au bout de la ligne ; le tri sur la colonne Personne ; deux vides
+// sous 768 px au lieu de se replier en cartes ; la personne (visage, nom, « · vous », adresse), ses équipes, ses
+// gestes au bout de la ligne ; le tri sur la colonne Personne ; deux vides
 // qui n'appellent pas la même action ; quand une ligne part avec son déclencheur, le focus va au tableau,
 // jamais à `<body>`. Changé : les colonnes Rôle et Dernière connexion, que l'écran d'aujourd'hui montre
-// (AC-x2 ; plus d'Équipe par défaut, E05-S13 AC-26) ; une invitation en attente est une ligne « Invitée » nommée par son adresse,
+// (AC-x2 ; plus d'Équipe par défaut, E05-S13 AC-26) ; une invitation en attente est une ligne « En attente » nommée par son adresse,
 // avec qui l'a envoyée, son échéance et ses équipes, réglées par le même « + » qu'un membre ; le tri et le filtre vivent dans l'adresse de l'hôte (`useHote`).
-// Retiré : TanStack Query, les pages enchaînées, « Connexions à son nom » et « Depuis » (sans source).
+// Retiré : TanStack Query, les pages enchaînées, « Connexions à son nom » et « Depuis » (sans source) ; la colonne
+// Statut, qui disait « Membre » à côté du rôle : seule une invitation en attente porte un badge, à côté du nom ; la
+// colonne Équipes quand l'organisation n'en a aucune ; l'intitulé visible de la colonne des gestes (lu, pas montré).
 import { Users } from "@phosphor-icons/react/dist/csr/Users"
 import { WarningCircle } from "@phosphor-icons/react/dist/csr/WarningCircle"
 import { AnimatedIcon } from "../ds/react/icon"
@@ -40,7 +42,7 @@ export type TableauDesPersonnesProps = {
 
 type Contexte = { moi: Moi; nomOrganisation: string; toutes: EquipeProposee[] | null; apresUnDepart: () => void }
 
-/** La personne : son visage (décoratif, le nom est écrit à côté), son nom, « · vous », son adresse ou qui l'a invitée. */
+/** La personne : son visage (décoratif, le nom est écrit à côté), son nom, « · vous » ou le badge d'une invitation en attente (le mot et la teinte), son adresse ou qui l'a invitée. */
 function Personne({ ligne }: { ligne: LigneDePersonne }) {
   const nom = nomDeLaLigne(ligne)
   const soi = ligne.genre === "membre" && ligne.soi
@@ -48,9 +50,12 @@ function Personne({ ligne }: { ligne: LigneDePersonne }) {
     <span className="flex min-w-0 items-center gap-2">
       <Avatar name={nom} size="sm" self={soi} aria-hidden="true" />
       <span className="flex min-w-0 flex-col">
-        <span className="truncate">
-          {nom}
-          {soi && PERSONNES.vous}
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="truncate">
+            {nom}
+            {soi && PERSONNES.vous}
+          </span>
+          {ligne.genre === "invitation" && <Badge tone="review">{PERSONNES.invitee}</Badge>}
         </span>
         <span className="oto-caption truncate">{ligne.genre === "membre" ? ligne.email : PERSONNES.invitePar(ligne.invitePar)}</span>
       </span>
@@ -65,20 +70,15 @@ function echeance(expiration: string | null): string {
 
 function colonnes({ moi, nomOrganisation, toutes, apresUnDepart }: Contexte, avecActions: boolean): Column<LigneDePersonne>[] {
   const c = COLONNES_DES_PERSONNES
+  // Une organisation sans équipe n'a rien à montrer dans la colonne ; une lecture des équipes en échec (`null`) la garde.
+  const equipes: Column<LigneDePersonne>[] =
+    toutes !== null && toutes.length === 0
+      ? []
+      : [{ key: "equipes", header: c.equipes, render: (ligne) => <EquipesDUnePersonne ligne={ligne} toutes={toutes} moi={moi} apresUnDepart={apresUnDepart} /> }]
   const communes: Column<LigneDePersonne>[] = [
     { key: "personne", header: c.personne, primary: true, sortable: true, render: (ligne) => <Personne ligne={ligne} /> },
-    {
-      key: "statut",
-      header: c.statut,
-      // Le mot et la teinte, jamais la teinte seule.
-      render: (ligne) => (ligne.genre === "membre" ? <Badge tone="ok">{PERSONNES.membre}</Badge> : <Badge tone="review">{PERSONNES.invitee}</Badge>),
-    },
     { key: "role", header: c.role, render: (ligne) => ROLES[ligne.role] },
-    {
-      key: "equipes",
-      header: c.equipes,
-      render: (ligne) => <EquipesDUnePersonne ligne={ligne} toutes={toutes} moi={moi} apresUnDepart={apresUnDepart} />,
-    },
+    ...equipes,
     {
       key: "connexion",
       header: c.connexion,
@@ -90,7 +90,8 @@ function colonnes({ moi, nomOrganisation, toutes, apresUnDepart }: Contexte, ave
     ...communes,
     {
       key: "actions",
-      header: c.actions,
+      // Nommée pour les lecteurs d'écran, muette à l'œil : le « ⋯ » de chaque ligne dit ce qu'elle contient.
+      header: <span className="oto-sr-only">{c.actions}</span>,
       align: "end",
       render: (ligne) =>
         ligne.genre === "membre" ? (

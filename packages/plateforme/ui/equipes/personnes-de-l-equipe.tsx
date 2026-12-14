@@ -193,7 +193,7 @@ type ConfirmationDuRetraitProps = { nom: string; nomEquipe: string; onRenoncer: 
 function ConfirmationDuRetrait({ nom, nomEquipe, onRenoncer, onConfirmer }: ConfirmationDuRetraitProps) {
   return (
     <ConfirmDialog open onCancel={onRenoncer} title={`Retirer ${nom} de l'équipe ${nomEquipe} ?`} confirmLabel="Retirer de l'équipe" onConfirm={onConfirmer}>
-      <p>{`Les accès que ${nomEquipe} lui donne tombent ; « Ajouter » l'y remet.`}</p>
+      <p>{`${nom} perd les accès que lui donnait l'équipe ${nomEquipe}. « Ajouter » l'y remet à tout moment.`}</p>
     </ConfirmDialog>
   )
 }
