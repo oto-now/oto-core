@@ -153,6 +153,8 @@ export type {
   ConnectorAccountIdentity,
   ConnectorAsyncJob,
   ConnectorCostSettle,
+  ConnectorCostUnit,
+  ConnectorCostUnitWorst,
   ConnectorCostWeights,
   ConnectorDefinition,
   ConnectorFunctionCost,
@@ -170,9 +172,10 @@ export { connectionStep } from "./connectors/connect-page"
 // Le branchement hébergé d'un compte à un connecteur à `accountIdentity` : son départ pour la personne connectée
 // (l'adresse où l'envoyer), et l'adresse de retour que le paquet donne au tiers par le port `hostedLinks`.
 export { HOSTED_LINK_CALLBACK_PATH, hostedLinkReturnUrl, startHostedLink } from "./connectors/hosted-link"
-// Ce que coûte un appel d'une fonction décrite, en fonctions pures : pire cas, quantité à régler, relève d'un travail
-// asynchrone ; le paquet ne réserve ni ne règle rien.
-export { collectionOf, ConnectorCostError, costOf, settledQuantity } from "./connectors/cost"
+// Ce que coûte un appel d'une fonction décrite, en fonctions pures : pire cas, quantité à régler (une unité, ou une
+// valeur par unité), relève d'un travail asynchrone ; les unités facturées des fonctions d'un connecteur déclaré, pour
+// le barème de l'hôte ; le paquet ne réserve ni ne règle rien.
+export { collectionOf, connectorCostUnits, ConnectorCostError, costOf, costsOf, settledQuantities, settledQuantity } from "./connectors/cost"
 export type { ConnectorCollection, ConnectorCostQuantity, ConnectorSettlement } from "./connectors/cost"
 export { probeAccount, probeConnector } from "./connectors/probe"
 export type { AccountHealth, ProbedBalance } from "./connectors/probe"
