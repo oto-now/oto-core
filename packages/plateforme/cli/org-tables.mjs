@@ -55,6 +55,7 @@ export const ORG_TABLES = [
   deleted('hosted_link_requests'),
   deleted('sim_outbox'),
   deleted('jobs'),
+  deleted('usage_ledger'),
   deleted('ctx'),
   deleted('journal'),
   deleted('feedback'),

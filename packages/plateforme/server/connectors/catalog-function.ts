@@ -1,7 +1,7 @@
 // Une fonction d'un connecteur décrit telle que le moteur la court et que le catalogue de `call` la sert
 // (`connecteurs-et-comptes.md` § Moteur des connecteurs décrits) : son tiers (délai, table d'erreurs), l'identité lue à
 // une adresse, préparée comme une lecture ; au catalogue, origine `connecteur`, ses refus, son exécution par le moteur
-// sous l'accès du compte de l'appel (§ Plusieurs accès). Tirée de `declaration.ts`, qui la prépare ; sans elle, chaque
+// sous l'accès du compte de l'appel (§ Plusieurs accès), inscrite au grand livre sur la clé de l'hôte (`ledger.ts`). Tirée de `declaration.ts`, qui la prépare ; sans elle, chaque
 // fonction redirait le compte et l'accès de l'appel.
 import type { JsonSchemaArguments } from "../catalog/arguments"
 import { declaredConnector } from "../catalog/connector-source"
@@ -15,6 +15,7 @@ import type { ConnectorDefinition, ConnectorFunctionDefinition, ConnectorView } 
 import { describedSummary, runDescribed, type DescribedCall, type PreparedFunction } from "./engine"
 import { errorTable } from "./error-table"
 import { keylessCall } from "./keyless"
+import { ledgeredRun } from "./ledger"
 import { callerTransitFiles } from "./multipart"
 import type { UserConsentAuth } from "./oauth-user"
 
@@ -130,7 +131,10 @@ export function catalogFunction({ connector, fn, byAccess, schema, refusals }: S
       const keyless = byAccess.get(null)
       if (keyless?.auth.kind === "none") return runDescribed(keyless, { ...keylessCall(context.identity), ...transit(keyless, context) }, args)
       const prepared = preparedFor(byAccess, fn, context)
-      return runDescribed(prepared, describedCall(prepared, context), args)
+      const call = describedCall(prepared, context)
+      // Sur la clé de l'hôte, une fonction qui déclare un coût est réservée, puis réglée au grand livre.
+      const ledger = { identity: context.identity, accountId: call.accountId, view: prepared.connector, fn, timeoutMs: prepared.api.timeoutMs }
+      return ledgeredRun(ledger, args, (meter) => runDescribed(prepared, { ...call, ...(meter ? { meter } : {}) }, args))
     },
     summarize: fn.class === "sensitive" && summary !== undefined ? async (_context, args: Record<string, unknown>) => describedSummary(summary, args) : undefined,
   }

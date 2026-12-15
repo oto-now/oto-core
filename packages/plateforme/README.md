@@ -575,7 +575,7 @@ registerFunctions([/* fonctions de l'ERP */])
   essai après un 429 ; délai de chaque requête, celui de la fonction si elle déclare le sien (`timeoutMs`), sinon
   celui du connecteur. Le JSON Schema d'entrée est validé et servi tel quel.
 - **Coût d'un appel** : `cost` (pire cas avant l'appel, à la requête, à l'élément ou au poids des valeurs que liste chaque
-  élément, quantité relue après) et `async` (travail soumis, relevé plus tard, avec ou sans échéance) sont contrôlés à la déclaration, sans rien réserver ni régler ; `costOf`, `settledQuantity` et `collectionOf`
+  élément, quantité relue après) et `async` (travail soumis, relevé plus tard, avec ou sans échéance) sont contrôlés à la déclaration ; `costOf`, `settledQuantity` et `collectionOf`
   (face `server`), fonctions pures, en donnent le pire cas, la quantité à régler et la relève à votre service. Un coût
   en plusieurs unités (`cost.units`, des jetons à plusieurs tarifs) se lit par `costsOf` et `settledQuantities`, une
   valeur par unité ; `connectorCostUnits(name)` donne les unités facturées de chaque fonction d'un connecteur, à mettre
@@ -585,6 +585,16 @@ registerFunctions([/* fonctions de l'ERP */])
   sur ce compte : les responsables d'un compte d'équipe, la personne à qui est un compte personnel, sinon les
   administrateurs, l'administrateur qui a adopté le connecteur en tête), sans montant. Un coût sans unité ne compte que
   les appels : il ne dépense pas.
+- **Grand livre de votre clé** : un appel d'une fonction à coût servi par votre clé (`holder: host`) est réservé au pire
+  cas avant l'appel au tiers, puis réglé sur ce que le tiers a servi : au réel pour une page lue, au pire cas pour une
+  réponse 2xx rejetée ensuite ou un envoi resté sans réponse (`unknown_outcome`) ; un appel que le tiers n'a pas servi
+  est libéré. Un appel servi par la clé du client n'est pas inscrit, la sonde d'un compte non plus ; un accès qui
+  déclare un champ `holder: host` s'inscrit tout entier comme servi par votre clé, même à côté d'un secret du compte. `readUsage(orgId, { month: "AAAA-MM" })` (face
+  `server`, sans personne connectée ; câblée à aucune route ni à aucun outil : c'est à vous d'autoriser qui l'appelle,
+  par exemple les seuls administrateurs de l'organisation concernée) rend les quantités réglées du mois d'une organisation, par connecteur, fonction,
+  personne, compte et unité, et ses réservations en cours : des quantités, à multiplier par votre barème ; son balayage
+  des réservations échues ne craint pas un règlement concurrent. Supprimer une organisation efface son grand livre :
+  facturez avant de la retirer. Le paquet ne refuse ni ne plafonne rien.
 - **Fichiers envoyés à un tiers** : `request.files` envoie en `multipart/form-data` un fichier en transit de la
   personne qui appelle, lu sous son identité et consommé après un appel réussi ; l'agent ne passe que son identifiant.
 - **Propriétaires** : `modes` (`platform`, `byo_user`, `byo_org`), requis, tel que la fabrique le sort : `byo_user`
