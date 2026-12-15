@@ -29,7 +29,7 @@ export const orgLimitsSchema = z
     host_seats_max: z
       .record(z.string().regex(CONNECTOR_NAME_PATTERN), count("Seats of this connector at most."))
       .describe(
-        "Designated seats per connector paid by the host's key with linked accounts (accountIdentity and a host field), by connector name; checked when an administrator designates a person. A connector absent has no seats.",
+        "Designated seats per connector paid by the host's key with linked accounts (accountIdentity and a host field), by connector name; checked when an administrator designates a person. Give each such connector a value (0 closes it): one absent refuses a designation (internal).",
       ),
   })
   .partial()
@@ -39,12 +39,21 @@ export type OrgLimits = z.infer<typeof orgLimitsSchema>
 /** Une limite comptée, telle qu'un écran la lit : le plafond et ce qui est déjà pris. */
 export type LimitState = { max: number; used: number }
 
+/**
+ * Les sièges d'un connecteur à clé de l'hôte, tels qu'un écran et l'hôte les lisent : le plafond (`host_seats_max` ;
+ * `null` quand la source enregistrée ne le donne pas), les personnes désignées (`used`) et les comptes de ce connecteur
+ * branchés dans l'organisation (`linked` : actifs et reliés chez le tiers, ce que l'hôte paie et facture).
+ */
+export type HostSeatState = { max: number | null; used: number; linked: number }
+
 /** Ce que les écrans lisent des capacités (`orgLimitsView`) ; `null` : pas de limite. `raiseUrl` : où un administrateur la relève. */
 export type OrgLimitsView = {
   members: LimitState | null
   teams: LimitState | null
   /** Toujours `null` : le nombre de connecteurs n'est plus limité ; gardé pour les hôtes qui le lisent. */
   connectors: LimitState | null
+  /** Par connecteur présent dans `host_seats_max`, et par connecteur à sièges que la source ne nomme pas (`max: null`) ; `{}` sans sièges. */
+  hostSeats: Record<string, HostSeatState>
   raiseUrl: string | null
 }
 

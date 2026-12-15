@@ -133,8 +133,11 @@ export function uniqueConstraint(error: { code?: string; message?: string } | nu
   return /unique constraint "([^"]+)"/.exec(error?.message ?? "")?.[1] ?? null
 }
 
+/** Un interblocage (`40P01`) : Postgres annule l'une des transactions, rien n'est écrit pour elle. */
+const DEADLOCK = "40P01"
+
 // Messages constants : jamais le texte de la base.
-const FROM_DATABASE: Record<string, [PlatformErrorCode, string]> = {
+const FROM_DATABASE: Record<string, [PlatformErrorCode, string, PlatformErrorDetails?]> = {
   // Jeton que PostgREST refuse (HTTP 401) après que la porte l'a accepté (M10) : expiré pendant la
   // requête (`PGRST301`, « JWT expired » ; PostgREST 14 tolère 30 s d'écart sur `exp`, `iat`, `nbf`)
   // ou claims refusées (`PGRST303`, un `iat` à venir quand les horloges divergent). Une session à
@@ -153,12 +156,21 @@ const FROM_DATABASE: Record<string, [PlatformErrorCode, string]> = {
   // Un conflit de révision ou de brouillon : PostgREST rend 409 avec ce code, sans rejouer (E01-S06
   // N36, E03-S03 N48) ; le service qui l'attend compose le texte de son refus sur `stale_revision`.
   PT409: ["stale_revision", "The content changed meanwhile. Read it again, then retry."],
+  // Une course avec un geste simultané, pas une panne : rien n'est écrit, le geste se rejoue. `reason: "deadlock"` le
+  // distingue d'un doublon (`23505`) pour qui lit `conflict` comme « déjà pris ».
+  [DEADLOCK]: ["conflict", "Another change ran at the same time. Nothing was saved: retry.", { reason: "deadlock" }],
+}
+
+/** Vrai pour le `conflict` d'un interblocage traduit (`fromDatabaseError`) : une course à rejouer, jamais un doublon. */
+export function isDeadlockConflict(error: unknown): boolean {
+  return isPlatformError(error) && error.code === "conflict" && error.details?.reason === "deadlock"
 }
 
 /**
  * Traduit une erreur PostgREST ou Postgres en `PlatformError`. Une `PostgresError` du pilote (face
  * SQL, E01-S10) porte le même SQLSTATE que PostgREST en rendait (`PT409` compris) : même code, même
- * statut ; `PGRST…` ne vient que de PostgREST. Le code technique et `context` partent au log
+ * statut ; `PGRST…` ne vient que de PostgREST. Un interblocage (`40P01`) est un `conflict` à rejouer
+ * (`details.reason: "deadlock"`, `isDeadlockConflict`), jamais un doublon. Le code technique et `context` partent au log
  * serveur ; `message`, `details` et `hint` de la base n'en sortent jamais : ils portent des noms de
  * tables et de colonnes (`supabase-patterns.md § Error Handling`). Ce qui ne vient pas de la base,
  * que `db.tx` rejette aussi, passe tel quel : un refus ou un conflit décidé dans la transaction est
@@ -170,8 +182,8 @@ export function fromDatabaseError(error: { code?: string } | null | undefined, c
   if (error instanceof Error && typeof error.code !== "string") throw error
   const dbCode = error?.code ?? "unknown"
   console.error(`[platform] ${context}`, dbCode)
-  const [code, message] = FROM_DATABASE[dbCode] ?? ["internal", "Internal error."]
-  return new PlatformError(code, message)
+  const [code, message, details] = FROM_DATABASE[dbCode] ?? ["internal", "Internal error."]
+  return new PlatformError(code, message, details)
 }
 
 /**

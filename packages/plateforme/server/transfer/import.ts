@@ -15,7 +15,7 @@ import type { TableHeader } from "../../schemas/tables"
 import { tableWriteArgsSchema } from "../../schemas/table-write"
 import type { TreeCollision, TreeImportArgs } from "../../schemas/tree-transfer"
 import type { FunctionContext } from "../catalog/define"
-import { isPlatformError, PlatformError } from "../errors"
+import { isDeadlockConflict, isPlatformError, PlatformError } from "../errors"
 import { findNode, parentPath, type NodeRow } from "../nodes/lookup"
 import { childPath, freePath, lastSegment } from "../nodes/segments"
 import { loadBlocks } from "../nodes/store"
@@ -158,7 +158,10 @@ async function reserve(run: Run, node: PlanNode): Promise<void> {
   try {
     await createEmpty(run, node, target)
   } catch (error) {
-    if (!isPlatformError(error) || error.code !== "conflict" || target !== destination) return void run.report.refused.push({ path: target, reason: refusalOf(error) })
+    // Un interblocage n'est pas un chemin tenu : refusé tel quel, jamais placé à côté.
+    if (!isPlatformError(error) || error.code !== "conflict" || isDeadlockConflict(error) || target !== destination) {
+      return void run.report.refused.push({ path: target, reason: refusalOf(error) })
+    }
     // Le chemin est tenu (un contenu qu'on ne voit pas, l'ancien chemin d'un contenu déplacé, un nom réservé) : à côté.
     const beside = await placeBeside(run, node, destination)
     run.report.notes.push(`${destination} is not available: ${node.path} was imported at ${beside}.`)

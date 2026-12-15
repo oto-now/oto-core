@@ -13,7 +13,7 @@
 // (`signupSchema`). Sans lui, l'hôte recréerait le formulaire et ses règles.
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import { signupSchema, type SignupInput } from "../../schemas"
-import { appelerPlateforme, type ErreurPlateforme } from "../api/client"
+import { appelerPlateforme, estUnInterblocage, type ErreurPlateforme } from "../api/client"
 import { messageDErreur } from "../api/messages"
 import { IlotDAuthentification } from "../authentification/ilot-d-authentification"
 import { LIEN } from "../components/classes"
@@ -120,7 +120,8 @@ export function FormulaireDInscription({ conditions }: FormulaireDInscriptionPro
   const cle = JSON.stringify(saisie)
 
   // L'aperçu : rien n'est écrit. Un conflit se dit ; tout autre refus se tait ici et se dira à l'envoi (le contrôle
-  // d'abus de l'hôte peut refuser tant que ses conditions ne sont pas cochées).
+  // d'abus de l'hôte peut refuser tant que ses conditions ne sont pas cochées), un interblocage compris : il ne dit
+  // rien du nom.
   useEffect(() => {
     if (!apercevable) return
     const rang = ++demande.current
@@ -128,7 +129,7 @@ export function FormulaireDInscription({ conditions }: FormulaireDInscriptionPro
       void appelerPlateforme<Apercu | Creee>({ methode: "POST", ressource: "signup", corps: { ...JSON.parse(cle), confirm: false } }).then((reponse) => {
         if (demande.current !== rang) return
         if (reponse.erreur) {
-          if (reponse.erreur.code !== "conflict") return
+          if (reponse.erreur.code !== "conflict" || estUnInterblocage(reponse.erreur)) return
           setErreur(refusDit(reponse.erreur))
           if (nomActif.current) setConflitVu(true)
           else setPris(true)
@@ -163,7 +164,7 @@ export function FormulaireDInscription({ conditions }: FormulaireDInscriptionPro
     setErreur(null)
     const reponse = await appelerPlateforme<Apercu | Creee>({ methode: "POST", ressource: "signup", corps: { ...saisie, confirm: true } })
     if (reponse.erreur) {
-      if (reponse.erreur.code === "conflict") setPris(true)
+      if (reponse.erreur.code === "conflict" && !estUnInterblocage(reponse.erreur)) setPris(true)
       setErreur(refusDit(reponse.erreur))
       return void setEnvoi(false)
     }

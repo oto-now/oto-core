@@ -1068,7 +1068,7 @@ describe("EcranConnecteurs, blocking a tool for the organisation (administrator)
     expect(envois()).toEqual([{ url: "/api/platform/admin/connectors/crm/activation", methode: "POST", corps: {} }])
     unmount()
 
-    rendre({ connectors: [MAIL, BLOQUE], ...ADMINISTRE, administration: { impacts: {}, limites: { members: null, teams: null, connectors: { max: 1, used: 1 }, raiseUrl: "https://acme.test/billing" } } })
+    rendre({ connectors: [MAIL, BLOQUE], ...ADMINISTRE, administration: { impacts: {}, limites: { members: null, teams: null, connectors: { max: 1, used: 1 }, hostSeats: {}, raiseUrl: "https://acme.test/billing" } } })
     const sansPlafond = within(ouvrirLaFenetre().getByRole("region", { name: "Bloqués pour l'organisation" }))
     expect(sansPlafond.getByRole("button", { name: "Débloquer Crm Pro" })).toBeEnabled()
     expect(sansPlafond.queryByRole("link", { name: "Relever la limite" })).toBeNull()
