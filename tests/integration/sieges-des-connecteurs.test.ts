@@ -741,6 +741,36 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(await seatsOf()).toEqual([])
   })
 
+  it("should date a designation when it is written under the limits lock, never when its transaction began", async () => {
+    const person = await newcomer()
+    limit({ host_seats_max: { [CONNECTOR]: 5 } })
+    // Une attente du verrou des limites de l'organisation (7601, deux clés : `objid` porte la seconde, non signée).
+    const waitingForLock = async () =>
+      (
+        await fx.admin<{ waiting: boolean }[]>`
+          select exists (
+            select 1 from pg_catalog.pg_locks
+             where locktype = 'advisory' and classid = 7601 and objsubid = 2 and not granted
+               and objid::bigint = (pg_catalog.hashtext(${o.org.id}::text)::bigint & 4294967295)
+          ) as waiting`
+      )[0].waiting
+    const designation = await underLimitsLock(async () => {
+      const waiting = refusal(assign(person))
+      for (let tries = 0; !(await waitingForLock()); tries += 1) {
+        if (tries > 500) throw new Error("the designation never waited for the limits lock")
+        await new Promise((resolve) => setTimeout(resolve, 10))
+      }
+      // Sa transaction ouverte attend le verrou : son `now()` est déjà pris, avant cette heure-ci.
+      const [{ at }] = await fx.admin<{ at: string }[]>`select to_json(pg_catalog.clock_timestamp()) #>> '{}' as at`
+      return { waiting, at }
+    })
+    expect(await designation.waiting).toBeNull()
+    const [{ later }] = await fx.admin<{ later: boolean }[]>`
+      select assigned_at > ${designation.at}::timestamptz as later from platform.connector_seats
+       where org_id = ${o.org.id} and connector = ${CONNECTOR} and user_id = ${person.id}`
+    expect(later).toBe(true)
+  })
+
   it("should let one of two concurrent designations pass at the limit minus one", async () => {
     const [first, second] = [await newcomer(), await newcomer()]
     limit({ host_seats_max: { [CONNECTOR]: 1 } })

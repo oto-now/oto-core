@@ -19,6 +19,7 @@ function reponse(status: number, body: unknown): Response {
 const apercuDe = (hote: string) => () => reponse(200, { data: { created: false, org: {}, addresses: { hosts: [hote], added: [hote] } } })
 const creee = (hote: string) => () => reponse(201, { data: { created: true, org: {}, hosts: [hote], setup: [] } })
 const conflit = () => reponse(409, { error: { code: "conflict", message: "Slug atelier is already taken. Pick another slug." } })
+const interblocage = () => reponse(409, { error: { code: "conflict", message: "Another change ran at the same time. Nothing was saved: retry.", details: { reason: "deadlock" } } })
 
 /** Les corps reçus par l'API, dans l'ordre : aperçus (`confirm: false`) et créations (`confirm: true`). */
 let recus: Record<string, unknown>[] = []
@@ -181,6 +182,24 @@ describe("FormulaireDInscription (AC-12)", () => {
     expect(screen.getAllByRole("textbox")).toHaveLength(1)
     fireEvent.blur(nom)
     expect(screen.getByLabelText("Adresse")).toHaveValue("atelier")
+  })
+
+  it("should say a deadlock at creation as a retry, never as a taken address, and keep the preview silent on it", async () => {
+    api({ apercu: interblocage, creations: [interblocage] })
+    render(<FormulaireDInscription />)
+    const nom = screen.getByLabelText("Nom de l'organisation")
+    fireEvent.focus(nom)
+    nomme("Atelier")
+    await waitFor(() => expect(recus).toHaveLength(1))
+    // La réponse de l'aperçu lue : un conflit y aurait posé son alerte.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    fireEvent.blur(nom)
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(screen.getAllByRole("textbox")).toHaveLength(1)
+
+    fireEvent.click(creer())
+    expect(await screen.findByRole("alert")).toHaveTextContent("Une autre modification a eu lieu au même moment. Rien n'a été enregistré : réessayez.")
+    expect(screen.getAllByRole("textbox")).toHaveLength(1)
   })
 
   it("should not judge the name while it is typed, and say a one-letter name is too short when the field is left or Enter is pressed", () => {

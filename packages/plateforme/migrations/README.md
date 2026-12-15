@@ -667,7 +667,9 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   puis le cœur : un retrait concurrent d'une mise au plafond ne libère pas un siège de trop) ; `org_slug(organisation)` et
   `trim_host_seats(organisation, connecteur, plafond)`, `security definer` accordées au rôle du serveur seul, en session
   sans personne (une transaction qui porte une personne lève 42501) : l'adresse courte d'une organisation par son identifiant, et le retrait des désignations les plus
-  récentes au-delà du plafond, sous le verrou des limites, avec une ligne au journal de l'organisation sans personne.
+  récentes au-delà du plafond, sous le verrou des limites, avec une ligne au journal de l'organisation sans personne ;
+  `connector_seats.assigned_at` par défaut à `clock_timestamp()` (l'heure de l'écriture, sous le verrou des limites,
+  et non le début de la transaction : l'ordre des désignations suit celui où elles ont été comptées).
   Additif, aucune ligne réécrite ; le paquet sans elle échoue sur `syncHostSeats` seul. Rien à relancer avant. Rollback
   dans le fichier.
 - `20261215171246_platform_garde_des_sieges.sql` (garde des sièges au branchement, connecteurs et comptes § Compte de

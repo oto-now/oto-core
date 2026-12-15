@@ -104,6 +104,8 @@ const ECHECS_DU_CONSENTEMENT: Readonly<Record<string, string>> = {
   upstream_error: ECHEC_DU_TIERS,
   not_enabled: CONNEXION_NON_CONFIGUREE,
   conflict: "Un autre connecteur de l'organisation porte déjà ce nom.",
+  // Un interblocage (`reason=deadlock`), jamais un nom pris : la connexion se rejoue.
+  deadlock: "Une autre modification a eu lieu au même moment ; rien n'a été rangé. Recommencez.",
   not_found: "Cette demande de connexion est inconnue ou déjà servie. Recommencez.",
   expired: "Cette demande de connexion a expiré. Recommencez.",
   no_candidate: "Aucun compte connecté pendant cette demande n'a été trouvé. Recommencez.",

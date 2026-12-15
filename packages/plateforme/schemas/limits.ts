@@ -29,7 +29,7 @@ export const orgLimitsSchema = z
     host_seats_max: z
       .record(z.string().regex(CONNECTOR_NAME_PATTERN), count("Seats of this connector at most."))
       .describe(
-        "Designated seats per connector paid by the host's key with linked accounts (accountIdentity and a host field), by connector name; checked when an administrator designates a person. Give each such connector a value (0 closes it): one absent refuses a designation (internal).",
+        "Designated seats per connector paid by the host's key with linked accounts (accountIdentity and a host field), by connector name. Only a person designated among the first N designations connects, relinks or re-enables a linked account of it; checked when an administrator designates a person and when an account is linked or enabled. Give each such connector a value (0 closes it): one absent refuses designation, linking and re-enabling (internal).",
       ),
   })
   .partial()

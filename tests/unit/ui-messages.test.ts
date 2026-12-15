@@ -42,6 +42,13 @@ describe("messageDErreur, phrases of a gesture", () => {
     expect(messageDErreur(refus("conflict", "name_taken"), propres)).toBe("Une équipe de l'organisation porte déjà ce nom.")
   })
 
+  it("should say a deadlock as a retry, before the phrase of the gesture for a conflict, which often says « already taken »", () => {
+    const propres = { conflict: "Cette adresse ou ce préfixe est déjà pris : choisissez-en un autre." }
+    const retry = "Une autre modification a eu lieu au même moment. Rien n'a été enregistré : réessayez."
+    expect([messageDErreur(refus("conflict", "deadlock"), propres), messageDErreur(refus("conflict", "deadlock"))]).toEqual([retry, retry])
+    expect(messageDErreur(refus("conflict"), propres)).toBe(propres.conflict)
+  })
+
   // Un geste peut dire ce qu'un échec du réseau laisse en l'état (E08-S09, AC10) : `ecran-retours.test.tsx`.
   it("should keep the session message before any phrase of the gesture, and say a network failure by default", () => {
     expect(messageDErreur({ code: "reseau", statut: 0 })).toBe("La connexion au serveur a échoué. Réessayez.")

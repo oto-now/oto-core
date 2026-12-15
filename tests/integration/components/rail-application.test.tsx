@@ -103,7 +103,7 @@ function monter(props: Partial<RailApplicationProps> = {}, chemin = "/n/conseil/
   return screen.getByRole("navigation", { hidden: true })
 }
 
-type Reponse = { data: unknown } | { error: { code: "forbidden" | "conflict" | "stale_revision" | "not_found" | "internal"; message: string } }
+type Reponse = { data: unknown } | { error: { code: "forbidden" | "conflict" | "stale_revision" | "not_found" | "internal"; message: string; details?: Record<string, unknown> } }
 
 const STATUTS = { forbidden: 403, conflict: 409, stale_revision: 409, not_found: 404, internal: 500 } as const
 
@@ -477,6 +477,18 @@ describe("RailApplication menus (AC-a4)", () => {
       { path: "private/claire/sans_titre_3", ...NEUF, summary: RESUMES.page, kind: "page" },
       { path: "private/claire/sans_titre_4", ...NEUF, summary: RESUMES.page, kind: "page" },
     ])
+  })
+
+  it("should say a deadlock at creation, without taking it for a taken address nor trying the next one", async () => {
+    const interblocage = { code: "conflict", message: "Another change ran at the same time. Nothing was saved: retry.", details: { reason: "deadlock" } } as const
+    const appels = simulerLAPI({ error: interblocage })
+    render(railA("/n/conseil/grille"))
+    fireEvent.click(screen.getByRole("button", { name: "Créer dans Ventes" }))
+    fireEvent.click(menu().getByRole("menuitem", { name: "Une page" }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Une autre modification a eu lieu au même moment. Rien n'a été enregistré : réessayez.")
+    expect(appels.map((appel) => (appel.corps as { path: string }).path)).toEqual(["ventes/sans_titre"])
+    expect(hote.naviguer).not.toHaveBeenCalled()
   })
 
   it("should show the created node in the rail at once, before the tree is re-read, then once when the re-read tree carries it (AC-c2)", async () => {

@@ -1,7 +1,7 @@
 // Les messages d'erreur des écrans, en français : l'API sert des codes et des messages anglais,
 // `ui/` traduit (H04). Une seule table, lue par tous les écrans ; jamais le texte du serveur.
 import { phraseDeLimite } from "../limites/limite-atteinte"
-import type { ErreurPlateforme } from "./client"
+import { estUnInterblocage, type ErreurPlateforme } from "./client"
 
 const PAR_RAISON = new Map<string, string>([
   ["forbidden/not_allowed", "Inviter est réservé aux administrateurs et aux responsables d'équipe."],
@@ -29,6 +29,12 @@ const PAR_CODE = new Map<string, string>([
   // Et à tout geste sur une adresse qui ne sert plus d'organisation : supprimée, ou adresse détachée.
   ["unknown_org", "Cette adresse ne sert plus d'organisation. Rechargez la page."],
 ])
+
+/**
+ * Un interblocage (`conflict`, `reason: "deadlock"`) : une course avec un autre geste, rien n'est écrit. Il l'emporte sur
+ * la phrase `conflict` d'un geste, qui dit souvent « déjà pris » (inscription, nom d'un connecteur).
+ */
+const INTERBLOCAGE = "Une autre modification a eu lieu au même moment. Rien n'a été enregistré : réessayez."
 
 /**
  * Les phrases propres à un geste, par raison ou par code : elles nomment ce que la table ne connaît
@@ -70,8 +76,10 @@ export function messageDErreur(erreur: ErreurPlateforme, propres?: MessagesDuGes
   if (erreur.statut === 401) return "Votre session a expiré. Reconnectez-vous."
   // Une capacité de l'organisation atteinte (E12-S02) : sa limite et son plafond, lus dans le refus.
   const limite = erreur.code === "forbidden" && erreur.raison === "limit" ? phraseDeLimite(erreur.details?.limit, erreur.details?.max) : null
+  const interblocage = estUnInterblocage(erreur) ? INTERBLOCAGE : null
   const texte =
     limite ??
+    interblocage ??
     phrasePropre(erreur, propres) ??
     PAR_RAISON.get(`${erreur.code}/${erreur.raison ?? ""}`) ??
     PAR_CODE.get(erreur.code) ??
