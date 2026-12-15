@@ -105,7 +105,7 @@ const estLaLectureDuLien = (url: unknown) => String(url).startsWith(LECTURE_DU_L
 
 /** La lecture des membres et du niveau de l'équipe (1.4.12, 1.4.13), faite à l'ouverture du panneau : hors des gestes comptés. */
 const LECTURE_DES_MEMBRES = "/api/platform/rules?"
-const servis: { people: NonNullable<NodeRulesView["people"]>; team: NodeRulesView["team"] } = { people: [], team: EQUIPE }
+const servis: { people: NonNullable<NodeRulesView["people"]>; team: NodeRulesView["team"]; teamGuests: NodeRulesView["teamGuests"] } = { people: [], team: EQUIPE, teamGuests: null }
 /** La lecture des fils de commentaires, faite par l'encart « Commentaires » une fois l'écran monté : aucun fil, hors des gestes comptés. */
 const LECTURE_DES_FILS = "/api/platform/comments?"
 const estLaLectureDesFils = (url: unknown) => String(url).startsWith(LECTURE_DES_FILS)
@@ -162,6 +162,7 @@ beforeEach(() => {
   rafraichir.mockReset()
   servis.people = []
   servis.team = EQUIPE
+  servis.teamGuests = null
   vi.stubGlobal("fetch", fetchMock)
   repondre(() => reponse(200, { data: {} }))
 })
@@ -312,6 +313,48 @@ describe("Partager, adding someone (AC-b5)", () => {
 })
 
 // 1.4.12 : les membres de l'équipe propriétaire, leur niveau hérité, et la règle de cette page qui le surcharge.
+// 2026-12-15 (décidé par JB) : les invités de l'équipe propriétaire, qui lisent tout son dossier sans en être membres.
+describe("Partager, guests of the owner team", () => {
+  const INVITES: NonNullable<NodeRulesView["teamGuests"]> = {
+    team: { id: VENTES, slug: "ventes", name: "Ventes" },
+    guests: [
+      { kind: "person", id: MARC, name: "Marc Dupont", level: "read", ruleId: "5e6f7a8b-9c0d-4e1f-8a2b-000000000021", here: "manage" },
+      { kind: "person", id: NORA, name: "Nora Écoffier", level: "read", ruleId: "5e6f7a8b-9c0d-4e1f-8a2b-000000000022", here: "read" },
+      { kind: "team", id: CONSEIL, name: "Conseil", level: "write", ruleId: "5e6f7a8b-9c0d-4e1f-8a2b-000000000023", here: "write" },
+      { kind: "organisation", id: "7c1d2e3f-4a5b-4c6d-8e7f-000000000009", name: "Démo", level: "read", ruleId: "5e6f7a8b-9c0d-4e1f-8a2b-000000000024", here: "read" },
+    ],
+  }
+
+  it("should show on a page of the team each guest without access of its own as an inherited row, read only, and tell a guest with its own row that it also reads the whole team", async () => {
+    servis.teamGuests = INVITES
+    const { panneau } = ouvrir()
+    const liste = within(panneau().getByRole("list", { name: "Partager avec" }))
+    await waitFor(() => expect(liste.getAllByRole("listitem").some((ligne) => ligne.textContent?.includes("invité de Ventes"))).toBe(true))
+    const lignes = liste.getAllByRole("listitem").map((ligne) => ligne.textContent ?? "")
+
+    expect(lignes.filter((ligne) => ligne.includes("invité de Ventes"))).toEqual([
+      expect.stringMatching(/Nora Écoffier.*Peut lire· invité de Ventes$/),
+      expect.stringMatching(/Équipe Conseil.*Peut modifier· invité de Ventes$/),
+    ])
+    // Marc a sa ligne propre sur la page : elle reste, et dit qu'il lit aussi toute l'équipe ; Léa n'est pas invitée.
+    expect(lignes.find((ligne) => ligne.includes("Marc Dupont"))).toContain("Lit aussi toute l'équipe Ventes")
+    expect(lignes.find((ligne) => ligne.includes("Léa Martin"))).not.toContain("Lit aussi")
+    // Lues seulement : le niveau d'un invité se règle sur le dossier, ou par un accès propre ajouté ici.
+    expect(liste.queryByRole("combobox", { name: "Accès de Nora Écoffier" })).toBeNull()
+    // Toute l'organisation reste dans « Accès par défaut ».
+    expect(lignes.some((ligne) => ligne.includes("Démo"))).toBe(false)
+  })
+
+  it("should show no inherited row on the folder of the team itself, where the rules of its guests are the added rows", async () => {
+    servis.teamGuests = INVITES
+    const { panneau } = ouvrir({ regles: { data: { ...REGLES, path: "ventes" } } })
+    const liste = within(panneau().getByRole("list", { name: "Partager avec" }))
+    await panneau().findByRole("combobox", { name: "Niveau de l'équipe Ventes" })
+
+    expect(liste.getAllByRole("listitem").map((ligne) => ligne.textContent ?? "").filter((ligne) => /invité de|Lit aussi/.test(ligne))).toEqual([])
+  })
+})
+
 describe("Partager, members of the owner team", () => {
   const PAUL = "0b6f1f0e-1c1a-4a8e-9a51-0d7c1a2b3c05"
   const ZOE = "0b6f1f0e-1c1a-4a8e-9a51-0d7c1a2b3c06"

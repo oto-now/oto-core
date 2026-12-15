@@ -48,6 +48,12 @@ export const PARTAGE = {
   ajoutes: "Personnes et équipes ajoutées",
   /** Un membre dont le niveau diffère de celui de l'équipe : une règle qui le nomme, posée plus haut, l'a réglé. */
   exception: "exception",
+  /**
+   * Les invités de l'équipe propriétaire (2026-12-15) : qui lit toute l'équipe par un partage sur son dossier sans en être
+   * membre, montré sur chaque page, et la mention sous la ligne propre d'un invité.
+   */
+  inviteDe: (equipe: string) => `invité de ${equipe}`,
+  litAussi: (equipe: string) => `Lit aussi toute l'équipe ${equipe}`,
   niveauxIllisibles: (message: string) => `Les niveaux d'accès n'ont pas pu être lus : ${message}`,
   reessayer: "Réessayer",
   introuvable: INTROUVABLE,

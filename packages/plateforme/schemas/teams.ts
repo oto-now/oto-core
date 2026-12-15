@@ -69,14 +69,24 @@ export type TeamView = {
 }
 
 /**
+ * Un invité d'une équipe (`droits-d-acces.md` § Les invités d'une équipe) : le sujet d'une règle de lecture ou plus posée
+ * sur le dossier de l'équipe, qui n'en est pas membre : une personne, une autre équipe, ou toute l'organisation (son
+ * identifiant et son nom). `level` : le niveau de cette règle ; `ruleId` : elle, que les services de règles changent ou
+ * retirent. Calculé à la lecture (`server/team-guests.ts`), servi aux seuls membres de l'équipe et aux administrateurs.
+ */
+export type TeamGuest = { kind: "person" | "team" | "organisation"; id: string; name: string; level: "read" | "write" | "manage"; ruleId: string }
+
+/**
  * Une équipe lue par le « ⋯ » de sa section du rail (`GET teams/<slug>`) : elle, les personnes de l'organisation qu'on
- * peut y ajouter (pour qui la compose seul, sans email), et ce que la personne peut y faire (composer : l'administrateur ou un responsable ; `admin` : nommer les responsables, supprimer).
+ * peut y ajouter (pour qui la compose seul, sans email), ce que la personne peut y faire (composer : l'administrateur ou un responsable ; `admin` : nommer les responsables, supprimer),
+ * et ses invités (vide pour qui n'est ni membre de l'équipe ni administrateur).
  */
 export type TeamPanel = {
   team: TeamView
   people: { id: string; name: string }[]
   compose: boolean
   admin: boolean
+  guests: TeamGuest[]
 }
 
 /**

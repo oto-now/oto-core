@@ -526,6 +526,33 @@ describe.skipIf(!sqlConfigured)(portable("admin MCP on a real database"), { time
       expect((await team({ op: "remove_member", team: "support", email: marc.email })).text).toBe("Marc Petit removed from team Support (1 member; lead: none).")
     })
 
+    // 2026-12-15 (décidé par JB) : les invités d'une équipe, et la règle sur son dossier qui part avec un membre retiré.
+    it("should list the guests of each team, and remove with a member her own rule on the folder of the team, never a page rule", async () => {
+      const mine = await ownSeed()
+      const { session, code } = await opened(mine.admin)
+      const { acme } = mine.admin.orgs
+      const { claire, marc } = mine.admin.persons
+      const nodeOf = async (path: string) => {
+        const [row] = await mine.seed.admin<{ id: string }[]>`select id from platform.nodes where org_id = ${acme.id} and path = ${path}`
+        return row.id
+      }
+      const [support, faq] = [await nodeOf("support"), await nodeOf("support/faq")]
+      await mine.seed.admin`
+        insert into platform.access_rules (org_id, node_id, subject_user_id, level)
+        values (${acme.id}, ${support}, ${claire.id}, 'read'), (${acme.id}, ${support}, ${marc.id}, 'read'), (${acme.id}, ${faq}, ${marc.id}, 'write')`
+      const team = (args: Record<string, unknown>) => session.call("admin_team", { ctx: code, org: acme.slug, ...args })
+
+      const list = await team({ op: "list" })
+      expect(list.text.split("\n")).toContain("- support · Support · no lead · 1 member · guests (read the whole team without being members): Claire Morel (read)")
+      expect(list.structured).toMatchObject({ teams: expect.arrayContaining([expect.objectContaining({ slug: "support", guests: [{ kind: "person", name: "Claire Morel", level: "read" }] })]) })
+      const removed = await team({ op: "remove_member", team: "support", email: marc.email })
+      expect(removed.text).toBe(
+        "Marc Petit removed from team Support (0 members; lead: none). Their own level on every page of the team (a rule on its folder) is removed too; the pages shared with them one by one stay.",
+      )
+      const rules = await mine.seed.admin<{ node_id: string }[]>`select node_id from platform.access_rules where org_id = ${acme.id} and subject_user_id = ${marc.id}`
+      expect(rules.map((rule) => rule.node_id)).toEqual([faq])
+    })
+
     it("should name its creator as the lead of a team created without email, unless she enters by a platform access (E11-S10, AC-c3)", async () => {
       const mine = await ownSeed()
       const { session, code } = await opened(mine.admin)
