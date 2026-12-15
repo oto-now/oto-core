@@ -660,6 +660,15 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   s'efface du grand livre, `user_id` à nul). Additif ; le paquet sans elle refuse tout appel d'une fonction à coût sur
   la clé de l'hôte (`internal`, rien n'est envoyé) ; un paquet plus ancien avec elle n'y écrit rien. Rien à relancer
   avant. Rollback dans le fichier.
+- `20261215200000_platform_auteur_du_compte.sql` (non publiée ; connecteurs et comptes, § Écran Connecteurs, « Le
+  détail ») : la colonne nullable `accounts.created_by`, qui a ajouté le compte, remplie par la base à l'insertion
+  (`default auth.uid()`), lue par `authenticated` (droit de lecture de la colonne), jamais insérée ni modifiée par lui ;
+  l'écran en tire « Ajouté par … le … » d'un connecteur d'équipe ou de l'organisation. Aucune reprise : les comptes
+  existants restent à nul (auteur inconnu, rien d'affiché). `forget_user` re-versionnée à signature identique, son corps
+  celui de `20261215154439` plus l'effacement de `created_by` (le compte reste). Additif ; le paquet sans elle échoue à
+  la lecture des comptes (`column a.created_by does not exist`) : appliquer la migration avant de déployer le paquet ;
+  un paquet plus ancien avec elle laisse la colonne se remplir sans la lire. Rien à relancer avant. Rollback dans le
+  fichier.
 
 ## Installer sur un hôte neuf
 

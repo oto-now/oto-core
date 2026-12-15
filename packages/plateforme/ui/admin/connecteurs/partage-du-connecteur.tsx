@@ -6,13 +6,16 @@
 // l'organisation »), puis les sujets ajoutés, chacun avec son niveau en pastille, dans la langue des connecteurs (« Lire »,
 // « Lire et modifier », « Tout, avec accord », et « Gestion » pour un administrateur, qui seul l'accorde), et « Retirer
 // l'accès ». Le premier partage d'un connecteur personnel connecté chez le tiers (par autorisation) passe par une
-// confirmation : l'autre agira par ce compte, au nom de son propriétaire. Ajouter ou changer part à
+// confirmation : l'autre agira par ce compte, au nom de son propriétaire. Une équipe ou l'organisation propriétaire porte
+// sur sa ligne la pastille du niveau de ses membres (`partagesVusDuProprietaire`) : sa règle n'est pas une ligne à part,
+// et revenir à son défaut retire la règle au lieu d'en écrire une sans effet. Ajouter ou changer part à
 // `POST /api/platform/admin/account-rules` (`setAccountRuleSchema`), retirer à `DELETE admin/account-rules/<id>` ;
 // `setAccountRule` décide le droit, la gestion du compte.
 //
 // Repris de `noeud/partage-du-noeud.tsx` : les lignes, la pastille du niveau et son glyphe, les annonces dans une région
 // montée vide, les mots (`PARTAGE`). Changé : l'échelle est celle des comptes, la gestion offerte au seul administrateur ;
-// un compte n'hérite de rien, donc ni équipe propriétaire réglée à part ni niveau « hérité » ; pas de partage sur le web.
+// un compte n'hérite de rien, donc ni membres de l'équipe dépliés ni niveau « hérité » : le niveau de l'équipe ou de
+// l'organisation propriétaire est sa règle, sinon le défaut du propriétaire ; pas de partage sur le web.
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { UsersThree } from "@phosphor-icons/react/dist/csr/UsersThree"
 import { setAccountRuleSchema, type AccountLevelName, type AccountView } from "../../../schemas"
@@ -27,8 +30,8 @@ import { ChampDAjoutDAcces, nomDuCandidat, type Candidat } from "../../noeud/cha
 import { PARTAGE } from "../../noeud/libelles"
 import { EtiquetteDeLigne } from "../../noeud/partage-visuel"
 import { ANCRE_DE_L_ETAT, ANCRE_DU_PARTAGE } from "./etat-du-compte"
-import { NIVEAUX_DU_COMPTE, type ActionsParClasse } from "./libelles-des-partages"
-import type { PartagesDuCompte } from "./lignes-des-connecteurs"
+import { accesDesMembres, NIVEAUX_DU_COMPTE, type ActionsParClasse } from "./libelles-des-partages"
+import { partagesVusDuProprietaire, type NiveauDuProprietaire, type PartagesDuCompte } from "./lignes-des-connecteurs"
 import { candidatsDe, LigneDeToutLOrganisation, LigneDuProprietaire, niveauLu, optionsDeNiveau, OuvrirAToutLOrganisation, PastilleDeNiveau, RETIRER_L_ACCES } from "./niveaux-du-partage"
 import { PremierPartage, type Accord } from "./premier-partage"
 
@@ -155,6 +158,53 @@ function LigneDeLOrganisation({ compte, general, actions, administre, envoyer, e
   )
 }
 
+type ProprietaireProps = {
+  compte: Pick<AccountView, "id" | "owner">
+  nom: string
+  vu: NiveauDuProprietaire
+  actions: ActionsParClasse | null
+  administre: boolean
+  envoyer: Envoyer
+  enCours: boolean
+}
+
+/**
+ * L'équipe ou l'organisation propriétaire et, sur sa ligne, le niveau de ses membres. Un niveau choisi pose sa règle ;
+ * revenir au défaut du propriétaire retire la règle, au lieu d'en écrire une sans effet (comme l'équipe propriétaire
+ * d'une page). Ni « Retirer l'accès » : ses membres gardent au moins le défaut.
+ */
+function ProprietaireAuNiveau({ compte, nom, vu, actions, administre, envoyer, enCours }: ProprietaireProps) {
+  const [choisi, setChoisi] = useChoixServi(vu.niveau)
+
+  async function changer(valeur: string) {
+    const niveau = niveauLu(valeur)
+    if (!niveau || niveau === "none" || niveau === vu.niveau || enCours) return
+    const sujet = compte.owner.kind === "team" && compte.owner.teamId ? ({ kind: "team", id: compte.owner.teamId } as const) : ({ kind: "org" } as const)
+    const envoi = niveau === vu.defaut && vu.regle ? regleARetirer(vu.regle) : regleAPoser(compte.id, sujet, niveau)
+    if (!envoi) return
+    setChoisi(valeur)
+    if (!(await envoyer(envoi, annonceDuNiveau(nom, niveau)))) setChoisi(vu.niveau)
+  }
+
+  return (
+    <LigneDuProprietaire
+      nom={nom}
+      vous={false}
+      groupe
+      niveau={
+        <PastilleDeNiveau
+          valeur={choisi}
+          servi={vu.niveau}
+          nom={accesDesMembres(compte.owner)}
+          options={optionsDeNiveau(vu.niveau, actions, administre)}
+          disabled={enCours}
+          onChange={(valeur) => void changer(valeur)}
+        />
+      }
+    />
+  )
+}
+
 /** Le nom du propriétaire d'un compte, en tête du panneau. */
 function proprietaireDe(owner: AccountView["owner"]): string {
   if (owner.kind === "team") return PARTAGE.equipe(owner.teamName ?? "inconnue")
@@ -196,14 +246,14 @@ type PartageDuConnecteurProps = {
 }
 
 /**
- * Qui le champ propose : ni un sujet déjà ajouté, ni la personne d'un compte personnel sur son propre compte, ni qui
- * regarde (il gère déjà le connecteur qu'il partage).
+ * Qui le champ propose : ni un sujet déjà ajouté, ni la personne d'un compte personnel sur son propre compte, ni
+ * l'équipe propriétaire (son niveau se règle sur sa ligne), ni qui regarde (il gère déjà le connecteur qu'il partage).
  */
 const candidatsDuCompte = (sujets: SujetsDeRegle, partages: PartagesDuCompte, owner: AccountView["owner"], moi: string) =>
   candidatsDe(
     sujets,
     partages.rules.map(({ subject }) => subject),
-    [`user:${moi}`, ...(owner.userId ? [`user:${owner.userId}`] : [])],
+    [`user:${moi}`, ...(owner.userId ? [`user:${owner.userId}`] : []), ...(owner.kind === "team" && owner.teamId ? [`team:${owner.teamId}`] : [])],
   )
 
 /** L'accord du propriétaire avant le premier partage d'un connecteur par autorisation ; ensuite, sans question. */
@@ -232,6 +282,7 @@ export function PartageDuConnecteur({ compte, partages, sujets, actions, moi, ad
   const [enCours, setEnCours] = useState(false)
   const champ = useRef<HTMLInputElement>(null)
   const lien = useRef<HTMLDivElement>(null)
+  const vus = partagesVusDuProprietaire(compte.owner, partages)
   // La confirmation du premier partage engage l'autorisation de qui regarde : seulement sur son propre connecteur.
   const aMoi = compte.owner.kind === "user" && compte.owner.userId === moi
   const { question, accord } = useAccord(parAutorisation && aMoi && partages.general === null && partages.rules.length === 0)
@@ -277,9 +328,13 @@ export function PartageDuConnecteur({ compte, partages, sujets, actions, moi, ad
   return (
     <div className="oto-share-panel">
       <ChampDAjoutDAcces ref={champ} candidats={candidatsDuCompte(sujets, partages, compte.owner, moi)} ajouter={ajouter} enCours={enCours} />
-      <LigneDuProprietaire nom={proprietaireDe(compte.owner)} vous={aMoi} groupe={compte.owner.kind !== "user"} />
-      {partages.general && <LigneDeLOrganisation compte={compte.id} general={partages.general} actions={actions} administre={administre} envoyer={envoyer} enCours={enCours} />}
-      <ListeDesAcces regles={partages.rules} compte={compte.id} actions={actions} administre={administre} moi={moi} envoyer={envoyer} enCours={enCours} />
+      {vus.proprietaire ? (
+        <ProprietaireAuNiveau compte={compte} nom={proprietaireDe(compte.owner)} vu={vus.proprietaire} actions={actions} administre={administre} envoyer={envoyer} enCours={enCours} />
+      ) : (
+        <LigneDuProprietaire nom={proprietaireDe(compte.owner)} vous={aMoi} groupe={compte.owner.kind !== "user"} />
+      )}
+      {vus.general && <LigneDeLOrganisation compte={compte.id} general={vus.general} actions={actions} administre={administre} envoyer={envoyer} enCours={enCours} />}
+      <ListeDesAcces regles={vus.rules} compte={compte.id} actions={actions} administre={administre} moi={moi} envoyer={envoyer} enCours={enCours} />
       {/* Un connecteur de l'organisation est déjà à toute l'organisation : rien à ouvrir. */}
       {!partages.general && compte.owner.kind !== "org" && (
         <div ref={lien} className="contents">

@@ -25,7 +25,7 @@ import { ANCRE_DE_L_ETAT, ANCRE_DU_PARTAGE, connexionDe, echecDuDernierTest, est
 import { classesDuNiveau, FonctionsDuConnecteur } from "./fonctions-du-connecteur"
 import { JournalDesPartages } from "./journal-des-partages"
 import { actionsParClasse, NIVEAUX_DU_COMPTE, nomDe, TON_DU_NIVEAU } from "./libelles-des-partages"
-import type { PartagesDuCompte } from "./lignes-des-connecteurs"
+import { partagesVusDuProprietaire, type PartagesDuCompte } from "./lignes-des-connecteurs"
 import { ModificationDuConnecteur } from "./modification-du-connecteur"
 import { PartageDuConnecteur } from "./partage-du-connecteur"
 import { REFUS_DE_LA_REACTIVATION } from "./refus-des-connecteurs"
@@ -121,13 +121,14 @@ function Niveau({ niveau }: { niveau: AccountView["viewerLevel"] | "none" }) {
   )
 }
 
-function LigneDAcces({ nom, vous = false, fin }: { nom: string; vous?: boolean; fin: ReactNode }) {
+function LigneDAcces({ nom, vous = false, meta, fin }: { nom: string; vous?: boolean; meta?: string | null; fin: ReactNode }) {
   return (
     <li className="oto-pop-row">
       <Avatar name={nom} size="sm" aria-hidden="true" />
       <span className="oto-share-name">
         {nom}
         {vous && <EtiquetteDeLigne accent>vous</EtiquetteDeLigne>}
+        {meta && <span className="text-sm font-normal text-mute">{meta}</span>}
       </span>
       {fin}
     </li>
@@ -167,19 +168,23 @@ function Acces({ compte, partages, moi, nomDeMoi, partager }: AccesProps) {
   )
 }
 
-/** La liste seule : le propriétaire, les partages lus pour qui gère, ou le niveau de qui regarde. */
+/**
+ * La liste seule : le propriétaire, les partages lus pour qui gère, ou le niveau de qui regarde. Pour qui gère, une
+ * équipe ou l'organisation propriétaire porte le niveau de ses membres sur sa ligne (`partagesVusDuProprietaire`).
+ */
 function LignesDAcces({ compte, partages, moi, nomDeMoi }: Omit<AccesProps, "partager">) {
   const gere = compte.viewerLevel === "manage"
   const aMoi = estAMoi(compte, moi)
+  const vus = gere && partages ? partagesVusDuProprietaire(compte.owner, partages) : null
+  const finDuProprietaire = vus?.proprietaire ? <Niveau niveau={vus.proprietaire.niveau} /> : <span className="oto-pop-meta">Propriétaire</span>
   return (
     <>
       <ul className="flex flex-col">
-        <LigneDAcces nom={proprietaire(compte.owner)} vous={aMoi} fin={<span className="oto-pop-meta">Propriétaire</span>} />
-        {gere && partages?.general && <LigneDAcces nom="Toute l'organisation" fin={<Niveau niveau={partages.general.level} />} />}
-        {gere &&
-          partages?.rules.map((regle) => (
-            <LigneDAcces key={regle.id} nom={regle.subject.kind === "team" ? `Équipe ${regle.subject.name}` : regle.subject.name} vous={regle.subject.id === moi} fin={<Niveau niveau={regle.level} />} />
-          ))}
+        <LigneDAcces nom={proprietaire(compte.owner)} vous={aMoi} meta={vus?.proprietaire && "· Propriétaire"} fin={finDuProprietaire} />
+        {vus?.general && <LigneDAcces nom="Toute l'organisation" fin={<Niveau niveau={vus.general.level} />} />}
+        {vus?.rules.map((regle) => (
+          <LigneDAcces key={regle.id} nom={regle.subject.kind === "team" ? `Équipe ${regle.subject.name}` : regle.subject.name} vous={regle.subject.id === moi} fin={<Niveau niveau={regle.level} />} />
+        ))}
         {!gere && <LigneDAcces nom={nomDeMoi} vous fin={<Niveau niveau={compte.viewerLevel} />} />}
       </ul>
     </>
@@ -222,6 +227,17 @@ function contexte(compte: AccountView, formulaire: ConnectorAccountForm | undefi
   const compteDe = estAMoi(compte, moi) ? "votre compte" : compte.owner.kind === "user" ? `compte de ${compte.owner.userName ?? "une personne qui n'est plus membre"}` : "compte relié"
   if (connexion === "branchement") return `${outil} · ${compteDe}, relié chez le service`
   return `${outil} · ${compteDe}, ${date ? `connecté le ${date}` : "pas encore connecté"}`
+}
+
+/**
+ * Sous le nom d'un connecteur d'équipe ou d'organisation, dont la créatrice n'est pas la propriétaire : qui l'a ajouté et
+ * quand ; rien quand on ne le sait pas, ni pour un connecteur personnel, que son propriétaire suffit à dire.
+ */
+function ajoutePar(compte: AccountView, moi: string): string | null {
+  const date = dateLisible(compte.createdAt)
+  if (compte.owner.kind === "user" || !compte.createdBy || !date) return null
+  const qui = compte.createdBy.userId === moi ? "vous" : (compte.createdBy.name ?? "une personne qui n'est plus membre")
+  return `Ajouté par ${qui} le ${date}`
 }
 
 function Ligne({ titre, texte, children }: { titre: string; texte: string; children: ReactNode }) {
@@ -313,6 +329,7 @@ export function DetailDuConnecteur({ compte, formulaire, outil, logo, fonctions,
   const recu = !gere && compte.owner.kind === "user" && !eteint
   // À remplacer : aucun geste sur lui, sauf le désactiver (« Arrêter ») ; le partager ne servirait à personne.
   const aRemplacer = etat.code === "a_remplacer"
+  const ajout = ajoutePar(compte, moi)
   const titre = (
     <span className="flex min-w-0 items-center gap-3">
       <LogoDOrganisation nom={outil} logo={logo} taille={40} tuile />
@@ -323,6 +340,7 @@ export function DetailDuConnecteur({ compte, formulaire, outil, logo, fonctions,
     <div className="flex min-w-0 flex-col gap-0.5">
       {/* Un compte à remplacer ne retient aucun accès : ni clé ni connexion ne se disent de lui. */}
       <span className="text-sm text-ink">{etat.code === "a_remplacer" ? outil : contexte(compte, formulaire, outil, moi)}</span>
+      {ajout && <span className="oto-caption">{ajout}</span>}
       {compte.description && <p className="oto-caption">{compte.description}</p>}
     </div>
   )

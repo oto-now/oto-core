@@ -580,6 +580,120 @@ describe("EcranConnecteurs, sharing a connector", () => {
   })
 })
 
+describe("EcranConnecteurs, the owner of a team or organisation connector", () => {
+  const ouvrir = (compte: AccountView) => within(detailDe(compte).getByRole("heading", { name: "Qui peut s'en servir" }).closest("section") ?? document.body)
+  const DE_VENTES: AccountView = { ...MAIL_VENTES, owner: { kind: "team", teamId: VENTES, teamName: "Ventes" }, viewerLevel: "manage" }
+  const DE_L_ORGANISATION: AccountView = { ...BANQUE, id: "6b2f3c1d-4e5a-4b6c-8d7e-9f0a1b2c3d44", label: "Crm de l'organisation", owner: { kind: "org" } }
+  const regle = (id: string, subject: { kind: "team" | "user"; id: string; name: string }, level: "read" | "write" | "sensitive") => ({ id: `9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c${id}`, subject, level })
+  const VENTES_SUJET = { kind: "team" as const, id: VENTES, name: "Ventes" }
+  const PAUL_SUJET = { kind: "user" as const, id: PAUL, name: "Paul Durand" }
+  /** Le texte de chaque ligne du panneau : le propriétaire, toute l'organisation ouverte, les ajoutés. */
+  const lignes = (panneau: ReturnType<typeof within>) => panneau.getAllByText((_: string, element: Element | null) => element?.classList.contains("oto-pop-row") ?? false).map((ligne: HTMLElement) => ligne.textContent)
+
+  beforeEach(() => {
+    fetchMock.mockImplementation(async () => reponse(200, { data: {} }))
+  })
+
+  it("should show a team owner once, the level of its members on its line, whether its rule is redundant, absent or of another level; changing it poses the rule, back to the default removes it", async () => {
+    // La règle redondante d'un compte déjà créé (« Tout, avec accord », le défaut d'une équipe propriétaire) : une seule ligne.
+    const redondante = regle("11", VENTES_SUJET, "sensitive")
+    rendre({ accounts: [DE_VENTES], partages: { [DE_VENTES.id]: { general: null, rules: [redondante] } } }, { vue: { compte: DE_VENTES.id } })
+    let panneau = ouvrir(DE_VENTES)
+    expect(lignes(panneau)).toEqual([expect.stringMatching(/^Équipe Ventes· Propriétaire.*Tout, avec accord/)])
+    expect(panneau.queryByRole("list", { name: "Personnes et équipes ajoutées" })).toBeNull()
+    expect(panneau.getByLabelText("Accès des membres de Ventes")).toHaveTextContent("Tout, avec accord")
+    expect(libellesDesChoix(panneau.getByLabelText("Accès des membres de Ventes"))).toEqual(["Lire", "Lire et modifier", "Tout, avec accord"])
+    expect(panneau.getByText("Les membres de Ventes s'en servent sans le nommer ; la clé reste cachée.")).toBeInTheDocument()
+    // L'équipe propriétaire ne se propose pas au champ : son niveau se règle sur sa ligne.
+    fireEvent.change(panneau.getByRole("combobox", { name: "Ajouter une personne ou une équipe" }), { target: { value: "ventes" } })
+    expect(panneau.queryByRole("option", { name: "Équipe Ventes" })).toBeNull()
+    choisirDansLaListe(panneau.getByLabelText("Accès des membres de Ventes"), "Lire")
+    await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(1))
+    expect(panneau.getByRole("status")).toHaveTextContent("Équipe Ventes : lire.")
+    cleanup()
+
+    // Sans règle : le défaut ; le même niveau ne pose rien, un autre pose la règle.
+    rendre({ accounts: [DE_VENTES], partages: { [DE_VENTES.id]: { general: null, rules: [] } } }, { vue: { compte: DE_VENTES.id } })
+    panneau = ouvrir(DE_VENTES)
+    expect(lignes(panneau)).toEqual([expect.stringMatching(/^Équipe Ventes· Propriétaire.*Tout, avec accord/)])
+    choisirDansLaListe(panneau.getByLabelText("Accès des membres de Ventes"), "Tout, avec accord")
+    choisirDansLaListe(panneau.getByLabelText("Accès des membres de Ventes"), "Lire et modifier")
+    await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(2))
+    cleanup()
+
+    // Une règle d'un autre niveau : son niveau sur la ligne, les autres ajoutés dessous ; revenir au défaut la retire.
+    const lire = regle("12", VENTES_SUJET, "read")
+    rendre({ accounts: [DE_VENTES], partages: { [DE_VENTES.id]: { general: null, rules: [lire, regle("13", PAUL_SUJET, "write")] } } }, { vue: { compte: DE_VENTES.id } })
+    panneau = ouvrir(DE_VENTES)
+    expect(lignes(panneau)).toEqual([expect.stringMatching(/^Équipe Ventes· Propriétaire.*Lire$/), expect.stringMatching(/Paul Durand.*Lire et modifier$/)])
+    choisirDansLaListe(panneau.getByLabelText("Accès des membres de Ventes"), "Tout, avec accord")
+    await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(3))
+
+    expect(envois()).toEqual([
+      { url: "/api/platform/admin/account-rules", methode: "POST", corps: { accountId: DE_VENTES.id, subject: { kind: "team", id: VENTES }, level: "read" } },
+      { url: "/api/platform/admin/account-rules", methode: "POST", corps: { accountId: DE_VENTES.id, subject: { kind: "team", id: VENTES }, level: "write" } },
+      { url: `/api/platform/admin/account-rules/${lire.id}`, methode: "DELETE", corps: undefined },
+    ])
+  })
+
+  it("should merge the line of the whole organisation into the owner's for an organisation connector, its rule read as the level of the members", async () => {
+    const redondante = { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c21", level: "read" as const }
+    rendre({ ...ADMINISTRE, accounts: [DE_L_ORGANISATION], partages: { [DE_L_ORGANISATION.id]: { general: redondante, rules: [] } } }, { vue: { compte: DE_L_ORGANISATION.id } })
+    let panneau = ouvrir(DE_L_ORGANISATION)
+    expect(lignes(panneau)).toEqual([expect.stringMatching(/^Toute l'organisation· Propriétaire.*Lire$/)])
+    expect(panneau.queryByLabelText("Accès de toute l'organisation")).toBeNull()
+    expect(panneau.queryByRole("button", { name: "Ouvrir à toute l'organisation" })).toBeNull()
+    // Un administrateur accorde aussi la gestion ; jamais « Retirer l'accès » sur la ligne du propriétaire.
+    expect(libellesDesChoix(panneau.getByLabelText("Accès des membres de l'organisation"))).toEqual(["Lire", "Lire et modifier", "Tout, avec accord", "Gestion"])
+    choisirDansLaListe(panneau.getByLabelText("Accès des membres de l'organisation"), "Lire et modifier")
+    await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(1))
+    cleanup()
+
+    // Sans règle : « Lire », le défaut de l'organisation propriétaire ; une règle d'un autre niveau revient au défaut en partant.
+    rendre({ ...ADMINISTRE, accounts: [DE_L_ORGANISATION], partages: { [DE_L_ORGANISATION.id]: { general: null, rules: [] } } }, { vue: { compte: DE_L_ORGANISATION.id } })
+    expect(ouvrir(DE_L_ORGANISATION).getByLabelText("Accès des membres de l'organisation")).toHaveTextContent("Lire")
+    cleanup()
+    const ecrire = { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c22", level: "write" as const }
+    rendre({ ...ADMINISTRE, accounts: [DE_L_ORGANISATION], partages: { [DE_L_ORGANISATION.id]: { general: ecrire, rules: [] } } }, { vue: { compte: DE_L_ORGANISATION.id } })
+    panneau = ouvrir(DE_L_ORGANISATION)
+    expect(lignes(panneau)).toEqual([expect.stringMatching(/^Toute l'organisation· Propriétaire.*Lire et modifier$/)])
+    choisirDansLaListe(panneau.getByLabelText("Accès des membres de l'organisation"), "Lire")
+    await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(2))
+
+    expect(envois()).toEqual([
+      { url: "/api/platform/admin/account-rules", methode: "POST", corps: { accountId: DE_L_ORGANISATION.id, subject: { kind: "org" }, level: "write" } },
+      { url: `/api/platform/admin/account-rules/${ecrire.id}`, methode: "DELETE", corps: undefined },
+    ])
+  })
+
+  it("should keep a personal connector shared to two teams as it was: its person owner, « vous » for her, then one line per team, nothing twice", () => {
+    const partages = { general: null, rules: [regle("31", { kind: "team", id: FINANCE, name: "Finance" }, "read"), regle("32", VENTES_SUJET, "read")] }
+    rendre({ partages: { [BANQUE.id]: partages } }, { vue: { compte: BANQUE.id } })
+    const panneau = ouvrir(BANQUE)
+    expect(lignes(panneau)).toEqual([expect.stringMatching(/Léa Bernardvous.*Propriétaire$/), expect.stringMatching(/^Équipe Finance.*Lire$/), expect.stringMatching(/^Équipe Ventes.*Lire$/)])
+    expect(panneau.queryByLabelText(/^Accès des membres/)).toBeNull()
+    expect(panneau.getByText("Les personnes ajoutées s'en serviront en le nommant ; la clé reste cachée.")).toBeInTheDocument()
+  })
+
+  it("should say under the name who added a team or organisation connector and when, a person who left as such, and nothing when unknown or for a personal connector", () => {
+    const le15 = "2026-12-15T10:00:00.000Z"
+    const cas: [AccountView, string | null][] = [
+      [{ ...DE_VENTES, createdAt: le15, createdBy: { userId: PAUL, name: "Paul Durand" } }, "Ajouté par Paul Durand le 15 décembre 2026"],
+      [{ ...DE_L_ORGANISATION, createdAt: le15, createdBy: { userId: LEA, name: "Léa Bernard" } }, "Ajouté par vous le 15 décembre 2026"],
+      [{ ...DE_VENTES, createdAt: le15, createdBy: { userId: PAUL, name: null } }, "Ajouté par une personne qui n'est plus membre le 15 décembre 2026"],
+      [{ ...DE_VENTES, createdAt: le15, createdBy: null }, null],
+      [{ ...BANQUE, createdAt: le15, createdBy: { userId: LEA, name: "Léa Bernard" } }, null],
+    ]
+    const dits = cas.map(([compte]) => {
+      rendre({ accounts: [compte], partages: {} }, { vue: { compte: compte.id } })
+      const dit = detailDe(compte).queryByText(/^Ajouté par/)?.textContent ?? null
+      cleanup()
+      return dit
+    })
+    expect(dits).toEqual(cas.map(([, attendu]) => attendu))
+  })
+})
+
 describe("EcranConnecteurs, adding a connector", () => {
   const MS: OrgConnector = { ...CRM, connector: "microsoft", label: "Microsoft 365", functions: [] }
   const CREE = "6b2f3c1d-4e5a-4b6c-8d7e-9f0a1b2c3d60"
@@ -871,7 +985,7 @@ describe("EcranConnecteurs, adding a connector", () => {
     // Deux équipes : le moteur n'admet qu'une équipe propriétaire ; le connecteur reste le sien, partagé aux deux.
     ajouter("finance", "Équipe Finance")
     expect(nom).toHaveValue("Crm Pro de Léa")
-    expect(panneau.getByText("Les membres de Ventes et les membres de Finance s'en serviront en le nommant.")).toBeInTheDocument()
+    expect(panneau.getByText("Le connecteur reste le vôtre : les membres de Ventes et de Finance s'en serviront en le nommant ; il cessera de servir si vous quittez l'organisation.")).toBeInTheDocument()
 
     fireEvent.change(nom, { target: { value: "Ma compta" } })
     choisirDansLaListe(panneau.getByLabelText("Accès de Équipe Finance"), "Retirer l'accès")
@@ -882,6 +996,54 @@ describe("EcranConnecteurs, adding a connector", () => {
       { connector: "crm", owner_kind: "team", team_id: VENTES, label: "Ma compta", mode: "reel" },
       { accountId: CREE, subject: { kind: "team", id: VENTES }, level: "read" },
     ])
+  })
+
+  it("should not pose the rule of the owner team or organisation when the level chosen is its default, and pose it otherwise", async () => {
+    const regles = async (partager: (panneau: ReturnType<typeof within>) => void) => {
+      fetchMock.mockReset()
+      naviguer.mockReset()
+      parRoute({
+        "POST admin/accounts": () => reponse(201, { data: { account: { id: CREE, label: "Crm Pro" } } }),
+        [`POST admin/accounts/${CREE}/secret`]: () => reponse(200, { data: { account: { id: CREE } } }),
+        "POST admin/account-rules": () => reponse(201, { data: { rule: {} } }),
+      })
+      rendre({ ...ADMINISTRE, formulaires: [{ ...FORMULAIRE_CRM, fields: [], probe: { available: false, balance: false } }] })
+      fireEvent.click(carte(ouvrirLaFenetre(), "Crm Pro"))
+      const formulaire = within(screen.getByRole("form", { name: "Ajouter Crm Pro" }))
+      partager(within(formulaire.getByRole("region", { name: "Qui pourra s'en servir" })))
+      fireEvent.click(screen.getByRole("button", { name: "Ajouter le connecteur" }))
+      await waitFor(() => expect(naviguer).toHaveBeenLastCalledWith(`${ICI}?connector=${CREE}`))
+      const poses = envois()
+        .filter(({ url }) => String(url).endsWith("account-rules"))
+        .map(({ corps }) => corps)
+      cleanup()
+      return poses
+    }
+    const ajouterDans = (panneau: ReturnType<typeof within>, cherche: string, option: string) => {
+      fireEvent.change(panneau.getByRole("combobox", { name: "Ajouter une personne ou une équipe" }), { target: { value: cherche } })
+      fireEvent.click(panneau.getByRole("option", { name: option }))
+    }
+    const cas = {
+      // L'équipe propriétaire à « Tout, avec accord », son défaut : aucune règle.
+      equipeAuDefaut: await regles((panneau) => {
+        ajouterDans(panneau, "ventes", "Équipe Ventes")
+        choisirDansLaListe(panneau.getByLabelText("Accès de Équipe Ventes"), "Tout, avec accord")
+      }),
+      // L'organisation propriétaire à « Lire », son défaut : aucune règle ; une personne ajoutée garde la sienne.
+      organisationAuDefaut: await regles((panneau) => {
+        ajouterDans(panneau, "toute", "Toute l'organisation")
+        ajouterDans(panneau, "nadia", "Nadia Finet")
+      }),
+      organisationAuDessus: await regles((panneau) => {
+        ajouterDans(panneau, "toute", "Toute l'organisation")
+        choisirDansLaListe(panneau.getByLabelText("Accès de toute l'organisation"), "Lire et modifier")
+      }),
+    }
+    expect(cas).toEqual({
+      equipeAuDefaut: [],
+      organisationAuDefaut: [{ accountId: CREE, subject: { kind: "user", id: "0b6f1f0e-1c1a-4a8e-9a51-0d7c1a2b3c03" }, level: "read" }],
+      organisationAuDessus: [{ accountId: CREE, subject: { kind: "org" }, level: "write" }],
+    })
   })
 
   it("should share a key connector from its sheet: the subjects added with their level and the whole organisation, posed after its creation", async () => {

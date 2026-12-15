@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { nomDuConnecteur, type Nommage } from "../../packages/plateforme/ui/admin/connecteurs/catalogue-des-connecteurs"
-import { partageDeDepart, proprietaireDuPartage, type PartageDeLAjout } from "../../packages/plateforme/ui/admin/connecteurs/partage-a-l-ajout"
+import { legendeDuPartage, partageDeDepart, proprietaireDuPartage, type PartageDeLAjout } from "../../packages/plateforme/ui/admin/connecteurs/partage-a-l-ajout"
 
 // À la création d'un connecteur, le partage décide de son propriétaire, et le nom proposé suit ce propriétaire.
 
@@ -37,6 +37,26 @@ describe("proprietaireDuPartage", () => {
     })
     // Un outil qu'aucune personne ne porte part ouvert à l'organisation, à défaut à la première équipe dotée.
     expect([partageDeDepart(tous, [VENTES]), partageDeDepart(["org", "team"], [FINANCE]), partageDeDepart(["team"], [FINANCE, VENTES])]).toEqual([partage(null), partage("read"), partage(null, equipe(FINANCE))])
+  })
+})
+
+describe("legendeDuPartage", () => {
+  it("should say that one endowed team owns the connector, and that shared to teams it stays the person's, named, and stops when she leaves", () => {
+    const tous = ["user", "org", "team"] as const
+    const legende = (partage: PartageDeLAjout, parAutorisation = false) => legendeDuPartage(partage, proprietaireDuPartage(partage, tous, [VENTES, FINANCE]), parAutorisation)
+    expect({
+      uneEquipe: legende(partage(null, equipe(VENTES))),
+      deuxEquipes: legende(partage(null, equipe(VENTES), equipe(FINANCE))),
+      deuxEquipesParAutorisation: legende(partage(null, equipe(VENTES), equipe(FINANCE)), true),
+      unePersonneEtDeuxEquipes: legende(partage(null, equipe(VENTES), NADIA, equipe(FINANCE))),
+      unePersonne: legende(partage(null, NADIA)),
+    }).toEqual({
+      uneEquipe: "Les membres de Ventes s'en serviront sans le nommer ; il reste si vous partez.",
+      deuxEquipes: "Le connecteur reste le vôtre : les membres de Ventes et de Finance s'en serviront en le nommant ; il cessera de servir si vous quittez l'organisation.",
+      deuxEquipesParAutorisation: "Le connecteur reste le vôtre : les membres de Ventes et de Finance s'en serviront en le nommant ; leur assistant y agira en votre nom.",
+      unePersonneEtDeuxEquipes: "Le connecteur reste le vôtre : Nadia et les membres de Ventes et de Finance s'en serviront en le nommant ; il cessera de servir si vous quittez l'organisation.",
+      unePersonne: "Nadia s'en servira en le nommant.",
+    })
   })
 })
 

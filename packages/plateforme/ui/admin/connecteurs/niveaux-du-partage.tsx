@@ -54,9 +54,10 @@ export function PastilleDeNiveau({ valeur, servi, options, nom, disabled, onChan
 
 /**
  * La ligne du propriétaire, en tête du panneau : son nom, « vous » sur la même ligne, et ce qu'il est ; `groupe` : une
- * équipe ou l'organisation, sous l'icône des groupes plutôt que des initiales.
+ * équipe ou l'organisation, sous l'icône des groupes plutôt que des initiales. `niveau` : pour une équipe ou
+ * l'organisation, la pastille du niveau de ses membres, en fin de ligne ; « Propriétaire » suit alors le nom.
  */
-export function LigneDuProprietaire({ nom, vous, groupe = false }: { nom: string; vous: boolean; groupe?: boolean }) {
+export function LigneDuProprietaire({ nom, vous, groupe = false, niveau }: { nom: string; vous: boolean; groupe?: boolean; niveau?: ReactNode }) {
   return (
     <div className="oto-pop-row">
       {groupe ? (
@@ -69,8 +70,9 @@ export function LigneDuProprietaire({ nom, vous, groupe = false }: { nom: string
       <span className="oto-share-name">
         {nom}
         {vous && <EtiquetteDeLigne accent>vous</EtiquetteDeLigne>}
+        {niveau && <span className="text-sm font-normal text-mute">· Propriétaire</span>}
       </span>
-      <span className="oto-pop-meta">Propriétaire</span>
+      {niveau ?? <span className="oto-pop-meta">Propriétaire</span>}
     </div>
   )
 }
