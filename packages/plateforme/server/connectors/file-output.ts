@@ -296,7 +296,12 @@ async function readFile(prepared: PreparedFunction, file: ConnectorFileOutput, a
   }
   if (file.from === "body") {
     const asking = (sent: ApiRequest): ApiRequest => ({ ...sent, headers: { ...sent.headers, accept } })
-    const renewed = resign ? async () => asking(await resign()) : undefined
+    const renewed = resign
+      ? async () => {
+          const again = await resign()
+          return again === null ? null : asking(again)
+        }
+      : undefined
     const answer = await requestFile(api, asking(request), fetcher, { resign: renewed, maxBytes: max, before: named(null) })
     return fileOf(fail, max, { name, bytes: answer.bytes, empty: "its body is empty", answer: null })
   }

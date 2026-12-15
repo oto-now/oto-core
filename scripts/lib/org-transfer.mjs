@@ -83,7 +83,7 @@ export const TABLES = [
     notPrivate: 'connector',
     // Le secret, ce qui en dit l'état, le jeton d'un échange ou d'un consentement et ses droits accordés ne quittent
     // jamais la base : un compte importé se reconnecte par qui le gère.
-    excluded: ['secret_ciphertext', 'secret_fields', 'secret_updated_at', 'secret_origin', 'token_ciphertext', 'token_expires_at', 'granted_scopes', 'linked_id', 'linked_at'],
+    excluded: ['secret_ciphertext', 'secret_fields', 'secret_updated_at', 'secret_origin', 'token_ciphertext', 'token_expires_at', 'token_obtained_at', 'granted_scopes', 'linked_id', 'linked_at'],
     refs: { org_id: 'orgs', owner_team_id: 'teams' },
     people: { owner_user_id: 'sauter' },
   }),
@@ -271,7 +271,10 @@ NEVER_EXPORTED.push('hosted_link_requests')
 // Les connecteurs privés (`private_connectors`, leurs versions) : écrits par l'équipe plateforme seule, comme l'API de
 // l'hôte ; refaits sur l'hôte cible par l'administration, où leur définition se relit et se réenregistre. Leurs comptes
 // et leurs activations restent aussi hors de l'export (`notPrivate`).
-NEVER_EXPORTED.push('account_share_events', 'erased_files', 'jobs', 'comment_mails', 'comment_mail_items', 'host_apis', 'private_connectors', 'private_connector_versions')
+// Les sièges désignés d'un connecteur à clé de l'hôte (`connector_seats`) : bornés par la capacité que l'hôte vend à
+// l'organisation, qu'un import ne porte pas ; un administrateur les désigne de nouveau sur l'hôte cible. Les identifiants
+// libérés en attente de suppression chez le tiers (`hosted_releases`) : sans organisation, propres à l'hôte qui paie la clé.
+NEVER_EXPORTED.push('account_share_events', 'erased_files', 'jobs', 'comment_mails', 'comment_mail_items', 'host_apis', 'private_connectors', 'private_connector_versions', 'connector_seats', 'hosted_releases')
 // Le grand livre de la clé de l'hôte (`usage_ledger`) : ce que la clé de l'hôte source a servi, que cet hôte facture ;
 // l'hôte cible n'a rien servi de ce passé.
 NEVER_EXPORTED.push('usage_ledger')

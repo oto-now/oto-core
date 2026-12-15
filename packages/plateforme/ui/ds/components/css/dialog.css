@@ -24,6 +24,17 @@
   overflow: hidden;
   display: flex;
   flex-direction: column;
+  /* Le texte repart du caractère de la racine : un `<dialog>` hérite de son parent du document, même dans la couche du dessus, et ouvert depuis une cellule de gestes (`text-align: end`, `nowrap`, chiffres tabulaires) il s'alignait à droite. */
+  text-align: start;
+  white-space: normal;
+  font-family: var(--font);
+  font-size: var(--fs-base);
+  font-style: normal;
+  font-weight: var(--fw-regular);
+  font-variant-numeric: normal;
+  line-height: var(--lh-normal);
+  letter-spacing: normal;
+  text-transform: none;
 }
 .oto-dialog[data-size="sm"] { inline-size: min(400px, calc(100vw - var(--space-8))); }
 .oto-dialog[data-size="lg"] { inline-size: min(720px, calc(100vw - var(--space-8))); }

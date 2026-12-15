@@ -1,6 +1,6 @@
 // Le moteur des connecteurs décrits (`connecteurs-et-comptes.md` § Moteur des connecteurs décrits) : il exécute une
 // fonction déclarée par l'hôte à partir de sa seule définition. Contrôles des arguments (`checks`) avant tout envoi ;
-// requête composée (en-têtes du connecteur, puis constantes et arguments de la fonction, authentification en dernier ;
+// requête composée (en-têtes du connecteur, résolus sur les réglages du compte, puis constantes et arguments de la fonction, authentification en dernier ;
 // chemin aux `{param}` encodés ; query, listes selon `queryArrays` ; corps JSON quelle que soit la méthode, en table
 // emboîtée ou non ; `encode: json`) ; pagination suivie quand l'agent passe `all_pages` ; contrôles de la réponse
 // (`expect`) ; sortie taillée (`output`, chemins de `strip` compris, `output.ts`) et texte du résultat composé ici ;
@@ -16,20 +16,20 @@ import { PlatformError, type PlatformErrorCode } from "../errors"
 import { cut } from "../journal"
 import { asText, isJsonObject } from "../json"
 import { guardedFetch } from "./address-guard"
-import { renewsOnUnauthorized, sign, type AccountCredential, type AccountMarker, type PreparedAuth, type Signature, type Signer } from "./auth"
+import { renewsOnUnauthorized, resign as resignature, sign, type AccountCredential, type AccountMarker, type PreparedAuth, type Signature, type Signer } from "./auth"
 import { bodyArgument, bodyTable } from "./body-argument"
 import { listedBody } from "./body-list"
 import { bodyEntries, tableBody } from "./body-table"
 import type { ConnectorView, ConnectorFunctionDefinition, ConnectorPagination } from "./definition"
 import { runFileOutput } from "./file-output"
-import { requestJson, type ApiRequest, type ConnectorApi, type Fetch } from "./http"
+import { requestJson, type ApiRequest, type ConnectorApi, type Fetch, type Resign } from "./http"
 import { declaredLevels, refuseUnserved } from "./levels"
 import { metered, type RequestMeter } from "./request-meter"
 import { messageFor, withMessage, type SentMessage } from "./message-call"
 import { consumeSent, uploadOf, type TransitFiles, type Upload } from "./multipart"
 import { shaped } from "./output"
 import { serviceAccountLevel } from "./service-account"
-import { resolveAddress, type AddressSpec } from "./settings"
+import { connectorHeaders, resolveAddress, type AddressSpec } from "./settings"
 
 /** Une fonction décrite prête à courir, préparée une fois à la déclaration (`declaration.ts`). */
 export type PreparedFunction = {
@@ -140,7 +140,7 @@ export type Exchange = {
   api: ConnectorApi
   request: ApiRequest
   fetcher: Fetch
-  resign?: () => Promise<ApiRequest>
+  resign?: Resign
   signature: () => Signature
   download: Fetch
   expect: (answer: unknown) => void
@@ -196,7 +196,12 @@ async function uploadFor(fn: ConnectorFunctionDefinition, call: DescribedCall, a
  * (`message-call.ts`), et, pour une fonction qui envoie des fichiers, le corps multipart déjà encodé,
  * à la place du corps JSON.
  */
-function buildRequest(prepared: PreparedFunction, args: Record<string, unknown>, signature: Signature, sending: { accountId: string; upload: Upload | null; message: SentMessage | null }): ApiRequest {
+function buildRequest(
+  prepared: PreparedFunction,
+  args: Record<string, unknown>,
+  signature: Signature,
+  sending: { accountId: string; headers: Record<string, string>; upload: Upload | null; message: SentMessage | null },
+): ApiRequest {
   const { accountId, upload, message } = sending
   const { connector, fn } = prepared
   const spec = fn.request
@@ -209,7 +214,7 @@ function buildRequest(prepared: PreparedFunction, args: Record<string, unknown>,
   const setHeader = (name: string, value: string) => {
     headers[name.toLowerCase()] = value
   }
-  for (const [name, value] of Object.entries(connector.headers ?? {})) setHeader(name, value)
+  for (const [name, value] of Object.entries(sending.headers)) setHeader(name, value)
   for (const [name, value] of Object.entries(spec.constants?.headers ?? {})) setHeader(name, value)
   for (const [name, argument] of Object.entries(spec.headers)) if (args[argument] !== undefined) setHeader(name, asText(placed(argument)))
   for (const [name, value] of Object.entries(signature.headers)) setHeader(name, value)
@@ -274,7 +279,7 @@ export function pageCount(fn: ConnectorFunctionDefinition, args: Record<string, 
  * (`access_level_denied`, `levels.ts`), puis un contrôle des arguments, rien d'envoyé ; une erreur du tiers
  * traduite par la table ; un contrôle de la réponse ; une adresse saisie qui mène à un hôte interne. Sans secret :
  * `internal` (le compte réel en a un, `runCall` l'a vérifié). Une adresse issue d'une saisie part par le transport gardé
- * (`address-guard.ts`) ; un échange (`oauth2_client_credentials`, `oauth2_jwt_bearer`) rejoue une fois un 401 sur un jeton neuf. État du
+ * (`address-guard.ts`) ; un échange (`oauth2_client_credentials`, `oauth2_refresh_token`, `oauth2_jwt_bearer`) rejoue une fois un 401 sur un jeton neuf, sauf un jeton d'échange obtenu depuis moins d'une minute (`resign`). État du
  * compte : un refus de la table qui marque le compte pose sa marque, un appel réussi la lève (`credential.mark`), sauf
  * quand l'appelant la décide (`settlesMark`). Fichiers (`request.files`, et les pièces jointes d'un message construit,
  * `request.message.attachments`) : lus avant tout envoi, consommés après un
@@ -303,6 +308,7 @@ export async function executeDescribed(
   const fetcherFor = (guarded: boolean): Fetch => (prepared.guarded ? guardedFetch() : (call.fetcher ?? (guarded ? guardedFetch() : (input, init) => fetch(input, init))))
   const identity = connector.accountIdentity && credential.linkedId !== undefined ? { name: connector.accountIdentity.name, value: credential.linkedId } : undefined
   const address = resolveAddress(prepared.address, credential.settings, connector.settings ?? [], identity)
+  const headers = connectorHeaders(connector, credential.settings)
   const api: ConnectorApi = { ...prepared.api, baseUrl: address.url }
   const signer: Signer = { auth: prepared.auth, definition: connector, credential, accountId: call.accountId, fetcherFor }
   const pagination = fn.pagination
@@ -314,12 +320,13 @@ export async function executeDescribed(
     for (let page = 0; page < pages; page++) {
       const pageArgs = current
       let signature: Signature = { headers: {}, query: [] }
-      const signed = async (fresh: boolean) => {
-        signature = await sign(signer, fresh)
-        return buildRequest(prepared, pageArgs, signature, { accountId: call.accountId, upload, message })
+      const built = (signed: Signature) => {
+        signature = signed
+        return buildRequest(prepared, pageArgs, signature, { accountId: call.accountId, headers, upload, message })
       }
-      const resign = renewsOnUnauthorized(prepared.auth) ? () => signed(true) : undefined
-      const request = await signed(false)
+      // Après un 401, une signature neuve, ou aucune (`null`) : le 401 se rend tel quel.
+      const resign: Resign | undefined = renewsOnUnauthorized(prepared.auth) ? async () => resignature(signer).then((signed) => signed && built(signed)) : undefined
+      const request = await built(await sign(signer))
       const expect = (json: unknown) => runExpectations(fn, json)
       const fetcher = metered(fetcherFor(address.guarded), call.meter, page)
       const answer = await read({ api, request, fetcher, resign, signature: () => signature, download: fetcherFor(true), expect })

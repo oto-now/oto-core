@@ -19,6 +19,27 @@ Version 1.0.0 describes the whole package; each later version lists what it chan
 
 ## Unreleased
 
+## 2.10.0 — 2026-12-14
+
+### Assistants
+- `write` creating outside a team folder or your private space puts the content in your private space, unless it passes `space: "everyone"`; the answer says the space.
+- Duplicating a page of another person copies it into your private space, and the copy is yours.
+- Moving or renaming a content keeps its space: a private content stays private, unless under a shared folder of that space; a team's or everyone's takes the rules of its new folders.
+- `write` creating under a shared folder of your private space still takes its share, and now says so: « Space: your private space, but it is shared through <folder>: … also see it. »
+- `write`: `data.exposed` lists who else sees a new content (teams by name and level, people counted), also beyond a team or everyone's space; unchanged without such a share.
+- `node.move` says who gains, loses or changes access (`data.access`), teams by name, people counted, as the screen's move preview; nothing more when access does not change.
+- `node.share` with `subject: "organisation"` on a private content is refused at its summary, without a `confirm_token`.
+
+### Hosts
+- Migrations: apply `20261210074618_platform_espace_ecrit.sql` together with the package (the one migration of this version): every node gets the owner it inherited, written on it (no visibility changes, `updated_at` kept), `owner_kind` becomes required, a node created without owner takes its parent's, and under a session only its parent's or its author's own. The package without it reads an inherited owner as none; the migration without the package writes every new assistant page in the shared space as before, but private pages moved under a shared folder stay private. Two package versions on one database (canary and production) cannot run around it: the previous package on a migrated database fails `admin_node transfer_owner` with `inherit` (`23514`), this package on a database not yet migrated refuses every write that falls into a private space by default (`42501`). Apply the migration, then deploy this package to every host reading that database at once; until then, do not transfer with `inherit`. The backfill rewrites every node without owner in one transaction that blocks writes on `nodes`: plan it outside working hours on a large database. It stops before writing anything (`espace_ecrit_partages_herites`) if a private content would take the share of a folder of the same person above it: move that content out of the folder or remove the share, then apply it again.
+- Schemas: `writeNodeSchema` takes `space` (`"everyone"` or `"private"`), for a creation only.
+- UI: « Partager · <espace> » of a node names the space written on it (its owner), no longer the section of its path.
+- Server: `transferOwner` writes the new owner on the node and on the descendants that share its space; `inherit` writes its parent's.
+- Server: `duplicateNode` copies a page of another person into the caller's private space (`private/<handle>`), the copy owned by the caller; refused (`invalid_arguments`) to a caller without a private space.
+- UI: the move confirmation's fallback line no longer says the owner changes (`DEPLACEMENT_RAIL.proprietaireSeul`).
+- Server: `moveNode` takes its 4th argument as options, `{ action, describeAccess }` (was `action`): `"rename"` becomes `{ action: "rename" }`; `describeAccess: true` adds `access` to the result. No migration.
+- UI: the sign-up waiting screen (« Votre espace se prépare ») now leaves for the new organisation: it probes `/favicon.ico` at its address instead of its root, whose redirect to sign-in the browser blocked, so the screen never left. The host serves `/favicon.ico` without redirecting to sign-in, as the reference middleware does.
+
 ## 2.9.0 — 2026-12-11
 
 ### Assistants

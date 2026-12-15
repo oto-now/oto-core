@@ -102,7 +102,9 @@ describe.skipIf(!sqlConfigured || privatePending)(
       // E05-S12 (AC-1) : chaque partie s'ouvre par sa ligne de faits, sur le vrai schéma.
       expect(first).toContain(`\n\n## Context: everyone (contexte)\nOrganisation: ${org.name}.\n`)
       expect(first).toContain(`\n\n## Context: team Conseil (conseil/contexte)\nTeam Conseil. Lead: ${ACME_PEOPLE.jb.name}.\n`)
-      expect(first).toContain(`\n\n→ page: ${grille.title} — ${grille.summary} (${GRILLE})\n\nLinked pages:\n- ${GRILLE} — ${grille.title} — ${grille.summary}\n\n`)
+      // 2026-12-14 : plus de liste « Linked pages: », la ligne du bloc `reference` dit déjà la page.
+      expect(first).toContain(`\n\n→ page: ${grille.title} — ${grille.summary} (${GRILLE})\n\n`)
+      expect(first).not.toContain("Linked pages:")
       // 2026-10-27 : l'adresse d'Oto en première règle ; nouveautés et contenus récents en un bloc, en fin de texte ; ni
       // étapes, ni procédures utiles ; la procédure décidée en tête des proches.
       expect(first).toMatch(/\n## How this workspace works\n- This Oto is at /)

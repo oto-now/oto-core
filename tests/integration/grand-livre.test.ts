@@ -1,6 +1,6 @@
 // @vitest-environment node
 // Le grand livre de la clé de l'hôte, sur une vraie base (`connecteurs-et-comptes.md` § Grand livre de la clé de l'hôte ;
-// oto-now/oto-core#353, #70 ; migration `20261214183645`) : un appel d'une fonction à coût servi par la clé de l'hôte est
+// oto-now/oto-core#353, #70 ; migration `20261215154439`) : un appel d'une fonction à coût servi par la clé de l'hôte est
 // réservé au pire cas avant l'appel au tiers, puis réglé au réel ; un refus du tiers à la première requête libère la
 // réservation ; un envoi sans réponse se règle au pire cas (`unknown_outcome`), une réponse 2xx refusée ensuite aussi
 // (`worst_case`) ; une consommation illisible se règle au pire cas ; une réservation orpheline se règle au pire cas au balayage ; un appel
@@ -25,7 +25,7 @@ import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
 import { codeOf, createSqlFixtures, SQL_SKIP_REASON, sqlConfigured, testAdminSql, type SqlFixtures, type SqlReferenceOrg } from "../helpers/sql"
 
-const VERSION = "20261214183645"
+const VERSION = "20261215154439"
 const pending = (await pendingMigrations()).includes(VERSION)
 
 /** Le connecteur servi par la clé de l'hôte (`holder: host`, mode `platform`), réglé en jetons. */
@@ -133,6 +133,9 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     }
     llmAccount = await fx.createAccount(o.org.id, { connector: LLM, ownerKind: "org", label: "Llm Acme", mode: "reel" })
     otherAccount = await fx.createAccount(other.org.id, { connector: LLM, ownerKind: "org", label: "Llm Other", mode: "reel" })
+    // Une fonction facturée exige l'écriture sur le compte qui la sert (garde de dépense) : les personnes qui appellent l'ont.
+    await fx.addRule({ orgId: o.org.id, accountId: llmAccount, userId: o.people.claire.id, level: "write" })
+    await fx.addRule({ orgId: other.org.id, accountId: otherAccount, userId: other.people.claire.id, level: "write" })
     claire = await person(o, o.people.claire)
     ada = await person(o, o.people.ada)
     stranger = await person(other, other.people.claire)
@@ -277,6 +280,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const label = `Crm ${hex(3)}`
     const id = await fx.createAccount(o.org.id, { connector: CLIENT, ownerKind: "org", label, mode: "reel" })
     await setAccountSecret(ada.db, ada.identity, { account_id: id, input: { secret: { api_key: `k_${randomBytes(12).toString("hex")}` } } })
+    await fx.addRule({ orgId: o.org.id, accountId: id, userId: o.people.claire.id, level: "write" })
     vi.stubGlobal("fetch", vi.fn(async () => json({ name: "Contoso", scopes: ["read"], credits_used: 3 })))
     await callFunction(claire.db, claire.identity, { function: `${CLIENT}.get_company`, arguments: {}, account: label }, { origin: ORIGIN })
     expect(await lines(o.org.id, CLIENT)).toEqual([])

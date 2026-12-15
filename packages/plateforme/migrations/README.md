@@ -615,9 +615,36 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   (canari et production) ne tiennent pas autour d'elle : l'ancien paquet sur base migrée échoue sur `transfer_owner`
   `inherit` (23514), le nouveau sur base non migrée refuse toute création privée par défaut (42501) ; migration, puis
   paquet sur tous les hôtes de la base à la fois.
-  Privilèges redits ; aucune table, colonne, policy ni index. Fichier de développement, à réunir avec les autres de
-  la version avant le tag.
-- `20261214183645_platform_grand_livre.sql` (non publiée ; connecteurs et comptes, § Grand livre de la clé de l'hôte ;
+  Privilèges redits ; aucune table, colonne, policy ni index. Seule migration de la 2.10.0 : rien à réunir.
+- `20261211141649_platform_sieges_des_connecteurs.sql` (sièges désignés d'un connecteur à clé de l'hôte, connecteurs et
+  comptes § Compte de l'hôte et compte rattaché) : la table `connector_seats` (organisation, connecteur, personne,
+  `assigned_by`, `assigned_at` ; clé primaire `(org_id, connector, user_id)`), sa clé vers `members` en cascade (un
+  non-membre refusé, le siège d'une personne retirée libéré dans la même transaction), sa clé vers `connectors`, un index
+  `(org_id, user_id)` ; RLS : lecture par les membres, ajout sous le rôle du serveur seul (`platform_server`), retrait par
+  `release_seat_accounts` seule, aucune mise à jour. La table `hosted_releases` (connecteur, identifiant chez le tiers, raison, date ; clé primaire
+  `(connector, linked_id)`, clé vers `connectors`, aucune vers `orgs`) : les identifiants libérés en attente de suppression
+  chez le tiers, lus par le rôle du serveur seul, écrits par les fonctions qui suivent. `hosted_ids_released`
+  (identifiants qu'aucun compte en usage ne porte plus : non désactivé et, compte personnel, dont la personne est encore
+  membre) et `queue_hosted_releases` (sous le verrou 7601 de chaque identifiant, celui de `link_hosted_account` ; met en
+  attente et rend), appelées par les seules fonctions de la base ; `release_seat_accounts`, accordée au rôle du serveur
+  seul (retrait d'une désignation : la ligne de membre verrouillée d'abord, comme le retrait d'un membre, la désignation
+  supprimée, comptes désactivés `seat_removed`, identifiants mis en attente et rendus ; `null` sans désignation) ; les
+  déclencheurs `members_release_hosted` (après le retrait d'un membre : ses comptes reliés de l'organisation désactivés
+  `member_removed`, identifiants mis en attente) et `accounts_release_hosted` (après la suppression d'un compte relié,
+  organisation comprise). `link_hosted_account` re-versionnée à signature identique (la ligne de membre partagée au
+  contrôle d'appartenance, lue dans `members` ; l'identifiant relié sort de `hosted_releases`). Reprise unique à l'application
+  (`release_orphan_hosted_accounts`) : les comptes reliés en usage d'une personne qui n'est plus membre de leur
+  organisation passent `disabled` (`member_removed`), leurs identifiants libérés en file. `forget_user` re-versionnée à signature identique (les sièges de la personne, `assigned_by`).
+  Additif, sauf la reprise (des comptes orphelins désactivés) ; le paquet sans elle échoue sur les seules routes des
+  sièges. Rien à relancer avant.
+  Rollback dans le fichier.
+- `20261215004835_platform_date_du_jeton.sql` (non publiée ; connecteurs et comptes, § Comptes à plusieurs champs et
+  réglages) : la colonne `accounts.token_obtained_at`, la date d'obtention du jeton rangé dans `token_ciphertext`, posée à
+  chaque écriture du jeton et effacée avec lui, lue par `authenticated`, écrite sous le rôle du serveur seul
+  (`platform_server`). Après un 401, le jeton d'un échange obtenu depuis moins d'une minute ne se renouvelle pas.
+  Additif ; le paquet sans elle échoue sur l'appel d'un compte à jeton ; un paquet plus ancien avec elle la laisse
+  telle quelle. Rien à relancer avant. Rollback dans le fichier.
+- `20261215154439_platform_grand_livre.sql` (non publiée ; connecteurs et comptes, § Grand livre de la clé de l'hôte ;
   oto-now/oto-core#353, #70) : la table `platform.usage_ledger`, une ligne par unité de chaque appel servi par la clé de
   l'hôte d'une fonction qui déclare un `cost` (appel, organisation, personne, compte, connecteur, fonction, unité, pire
   cas, quantité, état `held` ou `settled`, source de la quantité réglée, dates de réservation, d'échéance et de
@@ -629,7 +656,7 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   (réserve au pire cas, sur un compte de l'organisation et du connecteur), `settle_usage` (règle une réservation en
   cours), `release_usage` (supprime une réservation en cours), `sweep_usage` (règle au pire cas les réservations
   échues, `swept`) et `read_usage` (les quantités réglées d'un mois, à la date de règlement, et au mois en cours les
-  réservations) ; `forget_user` re-versionnée à signature identique, son corps celui de `20261117220000` (la personne
+  réservations) ; `forget_user` re-versionnée à signature identique, son corps celui de `20261211141649` (la personne
   s'efface du grand livre, `user_id` à nul). Additif ; le paquet sans elle refuse tout appel d'une fonction à coût sur
   la clé de l'hôte (`internal`, rien n'est envoyé) ; un paquet plus ancien avec elle n'y écrit rien. Rien à relancer
   avant. Rollback dans le fichier.

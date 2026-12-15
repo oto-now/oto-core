@@ -88,6 +88,7 @@ describe.skipIf(!sqlConfigured || privatePending)(name(SUITE), () => {
     await fx.addRule({ orgId: org.org.id, accountId: account, teamId: org.teams.support, level: "read" })
     await fx.addRule({ orgId: org.org.id, nodeId: page, teamId: org.teams.support, level: "read" })
     await fx.addActivation(org.org.id, "mail")
+    await admin`insert into platform.connector_seats (org_id, connector, user_id, assigned_by) values (${org.org.id}, 'mail', ${claire.id}, ${org.people.ada.id})`
     await admin`
       insert into platform.connector_consents (state_hash, org_id, user_id, connector, expires_at)
       values (${sha()}, ${org.org.id}, ${claire.id}, 'mail', ${inMinutes(10)})`

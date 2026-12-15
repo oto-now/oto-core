@@ -1,5 +1,5 @@
 import type { AnchorHTMLAttributes, ReactNode } from "react"
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MemberView, ReglagesDesListes, TeamView } from "@otomata_tech/oto_platform/schemas"
 import { ContexteDeLHote, CoquilleOto, EcranEquipes, EcranEquipesChargement, type EcranEquipesProps } from "@otomata_tech/oto_platform/ui"
@@ -172,6 +172,21 @@ describe("EcranEquipes header and tabs (AC1, AC-d1)", () => {
     expect(casesDesEquipes(dialogue)).toEqual(["Support", "Ventes"])
   })
 
+  it("should open « Inviter quelqu'un » in an organisation without teams with no « Équipes » section and no error on the email, even once the empty field is left", async () => {
+    rendre({ equipes: { data: [] }, optionsDInvitation: { data: { roles: ["member", "admin"], teams: [], teamRequired: false } } })
+
+    fireEvent.click(screen.getByRole("button", { name: "Inviter quelqu'un" }))
+
+    const dialogue = screen.getByRole("dialog", { name: "Inviter quelqu'un" })
+    const champ = within(dialogue).getByLabelText("Adresse email")
+    expect(champ).toHaveFocus()
+    fireEvent.blur(champ)
+    await act(async () => {})
+    expect(within(dialogue).queryByRole("group", { name: "Équipes" })).toBeNull()
+    expect(within(dialogue).queryByText(/Elle rejoint les équipes/)).toBeNull()
+    expect(within(dialogue).queryByText("Saisissez une adresse email valide.")).toBeNull()
+  })
+
   it("should fix the member role and offer the led teams only to a lead (H72)", () => {
     rendre({ moi: { userId: CLAIRE, estAdmin: false, equipesDirigees: [VENTES] }, optionsDInvitation: { data: { roles: ["member"], teams: [{ id: VENTES, name: "Ventes" }], teamRequired: true } } })
 
@@ -216,8 +231,8 @@ describe("EcranEquipes states (AC2)", () => {
     rendre({ equipes: { error: ECHEC } })
 
     expect(screen.getByRole("alert")).toHaveTextContent(ECHEC)
-    expect(lignes("Les personnes de Démo").map((ligne) => cellules(ligne)[1])).toEqual(["Membre", "Membre"])
-    expect(screen.queryByRole("button", { name: /invitations/ })).toBeNull()
+    expect(lignes("Les personnes de Démo").map((ligne) => cellules(ligne)[0])).toEqual(["Ada Martin · vousada@demo.test", "Claire Morelclaire@demo.test"])
+    expect(screen.queryByRole("button", { name: /Invitations/ })).toBeNull()
     expect(screen.queryByText(/inconnue/)).toBeNull()
   })
 
@@ -238,29 +253,31 @@ describe("EcranEquipes states (AC2)", () => {
 })
 
 describe("EcranEquipes people table (AC4 to AC7, AC-d1)", () => {
-  it("should list the people and the pending invitations by name, with status, role, teams and last sign-in, no default team (E05-S13, AC-26)", () => {
+  it("should list the people and the pending invitations by name, with role, teams and last sign-in, a badge on a pending invitation only, no status column nor default team (E05-S13, AC-26)", () => {
     rendre()
 
     const tableau = screen.getByRole("table", { name: "Les personnes de Démo" })
-    expect(within(tableau).getAllByRole("columnheader").map((entete) => entete.textContent)).toEqual([
-      "Personne",
-      "Statut",
-      "Rôle",
-      "Équipes",
-      "Dernière connexion",
-      "Actions",
-    ])
+    expect(within(tableau).getAllByRole("columnheader").map((entete) => entete.textContent)).toEqual(["Personne", "Rôle", "Équipes", "Dernière connexion", "Actions"])
+    // La colonne des gestes est nommée pour les lecteurs d'écran, sans intitulé visible.
+    expect(within(tableau).getByRole("columnheader", { name: "Actions" }).querySelector(".oto-sr-only")).toHaveTextContent("Actions")
     const [ada, claire, invitation] = lignes("Les personnes de Démo")
-    expect(cellules(ada).slice(0, 5)).toEqual(["Ada Martin · vousada@demo.test", "Membre", "Administrateur", "Ventes", "20 septembre 2026"])
-    expect(cellules(claire).slice(0, 5)).toEqual(["Claire Morelclaire@demo.test", "Membre", "Membre", "SupportVentes", "Jamais"])
-    expect(cellules(invitation).slice(0, 5)).toEqual(["new@demo.testinvitée par Ada Martin", "Invitée", "Membre", "Ventes", "expire le 1 octobre 2026"])
+    expect(cellules(ada).slice(0, 4)).toEqual(["Ada Martin · vousada@demo.test", "Administrateur", "Ventes", "20 septembre 2026"])
+    expect(cellules(claire).slice(0, 4)).toEqual(["Claire Morelclaire@demo.test", "Membre", "SupportVentes", "Jamais"])
+    expect(cellules(invitation).slice(0, 4)).toEqual(["new@demo.testEn attenteinvitée par Ada Martin", "Membre", "Ventes", "expire le 1 octobre 2026"])
+  })
+
+  it("should hide the teams column in an organisation without any team", () => {
+    rendre({ equipes: { data: [] }, membres: { data: MEMBRES.map((membre) => ({ ...membre, teams: [] })) }, invitations: { data: [{ ...INVITATION, teamIds: [] }] } })
+
+    const tableau = screen.getByRole("table", { name: "Les personnes de Démo" })
+    expect(within(tableau).getAllByRole("columnheader").map((entete) => entete.textContent)).toEqual(["Personne", "Rôle", "Dernière connexion", "Actions"])
   })
 
   it("should sort by name in the order of the address, and ask the host for the other order", () => {
     rendre({ reglages: { q: "", order: "desc" } })
 
     expect(lignes("Les personnes de Démo").map((ligne) => cellules(ligne)[0])).toEqual([
-      "new@demo.testinvitée par Ada Martin",
+      "new@demo.testEn attenteinvitée par Ada Martin",
       "Claire Morelclaire@demo.test",
       "Ada Martin · vousada@demo.test",
     ])
@@ -269,17 +286,41 @@ describe("EcranEquipes people table (AC4 to AC7, AC-d1)", () => {
     expect(hote.naviguer).toHaveBeenCalledWith("/teams?tab=members")
   })
 
-  it("should count the people and the invitations in tiles that filter the table through the address", () => {
-    rendre({ reglages: { q: "", order: "asc", filter: "invitations" } })
+  it("should filter the pending invitations with a chip, through the address, and give no count tiles", () => {
+    rendre()
 
-    const tuiles = within(screen.getByRole("group", { name: "Les personnes en chiffres" })).getAllByRole("button")
-    expect(tuiles.map((tuile) => [tuile.textContent, tuile.getAttribute("aria-pressed")])).toEqual([
-      ["2personnesdans Démo", "false"],
-      ["1invitationen attente de réponse", "true"],
-    ])
-    expect(lignes("Les personnes de Démo").map((ligne) => cellules(ligne)[1])).toEqual(["Invitée"])
-    fireEvent.click(tuiles[0])
+    expect(screen.queryByRole("group", { name: "Les personnes en chiffres" })).toBeNull()
+    const puce = screen.getByRole("button", { name: "Invitations en attente · 1" })
+    expect(puce).toHaveAttribute("aria-pressed", "false")
+    fireEvent.click(puce)
+    expect(hote.naviguer).toHaveBeenCalledWith("/teams?tab=members&filter=invitations")
+
+    cleanup()
+    rendre({ reglages: { q: "", order: "asc", filter: "invitations" } })
+    expect(lignes("Les personnes de Démo").map((ligne) => cellules(ligne)[0])).toEqual(["new@demo.testEn attenteinvitée par Ada Martin"])
+    fireEvent.click(screen.getByRole("button", { name: "Invitations en attente · 1", pressed: true }))
     expect(hote.naviguer).toHaveBeenCalledWith("/teams?tab=members")
+  })
+
+  it("should give no invitation chip when none is pending", () => {
+    rendre({ invitations: { data: [] } })
+
+    expect(screen.queryByRole("button", { name: /Invitations en attente/ })).toBeNull()
+  })
+
+  it("should show the search only past eight rows, or while a search is set", () => {
+    rendre()
+    expect(screen.queryByRole("searchbox", { name: "Chercher une personne" })).toBeNull()
+
+    cleanup()
+    const nombreux: MemberView[] = Array.from({ length: 8 }, (_, rang) => ({
+      ...MEMBRES[1],
+      userId: `0b6f1f0e-1c1a-4a8e-9a51-0d7c1a2b3d${String(rang).padStart(2, "0")}`,
+      email: `p${rang}@demo.test`,
+      name: `Personne ${rang}`,
+    }))
+    rendre({ membres: { data: [MEMBRES[0], ...nombreux] }, invitations: { data: [] } })
+    expect(screen.getByRole("searchbox", { name: "Chercher une personne" })).toBeInTheDocument()
   })
 
   it("should search a name or an address on submit, and say when nobody matches with a way back to everyone", () => {

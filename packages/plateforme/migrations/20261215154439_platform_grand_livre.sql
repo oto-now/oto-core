@@ -16,8 +16,8 @@
 --    (une réservation déjà balayée garde son pire cas) ; libérer supprime la réservation ; le balayage règle au pire cas
 --    les réservations échues (`swept`) ; la lecture rend les quantités réglées d'un mois (à la date de règlement) et les
 --    réservations en cours.
--- 3. `forget_user`, re-versionnée à signature identique : la personne s'efface du grand livre (`user_id` à nul), les
---    quantités restent.
+-- 3. `forget_user`, re-versionnée à signature identique (corps de 20261211141649) : la personne s'efface du grand livre
+--    (`user_id` à nul), les quantités restent.
 -- Purement additive : une table, cinq fonctions, une fonction re-versionnée.
 
 CREATE TABLE platform.usage_ledger (
@@ -305,6 +305,10 @@ begin
   -- déclencheur y a écrites ; la personne n'y reste ni comme auteur ni comme sujet, la ligne garde le geste
   update platform.account_share_events set actor_user_id = null where actor_user_id = p_user;
   update platform.account_share_events set subject_id = null where subject_kind = 'user' and subject_id = p_user;
+  -- ses sièges désignés sur un connecteur (sièges des connecteurs), partis déjà avec ses lignes `members` ; qui a désigné
+  -- une personne s'efface
+  delete from platform.connector_seats where user_id = p_user;
+  update platform.connector_seats set assigned_by = null where assigned_by = p_user;
   -- le grand livre de la clé de l'hôte : les quantités restent, sans la personne
   update platform.usage_ledger set user_id = null where user_id = p_user;
 end;
@@ -316,4 +320,4 @@ REVOKE ALL ON FUNCTION platform.forget_user(p_user uuid) FROM PUBLIC;
 --   drop function platform.read_usage(uuid, date) ; drop function platform.sweep_usage() ;
 --   drop function platform.release_usage(uuid) ; drop function platform.settle_usage(uuid, text[], numeric[], text[]) ;
 --   drop function platform.hold_usage(uuid, uuid, uuid, uuid, text, text, text[], numeric[], integer) ;
---   forget_user : reprendre son corps de 20261117220000 ; drop table platform.usage_ledger.
+--   forget_user : reprendre son corps de 20261211141649 ; drop table platform.usage_ledger.

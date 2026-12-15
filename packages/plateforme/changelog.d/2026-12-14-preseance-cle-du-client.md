@@ -1,0 +1,2 @@
+### Hosts
+- Server: on a connector where an organisation has both its own key and an account on the host's key (`holder: host`), a call is now served by the client's account first, at every step (personal, running team, organisation), and by the host's key only when no account of the client serves; a call that names the host's account is still served by it. Before, a team account on the host's key came before the organisation's own key, and two organisation accounts made the call ambiguous. `context` says the same account. No migration, nothing to do.

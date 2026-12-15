@@ -101,7 +101,7 @@ export const LANCER = {
 /** L'aparté « Brancher votre assistant » (E02-S04, E11-S09 ; 1.4.13) : l'état et la fenêtre du guide. */
 export const BRANCHEMENT = {
   /** Le titre court de l'îlot (1.4.13) : il tient sur une ligne avec « Brancher » ; les assistants se nomment dessous. */
-  titre: "Brancher votre assistant",
+  titre: "Brancher votre assistant IA",
   assistants: ["Claude", "ChatGPT", "Mistral"],
   assistantsLu: "Assistants pris en charge",
   brancher: "Brancher",
@@ -113,5 +113,5 @@ export const BRANCHEMENT = {
 export const PREMIER_JOUR = {
   rien: "Rien n'a encore tourné",
   texte:
-    "Votre assistant lit vos pages, suit vos procédures et appelle vos outils, dans la limite de vos droits. Branchez-le d'abord avec « Brancher ».",
+    "Votre assistant IA (Claude, ChatGPT, Mistral…) lit vos pages, suit vos procédures et appelle vos outils, dans la limite de vos droits. Branchez-le d'abord avec « Brancher ».",
 } as const

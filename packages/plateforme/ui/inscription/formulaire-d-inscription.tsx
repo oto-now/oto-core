@@ -206,7 +206,7 @@ export function FormulaireDInscription({ conditions }: FormulaireDInscriptionPro
             <Field label="Adresse" hint="Lettres minuscules, chiffres et tirets.">
               <Input type="text" autoComplete="off" value={slugVu} maxLength={40} onChange={(e) => changer(() => setSlug(e.target.value.toLowerCase()))} />
             </Field>
-            <Field label="Préfixe des outils" hint="Il nomme les outils de vos assistants (préfixe_context…) et ne changera plus.">
+            <Field label="Préfixe des outils" hint="Il nomme les outils de vos assistants IA (préfixe_context…) et ne changera plus.">
               <Input type="text" autoComplete="off" value={prefixeVu} maxLength={12} onChange={(e) => changer(() => setPrefixe(e.target.value.toLowerCase()))} />
             </Field>
           </>

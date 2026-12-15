@@ -123,7 +123,8 @@ export async function setAccountSecret(db: PlatformDb, identity: Identity, input
     const written = await sql`
       update platform.accounts
          set secret_ciphertext = ${ciphertext}, secret_fields = ${Object.keys(fields).sort()}::text[], settings = ${sql.json(nextSettings)},
-             secret_updated_at = now(), secret_origin = ${origin}, token_ciphertext = null, token_expires_at = null
+             secret_updated_at = now(), secret_origin = ${origin}, token_ciphertext = null, token_expires_at = null,
+             token_obtained_at = null
        where id = ${id} and secret_updated_at is not distinct from ${version}::text::timestamptz
        returning id`
     if (written.length > 0) await sql`select platform.forget_account_probe(${id})`
@@ -181,22 +182,49 @@ export function connectorForms(connector: string, declared: DeclaredConnector | 
     })
 }
 
-/** Le jeton d'un échange, lu et écrit sur la ligne du compte, chiffré à part du secret saisi. */
-export function tokenStore(db: PlatformDb, accountId: string): TokenStore {
+/**
+ * Le secret d'un compte tel qu'ouvert pour un appel : ses champs (ceux du compte, jamais ceux de l'hôte) et sa version
+ * (`secret_updated_at`), tenus à jour par les écritures de son `tokenStore`.
+ */
+type OpenedSecret = { fields: Record<string, string>; version: string | null }
+
+/**
+ * Le jeton d'un échange ou d'un consentement, lu et écrit sur la ligne du compte, chiffré à part du secret saisi, avec sa
+ * date d'obtention (`token_obtained_at`). Une écriture ne vaut que si le secret du compte n'a pas changé depuis son
+ * ouverture (`secret_updated_at` inchangé, condition de l'`update` lui-même) : un jeton obtenu par l'ancienne saisie ne
+ * remplace jamais celui de la nouvelle. Les champs rendus avec le jeton (un jeton de rafraîchissement neuf) sont fusionnés
+ * dans le secret ouvert et rangés chiffrés par la même écriture, qui avance la version.
+ */
+export function tokenStore(db: PlatformDb, accountId: string, opened: OpenedSecret): TokenStore {
   return {
     async read() {
-      const [row] = await inTransaction(db, "tokenStore: account_token", (sql) => sql<{ token: string | null; expires_at: string | null; scopes: string[] | null }[]>`
-        select platform.account_token(${accountId}) as token, to_json(a.token_expires_at) #>> '{}' as expires_at, a.granted_scopes as scopes
+      const [row] = await inTransaction(db, "tokenStore: account_token", (sql) => sql<{ token: string | null; expires_at: string | null; obtained_at: string | null; scopes: string[] | null }[]>`
+        select platform.account_token(${accountId}) as token, to_json(a.token_expires_at) #>> '{}' as expires_at,
+               to_json(a.token_obtained_at) #>> '{}' as obtained_at, a.granted_scopes as scopes
           from platform.accounts a where a.id = ${accountId}`)
       if (!row?.token) return null
-      return { token: decryptToken(accountId, row.token), expiresAt: row.expires_at ? new Date(row.expires_at) : null, ...(row.scopes ? { scopes: row.scopes } : {}) }
+      return {
+        token: decryptToken(accountId, row.token),
+        expiresAt: row.expires_at ? new Date(row.expires_at) : null,
+        ...(row.obtained_at ? { obtainedAt: new Date(row.obtained_at) } : {}),
+        ...(row.scopes ? { scopes: row.scopes } : {}),
+      }
     },
-    async write({ token, expiresAt, scopes }: StoredToken) {
-      const ciphertext = encryptToken(accountId, token)
+    async write({ token, expiresAt, scopes }: StoredToken, secret?: Readonly<Record<string, string>>) {
+      const access = encryptToken(accountId, token)
+      const fields = secret ? { ...opened.fields, ...secret } : null
       // Des droits dits remplacent ceux du compte ; sans eux (un échange, un compte de service sans niveaux), rien n'y touche.
-      await inTransaction(db, "tokenStore: accounts update", (sql) => sql`
-        update platform.accounts set token_ciphertext = ${ciphertext}, token_expires_at = ${expiresAt}, granted_scopes = coalesce(${scopes ?? null}::text[], granted_scopes)
-         where id = ${accountId}`, "server")
+      const [written] = await inTransaction(db, "tokenStore: accounts update", (sql) => sql<{ version: string | null }[]>`
+        update platform.accounts
+           set token_ciphertext = ${access}, token_expires_at = ${expiresAt}, token_obtained_at = now(),
+               granted_scopes = coalesce(${scopes ?? null}::text[], granted_scopes)
+               ${fields ? sql`, secret_ciphertext = ${encryptCredential(accountId, fields)}, secret_fields = ${Object.keys(fields).sort()}::text[], secret_updated_at = now()` : sql``}
+         where id = ${accountId} and secret_updated_at is not distinct from ${opened.version}::text::timestamptz
+         returning to_json(secret_updated_at) #>> '{}' as version`, "server")
+      if (!written) return false
+      opened.version = written.version
+      if (fields) opened.fields = fields
+      return true
     },
   }
 }
@@ -235,45 +263,32 @@ async function consentOpener(
   if (!row?.secret) throw await remedy.refuse(`Account « ${account.label} » is not connected yet.`)
   const ciphertext = row.secret
   const id = account.id
-  let version = row.secret_updated_at
+  const version = row.secret_updated_at
   const mark = accountMarker(db, row.mark, remedy)
   return async () => {
     const opened = decryptCredential(id, ciphertext)
-    const fields = "fields" in opened ? opened.fields : {}
+    const secret: OpenedSecret = { fields: "fields" in opened ? opened.fields : {}, version }
+    const tokens = tokenStore(db, id, secret)
     const consent: ConsentCredential = {
       application,
-      refreshToken: fields.refresh_token ?? null,
+      refreshToken: secret.fields.refresh_token ?? null,
       async renewed(token, rotated, scopes) {
-        const access = encryptToken(id, token.token)
-        if (rotated === null) {
-          await inTransaction(db, "consent: renewed", (sql) => sql`
-            update platform.accounts set token_ciphertext = ${access}, token_expires_at = ${token.expiresAt}, granted_scopes = coalesce(${scopes}::text[], granted_scopes)
-             where id = ${id}`, "server")
-          return
-        }
-        const secret = encryptCredential(id, { refresh_token: rotated })
-        const [written] = await inTransaction(db, "consent: rotated", (sql) => sql<{ version: string }[]>`
-          update platform.accounts
-             set secret_ciphertext = ${secret}, secret_fields = ${["refresh_token"]}::text[], secret_updated_at = now(),
-                 token_ciphertext = ${access}, token_expires_at = ${token.expiresAt}, granted_scopes = coalesce(${scopes}::text[], granted_scopes)
-           where id = ${id} and secret_updated_at is not distinct from ${version}::text::timestamptz
-           returning to_json(secret_updated_at) #>> '{}' as version`, "server")
+        const written = await tokens.write({ ...token, ...(scopes ? { scopes } : {}) }, rotated === null ? undefined : { refresh_token: rotated })
         if (!written) {
-          console.error(`[platform] connector ${definition.name}: account ${id} renewed meanwhile, its newer refresh token kept`)
+          console.error(`[platform] connector ${definition.name}: account ${id} renewed or connected again meanwhile, its newer tokens kept`)
           return
         }
-        version = written.version
-        consent.refreshToken = rotated
+        if (rotated !== null) consent.refreshToken = rotated
       },
       async revoked(reason) {
         await inTransaction(db, "consent: revoked", (sql) => sql`
           update platform.accounts set status = 'error', status_reason = ${cut(reason, 500)}
-           where id = ${id} and secret_updated_at is not distinct from ${version}::text::timestamptz`, "server")
+           where id = ${id} and secret_updated_at is not distinct from ${secret.version}::text::timestamptz`, "server")
         console.error(`[platform] connector ${definition.name}: the consent of account ${id} no longer holds, account to connect again`)
         return remedy.refuse(reconnectSaid(definition.name, account.label, reason, own))
       },
     }
-    return { fields: {}, settings: {}, tokens: tokenStore(db, id), consent, mark }
+    return { fields: {}, settings: {}, tokens, consent, mark }
   }
 }
 
@@ -363,11 +378,13 @@ export async function liveCredential(where: ConnectWhere, account: CallAccount, 
   // Un secret v1 ne dit pas ses champs : il se contrôle une fois ouvert.
   if (row.secret_fields.length > 0) await refuseMissing(row.secret_fields)
   const ciphertext = row.secret
+  const version = row.secret_updated_at
   const mark = accountMarker(db, row.mark, remedy)
   return async () => {
     const fields = ciphertext ? fieldsOf(declared, decryptCredential(account.id, ciphertext)) : {}
     await refuseMissing(Object.keys(fields))
-    return { fields: { ...fields, ...readHostFields(declared, identity.org) }, settings: checked.settings, tokens: tokenStore(db, account.id), mark, ...(linkedId !== undefined ? { linkedId } : {}) }
+    const tokens = tokenStore(db, account.id, { fields, version })
+    return { fields: { ...fields, ...readHostFields(declared, identity.org) }, settings: checked.settings, tokens, mark, ...(linkedId !== undefined ? { linkedId } : {}) }
   }
 }
 

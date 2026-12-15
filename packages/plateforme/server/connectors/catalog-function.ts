@@ -10,6 +10,7 @@ import { servedName } from "../catalog/registry"
 import { PlatformError } from "../errors"
 import { accountAccess, type AccessView } from "./accesses"
 import { backgroundTraits, servedDescription } from "./background-declaration"
+import { spendsOnCall } from "./cost"
 import type { ConnectorDefinition, ConnectorFunctionDefinition, ConnectorView } from "./definition"
 import { describedSummary, runDescribed, type DescribedCall, type PreparedFunction } from "./engine"
 import { errorTable } from "./error-table"
@@ -120,6 +121,8 @@ export function catalogFunction({ connector, fn, byAccess, schema, refusals }: S
     ...backgroundTraits(fn),
     // Une lecture libre (`free_read`) : `read` l'exécute (`runsByRead`) ; toute autre ne court que par `call`.
     ...(fn.freeRead === true ? { freeRead: true as const } : {}),
+    // Un coût en unité facturée : la fonction exige l'écriture sur le compte qui la sert (`requiredAccountLevel`).
+    ...(spendsOnCall(fn) ? { spends: true as const } : {}),
     schema,
     examples: fn.examples.map((example) => ({ ...example.input })),
     refusals,

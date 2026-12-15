@@ -579,7 +579,12 @@ registerFunctions([/* fonctions de l'ERP */])
   (face `server`), fonctions pures, en donnent le pire cas, la quantité à régler et la relève à votre service. Un coût
   en plusieurs unités (`cost.units`, des jetons à plusieurs tarifs) se lit par `costsOf` et `settledQuantities`, une
   valeur par unité ; `connectorCostUnits(name)` donne les unités facturées de chaque fonction d'un connecteur, à mettre
-  à votre barème.
+  à votre barème. Une fonction dont le coût dit une unité facturée (`unit`, ou `units`) exige l'écriture sur le compte
+  qui la sert, quel qu'il soit ; sans elle, `forbidden` et `details` de type `SpendRefusal` (face `schemas`) : `reason`
+  et `refusal` `"write_required"`, `connector`, `function`, `administrators` (`{ name }`, ceux qui donnent l'écriture
+  sur ce compte : les responsables d'un compte d'équipe, la personne à qui est un compte personnel, sinon les
+  administrateurs, l'administrateur qui a adopté le connecteur en tête), sans montant. Un coût sans unité ne compte que
+  les appels : il ne dépense pas.
 - **Grand livre de votre clé** : un appel d'une fonction à coût servi par votre clé (`holder: host`) est réservé au pire
   cas avant l'appel au tiers, puis réglé sur ce que le tiers a servi : au réel pour une page lue, au pire cas pour une
   réponse 2xx rejetée ensuite ou un envoi resté sans réponse (`unknown_outcome`) ; un appel que le tiers n'a pas servi
@@ -880,7 +885,16 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
   `/schemas`, toutes les clés facultatives, absente = sans limite) ou `null` : `members_max` (membres
   et invitations en attente, contrôlé à l'invitation), `teams_max` (0 ferme la création d'équipes),
   `connectors_max` (connecteurs actifs), `storage_bytes` (10 Go sans valeur), `account_owner_kinds` et
-  `accounts_per_owner_max` (contrôlés à la création et à la réactivation d'un compte de connecteur). Elle est appelée à
+  `accounts_per_owner_max` (contrôlés à la création et à la réactivation d'un compte de connecteur), `host_seats_max`
+  (par nom de connecteur à compte rattaché payé par la clé de l'hôte, les personnes qu'un administrateur peut y
+  désigner : `assignConnectorSeat`, `admin/connector-seats/<connecteur>` ; `removeConnectorSeat` désactive ses
+  comptes du connecteur et rend les identifiants à supprimer chez le tiers, `releasedLinkedIds` ; une clé qui nomme un
+  autre connecteur refuse comme une valeur hors schéma : un hôte qui pose `host_seats_max` appelle donc
+  `registerConnectors` avant, au même chargement, sinon chaque geste bridé de l'organisation refuse en `internal`).
+  Les identifiants chez le tiers libérés (retrait d'un siège, d'un membre, d'un compte relié ; supprimer une
+  organisation supprime ses comptes, raison `account_deleted`) attendent leur suppression chez le tiers dans
+  `platform.hosted_releases`, lue par le rôle du serveur ; un identifiant relié de nouveau en sort. Aucun geste ne vide
+  encore cette file : la fonction qui supprimera chez le tiers viendra ensuite. Elle est appelée à
   chaque écriture bridée et par `orgLimitsView` ; une clé inconnue, une valeur hors schéma ou une
   exception refusent l'écriture (`internal`), jamais « sans limite ».
 - **Refus** : `forbidden`, `details: { reason: "limit", limit, max }` ; le stockage, `too_large`,

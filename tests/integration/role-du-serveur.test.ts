@@ -92,8 +92,9 @@ const RESERVED: Record<string, string> = {
   "platform.forget_account_probe(uuid)": "the change of the account's key, decided by the server",
   "platform.pseudonym_org(uuid,text,text)": "the salt and the witness of the server's key",
   "platform.purge_transit_files(uuid)": "the transit files of others, which the caller cannot see",
+  "platform.release_seat_accounts(uuid,uuid,text)": "the release of ids at the third party, judged on accounts of other organisations the caller cannot see (removeConnectorSeat)",
   "platform.signup_org(text,text,text,text[])": "the addresses given by the host",
-  // Le grand livre de la clé de l'hôte (`20261214183645`) : en session du serveur sans personne seule (42501 sinon).
+  // Le grand livre de la clé de l'hôte (`20261215154439`) : en session du serveur sans personne seule (42501 sinon).
   "platform.hold_usage(uuid,uuid,uuid,uuid,text,text,text[],numeric[],integer)": "the person, the account and the worst case of a call, decided by the server",
   "platform.settle_usage(uuid,text[],numeric[],text[])": "the quantities read in the answers of the third party",
   "platform.release_usage(uuid)": "the failure of a call before any answer of the third party, seen by the server",
@@ -142,6 +143,8 @@ const UPDATED_BY_SERVER_ONLY: Record<string, string[]> = {
     "secret_origin",
     "token_ciphertext",
     "token_expires_at",
+    // La date d'obtention du jeton (`20261215004835`), écrite avec lui.
+    "token_obtained_at",
     "status_reason",
     "granted_scopes",
     "label",
@@ -175,7 +178,7 @@ const DELETED_BY_AUTHENTICATED: Record<string, string> = {
   upload_tickets: "expired tickets swept when a ticket is issued (server/uploads.ts)",
 }
 
-/** Les tables où `platform_server` supprime en plus d'`authenticated` : aucune. */
+/** Les tables où `platform_server` supprime en plus d'`authenticated` : aucune (une désignation se retire par `release_seat_accounts`). */
 const DELETED_BY_SERVER_ONLY: Record<string, string> = {}
 
 const suite = !sqlConfigured

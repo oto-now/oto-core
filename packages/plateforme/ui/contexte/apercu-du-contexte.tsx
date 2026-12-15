@@ -43,6 +43,11 @@ export type DonneesDeLApercu = {
   budget: number
   /** Le poids sans plafond de chaque bloc et leur total (`WholeWeights`, 2026-10-20) : la jauge du budget ; absent d'un hôte qui ne le sert pas. */
   whole?: { total: number; blocks: readonly { name: string; chars: number }[] }
+  /**
+   * Le vrai pire cas d'une demande (`WorstCase`, 2026-12-14) : les trois Contextes d'équipe les plus lourds en entier, les autres
+   * en résumé (`summarised`) ; la première ligne de la jauge. Absent d'un hôte qui ne le sert pas : la jauge lit `whole`.
+   */
+  worst?: { total: number; blocks: readonly { name: string; chars: number }[]; summarised: readonly string[] }
   /** Ce que le routage a trouvé pour la demande testée (`ContextPreview`) : la procédure décidée, puis les candidates ; absents d'un hôte qui ne les sert pas. */
   served?: { path: string; score: number } | null
   /** `words` : les mots de la demande trouvés dans le titre ou le résumé, pour l'auteur (le texte servi ne les porte pas). */

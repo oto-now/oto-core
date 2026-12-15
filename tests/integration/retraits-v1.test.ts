@@ -60,7 +60,7 @@ describe.skipIf(!ready || privatePending)(privateFolderSuite(ready ? SUITE : `${
         { name: "lexicon_select_none" },
         { name: "node_views_delete_expired" },
         { name: "orgs_delete_admin" },
-        // La lecture fermée du grand livre de la clé de l'hôte (`20261214183645`), comme celle du lexique.
+        // La lecture fermée du grand livre de la clé de l'hôte (`20261215154439`), comme celle du lexique.
         { name: "usage_ledger_select_none" },
       ],
     })

@@ -206,15 +206,19 @@ async function errorBody(api: ConnectorApi, answer: Response): Promise<unknown> 
   }
 }
 
+/** La requête signée de neuf après un 401 ; `null` : aucune signature neuve, le 401 se rend tel quel. */
+export type Resign = () => Promise<ApiRequest | null>
+
 /**
- * La réponse 2xx du tiers à la requête : un 401 rejoué une fois sur une requête signée de neuf (`resign`), un 429 deux
- * fois au plus ; hors 2xx, le refus de la table d'erreurs (`errorOf`).
+ * La réponse 2xx du tiers à la requête : un 401 rejoué une fois sur une requête signée de neuf (`resign`), s'il en rend
+ * une, un 429 deux fois au plus ; hors 2xx, le refus de la table d'erreurs (`errorOf`).
  */
-async function answered(api: ConnectorApi, request: ApiRequest, fetcher: Fetch, resign?: () => Promise<ApiRequest>): Promise<Response> {
+async function answered(api: ConnectorApi, request: ApiRequest, fetcher: Fetch, resign?: Resign): Promise<Response> {
   let answer = await send(api, request, fetcher)
-  if (answer.status === 401 && resign) {
+  const again = answer.status === 401 && resign ? await resign() : null
+  if (again !== null) {
     await answer.body?.cancel()
-    answer = await send(api, await resign(), fetcher)
+    answer = await send(api, again, fetcher)
   }
   for (let retry = 0; answer.status === 429 && retry < MAX_RETRIES; retry++) {
     const ms = retryWait(answer)
@@ -257,7 +261,7 @@ export type AnswerBound = { maxBytes: number; tooLarge: () => PlatformError }
  * Ce qui s'ajoute à une requête : sa signature de neuf après un 401 (`resign`), une autre borne que 4 Mo (`bound`), et
  * un autre refus d'une réponse qui n'est pas du JSON (`unreadable`).
  */
-export type RequestOptions = { resign?: () => Promise<ApiRequest>; bound?: AnswerBound; unreadable?: () => PlatformError }
+export type RequestOptions = { resign?: Resign; bound?: AnswerBound; unreadable?: () => PlatformError }
 
 /**
  * Envoie la requête au tiers et rend le JSON de sa réponse, `null` pour une réponse vide. Un 429 se rejoue deux fois au
@@ -265,7 +269,7 @@ export type RequestOptions = { resign?: () => Promise<ApiRequest>; bound?: Answe
  * d'erreurs du connecteur qui s'applique (une ligne à condition, si son corps la satisfait), sinon `rate_limited` (429)
  * ou `upstream_error` ; un 2xx dont le corps satisfait une ligne à condition de son statut (un refus sous un 200) ;
  * panne, délai dépassé, réponse trop grosse ou illisible : `upstream_error`. `resign` : après un 401, la requête signée
- * de neuf (un jeton renouvelé), envoyée une fois de plus. `bound` : une autre borne que 4 Mo (un fichier en base64).
+ * de neuf (un jeton renouvelé), envoyée une fois de plus ; aucune (`null`), le 401 se rend. `bound` : une autre borne que 4 Mo (un fichier en base64).
  * `unreadable` : le refus d'une réponse illisible (un fichier JSON, `file_unreadable`).
  */
 export async function requestJson(api: ConnectorApi, request: ApiRequest, fetcher: Fetch = fetch, options: RequestOptions = {}): Promise<unknown> {
@@ -352,7 +356,7 @@ async function readFileAnswer(api: ConnectorApi, answer: Response, reading: File
  * Un fichier pour corps de la réponse du tiers (`output.file`, `from: body`) : la requête de `requestJson` (rythme, 429,
  * 401 renouvelé, table d'erreurs), et sur un 2xx ses octets bornés à `maxBytes`, son type annoncé et ses en-têtes.
  */
-export async function requestFile(api: ConnectorApi, request: ApiRequest, fetcher: Fetch, reading: FileReading & { resign?: () => Promise<ApiRequest> }): Promise<FileAnswer> {
+export async function requestFile(api: ConnectorApi, request: ApiRequest, fetcher: Fetch, reading: FileReading & { resign?: Resign }): Promise<FileAnswer> {
   return readFileAnswer(api, await answered(api, request, fetcher, reading.resign), reading)
 }
 

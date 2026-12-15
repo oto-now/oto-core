@@ -116,7 +116,7 @@ export const REVUE = {
  */
 export function nomDeLAssistant(famille: string | undefined): string {
   if (famille === "Claude" || famille === "ChatGPT") return famille
-  return "votre assistant"
+  return "votre assistant IA"
 }
 
 /**
