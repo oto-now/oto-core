@@ -46,6 +46,11 @@ export type ResolvedAccount = {
    * partagé) : la réponse le dit, l'équivalent du `lent_by` d'oto 1 (`droits-d-acces.md` § Partage d'un compte de connecteur).
    */
   ownerName?: string
+  /**
+   * Servi par la clé de l'hôte alors que le client avait son propre compte du connecteur, sous le niveau qu'exige la
+   * fonction (`bypassMarked`) : le grand livre le marque (`client_key_bypassed`).
+   */
+  clientKeyBypassed?: true
 }
 
 /** Ce que les décisions lisent d'une fonction du catalogue. */
@@ -229,6 +234,22 @@ function namedAccount(input: AccountChoiceInput, wanted: string, needed: Account
 }
 
 /**
+ * La clé du client contournée (oto-now/oto-core#353, décidé par JB le 15/12) : le compte résolu sort sur la clé de
+ * l'hôte alors que le client avait son propre compte du connecteur, actif, à l'une des étapes de l'appel (le personnel
+ * de l'appelant, celui de l'équipe porteuse, celui de l'organisation), et qu'aucun n'atteignait le niveau qu'exige la
+ * fonction : le plus souvent la garde de dépense, la lecture seule sur le compte de l'organisation. L'appel reste servi
+ * par l'hôte ; la marque le fait voir à part. Nommé, un compte de l'hôte n'est marqué que dans ce même cas (un compte du
+ * client au niveau, écarté par la personne, n'est pas contourné) : l'exécutant des travaux, qui nomme le compte résolu
+ * à la mise en file, garde ainsi la marque.
+ */
+function bypassMarked(choice: AccountChoice, steps: readonly { accounts: readonly ConnectorAccount[] }[], hostKeyed: ReadonlySet<string>, needed: AccountLevel): AccountChoice {
+  if (choice.kind !== "account" || !hostKeyed.has(choice.account.id)) return choice
+  const client = steps.flatMap(({ accounts }) => accounts).filter((account) => !hostKeyed.has(account.id) && account.status === "active")
+  if (client.length === 0 || client.some((account) => account.level >= needed)) return choice
+  return { kind: "account", account: { ...choice.account, clientKeyBypassed: true } }
+}
+
+/**
  * Compte d'un appel (H83 ; `droits-d-acces.md` § Partage d'un compte de connecteur) : le compte nommé, sinon le compte
  * personnel de l'appelant, sinon celui de l'équipe porteuse, sinon celui de l'organisation, pour tout connecteur (plus
  * d'étape de slot, P37). À chaque étape, seul compte un compte actif dont le niveau atteint celui qu'exige la fonction
@@ -237,11 +258,11 @@ function namedAccount(input: AccountChoiceInput, wanted: string, needed: Account
  * sert que nommé : faute de compte, le refus le nomme avec son propriétaire, sans le prendre ; celui d'une personne
  * partie ne sert plus à personne d'autre. La clé du client passe avant celle de l'hôte : les trois étapes se jouent
  * d'abord sur les comptes du client, puis sur ceux que sert la clé de l'hôte (`hostKeyed`), pour qu'un appel ne soit
- * jamais payé par l'hôte quand le client a posé sa clé ; le compte nommé reste prioritaire.
+ * jamais payé par l'hôte quand le client a posé sa clé à un niveau qui sert l'appel ; le compte nommé reste prioritaire.
+ * Servi par l'hôte quand le client avait un compte sous ce niveau, le compte résolu le dit (`bypassMarked`).
  */
 export function chooseAccount(input: AccountChoiceInput): AccountChoice {
   const needed = requiredAccountLevel(input.fn)
-  if (input.account !== undefined) return namedAccount(input, input.account.trim(), needed)
   const { team, caller } = input
   const own = input.accounts.filter((account) => account.owner.kind === "user" && account.owner.userId === caller)
   const byOwner: { source: ResolvedAccount["source"]; accounts: ConnectorAccount[] }[] = [
@@ -250,12 +271,13 @@ export function chooseAccount(input: AccountChoiceInput): AccountChoice {
     { source: "organisation", accounts: input.accounts.filter((account) => account.owner.kind === "org") },
   ]
   const hostKeyed = input.hostKeyed ?? new Set<string>()
+  if (input.account !== undefined) return bypassMarked(namedAccount(input, input.account.trim(), needed), byOwner, hostKeyed, needed)
   const steps = [true, false].flatMap((client) =>
     byOwner.map(({ source, accounts }) => ({ source, accounts: accounts.filter((account) => hostKeyed.has(account.id) !== client) })),
   )
   for (const { source, accounts } of steps) {
     const usable = accounts.filter((account) => account.status === "active" && account.level >= needed)
-    if (usable.length === 1) return resolved(usable[0], source)
+    if (usable.length === 1) return bypassMarked(resolved(usable[0], source), byOwner, hostKeyed, needed)
     if (usable.length > 1) return { kind: "ambiguous_step", team: source === "team" ? team : null, accounts: usable }
   }
   const shared = input.accounts.filter(

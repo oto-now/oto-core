@@ -133,7 +133,15 @@ export function catalogFunction({ connector, fn, byAccess, schema, refusals }: S
       const prepared = preparedFor(byAccess, fn, context)
       const call = describedCall(prepared, context)
       // Sur la clé de l'hôte, une fonction qui déclare un coût est réservée, puis réglée au grand livre.
-      const ledger = { identity: context.identity, accountId: call.accountId, view: prepared.connector, fn, timeoutMs: prepared.api.timeoutMs }
+      // Servi par l'hôte alors que le client avait son propre compte sous le niveau exigé : la ligne le dit (`bypassMarked`).
+      const ledger = {
+        identity: context.identity,
+        accountId: call.accountId,
+        view: prepared.connector,
+        fn,
+        timeoutMs: prepared.api.timeoutMs,
+        clientKeyBypassed: context.account?.clientKeyBypassed === true,
+      }
       return ledgeredRun(ledger, args, (meter) => runDescribed(prepared, { ...call, ...(meter ? { meter } : {}) }, args))
     },
     summarize: fn.class === "sensitive" && summary !== undefined ? async (_context, args: Record<string, unknown>) => describedSummary(summary, args) : undefined,

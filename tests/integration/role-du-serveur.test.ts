@@ -96,6 +96,8 @@ const RESERVED: Record<string, string> = {
   "platform.signup_org(text,text,text,text[])": "the addresses given by the host",
   // Le grand livre de la clé de l'hôte (`20261215154439`) : en session du serveur sans personne seule (42501 sinon).
   "platform.hold_usage(uuid,uuid,uuid,uuid,text,text,text[],numeric[],integer)": "the person, the account and the worst case of a call, decided by the server",
+  // La clé du client contournée (`20261215203800`) : la marque de l'appel, décidée par la résolution du compte.
+  "platform.hold_usage(uuid,uuid,uuid,uuid,text,text,text[],numeric[],integer,boolean)": "the person, the account, the worst case of a call and whether it bypassed the client's key, decided by the server",
   "platform.settle_usage(uuid,text[],numeric[],text[])": "the quantities read in the answers of the third party",
   "platform.release_usage(uuid)": "the failure of a call before any answer of the third party, seen by the server",
   "platform.sweep_usage()": "the worst case of the reservations whose process fell, settled by the server",

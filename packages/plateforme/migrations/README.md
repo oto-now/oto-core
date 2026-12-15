@@ -660,6 +660,16 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   s'efface du grand livre, `user_id` à nul). Additif ; le paquet sans elle refuse tout appel d'une fonction à coût sur
   la clé de l'hôte (`internal`, rien n'est envoyé) ; un paquet plus ancien avec elle n'y écrit rien. Rien à relancer
   avant. Rollback dans le fichier.
+- `20261215203800_platform_cle_du_client_contournee.sql` (non publiée ; connecteurs et comptes, § Grand livre de la clé
+  de l'hôte, la clé du client contournée) : la colonne `usage_ledger.client_key_bypassed` (`false` par défaut, lignes
+  déjà écrites comprises), un appel servi par la clé de l'hôte alors que l'organisation avait son propre compte du
+  connecteur, sous le niveau qu'exige la fonction pour la personne ; `hold_usage` à dix paramètres, le dernier la
+  marque, sans défaut, accordée au rôle du serveur seul ; celle à neuf re-versionnée à signature identique, qui
+  l'appelle avec `false` (un seul corps) ; `read_usage` supprimée puis recréée, son type de retour changeant : elle
+  rend `client_key_bypassed` et regroupe aussi par elle (aucune version publiée ne la lit). Additif ; le paquet sans
+  elle refuse tout appel d'une fonction à coût sur la clé de l'hôte (`internal`, rien n'est envoyé) et `readUsage`
+  échoue : elle s'applique avant le paquet ; un paquet plus ancien avec elle réserve sans marque. Rien à relancer
+  avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

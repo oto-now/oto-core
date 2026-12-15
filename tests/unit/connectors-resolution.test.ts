@@ -514,6 +514,42 @@ describe("chooseAccount: the client's key before the host's", () => {
       source: "named",
     })
   })
+
+  it("should mark the host's key as bypassing the client's only when the client had an active account of its own below the level", () => {
+    const SEARCH: FunctionTraits = { ...LIST, name: "mail.search_paid", spends: true }
+    const readOnly = account("a-acme", "Mail Acme", {}, 1)
+    const teamReadOnly = account("a-ventes", "Mail Ventes", { team: VENTES }, 1)
+    const off = account("a-off", "Mail Off", { status: "disabled" }, 1)
+    const served = (fn: FunctionTraits, accounts: ConnectorAccount[], extra: { team?: TeamRef; account?: string } = {}) => {
+      const chosen = accountOf(chooseAccount({ caller: ADA, fn, accounts, team: extra.team ?? null, account: extra.account, hostKeyed: HOST_KEYED }))
+      return [chosen.id, chosen.clientKeyBypassed ?? false]
+    }
+    expect([
+      // La garde de dépense écarte la clé de l'organisation : l'hôte sert, marqué ; de même pour une équipe, ou une classe au-dessus.
+      served(SEARCH, [HOST_ORG, readOnly]),
+      served(SEARCH, [HOST_ORG, teamReadOnly], { team: VENTES }),
+      served(CREATE, [HOST_ORG, readOnly]),
+      // Nommé, la même marque : l'exécutant des travaux nomme le compte résolu à la mise en file.
+      served(SEARCH, [HOST_ORG, readOnly], { account: "a-host-org" }),
+      // Aucun compte du client, ou seulement désactivé : rien n'est contourné.
+      served(SEARCH, [HOST_ORG]),
+      served(SEARCH, [HOST_ORG, off]),
+      // Le client a une clé à son niveau : elle sert ; nommée par la personne, celle de l'hôte n'est pas un contournement.
+      served(SEARCH, [HOST_ORG, MAIL_ACME]),
+      served(SEARCH, [HOST_ORG, MAIL_ACME], { account: "Mail Hôte" }),
+      served(SEARCH, [HOST_ORG, readOnly, MAIL_ADA], { account: "Mail Hôte" }),
+    ]).toEqual([
+      ["a-host-org", true],
+      ["a-host-org", true],
+      ["a-host-org", true],
+      ["a-host-org", true],
+      ["a-host-org", false],
+      ["a-host-org", false],
+      ["a-acme", false],
+      ["a-host-org", false],
+      ["a-host-org", false],
+    ])
+  })
 })
 
 describe("spending guard: a function whose cost is billed in a unit needs write access to the account that runs it", () => {
