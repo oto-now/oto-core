@@ -141,7 +141,7 @@ export const ADMIN_INPUTS = {
       .enum(["simule", "reel", "sandbox"])
       .optional()
       .describe("Account mode; V1 has simulated accounts only (create_account, default simule)"),
-    subject: z.string().optional().describe("Who a rule applies to: team:<slug> or user:<email> (add_account_rule, remove_account_rule)"),
+    subject: z.string().optional().describe("Who a rule applies to: org (the whole organisation), team:<slug> or user:<email> (add_account_rule, remove_account_rule)"),
     level: setAccountRuleSchema.shape.level.optional().describe("Rule level (add_account_rule); sensitive opens the sensitive functions, write does not"),
     address: z.string().optional().describe("Address of the host API, https without trailing slash, e.g. https://erp.example.test (refresh_host_api; omitted: the served one)"),
     namespace: z.string().optional().describe("Namespace of a private connector, custom_… (private_connector, restore_private_connector, remove_private_connector)"),

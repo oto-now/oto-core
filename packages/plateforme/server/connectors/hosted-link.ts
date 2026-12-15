@@ -297,7 +297,8 @@ export async function hostedLinkedElsewhere(db: PlatformDb, identity: Identity, 
  * (l'écran Connecteurs par défaut). Refus : saisie invalide, connecteur sans compte rattaché (`invalid_arguments`),
  * port ou champ de l'hôte absent, connecteur bloqué par un administrateur (`not_enabled`, `closed`), personne sans siège
  * valide d'un connecteur à sièges (`forbidden`, `seat_required`, avant toute demande posée et tout appel au tiers, relien
- * direct compris), panne du tiers ou adresse qui n'est pas `https` (`upstream_error`).
+ * direct compris), source de limites qui répond sans `host_seats_max` pour un connecteur à sièges (`internal`, au même
+ * moment, `seatCeiling`), panne du tiers ou adresse qui n'est pas `https` (`upstream_error`).
  */
 export async function startHostedLink(db: PlatformDb, identity: Identity, input: unknown, options: { origin: string }): Promise<{ url: string }> {
   const parsed = hostedLinkSchema.safeParse(input)
@@ -378,6 +379,7 @@ async function listedAccounts(connector: HostedConnector): Promise<HostedListed[
  * d'une autre personne ou consommée ; `no_candidate`), `invalid_arguments` (indice hors liste blanche ; `expired`),
  * `not_enabled` (`candidates_dead`, port ou champ de l'hôte absent), `conflict` (`ambiguous_candidates`, libellé pris),
  * `forbidden` (dont `seat_required` : sans siège valide d'un connecteur à sièges, lu à l'écriture sous verrou),
+ * `internal` (source de limites qui répond sans `host_seats_max` pour un connecteur à sièges, avant l'écriture),
  * `upstream_error` ; `not_enabled` (`closed`) : connecteur bloqué depuis le départ, avant tout appel au tiers et
  * encore à l'écriture. Rien n'est rangé sur un refus, et la demande reste ouverte.
  */

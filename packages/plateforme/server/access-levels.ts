@@ -28,11 +28,14 @@ export const ACCOUNT_LEVELS = { none: 0, read: 1, write: 2, sensitive: 3, manage
 export type AccountLevel = (typeof ACCOUNT_LEVELS)[keyof typeof ACCOUNT_LEVELS]
 
 /**
- * Niveau exigé sur un compte par la classe d'une fonction (H67) : lecture, écriture, et le niveau sensible, distinct de
- * l'écriture, pour une fonction `sensitive` (`droits-d-acces.md` § Partage d'un compte de connecteur).
+ * Niveau exigé sur un compte par une fonction (H67) : celui de sa classe, lecture, écriture, et le niveau sensible,
+ * distinct de l'écriture, pour une fonction `sensitive` (`droits-d-acces.md` § Partage d'un compte de connecteur) ;
+ * l'écriture au moins pour une fonction qui dépense (`spends`, un coût en unité facturée), sur tout compte : le plus haut des
+ * deux. Le niveau d'une personne sur un compte (`accountLevelOf`) n'en dépend pas.
  */
-export function requiredAccountLevel(fnClass: FunctionClass): AccountLevel {
-  return ACCOUNT_LEVELS[fnClass]
+export function requiredAccountLevel(fn: { class: FunctionClass; spends?: true }): AccountLevel {
+  const byClass = ACCOUNT_LEVELS[fn.class]
+  return fn.spends === true && byClass < ACCOUNT_LEVELS.write ? ACCOUNT_LEVELS.write : byClass
 }
 
 /** Propriétaire effectif d'un nœud (H52) ou propriétaire d'un compte (H67). */
@@ -161,17 +164,27 @@ function placedOwner(chain: NodeChain, lineage: readonly NodeFact[]): PlacedOwne
     // la plus proche, que le plancher compte de toute façon (HN-E01S07-4).
     return { owner: { kind, teamId, userId }, depth: holder ? nodeDepth(holder.path) : 0 }
   }
-  let found: PlacedOwner | null = null
-  for (const n of lineage) {
-    const depth = nodeDepth(n.path)
-    if (n.owner && (!found || depth > found.depth)) found = { owner: n.owner, depth }
+  // Le plus proche qui porte un propriétaire (le nœud lui-même depuis que l'espace est écrit, migration 20261210074618),
+  // puis le haut de son espace : les ancêtres contigus qui portent le même propriétaire.
+  const byDepth = [...lineage].sort((a, b) => nodeDepth(b.path) - nodeDepth(a.path))
+  const index = byDepth.findIndex((n) => n.owner !== null)
+  const carrier = byDepth[index]
+  if (!carrier?.owner) return null
+  let depth = nodeDepth(carrier.path)
+  for (const above of byDepth.slice(index + 1)) {
+    if (nodeDepth(above.path) !== depth - 1 || !above.owner || !sameOwner(above.owner, carrier.owner)) break
+    depth -= 1
   }
-  return found
+  return { owner: carrier.owner, depth }
+}
+
+function sameOwner(a: Owner, b: Owner): boolean {
+  return a.kind === b.kind && a.teamId === b.teamId && a.userId === b.userId
 }
 
 /**
  * Profondeur minimale d'une règle comptée (D5, H61, N35 ; règle de la racine, décidée par JB le 28/10) : dans un espace
- * personnel, le nœud qui porte la personne ; sous une équipe, ou sans propriétaire connu, sous la racine, dont les règles
+ * personnel, le haut de cet espace (un contenu Privé rangé sous un dossier partagé n'en reçoit aucune règle) ; sous une équipe, ou sans propriétaire connu, sous la racine, dont les règles
  * ne valent que pour les contenus de l'organisation (Tout le monde) ; ailleurs, toute la branche.
  */
 function floorOf(placed: PlacedOwner | null): number {
@@ -253,6 +266,85 @@ export function nodeLevelOf(caller: Caller, chain: NodeChain): AccessLevel {
   const byOwner = ownerDefault(caller, owner)
   const byOrg = highest(closest, NONE)
   return byOrg > byOwner ? byOrg : byOwner
+}
+
+/**
+ * Les règles que `nodeLevelOf` compte sur une chaîne : sous le plancher de son espace, sans celle d'organisation dans un
+ * espace personnel (ADR-014). Ce que voit l'exposition d'un nœud (`nodeExposure`) : une règle ignorée n'ouvre rien.
+ */
+function countedRules(chain: NodeChain): RuleFact[] {
+  const lineage = lineageOf(chain)
+  const placed = placedOwner(chain, lineage)
+  const floor = floorOf(placed)
+  const orgCounts = placed?.owner.kind !== "user"
+  const depths = new Map(lineage.map((n) => [n.id, nodeDepth(n.path)]))
+  return chain.rules.filter((rule) => (depths.get(rule.targetId) ?? -1) >= floor && (orgCounts || rule.org !== true))
+}
+
+/** Un membre que rien ne nomme, d'une équipe (`teamId`) ou d'aucune : ce que lit l'équipe, ou toute l'organisation. */
+function plainMember(orgId: string, teamId: string | null): Caller {
+  return { userId: "", orgId, isOrgAdmin: false, teamIds: new Set(teamId === null ? [] : [teamId]), ledTeamIds: new Set() }
+}
+
+/** Les équipes nommées par une règle comptée d'une des chaînes, hors de l'équipe propriétaire. */
+function ruledTeams(chains: readonly NodeChain[]): string[] {
+  const ids = new Set<string>()
+  for (const chain of chains) {
+    const owner = effectiveOwner(chain)
+    for (const rule of countedRules(chain)) if (rule.teamId !== null && !(owner?.kind === "team" && owner.teamId === rule.teamId)) ids.add(rule.teamId)
+  }
+  return [...ids]
+}
+
+/** Ce que lit toute l'organisation hors de Tout le monde, où elle lit par l'espace même : 0 dans un espace personnel. */
+function orgLevel(orgId: string, chain: NodeChain): AccessLevel {
+  return effectiveOwner(chain)?.kind === "org" ? NONE : nodeLevelOf(plainMember(orgId, null), chain)
+}
+
+/**
+ * Ce qu'un déplacement change pour les sujets nommés (`moveLevels`) : le niveau d'un membre que rien d'autre ne nomme,
+ * avant et après, pour chaque équipe qu'une règle comptée nomme d'un côté ou de l'autre (hors de l'équipe propriétaire),
+ * et pour toute l'organisation.
+ */
+export function subjectPairs(orgId: string, before: NodeChain, after: NodeChain) {
+  const pair = (who: Caller) => ({ before: nodeLevelOf(who, before), after: nodeLevelOf(who, after) })
+  return {
+    teams: new Map(ruledTeams([before, after]).map((teamId) => [teamId, pair(plainMember(orgId, teamId))])),
+    org: { before: orgLevel(orgId, before), after: orgLevel(orgId, after) },
+  }
+}
+
+/**
+ * Ce qu'un nœud ouvre au-delà de son espace (décidé par Alexis le 14/12/2026 : la réponse dit à l'assistant à qui le
+ * contenu est exposé) : pour chaque équipe et chaque personne qu'une règle comptée nomme, le niveau qu'en reçoit un
+ * membre que rien d'autre ne nomme, quand il dépasse celui de tout membre ; `org`, ce que lit toute l'organisation hors
+ * de Tout le monde ; `through`, les chemins des nœuds qui portent ces règles. Ni l'appelant (`viewer`) ni la personne
+ * d'un espace personnel n'y figurent, ni l'équipe propriétaire. Sans partage, tout est vide.
+ */
+export type NodeExposure = { teams: Map<string, AccessLevel>; people: Map<string, AccessLevel>; org: AccessLevel; through: string[] }
+
+export function exposureOf(viewer: { userId: string; orgId: string }, chain: NodeChain): NodeExposure {
+  const owner = effectiveOwner(chain)
+  const anyone = plainMember(viewer.orgId, null)
+  const baseline = nodeLevelOf(anyone, chain)
+  const rules = countedRules(chain)
+  const teams = new Map<string, AccessLevel>()
+  for (const teamId of ruledTeams([chain])) {
+    const level = nodeLevelOf(plainMember(viewer.orgId, teamId), chain)
+    if (level > baseline) teams.set(teamId, level)
+  }
+  const people = new Map<string, AccessLevel>()
+  for (const userId of new Set(rules.flatMap((rule) => (rule.userId === null ? [] : [rule.userId])))) {
+    if (userId === viewer.userId || (owner?.kind === "user" && owner.userId === userId)) continue
+    const level = nodeLevelOf({ ...anyone, userId }, chain)
+    if (level > baseline) people.set(userId, level)
+  }
+  const org = orgLevel(viewer.orgId, chain)
+  const paths = new Map([chain.node, ...chain.ancestors].map((node) => [node.id, node.path]))
+  const opens = (rule: RuleFact) =>
+    (rule.teamId !== null && teams.has(rule.teamId)) || (rule.userId !== null && people.has(rule.userId)) || (rule.org === true && org > NONE)
+  const through = [...new Set(rules.filter(opens).flatMap((rule) => paths.get(rule.targetId) ?? []))].sort()
+  return { teams, people, org, through }
 }
 
 /**

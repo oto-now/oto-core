@@ -40,6 +40,7 @@ const NOT_INSERTED: Record<string, string> = {
   secret_origin: BY_THE_SERVER,
   token_ciphertext: BY_THE_SERVER,
   token_expires_at: BY_THE_SERVER,
+  token_obtained_at: BY_THE_SERVER,
   granted_scopes: BY_THE_SERVER,
 }
 
@@ -55,6 +56,8 @@ const UPDATED_BY_SERVER = [
   "secret_origin",
   "token_ciphertext",
   "token_expires_at",
+  // La date d'obtention du jeton (`20261215004835`), écrite avec lui.
+  "token_obtained_at",
   "granted_scopes",
   // Renommer et décrire un compte (`updateAccount`, `20261114120000`) : le service décide qui le gère, puis écrit.
   "label",

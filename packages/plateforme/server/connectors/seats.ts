@@ -12,7 +12,7 @@ import type { PlatformDb } from "../db"
 import { memberDirectoryIn, type DirectoryEntry } from "../directory"
 import { inTransaction, invalidInput, PlatformError } from "../errors"
 import type { Identity } from "../identity"
-import { billableAccount, orgLimits, orgLimitsRegistered, requireHostSeat, seatsConnector } from "../limits"
+import { billableAccount, lockedOrgLimits, orgLimits, orgLimitsRegistered, requireHostSeat, seatsConnector } from "../limits"
 import { requireAdmin, unknownMember } from "../members"
 import { withRunnerSession, type Tx } from "../sql"
 import { keepDeclaredConnector } from "./declaration"
@@ -61,21 +61,6 @@ function noSeats(identity: Identity, connector: string): PlatformError {
   )
 }
 
-/**
- * Une désignation sur un connecteur dont l'hôte a retiré les sièges : la personne déjà désignée retrouve la liste telle
- * quelle (désigner deux fois ne change rien) ; toute autre, `not_enabled` (`host_closed`).
- */
-async function alreadySeated(db: PlatformDb, identity: Identity, seat: { connector: string; userId: string }): Promise<ConnectorSeats> {
-  const { connector, userId } = seat
-  const orgId = identity.org.id
-  const seats = await inTransaction(db, "assignConnectorSeat: connector_seats", async (sql) => {
-    const [held] = await sql`select 1 from platform.connector_seats where org_id = ${orgId} and connector = ${connector} and user_id = ${userId}`
-    return held ? seatsIn(sql, { orgId, connector, max: null }) : null
-  })
-  if (seats === null) throw noSeats(identity, connector)
-  return seats
-}
-
 /** Les sièges d'un connecteur dans l'organisation (administrateur) : plafond de l'hôte, compte et personnes désignées. */
 export async function listConnectorSeats(db: PlatformDb, identity: Identity, input: unknown): Promise<ConnectorSeats> {
   const parsed = connectorRefSchema.safeParse(input)
@@ -88,20 +73,25 @@ export async function listConnectorSeats(db: PlatformDb, identity: Identity, inp
 
 /**
  * Désigne une personne sur un connecteur (administrateur) : un membre de l'organisation, dans la limite de
- * `host_seats_max`, comptée sous le verrou des limites. Déjà désignée : rien n'est écrit, rien n'est refusé, même sans
- * `host_seats_max`. Sans `host_seats_max` pour ce connecteur : `not_enabled` (`host_closed`) ; au plafond : `forbidden`
- * (`reason: "limit"`) ; un non-membre : `not_found`.
+ * `host_seats_max`, lue chez l'hôte et comptée sous le verrou des limites, celui de `trim_host_seats` : une désignation
+ * concurrente d'une baisse du plafond se compte contre le plafond baissé. Déjà désignée : rien n'est écrit, rien n'est
+ * refusé, même sans `host_seats_max` (l'hôte a retiré les sièges : la personne déjà désignée retrouve la liste telle
+ * quelle). Sans `host_seats_max` pour ce connecteur, toute autre : `not_enabled` (`host_closed`) ; au plafond :
+ * `forbidden` (`reason: "limit"`) ; un non-membre : `not_found`.
  */
 export async function assignConnectorSeat(db: PlatformDb, identity: Identity, input: unknown): Promise<ConnectorSeats> {
   const parsed = connectorSeatSchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
   const { connector, userId } = parsed.data
   requireAdmin(identity, `designate a person on ${connector}`)
-  const limits = await orgLimits(identity.org)
-  const max = limits.host_seats_max?.[connector]
   const orgId = identity.org.id
-  if (max === undefined) return alreadySeated(db, identity, { connector, userId })
-  return inTransaction(db, "assignConnectorSeat: connector_seats", async (sql) => {
+  const seats = await inTransaction(db, "assignConnectorSeat: connector_seats", async (sql) => {
+    const limits = await lockedOrgLimits(sql, identity)
+    const max = limits.host_seats_max?.[connector]
+    if (max === undefined) {
+      const [held] = await sql`select 1 from platform.connector_seats where org_id = ${orgId} and connector = ${connector} and user_id = ${userId}`
+      return held ? seatsIn(sql, { orgId, connector, max: null }) : null
+    }
     const directory = await memberDirectoryIn(sql, orgId)
     if (!directory.some((person) => person.userId === userId)) throw unknownMember(identity, userId)
     const seat = await requireHostSeat(sql, { db, identity, limits }, { connector, userId, max })
@@ -115,6 +105,8 @@ export async function assignConnectorSeat(db: PlatformDb, identity: Identity, in
     }
     return seatsIn(sql, { orgId, connector, max }, directory)
   }, "server")
+  if (seats === null) throw noSeats(identity, connector)
+  return seats
 }
 
 /**
@@ -150,9 +142,11 @@ const serverAlone: PlatformDb = { tx: (fn) => withRunnerSession(fn) }
 /**
  * Ramène les sièges d'un connecteur d'une organisation à son plafond, pour le serveur de l'hôte, sans personne connectée
  * (tâche planifiée, webhook de paiement), quand le plafond baisse ou que l'offre descend. Le plafond est celui des
- * capacités de l'hôte (`orgLimits`, l'organisation lue par son identifiant) ; quand la source répond sans
- * `host_seats_max` pour ce connecteur, 0 : l'hôte ne l'ouvre plus. Sans source enregistrée dans le processus qui appelle,
- * `internal` : jamais un plafond de 0 déduit de son absence. Un connecteur qui ne peut avoir de sièges (non déclaré, sans
+ * capacités de l'hôte (`orgLimits`, l'organisation lue par son identifiant), un nombre explicite : l'hôte qui ne l'ouvre
+ * plus répond 0. Une source qui répond sans `host_seats_max` pour ce connecteur (abonnement introuvable, cache vide),
+ * comme l'absence de source enregistrée dans le processus qui appelle, donne `internal`, avec une ligne au journal du
+ * serveur : jamais un plafond de 0 déduit d'une absence, qui retirerait toutes les désignations et rendrait leurs
+ * identifiants à supprimer chez le tiers, sans retour. Un connecteur qui ne peut avoir de sièges (non déclaré, sans
  * compte rattaché ou sans clé de l'hôte, le contrôle de `host_seats_max`) : `invalid_arguments`. Rien n'est écrit sur un
  * refus. Sous le verrou des limites de l'organisation, les désignations au-delà du plafond, les plus
  * récentes (rangées par date de désignation puis personne, les premières gardées), sont retirées avec le même effet que
@@ -173,7 +167,11 @@ export async function syncHostSeats(orgId: string, connector: string): Promise<H
   }
   const [org] = await inTransaction(serverAlone, "syncHostSeats: org_slug", (sql) => sql<{ slug: string | null }[]>`select platform.org_slug(${id}) as slug`)
   if (!org?.slug) throw new PlatformError("not_found", `No organisation ${id}.`)
-  const max = (await orgLimits({ id, slug: org.slug })).host_seats_max?.[name] ?? 0
+  const max = (await orgLimits({ id, slug: org.slug })).host_seats_max?.[name]
+  if (max === undefined) {
+    console.error(`[platform] syncHostSeats: the host's limits for ${org.slug} have no host_seats_max for ${name}; nothing removed`)
+    throw new PlatformError("internal", "Internal error.")
+  }
   const rows = await inTransaction(serverAlone, "syncHostSeats: trim_host_seats", (sql) =>
     sql<{ user_id: string; released: string[] }[]>`select user_id, released from platform.trim_host_seats(${id}, ${name}, ${max})`,
   )

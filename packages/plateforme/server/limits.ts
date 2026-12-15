@@ -182,6 +182,16 @@ async function lockLimits(sql: Tx, identity: Identity): Promise<void> {
 }
 
 /**
+ * Les capacités de l'organisation lues chez l'hôte sous le verrou de ses limites, pris d'abord dans la transaction qui
+ * écrira : un plafond abaissé pendant qu'elle attendait le verrou, et mis au plafond sous ce même verrou
+ * (`trim_host_seats`), est celui qu'elle lit, jamais l'ancien.
+ */
+export async function lockedOrgLimits(sql: Tx, identity: Identity): Promise<OrgLimits> {
+  await lockLimits(sql, identity)
+  return orgLimits(identity.org)
+}
+
+/**
  * Au plafond, compté sous le verrou : l'équipe plateforme passe, une ligne du journal de l'organisation nommant la limite
  * passée ; tout autre est refusé (`forbidden`, `reason: "limit"`, `limit`, `max`), et qui n'administre pas apprend qui
  * peut la faire relever.
@@ -257,7 +267,7 @@ export async function requireUnderAccountsPerOwner(sql: Tx, scope: LimitScope, a
 /**
  * La place d'une personne sur un connecteur à sièges (`host_seats_max`), dans la transaction qui la désigne, sous le
  * verrou des limites : `held` si elle y est déjà désignée (rien n'est compté), `free` s'il reste une place. Au plafond,
- * comme `requireUnderLimit` ; l'équipe plateforme passe. L'appelant a lu `max` dans les capacités de l'hôte.
+ * comme `requireUnderLimit` ; l'équipe plateforme passe. L'appelant a lu `max` sous ce verrou (`lockedOrgLimits`).
  */
 export async function requireHostSeat(sql: Tx, scope: LimitScope, seat: { connector: string; userId: string; max: number }): Promise<"held" | "free"> {
   const { connector, userId, max } = seat

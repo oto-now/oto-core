@@ -14,7 +14,7 @@ import { connectorScopeFor } from "../private-connectors/served"
 import { accountOwner, accountRows, accountView, labelTaken, managedAccount, summary, type AccountSummary } from "./accounts"
 import { openConnectorForAccount } from "./activations"
 import { closedConnector } from "./adoption"
-import { holdsSeatIn, seatRequired } from "./seat-guard"
+import { holdsSeatIn, seatRequired, seatsMaxIn } from "./seat-guard"
 
 /**
  * Désactive un compte (AC9) : réservé à qui le gère (la gestion : responsable d'un compte d'équipe,
@@ -104,8 +104,9 @@ export async function updateAccount(db: PlatformDb, identity: Identity, input: u
  * les capacités de l'hôte (`account_owner_kinds`, `accounts_per_owner_max`) ; pour le compte personnel relié chez un
  * tiers d'un connecteur à sièges (`host_seats_max`), un siège valide de sa personne (`seat-guard.ts`), sans quoi un compte
  * `seat_removed` ou `member_removed` reviendrait sans siège. Refus : inconnu ou invisible (`not_found`), non géré
- * (`forbidden`), pas désactivé (`conflict`, `not_disabled`), sans siège valide (`forbidden`, `seat_required`). Écrit sous
- * le rôle du serveur.
+ * (`forbidden`), pas désactivé (`conflict`, `not_disabled`), sans siège valide (`forbidden`, `seat_required`), source de
+ * limites qui répond sans `host_seats_max` pour un connecteur à sièges (`internal`, rien n'est écrit). Écrit sous le rôle
+ * du serveur.
  */
 export async function enableAccount(db: PlatformDb, identity: Identity, input: unknown): Promise<AccountView> {
   const parsed = disableAccountSchema.safeParse(input)
@@ -120,7 +121,7 @@ export async function enableAccount(db: PlatformDb, identity: Identity, input: u
   requireAdmittedAccountOwner(scope, owner.kind)
   const connectors = await connectorScopeFor(db, identity, row.connector)
   // Un connecteur à sièges : un compte personnel relié chez le tiers ne se réactive qu'avec un siège valide de sa personne.
-  const seatsMax = owner.kind === "user" && owner.userId ? (scope.limits.host_seats_max?.[row.connector] ?? null) : null
+  const seatsMax = owner.kind === "user" && owner.userId ? seatsMaxIn(scope.limits, identity, row.connector) : null
   const enabled = await inTransaction(
     db,
     "enableAccount: accounts update",

@@ -197,7 +197,7 @@ describe("refus de l'en-tête d'un tableau à la publication (E11-S02, AC-g1)", 
     await act(() => vi.advanceTimersByTimeAsync(1_800))
   }
 
-  const phrase = "Ce changement d'en-tête est refusé : demandez à votre assistant d'abandonner le brouillon."
+  const phrase = "Ce changement d'en-tête est refusé : demandez à votre assistant IA d'abandonner le brouillon."
 
   it("should say the refusal of a header in an alert without Réessayer, keep Réessayer for another conflict, and clear it once a publication passes", async () => {
     monterLeTableau()

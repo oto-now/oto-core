@@ -1,0 +1,4 @@
+## [2026-12-15] — Partage d'un compte à toute l'organisation par le MCP admin
+**Quoi :** `admin_connector add_account_rule` et `remove_account_rule` prennent `subject: "org"` (`accountSubjectRefSchema`, `readAccountSubject`, `accountRuleOf` de `rule-texts.ts`) : la règle d'organisation d'un compte se pose, se remplace et se retire par `setAccountRule` et `removeAccountRule`, comme `POST admin/account-rules` ; aucun droit nouveau, aucune migration.
+**Pourquoi :** dernier écart du partage des comptes (oto-now/oto-core#68) : l'écran partageait un compte à l'organisation entière, l'outil de l'assistant non.
+**Fichiers :** `packages/plateforme/schemas/{admin.ts,index.ts}`, `packages/plateforme/mcp/admin/{rule-texts.ts,inputs.ts,tools/connector.ts}`, `docs/conception/droits-d-acces.md`, `tests/unit/{admin-refs.test.ts,mcp-admin-connectors.test.ts}`.

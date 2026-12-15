@@ -3,7 +3,8 @@
 // l'adresse à chaque appel. Sans ce module, une adresse saisie (le serveur d'un standard, le sous-domaine d'un tenant,
 // une région) ne se dirait pas, et une valeur libre se glisserait dans une adresse sans garde. Une adresse libre
 // (réglage `url`, ou `text` dans un gabarit) est en plus gardée à chaque appel par `address-guard.ts`. L'identité d'un
-// compte rattaché (`accountIdentity`) se cite comme un réglage, dans l'adresse de base seulement, après l'hôte.
+// compte rattaché (`accountIdentity`) se cite comme un réglage, dans l'adresse de base seulement, après l'hôte. Un
+// en-tête du connecteur (`headers`) cite un réglage `choice` ou `text` de la même façon, résolu à chaque appel.
 import { isIP } from "node:net"
 import { PlatformError } from "../errors"
 import type { ConnectorDefinition, ConnectorSetting, ConnectorUrlsBySetting } from "./definition"
@@ -194,4 +195,47 @@ export function resolveAddress(spec: AddressSpec, settings: AccountSettings, dec
     return settings[name]
   })
   return { url, guarded }
+}
+
+/**
+ * Le problème des en-têtes du connecteur (`headers`) ; `null` : aucun. Une valeur ne cite, en `{nom}`, qu'un réglage
+ * `choice` ou `text` déclaré, jamais un réglage `url` (une adresse n'a pas sa place dans un en-tête), et ne porte aucune
+ * accolade hors d'une citation (règle 6 de la lib de connecteurs).
+ */
+export function headersProblem(definition: ConnectorDefinition): string | null {
+  const byName = new Map((definition.settings ?? []).map((setting) => [setting.name, setting]))
+  for (const [header, value] of Object.entries(definition.headers ?? {})) {
+    const where = `${definition.name}: header ${header}`
+    if (/[{}]/.test(value.replace(PLACEHOLDER, ""))) return `${where} has a brace outside a {setting} citation.`
+    for (const [, name] of value.matchAll(PLACEHOLDER)) {
+      const type = byName.get(name)?.type
+      if (type === undefined) return `${where} cites {${name}}, which is not a setting.`
+      if (type === "url") return `${where} cites {${name}}, a url setting: a header cites a choice or text setting only.`
+    }
+  }
+  return null
+}
+
+/**
+ * Les en-têtes du connecteur, résolus sur les réglages du compte : chaque `{nom}` d'un réglage `choice` ou `text`
+ * déclaré prend la valeur du compte, qui ne porte que lettres, chiffres, `-` et `_` (elle ne casse jamais un en-tête).
+ * Un réglage sans valeur, ou une valeur hors de ces caractères, refuse l'appel avant tout envoi. `headersProblem` a
+ * refusé à la déclaration toute autre citation ; un texte entre accolades qui ne nomme aucun réglage déclaré ne vient que
+ * d'un en-tête que l'hôte ajoute à l'appel (`host-api/functions.ts`), et part tel quel.
+ */
+export function connectorHeaders(definition: ConnectorDefinition, settings: AccountSettings): Record<string, string> {
+  const declared = new Map((definition.settings ?? []).filter((setting) => setting.type !== "url").map((setting) => [setting.name, setting]))
+  const resolved: Record<string, string> = {}
+  for (const [header, template] of Object.entries(definition.headers ?? {})) {
+    resolved[header] = template.replace(PLACEHOLDER, (whole, name: string) => {
+      const setting = declared.get(name)
+      if (setting === undefined) return whole
+      const value = settings[name]
+      if (value === undefined || !SUBSTITUTABLE.test(value)) {
+        throw new PlatformError("not_enabled", `The ${setting.label} setting of this account ${value === undefined ? "is not set" : "may only hold letters, digits, - and _"}: a ${definition.label} header cites it. Ask whoever manages the account to set it.`)
+      }
+      return value
+    })
+  }
+  return resolved
 }

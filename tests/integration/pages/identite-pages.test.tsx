@@ -164,7 +164,7 @@ describe("(dashboard) layout brand (AC3, AC4)", () => {
     render(await DashboardLayout({ children: <p>Contenu</p> }))
 
     expect(screen.getByRole("link", { name: "Connecteurs" })).toHaveAttribute("href", "/admin/connectors")
-    expect(menuDuCompte("claire").slice(0, 3)).toEqual(["Profil", "Brancher mon Claude, ChatGPT ou Mistral", "Corbeille"])
+    expect(menuDuCompte("claire").slice(0, 3)).toEqual(["Profil", "Brancher mon assistant IA", "Corbeille"])
     expect(screen.getByRole("menu").querySelector(".oto-menu-head")).toHaveTextContent("claire@acme.test")
   })
 })

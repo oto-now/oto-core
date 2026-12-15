@@ -4,7 +4,7 @@
 // l'appel (`account-secret.ts`, qui l'ajoute aux champs du compte) et par le branchement hébergé (`hosted-link.ts`, qui
 // en exige la présence) ; sans ce module, chacun redirait le partage des champs et le refus d'un champ absent. Aucune
 // valeur n'en sort ailleurs que dans la requête au tiers : ni texte, ni erreur, ni log.
-import type { DeclaredAccess } from "../catalog/connector-source"
+import { declaredAccess, declaredConnector, type DeclaredAccess } from "../catalog/connector-source"
 import { PlatformError } from "../errors"
 import type { IdentityOrg } from "../identity"
 import type { ConnectorView } from "./definition"
@@ -17,10 +17,27 @@ export function hostFieldsOf(definition: ConnectorView): ConnectorView["credenti
 /**
  * Vrai quand un appel de cet accès sort sur la clé de l'hôte : l'accès déclare un champ `holder: host`, que
  * `readHostFields` ajoute alors à chaque appel, quels que soient ses modes ou sa forme (accès unique ou l'un de plusieurs,
- * compte rattaché ou non). La seule règle : l'adoption (`adoption.ts`) la lit, pour ne jamais diverger du moteur.
+ * compte rattaché ou non). La seule règle : l'adoption (`adoption.ts`) et la préséance de la clé du client
+ * (`hostKeyedAccounts`) la lisent, pour ne jamais diverger du moteur.
  */
 export function takesHostKey(definition: ConnectorView): boolean {
   return hostFieldsOf(definition).length > 0
+}
+
+/**
+ * Les comptes d'un connecteur dont l'appel sort sur la clé de l'hôte : l'accès qu'ils retiennent la prend
+ * (`takesHostKey`). La résolution (`chooseAccount`) les fait passer après tout compte du client. Un compte dont l'accès
+ * n'est plus déclaré n'en est pas : l'appel le refuse (`accountAccess`). Un connecteur privé n'a pas de clé de l'hôte.
+ */
+export function hostKeyedAccounts(connector: string, accounts: readonly { id: string; access?: string | null }[]): Set<string> {
+  const declared = declaredConnector(connector)
+  if (declared === null) return new Set()
+  return new Set(
+    accounts.flatMap((account) => {
+      const access = declaredAccess(declared, account.access ?? null)
+      return access !== null && takesHostKey(access.definition) ? [account.id] : []
+    }),
+  )
 }
 
 /** Les noms des champs que garde un compte : tous, sauf ceux de l'hôte. */

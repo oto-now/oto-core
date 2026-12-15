@@ -171,14 +171,17 @@ export type ConnectorOAuthUser = {
   readonly expiresInDefault?: number
   readonly identity: ConnectorConsentIdentity
   readonly fromToken?: readonly string[]
+  readonly prefix?: string
 } & ConnectorTokenEndpoint &
   ConnectorOAuthRefresh &
   ConnectorOAuthScopes
 
 /**
  * L'authentification : `api_key` (en en-tête ou en query), `bearer`, `basic`, `oauth2_client_credentials`,
- * `oauth2_user` (le consentement d'une personne) et `oauth2_jwt_bearer` (un compte de service) s'exécutent ; toute autre
- * sorte (`none`) se déclare mais est refusée nommément par `registerConnectors`. Chaque valeur qui désigne un secret
+ * `oauth2_refresh_token` (le jeton de rafraîchissement que tient le compte, pour son propre client), `oauth2_user` (le
+ * consentement d'une personne), `oauth2_jwt_bearer` (un compte de service) et `none` s'exécutent ; toute autre sorte se
+ * déclare mais est refusée nommément par `registerConnectors`, comme toute clé que sa sorte ne connaît pas. Les modes
+ * OAuth posent leur jeton derrière `prefix` (`Bearer ` par défaut). Chaque valeur qui désigne un secret
  * nomme un champ de `credential`. `basic` : `Authorization: Basic base64(username + ":" + password)`, en UTF-8 ; sans
  * `username`, l'identifiant est vide (une clé seule passée en mot de passe). `oauth2_jwt_bearer` : `key` nomme le seul
  * champ, secret, qui porte le fichier JSON de la clé ; l'assertion RS256 s'échange à `tokenUrl`, fixe (`service-account.ts`),
@@ -199,9 +202,20 @@ export type ConnectorAuth =
       readonly clientSecret: string
       readonly scope?: string
       readonly expiresInDefault?: number
+      readonly prefix?: string
+    } & ConnectorTokenEndpoint)
+  | ({
+      readonly kind: "oauth2_refresh_token"
+      readonly tokenRequest: "json" | "form"
+      readonly clientAuth: "body" | "basic"
+      readonly clientId: string
+      readonly clientSecret: string
+      readonly refreshToken: string
+      readonly expiresInDefault?: number
+      readonly prefix?: string
     } & ConnectorTokenEndpoint)
   | ConnectorOAuthUser
-  | ({ readonly kind: "oauth2_jwt_bearer"; readonly tokenUrl: string; readonly key: string } & ConnectorServiceAccountScopes)
+  | ({ readonly kind: "oauth2_jwt_bearer"; readonly tokenUrl: string; readonly key: string; readonly prefix?: string } & ConnectorServiceAccountScopes)
   | { readonly kind: "host_delegated"; readonly issuer: string; readonly resource: string }
   | { readonly kind: string }
 
@@ -398,13 +412,31 @@ export type ConnectorCostWeights = { readonly field: string; readonly values: Re
  * élément, ou la somme des poids des valeurs que liste chaque élément (`weights`), jamais sur une fonction paginée. Après lui, `settle` : la quantité réelle, lue dans sa réponse (celle de sa
  * relève pour une fonction asynchrone) ; sans `settle`, `request` et `page` règlent les requêtes envoyées fois
  * `quantity`. `unit`, ce que comptent les deux, telle que l'éditeur la nomme : exigée par `item`, `settle` et `quantity`,
- * sinon `requests` ou `pages`. `quantity`, un entier de deux ou plus, ne vaut qu'avec `request` et `page`.
+ * sinon `requests` ou `pages`. `quantity`, un entier de deux ou plus, ne vaut qu'avec `request` et `page`. Ou, sur
+ * `request` seulement, plusieurs unités (`units`), chacune avec son pire cas et sa quantité relue, à la place de
+ * `quantity`, `unit` et `settle` : lues par `costsOf` et `settledQuantities`, jamais par `costOf` ni `settledQuantity`.
  */
 export type ConnectorFunctionCost =
-  | { readonly per: "request" | "page"; readonly quantity?: undefined; readonly unit?: string; readonly settle?: ConnectorCostSettle }
-  | { readonly per: "request" | "page"; readonly quantity: number; readonly unit: string; readonly settle?: ConnectorCostSettle }
-  | { readonly per: "item"; readonly items: string; readonly times?: string; readonly unit: string; readonly settle?: ConnectorCostSettle; readonly weights?: undefined }
-  | { readonly per: "item"; readonly items: string; readonly weights: ConnectorCostWeights; readonly unit: string; readonly settle?: ConnectorCostSettle; readonly times?: undefined }
+  | { readonly per: "request" | "page"; readonly quantity?: undefined; readonly unit?: string; readonly settle?: ConnectorCostSettle; readonly units?: undefined }
+  | { readonly per: "request" | "page"; readonly quantity: number; readonly unit: string; readonly settle?: ConnectorCostSettle; readonly units?: undefined }
+  | { readonly per: "item"; readonly items: string; readonly times?: string; readonly unit: string; readonly settle?: ConnectorCostSettle; readonly weights?: undefined; readonly units?: undefined }
+  | { readonly per: "item"; readonly items: string; readonly weights: ConnectorCostWeights; readonly unit: string; readonly settle?: ConnectorCostSettle; readonly times?: undefined; readonly units?: undefined }
+  | { readonly per: "request"; readonly units: readonly ConnectorCostUnit[]; readonly quantity?: undefined; readonly unit?: undefined; readonly settle?: undefined }
+
+/**
+ * Le pire cas d'une unité : une borne fixe, un entier d'un ou plus (la fenêtre de contexte d'un modèle), ou la valeur
+ * d'un argument entier de l'appel qui la borne (`max_output_tokens`), `default` quand l'appel ne le donne pas.
+ * L'argument est un entier de l'entrée, d'un `minimum` d'un ou plus et d'un `maximum` (règle 12 de la fabrique).
+ */
+export type ConnectorCostUnitWorst = number | { readonly argument: string; readonly default: number }
+
+/**
+ * Une unité d'un coût à plusieurs unités (`units`, sur une seule requête : ni pagination, ni travail asynchrone, ni
+ * fonction longue) : `unit`, telle que l'éditeur la nomme (`input_tokens`), une fois par fonction ; `worst`, son pire
+ * cas ; `settle`, sa quantité réelle lue dans la réponse, le pire cas sans elle ou quand elle est illisible. Des
+ * quantités, jamais un prix : l'hôte tient le prix de chaque unité.
+ */
+export type ConnectorCostUnit = { readonly unit: string; readonly worst: ConnectorCostUnitWorst; readonly settle?: ConnectorCostSettle }
 
 /**
  * Une fonction qui soumet un travail relevé plus tard (`connectors : docs/conception/format-de-description.md` § Travail
@@ -458,7 +490,7 @@ export type ConnectorFunctionDefinition = {
    * un travail, que l'exécutant de l'hôte court (`runJobs`) et que relève `job.read`. Exige son propre `timeoutMs`.
    */
   readonly background?: true
-  /** Ce que coûte un appel ; contrôlé à la déclaration, lu par `costOf` et `settledQuantity`, ni réservé ni réglé par le moteur. */
+  /** Ce que coûte un appel ; contrôlé à la déclaration, lu par `costOf` et `settledQuantity` (une unité), `costsOf` et `settledQuantities` (chaque unité), ni réservé ni réglé par le moteur. */
   readonly cost?: ConnectorFunctionCost
   /**
    * Lecture libre (`free_read` de la description, règle 28 de la fabrique) : gratuite chez le tiers et sans effet, ni chez
@@ -530,7 +562,10 @@ type ConnectorShared = {
   readonly settings?: readonly ConnectorSetting[]
   readonly timeoutMs: number
   readonly queryArrays?: "repeat" | "brackets" | "comma"
-  /** En-têtes constants de toute requête ; jamais l'en-tête d'authentification. */
+  /**
+   * En-têtes de toute requête ; jamais l'en-tête d'authentification. Une valeur peut citer un réglage `choice` ou `text`
+   * du compte en `{nom}`, résolu à chaque appel comme un gabarit d'adresse (`settings.ts`, `connectorHeaders`).
+   */
   readonly headers?: { readonly [header: string]: string }
   /** Débit maximal du tiers, par compte : `requests` par fenêtre de `intervalMs`. */
   readonly rateLimit?: { readonly requests: number; readonly intervalMs: number }

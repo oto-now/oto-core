@@ -229,5 +229,45 @@ describe.skipIf(!sqlConfigured || privatePending)(
         expect(await resolve("lea", { ...team.ventes, source: "argument" })).toMatchObject({ id: acme, source: "organisation" })
       })
     })
+
+    describe("spending guard (droits-d-acces.md § Niveaux et calcul)", () => {
+      it("should refuse a spending read on the organisation account to a member, the adopting administrator named first, and serve it in write", async () => {
+        const acme = await account("Mail Acme")
+        // Deux administrateurs : Paul, qui a adopté le connecteur, passe devant Ada malgré l'ordre des noms.
+        await fx.admin`update platform.members set role = 'admin' where org_id = ${o.org.id} and user_id = ${o.people.paul.id}`
+        await fx.admin`
+          insert into platform.connector_activations (org_id, connector, state, activated_by) values (${o.org.id}, 'mail', 'active', ${o.people.paul.id})
+          on conflict (org_id, connector) do update set state = 'active', activated_by = excluded.activated_by`
+        const search: FunctionTraits = { name: "mail.search_paid", connector: "mail", class: "read", origin: "connecteur", spends: true }
+        const lea = as("lea")
+        const error = await refusal(resolveAccount(lea.db, lea.identity, { fn: search, team: null, origin }))
+        expect([error.code, error.details]).toEqual([
+          "forbidden",
+          {
+            reason: "write_required",
+            refusal: "write_required",
+            connector: "mail",
+            function: "mail.search_paid",
+            administrators: [{ name: "Paul Girard" }, { name: "Ada Martin" }],
+          },
+        ])
+        expect(error.message).toContain(`Ask the administrators of ${o.org.name} (Ada Martin and Paul Girard) for write access.`)
+        await fx.addRule({ orgId: o.org.id, accountId: acme, userId: o.people.lea.id, level: "write" })
+        expect(await resolveAccount(lea.db, lea.identity, { fn: search, team: null, origin })).toMatchObject({ id: acme, level: "write" })
+      })
+
+      it("should name the team's lead, not the administrators, when the person only reads the team's account", async () => {
+        const ventes = await account("Mail Ventes", { team: o.teams.ventes })
+        await fx.addRule({ orgId: o.org.id, accountId: ventes, userId: o.people.lea.id, level: "read" })
+        const search: FunctionTraits = { name: "mail.search_paid", connector: "mail", class: "read", origin: "connecteur", spends: true }
+        const lea = as("lea")
+        const error = await refusal(resolveAccount(lea.db, lea.identity, { fn: search, team: team.ventes, origin }))
+        expect([error.code, error.details]).toEqual([
+          "forbidden",
+          { reason: "write_required", refusal: "write_required", connector: "mail", function: "mail.search_paid", administrators: [{ name: "Claire Morel" }] },
+        ])
+        expect(error.message).toContain("Ask team Ventes (lead: Claire Morel) for write access.")
+      })
+    })
   },
 )

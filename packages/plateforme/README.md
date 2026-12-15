@@ -576,7 +576,15 @@ registerFunctions([/* fonctions de l'ERP */])
   celui du connecteur. Le JSON Schema d'entrée est validé et servi tel quel.
 - **Coût d'un appel** : `cost` (pire cas avant l'appel, à la requête, à l'élément ou au poids des valeurs que liste chaque
   élément, quantité relue après) et `async` (travail soumis, relevé plus tard, avec ou sans échéance) sont contrôlés à la déclaration, sans rien réserver ni régler ; `costOf`, `settledQuantity` et `collectionOf`
-  (face `server`), fonctions pures, en donnent le pire cas, la quantité à régler et la relève à votre service.
+  (face `server`), fonctions pures, en donnent le pire cas, la quantité à régler et la relève à votre service. Un coût
+  en plusieurs unités (`cost.units`, des jetons à plusieurs tarifs) se lit par `costsOf` et `settledQuantities`, une
+  valeur par unité ; `connectorCostUnits(name)` donne les unités facturées de chaque fonction d'un connecteur, à mettre
+  à votre barème. Une fonction dont le coût dit une unité facturée (`unit`, ou `units`) exige l'écriture sur le compte
+  qui la sert, quel qu'il soit ; sans elle, `forbidden` et `details` de type `SpendRefusal` (face `schemas`) : `reason`
+  et `refusal` `"write_required"`, `connector`, `function`, `administrators` (`{ name }`, ceux qui donnent l'écriture
+  sur ce compte : les responsables d'un compte d'équipe, la personne à qui est un compte personnel, sinon les
+  administrateurs, l'administrateur qui a adopté le connecteur en tête), sans montant. Un coût sans unité ne compte que
+  les appels : il ne dépense pas.
 - **Fichiers envoyés à un tiers** : `request.files` envoie en `multipart/form-data` un fichier en transit de la
   personne qui appelle, lu sous son identité et consommé après un appel réussi ; l'agent ne passe que son identifiant.
 - **Propriétaires** : `modes` (`platform`, `byo_user`, `byo_org`), requis, tel que la fabrique le sort : `byo_user`
@@ -893,12 +901,16 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
   `{}` sans sièges, sans aucune lecture de plus. La liste des sièges dit de chaque désignée si elle est branchée (`linked`).
 - **Sièges ramenés au plafond** : quand le plafond baisse ou que l'offre descend, le serveur de l'hôte appelle
   `syncHostSeats(orgId, connector)`, sans personne connectée, dans un processus qui a enregistré `registerOrgLimits`
-  (sans source, `internal`) et pour un connecteur à sièges (sinon `invalid_arguments`) : le plafond est relu chez l'hôte
-  (0 quand la source répond sans `host_seats_max` pour ce connecteur), les désignations les plus récentes au-delà sont retirées comme par `removeConnectorSeat`, et la
+  (sans source, `internal`) et pour un connecteur à sièges (sinon `invalid_arguments`) : le plafond est relu chez l'hôte,
+  un nombre explicite (0 ferme les sièges ; une source qui répond sans `host_seats_max` pour ce connecteur, abonnement
+  introuvable ou cache vide, refuse en `internal` et ne retire rien), les désignations les plus récentes au-delà sont retirées comme par `removeConnectorSeat`, et la
   fonction rend `{ removed: [{ userId, releasedLinkedIds }], releasedLinkedIds }` à supprimer chez le tiers. Idempotente ;
-  une organisation inconnue, `not_found`. Les deux sens diffèrent sans source de limites : la garde du branchement ne
-  s'applique pas (sans `host_seats_max` lu, pas de sièges, comme les autres limites), alors que `syncHostSeats` refuse
-  en `internal` plutôt que de déduire un plafond de 0 de cette absence.
+  une organisation inconnue, `not_found`. Une clé absente n'est jamais un plafond : quand une source de limites est
+  enregistrée mais répond sans `host_seats_max` pour un connecteur à sièges (abonnement introuvable, cache vide), la
+  garde du branchement refuse en `internal` au départ, au retour et à la réactivation, sans rien écrire, comme
+  `syncHostSeats` refuse plutôt que d'en déduire un plafond de 0 ; un hôte qui enregistre `registerOrgLimits` donne donc
+  un nombre pour chaque connecteur à sièges, 0 pour le fermer. Sans aucune source enregistrée, la garde ne s'applique
+  pas (pas de sièges, comme les autres limites), et `syncHostSeats` refuse en `internal`.
 - **Compteurs sans session** : `orgUsage(orgId)` rend `{ members, pendingInvitations }` d'une organisation
   hors de toute requête d'une personne (tâche planifiée, webhook de paiement), pour prévenir d'un seuil sans
   refuser ; `null` pour une organisation inconnue.

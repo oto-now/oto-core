@@ -132,8 +132,8 @@ export {
   OPEN_ENTRY_DOMAINS_MAX,
 } from "./admin"
 export type { OpenEntry, OrgSettings, PersonOrganisation, SignupInput } from "./admin"
-export { moveNodeArgsSchema, moveNodeSchema } from "./nodes"
-export type { MoveNodeInput } from "./nodes"
+export { moveNodeArgsSchema, moveNodeSchema } from "./move-node"
+export type { MoveNodeInput } from "./move-node"
 // Tableaux (E07-S01) : en-tête, grammaire de filtre et arguments des trois fonctions de lecture, que
 // lisent `server/tables/` (forms-patterns.md § Principe). `tableFilterSchema` et `tableRowReadSchema`
 // restent internes à `tables.ts` tant que seuls ses schémas et les tests les lisent.
@@ -218,7 +218,7 @@ export { PROFILE_TEXT_MAX } from "./profile"
 export type { ProfileSheet } from "./profile"
 export type { Language } from "./brand"
 // MCP admin (E08-S06) : propriétaires et sujets en références plates (N1) ; règles d'un compte.
-export { accountOwnerRefSchema, ownerRefSchema, subjectRefSchema } from "./admin"
+export { accountOwnerRefSchema, accountSubjectRefSchema, ownerRefSchema, subjectRefSchema } from "./admin"
 export type { OwnerRef } from "./admin"
 export { ACCOUNT_LEVEL_NAMES, setAccountRuleSchema } from "./rules"
 export type { AccountLevelName, AccountRuleSubject, AccountShareEventView } from "./rules"
@@ -335,3 +335,4 @@ export type {
   NodeCommentsView,
   ThreadStatusInput,
 } from "./comments"
+export type { SpendRefusal } from "./connectors"

@@ -127,7 +127,7 @@ export async function setAccountSecretCommand({ dbUrl, account, settings: pairs 
     const updated = await sql`
       update platform.accounts
          set secret_ciphertext = ${ciphertext}, secret_fields = ${names}::text[], settings = ${sql.json(mergeCredential(row.settings ?? {}, settings))},
-             secret_updated_at = now(), token_ciphertext = null, token_expires_at = null
+             secret_updated_at = now(), token_ciphertext = null, token_expires_at = null, token_obtained_at = null
        where id = ${account} and secret_updated_at is not distinct from ${row.secret_updated_at}::text::timestamptz
        returning id`
     if (updated.length === 0) {

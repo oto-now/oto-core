@@ -172,7 +172,7 @@ function Ajout({ donnees, moi, ici, vide }: AjoutProps) {
 const ETAPES = [
   { titre: "Choisissez un outil", texte: "Votre messagerie, votre CRM, votre comptabilité…" },
   { titre: "Connectez votre compte", texte: "Autorisez l'accès chez l'outil, ou collez une clé. Une minute." },
-  { titre: "Demandez à votre assistant", texte: "« Cherche dans mes mails ceux du fournisseur de la semaine dernière. »" },
+  { titre: "Demandez à votre assistant IA", texte: "« Cherche dans mes mails ceux du fournisseur de la semaine dernière. »" },
 ]
 
 /**
@@ -184,7 +184,7 @@ function EtatVide() {
   return (
     <>
       <div className="flex flex-col gap-2">
-        <h2 className="oto-empty-title">Votre assistant n&apos;a encore accès à aucun outil</h2>
+        <h2 className="oto-empty-title">Votre assistant IA n&apos;a encore accès à aucun outil</h2>
         <p className="oto-empty-text">Ajoutez un connecteur avec votre propre compte de l&apos;outil. Il reste privé tant que vous ne le partagez pas.</p>
       </div>
       <ol className="oto-stepper m-0 list-none p-0" data-orientation="vertical">
@@ -221,7 +221,7 @@ function Liste({ donnees, moi, vue, ici }: VueProps) {
             <Ajout donnees={donnees} moi={moi} ici={ici} vide={<EtatVide />} />
           </IslandBody>
         </Island>
-        <p className="oto-caption">Ces connecteurs servent votre assistant à travers Oto, dans toutes vos conversations. Ils n&apos;apparaissent pas dans les réglages de votre assistant.</p>
+        <p className="oto-caption">Ces connecteurs servent votre assistant IA à travers Oto, dans toutes vos conversations. Ils n&apos;apparaissent pas dans ses réglages.</p>
       </>
     )
   }
@@ -284,7 +284,7 @@ function Retour({ donnees, moi, ici, issue }: { donnees: DonneesDesConnecteurs; 
   return <PartageAuRetour issue={issue} miens={miens} ici={ici} />
 }
 
-const SOUS_TITRE = "Les outils que votre assistant peut utiliser pour vous."
+const SOUS_TITRE = "Les outils que votre assistant IA (Claude, ChatGPT, Mistral…) peut utiliser pour vous."
 
 export function EcranConnecteurs({ resultat, moi, vue, Lien, ici, consentement }: EcranConnecteursProps) {
   // Une lecture nourrit tout l'écran : son échec se dit une fois, sans « Ajouter », qui a besoin d'elle.

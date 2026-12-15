@@ -163,7 +163,7 @@ describe("EcranConnecteurs, the list", () => {
   it("should show a member one list: their own account, the one another shares with them and their team's, each with its tool, its access, its state in a word and one gesture at most", () => {
     rendre()
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Connecteurs")
-    expect(screen.getByText("Les outils que votre assistant peut utiliser pour vous.")).toBeInTheDocument()
+    expect(screen.getByText("Les outils que votre assistant IA (Claude, ChatGPT, Mistral…) peut utiliser pour vous.")).toBeInTheDocument()
 
     const banque = ligneDe("Banque")
     expect(banque.getByRole("link", { name: "Banque" })).toHaveAccessibleDescription("Crm Pro")
@@ -244,11 +244,11 @@ describe("EcranConnecteurs, the list", () => {
   it("should teach the empty page in three steps, offer to add a connector once, and open the sheet of a tool from its logo, the same for an administrator", () => {
     for (const donnees of [{ accounts: [] }, { accounts: [], connectors: [MAIL, CRM], ...ADMINISTRE }]) {
       const { unmount } = rendre(donnees)
-      expect(screen.getByRole("heading", { level: 2, name: "Votre assistant n'a encore accès à aucun outil" })).toBeInTheDocument()
+      expect(screen.getByRole("heading", { level: 2, name: "Votre assistant IA n'a encore accès à aucun outil" })).toBeInTheDocument()
       expect(screen.getAllByRole("listitem").slice(0, 3).map((etape) => etape.textContent)).toEqual([
         expect.stringContaining("Choisissez un outil"),
         expect.stringContaining("Connectez votre compte"),
-        expect.stringContaining("Demandez à votre assistant"),
+        expect.stringContaining("Demandez à votre assistant IA"),
       ])
       expect(screen.getAllByRole("button", { name: "Ajouter un connecteur" })).toHaveLength(1)
       expect(screen.queryByRole("table")).toBeNull()
@@ -427,7 +427,7 @@ describe("EcranConnecteurs, the detail of a connector", () => {
     rendre({ formulaires: [{ ...FORMULAIRE_CRM, probe: { available: false, balance: false } }] }, { vue: { compte: BANQUE.id } })
     const detail = detailDe(BANQUE)
     expect(detail.queryByRole("button", { name: /^Tester/ })).toBeNull()
-    expect(detail.getByText("Pas de test automatique pour cet outil : essayez-le dans votre assistant.")).toBeInTheDocument()
+    expect(detail.getByText("Pas de test automatique pour cet outil : essayez-le dans votre assistant IA.")).toBeInTheDocument()
   })
 
   it("should rename and describe a connector for who manages it, warn that the old name is forgotten, and say a name already taken", async () => {
@@ -438,7 +438,7 @@ describe("EcranConnecteurs, the detail of a connector", () => {
     const detail = detailDe(BANQUE)
     fireEvent.click(detail.getByRole("button", { name: "Modifier le nom de Banque" }))
     const formulaire = within(detail.getByRole("form", { name: "Nom et description de Banque" }))
-    expect(formulaire.getByText("L'ancien nom ne sera plus reconnu par votre assistant.")).toBeInTheDocument()
+    expect(formulaire.getByText("L'ancien nom ne sera plus reconnu par votre assistant IA.")).toBeInTheDocument()
     fireEvent.change(formulaire.getByLabelText("Nom"), { target: { value: "Banque pro" } })
     fireEvent.change(formulaire.getByLabelText("Description (facultatif)"), { target: { value: "" } })
     fireEvent.click(formulaire.getByRole("button", { name: "Enregistrer" }))
@@ -709,8 +709,8 @@ describe("EcranConnecteurs, adding a connector", () => {
     // Plus de choix du propriétaire : sans partage, le connecteur est à lui, et le nom proposé le dit.
     expect(formulaire.queryByLabelText("Propriétaire")).toBeNull()
     expect(formulaire.getByLabelText("Nom")).toHaveValue("Crm Pro de Léa")
-    expect(formulaire.getByText("C'est ce nom que vous direz à votre assistant.")).toBeInTheDocument()
-    expect(formulaire.getByRole("heading", { name: "Ce que votre assistant pourra faire" })).toBeInTheDocument()
+    expect(formulaire.getByText("C'est ce nom que vous direz à votre assistant IA.")).toBeInTheDocument()
+    expect(formulaire.getByRole("heading", { name: "Ce que votre assistant IA pourra faire" })).toBeInTheDocument()
     const cle = formulaire.getByLabelText("Clé d'API")
     // Sans clé, la sortie d'un champ ne teste rien.
     fireEvent.blur(cle)
@@ -795,7 +795,7 @@ describe("EcranConnecteurs, adding a connector", () => {
     const fenetre = ouvrirLaFenetre()
     fireEvent.click(carte(fenetre, "Crm Pro"))
     const formulaire = within(fenetre.getByRole("form", { name: "Ajouter Crm Pro" }))
-    expect(formulaire.getByText("Pas de test automatique pour cet outil : essayez-le dans votre assistant.")).toBeInTheDocument()
+    expect(formulaire.getByText("Pas de test automatique pour cet outil : essayez-le dans votre assistant IA.")).toBeInTheDocument()
     fireEvent.change(formulaire.getByLabelText("Clé d'API"), { target: { value: CLE } })
     fireEvent.blur(formulaire.getByLabelText("Clé d'API"))
     fireEvent.click(screen.getByRole("button", { name: "Ajouter le connecteur" }))
@@ -1140,8 +1140,8 @@ describe("EcranConnecteurs, a connector received in share", () => {
   it("should tell who receives a personal connector to name it, through whose key it acts, the groups its level opens and what to ask for more", () => {
     rendre({ accounts: [{ ...BANQUE, owner: A_PAUL, viewerLevel: "read" }], partages: {} }, { vue: { compte: BANQUE.id } })
     const detail = detailDe(BANQUE)
-    expect(detail.getByText("Nommez « Banque » quand vous demandez quelque chose à votre assistant : un connecteur partagé ne sert que nommé.")).toBeInTheDocument()
-    expect(detail.getByText("Ce que votre assistant y fait passe par la clé de Paul Durand, qui reste cachée.")).toBeInTheDocument()
+    expect(detail.getByText("Nommez « Banque » quand vous demandez quelque chose à votre assistant IA : un connecteur partagé ne sert que nommé.")).toBeInTheDocument()
+    expect(detail.getByText("Ce que votre assistant IA y fait passe par la clé de Paul Durand, qui reste cachée.")).toBeInTheDocument()
     expect(groupesDe(BANQUE)).toEqual(["Lire. 2 fonctions, afficher la liste"])
     expect(detail.getByText("Niveau « Lire ». Pour créer ou modifier, demandez « Lire et modifier » à Paul Durand.")).toBeInTheDocument()
   })

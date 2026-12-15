@@ -3,12 +3,13 @@
 // base et par la vraie porte : pour un connecteur à sièges (`host_seats_max`), seule une personne qui tient un siège
 // valide (désignée, parmi les `max` premières) relie un compte, au départ (`POST hosted-link`, avant tout appel au tiers,
 // relien direct compris), au retour (`GET hosted-link/callback`, sous le verrou de la ligne de membre, face à un retrait
-// concurrent) et à la réactivation d'un compte relié (`enableAccount`). Sans `host_seats_max`, rien ne change. Un faux port
+// concurrent) et à la réactivation d'un compte relié (`enableAccount`). Sans source de limites, rien ne change ; une source sans
+// `host_seats_max` pour le connecteur refuse en `internal`, sans rien écrire. Un faux port
 // du branchement tient lieu du tiers : aucun réseau. Clé et identifiants tirés à l'exécution.
 import { randomBytes } from "crypto"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { handlePlateforme } from "@otomata_tech/oto_platform/api"
-import { assignConnectorSeat, enableAccount, registerOrgLimits } from "@otomata_tech/oto_platform/server"
+import { assignConnectorSeat, enableAccount, registerOrgLimits, removeConnectorSeat } from "@otomata_tech/oto_platform/server"
 import type { OrgLimits } from "../../packages/plateforme/schemas"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import { startHostedLink } from "../../packages/plateforme/server/connectors/hosted-link"
@@ -178,10 +179,40 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect([designated.status, designated.url, fake.calls.map((call) => call.method)]).toEqual([200, fake.state.url, ["createLink"]])
   })
 
-  it("should start a link as before for a connector without host_seats_max, no seat needed", async () => {
-    seats(o, null)
+  it("should start a link as before when no source of limits is registered, no seat needed", async () => {
+    registerOrgLimits(null)
     const { status, url } = await start("lea")
     expect([status, url, fake.calls.map((call) => call.method)]).toEqual([200, fake.state.url, ["createLink"]])
+  })
+
+  it("should refuse with internal, writing nothing, at the start, the return and the reactivation, when the source answers without the connector's ceiling", async () => {
+    seats(o, 2)
+    await designate("lea")
+    await start("lea")
+    const request = await lastRequest("lea")
+    const [account] = await admin<{ id: string }[]>`
+      insert into platform.accounts (org_id, connector, owner_kind, owner_user_id, label, mode, status, status_reason, linked_id)
+      values (${o.org.id}, ${CONNECTOR}, 'user', ${o.people.lea.id}, ${`Compte ${hex(4)}`}, 'reel', 'disabled', 'seat_removed', ${`old-${hex(4)}`})
+      returning id`
+    // La source répond sans `host_seats_max` pour ce connecteur (abonnement introuvable, cache vide) : une clé absente
+    // n'ouvre pas le connecteur à tous.
+    seats(o, null)
+    const errors = vi.mocked(console.error)
+    const before = { requests: await requestsOf("lea"), accounts: await accountsOf("lea") }
+    fake.calls.length = 0
+
+    const started = await start("lea")
+    expect([started.status, started.url, started.error?.code]).toEqual([500, "", "internal"])
+    // Au départ, ni demande posée ni appel au tiers.
+    expect(fake.calls).toEqual([])
+    createdAtThirdParty(request, `lea-${hex(4)}`, "lea")
+    expect(outcome(await back("lea", request.id))).toEqual(["failed", "internal"])
+    const lea = person("lea")
+    expect((await refusal(enableAccount(lea.db, lea.identity, { account_id: account.id }))).code).toBe("internal")
+
+    expect(fake.calls.filter((call) => call.method === "createLink")).toEqual([])
+    expect({ requests: await requestsOf("lea"), accounts: await accountsOf("lea") }).toEqual(before)
+    expect(errors.mock.calls.flat().join(" ")).toContain(`no host_seats_max for ${CONNECTOR}`)
   })
 
   it("should refuse the return of a person whose seat went away since the start, linking nothing, the address saying seat_required", async () => {
@@ -290,9 +321,40 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect((await accountsOf("lea")).map((row) => row.status)).toEqual(["active"])
   })
 
+  it("should not enable a seat_removed account without a seat, after the removal gesture itself, nor for a designation beyond a lowered ceiling", async () => {
+    seats(o, 2)
+    await designate("lea", o, "2026-01-01T00:00:00Z")
+    const [account] = await admin<{ id: string }[]>`
+      insert into platform.accounts (org_id, connector, owner_kind, owner_user_id, label, mode, status, linked_id)
+      values (${o.org.id}, ${CONNECTOR}, 'user', ${o.people.lea.id}, ${`Compte ${hex(4)}`}, 'reel', 'active', ${`lea-${hex(4)}`})
+      returning id`
+    const ada = person("ada")
+    await removeConnectorSeat(ada.db, ada.identity, { connector: CONNECTOR, userId: o.people.lea.id })
+    const state = async () => (await accountsOf("lea")).map((row) => [row.status, row.status_reason])
+    expect(await state()).toEqual([["disabled", "seat_removed"]])
+    const lea = person("lea")
+    const enable = () => enableAccount(lea.db, lea.identity, { account_id: account.id })
+
+    // Sans désignation : refusé, le compte reste désactivé.
+    expect((await refusal(enable())).details?.reason).toBe("seat_required")
+    expect(await state()).toEqual([["disabled", "seat_removed"]])
+
+    // Désignée de nouveau, après Claire, puis le plafond abaissé à 1 sans mise au plafond : pas un siège valide.
+    await designate("claire", o, "2026-01-02T00:00:00Z")
+    await designate("lea", o, "2026-01-03T00:00:00Z")
+    seats(o, 1)
+    expect((await refusal(enable())).details?.reason).toBe("seat_required")
+    expect(await state()).toEqual([["disabled", "seat_removed"]])
+
+    // Parmi les premières désignations : réactivé.
+    seats(o, 2)
+    expect((await enable()).status).toBe("active")
+  })
+
   it("should refuse the direct relink of an id linked in another organisation when the person has no seat here, before any call or link", async () => {
-    // Dans `o`, pas de sièges : Léa y relie son compte.
-    seats(o, null)
+    // Dans `o`, Léa tient un siège et y relie son compte.
+    seats(o, 3)
+    await designate("lea")
     const id = `lea-${hex(4)}`
     await start("lea")
     createdAtThirdParty(await lastRequest("lea"), id, "lea")
