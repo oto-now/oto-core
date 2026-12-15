@@ -62,21 +62,45 @@ describe("day or night in the account menu", () => {
 })
 
 function entree(reglage = { enabled: false, email_domains: [] as string[] }) {
-  render(
+  const rendu = (servi: typeof reglage) => (
     <CoquilleOto pleinePage>
       <ContexteDeRafraichissement.Provider value={rafraichir}>
-        <EntreeSansInvitation reglage={reglage} nomOrganisation="Démo" />
+        <EntreeSansInvitation reglage={servi} nomOrganisation="Démo" />
       </ContexteDeRafraichissement.Provider>
-    </CoquilleOto>,
+    </CoquilleOto>
   )
+  const { rerender } = render(rendu(reglage))
+  return { relire: (servi: typeof reglage) => rerender(rendu(servi)) }
 }
 
+const SAUVE = { open_entry: { enabled: true, email_domains: ["acme.fr", "acme.com"] } }
+const interrupteur = () => screen.getByRole("switch", { name: "Rejoindre Démo sans invitation" })
+
 describe("EntreeSansInvitation", () => {
-  it("should refuse to open without a domain, before any request, then send the domains and say it is saved", async () => {
-    fetchMock.mockResolvedValue(new Response(JSON.stringify({ data: { open_entry: { enabled: true, email_domains: ["acme.fr", "acme.com"] } } }), { status: 200, headers: { "content-type": "application/json" } }))
+  it("should be a settings card titled « Accès par domaine email », with a switch, a short sentence, the domains and the details in a quiet help, and no « Enregistrer » before a change", () => {
+    entree({ enabled: true, email_domains: ["acme.fr"] })
+
+    const carte = screen.getByRole("region", { name: "Accès par domaine email" })
+    expect(carte).toHaveClass("oto-card")
+    expect(interrupteur()).toBeChecked()
+    expect(interrupteur()).toHaveAccessibleDescription("Les personnes avec une adresse @acme.fr rejoignent Démo automatiquement, comme membres sans équipe.")
+    expect(screen.getByLabelText("Domaines d'email admis")).toHaveValue("acme.fr")
+    expect(within(carte).getByText(/première connexion de la personne, ou au premier appel de son assistant\. Une personne que vous retirez ne revient pas sans une nouvelle invitation\./)).toHaveClass("oto-caption")
+    expect(screen.queryByRole("checkbox")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Enregistrer" })).toBeNull()
+
+    fireEvent.change(screen.getByLabelText("Domaines d'email admis"), { target: { value: "acme.fr, " } })
+    expect(screen.queryByRole("button", { name: "Enregistrer" })).toBeNull()
+    fireEvent.change(screen.getByLabelText("Domaines d'email admis"), { target: { value: "acme.fr, acme.com" } })
+    expect(screen.getByRole("button", { name: "Enregistrer" })).toBeInTheDocument()
+    fireEvent.change(screen.getByLabelText("Domaines d'email admis"), { target: { value: "acme.fr" } })
+    expect(screen.queryByRole("button", { name: "Enregistrer" })).toBeNull()
+  })
+
+  it("should refuse to open without a domain, before any request, then send the domains, say it is saved and hide « Enregistrer »", async () => {
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ data: SAUVE }), { status: 200, headers: { "content-type": "application/json" } }))
     entree()
-    expect(screen.getByText(/entre dans Démo comme membre, sans équipe/)).toBeInTheDocument()
-    fireEvent.click(screen.getByRole("checkbox", { name: "Ouvrir l'entrée sans invitation" }))
+    fireEvent.click(interrupteur())
     fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }))
     expect(screen.getByText("Nommez au moins un domaine d'email pour ouvrir l'entrée.")).toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalled()
@@ -88,6 +112,8 @@ describe("EntreeSansInvitation", () => {
     expect(fetchMock.mock.calls[0][1]?.method).toBe("PATCH")
     expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({ enabled: true, email_domains: ["Acme.fr", "acme.com"] })
     expect(screen.getByLabelText("Domaines d'email admis")).toHaveValue("acme.fr, acme.com")
+    expect(interrupteur()).toHaveAccessibleDescription("Les personnes avec une adresse @acme.fr ou @acme.com rejoignent Démo automatiquement, comme membres sans équipe.")
+    expect(screen.queryByRole("button", { name: "Enregistrer" })).toBeNull()
     expect(rafraichir).toHaveBeenCalledTimes(1)
   })
 
@@ -99,9 +125,21 @@ describe("EntreeSansInvitation", () => {
     expect(screen.getByText(/Écrivez un à 20 domaines d'email/)).toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalled()
 
-    fireEvent.change(screen.getByLabelText("Domaines d'email admis"), { target: { value: "acme.fr" } })
+    fireEvent.change(screen.getByLabelText("Domaines d'email admis"), { target: { value: "acme.com" } })
     fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }))
     expect(await screen.findByRole("alert")).toBeInTheDocument()
     expect(rafraichir).not.toHaveBeenCalled()
+  })
+
+  // portage-ecrans.md § 2 : un îlot survit à la relecture ; ses champs reviennent à l'état servi qui change.
+  it("should put the fields back to the served state when a re-read changes it", () => {
+    const { relire } = entree({ enabled: false, email_domains: ["acme.fr"] })
+    fireEvent.change(screen.getByLabelText("Domaines d'email admis"), { target: { value: "autre.fr" } })
+
+    relire({ enabled: true, email_domains: ["acme.fr", "acme.com"] })
+
+    expect(interrupteur()).toBeChecked()
+    expect(screen.getByLabelText("Domaines d'email admis")).toHaveValue("acme.fr, acme.com")
+    expect(screen.queryByRole("button", { name: "Enregistrer" })).toBeNull()
   })
 })

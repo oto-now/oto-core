@@ -33,10 +33,10 @@ export async function connectorsWithUsableAccount(db: PlatformDb, identity: Iden
 
 /**
  * Ce qui manque à la personne pour appeler chacune des fonctions à classer (`Missing`) : rien sans compte requis, ou
- * quand l'un de ses comptes du connecteur atteint le niveau que la classe de la fonction exige (`requiredAccountLevel`,
- * la règle de la résolution d'un appel) ; « connect » sans aucun compte, « access » sous ce niveau. `undefined` (rien ne
- * manque) sans fonction à compte parmi elles, sans aucune lecture, ou quand la lecture tombe en panne, dite au log sous
- * le nom du service : elle ne fait alors que ne plus départager.
+ * quand l'un de ses comptes du connecteur atteint le niveau qu'exige la fonction (`requiredAccountLevel` : sa classe,
+ * l'écriture si elle dépense ; la règle de la résolution d'un appel) ; « connect » sans aucun compte, « access » sous ce
+ * niveau. `undefined` (rien ne manque) sans fonction à compte parmi elles, sans aucune lecture, ou quand la lecture tombe
+ * en panne, dite au log sous le nom du service : elle ne fait alors que ne plus départager.
  */
 export async function usablePredicate(
   db: PlatformDb,
@@ -51,7 +51,7 @@ export async function usablePredicate(
       if (!needsAccount(fn)) return null
       const level = best.get(fn.connector)
       if (level === undefined) return "connect"
-      return level >= requiredAccountLevel(fn.class) ? null : "access"
+      return level >= requiredAccountLevel(fn) ? null : "access"
     }
   } catch (error) {
     console.error(`[platform] ${service}: usable accounts read failed`, error)

@@ -420,7 +420,7 @@ describe("oauth2_user at the call", () => {
     ])
     stub(json({ ok: false, error: "pkce_not_allowed" }))
     const other = await refusal(getCompany({ ...expired, consent: memoryConsent(token()) }))
-    expect([other.code, other.message]).toEqual(["upstream_error", "Crm refused the token request (pkce_not_allowed)."])
+    expect([other.code, other.message]).toEqual(["upstream_error", "Crm refused the token request (other error)."])
   })
 
   it.each(["internal_error", "service_unavailable", "request_timeout"])(
@@ -431,7 +431,7 @@ describe("oauth2_user at the call", () => {
       const kept = memoryConsent(token())
       stub(json({ ok: false, error: code }))
       const error = await refusal(getCompany({ fields: {}, settings: {}, tokens: memoryTokens({ token: "old", expiresAt: new Date(Date.now() - 1000) }), consent: kept }))
-      expect([error.code, error.message, kept.revocations]).toEqual(["upstream_error", `Crm refused the token request (status 200, ${code}). Retry later.`, []])
+      expect([error.code, error.message, kept.revocations]).toEqual(["upstream_error", "Crm refused the token request (status 200, other error). Retry later.", []])
     },
   )
 

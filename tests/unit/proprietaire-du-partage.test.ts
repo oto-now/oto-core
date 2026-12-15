@@ -63,7 +63,7 @@ describe("nomDuConnecteur", () => {
       organisation: nomDuConnecteur(outil, { owner_kind: "org" }, nommage),
       organisationSansNom: nomDuConnecteur(outil, { owner_kind: "org" }, { ...nommage, organisation: null, comptes: [] }).nom,
     }).toEqual({
-      personnel: { nom: "Pennylane de Nadia", aide: "C'est ce nom que vous direz à votre assistant.", deja: 0 },
+      personnel: { nom: "Pennylane de Nadia", aide: "C'est ce nom que vous direz à votre assistant IA.", deja: 0 },
       sansPrenom: "Pennylane",
       equipe: { nom: "Pennylane · Ventes (2)", aide: "C'est ce nom que l'équipe dira à son assistant.", deja: 0 },
       organisation: { nom: "Pennylane · Mortier & Co (3)", aide: "L'organisation en a déjà 2. Remplacez « (3) » par ce qui les distingue, par exemple « Pennylane · Filiale ABC ».", deja: 2 },

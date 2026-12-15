@@ -31,7 +31,7 @@ const CONTEXTE = {
   modifier: "Modifier",
   chargement: "Lecture du Contexte…",
   vide: "Rien n'est encore publié dans ce Contexte.",
-  videDetail: "Vos assistants le lisent au début de chaque conversation.",
+  videDetail: "Vos assistants IA (Claude, ChatGPT, Mistral…) le lisent au début de chaque conversation.",
   chargementDesListes: "Lecture des contenus liés…",
   echecDesListes: "Les contenus liés n'ont pas pu être lus.",
 } as const

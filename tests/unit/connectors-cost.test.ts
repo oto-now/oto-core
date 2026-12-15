@@ -1,11 +1,13 @@
 // @vitest-environment node
 // Coût d'un appel et travail asynchrone d'un connecteur décrit (format de connectors, « Coût d'un appel », « Travail
-// asynchrone ») : `registerConnectors` accepte la forme de la fabrique et refuse nommément ce que refusent ses règles 5,
-// 12 et 13. Le pire cas, la quantité à régler et la relève se prouvent par les cas communs (`connectors-cost-cases`).
+// asynchrone ») : `registerConnectors` accepte la forme de la fabrique, plusieurs unités (`cost.units`) comprises, et
+// refuse nommément ce que refusent ses règles 5, 12 et 13. Le pire cas, la quantité à régler et la relève se prouvent par
+// les cas communs (`connectors-cost-cases`) ; les unités facturées d'un connecteur déclaré, par `connectorCostUnits`.
 // Rien n'est réservé ni réglé.
 import { afterEach, describe, expect, it } from "vitest"
 import { CatalogRegistrationError, registerFunctions } from "../../packages/plateforme/server/catalog/erp"
 import { catalogFunctions } from "../../packages/plateforme/server/catalog/registry"
+import { ConnectorCostError, connectorCostUnits, costsOf, settledQuantities, spendsOnCall } from "../../packages/plateforme/server/connectors/cost"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import type { ConnectorDefinition, ConnectorFunctionDefinition } from "../../packages/plateforme/server/connectors/definition"
 import { billedConnector, describedConnector } from "../factories/described-connector"
@@ -52,6 +54,19 @@ const weighed: Change = (fn) => ({
   cost: { per: "item", items: "contacts", weights: { field: "fields", values: { email: 1, phone: 10 } }, unit: "credits", settle: { path: "cost.credits" } },
   async: { collect: fn.async!.collect, jobId: fn.async!.jobId, noDeadline: true },
 })
+/** Plusieurs unités : la lecture d'un contact facturée en jetons d'entrée (borne fixe), de sortie (bornée par un argument) et par requête. */
+const TOKENS_ARGUMENT = { type: "integer", minimum: 1, maximum: 8192 }
+const UNITS = [
+  { unit: "input_tokens", worst: 200_000, settle: { path: "usage.input_tokens" } },
+  { unit: "output_tokens", worst: { argument: "max_output_tokens", default: 4096 }, settle: { path: "usage.output_tokens" } },
+  { unit: "requests", worst: 1 },
+]
+const withTokens = (fn: ConnectorFunctionDefinition, argument: object = TOKENS_ARGUMENT): ConnectorFunctionDefinition =>
+  withSchema(fn, (schema) => ({ ...schema, properties: { ...(schema.properties as object), max_output_tokens: argument } }))
+const tokens: Change = (fn) => ({ ...withTokens(fn), cost: { per: "request", units: UNITS } })
+/** La lecture à plusieurs unités, son coût remplacé. */
+const retoken = (cost: object): Change => (fn) => ({ ...withTokens(fn), cost: loose(cost) })
+const reunit = (units: object[]): Change => retoken({ per: "request", units })
 const reweigh = (change: (fn: ConnectorFunctionDefinition) => ConnectorFunctionDefinition): Change => (fn) => change(weighed(fn))
 const withField = (fn: ConnectorFunctionDefinition, field: object): ConnectorFunctionDefinition =>
   withSchema(fn, (schema) => {
@@ -74,14 +89,33 @@ describe("registerConnectors: cost and asynchronous job", () => {
     expect(catalogFunctions().filter((fn) => fn.connector === "crm")).toHaveLength(8)
   })
 
+  it("should mark as spending only a cost billed in a unit (unit, or units), never a mere count of calls", () => {
+    registerConnectors([
+      billed({
+        get_company: (fn) => ({ ...fn, cost: { per: "request" } }),
+        list_contacts: (fn) => ({ ...fn, cost: { per: "page" } }),
+        get_contact: (fn) => ({ ...fn, cost: SETTLED }),
+      }),
+    ])
+    const spends = (name: string) => catalogFunctions().find((fn) => fn.name === `crm.${name}`)?.spends ?? false
+    // La forme à plusieurs unités (`cost.units`) : chaque unité est facturée.
+    const units = { ...billedConnector().functions[0], cost: loose({ per: "request", units: [{ name: "input_tokens", worst: 1000 }] }) }
+    expect([spends("get_company"), spends("list_contacts"), spends("get_contact"), spends("get_enrichment"), spendsOnCall(units)]).toEqual([false, false, true, false, true])
+  })
+
   it("should accept a weighted cost settled on collection without deadline", () => {
     registerConnectors([billed({ submit_enrichment: weighed })])
     expect(catalogFunctions().filter((fn) => fn.connector === "crm")).toHaveLength(8)
   })
 
+  it("should accept a cost in several units, each with its worst case, fixed or bounded by an argument, settled or not", () => {
+    registerConnectors([billed({ get_contact: tokens })])
+    expect(catalogFunctions().filter((fn) => fn.connector === "crm")).toHaveLength(8)
+  })
+
   const REFUSALS: [string, () => ConnectorDefinition, string][] = [
-    ["an unknown per", () => billed({ get_contact: (fn) => ({ ...fn, cost: loose({ per: "call" }) }) }), "crm.get_contact: cost must be {per: request, page or item, quantity?, items?, times? or weights?, unit?, settle?}."],
-    ["an unknown cost key", () => billed({ get_contact: (fn) => ({ ...fn, cost: loose({ per: "request", amount: 2 }) }) }), "crm.get_contact: cost must be {per: request, page or item, quantity?, items?, times? or weights?, unit?, settle?}."],
+    ["an unknown per", () => billed({ get_contact: (fn) => ({ ...fn, cost: loose({ per: "call" }) }) }), "crm.get_contact: cost must be {per: request, page or item, quantity?, items?, times? or weights?, unit?, settle?} or {per: request, units}."],
+    ["an unknown cost key", () => billed({ get_contact: (fn) => ({ ...fn, cost: loose({ per: "request", amount: 2 }) }) }), "crm.get_contact: cost must be {per: request, page or item, quantity?, items?, times? or weights?, unit?, settle?} or {per: request, units}."],
     ["items on a request cost", () => billed({ get_contact: (fn) => ({ ...fn, cost: loose({ per: "request", items: "contact_id" }) }) }), "crm.get_contact: cost.items, cost.times and cost.weights go with per item only."],
     ["an item cost without unit", () => billed({ submit_enrichment: (fn) => ({ ...fn, cost: loose({ per: "item", items: "contacts" }) }) }), "crm.submit_enrichment: cost.unit must be non-empty, and is required per item, with settle or with quantity."],
     ["a settled cost without unit", () => billed({ get_contact: (fn) => ({ ...fn, cost: loose({ per: "request", settle: { path: "used" } }) }) }), "crm.get_contact: cost.unit must be non-empty, and is required per item, with settle or with quantity."],
@@ -127,6 +161,34 @@ describe("registerConnectors: cost and asynchronous job", () => {
     ["a quantity written as text", () => billed({ get_contact: (fn) => ({ ...fn, cost: loose({ per: "request", quantity: "3", unit: "credits" }) }) }), "crm.get_contact: cost.quantity must be an integer of 2 or more (absent, a request costs one)."],
     ["a quantity without unit", () => billed({ get_contact: (fn) => ({ ...fn, cost: loose({ per: "request", quantity: 3 }) }) }), "crm.get_contact: cost.unit must be non-empty, and is required per item, with settle or with quantity."],
     ["a quantity per item", () => billed({ submit_enrichment: (fn) => ({ ...fn, cost: loose({ per: "item", items: "contacts", quantity: 3, unit: "credits" }) }) }), "crm.submit_enrichment: cost.quantity goes with per request or page only: per item counts its items."],
+    ["several units per page", () => billed({ get_contact: retoken({ per: "page", units: UNITS }) }), "crm.get_contact: cost.units goes with per request only: one request, settled on its one response."],
+    ["several units per item", () => billed({ submit_enrichment: (fn) => ({ ...fn, cost: loose({ per: "item", items: "contacts", units: [{ unit: "credits", worst: 1 }] }) }) }), "crm.submit_enrichment: cost.units goes with per request only: one request, settled on its one response."],
+    ["several units with a unit", () => billed({ get_contact: retoken({ per: "request", unit: "credits", units: UNITS }) }), "crm.get_contact: cost.units replaces cost.quantity, cost.unit and cost.settle: each unit declares its own."],
+    ["several units with a quantity", () => billed({ get_contact: retoken({ per: "request", quantity: 2, units: UNITS }) }), "crm.get_contact: cost.units replaces cost.quantity, cost.unit and cost.settle: each unit declares its own."],
+    ["several units with a settle", () => billed({ get_contact: retoken({ per: "request", settle: { path: "used" }, units: UNITS }) }), "crm.get_contact: cost.units replaces cost.quantity, cost.unit and cost.settle: each unit declares its own."],
+    ["several units with items", () => billed({ get_contact: retoken({ per: "request", items: "contact_id", units: UNITS }) }), "crm.get_contact: cost.items, cost.times and cost.weights go with per item only."],
+    ["no unit in units", () => billed({ get_contact: reunit([]) }), "crm.get_contact: cost.units must list at least one unit."],
+    ["units that are not a list", () => billed({ get_contact: retoken({ per: "request", units: { unit: "requests", worst: 1 } }) }), "crm.get_contact: cost.units must list at least one unit."],
+    ["a unit without its name", () => billed({ get_contact: reunit([{ worst: 1 }]) }), "crm.get_contact: each of cost.units must be {unit: non-empty, worst, settle?}."],
+    ["a unit with an empty name", () => billed({ get_contact: reunit([{ unit: "", worst: 1 }]) }), "crm.get_contact: each of cost.units must be {unit: non-empty, worst, settle?}."],
+    ["a unit with an unknown key", () => billed({ get_contact: reunit([{ unit: "requests", worst: 1, price: 3 }]) }), "crm.get_contact: each of cost.units must be {unit: non-empty, worst, settle?}."],
+    ["a unit named twice", () => billed({ get_contact: reunit([...UNITS, { unit: "input_tokens", worst: 10 }]) }), "crm.get_contact: cost.units names input_tokens more than once."],
+    ["a unit without worst case", () => billed({ get_contact: reunit([{ unit: "requests" }]) }), "crm.get_contact: cost.units requests: worst must be an integer of 1 or more, or {argument, default: an integer of 1 or more}."],
+    ["a worst case of zero", () => billed({ get_contact: reunit([{ unit: "requests", worst: 0 }]) }), "crm.get_contact: cost.units requests: worst must be an integer of 1 or more, or {argument, default: an integer of 1 or more}."],
+    ["a worst case that is not an integer", () => billed({ get_contact: reunit([{ unit: "requests", worst: 1.5 }]) }), "crm.get_contact: cost.units requests: worst must be an integer of 1 or more, or {argument, default: an integer of 1 or more}."],
+    ["a worst case in text", () => billed({ get_contact: reunit([{ unit: "requests", worst: "1" }]) }), "crm.get_contact: cost.units requests: worst must be an integer of 1 or more, or {argument, default: an integer of 1 or more}."],
+    ["an argument worst case without default", () => billed({ get_contact: reunit([{ unit: "output_tokens", worst: { argument: "max_output_tokens" } }]) }), "crm.get_contact: cost.units output_tokens: worst must be an integer of 1 or more, or {argument, default: an integer of 1 or more}."],
+    ["an argument worst case with a default of zero", () => billed({ get_contact: reunit([{ unit: "output_tokens", worst: { argument: "max_output_tokens", default: 0 } }]) }), "crm.get_contact: cost.units output_tokens: worst must be an integer of 1 or more, or {argument, default: an integer of 1 or more}."],
+    ["an argument worst case with an unknown key", () => billed({ get_contact: reunit([{ unit: "output_tokens", worst: { argument: "max_output_tokens", default: 1, max: 9 } }]) }), "crm.get_contact: cost.units output_tokens: worst must be an integer of 1 or more, or {argument, default: an integer of 1 or more}."],
+    ["a worst case argument absent from the input", () => billed({ get_contact: reunit([{ unit: "output_tokens", worst: { argument: "max_tokens", default: 1 } }]) }), 'crm.get_contact: cost.units output_tokens: worst.argument "max_tokens" must be an integer argument bounded by a minimum of 1 or more and a maximum (type integer, minimum, maximum), so that the worst case is never zero nor unbounded.'],
+    ["a worst case argument that is not an integer", () => billed({ get_contact: (fn) => ({ ...withTokens(fn, { type: "number", minimum: 1, maximum: 8192 }), cost: { per: "request", units: UNITS } }) }), 'crm.get_contact: cost.units output_tokens: worst.argument "max_output_tokens" must be an integer argument bounded by a minimum of 1 or more and a maximum (type integer, minimum, maximum), so that the worst case is never zero nor unbounded.'],
+    ["a worst case argument with a minimum of zero", () => billed({ get_contact: (fn) => ({ ...withTokens(fn, { type: "integer", minimum: 0, maximum: 8192 }), cost: { per: "request", units: UNITS } }) }), 'crm.get_contact: cost.units output_tokens: worst.argument "max_output_tokens" must be an integer argument bounded by a minimum of 1 or more and a maximum (type integer, minimum, maximum), so that the worst case is never zero nor unbounded.'],
+    ["a worst case argument without maximum", () => billed({ get_contact: (fn) => ({ ...withTokens(fn, { type: "integer", minimum: 1 }), cost: { per: "request", units: UNITS } }) }), 'crm.get_contact: cost.units output_tokens: worst.argument "max_output_tokens" must be an integer argument bounded by a minimum of 1 or more and a maximum (type integer, minimum, maximum), so that the worst case is never zero nor unbounded.'],
+    ["a unit settled at a malformed path", () => billed({ get_contact: reunit([{ unit: "input_tokens", worst: 10, settle: { path: "usage..input" } }]) }), "crm.get_contact: cost.units input_tokens: settle must be {path, scale?}, a dotted path."],
+    ["a unit settle scale of one", () => billed({ get_contact: reunit([{ unit: "input_tokens", worst: 10, settle: { path: "usage.input_tokens", scale: 1 } }]) }), "crm.get_contact: cost.units input_tokens: settle.scale must be an integer of 2 or more."],
+    ["several units on a paginated function", () => billed({ list_contacts: (fn) => ({ ...fn, cost: { per: "request", units: [{ unit: "requests", worst: 1 }] } }) }), "crm.list_contacts: a cost in several units (cost.units) is read in the one response of one request: not on a function with pagination."],
+    ["several units on an asynchronous function", () => billed({ submit_enrichment: (fn) => ({ ...fn, cost: { per: "request", units: [{ unit: "credits", worst: 1 }] } }) }), "crm.submit_enrichment: a cost in several units (cost.units) is read in the one response of one request: not on a function with async."],
+    ["several units on a long function", () => billed({ get_contact: (fn) => ({ ...tokens(fn), background: true, timeoutMs: 60_000 }) }), "crm.get_contact: a cost in several units (cost.units) is read in the one response of one request: not on a function with background."],
     ["a settled job whose collection settles too", () => billed({ get_enrichment: (fn) => ({ ...fn, cost: SETTLED }) }), "crm.submit_enrichment: its quantity is read in the responses of crm.get_enrichment, which must be neither paginated nor settled on its own."],
   ]
 
@@ -139,6 +201,47 @@ describe("registerConnectors: cost and asynchronous job", () => {
       }),
     )
     expect(verdicts).toEqual(Object.fromEntries(REFUSALS.map(([name, , message]) => [name, { message, kept: 6 }])))
+  })
+})
+
+describe("costsOf and settledQuantities: a cost in several units", () => {
+  const fn = billed({ get_contact: tokens }).functions.find((one) => one.name === "crm.get_contact")!
+
+  it("should take the worst case of a unit from its argument when the call gives it, its default otherwise", () => {
+    expect(costsOf(fn, { contact_id: "c-1", max_output_tokens: 300 })).toEqual([
+      { quantity: 200_000, unit: "input_tokens" },
+      { quantity: 300, unit: "output_tokens" },
+      { quantity: 1, unit: "requests" },
+    ])
+    expect(costsOf(fn, { contact_id: "c-1" })?.[1]).toEqual({ quantity: 4096, unit: "output_tokens" })
+  })
+
+  it("should refuse an argument that is not an integer of 1 or more, and a settlement without answer", () => {
+    expect(() => costsOf(fn, { contact_id: "c-1", max_output_tokens: 0 })).toThrow(ConnectorCostError)
+    expect(() => costsOf(fn, { contact_id: "c-1", max_output_tokens: "300" })).toThrow(ConnectorCostError)
+    expect(() => settledQuantities(fn, { contact_id: "c-1" }, [])).toThrow(ConnectorCostError)
+  })
+})
+
+describe("connectorCostUnits: the billed units of each function of a declared connector", () => {
+  it("should list the units of several, the one unit, and leave out a function without cost or whose cost counts calls only", () => {
+    registerConnectors([
+      billed({
+        get_company: (fn) => ({ ...fn, cost: { per: "request" } }),
+        list_contacts: (fn) => ({ ...fn, cost: { per: "page", unit: "calls" } }),
+        get_contact: tokens,
+      }),
+    ])
+    expect(connectorCostUnits("crm")).toEqual({
+      "crm.list_contacts": ["calls"],
+      "crm.get_contact": ["input_tokens", "output_tokens", "requests"],
+      "crm.submit_enrichment": ["fields"],
+    })
+  })
+
+  it("should refuse a connector that is not declared", () => {
+    registerConnectors([billedConnector()])
+    expect(() => connectorCostUnits("nope")).toThrow(ConnectorCostError)
   })
 })
 

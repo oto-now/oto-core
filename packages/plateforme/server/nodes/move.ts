@@ -12,11 +12,12 @@
 // (H71). Retiré : le rang (`after_id`), la remontée récursive (→ préfixe du chemin), le `False` muet
 // d'un nœud absent (→ `not_found`).
 import { moveNodeSchema, type MoveNodeInput } from "../../schemas"
-import { ACCESS_LEVELS, describeOwner, nodeLevels, requireNodeLevel, reservedTo } from "../access"
+import { ACCESS_LEVELS, describeOwner, moveLevels, nodeLevels, requireNodeLevel, reservedTo } from "../access"
 import type { PlatformDb } from "../db"
 import { fromDatabaseError, inTransaction, invalidInput, isPlatformError, isUniqueViolation, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { formatCount } from "./document"
+import { accessShift, accessShiftLines, type AccessShift } from "./exposure"
 import { LISTED_MAX } from "./limits"
 import { closestExisting, findNode, notAvailable, parentPath, refuseUnderRoot, ROOT_PATH, unknownNode, type NodeRow } from "./lookup"
 import { freePath, lastSegment } from "./segments"
@@ -26,8 +27,11 @@ import { ownerOf, teamOf } from "./view"
 /** Un déplacement fait : chaque nœud visible, de son ancien chemin à son nouveau (AC6). */
 export type Move = { from: string; to: string }
 
-/** Ce que rend `moveNode` : le texte, les déplacements nommés, la cible et l'équipe du journal (H07). */
-export type MoveResult = { text: string; moves: Move[]; target: string; teamId: string | null }
+/**
+ * Ce que rend `moveNode` : le texte, les déplacements nommés, la cible et l'équipe du journal (H07) ; `access`, sur
+ * demande (`describeAccess`), qui gagne, perd ou change d'accès au nœud, dit aussi dans le texte.
+ */
+export type MoveResult = { text: string; moves: Move[]; target: string; teamId: string | null; access?: AccessShift }
 
 /** Ce que le service a décidé : le nœud, sa destination et son nouveau parent. */
 type Plan = { node: NodeRow; parent: NodeRow; newPath: string }
@@ -142,8 +146,8 @@ async function decide(db: PlatformDb, identity: Identity, request: MoveNodeInput
   if (found.level < ACCESS_LEVELS.manage) await requireNodeLevel(db, identity, { id: node.id, path: node.path }, action)
   if (request.new_path.startsWith(`${node.path}/`)) throw underItself(node, request.new_path)
   const parent = await destinationParent(db, identity, node, request.new_path)
-  // Fiche D18 B (M26) : un nœud qui devient personnel par ce déplacement n'est plus réservé à
-  // l'administrateur ; la gestion sur le nœud et l'écriture sur la destination suffisent.
+  // La gestion sur le nœud et l'écriture sur la destination suffisent : un déplacement ne change pas l'espace écrit sur
+  // le nœud (migration 20261210074618), seul un partage ou un transfert le fait.
   return { node, parent, newPath: await freeDestination(db, identity, node, { parent, newPath: request.new_path }) }
 }
 
@@ -259,15 +263,24 @@ function movedText(plan: Plan, moves: readonly Move[]): string {
  * `path` résolu par `findNode` (alias compris), chaque refus de l'AC9 décidé avant la mise à jour ;
  * rend le texte, les déplacements des nœuds que la personne lit, et la cible du journal (le nouveau
  * chemin). Aucun alias écrit ici : la base les inscrit (P13). `action` : `rename` pour le chemin qui suit
- * un titre publié (`rename.ts`), au niveau écriture (E11-S02).
+ * un titre publié (`rename.ts`), au niveau écriture (E11-S02). `describeAccess` (`node.move`) : qui gagne, perd ou
+ * change d'accès, lu avant la mise à jour sur le calcul de l'aperçu de l'écran (`moveLevels`), une fois, et dit après
+ * le texte du déplacement (décidé par Alexis le 14/12/2026 : la réponse dit à l'assistant à qui le contenu est exposé).
  */
-export async function moveNode(db: PlatformDb, identity: Identity, input: unknown, action: MoveAction = "move"): Promise<MoveResult> {
+export async function moveNode(
+  db: PlatformDb,
+  identity: Identity,
+  input: unknown,
+  { action = "move", describeAccess = false }: { action?: MoveAction; describeAccess?: boolean } = {},
+): Promise<MoveResult> {
   const parsed = moveNodeSchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
   const request = parsed.data
   refuseUnderRoot(request.new_path)
   const plan = await decide(db, identity, request, action)
   const named = await visibleSubtree(db, identity, plan.node)
+  const levels = describeAccess ? await moveLevels(db, identity, { nodeId: plan.node.id, parentId: plan.parent.id, newPath: plan.newPath }) : null
+  if (describeAccess && !levels) throw unknownNode(request.path, identity.org.prefix)
   await applyMove(db, identity, request, { plan, action })
   const paths = await currentPaths(db, identity, named.map((row) => row.id))
   const moves = named.flatMap((row) => {
@@ -275,5 +288,8 @@ export async function moveNode(db: PlatformDb, identity: Identity, input: unknow
     return to === undefined ? [] : [{ from: row.path, to }]
   })
   const owner = await ownerOf(db, plan.node.id)
-  return { text: movedText(plan, moves), moves, target: plan.newPath, teamId: teamOf(owner) }
+  const result = { text: movedText(plan, moves), moves, target: plan.newPath, teamId: teamOf(owner) }
+  if (!levels) return result
+  const access = await accessShift(db, identity, levels)
+  return { ...result, text: [result.text, ...accessShiftLines(access)].join("\n"), access }
 }

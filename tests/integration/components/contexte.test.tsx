@@ -58,9 +58,9 @@ function monterLesAnnexes(props: Partial<AnnexesProps> = {}) {
   render(<ContexteDeRafraichissement.Provider value={rafraichir}>{annexes(props)}</ContexteDeRafraichissement.Provider>)
 }
 
-const apercu = () => within(screen.getByRole("region", { name: "Ce que reçoit votre assistant" }))
-/** Le pied d'un Contexte : la section « Ce que reçoit votre assistant ». */
-const pied = () => within(screen.getByRole("region", { name: "Ce que reçoit votre assistant" }))
+const apercu = () => within(screen.getByRole("region", { name: "Ce que reçoit votre assistant IA" }))
+/** Le pied d'un Contexte : la section « Ce que reçoit votre assistant IA ». */
+const pied = () => within(screen.getByRole("region", { name: "Ce que reçoit votre assistant IA" }))
 
 afterEach(() => {
   cleanup()
@@ -94,23 +94,23 @@ describe("écran d'un Contexte (AC10 ; refonte #217)", () => {
     expect(screen.queryByRole("button", { name: /supprimer la page/i })).toBeNull()
     // Aucune colonne de droite ; la phrase de portée, en corps, sous la méta et avant le texte, sans repli ni titre.
     expect(document.querySelector(".oto-two-columns-aside")).toBeNull()
-    const phrase = screen.getByText("Ce que votre Claude/ChatGPT/Mistral, comme celui de chaque membre de l'équipe Ventes, lit à chaque conversation.")
+    const phrase = screen.getByText("Ce que votre assistant IA (Claude, ChatGPT, Mistral…), comme celui de chaque membre de l'équipe Ventes, lit à chaque conversation.")
     expect(phrase.closest(".oto-node-lead")).not.toBeNull()
     expect(phrase.compareDocumentPosition(screen.getByRole("region", { name: "Contexte" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.queryByText("À quoi sert cette page")).toBeNull()
     expect(screen.queryByText("Vous l'écrivez comme n'importe quelle page.")).toBeNull()
     // Au pied, sous son intitulé : ce que l'assistant va lire, sans le titre « Voici ce que votre agent va lire ».
-    expect(pied().getByRole("heading", { name: "Ce que reçoit votre assistant" })).toBeInTheDocument()
+    expect(pied().getByRole("heading", { name: "Ce que reçoit votre assistant IA" })).toBeInTheDocument()
     expect(pied().getByRole("list", { name: "Ordre de lecture" })).toBeInTheDocument()
     expect(screen.queryByText("Voici ce que votre agent va lire")).toBeNull()
-    expect(screen.getByRole("region", { name: "Ce que reçoit votre assistant" }).closest(".oto-node-foot")).not.toBeNull()
+    expect(screen.getByRole("region", { name: "Ce que reçoit votre assistant IA" }).closest(".oto-node-foot")).not.toBeNull()
   })
 
   // E05-S13 (AC-17 ; D128) : la phrase dit, par portée, qui le reçoit.
   it.each([
-    ["contexte", "Ce que votre Claude/ChatGPT/Mistral, comme celui de chaque membre de l'organisation, lit à chaque conversation."],
+    ["contexte", "Ce que votre assistant IA (Claude, ChatGPT, Mistral…), comme celui de chaque membre de l'organisation, lit à chaque conversation."],
     // Le `handle` de la personne : son propre Contexte Perso lui est servi.
-    ["private/lea/contexte", "Ce que votre assistant suit pour vous, quel qu'il soit ; vous seul le recevez."],
+    ["private/lea/contexte", "Ce que votre assistant IA (Claude, ChatGPT, Mistral…) suit pour vous ; vous seul le recevez."],
     // Le Contexte Perso d'une autre personne, qu'elle a partagé : servi à elle seule (HN-E05S04-22).
     ["private/marc/contexte", "Ce que l'assistant de la personne de cet espace lit à chaque conversation ; elle seule le reçoit."],
   ])("should say in one sentence who receives %s", (chemin, phrase) => {
@@ -132,12 +132,12 @@ describe("écran d'un Contexte (AC10 ; refonte #217)", () => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText: ecrire }, configurable: true })
     const REPRISE = "Range mes préférences actuelles dans mes instructions Oto, sans doublon"
     monterLesAnnexes({ cheminCourant: "private/lea/contexte" })
-    expect(screen.getByText("Ce que votre assistant suit pour vous, quel qu'il soit ; vous seul le recevez.")).toBeInTheDocument()
+    expect(screen.getByText("Ce que votre assistant IA (Claude, ChatGPT, Mistral…) suit pour vous ; vous seul le recevez.")).toBeInTheDocument()
     expect(screen.queryByText(REPRISE)).toBeNull()
     expect(screen.queryByRole("button", { name: "Copier la phrase de reprise" })).toBeNull()
     cleanup()
     monterLesAnnexes({ cheminCourant: "private/lea/contexte", place: "pied" })
-    expect(pied().getByText("Votre assistant garde déjà des préférences ? Copiez-lui cette phrase : il les range ici.")).toBeInTheDocument()
+    expect(pied().getByText("Votre assistant IA garde déjà des préférences ? Copiez-lui cette phrase : il les range ici.")).toBeInTheDocument()
     const phrase = pied().getByText(REPRISE)
     expect(phrase.compareDocumentPosition(pied().getByRole("list", { name: "Ordre de lecture" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.queryByText("Reprendre vos préférences")).toBeNull()
@@ -254,13 +254,13 @@ describe("voici ce que votre agent va lire (AC12 ; E05-S11, AC-9 à AC-11)", () 
     expect(liste.querySelector("details")).toBeNull()
     // E05-S13 (AC-13) : ni note des versions, ni total, ni légende visible (« Ordre de lecture » ne nomme que la liste).
     expect(liste.textContent).not.toMatch(/caractères|reflète les versions|Ordre de lecture|complet|coupé|omis/)
-    expect(screen.getByRole("region", { name: "Ce que reçoit votre assistant" }).lastElementChild).toBe(liste)
+    expect(screen.getByRole("region", { name: "Ce que reçoit votre assistant IA" }).lastElementChild).toBe(liste)
   })
 
   it("should say a failed preview with « Réessayer » on the same address, under its title, without the gauge", () => {
     monterLesAnnexes({ place: "pied", apercu: { error: "Une erreur est survenue. Réessayez." } })
     expect(apercu().getByRole("alert")).toHaveTextContent("L'aperçu n'a pas pu être calculé.")
     expect(apercu().getByRole("link", { name: "Réessayer" })).toHaveAttribute("href", "/n/ventes/contexte")
-    expect(pied().getByRole("heading", { name: "Ce que reçoit votre assistant" })).toBeInTheDocument()
+    expect(pied().getByRole("heading", { name: "Ce que reçoit votre assistant IA" })).toBeInTheDocument()
   })
 })

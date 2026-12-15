@@ -2,12 +2,14 @@
 // décision de `chooseAccount` qui n'est pas un compte, et ce qu'ils nomment (à qui demander, les administrateurs, la
 // personne à qui est chaque compte personnel partagé), lu en base une fois la décision prise. Séparé de la résolution
 // (`resolution.ts`), dont il ne lit que des types.
-import { administratorNames, describeOwner, requiredAccountLevel } from "../access"
+import type { SpendRefusal } from "../../schemas"
+import { administratorNames, describeOwner, requiredAccountLevel, type Owner } from "../access"
 import type { PlatformDb } from "../db"
-import { memberDirectory, type DirectoryEntry } from "../directory"
-import { boundedList, PlatformError } from "../errors"
+import { leadNames, memberDirectory, teamsWithLeads, type DirectoryEntry, type TeamLeads } from "../directory"
+import { boundedList, fromDatabaseError, inTransaction, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { levelName, type ConnectorAccount } from "./accounts"
+import { connectorAdopter } from "./adoption"
 import { planConnection, refusalFromPlan, type ConnectionPlan } from "./connect-link"
 import { consentRefusal } from "./consent-accounts"
 import { modeLabel } from "./modes"
@@ -36,15 +38,71 @@ export const ASK_WHICH = "Show them to the user and ask which one to use; do not
 /**
  * Ce que disent les refus qui nomment des personnes : à qui demander (`describeOwner`), les noms
  * des administrateurs, le nom de la personne à qui est chaque compte personnel nommé (`owners`, par identifiant), et,
- * faute de compte, la connexion à mener (`connect`, `planConnection`), dont le refus porte l'adresse.
+ * faute de compte, la connexion à mener (`connect`, `planConnection`), dont le refus porte l'adresse ; pour un refus de
+ * dépense, ceux qui donnent l'écriture sur ses comptes, en champs (`spendGrantors`).
  */
-export type RefusalWords = { orgName: string; administrators: string; ask: string; owners?: ReadonlyMap<string, string>; connect?: ConnectionPlan }
+export type RefusalWords = {
+  orgName: string
+  administrators: string
+  ask: string
+  owners?: ReadonlyMap<string, string>
+  connect?: ConnectionPlan
+  spendAdministrators?: SpendRefusal["administrators"]
+}
 
 /** La connexion d'un refus faute de compte, décidée par `refusalWords` ; son absence est une faute de câblage. */
 function connectionOf(words: RefusalWords): ConnectionPlan {
   if (words.connect) return words.connect
   console.error("[platform] accountRefusal: a refusal for lack of an account without its connection plan")
   throw new PlatformError("internal", "Internal error.")
+}
+
+/** Les administrateurs d'un refus de dépense, posés par `refusalWords` ; leur absence est une faute de câblage. */
+function spendAdministratorsOf(words: RefusalWords): SpendRefusal["administrators"] {
+  if (words.spendAdministrators) return words.spendAdministrators
+  console.error("[platform] accountRefusal: a spending refusal without its administrators")
+  throw new PlatformError("internal", "Internal error.")
+}
+
+/**
+ * Les administrateurs à qui demander l'écriture qu'exige une dépense, par leur nom seul (un refus n'expose jamais
+ * l'identifiant d'une personne) : triés, en tête celui qui a adopté le connecteur (`adopter`, son nom) quand il est
+ * administrateur.
+ */
+export function spendAdministrators(directory: readonly DirectoryEntry[], adopter: string | null): SpendRefusal["administrators"] {
+  const admins = directory
+    .filter((person) => person.role === "admin")
+    .map((person) => ({ name: person.name }))
+    .sort((a, b) => a.name.localeCompare(b.name, "fr"))
+  const first = admins.findIndex((person) => person.name === adopter)
+  return first > 0 ? [admins[first], ...admins.slice(0, first), ...admins.slice(first + 1)] : admins
+}
+
+/**
+ * Ceux qui donnent l'écriture sur les comptes d'un refus de dépense, par leur nom seul, propriétaire par propriétaire
+ * dans l'ordre des comptes et sans doublon : sur un compte d'équipe, ses responsables (`teams`) ; sur un compte
+ * d'organisation, ou d'une équipe sans responsable nommé, les administrateurs (`spendAdministrators`, l'adoptant en
+ * tête) ; sur un compte personnel, la personne à qui il est, qui le gère seule. Un compte personnel dont la personne
+ * manque à l'annuaire est une faute de câblage (un compte partagé est celui d'un membre), jamais un nom deviné.
+ */
+export function spendGrantors(
+  owners: readonly Owner[],
+  directory: readonly DirectoryEntry[],
+  adopter: string | null,
+  teams: readonly TeamLeads[],
+): SpendRefusal["administrators"] {
+  const nameOf = (userId: string) => directory.find((person) => person.userId === userId)?.name
+  const names = owners.flatMap((owner) => {
+    if (owner.kind === "user") {
+      const name = nameOf(owner.userId ?? "")
+      if (name !== undefined) return [name]
+      console.error("[platform] accountRefusal: no directory name for the owner of a personal account in a spending refusal")
+      throw new PlatformError("internal", "Internal error.")
+    }
+    const leads = owner.kind === "team" ? leadNames(teams.find((team) => team.id === owner.teamId)?.leads ?? [], nameOf) : []
+    return leads.length > 0 ? leads : spendAdministrators(directory, adopter).map(({ name }) => name)
+  })
+  return [...new Set(names)].map((name) => ({ name }))
 }
 
 /**
@@ -89,7 +147,7 @@ function sharedMention(shared: readonly ConnectorAccount[], words: RefusalWords)
  * comptes nommés au plus (N32), consigne de demander à l'utilisateur sur une ambiguïté (N31).
  */
 export function accountRefusal(refusal: AccountRefusal, fn: FunctionTraits, words: RefusalWords): PlatformError {
-  const needs = levelName(requiredAccountLevel(fn.class))
+  const needs = levelName(requiredAccountLevel(fn))
   switch (refusal.kind) {
     case "unknown_named": {
       const usable = boundedList(refusal.usable.map(mention)) || "none"
@@ -144,6 +202,22 @@ export function accountRefusal(refusal: AccountRefusal, fn: FunctionTraits, word
         shared.details,
       )
     }
+    case "write_required": {
+      const held = boundedList(refusal.accounts.map((account) => `« ${account.label} » (${account.owner.description})`))
+      const shared = sharedMention(refusal.shared, words)
+      const details: SpendRefusal = {
+        reason: "write_required",
+        refusal: "write_required",
+        connector: fn.connector,
+        function: fn.name,
+        administrators: spendAdministratorsOf(words),
+      }
+      return new PlatformError(
+        "forbidden",
+        `${fn.name} spends on the ${fn.connector} account that runs it, so it needs write access to that account; you only have read access to ${held}. Ask ${words.ask} for write access.${shared.text}`,
+        { ...shared.details, ...details },
+      )
+    }
     case "none": {
       const steps = refusal.team ? `your own, team ${refusal.team.name}, then the organisation` : "your own, then the organisation"
       const said = `No ${fn.connector} account is connected for you (${steps}).`
@@ -161,33 +235,47 @@ function ownerNames(directory: readonly DirectoryEntry[], accounts: readonly Con
   return new Map(directory.flatMap((person) => (wanted.has(person.userId) ? [[person.userId, person.name] as const] : [])))
 }
 
+/** Les équipes de l'organisation et leurs responsables, lus sous l'appelant (`teamsWithLeads`). */
+function leadsOfTeams(db: PlatformDb, identity: Identity): Promise<TeamLeads[]> {
+  return inTransaction(db, "refusalWords: teams", (sql) =>
+    teamsWithLeads(sql, identity.org.id).catch((error) => {
+      throw fromDatabaseError(error, "refusalWords: teams")
+    }),
+  )
+}
+
 /**
  * Qui gère les comptes d'un refus (`describeOwner`, une fois par propriétaire : deux au plus, l'équipe
  * porteuse et l'organisation, les étapes de `chooseAccount`) ; administrateurs nommés si aucun compte ; le nom de qui
  * possède chaque compte personnel partagé que le refus mentionne, lu dans l'annuaire (un membre : le compte d'une
- * personne partie ne se mentionne pas).
+ * personne partie ne se mentionne pas) ; pour un refus de dépense, ceux qui donnent l'écriture sur ses comptes, en
+ * champs (`spendGrantors`).
  */
 export async function refusalWords(db: PlatformDb, identity: Identity, refusal: AccountRefusal, where: { origin: string; connector: string }): Promise<RefusalWords> {
   const accounts =
     refusal.kind === "named_below_level" || refusal.kind === "named_unavailable"
       ? [refusal.account]
-      : refusal.kind === "below_level"
+      : refusal.kind === "below_level" || refusal.kind === "write_required"
         ? refusal.accounts
         : []
   const personal = "shared" in refusal ? refusal.shared : []
   const owners = [...new Map(accounts.map((account) => [JSON.stringify([account.owner.kind, account.owner.teamId, account.owner.userId]), account.owner])).values()]
-  const needsDirectory = refusal.kind === "none" || personal.length > 0
+  const spending = refusal.kind === "write_required"
+  const needsDirectory = refusal.kind === "none" || personal.length > 0 || spending
   const missing = refusal.kind === "none" || refusal.kind === "connect_needed"
   const [asks, directory, connect] = await Promise.all([
     Promise.all(owners.map((owner) => describeOwner(db, identity, owner))),
     needsDirectory ? memberDirectory(db, identity.org.id) : Promise.resolve([]),
     missing ? planConnection({ db, identity, origin: where.origin }, { connector: where.connector, access: refusal.kind === "connect_needed" ? refusal.account?.access : undefined }) : undefined,
   ])
+  const adopter = spending ? await connectorAdopter(db, identity, where.connector, directory) : null
+  const teams = spending && owners.some((owner) => owner.kind === "team") ? await leadsOfTeams(db, identity) : []
   return {
     orgName: identity.org.name,
     administrators: refusal.kind === "none" ? administratorNames(directory) : "",
     ask: boundedList([...new Set(asks)], " or "),
     owners: ownerNames(directory, personal),
     ...(connect ? { connect } : {}),
+    ...(spending ? { spendAdministrators: spendGrantors(owners, directory, adopter, teams) } : {}),
   }
 }

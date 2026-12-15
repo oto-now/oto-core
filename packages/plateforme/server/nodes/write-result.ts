@@ -3,7 +3,7 @@
 // réponse (références des blocs neufs connues après leur écriture). Fichier à part de `write.ts` pour la
 // borne de 300 lignes (`coding-standards.md § Complexité`).
 import type { WriteNodeBody } from "../../schemas"
-import type { AccessLevel } from "../access"
+import type { AccessLevel, Owner } from "../access"
 import type { PlatformDb } from "../db"
 import { boundedList, fromDatabaseError, isUniqueViolation, PlatformError } from "../errors"
 import type { Identity } from "../identity"
@@ -13,6 +13,7 @@ import { TOUCHED_BLOCKS_MAX } from "./limits"
 import { NODE_COLUMNS, notAvailable, type NodeRow } from "./lookup"
 import { plural, type OpState, type Touched, type WorkBlock } from "./op-kit"
 import type { PublishResult } from "./publish"
+import type { SpaceLine } from "./write-space"
 
 /**
  * La porte d'une écriture (AC28) : le MCP, avec le code `ctx` de la conversation, ou l'écran (API). `file` : un `.md`
@@ -58,8 +59,8 @@ export function provenanceOf(identity: Identity, origin: WriteOrigin): Record<st
 const NODE_SQL_COLUMNS = NODE_COLUMNS.split(", ")
 
 /**
- * Le nœud neuf (AC19) : brouillon à la révision 0, propriétaire hérité (colonnes nulles, H52),
- * `sections` et `draft` jamais écrits. Violation d'unicité (course, nœud que la RLS de niveau cache
+ * Le nœud neuf (AC19) : brouillon à la révision 0, son espace écrit (`owner`, le Privé de son auteur ; `null` : la base
+ * recopie celui du parent, migration 20261210074618), `sections` et `draft` jamais écrits. Violation d'unicité (course, nœud que la RLS de niveau cache
  * encore, ou ancien chemin d'un autre nœud depuis M02) → le refus « not available » (N31) ; `23503` →
  * le parent a disparu. La ligne rendue est celle que rendait PostgREST (`to_json` : dates en texte, à la
  * microseconde), les colonnes de `NODE_COLUMNS`.
@@ -67,8 +68,9 @@ const NODE_SQL_COLUMNS = NODE_COLUMNS.split(", ")
 export async function insertNode(
   db: PlatformDb,
   identity: Identity,
-  spec: { path: string; parent: NodeRow; kind: string; title: string; summary: string },
+  spec: { path: string; parent: NodeRow; kind: string; title: string; summary: string; owner: Owner | null },
 ): Promise<NodeRow> {
+  const owner = spec.owner ? { owner_kind: spec.owner.kind, owner_team_id: spec.owner.teamId, owner_user_id: spec.owner.userId } : {}
   const node = {
     org_id: identity.org.id,
     parent_id: spec.parent.id,
@@ -78,6 +80,7 @@ export async function insertNode(
     summary: spec.summary,
     created_by: identity.user.id,
     updated_by: identity.user.id,
+    ...owner,
   }
   const [inserted] = await db
     .tx((sql) => sql<{ node: NodeRow }[]>`
@@ -107,6 +110,8 @@ type ResultInput = {
   saved: Saved | null
   published: PublishResult | null
   teamId: string | null
+  /** L'espace d'une création, la ligne qui le dit et ce qui l'ouvre au-delà (`write-space.ts`). */
+  space?: SpaceLine
 }
 
 /**
@@ -214,5 +219,9 @@ export function savedResult(input: ResultInput): ToolOutput {
     : { id: node.id, path: node.path, revision: node.revision, status: node.status, has_draft: true, touched, blocks_total: saved?.blocks.length ?? 0, draft_stamp: saved?.stamp ?? null }
   // Le compte du mode tolérant (E10-S01, AC-a2), pour l'écran seul : en mode strict, les champs de `write` ne changent pas.
   const kept = saved?.keptAsText ? { kept_as_text: saved.keptAsText } : {}
-  return { text: lines.join("\n"), data: { ...data, ...kept }, nextActions: [`${prefix}_read`], target: node.path, teamId: input.teamId }
+  // L'espace d'une création, dit en dernière ligne et en champ (décidé avec JB le 02/11) ; `exposed`, à qui un partage
+  // hérité l'ouvre au-delà (décidé par Alexis le 14/12/2026), seulement quand il y en a un.
+  if (input.space) lines.push(input.space.text)
+  const space = input.space ? { space: input.space.space, ...(input.space.exposed.length > 0 ? { exposed: input.space.exposed } : {}) } : {}
+  return { text: lines.join("\n"), data: { ...data, ...kept, ...space }, nextActions: [`${prefix}_read`], target: node.path, teamId: input.teamId }
 }

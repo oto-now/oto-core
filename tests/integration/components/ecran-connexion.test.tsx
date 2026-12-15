@@ -13,7 +13,7 @@ import { identityOf, ORG } from "../../helpers/reference-org"
 const ACME = identityOf("lea", { org: { id: ORG.id, slug: "acme-energies", name: "Acme Énergies", prefix: "acme", brand: {}, domains: null } })
 const URL_ACME = "https://acme.example.test/api/mcp"
 const ECHEC = "Une erreur est survenue. Réessayez."
-const TITRE = "Brancher mon Claude, ChatGPT ou Mistral"
+const TITRE = "Brancher mon assistant IA"
 
 type Props = Parameters<typeof EcranConnexion>[0]
 

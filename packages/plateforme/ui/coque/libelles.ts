@@ -81,7 +81,7 @@ export const COMPTE = {
   /** La vue « Contexte » (E11-S10, AC-e1) : une commande de la palette, hors du menu du compte depuis #221. */
   contexte: "Contexte",
   profil: "Profil",
-  brancher: "Brancher mon Claude, ChatGPT ou Mistral",
+  brancher: "Brancher mon assistant IA",
   /** La page des textes légaux de l'hôte, quand il en donne l'adresse : avant Déconnexion, dans le même bloc. */
   conditions: "Conditions et mentions légales",
   deconnexion: "Déconnexion",
@@ -127,12 +127,11 @@ export const DEPLACEMENT_RAIL = {
   action: "Déplacer",
   titre: (nom: string) => `Déplacer « ${nom} »`,
   confirmer: (nom: string) => `Déplacer « ${nom} » ?`,
-  quitte: (avant: string, apres: string) => `Il quitte ${avant} pour ${apres}.`,
   gagnent: (noms: string) => `Gagnent l'accès : ${noms}.`,
   perdent: (noms: string) => `Perdent l'accès : ${noms}.`,
   changent: (noms: string) => `Leur accès change : ${noms}.`,
   etAutres: (noms: string, reste: number) => `${noms} et ${reste} ${reste > 1 ? "autres" : "autre"}`,
-  proprietaireSeul: "Personne ne gagne ni ne perd l'accès, mais son propriétaire change : il prend celui de sa nouvelle place.",
+  proprietaireSeul: "Personne ne gagne ni ne perd l'accès : il garde son espace et son propriétaire.",
   sousContenus: (nombre: number) => (nombre > 1 ? `Ses ${nombre} sous-contenus le suivent.` : "Son sous-contenu le suit."),
   geste: "Déplacer",
   enCours: "Déplacement…",

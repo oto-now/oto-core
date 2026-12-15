@@ -151,9 +151,11 @@ describe("EcranDeNoeud, en-tête (AC2 ; AC-a2 ; refonte #217, #218)", () => {
 describe("EcranDeNoeud, la ligne sous le titre (E05-S10, AC-a7 ; brief § 5.6)", () => {
   it("should say « Modifiée <quand> par <qui> · <espace> », the nature first except for a page, and open a tooltip with the type, state, revision and owner", async () => {
     rendre({ noeud: { data: vueDuNoeud({ owner: { kind: "user", userName: "Claire Morel" } }) } })
-    const meta = screen.getByText("Modifiée il y a 3 jours par Claire Morel · Ventes")
+    // L'espace est celui écrit sur le nœud, pas la section de son chemin (décidé avec JB le 03/11) : rangée sous
+    // Ventes, une page de Claire Morel reste dans son espace Privé.
+    const meta = screen.getByText("Modifiée il y a 3 jours par Claire Morel · Privé de Claire Morel")
     // Ni type, ni état, ni révision dans la ligne : ils passent dans l'infobulle ; la ligne n'a que son texte.
-    expect(document.querySelector(".oto-screen-header-meta")?.textContent).toBe("Modifiée il y a 3 jours par Claire Morel · Ventes")
+    expect(document.querySelector(".oto-screen-header-meta")?.textContent).toBe("Modifiée il y a 3 jours par Claire Morel · Privé de Claire Morel")
     expect(screen.queryByText(/^Propriétaire :/)).toBeNull()
     expect(screen.queryByRole("tooltip")).toBeNull()
 

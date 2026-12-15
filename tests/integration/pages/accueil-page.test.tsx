@@ -41,8 +41,8 @@ vi.mock("@otomata_tech/oto_platform/server", async (importOriginal) => ({
 const page = () => AccueilPage()
 
 const ECHEC = "Une erreur est survenue. Réessayez."
-const BRANCHER = "Brancher votre assistant"
-const GUIDE = "Brancher mon Claude, ChatGPT ou Mistral"
+const BRANCHER = "Brancher votre assistant IA"
+const GUIDE = "Brancher mon assistant IA"
 const IDENTITE = identityOf("lea", { org: { id: ORG.id, slug: "demo", name: "Démo", prefix: "demo", brand: {}, domains: null } })
 const SESSION: PlatformSession = {
   user: { id: IDENTITE.user.id, email: IDENTITE.user.email },

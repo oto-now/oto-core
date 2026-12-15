@@ -56,7 +56,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
 
   const dbOf = (ref: ReferenceOrgSql, person: Person) => asCaller(ref.people[person].id, ref.people[person].email)
 
-  /** Une page neuve sous `ventes` : elle tient Ventes de son dossier, sauf `owner` ; Claire la gère. */
+  /** Une page neuve sous `ventes` : elle prend Ventes, l'espace de son dossier, sauf `owner` ; Claire la gère. */
   async function page(ref: ReferenceOrgSql, owner?: OwnerSeed): Promise<{ id: string; path: string }> {
     const path = `ventes/p${tag()}`
     const team = owner?.kind === "team" ? ref.id(TEAMS[owner.team].id) : null
@@ -122,7 +122,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
         outcome: { code: "forbidden", message: `${personal.path} cannot go to the private space of Claire Morel: only they put content there. Give it to yourself, or to a team or the organisation you write in.` },
         writes: [],
       })
-      expect((await ownerColumns(personal.id)).owner_kind).toBeNull()
+      expect(await ownerColumns(personal.id)).toMatchObject({ owner_kind: "team", owner_team_id: closed.id(TEAMS.ventes.id) })
       expect((await transfer(closed, "ada", everyone.path, "org")).outcome).toEqual({ changed: 1 })
     })
 
@@ -146,7 +146,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
       return `${failure.code} ${failure.message}`
     }
 
-    const give = (id: string, owner: { kind: "org" | "team" | "user" | null; team?: string; user?: string }) => (sql: Tx) =>
+    const give = (id: string, owner: { kind: "org" | "team" | "user"; team?: string; user?: string }) => (sql: Tx) =>
       sql`update platform.nodes set owner_kind = ${owner.kind}, owner_team_id = ${owner.team ?? null}, owner_user_id = ${owner.user ?? null} where id = ${id} returning id`
 
     it.each(SESSIONS)("should refuse a lead giving a team page to Tout le monde she only reads, to a team she does not write in, to another person's private space, and let her own (session %s)", async (session) => {
@@ -155,7 +155,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
       expect(await attempt(closed, "claire", give(target.id, { kind: "org" }), session)).toBe(GUARD)
       expect(await attempt(closed, "claire", give(target.id, { kind: "team", team: support }), session)).toBe(GUARD)
       expect(await attempt(closed, "claire", give(target.id, { kind: "user", user: closed.people.paul.id }), session)).toBe(GUARD)
-      expect((await ownerColumns(target.id)).owner_kind).toBeNull()
+      expect(await ownerColumns(target.id)).toMatchObject({ owner_kind: "team", owner_team_id: closed.id(TEAMS.ventes.id) })
       expect(await attempt(closed, "claire", give(mine.id, { kind: "user", user: closed.people.claire.id }), session)).toBe(1)
     })
 
@@ -170,8 +170,10 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
       expect(await attempt(closed, "ada", give(personal.id, { kind: "user", user: closed.people.claire.id }), session)).toBe(GUARD)
       expect(await attempt(closed, "ada", give(everyone.id, { kind: "org" }), session)).toBe(1)
       const [refused, given] = [await page(closed, { kind: "team", team: "support" }), await page(closed, { kind: "team", team: "support" })]
-      expect(await attempt(closed, "paul", give(refused.id, { kind: null }), session)).toBe(GUARD)
-      expect(await attempt(closed, "ada", give(given.id, { kind: null }), session)).toBe(1)
+      // Rendre le nœud à son parent, c'est écrire le propriétaire du parent (l'espace est écrit sur chaque nœud) : Ventes.
+      const ventes = closed.id(TEAMS.ventes.id)
+      expect(await attempt(closed, "paul", give(refused.id, { kind: "team", team: ventes }), session)).toBe(GUARD)
+      expect(await attempt(closed, "ada", give(given.id, { kind: "team", team: ventes }), session)).toBe(1)
     })
   })
 })

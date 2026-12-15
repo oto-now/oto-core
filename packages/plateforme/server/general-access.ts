@@ -16,6 +16,14 @@ import { saveRule } from "./rules"
 import { ownerOf, teamOf } from "./nodes/view"
 
 /**
+ * Le refus de toute l'organisation sur un nœud d'un espace personnel (ADR-014 § 2) : dit par ce service et, dès son
+ * récapitulatif, par `node.share`, qui l'annonçait avant que l'accord le refuse.
+ */
+export function privateToOrganisation(path: string): PlatformError {
+  return new PlatformError("invalid_arguments", `${path} is in a private space: share it with people or teams, not with the whole organisation.`)
+}
+
+/**
  * Change l'accès général d'un nœud (AC-b13) : `input` validé par `generalAccessSchema` ; le nœud lu par
  * `findNode` ; la gestion exigée, et l'administrateur pour `manage` ; un nœud d'un espace personnel
  * refusé. `organisation` pose la règle de toute l'organisation au niveau demandé (`read` par défaut) ou
@@ -36,9 +44,7 @@ export async function setGeneralAccess(
   if (found.level < ACCESS_LEVELS.manage) await requireNodeLevel(db, identity, { id: node.id, path: node.path }, "share")
   if (level === "manage") requireAdmin(identity, "open a content to the whole organisation with full access")
   const owner = await ownerOf(db, node.id)
-  if (owner?.kind === "user") {
-    throw new PlatformError("invalid_arguments", `${node.path} is in a private space: share it with people or teams, not with the whole organisation.`)
-  }
+  if (owner?.kind === "user") throw privateToOrganisation(node.path)
   const teamId = teamOf(owner)
   const done = (changed: boolean) => ({ data: { path: node.path, access, level, changed }, target: node.path, teamId })
   const meanwhile = `The general access of ${node.path} changed meanwhile: reload it and try again.`

@@ -13,7 +13,7 @@ import type { ConnectorView } from "./definition"
 import { requestToken, type ApiRequest } from "./http"
 import { declaredLevels, FULL_LEVEL, readAccessLevels, resolveLevel } from "./levels"
 import { EXPIRY_MARGIN_MS } from "./oauth-user"
-import { expiryOf } from "./token-endpoint"
+import { expiryOf, sayableTokenError, tokenPrefix } from "./token-endpoint"
 
 /**
  * L'authentification `oauth2_jwt_bearer` déclarée, prête pour l'appel : le champ de la clé, l'audience, les droits.
@@ -28,6 +28,8 @@ export type ServiceAccountAuth = {
   accessLevels: Record<string, string[]> | null
   scopeImplies: Record<string, string[]>
   defaultLevel: string
+  /** Le texte posé avant le jeton dans `Authorization` : `prefix` déclaré, sinon `Bearer `. */
+  prefix: string
 }
 
 /** Les refus d'une clé, nommés comme les cas communs du format (`connectors/_cases/jwt_bearer.yaml`). */
@@ -76,7 +78,9 @@ export function prepareServiceAccount(definition: ConnectorView, auth: Record<st
   if (typeof declared === "string") return declared
   const fields = definition.credential
   if (typeof key !== "string" || fields.length !== 1 || fields[0].name !== key || !fields[0].secret) return `${head}: key must name the one credential field, secret (the JSON key file).`
-  return { kind: "service_account", tokenUrl, key, ...declared }
+  const prefix = tokenPrefix(head, auth)
+  if (typeof prefix === "string") return prefix
+  return { kind: "service_account", tokenUrl, key, ...declared, prefix: prefix.prefix }
 }
 
 /**
@@ -167,7 +171,8 @@ export async function serviceAccountToken(signer: Signer & { auth: ServiceAccoun
     if (answer.error === "invalid_grant") {
       throw new PlatformError("credential_rejected", `${label} refused the service account key of this account (invalid_grant): the key was revoked or deleted, or the service account disabled.`)
     }
-    const said = answer.error === null ? "" : `, ${answer.error}`
+    const sayable = sayableTokenError(answer.error)
+    const said = sayable === null ? "" : `, ${sayable}`
     throw new PlatformError("upstream_error", `${label} refused the token request of this service account (status ${answer.status}${said}). Check the rights granted to it, or retry later.`)
   }
   const token = isJsonObject(answer.answer) ? answer.answer.access_token : undefined
