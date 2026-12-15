@@ -9,7 +9,7 @@
 // erreur, jamais un consentement.
 import { createHash } from "node:crypto"
 import { EXCHANGE_CLIENT_ENV } from "../cell"
-import { basicOf, expiryOf } from "../connectors/token-endpoint"
+import { basicOf, expiryOf, sayableTokenError } from "../connectors/token-endpoint"
 import { requestToken, type ConnectorApi } from "../connectors/http"
 import { EXPIRY_MARGIN_MS } from "../connectors/oauth-user"
 import { PlatformError } from "../errors"
@@ -160,8 +160,10 @@ export async function exchangedToken(label: string, request: ExchangeRequest): P
       exchanged.set(`${key} ${caller}`, { outcome: { thirdParty: true }, until })
       return { thirdParty: true }
     }
-    console.error(`[platform] host api ${label}: token exchange refused (${answer.status}${answer.error ? ` ${answer.error}` : ""})`)
-    throw new PlatformError("upstream_error", `The issuer refused to delegate your session to ${label} (HTTP ${answer.status}${answer.error ? `, ${answer.error}` : ""}).`)
+    // Le code de l'émetteur ne se cite, au journal comme dans le refus, que s'il est l'un de la RFC 6749 § 5.2.
+    const said = sayableTokenError(answer.error)
+    console.error(`[platform] host api ${label}: token exchange refused (${answer.status}${said === null ? "" : ` ${said}`})`)
+    throw new PlatformError("upstream_error", `The issuer refused to delegate your session to ${label} (HTTP ${answer.status}${said === null ? "" : `, ${said}`}).`)
   }
   const body = isJsonObject(answer.answer) ? answer.answer : {}
   const token = body.access_token
