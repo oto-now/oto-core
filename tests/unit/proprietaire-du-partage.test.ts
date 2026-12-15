@@ -53,7 +53,7 @@ describe("legendeDuPartage", () => {
     }).toEqual({
       uneEquipe: "Les membres de Ventes s'en serviront sans le nommer ; il reste si vous partez.",
       deuxEquipes: "Le connecteur reste le vôtre : les membres de Ventes et de Finance s'en serviront en le nommant ; il cessera de servir si vous quittez l'organisation.",
-      deuxEquipesParAutorisation: "Le connecteur reste le vôtre : les membres de Ventes et de Finance s'en serviront en le nommant ; leur assistant y agira en votre nom.",
+      deuxEquipesParAutorisation: "Le connecteur reste le vôtre : les membres de Ventes et de Finance s'en serviront en le nommant ; leur assistant y agira en votre nom ; il cessera de servir si vous quittez l'organisation.",
       unePersonneEtDeuxEquipes: "Le connecteur reste le vôtre : Nadia et les membres de Ventes et de Finance s'en serviront en le nommant ; il cessera de servir si vous quittez l'organisation.",
       unePersonne: "Nadia s'en servira en le nommant.",
     })

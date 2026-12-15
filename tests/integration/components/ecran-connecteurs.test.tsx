@@ -677,22 +677,29 @@ describe("EcranConnecteurs, the owner of a team or organisation connector", () =
     expect(panneau.getByText("Les personnes ajoutées s'en serviront en le nommant ; la clé reste cachée.")).toBeInTheDocument()
   })
 
-  it("should say under the name who added a team or organisation connector and when, a person who left as such, and nothing when unknown or for a personal connector", () => {
+  it("should say under the name who added a team or organisation connector and when, by first name with the avatar of the members list, a person who left without avatar, and nothing when unknown or for a personal connector", () => {
     const le15 = "2026-12-15T10:00:00.000Z"
-    const cas: [AccountView, string | null][] = [
-      [{ ...DE_VENTES, createdAt: le15, createdBy: { userId: PAUL, name: "Paul Durand" } }, "Ajouté par Paul Durand le 15 décembre 2026"],
-      [{ ...DE_L_ORGANISATION, createdAt: le15, createdBy: { userId: LEA, name: "Léa Bernard" } }, "Ajouté par vous le 15 décembre 2026"],
-      [{ ...DE_VENTES, createdAt: le15, createdBy: { userId: PAUL, name: null } }, "Ajouté par une personne qui n'est plus membre le 15 décembre 2026"],
+    type Dit = { texte: string; avatar: string | null; soi: boolean } | null
+    const cas: [AccountView, Dit][] = [
+      [{ ...DE_VENTES, createdAt: le15, createdBy: { userId: PAUL, name: "Paul Durand" } }, { texte: "Ajouté par Paul le 15 décembre 2026", avatar: "Paul Durand", soi: false }],
+      [{ ...DE_L_ORGANISATION, createdAt: le15, createdBy: { userId: LEA, name: "Léa Bernard" } }, { texte: "Ajouté par vous le 15 décembre 2026", avatar: "Léa Bernard", soi: true }],
+      [{ ...DE_VENTES, createdAt: le15, createdBy: { userId: PAUL, name: null } }, { texte: "Ajouté par une personne qui n'est plus membre le 15 décembre 2026", avatar: null, soi: false }],
       [{ ...DE_VENTES, createdAt: le15, createdBy: null }, null],
       [{ ...BANQUE, createdAt: le15, createdBy: { userId: LEA, name: "Léa Bernard" } }, null],
     ]
-    const dits = cas.map(([compte]) => {
+    const dits = cas.map(([compte]): Dit => {
       rendre({ accounts: [compte], partages: {} }, { vue: { compte: compte.id } })
-      const dit = detailDe(compte).queryByText(/^Ajouté par/)?.textContent ?? null
+      const ligne = detailDe(compte).queryByText(/^Ajouté par/)
+      // Le texte de la ligne, sans les initiales de l'avatar, que le lecteur d'écran ne lit pas (`aria-hidden`).
+      const texte = Array.from(ligne?.childNodes ?? []).filter((noeud) => noeud.nodeType === Node.TEXT_NODE).map((noeud) => noeud.textContent).join("").replace(/\s+/g, " ").trim()
+      const avatar = ligne?.querySelector(".oto-avatar") ?? null
+      const dit = ligne ? { texte, avatar: avatar?.getAttribute("title") ?? null, soi: avatar?.hasAttribute("data-self") ?? false } : null
       cleanup()
       return dit
     })
     expect(dits).toEqual(cas.map(([, attendu]) => attendu))
+    // Jamais d'adresse : l'annuaire ne sert que le nom.
+    expect(dits.some((dit) => dit?.texte.includes("@"))).toBe(false)
   })
 })
 

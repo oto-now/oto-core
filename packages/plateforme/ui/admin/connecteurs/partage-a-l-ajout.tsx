@@ -15,7 +15,7 @@ import type { SujetsDeRegle } from "../../equipes/types"
 import { ChampDAjoutDAcces, nomDuCandidat, type Candidat } from "../../noeud/champ-d-ajout-d-acces"
 import { EtiquetteDeLigne } from "../../noeud/partage-visuel"
 import type { ProprietaireDuConnecteur } from "./catalogue-des-connecteurs"
-import { REFUS_DE_L_OUVERTURE, type ActionsParClasse } from "./libelles-des-partages"
+import { prenomDe, REFUS_DE_L_OUVERTURE, type ActionsParClasse } from "./libelles-des-partages"
 import { DEFAUT_DU_PROPRIETAIRE } from "./lignes-des-connecteurs"
 import { candidatsDe, LigneDeToutLOrganisation, LigneDuProprietaire, niveauLu, optionsDeNiveau, OuvrirAToutLOrganisation, PastilleDeNiveau, RETIRER_L_ACCES } from "./niveaux-du-partage"
 
@@ -80,7 +80,7 @@ function quiDuPartage(partage: PartageDeLAjout): { qui: string; seul: boolean } 
   const equipes = partage.regles.flatMap(({ sujet }) => (sujet.kind === "team" ? [sujet.nom] : []))
   const noms = [
     ...(partage.general ? ["les membres de l'organisation"] : []),
-    ...partage.regles.flatMap(({ sujet }) => (sujet.kind === "user" ? [sujet.nom.split(" ")[0] ?? sujet.nom] : [])),
+    ...partage.regles.flatMap(({ sujet }) => (sujet.kind === "user" ? [prenomDe(sujet.nom)] : [])),
     ...(equipes.length > 0 ? [`les membres ${enumeration(equipes.map((nom) => `de ${nom}`))}`] : []),
   ]
   return { qui: enumeration(noms), seul: noms.length === 1 && partage.regles[0]?.sujet.kind === "user" }
@@ -97,7 +97,7 @@ export function legendeDuPartage(partage: PartageDeLAjout, proprietaire: Proprie
   // reste le sien, ses membres le nomment, et il cesse de servir à son départ.
   if (partage.regles.some(({ sujet }) => sujet.kind === "team")) {
     const reste = `Le connecteur reste le vôtre : ${qui} s'en serviront en le nommant`
-    return parAutorisation ? `${reste} ; leur assistant y agira en votre nom.` : `${reste} ; il cessera de servir si vous quittez l'organisation.`
+    return `${reste} ;${parAutorisation ? " leur assistant y agira en votre nom ;" : ""} il cessera de servir si vous quittez l'organisation.`
   }
   return parAutorisation ? `${nommant} ; ${seul ? "son" : "leur"} assistant y agira en votre nom.` : `${nommant}.`
 }

@@ -19,6 +19,7 @@ import { TiroirDeConversation } from "../../journal/tiroir-de-conversation"
 import { LogoDOrganisation } from "../../marque/logo-d-organisation"
 import { EtiquetteDeLigne } from "../../noeud/partage-visuel"
 import { questionDeDesactivationDuCompte } from "../textes"
+import { AjoutePar } from "./ajoute-par"
 import { BlocageDeLOutil, DeblocageDeLOutil } from "./blocage-de-l-outil"
 import { ConnexionParConsentement } from "./connexion-par-consentement"
 import { ANCRE_DE_L_ETAT, ANCRE_DU_PARTAGE, connexionDe, echecDuDernierTest, estAMoi, etatDuCompte, type BloqueurDeLOutil as Blocage, type EtatDuCompte } from "./etat-du-compte"
@@ -229,17 +230,6 @@ function contexte(compte: AccountView, formulaire: ConnectorAccountForm | undefi
   return `${outil} · ${compteDe}, ${date ? `connecté le ${date}` : "pas encore connecté"}`
 }
 
-/**
- * Sous le nom d'un connecteur d'équipe ou d'organisation, dont la créatrice n'est pas la propriétaire : qui l'a ajouté et
- * quand ; rien quand on ne le sait pas, ni pour un connecteur personnel, que son propriétaire suffit à dire.
- */
-function ajoutePar(compte: AccountView, moi: string): string | null {
-  const date = dateLisible(compte.createdAt)
-  if (compte.owner.kind === "user" || !compte.createdBy || !date) return null
-  const qui = compte.createdBy.userId === moi ? "vous" : (compte.createdBy.name ?? "une personne qui n'est plus membre")
-  return `Ajouté par ${qui} le ${date}`
-}
-
 function Ligne({ titre, texte, children }: { titre: string; texte: string; children: ReactNode }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
@@ -329,7 +319,6 @@ export function DetailDuConnecteur({ compte, formulaire, outil, logo, fonctions,
   const recu = !gere && compte.owner.kind === "user" && !eteint
   // À remplacer : aucun geste sur lui, sauf le désactiver (« Arrêter ») ; le partager ne servirait à personne.
   const aRemplacer = etat.code === "a_remplacer"
-  const ajout = ajoutePar(compte, moi)
   const titre = (
     <span className="flex min-w-0 items-center gap-3">
       <LogoDOrganisation nom={outil} logo={logo} taille={40} tuile />
@@ -340,7 +329,7 @@ export function DetailDuConnecteur({ compte, formulaire, outil, logo, fonctions,
     <div className="flex min-w-0 flex-col gap-0.5">
       {/* Un compte à remplacer ne retient aucun accès : ni clé ni connexion ne se disent de lui. */}
       <span className="text-sm text-ink">{etat.code === "a_remplacer" ? outil : contexte(compte, formulaire, outil, moi)}</span>
-      {ajout && <span className="oto-caption">{ajout}</span>}
+      <AjoutePar compte={compte} moi={moi} />
       {compte.description && <p className="oto-caption">{compte.description}</p>}
     </div>
   )
