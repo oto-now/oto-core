@@ -142,8 +142,9 @@ export { disableAccount, enableAccount, updateAccount } from "./connectors/accou
 export { createAccount, listOrgAccounts, listOwnAccounts } from "./connectors/accounts"
 export { accountOwnerChoices } from "./connectors/creation-right"
 // Les sièges désignés d'un connecteur à clé de l'hôte (`host_seats_max`) : les lister, désigner une personne, retirer sa
-// désignation, ce qui désactive ses comptes du connecteur et rend les identifiants à supprimer chez le tiers.
-export { assignConnectorSeat, listConnectorSeats, removeConnectorSeat } from "./connectors/seats"
+// désignation, ce qui désactive ses comptes du connecteur et rend les identifiants à supprimer chez le tiers ; les
+// ramener au plafond depuis le serveur de l'hôte, sans personne connectée (`syncHostSeats`).
+export { assignConnectorSeat, listConnectorSeats, removeConnectorSeat, syncHostSeats } from "./connectors/seats"
 // Le secret et les réglages d'un compte réel, posés par qui le gère (écran Connecteurs, outillage), jamais rendus ; le
 // formulaire de chaque connecteur déclaré, que l'écran Connecteurs reçoit de sa page.
 export { connectorAccountForms, orgConnectorAccountForms, setAccountSecret } from "./connectors/account-secret"

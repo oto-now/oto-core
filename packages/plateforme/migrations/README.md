@@ -660,6 +660,26 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   s'efface du grand livre, `user_id` à nul). Additif ; le paquet sans elle refuse tout appel d'une fonction à coût sur
   la clé de l'hôte (`internal`, rien n'est envoyé) ; un paquet plus ancien avec elle n'y écrit rien. Rien à relancer
   avant. Rollback dans le fichier.
+- `20261215171049_platform_decompte_des_sieges.sql` (sièges ramenés au plafond par le serveur de l'hôte, connecteurs et
+  comptes § Compte de l'hôte et compte rattaché) : `release_seat_holder`, le cœur du retrait d'une désignation sorti de
+  `release_seat_accounts` (appelée par les fonctions de la base seules) ; `release_seat_accounts` re-versionnée à
+  signature identique (le contrôle de l'appelant, le verrou des limites de l'organisation, celui de `trim_host_seats`,
+  puis le cœur : un retrait concurrent d'une mise au plafond ne libère pas un siège de trop) ; `org_slug(organisation)` et
+  `trim_host_seats(organisation, connecteur, plafond)`, `security definer` accordées au rôle du serveur seul, en session
+  sans personne (une transaction qui porte une personne lève 42501) : l'adresse courte d'une organisation par son identifiant, et le retrait des désignations les plus
+  récentes au-delà du plafond, sous le verrou des limites, avec une ligne au journal de l'organisation sans personne ;
+  `connector_seats.assigned_at` par défaut à `clock_timestamp()` (l'heure de l'écriture, sous le verrou des limites,
+  et non le début de la transaction : l'ordre des désignations suit celui où elles ont été comptées).
+  Additif, aucune ligne réécrite ; le paquet sans elle échoue sur `syncHostSeats` seul. Rien à relancer avant. Rollback
+  dans le fichier.
+- `20261215171246_platform_garde_des_sieges.sql` (garde des sièges au branchement, connecteurs et comptes § Compte de
+  l'hôte et compte rattaché) : `holds_host_seat(organisation, personne, connecteur, plafond)`, `security definer`
+  accordée au rôle du serveur seul : sous la ligne de membre de la personne partagée jusqu'à la fin de la transaction,
+  vrai si sa désignation est parmi les `plafond` premières (date de désignation puis personne) ; la surcharge
+  `link_hosted_account(…, p_seats_max integer)` (corps de 20261211141649, plus le refus `seat_required` quand le
+  plafond est donné et le siège manque), accordée au rôle du serveur seul ; `link_hosted_account` à quatre paramètres
+  re-versionnée à signature identique, qui appelle la surcharge sans plafond. Additif, aucune ligne réécrite ; le paquet
+  sans elle échoue au retour de tout branchement hébergé. Rien à relancer avant. Rollback dans le fichier.
 - `20261215171311_platform_conservation_grand_livre.sql` (non publiée ; connecteurs et comptes, § Grand livre de la clé
   de l'hôte, Conservation) : `platform.purge_usage(p_months)`, `security definer`, `search_path` vide, exécutable par
   aucun rôle de session (connexion d'administration seule, comme `purge_expired`) : retire, dans toutes les organisations,

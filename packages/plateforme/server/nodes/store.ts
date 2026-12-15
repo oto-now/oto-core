@@ -7,7 +7,7 @@ import { orderBlocks } from "../../schemas"
 import { unknownPath } from "../access"
 import type { Json } from "../database"
 import type { PlatformDb } from "../db"
-import { fromDatabaseError, inTransaction, PlatformError } from "../errors"
+import { fromDatabaseError, inTransaction, isDeadlockConflict, PlatformError } from "../errors"
 import type { Tx } from "../sql"
 import { planDraftWrites, type DraftUpdate } from "./diff"
 import { displayRefs, type DocBlock } from "./document"
@@ -199,7 +199,8 @@ async function failure(db: PlatformDb, save: DraftSave<DocBlock>, error: { code?
   // `42501` d'un invariant des blocs `draft` (brouillon effacé par une publication) ou `stale_revision`
   // d'un `PT409` (verrou de M02) : un conflit, jamais `forbidden` (N41).
   if (translated.code === "forbidden" || translated.code === "stale_revision") return conflict(db, save, cause)
-  if (translated.code === "conflict") return new PlatformError("conflict", `A key of a block of ${save.node.path} is already used. Read it again with draft: true, then retry.`)
+  // Un interblocage (`isDeadlockConflict`) n'est pas une clé prise : rendu tel quel, à rejouer.
+  if (translated.code === "conflict" && !isDeadlockConflict(translated)) return new PlatformError("conflict", `A key of a block of ${save.node.path} is already used. Read it again with draft: true, then retry.`)
   return translated
 }
 

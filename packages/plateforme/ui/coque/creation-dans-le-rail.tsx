@@ -20,7 +20,7 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react"
 import { UploadSimple } from "@phosphor-icons/react/dist/csr/UploadSimple"
 import { nodePathSchema, type TreeNode } from "../../schemas"
-import { appelerPlateforme } from "../api/client"
+import { appelerPlateforme, estUnInterblocage, type ErreurPlateforme } from "../api/client"
 import { messageDErreur } from "../api/messages"
 import { RACINE } from "../arbre/depuis-l-arbre"
 import { AnimatedIcon, type Glyphe } from "../ds/react/icon"
@@ -69,16 +69,16 @@ function corpsDe(path: string, genre: Genre) {
 /**
  * Un refus qui dit « cette adresse est prise » : un nœud invisible ou un ancien chemin (`conflict`), un nœud
  * existant que la requête modifierait sans révision (`stale_revision`, rien n'est écrit) ; l'adresse suivante
- * s'essaie.
+ * s'essaie. Un interblocage (`estUnInterblocage`) ne dit rien de l'adresse : il se dit, sans essayer la suivante.
  */
-const adressePrise = (code: string) => code === "conflict" || code === "stale_revision"
+const adressePrise = (erreur: ErreurPlateforme) => (erreur.code === "conflict" && !estUnInterblocage(erreur)) || erreur.code === "stale_revision"
 
 async function creerLeNoeud({ parent, genre }: Demande, pris: ReadonlySet<string>): Promise<{ id: string; chemin: string } | { erreur: string }> {
   for (const chemin of adressesAEssayer(parent, pris)) {
     if (!nodePathSchema.safeParse(chemin).success) return { erreur: CREATION.tropProfond }
     const reponse = await appelerPlateforme<{ id: string; path: string }>({ methode: "POST", ressource: "nodes", corps: corpsDe(chemin, genre) })
     if (!reponse.erreur) return { id: reponse.data.id, chemin: reponse.data.path }
-    if (!adressePrise(reponse.erreur.code)) return { erreur: messageDErreur(reponse.erreur) }
+    if (!adressePrise(reponse.erreur)) return { erreur: messageDErreur(reponse.erreur) }
   }
   return { erreur: CREATION.aucuneAdresse }
 }
