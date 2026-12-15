@@ -92,19 +92,21 @@ describe("common cases of a refresh token held by the account", () => {
     expect(outcome).toEqual(c.outcome)
   })
 
-  it("should mark the account when the refresh token is refused (invalid_grant), never otherwise", async () => {
+  it("should mark the account when the refresh token is refused (invalid_grant, invalid_code), never otherwise", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {})
     const [rejected, other] = ["refused_invalid_grant", "refused_other_error"].map((name) => refreshTokenCases.find((c) => c.name === name))
     if (!rejected || !other) throw new Error("missing case")
+    // `invalid_code` sous un 400 : le refus d'un fournisseur pour un jeton de rafraîchissement qui ne vaut plus.
+    const deadCode = { ...rejected, tokenAnswer: { status: 400, headers: {}, body: { error: "invalid_code" } } }
     const marks = []
-    for (const c of [rejected, other]) {
+    for (const c of [rejected, deadCode, other]) {
       registerConnectors([connectorOf(c)])
       stub(c)
       const mark = memoryMark()
       await settled(getCompany({ fields: c.values, settings: c.settingValues, tokens: memoryTokens(), mark }))
       marks.push(mark.sets)
     }
-    expect(marks).toEqual([["credential_rejected"], []])
+    expect(marks).toEqual([["credential_rejected"], ["credential_rejected"], []])
   })
 
   it("should keep the token of the account, then exchange again a minute before it expires", async () => {
@@ -268,6 +270,8 @@ describe("the token of an exchange kept on the account", () => {
     [json({ error: "invalid_scope" }, 400), "upstream_error", "Crm refused the token request of this account (status 400, invalid_scope). Retry later."],
     [json({ error: "vendor_specific_code" }, 400), "upstream_error", "Crm refused the token request of this account (status 400, other error). Retry later."],
     [json({ error: "invalid_code" }), "credential_rejected", null],
+    [json({ error: "invalid_code" }, 400), "credential_rejected", "Crm refused the refresh token or the client of this account (other error): check its client id, client secret and refresh token, or issue a new refresh token."],
+    [json({ error: "invalid_grant" }, 400), "credential_rejected", "Crm refused the refresh token or the client of this account (invalid_grant): check its client id, client secret and refresh token, or issue a new refresh token."],
   ])("should say only an error code of RFC 6749 in the refusal of a token request (%#)", async (answer, code, message) => {
     registerConnectors([connectorOf(c)])
     vi.spyOn(console, "error").mockImplementation(() => {})

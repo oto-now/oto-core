@@ -305,13 +305,16 @@ export function authHeader(auth: PreparedAuth): string | null {
 
 type Exchange = { auth: Extract<PreparedAuth, { kind: "client_credentials" | "refresh_token" }>; label: string; timeoutMs: number; accountId: string; fetcherFor: (guarded: boolean) => Fetch }
 
-/** Les codes OAuth d'un échange `oauth2_refresh_token` qui disent que les valeurs du compte n'authentifient plus. */
-const REFRESH_REJECTED = ["invalid_grant", "invalid_client"]
+/**
+ * Les codes d'un échange `oauth2_refresh_token` qui disent que les valeurs du compte n'authentifient plus : ceux de la
+ * RFC 6749, et `invalid_code`, qu'un fournisseur rend pour un jeton de rafraîchissement qui ne vaut plus.
+ */
+const REFRESH_REJECTED = ["invalid_grant", "invalid_client", "invalid_code"]
 
 /**
  * Échange les valeurs du compte contre un jeton, puis le range. `client_credentials` : l'identifiant et le secret du
  * client, un refus nomme les deux champs (`upstream_error`). `refresh_token` : le jeton de rafraîchissement du compte
- * (`grant_type=refresh_token`, aucun `scope`) ; `invalid_grant` ou `invalid_client`, sous tout statut (un 2xx sans
+ * (`grant_type=refresh_token`, aucun `scope`) ; `invalid_grant`, `invalid_client` ou `invalid_code`, sous tout statut (un 2xx sans
  * `access_token` compris), marquent le compte (`credential_rejected`), tout autre refus, une redirection comprise, est
  * une erreur du tiers (`upstream_error`), comme le moteur de la lib de connecteurs. Un jeton de rafraîchissement neuf
  * rendu avec le jeton d'accès (RFC 6749 § 6) est rangé avec lui, chiffré dans le secret du compte, par la même écriture
@@ -369,13 +372,13 @@ async function refreshAnswer(api: ConnectorApi, request: ApiRequest, fetcher: Fe
   const { label } = api
   const answer = await requestToken(api, request, fetcher)
   if (answer.ok) return answer.answer
+  const said = sayableTokenError(answer.error)
   if (answer.error !== null && REFRESH_REJECTED.includes(answer.error)) {
     throw new PlatformError(
       "credential_rejected",
-      `${label} refused the refresh token or the client of this account (${answer.error}): check its client id, client secret and refresh token, or issue a new refresh token.`,
+      `${label} refused the refresh token or the client of this account (${said}): check its client id, client secret and refresh token, or issue a new refresh token.`,
     )
   }
-  const said = sayableTokenError(answer.error)
   throw new PlatformError("upstream_error", `${label} refused the token request of this account (status ${answer.status}${said === null ? "" : `, ${said}`}). Retry later.`)
 }
 
