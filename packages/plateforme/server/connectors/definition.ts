@@ -358,7 +358,7 @@ export type ConnectorPagination = {
  * 50 Mo au plus, et par défaut ; 4 Mo pour `json`.
  */
 export type ConnectorFileOutput = {
-  readonly from: "body" | "url" | "base64" | "base64url" | "json"
+  readonly from: "body" | "url" | "base64" | "base64url" | "json" | "text"
   readonly path?: string
   readonly auth?: "none" | "account"
   readonly types?: { readonly [extension: string]: readonly string[] }
