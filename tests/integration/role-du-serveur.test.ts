@@ -136,6 +136,8 @@ const UPDATED_BY_SERVER_ONLY: Record<string, string[]> = {
     "secret_origin",
     "token_ciphertext",
     "token_expires_at",
+    // La date d'obtention du jeton (`20261215004835`), écrite avec lui.
+    "token_obtained_at",
     "status_reason",
     "granted_scopes",
     "label",

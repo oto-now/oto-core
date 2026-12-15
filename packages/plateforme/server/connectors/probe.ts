@@ -199,6 +199,7 @@ function passingTokens(): AccountCredential["tokens"] {
     read: async () => kept,
     write: async (token) => {
       kept = token
+      return true
     },
   }
 }

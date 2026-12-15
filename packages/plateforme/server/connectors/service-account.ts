@@ -13,7 +13,7 @@ import type { ConnectorView } from "./definition"
 import { requestToken, type ApiRequest } from "./http"
 import { declaredLevels, FULL_LEVEL, readAccessLevels, resolveLevel } from "./levels"
 import { EXPIRY_MARGIN_MS } from "./oauth-user"
-import { expiryOf, tokenPrefix } from "./token-endpoint"
+import { expiryOf, sayableTokenError, tokenPrefix } from "./token-endpoint"
 
 /**
  * L'authentification `oauth2_jwt_bearer` déclarée, prête pour l'appel : le champ de la clé, l'audience, les droits.
@@ -171,7 +171,8 @@ export async function serviceAccountToken(signer: Signer & { auth: ServiceAccoun
     if (answer.error === "invalid_grant") {
       throw new PlatformError("credential_rejected", `${label} refused the service account key of this account (invalid_grant): the key was revoked or deleted, or the service account disabled.`)
     }
-    const said = answer.error === null ? "" : `, ${answer.error}`
+    const sayable = sayableTokenError(answer.error)
+    const said = sayable === null ? "" : `, ${sayable}`
     throw new PlatformError("upstream_error", `${label} refused the token request of this service account (status ${answer.status}${said}). Check the rights granted to it, or retry later.`)
   }
   const token = isJsonObject(answer.answer) ? answer.answer.access_token : undefined

@@ -39,3 +39,16 @@ export function tokenPrefix(head: string, auth: Record<string, unknown>): { pref
   if (auth.prefix === undefined) return { prefix: BEARER_PREFIX }
   return typeof auth.prefix === "string" && TOKEN_PREFIX.test(auth.prefix) ? { prefix: auth.prefix } : `${head}: prefix must be a scheme name followed by one space (Bearer ).`
 }
+
+/** Les codes d'erreur d'un point de jeton que définit la RFC 6749 (§ 5.2). */
+const TOKEN_ERRORS: ReadonlySet<string> = new Set(["invalid_request", "invalid_client", "invalid_grant", "unauthorized_client", "unsupported_grant_type", "invalid_scope"])
+
+/**
+ * Le code d'erreur d'un point de jeton tel qu'il se dit dans un refus rendu à l'assistant : un code de la RFC 6749
+ * (§ 5.2), un code ramené à l'un d'eux compris (`REFUSAL_ALIASES`, `http.ts`), tel quel ; un autre code, `other error` ;
+ * aucun code, `null`.
+ */
+export function sayableTokenError(code: string | null): string | null {
+  if (code === null) return null
+  return TOKEN_ERRORS.has(code) ? code : "other error"
+}
