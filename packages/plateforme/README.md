@@ -594,8 +594,11 @@ registerFunctions([/* fonctions de l'ERP */])
   `server`, sans personne connectée ; câblée à aucune route ni à aucun outil : c'est à vous d'autoriser qui l'appelle,
   par exemple les seuls administrateurs de l'organisation concernée) rend les quantités réglées du mois d'une organisation, par connecteur, fonction,
   personne, compte et unité, et ses réservations en cours : des quantités, à multiplier par votre barème ; son balayage
-  des réservations échues ne craint pas un règlement concurrent. Supprimer une organisation efface son grand livre :
-  facturez avant de la retirer. Le paquet ne refuse ni ne plafonne rien.
+  des réservations échues ne craint pas un règlement concurrent. Le détail se garde douze mois après le mois facturé :
+  de votre tâche planifiée, `oto-platform journal purge --usage-months 12` le retire au-delà (une réservation en cours
+  reste) ; le récapitulatif de chaque facture, avec vos prix, est à vous de le figer et de le garder, hors de
+  l'organisation. Supprimer une organisation efface son grand livre : facturez son mois en cours, réservations comprises,
+  avant `org delete`, qui en affiche d'abord le relevé et ne refuse rien. Le paquet ne refuse ni ne plafonne rien.
 - **Fichiers envoyés à un tiers** : `request.files` envoie en `multipart/form-data` un fichier en transit de la
   personne qui appelle, lu sous son identité et consommé après un appel réussi ; l'agent ne passe que son identifiant.
 - **Propriétaires** : `modes` (`platform`, `byo_user`, `byo_org`), requis, tel que la fabrique le sort : `byo_user`
@@ -691,8 +694,9 @@ registerConnectors([messagerie.connector], {
 - **Contenu des fichiers** : `registerDataPolicy({ fileContents: "metadata" })` (ou une fonction de l'organisation)
   fait refuser `read {file}` à l'assistant (`file_contents_withheld`) ; nom, taille et type restent servis.
 - **Rétention** : migration `20261019100000_platform_retention.sql`, puis, de votre tâche planifiée, sur la connexion
-  d'administration : `pnpm exec oto-platform journal purge --journal-days 365 --feedback-days 730`,
-  l'URL dans `PLATFORM_ADMIN_DATABASE_URL` (journal et journal de l'équipe plateforme ; tickets `feedback`). Sans durée, rien n'est purgé.
+  d'administration : `pnpm exec oto-platform journal purge --journal-days 365 --feedback-days 730 --usage-months 12`,
+  l'URL dans `PLATFORM_ADMIN_DATABASE_URL` (journal et journal de l'équipe plateforme ; tickets `feedback` ; détail du
+  grand livre de votre clé, migration `20261215171311`). Sans durée, rien n'est purgé.
 - **Fichiers en transit échus** : de votre tâche planifiée, toutes les 15 minutes par exemple, sur la connexion
   d'administration : `pnpm exec oto-platform transit purge`, avec `PLATFORM_ADMIN_DATABASE_URL` et les cinq variables
   `PLATFORM_STORAGE_*`. Elle retire, pour toutes les organisations, les fichiers en transit échus (ligne, puis objet)

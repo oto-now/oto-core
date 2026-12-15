@@ -1,11 +1,13 @@
 /**
  * org delete — retire une organisation de `platform` et du stockage (`administration-et-cellule.md` § Suppression d'une
  * organisation), par l'outillage de l'hôte, sur une connexion d'administration : aucune porte de l'application ne le
- * fait. Sans `--yes`, la commande compte et n'écrit rien ; avec `--yes`, au nom d'un membre de l'équipe plateforme
- * (`--by`), elle supprime les objets sous `<org_id>/`, puis la base en une transaction (journal admin anonymisé, ligne
- * « organisation supprimée »), puis repasse sur le stockage. Relancée, elle reprend où elle s'est arrêtée, et ne change
- * rien à ce qui est déjà supprimé. Rien du mot de passe de l'URL ni des clés du stockage n'est jamais écrit. TLS sauf
- * `sslmode` écrit dans l'URL (`ssl-option.mjs`).
+ * fait. Elle affiche d'abord le relevé du mois en cours du grand livre de la clé de l'hôte (`connecteurs-et-comptes.md`
+ * § Grand livre de la clé de l'hôte, Conservation), que l'hôte facture avant de supprimer : le grand livre part avec
+ * l'organisation, et la commande ne refuse rien pour lui. Sans `--yes`, la commande compte et n'écrit rien ; avec
+ * `--yes`, au nom d'un membre de l'équipe plateforme (`--by`), elle supprime les objets sous `<org_id>/`, puis la base
+ * en une transaction (journal admin anonymisé, ligne « organisation supprimée »), puis repasse sur le stockage.
+ * Relancée, elle reprend où elle s'est arrêtée, et ne change rien à ce qui est déjà supprimé. Rien du mot de passe de
+ * l'URL ni des clés du stockage n'est jamais écrit. TLS sauf `sslmode` écrit dans l'URL (`ssl-option.mjs`).
  */
 import postgres from 'postgres'
 import { mask, urlPassword } from './masking.mjs'
@@ -28,6 +30,8 @@ export class OrgDeleteRefusal extends Error {}
  * @typedef {{ list(prefix: string): Promise<string[]>, remove(key: string): Promise<void> }} Bucket
  * @typedef {{ id: string, slug: string, name: string }} Org
  * @typedef {{ state: 'present', org: Org } | { state: 'deleted', orgId: string, at: string }} Target
+ * @typedef {{ connector: string, function: string, unit: string, quantity: string, calls: number }} UsageLine
+ * @typedef {{ month: string, settled: UsageLine[], held: UsageLine[] }} Usage
  */
 
 /**
@@ -79,6 +83,44 @@ async function soleMembers(sql, orgId) {
 }
 
 /**
+ * Le relevé du mois civil UTC en cours du grand livre de la clé de l'hôte, par `platform.read_usage` (compté à la date
+ * de règlement) : les quantités réglées et les réservations en cours, par connecteur, fonction et unité, sans personne
+ * ni compte. Une lecture seule : les réservations échues ne sont pas balayées, elles comptent en cours, au pire cas.
+ * @param {import('postgres').Sql} sql
+ * @param {string} orgId
+ * @returns {Promise<Usage>}
+ */
+export async function monthUsage(sql, orgId) {
+  const rows = await sql`
+    with m as (select pg_catalog.date_trunc('month', pg_catalog.now() at time zone 'UTC')::date as month)
+    select to_char(m.month, 'YYYY-MM') as month, u.state, u.connector, u.function, u.unit,
+           trim_scale(sum(u.quantity))::text as quantity, sum(u.calls)::int as calls
+      from m left join lateral platform.read_usage(${orgId}::uuid, m.month) u on true
+     group by m.month, u.state, u.connector, u.function, u.unit
+     order by u.connector, u.function, u.unit`
+  /** @param {'settled' | 'held'} state */
+  const of = (state) => rows.filter((row) => row.state === state).map(({ connector, function: fn, unit, quantity, calls }) => ({ connector, function: fn, unit, quantity, calls }))
+  return { month: rows[0].month, settled: of('settled'), held: of('held') }
+}
+
+/**
+ * Le relevé dit à l'opérateur, avant toute écriture, et le rappel que l'hôte le facture avant de supprimer.
+ * @param {Org} org
+ * @param {Usage} usage
+ * @returns {string[]}
+ */
+export function usageLines(org, usage) {
+  /** @param {string} label @param {UsageLine} line */
+  const line = (label, { connector, function: fn, unit, quantity, calls }) => `  ${label} : ${connector}, ${fn}, ${unit} : ${quantity} (${calls} appel(s))`
+  const lines = [...usage.settled.map((row) => line('réglé', row)), ...usage.held.map((row) => line('réservé en cours, au pire cas', row))]
+  return [
+    `org delete : relevé du grand livre de la clé de l'hôte de ${org.slug}, mois en cours ${usage.month} (UTC), sans personne :`,
+    ...(lines.length > 0 ? lines : [`  aucun appel sur la clé de l'hôte ce mois-ci`]),
+    `  l'hôte facture ce mois, réservations en cours comprises, avant de supprimer : le grand livre part avec l'organisation.`,
+  ]
+}
+
+/**
  * Supprime les objets sous `<org_id>/`, page après page, jusqu'à un préfixe vide. Rend le nombre d'objets supprimés.
  * @param {Bucket | null} store
  * @param {string} orgId  un uuid : son préfixe ne couvre jamais celui d'une autre organisation
@@ -123,11 +165,13 @@ async function deleteRows(sql, { org, staff, started }) {
 
 /**
  * Le service : ce que la suppression ferait (`apply` faux, rien n'est écrit) ou ce qu'elle a fait. `store` : le bucket,
- * `null` pour un hôte sans stockage (refusé si l'organisation porte une ligne `files`).
- * @param {{ sql: import('postgres').Sql, store: Bucket | null }} deps
+ * `null` pour un hôte sans stockage (refusé si l'organisation porte une ligne `files`). `announce` reçoit le relevé du
+ * mois en cours (`usageLines`) avant toute écriture, à blanc comme pour de bon : une panne après la suppression de la
+ * base ne le perd pas.
+ * @param {{ sql: import('postgres').Sql, store: Bucket | null, announce?: (lines: string[]) => void }} deps
  * @param {{ slug: string, by?: string, apply: boolean }} request
  */
-export async function deleteOrg({ sql, store }, { slug, by, apply }) {
+export async function deleteOrg({ sql, store, announce = () => {} }, { slug, by, apply }) {
   const started = Date.now()
   const target = await findTarget(sql, slug)
   const staff = apply ? await staffOf(sql, by ?? '') : null
@@ -136,10 +180,12 @@ export async function deleteOrg({ sql, store }, { slug, by, apply }) {
     return { state: 'deleted', slug, orgId: target.orgId, at: target.at, applied: apply, objects }
   }
   const { org } = target
+  const usage = await monthUsage(sql, org.id)
+  announce(usageLines(org, usage))
   const rows = await countOrgRows(sql, org.id)
   if (!store && rows.files > 0) throw new OrgDeleteRefusal(`--without-storage, mais ${org.slug} porte ${rows.files} fichier(s) joint(s) : posez ${STORAGE_VARIABLES.join(', ')}`)
   const people = await soleMembers(sql, org.id)
-  const report = { state: 'present', org, applied: apply, rows, anonymized: rows.admin_journal, people }
+  const report = { state: 'present', org, applied: apply, usage, rows, anonymized: rows.admin_journal, people }
   if (!apply) return { ...report, objects: store ? (await store.list(`${org.id}/`)).length : 0 }
   const before = await sweepObjects(store, org.id)
   const deletedRows = await deleteRows(sql, { org, staff, started })
@@ -210,7 +256,8 @@ export async function orgDeleteCommand({ dbUrl, org, by, yes, withoutStorage, en
   }
   const sql = connect(dbUrl, { max: 1, ...sslOption(dbUrl), connection: { application_name: 'oto-platform org delete' } })
   try {
-    const report = await deleteOrg({ sql, store: bucket }, { slug: org, by, apply: yes })
+    const announce = (/** @type {string[]} */ lines) => lines.forEach((line) => print(line))
+    const report = await deleteOrg({ sql, store: bucket, announce }, { slug: org, by, apply: yes })
     for (const line of reportLines(report)) print(line)
     return 0
   } catch (error) {

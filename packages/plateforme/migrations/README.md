@@ -680,6 +680,15 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   plafond est donné et le siège manque), accordée au rôle du serveur seul ; `link_hosted_account` à quatre paramètres
   re-versionnée à signature identique, qui appelle la surcharge sans plafond. Additif, aucune ligne réécrite ; le paquet
   sans elle échoue au retour de tout branchement hébergé. Rien à relancer avant. Rollback dans le fichier.
+- `20261215171311_platform_conservation_grand_livre.sql` (non publiée ; connecteurs et comptes, § Grand livre de la clé
+  de l'hôte, Conservation) : `platform.purge_usage(p_months)`, `security definer`, `search_path` vide, exécutable par
+  aucun rôle de session (connexion d'administration seule, comme `purge_expired`) : retire, dans toutes les organisations,
+  les lignes réglées du grand livre avant le début du mois civil UTC situé `p_months` mois avant le mois courant (avec
+  12, une ligne réglée en janvier 2026 part à partir du 1er février 2027), jamais une réservation en cours ; rend le
+  nombre de lignes retirées ; une durée nulle ne purge rien, hors de 1 à 1 200 mois elle est refusée (22023). Un index
+  `usage_ledger_settled_at_idx` sur `settled_at` des lignes réglées sert ce balayage de toutes les organisations.
+  Additif ; seul `oto-platform journal purge --usage-months` l'appelle : un paquet plus ancien l'ignore. Rien à relancer
+  avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 
