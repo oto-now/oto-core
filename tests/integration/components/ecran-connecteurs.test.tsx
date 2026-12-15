@@ -382,6 +382,12 @@ describe("EcranConnecteurs, the detail of a connector", () => {
     fetchMock.mockImplementation(async () => reponse(403, { error: { code: "not_enabled", details: { reason: "closed", administrators: [{ name: "Claire Morel" }] } } }))
     fireEvent.click(detail.getByRole("button", { name: "Réactiver Banque" }))
     expect(await detail.findByText("Cet outil a été bloqué pour l'organisation par un administrateur. Un administrateur peut le débloquer.")).toBeInTheDocument()
+
+    // Un compte d'un service à sièges, sans siège valide de sa personne.
+    fetchMock.mockImplementation(async () => reponse(403, { error: { code: "forbidden", details: { reason: "seat_required", refusal: "seat_required" } } }))
+    fireEvent.click(detail.getByRole("button", { name: "Réactiver Banque" }))
+    expect(await detail.findByText("Aucun siège ne vous est attribué pour ce service dans cette organisation. Demandez-en un à un administrateur.")).toBeInTheDocument()
+    expect(detail.queryByText(/Une erreur est survenue/)).toBeNull()
   })
 
   it("should test a connector for who manages it, say a failed test and too many tests, and offer no test under that level", async () => {
@@ -647,6 +653,14 @@ describe("EcranConnecteurs, adding a connector", () => {
       {
         erreur: { code: "not_enabled", details: { reason: "closed", administrators: [{ name: "Claire Morel" }] } },
         phrase: "Cet outil a été bloqué pour l'organisation par un administrateur. Un administrateur peut le débloquer : Claire Morel.",
+      },
+      {
+        erreur: { code: "forbidden", details: { reason: "seat_required", refusal: "seat_required", administrators: [{ name: "Claire Morel" }, { name: "Ada Martin" }] } },
+        phrase: "Aucun siège ne vous est attribué pour ce service dans cette organisation. Demandez-en un à un administrateur : Claire Morel, Ada Martin.",
+      },
+      {
+        erreur: { code: "forbidden", details: { reason: "seat_required" } },
+        phrase: "Aucun siège ne vous est attribué pour ce service dans cette organisation. Demandez-en un à un administrateur.",
       },
     ]
     for (const { erreur, phrase } of refus) {
@@ -942,6 +956,11 @@ describe("EcranConnecteurs, adding a connector", () => {
     unmount()
     rendre({}, { consentement: issueDuConsentement({ hosted: "failed", reason: "expired" }) })
     expect(screen.getByRole("alert")).toHaveTextContent("Cette demande de connexion a expiré. Recommencez.")
+    cleanup()
+    // Sans siège valide d'un service à sièges, au retour du branchement.
+    rendre({}, { consentement: issueDuConsentement({ hosted: "failed", reason: "seat_required" }) })
+    expect(screen.getByRole("alert")).toHaveTextContent("Aucun siège ne vous est attribué pour ce service dans cette organisation. Demandez-en un à un administrateur.")
+    expect(document.body.textContent).not.toContain("Une erreur est survenue")
     expect(issueDuConsentement({ q: "x" })).toBeUndefined()
   })
 })

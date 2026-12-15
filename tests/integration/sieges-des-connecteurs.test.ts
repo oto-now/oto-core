@@ -98,10 +98,13 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
       values (${o.org.id}, ${person.id}, ${CONNECTOR}, 'create', now() + interval '30 minutes') returning id`
     return row.id
   }
-  /** La liaison de `linkedId` au retour du tiers, sous le rôle du serveur et la session de `person` : son refus, ou `null`. */
+  /**
+   * La liaison de `linkedId` au retour du tiers, sous le rôle du serveur et la session de `person`, sans plafond de sièges
+   * (la garde des sièges a ses propres cas, `garde-des-sieges.test.ts`) : son refus, ou `null`.
+   */
   const relink = async (person: SqlUser, requestId: string, linkedId: string): Promise<string | null> => {
     const [row] = await as(person).db.tx(
-      (sql) => sql<{ refusal: string | null }[]>`select refusal from platform.link_hosted_account(${requestId}, ${linkedId}, now(), ${`Compte ${hex(4)}`})`,
+      (sql) => sql<{ refusal: string | null }[]>`select refusal from platform.link_hosted_account(${requestId}, ${linkedId}, now(), ${`Compte ${hex(4)}`}, null::integer)`,
       "server",
     )
     return row.refusal
@@ -396,7 +399,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
       const db = fx.as(staff)
       const requestId = await request(staff)
       const [row] = await db.tx(
-        (sql) => sql<{ refusal: string | null }[]>`select refusal from platform.link_hosted_account(${requestId}, ${`s-${hex(4)}`}, now(), ${`Compte ${hex(4)}`})`,
+        (sql) => sql<{ refusal: string | null }[]>`select refusal from platform.link_hosted_account(${requestId}, ${`s-${hex(4)}`}, now(), ${`Compte ${hex(4)}`}, null::integer)`,
         "server",
       )
       expect(row.refusal).toBe("not_found")

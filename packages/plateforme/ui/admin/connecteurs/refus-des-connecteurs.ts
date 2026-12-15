@@ -6,7 +6,10 @@ import { messageDErreur, type MessagesDuGeste } from "../../api/messages"
 
 const FERME = "Cet outil a été bloqué pour l'organisation par un administrateur"
 
-/** Les administrateurs qu'un refus `closed` nomme (`details.administrators`), trois au plus : chacun peut rouvrir l'outil. */
+/**
+ * Les administrateurs qu'un refus `closed` ou `seat_required` nomme (`details.administrators`), trois au plus : chacun peut
+ * rouvrir l'outil ou attribuer un siège.
+ */
 function administrateurs(details: ErreurPlateforme["details"]): string {
   const lus: unknown = details?.administrators
   if (!Array.isArray(lus)) return ""
@@ -27,8 +30,24 @@ const PROPRES: MessagesDuGeste = {
   limit: "Un plafond de l'offre de l'organisation est atteint.",
 }
 
+/**
+ * Un connecteur à sièges dont la personne n'a pas de siège valide (`seat_required`) : au départ et au retour d'une
+ * connexion, la même phrase ; au départ, les administrateurs nommés par le refus (`siegeRequis`).
+ */
+export const SANS_SIEGE = "Aucun siège ne vous est attribué pour ce service dans cette organisation. Demandez-en un à un administrateur."
+
+/** La phrase de `seat_required`, qui nomme les administrateurs du refus quand il les porte. */
+export function siegeRequis(details: ErreurPlateforme["details"]): string {
+  const noms = administrateurs(details)
+  return noms ? `${SANS_SIEGE.slice(0, -1)}${noms}.` : SANS_SIEGE
+}
+
 /** Ce que la réactivation dit de ses refus, par raison (`ActionPlateforme`). */
-export const REFUS_DE_LA_REACTIVATION: MessagesDuGeste = { ...PROPRES, closed: `${FERME}. Un administrateur peut le débloquer.` }
+export const REFUS_DE_LA_REACTIVATION: MessagesDuGeste = {
+  ...PROPRES,
+  closed: `${FERME}. Un administrateur peut le débloquer.`,
+  seat_required: SANS_SIEGE,
+}
 
 /**
  * Deux refus d'un consentement ou d'un branchement, que le départ (`ConnexionParConsentement`) et le retour

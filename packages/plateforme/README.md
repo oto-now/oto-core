@@ -889,11 +889,14 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
   `accounts_per_owner_max` (contrôlés à la création et à la réactivation d'un compte de connecteur), `host_seats_max`
   (par nom de connecteur à compte rattaché payé par la clé de l'hôte, les personnes qu'un administrateur peut y
   désigner : `assignConnectorSeat`, `admin/connector-seats/<connecteur>` ; `removeConnectorSeat` désactive ses
-  comptes du connecteur et rend les identifiants à supprimer chez le tiers, `releasedLinkedIds` ; une clé qui nomme un
+  comptes du connecteur et rend les identifiants à supprimer chez le tiers, `releasedLinkedIds` ; seule une personne
+  désignée, parmi les `max` premières, branche, relie au retour ou réactive un compte de ce connecteur, sinon
+  `forbidden`, `details: { reason: "seat_required", administrators }` ; une clé qui nomme un
   autre connecteur refuse comme une valeur hors schéma : un hôte qui pose `host_seats_max` appelle donc
   `registerConnectors` avant, au même chargement, sinon chaque geste bridé de l'organisation refuse en `internal` ;
   une source enregistrée donne une valeur pour chaque connecteur à sièges, 0 pour le fermer : sans elle, la désignation
-  refuse en `internal`, et la liste et `orgLimitsView` le montrent à `max: null`, une ligne au journal du serveur).
+  et la garde du branchement refusent en `internal`, et la liste et `orgLimitsView` le montrent à `max: null`, une ligne
+  au journal du serveur).
   Les identifiants chez le tiers libérés (retrait d'un siège, d'un membre, d'un compte relié ; supprimer une
   organisation supprime ses comptes, raison `account_deleted`) attendent leur suppression chez le tiers dans
   `platform.hosted_releases`, lue par le rôle du serveur ; un identifiant relié de nouveau en sort. Aucun geste ne vide
@@ -918,7 +921,13 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
   un nombre explicite (0 ferme les sièges ; une source qui répond sans `host_seats_max` pour ce connecteur, abonnement
   introuvable ou cache vide, refuse en `internal` et ne retire rien), les désignations les plus récentes au-delà sont retirées comme par `removeConnectorSeat`, et la
   fonction rend `{ removed: [{ userId, releasedLinkedIds }], releasedLinkedIds }` à supprimer chez le tiers. Idempotente ;
-  une organisation inconnue, `not_found`.
+  une organisation inconnue, `not_found`. Une clé absente n'est jamais un plafond : quand une source de limites est
+  enregistrée mais répond sans `host_seats_max` pour un connecteur à sièges (abonnement introuvable, cache vide), la
+  garde du branchement refuse en `internal` au départ, au retour et à la réactivation d'un compte relié, sans rien
+  écrire, comme `syncHostSeats` refuse plutôt que d'en déduire un plafond de 0 ; un hôte qui enregistre
+  `registerOrgLimits` donne donc un nombre pour chaque connecteur à sièges, 0 pour le fermer : il n'a plus de moyen de
+  dire « ouvert sans désignation ». Sans aucune source enregistrée, la garde ne s'applique
+  pas (pas de sièges, comme les autres limites), et `syncHostSeats` refuse en `internal`.
 - **Compteurs sans session** : `orgUsage(orgId)` rend `{ members, pendingInvitations }` d'une organisation
   hors de toute requête d'une personne (tâche planifiée, webhook de paiement), pour prévenir d'un seuil sans
   refuser ; `null` pour une organisation inconnue.
