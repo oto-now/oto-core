@@ -181,7 +181,9 @@ describe("EcranConnecteurs, the list", () => {
     expect(ventes.getByText("Équipe Ventes")).toBeInTheDocument()
     expect(ventes.getByText("Lire et modifier")).toBeInTheDocument()
 
-    expect(screen.getByText(/relié à un compte : le vôtre, celui d'une équipe ou de l'organisation\. Il est privé tant que vous ne le partagez pas\./)).toBeInTheDocument()
+    // Aucun bandeau d'explication sous la liste (retiré le 15/12).
+    expect(screen.queryByText(/c'est un outil \(votre messagerie/)).toBeNull()
+    expect(screen.queryByText(/Il est privé tant que vous ne le partagez pas/)).toBeNull()
     // Un seul objet : ni liste d'outils, ni « Autorisé », ni les mots du moteur.
     expect(screen.queryByRole("region", { name: "Outils de l'organisation" })).toBeNull()
     expect(screen.queryByText(/Autorisé/)).toBeNull()
