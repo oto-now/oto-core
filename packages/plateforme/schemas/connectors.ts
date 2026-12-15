@@ -49,6 +49,12 @@ export const connectorSeatSchema = z.object({ connector: connectorNameSchema, us
 export const hostSeatsSyncSchema = z.object({ orgId: z.uuid(), connector: connectorNameSchema })
 
 /**
+ * L'aperçu de cette mise au plafond (`previewHostSeats`) : le plafond projeté par le serveur de l'hôte, pas encore écrit
+ * chez lui ; absent, celui que ses capacités rendent, comme `syncHostSeats`.
+ */
+export const hostSeatsPreviewSchema = hostSeatsSyncSchema.extend({ max: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional() })
+
+/**
  * Une personne désignée sur un connecteur : elle, quand et par qui (`null` : une personne oubliée depuis), et si elle y a
  * branché son compte (`linked` : un compte personnel de ce connecteur dans l'organisation, actif et relié chez le tiers).
  */
@@ -66,12 +72,13 @@ export type ConnectorSeat = {
 export type ConnectorSeats = { max: number | null; used: number; linked: number; seats: ConnectorSeat[] }
 
 /**
- * Un connecteur à sièges actif dans l'organisation, tel que l'écran Connecteurs le lit (`orgConnectorSeats`) : si la
- * personne qui lit tient un siège valide (désignée parmi les `max` premières), et pour un administrateur ses sièges
- * (`ConnectorSeats`, le plafond compris, `null` s'il n'a pas pu être lu) ; `null` pour un membre, qui ne reçoit pas le
- * plafond.
+ * Un connecteur à sièges tel que l'écran Connecteurs le lit (`orgConnectorSeats`) : s'il est actif dans l'organisation
+ * (`active` ; un connecteur qui ne l'est plus n'est lu que par un administrateur, tant qu'il garde des désignations), si
+ * la personne qui lit tient un siège valide (désignée parmi les `max` premières, d'un connecteur actif), et pour un
+ * administrateur ses sièges (`ConnectorSeats`, le plafond compris, `null` s'il n'a pas pu être lu) ; `null` pour un
+ * membre, qui ne reçoit pas le plafond.
  */
-export type OrgConnectorSeats = { connector: string; held: boolean; seats: ConnectorSeats | null }
+export type OrgConnectorSeats = { connector: string; active: boolean; held: boolean; seats: ConnectorSeats | null }
 
 /**
  * Une désignation retirée : la personne, et les identifiants chez le tiers (`linked_id`) à supprimer chez le tiers, ceux
@@ -85,6 +92,12 @@ export type ConnectorSeatRemoval = { userId: string; releasedLinkedIds: string[]
  * `removeConnectorSeat` la rend, puis l'union de leurs identifiants à supprimer chez le tiers, sans doublon.
  */
 export type HostSeatsSync = { removed: ConnectorSeatRemoval[]; releasedLinkedIds: string[] }
+
+/**
+ * Ce que `syncHostSeats` retirerait au plafond `max` (`previewHostSeats`), sans rien écrire : le nombre de désignations
+ * retirées, et celui des comptes que leur retrait passerait `disabled`.
+ */
+export type HostSeatsPreview = { max: number; removedDesignations: number; disabledAccounts: number }
 
 /**
  * `team_id` est exigé pour un compte d'équipe et refusé ailleurs. Un compte personnel est celui de

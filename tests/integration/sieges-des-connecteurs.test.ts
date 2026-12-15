@@ -9,7 +9,19 @@
 import { randomBytes } from "crypto"
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { handlePlateforme } from "@otomata_tech/oto_platform/api"
-import { assignConnectorSeat, createTeam, listConnectorSeats, orgConnectorSeats, orgLimitsView, orgUsage, registerOrgLimits, removeConnectorSeat, removeMember, syncHostSeats } from "@otomata_tech/oto_platform/server"
+import {
+  assignConnectorSeat,
+  createTeam,
+  listConnectorSeats,
+  orgConnectorSeats,
+  orgLimitsView,
+  orgUsage,
+  previewHostSeats,
+  registerOrgLimits,
+  removeConnectorSeat,
+  removeMember,
+  syncHostSeats,
+} from "@otomata_tech/oto_platform/server"
 import type { OrgLimits } from "../../packages/plateforme/schemas"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
@@ -23,7 +35,9 @@ import { SQL_SKIP_REASON, sqlConfigured, testAdminSql, type SqlReferenceOrg, typ
 const VERSION = "20261211141649"
 /** Le décompte et la mise au plafond par le serveur de l'hôte (`org_slug`, `trim_host_seats`). */
 const SYNC = "20261215171049"
-const missing = (await pendingMigrations()).filter((version) => [VERSION, SYNC].includes(version))
+/** L'aperçu de la mise au plafond (`preview_host_seats`). */
+const PREVIEW = "20261215230016"
+const missing = (await pendingMigrations()).filter((version) => [VERSION, SYNC, PREVIEW].includes(version))
 const pending = missing.length > 0
 
 /** Le connecteur à compte rattaché payé par la clé de l'hôte, et un connecteur décrit sans compte rattaché. */
@@ -490,6 +504,70 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(await trimLines()).toHaveLength(1)
   })
 
+  it("should preview a trim at the ceiling read from the host or projected, with the numbers of the trim, writing nothing", async () => {
+    const { lea, claire, paul } = o.people
+    limit({ host_seats_max: { [CONNECTOR]: 3 } })
+    await assignAt(lea, "2026-01-01T00:00:00Z")
+    await assignAt(claire, "2026-01-02T00:00:00Z")
+    await assignAt(paul, "2026-01-03T00:00:00Z")
+    for (const person of [lea, claire, paul]) await link(o.org.id, person, `w-${hex(4)}`)
+    // Un compte déjà désactivé ne se compte pas : le retrait ne le désactive pas de nouveau.
+    await link(o.org.id, paul, `d-${hex(4)}`, "disabled")
+    const before = { seats: await seatsOf(), accounts: await linkedIn(o.org.id) }
+    const journal = async () => (await fx.admin<{ n: number }[]>`select count(*)::int as n from platform.journal where org_id = ${o.org.id}`)[0].n
+    const lines = await journal()
+
+    // Au plafond de l'hôte, rien à retirer ; au plafond projeté de 1, Claire et Paul, désignés après Léa, et leurs deux
+    // comptes actifs.
+    expect(await previewHostSeats(o.org.id, CONNECTOR)).toEqual({ max: 3, removedDesignations: 0, disabledAccounts: 0 })
+    const preview = await previewHostSeats(o.org.id, CONNECTOR, 1)
+    expect(preview).toEqual({ max: 1, removedDesignations: 2, disabledAccounts: 2 })
+    expect(await previewHostSeats(o.org.id, CONNECTOR, 0)).toEqual({ max: 0, removedDesignations: 3, disabledAccounts: 3 })
+
+    // Rien n'est écrit : désignations, comptes, file des identifiants, journal.
+    expect(await seatsOf()).toEqual(before.seats)
+    expect(await linkedIn(o.org.id)).toEqual(before.accounts)
+    expect(await queued()).toEqual([])
+    expect(await trimLines()).toEqual([])
+    expect(await journal()).toBe(lines)
+
+    // La mise au plafond au même plafond retire ce que l'aperçu annonçait.
+    limit({ host_seats_max: { [CONNECTOR]: 1 } })
+    const synced = await syncHostSeats(o.org.id, CONNECTOR)
+    expect(synced.removed).toHaveLength(preview.removedDesignations)
+    const disabled = (await linkedIn(o.org.id)).filter((row) => row.status_reason === "seat_removed")
+    expect(disabled).toHaveLength(preview.disabledAccounts)
+  })
+
+  it("should refuse a preview as syncHostSeats refuses a trim, and take a projected ceiling without the host's source", async () => {
+    const person = await newcomer()
+    limit({ host_seats_max: { [CONNECTOR]: 5 } })
+    await assign(person)
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {})
+
+    // Plafond absent : une source qui répond sans `host_seats_max` pour ce connecteur, ou aucune source.
+    registerOrgLimits({ read: ({ id }) => (id === o.org.id ? {} : null) })
+    expect(await refusal(previewHostSeats(o.org.id, CONNECTOR))).toMatchObject({ code: "internal" })
+    expect(errors.mock.calls.flat().join(" ")).toContain(`previewHostSeats: the host's limits for ${o.org.slug} have no host_seats_max for ${CONNECTOR}`)
+    registerOrgLimits(null)
+    expect(await refusal(previewHostSeats(o.org.id, CONNECTOR))).toMatchObject({ code: "internal" })
+    expect(errors.mock.calls.flat().join(" ")).toContain("previewHostSeats: no source of the host's limits registered")
+    // Le plafond projeté se passe de la source.
+    expect(await previewHostSeats(o.org.id, CONNECTOR, 0)).toEqual({ max: 0, removedDesignations: 1, disabledAccounts: 0 })
+
+    expect(await refusal(previewHostSeats(o.org.id, KEYED, 1))).toMatchObject({ code: "invalid_arguments" })
+    expect(await refusal(previewHostSeats(o.org.id, CONNECTOR, -1))).toMatchObject({ code: "invalid_arguments" })
+    expect(await refusal(previewHostSeats(o.org.id, CONNECTOR, 1.5))).toMatchObject({ code: "invalid_arguments" })
+    expect(await refusal(previewHostSeats("00000000-0000-4000-8000-000000000000", CONNECTOR, 1))).toMatchObject({ code: "not_found" })
+
+    // La fonction, refusée à toute session qui porte une personne, celle du serveur comprise.
+    const codeOf = (run: Promise<unknown>) => run.then(() => null, (error: { code?: string }) => error.code)
+    const { db } = ada()
+    expect(await codeOf(db.tx((sql) => sql`select * from platform.preview_host_seats(${o.org.id}, ${CONNECTOR}, 0)`))).toBe("42501")
+    expect(await codeOf(db.tx((sql) => sql`select * from platform.preview_host_seats(${o.org.id}, ${CONNECTOR}, 0)`, "server"))).toBe("42501")
+    expect(await seatsOf()).toEqual([person.id])
+  })
+
   it("should trim every designation when the ceiling is an explicit 0", async () => {
     const { lea, claire } = o.people
     limit({ host_seats_max: { [CONNECTOR]: 2 } })
@@ -642,34 +720,61 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     await assignAt(lea, "2026-12-01T09:00:00Z")
     await link(o.org.id, lea, `s-${hex(4)}`)
     await assignAt(claire, "2026-12-02T09:00:00Z")
-    // Un connecteur payé par la clé de l'hôte que l'organisation n'a pas adopté n'est pas actif : pas de bloc des sièges.
-    expect(await orgConnectorSeats(ada().db, ada().identity)).toEqual([])
+    // Un connecteur payé par la clé de l'hôte que l'organisation n'a pas adopté n'est pas actif : pas de bloc des sièges
+    // pour le membre ; ses désignations restent à l'administrateur, pour les retirer (`inactive connector` ci-dessous).
+    expect(await orgConnectorSeats(as(lea).db, as(lea).identity)).toEqual([])
     await fx.admin`insert into platform.connector_activations (org_id, connector, state, activated_by) values (${o.org.id}, ${CONNECTOR}, 'active', ${o.people.ada.id})`
     try {
       // Le plafond baissé sans mise au plafond : Claire, la plus récente, passe au-delà.
       limit({ host_seats_max: { [CONNECTOR]: 1 } })
       const forAdmin = await orgConnectorSeats(ada().db, ada().identity)
-      expect(forAdmin).toEqual([{ connector: CONNECTOR, held: false, seats: await listConnectorSeats(ada().db, ada().identity, { connector: CONNECTOR }) }])
+      expect(forAdmin).toEqual([{ connector: CONNECTOR, active: true, held: false, seats: await listConnectorSeats(ada().db, ada().identity, { connector: CONNECTOR }) }])
       expect(forAdmin[0].seats).toMatchObject({ max: 1, used: 2, linked: 1, seats: [{ user: { id: lea.id }, linked: true }, { user: { id: claire.id }, linked: false }] })
       // Léa tient un siège valide ; Claire, désignée au-delà du plafond, n'en tient pas ; Paul n'est pas désigné. Le
       // membre ne reçoit pas le plafond.
-      expect(await orgConnectorSeats(as(lea).db, as(lea).identity)).toEqual([{ connector: CONNECTOR, held: true, seats: null }])
-      expect(await orgConnectorSeats(as(claire).db, as(claire).identity)).toEqual([{ connector: CONNECTOR, held: false, seats: null }])
-      expect(await orgConnectorSeats(as(paul).db, as(paul).identity)).toEqual([{ connector: CONNECTOR, held: false, seats: null }])
+      expect(await orgConnectorSeats(as(lea).db, as(lea).identity)).toEqual([{ connector: CONNECTOR, active: true, held: true, seats: null }])
+      expect(await orgConnectorSeats(as(claire).db, as(claire).identity)).toEqual([{ connector: CONNECTOR, active: true, held: false, seats: null }])
+      expect(await orgConnectorSeats(as(paul).db, as(paul).identity)).toEqual([{ connector: CONNECTOR, active: true, held: false, seats: null }])
 
       // Un plafond à 0 : l'administrateur garde la liste pour retirer, le membre n'a rien à lire.
       limit({ host_seats_max: { [CONNECTOR]: 0 } })
-      expect(await orgConnectorSeats(ada().db, ada().identity)).toMatchObject([{ connector: CONNECTOR, held: false, seats: { max: 0, used: 2 } }])
+      expect(await orgConnectorSeats(ada().db, ada().identity)).toMatchObject([{ connector: CONNECTOR, active: true, held: false, seats: { max: 0, used: 2 } }])
       expect(await orgConnectorSeats(as(lea).db, as(lea).identity)).toEqual([])
 
       // Une source qui ne rend pas le plafond de ce connecteur : l'administrateur garde la liste à `max: null`, le membre
       // n'a rien à lire ; une ligne au journal du serveur par lecture.
       const errors = vi.spyOn(console, "error").mockImplementation(() => undefined)
       limit({ teams_max: 1_000 })
-      expect(await orgConnectorSeats(ada().db, ada().identity)).toMatchObject([{ connector: CONNECTOR, held: false, seats: { max: null, used: 2, linked: 1 } }])
+      expect(await orgConnectorSeats(ada().db, ada().identity)).toMatchObject([{ connector: CONNECTOR, active: true, held: false, seats: { max: null, used: 2, linked: 1 } }])
       expect(await orgConnectorSeats(as(lea).db, as(lea).identity)).toEqual([])
       const lines = errors.mock.calls.flat().filter((line) => String(line).includes(`orgConnectorSeats: the host's limits for ${o.org.slug} have no host_seats_max for ${CONNECTOR}`))
       expect(lines).toHaveLength(2)
+    } finally {
+      await fx.admin`delete from platform.connector_activations where org_id = ${o.org.id} and connector = ${CONNECTOR}`
+    }
+  })
+
+  it("should read for the Connectors screen an inactive connector to an administrator while it keeps designations, and never to a member", async () => {
+    const { lea, claire } = o.people
+    limit({ host_seats_max: { [CONNECTOR]: 2 } })
+    // Désactivé, ou jamais adopté, sans désignation : écarté, pour tous.
+    await fx.admin`insert into platform.connector_activations (org_id, connector, state, activated_by) values (${o.org.id}, ${CONNECTOR}, 'inactive', ${o.people.ada.id})`
+    try {
+      expect(await orgConnectorSeats(ada().db, ada().identity)).toEqual([])
+
+      // Une désignation restée : retenu pour l'administrateur, avec la liste pour la retirer ; un siège qui ne branche
+      // rien, `held` faux ; le membre, même désigné, ne lit rien.
+      await assignAt(lea, "2026-12-01T09:00:00Z")
+      await link(o.org.id, lea, `i-${hex(4)}`)
+      const forAdmin = await orgConnectorSeats(ada().db, ada().identity)
+      expect(forAdmin).toEqual([{ connector: CONNECTOR, active: false, held: false, seats: await listConnectorSeats(ada().db, ada().identity, { connector: CONNECTOR }) }])
+      expect(forAdmin[0].seats).toMatchObject({ max: 2, used: 1, linked: 1, seats: [{ user: { id: lea.id }, linked: true }] })
+      expect(await orgConnectorSeats(as(lea).db, as(lea).identity)).toEqual([])
+      expect(await orgConnectorSeats(as(claire).db, as(claire).identity)).toEqual([])
+
+      // La dernière désignation retirée : écarté de nouveau.
+      await removeConnectorSeat(ada().db, ada().identity, { connector: CONNECTOR, userId: lea.id })
+      expect(await orgConnectorSeats(ada().db, ada().identity)).toEqual([])
     } finally {
       await fx.admin`delete from platform.connector_activations where org_id = ${o.org.id} and connector = ${CONNECTOR}`
     }

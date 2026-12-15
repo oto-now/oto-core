@@ -1466,6 +1466,7 @@ describe("EcranConnecteurs, the seats of a service paid by the application", () 
   const SIEGES: NonNullable<DonneesDesConnecteurs["sieges"]> = [
     {
       connector: "messagerie",
+      active: true,
       held: false,
       seats: { max: 2, used: 3, linked: 1, seats: [siege(LEA, "Léa Bernard", "01", true), siege(PAUL, "Paul Durand", "02", false), siege(NADIA, "Nadia Finet", "03", false)] },
     },
@@ -1536,7 +1537,7 @@ describe("EcranConnecteurs, the seats of a service paid by the application", () 
 
   it("should tell a member only whether they hold a seat of each service, with no list and no gesture", () => {
     const AUTRE: OrgConnector = { ...HEBERGE, connector: "agenda", label: "Agenda Pro" }
-    rendre({ connectors: [MAIL, CRM, HEBERGE, AUTRE], sieges: [{ connector: "messagerie", held: true, seats: null }, { connector: "agenda", held: false, seats: null }] })
+    rendre({ connectors: [MAIL, CRM, HEBERGE, AUTRE], sieges: [{ connector: "messagerie", active: true, held: true, seats: null }, { connector: "agenda", active: true, held: false, seats: null }] })
     const vos = within(screen.getByRole("region", { name: "Vos sièges" }))
     expect(vos.getByText("Un siège Messagerie Pro vous est attribué.")).toBeInTheDocument()
     expect(vos.getByText("Agenda Pro : aucun siège ne vous est attribué. Demandez-en un à un administrateur.")).toBeInTheDocument()
@@ -1575,6 +1576,25 @@ describe("EcranConnecteurs, the seats of a service paid by the application", () 
     expect(sieges.getByText(/L'offre n'ouvre aucun siège : ne peut pas se connecter/)).toBeInTheDocument()
     expect(sieges.queryByRole("combobox")).toBeNull()
     expect(sieges.getByRole("button", { name: "Retirer le siège de Paul Durand" })).toBeInTheDocument()
+  })
+
+  it("should keep only the list and the removal of a connector no longer active, and hide it once no one is designated", async () => {
+    fetchMock.mockResolvedValue(reponse(200, { data: { removal: { userId: PAUL, releasedLinkedIds: [] } } }))
+    const inactif = [{ ...SIEGES[0], active: false }]
+    rendre({ ...ADMINISTRE, connectors: [MAIL, CRM, HEBERGE], sieges: inactif })
+    const sieges = ilot()
+    expect(sieges.getByText("3 sièges attribués sur 2 · 1 compte connecté")).toBeInTheDocument()
+    expect(sieges.getByRole("status")).toHaveTextContent("Messagerie Pro n'est plus actif dans l'organisation : vous pouvez consulter et retirer les sièges, pas en attribuer.")
+    expect(sieges.queryByRole("combobox")).toBeNull()
+    expect(sieges.queryByText("Tous les sièges sont attribués : retirez-en un pour en attribuer un autre.")).toBeNull()
+    expect(within(sieges.getByRole("list", { name: "Les sièges Messagerie Pro" })).getAllByRole("listitem")).toHaveLength(3)
+    fireEvent.click(sieges.getByRole("button", { name: "Retirer le siège de Paul Durand" }))
+    fireEvent.click(ilot().getByRole("button", { name: "Retirer le siège" }))
+    await waitFor(() => expect(rafraichir).toHaveBeenCalled())
+    expect(envois()).toEqual([{ url: `/api/platform/admin/connector-seats/messagerie/${PAUL}`, methode: "DELETE", corps: undefined }])
+    cleanup()
+    rendre({ ...ADMINISTRE, connectors: [MAIL, CRM, HEBERGE], sieges: [{ ...inactif[0], seats: { max: 2, used: 0, linked: 0, seats: [] } }] })
+    expect(screen.queryByRole("region", { name: /^Sièges/ })).toBeNull()
   })
 
   it("should say a designation beyond a ceiling of one seat in the singular", () => {
