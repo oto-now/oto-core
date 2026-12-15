@@ -1,0 +1,2 @@
+### Hosts
+- Server: a refused token exchange for a host's API (RFC 8693, `host-api/exchange.ts`) cites the issuer's error code only when it is one of RFC 6749 § 5.2 (`invalid_request`, `invalid_client`, `invalid_grant`, `unauthorized_client`, `unsupported_grant_type`, `invalid_scope`), in the refusal and in the log, as the refusals of a connector's token endpoint already do; any other code (`invalid_target` included) reads `other error`. A host's tests on that message follow. Nothing to do otherwise.
