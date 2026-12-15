@@ -272,9 +272,10 @@ export async function requireUnderAccountsPerOwner(sql: Tx, scope: LimitScope, a
 /**
  * La place d'une personne sur un connecteur à sièges (`host_seats_max`), dans la transaction qui la désigne, sous le
  * verrou des limites : `held` si elle y est déjà désignée (rien n'est compté), `free` s'il reste une place. Au plafond,
- * comme `requireUnderLimit` ; l'équipe plateforme passe. `max` est lu chez l'hôte hors de la transaction, comme toute
- * capacité : un plafond baissé pendant ce temps laisse passer une désignation de trop, la plus récente, que le prochain
- * `syncHostSeats` retire.
+ * `forbidden` (`reason: "limit"`, `limit`, `max`), pour tous : un siège est un coût de l'hôte, comme
+ * `account_owner_kinds`, et l'équipe plateforme ne le passe pas. `max` est lu chez l'hôte hors de la transaction, comme
+ * toute capacité : un plafond baissé pendant ce temps laisse passer une désignation de trop, la plus récente, que le
+ * prochain `syncHostSeats` retire.
  */
 export async function requireHostSeat(sql: Tx, scope: LimitScope, seat: { connector: string; userId: string; max: number }): Promise<"held" | "free"> {
   const { connector, userId, max } = seat
@@ -285,8 +286,7 @@ export async function requireHostSeat(sql: Tx, scope: LimitScope, seat: { connec
   if (held) return "held"
   if (used < max) return "free"
   const text = `${scope.identity.org.name} is limited to ${max} ${connector} ${max === 1 ? "seat" : "seats"}.`
-  await atLimit(sql, scope, { name: "host_seats_max", max, used, text })
-  return "free"
+  throw new PlatformError("forbidden", text, { reason: "limit", limit: "host_seats_max", max })
 }
 
 /**
