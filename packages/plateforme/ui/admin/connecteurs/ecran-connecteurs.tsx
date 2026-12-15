@@ -3,18 +3,19 @@
 // (les siens, ceux de ses équipes, de l'organisation, ceux qu'un autre partage avec elle), avec son accès, son état en
 // un mot et le geste qui le répare ; des filtres et une recherche tenus par l'adresse ; le détail d'un connecteur dans
 // un tiroir, ouvert par l'adresse (`detail-du-connecteur.tsx`) ; « Ajouter un connecteur » (`ajout-d-un-connecteur.tsx`) ;
-// l'issue du retour d'un consentement. Sans connecteur, un état vide qui apprend à s'en servir : trois étapes, un mur de
-// logos, le même pour un administrateur. La gouvernance d'un administrateur est un geste sur l'outil, là où il apparaît :
-// bloquer ou débloquer un outil pour toute l'organisation, dans le catalogue de l'ajout et dans le détail. Server
-// Component : il calcule les lignes (`lignes-des-connecteurs.ts`) et le catalogue de l'ajout
-// (`catalogue-des-connecteurs.ts`), et ne passe à ses îlots clients que des données.
+// l'issue du retour d'un consentement ; les sièges des services payés par l'application (`sieges-du-connecteur.tsx`).
+// Sans connecteur, un état vide qui apprend à s'en servir : trois étapes, un mur de logos, le même pour un
+// administrateur. La gouvernance d'un administrateur est un geste sur l'outil, là où il apparaît : bloquer ou débloquer
+// un outil pour toute l'organisation, dans le catalogue de l'ajout et dans le détail. Server Component : il calcule les
+// lignes (`lignes-des-connecteurs.ts`) et le catalogue de l'ajout (`catalogue-des-connecteurs.ts`), et ne passe à ses
+// îlots clients que des données.
 //
 // Les mots « activation », « compte » et « secret » ne s'écrivent pas pour un membre (`connecteurs-et-comptes.md`
 // § Écran Connecteurs). L'écran masque un geste, le service le décide.
 import type { ReactNode } from "react"
 import { Info } from "@phosphor-icons/react/dist/ssr/Info"
 import { Plug } from "@phosphor-icons/react/dist/ssr/Plug"
-import type { AccountOwnerChoices, AccountView, ConnectorAccountForm, DeactivationImpact, OrgConnector, OrgLimitsView } from "../../../schemas"
+import type { AccountOwnerChoices, AccountView, ConnectorAccountForm, DeactivationImpact, OrgConnector, OrgConnectorSeats, OrgLimitsView } from "../../../schemas"
 import type { Resultat } from "../../api/resultat"
 import { ErreurDeLecture } from "../../components/erreur-de-lecture"
 import { Icon } from "../../ds/react/icon"
@@ -31,7 +32,8 @@ import { estAMoi, etatDuCompte, fonctionne, formulaireDuCompte, sansAcces } from
 import { adresseDeLaVue, bloquePar, fonctionsDe, libelleDuConnecteur, lignesDesConnecteurs, logoDe, type PartagesDuCompte, type VueDesConnecteurs } from "./lignes-des-connecteurs"
 import { ListeDesConnecteurs } from "./liste-des-connecteurs"
 import { PartageAuRetour } from "./partage-au-retour"
-import { CONNEXION_NON_CONFIGUREE, ECHEC_DU_TIERS } from "./refus-des-connecteurs"
+import { CONNEXION_NON_CONFIGUREE, ECHEC_DU_TIERS, SANS_SIEGE } from "./refus-des-connecteurs"
+import { MesSieges, SiegesDuConnecteur } from "./sieges-du-connecteur"
 
 /** Ce que la page lit pour l'écran : les comptes que la personne voit, le catalogue, leurs partages, et à qui partager. */
 export type DonneesDesConnecteurs = {
@@ -55,6 +57,11 @@ export type DonneesDesConnecteurs = {
   administration?: { impacts: Partial<Record<string, DeactivationImpact>>; limites?: OrgLimitsView }
   /** Le nom de l'organisation : le nom proposé d'un connecteur d'organisation (« Pennylane · Mortier & Co ») ; absent, « de l'organisation ». */
   organisation?: string
+  /**
+   * Les connecteurs à sièges dont l'hôte rend un plafond (`orgConnectorSeats`) : leurs sièges pour qui administre, et pour
+   * un membre seulement s'il en a un. Absents, ou vides : pas de bloc des sièges.
+   */
+  sieges?: OrgConnectorSeats[]
 }
 
 /**
@@ -104,12 +111,15 @@ const ECHECS_DU_CONSENTEMENT: Readonly<Record<string, string>> = {
   upstream_error: ECHEC_DU_TIERS,
   not_enabled: CONNEXION_NON_CONFIGUREE,
   conflict: "Un autre connecteur de l'organisation porte déjà ce nom.",
+  // Un interblocage (`reason=deadlock`), jamais un nom pris : la connexion se rejoue.
+  deadlock: "Une autre modification a eu lieu au même moment ; rien n'a été rangé. Recommencez.",
   not_found: "Cette demande de connexion est inconnue ou déjà servie. Recommencez.",
   expired: "Cette demande de connexion a expiré. Recommencez.",
   no_candidate: "Aucun compte connecté pendant cette demande n'a été trouvé. Recommencez.",
   candidates_dead: "La session de ce compte chez le service tiers est déconnectée. Recommencez.",
   ambiguous_candidates: "Plusieurs comptes pourraient correspondre à cette demande ; rien n'a été rangé. Recommencez dans quelques minutes.",
   forbidden: "Ce connecteur ne peut pas être connecté par vous.",
+  seat_required: SANS_SIEGE,
 }
 
 /**
@@ -272,6 +282,29 @@ function Detail({ donnees, moi, vue, ici }: VueProps) {
   )
 }
 
+/**
+ * Les sièges des services payés par l'application : un îlot par connecteur pour qui administre (les sièges lus, `seats`),
+ * sauf un plafond à 0 sans désignation, où il n'y a rien à attribuer ni à retirer ; sinon un seul, qui dit au membre s'il
+ * a un siège de chacun. Le service a décidé qui lit quoi.
+ */
+function Sieges({ donnees }: { donnees: DonneesDesConnecteurs }) {
+  const lus = (donnees.sieges ?? []).map((connecteur) => ({
+    ...connecteur,
+    outil: donnees.connectors.find((candidat) => candidat.connector === connecteur.connector)?.label ?? connecteur.connector,
+  }))
+  if (lus.length === 0) return null
+  const personnes = donnees.sujets.personnes
+  if (lus.every((lu) => lu.seats === null)) return <MesSieges sieges={lus} />
+  const administres = lus.flatMap((lu) => (lu.seats && !(lu.seats.max === 0 && lu.seats.used === 0) ? [{ ...lu, seats: lu.seats }] : []))
+  return (
+    <>
+      {administres.map(({ connector, outil, seats }) => (
+        <SiegesDuConnecteur key={connector} connecteur={connector} outil={outil} sieges={seats} personnes={personnes} />
+      ))}
+    </>
+  )
+}
+
 // `data-entete-empile`, posé sur la phrase : elle passe sous le titre, et sous 640 px le titre, la phrase et le bouton
 // s'empilent (variante opt-in de `product.css`, sans effet avec un fil d'Ariane).
 /**
@@ -298,6 +331,7 @@ export function EcranConnecteurs({ resultat, moi, vue, Lien, ici, consentement }
       {lu ? (
         <div className="flex flex-col gap-6">
           <Liste donnees={lu} moi={moi} vue={vue} ici={ici} />
+          <Sieges donnees={lu} />
           <Detail donnees={lu} moi={moi} vue={vue} ici={ici} />
         </div>
       ) : (

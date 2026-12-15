@@ -4,7 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { MemberView, NodeRulesView, TeamView } from "@otomata_tech/oto_platform/schemas"
 import { AccesPlateforme, ContexteDeLHote, ContexteDeRafraichissement, CoquilleOto, EcranEquipes, type EcranEquipesProps } from "@otomata_tech/oto_platform/ui"
 import { coucheDuDessus, simulerLesDialogues } from "../../helpers/dialogue"
-import { choisirDansLaListe } from "../../helpers/liste-de-choix"
+import { choisirDansLaListe, libellesDesChoix } from "../../helpers/liste-de-choix"
 
 // Les gestes de l'écran « Équipes et droits », portés sur les menus et les dialogues d'oto-frontend
 // (E05-S09 partie d1, AC-x2 ; E05-S03 : AC6 à AC9, AC11 à AC14, AC18 ; le focus rendu quand un geste emporte
@@ -16,6 +16,11 @@ const CLAIRE = "0b6f1f0e-1c1a-4a8e-9a51-0d7c1a2b3c02"
 const VENTES = "0e8e5a3c-7f10-4a5b-8d3b-2b1c4d5e6f70"
 const SUPPORT = "5b0d1c56-0f3a-4a57-9d8e-6f1f1b9e2c11"
 const INVITATION = "9d1c7e2a-3b4c-4d5e-8f6a-7b8c9d0e1f2a"
+const MARC = "0b6f1f0e-1c1a-4a8e-9a51-0d7c1a2b3c03"
+const ORG = "0b6f1f0e-1c1a-4a8e-9a51-0d7c1a2b3c09"
+const REGLE_DE_MARC = "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c01"
+const REGLE_DE_SUPPORT = "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c02"
+const REGLE_DE_L_ORGANISATION = "7a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c03"
 
 const MEMBRES: MemberView[] = [
   { userId: ADA, email: "ada@demo.test", name: "Ada Martin", role: "admin", teams: [], lastSignInAt: null, isSelf: true },
@@ -89,8 +94,21 @@ function rendre(props: Partial<EcranEquipesProps> = {}) {
   return render(ecran(props))
 }
 
-/** Les membres que sert la lecture du dossier de l'équipe (`GET rules?path=`), par cas ; aucun par défaut. */
-const dossier: { people: NonNullable<NodeRulesView["people"]> } = { people: [] }
+/**
+ * Ce que sert la lecture du dossier de l'équipe (`GET rules?path=`), par cas : ses membres, ses règles et ses invités
+ * (2026-12-15) ; aucun par défaut.
+ */
+const dossier: { people: NonNullable<NodeRulesView["people"]>; rules: NodeRulesView["rules"]; teamGuests: NodeRulesView["teamGuests"] } = { people: [], rules: [], teamGuests: null }
+
+/** Les invités de Ventes : Marc, l'équipe Support, toute l'organisation, chacun en lecture. */
+const INVITES_DE_VENTES: NonNullable<NodeRulesView["teamGuests"]> = {
+  team: { id: VENTES, slug: "ventes", name: "Ventes" },
+  guests: [
+    { kind: "person", id: MARC, name: "Marc Petit", level: "read", ruleId: REGLE_DE_MARC, here: "read" },
+    { kind: "team", id: SUPPORT, name: "Support", level: "read", ruleId: REGLE_DE_SUPPORT, here: "read" },
+    { kind: "organisation", id: ORG, name: "Démo", level: "read", ruleId: REGLE_DE_L_ORGANISATION, here: "read" },
+  ],
+}
 
 /** Le récapitulatif de la suppression d'une équipe (`GET teams/<slug>/deletion`, 1.4.13), servi à part des gestes comptés. */
 const RECAPITULATIF_VIDE = { team: { id: VENTES, slug: "ventes", name: "Ventes" }, blockedBy: null, members: [{ name: "Claire Morel", email: "claire@demo.test" }], rules: 2, trashed: 0 }
@@ -116,12 +134,14 @@ beforeEach(() => {
   rafraichir.mockReset()
   naviguer.mockReset()
   dossier.people = []
+  dossier.rules = []
+  dossier.teamGuests = null
   recapitulatif.vue = RECAPITULATIF_VIDE
   // La lecture des niveaux du dossier d'une équipe (1.4.12), à l'ouverture de « Les personnes de … », et celle du
   // récapitulatif d'une suppression (1.4.13) répondent à part : les gestes de ce fichier se comptent sur `fetchMock` seul.
   vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
     String(url).startsWith("/api/platform/rules?")
-      ? Promise.resolve(reponse(200, { data: { path: "ventes", title: "Ventes", owner: { kind: "team" }, viewerLevel: 3, rules: [], people: dossier.people } }))
+      ? Promise.resolve(reponse(200, { data: { path: "ventes", title: "Ventes", owner: { kind: "team" }, viewerLevel: 3, rules: dossier.rules, people: dossier.people, teamGuests: dossier.teamGuests } }))
       : String(url).endsWith("/deletion")
         ? Promise.resolve(reponse(200, { data: recapitulatif.vue }))
         : fetchMock(url, init),
@@ -391,6 +411,138 @@ describe("team gestures (AC11 to AC14)", () => {
     choisirDansLaListe(niveau, "Peut lire")
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
     expect(envoi()).toEqual({ url: "/api/platform/rules", methode: "POST", corps: { path: "ventes", subject: { kind: "user", id: CLAIRE }, level: "read" } })
+  })
+
+  // 2026-12-15 (décidé par JB) : les invités de l'équipe, qui lisent toutes ses pages par un partage sur son dossier.
+  describe("guests of a team", () => {
+    const ouvrir = async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Voir les personnes de Ventes" }))
+      const personnes = dialogue("Les personnes de Ventes")
+      await personnes.findByRole("heading", { name: "Invités · 3" })
+      return personnes
+    }
+
+    it("should list the guests under « Invités · n », say what they miss, and show no section without guest", async () => {
+      rendre({ onglet: "teams" })
+      fireEvent.click(screen.getByRole("button", { name: "Voir les personnes de Ventes" }))
+      await waitFor(() => expect(dialogue("Les personnes de Ventes").queryByText(/Le niveau d'un membre/)).toBeInTheDocument())
+      expect(dialogue("Les personnes de Ventes").queryByRole("heading", { name: /Invités/ })).toBeNull()
+      cleanup()
+
+      dossier.teamGuests = INVITES_DE_VENTES
+      rendre({ onglet: "teams" })
+      const personnes = await ouvrir()
+      expect(
+        personnes.getByText(
+          "Ils lisent ou modifient toutes les pages de Ventes par un partage, sans être membres : leur Claude ne reçoit pas le Contexte de l'équipe et n'utilise pas ses connecteurs.",
+        ),
+      ).toBeInTheDocument()
+      const lignes = within(personnes.getByRole("list", { name: "Les invités de Ventes" })).getAllByRole("listitem")
+      // L'avatar d'une personne porte ses initiales et son nom, masqués aux lecteurs d'écran.
+      expect(lignes.map((ligne) => ligne.textContent)).toEqual(["MPMarc PetitMarc PetitPeut lire", "Support· équipePeut lire", "Toute l'organisationPeut lire"])
+      expect(libellesDesChoix(personnes.getByRole("combobox", { name: "Accès de Marc Petit à toute l'équipe" }))).toEqual([
+        "Peut lire",
+        "Peut modifier",
+        "Accès complet - Responsable",
+        "Rendre membre…",
+        "Retirer l'accès",
+      ])
+      // « Rendre membre… » pour une personne seulement.
+      expect(libellesDesChoix(personnes.getByRole("combobox", { name: "Accès de Support à toute l'équipe" }))).not.toContain("Rendre membre…")
+    })
+
+    it("should only show the level of each guest to a member who does not compose the team, and no access at all beyond « Peut modifier » to a lead", async () => {
+      dossier.teamGuests = INVITES_DE_VENTES
+      const lea = { userId: MARC, name: "Léa Roux", email: "lea@demo.test", role: "member" as const }
+      rendre({ onglet: "teams", moi: { userId: MARC, estAdmin: false, equipesDirigees: [] }, equipes: { data: [EQUIPES[0], { ...EQUIPES[1], members: [...EQUIPES[1].members, lea] }] } })
+      const personnes = await ouvrir()
+      expect(within(personnes.getByRole("list", { name: "Les invités de Ventes" })).queryAllByRole("combobox")).toEqual([])
+      cleanup()
+
+      rendre({ onglet: "teams", moi: { userId: CLAIRE, estAdmin: false, equipesDirigees: [VENTES] } })
+      const parLaResponsable = await ouvrir()
+      expect(libellesDesChoix(parLaResponsable.getByRole("combobox", { name: "Accès de Marc Petit à toute l'équipe" }))).toEqual(["Peut lire", "Peut modifier", "Rendre membre…", "Retirer l'accès"])
+    })
+
+    it("should set the level of a guest on the folder, by its rule or by the access of the whole organisation", async () => {
+      dossier.teamGuests = INVITES_DE_VENTES
+      fetchMock.mockResolvedValueOnce(reponse(201, { data: { rule: {} } })).mockResolvedValueOnce(reponse(200, { data: {} }))
+      rendre({ onglet: "teams" })
+      const personnes = await ouvrir()
+
+      choisirDansLaListe(personnes.getByRole("combobox", { name: "Accès de Marc Petit à toute l'équipe" }), "Peut modifier")
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+      expect(envoi()).toEqual({ url: "/api/platform/rules", methode: "POST", corps: { path: "ventes", subject: { kind: "user", id: MARC }, level: "write" } })
+      await waitFor(() => expect(personnes.getByRole("combobox", { name: "Accès de Toute l'organisation à toute l'équipe" })).toBeEnabled())
+      choisirDansLaListe(personnes.getByRole("combobox", { name: "Accès de Toute l'organisation à toute l'équipe" }), "Peut modifier")
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+      expect(envoi(1)).toEqual({ url: "/api/platform/nodes/access", methode: "POST", corps: { path: "ventes", access: "organisation", level: "write" } })
+    })
+
+    it("should make a person guest a member after a question that says what she keeps and gains, and send nothing when cancelled", async () => {
+      dossier.teamGuests = INVITES_DE_VENTES
+      fetchMock.mockResolvedValueOnce(reponse(200, { data: { membership: {} } }))
+      rendre({ onglet: "teams" })
+      const personnes = await ouvrir()
+      const menu = personnes.getByRole("combobox", { name: "Accès de Marc Petit à toute l'équipe" })
+
+      choisirDansLaListe(menu, "Rendre membre…")
+      const question = dialogue("Rendre Marc Petit membre de Ventes ?")
+      expect(
+        question.getByText(
+          "Il garde « Peut lire » sur toutes les pages. En plus, son Claude recevra le Contexte de l'équipe à chaque conversation et pourra utiliser les connecteurs de l'équipe.",
+        ),
+      ).toBeInTheDocument()
+      // Le menu garde le niveau servi : la question n'est pas un niveau.
+      expect(menu).toHaveValue("read")
+      fireEvent.click(question.getByRole("button", { name: "Annuler" }))
+      expect(screen.queryByRole("dialog", { name: "Rendre Marc Petit membre de Ventes ?" })).toBeNull()
+      expect(fetchMock).not.toHaveBeenCalled()
+
+      choisirDansLaListe(menu, "Rendre membre…")
+      fireEvent.click(dialogue("Rendre Marc Petit membre de Ventes ?").getByRole("button", { name: "Rendre membre" }))
+      await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(1))
+      expect(envoi()).toEqual({ url: `/api/platform/teams/${VENTES}/guests/${MARC}`, methode: "POST", corps: {} })
+      expect(screen.queryByRole("dialog", { name: "Rendre Marc Petit membre de Ventes ?" })).toBeNull()
+    })
+
+    it("should remove the access of a guest to the whole team after a question, « Garder » first, by its rule or by closing the access of the organisation", async () => {
+      dossier.teamGuests = INVITES_DE_VENTES
+      fetchMock.mockResolvedValueOnce(reponse(200, { data: {} })).mockResolvedValueOnce(reponse(200, { data: {} }))
+      rendre({ onglet: "teams" })
+      const personnes = await ouvrir()
+
+      choisirDansLaListe(personnes.getByRole("combobox", { name: "Accès de Support à toute l'équipe" }), "Retirer l'accès")
+      const question = dialogue("Retirer l'accès de l'équipe Support à toute l'équipe Ventes ?")
+      expect(question.getByText("Il garde les pages qu'on lui a partagées une à une.")).toBeInTheDocument()
+      const boutons = question.getAllByRole("button").map((bouton) => bouton.textContent)
+      expect(boutons.indexOf("Garder")).toBeLessThan(boutons.indexOf("Retirer l'accès"))
+      expect(fetchMock).not.toHaveBeenCalled()
+      fireEvent.click(question.getByRole("button", { name: "Retirer l'accès" }))
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+      expect(envoi()).toMatchObject({ url: `/api/platform/rules/${REGLE_DE_SUPPORT}`, methode: "DELETE" })
+
+      await waitFor(() => expect(personnes.getByRole("combobox", { name: "Accès de Toute l'organisation à toute l'équipe" })).toBeEnabled())
+      choisirDansLaListe(personnes.getByRole("combobox", { name: "Accès de Toute l'organisation à toute l'équipe" }), "Retirer l'accès")
+      fireEvent.click(dialogue("Retirer l'accès de toute l'organisation à toute l'équipe Ventes ?").getByRole("button", { name: "Retirer l'accès" }))
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2))
+      expect(envoi(1)).toEqual({ url: "/api/platform/nodes/access", methode: "POST", corps: { path: "ventes", access: "restricted" } })
+    })
+
+    it("should say, when removing a member who has her own level on the folder, that it goes with her and that the pages shared one by one stay", async () => {
+      dossier.rules = [{ id: REGLE_DE_MARC, subject: { kind: "user", id: CLAIRE, name: "Claire Morel" }, level: "read" }]
+      rendre({ onglet: "teams" })
+      fireEvent.click(screen.getByRole("button", { name: "Voir les personnes de Ventes" }))
+      const personnes = dialogue("Les personnes de Ventes")
+      await waitFor(() => expect(personnes.queryByText(/Le niveau d'un membre/)).toBeInTheDocument())
+      fireEvent.click(personnes.getByRole("button", { name: "Retirer Claire Morel de cette équipe" }))
+
+      expect(
+        dialogue("Retirer Claire Morel de l'équipe Ventes ?").getByText(
+          "Son niveau sur toutes les pages de l'équipe part avec elle ; les pages qu'on lui a partagées une à une restent.",
+        ),
+      ).toBeInTheDocument()
+    })
   })
 
   it("should add a person to the team and remove one, a lead included (AC13, AC-22)", async () => {

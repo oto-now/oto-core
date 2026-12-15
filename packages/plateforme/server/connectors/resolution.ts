@@ -48,7 +48,7 @@ export type ResolvedAccount = {
   ownerName?: string
   /**
    * Servi par la clé de l'hôte alors que le client avait son propre compte du connecteur, sous le niveau qu'exige la
-   * fonction (`bypassMarked`) : le grand livre le marque (`client_key_bypassed`).
+   * fonction ou en erreur (`bypassMarked`) : le grand livre le marque (`client_key_bypassed`).
    */
   clientKeyBypassed?: true
 }
@@ -235,17 +235,19 @@ function namedAccount(input: AccountChoiceInput, wanted: string, needed: Account
 
 /**
  * La clé du client contournée (oto-now/oto-core#353, décidé par JB le 15/12) : le compte résolu sort sur la clé de
- * l'hôte alors que le client avait son propre compte du connecteur, actif, à l'une des étapes de l'appel (le personnel
- * de l'appelant, celui de l'équipe porteuse, celui de l'organisation), et qu'aucun n'atteignait le niveau qu'exige la
- * fonction : le plus souvent la garde de dépense, la lecture seule sur le compte de l'organisation. L'appel reste servi
- * par l'hôte ; la marque le fait voir à part. Nommé, un compte de l'hôte n'est marqué que dans ce même cas (un compte du
- * client au niveau, écarté par la personne, n'est pas contourné) : l'exécutant des travaux, qui nomme le compte résolu
- * à la mise en file, garde ainsi la marque.
+ * l'hôte alors que le client avait son propre compte du connecteur, actif ou en erreur, à l'une des étapes de l'appel
+ * (le personnel de l'appelant, celui de l'équipe porteuse, celui de l'organisation), et qu'aucun compte actif du client
+ * n'atteignait le niveau qu'exige la fonction : le plus souvent la garde de dépense, la lecture seule sur le compte de
+ * l'organisation ; ou un compte du client en erreur (`status` `error` : son autorisation expirée ou retirée, à
+ * reconnecter), que la résolution ne prend jamais (décidé par JB le 15/12, même marque, sans raison à part). Un compte
+ * désactivé ne compte pas : il l'a été exprès. L'appel reste servi par l'hôte ; la marque le fait voir à part. Nommé, un
+ * compte de l'hôte n'est marqué que dans ce même cas (un compte actif du client au niveau, écarté par la personne, n'est
+ * pas contourné) : l'exécutant des travaux, qui nomme le compte résolu à la mise en file, garde ainsi la marque.
  */
 function bypassMarked(choice: AccountChoice, steps: readonly { accounts: readonly ConnectorAccount[] }[], hostKeyed: ReadonlySet<string>, needed: AccountLevel): AccountChoice {
   if (choice.kind !== "account" || !hostKeyed.has(choice.account.id)) return choice
-  const client = steps.flatMap(({ accounts }) => accounts).filter((account) => !hostKeyed.has(account.id) && account.status === "active")
-  if (client.length === 0 || client.some((account) => account.level >= needed)) return choice
+  const client = steps.flatMap(({ accounts }) => accounts).filter((account) => !hostKeyed.has(account.id) && (account.status === "active" || account.status === "error"))
+  if (client.length === 0 || client.some((account) => account.status === "active" && account.level >= needed)) return choice
   return { kind: "account", account: { ...choice.account, clientKeyBypassed: true } }
 }
 
@@ -259,7 +261,7 @@ function bypassMarked(choice: AccountChoice, steps: readonly { accounts: readonl
  * partie ne sert plus à personne d'autre. La clé du client passe avant celle de l'hôte : les trois étapes se jouent
  * d'abord sur les comptes du client, puis sur ceux que sert la clé de l'hôte (`hostKeyed`), pour qu'un appel ne soit
  * jamais payé par l'hôte quand le client a posé sa clé à un niveau qui sert l'appel ; le compte nommé reste prioritaire.
- * Servi par l'hôte quand le client avait un compte sous ce niveau, le compte résolu le dit (`bypassMarked`).
+ * Servi par l'hôte quand le client avait un compte sous ce niveau, ou en erreur, le compte résolu le dit (`bypassMarked`).
  */
 export function chooseAccount(input: AccountChoiceInput): AccountChoice {
   const needed = requiredAccountLevel(input.fn)

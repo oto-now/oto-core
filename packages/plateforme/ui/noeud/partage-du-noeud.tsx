@@ -21,6 +21,12 @@
 // #219, de haut en bas : « Accès par défaut » (toute l'organisation), un filet, « Partager avec » (le champ, l'équipe
 // propriétaire et ses membres repliés sous son nom, puis les ajoutés), un filet, « Publier sur le web ». Deux intertitres
 // petits et gris en casse de phrase (D4), les niveaux en petites pastilles de couleur (D7, `partage-visuel.tsx`).
+//
+// 2026-12-15 (décidé par JB) : sur une page d'équipe, les invités de l'équipe (`droits-d-acces.md` § Les invités d'une
+// équipe), une personne ou une autre équipe qui lit tout le dossier sans en être membre, ont leur ligne héritée, à la
+// suite des ajoutés : « Peut lire · invité de Ventes », lue seulement (le niveau se règle sur le dossier, ou par un accès
+// propre ajouté ici). Un invité qui a aussi un accès propre à la page garde sa ligne, qui dit « Lit aussi toute l'équipe
+// Ventes ». Toute l'organisation reste dans « Accès par défaut », qui montre déjà le niveau qu'elle hérite.
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { ACCESS_LEVEL_NAMES, setNodeRuleSchema, type AccessLevelName, type NodeRulesView } from "../../schemas"
 import { appelerPlateforme } from "../api/client"
@@ -48,6 +54,13 @@ const ANCRE = "partage-du-noeud"
 const RETIRER = "retirer"
 
 type Regle = NodeRulesView["rules"][number]
+
+type TeamGuests = NonNullable<NodeRulesView["teamGuests"]>
+type InviteLu = TeamGuests["guests"][number]
+
+/** La clé d'un sujet de règle, celle d'une ligne d'accès comme celle d'un invité (une personne est `user`). */
+const cleDuSujet = (kind: "user" | "team", id: string) => `${kind}:${id}`
+const cleDeLInvite = (invite: InviteLu) => cleDuSujet(invite.kind === "person" ? "user" : "team", invite.id)
 
 type Envoi = { methode: "POST" | "DELETE"; ressource: string; corps?: unknown }
 
@@ -100,7 +113,17 @@ function optionsDeNiveau(niveaux: readonly AccessLevelName[], courant: AccessLev
   return [...proposes.map(optionDuNiveau), { value: RETIRER, label: PARTAGE.retirer }]
 }
 
-type LigneProps = { chemin: string; regle: Regle; gere: boolean; niveaux: readonly AccessLevelName[]; moi: string | null; envoyer: Envoyer; enCours: boolean }
+type LigneProps = {
+  chemin: string
+  regle: Regle
+  gere: boolean
+  niveaux: readonly AccessLevelName[]
+  moi: string | null
+  envoyer: Envoyer
+  enCours: boolean
+  /** L'équipe dont ce sujet est invité, s'il l'est : sa ligne dit qu'il lit aussi toute l'équipe. */
+  inviteDe?: string
+}
 
 /** Le geste d'un choix du menu d'une ligne : retirer, ou poser le niveau choisi ; `null` pour une valeur inconnue. */
 function envoiDuChoix(chemin: string, regle: Regle, valeur: string): { envoi: Envoi; niveau: AccessLevelName | null } | null {
@@ -110,7 +133,7 @@ function envoiDuChoix(chemin: string, regle: Regle, valeur: string): { envoi: En
 }
 
 /** Une ligne : l'équipe ou la personne, puis son niveau, dans un menu pour qui gère, en texte sinon. */
-function LigneDAcces({ chemin, regle, gere, niveaux, moi, envoyer, enCours }: LigneProps) {
+function LigneDAcces({ chemin, regle, gere, niveaux, moi, envoyer, enCours, inviteDe }: LigneProps) {
   const { geste, apresUnSucces } = useRepliApresSucces<HTMLDivElement>()
   // Le choix se montre tout de suite ; la relecture ou un refus le ramènent au niveau servi.
   const [choisi, setChoisi] = useState<string>(regle.level)
@@ -142,6 +165,7 @@ function LigneDAcces({ chemin, regle, gere, niveaux, moi, envoyer, enCours }: Li
       <span className="oto-share-name">
         {nom}
         {vous && <EtiquetteDeLigne>{PARTAGE.vous}</EtiquetteDeLigne>}
+        {inviteDe && <span className="oto-caption">{PARTAGE.litAussi(inviteDe)}</span>}
       </span>
       {gere ? (
         <ChoixDuNiveau ref={geste} valeur={choisi} servi={regle.level} aria-label={PARTAGE.accesDe(nom)} options={optionsDeNiveau(niveaux, regle.level)} onChange={(evenement) => void changer(evenement.target.value)} disabled={enCours} />
@@ -152,17 +176,37 @@ function LigneDAcces({ chemin, regle, gere, niveaux, moi, envoyer, enCours }: Li
   )
 }
 
-type ListeProps = Omit<LigneProps, "regle"> & { regles: readonly Regle[]; equipe: ReactNode }
+/** Un invité de l'équipe propriétaire sans accès propre à la page : son niveau hérité du dossier, lu seulement. */
+function LigneDInvite({ invite, equipe }: { invite: InviteLu; equipe: string }) {
+  const nom = invite.kind === "team" ? PARTAGE.equipe(invite.name) : invite.name
+  return (
+    <li className="oto-pop-row">
+      {invite.kind === "team" ? <MarqueDuSujet portee="equipe" /> : <Avatar name={invite.name} size="md" aria-hidden="true" />}
+      <span className="oto-share-name">{nom}</span>
+      <span className="flex items-center gap-1">
+        <NiveauLu niveau={invite.here} />
+        <span className="oto-caption">· {PARTAGE.inviteDe(equipe)}</span>
+      </span>
+    </li>
+  )
+}
 
-/** « Partager avec » : l'équipe propriétaire en tête, puis les ajoutés ; rien quand ni l'une ni les autres n'existent. */
-function ListeDesAcces({ regles, equipe, ...ligne }: ListeProps) {
-  if (regles.length === 0 && !equipe) return null
+type ListeProps = Omit<LigneProps, "regle" | "inviteDe"> & { regles: readonly Regle[]; equipe: ReactNode; invites: TeamGuests | null; herites: readonly InviteLu[] }
+
+/** « Partager avec » : l'équipe propriétaire en tête, puis les ajoutés, puis les invités hérités ; rien quand il n'y a personne. */
+function ListeDesAcces({ regles, equipe, invites, herites, ...ligne }: ListeProps) {
+  if (regles.length === 0 && !equipe && herites.length === 0) return null
+  const invitesPropres = new Set(invites?.guests.filter((invite) => invite.kind !== "organisation").map(cleDeLInvite) ?? [])
   return (
     <ul aria-labelledby={ANCRE} className="oto-share-list">
       {equipe}
       {regles.map((regle) => (
-        <LigneDAcces key={regle.id} regle={regle} {...ligne} />
+        <LigneDAcces key={regle.id} regle={regle} {...ligne} inviteDe={invites && invitesPropres.has(cleDuSujet(regle.subject.kind, regle.subject.id)) ? invites.team.name : undefined} />
       ))}
+      {invites &&
+        herites.map((invite) => (
+          <LigneDInvite key={cleDeLInvite(invite)} invite={invite} equipe={invites.team.name} />
+        ))}
     </ul>
   )
 }
@@ -218,6 +262,11 @@ export function PartageDuNoeud({ noeud, sujets, gestionAccordable, moi, nomOrgan
   const ajoutes = noeud.rules.filter((regle) => !(regle.subject.kind === "team" && regle.subject.id === noeud.owner.teamId))
   // « Aucun accès » (1.4.12) : la personne ou l'équipe ne voit plus ce contenu ni ce qu'il range, à l'écran comme par le MCP ;
   // l'accès complet reste réservé à l'administrateur (N6).
+  // Les invités de l'équipe propriétaire, sur ses pages, pas sur son dossier (leurs règles y sont les ajoutés) ; toute
+  // l'organisation reste dans « Accès par défaut ». Hérités : ceux qui n'ont pas d'accès propre à la page et la lisent.
+  const invites = vue?.teamGuests && vue.teamGuests.team.slug !== noeud.path ? vue.teamGuests : null
+  const propres = new Set(noeud.rules.map((regle) => cleDuSujet(regle.subject.kind, regle.subject.id)))
+  const herites = (invites?.guests ?? []).filter((invite) => invite.kind !== "organisation" && invite.here !== "none" && !propres.has(cleDeLInvite(invite)))
   const niveaux = gestionAccordable ? ACCESS_LEVEL_NAMES : ACCESS_LEVEL_NAMES.filter((niveau) => niveau !== "manage")
 
   const envoyer: Envoyer = async ({ methode, ressource, corps }, succes, refus) => {
@@ -248,7 +297,7 @@ export function PartageDuNoeud({ noeud, sujets, gestionAccordable, moi, nomOrgan
     ) : null
   const web = gere && surLeWeb
   // Pour qui lit seulement, sans équipe ni ajouté (Privé, Tout le monde), « Partager avec » n'aurait que son intertitre.
-  const avec = gere || ligneDeLEquipe !== null || ajoutes.length > 0 || lusDesMembres.lecture.etat === "erreur"
+  const avec = gere || ligneDeLEquipe !== null || ajoutes.length > 0 || herites.length > 0 || lusDesMembres.lecture.etat === "erreur"
 
   return (
     <div className="oto-share-panel">
@@ -260,7 +309,7 @@ export function PartageDuNoeud({ noeud, sujets, gestionAccordable, moi, nomOrgan
           <hr className="oto-separator" data-orientation="horizontal" />
           <SectionDuPartage id={ANCRE} titre={PARTAGE.partagerAvec}>
             {gere && <AjoutDAcces chemin={noeud.path} candidats={candidatsDe(sujets, noeud.rules)} envoyer={envoyer} enCours={enCours} />}
-            <ListeDesAcces regles={ajoutes} equipe={ligneDeLEquipe} chemin={noeud.path} gere={gere} niveaux={niveaux} moi={moi} envoyer={envoyer} enCours={enCours} />
+            <ListeDesAcces regles={ajoutes} equipe={ligneDeLEquipe} invites={invites} herites={herites} chemin={noeud.path} gere={gere} niveaux={niveaux} moi={moi} envoyer={envoyer} enCours={enCours} />
             <NiveauxIllisibles niveaux={lusDesMembres} />
           </SectionDuPartage>
         </>

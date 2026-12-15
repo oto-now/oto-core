@@ -19,7 +19,7 @@ import {
   type TableHeader,
   type TableImportBody,
 } from "../../schemas"
-import { appelerPlateforme, type ErreurPlateforme } from "../api/client"
+import { appelerPlateforme, estUnInterblocage, type ErreurPlateforme } from "../api/client"
 
 /** L'encodage d'un CSV lu (AC-b1) : UTF-8 s'il se décode sans faute, sinon Windows-1252 ; modifiable. */
 export type Encodage = "utf-8" | "windows-1252"
@@ -98,8 +98,11 @@ export function planDuCsv(lu: CsvTable, cible: { tableau: TableHeader | null; ch
   return { ...plan, lines: lu.lines.slice(1) }
 }
 
-/** Un refus de création qui dit « cette adresse est prise » : l'adresse suivante s'essaie (`creation-dans-le-rail.tsx`). */
-const adressePrise = (code: string) => code === "conflict" || code === "stale_revision"
+/**
+ * Un refus de création qui dit « cette adresse est prise » : l'adresse suivante s'essaie (`creation-dans-le-rail.tsx`) ;
+ * jamais sur un interblocage (`estUnInterblocage`), qui se dit.
+ */
+const adressePrise = (erreur: ErreurPlateforme) => (erreur.code === "conflict" && !estUnInterblocage(erreur)) || erreur.code === "stale_revision"
 
 /** L'issue d'un envoi : `adresses` quand toutes les adresses essayées étaient prises. */
 export type Refus = ErreurPlateforme | "adresses"
@@ -115,7 +118,7 @@ export async function importerUnePage(fichier: { nom: string; texte: string }, a
     const corps = { path: chemin, title: page.title, summary: page.summary, kind: "page", ops, tolerant: true }
     const reponse = await appelerPlateforme<{ path: string; kept_as_text?: number }>({ methode: "POST", ressource: "nodes", corps })
     if (!reponse.erreur) return { chemin: reponse.data.path, conserves: reponse.data.kept_as_text ?? 0 }
-    if (!adressePrise(reponse.erreur.code)) return { refus: reponse.erreur }
+    if (!adressePrise(reponse.erreur)) return { refus: reponse.erreur }
   }
   return { refus: "adresses" }
 }
@@ -155,7 +158,7 @@ async function creerAvec(lots: LotsDImport, lignes: string[][], essai: { adresse
     const reponse = await envoyerUnLot({ table: adresse, ...lots.source, create: essai.creation, columns: lots.colonnes, rows: lignes })
     if (!reponse.erreur) return { chemin: reponse.data.path }
     const cree = tableauCree(reponse.erreur)
-    if (cree !== null || !adressePrise(reponse.erreur.code)) return { refus: reponse.erreur, cree }
+    if (cree !== null || !adressePrise(reponse.erreur)) return { refus: reponse.erreur, cree }
   }
   return { refus: "adresses", cree: null }
 }

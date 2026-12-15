@@ -20,6 +20,7 @@ import {
   listShares,
   listTeams,
   loadNode,
+  orgConnectorSeats,
   previewContext,
   type Identity,
   type PlatformDb,
@@ -57,6 +58,8 @@ vi.mock("@otomata_tech/oto_platform/server", async (importOriginal) => ({
   listShares: vi.fn(),
   // Les formulaires de compte, connecteurs privés de l'organisation compris (lus en base) : ceux de l'instance ici.
   orgConnectorAccountForms: vi.fn(async () => (await importOriginal<typeof import("@otomata_tech/oto_platform/server")>()).connectorAccountForms()),
+  // Les sièges des services payés par l'application : aucun ici, sauf pour leurs propres cas.
+  orgConnectorSeats: vi.fn(async () => []),
   loadNode: vi.fn(),
   // L'aperçu du Contexte servi de la même page (E05-S13, lot A), vide ici.
   previewContext: vi.fn(async () => ({ text: "", blocks: [], budget: 20_000, served: null, candidates: [] })),
@@ -259,6 +262,24 @@ describe("/admin/* pages of the dashboard (AC1)", () => {
     const fenetre = within(screen.getByRole("dialog", { name: "Ajouter un connecteur" }))
     fireEvent.click(fenetre.getByRole("button", { name: /^mail/ }))
     expect(fenetre.getByLabelText("Nom")).toHaveValue("mail · Démo")
+  })
+
+  it("should read the seats of the services paid by the application for the connectors page, and leave the rest of the page when they fail", async () => {
+    vi.mocked(getPlatformIdentitySafely).mockResolvedValue(connecte("admin"))
+    vi.mocked(orgConnectorSeats).mockResolvedValueOnce([{ connector: "mail", held: false, seats: { max: 2, used: 0, linked: 0, seats: [] } }])
+    render(await ConnecteursPage({}))
+    expect(orgConnectorSeats).toHaveBeenCalledWith(SESSION.db, identite("admin"))
+    expect(within(screen.getByRole("region", { name: "Sièges mail" })).getByText("0 siège attribué sur 2 · 0 compte connecté")).toBeInTheDocument()
+    cleanup()
+
+    // Les capacités de l'hôte illisibles : le bloc manque, la panne est dite au journal du serveur, l'écran reste.
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined)
+    vi.mocked(orgConnectorSeats).mockRejectedValueOnce(new Error("source down"))
+    render(await ConnecteursPage({}))
+    expect(screen.queryByRole("region", { name: /^Sièges/ })).toBeNull()
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Connecteurs")
+    expect(errors.mock.calls.flat().join(" ")).toContain("[admin/connectors] the seats could not be read")
+    errors.mockRestore()
   })
 
   it.each(PAGES)("should send a visitor without a session from $nom to /login, and say a failed identity", async ({ rendre }) => {

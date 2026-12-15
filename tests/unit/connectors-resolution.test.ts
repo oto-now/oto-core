@@ -550,6 +550,33 @@ describe("chooseAccount: the client's key before the host's", () => {
       ["a-host-org", false],
     ])
   })
+
+  it("should mark the host's key as bypassing the client's when the client's own account is in error, at its level or below, the order of choice unchanged", () => {
+    const SEARCH: FunctionTraits = { ...LIST, name: "mail.search_paid", spends: true }
+    // Un compte en erreur (son autorisation expirée ou retirée, à reconnecter) n'est jamais pris : l'hôte sert, marqué.
+    const broken = account("a-acme", "Mail Acme", { status: "error" }, 2)
+    const brokenOwn = account("a-ada", "Mail Ada", { personal: true, owner: ADA, status: "error" }, 4)
+    const brokenReadOnly = account("a-acme", "Mail Acme", { status: "error" }, 1)
+    const served = (fn: FunctionTraits, accounts: ConnectorAccount[], extra: { account?: string } = {}) => {
+      const chosen = accountOf(chooseAccount({ caller: ADA, fn, accounts, team: null, account: extra.account, hostKeyed: HOST_KEYED }))
+      return [chosen.id, chosen.clientKeyBypassed ?? false]
+    }
+    expect([
+      served(SEARCH, [HOST_ORG, broken]),
+      served(CREATE, [HOST_ORG, brokenOwn]),
+      served(SEARCH, [HOST_ORG, brokenReadOnly]),
+      // Nommé, la même marque : la clé du client ne lui servait pas.
+      served(SEARCH, [HOST_ORG, broken], { account: "Mail Hôte" }),
+      // Un compte actif du client au niveau passe toujours avant l'hôte, même à côté d'un compte en erreur.
+      served(SEARCH, [HOST_ORG, broken, MAIL_ADA]),
+    ]).toEqual([
+      ["a-host-org", true],
+      ["a-host-org", true],
+      ["a-host-org", true],
+      ["a-host-org", true],
+      ["a-ada", false],
+    ])
+  })
 })
 
 describe("spending guard: a function whose cost is billed in a unit needs write access to the account that runs it", () => {

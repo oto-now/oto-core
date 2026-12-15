@@ -16,7 +16,7 @@
 import { nodePathBodySchema } from "../../schemas"
 import { ACCESS_LEVELS, describeOwner, nodeLevel, nodeLevels, reservedTo } from "../access"
 import type { PlatformDb } from "../db"
-import { inTransaction, invalidInput, PlatformError } from "../errors"
+import { inTransaction, invalidInput, isDeadlockConflict, PlatformError } from "../errors"
 import { requireQuota } from "../files/rows"
 import { copyFileObjects } from "../files/service"
 import type { Identity } from "../identity"
@@ -122,8 +122,9 @@ export async function duplicateNode(db: PlatformDb, identity: Identity, input: u
     if (!copy) throw new PlatformError("internal", `The copy of ${node.path} was not returned.`)
     return { id: copy.copy_id, count: copies.length, files: pairs }
   }).catch((error: unknown) => {
-    // Le chemin pris entre la lecture et la copie (la fonction revérifie sous le verrou de l'arbre).
-    throw error instanceof PlatformError && error.code === "conflict" ? notAvailable(path) : error
+    // Le chemin pris entre la lecture et la copie (la fonction revérifie sous le verrou de l'arbre) ; un interblocage
+    // reste une course à rejouer.
+    throw error instanceof PlatformError && error.code === "conflict" && !isDeadlockConflict(error) ? notAvailable(path) : error
   })
   // E10-S02 (AC-e3) : les objets des fichiers copiés, après le commit ; une copie en échec laisse sa ligne `pending`.
   await copyFileObjects(db, identity, files)

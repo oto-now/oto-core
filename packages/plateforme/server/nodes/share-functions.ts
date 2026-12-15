@@ -2,7 +2,9 @@
 // (équipe propriétaire, toute l'organisation, personnes et équipes ajoutées, membres de l'équipe et leur niveau réel, lien
 // public) ; `node.share` règle l'accès d'un sujet en deux temps (récapitulatif, puis accord) par les services de l'écran (`setNodeRule`, `removeRule`,
 // `setGeneralAccess`), qui décident chaque droit. Sans elles, un assistant renvoyait la personne au panneau pour
-// partager une page qu'il venait d'écrire.
+// partager une page qu'il venait d'écrire. 2026-12-15 : les invités d'une équipe (`team-guests.ts`) : `node.access` dit
+// « guest of team <nom> » d'une ligne qui vient d'une règle du dossier d'équipe, et le récapitulatif de `node.share`
+// prévient qu'un sujet hors de l'équipe lira toute l'équipe en invité, sans rien refuser.
 import { nodeAccessArgsSchema, nodeShareArgsSchema, normalizeTitle, type NodeRulesView, type NodeShareArgs } from "../../schemas"
 import { defineFunction, type FunctionContext, type FunctionOutput, type FunctionSummary } from "../catalog/define"
 import { memberDirectory, sameEmail, teamsWithLeads, type DirectoryEntry } from "../directory"
@@ -11,6 +13,7 @@ import { boundedList, inTransaction, PlatformError } from "../errors"
 import { privateToOrganisation, setGeneralAccess } from "../general-access"
 import { listNodeRules, nodeRulesIn, removeRule, setNodeRule } from "../rules"
 import { activeShareAt } from "../shares"
+import { guestVerb } from "../team-guests"
 
 /** Membres de l'équipe rendus au plus dans `data` : au-delà, leur nombre. */
 const MEMBERS_IN_DATA = 50
@@ -48,14 +51,26 @@ export function accessReport(view: NodeRulesView, orgName: string, link: LinkSta
   const added = view.rules.filter((rule) => !(rule.subject.kind === "team" && rule.subject.id === ownTeamId))
   const people = view.people ?? []
   const levels = ["none", "read", "write", "manage"] as const
+  // Les invités de l'équipe dont le dossier porte le nœud : sur le dossier même, ses règles propres ; plus bas, hérités.
+  const guests = view.teamGuests?.guests ?? []
+  const guestOf = view.teamGuests ? `guest of team ${view.teamGuests.team.name}` : ""
+  const onFolder = view.teamGuests?.team.slug === view.path
+  const isGuest = (rule: NodeRulesView["rules"][number]) => onFolder && guests.some((guest) => guest.ruleId === rule.id)
   const lines = [`Access to ${view.path} « ${view.title} », ${ownerLine(view)}. Your level: ${levels[view.viewerLevel]}.`]
   if (view.team) lines.push(`- Team ${view.owner.teamName ?? "?"} (owner), default for its members: ${view.team.level}${view.team.ruleId ? " (set here)" : " (inherited)"}.`)
   if (view.owner.kind !== "user") {
     const org = organisationLevel(view)
-    lines.push(`- Whole organisation ${orgName}: ${org === "none" ? "none (only the owner team and the people or teams added)" : org}.`)
+    // Sur une page, une règle d'organisation propre passe devant celle du dossier : la ligne n'en vient plus.
+    const orgGuest = guests.some((guest) => guest.kind === "organisation") && (onFolder || !view.general) ? ` (${guestOf})` : ""
+    lines.push(`- Whole organisation ${orgName}: ${org === "none" ? "none (only the owner team and the people or teams added)" : `${org}${orgGuest}`}.`)
   }
-  const ruleText = (rule: NodeRulesView["rules"][number]) => `${rule.subject.kind} ${rule.subject.name}: ${rule.level}`
+  const ruleText = (rule: NodeRulesView["rules"][number]) => `${rule.subject.kind} ${rule.subject.name}: ${rule.level}${isGuest(rule) ? ` (${guestOf})` : ""}`
   lines.push(added.length > 0 ? `- Added: ${boundedList(added.map(ruleText), "; ")}.` : "- Added: nobody.")
+  const inherited = onFolder ? [] : guests.filter((guest) => guest.kind !== "organisation")
+  if (inherited.length > 0) {
+    const guestLine = (guest: (typeof guests)[number]) => `${guest.kind === "team" ? "team" : "person"} ${guest.name}: ${guest.here} (${guestOf})`
+    lines.push(`- Inherited from the folder of team ${view.teamGuests?.team.name}: ${boundedList(inherited.map(guestLine), "; ")}.`)
+  }
   if (people.length > 0) {
     const member = (person: (typeof people)[number]) => `${person.name}${person.lead ? " (lead)" : ""}: ${person.level}${person.ruleId ? " (set here)" : ""}`
     lines.push(`- Members of team ${view.owner.teamName ?? "?"}: ${boundedList(people.map(member), "; ")}.`)
@@ -68,7 +83,8 @@ export function accessReport(view: NodeRulesView, orgName: string, link: LinkSta
     your_level: levels[view.viewerLevel],
     owner_team_default: view.team ? { level: view.team.level, set_here: view.team.ruleId !== null } : null,
     organisation: view.owner.kind === "user" ? null : organisationLevel(view),
-    added: added.map((rule) => ({ kind: rule.subject.kind, name: rule.subject.name, level: rule.level })),
+    added: added.map((rule) => ({ kind: rule.subject.kind, name: rule.subject.name, level: rule.level, ...(isGuest(rule) ? { guest_of: view.teamGuests?.team.name } : {}) })),
+    guests: view.teamGuests ? guests.map((guest) => ({ kind: guest.kind, name: guest.name, level: guest.here, guest_of: view.teamGuests?.team.name })) : null,
     members: people.slice(0, MEMBERS_IN_DATA).map((person) => ({ name: person.name, lead: person.lead, level: person.level, set_here: person.ruleId !== null })),
     members_total: people.length,
     public_link: link.kind === "active" ? { include_children: link.includeChildren, created_at: link.createdAt } : link.kind,
@@ -104,7 +120,7 @@ export const nodeAccess = defineFunction({
   run: (context, args) => readAccess(context, args.path),
 })
 
-type Subject = { kind: "team" | "user"; id: string; text: string }
+type Subject = { kind: "team" | "user"; id: string; name: string; text: string }
 
 /** Plusieurs candidats : la fonction ne change rien et demande de choisir (`mcp-patterns.md § 3`). */
 class Ambiguous {
@@ -146,7 +162,7 @@ async function resolvePerson(context: FunctionContext, name: string): Promise<Su
   if (found.length > 1) return ambiguous("members", name, [...new Set(found.map((person) => person.name))].sort())
   const [person] = found
   if (!person) throw new PlatformError("not_found", `No member of ${context.identity.org.name} named ${name}. Ask the user for the full name or the email of the member.`)
-  return { kind: "user", id: person.userId, text: `person ${person.name}` }
+  return { kind: "user", id: person.userId, name: person.name, text: `person ${person.name}` }
 }
 
 async function resolveTeam(context: FunctionContext, name: string): Promise<Subject | Ambiguous> {
@@ -155,7 +171,7 @@ async function resolveTeam(context: FunctionContext, name: string): Promise<Subj
   if (found.length > 1) return ambiguous("teams", name, found.map((team) => team.name).sort())
   const [team] = found
   if (!team) throw new PlatformError("not_found", `No team named ${name} in ${context.identity.org.name}. Teams: ${boundedList(teams.map((entry) => entry.name)) || "none"}.`)
-  return { kind: "team", id: team.id, text: `team ${team.name}` }
+  return { kind: "team", id: team.id, name: team.name, text: `team ${team.name}` }
 }
 
 /** Le sujet d'une personne, d'une équipe ou de l'équipe propriétaire ; `name` exigé pour les deux premiers. */
@@ -164,7 +180,7 @@ async function subjectOf(context: FunctionContext, view: NodeRulesView, args: No
     if (view.owner.kind !== "team" || !view.owner.teamId) {
       throw new PlatformError("invalid_arguments", `${view.path} is not owned by a team: share it with a person, a team or the organisation.`)
     }
-    return { kind: "team", id: view.owner.teamId, text: `team ${view.owner.teamName ?? "?"} (owner)` }
+    return { kind: "team", id: view.owner.teamId, name: view.owner.teamName ?? "?", text: `team ${view.owner.teamName ?? "?"} (owner)` }
   }
   if (!args.name) throw new PlatformError("invalid_arguments", `name is required with subject ${args.subject}: the ${args.subject === "person" ? "full name or email of a member" : "name of a team"}.`)
   return args.subject === "person" ? resolvePerson(context, args.name) : resolveTeam(context, args.name)
@@ -212,6 +228,46 @@ async function share(context: FunctionContext, args: NodeShareArgs): Promise<Fun
 }
 
 /**
+ * La ligne qui prévient, dans le récapitulatif de `node.share`, qu'un sujet hors de l'équipe lira toute l'équipe en invité
+ * (décidé par JB le 2026-12-15 : rien n'est refusé, la personne choisit en connaissance de cause) : quand la cible est le
+ * dossier d'une équipe et que le sujet est une personne qui n'en est pas membre, une autre équipe ou toute
+ * l'organisation, à la lecture ou plus. Une personne membre reste une exception de membre ; l'équipe propriétaire, son
+ * accès par défaut. `data.guest_of` nomme l'équipe.
+ */
+async function withGuestNotice(
+  context: FunctionContext,
+  view: NodeRulesView,
+  { subject, level }: { subject: { kind: "person" | "team" | "organisation"; id: string; name: string }; level: NodeShareArgs["level"] },
+  summary: FunctionSummary,
+): Promise<FunctionSummary> {
+  if (level !== "read" && level !== "write" && level !== "manage") return summary
+  const team = await teamFolderAt(context, view.path)
+  if (!team) return summary
+  if (subject.kind === "team" && subject.id === team.id) return summary
+  if (subject.kind === "person" && team.members.has(subject.id)) return summary
+  const verb = guestVerb(level)
+  const tail = "without its Context or its connector accounts."
+  const notice =
+    subject.kind === "person"
+      ? `${subject.name} is not a member of ${team.name}: they will ${verb} every page of the team as a guest, ${tail} To make them a member, add them to the team.`
+      : subject.kind === "team"
+        ? `The members of team ${subject.name} who are not in ${team.name} will ${verb} every page of the team as guests, ${tail} To make them members, add them to the team.`
+        : `Everyone in the whole organisation ${subject.name} who is not a member of ${team.name} will ${verb} every page of the team as a guest, ${tail} To make them members, add them to the team.`
+  return { text: `${summary.text}\n${notice}`, data: { ...summary.data, guest_of: team.name } }
+}
+
+/** L'équipe dont `path` est le dossier (son slug), et ses membres ; `null` pour tout autre nœud. */
+async function teamFolderAt(context: FunctionContext, path: string): Promise<{ id: string; name: string; members: Set<string> } | null> {
+  if (path.includes("/")) return null
+  return inTransaction(context.db, "node.share: team folder", async (sql) => {
+    const [team] = await sql<{ id: string; name: string }[]>`select id, name from platform.teams where org_id = ${context.identity.org.id} and slug = ${path}`
+    if (!team) return null
+    const links = await sql<{ user_id: string }[]>`select user_id from platform.team_members where team_id = ${team.id}`
+    return { id: team.id, name: team.name, members: new Set(links.map((link) => link.user_id)) }
+  })
+}
+
+/**
  * Le récapitulatif de `node.share`, sans rien écrire : le droit de partager d'abord (même refus que le geste), puis qui
  * gagnerait ou perdrait quoi, sur quel nœud. Plusieurs candidats, rien à retirer, ou toute l'organisation sur un nœud
  * d'un espace personnel, se refusent `invalid_arguments` :
@@ -229,12 +285,15 @@ async function summarizeShare(context: FunctionContext, args: NodeShareArgs): Pr
       args.level === "remove"
         ? `About to remove the rule of the whole organisation ${org} on ${target}: the closest rule above applies, otherwise only the owner team and the people or teams added keep access.`
         : `About to give the whole organisation ${org} ${args.level} on ${target} and everything under it.`
-    return { text, data }
+    return withGuestNotice(context, view, { subject: { kind: "organisation", id: "", name: org }, level: args.level }, { text, data })
   }
   const subject = await subjectOf(context, view, args)
   // Le même texte en refus, les candidats en `details`, comme `ambiguous_team` : un récapitulatif porterait un jeton d'accord sans sujet.
   if (subject instanceof Ambiguous) throw new PlatformError("invalid_arguments", subject.output.text, { candidates: subject.output.data?.candidates })
-  if (args.level !== "remove") return { text: `About to give ${subject.text} ${args.level} on ${target} and everything under it, unless a closer rule says otherwise.`, data }
+  if (args.level !== "remove") {
+    const summary = { text: `About to give ${subject.text} ${args.level} on ${target} and everything under it, unless a closer rule says otherwise.`, data }
+    return withGuestNotice(context, view, { subject: { kind: subject.kind === "user" ? "person" : "team", id: subject.id, name: subject.name }, level: args.level }, summary)
+  }
   const ruled = view.rules.some((rule) => rule.subject.kind === subject.kind && rule.subject.id === subject.id)
   if (!ruled) throw new PlatformError("invalid_arguments", `${subject.text} has no rule on ${view.path}: nothing to remove.`)
   return { text: `About to remove the rule of ${subject.text} on ${target}: the closest rule above applies.`, data }

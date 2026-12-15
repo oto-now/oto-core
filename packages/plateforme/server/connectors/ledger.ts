@@ -28,7 +28,7 @@ export type LedgerCall = {
   fn: ConnectorFunctionDefinition
   /** Le délai d'une requête au tiers (celui de la fonction, sinon du connecteur). */
   timeoutMs: number
-  /** Servi par la clé de l'hôte alors que le client avait son propre compte sous le niveau exigé (`bypassMarked`). */
+  /** Servi par la clé de l'hôte alors que le client avait son propre compte sous le niveau exigé, ou en erreur (`bypassMarked`). */
   clientKeyBypassed: boolean
 }
 
@@ -198,7 +198,7 @@ export type UsageRow = {
   account: string
   /**
    * Des appels servis par la clé de l'hôte alors que l'organisation avait son propre compte du connecteur, sous le niveau
-   * qu'exige la fonction pour la personne : une ligne à part de celle des autres appels de la même clé.
+   * qu'exige la fonction pour la personne ou en erreur : une ligne à part de celle des autres appels de la même clé.
    */
   clientKeyBypassed: boolean
   unit: string

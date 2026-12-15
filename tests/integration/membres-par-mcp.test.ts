@@ -72,8 +72,8 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "members and teams through call 
 
     expect(access.data).toMatchObject({ owner: { kind: "team", team: "Formation" }, organisation: "none" })
     expect((access.data as { added: unknown[] }).added).toEqual([
-      { kind: "team", name: "Support", level: "write" },
-      { kind: "team", name: "Ventes", level: "read" },
+      { kind: "team", name: "Support", level: "write", guest_of: "Formation" },
+      { kind: "team", name: "Ventes", level: "read", guest_of: "Formation" },
     ])
   })
 

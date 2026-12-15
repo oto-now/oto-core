@@ -11,6 +11,7 @@ import { PlatformError, type Identity } from "@otomata_tech/oto_platform/server"
 import type { VerifyToken } from "../../packages/plateforme/mcp/auth"
 import { resolveIdentity } from "../../packages/plateforme/server/identity"
 import { removeRule, setNodeRule } from "../../packages/plateforme/server/rules"
+import { admitTeamGuest } from "../../packages/plateforme/server/team-admission"
 import { addTeamMember, createTeam, deleteTeam, removeTeamMember, setTeamMemberRole, updateTeam } from "../../packages/plateforme/server/teams"
 import { TEAMS } from "../helpers/reference-org"
 import { seedReferenceOrg, type ReferenceOrgSql } from "../helpers/reference-org-sql"
@@ -43,6 +44,8 @@ vi.mock("../../packages/plateforme/server/teams", async (importOriginal) => ({
   removeTeamMember: vi.fn(),
   setTeamMemberRole: vi.fn(),
 }))
+
+vi.mock("../../packages/plateforme/server/team-admission", () => ({ admitTeamGuest: vi.fn() }))
 
 vi.mock("../../packages/plateforme/server/rules", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../packages/plateforme/server/rules")>()),
@@ -149,8 +152,19 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
       expect(line).toMatchObject({ tool: "POST teams/members", target: "lea@acme.test", team_id: TEAM })
     })
 
+    it("should make a guest a member by POST teams/<id>/guests/<userId>, told from POST teams/<id>/members", async () => {
+      vi.mocked(admitTeamGuest).mockResolvedValue({ data: { teamId: TEAM, userId: USER, added: true, rule: "removed", level: "write" }, target: "lea@acme.test", teamId: TEAM })
+
+      const { status, line } = await call(request("POST", `teams/${TEAM}/guests/${USER}`, {}))
+
+      expect(status).toBe(200)
+      expect(admitTeamGuest).toHaveBeenCalledWith(expect.anything(), identity, TEAM, USER)
+      expect(addTeamMember).not.toHaveBeenCalled()
+      expect(line).toMatchObject({ tool: "POST teams/guests", target: "lea@acme.test", team_id: TEAM })
+    })
+
     it("should tell DELETE teams/<id>/members/<userId> from DELETE teams/<id>", async () => {
-      vi.mocked(removeTeamMember).mockResolvedValue({ data: { teamId: TEAM, userId: USER, removed: true }, target: "lea@acme.test", teamId: TEAM })
+      vi.mocked(removeTeamMember).mockResolvedValue({ data: { teamId: TEAM, userId: USER, removed: true, ruleRemoved: false }, target: "lea@acme.test", teamId: TEAM })
       vi.mocked(deleteTeam).mockResolvedValue({ data: { id: TEAM, slug: "conseil" }, target: "conseil", teamId: null })
 
       const retrait = await call(request("DELETE", `teams/${TEAM}/members/${USER}`))

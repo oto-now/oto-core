@@ -85,6 +85,8 @@ const RESERVED: Record<string, string> = {
   "platform.declare_connector(text,text)": "the label the host declares",
   "platform.join_org(uuid,integer)": "the member limit read from the host",
   "platform.link_hosted_account(uuid,text,timestamp with time zone,text)": "the identifier and creation date given by the third party",
+  "platform.link_hosted_account(uuid,text,timestamp with time zone,text,integer)": "the identifier and creation date given by the third party, and the seat ceiling read from the host",
+  "platform.holds_host_seat(uuid,uuid,text,integer)": "the seat ceiling read from the host by the server (startHostedLink, enableAccount)",
   "platform.mark_account(uuid,text)": "the refusal of the third party",
   "platform.mark_files_ready(uuid,uuid[])": "the object read in the storage",
   "platform.record_account_probe(uuid,boolean,text,jsonb)": "the answer of the third party to the probe",
@@ -92,6 +94,8 @@ const RESERVED: Record<string, string> = {
   "platform.forget_account_probe(uuid)": "the change of the account's key, decided by the server",
   "platform.pseudonym_org(uuid,text,text)": "the salt and the witness of the server's key",
   "platform.purge_transit_files(uuid)": "the transit files of others, which the caller cannot see",
+  "platform.org_slug(uuid)": "an organisation read by its id without a caller, for the host's server (syncHostSeats)",
+  "platform.trim_host_seats(uuid,text,integer)": "the ceiling read from the host by the server, applied without a caller (syncHostSeats)",
   "platform.release_seat_accounts(uuid,uuid,text)": "the release of ids at the third party, judged on accounts of other organisations the caller cannot see (removeConnectorSeat)",
   "platform.signup_org(text,text,text,text[])": "the addresses given by the host",
   // Le grand livre de la clé de l'hôte (`20261215154439`) : en session du serveur sans personne seule (42501 sinon).

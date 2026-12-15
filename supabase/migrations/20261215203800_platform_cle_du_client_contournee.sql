@@ -1,8 +1,8 @@
 -- La clé du client contournée (oto-now/oto-core#353, décisions de JB du 15/12) : un appel servi par la clé de l'hôte
--- alors que l'organisation avait son propre compte du connecteur, actif, à l'une des étapes de l'appel, sans qu'aucun
--- n'atteigne le niveau qu'exige la fonction pour la personne (le plus souvent la garde de dépense : la lecture seule
--- sur le compte de l'organisation). L'appel reste servi par l'hôte ; le grand livre le marque, pour que l'hôte le
--- montre à part.
+-- alors que l'organisation avait son propre compte du connecteur, actif ou en erreur, à l'une des étapes de l'appel,
+-- sans qu'aucun compte actif n'atteigne le niveau qu'exige la fonction pour la personne (le plus souvent la garde de
+-- dépense : la lecture seule sur le compte de l'organisation ; ou un compte en erreur, à reconnecter). L'appel reste
+-- servi par l'hôte ; le grand livre le marque, pour que l'hôte le montre à part.
 -- 1. `usage_ledger.client_key_bypassed` : `false` par défaut, lignes déjà écrites comprises.
 -- 2. `hold_usage` à dix paramètres, le dernier la marque, sans défaut ; celle à neuf, re-versionnée à signature
 --    identique (son corps, celui de 20261215154439, passe dans la nouvelle), l'appelle avec `false` : un seul corps.
@@ -12,7 +12,7 @@
 
 ALTER TABLE platform.usage_ledger ADD COLUMN client_key_bypassed boolean DEFAULT false NOT NULL;
 
-COMMENT ON COLUMN platform.usage_ledger.client_key_bypassed IS 'Appel servi par la clé de l''hôte alors que l''organisation avait son propre compte du connecteur, sous le niveau qu''exige la fonction pour la personne.';
+COMMENT ON COLUMN platform.usage_ledger.client_key_bypassed IS 'Appel servi par la clé de l''hôte alors que l''organisation avait son propre compte du connecteur, sous le niveau qu''exige la fonction pour la personne ou en erreur.';
 
 CREATE FUNCTION platform.hold_usage(p_call uuid, p_org uuid, p_user uuid, p_account uuid, p_connector text, p_function text, p_units text[], p_worst numeric[], p_seconds integer, p_client_key_bypassed boolean) RETURNS void
     LANGUAGE plpgsql SECURITY DEFINER
