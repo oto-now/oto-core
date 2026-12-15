@@ -160,6 +160,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     registerConnectors([])
     try {
       await fx?.cleanup()
+      // Les identifiants que la suppression des organisations de test a mis en attente de suppression chez le tiers.
+      await admin`delete from platform.hosted_releases where connector = ${CONNECTOR}`
       await admin`delete from platform.connectors where name = ${CONNECTOR}`
     } finally {
       await admin?.end({ timeout: 5 })

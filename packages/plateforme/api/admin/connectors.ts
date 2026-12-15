@@ -3,9 +3,14 @@
 // et l'écriture sont dans `activateConnector` et `deactivateConnector` d'E04-S01 ; la réponse est la
 // ligne du connecteur telle que la rend `listConnectorsForOrg`. `POST admin/connectors/<nom>/probe` (écran
 // Connecteurs, lot 1) : essayer une clé avant d'ajouter un compte, par `probeConnector`, ouvert à tout membre.
+// `GET` et `POST admin/connector-seats/<nom>`, `DELETE admin/connector-seats/<nom>/<personne>` : les sièges désignés d'un
+// connecteur à clé de l'hôte, par `listConnectorSeats`, `assignConnectorSeat` et `removeConnectorSeat`, qui décident du
+// droit (administrateur) et de la limite (`host_seats_max`).
 import { connectorRefSchema } from "../../schemas"
 import { activateConnectorGesture, deactivateConnector } from "../../server/connectors/activations"
 import { probeConnector } from "../../server/connectors/probe"
+import { assignConnectorSeat, listConnectorSeats, removeConnectorSeat } from "../../server/connectors/seats"
+import { isJsonObject } from "../../server/json"
 import type { Route } from "../handler"
 
 const ACTIVATION = { 0: "connectors", 2: "activation" } as const
@@ -49,5 +54,40 @@ export const connectorProbeRoute: Route = {
   async handle({ db, identity, params, body }) {
     const probe = await probeConnector(db, identity, { connector: params[1], input: body })
     return { status: 200, data: { probe }, journal: { target: params[1] } }
+  },
+}
+
+const SEATS = { 0: "connector-seats" } as const
+
+/** Les sièges du connecteur : `{ max, used, seats }`, `max` nul quand l'hôte n'en vend pas à l'organisation. */
+export const connectorSeatsRoute: Route = {
+  params: 2,
+  fixed: SEATS,
+  async handle({ db, identity, params }) {
+    const seats = await listConnectorSeats(db, identity, { connector: params[1] })
+    return { status: 200, data: { seats } }
+  },
+}
+
+/** Désigne une personne, `{ userId }` : les sièges du connecteur après la désignation. Déjà désignée, rien ne change. */
+export const connectorSeatAssignmentRoute: Route = {
+  params: 2,
+  fixed: SEATS,
+  target: connectorOrNull,
+  async handle({ db, identity, params, body }) {
+    const userId = isJsonObject(body) ? body.userId : undefined
+    const seats = await assignConnectorSeat(db, identity, { connector: params[1], userId })
+    return { status: 200, data: { seats }, journal: { target: `${params[1]}/${String(userId)}` } }
+  },
+}
+
+/** Retire la désignation de la personne : ses comptes du connecteur désactivés, les identifiants à supprimer chez le tiers rendus. */
+export const connectorSeatRemovalRoute: Route = {
+  params: 3,
+  fixed: SEATS,
+  target: connectorOrNull,
+  async handle({ db, identity, params }) {
+    const removal = await removeConnectorSeat(db, identity, { connector: params[1], userId: params[2] })
+    return { status: 200, data: { removal }, journal: { target: `${params[1]}/${removal.userId}` } }
   },
 }

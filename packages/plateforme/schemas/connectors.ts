@@ -7,8 +7,8 @@ import * as z from "zod/v4"
 import { PLATFORM_API_PREFIX } from "./api"
 import type { AccountLevelName } from "./rules"
 
-/** La contrainte de `connector_activations.connector` (E01-S06). */
-const CONNECTOR_NAME_PATTERN = /^[a-z][a-z0-9_]{0,39}$/
+/** La contrainte de `connector_activations.connector` (E01-S06) ; aussi les clés de `host_seats_max` (`limits.ts`). */
+export const CONNECTOR_NAME_PATTERN = /^[a-z][a-z0-9_]{0,39}$/
 
 const ACCOUNT_MODES = ["simule", "sandbox", "reel"] as const
 
@@ -41,6 +41,26 @@ export type AccountMode = z.infer<typeof accountModeSchema>
 
 /** Le connecteur visé : l'activer, le désactiver, lister ses comptes utilisables. */
 export const connectorRefSchema = z.object({ connector: connectorNameSchema })
+
+/** Le siège d'une personne sur un connecteur à clé de l'hôte : la désigner, retirer sa désignation. */
+export const connectorSeatSchema = z.object({ connector: connectorNameSchema, userId: z.uuid() })
+
+/** Une personne désignée sur un connecteur : elle, quand et par qui (`null` : une personne oubliée depuis). */
+export type ConnectorSeat = {
+  user: { id: string; name: string }
+  assignedAt: string
+  assignedBy: { id: string; name: string | null } | null
+}
+
+/** Les sièges d'un connecteur dans l'organisation : le plafond de l'hôte (`null` sans `host_seats_max`), le compte, les désignées. */
+export type ConnectorSeats = { max: number | null; used: number; seats: ConnectorSeat[] }
+
+/**
+ * Une désignation retirée : la personne, et les identifiants chez le tiers (`linked_id`) à supprimer chez le tiers, ceux
+ * de ses comptes de ce connecteur dans l'organisation (désactivés dans la même transaction) qu'aucun compte non désactivé
+ * de ce connecteur ne porte plus, dans aucune organisation.
+ */
+export type ConnectorSeatRemoval = { userId: string; releasedLinkedIds: string[] }
 
 /**
  * `team_id` est exigé pour un compte d'équipe et refusé ailleurs. Un compte personnel est celui de
