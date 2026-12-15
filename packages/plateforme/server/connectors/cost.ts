@@ -4,9 +4,9 @@
 // (`connectors : docs/conception/format-de-description.md` § Coût d'un appel, § Travail asynchrone). Un coût à
 // plusieurs unités (`cost.units`) se lit par `costsOf` et `settledQuantities`, une valeur par unité, qui lisent aussi un
 // coût à une unité (une liste d'une) ; `costOf` et `settledQuantity` le refusent, jamais compté gratuit ni à une seule
-// unité. Les unités facturées des fonctions d'un connecteur déclaré : `connectorCostUnits`. Le moteur ne s'en sert pas :
-// rien n'est réservé, réglé ni relevé par le paquet ; un service de l'hôte peut s'en servir. Aucune lecture de base,
-// aucun appel.
+// unité. Les unités facturées des fonctions d'un connecteur déclaré : `connectorCostUnits`. Le grand livre de la clé de
+// l'hôte (`ledger.ts`) réserve par `costsOf` et règle par `servedQuantities` ; rien n'est relevé par le paquet. Aucune
+// lecture de base, aucun appel.
 import { declaredConnector } from "../catalog/connector-source"
 import { isJsonObject } from "../json"
 import type { ConnectorCostSettle, ConnectorCostUnitWorst, ConnectorCostWeights, ConnectorFunctionCost, ConnectorFunctionDefinition } from "./definition"
@@ -144,6 +144,8 @@ function settledBy(settle: ConnectorCostSettle, worst: ConnectorCostQuantity, an
   const found = answers.map((answer) => valueAt(answer, settle.path)).find((value): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0)
   if (found === undefined) return { ...worst, from: "unreadable", exceeded: false }
   const read = scaled(found, settle.scale)
+  // Une valeur finie que `scale` porte au-delà des nombres (`Infinity`) n'est pas plus lisible qu'une valeur absente.
+  if (!Number.isFinite(read)) return { ...worst, from: "unreadable", exceeded: false }
   return { quantity: read, unit: worst.unit, from: "response", exceeded: read > worst.quantity }
 }
 
@@ -196,6 +198,30 @@ export function settledQuantities(fn: ConnectorFunctionDefinition, args: Record<
     const bound = { quantity: unitWorst(fn, entry.worst, args), unit: entry.unit }
     return entry.settle === undefined ? { ...bound, from: "worst_case", exceeded: false } : settledBy(entry.settle, bound, answers)
   })
+}
+
+/**
+ * La quantité de ce que le tiers a servi d'un appel, réussi ou interrompu, une valeur par unité, dans l'ordre de `cost.units` : `served`, les réponses des pages
+ * lues avant l'échec ; `failed`, d'où vient la quantité de la page en échec quand elle compte (le tiers l'a servie, ou
+ * l'issue de son envoi est inconnue), `null` quand elle ne compte pas (rien n'est parti, ou le tiers l'a refusée). Sans
+ * page en échec qui compte, `settledQuantities` sur les pages lues ; avec, un coût par requête ou par page sans `settle`
+ * compte les pages lues et celle en échec, tout autre coût (lu dans une réponse, par élément, à plusieurs unités) ne se
+ * découpe pas par page et se règle au pire cas de l'appel ; l'origine de la quantité est celle de la page en échec.
+ * `null` quand rien ne compte (aucune page lue, la page en échec ne compte pas) ou pour une fonction sans coût.
+ */
+export function servedQuantities<From extends string>(
+  fn: ConnectorFunctionDefinition,
+  args: Record<string, unknown>,
+  served: readonly unknown[],
+  failed: From | null,
+): (ConnectorCostQuantity & { readonly from: ConnectorSettlement["from"] | From })[] | null {
+  const cost = fn.cost
+  if (cost === undefined) return null
+  if (failed === null) return served.length === 0 ? null : settledQuantities(fn, args, served)
+  if (cost.units === undefined && cost.per !== "item" && cost.settle === undefined) {
+    return [{ quantity: (served.length + 1) * perRequest(cost), unit: unitOf(cost), from: failed }]
+  }
+  return (costsOf(fn, args) ?? []).map((worst) => ({ ...worst, from: failed }))
 }
 
 /** Les unités qu'un coût facture : celles de `units`, ou la seule `unit` ; aucune pour un coût qui ne compte que les appels. */

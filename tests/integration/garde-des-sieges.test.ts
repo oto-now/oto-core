@@ -22,7 +22,7 @@ import { hex } from "../helpers/plateforme"
 import { createLocalFixtures, type LocalFixtures } from "../helpers/session-locale"
 import { SQL_SKIP_REASON, sqlConfigured, testAdminSql, type SqlReferenceOrg, type TestSql } from "../helpers/sql"
 
-const VERSION = "20261211221353"
+const VERSION = "20261215171246"
 const missing = (await pendingMigrations()).filter((version) => version === VERSION)
 const pending = missing.length > 0
 
@@ -213,6 +213,19 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(fake.calls.filter((call) => call.method === "createLink")).toEqual([])
     expect({ requests: await requestsOf("lea"), accounts: await accountsOf("lea") }).toEqual(before)
     expect(errors.mock.calls.flat().join(" ")).toContain(`no host_seats_max for ${CONNECTOR}`)
+  })
+
+  it("should enable an account never linked at the third party when the source answers without the connector's ceiling", async () => {
+    const [account] = await admin<{ id: string }[]>`
+      insert into platform.accounts (org_id, connector, owner_kind, owner_user_id, label, mode, status, status_reason)
+      values (${o.org.id}, ${CONNECTOR}, 'user', ${o.people.lea.id}, ${`Compte ${hex(4)}`}, 'reel', 'disabled', 'seat_removed')
+      returning id`
+    // Aucun siège posé : la source enregistrée répond sans `host_seats_max` pour ce connecteur. Un compte jamais relié ne
+    // coûte rien à l'hôte : le plafond n'est pas lu, la clé absente ne le refuse pas.
+    const lea = person("lea")
+    expect((await enableAccount(lea.db, lea.identity, { account_id: account.id })).status).toBe("active")
+    expect((await accountsOf("lea")).map((row) => [row.status, row.linked_id])).toEqual([["active", null]])
+    expect(vi.mocked(console.error).mock.calls.flat().join(" ")).not.toContain(`no host_seats_max for ${CONNECTOR}`)
   })
 
   it("should refuse the return of a person whose seat went away since the start, linking nothing, the address saying seat_required", async () => {

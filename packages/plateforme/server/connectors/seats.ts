@@ -12,7 +12,7 @@ import type { PlatformDb } from "../db"
 import { memberDirectoryIn, type DirectoryEntry } from "../directory"
 import { inTransaction, invalidInput, PlatformError } from "../errors"
 import type { Identity } from "../identity"
-import { billableAccount, lockedOrgLimits, orgLimits, orgLimitsRegistered, requireHostSeat, seatsConnector } from "../limits"
+import { billableAccount, hostSeatsMaxIn, orgLimits, orgLimitsRegistered, requireHostSeat, seatsConnector } from "../limits"
 import { requireAdmin, unknownMember } from "../members"
 import { withRunnerSession, type Tx } from "../sql"
 import { keepDeclaredConnector } from "./declaration"
@@ -47,9 +47,13 @@ async function seatsIn(sql: Tx, seats: { orgId: string; connector: string; max: 
   }
 }
 
-/** Le plafond de l'hôte pour ce connecteur dans l'organisation ; `null` : pas de sièges. */
+/**
+ * Le plafond de l'hôte pour ce connecteur dans l'organisation, pour une lecture ; `null` : pas de sièges, ou une source
+ * enregistrée qui ne le donne pas (dit au journal du serveur par `hostSeatsMaxIn`).
+ */
 async function hostSeatsMax(identity: Identity, connector: string): Promise<number | null> {
-  return (await orgLimits(identity.org)).host_seats_max?.[connector] ?? null
+  const max = hostSeatsMaxIn(await orgLimits(identity.org), identity.org, connector, "listConnectorSeats")
+  return max === "missing" ? null : max
 }
 
 /** Le refus d'une désignation sur un connecteur sans sièges : l'application ne les vend pas à cette organisation. */
@@ -73,11 +77,14 @@ export async function listConnectorSeats(db: PlatformDb, identity: Identity, inp
 
 /**
  * Désigne une personne sur un connecteur (administrateur) : un membre de l'organisation, dans la limite de
- * `host_seats_max`, lue chez l'hôte et comptée sous le verrou des limites, celui de `trim_host_seats` : une désignation
- * concurrente d'une baisse du plafond se compte contre le plafond baissé. Déjà désignée : rien n'est écrit, rien n'est
- * refusé, même sans `host_seats_max` (l'hôte a retiré les sièges : la personne déjà désignée retrouve la liste telle
- * quelle). Sans `host_seats_max` pour ce connecteur, toute autre : `not_enabled` (`host_closed`) ; au plafond :
- * `forbidden` (`reason: "limit"`) ; un non-membre : `not_found`.
+ * `host_seats_max`, lue chez l'hôte hors de la transaction, comme toute capacité (la source peut lire sa propre base),
+ * puis comptée sous le verrou des limites, celui de `trim_host_seats`. Un plafond baissé pendant cette lecture laisse
+ * passer une désignation de trop : la plus récente, que le prochain `syncHostSeats` retire. Déjà désignée : rien n'est
+ * écrit, rien n'est refusé, même sans `host_seats_max` (la personne déjà désignée retrouve la liste telle quelle). Sans
+ * source enregistrée, ou pour un connecteur qui ne peut avoir de sièges, toute autre : `not_enabled` (`host_closed`) ;
+ * une source enregistrée qui répond sans `host_seats_max` pour ce connecteur (abonnement introuvable, cache vide) :
+ * `internal`, une ligne au journal du serveur, rien n'est écrit ; au plafond : `forbidden` (`reason: "limit"`) ; un
+ * non-membre : `not_found`.
  */
 export async function assignConnectorSeat(db: PlatformDb, identity: Identity, input: unknown): Promise<ConnectorSeats> {
   const parsed = connectorSeatSchema.safeParse(input)
@@ -85,10 +92,10 @@ export async function assignConnectorSeat(db: PlatformDb, identity: Identity, in
   const { connector, userId } = parsed.data
   requireAdmin(identity, `designate a person on ${connector}`)
   const orgId = identity.org.id
+  const limits = await orgLimits(identity.org)
+  const max = hostSeatsMaxIn(limits, identity.org, connector, "assignConnectorSeat")
   const seats = await inTransaction(db, "assignConnectorSeat: connector_seats", async (sql) => {
-    const limits = await lockedOrgLimits(sql, identity)
-    const max = limits.host_seats_max?.[connector]
-    if (max === undefined) {
+    if (typeof max !== "number") {
       const [held] = await sql`select 1 from platform.connector_seats where org_id = ${orgId} and connector = ${connector} and user_id = ${userId}`
       return held ? seatsIn(sql, { orgId, connector, max: null }) : null
     }
@@ -105,20 +112,20 @@ export async function assignConnectorSeat(db: PlatformDb, identity: Identity, in
     }
     return seatsIn(sql, { orgId, connector, max }, directory)
   }, "server")
-  if (seats === null) throw noSeats(identity, connector)
+  if (seats === null) throw max === "missing" ? new PlatformError("internal", "Internal error.") : noSeats(identity, connector)
   return seats
 }
 
 /**
  * Retire la désignation d'une personne sur un connecteur (administrateur), même sans `host_seats_max` (une limite
  * retirée par l'hôte laisse ses lignes) ; dans la même transaction, ses comptes de ce connecteur dans l'organisation
- * passent `disabled` (raison `seat_removed`), le tout dans `platform.release_seat_accounts`, qui verrouille d'abord la
- * ligne de membre de la personne. Rend les identifiants chez le tiers à
- * supprimer chez le tiers (`releasedLinkedIds`), aussi mis en attente dans `platform.hosted_releases` : ceux de ses
- * comptes de ce connecteur dans l'organisation, désactivés avant compris, qu'aucun compte en usage de ce connecteur ne
- * porte plus, dans aucune organisation (`hosted_ids_released`), évalués sous le verrou de chaque identifiant ; un
- * identifiant que la personne a relié aussi dans une autre organisation y sert encore. Aucune désignation : `not_found`,
- * rien n'est écrit.
+ * passent `disabled` (raison `seat_removed`), le tout dans `platform.release_seat_accounts`, qui prend d'abord le verrou
+ * des limites de l'organisation (celui de `trim_host_seats`), puis la ligne de membre de la personne. Rend les
+ * identifiants à supprimer chez le tiers (`releasedLinkedIds`), aussi mis en attente dans `platform.hosted_releases` :
+ * ceux de ses comptes de ce connecteur dans l'organisation, désactivés avant compris, qu'aucun compte en usage de ce
+ * connecteur ne porte plus, dans aucune organisation (`hosted_ids_released`), évalués sous le verrou de chaque
+ * identifiant ; un identifiant que la personne a relié aussi dans une autre organisation y sert encore. Aucune
+ * désignation : `not_found`, rien n'est écrit.
  */
 export async function removeConnectorSeat(db: PlatformDb, identity: Identity, input: unknown): Promise<ConnectorSeatRemoval> {
   const parsed = connectorSeatSchema.safeParse(input)
@@ -127,8 +134,8 @@ export async function removeConnectorSeat(db: PlatformDb, identity: Identity, in
   requireAdmin(identity, `remove a seat of ${connector}`)
   const orgId = identity.org.id
   return inTransaction(db, "removeConnectorSeat: connector_seats", async (sql) => {
-    // La désignation supprimée par la fonction même, après la ligne de membre : jamais d'interblocage avec un retrait de
-    // membre simultané.
+    // La désignation supprimée par la fonction même, après le verrou des limites de l'organisation puis la ligne de membre,
+    // l'ordre de `trim_host_seats` : jamais d'interblocage avec une mise au plafond ni avec un retrait de membre simultané.
     const [{ released }] = await sql<{ released: string[] | null }[]>`
       select platform.release_seat_accounts(${orgId}, ${userId}, ${connector}) as released`
     if (released === null) throw new PlatformError("not_found", `${userId} has no seat of ${connector} at ${identity.org.name}.`)
@@ -167,11 +174,9 @@ export async function syncHostSeats(orgId: string, connector: string): Promise<H
   }
   const [org] = await inTransaction(serverAlone, "syncHostSeats: org_slug", (sql) => sql<{ slug: string | null }[]>`select platform.org_slug(${id}) as slug`)
   if (!org?.slug) throw new PlatformError("not_found", `No organisation ${id}.`)
-  const max = (await orgLimits({ id, slug: org.slug })).host_seats_max?.[name]
-  if (max === undefined) {
-    console.error(`[platform] syncHostSeats: the host's limits for ${org.slug} have no host_seats_max for ${name}; nothing removed`)
-    throw new PlatformError("internal", "Internal error.")
-  }
+  // Source enregistrée et connecteur à sièges : la clé absente seule ne donne pas de nombre.
+  const max = hostSeatsMaxIn(await orgLimits({ id, slug: org.slug }), { slug: org.slug }, name, "syncHostSeats")
+  if (typeof max !== "number") throw new PlatformError("internal", "Internal error.")
   const rows = await inTransaction(serverAlone, "syncHostSeats: trim_host_seats", (sql) =>
     sql<{ user_id: string; released: string[] }[]>`select user_id, released from platform.trim_host_seats(${id}, ${name}, ${max})`,
   )

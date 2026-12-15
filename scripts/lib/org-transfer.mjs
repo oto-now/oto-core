@@ -275,6 +275,9 @@ NEVER_EXPORTED.push('hosted_link_requests')
 // l'organisation, qu'un import ne porte pas ; un administrateur les désigne de nouveau sur l'hôte cible. Les identifiants
 // libérés en attente de suppression chez le tiers (`hosted_releases`) : sans organisation, propres à l'hôte qui paie la clé.
 NEVER_EXPORTED.push('account_share_events', 'erased_files', 'jobs', 'comment_mails', 'comment_mail_items', 'host_apis', 'private_connectors', 'private_connector_versions', 'connector_seats', 'hosted_releases')
+// Le grand livre de la clé de l'hôte (`usage_ledger`) : ce que la clé de l'hôte source a servi, que cet hôte facture ;
+// l'hôte cible n'a rien servi de ce passé.
+NEVER_EXPORTED.push('usage_ledger')
 
 /** @param {string} name */
 function tableSpec(name) {

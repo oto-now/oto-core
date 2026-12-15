@@ -7,28 +7,27 @@
 // sous verrou) et à la réactivation d'un compte relié (`enableAccount`). Sans source de limites enregistrée, rien n'est
 // lu : pas de sièges. Une source enregistrée qui répond sans `host_seats_max` pour un connecteur à sièges (abonnement
 // introuvable, cache vide) refuse en `internal`, comme `syncHostSeats` : une clé absente n'ouvre pas le connecteur à
-// tous. Sans ce module, un hôte paierait le compte de quiconque passe le lien hébergé.
+// tous. Une source enregistrée donne donc un nombre pour chaque connecteur à sièges, 0 pour le fermer : elle ne peut
+// plus le dire « ouvert sans désignation ». Sans ce module, un hôte paierait le compte de quiconque passe le lien hébergé.
 import { declaredConnector } from "../catalog/connector-source"
 import type { PlatformDb } from "../db"
 import { inTransaction, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import type { OrgLimits } from "../../schemas"
-import { orgLimits, orgLimitsRegistered, seatsConnector } from "../limits"
+import { hostSeatsMaxIn, orgLimits } from "../limits"
 import type { Tx } from "../sql"
 import { askAdministrators } from "./adoption"
 
 /**
- * Le plafond de sièges de l'hôte pour ce connecteur dans des capacités déjà lues ; `null` : le connecteur n'a pas de
- * sièges (aucune source de limites enregistrée, ou un connecteur qui ne peut en avoir). Une source enregistrée qui répond
- * sans `host_seats_max` pour un connecteur à sièges : `internal`, avec une ligne au journal du serveur, avant toute
- * écriture ; jamais une garde levée par une absence.
+ * Le plafond de sièges de l'hôte pour ce connecteur dans des capacités déjà lues (`hostSeatsMaxIn`) ; `null` : le
+ * connecteur n'a pas de sièges (aucune source de limites enregistrée, ou un connecteur qui ne peut en avoir). Une source
+ * enregistrée qui répond sans `host_seats_max` pour un connecteur à sièges : `internal`, avec une ligne au journal du
+ * serveur, avant toute écriture ; jamais une garde levée par une absence.
  */
 export function seatsMaxIn(limits: OrgLimits, identity: Identity, connector: string): number | null {
-  const max = limits.host_seats_max?.[connector]
-  if (max !== undefined) return max
-  if (!orgLimitsRegistered() || !seatsConnector(connector)) return null
-  console.error(`[platform] seat guard: the host's limits for ${identity.org.slug} have no host_seats_max for ${connector}`)
-  throw new PlatformError("internal", "Internal error.")
+  const max = hostSeatsMaxIn(limits, identity.org, connector, "seat guard")
+  if (max === "missing") throw new PlatformError("internal", "Internal error.")
+  return max
 }
 
 /** Le plafond de sièges de l'hôte pour ce connecteur dans l'organisation, lu chez l'hôte (`seatsMaxIn`). */

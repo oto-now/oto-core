@@ -162,6 +162,9 @@ ADDED.push("connector_seats_select_member", "connector_seats_insert_server")
 // Les identifiants libérés en attente de suppression chez le tiers (`20261211141649`), sans organisation : lus par le
 // rôle du serveur seul ; écrits par les fonctions de libération seules.
 ADDED.push("hosted_releases_select_server")
+// Le grand livre de la clé de l'hôte (`20261215154439`) : une lecture fermée (`false`), comme le lexique ; seules ses fonctions
+// `security definer`, au rôle du serveur sans personne, le lisent et l'écrivent.
+ADDED.push("usage_ledger_select_none")
 
 /** Portée plateforme : les seules policies où `is_staff()` reste (HN-E01S08-3). */
 const PLATFORM_SCOPE = [
