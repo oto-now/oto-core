@@ -12,7 +12,7 @@ import { appelerPlateforme, type ErreurPlateforme } from "../../api/client"
 import { messageDErreur, type MessagesDuGeste } from "../../api/messages"
 import { Icon } from "../../ds/react/icon"
 import { Alert, Button } from "../../ds/react/primitives"
-import { CONNEXION_NON_CONFIGUREE, ECHEC_DU_TIERS, refusDuConnecteur, SANS_SIEGE, siegeRequis } from "./refus-des-connecteurs"
+import { CONNEXION_NON_CONFIGUREE, ECHEC_DU_TIERS, refusDuConnecteur, SANS_SIEGE, SERVICE_NON_OUVERT, siegeRequis } from "./refus-des-connecteurs"
 
 /**
  * Ce que le départ dit de ses refus nommés (`startConnectorConsent`, `startHostedLink`) : l'hôte qui ne donne pas sa clé
@@ -21,7 +21,7 @@ import { CONNEXION_NON_CONFIGUREE, ECHEC_DU_TIERS, refusDuConnecteur, SANS_SIEGE
  * enregistré).
  */
 const PROPRES_DU_DEPART: MessagesDuGeste = {
-  host_closed: "Ce service n'est pas ouvert à votre organisation sur cette application. Demandez-le à l'équipe qui la gère.",
+  host_closed: SERVICE_NON_OUVERT,
   seat_required: SANS_SIEGE,
   not_enabled: CONNEXION_NON_CONFIGUREE,
   upstream_error: ECHEC_DU_TIERS,

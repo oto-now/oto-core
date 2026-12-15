@@ -66,6 +66,13 @@ export type ConnectorSeat = {
 export type ConnectorSeats = { max: number | null; used: number; linked: number; seats: ConnectorSeat[] }
 
 /**
+ * Un connecteur à sièges dont l'hôte rend un plafond pour l'organisation, tel que l'écran Connecteurs le lit
+ * (`orgConnectorSeats`) : le plafond, si la personne qui lit tient un siège valide (désignée parmi les `max` premières),
+ * et pour un administrateur ses sièges (`ConnectorSeats`) ; `null` pour un membre.
+ */
+export type OrgConnectorSeats = { connector: string; max: number; held: boolean; seats: ConnectorSeats | null }
+
+/**
  * Une désignation retirée : la personne, et les identifiants chez le tiers (`linked_id`) à supprimer chez le tiers, ceux
  * de ses comptes de ce connecteur dans l'organisation (désactivés dans la même transaction) qu'aucun compte non désactivé
  * de ce connecteur ne porte plus, dans aucune organisation.

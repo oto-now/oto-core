@@ -7,7 +7,9 @@
 // désactive ses comptes de ce connecteur dans l'organisation et rend ceux de leurs identifiants chez le tiers qu'aucun
 // compte en usage ne porte plus, à supprimer chez le tiers par l'hôte, mis aussi en attente (`hosted_releases`). Sans ce
 // module, un hôte ne pourrait borner ce que lui coûte un connecteur qu'en filtrant les routes du paquet.
-import { connectorRefSchema, connectorSeatSchema, hostSeatsSyncSchema, type ConnectorSeatRemoval, type ConnectorSeats, type HostSeatsSync } from "../../schemas"
+import { connectorRefSchema, connectorSeatSchema, hostSeatsSyncSchema, type ConnectorSeatRemoval, type ConnectorSeats, type HostSeatsSync, type OrgConnectorSeats } from "../../schemas"
+import { isOrgAdmin } from "../access"
+import { declaredConnectors } from "../catalog/connector-source"
 import type { PlatformDb } from "../db"
 import { memberDirectoryIn, type DirectoryEntry } from "../directory"
 import { inTransaction, invalidInput, PlatformError } from "../errors"
@@ -16,6 +18,7 @@ import { billableAccount, hostSeatsMaxIn, orgLimits, orgLimitsRegistered, requir
 import { requireAdmin, unknownMember } from "../members"
 import { withRunnerSession, type Tx } from "../sql"
 import { keepDeclaredConnector } from "./declaration"
+import { holdsSeatIn } from "./seat-guard"
 
 type SeatRow = { user_id: string; assigned_by: string | null; assigned_at: string }
 
@@ -73,6 +76,43 @@ export async function listConnectorSeats(db: PlatformDb, identity: Identity, inp
   requireAdmin(identity, `see the seats of ${connector}`)
   const max = await hostSeatsMax(identity, connector)
   return inTransaction(db, "listConnectorSeats: connector_seats", (sql) => seatsIn(sql, { orgId: identity.org.id, connector, max }))
+}
+
+/**
+ * Les connecteurs à sièges dont l'hôte rend un plafond pour l'organisation, pour l'écran Connecteurs (tout membre) : pour
+ * chacun, le plafond, si la personne connectée tient un siège valide (`holds_host_seat`, parmi les `max` premières
+ * désignations), et pour un administrateur, l'équipe plateforme sous accès en cours comprise, ses sièges, comme
+ * `listConnectorSeats` ; `null` pour un membre, qui ne lit que le sien. Les capacités lues chez l'hôte hors de la
+ * transaction, une fois ; un connecteur à sièges sans plafond rendu (clé absente : une ligne au journal du serveur) ne
+ * figure pas. Sans source de limites enregistrée ni connecteur à plafond, aucune lecture de la base : `[]`.
+ */
+export async function orgConnectorSeats(db: PlatformDb, identity: Identity): Promise<OrgConnectorSeats[]> {
+  if (!orgLimitsRegistered()) return []
+  const limits = await orgLimits(identity.org)
+  const ceilings = declaredConnectors().flatMap(({ definition: { name } }) => {
+    if (!seatsConnector(name)) return []
+    const max = hostSeatsMaxIn(limits, identity.org, name, "orgConnectorSeats")
+    return typeof max === "number" ? [{ connector: name, max }] : []
+  })
+  if (ceilings.length === 0) return []
+  const orgId = identity.org.id
+  const admin = isOrgAdmin(identity)
+  // Sous le rôle du serveur, seul à lire `holds_host_seat`, comme la garde du branchement ; les sièges et l'annuaire s'y
+  // lisent comme à la désignation.
+  return inTransaction(
+    db,
+    "orgConnectorSeats: connector_seats",
+    async (sql) => {
+      const directory = admin ? await memberDirectoryIn(sql, orgId) : undefined
+      const read: OrgConnectorSeats[] = []
+      for (const { connector, max } of ceilings) {
+        const held = await holdsSeatIn(sql, { orgId, userId: identity.user.id, connector, max })
+        read.push({ connector, max, held, seats: directory ? await seatsIn(sql, { orgId, connector, max }, directory) : null })
+      }
+      return read
+    },
+    "server",
+  )
 }
 
 /**

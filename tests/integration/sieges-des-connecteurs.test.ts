@@ -9,7 +9,7 @@
 import { randomBytes } from "crypto"
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { handlePlateforme } from "@otomata_tech/oto_platform/api"
-import { assignConnectorSeat, createTeam, listConnectorSeats, orgLimitsView, orgUsage, registerOrgLimits, removeConnectorSeat, removeMember, syncHostSeats } from "@otomata_tech/oto_platform/server"
+import { assignConnectorSeat, createTeam, listConnectorSeats, orgConnectorSeats, orgLimitsView, orgUsage, registerOrgLimits, removeConnectorSeat, removeMember, syncHostSeats } from "@otomata_tech/oto_platform/server"
 import type { OrgLimits } from "../../packages/plateforme/schemas"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
@@ -628,6 +628,35 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     // Déjà désignée : la liste telle quelle, sans refus ni écriture.
     expect(await assign(claire)).toMatchObject({ max: null, used: 1, seats: [{ user: { id: claire.id } }] })
     expect(await seatsOf()).toEqual([claire.id])
+  })
+
+  it("should read for the Connectors screen the seats to an administrator and to a member only whether they hold a valid one", async () => {
+    const { lea, claire, paul } = o.people
+    // Sans source de limites : aucun connecteur à sièges, aucune lecture de la base.
+    let transactions = 0
+    const counted: PlatformDb = { tx: (fn, session) => ((transactions += 1), as(lea).db.tx(fn, session)) }
+    expect(await orgConnectorSeats(counted, as(lea).identity)).toEqual([])
+    expect(transactions).toBe(0)
+
+    limit({ host_seats_max: { [CONNECTOR]: 2 } })
+    await assignAt(lea, "2026-12-01T09:00:00Z")
+    await link(o.org.id, lea, `s-${hex(4)}`)
+    await assignAt(claire, "2026-12-02T09:00:00Z")
+    // Le plafond baissé sans mise au plafond : Claire, la plus récente, passe au-delà.
+    limit({ host_seats_max: { [CONNECTOR]: 1 } })
+    const forAdmin = await orgConnectorSeats(ada().db, ada().identity)
+    expect(forAdmin).toEqual([{ connector: CONNECTOR, max: 1, held: false, seats: await listConnectorSeats(ada().db, ada().identity, { connector: CONNECTOR }) }])
+    expect(forAdmin[0].seats).toMatchObject({ used: 2, linked: 1, seats: [{ user: { id: lea.id }, linked: true }, { user: { id: claire.id }, linked: false }] })
+    // Léa tient un siège valide ; Claire, désignée au-delà du plafond, n'en tient pas ; Paul n'est pas désigné.
+    expect(await orgConnectorSeats(as(lea).db, as(lea).identity)).toEqual([{ connector: CONNECTOR, max: 1, held: true, seats: null }])
+    expect(await orgConnectorSeats(as(claire).db, as(claire).identity)).toEqual([{ connector: CONNECTOR, max: 1, held: false, seats: null }])
+    expect(await orgConnectorSeats(as(paul).db, as(paul).identity)).toEqual([{ connector: CONNECTOR, max: 1, held: false, seats: null }])
+
+    // Une source qui ne rend pas le plafond de ce connecteur : il ne figure pas, une ligne au journal du serveur.
+    const errors = vi.spyOn(console, "error").mockImplementation(() => undefined)
+    limit({ teams_max: 1_000 })
+    expect(await orgConnectorSeats(ada().db, ada().identity)).toEqual([])
+    expect(errors.mock.calls.flat().join(" ")).toContain(`orgConnectorSeats: the host's limits for ${o.org.slug} have no host_seats_max for ${CONNECTOR}`)
   })
 
   it("should show a missing ceiling as max: null in the list and the view, with a line in the server's log, without refusing", async () => {

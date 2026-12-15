@@ -892,7 +892,8 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
   `connectors_max` (connecteurs actifs), `storage_bytes` (10 Go sans valeur), `account_owner_kinds` et
   `accounts_per_owner_max` (contrôlés à la création et à la réactivation d'un compte de connecteur), `host_seats_max`
   (par nom de connecteur à compte rattaché payé par la clé de l'hôte, les personnes qu'un administrateur peut y
-  désigner : `assignConnectorSeat`, `admin/connector-seats/<connecteur>` ; `removeConnectorSeat` désactive ses
+  désigner : `assignConnectorSeat`, `admin/connector-seats/<connecteur>`, l'écran Connecteurs ou, pour l'équipe plateforme,
+  `admin_connector assign_seat` du MCP admin ; `removeConnectorSeat` désactive ses
   comptes du connecteur et rend les identifiants à supprimer chez le tiers, `releasedLinkedIds` ; seule une personne
   désignée, parmi les `max` premières, branche, relie au retour ou réactive un compte de ce connecteur, sinon
   `forbidden`, `details: { reason: "seat_required", administrators }` ; une clé qui nomme un
@@ -919,6 +920,9 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
   `max: null` pour un connecteur à sièges que la source enregistrée ne nomme pas) ;
   `{}` sans sièges ; sans limite comptée ni connecteur à sièges à montrer, aucune lecture de la base, mais une source
   enregistrée qui ne nomme pas un connecteur à sièges la fait lire pour lui (`max: null`). La liste des sièges dit de chaque désignée si elle est branchée (`linked`).
+  L'écran Connecteurs montre les sièges si la page lui passe `donnees.sieges: await orgConnectorSeats(db, identity)`, lu
+  pour tout membre : à l'administrateur, pour chaque connecteur dont l'hôte rend un plafond, les désignations, qu'il
+  attribue et retire ; au membre, s'il a un siège (`held`). Sans `sieges`, rien ne change.
 - **Sièges ramenés au plafond** : quand le plafond baisse ou que l'offre descend, le serveur de l'hôte appelle
   `syncHostSeats(orgId, connector)`, sans personne connectée, dans un processus qui a enregistré `registerOrgLimits`
   (sans source, `internal`) et pour un connecteur à sièges (sinon `invalid_arguments`) : le plafond est relu chez l'hôte,
