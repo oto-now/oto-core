@@ -6,8 +6,11 @@
 // - une fonction réservée au serveur (`serverOnly`, d'un connecteur décrit fonction par fonction, ou de l'hôte) est
 //   inconnue de l'assistant et courue par `callFunction` ;
 // - le contenu d'un fichier joint est retenu quand l'hôte le dit (`registerDataPolicy`) ;
-// - la purge du journal et des retours au-delà de la rétention (`platform.purge_expired`, `oto-platform journal purge`).
+// - la purge du journal et des retours au-delà de la rétention (`platform.purge_expired`, `oto-platform journal purge`),
+//   et l'option `--usage-months` de la même commande, qui purge le grand livre (`platform.purge_usage`).
 // Les parties pures sans base ; la porte MCP, `callFunction` et la purge sur une base réelle.
+import { spawnSync } from "child_process"
+import path from "path"
 import type postgres from "postgres"
 import * as z from "zod/v4"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
@@ -222,12 +225,39 @@ describe("journal purge command", () => {
     expect(await purgeCommand(base)).toBe(1)
     expect(await purgeCommand({ ...base, journalDays: "0" })).toBe(1)
     expect(await purgeCommand({ ...base, feedbackDays: "12.5" })).toBe(1)
+    // La conservation du grand livre, en mois après le mois facturé : de 1 à 1 200, comme `purge_usage`.
+    for (const usageMonths of ["0", "1201", "12.5", "-1"]) expect(await purgeCommand({ ...base, journalDays: "30", usageMonths })).toBe(1)
     expect(connect).not.toHaveBeenCalled()
     expect(errors).toEqual([
-      "journal purge : rien à purger : --journal-days <jours>, --feedback-days <jours>, ou les deux",
+      "journal purge : rien à purger : --journal-days <jours>, --feedback-days <jours>, --usage-months <mois>, une au moins",
       "journal purge : --journal-days attend un nombre de jours, de 1 à 36500",
       "journal purge : --feedback-days attend un nombre de jours, de 1 à 36500",
+      ...Array(4).fill("journal purge : --usage-months attend un nombre de mois, de 1 à 1200"),
     ])
+  })
+
+  it("should take --usage-months on the command line, and call no purge but the one asked", async () => {
+    const run = spawnSync(process.execPath, [path.resolve(__dirname, "../../packages/plateforme/cli/bin.mjs"), "journal", "purge", "--usage-months", "12"], {
+      encoding: "utf8",
+      env: { ...process.env, PLATFORM_ADMIN_DATABASE_URL: undefined },
+    })
+    // L'option connue : la commande s'arrête à l'adresse de la base absente, pas à une option inconnue.
+    expect([run.status, run.stderr.split("\n")[0]]).toEqual([2, "oto-platform : « journal purge » : adresse de la base absente : PLATFORM_ADMIN_DATABASE_URL dans l'environnement, ou --db-url <url> sans mot de passe"])
+    const queries: string[] = []
+    const sql = Object.assign(
+      async (strings: TemplateStringsArray) => {
+        queries.push(strings.join("?"))
+        return [strings.join("").includes("purge_usage") ? { purged: 3 } : { journal: 0, admin_journal: 0, feedback: 0 }]
+      },
+      { end: async () => {} },
+    )
+    const printed: string[] = []
+    const connect = (() => sql) as unknown as typeof postgres
+    expect(await purgeCommand({ dbUrl: "postgresql://admin@db.test/postgres", usageMonths: "12", print: (line) => printed.push(line), printError: (line) => printed.push(line), connect })).toBe(0)
+    expect({ queries, printed }).toEqual({
+      queries: ["select platform.purge_usage(?::integer) as purged"],
+      printed: ["journal purge : 3 ligne(s) réglée(s) du grand livre retirée(s), au-delà de 12 mois après le mois facturé."],
+    })
   })
 })
 

@@ -384,6 +384,12 @@ describe("EcranConnecteurs, the detail of a connector", () => {
     fetchMock.mockImplementation(async () => reponse(403, { error: { code: "not_enabled", details: { reason: "closed", administrators: [{ name: "Claire Morel" }] } } }))
     fireEvent.click(detail.getByRole("button", { name: "Réactiver Banque" }))
     expect(await detail.findByText("Cet outil a été bloqué pour l'organisation par un administrateur. Un administrateur peut le débloquer.")).toBeInTheDocument()
+
+    // Un compte d'un service à sièges, sans siège valide de sa personne.
+    fetchMock.mockImplementation(async () => reponse(403, { error: { code: "forbidden", details: { reason: "seat_required", refusal: "seat_required" } } }))
+    fireEvent.click(detail.getByRole("button", { name: "Réactiver Banque" }))
+    expect(await detail.findByText("Aucun siège ne vous est attribué pour ce service dans cette organisation. Demandez-en un à un administrateur.")).toBeInTheDocument()
+    expect(detail.queryByText(/Une erreur est survenue/)).toBeNull()
   })
 
   it("should test a connector for who manages it, say a failed test and too many tests, and offer no test under that level", async () => {
@@ -596,10 +602,10 @@ describe("EcranConnecteurs, the owner of a team or organisation connector", () =
     fetchMock.mockImplementation(async () => reponse(200, { data: {} }))
   })
 
-  it("should show a team owner once, the level of its members on its line, whether its rule is redundant, absent or of another level; changing it poses the rule, back to the default removes it", async () => {
-    // La règle redondante d'un compte déjà créé (« Tout, avec accord », le défaut d'une équipe propriétaire) : une seule ligne.
-    const redondante = regle("11", VENTES_SUJET, "sensitive")
-    rendre({ accounts: [DE_VENTES], partages: { [DE_VENTES.id]: { general: null, rules: [redondante] } } }, { vue: { compte: DE_VENTES.id } })
+  it("should show a team owner once, the level of its members on its line, whether its rule is at the default, absent or of another level; changing it poses the rule, back to the default rewrites it at that level", async () => {
+    // La règle de l'équipe propriétaire à son défaut (« Tout, avec accord »), que la fiche d'ajout pose toujours : une seule ligne.
+    const auDefaut = regle("11", VENTES_SUJET, "sensitive")
+    rendre({ accounts: [DE_VENTES], partages: { [DE_VENTES.id]: { general: null, rules: [auDefaut] } } }, { vue: { compte: DE_VENTES.id } })
     let panneau = ouvrir(DE_VENTES)
     expect(lignes(panneau)).toEqual([expect.stringMatching(/^Équipe Ventes· Propriétaire.*Tout, avec accord/)])
     expect(panneau.queryByRole("list", { name: "Personnes et équipes ajoutées" })).toBeNull()
@@ -623,7 +629,8 @@ describe("EcranConnecteurs, the owner of a team or organisation connector", () =
     await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(2))
     cleanup()
 
-    // Une règle d'un autre niveau : son niveau sur la ligne, les autres ajoutés dessous ; revenir au défaut la retire.
+    // Une règle d'un autre niveau : son niveau sur la ligne, les autres ajoutés dessous ; revenir au défaut la réécrit à ce
+    // niveau, sans la retirer : la règle d'une autre équipe qui viserait un de ses membres l'emporterait sur le défaut.
     const lire = regle("12", VENTES_SUJET, "read")
     rendre({ accounts: [DE_VENTES], partages: { [DE_VENTES.id]: { general: null, rules: [lire, regle("13", PAUL_SUJET, "write")] } } }, { vue: { compte: DE_VENTES.id } })
     panneau = ouvrir(DE_VENTES)
@@ -634,7 +641,7 @@ describe("EcranConnecteurs, the owner of a team or organisation connector", () =
     expect(envois()).toEqual([
       { url: "/api/platform/admin/account-rules", methode: "POST", corps: { accountId: DE_VENTES.id, subject: { kind: "team", id: VENTES }, level: "read" } },
       { url: "/api/platform/admin/account-rules", methode: "POST", corps: { accountId: DE_VENTES.id, subject: { kind: "team", id: VENTES }, level: "write" } },
-      { url: `/api/platform/admin/account-rules/${lire.id}`, methode: "DELETE", corps: undefined },
+      { url: "/api/platform/admin/account-rules", methode: "POST", corps: { accountId: DE_VENTES.id, subject: { kind: "team", id: VENTES }, level: "sensitive" } },
     ])
   })
 
@@ -770,6 +777,14 @@ describe("EcranConnecteurs, adding a connector", () => {
       {
         erreur: { code: "not_enabled", details: { reason: "closed", administrators: [{ name: "Claire Morel" }] } },
         phrase: "Cet outil a été bloqué pour l'organisation par un administrateur. Un administrateur peut le débloquer : Claire Morel.",
+      },
+      {
+        erreur: { code: "forbidden", details: { reason: "seat_required", refusal: "seat_required", administrators: [{ name: "Claire Morel" }, { name: "Ada Martin" }] } },
+        phrase: "Aucun siège ne vous est attribué pour ce service dans cette organisation. Demandez-en un à un administrateur : Claire Morel, Ada Martin.",
+      },
+      {
+        erreur: { code: "forbidden", details: { reason: "seat_required" } },
+        phrase: "Aucun siège ne vous est attribué pour ce service dans cette organisation. Demandez-en un à un administrateur.",
       },
     ]
     for (const { erreur, phrase } of refus) {
@@ -1007,7 +1022,7 @@ describe("EcranConnecteurs, adding a connector", () => {
     ])
   })
 
-  it("should not pose the rule of the owner team or organisation when the level chosen is its default, and pose it otherwise", async () => {
+  it("should always pose the rule of the owner team, at its default too, and that of the owner organisation only above its default", async () => {
     const regles = async (partager: (panneau: ReturnType<typeof within>) => void) => {
       fetchMock.mockReset()
       naviguer.mockReset()
@@ -1033,7 +1048,8 @@ describe("EcranConnecteurs, adding a connector", () => {
       fireEvent.click(panneau.getByRole("option", { name: option }))
     }
     const cas = {
-      // L'équipe propriétaire à « Tout, avec accord », son défaut : aucune règle.
+      // L'équipe propriétaire à « Tout, avec accord », son défaut : sa règle part quand même. Sans elle, un membre d'une
+      // autre équipe à qui le connecteur est partagé n'aurait que le niveau de cette autre équipe (`accountLevelOf`).
       equipeAuDefaut: await regles((panneau) => {
         ajouterDans(panneau, "ventes", "Équipe Ventes")
         choisirDansLaListe(panneau.getByLabelText("Accès de Équipe Ventes"), "Tout, avec accord")
@@ -1049,7 +1065,7 @@ describe("EcranConnecteurs, adding a connector", () => {
       }),
     }
     expect(cas).toEqual({
-      equipeAuDefaut: [],
+      equipeAuDefaut: [{ accountId: CREE, subject: { kind: "team", id: VENTES }, level: "sensitive" }],
       organisationAuDefaut: [{ accountId: CREE, subject: { kind: "user", id: "0b6f1f0e-1c1a-4a8e-9a51-0d7c1a2b3c03" }, level: "read" }],
       organisationAuDessus: [{ accountId: CREE, subject: { kind: "org" }, level: "write" }],
     })
@@ -1113,6 +1129,11 @@ describe("EcranConnecteurs, adding a connector", () => {
     unmount()
     rendre({}, { consentement: issueDuConsentement({ hosted: "failed", reason: "expired" }) })
     expect(screen.getByRole("alert")).toHaveTextContent("Cette demande de connexion a expiré. Recommencez.")
+    cleanup()
+    // Sans siège valide d'un service à sièges, au retour du branchement.
+    rendre({}, { consentement: issueDuConsentement({ hosted: "failed", reason: "seat_required" }) })
+    expect(screen.getByRole("alert")).toHaveTextContent("Aucun siège ne vous est attribué pour ce service dans cette organisation. Demandez-en un à un administrateur.")
+    expect(document.body.textContent).not.toContain("Une erreur est survenue")
     expect(issueDuConsentement({ q: "x" })).toBeUndefined()
   })
 })
@@ -1239,7 +1260,7 @@ describe("EcranConnecteurs, blocking a tool for the organisation (administrator)
     expect(envois()).toEqual([{ url: "/api/platform/admin/connectors/crm/activation", methode: "POST", corps: {} }])
     unmount()
 
-    rendre({ connectors: [MAIL, BLOQUE], ...ADMINISTRE, administration: { impacts: {}, limites: { members: null, teams: null, connectors: { max: 1, used: 1 }, raiseUrl: "https://acme.test/billing" } } })
+    rendre({ connectors: [MAIL, BLOQUE], ...ADMINISTRE, administration: { impacts: {}, limites: { members: null, teams: null, connectors: { max: 1, used: 1 }, hostSeats: {}, raiseUrl: "https://acme.test/billing" } } })
     const sansPlafond = within(ouvrirLaFenetre().getByRole("region", { name: "Bloqués pour l'organisation" }))
     expect(sansPlafond.getByRole("button", { name: "Débloquer Crm Pro" })).toBeEnabled()
     expect(sansPlafond.queryByRole("link", { name: "Relever la limite" })).toBeNull()

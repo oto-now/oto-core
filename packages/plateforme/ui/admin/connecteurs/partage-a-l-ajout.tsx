@@ -112,26 +112,27 @@ function defautDuProprietaire(proprietaire: ProprietaireDuConnecteur | null | un
 }
 
 /**
- * Le niveau choisi pour l'équipe ou l'organisation qui porte le connecteur est déjà son défaut (`DEFAUT_DU_PROPRIETAIRE`) :
- * sa règle n'ajouterait rien.
+ * Le niveau choisi pour toute l'organisation, sur un connecteur de l'organisation, est déjà son défaut
+ * (`DEFAUT_DU_PROPRIETAIRE.org`) : une règle d'organisation n'est jamais une règle précise (`accountLevelOf`), sa règle
+ * n'ajouterait rien. Celle de l'équipe propriétaire n'est jamais écartée : dès qu'une règle d'une autre équipe vise un de
+ * ses membres, les règles précises l'emportent et le défaut n'est plus lu.
  */
-function auDefautDuProprietaire(proprietaire: ProprietaireDuConnecteur | null | undefined, subject: { kind: string; id?: string }, level: AccountLevelName): boolean {
-  if (proprietaire?.owner_kind === "org") return subject.kind === "org" && level === DEFAUT_DU_PROPRIETAIRE.org
-  if (proprietaire?.owner_kind === "team") return subject.kind === "team" && subject.id === proprietaire.team_id && level === DEFAUT_DU_PROPRIETAIRE.team
-  return false
+function auDefautDeLOrganisation(proprietaire: ProprietaireDuConnecteur | null | undefined, subject: { kind: string }, level: AccountLevelName): boolean {
+  return proprietaire?.owner_kind === "org" && subject.kind === "org" && level === DEFAUT_DU_PROPRIETAIRE.org
 }
 
 /**
  * Pose le partage choisi sur le connecteur qui vient d'être créé, règle par règle (`POST admin/account-rules`, la route
  * du partage du détail) ; rend ce qui n'a pas été posé, avec sa raison. La règle de l'équipe ou de l'organisation qui
- * porte le connecteur part aussi quand son niveau diffère de son défaut : sans elle, leurs membres auraient le défaut,
- * et non le niveau choisi ; non posée, la suite dit ce défaut. Au défaut, elle ne part pas : elle n'ajouterait rien.
+ * porte le connecteur part aussi : sans elle, leurs membres auraient le défaut, et non le niveau choisi ; non posée, la
+ * suite dit ce défaut. Celle de l'équipe part toujours, même à son défaut ; celle de l'organisation, à son défaut, ne
+ * part pas : elle n'ajouterait rien.
  */
 export async function poserLePartage(compte: string, partage: PartageDeLAjout, proprietaire?: ProprietaireDuConnecteur | null): Promise<string[]> {
   const regles = [
     ...(partage.general ? [{ nom: "toute l'organisation", subject: { kind: "org" as const }, level: partage.general }] : []),
     ...partage.regles.map(({ sujet, niveau }) => ({ nom: nomDuCandidat(sujet), subject: { kind: sujet.kind, id: sujet.id }, level: niveau })),
-  ].filter(({ subject, level }) => !auDefautDuProprietaire(proprietaire, subject, level))
+  ].filter(({ subject, level }) => !auDefautDeLOrganisation(proprietaire, subject, level))
   const echecs: string[] = []
   for (const { nom, subject, level } of regles) {
     const corps = setAccountRuleSchema.safeParse({ accountId: compte, subject, level })

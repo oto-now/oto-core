@@ -27,7 +27,7 @@ export type NiveauDuProprietaire = { niveau: AccountLevelName; defaut: AccountLe
 
 /**
  * Les partages d'un compte vus de son propriétaire. Une équipe ou l'organisation propriétaire porte sur sa ligne le niveau
- * de ses membres, sa règle s'il y en a une (une règle redondante d'un compte déjà créé comprise), sinon son défaut ; cette
+ * de ses membres, sa règle s'il y en a une (au niveau même du défaut comprise), sinon son défaut ; cette
  * règle ne se liste plus à part. Un compte personnel, ou une équipe propriétaire que la vue ne nomme pas, ne change pas
  * (`proprietaire: null`).
  */

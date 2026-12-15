@@ -14,8 +14,11 @@
 // unique sans casse, même refus au renommage, l'équipe s'excluant elle-même. Repris
 // (`groups/members.py` l. 127-150) : une équipe reste administrable. Retiré : la suppression ouverte au
 // chef d'équipe, le « groupe actif » (`_group=`), le refus de retirer le responsable (E05-S13).
+// 2026-12-15 (les invités d'une équipe, `team-guests.ts`) : retirer un membre emporte sa règle nominative de lecture ou
+// plus sur le dossier de l'équipe, sans quoi il resterait un invité que personne ne voit ; « rendre membre » un invité
+// est dans `team-admission.ts`.
 import { createTeamSchema, teamMemberSchema, teamRoleSchema, updateTeamSchema, type TeamDeletionView, type TeamView } from "../schemas"
-import { isOrgAdmin, leadsTeam } from "./access"
+import { isOrgAdmin, leadsTeam, requireNodeLevel } from "./access"
 import type { PlatformDb } from "./db"
 import { inTeam, memberDirectory, teamRoster, type DirectoryEntry } from "./directory"
 import { changedMeanwhile, fromDatabaseError, inTransaction, invalidInput, isUniqueViolation, PlatformError } from "./errors"
@@ -23,6 +26,7 @@ import { teamRole, type Identity } from "./identity"
 import { limitedTx } from "./limits"
 import { slugOf } from "./nodes/segments"
 import { parseId, requireAdmin, type Mutation } from "./members"
+import { folderRuleOf } from "./team-guests"
 import { teamViews } from "./team-panel"
 import { eraseTrashedNodes, trashedNodesCount } from "./team-trash"
 import { removeObjects } from "./files/service"
@@ -81,7 +85,7 @@ async function checkName(sql: Tx, identity: Identity, name: string, exceptId?: s
   }
 }
 
-async function readTeam(sql: Tx, identity: Identity, teamId: string): Promise<TeamRow> {
+export async function readTeam(sql: Tx, identity: Identity, teamId: string): Promise<TeamRow> {
   const [team] = await sql<TeamRow[]>`
     select id, slug, name from platform.teams where id = ${teamId} and org_id = ${identity.org.id}`
   if (!team) throw new PlatformError("not_found", `No team ${teamId} in ${identity.org.name}.`)
@@ -330,12 +334,12 @@ function notComposer(identity: Identity, team: TeamRow): PlatformError {
  * Composer une équipe : l'administrateur, staff avec un accès en cours compris (`isOrgAdmin`,
  * HN-E05S03-40), ou l'un de ses responsables (`leadsTeam`, H72).
  */
-function requireComposer(identity: Identity, team: TeamRow): void {
+export function requireComposer(identity: Identity, team: TeamRow): void {
   if (isOrgAdmin(identity) || leadsTeam(identity, team.id)) return
   throw notComposer(identity, team)
 }
 
-async function memberOf(db: PlatformDb, identity: Identity, userId: string): Promise<DirectoryEntry> {
+export async function memberOf(db: PlatformDb, identity: Identity, userId: string): Promise<DirectoryEntry> {
   const directory = await memberDirectory(db, identity.org.id)
   const person = directory.find((entry) => entry.userId === userId)
   if (!person) throw new PlatformError("invalid_arguments", `No member ${userId} in ${identity.org.name}.`)
@@ -382,13 +386,17 @@ export async function addTeamMember(
  * responsables (HN-E05S13-20) : un responsable qui compose l'équipe n'en retire que des membres. Hors de
  * l'équipe, rien ne change (`removed: false`) ; présente à la lecture mais non supprimée, sa place a
  * changé entre-temps : un conflit, jamais un succès ni un refus (HN-E01S07-6).
+ * Sa règle nominative de lecture ou plus sur le dossier de l'équipe part avec elle, dans la même transaction
+ * (`ruleRemoved`) : gardée, elle ferait de la personne un invité qui lit toute l'équipe sans que personne le voie. Ses
+ * règles plus bas restent (les pages qu'on lui a partagées une à une) ; une règle « Aucun accès » reste aussi, elle ne
+ * fait que fermer. La retirer exige la gestion du dossier, décidée avant toute écriture.
  */
 export async function removeTeamMember(
   db: PlatformDb,
   identity: Identity,
   teamId: unknown,
   userId: unknown,
-): Promise<Mutation<{ teamId: string; userId: string; removed: boolean }>> {
+): Promise<Mutation<{ teamId: string; userId: string; removed: boolean; ruleRemoved: boolean }>> {
   const id = parseId(teamId, "team")
   const memberId = parseId(userId, "member")
   return inTransaction(db, "removeTeamMember", async (sql) => {
@@ -396,16 +404,21 @@ export async function removeTeamMember(
     requireComposer(identity, team)
     const directory = await memberDirectory(db, identity.org.id)
     const person = directory.find((entry) => entry.userId === memberId)
-    const done = (removed: boolean) => ({ data: { teamId: id, userId: memberId, removed }, target: person?.email ?? memberId, teamId: id })
+    const done = (removed: boolean, ruleRemoved = false) => ({ data: { teamId: id, userId: memberId, removed, ruleRemoved }, target: person?.email ?? memberId, teamId: id })
 
     const [link] = await sql<{ role: string }[]>`select role from platform.team_members where team_id = ${id} and user_id = ${memberId}`
     if (!link) return done(false)
     const admin = isOrgAdmin(identity)
     if (link.role === "lead" && !admin) throw new PlatformError("forbidden", `Only the administrators of ${identity.org.name} remove a lead of team ${team.name}.`)
+    const own = await folderRuleOf(sql, { orgId: identity.org.id, slug: team.slug, userId: memberId, opening: true })
+    if (own) await requireNodeLevel(db, identity, own.folder, "share")
     // Rien n'est verrouillé à la lecture : nommée responsable entre-temps, la personne n'est plus supprimée
     // par un responsable qui compose (HN-E05S13-20), et la course est un conflit.
     const removed = await sql`delete from platform.team_members where team_id = ${id} and user_id = ${memberId} and (${admin}::boolean or role = 'member') returning user_id`
     if (removed.length === 0) throw teamChanged("removeTeamMember", team)
-    return done(true)
+    if (!own) return done(true)
+    // Retirée entre-temps par un autre geste : elle est partie, comme demandé.
+    const dropped = await sql`delete from platform.access_rules where id = ${own.rule.id} returning id`
+    return done(true, dropped.length > 0)
   })
 }

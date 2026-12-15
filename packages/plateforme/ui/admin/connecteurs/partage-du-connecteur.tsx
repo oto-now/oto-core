@@ -7,8 +7,8 @@
 // « Lire et modifier », « Tout, avec accord », et « Gestion » pour un administrateur, qui seul l'accorde), et « Retirer
 // l'accès ». Le premier partage d'un connecteur personnel connecté chez le tiers (par autorisation) passe par une
 // confirmation : l'autre agira par ce compte, au nom de son propriétaire. Une équipe ou l'organisation propriétaire porte
-// sur sa ligne la pastille du niveau de ses membres (`partagesVusDuProprietaire`) : sa règle n'est pas une ligne à part,
-// et revenir à son défaut retire la règle au lieu d'en écrire une sans effet. Ajouter ou changer part à
+// sur sa ligne la pastille du niveau de ses membres (`partagesVusDuProprietaire`) : sa règle n'est pas une ligne à part ;
+// revenir à son défaut réécrit la règle d'une équipe à ce niveau, et retire celle de l'organisation. Ajouter ou changer part à
 // `POST /api/platform/admin/account-rules` (`setAccountRuleSchema`), retirer à `DELETE admin/account-rules/<id>` ;
 // `setAccountRule` décide le droit, la gestion du compte.
 //
@@ -169,9 +169,10 @@ type ProprietaireProps = {
 }
 
 /**
- * L'équipe ou l'organisation propriétaire et, sur sa ligne, le niveau de ses membres. Un niveau choisi pose sa règle ;
- * revenir au défaut du propriétaire retire la règle, au lieu d'en écrire une sans effet (comme l'équipe propriétaire
- * d'une page). Ni « Retirer l'accès » : ses membres gardent au moins le défaut.
+ * L'équipe ou l'organisation propriétaire et, sur sa ligne, le niveau de ses membres. Un niveau choisi pose sa règle.
+ * Revenir au défaut retire la règle de l'organisation, qui n'est jamais une règle précise ; celle de l'équipe se réécrit
+ * à ce niveau : retirée, une règle d'une autre équipe qui vise un de ses membres l'emporterait sur le défaut
+ * (`accountLevelOf`). Ni « Retirer l'accès » : ses membres gardent au moins le défaut.
  */
 function ProprietaireAuNiveau({ compte, nom, vu, actions, administre, envoyer, enCours }: ProprietaireProps) {
   const [choisi, setChoisi] = useChoixServi(vu.niveau)
@@ -180,7 +181,7 @@ function ProprietaireAuNiveau({ compte, nom, vu, actions, administre, envoyer, e
     const niveau = niveauLu(valeur)
     if (!niveau || niveau === "none" || niveau === vu.niveau || enCours) return
     const sujet = compte.owner.kind === "team" && compte.owner.teamId ? ({ kind: "team", id: compte.owner.teamId } as const) : ({ kind: "org" } as const)
-    const envoi = niveau === vu.defaut && vu.regle ? regleARetirer(vu.regle) : regleAPoser(compte.id, sujet, niveau)
+    const envoi = sujet.kind === "org" && niveau === vu.defaut && vu.regle ? regleARetirer(vu.regle) : regleAPoser(compte.id, sujet, niveau)
     if (!envoi) return
     setChoisi(valeur)
     if (!(await envoyer(envoi, annonceDuNiveau(nom, niveau)))) setChoisi(vu.niveau)

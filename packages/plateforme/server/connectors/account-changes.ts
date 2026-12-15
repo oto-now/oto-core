@@ -8,12 +8,13 @@ import { ACCOUNT_LEVELS } from "../access"
 import type { PlatformDb } from "../db"
 import { fromDatabaseError, inTransaction, invalidInput, isUniqueViolation, PlatformError } from "../errors"
 import type { Identity } from "../identity"
-import { orgLimits, requireAdmittedAccountOwner, requireUnderAccountsPerOwner, type LimitScope } from "../limits"
+import { orgLimits, requireAdmittedAccountOwner, requireUnderAccountsPerOwner, seatsConnector, type LimitScope } from "../limits"
 import { ownerNames } from "../directory"
 import { connectorScopeFor } from "../private-connectors/served"
 import { accountOwner, accountRows, accountView, labelTaken, managedAccount, summary, type AccountSummary } from "./accounts"
 import { openConnectorForAccount } from "./activations"
 import { closedConnector } from "./adoption"
+import { holdsSeatIn, seatRequired, seatsMaxIn } from "./seat-guard"
 
 /**
  * Désactive un compte (AC9) : réservé à qui le gère (la gestion : responsable d'un compte d'équipe,
@@ -100,8 +101,12 @@ export async function updateAccount(db: PlatformDb, identity: Identity, input: u
  * Réactive un compte désactivé (`POST admin/accounts/<id>/enable`), le pendant de `disableAccount` : réservé à qui le
  * gère ; son secret a été gardé, rien à ressaisir. Revérifie, dans la transaction qui l'écrit, ce que vérifie la
  * création : le connecteur ouvert (`openConnectorForAccount` : fermé par un administrateur, `not_enabled`, `closed`) et
- * les capacités de l'hôte (`account_owner_kinds`, `accounts_per_owner_max`). Refus : inconnu ou invisible (`not_found`),
- * non géré (`forbidden`), pas désactivé (`conflict`, `not_disabled`). Écrit sous le rôle du serveur.
+ * les capacités de l'hôte (`account_owner_kinds`, `accounts_per_owner_max`) ; pour le compte personnel relié chez un
+ * tiers d'un connecteur à sièges (`host_seats_max`), un siège valide de sa personne (`seat-guard.ts`), sans quoi un compte
+ * `seat_removed` ou `member_removed` reviendrait sans siège. Refus : inconnu ou invisible (`not_found`), non géré
+ * (`forbidden`), pas désactivé (`conflict`, `not_disabled`), sans siège valide (`forbidden`, `seat_required`), source de
+ * limites qui répond sans `host_seats_max` pour un connecteur à sièges, pour un compte relié chez le tiers (`internal`,
+ * rien n'est écrit ; un compte jamais relié se réactive). Écrit sous le rôle du serveur.
  */
 export async function enableAccount(db: PlatformDb, identity: Identity, input: unknown): Promise<AccountView> {
   const parsed = disableAccountSchema.safeParse(input)
@@ -115,6 +120,8 @@ export async function enableAccount(db: PlatformDb, identity: Identity, input: u
   const scope: LimitScope = { db, identity, limits: await orgLimits(identity.org) }
   requireAdmittedAccountOwner(scope, owner.kind)
   const connectors = await connectorScopeFor(db, identity, row.connector)
+  // Un connecteur à sièges : un compte personnel relié chez le tiers ne se réactive qu'avec un siège valide de sa personne.
+  const seated = owner.kind === "user" && owner.userId !== null && seatsConnector(row.connector)
   const enabled = await inTransaction(
     db,
     "enableAccount: accounts update",
@@ -122,11 +129,23 @@ export async function enableAccount(db: PlatformDb, identity: Identity, input: u
       const opened = await openConnectorForAccount(sql, identity, row.connector, connectors)
       if (opened !== "open") return opened
       await requireUnderAccountsPerOwner(sql, scope, { connector: row.connector, owner })
+      if (seated && owner.userId) {
+        const [{ linked }] = await sql<{ linked: boolean }[]>`select platform.account_linked_id(${id}) is not null as linked`
+        // Le plafond lu seulement pour un compte relié : un compte jamais relié ne coûte rien à l'hôte, et une clé absente
+        // ne le refuse pas (`internal` sinon, rien n'est écrit).
+        const seatsMax = linked ? seatsMaxIn(scope.limits, identity, row.connector) : null
+        // Sous la ligne de membre de la personne, partagée jusqu'à l'écriture (`holds_host_seat`) : un retrait de la
+        // désignation en cours finit avant, un retrait suivant désactive de nouveau ce compte.
+        if (seatsMax !== null && !(await holdsSeatIn(sql, { orgId: identity.org.id, userId: owner.userId, connector: row.connector, max: seatsMax }))) {
+          return { seatless: true as const }
+        }
+      }
       return sql`update platform.accounts set status = 'active' where id = ${id} and status = 'disabled' returning id`
     },
     "server",
   )
   if (typeof enabled === "string") throw await closedConnector(db, identity, row.connector, enabled)
+  if ("seatless" in enabled) throw await seatRequired(db, identity, row.connector)
   // Aucune ligne après la décision : le compte a changé entre la lecture et l'écriture.
   if (enabled.length === 0) {
     console.error(`[platform] enableAccount: no row written for account ${id}`)

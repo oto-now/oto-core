@@ -3,13 +3,15 @@
 // réécrits ici que les refus que le modèle doit lire dans les termes de l'outil (nom pris, objets
 // possédés). E05-S13 (AC-25) : une équipe a zéro, un ou plusieurs responsables (`add_lead`, `remove_lead`) ;
 // `set_lead` garde son sens, un seul responsable. Le dossier `<slug>` et `<slug>/contexte` d'une équipe créée naissent par le
-// déclencheur d'E01-S04 (P39), jamais par le service.
+// déclencheur d'E01-S04 (P39), jamais par le service. 2026-12-15 : `list` rend les invités de chaque équipe
+// (`server/team-guests.ts`), et `remove_member` dit si la règle de la personne sur le dossier de l'équipe est partie.
 import * as z from "zod/v4"
 import { createTeamSchema, emailSchema, orgSlugSchema, type TeamView } from "../../../schemas"
 import { findMember, findTeam } from "../../../server/admin/context"
 import { leadWord, sameEmail } from "../../../server/directory"
 import { isPlatformError, PlatformError } from "../../../server/errors"
 import type { Identity } from "../../../server/identity"
+import { guestText, listTeamGuests } from "../../../server/team-guests"
 import {
   addTeamMember,
   createTeam,
@@ -55,7 +57,7 @@ function leadsText(leads: readonly Person[]): string {
 async function list(call: OpCall): Promise<AdminOutput> {
   const identity = targetOf(call)
   const org = identity.org.slug
-  const teams = await listTeams(call.deps.db, identity)
+  const [teams, guests] = await Promise.all([listTeams(call.deps.db, identity), listTeamGuests(call.deps.db, identity)])
   if (teams.length === 0) {
     const text = `${org} has no team yet. Create one with admin_team {"op": "create", "org": "${org}", "name": "<Name>"}.`
     return { text, data: { teams: [] }, nextActions: ["admin_team create"] }
@@ -64,10 +66,13 @@ async function list(call: OpCall): Promise<AdminOutput> {
     const leads = leadsOf(team)
     // Un responsable sans email (ligne écrite sans email, E01-S09) : le texte le dit (M20).
     const named = leads.map((lead) => `${lead.name} ${lead.email || "(no email)"}`).join(", ")
-    return `- ${team.slug} · ${team.name} · ${leads.length === 0 ? "no lead" : `${leadWord(leads.length)} ${named}`} · ${plural(team.members.length, "member", "members")}`
+    const invited = guests.get(team.id) ?? []
+    const guestPart = invited.length > 0 ? ` · guests (read the whole team without being members): ${invited.map(guestText).join(", ")}` : ""
+    return `- ${team.slug} · ${team.name} · ${leads.length === 0 ? "no lead" : `${leadWord(leads.length)} ${named}`} · ${plural(team.members.length, "member", "members")}${guestPart}`
   }
   // `lead` (le premier) reste pour qui le lisait ; `leads` les nomme tous (AC-25).
-  const data = teams.map((team) => ({ slug: team.slug, name: team.name, lead: leadsOf(team)[0] ?? null, leads: leadsOf(team), members: team.members.length }))
+  const guestsOf = (team: TeamView) => (guests.get(team.id) ?? []).map(({ kind, name, level }) => ({ kind, name, level }))
+  const data = teams.map((team) => ({ slug: team.slug, name: team.name, lead: leadsOf(team)[0] ?? null, leads: leadsOf(team), members: team.members.length, guests: guestsOf(team) }))
   return { text: listLines(teams, line).join("\n"), data: { teams: data }, nextActions: ["admin_team create", "admin_team add_member"] }
 }
 
@@ -184,8 +189,11 @@ async function removeMember(call: OpCall): Promise<AdminOutput> {
   if (!removed.data.removed) throw notInTeam
   const leads = leadsOf(team).filter((lead) => !sameEmail(lead.email, email))
   const count = plural(team.members.length - 1, "member", "members")
-  const text = `${member.name} removed from team ${team.name} (${count}; ${leadsText(leads)}).`
-  return { text, data: { team: { slug: team.slug }, member: { name: member.name, email: member.email } }, target: `team:${team.slug}`, nextActions: AFTER_WRITE }
+  // Sa règle sur le dossier part avec elle (`removeTeamMember`) : sinon elle lirait encore toute l'équipe, en invitée.
+  const rule = removed.data.ruleRemoved ? ` Their own level on every page of the team (a rule on its folder) is removed too; the pages shared with them one by one stay.` : ""
+  const text = `${member.name} removed from team ${team.name} (${count}; ${leadsText(leads)}).${rule}`
+  const data = { team: { slug: team.slug }, member: { name: member.name, email: member.email }, rule_removed: removed.data.ruleRemoved }
+  return { text, data, target: `team:${team.slug}`, nextActions: AFTER_WRITE }
 }
 
 /** Des objets nommés : leurs premiers noms, et leur nombre quand la liste n'en porte que le début. */
@@ -254,7 +262,7 @@ export const TEAM_OPS: OpTable = {
     schema: z.object({ org: orgSlugSchema }),
     org: "target",
     twoStep: false,
-    summary: "Lists the teams of the organisation with their slug, lead and number of members.",
+    summary: "Lists the teams of the organisation with their slug, lead, number of members and guests (who read the whole team without being members).",
     example: { org: "acme" },
     refusals: [],
     run: list,
@@ -317,7 +325,7 @@ export const TEAM_OPS: OpTable = {
     schema: z.object({ ...onTeam, email: emailSchema }),
     org: "target",
     twoStep: false,
-    summary: "Removes a person from a team, a lead included; the other leads stay leads.",
+    summary: "Removes a person from a team, a lead included, with their own level on the team folder; the other leads stay leads.",
     example: { org: "acme", team: "support", email: "marc@acme.example" },
     refusals: ["not_found: <email> is not a member of team <name>."],
     run: removeMember,

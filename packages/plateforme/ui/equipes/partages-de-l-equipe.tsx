@@ -5,7 +5,9 @@
 // lecture : rien ne s'y règle ; chaque contenu est un lien vers sa page, où « Partager » le règle. Construit comme « Les
 // personnes de … » : des sections empilées sous leur compte, une rangée par contenu, l'objet à gauche et sa précision
 // au bout ; sur un écran étroit, la précision passe sous le titre. Ouvert par le « ⋯ » de la section de l'équipe, pour
-// ses membres et qui administre. Sans lui, une équipe ne voit nulle part ce qu'elle partage.
+// ses membres et qui administre. Sans lui, une équipe ne voit nulle part ce qu'elle partage. 2026-12-15 (décidé par JB) :
+// en tête, ses invités (« Invités · n »), qui lisent toute l'équipe par un partage sur son dossier sans en être membres ;
+// le dossier n'est plus parmi les contenus partagés, ses partages sont ces invités.
 import { LinkBreak } from "@phosphor-icons/react/dist/csr/LinkBreak"
 import type { NodeKind, ShareLevel, ShareSubject, TeamShares } from "../../schemas"
 import { natureDuGenre, titreDeContexte } from "../arbre/depuis-l-arbre"
@@ -14,12 +16,12 @@ import { Dialog } from "../ds/react/dialog"
 import { AnimatedIcon } from "../ds/react/icon"
 import { NotePanel } from "../ds/react/note-panel"
 import { cx } from "../ds/react/outils"
-import { Button } from "../ds/react/primitives"
+import { Avatar, Button } from "../ds/react/primitives"
 import { Row, RowList } from "../ds/react/row-list"
 import { useHote } from "../hote/navigation"
 import { GlypheDeNature } from "../noeud/glyphes"
-import { NiveauLu } from "../noeud/partage-visuel"
-import { PARTAGES_D_EQUIPE } from "./libelles"
+import { MarqueDuSujet, NiveauLu } from "../noeud/partage-visuel"
+import { INVITES, PARTAGES_D_EQUIPE } from "./libelles"
 
 const ANCRE = "equipe-partages"
 
@@ -103,6 +105,33 @@ function LiensCasses({ partages, prefixeDesPages }: Navigation & { partages: Tea
   )
 }
 
+/** Ses invités : qui lit toute l'équipe sans en être membre, et à quel niveau ; rien sans invité. Ils se règlent dans « Les personnes de … ». */
+function Invites({ partages }: { partages: TeamShares }) {
+  if (partages.guests.length === 0) return null
+  return (
+    <section aria-labelledby={`${ANCRE}-invites`} className="flex flex-col gap-2">
+      <h3 id={`${ANCRE}-invites`} className="oto-caption">
+        {INVITES.titre(partages.guests.length)}
+      </h3>
+      <p className="oto-caption">{INVITES.explication(partages.team.name)}</p>
+      <RowList className="flex flex-col gap-1" aria-label={INVITES.liste(partages.team.name)}>
+        {partages.guests.map((invite) => (
+          <Row
+            key={`${invite.kind}:${invite.id}`}
+            lead={invite.kind === "person" ? <Avatar name={invite.name} size="sm" aria-hidden="true" /> : <MarqueDuSujet portee={invite.kind === "team" ? "equipe" : "all"} />}
+            end={<NiveauLu niveau={invite.level} />}
+          >
+            <span className="ms-2 flex min-w-0 flex-1 items-center gap-2">
+              <span className="truncate">{invite.kind === "organisation" ? INVITES.organisation : invite.name}</span>
+              {invite.kind === "team" && <span className="oto-caption">· {INVITES.equipe}</span>}
+            </span>
+          </Row>
+        ))}
+      </RowList>
+    </section>
+  )
+}
+
 function Partages({ partages, prefixeDesPages }: Navigation & { partages: TeamShares }) {
   return (
     <section aria-labelledby={`${ANCRE}-partages`} className="flex flex-col gap-2">
@@ -181,6 +210,7 @@ export function PartagesDeLEquipe({ partages, prefixeDesPages, onFermer }: Parta
     >
       <div className="flex flex-col gap-4">
         {partages.brokenTotal > 0 && <LiensCasses partages={partages} prefixeDesPages={prefixeDesPages} />}
+        <Invites partages={partages} />
         <Partages partages={partages} prefixeDesPages={prefixeDesPages} />
         <Recus partages={partages} prefixeDesPages={prefixeDesPages} />
       </div>
