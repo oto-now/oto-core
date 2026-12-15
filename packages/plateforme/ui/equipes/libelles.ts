@@ -173,3 +173,41 @@ export const PARTAGES_D_EQUIPE = {
   meneA: " mène à ",
   etAutresLiens: (nombre: number) => `et ${pluriel(nombre, "autre lien", "autres liens")}`,
 } as const
+
+/**
+ * Les invités d'une équipe dans « Les personnes de … » (décidé par JB le 2026-12-15, `droits-d-acces.md` § Les invités
+ * d'une équipe) : qui lit ou modifie toute l'équipe par un partage sur son dossier sans en être membre, et les gestes
+ * de qui compose (« Peut lire », « Peut modifier », « Rendre membre… », « Retirer l'accès »).
+ */
+export const INVITES = {
+  titre: (nombre: number) => `Invités · ${nombre}`,
+  explication: (equipe: string) =>
+    `Ils lisent ou modifient toutes les pages de ${equipe} par un partage, sans être membres : leur Claude ne reçoit pas le Contexte de l'équipe et n'utilise pas ses connecteurs.`,
+  liste: (equipe: string) => `Les invités de ${equipe}`,
+  equipe: "équipe",
+  organisation: "Toute l'organisation",
+  accesDe: (nom: string) => `Accès de ${nom} à toute l'équipe`,
+  rendreMembre: "Rendre membre…",
+  retirer: "Retirer l'accès",
+  /** Le sujet d'une question : la personne par son nom, une équipe et l'organisation par leur article. */
+  sujet: (invite: { kind: "person" | "team" | "organisation"; name: string }) =>
+    invite.kind === "person" ? invite.name : invite.kind === "team" ? `l'équipe ${invite.name}` : "toute l'organisation",
+  membre: {
+    titre: (nom: string, equipe: string) => `Rendre ${nom} membre de ${equipe} ?`,
+    texte: (niveau: string) =>
+      `Il garde « ${niveau} » sur toutes les pages. En plus, son Claude recevra le Contexte de l'équipe à chaque conversation et pourra utiliser les connecteurs de l'équipe.`,
+    geste: "Rendre membre",
+    annuler: "Annuler",
+    fait: (nom: string, equipe: string) => `${nom} est membre de ${equipe}.`,
+  },
+  retrait: {
+    titre: (sujet: string, equipe: string) => `Retirer l'accès de ${sujet} à toute l'équipe ${equipe} ?`,
+    texte: "Il garde les pages qu'on lui a partagées une à une.",
+    geste: "Retirer l'accès",
+    garder: "Garder",
+    fait: (sujet: string, equipe: string) => `L'accès de ${sujet} à toute l'équipe ${equipe} est retiré.`,
+  },
+  change: (nom: string, niveau: string) => `${nom} : ${niveau.toLowerCase()} sur toute l'équipe.`,
+  /** Ajouté à « Retirer X de l'équipe ? » quand la personne a son propre niveau sur le dossier, qui part avec elle. */
+  niveauQuiPart: "Son niveau sur toutes les pages de l'équipe part avec elle ; les pages qu'on lui a partagées une à une restent.",
+} as const

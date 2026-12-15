@@ -1566,6 +1566,12 @@ describe("« Les partages de … » a team, from the « ⋯ » of its section", 
   const donnees = { arbre: { data: { tree: INVITEE, truncated: false } }, equipes: { data: [...EQUIPES, { slug: "support", name: "Support" }] }, equipesDeLaPersonne: ["ventes"] }
   const PARTAGES = {
     team: { slug: "ventes", name: "Ventes" },
+    // 2026-12-15 : les invités de l'équipe, en tête.
+    guests: [
+      { kind: "person", id: "u-marc", name: "Marc Petit", level: "read", ruleId: "r-marc" },
+      { kind: "team", id: "t-support", name: "Support", level: "write", ruleId: "r-support" },
+      { kind: "organisation", id: "o-demo", name: "Démo", level: "read", ruleId: "r-org" },
+    ],
     opened: [
       {
         path: "ventes/devis",
@@ -1608,6 +1614,9 @@ describe("« Les partages de … » a team, from the « ⋯ » of its section", 
 
     await waitFor(() => expect(dialogue.getByRole("list", { name: "Les contenus de Ventes partagés hors de l'équipe" })).toBeInTheDocument())
     expect(appels).toEqual([{ url: "/api/platform/teams/ventes/shares", methode: "GET", corps: undefined }])
+    // En tête, ses invités : qui lit toute l'équipe sans en être membre, et à quel niveau.
+    expect(dialogue.getAllByRole("heading", { level: 3 })[0]).toHaveTextContent("Invités · 3")
+    expect(lignes(dialogue.getByRole("list", { name: "Les invités de Ventes" }))).toEqual(["MPMarc PetitMarc PetitPeut lire", "Support· équipePeut modifier", "Toute l'organisationPeut lire"])
     expect(dialogue.getByRole("heading", { level: 3, name: "1 contenu partagé hors de l'équipe" })).toBeInTheDocument()
     expect(lignes(dialogue.getByRole("list", { name: "Les contenus de Ventes partagés hors de l'équipe" }))).toEqual(["Devisavec Support, toute l'organisationPeut lireavec Paul GirardPeut modifier"])
     expect(dialogue.getAllByRole("link", { name: "Devis" }).map((lien) => lien.getAttribute("href"))).toEqual(["/n/ventes/devis", "/n/ventes/devis"])
@@ -1622,7 +1631,7 @@ describe("« Les partages de … » a team, from the « ⋯ » of its section", 
   })
 
   it("should say under each count, in one line, how to share when nothing is shared outside, and nothing more when no team shares with it, without a note", async () => {
-    simulerLAPI({ data: { ...PARTAGES, opened: [], received: [], brokenLinks: [], brokenTotal: 0 } })
+    simulerLAPI({ data: { ...PARTAGES, guests: [], opened: [], received: [], brokenLinks: [], brokenTotal: 0 } })
     const dialogue = await ouvrir(monter(donnees))
 
     expect(dialogue.getAllByRole("heading", { level: 3 }).map((titre) => titre.textContent)).toEqual(["0 contenu partagé hors de l'équipe", "0 contenu partagé par d'autres équipes"])

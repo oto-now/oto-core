@@ -3,6 +3,7 @@
 // lecture, des règles d'accès, des contenus et des liens. Réservé aux membres de l'équipe et aux administrateurs, décidé
 // avant toute lecture. Lu par `GET teams/<slug>/shares` (le dialogue « Les partages de … ») et par la fonction
 // `team.shares`. Sans lui, une équipe ne voit nulle part ce qu'elle partage, et tient ce catalogue à la main.
+// 2026-12-15 : en tête, ses invités (`team-guests.ts`) ; les règles de son dossier ne figurent plus parmi les partages de pages.
 import { normalizeTitle } from "../schemas/nodes"
 import { BROKEN_LINKS_MAX, teamSharesArgsSchema, type ShareLevel, type ShareSubject, type TeamShares, type TeamSharesArgs } from "../schemas/team-shares"
 import { ACCESS_LEVELS, isOrgAdmin, nodeLevels, teamReadLevels, type AccessLevel } from "./access"
@@ -13,6 +14,7 @@ import { boundedList, inTransaction, PlatformError } from "./errors"
 import type { Identity } from "./identity"
 import { formatCount } from "./nodes/document"
 import { guestTeamsOf } from "./nodes/guest-entries"
+import { guestsOf, guestText, readFolderRules, type FolderRule } from "./team-guests"
 import { comparePaths, kindOf } from "./nodes/view"
 
 const RANK: Record<ShareLevel, number> = { read: 1, write: 2, manage: 3 }
@@ -26,7 +28,7 @@ function reserved(given: string): PlatformError {
   return new PlatformError("forbidden", `The shares of team ${given} are reserved to its members and to the administrators. Ask a member of the team, or an administrator.`)
 }
 
-type Facts = { rules: RuleRow[]; nodes: NodeRow[]; links: LinkRow[] }
+type Facts = { rules: RuleRow[]; nodes: NodeRow[]; links: LinkRow[]; folder: FolderRule[] }
 
 /** Les règles qui partagent les contenus de l'équipe, les contenus publiés des autres équipes et les liens de ses contenus, en une transaction. */
 function readFacts(db: PlatformDb, orgId: string, team: { id: string; slug: string }, otherSlugs: readonly string[]): Promise<Facts> {
@@ -47,7 +49,8 @@ function readFacts(db: PlatformDb, orgId: string, team: { id: string; slug: stri
         join platform.nodes t on t.id = l.target_node_id
        where l.org_id = ${orgId} and s.deleted_at is null and s.status = 'published' and t.deleted_at is null
          and split_part(s.path, '/', 1) = ${team.slug}`
-    return { rules, nodes, links }
+    const folder = await readFolderRules(sql, orgId, [team.slug])
+    return { rules, nodes, links, folder }
   })
 }
 
@@ -102,7 +105,8 @@ export async function teamShares(db: PlatformDb, identity: Identity, given: stri
   ])
   const reads = (levels: ReadonlyMap<string, AccessLevel>) => (id: string) => (levels.get(id) ?? ACCESS_LEVELS.none) >= ACCESS_LEVELS.read
 
-  const opened = [...new Set(facts.rules.map((rule) => rule.node_id))]
+  // Le dossier de l'équipe : ses règles font ses invités, pas un partage de page.
+  const opened = [...new Set(facts.rules.filter((rule) => rule.path !== team.slug).map((rule) => rule.node_id))]
     .filter(reads(mine))
     .flatMap((id) => {
       const rules = facts.rules.filter((rule) => rule.node_id === id)
@@ -114,8 +118,10 @@ export async function teamShares(db: PlatformDb, identity: Identity, given: stri
   const broken = facts.links
     .filter((link) => reads(mine)(link.from_id) && !reads(theirs)(link.to_id))
     .sort((a, b) => comparePaths({ path: a.from_path }, { path: b.from_path }) || comparePaths({ path: a.target_path }, { path: b.target_path }))
+  const guestNames = { teams: new Map(roster.teams.map((one) => [one.id, one.name])), people: names.people, organisation: { id: identity.org.id, name: identity.org.name } }
   return {
     team: { slug: team.slug, name: team.name },
+    guests: guestsOf(facts.folder, team, names.members, guestNames),
     opened,
     received: guestTeamsOf(others, facts.nodes.filter((node) => reads(theirs)(node.id) && reads(mine)(node.id))).map((from) => ({
       team: { slug: from.slug, name: from.name },
@@ -141,6 +147,9 @@ function sharesText(shares: TeamShares): string {
   const more = shares.brokenTotal - shares.brokenLinks.length
   return [
     `Shares of team ${shares.team.name} (generated from access rights).`,
+    shares.guests.length > 0
+      ? `Read the whole team without being members: ${boundedList(shares.guests.map(guestText))}.`
+      : "Nobody reads the whole team without being a member.",
     opened.length > 0 ? `Shared outside the team (${formatCount(opened.length)}):` : "Nothing is shared outside the team.",
     ...(opened.length > 0 ? [boundedList(opened, "\n")] : []),
     received.length > 0 ? "Shared with the team by other teams:" : "No other team shares anything with it.",
@@ -162,7 +171,7 @@ async function run(context: FunctionContext, args: TeamSharesArgs): Promise<Func
   const shares = await teamShares(context.db, context.identity, teamOfCall(context.identity, args))
   return {
     text: sharesText(shares),
-    data: { team: shares.team.slug, opened: shares.opened.length, received: shares.received.reduce((sum, from) => sum + from.entries.length, 0), broken_links: shares.brokenTotal },
+    data: { team: shares.team.slug, guests: shares.guests.map(({ kind, name, level }) => ({ kind, name, level })), opened: shares.opened.length, received: shares.received.reduce((sum, from) => sum + from.entries.length, 0), broken_links: shares.brokenTotal },
     next: ["node.access"],
   }
 }
@@ -173,7 +182,7 @@ export const teamSharesFunction = defineFunction({
   class: "read",
   origin: "paquet",
   description:
-    "Lists what a team shares, computed from the access rights: its contents shared outside the team (with which team, person or the whole organisation, at which level), what other teams share with it, and the links of its contents that its own members cannot open. Use it when the user asks what their team shares, with whom, or what was shared with it. Reserved to the members of the team and to the administrators. In French: partages de l'équipe, ce qu'on partage, ce qu'on nous a partagé.",
+    "Lists what a team shares, computed from the access rights: who reads the whole team without being a member (its guests), its contents shared outside the team (with which team, person or the whole organisation, at which level), what other teams share with it, and the links of its contents that its own members cannot open. Use it when the user asks what their team shares, with whom, or what was shared with it. Reserved to the members of the team and to the administrators. In French: partages de l'équipe, ce qu'on partage, ce qu'on nous a partagé.",
   schema: teamSharesArgsSchema,
   examples: [{}, { team: "ventes" }],
   refusals: [

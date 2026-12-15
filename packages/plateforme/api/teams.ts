@@ -4,7 +4,9 @@
 // `GET teams/<slug>` : le panneau d'une équipe, lu par le « ⋯ » de sa section du rail (`server/team-panel.ts`) ;
 // `GET teams/<slug>/deletion` : ce que sa suppression emporterait ou ce qui la bloque, lu par la confirmation (1.4.13).
 // `GET teams/<slug>/shares` : les partages de l'équipe, pour ses membres et les administrateurs (`server/team-shares.ts`).
+// `POST teams/<id>/guests/<userId>` : rendre membre un invité de l'équipe (`admitTeamGuest`, 2026-12-15).
 import { createTeamSchema } from "../schemas"
+import { admitTeamGuest } from "../server/team-admission"
 import { teamPanel } from "../server/team-panel"
 import { teamShares } from "../server/team-shares"
 import { addTeamMember, createTeam, deleteTeam, describeTeamDeletion, removeTeamMember, setTeamMemberRole, teamSlug, updateTeam } from "../server/teams"
@@ -14,6 +16,7 @@ import { idOrNull } from "./ids"
 const MEMBERS = { 1: "members" } as const
 const DELETION = { 1: "deletion" } as const
 const SHARES = { 1: "shares" } as const
+const GUESTS = { 1: "guests" } as const
 
 export const teamsRoutes: ResourceRoutes = {
   GET: [
@@ -56,6 +59,16 @@ export const teamsRoutes: ResourceRoutes = {
       target: ({ body }) => idOrNull(typeof body === "object" && body !== null && "userId" in body ? body.userId : null),
       async handle({ db, identity, params, body }) {
         const { data, target, teamId } = await addTeamMember(db, identity, params[0], body)
+        return { status: 200, data: { membership: data }, journal: { target, teamId } }
+      },
+    },
+    // Rendre membre un invité : l'adhésion, et sa règle sur le dossier gardée ou retirée selon son niveau.
+    {
+      params: 3,
+      fixed: GUESTS,
+      target: ({ params }) => idOrNull(params[2]),
+      async handle({ db, identity, params }) {
+        const { data, target, teamId } = await admitTeamGuest(db, identity, params[0], params[2])
         return { status: 200, data: { membership: data }, journal: { target, teamId } }
       },
     },

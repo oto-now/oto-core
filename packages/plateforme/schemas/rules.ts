@@ -3,6 +3,7 @@
 // et que le panneau `ReglesDuNoeud` reçoit tels quels.
 import * as z from "zod/v4"
 import { nodePathSchema } from "./nodes"
+import type { TeamGuest } from "./teams"
 
 /** Les quatre niveaux, du plus bas au plus haut (H65 : 0 aucun … 3 gestion). */
 export const ACCESS_LEVEL_NAMES = ["none", "read", "write", "manage"] as const
@@ -64,6 +65,12 @@ export type NodeRulesView = {
    * les règles ; « Droits de Tout le monde… » du rail les lit avec la racine, que la page d'un nœud lit à part.
    */
   subjects?: { organisation: string; teams: { id: string; name: string }[]; people: { id: string; name: string }[] }
+  /**
+   * Les invités de l'équipe dont le dossier porte ce nœud (le premier segment de son chemin), lus avec `people`, pour les
+   * membres de cette équipe et les administrateurs seuls : chacun avec la règle du dossier (`TeamGuest`) et son niveau réel
+   * sur ce nœud (`here`), une règle plus proche comprise ; absent ou `null` hors d'une équipe, ou pour un autre lecteur.
+   */
+  teamGuests?: { team: { id: string; slug: string; name: string }; guests: (TeamGuest & { here: AccessLevelName })[] } | null
 }
 
 export type RuledNodeView = { path: string; title: string; rulesCount: number }

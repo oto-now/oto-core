@@ -78,6 +78,7 @@ export type {
   PlatformAccessView,
   StaffAddedMemberView,
   TeamDeletionView,
+  TeamGuest,
   TeamView,
   UpdateTeam,
 } from "./teams"
