@@ -11,7 +11,8 @@
 // (`aria-describedby`). Le partage d'une page ne passe ni l'un ni l'autre.
 //
 // Sorti de `partage-du-noeud.tsx` (`AjoutDAcces`, `Suggestions`), sans changement de geste ni de mot (`PARTAGE`) ; la ref
-// est celle du champ de saisie, pour le panneau qui replie le focus quand la relecture l'emporte.
+// est celle du champ de saisie, pour le panneau qui replie le focus quand la relecture l'emporte. Les sièges d'un
+// connecteur (`admin/connecteurs/sieges-du-connecteur.tsx`) le reprennent pour une personne seule, avec leurs mots (`mots`).
 import { forwardRef, useId, useState, type ChangeEvent, type KeyboardEvent } from "react"
 import { MagnifyingGlass } from "@phosphor-icons/react/dist/csr/MagnifyingGlass"
 import { UsersThree } from "@phosphor-icons/react/dist/csr/UsersThree"
@@ -83,6 +84,8 @@ type ChampDAjoutDAccesProps = {
   enCours: boolean
   /** « Toute l'organisation » parmi les réponses (fiche d'ajout d'un connecteur) : son ajout, et sa raison si elle est refusée. */
   organisation?: { ajouter: () => void; refus?: string }
+  /** Le nom du champ et la réponse vide, quand on n'y cherche pas « une personne ou une équipe » ; ceux du partage sinon. */
+  mots?: { ajouter: string; rienTrouve: string }
 }
 
 /** Les réponses à la saisie : toute l'organisation d'abord, si le panneau la propose, puis les candidats ; huit au plus. */
@@ -92,7 +95,7 @@ function reponsesA(cherche: string, candidats: ChampDAjoutDAccesProps["candidats
   return toutes.filter((reponse) => normalizeTitle(reponse.nom).includes(cherche)).slice(0, 8)
 }
 
-export const ChampDAjoutDAcces = forwardRef<HTMLInputElement, ChampDAjoutDAccesProps>(function ChampDAjoutDAcces({ candidats, ajouter, enCours, organisation }, ref) {
+export const ChampDAjoutDAcces = forwardRef<HTMLInputElement, ChampDAjoutDAccesProps>(function ChampDAjoutDAcces({ candidats, ajouter, enCours, organisation, mots = PARTAGE }, ref) {
   const id = useId()
   const [saisie, setSaisie] = useState("")
   const [rang, setRang] = useState(-1)
@@ -134,8 +137,8 @@ export const ChampDAjoutDAcces = forwardRef<HTMLInputElement, ChampDAjoutDAccesP
         ref={ref}
         type="text"
         role="combobox"
-        aria-label={PARTAGE.ajouter}
-        placeholder={PARTAGE.ajouter}
+        aria-label={mots.ajouter}
+        placeholder={mots.ajouter}
         aria-autocomplete="list"
         aria-expanded={ouverte}
         aria-controls={ouverte ? `${id}-liste` : undefined}
@@ -149,7 +152,7 @@ export const ChampDAjoutDAcces = forwardRef<HTMLInputElement, ChampDAjoutDAccesP
         onKeyDown={clavier}
         start={<AnimatedIcon as={MagnifyingGlass} anim="magnify" size="xs" />}
       />
-      {ouverte && (trouves.length > 0 ? <Suggestions id={`${id}-liste`} trouves={trouves} rang={rang} choisir={(reponse) => void choisir(reponse)} /> : <p className="oto-caption">{PARTAGE.rienTrouve}</p>)}
+      {ouverte && (trouves.length > 0 ? <Suggestions id={`${id}-liste`} trouves={trouves} rang={rang} choisir={(reponse) => void choisir(reponse)} /> : <p className="oto-caption">{mots.rienTrouve}</p>)}
     </div>
   )
 })

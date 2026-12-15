@@ -1457,3 +1457,130 @@ describe("EcranConnecteurs, a tool that connects in several ways", () => {
     expect(detail.queryByLabelText("Clé du compte")).toBeNull()
   })
 })
+
+describe("EcranConnecteurs, the seats of a service paid by the application", () => {
+  const NADIA = "0b6f1f0e-1c1a-4a8e-9a51-0d7c1a2b3c03"
+  const HEBERGE: OrgConnector = { ...CRM, connector: "messagerie", label: "Messagerie Pro", functions: [{ name: "messagerie.send", class: "sensitive" }] }
+  const siege = (id: string, nom: string, jour: string, linked: boolean) => ({ user: { id, name: nom }, assignedAt: `2026-12-${jour}T09:00:00.000Z`, assignedBy: { id: "user-ada", name: "Ada Martin" }, linked })
+  /** Plafond 2 : Léa et Paul dans les deux premières, Léa connectée ; Nadia désignée après un plafond baissé. */
+  const SIEGES: NonNullable<DonneesDesConnecteurs["sieges"]> = [
+    {
+      connector: "messagerie",
+      held: false,
+      seats: { max: 2, used: 3, linked: 1, seats: [siege(LEA, "Léa Bernard", "01", true), siege(PAUL, "Paul Durand", "02", false), siege(NADIA, "Nadia Finet", "03", false)] },
+    },
+  ]
+  const ilot = () => within(screen.getByRole("region", { name: "Sièges Messagerie Pro" }))
+
+  it("should show an administrator the ceiling, the designations in order and their state, and nothing to a member without seats data", () => {
+    rendre({ ...ADMINISTRE, connectors: [MAIL, CRM, HEBERGE], sieges: SIEGES })
+    const sieges = ilot()
+    expect(sieges.getByText("3 sièges attribués sur 2 · 1 compte connecté")).toBeInTheDocument()
+    const lignes = within(sieges.getByRole("list", { name: "Les sièges Messagerie Pro" })).getAllByRole("listitem")
+    expect(lignes.map((ligne) => ligne.textContent)).toEqual([
+      expect.stringContaining("Léa BernardDepuis le 1 décembre 2026 par Ada Martin · Compte connecté"),
+      expect.stringContaining("Paul DurandDepuis le 2 décembre 2026 par Ada Martin · Pas encore connecté"),
+      expect.stringContaining("Nadia FinetDepuis le 3 décembre 2026 par Ada Martin · Au-delà des 2 sièges : ne peut pas se connecter"),
+    ])
+    expect(sieges.getByText("Tous les sièges sont attribués : retirez-en un pour en attribuer un autre.")).toBeInTheDocument()
+    expect(sieges.getByRole("button", { name: "Retirer le siège de Léa Bernard" })).toBeInTheDocument()
+    cleanup()
+    rendre({ connectors: [MAIL, CRM, HEBERGE] })
+    expect(screen.queryByRole("region", { name: /^Sièges/ })).toBeNull()
+  })
+
+  it("should offer only members without a seat, and designate the one chosen", async () => {
+    fetchMock.mockResolvedValue(reponse(200, { data: { seats: SIEGES[0].seats } }))
+    const libres = [{ ...SIEGES[0], seats: { ...SIEGES[0].seats!, used: 1, seats: [siege(LEA, "Léa Bernard", "01", true)] } }]
+    rendre({ ...ADMINISTRE, connectors: [MAIL, CRM, HEBERGE], sieges: libres })
+    const champ = ilot().getByRole("combobox", { name: "Attribuer un siège à un membre" })
+    fireEvent.change(champ, { target: { value: "léa" } })
+    expect(ilot().getByText("Aucun membre de ce nom.")).toBeInTheDocument()
+    fireEvent.change(champ, { target: { value: "paul" } })
+    fireEvent.click(ilot().getByRole("option", { name: "Paul Durand" }))
+    await waitFor(() => expect(rafraichir).toHaveBeenCalled())
+    expect(envois()).toEqual([{ url: "/api/platform/admin/connector-seats/messagerie", methode: "POST", corps: { userId: PAUL } }])
+  })
+
+  it("should say the refusals of a designation in French: every seat taken, the service not open, the ceiling unread", async () => {
+    const vides = [{ ...SIEGES[0], seats: { ...SIEGES[0].seats!, used: 0, linked: 0, seats: [] } }]
+    const refus = [
+      { statut: 403, erreur: { code: "forbidden", details: { reason: "limit", limit: "host_seats_max", max: 2 } }, phrase: "Tous les sièges de ce service sont attribués (2)." },
+      { statut: 403, erreur: { code: "not_enabled", details: { reason: "host_closed" } }, phrase: "Ce service n'est pas ouvert à votre organisation sur cette application. Demandez-le à l'équipe qui la gère." },
+      { statut: 500, erreur: { code: "internal" }, phrase: "L'offre de l'organisation pour ce service n'a pas pu être lue : rien n'a été enregistré. Réessayez plus tard." },
+    ]
+    for (const { statut, erreur, phrase } of refus) {
+      fetchMock.mockResolvedValueOnce(reponse(statut, { error: erreur }))
+      rendre({ ...ADMINISTRE, connectors: [MAIL, CRM, HEBERGE], sieges: vides })
+      fireEvent.change(ilot().getByRole("combobox", { name: "Attribuer un siège à un membre" }), { target: { value: "nadia" } })
+      fireEvent.click(ilot().getByRole("option", { name: "Nadia Finet" }))
+      expect(await ilot().findByRole("alert")).toHaveTextContent(phrase)
+      cleanup()
+    }
+    expect(rafraichir).not.toHaveBeenCalled()
+  })
+
+  it("should say before removing a seat that the connected account goes with it, then remove it", async () => {
+    fetchMock.mockResolvedValue(reponse(200, { data: { removal: { userId: LEA, releasedLinkedIds: ["acc_1"] } } }))
+    rendre({ ...ADMINISTRE, connectors: [MAIL, CRM, HEBERGE], sieges: SIEGES })
+    fireEvent.click(ilot().getByRole("button", { name: "Retirer le siège de Léa Bernard" }))
+    expect(ilot().getByText("Retirer le siège de Léa Bernard ? Son compte Messagerie Pro connecté sera désactivé, et cette personne ne pourra le reconnecter sans un nouveau siège.")).toBeInTheDocument()
+    expect(fetchMock).not.toHaveBeenCalled()
+    fireEvent.click(ilot().getByRole("button", { name: "Retirer le siège" }))
+    await waitFor(() => expect(rafraichir).toHaveBeenCalled())
+    expect(envois()).toEqual([{ url: `/api/platform/admin/connector-seats/messagerie/${LEA}`, methode: "DELETE", corps: undefined }])
+    // Sans compte connecté, la question le dit autrement.
+    fireEvent.click(ilot().getByRole("button", { name: "Retirer le siège de Paul Durand" }))
+    expect(ilot().getByText("Retirer le siège de Paul Durand ? Cette personne ne pourra plus connecter de compte Messagerie Pro.")).toBeInTheDocument()
+  })
+
+  it("should tell a member only whether they hold a seat of each service, with no list and no gesture", () => {
+    const AUTRE: OrgConnector = { ...HEBERGE, connector: "agenda", label: "Agenda Pro" }
+    rendre({ connectors: [MAIL, CRM, HEBERGE, AUTRE], sieges: [{ connector: "messagerie", held: true, seats: null }, { connector: "agenda", held: false, seats: null }] })
+    const vos = within(screen.getByRole("region", { name: "Vos sièges" }))
+    expect(vos.getByText("Un siège Messagerie Pro vous est attribué.")).toBeInTheDocument()
+    expect(vos.getByText("Agenda Pro : aucun siège ne vous est attribué. Demandez-en un à un administrateur.")).toBeInTheDocument()
+    expect(vos.queryByRole("button")).toBeNull()
+    expect(vos.queryByRole("combobox")).toBeNull()
+    expect(screen.queryByRole("region", { name: /^Sièges/ })).toBeNull()
+  })
+
+  it("should keep the list and the removal but offer no designation when the ceiling could not be read", () => {
+    const illisible = [{ ...SIEGES[0], seats: { ...SIEGES[0].seats!, max: null } }]
+    rendre({ ...ADMINISTRE, connectors: [MAIL, CRM, HEBERGE], sieges: illisible })
+    const sieges = ilot()
+    expect(sieges.getByText("3 sièges attribués · 1 compte connecté")).toBeInTheDocument()
+    expect(sieges.getByRole("status")).toHaveTextContent("Le plafond de l'offre n'a pas pu être lu : vous pouvez consulter et retirer les sièges, pas en attribuer. Réessayez plus tard.")
+    expect(sieges.queryByRole("combobox")).toBeNull()
+    // Sans plafond lu, aucune désignation ne se dit au-delà.
+    const lignes = within(sieges.getByRole("list", { name: "Les sièges Messagerie Pro" })).getAllByRole("listitem")
+    expect(lignes.map((ligne) => ligne.textContent)).toEqual([
+      expect.stringContaining("Compte connecté"),
+      expect.stringContaining("Pas encore connecté"),
+      expect.stringContaining("Pas encore connecté"),
+    ])
+    expect(sieges.getByRole("button", { name: "Retirer le siège de Nadia Finet" })).toBeInTheDocument()
+  })
+
+  it("should hide the island of a ceiling of 0 with no one designated, and keep only the removal while designations remain", () => {
+    const fermes = [{ ...SIEGES[0], seats: { max: 0, used: 0, linked: 0, seats: [] } }]
+    rendre({ ...ADMINISTRE, connectors: [MAIL, CRM, HEBERGE], sieges: fermes })
+    expect(screen.queryByRole("region", { name: /^Sièges/ })).toBeNull()
+    expect(screen.queryByRole("region", { name: "Vos sièges" })).toBeNull()
+    cleanup()
+    const restants = [{ ...SIEGES[0], seats: { max: 0, used: 1, linked: 0, seats: [siege(PAUL, "Paul Durand", "02", false)] } }]
+    rendre({ ...ADMINISTRE, connectors: [MAIL, CRM, HEBERGE], sieges: restants })
+    const sieges = ilot()
+    expect(sieges.getByText("L'offre n'ouvre plus aucun siège : retirez ceux qui restent.")).toBeInTheDocument()
+    expect(sieges.getByText(/L'offre n'ouvre aucun siège : ne peut pas se connecter/)).toBeInTheDocument()
+    expect(sieges.queryByRole("combobox")).toBeNull()
+    expect(sieges.getByRole("button", { name: "Retirer le siège de Paul Durand" })).toBeInTheDocument()
+  })
+
+  it("should say a designation beyond a ceiling of one seat in the singular", () => {
+    const un = [{ ...SIEGES[0], seats: { ...SIEGES[0].seats!, max: 1 } }]
+    rendre({ ...ADMINISTRE, connectors: [MAIL, CRM, HEBERGE], sieges: un })
+    expect(ilot().getByText("3 sièges attribués sur 1 · 1 compte connecté")).toBeInTheDocument()
+    expect(ilot().getAllByText(/Au-delà de l'unique siège : ne peut pas se connecter/)).toHaveLength(2)
+  })
+})
