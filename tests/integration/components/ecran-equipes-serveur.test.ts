@@ -15,7 +15,7 @@ const RESPONSABLE: Moi = { userId: "u-lead", estAdmin: false, equipesDirigees: [
 
 /** Le module rendu : la page de l'hôte, ses données en mémoire. */
 function page(onglet: "members" | "teams", moi: Moi, limite: LimitState) {
-  const limites = { members: limite, teams: limite, connectors: null, raiseUrl: "/billing" }
+  const limites = { members: limite, teams: limite, connectors: null, hostSeats: {}, raiseUrl: "/billing" }
   return `
 import { registerClientReference } from "react-server-dom-webpack/server"
 import { EcranEquipes } from "@otomata_tech/oto_platform/ui"

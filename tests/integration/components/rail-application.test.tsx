@@ -103,7 +103,7 @@ function monter(props: Partial<RailApplicationProps> = {}, chemin = "/n/conseil/
   return screen.getByRole("navigation", { hidden: true })
 }
 
-type Reponse = { data: unknown } | { error: { code: "forbidden" | "conflict" | "stale_revision" | "not_found" | "internal"; message: string } }
+type Reponse = { data: unknown } | { error: { code: "forbidden" | "conflict" | "stale_revision" | "not_found" | "internal"; message: string; details?: Record<string, unknown> } }
 
 const STATUTS = { forbidden: 403, conflict: 409, stale_revision: 409, not_found: 404, internal: 500 } as const
 
@@ -477,6 +477,18 @@ describe("RailApplication menus (AC-a4)", () => {
       { path: "private/claire/sans_titre_3", ...NEUF, summary: RESUMES.page, kind: "page" },
       { path: "private/claire/sans_titre_4", ...NEUF, summary: RESUMES.page, kind: "page" },
     ])
+  })
+
+  it("should say a deadlock at creation, without taking it for a taken address nor trying the next one", async () => {
+    const interblocage = { code: "conflict", message: "Another change ran at the same time. Nothing was saved: retry.", details: { reason: "deadlock" } } as const
+    const appels = simulerLAPI({ error: interblocage })
+    render(railA("/n/conseil/grille"))
+    fireEvent.click(screen.getByRole("button", { name: "Créer dans Ventes" }))
+    fireEvent.click(menu().getByRole("menuitem", { name: "Une page" }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Une autre modification a eu lieu au même moment. Rien n'a été enregistré : réessayez.")
+    expect(appels.map((appel) => (appel.corps as { path: string }).path)).toEqual(["ventes/sans_titre"])
+    expect(hote.naviguer).not.toHaveBeenCalled()
   })
 
   it("should show the created node in the rail at once, before the tree is re-read, then once when the re-read tree carries it (AC-c2)", async () => {
@@ -1566,6 +1578,12 @@ describe("« Les partages de … » a team, from the « ⋯ » of its section", 
   const donnees = { arbre: { data: { tree: INVITEE, truncated: false } }, equipes: { data: [...EQUIPES, { slug: "support", name: "Support" }] }, equipesDeLaPersonne: ["ventes"] }
   const PARTAGES = {
     team: { slug: "ventes", name: "Ventes" },
+    // 2026-12-15 : les invités de l'équipe, en tête.
+    guests: [
+      { kind: "person", id: "u-marc", name: "Marc Petit", level: "read", ruleId: "r-marc" },
+      { kind: "team", id: "t-support", name: "Support", level: "write", ruleId: "r-support" },
+      { kind: "organisation", id: "o-demo", name: "Démo", level: "read", ruleId: "r-org" },
+    ],
     opened: [
       {
         path: "ventes/devis",
@@ -1608,6 +1626,9 @@ describe("« Les partages de … » a team, from the « ⋯ » of its section", 
 
     await waitFor(() => expect(dialogue.getByRole("list", { name: "Les contenus de Ventes partagés hors de l'équipe" })).toBeInTheDocument())
     expect(appels).toEqual([{ url: "/api/platform/teams/ventes/shares", methode: "GET", corps: undefined }])
+    // En tête, ses invités : qui lit toute l'équipe sans en être membre, et à quel niveau.
+    expect(dialogue.getAllByRole("heading", { level: 3 })[0]).toHaveTextContent("Invités · 3")
+    expect(lignes(dialogue.getByRole("list", { name: "Les invités de Ventes" }))).toEqual(["MPMarc PetitMarc PetitPeut lire", "Support· équipePeut modifier", "Toute l'organisationPeut lire"])
     expect(dialogue.getByRole("heading", { level: 3, name: "1 contenu partagé hors de l'équipe" })).toBeInTheDocument()
     expect(lignes(dialogue.getByRole("list", { name: "Les contenus de Ventes partagés hors de l'équipe" }))).toEqual(["Devisavec Support, toute l'organisationPeut lireavec Paul GirardPeut modifier"])
     expect(dialogue.getAllByRole("link", { name: "Devis" }).map((lien) => lien.getAttribute("href"))).toEqual(["/n/ventes/devis", "/n/ventes/devis"])
@@ -1622,7 +1643,7 @@ describe("« Les partages de … » a team, from the « ⋯ » of its section", 
   })
 
   it("should say under each count, in one line, how to share when nothing is shared outside, and nothing more when no team shares with it, without a note", async () => {
-    simulerLAPI({ data: { ...PARTAGES, opened: [], received: [], brokenLinks: [], brokenTotal: 0 } })
+    simulerLAPI({ data: { ...PARTAGES, guests: [], opened: [], received: [], brokenLinks: [], brokenTotal: 0 } })
     const dialogue = await ouvrir(monter(donnees))
 
     expect(dialogue.getAllByRole("heading", { level: 3 }).map((titre) => titre.textContent)).toEqual(["0 contenu partagé hors de l'équipe", "0 contenu partagé par d'autres équipes"])

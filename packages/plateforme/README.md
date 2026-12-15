@@ -445,7 +445,8 @@ les fonctions natives, sans outil de plus. Un besoin nouveau devient une fonctio
   panne générique, sa cause écrite au log serveur. Toute autre erreur est servie comme une panne
   interne, sans son texte, et journalisée côté serveur. Une erreur de la base de l'ERP passe par
   `fromDatabaseError(error, "<fonction>: <table>")` : une écriture que sa RLS refuse devient
-  `forbidden`, un jeton refusé `unauthorized` (une session à reprendre, pas une panne), le reste une
+  `forbidden`, un jeton refusé `unauthorized` (une session à reprendre, pas une panne), un interblocage
+  `conflict` (`details.reason: "deadlock"` : rien n'est écrit, le geste se rejoue), le reste une
   panne ; seul son code part au log, jamais le message de la base.
 - **Contrat** : une fonction ERP est toujours active, pour toute l'organisation ; la description de
   `call` ne la cite pas, `find` la trouve. Un contrat servi ne se durcit pas en place : une fonction
@@ -593,8 +594,11 @@ registerFunctions([/* fonctions de l'ERP */])
   `server`, sans personne connectée ; câblée à aucune route ni à aucun outil : c'est à vous d'autoriser qui l'appelle,
   par exemple les seuls administrateurs de l'organisation concernée) rend les quantités réglées du mois d'une organisation, par connecteur, fonction,
   personne, compte et unité, et ses réservations en cours : des quantités, à multiplier par votre barème ; son balayage
-  des réservations échues ne craint pas un règlement concurrent. Supprimer une organisation efface son grand livre :
-  facturez avant de la retirer. Le paquet ne refuse ni ne plafonne rien.
+  des réservations échues ne craint pas un règlement concurrent. Le détail se garde douze mois après le mois facturé :
+  de votre tâche planifiée, `oto-platform journal purge --usage-months 12` le retire au-delà (une réservation en cours
+  reste) ; le récapitulatif de chaque facture, avec vos prix, est à vous de le figer et de le garder, hors de
+  l'organisation. Supprimer une organisation efface son grand livre : facturez son mois en cours, réservations comprises,
+  avant `org delete`, qui en affiche d'abord le relevé et ne refuse rien. Le paquet ne refuse ni ne plafonne rien.
 - **Fichiers envoyés à un tiers** : `request.files` envoie en `multipart/form-data` un fichier en transit de la
   personne qui appelle, lu sous son identité et consommé après un appel réussi ; l'agent ne passe que son identifiant.
 - **Propriétaires** : `modes` (`platform`, `byo_user`, `byo_org`), requis, tel que la fabrique le sort : `byo_user`
@@ -690,8 +694,9 @@ registerConnectors([messagerie.connector], {
 - **Contenu des fichiers** : `registerDataPolicy({ fileContents: "metadata" })` (ou une fonction de l'organisation)
   fait refuser `read {file}` à l'assistant (`file_contents_withheld`) ; nom, taille et type restent servis.
 - **Rétention** : migration `20261019100000_platform_retention.sql`, puis, de votre tâche planifiée, sur la connexion
-  d'administration : `pnpm exec oto-platform journal purge --journal-days 365 --feedback-days 730`,
-  l'URL dans `PLATFORM_ADMIN_DATABASE_URL` (journal et journal de l'équipe plateforme ; tickets `feedback`). Sans durée, rien n'est purgé.
+  d'administration : `pnpm exec oto-platform journal purge --journal-days 365 --feedback-days 730 --usage-months 12`,
+  l'URL dans `PLATFORM_ADMIN_DATABASE_URL` (journal et journal de l'équipe plateforme ; tickets `feedback` ; détail du
+  grand livre de votre clé, migration `20261215171311`). Sans durée, rien n'est purgé.
 - **Fichiers en transit échus** : de votre tâche planifiée, toutes les 15 minutes par exemple, sur la connexion
   d'administration : `pnpm exec oto-platform transit purge`, avec `PLATFORM_ADMIN_DATABASE_URL` et les cinq variables
   `PLATFORM_STORAGE_*`. Elle retire, pour toutes les organisations, les fichiers en transit échus (ligne, puis objet)
@@ -888,9 +893,14 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
   `accounts_per_owner_max` (contrôlés à la création et à la réactivation d'un compte de connecteur), `host_seats_max`
   (par nom de connecteur à compte rattaché payé par la clé de l'hôte, les personnes qu'un administrateur peut y
   désigner : `assignConnectorSeat`, `admin/connector-seats/<connecteur>` ; `removeConnectorSeat` désactive ses
-  comptes du connecteur et rend les identifiants à supprimer chez le tiers, `releasedLinkedIds` ; une clé qui nomme un
+  comptes du connecteur et rend les identifiants à supprimer chez le tiers, `releasedLinkedIds` ; seule une personne
+  désignée, parmi les `max` premières, branche, relie au retour ou réactive un compte de ce connecteur, sinon
+  `forbidden`, `details: { reason: "seat_required", administrators }` ; une clé qui nomme un
   autre connecteur refuse comme une valeur hors schéma : un hôte qui pose `host_seats_max` appelle donc
-  `registerConnectors` avant, au même chargement, sinon chaque geste bridé de l'organisation refuse en `internal`).
+  `registerConnectors` avant, au même chargement, sinon chaque geste bridé de l'organisation refuse en `internal` ;
+  une source enregistrée donne une valeur pour chaque connecteur à sièges, 0 pour le fermer : sans elle, la désignation
+  et la garde du branchement refusent en `internal`, et la liste et `orgLimitsView` le montrent à `max: null`, une ligne
+  au journal du serveur).
   Les identifiants chez le tiers libérés (retrait d'un siège, d'un membre, d'un compte relié ; supprimer une
   organisation supprime ses comptes, raison `account_deleted`) attendent leur suppression chez le tiers dans
   `platform.hosted_releases`, lue par le rôle du serveur ; un identifiant relié de nouveau en sort. Aucun geste ne vide
@@ -904,7 +914,24 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
   `EcranConnecteurs` (`donnees.administration.limites`) ; le geste au plafond est grisé, et un administrateur voit
   « Relever la limite », vers `<raiseUrl>?capacity=<nom>` (`raiseUrl` : `https://…` ou un chemin de
   l'hôte, résolu sur l'adresse de l'organisation). `AdressesDuRail.abonnement` ajoute l'écran
-  « Abonnement » de l'hôte aux réglages de l'entreprise.
+  « Abonnement » de l'hôte aux réglages de l'entreprise. `orgLimitsView` rend aussi `hostSeats` : pour chaque connecteur
+  de `host_seats_max`, `{ max, used, linked }` (désignées, comptes branchés dans l'organisation, ce que l'hôte facture ;
+  `max: null` pour un connecteur à sièges que la source enregistrée ne nomme pas) ;
+  `{}` sans sièges ; sans limite comptée ni connecteur à sièges à montrer, aucune lecture de la base, mais une source
+  enregistrée qui ne nomme pas un connecteur à sièges la fait lire pour lui (`max: null`). La liste des sièges dit de chaque désignée si elle est branchée (`linked`).
+- **Sièges ramenés au plafond** : quand le plafond baisse ou que l'offre descend, le serveur de l'hôte appelle
+  `syncHostSeats(orgId, connector)`, sans personne connectée, dans un processus qui a enregistré `registerOrgLimits`
+  (sans source, `internal`) et pour un connecteur à sièges (sinon `invalid_arguments`) : le plafond est relu chez l'hôte,
+  un nombre explicite (0 ferme les sièges ; une source qui répond sans `host_seats_max` pour ce connecteur, abonnement
+  introuvable ou cache vide, refuse en `internal` et ne retire rien), les désignations les plus récentes au-delà sont retirées comme par `removeConnectorSeat`, et la
+  fonction rend `{ removed: [{ userId, releasedLinkedIds }], releasedLinkedIds }` à supprimer chez le tiers. Idempotente ;
+  une organisation inconnue, `not_found`. Une clé absente n'est jamais un plafond : quand une source de limites est
+  enregistrée mais répond sans `host_seats_max` pour un connecteur à sièges (abonnement introuvable, cache vide), la
+  garde du branchement refuse en `internal` au départ, au retour et à la réactivation d'un compte relié, sans rien
+  écrire, comme `syncHostSeats` refuse plutôt que d'en déduire un plafond de 0 ; un hôte qui enregistre
+  `registerOrgLimits` donne donc un nombre pour chaque connecteur à sièges, 0 pour le fermer : il n'a plus de moyen de
+  dire « ouvert sans désignation ». Sans aucune source enregistrée, la garde ne s'applique
+  pas (pas de sièges, comme les autres limites), et `syncHostSeats` refuse en `internal`.
 - **Compteurs sans session** : `orgUsage(orgId)` rend `{ members, pendingInvitations }` d'une organisation
   hors de toute requête d'une personne (tâche planifiée, webhook de paiement), pour prévenir d'un seuil sans
   refuser ; `null` pour une organisation inconnue.

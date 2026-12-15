@@ -9,7 +9,7 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
         oto-platform widgets build --views <dossier> --out <fichier>
         oto-platform accounts secret [--db-url <url>] --account <id> [--setting nom=valeur …] < champs.json
         oto-platform accounts reseal [--db-url <url>] [--yes]
-        oto-platform journal purge [--db-url <url>] [--journal-days <jours>] [--feedback-days <jours>]
+        oto-platform journal purge [--db-url <url>] [--journal-days <jours>] [--feedback-days <jours>] [--usage-months <mois>]
         oto-platform transit purge [--db-url <url>]
         oto-platform comments notify [--db-url <url>]
         oto-platform org delete [--db-url <url>] --org <slug> [--yes --by <email>] [--without-storage]
@@ -89,14 +89,17 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
     (comptes, travaux) ; sans --yes, compte et n'écrit rien. Code 0 seulement quand tout est sous la clé courante ; un
     chiffré laissé (aucune clé ne l'ouvre, secret v1 à reposer) est nommé. Rien d'un secret n'est affiché.
 
-  journal purge [--db-url <url>] [--journal-days <jours>] [--feedback-days <jours>]
+  journal purge [--db-url <url>] [--journal-days <jours>] [--feedback-days <jours>] [--usage-months <mois>]
     Retire, pour toutes les organisations, les lignes du journal des appels et du journal de l'équipe
-    plateforme plus anciennes que --journal-days, et les retours (feedback) plus anciens que
-    --feedback-days ; une table sans durée reste telle quelle. À lancer par la tâche planifiée de
-    l'hôte. Rend le nombre de lignes retirées.
+    plateforme plus anciennes que --journal-days, les retours (feedback) plus anciens que
+    --feedback-days, et le détail réglé du grand livre de la clé de l'hôte au-delà de --usage-months
+    mois après le mois facturé (une réservation en cours reste) ; une table sans durée reste telle
+    quelle. À lancer par la tâche planifiée de l'hôte. Rend le nombre de lignes retirées.
     --db-url         adresse de la base sans mot de passe (Adresse de la base, ci-dessus)
     --journal-days   rétention du journal, en jours (1 à 36 500)
     --feedback-days  rétention des retours, en jours (1 à 36 500)
+    --usage-months   conservation du détail du grand livre, en mois après le mois facturé (1 à 1 200 ;
+                     12 : une ligne réglée en janvier part le 1er février de l'année suivante)
 
   transit purge [--db-url <url>]
     Retire, pour toutes les organisations, les fichiers en transit échus (ligne, puis objet du stockage) et
@@ -118,6 +121,9 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
 
   org delete [--db-url <url>] --org <slug> [--yes --by <email>] [--without-storage]
     Supprime une organisation : toutes ses lignes de platform, et ses objets du stockage (sous <org_id>/).
+    Affiche d'abord le relevé du mois en cours du grand livre de la clé de l'hôte (réglé et réservations
+    en cours, par connecteur, fonction et unité, sans personne), que l'hôte facture avant de supprimer :
+    le grand livre part avec l'organisation ; la commande ne l'attend pas et ne refuse rien pour lui.
     Sans --yes, compte ce qui serait supprimé, table par table, et n'écrit rien. Avec --yes : le stockage
     d'abord, puis la base en une transaction ; les lignes de l'organisation dans le journal de l'équipe
     plateforme restent, arguments, cible, erreur et code de session vidés, et une ligne « organisation

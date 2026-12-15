@@ -79,6 +79,8 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "shares of a team on a real data
 
     expect(shares).toEqual({
       team: { slug: "ventes", name: "Ventes" },
+      // Aucune règle sur le dossier de Ventes : aucun invité (`invites-d-une-equipe.test.ts`).
+      guests: [],
       opened: [
         {
           path: "ventes/devis",
@@ -147,6 +149,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "shares of a team on a real data
 
     expect(served.text.split("\n")).toEqual([
       "Shares of team Ventes (generated from access rights).",
+      "Nobody reads the whole team without being a member.",
       "Shared outside the team (2):",
       "- ventes/devis — Devis: team Support (read), Paul Girard (write)",
       "- ventes/tarifs — Tarifs: the whole organisation (read)",
@@ -157,7 +160,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "shares of a team on a real data
       "Links its members cannot open (1):",
       "- ventes/devis links to private/claire/notes",
     ])
-    expect(served.data).toEqual({ team: "ventes", opened: 2, received: 2, broken_links: 1 })
+    expect(served.data).toEqual({ team: "ventes", guests: [], opened: 2, received: 2, broken_links: 1 })
     // Par `call`, comme un assistant l'appelle : la fonction est au catalogue, l'équipe nommée par son nom.
     const called = await runCall(
       { db: await ref.db("lea"), identity: ref.identityOf("lea"), ctxCode: null, origin: "https://exemple.test", activeConnectors: async () => new Set<string>() },
