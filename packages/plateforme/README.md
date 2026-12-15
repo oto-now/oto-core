@@ -921,8 +921,9 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
   `{}` sans sièges ; sans limite comptée ni connecteur à sièges à montrer, aucune lecture de la base, mais une source
   enregistrée qui ne nomme pas un connecteur à sièges la fait lire pour lui (`max: null`). La liste des sièges dit de chaque désignée si elle est branchée (`linked`).
   L'écran Connecteurs montre les sièges si la page lui passe `donnees.sieges: await orgConnectorSeats(db, identity)`, lu
-  pour tout membre : à l'administrateur, pour chaque connecteur dont l'hôte rend un plafond, les désignations, qu'il
-  attribue et retire ; au membre, s'il a un siège (`held`). Sans `sieges`, rien ne change.
+  pour tout membre, pour chaque connecteur à sièges actif dans l'organisation : à l'administrateur, les désignations,
+  qu'il attribue et retire (un plafond illisible ou à 0 : retrait seul) ; au membre, s'il a un siège (`held`), sans le
+  plafond. Sans `sieges`, rien ne change. Au plafond, l'équipe plateforme est refusée comme tout administrateur.
 - **Sièges ramenés au plafond** : quand le plafond baisse ou que l'offre descend, le serveur de l'hôte appelle
   `syncHostSeats(orgId, connector)`, sans personne connectée, dans un processus qui a enregistré `registerOrgLimits`
   (sans source, `internal`) et pour un connecteur à sièges (sinon `invalid_arguments`) : le plafond est relu chez l'hôte,

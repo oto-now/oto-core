@@ -7,7 +7,7 @@
 // désactive ses comptes de ce connecteur dans l'organisation et rend ceux de leurs identifiants chez le tiers qu'aucun
 // compte en usage ne porte plus, à supprimer chez le tiers par l'hôte, mis aussi en attente (`hosted_releases`). Sans ce
 // module, un hôte ne pourrait borner ce que lui coûte un connecteur qu'en filtrant les routes du paquet.
-import { connectorRefSchema, connectorSeatSchema, hostSeatsSyncSchema, type ConnectorSeatRemoval, type ConnectorSeats, type HostSeatsSync, type OrgConnectorSeats } from "../../schemas"
+import { connectorRefSchema, connectorSeatSchema, hostSeatsSyncSchema, type ConnectorSeat, type ConnectorSeatRemoval, type ConnectorSeats, type HostSeatsSync, type OrgConnectorSeats } from "../../schemas"
 import { isOrgAdmin } from "../access"
 import { declaredConnectors } from "../catalog/connector-source"
 import type { PlatformDb } from "../db"
@@ -68,35 +68,59 @@ function noSeats(identity: Identity, connector: string): PlatformError {
   )
 }
 
-/** Les sièges d'un connecteur dans l'organisation (administrateur) : plafond de l'hôte, compte et personnes désignées. */
-export async function listConnectorSeats(db: PlatformDb, identity: Identity, input: unknown): Promise<ConnectorSeats> {
+/** Le connecteur nommé, pour un administrateur qui lit ses sièges. */
+function seatsReader(identity: Identity, input: unknown): string {
   const parsed = connectorRefSchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
-  const { connector } = parsed.data
-  requireAdmin(identity, `see the seats of ${connector}`)
+  requireAdmin(identity, `see the seats of ${parsed.data.connector}`)
+  return parsed.data.connector
+}
+
+/** Les sièges d'un connecteur dans l'organisation (administrateur) : plafond de l'hôte, compte et personnes désignées. */
+export async function listConnectorSeats(db: PlatformDb, identity: Identity, input: unknown): Promise<ConnectorSeats> {
+  const connector = seatsReader(identity, input)
   const max = await hostSeatsMax(identity, connector)
   return inTransaction(db, "listConnectorSeats: connector_seats", (sql) => seatsIn(sql, { orgId: identity.org.id, connector, max }))
 }
 
 /**
- * Les connecteurs à sièges dont l'hôte rend un plafond pour l'organisation, pour l'écran Connecteurs (tout membre) : pour
- * chacun, le plafond, si la personne connectée tient un siège valide (`holds_host_seat`, parmi les `max` premières
- * désignations), et pour un administrateur, l'équipe plateforme sous accès en cours comprise, ses sièges, comme
- * `listConnectorSeats` ; `null` pour un membre, qui ne lit que le sien. Les capacités lues chez l'hôte hors de la
- * transaction, une fois ; un connecteur à sièges sans plafond rendu (clé absente : une ligne au journal du serveur) ne
- * figure pas. Sans source de limites enregistrée ni connecteur à plafond, aucune lecture de la base : `[]`.
+ * Les désignations d'un connecteur dans l'organisation (administrateur), sans lire le plafond chez l'hôte : pour le geste
+ * qui le lit lui-même (`assignConnectorSeat`) ou n'en a pas besoin (`removeConnectorSeat`), qui ne le lit ainsi qu'une
+ * fois, avec au plus une ligne au journal du serveur quand la clé manque. Interne au paquet (MCP admin).
+ */
+export async function connectorDesignations(db: PlatformDb, identity: Identity, input: unknown): Promise<ConnectorSeat[]> {
+  const connector = seatsReader(identity, input)
+  return (await inTransaction(db, "connectorDesignations: connector_seats", (sql) => seatsIn(sql, { orgId: identity.org.id, connector, max: null }))).seats
+}
+
+/**
+ * Les connecteurs à sièges actifs dans l'organisation (adoptés : une ligne `active` de `connector_activations`, un
+ * connecteur payé par la clé de l'hôte n'étant jamais ouvert sans elle), pour l'écran Connecteurs (tout membre). À un
+ * administrateur, l'équipe plateforme sous accès en cours comprise, les sièges de chacun, comme `listConnectorSeats` : le
+ * plafond, `null` quand la source enregistrée ne le donne pas (une ligne au journal du serveur), la liste restant lisible
+ * pour en retirer ; et `held`. À un membre, seulement `held`, si elle tient un siège valide (`holds_host_seat`, parmi les
+ * `max` premières désignations), pour un connecteur dont le plafond ouvre des sièges (ni `null` ni 0) : il ne reçoit pas
+ * le plafond. Les capacités lues chez l'hôte hors de toute transaction, une fois, après les connecteurs actifs. Sans
+ * source de limites enregistrée ni connecteur à sièges déclaré, aucune lecture de la base : `[]`.
  */
 export async function orgConnectorSeats(db: PlatformDb, identity: Identity): Promise<OrgConnectorSeats[]> {
   if (!orgLimitsRegistered()) return []
-  const limits = await orgLimits(identity.org)
-  const ceilings = declaredConnectors().flatMap(({ definition: { name } }) => {
-    if (!seatsConnector(name)) return []
-    const max = hostSeatsMaxIn(limits, identity.org, name, "orgConnectorSeats")
-    return typeof max === "number" ? [{ connector: name, max }] : []
-  })
-  if (ceilings.length === 0) return []
+  const declared = declaredConnectors().flatMap(({ definition: { name } }) => (seatsConnector(name) ? [name] : []))
+  if (declared.length === 0) return []
   const orgId = identity.org.id
+  const active = await inTransaction(db, "orgConnectorSeats: connector_activations", (sql) => sql<{ connector: string }[]>`
+    select connector from platform.connector_activations where org_id = ${orgId} and state = 'active' and connector = any(${declared})`)
+  if (active.length === 0) return []
+  const limits = await orgLimits(identity.org)
   const admin = isOrgAdmin(identity)
+  const ceilings = declared
+    .filter((name) => active.some((row) => row.connector === name))
+    .flatMap((connector) => {
+      const max = hostSeatsMaxIn(limits, identity.org, connector, "orgConnectorSeats")
+      const ceiling = max === "missing" ? null : max
+      return admin || (ceiling !== null && ceiling > 0) ? [{ connector, max: ceiling }] : []
+    })
+  if (ceilings.length === 0) return []
   // Sous le rôle du serveur, seul à lire `holds_host_seat`, comme la garde du branchement ; les sièges et l'annuaire s'y
   // lisent comme à la désignation.
   return inTransaction(
@@ -106,8 +130,8 @@ export async function orgConnectorSeats(db: PlatformDb, identity: Identity): Pro
       const directory = admin ? await memberDirectoryIn(sql, orgId) : undefined
       const read: OrgConnectorSeats[] = []
       for (const { connector, max } of ceilings) {
-        const held = await holdsSeatIn(sql, { orgId, userId: identity.user.id, connector, max })
-        read.push({ connector, max, held, seats: directory ? await seatsIn(sql, { orgId, connector, max }, directory) : null })
+        const held = max !== null && (await holdsSeatIn(sql, { orgId, userId: identity.user.id, connector, max }))
+        read.push({ connector, held, seats: directory ? await seatsIn(sql, { orgId, connector, max }, directory) : null })
       }
       return read
     },

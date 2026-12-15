@@ -2,15 +2,16 @@
 // § Compte de l'hôte et compte rattaché, Sièges désignés) : les lire, désigner un membre, retirer une désignation, dans
 // l'organisation visée, sous l'accès plateforme en cours (`resolveAdminOrg`), comme toute opération `target`. Aucun droit
 // ni plafond ne se décide ici : `listConnectorSeats`, `assignConnectorSeat` et `removeConnectorSeat` décident, et leur
-// refus est rendu tel quel ; l'équipe plateforme sous accès en cours passe le plafond comme toute limite comptée (une
-// ligne `limit passed` au journal de l'organisation), et la réponse dit alors la désignation hors des premières. Retirer
-// est en deux temps : la personne perd le compte qu'elle a branché. Sans ce module, la mise en place des sièges d'une
+// refus est rendu tel quel ; au plafond, l'équipe plateforme est refusée comme tout administrateur (un siège est un coût
+// de l'hôte). Désigner et retirer ne lisent les capacités de l'hôte qu'une fois (`connectorDesignations`). Retirer est en
+// deux temps : la personne perd le compte qu'elle a branché. Sans ce module, la mise en place des sièges d'une
 // organisation ne passerait que par l'écran de son administrateur.
 import * as z from "zod/v4"
 import { connectorRefSchema, orgSlugSchema, type ConnectorSeat, type ConnectorSeats } from "../../../schemas"
 import { findMember } from "../../../server/admin/context"
-import { assignConnectorSeat, listConnectorSeats, removeConnectorSeat } from "../../../server/connectors/seats"
+import { assignConnectorSeat, connectorDesignations, listConnectorSeats, removeConnectorSeat } from "../../../server/connectors/seats"
 import { PlatformError } from "../../../server/errors"
+import { orgLimitsRegistered, seatsConnector } from "../../../server/limits"
 import { day, listLines, nothingWas, plural, targetOf, type AdminOutput, type OpCall, type OpTable } from "../ops"
 
 const AFTER = ["admin_connector seats"]
@@ -24,8 +25,6 @@ async function personOf(call: OpCall): Promise<string> {
   throw new PlatformError("invalid_arguments", "person must be the email or the user id of a member of the organisation.")
 }
 
-/** Le rang d'une personne parmi les désignations, rangées comme la garde les compte ; -1 : pas désignée. */
-const rankOf = (seats: ConnectorSeats, userId: string) => seats.seats.findIndex((seat) => seat.user.id === userId)
 
 /** Une désignation compte parmi les `max` premières : seule celle-là branche, relie ou réactive un compte. */
 const within = (seats: ConnectorSeats, rank: number) => seats.max !== null && rank < seats.max
@@ -53,16 +52,40 @@ function seatsData(connector: string, seats: ConnectorSeats) {
   }
 }
 
+/** Qui branche un compte parmi les désignations, d'après le plafond. */
+function connects(max: number): string {
+  if (max === 0) return "The ceiling is 0: no designation connects an account."
+  if (max === 1) return "Only the first designation connects an account."
+  return `Only the first ${max} designations, in this order, connect an account.`
+}
+
+/**
+ * L'en-tête de la liste sans plafond lu (`max: null`), selon sa cause : un connecteur qui ne peut avoir de sièges
+ * (inconnu, ou sans compte rattaché sur la clé de l'hôte), aucune source de limites dans l'application, ou une source qui
+ * ne donne pas sa clé.
+ */
+function withoutCeiling(connector: string, org: string, linked: string): string {
+  if (!seatsConnector(connector)) {
+    return `${connector} is not a connector with seats in this application: it does not exist, or has no linked accounts on the application's key. See the connectors with admin_connector {"op": "catalogue"}.`
+  }
+  if (!orgLimitsRegistered()) return `This application gives no seats (no host limits are registered): designating is refused. ${linked} of ${connector} in ${org}.`
+  return `The host's limits for ${org} give no seat ceiling for ${connector} (max: null): designating is refused until the host gives one; listing and removing still work. ${linked} of ${connector} in ${org}.`
+}
+
 async function seatsOp(call: OpCall): Promise<AdminOutput> {
   const identity = targetOf(call)
   const connector = String(call.input.connector)
   const org = identity.org.slug
   const seats = await listConnectorSeats(call.deps.db, identity, { connector })
   const linked = plural(seats.linked, "linked account", "linked accounts")
+  // Un nom inconnu, ou un connecteur sans sièges, que rien ne désigne : un refus, jamais une liste vide.
+  if (seats.max === null && seats.used === 0 && !seatsConnector(connector)) {
+    throw new PlatformError("not_found", withoutCeiling(connector, org, linked))
+  }
   const head =
     seats.max === null
-      ? `The host gives ${org} no seat ceiling for ${connector} (max: null): designating is refused there. ${linked} of ${connector} in ${org}.`
-      : `${connector} in ${org}: ${seats.used} of ${seats.max} seats designated, ${linked} (active and linked at the third party). Only the first ${seats.max} designations, in this order, connect an account.`
+      ? withoutCeiling(connector, org, linked)
+      : `${connector} in ${org}: ${seats.used} of ${plural(seats.max, "seat", "seats")} designated, ${linked} (active and linked at the third party). ${connects(seats.max)}`
   const lines = seats.seats.length === 0 ? ["No one is designated."] : listLines(seats.seats, (seat) => seatLine(seats, seat, seats.seats.indexOf(seat)))
   return { text: [head, ...lines].join("\n"), data: { seats: seatsData(connector, seats) }, target: `seats:${connector}`, nextActions: ["admin_connector assign_seat"] }
 }
@@ -73,17 +96,14 @@ async function assignSeat(call: OpCall): Promise<AdminOutput> {
   const connector = String(call.input.connector)
   const org = identity.org.slug
   const userId = await personOf(call)
-  const before = rankOf(await listConnectorSeats(db, identity, { connector }), userId)
+  // Les désignations d'avant, sans le plafond : seul `assignConnectorSeat` lit les capacités de l'hôte.
+  const before = (await connectorDesignations(db, identity, { connector })).some((seat) => seat.user.id === userId)
   const seats = await assignConnectorSeat(db, identity, { connector, userId })
-  const rank = rankOf(seats, userId)
-  const name = seats.seats[rank]?.user.name ?? `user ${userId}`
+  const name = seats.seats.find((seat) => seat.user.id === userId)?.user.name ?? `user ${userId}`
   const output = { data: { seats: seatsData(connector, seats) }, target: `seat:${connector}/${userId}`, nextActions: AFTER }
-  if (before >= 0) return { ...output, text: `${name} is already designated on ${connector} in ${org}; nothing changed.` }
-  if (!within(seats, rank)) {
-    const text = `${name} is designated on ${connector} in ${org}, beyond the ceiling of ${seats.max} seats: the platform team passes the limit (a "limit passed" line in the organisation's journal), but only the first ${seats.max} designations connect an account. ${name} cannot connect one until an earlier designation is removed, and the host's next seat sync removes this one.`
-    return { ...output, text }
-  }
-  return { ...output, text: `${name} is designated on ${connector} in ${org} (${seats.used} of ${seats.max} seats): they can now connect their ${connector} account.` }
+  if (before) return { ...output, text: `${name} is already designated on ${connector} in ${org}; nothing changed.` }
+  const counted = seats.max === null ? "" : ` (${seats.used} of ${plural(seats.max, "seat", "seats")})`
+  return { ...output, text: `${name} is designated on ${connector} in ${org}${counted}: they can now connect their ${connector} account.` }
 }
 
 async function removeSeat(call: OpCall): Promise<AdminOutput> {
@@ -92,7 +112,7 @@ async function removeSeat(call: OpCall): Promise<AdminOutput> {
   const connector = String(call.input.connector)
   const org = identity.org.slug
   const userId = await personOf(call)
-  const seat = (await listConnectorSeats(db, identity, { connector })).seats.find((candidate) => candidate.user.id === userId)
+  const seat = (await connectorDesignations(db, identity, { connector })).find((candidate) => candidate.user.id === userId)
   if (!seat) throw new PlatformError("not_found", `user ${userId} has no seat of ${connector} in ${org}. See them with admin_connector {"op": "seats"}.`)
   const name = seat.user.name
   const target = `seat:${connector}/${userId}`
@@ -122,7 +142,9 @@ export const SEAT_OPS: OpTable = {
     summary:
       "Lists the designated seats of a connector paid by the host's key: the host's ceiling, who is designated (in order, since when, by whom, linked or not, within the ceiling or not) and the linked accounts.",
     example: { org: "acme", connector: "messaging" },
-    refusals: [],
+    refusals: [
+      "not_found: <connector> is not a connector with seats in this application: it does not exist, or has no linked accounts on the application's key.",
+    ],
     run: seatsOp,
   },
   assign_seat: {
@@ -134,7 +156,7 @@ export const SEAT_OPS: OpTable = {
     example: { org: "acme", connector: "messaging", person: "lea.bernard@acme.test" },
     refusals: [
       notMember,
-      "forbidden: <org> is limited to <max> <connector> seats. (A platform team member with a platform access passes it: the designation is then beyond the ceiling and cannot connect.)",
+      "forbidden: <org> is limited to <max> <connector> seats. (The platform team does not pass it: a seat is a cost of the host.)",
       noSeats,
       missing,
     ],

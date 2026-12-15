@@ -6,8 +6,9 @@
 // connectés, puis les désignations dans leur ordre (qui, depuis quand, au-delà du plafond ou non, compte connecté ou
 // non). L'administrateur attribue un siège à un membre (`POST admin/connector-seats/<connecteur>`, `{ userId }`) et en
 // retire un (`DELETE admin/connector-seats/<connecteur>/<personne>`), après une question qui dit le compte désactivé avec
-// lui ; `assignConnectorSeat` et `removeConnectorSeat` décident le droit et le plafond. Un membre lit seulement s'il a
-// un siège. Sans ce module, les sièges ne se désigneraient que par l'API.
+// lui ; `assignConnectorSeat` et `removeConnectorSeat` décident le droit et le plafond. Un plafond illisible (`null`) ou
+// nul (0) ne laisse que la liste et le retrait. Un membre lit seulement s'il a un siège. Sans ce module, les sièges ne se
+// désigneraient que par l'API.
 import { useState } from "react"
 import type { ConnectorSeat, ConnectorSeats, OrgConnectorSeats } from "../../../schemas"
 import { appelerPlateforme } from "../../api/client"
@@ -27,10 +28,17 @@ export type PersonneDuSiege = { id: string; nom: string }
 
 const MOTS_DU_CHAMP = { ajouter: "Attribuer un siège à un membre", rienTrouve: "Aucun membre de ce nom." }
 
-/** « 2 sièges attribués sur 3 · 1 compte connecté » : l'en-tête de l'îlot. */
-export function compteDesSieges({ used, linked }: Pick<ConnectorSeats, "used" | "linked">, max: number): string {
-  const attribues = `${pluriel(used, "siège attribué", "sièges attribués")} sur ${max}`
+/** « 2 sièges attribués sur 3 · 1 compte connecté » : l'en-tête de l'îlot ; sans « sur » quand le plafond n'a pas été lu. */
+export function compteDesSieges({ max, used, linked }: Pick<ConnectorSeats, "max" | "used" | "linked">): string {
+  const attribues = `${pluriel(used, "siège attribué", "sièges attribués")}${max === null ? "" : ` sur ${max}`}`
   return `${attribues} · ${pluriel(linked, "compte connecté", "comptes connectés")}`
+}
+
+/** L'état d'une désignation hors des `max` premières : elle ne branche aucun compte. */
+function auDelaDuPlafond(max: number): string {
+  if (max === 0) return "L'offre n'ouvre aucun siège : ne peut pas se connecter"
+  if (max === 1) return "Au-delà de l'unique siège : ne peut pas se connecter"
+  return `Au-delà des ${max} sièges : ne peut pas se connecter`
 }
 
 /** La ligne fine d'une désignation : depuis quand, par qui quand l'annuaire le nomme. */
@@ -48,12 +56,12 @@ function questionDuRetrait(siege: ConnectorSeat, outil: string): string {
   return `Retirer le siège de ${siege.user.name} ? ${suite}`
 }
 
-type LigneProps = { siege: ConnectorSeat; rang: number; max: number; connecteur: string; outil: string; ancre: string }
+type LigneProps = { siege: ConnectorSeat; rang: number; max: number | null; connecteur: string; outil: string; ancre: string }
 
-/** Une désignation : la personne, depuis quand, son état (au-delà du plafond, compte connecté) et « Retirer ». */
+/** Une désignation : la personne, depuis quand, son état (au-delà du plafond s'il est lu, compte connecté) et « Retirer ». */
 function LigneDeSiege({ siege, rang, max, connecteur, outil, ancre }: LigneProps) {
-  const auDela = rang >= max
-  const etat = auDela ? `Au-delà des ${pluriel(max, "siège", "sièges")} : ne peut pas se connecter` : siege.linked ? "Compte connecté" : "Pas encore connecté"
+  const auDela = max !== null && rang >= max
+  const etat = auDela ? auDelaDuPlafond(max) : siege.linked ? "Compte connecté" : "Pas encore connecté"
   return (
     <Row
       lead={<Avatar name={siege.user.name} size="sm" aria-hidden="true" />}
@@ -83,15 +91,18 @@ type SiegesProps = {
   connecteur: string
   /** Le nom lisible de l'outil. */
   outil: string
-  /** Le plafond de l'hôte et les sièges, tels que les lit un administrateur. */
-  max: number
+  /** Le plafond de l'hôte (`null` : illisible) et les sièges, tels que les lit un administrateur. */
   sieges: ConnectorSeats
   /** Les membres de l'organisation : ceux qui n'ont pas de siège sont proposés. */
   personnes: readonly PersonneDuSiege[]
 }
 
-/** L'îlot des sièges d'un connecteur, pour qui administre l'organisation. */
-export function SiegesDuConnecteur({ connecteur, outil, max, sieges, personnes }: SiegesProps) {
+/**
+ * L'îlot des sièges d'un connecteur, pour qui administre l'organisation. Un plafond illisible ou à 0 n'offre pas
+ * d'attribution : la liste et le retrait restent ; l'appelant ne montre pas l'îlot d'un plafond à 0 sans désignation.
+ */
+export function SiegesDuConnecteur({ connecteur, outil, sieges, personnes }: SiegesProps) {
+  const { max } = sieges
   const rafraichir = useRafraichir()
   const [enCours, setEnCours] = useState(false)
   const [erreur, setErreur] = useState("")
@@ -113,14 +124,24 @@ export function SiegesDuConnecteur({ connecteur, outil, max, sieges, personnes }
   }
 
   return (
-    <Ilot id={ancre} titre={`Sièges ${outil}`} compte={compteDesSieges(sieges, max)}>
+    <Ilot id={ancre} titre={`Sièges ${outil}`} compte={compteDesSieges(sieges)}>
       <div className="flex flex-col gap-3">
         <p className="oto-caption">
           Seules les personnes qui ont un siège peuvent connecter leur compte {outil}, dans l&apos;ordre de leur attribution, jusqu&apos;au plafond de
           l&apos;offre. Retirer un siège désactive le compte qui va avec.
         </p>
-        {sieges.used >= max && <p className="oto-caption">Tous les sièges sont attribués : retirez-en un pour en attribuer un autre.</p>}
-        <ChampDAjoutDAcces candidats={candidats} ajouter={attribuer} enCours={enCours} mots={MOTS_DU_CHAMP} />
+        {max === null ? (
+          <p role="status" className="oto-caption">
+            Le plafond de l&apos;offre n&apos;a pas pu être lu : vous pouvez consulter et retirer les sièges, pas en attribuer. Réessayez plus tard.
+          </p>
+        ) : max === 0 ? (
+          <p className="oto-caption">L&apos;offre n&apos;ouvre plus aucun siège : retirez ceux qui restent.</p>
+        ) : (
+          <>
+            {sieges.used >= max && <p className="oto-caption">Tous les sièges sont attribués : retirez-en un pour en attribuer un autre.</p>}
+            <ChampDAjoutDAcces candidats={candidats} ajouter={attribuer} enCours={enCours} mots={MOTS_DU_CHAMP} />
+          </>
+        )}
         {erreur && (
           <p role="alert" className="oto-caption">
             {erreur}
@@ -136,7 +157,7 @@ export function SiegesDuConnecteur({ connecteur, outil, max, sieges, personnes }
   )
 }
 
-/** Ce qu'un membre lit de ses sièges : pour chaque service à sièges, s'il en a un. */
+/** Ce qu'un membre lit de ses sièges : pour chaque service dont l'offre ouvre des sièges (le service l'a filtré), s'il en a un. */
 export function MesSieges({ sieges }: { sieges: readonly (OrgConnectorSeats & { outil: string })[] }) {
   return (
     <Ilot id="mes-sieges" titre="Vos sièges">

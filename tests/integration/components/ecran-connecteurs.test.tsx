@@ -1466,7 +1466,6 @@ describe("EcranConnecteurs, the seats of a service paid by the application", () 
   const SIEGES: NonNullable<DonneesDesConnecteurs["sieges"]> = [
     {
       connector: "messagerie",
-      max: 2,
       held: false,
       seats: { max: 2, used: 3, linked: 1, seats: [siege(LEA, "Léa Bernard", "01", true), siege(PAUL, "Paul Durand", "02", false), siege(NADIA, "Nadia Finet", "03", false)] },
     },
@@ -1537,12 +1536,51 @@ describe("EcranConnecteurs, the seats of a service paid by the application", () 
 
   it("should tell a member only whether they hold a seat of each service, with no list and no gesture", () => {
     const AUTRE: OrgConnector = { ...HEBERGE, connector: "agenda", label: "Agenda Pro" }
-    rendre({ connectors: [MAIL, CRM, HEBERGE, AUTRE], sieges: [{ connector: "messagerie", max: 2, held: true, seats: null }, { connector: "agenda", max: 1, held: false, seats: null }] })
+    rendre({ connectors: [MAIL, CRM, HEBERGE, AUTRE], sieges: [{ connector: "messagerie", held: true, seats: null }, { connector: "agenda", held: false, seats: null }] })
     const vos = within(screen.getByRole("region", { name: "Vos sièges" }))
     expect(vos.getByText("Un siège Messagerie Pro vous est attribué.")).toBeInTheDocument()
     expect(vos.getByText("Agenda Pro : aucun siège ne vous est attribué. Demandez-en un à un administrateur.")).toBeInTheDocument()
     expect(vos.queryByRole("button")).toBeNull()
     expect(vos.queryByRole("combobox")).toBeNull()
     expect(screen.queryByRole("region", { name: /^Sièges/ })).toBeNull()
+  })
+
+  it("should keep the list and the removal but offer no designation when the ceiling could not be read", () => {
+    const illisible = [{ ...SIEGES[0], seats: { ...SIEGES[0].seats!, max: null } }]
+    rendre({ ...ADMINISTRE, connectors: [MAIL, CRM, HEBERGE], sieges: illisible })
+    const sieges = ilot()
+    expect(sieges.getByText("3 sièges attribués · 1 compte connecté")).toBeInTheDocument()
+    expect(sieges.getByRole("status")).toHaveTextContent("Le plafond de l'offre n'a pas pu être lu : vous pouvez consulter et retirer les sièges, pas en attribuer. Réessayez plus tard.")
+    expect(sieges.queryByRole("combobox")).toBeNull()
+    // Sans plafond lu, aucune désignation ne se dit au-delà.
+    const lignes = within(sieges.getByRole("list", { name: "Les sièges Messagerie Pro" })).getAllByRole("listitem")
+    expect(lignes.map((ligne) => ligne.textContent)).toEqual([
+      expect.stringContaining("Compte connecté"),
+      expect.stringContaining("Pas encore connecté"),
+      expect.stringContaining("Pas encore connecté"),
+    ])
+    expect(sieges.getByRole("button", { name: "Retirer le siège de Nadia Finet" })).toBeInTheDocument()
+  })
+
+  it("should hide the island of a ceiling of 0 with no one designated, and keep only the removal while designations remain", () => {
+    const fermes = [{ ...SIEGES[0], seats: { max: 0, used: 0, linked: 0, seats: [] } }]
+    rendre({ ...ADMINISTRE, connectors: [MAIL, CRM, HEBERGE], sieges: fermes })
+    expect(screen.queryByRole("region", { name: /^Sièges/ })).toBeNull()
+    expect(screen.queryByRole("region", { name: "Vos sièges" })).toBeNull()
+    cleanup()
+    const restants = [{ ...SIEGES[0], seats: { max: 0, used: 1, linked: 0, seats: [siege(PAUL, "Paul Durand", "02", false)] } }]
+    rendre({ ...ADMINISTRE, connectors: [MAIL, CRM, HEBERGE], sieges: restants })
+    const sieges = ilot()
+    expect(sieges.getByText("L'offre n'ouvre plus aucun siège : retirez ceux qui restent.")).toBeInTheDocument()
+    expect(sieges.getByText(/L'offre n'ouvre aucun siège : ne peut pas se connecter/)).toBeInTheDocument()
+    expect(sieges.queryByRole("combobox")).toBeNull()
+    expect(sieges.getByRole("button", { name: "Retirer le siège de Paul Durand" })).toBeInTheDocument()
+  })
+
+  it("should say a designation beyond a ceiling of one seat in the singular", () => {
+    const un = [{ ...SIEGES[0], seats: { ...SIEGES[0].seats!, max: 1 } }]
+    rendre({ ...ADMINISTRE, connectors: [MAIL, CRM, HEBERGE], sieges: un })
+    expect(ilot().getByText("3 sièges attribués sur 1 · 1 compte connecté")).toBeInTheDocument()
+    expect(ilot().getAllByText(/Au-delà de l'unique siège : ne peut pas se connecter/)).toHaveLength(2)
   })
 })

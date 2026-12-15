@@ -266,7 +266,7 @@ describe("/admin/* pages of the dashboard (AC1)", () => {
 
   it("should read the seats of the services paid by the application for the connectors page, and leave the rest of the page when they fail", async () => {
     vi.mocked(getPlatformIdentitySafely).mockResolvedValue(connecte("admin"))
-    vi.mocked(orgConnectorSeats).mockResolvedValueOnce([{ connector: "mail", max: 2, held: false, seats: { max: 2, used: 0, linked: 0, seats: [] } }])
+    vi.mocked(orgConnectorSeats).mockResolvedValueOnce([{ connector: "mail", held: false, seats: { max: 2, used: 0, linked: 0, seats: [] } }])
     render(await ConnecteursPage({}))
     expect(orgConnectorSeats).toHaveBeenCalledWith(SESSION.db, identite("admin"))
     expect(within(screen.getByRole("region", { name: "Sièges mail" })).getByText("0 siège attribué sur 2 · 0 compte connecté")).toBeInTheDocument()

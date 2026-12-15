@@ -2,9 +2,10 @@
 // Les sièges désignés d'un connecteur à clé de l'hôte par `admin_connector` du MCP admin (`seats`, `assign_seat`,
 // `remove_seat`), sur une vraie base : l'équipe plateforme agit dans l'organisation visée sous son accès en cours
 // (`resolveAdminOrg`), les services décident droit et plafond (`seats.ts`) et leurs refus sont rendus tels quels. Sam a
-// un accès en cours à acme (il y passe les limites, avec une ligne `limit passed`) et administre demo sans accès (il y
-// est arrêté au plafond comme tout administrateur). La base des tests admin (`seedAdminFixture`), semée une fois ; ce
-// qu'un cas écrit, il l'efface après lui. En suite portable (`sqlConfigured`).
+// un accès en cours à acme et administre demo sans accès : au plafond, il est refusé dans l'une comme dans l'autre (un
+// siège est un coût de l'hôte, que l'équipe plateforme ne passe pas). Théo, membre simple de demo le temps d'un cas, sans
+// accès, n'y administre rien. La base des tests admin (`seedAdminFixture`), semée une fois ; ce qu'un cas écrit, il
+// l'efface après lui. En suite portable (`sqlConfigured`).
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { OrgLimits } from "../../packages/plateforme/schemas"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
@@ -78,7 +79,6 @@ describe.skipIf(!sqlConfigured)(portable("admin_connector seats of the admin MCP
     await seed.admin`delete from platform.connector_seats where org_id in ${orgs}`
     await seed.admin`delete from platform.accounts where org_id in ${orgs} and connector = ${CONNECTOR}`
     await seed.admin`delete from platform.hosted_releases where connector = ${CONNECTOR}`
-    await seed.admin`delete from platform.journal where org_id in ${orgs} and tool = 'limit passed'`
   }, SETUP_TIMEOUT)
 
   afterAll(async () => {
@@ -101,7 +101,7 @@ describe.skipIf(!sqlConfigured)(portable("admin_connector seats of the admin MCP
     expect(listed.isError).toBe(false)
     expect(listed.text).toBe(
       [
-        `${CONNECTOR} in ${admin.orgs.acme.slug}: 2 of 1 seats designated, 1 linked account (active and linked at the third party). Only the first 1 designations, in this order, connect an account.`,
+        `${CONNECTOR} in ${admin.orgs.acme.slug}: 2 of 1 seat designated, 1 linked account (active and linked at the third party). Only the first designation connects an account.`,
         `- Claire Morel (user ${claire.id}) · since 2026-12-01 by Ada Martin · linked`,
         `- Marc Petit (user ${marc.id}) · since 2026-12-02 by Ada Martin · not linked · beyond the ceiling of 1: cannot connect`,
       ].join("\n"),
@@ -155,7 +155,7 @@ describe.skipIf(!sqlConfigured)(portable("admin_connector seats of the admin MCP
     expect(journal.filter((line) => line.op === "assign_seat").map((line) => line.error?.split(":")[0])).toEqual(["not_found", "not_found", "invalid_arguments"])
   })
 
-  it("should refuse at the ceiling an administrator without a platform access, and let one with an access pass it beyond the first designations", async () => {
+  it("should refuse at the ceiling an administrator without a platform access, and the platform team with one as well, writing nothing", async () => {
     // demo : Sam en est administrateur, sans accès plateforme ; plafond 0, il s'y désigne lui-même.
     limit({ acme: seats(1), demo: seats(0) })
     const { connector, journal } = await session()
@@ -163,13 +163,61 @@ describe.skipIf(!sqlConfigured)(portable("admin_connector seats of the admin MCP
     expect(refused).toMatchObject({ isError: true, text: `Démo is limited to 0 ${CONNECTOR} seats.` })
     expect(journal.at(-1)).toMatchObject({ op: "assign_seat", org_id: admin.orgs.demo.id, is_error: true, error: `forbidden: Démo is limited to 0 ${CONNECTOR} seats.` })
     expect(await seed.admin`select 1 from platform.connector_seats where org_id = ${admin.orgs.demo.id}`).toHaveLength(0)
-    // acme : sous son accès en cours, Sam passe le plafond comme toute limite comptée ; la réponse le dit.
+    // acme : sous son accès en cours, Sam est refusé au plafond comme tout administrateur, sans ligne `limit passed`.
     await seat("claire", "2026-12-01T09:00:00Z")
-    const passed = await connector({ op: "assign_seat", person: admin.persons.marc.email })
-    expect(passed.isError).toBe(false)
-    expect(passed.text).toContain(`Marc Petit is designated on ${CONNECTOR} in ${admin.orgs.acme.slug}, beyond the ceiling of 1 seats`)
-    expect(passed.structured?.seats).toMatchObject({ seats: [{ within_ceiling: true }, { name: "Marc Petit", within_ceiling: false }] })
-    expect(await seed.admin`select target, args from platform.journal where org_id = ${admin.orgs.acme.id} and tool = 'limit passed'`).toEqual([{ target: "host_seats_max", args: { max: 1, used: 1 } }])
+    const atCeiling = await connector({ op: "assign_seat", person: admin.persons.marc.email })
+    expect(atCeiling).toMatchObject({ isError: true, text: `Acme Test is limited to 1 ${CONNECTOR} seat.` })
+    expect(journal.at(-1)).toMatchObject({ op: "assign_seat", org_id: admin.orgs.acme.id, is_error: true, error: `forbidden: Acme Test is limited to 1 ${CONNECTOR} seat.` })
+    expect(await designated()).toEqual([admin.persons.claire.id])
+    expect(await seed.admin`select 1 from platform.journal where org_id in ${seed.admin([admin.orgs.acme.id, admin.orgs.demo.id])} and tool = 'limit passed'`).toHaveLength(0)
+  })
+
+  it("should refuse a platform team member who is only a member of the organisation, without a platform access, to assign or remove a seat", async () => {
+    limit({ demo: seats(3) })
+    const { theo, sam } = admin.persons
+    await seed.admin`insert into platform.members (org_id, user_id, role, email, name) values (${admin.orgs.demo.id}, ${theo.id}, 'member', ${theo.email}, ${theo.name})`
+    await seed.admin`
+      insert into platform.connector_seats (org_id, connector, user_id, assigned_by)
+      values (${admin.orgs.demo.id}, ${CONNECTOR}, ${sam.id}, ${sam.id})`
+    try {
+      const { connector, journal } = await session("theo")
+      const assign = await connector({ op: "assign_seat", person: theo.email }, admin.orgs.demo.slug)
+      expect(assign).toMatchObject({ isError: true })
+      const remove = await connector({ op: "remove_seat", person: sam.id, confirm: true }, admin.orgs.demo.slug)
+      expect(remove).toMatchObject({ isError: true })
+      expect(journal.filter((line) => line.op === "assign_seat" || line.op === "remove_seat").map((line) => line.error?.split(":")[0])).toEqual(["forbidden", "forbidden"])
+      expect(await seed.admin<{ user_id: string }[]>`select user_id from platform.connector_seats where org_id = ${admin.orgs.demo.id}`).toEqual([{ user_id: sam.id }])
+    } finally {
+      await seed.admin`delete from platform.members where org_id = ${admin.orgs.demo.id} and user_id = ${theo.id}`
+    }
+  })
+
+  it("should tell apart, when the ceiling is null, no source of limits, a source without the connector's key, and a connector without seats", async () => {
+    const { connector } = await session()
+    await seat("claire", "2026-12-01T09:00:00Z")
+    // Sans source de limites enregistrée : l'application ne donne pas de sièges ; la liste reste lisible.
+    const noSource = await connector({ op: "seats" })
+    expect(noSource.isError).toBe(false)
+    expect(noSource.text.split("\n")[0]).toBe(`This application gives no seats (no host limits are registered): designating is refused. 0 linked accounts of ${CONNECTOR} in ${admin.orgs.acme.slug}.`)
+    expect(noSource.structured?.seats).toMatchObject({ max: null, used: 1, seats: [{ name: "Claire Morel", within_ceiling: false }] })
+    // Une source qui ne donne pas la clé de ce connecteur : une ligne au journal du serveur, la liste et le retrait restent.
+    limit({ acme: {} })
+    const errors = vi.mocked(console.error)
+    errors.mockClear()
+    const missing = await connector({ op: "seats" })
+    expect(missing.isError).toBe(false)
+    expect(missing.text.split("\n")).toEqual([
+      `The host's limits for ${admin.orgs.acme.slug} give no seat ceiling for ${CONNECTOR} (max: null): designating is refused until the host gives one; listing and removing still work. 0 linked accounts of ${CONNECTOR} in ${admin.orgs.acme.slug}.`,
+      `- Claire Morel (user ${admin.persons.claire.id}) · since 2026-12-01 by Ada Martin · not linked`,
+    ])
+    expect(missing.structured?.seats).toMatchObject({ max: null, used: 1 })
+    expect(errors.mock.calls.filter(([line]) => String(line).includes(`have no host_seats_max for ${CONNECTOR}`))).toHaveLength(1)
+    // Un nom inconnu : ce connecteur n'existe pas ou n'a pas de sièges, jamais « l'hôte ne donne pas de plafond ».
+    const typo = await connector({ op: "seats", connector: `${CONNECTOR}x` })
+    expect(typo).toMatchObject({
+      isError: true,
+      text: `${CONNECTOR}x is not a connector with seats in this application: it does not exist, or has no linked accounts on the application's key. See the connectors with admin_connector {"op": "catalogue"}.`,
+    })
   })
 
   it("should refuse a connector the application does not open, and a ceiling the host does not give, without writing", async () => {
@@ -177,10 +225,13 @@ describe.skipIf(!sqlConfigured)(portable("admin_connector seats of the admin MCP
     // Sans source de limites enregistrée : pas de sièges.
     const closed = await connector({ op: "assign_seat", person: admin.persons.claire.email })
     expect(closed).toMatchObject({ isError: true, text: `${CONNECTOR} has no seats at Acme Test in this application. Ask whoever runs this application to open them.` })
-    // Une source qui ne nomme pas ce connecteur : une clé absente n'ouvre rien.
+    // Une source qui ne nomme pas ce connecteur : une clé absente n'ouvre rien ; les capacités lues une fois, une ligne.
     limit({ acme: {} })
+    const errors = vi.mocked(console.error)
+    errors.mockClear()
     const missing = await connector({ op: "assign_seat", person: admin.persons.claire.email })
     expect(missing).toMatchObject({ isError: true, text: "Internal error. Retry once; if it fails again, report it to the platform developers." })
+    expect(errors.mock.calls.filter(([line]) => String(line).includes(`have no host_seats_max for ${CONNECTOR}`))).toHaveLength(1)
     expect(await designated()).toEqual([])
   })
 
@@ -212,5 +263,20 @@ describe.skipIf(!sqlConfigured)(portable("admin_connector seats of the admin MCP
     ])
     const absent = await connector({ op: "remove_seat", person: claire.id })
     expect(absent).toMatchObject({ isError: true, text: `user ${claire.id} has no seat of ${CONNECTOR} in ${admin.orgs.acme.slug}. See them with admin_connector {"op": "seats"}.` })
+  })
+
+  it("should say before removing the seat of a person without a linked account that there is none, removing nothing", async () => {
+    limit({ acme: seats(2) })
+    await seat("marc", "2026-12-01T09:00:00Z")
+    const { connector } = await session()
+    const summary = await connector({ op: "remove_seat", person: admin.persons.marc.email })
+    expect(summary.isError).toBe(false)
+    expect(summary.text).toBe(
+      [
+        `About to remove the seat of Marc Petit on ${CONNECTOR} in ${admin.orgs.acme.slug}: Marc Petit has no linked ${CONNECTOR} account. Their ${CONNECTOR} accounts in ${admin.orgs.acme.slug} are disabled (seat_removed), the ids no account uses any more are queued for deletion at the third party, and Marc Petit can no longer connect one.`,
+        NOTHING,
+      ].join("\n"),
+    )
+    expect(await designated()).toEqual([admin.persons.marc.id])
   })
 })

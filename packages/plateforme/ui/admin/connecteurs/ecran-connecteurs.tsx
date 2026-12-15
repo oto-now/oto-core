@@ -284,7 +284,8 @@ function Detail({ donnees, moi, vue, ici }: VueProps) {
 
 /**
  * Les sièges des services payés par l'application : un îlot par connecteur pour qui administre (les sièges lus, `seats`),
- * sinon un seul, qui dit au membre s'il a un siège de chacun. Le service a décidé qui lit quoi.
+ * sauf un plafond à 0 sans désignation, où il n'y a rien à attribuer ni à retirer ; sinon un seul, qui dit au membre s'il
+ * a un siège de chacun. Le service a décidé qui lit quoi.
  */
 function Sieges({ donnees }: { donnees: DonneesDesConnecteurs }) {
   const lus = (donnees.sieges ?? []).map((connecteur) => ({
@@ -293,12 +294,12 @@ function Sieges({ donnees }: { donnees: DonneesDesConnecteurs }) {
   }))
   if (lus.length === 0) return null
   const personnes = donnees.sujets.personnes
-  const administres = lus.flatMap((lu) => (lu.seats ? [{ ...lu, seats: lu.seats }] : []))
-  if (administres.length === 0) return <MesSieges sieges={lus} />
+  if (lus.every((lu) => lu.seats === null)) return <MesSieges sieges={lus} />
+  const administres = lus.flatMap((lu) => (lu.seats && !(lu.seats.max === 0 && lu.seats.used === 0) ? [{ ...lu, seats: lu.seats }] : []))
   return (
     <>
-      {administres.map(({ connector, outil, max, seats }) => (
-        <SiegesDuConnecteur key={connector} connecteur={connector} outil={outil} max={max} sieges={seats} personnes={personnes} />
+      {administres.map(({ connector, outil, seats }) => (
+        <SiegesDuConnecteur key={connector} connecteur={connector} outil={outil} sieges={seats} personnes={personnes} />
       ))}
     </>
   )
