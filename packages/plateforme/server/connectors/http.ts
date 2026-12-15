@@ -20,6 +20,15 @@ const MAX_RETRY_WAIT_MS = 10_000
 const DEFAULT_RETRY_WAIT_MS = 1_000
 
 /**
+ * Ce que dure au plus une requête d'`answered` (et de `requestJson`) sous le délai `timeoutMs` : ses envois (le premier,
+ * celui d'après un 401, les deux d'après un 429), chacun sous le délai, lecture du corps comprise, et les attentes d'un
+ * 429. Le rythme du compte (`pace`) n'y est pas : il dépend des autres appels. Lu par le grand livre (`ledger.ts`).
+ */
+export function longestAnswerMs(timeoutMs: number): number {
+  return (2 + MAX_RETRIES) * timeoutMs + MAX_RETRIES * MAX_RETRY_WAIT_MS
+}
+
+/**
  * Une ligne de la table d'erreurs d'un connecteur : le statut du tiers, le code et le message servis, et le refus nommé
  * par la description (`details.refusal`) ; `body`, la condition sur le corps JSON de la réponse sans laquelle la ligne
  * ne s'applique pas (seule une ligne à condition s'applique à un 2xx).

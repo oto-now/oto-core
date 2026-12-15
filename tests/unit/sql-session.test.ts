@@ -8,7 +8,7 @@ import postgres from "postgres"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { createPlatformDb, fromDatabaseError, HTTP_STATUS, PlatformConfigError, PlatformError } from "@otomata_tech/oto_platform/server"
 // Hors de la face `./server` : la panne qu'un service dit par son propre message.
-import { databaseFailure } from "../../packages/plateforme/server/errors"
+import { databaseFailure, isDeadlockConflict } from "../../packages/plateforme/server/errors"
 
 const CALLER = { userId: "5f0c1d7e-0000-4000-8000-000000000001", email: "claire@acme.test" }
 
@@ -24,7 +24,7 @@ const CORRESPONDENCE = [
   ["42501", "forbidden", 403],
   ["PT409", "stale_revision", 409],
   ["40001", "internal", 500],
-  ["40P01", "internal", 500],
+  ["40P01", "conflict", 409],
 ] as const
 
 afterEach(() => {
@@ -44,6 +44,18 @@ describe("fromDatabaseError on the SQL face (AC-a5)", () => {
     expect([fromDriver.code, HTTP_STATUS[fromDriver.code], fromDriver.message]).toEqual([fromRest.code, HTTP_STATUS[fromRest.code], fromRest.message])
     expect([fromDriver.code, HTTP_STATUS[fromDriver.code]]).toEqual([code, status])
     expect(fromDriver.message).not.toContain("orgs")
+  })
+})
+
+describe("fromDatabaseError on a deadlock", () => {
+  it("should translate 40P01 into a conflict to retry, told apart from a duplicate", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const deadlock = fromDatabaseError(new DriverError({ severity: "ERROR", code: "40P01", message: "deadlock detected" }), "test: deadlock")
+    const duplicate = fromDatabaseError(new DriverError({ severity: "ERROR", code: "23505", message: "duplicate key value" }), "test: duplicate")
+
+    expect([deadlock.code, deadlock.details]).toEqual(["conflict", { reason: "deadlock" }])
+    expect([isDeadlockConflict(deadlock), isDeadlockConflict(duplicate)]).toEqual([true, false])
+    expect(duplicate.details).toBeUndefined()
   })
 })
 

@@ -9,7 +9,7 @@
 import * as z from "zod/v4"
 import { ORG_QUOTA_BYTES, orgLimitsSchema, type HostSeatState, type LimitState, type OrgLimits, type OrgLimitsView } from "../schemas"
 import { administrators, isOrgAdmin } from "./access"
-import { declaredConnector } from "./catalog/connector-source"
+import { declaredConnector, declaredConnectors } from "./catalog/connector-source"
 import { takesHostKey } from "./connectors/host-fields"
 import { createAnonPlatformDb, type PlatformDb } from "./db"
 import { memberDirectoryIn } from "./directory"
@@ -121,6 +121,21 @@ export function orgLimitsRegistered(): boolean {
   return source !== null
 }
 
+/**
+ * Le plafond de sièges de l'hôte pour un connecteur, dans des capacités déjà lues : un nombre ; `null` : pas de sièges
+ * (aucune source enregistrée, ou un connecteur qui ne peut en avoir) ; `"missing"` : une source enregistrée répond sans
+ * `host_seats_max` pour un connecteur à sièges (abonnement introuvable, cache vide), dit au journal du serveur au nom de
+ * `caller`. Une clé absente n'ouvre ni ne ferme rien : un geste qui écrit refuse (`internal`), une lecture montre
+ * `max: null`. Seule lecture de ce plafond : chaque geste des sièges en décide de même.
+ */
+export function hostSeatsMaxIn(limits: OrgLimits, org: { slug: string }, connector: string, caller: string): number | null | "missing" {
+  const max = limits.host_seats_max?.[connector]
+  if (max !== undefined) return max
+  if (!orgLimitsRegistered() || !seatsConnector(connector)) return null
+  console.error(`[platform] ${caller}: the host's limits for ${org.slug} have no host_seats_max for ${connector}`)
+  return "missing"
+}
+
 /** Les capacités de l'organisation, lues chez l'hôte et validées ; `{}` sans source. */
 export async function orgLimits(org: { id: string; slug: string }): Promise<OrgLimits> {
   if (!source) return {}
@@ -179,16 +194,6 @@ function passesLimits(identity: Identity): boolean {
 /** Le verrou consultatif de l'organisation, pris avant de compter : deux ajouts concurrents ne passent pas tous deux. */
 async function lockLimits(sql: Tx, identity: Identity): Promise<void> {
   await sql`select pg_catalog.pg_advisory_xact_lock(${LIMIT_LOCK}, pg_catalog.hashtext(${identity.org.id}::text))`
-}
-
-/**
- * Les capacités de l'organisation lues chez l'hôte sous le verrou de ses limites, pris d'abord dans la transaction qui
- * écrira : un plafond abaissé pendant qu'elle attendait le verrou, et mis au plafond sous ce même verrou
- * (`trim_host_seats`), est celui qu'elle lit, jamais l'ancien.
- */
-export async function lockedOrgLimits(sql: Tx, identity: Identity): Promise<OrgLimits> {
-  await lockLimits(sql, identity)
-  return orgLimits(identity.org)
 }
 
 /**
@@ -267,7 +272,9 @@ export async function requireUnderAccountsPerOwner(sql: Tx, scope: LimitScope, a
 /**
  * La place d'une personne sur un connecteur à sièges (`host_seats_max`), dans la transaction qui la désigne, sous le
  * verrou des limites : `held` si elle y est déjà désignée (rien n'est compté), `free` s'il reste une place. Au plafond,
- * comme `requireUnderLimit` ; l'équipe plateforme passe. L'appelant a lu `max` sous ce verrou (`lockedOrgLimits`).
+ * comme `requireUnderLimit` ; l'équipe plateforme passe. `max` est lu chez l'hôte hors de la transaction, comme toute
+ * capacité : un plafond baissé pendant ce temps laisse passer une désignation de trop, la plus récente, que le prochain
+ * `syncHostSeats` retire.
  */
 export async function requireHostSeat(sql: Tx, scope: LimitScope, seat: { connector: string; userId: string; max: number }): Promise<"held" | "free"> {
   const { connector, userId, max } = seat
@@ -319,10 +326,27 @@ async function hostSeatCounts(sql: Tx, orgId: string, connectors: string[]): Pro
 }
 
 /**
+ * Les connecteurs dont la vue dit les sièges, avec leur plafond (`hostSeatsMaxIn`) : ceux de `host_seats_max`, puis,
+ * quand une source est enregistrée, chaque connecteur à sièges qu'elle ne nomme pas, à `max: null` et dit au journal du
+ * serveur. Une lecture ne refuse pas pour une clé absente : elle la montre.
+ */
+function seatedConnectors(limits: OrgLimits, org: { slug: string }): [string, number | null][] {
+  const named = Object.keys(limits.host_seats_max ?? {})
+  const unnamed = orgLimitsRegistered()
+    ? declaredConnectors().map((connector) => connector.definition.name).filter((name) => !named.includes(name) && seatsConnector(name))
+    : []
+  return [...named, ...unnamed].map((connector) => {
+    const max = hostSeatsMaxIn(limits, org, connector, "orgLimitsView")
+    return [connector, max === "missing" ? null : max]
+  })
+}
+
+/**
  * L'état des limites comptées pour les écrans (ADR-022 § 7) : plafond et compte de chaque limite posée, `null` pour les
  * autres ; pour chaque connecteur de `host_seats_max`, plafond, désignées et comptes branchés (`hostSeats`, `{}` sans
- * sièges). Sans limite comptée ni sièges, aucune lecture de la base ; sinon une transaction. Rien n'est grisé pour
- * l'équipe plateforme, qui passe les limites.
+ * sièges) ; un connecteur à sièges que la source enregistrée ne nomme pas y figure à `max: null`, avec une ligne au
+ * journal du serveur. Sans limite comptée ni sièges, aucune lecture de la base ; sinon une transaction. Rien n'est grisé
+ * pour l'équipe plateforme, qui passe les limites.
  */
 export async function orgLimitsView(db: PlatformDb, identity: Identity): Promise<OrgLimitsView> {
   const raiseUrl = source?.raiseUrl ?? null
@@ -331,7 +355,7 @@ export async function orgLimitsView(db: PlatformDb, identity: Identity): Promise
   if (passesLimits(identity)) return none
   const limits = await orgLimits(identity.org)
   const counted = (["members_max", "teams_max"] as const).some((name) => limits[name] !== undefined)
-  const seated = Object.entries(limits.host_seats_max ?? {})
+  const seated = seatedConnectors(limits, identity.org)
   if (!counted && seated.length === 0) return none
   const orgId = identity.org.id
   const { counts, seats } = await inTransaction(db, "orgLimitsView: counts", async (sql) => ({

@@ -638,7 +638,29 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   Additif, sauf la reprise (des comptes orphelins désactivés) ; le paquet sans elle échoue sur les seules routes des
   sièges. Rien à relancer avant.
   Rollback dans le fichier.
-- `20261211163918_platform_decompte_des_sieges.sql` (sièges ramenés au plafond par le serveur de l'hôte, connecteurs et
+- `20261215004835_platform_date_du_jeton.sql` (non publiée ; connecteurs et comptes, § Comptes à plusieurs champs et
+  réglages) : la colonne `accounts.token_obtained_at`, la date d'obtention du jeton rangé dans `token_ciphertext`, posée à
+  chaque écriture du jeton et effacée avec lui, lue par `authenticated`, écrite sous le rôle du serveur seul
+  (`platform_server`). Après un 401, le jeton d'un échange obtenu depuis moins d'une minute ne se renouvelle pas.
+  Additif ; le paquet sans elle échoue sur l'appel d'un compte à jeton ; un paquet plus ancien avec elle la laisse
+  telle quelle. Rien à relancer avant. Rollback dans le fichier.
+- `20261215154439_platform_grand_livre.sql` (non publiée ; connecteurs et comptes, § Grand livre de la clé de l'hôte ;
+  oto-now/oto-core#353, #70) : la table `platform.usage_ledger`, une ligne par unité de chaque appel servi par la clé de
+  l'hôte d'une fonction qui déclare un `cost` (appel, organisation, personne, compte, connecteur, fonction, unité, pire
+  cas, quantité, état `held` ou `settled`, source de la quantité réglée, dates de réservation, d'échéance et de
+  règlement ; source `unknown_outcome` pour un envoi resté sans réponse ; quantités positives ou nulles et finies, ni `NaN` ni
+  `Infinity`), qu'aucune session ne voit ni n'écrit (lecture
+  accordée aux personnes, fermée par `usage_ledger_select_none`, `false`, comme le lexique ; aucun droit d'écriture ;
+  effacée avec son organisation, en cascade) ; cinq fonctions `security definer` accordées au
+  rôle du serveur seul, en session sans personne (une transaction qui porte une personne lève 42501) : `hold_usage`
+  (réserve au pire cas, sur un compte de l'organisation et du connecteur), `settle_usage` (règle une réservation en
+  cours), `release_usage` (supprime une réservation en cours), `sweep_usage` (règle au pire cas les réservations
+  échues, `swept`) et `read_usage` (les quantités réglées d'un mois, à la date de règlement, et au mois en cours les
+  réservations) ; `forget_user` re-versionnée à signature identique, son corps celui de `20261211141649` (la personne
+  s'efface du grand livre, `user_id` à nul). Additif ; le paquet sans elle refuse tout appel d'une fonction à coût sur
+  la clé de l'hôte (`internal`, rien n'est envoyé) ; un paquet plus ancien avec elle n'y écrit rien. Rien à relancer
+  avant. Rollback dans le fichier.
+- `20261215171049_platform_decompte_des_sieges.sql` (sièges ramenés au plafond par le serveur de l'hôte, connecteurs et
   comptes § Compte de l'hôte et compte rattaché) : `release_seat_holder`, le cœur du retrait d'une désignation sorti de
   `release_seat_accounts` (appelée par les fonctions de la base seules) ; `release_seat_accounts` re-versionnée à
   signature identique (le contrôle de l'appelant, le verrou des limites de l'organisation, celui de `trim_host_seats`,
@@ -648,12 +670,6 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   récentes au-delà du plafond, sous le verrou des limites, avec une ligne au journal de l'organisation sans personne.
   Additif, aucune ligne réécrite ; le paquet sans elle échoue sur `syncHostSeats` seul. Rien à relancer avant. Rollback
   dans le fichier.
-- `20261215004835_platform_date_du_jeton.sql` (non publiée ; connecteurs et comptes, § Comptes à plusieurs champs et
-  réglages) : la colonne `accounts.token_obtained_at`, la date d'obtention du jeton rangé dans `token_ciphertext`, posée à
-  chaque écriture du jeton et effacée avec lui, lue par `authenticated`, écrite sous le rôle du serveur seul
-  (`platform_server`). Après un 401, le jeton d'un échange obtenu depuis moins d'une minute ne se renouvelle pas.
-  Additif ; le paquet sans elle échoue sur l'appel d'un compte à jeton ; un paquet plus ancien avec elle la laisse
-  telle quelle. Rien à relancer avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

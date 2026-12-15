@@ -445,7 +445,8 @@ les fonctions natives, sans outil de plus. Un besoin nouveau devient une fonctio
   panne générique, sa cause écrite au log serveur. Toute autre erreur est servie comme une panne
   interne, sans son texte, et journalisée côté serveur. Une erreur de la base de l'ERP passe par
   `fromDatabaseError(error, "<fonction>: <table>")` : une écriture que sa RLS refuse devient
-  `forbidden`, un jeton refusé `unauthorized` (une session à reprendre, pas une panne), le reste une
+  `forbidden`, un jeton refusé `unauthorized` (une session à reprendre, pas une panne), un interblocage
+  `conflict` (`details.reason: "deadlock"` : rien n'est écrit, le geste se rejoue), le reste une
   panne ; seul son code part au log, jamais le message de la base.
 - **Contrat** : une fonction ERP est toujours active, pour toute l'organisation ; la description de
   `call` ne la cite pas, `find` la trouve. Un contrat servi ne se durcit pas en place : une fonction
@@ -575,7 +576,7 @@ registerFunctions([/* fonctions de l'ERP */])
   essai après un 429 ; délai de chaque requête, celui de la fonction si elle déclare le sien (`timeoutMs`), sinon
   celui du connecteur. Le JSON Schema d'entrée est validé et servi tel quel.
 - **Coût d'un appel** : `cost` (pire cas avant l'appel, à la requête, à l'élément ou au poids des valeurs que liste chaque
-  élément, quantité relue après) et `async` (travail soumis, relevé plus tard, avec ou sans échéance) sont contrôlés à la déclaration, sans rien réserver ni régler ; `costOf`, `settledQuantity` et `collectionOf`
+  élément, quantité relue après) et `async` (travail soumis, relevé plus tard, avec ou sans échéance) sont contrôlés à la déclaration ; `costOf`, `settledQuantity` et `collectionOf`
   (face `server`), fonctions pures, en donnent le pire cas, la quantité à régler et la relève à votre service. Un coût
   en plusieurs unités (`cost.units`, des jetons à plusieurs tarifs) se lit par `costsOf` et `settledQuantities`, une
   valeur par unité ; `connectorCostUnits(name)` donne les unités facturées de chaque fonction d'un connecteur, à mettre
@@ -585,6 +586,16 @@ registerFunctions([/* fonctions de l'ERP */])
   sur ce compte : les responsables d'un compte d'équipe, la personne à qui est un compte personnel, sinon les
   administrateurs, l'administrateur qui a adopté le connecteur en tête), sans montant. Un coût sans unité ne compte que
   les appels : il ne dépense pas.
+- **Grand livre de votre clé** : un appel d'une fonction à coût servi par votre clé (`holder: host`) est réservé au pire
+  cas avant l'appel au tiers, puis réglé sur ce que le tiers a servi : au réel pour une page lue, au pire cas pour une
+  réponse 2xx rejetée ensuite ou un envoi resté sans réponse (`unknown_outcome`) ; un appel que le tiers n'a pas servi
+  est libéré. Un appel servi par la clé du client n'est pas inscrit, la sonde d'un compte non plus ; un accès qui
+  déclare un champ `holder: host` s'inscrit tout entier comme servi par votre clé, même à côté d'un secret du compte. `readUsage(orgId, { month: "AAAA-MM" })` (face
+  `server`, sans personne connectée ; câblée à aucune route ni à aucun outil : c'est à vous d'autoriser qui l'appelle,
+  par exemple les seuls administrateurs de l'organisation concernée) rend les quantités réglées du mois d'une organisation, par connecteur, fonction,
+  personne, compte et unité, et ses réservations en cours : des quantités, à multiplier par votre barème ; son balayage
+  des réservations échues ne craint pas un règlement concurrent. Supprimer une organisation efface son grand livre :
+  facturez avant de la retirer. Le paquet ne refuse ni ne plafonne rien.
 - **Fichiers envoyés à un tiers** : `request.files` envoie en `multipart/form-data` un fichier en transit de la
   personne qui appelle, lu sous son identité et consommé après un appel réussi ; l'agent ne passe que son identifiant.
 - **Propriétaires** : `modes` (`platform`, `byo_user`, `byo_org`), requis, tel que la fabrique le sort : `byo_user`
@@ -880,7 +891,9 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
   désigner : `assignConnectorSeat`, `admin/connector-seats/<connecteur>` ; `removeConnectorSeat` désactive ses
   comptes du connecteur et rend les identifiants à supprimer chez le tiers, `releasedLinkedIds` ; une clé qui nomme un
   autre connecteur refuse comme une valeur hors schéma : un hôte qui pose `host_seats_max` appelle donc
-  `registerConnectors` avant, au même chargement, sinon chaque geste bridé de l'organisation refuse en `internal`).
+  `registerConnectors` avant, au même chargement, sinon chaque geste bridé de l'organisation refuse en `internal` ;
+  une source enregistrée donne une valeur pour chaque connecteur à sièges, 0 pour le fermer : sans elle, la désignation
+  refuse en `internal`, et la liste et `orgLimitsView` le montrent à `max: null`, une ligne au journal du serveur).
   Les identifiants chez le tiers libérés (retrait d'un siège, d'un membre, d'un compte relié ; supprimer une
   organisation supprime ses comptes, raison `account_deleted`) attendent leur suppression chez le tiers dans
   `platform.hosted_releases`, lue par le rôle du serveur ; un identifiant relié de nouveau en sort. Aucun geste ne vide
@@ -895,7 +908,8 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
   « Relever la limite », vers `<raiseUrl>?capacity=<nom>` (`raiseUrl` : `https://…` ou un chemin de
   l'hôte, résolu sur l'adresse de l'organisation). `AdressesDuRail.abonnement` ajoute l'écran
   « Abonnement » de l'hôte aux réglages de l'entreprise. `orgLimitsView` rend aussi `hostSeats` : pour chaque connecteur
-  de `host_seats_max`, `{ max, used, linked }` (désignées, comptes branchés dans l'organisation, ce que l'hôte facture) ;
+  de `host_seats_max`, `{ max, used, linked }` (désignées, comptes branchés dans l'organisation, ce que l'hôte facture ;
+  `max: null` pour un connecteur à sièges que la source enregistrée ne nomme pas) ;
   `{}` sans sièges, sans aucune lecture de plus. La liste des sièges dit de chaque désignée si elle est branchée (`linked`).
 - **Sièges ramenés au plafond** : quand le plafond baisse ou que l'offre descend, le serveur de l'hôte appelle
   `syncHostSeats(orgId, connector)`, sans personne connectée, dans un processus qui a enregistré `registerOrgLimits`
