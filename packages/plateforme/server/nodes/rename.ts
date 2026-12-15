@@ -39,7 +39,7 @@ export async function followTitle(db: PlatformDb, identity: Identity, node: Node
     if (to === node.path) return null
     // D125 : si `to` a été pris entre-temps, `moveNode` prend lui-même le chemin libre suivant ; le chemin rendu
     // est celui qu'il a pris (revue de M68).
-    const moved = await moveNode(db, identity, { path: node.path, new_path: to }, "rename")
+    const moved = await moveNode(db, identity, { path: node.path, new_path: to }, { action: "rename" })
     return { from: node.path, to: moved.target }
   } catch (error) {
     if (!isPlatformError(error)) throw error

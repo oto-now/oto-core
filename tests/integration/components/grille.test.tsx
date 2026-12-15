@@ -476,7 +476,7 @@ describe("TableauDuNoeud, four states (AC9)", () => {
     // Le vide dit qui écrira les lignes (E11-S05, AC-h1) : l'assistant le plus récent, sinon « votre assistant ».
     rendre({ lignes: lignes([], 0, 0) })
     expect(screen.getByText("Ce tableau est vide")).toBeInTheDocument()
-    expect(screen.getByText("C'est votre assistant qui pourra créer et modifier ses lignes.")).toBeInTheDocument()
+    expect(screen.getByText("C'est votre assistant IA qui pourra créer et modifier ses lignes.")).toBeInTheDocument()
     expect(screen.queryByRole("table")).toBeNull()
     cleanup()
     rendre({ lignes: lignes([], 0, 0), assistant: "Claude" })

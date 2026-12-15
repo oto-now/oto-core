@@ -3,7 +3,7 @@
 // Privé et les trois Contextes d'équipe les plus proches de sa demande ; les autres gardent leur tête et une ligne (résumé,
 // comment les lire). Fonctions pures : `contextParts` reçoit les faits et les corps lus.
 import { describe, expect, it } from "vitest"
-import { contextParts, fullTeamContexts, type ContextBody, type PartFacts } from "../../packages/plateforme/server/context/blocks/contexts"
+import { contextParts, fullTeamContexts, heaviestTeamContexts, worstCaseParts, type ContextBody, type PartFacts } from "../../packages/plateforme/server/context/blocks/contexts"
 import type { Identity, IdentityTeam } from "../../packages/plateforme/server/identity"
 
 const team = (slug: string, name: string, role: IdentityTeam["role"] = "member"): IdentityTeam => ({ id: `team-${slug}`, slug, name, role })
@@ -26,7 +26,7 @@ function faits(teams: IdentityTeam[]): PartFacts {
   return { everyone: "Organisation: Acme Énergies.", private: "You: Claire Morel.", teams: teams.map((one) => `Team ${one.name}.`), teamConnectors: teams.map(() => []), connectors: [] }
 }
 
-const body = (text: string, summary?: string): ContextBody => ({ text, listsCut: false, summary })
+const body = (text: string, summary?: string): ContextBody => ({ text, listsCut: false, summary, subject: text })
 
 /** Un corps par Contexte : Tout le monde, Privé et chaque équipe, chacun avec un texte à lui. */
 const CORPS = new Map<string, ContextBody>([
@@ -68,10 +68,38 @@ describe("team Contextes served by closeness to the request", () => {
     expect([...fullTeamContexts(identity(EQUIPES), sansCorps, "bonjour")]).toEqual(["ventes/contexte", "compta/contexte", "juridique/contexte"])
   })
 
-  // Sans demande, rien n'est résumé : seul le plafond de 35 000 caractères coupe, comme avant (décidé par JB le 20/10/2026).
-  it("should serve every team Contexte in full without a request", () => {
-    expect(textes(EQUIPES).some((texte) => texte.includes("Summarised here"))).toBe(false)
-    expect(fullTeamContexts(identity(EQUIPES), CORPS).size).toBe(EQUIPES.length)
+  // 2026-12-14 (décidé par JB) : sans demande aussi, trois Contextes d'équipe au plus en entier ; les équipes menées d'abord,
+  // puis l'ordre des parties, une équipe sans Contexte publié ne prenant pas de place ; stable d'un appel à l'autre.
+  it("should serve three team Contextes in full without a request, the teams led first, then the order of the parts", () => {
+    const menees = [team("achats", "Achats"), team("compta", "Comptabilité", "lead"), team("juridique", "Juridique"), team("rh", "Ressources humaines", "lead"), team("ventes", "Ventes")]
+    expect([...fullTeamContexts(identity(menees), CORPS)]).toEqual(["compta/contexte", "rh/contexte", "achats/contexte"])
+    expect([...fullTeamContexts(identity(menees), CORPS)]).toEqual([...fullTeamContexts(identity(menees), CORPS)])
+    const sansCorps = new Map([...CORPS].filter(([chemin]) => chemin !== "rh/contexte"))
+    expect([...fullTeamContexts(identity(menees), sansCorps)]).toEqual(["compta/contexte", "achats/contexte", "juridique/contexte"])
+    const parts = contextParts(identity(EQUIPES), faits(EQUIPES), CORPS).map((part) => part.text)
+    expect(parts.filter((texte) => texte.includes("Summarised here"))).toHaveLength(2)
+    expect(parts.find((texte) => texte.startsWith("## Context: team Juridique"))).toBe(
+      '## Context: team Juridique (juridique/contexte)\nTeam Juridique.\nRelecture des contrats. Summarised here: only three team contexts are served in full without a request. Read it in full with acme_read {"path": "juridique/contexte"}.',
+    )
+  })
+
+  // 2026-12-14 (décidé par JB) : le choix lit le titre du Contexte, son texte et les titres de ses enfants (`subject`), jamais le
+  // texte servi, qui porte les titres des pages liées.
+  it("should choose by the subject of a Contexte, never by the titles of its linked pages", () => {
+    const corps = new Map([...CORPS, ["rh/contexte", { text: "Voir [[achats/fournisseurs|Factures fournisseurs rapprochées]].", listsCut: false, subject: "Contexte RH\nVoir [[achats/fournisseurs]].\nCongés" }]])
+    expect([...fullTeamContexts(identity(EQUIPES), corps, "rapprocher les factures")]).not.toContain("rh/contexte")
+    const parEnfant = new Map([...CORPS, ["rh/contexte", { ...body("Les absences."), subject: "Contexte RH\nLes absences.\nRapprochement bancaire" }]])
+    expect([...fullTeamContexts(identity(EQUIPES), parEnfant, "rapprochement")]).toContain("rh/contexte")
+  })
+
+  it("should name the three heaviest team Contextes for the worst case of a request, then the order of the parts", () => {
+    expect([...heaviestTeamContexts(identity(EQUIPES), CORPS)]).toEqual(["achats/contexte", "compta/contexte", "ventes/contexte"])
+    expect([...heaviestTeamContexts(identity(EQUIPES.slice(0, 2)), CORPS)]).toEqual(["achats/contexte", "compta/contexte"])
+    // Les parties de ce pire cas : ces trois-là entières, les autres en résumé comme pour une demande, Tout le monde et Privé entiers.
+    const parts = worstCaseParts(identity(EQUIPES), faits(EQUIPES), CORPS).map((part) => part.text)
+    expect(parts.filter((texte) => !texte.includes("Summarised here"))).toHaveLength(5)
+    expect(parts.find((texte) => texte.startsWith("## Context: team Juridique"))).toContain("Summarised here: other team contexts are closer to this request.")
+    expect(parts.find((texte) => texte.startsWith("## Context: team Achats"))).toContain("Les commandes fournisseurs passent par le bon de commande.")
   })
 
   it("should change nothing for three teams or fewer", () => {

@@ -1,0 +1,4 @@
+## [2026-12-15] — Même règle de citation des codes d'erreur pour l'échange de jeton de l'hôte
+**Quoi :** un refus de l'échange de jeton de l'API d'un hôte (`host-api/exchange.ts`) ne cite le code de l'émetteur, dans le refus rendu comme au journal, que s'il est l'un des six de la RFC 6749 § 5.2, par `sayableTokenError` de `connectors/token-endpoint.ts` ; un autre code se dit `other error`. Aucun autre endroit de `packages/plateforme/server` ne cite un code de tiers (relevé `git grep` de `error_description` et `.error`). Aucune migration.
+**Pourquoi :** suite de #369, qui borne déjà les refus d'un point de jeton de connecteur : le texte d'un tiers rendu à l'assistant reste borné, quel que soit le point de jeton.
+**Fichiers :** `packages/plateforme/server/host-api/exchange.ts`, `tests/unit/host-api.test.ts`, `packages/plateforme/changelog.d/2026-12-15-codes-d-erreur-de-l-echange-de-l-hote.md`.

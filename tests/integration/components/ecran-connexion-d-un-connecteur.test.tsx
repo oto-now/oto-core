@@ -64,7 +64,7 @@ describe("EcranConnexionDUnConnecteur, the key of an existing account", () => {
     fireEvent.change(formulaire.getByLabelText("Clé d'API"), { target: { value: "n3uve" } })
     fireEvent.click(formulaire.getByRole("button", { name: "Enregistrer" }))
     expect(await screen.findByText("La clé de « Crm Ventes » est enregistrée.")).toBeInTheDocument()
-    expect(screen.getByText("Vous pouvez revenir à votre assistant et lui demander de reprendre.")).toBeInTheDocument()
+    expect(screen.getByText("Vous pouvez revenir à votre assistant IA et lui demander de reprendre.")).toBeInTheDocument()
     const [url, init] = fetchMock.mock.calls[0]
     expect([url, init?.method, JSON.parse(String(init?.body))]).toEqual([`/api/platform/admin/accounts/${COMPTE.id}/secret`, "POST", { secret: { api_key: "n3uve" } }])
     expect(screen.queryByDisplayValue("n3uve")).toBeNull()

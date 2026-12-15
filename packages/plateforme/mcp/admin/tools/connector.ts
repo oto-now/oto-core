@@ -13,7 +13,7 @@ import { activateConnector, deactivateConnector, deactivationImpact, listConnect
 import { modeLabel } from "../../../server/connectors/modes"
 import { listAccountRules, removeAccountRule, setAccountRule } from "../../../server/rules"
 import { firstOf, listLines, nothingWas, renderHelp, targetOf, type AdminOutput, type OpCall, type OpTable } from "../ops"
-import { noRuleFor, readSubject, ruleOf, rulesOutput, ruleSetText } from "../rule-texts"
+import { accountRuleOf, noRuleFor, readAccountSubject, rulesOutput, ruleSetText } from "../rule-texts"
 import { activableData, catalogue } from "./catalogue"
 import { HOST_API_OPS } from "./host-api"
 import { PRIVATE_CONNECTOR_OPS } from "./private-connector"
@@ -140,8 +140,8 @@ async function addAccountRule(call: OpCall): Promise<AdminOutput> {
   const { db } = call.deps
   const identity = targetOf(call)
   const account = await findAccount(db, identity, { label: String(call.input.account) })
-  const subject = await readSubject(db, identity, call.input.subject)
-  const previous = ruleOf((await listAccountRules(db, identity, account.id)).rules, subject.subject)?.level ?? null
+  const subject = await readAccountSubject(db, identity, call.input.subject)
+  const previous = accountRuleOf(await listAccountRules(db, identity, account.id), subject.subject)?.level ?? null
   const set = await setAccountRule(db, identity, { accountId: account.id, subject: subject.subject, level: call.input.level })
   const { level } = set.data
   const text = ruleSetText(subject, { level, scope: `account ${account.label}`, previous })
@@ -152,8 +152,8 @@ async function removeAccountRuleOp(call: OpCall): Promise<AdminOutput> {
   const { db } = call.deps
   const identity = targetOf(call)
   const account = await findAccount(db, identity, { label: String(call.input.account) })
-  const subject = await readSubject(db, identity, call.input.subject)
-  const rule = ruleOf((await listAccountRules(db, identity, account.id)).rules, subject.subject)
+  const subject = await readAccountSubject(db, identity, call.input.subject)
+  const rule = accountRuleOf(await listAccountRules(db, identity, account.id), subject.subject)
   if (!rule) throw noRuleFor(subject, `account ${account.label}`)
   const removed = await removeAccountRule(db, identity, rule.id)
   const text = `${subject.text} no longer has a rule on account ${account.label} (it was ${rule.level}). ${ACCOUNT_DEFAULTS}`
@@ -256,12 +256,12 @@ export const CONNECTOR_OPS: OpTable = {
     schema: z.object({ ...onAccount, subject: ref, level: setAccountRuleSchema.shape.level }),
     org: "target",
     twoStep: false,
-    summary: "Sets the access level of a team or a person on an account, replacing the rule of that subject if there is one.",
+    summary: "Sets the access level of a team, a person or the whole organisation (org) on an account, replacing the rule of that subject if there is one.",
     example: { org: "acme", account: "Mail Ventes", subject: "team:support", level: "read" },
     refusals: [
       unknownAccount,
       homonyms,
-      "invalid_arguments: subject must be team:<slug> or user:<email>.",
+      "invalid_arguments: subject must be org, team:<slug> or user:<email>.",
       "invalid_arguments: A rule naming the owner of the personal account « <label> » would change nothing: its owner manages it whatever the rules.",
       "forbidden: Using account « <label> » is reserved to <who>.",
     ],
@@ -271,7 +271,7 @@ export const CONNECTOR_OPS: OpTable = {
     schema: z.object({ ...onAccount, subject: ref }),
     org: "target",
     twoStep: false,
-    summary: "Removes the rule of a team or a person on an account.",
+    summary: "Removes the rule of a team, a person or the whole organisation (org) on an account.",
     example: { org: "acme", account: "Mail Ventes", subject: "team:support" },
     refusals: [unknownAccount, homonyms, "not_found: No rule for <subject> on account <label>."],
     run: removeAccountRuleOp,

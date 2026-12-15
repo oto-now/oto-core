@@ -487,7 +487,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(await trimLines()).toHaveLength(1)
   })
 
-  it("should trim every designation when the ceiling is 0 or the host withdrew the key", async () => {
+  it("should trim every designation when the ceiling is an explicit 0", async () => {
     const { lea, claire } = o.people
     limit({ host_seats_max: { [CONNECTOR]: 2 } })
     await assign(lea)
@@ -495,12 +495,28 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     limit({ host_seats_max: { [CONNECTOR]: 0 } })
     expect((await syncHostSeats(o.org.id, CONNECTOR)).removed).toHaveLength(2)
     expect(await seatsOf()).toEqual([])
+  })
 
-    limit({ host_seats_max: { [CONNECTOR]: 2 } })
-    await assign(lea)
-    limit({ teams_max: 1_000 })
-    expect((await syncHostSeats(o.org.id, CONNECTOR)).removed.map((removal) => removal.userId)).toEqual([lea.id])
-    expect(await seatsOf()).toEqual([])
+  it("should refuse to trim with internal when the source answers without the connector's ceiling, removing nothing", async () => {
+    const person = await newcomer()
+    limit({ host_seats_max: { [CONNECTOR]: 5 } })
+    await assign(person)
+    const linkedId = `e-${hex(4)}`
+    await link(o.org.id, person, linkedId)
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {})
+
+    // Abonnement introuvable, cache vide : `{}`, `null`, ou d'autres capacités sans `host_seats_max`. Une clé absente n'est
+    // pas un plafond de 0 : rien n'est retiré, rien n'est rendu à supprimer chez le tiers.
+    const answers: (OrgLimits | null)[] = [{}, null, { teams_max: 1_000 }]
+    for (const answer of answers) {
+      registerOrgLimits({ read: ({ id }) => (id === o.org.id ? answer : null) })
+      expect(await refusal(syncHostSeats(o.org.id, CONNECTOR))).toMatchObject({ code: "internal" })
+    }
+    expect(errors.mock.calls.flat().join(" ")).toContain(`no host_seats_max for ${CONNECTOR}`)
+    expect(await seatsOf()).toEqual([person.id])
+    expect(await linkedIn(o.org.id)).toEqual([{ linked_id: linkedId, status: "active", status_reason: null }])
+    expect(await queued()).toEqual([])
+    expect(await trimLines()).toEqual([])
   })
 
   it("should not return an id the trimmed person still uses in another organisation", async () => {
@@ -603,6 +619,66 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
       expect(await refusal(createTeam(ada().db, ada().identity, { name: `Jamais ${hex(3)}` }))).toMatchObject({ code: "internal" })
     }
     expect(errors.mock.calls.flat().join(" ")).toContain(`host_seats_max for ${KEYED}`)
+    expect(await seatsOf()).toEqual([])
+  })
+
+  /**
+   * Tient le verrou des limites de l'organisation (7601), comme une mise au plafond, le temps de `during` : rend ce que
+   * `during` rend, une fois le verrou rendu.
+   */
+  const underLimitsLock = async <T>(during: () => Promise<T>): Promise<T> => {
+    const admin = testAdminSql()
+    try {
+      let locked: () => void = () => undefined
+      let release: () => void = () => undefined
+      const lockedNow = new Promise<void>((resolve) => (locked = resolve))
+      const released = new Promise<void>((resolve) => (release = resolve))
+      const holder = admin.begin(async (tx) => {
+        await tx`select pg_catalog.pg_advisory_xact_lock(7601, pg_catalog.hashtext(${o.org.id}::text))`
+        locked()
+        await released
+      })
+      await lockedNow
+      try {
+        return await during()
+      } finally {
+        release()
+        await holder
+      }
+    } finally {
+      await admin.end({ timeout: 5 })
+    }
+  }
+
+  it("should count a designation waiting for the limits lock against the ceiling lowered meanwhile", async () => {
+    const [first, second] = [await newcomer(), await newcomer()]
+    let ceiling = 2
+    registerOrgLimits({ read: ({ id }) => (id === o.org.id ? { host_seats_max: { [CONNECTOR]: ceiling } } : null) })
+    await assign(first)
+    const designation = await underLimitsLock(async () => {
+      const waiting = refusal(assign(second))
+      // Lu avant le verrou, le plafond de 2 laisserait passer cette désignation après la baisse.
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      ceiling = 1
+      return { waiting }
+    })
+    expect(await designation.waiting).toMatchObject({ code: "forbidden", details: { limit: "host_seats_max", max: 1 } })
+    expect(await seatsOf()).toEqual([first.id])
+  })
+
+  it("should make a seat removal wait for the organisation's limits lock, the one a trim holds", async () => {
+    const person = await newcomer()
+    limit({ host_seats_max: { [CONNECTOR]: 5 } })
+    await assign(person)
+    const removal = await underLimitsLock(async () => {
+      const waiting = removeConnectorSeat(ada().db, ada().identity, { connector: CONNECTOR, userId: person.id })
+      // Sans le verrou de l'organisation, le retrait aboutirait pendant ce délai, au milieu d'une mise au plafond qui a
+      // déjà compté cette désignation : un siège de trop libéré.
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      expect(await seatsOf()).toEqual([person.id])
+      return { waiting }
+    })
+    expect(await removal.waiting).toEqual({ userId: person.id, releasedLinkedIds: [] })
     expect(await seatsOf()).toEqual([])
   })
 

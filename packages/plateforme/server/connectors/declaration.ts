@@ -37,7 +37,7 @@ import { presentationProblem } from "./presentation-declaration"
 import { identityProblem, probeProblem } from "./probe-declaration"
 import { withServerOnly, type ServerOnlyOption } from "./server-only"
 import { signalProblem } from "./signal-declaration"
-import { baseAddress, settingProblem } from "./settings"
+import { baseAddress, headersProblem, settingProblem } from "./settings"
 
 /** La contrainte de `platform.connectors.name`. */
 const CONNECTOR_NAME = /^[a-z][a-z0-9_]{0,39}$/
@@ -66,7 +66,7 @@ function connectorProblem(definition: ConnectorDefinition, reserved: ReadonlySet
   if (typeof definition.label !== "string" || !definition.label.trim() || definition.label.length > LABEL_MAX) return `${name}: label must be 1 to ${LABEL_MAX} characters.`
   if (!isPositiveInteger(definition.timeoutMs) || definition.timeoutMs > TIMEOUT_MAX_MS) return `${name}: timeoutMs must be 1 to ${TIMEOUT_MAX_MS}.`
   if (definition.queryArrays !== undefined && !QUERY_ARRAYS.includes(definition.queryArrays)) return `${name}: queryArrays must be repeat, brackets or comma.`
-  if (Object.values(definition.headers ?? {}).some((value) => typeof value !== "string")) return `${name}: constant headers must be text.`
+  if (Object.values(definition.headers ?? {}).some((value) => typeof value !== "string")) return `${name}: headers must be text.`
   const limit = definition.rateLimit
   if (limit !== undefined && !(isPositiveInteger(limit.requests) && isPositiveInteger(limit.intervalMs))) {
     return `${name}: rateLimit needs positive integers requests and intervalMs.`
@@ -291,7 +291,7 @@ export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<
   if (levels) throw new CatalogRegistrationError(levels)
   const address = baseAddress(definition)
   if (!address) throw new CatalogRegistrationError(`${definition.name}: needs baseUrl or baseUrls, not both.`)
-  const addressFault = baseAddressProblem(definition, address)
+  const addressFault = baseAddressProblem(definition, address) ?? headersProblem(definition)
   if (addressFault) throw new CatalogRegistrationError(addressFault)
   seen.add(definition.name)
   const functions = definition.functions.map((fn) => {

@@ -8,7 +8,7 @@ import { defineFunction, type FunctionContext, type FunctionOutput, type Functio
 import { memberDirectory, sameEmail, teamsWithLeads, type DirectoryEntry } from "../directory"
 import { RESERVED_KINDS, tokenMatches } from "../pseudonym/token"
 import { boundedList, inTransaction, PlatformError } from "../errors"
-import { setGeneralAccess } from "../general-access"
+import { privateToOrganisation, setGeneralAccess } from "../general-access"
 import { listNodeRules, nodeRulesIn, removeRule, setNodeRule } from "../rules"
 import { activeShareAt } from "../shares"
 
@@ -213,7 +213,8 @@ async function share(context: FunctionContext, args: NodeShareArgs): Promise<Fun
 
 /**
  * Le récapitulatif de `node.share`, sans rien écrire : le droit de partager d'abord (même refus que le geste), puis qui
- * gagnerait ou perdrait quoi, sur quel nœud. Plusieurs candidats, ou rien à retirer, se refusent `invalid_arguments` :
+ * gagnerait ou perdrait quoi, sur quel nœud. Plusieurs candidats, rien à retirer, ou toute l'organisation sur un nœud
+ * d'un espace personnel, se refusent `invalid_arguments` :
  * un récapitulatif porte toujours le jeton et la consigne de demander l'accord (`confirmationRequest`).
  */
 async function summarizeShare(context: FunctionContext, args: NodeShareArgs): Promise<FunctionSummary> {
@@ -221,6 +222,8 @@ async function summarizeShare(context: FunctionContext, args: NodeShareArgs): Pr
   const target = `${view.path} « ${view.title} »`
   const data = { path: view.path, subject: args.subject, level: args.level }
   if (args.subject === "organisation") {
+    // Le refus de l'accord dès le récapitulatif : un Privé ne s'ouvre pas à toute l'organisation (`setGeneralAccess`).
+    if (view.owner.kind === "user") throw privateToOrganisation(view.path)
     const org = context.identity.org.name
     const text =
       args.level === "remove"

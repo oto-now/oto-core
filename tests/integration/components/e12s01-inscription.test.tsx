@@ -91,7 +91,8 @@ describe("FormulaireDInscription (AC-12)", () => {
     fireEvent.click(creer())
     await waitFor(() => expect(assign).toHaveBeenCalledWith("https://atelier.oto.test/"))
     expect(recus[1]).toEqual({ name: "Atelier", org: "atelier", prefix: "atelier", confirm: true })
-    expect(sondes).toEqual(["https://atelier.oto.test/"])
+    // La sonde vise un fichier statique, jamais la racine : elle redirige vers l'authentification, illisible d'une autre origine.
+    expect(sondes).toEqual(["https://atelier.oto.test/favicon.ico"])
   })
 
   it("should create at a click that comes before the preview, without sending the preview", async () => {
@@ -229,6 +230,7 @@ describe("DepartVersLOrganisation", () => {
     expect(await screen.findByText("C'est prêt : ouverture de votre espace.")).toBeInTheDocument()
     expect(screen.getAllByRole("listitem")[2]).toHaveTextContent("Mise en ligne sécurisée (fait)")
     await waitFor(() => expect(assign).toHaveBeenCalledWith("https://atelier.oto.test/"))
+    expect(sondes[0]).toBe("https://atelier.oto.test/favicon.ico")
   })
 
   it("should say the delay after two minutes without an answer, give the link, and keep probing", async () => {

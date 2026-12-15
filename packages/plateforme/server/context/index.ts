@@ -32,7 +32,7 @@ import type { ToolOutput } from "../tool-output"
 import { token } from "../pseudonym/token"
 import type { HostViewer } from "../host-api/visibility"
 import { codeBlock } from "./blocks/code"
-import { changedContextParts, contextBodies, contextParts } from "./blocks/contexts"
+import { changedContextParts, contextBodies, contextParts, heaviestTeamContexts, worstCaseParts, type ContextBody } from "./blocks/contexts"
 import { guestsBlock } from "./blocks/guests"
 import { hostFunctionsBlock } from "./blocks/host"
 import { orgAddress, orgFacts } from "./blocks/org"
@@ -195,7 +195,15 @@ function wholeWeights(blocks: readonly ContextBlock[]): WholeWeights {
   return { total, blocks: shown }
 }
 
-type Assembled = { code: string; text: string; report: BlockReport[]; routing: Routing; phrase: string | undefined; whole: WholeWeights }
+/**
+ * Le vrai pire cas d'une demande (2026-12-14, décidé par JB), que la jauge du budget mesure d'abord : Tout le monde, Privé
+ * et les trois Contextes d'équipe les plus lourds en entier (`heaviestTeamContexts`), les autres en résumé, les autres blocs
+ * comme ils sont servis ; `summarised` : les parties servies en résumé dans ce pire cas. Sans lui, la jauge mesurait tout
+ * le contexte sans demande, chaque équipe entière, ce qu'aucune demande ne recevait.
+ */
+export type WorstCase = WholeWeights & { summarised: string[] }
+
+type Assembled = { code: string; text: string; report: BlockReport[]; routing: Routing; phrase: string | undefined; whole: WholeWeights; worst: WorstCase }
 
 /**
  * L'assemblage commun de `context` et de l'aperçu (AC7, AC8, AC11) : en un seul `Promise.all`, le code, le routage,
@@ -227,15 +235,25 @@ export async function assembleContext(db: PlatformDb, identity: Identity, assemb
   const facts = { everyone: orgFacts(identity.org), private: personFacts(identity), ...teams }
   const hints = phrase !== undefined ? await routingHints(db, identity, phrase, { served: served !== null, used: routing.used }) : undefined
   const prefix = identity.org.prefix
-  const blocks = [
+  const withParts = (parts: readonly ContextBlock[]) => [
     { ...codeBlock({ prefix, code, phrase, candidates, served, kind, hints, address: orgAddress(assembly.origin) }), priority: PRIORITY.code },
     ...withPriority(host, PRIORITY.host),
     ...withPriority(relatedBlock(routing.related, prefix), PRIORITY.related),
-    ...contextParts(identity, facts, bodies, phrase).map((part, rank) => ({ ...part, priority: PRIORITY.contexts + rank })),
+    ...parts.map((part, rank) => ({ ...part, priority: PRIORITY.contexts + rank })),
     ...withPriority(guests, PRIORITY.guests),
     ...withPriority(recent, PRIORITY.recent),
   ]
-  return { code, routing, phrase, whole: wholeWeights(blocks), ...renderContext(blocks, assembly.budget, prefix) }
+  const blocks = withParts(contextParts(identity, facts, bodies, phrase))
+  // Contextes illisibles : leurs parties ne disent que de les lire, le pire cas est ce qui est servi.
+  const worst = bodies === null ? { ...wholeWeights(blocks), summarised: [] } : worstCase(identity, bodies, withParts(worstCaseParts(identity, facts, bodies)))
+  return { code, routing, phrase, whole: wholeWeights(blocks), worst, ...renderContext(blocks, assembly.budget, prefix) }
+}
+
+/** Le pire cas d'une demande (`WorstCase`) : le poids de ses blocs, et les Contextes d'équipe qu'il sert en résumé. */
+function worstCase(identity: Identity, bodies: ReadonlyMap<string, ContextBody>, blocks: readonly ContextBlock[]): WorstCase {
+  const full = heaviestTeamContexts(identity, bodies)
+  const summarised = identity.teams.map((team) => `${team.slug}/contexte`).filter((path) => !full.has(path) && Boolean(bodies.get(path)?.text))
+  return { ...wholeWeights(blocks), summarised }
 }
 
 /**
@@ -351,8 +369,10 @@ export type ContextPreview = {
   text: string
   blocks: BlockReport[]
   budget: number
-  /** Le poids sans plafond (`WholeWeights`) : la jauge du budget sur la page d'un Contexte. */
+  /** Le poids sans plafond (`WholeWeights`) : la seconde ligne de la jauge du budget, ce que reçoit l'assistant sans demande. */
   whole: WholeWeights
+  /** Le vrai pire cas d'une demande (`WorstCase`, 2026-12-14) : la première ligne de la jauge du budget. */
+  worst: WorstCase
   /**
    * Les procédures proches, chacune avec les mots de la demande trouvés dans son titre ou son résumé, pour l'auteur ;
    * `words` et `related` facultatifs dans le type, toujours rendus : un aperçu d'avant (une doublure d'hôte) reste valide.
@@ -370,7 +390,7 @@ export type ContextPreview = {
  */
 export async function previewContext(db: PlatformDb, identity: Identity, input: { phrase?: string }): Promise<ContextPreview> {
   const since = await newsSince(db, identity)
-  const { text, report, routing, whole } = await assembleContext(db, identity, { phrase: input.phrase, code: PREVIEW_CODE, since, budget: CONTEXT_BUDGET })
+  const { text, report, routing, whole, worst } = await assembleContext(db, identity, { phrase: input.phrase, code: PREVIEW_CODE, since, budget: CONTEXT_BUDGET })
   const { served, candidates } = routingData(routing)
   // Score et mots en commun servent l'auteur, jamais l'assistant (contexte plus court, AC7) : en données de l'aperçu seulement.
   const words = (candidate: Candidate) => (input.phrase === undefined ? [] : wordsInCommon(input.phrase, candidate))
@@ -380,6 +400,7 @@ export async function previewContext(db: PlatformDb, identity: Identity, input: 
     blocks: report,
     budget: CONTEXT_BUDGET,
     whole,
+    worst,
     served,
     candidates: candidates.map((candidate) => {
       const found = byPath.get(candidate.path)

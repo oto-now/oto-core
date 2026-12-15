@@ -261,10 +261,10 @@ describe("/n/[...chemin] page not found and failures (AC6, AC7)", () => {
   })
 
   // Un panneau « Partager » sans ses sujets proposerait un champ vide : la lecture en échec se dit (portage § 4).
-  // Les équipes illisibles, la section se dit par son segment : rien n'est deviné.
+  // L'espace se dit par le propriétaire du nœud (20261210074618), lu avec lui : les équipes illisibles ne le changent pas.
   it.each([
     ["the rules of the node", "Ventes", () => vi.mocked(listNodeRules).mockRejectedValue(new Error("panne"))],
-    ["the teams", "ventes", () => vi.mocked(listTeams).mockRejectedValue(new Error("panne"))],
+    ["the teams", "Ventes", () => vi.mocked(listTeams).mockRejectedValue(new Error("panne"))],
     ["the members", "Ventes", () => vi.mocked(listMembers).mockRejectedValue(new Error("panne"))],
   ])("should say a failed read of %s in « Partager », with « Réessayer » on the same address", async (_lecture, section, enPanne) => {
     enPanne()
@@ -305,6 +305,7 @@ describe("/n/[...chemin] page, procedure and Contexte (E05-S04)", () => {
     blocks: [{ name: "code", chars: 14, status: "full" as const, path: null, head: 0 }],
     budget: 20_000,
     whole: { total: 14, blocks: [{ name: "code", chars: 14 }] },
+    worst: { total: 14, blocks: [{ name: "code", chars: 14 }], summarised: [] },
     served: { path: PROCEDURE, revision: 4, score: 0.82 },
     candidates: [{ path: PROCEDURE, title: "Qualifier les prospects à traiter", kind: "procedure", score: 0.82 }],
   }
@@ -325,7 +326,7 @@ describe("/n/[...chemin] page, procedure and Contexte (E05-S04)", () => {
     expect(previewContext).not.toHaveBeenCalled()
     expect(screen.queryByRole("region", { name: "Contrôle du brouillon" })).toBeNull()
     expect(screen.queryByRole("region", { name: "Tester une phrase" })).toBeNull()
-    expect(screen.queryByRole("region", { name: "Ce que reçoit votre assistant" })).toBeNull()
+    expect(screen.queryByRole("region", { name: "Ce que reçoit votre assistant IA" })).toBeNull()
   })
 
   const lea = (): Identity => {
@@ -335,7 +336,7 @@ describe("/n/[...chemin] page, procedure and Contexte (E05-S04)", () => {
 
   // Le `handle` de l'identité décide qui reçoit un Contexte Perso ; aucun Contexte ne porte plus « Ma fiche » (AC-8).
   it.each([
-    ["private/lea/contexte", "Ce que votre assistant suit pour vous, quel qu'il soit ; vous seul le recevez."],
+    ["private/lea/contexte", "Ce que votre assistant IA (Claude, ChatGPT, Mistral…) suit pour vous ; vous seul le recevez."],
     // Le Contexte Perso d'une autre personne, qui l'a partagé : il n'est servi qu'à elle (HN-E05S04-22).
     ["private/marc/contexte", "Ce que l'assistant de la personne de cet espace lit à chaque conversation ; elle seule le reçoit."],
   ])("should give the Contexte %s its annexes and what the agent will read, each line leading to the « Contexte » view, without « Ma fiche »", async (chemin, recu) => {
@@ -357,9 +358,9 @@ describe("/n/[...chemin] page, procedure and Contexte (E05-S04)", () => {
     expect(encart.getByRole("link", { name: /^Contexte : Tout le monde/ })).toHaveAttribute("href", "/context#everyone-context")
     expect(encart.queryByRole("link", { name: "Règles Oto" })).toBeNull()
     expect(screen.queryByRole("region", { name: "Ma fiche" })).toBeNull()
-    // Refonte #217 : la jauge du budget en tête de « Ce que reçoit votre assistant », au pied, puis l'ordre de lecture.
-    const jauge = screen.getByText(/^Votre assistant lit tout son contexte/)
-    expect(jauge.closest("[aria-label='Ce que reçoit votre assistant']")?.closest(".oto-node-foot")).not.toBeNull()
+    // Refonte #217 : la jauge du budget en tête de « Ce que reçoit votre assistant IA », au pied, puis l'ordre de lecture.
+    const jauge = screen.getByText(/^Pour une demande, votre assistant IA/)
+    expect(jauge.closest("[aria-label='Ce que reçoit votre assistant IA']")?.closest(".oto-node-foot")).not.toBeNull()
     expect(jauge.compareDocumentPosition(screen.getByRole("list", { name: "Ordre de lecture" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
@@ -373,7 +374,7 @@ describe("/n/[...chemin] page, procedure and Contexte (E05-S04)", () => {
 
   it("should give a page neither annexes, nor a control, nor a phrase test", async () => {
     await monter(await page(["ventes", "modele_relance"], { phrase: "Relance le devis" }))
-    expect(screen.queryByRole("region", { name: "Ce que reçoit votre assistant" })).toBeNull()
+    expect(screen.queryByRole("region", { name: "Ce que reçoit votre assistant IA" })).toBeNull()
     expect(screen.queryByRole("region", { name: "Tester une phrase" })).toBeNull()
     expect(checkProcedure).not.toHaveBeenCalled()
   })

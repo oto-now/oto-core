@@ -4,7 +4,11 @@
 // certificat une à deux minutes ; y partir aussitôt mène à une erreur du navigateur. L'écran dit ce qui est fait et ce
 // qui reste (trois étapes), avance une barre qui ne finit qu'avec la sonde, apprend à la personne ce qu'elle va trouver,
 // puis la conduit à l'adresse dès qu'elle répond. Au bout de deux minutes sans réponse, il le dit et donne alors le lien
-// (jamais avant : l'adresse ne répond pas encore), sans cesser de sonder : il part seul dès qu'elle répond. Sans lui,
+// (jamais avant : l'adresse ne répond pas encore), sans cesser de sonder : il part seul dès qu'elle répond. La sonde vise
+// `/favicon.ico`, pas la racine : la racine redirige (307) vers l'authentification, dont la réponse interdit la lecture
+// depuis une autre origine (`Cross-Origin-Resource-Policy: same-origin`) : le navigateur bloque alors le `fetch`, la sonde
+// vaudrait toujours « ne répond pas » et l'écran ne partirait jamais. `/favicon.ico` est hors du middleware de l'hôte
+// (il ne s'y redirige pas vers la connexion) et répond sans redirection. Sans lui,
 // `FormulaireDInscription` porterait la sonde, ses minuteurs et cet écran.
 import { useEffect, useState } from "react"
 import { Check } from "@phosphor-icons/react/dist/csr/Check"
@@ -19,6 +23,8 @@ import { Progress } from "../ds/react/progress"
 /** L'adresse est sondée trois secondes après chaque réponse ; le retard se dit à deux minutes d'horloge, pas au compte des
  * sondes : un onglet en arrière-plan espace ses minuteurs. */
 const SONDE_MS = 3000
+/** Le chemin sondé : il répond sans redirection vers l'authentification (voir l'en-tête). */
+const SONDE_CHEMIN = "/favicon.ico"
 const RETARD_MS = 120_000
 /** Le temps de voir l'aboutissement avant le départ. */
 const DEPART_MS = 600
@@ -26,9 +32,9 @@ const DEPART_MS = 600
 const TEXTE_S = 7
 
 const TEXTES = [
-  "Dans votre espace, vos pages forment le Contexte que lisent vos assistants : ce que vous y écrivez, ils le savent.",
+  "Dans votre espace, vos pages forment le Contexte que lisent vos assistants IA (Claude, ChatGPT, Mistral…) : ce que vous y écrivez, ils le savent.",
   "Les équipes rangent les pages par métier : chacune a son dossier, à côté de ce qui est commun à tous.",
-  "Une fois arrivé, branchez votre assistant (Claude, ChatGPT) : il lira et écrira dans votre espace, avec vos droits.",
+  "Une fois arrivé, branchez votre assistant IA : il lira et écrira dans votre espace, avec vos droits.",
 ] as const
 
 type Etat = "attente" | "pret" | "retard"
@@ -60,13 +66,14 @@ export function DepartVersLOrganisation({ adresse }: { adresse: string }) {
   // Mouvement réduit : la barre ne bouge plus, les textes ne tournent plus.
   const reduit = useMediaQuery("(prefers-reduced-motion: reduce)")
   const hote = new URL(adresse).host
+  const sonde = new URL(SONDE_CHEMIN, adresse).href
 
   useEffect(() => {
     const debut = Date.now()
     let minuteur: ReturnType<typeof setTimeout> | undefined
     let quitte = false
     async function sonder() {
-      const repond = await adresseRepond(adresse)
+      const repond = await adresseRepond(sonde)
       if (quitte) return
       if (repond) {
         setEtat("pret")
@@ -81,7 +88,7 @@ export function DepartVersLOrganisation({ adresse }: { adresse: string }) {
       quitte = true
       clearTimeout(minuteur)
     }
-  }, [adresse])
+  }, [adresse, sonde])
 
   const enVol = etat === "attente" && !reduit
   useEffect(() => {

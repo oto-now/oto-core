@@ -15,7 +15,7 @@ import type { ConnectorView, OAuthApplication } from "./definition"
 import { requestToken, type ApiRequest, type Fetch } from "./http"
 import { isScopeList, readAccessLevels } from "./levels"
 import { addressProblem, resolveAddress, type AddressSpec } from "./settings"
-import { clientPlacement, expiryOf } from "./token-endpoint"
+import { clientPlacement, expiryOf, sayableTokenError, tokenPrefix } from "./token-endpoint"
 
 /** Un jeton dont l'échéance tombe dans cette marge est renouvelé avant l'appel. */
 export const EXPIRY_MARGIN_MS = 60_000
@@ -80,7 +80,8 @@ export type ConsentFlow = {
 }
 
 /** Le consentement déclaré, prêt pour l'appel : son parcours, et l'identité à lire. */
-export type UserConsentAuth = ConsentFlow & { identity: ConsentIdentity }
+/** Le consentement d'un connecteur déclaré : son parcours, qui a consenti, et le texte posé avant le jeton dans `Authorization` (`Bearer ` par défaut). */
+export type UserConsentAuth = ConsentFlow & { identity: ConsentIdentity; prefix: string }
 
 /** Les jetons qu'un point de jeton rend : le jeton d'accès, celui de rafraîchissement, l'échéance, les droits accordés. */
 export type ConsentTokens = { accessToken: string; refreshToken: string | null; expiresAt: Date | null; scopes: string[] | null }
@@ -160,6 +161,8 @@ export function prepareUserConsent(definition: ConnectorView, auth: Record<strin
   if (typeof identity === "string") return identity
   const refresh = refreshOf(head, auth)
   if (typeof refresh === "string") return refresh
+  const prefix = tokenPrefix(head, auth)
+  if (typeof prefix === "string") return prefix
   return {
     kind: "user_consent",
     authorize,
@@ -173,6 +176,7 @@ export function prepareUserConsent(definition: ConnectorView, auth: Record<strin
     ...refresh,
     expiresInDefault: expires ?? null,
     identity,
+    prefix: prefix.prefix,
   }
 }
 
@@ -234,10 +238,11 @@ async function tokenRequest(call: TokenEndpointCall, pairs: [string, string][]):
   if (!answer.ok) {
     if (answer.error === "invalid_grant") return { refused: "grant" }
     if (answer.error === "invalid_client" || answer.error === "unauthorized_client" || answer.status === 401) throw applicationRefused(definition.label)
+    const said = sayableTokenError(answer.error)
     if (answer.status < 300 && !PASSING_IN_SUCCESS.has(answer.error ?? "")) {
-      throw new PlatformError("upstream_error", `${definition.label} refused the token request (${answer.error ?? "no reason given"}).`)
+      throw new PlatformError("upstream_error", `${definition.label} refused the token request (${said ?? "no reason given"}).`)
     }
-    const passing = answer.status < 300 ? `, ${answer.error}` : ""
+    const passing = answer.status < 300 && said !== null ? `, ${said}` : ""
     throw new PlatformError("upstream_error", `${definition.label} refused the token request (status ${answer.status}${passing}). Retry later.`)
   }
   const body = answer.answer

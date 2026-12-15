@@ -104,7 +104,9 @@ const SONDE_DELAI_MS = 5000
 /**
  * Une adresse d'une autre origine répond-elle (l'adresse d'une organisation qui vient d'être créée, dont le nom ou le
  * certificat peut ne pas être encore servi) ? `no-cors` : la réponse est opaque, seule compte la connexion ; sans
- * session ni cache. `false` : la connexion a échoué, ou n'a pas abouti dans le délai. La course contre le minuteur, en
+ * session ni cache. L'adresse sondée ne doit pas rediriger vers l'authentification (la racine d'une organisation le
+ * fait) : la réponse finale de l'émetteur interdit la lecture d'une autre origine (`Cross-Origin-Resource-Policy:
+ * same-origin`), le navigateur bloque le `fetch` suivi et la sonde vaudrait toujours `false`. Viser un fichier statique. `false` : la connexion a échoué, ou n'a pas abouti dans le délai. La course contre le minuteur, en
  * plus de l'abandon : un `fetch` qui ignorerait le signal ne suspend pas la sonde.
  */
 export async function adresseRepond(adresse: string): Promise<boolean> {

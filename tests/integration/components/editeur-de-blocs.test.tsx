@@ -364,7 +364,7 @@ describe("EditeurDeBlocs, menu de la poignée (E05-S10, AC-a2, AC-a5)", () => {
   it("should give a block written by the assistant a menu without style, duplicate it, delete it with its revision, and bring it back by « Annuler » without id", async () => {
     monter({ blocs: [...PAGE.slice(0, 2), CITE] })
     const menu = menuDu("ventes/suivi")
-    expect(menu.getByText("Ce bloc se modifie par votre assistant.")).toBeInTheDocument()
+    expect(menu.getByText("Ce bloc se modifie par votre assistant IA.")).toBeInTheDocument()
     expect(menu.queryAllByRole("menuitemradio")).toHaveLength(0)
     fireEvent.click(menu.getByRole("menuitem", { name: "Dupliquer" }))
     await waitFor(() => expect(api.envoyes).toHaveLength(1))

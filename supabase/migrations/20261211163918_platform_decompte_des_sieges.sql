@@ -8,7 +8,10 @@
 --    les identifiants libérés sont mis en attente (`queue_hosted_releases`) et rendus ; `null` sans désignation, rien
 --    n'est écrit. Appelée par les seules fonctions de la base.
 -- 2. `release_seat_accounts`, re-versionnée à signature identique : le contrôle de l'appelant (42501 hors de sa portée),
---    puis le cœur.
+--    puis le verrou des limites de l'organisation (7601), celui de `trim_host_seats` et de la désignation, puis le cœur :
+--    les verrous dans l'ordre de `trim_host_seats` (organisation, ligne de membre, identifiants triés). Un retrait
+--    concurrent d'une mise au plafond attend qu'elle finisse, ou la fait attendre : elle compte alors les désignations
+--    qui restent, sans en libérer une de trop.
 -- 3. `org_slug(organisation)` : l'adresse courte d'une organisation par son identifiant, `null` si elle n'existe pas,
 --    sur le modèle d'`org_usage` (20261001090000) ; accordée au rôle du serveur seul : le serveur de l'hôte lit les
 --    capacités de l'organisation (`orgLimits`) sans appelant. Une transaction qui porte une personne (`auth.uid()`)
@@ -62,6 +65,9 @@ begin
   if not coalesce(p_org in (select platform.member_orgs()), false) then
     raise exception 'organisation not reachable' using errcode = '42501';
   end if;
+  -- Le verrou des limites de l'organisation d'abord, comme `trim_host_seats`, puis la ligne de membre et les
+  -- identifiants (le cœur) : un retrait et une mise au plafond simultanés passent l'un après l'autre.
+  perform pg_catalog.pg_advisory_xact_lock(7601, pg_catalog.hashtext(p_org::text));
   return platform.release_seat_holder(p_org, p_user, p_connector);
 end
 $$;

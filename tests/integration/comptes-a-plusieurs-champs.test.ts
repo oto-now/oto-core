@@ -2,9 +2,10 @@
 // Comptes à plusieurs champs et réglages sur une vraie base (story comptes-a-plusieurs-champs) : la saisie fusionne
 // avec ce qui est posé et se contrôle contre la déclaration ; l'écran lit les champs posés et la date, jamais le
 // secret ; l'appel lit les champs et les réglages (adresse par région, `basic`) ; le jeton d'un échange est rangé
-// chiffré sur la ligne du compte, hors de portée d'un `select`, réutilisé, effacé par une nouvelle saisie. Deux
-// connecteurs décrits de test sous des noms propres au passage, leurs lignes de `platform.connectors` retirées à la
-// fin. `fetch` simulé : aucun réseau. Secrets tirés à l'exécution.
+// chiffré sur la ligne du compte, hors de portée d'un `select`, réutilisé, effacé par une nouvelle saisie ; un jeton de
+// rafraîchissement neuf rendu par l'échange est rangé dans le secret ; un jeton obtenu pendant une nouvelle saisie n'est
+// pas rangé ; un 401 sur un jeton obtenu depuis moins d'une minute se rend tel quel. Trois connecteurs décrits de test
+// sous des noms propres au passage, leurs lignes de `platform.connectors` retirées à la fin. `fetch` simulé : aucun réseau. Secrets tirés à l'exécution.
 import { randomBytes } from "crypto"
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { runCall } from "../../packages/plateforme/server/calls"
@@ -29,6 +30,7 @@ const pending = (await pendingMigrations()).includes(VERSION)
 /** Un connecteur à deux champs en `basic`, son hôte par région ; un autre à échange de jeton. */
 const BASIC = `t${hex(4)}`
 const EXCHANGE = `t${hex(4)}`
+const REFRESH = `t${hex(4)}`
 const FIELDS = [
   { name: "client_id", label: "Client ID", secret: false },
   { name: "client_secret", label: "Client secret", secret: true },
@@ -50,6 +52,22 @@ function exchangeConnector(): ConnectorView {
     ...describedConnector(EXCHANGE),
     credential: FIELDS,
     auth: { kind: "oauth2_client_credentials", tokenUrl: "https://login.crm.example.test/token", tokenRequest: "json", clientAuth: "body", clientId: "client_id", clientSecret: "client_secret" },
+  }
+}
+
+function refreshConnector(): ConnectorView {
+  return {
+    ...describedConnector(REFRESH),
+    credential: [...FIELDS, { name: "refresh_token", label: "Refresh token", secret: true }],
+    auth: {
+      kind: "oauth2_refresh_token",
+      tokenUrl: "https://login.crm.example.test/token",
+      tokenRequest: "form",
+      clientAuth: "body",
+      clientId: "client_id",
+      clientSecret: "client_secret",
+      refreshToken: "refresh_token",
+    },
   }
 }
 
@@ -91,12 +109,13 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
 
   beforeAll(async () => {
     process.env.PLATFORM_VAULT_KEY = randomBytes(32).toString("base64")
-    registerConnectors([basicConnector(), exchangeConnector()])
+    registerConnectors([basicConnector(), exchangeConnector(), refreshConnector()])
     fx = createSqlFixtures()
-    await fx.admin`insert into platform.connectors (name, label) values (${BASIC}, 'Crm'), (${EXCHANGE}, 'Crm')`
+    await fx.admin`insert into platform.connectors (name, label) values (${BASIC}, 'Crm'), (${EXCHANGE}, 'Crm'), (${REFRESH}, 'Crm')`
     o = await fx.buildReferenceOrg()
     await fx.addActivation(o.org.id, BASIC)
     await fx.addActivation(o.org.id, EXCHANGE)
+    await fx.addActivation(o.org.id, REFRESH)
     const user = o.people.ada
     const db = fx.as(user)
     ada = { db, identity: await resolveIdentity(db, o.host, { userId: user.id, email: user.email }) }
@@ -109,7 +128,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     await fx?.cleanup()
     const admin = testAdminSql()
     try {
-      await admin`delete from platform.connectors where name in (${BASIC}, ${EXCHANGE})`
+      await admin`delete from platform.connectors where name in (${BASIC}, ${EXCHANGE}, ${REFRESH})`
     } finally {
       await admin.end({ timeout: 5 })
     }
@@ -179,6 +198,68 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect([stored?.startsWith("v2:"), stored?.includes(token)]).toEqual([true, false])
     expect(await codeOf(ada.db.tx((sql) => sql`select token_ciphertext from platform.accounts where id = ${live.id}`))).toBe("42501")
     await set(live.id, { settings: {}, secret: { client_secret: newSecret() } })
-    expect((await columns(live.id)).token_ciphertext).toBeNull()
+    expect([(await columns(live.id)).token_ciphertext, await obtainedAt(live.id)]).toEqual([null, null])
+  })
+
+  /** `fetch` simulé : le point de jeton rend `token()`, l'API chaque réponse de `api` dans l'ordre, puis un succès. */
+  const answering = (token: (body: URLSearchParams) => Promise<unknown>, api: number[] = []) => {
+    const send = vi.fn<Fetch>(async (url, init) =>
+      url.endsWith("/token") ? new Response(JSON.stringify(await token(new URLSearchParams(String(init.body))))) : new Response(JSON.stringify({ scopes: ["a"] }), { status: api.shift() ?? 200 }),
+    )
+    vi.stubGlobal("fetch", send)
+    return send
+  }
+  const exchanges = (send: ReturnType<typeof answering>) => send.mock.calls.filter(([url]) => url.endsWith("/token")).length
+  const secretOf = async (id: string) => decryptCredential(id, (await columns(id)).secret_ciphertext ?? "")
+  const obtainedAt = async (id: string) => (await fx.admin<{ obtained: Date | null }[]>`select token_obtained_at as obtained from platform.accounts where id = ${id}`)[0].obtained
+
+  it("should keep a new refresh token given with the access token in the encrypted secret, the other fields kept, and exchange it next", async () => {
+    const live = await account(REFRESH)
+    const entered = { client_id: newSecret(), client_secret: newSecret(), refresh_token: newSecret() }
+    await set(live.id, { secret: entered })
+    const rotated = newSecret()
+    const sent: (string | null)[] = []
+    answering(async (body) => {
+      sent.push(body.get("refresh_token"))
+      return { access_token: newSecret(), expires_in: 3600, refresh_token: rotated }
+    })
+    await call(`${REFRESH}.get_company`, live.label)
+    expect([await secretOf(live.id), typeof (await obtainedAt(live.id))]).toEqual([{ fields: { ...entered, refresh_token: rotated } }, "object"])
+    await fx.admin`update platform.accounts set token_expires_at = now() - interval '1 minute' where id = ${live.id}`
+    await call(`${REFRESH}.get_company`, live.label)
+    expect(sent).toEqual([entered.refresh_token, rotated])
+  })
+
+  it.each([
+    ["client credentials", () => EXCHANGE],
+    ["refresh token", () => REFRESH],
+  ])("should serve the call but keep no token obtained while the secret of the account was entered again (%s)", async (_kind, connector) => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const live = await account(connector())
+    const refresh = newSecret()
+    await set(live.id, { secret: { client_id: newSecret(), client_secret: newSecret(), ...(connector() === REFRESH ? { refresh_token: refresh } : {}) } })
+    const entered = newSecret()
+    answering(async () => {
+      await set(live.id, { secret: { client_secret: entered } })
+      return { access_token: newSecret(), expires_in: 3600, refresh_token: newSecret() }
+    })
+    await call(`${connector()}.get_company`, live.label)
+    const kept = await secretOf(live.id)
+    expect([(await columns(live.id)).token_ciphertext, "fields" in kept ? [kept.fields.client_secret, kept.fields.refresh_token] : null]).toEqual([
+      null,
+      [entered, connector() === REFRESH ? refresh : undefined],
+    ])
+  })
+
+  it("should give a 401 as is on a token obtained less than a minute ago, and exchange once more on an older one", async () => {
+    const live = await account(EXCHANGE)
+    await set(live.id, { secret: { client_id: newSecret(), client_secret: newSecret() } })
+    const first = answering(async () => ({ access_token: newSecret(), expires_in: 3600 }), [401])
+    const refused = await refusal(call(`${EXCHANGE}.get_company`, live.label))
+    expect([refused.code, exchanges(first)]).toEqual(["upstream_error", 1])
+    await fx.admin`update platform.accounts set token_obtained_at = now() - interval '61 seconds' where id = ${live.id}`
+    const second = answering(async () => ({ access_token: newSecret(), expires_in: 3600 }), [401])
+    await call(`${EXCHANGE}.get_company`, live.label)
+    expect([exchanges(second), second.mock.calls.length]).toEqual([1, 3])
   })
 })
