@@ -2,7 +2,8 @@
 // Suppression d'une organisation (`administration-et-cellule.md` § Suppression d'une organisation), sur une vraie base
 // (la base est le sujet, testing-strategy.md § Budget de tests) : la carte `ORG_TABLES` face au catalogue, puis une
 // organisation A (l'organisation de référence d'E01-S04) semée dans chaque table de la carte, une organisation témoin B
-// semée de même et partageant ses personnes, et le bucket en mémoire. Compter n'écrit rien ; `--by` hors de l'équipe
+// semée de même et partageant ses personnes, et le bucket en mémoire. Le relevé du mois en cours du grand livre de la clé
+// de l'hôte se dit d'abord, à blanc comme pour de bon, par connecteur, fonction et unité, sans personne. Compter n'écrit rien ; `--by` hors de l'équipe
 // plateforme et une panne du bucket ne suppriment rien en base ; la suppression ne laisse aucune ligne de A, retire
 // ses objets, laisse B identique, anonymise le journal admin de A et y ajoute la ligne « organisation supprimée » ; une
 // relance ne repasse que sur le stockage. Suite portable : le job `bare-postgres` la joue.
@@ -164,10 +165,27 @@ describe.skipIf(!sqlConfigured || privatePending)(name(SUITE), () => {
   }, SETUP_TIMEOUT)
 
   it("should count every table and the objects, and write nothing, without --yes", async () => {
+    // Une réservation en cours, échue dans un jour (aucun balayage d'une autre suite ne la règle), à côté de la ligne réglée.
+    await fx.admin`
+      insert into platform.usage_ledger (call_id, org_id, user_id, account_id, connector, function, unit, worst, quantity, state, expires_at)
+      select gen_random_uuid(), org_id, user_id, account_id, connector, function, unit, 3, 3, 'held', now() + interval '1 day'
+        from platform.usage_ledger where org_id = ${a.org.id}`
     const before = await counts(a)
-    const report = await deleteOrg({ sql: fx.admin, store }, { slug: a.org.slug, apply: false })
+    const announced: string[][] = []
+    const report = await deleteOrg({ sql: fx.admin, store, announce: (lines) => announced.push(lines) }, { slug: a.org.slug, apply: false })
     expect(report).toMatchObject({ state: "present", applied: false, rows: before, anonymized: 2, objects: 2, people: 1 })
     expect({ rows: await counts(a), objects: objectsOf(a).length }).toEqual({ rows: before, objects: 2 })
+    // Le relevé du mois en cours, à blanc aussi : par connecteur, fonction et unité, sans personne ni compte.
+    const month = new Date().toISOString().slice(0, 7)
+    const line = { connector: "mail", function: "mail.create_draft", unit: "requests" }
+    expect("usage" in report && report.usage).toEqual({ month, settled: [{ ...line, quantity: "1", calls: 1 }], held: [{ ...line, quantity: "3", calls: 1 }] })
+    expect(announced).toEqual([[
+      `org delete : relevé du grand livre de la clé de l'hôte de ${a.org.slug}, mois en cours ${month} (UTC), sans personne :`,
+      "  réglé : mail, mail.create_draft, requests : 1 (1 appel(s))",
+      "  réservé en cours, au pire cas : mail, mail.create_draft, requests : 3 (1 appel(s))",
+      "  l'hôte facture ce mois, réservations en cours comprises, avant de supprimer : le grand livre part avec l'organisation.",
+    ]])
+    expect(JSON.stringify(announced)).not.toContain(a.people.claire.id)
   })
 
   it("should refuse --by outside the platform team, and an unknown organisation, before any write", async () => {
@@ -213,9 +231,17 @@ describe.skipIf(!sqlConfigured || privatePending)(name(SUITE), () => {
       printError: (line) => printed.push(line),
       store,
     })
-    expect({ code, head: printed[0], files: printed.find((line) => line.startsWith("  files :")), people: printed.at(-1) }).toEqual({
+    // Le relevé d'abord, puis la suppression, sans refus : la ligne réglée et la réservation du mois partent avec A.
+    const head = printed.indexOf(`org delete : organisation ${a.org.slug} (${a.org.name}, ${a.org.id}) supprimée.`)
+    expect(printed.slice(0, head)).toEqual([
+      `org delete : relevé du grand livre de la clé de l'hôte de ${a.org.slug}, mois en cours ${new Date().toISOString().slice(0, 7)} (UTC), sans personne :`,
+      "  réglé : mail, mail.create_draft, requests : 1 (1 appel(s))",
+      "  réservé en cours, au pire cas : mail, mail.create_draft, requests : 3 (1 appel(s))",
+      "  l'hôte facture ce mois, réservations en cours comprises, avant de supprimer : le grand livre part avec l'organisation.",
+    ])
+    expect({ code, head, files: printed.find((line) => line.startsWith("  files :")), people: printed.at(-1) }).toEqual({
       code: 0,
-      head: `org delete : organisation ${a.org.slug} (${a.org.name}, ${a.org.id}) supprimée.`,
+      head: 4,
       files: `  files : ${aRows.files} ligne(s)`,
       people: "  personnes membres de cette seule organisation : 1 (gardées dans identities ; forget_user pour les oublier)",
     })
