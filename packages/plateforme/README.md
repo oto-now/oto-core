@@ -910,7 +910,8 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
   « Abonnement » de l'hôte aux réglages de l'entreprise. `orgLimitsView` rend aussi `hostSeats` : pour chaque connecteur
   de `host_seats_max`, `{ max, used, linked }` (désignées, comptes branchés dans l'organisation, ce que l'hôte facture ;
   `max: null` pour un connecteur à sièges que la source enregistrée ne nomme pas) ;
-  `{}` sans sièges, sans aucune lecture de plus. La liste des sièges dit de chaque désignée si elle est branchée (`linked`).
+  `{}` sans sièges ; sans limite comptée ni connecteur à sièges à montrer, aucune lecture de la base, mais une source
+  enregistrée qui ne nomme pas un connecteur à sièges la fait lire pour lui (`max: null`). La liste des sièges dit de chaque désignée si elle est branchée (`linked`).
 - **Sièges ramenés au plafond** : quand le plafond baisse ou que l'offre descend, le serveur de l'hôte appelle
   `syncHostSeats(orgId, connector)`, sans personne connectée, dans un processus qui a enregistré `registerOrgLimits`
   (sans source, `internal`) et pour un connecteur à sièges (sinon `invalid_arguments`) : le plafond est relu chez l'hôte,

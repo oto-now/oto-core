@@ -22,6 +22,10 @@
 --    retirées une à une par le cœur ; une ligne au journal de l'organisation, sans personne, quand elle en retire. Le plafond est
 --    celui que le serveur lit chez l'hôte, jamais fourni par un client. Une organisation inconnue lève P0002, rien
 --    n'est écrit ; un plafond négatif, 22023 ; une transaction qui porte une personne, 42501.
+-- 5. `connector_seats.assigned_at` prend par défaut `clock_timestamp()`, l'heure de l'écriture, au lieu de `now()`, celle du
+--    début de la transaction : une désignation attend le verrou des limites après l'ouverture de sa transaction, et
+--    l'ordre des désignations, qui décide des N premières (`trim_host_seats`), doit suivre celui où elles ont été
+--    comptées. Le rôle du serveur n'écrit toujours pas la colonne (droit d'insertion par colonne inchangé).
 -- Additive : aucune ligne réécrite ; le paquet sans elle échoue sur `syncHostSeats` seul.
 
 CREATE FUNCTION platform.release_seat_holder(p_org uuid, p_user uuid, p_connector text) RETURNS text[]
@@ -139,6 +143,9 @@ $$;
 REVOKE ALL ON FUNCTION platform.trim_host_seats(p_org uuid, p_connector text, p_max integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION platform.trim_host_seats(p_org uuid, p_connector text, p_max integer) TO platform_server;
 
+ALTER TABLE platform.connector_seats ALTER COLUMN assigned_at SET DEFAULT pg_catalog.clock_timestamp();
+
 -- ROLLBACK: (jamais exécuté depuis le paquet ; avec le paquet de la version précédente, qui n'appelle pas ces fonctions)
 --   drop function platform.trim_host_seats(uuid, text, integer) ; drop function platform.org_slug(uuid) ;
---   release_seat_accounts : reprendre son corps de 20261211141649 ; drop function platform.release_seat_holder(uuid, uuid, text).
+--   release_seat_accounts : reprendre son corps de 20261211141649 ; drop function platform.release_seat_holder(uuid, uuid, text) ;
+--   alter table platform.connector_seats alter column assigned_at set default now().

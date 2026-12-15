@@ -215,7 +215,7 @@ tout autre verrou, clé `node_id`), 7501 quota des fichiers joints d'une organis
 d'envoi, dépôt par lien et duplication, avant de sommer `files.size`, clé `org_id`), 7601 limites comptées d'une
 organisation (invitation, équipe, connecteur, avant de compter, clé `org_id`, `server/limits.ts`). Un verrou pris dans un déclencheur de ligne
 vient après le verrou de la ligne écrite : deux écritures qui se croisent peuvent s'interbloquer,
-Postgres en annule une (`40P01`), l'invariant tient. **Vérifiable :** tout `raise exception` de
+Postgres en annule une (`40P01`, servi en `conflict` avec `details.reason: "deadlock"`, `isDeadlockConflict` : à rejouer, jamais lu comme un doublon), l'invariant tient. **Vérifiable :** tout `raise exception` de
 doublon qui suit un `exists` sur la même table, et tout contrôle d'une ligne contre d'autres lignes
 qu'une transaction concurrente peut changer, vient après un `pg_advisory_xact_lock`, ou sous le
 verrou de la ligne lue (`for share`, `for no key update` : la ligne que l'écriture concurrente doit

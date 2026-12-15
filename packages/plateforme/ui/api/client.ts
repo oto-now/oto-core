@@ -19,6 +19,9 @@ const CORPS_KEEPALIVE_MAX_OCTETS = 64 * 1024
  */
 export type ErreurPlateforme = { code: string; raison?: string; statut: number; details?: Readonly<Record<string, unknown>> }
 
+/** Un interblocage (`conflict`, `reason: "deadlock"`) : une course à rejouer, rien n'est écrit ; jamais un nom ni une adresse pris. */
+export const estUnInterblocage = (erreur: Pick<ErreurPlateforme, "code" | "raison">) => erreur.code === "conflict" && erreur.raison === "deadlock"
+
 type ReponsePlateforme<T> = { data: T; erreur?: never } | { data?: never; erreur: ErreurPlateforme }
 
 type Enveloppe = {

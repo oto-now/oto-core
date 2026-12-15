@@ -3,12 +3,12 @@
 // envoyer le navigateur (le lien d'authentification hébergée du tiers, ou l'écran de retour quand un identifiant déjà
 // à elle se relie sans lui) ; `GET hosted-link/callback?request=<demande>` est l'adresse de retour que le paquet donne
 // au tiers : la route fait lier le compte puis renvoie à l'écran de départ, `?hosted=connected&account=<libellé>` ou
-// `?hosted=failed&reason=<raison>` (la raison du refus, `details.refusal`, sinon son code). Adaptateur mince :
-// `startHostedLink` et `linkHostedAccount` décident. Le retour, un `GET`, laisse sa ligne de journal comme une
-// mutation (il crée ou relie un compte), sans arguments : l'indice du tiers n'y va pas.
+// `?hosted=failed&reason=<raison>` (`deadlock` pour un interblocage, la raison du refus, `details.refusal`, sinon son
+// code). Adaptateur mince : `startHostedLink` et `linkHostedAccount` décident. Le retour, un `GET`, laisse sa ligne de
+// journal comme une mutation (il crée ou relie un compte), sans arguments : l'indice du tiers n'y va pas.
 import { linkHostedAccount, startHostedLink } from "../server/connectors/hosted-link"
 import { returnAddress } from "../server/connectors/return-address"
-import { isPlatformError } from "../server/errors"
+import { isDeadlockConflict, isPlatformError } from "../server/errors"
 import { clip, MAX_TARGET_CHARS } from "../server/journal"
 import { returnOf } from "./connector-consent"
 import type { ResourceRoutes } from "./handler"
@@ -35,7 +35,7 @@ export const hostedLinkRoutes: ResourceRoutes = {
       } catch (error) {
         if (!isPlatformError(error)) throw error
         const refusal = error.details?.refusal
-        const reason = typeof refusal === "string" ? refusal : error.code
+        const reason = isDeadlockConflict(error) ? "deadlock" : typeof refusal === "string" ? refusal : error.code
         return { status: 302, data: null, redirect: returnAddress(origin, returnOf(error), { hosted: "failed", reason }), journal: { error } }
       }
     },

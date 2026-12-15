@@ -104,7 +104,11 @@ export async function assignConnectorSeat(db: PlatformDb, identity: Identity, in
     const seat = await requireHostSeat(sql, { db, identity, limits }, { connector, userId, max })
     if (seat === "free") {
       await keepDeclaredConnector(sql, connector)
-      // La clé vers `members` refuse une personne retirée entre la lecture de l'annuaire et l'écriture.
+      // La clé vers `members` refuse une personne retirée entre la lecture de l'annuaire et l'écriture. L'heure de la
+      // désignation est celle de l'écriture, sous le verrou : le défaut de la colonne, `clock_timestamp()` (20261215171049),
+      // jamais le début de la transaction (`now()`), pris avant d'attendre le verrou ; l'ordre des désignations, qui
+      // décide des N premières (`trim_host_seats`), suit celui où elles ont été comptées. Le rôle du serveur n'écrit pas
+      // cette colonne (droit d'insertion par colonne) : aucune désignation ne se date elle-même.
       await sql`
         insert into platform.connector_seats (org_id, connector, user_id, assigned_by)
         values (${orgId}, ${connector}, ${userId}, ${identity.user.id})
