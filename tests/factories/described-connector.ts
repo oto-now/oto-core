@@ -374,16 +374,24 @@ export function memoryConsent(refreshToken: string | null): ConsentCredential & 
   return consent
 }
 
-/** Le jeton d'un échange gardé par le test à la place de la ligne du compte ; `written` relève chaque écriture. */
-export function memoryTokens(initial: StoredToken | null = null): TokenStore & { written: StoredToken[] } {
+/**
+ * Le jeton d'un échange gardé par le test à la place de la ligne du compte, daté à son écriture comme sur la ligne
+ * (`obtainedAt`) ; `written` relève chaque écriture, `secrets` les champs du secret rendus avec elle (`undefined` :
+ * aucun).
+ */
+export function memoryTokens(initial: StoredToken | null = null): TokenStore & { written: StoredToken[]; secrets: (Readonly<Record<string, string>> | undefined)[] } {
   let kept = initial
   const written: StoredToken[] = []
+  const secrets: (Readonly<Record<string, string>> | undefined)[] = []
   return {
     written,
+    secrets,
     read: async () => kept,
-    write: async (token) => {
-      kept = token
+    write: async (token, secret) => {
+      kept = { ...token, obtainedAt: new Date() }
       written.push(token)
+      secrets.push(secret)
+      return true
     },
   }
 }

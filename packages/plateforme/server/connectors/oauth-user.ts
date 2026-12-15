@@ -15,7 +15,7 @@ import type { ConnectorView, OAuthApplication } from "./definition"
 import { requestToken, type ApiRequest, type Fetch } from "./http"
 import { isScopeList, readAccessLevels } from "./levels"
 import { addressProblem, resolveAddress, type AddressSpec } from "./settings"
-import { clientPlacement, expiryOf, tokenPrefix } from "./token-endpoint"
+import { clientPlacement, expiryOf, sayableTokenError, tokenPrefix } from "./token-endpoint"
 
 /** Un jeton dont l'échéance tombe dans cette marge est renouvelé avant l'appel. */
 export const EXPIRY_MARGIN_MS = 60_000
@@ -238,10 +238,11 @@ async function tokenRequest(call: TokenEndpointCall, pairs: [string, string][]):
   if (!answer.ok) {
     if (answer.error === "invalid_grant") return { refused: "grant" }
     if (answer.error === "invalid_client" || answer.error === "unauthorized_client" || answer.status === 401) throw applicationRefused(definition.label)
+    const said = sayableTokenError(answer.error)
     if (answer.status < 300 && !PASSING_IN_SUCCESS.has(answer.error ?? "")) {
-      throw new PlatformError("upstream_error", `${definition.label} refused the token request (${answer.error ?? "no reason given"}).`)
+      throw new PlatformError("upstream_error", `${definition.label} refused the token request (${said ?? "no reason given"}).`)
     }
-    const passing = answer.status < 300 ? `, ${answer.error}` : ""
+    const passing = answer.status < 300 && said !== null ? `, ${said}` : ""
     throw new PlatformError("upstream_error", `${definition.label} refused the token request (status ${answer.status}${passing}). Retry later.`)
   }
   const body = answer.answer

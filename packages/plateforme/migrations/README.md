@@ -616,6 +616,12 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   `inherit` (23514), le nouveau sur base non migrée refuse toute création privée par défaut (42501) ; migration, puis
   paquet sur tous les hôtes de la base à la fois.
   Privilèges redits ; aucune table, colonne, policy ni index. Seule migration de la 2.10.0 : rien à réunir.
+- `20261215004835_platform_date_du_jeton.sql` (non publiée ; connecteurs et comptes, § Comptes à plusieurs champs et
+  réglages) : la colonne `accounts.token_obtained_at`, la date d'obtention du jeton rangé dans `token_ciphertext`, posée à
+  chaque écriture du jeton et effacée avec lui, lue par `authenticated`, écrite sous le rôle du serveur seul
+  (`platform_server`). Après un 401, le jeton d'un échange obtenu depuis moins d'une minute ne se renouvelle pas.
+  Additif ; le paquet sans elle échoue sur l'appel d'un compte à jeton ; un paquet plus ancien avec elle la laisse
+  telle quelle. Rien à relancer avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 
