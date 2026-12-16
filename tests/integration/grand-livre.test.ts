@@ -7,7 +7,7 @@
 // servi par la clé du client n'est pas inscrit ; `readUsage` ne rend que l'organisation demandée ; la table et ses
 // fonctions sont au rôle du serveur seul, en session sans personne (42501 sinon). Un appel servi par la clé de l'hôte
 // alors que l'organisation avait sa propre clé, en lecture seule pour la personne, est marqué (`client_key_bypassed`,
-// migration `20261215203800`), et `readUsage` le rend en ligne à part.
+// migration `20261216091000`), et `readUsage` le rend en ligne à part.
 import { randomBytes, randomUUID } from "crypto"
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { runCall } from "../../packages/plateforme/server/calls"
@@ -29,7 +29,7 @@ import { codeOf, createSqlFixtures, SQL_SKIP_REASON, sqlConfigured, testAdminSql
 
 const VERSION = "20261215154439"
 /** La marque de la clé du client contournée. */
-const BYPASS_VERSION = "20261215203800"
+const BYPASS_VERSION = "20261216091000"
 const missing = (await pendingMigrations()).filter((version) => version === VERSION || version === BYPASS_VERSION)
 const pending = missing.length > 0
 

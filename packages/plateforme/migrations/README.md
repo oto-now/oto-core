@@ -688,7 +688,14 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   nombre de lignes retirées ; une durée nulle ne purge rien, hors de 1 à 1 200 mois elle est refusée (22023). Un index
   `usage_ledger_settled_at_idx` sur `settled_at` des lignes réglées sert ce balayage de toutes les organisations.
   Additif ; seul `oto-platform journal purge --usage-months` l'appelle : un paquet plus ancien l'ignore. Rien à relancer
-- `20261215203800_platform_cle_du_client_contournee.sql` (non publiée ; connecteurs et comptes, § Grand livre de la clé
+  avant. Rollback dans le fichier.
+- `20261215230016_platform_apercu_des_sieges.sql` (non publiée ; aperçu de la mise au plafond, connecteurs et comptes
+  § Compte de l'hôte et compte rattaché) : `preview_host_seats(organisation, connecteur, plafond)`, `stable`,
+  `security definer`, accordée au rôle du serveur seul, en session sans personne (une transaction qui porte une personne
+  lève 42501) : le nombre de désignations au-delà du plafond, rangées comme `trim_host_seats` les garde, et celui des
+  comptes que leur retrait désactiverait ; rien n'est écrit, aucun verrou. Additif ; le paquet sans elle échoue sur
+  `previewHostSeats` seul. Rien à relancer avant. Rollback dans le fichier.
+- `20261216091000_platform_cle_du_client_contournee.sql` (non publiée ; connecteurs et comptes, § Grand livre de la clé
   de l'hôte, la clé du client contournée) : la colonne `usage_ledger.client_key_bypassed` (`false` par défaut, lignes
   déjà écrites comprises), un appel servi par la clé de l'hôte alors que l'organisation avait son propre compte du
   connecteur, sous le niveau qu'exige la fonction pour la personne ou en erreur ; `hold_usage` à dix paramètres, le dernier la

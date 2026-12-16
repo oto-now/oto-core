@@ -100,6 +100,8 @@ change rien). `restorePrivateConnector` : le document d'une version passée, con
 devient une version neuve qui la nomme ; sa source est relue à l'écriture, sous le verrou du connecteur et non purgée
 (`conflict` sinon). Deux premiers enregistrements simultanés d'un même espace donnent un connecteur et deux versions :
 l'insertion du connecteur est sans effet sur conflit, et le second prend la branche d'une version suivante, sous verrou.
+Chaque écriture (enregistrement, retour, retrait) rend la vue lue dans sa propre transaction, sous ce verrou : relue
+ensuite, elle montrerait la version qu'une écriture concurrente aurait validée entre-temps.
 Un retour qui trouve le verrou tenu par une purge l'attend, puis relit sa source dans l'état validé : `db.tx` doit rester
 en READ COMMITTED, car en REPEATABLE READ cette relecture lirait l'instantané d'avant la purge, une source périmée.
 `removePrivateConnector` : le connecteur cesse d'être servi, sa clé et ses versions restent ; un enregistrement ou un
