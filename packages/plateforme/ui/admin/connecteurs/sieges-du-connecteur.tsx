@@ -7,8 +7,8 @@
 // non). L'administrateur attribue un siège à un membre (`POST admin/connector-seats/<connecteur>`, `{ userId }`) et en
 // retire un (`DELETE admin/connector-seats/<connecteur>/<personne>`), après une question qui dit le compte désactivé avec
 // lui ; `assignConnectorSeat` et `removeConnectorSeat` décident le droit et le plafond. Un plafond illisible (`null`) ou
-// nul (0) ne laisse que la liste et le retrait. Un membre lit seulement s'il a un siège. Sans ce module, les sièges ne se
-// désigneraient que par l'API.
+// nul (0), ou un connecteur qui n'est pas actif dans l'organisation (désactivé, ou jamais adopté) mais garde des
+// désignations, ne laisse que la liste et le retrait. Un membre lit seulement s'il a un siège. Sans ce module, les sièges ne se désigneraient que par l'API.
 import { useState } from "react"
 import type { ConnectorSeat, ConnectorSeats, OrgConnectorSeats } from "../../../schemas"
 import { appelerPlateforme } from "../../api/client"
@@ -93,15 +93,20 @@ type SiegesProps = {
   outil: string
   /** Le plafond de l'hôte (`null` : illisible) et les sièges, tels que les lit un administrateur. */
   sieges: ConnectorSeats
+  /** Le connecteur est actif dans l'organisation ; sinon, il ne reste que ses désignations à retirer. */
+  actif: boolean
+  /** Le connecteur a été adopté dans l'organisation, actif ou désactivé depuis ; sinon, ses sièges ont été désignés d'avance. */
+  adopte: boolean
   /** Les membres de l'organisation : ceux qui n'ont pas de siège sont proposés. */
   personnes: readonly PersonneDuSiege[]
 }
 
 /**
- * L'îlot des sièges d'un connecteur, pour qui administre l'organisation. Un plafond illisible ou à 0 n'offre pas
- * d'attribution : la liste et le retrait restent ; l'appelant ne montre pas l'îlot d'un plafond à 0 sans désignation.
+ * L'îlot des sièges d'un connecteur, pour qui administre l'organisation. Un connecteur désactivé ou jamais adopté, un
+ * plafond illisible ou à 0 n'offrent pas d'attribution : la liste et le retrait restent ; l'appelant ne montre pas l'îlot
+ * d'un plafond à 0 ni d'un connecteur inactif sans désignation.
  */
-export function SiegesDuConnecteur({ connecteur, outil, sieges, personnes }: SiegesProps) {
+export function SiegesDuConnecteur({ connecteur, outil, sieges, actif, adopte, personnes }: SiegesProps) {
   const { max } = sieges
   const rafraichir = useRafraichir()
   const [enCours, setEnCours] = useState(false)
@@ -130,7 +135,16 @@ export function SiegesDuConnecteur({ connecteur, outil, sieges, personnes }: Sie
           Seules les personnes qui ont un siège peuvent connecter leur compte {outil}, dans l&apos;ordre de leur attribution, jusqu&apos;au plafond de
           l&apos;offre. Retirer un siège désactive le compte qui va avec.
         </p>
-        {max === null ? (
+        {!adopte ? (
+          <p role="status" className="oto-caption">
+            {outil} n&apos;a pas encore été adopté par l&apos;organisation : vous pouvez consulter et retirer les sièges désignés d&apos;avance, pas en
+            attribuer.
+          </p>
+        ) : !actif ? (
+          <p role="status" className="oto-caption">
+            {outil} n&apos;est plus actif dans l&apos;organisation : vous pouvez consulter et retirer les sièges, pas en attribuer.
+          </p>
+        ) : max === null ? (
           <p role="status" className="oto-caption">
             Le plafond de l&apos;offre n&apos;a pas pu être lu : vous pouvez consulter et retirer les sièges, pas en attribuer. Réessayez plus tard.
           </p>

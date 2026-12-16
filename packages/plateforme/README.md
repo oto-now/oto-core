@@ -921,9 +921,11 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
   `{}` sans sièges ; sans limite comptée ni connecteur à sièges à montrer, aucune lecture de la base, mais une source
   enregistrée qui ne nomme pas un connecteur à sièges la fait lire pour lui (`max: null`). La liste des sièges dit de chaque désignée si elle est branchée (`linked`).
   L'écran Connecteurs montre les sièges si la page lui passe `donnees.sieges: await orgConnectorSeats(db, identity)`, lu
-  pour tout membre, pour chaque connecteur à sièges actif dans l'organisation : à l'administrateur, les désignations,
-  qu'il attribue et retire (un plafond illisible ou à 0 : retrait seul) ; au membre, s'il a un siège (`held`), sans le
-  plafond. Sans `sieges`, rien ne change. Au plafond, l'équipe plateforme est refusée comme tout administrateur.
+  pour tout membre, pour chaque connecteur à sièges actif dans l'organisation (`active`) : à l'administrateur, les
+  désignations, qu'il attribue et retire (un plafond illisible ou à 0 : retrait seul), et celles d'un connecteur qui
+  n'est pas actif mais en garde (`active: false`, retrait seul ; désactivé, `adopted`, ou jamais adopté et désigné
+  d'avance, `adopted: false`) : un hôte qui affiche `orgConnectorSeats` n'y propose pas d'attribution ; au membre, s'il a un siège (`held`), sans le
+  plafond, d'un connecteur actif seulement. Sans `sieges`, rien ne change. Au plafond, l'équipe plateforme est refusée comme tout administrateur.
 - **Sièges ramenés au plafond** : quand le plafond baisse ou que l'offre descend, le serveur de l'hôte appelle
   `syncHostSeats(orgId, connector)`, sans personne connectée, dans un processus qui a enregistré `registerOrgLimits`
   (sans source, `internal`) et pour un connecteur à sièges (sinon `invalid_arguments`) : le plafond est relu chez l'hôte,
@@ -937,6 +939,12 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
   `registerOrgLimits` donne donc un nombre pour chaque connecteur à sièges, 0 pour le fermer : il n'a plus de moyen de
   dire « ouvert sans désignation ». Sans aucune source enregistrée, la garde ne s'applique
   pas (pas de sièges, comme les autres limites), et `syncHostSeats` refuse en `internal`.
+- **Aperçu de la mise au plafond** : avant de baisser un plafond, le serveur de l'hôte appelle
+  `previewHostSeats(orgId, connector, max?)`, sans personne connectée, qui rend `{ max, removedDesignations,
+  disabledAccounts }` : combien de désignations `syncHostSeats` retirerait et combien de comptes il désactiverait, sans
+  rien écrire (ni désignation, ni compte, ni identifiant en attente, ni journal) ni rien verrouiller. `max` est le
+  plafond projeté, pas encore écrit chez l'hôte ; sans lui, celui de `registerOrgLimits`, avec les refus de
+  `syncHostSeats`. Migration `20261215230016`.
 - **Compteurs sans session** : `orgUsage(orgId)` rend `{ members, pendingInvitations }` d'une organisation
   hors de toute requête d'une personne (tâche planifiée, webhook de paiement), pour prévenir d'un seuil sans
   refuser ; `null` pour une organisation inconnue.

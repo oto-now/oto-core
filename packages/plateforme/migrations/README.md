@@ -689,6 +689,12 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   `usage_ledger_settled_at_idx` sur `settled_at` des lignes réglées sert ce balayage de toutes les organisations.
   Additif ; seul `oto-platform journal purge --usage-months` l'appelle : un paquet plus ancien l'ignore. Rien à relancer
   avant. Rollback dans le fichier.
+- `20261215230016_platform_apercu_des_sieges.sql` (non publiée ; aperçu de la mise au plafond, connecteurs et comptes
+  § Compte de l'hôte et compte rattaché) : `preview_host_seats(organisation, connecteur, plafond)`, `stable`,
+  `security definer`, accordée au rôle du serveur seul, en session sans personne (une transaction qui porte une personne
+  lève 42501) : le nombre de désignations au-delà du plafond, rangées comme `trim_host_seats` les garde, et celui des
+  comptes que leur retrait désactiverait ; rien n'est écrit, aucun verrou. Additif ; le paquet sans elle échoue sur
+  `previewHostSeats` seul. Rien à relancer avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 
