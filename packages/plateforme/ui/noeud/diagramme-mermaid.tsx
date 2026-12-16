@@ -44,7 +44,19 @@ async function dessiner(cible: string, texte: string, sombre: boolean): Promise<
   const mermaid = charge.default
   // Réglages globaux de mermaid, relus par chaque `render` : posés avant chacun, au thème de ce dessin.
   // `suppressErrorRendering` : un texte invalide lève sans laisser dans `<body>` le dessin d'erreur de mermaid.
-  mermaid.initialize({ startOnLoad: false, securityLevel: "strict", suppressErrorRendering: true, theme: sombre ? "dark" : "neutral" })
+  // Le reste garde le dessin de mermaid 11, que la 12 change par défaut : `look` et `layout`, posés au niveau global,
+  // l'emportent sur l'aspect `neo`, le thème `redux-color` et le placement ELK propres à chaque type de diagramme ;
+  // `minNodeWidth` et `wrappingWidth` rendent aux boîtes des organigrammes et des états la largeur de leur texte.
+  mermaid.initialize({
+    startOnLoad: false,
+    securityLevel: "strict",
+    suppressErrorRendering: true,
+    theme: sombre ? "dark" : "neutral",
+    look: "classic",
+    layout: "dagre",
+    flowchart: { minNodeWidth: 0, wrappingWidth: 200 },
+    state: { minNodeWidth: 0, wrappingWidth: 200 },
+  })
   const { svg } = await mermaid.render(cible, texte)
   return svg
 }
