@@ -44,9 +44,10 @@ function accepted(definitions: readonly ConnectorDefinition[]): ConnectorDefinit
  * Les demandes directes que le classement manque aujourd'hui (dans les trois propositions), mesurées. Depuis les formules
  * françaises de chaque fonction partagée (connectors v1.267.0), HubSpot, Linear, Yousign, Sirene, Crisp et SharePoint sont
  * trouvés ; depuis connectors v1.271.0, le brouillon Gmail et le lead lemlist aussi (leurs formules recalées). Le
- * commentaire d'une page du paquet (`comment.add`) ne l'est plus : les commentaires de Pastel, Allo et Attio passent devant.
+ * commentaire d'une page du paquet (`comment.add`), que les commentaires de Pastel, Allo et Attio devançaient depuis, l'est
+ * de nouveau : une demande qui nomme un objet natif met les fonctions du paquet en tête (`NATIVE_OBJECTS`, issue #358).
  */
-const MISSED_DIRECT = ["ajoute un commentaire sur la page"]
+const MISSED_DIRECT: string[] = []
 
 /**
  * Les négatives qui reçoivent une proposition aujourd'hui, au seuil de 0,40 : le compte rendu, par `granola.list_notes`
@@ -103,5 +104,26 @@ describe("function routing measure", () => {
       brevo: verdicts.find((verdict) => verdict.phrase === "mets à jour mon template Brevo")?.rank,
       withinCeiling: weights.every((one) => one <= MAX_RESULT_CHARS),
     }).toEqual({ missed: MISSED_DIRECT, noisy: NOISY_NEGATIVES, brevo: 0, withinCeiling: true })
+  })
+
+  it("should put the package's functions first when the request names a native object, and only then (issue #358)", () => {
+    const functions = assistantFunctions()
+    const origins = new Map(functions.map((fn) => [fn.name, fn.origin]))
+    const proposed = (phrase: string) => proposedFunctions(functions, phrase).map(({ name }) => name)
+    const rank = (phrase: string, expected: string) => proposed(phrase).indexOf(expected)
+    expect({
+      // Quatrième depuis connectors v1.271.0, hors des trois propositions.
+      comment: rank("ajoute un commentaire sur la page", "comment.add"),
+      // Les gains de connectors v1.271.0 restent : aucun objet natif nommé.
+      draft: rank("envoie le draft Gmail", "gmail_act.send_draft"),
+      lead: rank("crée un lead dans une campagne lemlist", "lemlist_act.create_lead"),
+      // Un objet natif nommé avec son connecteur : l'objet du connecteur.
+      notion: rank("ajoute un commentaire sur la page Notion", "notion_act.add_comment"),
+      // Aucun objet natif : rien n'est détourné vers le paquet.
+      ticket: proposed("commente ce ticket").map((name) => origins.get(name)),
+      // La règle n'est pas propre aux commentaires : un tableau, une page en anglais ; deuxièmes sans elle.
+      table: rank("importe des lignes dans le tableau", "table.import"),
+      share: rank("share the page", "node.share"),
+    }).toEqual({ comment: 0, draft: 0, lead: 0, notion: 2, ticket: ["connecteur", "connecteur"], table: 0, share: 0 })
   })
 })
