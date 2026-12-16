@@ -3,9 +3,9 @@
 -- projet (le projet lié accepte un fichier de plusieurs instructions) :
 --   npx supabase db query --linked --project-ref "$SUPABASE_PROJECT_ID" -f tests/sql/route-candidates-plan.sql
 -- Sur un Postgres nu : psql -v ON_ERROR_STOP=1 -f tests/sql/route-candidates-plan.sql
--- Le plan est celui du corps de la fonction, lu dans `pg_proc` : ses paramètres nommés deviennent des
--- paramètres de position, ses réglages de `pg_trgm` sont posés, puis `explain` d'une instruction
--- préparée en plan générique, comme la fonction l'exécute. Attendu, sous `enable_seqscan = off` :
+-- Le plan est celui de la requête que rend la fonction (`return query`), lue dans `pg_proc` : ses paramètres nommés
+-- deviennent des paramètres de position, les seuils de `pg_trgm` que pose son corps (`set_config`) sont posés, puis
+-- `explain` d'une instruction préparée en plan générique, comme la fonction l'exécute. Attendu, sous `enable_seqscan = off` :
 -- `idx_nodes_search_tsv`, `idx_nodes_title_trgm` et `idx_nodes_summary_trgm` dans chaque plan, et la
 -- requête qui les compte rend trois fois `true`. E11-S04 (AC-a6) : la correction d'un mot par le lexique
 -- (`lexicon_fix`, appelée par la fonction) passe par `idx_lexicon_word_trgm`, et la dernière requête rend
@@ -53,19 +53,23 @@ create function pg_temp.plans() returns table (query text, plan text) language p
 declare
   v_function constant regprocedure := 'platform.route_candidates(uuid, text, text, integer)'::regprocedure;
   v_org uuid := (select p.id from plan_org p);
+  v_source text;
   v_body text;
   v_setting text;
   v_query text;
   v_line text;
 begin
-  select p.prosrc into v_body from pg_catalog.pg_proc p where p.oid = v_function;
+  select p.prosrc into v_source from pg_catalog.pg_proc p where p.oid = v_function;
+  -- La requête rendue, jusqu'au rétablissement des seuils qui la suit.
+  v_body := substring(v_source from 'return query\n(.*?);\n  perform');
   v_body := regexp_replace(v_body, '\mp_org\M', '$1', 'g');
   v_body := regexp_replace(v_body, '\mp_query\M', '$2', 'g');
   v_body := regexp_replace(v_body, '\mp_kind\M', '$3', 'g');
   v_body := regexp_replace(v_body, '\mp_limit\M', '$4', 'g');
   -- Les seuils de `pg_trgm` que la fonction pose le temps de l'appel.
   for v_setting in
-    select c from pg_catalog.pg_proc p, unnest(p.proconfig) c where p.oid = v_function and c like 'pg_trgm.%'
+    select m[1] || '=' || m[2]
+      from regexp_matches(v_source, 'set_config[(]''(pg_trgm[.][a-z_]+)'', ''([0-9.]+)'', true[)]', 'g') m
   loop
     perform pg_catalog.set_config(split_part(v_setting, '=', 1), split_part(v_setting, '=', 2), true);
   end loop;
@@ -98,14 +102,18 @@ create function pg_temp.fix_plan() returns table (plan text) language plpgsql as
 declare
   v_function constant regprocedure := 'platform.lexicon_fix(uuid, text)'::regprocedure;
   v_org uuid := (select p.id from plan_org p);
+  v_source text;
   v_body text;
   v_setting text;
 begin
-  select p.prosrc into v_body from pg_catalog.pg_proc p where p.oid = v_function;
+  select p.prosrc into v_source from pg_catalog.pg_proc p where p.oid = v_function;
+  -- La requête de la correction, sans son `into`, jusqu'au rétablissement du seuil qui la suit.
+  v_body := array_to_string(regexp_match(v_source, '(select l[.]word) into v_fix(.*?);\n  perform'), '');
   v_body := regexp_replace(v_body, '\mp_org\M', '$1', 'g');
   v_body := regexp_replace(v_body, '\mp_word\M', '$2', 'g');
   for v_setting in
-    select c from pg_catalog.pg_proc p, unnest(p.proconfig) c where p.oid = v_function and c like 'pg_trgm.%'
+    select m[1] || '=' || m[2]
+      from regexp_matches(v_source, 'set_config[(]''(pg_trgm[.][a-z_]+)'', ''([0-9.]+)'', true[)]', 'g') m
   loop
     perform pg_catalog.set_config(split_part(v_setting, '=', 1), split_part(v_setting, '=', 2), true);
   end loop;

@@ -1,7 +1,7 @@
 # Base et portabilité
 
 - **Statut** : validé avec JB le 24/09/2026
-- **Dernière révision** : 2026-12-07
+- **Dernière révision** : 2026-12-16
 
 ## Résumé
 
@@ -35,6 +35,7 @@ Un hôte n'est pas toujours un projet Supabase : un client a déjà son fourniss
 - **Échéances à l'horloge de la base** : un fichier en transit (24 heures depuis le 21/10, une heure avant), un ticket de dépôt (15 minutes) et une demande de consentement (dix minutes) s'insèrent avec `now()` plus leur durée ; sous `authenticated` ou `platform_server`, une autre valeur est refusée (42501, `platform.expires_at_clock`), jamais remplacée en silence.
 - `oto-platform db prepare` crée, hors des migrations (ADR-006 § 1) et sans rien changer au second passage, les rôles `platform_app` et `platform_server` sur tout hôte, Supabase compris ; sur un Postgres sans Supabase, d'abord le schéma `auth` réduit à `uid()`, `jwt()` et `role()`, le schéma `extensions` et les rôles `anon` et `authenticated` ; il suffit d'un administrateur qui a `CREATEROLE` et le droit de créer un schéma, sans `SUPERUSER`. La migration `20261019130000` s'arrête, sans rien changer, si `platform_server` manque ou n'hérite pas d'`authenticated` (« relancer oto-platform db prepare »), ou si `authenticator` en est membre.
 - Le schéma `platform` part d'une seule migration de ligne de base, portable sur un Postgres managé (extensions `pg_trgm`, `unaccent`, `ltree` seulement, sans superutilisateur ni `moddatetime`, remplacée par `platform.set_updated_at()`) ; les migrations suivantes s'y ajoutent (D66). Aucune référence au schéma `auth` hors de `uid()`, `jwt()` et `role()`, sauf les deux lectures propres au mode Supabase (§ 5).
+- **Restauration sans superutilisateur** : une base se restaure par `pg_dump` du schéma `platform`, puis `pg_restore --no-owner` dans une base préparée par `db prepare`, sous un rôle sans `SUPERUSER`, propriétaire de la base, qui a l'usage des schémas `auth` et `extensions` (`scripts/ci/restauration-non-superutilisateur.mjs`, joué par le job `bare-postgres`). Aucune fonction de `platform` ne pose donc dans son en-tête un paramètre d'extension, que Postgres ne rejoue pour un tel rôle que si la session a chargé la bibliothèque : les seuils de `pg_trgm` se posent au début du corps (`set_config(…, true)`), rendus à l'appelant en sortie ; `tests/integration/route-candidates-index.test.ts` refuse toute fonction de `platform` dont `proconfig` porte `pg_trgm.`.
 
 #### Transactions et session (E01-S10)
 
