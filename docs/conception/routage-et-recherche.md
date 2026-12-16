@@ -1,7 +1,7 @@
 # Routage et recherche
 
 - **Statut** : validé avec JB le 23/09/2026
-- **Dernière révision** : 2026-11-26
+- **Dernière révision** : 2026-12-16
 
 ## Résumé
 
@@ -27,7 +27,7 @@ L'utilisateur parle ; une phrase doit trouver seule la bonne procédure, sans qu
 - **Poids du mélange** (E11-S04, sans ADR : les poids sont « flexibles sans ADR ») : `WEIGHTS` = texte 0,25, formulation 0,30, lexèmes 0,45 (dans les lexèmes, 0,75 titre et résumé, 0,25 titre seul) : le seul point d'une grille au pas de 0,05 qui tient le jeu « todo » sans baisser Acme ni le pilote (HN-E11S04-16) ; seuil 0,65 et écart 0,1 inchangés, seuls les poids se recalibrent (HN-E11S04-2).
 - Chaque formulation du résumé est cherchée à part (`s_phrase`) ; aucune branche de présélection pour une formulation contenue dans la demande : ses mots sont des lexèmes de la demande, que la branche plein texte trouve (HN-E11S04-10). Le titre compte à part : `lexical_title` lit `to_tsvector('platform.fr', norm_words(title))`, la normalisation des lexèmes du nœud (HN-E11S04-18).
 - Les poids des mots rares se comptent sur les candidates lisibles de l'appel, jamais sur toute l'organisation : un nœud illisible ne change aucun score (HN-E11S04-5). Rareté et correction : `df` compte un lexème porté tel quel ou par sa correction ; la demande corrigée entre par des branches `union`, qui gardent les index de la présélection (HN-E11S04-19).
-- **Présélection** : un nœud sans lexème commun n'est gardé que si une ressemblance atteint 0,43 (trigrammes du titre et du résumé, titre contenu dans la demande) ; seuils de `pg_trgm` posés par `SET` sur la fonction (HN-E01S13-5) ; ce seuil reste 0,43, recalculé sur les poids nouveaux (HN-E11S04-17).
+- **Présélection** : un nœud sans lexème commun n'est gardé que si une ressemblance atteint 0,43 (trigrammes du titre et du résumé, titre contenu dans la demande) ; seuils de `pg_trgm` posés par la fonction le temps de l'appel (HN-E01S13-5), au début de son corps, rendus à l'appelant en sortie (en-tête sans paramètre d'extension : [base et portabilité](base-et-portabilite.md), restauration sans superutilisateur) ; ce seuil reste 0,43, recalculé sur les poids nouveaux (HN-E11S04-17).
 - `rankCandidates` ne route que les procédures (`p_kind: "procedure"` de `route_candidates`), sans genre en paramètre (E03-S02 N18).
 - **Droits et corbeille** : `route_candidates` filtre par `node_level_for`, le même calcul que `search_content` ; le service garde sa décision par `nodeLevels` (HN-E01S13-4). `rankCandidates` et `find` calculent en un lot (`nodeLevels`) le niveau des nœuds rendus et retirent ceux de niveau 0 avant le mélange, le regroupement et les bornes (E03-S02 N22). `route_candidates` et `search_content` excluent la corbeille (`deleted_at is null`) avant leur coupe ; le service garde `nodeLevels` après la fonction (HN-E11S04-9). `route_candidates` ne rend aucune ligne à qui n'est pas membre de l'organisation ; `search_content` le refuse en `42501` (HN-E01S13-10).
 - **Bonus d'usage** : une ligne de journal de la personne dans l'organisation dont `target` vaut le chemin de la procédure, sur 30 jours (lecture ou procédure servie) (E03-S02 N5) ; il lit les `READ_PAGE_ROWS` (1 000) cibles les plus récentes des 30 jours (E03-S02 N32).

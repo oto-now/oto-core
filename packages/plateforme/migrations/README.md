@@ -695,6 +695,14 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   lève 42501) : le nombre de désignations au-delà du plafond, rangées comme `trim_host_seats` les garde, et celui des
   comptes que leur retrait désactiverait ; rien n'est écrit, aucun verrou. Additif ; le paquet sans elle échoue sur
   `previewHostSeats` seul. Rien à relancer avant. Rollback dans le fichier.
+- `20261216151041_platform_seuils_pg_trgm_dans_le_corps.sql` (non publiée ; base et portabilité, § Port de base,
+  restauration sans superutilisateur) : `lexicon_fix`, `route_candidates` et `search_content` recréées (`create or
+  replace`, signatures, types rendus, attributs et privilèges inchangés) sans clause `set "pg_trgm.…"` dans leur
+  en-tête : chacune pose ses seuils au début de son corps (`set_config(…, true)`, 0,43 et 0,43 pour `route_candidates`,
+  0,3 pour les deux autres) et rend à l'appelant, en sortie, la valeur qu'elle a trouvée. `lexicon_fix` et
+  `route_candidates` passent en `plpgsql`, leur requête à l'identique : mêmes résultats, mêmes index de trigrammes. Un
+  `pg_restore` par un rôle non superutilisateur, dans une base où `pg_trgm` est déjà installée, ne refuse plus ces trois
+  fonctions (42501). Aucune table, colonne, policy ni index ; rien à relancer avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 
