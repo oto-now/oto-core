@@ -2,11 +2,11 @@
 // docs/conception/format-de-description.md` § Fichiers, « Un fichier rendu ») : `output.file` contrôlé à la déclaration
 // comme la règle 17 de la fabrique, plus les types du paquet et toute clé inconnue d'`output` refusée ; à l'appel, le
 // fichier lu chez le tiers (le corps de la réponse, une adresse téléchargée par le transport gardé, un champ en base64,
-// la réponse JSON ou sa branche, écrite en JSON), sous le délai et la borne de la fonction, nommé, son type annoncé
-// contrôlé (hors JSON, dont le type est fixe), puis rangé en fichier en transit de l'appelant (`keep`,
-// `storeTransitFile`) ; seul son identifiant revient. Sans ce module, l'assistant recevrait l'adresse signée du tiers ou
-// ses octets. Ni l'adresse, ni la réponse JSON qui la porte, ni les octets ne vont à un texte, une erreur ou un log : un
-// log nomme le connecteur, la fonction, le statut et le refus.
+// la réponse JSON ou sa branche, écrite en JSON, ou une chaîne de la réponse JSON, écrite telle quelle), sous le délai et
+// la borne de la fonction, nommé, son type annoncé contrôlé (hors JSON et texte, lus d'une réponse JSON), puis rangé en
+// fichier en transit de l'appelant (`keep`, `storeTransitFile`) ; seul son identifiant revient. Sans ce module,
+// l'assistant recevrait l'adresse signée du tiers ou ses octets. Ni l'adresse, ni la réponse JSON qui la porte, ni les
+// octets ne vont à un texte, une erreur ou un log : un log nomme le connecteur, la fonction, le statut et le refus.
 import { FILE_MAX_BYTES, FILE_TYPES, fileExtension, fileLink, filePath, type TransitFile } from "../../schemas"
 import type { FunctionOutput } from "../catalog/define"
 import { servedName } from "../catalog/registry"
@@ -24,9 +24,11 @@ const OUTPUT_KEYS = ["items", "strip", "projection", "schema", "file"]
 const FILE_KEYS = ["from", "path", "auth", "types", "name", "maxBytes"]
 const NAME_KEYS = ["header", "path", "template"]
 const SHAPING_KEYS = ["items", "strip", "projection", "schema"]
-const FROMS = ["body", "url", "base64", "base64url", "json"]
+const FROMS = ["body", "url", "base64", "base64url", "json", "text"]
 /** Le type d'un fichier `from: json`, fixe : `types` n'est pas déclaré. */
 const JSON_TYPES: Readonly<Record<string, readonly string[]>> = { json: [FILE_TYPES.json] }
+/** Un type de texte, le seul qu'un fichier `from: text` déclare : `text/*` ou `application/json`. */
+const textType = (mime: unknown): boolean => typeof mime !== "string" || mime.startsWith("text/") || mime === "application/json"
 /** L'extension d'un type, comme `fileExtension` la lit. */
 const EXTENSION = /^[a-z0-9]{1,16}$/
 /** Un nom d'en-tête HTTP (un `token` de la RFC 9110). */
@@ -60,7 +62,7 @@ function nameProblem(fn: ConnectorFunctionDefinition, at: string, file: Record<s
   if (!isJsonObject(name)) return `${at} name.template is required: it always gives a name.`
   const unknown = unknownKey(name, NAME_KEYS)
   if (unknown !== undefined) return `${fn.name}: output.file.name.${unknown} is not known to this package: refused rather than ignored.`
-  if (name.path !== undefined && from === "body") return `${at} name.path is for url, base64 and base64url, not body.`
+  if (name.path !== undefined && from === "body") return `${at} name.path is for url, base64, base64url and text, not body.`
   if (name.header !== undefined) {
     if (from !== "body" && from !== "url") return `${at} name.header is for body and url only.`
     if (typeof name.header !== "string" || !HEADER_NAME.test(name.header)) return `${at} name.header must be the name of a header.`
@@ -80,15 +82,22 @@ function nameProblem(fn: ConnectorFunctionDefinition, at: string, file: Record<s
 }
 
 /**
- * Les dix refus codés de la règle 17, jugés avant les autres et dans cet ordre, le message finissant par son code :
- * `output.file` seul (`file_output_not_alone`) ; `auth` avec `url` seulement (`file_auth_not_url`) ; hors `from: json`,
- * les cinq de l'argument `{file_name}` qui finit le gabarit du nom (`fileNameProblem`) ; pour `from: json`, sans `types`
- * (`file_json_types`), nommé par son gabarit seul, fini par `.json` (`file_json_name`), 4 Mo au plus (`file_json_max_bytes`).
+ * Les douze refus codés de la règle 17, jugés avant les autres et dans cet ordre, le message finissant par son code :
+ * `output.file` seul (`file_output_not_alone`) ; `auth` avec `url` seulement (`file_auth_not_url`) ; pour `from: text`,
+ * des types de texte seulement, `text/*` ou `application/json` (`file_text_types`), 4 Mo au plus (`file_text_max_bytes`) ;
+ * hors `from: json`, les cinq de l'argument `{file_name}` qui finit le gabarit du nom (`fileNameProblem`) ; pour
+ * `from: json`, sans `types` (`file_json_types`), nommé par son gabarit seul, fini par `.json` (`file_json_name`), 4 Mo
+ * au plus (`file_json_max_bytes`). Un type mal formé passe ici pour être refusé ensuite, sans code (`typesProblem`).
  */
 function codedProblem(fn: ConnectorFunctionDefinition, at: string, output: Record<string, unknown>, file: Record<string, unknown>): string | null {
   const shaping = SHAPING_KEYS.find((key) => output[key] !== undefined)
   if (shaping !== undefined) return `${at} excludes items, strip, projection and schema: ${shaping} (file_output_not_alone).`
   if (file.auth !== undefined && file.from !== "url") return `${at} auth is for url only (file_auth_not_url).`
+  if (file.from === "text") {
+    const declared = isJsonObject(file.types) ? Object.values(file.types).flatMap((mimes) => (Array.isArray(mimes) ? mimes : [])) : []
+    if (!declared.every(textType)) return `${at} from text declares types of text only, text/* or application/json (file_text_types).`
+    if (typeof file.maxBytes === "number" && file.maxBytes > MAX_ANSWER_BYTES) return `${at} from text maxBytes is ${MAX_ANSWER_BYTES} at most (file_text_max_bytes).`
+  }
   if (file.from !== "json") return fileNameProblem(fn, at, file)
   if (file.types !== undefined) return `${at} from json is application/json: types is refused (file_json_types).`
   const name = file.name
@@ -102,8 +111,8 @@ function codedProblem(fn: ConnectorFunctionDefinition, at: string, output: Recor
 /**
  * Le problème de la sortie d'une fonction ; `null` : aucun. Toute clé d'`output` hors de celles que le paquet exécute est
  * refusée, jamais ignorée : un paquet qui ignorerait `file` rendrait l'adresse signée. Puis `output.file`, comme la règle
- * 17 de la fabrique : ses dix refus codés d'abord (`codedProblem`), puis ni pagination, ni travail asynchrone ni
- * relève ; `path` exigé avec `url`, `base64` et `base64url`, facultatif avec `json`, refusé avec `body` ; `header` avec
+ * 17 de la fabrique : ses douze refus codés d'abord (`codedProblem`), puis ni pagination, ni travail asynchrone ni
+ * relève ; `path` exigé avec `url`, `base64` et `base64url`, facultatif avec `json` et `text`, refusé avec `body` ; `header` avec
  * `body` ou `url`, `name.path` hors `body` ; gabarit sur les arguments requis, fini par une extension déclarée ou par `{file_name}` ; extensions et
  * types MIME bien formés, jamais un type qu'un navigateur rend ; `maxBytes` de 1 à 50 Mo ; `expect` refusé avec `body`.
  * De plus : chaque extension est un type du paquet (`FILE_TYPES`), à son premier type MIME (une description partagée sert
@@ -126,10 +135,11 @@ export function fileOutputProblem(definition: ConnectorDefinition, fn: Connector
   const collected = definition.functions.some((other) => other.async?.collect === fn.name)
   if (fn.pagination !== undefined || fn.async !== undefined || collected) return `${at} is not for a paginated function, an asynchronous one or the collect of an asynchronous job.`
   const from = file.from
-  if (typeof from !== "string" || !FROMS.includes(from)) return `${at} from must be body, url, base64, base64url or json.`
-  if (from === "body" && file.path !== undefined) return `${at} path is for url, base64, base64url and json, not body.`
-  if (from === "json" && file.path !== undefined && (typeof file.path !== "string" || !DOTTED_PATH.test(file.path))) return `${at} path must be a dotted path.`
-  if (from !== "body" && from !== "json" && (typeof file.path !== "string" || !DOTTED_PATH.test(file.path))) return `${at} needs the path of the field that holds the address or the bytes.`
+  if (typeof from !== "string" || !FROMS.includes(from)) return `${at} from must be body, url, base64, base64url, json or text.`
+  if (from === "body" && file.path !== undefined) return `${at} path is for url, base64, base64url, json and text, not body.`
+  const branch = from === "json" || from === "text"
+  if (branch && file.path !== undefined && (typeof file.path !== "string" || !DOTTED_PATH.test(file.path))) return `${at} path must be a dotted path.`
+  if (from !== "body" && !branch && (typeof file.path !== "string" || !DOTTED_PATH.test(file.path))) return `${at} needs the path of the field that holds the address or the bytes.`
   if (file.auth !== undefined && file.auth !== "none" && file.auth !== "account") return `${at} auth must be none or account.`
   const typesFault = from === "json" ? null : typesProblem(at, file.types)
   if (typesFault) return typesFault
@@ -141,8 +151,8 @@ export function fileOutputProblem(definition: ConnectorDefinition, fn: Connector
   return null
 }
 
-/** La borne d'un fichier rendu : la sienne, sinon 4 Mo pour `json`, 50 Mo pour un autre. */
-const maxBytesOf = (file: ConnectorFileOutput): number => file.maxBytes ?? (file.from === "json" ? MAX_ANSWER_BYTES : FILE_MAX_BYTES)
+/** La borne d'un fichier rendu : la sienne, sinon 4 Mo pour `json` et `text`, 50 Mo pour un autre. */
+const maxBytesOf = (file: ConnectorFileOutput): number => file.maxBytes ?? (file.from === "json" || file.from === "text" ? MAX_ANSWER_BYTES : FILE_MAX_BYTES)
 
 /** Les types d'un fichier rendu : ceux déclarés, fixes pour `json`. */
 function typesOf(file: ConnectorFileOutput): Readonly<Record<string, readonly string[]>> {
@@ -275,16 +285,25 @@ const encodedSize = (bytes: number) => 4 * Math.ceil(bytes / 3)
  * base seulement. `base64`, `base64url` : la réponse JSON lue jusqu'à la taille encodée de `maxBytes` au-delà des 4 Mo
  * d'une réponse ordinaire, le champ décodé strictement. `json` : la réponse JSON (4 Mo au plus, sinon `file_too_large` ;
  * illisible, `file_unreadable`), ses `expect` joués, entière ou sa branche au chemin `path`, écrite par `JSON.stringify`
- * et bornée par `maxBytes`, nommée par son gabarit, sans contrôle du type annoncé. Rien n'est gardé ici.
+ * et bornée par `maxBytes`, nommée par son gabarit, sans contrôle du type annoncé. `text` : la réponse JSON lue comme pour
+ * `json`, entière ou sa branche au chemin `path`, qui doit être une chaîne (absente, nulle ou vide : `file_missing` ;
+ * toute autre valeur : `file_unreadable`), écrite telle quelle en UTF-8 (`TextEncoder`), bornée par `maxBytes`, nommée
+ * comme les autres (champ, gabarit), sans contrôle du type annoncé. Rien n'est gardé ici.
  */
 async function readFile(prepared: PreparedFunction, file: ConnectorFileOutput, args: Record<string, unknown>, exchange: Exchange): Promise<ReadFile> {
   const { api, request, fetcher, resign } = exchange
   const fail = refusalsOf(prepared, file)
   const max = maxBytesOf(file)
-  if (file.from === "json") {
+  if (file.from === "json" || file.from === "text") {
     const json = await requestJson(api, request, fetcher, { resign, bound: { maxBytes: MAX_ANSWER_BYTES, tooLarge: fail.tooLarge }, unreadable: () => fail.unreadable("an answer that is not JSON") })
     exchange.expect(json)
     const value = file.path === undefined ? json : valueAt(json, file.path)
+    if (file.from === "text") {
+      if (!given(value)) throw fail.missing(file.path === undefined ? "its answer is empty" : `${file.path} is empty`)
+      if (typeof value !== "string") throw fail.unreadable(file.path === undefined ? "an answer that is not text" : `a value at ${file.path} that is not text`)
+      const bytes = new TextEncoder().encode(value)
+      return fileOf(fail, max, { name: nameOrRefusal(fail, file, args, { headers: null, json }), bytes, empty: "its text is empty", answer: json })
+    }
     if (!nonEmpty(value)) throw fail.missing(file.path === undefined ? "its answer is empty" : `${file.path} is empty`)
     const bytes = new TextEncoder().encode(JSON.stringify(value))
     return fileOf(fail, max, { name: nameOrRefusal(fail, file, args, { headers: null, json: null }), bytes, empty: "its answer is empty", answer: json })

@@ -552,7 +552,9 @@ function fileFunction(name: string, at: { short: string; argument: string; path:
  * d'un enregistrement dans la fiche d'un appel, téléchargée sans authentification ; `download_recording`, l'audio pour
  * corps, nommé par `Content-Disposition`, borné à 1 Ko ; `get_export`, un export en base64 nommé par un champ ;
  * `get_attachment`, une pièce en base64url bornée à 64 octets ; `get_archive`, une adresse téléchargée avec
- * l'authentification du compte, à l'origine de l'API seulement ; `get_slow_recording`, le corps sous un délai d'une seconde.
+ * l'authentification du compte, à l'origine de l'API seulement ; `get_slow_recording`, le corps sous un délai d'une seconde ;
+ * `get_template_text`, une chaîne de la réponse JSON écrite telle quelle (`from: text`), nommée par un champ, bornée à 32
+ * octets.
  */
 export function fileConnector(name = "crm"): ConnectorView {
   const base = describedConnector(name)
@@ -598,6 +600,13 @@ export function fileConnector(name = "crm"): ConnectorView {
         { from: "body", types: { mp3: ["audio/mpeg"] }, name: { template: "slow-{recording_id}.mp3" } },
         { timeoutMs: 1_000 },
       ),
+      fileFunction(name, { short: "get_template_text", argument: "template_id", path: "/templates" }, {
+        from: "text",
+        path: "template.html",
+        types: { txt: ["text/plain"], md: ["text/markdown"] },
+        name: { path: "template.file_name", template: "template-{template_id}.txt" },
+        maxBytes: 32,
+      }),
     ],
   }
 }
