@@ -59,6 +59,22 @@ describe("DiagrammeMermaid — a mermaid block at reading (1.1.3)", () => {
     expect(mermaid.initialize).toHaveBeenCalledWith(expect.objectContaining({ startOnLoad: false, securityLevel: "strict", suppressErrorRendering: true }))
   })
 
+  it("should keep the drawing of mermaid 11 over the defaults of mermaid 12: classic look, dagre layout, boxes as wide as their text", async () => {
+    mesurer()
+    mermaid.render.mockResolvedValue({ svg: SVG })
+    lire("graph TD; A-->B")
+    await screen.findByRole("img", { name: "Diagramme : graph TD; A-->B" })
+    expect(mermaid.initialize).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        theme: "neutral",
+        look: "classic",
+        layout: "dagre",
+        flowchart: { minNodeWidth: 0, wrappingWidth: 200 },
+        state: { minNodeWidth: 0, wrappingWidth: 200 },
+      }),
+    )
+  })
+
   it("should draw a valid diagram, named by its title, with its text behind « Voir le code »", async () => {
     mesurer()
     mermaid.render.mockResolvedValue({ svg: SVG })
