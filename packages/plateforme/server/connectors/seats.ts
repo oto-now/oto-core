@@ -106,8 +106,9 @@ export async function connectorDesignations(db: PlatformDb, identity: Identity, 
 /**
  * Les connecteurs à sièges de l'organisation, pour l'écran Connecteurs (tout membre) : ceux qui y sont actifs (adoptés :
  * une ligne `active` de `connector_activations`, un connecteur payé par la clé de l'hôte n'étant jamais ouvert sans elle)
- * et, pour un administrateur seul, ceux qui ne le sont plus mais gardent des désignations (`active: false`), qu'il ne
- * pourrait sinon retirer que par l'API. À un administrateur, l'équipe plateforme sous accès en cours comprise, les sièges
+ * et, pour un administrateur seul, ceux qui ne le sont pas mais gardent des désignations (`active: false`), qu'il ne
+ * pourrait sinon retirer que par l'API : désactivés (une ligne `inactive`, `adopted`) ou jamais adoptés (aucune ligne,
+ * des sièges désignés d'avance par l'équipe plateforme, `adopted: false`). À un administrateur, l'équipe plateforme sous accès en cours comprise, les sièges
  * de chacun, comme `listConnectorSeats` : le plafond, `null` quand la source enregistrée ne le donne pas (une ligne au
  * journal du serveur), la liste restant lisible pour en retirer ; et `held`. À un membre, seulement `held`, si elle tient
  * un siège valide (`holds_host_seat`, parmi les `max` premières désignations), pour un connecteur actif dont le plafond
@@ -121,11 +122,11 @@ export async function orgConnectorSeats(db: PlatformDb, identity: Identity): Pro
   if (declared.length === 0) return []
   const orgId = identity.org.id
   const admin = isOrgAdmin(identity)
-  const found = await inTransaction(db, "orgConnectorSeats: connector_activations", (sql) => sql<{ connector: string; active: boolean }[]>`
-    select c.connector,
-           exists (select 1 from platform.connector_activations a where a.org_id = ${orgId} and a.connector = c.connector and a.state = 'active') as active
+  const found = await inTransaction(db, "orgConnectorSeats: connector_activations", (sql) => sql<{ connector: string; active: boolean; adopted: boolean }[]>`
+    select c.connector, coalesce(a.state = 'active', false) as active, a.state is not null as adopted
       from unnest(${declared}::text[]) as c(connector)
-     where exists (select 1 from platform.connector_activations a where a.org_id = ${orgId} and a.connector = c.connector and a.state = 'active')
+      left join platform.connector_activations a on a.org_id = ${orgId} and a.connector = c.connector
+     where a.state = 'active'
         or (${admin} and exists (select 1 from platform.connector_seats s where s.org_id = ${orgId} and s.connector = c.connector))`)
   if (found.length === 0) return []
   const limits = await orgLimits(identity.org)
@@ -134,7 +135,7 @@ export async function orgConnectorSeats(db: PlatformDb, identity: Identity): Pro
     if (!row) return []
     const max = hostSeatsMaxIn(limits, identity.org, connector, "orgConnectorSeats")
     const ceiling = max === "missing" ? null : max
-    return admin || (ceiling !== null && ceiling > 0) ? [{ connector, active: row.active, max: ceiling }] : []
+    return admin || (ceiling !== null && ceiling > 0) ? [{ connector, active: row.active, adopted: row.adopted, max: ceiling }] : []
   })
   if (ceilings.length === 0) return []
   // Sous le rôle du serveur, seul à lire `holds_host_seat`, comme la garde du branchement ; les sièges et l'annuaire s'y
@@ -145,9 +146,9 @@ export async function orgConnectorSeats(db: PlatformDb, identity: Identity): Pro
     async (sql) => {
       const directory = admin ? await memberDirectoryIn(sql, orgId) : undefined
       const read: OrgConnectorSeats[] = []
-      for (const { connector, active, max } of ceilings) {
+      for (const { connector, active, adopted, max } of ceilings) {
         const held = active && max !== null && (await holdsSeatIn(sql, { orgId, userId: identity.user.id, connector, max }))
-        read.push({ connector, active, held, seats: directory ? await seatsIn(sql, { orgId, connector, max }, directory) : null })
+        read.push({ connector, active, adopted, held, seats: directory ? await seatsIn(sql, { orgId, connector, max }, directory) : null })
       }
       return read
     },

@@ -684,7 +684,7 @@ describe("the shared file cases", () => {
   })
 
   it("should declare the connector of the shared cases", () => {
-    expect(fileCases).toHaveLength(80)
+    expect(fileCases).toHaveLength(98)
     expect(fileCasesConnector.functions.every((fn) => findFunction(catalogFunctions(), fn.name) !== undefined)).toBe(true)
   })
 
@@ -739,8 +739,8 @@ describe("the shared file cases", () => {
 })
 
 describe("the shared refused file outputs (registerConnectors)", () => {
-  it("should name the ten coded refusals of rule 17, each with a refused function", () => {
-    expect(fileDeclarationRefusals).toHaveLength(10)
+  it("should name the twelve coded refusals of rule 17, each with a refused function", () => {
+    expect(fileDeclarationRefusals).toHaveLength(12)
     expect(new Set(fileRefusedFunctions.map((one) => one.refusal))).toEqual(new Set(fileDeclarationRefusals))
   })
 

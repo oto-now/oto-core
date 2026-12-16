@@ -50,9 +50,10 @@ export const hostSeatsSyncSchema = z.object({ orgId: z.uuid(), connector: connec
 
 /**
  * L'aperçu de cette mise au plafond (`previewHostSeats`) : le plafond projeté par le serveur de l'hôte, pas encore écrit
- * chez lui ; absent, celui que ses capacités rendent, comme `syncHostSeats`.
+ * chez lui, borné comme un plafond de ses capacités (`limits.ts`, un million : au-delà, l'entier de la base déborde) ;
+ * absent, celui que ses capacités rendent, comme `syncHostSeats`.
  */
-export const hostSeatsPreviewSchema = hostSeatsSyncSchema.extend({ max: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional() })
+export const hostSeatsPreviewSchema = hostSeatsSyncSchema.extend({ max: z.number().int().min(0).max(1_000_000).optional() })
 
 /**
  * Une personne désignée sur un connecteur : elle, quand et par qui (`null` : une personne oubliée depuis), et si elle y a
@@ -73,12 +74,14 @@ export type ConnectorSeats = { max: number | null; used: number; linked: number;
 
 /**
  * Un connecteur à sièges tel que l'écran Connecteurs le lit (`orgConnectorSeats`) : s'il est actif dans l'organisation
- * (`active` ; un connecteur qui ne l'est plus n'est lu que par un administrateur, tant qu'il garde des désignations), si
- * la personne qui lit tient un siège valide (désignée parmi les `max` premières, d'un connecteur actif), et pour un
- * administrateur ses sièges (`ConnectorSeats`, le plafond compris, `null` s'il n'a pas pu être lu) ; `null` pour un
- * membre, qui ne reçoit pas le plafond.
+ * (`active` ; un connecteur qui ne l'est plus n'est lu que par un administrateur, tant qu'il garde des désignations), s'il
+ * y a été adopté (`adopted` : une ligne de `connector_activations`, active ou non ; faux pour un connecteur jamais adopté
+ * dont l'équipe plateforme a désigné les sièges d'avance, vrai pour un connecteur actif ou désactivé), si la personne qui
+ * lit tient un siège valide (désignée parmi les `max` premières, d'un connecteur actif), et pour un administrateur ses
+ * sièges (`ConnectorSeats`, le plafond compris, `null` s'il n'a pas pu être lu) ; `null` pour un membre, qui ne reçoit
+ * pas le plafond.
  */
-export type OrgConnectorSeats = { connector: string; active: boolean; held: boolean; seats: ConnectorSeats | null }
+export type OrgConnectorSeats = { connector: string; active: boolean; adopted: boolean; held: boolean; seats: ConnectorSeats | null }
 
 /**
  * Une désignation retirée : la personne, et les identifiants chez le tiers (`linked_id`) à supprimer chez le tiers, ceux

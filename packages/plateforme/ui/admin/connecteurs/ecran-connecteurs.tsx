@@ -59,7 +59,7 @@ export type DonneesDesConnecteurs = {
   organisation?: string
   /**
    * Les connecteurs à sièges dont l'hôte rend un plafond (`orgConnectorSeats`) : leurs sièges pour qui administre, ceux
-   * d'un connecteur qui n'est plus actif compris, et pour un membre seulement s'il en a un. Absents, ou vides : pas de bloc
+   * d'un connecteur désactivé ou jamais adopté compris, et pour un membre seulement s'il en a un. Absents, ou vides : pas de bloc
    * des sièges.
    */
   sieges?: OrgConnectorSeats[]
@@ -299,8 +299,8 @@ function Sieges({ donnees }: { donnees: DonneesDesConnecteurs }) {
   const administres = lus.flatMap((lu) => (lu.seats && !((lu.seats.max === 0 || !lu.active) && lu.seats.used === 0) ? [{ ...lu, seats: lu.seats }] : []))
   return (
     <>
-      {administres.map(({ connector, outil, seats, active }) => (
-        <SiegesDuConnecteur key={connector} connecteur={connector} outil={outil} sieges={seats} actif={active} personnes={personnes} />
+      {administres.map(({ connector, outil, seats, active, adopted }) => (
+        <SiegesDuConnecteur key={connector} connecteur={connector} outil={outil} sieges={seats} actif={active} adopte={adopted} personnes={personnes} />
       ))}
     </>
   )

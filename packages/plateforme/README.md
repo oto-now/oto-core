@@ -923,7 +923,8 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
   L'écran Connecteurs montre les sièges si la page lui passe `donnees.sieges: await orgConnectorSeats(db, identity)`, lu
   pour tout membre, pour chaque connecteur à sièges actif dans l'organisation (`active`) : à l'administrateur, les
   désignations, qu'il attribue et retire (un plafond illisible ou à 0 : retrait seul), et celles d'un connecteur qui
-  n'est plus actif mais en garde (`active: false`, retrait seul) ; au membre, s'il a un siège (`held`), sans le
+  n'est pas actif mais en garde (`active: false`, retrait seul ; désactivé, `adopted`, ou jamais adopté et désigné
+  d'avance, `adopted: false`) : un hôte qui affiche `orgConnectorSeats` n'y propose pas d'attribution ; au membre, s'il a un siège (`held`), sans le
   plafond, d'un connecteur actif seulement. Sans `sieges`, rien ne change. Au plafond, l'équipe plateforme est refusée comme tout administrateur.
 - **Sièges ramenés au plafond** : quand le plafond baisse ou que l'offre descend, le serveur de l'hôte appelle
   `syncHostSeats(orgId, connector)`, sans personne connectée, dans un processus qui a enregistré `registerOrgLimits`
