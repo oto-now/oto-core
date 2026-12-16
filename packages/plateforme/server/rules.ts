@@ -44,7 +44,7 @@ import {
   type Owner,
 } from "./access"
 import { namedAccountRules } from "./account-rule-names"
-import { accountOwner, accountRows } from "./connectors/accounts"
+import { accountOwner, accountRows } from "./connectors/account-rows"
 import type { PlatformDb } from "./db"
 import { leadNames, memberDirectory, ruleSubjects, teamsWithLeads } from "./directory"
 import { refuseOwnerTeamBelowOrg, teamPeople } from "./team-people"

@@ -12,7 +12,8 @@ import type { Identity } from "../identity"
 import { parseId, requireAdmin } from "../members"
 import { namedAccountRules, type NamedAccountRules } from "../account-rule-names"
 import type { InOperation } from "../rules"
-import { accessOf, accountOwner, accountRows, accountStatus, type AccountRow } from "./accounts"
+import { accountOwner, accountRows, type AccountRow } from "./account-rows"
+import { accessOf, accountStatus } from "./accounts"
 
 const isDeparted = (identity: Identity, row: AccountRow) => mayCleanDepartedAccount(identity, { id: row.id, owner: accountOwner(row), ownerLeft: row.owner_left })
 
