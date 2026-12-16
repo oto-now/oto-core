@@ -93,6 +93,7 @@ function credential() {
     read: async () => kept,
     write: async (token: { token: string; expiresAt: Date | null }) => {
       kept = token
+      return true
     },
   }
   return { fields: { client_id: "id_1", client_secret: "secret_1" }, settings: {}, tokens }
@@ -158,7 +159,7 @@ describe("the egress guard of a private connector", () => {
       "The address of this account resolves to a private or internal host (auth.exemple.test): refused. Ask whoever manages the account to fix its settings.",
     ])
     net.wire.addresses = { "stock.exemple.test": "169.254.169.254" }
-    const tokens = { read: async () => ({ token: "tok_1", expiresAt: null }), write: async () => undefined }
+    const tokens = { read: async () => ({ token: "tok_1", expiresAt: null }), write: async () => true }
     const call = await executeDescribed(prepared, { credential: { ...credential(), tokens }, accountId: "a1" }, {}).catch((error: unknown) => error)
     expect((call as PlatformError).code).toBe("not_enabled")
     expect([net.wire.requests, forbidden.mock.calls.length]).toEqual([[], 0])

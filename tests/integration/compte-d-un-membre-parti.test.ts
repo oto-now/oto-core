@@ -17,7 +17,7 @@ import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
 import { createSqlFixtures, SQL_SKIP_REASON, sqlConfigured, type SqlFixtures, type SqlReferenceOrg, type SqlUser } from "../helpers/sql"
 
-const VERSION = "20261215003652"
+const VERSION = "20261216120731"
 const pending = (await pendingMigrations()).includes(VERSION)
 const ORIGIN = "https://acme.test"
 const DRAFT = { to: "sophie@valbrune.test", subject: "Votre rendez-vous", body: "Bonjour Sophie, …" }

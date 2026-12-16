@@ -18,6 +18,7 @@ import { activableData, catalogue } from "./catalogue"
 import { ACCOUNT_HOMONYMS, DEPARTED_ACCOUNT_OPS, ruleAccount } from "./departed-accounts"
 import { HOST_API_OPS } from "./host-api"
 import { PRIVATE_CONNECTOR_OPS } from "./private-connector"
+import { SEAT_OPS } from "./seats"
 
 /** Chemins de procédures nommés au plus par le récapitulatif d'une désactivation (AC9). */
 const PROCEDURES_NAMED = 10
@@ -281,6 +282,8 @@ export const CONNECTOR_OPS: OpTable = {
   ...HOST_API_OPS,
   // Les connecteurs privés de l'organisation (connecteurs privés), ajoutés en dernier pour la même raison.
   ...PRIVATE_CONNECTOR_OPS,
+  // Les sièges désignés d'un connecteur à clé de l'hôte, ajoutés en dernier pour la même raison.
+  ...SEAT_OPS,
   // Les comptes personnels des membres partis, ajoutés en dernier pour la même raison.
   ...DEPARTED_ACCOUNT_OPS,
 }

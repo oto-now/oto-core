@@ -99,7 +99,8 @@ async function ownerTeam(db: PlatformDb, nodeId: string): Promise<string | null>
 /**
  * Le panneau d'un nœud (AC16) : son propriétaire effectif (H52), le niveau de l'appelant, ses
  * règles (les équipes, puis les personnes, par nom), à part celle de toute l'organisation, l'accès
- * général (ADR-014), et, sur demande (`people`), les membres de l'équipe propriétaire avec leur niveau (1.4.12) : un calcul
+ * général (ADR-014), et, sur demande (`people`), les membres de l'équipe propriétaire avec leur niveau (1.4.12) et les
+ * invités de l'équipe dont le dossier porte le nœud (`teamGuests`, pour ses membres et les administrateurs) : un calcul
  * de plus, que l'affichage d'une page ne paie pas ; sur demande aussi (`subjects`), les équipes et les membres qu'on peut
  * ajouter, déjà lus pour nommer les règles.
  */
@@ -130,7 +131,7 @@ export async function nodeRulesIn({ db, sql }: InOperation, identity: Identity, 
   let ownerView: NodeRulesView["owner"] = { kind: "org" }
   const team = owner?.kind === "team" && owner.teamId ? teamOf.get(owner.teamId) : undefined
   // Les membres et l'accès par défaut de l'équipe propriétaire et de toute l'organisation, sur demande (`people`), hors Privé.
-  const owned = options.people && owner && owner.kind !== "user" ? await teamPeople(db, identity, { nodeId: node.id, team: team ?? null, rules, nameOf }) : { people: [], team: null }
+  const owned = options.people && owner && owner.kind !== "user" ? await teamPeople(db, identity, { nodeId: node.id, path: node.path, team: team ?? null, rules, nameOf }) : { people: [], team: null }
   if (owner?.kind === "team") {
     const names = leadNames(team?.leads ?? [], (userId) => nameOf(userId))
     const led = names.length > 0

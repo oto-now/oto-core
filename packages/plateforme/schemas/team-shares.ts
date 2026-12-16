@@ -4,6 +4,7 @@
 // le dialogue « Les partages de … » décriraient chacun leur forme.
 import * as z from "zod/v4"
 import type { NodeKind } from "./nodes"
+import type { TeamGuest } from "./teams"
 
 /** Le niveau qu'une règle de partage donne : lecture, écriture ou gestion (une fermeture n'est pas un partage). */
 export type ShareLevel = "read" | "write" | "manage"
@@ -16,7 +17,12 @@ export type ShareSubject = { kind: "team" | "user" | "org"; name: string; level:
 
 export type TeamShares = {
   team: { slug: string; name: string }
-  /** Les contenus de l'équipe partagés hors d'elle, par chemin, que l'appelant lit. */
+  /**
+   * Ceux qui lisent toute l'équipe sans en être membres : ses invités, les règles de lecture ou plus de son dossier
+   * (`server/team-guests.ts`). Ces règles ne figurent plus parmi `opened`, réservé aux contenus sous le dossier.
+   */
+  guests: TeamGuest[]
+  /** Les contenus de l'équipe partagés hors d'elle, par chemin, que l'appelant lit ; le dossier de l'équipe n'y est pas (ses règles font `guests`). */
   opened: { path: string; title: string; kind: NodeKind; subjects: ShareSubject[] }[]
   /**
    * Ce que d'autres équipes partagent avec celle-ci, par équipe : la vue invité d'un simple membre de l'équipe, les

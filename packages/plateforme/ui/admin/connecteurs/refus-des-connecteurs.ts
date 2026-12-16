@@ -1,12 +1,16 @@
 // Les refus du moteur que l'écran Connecteurs dit par leur raison : un outil fermé par un administrateur, un propriétaire
-// non admis, un plafond de l'offre, un nom déjà porté, trop de tests. Lus par l'ajout, le renommage, le test et la
-// réactivation : sans ce module, chacun écrirait ses phrases, et le même refus se dirait de quatre façons.
+// non admis, un plafond de l'offre, un nom déjà porté, trop de tests, un service non ouvert. Lus par l'ajout, le
+// renommage, le test, la réactivation, la connexion et les sièges : sans ce module, chacun écrirait ses phrases, et le
+// même refus se dirait de quatre façons.
 import type { ErreurPlateforme } from "../../api/client"
 import { messageDErreur, type MessagesDuGeste } from "../../api/messages"
 
 const FERME = "Cet outil a été bloqué pour l'organisation par un administrateur"
 
-/** Les administrateurs qu'un refus `closed` nomme (`details.administrators`), trois au plus : chacun peut rouvrir l'outil. */
+/**
+ * Les administrateurs qu'un refus `closed` ou `seat_required` nomme (`details.administrators`), trois au plus : chacun peut
+ * rouvrir l'outil ou attribuer un siège.
+ */
 function administrateurs(details: ErreurPlateforme["details"]): string {
   const lus: unknown = details?.administrators
   if (!Array.isArray(lus)) return ""
@@ -27,8 +31,24 @@ const PROPRES: MessagesDuGeste = {
   limit: "Un plafond de l'offre de l'organisation est atteint.",
 }
 
+/**
+ * Un connecteur à sièges dont la personne n'a pas de siège valide (`seat_required`) : au départ et au retour d'une
+ * connexion, la même phrase ; au départ, les administrateurs nommés par le refus (`siegeRequis`).
+ */
+export const SANS_SIEGE = "Aucun siège ne vous est attribué pour ce service dans cette organisation. Demandez-en un à un administrateur."
+
+/** La phrase de `seat_required`, qui nomme les administrateurs du refus quand il les porte. */
+export function siegeRequis(details: ErreurPlateforme["details"]): string {
+  const noms = administrateurs(details)
+  return noms ? `${SANS_SIEGE.slice(0, -1)}${noms}.` : SANS_SIEGE
+}
+
 /** Ce que la réactivation dit de ses refus, par raison (`ActionPlateforme`). */
-export const REFUS_DE_LA_REACTIVATION: MessagesDuGeste = { ...PROPRES, closed: `${FERME}. Un administrateur peut le débloquer.` }
+export const REFUS_DE_LA_REACTIVATION: MessagesDuGeste = {
+  ...PROPRES,
+  closed: `${FERME}. Un administrateur peut le débloquer.`,
+  seat_required: SANS_SIEGE,
+}
 
 /**
  * Deux refus d'un consentement ou d'un branchement, que le départ (`ConnexionParConsentement`) et le retour
@@ -36,6 +56,20 @@ export const REFUS_DE_LA_REACTIVATION: MessagesDuGeste = { ...PROPRES, closed: `
  */
 export const CONNEXION_NON_CONFIGUREE = "La connexion à ce service n'est pas configurée sur cette application."
 export const ECHEC_DU_TIERS = "Le service tiers n'a pas pu terminer la connexion. Réessayez plus tard."
+
+/** Un service que l'application n'ouvre pas à l'organisation (`host_closed`) : au départ d'une connexion, à l'attribution d'un siège. */
+export const SERVICE_NON_OUVERT = "Ce service n'est pas ouvert à votre organisation sur cette application. Demandez-le à l'équipe qui la gère."
+
+/**
+ * Ce que l'attribution et le retrait d'un siège disent de leurs refus (`assignConnectorSeat`, `removeConnectorSeat`) ; tous
+ * les sièges attribués se disent par la table commune des limites (`host_seats_max`), avant ces phrases.
+ */
+export const REFUS_DES_SIEGES: MessagesDuGeste = {
+  host_closed: SERVICE_NON_OUVERT,
+  internal: "L'offre de l'organisation pour ce service n'a pas pu être lue : rien n'a été enregistré. Réessayez plus tard.",
+  not_found: "Cette personne ne fait plus partie de l'organisation, ou n'a plus ce siège. Rechargez la page.",
+  forbidden: "Seul un administrateur de l'organisation attribue ou retire un siège.",
+}
 
 /** Un nom déjà porté par un connecteur du même propriétaire. */
 export const NOM_PRIS = "Un connecteur du même propriétaire porte déjà ce nom."

@@ -147,22 +147,23 @@ describe("oauth2_client_credentials", () => {
     expect(tokens.written[0].expiresAt?.getTime()).toBeGreaterThanOrEqual(before + 3_600_000)
   })
 
-  it("should renew a token at its expiry, and once after a 401, then give the refusal", async () => {
+  it("should renew a token at its expiry, and once after a 401 on a token obtained over a minute ago, then give the refusal", async () => {
     registerConnectors([exchanging({ clientAuth: "basic", tokenRequest: "json", expiresInDefault: 600 })])
     const fields = { client_id: secret(), client_secret: secret() }
-    const tokens = memoryTokens({ token: "old", expiresAt: new Date(Date.now() + 30_000) })
-    const { sent } = stub(json({ access_token: "t1" }), json({}, 401), json({ access_token: "t2" }), json({ scopes: ["a"] }))
+    const aged = (token: string, expiresInMs: number) => memoryTokens({ token, expiresAt: new Date(Date.now() + expiresInMs), obtainedAt: new Date(Date.now() - 61_000) })
+    const tokens = aged("old", 30_000)
+    const { sent } = stub(json({ access_token: "t1" }), json({ scopes: ["a"] }))
     await getCompany({ fields, settings: {}, tokens })
-    expect(sent().map((request) => request.headers.authorization)).toEqual([
-      `Basic ${Buffer.from(`${fields.client_id}:${fields.client_secret}`).toString("base64")}`,
-      "Bearer t1",
-      expect.stringMatching(/^Basic /),
-      "Bearer t2",
-    ])
+    expect(sent().map((request) => request.headers.authorization)).toEqual([`Basic ${Buffer.from(`${fields.client_id}:${fields.client_secret}`).toString("base64")}`, "Bearer t1"])
     expect(JSON.parse(String(sent()[0].body))).toEqual({ grant_type: "client_credentials" })
-    expect(tokens.written.map((written) => written.token)).toEqual(["t1", "t2"])
+    expect(tokens.written.map((written) => written.token)).toEqual(["t1"])
+    const kept = aged("t1", 600_000)
+    const renewed = stub(json({}, 401), json({ access_token: "t2" }), json({ scopes: ["a"] }))
+    await getCompany({ fields, settings: {}, tokens: kept })
+    expect(renewed.sent().map((request) => request.headers.authorization)).toEqual(["Bearer t1", expect.stringMatching(/^Basic /), "Bearer t2"])
+    expect(kept.written.map((written) => written.token)).toEqual(["t2"])
     stub(json({}, 401), json({ access_token: "t3" }), json({}, 401))
-    const error = await refusal(getCompany({ fields, settings: {}, tokens }))
+    const error = await refusal(getCompany({ fields, settings: {}, tokens: aged("t2", 600_000) }))
     expect([error.code, error.details]).toEqual(["upstream_error", { refusal: "access_rejected" }])
   })
 

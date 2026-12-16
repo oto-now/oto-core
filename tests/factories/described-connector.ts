@@ -374,16 +374,24 @@ export function memoryConsent(refreshToken: string | null): ConsentCredential & 
   return consent
 }
 
-/** Le jeton d'un échange gardé par le test à la place de la ligne du compte ; `written` relève chaque écriture. */
-export function memoryTokens(initial: StoredToken | null = null): TokenStore & { written: StoredToken[] } {
+/**
+ * Le jeton d'un échange gardé par le test à la place de la ligne du compte, daté à son écriture comme sur la ligne
+ * (`obtainedAt`) ; `written` relève chaque écriture, `secrets` les champs du secret rendus avec elle (`undefined` :
+ * aucun).
+ */
+export function memoryTokens(initial: StoredToken | null = null): TokenStore & { written: StoredToken[]; secrets: (Readonly<Record<string, string>> | undefined)[] } {
   let kept = initial
   const written: StoredToken[] = []
+  const secrets: (Readonly<Record<string, string>> | undefined)[] = []
   return {
     written,
+    secrets,
     read: async () => kept,
-    write: async (token) => {
-      kept = token
+    write: async (token, secret) => {
+      kept = { ...token, obtainedAt: new Date() }
       written.push(token)
+      secrets.push(secret)
+      return true
     },
   }
 }
@@ -544,7 +552,9 @@ function fileFunction(name: string, at: { short: string; argument: string; path:
  * d'un enregistrement dans la fiche d'un appel, téléchargée sans authentification ; `download_recording`, l'audio pour
  * corps, nommé par `Content-Disposition`, borné à 1 Ko ; `get_export`, un export en base64 nommé par un champ ;
  * `get_attachment`, une pièce en base64url bornée à 64 octets ; `get_archive`, une adresse téléchargée avec
- * l'authentification du compte, à l'origine de l'API seulement ; `get_slow_recording`, le corps sous un délai d'une seconde.
+ * l'authentification du compte, à l'origine de l'API seulement ; `get_slow_recording`, le corps sous un délai d'une seconde ;
+ * `get_template_text`, une chaîne de la réponse JSON écrite telle quelle (`from: text`), nommée par un champ, bornée à 32
+ * octets.
  */
 export function fileConnector(name = "crm"): ConnectorView {
   const base = describedConnector(name)
@@ -590,6 +600,13 @@ export function fileConnector(name = "crm"): ConnectorView {
         { from: "body", types: { mp3: ["audio/mpeg"] }, name: { template: "slow-{recording_id}.mp3" } },
         { timeoutMs: 1_000 },
       ),
+      fileFunction(name, { short: "get_template_text", argument: "template_id", path: "/templates" }, {
+        from: "text",
+        path: "template.html",
+        types: { txt: ["text/plain"], md: ["text/markdown"] },
+        name: { path: "template.file_name", template: "template-{template_id}.txt" },
+        maxBytes: 32,
+      }),
     ],
   }
 }

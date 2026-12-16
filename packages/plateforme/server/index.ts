@@ -142,6 +142,12 @@ export { disableAccount, enableAccount, updateAccount } from "./connectors/accou
 export { createAccount, listOrgAccounts, listOwnAccounts } from "./connectors/accounts"
 export { deleteAccount, listDepartedAccounts } from "./connectors/departed-accounts"
 export { accountOwnerChoices } from "./connectors/creation-right"
+// Les sièges désignés d'un connecteur à clé de l'hôte (`host_seats_max`) : les lister, désigner une personne, retirer sa
+// désignation, ce qui désactive ses comptes du connecteur et rend les identifiants à supprimer chez le tiers ; les
+// ramener au plafond depuis le serveur de l'hôte, sans personne connectée (`syncHostSeats`), et en voir l'effet avant
+// (`previewHostSeats`) ; les lire pour l'écran Connecteurs, chaque connecteur à plafond, pour tout membre
+// (`orgConnectorSeats`).
+export { assignConnectorSeat, listConnectorSeats, orgConnectorSeats, previewHostSeats, removeConnectorSeat, syncHostSeats } from "./connectors/seats"
 // Le secret et les réglages d'un compte réel, posés par qui le gère (écran Connecteurs, outillage), jamais rendus ; le
 // formulaire de chaque connecteur déclaré, que l'écran Connecteurs reçoit de sa page.
 export { connectorAccountForms, orgConnectorAccountForms, setAccountSecret } from "./connectors/account-secret"
@@ -175,9 +181,13 @@ export { connectionStep } from "./connectors/connect-page"
 export { HOSTED_LINK_CALLBACK_PATH, hostedLinkReturnUrl, startHostedLink } from "./connectors/hosted-link"
 // Ce que coûte un appel d'une fonction décrite, en fonctions pures : pire cas, quantité à régler (une unité, ou une
 // valeur par unité), relève d'un travail asynchrone ; les unités facturées des fonctions d'un connecteur déclaré, pour
-// le barème de l'hôte ; le paquet ne réserve ni ne règle rien.
+// le barème de l'hôte ; le moteur s'en sert pour le grand livre de la clé de l'hôte (`readUsage`).
 export { collectionOf, connectorCostUnits, ConnectorCostError, costOf, costsOf, settledQuantities, settledQuantity } from "./connectors/cost"
 export type { ConnectorCollection, ConnectorCostQuantity, ConnectorSettlement } from "./connectors/cost"
+// Le grand livre de la clé de l'hôte : les quantités réglées d'un mois d'une organisation et ses réservations en cours,
+// pour le serveur de l'hôte, sans personne connectée ; des quantités, jamais un prix.
+export { readUsage } from "./connectors/ledger"
+export type { UsageHeld, UsageReport, UsageRow } from "./connectors/ledger"
 export { probeAccount, probeConnector } from "./connectors/probe"
 export type { AccountHealth, ProbedBalance } from "./connectors/probe"
 // Une fonction du catalogue lancée par le serveur de l'hôte, sous la personne connectée : contrôles et journal de

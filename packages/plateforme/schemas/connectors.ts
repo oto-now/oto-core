@@ -7,8 +7,8 @@ import * as z from "zod/v4"
 import { PLATFORM_API_PREFIX } from "./api"
 import type { AccountLevelName } from "./rules"
 
-/** La contrainte de `connector_activations.connector` (E01-S06). */
-const CONNECTOR_NAME_PATTERN = /^[a-z][a-z0-9_]{0,39}$/
+/** La contrainte de `connector_activations.connector` (E01-S06) ; aussi les clés de `host_seats_max` (`limits.ts`). */
+export const CONNECTOR_NAME_PATTERN = /^[a-z][a-z0-9_]{0,39}$/
 
 const ACCOUNT_MODES = ["simule", "sandbox", "reel"] as const
 
@@ -41,6 +41,66 @@ export type AccountMode = z.infer<typeof accountModeSchema>
 
 /** Le connecteur visé : l'activer, le désactiver, lister ses comptes utilisables. */
 export const connectorRefSchema = z.object({ connector: connectorNameSchema })
+
+/** Le siège d'une personne sur un connecteur à clé de l'hôte : la désigner, retirer sa désignation. */
+export const connectorSeatSchema = z.object({ connector: connectorNameSchema, userId: z.uuid() })
+
+/** Les sièges d'un connecteur d'une organisation, ramenés à son plafond par le serveur de l'hôte (`syncHostSeats`). */
+export const hostSeatsSyncSchema = z.object({ orgId: z.uuid(), connector: connectorNameSchema })
+
+/**
+ * L'aperçu de cette mise au plafond (`previewHostSeats`) : le plafond projeté par le serveur de l'hôte, pas encore écrit
+ * chez lui, borné comme un plafond de ses capacités (`limits.ts`, un million : au-delà, l'entier de la base déborde) ;
+ * absent, celui que ses capacités rendent, comme `syncHostSeats`.
+ */
+export const hostSeatsPreviewSchema = hostSeatsSyncSchema.extend({ max: z.number().int().min(0).max(1_000_000).optional() })
+
+/**
+ * Une personne désignée sur un connecteur : elle, quand et par qui (`null` : une personne oubliée depuis), et si elle y a
+ * branché son compte (`linked` : un compte personnel de ce connecteur dans l'organisation, actif et relié chez le tiers).
+ */
+export type ConnectorSeat = {
+  user: { id: string; name: string }
+  assignedAt: string
+  assignedBy: { id: string; name: string | null } | null
+  linked: boolean
+}
+
+/**
+ * Les sièges d'un connecteur dans l'organisation : le plafond de l'hôte (`null` sans `host_seats_max`), le compte, les
+ * désignées, et les comptes de ce connecteur branchés dans l'organisation (`linked`, comme `orgLimitsView`).
+ */
+export type ConnectorSeats = { max: number | null; used: number; linked: number; seats: ConnectorSeat[] }
+
+/**
+ * Un connecteur à sièges tel que l'écran Connecteurs le lit (`orgConnectorSeats`) : s'il est actif dans l'organisation
+ * (`active` ; un connecteur qui ne l'est plus n'est lu que par un administrateur, tant qu'il garde des désignations), s'il
+ * y a été adopté (`adopted` : une ligne de `connector_activations`, active ou non ; faux pour un connecteur jamais adopté
+ * dont l'équipe plateforme a désigné les sièges d'avance, vrai pour un connecteur actif ou désactivé), si la personne qui
+ * lit tient un siège valide (désignée parmi les `max` premières, d'un connecteur actif), et pour un administrateur ses
+ * sièges (`ConnectorSeats`, le plafond compris, `null` s'il n'a pas pu être lu) ; `null` pour un membre, qui ne reçoit
+ * pas le plafond.
+ */
+export type OrgConnectorSeats = { connector: string; active: boolean; adopted: boolean; held: boolean; seats: ConnectorSeats | null }
+
+/**
+ * Une désignation retirée : la personne, et les identifiants chez le tiers (`linked_id`) à supprimer chez le tiers, ceux
+ * de ses comptes de ce connecteur dans l'organisation (désactivés dans la même transaction) qu'aucun compte non désactivé
+ * de ce connecteur ne porte plus, dans aucune organisation.
+ */
+export type ConnectorSeatRemoval = { userId: string; releasedLinkedIds: string[] }
+
+/**
+ * Ce que `syncHostSeats` a retiré pour ramener les sièges au plafond : chaque désignation retirée, comme
+ * `removeConnectorSeat` la rend, puis l'union de leurs identifiants à supprimer chez le tiers, sans doublon.
+ */
+export type HostSeatsSync = { removed: ConnectorSeatRemoval[]; releasedLinkedIds: string[] }
+
+/**
+ * Ce que `syncHostSeats` retirerait au plafond `max` (`previewHostSeats`), sans rien écrire : le nombre de désignations
+ * retirées, et celui des comptes que leur retrait passerait `disabled`.
+ */
+export type HostSeatsPreview = { max: number; removedDesignations: number; disabledAccounts: number }
 
 /**
  * `team_id` est exigé pour un compte d'équipe et refusé ailleurs. Un compte personnel est celui de

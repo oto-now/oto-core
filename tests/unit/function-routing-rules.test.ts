@@ -1,8 +1,9 @@
 // @vitest-environment node
 // Les règles d'ordre du classement des fonctions (`routage-et-recherche.md` § Classement des fonctions) : les fonctions que
 // la personne peut appeler devant celles d'un connecteur sans compte, une « à connecter » seulement quand elle répond
-// nettement mieux, ou quand rien d'utilisable ne répond ; une question ne met que des lectures en tête ; à score égal, la
-// lecture avant l'écriture ; une seule fonction par nom proche. Le cas de l'issue de test du 26/11/2026 est rejoué sur
+// nettement mieux, ou quand rien d'utilisable ne répond ; une demande qui nomme un objet natif met les fonctions du paquet en
+// tête ; une question ne met que des lectures en tête ; à score égal, la lecture avant l'écriture ; une seule fonction par
+// nom proche. Le cas de l'issue de test du 26/11/2026 est rejoué sur
 // les définitions de `@otomata_tech/connectors` (version épinglée) : Brevo seul branché, quatre connecteurs sans compte.
 import * as connectorsLibrary from "@otomata_tech/connectors"
 import * as z from "zod/v4"
@@ -16,8 +17,8 @@ import { hintLines, proposedFunctions } from "../../packages/plateforme/server/c
 
 const ok = async () => ({ text: "ok" })
 
-function fn(name: string, description: string, fnClass: CatalogFunction["class"] = "read"): CatalogFunction {
-  return defineFunction({ name, connector: name.split(".")[0].replace(/_act$/, ""), class: fnClass, origin: "erp", description, schema: z.strictObject({}), examples: [], refusals: [], run: ok })
+function fn(name: string, description: string, fnClass: CatalogFunction["class"] = "read", origin: CatalogFunction["origin"] = "erp"): CatalogFunction {
+  return defineFunction({ name, connector: name.split(".")[0].replace(/_act$/, ""), class: fnClass, origin, description, schema: z.strictObject({}), examples: [], refusals: [], run: ok })
 }
 
 const names = (ranked: readonly { fn: CatalogFunction }[]) => ranked.map((result) => result.fn.name)
@@ -43,6 +44,35 @@ describe("rankFunctions: order without accounts", () => {
       action: ["crm.send_invoices", "crm.invoice_totals"],
       question: ["crm.invoice_totals", "crm.send_invoices"],
       close: ["crm.get_user"],
+    })
+  })
+})
+
+describe("rankFunctions: a native object named (issue #358)", () => {
+  // Les fonctions du connecteur répondent mieux que celles du paquet : sans la règle, elles passent devant.
+  const catalog = [
+    fn("tracker_act.add_comment", "Adds a comment on a page or on a ticket.", "write"),
+    fn("tracker_act.add_row", "Adds a row to a table.", "write"),
+    fn("comment.add", "Adds a comment on a node of the space.", "write", "paquet"),
+    fn("table.write", "Writes rows in a table of the space.", "write", "paquet"),
+  ]
+  /** Les noms dans l'ordre, et si la première a le score le plus bas : la règle passe avant le score. */
+  const ranked = (phrase: string) => {
+    const results = rankFunctions(catalog, phrase, 5)
+    return { names: names(results), firstScoredLower: results[0].score < Math.max(...results.map((result) => result.score)) }
+  }
+
+  it("should put the package's functions first when the request names a native object, ahead of better scores", () => {
+    expect({ page: ranked("add a comment on the page"), table: ranked("add a row to the table") }).toEqual({
+      page: { names: ["comment.add", "tracker_act.add_comment"], firstScoredLower: true },
+      table: { names: ["table.write", "tracker_act.add_row"], firstScoredLower: true },
+    })
+  })
+
+  it("should leave the order alone for a request that names no native object, or names the connector with it", () => {
+    expect({ ticket: names(rankFunctions(catalog, "add a comment on the ticket", 5)), connector: names(rankFunctions(catalog, "add a comment on the tracker page", 5)) }).toEqual({
+      ticket: ["tracker_act.add_comment", "comment.add"],
+      connector: ["tracker_act.add_comment", "comment.add"],
     })
   })
 })

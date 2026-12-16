@@ -57,18 +57,26 @@ export async function connectorBarrier(db: PlatformDb, identity: Identity, conne
 }
 
 /**
- * Le refus d'un connecteur arrêté (`not_enabled`, `reason` : `closed` ou `not_adopted`), qui nomme les administrateurs à
- * qui demander, par leur nom seulement. Sans barrière donnée, elle est relue (`closed` si rien ne l'arrête plus).
+ * Les administrateurs à qui un refus renvoie : la phrase qui les nomme (« the administrators of Acme (Ada Martin) ») et
+ * leurs noms, triés, pour `details.administrators`. Partagée par les refus d'un connecteur arrêté et d'un siège manquant.
  */
-export async function closedConnector(db: PlatformDb, identity: Identity, connector: string, barrier?: ConnectorBarrier): Promise<PlatformError> {
-  const reason = barrier ?? (await connectorBarrier(db, identity, connector)) ?? "closed"
+export async function askAdministrators(db: PlatformDb, identity: Identity): Promise<{ who: string; admins: { name: string }[] }> {
   const directory = await memberDirectory(db, identity.org.id)
   const admins = directory
     .filter((person) => person.role === "admin")
     // Leurs noms seuls, comme `connectRefusal` : un refus n'expose jamais l'identifiant d'une personne.
     .map((person) => ({ name: person.name }))
     .sort((a, b) => a.name.localeCompare(b.name, "fr"))
-  const who = administrators(identity, directory)
+  return { who: administrators(identity, directory), admins }
+}
+
+/**
+ * Le refus d'un connecteur arrêté (`not_enabled`, `reason` : `closed` ou `not_adopted`), qui nomme les administrateurs à
+ * qui demander, par leur nom seulement. Sans barrière donnée, elle est relue (`closed` si rien ne l'arrête plus).
+ */
+export async function closedConnector(db: PlatformDb, identity: Identity, connector: string, barrier?: ConnectorBarrier): Promise<PlatformError> {
+  const reason = barrier ?? (await connectorBarrier(db, identity, connector)) ?? "closed"
+  const { who, admins } = await askAdministrators(db, identity)
   const message =
     reason === "closed"
       ? `${connector} is deactivated at ${identity.org.name}: no account can be added or enabled. Ask ${who} to activate it.`

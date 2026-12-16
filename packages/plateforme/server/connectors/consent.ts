@@ -234,6 +234,7 @@ function freshCredential(tokens: ConsentTokens, application: OAuthApplication, l
       read: async () => kept,
       write: async (token) => {
         kept = token
+        return true
       },
     },
     consent: {
@@ -312,8 +313,8 @@ async function keepConsent(
       await sql`
         update platform.accounts
            set secret_ciphertext = ${encryptCredential(id, fields)}, secret_fields = ${Object.keys(fields)}::text[], secret_updated_at = now(),
-               token_ciphertext = ${encryptToken(id, tokens.accessToken)}, token_expires_at = ${tokens.expiresAt}, granted_scopes = ${scopes}::text[],
-               settings = case when ${connector.single} then ${sql.json(connector.settings)} else settings end,
+               token_ciphertext = ${encryptToken(id, tokens.accessToken)}, token_expires_at = ${tokens.expiresAt}, token_obtained_at = now(),
+               granted_scopes = ${scopes}::text[], settings = case when ${connector.single} then ${sql.json(connector.settings)} else settings end,
                label = case when ${connector.single} then ${label} else label end, status = 'active', status_reason = null
          where id = ${id}`
       // Le dernier test portait sur l'ancienne connexion : il s'efface avec elle, comme à une nouvelle clé (`setAccountSecret`).

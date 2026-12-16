@@ -92,19 +92,21 @@ describe("common cases of a refresh token held by the account", () => {
     expect(outcome).toEqual(c.outcome)
   })
 
-  it("should mark the account when the refresh token is refused (invalid_grant), never otherwise", async () => {
+  it("should mark the account when the refresh token is refused (invalid_grant, invalid_code), never otherwise", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {})
     const [rejected, other] = ["refused_invalid_grant", "refused_other_error"].map((name) => refreshTokenCases.find((c) => c.name === name))
     if (!rejected || !other) throw new Error("missing case")
+    // `invalid_code` sous un 400 : le refus d'un fournisseur pour un jeton de rafraîchissement qui ne vaut plus.
+    const deadCode = { ...rejected, tokenAnswer: { status: 400, headers: {}, body: { error: "invalid_code" } } }
     const marks = []
-    for (const c of [rejected, other]) {
+    for (const c of [rejected, deadCode, other]) {
       registerConnectors([connectorOf(c)])
       stub(c)
       const mark = memoryMark()
       await settled(getCompany({ fields: c.values, settings: c.settingValues, tokens: memoryTokens(), mark }))
       marks.push(mark.sets)
     }
-    expect(marks).toEqual([["credential_rejected"], []])
+    expect(marks).toEqual([["credential_rejected"], ["credential_rejected"], []])
   })
 
   it("should keep the token of the account, then exchange again a minute before it expires", async () => {
@@ -194,5 +196,97 @@ describe("the prefix of the token of the other OAuth kinds", () => {
       await signed(serviceView("Vendor-oauthtoken "), serviceCredential),
       await signed(serviceView(), { ...serviceCredential, tokens: kept() }),
     ]).toEqual(["Vendor-oauthtoken kept", "Bearer kept", "Vendor-oauthtoken kept", "Bearer kept"])
+  })
+})
+
+describe("the token of an exchange kept on the account", () => {
+  const c = refreshTokenCases[0]
+  const tokenUrl = c.tokenRequest.url
+  const clientCredentials = (): ConnectorView => ({
+    ...describedConnector(),
+    credential: [
+      { name: "client_id", label: "Client ID", secret: false },
+      { name: "client_secret", label: "Client secret", secret: true },
+    ],
+    auth: { kind: "oauth2_client_credentials", tokenUrl, tokenRequest: "form", clientAuth: "body", clientId: "client_id", clientSecret: "client_secret" } as ConnectorAuth,
+  })
+  /** `fetch` simulé : chaque réponse du point de jeton dans l'ordre, puis celles de l'API dans l'ordre. */
+  const answering = (token: Response[], api: Response[]) => {
+    const send = vi.fn<Fetch>(async (url) => (url === tokenUrl ? token.shift() : api.shift()) ?? json({}, 500))
+    vi.stubGlobal("fetch", send)
+    return send
+  }
+  const exchanged = (send: ReturnType<typeof answering>) => send.mock.calls.filter(([url]) => url === tokenUrl).map(([, init]) => new URLSearchParams(String(init.body)).get("refresh_token"))
+
+  it("should keep a new refresh token given with the access token on the account, then exchange it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(c.now * 1000)
+    registerConnectors([connectorOf(c)])
+    const send = answering([json({ access_token: "a1", expires_in: 3600, refresh_token: "r2" }), json({ access_token: "a2", expires_in: 3600, refresh_token: "r2" })], [json({ scopes: ["a"] }), json({ scopes: ["a"] })])
+    const credential = { fields: c.values, settings: c.settingValues, tokens: memoryTokens() }
+    await getCompany(credential)
+    vi.setSystemTime((c.now + 3600) * 1000)
+    await getCompany(credential)
+    expect([exchanged(send), credential.tokens.secrets, credential.fields.refresh_token, credential.fields.client_secret]).toEqual([
+      [c.values.refresh_token, "r2"],
+      [{ refresh_token: "r2" }, undefined],
+      "r2",
+      c.values.client_secret,
+    ])
+  })
+
+  it("should serve the call but keep the refresh token held when the account changed during the exchange", async () => {
+    registerConnectors([connectorOf(c)])
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    answering([json({ access_token: "a1", expires_in: 3600, refresh_token: "r2" })], [json({ scopes: ["a"] })])
+    const tokens = { ...memoryTokens(), write: vi.fn(async () => false) }
+    const credential = { fields: c.values, settings: c.settingValues, tokens }
+    await getCompany(credential)
+    expect([tokens.write.mock.calls.length, credential.fields.refresh_token]).toEqual([1, c.values.refresh_token])
+  })
+
+  it.each([
+    ["refresh token", () => connectorOf(c)],
+    ["client credentials", clientCredentials],
+  ])("should give a 401 as is, with no new exchange, on a token obtained less than a minute ago (%s)", async (_kind, connector) => {
+    registerConnectors([connector()])
+    const send = answering([json({ access_token: "a1", expires_in: 3600 }), json({ access_token: "a2", expires_in: 3600 })], [json({}, 401), json({ scopes: ["a"] })])
+    const result = await settled(getCompany({ fields: c.values, settings: c.settingValues, tokens: memoryTokens() }))
+    expect(["error" in result ? result.error.code : "served", send.mock.calls.map(([url]) => url === tokenUrl)]).toEqual(["upstream_error", [true, false]])
+  })
+
+  it.each([
+    ["refresh token", () => connectorOf(c)],
+    ["client credentials", clientCredentials],
+  ])("should exchange once more after a 401 on a token obtained over a minute ago (%s)", async (_kind, connector) => {
+    registerConnectors([connector()])
+    const send = answering([json({ access_token: "a2", expires_in: 3600 })], [json({}, 401), json({ scopes: ["a"] })])
+    const tokens = memoryTokens({ token: "a1", expiresAt: new Date(Date.now() + 3_000_000), obtainedAt: new Date(Date.now() - 61_000) })
+    await getCompany({ fields: c.values, settings: c.settingValues, tokens })
+    expect([send.mock.calls.map(([url]) => url === tokenUrl), tokens.written.map((written) => written.token)]).toEqual([[false, true, false], ["a2"]])
+  })
+
+  it.each([
+    [json({ error: "invalid_scope" }, 400), "upstream_error", "Crm refused the token request of this account (status 400, invalid_scope). Retry later."],
+    [json({ error: "vendor_specific_code" }, 400), "upstream_error", "Crm refused the token request of this account (status 400, other error). Retry later."],
+    [json({ error: "invalid_code" }), "credential_rejected", null],
+    [json({ error: "invalid_code" }, 400), "credential_rejected", "Crm refused the refresh token or the client of this account (other error): check its client id, client secret and refresh token, or issue a new refresh token."],
+    [json({ error: "invalid_grant" }, 400), "credential_rejected", "Crm refused the refresh token or the client of this account (invalid_grant): check its client id, client secret and refresh token, or issue a new refresh token."],
+  ])("should say only an error code of RFC 6749 in the refusal of a token request (%#)", async (answer, code, message) => {
+    registerConnectors([connectorOf(c)])
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    answering([answer], [])
+    const result = await settled(getCompany({ fields: c.values, settings: c.settingValues, tokens: memoryTokens() }))
+    if (!("error" in result)) throw new Error("expected a refusal")
+    expect([result.error.code, message === null ? null : result.error.message]).toEqual([code, message])
+  })
+
+  it.each([
+    ["oauth2_refresh_token", () => connectorOf(c)],
+    ["oauth2_client_credentials", clientCredentials],
+  ])("should refuse a client secret field that is not secret (%s)", (kind, connector) => {
+    const view = connector()
+    const credential = view.credential.map((field) => (field.name === "client_secret" ? { ...field, secret: false } : field))
+    expect(() => registerConnectors([{ ...view, credential }])).toThrow(`crm: auth ${kind}: clientSecret must name a secret credential field.`)
   })
 })

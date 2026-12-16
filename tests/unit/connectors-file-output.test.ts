@@ -485,6 +485,81 @@ describe("the refusals of a file returned by a third party", () => {
   })
 })
 
+describe("a text file (from: text)", () => {
+  /** Le refus d'un fichier texte, et qu'il n'a rien gardé. */
+  async function refusedText(answer: Response) {
+    state.kept = []
+    api(answer)
+    const error = await refusal(run("crm.get_template_text", { template_id: 7 }))
+    expect(state.kept).toEqual([])
+    return { code: error.code, message: error.message, refusal: error.details?.refusal }
+  }
+
+  it("should write the string at path as is, in UTF-8, never as JSON, and keep it as a text file", async () => {
+    const html = '<p class="x">Héllo</p>\n'
+    api(json({ template: { id: 7, html } }))
+    const output = await run("crm.get_template_text", { template_id: 7 })
+    expect(state.kept.map((kept) => ({ name: kept.name, bytes: kept.bytes }))).toEqual([{ name: "template-7.txt", bytes: bytesOf(html) }])
+    expect((output.data as { file: unknown }).file).toMatchObject({ name: "template-7.txt", mime: "text/plain", size: bytesOf(html).byteLength })
+    expect(output.text).not.toContain("Héllo")
+  })
+
+  it("should name the file by the field of the answer when its extension is declared", async () => {
+    api(json({ template: { html: "# Notes", file_name: "notes.md" } }))
+    const output = await run("crm.get_template_text", { template_id: 7 })
+    expect((output.data as { file: unknown }).file).toMatchObject({ name: "notes.md", mime: "text/markdown", size: 7 })
+  })
+
+  it("file_missing: a branch absent, null or empty", async () => {
+    for (const template of [{ id: 7 }, { html: null }, { html: "" }]) {
+      expect(await refusedText(json({ template }))).toEqual({
+        code: "not_found",
+        refusal: "file_missing",
+        message: "crm.get_template_text: Crm answered without a file (template.html is empty). Nothing was kept.",
+      })
+    }
+  })
+
+  it("file_unreadable: a branch that is not a string, never written as JSON", async () => {
+    for (const html of [42, 0, false, true, ["<p>a</p>"], { body: "<p>a</p>" }]) {
+      expect(await refusedText(json({ template: { html } }))).toEqual({
+        code: "upstream_error",
+        refusal: "file_unreadable",
+        message: "crm.get_template_text: Crm sent a value at template.html that is not text. Nothing was kept.",
+      })
+    }
+    expect(await refusedText(new Response("<html>Sign in</html>", { status: 200, headers: { "content-type": "text/html" } }))).toMatchObject({
+      refusal: "file_unreadable",
+      message: "crm.get_template_text: Crm sent an answer that is not JSON. Nothing was kept.",
+    })
+  })
+
+  it("file_too_large: the bound counts the bytes of the text in UTF-8, not its characters nor the answer", async () => {
+    api(json({ template: { name: "a name longer than the bound of the file itself", html: "é".repeat(16) } }))
+    expect((await run("crm.get_template_text", { template_id: 7 })).data).toMatchObject({ file: { size: 32 } })
+    expect(await refusedText(json({ template: { html: "é".repeat(16) + "a" } }))).toEqual({
+      code: "too_large",
+      refusal: "file_too_large",
+      message: "crm.get_template_text: the file is over 32 bytes. Nothing was kept.",
+    })
+  })
+
+  it("should read the whole answer when there is no path", async () => {
+    const whole = fileConnector()
+    const definition = {
+      ...whole,
+      functions: whole.functions.map((fn) => (fn.name === "crm.get_template_text" ? { ...fn, output: { file: { ...fn.output?.file, path: undefined } } } : fn)),
+    } as ConnectorDefinition
+    registerConnectors([definition])
+    api(json("plain text"))
+    expect((await run("crm.get_template_text", { template_id: 7 })).data).toMatchObject({ file: { name: "template-7.txt", size: 10 } })
+    expect(await refusedText(json({ html: "<p>a</p>" }))).toMatchObject({
+      refusal: "file_unreadable",
+      message: "crm.get_template_text: Crm sent an answer that is not text. Nothing was kept.",
+    })
+  })
+})
+
 describe("the declaration of a file output (registerConnectors)", () => {
   const base = fileConnector()
   const recording = base.functions.find((fn) => fn.name === "crm.get_call_recording") as ConnectorFunctionDefinition
@@ -514,13 +589,13 @@ describe("the declaration of a file output (registerConnectors)", () => {
       ["a type with parameters", { types: { mp3: ["audio/mpeg; rate=8000"] } }, "crm.get_call_recording: output.file type mp3: audio/mpeg; rate=8000 must be a lowercase media type without parameters."],
       ["a malformed extension", { types: { "MP3!": ["audio/mpeg"] } }, 'crm.get_call_recording: output.file type "MP3!": 1 to 16 lowercase ASCII letters or digits.'],
       ["no type", { types: {} }, "crm.get_call_recording: output.file types must list at least one extension with its media types."],
-      ["an unknown from", { from: "stream" }, "crm.get_call_recording: output.file from must be body, url, base64, base64url or json."],
-      ["a path with body", { from: "body", path: "call.recording", auth: undefined }, "crm.get_call_recording: output.file path is for url, base64, base64url and json, not body."],
+      ["an unknown from", { from: "stream" }, "crm.get_call_recording: output.file from must be body, url, base64, base64url, json or text."],
+      ["a path with body", { from: "body", path: "call.recording", auth: undefined }, "crm.get_call_recording: output.file path is for url, base64, base64url, json and text, not body."],
       ["a malformed path with json", { from: "json", path: "call..recording", auth: undefined, types: undefined, name: { template: "call-{call_id}.json" } }, "crm.get_call_recording: output.file path must be a dotted path."],
       ["no path with url", { path: undefined }, "crm.get_call_recording: output.file needs the path of the field that holds the address or the bytes."],
       ["auth outside url", { from: "base64", auth: "account" }, "crm.get_call_recording: output.file auth is for url only (file_auth_not_url)."],
       ["an unknown auth", { auth: "bearer" }, "crm.get_call_recording: output.file auth must be none or account."],
-      ["a name.path with body", { from: "body", path: undefined, name: { path: "call.name", template: "call-{call_id}-recording.mp3" } }, "crm.get_call_recording: output.file name.path is for url, base64 and base64url, not body."],
+      ["a name.path with body", { from: "body", path: undefined, name: { path: "call.name", template: "call-{call_id}-recording.mp3" } }, "crm.get_call_recording: output.file name.path is for url, base64, base64url and text, not body."],
       ["a header with base64", { from: "base64", name: { header: "Content-Disposition", template: "call-{call_id}-recording.mp3" } }, "crm.get_call_recording: output.file name.header is for body and url only."],
       ["a template on an optional argument", { name: { template: "call-{other}.mp3" } }, "crm.get_call_recording: output.file name.template cites other, which is not a required argument."],
       ["a template without a declared extension", { name: { template: "call-{call_id}.wav" } }, "crm.get_call_recording: output.file name.template must end with a declared extension (mp3) or with {file_name}."],
@@ -532,6 +607,25 @@ describe("the declaration of a file output (registerConnectors)", () => {
     ]
     const verdicts = Object.fromEntries(refusals.map(([what, file]) => [what, refusedWith(withFile(file))]))
     expect(verdicts).toEqual(Object.fromEntries(refusals.map(([what, , message]) => [what, message])))
+  })
+
+  it("should refuse a text file whose types are not text, whose bound passes 4 MB, or that a browser would render", () => {
+    const text = { from: "text", path: "call.transcript", auth: undefined, types: { txt: ["text/plain"] }, name: { template: "call-{call_id}.txt" } }
+    const refusals: [string, Record<string, unknown>, string][] = [
+      ["a type that is not text", { ...text, types: { pdf: ["application/pdf"] }, name: { template: "call-{call_id}.pdf" } }, "crm.get_call_recording: output.file from text declares types of text only, text/* or application/json (file_text_types)."],
+      ["one type of an extension that is not text", { ...text, types: { txt: ["text/plain", "application/octet-stream"] } }, "crm.get_call_recording: output.file from text declares types of text only, text/* or application/json (file_text_types)."],
+      ["maxBytes beyond 4 MB", { ...text, maxBytes: 4_194_305 }, "crm.get_call_recording: output.file from text maxBytes is 4194304 at most (file_text_max_bytes)."],
+      ["auth judged first", { ...text, auth: "none", types: { pdf: ["application/pdf"] } }, "crm.get_call_recording: output.file auth is for url only (file_auth_not_url)."],
+      ["html, rendered by a browser", { ...text, types: { html: ["text/html"] }, name: { template: "call-{call_id}.html" } }, "crm.get_call_recording: output.file type html: text/html is rendered or run by a browser."],
+      ["html as one type of txt", { ...text, types: { txt: ["text/plain", "text/html"] } }, "crm.get_call_recording: output.file type txt: text/html is rendered or run by a browser."],
+      ["svg, rendered by a browser", { ...text, types: { svg: ["image/svg+xml"] }, name: { template: "call-{call_id}.svg" } }, "crm.get_call_recording: output.file from text declares types of text only, text/* or application/json (file_text_types)."],
+      ["a header", { ...text, name: { header: "Content-Disposition", template: "call-{call_id}.txt" } }, "crm.get_call_recording: output.file name.header is for body and url only."],
+      ["a malformed path", { ...text, path: "call..transcript" }, "crm.get_call_recording: output.file path must be a dotted path."],
+      ["no types", { ...text, types: undefined }, "crm.get_call_recording: output.file types must list at least one extension with its media types."],
+    ]
+    const verdicts = Object.fromEntries(refusals.map(([what, file]) => [what, refusedWith(withFile(file))]))
+    expect(verdicts).toEqual(Object.fromEntries(refusals.map(([what, , message]) => [what, message])))
+    expect(refusedWith(withFile({ ...text, path: undefined, types: { txt: ["text/plain"], csv: ["text/csv"], json: ["application/json"] }, maxBytes: 4_194_304 }))).toBe("declared")
   })
 
   it("should refuse output.file with items, strip, projection or schema", () => {
@@ -590,7 +684,7 @@ describe("the shared file cases", () => {
   })
 
   it("should declare the connector of the shared cases", () => {
-    expect(fileCases).toHaveLength(80)
+    expect(fileCases).toHaveLength(98)
     expect(fileCasesConnector.functions.every((fn) => findFunction(catalogFunctions(), fn.name) !== undefined)).toBe(true)
   })
 
@@ -645,8 +739,8 @@ describe("the shared file cases", () => {
 })
 
 describe("the shared refused file outputs (registerConnectors)", () => {
-  it("should name the ten coded refusals of rule 17, each with a refused function", () => {
-    expect(fileDeclarationRefusals).toHaveLength(10)
+  it("should name the twelve coded refusals of rule 17, each with a refused function", () => {
+    expect(fileDeclarationRefusals).toHaveLength(12)
     expect(new Set(fileRefusedFunctions.map((one) => one.refusal))).toEqual(new Set(fileDeclarationRefusals))
   })
 

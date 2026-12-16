@@ -87,6 +87,8 @@ const RESERVED: Record<string, string> = {
   "platform.declare_connector(text,text)": "the label the host declares",
   "platform.join_org(uuid,integer)": "the member limit read from the host",
   "platform.link_hosted_account(uuid,text,timestamp with time zone,text)": "the identifier and creation date given by the third party",
+  "platform.link_hosted_account(uuid,text,timestamp with time zone,text,integer)": "the identifier and creation date given by the third party, and the seat ceiling read from the host",
+  "platform.holds_host_seat(uuid,uuid,text,integer)": "the seat ceiling read from the host by the server (startHostedLink, enableAccount)",
   "platform.mark_account(uuid,text)": "the refusal of the third party",
   "platform.mark_files_ready(uuid,uuid[])": "the object read in the storage",
   "platform.record_account_probe(uuid,boolean,text,jsonb)": "the answer of the third party to the probe",
@@ -94,7 +96,17 @@ const RESERVED: Record<string, string> = {
   "platform.forget_account_probe(uuid)": "the change of the account's key, decided by the server",
   "platform.pseudonym_org(uuid,text,text)": "the salt and the witness of the server's key",
   "platform.purge_transit_files(uuid)": "the transit files of others, which the caller cannot see",
+  "platform.org_slug(uuid)": "an organisation read by its id without a caller, for the host's server (syncHostSeats)",
+  "platform.trim_host_seats(uuid,text,integer)": "the ceiling read from the host by the server, applied without a caller (syncHostSeats)",
+  "platform.preview_host_seats(uuid,text,integer)": "the ceiling read from the host or projected by its server, previewed without a caller (previewHostSeats)",
+  "platform.release_seat_accounts(uuid,uuid,text)": "the release of ids at the third party, judged on accounts of other organisations the caller cannot see (removeConnectorSeat)",
   "platform.signup_org(text,text,text,text[])": "the addresses given by the host",
+  // Le grand livre de la clé de l'hôte (`20261215154439`) : en session du serveur sans personne seule (42501 sinon).
+  "platform.hold_usage(uuid,uuid,uuid,uuid,text,text,text[],numeric[],integer)": "the person, the account and the worst case of a call, decided by the server",
+  "platform.settle_usage(uuid,text[],numeric[],text[])": "the quantities read in the answers of the third party",
+  "platform.release_usage(uuid)": "the failure of a call before any answer of the third party, seen by the server",
+  "platform.sweep_usage()": "the worst case of the reservations whose process fell, settled by the server",
+  "platform.read_usage(uuid,date)": "read for the host's server only: the quantities of an organisation, never readable by its members",
 }
 
 /** Les colonnes de `platform` qu'`authenticated` peut modifier, par table (aucune pour `anon`) : des gestes de la personne. */
@@ -138,6 +150,8 @@ const UPDATED_BY_SERVER_ONLY: Record<string, string[]> = {
     "secret_origin",
     "token_ciphertext",
     "token_expires_at",
+    // La date d'obtention du jeton (`20261215004835`), écrite avec lui.
+    "token_obtained_at",
     "status_reason",
     "granted_scopes",
     "label",
@@ -171,7 +185,7 @@ const DELETED_BY_AUTHENTICATED: Record<string, string> = {
   upload_tickets: "expired tickets swept when a ticket is issued (server/uploads.ts)",
 }
 
-/** Les tables où `platform_server` supprime en plus d'`authenticated` : aucune. */
+/** Les tables où `platform_server` supprime en plus d'`authenticated` : aucune (une désignation se retire par `release_seat_accounts`). */
 const DELETED_BY_SERVER_ONLY: Record<string, string> = {}
 
 const suite = !sqlConfigured

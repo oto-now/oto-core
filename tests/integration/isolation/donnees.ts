@@ -54,9 +54,10 @@ const PARENTS: Readonly<Record<string, { table: string; column: string }>> = {
 
 /**
  * Sans organisation : l'équipe plateforme, lue à part (AC5) ; les correspondances d'émetteur (E01-S11), lues par leur
- * personne ; les connecteurs de l'hôte, lus par tous (prise des connecteurs).
+ * personne ; les connecteurs de l'hôte, lus par tous (prise des connecteurs) ; les identifiants libérés en attente de
+ * suppression chez le tiers, lus par le rôle du serveur seul (sièges des connecteurs).
  */
-const WITHOUT_ORG: readonly string[] = ["platform_staff", "identities", "connectors"]
+const WITHOUT_ORG: readonly string[] = ["platform_staff", "identities", "connectors", "hosted_releases"]
 
 export type Place = { id: string; slug: string; prefix: string; name: string; host: string; domains: string }
 export type Who = "a" | "b" | "c" | "p"
@@ -302,6 +303,10 @@ async function seedRows(fx: LocalFixtures, admin: TestSql, of: { b: Place; peopl
   await admin`
     insert into platform.sim_outbox (org_id, account_id, connector, function, payload, created_by)
     values (${b.id}, ${account.id}, 'mail', 'mail.create_draft', ${admin.json({ to: "tournees@example.invalid" })}, ${people.b.id})`
+  // Une ligne réglée du grand livre de la clé de l'hôte de B : écrite par le serveur seul, lue par aucune session.
+  await admin`
+    insert into platform.usage_ledger (call_id, org_id, user_id, account_id, connector, function, unit, worst, quantity, state, settled_from, expires_at, settled_at)
+    values (gen_random_uuid(), ${b.id}, ${people.b.id}, ${account.id}, 'mail', 'mail.create_draft', 'requests', 1, 1, 'settled', 'requests', now(), now())`
   const ticket = await one(
     admin<{ number: number }[]>`
       insert into platform.feedback (org_id, user_id, type, text, number) values (${b.id}, ${people.b.id}, 'gap', 'Il manque la carte des tournées.', 0) returning number`,
@@ -369,6 +374,8 @@ async function seedRows(fx: LocalFixtures, admin: TestSql, of: { b: Place; peopl
     values (${b.id}, ${people.b.id}, 'mail', 'create', '/admin/connectors', now() + interval '1 hour')`
   // L'état de pseudonymisation de B (sel, témoin, génération) : posé par le serveur au premier jeton servi.
   await admin`insert into platform.pseudonym_orgs (org_id, salt, witness) values (${b.id}, ${hex(12)}, 'AAAAAAAA')`
+  // Un siège désigné de B sur un connecteur (sièges des connecteurs) : écrit sous le rôle du serveur ; lu par les membres de B seuls.
+  await admin`insert into platform.connector_seats (org_id, connector, user_id, assigned_by) values (${b.id}, 'mail', ${people.b.id}, ${people.b.id})`
   // Une personne retirée de B (entrée sans invitation) : son exclusion.
   await admin`insert into platform.member_exclusions (org_id, user_id, excluded_by) values (${b.id}, gen_random_uuid(), ${people.b.id})`
   // L'accès général de B (ADR-014) : toute l'organisation B peut modifier son tableau.

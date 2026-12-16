@@ -289,7 +289,7 @@ describe.skipIf(!sqlConfigured)(portable("admin MCP on a real database"), { time
         "- admin_org: list, get, create, update, add_host, remove_host, grant_access, revoke_access, add_admin, overview, members",
         "- admin_team: list, create, rename, set_lead, add_lead, remove_lead, add_member, remove_member, delete",
         "- admin_node: move, publish, transfer_owner, rules, add_rule, remove_rule",
-        "- admin_connector: catalogue, activate, deactivate, accounts, create_account, disable_account, account_rules, add_account_rule, remove_account_rule, host_api, refresh_host_api, private_connectors, private_connector, save_private_connector, restore_private_connector, remove_private_connector, departed_accounts, delete_account",
+        "- admin_connector: catalogue, activate, deactivate, accounts, create_account, disable_account, account_rules, add_account_rule, remove_account_rule, host_api, refresh_host_api, private_connectors, private_connector, save_private_connector, restore_private_connector, remove_private_connector, seats, assign_seat, remove_seat, departed_accounts, delete_account",
         "- admin_journal: conversations, conversation, admin_log",
         "- admin_feedback: list, set_state",
         "- admin_cell: version, migrations, health",
@@ -524,6 +524,33 @@ describe.skipIf(!sqlConfigured)(portable("admin MCP on a real database"), { time
       expect(await leads("ventes")).toEqual([PERSONS.marc.id])
       expect((await team({ op: "add_member", team: "support", email: claire.email })).text).toBe(`Claire Morel ${claire.email} added to team Support (2 members).`)
       expect((await team({ op: "remove_member", team: "support", email: marc.email })).text).toBe("Marc Petit removed from team Support (1 member; lead: none).")
+    })
+
+    // 2026-12-15 (décidé par JB) : les invités d'une équipe, et la règle sur son dossier qui part avec un membre retiré.
+    it("should list the guests of each team, and remove with a member her own rule on the folder of the team, never a page rule", async () => {
+      const mine = await ownSeed()
+      const { session, code } = await opened(mine.admin)
+      const { acme } = mine.admin.orgs
+      const { claire, marc } = mine.admin.persons
+      const nodeOf = async (path: string) => {
+        const [row] = await mine.seed.admin<{ id: string }[]>`select id from platform.nodes where org_id = ${acme.id} and path = ${path}`
+        return row.id
+      }
+      const [support, faq] = [await nodeOf("support"), await nodeOf("support/faq")]
+      await mine.seed.admin`
+        insert into platform.access_rules (org_id, node_id, subject_user_id, level)
+        values (${acme.id}, ${support}, ${claire.id}, 'read'), (${acme.id}, ${support}, ${marc.id}, 'read'), (${acme.id}, ${faq}, ${marc.id}, 'write')`
+      const team = (args: Record<string, unknown>) => session.call("admin_team", { ctx: code, org: acme.slug, ...args })
+
+      const list = await team({ op: "list" })
+      expect(list.text.split("\n")).toContain("- support · Support · no lead · 1 member · guests (read the whole team without being members): Claire Morel (read)")
+      expect(list.structured).toMatchObject({ teams: expect.arrayContaining([expect.objectContaining({ slug: "support", guests: [{ kind: "person", name: "Claire Morel", level: "read" }] })]) })
+      const removed = await team({ op: "remove_member", team: "support", email: marc.email })
+      expect(removed.text).toBe(
+        "Marc Petit removed from team Support (0 members; lead: none). Their own level on every page of the team (a rule on its folder) is removed too; the pages shared with them one by one stay.",
+      )
+      const rules = await mine.seed.admin<{ node_id: string }[]>`select node_id from platform.access_rules where org_id = ${acme.id} and subject_user_id = ${marc.id}`
+      expect(rules.map((rule) => rule.node_id)).toEqual([faq])
     })
 
     it("should name its creator as the lead of a team created without email, unless she enters by a platform access (E11-S10, AC-c3)", async () => {
