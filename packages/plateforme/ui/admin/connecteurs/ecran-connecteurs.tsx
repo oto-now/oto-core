@@ -56,8 +56,9 @@ export type DonneesDesConnecteurs = {
   /** Le nom de l'organisation : le nom proposé d'un connecteur d'organisation (« Pennylane · Mortier & Co ») ; absent, « de l'organisation ». */
   organisation?: string
   /**
-   * Les connecteurs à sièges dont l'hôte rend un plafond (`orgConnectorSeats`) : leurs sièges pour qui administre, et pour
-   * un membre seulement s'il en a un. Absents, ou vides : pas de bloc des sièges.
+   * Les connecteurs à sièges dont l'hôte rend un plafond (`orgConnectorSeats`) : leurs sièges pour qui administre, ceux
+   * d'un connecteur désactivé ou jamais adopté compris, et pour un membre seulement s'il en a un. Absents, ou vides : pas de bloc
+   * des sièges.
    */
   sieges?: OrgConnectorSeats[]
 }
@@ -273,8 +274,8 @@ function Detail({ donnees, moi, vue, ici }: VueProps) {
 
 /**
  * Les sièges des services payés par l'application : un îlot par connecteur pour qui administre (les sièges lus, `seats`),
- * sauf un plafond à 0 sans désignation, où il n'y a rien à attribuer ni à retirer ; sinon un seul, qui dit au membre s'il
- * a un siège de chacun. Le service a décidé qui lit quoi.
+ * sauf un plafond à 0 ou un connecteur qui n'est plus actif sans désignation, où il n'y a rien à attribuer ni à retirer ;
+ * sinon un seul, qui dit au membre s'il a un siège de chacun. Le service a décidé qui lit quoi.
  */
 function Sieges({ donnees }: { donnees: DonneesDesConnecteurs }) {
   const lus = (donnees.sieges ?? []).map((connecteur) => ({
@@ -284,11 +285,11 @@ function Sieges({ donnees }: { donnees: DonneesDesConnecteurs }) {
   if (lus.length === 0) return null
   const personnes = donnees.sujets.personnes
   if (lus.every((lu) => lu.seats === null)) return <MesSieges sieges={lus} />
-  const administres = lus.flatMap((lu) => (lu.seats && !(lu.seats.max === 0 && lu.seats.used === 0) ? [{ ...lu, seats: lu.seats }] : []))
+  const administres = lus.flatMap((lu) => (lu.seats && !((lu.seats.max === 0 || !lu.active) && lu.seats.used === 0) ? [{ ...lu, seats: lu.seats }] : []))
   return (
     <>
-      {administres.map(({ connector, outil, seats }) => (
-        <SiegesDuConnecteur key={connector} connecteur={connector} outil={outil} sieges={seats} personnes={personnes} />
+      {administres.map(({ connector, outil, seats, active, adopted }) => (
+        <SiegesDuConnecteur key={connector} connecteur={connector} outil={outil} sieges={seats} actif={active} adopte={adopted} personnes={personnes} />
       ))}
     </>
   )

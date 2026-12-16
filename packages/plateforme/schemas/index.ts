@@ -53,11 +53,12 @@ export {
   connectorRefSchema,
   connectorSeatSchema,
   createAccountSchema,
+  hostSeatsPreviewSchema,
   hostSeatsSyncSchema,
   disableAccountSchema,
 } from "./connectors"
 export type { AccountChange, AccountMode, AccountSecretInput, ConnectAccessChoice, ConnectionStepView, ConnectorConnectArgs, ConnectorProbeInput } from "./connectors"
-export type { ConnectorSeat, ConnectorSeatRemoval, ConnectorSeats, HostSeatsSync, OrgConnectorSeats } from "./connectors"
+export type { ConnectorSeat, ConnectorSeatRemoval, ConnectorSeats, HostSeatsPreview, HostSeatsSync, OrgConnectorSeats } from "./connectors"
 export { createTeamSchema, equipesSearchSchema, teamMemberSchema, teamRoleSchema, updateMemberSchema, updateTeamSchema } from "./teams"
 export { BROKEN_LINKS_MAX, teamSharesArgsSchema } from "./team-shares"
 export {

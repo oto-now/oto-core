@@ -27,7 +27,7 @@ const NOT_INSERTED: Record<string, string> = {
   id: "drawn by the database",
   created_at: "set by the database",
   updated_at: "set by the database",
-  // Qui a ajouté le compte (`20261215200000`) : `auth.uid()` de la session, par la valeur par défaut seule.
+  // Qui a ajouté le compte (`20261216090923`) : `auth.uid()` de la session, par la valeur par défaut seule.
   created_by: "set by the database: auth.uid() of the session that inserts the account",
   linked_id: "written only by platform.link_hosted_account (a person connects their own account)",
   linked_at: "written only by platform.link_hosted_account, with linked_id",

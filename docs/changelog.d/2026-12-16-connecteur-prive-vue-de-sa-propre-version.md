@@ -1,0 +1,4 @@
+## [2026-12-16] — Connecteurs privés : un enregistrement rend la version qu'il a écrite
+**Quoi :** `savePrivateConnector`, `restorePrivateConnector` et `removePrivateConnector` lisent la vue qu'ils rendent dans leur transaction d'écriture, sous le verrou déjà pris, et non plus dans une transaction suivante. Test déterministe : un enregistrement concurrent validé juste après la transaction d'écriture ne change plus la vue rendue.
+**Pourquoi :** deux enregistrements simultanés d'un même connecteur écrivaient bien les versions 1 et 2, mais le premier pouvait relire la version 2, validée entre-temps par l'autre, et la rendre comme la sienne, avec le document de l'autre (#381). De même, un retrait pouvait rendre un connecteur servi, rouvert entre-temps.
+**Fichiers :** `packages/plateforme/server/private-connectors/service.ts`, `docs/conception/connecteurs-prives.md`, `tests/integration/connecteurs-prives.test.ts`.
