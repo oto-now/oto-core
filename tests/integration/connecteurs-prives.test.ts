@@ -103,6 +103,35 @@ describe.skipIf(!sqlConfigured || pending)(sqlConfigured && !pending ? SUITE : `
     expect((await readPrivateConnector(lea.db, lea.identity, "custom_course_bis")).versions.map((item) => item.version)).toEqual([1])
   })
 
+  it("should give back what its own write did, even when another write commits right after it", async () => {
+    // La fenêtre que `Promise.all` touche rarement, rendue déterministe : l'autre écriture est validée juste après la
+    // transaction du serveur, avant que l'appel ne rende sa vue.
+    const after = (then: () => Promise<unknown>): PlatformDb => {
+      let pending: (() => Promise<unknown>) | null = then
+      return {
+        tx: async (fn, session) => {
+          const result = await staff.db.tx(fn, session)
+          if (session === "server" && pending) {
+            const run = pending
+            pending = null
+            await run()
+          }
+          return result
+        },
+      }
+    }
+    const ns = "custom_course_vue"
+    const other = erpDefinition(ns)
+    other.connector.label = "ERP bis"
+    const saved = await savePrivateConnector(after(() => savePrivateConnector(staff.db, staff.identity, other)), staff.identity, erpDefinition(ns))
+    expect(saved).toMatchObject({ kind: "saved", view: { version: 1, label: "ERP" } })
+    expect((await readPrivateConnector(lea.db, lea.identity, ns)).version).toBe(2)
+
+    const removed = await removePrivateConnector(after(() => savePrivateConnector(staff.db, staff.identity, erpDefinition(ns))), staff.identity, ns)
+    expect(removed).toMatchObject({ version: 2, removedAt: expect.any(String) })
+    expect((await readPrivateConnector(lea.db, lea.identity, ns)).removedAt).toBeNull()
+  })
+
   it("should save versions, refuse a definition with all its problems while the previous one stays served, restore and remove", async () => {
     const first = await savePrivateConnector(staff.db, staff.identity, erpDefinition())
     expect(first).toMatchObject({ kind: "saved", view: { namespace: ERP, label: "ERP", version: 1, functions: 2, removedAt: null } })

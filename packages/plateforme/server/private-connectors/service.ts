@@ -185,17 +185,20 @@ type Written = { namespace: string; document: Record<string, unknown>; restoredF
  * sa source sous ce verrou, non purgée (`purged_at is null`), et écrit ce document-là : une purge passée entre le
  * contrôle et l'écriture refuse le retour (`conflict`), et une purge qui tient déjà le verrou le fait attendre, puis
  * relire l'état qu'elle a validé. Cela tient tant que `db.tx` reste en READ COMMITTED : en REPEATABLE READ, la
- * relecture sous le verrou lirait l'instantané pris avant la purge, une source périmée.
+ * relecture sous le verrou lirait l'instantané pris avant la purge, une source périmée. La vue rendue se lit dans la
+ * même transaction, sous ce verrou : celle d'une transaction suivante montrerait la version qu'une écriture
+ * concurrente aurait validée entre-temps, son numéro et son document, au lieu de celle-ci.
  *
  * `sql.json` attend un `JSONValue` de postgres.js, que `Record<string, unknown>` ne satisfait pas sans copie (sa valeur
  * `unknown` n'est pas un `JSONValue`) ; le document vient d'un `JSON.parse` contrôlé par le profil : `as never` le passe.
  */
 async function writeVersion(db: PlatformDb, identity: Identity, { namespace, document, restoredFrom }: Written): Promise<PrivateConnectorOutcome> {
   const orgId = identity.org.id
-  const kind = await inTransaction(
+  const { kind, row } = await inTransaction(
     db,
     "savePrivateConnector",
     async (sql) => {
+      const outcome = async (kind: "saved" | "unchanged") => ({ kind, row: await rowOf(sql, orgId, namespace) })
       // Un retour vise un connecteur qui existe : seul un enregistrement en crée un.
       const key = `custom_${randomBytes(4).toString("hex")}`
       const [created] =
@@ -206,7 +209,7 @@ async function writeVersion(db: PlatformDb, identity: Identity, { namespace, doc
           : []
       if (created) {
         await sql`insert into platform.private_connector_versions (private_connector_id, org_id, version, document) values (${created.id}, ${orgId}, 1, ${sql.json(document as never)})`
-        return "saved" as const
+        return outcome("saved")
       }
       const [held] = await sql<{ id: string; version: number; removed: boolean }[]>`
         select id, version, removed_at is not null as removed from platform.private_connectors
@@ -223,17 +226,16 @@ async function writeVersion(db: PlatformDb, identity: Identity, { namespace, doc
       const [served] = await sql<{ same: boolean }[]>`
         select document = ${sql.json(written as never)} as same from platform.private_connector_versions
          where private_connector_id = ${held.id} and version = ${held.version}`
-      if (served?.same && !held.removed) return "unchanged" as const
+      if (served?.same && !held.removed) return outcome("unchanged")
       const next = held.version + 1
       await sql`
         insert into platform.private_connector_versions (private_connector_id, org_id, version, document, restored_from)
         values (${held.id}, ${orgId}, ${next}, ${sql.json(written as never)}, ${restoredFrom})`
       await sql`update platform.private_connectors set version = ${next}, removed_at = null where id = ${held.id}`
-      return "saved" as const
+      return outcome("saved")
     },
     "server",
   )
-  const row = await inTransaction(db, "savePrivateConnector: view", (sql) => rowOf(sql, orgId, namespace))
   if (!row) throw new PlatformError("internal", "Internal error.")
   return { kind, view: viewOf(row) }
 }
@@ -277,7 +279,8 @@ export async function restorePrivateConnector(db: PlatformDb, identity: Identity
 export async function removePrivateConnector(db: PlatformDb, identity: Identity, namespace: string): Promise<PrivateConnectorView> {
   requirePlatformTeam(identity)
   const orgId = identity.org.id
-  await inTransaction(
+  // La vue se lit sous le verrou de la ligne, comme celle d'un enregistrement (`writeVersion`).
+  const row = await inTransaction(
     db,
     "removePrivateConnector",
     async (sql) => {
@@ -287,10 +290,10 @@ export async function removePrivateConnector(db: PlatformDb, identity: Identity,
       if (!held) throw new PlatformError("not_found", `No private connector ${namespace} served in this organisation.`)
       const removed = await sql`update platform.private_connectors set removed_at = now() where id = ${held.id} and removed_at is null returning id`
       if (removed.length === 0) throw changedMeanwhile("removePrivateConnector", namespace, `${namespace} changed meanwhile: read it again.`)
+      return rowOf(sql, orgId, namespace)
     },
     "server",
   )
-  const row = await inTransaction(db, "removePrivateConnector: view", (sql) => rowOf(sql, orgId, namespace))
   if (!row) throw new PlatformError("internal", "Internal error.")
   return viewOf(row)
 }
