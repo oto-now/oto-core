@@ -25,15 +25,7 @@ import {
   type AccountView,
   type ProbeFailureCode,
 } from "../../schemas"
-import {
-  ACCOUNT_LEVELS,
-  accountLevel,
-  accountLevels,
-  administrators,
-  describeOwner,
-  type AccountLevel,
-  type Owner,
-} from "../access"
+import { ACCOUNT_LEVELS, accountLevel, accountLevels, administrators, describeOwner, type AccountLevel, type Owner } from "../access"
 import type { PlatformDb } from "../db"
 import { leadNames, leadWord, memberDirectory, ownerNames, ownerView, teamsWithLeads } from "../directory"
 import { fromDatabaseError, inTransaction, invalidInput, isUniqueViolation, PlatformError } from "../errors"
@@ -171,6 +163,10 @@ export type AccountRow = {
   owner_left: boolean
   /** L'accès qui ouvre le compte, pour un connecteur à plusieurs accès ; `null` pour un connecteur à un seul. */
   access: string | null
+  /** La date de création (ISO 8601, UTC). */
+  created_at: string
+  /** Qui l'a ajouté (`auth.uid()` de la session qui l'a inséré) ; `null` : inconnu, ou oublié par `forget_user`. */
+  created_by: string | null
 }
 
 /**
@@ -184,7 +180,7 @@ export function accountRows(sql: Tx, orgId: string, only: { connector?: string; 
            a.settings, a.secret_fields, to_json(a.secret_updated_at) #>> '{}' as secret_updated_at, a.status_reason, a.description,
            a.health -> 'mark' as mark, a.health -> 'last_probe' as last_probe,
            a.owner_kind = 'user' and not exists (select 1 from platform.members m where m.org_id = a.org_id and m.user_id = a.owner_user_id) as owner_left,
-           a.access
+           a.access, to_json(a.created_at) #>> '{}' as created_at, a.created_by
       from platform.accounts a left join platform.teams t on t.id = a.owner_team_id
      where a.org_id = ${orgId}
        and a.connector = coalesce(${only.connector ?? null}, a.connector)
@@ -359,7 +355,10 @@ function accountStatus(value: string): AccountView["status"] {
   return value === "active" || value === "disabled" ? value : "error"
 }
 
-/** La vue d'un compte au niveau `level` ; `names` nomme la personne d'un compte personnel (`ownerNames`). */
+/**
+ * La vue d'un compte au niveau `level` ; `names` nomme la personne d'un compte personnel et qui l'a ajouté
+ * (`ownerNames`) : une personne absente de l'annuaire n'est plus membre (`name: null`).
+ */
 export function accountView(row: AccountRow, level: AccountLevel, names: ReadonlyMap<string, string>): AccountView {
   return {
     id: row.id,
@@ -376,6 +375,8 @@ export function accountView(row: AccountRow, level: AccountLevel, names: Readonl
     viewerLevel: levelName(level),
     description: row.description,
     lastProbe: lastProbeOf(row.last_probe),
+    createdAt: new Date(row.created_at).toISOString(),
+    createdBy: row.created_by === null ? null : { userId: row.created_by, name: names.get(row.created_by) ?? null },
   }
 }
 

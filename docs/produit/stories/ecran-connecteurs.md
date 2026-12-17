@@ -64,7 +64,7 @@ Quatre écrans de la maquette, en texte.
 1. **Liste.** Titre « Connecteurs », sous-titre « Les outils que votre assistant peut utiliser pour vous. », bouton
    « Ajouter un connecteur ». Filtres en pastilles avec leur compte. Tableau à quatre colonnes : connecteur (initiale
    de l'outil, nom du compte, nom lisible de l'outil), accès (à qui, et le niveau), état (pastille et mot, une ligne de
-   précision), un geste au plus. Pied : « Un connecteur est privé tant que vous ne le partagez pas. »
+   précision), un geste au plus. Aucun bandeau d'explication sous la liste (retiré le 15/12, décidé par JB).
 2. **Détail**, tiroir à droite. En-tête : nom, outil, « Partager ». Sections : État ; Accès, avec « Gérer les accès » ;
    Ce que l'assistant peut faire (trois nombres : actions de lecture, d'écriture, sensibles) ; Connexion, avec
    « Remplacer la clé » ; Journal des partages ; « Désactiver ».

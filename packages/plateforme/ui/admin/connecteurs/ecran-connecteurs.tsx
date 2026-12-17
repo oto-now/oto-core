@@ -13,12 +13,10 @@
 // Les mots « activation », « compte » et « secret » ne s'écrivent pas pour un membre (`connecteurs-et-comptes.md`
 // § Écran Connecteurs). L'écran masque un geste, le service le décide.
 import type { ReactNode } from "react"
-import { Info } from "@phosphor-icons/react/dist/ssr/Info"
 import { Plug } from "@phosphor-icons/react/dist/ssr/Plug"
 import type { AccountOwnerChoices, AccountView, ConnectorAccountForm, DeactivationImpact, OrgConnector, OrgConnectorSeats, OrgLimitsView } from "../../../schemas"
 import type { Resultat } from "../../api/resultat"
 import { ErreurDeLecture } from "../../components/erreur-de-lecture"
-import { Icon } from "../../ds/react/icon"
 import { Island, IslandBody } from "../../ds/react/island"
 import { Alert } from "../../ds/react/primitives"
 import { Skeleton } from "../../ds/react/skeleton"
@@ -242,16 +240,7 @@ function Liste({ donnees, moi, vue, ici }: VueProps) {
     { valeur: "mine", libelle: `À moi · ${comptes.moi}`, adresse: adresseDeLaVue(ici, { ...vue, filtre: "mine", compte: null }) },
     { valeur: "shared", libelle: `Partagés avec moi · ${comptes.partages}`, adresse: adresseDeLaVue(ici, { ...vue, filtre: "shared", compte: null }) },
   ]
-  return (
-    <>
-      <ListeDesConnecteurs lignes={lignes} filtres={filtres} filtre={vue.filtre} q={vue.q} recherche={recherche(vue, ici)} ici={ici} />
-      {/* Une information posée, pas une annonce : `role="none"`, aucune région que le lecteur d'écran lirait à l'arrivée. */}
-      <Alert role="none" tone="run" icon={<Icon as={Info} size="sm" />}>
-        Un <strong>connecteur</strong>, c&apos;est un outil (votre messagerie, votre comptabilité…) relié à un compte : le vôtre, celui d&apos;une équipe ou de
-        l&apos;organisation. Il est privé tant que vous ne le partagez pas.
-      </Alert>
-    </>
-  )
+  return <ListeDesConnecteurs lignes={lignes} filtres={filtres} filtre={vue.filtre} q={vue.q} recherche={recherche(vue, ici)} ici={ici} />
 }
 
 /** Le détail du compte que l'adresse ouvre, s'il est de ceux que la personne voit ; sinon rien. */

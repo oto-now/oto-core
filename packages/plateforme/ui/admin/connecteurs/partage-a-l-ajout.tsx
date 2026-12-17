@@ -15,7 +15,8 @@ import type { SujetsDeRegle } from "../../equipes/types"
 import { ChampDAjoutDAcces, nomDuCandidat, type Candidat } from "../../noeud/champ-d-ajout-d-acces"
 import { EtiquetteDeLigne } from "../../noeud/partage-visuel"
 import type { ProprietaireDuConnecteur } from "./catalogue-des-connecteurs"
-import { REFUS_DE_L_OUVERTURE, type ActionsParClasse } from "./libelles-des-partages"
+import { prenomDe, REFUS_DE_L_OUVERTURE, type ActionsParClasse } from "./libelles-des-partages"
+import { DEFAUT_DU_PROPRIETAIRE } from "./lignes-des-connecteurs"
 import { candidatsDe, LigneDeToutLOrganisation, LigneDuProprietaire, niveauLu, optionsDeNiveau, OuvrirAToutLOrganisation, PastilleDeNiveau, RETIRER_L_ACCES } from "./niveaux-du-partage"
 
 /** Ce que la fiche posera après la création : le niveau de toute l'organisation, et chaque personne ou équipe ajoutée. */
@@ -68,14 +69,21 @@ export function partageDeDepart(admis: readonly Genre[], equipes: readonly Equip
   return equipe ? { general: null, regles: [{ sujet: { kind: "team", id: equipe.id, nom: equipe.name }, niveau: "read" }] } : SANS_PARTAGE
 }
 
-/** « Nadia », « les membres de Ventes », « Nadia et les membres de Ventes ». */
+/** « a », « a et b », « a, b et c ». */
+const enumeration = (termes: readonly string[]) => (termes.length > 1 ? `${termes.slice(0, -1).join(", ")} et ${termes[termes.length - 1]}` : (termes[0] ?? ""))
+
+/**
+ * « Nadia », « les membres de Ventes », « Nadia et les membres de Ventes et de Finance » : les personnes par leur prénom,
+ * les équipes réunies sous « les membres de ».
+ */
 function quiDuPartage(partage: PartageDeLAjout): { qui: string; seul: boolean } {
+  const equipes = partage.regles.flatMap(({ sujet }) => (sujet.kind === "team" ? [sujet.nom] : []))
   const noms = [
     ...(partage.general ? ["les membres de l'organisation"] : []),
-    ...partage.regles.map(({ sujet }) => (sujet.kind === "team" ? `les membres de ${sujet.nom}` : (sujet.nom.split(" ")[0] ?? sujet.nom))),
+    ...partage.regles.flatMap(({ sujet }) => (sujet.kind === "user" ? [prenomDe(sujet.nom)] : [])),
+    ...(equipes.length > 0 ? [`les membres ${enumeration(equipes.map((nom) => `de ${nom}`))}`] : []),
   ]
-  const qui = noms.length > 1 ? `${noms.slice(0, -1).join(", ")} et ${noms[noms.length - 1]}` : (noms[0] ?? "")
-  return { qui: qui.charAt(0).toUpperCase() + qui.slice(1), seul: noms.length === 1 && partage.regles[0]?.sujet.kind === "user" }
+  return { qui: enumeration(noms), seul: noms.length === 1 && partage.regles[0]?.sujet.kind === "user" }
 }
 
 /** Ce que le partage engage, selon le propriétaire qu'il décide : un connecteur d'équipe ou d'organisation sert sans être nommé. */
@@ -84,7 +92,13 @@ export function legendeDuPartage(partage: PartageDeLAjout, proprietaire: Proprie
   if (proprietaire?.owner_kind === "team") return `Les membres de ${proprietaire.nom} s'en serviront sans le nommer ; il reste si vous partez.`
   if (partage.general === null && partage.regles.length === 0) return "Vous pourrez le partager plus tard."
   const { qui, seul } = quiDuPartage(partage)
-  const nommant = `${qui} ${seul ? "s'en servira" : "s'en serviront"} en le nommant`
+  const nommant = `${qui.charAt(0).toUpperCase()}${qui.slice(1)} ${seul ? "s'en servira" : "s'en serviront"} en le nommant`
+  // Partagé à une équipe au moins sans lui appartenir (plusieurs équipes, ou une équipe que la personne ne dote pas) : il
+  // reste le sien, ses membres le nomment, et il cesse de servir à son départ.
+  if (partage.regles.some(({ sujet }) => sujet.kind === "team")) {
+    const reste = `Le connecteur reste le vôtre : ${qui} s'en serviront en le nommant`
+    return `${reste} ;${parAutorisation ? " leur assistant y agira en votre nom ;" : ""} il cessera de servir si vous quittez l'organisation.`
+  }
   return parAutorisation ? `${nommant} ; ${seul ? "son" : "leur"} assistant y agira en votre nom.` : `${nommant}.`
 }
 
@@ -98,16 +112,27 @@ function defautDuProprietaire(proprietaire: ProprietaireDuConnecteur | null | un
 }
 
 /**
+ * Le niveau choisi pour toute l'organisation, sur un connecteur de l'organisation, est déjà son défaut
+ * (`DEFAUT_DU_PROPRIETAIRE.org`) : une règle d'organisation n'est jamais une règle précise (`accountLevelOf`), sa règle
+ * n'ajouterait rien. Celle de l'équipe propriétaire n'est jamais écartée : dès qu'une règle d'une autre équipe vise un de
+ * ses membres, les règles précises l'emportent et le défaut n'est plus lu.
+ */
+function auDefautDeLOrganisation(proprietaire: ProprietaireDuConnecteur | null | undefined, subject: { kind: string }, level: AccountLevelName): boolean {
+  return proprietaire?.owner_kind === "org" && subject.kind === "org" && level === DEFAUT_DU_PROPRIETAIRE.org
+}
+
+/**
  * Pose le partage choisi sur le connecteur qui vient d'être créé, règle par règle (`POST admin/account-rules`, la route
  * du partage du détail) ; rend ce qui n'a pas été posé, avec sa raison. La règle de l'équipe ou de l'organisation qui
- * porte le connecteur part aussi : sans elle, leurs membres auraient le défaut du propriétaire, et non le niveau choisi ;
- * non posée, la suite dit ce défaut.
+ * porte le connecteur part aussi : sans elle, leurs membres auraient le défaut, et non le niveau choisi ; non posée, la
+ * suite dit ce défaut. Celle de l'équipe part toujours, même à son défaut ; celle de l'organisation, à son défaut, ne
+ * part pas : elle n'ajouterait rien.
  */
 export async function poserLePartage(compte: string, partage: PartageDeLAjout, proprietaire?: ProprietaireDuConnecteur | null): Promise<string[]> {
   const regles = [
     ...(partage.general ? [{ nom: "toute l'organisation", subject: { kind: "org" as const }, level: partage.general }] : []),
     ...partage.regles.map(({ sujet, niveau }) => ({ nom: nomDuCandidat(sujet), subject: { kind: sujet.kind, id: sujet.id }, level: niveau })),
-  ]
+  ].filter(({ subject, level }) => !auDefautDeLOrganisation(proprietaire, subject, level))
   const echecs: string[] = []
   for (const { nom, subject, level } of regles) {
     const corps = setAccountRuleSchema.safeParse({ accountId: compte, subject, level })

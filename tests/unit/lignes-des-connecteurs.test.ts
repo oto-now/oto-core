@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest"
 import type { AccountView, ConnectorAccountForm, OrgConnector } from "@otomata_tech/oto_platform/schemas"
 import { etatDuCompte, formulaireDuCompte } from "../../packages/plateforme/ui/admin/connecteurs/etat-du-compte"
-import { adresseDeLaVue, comptesAuxPartagesLus, lignesDesConnecteurs, vueDesConnecteurs, type VueDesConnecteurs } from "../../packages/plateforme/ui/admin/connecteurs/lignes-des-connecteurs"
+import { adresseDeLaVue, comptesAuxPartagesLus, lignesDesConnecteurs, partagesVusDuProprietaire, vueDesConnecteurs, type VueDesConnecteurs } from "../../packages/plateforme/ui/admin/connecteurs/lignes-des-connecteurs"
+import { ACCOUNT_LEVELS, accountLevelOf, callerOf } from "../../packages/plateforme/server/access-levels"
+import { accountRuleFact, ACCOUNTS, identityOf, ORG, TEAMS, teamOf } from "../helpers/reference-org"
 
 // L'état d'un compte et les lignes de la liste de l'écran Connecteurs : fonctions pures, sur des comptes en mémoire.
 
@@ -256,5 +258,28 @@ describe("formulaireDuCompte et lignes d'un connecteur à plusieurs accès", () 
     const aReconnecter = compte({ connector: "console", access: "google_account", owner: A_MOI, status: "error" })
     const [ligne] = lignesDesConnecteurs({ comptes: [aReconnecter], connecteurs: [], formulaires, partages: {}, moi: MOI, ici: ICI }, { filtre: "all", q: "", compte: null }).lignes
     expect(ligne.geste).toEqual({ genre: "connexion", libelle: "Reconnecter", ressource: "connector-consent", connecteur: "console", acces: "google_account" })
+  })
+})
+
+describe("partagesVusDuProprietaire, for a member of two teams", () => {
+  // Le compte de l'équipe Ventes, partagé en « Lire » à Support ; Léa est membre des deux. La ligne de l'équipe
+  // propriétaire dit le niveau de ses membres : le moteur (`accountLevelOf`) doit le lui servir.
+  const lea = callerOf(identityOf("lea", { teams: [teamOf("ventes", "lea"), teamOf("support", "lea")] }))
+  const DE_VENTES: AccountView["owner"] = { kind: "team", teamId: TEAMS.ventes.id, teamName: TEAMS.ventes.name }
+  const regle = (team: "ventes" | "support", level: "read" | "sensitive") => ({
+    fait: accountRuleFact({ account: "ventes", team, level }),
+    vue: { id: `regle:${team}`, subject: { kind: "team" as const, id: TEAMS[team].id, name: TEAMS[team].name }, level },
+  })
+  const niveaux = (regles: ReturnType<typeof regle>[]) => ({
+    effectif: accountLevelOf(lea, { account: { id: ACCOUNTS.ventes.id, orgId: ORG.id, owner: ACCOUNTS.ventes.owner }, rules: regles.map(({ fait }) => fait) }),
+    ligne: partagesVusDuProprietaire(DE_VENTES, { general: null, rules: regles.map(({ vue }) => vue) }).proprietaire?.niveau,
+  })
+
+  it("should serve her the level said on the owner team's line, the rule of the owner team kept at its default", () => {
+    const aSupport = regle("support", "read")
+    // La règle de Ventes à son défaut, que la fiche d'ajout pose toujours et que le retour au défaut réécrit.
+    expect(niveaux([regle("ventes", "sensitive"), aSupport])).toEqual({ effectif: ACCOUNT_LEVELS.sensitive, ligne: "sensitive" })
+    // Sans elle, les règles précises décident et le défaut n'est plus lu : Léa n'aurait que « Lire ».
+    expect(niveaux([aSupport]).effectif).toBe(ACCOUNT_LEVELS.read)
   })
 })
