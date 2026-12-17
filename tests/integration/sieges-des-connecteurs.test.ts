@@ -35,14 +35,13 @@ import { hex } from "../helpers/plateforme"
 import { createLocalFixtures, type LocalFixtures } from "../helpers/session-locale"
 import { SQL_SKIP_REASON, sqlConfigured, testAdminSql, type SqlReferenceOrg, type SqlUser } from "../helpers/sql"
 
-const VERSION = "20261211141649"
-/** Le décompte et la mise au plafond par le serveur de l'hôte (`org_slug`, `trim_host_seats`). */
-const SYNC = "20261215171049"
-/** L'aperçu de la mise au plafond (`preview_host_seats`). */
-const PREVIEW = "20261215230016"
-/** Le décompte et la file des identifiants libérés, lus sans personne (`host_seats_usage`, `pending_hosted_releases`, `settle_hosted_release`). */
-const ALONE = "20261217062640"
-const missing = (await pendingMigrations()).filter((version) => [VERSION, SYNC, PREVIEW, ALONE].includes(version))
+/**
+ * La migration de la version 3.0.0 : les sièges, leur décompte et leur mise au plafond par le serveur de l'hôte
+ * (`org_slug`, `trim_host_seats`), l'aperçu (`preview_host_seats`), le décompte et la file des identifiants libérés lus
+ * sans personne (`host_seats_usage`, `pending_hosted_releases`, `settle_hosted_release`).
+ */
+const VERSION = "20261217105132"
+const missing = (await pendingMigrations()).filter((version) => version === VERSION)
 const pending = missing.length > 0
 
 /** Le connecteur à compte rattaché payé par la clé de l'hôte, et un connecteur décrit sans compte rattaché. */

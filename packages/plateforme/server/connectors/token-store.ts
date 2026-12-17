@@ -1,0 +1,117 @@
+// Le jeton d'un échange ou d'un consentement sur la ligne d'un compte réel (`connecteurs-et-comptes.md` § Comptes à
+// plusieurs champs et réglages, « Exécution ») : lu, écrit sous condition de la version du secret, et l'échange lui-même
+// sous le verrou des échanges du compte, un seul à la fois. Ouvert par `account-secret.ts` pour un appel. Sans ce
+// module, deux échanges simultanés présenteraient le même jeton de rafraîchissement, et un jeton obtenu par une saisie
+// remplacée écraserait celui de la nouvelle. Aucun jeton ni secret n'en sort, ni par un refus, ni par un log.
+import type { PlatformDb } from "../db"
+import { inTransaction, PlatformError } from "../errors"
+import type { Tx } from "../sql"
+import type { StoredToken, TokenStore } from "./auth"
+import { withExchangePlace } from "./exchange-slots"
+import { decryptToken, encryptCredential, encryptToken } from "./vault"
+
+/**
+ * Le secret d'un compte tel qu'ouvert pour un appel : ses champs (ceux du compte, jamais ceux de l'hôte) et sa version
+ * (`secret_updated_at`), tenus à jour par les écritures de son `tokenStore`.
+ */
+export type OpenedSecret = { fields: Record<string, string>; version: string | null }
+
+/** La classe du verrou consultatif des échanges de jeton d'un compte, clé `account_id` (`database-patterns.md`). */
+export const TOKEN_EXCHANGE_LOCK = 7701
+/** Un verrou attendu au-delà de sa borne : `lock_timeout` (55P03), ou `statement_timeout` (57014), armés à la même durée. */
+const LOCK_WAIT_EXPIRED = new Set(["55P03", "57014"])
+
+/** Le jeton gardé d'un compte, lu dans la transaction de `sql` ; son âge compté par l'horloge de la base. */
+async function readToken(sql: Tx, accountId: string): Promise<StoredToken | null> {
+  const [row] = await sql<{ token: string | null; expires_at: string | null; age_ms: number | null; scopes: string[] | null }[]>`
+    select platform.account_token(${accountId}) as token, to_json(a.token_expires_at) #>> '{}' as expires_at,
+           (extract(epoch from (pg_catalog.now() - a.token_obtained_at)) * 1000)::float8 as age_ms, a.granted_scopes as scopes
+      from platform.accounts a where a.id = ${accountId}`
+  if (!row?.token) return null
+  return {
+    token: decryptToken(accountId, row.token),
+    expiresAt: row.expires_at ? new Date(row.expires_at) : null,
+    ...(row.age_ms !== null ? { ageMs: row.age_ms } : {}),
+    ...(row.scopes ? { scopes: row.scopes } : {}),
+  }
+}
+
+/**
+ * Prend le verrou des échanges du compte (`pg_advisory_xact_lock`, classe 7701), rendu à la fin de la transaction.
+ * L'attente, et la transaction entière, sont bornées par `boundMs` (`exchangeBoundMs`) : `lock_timeout` et
+ * `statement_timeout` le temps de l'attente, `idle_in_transaction_session_timeout` jusqu'à la fin, pour que la base coupe
+ * un échange qui ne finit pas et rende son verrou. L'attente expirée est un refus à rejouer (`upstream_error`).
+ */
+async function lockExchanges(sql: Tx, accountId: string, boundMs: number): Promise<void> {
+  const bound = `${Math.ceil(boundMs)}ms`
+  const [kept] = await sql<{ statement: string; lock: string }[]>`
+    select pg_catalog.current_setting('statement_timeout') as statement, pg_catalog.current_setting('lock_timeout') as lock`
+  await sql`select pg_catalog.set_config('statement_timeout', ${bound}, true), pg_catalog.set_config('lock_timeout', ${bound}, true),
+                   pg_catalog.set_config('idle_in_transaction_session_timeout', ${bound}, true)`
+  try {
+    await sql`select pg_catalog.pg_advisory_xact_lock(${TOKEN_EXCHANGE_LOCK}, pg_catalog.hashtext(${accountId}::text))`
+  } catch (error) {
+    const code = (error as { code?: unknown }).code
+    if (typeof code !== "string" || !LOCK_WAIT_EXPIRED.has(code)) throw error
+    console.error(`[platform] tokenStore: account ${accountId} still held by another token exchange after ${bound}`)
+    throw new PlatformError("upstream_error", "Another call is still renewing the token of this account. Retry later.")
+  }
+  await sql`select pg_catalog.set_config('statement_timeout', ${kept.statement}, true), pg_catalog.set_config('lock_timeout', ${kept.lock}, true)`
+}
+
+/**
+ * Le jeton d'un échange ou d'un consentement, lu et écrit sur la ligne du compte, chiffré à part du secret saisi, avec son
+ * âge (`now() - token_obtained_at`). Une écriture ne vaut que si le secret du compte n'a pas changé depuis son ouverture
+ * (`secret_updated_at` inchangé, condition de l'`update` lui-même) : un jeton obtenu par l'ancienne saisie ne remplace
+ * jamais celui de la nouvelle. Les champs rendus avec le jeton (un jeton de rafraîchissement neuf) sont fusionnés dans le
+ * secret ouvert et rangés chiffrés par la même écriture, qui avance la version. Un échange court sous le verrou du compte
+ * (`exclusive`), dans une transaction du rôle du serveur où il relit le jeton et le secret, puis écrit : un secret changé
+ * depuis l'ouverture (un jeton de rafraîchissement qu'un échange concurrent a fait tourner) est rouvert par `reopen`, et
+ * l'écriture vaut contre sa version relue. Avant toute connexion, l'échange prend une place parmi ceux du processus
+ * (`withExchangePlace`, deux à la fois). La transaction reste ouverte pendant la demande au tiers, bornée par
+ * `exchangeBoundMs` (le délai court d'un échange, `TOKEN_EXCHANGE_TIMEOUT_MS`) : un verrou de session ne tiendrait pas
+ * derrière le pooler en mode transaction, et un verrou rendu avant la réponse laisserait un second échange présenter le
+ * même jeton de rafraîchissement.
+ */
+export function tokenStore(db: PlatformDb, accountId: string, opened: OpenedSecret, reopen: (ciphertext: string) => Record<string, string>): TokenStore {
+  return {
+    read: () => inTransaction(db, "tokenStore: account_token", (sql) => readToken(sql, accountId)),
+    async write({ token, expiresAt, scopes }: StoredToken, secret?: Readonly<Record<string, string>>) {
+      const access = encryptToken(accountId, token)
+      const fields = secret ? { ...opened.fields, ...secret } : null
+      // Des droits dits remplacent ceux du compte ; sans eux (un échange, un compte de service sans niveaux), rien n'y touche.
+      const [written] = await inTransaction(db, "tokenStore: accounts update", (sql) => sql<{ version: string | null }[]>`
+        update platform.accounts
+           set token_ciphertext = ${access}, token_expires_at = ${expiresAt}, token_obtained_at = now(),
+               granted_scopes = coalesce(${scopes ?? null}::text[], granted_scopes)
+               ${fields ? sql`, secret_ciphertext = ${encryptCredential(accountId, fields)}, secret_fields = ${Object.keys(fields).sort()}::text[], secret_updated_at = now()` : sql``}
+         where id = ${accountId} and secret_updated_at is not distinct from ${opened.version}::text::timestamptz
+         returning to_json(secret_updated_at) #>> '{}' as version`, "server")
+      if (!written) return false
+      opened.version = written.version
+      if (fields) opened.fields = fields
+      return true
+    },
+    exclusive: (boundMs, run) =>
+      withExchangePlace(boundMs, () =>
+        inTransaction(
+          db,
+          "tokenStore: token exchange",
+          async (sql) => {
+            await lockExchanges(sql, accountId, boundMs)
+            const [row] = await sql<{ secret: string | null; version: string | null }[]>`
+              select platform.account_secret(${accountId}) as secret, to_json(a.secret_updated_at) #>> '{}' as version
+                from platform.accounts a where a.id = ${accountId}`
+            let fields: Record<string, string> | null = null
+            if (row?.secret && row.version !== opened.version) {
+              fields = reopen(row.secret)
+              opened.fields = fields
+              opened.version = row.version
+            }
+            return run({ token: await readToken(sql, accountId), fields })
+          },
+          "server",
+        ),
+      ),
+  }
+}

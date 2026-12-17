@@ -22,7 +22,7 @@ import { hex } from "../helpers/plateforme"
 import { createLocalFixtures, type LocalFixtures } from "../helpers/session-locale"
 import { SQL_SKIP_REASON, sqlConfigured, testAdminSql, type SqlReferenceOrg, type TestSql } from "../helpers/sql"
 
-const VERSION = "20261215171246"
+const VERSION = "20261217105132"
 const missing = (await pendingMigrations()).filter((version) => version === VERSION)
 const pending = missing.length > 0
 

@@ -8,7 +8,7 @@
 import type { JsonSchemaArguments } from "../catalog/arguments"
 import type { CatalogFunction, FunctionContext, FunctionSummary } from "../catalog/define"
 import { servedName } from "../catalog/registry"
-import type { AccountCredential } from "../connectors/auth"
+import { unlockedExclusive, type AccountCredential } from "../connectors/auth"
 import { functionApi } from "../connectors/catalog-function"
 import type { ConnectorDefinition, ConnectorFunctionDefinition, ConnectorView } from "../connectors/definition"
 import { executeDescribed, runDescribed, type AnswerReader, type DescribedCall, type PreparedFunction } from "../connectors/engine"
@@ -53,6 +53,7 @@ const noTokens: AccountCredential["tokens"] = {
     console.error("[platform] host api: a token write reached the functions of a host")
     throw new PlatformError("internal", "Internal error.")
   },
+  exclusive: unlockedExclusive(async () => null),
 }
 
 /** Le jeton vérifié de l'appelant, que `runCall` passe aux fonctions d'origine `erp` ; sans lui, câblage fautif. */

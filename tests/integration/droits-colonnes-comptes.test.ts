@@ -27,7 +27,7 @@ const NOT_INSERTED: Record<string, string> = {
   id: "drawn by the database",
   created_at: "set by the database",
   updated_at: "set by the database",
-  // Qui a ajouté le compte (`20261216090923`) : `auth.uid()` de la session, par la valeur par défaut seule.
+  // Qui a ajouté le compte (`20261217105132`) : `auth.uid()` de la session, par la valeur par défaut seule.
   created_by: "set by the database: auth.uid() of the session that inserts the account",
   linked_id: "written only by platform.link_hosted_account (a person connects their own account)",
   linked_at: "written only by platform.link_hosted_account, with linked_id",
@@ -58,7 +58,7 @@ const UPDATED_BY_SERVER = [
   "secret_origin",
   "token_ciphertext",
   "token_expires_at",
-  // La date d'obtention du jeton (`20261215004835`), écrite avec lui.
+  // La date d'obtention du jeton (`20261217105132`), écrite avec lui.
   "token_obtained_at",
   "granted_scopes",
   // Renommer et décrire un compte (`updateAccount`, `20261114120000`) : le service décide qui le gère, puis écrit.

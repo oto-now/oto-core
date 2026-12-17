@@ -60,6 +60,20 @@ export function forgetExchangedTokens(): void {
   exchanged.clear()
 }
 
+/** Le nombre d'échanges gardés ; les tests seuls. */
+export function keptExchanges(): number {
+  return exchanged.size
+}
+
+/**
+ * Garde `outcome` sous `key` jusqu'à `until`, les échus retirés d'abord : un client tiers en ajoute un par jeton de
+ * l'appelant, et aucun ne se relit après son échéance.
+ */
+function keep(key: string, outcome: ExchangeOutcome, until: number, now: number): void {
+  for (const [kept, entry] of exchanged) if (entry.until <= now) exchanged.delete(kept)
+  exchanged.set(key, { outcome, until })
+}
+
 /**
  * Les claims d'un JWT, lus sans vérification ; `null` s'il ne se lit pas. Pour un jeton déjà vérifié par la porte (celui
  * de l'appelant), ou rendu par l'émetteur lui-même en TLS (celui d'un consentement) : jamais pour décider d'un droit sur
@@ -157,7 +171,7 @@ export async function exchangedToken(label: string, request: ExchangeRequest): P
   if (!answer.ok) {
     if (answer.error === THIRD_PARTY_REFUSAL.error && answer.description === THIRD_PARTY_REFUSAL.description) {
       const until = typeof exp === "number" ? Math.min(now + THIRD_PARTY_KEPT_MS, exp * 1000) : now + THIRD_PARTY_KEPT_MS
-      exchanged.set(`${key} ${caller}`, { outcome: { thirdParty: true }, until })
+      keep(`${key} ${caller}`, { thirdParty: true }, until, now)
       return { thirdParty: true }
     }
     // Le code de l'émetteur ne se cite, au journal comme dans le refus, que s'il est l'un de la RFC 6749 § 5.2.
@@ -173,6 +187,6 @@ export async function exchangedToken(label: string, request: ExchangeRequest): P
   }
   const expiry = expiryOf(body, null, now)
   // Sans échéance, le jeton sert à cet appel seul : rien ne dit jusqu'à quand il vaut.
-  if (expiry) exchanged.set(key, { outcome: { token }, until: expiry.getTime() - EXPIRY_MARGIN_MS })
+  if (expiry) keep(key, { token }, expiry.getTime() - EXPIRY_MARGIN_MS, now)
   return { token }
 }

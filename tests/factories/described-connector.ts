@@ -10,7 +10,7 @@
 // fonctions qui rendent un fichier (`fileConnector`), par adresse, par corps et en base64 ; et à deux accès
 // (`twoAccessConnector`), le compte de service d'une organisation ou le consentement d'une personne.
 import type { AccountMark, AccountMarkReason } from "../../packages/plateforme/schemas"
-import type { AccountMarker, ConsentCredential, StoredToken, TokenStore } from "../../packages/plateforme/server/connectors/auth"
+import { unlockedExclusive, type AccountMarker, type ConsentCredential, type StoredToken, type TokenStore } from "../../packages/plateforme/server/connectors/auth"
 import type { ConnectorAuth, ConnectorDefinition, ConnectorFunctionDefinition, ConnectorView, HostedLinkProvider } from "../../packages/plateforme/server/connectors/definition"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 
@@ -375,24 +375,29 @@ export function memoryConsent(refreshToken: string | null): ConsentCredential & 
 }
 
 /**
- * Le jeton d'un échange gardé par le test à la place de la ligne du compte, daté à son écriture comme sur la ligne
- * (`obtainedAt`) ; `written` relève chaque écriture, `secrets` les champs du secret rendus avec elle (`undefined` :
- * aucun).
+ * Le jeton d'un échange gardé par le test à la place de la ligne du compte, daté à son écriture comme sur la ligne : son
+ * âge (`ageMs`) se compte depuis l'écriture, ou, pour le jeton initial, depuis l'âge qu'il dit (sans âge : aucun) ;
+ * `written` relève chaque écriture, `secrets` les champs du secret rendus avec elle (`undefined` : aucun). Gardé en
+ * mémoire pour un seul appel, il n'a rien à verrouiller (`unlockedExclusive`).
  */
 export function memoryTokens(initial: StoredToken | null = null): TokenStore & { written: StoredToken[]; secrets: (Readonly<Record<string, string>> | undefined)[] } {
   let kept = initial
+  let obtained = initial?.ageMs === undefined ? null : Date.now() - initial.ageMs
   const written: StoredToken[] = []
   const secrets: (Readonly<Record<string, string>> | undefined)[] = []
+  const read = async () => (kept === null ? null : { ...kept, ...(obtained === null ? {} : { ageMs: Date.now() - obtained }) })
   return {
     written,
     secrets,
-    read: async () => kept,
+    read,
     write: async (token, secret) => {
-      kept = { ...token, obtainedAt: new Date() }
+      kept = token
+      obtained = Date.now()
       written.push(token)
       secrets.push(secret)
       return true
     },
+    exclusive: unlockedExclusive(read),
   }
 }
 
