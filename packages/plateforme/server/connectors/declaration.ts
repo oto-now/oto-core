@@ -280,9 +280,10 @@ function firstAccessProblem(accesses: readonly PreparedAccess[], check: (access:
 /**
  * Un connecteur contrôlé et préparé, chacun de ses accès compris ; au premier problème, `CatalogRegistrationError`.
  * `given.guarded` : toute requête de ses fonctions, sa sonde, son jeton et son adresse d'identité compris, part par le
- * transport gardé (un connecteur privé, dont les adresses sont une saisie : `engine.ts`).
+ * transport gardé (un connecteur privé, dont les adresses sont une saisie : `engine.ts`). `given.key` : le nom que portent
+ * ses comptes et que disent ses refus, quand ce n'est pas le sien (la clé interne d'un connecteur privé, servi sous son espace).
  */
-export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<string>, seen: Set<string>, given: HostGiven & { guarded?: true }): DeclaredConnector {
+export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<string>, seen: Set<string>, given: HostGiven & { guarded?: true; key?: string }): DeclaredConnector {
   const shape = connectorProblem(definition, reserved, seen) ?? presentationProblem(definition) ?? accessesProblem(definition)
   if (shape) throw new CatalogRegistrationError(shape)
   const views = accessViews(definition)
@@ -322,7 +323,7 @@ export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<
       if (fn.name === definition.probe?.function) access.probe = one
       if (auth.kind === "user_consent" && "function" in auth.identity && fn.name === auth.identity.function) access.identity = one
     }
-    return catalogFunction({ connector: definition, fn, byAccess, schema, refusals: refusalLines(definition, views, fn) })
+    return catalogFunction({ connector: definition, fn, byAccess, schema, refusals: refusalLines(definition, views, fn, given.key) })
   })
   const problemOfProbe = probeProblem(definition) ?? firstAccessProblem(prepared, ({ access, auth }) => identityProblem(access.view, auth))
   if (problemOfProbe) throw new CatalogRegistrationError(problemOfProbe)
