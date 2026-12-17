@@ -35,6 +35,16 @@ const KIND_BONUS = 0.05
 const EDIT_VERBS = new Set(["update", "edit", "modify", "change", "set", "patch", "rename", "replace", "upsert"])
 
 /**
+ * Les objets natifs d'oto, tels qu'une demande les nomme, en français et en anglais, sans casse ni accents (`normWords`) :
+ * une page, un dossier, un tableau et ses lignes. Une demande qui en nomme un met les fonctions du paquet (`origin`
+ * « paquet ») en tête de celles qui atteignent le seuil, le reste du classement inchangé (`nativeObjectNamed`). Sans elle,
+ * « ajoute un commentaire sur la page » proposait les commentaires de Pastel, Allo et Attio devant `comment.add` (décidé
+ * par Alexis le 16/12/2026, issue #358). Deuxième exception au « aucun dictionnaire de vocabulaire » du routage, après
+ * `EDIT_VERBS` : une liste fermée d'objets, jamais le nom d'une fonction.
+ */
+const NATIVE_OBJECTS = new Set(["page", "pages", "dossier", "dossiers", "tableau", "tableaux", "ligne", "lignes", "folder", "folders", "table", "tables", "row", "rows"])
+
+/**
  * Les mots vides d'une demande que la liste `french` de Postgres retire de `platform.fr`, et leurs équivalents anglais :
  * sans eux, « mon », « les » ou « the » comptaient comme des mots de la demande.
  */
@@ -300,6 +310,20 @@ type Scored = { fn: CatalogFunction; score: number }
 
 /** Une lecture passe devant une écriture : 0 pour une lecture, 1 sinon. */
 const writeRank = (fn: CatalogFunction) => (fn.class === "read" ? 0 : 1)
+/** Une fonction du paquet passe devant les autres : 0 pour une fonction native, 1 pour celle d'un connecteur ou de l'ERP. */
+const nativeRank = (fn: CatalogFunction) => (fn.origin === "paquet" ? 0 : 1)
+
+/**
+ * La demande nomme un objet natif (`NATIVE_OBJECTS`) et aucun connecteur reçu : tous les mots du nom d'un connecteur qui
+ * n'est pas le paquet (`notion`, `google sheets`) la font parler de l'objet de ce connecteur, pas de celui d'oto
+ * (« ajoute un commentaire sur la page Notion », « ajoute des lignes à la feuille Google Sheets »).
+ */
+function nativeObjectNamed(phrase: string, functions: readonly CatalogFunction[]): boolean {
+  const words = new Set(normWords(phrase.slice(0, QUERY_MAX_CHARS)))
+  if (![...words].some((word) => NATIVE_OBJECTS.has(word))) return false
+  const connectors = new Set(functions.filter((fn) => fn.origin !== "paquet").map((fn) => fn.connector))
+  return ![...connectors].some((connector) => normWords(connector).every((word) => words.has(word)))
+}
 
 /**
  * Deux noms qui se doublent : même connecteur (son espace `_act` compris) et même nom une fois retiré un suffixe de
@@ -324,8 +348,9 @@ function distinctNames(ranked: readonly Scored[]): Scored[] {
  * Les fonctions reçues qui répondent à la demande, `limit` au plus : score mêlé des composantes (`blendScore`), plus le
  * bonus d'usage (`USAGE_BONUS` du routage : son nom parmi `used`, les cibles récentes de la personne, `usedPaths`) et
  * celui du genre de la demande, plafonné à 1 ; seules celles qui atteignent `FUNCTION_THRESHOLD`, une par nom
- * (`nameKey`). Ordre : pour une question (`requestKind` « data » ou « how »), les lectures d'abord ; puis par score
- * décroissant ; à score égal, la lecture avant l'écriture, puis le nom, pour un ordre stable.
+ * (`nameKey`). Ordre : pour une demande qui nomme un objet natif (`nativeObjectNamed`), les fonctions du paquet d'abord ;
+ * puis, pour une question (`requestKind` « data » ou « how »), les lectures d'abord ; puis par score décroissant ; à score
+ * égal, la lecture avant l'écriture, puis le nom, pour un ordre stable.
  */
 export function rankFunctions(
   functions: readonly CatalogFunction[],
@@ -337,6 +362,7 @@ export function rankFunctions(
   const query = readQuery(phrase, prepared.map((entry) => entry.prepared), lexiconOf(prepared))
   if (query.lexemes.length === 0) return []
   const question = query.kind === "data" || query.kind === "how"
+  const native = nativeObjectNamed(phrase, functions)
   return distinctNames(
     prepared
       .map(({ fn, prepared: one }) => {
@@ -346,6 +372,7 @@ export function rankFunctions(
       .filter((result) => result.score >= FUNCTION_THRESHOLD)
       .sort(
         (a, b) =>
+          (native ? nativeRank(a.fn) - nativeRank(b.fn) : 0) ||
           (question ? writeRank(a.fn) - writeRank(b.fn) : 0) ||
           b.score - a.score ||
           writeRank(a.fn) - writeRank(b.fn) ||

@@ -87,7 +87,7 @@
     "fflate": "0.8.3",
     "jose": "6.2.12",
     "jsdom": "^26",
-    "mermaid": "11.17.2",
+    "mermaid": "12.4.1",
     "postcss": "^8",
     "postgres": "3.4.9",
     "tailwindcss": "^4",
