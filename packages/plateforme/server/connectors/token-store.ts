@@ -7,6 +7,7 @@ import type { PlatformDb } from "../db"
 import { inTransaction, PlatformError } from "../errors"
 import type { Tx } from "../sql"
 import type { StoredToken, TokenStore } from "./auth"
+import { withExchangePlace } from "./exchange-slots"
 import { decryptToken, encryptCredential, encryptToken } from "./vault"
 
 /**
@@ -66,9 +67,11 @@ async function lockExchanges(sql: Tx, accountId: string, boundMs: number): Promi
  * secret ouvert et rangés chiffrés par la même écriture, qui avance la version. Un échange court sous le verrou du compte
  * (`exclusive`), dans une transaction du rôle du serveur où il relit le jeton et le secret, puis écrit : un secret changé
  * depuis l'ouverture (un jeton de rafraîchissement qu'un échange concurrent a fait tourner) est rouvert par `reopen`, et
- * l'écriture vaut contre sa version relue. La transaction reste ouverte pendant la demande au tiers, bornée par
- * `exchangeBoundMs` : un verrou de session ne tiendrait pas derrière le pooler en mode transaction, et un verrou rendu
- * avant la réponse laisserait un second échange présenter le même jeton de rafraîchissement.
+ * l'écriture vaut contre sa version relue. Avant toute connexion, l'échange prend une place parmi ceux du processus
+ * (`withExchangePlace`, deux à la fois). La transaction reste ouverte pendant la demande au tiers, bornée par
+ * `exchangeBoundMs` (le délai court d'un échange, `TOKEN_EXCHANGE_TIMEOUT_MS`) : un verrou de session ne tiendrait pas
+ * derrière le pooler en mode transaction, et un verrou rendu avant la réponse laisserait un second échange présenter le
+ * même jeton de rafraîchissement.
  */
 export function tokenStore(db: PlatformDb, accountId: string, opened: OpenedSecret, reopen: (ciphertext: string) => Record<string, string>): TokenStore {
   return {
@@ -90,23 +93,25 @@ export function tokenStore(db: PlatformDb, accountId: string, opened: OpenedSecr
       return true
     },
     exclusive: (boundMs, run) =>
-      inTransaction(
-        db,
-        "tokenStore: token exchange",
-        async (sql) => {
-          await lockExchanges(sql, accountId, boundMs)
-          const [row] = await sql<{ secret: string | null; version: string | null }[]>`
-            select platform.account_secret(${accountId}) as secret, to_json(a.secret_updated_at) #>> '{}' as version
-              from platform.accounts a where a.id = ${accountId}`
-          let fields: Record<string, string> | null = null
-          if (row?.secret && row.version !== opened.version) {
-            fields = reopen(row.secret)
-            opened.fields = fields
-            opened.version = row.version
-          }
-          return run({ token: await readToken(sql, accountId), fields })
-        },
-        "server",
+      withExchangePlace(boundMs, () =>
+        inTransaction(
+          db,
+          "tokenStore: token exchange",
+          async (sql) => {
+            await lockExchanges(sql, accountId, boundMs)
+            const [row] = await sql<{ secret: string | null; version: string | null }[]>`
+              select platform.account_secret(${accountId}) as secret, to_json(a.secret_updated_at) #>> '{}' as version
+                from platform.accounts a where a.id = ${accountId}`
+            let fields: Record<string, string> | null = null
+            if (row?.secret && row.version !== opened.version) {
+              fields = reopen(row.secret)
+              opened.fields = fields
+              opened.version = row.version
+            }
+            return run({ token: await readToken(sql, accountId), fields })
+          },
+          "server",
+        ),
       ),
   }
 }

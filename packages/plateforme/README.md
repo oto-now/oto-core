@@ -729,7 +729,7 @@ registerConnectors([messagerie.connector], {
 - **Rétention** : migration `20261019100000_platform_retention.sql`, puis, de votre tâche planifiée, sur la connexion
   d'administration : `pnpm exec oto-platform journal purge --journal-days 365 --feedback-days 730 --usage-months 12`,
   l'URL dans `PLATFORM_ADMIN_DATABASE_URL` (journal et journal de l'équipe plateforme ; tickets `feedback` ; détail du
-  grand livre de votre clé, migration `20261215171311`). Sans durée, rien n'est purgé.
+  grand livre de votre clé, migration `20261217105132`). Sans durée, rien n'est purgé.
 - **Fichiers en transit échus** : de votre tâche planifiée, toutes les 15 minutes par exemple, sur la connexion
   d'administration : `pnpm exec oto-platform transit purge`, avec `PLATFORM_ADMIN_DATABASE_URL` et les cinq variables
   `PLATFORM_STORAGE_*`. Elle retire, pour toutes les organisations, les fichiers en transit échus (ligne, puis objet)
@@ -977,13 +977,13 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
   disabledAccounts }` : combien de désignations `syncHostSeats` retirerait et combien de comptes il désactiverait, sans
   rien écrire (ni désignation, ni compte, ni identifiant en attente, ni journal) ni rien verrouiller. `max` est le
   plafond projeté, pas encore écrit chez l'hôte ; sans lui, celui de `registerOrgLimits`, avec les refus de
-  `syncHostSeats`. Migration `20261215230016`.
+  `syncHostSeats`. Migration `20261217105132`.
 - **Décompte des sièges sans personne** : pour facturer ses sièges depuis une tâche planifiée ou un webhook de paiement,
   le serveur de l'hôte appelle `hostSeatsUsage(orgId, connector)`, qui rend `{ max, used, linked }` comme
   `orgLimitsView.hostSeats` : le plafond lu chez l'hôte (`null` quand la source enregistrée ne le donne pas, une ligne
   au journal du serveur, ou sans source), les désignées et les comptes branchés. Une lecture : rien n'est écrit ni
   refusé pour un plafond absent ; un connecteur qui ne peut avoir de sièges, `invalid_arguments` ; une organisation
-  inconnue, `not_found`. Migration `20261217062640`.
+  inconnue, `not_found`. Migration `20261217105132`.
 - **File des identifiants libérés** : `pendingHostedReleases(connector)` rend, sans personne connectée, les
   identifiants chez le tiers en attente de suppression, `[{ linkedId, reason, queuedAt }]`, rangés par date : ceux
   qu'aucun compte en usage du connecteur ne porte plus, dans aucune organisation (la file n'a pas d'organisation ; un
@@ -991,7 +991,7 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
   `settleHostedRelease(connector, linkedId)`, qui le sort de la file sous son verrou s'il est toujours libéré : `true`,
   sinon `false` (relié de nouveau entre-temps, déjà sorti, ou de nouveau en usage). Supprimer d'abord, sortir ensuite :
   un arrêt entre les deux laisse l'identifiant en file, supprimé de nouveau au tour suivant (le tiers doit tenir une
-  suppression répétée pour faite). Migration `20261217062640`.
+  suppression répétée pour faite). Migration `20261217105132`.
 - **Compteurs sans session** : `orgUsage(orgId)` rend `{ members, pendingInvitations }` d'une organisation
   hors de toute requête d'une personne (tâche planifiée, webhook de paiement), pour prévenir d'un seuil sans
   refuser ; `null` pour une organisation inconnue.

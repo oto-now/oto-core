@@ -476,7 +476,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const first = call("lea")
     await asked.promise
     const second = call("lea")
-    const waited = await waitsForAdvisoryLock(admin, TOKEN_EXCHANGE_LOCK)
+    const waited = await waitsForAdvisoryLock(admin, TOKEN_EXCHANGE_LOCK, id)
     answer.resolve()
     const served = await Promise.all([first, second])
     const grants = provider.sent.filter((request) => request.url === TOKEN_URL).map((request) => new URLSearchParams(request.body).get("grant_type"))

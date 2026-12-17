@@ -21,7 +21,7 @@ import { requestJson, requestToken, type ApiRequest, type ConnectorApi, type Fet
 import { consentAccessToken, prepareUserConsent, usableToken, type UserConsentAuth } from "./oauth-user"
 import { prepareServiceAccount, serviceAccountToken, type ServiceAccountAuth } from "./service-account"
 import { addressProblem, resolveAddress, type AccountSettings, type AddressSpec } from "./settings"
-import { basicOf, clientPlacement, exchangeBoundMs, expiryOf, givenRefreshToken, sayableTokenError, tokenPrefix } from "./token-endpoint"
+import { basicOf, clientPlacement, exchangeBoundMs, expiryOf, givenRefreshToken, sayableTokenError, tokenEndpointApi, tokenPrefix } from "./token-endpoint"
 
 const HEADER_NAME = /^[A-Za-z0-9-]+$/
 const QUERY_NAME = /^[A-Za-z0-9_.-]+$/
@@ -383,7 +383,7 @@ async function exchangeNow(exchange: Exchange, credential: AccountCredential, se
     ...(auth.tokenRequest === "form" ? { form: pairs } : { body: Object.fromEntries(pairs) }),
     pacingKey: `token:${exchange.accountId}`,
   }
-  const api: ConnectorApi = { label, baseUrl: address.url, timeoutMs: exchange.timeoutMs, errors: [] }
+  const api = tokenEndpointApi(label, address.url, exchange.timeoutMs)
   const fetcher = exchange.fetcherFor(address.guarded)
   const answer = auth.kind === "refresh_token" ? await refreshAnswer(api, request, fetcher) : await clientAnswer(api, request, fetcher)
   const token = isJsonObject(answer) ? answer.access_token : undefined

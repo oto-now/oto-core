@@ -15,7 +15,7 @@ import type { ConnectorView, OAuthApplication } from "./definition"
 import { requestToken, type ApiRequest, type Fetch } from "./http"
 import { isScopeList, readAccessLevels } from "./levels"
 import { addressProblem, resolveAddress, type AddressSpec } from "./settings"
-import { clientPlacement, exchangeBoundMs, expiryOf, givenRefreshToken, sayableTokenError, tokenPrefix } from "./token-endpoint"
+import { clientPlacement, exchangeBoundMs, expiryOf, givenRefreshToken, sayableTokenError, tokenEndpointApi, tokenPrefix } from "./token-endpoint"
 
 /** Un jeton dont l'échéance tombe dans cette marge est renouvelé avant l'appel. */
 export const EXPIRY_MARGIN_MS = 60_000
@@ -243,7 +243,7 @@ async function tokenRequest(call: TokenEndpointCall, pairs: [string, string][]):
   const { url } = resolveAddress(auth.token, {}, [])
   const form: [string, string][] = [...pairs, ...resourcePair(auth), ...client.pairs]
   const request: ApiRequest = { method: "POST", path: "", headers: client.headers, form, pacingKey: call.pacingKey }
-  const api = { label: definition.label, baseUrl: url, timeoutMs: definition.timeoutMs, errors: [] }
+  const api = tokenEndpointApi(definition.label, url, definition.timeoutMs)
   const answer = await requestToken(api, request, call.fetcher)
   if (!answer.ok) {
     if (answer.error === "invalid_grant") return { refused: "grant" }

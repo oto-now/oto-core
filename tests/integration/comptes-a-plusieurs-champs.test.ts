@@ -16,6 +16,8 @@ import { loadOpenConnectors } from "../../packages/plateforme/server/connectors/
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import type { ConnectorView } from "../../packages/plateforme/server/connectors/definition"
 import type { Fetch } from "../../packages/plateforme/server/connectors/http"
+import { EXCHANGES_AT_ONCE, exchangePlaces } from "../../packages/plateforme/server/connectors/exchange-slots"
+import { TOKEN_EXCHANGE_TIMEOUT_MS } from "../../packages/plateforme/server/connectors/token-endpoint"
 import { TOKEN_EXCHANGE_LOCK } from "../../packages/plateforme/server/connectors/token-store"
 import { decryptCredential, encryptToken } from "../../packages/plateforme/server/connectors/vault"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
@@ -25,7 +27,7 @@ import { describedConnector } from "../factories/described-connector"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
 import { createSqlFixtures, SQL_SKIP_REASON, sqlConfigured, testAdminSql, type SqlFixtures, type SqlReferenceOrg } from "../helpers/sql"
-import { deferred, waitsForAdvisoryLock } from "../helpers/verrou-consultatif"
+import { advisoryLocks, deferred, waitsForAdvisoryLock } from "../helpers/verrou-consultatif"
 
 const VERSION = "20261008090000"
 const pending = (await pendingMigrations()).includes(VERSION)
@@ -34,6 +36,8 @@ const pending = (await pendingMigrations()).includes(VERSION)
 const BASIC = `t${hex(4)}`
 const EXCHANGE = `t${hex(4)}`
 const REFRESH = `t${hex(4)}`
+/** Un échange de jeton de rafraîchissement dont les fonctions ont un délai plus long que celui d'un échange. */
+const SLOW = `t${hex(4)}`
 const FIELDS = [
   { name: "client_id", label: "Client ID", secret: false },
   { name: "client_secret", label: "Client secret", secret: true },
@@ -74,6 +78,11 @@ function refreshConnector(): ConnectorView {
   }
 }
 
+function slowConnector(): ConnectorView {
+  const { credential, auth } = refreshConnector()
+  return { ...describedConnector(SLOW), credential, auth, timeoutMs: 30_000 }
+}
+
 const newSecret = () => `s_${randomBytes(12).toString("hex")}`
 const ORIGIN = "https://acme.test"
 
@@ -112,13 +121,14 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
 
   beforeAll(async () => {
     process.env.PLATFORM_VAULT_KEY = randomBytes(32).toString("base64")
-    registerConnectors([basicConnector(), exchangeConnector(), refreshConnector()])
+    registerConnectors([basicConnector(), exchangeConnector(), refreshConnector(), slowConnector()])
     fx = createSqlFixtures()
-    await fx.admin`insert into platform.connectors (name, label) values (${BASIC}, 'Crm'), (${EXCHANGE}, 'Crm'), (${REFRESH}, 'Crm')`
+    await fx.admin`insert into platform.connectors (name, label) values (${BASIC}, 'Crm'), (${EXCHANGE}, 'Crm'), (${REFRESH}, 'Crm'), (${SLOW}, 'Crm')`
     o = await fx.buildReferenceOrg()
     await fx.addActivation(o.org.id, BASIC)
     await fx.addActivation(o.org.id, EXCHANGE)
     await fx.addActivation(o.org.id, REFRESH)
+    await fx.addActivation(o.org.id, SLOW)
     const user = o.people.ada
     const db = fx.as(user)
     ada = { db, identity: await resolveIdentity(db, o.host, { userId: user.id, email: user.email }) }
@@ -131,7 +141,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     await fx?.cleanup()
     const admin = testAdminSql()
     try {
-      await admin`delete from platform.connectors where name in (${BASIC}, ${EXCHANGE}, ${REFRESH})`
+      await admin`delete from platform.connectors where name in (${BASIC}, ${EXCHANGE}, ${REFRESH}, ${SLOW})`
     } finally {
       await admin.end({ timeout: 5 })
     }
@@ -294,7 +304,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     // Le premier échange tient le verrou du compte, sa demande au tiers en cours ; le second l'attend.
     await asked.promise
     const second = call(`${REFRESH}.get_company`, live.label)
-    const waited = await waitsForAdvisoryLock(fx.admin, TOKEN_EXCHANGE_LOCK)
+    const waited = await waitsForAdvisoryLock(fx.admin, TOKEN_EXCHANGE_LOCK, live.id)
     answer.resolve()
     await Promise.all([first, second])
     expect([waited, sent, authorizations(send)]).toEqual([true, [entered.refresh_token], [`Bearer ${fresh}`, `Bearer ${fresh}`]])
@@ -309,7 +319,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const outcome = await fx.admin.begin(async (tx) => {
       await tx`select pg_catalog.pg_advisory_xact_lock(${TOKEN_EXCHANGE_LOCK}, pg_catalog.hashtext(${held.id}::text))`
       waiting = call(`${REFRESH}.get_company`, held.label)
-      const waited = await waitsForAdvisoryLock(fx.admin, TOKEN_EXCHANGE_LOCK)
+      const waited = await waitsForAdvisoryLock(fx.admin, TOKEN_EXCHANGE_LOCK, held.id)
       await call(`${REFRESH}.get_company`, other.label)
       return [waited, exchanges(send)]
     })
@@ -331,5 +341,57 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     vi.stubGlobal("fetch", send)
     await call(`${EXCHANGE}.get_company`, live.label)
     expect([exchanges(send), authorizations(send)]).toEqual([1, [`Bearer ${refused}`, `Bearer ${newer}`]])
+  })
+
+  it("should cut a token endpoint that does not answer at the short delay of an exchange, give its lock and its place back, and exchange again after", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const live = await account(SLOW)
+    await set(live.id, { secret: { client_id: newSecret(), client_secret: newSecret(), refresh_token: newSecret() } })
+    // Le point de jeton ne répond jamais : seul le délai de la demande (son signal) la coupe, mesuré de l'envoi à la
+    // coupure ; sous le délai des fonctions du connecteur (30 s), il tiendrait 30 s.
+    const cuts: number[] = []
+    const mute = vi.fn<Fetch>((_url, init) => {
+      const sent = Date.now()
+      return new Promise<Response>((_resolve, reject) =>
+        init.signal?.addEventListener("abort", () => {
+          cuts.push(Date.now() - sent)
+          reject(init.signal?.reason)
+        }),
+      )
+    })
+    vi.stubGlobal("fetch", mute)
+    const refused = await refusal(call(`${SLOW}.get_company`, live.label))
+    expect([refused.code, refused.message, refused.details]).toEqual(["upstream_error", "Crm did not answer within 12 s. Retry later.", { reason: "timeout" }])
+    expect([mute.mock.calls.length, cuts.length, cuts[0] >= TOKEN_EXCHANGE_TIMEOUT_MS - 50, cuts[0] < 30_000]).toEqual([1, 1, true, true])
+    expect([await advisoryLocks(fx.admin, TOKEN_EXCHANGE_LOCK, live.id), exchangePlaces()]).toEqual([{ held: 0, waiting: 0 }, { taken: 0, waiting: 0 }])
+    const send = answering(async () => ({ access_token: newSecret(), expires_in: 3600 }))
+    await call(`${SLOW}.get_company`, live.label)
+    expect(exchanges(send)).toBe(1)
+  }, 60_000)
+
+  it("should hold a third exchange at the same time, on a third account, before it takes a connection, then serve it", async () => {
+    const accounts = [await account(REFRESH), await account(REFRESH), await account(REFRESH)]
+    for (const live of accounts) await set(live.id, { secret: { client_id: newSecret(), client_secret: newSecret(), refresh_token: newSecret() } })
+    const answer = deferred()
+    let asked = 0
+    const send = answering(async () => {
+      asked++
+      await answer.promise
+      return { access_token: newSecret(), expires_in: 3600 }
+    })
+    const [first, second] = accounts.slice(0, 2).map((live) => call(`${REFRESH}.get_company`, live.label))
+    await vi.waitFor(() => expect(asked).toBe(2), { timeout: 10_000 })
+    const third = call(`${REFRESH}.get_company`, accounts[2].label)
+    let locks: { held: number; waiting: number }[]
+    try {
+      await vi.waitFor(() => expect(exchangePlaces()).toEqual({ taken: EXCHANGES_AT_ONCE, waiting: 1 }), { timeout: 10_000 })
+      // Le troisième attend sa place en mémoire : ni transaction ouverte, ni verrou de son compte.
+      locks = await Promise.all(accounts.map((live) => advisoryLocks(fx.admin, TOKEN_EXCHANGE_LOCK, live.id)))
+    } finally {
+      answer.resolve()
+      await Promise.allSettled([first, second, third])
+    }
+    await Promise.all([first, second, third])
+    expect([locks.map((lock) => lock.held), exchanges(send), exchangePlaces()]).toEqual([[1, 1, 0], 3, { taken: 0, waiting: 0 }])
   })
 })
