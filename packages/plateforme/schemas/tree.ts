@@ -5,8 +5,11 @@ import * as z from "zod/v4"
 import { nodePathSchema } from "./nodes"
 import type { AccessLevelName } from "./rules"
 
-/** Les parties de l'arbre servies à la demande (`include=rules,file,links`) ; sans elles, l'arbre est celui du rail. */
-export const TREE_PARTS = ["rules", "file", "links"] as const
+/**
+ * Les parties de l'arbre servies à la demande (`include=rules,file,links,teams`) ; sans elles, l'arbre est celui du rail.
+ * `teams` porte, à côté de l'arbre et non sur ses nœuds, les équipes de l'organisation et celles de la personne (`TreeTeams`).
+ */
+export const TREE_PARTS = ["rules", "file", "links", "teams"] as const
 
 export type TreePart = (typeof TREE_PARTS)[number]
 
@@ -47,3 +50,9 @@ export type TreeFile = { id: string; name: string; mime: string; size: number }
 
 /** Un lien sortant publié d'une procédure vers un nœud que la personne lit (`include=links`). */
 export type TreeLink = { id: string; path: string }
+
+/**
+ * Les équipes servies avec l'arbre (`include=teams`), relues avec lui par le rail : celles de l'organisation, par nom (le
+ * dossier et le nom, ce que le layout de l'hôte sert au rail), et les dossiers de celles dont la personne est membre.
+ */
+export type TreeTeams = { teams: { slug: string; name: string }[]; memberOf: string[] }

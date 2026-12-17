@@ -13,7 +13,8 @@
 // `GET nodes/tree` (E11-S20, AC-1) : l'arbre visible, celui que le layout de l'hôte passe au rail, que le rail relit
 // seul à la navigation client, où Next ne rejoue pas le layout ; chaque nœud y porte le niveau de la personne, et
 // `?root=<chemin>` (un sous-arbre) et `?include=rules,file,links` (les parties à la demande) servent un hôte qui lit
-// par l'API. `GET nodes/revision?path=` (retour RET-008) : la seule révision, que l'écran d'une page ouverte relit toutes
+// par l'API ; `?include=teams`, les équipes de l'organisation et de la personne, que le rail relit avec son arbre.
+// `GET nodes/revision?path=` (retour RET-008) : la seule révision, que l'écran d'une page ouverte relit toutes
 // les 30 secondes pour voir ce qu'un assistant y a écrit.
 // `GET nodes/history`, `GET nodes/history/diff` et `POST nodes/restore` : l'historique des versions (`node-history.ts`).
 // `GET nodes/view?path=|id=` : la page entière d'un nœud (`NodeView` de `loadNode`, que l'hôte de référence lit en
@@ -112,7 +113,7 @@ export const nodesRoutes: ResourceRoutes = {
     },
     {
       // E11-S20 (AC-1) : le service du layout (`visibleTree`), qui filtre par niveau et borne à 5 000 nœuds (`truncated`).
-      // `?root=` et `?include=rules,file,links` : le service les valide. Une lecture : aucune ligne de journal.
+      // `?root=` et `?include=rules,file,links,teams` : le service les valide. Une lecture : aucune ligne de journal.
       params: 1,
       fixed: { 0: "tree" },
       async handle({ db, identity, request }) {

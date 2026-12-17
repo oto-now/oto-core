@@ -67,7 +67,9 @@ rejoue sur chaque lot, et les règles d'une valeur de tableau (`tables.ts` : `is
   visible de la personne (`visibleTree`, `{tree, truncated}`), celui que le layout de l'hôte passe au rail,
   lecture sans journal (E11-S20), chaque nœud avec son `id` et le niveau de la personne (`level`), un sous-arbre par
   `?root=<chemin>` et, par `?include=rules,file,links`, les règles propres sans nom de personne, le fichier d'une page
-  réduite à lui et les liens publiés d'une procédure (`tree-parts.ts`) ; `GET nodes/describe?ids=` lit un lot de 100
+  réduite à lui et les liens publiés d'une procédure (`tree-parts.ts`), par `?include=teams`, à côté de l'arbre, les
+  équipes de l'organisation (`teams`, dossier et nom) et celles de la personne (`memberOf`), que le rail relit avec son
+  arbre ; `GET nodes/describe?ids=` lit un lot de 100
   identifiants au plus (`describeNodesForScreen`, `node-descriptions.ts`) : l'état de `node.describe` et, d'un nœud lu,
   genre, chemin, titre, résumé, dernière modification et son auteur, enfants lus, niveau, règles sans nom de personne et
   fichier, en un nombre fixe d'instructions, lecture sans journal ; `PATCH nodes/rules` (`setNodesRules`, `rule-sets.ts`)

@@ -116,7 +116,7 @@ function repondre(reponse: Reponse): Response {
 /** Une relecture de l'arbre en panne : l'arbre montré reste (E11-S20, AC-6). */
 const PANNE: Reponse = { error: { code: "internal", message: "Internal error." } }
 
-/** L'arbre que rend une relecture (`GET nodes/tree`, E11-S20). */
+/** L'arbre que rend une relecture (`GET nodes/tree?include=teams`, E11-S20). */
 const arbreRelu = (tree: TreeNode[]): Reponse => ({ data: { tree, truncated: false } })
 
 /**
@@ -134,7 +134,7 @@ function simulerLAPI(...reponses: Reponse[]) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
-      if (url === "/api/platform/nodes/tree") {
+      if (url === "/api/platform/nodes/tree?include=teams") {
         relectures.nombre++
         return repondre(relectures.reponses.shift() ?? PANNE)
       }
@@ -1587,6 +1587,57 @@ describe("the teams where the person is a guest", () => {
     const sections = within(rail).getAllByRole("button", { name: /^Replier (Tout le monde|Finance|Support|Ventes|Privé)$/ })
     expect(sections.map((bouton) => bouton.getAttribute("aria-label"))).toEqual(["Replier Tout le monde", "Replier Finance", "Replier Support", "Replier Ventes", "Replier Privé"])
     expect(within(rail).getByRole("button", { name: "Créer dans Support" })).toBeInTheDocument()
+  })
+
+  // Le layout n'est pas rejoué à la navigation client : les équipes se relisent avec l'arbre (`include=teams`).
+  describe("re-read with the tree", () => {
+    const rail = () => screen.getByRole("navigation", { hidden: true })
+    const invitees = () => within(rail()).queryByRole("group", { name: LIBELLES_DE_LA_COQUE.SECTIONS_INVITEES.titre })
+    // Les mêmes objets à chaque rendu, comme les props d'un layout qui n'est pas rejoué.
+    const servies = { ...donnees, equipesDeLaPersonne: ["ventes"] }
+
+    it("should move a team the person joined since the page opened out of « Partagé avec vous », among her teams", async () => {
+      simulerLAPI()
+      relectures.reponses.push({ data: { tree: INVITEE, truncated: false, teams: TOUTES, memberOf: ["support", "ventes"] } })
+      const { rerender } = render(railA("/n/conseil/grille", servies))
+      expect(within(invitees()!).getByRole("button", { name: "Replier Support" })).toBeInTheDocument()
+
+      rerender(railA("/n/conseil", servies))
+
+      await waitFor(() => expect(within(invitees()!).queryByRole("button", { name: "Replier Support" })).toBeNull())
+      expect(within(rail()).getByRole("button", { name: "Replier Support" }).compareDocumentPosition(within(rail()).getByRole("button", { name: "Replier Privé" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(within(rail()).getByRole("button", { name: "Créer dans Support" })).toBeInTheDocument()
+      expect(within(invitees()!).getByRole("button", { name: "Replier Finance" })).toBeInTheDocument()
+    })
+
+    it("should give a team created since the page opened its own section, instead of « Tout le monde »", async () => {
+      const AVEC_MARKETING = [noeud("guide", "page", "Guide de Démo", [...INVITEE[0].children, noeud("marketing", "page", "Marketing", [noeud("marketing/plan", "page", "Plan de campagne")])])]
+      simulerLAPI()
+      relectures.reponses.push({ data: { tree: AVEC_MARKETING, truncated: false, teams: [...TOUTES, { slug: "marketing", name: "Marketing" }], memberOf: ["marketing", "ventes"] } })
+      const { rerender } = render(railA("/n/conseil/grille", servies))
+      expect(within(rail()).queryByRole("button", { name: "Replier Marketing" })).toBeNull()
+
+      rerender(railA("/n/conseil", servies))
+
+      await waitFor(() => expect(within(rail()).getByRole("button", { name: "Créer dans Marketing" })).toBeInTheDocument())
+      expect(within(invitees()!).queryByRole("button", { name: "Replier Marketing" })).toBeNull()
+      // Le dossier de l'équipe n'est pas une ligne : ses contenus le sont, dans sa section.
+      expect(within(rail()).queryByRole("link", { name: "Marketing" })).toBeNull()
+      expect(within(rail()).getByRole("link", { name: "Plan de campagne" })).toBeInTheDocument()
+    })
+
+    it("should keep the rail as before after a re-read for a host that does not name the person's teams", async () => {
+      simulerLAPI()
+      const RENOMMEE = [noeud("guide", "page", "Guide de Démo", [...ARBRE[0].children, noeud("support/faq", "page", "FAQ du support"), noeud("finance/mandat", "page", "Mandat SEPA")])]
+      relectures.reponses.push({ data: { tree: RENOMMEE, truncated: false, teams: TOUTES, memberOf: ["ventes"] } })
+      const { rerender } = render(railA("/n/conseil/grille", donnees))
+
+      rerender(railA("/n/conseil", donnees))
+
+      await waitFor(() => expect(within(rail()).getByRole("link", { name: "FAQ du support" })).toBeInTheDocument())
+      expect(invitees()).toBeNull()
+      expect(within(rail()).getByRole("button", { name: "Créer dans Support" })).toBeInTheDocument()
+    })
   })
 })
 
