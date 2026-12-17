@@ -76,6 +76,8 @@
     "@tailwindcss/postcss": "^4",
     "@testing-library/jest-dom": "^6",
     "@testing-library/react": "^16",
+    "@tiptap/core": "3.35.2",
+    "@tiptap/pm": "3.35.2",
     "@types/node": "^22",
     "@types/react": "^19",
     "@types/react-dom": "^19",
