@@ -57,17 +57,22 @@ export async function memberDirectory(db: PlatformDb, orgId: string): Promise<Di
 }
 
 /**
- * Les noms des personnes des comptes personnels de `rows`, par identifiant : l'annuaire ne se lit que si l'un d'eux est
- * personnel. La vue d'un compte y nomme son propriétaire (`accountView`).
+ * Les noms des personnes des comptes personnels de `rows`, et de qui les a ajoutés, par identifiant : l'annuaire ne se
+ * lit que si l'un d'eux est personnel ou dit qui l'a ajouté. La vue d'un compte y nomme son propriétaire et qui l'a
+ * ajouté (`accountView`).
  */
-export async function ownerNames(db: PlatformDb, orgId: string, rows: readonly { owner_kind: string }[]): Promise<Map<string, string>> {
-  const directory = rows.some((row) => row.owner_kind === "user") ? await memberDirectory(db, orgId) : []
+export async function ownerNames(db: PlatformDb, orgId: string, rows: readonly { owner_kind: string; created_by?: string | null }[]): Promise<Map<string, string>> {
+  const directory = rows.some((row) => row.owner_kind === "user" || (row.created_by ?? null) !== null) ? await memberDirectory(db, orgId) : []
   return new Map(directory.map((person) => [person.userId, person.name]))
 }
 
-/** Le propriétaire d'un compte tel que l'écran le lit : l'équipe nommée, ou la personne d'un compte personnel et son nom (`ownerNames`). */
-export function ownerView(kind: "org" | "team" | "user", row: { team_name: string | null; owner_user_id: string | null }, names: ReadonlyMap<string, string>): AccountView["owner"] {
-  if (kind === "team" && row.team_name !== null) return { kind, teamName: row.team_name }
+/** Le propriétaire d'un compte tel que l'écran le lit : l'équipe et son nom, ou la personne d'un compte personnel et son nom (`ownerNames`). */
+export function ownerView(
+  kind: "org" | "team" | "user",
+  row: { team_name: string | null; owner_team_id?: string | null; owner_user_id: string | null },
+  names: ReadonlyMap<string, string>,
+): AccountView["owner"] {
+  if (kind === "team" && row.team_name !== null) return { kind, ...(row.owner_team_id ? { teamId: row.owner_team_id } : {}), teamName: row.team_name }
   if (kind === "user" && row.owner_user_id !== null) return { kind, userId: row.owner_user_id, userName: names.get(row.owner_user_id) ?? null }
   return { kind }
 }

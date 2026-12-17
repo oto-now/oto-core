@@ -350,8 +350,19 @@ export type AccountView = {
   /**
    * Pour un compte personnel : sa personne (`userId`) et son nom dans l'annuaire (`userName`, `null` quand elle n'est
    * plus membre), que l'écran Connecteurs lit pour dire « Partagé par … » et pour reconnaître les comptes de l'appelant.
+   * Pour un compte d'équipe, l'identifiant de l'équipe (`teamId`) avec son nom : l'écran y reconnaît la règle de l'équipe
+   * propriétaire, qu'il lit comme le niveau de ses membres.
    */
-  owner: { kind: "org" | "team" | "user"; teamName?: string; userId?: string; userName?: string | null }
+  owner: { kind: "org" | "team" | "user"; teamId?: string; teamName?: string; userId?: string; userName?: string | null }
+  /** La date de création du compte (ISO 8601). Facultative : une vue construite par un hôte peut ne pas la porter. */
+  createdAt?: string
+  /**
+   * Qui a ajouté le compte (`accounts.created_by`) : son identifiant et son nom dans l'annuaire (`name` à `null` quand
+   * elle n'est plus membre), jamais son email ; `null` quand on ne le sait pas (compte créé avant la colonne, ou sans
+   * personne). L'écran le dit sous le nom d'un connecteur d'équipe ou d'organisation, dont la créatrice n'est pas la
+   * propriétaire.
+   */
+  createdBy?: { userId: string; name: string | null } | null
   mode: AccountMode
   status: "active" | "disabled" | "error"
   /** Ce que l'écran dit du secret, jamais sa valeur : les champs posés et la date de la dernière saisie. */

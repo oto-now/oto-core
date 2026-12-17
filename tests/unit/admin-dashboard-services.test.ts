@@ -134,11 +134,13 @@ describe("deactivationImpact (AC11, H123)", () => {
         const accounts = ref.readable(await listOrgAccounts(await ref.db("ada"), ref.identityOf("ada")))
 
         expect(accounts).toHaveLength(PAGE_AND_MORE + 3)
+        // Insérés hors session : qui les a ajoutés n'est pas connu (`created_by` nul).
+        const added = { createdAt: expect.any(String), createdBy: null }
         expect(accounts.filter((account) => !account.label.startsWith("Compte "))).toEqual([
           // Un compte simulé n'a ni secret ni réglage : l'écran le lit tel quel.
-          { id: "account:mail-old", label: "Mail Ancien", connector: "mail", owner: { kind: "org" }, mode: "simule", status: "disabled", mark: null, ...NO_SECRET, viewerLevel: "manage" },
-          { id: "account:mail-org", label: "Mail Org", connector: "mail", owner: { kind: "org" }, mode: "simule", status: "active", mark: null, ...NO_SECRET, viewerLevel: "manage" },
-          { id: "account:mail-ventes", label: "Mail Ventes", connector: "mail", owner: { kind: "team", teamName: "Ventes" }, mode: "simule", status: "active", mark: null, ...NO_SECRET, viewerLevel: "manage" },
+          { id: "account:mail-old", label: "Mail Ancien", connector: "mail", owner: { kind: "org" }, mode: "simule", status: "disabled", mark: null, ...NO_SECRET, viewerLevel: "manage", ...added },
+          { id: "account:mail-org", label: "Mail Org", connector: "mail", owner: { kind: "org" }, mode: "simule", status: "active", mark: null, ...NO_SECRET, viewerLevel: "manage", ...added },
+          { id: "account:mail-ventes", label: "Mail Ventes", connector: "mail", owner: { kind: "team", teamId: "team-ventes", teamName: "Ventes" }, mode: "simule", status: "active", mark: null, ...NO_SECRET, viewerLevel: "manage", ...added },
         ])
         // Ni le compte personnel de Claire, ni celui de P.
         expect(accounts.map((account) => account.label)).not.toContain("Mail Claire")
