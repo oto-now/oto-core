@@ -134,8 +134,8 @@ export {
   OPEN_ENTRY_DOMAINS_MAX,
 } from "./admin"
 export type { OpenEntry, OrgSettings, PersonOrganisation, SignupInput } from "./admin"
-export { moveNodeArgsSchema, moveNodeSchema } from "./move-node"
-export type { MoveNodeInput } from "./move-node"
+export { MOVE_SPACES, moveNodeArgsSchema, moveNodeSchema } from "./move-node"
+export type { MoveNodeInput, MoveSpace } from "./move-node"
 // Tableaux (E07-S01) : en-tête, grammaire de filtre et arguments des trois fonctions de lecture, que
 // lisent `server/tables/` (forms-patterns.md § Principe). `tableFilterSchema` et `tableRowReadSchema`
 // restent internes à `tables.ts` tant que seuls ses schémas et les tests les lisent.
@@ -259,8 +259,8 @@ export type {
   ShareView,
   TrashItem,
 } from "./node-gestures"
-export type { PublicTable } from "./node-gestures"
-export { PUBLIC_TABLE_ROWS_MAX } from "./node-gestures"
+export type { NodeSpaceInput, PublicTable, SpaceChangeImpact, SpacePass } from "./node-gestures"
+export { nodeSpaceSchema, PUBLIC_TABLE_ROWS_MAX } from "./node-gestures"
 export { nodeAccessArgsSchema, nodePublicLinkArgsSchema, nodeShareArgsSchema } from "./share-functions"
 export type { NodePublicLinkArgs, NodeShareArgs } from "./share-functions"
 // E10-S01 : Markdown et CSV. Le fichier d'une page (export et import), la lecture, la déduction, le contrôle et

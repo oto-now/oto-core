@@ -242,12 +242,13 @@ describe("How this workspace works (E05-S12, AC-10)", () => {
   // préférence à garder, écrite dans le Contexte privé et non dans la mémoire de l'assistant, une ligne, 130 de plus.
   // L'espace d'une création, ce qu'un membre lit et écrit par défaut et la question avant d'écrire là où d'autres lisent
   // (texte resserré par JB à la relecture), à la place des lignes des espaces, de l'accès et des anciens chemins : une
-  // ligne de moins, 220 caractères de plus.
-  it("should hold 18 lines and 3,650 characters at most with a 10-character prefix, the same for everyone", () => {
+  // ligne de moins, 220 caractères de plus. Un contenu Privé déplacé sous un dossier partagé y reste privé, sauf
+  // `space: "destination"` de `node.move` (décidé par JB le 17/12/2026) : la même ligne, 100 caractères de plus.
+  it("should hold 18 lines and 3,750 characters at most with a 10-character prefix, the same for everyone", () => {
     const rules = workspaceRules("abcdefghij")
     // La section et la ligne « ## This request » qui la suit dans le bloc code.
     expect(`${rules}\n## This request`.split("\n").length).toBeLessThanOrEqual(18)
-    expect(rules.length).toBeLessThanOrEqual(3_650)
+    expect(rules.length).toBeLessThanOrEqual(3_750)
     // AC5 (décision de JB) : une ligne, la plus courte, sur ce qui fait trouver une procédure ; le guide et le contrat gardent le détail.
     expect(rules).toContain(
       "\n- A procedure's title is the action in the words of those who ask for it (a verb and an object); its summary says what it does, then 3 to 5 ways people ask for it.\n",

@@ -6,12 +6,16 @@
 // `ConfirmDialog` nomme ceux qui gagnent, perdent ou changent d'accès, avec les mots de « Partager ». Sans
 // lui, la confirmation ne voyait que l'espace du chemin (HN-E05S10b-9) : une page rangée sous une page aux
 // accès propres, dans le même espace, partait sans rien dire.
-import { ACCESS_LEVEL_NAMES, moveImpactQuerySchema, type AccessChange, type MoveImpact } from "../../schemas"
+// Le passage dans l'espace de la destination (décidé par JB le 17/12/2026) : vers le dossier d'une équipe ou de Tout le
+// monde dont le contenu n'a pas l'espace, l'aperçu le propose (`impact.pass`) ; la question devient « Passer dans … ? »,
+// qui dit qui le verra et ses sous-pages qui le suivent, avec trois choix : passer, le laisser dans son espace, annuler.
+import { ACCESS_LEVEL_NAMES, moveImpactQuerySchema, type AccessChange, type MoveImpact, type MoveSpace, type SpacePass } from "../../schemas"
 import { appelerPlateforme } from "../api/client"
 import { messageDErreur } from "../api/messages"
 import { ConfirmDialog } from "../ds/react/confirm-dialog"
+import { Button } from "../ds/react/primitives"
 import type { RefusDuDeplacement } from "../noeud/deplacement-du-noeud"
-import { NIVEAUX_D_ACCES } from "../noeud/libelles"
+import { CHANGEMENT_D_ESPACE, NIVEAUX_D_ACCES } from "../noeud/libelles"
 import { DEPLACEMENT_RAIL } from "./libelles"
 
 /**
@@ -54,12 +58,52 @@ function PhrasesDeLImpact({ impact }: { impact: MoveImpact }) {
 /** Un déplacement demandé, avec son aperçu : le nœud, son nom, ses sous-contenus, les espaces quitté et d'arrivée. */
 export type DemandeConfirmee = { nom: string; sousContenus: number; impact: MoveImpact }
 
-type ConfirmationProps = { demande: DemandeConfirmee; enCours: boolean; confirmer: () => void; renoncer: () => void }
+/** `confirmer` : le déplacement envoyé, le contenu gardant son espace (`keep`) ou prenant celui de sa destination. */
+type ConfirmationProps = { demande: DemandeConfirmee; enCours: boolean; confirmer: (espace: MoveSpace) => void; renoncer: () => void }
 
-/** La confirmation d'un déplacement qui change qui voit le contenu (AC-b7) : ce qui change, puis « Déplacer » ou « Annuler ». */
-export function ConfirmationDuDeplacement({ demande, enCours, confirmer, renoncer }: ConfirmationProps) {
+const nomDeLEspace = (pass: SpacePass) => (pass.space === "all" ? DEPLACEMENT_RAIL.toutLeMonde : pass.name)
+
+/** La question du passage : qui le verra et ce qui suit, son refus s'il en a un, puis ce que change le déplacement sans passer. */
+function QuestionDuPassage({ demande, pass, enCours, confirmer, renoncer }: Omit<ConfirmationProps, "confirmer"> & { pass: SpacePass; confirmer: (espace: MoveSpace) => void }) {
+  const espace = nomDeLEspace(pass)
+  const { impact } = demande
+  const sansPasser = impact.totals.gained + impact.totals.lost + impact.totals.changed > 0
+  const pied = (
+    <>
+      <Button variant="secondary" onClick={renoncer}>
+        {DEPLACEMENT_RAIL.annuler}
+      </Button>
+      <Button variant="secondary" onClick={() => confirmer("keep")} disabled={enCours}>
+        {impact.before.space === "private" ? DEPLACEMENT_RAIL.laisserPrivee : DEPLACEMENT_RAIL.garderSonEspace}
+      </Button>
+      <Button variant="primary" onClick={() => confirmer("destination")} disabled={enCours || pass.blocked !== null} aria-busy={enCours}>
+        {DEPLACEMENT_RAIL.passerDans(espace)}
+      </Button>
+    </>
+  )
   return (
-    <ConfirmDialog open title={DEPLACEMENT_RAIL.confirmer(demande.nom)} confirmLabel={DEPLACEMENT_RAIL.geste} onConfirm={confirmer} onCancel={renoncer} busy={enCours}>
+    <ConfirmDialog open title={DEPLACEMENT_RAIL.passer(espace)} onCancel={renoncer} footer={pied}>
+      {pass.blocked === null && <p>{CHANGEMENT_D_ESPACE.apercu(pass.viewers, pass.heirs)}</p>}
+      {pass.blocked === "heirs" && <p>{DEPLACEMENT_RAIL.passageRefuse.heirs}</p>}
+      {pass.blocked === "destination" && <p>{DEPLACEMENT_RAIL.passageRefuse.destination(espace)}</p>}
+      {sansPasser && (
+        <>
+          <p>{DEPLACEMENT_RAIL.sansPasser}</p>
+          <PhrasesDeLImpact impact={impact} />
+        </>
+      )}
+    </ConfirmDialog>
+  )
+}
+
+/**
+ * La confirmation d'un déplacement (AC-b7) : le passage proposé quand l'aperçu en porte un ; sinon ce qui change, puis
+ * « Déplacer » ou « Annuler ».
+ */
+export function ConfirmationDuDeplacement({ demande, enCours, confirmer, renoncer }: ConfirmationProps) {
+  if (demande.impact.pass) return <QuestionDuPassage demande={demande} pass={demande.impact.pass} enCours={enCours} confirmer={confirmer} renoncer={renoncer} />
+  return (
+    <ConfirmDialog open title={DEPLACEMENT_RAIL.confirmer(demande.nom)} confirmLabel={DEPLACEMENT_RAIL.geste} onConfirm={() => confirmer("keep")} onCancel={renoncer} busy={enCours}>
       {/* L'espace est écrit sur le nœud (20261210074618) : un déplacement ne le change pas, la section du chemin n'est que l'adresse. */}
       <PhrasesDeLImpact impact={demande.impact} />
       {demande.sousContenus > 0 && <p>{DEPLACEMENT_RAIL.sousContenus(demande.sousContenus)}</p>}

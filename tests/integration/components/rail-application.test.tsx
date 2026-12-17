@@ -159,7 +159,7 @@ const membre = (name: string, before: Changement["before"], after: Changement["a
 function impact(surcharge: Partial<MoveImpact>): Reponse {
   const place = { space: "all", owner: "organisation Démo" } as const
   const totals = { gained: 0, lost: 0, changed: 0 }
-  return { data: { path: "conseil/grille", newPath: "grille", changes: true, before: place, after: place, gained: [], lost: [], changed: [], totals, ...surcharge } }
+  return { data: { path: "conseil/grille", newPath: "grille", changes: true, before: place, after: place, gained: [], lost: [], changed: [], totals, pass: null, ...surcharge } }
 }
 
 /** Ouvre au clavier le menu d'un déclencheur qui a le focus, puis choisit la ligne de ce rang (Entrée). */
@@ -770,6 +770,50 @@ describe("RailApplication, moving from the rail (E05-S10, AC-b7)", () => {
     fireEvent.click(confirmation.getByRole("button", { name: "Déplacer" }))
     await waitFor(() => expect(hote.naviguer).toHaveBeenCalledWith("/n/ventes/conseil"))
     expect(appels[1]).toEqual({ url: "/api/platform/nodes/move", methode: "POST", corps: { path: "conseil", new_path: "ventes/conseil" } })
+  })
+
+  // Décidé par JB le 17/12/2026 : vers le dossier d'une équipe, l'aperçu propose de passer dans son espace, toujours demandé.
+  it("should ask « Passer dans Ventes ? » when the preview proposes it, sending the pass, keeping it private, or nothing", async () => {
+    const prive = { space: "private", owner: "Claire Morel (personal)" } as const
+    const pass = { space: "team", name: "Ventes", viewers: 3, gained: 3, heirs: 2, blocked: null } as const
+    const proposee = impact({ changes: false, before: prive, after: prive, pass })
+    const appels = simulerLAPI(proposee, { data: { path: "ventes/conseil", moves: [] } }, proposee, { data: { path: "ventes/conseil", moves: [] } }, proposee)
+    const rail = monter()
+    const deplacer = () => {
+      choisirAuClavier(within(rail).getByRole("button", { name: "Autres actions sur Conseil" }), 0)
+      const choix = within(screen.getByRole("dialog", { name: "Déplacer « Conseil »" }))
+      choisirDansLaListe(choix.getByRole("combobox", { name: "Nouveau parent" }), "Ventes (ventes)")
+      fireEvent.click(choix.getByRole("button", { name: "Déplacer ici" }))
+    }
+
+    deplacer()
+    const question = within(await screen.findByRole("dialog", { name: "Passer dans Ventes ?" }))
+    expect(question.getByText("3 personnes la verront ; ses 2 sous-pages à vous la suivent.")).toBeInTheDocument()
+    expect(question.getAllByRole("button").map((bouton) => bouton.textContent).slice(-3)).toEqual(["Annuler", "Laisser privée", "Passer dans Ventes"])
+    fireEvent.click(question.getByRole("button", { name: "Passer dans Ventes" }))
+    await waitFor(() => expect(hote.naviguer).toHaveBeenCalledTimes(1))
+    expect(appels[1]).toEqual({ url: "/api/platform/nodes/move", methode: "POST", corps: { path: "conseil", new_path: "ventes/conseil", space: "destination" } })
+
+    deplacer()
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Passer dans Ventes ?" })).getByRole("button", { name: "Laisser privée" }))
+    await waitFor(() => expect(hote.naviguer).toHaveBeenCalledTimes(2))
+    expect(appels[3]).toEqual({ url: "/api/platform/nodes/move", methode: "POST", corps: { path: "conseil", new_path: "ventes/conseil" } })
+
+    deplacer()
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Passer dans Ventes ?" })).getByRole("button", { name: "Annuler" }))
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(appels).toHaveLength(5)
+  })
+
+  it("should not offer the pass a sub-page blocks, keeping the choice to leave it private", async () => {
+    const prive = { space: "private", owner: "Claire Morel (personal)" } as const
+    simulerLAPI(impact({ changes: false, before: prive, after: prive, pass: { space: "all", name: "Démo", viewers: 9, gained: 9, heirs: 0, blocked: "heirs" } }))
+    const rail = monter()
+    glisserSur(lien(rail, "Grille tarifaire"), lien(rail, "Notes"))
+    const question = within(await screen.findByRole("dialog", { name: "Passer dans Tout le monde ?" }))
+    expect(question.getByText("Elle ne peut pas y passer : une de ses sous-pages du même espace ne vous est pas gérée. Demandez à qui la gère.")).toBeInTheDocument()
+    expect(question.getByRole("button", { name: "Passer dans Tout le monde" })).toBeDisabled()
+    expect(question.getByRole("button", { name: "Laisser privée" })).toBeEnabled()
   })
 
   it("should say that nobody gains nor loses access, the space and owner kept", async () => {

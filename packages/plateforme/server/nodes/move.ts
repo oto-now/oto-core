@@ -11,30 +11,39 @@
 // l'identité du nœud gardée (ce qui pend au nœud le suit) ; le propriétaire explicite qui suit le nœud
 // (H71). Retiré : le rang (`after_id`), la remontée récursive (→ préfixe du chemin), le `False` muet
 // d'un nœud absent (→ `not_found`).
+//
+// Passer dans l'espace de la destination (décidé par JB le 17/12/2026) : avec `space: "destination"`, le nœud prend le
+// propriétaire de son nouveau parent, ses descendants du même espace avec lui, dans la transaction du déplacement
+// (`space-pass.ts`, les règles du transfert) ; `new_path` peut alors être son chemin, pour un passage sur place. Sans
+// lui, le nœud garde son espace, et la réponse dit quand un contenu Privé reste privé sous un dossier partagé.
 import { moveNodeSchema, type MoveNodeInput } from "../../schemas"
-import { ACCESS_LEVELS, describeOwner, moveLevels, nodeLevels, requireNodeLevel, reservedTo } from "../access"
+import { ACCESS_LEVELS, describeOwner, moveLevels, nodeLevels, requireNodeLevel, reservedTo, type Owner } from "../access"
 import type { PlatformDb } from "../db"
-import { fromDatabaseError, inTransaction, invalidInput, isPlatformError, isUniqueViolation, PlatformError } from "../errors"
+import { changedMeanwhile, fromDatabaseError, inTransaction, invalidInput, isPlatformError, isUniqueViolation, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { formatCount } from "./document"
-import { accessShift, accessShiftLines, type AccessShift } from "./exposure"
+import { accessShift, accessShiftLines, teamNames, type AccessShift } from "./exposure"
 import { LISTED_MAX } from "./limits"
 import { closestExisting, findNode, notAvailable, parentPath, refuseUnderRoot, ROOT_PATH, unknownNode, type NodeRow } from "./lookup"
 import { freePath, lastSegment } from "./segments"
+import { decideSpacePass, heirsIn, ownerOfRow, sameOwner, type SpacePassPlan } from "./space-pass"
 import { currentRevision } from "./store"
-import { ownerOf, teamOf } from "./view"
+import { memberNames, ownerOf, teamOf } from "./view"
 
 /** Un déplacement fait : chaque nœud visible, de son ancien chemin à son nouveau (AC6). */
 export type Move = { from: string; to: string }
 
-/**
- * Ce que rend `moveNode` : le texte, les déplacements nommés, la cible et l'équipe du journal (H07) ; `access`, sur
- * demande (`describeAccess`), qui gagne, perd ou change d'accès au nœud, dit aussi dans le texte.
- */
-export type MoveResult = { text: string; moves: Move[]; target: string; teamId: string | null; access?: AccessShift }
+/** L'espace du nœud après le déplacement : `changed` quand il a pris celui de sa destination, `followed` ses descendants qui l'ont suivi. */
+export type MovedSpace = { space: "private" | "team" | "everyone"; changed: boolean; followed: number }
 
-/** Ce que le service a décidé : le nœud, sa destination et son nouveau parent. */
-type Plan = { node: NodeRow; parent: NodeRow; newPath: string }
+/**
+ * Ce que rend `moveNode` : le texte, les déplacements nommés, la cible et l'équipe du journal (H07), l'espace du nœud ;
+ * `access`, sur demande (`describeAccess`), qui gagne, perd ou change d'accès au nœud, dit aussi dans le texte.
+ */
+export type MoveResult = { text: string; moves: Move[]; target: string; teamId: string | null; space: MovedSpace; access?: AccessShift }
+
+/** Ce que le service a décidé : le nœud, sa destination, son nouveau parent, et le passage d'espace demandé (sinon `null`). */
+type Plan = { node: NodeRow; parent: NodeRow; newPath: string; pass: SpacePassPlan | null }
 
 /** Un déplacement demandé (gestion) ou le chemin qui suit un titre publié (écriture, E11-S02). */
 type MoveAction = "move" | "rename"
@@ -141,14 +150,19 @@ async function decide(db: PlatformDb, identity: Identity, request: MoveNodeInput
   const found = await findNode(db, identity, request.path)
   if (!found) throw unknownNode(request.path, identity.org.prefix)
   const { node } = found
-  if (request.new_path === node.path) throw invalid(`new_path is already the path of ${node.path}.`)
+  // Un passage sur place (`space: "destination"` au chemin du nœud) : l'espace de son parent, sans bouger.
+  const inPlace = request.new_path === node.path && request.space === "destination"
+  if (request.new_path === node.path && !inPlace) throw invalid(`new_path is already the path of ${node.path}.`)
   await refuseStructure(db, identity, node)
   if (found.level < ACCESS_LEVELS.manage) await requireNodeLevel(db, identity, { id: node.id, path: node.path }, action)
   if (request.new_path.startsWith(`${node.path}/`)) throw underItself(node, request.new_path)
   const parent = await destinationParent(db, identity, node, request.new_path)
-  // La gestion sur le nœud et l'écriture sur la destination suffisent : un déplacement ne change pas l'espace écrit sur
-  // le nœud (migration 20261210074618), seul un partage ou un transfert le fait.
-  return { node, parent, newPath: await freeDestination(db, identity, node, { parent, newPath: request.new_path }) }
+  // La gestion sur le nœud et l'écriture sur la destination suffisent : un déplacement garde l'espace écrit sur le nœud
+  // (migration 20261210074618), sauf le passage demandé, jugé comme un transfert (décidé par JB le 17/12/2026).
+  const pass = request.space === "destination" ? await decideSpacePass(db, identity, node, parent) : null
+  if (inPlace && !pass) throw invalid(`${node.path} is already in the space of ${parent.path}: nothing to change.`)
+  const newPath = inPlace ? node.path : await freeDestination(db, identity, node, { parent, newPath: request.new_path })
+  return { node, parent, newPath, pass }
 }
 
 /**
@@ -171,6 +185,11 @@ async function visibleSubtree(db: PlatformDb, identity: Identity, node: NodeRow)
   // Un filtre de liste compare `nodeLevels` à 1 seulement (`security-patterns.md § Droits dans le service`).
   const levels = await nodeLevels(db, identity, rows.map((row) => row.id))
   return rows.filter((row) => (levels.get(row.id) ?? ACCESS_LEVELS.none) >= ACCESS_LEVELS.read).sort((a, b) => (a.path < b.path ? -1 : 1))
+}
+
+/** Les descendants du même espace ont changé entre la décision et l'écriture : rien n'est écrit. */
+function passChanged(plan: Plan): PlatformError {
+  return changedMeanwhile("move: space pass", plan.node.id, `${plan.node.path} changed meanwhile: retry the move.`)
 }
 
 function treeChanging(identity: Identity): PlatformError {
@@ -211,18 +230,39 @@ async function refusal(db: PlatformDb, identity: Identity, request: MoveNodeInpu
  */
 async function applyMove(db: PlatformDb, identity: Identity, request: MoveNodeInput, decided: { plan: Plan; action: MoveAction }): Promise<void> {
   const { plan } = decided
+  // Le passage écrit le propriétaire dans la même instruction : la clause reste, le paramètre `passing` la neutralise.
+  const owner: Owner = plan.pass?.owner ?? { kind: "org", teamId: null, userId: null }
+  const passing = plan.pass !== null
   for (let attempt = 1; ; attempt++) {
     const { rows, error } = await db
-      .tx((sql) => sql<{ id: string }[]>`
-        update platform.nodes set parent_id = ${plan.parent.id}, path = ${plan.newPath}, updated_by = ${identity.user.id}
-         where org_id = ${identity.org.id} and id = ${plan.node.id} and revision = ${plan.node.revision}
-           and updated_at = ${plan.node.updated_at}::text::timestamptz
-        returning id`)
+      .tx(async (sql) => {
+        const moved = await sql<{ id: string }[]>`
+          update platform.nodes set parent_id = ${plan.parent.id}, path = ${plan.newPath}, updated_by = ${identity.user.id},
+                 owner_kind = case when ${passing}::boolean then ${owner.kind}::text else owner_kind end,
+                 owner_team_id = case when ${passing}::boolean then ${owner.teamId}::uuid else owner_team_id end,
+                 owner_user_id = case when ${passing}::boolean then ${owner.userId}::uuid else owner_user_id end
+           where org_id = ${identity.org.id} and id = ${plan.node.id} and revision = ${plan.node.revision}
+             and updated_at = ${plan.node.updated_at}::text::timestamptz
+          returning id`
+        if (moved.length === 0 || !plan.pass) return moved
+        // Les descendants du même espace, relus dans la transaction : s'ils ne sont plus ceux de la décision, rien n'est
+        // écrit (comme le transfert) ; sinon ils reçoivent le propriétaire, sous les mêmes droits (`nodes_gesture_guard`).
+        const { heirs } = plan.pass
+        const now = await heirsIn(sql, identity.org.id, plan.node)
+        if (now.length !== heirs.length || now.some((id, i) => id !== heirs[i])) throw passChanged(plan)
+        if (heirs.length > 0) {
+          await sql`
+            update platform.nodes set owner_kind = ${owner.kind}, owner_team_id = ${owner.teamId}, owner_user_id = ${owner.userId}, updated_by = ${identity.user.id}
+             where org_id = ${identity.org.id} and id in ${sql(heirs)}`
+        }
+        return moved
+      })
       .then(
         (updated) => ({ rows: updated, error: null }),
         (failed: { code?: string }) => ({ rows: [], error: failed }),
       )
     if (!error && rows.length > 0) return
+    if (isPlatformError(error)) throw error
     if (!error) {
       // Aucune ligne après une décision positive : la course se journalise d'abord, les portes ne le font pas.
       console.error("[platform] move: node changed before its update", plan.node.id)
@@ -247,6 +287,7 @@ async function currentPaths(db: PlatformDb, identity: Identity, ids: readonly st
 
 /** Le texte de l'AC6 : chaque nœud nommé, puis ce que deviennent les anciens chemins ; 50 lignes au plus. */
 function movedText(plan: Plan, moves: readonly Move[]): string {
+  if (plan.newPath === plan.node.path) return `${plan.node.path} stays at its path: only its space changes.`
   if (moves.length <= 1) return `Moved ${plan.node.path} to ${plan.newPath}.\nThe old path stays valid: tools called with it are redirected.`
   const listed = moves.slice(0, LISTED_MAX).map((move) => `- ${move.from} → ${move.to}`)
   const more = moves.length - listed.length
@@ -256,6 +297,42 @@ function movedText(plan: Plan, moves: readonly Move[]): string {
     ...(more > 0 ? [`- … and ${formatCount(more)} more`] : []),
     "The old paths stay valid: tools called with them are redirected.",
   ].join("\n")
+}
+
+const SPACES = { user: "private", team: "team", org: "everyone" } as const
+
+/** Un espace dit à l'assistant : « everyone », « team Ventes », « your private space », « the private space of Léa Roux ». */
+async function spaceWords(db: PlatformDb, identity: Identity, owners: readonly Owner[]): Promise<(owner: Owner) => string> {
+  const teams = await teamNames(db, identity, owners.flatMap((owner) => (owner.kind === "team" && owner.teamId ? [owner.teamId] : [])))
+  const others = owners.some((owner) => owner.kind === "user" && owner.userId !== identity.user.id) ? await memberNames(db, identity.org.id) : new Map<string, string>()
+  return (owner) => {
+    if (owner.kind === "org") return "everyone"
+    if (owner.kind === "team") return `team ${teams.get(owner.teamId ?? "") ?? "of the folder"}`
+    if (owner.userId === identity.user.id) return "your private space"
+    return `the private space of ${others.get(owner.userId ?? "") ?? "a former member"}`
+  }
+}
+
+/**
+ * La ligne d'espace de la réponse (décidé par JB le 17/12/2026) : le passage fait, avec les descendants qui ont suivi ; ou,
+ * quand un contenu Privé reste privé sous le dossier d'une équipe ou de Tout le monde, qui ne le voit pas et comment le
+ * passer (`space: "destination"` au chemin d'arrivée). Aucune ligne sinon.
+ */
+async function spaceLine(db: PlatformDb, identity: Identity, plan: Plan): Promise<string | null> {
+  const before = ownerOfRow(plan.node)
+  const destination = ownerOfRow(plan.parent)
+  if (!before || !destination) return null
+  if (plan.pass) {
+    const words = await spaceWords(db, identity, [before, plan.pass.owner])
+    const followed = plan.pass.heirs.length
+    const heirs = followed === 0 ? "" : `, with ${formatCount(followed)} ${followed === 1 ? "content" : "contents"} under it of the same space`
+    return `Space: now ${words(plan.pass.owner)} (was ${words(before)})${heirs}.`
+  }
+  if (before.kind !== "user" || destination.kind === "user" || sameOwner(before, destination)) return null
+  const words = await spaceWords(db, identity, [before, destination])
+  const call = JSON.stringify({ path: plan.newPath, new_path: plan.newPath, space: "destination" })
+  const who = destination.kind === "org" ? "the other members" : `the members of ${words(destination)}`
+  return `Space: it stays in ${words(before)}: under ${plan.parent.path}, ${who} do not see it. To put it in ${words(destination)}, ask the user, then call node.move with ${call}.`
 }
 
 /**
@@ -279,16 +356,22 @@ export async function moveNode(
   refuseUnderRoot(request.new_path)
   const plan = await decide(db, identity, request, action)
   const named = await visibleSubtree(db, identity, plan.node)
-  const levels = describeAccess ? await moveLevels(db, identity, { nodeId: plan.node.id, parentId: plan.parent.id, newPath: plan.newPath }) : null
+  const levels = describeAccess
+    ? await moveLevels(db, identity, { nodeId: plan.node.id, parentId: plan.parent.id, newPath: plan.newPath, ...(plan.pass ? { owner: plan.pass.owner } : {}) })
+    : null
   if (describeAccess && !levels) throw unknownNode(request.path, identity.org.prefix)
   await applyMove(db, identity, request, { plan, action })
   const paths = await currentPaths(db, identity, named.map((row) => row.id))
   const moves = named.flatMap((row) => {
     const to = paths.get(row.id)
-    return to === undefined ? [] : [{ from: row.path, to }]
+    // Un passage sur place ne déplace rien : aucun chemin n'a changé.
+    return to === undefined || to === row.path ? [] : [{ from: row.path, to }]
   })
   const owner = await ownerOf(db, plan.node.id)
-  const result = { text: movedText(plan, moves), moves, target: plan.newPath, teamId: teamOf(owner) }
+  const space: MovedSpace = { space: SPACES[owner?.kind ?? "user"], changed: plan.pass !== null, followed: plan.pass?.heirs.length ?? 0 }
+  const line = describeAccess ? await spaceLine(db, identity, plan) : null
+  const text = [movedText(plan, moves), ...(line ? [line] : [])].join("\n")
+  const result = { text, moves, target: plan.newPath, teamId: teamOf(owner), space }
   if (!levels) return result
   const access = await accessShift(db, identity, levels)
   return { ...result, text: [result.text, ...accessShiftLines(access)].join("\n"), access }

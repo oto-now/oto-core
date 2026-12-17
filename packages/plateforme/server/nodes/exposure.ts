@@ -29,8 +29,8 @@ function nameOf(level: AccessLevel): OpenLevel {
   return ACCESS_LEVEL_NAMES[level] as OpenLevel
 }
 
-/** Les noms des équipes, en une lecture, aucune sans équipe. */
-async function teamNames(db: PlatformDb, identity: Identity, teamIds: readonly string[]): Promise<Map<string, string>> {
+/** Les noms des équipes, en une lecture, aucune sans équipe ; lus aussi par la ligne d'espace de `node.move`. */
+export async function teamNames(db: PlatformDb, identity: Identity, teamIds: readonly string[]): Promise<Map<string, string>> {
   if (teamIds.length === 0) return new Map()
   const rows = await inTransaction(db, "exposure: team names", (sql) => sql<{ id: string; name: string }[]>`
     select id, name from platform.teams where org_id = ${identity.org.id} and id = any(${[...teamIds]}::uuid[])`)

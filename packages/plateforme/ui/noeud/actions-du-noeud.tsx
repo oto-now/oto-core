@@ -4,7 +4,8 @@
 // et du 03/12 sur l'ordre) : Historique des versions, Commentaires, Liens, puis « Partager » et « ⋯ » (« Plus d'actions »). Le menu « ⋯ » porte,
 // chacun seulement si son droit l'offre : « Télécharger en .md » ou « en .csv » (un contenu publié), « Transformer en
 // procédure » ou « en page » (qui écrit une page ou une procédure, depuis PR #176), et pour qui écrit un tableau
-// « Importer un fichier… » et « Réglages du tableau… », qui ouvrent leur dialogue. Un menu vide n'est pas rendu. L'issue
+// « Importer un fichier… » et « Réglages du tableau… », qui ouvrent leur dialogue, puis pour qui gère le contenu
+// « Changer d'espace… » (décidé par JB le 17/12/2026). Un menu vide n'est pas rendu. L'issue
 // d'un geste se dit sous la rangée (`order-last`, pleine largeur). Sous 640 px, « Historique des versions » et « Liens »
 // passent de la rangée en tête du menu (maquette « Mobile »), pour que la rangée tienne sur une ligne. Reçoit les liens
 // et le partage déjà rendus par le serveur. Sans lui, les gestes rares d'un contenu resteraient en boutons visibles, au même poids que « Partager ».
@@ -13,6 +14,7 @@ import { ArrowsLeftRight } from "@phosphor-icons/react/dist/csr/ArrowsLeftRight"
 import { ClockCounterClockwise } from "@phosphor-icons/react/dist/csr/ClockCounterClockwise"
 import { DotsThree } from "@phosphor-icons/react/dist/csr/DotsThree"
 import { DownloadSimple } from "@phosphor-icons/react/dist/csr/DownloadSimple"
+import { FolderSimpleUser } from "@phosphor-icons/react/dist/csr/FolderSimpleUser"
 import { GearSix } from "@phosphor-icons/react/dist/csr/GearSix"
 import { LinkSimple } from "@phosphor-icons/react/dist/csr/LinkSimple"
 import { UploadSimple } from "@phosphor-icons/react/dist/csr/UploadSimple"
@@ -29,10 +31,11 @@ import { IconButton } from "../ds/react/primitives"
 import { Tooltip } from "../ds/react/tooltip"
 import { useRafraichir } from "../hote/rafraichir"
 import { ReglagesDuTableau } from "../tableau/options-du-tableau"
+import { ChangementDEspace, type EspacePropose } from "./changement-d-espace"
 import { BoutonDesCommentaires } from "./commentaires/bouton-des-commentaires"
 import { useTransformation } from "./genre-du-noeud"
 import { useHistorique } from "./historique-du-noeud"
-import { ACTIONS } from "./libelles"
+import { ACTIONS, CHANGEMENT_D_ESPACE } from "./libelles"
 
 /** « Transformer » : le genre montré, ce qui bloque, et les blocs où un refus ancre « Aller au bloc ». */
 export type GenreModifiable = { genre: "page" | "procedure"; titre: string; sousUneProcedure: boolean; blocs: readonly { id: string; ref: string }[] }
@@ -40,12 +43,16 @@ export type GenreModifiable = { genre: "page" | "procedure"; titre: string; sous
 /** Ce qu'écrit qui écrit un tableau : son en-tête publié, et un changement d'en-tête en attente qui bloque ses réglages. */
 export type TableauModifiable = { chemin: string; titre: string; entete: TableHeader; enAttente: boolean }
 
+/** « Changer d'espace… », pour qui gère un contenu qui peut en changer : son titre et les espaces proposés. */
+export type EspaceModifiable = { titre: string; espaces: readonly EspacePropose[] }
+
 export type ActionsDuNoeudProps = {
   chemin: string
   /** Un contenu publié se télécharge, et a un historique : son format, nul jamais publié. */
   telechargement: "md" | "csv" | null
   genre: GenreModifiable | null
   tableau: TableauModifiable | null
+  espace: EspaceModifiable | null
   /** Le bouton « Liens » et son popover, rendus par le serveur. */
   liens?: ReactNode
   /** « Partager » et son popover, rendus par le serveur ; absent, l'en-tête n'a pas d'accès. */
@@ -83,11 +90,12 @@ type EntreesDuMenu = {
   transformer: MenuItem | null
   importer: (() => void) | null
   regler: (() => void) | null
+  changerDEspace: (() => void) | null
 }
 
 /** Les entrées du menu, dans l'ordre de la maquette, seulement celles que le droit offre. */
 function entreesDuMenu(entrees: EntreesDuMenu): MenuItem[] {
-  const { historique, liens, telecharger, transformer, importer, regler } = entrees
+  const { historique, liens, telecharger, transformer, importer, regler, changerDEspace } = entrees
   return [
     ...(historique ? [{ label: ACTIONS.historique, icon: glyphe(ClockCounterClockwise), onSelect: historique }] : []),
     ...(liens ? [{ label: ACTIONS.liens, icon: glyphe(LinkSimple), onSelect: liens }] : []),
@@ -95,6 +103,7 @@ function entreesDuMenu(entrees: EntreesDuMenu): MenuItem[] {
     ...(transformer ? [{ ...transformer, icon: glyphe(ArrowsLeftRight) }] : []),
     ...(importer ? [{ label: IMPORT.entree, icon: glyphe(UploadSimple), onSelect: importer }] : []),
     ...(regler ? [{ label: ACTIONS.reglagesDuTableau, icon: glyphe(GearSix), onSelect: regler }] : []),
+    ...(changerDEspace ? [{ label: CHANGEMENT_D_ESPACE.action, icon: glyphe(FolderSimpleUser), onSelect: changerDEspace }] : []),
   ]
 }
 
@@ -154,9 +163,9 @@ function useEntreesEtroites(telechargement: "md" | "csv" | null) {
   }
 }
 
-function Rangee({ chemin, telechargement, tableau, liens, partage, transformer, issue }: RangeeProps) {
+function Rangee({ chemin, telechargement, tableau, espace, liens, partage, transformer, issue }: RangeeProps) {
   const { entree: telecharger, refus } = useTelechargement(chemin, telechargement)
-  const [dialogue, setDialogue] = useState<"import" | "reglages" | null>(null)
+  const [dialogue, setDialogue] = useState<"import" | "reglages" | "espace" | null>(null)
   const rafraichir = useRafraichir()
   const etroites = useEntreesEtroites(telechargement)
   const items = entreesDuMenu({
@@ -166,6 +175,7 @@ function Rangee({ chemin, telechargement, tableau, liens, partage, transformer, 
     transformer,
     importer: tableau ? () => setDialogue("import") : null,
     regler: tableau ? () => setDialogue("reglages") : null,
+    changerDEspace: espace ? () => setDialogue("espace") : null,
   })
   return (
     <>
@@ -201,6 +211,7 @@ function Rangee({ chemin, telechargement, tableau, liens, partage, transformer, 
           }}
         />
       )}
+      {espace && dialogue === "espace" && <ChangementDEspace chemin={chemin} titre={espace.titre} espaces={espace.espaces} fermer={() => setDialogue(null)} />}
       {tableau && <ReglagesDuTableau entete={tableau.entete} enAttente={tableau.enAttente} open={dialogue === "reglages"} onClose={() => setDialogue(null)} />}
     </>
   )

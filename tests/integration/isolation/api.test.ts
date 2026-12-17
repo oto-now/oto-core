@@ -87,6 +87,8 @@ describe.skipIf(!sqlConfigured)(
           body: { path: MARKERS.procedure.path, title: "Intrus", summary: "Intrus.", ops: [{ op: "add_section", section: "Intrus", text: "Intrus." }] },
         },
         { name: "move a node of B", method: "POST", path: "nodes/move", body: { path: MARKERS.page.path, new_path: "zz_deplace" } },
+        { name: "pass a node of B into the space of its folder", method: "POST", path: "nodes/move", body: { path: MARKERS.page.path, new_path: MARKERS.page.path, space: "destination" } },
+        { name: "change the space of a node of B", method: "POST", path: "nodes/space", body: { path: MARKERS.page.path, space: "everyone" } },
         { name: "handle a ticket of B", method: "PATCH", path: `feedback/${ticketOfB}`, body: { state: "acknowledged" } },
         { name: "revoke a platform access to B", method: "POST", path: `platform-access/${ids.grant}/revoke`, body: {} },
       ]

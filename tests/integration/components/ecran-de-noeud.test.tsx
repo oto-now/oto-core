@@ -2,10 +2,11 @@ import type { ComponentProps, ReactNode } from "react"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { NodeView, TreeNode } from "@otomata_tech/oto_platform/schemas"
-import { ContexteDeLHote, EcranDeNoeud, EcranDeNoeudChargement } from "@otomata_tech/oto_platform/ui"
+import { ContexteDeLHote, ContexteDeRafraichissement, EcranDeNoeud, EcranDeNoeudChargement } from "@otomata_tech/oto_platform/ui"
 import { cheminsCites } from "../../../packages/plateforme/ui/noeud/corps-du-noeud"
 import { texteDuBloc } from "../../helpers/champ-du-bloc"
 import { simulerLesDialogues } from "../../helpers/dialogue"
+import { choisirDansLaListe, libellesDesChoix } from "../../helpers/liste-de-choix"
 import { avecCle, bloc, ID, PAGE, simulerLAPI, vueDuNoeud } from "../../helpers/noeud"
 
 // L'écran d'un nœud (E05-S02 : AC1 à AC9, AC14, AC17, AC19 ; E05-S09, partie c1 : porté d'oto-frontend ;
@@ -691,7 +692,9 @@ describe("EcranDeNoeud, réglages d'un tableau (E11-S01, AC-g1, AC-g6 ; refonte 
   it("should offer « Importer un fichier… » and « Réglages du tableau… » after « Télécharger » (.csv) in « ⋯ » for a table read at the write or manage level, the latter opening « Réglages du tableau »", () => {
     for (const level of [2, 3] as const) {
       rendre({ noeud: { data: tableau({ level }) }, complement: <p>La grille du tableau</p> })
-      expect(entreesDuMenu()).toEqual(["Télécharger pour tableur (.csv)", "Importer un fichier…", "Réglages du tableau…"])
+      // Au niveau gestion, « Changer d'espace… » ferme le menu (décidé par JB le 17/12/2026).
+      const espace = level === 3 ? ["Changer d'espace…"] : []
+      expect(entreesDuMenu()).toEqual(["Télécharger pour tableur (.csv)", "Importer un fichier…", "Réglages du tableau…", ...espace])
       fireEvent.click(screen.getByRole("menuitem", { name: "Réglages du tableau…" }))
       expect(screen.getByRole("dialog", { name: "Réglages du tableau" })).toBeInTheDocument()
       cleanup()
@@ -787,5 +790,81 @@ describe("EcranDeNoeud, télécharger (E11-S05, AC-c1 to AC-c3 ; refonte #218)",
     expect(await screen.findByRole("alert")).toHaveTextContent("Ce tableau a trop de lignes pour un export : filtrez-le, ou demandez à un assistant de le lire par pages.")
     expect(requetes).toHaveBeenLastCalledWith("/api/platform/nodes/export?path=ventes%2Fmodele_relance", expect.objectContaining({ method: "GET" }))
     expect(clic).toHaveBeenCalledTimes(1)
+  })
+})
+
+// « Changer d'espace… » (décidé par JB le 17/12/2026) : au « ⋯ » de qui gère un contenu qui peut changer d'espace ; le
+// choix lit l'aperçu du service, le geste l'envoie, la page se relit ; un refus se dit dans le dialogue.
+describe("EcranDeNoeud, changer d'espace", () => {
+  const PRIVEE = { kind: "user", userName: "Léa Roux", you: true } as const
+
+  beforeEach(() => simulerLesDialogues())
+
+  it("should offer « Changer d'espace… » to who manages a content, never to a writer nor on a team folder", () => {
+    rendre({ noeud: { data: vueDuNoeud({ level: 3, owner: PRIVEE }) } })
+    expect(entreesDuMenu()).toContain("Changer d'espace…")
+    cleanup()
+    rendre({ noeud: { data: vueDuNoeud({ level: 2, owner: PRIVEE }) } })
+    expect(entreesDuMenu()).not.toContain("Changer d'espace…")
+    cleanup()
+    rendre({ chemin: "ventes", noeud: { data: vueDuNoeud({ path: "ventes", level: 3 }) } })
+    expect(entreesDuMenu()).not.toContain("Changer d'espace…")
+  })
+
+  it("should propose the other spaces, read who will see it on the choice, then pass it and reload the page, a refusal said in the dialog", async () => {
+    const appels: { url: string; methode: string; corps: unknown }[] = []
+    const reponses = [
+      { status: 403, body: { error: { code: "forbidden", message: "cannot go to everyone" } } },
+      { status: 200, body: { data: { path: "ventes/modele_relance", unchanged: false, viewers: 3, gained: 3, heirs: 1 } } },
+      { status: 200, body: { data: { path: "ventes/modele_relance", changed: 2 } } },
+    ]
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (adresse, init) => {
+        if (lectureDesFils(adresse)) return sansFil()
+        appels.push({ url: String(adresse), methode: init?.method ?? "GET", corps: init?.body ? JSON.parse(String(init.body)) : undefined })
+        const suite = reponses.shift()
+        return new Response(JSON.stringify(suite?.body ?? {}), { status: suite?.status ?? 500 })
+      }),
+    )
+    const rafraichir = vi.fn()
+    render(
+      <ContexteDeRafraichissement.Provider value={rafraichir}>
+        <ContexteDeLHote.Provider value={{ Lien: "a", chemin: "", naviguer }}>
+          <EcranDeNoeud
+            chemin="ventes/modele_relance"
+            noeud={{ data: vueDuNoeud({ level: 3, owner: PRIVEE }) }}
+            arbre={{ data: { tree: ARBRE, truncated: false } }}
+            equipes={{ data: [{ slug: "ventes", name: "Ventes" }] }}
+            handle="lea"
+            nomOrganisation="Démo"
+            versionPubliee={false}
+            Lien={LienDeTest}
+            hrefDuChemin={(chemin) => `/n/${chemin}`}
+            prefixeDesPages="/n/"
+          />
+        </ContexteDeLHote.Provider>
+      </ContexteDeRafraichissement.Provider>,
+    )
+    entreesDuMenu()
+    fireEvent.click(screen.getByRole("menuitem", { name: "Changer d'espace…" }))
+    const dialogue = within(screen.getByRole("dialog", { name: "Changer l'espace de « Modèle de relance »" }))
+    const liste = dialogue.getByRole("combobox", { name: "Nouvel espace" })
+    // Son propre Privé, l'espace actuel, n'est pas proposé.
+    expect(libellesDesChoix(liste)).toEqual(["Tout le monde", "Ventes"])
+    choisirDansLaListe(liste, "Tout le monde")
+    expect(await dialogue.findByText("Ce changement d'espace vous est refusé : il faut gérer ce contenu et chacune de ses sous-pages du même espace, et pouvoir écrire dans l'espace choisi.")).toBeInTheDocument()
+    expect(dialogue.getByRole("button", { name: "Passer dans Tout le monde" })).toBeDisabled()
+
+    choisirDansLaListe(liste, "Ventes")
+    expect(await dialogue.findByText("3 personnes la verront ; sa sous-page à vous la suit.")).toBeInTheDocument()
+    fireEvent.click(dialogue.getByRole("button", { name: "Passer dans Ventes" }))
+    await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(1))
+    expect(appels).toEqual([
+      { url: "/api/platform/nodes/space?path=ventes%2Fmodele_relance&space=everyone", methode: "GET", corps: undefined },
+      { url: "/api/platform/nodes/space?path=ventes%2Fmodele_relance&space=team%3Aventes", methode: "GET", corps: undefined },
+      { url: "/api/platform/nodes/space", methode: "POST", corps: { path: "ventes/modele_relance", space: "team:ventes" } },
+    ])
+    expect(screen.queryByRole("dialog", { name: "Changer l'espace de « Modèle de relance »" })).toBeNull()
   })
 })
