@@ -5,7 +5,8 @@
 // parti, sans consommer la demande, et refuse un `state` sans demande en cours sans renvoyer nulle part ; l'origine
 // retenue est celle de confiance de l'organisation, et n'est rendue que si son hôte est une de ses adresses ; un `state`
 // rejoué sur une autre organisation y est refusé ; sans l'option, l'adresse de retour de chaque organisation, et pas de
-// retour commun. Deux organisations aux mêmes personnes ; un fournisseur OAuth simulé (`fetch` remplacé, aucun réseau),
+// retour commun. À une adresse commune, pour l'organisation que l'hôte désigne, l'origine retenue est celle des liens que
+// l'hôte donne, hors d'`org_domains`, et le consentement va jusqu'au bout. Deux organisations aux mêmes personnes ; un fournisseur OAuth simulé (`fetch` remplacé, aucun réseau),
 // qui exige au code la même adresse de retour qu'à l'autorisation. Jetons et secrets tirés à l'exécution.
 import { createHash, randomBytes } from "crypto"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
@@ -14,7 +15,7 @@ import { startConnectorConsent } from "../../packages/plateforme/server/connecto
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import type { Fetch } from "../../packages/plateforme/server/connectors/http"
 import { PlatformError } from "../../packages/plateforme/server/errors"
-import { resolveIdentity } from "../../packages/plateforme/server/identity"
+import { resolveIdentity, type OrgLinks, type ServedOrg } from "../../packages/plateforme/server/identity"
 import { consentConnector, TEST_APPLICATION } from "../factories/described-connector"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
@@ -23,6 +24,9 @@ import { spyDb, SQL_SKIP_REASON, sqlConfigured, testAdminSql, writesOf, type Sql
 
 const VERSION = "20261210073911"
 const pending = (await pendingMigrations()).includes(VERSION)
+/** Le retour commun qui admet l'origine commune d'une organisation désignée par l'hôte. */
+const DESIGNATED = "20261217065217"
+const designatedPending = (await pendingMigrations()).includes(DESIGNATED)
 
 const CONNECTOR = `t${hex(4)}`
 const TOKEN_URL = "https://login.crm.example.test/token"
@@ -84,15 +88,19 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   const register = (common: boolean) =>
     registerConnectors([consentConnector(CONNECTOR)], { oauthApplications: { [CONNECTOR]: TEST_APPLICATION }, ...(common ? { consentReturnOrigin: COMMON } : {}) })
 
-  /** La porte à une adresse (`host`), sous la session de lea ou sans session. */
-  async function gate(host: string, path: string, options: { method?: string; body?: unknown; session?: boolean } = {}): Promise<Response> {
-    const { method = "GET", body, session = true } = options
+  /** La porte à une adresse (`host`), sous la session de lea ou sans session ; `designated` : l'organisation que l'hôte désigne et ses liens. */
+  async function gate(
+    host: string,
+    path: string,
+    options: { method?: string; body?: unknown; session?: boolean; designated?: { servedOrg: ServedOrg; links: OrgLinks } } = {},
+  ): Promise<Response> {
+    const { method = "GET", body, session = true, designated = {} } = options
     const request = new Request(`https://${host}/api/platform/${path}`, {
       method,
       body: body === undefined ? undefined : JSON.stringify(body),
       headers: { origin: `https://${host}`, "x-forwarded-proto": "https", "content-type": "application/json" },
     })
-    return handlePlateforme(request, { accessToken: session ? (tokens.get("lea") ?? null) : null, host, verifyToken: fx.verifyToken, defer: () => {} })
+    return handlePlateforme(request, { accessToken: session ? (tokens.get("lea") ?? null) : null, host, verifyToken: fx.verifyToken, defer: () => {}, ...designated })
   }
 
   /** Le départ du consentement de lea dans une organisation : l'adresse d'autorisation. */
@@ -245,6 +253,31 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(await admin`select count(*)::int as n from platform.connector_consents where org_id = ${a.org.id} and user_id = ${lea.id}`).toEqual(before)
     expect(console.error).toHaveBeenCalledWith("[platform] startConnectorConsent: a common consent return is declared, but no trusted organisation origin (linkOrigin) was given")
     expect(provider.exchanged).toEqual([])
+  })
+
+  it.skipIf(designatedPending)("should connect at a shared address, for the organisation the host designates, back to the origin of its links", async () => {
+    // L'adresse commune de l'hôte : aucune organisation ne l'a dans `org_domains`.
+    const shared = `https://desk-${hex(3)}.example.test`
+    const designated = { servedOrg: () => ({ id: b.org.id }), links: () => ({ origin: shared, params: { espace: b.org.id } }) }
+    const response = await gate(new URL(shared).host, "connector-consent", { method: "POST", body: { connector: CONNECTOR }, designated })
+    expect(response.status).toBe(200)
+    const { query } = provider.authorize(((await response.json()) as { data: { url: string } }).data.url, "lea@contoso.test")
+    expect(await pendingRequest(query.state)).toEqual({ org_id: b.org.id, origin: shared })
+    const returned = await commonReturn(query)
+    const location = new URL(returned.headers.get("location") ?? "")
+    expect([returned.status, location.origin, location.pathname]).toEqual([302, shared, "/api/platform/connector-consent/callback"])
+    const back = await gate(new URL(shared).host, `connector-consent/callback${location.search}`, { designated })
+    const landing = new URL(back.headers.get("location") ?? "")
+    expect([back.status, landing.origin, landing.searchParams.get("consent")]).toEqual([302, shared, "connected"])
+    expect(provider.exchanged).toEqual([COMMON_RETURN])
+  })
+
+  it.skipIf(designatedPending)("should send back to an origin that serves no organisation, never to another organisation's", async () => {
+    const shared = `https://desk-${hex(3)}.example.test`
+    const own = await commonReturn({ code: "x", state: await requestWith(shared) })
+    expect([own.status, new URL(own.headers.get("location") ?? "").origin]).toEqual([302, shared])
+    const other = await commonReturn({ code: "x", state: await requestWith(originOf(b)) })
+    expect([other.status, other.headers.get("location")]).toEqual([400, null])
   })
 
   it("should keep each organisation's own return address without the option, and serve no common return then", async () => {

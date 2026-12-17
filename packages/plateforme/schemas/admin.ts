@@ -151,9 +151,10 @@ export type SignupInput = z.infer<typeof signupSchema>
 
 /**
  * Une organisation dont la personne est membre, pour la bascule du menu de l'entreprise : son nom, une de ses
- * adresses (`null` sans adresse), et si c'est celle de la requête.
+ * adresses (`null` sans adresse), et si c'est celle de la requête ; `href`, le lien où passer à elle, bâti sur les liens
+ * que l'hôte donne pour elle (`OrgLinks`), qui l'emporte sur l'adresse (absent sans eux, `null` quand l'hôte ne la sert pas).
  */
-export type PersonOrganisation = { id: string; name: string; host: string | null; current: boolean }
+export type PersonOrganisation = { id: string; name: string; host: string | null; current: boolean; href?: string | null }
 
 /**
  * `create` d'`admin_org` : slug, nom, préfixe, première adresse facultative, premier administrateur exigé (décision du

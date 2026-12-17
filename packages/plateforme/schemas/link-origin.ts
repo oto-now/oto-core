@@ -34,3 +34,18 @@ export function linkOrigin(rawHost: string | null | undefined): string | null {
   const port = (rawHost ?? "").trim().split(":")[1]
   return port && PORT.test(port) ? `http://${host}:${port}` : `http://${host}`
 }
+
+/**
+ * Une origine où mener un lien, écrite telle que `URL` la rend (`https://desk.example.test`, sans chemin, query, fragment,
+ * identifiants ni barre finale) : `https`, ou `http` sur le poste local seul (`isLocalHost`), comme la colonne
+ * `connector_consents.origin` qui la retient ; ailleurs, un lien d'invitation ou un code OAuth repartirait en clair.
+ */
+export function isLinkOrigin(value: unknown): value is string {
+  if (typeof value !== "string") return false
+  try {
+    const url = new URL(value)
+    return (url.protocol === "https:" || (url.protocol === "http:" && isLocalHost(url.hostname))) && url.origin === value
+  } catch {
+    return false
+  }
+}

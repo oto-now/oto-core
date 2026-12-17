@@ -730,6 +730,13 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   qu'aucun compte en usage ne porte. `settle_hosted_release(connecteur, identifiant)` : sous le verrou de l'identifiant,
   le sort de la file s'il est toujours libéré. Additif ; le paquet sans elle échoue sur `hostSeatsUsage`,
   `pendingHostedReleases` et `settleHostedRelease` seuls. Rien à relancer avant. Rollback dans le fichier.
+- `20261217065217_platform_organisation_designee_par_l_hote.sql` (non publiée ; identité et connexion, § Organisation et
+  appartenance) : `org_by_id(id)`, `stable`, `security definer`, les colonnes d'`org_by_host`, exécutable par `anon`
+  et `authenticated` comme elle : l'organisation qu'un hôte désigne par son id, lue avant toute appartenance (entrée
+  sans invitation, refus `not_member`, liens publics, dépôt par lien). `connector_consent_origin` recréée (`create or
+  replace`, signature et privilèges inchangés) : elle rend aussi l'origine retenue dont l'hôte n'est l'adresse d'aucune
+  organisation (l'adresse commune d'un hôte qui sert plusieurs organisations), et refuse toujours celle d'une autre
+  organisation. Aucune table, colonne, policy ni index ; additif, rien à relancer avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

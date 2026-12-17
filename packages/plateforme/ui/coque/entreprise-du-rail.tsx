@@ -33,10 +33,20 @@ export type EntrepriseDuRailProps = {
   organisations?: PersonOrganisation[]
 }
 
-/** L'organisation choisie a sa propre adresse : on y part, la session s'y reprend. Celle qu'on regarde ne mène nulle part. */
+/**
+ * Le lien de l'organisation : celui que l'hôte bâtit pour elle (`href`), sinon sa propre adresse, où la session se
+ * reprend ; `null` : aucun.
+ */
+function lienDe(organisation: PersonOrganisation): string | null {
+  if (organisation.href !== undefined) return organisation.href
+  return organisation.host ? new URL("/", `${window.location.protocol}//${organisation.host}`).href : null
+}
+
+/** L'organisation choisie : on part à son lien. Celle qu'on regarde ne mène nulle part. */
 function allerA(organisation: PersonOrganisation | undefined) {
-  if (!organisation || organisation.current || !organisation.host) return
-  window.location.assign(new URL("/", `${window.location.protocol}//${organisation.host}`).href)
+  if (!organisation || organisation.current) return
+  const lien = lienDe(organisation)
+  if (lien) window.location.assign(lien)
 }
 
 /** Le menu de « Changer d'espace » : les organisations joignables, la courante cochée, puis « Créer une organisation ». */
@@ -54,7 +64,7 @@ export function EntrepriseDuRail({ entreprise, adresses, organisations }: Entrep
   const { Lien, chemin, naviguer } = useHote()
   const nom = entreprise?.nom || "Oto"
   const logo = entreprise ? <LogoDOrganisation nom={entreprise.nom} logo={entreprise.logo} taille={24} /> : <OtoMark size={24} />
-  const joignables = (organisations ?? []).filter((organisation) => organisation.current || organisation.host)
+  const joignables = (organisations ?? []).filter((organisation) => organisation.current || (organisation.href !== undefined ? organisation.href : organisation.host))
   const menu = menuDesEspaces(joignables.length > 1 ? joignables : [], adresses.inscription, naviguer)
   const { accueil } = adresses
   return (

@@ -472,6 +472,37 @@ Un hôte sans Next la passe une fois, en `host` de `createPlatformHandler`, qui 
 
 La fonction reçoit `{ host, request? }` : l'adresse appelée, normalisée, et la requête (absente au consentement, qui lit l'adresse de la ressource demandée). L'option ne choisit qu'une adresse : le jeton est vérifié avant, l'appartenance est relue à chaque appel, l'origine du 401 et de `resource` reste l'adresse appelée, comme le contrôle d'`Origin` des mutations de l'API ; les liens envoyés hors de la requête (l'email d'invitation) partent de l'adresse servie. Une exception de la fonction répond 503 au MCP, 500 à l'API ; aucune organisation n'est servie par défaut. Le MCP admin n'a pas cette option.
 
+### Désigner l'organisation sans adresse (plusieurs organisations sur une même adresse)
+
+Un hôte qui sert plusieurs organisations sur les mêmes adresses (une adresse commune, un sélecteur d'organisation, une
+adresse MCP par organisation) ne désigne plus l'organisation par une adresse : il la donne lui-même, par son id, après
+avoir vérifié que la personne en est membre, et il donne l'origine des liens que le paquet envoie pour elle.
+
+```ts
+import { createPlatformHandler } from "@otomata_tech/oto_platform/api"
+import type { OrgLinks, ServedOrg } from "@otomata_tech/oto_platform/server"
+
+// L'organisation choisie par la personne dans le sélecteur de l'hôte (en-tête, paramètre `?espace=`, cookie…) ;
+// `null` : aucune (404 `unknown_org`).
+const organisationChoisie: ServedOrg = ({ request }) => {
+  const id = request ? espaceDeLaRequete(request) : null        // le code de l'hôte : l'id de l'organisation
+  return id ? { id } : null
+}
+
+// Où mènent les liens d'une organisation : l'adresse commune, et le paramètre d'espace que l'hôte lit.
+const liens: OrgLinks = ({ id }) => ({ origin: "https://desk.example.test", params: { espace: id } })
+
+export const plateforme = createPlatformHandler({ org: organisationChoisie, links: liens })
+```
+
+Le paquet lit l'organisation par son id (`org_by_id`) et revérifie l'appartenance à chaque appel : une organisation
+dont la personne n'est pas membre répond `not_member` (403), un id inconnu, mal formé ou `null` `unknown_org` (404). Les liens envoyés hors
+de la requête (invitation, consentement d'un connecteur) partent de l'origine que rend `links`, ses paramètres ajoutés ;
+`listMyOrganisations(db, identity, host, { links })` rend pour chaque organisation le lien où passer à elle (`href`).
+`org` exige `links` et exclut `host` : `createPlatformHandler` lève sinon. Un hôte Next passe les mêmes fonctions en
+`servedOrg` et `links` de `handlePlateforme`, en `org` de `handleMcpPost` et de `handleResourceMetadata`. Sans `org`,
+rien ne change : l'organisation est celle de l'adresse.
+
 ### Lecteurs de fichiers
 
 Un assistant lit le texte d'un fichier joint par `read {path, file}`, ou par `read {file}` seul, qui lit aussi

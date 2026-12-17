@@ -4,10 +4,11 @@
 // tiers. Une lecture : aucune ligne de journal. Sans elle, l'écran Connecteurs n'aurait que l'initiale de chaque outil.
 import { sendableBytes } from "../server/bytes"
 import { connectorLogo } from "../server/connectors/logo"
+import type { OrgKey } from "../server/identity"
 import { asPlatformError, authenticationRequired, errorResponse, sessionIdentity, verifiedSession, type SessionOptions } from "./session"
 
 /** Ce que la porte reçoit de l'hôte et passe à la route (`handlePlateforme`). */
-type LogoRouteOptions = SessionOptions & { host: string | null }
+type LogoRouteOptions = SessionOptions & { host: OrgKey }
 
 /** Une absence se garde une heure au navigateur, comme au serveur. */
 const MISSING_HEADERS = { "Cache-Control": "private, max-age=3600" }

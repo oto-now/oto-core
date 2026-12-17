@@ -8,7 +8,7 @@ import { makeVerifyToken, verifiedCaller, type VerifyToken } from "../mcp/auth"
 import { createPlatformDb, type PlatformDb } from "../server/db"
 import type { Caller } from "../server/sql"
 import { HTTP_STATUS, isPlatformError, PlatformError } from "../server/errors"
-import { requestOrigin, resolveIdentity, type Identity } from "../server/identity"
+import { requestOrigin, resolveIdentity, type Identity, type OrgKey } from "../server/identity"
 import { linkOrigin } from "../schemas/link-origin"
 
 /** Ce qu'une porte reçoit de l'hôte pour vérifier la session. */
@@ -42,9 +42,12 @@ export async function verifiedSession(request: Request, options: SessionOptions)
   return { db: createPlatformDb({ caller }), email: caller.email ?? "", caller }
 }
 
-/** L'identité de la session par l'adresse ; l'identifiant interne est celui de la session, que la base traduit (E01-S11). */
-export function sessionIdentity(session: VerifiedSession, host: string | null): Promise<Identity> {
-  return resolveIdentity(session.db, host, { email: session.email })
+/**
+ * L'identité de la session par l'adresse, ou dans l'organisation que l'hôte désigne (`OrgKey`) ; l'identifiant interne
+ * est celui de la session, que la base traduit (E01-S11).
+ */
+export function sessionIdentity(session: VerifiedSession, key: OrgKey): Promise<Identity> {
+  return resolveIdentity(session.db, key, { email: session.email })
 }
 
 /** L'origine de l'adresse appelée (`https://acme.oto.cx`), par l'hôte qui a résolu l'organisation. */

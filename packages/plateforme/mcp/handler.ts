@@ -14,7 +14,7 @@ import { servesCapability } from "../server/catalog/surface-source"
 import { loadActiveConnectors, loadOpenConnectors } from "../server/connectors/activations"
 import { createPlatformDb } from "../server/db"
 import { isPlatformError } from "../server/errors"
-import { requestHost, resolveIdentity, resolveOrg, servedHost, type IdentityOrg, type ServedHost } from "../server/identity"
+import { requestHost, resolveIdentity, resolveOrg, servedHost, servedOrg, type IdentityOrg, type OrgKey, type ServedHost, type ServedOrg } from "../server/identity"
 import { initializeSignatures, writeJournal, type JournalEntry } from "../server/journal"
 import { verifiedCaller, type VerifyToken } from "./auth"
 import { installPlatformMcp, serverOptions, type McpDeps } from "./server"
@@ -33,8 +33,8 @@ export type McpRequestFacts = {
   accessToken: string
   /** `extra` de l'`AuthInfo` rendu par `makeVerifyToken` : `sub`, `email` et `name` du jeton, son émetteur (`iss`, `issuer_kind`). */
   claims: Record<string, unknown> | undefined
-  /** Hôte appelé, normalisé : il désigne l'organisation. */
-  host: string | null
+  /** Hôte appelé, normalisé, qui désigne l'organisation ; ou l'organisation que l'hôte désigne (`OrgChoice`). */
+  host: OrgKey
   /** Origine appelée, lue comme pour le 401 (`publicOrigin`) : lien d'un refus de `call` (E03-S04). */
   origin: string
   userAgent: string | null
@@ -42,7 +42,7 @@ export type McpRequestFacts = {
 
 export type ResolvedMcpRequest =
   | { kind: "member" | "not_member"; org: IdentityOrg; deps: McpDeps }
-  | { kind: "unknown_org"; host: string | null; message: string }
+  | { kind: "unknown_org"; host: OrgKey; message: string }
 
 export function rpcError(status: number, code: number, message: string): Response {
   return Response.json({ jsonrpc: "2.0", error: { code, message }, id: null }, { status })
@@ -126,7 +126,7 @@ function initializeEntries(deps: McpDeps, body: string): JournalEntry[] {
   }))
 }
 
-type RequestContext = { host: string | null; chooseHost?: ServedHost; origin: string; userAgent: string | null; defer: Defer; widgets: boolean }
+type RequestContext = { host: string | null; chooseHost?: ServedHost; chooseOrg?: ServedOrg; origin: string; userAgent: string | null; defer: Defer; widgets: boolean }
 
 async function serveAuthenticated(request: Request, auth: AuthInfo, context: RequestContext): Promise<Response> {
   const body = await readRpcBody(request)
@@ -136,8 +136,10 @@ async function serveAuthenticated(request: Request, auth: AuthInfo, context: Req
 
   let resolved: ResolvedMcpRequest
   try {
-    // L'adresse que l'hôte choisit ne se lit qu'après le jeton (E03-S01 N1) ; sa panne ne sert aucune organisation par défaut.
-    const host = await servedHost(context.chooseHost, { host: context.host, request })
+    // L'organisation ou l'adresse que l'hôte choisit ne se lit qu'après le jeton (E03-S01 N1) ; sa panne ne sert aucune
+    // organisation par défaut.
+    const called = { host: context.host, request }
+    const host = context.chooseOrg ? await servedOrg(context.chooseOrg, called) : await servedHost(context.chooseHost, called)
     resolved = await resolveMcpRequest({ accessToken: auth.token, claims: auth.extra, host, origin: context.origin, userAgent: context.userAgent })
   } catch (error) {
     console.error("[platform] mcp: organisation or membership unavailable", error)
@@ -159,16 +161,21 @@ async function serveAuthenticated(request: Request, auth: AuthInfo, context: Req
 /**
  * `POST /api/mcp`. `verifyToken` : `makeVerifyToken()` de `./auth` ; `defer` : `after` de Next ; `widgets` : le
  * widget routeur sur `call` et `read` (éteint par défaut : texte seul, story widgets-dans-la-conversation) ; `host` :
- * l'adresse à servir, choisie par l'hôte (`ServedHost`), à défaut l'adresse appelée ; l'origine du 401 et des liens reste
- * celle de la requête.
+ * l'adresse à servir, choisie par l'hôte (`ServedHost`), à défaut l'adresse appelée ; `org` : l'organisation que l'hôte
+ * désigne (`ServedOrg`), à la place de toute adresse (exclut `host`) ; l'origine du 401 et des liens reste celle de la
+ * requête.
  * Sans jeton valide : 401 ; corps au-delà de 4 Mio : 413 ; adresse sans organisation : 404 ; base injoignable : 503.
  */
-export async function handleMcpPost(request: Request, options: { verifyToken: VerifyToken; defer: Defer; widgets?: boolean; host?: ServedHost }): Promise<Response> {
+export async function handleMcpPost(
+  request: Request,
+  options: { verifyToken: VerifyToken; defer: Defer; widgets?: boolean; host?: ServedHost; org?: ServedOrg },
+): Promise<Response> {
   // Avant toute validation : chez un hôte empaqueté, Zod n'a pas ses messages (`schemas/zod-messages.ts`).
   ensureZodMessages()
   const context: RequestContext = {
     host: requestHost(request.headers),
     chooseHost: options.host,
+    chooseOrg: options.org,
     origin: publicOrigin(request),
     userAgent: request.headers.get("user-agent"),
     defer: options.defer,

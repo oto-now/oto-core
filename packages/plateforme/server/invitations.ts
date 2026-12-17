@@ -256,13 +256,14 @@ function parsedInvite(input: unknown): Invite {
 /**
  * Invite une personne dans l'organisation de l'identité, puis envoie l'email : le lien magique de
  * Supabase, ou, en mode OIDC, l'email de la plateforme (E01-S11 a2). Un email qui ne part pas retire
- * l'invitation : aucune ligne en attente ne reste sans email parti (AC17, AC-a8b).
+ * l'invitation : aucune ligne en attente ne reste sans email parti (AC17, AC-a8b). `linkParams` : les paramètres que
+ * l'hôte ajoute à ses liens (`OrgLinkBase`), déjà dans `redirectTo`, repris par le lien de l'email en mode OIDC.
  */
 export async function inviteMember(
   db: PlatformDb,
   identity: Identity,
   input: unknown,
-  options: { redirectTo: string },
+  options: { redirectTo: string; linkParams?: Readonly<Record<string, string>> },
 ): Promise<{ invitation: EmailedInvitation; emailed: true }> {
   const invite = parsedInvite(input)
   await authorizeInvitation(db, identity, invite)
@@ -270,7 +271,7 @@ export async function inviteMember(
   // L'envoi avant l'insertion : une variable manquante ne laisse aucune invitation sans email. En mode Supabase, un jeton
   // de 256 bits pour le lien magique, jamais gardé ni journalisé : la base n'en reçoit que l'empreinte SHA-256.
   const token = oidcMode() ? null : randomBytes(32).toString("base64url")
-  const email = token === null ? platformEmail(identity, invite.email, options.redirectTo) : await magicLinkEmail(options.redirectTo, token)
+  const email = token === null ? platformEmail(identity, invite.email, options.redirectTo, options.linkParams) : await magicLinkEmail(options.redirectTo, token)
   const data = await insertInvitation(db, identity, invite, { tokenHash: token && createHash("sha256").update(token, "utf8").digest("hex") })
 
   // L'invitation écrite, sa transaction close : l'email part hors de toute transaction.
