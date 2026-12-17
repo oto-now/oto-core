@@ -17,7 +17,7 @@ import { checkedSettings, liveCredential, missingField } from "./account-secret"
 import { accountOwner, lastProbeOf, managedAccount } from "./accounts"
 import { requireActivable } from "./activations"
 import { requireUsableConnector } from "./adoption"
-import type { AccountCredential, AccountMarker, StoredToken } from "./auth"
+import { unlockedExclusive, type AccountCredential, type AccountMarker, type StoredToken } from "./auth"
 import type { ConnectorProbeBalance } from "./definition"
 import { executeDescribed, nonEmpty, settleMark, valueAt } from "./engine"
 import { accountFieldNames, hostFieldsOf, readHostFields } from "./host-fields"
@@ -195,12 +195,14 @@ export async function probeAccount(db: PlatformDb, identity: Identity, input: un
 /** Le jeton d'un échange gardé le temps d'une sonde à blanc, en mémoire : rien n'est écrit sur aucun compte. */
 function passingTokens(): AccountCredential["tokens"] {
   let kept: StoredToken | null = null
+  const read = async () => kept
   return {
-    read: async () => kept,
+    read,
     write: async (token) => {
       kept = token
       return true
     },
+    exclusive: unlockedExclusive(read),
   }
 }
 

@@ -10,6 +10,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { credentialValue, jwtBearerCases } from "@otomata_tech/connectors/jwt-bearer-cases"
 import { refreshTokenCases, type RefreshTokenCase } from "@otomata_tech/connectors/refresh-token-cases"
+import { SECRET_FIELD_MAX } from "../../packages/plateforme/schemas/connectors"
 import { declaredConnector } from "../../packages/plateforme/server/catalog/connector-source"
 import { prepareAuth, sign, type AccountCredential } from "../../packages/plateforme/server/connectors/auth"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
@@ -142,6 +143,11 @@ describe("what the package refuses at the declaration rather than ignore", () =>
 
   it.each([
     ["a refresh token field that is not secret", { credential: base.credential.map((field) => (field.name === "refresh_token" ? { ...field, secret: false } : field)) }, "crm: auth oauth2_refresh_token: refreshToken must name a secret credential field."],
+    [
+      "a refresh token provided by the application",
+      { credential: base.credential.map((field) => (field.name === "refresh_token" ? { ...field, holder: "host" as const } : field)) },
+      "crm: auth oauth2_refresh_token: refreshToken must name a field of the account, not one provided by the application (holder: host).",
+    ],
     ["a refresh token that names no field", { auth: auth({ refreshToken: "token" }) }, "crm: auth oauth2_refresh_token must name three credential fields (clientId, clientSecret, refreshToken)."],
     ["a scope, which a refresh does not send", { auth: auth({ scope: "read" }) }, "crm: auth oauth2_refresh_token does not take scope; the package would ignore it."],
     ["a prefix without its final space", { auth: auth({ prefix: "Vendor-oauthtoken" }) }, "crm: auth oauth2_refresh_token: prefix must be a scheme name followed by one space (Bearer )."],
@@ -261,7 +267,7 @@ describe("the token of an exchange kept on the account", () => {
   ])("should exchange once more after a 401 on a token obtained over a minute ago (%s)", async (_kind, connector) => {
     registerConnectors([connector()])
     const send = answering([json({ access_token: "a2", expires_in: 3600 })], [json({}, 401), json({ scopes: ["a"] })])
-    const tokens = memoryTokens({ token: "a1", expiresAt: new Date(Date.now() + 3_000_000), obtainedAt: new Date(Date.now() - 61_000) })
+    const tokens = memoryTokens({ token: "a1", expiresAt: new Date(Date.now() + 3_000_000), ageMs: 61_000 })
     await getCompany({ fields: c.values, settings: c.settingValues, tokens })
     expect([send.mock.calls.map(([url]) => url === tokenUrl), tokens.written.map((written) => written.token)]).toEqual([[false, true, false], ["a2"]])
   })
@@ -279,6 +285,16 @@ describe("the token of an exchange kept on the account", () => {
     const result = await settled(getCompany({ fields: c.values, settings: c.settingValues, tokens: memoryTokens() }))
     if (!("error" in result)) throw new Error("expected a refusal")
     expect([result.error.code, message === null ? null : result.error.message]).toEqual([code, message])
+  })
+
+  it("should refuse a new refresh token longer than an entered field, keeping nothing", async () => {
+    registerConnectors([connectorOf(c)])
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    answering([json({ access_token: "a1", expires_in: 3600, refresh_token: "r".repeat(SECRET_FIELD_MAX + 1) })], [])
+    const tokens = memoryTokens()
+    const result = await settled(getCompany({ fields: c.values, settings: c.settingValues, tokens }))
+    if (!("error" in result)) throw new Error("expected a refusal")
+    expect([result.error.code, result.error.message, tokens.written]).toEqual(["upstream_error", "Crm sent an unreadable token answer. Retry later.", []])
   })
 
   it.each([

@@ -2,8 +2,8 @@
 // la saisie par qui gère le compte (`setAccountSecret`, de l'écran Connecteurs ou d'un service), qui fusionne avec ce
 // qui est posé ; le compte ouvert pour un appel (`liveCredential`, lu par `runCall` et par la sonde, `probe.ts`). Les
 // champs sont contrôlés contre la déclaration du connecteur, chiffrés ensemble (`vault.ts`) ; les réglages restent en
-// clair ; le jeton d'un échange est chiffré à part (`token_ciphertext`), pour qu'un renouvellement n'écrase jamais une
-// saisie. Ses écritures (secret, réglages, jetons, droits accordés, état, marque) courent sous le rôle du serveur
+// clair ; le jeton d'un échange est chiffré à part (`token_ciphertext`, `token-store.ts`), pour qu'un renouvellement
+// n'écrase jamais une saisie. Ses écritures (secret, réglages, jetons, droits accordés, état, marque) courent sous le rôle du serveur
 // (`inTransaction(…, "server")`), seul à pouvoir les faire, après la décision du service. Sans ce module, un compte ne
 // porterait qu'un jeton posé par l'outillage. Rien du secret n'est jamais rendu, ni par un résultat, ni par un refus,
 // ni par un log.
@@ -21,14 +21,15 @@ import { connectorScopeFor, servedPrivateConnectors } from "../private-connector
 import { accountAccess } from "./accesses"
 import { formOwnerKinds } from "./account-owners"
 import { managedAccount, refuseLinkedId, summary, type AccountOwner, type AccountSummary } from "./accounts"
-import { requiredFields, type AccountCredential, type ConsentCredential, type StoredToken, type TokenStore } from "./auth"
+import { requiredFields, type AccountCredential, type ConsentCredential } from "./auth"
 import { accountMode } from "./modes"
 import { accountMarker, keyRefuser, type CredentialUse, type MarkRemedy } from "./account-marker"
 import type { ConnectWhere } from "./connect-link"
 import { reconnectRefuser, reconnectSaid } from "./consent-accounts"
 import { accountFieldNames, hostFieldsOf, readHostFields } from "./host-fields"
 import { accountSettings, settingValueProblem } from "./settings"
-import { decryptCredential, decryptToken, encryptCredential, encryptToken, type OpenedCredential } from "./vault"
+import { tokenStore, type OpenedSecret } from "./token-store"
+import { decryptCredential, encryptCredential, type OpenedCredential } from "./vault"
 
 /** Ce que l'appel lit d'un compte résolu pour l'ouvrir ; `access` : celui qu'il retient, pour un connecteur à plusieurs. */
 export type CallAccount = { id: string; label: string; access?: string; mode: AccountMode; owner: AccountOwner }
@@ -182,53 +183,6 @@ export function connectorForms(connector: string, declared: DeclaredConnector | 
     })
 }
 
-/**
- * Le secret d'un compte tel qu'ouvert pour un appel : ses champs (ceux du compte, jamais ceux de l'hôte) et sa version
- * (`secret_updated_at`), tenus à jour par les écritures de son `tokenStore`.
- */
-type OpenedSecret = { fields: Record<string, string>; version: string | null }
-
-/**
- * Le jeton d'un échange ou d'un consentement, lu et écrit sur la ligne du compte, chiffré à part du secret saisi, avec sa
- * date d'obtention (`token_obtained_at`). Une écriture ne vaut que si le secret du compte n'a pas changé depuis son
- * ouverture (`secret_updated_at` inchangé, condition de l'`update` lui-même) : un jeton obtenu par l'ancienne saisie ne
- * remplace jamais celui de la nouvelle. Les champs rendus avec le jeton (un jeton de rafraîchissement neuf) sont fusionnés
- * dans le secret ouvert et rangés chiffrés par la même écriture, qui avance la version.
- */
-export function tokenStore(db: PlatformDb, accountId: string, opened: OpenedSecret): TokenStore {
-  return {
-    async read() {
-      const [row] = await inTransaction(db, "tokenStore: account_token", (sql) => sql<{ token: string | null; expires_at: string | null; obtained_at: string | null; scopes: string[] | null }[]>`
-        select platform.account_token(${accountId}) as token, to_json(a.token_expires_at) #>> '{}' as expires_at,
-               to_json(a.token_obtained_at) #>> '{}' as obtained_at, a.granted_scopes as scopes
-          from platform.accounts a where a.id = ${accountId}`)
-      if (!row?.token) return null
-      return {
-        token: decryptToken(accountId, row.token),
-        expiresAt: row.expires_at ? new Date(row.expires_at) : null,
-        ...(row.obtained_at ? { obtainedAt: new Date(row.obtained_at) } : {}),
-        ...(row.scopes ? { scopes: row.scopes } : {}),
-      }
-    },
-    async write({ token, expiresAt, scopes }: StoredToken, secret?: Readonly<Record<string, string>>) {
-      const access = encryptToken(accountId, token)
-      const fields = secret ? { ...opened.fields, ...secret } : null
-      // Des droits dits remplacent ceux du compte ; sans eux (un échange, un compte de service sans niveaux), rien n'y touche.
-      const [written] = await inTransaction(db, "tokenStore: accounts update", (sql) => sql<{ version: string | null }[]>`
-        update platform.accounts
-           set token_ciphertext = ${access}, token_expires_at = ${expiresAt}, token_obtained_at = now(),
-               granted_scopes = coalesce(${scopes ?? null}::text[], granted_scopes)
-               ${fields ? sql`, secret_ciphertext = ${encryptCredential(accountId, fields)}, secret_fields = ${Object.keys(fields).sort()}::text[], secret_updated_at = now()` : sql``}
-         where id = ${accountId} and secret_updated_at is not distinct from ${opened.version}::text::timestamptz
-         returning to_json(secret_updated_at) #>> '{}' as version`, "server")
-      if (!written) return false
-      opened.version = written.version
-      if (fields) opened.fields = fields
-      return true
-    },
-  }
-}
-
 /** Le premier champ du compte exigé par l'authentification qui manque, nommé par son libellé ; `null` : aucun. */
 export function missingField(declared: DeclaredAccess, present: readonly string[]): string | null {
   const own = accountFieldNames(declared.definition)
@@ -266,9 +220,17 @@ async function consentOpener(
   const version = row.secret_updated_at
   const mark = accountMarker(db, row.mark, remedy)
   return async () => {
-    const opened = decryptCredential(id, ciphertext)
-    const secret: OpenedSecret = { fields: "fields" in opened ? opened.fields : {}, version }
-    const tokens = tokenStore(db, id, secret)
+    const fieldsIn = (cipher: string) => {
+      const opened = decryptCredential(id, cipher)
+      return "fields" in opened ? opened.fields : {}
+    }
+    const secret: OpenedSecret = { fields: fieldsIn(ciphertext), version }
+    // Un secret rouvert sous le verrou des échanges porte le jeton de rafraîchissement qu'un renouvellement concurrent a rangé.
+    const tokens = tokenStore(db, id, secret, (cipher) => {
+      const fields = fieldsIn(cipher)
+      consent.refreshToken = fields.refresh_token ?? null
+      return fields
+    })
     const consent: ConsentCredential = {
       application,
       refreshToken: secret.fields.refresh_token ?? null,
@@ -383,7 +345,7 @@ export async function liveCredential(where: ConnectWhere, account: CallAccount, 
   return async () => {
     const fields = ciphertext ? fieldsOf(declared, decryptCredential(account.id, ciphertext)) : {}
     await refuseMissing(Object.keys(fields))
-    const tokens = tokenStore(db, account.id, { fields, version })
+    const tokens = tokenStore(db, account.id, { fields, version }, (cipher) => fieldsOf(declared, decryptCredential(account.id, cipher)))
     return { fields: { ...fields, ...readHostFields(declared, identity.org) }, settings: checked.settings, tokens, mark, ...(linkedId !== undefined ? { linkedId } : {}) }
   }
 }

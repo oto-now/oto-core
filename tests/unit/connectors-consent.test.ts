@@ -18,6 +18,7 @@ import { authorizationAddress, exchangeCode } from "../../packages/plateforme/se
 import { connectorConsentRedirectUri } from "../../packages/plateforme/server/connectors/consent"
 import { CatalogRegistrationError } from "../../packages/plateforme/server/catalog/erp"
 import { PlatformError } from "../../packages/plateforme/server/errors"
+import { SECRET_FIELD_MAX } from "../../packages/plateforme/schemas/connectors"
 import { consentConnector, leveledConsentConnector, memoryConsent, memoryTokens, TEST_APPLICATION } from "../factories/described-connector"
 import { loggedText } from "../helpers/logs"
 
@@ -376,6 +377,30 @@ describe("oauth2_user at the call", () => {
       { token: "a1", rotated, scopes: ["contacts.read"] },
       { token: "a2", rotated: again, scopes: null },
     ])
+  })
+
+  it("should sign again after a 401 with a newer access token stored meanwhile, without renewing", async () => {
+    register()
+    const consent = memoryConsent(token())
+    const tokens = memoryTokens({ token: "a1", expiresAt: new Date(Date.now() + 600_000) })
+    const send = vi.fn<Fetch>(async (_url, init) => {
+      if (new Headers(init.headers).get("authorization") !== "Bearer a1") return json({ scopes: ["a"] })
+      // Un autre appel range un jeton neuf pendant que celui-ci se fait refuser le sien.
+      await tokens.write({ token: "a2", expiresAt: new Date(Date.now() + 600_000) })
+      return json({}, 401)
+    })
+    vi.stubGlobal("fetch", send)
+    await getCompany({ fields: {}, settings: {}, tokens, consent })
+    expect([send.mock.calls.map(([, init]) => new Headers(init.headers).get("authorization")), consent.renewals]).toEqual([["Bearer a1", "Bearer a2"], []])
+  })
+
+  it("should refuse a refresh token longer than an entered field, keeping nothing", async () => {
+    register()
+    const consent = memoryConsent(token())
+    stub(json({ access_token: "a1", refresh_token: "r".repeat(SECRET_FIELD_MAX + 1), expires_in: 3600 }))
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const error = await refusal(getCompany({ fields: {}, settings: {}, tokens: memoryTokens({ token: "old", expiresAt: new Date(Date.now() - 1000) }), consent }))
+    expect([error.code, error.message, consent.renewals]).toEqual(["upstream_error", "Crm sent an unreadable token answer. Retry later.", []])
   })
 
   it("should mark the account to connect again when the third party refuses the refresh token, never masking it", async () => {
