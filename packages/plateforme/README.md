@@ -904,8 +904,8 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
   au journal du serveur).
   Les identifiants chez le tiers libérés (retrait d'un siège, d'un membre, d'un compte relié ; supprimer une
   organisation supprime ses comptes, raison `account_deleted`) attendent leur suppression chez le tiers dans
-  `platform.hosted_releases`, lue par le rôle du serveur ; un identifiant relié de nouveau en sort. Aucun geste ne vide
-  encore cette file : la fonction qui supprimera chez le tiers viendra ensuite. Elle est appelée à
+  `platform.hosted_releases`, lue par le rôle du serveur ; un identifiant relié de nouveau en sort. Le serveur de
+  l'hôte la vide (« File des identifiants libérés », plus bas). Elle est appelée à
   chaque écriture bridée et par `orgLimitsView` ; une clé inconnue, une valeur hors schéma ou une
   exception refusent l'écriture (`internal`), jamais « sans limite ».
 - **Refus** : `forbidden`, `details: { reason: "limit", limit, max }` ; le stockage, `too_large`,
@@ -945,6 +945,20 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
   rien écrire (ni désignation, ni compte, ni identifiant en attente, ni journal) ni rien verrouiller. `max` est le
   plafond projeté, pas encore écrit chez l'hôte ; sans lui, celui de `registerOrgLimits`, avec les refus de
   `syncHostSeats`. Migration `20261215230016`.
+- **Décompte des sièges sans personne** : pour facturer ses sièges depuis une tâche planifiée ou un webhook de paiement,
+  le serveur de l'hôte appelle `hostSeatsUsage(orgId, connector)`, qui rend `{ max, used, linked }` comme
+  `orgLimitsView.hostSeats` : le plafond lu chez l'hôte (`null` quand la source enregistrée ne le donne pas, une ligne
+  au journal du serveur, ou sans source), les désignées et les comptes branchés. Une lecture : rien n'est écrit ni
+  refusé pour un plafond absent ; un connecteur qui ne peut avoir de sièges, `invalid_arguments` ; une organisation
+  inconnue, `not_found`. Migration `20261217062640`.
+- **File des identifiants libérés** : `pendingHostedReleases(connector)` rend, sans personne connectée, les
+  identifiants chez le tiers en attente de suppression, `[{ linkedId, reason, queuedAt }]`, rangés par date : ceux
+  qu'aucun compte en usage du connecteur ne porte plus, dans aucune organisation (la file n'a pas d'organisation ; un
+  identifiant resté en file mais réactivé depuis n'est pas rendu). L'hôte supprime chacun chez le tiers, puis appelle
+  `settleHostedRelease(connector, linkedId)`, qui le sort de la file sous son verrou s'il est toujours libéré : `true`,
+  sinon `false` (relié de nouveau entre-temps, déjà sorti, ou de nouveau en usage). Supprimer d'abord, sortir ensuite :
+  un arrêt entre les deux laisse l'identifiant en file, supprimé de nouveau au tour suivant (le tiers doit tenir une
+  suppression répétée pour faite). Migration `20261217062640`.
 - **Compteurs sans session** : `orgUsage(orgId)` rend `{ members, pendingInvitations }` d'une organisation
   hors de toute requête d'une personne (tâche planifiée, webhook de paiement), pour prévenir d'un seuil sans
   refuser ; `null` pour une organisation inconnue.

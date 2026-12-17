@@ -56,6 +56,12 @@ export const hostSeatsSyncSchema = z.object({ orgId: z.uuid(), connector: connec
 export const hostSeatsPreviewSchema = hostSeatsSyncSchema.extend({ max: z.number().int().min(0).max(1_000_000).optional() })
 
 /**
+ * Un identifiant libéré, supprimé chez le tiers par le serveur de l'hôte, à sortir de la file (`settleHostedRelease`) ;
+ * borné comme un identifiant relié (`LINKED_ID`, `hosted-link.ts`).
+ */
+export const hostedReleaseSchema = connectorRefSchema.extend({ linkedId: z.string().min(1).max(128) })
+
+/**
  * Une personne désignée sur un connecteur : elle, quand et par qui (`null` : une personne oubliée depuis), et si elle y a
  * branché son compte (`linked` : un compte personnel de ce connecteur dans l'organisation, actif et relié chez le tiers).
  */
@@ -101,6 +107,12 @@ export type HostSeatsSync = { removed: ConnectorSeatRemoval[]; releasedLinkedIds
  * retirées, et celui des comptes que leur retrait passerait `disabled`.
  */
 export type HostSeatsPreview = { max: number; removedDesignations: number; disabledAccounts: number }
+
+/**
+ * Un identifiant chez le tiers en attente de suppression par l'hôte (`pendingHostedReleases`) : qu'aucun compte en usage
+ * du connecteur ne porte plus, dans aucune organisation ; pourquoi il a été libéré, et quand.
+ */
+export type HostedRelease = { linkedId: string; reason: "seat_removed" | "member_removed" | "account_deleted"; queuedAt: string }
 
 /**
  * `team_id` est exigé pour un compte d'équipe et refusé ailleurs. Un compte personnel est celui de
