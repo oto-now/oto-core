@@ -17,7 +17,7 @@ import { hex } from "../helpers/plateforme"
 import { createLocalFixtures, type LocalFixtures } from "../helpers/session-locale"
 import { SQL_SKIP_REASON, sqlConfigured, type SqlReferenceOrg } from "../helpers/sql"
 
-const VERSION = "20261217065217"
+const VERSION = "20261217105132"
 const pending = (await pendingMigrations()).includes(VERSION)
 const PROTOCOL = "2025-06-18"
 
