@@ -9,7 +9,7 @@ import { handleMcpPost } from "../../packages/plateforme/mcp/handler"
 import { handleResourceMetadata } from "../../packages/plateforme/mcp/metadata"
 import { createAnonPlatformDb, createPlatformDb } from "../../packages/plateforme/server/db"
 import { PlatformError } from "../../packages/plateforme/server/errors"
-import { resolveOrg, type IdentityOrg } from "../../packages/plateforme/server/identity"
+import { resolveOrg, type IdentityOrg, type OrgChoice } from "../../packages/plateforme/server/identity"
 
 vi.mock("../../packages/plateforme/server/db", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../packages/plateforme/server/db")>()),
@@ -28,7 +28,7 @@ const ROOT = "/.well-known/oauth-protected-resource"
 const ORG: IdentityOrg = { id: "org-1", slug: "acme", name: "Acme Énergies", prefix: "acm", brand: {}, domains: null }
 const SERVED = new Set(["acme.example.test", "delta.example.test", "localhost"])
 
-const findOrg = vi.fn(async (host: string) => (SERVED.has(host) ? { id: `org-of-${host}` } : null))
+const findOrg = vi.fn(async (key: string | OrgChoice) => (typeof key === "string" && SERVED.has(key) ? { id: `org-of-${key}` } : null))
 
 type RequestOptions = { host?: string; proto?: string; origin?: string }
 
@@ -150,8 +150,8 @@ describe("refusals (AC4)", () => {
   })
 
   it("should name the organisation of the address the host chooses, the resource staying the called address", async () => {
-    const seen: string[] = []
-    const known = async (host: string) => (seen.push(host), host === "acme.example.test" ? { id: "org-acme" } : null)
+    const seen: Array<string | OrgChoice> = []
+    const known = async (host: string | OrgChoice) => (seen.push(host), host === "acme.example.test" ? { id: "org-acme" } : null)
     const preview = { host: "preview-42.example.test", proto: "https" }
 
     expect((await handleResourceMetadata(lecture(`${ROOT}/api/mcp`, preview), { findOrg: known })).status).toBe(404)
@@ -160,6 +160,24 @@ describe("refusals (AC4)", () => {
     expect(response.status).toBe(200)
     expect(await response.json()).toStrictEqual(metadataOf("https://preview-42.example.test"))
     expect(seen).toEqual(["preview-42.example.test", "acme.example.test"])
+  })
+
+  it("should name the organisation the host designates by its slug at a shared address, the resource staying the called address", async () => {
+    const seen: Array<string | OrgChoice> = []
+    const bySlug = async (key: string | OrgChoice) => (seen.push(key), typeof key === "object" && key.slug === "acme" ? { id: "org-acme" } : null)
+    const shared = { host: "desk.example.test", proto: "https" }
+    const org = vi.fn(({ host }: { host: string | null }) => (host === "desk.example.test" ? { slug: "acme" } : null))
+
+    const response = await handleResourceMetadata(lecture(`${ROOT}/api/mcp`, shared), { findOrg: bySlug, org })
+    expect(response.status).toBe(200)
+    expect(await response.json()).toStrictEqual(metadataOf("https://desk.example.test"))
+    expect(seen).toEqual([{ slug: "acme" }])
+
+    const unknown = await handleResourceMetadata(lecture(`${ROOT}/api/mcp`, shared), { findOrg: bySlug, org: () => ({ slug: "nobody" }) })
+    expect(unknown.status).toBe(404)
+    expect(await unknown.json()).toStrictEqual({ error: { code: "unknown_org", message: "No organisation is served here." } })
+    const none = await handleResourceMetadata(lecture(`${ROOT}/api/mcp`, shared), { findOrg: bySlug, org: () => null })
+    expect((await none.json()).error.code).toBe("unknown_org")
   })
 
   it("should answer 404 when the host gives no address, and 503 when its choice throws", async () => {

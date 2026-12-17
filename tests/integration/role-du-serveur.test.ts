@@ -57,6 +57,7 @@ const CALLABLE: Record<string, string> = {
   "platform.open_draft(uuid)": "the person's own gesture on a node",
   "platform.open_entry_admits(uuid)": "read",
   "platform.org_by_host(text)": "read (anon too)",
+  "platform.org_by_slug(text)": "read (anon too)",
   "platform.org_contact(uuid)": "read",
   "platform.org_files_bytes(uuid)": "read",
   "platform.org_usage(uuid)": "read (anon)",

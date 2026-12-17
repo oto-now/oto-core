@@ -703,6 +703,13 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   `route_candidates` passent en `plpgsql`, leur requête à l'identique : mêmes résultats, mêmes index de trigrammes. Un
   `pg_restore` par un rôle non superutilisateur, dans une base où `pg_trgm` est déjà installée, ne refuse plus ces trois
   fonctions (42501). Aucune table, colonne, policy ni index ; rien à relancer avant. Rollback dans le fichier.
+- `20261217052816_platform_organisation_designee_par_l_hote.sql` (non publiée ; identité et connexion, § Organisation et
+  appartenance) : `org_by_slug(slug)`, `stable`, `security definer`, les colonnes d'`org_by_host`, exécutable par `anon`
+  et `authenticated` comme elle : l'organisation qu'un hôte désigne par son slug, lue avant toute appartenance (entrée
+  sans invitation, refus `not_member`, liens publics, dépôt par lien). `connector_consent_origin` recréée (`create or
+  replace`, signature et privilèges inchangés) : elle rend aussi l'origine retenue dont l'hôte n'est l'adresse d'aucune
+  organisation (l'adresse commune d'un hôte qui sert plusieurs organisations), et refuse toujours celle d'une autre
+  organisation. Aucune table, colonne, policy ni index ; additif, rien à relancer avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

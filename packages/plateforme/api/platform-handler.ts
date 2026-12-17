@@ -15,9 +15,10 @@ import { registerFunctions, type ErpFunction } from "../server/catalog/erp"
 import { registerConnectors, type ConnectorOptions } from "../server/connectors/declaration"
 import type { ConnectorDefinition } from "../server/connectors/definition"
 import { PlatformError } from "../server/errors"
-import { rawRequestHost, type ServedHost } from "../server/identity"
+import { rawRequestHost, type OrgLinks, type ServedHost, type ServedOrg } from "../server/identity"
 import { MCP_ADMIN_RESOURCE_PATH, MCP_RESOURCE_PATH } from "../server/oauth"
 import { handlePlateforme } from "./handler"
+import { orgOptionsProblem } from "./request-org"
 import { errorResponse } from "./session"
 
 /** Une tâche après la réponse (le journal) : `after` de Next, `waitUntil` d'un hébergeur, ou la fin du corps ici. */
@@ -44,6 +45,20 @@ export type PlatformHandlerOptions = {
    * le contrôle d'`Origin` des mutations gardent l'adresse appelée. Le MCP admin ne la lit pas.
    */
   host?: ServedHost
+  /**
+   * L'organisation de la requête, désignée par l'hôte par son slug (`ServedOrg`), sur toutes les portes qui lisent
+   * l'organisation : MCP, métadonnées, `/api/platform/*` et `/f/<id>`. Pour un hôte qui sert plusieurs organisations sur
+   * une même adresse : l'adresse n'est plus une clé, l'hôte choisit l'organisation (sélecteur, adresse MCP par
+   * organisation…) après avoir vérifié que la personne en est membre ; le paquet revérifie l'appartenance (`not_member`,
+   * 403). `null` : aucune organisation (404 `unknown_org`). Exige `links`, exclut `host` : sinon la création lève.
+   */
+  org?: ServedOrg
+  /**
+   * L'origine des liens d'une organisation et les paramètres que l'hôte y ajoute (`OrgLinks`), pour les liens envoyés hors
+   * de la requête par `/api/platform/*` (invitation, consentement d'un connecteur) ; exigée avec `org`. Absente : les
+   * liens partent de l'adresse qui a désigné l'organisation, comme avant.
+   */
+  links?: OrgLinks
   /** Le widget routeur dans la conversation (`handleMcpPost`) ; éteint par défaut. */
   widgets?: boolean
   /** Le point de création d'organisation de l'hôte, pour `admin_org create` du MCP admin. */
@@ -132,13 +147,13 @@ function gateOf(request: Request, options: PlatformHandlerOptions, verifyToken: 
   const method = request.method.toUpperCase()
   if (pathname === MCP_RESOURCE_PATH || pathname === MCP_ADMIN_RESOURCE_PATH) {
     if (method !== "POST") return mcpMethodNotAllowed()
-    if (pathname === MCP_RESOURCE_PATH) return (r, defer) => handleMcpPost(r, { verifyToken, defer, widgets: options.widgets, host: options.host })
+    if (pathname === MCP_RESOURCE_PATH) return (r, defer) => handleMcpPost(r, { verifyToken, defer, widgets: options.widgets, host: options.host, org: options.org })
     return (r, defer) => handleAdminMcp(r, { verifyToken, defer, orgCreation: options.orgCreation })
   }
   if (pathname === METADATA_ROOT || pathname.startsWith(`${METADATA_ROOT}/`)) {
     if (method === "OPTIONS") return metadataOptions()
     if (method !== "GET") return methodNotAllowed(["GET", "OPTIONS"])
-    return (r) => handleResourceMetadata(r, { host: options.host })
+    return (r) => handleResourceMetadata(r, { host: options.host, org: options.org })
   }
   const api = pathname.startsWith(PLATFORM_API_PREFIX)
   const file = pathname.startsWith(`${FILE_ADDRESS}/`) && pathname.split("/").filter(Boolean).length === 2
@@ -147,7 +162,16 @@ function gateOf(request: Request, options: PlatformHandlerOptions, verifyToken: 
     if (!allowed.includes(method)) return methodNotAllowed(allowed)
     const accessToken = options.accessToken ?? bearerToken
     return async (r, defer) =>
-      handlePlateforme(r, { accessToken: await accessToken(r), host: rawRequestHost(r.headers), servedHost: options.host, defer, verifyToken, signup: options.signup })
+      handlePlateforme(r, {
+        accessToken: await accessToken(r),
+        host: rawRequestHost(r.headers),
+        servedHost: options.host,
+        servedOrg: options.org,
+        links: options.links,
+        defer,
+        verifyToken,
+        signup: options.signup,
+      })
   }
   return errorResponse(new PlatformError("not_found", `Nothing is served at ${pathname}.`))
 }
@@ -157,9 +181,11 @@ function gateOf(request: Request, options: PlatformHandlerOptions, verifyToken: 
  * `GET|OPTIONS /.well-known/oauth-protected-resource[/…]`, `/api/platform/*` et `GET /f/<id>` ; 405 pour une autre
  * méthode d'un de ces chemins, 404 `not_found` ailleurs. Inscrit les connecteurs puis les fonctions de l'hôte s'il en
  * passe (une liste remplace la précédente) ; ne lit rien d'autre à la création : l'émetteur, ses clés et la base se
- * lisent au premier appel.
+ * lisent au premier appel. Lève sur des options d'organisation qui se contredisent (`org` avec `host`, ou sans `links`).
  */
 export function createPlatformHandler(options: PlatformHandlerOptions = {}): PlatformHandler {
+  const problem = orgOptionsProblem({ servedOrg: options.org, servedHost: options.host, links: options.links })
+  if (problem) throw new Error(problem)
   if (options.connectors) registerConnectors(options.connectors, options.connectorOptions)
   if (options.functions) registerFunctions(options.functions)
   const verifyToken = options.verifyToken ?? makeVerifyToken()

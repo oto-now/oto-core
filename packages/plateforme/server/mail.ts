@@ -26,6 +26,8 @@ export type InvitationMailInput = {
   inviterName: string | null
   /** Origine `http:` ou `https:` de l'adresse d'où l'on invite (`identityLinkOrigin` de la porte, l'adresse du MCP admin) : le lien mène à `<origine>/login`, avec l'adresse invitée. */
   origin: string
+  /** Les paramètres que l'hôte ajoute à chaque lien de l'organisation (`OrgLinkBase`), après ceux du paquet. */
+  params?: Readonly<Record<string, string>>
 }
 
 /** Un email prêt à partir ; l'expéditeur vient de l'hôte (`PLATFORM_MAIL_FROM`), jamais du message. */
@@ -92,6 +94,7 @@ export function invitationMail(input: InvitationMailInput): MailContent {
   const lien = new URL("/login", origin)
   lien.searchParams.set("login_hint", to)
   lien.searchParams.set("first_screen", "register")
+  for (const [name, value] of Object.entries(input.params ?? {})) lien.searchParams.set(name, value)
   const loginUrl = lien.href
   const text = [
     "Bonjour,",

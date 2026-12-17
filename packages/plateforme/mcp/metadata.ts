@@ -12,7 +12,7 @@
 // (`/api/mcp/.well-known/…`) n'est pas servie : aucun des trois hosts ne la lit (banc E03, preuve 5).
 import { createAnonPlatformDb } from "../server/db"
 import { isPlatformError } from "../server/errors"
-import { requestHost, resolveOrg, servedHost, type IdentityOrg, type ServedHost } from "../server/identity"
+import { requestHost, resolveOrg, servedHost, servedOrg, type IdentityOrg, type OrgChoice, type ServedHost, type ServedOrg } from "../server/identity"
 import { issuerConfig } from "../server/issuer"
 import { MCP_ADMIN_RESOURCE_PATH, MCP_RESOURCE_PATH } from "../server/oauth"
 import { publicOrigin } from "./transport"
@@ -37,14 +37,16 @@ const RESOURCE_OF_PATH = new Map([
 ])
 
 type MetadataDeps = {
-  /** Organisation servie à cet hôte normalisé, ou `null` ; lève sur une panne. */
-  findOrg?: (host: string) => Promise<{ id: string } | null>
+  /** Organisation servie à cet hôte normalisé, ou désignée par l'hôte, ou `null` ; lève sur une panne. */
+  findOrg?: (key: string | OrgChoice) => Promise<{ id: string } | null>
   /** L'adresse à servir, choisie par l'hôte (`ServedHost`, la même fonction que celle de `handleMcpPost`). */
   host?: ServedHost
+  /** L'organisation que l'hôte désigne (`ServedOrg`, la même fonction que celle de `handleMcpPost`) ; exclut `host`. */
+  org?: ServedOrg
 }
 
-/** `org_by_host`, seule fonction exécutable par `anon` (E02-S01) : aucune session ici. */
-async function findOrgByHost(host: string): Promise<IdentityOrg | null> {
+/** `org_by_host` ou `org_by_slug`, exécutables par `anon` (E02-S01) : aucune session ici. */
+async function findOrgByHost(host: string | OrgChoice): Promise<IdentityOrg | null> {
   try {
     return await resolveOrg(createAnonPlatformDb(), host)
   } catch (error) {
@@ -79,24 +81,25 @@ function metadata(issuer: string, origin: string, resourcePath: string): Respons
  */
 export async function handleResourceMetadata(
   request: Request,
-  { findOrg = findOrgByHost, host: chooseHost }: MetadataDeps = {},
+  { findOrg = findOrgByHost, host: chooseHost, org: chooseOrg }: MetadataDeps = {},
 ): Promise<Response> {
   const path = new URL(request.url).pathname
   const resourcePath = RESOURCE_OF_PATH.get(path)
   if (!resourcePath) return refusal(404, "not_found", `No protected resource at ${path}.`)
 
   if (resourcePath === MCP_RESOURCE_PATH) {
-    let host: string | null
+    let host: string | OrgChoice | null
     let org: { id: string } | null = null
     try {
-      host = await servedHost(chooseHost, { host: requestHost(request.headers), request })
+      const called = { host: requestHost(request.headers), request }
+      host = chooseOrg ? await servedOrg(chooseOrg, called) : await servedHost(chooseHost, called)
       if (host) org = await findOrg(host)
     } catch (error) {
       console.error("[platform] metadata: organisation unavailable", error)
       return refusal(503, "internal", SERVICE_UNAVAILABLE)
     }
     if (!host) return refusal(404, "unknown_org", "No organisation is served at this address.")
-    if (!org) return refusal(404, "unknown_org", `No organisation is served at ${host}.`)
+    if (!org) return refusal(404, "unknown_org", typeof host === "string" ? `No organisation is served at ${host}.` : "No organisation is served here.")
   }
 
   // Lu à l'appel, jamais à l'import : `pnpm build` passe sans variable (E03-S01, AC1). Le serveur

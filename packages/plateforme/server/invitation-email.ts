@@ -29,14 +29,16 @@ function originOf(address: string): string {
 /**
  * Mode OIDC (E01-S11 a2, AC-a8) : l'email de la plateforme, envoyé par le relais SMTP de l'hôte, à la
  * marque de l'organisation (`readBrand`) et au nom de qui invite s'il est connu, avec le lien
- * `<origine>/login` sur l'adresse d'où l'on invite, celle de `redirectTo` (hypothèse N2). Les variables
+ * `<origine>/login` sur l'adresse d'où l'on invite, celle de `redirectTo` (hypothèse N2), avec les paramètres que l'hôte
+ * ajoute à ses liens (`params`). Les variables
  * du relais et le modèle se contrôlent ici, avant l'insertion ; chaque refus part au log.
  */
-export function platformEmail(identity: Identity, to: string, redirectTo: string): InvitationEmail {
+export function platformEmail(identity: Identity, to: string, redirectTo: string, params?: Readonly<Record<string, string>>): InvitationEmail {
   const send = mailSender()
   let content: MailContent
   try {
-    content = invitationMail({ to, brand: readBrand(identity.org), inviterName: identity.member.profile.name ?? null, origin: originOf(redirectTo) })
+    const origin = originOf(redirectTo)
+    content = invitationMail({ to, brand: readBrand(identity.org), inviterName: identity.member.profile.name ?? null, origin, ...(params ? { params } : {}) })
   } catch (error) {
     // Le modèle est pur et n'écrit rien : son refus (une origine ni `http:` ni `https:`) part au log ici.
     console.error("[platform] inviteMember: invitation email refused before the invitation, the request origin is not http(s)")

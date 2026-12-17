@@ -13,6 +13,7 @@ import { publicReadQuerySchema } from "../schemas"
 import { HTTP_STATUS, isPlatformError, PlatformError } from "../server/errors"
 import { publicFileMarkdown, publicFileReadUrl } from "../server/files/view"
 import { readPublicNode } from "../server/shares"
+import type { OrgKey } from "../server/identity"
 import { publicFileHtmlResponse } from "./files-html"
 
 /** Les en-têtes de toute réponse publique : jamais indexée, jamais gardée par un cache partagé. */
@@ -39,7 +40,7 @@ function failure(error: PlatformError): Response {
 }
 
 /** Un fichier qu'un lien sert : la redirection de sa lecture, ou ses blocs (un `.md`) ; la route HTML à part. */
-async function publicFileResponse(request: Request, host: string | null, token: string, target: Extract<PublicTarget, { kind: "file" }>): Promise<Response> {
+async function publicFileResponse(request: Request, host: OrgKey, token: string, target: Extract<PublicTarget, { kind: "file" }>): Promise<Response> {
   if (target.as === "html") return publicFileHtmlResponse(request, host, token, target.id)
   if (target.as === "markdown") return Response.json({ data: await publicFileMarkdown(host, token, target.id) }, { status: 200, headers: PUBLIC_HEADERS })
   const url = await publicFileReadUrl(host, token, target.id, Object.fromEntries(new URL(request.url).searchParams))
@@ -47,7 +48,7 @@ async function publicFileResponse(request: Request, host: string | null, token: 
 }
 
 /** La réponse d'une lecture publique : `{ data }` ou `{ error }`, aux en-têtes publics ; la redirection d'un fichier. */
-export async function publicResponse(request: Request, host: string | null, segments: readonly string[]): Promise<Response> {
+export async function publicResponse(request: Request, host: OrgKey, segments: readonly string[]): Promise<Response> {
   try {
     const target = publicTarget(segments)
     // Tel quel : un jeton en base64url n'a rien d'encodé, et un `%` mal formé tombe au 404 du jeton.

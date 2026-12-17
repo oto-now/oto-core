@@ -8,7 +8,7 @@
 import { fileReadQuerySchema, fileTypeOf, type FileMarkdown, type FileView, type ViewedBlock } from "../../schemas"
 import type { PlatformDb } from "../db"
 import { invalidInput, PlatformError } from "../errors"
-import type { Identity } from "../identity"
+import type { Identity, OrgKey } from "../identity"
 import { parseMarkdown } from "../nodes/markdown-parse"
 import { readPublicFile, type PublicFile } from "../shares"
 import { fileOrigin } from "./origin"
@@ -61,7 +61,7 @@ function publicNotFound(): PlatformError {
 }
 
 /** Un fichier d'un lien public, de type `html` ou `md` (le type demandé seul, s'il est donné) ; sinon `not_found`. */
-async function publicViewed(host: string | null, token: string, fileId: string, only?: "html" | "md"): Promise<PublicFile & { type: "html" | "md" }> {
+async function publicViewed(host: OrgKey, token: string, fileId: string, only?: "html" | "md"): Promise<PublicFile & { type: "html" | "md" }> {
   const file = await readPublicFile(host, token, fileId)
   const type = viewedType(file.name)
   if (type === null || (only !== undefined && type !== only)) throw publicNotFound()
@@ -72,7 +72,7 @@ async function publicViewed(host: string | null, token: string, fileId: string, 
  * Le fichier que montre la visionneuse d'une page publique (AC-c5) : sous la décision de `public_file_by_token`, joint
  * au contenu de l'adresse (`path`, son chemin courant), de type `html` ou `md`. Tout autre cas : `not_found`.
  */
-export async function publicFileView(host: string | null, token: string, input: { path: string; file: string }): Promise<FileView> {
+export async function publicFileView(host: OrgKey, token: string, input: { path: string; file: string }): Promise<FileView> {
   const store = requireStore()
   const file = await publicViewed(host, token, input.file)
   if (file.nodePath !== input.path) throw publicNotFound()
@@ -82,14 +82,14 @@ export async function publicFileView(host: string | null, token: string, input: 
 }
 
 /** `GET public/<jeton>/files/<id>/markdown` (AC-c5) : un `.md` que le lien sert, et ses blocs. */
-export async function publicFileMarkdown(host: string | null, token: string, fileId: string): Promise<FileMarkdown> {
+export async function publicFileMarkdown(host: OrgKey, token: string, fileId: string): Promise<FileMarkdown> {
   const store = requireStore()
   const file = await publicViewed(host, token, fileId, "md")
   return { name: file.name, blocks: markdownBlocks(await objectText(store, file.orgId, file)) }
 }
 
 /** Le texte d'un fichier `html` qu'un lien public sert (AC-c5), pour sa route isolée (`files/html.ts`). */
-export async function publicHtmlText(host: string | null, token: string, fileId: string): Promise<string> {
+export async function publicHtmlText(host: OrgKey, token: string, fileId: string): Promise<string> {
   const store = requireStore()
   const file = await publicViewed(host, token, fileId, "html")
   return objectText(store, file.orgId, file)
@@ -99,7 +99,7 @@ export async function publicHtmlText(host: string | null, token: string, fileId:
  * `GET public/<jeton>/files/<id>` (AC-c5, AC-e1) : l'URL présignée de 60 s d'un fichier qu'un lien sert, au type et à la
  * disposition de la lecture d'une personne connectée (`readResponse`, AC-a5).
  */
-export async function publicFileReadUrl(host: string | null, token: string, fileId: string, query: Record<string, string>): Promise<string> {
+export async function publicFileReadUrl(host: OrgKey, token: string, fileId: string, query: Record<string, string>): Promise<string> {
   const parsed = fileReadQuerySchema.safeParse(query)
   if (!parsed.success) throw invalidInput(parsed.error)
   const store = requireStore()

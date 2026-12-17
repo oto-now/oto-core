@@ -42,6 +42,8 @@ const PLATFORM_JOURNAL = "admin_journal"
  */
 const ANON_FUNCTIONS: Record<string, string> = {
   org_by_host: "E02-S01",
+  // L'organisation que l'hôte désigne par son slug : les mêmes colonnes qu'`org_by_host`, aucune donnée d'une personne.
+  org_by_slug: "identite-et-connexion.md § Organisation et appartenance",
   public_node_by_token: "ADR-013 § 4",
   // E10-S02 (lot c) : un fichier servi par un lien, borné au jeton et aux blocs publiés du périmètre.
   public_file_by_token: "ADR-016 § 7",

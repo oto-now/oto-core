@@ -1,6 +1,6 @@
-// Qui appelle, et pour quelle organisation. L'organisation vient de l'adresse appelée, jamais du
-// jeton ; l'appartenance est relue en base à chaque résolution (ADR-004). Sans ce module, écrans,
-// API et MCP résoudraient chacun l'organisation.
+// Qui appelle, et pour quelle organisation. L'organisation vient de l'adresse appelée, ou de celle que l'hôte désigne
+// par son slug (`ServedOrg`), jamais du jeton ; l'appartenance est relue en base à chaque résolution (ADR-004). Sans ce
+// module, écrans, API et MCP résoudraient chacun l'organisation.
 //
 // Repris de la maquette (`mcp-test/src/proto/identity.ts` l. 44-91) : forme de l'identité, tri
 // des équipes par nom, repli du nom sur l'email. Retiré : le segment d'URL `u/<slug>`, les droits
@@ -10,7 +10,7 @@
 // Face SQL (E01-S10, partie e1a) : chaque lecture passe par `db.tx`, sous l'appelant de la session
 // (ou `anon` pour le client sans session, `resolveOrg` des pages publiques) ; `resolveIdentity` tient
 // ses lectures en une transaction (HN-E01S10-2).
-import { linkOrigin, normalizeHost } from "../schemas/link-origin"
+import { isLinkOrigin, linkOrigin, normalizeHost } from "../schemas/link-origin"
 import type { Json } from "./database"
 import type { PlatformDb } from "./db"
 import { fromDatabaseError, inTransaction, isPlatformError, PlatformError } from "./errors"
@@ -100,6 +100,66 @@ export async function servedHost(choose: ServedHost | undefined, called: { host:
   return choose ? normalizeHost(await choose(called)) : called.host
 }
 
+/** L'organisation qu'un hôte désigne lui-même : son slug (`orgs.slug`), une clé stable, jamais une adresse. */
+export type OrgChoice = { slug: string }
+
+/**
+ * Ce qui désigne l'organisation d'une requête : une adresse, lue dans `org_domains` (le défaut, `null` : aucune), ou
+ * l'organisation que l'hôte désigne (`OrgChoice`), lue par son slug.
+ */
+export type OrgKey = string | null | OrgChoice
+
+/**
+ * L'organisation de la requête, désignée par l'hôte de l'application, qui a vérifié que la personne en est membre (son
+ * sélecteur d'organisation, une adresse MCP par organisation, un sous-domaine : l'adresse n'est qu'une de ses façons de
+ * choisir) : il reçoit l'adresse appelée, normalisée, et la requête quand il y en a une. `null` : aucune organisation ;
+ * une exception : une panne, jamais une organisation par défaut. Le paquet revérifie l'appartenance à chaque appel.
+ */
+export type ServedOrg = (called: { host: string | null; request?: Request }) => OrgChoice | null | Promise<OrgChoice | null>
+
+/** L'organisation que désigne `choose`, relue ; une valeur sans slug lève (une panne de l'hôte, pas « aucune »). */
+export async function servedOrg(choose: ServedOrg, called: { host: string | null; request?: Request }): Promise<OrgChoice | null> {
+  const chosen = await choose(called)
+  if (chosen === null) return null
+  if (typeof chosen?.slug !== "string" || !chosen.slug) throw new Error("ServedOrg must return { slug } or null.")
+  return { slug: chosen.slug }
+}
+
+/**
+ * Où mènent les liens que le paquet envoie pour une organisation (invitation, consentement d'un connecteur, liste des
+ * organisations) : une origine (`isLinkOrigin`, `https://desk.example.test`), et les paramètres que l'hôte ajoute à
+ * chaque lien pour retrouver l'organisation (`{ espace: "acme" }`), qu'il nomme lui-même.
+ */
+export type OrgLinkBase = { origin: string; params?: Readonly<Record<string, string>> }
+
+/** Les liens d'une organisation, choisis par l'hôte ; `null` : il ne la sert pas. */
+export type OrgLinks = (org: { slug: string }) => OrgLinkBase | null | Promise<OrgLinkBase | null>
+
+/**
+ * Les liens que rend `links` pour cette organisation, relus : une origine hors de `isLinkOrigin` ou un paramètre qui
+ * n'est pas du texte lève (une panne de l'hôte, jamais un lien bâti sur une valeur douteuse) ; `null` : aucun.
+ */
+export async function orgLinkBase(links: OrgLinks, org: { slug: string }): Promise<OrgLinkBase | null> {
+  const base = await links({ slug: org.slug })
+  if (base === null) return null
+  if (!isLinkOrigin(base?.origin)) throw new Error("OrgLinks must return an origin such as https://desk.example.test (http on the local machine only).")
+  const params = Object.entries(base.params ?? {})
+  if (params.some(([name, value]) => !name || typeof value !== "string")) throw new Error("OrgLinks params must be non-empty names with text values.")
+  return params.length ? { origin: base.origin, params: Object.fromEntries(params) } : { origin: base.origin }
+}
+
+/**
+ * Un lien sur l'origine de l'organisation : `path`, query comprise, puis les paramètres de l'hôte. Sans paramètres, le
+ * lien s'écrit tel quel (`<origine><path>`), comme avant.
+ */
+export function linkAddress(base: OrgLinkBase, path: string): string {
+  const params = Object.entries(base.params ?? {})
+  if (!params.length) return `${base.origin}${path}`
+  const url = new URL(path, base.origin)
+  for (const [name, value] of params) url.searchParams.set(name, value)
+  return url.href
+}
+
 /**
  * Origine appelée par le navigateur : `x-forwarded-proto` (derrière un proxy), sinon le protocole
  * donné, et l'hôte brut. Sert au contrôle d'`Origin` des mutations, comparé à ce que le navigateur
@@ -155,9 +215,10 @@ async function servesOrg(db: PlatformDb, host: string): Promise<boolean> {
   }
 }
 
-/** Organisation servie à cette adresse, ou `unknown_org`. */
-export async function resolveOrg(db: PlatformDb, host: string | null): Promise<IdentityOrg> {
-  const normalized = normalizeHost(host)
+/** Organisation servie à cette adresse, ou désignée par l'hôte (`OrgChoice`), ou `unknown_org`. */
+export async function resolveOrg(db: PlatformDb, key: OrgKey): Promise<IdentityOrg> {
+  if (key !== null && typeof key === "object") return orgBySlug(db, key.slug)
+  const normalized = normalizeHost(key)
   if (!normalized) throw new PlatformError("unknown_org", "No organisation is served at this address.")
   const [row] = await inTransaction(
     db,
@@ -165,6 +226,18 @@ export async function resolveOrg(db: PlatformDb, host: string | null): Promise<I
     (sql) => sql<IdentityOrg[]>`select id, slug, name, prefix, brand, domains from platform.org_by_host(${normalized})`,
   )
   if (!row) throw new PlatformError("unknown_org", `No organisation is served at ${normalized}.`)
+  return { id: row.id, slug: row.slug, name: row.name, prefix: row.prefix, brand: row.brand, domains: row.domains }
+}
+
+/**
+ * L'organisation de ce slug (`org_by_slug`, lisible sous `anon` comme `org_by_host` : l'entrée sans invitation et les
+ * portes sans session la lisent avant toute appartenance), ou `unknown_org`, sans recopier le slug reçu.
+ */
+async function orgBySlug(db: PlatformDb, slug: string): Promise<IdentityOrg> {
+  const [row] = slug
+    ? await inTransaction(db, "resolveOrg: org_by_slug", (sql) => sql<IdentityOrg[]>`select id, slug, name, prefix, brand, domains from platform.org_by_slug(${slug})`)
+    : []
+  if (!row) throw new PlatformError("unknown_org", "No organisation has the slug the host designates.")
   return { id: row.id, slug: row.slug, name: row.name, prefix: row.prefix, brand: row.brand, domains: row.domains }
 }
 
@@ -229,8 +302,8 @@ async function sessionPerson(sql: Tx): Promise<{ userId: string | null; kind: st
 }
 
 /**
- * L'identité de l'appelant dans l'organisation de l'adresse. Lève `unknown_org` (adresse sans
- * organisation) ou `not_member` (connecté, mais ni membre ni staff avec un accès en cours) : les
+ * L'identité de l'appelant dans l'organisation de l'adresse, ou de celle que l'hôte désigne (`OrgKey`). Lève
+ * `unknown_org` (adresse sans organisation, slug inconnu) ou `not_member` (connecté, mais ni membre ni staff avec un accès en cours) : les
  * deux portes les rendent tels quels, l'écran « aucune organisation » les traduit. Un membre de
  * l'équipe plateforme entré par un accès en cours reçoit une identité d'administrateur, sans
  * équipe (`viaGrant`, H73). Une seule transaction : `resolveOrg` et `identityInOrg` y reprennent la
@@ -248,26 +321,26 @@ async function sessionPerson(sql: Tx): Promise<{ userId: string | null; kind: st
  */
 export async function resolveIdentity(
   db: PlatformDb,
-  host: string | null,
+  key: OrgKey,
   caller: { userId?: string; email: string },
 ): Promise<Identity> {
-  const first = await identityAtHost(db, host, caller)
+  const first = await identityAtHost(db, key, caller)
   if ("identity" in first) return first.identity
   // L'outillage qui nomme la personne ne la fait pas entrer : seule une session, dont la base lit l'email vérifié.
   if (caller.userId || !(await enterOrg(db, first.org))) throw first.refusal
-  const second = await identityAtHost(db, host, caller)
+  const second = await identityAtHost(db, key, caller)
   if ("identity" in second) return second.identity
   throw second.refusal
 }
 
-/** L'identité à cette adresse, ou le refus `not_member` et l'organisation qu'il vise ; `unknown_org` et les pannes lèvent. */
+/** L'identité dans l'organisation de `key`, ou le refus `not_member` et l'organisation qu'il vise ; `unknown_org` et les pannes lèvent. */
 async function identityAtHost(
   db: PlatformDb,
-  host: string | null,
+  key: OrgKey,
   caller: { userId?: string; email: string },
 ): Promise<{ identity: Identity } | { refusal: PlatformError; org: IdentityOrg }> {
   return inTransaction(db, "resolveIdentity", async (sql) => {
-    const org = await resolveOrg(db, host)
+    const org = await resolveOrg(db, key)
     const refused = (error: unknown) => {
       if (isPlatformError(error) && error.code === "not_member") return { refusal: error, org }
       throw error

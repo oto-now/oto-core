@@ -6,7 +6,7 @@
 // module à part pour garder la déclaration à sa taille ; il n'en importe rien.
 import { CatalogRegistrationError } from "../catalog/erp"
 import { isJsonObject } from "../json"
-import { isLocalHost } from "../../schemas/link-origin"
+import { isLinkOrigin } from "../../schemas/link-origin"
 import type { ConnectorAccessFields, ConnectorDefinition, ConnectorFunctionDefinition, ConnectorView, HostCredentialReader, HostedLinkProvider, OAuthApplication } from "./definition"
 import { addressProblem, citesIdentity, type AddressSpec } from "./settings"
 
@@ -94,14 +94,9 @@ export type HostOptions = {
  */
 export function consentReturnOriginProblem(value: unknown): string | null {
   if (value === undefined) return null
-  const problem = "consentReturnOrigin must be an origin, such as https://app.example.com: a scheme https (http on the local machine only), a host, an optional port, nothing else."
-  try {
-    const url = new URL(String(value))
-    const scheme = url.protocol === "https:" || (url.protocol === "http:" && isLocalHost(url.hostname))
-    return typeof value === "string" && scheme && url.origin === value ? null : problem
-  } catch {
-    return problem
-  }
+  return isLinkOrigin(value)
+    ? null
+    : "consentReturnOrigin must be an origin, such as https://app.example.com: a scheme https (http on the local machine only), a host, an optional port, nothing else."
 }
 
 /** Ce que l'hôte fournit à un connecteur : son application OAuth, le lecteur de ses champs, le port de son branchement. */
