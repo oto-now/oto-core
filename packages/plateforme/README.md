@@ -594,9 +594,12 @@ registerFunctions([/* fonctions de l'ERP */])
   `server`, sans personne connectée ; câblée à aucune route ni à aucun outil : c'est à vous d'autoriser qui l'appelle,
   par exemple les seuls administrateurs de l'organisation concernée) rend les quantités réglées du mois d'une organisation, par connecteur, fonction,
   personne, compte et unité, et ses réservations en cours : des quantités, à multiplier par votre barème ; son balayage
-  des réservations échues ne craint pas un règlement concurrent. Le détail se garde douze mois après le mois facturé :
-  de votre tâche planifiée, `oto-platform journal purge --usage-months 12` le retire au-delà (une réservation en cours
-  reste) ; le récapitulatif de chaque facture, avec vos prix, est à vous de le figer et de le garder, hors de
+  des réservations échues ne craint pas un règlement concurrent. Un appel servi par votre clé alors que l'organisation
+  avait sa propre clé du connecteur, sous le niveau qu'exige la fonction pour la personne (la lecture seule sur une
+  fonction qui dépense) ou en erreur (son autorisation expirée ou retirée, à reconnecter), reste servi, mais se rend en
+  ligne à part (`clientKeyBypassed: true`), à montrer à l'administrateur. Le détail se garde douze mois après le mois
+  facturé : de votre tâche planifiée, `oto-platform journal purge --usage-months 12` le retire au-delà (une réservation
+  en cours reste) ; le récapitulatif de chaque facture, avec vos prix, est à vous de le figer et de le garder, hors de
   l'organisation. Supprimer une organisation efface son grand livre : facturez son mois en cours, réservations comprises,
   avant `org delete`, qui en affiche d'abord le relevé et ne refuse rien. Le paquet ne refuse ni ne plafonne rien.
 - **Fichiers envoyés à un tiers** : `request.files` envoie en `multipart/form-data` un fichier en transit de la

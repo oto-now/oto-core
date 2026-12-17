@@ -28,6 +28,8 @@ export type LedgerCall = {
   fn: ConnectorFunctionDefinition
   /** Le délai d'une requête au tiers (celui de la fonction, sinon du connecteur). */
   timeoutMs: number
+  /** Servi par la clé de l'hôte alors que le client avait son propre compte sous le niveau exigé, ou en erreur (`bypassMarked`). */
+  clientKeyBypassed: boolean
 }
 
 /** Une réservation ne dure jamais plus de sept jours (`hold_usage`). */
@@ -62,7 +64,7 @@ async function hold({ entry, call, args, worst }: Held): Promise<void> {
   try {
     await withRunnerSession((sql) => sql`
       select platform.hold_usage(${entry}::uuid, ${call.identity.org.id}::uuid, ${call.identity.user.id}::uuid, ${call.accountId}::uuid,
-        ${call.fn.connector}, ${call.fn.name}, ${units}::text[], ${values}::numeric[], ${seconds}::integer)`)
+        ${call.fn.connector}, ${call.fn.name}, ${units}::text[], ${values}::numeric[], ${seconds}::integer, ${call.clientKeyBypassed}::boolean)`)
   } catch (error) {
     const code = (error as { code?: unknown } | null)?.code
     console.error(`[platform] ledger: ${call.fn.name} not held (${typeof code === "string" ? code : errorName(error)}): refused, nothing sent`)
@@ -182,7 +184,10 @@ export async function sweepUsage(sql: Tx): Promise<number> {
   return row?.swept ?? 0
 }
 
-/** Une ligne réglée du mois : ses quantités et ses appels, par connecteur, fonction, personne, compte et unité. */
+/**
+ * Une ligne réglée du mois : ses quantités et ses appels, par connecteur, fonction, personne, compte, clé du client
+ * contournée ou non, et unité.
+ */
 export type UsageRow = {
   connector: string
   /** Le nom déclaré de la fonction, `<connecteur>.<fonction>` : la clé de `connectorCostUnits`. */
@@ -191,14 +196,19 @@ export type UsageRow = {
   person: string | null
   /** L'identifiant du compte qui a servi l'appel sur la clé de l'hôte. */
   account: string
+  /**
+   * Des appels servis par la clé de l'hôte alors que l'organisation avait son propre compte du connecteur, sous le niveau
+   * qu'exige la fonction pour la personne ou en erreur : une ligne à part de celle des autres appels de la même clé.
+   */
+  clientKeyBypassed: boolean
   unit: string
   /** La quantité réglée au réel, dans l'unité. */
   quantity: number
   calls: number
 }
 
-/** Une réservation en cours, pas encore réglée : son pire cas, par connecteur, fonction et unité. */
-export type UsageHeld = { connector: string; function: string; unit: string; quantity: number }
+/** Une réservation en cours, pas encore réglée : son pire cas, par connecteur, fonction, clé du client contournée ou non, et unité. */
+export type UsageHeld = { connector: string; function: string; clientKeyBypassed: boolean; unit: string; quantity: number }
 
 /** Ce que l'hôte lit du grand livre d'une organisation pour un mois. */
 export type UsageReport = {
@@ -213,12 +223,13 @@ export type UsageReport = {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/
 
-type ReadRow = { state: "settled" | "held"; connector: string; function: string; user_id: string | null; account_id: string | null; unit: string; quantity: number; calls: number }
+type ReadRow = { state: "settled" | "held"; connector: string; function: string; user_id: string | null; account_id: string | null; client_key_bypassed: boolean; unit: string; quantity: number; calls: number }
 
 /**
  * Le grand livre d'une organisation pour un mois (`AAAA-MM`, mois civil UTC, à la date de règlement), pour le serveur de
- * l'hôte, sans personne connectée : les quantités réglées (`rows`), par connecteur, fonction, personne, compte et unité,
- * et les réservations en cours (`held`, au mois en cours seulement). Le balayage passe d'abord, dans la même transaction.
+ * l'hôte, sans personne connectée : les quantités réglées (`rows`), par connecteur, fonction, personne, compte, clé du
+ * client contournée ou non (`clientKeyBypassed`) et unité, et les réservations en cours (`held`, au mois en cours
+ * seulement). Le balayage passe d'abord, dans la même transaction.
  * Des quantités, jamais un prix : l'hôte applique son barème. Elle n'est câblée à aucune route ni à aucun outil : c'est à
  * l'hôte d'autoriser qui l'appelle (par exemple, les seuls administrateurs de l'organisation concernée).
  * `invalid_arguments` sur un identifiant ou un mois mal formé ; `not_found` pour une organisation inconnue.
@@ -232,22 +243,31 @@ export async function readUsage(orgId: string, options: { month: string }): Prom
     read = await withRunnerSession(async (sql) => {
       await sweepUsage(sql)
       return sql<ReadRow[]>`
-        select state, connector, function, user_id, account_id, unit, quantity::float8 as quantity, calls::int as calls
+        select state, connector, function, user_id, account_id, client_key_bypassed, unit, quantity::float8 as quantity, calls::int as calls
           from platform.read_usage(${orgId}::uuid, ${`${month}-01`}::date)`
     })
   } catch (error) {
     if ((error as { code?: string }).code === "P0002") throw new PlatformError("not_found", `No organisation ${orgId}.`)
     throw fromDatabaseError(error as { code?: string }, "readUsage: read_usage")
   }
-  const order = (a: { connector: string; function: string; unit: string }, b: typeof a) =>
-    a.connector.localeCompare(b.connector) || a.function.localeCompare(b.function) || a.unit.localeCompare(b.unit)
+  const order = (a: { connector: string; function: string; unit: string; clientKeyBypassed: boolean }, b: typeof a) =>
+    a.connector.localeCompare(b.connector) || a.function.localeCompare(b.function) || a.unit.localeCompare(b.unit) || Number(a.clientKeyBypassed) - Number(b.clientKeyBypassed)
   const rows = read
     .filter((row) => row.state === "settled")
-    .map((row): UsageRow => ({ connector: row.connector, function: row.function, person: row.user_id, account: String(row.account_id), unit: row.unit, quantity: Number(row.quantity), calls: Number(row.calls) }))
+    .map((row): UsageRow => ({
+      connector: row.connector,
+      function: row.function,
+      person: row.user_id,
+      account: String(row.account_id),
+      clientKeyBypassed: row.client_key_bypassed,
+      unit: row.unit,
+      quantity: Number(row.quantity),
+      calls: Number(row.calls),
+    }))
     .sort((a, b) => order(a, b) || (a.person ?? "").localeCompare(b.person ?? "") || a.account.localeCompare(b.account))
   const held = read
     .filter((row) => row.state === "held")
-    .map((row): UsageHeld => ({ connector: row.connector, function: row.function, unit: row.unit, quantity: Number(row.quantity) }))
+    .map((row): UsageHeld => ({ connector: row.connector, function: row.function, clientKeyBypassed: row.client_key_bypassed, unit: row.unit, quantity: Number(row.quantity) }))
     .sort(order)
   return { month, rows, held }
 }

@@ -5,7 +5,9 @@
 // réservation ; un envoi sans réponse se règle au pire cas (`unknown_outcome`), une réponse 2xx refusée ensuite aussi
 // (`worst_case`) ; une consommation illisible se règle au pire cas ; une réservation orpheline se règle au pire cas au balayage ; un appel
 // servi par la clé du client n'est pas inscrit ; `readUsage` ne rend que l'organisation demandée ; la table et ses
-// fonctions sont au rôle du serveur seul, en session sans personne (42501 sinon).
+// fonctions sont au rôle du serveur seul, en session sans personne (42501 sinon). Un appel servi par la clé de l'hôte
+// alors que l'organisation avait sa propre clé, en lecture seule pour la personne, est marqué (`client_key_bypassed`,
+// migration `20261216091000`), et `readUsage` le rend en ligne à part.
 import { randomBytes, randomUUID } from "crypto"
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { runCall } from "../../packages/plateforme/server/calls"
@@ -13,7 +15,7 @@ import { catalogFunctions } from "../../packages/plateforme/server/catalog/regis
 import { setAccountSecret } from "../../packages/plateforme/server/connectors/account-secret"
 import { loadOpenConnectors } from "../../packages/plateforme/server/connectors/activations"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
-import type { ConnectorFunctionDefinition, ConnectorView } from "../../packages/plateforme/server/connectors/definition"
+import type { ConnectorDefinition, ConnectorFunctionDefinition, ConnectorView } from "../../packages/plateforme/server/connectors/definition"
 import { readUsage, sweepUsage } from "../../packages/plateforme/server/connectors/ledger"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
 import { PlatformError } from "../../packages/plateforme/server/errors"
@@ -26,13 +28,18 @@ import { hex } from "../helpers/plateforme"
 import { codeOf, createSqlFixtures, SQL_SKIP_REASON, sqlConfigured, testAdminSql, type SqlFixtures, type SqlReferenceOrg } from "../helpers/sql"
 
 const VERSION = "20261215154439"
-const pending = (await pendingMigrations()).includes(VERSION)
+/** La marque de la clé du client contournée. */
+const BYPASS_VERSION = "20261216091000"
+const missing = (await pendingMigrations()).filter((version) => version === VERSION || version === BYPASS_VERSION)
+const pending = missing.length > 0
 
 /** Le connecteur servi par la clé de l'hôte (`holder: host`, mode `platform`), réglé en jetons. */
 const LLM = `t${hex(4)}`
 const GENERATE = `${LLM}.generate`
 /** Un connecteur à coût servi par la clé du client (`byo_org`). */
 const CLIENT = `t${hex(4)}`
+/** Le générateur à deux accès : la clé que l'organisation pose (`key`, `byo_org`), ou celle de l'hôte (`host`, `platform`). */
+const BOTH = `t${hex(4)}`
 const ORIGIN = "https://acme.test"
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
@@ -89,12 +96,41 @@ function clientConnector(name: string): ConnectorView {
   return { ...base, functions: base.functions.map((fn) => (fn.name === `${name}.get_company` ? { ...fn, cost: { per: "request", unit: "credits", settle: { path: "credits_used" } } } : fn)) }
 }
 
+/** Le générateur, sur la clé que l'organisation pose ou sur celle de l'hôte, selon l'accès du compte. */
+function bothConnector(name: string): ConnectorDefinition {
+  const llm = llmConnector(name)
+  const own = llm.credential.map(({ name: field, label, secret }) => ({ name: field, label, secret }))
+  return {
+    ...llm,
+    label: "Both",
+    auth: undefined,
+    credential: undefined,
+    modes: undefined,
+    accesses: [
+      { name: "key", label: "Key of the organisation", auth: llm.auth, credential: own, modes: ["byo_org"] },
+      { name: "host", label: "Key of the application", auth: llm.auth, credential: llm.credential, modes: ["platform"] },
+    ],
+  }
+}
+
 type Person = { db: PlatformDb; identity: Identity }
-type LedgerLine = { call_id: string; user_id: string | null; account_id: string; connector: string; function: string; unit: string; worst: number; quantity: number; state: string; settled_from: string | null }
+type LedgerLine = {
+  call_id: string
+  user_id: string | null
+  account_id: string
+  connector: string
+  function: string
+  unit: string
+  worst: number
+  quantity: number
+  state: string
+  settled_from: string | null
+  client_key_bypassed: boolean
+}
 
 const thisMonth = () => new Date().toISOString().slice(0, 7)
 
-const suite = !sqlConfigured ? `the ledger of the host's key (${SQL_SKIP_REASON})` : pending ? `the ledger of the host's key (${pendingReason([VERSION])})` : "the ledger of the host's key: held, settled, released, swept, read"
+const suite = !sqlConfigured ? `the ledger of the host's key (${SQL_SKIP_REASON})` : pending ? `the ledger of the host's key (${pendingReason(missing)})` : "the ledger of the host's key: held, settled, released, swept, read"
 
 describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   let fx: SqlFixtures
@@ -102,9 +138,13 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   let other: SqlReferenceOrg
   let claire: Person
   let ada: Person
+  let lea: Person
   let stranger: Person
   let llmAccount: string
   let otherAccount: string
+  /** Les deux comptes d'organisation du générateur à deux accès : la clé de l'hôte, la clé de l'organisation. */
+  let bothHost: string
+  let bothOwn: string
   const savedKey = process.env.PLATFORM_VAULT_KEY
 
   const person = async (org: SqlReferenceOrg, user: { id: string; email: string }): Promise<Person> => {
@@ -113,17 +153,20 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   }
   const lines = (orgId: string, connector = LLM) =>
     fx.admin<LedgerLine[]>`
-      select call_id, user_id, account_id, connector, function, unit, worst::float8 as worst, quantity::float8 as quantity, state, settled_from
+      select call_id, user_id, account_id, connector, function, unit, worst::float8 as worst, quantity::float8 as quantity, state, settled_from, client_key_bypassed
         from platform.usage_ledger where org_id = ${orgId} and connector = ${connector} order by held_at, unit`
   const generate = (who: Person, args: Record<string, unknown>, label = "Llm Acme") =>
     callFunction(who.db, who.identity, { function: GENERATE, arguments: args, account: label }, { origin: ORIGIN })
+  /** Le générateur à deux accès, sans compte nommé : la résolution choisit. */
+  const generateBoth = (who: Person) => callFunction(who.db, who.identity, { function: `${BOTH}.generate`, arguments: { prompt: "Hello" } }, { origin: ORIGIN })
   const clean = () => fx.admin`delete from platform.usage_ledger where org_id in (${o.org.id}, ${other.org.id})`
 
   beforeAll(async () => {
     process.env.PLATFORM_VAULT_KEY = randomBytes(32).toString("base64")
-    registerConnectors([llmConnector(LLM), clientConnector(CLIENT)], { hostCredentials: { [LLM]: () => ({ api_key: `hk_${randomBytes(12).toString("hex")}` }) } })
+    const hostKey = () => ({ api_key: `hk_${randomBytes(12).toString("hex")}` })
+    registerConnectors([llmConnector(LLM), clientConnector(CLIENT), bothConnector(BOTH)], { hostCredentials: { [LLM]: hostKey, [BOTH]: hostKey } })
     fx = createSqlFixtures()
-    await fx.admin`insert into platform.connectors (name, label) values (${LLM}, 'Llm'), (${CLIENT}, 'Crm')`
+    await fx.admin`insert into platform.connectors (name, label) values (${LLM}, 'Llm'), (${CLIENT}, 'Crm'), (${BOTH}, 'Both')`
     o = await fx.buildReferenceOrg()
     other = await fx.buildReferenceOrg()
     for (const org of [o, other]) {
@@ -138,7 +181,17 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     await fx.addRule({ orgId: other.org.id, accountId: otherAccount, userId: other.people.claire.id, level: "write" })
     claire = await person(o, o.people.claire)
     ada = await person(o, o.people.ada)
+    lea = await person(o, o.people.lea)
     stranger = await person(other, other.people.claire)
+    // Le générateur à deux accès : la clé de l'hôte en écriture pour Claire et Léa ; la clé de l'organisation, posée par
+    // l'administratrice, en lecture par défaut pour les membres, en écriture pour Léa seule.
+    await fx.addActivation(o.org.id, BOTH)
+    bothHost = await fx.createAccount(o.org.id, { connector: BOTH, ownerKind: "org", label: "Both Hôte", mode: "reel" })
+    bothOwn = await fx.createAccount(o.org.id, { connector: BOTH, ownerKind: "org", label: "Both Acme", mode: "reel" })
+    await fx.admin`update platform.accounts set access = case id when ${bothHost}::uuid then 'host' else 'key' end where id in (${bothHost}, ${bothOwn})`
+    await setAccountSecret(ada.db, ada.identity, { account_id: bothOwn, input: { secret: { api_key: `k_${randomBytes(12).toString("hex")}` } } })
+    for (const who of [o.people.claire, o.people.lea]) await fx.addRule({ orgId: o.org.id, accountId: bothHost, userId: who.id, level: "write" })
+    await fx.addRule({ orgId: o.org.id, accountId: bothOwn, userId: o.people.lea.id, level: "write" })
   }, 180_000)
 
   afterAll(async () => {
@@ -148,7 +201,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     await fx?.cleanup()
     const admin = testAdminSql()
     try {
-      await admin`delete from platform.connectors where name in (${LLM}, ${CLIENT})`
+      await admin`delete from platform.connectors where name in (${LLM}, ${CLIENT}, ${BOTH})`
     } finally {
       await admin.end({ timeout: 5 })
     }
@@ -175,18 +228,31 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
       { unit: "input_tokens", worst: 1000, quantity: 1000, state: "held" },
       { unit: "output_tokens", worst: 300, quantity: 300, state: "held" },
     ])
+    // L'organisation n'a aucune clé à elle pour ce connecteur : rien n'est contourné.
     const after = await lines(o.org.id)
-    expect(after.map(({ user_id, account_id, connector, function: fn, unit, quantity, state, settled_from }) => ({ user_id, account_id, connector, fn, unit, quantity, state, settled_from }))).toEqual([
-      { user_id: o.people.claire.id, account_id: llmAccount, connector: LLM, fn: GENERATE, unit: "input_tokens", quantity: 120, state: "settled", settled_from: "response" },
-      { user_id: o.people.claire.id, account_id: llmAccount, connector: LLM, fn: GENERATE, unit: "output_tokens", quantity: 40, state: "settled", settled_from: "response" },
+    expect(
+      after.map(({ user_id, account_id, connector, function: fn, unit, quantity, state, settled_from, client_key_bypassed }) => ({
+        user_id,
+        account_id,
+        connector,
+        fn,
+        unit,
+        quantity,
+        state,
+        settled_from,
+        client_key_bypassed,
+      })),
+    ).toEqual([
+      { user_id: o.people.claire.id, account_id: llmAccount, connector: LLM, fn: GENERATE, unit: "input_tokens", quantity: 120, state: "settled", settled_from: "response", client_key_bypassed: false },
+      { user_id: o.people.claire.id, account_id: llmAccount, connector: LLM, fn: GENERATE, unit: "output_tokens", quantity: 40, state: "settled", settled_from: "response", client_key_bypassed: false },
     ])
     expect(new Set(after.map((line) => line.call_id)).size).toBe(1)
     const usage = await readUsage(o.org.id, { month: thisMonth() })
     expect(usage).toEqual({
       month: thisMonth(),
       rows: [
-        { connector: LLM, function: GENERATE, person: o.people.claire.id, account: llmAccount, unit: "input_tokens", quantity: 120, calls: 1 },
-        { connector: LLM, function: GENERATE, person: o.people.claire.id, account: llmAccount, unit: "output_tokens", quantity: 40, calls: 1 },
+        { connector: LLM, function: GENERATE, person: o.people.claire.id, account: llmAccount, clientKeyBypassed: false, unit: "input_tokens", quantity: 120, calls: 1 },
+        { connector: LLM, function: GENERATE, person: o.people.claire.id, account: llmAccount, clientKeyBypassed: false, unit: "output_tokens", quantity: 40, calls: 1 },
       ],
       held: [],
     })
@@ -230,8 +296,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const before = await readUsage(o.org.id, { month: thisMonth() })
     expect(before.rows).toEqual([])
     expect(before.held).toEqual([
-      { connector: LLM, function: GENERATE, unit: "input_tokens", quantity: 1000 },
-      { connector: LLM, function: GENERATE, unit: "output_tokens", quantity: 200 },
+      { connector: LLM, function: GENERATE, clientKeyBypassed: false, unit: "input_tokens", quantity: 1000 },
+      { connector: LLM, function: GENERATE, clientKeyBypassed: false, unit: "output_tokens", quantity: 200 },
     ])
     // Le processus qui la tenait est tombé : son échéance passe.
     await fx.admin`update platform.usage_ledger set expires_at = now() - interval '1 second' where call_id = ${orphan}`
@@ -286,6 +352,51 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(await lines(o.org.id, CLIENT)).toEqual([])
   })
 
+  it("should mark a call the host's key served because the organisation's own key was read only for the person, and read it apart", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ text: "Bonjour", usage: { input_tokens: 9, output_tokens: 4 } })))
+    // Claire n'a que la lecture sur la clé de l'organisation : la fonction dépense, la clé de l'hôte la sert.
+    await generateBoth(claire)
+    expect((await lines(o.org.id, BOTH)).map(({ account_id, unit, client_key_bypassed }) => ({ account_id, unit, client_key_bypassed }))).toEqual([
+      { account_id: bothHost, unit: "input_tokens", client_key_bypassed: true },
+      { account_id: bothHost, unit: "output_tokens", client_key_bypassed: true },
+    ])
+    // Un paquet qui ne connaît pas la marque réserve par la fonction à neuf paramètres : sans marque. Une marque nulle est refusée.
+    const old = randomUUID()
+    await withRunnerSession((sql) => sql`
+      select platform.hold_usage(${old}::uuid, ${o.org.id}::uuid, ${o.people.claire.id}::uuid, ${bothHost}::uuid, ${BOTH}, ${`${BOTH}.generate`},
+        ${["input_tokens", "output_tokens"]}::text[], ${[100, 100]}::numeric[], 600)`)
+    await withRunnerSession((sql) => sql`
+      select platform.settle_usage(${old}::uuid, ${["input_tokens", "output_tokens"]}::text[], ${[5, 2]}::numeric[], ${["response", "response"]}::text[])`)
+    const nullMark = await codeOf(
+      withRunnerSession((sql) => sql`
+        select platform.hold_usage(${randomUUID()}::uuid, ${o.org.id}::uuid, null, ${bothHost}::uuid, ${BOTH}, ${`${BOTH}.generate`},
+          ${["input_tokens"]}::text[], ${[1]}::numeric[], 600, null::boolean)`),
+    )
+    expect(nullMark).toBe("23502")
+    // En ligne à part, la marquée après l'autre : la somme des deux est celle de la clé de l'hôte.
+    const usage = await readUsage(o.org.id, { month: thisMonth() })
+    const row = (clientKeyBypassed: boolean, unit: string, quantity: number) =>
+      ({ connector: BOTH, function: `${BOTH}.generate`, person: o.people.claire.id, account: bothHost, clientKeyBypassed, unit, quantity, calls: 1 })
+    expect(usage).toEqual({ month: thisMonth(), rows: [row(false, "input_tokens", 5), row(true, "input_tokens", 9), row(false, "output_tokens", 2), row(true, "output_tokens", 4)], held: [] })
+  })
+
+  it("should serve the organisation's own key to a person who may spend on it, and write nothing to the ledger", async () => {
+    // La clé qui signe, par son préfixe : `k_` celle de l'organisation, `hk_` celle de l'hôte ; jamais sa valeur.
+    const keys: string[] = []
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: unknown, init?: RequestInit) => {
+        const token = new Headers(init?.headers).get("authorization") ?? ""
+        keys.push(token.startsWith("Bearer k_") ? "organisation" : token.startsWith("Bearer hk_") ? "host" : "other")
+        return json({ text: "Bonjour", usage: { input_tokens: 9, output_tokens: 4 } })
+      }),
+    )
+    // Léa a l'écriture sur la clé de l'organisation : elle passe avant celle de l'hôte.
+    await generateBoth(lea)
+    expect(keys).toEqual(["organisation"])
+    expect(await lines(o.org.id, BOTH)).toEqual([])
+  })
+
   it("should read only the organisation asked, the month asked, and nothing held outside the current month", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({ usage: { input_tokens: 7, output_tokens: 3 } })))
     await generate(stranger, { prompt: "Hello" }, "Llm Other")
@@ -305,7 +416,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
       { person: other.people.claire.id, account: otherAccount, quantity: 7 },
       { person: other.people.claire.id, account: otherAccount, quantity: 3 },
     ])
-    expect(theirs.held).toEqual([{ connector: LLM, function: GENERATE, unit: "input_tokens", quantity: 1000 }])
+    expect(theirs.held).toEqual([{ connector: LLM, function: GENERATE, clientKeyBypassed: false, unit: "input_tokens", quantity: 1000 }])
     const past = await readUsage(other.org.id, { month: "2020-01" })
     expect(past).toEqual({ month: "2020-01", rows: [], held: [] })
   })
