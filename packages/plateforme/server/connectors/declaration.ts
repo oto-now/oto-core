@@ -6,7 +6,7 @@
 // (`accesses.ts`) ; ses fonctions, communes, se préparent pour chaque accès, et l'appel prend celle de l'accès du compte.
 // La liste `platform.connectors` en est tenue : le nom d'un connecteur déclaré s'y ajoute à son premier usage
 // (`keepDeclaredConnector`), jamais retiré. Sans ce module, un connecteur réel ne s'ajouterait qu'en code du paquet.
-import { compileJsonArguments, checkArguments, type JsonSchemaArguments } from "../catalog/arguments"
+import { compileJsonArguments, checkArguments, type ArgumentsCompiler, type JsonSchemaArguments } from "../catalog/arguments"
 import { declaredConnector, declaredConnectors, replaceDeclaredConnectors, type ConnectorScope, type DeclaredAccess, type DeclaredConnector } from "../catalog/connector-source"
 import { contractNames } from "../catalog/contracts"
 import { CatalogRegistrationError } from "../catalog/erp"
@@ -188,7 +188,7 @@ function controlsProblem(fn: ConnectorFunctionDefinition): string | null {
 }
 
 /** Le premier problème d'une fonction, puis son schéma compilé ; les examples sont joués contre lui. */
-function compiledFunction(definition: ConnectorDefinition, fn: ConnectorFunctionDefinition, seen: ReadonlySet<string>): JsonSchemaArguments | string {
+function compiledFunction(definition: ConnectorDefinition, fn: ConnectorFunctionDefinition, seen: ReadonlySet<string>, compile: ArgumentsCompiler): JsonSchemaArguments | string {
   const { name } = fn
   if (typeof name !== "string" || name.length > NAME_MAX || !looksLikeFunction(name) || namespaceOf(name) !== definition.name || fn.connector !== definition.name) {
     return `Invalid function name ${JSON.stringify(String(name))} in ${definition.name}: expected ${definition.name}.<name> in lowercase ASCII letters, digits and _, ${NAME_MAX} characters at most.`
@@ -206,7 +206,7 @@ function compiledFunction(definition: ConnectorDefinition, fn: ConnectorFunction
   }
   let schema: JsonSchemaArguments
   try {
-    schema = compileJsonArguments(fn.schema)
+    schema = compile(fn.schema)
   } catch (error) {
     return `${name}: schema is not a valid JSON Schema 2020-12 (${error instanceof Error ? error.message : String(error)}).`
   }
@@ -280,9 +280,12 @@ function firstAccessProblem(accesses: readonly PreparedAccess[], check: (access:
 /**
  * Un connecteur contrôlé et préparé, chacun de ses accès compris ; au premier problème, `CatalogRegistrationError`.
  * `given.guarded` : toute requête de ses fonctions, sa sonde, son jeton et son adresse d'identité compris, part par le
- * transport gardé (un connecteur privé, dont les adresses sont une saisie : `engine.ts`).
+ * transport gardé (un connecteur privé, dont les adresses sont une saisie : `engine.ts`). `given.compile` : à défaut,
+ * l'Ajv du processus, pour les connecteurs de l'hôte, déclarés une fois ; `argumentsCompiler()` pour une définition
+ * jugée ou servie à nouveau, que l'Ajv du processus garderait sinon pour toute sa vie.
  */
-export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<string>, seen: Set<string>, given: HostGiven & { guarded?: true }): DeclaredConnector {
+export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<string>, seen: Set<string>, given: HostGiven & { guarded?: true; compile?: ArgumentsCompiler }): DeclaredConnector {
+  const compile = given.compile ?? compileJsonArguments
   const shape = connectorProblem(definition, reserved, seen) ?? presentationProblem(definition) ?? accessesProblem(definition)
   if (shape) throw new CatalogRegistrationError(shape)
   const views = accessViews(definition)
@@ -295,7 +298,7 @@ export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<
   if (addressFault) throw new CatalogRegistrationError(addressFault)
   seen.add(definition.name)
   const functions = definition.functions.map((fn) => {
-    const schema = compiledFunction(definition, fn, seen)
+    const schema = compiledFunction(definition, fn, seen, compile)
     if (typeof schema === "string") throw new CatalogRegistrationError(schema)
     const cursor = cursorArgument(fn)
     const later =

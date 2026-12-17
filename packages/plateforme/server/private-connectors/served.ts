@@ -5,6 +5,7 @@
 // refus nomment sa clé interne (`custom_<8 hex>`). Aucune organisation ne change la déclaration du processus. Sans ce
 // module, une définition enregistrée ne serait ni trouvée ni appelée.
 import { toDefinition } from "@otomata_tech/connectors/custom-api"
+import { argumentsCompiler } from "../catalog/arguments"
 import { declaredConnector, type ConnectorScope, type DeclaredConnector } from "../catalog/connector-source"
 import type { CatalogFunction } from "../catalog/define"
 import { catalogFunctions, instanceScope } from "../catalog/registry"
@@ -68,7 +69,7 @@ export function declaredVersion(row: ServedRow, document: unknown): ServedPrivat
   let connector: DeclaredConnector
   try {
     // La forme de la lib et `ConnectorDefinition` sont la même structure, sans lien de types entre les deux paquets.
-    connector = declared(toDefinition(document) as unknown as ConnectorDefinition, new Set(), new Set(), GUARDED)
+    connector = declared(toDefinition(document) as unknown as ConnectorDefinition, new Set(), new Set(), { ...GUARDED, compile: argumentsCompiler() })
   } catch (error) {
     console.error(`[platform] private connector ${row.name} v${row.version} no longer declares, not served (${error instanceof Error ? error.message : String(error)})`)
     return null
