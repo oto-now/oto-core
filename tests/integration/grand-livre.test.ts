@@ -96,13 +96,17 @@ function clientConnector(name: string): ConnectorView {
   return { ...base, functions: base.functions.map((fn) => (fn.name === `${name}.get_company` ? { ...fn, cost: { per: "request", unit: "credits", settle: { path: "credits_used" } } } : fn)) }
 }
 
-/** Le générateur, sur la clé que l'organisation pose ou sur celle de l'hôte, selon l'accès du compte. */
+/**
+ * Le générateur, sur la clé que l'organisation pose ou sur celle de l'hôte, selon l'accès du compte ; une écriture, pour
+ * qu'un membre en lecture sur la clé de l'organisation n'en ait pas le niveau.
+ */
 function bothConnector(name: string): ConnectorDefinition {
   const llm = llmConnector(name)
   const own = llm.credential.map(({ name: field, label, secret }) => ({ name: field, label, secret }))
   return {
     ...llm,
     label: "Both",
+    functions: llm.functions.map((fn) => (fn.name === `${name}.generate` ? { ...fn, class: "write" as const } : fn)),
     auth: undefined,
     credential: undefined,
     modes: undefined,
@@ -176,9 +180,6 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     }
     llmAccount = await fx.createAccount(o.org.id, { connector: LLM, ownerKind: "org", label: "Llm Acme", mode: "reel" })
     otherAccount = await fx.createAccount(other.org.id, { connector: LLM, ownerKind: "org", label: "Llm Other", mode: "reel" })
-    // Une fonction facturée exige l'écriture sur le compte qui la sert (garde de dépense) : les personnes qui appellent l'ont.
-    await fx.addRule({ orgId: o.org.id, accountId: llmAccount, userId: o.people.claire.id, level: "write" })
-    await fx.addRule({ orgId: other.org.id, accountId: otherAccount, userId: other.people.claire.id, level: "write" })
     claire = await person(o, o.people.claire)
     ada = await person(o, o.people.ada)
     lea = await person(o, o.people.lea)
@@ -354,7 +355,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
 
   it("should mark a call the host's key served because the organisation's own key was read only for the person, and read it apart", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json({ text: "Bonjour", usage: { input_tokens: 9, output_tokens: 4 } })))
-    // Claire n'a que la lecture sur la clé de l'organisation : la fonction dépense, la clé de l'hôte la sert.
+    // Claire n'a que la lecture sur la clé de l'organisation : la fonction écrit, la clé de l'hôte la sert.
     await generateBoth(claire)
     expect((await lines(o.org.id, BOTH)).map(({ account_id, unit, client_key_bypassed }) => ({ account_id, unit, client_key_bypassed }))).toEqual([
       { account_id: bothHost, unit: "input_tokens", client_key_bypassed: true },
@@ -380,7 +381,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(usage).toEqual({ month: thisMonth(), rows: [row(false, "input_tokens", 5), row(true, "input_tokens", 9), row(false, "output_tokens", 2), row(true, "output_tokens", 4)], held: [] })
   })
 
-  it("should serve the organisation's own key to a person who may spend on it, and write nothing to the ledger", async () => {
+  it("should serve the organisation's own key to a person who may write on it, and write nothing to the ledger", async () => {
     // La clé qui signe, par son préfixe : `k_` celle de l'organisation, `hk_` celle de l'hôte ; jamais sa valeur.
     const keys: string[] = []
     vi.stubGlobal(

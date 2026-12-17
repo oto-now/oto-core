@@ -121,7 +121,7 @@ export function catalogFunction({ connector, fn, byAccess, schema, refusals }: S
     ...backgroundTraits(fn),
     // Une lecture libre (`free_read`) : `read` l'exécute (`runsByRead`) ; toute autre ne court que par `call`.
     ...(fn.freeRead === true ? { freeRead: true as const } : {}),
-    // Un coût en unité facturée : la fonction exige l'écriture sur le compte qui la sert (`requiredAccountLevel`).
+    // Un coût en unité facturée : chaque appel dépense sur le compte qui la sert ; le niveau exigé reste celui de la classe.
     ...(spendsOnCall(fn) ? { spends: true as const } : {}),
     schema,
     examples: fn.examples.map((example) => ({ ...example.input })),

@@ -6,7 +6,7 @@
 import { administrators } from "../access"
 import { declaredConnector } from "../catalog/connector-source"
 import type { PlatformDb } from "../db"
-import { memberDirectory, type DirectoryEntry } from "../directory"
+import { memberDirectory } from "../directory"
 import { inTransaction, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import type { Tx } from "../sql"
@@ -88,16 +88,4 @@ export async function closedConnector(db: PlatformDb, identity: Identity, connec
 export async function requireUsableConnector(db: PlatformDb, identity: Identity, connector: string): Promise<void> {
   const barrier = await connectorBarrier(db, identity, connector)
   if (barrier) throw await closedConnector(db, identity, connector, barrier)
-}
-
-/**
- * Le nom de qui a adopté le connecteur dans l'organisation (`activated_by` de sa ligne active), lu dans l'annuaire déjà
- * lu par l'appelant ; `null` sans ligne active ou pour une personne absente de l'annuaire. Un refus de dépense le nomme
- * en tête quand il est administrateur (`write_required`) ; jamais son identifiant.
- */
-export async function connectorAdopter(db: PlatformDb, identity: Identity, connector: string, directory: readonly DirectoryEntry[]): Promise<string | null> {
-  const [row] = await inTransaction(db, "connectorAdopter: connector_activations", (sql) => sql<{ activated_by: string | null }[]>`
-    select activated_by from platform.connector_activations
-     where org_id = ${identity.org.id} and connector = ${connector} and state = 'active'`)
-  return directory.find((person) => person.userId === row?.activated_by)?.name ?? null
 }

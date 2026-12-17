@@ -53,10 +53,8 @@ function needOutcome(fn: CatalogFunction, accounts: readonly ConnectorAccount[],
   switch (choice.kind) {
     case "ambiguous_step":
       return { kind: "several_accounts", team, labels: choice.accounts.map((account) => account.label) }
-    // Comptes visibles mais sous le niveau exigé, celui de la classe ou l'écriture qu'exige une dépense
-    // (`write_required`) : le remède est l'écriture sur ces comptes, pas un compte de plus (N39).
+    // Comptes visibles mais sous le niveau exigé : le remède est un accès, pas un compte de plus (N39).
     case "below_level":
-    case "write_required":
       return { kind: "read_only", team, labels: choice.accounts.map((account) => account.label) }
     case "connect_needed":
       return { kind: "to_connect", team }
