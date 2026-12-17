@@ -1129,7 +1129,9 @@ pnpm exec oto-platform migrations check
   l'application.
 - `pnpm exec oto-platform --help` : usage et codes de sortie (0 succès, 1 refus, 2 usage incorrect).
 
-Après chaque montée de version du paquet : `sync`, puis le workflow de migrations de l'application.
+Après chaque montée de version du paquet : `sync`, puis le workflow de migrations de l'application. Une base qui porte
+déjà une migration de l'application plus récente que celles de la version : `supabase db push` les refuse sans
+`--include-all` (`migrations/README.md`, « Hôtes dont la base porte une migration plus récente que celles d'une version »).
 
 Sans la CLI Supabase, ni copie : `oto-platform migrations apply`, après `db prepare`, sur la connexion
 d'administration (`PLATFORM_ADMIN_DATABASE_URL`, ou `--db-url` sans mot de passe), à chaque déploiement.

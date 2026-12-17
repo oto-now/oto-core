@@ -1058,6 +1058,23 @@ Comme pour la 2.3.0 (§ précédent), par qui exploite la base, jamais par la CI
 
 Les copies des douze dans `supabase/migrations/` de l'hôte se suppriment : `migrations sync` ajoute, il ne retire rien.
 
+## Hôtes dont la base porte une migration plus récente que celles d'une version
+
+Une migration du paquet est datée du jour où elle est écrite, ou réunie dans le fichier de sa version, et non de sa
+publication. Une base qui porte déjà une migration de l'hôte plus récente la voit refusée par `supabase db push`
+(« Found local migration files to be inserted before the last migration on remote database ») : la pousser avec
+`--include-all`, qui applique toute migration absente de l'historique, quelle que soit sa date. Avant, `--dry-run`
+liste ce qui partira : rien d'autre que les migrations de la version, aucune migration de l'hôte laissée de côté exprès.
+
+```bash
+npx supabase db push --db-url "$DB_URL" --include-all --dry-run   # vérifier la liste à appliquer
+npx supabase db push --db-url "$DB_URL" --include-all
+```
+
+Le SQL du paquet ne touche que `platform` : appliqué après les migrations de l'hôte, il ne change rien aux siennes.
+`oto-platform migrations apply` ne bute pas sur la date : il applique déjà toute migration du paquet absente de
+l'historique.
+
 ## Supprimer une personne
 
 Aucune clé ne lie plus `platform` aux comptes de Supabase Auth : supprimer un compte depuis le
