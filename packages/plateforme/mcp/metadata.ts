@@ -45,7 +45,7 @@ type MetadataDeps = {
   org?: ServedOrg
 }
 
-/** `org_by_host` ou `org_by_slug`, exécutables par `anon` (E02-S01) : aucune session ici. */
+/** `org_by_host` ou `org_by_id`, exécutables par `anon` (E02-S01) : aucune session ici. */
 async function findOrgByHost(host: string | OrgChoice): Promise<IdentityOrg | null> {
   try {
     return await resolveOrg(createAnonPlatformDb(), host)

@@ -46,7 +46,7 @@ export type PlatformHandlerOptions = {
    */
   host?: ServedHost
   /**
-   * L'organisation de la requête, désignée par l'hôte par son slug (`ServedOrg`), sur toutes les portes qui lisent
+   * L'organisation de la requête, désignée par l'hôte par son id (`ServedOrg`), sur toutes les portes qui lisent
    * l'organisation : MCP, métadonnées, `/api/platform/*` et `/f/<id>`. Pour un hôte qui sert plusieurs organisations sur
    * une même adresse : l'adresse n'est plus une clé, l'hôte choisit l'organisation (sélecteur, adresse MCP par
    * organisation…) après avoir vérifié que la personne en est membre ; le paquet revérifie l'appartenance (`not_member`,

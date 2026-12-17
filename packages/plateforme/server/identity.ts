@@ -1,5 +1,5 @@
 // Qui appelle, et pour quelle organisation. L'organisation vient de l'adresse appelée, ou de celle que l'hôte désigne
-// par son slug (`ServedOrg`), jamais du jeton ; l'appartenance est relue en base à chaque résolution (ADR-004). Sans ce
+// par son id (`ServedOrg`), jamais du jeton ; l'appartenance est relue en base à chaque résolution (ADR-004). Sans ce
 // module, écrans, API et MCP résoudraient chacun l'organisation.
 //
 // Repris de la maquette (`mcp-test/src/proto/identity.ts` l. 44-91) : forme de l'identité, tri
@@ -100,12 +100,12 @@ export async function servedHost(choose: ServedHost | undefined, called: { host:
   return choose ? normalizeHost(await choose(called)) : called.host
 }
 
-/** L'organisation qu'un hôte désigne lui-même : son slug (`orgs.slug`), une clé stable, jamais une adresse. */
-export type OrgChoice = { slug: string }
+/** L'organisation qu'un hôte désigne lui-même : son id (`orgs.id`, un uuid), la clé stable, jamais une adresse. */
+export type OrgChoice = { id: string }
 
 /**
  * Ce qui désigne l'organisation d'une requête : une adresse, lue dans `org_domains` (le défaut, `null` : aucune), ou
- * l'organisation que l'hôte désigne (`OrgChoice`), lue par son slug.
+ * l'organisation que l'hôte désigne (`OrgChoice`), lue par son id.
  */
 export type OrgKey = string | null | OrgChoice
 
@@ -117,12 +117,12 @@ export type OrgKey = string | null | OrgChoice
  */
 export type ServedOrg = (called: { host: string | null; request?: Request }) => OrgChoice | null | Promise<OrgChoice | null>
 
-/** L'organisation que désigne `choose`, relue ; une valeur sans slug lève (une panne de l'hôte, pas « aucune »). */
+/** L'organisation que désigne `choose`, relue ; une valeur sans id lève (une panne de l'hôte, pas « aucune »). */
 export async function servedOrg(choose: ServedOrg, called: { host: string | null; request?: Request }): Promise<OrgChoice | null> {
   const chosen = await choose(called)
   if (chosen === null) return null
-  if (typeof chosen?.slug !== "string" || !chosen.slug) throw new Error("ServedOrg must return { slug } or null.")
-  return { slug: chosen.slug }
+  if (typeof chosen?.id !== "string" || !chosen.id) throw new Error("ServedOrg must return { id } or null.")
+  return { id: chosen.id }
 }
 
 /**
@@ -133,14 +133,14 @@ export async function servedOrg(choose: ServedOrg, called: { host: string | null
 export type OrgLinkBase = { origin: string; params?: Readonly<Record<string, string>> }
 
 /** Les liens d'une organisation, choisis par l'hôte ; `null` : il ne la sert pas. */
-export type OrgLinks = (org: { slug: string }) => OrgLinkBase | null | Promise<OrgLinkBase | null>
+export type OrgLinks = (org: { id: string }) => OrgLinkBase | null | Promise<OrgLinkBase | null>
 
 /**
  * Les liens que rend `links` pour cette organisation, relus : une origine hors de `isLinkOrigin` ou un paramètre qui
  * n'est pas du texte lève (une panne de l'hôte, jamais un lien bâti sur une valeur douteuse) ; `null` : aucun.
  */
-export async function orgLinkBase(links: OrgLinks, org: { slug: string }): Promise<OrgLinkBase | null> {
-  const base = await links({ slug: org.slug })
+export async function orgLinkBase(links: OrgLinks, org: { id: string }): Promise<OrgLinkBase | null> {
+  const base = await links({ id: org.id })
   if (base === null) return null
   if (!isLinkOrigin(base?.origin)) throw new Error("OrgLinks must return an origin such as https://desk.example.test (http on the local machine only).")
   const params = Object.entries(base.params ?? {})
@@ -217,7 +217,7 @@ async function servesOrg(db: PlatformDb, host: string): Promise<boolean> {
 
 /** Organisation servie à cette adresse, ou désignée par l'hôte (`OrgChoice`), ou `unknown_org`. */
 export async function resolveOrg(db: PlatformDb, key: OrgKey): Promise<IdentityOrg> {
-  if (key !== null && typeof key === "object") return orgBySlug(db, key.slug)
+  if (key !== null && typeof key === "object") return orgById(db, key.id)
   const normalized = normalizeHost(key)
   if (!normalized) throw new PlatformError("unknown_org", "No organisation is served at this address.")
   const [row] = await inTransaction(
@@ -229,15 +229,19 @@ export async function resolveOrg(db: PlatformDb, key: OrgKey): Promise<IdentityO
   return { id: row.id, slug: row.slug, name: row.name, prefix: row.prefix, brand: row.brand, domains: row.domains }
 }
 
+/** Un uuid, en minuscules ou en majuscules : la forme d'`orgs.id`. Hors de cette forme, aucune organisation, sans lecture. */
+const ORG_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 /**
- * L'organisation de ce slug (`org_by_slug`, lisible sous `anon` comme `org_by_host` : l'entrée sans invitation et les
- * portes sans session la lisent avant toute appartenance), ou `unknown_org`, sans recopier le slug reçu.
+ * L'organisation de cet id (`org_by_id`, lisible sous `anon` comme `org_by_host` : l'entrée sans invitation et les
+ * portes sans session la lisent avant toute appartenance), ou `unknown_org` pour un id inconnu ou mal formé, sans
+ * recopier l'id reçu.
  */
-async function orgBySlug(db: PlatformDb, slug: string): Promise<IdentityOrg> {
-  const [row] = slug
-    ? await inTransaction(db, "resolveOrg: org_by_slug", (sql) => sql<IdentityOrg[]>`select id, slug, name, prefix, brand, domains from platform.org_by_slug(${slug})`)
+async function orgById(db: PlatformDb, id: string): Promise<IdentityOrg> {
+  const [row] = ORG_ID.test(id)
+    ? await inTransaction(db, "resolveOrg: org_by_id", (sql) => sql<IdentityOrg[]>`select id, slug, name, prefix, brand, domains from platform.org_by_id(${id}::uuid)`)
     : []
-  if (!row) throw new PlatformError("unknown_org", "No organisation has the slug the host designates.")
+  if (!row) throw new PlatformError("unknown_org", "No organisation has the id the host designates.")
   return { id: row.id, slug: row.slug, name: row.name, prefix: row.prefix, brand: row.brand, domains: row.domains }
 }
 
@@ -303,7 +307,7 @@ async function sessionPerson(sql: Tx): Promise<{ userId: string | null; kind: st
 
 /**
  * L'identité de l'appelant dans l'organisation de l'adresse, ou de celle que l'hôte désigne (`OrgKey`). Lève
- * `unknown_org` (adresse sans organisation, slug inconnu) ou `not_member` (connecté, mais ni membre ni staff avec un accès en cours) : les
+ * `unknown_org` (adresse sans organisation, id inconnu ou mal formé) ou `not_member` (connecté, mais ni membre ni staff avec un accès en cours) : les
  * deux portes les rendent tels quels, l'écran « aucune organisation » les traduit. Un membre de
  * l'équipe plateforme entré par un accès en cours reçoit une identité d'administrateur, sans
  * équipe (`viaGrant`, H73). Une seule transaction : `resolveOrg` et `identityInOrg` y reprennent la

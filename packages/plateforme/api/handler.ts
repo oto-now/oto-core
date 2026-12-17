@@ -194,7 +194,7 @@ type PlatformRequestOptions = {
    */
   servedHost?: ServedHost
   /**
-   * L'organisation de la requête, désignée par l'hôte par son slug (`ServedOrg`), à la place de toute adresse : un hôte qui
+   * L'organisation de la requête, désignée par l'hôte par son id (`ServedOrg`), à la place de toute adresse : un hôte qui
    * sert plusieurs organisations sur une même adresse. Elle reçoit `host`, normalisé, et la requête ; `null` : aucune
    * organisation (`unknown_org`) ; une exception, une panne (500). L'appartenance est revérifiée (`not_member`), le
    * contrôle d'`Origin` garde l'adresse appelée. Exige `links` ; exclut `servedHost`.

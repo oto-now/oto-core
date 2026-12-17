@@ -475,7 +475,7 @@ La fonction reçoit `{ host, request? }` : l'adresse appelée, normalisée, et l
 ### Désigner l'organisation sans adresse (plusieurs organisations sur une même adresse)
 
 Un hôte qui sert plusieurs organisations sur les mêmes adresses (une adresse commune, un sélecteur d'organisation, une
-adresse MCP par organisation) ne désigne plus l'organisation par une adresse : il la donne lui-même, par son slug, après
+adresse MCP par organisation) ne désigne plus l'organisation par une adresse : il la donne lui-même, par son id, après
 avoir vérifié que la personne en est membre, et il donne l'origine des liens que le paquet envoie pour elle.
 
 ```ts
@@ -485,18 +485,18 @@ import type { OrgLinks, ServedOrg } from "@otomata_tech/oto_platform/server"
 // L'organisation choisie par la personne dans le sélecteur de l'hôte (en-tête, paramètre `?espace=`, cookie…) ;
 // `null` : aucune (404 `unknown_org`).
 const organisationChoisie: ServedOrg = ({ request }) => {
-  const slug = request ? espaceDeLaRequete(request) : null      // le code de l'hôte
-  return slug ? { slug } : null
+  const id = request ? espaceDeLaRequete(request) : null        // le code de l'hôte : l'id de l'organisation
+  return id ? { id } : null
 }
 
 // Où mènent les liens d'une organisation : l'adresse commune, et le paramètre d'espace que l'hôte lit.
-const liens: OrgLinks = ({ slug }) => ({ origin: "https://desk.example.test", params: { espace: slug } })
+const liens: OrgLinks = ({ id }) => ({ origin: "https://desk.example.test", params: { espace: id } })
 
 export const plateforme = createPlatformHandler({ org: organisationChoisie, links: liens })
 ```
 
-Le paquet lit l'organisation par son slug (`org_by_slug`) et revérifie l'appartenance à chaque appel : une organisation
-dont la personne n'est pas membre répond `not_member` (403), un slug inconnu `unknown_org` (404). Les liens envoyés hors
+Le paquet lit l'organisation par son id (`org_by_id`) et revérifie l'appartenance à chaque appel : une organisation
+dont la personne n'est pas membre répond `not_member` (403), un id inconnu, mal formé ou `null` `unknown_org` (404). Les liens envoyés hors
 de la requête (invitation, consentement d'un connecteur) partent de l'origine que rend `links`, ses paramètres ajoutés ;
 `listMyOrganisations(db, identity, host, { links })` rend pour chaque organisation le lien où passer à elle (`href`).
 `org` exige `links` et exclut `host` : `createPlatformHandler` lève sinon. Un hôte Next passe les mêmes fonctions en

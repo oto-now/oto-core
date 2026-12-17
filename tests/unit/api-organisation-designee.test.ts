@@ -1,6 +1,6 @@
 // @vitest-environment node
 // L'organisation que l'hôte désigne sur l'API (`servedOrg` et `links` de `handlePlateforme`, `org` et `links` de
-// `createPlatformHandler`), sans base : l'identité lue par le slug, jamais par l'adresse ; le lien d'invitation et
+// `createPlatformHandler`), sans base : l'identité lue par l'id, jamais par l'adresse ni par le slug ; le lien d'invitation et
 // l'origine retenue d'un consentement tirés des liens que l'hôte donne, paramètres compris ; les options qui se
 // contredisent refusées ; des liens mal formés, une panne. La bonne organisation servie et le refus d'un non-membre, sur
 // une vraie base : `tests/integration/organisation-designee-par-l-hote.test.ts`.
@@ -33,8 +33,10 @@ vi.mock("../../packages/plateforme/server/connectors/consent", async (importOrig
 
 /** L'adresse commune de l'hôte : elle sert plusieurs organisations, aucune par `org_domains`. */
 const SHARED = "desk.example.test"
+/** L'id de l'organisation que l'hôte désigne (`orgs.id`). */
+const ORG_ID = "0c9f6a3e-2b1d-4e8f-9a7c-5d3b1e2f4a60"
 const IDENTITY: Identity = {
-  org: { id: "org-1", slug: "acme", name: "Acme", prefix: "acme", brand: {}, domains: null },
+  org: { id: ORG_ID, slug: "acme", name: "Acme", prefix: "acme", brand: {}, domains: null },
   user: { id: "user-1", email: "admin@acme.test", name: "admin" },
   member: { role: "admin", profile: {} },
   teams: [],
@@ -44,8 +46,8 @@ const IDENTITY: Identity = {
 }
 
 const verifyToken = vi.fn<VerifyToken>()
-const designate = vi.fn<ServedOrg>(() => ({ slug: "acme" }))
-const links = vi.fn<OrgLinks>(({ slug }) => ({ origin: `https://${SHARED}`, params: { espace: slug } }))
+const designate = vi.fn<ServedOrg>(() => ({ id: ORG_ID }))
+const links = vi.fn<OrgLinks>(({ id }) => ({ origin: `https://${SHARED}`, params: { espace: id } }))
 
 function request(method: string, path: string, body?: unknown): Request {
   return new Request(`https://${SHARED}/api/platform/${path}`, {
@@ -71,20 +73,20 @@ beforeEach(() => {
 })
 
 describe("handlePlateforme with the organisation the host designates (servedOrg, links)", () => {
-  it("should read the identity by the slug the host designates, the host receiving the called address and the request", async () => {
+  it("should read the identity by the id the host designates, the host receiving the called address and the request", async () => {
     const req = request("GET", "invitations")
     expect((await call(req)).status).toBe(200)
     expect(designate).toHaveBeenCalledWith({ host: SHARED, request: req })
-    expect(resolveIdentity).toHaveBeenCalledWith(expect.anything(), { slug: "acme" }, { email: "admin@acme.test" })
+    expect(resolveIdentity).toHaveBeenCalledWith(expect.anything(), { id: ORG_ID }, { email: "admin@acme.test" })
   })
 
   it("should send the invitation link from the origin the host gives, with its parameters", async () => {
     const response = await call(request("POST", "invitations", { email: "a@x.test" }))
     expect(response.status).toBe(201)
-    expect(links).toHaveBeenCalledWith({ slug: "acme" })
+    expect(links).toHaveBeenCalledWith({ id: ORG_ID })
     expect(vi.mocked(inviteMember).mock.calls[0][3]).toEqual({
-      redirectTo: `https://${SHARED}/auth/confirm?next=%2F&espace=acme`,
-      linkParams: { espace: "acme" },
+      redirectTo: `https://${SHARED}/auth/confirm?next=%2F&espace=${ORG_ID}`,
+      linkParams: { espace: ORG_ID },
     })
   })
 
@@ -109,6 +111,16 @@ describe("handlePlateforme with the organisation the host designates (servedOrg,
       expect((await response.json()).error.code).toBe("internal")
     }
     expect(log).toHaveBeenCalled()
+    log.mockRestore()
+  })
+
+  it("should answer 500 on a designation without an id, a slug included: no other key is read (logged)", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {})
+    for (const given of [() => ({ slug: "acme" }), () => ({ id: "" })]) {
+      const response = await call(request("GET", "invitations"), { servedOrg: given as unknown as ServedOrg, links })
+      expect(response.status).toBe(500)
+    }
+    expect(resolveIdentity).not.toHaveBeenCalled()
     log.mockRestore()
   })
 
@@ -139,7 +151,7 @@ describe("createPlatformHandler: the org and links options", () => {
   it("should serve /api/platform/* for the organisation the host designates", async () => {
     const handler = createPlatformHandler({ verifyToken, org: designate, links })
     expect((await handler(request("GET", "invitations"))).status).toBe(200)
-    expect(resolveIdentity).toHaveBeenCalledWith(expect.anything(), { slug: "acme" }, expect.anything())
+    expect(resolveIdentity).toHaveBeenCalledWith(expect.anything(), { id: ORG_ID }, expect.anything())
   })
 
   it("should throw at creation on an organisation without links, or with a served address", () => {

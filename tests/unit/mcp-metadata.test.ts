@@ -162,21 +162,22 @@ describe("refusals (AC4)", () => {
     expect(seen).toEqual(["preview-42.example.test", "acme.example.test"])
   })
 
-  it("should name the organisation the host designates by its slug at a shared address, the resource staying the called address", async () => {
+  it("should name the organisation the host designates by its id at a shared address, the resource staying the called address", async () => {
+    const ACME_ID = "0c9f6a3e-2b1d-4e8f-9a7c-5d3b1e2f4a60"
     const seen: Array<string | OrgChoice> = []
-    const bySlug = async (key: string | OrgChoice) => (seen.push(key), typeof key === "object" && key.slug === "acme" ? { id: "org-acme" } : null)
+    const byId = async (key: string | OrgChoice) => (seen.push(key), typeof key === "object" && key.id === ACME_ID ? { id: ACME_ID } : null)
     const shared = { host: "desk.example.test", proto: "https" }
-    const org = vi.fn(({ host }: { host: string | null }) => (host === "desk.example.test" ? { slug: "acme" } : null))
+    const org = vi.fn(({ host }: { host: string | null }) => (host === "desk.example.test" ? { id: ACME_ID } : null))
 
-    const response = await handleResourceMetadata(lecture(`${ROOT}/api/mcp`, shared), { findOrg: bySlug, org })
+    const response = await handleResourceMetadata(lecture(`${ROOT}/api/mcp`, shared), { findOrg: byId, org })
     expect(response.status).toBe(200)
     expect(await response.json()).toStrictEqual(metadataOf("https://desk.example.test"))
-    expect(seen).toEqual([{ slug: "acme" }])
+    expect(seen).toEqual([{ id: ACME_ID }])
 
-    const unknown = await handleResourceMetadata(lecture(`${ROOT}/api/mcp`, shared), { findOrg: bySlug, org: () => ({ slug: "nobody" }) })
+    const unknown = await handleResourceMetadata(lecture(`${ROOT}/api/mcp`, shared), { findOrg: byId, org: () => ({ id: "5e1d2c3b-4a59-4687-8f9e-0a1b2c3d4e5f" }) })
     expect(unknown.status).toBe(404)
     expect(await unknown.json()).toStrictEqual({ error: { code: "unknown_org", message: "No organisation is served here." } })
-    const none = await handleResourceMetadata(lecture(`${ROOT}/api/mcp`, shared), { findOrg: bySlug, org: () => null })
+    const none = await handleResourceMetadata(lecture(`${ROOT}/api/mcp`, shared), { findOrg: byId, org: () => null })
     expect((await none.json()).error.code).toBe("unknown_org")
   })
 

@@ -25,7 +25,7 @@ import { spyDb, SQL_SKIP_REASON, sqlConfigured, testAdminSql, writesOf, type Sql
 const VERSION = "20261210073911"
 const pending = (await pendingMigrations()).includes(VERSION)
 /** Le retour commun qui admet l'origine commune d'une organisation désignée par l'hôte. */
-const DESIGNATED = "20261217052816"
+const DESIGNATED = "20261217065217"
 const designatedPending = (await pendingMigrations()).includes(DESIGNATED)
 
 const CONNECTOR = `t${hex(4)}`
@@ -258,7 +258,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   it.skipIf(designatedPending)("should connect at a shared address, for the organisation the host designates, back to the origin of its links", async () => {
     // L'adresse commune de l'hôte : aucune organisation ne l'a dans `org_domains`.
     const shared = `https://desk-${hex(3)}.example.test`
-    const designated = { servedOrg: () => ({ slug: b.org.slug }), links: () => ({ origin: shared, params: { espace: b.org.slug } }) }
+    const designated = { servedOrg: () => ({ id: b.org.id }), links: () => ({ origin: shared, params: { espace: b.org.id } }) }
     const response = await gate(new URL(shared).host, "connector-consent", { method: "POST", body: { connector: CONNECTOR }, designated })
     expect(response.status).toBe(200)
     const { query } = provider.authorize(((await response.json()) as { data: { url: string } }).data.url, "lea@contoso.test")

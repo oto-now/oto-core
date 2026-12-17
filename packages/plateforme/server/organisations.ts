@@ -68,8 +68,8 @@ export async function listOrganisationsOfPerson(db: PlatformDb, requestHost: str
  * `members`. Avec `links`, chacune reçoit `href` (une panne de l'hôte remonte).
  */
 async function organisationsOf(db: PlatformDb, userId: string | null, requestHost: string | null, links?: OrgLinks): Promise<PersonOrganisation[]> {
-  const rows = await inTransaction(db, "listOrganisationsOfPerson: members, orgs, org_domains", (sql) => sql<{ id: string; slug: string; name: string; hosts: string[] | null }[]>`
-    select o.id, o.slug, o.name, (select array_agg(d.host) from platform.org_domains d where d.org_id = o.id) as hosts
+  const rows = await inTransaction(db, "listOrganisationsOfPerson: members, orgs, org_domains", (sql) => sql<{ id: string; name: string; hosts: string[] | null }[]>`
+    select o.id, o.name, (select array_agg(d.host) from platform.org_domains d where d.org_id = o.id) as hosts
       from platform.members m join platform.orgs o on o.id = m.org_id
      where m.user_id = coalesce(${userId}::uuid, auth.uid())
      order by o.name, o.id

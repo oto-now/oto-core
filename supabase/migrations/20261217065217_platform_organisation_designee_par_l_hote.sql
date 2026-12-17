@@ -1,25 +1,25 @@
 -- L'organisation désignée par l'hôte (identité et connexion, § Organisation et appartenance) : un hôte qui sert plusieurs
--- organisations sur une même adresse désigne celle d'une requête par son slug, jamais par une adresse, et donne
--- lui-même l'origine des liens. Additif : une fonction de lecture par slug, sur le modèle d'`org_by_host`, et le retour
+-- organisations sur une même adresse désigne celle d'une requête par son id, jamais par une adresse, et donne
+-- lui-même l'origine des liens. Additif : une fonction de lecture par id, sur le modèle d'`org_by_host`, et le retour
 -- commun des consentements qui admet une origine commune. Aucune table, colonne, policy ni index. Un seul bloc ROLLBACK
 -- en fin de fichier.
 
--- 1. L'organisation d'un slug, pour les portes qui la lisent avant toute appartenance : l'entrée sans invitation, le
+-- 1. L'organisation d'un id, pour les portes qui la lisent avant toute appartenance : l'entrée sans invitation, le
 --    refus `not_member` qui la nomme, les liens publics et le dépôt par lien, servis sans session. Les mêmes colonnes
---    qu'`org_by_host`, aucune donnée d'une personne ; exécutable par `anon` et `authenticated`, comme elle. Un slug
+--    qu'`org_by_host`, aucune donnée d'une personne ; exécutable par `anon` et `authenticated`, comme elle. Un id
 --    inconnu ou nul : aucune ligne.
-CREATE FUNCTION platform.org_by_slug(p_slug text) RETURNS TABLE(id uuid, slug text, name text, prefix text, brand jsonb, domains text)
+CREATE FUNCTION platform.org_by_id(p_id uuid) RETURNS TABLE(id uuid, slug text, name text, prefix text, brand jsonb, domains text)
     LANGUAGE sql STABLE SECURITY DEFINER
     SET search_path TO ''
     AS $$
   select o.id, o.slug, o.name, o.prefix, o.brand, o.settings ->> 'domains'
     from platform.orgs o
-   where o.slug = p_slug
+   where o.id = p_id
 $$;
 
-REVOKE ALL ON FUNCTION platform.org_by_slug(p_slug text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION platform.org_by_slug(p_slug text) TO anon;
-GRANT EXECUTE ON FUNCTION platform.org_by_slug(p_slug text) TO authenticated;
+REVOKE ALL ON FUNCTION platform.org_by_id(p_id uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.org_by_id(p_id uuid) TO anon;
+GRANT EXECUTE ON FUNCTION platform.org_by_id(p_id uuid) TO authenticated;
 
 -- 2. Le retour commun d'un consentement rend aussi l'origine retenue quand son hôte n'est l'adresse d'aucune
 --    organisation : l'origine commune que l'hôte donne pour une organisation sans adresse propre. Elle n'est écrite que
@@ -48,4 +48,4 @@ GRANT EXECUTE ON FUNCTION platform.connector_consent_origin(p_state_hash text) T
 -- ROLLBACK: (jamais exécuté depuis le paquet)
 --   create or replace function platform.connector_consent_origin(p_state_hash text) : le corps de
 --     20261210073911_platform_retour_commun_du_consentement.sql ;
---   drop function platform.org_by_slug(text).
+--   drop function platform.org_by_id(uuid).
