@@ -71,7 +71,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "cellStatus on a real database" 
   it("should name connectors_max, deprecated, from the host's limits read again at each health, without touching the health (decision of 2026-11-25)", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {})
     try {
-      const said = `connectors_max has no effect any more; the key will be refused at the next major version (set for ${ref.org.slug}).`
+      const said = `connectors_max has no effect any more; the key will be refused in a later major version (set for ${ref.org.slug}).`
       registerOrgLimits({ read: ({ slug }) => (slug === ref.org.slug ? { connectors_max: 3 } : {}) })
       // Aucune capacité chargée dans ce processus (un redémarrage) : la santé relit la source et nomme la clé quand même.
       const status = await cellStatus(clientOf("t"), WITNESSES)

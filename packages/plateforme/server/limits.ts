@@ -63,7 +63,7 @@ function sourceFailure(slug: string, what: string): PlatformError {
 }
 
 /** L'avertissement d'une clé dépréciée, nommée : sans effet aujourd'hui, refusée demain, jamais ignorée en silence. */
-export const CONNECTORS_MAX_DEPRECATED = "connectors_max has no effect any more; the key will be refused at the next major version"
+export const CONNECTORS_MAX_DEPRECATED = "connectors_max has no effect any more; the key will be refused in a later major version"
 
 /** Les organisations déjà averties dans ce processus : le journal ne répète pas l'avertissement à chaque chargement. */
 const connectorsMaxSetFor = new Set<string>()

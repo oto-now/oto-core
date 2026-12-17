@@ -1,2 +1,0 @@
-### Hosts
-- Migrations: `20261216151041_platform_seuils_pg_trgm_dans_le_corps.sql` recreates `platform.lexicon_fix`, `platform.route_candidates` and `platform.search_content` (same signatures, attributes and privileges, same results) without a `set "pg_trgm.…"` clause in their header: each sets its thresholds at the start of its body and gives the caller's back on return. A `pg_restore` of the `platform` schema by a role that is not a superuser, into a base where `pg_trgm` is already installed, no longer refuses these three functions (42501). Nothing to run before it.

@@ -25,7 +25,7 @@ import { spyDb, SQL_SKIP_REASON, sqlConfigured, testAdminSql, writesOf, type Sql
 const VERSION = "20261210073911"
 const pending = (await pendingMigrations()).includes(VERSION)
 /** Le retour commun qui admet l'origine commune d'une organisation désignée par l'hôte. */
-const DESIGNATED = "20261217065217"
+const DESIGNATED = "20261217105132"
 const designatedPending = (await pendingMigrations()).includes(DESIGNATED)
 
 const CONNECTOR = `t${hex(4)}`

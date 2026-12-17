@@ -1,13 +1,13 @@
 // @vitest-environment node
 // Le grand livre de la clé de l'hôte, sur une vraie base (`connecteurs-et-comptes.md` § Grand livre de la clé de l'hôte ;
-// oto-now/oto-core#353, #70 ; migration `20261215154439`) : un appel d'une fonction à coût servi par la clé de l'hôte est
+// oto-now/oto-core#353, #70 ; migration `20261217105132`) : un appel d'une fonction à coût servi par la clé de l'hôte est
 // réservé au pire cas avant l'appel au tiers, puis réglé au réel ; un refus du tiers à la première requête libère la
 // réservation ; un envoi sans réponse se règle au pire cas (`unknown_outcome`), une réponse 2xx refusée ensuite aussi
 // (`worst_case`) ; une consommation illisible se règle au pire cas ; une réservation orpheline se règle au pire cas au balayage ; un appel
 // servi par la clé du client n'est pas inscrit ; `readUsage` ne rend que l'organisation demandée ; la table et ses
 // fonctions sont au rôle du serveur seul, en session sans personne (42501 sinon). Un appel servi par la clé de l'hôte
 // alors que l'organisation avait sa propre clé, en lecture seule pour la personne, est marqué (`client_key_bypassed`,
-// migration `20261216091000`), et `readUsage` le rend en ligne à part.
+// migration `20261217105132`), et `readUsage` le rend en ligne à part.
 import { randomBytes, randomUUID } from "crypto"
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { runCall } from "../../packages/plateforme/server/calls"
@@ -27,10 +27,9 @@ import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
 import { codeOf, createSqlFixtures, SQL_SKIP_REASON, sqlConfigured, testAdminSql, type SqlFixtures, type SqlReferenceOrg } from "../helpers/sql"
 
-const VERSION = "20261215154439"
-/** La marque de la clé du client contournée. */
-const BYPASS_VERSION = "20261216091000"
-const missing = (await pendingMigrations()).filter((version) => version === VERSION || version === BYPASS_VERSION)
+/** La migration de la version 3.0.0 : le grand livre et la marque de la clé du client contournée. */
+const VERSION = "20261217105132"
+const missing = (await pendingMigrations()).filter((version) => version === VERSION)
 const pending = missing.length > 0
 
 /** Le connecteur servi par la clé de l'hôte (`holder: host`, mode `platform`), réglé en jetons. */
