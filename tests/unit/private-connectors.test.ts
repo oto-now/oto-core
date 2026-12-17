@@ -1,12 +1,20 @@
 // @vitest-environment node
 // La validation d'un connecteur privé à l'écriture (`connecteurs-prives.md` § Validation), sans base : les trois
 // contrôles (profil Custom API, déclaration d'oto-core, contrôles d'oto), dont tous les problèmes se rendent d'un coup ;
-// et le jugement d'une adresse par sa résolution (`resolutionFault`), sous une résolution remplacée.
+// le jugement d'une adresse par sa résolution (`resolutionFault`), sous une résolution remplacée ; et rien de ses schémas
+// gardé par le processus une fois la définition jugée ou servie, puis lâchée.
 import { createHash } from "node:crypto"
 import type { LookupAddress } from "node:dns"
+import v8 from "node:v8"
+import vm from "node:vm"
+import { toDefinition } from "@otomata_tech/connectors/custom-api"
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { JsonSchemaArguments } from "../../packages/plateforme/server/catalog/arguments"
 import { resolutionFault } from "../../packages/plateforme/server/connectors/address-guard"
+import { declarationProblem } from "../../packages/plateforme/server/connectors/declaration-check"
+import type { ConnectorDefinition } from "../../packages/plateforme/server/connectors/definition"
 import { looksSecret, secretInPath } from "../../packages/plateforme/server/private-connectors/literals"
+import { declaredVersion } from "../../packages/plateforme/server/private-connectors/served"
 import { privateConnectorProblems } from "../../packages/plateforme/server/private-connectors/validation"
 import { ERP, erpDefinition } from "../helpers/private-connectors"
 import { readingRatio } from "../helpers/temps-lineaire"
@@ -297,5 +305,44 @@ describe("resolutionFault", () => {
     await expect(real("http://erp.exemple.test/api", resolving(["93.184.216.34"]))).rejects.toThrow(/only a readable https address/)
     await expect(real("not an address", resolving(["93.184.216.34"]))).rejects.toThrow(/only a readable https address/)
     expect(resolutionFault).not.toBe(real)
+  })
+})
+
+// Le ramasse-miettes appelé par le test : `--expose-gc` posé à l'exécution, la fonction lue dans un contexte neuf.
+v8.setFlagsFromString("--expose-gc")
+const collectGarbage = vm.runInNewContext("gc") as () => void
+
+/** Ceux de `refs` encore vivants après trois passages complets du ramasse-miettes, chacun après la fin de la tâche en cours. */
+async function alive(refs: readonly WeakRef<object>[]): Promise<number> {
+  for (let round = 0; round < 3; round++) {
+    await new Promise((resolve) => setImmediate(resolve))
+    collectGarbage()
+  }
+  return refs.filter((ref) => ref.deref() !== undefined).length
+}
+
+describe("private connector schemas", () => {
+  /** Les schémas d'entrée d'une définition jugée à l'écriture, tels que les compile le contrôle de déclaration. */
+  function checkedSchemas(): WeakRef<object>[] {
+    // La forme de la lib et `ConnectorDefinition` sont la même structure, sans lien de types entre les deux paquets.
+    const definition = toDefinition(erpDefinition()) as unknown as ConnectorDefinition
+    expect(declarationProblem(definition, new Set())).toBeNull()
+    return definition.functions.map((fn) => new WeakRef(fn.schema))
+  }
+
+  /** Les schémas compilés d'une version servie (`declaredVersion`). */
+  function servedSchemas(): WeakRef<object>[] {
+    const served = declaredVersion({ id: "00000000-0000-4000-8000-000000000001", name: "custom_0a1b2c3d", namespace: ERP, version: 1 }, erpDefinition())
+    if (!served) throw new Error("the version does not declare")
+    return served.connector.functions.map((fn) => {
+      if (!(fn.schema instanceof JsonSchemaArguments)) throw new Error("a described function has a JSON Schema")
+      return new WeakRef(fn.schema.json)
+    })
+  }
+
+  it("should keep no schema of a checked or served definition once it is dropped, which the process validator would hold for good", async () => {
+    const refs = [...checkedSchemas(), ...servedSchemas()]
+    expect(refs.length).toBeGreaterThan(0)
+    expect(await alive(refs)).toBe(0)
   })
 })
