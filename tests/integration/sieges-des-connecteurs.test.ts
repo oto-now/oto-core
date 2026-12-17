@@ -12,14 +12,17 @@ import { handlePlateforme } from "@otomata_tech/oto_platform/api"
 import {
   assignConnectorSeat,
   createTeam,
+  hostSeatsUsage,
   listConnectorSeats,
   orgConnectorSeats,
   orgLimitsView,
   orgUsage,
+  pendingHostedReleases,
   previewHostSeats,
   registerOrgLimits,
   removeConnectorSeat,
   removeMember,
+  settleHostedRelease,
   syncHostSeats,
 } from "@otomata_tech/oto_platform/server"
 import type { OrgLimits } from "../../packages/plateforme/schemas"
@@ -37,7 +40,9 @@ const VERSION = "20261211141649"
 const SYNC = "20261215171049"
 /** L'aperçu de la mise au plafond (`preview_host_seats`). */
 const PREVIEW = "20261215230016"
-const missing = (await pendingMigrations()).filter((version) => [VERSION, SYNC, PREVIEW].includes(version))
+/** Le décompte et la file des identifiants libérés, lus sans personne (`host_seats_usage`, `pending_hosted_releases`, `settle_hosted_release`). */
+const ALONE = "20261217062640"
+const missing = (await pendingMigrations()).filter((version) => [VERSION, SYNC, PREVIEW, ALONE].includes(version))
 const pending = missing.length > 0
 
 /** Le connecteur à compte rattaché payé par la clé de l'hôte, et un connecteur décrit sans compte rattaché. */
@@ -466,6 +471,85 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const listed = await listConnectorSeats(ada().db, ada().identity, { connector: CONNECTOR })
     expect(listed).toMatchObject({ max: 4, used: 3, linked: 2 })
     expect(Object.fromEntries(listed.seats.map((seat) => [seat.user.id, seat.linked]))).toEqual({ [lea.id]: false, [claire.id]: true, [paul.id]: false })
+  })
+
+  it("should count designations and billable linked accounts for the host's server without a person, as the view does", async () => {
+    const { lea, claire, paul, marc } = o.people
+    limit({ host_seats_max: { [CONNECTOR]: 4 } })
+    // Léa désignée sans compte ; Claire désignée, branchée ; Paul désigné, compte désactivé ; Marc sans désignation, branché.
+    for (const person of [lea, claire, paul]) await assign(person)
+    await link(o.org.id, claire, `c-${hex(4)}`)
+    await link(o.org.id, paul, `p-${hex(4)}`, "disabled")
+    await link(o.org.id, marc, `m-${hex(4)}`)
+    // Un compte d'un autre connecteur, relié, ne compte pas ; un compte non relié non plus.
+    await fx.admin`
+      insert into platform.accounts (org_id, connector, owner_kind, owner_user_id, label, mode, status, linked_id)
+      values (${o.org.id}, ${KEYED}, 'user', ${lea.id}, ${`Crm ${hex(3)}`}, 'reel', 'active', ${`k-${hex(4)}`}),
+             (${o.org.id}, ${CONNECTOR}, 'user', ${lea.id}, ${`Sans lien ${hex(3)}`}, 'reel', 'active', null)`
+
+    expect(await hostSeatsUsage(o.org.id, CONNECTOR)).toEqual({ max: 4, used: 3, linked: 2 })
+    expect((await orgLimitsView(ada().db, ada().identity)).hostSeats[CONNECTOR]).toEqual(await hostSeatsUsage(o.org.id, CONNECTOR))
+
+    // Un plafond absent se montre (`null`, une ligne au journal du serveur) sans refuser, comme dans la vue.
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {})
+    registerOrgLimits({ read: ({ id }) => (id === o.org.id ? {} : null) })
+    expect(await hostSeatsUsage(o.org.id, CONNECTOR)).toEqual({ max: null, used: 3, linked: 2 })
+    expect(errors.mock.calls.flat().join(" ")).toContain(`hostSeatsUsage: the host's limits for ${o.org.slug} have no host_seats_max for ${CONNECTOR}`)
+    registerOrgLimits(null)
+    expect(await hostSeatsUsage(o.org.id, CONNECTOR)).toEqual({ max: null, used: 3, linked: 2 })
+
+    expect(await refusal(hostSeatsUsage(o.org.id, KEYED))).toMatchObject({ code: "invalid_arguments" })
+    expect(await refusal(hostSeatsUsage("not-an-id", CONNECTOR))).toMatchObject({ code: "invalid_arguments" })
+    expect(await refusal(hostSeatsUsage("00000000-0000-4000-8000-000000000000", CONNECTOR))).toMatchObject({ code: "not_found" })
+
+    // La fonction, refusée à toute session qui porte une personne, celle du serveur comprise.
+    const codeOf = (run: Promise<unknown>) => run.then(() => null, (error: { code?: string }) => error.code)
+    const { db } = ada()
+    expect(await codeOf(db.tx((sql) => sql`select * from platform.host_seats_usage(${o.org.id}, ${CONNECTOR})`))).toBe("42501")
+    expect(await codeOf(db.tx((sql) => sql`select * from platform.host_seats_usage(${o.org.id}, ${CONNECTOR})`, "server"))).toBe("42501")
+  })
+
+  it("should list the released ids still free for the host's server, and take out of the queue the one it deleted at the third party", async () => {
+    const { lea, claire, paul } = o.people
+    const ids = { lea: `l-${hex(4)}`, claire: `c-${hex(4)}`, paul: `p-${hex(4)}` }
+    limit({ host_seats_max: { [CONNECTOR]: 3 } })
+    for (const person of [lea, claire, paul]) await assign(person)
+    await link(o.org.id, lea, ids.lea)
+    await link(o.org.id, claire, ids.claire)
+    await link(o.org.id, paul, ids.paul)
+    for (const person of [lea, claire, paul]) await removeConnectorSeat(ada().db, ada().identity, { connector: CONNECTOR, userId: person.id })
+    await fx.admin`update platform.hosted_releases set queued_at = '2026-01-02T00:00:00Z' where connector = ${CONNECTOR} and linked_id = ${ids.lea}`
+    await fx.admin`update platform.hosted_releases set queued_at = '2026-01-01T00:00:00Z' where connector = ${CONNECTOR} and linked_id = ${ids.claire}`
+    // Le compte de Paul réactivé depuis : son identifiant reste en file, mais il sert, et l'hôte ne doit pas le supprimer.
+    await fx.admin`update platform.accounts set status = 'active', status_reason = null where org_id = ${o.org.id} and linked_id = ${ids.paul}`
+
+    expect(await pendingHostedReleases(CONNECTOR)).toEqual([
+      { linkedId: ids.claire, reason: "seat_removed", queuedAt: "2026-01-01T00:00:00+00:00" },
+      { linkedId: ids.lea, reason: "seat_removed", queuedAt: "2026-01-02T00:00:00+00:00" },
+    ])
+    expect(await pendingHostedReleases(KEYED)).toEqual([])
+
+    // Supprimé chez le tiers, l'identifiant sort de la file, une fois ; celui qui sert y reste, sans être rendu.
+    expect(await settleHostedRelease(CONNECTOR, ids.claire)).toBe(true)
+    expect(await settleHostedRelease(CONNECTOR, ids.claire)).toBe(false)
+    expect(await settleHostedRelease(CONNECTOR, ids.paul)).toBe(false)
+    expect(await queued()).toEqual([
+      { linked_id: ids.lea, reason: "seat_removed" },
+      { linked_id: ids.paul, reason: "seat_removed" },
+    ].sort((a, b) => a.linked_id.localeCompare(b.linked_id)))
+    expect((await pendingHostedReleases(CONNECTOR)).map((release) => release.linkedId)).toEqual([ids.lea])
+
+    expect(await refusal(settleHostedRelease(CONNECTOR, ""))).toMatchObject({ code: "invalid_arguments" })
+    expect(await refusal(pendingHostedReleases("Not A Connector"))).toMatchObject({ code: "invalid_arguments" })
+
+    // Les deux fonctions, refusées à toute session qui porte une personne, celle du serveur comprise.
+    const codeOf = (run: Promise<unknown>) => run.then(() => null, (error: { code?: string }) => error.code)
+    const { db } = ada()
+    for (const session of [undefined, "server"] as const) {
+      expect(await codeOf(db.tx((sql) => sql`select * from platform.pending_hosted_releases(${CONNECTOR})`, session))).toBe("42501")
+      expect(await codeOf(db.tx((sql) => sql`select platform.settle_hosted_release(${CONNECTOR}, ${ids.lea})`, session))).toBe("42501")
+    }
+    expect((await queued()).map((row) => row.linked_id)).toContain(ids.lea)
   })
 
   it("should trim the most recent designations beyond a lowered ceiling read from the host, with the effect of removing them, journaled once", async () => {

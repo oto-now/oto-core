@@ -710,6 +710,14 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   replace`, signature et privilèges inchangés) : elle rend aussi l'origine retenue dont l'hôte n'est l'adresse d'aucune
   organisation (l'adresse commune d'un hôte qui sert plusieurs organisations), et refuse toujours celle d'une autre
   organisation. Aucune table, colonne, policy ni index ; additif, rien à relancer avant. Rollback dans le fichier.
+- `20261217062640_platform_sieges_lus_sans_personne.sql` (non publiée ; décompte des sièges et file des identifiants
+  libérés pour le serveur de l'hôte, connecteurs et comptes § Compte de l'hôte et compte rattaché) : trois fonctions
+  `security definer`, accordées au rôle du serveur seul, en session sans personne (une transaction qui porte une
+  personne lève 42501). `host_seats_usage(organisation, connecteur)`, `stable` : les désignées et les comptes branchés,
+  comptés comme `orgLimitsView`. `pending_hosted_releases(connecteur)`, `stable` : les identifiants en attente
+  qu'aucun compte en usage ne porte. `settle_hosted_release(connecteur, identifiant)` : sous le verrou de l'identifiant,
+  le sort de la file s'il est toujours libéré. Additif ; le paquet sans elle échoue sur `hostSeatsUsage`,
+  `pendingHostedReleases` et `settleHostedRelease` seuls. Rien à relancer avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 
