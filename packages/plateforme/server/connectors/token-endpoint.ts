@@ -2,8 +2,12 @@
 // personne) : l'identifiant et le secret du client posés selon `clientAuth`, l'échéance lue dans la réponse, le préfixe
 // du jeton dans `Authorization`. Lu par les échanges `oauth2_client_credentials` et `oauth2_refresh_token` (`auth.ts`),
 // par le consentement `oauth2_user` (`oauth-user.ts`) et par le compte de service (`service-account.ts`) ; sans ce
-// module, chacun recopierait la pose du client, le calcul de l'échéance et la lecture du préfixe. Aucun secret n'en sort ailleurs que dans la
-// requête au point de jeton.
+// module, chacun recopierait la pose du client, le calcul de l'échéance et la lecture du préfixe ; et ceux de l'échange
+// d'un compte : la borne du jeton de rafraîchissement rendu et celle du verrou de ses échanges. Aucun secret n'en sort
+// ailleurs que dans la requête au point de jeton.
+import { SECRET_FIELD_MAX } from "../../schemas/connectors"
+import { PlatformError } from "../errors"
+import { longestAnswerMs } from "./http"
 
 /** L'en-tête HTTP Basic d'un identifiant et d'un secret. */
 export const basicOf = (user: string, password: string) => `Basic ${Buffer.from(`${user}:${password}`, "utf8").toString("base64")}`
@@ -52,3 +56,28 @@ export function sayableTokenError(code: string | null): string | null {
   if (code === null) return null
   return TOKEN_ERRORS.has(code) ? code : "other error"
 }
+
+/**
+ * Le jeton de rafraîchissement d'une réponse de jeton (RFC 6749 § 6) ; absent ou vide : `null`. Plus long que ce qu'admet
+ * un champ du secret d'un compte à la saisie (`SECRET_FIELD_MAX`), la réponse est illisible (`upstream_error`) : rien ne
+ * se range.
+ */
+export function givenRefreshToken(answer: Record<string, unknown>, label: string): string | null {
+  const given = answer.refresh_token
+  if (typeof given !== "string" || !given) return null
+  if (given.length > SECRET_FIELD_MAX) {
+    console.error(`[platform] connector ${label}: token answer with a refresh token longer than ${SECRET_FIELD_MAX} characters`)
+    throw new PlatformError("upstream_error", `${label} sent an unreadable token answer. Retry later.`)
+  }
+  return given
+}
+
+/** Ce qu'un échange tient au plus le verrou de son compte en plus de la réponse du tiers : ses lectures et son écriture. */
+const EXCHANGE_LOCK_MARGIN_MS = 5_000
+
+/**
+ * Ce que dure au plus un échange au point de jeton sous le délai `timeoutMs` du connecteur (`longestAnswerMs` : ses
+ * envois et les attentes d'un 429), lectures et écriture comprises : la borne du verrou des échanges d'un compte
+ * (`TokenStore.exclusive`), pour celui qui le tient comme pour celui qui l'attend.
+ */
+export const exchangeBoundMs = (timeoutMs: number): number => longestAnswerMs(timeoutMs) + EXCHANGE_LOCK_MARGIN_MS

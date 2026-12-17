@@ -4,7 +4,7 @@
 // lignes de journal ; le code échangé avec la preuve PKCE, l'identité lue, les jetons chiffrés sur le compte
 // personnel, jamais en clair en base ni au journal ; un `state` inconnu, rejoué, échu ou d'une autre personne refusé ;
 // l'appel par `callFunction` sur le compte de la personne sans le nommer ; le renouvellement à l'échéance et après un
-// 401, la rotation du jeton de rafraîchissement ; un renouvellement refusé qui passe le compte à reconnecter, et la
+// 401, la rotation du jeton de rafraîchissement, un seul renouvellement pour deux appels simultanés ; un renouvellement refusé qui passe le compte à reconnecter, et la
 // reconnexion ; le compte partagé, qui suit le chemin de tout compte personnel ; le compte fait à la main et la saisie
 // d'un secret refusés ; un connecteur à niveaux d'accès (droits de `full` demandés) dont l'identité se lit à une
 // adresse complète, et son refus quand la réponse ne dit pas qui a consenti. Un fournisseur OAuth simulé tient lieu du
@@ -17,6 +17,7 @@ import { connectionStep } from "../../packages/plateforme/server/connectors/conn
 import { startConnectorConsent } from "../../packages/plateforme/server/connectors/consent"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import type { Fetch } from "../../packages/plateforme/server/connectors/http"
+import { TOKEN_EXCHANGE_LOCK } from "../../packages/plateforme/server/connectors/token-store"
 import { decryptCredential, decryptToken } from "../../packages/plateforme/server/connectors/vault"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
 import { PlatformError } from "../../packages/plateforme/server/errors"
@@ -26,6 +27,7 @@ import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
 import { createLocalFixtures, type LocalFixtures } from "../helpers/session-locale"
 import { SQL_SKIP_REASON, sqlConfigured, testAdminSql, type SqlReferenceOrg, type TestSql } from "../helpers/sql"
+import { deferred, waitsForAdvisoryLock } from "../helpers/verrou-consultatif"
 
 const VERSION = "20261016090000"
 const pending = (await pendingMigrations()).includes(VERSION)
@@ -456,6 +458,30 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(await accountOf("lea")).toMatchObject({ id, status: "active", status_reason: null })
     expect((await admin<{ kept: boolean }[]>`select health ? 'last_probe' as kept from platform.accounts where id = ${id}`)[0].kept).toBe(false)
     expect((await call("lea")).status).toBe("done")
+  })
+
+  it("should renew once for two calls at the same time on an expired token: the rotated refresh token presented once, both calls served", async () => {
+    await connect("lea")
+    const { id } = await accountOf("lea")
+    await admin`update platform.accounts set token_expires_at = now() - interval '1 minute' where id = ${id}`
+    const [asked, answer] = [deferred(), deferred()]
+    // Le fournisseur fait tourner le jeton de rafraîchissement : présenté une seconde fois, il serait refusé (`invalid_grant`).
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url === TOKEN_URL) {
+        asked.resolve()
+        await answer.promise
+      }
+      return provider.fetcher(url, init)
+    })
+    const first = call("lea")
+    await asked.promise
+    const second = call("lea")
+    const waited = await waitsForAdvisoryLock(admin, TOKEN_EXCHANGE_LOCK)
+    answer.resolve()
+    const served = await Promise.all([first, second])
+    const grants = provider.sent.filter((request) => request.url === TOKEN_URL).map((request) => new URLSearchParams(request.body).get("grant_type"))
+    expect([waited, served.map((result) => result.status), grants]).toEqual([true, ["done", "done"], ["authorization_code", "refresh_token"]])
+    expect(await accountOf("lea")).toMatchObject({ status: "active", status_reason: null })
   })
 
   it("should share the account of a consent like any personal account: used by whoever receives it when named, renewed by its owner only", async () => {

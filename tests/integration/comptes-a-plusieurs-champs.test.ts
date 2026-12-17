@@ -4,7 +4,8 @@
 // secret ; l'appel lit les champs et les réglages (adresse par région, `basic`) ; le jeton d'un échange est rangé
 // chiffré sur la ligne du compte, hors de portée d'un `select`, réutilisé, effacé par une nouvelle saisie ; un jeton de
 // rafraîchissement neuf rendu par l'échange est rangé dans le secret ; un jeton obtenu pendant une nouvelle saisie n'est
-// pas rangé ; un 401 sur un jeton obtenu depuis moins d'une minute se rend tel quel. Trois connecteurs décrits de test
+// pas rangé ; un 401 sur un jeton obtenu depuis moins d'une minute se rend tel quel, sauf si un jeton plus récent a été
+// rangé entre-temps ; un seul échange à la fois par compte, sans bloquer les autres comptes. Trois connecteurs décrits de test
 // sous des noms propres au passage, leurs lignes de `platform.connectors` retirées à la fin. `fetch` simulé : aucun réseau. Secrets tirés à l'exécution.
 import { randomBytes } from "crypto"
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
@@ -15,7 +16,8 @@ import { loadOpenConnectors } from "../../packages/plateforme/server/connectors/
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import type { ConnectorView } from "../../packages/plateforme/server/connectors/definition"
 import type { Fetch } from "../../packages/plateforme/server/connectors/http"
-import { decryptCredential } from "../../packages/plateforme/server/connectors/vault"
+import { TOKEN_EXCHANGE_LOCK } from "../../packages/plateforme/server/connectors/token-store"
+import { decryptCredential, encryptToken } from "../../packages/plateforme/server/connectors/vault"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import { resolveIdentity, type Identity } from "../../packages/plateforme/server/identity"
@@ -23,6 +25,7 @@ import { describedConnector } from "../factories/described-connector"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
 import { createSqlFixtures, SQL_SKIP_REASON, sqlConfigured, testAdminSql, type SqlFixtures, type SqlReferenceOrg } from "../helpers/sql"
+import { deferred, waitsForAdvisoryLock } from "../helpers/verrou-consultatif"
 
 const VERSION = "20261008090000"
 const pending = (await pendingMigrations()).includes(VERSION)
@@ -239,11 +242,18 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const refresh = newSecret()
     await set(live.id, { secret: { client_id: newSecret(), client_secret: newSecret(), ...(connector() === REFRESH ? { refresh_token: refresh } : {}) } })
     const entered = newSecret()
+    const [asked, answer] = [deferred(), deferred()]
     answering(async () => {
-      await set(live.id, { secret: { client_secret: entered } })
+      asked.resolve()
+      await answer.promise
       return { access_token: newSecret(), expires_in: 3600, refresh_token: newSecret() }
     })
-    await call(`${connector()}.get_company`, live.label)
+    const served = call(`${connector()}.get_company`, live.label)
+    await asked.promise
+    // La saisie passe pendant l'échange : il tient le verrou des échanges du compte, jamais sa ligne.
+    await set(live.id, { secret: { client_secret: entered } })
+    answer.resolve()
+    await served
     const kept = await secretOf(live.id)
     expect([(await columns(live.id)).token_ciphertext, "fields" in kept ? [kept.fields.client_secret, kept.fields.refresh_token] : null]).toEqual([
       null,
@@ -261,5 +271,65 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const second = answering(async () => ({ access_token: newSecret(), expires_in: 3600 }), [401])
     await call(`${EXCHANGE}.get_company`, live.label)
     expect([exchanges(second), second.mock.calls.length]).toEqual([1, 3])
+  })
+
+  /** Les en-têtes `Authorization` des requêtes à l'API (hors point de jeton), dans l'ordre. */
+  const authorizations = (send: ReturnType<typeof answering>) =>
+    send.mock.calls.filter(([url]) => !url.endsWith("/token")).map(([, init]) => new Headers(init.headers).get("authorization"))
+
+  it("should exchange once for two calls at the same time on the same account, the refresh token presented once, both served with the new token", async () => {
+    const live = await account(REFRESH)
+    const entered = { client_id: newSecret(), client_secret: newSecret(), refresh_token: newSecret() }
+    await set(live.id, { secret: entered })
+    const [fresh, rotated] = [newSecret(), newSecret()]
+    const [asked, answer] = [deferred(), deferred()]
+    const sent: (string | null)[] = []
+    const send = answering(async (body) => {
+      sent.push(body.get("refresh_token"))
+      asked.resolve()
+      await answer.promise
+      return { access_token: fresh, expires_in: 3600, refresh_token: rotated }
+    })
+    const first = call(`${REFRESH}.get_company`, live.label)
+    // Le premier échange tient le verrou du compte, sa demande au tiers en cours ; le second l'attend.
+    await asked.promise
+    const second = call(`${REFRESH}.get_company`, live.label)
+    const waited = await waitsForAdvisoryLock(fx.admin, TOKEN_EXCHANGE_LOCK)
+    answer.resolve()
+    await Promise.all([first, second])
+    expect([waited, sent, authorizations(send)]).toEqual([true, [entered.refresh_token], [`Bearer ${fresh}`, `Bearer ${fresh}`]])
+    expect(await secretOf(live.id)).toEqual({ fields: { ...entered, refresh_token: rotated } })
+  })
+
+  it("should not hold the exchange of an account behind the lock of another", async () => {
+    const [held, other] = [await account(REFRESH), await account(REFRESH)]
+    for (const live of [held, other]) await set(live.id, { secret: { client_id: newSecret(), client_secret: newSecret(), refresh_token: newSecret() } })
+    const send = answering(async () => ({ access_token: newSecret(), expires_in: 3600 }))
+    let waiting: Promise<unknown> = Promise.resolve()
+    const outcome = await fx.admin.begin(async (tx) => {
+      await tx`select pg_catalog.pg_advisory_xact_lock(${TOKEN_EXCHANGE_LOCK}, pg_catalog.hashtext(${held.id}::text))`
+      waiting = call(`${REFRESH}.get_company`, held.label)
+      const waited = await waitsForAdvisoryLock(fx.admin, TOKEN_EXCHANGE_LOCK)
+      await call(`${REFRESH}.get_company`, other.label)
+      return [waited, exchanges(send)]
+    })
+    await waiting
+    expect([outcome, exchanges(send)]).toEqual([[true, 1], 2])
+  })
+
+  it("should sign again after a 401 with a newer token stored meanwhile, without exchanging", async () => {
+    const live = await account(EXCHANGE)
+    await set(live.id, { secret: { client_id: newSecret(), client_secret: newSecret() } })
+    const [refused, newer] = [newSecret(), newSecret()]
+    const send = vi.fn<Fetch>(async (url, init) => {
+      if (url.endsWith("/token")) return new Response(JSON.stringify({ access_token: refused, expires_in: 3600 }))
+      if (new Headers(init.headers).get("authorization") !== `Bearer ${refused}`) return new Response(JSON.stringify({ scopes: ["a"] }))
+      // Un autre appel range un jeton neuf pendant que celui-ci se fait refuser le sien.
+      await fx.admin`update platform.accounts set token_ciphertext = ${encryptToken(live.id, newer)}, token_obtained_at = now() where id = ${live.id}`
+      return new Response("{}", { status: 401 })
+    })
+    vi.stubGlobal("fetch", send)
+    await call(`${EXCHANGE}.get_company`, live.label)
+    expect([exchanges(send), authorizations(send)]).toEqual([1, [`Bearer ${refused}`, `Bearer ${newer}`]])
   })
 })

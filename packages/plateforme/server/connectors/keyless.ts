@@ -5,7 +5,7 @@
 import { declaredConnector, type ConnectorScope } from "../catalog/connector-source"
 import type { Identity } from "../identity"
 import { PlatformError } from "../errors"
-import type { AccountCredential } from "./auth"
+import { unlockedExclusive, type AccountCredential } from "./auth"
 import type { DescribedCall } from "./engine"
 
 /** Vrai pour un connecteur déclaré (dans la vue `scope`) dont l'accès est `auth: none` : il s'appelle sans compte. */
@@ -27,6 +27,7 @@ const noTokens: AccountCredential["tokens"] = {
     console.error("[platform] keyless connector: a token write reached a connector without authentication")
     throw new PlatformError("internal", "Internal error.")
   },
+  exclusive: unlockedExclusive(async () => null),
 }
 
 /**

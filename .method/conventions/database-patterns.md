@@ -213,7 +213,9 @@ déplacement d'un nœud, clé `org_id`), 7401 brouillon d'un nœud (chaque écri
 d'un bloc `draft` sous un jeton la prend en partage sans attendre, `publish_node` en exclusif avant
 tout autre verrou, clé `node_id`), 7501 quota des fichiers joints d'une organisation (demande
 d'envoi, dépôt par lien et duplication, avant de sommer `files.size`, clé `org_id`), 7601 limites comptées d'une
-organisation (invitation, équipe, connecteur, avant de compter, clé `org_id`, `server/limits.ts`). Un verrou pris dans un déclencheur de ligne
+organisation (invitation, équipe, connecteur, avant de compter, clé `org_id`, `server/limits.ts`), 7701 échanges de
+jeton d'un compte (un seul à la fois, tenu pendant la demande au tiers, borné par son délai, clé `account_id`,
+`server/connectors/token-store.ts`). Un verrou pris dans un déclencheur de ligne
 vient après le verrou de la ligne écrite : deux écritures qui se croisent peuvent s'interbloquer,
 Postgres en annule une (`40P01`, servi en `conflict` avec `details.reason: "deadlock"`, `isDeadlockConflict` : à rejouer, jamais lu comme un doublon), l'invariant tient. **Vérifiable :** tout `raise exception` de
 doublon qui suit un `exists` sur la même table, et tout contrôle d'une ligne contre d'autres lignes

@@ -8,6 +8,7 @@ import { connectorDescription, needsAccount } from "../../packages/plateforme/se
 import { executeDescribed, type PreparedFunction } from "../../packages/plateforme/server/connectors/engine"
 import { connectorLogo } from "../../packages/plateforme/server/connectors/logo"
 import { PlatformError } from "../../packages/plateforme/server/errors"
+import { memoryTokens } from "../factories/described-connector"
 import { declaredVersion, secretOrigin } from "../../packages/plateforme/server/private-connectors/served"
 import { privateConnectorProblems } from "../../packages/plateforme/server/private-connectors/validation"
 import { erpDefinition } from "../helpers/private-connectors"
@@ -88,15 +89,7 @@ function keylessDefinition() {
 }
 /** Un compte ouvert : ses deux champs, et un jeton gardé le temps de l'appel. */
 function credential() {
-  let kept: { token: string; expiresAt: Date | null } | null = null
-  const tokens = {
-    read: async () => kept,
-    write: async (token: { token: string; expiresAt: Date | null }) => {
-      kept = token
-      return true
-    },
-  }
-  return { fields: { client_id: "id_1", client_secret: "secret_1" }, settings: {}, tokens }
+  return { fields: { client_id: "id_1", client_secret: "secret_1" }, settings: {}, tokens: memoryTokens() }
 }
 
 /** Le tiers simulé : un jeton, puis deux pages d'articles. */
@@ -159,7 +152,7 @@ describe("the egress guard of a private connector", () => {
       "The address of this account resolves to a private or internal host (auth.exemple.test): refused. Ask whoever manages the account to fix its settings.",
     ])
     net.wire.addresses = { "stock.exemple.test": "169.254.169.254" }
-    const tokens = { read: async () => ({ token: "tok_1", expiresAt: null }), write: async () => true }
+    const tokens = memoryTokens({ token: "tok_1", expiresAt: null })
     const call = await executeDescribed(prepared, { credential: { ...credential(), tokens }, accountId: "a1" }, {}).catch((error: unknown) => error)
     expect((call as PlatformError).code).toBe("not_enabled")
     expect([net.wire.requests, forbidden.mock.calls.length]).toEqual([[], 0])

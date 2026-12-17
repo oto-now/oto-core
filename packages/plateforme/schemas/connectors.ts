@@ -194,6 +194,9 @@ export const hostedLinkReturnSchema = z.object({ request: z.uuid() })
 /** Le nom d'un champ du secret ou d'un réglage, comme la déclaration d'un connecteur l'écrit. */
 const accountKeySchema = z.string().regex(/^[a-z][a-z0-9_]{0,39}$/, "a field or setting name: lowercase letters, digits and _")
 
+/** Ce que compte au plus un champ du secret d'un compte : à la saisie, et rendu par un tiers (un jeton de rafraîchissement neuf). */
+export const SECRET_FIELD_MAX = 10_000
+
 /**
  * Une saisie du secret et des réglages d'un compte réel, posée par qui le gère (`setAccountSecret`, écran Connecteurs,
  * `POST admin/accounts/<id>/secret`) : des champs du secret et des réglages, chacun une valeur, ou `null` (ou vide)
@@ -202,7 +205,7 @@ const accountKeySchema = z.string().regex(/^[a-z][a-z0-9_]{0,39}$/, "a field or 
  */
 export const accountSecretInputSchema = z
   .object({
-    secret: z.record(accountKeySchema, z.string().trim().max(10_000).nullable()).optional(),
+    secret: z.record(accountKeySchema, z.string().trim().max(SECRET_FIELD_MAX).nullable()).optional(),
     settings: z.record(accountKeySchema, z.string().trim().max(2_000).nullable()).optional(),
   })
   .strict()
@@ -220,7 +223,7 @@ export const accountSecretSchema = z.object({ account_id: z.uuid(), input: accou
  */
 export const connectorProbeInputSchema = z
   .object({
-    fields: z.record(accountKeySchema, z.string().trim().min(1).max(10_000)),
+    fields: z.record(accountKeySchema, z.string().trim().min(1).max(SECRET_FIELD_MAX)),
     settings: z.record(accountKeySchema, z.string().trim().max(2_000)).optional(),
     access: accessNameSchema.optional(),
   })
