@@ -95,6 +95,35 @@ describe("version-publiable (content checks of a version, before its tag)", () =
     expect(controler(depot, { ref: avecLigne, base, head: avecLigne })).toMatchObject({ etat: "refusee", raison: expect.stringContaining("## Unreleased") })
   })
 
+  // Le job `tag` de `publish.yml` pose le tag sur le commit de fusion que GitHub calcule ; fusionnée par rebase après
+  // que `main` a bougé, la version entre sur `main` par un autre commit, et son tag reste hors de `main` (cas de v2.10.0).
+  // Ses migrations, déjà publiées, ne se comptent pas de nouveau dans la version suivante.
+  it("should take as previous tag the highest lower version, even off main, and not count its migrations again", { timeout: 30_000 }, () => {
+    const { depot } = monter()
+    git(depot, "checkout", "--quiet", "-b", "version-1.1.0")
+    const publiee = { ...manifeste("1.1.0"), ...changelog("1.1.0", "1.0.0"), ...migration("0002_v1_1_0") }
+    git(depot, "tag", "-a", "v1.1.0", "-m", "1.1.0", commiter(depot, "1.1.0", publiee))
+    git(depot, "checkout", "--quiet", "main")
+    commiter(depot, "un correctif fusionné entre-temps", { "a.ts": "export const a = 1\n" })
+    const base = commiter(depot, "1.1.0 (#2)", publiee)
+    // Le tag n'est pas un ancêtre de `main` : `git merge-base --is-ancestor` répond 1.
+    expect(spawnSync("git", ["-C", depot, "merge-base", "--is-ancestor", "v1.1.0", "main"]).status).toBe(1)
+    const head = commiter(depot, "1.2.0", { ...manifeste("1.2.0"), ...changelog("1.2.0", "1.1.0", "1.0.0"), ...migration("0003_v1_2_0") })
+    expect(controler(depot, { ref: head, base, head })).toEqual({
+      etat: "publiable",
+      tag: "v1.2.0",
+      precedent: "v1.1.0",
+      migrations: ["packages/plateforme/migrations/0003_v1_2_0.sql"],
+    })
+  })
+
+  it("should order the previous tags by version, not by name", () => {
+    const { depot, base } = monter()
+    for (const version of ["1.9.0", "1.10.0"]) git(depot, "tag", "-a", `v${version}`, "-m", version, base)
+    const head = commiter(depot, "1.11.0", { ...manifeste("1.11.0"), ...changelog("1.11.0", "1.10.0") })
+    expect(controler(depot, { ref: head, base, head })).toMatchObject({ etat: "publiable", precedent: "v1.10.0" })
+  })
+
   it("should check the tag against the version on the tagged commit, and write the tag for GitHub Actions", () => {
     const { depot, base } = monter()
     const head = commiter(depot, "1.0.1", { ...manifeste("1.0.1"), ...changelog("1.0.1", "1.0.0") })
