@@ -611,12 +611,11 @@ registerFunctions([/* fonctions de l'ERP */])
   (face `server`), fonctions pures, en donnent le pire cas, la quantité à régler et la relève à votre service. Un coût
   en plusieurs unités (`cost.units`, des jetons à plusieurs tarifs) se lit par `costsOf` et `settledQuantities`, une
   valeur par unité ; `connectorCostUnits(name)` donne les unités facturées de chaque fonction d'un connecteur, à mettre
-  à votre barème. Une fonction dont le coût dit une unité facturée (`unit`, ou `units`) exige l'écriture sur le compte
-  qui la sert, quel qu'il soit ; sans elle, `forbidden` et `details` de type `SpendRefusal` (face `schemas`) : `reason`
-  et `refusal` `"write_required"`, `connector`, `function`, `administrators` (`{ name }`, ceux qui donnent l'écriture
-  sur ce compte : les responsables d'un compte d'équipe, la personne à qui est un compte personnel, sinon les
-  administrateurs, l'administrateur qui a adopté le connecteur en tête), sans montant. Un coût sans unité ne compte que
-  les appels : il ne dépense pas.
+  à votre barème. Une fonction dont le coût dit une unité facturée (`unit`, ou `units`) est marquée `spends` au
+  catalogue ; elle n'exige que le niveau de sa classe sur le compte qui la sert, comme toute fonction : un membre en
+  lecture sur un compte d'organisation l'appelle. Le grand livre et le plafond bornent la dépense ; les refus du plafond
+  ont leur type, `SpendRefusal` (face `schemas`, `"spend_cap_reached"` ou `"spend_cap_too_close"`, sans montant), qu'aucun
+  service ne lève encore. Un coût sans unité ne compte que les appels : il ne dépense pas.
 - **Grand livre de votre clé** : un appel d'une fonction à coût servi par votre clé (`holder: host`) est réservé au pire
   cas avant l'appel au tiers, puis réglé sur ce que le tiers a servi : au réel pour une page lue, au pire cas pour une
   réponse 2xx rejetée ensuite ou un envoi resté sans réponse (`unknown_outcome`) ; un appel que le tiers n'a pas servi
@@ -627,7 +626,7 @@ registerFunctions([/* fonctions de l'ERP */])
   personne, compte et unité, et ses réservations en cours : des quantités, à multiplier par votre barème ; son balayage
   des réservations échues ne craint pas un règlement concurrent. Un appel servi par votre clé alors que l'organisation
   avait sa propre clé du connecteur, sous le niveau qu'exige la fonction pour la personne (la lecture seule sur une
-  fonction qui dépense) ou en erreur (son autorisation expirée ou retirée, à reconnecter), reste servi, mais se rend en
+  fonction qui écrit) ou en erreur (son autorisation expirée ou retirée, à reconnecter), reste servi, mais se rend en
   ligne à part (`clientKeyBypassed: true`), à montrer à l'administrateur. Le détail se garde douze mois après le mois
   facturé : de votre tâche planifiée, `oto-platform journal purge --usage-months 12` le retire au-delà (une réservation
   en cours reste) ; le récapitulatif de chaque facture, avec vos prix, est à vous de le figer et de le garder, hors de

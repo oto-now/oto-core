@@ -54,7 +54,7 @@ export type ResolvedAccount = {
 }
 
 /** Ce que les décisions lisent d'une fonction du catalogue. */
-export type FunctionTraits = Pick<CatalogFunction, "name" | "connector" | "class" | "origin" | "spends">
+export type FunctionTraits = Pick<CatalogFunction, "name" | "connector" | "class" | "origin">
 
 export type TeamChoiceInput = {
   fn: FunctionTraits
@@ -114,11 +114,6 @@ export type AccountRefusal =
   | { kind: "named_owner_left"; account: ConnectorAccount }
   | { kind: "ambiguous_step"; team: TeamRef | null; accounts: ConnectorAccount[] }
   | { kind: "below_level"; accounts: ConnectorAccount[]; shared: ConnectorAccount[] }
-  /**
-   * Une fonction qui dépense (`spends`) : les comptes qui la serviraient au niveau de sa classe, où la personne n'a pas
-   * l'écriture qu'exige la dépense (garde de dépense, `droits-d-acces.md` § Niveaux et calcul).
-   */
-  | { kind: "write_required"; accounts: ConnectorAccount[]; shared: ConnectorAccount[] }
   | { kind: "none"; team: TeamRef | null; shared: ConnectorAccount[] }
   /** Connecteur à comptes personnels : aucun compte de la personne (`account` nul), ou le sien est à reconnecter. */
   | { kind: "connect_needed"; account: ConnectorAccount | null; shared: ConnectorAccount[] }
@@ -206,15 +201,6 @@ const othersPersonal = (account: ConnectorAccount, caller: string) => account.ow
 /** Le compte personnel d'une personne partie, pour un autre que lui : il ne sert plus (`ownerLeft`). */
 const goneFor = (account: ConnectorAccount, caller: string) => othersPersonal(account, caller) && account.ownerLeft === true
 
-/**
- * Ceux de `accounts` que seule la dépense d'une fonction écarte : au niveau de sa classe, sous l'écriture qu'exige un coût
- * déclaré. Vide pour une fonction qui ne dépense pas, ou d'une classe qui exige déjà l'écriture.
- */
-function heldBySpending(fn: FunctionTraits, accounts: readonly ConnectorAccount[], needed: AccountLevel): ConnectorAccount[] {
-  const byClass = requiredAccountLevel({ class: fn.class })
-  return byClass < needed ? accounts.filter((account) => account.level >= byClass && account.level < needed) : []
-}
-
 /** Compte nommé (N3) : par identifiant, sinon par libellé sans casse ni accent ; jamais de repli (H83). */
 function namedAccount(input: AccountChoiceInput, wanted: string, needed: AccountLevel): AccountChoice {
   const byId = input.accounts.find((account) => account.id === wanted.toLowerCase())
@@ -225,10 +211,7 @@ function namedAccount(input: AccountChoiceInput, wanted: string, needed: Account
   }
   if (found.length > 1) return { kind: "ambiguous_named", wanted, accounts: found }
   if (goneFor(found[0], input.caller)) return { kind: "named_owner_left", account: found[0] }
-  if (found[0].level < needed) {
-    const held = heldBySpending(input.fn, found, needed)
-    return held.length > 0 ? { kind: "write_required", accounts: held, shared: [] } : { kind: "named_below_level", account: found[0] }
-  }
+  if (found[0].level < needed) return { kind: "named_below_level", account: found[0] }
   if (found[0].status !== "active") return { kind: "named_unavailable", account: found[0] }
   return resolved(found[0], "named")
 }
@@ -237,12 +220,13 @@ function namedAccount(input: AccountChoiceInput, wanted: string, needed: Account
  * La clé du client contournée (oto-now/oto-core#353, décidé par JB le 15/12) : le compte résolu sort sur la clé de
  * l'hôte alors que le client avait son propre compte du connecteur, actif ou en erreur, à l'une des étapes de l'appel
  * (le personnel de l'appelant, celui de l'équipe porteuse, celui de l'organisation), et qu'aucun compte actif du client
- * n'atteignait le niveau qu'exige la fonction : le plus souvent la garde de dépense, la lecture seule sur le compte de
- * l'organisation ; ou un compte du client en erreur (`status` `error` : son autorisation expirée ou retirée, à
- * reconnecter), que la résolution ne prend jamais (décidé par JB le 15/12, même marque, sans raison à part). Un compte
- * désactivé ne compte pas : il l'a été exprès. L'appel reste servi par l'hôte ; la marque le fait voir à part. Nommé, un
- * compte de l'hôte n'est marqué que dans ce même cas (un compte actif du client au niveau, écarté par la personne, n'est
- * pas contourné) : l'exécutant des travaux, qui nomme le compte résolu à la mise en file, garde ainsi la marque.
+ * n'atteignait le niveau qu'exige la classe de la fonction (la lecture seule sur le compte de l'organisation pour une
+ * fonction qui écrit, par exemple) ; ou un compte du client en erreur (`status` `error` : son autorisation expirée ou
+ * retirée, à reconnecter), que la résolution ne prend jamais (décidé par JB le 15/12, même marque, sans raison à
+ * part). Un compte désactivé ne compte pas : il l'a été exprès. L'appel reste servi par l'hôte ; la marque le fait voir
+ * à part. Nommé, un compte de l'hôte n'est marqué que dans ce même cas (un compte actif du client au niveau, écarté par
+ * la personne, n'est pas contourné) : l'exécutant des travaux, qui nomme le compte résolu à la mise en file, garde ainsi
+ * la marque.
  */
 function bypassMarked(choice: AccountChoice, steps: readonly { accounts: readonly ConnectorAccount[] }[], hostKeyed: ReadonlySet<string>, needed: AccountLevel): AccountChoice {
   if (choice.kind !== "account" || !hostKeyed.has(choice.account.id)) return choice
@@ -254,8 +238,7 @@ function bypassMarked(choice: AccountChoice, steps: readonly { accounts: readonl
 /**
  * Compte d'un appel (H83 ; `droits-d-acces.md` § Partage d'un compte de connecteur) : le compte nommé, sinon le compte
  * personnel de l'appelant, sinon celui de l'équipe porteuse, sinon celui de l'organisation, pour tout connecteur (plus
- * d'étape de slot, P37). À chaque étape, seul compte un compte actif dont le niveau atteint celui qu'exige la fonction
- * (H67 ; l'écriture au moins pour une fonction qui dépense, `requiredAccountLevel`) ;
+ * d'étape de slot, P37). À chaque étape, seul compte un compte actif dont le niveau atteint celui de la classe (H67) ;
  * deux à la même étape → ambiguïté, jamais de choix silencieux (N5). Le compte personnel d'un autre, même partagé, ne
  * sert que nommé : faute de compte, le refus le nomme avec son propriétaire, sans le prendre ; celui d'une personne
  * partie ne sert plus à personne d'autre. La clé du client passe avant celle de l'hôte : les trois étapes se jouent
@@ -264,7 +247,7 @@ function bypassMarked(choice: AccountChoice, steps: readonly { accounts: readonl
  * Servi par l'hôte quand le client avait un compte sous ce niveau, ou en erreur, le compte résolu le dit (`bypassMarked`).
  */
 export function chooseAccount(input: AccountChoiceInput): AccountChoice {
-  const needed = requiredAccountLevel(input.fn)
+  const needed = requiredAccountLevel(input.fn.class)
   const { team, caller } = input
   const own = input.accounts.filter((account) => account.owner.kind === "user" && account.owner.userId === caller)
   const byOwner: { source: ResolvedAccount["source"]; accounts: ConnectorAccount[] }[] = [
@@ -289,10 +272,7 @@ export function chooseAccount(input: AccountChoiceInput): AccountChoice {
   const broken = own.find((account) => account.status === "error")
   if (input.personal === true && broken) return { kind: "connect_needed", account: broken, shared }
   const seen = steps.flatMap((step) => (step.source === "personal" ? [] : step.accounts)).filter((account) => account.status === "active")
-  if (seen.length > 0) {
-    const held = heldBySpending(input.fn, seen, needed)
-    return held.length > 0 ? { kind: "write_required", accounts: held, shared } : { kind: "below_level", accounts: seen, shared }
-  }
+  if (seen.length > 0) return { kind: "below_level", accounts: seen, shared }
   return input.personal === true ? { kind: "connect_needed", account: null, shared } : { kind: "none", team, shared }
 }
 
@@ -415,7 +395,7 @@ export async function runningTeam(
     choice.procedureTeam = procedure ? await ownerTeam(db, identity, procedure.id) : null
     if (!choice.tableTeam && !choice.procedureTeam && input.fn.origin === "connecteur") {
       const accounts = await connectorAccounts(db, identity, input.fn.connector)
-      const needed = requiredAccountLevel(input.fn)
+      const needed = requiredAccountLevel(input.fn.class)
       choice.capable = capableTeams(accounts, needed)
       choice.ownAccount = accounts.some(
         (account) => account.owner.kind === "user" && account.owner.userId === identity.user.id && account.status === "active" && account.level >= needed,
