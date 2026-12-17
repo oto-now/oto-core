@@ -703,6 +703,14 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   `route_candidates` passent en `plpgsql`, leur requête à l'identique : mêmes résultats, mêmes index de trigrammes. Un
   `pg_restore` par un rôle non superutilisateur, dans une base où `pg_trgm` est déjà installée, ne refuse plus ces trois
   fonctions (42501). Aucune table, colonne, policy ni index ; rien à relancer avant. Rollback dans le fichier.
+- `20261217062640_platform_sieges_lus_sans_personne.sql` (non publiée ; décompte des sièges et file des identifiants
+  libérés pour le serveur de l'hôte, connecteurs et comptes § Compte de l'hôte et compte rattaché) : trois fonctions
+  `security definer`, accordées au rôle du serveur seul, en session sans personne (une transaction qui porte une
+  personne lève 42501). `host_seats_usage(organisation, connecteur)`, `stable` : les désignées et les comptes branchés,
+  comptés comme `orgLimitsView`. `pending_hosted_releases(connecteur)`, `stable` : les identifiants en attente
+  qu'aucun compte en usage ne porte. `settle_hosted_release(connecteur, identifiant)` : sous le verrou de l'identifiant,
+  le sort de la file s'il est toujours libéré. Additif ; le paquet sans elle échoue sur `hostSeatsUsage`,
+  `pendingHostedReleases` et `settleHostedRelease` seuls. Rien à relancer avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

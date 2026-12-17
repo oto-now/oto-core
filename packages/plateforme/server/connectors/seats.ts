@@ -11,13 +11,17 @@ import {
   connectorRefSchema,
   connectorSeatSchema,
   hostSeatsPreviewSchema,
+  hostSeatsSyncSchema,
   type ConnectorSeat,
   type ConnectorSeatRemoval,
   type ConnectorSeats,
+  type HostedRelease,
   type HostSeatsPreview,
+  type HostSeatState,
   type HostSeatsSync,
   type OrgConnectorSeats,
 } from "../../schemas"
+import { hostedReleaseSchema } from "../../schemas/connectors"
 import { isOrgAdmin } from "../access"
 import { declaredConnectors } from "../catalog/connector-source"
 import type { PlatformDb } from "../db"
@@ -228,8 +232,25 @@ export async function removeConnectorSeat(db: PlatformDb, identity: Identity, in
   }, "server")
 }
 
-/** La session du serveur sans personne (`withRunnerSession`), seule à exécuter `org_slug`, `trim_host_seats` et `preview_host_seats`. */
+/**
+ * La session du serveur sans personne (`withRunnerSession`), seule à exécuter `org_slug`, `trim_host_seats`,
+ * `preview_host_seats`, `host_seats_usage`, `pending_hosted_releases` et `settle_hosted_release`.
+ */
 const serverAlone: PlatformDb = { tx: (fn) => withRunnerSession(fn) }
+
+/** Un connecteur qui ne peut avoir de sièges (le contrôle de `host_seats_max`) : `invalid_arguments`. */
+function requireSeatsConnector(name: string): void {
+  if (!seatsConnector(name)) {
+    throw new PlatformError("invalid_arguments", `${name} is not a declared connector with linked accounts on the host's key: it has no seats.`)
+  }
+}
+
+/** L'adresse courte de l'organisation `id`, lue sans personne (`org_slug`), au nom de `caller` ; inconnue : `not_found`. */
+async function orgSlugAlone(caller: string, id: string): Promise<string> {
+  const [org] = await inTransaction(serverAlone, `${caller}: org_slug`, (sql) => sql<{ slug: string | null }[]>`select platform.org_slug(${id}) as slug`)
+  if (!org?.slug) throw new PlatformError("not_found", `No organisation ${id}.`)
+  return org.slug
+}
 
 /**
  * Le connecteur, l'organisation et le plafond d'une mise au plafond (`syncHostSeats`) ou de son aperçu
@@ -242,18 +263,15 @@ async function hostSeatsCeiling(caller: string, input: { orgId: string; connecto
   const parsed = hostSeatsPreviewSchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
   const { orgId: id, connector: name, max: projected } = parsed.data
-  if (!seatsConnector(name)) {
-    throw new PlatformError("invalid_arguments", `${name} is not a declared connector with linked accounts on the host's key: it has no seats.`)
-  }
+  requireSeatsConnector(name)
   if (projected === undefined && !orgLimitsRegistered()) {
     console.error(`[platform] ${caller}: no source of the host's limits registered (registerOrgLimits) in this process`)
     throw new PlatformError("internal", "Internal error.")
   }
-  const [org] = await inTransaction(serverAlone, `${caller}: org_slug`, (sql) => sql<{ slug: string | null }[]>`select platform.org_slug(${id}) as slug`)
-  if (!org?.slug) throw new PlatformError("not_found", `No organisation ${id}.`)
+  const slug = await orgSlugAlone(caller, id)
   if (projected !== undefined) return { id, name, max: projected }
   // Source enregistrée et connecteur à sièges : la clé absente seule ne donne pas de nombre.
-  const max = hostSeatsMaxIn(await orgLimits({ id, slug: org.slug }), { slug: org.slug }, name, caller)
+  const max = hostSeatsMaxIn(await orgLimits({ id, slug }), { slug }, name, caller)
   if (typeof max !== "number") throw new PlatformError("internal", "Internal error.")
   return { id, name, max }
 }
@@ -297,4 +315,57 @@ export async function previewHostSeats(orgId: string, connector: string, max?: n
       select removed_designations, disabled_accounts from platform.preview_host_seats(${ceiling.id}, ${ceiling.name}, ${ceiling.max})`,
   )
   return { max: ceiling.max, removedDesignations: row.removed_designations, disabledAccounts: row.disabled_accounts }
+}
+
+/**
+ * Le décompte des sièges d'un connecteur dans une organisation, pour le serveur de l'hôte sans personne connectée (tâche
+ * planifiée, webhook de paiement), qui facture ses sièges : le plafond lu chez l'hôte (`max`, `null` comme dans
+ * `orgLimitsView` quand il n'y en a pas : une source enregistrée qui ne le donne pas, dit au journal du serveur, ou
+ * aucune source), les personnes désignées (`used`) et les comptes du connecteur branchés dans l'organisation (`linked` :
+ * actifs et reliés chez le tiers, ce que l'hôte paie), comptés comme `orgLimitsView`. Une lecture : rien n'est écrit,
+ * rien n'est refusé pour un plafond absent. Un connecteur qui ne peut avoir de sièges : `invalid_arguments` ; une
+ * organisation inconnue : `not_found`.
+ */
+export async function hostSeatsUsage(orgId: string, connector: string): Promise<HostSeatState> {
+  const parsed = hostSeatsSyncSchema.safeParse({ orgId, connector })
+  if (!parsed.success) throw invalidInput(parsed.error)
+  const { orgId: id, connector: name } = parsed.data
+  requireSeatsConnector(name)
+  const slug = await orgSlugAlone("hostSeatsUsage", id)
+  const max = hostSeatsMaxIn(await orgLimits({ id, slug }), { slug }, name, "hostSeatsUsage")
+  const [row] = await inTransaction(serverAlone, "hostSeatsUsage: host_seats_usage", (sql) =>
+    sql<{ used: number; linked: number }[]>`select used, linked from platform.host_seats_usage(${id}, ${name})`,
+  )
+  return { max: max === "missing" ? null : max, used: row.used, linked: row.linked }
+}
+
+/**
+ * Les identifiants chez le tiers d'un connecteur en attente de suppression par l'hôte (`hosted_releases`), pour son
+ * serveur sans personne connectée : libérés au retrait d'un siège ou d'un membre, ou à la suppression d'un compte relié,
+ * et qu'aucun compte en usage de ce connecteur ne porte plus, dans aucune organisation (la file n'a pas d'organisation :
+ * l'identifiant est libre partout). Rangés par date de mise en attente. L'hôte supprime chacun chez le tiers, puis le
+ * sort de la file (`settleHostedRelease`) ; un identifiant resté en file mais réactivé depuis n'est pas rendu.
+ */
+export async function pendingHostedReleases(connector: string): Promise<HostedRelease[]> {
+  const parsed = connectorRefSchema.safeParse({ connector })
+  if (!parsed.success) throw invalidInput(parsed.error)
+  const rows = await inTransaction(serverAlone, "pendingHostedReleases: pending_hosted_releases", (sql) =>
+    sql<{ linked_id: string; reason: HostedRelease["reason"]; queued_at: string }[]>`
+      select linked_id, reason, to_json(queued_at) #>> '{}' as queued_at from platform.pending_hosted_releases(${parsed.data.connector})`,
+  )
+  return rows.map((row) => ({ linkedId: row.linked_id, reason: row.reason, queuedAt: row.queued_at }))
+}
+
+/**
+ * Sort de la file un identifiant que l'hôte a supprimé chez le tiers, pour son serveur sans personne connectée : sous le
+ * verrou de l'identifiant (celui de la liaison), s'il est toujours libéré. Vrai s'il en est sorti ; faux s'il n'y était
+ * plus (relié de nouveau entre-temps, déjà sorti) ou s'il sert de nouveau. Rejouable : un second appel rend faux.
+ */
+export async function settleHostedRelease(connector: string, linkedId: string): Promise<boolean> {
+  const parsed = hostedReleaseSchema.safeParse({ connector, linkedId })
+  if (!parsed.success) throw invalidInput(parsed.error)
+  const [row] = await inTransaction(serverAlone, "settleHostedRelease: settle_hosted_release", (sql) =>
+    sql<{ settled: boolean }[]>`select platform.settle_hosted_release(${parsed.data.connector}, ${parsed.data.linkedId}) as settled`,
+  )
+  return row.settled
 }
