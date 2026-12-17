@@ -25,13 +25,27 @@ const git = (depot, args) => execFileSync("git", ["-C", depot, ...args], { encod
 
 const versionA = (depot, commit) => JSON.parse(git(depot, ["show", `${commit}:${MANIFESTE}`])).version
 
-/** Le tag `v*` le plus proche avant `ref` (premier parent), ou null. */
-function tagPrecedent(depot, ref) {
-  try {
-    return git(depot, ["describe", "--tags", "--abbrev=0", "--match", "v*", `${ref}^`])
-  } catch {
-    return null
-  }
+/** Les trois nombres d'une version `X.Y.Z` (un `v` en tête admis), ou null pour toute autre forme. */
+function nombres(version) {
+  const lus = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(version)
+  return lus ? lus.slice(1).map(Number) : null
+}
+
+const comparer = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]
+
+/**
+ * Le tag de la version précédente : le plus haut tag `vX.Y.Z` du dépôt, en ordre sémantique, strictement inférieur à
+ * `version`, ou null. Pas le tag le plus proche dans l'historique de `ref` (`git describe`) : le job `tag` de
+ * `publish.yml` pose le tag sur le commit de fusion que GitHub calcule, qui n'est pas toujours celui qui entre sur
+ * `main` (fusion par rebase, `main` ayant bougé entre-temps). `v2.10.0` est ainsi hors de `main`, et `git describe`
+ * remontait à `v2.9.0` : les migrations de la 2.10.0, déjà publiées, étaient comptées de nouveau.
+ */
+export function tagPrecedent(depot, version) {
+  const borne = nombres(version)
+  if (!borne) return null
+  const tags = git(depot, ["tag", "--list", "v*"]).split("\n").map((tag) => ({ tag, nombres: nombres(tag) }))
+  const avant = tags.filter((t) => t.nombres && comparer(t.nombres, borne) < 0).sort((a, b) => comparer(b.nombres, a.nombres))
+  return avant[0]?.tag ?? null
 }
 
 /**
@@ -52,7 +66,7 @@ export function controler(depot, { ref, base, head, tag }) {
     return { etat: "refusee", raison: `tag ${tag}, paquet v${version}` }
   }
 
-  const precedent = tagPrecedent(depot, ref)
+  const precedent = tagPrecedent(depot, version)
   const migrations = precedent
     ? git(depot, ["diff", "--name-only", "--diff-filter=A", precedent, ref, "--", MIGRATIONS]).split("\n").filter((f) => f.endsWith(".sql"))
     : []
