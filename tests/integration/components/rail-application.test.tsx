@@ -964,7 +964,7 @@ describe("RailApplication, ordering siblings (E05-S10, b2, AC-b9)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Autres actions sur Tarifs" }))
     expect(itemsDuMenu()).toEqual(["Déplacer", "Monter", "Dupliquer", "Télécharger fichier texte (.md)", "Supprimer"])
     fireEvent.click(menu().getByRole("menuitem", { name: "Monter" }))
-    expect(await screen.findByRole("alert")).toHaveTextContent("Ranger ce contenu vous est refusé : il faut sa gestion.")
+    expect(await screen.findByRole("alert")).toHaveTextContent("Ranger ce contenu vous est refusé : il faut pouvoir écrire dans son dossier.")
     expect(appels[1].corps).toEqual({ path: "tarifs", after: "offres" })
   })
 })
