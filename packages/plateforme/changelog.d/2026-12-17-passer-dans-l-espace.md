@@ -1,5 +1,6 @@
 ### Assistants
-- `node.move` takes `space: "destination"`: the content joins the space of its new folder, with its contents of the same space; at its own path, it passes in place. A node of another person's private space does not pass (`forbidden`, as a transfer). Without it, nothing changes.
+- `node.move` takes `space: "destination"`: the content joins the space of its new folder, with its contents of the same space; at its own path, it passes in place. Without it, nothing changes.
+- `node.move` refuses to pass a node of another person's private space (`forbidden`, as a transfer).
 - `node.move` says when a private content stays private under a team's or everyone's folder, with the call that passes it; `data.space`, plus `space_changed` and `followed` after a pass.
 - `context` and the guide's paths section say a moved private content stays private unless `node.move` passes `space: "destination"`, after asking the user.
 - `node.share` refusing the whole organisation on a private content names the way to everyone: `node.move` with `space: "destination"`, or « Changer d'espace… ».
