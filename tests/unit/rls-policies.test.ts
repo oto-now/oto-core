@@ -204,9 +204,10 @@ const ROLE_REQUIRED: Record<string, string> = {
   team_members_update_admin: "setTeamMemberRole, setSoleLead (server/teams.ts): requireAdmin, isOrgAdmin",
   org_domains_insert_admin: "addHost (server/admin/hosts.ts): requireStaffAdmin, isStaff and isOrgAdmin",
   access_rules_insert_manager:
-    "setNodeRule, setGeneralAccess, setAccountRule (server/rules.ts, general-access.ts): the share level of the node (node_level_for >= 3), manage by isOrgAdmin, never the person of the private space of the node (refusePrivateOwnerRule, owner_subject, 20261218091116); an account rule otherwise left to membership (accountLevelOf)",
-  access_rules_update_manager: "saveRule for setNodeRule, setGeneralAccess, setAccountRule (server/rules.ts, general-access.ts): as access_rules_insert_manager, owner_subject included",
-  access_rules_delete_manager: "removeRule, setGeneralAccess (server/rules.ts, general-access.ts): the share level of the node (node_level_for >= 3); an account rule left to membership (accountLevelOf)",
+    "setNodeRule, setGeneralAccess, setAccountRule (server/rules.ts, general-access.ts): the share level of the node (node_level_for >= 3), manage by isOrgAdmin, never the person of the private space of the node (refusePrivateOwnerRule, owner_subject, 20261218091116); an account rule, the manage level of the account (readAccount, accountLevelOf; manages_account, 20261218094438)",
+  access_rules_update_manager: "saveRule for setNodeRule, setGeneralAccess, setAccountRule (server/rules.ts, general-access.ts): as access_rules_insert_manager, owner_subject and the manage level of the account included",
+  access_rules_delete_manager:
+    "removeRule, setGeneralAccess, removeAccountRule (server/rules.ts, general-access.ts): the share level of the node (node_level_for >= 3); an account rule, the manage level of the account (manages_account) or the administrator of a former member's personal account (mayCleanDepartedAccount, may_clean_departed_account, 20261218094438)",
   accounts_insert_admin: "createAccount (server/connectors/accounts.ts): requireCreationRight, isOrgAdmin, or a lead of the owning team (leadsTeam)",
   connector_activations_insert_admin: "activateConnector (server/connectors/activations.ts): checkedConnector, isOrgAdmin",
   connector_activations_update_admin: "activateConnector, deactivateConnector (server/connectors/activations.ts): checkedConnector, isOrgAdmin",
@@ -260,7 +261,7 @@ const STAFF_ROLE_REQUIRED = [
 ]
 
 /** Un niveau ou un rôle calculé en base. */
-const RIGHT_FUNCTION = /\b(node_level_for|node_level_of|is_org_admin|leads_team)\s*\(/i
+const RIGHT_FUNCTION = /\b(node_level_for|node_level_of|manages_account|may_clean_departed_account|is_org_admin|leads_team)\s*\(/i
 /** Le responsable d'équipe comparé à l'appelant, dans un sens ou dans l'autre. */
 const LEAD_IS_CALLER = /lead_user_id\s*=\s*\(?\s*(select\s+)?auth\.uid\(\)|auth\.uid\(\)\s*\)?\s*=\s*(\w+\.)?lead_user_id/i
 const CREATE_POLICY = /^create policy (\w+) on platform\.(\w+)(?: as \w+)?(?: for (\w+))?/i
