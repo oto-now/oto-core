@@ -151,7 +151,14 @@ Pour une application Next 15 (App Router) sur Supabase.
      nœuds suivants de `find`, treize au plus, sans extrait).
    - `GET nodes/links?path=|id=` : liens sortants et entrants d'un nœud (« Contenus liés »), avec l'`id` et le `kind`
      du nœud lié (`null` pour un lien sans cible).
-   - `GET nodes/impact?path=&new_path=` : qui gagne, perd ou change d'accès si le nœud se déplace.
+   - `GET nodes/impact?path=&new_path=` : qui gagne, perd ou change d'accès si le nœud se déplace ; `pass`, vers le
+     dossier d'une équipe ou de Tout le monde dont il n'a pas l'espace, le passage proposé dans cet espace
+     (`{ space, name, viewers, gained, heirs, blocked }`), sinon `null`. `POST nodes/move` `{ path, new_path, space? }` :
+     `space: "destination"` le fait passer dans l'espace de son nouveau parent avec ses descendants du même espace ; la
+     réponse porte `space` (`{ space, changed, followed }`).
+   - `GET nodes/space?path=&space=` et `POST nodes/space` `{ path, space }` : « Changer d'espace », vers `everyone`,
+     `team:<slug>` ou `private` (le Privé de l'appelant), aux règles d'un transfert ; l'aperçu rend `{ path, unchanged,
+     viewers, gained, heirs }`, le geste `{ path, changed }`. En processus : `spaceChangeImpact`, `changeSpace`.
    - `POST nodes/position` `{ path, after }` : range un nœud juste après un frère (`null` : en tête).
    - `POST nodes/duplicate` `{ path }` : copie le nœud et son sous-arbre, juste après lui, et rend l'`id` de la copie ; les fichiers joints
      que ses blocs publiés citent sont copiés sous des identifiants neufs (objets copiés dans le bucket).

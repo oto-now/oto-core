@@ -6,7 +6,8 @@
 // propose « Déplacer » (le choix du « Déplacer » de l'en-tête, `FormulaireDeDeplacement`), « Monter » et
 // « Descendre ». Changer de parent passe par l'envoi de l'en-tête (`POST /api/platform/nodes/move`), après
 // l'aperçu du service (`GET nodes/impact`) : quand le déplacement change qui voit le contenu, un
-// `ConfirmDialog` le dit avant l'envoi, sinon il part sans question ; ranger passe par `POST nodes/position`
+// `ConfirmDialog` le dit avant l'envoi, sinon il part sans question ; quand l'aperçu propose de le faire passer dans
+// l'espace de sa destination (décidé par JB le 17/12/2026), la question le demande toujours ; ranger passe par `POST nodes/position`
 // (après le déplacement, quand le dépôt change aussi de parent : deux appels, HN-E05S10e-11). Droits décidés
 // par le service, refus dit dans le rail. Déposer sur la ligne d'un Contexte range sous lui, comme son « + »
 // (fiche D110 a) ; sur son quart bas, juste après lui, en tête de sa section. Une fois déplacé, le nœud s'ouvre : le rail le montre, déplié jusqu'à lui et sélectionné
@@ -15,7 +16,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import { ArrowDown } from "@phosphor-icons/react/dist/csr/ArrowDown"
 import { ArrowsOutCardinal } from "@phosphor-icons/react/dist/csr/ArrowsOutCardinal"
 import { ArrowUp } from "@phosphor-icons/react/dist/csr/ArrowUp"
-import { placeNodeSchema, type TreeNode } from "../../schemas"
+import { placeNodeSchema, type MoveSpace, type TreeNode } from "../../schemas"
 import { appelerPlateforme } from "../api/client"
 import { messageDErreur } from "../api/messages"
 import { destinationsDuDeplacement, PERSO, RACINE } from "../arbre/depuis-l-arbre"
@@ -140,9 +141,9 @@ function useEnvoisDuRail({ prefixe }: Pick<Lecture, "prefixe">, lu: ArbreLu) {
     if (refuse.disparu) rafraichir()
   }
 
-  async function envoyer(demande: Demande) {
+  async function envoyer(demande: Demande, espace: MoveSpace = "keep") {
     setEnCours(DEPLACEMENT_RAIL.enCours)
-    const issue = await envoyerLeDeplacement(demande.chemin, demande.nouveau)
+    const issue = await envoyerLeDeplacement(demande.chemin, demande.nouveau, espace)
     // Déplacé, au chemin que rend le service (le premier libre si le demandé est pris, fiche D125) : le rang
     // sous le nouveau parent, s'il est demandé ; son refus se dit, le déplacement reste.
     const rangement = "chemin" in issue && demande.place ? await envoyerLeRangement(issue.chemin, demande.place) : null
@@ -154,7 +155,10 @@ function useEnvoisDuRail({ prefixe }: Pick<Lecture, "prefixe">, lu: ArbreLu) {
     rafraichir()
   }
 
-  /** Un déplacement vers ce nouveau chemin : l'aperçu d'abord ; confirmé s'il change qui voit le contenu, envoyé sinon. */
+  /**
+   * Un déplacement vers ce nouveau chemin : l'aperçu d'abord ; confirmé s'il change qui voit le contenu ou propose un
+   * passage d'espace, envoyé sinon.
+   */
   async function demander(chemin: string, nouveau: string, place?: Place) {
     const demande: Demande = {
       chemin,
@@ -171,7 +175,7 @@ function useEnvoisDuRail({ prefixe }: Pick<Lecture, "prefixe">, lu: ArbreLu) {
       setEnCours(null)
       return refuser(lue)
     }
-    if (!lue.impact.changes) return envoyer(demande)
+    if (!lue.impact.changes && !lue.impact.pass) return envoyer(demande)
     setEnCours(null)
     setConfirmation({ ...demande, impact: lue.impact })
   }
@@ -200,7 +204,7 @@ function useEnvoisDuRail({ prefixe }: Pick<Lecture, "prefixe">, lu: ArbreLu) {
       </p>
       {refus && <Alert tone="fail">{refus}</Alert>}
       {confirmation && (
-        <ConfirmationDuDeplacement demande={confirmation} enCours={enCours !== null} confirmer={() => void envoyer(confirmation)} renoncer={() => setConfirmation(null)} />
+        <ConfirmationDuDeplacement demande={confirmation} enCours={enCours !== null} confirmer={(espace) => void envoyer(confirmation, espace)} renoncer={() => setConfirmation(null)} />
       )}
     </>
   )

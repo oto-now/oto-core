@@ -82,8 +82,19 @@ export type AccessChange = { userId: string; name: string; before: 0 | 1 | 2 | 3
 export type PlaceView = { space: "all" | "team" | "private"; owner: string }
 
 /**
+ * Le passage proposé dans l'espace de la destination (décidé par JB le 17/12/2026), quand un contenu va sous le dossier
+ * d'une équipe ou de Tout le monde dont il n'a pas l'espace : l'espace d'arrivée (`name` : l'équipe, ou l'organisation),
+ * les personnes qui le verront après le passage et celles qui y gagnent l'accès, l'appelant non compté, et ses
+ * descendants du même espace qui le suivent. `blocked` : le passage refusé, `owner` (le contenu est dans le Privé d'une autre personne, que seule elle change
+ * d'espace), `heirs` (un de ces descendants n'est pas géré par l'appelant) ou `destination` (il n'écrit pas dans cet
+ * espace) ; `null` : possible.
+ */
+export type SpacePass = { space: "team" | "all"; name: string; viewers: number; gained: number; heirs: number; blocked: "owner" | "heirs" | "destination" | null }
+
+/**
  * L'effet d'un déplacement (AC-b7) : `changes` quand quelqu'un gagne, perd ou change d'accès, ou que le
- * propriétaire change ; les membres concernés (20 au plus par liste, puis leur total).
+ * propriétaire change ; les membres concernés (20 au plus par liste, puis leur total), le nœud gardant son espace ;
+ * `pass`, le passage dans l'espace de la destination quand il se propose, sinon `null`.
  */
 export type MoveImpact = {
   path: string
@@ -95,7 +106,26 @@ export type MoveImpact = {
   lost: AccessChange[]
   changed: AccessChange[]
   totals: { gained: number; lost: number; changed: number }
+  pass: SpacePass | null
 }
+
+/**
+ * `GET nodes/space?path=&space=` et `POST nodes/space` (« Changer d'espace », décidé par JB le 17/12/2026) : l'espace
+ * qui reçoit le contenu, Tout le monde (`everyone`), une équipe par son dossier (`team:<slug>`) ou son propre Privé
+ * (`private`), aux règles du transfert.
+ */
+export const nodeSpaceSchema = z.strictObject({
+  path: nodePathSchema,
+  space: z.string().regex(/^(everyone|private|team:[a-z0-9_]{1,40})$/, { abort: true, message: "space is everyone, private or team:<slug>." }),
+})
+
+export type NodeSpaceInput = z.infer<typeof nodeSpaceSchema>
+
+/**
+ * L'aperçu de « Changer d'espace » : `unchanged` quand le contenu y est déjà ; les personnes qui le verront après le
+ * passage et celles qui gagnent l'accès, l'appelant non compté ; ses descendants du même espace qui le suivent.
+ */
+export type SpaceChangeImpact = { path: string; unchanged: boolean; viewers: number; gained: number; heirs: number }
 
 /** Un élément de la corbeille (AC-b11) : un nœud mis à la corbeille avec ce qui était dessous. */
 export type TrashItem = {

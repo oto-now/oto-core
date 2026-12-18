@@ -345,6 +345,7 @@ describe.skipIf(!sqlConfigured)(portable("moves and old paths on a real database
         ],
         target: "ventes/b2",
         teamId: TEAMS.ventes.id,
+        space: { space: "team", changed: false, followed: 0 },
       })
       expect(ref.readable(nodeUpdates(moved.calls).map(movedTo))).toEqual([{ parent_id: nodeId("ventes"), path: "ventes/b2" }])
     })

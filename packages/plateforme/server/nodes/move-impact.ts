@@ -4,14 +4,19 @@
 // propriétaire se décrit comme le premier temps d'un transfert (`ownerDescription`, `describeTransfer`
 // d'E08-S06). Rien ne s'écrit. Décidé par le service : le nœud et la destination doivent être lus. Sans
 // lui, la confirmation du rail ne voit que l'espace du chemin (HN-E05S10b-9).
-import { moveImpactQuerySchema, type AccessChange, type MoveImpact, type PlaceView } from "../../schemas"
+// Le passage proposé (décidé par JB le 17/12/2026) : vers le dossier d'une équipe ou de Tout le monde dont le nœud n'a
+// pas l'espace, `pass` dit l'espace d'arrivée, qui le verra une fois passé (les niveaux recalculés sur ce propriétaire),
+// ses descendants du même espace qui le suivent, et le refus du passage (`spacePassVerdict`, les règles du transfert).
+import { moveImpactQuerySchema, type AccessChange, type MoveImpact, type PlaceView, type SpacePass } from "../../schemas"
 import { ACCESS_LEVELS, moveLevels, type Owner } from "../access"
 import { ownerDescription } from "../admin/nodes"
 import type { PlatformDb } from "../db"
 import { memberDirectory } from "../directory"
 import { invalidInput, PlatformError } from "../errors"
 import type { Identity } from "../identity"
-import { findNode, parentPath, ROOT_PATH, unknownNode } from "./lookup"
+import { teamNames } from "./exposure"
+import { findNode, parentPath, ROOT_PATH, unknownNode, type NodeRow } from "./lookup"
+import { ownerOfRow, spacePassVerdict } from "./space-pass"
 
 /** Membres nommés au plus par liste ; le total dit le reste. */
 const LISTED = 20
@@ -19,6 +24,24 @@ const LISTED = 20
 function spaceOf(owner: Owner | null): PlaceView["space"] {
   if (owner?.kind === "user") return "private"
   return owner?.kind === "team" ? "team" : "all"
+}
+
+/**
+ * Le passage proposé vers l'espace de `parent`, une équipe ou Tout le monde : `null` vers un Privé, ou quand le nœud y
+ * est déjà. Les personnes qui le verront se comptent sur les niveaux recalculés avec le propriétaire d'arrivée.
+ */
+async function proposedPass(db: PlatformDb, identity: Identity, node: NodeRow, place: { parent: NodeRow; newPath: string }): Promise<SpacePass | null> {
+  const destination = ownerOfRow(place.parent)
+  if (destination?.kind !== "team" && destination?.kind !== "org") return null
+  const verdict = await spacePassVerdict(db, identity, node, place.parent)
+  if (!verdict) return null
+  const levels = await moveLevels(db, identity, { nodeId: node.id, parentId: place.parent.id, newPath: place.newPath, owner: destination })
+  const others = levels ? levels.callers.filter((caller) => caller.userId !== identity.user.id) : []
+  const sees = (map: ReadonlyMap<string, number> | undefined, userId: string) => (map?.get(userId) ?? ACCESS_LEVELS.none) > ACCESS_LEVELS.none
+  const viewers = others.filter((caller) => sees(levels?.after, caller.userId))
+  const name = destination.kind === "org" ? identity.org.name : ((await teamNames(db, identity, [destination.teamId ?? ""])).get(destination.teamId ?? "") ?? "")
+  const gained = viewers.filter((caller) => !sees(levels?.before, caller.userId)).length
+  return { space: destination.kind === "org" ? "all" : "team", name, viewers: viewers.length, gained, heirs: verdict.heirs.length, blocked: verdict.blocked?.reason ?? null }
 }
 
 /**
@@ -51,7 +74,11 @@ export async function moveImpact(db: PlatformDb, identity: Identity, input: unkn
   const gained = changes.filter((change) => change.before === ACCESS_LEVELS.none)
   const lost = changes.filter((change) => change.after === ACCESS_LEVELS.none)
   const changed = changes.filter((change) => change.before !== ACCESS_LEVELS.none && change.after !== ACCESS_LEVELS.none)
-  const [ownerBefore, ownerAfter] = await Promise.all([ownerDescription(db, identity, levels.owners.before), ownerDescription(db, identity, levels.owners.after)])
+  const [ownerBefore, ownerAfter, pass] = await Promise.all([
+    ownerDescription(db, identity, levels.owners.before),
+    ownerDescription(db, identity, levels.owners.after),
+    proposedPass(db, identity, found.node, { parent: parent.node, newPath }),
+  ])
   return {
     path: found.node.path,
     newPath,
@@ -62,5 +89,6 @@ export async function moveImpact(db: PlatformDb, identity: Identity, input: unkn
     lost: lost.slice(0, LISTED),
     changed: changed.slice(0, LISTED),
     totals: { gained: gained.length, lost: lost.length, changed: changed.length },
+    pass,
   }
 }

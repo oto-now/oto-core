@@ -134,6 +134,22 @@ export const DEPLACEMENT_RAIL = {
   proprietaireSeul: "Personne ne gagne ni ne perd l'accès : il garde son espace et son propriétaire.",
   sousContenus: (nombre: number) => (nombre > 1 ? `Ses ${nombre} sous-contenus le suivent.` : "Son sous-contenu le suit."),
   geste: "Déplacer",
+  /**
+   * Le passage dans l'espace de la destination (décidé par JB le 17/12/2026) : la question et les trois choix ; qui le
+   * verra et ses sous-pages qui le suivent, la phrase de « Changer d'espace » (`CHANGEMENT_D_ESPACE.apercu`).
+   */
+  passer: (espace: string) => `Passer dans ${espace} ?`,
+  passageRefuse: {
+    owner: "Elle ne peut pas y passer : elle est dans le Privé d'une autre personne, et seule cette personne en change l'espace.",
+    heirs: "Elle ne peut pas y passer : une de ses sous-pages du même espace ne vous est pas gérée. Demandez à qui la gère.",
+    destination: (espace: string) => `Elle ne peut pas y passer : vous n'écrivez pas dans ${espace}.`,
+  },
+  sansPasser: "Sans passer :",
+  passerDans: (espace: string) => `Passer dans ${espace}`,
+  laisserPrivee: "Laisser privée",
+  garderSonEspace: "Garder son espace",
+  annuler: "Annuler",
+  toutLeMonde: "Tout le monde",
   enCours: "Déplacement…",
   /** Le refus de l'aperçu qui a sa phrase : le nœud ou sa destination ne sont plus visibles, le rail se relit. */
   refusDeLImpact: { not_found: "Ce contenu ou sa destination n'est plus visible." },

@@ -67,7 +67,7 @@ describe("FormulaireDeDeplacement (AC20)", () => {
     expect(region).toHaveTextContent("Nouveau chemin : conseil/modele_relance")
     expect(region).toHaveTextContent("L'ancien chemin ventes/modele_relance restera valable : les liens et les assistants qui l'emploient seront redirigés.")
     expect(region).toHaveTextContent("Ses 2 sous-pages suivent.")
-    expect(region).toHaveTextContent("Sans propriétaire propre, la page prendra celui de sa nouvelle place.")
+    expect(region).toHaveTextContent("Elle garde son espace ; vers une équipe ou Tout le monde, on vous proposera de l'y faire passer.")
 
     fireEvent.click(bouton(ENVOYER))
     await waitFor(() => expect(bouton(ENVOYER)).toBeDisabled())

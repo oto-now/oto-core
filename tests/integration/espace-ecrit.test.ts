@@ -303,12 +303,13 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
       expect((kept.result?.data as { result?: object } | undefined)?.result).not.toHaveProperty("access")
     })
 
-    it("should refuse node.share to the whole organisation on a private page at the summary, without a confirm_token", async () => {
+    it("should refuse node.share to the whole organisation on a private page at the summary, without a confirm_token, naming the way to everyone", async () => {
       const refused = await call("marc", { function: "node.share", arguments: { path: "private/marc/projets/plan", subject: "organisation", level: "read" } })
       expect(refused.result).toBeNull()
       expect(refused.error).toMatchObject({
         code: "invalid_arguments",
-        message: "private/marc/projets/plan is in a private space: share it with people or teams, not with the whole organisation.",
+        message:
+          `private/marc/projets/plan is in a private space: share it with people or teams, not with the whole organisation. To open it to everyone, pass it into everyone's space: call node.move to a folder of everyone with space: "destination", or use « Changer d'espace… » on its page.`,
       })
       expect(JSON.stringify(refused.error)).not.toContain("confirm_token")
     })

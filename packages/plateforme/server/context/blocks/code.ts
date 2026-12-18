@@ -42,7 +42,7 @@ export const WORKSPACE_RULES = `${SERVED_RULES.title}
 - A procedure's title is the action in the words of those who ask for it (a verb and an object); its summary says what it does, then 3 to 5 ways people ask for it.
 - <p>_read with path journal shows what was done, call by call: trust it over memory.
 - Reference: <p>_read path functions lists every function (path <function>: its contract); path help is the platform guide (pages and blocks, tables, procedures, paths, import and export), one section at a time; read path write.procedure or write.table before writing one, and <p>_call table.schema before writing rows.
-- Publishing a new title moves the path; to reorganise, <p>_call node.move, never recreate then trash: a moved or renamed content keeps its space and its old path. contexte is the context page of the organisation, a team or your space: give no other page that name.
+- Publishing a new title moves the path; to reorganise, <p>_call node.move, never recreate then trash: a moved or renamed content keeps its old path and its space: a private one stays private under a team's or everyone's folder unless node.move passes space: "destination" (ask first). contexte is the context page of the organisation, a team or your space: give no other page that name.
 - Never invent a path, a figure or a result: read it, or say you could not.`
 
 /** La fin de la règle des outils de l'organisation, quand l'hôte sert `connector.connect`. */

@@ -4,7 +4,9 @@
 // fiche D18 B : `refuseDestination`) ; `nodes_guard` d'E01-S04 et `nodes_gesture_guard` (`20261202185231`)
 // restent les secondes barrières.
 // Seul `nodes` s'écrit : blocs publiés, brouillons et lignes suivent le niveau du nœud (ADR-011 § 2).
-// Sans ce module, aucun service ne change le propriétaire d'un nœud ; un futur écran s'en sert aussi.
+// Sans ce module, aucun service ne change le propriétaire d'un nœud ; « Changer d'espace » d'un membre s'en sert aussi
+// (`nodes/space-change.ts`), et le déplacement qui passe dans l'espace de sa destination reprend ses règles
+// (`nodes/space-pass.ts`, décidé par JB le 17/12/2026).
 //
 // Repris d'Oto (`oto_mcp/capabilities/resources.py` l. 537-547) : prévenir avant une perte de contrôle ;
 // retiré : l'exemption du super-admin et « le meilleur partage gagne » (ici la règle la plus proche,
@@ -15,16 +17,17 @@
 // lu en texte (`findNode`) ; les héritiers relus dans la transaction de l'écriture, qui refuse s'ils ont changé.
 // Depuis que l'espace est écrit sur chaque nœud (migration 20261210074618) : les héritiers sont les descendants qui
 // portent le même propriétaire que le nœud, sans interruption, et le transfert l'écrit sur eux aussi ; `inherit` écrit
-// celui du parent. Un transfert est le geste explicite qui change un espace ; un déplacement ne le change pas.
+// celui du parent. Un transfert est le geste explicite qui change un espace ; un déplacement ne le change que sur demande
+// (`space: "destination"`).
 import { ownerRefSchema } from "../../schemas"
-import { ACCESS_LEVELS, describeOwner, nodeLevels, requireNodeLevel, reservedTo, ROOT_PATH, unknownPath, type Owner } from "../access"
+import { ACCESS_LEVELS, describeOwner, requireNodeLevel, ROOT_PATH, unknownPath, type Owner } from "../access"
 import type { PlatformDb } from "../db"
 import { memberDirectory } from "../directory"
 import { changedMeanwhile, inTransaction, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { findNode, parentPath, type NodeRow } from "../nodes/lookup"
+import { heirsIn, refuseDestination, sameSpaceHeirs, unmanagedRefusal } from "../nodes/space-pass"
 import { ownerOf, refuseOthersPrivateSpace } from "../nodes/view"
-import type { Tx } from "../sql"
 import { readRef, resolveRef, type ResolvedRef } from "./context"
 
 /** Ce qu'un transfert change (AC3) : la gestion avant et après, décrite, et les descendants qui héritent. */
@@ -96,76 +99,6 @@ function sameOwner(node: NodeRow, owner: Owner | null): boolean {
 }
 
 /**
- * Les descendants qui partagent l'espace du nœud (H52) : de parent en enfants, tant qu'ils portent le même
- * propriétaire que lui ; un descendant d'un autre espace (rendu personnel, transféré) et ce qu'il range gardent le leur.
- */
-async function heirsIn(sql: Tx, org: string, node: NodeRow): Promise<string[]> {
-  const owner = [node.owner_kind, node.owner_team_id ?? null, node.owner_user_id ?? null]
-  const rows = await sql<{ id: string }[]>`
-    with recursive heirs as (
-      select n.id from platform.nodes n
-       where n.org_id = ${org} and n.parent_id = ${node.id}
-         and (n.owner_kind, n.owner_team_id, n.owner_user_id) is not distinct from (${owner[0]}::text, ${owner[1]}::uuid, ${owner[2]}::uuid)
-      union
-      select n.id from platform.nodes n join heirs h on n.parent_id = h.id
-       where n.org_id = ${org}
-         and (n.owner_kind, n.owner_team_id, n.owner_user_id) is not distinct from (${owner[0]}::text, ${owner[1]}::uuid, ${owner[2]}::uuid)
-    )
-    select id from heirs order by id`
-  return rows.map((row) => row.id)
-}
-
-function heirsOf(db: PlatformDb, identity: Identity, node: NodeRow): Promise<string[]> {
-  return inTransaction(db, "transfer: descendants", (sql) => heirsIn(sql, identity.org.id, node))
-}
-
-/**
- * Les héritiers que l'appelant lit (niveau ≥ 1), et ceux qu'il ne gère pas (niveau < 3), en un lot
- * (`security-patterns.md § Droits dans le service`) : le transfert les écrit tous, et `nodes_gesture_guard` exige la
- * gestion de chacun ; le service refuse donc avant l'aperçu, plutôt que la base après.
- */
-async function heirLevels(db: PlatformDb, identity: Identity, ids: string[]): Promise<{ readable: number; unmanaged: number }> {
-  const levels = await nodeLevels(db, identity, ids)
-  const of = (id: string) => levels.get(id) ?? ACCESS_LEVELS.none
-  return { readable: ids.filter((id) => of(id) >= ACCESS_LEVELS.read).length, unmanaged: ids.filter((id) => of(id) < ACCESS_LEVELS.manage).length }
-}
-
-/** Des héritiers que l'appelant ne gère pas : le transfert les laisserait dans un autre espace que le nœud. */
-function unmanagedRefusal(path: string, unmanaged: number): PlatformError {
-  const pages = unmanaged === 1 ? "1 content" : `${unmanaged} contents`
-  return new PlatformError(
-    "forbidden",
-    `${path} holds ${pages} of the same space that you do not manage: the transfer would move them too. Ask an administrator of the organisation.`,
-  )
-}
-
-/**
- * L'espace qui reçoit le nœud (règle de JB du 27/11, qui remplace la fiche D18 B) : y écrire, comme pour y créer un
- * contenu, administrateur compris. Son propre Privé : toujours ; le Privé d'une autre personne : jamais, décidé sans
- * requête ; Tout le monde : l'écriture sur la racine ; une équipe : l'écriture sur son dossier ; `inherit` : l'écriture
- * sur le parent, dont le nœud tiendra son propriétaire. `nodes_gesture_guard` (`20261202185231`) juge la même règle.
- */
-async function refuseDestination(db: PlatformDb, identity: Identity, node: NodeRow, target: { resolved: ResolvedRef; parent: string }): Promise<void> {
-  const { resolved } = target
-  if (resolved.kind === "user") {
-    if (resolved.person.userId === identity.user.id) return
-    throw new PlatformError(
-      "forbidden",
-      `${node.path} cannot go to the private space of ${resolved.person.name}: only they put content there. Give it to yourself, or to a team or the organisation you write in.`,
-    )
-  }
-  const [path, place] =
-    resolved.kind === "org" ? [ROOT_PATH, "the organisation (Tout le monde)"] : resolved.kind === "team" ? [resolved.team.slug, `team ${resolved.team.name}`] : [target.parent, `${target.parent} (its parent)`]
-  const found = await findNode(db, identity, path)
-  // Le dossier d'une équipe porte l'équipe pour propriétaire (`teams_tree_sync`) ; sans lui, rien où écrire.
-  const there = resolved.kind === "team" && found?.node.owner_team_id !== resolved.team.id ? null : found
-  if (there && there.level >= ACCESS_LEVELS.write) return
-  const owner: Owner | null = resolved.kind === "team" ? { kind: "team", teamId: resolved.team.id, userId: null } : there ? await ownerOf(db, there.node.id) : null
-  const who = owner ? await describeOwner(db, identity, owner) : "its managers"
-  throw new PlatformError("forbidden", `${node.path} cannot go to ${place}: you do not write there. ${reservedTo("write", `in ${place}`, who)}`)
-}
-
-/**
  * Les refus dans l'ordre d'AC4, avant toute écriture : `owner` mal formé, racine, nœud inconnu ou
  * invisible (H68 : un espace personnel est introuvable pour l'administrateur, H61, H66), `private` ou un
  * espace personnel, gestion, nœud du Privé d'une autre personne (`refuseOthersPrivateSpace`), équipe ou personne
@@ -185,11 +118,12 @@ async function decide(db: PlatformDb, identity: Identity, input: TransferInput):
   const owner = explicitOwner(resolved)
   // Le chemin du parent se déduit du chemin (`nodes_guard` : le chemin est celui du parent plus un segment).
   const parent = { id: node.parent_id, path: parentPath(node.path) ?? ROOT_PATH }
-  const [current, inherited, heirs] = await Promise.all([ownerOf(db, node.id), owner ? null : ownerOf(db, parent.id), heirsOf(db, identity, node)])
+  const [current, inherited] = await Promise.all([ownerOf(db, node.id), owner ? null : ownerOf(db, parent.id)])
   const unchanged = sameOwner(node, owner ?? inherited)
   // Le même propriétaire ne change pas d'espace : rien à juger, rien à écrire.
   if (!unchanged) await refuseDestination(db, identity, node, { resolved, parent: parent.path })
-  const [before, after, levels] = await Promise.all([ownerDescription(db, identity, current), ownerDescription(db, identity, owner ?? inherited), heirLevels(db, identity, heirs)])
+  const [before, after, levels] = await Promise.all([ownerDescription(db, identity, current), ownerDescription(db, identity, owner ?? inherited), sameSpaceHeirs(db, identity, node)])
+  const { heirs } = levels
   if (!unchanged && levels.unmanaged > 0) throw unmanagedRefusal(node.path, levels.unmanaged)
   const inheritors = levels.readable
   const plan: TransferPlan = {

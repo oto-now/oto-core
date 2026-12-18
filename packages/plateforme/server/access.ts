@@ -407,16 +407,17 @@ export async function nodeExposure(db: PlatformDb, identity: Identity, nodeId: s
  * Ce qu'un déplacement changerait (E05-S10, AC-b7) : le niveau de chaque membre de l'organisation sur
  * le nœud à sa place, puis sous `parentId` au chemin `newPath` (ses règles propres le suivent, celles de
  * ses anciens ancêtres restent, H71), et le propriétaire effectif de chaque place ; `null` quand le nœud
- * ou le parent manque. Calcul pur sur les faits lus (H66), sans rien écrire.
+ * ou le parent manque. `owner` : le propriétaire qu'il prendrait en passant dans un autre espace (décidé par JB le
+ * 17/12/2026), sinon il garde le sien. Calcul pur sur les faits lus (H66), sans rien écrire.
  */
-export async function moveLevels(db: PlatformDb, identity: Identity, move: { nodeId: string; parentId: string; newPath: string }): Promise<MoveLevels | null> {
+export async function moveLevels(db: PlatformDb, identity: Identity, move: { nodeId: string; parentId: string; newPath: string; owner?: Owner }): Promise<MoveLevels | null> {
   const [chains, callers] = await Promise.all([readNodeChains(db, identity.org.id, [move.nodeId, move.parentId]), readMemberCallers(db, identity.org.id)])
   const read = chains.get(move.nodeId)
   const parent = chains.get(move.parentId)
   if (!read || !parent) return null
   const current = await completedChain(db, move.nodeId, read)
   const moved: NodeChain = {
-    node: { ...current.node, path: move.newPath },
+    node: { ...current.node, path: move.newPath, ...(move.owner ? { owner: move.owner } : {}) },
     ancestors: [...parent.ancestors, parent.node],
     rules: [...parent.rules, ...current.rules.filter((rule) => rule.targetId === move.nodeId)],
   }
