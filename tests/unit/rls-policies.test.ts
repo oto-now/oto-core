@@ -209,6 +209,8 @@ const ROLE_REQUIRED: Record<string, string> = {
   access_rules_delete_manager:
     "removeRule, setGeneralAccess, removeAccountRule (server/rules.ts, general-access.ts): the share level of the node (node_level_for >= 3); an account rule, the manage level of the account (manages_account) or the administrator of a former member's personal account (mayCleanDepartedAccount, may_clean_departed_account, 20261218100938)",
   accounts_insert_admin: "createAccount (server/connectors/accounts.ts): requireCreationRight, isOrgAdmin, or a lead of the owning team (leadsTeam)",
+  accounts_update_admin:
+    "under platform_server only (authenticated holds no UPDATE on accounts): the calls (tokenStore.write, revoked, after resolveAccount: the level of the function, never a former member's personal account for another, goneFor) and the gestures of whoever manages the account (setAccountSecret, updateAccount, disableAccount, enableAccount: managedAccount, never owner_left); uses_account, 20261218132840, and the trigger accounts_update_guard for the columns of the gestures",
   connector_activations_insert_admin: "activateConnector (server/connectors/activations.ts): checkedConnector, isOrgAdmin",
   connector_activations_update_admin: "activateConnector, deactivateConnector (server/connectors/activations.ts): checkedConnector, isOrgAdmin",
   feedback_update_admin: "setFeedbackState (server/feedback.ts): handlesFeedback, isOrgAdmin, and isStaff or the feedback_visible flag",
@@ -261,7 +263,7 @@ const STAFF_ROLE_REQUIRED = [
 ]
 
 /** Un niveau ou un rôle calculé en base. */
-const RIGHT_FUNCTION = /\b(node_level_for|node_level_of|manages_account|may_clean_departed_account|is_org_admin|leads_team)\s*\(/i
+const RIGHT_FUNCTION = /\b(node_level_for|node_level_of|manages_account|uses_account|may_clean_departed_account|is_org_admin|leads_team)\s*\(/i
 /** Le responsable d'équipe comparé à l'appelant, dans un sens ou dans l'autre. */
 const LEAD_IS_CALLER = /lead_user_id\s*=\s*\(?\s*(select\s+)?auth\.uid\(\)|auth\.uid\(\)\s*\)?\s*=\s*(\w+\.)?lead_user_id/i
 const CREATE_POLICY = /^create policy (\w+) on platform\.(\w+)(?: as \w+)?(?: for (\w+))?/i

@@ -84,6 +84,7 @@ const CALLABLE: Record<string, string> = {
   "platform.usage_authorship(uuid,timestamp with time zone,uuid[],integer)": "read (administrator)",
   "platform.usage_published_weeks(uuid,timestamp with time zone,uuid[])": "read (administrator)",
   "platform.usage_written(uuid,timestamp with time zone,uuid[])": "read (administrator)",
+  "platform.uses_account(uuid)": "read: whether the caller uses the account as a call resolves it, for account_secret, account_token and the policy accounts_update_admin (20261218132840)",
 }
 
 /** Les fonctions qui écrivent un fait venu d'un tiers ou du serveur : exécutables par `platform_server` seul. */
