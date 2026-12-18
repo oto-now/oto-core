@@ -1,6 +1,6 @@
 // @vitest-environment node
 // La base dit la même chose que le service sur l'auteur d'une règle de compte (`droits-d-acces.md` § Partage d'un compte
-// de connecteur, § Sécurité et confidentialité ; migration 20261218094438) : une règle d'un compte ne se pose, ne change
+// de connecteur, § Sécurité et confidentialité ; migration 20261218100938) : une règle d'un compte ne se pose, ne change
 // de niveau ni ne se retire sous une session que par qui gère le compte (`setAccountRule`, `removeAccountRule`, `readAccount`
 // au niveau `manage`). Sur une vraie base : le niveau d'un compte calculé par la base (`account_level_of`) est celui du
 // service (`accountLevelOf`), et la gestion que lit la policy sous la session (`manages_account`) est le niveau 4 du service,
@@ -21,7 +21,7 @@ import { ACCOUNTS, type AccountKey, type Person, type RuleSpec } from "../helper
 import { seedReferenceOrg, type ReferenceOrgSql } from "../helpers/reference-org-sql"
 import { asCaller, codeOf, seedWithAdmin, SQL_SKIP_REASON, sqlConfigured, type SeededData } from "../helpers/sql"
 
-const VERSION = "20261218094438"
+const VERSION = "20261218100938"
 const pending = (await pendingMigrations()).includes(VERSION)
 const SETUP_TIMEOUT = 180_000
 const NETWORK_TIMEOUT = 120_000
@@ -37,7 +37,7 @@ const suite = !sqlConfigured
   ? `the base judges the author of an account rule (${SQL_SKIP_REASON})`
   : pending
     ? `the base judges the author of an account rule (${pendingReason([VERSION])})`
-    : "the base judges the author of an account rule as the service does (20261218094438)"
+    : "the base judges the author of an account rule as the service does (20261218100938)"
 
 describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, () => {
   let seed: SeededData

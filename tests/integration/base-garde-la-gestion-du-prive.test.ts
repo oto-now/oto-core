@@ -1,6 +1,6 @@
 // @vitest-environment node
 // La base dit la même chose que le service sur la règle du 18/12/2026 (`droits-d-acces.md` § Niveaux et calcul, § Sécurité
-// et confidentialité ; migrations 20261218010758 et 20261218091116) : la personne d'un espace personnel garde la gestion
+// et confidentialité ; migration 20261218100938) : la personne d'un espace personnel garde la gestion
 // de ses nœuds. Sur une vraie base : les autres personnes gardent leur niveau dans un dossier Privé partagé avec une
 // équipe (membre de l'équipe, autre membre, administrateur) ; une règle qui nomme la propriétaire ne s'écrit pas sous une
 // session, ni à l'ajout ni au changement de niveau (`access_rules_insert_manager`, `access_rules_update_manager`) ; le
@@ -20,7 +20,7 @@ import type { Person } from "../helpers/reference-org"
 import { seedReferenceOrg, type ReferenceOrgSql } from "../helpers/reference-org-sql"
 import { asCaller, failureOf, seedWithAdmin, SQL_SKIP_REASON, sqlConfigured, type SeededData } from "../helpers/sql"
 
-const VERSION = "20261218091116"
+const VERSION = "20261218100938"
 const pending = (await pendingMigrations()).includes(VERSION)
 const SETUP_TIMEOUT = 180_000
 const NETWORK_TIMEOUT = 60_000
@@ -33,7 +33,7 @@ const suite = !sqlConfigured
   ? `the base keeps the owner of a private space at manage (${SQL_SKIP_REASON})`
   : pending
     ? `the base keeps the owner of a private space at manage (${pendingReason([VERSION])})`
-    : "the base keeps the owner of a private space at manage, as the service does (20261218091116)"
+    : "the base keeps the owner of a private space at manage, as the service does (20261218100938)"
 
 describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, () => {
   let seed: SeededData

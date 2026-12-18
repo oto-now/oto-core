@@ -1,3 +1,0 @@
-### Hosts
-- API: `GET nodes/tree?include=teams` also serves, next to the tree, `teams` (the organisation's teams by name, `[{ slug, name }]`, what the layout passes to the rail) and `memberOf` (the folders of the caller's teams). Without `include=teams`, the answer is unchanged.
-- UI: `RailApplication` re-reads the teams with its tree: a team the person joined, or a team created, after the page was opened takes its place among her teams at the next navigation, instead of staying under « Partagé avec vous » (or its contents under « Tout le monde ») until a reload. The person's teams are re-read only when the host passes `equipesDeLaPersonne`. Nothing to do.

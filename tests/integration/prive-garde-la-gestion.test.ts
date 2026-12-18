@@ -1,6 +1,6 @@
 // @vitest-environment node
 // La propriétaire d'un Privé garde la gestion avant toute règle (`droits-d-acces.md` § Niveaux et calcul ; décidé par
-// Alexis le 18/12/2026, migration 20261218010758) sur une vraie base : Léa, membre de Ventes, partage un dossier de son
+// Alexis le 18/12/2026, migration 20261218100938) sur une vraie base : Léa, membre de Ventes, partage un dossier de son
 // Privé en lecture avec Ventes ; elle le gère toujours, dans le service (`nodeLevel`) comme dans la base
 // (`node_level_for`), y écrit et retire le partage sous sa session, quand les autres membres de Ventes ont le niveau
 // partagé. Une règle qui la nommerait sur son propre Privé est refusée avant toute écriture (`owner_subject`), par
@@ -19,7 +19,7 @@ import { asCaller, seedWithAdmin, SQL_SKIP_REASON, sqlConfigured, type SeededDat
 
 const SETUP_TIMEOUT = 180_000
 const NETWORK_TIMEOUT = 60_000
-const SUITE = "the owner of a private space keeps manage before any rule (20261218010758)"
+const SUITE = "the owner of a private space keeps manage before any rule (20261218100938)"
 const AGENT: WriteOrigin = { kind: "agent", ctx: null }
 const FOLDER = "private/lea/projets"
 const REFUSAL = `A rule naming the owner of the private space of ${FOLDER} would change nothing: its owner manages it whatever the rules. Share it with a team or another person.`

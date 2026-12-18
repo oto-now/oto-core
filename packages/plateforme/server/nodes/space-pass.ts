@@ -4,7 +4,7 @@
 // `nodes/move` et de `node.move`), avec les mêmes règles qu'un transfert (`transferOwner`) : écrire dans l'espace qui le
 // reçoit (`refuseDestination`) et gérer chacun de ses descendants du même espace, qui le suivent (`sameSpaceHeirs`, règle
 // `heirsIn`) ; le nœud du Privé d'une autre personne n'en change pas (`refuseOthersPrivateSpace`, comme le transfert ;
-// `nodes_gesture_guard` depuis `20261218091116`) ; les contenus d'autres espaces rangés dessous gardent le leur. La gestion du nœud et l'écriture sous le
+// `nodes_gesture_guard` depuis `20261218100938`) ; les contenus d'autres espaces rangés dessous gardent le leur. La gestion du nœud et l'écriture sous le
 // nouveau parent restent celles du déplacement. Lu par le déplacement (`move.ts`) et par son aperçu (`move-impact.ts`).
 // Sans lui, une page rangée par sa propriétaire dans le dossier de son équipe y restait invisible de l'équipe, et aucun
 // geste de membre ne l'y faisait passer.

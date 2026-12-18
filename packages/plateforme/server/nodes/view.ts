@@ -30,7 +30,7 @@ export async function memberNames(db: PlatformDb, orgId: string): Promise<Map<st
 /**
  * Le changement d'espace d'un nœud d'un espace personnel, réservé à sa personne, qui le gère avant toute règle (décidé
  * par Alexis le 18/12/2026) : une règle de gestion n'y suffit pas. Refusé avant toute écriture (`forbidden`) ;
- * `nodes_gesture_guard` (`20261218091116`) juge la même règle en base. Le nœud tel que `findNode` le lit.
+ * `nodes_gesture_guard` (`20261218100938`) juge la même règle en base. Le nœud tel que `findNode` le lit.
  */
 export async function refuseOthersPrivateSpace(db: PlatformDb, identity: Identity, node: Pick<NodeRow, "path" | "owner_kind" | "owner_user_id">): Promise<void> {
   if (node.owner_kind !== "user" || node.owner_user_id === identity.user.id) return

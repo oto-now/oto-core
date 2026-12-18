@@ -19,6 +19,51 @@ Version 1.0.0 describes the whole package; each later version lists what it chan
 
 ## Unreleased
 
+## 3.2.0 — 2026-12-18
+
+### Assistants
+- `admin_connector departed_accounts` lists the personal accounts of former members with their shares; `delete_account` deletes one, in two steps. An administrator never uses them.
+- `admin_connector remove_account_rule` also removes a share of the account of a former member, for an administrator.
+- `node.move` takes `space: "destination"`: the content joins the space of its new folder, with its contents of the same space; at its own path, it passes in place. Without it, nothing changes.
+- `node.move` refuses to pass a node of another person's private space (`forbidden`, as a transfer).
+- `node.move` says when a private content stays private under a team's or everyone's folder, with the call that passes it; `data.space`, plus `space_changed` and `followed` after a pass.
+- `context` and the guide's paths section say a moved private content stays private unless `node.move` passes `space: "destination"`, after asking the user.
+- `node.share` refusing the whole organisation on a private content names the way to everyone: `node.move` with `space: "destination"`, or « Changer d'espace… ».
+- `write` creating under a shared folder of your private space first answers `needs_confirmation`, who would see it, and writes nothing: ask the user, then call again with `confirm: true`.
+- `node.write_many` does the same page by page: a page created under a shared private folder is refused until it carries `confirm: true`.
+- `read` of a content of your private space says with whom it is shared, under `owner:` (`shared with: team Sales (read), through …`, or `shared with: no one`).
+- The owner of a private space keeps manage on its pages whatever the rules: sharing a folder with their own team no longer drops them to its level.
+- `node.share` refuses a rule naming the owner of a private space on it at the summary, without a `confirm_token`: `invalid_arguments`, `details.reason` `owner_subject`.
+
+### Hosts
+- Migrations: apply `20261218100938_v3_2_0.sql`, the only migration of this version, with the package (`oto-platform migrations sync|check`, or `migrations apply`); its four parts, written as four files during development and published by no version, are described in this section. Without it, the owner of a private space who shared a folder with their own team cannot remove that share (RLS), and deleting the personal account of a former member fails. A base that applied some of those files follows `migrations/README.md` § « Hôtes qui avaient appliqué une migration de la 3.2.0 ».
+- API: `GET admin/accounts/departed` (`{ accounts: DepartedAccountView[] }`) and `DELETE admin/accounts/<id>` (`{ deleted: { id, label } }`), administrators only; no other account is deleted.
+- Migrations: part 2 of `20261218100938_v3_2_0.sql` (written as `20261218013706_platform_compte_d_un_membre_parti.sql`) adds `platform.delete_departed_account` and the `members_entry_serialized` trigger (deletion and return of a member serialized); apply it before the package, nothing to rerun.
+- Accounts: the personal account of a former member can no longer be probed, renamed, disabled, enabled or given a new secret, whatever rule was set before the departure (`forbidden`).
+- Rights: deleting the account of a former member and removing its shares are open to the organisation's administrator and to the platform team under a current access, never under a revoked one.
+- Schemas: `DepartedAccountView`, the account of a former member as an administrator sees it, with its shares.
+- Server: `listDepartedAccounts` and `deleteAccount`, the services behind these routes.
+- Install: the package now depends on `@tiptap/core` and `@tiptap/pm` 3.35.2 (exact versions, MIT), which bring ProseMirror; no screen loads them yet, and the host has nothing to do.
+- API: `POST nodes/move` takes `space` (`keep`, the default, or `destination`) and returns `space` (`{ space, changed, followed }`); `GET nodes/impact` returns `pass`, the proposed pass into the destination's space (`{ space, name, viewers, gained, heirs, blocked }`, `blocked`: `owner`, `heirs`, `destination` or `null`), or `null`.
+- API: `GET nodes/space?path=&space=` and `POST nodes/space` `{ path, space }` (`everyone`, `team:<slug>`, `private`): « Changer d'espace », with the rules of a transfer (manage the node and its contents of the same space, write in the space). Server: `spaceChangeImpact`, `changeSpace`.
+- UI: the rail asks « Passer dans <équipe> ? » (pass, leave private, cancel) when the preview of a move proposes a pass; the « ⋯ » of a content offers « Changer d'espace… » to whoever manages it.
+- Schemas: `moveNodeSchema` takes `space` (`MOVE_SPACES`, `MoveSpace`); `MoveImpact.pass` (`SpacePass`, `null` without a pass); `nodeSpaceSchema`, `NodeSpaceInput`, `SpaceChangeImpact`.
+- Migrations: none for the pass into a space; `nodes_gesture_guard` already judges a change of space under a session.
+- API: `GET nodes/tree?include=teams` also serves, next to the tree, `teams` (the organisation's teams by name, `[{ slug, name }]`, what the layout passes to the rail) and `memberOf` (the folders of the caller's teams). Without `include=teams`, the answer is unchanged.
+- UI: `RailApplication` re-reads the teams with its tree: a team the person joined, or a team created, after the page was opened takes its place among her teams at the next navigation, instead of staying under « Partagé avec vous » (or its contents under « Tout le monde ») until a reload. The person's teams are re-read only when the host passes `equipesDeLaPersonne`. Nothing to do.
+- Install: the package's sources pass TypeScript 6, which refused `server/nodes/lookup.ts` (TS2769 on `sql([...NODE_SQL_COLUMNS, "deleted_at"])`, accepted by 5.8 and 5.9): a host that patched the line can drop its patch.
+- Migrations: a database that already carries a host migration newer than those of a version sees them refused by `supabase db push` without `--include-all`; `migrations/README.md` says how to check the list first (`--dry-run`). `oto-platform migrations apply` is not concerned.
+- Migrations: part 3 of `20261218100938_v3_2_0.sql` (written as `20261218091116_platform_base_garde_la_gestion_du_prive.sql`) brings the database in line with the service on the owner of a private space, who keeps manage on its nodes (part 1). `access_rules_insert_manager` and `access_rules_update_manager` refuse a rule naming the person of the private space of its node, as `owner_subject` does in the service; `duplicate_subtree` copies no rule naming the person of a private copy; `nodes_gesture_guard` changes the owner of a node of a private space only under the session of its person (a privileged connection is not checked). Same signatures and privileges; rules already naming that person stay. Apply it with the package; nothing to rerun.
+- MCP: `admin_node transfer_owner` refuses, before any write and already at the summary, to change the space of a node of a private space for anyone but its person (`forbidden`: "<path> is in the private space of <name>: only that person changes its space."), a manage rule included.
+- Accounts: `setAccountRule` (`POST admin/account-rules`, `admin_connector add_account_rule`) refuses any rule on the personal account of a former member (`forbidden`), whatever rule was set before the departure, like the other gestures on that account.
+- Migrations: part 4 of `20261218100938_v3_2_0.sql` (written as `20261218094438_platform_base_juge_les_regles_de_compte.sql`) brings the database in line with the service on who sets, changes and removes a rule of a connector account: whoever manages the account, as `setAccountRule` and `removeAccountRule` decide (the person of a personal account; the administrator or the platform team under a current access, for an organisation or team account; a lead of the owning team, unless a rule names them; whoever a person, team or organisation rule gives manage), the removal also by the administrator of a former member's personal account. New functions `account_level_of` (the account level computed as `accountLevelOf`, executable by no role), `manages_account` and `may_clean_departed_account` (granted to `authenticated`); `access_rules_insert_manager`, `access_rules_update_manager` and `access_rules_delete_manager` require them for an account rule. Nothing to run before.
+- MCP: `write` takes an optional `confirm` (boolean, default false, added last to its input schema), and so does each page of `node.write_many`; `read` serves `data.shared_with` on the caller's own private content.
+- Server: an agent `WriteOrigin` takes `confirmable: true` when its gate carries `confirm`; a creation under a shared folder of the author's private space then throws `needs_confirmation` until `confirm: true`. `node.import_tree`, `table.import` and upload links still create in one step. No migration.
+- Migrations: part 1 of `20261218100938_v3_2_0.sql` (written as `20261218010758_platform_prive_garde_la_gestion.sql`) re-versions `platform.node_level_of` with the same signature and privileges: the person who owns a node of a private space gets manage (3) before any rule. Apply it with the package: without it, the database keeps them at the rule's level and their management gestures fail under RLS.
+- Server: `nodeLevelOf` gives the owner of a private space manage on its nodes before any rule, as `accountLevelOf` does for a personal account; a rule already naming them there stays and no longer counts for them.
+- API: `POST rules` refuses a rule naming the owner of a private space on it (`invalid_arguments`, `details.reason` `owner_subject`); `PATCH nodes/rules` blocks a new or changed one (`details.blocked`, `invalid_arguments`); `GET rules` gives `owner.userId` for a private space.
+- MCP: `admin_node add_rule` refuses the same rule (`owner_subject`).
+
 ## 3.1.0 — 2026-12-18
 
 ### Assistants
