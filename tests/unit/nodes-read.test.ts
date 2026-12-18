@@ -170,7 +170,7 @@ describe.skipIf(!sqlConfigured)(portable("read on a real database"), { timeout: 
       expect(draftReads(marc.calls)).toEqual([])
 
       await content(base())
-      expect((await read("lea", { path: "private/lea" })).text).toContain("owner: you (personal)\naccess: manage (write and publish, share, move, delete)\n")
+      expect((await read("lea", { path: "private/lea" })).text).toContain("owner: you (personal)\nshared with: no one\naccess: manage (write and publish, share, move, delete)\n")
       // Partagé par une règle sous l'espace de Claire, qu'Ada ne voit pas (D5) : le titre du parent serait une fuite (N56).
       await content(base([], [{ node: "private/claire/notes", user: "ada", level: "read" }]))
       const notes = await read("ada", { path: "private/claire/notes" })

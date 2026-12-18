@@ -10,7 +10,8 @@
 // (étape 2 du chantier « fichier ») désigne un fichier quel que soit son état : joint, il se lit sur son nœud ; en
 // transit, à son seul auteur, avec les mêmes lecteurs, bornes et curseur, sans nœud ni équipe, son nom hors du journal.
 // Une image ou un PDF, et l'original sur `raw` : `read-file-media.ts`. Fichier à part de `read.ts` (borne de 300 lignes).
-import type { FileOriginView } from "../../schemas"
+import { FILE_ADDRESS, type FileOriginView } from "../../schemas"
+import { webUrl } from "../../schemas/oauth"
 import { fileOrigin } from "../files/origin"
 import { normalizeTitle, READ_TARGET_MISSING, type ReadNodeInput } from "../../schemas"
 import { fenceFor } from "../../schemas/blocks-render"
@@ -219,4 +220,13 @@ export async function readFileAlone(db: PlatformDb, identity: Identity, input: R
   })
   if (attached) return readAt(attached.path)
   return readTransitFile(db, identity, { input, file: input.file, prefix: identity.org.prefix }, serving)
+}
+
+/**
+ * L'adresse des fichiers joints servie à un assistant (`/f`, E10-S02, AC-d1, HN-E10S02-3) : sur l'origine de la requête, lue
+ * par `webUrl` (`http:` ou `https:`, sans identifiants : `security-patterns.md § XSS Prevention`) ; relative sinon.
+ */
+export function fileRouteOf(origin: string | undefined): string {
+  const url = webUrl(origin)
+  return url ? `${new URL(url).origin}${FILE_ADDRESS}` : FILE_ADDRESS
 }
