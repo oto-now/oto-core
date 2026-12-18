@@ -3,9 +3,13 @@
 // rectangle tiré depuis la marge. Tant qu'elle est ouverte, ses touches sont les siennes : Suppr ou Retour arrière
 // retirent le groupe, ⌘C et ⌘X le copient en markdown, ⌥↑ et ⌥↓ le déplacent, ↑ et ↓ passent au bloc voisin, Entrée
 // rend le curseur au premier bloc, Échap la vide ; la frappe ne remplace rien. Chaque geste est une seule transaction,
-// donc un seul ⌘Z. Les blocs sélectionnés portent `oto-editeur-bloc-selectionne`.
-import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state"
+// donc un seul ⌘Z. Les blocs sélectionnés portent `oto-editeur-bloc-selectionne`. Comme dans l'éditeur actuel
+// (`gestes-du-groupe.ts`), un geste qui écrit est refusé, et le dit, tant qu'un conflit est ouvert, ou au-delà de
+// `BLOCKS_MAX` blocs (`gesteRefuse`).
+import { Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state"
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view"
+import { BLOCKS_MAX } from "../../../schemas/nodes"
+import { nombreLisible } from "../../format/nombres"
 import { EDITEUR, SELECTION } from "../libelles"
 import { avecLeursSections, deplacer, deplacerDUnRang, markdownDes, positionDuBloc, rangDe, supprimer } from "./gestes-des-blocs"
 
@@ -50,6 +54,35 @@ export function jusqua(etat: EditorState, rang: number): SelectionDeBlocs {
   return selection ? plage(etat, rangDe(etat.doc, selection.ancre), rang) : plage(etat, rang, rang)
 }
 
+/**
+ * Un geste qui écrit sur les blocs `rangs` est refusé, et le dit, comme dans l'éditeur actuel : tant qu'un conflit est
+ * ouvert (`verrouille`, HN-E05S08-3), ou au-delà des blocs qu'une écriture porte (`BLOCKS_MAX`, fiche D153). `true` : refusé.
+ */
+export function gesteRefuse(rangs: readonly number[], conflitOuvert: boolean, annoncer: (message: string) => void): boolean {
+  if (conflitOuvert) annoncer(EDITEUR.conflitAReglerDAbord)
+  else if (rangs.length > BLOCKS_MAX) annoncer(SELECTION.tropDeBlocs(nombreLisible(BLOCKS_MAX)))
+  else return false
+  return true
+}
+
+/** Ce que le greffon demande à l'écran : dire une phrase (`annulable` : avec « Annuler »), savoir si un conflit est ouvert. */
+type Ecran = { annoncer: (message: string, annulable?: boolean) => void; conflitOuvert: () => boolean }
+
+/**
+ * Le rang du bloc dont tout le texte, et lui seul, est sélectionné : du début de son premier texte à la fin du dernier
+ * (AC-28 d'E05-S11, le menu de sa poignée s'ouvre) ; `null` sinon, et pendant une sélection de blocs.
+ */
+export function blocDuTexteEntier(etat: EditorState): number | null {
+  const { selection, doc } = etat
+  if (selection.empty || !(selection instanceof TextSelection) || selectionDe(etat)) return null
+  const rang = selection.$from.index(0)
+  if (selection.$to.index(0) !== rang) return null
+  const debut = positionDuBloc(doc, rang)
+  const premier = Selection.findFrom(doc.resolve(debut), 1, true)
+  const dernier = Selection.findFrom(doc.resolve(debut + doc.child(rang).nodeSize), -1, true)
+  return premier && dernier && selection.from === premier.from && selection.to === dernier.to ? rang : null
+}
+
 /** Le texte de la sélection en markdown, dans le presse-papiers ; `false` si le navigateur le refuse, et il le dit. */
 function copier(vue: EditorView, evenement: ClipboardEvent, annoncer: (message: string, annulable?: boolean) => void): boolean {
   const rangs = rangsSelectionnes(vue.state)
@@ -64,7 +97,7 @@ function copier(vue: EditorView, evenement: ClipboardEvent, annoncer: (message: 
 }
 
 /** Le clavier de la sélection de blocs ; `true` si la touche est prise. */
-function toucher(vue: EditorView, evenement: KeyboardEvent, annoncer: (message: string, annulable?: boolean) => void): boolean {
+function toucher(vue: EditorView, evenement: KeyboardEvent, { annoncer, conflitOuvert }: Ecran): boolean {
   const etat = vue.state
   const selection = selectionDe(etat)
   const rangs = rangsSelectionnes(etat)
@@ -85,6 +118,7 @@ function toucher(vue: EditorView, evenement: KeyboardEvent, annoncer: (message: 
   const tete = rangDe(etat.doc, selection.positions[selection.positions.length - 1])
   if (evenement.key === "Escape") return envoyer(poser(etat.tr, null))
   if (evenement.key === "Backspace" || evenement.key === "Delete") {
+    if (gesteRefuse(rangs, conflitOuvert(), annoncer)) return true
     annoncer(rangs.length > 1 ? SELECTION.supprimes(rangs.length) : EDITEUR.supprime, true)
     return envoyer(poser(supprimer(etat, rangs), null))
   }
@@ -98,6 +132,7 @@ function toucher(vue: EditorView, evenement: KeyboardEvent, annoncer: (message: 
     if (evenement.altKey) {
       // Le groupe, chaque titre avec sa section, d'un rang (⌥↑, ⌥↓).
       const groupe = avecLeursSections(etat.doc, rangs)
+      if (gesteRefuse(groupe, conflitOuvert(), annoncer)) return true
       if (groupe.length === 1) return envoyer(deplacerDUnRang(etat, groupe[0], pas))
       const cible = pas === -1 ? Math.max(groupe[0] - 1, 0) : Math.min(groupe[groupe.length - 1] + 2, etat.doc.childCount)
       const tr = deplacer(etat, groupe, cible)
@@ -114,7 +149,8 @@ function toucher(vue: EditorView, evenement: KeyboardEvent, annoncer: (message: 
 }
 
 /** Le greffon de la sélection de blocs : son état, son rendu, ses touches, la copie et la coupe en markdown. */
-export function selectionDeBlocs(annoncer: (message: string, annulable?: boolean) => void): Plugin {
+export function selectionDeBlocs(ecran: Ecran): Plugin {
+  const { annoncer } = ecran
   return new Plugin<SelectionDeBlocs | null>({
     key: CLE_DE_LA_SELECTION,
     state: {
@@ -145,7 +181,7 @@ export function selectionDeBlocs(annoncer: (message: string, annulable?: boolean
           }),
         )
       },
-      handleKeyDown: (vue, evenement) => toucher(vue, evenement, annoncer),
+      handleKeyDown: (vue, evenement) => toucher(vue, evenement, ecran),
       handleTextInput: (vue) => selectionDe(vue.state) !== null,
       handleClick(vue) {
         if (selectionDe(vue.state)) vue.dispatch(poser(vue.state.tr, null))
@@ -155,6 +191,11 @@ export function selectionDeBlocs(annoncer: (message: string, annulable?: boolean
         copy: (vue, evenement) => selectionDe(vue.state) !== null && copier(vue, evenement, annoncer),
         cut(vue, evenement) {
           if (!selectionDe(vue.state)) return false
+          // ⌘X refusé ne copie rien, comme dans l'éditeur actuel (`couperLeGroupe`).
+          if (gesteRefuse(rangsSelectionnes(vue.state), ecran.conflitOuvert(), annoncer)) {
+            evenement.preventDefault()
+            return true
+          }
           if (!copier(vue, evenement, annoncer)) return true
           vue.dispatch(poser(supprimer(vue.state, rangsSelectionnes(vue.state)), null))
           return true

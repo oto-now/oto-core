@@ -27,7 +27,7 @@ import { contenuDuTexte } from "./lecture"
 import { autoliens, clicSurUnLien, liensCoupes } from "./liens"
 import { plisDesTitres } from "./plis-des-titres"
 import { adresseSure, BLOC_ATOME, CASE_A_COCHER, ELEMENT_DE_LISTE, extensionsDuDocument, type Surcharges } from "./schema"
-import { selectionDeBlocs } from "./selection-de-blocs"
+import { gesteRefuse, selectionDeBlocs } from "./selection-de-blocs"
 import { VueDUnAtome, VueDuDiagramme } from "./vues-de-noeud"
 
 /** Ce que la vue confie à l'écran : ⌘S, le panneau du lien, le clavier d'une liste ouverte (« / », « @ »). */
@@ -38,6 +38,8 @@ export type GestesDeLaVue = {
   ouvrirLeLien: () => void
   /** La liste ouverte prend la touche : `true` si elle la garde. */
   clavier: { current: ((evenement: KeyboardEvent) => boolean) | null }
+  /** Un conflit est ouvert : un geste qui écrit des blocs entiers est refusé, et le dit (`gesteRefuse`). */
+  conflitOuvert: () => boolean
 }
 
 export type OptionsDeLaVue = GestesDeLaVue & { prefixe: string; cibles?: CiblesDesLiens }
@@ -145,7 +147,8 @@ function surchargesDeLaVue(options: OptionsDeLaVue): Surcharges {
         renderHTML: ({ node }: { node: Noeud }): DOMOutputSpec => {
           const donnees = (node.attrs.donnees ?? {}) as Record<string, unknown>
           if (donnees.ordered !== true) return ["ul", { class: "oto-reader-list" }, 0]
-          return ["ol", { class: "oto-reader-list", ...(typeof donnees.start === "number" ? { start: String(donnees.start) } : {}) }, 0]
+          // Le compteur des marques écrites d'une sous-liste numérotée part de son `start` (`editeur-riche.css`).
+          return ["ol", { class: "oto-reader-list", ...(typeof donnees.start === "number" ? { start: String(donnees.start), style: `counter-reset: oto-sous-element ${donnees.start - 1}` } : {}) }, 0]
         },
       },
       checklist: avecClasse("ul", "oto-editeur-cases"),
@@ -285,8 +288,8 @@ function clavierDeLaVue(options: OptionsDeLaVue) {
         },
         "Mod-Enter": () => editor.commands.exitCode(),
         // Le bloc du curseur d'un rang, un titre avec sa section, comme dans l'éditeur actuel (⌥↑, ⌥↓).
-        "Alt-ArrowUp": () => deplacerLeBloc(editor, -1),
-        "Alt-ArrowDown": () => deplacerLeBloc(editor, 1),
+        "Alt-ArrowUp": () => deplacerLeBloc(editor, -1, options),
+        "Alt-ArrowDown": () => deplacerLeBloc(editor, 1, options),
         "Shift-Enter": () => (editor.state.selection.$from.parent.type.spec.code ? false : editor.commands.insertContent({ type: "saut" })),
         Enter: () => {
           // À la fin d'un titre ou d'une citation, un Texte vide suit : la scission n'y emporte ni niveau ni ton.
@@ -336,9 +339,10 @@ function clavierDeLaVue(options: OptionsDeLaVue) {
 }
 
 /** Les extensions de la vue : celles du document, avec leur rendu et leurs règles, puis le clavier de la vue. */
-/** Le bloc du curseur d'un rang : la transaction de `deplacerDUnRang`, s'il bouge. */
-function deplacerLeBloc(editor: Editor, pas: -1 | 1): boolean {
-  const tr = deplacerDUnRang(editor.state, editor.state.selection.$from.index(0), pas)
+/** Le bloc du curseur d'un rang : la transaction de `deplacerDUnRang`, s'il bouge ; refusé pendant un conflit. */
+function deplacerLeBloc(editor: Editor, pas: -1 | 1, options: OptionsDeLaVue): boolean {
+  const rang = editor.state.selection.$from.index(0)
+  const tr = gesteRefuse([rang], options.conflitOuvert(), options.annoncer) ? null : deplacerDUnRang(editor.state, rang, pas)
   if (tr) editor.view.dispatch(tr)
   return true
 }
@@ -350,7 +354,7 @@ function deplacerLeBloc(editor: Editor, pas: -1 | 1): boolean {
 function ordreDesTouches(options: OptionsDeLaVue) {
   return [
     Extension.create({ name: "listesDeLaVue", priority: 1200, addProseMirrorPlugins: () => [new Plugin({ props: { handleKeyDown: (_vue, evenement) => options.clavier.current?.(evenement) ?? false } })] }),
-    Extension.create({ name: "selectionDesBlocs", priority: 1100, addProseMirrorPlugins: () => [selectionDeBlocs(options.annoncer)] }),
+    Extension.create({ name: "selectionDesBlocs", priority: 1100, addProseMirrorPlugins: () => [selectionDeBlocs(options)] }),
   ]
 }
 

@@ -4,7 +4,9 @@
 // - `POST nodes` : les opérations par bloc, appliquées tout ou rien, chacune refusée si la révision lue du bloc a changé
 //   (`stale_revision`) ; chaque bloc écrit change de révision ; `publish: true` publie le brouillon ;
 // - `GET nodes/view` et `GET nodes/revision` : la page, son brouillon, sa révision publiée ;
-// - `GET search` et `GET search/recent` : les pages de l'espace, pour « @ ».
+// - `GET search` et `GET search/recent` : les pages de l'espace, pour « @ » ;
+// - `GET nodes?path=` et `POST tables/import` : l'en-tête de la page et la création d'un tableau de données, pour
+//   « Convertir en tableau de données » ; chaque lot reçu est gardé dans `tableaux`.
 // `ecrireCommeLAssistant` change un bloc de l'extérieur et publie, comme un assistant par l'outil `write`.
 import type { BlockView, NodeView } from "../../../packages/plateforme/schemas"
 import { PLATFORM_API_PREFIX } from "../../../packages/plateforme/schemas/api"
@@ -41,6 +43,8 @@ export class ServiceSimule {
   readonly fichiers = new Map<string, { id: string; name: string; size: number; mime: string }>()
   /** Le refus que recevra la prochaine écriture (403, 401…), pour éprouver les alertes de l'éditeur. */
   prochainRefus: { code: string; statut: number } | null = null
+  /** Les lots reçus par `POST tables/import`, dans l'ordre. */
+  tableaux: { table: string; create?: { title: string; summary: string }; converted_from?: string; columns: string[]; rows: string[][] }[] = []
   /** Les fils de commentaires ouverts dans le banc. */
   fils: unknown[] = []
   private readonly abonnes = new Set<() => void>()
@@ -172,6 +176,16 @@ export class ServiceSimule {
         const fil = { id: nouvelId(), status: "open", anchor: corps.block ? "intact" : "page", block: corps.block ?? null, quote: corps.quote ?? null, section: null, canResolve: true, resolvedBy: null, resolvedAt: null, createdAt: quand, waitingAssistant: false, unread: false, comments: [{ id: nouvelId(), author: "Vous", mine: true, text: corps.text, mentions: [], createdAt: quand, editedAt: null, toAssistant: false, viaAssistant: false }] }
         this.fils = [fil, ...this.fils]
         return repondre({ data: { thread: fil } })
+      }
+      // L'en-tête de la page, et un tableau de données créé sous elle, à l'adresse demandée.
+      if (ressource === "nodes" && init?.method !== "POST") {
+        const vue = this.vue()
+        return repondre({ data: { id: vue.id, path: vue.path, title: vue.title, summary: vue.summary, kind: vue.kind } })
+      }
+      if (ressource === "tables/import" && init?.method === "POST") {
+        const lot = JSON.parse(String(init.body)) as ServiceSimule["tableaux"][number]
+        this.tableaux = [...this.tableaux, lot]
+        return repondre({ data: { path: lot.table, inserted: lot.rows.length } })
       }
       if (ressource === "nodes/history") return repondre({ data: { path: CHEMIN_DE_LA_PAGE, kind: "page", revision: this.revision, writable: true, entries: [], next: null } })
       if (ressource === "nodes/view") return repondre({ data: this.vue() })
