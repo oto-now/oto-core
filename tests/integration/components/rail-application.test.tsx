@@ -116,7 +116,7 @@ function repondre(reponse: Reponse): Response {
 /** Une relecture de l'arbre en panne : l'arbre montré reste (E11-S20, AC-6). */
 const PANNE: Reponse = { error: { code: "internal", message: "Internal error." } }
 
-/** L'arbre que rend une relecture (`GET nodes/tree`, E11-S20). */
+/** L'arbre que rend une relecture (`GET nodes/tree?include=teams`, E11-S20). */
 const arbreRelu = (tree: TreeNode[]): Reponse => ({ data: { tree, truncated: false } })
 
 /**
@@ -134,7 +134,7 @@ function simulerLAPI(...reponses: Reponse[]) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => {
-      if (url === "/api/platform/nodes/tree") {
+      if (url === "/api/platform/nodes/tree?include=teams") {
         relectures.nombre++
         return repondre(relectures.reponses.shift() ?? PANNE)
       }
@@ -159,7 +159,7 @@ const membre = (name: string, before: Changement["before"], after: Changement["a
 function impact(surcharge: Partial<MoveImpact>): Reponse {
   const place = { space: "all", owner: "organisation Démo" } as const
   const totals = { gained: 0, lost: 0, changed: 0 }
-  return { data: { path: "conseil/grille", newPath: "grille", changes: true, before: place, after: place, gained: [], lost: [], changed: [], totals, ...surcharge } }
+  return { data: { path: "conseil/grille", newPath: "grille", changes: true, before: place, after: place, gained: [], lost: [], changed: [], totals, pass: null, ...surcharge } }
 }
 
 /** Ouvre au clavier le menu d'un déclencheur qui a le focus, puis choisit la ligne de ce rang (Entrée). */
@@ -770,6 +770,61 @@ describe("RailApplication, moving from the rail (E05-S10, AC-b7)", () => {
     fireEvent.click(confirmation.getByRole("button", { name: "Déplacer" }))
     await waitFor(() => expect(hote.naviguer).toHaveBeenCalledWith("/n/ventes/conseil"))
     expect(appels[1]).toEqual({ url: "/api/platform/nodes/move", methode: "POST", corps: { path: "conseil", new_path: "ventes/conseil" } })
+  })
+
+  // Décidé par JB le 17/12/2026 : vers le dossier d'une équipe, l'aperçu propose de passer dans son espace, toujours demandé.
+  it("should ask « Passer dans Ventes ? » when the preview proposes it, sending the pass, keeping it private, or nothing", async () => {
+    const prive = { space: "private", owner: "Claire Morel (personal)" } as const
+    const pass = { space: "team", name: "Ventes", viewers: 3, gained: 3, heirs: 2, blocked: null } as const
+    const proposee = impact({ changes: false, before: prive, after: prive, pass })
+    const appels = simulerLAPI(proposee, { data: { path: "ventes/conseil", moves: [] } }, proposee, { data: { path: "ventes/conseil", moves: [] } }, proposee)
+    const rail = monter()
+    const deplacer = () => {
+      choisirAuClavier(within(rail).getByRole("button", { name: "Autres actions sur Conseil" }), 0)
+      const choix = within(screen.getByRole("dialog", { name: "Déplacer « Conseil »" }))
+      choisirDansLaListe(choix.getByRole("combobox", { name: "Nouveau parent" }), "Ventes (ventes)")
+      fireEvent.click(choix.getByRole("button", { name: "Déplacer ici" }))
+    }
+
+    deplacer()
+    const question = within(await screen.findByRole("dialog", { name: "Passer dans Ventes ?" }))
+    expect(question.getByText("3 personnes la verront ; ses 2 sous-pages à vous la suivent.")).toBeInTheDocument()
+    expect(question.getAllByRole("button").map((bouton) => bouton.textContent).slice(-3)).toEqual(["Annuler", "Laisser privée", "Passer dans Ventes"])
+    fireEvent.click(question.getByRole("button", { name: "Passer dans Ventes" }))
+    await waitFor(() => expect(hote.naviguer).toHaveBeenCalledTimes(1))
+    expect(appels[1]).toEqual({ url: "/api/platform/nodes/move", methode: "POST", corps: { path: "conseil", new_path: "ventes/conseil", space: "destination" } })
+
+    deplacer()
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Passer dans Ventes ?" })).getByRole("button", { name: "Laisser privée" }))
+    await waitFor(() => expect(hote.naviguer).toHaveBeenCalledTimes(2))
+    expect(appels[3]).toEqual({ url: "/api/platform/nodes/move", methode: "POST", corps: { path: "conseil", new_path: "ventes/conseil" } })
+
+    deplacer()
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Passer dans Ventes ?" })).getByRole("button", { name: "Annuler" }))
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(appels).toHaveLength(5)
+  })
+
+  it("should not offer the pass a sub-page blocks, keeping the choice to leave it private", async () => {
+    const prive = { space: "private", owner: "Claire Morel (personal)" } as const
+    simulerLAPI(impact({ changes: false, before: prive, after: prive, pass: { space: "all", name: "Démo", viewers: 9, gained: 9, heirs: 0, blocked: "heirs" } }))
+    const rail = monter()
+    glisserSur(lien(rail, "Grille tarifaire"), lien(rail, "Notes"))
+    const question = within(await screen.findByRole("dialog", { name: "Passer dans Tout le monde ?" }))
+    expect(question.getByText("Elle ne peut pas y passer : une de ses sous-pages du même espace ne vous est pas gérée. Demandez à qui la gère.")).toBeInTheDocument()
+    expect(question.getByRole("button", { name: "Passer dans Tout le monde" })).toBeDisabled()
+    expect(question.getByRole("button", { name: "Laisser privée" })).toBeEnabled()
+  })
+
+  it("should not offer the pass of another person's private page, keeping the choice to leave it private", async () => {
+    const prive = { space: "private", owner: "Léa Martin (personal)" } as const
+    simulerLAPI(impact({ changes: false, before: prive, after: prive, pass: { space: "all", name: "Démo", viewers: 9, gained: 9, heirs: 0, blocked: "owner" } }))
+    const rail = monter()
+    glisserSur(lien(rail, "Grille tarifaire"), lien(rail, "Notes"))
+    const question = within(await screen.findByRole("dialog", { name: "Passer dans Tout le monde ?" }))
+    expect(question.getByText("Elle ne peut pas y passer : elle est dans le Privé d'une autre personne, et seule cette personne en change l'espace.")).toBeInTheDocument()
+    expect(question.getByRole("button", { name: "Passer dans Tout le monde" })).toBeDisabled()
+    expect(question.getByRole("button", { name: "Laisser privée" })).toBeEnabled()
   })
 
   it("should say that nobody gains nor loses access, the space and owner kept", async () => {
@@ -1587,6 +1642,57 @@ describe("the teams where the person is a guest", () => {
     const sections = within(rail).getAllByRole("button", { name: /^Replier (Tout le monde|Finance|Support|Ventes|Privé)$/ })
     expect(sections.map((bouton) => bouton.getAttribute("aria-label"))).toEqual(["Replier Tout le monde", "Replier Finance", "Replier Support", "Replier Ventes", "Replier Privé"])
     expect(within(rail).getByRole("button", { name: "Créer dans Support" })).toBeInTheDocument()
+  })
+
+  // Le layout n'est pas rejoué à la navigation client : les équipes se relisent avec l'arbre (`include=teams`).
+  describe("re-read with the tree", () => {
+    const rail = () => screen.getByRole("navigation", { hidden: true })
+    const invitees = () => within(rail()).queryByRole("group", { name: LIBELLES_DE_LA_COQUE.SECTIONS_INVITEES.titre })
+    // Les mêmes objets à chaque rendu, comme les props d'un layout qui n'est pas rejoué.
+    const servies = { ...donnees, equipesDeLaPersonne: ["ventes"] }
+
+    it("should move a team the person joined since the page opened out of « Partagé avec vous », among her teams", async () => {
+      simulerLAPI()
+      relectures.reponses.push({ data: { tree: INVITEE, truncated: false, teams: TOUTES, memberOf: ["support", "ventes"] } })
+      const { rerender } = render(railA("/n/conseil/grille", servies))
+      expect(within(invitees()!).getByRole("button", { name: "Replier Support" })).toBeInTheDocument()
+
+      rerender(railA("/n/conseil", servies))
+
+      await waitFor(() => expect(within(invitees()!).queryByRole("button", { name: "Replier Support" })).toBeNull())
+      expect(within(rail()).getByRole("button", { name: "Replier Support" }).compareDocumentPosition(within(rail()).getByRole("button", { name: "Replier Privé" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(within(rail()).getByRole("button", { name: "Créer dans Support" })).toBeInTheDocument()
+      expect(within(invitees()!).getByRole("button", { name: "Replier Finance" })).toBeInTheDocument()
+    })
+
+    it("should give a team created since the page opened its own section, instead of « Tout le monde »", async () => {
+      const AVEC_MARKETING = [noeud("guide", "page", "Guide de Démo", [...INVITEE[0].children, noeud("marketing", "page", "Marketing", [noeud("marketing/plan", "page", "Plan de campagne")])])]
+      simulerLAPI()
+      relectures.reponses.push({ data: { tree: AVEC_MARKETING, truncated: false, teams: [...TOUTES, { slug: "marketing", name: "Marketing" }], memberOf: ["marketing", "ventes"] } })
+      const { rerender } = render(railA("/n/conseil/grille", servies))
+      expect(within(rail()).queryByRole("button", { name: "Replier Marketing" })).toBeNull()
+
+      rerender(railA("/n/conseil", servies))
+
+      await waitFor(() => expect(within(rail()).getByRole("button", { name: "Créer dans Marketing" })).toBeInTheDocument())
+      expect(within(invitees()!).queryByRole("button", { name: "Replier Marketing" })).toBeNull()
+      // Le dossier de l'équipe n'est pas une ligne : ses contenus le sont, dans sa section.
+      expect(within(rail()).queryByRole("link", { name: "Marketing" })).toBeNull()
+      expect(within(rail()).getByRole("link", { name: "Plan de campagne" })).toBeInTheDocument()
+    })
+
+    it("should keep the rail as before after a re-read for a host that does not name the person's teams", async () => {
+      simulerLAPI()
+      const RENOMMEE = [noeud("guide", "page", "Guide de Démo", [...ARBRE[0].children, noeud("support/faq", "page", "FAQ du support"), noeud("finance/mandat", "page", "Mandat SEPA")])]
+      relectures.reponses.push({ data: { tree: RENOMMEE, truncated: false, teams: TOUTES, memberOf: ["ventes"] } })
+      const { rerender } = render(railA("/n/conseil/grille", donnees))
+
+      rerender(railA("/n/conseil", donnees))
+
+      await waitFor(() => expect(within(rail()).getByRole("link", { name: "FAQ du support" })).toBeInTheDocument())
+      expect(invitees()).toBeNull()
+      expect(within(rail()).getByRole("button", { name: "Créer dans Support" })).toBeInTheDocument()
+    })
   })
 })
 

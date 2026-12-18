@@ -112,3 +112,32 @@ export const REFUS_DU_PARTAGE_WEB = {
   forbidden: "Vous ne pouvez pas partager ce contenu sur le web : il faut l'accès complet, et un contenu du Privé d'une autre personne ne se partage que par elle.",
   conflict: "Le lien a changé pendant votre geste : fermez puis rouvrez « Partager ».",
 } as const
+
+/**
+ * « Changer d'espace… » du « ⋯ » d'un contenu (décidé par JB le 17/12/2026) : le choix de l'espace, ce que l'aperçu en
+ * dit, et ses refus.
+ */
+export const CHANGEMENT_D_ESPACE = {
+  action: "Changer d'espace…",
+  titre: (nom: string) => `Changer l'espace de « ${nom} »`,
+  espace: "Nouvel espace",
+  choisir: "Choisissez un espace",
+  prive: "Votre espace privé",
+  lecture: "Lecture de l'aperçu…",
+  apercu: (personnes: number, sousPages: number) => {
+    const verront = personnes > 1 ? `${personnes} personnes la verront` : personnes === 1 ? "1 personne la verra" : "Personne d'autre ne la verra"
+    if (sousPages === 0) return `${verront}.`
+    return `${verront} ; ${sousPages > 1 ? `ses ${sousPages} sous-pages à vous la suivent` : "sa sous-page à vous la suit"}.`
+  },
+  deja: "Elle est déjà dans cet espace.",
+  passer: (espace: string) => `Passer dans ${espace}`,
+  geste: "Changer d'espace",
+  annuler: "Annuler",
+  /** Les refus du transfert, par code : la gestion du contenu et de ses sous-pages du même espace, l'écriture dans l'espace choisi. */
+  refus: {
+    forbidden:
+      "Ce changement d'espace vous est refusé : il faut gérer ce contenu et chacune de ses sous-pages du même espace, et pouvoir écrire dans l'espace choisi.",
+    not_found: "Ce contenu ou cet espace n'existe plus ou ne vous est plus partagé.",
+    invalid_arguments: "Ce contenu ne change pas d'espace : la racine, Privé et un espace personnel restent à leur place.",
+  },
+} as const

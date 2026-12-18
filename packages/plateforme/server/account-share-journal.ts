@@ -5,11 +5,12 @@
 import type { AccountShareEventView } from "../schemas"
 import { ACCOUNT_LEVELS } from "./access"
 import type { PlatformDb } from "./db"
+import { accountLevelName } from "./account-rule-names"
 import { memberDirectory } from "./directory"
 import { inTransaction } from "./errors"
 import type { Identity } from "./identity"
 import { parseId } from "./members"
-import { accountLevelName, readAccount } from "./rules"
+import { readAccount } from "./rules"
 
 type TeamName = { id: string; name: string }
 

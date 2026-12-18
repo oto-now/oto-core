@@ -13,7 +13,8 @@
 // `GET nodes/tree` (E11-S20, AC-1) : l'arbre visible, celui que le layout de l'hôte passe au rail, que le rail relit
 // seul à la navigation client, où Next ne rejoue pas le layout ; chaque nœud y porte le niveau de la personne, et
 // `?root=<chemin>` (un sous-arbre) et `?include=rules,file,links` (les parties à la demande) servent un hôte qui lit
-// par l'API. `GET nodes/revision?path=` (retour RET-008) : la seule révision, que l'écran d'une page ouverte relit toutes
+// par l'API ; `?include=teams`, les équipes de l'organisation et de la personne, que le rail relit avec son arbre.
+// `GET nodes/revision?path=` (retour RET-008) : la seule révision, que l'écran d'une page ouverte relit toutes
 // les 30 secondes pour voir ce qu'un assistant y a écrit.
 // `GET nodes/history`, `GET nodes/history/diff` et `POST nodes/restore` : l'historique des versions (`node-history.ts`).
 // `GET nodes/view?path=|id=` : la page entière d'un nœud (`NodeView` de `loadNode`, que l'hôte de référence lit en
@@ -24,7 +25,9 @@
 // rien écrire et son écriture tout ou rien (`rule-sets-impact.ts`, `rule-sets.ts`), pour « Aligner » et « Annuler ».
 // Les lectures d'un nœud (`nodes`, `view`, `links`, `export`, `revision`) le prennent par son chemin ou par son
 // identifiant stable (`nodeAddress`) ; un identifiant inconnu ou illisible est refusé comme un chemin inconnu (H68).
-import { generalAccessSchema, moveNodeSchema, nodePathBodySchema, nodeRulesBodySchema, placeNodeSchema, writeNodeBodySchema } from "../schemas"
+// `GET nodes/space` et `POST nodes/space` : « Changer d'espace » (décidé par JB le 17/12/2026), son aperçu et le passage,
+// aux règles du transfert (`space-change.ts`).
+import { generalAccessSchema, moveNodeSchema, nodePathBodySchema, nodeRulesBodySchema, nodeSpaceSchema, placeNodeSchema, writeNodeBodySchema } from "../schemas"
 import type { NodeHead } from "../schemas/search"
 import { setGeneralAccess } from "../server/general-access"
 import { duplicateNode } from "../server/nodes/duplicate"
@@ -37,6 +40,7 @@ import { placeNode } from "../server/nodes/order"
 import { nodeRevision } from "../server/nodes/revision"
 import { nodeAddress } from "../server/nodes/lookup"
 import { loadNode } from "../server/nodes/read"
+import { changeSpace, spaceChangeImpact } from "../server/nodes/space-change"
 import { visibleTree } from "../server/nodes/tree"
 import { writeNode } from "../server/nodes/write"
 import { setNodesRules } from "../server/rule-sets"
@@ -94,6 +98,14 @@ export const nodesRoutes: ResourceRoutes = {
       },
     },
     {
+      // L'aperçu de « Changer d'espace » ; `?path=&space=` : le service les valide. Une lecture : aucune ligne de journal.
+      params: 1,
+      fixed: { 0: "space" },
+      async handle({ db, identity, request }) {
+        return { status: 200, data: await spaceChangeImpact(db, identity, queryOf(request)) }
+      },
+    },
+    {
       // E10-S01 (AC-a5) : « Télécharger en .md » ; le service exige la lecture avant de lire les blocs. Une lecture :
       // aucune ligne de journal (HN-E10S01-18).
       params: 1,
@@ -112,7 +124,7 @@ export const nodesRoutes: ResourceRoutes = {
     },
     {
       // E11-S20 (AC-1) : le service du layout (`visibleTree`), qui filtre par niveau et borne à 5 000 nœuds (`truncated`).
-      // `?root=` et `?include=rules,file,links` : le service les valide. Une lecture : aucune ligne de journal.
+      // `?root=` et `?include=rules,file,links,teams` : le service les valide. Une lecture : aucune ligne de journal.
       params: 1,
       fixed: { 0: "tree" },
       async handle({ db, identity, request }) {
@@ -160,9 +172,10 @@ export const nodesRoutes: ResourceRoutes = {
         return parsed.success ? parsed.data.path : null
       },
       async handle({ db, identity, body }) {
-        // `path` : le chemin où le nœud est arrivé, le premier libre quand le demandé était pris (fiche D125).
-        const { moves, target, teamId } = await moveNode(db, identity, body)
-        return { status: 200, data: { path: target, moves }, journal: { target, teamId } }
+        // `path` : le chemin où le nœud est arrivé, le premier libre quand le demandé était pris (fiche D125) ; `space` : son
+        // espace, et s'il a pris celui de sa destination (`space: "destination"`).
+        const { moves, target, teamId, space } = await moveNode(db, identity, body)
+        return { status: 200, data: { path: target, moves, space }, journal: { target, teamId } }
       },
     },
     {
@@ -175,6 +188,18 @@ export const nodesRoutes: ResourceRoutes = {
       async handle({ db, identity, body }) {
         const { data, target, teamId } = await placeNode(db, identity, body)
         return { status: 200, data, journal: { target, teamId } }
+      },
+    },
+    {
+      params: 1,
+      fixed: { 0: "space" },
+      target: ({ body }) => {
+        const parsed = nodeSpaceSchema.safeParse(body)
+        return parsed.success ? parsed.data.path : null
+      },
+      async handle({ db, identity, body }) {
+        const { path, changed, teamId } = await changeSpace(db, identity, body)
+        return { status: 200, data: { path, changed }, journal: { target: path, teamId } }
       },
     },
     {

@@ -1,8 +1,8 @@
 // Les types du moteur chez un hôte Node nu (`docs/conception/moteur-hors-next.md`) : le paquet empaqueté (`pnpm pack`),
 // installé par npm depuis son `.tgz` dans un projet ESM, avec ses dépendances paires obligatoires, le SDK MCP que l'hôte
-// déclare pour ses propres outils, et TypeScript 5.9, sans Next, React ni Supabase ; puis `tsc --noEmit` sur un fichier qui
-// importe les faces du moteur. `skipLibCheck` n'écarte que les `.d.ts` : tsc vérifie chaque `.ts` du paquet qu'il atteint.
-// Sans ce passage, un type importé d'une dépendance facultative (TS2307), un type que TypeScript 5.9 resserre, ou une
+// déclare pour ses propres outils, et TypeScript, sans Next, React ni Supabase ; puis `tsc --noEmit`, en 5.9 puis en 6, sur un
+// fichier qui importe les faces du moteur. `skipLibCheck` n'écarte que les `.d.ts` : tsc vérifie chaque `.ts` du paquet qu'il atteint.
+// Sans ce passage, un type importé d'une dépendance facultative (TS2307), un type que TypeScript 5.9 ou 6 resserre, ou une
 // dépendance dont le peer exact contredit un épinglage du paquet (npm ERESOLVE, `npm ls` en erreur) ne se verraient que
 // chez un tel hôte : le workspace vérifie ses types en 5.8, avec Supabase installé, sous pnpm ; `engine-without-next`
 // charge le moteur sous `tsx`, qui ne vérifie aucun type.
@@ -19,8 +19,12 @@ const ABSENT = ["next", "react", "@supabase/supabase-js"]
 const CONNECTORS = "@otomata_tech/connectors"
 /** Les faces du moteur : tout ce qu'un hôte sans écrans importe. */
 const ENGINE_FACES = ["server", "mcp", "api", "schemas"]
-/** Le TypeScript de l'hôte, épinglé : la version qui a resserré `BlobPart` et `BodyInit` ; une plus récente s'ajoute par commit. */
-const TYPESCRIPT = "5.9.3"
+/**
+ * Les TypeScript de l'hôte, épinglés, dans l'ordre : 5.9, qui a resserré `BlobPart` et `BodyInit`, installée avec l'hôte ;
+ * puis 6, qui infère un tuple d'un tableau littéral étalé suivi d'un élément (`sql([...colonnes, "x"])`, TS2769), posée
+ * sans toucher au manifeste. Une plus récente s'ajoute par commit.
+ */
+const TYPESCRIPTS = ["5.9.3", "6.0.3"]
 /** Ce que l'hôte vérifie : ESM, résolution des bundlers (`module: preserve`) que suppose un paquet aux imports sans extension. */
 const TSCONFIG = {
   compilerOptions: { target: "esnext", module: "preserve", strict: true, skipLibCheck: true, noEmit: true, types: ["node"] },
@@ -65,7 +69,7 @@ try {
       // Un hôte qui sert ses propres outils déclare le SDK : à la version du paquet, une dépendance du paquet qui en exige
       // une autre fait échouer npm (ERESOLVE).
       "@modelcontextprotocol/sdk": pkg.dependencies["@modelcontextprotocol/sdk"],
-      typescript: TYPESCRIPT,
+      typescript: TYPESCRIPTS[0],
       "@types/node": root.devDependencies["@types/node"],
     },
   }
@@ -81,9 +85,12 @@ try {
   if (present.length) throw new Error(`installées chez l'hôte nu, qui ne devrait pas les avoir : ${present.join(", ")}`)
   // Un peer non satisfait sous une installation réussie : `npm ls` le dit (ELSPROBLEMS).
   run("npm ls --all", host)
-  run("npx tsc --version", host)
-  run("npx tsc -p .", host)
-  console.log(`\nmoteur-tsc-hote-nu: les faces ${ENGINE_FACES.join(", ")} passent tsc ${TYPESCRIPT} chez un hôte npm sans Next, React ni Supabase.`)
+  for (const [i, version] of TYPESCRIPTS.entries()) {
+    if (i > 0) run(`npm install --no-save --no-audit --no-fund typescript@${version}`, host)
+    run("npx tsc --version", host)
+    run("npx tsc -p .", host)
+  }
+  console.log(`\nmoteur-tsc-hote-nu: les faces ${ENGINE_FACES.join(", ")} passent tsc ${TYPESCRIPTS.join(" et ")} chez un hôte npm sans Next, React ni Supabase.`)
 } catch (error) {
   console.error(`\nmoteur-tsc-hote-nu: ${error.message}`)
   process.exitCode = 1

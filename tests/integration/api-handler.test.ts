@@ -299,9 +299,10 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
         { from: "ventes/a", to: "ventes/b" },
         { from: "ventes/a/x", to: "ventes/b/x" },
       ]
-      vi.mocked(moveNode).mockResolvedValueOnce({ text: "Moved ventes/a to ventes/b with its descendants:", moves, target: "ventes/b", teamId })
+      const space = { space: "team", changed: false, followed: 0 } as const
+      vi.mocked(moveNode).mockResolvedValueOnce({ text: "Moved ventes/a to ventes/b with its descendants:", moves, target: "ventes/b", teamId, space })
       const moved = await call(request("POST", "nodes/move", { body: JSON.stringify(BODY) }))
-      expect([moved.response.status, moved.body]).toEqual([200, { data: { path: "ventes/b", moves } }])
+      expect([moved.response.status, moved.body]).toEqual([200, { data: { path: "ventes/b", moves, space } }])
       expect(moveNode).toHaveBeenCalledWith(expect.anything(), identity, BODY)
       expect(writeNode).not.toHaveBeenCalled()
       await moved.tasks[0]()

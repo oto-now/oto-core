@@ -3,9 +3,10 @@
 // étape par étape et dans le même ordre, que `platform.node_level_for`
 // (`20260927190000_platform_corbeille_partage.sql`, § 6, règle d'organisation d'ADR-014), que la
 // recherche emploie encore (E01-S13), tenus égaux par le test de parité
-// (`tests/integration/access-parity.test.ts`) ; le niveau d'un compte n'a plus de pendant en base
-// (E01-S12 partie c). Sans ce module, un niveau ne se lirait que par RPC, et aucun droit ne se testerait
-// sans base.
+// (`tests/integration/access-parity.test.ts`) ; le niveau d'un compte (`accountLevelOf`) a son pendant en base,
+// `platform.account_level_of`, que seules les policies d'`access_rules` lisent (migration 20261218100938), tenus égaux
+// par `tests/integration/base-juge-les-regles-de-compte.test.ts`. Sans ce module, un niveau ne se lirait que par RPC, et
+// aucun droit ne se testerait sans base.
 //
 // Repris de la maquette (`mcp-test/src/proto/identity.ts` l. 93-103, `canRead`, `canWrite`) : un
 // droit calculé en TypeScript, fonction pure de l'identité. Retiré : l'équipe portée par une colonne
@@ -219,18 +220,21 @@ function leadKeepsManage(caller: Caller, owner: Owner | null, rules: readonly Ru
   )
 }
 
-/** Sans règle, le propriétaire décide (H66 (3), H67) ; un propriétaire introuvable ne donne rien. */
+/**
+ * Sans règle, le propriétaire décide (H66 (3), H67) ; un propriétaire introuvable ne donne rien. Un espace personnel ne
+ * s'ouvre à un autre que par une règle (sa personne le gère avant toute règle, (1 ter) de `nodeLevelOf`).
+ */
 function ownerDefault(caller: Caller, owner: Owner | null): AccessLevel {
   if (owner?.kind === "org") return READ
   if (owner?.kind === "team" && owner.teamId !== null) {
     if (caller.ledTeamIds.has(owner.teamId)) return MANAGE
     return caller.teamIds.has(owner.teamId) ? WRITE : NONE
   }
-  return owner?.kind === "user" && owner.userId === caller.userId ? MANAGE : NONE
+  return NONE
 }
 
 /**
- * Niveau de l'appelant sur un nœud (H66 avec son cas 1 bis, D5, H61, N35, D20) : 0 pour un nœud
+ * Niveau de l'appelant sur un nœud (H66 avec ses cas 1 bis et 1 ter, D5, H61, N35, D20) : 0 pour un nœud
  * d'une autre organisation que celle de l'identité (ADR-004 : l'organisation est celle de l'adresse).
  */
 export function nodeLevelOf(caller: Caller, chain: NodeChain): AccessLevel {
@@ -238,6 +242,11 @@ export function nodeLevelOf(caller: Caller, chain: NodeChain): AccessLevel {
   const lineage = lineageOf(chain)
   const placed = placedOwner(chain, lineage)
   const owner = placed?.owner ?? null
+  // (1 ter) la personne d'un espace personnel gère ses nœuds avant toute règle, de personne, d'équipe ou d'organisation,
+  // comme ses comptes (`ownsPersonalAccount`) : partager un dossier de son Privé avec sa propre équipe ne lui retire
+  // rien (décidé par Alexis le 18/12/2026). Son propriétaire est celui du nœud, où qu'il soit rangé ; aucune règle n'est
+  // lue, d'où sa place avant le plancher.
+  if (owner?.kind === "user" && owner.userId === caller.userId) return MANAGE
   // D5, H61, N35 : dans un espace personnel, seules comptent les règles posées sur le nœud qui porte
   // la personne comme propriétaire, ou en dessous ; sous une équipe, une règle de la racine est ignorée.
   const floor = floorOf(placed)
@@ -358,6 +367,14 @@ function accountOwnerDefault(caller: Caller, owner: Owner): AccountLevel {
   return ACCOUNT_LEVELS.none
 }
 
+/**
+ * La personne nommée par une règle (`userId`) est celle de l'espace personnel qui porte le nœud (`owner`) : une telle règle
+ * ne changerait rien, elle le gère avant toute règle ((1 ter) de `nodeLevelOf`), et le service la refuse (`owner_subject`).
+ */
+export function namesPrivateOwner(owner: { kind: Owner["kind"]; userId?: string | null } | null, userId: string | null): boolean {
+  return owner?.kind === "user" && userId !== null && owner.userId === userId.toLowerCase()
+}
+
 /** La personne d'un compte personnel : elle le gère, quelle que soit la règle (décidé le 19/10, #68). */
 function ownsPersonalAccount(caller: Caller, owner: Owner): boolean {
   return owner.kind === "user" && owner.userId === caller.userId
@@ -371,7 +388,8 @@ function ownsPersonalAccount(caller: Caller, owner: Owner): boolean {
  * règle d'organisation ouvre au-delà sans rien retirer, comme sur un nœud (ADR-014 ; `droits-d-acces.md` § Partage
  * d'un compte de connecteur). Le propriétaire d'un compte personnel y échappe : il le gère avant toute règle, de
  * personne, d'équipe ou d'organisation, sur toutes les surfaces (décidé le 19/10) ; partager son compte à sa propre
- * équipe ne lui en retire donc pas la gestion.
+ * équipe ne lui en retire donc pas la gestion. Même calcul, étape par étape et dans le même ordre, que
+ * `platform.account_level_of` (migration 20261218100938), qui juge en base l'auteur d'une règle de compte.
  */
 export function accountLevelOf(caller: Caller, facts: AccountFacts): AccountLevel {
   const { account } = facts
@@ -386,6 +404,30 @@ export function accountLevelOf(caller: Caller, facts: AccountFacts): AccountLeve
   const byOwner = accountOwnerDefault(caller, account.owner)
   const byOrg = highest(counted, ACCOUNT_LEVELS.none)
   return byOrg > byOwner ? byOrg : byOwner
+}
+
+/**
+ * Le compte personnel d'une personne qui n'est plus membre de l'organisation (`ownerLeft`, lu par `accountRows`) : son
+ * administrateur le supprime ou retire ses partages, sans jamais s'en servir (décidé par Alexis le 15/12/2026).
+ * L'administrateur, c'est celui de l'organisation ou l'équipe plateforme sous un accès en cours (`isOrgAdmin`, décidé
+ * par Alexis le 18/12/2026) ; jamais un accès révoqué ni un membre simple. Un droit à part du niveau, qui n'en donne
+ * aucun : `accountLevelOf` ne change pas, et l'administrateur garde sur ce compte le niveau que lui donnent les règles
+ * posées avant le départ (0 sans elles, la lecture par une règle d'organisation). Ce niveau, le sien comme celui de
+ * quiconque, ne permet plus de s'en servir : l'appel refuse le compte (`named_owner_left`), et le test, le secret, le
+ * libellé ou l'état aussi (`managedAccount`), même à une règle de gestion. Le compte d'un membre présent reste hors de
+ * sa portée.
+ */
+export function departedAccountCleanup(caller: Caller, account: AccountFact & { ownerLeft: boolean }): boolean {
+  return caller.isOrgAdmin && account.orgId === caller.orgId && account.owner.kind === "user" && account.ownerLeft
+}
+
+/**
+ * L'appelant peut-il supprimer ce compte ou en retirer les partages sans s'en servir (`departedAccountCleanup`) : son
+ * administrateur, sur le compte personnel d'une personne qui n'est plus membre (`ownerLeft`, lu par `accountRows`).
+ * Précondition : le compte lu dans l'organisation de l'identité. Servi par `access.ts`.
+ */
+export function mayCleanDepartedAccount(identity: Identity, account: { id: string; owner: Owner; ownerLeft: boolean }): boolean {
+  return departedAccountCleanup(callerOf(identity), { ...account, orgId: identity.org.id })
 }
 
 /** Rendre personnel ce qui ne l'était pas : propriétaire effectif `user` après, pas avant. */

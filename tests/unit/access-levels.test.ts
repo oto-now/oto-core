@@ -8,6 +8,8 @@ import {
   accountLevelOf,
   accountOwnerChangeAllowed,
   callerOf,
+  departedAccountCleanup,
+  exposureOf,
   isOrgAdmin,
   isStaffWithGrant,
   leadsTeam,
@@ -181,6 +183,18 @@ describe("nodeLevelOf", () => {
     expect(level("marc", "ventes/x/y", [{ node: "ventes/x", org: true, level: "write" }])).toBe(0)
   })
 
+  // (1 ter), décidé par Alexis le 18/12/2026 : la personne d'un Privé gère ses nœuds avant toute règle, comme ses comptes.
+  it("should keep the owner of a personal space at manage before any rule, their team's or their own, wherever the content is put", () => {
+    const shared: RuleSpec[] = [{ node: "private/lea", team: "ventes", level: "read" }]
+    expect((["lea", "claire", "paul"] as const).map((who) => level(who, "private/lea", shared))).toEqual([3, 1, 0])
+    expect(level("lea", "private/lea", [...shared, { node: "private/lea", user: "lea", level: "none" }])).toBe(3)
+    // `ventes/x` est un contenu du Privé de Léa rangé sous le dossier de Ventes : il reste à elle.
+    expect([level("lea", "ventes/x/y", [{ node: "ventes/x", team: "ventes", level: "none" }]), level("claire", "ventes/x/y", [{ node: "ventes/x", team: "ventes", level: "read" }])]).toEqual([3, 1])
+    // L'exposition nomme l'équipe qui gagne l'accès, jamais sa propriétaire, même nommée par une règle.
+    const exposure = exposureOf({ userId: PEOPLE.claire.id, orgId: ORG.id }, chain("private/lea", [...shared, { node: "private/lea", user: "lea", level: "read" }]))
+    expect(exposure).toEqual({ teams: new Map([[TEAMS.ventes.id, 1]]), people: new Map(), org: 0, through: ["private/lea"] })
+  })
+
   it("should compute on an incomplete chain with the supplied owner, the residual gap aside (AC11)", () => {
     const ada = callerOf(identityOf("ada"))
     const shared: RuleSpec[] = [{ node: "private/claire/notes", user: "ada", level: "read" }]
@@ -250,6 +264,30 @@ describe("accountLevelOf: sharing a personal account (#68)", () => {
   it("should let an organisation rule raise a team account for the other members, never lower its own team", () => {
     const rules: RuleSpec[] = [{ account: "ventes", org: true, level: "read" }]
     expect((["paul", "lea", "claire"] as const).map((who) => accountLevel(who, "ventes", rules))).toEqual([1, 3, 4])
+  })
+})
+
+describe("departedAccountCleanup: the personal account of a former member (decided on 15/12/2026)", () => {
+  const cleanup = (who: Person, key: AccountKey, ownerLeft: boolean) =>
+    departedAccountCleanup(callerOf(identityOf(who)), { ...account(key).account, ownerLeft })
+
+  it("should open the cleanup to the administrator only, on a personal account whose owner has left", () => {
+    expect((["ada", "lea", "paul"] as const).map((who) => cleanup(who, "claire", true))).toEqual([true, false, false])
+  })
+
+  it("should open it to the platform team under a current access, never under a revoked one (decided on 18/12/2026)", () => {
+    const viaAccess = (who: "s" | "t", hasOpenGrant: boolean) =>
+      departedAccountCleanup(callerOf(identityOf(who, { hasOpenGrant })), { ...account("claire").account, ownerLeft: true })
+    // `s` entre par l'accès seul (révoqué, il n'entre plus : `not_member`) ; `t`, membre simple, le garde sans lui.
+    expect([viaAccess("s", true), viaAccess("t", true), viaAccess("t", false)]).toEqual([true, true, false])
+  })
+
+  it("should keep a present member's account, and team or organisation accounts, out of the cleanup", () => {
+    expect([cleanup("ada", "claire", false), cleanup("ada", "ventes", true), cleanup("ada", "org", true)]).toEqual([false, false, false])
+  })
+
+  it("should leave the administrator's level on the account unchanged: no use, no sharing", () => {
+    expect(accountLevel("ada", "claire")).toBe(0)
   })
 })
 

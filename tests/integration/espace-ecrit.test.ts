@@ -4,13 +4,16 @@
 // dans le Privé de son auteur, et sa réponse le dit ; `space: "everyone"` crée dans Tout le monde ; un dossier d'équipe
 // ou un Privé nomme son espace ; sous une session, la base n'admet que l'espace du parent ou le Privé de l'auteur ; un
 // déplacement ou une copie ne partagent rien d'un dossier d'équipe ou de Tout le monde. Sous un dossier partagé de son
-// propre Privé, une page créée ou déplacée hérite du partage, sans refus, et la réponse dit à qui (décidé par Alexis le
-// 14/12/2026) ; `node.share` refuse toute l'organisation sur un Privé dès le récapitulatif. Les autres portes de création (`node.import_tree`, `table.import`, le dépôt
+// propre Privé, une page créée ou déplacée hérite du partage, et la réponse dit à qui (décidé par Alexis le
+// 14/12/2026) ; par `write` et `node.write_many`, la création s'y fait en deux temps, un résumé qui n'écrit rien puis
+// `confirm: true`, et `read` dit avec qui un contenu du Privé est partagé (décidé par Alexis le 18/12/2026) ; `node.share`
+// refuse toute l'organisation sur un Privé dès le récapitulatif. Les autres portes de création (`node.import_tree`, `table.import`, le dépôt
 // par lien) suivent la même règle ; `space` sur un nœud existant d'un autre espace est refusé. Portable : O de
 // `seedReferenceOrg`, sessions `asCaller`.
 import { strToU8, zipSync } from "fflate"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { nodeLevel } from "../../packages/plateforme/server/access"
+import { readNode } from "../../packages/plateforme/server/nodes/read"
 import { runCall, type CallInput } from "../../packages/plateforme/server/calls"
 import { duplicateNode } from "../../packages/plateforme/server/nodes/duplicate"
 import { moveNode } from "../../packages/plateforme/server/nodes/move"
@@ -300,14 +303,78 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
       expect((kept.result?.data as { result?: object } | undefined)?.result).not.toHaveProperty("access")
     })
 
-    it("should refuse node.share to the whole organisation on a private page at the summary, without a confirm_token", async () => {
+    it("should refuse node.share to the whole organisation on a private page at the summary, without a confirm_token, naming the way to everyone", async () => {
       const refused = await call("marc", { function: "node.share", arguments: { path: "private/marc/projets/plan", subject: "organisation", level: "read" } })
       expect(refused.result).toBeNull()
       expect(refused.error).toMatchObject({
         code: "invalid_arguments",
-        message: "private/marc/projets/plan is in a private space: share it with people or teams, not with the whole organisation.",
+        message:
+          `private/marc/projets/plan is in a private space: share it with people or teams, not with the whole organisation. To open it to everyone, pass it into everyone's space: call node.move to a folder of everyone with space: "destination", or use « Changer d'espace… » on its page.`,
       })
       expect(JSON.stringify(refused.error)).not.toContain("confirm_token")
+    })
+
+    // Décidé par Alexis le 18/12/2026 : un geste en deux temps. La porte de `write` et de `node.write_many` porte `confirm`.
+    const ASSISTANT: WriteOrigin = { kind: "agent", ctx: null, confirmable: true }
+    const EXPOSED = "shared through private/marc/projets: team Ventes (read), 2 people (write)"
+    const summary = (path: string) =>
+      `${path} would go in your private space, but it is ${EXPOSED} would see it. Nothing was written. Show this to the user and ask for explicit approval, then call again with confirm: true, or write it elsewhere in private/marc/.`
+
+    it("should write nothing for a creation under the shared folder without confirm, and say who would see it", async () => {
+      const asked = write("marc", page("private/marc/projets/note", { ops: [{ op: "set_markdown", text: "Une note sensible." }] }), ASSISTANT)
+      await expect(asked).rejects.toMatchObject({ code: "needs_confirmation", message: summary("private/marc/projets/note") })
+      expect(await ownerAt("private/marc/projets/note")).toBeUndefined()
+      // `confirm: false` ne confirme rien.
+      await expect(write("marc", page("private/marc/projets/note", { confirm: false }), ASSISTANT)).rejects.toMatchObject({ code: "needs_confirmation" })
+      expect(await ownerAt("private/marc/projets/note")).toBeUndefined()
+    })
+
+    it("should create it with confirm: true, the space line saying who sees it", async () => {
+      const done = await write("marc", page("private/marc/projets/note", { confirm: true, ops: [{ op: "set_markdown", text: "Une note sensible." }] }), ASSISTANT)
+      expect(done.text).toMatch(/^Published private\/marc\/projets\/note revision 1 /)
+      expect(done.text.split("\n").at(-1)).toBe(`Space: your private space, but it is ${EXPOSED} also see it. ${HINT}`)
+      expect(done.data).toMatchObject({ space: "private", exposed: [{ kind: "team", name: "Ventes", level: "read" }, { kind: "people", count: 2, level: "write" }] })
+      expect(await levels("lea", (await ownerAt("private/marc/projets/note"))!.id)).toEqual([1, 1])
+    })
+
+    it("should stay in one step in an unshared private folder, in a team's folder shared beyond it, under everyone, and for an edit", async () => {
+      const unshared = await write("marc", page("private/marc/brouillons/idee"), ASSISTANT)
+      expect(unshared.text.split("\n").at(-1)).toBe("Space: your private space: only you see it.")
+      const team = await write("lea", page("ventes/devis/dossier_support/offre_2"), ASSISTANT)
+      expect(team.data).toMatchObject({ space: "team", exposed: [{ kind: "team", name: "Support", level: "read" }] })
+      const everyone = await write("ada", page("annonces/note_du_jour", { space: "everyone" }), ASSISTANT)
+      expect(everyone.data).toMatchObject({ space: "everyone" })
+      const [plan] = await seed.admin<{ revision: number }[]>`select revision from platform.nodes where org_id = ${ref.org.id} and path = 'private/marc/projets/plan'`
+      const edited = await write("marc", { path: "private/marc/projets/plan", base_revision: plan!.revision, ops: [{ op: "set_markdown", text: "Ajout." }] }, ASSISTANT)
+      expect(edited.text).toMatch(new RegExp(`^Published private/marc/projets/plan revision ${plan!.revision + 1} `))
+    })
+
+    it("should ask the same in node.write_many, page by page, and create with confirm: true", async () => {
+      const pages = [page("private/marc/projets/lot"), page("private/marc/brouillons/lot")]
+      const asked = await call("marc", { function: "node.write_many", arguments: { pages } })
+      expect(asked.error).toBeNull()
+      expect(asked.result?.text.split("\n").slice(0, 2)).toEqual(["1 of 2 pages written, 1 refused.", `1. private/marc/projets/lot refused (needs_confirmation): ${summary("private/marc/projets/lot")}`])
+      expect(await ownerAt("private/marc/projets/lot")).toBeUndefined()
+      const confirmed = await call("marc", { function: "node.write_many", arguments: { pages: [{ ...pages[0], confirm: true }] } })
+      expect(confirmed.result?.text.split("\n")[0]).toBe("1 of 1 page written, 0 refused.")
+      expect(await ownerAt("private/marc/projets/lot")).toMatchObject({ owner_kind: "user", owner_user_id: ref.people.marc.id })
+    })
+
+    it("should say in the read header with whom a content of the caller's private space is shared, and no one when it is not", async () => {
+      const read = (person: Person, path: string) => readNode(dbOf(person), ref.identityOf(person), { path })
+      const folder = await read("marc", "private/marc/projets")
+      expect(folder.text).toContain(`\nowner: you (personal)\nshared with: team Ventes (read), 2 people (write), through private/marc/projets\naccess: manage`)
+      expect(folder.data).toMatchObject({ shared_with: [{ kind: "team", name: "Ventes", level: "read" }, { kind: "people", count: 2, level: "write" }] })
+      expect((await read("marc", "private/marc/projets/note")).text).toContain("\nshared with: team Ventes (read), 2 people (write), through private/marc/projets\n")
+      const alone = await read("marc", "private/marc/brouillons")
+      expect(alone.text).toContain("\nowner: you (personal)\nshared with: no one\naccess: manage")
+      expect(alone.data).toMatchObject({ shared_with: [] })
+      // Le Privé d'un autre, lu par partage, et le dossier d'une équipe : aucune ligne.
+      for (const [person, path] of [["paul", "private/marc/projets"], ["lea", "ventes/devis/dossier_support"]] as const) {
+        const other = await read(person, path)
+        expect(other.text).not.toContain("shared with:")
+        expect(other.data).not.toHaveProperty("shared_with")
+      }
     })
   })
 

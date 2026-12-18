@@ -4,7 +4,9 @@
 // par `call` sous un compte ordinaire de l'organisation, avec sa clé d'API ; ses fonctions et ses formulaires restent
 // invisibles d'une autre organisation, qui nomme le sien pareil, sous une session ordinaire comme sous celle du
 // personnel de la plateforme, qui voit les deux organisations, et sa clé interne, nommée d'une autre organisation, n'y
-// ouvre ni compte, ni sonde, ni connexion ; toute requête part par le transport gardé, et une
+// ouvre ni compte, ni sonde, ni connexion ; son espace déclaré se nomme comme sa clé (`connector.connect`, section
+// `functions`, opérations sur les comptes), dans l'organisation de la session seule, un connecteur de l'instance du même
+// nom gardant le sien, et les refus nomment la clé comme le lien ; toute requête part par le transport gardé, et une
 // adresse qui résout interne à l'appel, publique à l'écriture, est refusée ; une origine changée refuse le compte jusqu'à
 // une nouvelle saisie de sa clé ; une version qui ne se déclare plus est écartée ; l'export d'organisation n'emporte ni
 // compte ni activation d'un connecteur privé. Le réseau est simulé (`private-connector-wire.ts`) ; `fetch` lève s'il est
@@ -12,12 +14,15 @@
 import { randomBytes } from "node:crypto"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { orgRowsSql, TABLES } from "../../scripts/lib/org-transfer.mjs"
+import type { AdminDeps } from "../../packages/plateforme/mcp/admin/ops"
+import { CONNECTOR_OPS } from "../../packages/plateforme/mcp/admin/tools/connector"
 import type { CatalogFunction } from "../../packages/plateforme/server/catalog/define"
 import { orgAssistantFunctions, visibleOrgFunctions } from "../../packages/plateforme/server/catalog/org-catalog"
 import { runCall, type CallInput } from "../../packages/plateforme/server/calls"
 import { orgConnectorAccountForms, setAccountSecret } from "../../packages/plateforme/server/connectors/account-secret"
 import { createAccount } from "../../packages/plateforme/server/connectors/accounts"
 import { listConnectorsForOrg, loadOpenConnectors } from "../../packages/plateforme/server/connectors/activations"
+import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import { probeConnector } from "../../packages/plateforme/server/connectors/probe"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
 import { PlatformError } from "../../packages/plateforme/server/errors"
@@ -25,6 +30,7 @@ import { find } from "../../packages/plateforme/server/find"
 import { resolveIdentity, type Identity } from "../../packages/plateforme/server/identity"
 import { readNode } from "../../packages/plateforme/server/nodes/read"
 import { checkPrivateConnector, removePrivateConnector, savePrivateConnector } from "../../packages/plateforme/server/private-connectors/service"
+import { describedConnector } from "../factories/described-connector"
 import { HOST, hostDocument, ISSUER } from "../helpers/host-api"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { newWire, type Wire } from "../helpers/private-connector-wire"
@@ -82,6 +88,7 @@ describe.skipIf(!sqlConfigured || pending.length > 0)(suite, { timeout: 120_000 
   let staffOther: Session
   let ada: Session
   let outsider: Session
+  let lone: Session
   let key: string
   let theirKey: string
   let accountId: string
@@ -94,6 +101,12 @@ describe.skipIf(!sqlConfigured || pending.length > 0)(suite, { timeout: 120_000 
   const call = (session: Session, input: CallInput) =>
     runCall({ db: session.db, identity: session.identity, ctxCode: null, origin: ORIGIN, activeConnectors: () => loadOpenConnectors(session.db, session.identity.org.id) }, input)
   const search = (session: Session) => call(session, { function: `${ERP}.search_produits`, arguments: { q: "chaise" } })
+  // Le résultat d'un appel est `unknown` pour le type : `connector.connect` y rend le connecteur de son plan.
+  const connected = async (session: Session, connector: string) =>
+    ((await call(session, { function: "connector.connect", arguments: { connector } })).data.result as { connector: string }).connector
+  // Une opération d'`admin_connector` ne lit de ses dépendances que la base : le reste d'`AdminDeps` ne la concerne pas.
+  const op = (session: Session, name: keyof typeof CONNECTOR_OPS, input: Record<string, unknown>) =>
+    CONNECTOR_OPS[name].run({ deps: { db: session.db } as AdminDeps, identity: session.identity, input: { org: session.identity.org.slug, ...input }, ctx: "" })
 
   beforeAll(async () => {
     process.env.PLATFORM_VAULT_KEY = randomBytes(32).toString("base64")
@@ -113,6 +126,9 @@ describe.skipIf(!sqlConfigured || pending.length > 0)(suite, { timeout: 120_000 
     staffOther = await session(sam, other)
     ada = await session(o.people.ada, o)
     outsider = await session(other.people.ada, other)
+    // Une troisième organisation, sans connecteur privé.
+    const third = await fx.buildReferenceOrg()
+    lone = await session(third.people.ada, third)
     const saved = await savePrivateConnector(staff.db, staff.identity, erpDefinition())
     if (saved.kind !== "saved") throw new Error(`the ERP was not saved (${saved.kind})`)
     key = saved.view.key
@@ -302,6 +318,56 @@ describe.skipIf(!sqlConfigured || pending.length > 0)(suite, { timeout: 120_000 
       }
     }
     expect(leaks).toEqual([])
+  })
+
+  it("should take the declared namespace wherever a session names the connector, resolved in its own organisation only", async () => {
+    // `connector.connect`, la section `functions` de `read`, et les opérations sur les comptes d'`admin_connector`.
+    const section = async (session: Session, name: string) => (await readNode(session.db, session.identity, { path: "functions", section: name })).text.split("\n")[0]
+    // Chacune son ERP sous le même espace, le personnel de la plateforme, qui voit les deux organisations, compris.
+    for (const [session, own] of [[ada, key], [outsider, theirKey], [staff, key], [staffOther, theirKey]] as const) {
+      expect([await connected(session, ERP), await connected(session, own)]).toEqual([own, own])
+      expect(await section(session, ERP)).toBe(`2 functions of ${own} you can run:`)
+    }
+    const listed = await op(staff, "accounts", { connector: ERP })
+    expect([listed.target, listed.data]).toEqual([key, { accounts: [expect.objectContaining({ id: accountId, connector: key })] }])
+    expect((await op(ada, "activate", { connector: ERP })).target).toBe(key)
+    expect((await op(ada, "deactivate", { connector: ERP })).text).toMatch(new RegExp(`^About to deactivate ${key} in `))
+    const created = await op(ada, "create_account", { connector: ERP, account: "ERP par espace", owner: "org", mode: "reel" })
+    try {
+      expect(created.data).toEqual({ accounts: [expect.objectContaining({ label: "ERP par espace", connector: key })] })
+    } finally {
+      await fx.admin`delete from platform.accounts where org_id = ${o.org.id} and label = 'ERP par espace'`
+    }
+    // Une organisation sans connecteur privé sous cet espace : le nom reste inconnu, sans rien dire des deux autres.
+    const refused = [await refusal(connected(lone, ERP)), await refusal(section(lone, ERP)), await refusal(op(lone, "activate", { connector: ERP }))]
+    expect(refused.map((one) => [one.code, one.message.includes(key) || one.message.includes(theirKey)])).toEqual([
+      ["not_found", false],
+      ["invalid_arguments", false],
+      ["not_found", false],
+    ])
+    expect(refused[0].message.startsWith(`Unknown connector ${ERP}.`)).toBe(true)
+  })
+
+  it("should keep a name that a connector of the instance serves to that connector, the private one still reached by its key", async () => {
+    // L'enregistrement refuse un espace que l'instance sert ; un paquet monté ensuite peut en déclarer un du même nom.
+    registerConnectors([describedConnector(ERP)])
+    try {
+      expect([await connected(ada, ERP), await connected(ada, key)]).toEqual([ERP, key])
+      const read = await readNode(ada.db, ada.identity, { path: "functions", section: ERP })
+      expect(read.text).toContain(`- ${ERP}.get_company (read)`)
+      expect(read.text).not.toContain(`${ERP}.search_produits`)
+    } finally {
+      registerConnectors([])
+    }
+  })
+
+  it("should name the key in the account refusal of a contract, as the refusal of a call and the connection link do", async () => {
+    const read = await readNode(outsider.db, outsider.identity, { path: `${ERP}.search_produits` })
+    expect(read.text).toContain(`No ${theirKey} account you can use`)
+    expect(read.text).not.toContain(`No ${ERP} account`)
+    const refused = await refusal(search(outsider))
+    expect(refused.message).toContain(`No ${theirKey} account is connected for you`)
+    expect(refused.message).toContain(`/connect/${theirKey}?`)
   })
 
   it("should refuse a namespace that the API of the organisation's host serves", async () => {

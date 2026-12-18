@@ -130,7 +130,9 @@ Pour une application Next 15 (App Router) sur Supabase.
      sert le sous-arbre de ce nœud (une racine illisible ou inconnue : `not_found`) ; `?include=rules,file,links` ajoute à
      la demande les règles propres du nœud (`{ general, teams: [{ id, name, level }], people }`, sans nom de personne,
      `null` sans règle propre), le fichier d'une page réduite à un bloc `file` publié (`{ id, name, mime, size }`) et les
-     liens sortants publiés d'une procédure vers les nœuds lus (`[{ id, path }]`, `null` hors d'une procédure).
+     liens sortants publiés d'une procédure vers les nœuds lus (`[{ id, path }]`, `null` hors d'une procédure) ;
+     `?include=teams` ajoute, à côté de l'arbre, `teams` (les équipes de l'organisation par nom, `[{ slug, name }]`) et
+     `memberOf` (les dossiers des équipes de la personne), que le rail relit avec son arbre.
    - `GET nodes/describe?ids=<id>,<id>` : un lot de 100 identifiants au plus (au-delà, ou un identifiant mal formé :
      `invalid_arguments`), `{ nodes }` dans l'ordre demandé. Chacun porte l'état de `node.describe` (`state` : `present`,
      `trashed` ou `missing` ; `can_read`) ; un nœud illisible vaut `missing`, comme un inconnu. Un nœud `present` porte
@@ -149,7 +151,14 @@ Pour une application Next 15 (App Router) sur Supabase.
      nœuds suivants de `find`, treize au plus, sans extrait).
    - `GET nodes/links?path=|id=` : liens sortants et entrants d'un nœud (« Contenus liés »), avec l'`id` et le `kind`
      du nœud lié (`null` pour un lien sans cible).
-   - `GET nodes/impact?path=&new_path=` : qui gagne, perd ou change d'accès si le nœud se déplace.
+   - `GET nodes/impact?path=&new_path=` : qui gagne, perd ou change d'accès si le nœud se déplace ; `pass`, vers le
+     dossier d'une équipe ou de Tout le monde dont il n'a pas l'espace, le passage proposé dans cet espace
+     (`{ space, name, viewers, gained, heirs, blocked }`), sinon `null`. `POST nodes/move` `{ path, new_path, space? }` :
+     `space: "destination"` le fait passer dans l'espace de son nouveau parent avec ses descendants du même espace ; la
+     réponse porte `space` (`{ space, changed, followed }`).
+   - `GET nodes/space?path=&space=` et `POST nodes/space` `{ path, space }` : « Changer d'espace », vers `everyone`,
+     `team:<slug>` ou `private` (le Privé de l'appelant), aux règles d'un transfert ; l'aperçu rend `{ path, unchanged,
+     viewers, gained, heirs }`, le geste `{ path, changed }`. En processus : `spaceChangeImpact`, `changeSpace`.
    - `POST nodes/position` `{ path, after }` : range un nœud juste après un frère (`null` : en tête).
    - `POST nodes/duplicate` `{ path }` : copie le nœud et son sous-arbre, juste après lui, et rend l'`id` de la copie ; les fichiers joints
      que ses blocs publiés citent sont copiés sous des identifiants neufs (objets copiés dans le bucket).
@@ -1129,7 +1138,9 @@ pnpm exec oto-platform migrations check
   l'application.
 - `pnpm exec oto-platform --help` : usage et codes de sortie (0 succès, 1 refus, 2 usage incorrect).
 
-Après chaque montée de version du paquet : `sync`, puis le workflow de migrations de l'application.
+Après chaque montée de version du paquet : `sync`, puis le workflow de migrations de l'application. Une base qui porte
+déjà une migration de l'application plus récente que celles de la version : `supabase db push` les refuse sans
+`--include-all` (`migrations/README.md`, « Hôtes dont la base porte une migration plus récente que celles d'une version »).
 
 Sans la CLI Supabase, ni copie : `oto-platform migrations apply`, après `db prepare`, sur la connexion
 d'administration (`PLATFORM_ADMIN_DATABASE_URL`, ou `--db-url` sans mot de passe), à chaque déploiement.

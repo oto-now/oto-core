@@ -17,7 +17,6 @@
 // `access-levels.ts`, E01-S07).
 import {
   ACCESS_LEVEL_NAMES,
-  ACCOUNT_LEVEL_NAMES,
   nodePathSchema,
   setAccountRuleSchema,
   setNodeRuleSchema,
@@ -31,9 +30,12 @@ import {
 import {
   ACCESS_LEVELS,
   ACCOUNT_LEVELS,
+  accountLevel,
+  mayCleanDepartedAccount,
   nodeLevel,
   nodeLevels,
   nodeOwner,
+  refusePrivateOwnerRule,
   requireAccountLevel,
   requireNodeLevel,
   unknownPath,
@@ -42,6 +44,8 @@ import {
   type NodeAction,
   type Owner,
 } from "./access"
+import { namedAccountRules } from "./account-rule-names"
+import { accountOwner, accountRows, departedAccountRefusal } from "./connectors/account-rows"
 import type { PlatformDb } from "./db"
 import { leadNames, memberDirectory, ruleSubjects, teamsWithLeads } from "./directory"
 import { refuseOwnerTeamBelowOrg, teamPeople } from "./team-people"
@@ -53,8 +57,6 @@ import type { Tx } from "./sql"
 type NodeRef = { id: string; path: string; title: string }
 
 type RuleRow = { id: string; subject_team_id: string | null; subject_user_id: string | null; subject_org: boolean; level: string }
-
-type TeamName = { id: string; name: string }
 
 /** Le client de l'opération et sa transaction ouverte (`inTransaction`), que les décisions d'`access.ts` reprennent par `db`. */
 export type InOperation = { db: PlatformDb; sql: Tx }
@@ -84,15 +86,6 @@ async function readNode({ db, sql }: InOperation, identity: Identity, path: stri
   const level = action ? await requireNodeLevel(db, identity, data, action) : await nodeLevel(db, identity, data.id)
   if (level === ACCESS_LEVELS.none) throw new PlatformError("not_found", unknownPath(parsed.data))
   return { ...data, level }
-}
-
-/**
- * L'équipe propriétaire effective d'un nœud, pour le journal (H07) ; `null` hors d'une équipe. Lue
- * avant l'écriture : sa panne ne rend jamais une erreur sur une base déjà changée.
- */
-async function ownerTeam(db: PlatformDb, nodeId: string): Promise<string | null> {
-  const owner = await nodeOwner(db, nodeId)
-  return owner?.kind === "team" ? owner.teamId : null
 }
 
 /**
@@ -136,7 +129,7 @@ export async function nodeRulesIn({ db, sql }: InOperation, identity: Identity, 
     const led = names.length > 0
     ownerView = { kind: "team", teamId: team?.id, teamName: team?.name, leadName: led ? names.join(", ") : undefined, leadCount: led ? names.length : undefined }
   } else if (owner?.kind === "user") {
-    ownerView = { kind: "user", userName: nameOf(owner.userId) }
+    ownerView = { kind: "user", userId: owner.userId ?? undefined, userName: nameOf(owner.userId) }
   }
 
   const view = (rule: RuleRow): NodeRulesView["rules"][number] => {
@@ -243,7 +236,8 @@ export async function saveRule(
 
 /**
  * Pose une règle, ou remplace le niveau de la règle du même sujet (AC17, fiche D4), par `saveRule`
- * une fois le nœud géré, le niveau permis et le sujet reconnu.
+ * une fois le nœud géré, le sujet admis (jamais la personne d'un espace personnel sur son propre nœud,
+ * `owner_subject`), le niveau permis et le sujet reconnu.
  */
 export async function setNodeRule(
   db: PlatformDb,
@@ -255,9 +249,11 @@ export async function setNodeRule(
   const { path, subject, level } = parsed.data
   return inTransaction(db, "setNodeRule", async (sql) => {
     const node = await readNode({ db, sql }, identity, path, "share")
+    const owner = await nodeOwner(db, node.id)
+    if (subject.kind === "user") refusePrivateOwnerRule(owner, subject.id, node.path)
     if (level === "manage") requireAdmin(identity, "grant the manage level")
     await requireSubject(sql, identity, subject)
-    const teamId = await ownerTeam(db, node.id)
+    const teamId = owner?.kind === "team" ? owner.teamId : null
     if (subject.kind === "team" && subject.id === teamId) await refuseOwnerTeamBelowOrg(db, identity, node, level)
 
     const target = { column: "node_id" as const, id: node.id }
@@ -284,7 +280,10 @@ export async function removeRule(db: PlatformDb, identity: Identity, ruleId: unk
     await requireNodeLevel(db, identity, node, "share").catch((refusal: unknown) => {
       throw isPlatformError(refusal) && refusal.code === "not_found" ? unknownRule() : refusal
     })
-    const teamId = await ownerTeam(db, node.id)
+    // L'équipe propriétaire effective, pour le journal (H07), lue avant l'écriture : sa panne ne rend jamais une erreur sur
+    // une base déjà changée.
+    const owner = await nodeOwner(db, node.id)
+    const teamId = owner?.kind === "team" ? owner.teamId : null
 
     const deleted = await sql`delete from platform.access_rules where id = ${id} returning id`
     if (deleted.length === 0) throw changedMeanwhile("removeRule", id, rulesChanged(node.path))
@@ -302,7 +301,7 @@ export async function removeRule(db: PlatformDb, identity: Identity, ruleId: unk
 // dans la transaction qui l'écrit ; qui gère le compte le lit (`listAccountShareJournal`).
 
 /** Une règle d'un compte : son sujet nommé et son niveau, sur l'échelle des comptes. */
-type AccountRuleView = { id: string; subject: { kind: "team" | "user"; id: string; name: string }; level: AccountLevelName }
+export type AccountRuleView = { id: string; subject: { kind: "team" | "user"; id: string; name: string }; level: AccountLevelName }
 
 /**
  * Les règles d'un compte telles que les lit le MCP admin : le compte, son propriétaire, le niveau de l'appelant, les
@@ -316,13 +315,6 @@ export type AccountRulesView = {
   rules: AccountRuleView[]
   general: { id: string; level: AccountLevelName } | null
 }
-
-/** Le niveau d'une règle de compte lu en base, nommé comme `ACCOUNT_LEVEL_NAMES` ; toute autre valeur : `none`. */
-export function accountLevelName(value: string): AccountLevelName {
-  return ACCOUNT_LEVEL_NAMES.find((name) => name === value) ?? "none"
-}
-
-type AccountRow = { id: string; label: string; owner_kind: string; owner_team_id: string | null; owner_user_id: string | null }
 
 /**
  * Une règle qui nommerait la personne d'un compte personnel ne changerait rien : elle le gère avant toute règle
@@ -343,58 +335,36 @@ function accountRulesChanged(label: string): string {
 /**
  * Le compte de l'organisation et son propriétaire (H67) ; le niveau `needed` exigé de l'appelant, sinon le
  * refus d'`access.ts`. Un compte invisible (niveau 0) répond comme un identifiant inconnu, sans son libellé (H68).
+ * `cleanup` : la gestion, ou, sans elle, le droit de l'administrateur sur le compte personnel d'un membre parti
+ * (`mayCleanDepartedAccount`), pour en lire et en retirer les partages, jamais pour s'en servir.
  */
-export async function readAccount({ db, sql }: InOperation, identity: Identity, accountId: string, needed: AccountLevel) {
+export async function readAccount({ db, sql }: InOperation, identity: Identity, accountId: string, needed: AccountLevel | "cleanup") {
   const unknownAccount = () => new PlatformError("not_found", `Unknown account ${accountId}.`)
-  const [row] = await sql<AccountRow[]>`
-    select id, label, owner_kind, owner_team_id, owner_user_id from platform.accounts where id = ${accountId} and org_id = ${identity.org.id}`
+  const [row] = await accountRows(sql, identity.org.id, { id: accountId })
   if (!row) throw unknownAccount()
-  const level = await requireAccountLevel(db, identity, { id: row.id, label: row.label }, needed).catch((refusal: unknown) => {
-    throw isPlatformError(refusal) && refusal.code === "not_found" ? unknownAccount() : refusal
-  })
-  const kind: Owner["kind"] = row.owner_kind === "team" || row.owner_kind === "user" ? row.owner_kind : "org"
-  const owner: Owner = { kind, teamId: row.owner_team_id, userId: row.owner_user_id }
-  return { id: row.id, label: row.label, owner, level, teamId: kind === "team" ? row.owner_team_id : null }
+  const { kind, teamId, userId } = accountOwner(row)
+  const owner: Owner = { kind, teamId, userId }
+  const departed = needed === "cleanup" && mayCleanDepartedAccount(identity, { id: row.id, owner, ownerLeft: row.owner_left })
+  const level = departed
+    ? await accountLevel(db, identity, row.id)
+    : await requireAccountLevel(db, identity, { id: row.id, label: row.label }, needed === "cleanup" ? ACCOUNT_LEVELS.manage : needed).catch((refusal: unknown) => {
+        throw isPlatformError(refusal) && refusal.code === "not_found" ? unknownAccount() : refusal
+      })
+  return { id: row.id, label: row.label, owner, ownerLeft: row.owner_left, level, teamId: kind === "team" ? teamId : null }
 }
 
 /**
  * Les règles d'un compte, pour qui le gère (`ACCOUNT_LEVELS.manage`, comme son journal des partages : la liste nomme
- * les personnes et les équipes avec qui il est partagé) : les équipes, puis les personnes, par nom. Un lecteur sans la
- * gestion reçoit le refus de `readAccount`. Les règles, puis les noms de leurs équipes, se lisent l'une après l'autre
- * dans la transaction de l'opération.
+ * les personnes et les équipes avec qui il est partagé), et pour l'administrateur du compte personnel d'un membre parti,
+ * qui en retire les partages (`cleanup`) : les équipes, puis les personnes, par nom (`namedAccountRules`). Un lecteur
+ * sans la gestion reçoit le refus de `readAccount`.
  */
 export async function listAccountRules(db: PlatformDb, identity: Identity, accountId: unknown): Promise<AccountRulesView> {
   const id = parseId(accountId, "account")
   return inTransaction(db, "listAccountRules", async (sql) => {
-    const account = await readAccount({ db, sql }, identity, id, ACCOUNT_LEVELS.manage)
-    // Rangées par id, comme les pages qu'en lisait PostgREST : un même nom garde son ordre.
-    const rows = await sql<RuleRow[]>`
-      select id, subject_team_id, subject_user_id, subject_org, level from platform.access_rules
-       where org_id = ${identity.org.id} and account_id = ${account.id} order by id`
-    const teamIds = [...new Set(rows.flatMap((row) => (row.subject_team_id ? [row.subject_team_id] : [])))]
-    const readTeams = async (): Promise<TeamName[]> =>
-      teamIds.length === 0 ? [] : sql<TeamName[]>`select id, name from platform.teams where org_id = ${identity.org.id} and id = any(${teamIds})`
-    const [teams, directory] = await Promise.all([readTeams(), memberDirectory(db, identity.org.id)])
-    const teamName = new Map(teams.map((team) => [team.id, team.name]))
-    const personName = new Map(directory.map((person) => [person.userId, person.name]))
-    const rules = rows
-      .filter((rule) => !rule.subject_org)
-      .map((rule): AccountRuleView => {
-        const subject = rule.subject_team_id
-          ? { kind: "team" as const, id: rule.subject_team_id, name: teamName.get(rule.subject_team_id) ?? rule.subject_team_id }
-          : { kind: "user" as const, id: rule.subject_user_id ?? "", name: personName.get(rule.subject_user_id ?? "") ?? rule.subject_user_id ?? "" }
-        return { id: rule.id, subject, level: accountLevelName(rule.level) }
-      })
-    rules.sort((a, b) => Number(a.subject.kind === "user") - Number(b.subject.kind === "user") || a.subject.name.localeCompare(b.subject.name, "fr"))
-    const general = rows.find((rule) => rule.subject_org)
-    return {
-      id: account.id,
-      label: account.label,
-      owner: account.owner,
-      viewerLevel: account.level,
-      rules,
-      general: general ? { id: general.id, level: accountLevelName(general.level) } : null,
-    }
+    const account = await readAccount({ db, sql }, identity, id, "cleanup")
+    const named = (await namedAccountRules({ db, sql }, identity, [account.id])).get(account.id)
+    return { id: account.id, label: account.label, owner: account.owner, viewerLevel: account.level, rules: named?.rules ?? [], general: named?.general ?? null }
   })
 }
 
@@ -403,7 +373,10 @@ export async function listAccountRules(db: PlatformDb, identity: Identity, accou
  * `setNodeRule`) : pour une équipe, une personne ou toute l'organisation (`subject.kind` `org`, partage des comptes),
  * au niveau `read`, `write`, `sensitive` ou, par l'administrateur, `manage`. La gestion du compte est exigée avant
  * toute écriture ; sans elle, aucune requête d'écriture ne part. Une règle qui nommerait la personne d'un compte
- * personnel est refusée (`invalid_arguments`, `details.reason` `owner_subject`) : elle ne changerait rien. Le journal des partages en garde la trace (déclencheur).
+ * personnel est refusée (`invalid_arguments`, `details.reason` `owner_subject`) : elle ne changerait rien. Toute règle sur
+ * le compte personnel d'une personne partie de l'organisation (`owner_left`) est refusée (`forbidden`), quel que soit le
+ * niveau de l'appelant, comme les autres gestes sur ce compte (`managedAccount`) : son administrateur en retire les
+ * partages (`removeAccountRule`) ou le supprime. Le journal des partages en garde la trace (déclencheur).
  */
 export async function setAccountRule(
   db: PlatformDb,
@@ -415,6 +388,7 @@ export async function setAccountRule(
   const { subject, level } = parsed.data
   return inTransaction(db, "setAccountRule", async (sql) => {
     const account = await readAccount({ db, sql }, identity, parsed.data.accountId, ACCOUNT_LEVELS.manage)
+    if (account.ownerLeft) throw departedAccountRefusal("Sharing", account.label)
     if (account.owner.kind === "user" && subject.kind === "user" && subject.id === account.owner.userId) throw ownerRuleRefusal(account.label)
     if (level === "manage") requireAdmin(identity, "grant the manage level")
     if (subject.kind !== "org") await requireSubject(sql, identity, subject)
@@ -430,8 +404,9 @@ export async function setAccountRule(
 }
 
 /**
- * Retire une règle d'un compte, à la gestion du compte, comme on la pose. La règle d'un compte que
- * l'appelant ne voit pas est introuvable, comme une règle inconnue (H68). `removeRule` ne vise que les
+ * Retire une règle d'un compte, à la gestion du compte, comme on la pose, ou par l'administrateur du compte personnel
+ * d'un membre parti (`cleanup`, `mayCleanDepartedAccount`), qui en retire les partages sans s'en servir. La règle d'un
+ * compte que l'appelant ne voit pas est introuvable, comme une règle inconnue (H68). `removeRule` ne vise que les
  * règles d'un nœud : sa route et son écran restent ceux d'E05-S03.
  */
 export async function removeAccountRule(db: PlatformDb, identity: Identity, ruleId: unknown): Promise<Mutation<{ id: string; accountId: string; label: string }>> {
@@ -441,7 +416,7 @@ export async function removeAccountRule(db: PlatformDb, identity: Identity, rule
     const [rule] = await sql<{ id: string; account_id: string | null }[]>`select id, account_id from platform.access_rules where id = ${id} and org_id = ${identity.org.id}`
     const ruleAccount = rule?.account_id
     if (!ruleAccount) throw unknownRule()
-    const account = await readAccount({ db, sql }, identity, ruleAccount, ACCOUNT_LEVELS.manage).catch((refusal: unknown) => {
+    const account = await readAccount({ db, sql }, identity, ruleAccount, "cleanup").catch((refusal: unknown) => {
       throw isPlatformError(refusal) && refusal.code === "not_found" ? unknownRule() : refusal
     })
     const deleted = await sql`delete from platform.access_rules where id = ${id} returning id`

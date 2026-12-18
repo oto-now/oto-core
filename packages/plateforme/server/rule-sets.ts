@@ -2,14 +2,15 @@
 // (`rule-sets-impact.ts`) : chaque nœud reçoit un jeu complet de règles propres, dans une transaction, tout ou rien.
 // Les droits sont ceux d'une règle seule (`setNodeRule`, `setGeneralAccess`), décidés avant la requête et pour tous les
 // nœuds avant la moindre écriture : la gestion de chaque nœud (`share`), l'administrateur pour une règle `manage` neuve
-// ou changée, pas d'accès général dans un espace personnel, un sujet de l'organisation, l'équipe propriétaire jamais sous
-// toute l'organisation. Un seul refus, et rien ne s'écrit ; la réponse nomme chaque nœud qui bloque. Les lectures et
-// l'écriture sont en nombre fixe, quel que soit le nombre de nœuds. Sans lui, « Aligner » N sous-pages s'arrête à
-// mi-chemin au premier refus, et « Annuler » n'a pas d'état d'avant.
+// ou changée, pas d'accès général dans un espace personnel ni de règle qui nomme sa personne, un sujet de l'organisation,
+// l'équipe propriétaire jamais sous toute l'organisation. Un seul refus, et rien ne s'écrit ; la réponse nomme chaque
+// nœud qui bloque. Les lectures et l'écriture sont en nombre fixe, quel que soit le nombre de nœuds. Sans lui, « Aligner »
+// N sous-pages s'arrête à mi-chemin au premier refus, et « Annuler » n'a pas d'état d'avant.
 import { ACCESS_LEVEL_NAMES, nodeRulesBodySchema, type AccessLevelName, type NodeRuleSet, type NodeRulesWritten, type RuleSetInput, type RuleSetRefusal } from "../schemas"
-import { ACCESS_LEVELS, describeOwner, isOrgAdmin, plainCaller, reservedTo, ruleSetFacts, unknownPath, type AccessLevel, type OwnRule, type RuleSetNode } from "./access"
+import { ACCESS_LEVELS, describeOwner, isOrgAdmin, namesPrivateOwner, plainCaller, privateOwnerRule, reservedTo, ruleSetFacts, unknownPath, type AccessLevel, type OwnRule, type RuleSetNode } from "./access"
 import type { PlatformDb } from "./db"
 import { changedMeanwhile, inTransaction, invalidInput, PlatformError } from "./errors"
+import { privateToOrganisationRule } from "./general-access"
 import type { Identity } from "./identity"
 import type { Mutation } from "./members"
 import { teamNames } from "./nodes/tree-parts"
@@ -81,7 +82,8 @@ const invalid = (message: string): Refusal => ({ code: "invalid_arguments", mess
 /**
  * La règle refusée d'un nœud lu et géré, sinon `null` ; seulement si son jeu change quelque chose. Les refus d'une règle
  * seule (`setNodeRule`, `setGeneralAccess`), même message : `manage` neuf ou changé, à l'administrateur ; pas d'accès
- * général dans un espace personnel ; un sujet de l'organisation ; l'équipe propriétaire jamais sous toute l'organisation.
+ * général dans un espace personnel, ni de règle neuve ou changée qui nomme sa personne (`owner_subject`) ; un sujet de
+ * l'organisation ; l'équipe propriétaire jamais sous toute l'organisation.
  */
 function ruleRefusal(identity: Identity, planned: PlannedNode, context: { organisation: AccessLevel; teams: Map<string, string>; people: Set<string> }): Refusal | null {
   const { node, facts, replaced } = planned
@@ -90,8 +92,10 @@ function ruleRefusal(identity: Identity, planned: PlannedNode, context: { organi
     return { code: "forbidden", message: `Only an administrator of ${identity.org.name} can grant the manage level.` }
   }
   if (facts.owner?.kind === "user" && replaced.some((rule) => rule.org)) {
-    return invalid(`${node.path} is in a private space: share it with people or teams, not with the whole organisation.`)
+    return invalid(privateToOrganisationRule(node.path))
   }
+  // Une règle neuve ou changée qui nomme la personne de l'espace personnel ; une règle déjà posée, qui ne compte plus, reste.
+  if (differing(replaced, facts.rules).some((rule) => namesPrivateOwner(facts.owner, rule.userId))) return invalid(privateOwnerRule(node.path))
   const team = replaced.find((rule) => rule.teamId !== null && !context.teams.has(rule.teamId))
   if (team) return invalid(`No team ${team.teamId} in ${identity.org.name}.`)
   const person = replaced.find((rule) => rule.userId !== null && !context.people.has(rule.userId))

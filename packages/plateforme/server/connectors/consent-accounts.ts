@@ -8,7 +8,8 @@
 // (`account-secret.ts`) : sans ce module, chacun redirait ses refus.
 import { declaredConnector } from "../catalog/connector-source"
 import type { PlatformError } from "../errors"
-import type { AccountOwner, ConnectorAccount } from "./accounts"
+import type { AccountOwner } from "./account-rows"
+import type { ConnectorAccount } from "./accounts"
 import { connectRefusal, ownerNameOf, refusalFromPlan, type ConnectionPlan, type ConnectWhere } from "./connect-link"
 
 /**

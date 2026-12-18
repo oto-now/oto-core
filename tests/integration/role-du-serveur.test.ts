@@ -36,6 +36,8 @@ const CALLABLE: Record<string, string> = {
   "platform.consume_upload_ticket(uuid,text,boolean)": "anon: consumes the ticket whose token the caller holds, nothing affirmed",
   "platform.connector_consent_origin(text)": "read (anon): the origin a pending consent request retains, by the hash of its state",
   "platform.create_org(text,text,text,text[])": "reserved to the platform team, whose decision the arguments are",
+  "platform.delete_departed_account(uuid)":
+    "the administrator deletes the personal account of a former member (deleteAccount); membership, role and owner read in the base under lock; nothing affirmed",
   "platform.discard_draft(uuid,timestamp with time zone)": "the person's own gesture on a draft",
   "platform.duplicate_subtree(uuid,uuid[],text,text,double precision)":
     "the person's own copy; the descendants copied are those the service decided readable, checked inside the organisation only (access rules: lot 2)",
@@ -47,6 +49,8 @@ const CALLABLE: Record<string, string> = {
   "platform.is_staff()": "read",
   "platform.keep_transit_file(uuid,uuid)": "the author keeps her transit file on a node she writes (keepTransitFile, 20261021230000): it sets the node and lifts the expiry, nothing else; nothing affirmed",
   "platform.leads_team(uuid)": "read: whether the caller leads the team, for the policy team_members_delete_admin",
+  "platform.manages_account(uuid)": "read: whether the caller manages the account, for the policies of access_rules (20261218100938)",
+  "platform.may_clean_departed_account(uuid)": "read: whether the caller administers the personal account of a former member, for the policy access_rules_delete_manager (20261218100938)",
   "platform.member_directory(uuid)": "read",
   "platform.member_orgs()": "read",
   "platform.my_hosted_accounts(text)": "read",

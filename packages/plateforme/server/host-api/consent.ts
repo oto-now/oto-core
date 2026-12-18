@@ -6,7 +6,8 @@
 // n'atteindrait pas l'API de l'hôte.
 import type { FunctionContext } from "../catalog/define"
 import { ownConsentCredential } from "../connectors/account-secret"
-import { accountRows, summary } from "../connectors/accounts"
+import { accountRows } from "../connectors/account-rows"
+import { summary } from "../connectors/accounts"
 import { connectRefusal } from "../connectors/connect-link"
 import { HOST_CONSENT_CONNECTOR } from "../connectors/definition"
 import { consentAccessToken } from "../connectors/oauth-user"

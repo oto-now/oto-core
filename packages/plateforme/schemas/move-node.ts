@@ -3,6 +3,11 @@
 import * as z from "zod/v4"
 import { NODE_ID_EXAMPLE, nodeIdSchema, nodePathSchema, refinePathOrId } from "./nodes"
 
+/** L'espace d'un nœud déplacé : le sien (`keep`), ou celui de son nouveau parent (`destination`). */
+export const MOVE_SPACES = ["keep", "destination"] as const
+
+export type MoveSpace = (typeof MOVE_SPACES)[number]
+
 /**
  * Le déplacement d'un nœud (E03-S07, AC14, P12) : un seul schéma pour la route
  * `POST /api/platform/nodes/move`, le formulaire « Déplacer… » d'E05-S02 et `moveNode`. Sans lui,
@@ -14,6 +19,13 @@ export const moveNodeSchema = z.strictObject({
   new_path: nodePathSchema.describe(
     "Path it moves to, e.g. ventes/procedures/relance_devis; its parent must exist. The pages under it follow, and the old paths still lead to it.",
   ),
+  // Passer dans l'espace de la destination (décidé par JB le 17/12/2026) : un choix explicite, jamais un défaut.
+  space: z
+    .enum(MOVE_SPACES)
+    .optional()
+    .describe(
+      "keep (default): the content keeps its space, a private content stays private under a team's or everyone's folder. destination: it joins the space of its new parent (a team, everyone, or your private space), with the contents under it of the same space; new_path may then be its current path.",
+    ),
 })
 
 export type MoveNodeInput = z.infer<typeof moveNodeSchema>

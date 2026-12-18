@@ -203,9 +203,11 @@ const ROLE_REQUIRED: Record<string, string> = {
   team_members_insert_admin: "addTeamMember (server/teams.ts): requireComposer, isOrgAdmin, or a lead adding a member (leadsTeam); setSoleLead: isOrgAdmin",
   team_members_update_admin: "setTeamMemberRole, setSoleLead (server/teams.ts): requireAdmin, isOrgAdmin",
   org_domains_insert_admin: "addHost (server/admin/hosts.ts): requireStaffAdmin, isStaff and isOrgAdmin",
-  access_rules_insert_manager: "setNodeRule, setGeneralAccess, setAccountRule (server/rules.ts, general-access.ts): the share level of the node (node_level_for >= 3), manage by isOrgAdmin; an account rule otherwise left to membership (accountLevelOf)",
-  access_rules_update_manager: "saveRule for setNodeRule, setGeneralAccess, setAccountRule (server/rules.ts, general-access.ts): as access_rules_insert_manager",
-  access_rules_delete_manager: "removeRule, setGeneralAccess (server/rules.ts, general-access.ts): the share level of the node (node_level_for >= 3); an account rule left to membership (accountLevelOf)",
+  access_rules_insert_manager:
+    "setNodeRule, setGeneralAccess, setAccountRule (server/rules.ts, general-access.ts): the share level of the node (node_level_for >= 3), manage by isOrgAdmin, never the person of the private space of the node (refusePrivateOwnerRule, owner_subject, 20261218100938); an account rule, the manage level of the account (readAccount, accountLevelOf; manages_account, 20261218100938)",
+  access_rules_update_manager: "saveRule for setNodeRule, setGeneralAccess, setAccountRule (server/rules.ts, general-access.ts): as access_rules_insert_manager, owner_subject and the manage level of the account included",
+  access_rules_delete_manager:
+    "removeRule, setGeneralAccess, removeAccountRule (server/rules.ts, general-access.ts): the share level of the node (node_level_for >= 3); an account rule, the manage level of the account (manages_account) or the administrator of a former member's personal account (mayCleanDepartedAccount, may_clean_departed_account, 20261218100938)",
   accounts_insert_admin: "createAccount (server/connectors/accounts.ts): requireCreationRight, isOrgAdmin, or a lead of the owning team (leadsTeam)",
   connector_activations_insert_admin: "activateConnector (server/connectors/activations.ts): checkedConnector, isOrgAdmin",
   connector_activations_update_admin: "activateConnector, deactivateConnector (server/connectors/activations.ts): checkedConnector, isOrgAdmin",
@@ -259,7 +261,7 @@ const STAFF_ROLE_REQUIRED = [
 ]
 
 /** Un niveau ou un rôle calculé en base. */
-const RIGHT_FUNCTION = /\b(node_level_for|node_level_of|is_org_admin|leads_team)\s*\(/i
+const RIGHT_FUNCTION = /\b(node_level_for|node_level_of|manages_account|may_clean_departed_account|is_org_admin|leads_team)\s*\(/i
 /** Le responsable d'équipe comparé à l'appelant, dans un sens ou dans l'autre. */
 const LEAD_IS_CALLER = /lead_user_id\s*=\s*\(?\s*(select\s+)?auth\.uid\(\)|auth\.uid\(\)\s*\)?\s*=\s*(\w+\.)?lead_user_id/i
 const CREATE_POLICY = /^create policy (\w+) on platform\.(\w+)(?: as \w+)?(?: for (\w+))?/i
@@ -286,7 +288,7 @@ const LEVEL_REQUIRED_FUNCTIONS: Record<string, string> = {
     "publishNode (server/nodes/publish.ts): requireNodeLevel publish, node_level_for >= 2",
   "discard_draft(p_node uuid, p_draft_stamp timestamp with time zone)": "discardPlan (server/nodes/discard.ts): requireNodeLevel write, node_level_for >= 2; a page never published refused",
   "duplicate_subtree(p_source uuid, p_nodes uuid[], p_segment text, p_title text, p_position double precision)":
-    "duplicateNode (server/nodes/duplicate.ts): findNode and copiedDescendants, node_level_for >= 1; its parent, node_level_for >= 2",
+    "duplicateNode (server/nodes/duplicate.ts): findNode and copiedDescendants, node_level_for >= 1; its parent, node_level_for >= 2; no copied rule naming the person of a private copy (20261218100938)",
 }
 
 /**

@@ -1,7 +1,7 @@
 // Opérations d'`admin_connector` (E08-S06, AC7 à AC13) : catalogue, activations et comptes d'E04-S01,
 // impact d'une désactivation et comptes de l'organisation d'E08-S03, règles d'un compte
-// (`server/rules.ts`) ; un compte s'adresse par son libellé (N6), une équipe par son slug. Aucun droit
-// ne se décide ici (H123) : chaque service décide le sien, et son refus est rendu tel quel.
+// (`server/rules.ts`), comptes personnels des membres partis (`departed-accounts.ts`) ; un compte s'adresse par son
+// libellé (N6), une équipe par son slug. Aucun droit ne se décide ici (H123) : chaque service décide le sien, et son refus est rendu tel quel.
 import * as z from "zod/v4"
 import { accountOwnerRefSchema, connectorRefSchema, createAccountSchema, orgSlugSchema, setAccountRuleSchema, type AccountView, type OrgConnector } from "../../../schemas"
 import { findAccount, ownerWords, readRef, resolveRef } from "../../../server/admin/context"
@@ -11,10 +11,12 @@ import { quotedDescription } from "../../../server/connectors/account-refusals"
 import { createAccount, listOrgAccounts, markWords } from "../../../server/connectors/accounts"
 import { activateConnector, deactivateConnector, deactivationImpact, listConnectorsForOrg } from "../../../server/connectors/activations"
 import { modeLabel } from "../../../server/connectors/modes"
+import { namedConnector } from "../../../server/private-connectors/served"
 import { listAccountRules, removeAccountRule, setAccountRule } from "../../../server/rules"
 import { firstOf, listLines, nothingWas, renderHelp, targetOf, type AdminOutput, type OpCall, type OpTable } from "../ops"
 import { accountRuleOf, noRuleFor, readAccountSubject, rulesOutput, ruleSetText } from "../rule-texts"
 import { activableData, catalogue } from "./catalogue"
+import { ACCOUNT_HOMONYMS, DEPARTED_ACCOUNT_OPS, ruleAccount } from "./departed-accounts"
 import { HOST_API_OPS } from "./host-api"
 import { PRIVATE_CONNECTOR_OPS } from "./private-connector"
 import { SEAT_OPS } from "./seats"
@@ -25,6 +27,14 @@ const ACCOUNT_DEFAULTS =
   "Without a rule, members read an organisation account, its team uses a team account up to its sensitive functions, its owner manages a personal one. A sensitive function needs the level sensitive, above write."
 const AFTER_ACCOUNT_RULES = ["admin_connector account_rules"]
 
+/**
+ * Le connecteur que nomme l'opération, dans l'organisation visée : un connecteur privé par sa clé ou par son espace
+ * déclaré (`namedConnector`, `connecteurs-prives.md` § Espace servi et clé) ; la suite ne voit que sa clé.
+ */
+async function connectorOf(call: OpCall): Promise<string> {
+  return (await namedConnector(call.deps.db, targetOf(call), String(call.input.connector))).connector
+}
+
 /** L'état du connecteur nommé dans l'organisation, lu avant d'écrire (AC8, AC9) ; `undefined` : ni activable ni connu. */
 async function stateOf(call: OpCall, connector: string): Promise<OrgConnector | undefined> {
   return (await listConnectorsForOrg(call.deps.db, targetOf(call))).find((candidate) => candidate.connector === connector)
@@ -32,7 +42,7 @@ async function stateOf(call: OpCall, connector: string): Promise<OrgConnector | 
 
 async function activate(call: OpCall): Promise<AdminOutput> {
   const identity = targetOf(call)
-  const connector = String(call.input.connector)
+  const connector = await connectorOf(call)
   const org = identity.org.slug
   const next = ["admin_connector create_account", "admin_connector catalogue"]
   const current = await stateOf(call, connector)
@@ -56,7 +66,7 @@ function accountsKept(count: number): string {
 async function deactivate(call: OpCall): Promise<AdminOutput> {
   const { db } = call.deps
   const identity = targetOf(call)
-  const connector = String(call.input.connector)
+  const connector = await connectorOf(call)
   const org = identity.org.slug
   const current = await stateOf(call, connector)
   // Déjà fermé : rien à écrire ; jamais activé, il se ferme d'avance (`deactivateConnector`), après le même récapitulatif.
@@ -84,7 +94,7 @@ const accountData = (account: AccountView) => ({
 
 async function accounts(call: OpCall): Promise<AdminOutput> {
   const identity = targetOf(call)
-  const connector = typeof call.input.connector === "string" ? call.input.connector : null
+  const connector = typeof call.input.connector === "string" ? await connectorOf(call) : null
   const all = await listOrgAccounts(call.deps.db, identity)
   const shown = connector ? all.filter((account) => account.connector === connector) : all
   const output = { target: connector, nextActions: ["admin_connector create_account"] }
@@ -102,8 +112,8 @@ async function createAccountOp(call: OpCall): Promise<AdminOutput> {
   const identity = targetOf(call)
   const owner = await resolveRef(db, identity, readRef(accountOwnerRefSchema, call.input.owner))
   const team = owner.kind === "team" ? { owner_kind: "team", team_id: owner.team.id } : { owner_kind: "org" }
-  const { connector, account: label, mode } = call.input
-  const created = await createAccount(db, identity, { connector, label, mode, ...team })
+  const { account: label, mode } = call.input
+  const created = await createAccount(db, identity, { connector: await connectorOf(call), label, mode, ...team })
   const owned = await ownerDescription(db, identity, created.owner)
   const after =
     created.mode === "simule"
@@ -152,7 +162,7 @@ async function addAccountRule(call: OpCall): Promise<AdminOutput> {
 async function removeAccountRuleOp(call: OpCall): Promise<AdminOutput> {
   const { db } = call.deps
   const identity = targetOf(call)
-  const account = await findAccount(db, identity, { label: String(call.input.account) })
+  const account = await ruleAccount(call)
   const subject = await readAccountSubject(db, identity, call.input.subject)
   const rule = accountRuleOf(await listAccountRules(db, identity, account.id), subject.subject)
   if (!rule) throw noRuleFor(subject, `account ${account.label}`)
@@ -170,7 +180,7 @@ const ref = z.string()
 const builtIn = "invalid_arguments: table is built in: it is always active and has no accounts."
 const unknownConnector = "not_found: Unknown connector <x>. Connectors you can activate: <list>."
 const unknownAccount = "not_found: No account labelled <label> in <org>. Accounts: <list>."
-const homonyms = "ambiguous_account: Several accounts are labelled <label> in <org>: <list with ids>. Ask which one is meant, then name it by its id."
+const homonyms = ACCOUNT_HOMONYMS
 
 export const CONNECTOR_OPS: OpTable = {
   help: {
@@ -283,4 +293,6 @@ export const CONNECTOR_OPS: OpTable = {
   ...PRIVATE_CONNECTOR_OPS,
   // Les sièges désignés d'un connecteur à clé de l'hôte, ajoutés en dernier pour la même raison.
   ...SEAT_OPS,
+  // Les comptes personnels des membres partis, ajoutés en dernier pour la même raison.
+  ...DEPARTED_ACCOUNT_OPS,
 }

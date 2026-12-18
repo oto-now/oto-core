@@ -10,7 +10,8 @@
 // l'écran reste ouvert. Retiré : Agents, compteurs, premier jour, squelette (les données
 // arrivent avec la page). Ajouté (fiche D90 B) : sous 768 px, le bouton « Menu » ouvre le rail en tiroir,
 // qu'oto-frontend laissait sans déclencheur ; son bouton est le `.oto-rail-toggle` du design system.
-// E11-S20 : l'arbre servi est l'état de départ, remplacé par les relectures du rail (`useArbreDuRail`). #221 : la ligne
+// E11-S20 : l'arbre servi est l'état de départ, remplacé par les relectures du rail (`useArbreDuRail`), comme les
+// équipes et celles de la personne, relues avec lui. #221 : la ligne
 // « Accueil » part, le bloc de l'organisation y mène ; « Rechercher » suit ce bloc, hors de la zone qui défile ; le pied
 // porte « Connecteurs » (revenu le 03/12/2026, décidé par JB), puis la personne et son menu, où sont descendus les écrans
 // de l'organisation.
@@ -81,10 +82,10 @@ function useTiroirDuRail(chemin: string) {
 
 export type RailApplicationProps = DonneesDuRail & { adresses: AdressesDuRail }
 
-export function RailApplication({ entreprise, arbre: servi, equipes, handle, compte, email, administre, adresses, organisations, equipesDeLaPersonne }: RailApplicationProps) {
+export function RailApplication({ entreprise, arbre: servi, equipes: equipesServies, handle, compte, email, administre, adresses, organisations, equipesDeLaPersonne: siennesServies }: RailApplicationProps) {
   const { chemin } = useHote()
   const tiroir = useTiroirDuRail(chemin)
-  const { arbre, enPanne } = useArbreDuRail(servi, chemin)
+  const { arbre, equipes, equipesDeLaPersonne, enPanne } = useArbreDuRail({ arbre: servi, equipes: equipesServies, equipesDeLaPersonne: siennesServies }, chemin)
   const idDuRail = useId()
   // À l'adresse que le rail marque courante : sous un ancien chemin, la ligne n'est connue qu'une fois le chemin actuel annoncé.
   useLigneCouranteEnVue(idDuRail, useAdresseCourante(adresses.pages))

@@ -5,7 +5,7 @@ import type { NodeKind, NodeView } from "../../schemas"
 import { nLignes } from "../tableau/libelles"
 
 // Les phrases du partage vivent à part (`libelles-du-partage.ts`) ; elles se lisent aussi d'ici.
-export { ACCES_GENERAL, DETAIL_DES_NIVEAUX, INTROUVABLE, NIVEAUX_D_ACCES, PARTAGE, PARTAGE_WEB, REFUS_DE_L_ACCES_GENERAL, REFUS_DU_PARTAGE_WEB } from "./libelles-du-partage"
+export { ACCES_GENERAL, CHANGEMENT_D_ESPACE, DETAIL_DES_NIVEAUX, INTROUVABLE, NIVEAUX_D_ACCES, PARTAGE, PARTAGE_WEB, REFUS_DE_L_ACCES_GENERAL, REFUS_DU_PARTAGE_WEB } from "./libelles-du-partage"
 
 export const NATURES: Record<NodeKind, string> = {
   page: "Page",
@@ -210,7 +210,7 @@ export const DEPLACEMENT = {
   nouveauChemin: (chemin: string) => `Nouveau chemin : ${chemin}`,
   alias: (chemin: string) => `L'ancien chemin ${chemin} restera valable : les liens et les assistants qui l'emploient seront redirigés.`,
   sousPages: (nombre: number) => (nombre > 1 ? `Ses ${nombre} sous-pages suivent.` : "Sa sous-page suit."),
-  proprietaire: "Sans propriétaire propre, la page prendra celui de sa nouvelle place.",
+  proprietaire: "Elle garde son espace ; vers une équipe ou Tout le monde, on vous proposera de l'y faire passer.",
   refuse: "Ce déplacement vous est refusé : il faut la gestion de la page et l'écriture sous le nouveau parent.",
   parentDisparu: "Ce parent n'existe plus ou ne vous est plus partagé.",
   // E05-S13 (AC-20) : plus de bouton « Déplacer » en tête de page, le rail déplace ; l'envoi du formulaire reste.

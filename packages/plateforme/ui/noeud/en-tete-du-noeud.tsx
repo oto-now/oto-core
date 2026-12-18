@@ -13,7 +13,8 @@
 // le type, l'état, la révision et le propriétaire passent dans une infobulle (AC-a7) ; le champ du titre est celui de la
 // plateforme (`TitreModifiable`). Retiré : la pile d'avatars ; « Déplacer » (AC-b4), que le rail porte (E05-S13, AC-20) ;
 // le glyphe du titre, « Télécharger », « Importer », « Réglages » et « Page ⇄ Procédure » en boutons visibles, passés
-// dans « ⋯ » (refonte #218).
+// dans « ⋯ » (refonte #218). « Changer d'espace… » au « ⋯ », pour qui gère un contenu qui peut en changer (décidé par JB
+// le 17/12/2026).
 import type { ReactNode } from "react"
 import { tableHeaderSchema, type NodeView, type TreeNode } from "../../schemas"
 import { NoeudOuvert } from "../coque/noeud-ouvert"
@@ -22,11 +23,12 @@ import { ScreenHeader } from "../ds/react/screen-header"
 import { Tooltip } from "../ds/react/tooltip"
 import { proprietaire } from "../equipes/libelles"
 import { ilYA } from "../format/dates"
-import { ActionsDuNoeud, type GenreModifiable, type TableauModifiable } from "./actions-du-noeud"
+import { TOUT_LE_MONDE } from "../arbre/depuis-l-arbre"
+import { ActionsDuNoeud, type EspaceModifiable, type GenreModifiable, type TableauModifiable } from "./actions-du-noeud"
 import { ResumeModifiable, TitreModifiable } from "./en-tete-modifiable"
 import { espaceDuNoeud, filDuChemin } from "./fil"
 import { FilDuNoeud } from "./fil-du-noeud"
-import { detailsDuNoeud, ECRAN, genreDuNoeud, INFOBULLE, metaDuNoeud, modifieeDuNoeud, resumeMontre } from "./libelles"
+import { CHANGEMENT_D_ESPACE, detailsDuNoeud, ECRAN, genreDuNoeud, INFOBULLE, metaDuNoeud, modifieeDuNoeud, resumeMontre } from "./libelles"
 
 type Equipes = readonly { slug: string; name: string }[]
 
@@ -100,6 +102,23 @@ function tableauModifiable(vue: NodeView, ecrit: boolean): TableauModifiable | n
   return entete.success ? { chemin: vue.path, titre: vue.title, entete: entete.data, enAttente: (vue.draft?.meta ?? null) !== null } : null
 }
 
+/**
+ * « Changer d'espace… » : au niveau gestion, hors de ce qui garde son espace (la racine, Privé, un espace personnel, un
+ * Contexte, le dossier d'une équipe) ; Tout le monde, chaque équipe du rail et son propre Privé, sauf l'espace actuel.
+ * Le service décide du reste (gérer ses sous-pages du même espace, écrire dans l'espace choisi).
+ */
+function espaceModifiable(vue: NodeView, titre: string, equipes: Equipes | null): EspaceModifiable | null {
+  const fixe = vue.path === "guide" || vue.path === "private" || /^private\/[^/]+$/.test(vue.path) || vue.kind === "context"
+  if (vue.level < 3 || fixe || (equipes ?? []).some((equipe) => equipe.slug === vue.path)) return null
+  const { owner } = vue
+  const espaces = [
+    ...(owner.kind === "org" ? [] : [{ valeur: "everyone", nom: TOUT_LE_MONDE }]),
+    ...(equipes ?? []).filter((equipe) => owner.kind !== "team" || equipe.name !== owner.teamName).map((equipe) => ({ valeur: `team:${equipe.slug}`, nom: equipe.name })),
+    ...(owner.kind === "user" && owner.you ? [] : [{ valeur: "private", nom: CHANGEMENT_D_ESPACE.prive }]),
+  ]
+  return { titre, espaces }
+}
+
 export function EnTeteDuNoeud({ vue, titre, arbre, equipes, handle, prefixeDesPages, modifiable, partage, liens }: EnTeteDuNoeudProps) {
   // L'espace écrit sur le nœud, pas la section de son chemin (décidé avec JB le 03/11).
   const espace = espaceDuNoeud(vue.owner)
@@ -122,6 +141,7 @@ export function EnTeteDuNoeud({ vue, titre, arbre, equipes, handle, prefixeDesPa
             telechargement={telechargement}
             genre={genreModifiable(vue, titre, arbre, modifiable)}
             tableau={tableauModifiable(vue, modifiable)}
+            espace={espaceModifiable(vue, titre, equipes)}
             liens={liens}
             partage={accesDuPartage}
           />

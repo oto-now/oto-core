@@ -162,9 +162,11 @@ export async function findNodeById(db: PlatformDb, identity: Identity, id: strin
   if (!nodeIdSchema.safeParse(id).success) throw new PlatformError("invalid_arguments", `Invalid id « ${cut(id, 60)} »: the uuid of a node, as read, find and write return it.`)
   return inTransaction(db, "nodes: find by id", async (sql) => {
     // `deleted_at` lu à côté de la ligne, hors de `NodeRow` : la forme de PostgREST reste celle des autres lectures.
+    // `concat`, pas un littéral `[...NODE_SQL_COLUMNS, "deleted_at"]` : TypeScript 6 en infère un tuple
+    // `[...string[], string]` que l'argument, `string[]`, ne tient pas, et refuse l'appel (TS2769) chez l'hôte.
     const [row] = await sql<(NodeJson & { trashed: boolean })[]>`
       select to_json(n)::jsonb - 'deleted_at' as node, n.deleted_at is not null as trashed
-        from (select ${sql([...NODE_SQL_COLUMNS, "deleted_at"])} from platform.nodes where org_id = ${identity.org.id} and id = ${id}) n`
+        from (select ${sql(NODE_SQL_COLUMNS.concat("deleted_at"))} from platform.nodes where org_id = ${identity.org.id} and id = ${id}) n`
     if (!row) throw unknownId(id, prefix)
     const level = (await nodeDecisions(db, identity, [row.node.id], { trashed: row.trashed })).get(row.node.id)?.level ?? ACCESS_LEVELS.none
     if (level === ACCESS_LEVELS.none) throw unknownId(id, prefix)
