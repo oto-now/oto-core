@@ -52,7 +52,12 @@ vi.mock("@/lib/supabase/server", () => ({
   périme sans échouer. Un parcours se prouve par ses tests d'intégration (`tests/integration/pages/`, composants
   rendus, services sur la vraie base) ; ce qui ne se voit que dans un navigateur (mise en page, débordement,
   thèmes) se juge sur les captures `pnpm ui:shots`, que la revue lit (`ui-patterns.md § Preuve visuelle`).
-- **Vérifiable :** aucun fichier `*.spec.ts` sous `tests/`, aucune configuration Playwright à la racine.
+- **Exception : l'éditeur riche** (`ui/noeud/editeur-riche/`), un `contenteditable` que jsdom ne sait pas tester (ni
+  mise en page, ni sélection réelle, ni composition) : ses gestes se prouvent en navigateur réel, par des specs
+  Playwright sur Chromium, Firefox et WebKit, pour l'éditeur seul. Elles arrivent avec sa vue, et la CI les lance ; son
+  modèle (schéma, lecture, écriture, opérations) reste testé sous Vitest, sans DOM monté.
+- **Vérifiable :** aucun fichier `*.spec.ts` sous `tests/` hors des specs de l'éditeur riche, aucune configuration
+  Playwright à la racine qui en lance d'autres.
 
 ## Non-régression
 

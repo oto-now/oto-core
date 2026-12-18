@@ -1,0 +1,113 @@
+// Les blocs d'une page en document, et le document en opérations par bloc (étape 1 de l'éditeur riche). Le stockage ne
+// change pas : un bloc par ligne, son texte en markdown en ligne. La différence entre le document et les blocs servis
+// donne les opérations de la file actuelle (`replace_block`, `insert_after`, `delete_block`, `move_block`), avec les
+// révisions lues, chaque bloc contrôlé par `controler` comme dans l'éditeur actuel. Un bloc dont le nœud n'a pas changé
+// n'est jamais réécrit, même si son texte ne se réécrirait pas à l'octet.
+import type { Node as Noeud, Schema } from "@tiptap/pm/model"
+import type { WriteOpBody } from "../../../schemas"
+import type { BlocEdite } from "../editeur/modele"
+import { controler, estVide, operationDeplacer, operationInserer, operationRemplacer, operationSupprimer } from "../editeur/operations"
+import { texteDuContenu } from "./ecriture"
+import { contenuDuTexte } from "./lecture"
+import { BLOC_ATOME, BLOCS_DE_CODE, BLOCS_DE_TEXTE } from "./schema"
+
+/** Le nœud d'un bloc : un bloc de texte porte son contenu, tout autre bloc est un atome qui le garde tel quel. */
+export function noeudDuBloc(bloc: BlocEdite, schema: Schema): Noeud {
+  const attrs = { id: bloc.id ?? null, ref: bloc.ref ?? null, revision: bloc.revision ?? null, cle: bloc.key, donnees: bloc.data }
+  if (BLOCS_DE_CODE.has(bloc.type)) return schema.nodes[bloc.type].create(attrs, bloc.text ? schema.text(bloc.text) : null)
+  if (BLOCS_DE_TEXTE.has(bloc.type)) return schema.nodes[bloc.type].create(attrs, contenuDuTexte(bloc.text ?? "", schema))
+  return schema.nodes[BLOC_ATOME].create({ ...attrs, type: bloc.type, texte: bloc.text })
+}
+
+/** Le document d'une page : un nœud par bloc, dans l'ordre ; une page sans bloc a un Texte vide, neuf. */
+export function documentDesBlocs(blocs: readonly BlocEdite[], schema: Schema): Noeud {
+  const noeuds = blocs.length > 0 ? blocs.map((bloc) => noeudDuBloc(bloc, schema)) : [schema.nodes.paragraph.create()]
+  return schema.nodes.doc.create(null, noeuds)
+}
+
+/** Le bloc d'un nœud ; `neuf` : un bloc à créer, sans `id`, référence, révision ni clé (une copie ne reprend pas la clé). */
+export function blocDuNoeud(noeud: Noeud, neuf = false): BlocEdite {
+  const { id, ref, revision, cle, donnees } = noeud.attrs
+  const identite = neuf ? { key: null } : { ...(typeof id === "string" ? { id } : {}), ...(typeof ref === "string" ? { ref } : {}), ...(typeof revision === "number" ? { revision } : {}), key: typeof cle === "string" ? cle : null }
+  // `donnees` est posé par `noeudDuBloc` (le `data` servi) ou par le schéma (`{}`) : toujours un objet.
+  const data = { ...(donnees as Record<string, unknown>) }
+  if (noeud.type.name === BLOC_ATOME) return { ...identite, type: String(noeud.attrs.type), text: typeof noeud.attrs.texte === "string" ? noeud.attrs.texte : null, data }
+  const text = BLOCS_DE_CODE.has(noeud.type.name) ? noeud.textContent : texteDuContenu(noeud.content, noeud.type.name === "heading")
+  return { ...identite, type: noeud.type.name, text, data }
+}
+
+/** Les rangs (dans `valeurs`) d'une plus longue suite croissante : les blocs qui restent en place, les autres se déplacent. */
+function plusLongueSuiteCroissante(valeurs: readonly number[]): Set<number> {
+  const fins: number[] = []
+  const precedents: number[] = []
+  valeurs.forEach((valeur, rang) => {
+    let bas = 0
+    let haut = fins.length
+    while (bas < haut) {
+      const milieu = (bas + haut) >> 1
+      if (valeurs[fins[milieu]] < valeur) bas = milieu + 1
+      else haut = milieu
+    }
+    precedents[rang] = bas > 0 ? fins[bas - 1] : -1
+    fins[bas] = rang
+  })
+  const gardes = new Set<number>()
+  for (let rang = fins.length > 0 ? fins[fins.length - 1] : -1; rang !== -1; rang = precedents[rang]) gardes.add(rang)
+  return gardes
+}
+
+/** Un bloc que le contrôle retient (`controler`) : son rang dans le document et le message de l'éditeur. */
+export type BlocRetenu = { rang: number; message: string }
+
+type Place = { noeud: Noeud; rang: number; servi: (BlocEdite & { id: string; revision: number }) | null }
+
+/**
+ * Les opérations qui font des blocs servis le document, dans l'ordre où elles s'appliquent : suppressions, blocs
+ * changés, déplacements, puis blocs neufs. Un bloc servi garde son `id` à sa première place dans le document ; une
+ * autre place qui le porte (une copie) est un bloc neuf. Un bloc neuf vide ne part pas, comme dans l'éditeur actuel.
+ */
+export function operationsDuDocument(doc: Noeud, servis: readonly BlocEdite[]): { operations: WriteOpBody[]; retenus: BlocRetenu[] } {
+  const schema = doc.type.schema
+  const parId = new Map(servis.flatMap((bloc) => (bloc.id !== undefined && bloc.revision !== undefined ? [[bloc.id, { ...bloc, id: bloc.id, revision: bloc.revision }] as const] : [])))
+  const places: Place[] = []
+  const vus = new Set<string>()
+  doc.forEach((noeud, _decalage, rang) => {
+    const id: unknown = noeud.attrs.id
+    const servi = typeof id === "string" && !vus.has(id) ? (parId.get(id) ?? null) : null
+    if (servi) vus.add(servi.id)
+    places.push({ noeud, rang, servi })
+  })
+  const operations: WriteOpBody[] = []
+  const retenus: BlocRetenu[] = []
+  const controle = (place: Place, neuf: boolean) => {
+    const verdict = controler(blocDuNoeud(place.noeud, neuf))
+    if ("message" in verdict) retenus.push({ rang: place.rang, message: verdict.message })
+    return "entree" in verdict ? verdict.entree : null
+  }
+  for (const servi of parId.values()) if (!vus.has(servi.id)) operations.push(operationSupprimer(servi.id, servi.revision))
+  for (const place of places) {
+    if (!place.servi || place.noeud.eq(noeudDuBloc(place.servi, schema))) continue
+    const entree = controle(place, false)
+    if (entree) operations.push(operationRemplacer(place.servi.id, place.servi.revision, entree))
+  }
+  const ordreServi = new Map([...parId.keys()].map((id, rang) => [id, rang]))
+  const gardes = places.filter((place) => place.servi !== null)
+  const enPlace = plusLongueSuiteCroissante(gardes.map((place) => ordreServi.get(place.servi?.id ?? "") ?? 0))
+  gardes.forEach((place, rang) => {
+    if (!enPlace.has(rang) && place.servi) operations.push(operationDeplacer(place.servi.id, rang > 0 ? (gardes[rang - 1].servi?.id ?? null) : null))
+  })
+  // Une suite de blocs neufs s'insère après le dernier bloc servi qui la précède, de la fin vers le début : chaque
+  // `insert_after` se pose juste après l'ancre, et la suite garde son ordre.
+  const neufs: { ancre: string | null; place: Place }[] = []
+  let ancre: string | null = null
+  for (const place of places) {
+    if (place.servi) ancre = place.servi.id
+    else if (!estVide(blocDuNoeud(place.noeud, true))) neufs.push({ ancre, place })
+  }
+  for (const { ancre: apres, place } of neufs.reverse()) {
+    const entree = controle(place, true)
+    if (entree) operations.push(operationInserer(apres, entree))
+  }
+  retenus.sort((a, b) => a.rang - b.rang)
+  return { operations, retenus }
+}

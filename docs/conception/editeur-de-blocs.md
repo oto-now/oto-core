@@ -1,11 +1,13 @@
 # Éditeur de blocs
 
 - **Statut** : proposé
-- **Dernière révision** : 2026-11-20
+- **Dernière révision** : 2026-12-17
 
 ## Résumé
 
 Une page s'édite à l'écran bloc par bloc : un `<textarea>` par bloc écrivable, monté à la demande, qui envoie des opérations structurées par une file unique. Pendant la frappe, un texte montre sa source, ses liens réduits à leur titre (`[[Titre]]`), et se rend au repos. Plusieurs blocs se sélectionnent, se suppriment, se copient et se déplacent en un geste, avec un seul « Annuler ».
+
+Un éditeur riche le remplace par étapes, derrière une option de l'hôte : un seul document par page, sur TipTap 3, où l'on lit, sélectionne et met en forme au même endroit, sans source visible. Le stockage ne change pas (§ Éditeur riche).
 
 ## Contexte
 
@@ -16,7 +18,8 @@ Le contenu est fait de nœuds et de blocs ([pages et blocs](pages-et-blocs.md), 
 - Écrire une page sans perdre une frappe : envoi différé, conflit tenu au bloc, aucun markdown fabriqué par l'écran.
 - Le même modèle de blocs que l'assistant : l'écran écrit des blocs structurés, jamais un markdown à réanalyser.
 - Agir sur plusieurs blocs en une écriture et un « Annuler ».
-- Non-objectifs : l'éditeur visuel (source jamais visible, ADR-021, reporté) ; une sélection de texte qui part d'un champ ouvert et sort de son bloc (elle reste dans le champ ; à travers les blocs lus, elle est native, voir « L'édition au clic ») ; garder le lien rendu pendant l'édition d'un bloc (OUT de l'épic E11 : il faudrait un éditeur riche) ; le rectangle de sélection au doigt (HN-E11S16-12 : souris et stylet, le doigt en V2).
+- Lire, sélectionner et mettre en forme au même endroit, sans changer de mode ni voir la source, une sélection pouvant traverser les blocs (éditeur riche, § Éditeur riche).
+- Non-objectifs : le temps réel à plusieurs (Yjs, curseurs des autres), la veille de la page restant la source des écritures venues d'ailleurs ; les fonctions payantes de TipTap (Collaboration Cloud, commentaires, IA) ; une liaison Vue livrée, que le modèle sans React rend possible ; le titre et le résumé de l'en-tête, qui restent des champs simples ; le rectangle de sélection au doigt (HN-E11S16-12 : souris et stylet, le doigt en V2).
 
 ## Conception
 
@@ -92,10 +95,29 @@ Le contenu est fait de nœuds et de blocs ([pages et blocs](pages-et-blocs.md), 
 - HN-E11S17-a4 : ⌘Z sur la zone des blocs ou une poignée annule toute annonce qui porte « Annuler », celle d'un bloc seul comprise ; sans annonce, la touche reste au navigateur ; dans un champ, ⌘Z reste l'annulation de sa frappe.
 - HN-E11S17-a9 : une écriture groupée refusée (révision périmée d'un des blocs) se lit sans bloc visé : la page relue dit le conflit de page ou le message, avec « Réessayer » ; refusée pour elle-même (`invalid_arguments`), elle quitte la file et l'alerte dit de recharger la page, sans « Réessayer » ; les blocs restent retirés ou déplacés à l'écran jusque-là ; un conflit déjà ouvert refuse le geste avant tout envoi et le dit.
 
+### Éditeur riche (en cours, derrière une option de l'hôte)
+
+- **Un document par page**, sur TipTap 3 et ProseMirror en versions exactes (`tech-stack.md`). Chaque bloc d'oto est un nœud de premier niveau qui garde son `id`, sa `ref`, sa révision, sa clé et son `data`, clés inconnues comprises (`editeur-riche/schema.ts`). Les blocs de texte (Texte, titre, citation, code, diagramme) ont leur contenu dans le document ; tout autre bloc est un atome qui porte le bloc servi tel quel, jusqu'à l'étape qui lui donne un contenu. L'identité ne suit pas une scission ; un `id` qui revient dans le document (copie, scission) n'est au bloc servi qu'à sa première place, les autres places sont des blocs neufs, sans clé.
+- **Stockage inchangé** : un bloc par ligne, son texte en markdown en ligne ; `read`, `write`, le MCP et la publication ne changent pas, aucune migration. Le markdown n'a qu'un lecteur, `ui/noeud/en-ligne.ts`, dont `segmentsEcrits` rend chaque segment avec ce qui l'écrit, et un écrivain, son inverse (`editeur-riche/ecriture.ts`). Chaque marque garde son bord (`**`, `*`, `_`, `~~`) et son rang d'imbrication, chaque lien sa forme (`[texte](…)`, `<…>`, nue), chaque échappement et chaque saut leur écriture : un texte lu revient à l'octet. Un contenu changé s'écrit au plus près ; s'il ne se relit pas tel qu'il se montre, il est réécrit en sûreté, balisage échappé et adresse nue entre chevrons.
+- **Sauvegarde** : la file d'opérations actuelle. La différence entre le document et les blocs servis donne, dans cet ordre, les suppressions, les blocs changés, les déplacements (une plus longue suite croissante reste en place) et les blocs neufs (chaque suite après le bloc servi qui la précède), chaque bloc passé par `controler` (`editeur-riche/document.ts`). Un bloc dont le nœud n'a pas changé n'est jamais réécrit, même si son texte ne se réécrirait pas à l'octet ; un bloc neuf vide ne part pas.
+- **Au doigt**, un toucher pose le curseur et ouvre le clavier, un appui long sélectionne sans l'ouvrir. **Annuler** : un seul historique pour le texte et la structure.
+- **Collage** : le HTML collé se lit par le schéma (`parseHTML`, jamais `innerHTML`) ; seuls passent gras, italique, barré, code, lien vers une adresse web, titres, citation et bloc de code ; aucune identité ni donnée de bloc ne se lit du HTML. Sans HTML, le `text/plain` se lit en markdown d'oto, comme aujourd'hui (D115 ; hypothèse, la plus proche de l'existant).
+- **Tests** : le modèle sous Vitest, sans DOM monté ; les gestes en navigateur réel (`testing-strategy.md § Pas de spec de bout en bout`).
+- **Bascule** : une option de l'hôte, désactivée par défaut jusqu'à l'étape 7 ; les étapes 1 à 6 sont des versions mineures du paquet, la bascule par défaut une version majeure.
+- **Plan**, une pull request par étape :
+  0. Essai jetable, non fusionné : TipTap sur une page de 1 000 blocs (Chromium, Firefox, WebKit) ; aucun blocage (montage de 90 à 660 ms, frappe sous 18 ms au 95e centile, 3,6 Mo de tas). IME, Gboard, iOS et lecteurs d'écran restent à vérifier sur appareil.
+  1. Modèle et aller-retour : schéma, lecture, écriture, différence en opérations ; aucun écran ne change.
+  2. Synchronisation : la différence branchée sur la file (différé de 1 200 ms, ⌘S), l'adoption des `id` et révisions rendus ; les écritures venues d'ailleurs appliquées hors historique, un bloc touché des deux côtés en conflit.
+  3. L'éditeur derrière l'option, chargé par `import()` : texte, titres, citation, listes et cases en nœuds à contenu, code et diagramme ; les autres blocs en vues de nœud qui reprennent le rendu de lecture ; un clic sur un lien le suit (D151) ; « @ », « / », préfixes markdown, collage ; les premières specs Playwright et leur job de CI.
+  4. Sélection et mise en forme : menu flottant (gras, italique, barré, code, lien) et raccourcis, à travers les blocs ; la copie en markdown dans `text/plain`.
+  5. Gouttière et sélection de blocs : « + », poignée et son menu, glisser, rectangle, gestes de groupe en une écriture.
+  6. Blocs composés : tableau simple, repli, image et fichier, cadre, panneau de conflit.
+  7. Bascule et nettoyage : l'éditeur riche par défaut, l'ancien champ retiré ; D21, D107 et D152 amendés.
+
 ## Décisions et alternatives écartées
 
-- **Éditeur visuel, reporté (ADR-021, JB, 2026-09-30 : trop long pour le besoin).** Proposé : un éditeur ProseMirror par champ, toujours monté, chargé par `import()` (ADR-021 § 1 portée : Texte, titre, citation, listes, cellules, repli ; code, appel et en-tête restent des `<textarea>` ; § 2 dépendances ProseMirror en versions exactes, environ 66 Ko gzip ; § 3 modèle en ligne à nous, markdown inchangé en base, invariants de stabilité et de fidélité ; § 4 gestes inchangés, `gestes.saisir` ; § 5 lien en atome indivisible ; § 6 collage et dépôt en `text/plain` seul, aucun `parseDOM` ni `innerHTML` ; § 7 historique de ProseMirror dans un champ, « Annuler » de l'annonce pour les blocs ; § 9 accessibilité du champ). Seul le § 8, la sélection de blocs, est retenu, livré sur le `<textarea>`. Coût jugé : XL, plus de 1 000 lignes sur une API de bas niveau, `contenteditable` à prouver (lecteurs d'écran, IME, touches mortes, Android) hors de `pnpm verify`, écart avec oto-frontend.
-- **Alternatives de l'ADR-021**, écartées avec lui : B, `contenteditable` à la main (XL+, risque sur la frappe même) ; C, `<textarea>` montrant le titre des liens (n'affiche ni gras ni italique ; repris pour les seuls liens le 2026-10-14, D152) ; D, Lexical (0.x, cassant à chaque mineure) ; E, TipTap 3 (surcouche de 128 Ko pour peu de code évité) ; F, un seul document pour la page, seule à donner une sélection de texte à travers les blocs (environ deux fois A, réécriture de l'éditeur entier ; pas exclue plus tard) ; G, Slate (saisie Android et IME fragiles), BlockNote (son propre modèle de blocs, MPL-2.0).
+- **Éditeur riche retenu (ADR-021, variante F, sur TipTap 3)**, après la décision d'Alexis du 2026-12-16 : ni bouton « Modifier », ni source visible ; lire, sélectionner et mettre en forme au même endroit. Reporté le 2026-09-30 (trop long pour le besoin), il revient parce qu'aucun réglage du `<textarea>` ne donne une sélection qui met en forme. Un éditeur par champ (option A, celle de l'ADR) ne le permet pas : un navigateur n'étend pas une sélection modifiable d'un champ à l'autre ; d'où un document par page (F). TipTap plutôt que ProseMirror nu (E, écartée le 2026-09-30 pour une surcouche sur un éditeur par champ) : sur un document par page, il apporte le pont des vues de nœud React, la poignée, le menu flottant et une liaison Vue, en MIT ; son coût mesuré est de 86 Ko gzip pour le schéma seul (`@tiptap/core` ne s'élague pas), 91 Ko avec la vue.
+- **Écartés avec ce choix** : B, `contenteditable` à la main (XL+, risque sur la frappe même) ; C, `<textarea>` montrant le titre des liens (n'affiche ni gras ni italique ; repris pour les seuls liens, D152) ; D, Lexical (0.x, cassant à chaque mineure, sans liaison Vue officielle) ; G, Slate (saisie Android et IME fragiles), BlockNote (son propre modèle de blocs, un markdown que sa doc dit « lossy », paquets `xl-*` en GPL) ; `@tiptap/markdown` et `prosemirror-markdown` (chacun serait un second lecteur de la syntaxe) ; de l'ADR-021, le collage en `text/plain` seul (§ 6) et un historique par champ (§ 7), remplacés par le collage lu par le schéma et un seul historique.
 - **E11-S15 AC-b8, « la source jamais visible pendant la frappe », écarté** (D152) : D107 « au focus, le texte brut » tient ; HN-E11S06-1 (le champ garde la source `[[…]]` pendant la frappe ; le curseur dans un lien ouvre le panneau) reste vrai pour le panneau, ouvert par le curseur entre les crochets ; le chemin ne paraît plus pendant la frappe (D152, 2026-10-14).
 - **HN-E11S06-2, « un clic simple sur un lien au repos ouvre le panneau et ne le suit plus »**, remplacée par D151 (E11-S15 AC-b9) : le clic suit le lien, le menu contextuel ouvre le panneau.
 - **L'édition au clic** (19/11/2026) : écartés, la page ouverte en lecture avec un bouton « Modifier » (un geste de plus à chaque retouche, pour tous ceux qui écrivent), le champ monté au survol (le texte sautait sous la souris), le glissé sorti de son bloc qui devenait une sélection de blocs entiers (AC-a1 et HN-E11S17-a10 d'E11-S17 : il empêchait de copier du texte sur plusieurs blocs), l'ouverture retardée pour laisser passer un double-clic (un quart de seconde d'attente à chaque clic pour écrire), et au doigt le double toucher ou un bouton « Modifier » (un geste à découvrir, ou un de plus pour écrire au téléphone) — décidé par JB.
@@ -105,10 +127,12 @@ Le contenu est fait de nœuds et de blocs ([pages et blocs](pages-et-blocs.md), 
 
 - Le panneau « Lien » n'écrit que des adresses `https://` (HN-E11S06-4) ; une adresse n'est rendue en lien que relue par `schemas/link-syntax.ts`, le seul lecteur des liens.
 - L'écran n'envoie que des blocs validés par `blockInputSchema` ; le service décide le droit d'écrire et la révision ([droits d'accès](droits-d-acces.md)). Un 403 n'offre que la copie du texte saisi.
+- Éditeur riche : un lien n'est lu du HTML collé, écrit ou rendu que vers une adresse que `en-ligne.ts` relit en adresse web (`adresseSure`) ; `javascript:`, `data:` et les autres restent du texte. Aucun attribut de bloc (identité, données) ne se lit du HTML collé ni ne se rend dans le DOM.
 
 ## Écart avec le code
 
-- L'éditeur visuel (ADR-021, lots 0 et b à f d'E11-S17) n'est pas fait : `docs/produit/stories/editeur-visuel.md`.
+- L'éditeur riche n'a que son modèle (étape 1) : ni vue ni option de l'hôte, aucun écran ne le charge ; les étapes 2 à 7 restent (§ Éditeur riche). `docs/produit/stories/editeur-visuel.md` décrit encore l'éditeur par champ de l'ADR-021.
+- Écrivain de l'éditeur riche, sur un contenu changé seulement : deux marques pareilles accolées se fondent (`**a****b**` s'écrit `**ab**`) ; une adresse tapée en texte se relit en lien ; une marque au troisième niveau ne s'écrit pas (la lecture n'en lit que deux) ; un italique collé à une lettre dans un gras, ou un accent grave qu'un code apparierait, s'écrivent en sûreté sans toujours se relire à l'identique.
 - M80 : un élément racine d'une liste dont le texte commence par deux espaces est relu en sous-élément à la frappe (`elementsLus`, `ui/noeud/editeur/modele.ts`).
 - M84 : `choix-de-bloc.tsx` reprend à refaire `useOptionActive` (`ui/noeud/editeur/citer.tsx`), l'aide commune du clavier d'une liste d'options.
 - M99 : découper `ui/noeud/editeur/modele.ts`, au plafond de 300 lignes ; M102 : quatre copies de « relire les rappels du dernier rendu » dans l'éditeur, à réunir.
@@ -136,3 +160,4 @@ Aucune à ce jour.
 - 2026-10-20 : cellules d'un tableau simple en champs qui vont à la ligne, rendus au repos ; « @ » dans une cellule et dans le corps d'un menu dépliant ; le corps reste un texte, des blocs enfants écartés pour l'instant — décidé par JB (source : session du 20/10/2026).
 - 2026-10-20 : liens réduits à leur titre pendant la frappe dans un menu dépliant et une cellule de tableau, comme dans un Texte — demandé par JB (source : session du 20/10/2026).
 - 2026-11-20 : l'édition au clic, sans la déclencher par erreur : plus de champ au survol, un clic qui laisse une sélection n'ouvre rien, la sélection de texte traverse les blocs lus, la sélection de blocs ne part que de la marge ; au doigt, toucher pour écrire, appui long pour sélectionner — décidé par JB (source : commentaire de JB du 19/11 sur la demande, réponses du 20/11).
+- 2026-12-17 : éditeur riche retenu, variante F de l'ADR-021 sur TipTap 3 : un document par page, stockage et file d'opérations inchangés, collage lu par le schéma, un seul historique, derrière une option de l'hôte jusqu'à la bascule, en huit étapes ; le non-objectif de la sélection à travers les blocs est retiré ; étape 1 (modèle et aller-retour) livrée — décidé par Alexis (16/12 : ni bouton « Modifier », ni source visible) et JB (17/12 : éditeur, stockage, sauvegarde, gestes au doigt, collage, tests, bascule).

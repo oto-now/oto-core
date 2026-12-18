@@ -23,6 +23,9 @@
 //
 // E11-S15 (AC-b6) : `aDuBalisage` dit à l'éditeur qu'un texte sans lien mais marqué (`**gras**`) se rend aussi au repos.
 // (AC-b10) : une adresse nue ne se réduit plus à son domaine, elle se coupe au milieu (`libelleDUneAdresse`).
+//
+// Éditeur riche, étape 1 : la même lecture rend aussi chaque segment avec ce qui l'écrit (`segmentsEcrits`), pour que
+// l'éditeur riche réécrive un texte à l'octet sans un second lecteur de la syntaxe.
 import { chars } from "../../schemas/blocks"
 import { codeSpans, escaped, linksIn, type CodeSpan } from "../../schemas/link-syntax"
 
@@ -35,6 +38,22 @@ export type Segment =
   /** `libelle` : le libellé écrit (`[[chemin|libellé]]`), vide sans lui. */
   | { genre: "lien"; chemin: string; reference: string | null; libelle: string }
   | { genre: "web"; adresse: string; libelle: string }
+
+/** Un segment qui n'est pas une marque : un lien, un span de code, un échappement ou un saut de ligne, lus d'un tenant. */
+type SegmentAtome = Exclude<Segment, { contenu: Segment[] }>
+
+/**
+ * Un segment et ce qui l'écrit dans le texte (éditeur riche) : un atome garde son texte écrit (`ecrit` : `\*`, `` `a` ``,
+ * `<br/>`, `[[chemin|libellé]]`, `[texte](https://…)`), une marque son bord (`**`, `*`, `_`, `~~`) ; un texte sans
+ * `ecrit` est écrit tel quel.
+ */
+export type SegmentEcrit =
+  | { genre: "texte"; texte: string; ecrit?: string }
+  | { genre: "code"; texte: string; ecrit?: string }
+  | { genre: "gras" | "italique" | "barre"; contenu: SegmentEcrit[]; bord: string }
+  | { genre: "saut"; ecrit: string }
+  | { genre: "lien"; chemin: string; reference: string | null; libelle: string; ecrit: string }
+  | { genre: "web"; adresse: string; libelle: string; ecrit: string }
 
 /**
  * Une page citée que la personne lit : son titre, et le chemin où elle se lit (sa nouvelle place, déplacée). Un Contexte
@@ -214,7 +233,7 @@ const ATOME = "\uE000"
 export const caracteres = chars
 
 /** Un lien ou un span de code : une marque le contient entier ou ne le touche pas. */
-type Atome = { debut: number; fin: number; segment: Segment }
+type Atome = { debut: number; fin: number; segment: SegmentAtome }
 
 /**
  * Les liens et les spans de code d'un texte, dans l'ordre, lus comme la publication les lit
@@ -298,7 +317,7 @@ const ECHAPPEMENT = /\\[*_|`[~<\\]/gu
 const SAUT = /<br ?\/?>/giu
 
 /** Les correspondances d'une expression, en atomes d'un segment. */
-function candidats(texte: string, expression: RegExp, segment: (trouve: RegExpExecArray) => Segment): Atome[] {
+function candidats(texte: string, expression: RegExp, segment: (trouve: RegExpExecArray) => SegmentAtome): Atome[] {
   return [...texte.matchAll(expression)].map((trouve) => ({ debut: trouve.index, fin: trouve.index + trouve[0].length, segment: segment(trouve) }))
 }
 
@@ -336,17 +355,40 @@ const LU_CARACTERES_MAX = 5_000
  * autour d'eux ; un segment vide n'est jamais produit. Le tableau rendu est partagé entre les appels (`LUS`).
  */
 export function segmentsEnLigne(texte: string): readonly Segment[] {
-  if (typeof window === "undefined") return lireLesSegments(texte)
+  if (typeof window === "undefined") return lireLesSegments(texte, SEGMENTS)
   const lu = LUS.get(texte)
   if (lu) return lu
-  const segments = lireLesSegments(texte)
+  const segments = lireLesSegments(texte, SEGMENTS)
   if (texte.length > LU_CARACTERES_MAX) return segments
   if (LUS.size >= LUS_MAX) LUS.delete(LUS.keys().next().value ?? "")
   LUS.set(texte, segments)
   return segments
 }
 
-function lireLesSegments(texte: string): Segment[] {
+/**
+ * Le texte d'un bloc en segments qui gardent leur écriture (`SegmentEcrit`), lus comme `segmentsEnLigne` les lit : l'éditeur
+ * riche (`editeur-riche/lecture.ts`) en tire son document et le réécrit à l'octet. Sans cache : un texte s'y lit une fois.
+ */
+export function segmentsEcrits(texte: string): SegmentEcrit[] {
+  return lireLesSegments(texte, ECRITS)
+}
+
+/** Ce que la lecture fait de ce qu'elle trouve : un texte, un atome (et le texte lu, où il est écrit), une marque et son contenu. */
+type Fabrique<S> = { texte: (texte: string) => S; atome: (atome: Atome, lu: string) => S; marque: (forme: Forme, contenu: S[]) => S }
+
+const SEGMENTS: Fabrique<Segment> = {
+  texte: (texte) => ({ genre: "texte", texte }),
+  atome: (atome) => atome.segment,
+  marque: (forme, contenu) => ({ genre: forme.genre, contenu }),
+}
+
+const ECRITS: Fabrique<SegmentEcrit> = {
+  texte: (texte) => ({ genre: "texte", texte }),
+  atome: (atome, lu) => ({ ...atome.segment, ecrit: lu.slice(atome.debut, atome.fin) }),
+  marque: (forme, contenu) => ({ genre: forme.genre, contenu, bord: forme.famille.repeat(forme.bord) }),
+}
+
+function lireLesSegments<S>(texte: string, fabrique: Fabrique<S>): S[] {
   const atomes = atomesDe(texte)
   // Le texte que lisent les marques : chaque atome y tient en un caractère, dont `places` garde le rang.
   const morceaux: string[] = []
@@ -364,36 +406,36 @@ function lireLesSegments(texte: string): Segment[] {
   const surface = morceaux.join("")
   let suivant = 0
   /** Les segments de `surface` entre `debut` et `fin`, ajoutés à `dans` : le texte et les atomes qui y tiennent. */
-  const lire = (debut: number, fin: number, dans: Segment[]) => {
+  const lire = (debut: number, fin: number, dans: S[]) => {
     let curseur = debut
     for (; suivant < atomes.length && places[suivant] < fin; suivant += 1) {
-      if (places[suivant] > curseur) dans.push({ genre: "texte", texte: surface.slice(curseur, places[suivant]) })
-      dans.push(atomes[suivant].segment)
+      if (places[suivant] > curseur) dans.push(fabrique.texte(surface.slice(curseur, places[suivant])))
+      dans.push(fabrique.atome(atomes[suivant], texte))
       curseur = places[suivant] + 1
     }
-    if (fin > curseur) dans.push({ genre: "texte", texte: surface.slice(curseur, fin) })
+    if (fin > curseur) dans.push(fabrique.texte(surface.slice(curseur, fin)))
   }
   /**
    * Les segments de `surface` entre `debut` et `fin`, ajoutés à `dans` : les marques que lit `par`, et dans
    * chacune, au premier niveau seulement, celles d'un autre caractère (`DANS_UNE_MARQUE`).
    */
-  const marquer = (debut: number, fin: number, par: Lecteur, dans: Segment[]) => {
+  const marquer = (debut: number, fin: number, par: Lecteur, dans: S[]) => {
     let lu = debut
     for (const trouve of surface.slice(debut, fin).matchAll(par.expression)) {
       const index = debut + trouve.index
       lire(lu, index, dans)
       // Chaque forme a un seul groupe, jamais vide : le groupe posé dit la forme.
       const forme = par.formes[trouve.findIndex((groupe, rang) => rang > 0 && groupe !== undefined) - 1]
-      const contenu: Segment[] = []
+      const contenu: S[] = []
       const interieur = [index + forme.bord, index + trouve[0].length - forme.bord] as const
       if (par === MARQUES) marquer(interieur[0], interieur[1], DANS_UNE_MARQUE[forme.famille], contenu)
       else lire(interieur[0], interieur[1], contenu)
-      dans.push({ genre: forme.genre, contenu })
+      dans.push(fabrique.marque(forme, contenu))
       lu = index + trouve[0].length
     }
     lire(lu, fin, dans)
   }
-  const segments: Segment[] = []
+  const segments: S[] = []
   marquer(0, surface.length, MARQUES, segments)
   return segments
 }

@@ -78,7 +78,8 @@ describe("package manifest (AC1)", () => {
     // E10-S02 lot a : aws4fetch, la signature SigV4 du port de stockage S3 (`server/files/s3.ts`, ADR-016).
     // Moteur des connecteurs décrits : ajv, la validation du JSON Schema 2020-12 d'un connecteur décrit (`server/catalog/arguments.ts`).
     // fflate : les ZIP du transfert d'une arborescence (`server/transfer/formats.ts`).
-    expect(pkg.dependencies).toEqual({ "@modelcontextprotocol/sdk": "1.32.1", ajv: "8.20.0", aws4fetch: "1.0.20", fflate: "0.8.3", jose: "6.2.12", mermaid: "12.4.1", nodemailer: "10.6.2", postgres: "3.4.9" })
+    // Éditeur riche : @tiptap/core et @tiptap/pm, le schéma du document d'une page (`ui/noeud/editeur-riche/schema.ts`).
+    expect(pkg.dependencies).toEqual({ "@modelcontextprotocol/sdk": "1.32.1", "@tiptap/core": "3.35.2", "@tiptap/pm": "3.35.2", ajv: "8.20.0", aws4fetch: "1.0.20", fflate: "0.8.3", jose: "6.2.12", mermaid: "12.4.1", nodemailer: "10.6.2", postgres: "3.4.9" })
     expect(pkg.peerDependencies.zod).toBe("^3.25 || ^4.6.6")
     // Fonctions d'un hôte : la lib de connecteurs (profil hôte, `server/host-api/document.ts`), installée par l'hôte depuis
     // git, faute d'être publiée sur npm : pnpm refuse une dépendance git dans les sous-dépendances, et une version venue de
