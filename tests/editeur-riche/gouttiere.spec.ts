@@ -24,7 +24,7 @@ const ecritures = (page: Page) => page.evaluate(() => window.banc.journal.filter
 async function placer(page: Page, position: number) {
   await page.evaluate((position) => {
     const editeur = (globalThis.document.querySelector(".oto-editeur-riche-texte") as HTMLElement & { editor: Editor }).editor
-    editeur.commands.focus()
+    editeur.view.focus()
     editeur.commands.setTextSelection(position)
   }, position)
 }

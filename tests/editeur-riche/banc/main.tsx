@@ -71,7 +71,7 @@ function Stockage() {
   const journal = useService()
   return (
     <aside className="banc-panneau">
-      <details open={window.innerWidth >= 1200}>
+      <details>
         <summary>Markdown stocké, bloc par bloc ({service.blocs.length} blocs, révision publiée {service.revision}{service.tampon ? ", brouillon ouvert" : ""})</summary>
         <ol className="banc-blocs" data-testid="stockage">
           {service.blocs.map((bloc) => (
@@ -115,8 +115,10 @@ function Banc() {
     <ContexteDeRafraichissement.Provider value={() => {}}>
       <div className="oto min-h-dvh bg-desk text-ink banc">
         <FileDOperations chemin={CHEMIN_DE_LA_PAGE} revisionPubliee={vue.revision} tampon={vue.draft?.draftStamp ?? null}>
-          <main className="banc-page">
-            <header className="banc-entete">
+          {/* Le contenu de l'écran d'un nœud (`Content`, `.oto-content`) : l'en-tête et le texte dans la colonne de lecture,
+              la piste des commentaires à droite, comme dans l'application ; le texte ne cède rien quand l'encart s'ouvre. */}
+          <main className="oto-content banc-contenu">
+            <header className="oto-content-max banc-entete" data-width="document">
               <p className="banc-fil">
                 Banc de l&apos;éditeur riche · service simulé en mémoire ·{" "}
                 <a className="oto-link" href={EDITEUR_ACTUEL ? "?" : "?editeur=actuel"}>

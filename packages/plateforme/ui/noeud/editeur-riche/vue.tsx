@@ -26,6 +26,7 @@ import { extensionsDeLaVue, type GestesDeLaVue } from "./extensions-de-la-vue"
 import { BulleDuLien } from "./bulle-du-lien"
 import { Gouttiere } from "./gouttiere"
 import { MenuDeMiseEnForme } from "./menu-de-mise-en-forme"
+import { PiedDuDocument } from "./pied-du-document"
 import { ListesDeSaisie } from "./saisies-de-la-vue"
 import { schemaDuDocument } from "./schema"
 import { lireLaPage, SynchronisationDuDocument, type EtatDeLaSynchronisation } from "./synchronisation"
@@ -194,6 +195,7 @@ export function VueDuDocument(props: VueDuDocumentProps) {
         </div>
         <div ref={setZone} className="oto-editeur-zone">
           <EditorContent editor={editor} />
+          {editor && <PiedDuDocument editor={editor} />}
           {editor && <Gouttiere editor={editor} zone={zone} annoncer={(message) => gestes.annoncer(message, true)} />}
         </div>
         {editor && <MenuDeMiseEnForme editor={editor} ouvrirLeLien={ouvrirLeLien} />}

@@ -29,7 +29,7 @@ async function placer(page: Page, rang: number, decalage: number | null = null) 
       let position = 0
       for (let un = 0; un < rang; un++) position += editeur.state.doc.child(un).nodeSize
       const noeud = editeur.state.doc.child(rang)
-      editeur.commands.focus()
+      editeur.view.focus()
       editeur.commands.setTextSelection(decalage === null ? position + noeud.nodeSize - 1 : position + 1 + decalage)
     },
     [rang, decalage] as const,
@@ -191,6 +191,21 @@ test.describe("les liens de l'éditeur riche", () => {
     // Le texte montré (`innerText`), sans le milieu caché de l'adresse.
     await expect.poll(() => paragraphe.evaluate((element) => (element as HTMLElement).innerText.trim()), POLL).toBe("Le guide complet de la première semaine : https://documentation.exemple.test/…omplete.html")
     expect(await page.evaluate(() => window.banc.blocs.find((bloc) => bloc.text?.startsWith("Le guide complet"))?.text)).toContain("?version=2026&format=long")
+    // Écrire dans le texte qui la porte ne la déplie pas : la ligne ne s'allonge pas sous la frappe.
+    await page.evaluate(() => {
+      const editeur = (globalThis.document.querySelector(".oto-editeur-riche-texte") as HTMLElement & { editor: Editor }).editor
+      let fin = 0
+      editeur.state.doc.forEach((noeud, position) => {
+        if (noeud.textContent.startsWith("Le guide complet")) fin = position + noeud.nodeSize - 1
+      })
+      editeur.view.focus()
+      editeur.commands.setTextSelection(fin)
+    })
+    await page.keyboard.type(" et la suite")
+    await expect.poll(() => paragraphe.evaluate((element) => (element as HTMLElement).innerText.trim()), POLL).toBe("Le guide complet de la première semaine : https://documentation.exemple.test/…omplete.html et la suite")
+    await page.keyboard.press("Home")
+    await page.keyboard.type("Lire ")
+    await expect.poll(() => paragraphe.evaluate((element) => (element as HTMLElement).innerText.trim()), POLL).toContain("https://documentation.exemple.test/…omplete.html et la suite")
   })
 
   test("ouvre un lien au clic : une adresse web dans un nouvel onglet, une page d'oto dans l'onglet", async ({ page, context }) => {
