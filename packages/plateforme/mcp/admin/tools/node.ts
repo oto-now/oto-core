@@ -153,6 +153,7 @@ export const NODE_OPS: OpTable = {
       "invalid_arguments: <path> cannot move (root, personal spaces, a context page, a team folder), or under itself.",
       "conflict: Path <new_path> is not available: another write took it meanwhile, retry.",
       "forbidden: Moving <path> is reserved to <who>.",
+      "forbidden: <path> is in the private space of <name>: only that person moves it.",
     ],
     run: move,
   },
