@@ -177,5 +177,30 @@ describe.skipIf(!sqlConfigured || privatePending)(
       expect(changed.text).toBe(`Published ${table} revision 2: added ville; closed. Next write: base_revision 2.`)
       expect((await lea.call("read", { path: table })).text).toContain("\naccess: write (write and publish; sharing, moving and deleting are reserved to team Ventes (lead: Claire Morel))\n")
     })
+
+    // Décidé par Alexis le 18/12/2026 : sous un dossier partagé de son Privé, `write` crée en deux temps, et `read` dit le partage.
+    it("should create under a shared folder of the private space in two steps through write, read saying with whom it is shared", async () => {
+      const lea = await session("lea", `partage-${hex(4)}`)
+      const space = `private/${ref.people.lea.handle}`
+      const folder = `${space}/partage_${hex(3)}`
+      await lea.call("write", { path: folder, title: "Partagé", summary: "Un dossier du Privé." })
+      expect((await lea.call("read", { path: folder })).text).toContain("\nowner: you (personal)\nshared with: no one\naccess: manage")
+      await admin`
+        insert into platform.access_rules (org_id, node_id, subject_team_id, level)
+        values (${ref.org.id}, ${await fx.nodeId(ref.org.id, folder)}, ${ref.teams.support}, 'read')`
+      expect((await lea.call("read", { path: folder })).text).toContain(`\nowner: you (personal)\nshared with: team Support (read), through ${folder}\naccess: manage`)
+      const note = { path: `${folder}/note`, title: "Note", summary: "Une note sur un collègue.", ops: [{ op: "set_markdown", text: "Le texte." }] }
+      const asked = await lea.answer("write", note)
+      expect(asked.isError).toBe(true)
+      expect(asked.text).toContain(
+        `${note.path} would go in your private space, but it is shared through ${folder}: team Support (read) would see it. Nothing was written. Show this to the user and ask for explicit approval, then call again with confirm: true, or write it elsewhere in ${space}/.`,
+      )
+      expect(await admin`select 1 from platform.nodes where org_id = ${ref.org.id} and path = ${note.path}`).toHaveLength(0)
+      const written = await lea.call("write", { ...note, confirm: true })
+      expect(written.text).toMatch(new RegExp(`^Published ${note.path} revision 1 `))
+      expect(written.text.split("\n").at(-1)).toBe(
+        `Space: your private space, but it is shared through ${folder}: team Support (read) also see it. If that is not intended, ask the user or write it elsewhere in ${space}/.`,
+      )
+    })
   },
 )

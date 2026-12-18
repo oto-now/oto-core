@@ -39,6 +39,8 @@ export type HeaderInput = {
   prefix: string
   /** La ligne `owner:` : « team Ventes (lead: Claire Morel) », « organisation Acme », « you (personal) »… */
   owner: string
+  /** La ligne `shared with:` d'un contenu du Privé de l'appelant (`sharedWith`) ; `null` ailleurs. */
+  shared: string | null
   /** À qui demander de partager, déplacer ou supprimer (niveau 2) : la partie « à qui » d'`access.ts` (H68). */
   publisher: string | null
   parent: { path: string; title: string } | null
@@ -92,7 +94,8 @@ function draftLines(input: HeaderInput): string[] {
 
 /**
  * L'en-tête de `read` (AC4) : titre, chemin, identifiant stable (`id`, qui ne change pas au déplacement : `read`, `write`
- * et `node.move` le prennent à la place du chemin), résumé, propriétaire, accès, parent, enfants, liens, brouillon.
+ * et `node.move` le prennent à la place du chemin), résumé, propriétaire, avec qui un contenu de son Privé est partagé,
+ * accès, parent, enfants, liens, brouillon.
  */
 export function headerLines(input: HeaderInput): string[] {
   const { node } = input
@@ -103,6 +106,7 @@ export function headerLines(input: HeaderInput): string[] {
     `id: ${node.id}`,
     `summary: ${node.summary}`,
     `owner: ${input.owner}`,
+    ...(input.shared === null ? [] : [input.shared]),
     accessLine(input.level, input.publisher),
     `parent: ${input.parent ? `${input.parent.path} — ${input.parent.title}` : "none"}`,
     ...childrenLines(input),

@@ -141,7 +141,16 @@ describe("read and write input schemas, extended by additions only (AC1)", () =>
   it("should serve the E03-S01 JSON Schema of write plus the block operations and the optional id, section and path no longer required, no API field nor service bound", () => {
     const write = structuredClone(toInputSchema(served.write))
     const properties = at(write, "properties")
-    // L'identifiant stable, ajouté en dernier : `path` n'est plus requis, l'un ou l'autre l'est (`refinePathOrId`).
+    // `confirm`, ajouté en dernier (décidé par Alexis le 18/12/2026) : le second temps d'une création sous un dossier
+    // partagé de son Privé, facultatif, faux par défaut.
+    expect(Object.keys(properties).at(-1)).toBe("confirm")
+    expect(properties.confirm).toEqual({
+      description:
+        "true creates under a shared folder of your private space, after the user approved the summary the first call returned (who would see it); without it, such a creation writes nothing (default: false).",
+      type: "boolean",
+    })
+    delete properties.confirm
+    // L'identifiant stable, ajouté avant : `path` n'est plus requis, l'un ou l'autre l'est (`refinePathOrId`).
     expect(Object.keys(properties).at(-1)).toBe("id")
     expect(properties.id).toEqual({
       description:

@@ -26,8 +26,12 @@ import type { SpaceLine } from "./write-space"
  */
 export type WriteAtPath = Omit<WriteNodeBody, "id" | "path"> & { path: string }
 
-/** `places` : la porte d'un assistant quand l'hôte déclare des personnes, pour `find` de `replace_text` (`OpState`). */
-export type WriteOrigin = { kind: "agent"; ctx: string | null; file?: { replace: boolean }; places?: OpState["places"] } | { kind: "human" }
+/**
+ * `places` : la porte d'un assistant quand l'hôte déclare des personnes, pour `find` de `replace_text` (`OpState`).
+ * `confirmable` : la porte porte `confirm` (`write`, `node.write_many`) ; une création qu'un dossier partagé du Privé de
+ * l'auteur exposerait y attend `confirm: true` (`requireExposureConfirmed`, décidé par Alexis le 18/12/2026).
+ */
+export type WriteOrigin = { kind: "agent"; ctx: string | null; file?: { replace: boolean }; places?: OpState["places"]; confirmable?: true } | { kind: "human" }
 
 /**
  * Un brouillon écrit : ses blocs (ids posés), son tampon, ce que chaque opération a touché, l'en-tête
