@@ -809,6 +809,19 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   compte, comme `setAccountRule` (`owner_left`) ; `account_level_of` et le retrait ne changent pas. Aucune table,
   colonne ni index ; mêmes signatures, privilèges redits. Le paquet sans elle : le service refuse ces gestes, la base les
   admet sous une session. Rien à relancer avant. Rollback dans le fichier.
+- `20261218132840_platform_secret_et_mise_a_jour_des_comptes.sql` (droits d'accès, § Partage d'un compte de connecteur,
+  § Sécurité et confidentialité ; mise en cohérence entre le service et la base) : `uses_account(compte)`, nouvelle,
+  `security definer`, à `authenticated` : l'appelant se sert du compte comme un appel le résout (`account_level_of` ≥ 1,
+  jamais le compte personnel d'une personne partie pour un autre qu'elle, `account_owner_left`). `account_secret` et
+  `account_token`, mêmes signatures, ne rendent le chiffré qu'à lui (avant : à tout membre de l'organisation du compte).
+  `accounts_update_admin`, même nom : la mise à jour d'un compte (sous `platform_server` seul, `authenticated` n'ayant
+  aucun droit `UPDATE` sur `accounts`) par qui s'en sert. Déclencheur `accounts_update_guard` (`before update`, fonction
+  du même nom) : sous une session, le libellé, la description, les réglages, l'origine du secret, l'état et sa raison
+  vers autre chose que `error` exigent la gestion du compte (`manages_account`) hors compte d'un membre parti, comme
+  `managedAccount` ; les jetons, le secret, les droits accordés et le passage à `error` restent à qui se sert du compte,
+  comme pendant un appel (`42501` sinon) ; une connexion privilégiée et les fonctions `security definer` ne sont pas
+  jugées. Aucune table, colonne ni index ; privilèges redits. Le paquet sans elle : le service décide de même, la base
+  admet plus large sous le rôle du serveur. Rien à relancer avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 
