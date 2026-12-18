@@ -1,14 +1,15 @@
 // Le schéma du document d'une page dans l'éditeur riche (étape 1, `docs/conception/editeur-de-blocs.md`, ADR-021
 // variante F) : un seul document ProseMirror par page, chaque bloc d'oto un nœud de premier niveau qui garde son `id`,
 // sa référence, sa révision, sa clé et ses données. Les blocs de texte (Texte, titre, citation, code, diagramme) ont
-// leur contenu dans le document ; les autres sont des atomes qui portent leur bloc tel qu'il a été servi. Les marques
+// leur contenu dans le document, et depuis l'étape 3 les listes et les listes à cocher, élément par élément ; les
+// autres sont des atomes qui portent leur bloc tel qu'il a été servi. Les marques
 // sont celles que lit `ui/noeud/en-ligne.ts`, avec ce qui les écrit (bord, forme d'un lien, échappement), pour que
 // l'écrivain (`ecriture.ts`) rende le texte à l'octet. Sans vue : ni React ni DOM monté ici.
 //
 // Les règles de lecture du HTML (`parseHTML`) sont celles du collage (décision du 17/12/2026) : seules les marques et
-// les blocs de texte connus d'oto passent, un lien n'est gardé que vers une adresse web que relit `en-ligne.ts`, et aucun
+// les blocs de texte et les listes connus d'oto passent, un lien n'est gardé que vers une adresse web que relit `en-ligne.ts`, et aucun
 // attribut de bloc (identité, données) ne se lit du HTML collé.
-import { getSchema, Mark, Node, type Attribute } from "@tiptap/core"
+import { getSchema, Mark, Node, type Attribute, type MarkConfig, type NodeConfig } from "@tiptap/core"
 import type { Schema } from "@tiptap/pm/model"
 import { segmentsEnLigne, titreDuLien } from "../en-ligne"
 
@@ -23,6 +24,13 @@ export const BLOCS_DE_TEXTE: ReadonlySet<string> = new Set(["paragraph", "headin
 
 /** Les blocs de texte dont le contenu est du code : leur texte est leur source, sans marque. */
 export const BLOCS_DE_CODE: ReadonlySet<string> = new Set(["code", "mermaid"])
+
+/** Les blocs faits d'éléments (étape 3) : chaque élément, et chaque sous-liste d'une liste, est dans le document. */
+export const BLOCS_DE_LISTE: ReadonlySet<string> = new Set(["list", "checklist"])
+
+/** L'élément d'une liste, et la case d'une liste à cocher : une ligne de texte, puis, pour un élément, sa sous-liste. */
+export const ELEMENT_DE_LISTE = "elementDeListe"
+export const CASE_A_COCHER = "caseACocher"
 
 /** Un attribut gardé dans le document, jamais rendu dans le DOM ni lu du HTML collé. */
 const garde = (defaut: unknown, suitLaScission = true): Attribute => ({ default: defaut, rendered: false, parseHTML: () => null, keepOnSplit: suitLaScission })
@@ -120,7 +128,59 @@ const Diagramme = Node.create({
   renderHTML: () => ["pre", { "data-diagramme": "" }, ["code", 0]],
 })
 
-/** Tout autre bloc (liste, cases, tableau, repli, image, fichier, cadre, référence, appel, inconnu) : un atome qui le porte tel quel. */
+/** Le premier numéro d'une liste numérotée collée, lu de son attribut `start` quand il dépasse 1. */
+function numerotationCollee(element: HTMLElement): Record<string, unknown> {
+  if (element.tagName !== "OL") return {}
+  const debut = Number(element.getAttribute("start"))
+  return Number.isInteger(debut) && debut > 1 ? { ordered: true, start: debut } : { ordered: true }
+}
+
+/**
+ * Une liste, à puces ou numérotée, et chacune de ses sous-listes : un bloc `list` au premier niveau, une sous-liste
+ * dans un élément. `donnees` : le `data` du bloc sans ses `items` (`ordered`, `start`, clés inconnues) ; d'une
+ * sous-liste, sa numérotation (`ordered`, `start`). Un `<ul>` ou un `<ol>` collé devient une liste.
+ */
+const Liste = Node.create({
+  name: "list",
+  group: GROUPE_DES_BLOCS,
+  content: `${ELEMENT_DE_LISTE}+`,
+  addAttributes: () => ({ ...attributsDuBloc(), donnees: { ...garde({}), parseHTML: numerotationCollee } }),
+  parseHTML: () => [{ tag: "ul" }, { tag: "ol" }],
+  renderHTML: ({ node }) => {
+    const donnees = (node.attrs.donnees ?? {}) as Record<string, unknown>
+    if (donnees.ordered !== true) return ["ul", 0]
+    return ["ol", typeof donnees.start === "number" ? { start: String(donnees.start) } : {}, 0]
+  },
+})
+
+/** Un élément de liste : sa ligne, un Texte sans identité, puis sa sous-liste s'il en a une. */
+const ElementDeListe = Node.create({
+  name: ELEMENT_DE_LISTE,
+  content: "paragraph list?",
+  defining: true,
+  parseHTML: () => [{ tag: "li" }],
+  renderHTML: () => ["li", 0],
+})
+
+/** Une liste à cocher : ses cases, jamais lue du HTML collé. `donnees` : son `data` sans ses `items`. */
+const ListeACocher = Node.create({
+  name: "checklist",
+  group: GROUPE_DES_BLOCS,
+  content: `${CASE_A_COCHER}+`,
+  addAttributes: attributsDuBloc,
+  renderHTML: () => ["ul", { "data-cases": "" }, 0],
+})
+
+/** Une case : sa ligne, son état, et les autres clés de son élément, gardées ; une case scindée naît décochée. */
+const CaseACocher = Node.create({
+  name: CASE_A_COCHER,
+  content: "paragraph",
+  defining: true,
+  addAttributes: () => ({ coche: garde(false, false), reste: garde({}, false) }),
+  renderHTML: ({ node }) => ["li", { "data-coche": String(node.attrs.coche === true) }, 0],
+})
+
+/** Tout autre bloc (tableau, repli, image, fichier, cadre, référence, appel, séparateur, inconnu) : un atome qui le porte tel quel. */
 const BlocAtome = Node.create({
   name: BLOC_ATOME,
   group: GROUPE_DES_BLOCS,
@@ -224,6 +284,10 @@ const EXTENSIONS_DU_DOCUMENT = [
   Citation,
   Code,
   Diagramme,
+  Liste,
+  ElementDeListe,
+  ListeACocher,
+  CaseACocher,
   BlocAtome,
   Saut,
   LienDePage,
@@ -234,6 +298,22 @@ const EXTENSIONS_DU_DOCUMENT = [
   CodeEnLigne,
   Echappement,
 ]
+
+/**
+ * Ce que la vue (étape 3, `extensions-de-la-vue.tsx`) ajoute à une extension, par son nom : son rendu dans l'éditeur, sa
+ * vue de nœud, son clavier, ses règles de saisie. Jamais son contenu ni ses attributs : la vue et ce module lisent le
+ * même document.
+ */
+export type Surcharges = Readonly<Record<string, Partial<NodeConfig> | Partial<MarkConfig>>>
+
+/** Les extensions du document, chacune avec ce que la vue lui ajoute, dans l'ordre du schéma. */
+export function extensionsDuDocument(surcharges: Surcharges = {}): (Node | Mark)[] {
+  return EXTENSIONS_DU_DOCUMENT.map((extension) => {
+    const surcharge = surcharges[extension.name]
+    if (!surcharge) return extension
+    return extension instanceof Node ? extension.extend(surcharge as Partial<NodeConfig>) : extension.extend(surcharge as Partial<MarkConfig>)
+  })
+}
 
 let schema: Schema | null = null
 

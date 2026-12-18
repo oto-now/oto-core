@@ -9,13 +9,21 @@ import type { BlocEdite } from "../editeur/modele"
 import { controler, estVide, operationDeplacer, operationInserer, operationRemplacer, operationSupprimer } from "../editeur/operations"
 import { texteDuContenu } from "./ecriture"
 import { contenuDuTexte } from "./lecture"
-import { BLOC_ATOME, BLOCS_DE_CODE, BLOCS_DE_TEXTE } from "./schema"
+import { contenuDeLaListe, donneesDeLaListe, peutSeLire } from "./listes"
+import { BLOC_ATOME, BLOCS_DE_CODE, BLOCS_DE_LISTE, BLOCS_DE_TEXTE } from "./schema"
 
-/** Le nœud d'un bloc : un bloc de texte porte son contenu, tout autre bloc est un atome qui le garde tel quel. */
+/**
+ * Le nœud d'un bloc : un bloc de texte porte son contenu, une liste ses éléments ; tout autre bloc, ou une liste dont le
+ * `data` ne se lit pas en éléments, est un atome qui le garde tel quel.
+ */
 export function noeudDuBloc(bloc: BlocEdite, schema: Schema): Noeud {
   const attrs = { id: bloc.id ?? null, ref: bloc.ref ?? null, revision: bloc.revision ?? null, cle: bloc.key, donnees: bloc.data }
   if (BLOCS_DE_CODE.has(bloc.type)) return schema.nodes[bloc.type].create(attrs, bloc.text ? schema.text(bloc.text) : null)
   if (BLOCS_DE_TEXTE.has(bloc.type)) return schema.nodes[bloc.type].create(attrs, contenuDuTexte(bloc.text ?? "", schema))
+  if (BLOCS_DE_LISTE.has(bloc.type) && bloc.text === null && peutSeLire(bloc.type, bloc.data)) {
+    const { donnees, contenu } = contenuDeLaListe(bloc.type, bloc.data, schema)
+    return schema.nodes[bloc.type].create({ ...attrs, donnees }, contenu)
+  }
   return schema.nodes[BLOC_ATOME].create({ ...attrs, type: bloc.type, texte: bloc.text })
 }
 
@@ -32,6 +40,7 @@ export function blocDuNoeud(noeud: Noeud, neuf = false): BlocEdite {
   // `donnees` est posé par `noeudDuBloc` (le `data` servi) ou par le schéma (`{}`) : toujours un objet.
   const data = { ...(donnees as Record<string, unknown>) }
   if (noeud.type.name === BLOC_ATOME) return { ...identite, type: String(noeud.attrs.type), text: typeof noeud.attrs.texte === "string" ? noeud.attrs.texte : null, data }
+  if (BLOCS_DE_LISTE.has(noeud.type.name)) return { ...identite, type: noeud.type.name, text: null, data: donneesDeLaListe(noeud) }
   const text = BLOCS_DE_CODE.has(noeud.type.name) ? noeud.textContent : texteDuContenu(noeud.content, noeud.type.name === "heading")
   return { ...identite, type: noeud.type.name, text, data }
 }

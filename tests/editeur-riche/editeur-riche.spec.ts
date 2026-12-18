@@ -1,0 +1,160 @@
+// Les gestes de l'éditeur riche en navigateur réel (étape 3, `docs/conception/editeur-de-blocs.md § Éditeur riche`),
+// sur le banc et son service simulé : chaque spec lit ce que le service a stocké, bloc par bloc, et ce qu'il a reçu.
+import { expect, test, type Page } from "@playwright/test"
+import type { Editor } from "@tiptap/core"
+import type { ServiceSimule } from "./banc/service-simule"
+
+declare global {
+  interface Window {
+    banc: ServiceSimule
+  }
+}
+
+/** Le différé de l'éditeur (1 200 ms sans frappe), et la marge du réseau simulé. */
+const APRES_LE_DIFFERE = 2_000
+
+const document = (page: Page) => page.locator(".oto-editeur-riche-texte")
+
+async function ouvrir(page: Page) {
+  await page.goto("/")
+  // Le premier chargement de la vue passe par `import()`, que Vite compile à la demande.
+  await expect(document(page)).toBeVisible({ timeout: 30_000 })
+}
+
+/** Le curseur posé dans le bloc de rang `rang`, `decalage` caractères après son début (la fin si `null`). */
+async function placer(page: Page, rang: number, decalage: number | null = null) {
+  await page.evaluate(
+    ([rang, decalage]) => {
+      const editeur = (globalThis.document.querySelector(".oto-editeur-riche-texte") as HTMLElement & { editor: Editor }).editor
+      let position = 0
+      for (let un = 0; un < rang; un++) position += editeur.state.doc.child(un).nodeSize
+      const noeud = editeur.state.doc.child(rang)
+      editeur.commands.focus()
+      editeur.commands.setTextSelection(decalage === null ? position + noeud.nodeSize - 1 : position + 1 + decalage)
+    },
+    [rang, decalage] as const,
+  )
+}
+
+/** Le texte stocké du bloc de rang `rang`. */
+const stocke = (page: Page, rang: number) => page.evaluate((rang) => window.banc.blocs[rang].text, rang)
+
+/** Les blocs stockés de `de` à `a` (exclu), sans leur identité. */
+const stockes = (page: Page, de: number, a: number) => page.evaluate(([de, a]) => window.banc.blocs.slice(de, a).map(({ type, text, data }) => ({ type, text, data })), [de, a] as const)
+
+/** Attend ce que le service finit par stocker : le différé de l'éditeur, puis le réseau simulé. */
+const POLL = { timeout: 10_000 }
+
+/** Les écritures reçues de l'éditeur, de la plus ancienne à la plus récente, chacune par ses opérations. */
+const ecritures = (page: Page) => page.evaluate(() => window.banc.journal.filter((une) => une.par === "editeur" && !une.publier).map((une) => une.ops.map((op) => op.op)).reverse())
+
+/** Glisse la souris d'un bloc de texte à un autre : une sélection à travers les blocs. */
+async function glisser(page: Page, de: number, a: number) {
+  const paragraphes = document(page).locator(":scope > p")
+  const debut = await paragraphes.nth(de).boundingBox()
+  const fin = await paragraphes.nth(a).boundingBox()
+  if (!debut || !fin) throw new Error("bloc introuvable")
+  await page.mouse.move(debut.x + 40, debut.y + 6)
+  await page.mouse.down()
+  await page.mouse.move(fin.x + 80, fin.y + 6, { steps: 12 })
+  await page.mouse.up()
+}
+
+test.describe("l'éditeur riche", () => {
+  test.beforeEach(async ({ page }) => ouvrir(page))
+
+  test("ne renvoie rien d'une page qu'on ne touche pas", async ({ page }) => {
+    await page.waitForTimeout(APRES_LE_DIFFERE)
+    expect(await ecritures(page)).toEqual([])
+  })
+
+  test("envoie la frappe d'un bloc en une seule écriture, après le différé", async ({ page }) => {
+    await placer(page, 0, 0)
+    await page.keyboard.type("Bonjour. ")
+    await expect.poll(() => ecritures(page), POLL).toHaveLength(1)
+    await page.waitForTimeout(APRES_LE_DIFFERE)
+    expect({ texte: await stocke(page, 0), ecritures: await ecritures(page) }).toEqual({
+      texte: "Bonjour. Cette page décrit l'**accueil d'un nouveau collaborateur**, de la signature du contrat à la fin de sa première semaine. Elle sert de *fil conducteur* au manager et à l'équipe RH.",
+      ecritures: [["replace_block"]],
+    })
+  })
+
+  test("met en forme une sélection qui traverse les blocs, par le menu puis par le raccourci", async ({ page }) => {
+    // Le premier Texte, puis le Texte « Dès la signature… » : la citation et le titre entre eux sont pris aussi.
+    await glisser(page, 0, 1)
+    const menu = page.getByRole("toolbar", { name: "Mise en forme" })
+    await expect(menu).toBeVisible()
+    await menu.getByRole("button", { name: "Gras" }).click()
+    await expect.poll(async () => (await Promise.all([0, 1, 2, 3].map((rang) => stocke(page, rang)))).map((texte) => texte?.includes("**")), POLL).toEqual([true, true, true, true])
+    // Le raccourci retire le gras de toute la sélection, restée en place.
+    await page.keyboard.press("ControlOrMeta+b")
+    await expect.poll(() => stocke(page, 2), POLL).toBe("Avant l'arrivée")
+  })
+
+  test("annule une frappe déjà enregistrée, en un seul historique", async ({ page }) => {
+    const avant = await stocke(page, 3)
+    await placer(page, 3)
+    await page.keyboard.type(" Ajout.")
+    await expect.poll(() => stocke(page, 3), POLL).toBe(`${avant} Ajout.`)
+    await page.keyboard.press("ControlOrMeta+z")
+    await expect.poll(() => stocke(page, 3), POLL).toBe(avant)
+    await page.keyboard.press("ControlOrMeta+Shift+z")
+    await expect.poll(() => stocke(page, 3), POLL).toBe(`${avant} Ajout.`)
+  })
+
+  test("relit un collage HTML par le schéma, et un texte en markdown d'oto", async ({ page }) => {
+    // Le chemin du collage de ProseMirror (`pasteHTML`, `pasteText` : lecture du HTML par le schéma, `clipboardTextParser`),
+    // sans le presse-papiers du système, que les trois moteurs lancés en parallèle se disputeraient.
+    const coller = async (genre: "html" | "texte", contenu: string) => {
+      await placer(page, 0)
+      await page.keyboard.press("Enter")
+      await page.evaluate(
+        ([genre, contenu]) => {
+          const vue = (globalThis.document.querySelector(".oto-editeur-riche-texte") as HTMLElement & { editor: Editor }).editor.view
+          if (genre === "html") vue.pasteHTML(contenu)
+          else vue.pasteText(contenu)
+        },
+        [genre, contenu] as const,
+      )
+    }
+    await coller("html", '<p>Un <b>gras</b> <a href="javascript:alert(1)">piège</a><script>alert(1)</script></p><ul><li>a</li><li>b</li></ul>')
+    await expect.poll(() => stockes(page, 1, 3), POLL).toEqual([
+      { type: "paragraph", text: "Un **gras** piège", data: {} },
+      { type: "list", text: null, data: { items: ["a", "b"] } },
+    ])
+    await coller("texte", "## Titre collé\n\n- un\n  - sous\n\n- [x] fait\n\nFin *penchée*")
+    await expect.poll(() => stockes(page, 1, 5), POLL).toEqual([
+      { type: "heading", text: "Titre collé", data: { level: 2 } },
+      { type: "list", text: null, data: { items: [{ text: "un", children: { items: ["sous"] } }] } },
+      { type: "checklist", text: null, data: { items: [{ text: "fait", checked: true }] } },
+      { type: "paragraph", text: "Fin *penchée*", data: {} },
+    ])
+  })
+
+  test("change la forme d'un Texte par « / » et cite un contenu par « @ »", async ({ page }) => {
+    await placer(page, 0)
+    await page.keyboard.press("Enter")
+    await page.keyboard.type("/moyen")
+    await expect(page.getByRole("option", { name: "Moyen titre" })).toBeVisible()
+    await page.keyboard.press("Enter")
+    await page.keyboard.type("Nouveau titre")
+    await page.keyboard.press("Enter")
+    await page.keyboard.type("Voir @conge")
+    await expect(page.getByRole("option", { name: /Congés et absences/ })).toBeVisible()
+    await page.keyboard.press("Enter")
+    await page.keyboard.type(" pour la suite.")
+    await expect.poll(() => stockes(page, 1, 3), POLL).toEqual([
+      { type: "heading", text: "Nouveau titre", data: { level: 2 } },
+      { type: "paragraph", text: "Voir [[rh/conges|Congés et absences]] pour la suite.", data: {} },
+    ])
+  })
+
+  test("reçoit l'écriture d'un assistant sans perdre la frappe en cours ailleurs", async ({ page }) => {
+    await placer(page, 3)
+    await page.keyboard.type(" Ma phrase.")
+    await page.getByRole("button", { name: "Simuler une écriture de l'assistant" }).click()
+    await expect(document(page)).toContainText("Écrit par l'assistant : mis à jour à")
+    await expect.poll(() => stocke(page, 3), POLL).toMatch(/Ma phrase\.$/)
+    await expect(document(page)).toContainText("Ma phrase.")
+  })
+})
