@@ -777,6 +777,18 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   privilèges redits ; aucune table, colonne ni index ; les règles déjà posées qui nomment cette personne restent. Le
   paquet sans elle : le service refuse ces règles, la base les admet sous une session. Rien à relancer avant. Rollback
   dans le fichier.
+- `20261218094438_platform_base_juge_les_regles_de_compte.sql` (non publiée ; droits d'accès, § Sécurité et
+  confidentialité ; mise en cohérence) : la base dit la même chose que le service sur l'auteur d'une règle de compte.
+  `account_level_of(personne, compte)`, nouvelle, `security definer`, exécutable par aucun rôle, porte en SQL le calcul
+  d'`accountLevelOf` (personne d'un compte personnel, administrateur ou équipe plateforme sous un accès en cours hors
+  compte personnel, responsable de l'équipe propriétaire sans règle qui le nomme, règles de la personne puis de ses
+  équipes, défaut du propriétaire ouvert par une règle d'organisation) ; `manages_account(compte)` dit si l'appelant
+  gère le compte et `may_clean_departed_account(compte)` dit le droit de l'administrateur sur le compte personnel
+  d'un membre parti, toutes deux à `authenticated` ; le nom `account_level_for` de la V1 n'est pas repris. `access_rules_insert_manager` et `access_rules_update_manager`, sur leur forme de
+  `20261218091116`, et `access_rules_delete_manager`, sur sa forme de `20261020190000`, exigent pour une règle de compte
+  la gestion du compte (`manages_account`), le retrait aussi `may_clean_departed_account`. Aucune table, colonne ni
+  index ; les règles déjà posées restent. Le paquet sans elle : le service refuse ces gestes, la base les admet sous une
+  session à tout membre. Rien à relancer avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 
