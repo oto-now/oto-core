@@ -21,7 +21,7 @@ import { seedReferenceOrg, type ReferenceOrgSql } from "../helpers/reference-org
 import { asCaller, seedWithAdmin, SQL_SKIP_REASON, sqlConfigured, type SeededData } from "../helpers/sql"
 
 const SETUP_TIMEOUT = 180_000
-// Huit familles, sept personnes en parallèle, deux transactions chacune (décisions des nœuds, niveaux de la
+// Neuf familles, sept personnes en parallèle, deux transactions chacune (décisions des nœuds, niveaux de la
 // base) : cible par cible, 64 transactions par personne et par famille sur le pool de cinq
 // connexions du serveur prenaient 118 s sur le projet (2026-09-26), contre 17,2 s sous PostgREST (M02).
 const PARITY_TIMEOUT = 120_000
@@ -67,6 +67,16 @@ const SCENARIOS: { name: string; rules: RuleSpec[] }[] = [
     rules: [
       { node: "private", user: "ada", level: "manage" },
       { node: "private/claire", user: "lea", level: "read" },
+    ],
+  },
+  // (1 ter), décidé par Alexis le 18/12/2026 : la personne d'un Privé le gère avant toute règle, celle de son équipe,
+  // la sienne, et sur un contenu de son Privé rangé sous le dossier d'une équipe.
+  {
+    name: "owner of a personal space",
+    rules: [
+      { node: "private/lea", team: "ventes", level: "read" },
+      { node: "private/claire/notes", user: "claire", level: "none" },
+      { node: "ventes/x", team: "ventes", level: "none" },
     ],
   },
   {

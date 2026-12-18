@@ -31,9 +31,10 @@ export type NodeRulesView = {
   title: string
   /**
    * Propriétaire effectif (H52) : l'équipe et ses responsables (`leadName` les joint par « , »,
-   * `leadCount` les compte : E05-S13), l'organisation, ou la personne.
+   * `leadCount` les compte : E05-S13), l'organisation, ou la personne (`userId`, qu'aucune règle ne nomme sur son
+   * propre Privé : `owner_subject`).
    */
-  owner: { kind: "org" | "team" | "user"; teamId?: string; teamName?: string; leadName?: string; leadCount?: number; userName?: string }
+  owner: { kind: "org" | "team" | "user"; teamId?: string; teamName?: string; leadName?: string; leadCount?: number; userId?: string; userName?: string }
   /** Niveau de l'appelant sur le nœud, calculé par le service (`nodeLevel`, E01-S07). */
   viewerLevel: 0 | 1 | 2 | 3
   /** Les règles des équipes et des personnes. */
