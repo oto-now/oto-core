@@ -19,6 +19,7 @@ import { TextSelection, type EditorState, type Transaction } from "@tiptap/pm/st
 import { Icon } from "../../ds/react/icon"
 import { DropdownMenu, type MenuItem } from "../../ds/react/overlays"
 import { IconButton } from "../../ds/react/primitives"
+import { BulleDeBloc } from "../commentaires/bulle-de-bloc"
 import { itemsDuChoix } from "../editeur/choix-de-bloc"
 import { avecForme, formeDe, FORMES_ECRITES, premiersMots, type Choix } from "../editeur/modele"
 import { CHOIX_DE_BLOC, EDITEUR, FORMES, MENU_DU_BLOC, SELECTION } from "../libelles"
@@ -32,11 +33,16 @@ const SEUIL_PX = 4
 /** La bande des bords de la fenêtre où un glissé fait défiler la page, et le pas par image. */
 const BANDE_PX = 40
 const PAS_PX = 12
+/** La marge où le pointeur montre encore la gouttière : ses deux cases, et les gestes du bloc à droite. */
+const MARGE_PX = 64
+/** Le centre de la première ligne d'un bloc sans texte : 4 px de rembourrage, puis la moitié d'un bouton `sm`. */
+const HAUT_D_UN_ATOME_PX = 18
 
 /** Les formes que le choix du « + » propose ici ; tableau et menu dépliant viennent à l'étape 6. */
 const PAS_ENCORE: ReadonlySet<string> = new Set([FORMES.tableau.libelle, FORMES.repli.libelle])
 
-type Place = { haut: number; gauche: number }
+/** La place de la gouttière et de la rangée du bloc : `centre`, le centre de sa première ligne ; le cadre du bloc. */
+type Place = { centre: number; haut: number; bas: number; gauche: number; droite: number }
 
 type GouttiereProps = { editor: Editor; zone: HTMLElement | null; annoncer: (message: string) => void }
 
@@ -44,12 +50,40 @@ type GouttiereProps = { editor: Editor; zone: HTMLElement | null; annoncer: (mes
 function blocALaHauteur(editor: Editor, y: number): { rang: number; element: HTMLElement } | null {
   const racine = editor.view.dom.getBoundingClientRect()
   if (y < racine.top || y > racine.bottom) return null
-  const lu = editor.view.posAtCoords({ left: racine.left + 8, top: y })
-  if (!lu) return null
-  const rang = editor.state.doc.resolve(Math.min(lu.pos, editor.state.doc.content.size)).index(0)
-  if (rang >= editor.state.doc.childCount) return null
-  const element = editor.view.nodeDOM(positionDuBloc(editor.state.doc, rang))
-  return element instanceof HTMLElement ? { rang, element } : null
+  // Par dichotomie sur les blocs de premier niveau, leur cadre lu dans le DOM : un atome (tableau, cadre) se trouve aussi
+  // bien qu'un texte, et une longue page ne se parcourt pas à chaque mouvement.
+  const { doc } = editor.state
+  const elementDe = (rang: number) => editor.view.nodeDOM(positionDuBloc(doc, rang))
+  let bas = 0
+  let haut = doc.childCount - 1
+  while (bas < haut) {
+    const milieu = (bas + haut) >> 1
+    const element = elementDe(milieu)
+    if (element instanceof HTMLElement && element.getBoundingClientRect().bottom < y) bas = milieu + 1
+    else haut = milieu
+  }
+  const element = elementDe(bas)
+  return element instanceof HTMLElement ? { rang: bas, element } : null
+}
+
+/**
+ * Le centre de la première ligne d'un bloc, dans la fenêtre : celle de son premier texte, lue comme le curseur la dessine ;
+ * pour un bloc sans texte (tableau, fichier, cadre, séparateur), la première ligne de l'éditeur actuel (`HAUT_D_UN_ATOME_PX`).
+ */
+export function centreDeLaPremiereLigne(editor: Editor, rang: number, element: HTMLElement): number {
+  const { doc } = editor.state
+  const debut = positionDuBloc(doc, rang)
+  const bloc = doc.child(rang)
+  // Le bloc lui-même s'il est un texte (Texte, titre, citation, code), sinon son premier texte (un élément, une case).
+  let texte: number | null = bloc.isTextblock ? debut + 1 : null
+  bloc.descendants((noeud, position) => {
+    if (texte !== null) return false
+    if (noeud.isTextblock) texte = debut + 1 + position + 1
+    return texte === null
+  })
+  if (texte === null) return element.getBoundingClientRect().top + HAUT_D_UN_ATOME_PX
+  const ligne = editor.view.coordsAtPos(texte, 1)
+  return (ligne.top + ligne.bottom) / 2
 }
 
 /** La limite où un glissé pose son groupe : avant le bloc sous le pointeur, ou après lui dans sa moitié basse. */
@@ -166,10 +200,14 @@ export function Gouttiere({ editor, zone, annoncer }: GouttiereProps) {
       const cadre = lu.element.getBoundingClientRect()
       const repere = zone.getBoundingClientRect()
       setRang(lu.rang)
-      setPlace({ haut: cadre.top - repere.top, gauche: cadre.left - repere.left })
+      setPlace({ centre: centreDeLaPremiereLigne(editor, lu.rang, lu.element) - repere.top, haut: cadre.top - repere.top, bas: cadre.bottom - repere.top, gauche: cadre.left - repere.left, droite: cadre.right - repere.left })
     }
+    // Le pointeur sur le document ou dans sa marge (la gouttière, les gestes du bloc) : un cadre intégré garde ses
+    // propres mouvements, on l'approche donc par la marge.
     const survol = (evenement: MouseEvent) => {
       if (fige || glisse.current) return
+      const cadre = zone.getBoundingClientRect()
+      if (evenement.clientX < cadre.left - MARGE_PX || evenement.clientX > cadre.right + MARGE_PX) return
       poserSur(blocALaHauteur(editor, evenement.clientY))
     }
     const curseur = () => {
@@ -178,11 +216,11 @@ export function Gouttiere({ editor, zone, annoncer }: GouttiereProps) {
       const element = editor.view.nodeDOM(position)
       if (element instanceof HTMLElement) poserSur({ rang: editor.state.selection.$from.index(0), element })
     }
-    zone.addEventListener("mousemove", survol)
+    document.addEventListener("mousemove", survol)
     editor.on("selectionUpdate", curseur)
     editor.on("transaction", curseur)
     return () => {
-      zone.removeEventListener("mousemove", survol)
+      document.removeEventListener("mousemove", survol)
       editor.off("selectionUpdate", curseur)
       editor.off("transaction", curseur)
     }
@@ -294,7 +332,7 @@ export function Gouttiere({ editor, zone, annoncer }: GouttiereProps) {
   )
   return (
     <>
-      <div className="oto-editeur-gouttiere" style={{ top: place.haut, left: place.gauche }} data-tenue={glisse.current?.groupe ? "" : undefined}>
+      <div className="oto-editeur-gouttiere" style={{ top: place.centre, left: place.gauche }} data-tenue={glisse.current?.groupe ? "" : undefined}>
         <div className="oto-block-insert">
           <DropdownMenu side="bottom" align="start" className="oto-menu-du-plus" trigger={plus} items={itemsDuChoix(inserer).filter((item) => !item.label || !PAS_ENCORE.has(item.label))} surFermeture={() => setFige(false)} />
         </div>
@@ -302,9 +340,24 @@ export function Gouttiere({ editor, zone, annoncer }: GouttiereProps) {
           <DropdownMenu side="bottom" align="start" className="oto-menu-de-poignee" trigger={poignee} items={items} surFermeture={() => setFige(false)} />
         </div>
       </div>
+      <GestesDuBloc id={noeud.attrs.id} mots={mots} place={place} />
       {ligne !== null && <div className="oto-editeur-ligne-de-depot" style={{ top: ligne }} aria-hidden="true" />}
       {rectangle && <Rectangle {...rectangle} />}
     </>
+  )
+}
+
+/**
+ * Les gestes du bloc à sa droite, « Commenter ce bloc » et « Historique du bloc », et la pastille de ses fils : ceux de
+ * l'éditeur actuel (`BulleDeBloc`), dans une rangée posée sur le bloc (`.oto-block-menu`, `blocks.css`, `node-page.css`),
+ * révélée avec lui. Rien pour un bloc jamais écrit, ni hors d'une page qui se commente.
+ */
+function GestesDuBloc({ id, mots, place }: { id: unknown; mots: string; place: Place }) {
+  if (typeof id !== "string") return null
+  return (
+    <div className="oto-editeur-rangee" style={{ top: place.haut, left: place.gauche, width: place.droite - place.gauche, height: place.bas - place.haut }}>
+      <div className="oto-block-menu"><BulleDeBloc bloc={id} mots={mots} /></div>
+    </div>
   )
 }
 

@@ -6,12 +6,18 @@ import { StrictMode, useState, useSyncExternalStore } from "react"
 import { createRoot } from "react-dom/client"
 import type { ReactNode } from "react"
 import type { Editor } from "@tiptap/core"
+import { FournisseurDeCommentaires } from "../../../packages/plateforme/ui/noeud/commentaires/fournisseur-de-commentaires"
+import { ColonnesDuNoeud } from "../../../packages/plateforme/ui/noeud/colonnes-du-noeud"
 import { CorpsDuNoeud } from "../../../packages/plateforme/ui/noeud/corps-du-noeud"
+import { FournisseurDHistorique } from "../../../packages/plateforme/ui/noeud/historique-du-noeud"
 import { FileDOperations, useFileDOperations } from "../../../packages/plateforme/ui/noeud/editeur/file-d-operations"
 import { VeilleDeLaPage } from "../../../packages/plateforme/ui/noeud/veille-de-la-page"
 import { ContexteDeRafraichissement } from "../../../packages/plateforme/ui/hote/rafraichir"
 import { CHEMIN_DE_LA_PAGE, ServiceSimule } from "./service-simule"
 import "./banc.css"
+
+/** `?editeur=actuel` : la même page dans l'éditeur actuel, pour comparer les deux. */
+const EDITEUR_ACTUEL = new URLSearchParams(window.location.search).get("editeur") === "actuel"
 
 const service = new ServiceSimule()
 service.brancher()
@@ -111,13 +117,25 @@ function Banc() {
         <FileDOperations chemin={CHEMIN_DE_LA_PAGE} revisionPubliee={vue.revision} tampon={vue.draft?.draftStamp ?? null}>
           <main className="banc-page">
             <header className="banc-entete">
-              <p className="banc-fil">Banc de l&apos;éditeur riche · service simulé en mémoire</p>
+              <p className="banc-fil">
+                Banc de l&apos;éditeur riche · service simulé en mémoire ·{" "}
+                <a className="oto-link" href={EDITEUR_ACTUEL ? "?" : "?editeur=actuel"}>
+                  {EDITEUR_ACTUEL ? "revenir à l'éditeur riche" : "comparer avec l'éditeur actuel"}
+                </a>
+              </p>
               <h1>{vue.title}</h1>
               <p className="banc-resume">{vue.summary}</p>
               <GestesDeLAssistant />
               <VeilleDeLaPage chemin={CHEMIN_DE_LA_PAGE} revision={vue.revision} />
             </header>
-            <CorpsDuNoeud vue={vue} niveauDEcriture={2} titre={vue.title} versionPubliee={false} Lien={Lien} hrefDuChemin={(chemin) => `#/n/${chemin}`} prefixeDesPages="#/n/" editeurRiche />
+            {/* Les commentaires et l'historique de la page, comme dans l'écran d'un nœud : les gestes d'un bloc, à sa droite. */}
+            <FournisseurDeCommentaires chemin={CHEMIN_DE_LA_PAGE} revision={vue.revision} blocsPublies={vue.blocks.map((bloc) => bloc.id)}>
+              <FournisseurDHistorique noeud={{ chemin: CHEMIN_DE_LA_PAGE, titre: vue.title }}>
+                <ColonnesDuNoeud mesure="document">
+                  <CorpsDuNoeud vue={vue} niveauDEcriture={2} titre={vue.title} versionPubliee={false} Lien={Lien} hrefDuChemin={(chemin) => `#/n/${chemin}`} prefixeDesPages="#/n/" editeurRiche={!EDITEUR_ACTUEL} />
+                </ColonnesDuNoeud>
+              </FournisseurDHistorique>
+            </FournisseurDeCommentaires>
           </main>
           <Stockage />
         </FileDOperations>

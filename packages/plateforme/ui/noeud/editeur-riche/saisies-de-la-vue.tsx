@@ -32,6 +32,8 @@ export function ListesDeSaisie({ editor, clavier }: ListesProps) {
     const suivre = () => {
       const lue = editor.view.hasFocus() ? saisieAuCurseur(editor.state) : null
       setSaisie((avant) => (avant?.genre === lue?.genre && avant?.de === lue?.de && avant?.a === lue?.a && avant?.requete === lue?.requete ? avant : lue))
+      // Une saisie finie (rien au curseur) : la prochaine s'ouvre, même à la même place.
+      if (!lue) setFermee(null)
     }
     const evenements = ["selectionUpdate", "transaction", "focus", "blur"] as const
     for (const evenement of evenements) editor.on(evenement, suivre)

@@ -12,7 +12,6 @@
 .oto-editeur-case { display: flex; align-items: flex-start; gap: var(--space-2); margin-block-end: var(--space-1-5); }
 .oto-editeur-case > input { flex: none; inline-size: 1rem; block-size: 1rem; margin-block-start: 0.3em; accent-color: var(--primary); cursor: pointer; }
 .oto-editeur-case > div { flex: 1; min-inline-size: 0; }
-.oto-editeur-case[data-coche="true"] > div { color: var(--mute); text-decoration: line-through; }
 
 /* Le code et la source d'un diagramme : le fond sombre du bloc de code (`.oto-code`), écrit en place. */
 .oto-island-body[data-reading] .oto-editeur-code,
@@ -63,7 +62,8 @@
 
 /* ── Étape 5 : la gouttière, à la place qu'elle a dans l'éditeur actuel (`blocks.css`, `.oto-block-gutter`) : deux cases de `--space-6`, le « + » puis la poignée, à gauche du bloc, alignées sur sa première ligne. */
 .oto-editeur-zone { position: relative; }
-.oto-editeur-gouttiere { --block-slot: var(--space-6); position: absolute; z-index: 5; display: flex; align-items: flex-start; inline-size: calc(var(--block-slot) * 2); padding-block-start: var(--space-1); transform: translateX(-100%); }
+/* Centrée sur la première ligne du bloc : son `top` est le centre de cette ligne (`centreDeLaPremiereLigne`). */
+.oto-editeur-gouttiere { --block-slot: var(--space-6); position: absolute; z-index: 5; display: flex; align-items: center; inline-size: calc(var(--block-slot) * 2); transform: translate(-100%, -50%); }
 .oto-editeur-gouttiere > .oto-block-insert,
 .oto-editeur-gouttiere > .oto-block-handle { display: flex; flex: none; align-items: center; justify-content: center; inline-size: var(--block-slot); }
 .oto-editeur-gouttiere [data-geste="poignee"] { cursor: grab; touch-action: none; }
@@ -80,3 +80,25 @@
 /* Où un glissé pose son groupe : une ligne entre deux blocs. */
 .oto-editeur-ligne-de-depot { position: absolute; z-index: 6; inset-inline: 0; block-size: 2px; margin-block-start: -1px; border-radius: 1px; background: var(--oto-ink); pointer-events: none; }
 .oto-editeur-zone > .oto-rectangle-de-selection { position: absolute; z-index: 6; pointer-events: none; }
+/* La barre d'un lien, au-dessus de lui (survol, curseur, toucher) : des boutons à glyphe et libellé. */
+.oto-pop.oto-editeur-barre-du-lien { position: fixed; z-index: 50; display: flex; align-items: center; gap: var(--space-1); padding: var(--space-1); transform: translateY(-100%); }
+.oto-editeur-barre-du-lien .oto-editeur-menu-bouton { gap: var(--space-1); }
+
+/* Les gestes du bloc à sa droite (« Commenter ce bloc », « Historique du bloc ») : la rangée de l'éditeur actuel, posée sur le bloc survolé ou du curseur, et révélée avec lui, comme `.oto-block-row:hover` les révèle. Le corps garde à droite la place de la bulle, qu'un bloc la montre ou non : le texte ne bouge pas au survol. */
+.oto-editeur-rangee { position: absolute; z-index: 5; pointer-events: none; }
+.oto-editeur-rangee > .oto-block-menu,
+.oto-editeur-rangee > .oto-block-menu > .oto-block-tools { opacity: 1; pointer-events: auto; }
+.oto-island-body.oto-editeur-riche:has(.oto-editeur-riche-texte) { padding-inline-end: max(var(--island-pad), var(--space-8)); }
+
+/* Un diagramme au repos se lit comme à la lecture (dessin, « Voir le code » replié) ; un clic sur lui montre sa source, comme le champ de l'éditeur actuel. */
+.oto-editeur-diagramme-lu { cursor: pointer; border-radius: var(--r-card); }
+.oto-editeur-diagramme-lu:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.oto-editeur-source { margin-block-end: var(--space-3-5); }
+
+/* ── L'affichage par défaut de chaque bloc, celui de l'éditeur actuel (`blocks.css`, `editeur.css`, `node-page.css`) : le rythme de 14 px entre deux blocs, des titres à l'encre (`--ink`) sans marge de tête, les éléments d'une liste et les cases serrés comme les lignes d'un champ, une case cochée lue sans barre, la citation à filet sans fond, le code au rembourrage du champ. */
+.oto-island-body[data-reading] .oto-editeur-riche-texte .oto-reader-heading { margin: 0 0 var(--space-3-5); color: var(--ink); }
+.oto-island-body[data-reading] .oto-editeur-riche-texte .oto-reader-list > li { margin-block-end: 0; }
+.oto-island-body[data-reading] .oto-editeur-riche-texte .oto-reader-list .oto-reader-list { margin: 0; }
+.oto-editeur-riche-texte .oto-editeur-case { margin-block-end: 0; }
+.oto-island-body[data-reading] .oto-editeur-riche-texte .oto-editeur-citation { margin: 0 0 var(--space-3-5); padding: var(--space-1) var(--space-2); border-inline-start: 3px solid var(--island-bd); font-size: var(--fs-sm); line-height: var(--lh-relaxed); color: var(--ink); }
+.oto-island-body[data-reading] .oto-editeur-riche-texte .oto-editeur-code { margin: 0 calc(var(--space-2) * -1) var(--space-3-5); padding: var(--space-1) var(--space-2); border-radius: var(--r-ctrl); }

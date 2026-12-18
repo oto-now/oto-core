@@ -136,7 +136,7 @@ function surchargesDeLaVue(options: OptionsDeLaVue): Surcharges {
   return {
       paragraph: avecClasse("p", "oto-reader-para"),
       heading: { renderHTML: ({ node }: { node: Noeud }): DOMOutputSpec => [`h${Math.min(Number(node.attrs.donnees?.level ?? 1) + 1, 6)}`, { class: "oto-reader-heading" }, 0] },
-      callout: { renderHTML: (): DOMOutputSpec => ["div", { class: "oto-alert oto-editeur-citation", role: "note" }, 0] },
+      callout: { renderHTML: (): DOMOutputSpec => ["div", { class: "oto-editeur-citation", role: "note" }, 0] },
       code: { renderHTML: (): DOMOutputSpec => ["pre", { class: "oto-editeur-code" }, ["code", 0]] },
       mermaid: { addNodeView: () => ReactNodeViewRenderer(VueDuDiagramme) },
       list: {
@@ -154,7 +154,7 @@ function surchargesDeLaVue(options: OptionsDeLaVue): Surcharges {
       lien: {
         renderHTML: ({ mark }: { mark: Mark }): DOMOutputSpec => {
           const href = adresseSure(mark.attrs.href)
-          return ["a", href ? { href, class: LIEN, title: adresseSansIdentifiants(href), rel: "noopener noreferrer nofollow" } : {}, 0]
+          return ["a", href ? { href, class: LIEN, title: adresseSansIdentifiants(href), target: "_blank", rel: "noopener noreferrer nofollow" } : {}, 0]
         },
       },
       gras: reglesDeLaMarque("gras"),
@@ -268,6 +268,13 @@ function clavierDeLaVue(options: OptionsDeLaVue) {
         "Mod-e": () => editor.commands.toggleMark("codeEnLigne"),
         "Mod-k": () => {
           options.ouvrirLeLien()
+          return true
+        },
+        // Échap sur une sélection de texte la replie au curseur : le menu de mise en forme se ferme.
+        Escape: () => {
+          const { selection } = editor.state
+          if (selection.empty || !(selection instanceof TextSelection)) return false
+          editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, selection.head)))
           return true
         },
         "Mod-s": () => {
