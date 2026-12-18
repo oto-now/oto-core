@@ -102,6 +102,23 @@ export function MenuDeMiseEnForme({ editor, ouvrirLeLien }: MenuProps) {
     setSaisie(null)
   }
 
+  // Un appui hors du menu, le champ d'adresse ouvert : une adresse valide s'applique, comme Entrée ; sinon rien ne change.
+  const lue = useRef(saisie)
+  useEffect(() => {
+    lue.current = saisie
+  })
+  useEffect(() => {
+    if (!saisieOuverte) return
+    const appui = (evenement: PointerEvent) => {
+      if (!(evenement.target instanceof Node) || menu.current?.contains(evenement.target)) return
+      const adresse = adresseSure(lue.current?.adresse.trim())
+      if (adresse) editor.chain().extendMarkRange("lien").setMark("lien", { href: adresse, forme: "markdown" }).run()
+      setSaisie(null)
+    }
+    document.addEventListener("pointerdown", appui, true)
+    return () => document.removeEventListener("pointerdown", appui, true)
+  }, [editor, saisieOuverte])
+
   if (!etat && !saisieOuverte) return null
   const place = etat?.place
   return (

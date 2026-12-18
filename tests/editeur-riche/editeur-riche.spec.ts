@@ -181,27 +181,52 @@ test.describe("les liens de l'éditeur riche", () => {
     expect(await page.evaluate(() => window.banc.blocs.find((bloc) => bloc.text?.startsWith("Le guide complet"))?.text)).toContain("?version=2026&format=long")
   })
 
-  test("pose le curseur dans un lien au clic, et le modifie, le retire ou l'ouvre depuis sa bulle", async ({ page, context }) => {
-    const ligne = () => page.evaluate(() => window.banc.blocs.find((bloc) => bloc.text?.startsWith("Dès la signature"))?.text)
+  test("ouvre un lien au clic : une adresse web dans un nouvel onglet, une page d'oto dans l'onglet", async ({ page, context }) => {
+    await placer(page, 3)
+    await page.keyboard.type(" Voir https://exemple.test/b ")
+    await context.route("https://exemple.test/**", (route) => route.fulfill({ body: "ouvert" }))
+    const [onglet] = await Promise.all([context.waitForEvent("page"), document(page).getByRole("link", { name: "https://exemple.test/b" }).click()])
+    await onglet.waitForURL(/exemple\.test\/b/)
+    await onglet.close()
     await document(page).getByRole("link", { name: "Matériel du poste" }).click()
+    await expect(page).toHaveURL(/#\/n\/rh\/accueil\/materiel$/)
+  })
+
+  test("montre au survol d'un lien la barre Copier et Modifier, qui reste quand le pointeur y passe", async ({ page, browserName }) => {
+    const lien = document(page).getByRole("link", { name: "Matériel du poste" })
+    await lien.hover()
+    const barre = page.getByRole("toolbar", { name: "Lien" })
+    await expect(barre).toBeVisible()
+    await barre.getByRole("button", { name: "Modifier" }).hover()
+    await page.waitForTimeout(500)
+    await expect(barre).toBeVisible()
+    if (browserName === "chromium") {
+      await page.context().grantPermissions(["clipboard-read", "clipboard-write"])
+      await barre.getByRole("button", { name: "Copier" }).click()
+      await expect(barre.getByRole("button", { name: "Copié" })).toBeVisible()
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/#\/n\/rh\/accueil\/materiel$/)
+    }
+    await page.mouse.move(5, 5)
+    await expect(barre).toBeHidden()
+  })
+
+  test("modifie un lien par la barre, et par ⌘K le curseur dans le lien", async ({ page }) => {
+    const ligne = () => page.evaluate(() => window.banc.blocs.find((bloc) => bloc.text?.startsWith("Dès la signature"))?.text)
+    await document(page).getByRole("link", { name: "Matériel du poste" }).hover()
+    await page.getByRole("toolbar", { name: "Lien" }).getByRole("button", { name: "Modifier" }).click()
     const bulle = page.getByRole("dialog", { name: "Lien" })
-    await expect(bulle).toContainText("rh/accueil/materiel")
-    await bulle.getByRole("button", { name: "Modifier" }).click()
     await bulle.getByLabel("Texte", { exact: true }).fill("Le matériel")
     await bulle.getByRole("button", { name: "Appliquer" }).click()
     await expect.poll(ligne, POLL).toContain("[[rh/accueil/materiel|Le matériel]]")
-    // Un lien web : ⌘ ou Ctrl + clic l'ouvre dans un nouvel onglet ; la bulle le retire.
+    // Au clavier : le curseur dans un lien montre la barre ; ⌘K ouvre la bulle, qui retire le lien.
     await placer(page, 3)
     await page.keyboard.type(" Voir https://exemple.test/b ")
-    const web = document(page).getByRole("link", { name: "https://exemple.test/b" })
-    await context.route("https://exemple.test/**", (route) => route.fulfill({ body: "ouvert" }))
-    const [onglet] = await Promise.all([context.waitForEvent("page"), web.click({ modifiers: ["ControlOrMeta"] })])
-    await onglet.waitForURL(/exemple\.test\/b/)
-    await onglet.close()
-    await web.click()
+    await page.keyboard.press("ArrowLeft")
+    await page.keyboard.press("ArrowLeft")
+    await expect(page.getByRole("toolbar", { name: "Lien" })).toBeVisible()
+    await page.keyboard.press("ControlOrMeta+k")
     await bulle.getByRole("button", { name: "Retirer" }).click()
     await expect.poll(ligne, POLL).toMatch(/Voir https:\/\/exemple\.test\/b ?$/)
-    await expect(document(page).getByRole("link", { name: "https://exemple.test/b" })).toHaveCount(0)
   })
 
   test("crée un lien par ⌘K : sur la sélection, ou au curseur avec son texte", async ({ page }) => {

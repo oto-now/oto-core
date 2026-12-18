@@ -152,8 +152,9 @@ export function liensCoupes(): Plugin {
 }
 
 /**
- * Le clic sur un lien pose le curseur, et la bulle du lien s'ouvre ; ⌘ ou Ctrl + clic l'ouvre : une page citée dans
- * l'onglet, une adresse web dans un nouvel onglet. Le navigateur ne suit jamais lui-même un lien du document.
+ * Le clic sur un lien l'ouvre (décision de JB du 18/12/2026) : une adresse web dans un nouvel onglet, une page d'oto dans
+ * l'onglet, comme le lecteur ; ⌘ ou Ctrl + clic l'ouvre dans un nouvel onglet. Au doigt, un toucher ne l'ouvre pas : il y
+ * pose le curseur, et la barre du lien s'ouvre (`bulle-du-lien.tsx`). Le navigateur ne suit jamais lui-même un lien du document.
  */
 export function clicSurUnLien(): Plugin {
   const lienSous = (cible: EventTarget | null, racine: HTMLElement) => {
@@ -167,9 +168,10 @@ export function clicSurUnLien(): Plugin {
           const lien = lienSous(evenement.target, view.dom)
           if (!lien) return false
           evenement.preventDefault()
-          if (!(evenement.metaKey || evenement.ctrlKey)) return false
-          if (lien.dataset.lienDePage !== undefined) window.location.assign(lien.href)
-          else window.open(lien.href, "_blank", "noopener,noreferrer")
+          if (window.matchMedia("(hover: none)").matches) return false
+          const nouvelOnglet = evenement.metaKey || evenement.ctrlKey || lien.dataset.lienDePage === undefined
+          if (nouvelOnglet) window.open(lien.href, "_blank", "noopener,noreferrer")
+          else window.location.assign(lien.href)
           return true
         },
       },

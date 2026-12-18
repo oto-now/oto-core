@@ -60,3 +60,7 @@
 .oto-editeur-bulle-saisie .oto-input { inline-size: min(320px, 70vw); }
 .oto-editeur-bulle-saisie .oto-editeur-bulle-gestes { margin-block-start: var(--space-1); }
 .oto-editeur-menu-bouton[data-principal] { background: var(--oto-bg); color: var(--oto-ink); }
+
+/* La barre d'un lien, au-dessus de lui (survol, curseur, toucher) : des boutons à glyphe et libellé. */
+.oto-pop.oto-editeur-barre-du-lien { position: fixed; z-index: 50; display: flex; align-items: center; gap: var(--space-1); padding: var(--space-1); transform: translateY(-100%); }
+.oto-editeur-barre-du-lien .oto-editeur-menu-bouton { gap: var(--space-1); }

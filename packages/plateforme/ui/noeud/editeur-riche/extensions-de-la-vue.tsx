@@ -150,7 +150,7 @@ function surchargesDeLaVue(options: OptionsDeLaVue): Surcharges {
       lien: {
         renderHTML: ({ mark }: { mark: Mark }): DOMOutputSpec => {
           const href = adresseSure(mark.attrs.href)
-          return ["a", href ? { href, class: LIEN, title: adresseSansIdentifiants(href), rel: "noopener noreferrer nofollow" } : {}, 0]
+          return ["a", href ? { href, class: LIEN, title: adresseSansIdentifiants(href), target: "_blank", rel: "noopener noreferrer nofollow" } : {}, 0]
         },
       },
       gras: reglesDeLaMarque("gras"),
@@ -264,6 +264,13 @@ function clavierDeLaVue(options: OptionsDeLaVue) {
         "Mod-e": () => editor.commands.toggleMark("codeEnLigne"),
         "Mod-k": () => {
           options.ouvrirLeLien()
+          return true
+        },
+        // Échap sur une sélection de texte la replie au curseur : le menu de mise en forme se ferme.
+        Escape: () => {
+          const { selection } = editor.state
+          if (selection.empty || !(selection instanceof TextSelection)) return false
+          editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, selection.head)))
           return true
         },
         "Mod-s": () => {
