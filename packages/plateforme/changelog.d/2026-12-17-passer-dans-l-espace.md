@@ -2,6 +2,7 @@
 - `node.move` takes `space: "destination"`: the content joins the space of its new folder, with its contents of the same space; at its own path, it passes in place. Without it, nothing changes.
 - `node.move` says when a private content stays private under a team's or everyone's folder, with the call that passes it; `data.space`, plus `space_changed` and `followed` after a pass.
 - `context` and the guide's paths section say a moved private content stays private unless `node.move` passes `space: "destination"`, after asking the user.
+- `node.share` refusing the whole organisation on a private content names the way to everyone: `node.move` with `space: "destination"`, or « Changer d'espace… ».
 
 ### Hosts
 - API: `POST nodes/move` takes `space` (`keep`, the default, or `destination`) and returns `space` (`{ space, changed, followed }`); `GET nodes/impact` returns `pass`, the proposed pass into the destination's space (`{ space, name, viewers, gained, heirs, blocked }`), or `null`.

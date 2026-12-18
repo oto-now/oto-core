@@ -10,6 +10,7 @@ import { ACCESS_LEVEL_NAMES, nodeRulesBodySchema, type AccessLevelName, type Nod
 import { ACCESS_LEVELS, describeOwner, isOrgAdmin, namesPrivateOwner, plainCaller, privateOwnerRule, reservedTo, ruleSetFacts, unknownPath, type AccessLevel, type OwnRule, type RuleSetNode } from "./access"
 import type { PlatformDb } from "./db"
 import { changedMeanwhile, inTransaction, invalidInput, PlatformError } from "./errors"
+import { privateToOrganisationRule } from "./general-access"
 import type { Identity } from "./identity"
 import type { Mutation } from "./members"
 import { teamNames } from "./nodes/tree-parts"
@@ -91,7 +92,7 @@ function ruleRefusal(identity: Identity, planned: PlannedNode, context: { organi
     return { code: "forbidden", message: `Only an administrator of ${identity.org.name} can grant the manage level.` }
   }
   if (facts.owner?.kind === "user" && replaced.some((rule) => rule.org)) {
-    return invalid(`${node.path} is in a private space: share it with people or teams, not with the whole organisation.`)
+    return invalid(privateToOrganisationRule(node.path))
   }
   // Une règle neuve ou changée qui nomme la personne de l'espace personnel ; une règle déjà posée, qui ne compte plus, reste.
   if (differing(replaced, facts.rules).some((rule) => namesPrivateOwner(facts.owner, rule.userId))) return invalid(privateOwnerRule(node.path))

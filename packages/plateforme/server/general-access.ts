@@ -16,11 +16,20 @@ import { saveRule } from "./rules"
 import { ownerOf, teamOf } from "./nodes/view"
 
 /**
- * Le refus de toute l'organisation sur un nœud d'un espace personnel (ADR-014 § 2) : dit par ce service et, dès son
+ * Le refus de toute l'organisation sur un nœud d'un espace personnel (ADR-014 § 2), qui nomme la voie pour l'ouvrir à
+ * tous : le passer dans Tout le monde, par `node.move` avec `space: "destination"` ou « Changer d'espace… » (décidé par
+ * JB le 17/12/2026). Le texte que lève `privateToOrganisation`, et que rend aussi `PATCH nodes/rules` (`rule-sets.ts`).
+ */
+export function privateToOrganisationRule(path: string): string {
+  return `${path} is in a private space: share it with people or teams, not with the whole organisation. To open it to everyone, pass it into everyone's space: call node.move to a folder of everyone with space: "destination", or use « Changer d'espace… » on its page.`
+}
+
+/**
+ * Le refus de toute l'organisation sur un nœud d'un espace personnel : dit par ce service et, dès son
  * récapitulatif, par `node.share`, qui l'annonçait avant que l'accord le refuse.
  */
 export function privateToOrganisation(path: string): PlatformError {
-  return new PlatformError("invalid_arguments", `${path} is in a private space: share it with people or teams, not with the whole organisation.`)
+  return new PlatformError("invalid_arguments", privateToOrganisationRule(path))
 }
 
 /**
