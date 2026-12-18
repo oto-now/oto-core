@@ -85,6 +85,11 @@
 .oto-editeur-barre-du-lien .oto-editeur-menu-bouton { border-radius: var(--r-pill); padding-inline: var(--space-2); }
 .oto-editeur-rangee .oto-block-tools { border-radius: var(--r-pill); }
 .oto-editeur-rangee .oto-block-tools .oto-icon-btn { border-radius: var(--r-pill); }
+/* Le menu de mise en forme aussi, sauf quand il tient le champ d'adresse d'un lien (deux rangées avec l'erreur). */
+.oto-pop.oto-editeur-menu:not(:has(.oto-editeur-menu-lien)) { gap: var(--space-0-5); padding: var(--space-0-5); border-radius: var(--r-pill); }
+.oto-pop.oto-editeur-menu .oto-editeur-menu-bouton { border-radius: var(--r-pill); }
+/* Une barre se règle sur ses boutons : sans la largeur minimale d'un menu (`.oto-pop`, 180 px), qui laissait un vide à droite. */
+.oto-pop:is(.oto-editeur-barre-du-lien, .oto-editeur-menu) { min-inline-size: 0; inline-size: max-content; }
 .oto-editeur-barre-du-lien .oto-editeur-menu-bouton { gap: var(--space-1); }
 
 /* Les gestes du bloc à sa droite (« Commenter ce bloc », « Historique du bloc ») : la rangée de l'éditeur actuel, posée sur le bloc survolé ou du curseur, et révélée avec lui, comme `.oto-block-row:hover` les révèle. Le corps garde à droite la place de la bulle, qu'un bloc la montre ou non : le texte ne bouge pas au survol. */

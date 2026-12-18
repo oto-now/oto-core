@@ -157,9 +157,9 @@ export const DEPLACEMENT_RAIL = {
   descendre: "Descendre",
   rangement: "Rangement…",
   range: (nom: string) => `« ${nom} » a changé de place.`,
-  /** Les refus de `nodes/position` qui ont leur phrase (HN-E05S10e-11 : ranger exige la gestion). */
+  /** Les refus de `nodes/position` qui ont leur phrase (ranger exige l'écriture du dossier, décision d'Alexis du 18/12/2026). */
   refusDuRangement: {
-    forbidden: "Ranger ce contenu vous est refusé : il faut sa gestion.",
+    forbidden: "Ranger ce contenu vous est refusé : il faut pouvoir écrire dans son dossier.",
     not_found: "Ce contenu ou son voisin n'est plus visible.",
   },
 } as const
