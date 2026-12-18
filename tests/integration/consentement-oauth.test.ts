@@ -484,6 +484,32 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(await accountOf("lea")).toMatchObject({ status: "active", status_reason: null })
   })
 
+  it("should leave an account disabled during a call disabled, with its reason, when its renewal is then refused", async () => {
+    await connect("lea")
+    const { id } = await accountOf("lea")
+    await admin`update platform.accounts set token_expires_at = now() - interval '1 minute' where id = ${id}`
+    provider.revokeAll()
+    const [asked, answer] = [deferred(), deferred()]
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      if (url === TOKEN_URL) {
+        asked.resolve()
+        await answer.promise
+      }
+      return provider.fetcher(url, init)
+    })
+    try {
+      const refused = refusal(call("lea"))
+      await asked.promise
+      // Le compte, résolu actif, est désactivé pendant le renouvellement (un siège retiré) ; puis le tiers le refuse.
+      await admin`update platform.accounts set status = 'disabled', status_reason = 'seat_removed' where id = ${id}`
+      answer.resolve()
+      expect((await refused).code).toBe("not_enabled")
+      expect(await accountOf("lea")).toMatchObject({ status: "disabled", status_reason: "seat_removed" })
+    } finally {
+      await admin`update platform.accounts set status = 'active', status_reason = null where id = ${id}`
+    }
+  })
+
   it("should share the account of a consent like any personal account: used by whoever receives it when named, renewed by its owner only", async () => {
     await connect("lea")
     const lea = people.get("lea")
