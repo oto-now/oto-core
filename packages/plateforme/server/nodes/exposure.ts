@@ -2,11 +2,11 @@
 // dossier partagé de son propre Privé hérite du partage, sans refus ; la réponse le dit pour que l'assistant décide
 // (valider, revenir vers la personne, écrire ailleurs). Les équipes par leur nom avec leur niveau, les personnes
 // comptées, jamais nommées, toute l'organisation dite une fois, comme le récapitulatif de la corbeille
-// (`trash-impact.ts`). Lu par la ligne d'espace de `write` (`write-space.ts`) et par la réponse de `node.move`
-// (`move.ts`), sur les niveaux d'`access.ts` (`nodeExposure`, `moveLevels`). Sans lui, « only you see it » se disait
-// d'une page que d'autres lisent.
+// (`trash-impact.ts`). Lu par la ligne d'espace de `write` et son premier temps (`write-space.ts`), par la réponse de
+// `node.move` (`move.ts`) et par l'en-tête de `read` (« shared with: », 18/12/2026), sur les niveaux d'`access.ts`
+// (`nodeExposure`, `moveLevels`). Sans lui, « only you see it » se disait d'une page que d'autres lisent.
 import { ACCESS_LEVEL_NAMES } from "../../schemas"
-import { ACCESS_LEVELS, type AccessLevel, type MoveLevels, type NodeExposure } from "../access"
+import { ACCESS_LEVELS, nodeExposure, type AccessLevel, type MoveLevels, type NodeExposure, type Owner } from "../access"
 import type { PlatformDb } from "../db"
 import { inTransaction } from "../errors"
 import type { Identity } from "../identity"
@@ -72,6 +72,23 @@ export function exposedText(exposed: readonly Exposed[]): string {
       return `the whole organisation (${level})`
     })
     .join(", ")
+}
+
+/** La ligne `shared with:` de `read` et ses champs (`data.shared_with`). */
+export type SharedWith = { line: string; exposed: Exposed[] }
+
+/**
+ * Avec qui un contenu du Privé de l'appelant est partagé (décidé par Alexis le 18/12/2026 : l'assistant le voit avant
+ * d'écrire, ou de compléter une page déjà partagée), la ligne de l'en-tête de `read` et ses champs : « shared with: team
+ * Ventes (read), 2 people (write), through private/marc/projets », ou « shared with: no one » sans partage. `null` hors
+ * du Privé de l'appelant, seul visé par la décision : le Privé d'un autre n'est pas à l'appelant de le décrire.
+ */
+export async function sharedWith(db: PlatformDb, identity: Identity, node: { id: string; owner: Owner | null }): Promise<SharedWith | null> {
+  if (node.owner?.kind !== "user" || node.owner.userId !== identity.user.id) return null
+  const exposure = await nodeExposure(db, identity, node.id)
+  const exposed = exposure ? await exposedOf(db, identity, exposure) : []
+  if (!exposure || exposed.length === 0) return { line: "shared with: no one", exposed }
+  return { line: `shared with: ${exposedText(exposed)}, through ${exposure.through.join(", ")}`, exposed }
 }
 
 /**

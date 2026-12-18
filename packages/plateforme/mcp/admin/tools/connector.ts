@@ -11,6 +11,7 @@ import { quotedDescription } from "../../../server/connectors/account-refusals"
 import { createAccount, listOrgAccounts, markWords } from "../../../server/connectors/accounts"
 import { activateConnector, deactivateConnector, deactivationImpact, listConnectorsForOrg } from "../../../server/connectors/activations"
 import { modeLabel } from "../../../server/connectors/modes"
+import { namedConnector } from "../../../server/private-connectors/served"
 import { listAccountRules, removeAccountRule, setAccountRule } from "../../../server/rules"
 import { firstOf, listLines, nothingWas, renderHelp, targetOf, type AdminOutput, type OpCall, type OpTable } from "../ops"
 import { accountRuleOf, noRuleFor, readAccountSubject, rulesOutput, ruleSetText } from "../rule-texts"
@@ -25,6 +26,14 @@ const ACCOUNT_DEFAULTS =
   "Without a rule, members read an organisation account, its team uses a team account up to its sensitive functions, its owner manages a personal one. A sensitive function needs the level sensitive, above write."
 const AFTER_ACCOUNT_RULES = ["admin_connector account_rules"]
 
+/**
+ * Le connecteur que nomme l'opération, dans l'organisation visée : un connecteur privé par sa clé ou par son espace
+ * déclaré (`namedConnector`, `connecteurs-prives.md` § Espace servi et clé) ; la suite ne voit que sa clé.
+ */
+async function connectorOf(call: OpCall): Promise<string> {
+  return (await namedConnector(call.deps.db, targetOf(call), String(call.input.connector))).connector
+}
+
 /** L'état du connecteur nommé dans l'organisation, lu avant d'écrire (AC8, AC9) ; `undefined` : ni activable ni connu. */
 async function stateOf(call: OpCall, connector: string): Promise<OrgConnector | undefined> {
   return (await listConnectorsForOrg(call.deps.db, targetOf(call))).find((candidate) => candidate.connector === connector)
@@ -32,7 +41,7 @@ async function stateOf(call: OpCall, connector: string): Promise<OrgConnector | 
 
 async function activate(call: OpCall): Promise<AdminOutput> {
   const identity = targetOf(call)
-  const connector = String(call.input.connector)
+  const connector = await connectorOf(call)
   const org = identity.org.slug
   const next = ["admin_connector create_account", "admin_connector catalogue"]
   const current = await stateOf(call, connector)
@@ -56,7 +65,7 @@ function accountsKept(count: number): string {
 async function deactivate(call: OpCall): Promise<AdminOutput> {
   const { db } = call.deps
   const identity = targetOf(call)
-  const connector = String(call.input.connector)
+  const connector = await connectorOf(call)
   const org = identity.org.slug
   const current = await stateOf(call, connector)
   // Déjà fermé : rien à écrire ; jamais activé, il se ferme d'avance (`deactivateConnector`), après le même récapitulatif.
@@ -84,7 +93,7 @@ const accountData = (account: AccountView) => ({
 
 async function accounts(call: OpCall): Promise<AdminOutput> {
   const identity = targetOf(call)
-  const connector = typeof call.input.connector === "string" ? call.input.connector : null
+  const connector = typeof call.input.connector === "string" ? await connectorOf(call) : null
   const all = await listOrgAccounts(call.deps.db, identity)
   const shown = connector ? all.filter((account) => account.connector === connector) : all
   const output = { target: connector, nextActions: ["admin_connector create_account"] }
@@ -102,8 +111,8 @@ async function createAccountOp(call: OpCall): Promise<AdminOutput> {
   const identity = targetOf(call)
   const owner = await resolveRef(db, identity, readRef(accountOwnerRefSchema, call.input.owner))
   const team = owner.kind === "team" ? { owner_kind: "team", team_id: owner.team.id } : { owner_kind: "org" }
-  const { connector, account: label, mode } = call.input
-  const created = await createAccount(db, identity, { connector, label, mode, ...team })
+  const { account: label, mode } = call.input
+  const created = await createAccount(db, identity, { connector: await connectorOf(call), label, mode, ...team })
   const owned = await ownerDescription(db, identity, created.owner)
   const after =
     created.mode === "simule"

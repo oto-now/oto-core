@@ -89,20 +89,36 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
   })
 
   it("should refuse the pass when a sub-page of the same space is not managed, writing nothing, and say so in the preview", async () => {
+    // Un contenu d'équipe passé dans Tout le monde par la responsable, là où toute l'organisation écrit : une règle qui
+    // la nomme en lecture sur une sous-page de l'équipe lui en retire la gestion.
+    const root = `ventes/plan${tag()}`
+    await node(open, root, "ventes")
+    const child = await node(open, `${root}/partie`, "ventes")
+    await seed.admin`insert into platform.access_rules (org_id, node_id, subject_user_id, level) values (${open.org.id}, ${child}, ${open.people.claire.id}, 'read')`
+    const target = `annonces/plan${tag()}`
+
+    const impact = await moveImpact(dbOf(open, "claire"), open.identityOf("claire"), { path: root, new_path: target })
+    expect(impact.pass).toMatchObject({ space: "all", name: open.org.name, blocked: "heirs" })
+    const spy = spyDb(dbOf(open, "claire"))
+    const refused = moveNode(spy.db, open.identityOf("claire"), { path: root, new_path: target, space: "destination" })
+    await expect(refused).rejects.toMatchObject({ code: "forbidden", message: expect.stringContaining("of the same space that you do not manage") })
+    expect(writesOf(spy.sent)).toEqual([])
+    expect([await spaceAt(open, root), await spaceAt(open, target)]).toEqual(["ventes", "absent"])
+  })
+
+  it("should pass a private page whose sub-page names its owner in a rule: she manages her private space before any rule (1 ter)", async () => {
     const root = `private/lea/plan${tag()}`
     await node(ref, root, "lea")
     const child = await node(ref, `${root}/partie`, "lea")
-    // Une règle qui nomme Léa en lecture sur la sous-page : elle ne la gère plus.
+    // Une règle qui nomme Léa en lecture sur sa propre sous-page, posée avant le 18/12 : elle ne compte plus pour elle.
     await seed.admin`insert into platform.access_rules (org_id, node_id, subject_user_id, level) values (${ref.org.id}, ${child}, ${ref.people.lea.id}, 'read')`
     const target = `ventes/plan${tag()}`
 
     const impact = await moveImpact(dbOf(ref, "lea"), ref.identityOf("lea"), { path: root, new_path: target })
-    expect(impact.pass).toMatchObject({ space: "team", name: "Ventes", blocked: "heirs" })
-    const spy = spyDb(dbOf(ref, "lea"))
-    const refused = moveNode(spy.db, ref.identityOf("lea"), { path: root, new_path: target, space: "destination" })
-    await expect(refused).rejects.toMatchObject({ code: "forbidden", message: expect.stringContaining("of the same space that you do not manage") })
-    expect(writesOf(spy.sent)).toEqual([])
-    expect([await spaceAt(ref, root), await spaceAt(ref, target)]).toEqual(["lea", "absent"])
+    expect(impact.pass).toMatchObject({ space: "team", name: "Ventes", heirs: 1, blocked: null })
+    const moved = await moveNode(dbOf(ref, "lea"), ref.identityOf("lea"), { path: root, new_path: target, space: "destination" })
+    expect(moved.space).toEqual({ space: "team", changed: true, followed: 1 })
+    expect([await spaceAt(ref, target), await spaceAt(ref, `${target}/partie`)]).toEqual(["ventes", "ventes"])
   })
 
   it("should pass into everyone where the person writes on the root, and refuse it where she does not", async () => {
@@ -138,7 +154,8 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     const line = `Space: it stays in your private space: under ventes, the members of team Ventes do not see it. To put it in team Ventes, ask the user, then call node.move with {"path":"${target}","new_path":"${target}","space":"destination"}.`
     expect(kept.text.split("\n")).toContain(line)
     expect(kept.data).toMatchObject({ result: { path: target, space: "private" } })
-    expect([await spaceAt(ref, target), await level(ref, "claire", id)]).toEqual(["lea", 0])
+    // Rangée sous le dossier de Ventes, la page reste du Privé de Léa, qui la gère avant toute règle (1 ter).
+    expect([await spaceAt(ref, target), await level(ref, "claire", id), await level(ref, "lea", id)]).toEqual(["lea", 0, 3])
 
     const passed = await call("lea", { function: "node.move", arguments: { path: target, new_path: target, space: "destination" } })
     // Claire et Ada gagnent la gestion ; Léa, simple membre de Ventes, n'a plus que l'écriture, comme après un transfert.
@@ -149,7 +166,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
       "Access changes: 1 person (manage → write).",
     ])
     expect(passed.data).toMatchObject({ result: { path: target, moves: [], space: "team", space_changed: true, followed: 0 } })
-    expect([await spaceAt(ref, target), await level(ref, "claire", id)]).toEqual(["ventes", 3])
+    expect([await spaceAt(ref, target), await level(ref, "claire", id), await level(ref, "lea", id)]).toEqual(["ventes", 3, 2])
   })
 
   it("should repair a private page already under its team's folder by « Changer d'espace », with the rules of the transfer", async () => {

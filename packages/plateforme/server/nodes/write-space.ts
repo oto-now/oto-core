@@ -1,9 +1,10 @@
 // L'espace d'un nœud créé par `write` (`droits-d-acces.md` § Propriétaires, déplacements, personnel ; décidé avec JB le
 // 03/11) : Privé d'une personne, une équipe ou Tout le monde, écrit sur le nœud à sa création (migration
 // 20261210074618), et la ligne de la réponse qui le dit. Une écriture qui ne nomme aucun espace partagé tombe dans le
-// Privé de son auteur : le code le garantit, pas une consigne à l'assistant. Sans ce module, un chemin écrit hors d'un
-// dossier d'équipe ou du Privé publiait la page à toute l'organisation.
-import { nodeExposure, type Owner } from "../access"
+// Privé de son auteur : le code le garantit, pas une consigne à l'assistant. Une création d'assistant qu'un dossier
+// partagé de son Privé exposerait attend son accord (`confirm: true`, décidé par Alexis le 18/12/2026). Sans ce module, un
+// chemin écrit hors d'un dossier d'équipe ou du Privé publiait la page à toute l'organisation.
+import { nodeExposure, type NodeExposure, type Owner } from "../access"
 import type { PlatformDb } from "../db"
 import { PlatformError } from "../errors"
 import type { Identity } from "../identity"
@@ -67,29 +68,65 @@ export function ownerAtCreation(identity: Identity, input: { parent: NodeRow; sp
   return own
 }
 
+/** « shared through private/marc/projets: team Ventes (read) », sur l'exposition d'un nœud et ses champs. */
+function sharedThrough(exposure: NodeExposure | null, exposed: readonly Exposed[]): string {
+  return `shared through ${exposure?.through.join(", ") ?? ""}: ${exposedText(exposed)}`
+}
+
+/** Où écrire à la place, dans son Privé : `private/<handle>/`. */
+function elsewhereIn(identity: Identity): string {
+  return `private/${identity.member.profile.handle ?? "<handle>"}/`
+}
+
+/**
+ * Le premier temps d'une création qui exposerait un contenu de son Privé (décidé par Alexis le 18/12/2026 : un geste en
+ * deux temps) : sous un dossier de son propre Privé qu'un partage ouvre à d'autres, une écriture d'assistant sans
+ * `confirm: true` ne crée rien et rend qui verrait la page, pour que l'assistant demande l'accord de la personne. Le nœud
+ * prendrait le propriétaire du parent (`owner` nul) et ses règles, rien de plus : son exposition est celle du parent
+ * (`nodeExposure`, mêmes règles comptées sous le même plancher). Seules les portes qui portent `confirm` le demandent
+ * (`confirmable` : `write`, `node.write_many`) ; une création dans une équipe, dans Tout le monde ou dans un Privé non
+ * partagé, et toute modification, restent en un temps.
+ */
+export async function requireExposureConfirmed(
+  db: PlatformDb,
+  identity: Identity,
+  creation: { path: string; parent: NodeRow; owner: Owner | null; origin: WriteOrigin; confirmed: boolean },
+): Promise<void> {
+  const { parent, origin } = creation
+  if (origin.kind !== "agent" || origin.confirmable !== true || creation.confirmed || creation.owner !== null) return
+  const inParent = rowOwner(parent)
+  if (inParent?.kind !== "user" || inParent.userId !== identity.user.id) return
+  const exposure = await nodeExposure(db, identity, parent.id)
+  const exposed = exposure ? await exposedOf(db, identity, exposure) : []
+  if (exposed.length === 0) return
+  throw new PlatformError(
+    "needs_confirmation",
+    `${creation.path} would go in your private space, but it is ${sharedThrough(exposure, exposed)} would see it. Nothing was written. Show this to the user and ask for explicit approval, then call again with confirm: true, or write it elsewhere in ${elsewhereIn(identity)}.`,
+  )
+}
+
 /** La ligne d'une création et ses champs : l'espace, et ce qui l'ouvre au-delà (`exposed`, vide sans partage). */
 export type SpaceLine = { text: string; space: "everyone" | "team" | "private"; exposed: Exposed[] }
 
 /**
  * La ligne de la réponse d'une création (décidé avec JB le 02/11 : la portée dite après coup) : l'espace où le nœud est
  * tombé et qui le lit ; `defaulted`, quand l'écriture n'a nommé aucun espace et que le Privé l'a pris. Un nœud créé sous
- * un dossier partagé hérite du partage (décidé par Alexis le 14/12/2026, sans refus) : la ligne nomme alors à qui il est
- * exposé, pour que l'assistant valide, revienne vers la personne ou écrive ailleurs. Sans partage, la ligne ne change pas.
+ * un dossier partagé hérite du partage (décidé par Alexis le 14/12/2026) : la ligne nomme alors à qui il est exposé. Dans
+ * son Privé, l'assistant l'a dit avant et a reçu l'accord (`requireExposureConfirmed`, 18/12/2026) ; ailleurs, et par une
+ * porte sans `confirm`, il valide, revient vers la personne ou écrit ailleurs. Sans partage, la ligne ne change pas.
  */
 export async function spaceLine(db: PlatformDb, identity: Identity, created: { nodeId: string; owner: Owner | null }, defaulted: boolean): Promise<SpaceLine> {
   const { owner } = created
   const [{ line }, exposure] = await Promise.all([ownerTexts(db, identity, owner, false), nodeExposure(db, identity, created.nodeId)])
   const exposed = exposure ? await exposedOf(db, identity, exposure) : []
-  const through = exposure?.through.join(", ") ?? ""
-  const also = exposed.length > 0 ? ` Also shared through ${through}: ${exposedText(exposed)} see it too.` : ""
+  const also = exposed.length > 0 ? ` Also ${sharedThrough(exposure, exposed)} see it too.` : ""
   if (owner?.kind === "org") return { text: `Space: everyone (${line}): every member can read it.${also}`, space: "everyone", exposed }
   if (owner?.kind === "team") return { text: `Space: ${line}: its members see it.${also}`, space: "team", exposed }
   if (owner?.userId !== identity.user.id) {
     return { text: `Space: private space of ${line.replace(/ \(personal\)$/, "")}: only its owner and those they share it with see it.${also}`, space: "private", exposed }
   }
   if (exposed.length > 0) {
-    const elsewhere = `private/${identity.member.profile.handle ?? "<handle>"}/`
-    const text = `Space: your private space, but it is shared through ${through}: ${exposedText(exposed)} also see it. If that is not intended, ask the user or write it elsewhere in ${elsewhere}.`
+    const text = `Space: your private space, but it is ${sharedThrough(exposure, exposed)} also see it. If that is not intended, ask the user or write it elsewhere in ${elsewhereIn(identity)}.`
     return { text, space: "private", exposed }
   }
   const hint = defaulted ? ` No space was named: to create a content for everyone, write it with space "everyone".` : ""

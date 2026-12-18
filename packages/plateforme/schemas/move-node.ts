@@ -24,7 +24,7 @@ export const moveNodeSchema = z.strictObject({
     .enum(MOVE_SPACES)
     .optional()
     .describe(
-      'keep (default): the content keeps its space, a private content stays private under a shared folder. destination: it joins the space of its new parent (a team, everyone, or your private space), with the contents under it of the same space; new_path may then be its current path.',
+      "keep (default): the content keeps its space, a private content stays private under a team's or everyone's folder. destination: it joins the space of its new parent (a team, everyone, or your private space), with the contents under it of the same space; new_path may then be its current path.",
     ),
 })
 

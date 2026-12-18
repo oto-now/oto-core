@@ -29,18 +29,35 @@ let validator: Ajv2020 | null = null
  * une propriété que `properties` ne déclare pas (`strictRequired: false`), un `type` en liste (`["string", "null"]`,
  * permis par JSON Schema) passe sans avertissement (`allowUnionTypes`), toutes les erreurs sont rendues.
  */
-function ajv(): Ajv2020 {
-  if (validator) return validator
-  validator = new Ajv2020({ allErrors: true, strictRequired: false, validateFormats: false, allowUnionTypes: true })
+function newAjv(): Ajv2020 {
+  const instance = new Ajv2020({ allErrors: true, strictRequired: false, validateFormats: false, allowUnionTypes: true })
   // `personal: true` marque un argument « donnée personnelle », jamais journalisé (`personal.ts`) : une annotation, sans
   // effet sur la validation ; sans elle, le mode strict d'Ajv refuserait le mot inconnu à la déclaration.
-  validator.addKeyword({ keyword: PERSONAL_KEYWORD, schemaType: "boolean" })
+  instance.addKeyword({ keyword: PERSONAL_KEYWORD, schemaType: "boolean" })
+  return instance
+}
+
+function ajv(): Ajv2020 {
+  validator ??= newAjv()
   return validator
 }
 
-/** Compile un JSON Schema d'entrée ; lève l'erreur d'Ajv, que `registerConnectors` rend en refus nommé. */
+/** Ce qui compile le JSON Schema d'entrée d'une fonction de connecteur décrit ; lève l'erreur d'Ajv. */
+export type ArgumentsCompiler = (json: Readonly<Record<string, unknown>>) => JsonSchemaArguments
+
+/** Compile un JSON Schema d'entrée sur l'Ajv du processus ; lève l'erreur d'Ajv, que `registerConnectors` rend en refus nommé. */
 export function compileJsonArguments(json: Readonly<Record<string, unknown>>): JsonSchemaArguments {
   return new JsonSchemaArguments(json, ajv().compile(json))
+}
+
+/**
+ * Un compilateur sur un Ajv neuf, pour une définition que le processus juge ou sert plus d'une fois (un connecteur
+ * privé) : l'Ajv du processus garde pour toute sa vie chaque schéma qu'il a compilé, dans son cache et dans la portée de
+ * valeurs de son code généré, que `removeSchema` ne vide pas ; celui-ci part avec les fonctions compilées.
+ */
+export function argumentsCompiler(): ArgumentsCompiler {
+  const instance = newAjv()
+  return (json) => new JsonSchemaArguments(json, instance.compile(json))
 }
 
 /** `/ledger_entry_lines/0/debit` → `["ledger_entry_lines", 0, "debit"]` (pointeur JSON, RFC 6901). */

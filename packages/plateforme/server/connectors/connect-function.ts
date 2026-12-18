@@ -5,7 +5,7 @@
 import type { ConnectorConnectArgs } from "../../schemas/connectors"
 import type { CallAccount, CallAccountOwner } from "../calls"
 import type { FunctionContext, FunctionOutput } from "../catalog/define"
-import { connectorScopeFor } from "../private-connectors/served"
+import { namedConnector } from "../private-connectors/served"
 import { requestedAccess } from "./accesses"
 import { connectorAccounts, type ConnectorAccount } from "./accounts"
 import { actionSentence, parseSpace, planConnection, spaceParam, type ConnectionPlan } from "./connect-link"
@@ -48,10 +48,12 @@ async function workingAccount(context: FunctionContext, plan: ConnectionPlan): P
 }
 
 export async function runConnectorConnect(context: FunctionContext, args: ConnectorConnectArgs): Promise<FunctionOutput> {
+  // Un connecteur privé se nomme aussi par son espace déclaré : la suite ne voit que sa clé (`namedConnector`).
+  const { connector, scope } = await namedConnector(context.db, context.identity, args.connector)
   // Un connecteur à plusieurs accès se connecte par l'accès nommé, jamais par un accès choisi à la place de la personne.
-  const declared = (await connectorScopeFor(context.db, context.identity, args.connector)).declared(args.connector)
+  const declared = scope.declared(connector)
   if (declared && !args.access) requestedAccess(declared, undefined)
-  const plan = await planConnection(context, { connector: args.connector, access: args.access, ...(args.space ? { space: parseSpace(args.space) } : {}) })
+  const plan = await planConnection(context, { connector, access: args.access, ...(args.space ? { space: parseSpace(args.space) } : {}) })
   const space = spaceParam(plan.space)
   const account = await workingAccount(context, plan)
   if (account) {

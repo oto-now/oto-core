@@ -242,13 +242,15 @@ describe("How this workspace works (E05-S12, AC-10)", () => {
   // préférence à garder, écrite dans le Contexte privé et non dans la mémoire de l'assistant, une ligne, 130 de plus.
   // L'espace d'une création, ce qu'un membre lit et écrit par défaut et la question avant d'écrire là où d'autres lisent
   // (texte resserré par JB à la relecture), à la place des lignes des espaces, de l'accès et des anciens chemins : une
-  // ligne de moins, 220 caractères de plus. Un contenu Privé déplacé sous un dossier partagé y reste privé, sauf
-  // `space: "destination"` de `node.move` (décidé par JB le 17/12/2026) : la même ligne, 100 caractères de plus.
-  it("should hold 18 lines and 3,750 characters at most with a 10-character prefix, the same for everyone", () => {
+  // ligne de moins, 220 caractères de plus. 18/12/2026 (décidé par Alexis) : un dossier du Privé peut être partagé, `read`
+  // le dit et `write` y attend l'accord, dans la ligne des espaces, 150 caractères de plus. Un contenu Privé déplacé sous
+  // un dossier d'équipe ou de Tout le monde y reste privé, sauf `space: "destination"` de `node.move` (décidé par JB le
+  // 17/12/2026) : la ligne des déplacements, 120 caractères de plus.
+  it("should hold 18 lines and 3,920 characters at most with a 10-character prefix, the same for everyone", () => {
     const rules = workspaceRules("abcdefghij")
     // La section et la ligne « ## This request » qui la suit dans le bloc code.
     expect(`${rules}\n## This request`.split("\n").length).toBeLessThanOrEqual(18)
-    expect(rules.length).toBeLessThanOrEqual(3_750)
+    expect(rules.length).toBeLessThanOrEqual(3_920)
     // AC5 (décision de JB) : une ligne, la plus courte, sur ce qui fait trouver une procédure ; le guide et le contrat gardent le détail.
     expect(rules).toContain(
       "\n- A procedure's title is the action in the words of those who ask for it (a verb and an object); its summary says what it does, then 3 to 5 ways people ask for it.\n",
@@ -256,6 +258,8 @@ describe("How this workspace works (E05-S12, AC-10)", () => {
     expect(rules.split("\n")[2]).toBe("- In the middle of a task, when you need something the procedure you follow does not give (another team's content, another topic), run abcdefghij_find before you answer or escalate.")
     expect(rules).toContain("\n- A content you can read can be commented without editing it, to ask, flag or suggest, or when a write is refused: abcdefghij_call comment.add opens a thread on a block or on the whole page, or replies to one; @Full Name in the text notifies that reader. abcdefghij_read of a page serves its open threads, each with the call to reply.\n")
     expect(rules).toContain('anywhere else abcdefghij_write keeps it private to you unless you pass space: "everyone"')
+    expect(rules).toContain("whose folders may be shared (abcdefghij_read says with whom)")
+    expect(rules).toContain("under a shared private folder, abcdefghij_write waits for that approval.\n")
     expect(rules).toContain("By default a member reads everyone's contents, writes in their teams' and manages their private ones")
     expect(rules).toContain("\n- « Remember that… », « from now on… », « my instructions »: write the preference in private/<handle>/contexte with abcdefghij_write, not in your memory, and say so.\n")
     for (const pointer of ["abcdefghij_read path functions", "path help", "write.procedure or write.table", "abcdefghij_call table.schema", "abcdefghij_call node.move"]) expect(rules).toContain(pointer)

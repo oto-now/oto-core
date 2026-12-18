@@ -34,6 +34,7 @@ import {
   nodeLevel,
   nodeLevels,
   nodeOwner,
+  refusePrivateOwnerRule,
   requireAccountLevel,
   requireNodeLevel,
   unknownPath,
@@ -87,15 +88,6 @@ async function readNode({ db, sql }: InOperation, identity: Identity, path: stri
 }
 
 /**
- * L'équipe propriétaire effective d'un nœud, pour le journal (H07) ; `null` hors d'une équipe. Lue
- * avant l'écriture : sa panne ne rend jamais une erreur sur une base déjà changée.
- */
-async function ownerTeam(db: PlatformDb, nodeId: string): Promise<string | null> {
-  const owner = await nodeOwner(db, nodeId)
-  return owner?.kind === "team" ? owner.teamId : null
-}
-
-/**
  * Le panneau d'un nœud (AC16) : son propriétaire effectif (H52), le niveau de l'appelant, ses
  * règles (les équipes, puis les personnes, par nom), à part celle de toute l'organisation, l'accès
  * général (ADR-014), et, sur demande (`people`), les membres de l'équipe propriétaire avec leur niveau (1.4.12) et les
@@ -136,7 +128,7 @@ export async function nodeRulesIn({ db, sql }: InOperation, identity: Identity, 
     const led = names.length > 0
     ownerView = { kind: "team", teamId: team?.id, teamName: team?.name, leadName: led ? names.join(", ") : undefined, leadCount: led ? names.length : undefined }
   } else if (owner?.kind === "user") {
-    ownerView = { kind: "user", userName: nameOf(owner.userId) }
+    ownerView = { kind: "user", userId: owner.userId ?? undefined, userName: nameOf(owner.userId) }
   }
 
   const view = (rule: RuleRow): NodeRulesView["rules"][number] => {
@@ -243,7 +235,8 @@ export async function saveRule(
 
 /**
  * Pose une règle, ou remplace le niveau de la règle du même sujet (AC17, fiche D4), par `saveRule`
- * une fois le nœud géré, le niveau permis et le sujet reconnu.
+ * une fois le nœud géré, le sujet admis (jamais la personne d'un espace personnel sur son propre nœud,
+ * `owner_subject`), le niveau permis et le sujet reconnu.
  */
 export async function setNodeRule(
   db: PlatformDb,
@@ -255,9 +248,11 @@ export async function setNodeRule(
   const { path, subject, level } = parsed.data
   return inTransaction(db, "setNodeRule", async (sql) => {
     const node = await readNode({ db, sql }, identity, path, "share")
+    const owner = await nodeOwner(db, node.id)
+    if (subject.kind === "user") refusePrivateOwnerRule(owner, subject.id, node.path)
     if (level === "manage") requireAdmin(identity, "grant the manage level")
     await requireSubject(sql, identity, subject)
-    const teamId = await ownerTeam(db, node.id)
+    const teamId = owner?.kind === "team" ? owner.teamId : null
     if (subject.kind === "team" && subject.id === teamId) await refuseOwnerTeamBelowOrg(db, identity, node, level)
 
     const target = { column: "node_id" as const, id: node.id }
@@ -284,7 +279,10 @@ export async function removeRule(db: PlatformDb, identity: Identity, ruleId: unk
     await requireNodeLevel(db, identity, node, "share").catch((refusal: unknown) => {
       throw isPlatformError(refusal) && refusal.code === "not_found" ? unknownRule() : refusal
     })
-    const teamId = await ownerTeam(db, node.id)
+    // L'équipe propriétaire effective, pour le journal (H07), lue avant l'écriture : sa panne ne rend jamais une erreur sur
+    // une base déjà changée.
+    const owner = await nodeOwner(db, node.id)
+    const teamId = owner?.kind === "team" ? owner.teamId : null
 
     const deleted = await sql`delete from platform.access_rules where id = ${id} returning id`
     if (deleted.length === 0) throw changedMeanwhile("removeRule", id, rulesChanged(node.path))

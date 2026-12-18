@@ -1,7 +1,7 @@
 # Connexion menée par l'agent
 
 - **Statut** : proposé
-- **Dernière révision** : 2026-11-24
+- **Dernière révision** : 2026-12-17 (un connecteur privé se nomme aussi par son espace déclaré)
 
 ## Résumé
 
@@ -155,7 +155,8 @@ présente), elle rend `{gesture: "none", connector, access?, space, account}` sa
 des données d'un appel, `{id, label, mode, owner}`, `owner` valant `{kind: "org" | "team", description}` ou `{kind:
 "user", name, yours}` : sans l'identifiant de la personne, qu'aucune sortie servie à un client MCP ne porte (contrat de
 la lib, oto-now/connectors#288). Les données d'un appel le gardent (`CallAccountOwner`) : le journal en lit qui a prêté
-le compte. `access` est exigé pour un connecteur à plusieurs accès, refusé sinon. `find` la trouve par « connecter fod » ou « activer un connecteur ». Une procédure ne l'appelle
+le compte. `connector` nomme un connecteur privé par sa clé ou par son espace déclaré, `connector` rendu valant sa clé
+([connecteurs privés](connecteurs-prives.md) § Espace servi et clé). `access` est exigé pour un connecteur à plusieurs accès, refusé sinon. `find` la trouve par « connecter fod » ou « activer un connecteur ». Une procédure ne l'appelle
 pas : l'adresse va à une personne.
 
 ## Décisions et alternatives écartées

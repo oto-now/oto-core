@@ -13,14 +13,14 @@
 // un refus nomme le périmètre et propose une issue ; retiré : l'administrateur désigné par son rôle,
 // sans nom.
 import { nodeOwner, nodeOwners, readAccountFacts, readMemberCallers, readNodeChains, type ReadNodeChain } from "./access-facts"
-import { ACCESS_LEVELS, ACCOUNT_LEVELS, accountLevelOf, callerOf, effectiveOwner, exposureOf, nodeLevelOf, subjectPairs } from "./access-levels"
+import { ACCESS_LEVELS, ACCOUNT_LEVELS, accountLevelOf, callerOf, effectiveOwner, exposureOf, namesPrivateOwner, nodeLevelOf, subjectPairs } from "./access-levels"
 import type { AccessLevel, AccountLevel, Caller, NodeChain, NodeExposure, Owner } from "./access-levels"
 import type { PlatformDb } from "./db"
 import { leadNames, leadWord, memberDirectory, teamsWithLeads, type DirectoryEntry } from "./directory"
 import { fromDatabaseError, inTransaction, PlatformError } from "./errors"
 import type { Identity } from "./identity"
 
-export { ACCESS_LEVELS, ACCOUNT_LEVELS, emailFor, isOrgAdmin, isStaffWithGrant, leadsTeam, requiredAccountLevel } from "./access-levels"
+export { ACCESS_LEVELS, ACCOUNT_LEVELS, emailFor, isOrgAdmin, isStaffWithGrant, leadsTeam, namesPrivateOwner, requiredAccountLevel } from "./access-levels"
 export type { AccessLevel, AccountLevel, Caller, NodeExposure, NodeOwner, Owner } from "./access-levels"
 export { nodeOwner } from "./access-facts"
 // Chemins de l'arbre (H50, H51), sans décision : `server/nodes/` les lit ici, `access-levels.ts` lui
@@ -321,6 +321,19 @@ export function unknownPath(path: string): string {
   return `Unknown path ${path}.`
 }
 
+/** Le refus d'une règle qui nommerait la personne d'un espace personnel sur l'un de ses nœuds (`namesPrivateOwner`). */
+export function privateOwnerRule(path: string): string {
+  return `A rule naming the owner of the private space of ${path} would change nothing: its owner manages it whatever the rules. Share it with a team or another person.`
+}
+
+/**
+ * Refuse, avant toute écriture, une règle qui nommerait (`userId`) la personne de l'espace personnel qui porte le nœud
+ * (`invalid_arguments`, `details.reason` `owner_subject`), comme sur son compte personnel (décidé par Alexis le 18/12/2026).
+ */
+export function refusePrivateOwnerRule(owner: Parameters<typeof namesPrivateOwner>[0], userId: string, path: string): void {
+  if (namesPrivateOwner(owner, userId)) throw new PlatformError("invalid_arguments", privateOwnerRule(path), { reason: "owner_subject" })
+}
+
 /**
  * « Writing ventes/devis is reserved to team Ventes (lead: Claire Morel). Ask them for access. » `reader` : l'appelant lit
  * le nœud qu'il ne peut pas écrire ; le refus d'écrire propose d'abord le changement par un commentaire, l'appel exact de
@@ -397,11 +410,7 @@ export async function nodeExposure(db: PlatformDb, identity: Identity, nodeId: s
  * ou le parent manque. `owner` : le propriétaire qu'il prendrait en passant dans un autre espace (décidé par JB le
  * 17/12/2026), sinon il garde le sien. Calcul pur sur les faits lus (H66), sans rien écrire.
  */
-export async function moveLevels(
-  db: PlatformDb,
-  identity: Identity,
-  move: { nodeId: string; parentId: string; newPath: string; owner?: Owner },
-): Promise<MoveLevels | null> {
+export async function moveLevels(db: PlatformDb, identity: Identity, move: { nodeId: string; parentId: string; newPath: string; owner?: Owner }): Promise<MoveLevels | null> {
   const [chains, callers] = await Promise.all([readNodeChains(db, identity.org.id, [move.nodeId, move.parentId]), readMemberCallers(db, identity.org.id)])
   const read = chains.get(move.nodeId)
   const parent = chains.get(move.parentId)

@@ -4,7 +4,8 @@
 // sont servies sous l'espace de l'organisation (`custom_erp.search_produits`) ; ses comptes, ses activations et ses
 // refus nomment sa clé interne (`custom_<8 hex>`). Aucune organisation ne change la déclaration du processus. Sans ce
 // module, une définition enregistrée ne serait ni trouvée ni appelée.
-import { toDefinition } from "@otomata_tech/connectors/custom-api"
+import { PREFIX, toDefinition } from "@otomata_tech/connectors/custom-api"
+import { argumentsCompiler } from "../catalog/arguments"
 import { declaredConnector, type ConnectorScope, type DeclaredConnector } from "../catalog/connector-source"
 import type { CatalogFunction } from "../catalog/define"
 import { catalogFunctions, instanceScope } from "../catalog/registry"
@@ -68,7 +69,9 @@ export function declaredVersion(row: ServedRow, document: unknown): ServedPrivat
   let connector: DeclaredConnector
   try {
     // La forme de la lib et `ConnectorDefinition` sont la même structure, sans lien de types entre les deux paquets.
-    connector = declared(toDefinition(document) as unknown as ConnectorDefinition, new Set(), new Set(), GUARDED)
+    // Ses refus nomment la clé, comme le refus d'un appel et le lien de connexion (`key`) ; ses schémas se compilent sur
+    // un Ajv neuf, qui part avec la version servie (`argumentsCompiler`).
+    connector = declared(toDefinition(document) as unknown as ConnectorDefinition, new Set(), new Set(), { ...GUARDED, key: row.name, compile: argumentsCompiler() })
   } catch (error) {
     console.error(`[platform] private connector ${row.name} v${row.version} no longer declares, not served (${error instanceof Error ? error.message : String(error)})`)
     return null
@@ -121,15 +124,48 @@ export async function privateNamespaces(db: PlatformDb, identity: Identity): Pro
   return rows.map((row) => row.namespace)
 }
 
-/** La vue de l'organisation de `identity` : les connecteurs de l'instance, puis ses connecteurs privés servis, sous leur clé. */
-export async function orgConnectorScope(db: PlatformDb, identity: Identity): Promise<ConnectorScope> {
-  const served = await servedPrivateConnectors(db, identity)
+/** La vue de ces connecteurs privés servis : les connecteurs de l'instance, puis eux, sous leur clé. */
+function servedScope(served: readonly ServedPrivateConnector[]): ConnectorScope {
   const byKey = new Map(served.map((item) => [item.key, item]))
   return {
     declared: (name) => declaredConnector(name) ?? byKey.get(name)?.connector ?? null,
     catalog: () => [...catalogFunctions(), ...served.flatMap((item) => item.connector.functions)],
     secretOrigin: (name) => byKey.get(name)?.origin ?? null,
   }
+}
+
+/** La vue de l'organisation de `identity` : les connecteurs de l'instance, puis ses connecteurs privés servis, sous leur clé. */
+export async function orgConnectorScope(db: PlatformDb, identity: Identity): Promise<ConnectorScope> {
+  return servedScope(await servedPrivateConnectors(db, identity))
+}
+
+/**
+ * Le connecteur que nomme une session, parmi les connecteurs privés servis à son organisation (`served`) : sa clé,
+ * qu'elle le nomme par sa clé ou par son espace déclaré (`connecteurs-prives.md` § Espace servi et clé). Dans l'ordre :
+ * une clé de `served` reste elle-même, la clé exacte gardant la priorité ; un nom qu'une autre source sert (`taken` : un
+ * connecteur de l'instance, l'API de l'hôte) reste lui-même, jamais traduit vers un connecteur privé qui porterait le
+ * même espace, ce que l'enregistrement refuse et qu'un paquet ou une API d'hôte montés ensuite pourraient amener ;
+ * l'espace d'un connecteur de `served` devient sa clé ; tout autre nom reste lui-même, que le service refuse ensuite
+ * comme avant. `served` ne porte que les connecteurs de l'organisation de la session : un espace ne mène jamais au
+ * connecteur d'une autre organisation.
+ */
+export function privateConnectorKey(served: readonly ServedPrivateConnector[], name: string, taken: (name: string) => boolean): string {
+  if (served.some((item) => item.key === name) || taken(name)) return name
+  return served.find((item) => item.namespace === name)?.key ?? name
+}
+
+/**
+ * Le connecteur que nomme une session (`connector.connect`, la section `functions` de `read`, les opérations sur les
+ * comptes d'`admin_connector`) et la vue où le lire : un nom hors du préfixe des connecteurs privés (`custom_`) reste
+ * lui-même, dans la vue de l'instance, sans lecture ; un autre est lu parmi les connecteurs privés servis à
+ * l'organisation de `identity` (`privateConnectorKey`). `hostNames` : les noms que sert l'API de l'hôte de
+ * l'organisation, là où ils se lisent à côté des connecteurs.
+ */
+export async function namedConnector(db: PlatformDb, identity: Identity, name: string, hostNames: readonly string[] = []): Promise<{ connector: string; scope: ConnectorScope }> {
+  if (!name.startsWith(PREFIX)) return { connector: name, scope: instanceScope }
+  const served = await servedPrivateConnectors(db, identity)
+  const connector = privateConnectorKey(served, name, (other) => declaredConnector(other) !== null || hostNames.includes(other))
+  return { connector, scope: servedScope(served) }
 }
 
 /**

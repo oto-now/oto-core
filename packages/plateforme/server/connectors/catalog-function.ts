@@ -46,18 +46,19 @@ export function identityAddress(definition: ConnectorView, auth: UserConsentAuth
 
 /**
  * Les refus que `read` sert : ceux de la fonction, le compte (selon que ses accès se connectent par consentement, par
- * clé, ou les deux), puis la table du connecteur.
+ * clé, ou les deux), puis la table du connecteur. `name` : le connecteur que nomme le refus du compte, comme le refus
+ * d'un appel et le lien de connexion (la clé d'un connecteur privé) ; à défaut, le sien.
  */
-export function refusalLines(definition: ConnectorDefinition, accesses: readonly AccessView[], fn: ConnectorFunctionDefinition): string[] {
+export function refusalLines(definition: ConnectorDefinition, accesses: readonly AccessView[], fn: ConnectorFunctionDefinition, name: string = definition.name): string[] {
   // Sans clé (`auth: none`) : aucun compte, aucun refus de compte.
   const keyless = accesses.every((access) => access.view.auth.kind === "none")
   const consents = accesses.filter((access) => access.view.auth.kind === "oauth2_user").length
   const account =
     consents === accesses.length
-      ? `No ${definition.name} account connected for you, or one to connect again: each person connects their own, the refusal says how.`
+      ? `No ${name} account connected for you, or one to connect again: each person connects their own, the refusal says how.`
       : consents === 0
-        ? `No ${definition.name} account you can use, or one without its secret: the refusal says whom to ask.`
-        : `No ${definition.name} account you can use, or one to connect again or without its secret: connect your own, or ask for one; the refusal says how.`
+        ? `No ${name} account you can use, or one without its secret: the refusal says whom to ask.`
+        : `No ${name} account you can use, or one to connect again or without its secret: connect your own, or ask for one; the refusal says how.`
   return [
     ...fn.refusals.map((refusal) => `${refusal.code}: ${refusal.message}${typeof refusal.when === "number" ? ` (HTTP ${refusal.when})` : ""}`),
     ...(keyless ? [] : [account]),
