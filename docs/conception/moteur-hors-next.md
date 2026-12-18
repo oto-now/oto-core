@@ -1,7 +1,7 @@
 # Moteur hors de Next
 
 - **Statut** : proposé
-- **Dernière révision** : 2026-12-08
+- **Dernière révision** : 2026-12-17
 
 ## Résumé
 
@@ -53,10 +53,10 @@ Aucun module de ces faces n'importe `next`, `react`, un `.css` ni `ui/` (relevé
 `tsc` de l'hôte vérifie les sources du paquet avec les siennes : `skipLibCheck` n'écarte que les `.d.ts`, et le paquet est publié en `.ts`. Trois règles en découlent, pour toute face du moteur :
 
 - **Aucun type d'une dépendance facultative** : absente, elle fait échouer `tsc` (TS2307), puis tout ce qui en dépend (`any` implicite). Le moteur décrit lui-même ce qu'il emploie d'un client fourni par l'hôte.
-- **TypeScript 5.8 et 5.9** : la 5.9 n'admet plus un `Uint8Array` quelconque comme `BlobPart` ou `BodyInit`, seulement un `Uint8Array<ArrayBuffer>` ; les octets passés à un `Blob` ou à `fetch` passent par `sendableBytes` (`server/bytes.ts`), qui ne copie que des octets posés sur un `SharedArrayBuffer`.
+- **TypeScript 5.8 à 6** : la 5.9 n'admet plus un `Uint8Array` quelconque comme `BlobPart` ou `BodyInit`, seulement un `Uint8Array<ArrayBuffer>` ; les octets passés à un `Blob` ou à `fetch` passent par `sendableBytes` (`server/bytes.ts`), qui ne copie que des octets posés sur un `SharedArrayBuffer`. La 6 infère d'un littéral étalé suivi d'un élément (`sql([...colonnes, "x"])`) un tuple que l'aide de postgres.js refuse (TS2769) : une liste de colonnes allongée passe par `concat`.
 - **Un seul SDK MCP** : une dépendance du paquet qui exige une autre version du SDK installe deux SDK chez un hôte npm (ERESOLVE s'il déclare le sien, `npm ls` en erreur sinon), et leurs `McpServer` ne s'accordent pas en types. Les deux portes MCP n'emploient que le SDK (`mcp/transport.ts`).
 
-L'hôte vérifie en `moduleResolution: "bundler"` (ou `module: "preserve"`) : les imports relatifs du paquet sont sans extension, ce que `nodenext` refuse. La garde : le job `engine-typecheck` (`scripts/ci/moteur-tsc-hote-nu.mjs`) empaquette le paquet, l'installe par npm dans un projet nu, ESM, avec ses dépendances paires obligatoires, le SDK MCP du paquet et TypeScript 5.9.3, sans Next, React ni Supabase, puis lance `npm ls --all` et `tsc --noEmit` sur un fichier qui importe les quatre faces, et nommément `createPlatformHandler` ([portes HTTP hors de Next](portes-http-hors-next.md)).
+L'hôte vérifie en `moduleResolution: "bundler"` (ou `module: "preserve"`) : les imports relatifs du paquet sont sans extension, ce que `nodenext` refuse. La garde : le job `engine-typecheck` (`scripts/ci/moteur-tsc-hote-nu.mjs`) empaquette le paquet, l'installe par npm dans un projet nu, ESM, avec ses dépendances paires obligatoires, le SDK MCP du paquet et TypeScript 5.9.3, sans Next, React ni Supabase, puis lance `npm ls --all` et `tsc --noEmit` sous TypeScript 5.9.3, puis 6.0.3, sur un fichier qui importe les quatre faces, et nommément `createPlatformHandler` ([portes HTTP hors de Next](portes-http-hors-next.md)).
 
 ### Adresse de la base, lue au premier appel
 
@@ -96,7 +96,7 @@ Un hôte qui applique ainsi les migrations n'a pas besoin de `migrations sync` ;
 ## Écart avec le code
 
 - Le job `bare-postgres` applique toujours la ligne de base par `psql`, et `supabase-local` par `supabase db push` ; `migrations apply` est prouvé par `tests/integration/migrations-apply.test.ts` (une base neuve : tout s'applique, puis rien ; un fichier en échec annulé, puis repris ; une base sans historique refusée), que joue `bare-postgres`. La base locale des tests (`pnpm db:local`, `pnpm verify`) passe encore par la CLI Supabase.
-- `engine-typecheck` ne vérifie qu'une configuration de l'hôte (`module: "preserve"`, `strict`, types de Node) et une version de TypeScript (5.9.3) ; une 6 s'ajoute par commit.
+- `engine-typecheck` ne vérifie qu'une configuration de l'hôte (`module: "preserve"`, `strict`, types de Node) et deux versions de TypeScript (5.9.3 et 6.0.3) ; une plus récente s'ajoute par commit.
 - La forme de l'historique n'est lue que sur la CLI 2.107 ; la 3.5 du job `supabase-local` n'est pas relue.
 - Aucune API ne laisse l'hôte passer son pool ou sa connexion au moteur : le pool du paquet est unique (`server/sql.ts`).
 
