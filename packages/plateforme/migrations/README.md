@@ -745,6 +745,16 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
       replace`, signature et privilèges inchangés) : elle rend aussi l'origine retenue dont l'hôte n'est l'adresse d'aucune
       organisation (l'adresse commune d'un hôte qui sert plusieurs organisations), et refuse toujours celle d'une autre
       organisation. Aucune table, colonne, policy ni index ; additif, rien à relancer avant. Rollback dans le fichier.
+- `20261218010758_platform_prive_garde_la_gestion.sql` (non publiée ; droits d'accès, § Niveaux et calcul, décidé par
+  Alexis le 18/12/2026) : `node_level_of` re-versionnée à signature identique, sur le corps de `20261210074618` ; une
+  étape (1 ter) rend la gestion à la personne qui porte le nœud (`owner_kind` `user`) avant toute règle, de personne,
+  d'équipe ou d'organisation, comme pour ses comptes : partager un dossier de son Privé avec sa propre équipe ne lui
+  retire plus la gestion. Le cas de l'étape (3) qui la lui rendait, devenu inatteignable, est retiré. Le paquet de la
+  même version calcule pareil (`nodeLevelOf`) et refuse une règle qui la nommerait sur son propre Privé (`owner_subject`).
+  Une règle déjà posée qui la nomme garde sa ligne et cesse de compter pour elle. Privilèges redits ; aucune table,
+  colonne, policy ni index ; rien à relancer avant. Le paquet sans elle : le service lui donne la gestion, mais la base
+  (`node_level_for`, que lisent les policies et la recherche) lui laisse le niveau de la règle, et ses gestes de gestion
+  (retirer le partage) échouent sous la RLS. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 
