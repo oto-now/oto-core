@@ -3,6 +3,7 @@
 // membre. Adaptateur mince : la validation, les droits et l'écriture sont dans `server/invitations.ts` et
 // `server/pending-members.ts`.
 import { invitationIdSchema, inviteSchema } from "../schemas"
+import { linkAddress } from "../server/identity"
 import { inviteMember, listInvitations, revokeInvitation } from "../server/invitations"
 import { changeInvitationTeams } from "../server/pending-members"
 import type { ResourceRoutes, Route } from "./handler"
@@ -43,9 +44,11 @@ export const invitationsRoutes: ResourceRoutes = {
         const parsed = inviteSchema.safeParse(body)
         return parsed.success ? parsed.data.email : null
       },
-      async handle({ db, identity, body, linkOrigin }) {
-        // Le lien ramène à l'adresse d'où l'on invite, celle qui a résolu l'organisation : le cookie de session y sera posé (N2).
-        const created = await inviteMember(db, identity, body, { redirectTo: `${linkOrigin}/auth/confirm?next=/` })
+      async handle({ db, identity, body, linkOrigin, linkParams }) {
+        // Le lien ramène à l'adresse d'où l'on invite, celle qui a résolu l'organisation, ou à l'origine que l'hôte donne
+        // pour elle, avec ses paramètres : le cookie de session y sera posé (N2).
+        const base = { origin: linkOrigin, ...(linkParams ? { params: linkParams } : {}) }
+        const created = await inviteMember(db, identity, body, { redirectTo: linkAddress(base, "/auth/confirm?next=/"), ...(linkParams ? { linkParams } : {}) })
         return {
           status: 201,
           data: created,

@@ -5,10 +5,10 @@
 // comparent mot pour mot (H04, P14). Sur une base réelle (E01-S10, lot t1-d1), où l'isolation seule
 // rend ce que la personne ne lit pas : un tableau, une procédure ou un compte invisible ne décide rien
 // (E01-S07 AC23).
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { requiredAccountLevel, type AccountLevel } from "../../packages/plateforme/server/access-levels"
 import type { ConnectorAccount } from "../../packages/plateforme/server/connectors/accounts"
-import { accountRefusal, spendAdministrators, spendGrantors, type RefusalWords } from "../../packages/plateforme/server/connectors/account-refusals"
+import { accountRefusal, type RefusalWords } from "../../packages/plateforme/server/connectors/account-refusals"
 import type { ConnectionPlan } from "../../packages/plateforme/server/connectors/connect-link"
 import {
   chooseAccount,
@@ -514,98 +514,86 @@ describe("chooseAccount: the client's key before the host's", () => {
       source: "named",
     })
   })
+
+  it("should mark the host's key as bypassing the client's only when the client had an active account of its own below the level", () => {
+    const readOnly = account("a-acme", "Mail Acme", {}, 1)
+    const teamReadOnly = account("a-ventes", "Mail Ventes", { team: VENTES }, 1)
+    const off = account("a-off", "Mail Off", { status: "disabled" }, 1)
+    const served = (fn: FunctionTraits, accounts: ConnectorAccount[], extra: { team?: TeamRef; account?: string } = {}) => {
+      const chosen = accountOf(chooseAccount({ caller: ADA, fn, accounts, team: extra.team ?? null, account: extra.account, hostKeyed: HOST_KEYED }))
+      return [chosen.id, chosen.clientKeyBypassed ?? false]
+    }
+    expect([
+      // Une écriture, sur une clé de l'organisation ou d'une équipe que la personne lit seulement : l'hôte sert, marqué.
+      served(CREATE, [HOST_ORG, readOnly]),
+      served(CREATE, [HOST_ORG, teamReadOnly], { team: VENTES }),
+      // Une lecture : la clé de l'organisation en lecture la sert, rien n'est contourné.
+      served(LIST, [HOST_ORG, readOnly]),
+      // Nommé, la même marque : l'exécutant des travaux nomme le compte résolu à la mise en file.
+      served(CREATE, [HOST_ORG, readOnly], { account: "a-host-org" }),
+      // Aucun compte du client, ou seulement désactivé : rien n'est contourné.
+      served(CREATE, [HOST_ORG]),
+      served(CREATE, [HOST_ORG, off]),
+      // Le client a une clé à son niveau : elle sert ; nommée par la personne, celle de l'hôte n'est pas un contournement.
+      served(CREATE, [HOST_ORG, MAIL_ACME]),
+      served(CREATE, [HOST_ORG, MAIL_ACME], { account: "Mail Hôte" }),
+      served(CREATE, [HOST_ORG, readOnly, MAIL_ADA], { account: "Mail Hôte" }),
+    ]).toEqual([
+      ["a-host-org", true],
+      ["a-host-org", true],
+      ["a-acme", false],
+      ["a-host-org", true],
+      ["a-host-org", false],
+      ["a-host-org", false],
+      ["a-acme", false],
+      ["a-host-org", false],
+      ["a-host-org", false],
+    ])
+  })
+
+  it("should mark the host's key as bypassing the client's when the client's own account is in error, at its level or below, the order of choice unchanged", () => {
+    // Un compte en erreur (son autorisation expirée ou retirée, à reconnecter) n'est jamais pris : l'hôte sert, marqué.
+    const broken = account("a-acme", "Mail Acme", { status: "error" }, 2)
+    const brokenOwn = account("a-ada", "Mail Ada", { personal: true, owner: ADA, status: "error" }, 4)
+    const brokenReadOnly = account("a-acme", "Mail Acme", { status: "error" }, 1)
+    const served = (fn: FunctionTraits, accounts: ConnectorAccount[], extra: { account?: string } = {}) => {
+      const chosen = accountOf(chooseAccount({ caller: ADA, fn, accounts, team: null, account: extra.account, hostKeyed: HOST_KEYED }))
+      return [chosen.id, chosen.clientKeyBypassed ?? false]
+    }
+    expect([
+      served(LIST, [HOST_ORG, broken]),
+      served(CREATE, [HOST_ORG, brokenOwn]),
+      served(CREATE, [HOST_ORG, brokenReadOnly]),
+      // Nommé, la même marque : la clé du client ne lui servait pas.
+      served(LIST, [HOST_ORG, broken], { account: "Mail Hôte" }),
+      // Un compte actif du client au niveau passe toujours avant l'hôte, même à côté d'un compte en erreur.
+      served(LIST, [HOST_ORG, broken, MAIL_ADA]),
+    ]).toEqual([
+      ["a-host-org", true],
+      ["a-host-org", true],
+      ["a-host-org", true],
+      ["a-host-org", true],
+      ["a-ada", false],
+    ])
+  })
 })
 
-describe("spending guard: a function whose cost is billed in a unit needs write access to the account that runs it", () => {
-  const SEARCH: FunctionTraits = { ...LIST, name: "mail.search_paid", spends: true }
-  const SPEND_WORDS: RefusalWords = {
-    ...WORDS,
-    ask: "the administrators of Acme Test (Ada Martin, Bob Roux)",
-    spendAdministrators: [{ name: "Bob Roux" }, { name: "Ada Martin" }],
-  }
+describe("a function that spends needs only its class's level on the account that runs it (decided by Alexis on 2026-12-17)", () => {
+  // Le catalogue la marque `spends` ; la résolution ne lit pas la marque : le grand livre et le plafond bornent la dépense.
+  const SEARCH = { ...LIST, name: "mail.search_paid", spends: true as const }
+  const PAID_CREATE = { ...CREATE, name: "mail.create_paid", spends: true as const }
 
-  it("should require the higher of the class level and write, without changing any person's level", () => {
-    const cases = (["read", "write", "sensitive"] as const).flatMap((fnClass) => [
-      requiredAccountLevel({ class: fnClass }),
-      requiredAccountLevel({ class: fnClass, spends: true }),
-    ])
-    expect(cases).toEqual([1, 2, 2, 2, 3, 3])
+  it("should require the level of the class alone", () => {
+    expect((["read", "write", "sensitive"] as const).map((fnClass) => requiredAccountLevel(fnClass))).toEqual([1, 2, 3])
   })
 
-  it("should refuse a spending read on an organisation account read for the person, in fields, and serve it once in write", () => {
+  it("should serve a spending read on an organisation account the person only reads, named or not", () => {
     const readOnly = account("a-acme", "Mail Acme", {}, 1)
-    const choice = chooseAccount({ caller: ADA, fn: SEARCH, accounts: [readOnly], team: null })
-    expect(choice).toEqual({ kind: "write_required", accounts: [readOnly], shared: [] })
-    const error = refusalOf(choice, SPEND_WORDS, SEARCH)
-    expect([error.code, error.message, error.details]).toEqual([
-      "forbidden",
-      "mail.search_paid spends on the mail account that runs it, so it needs write access to that account; you only have read access to « Mail Acme » (organisation). Ask the administrators of Acme Test (Ada Martin, Bob Roux) for write access.",
-      { reason: "write_required", refusal: "write_required", connector: "mail", function: "mail.search_paid", administrators: [{ name: "Bob Roux" }, { name: "Ada Martin" }] },
-    ])
-    // Le même compte, sans dépense : la lecture sert ; en écriture : la dépense aussi.
-    expect(accountOf(chooseAccount({ caller: ADA, fn: LIST, accounts: [readOnly], team: null }))).toMatchObject({ id: "a-acme", level: "read" })
-    expect(accountOf(chooseAccount({ caller: ADA, fn: SEARCH, accounts: [MAIL_ACME], team: null }))).toMatchObject({ id: "a-acme", level: "write" })
-  })
-
-  it("should refuse a named account read for the person as write_required, and keep the class refusal for a class above write", () => {
-    const readOnly = account("a-claire", "Mail Claire", { personal: true }, 1)
-    expect(chooseAccount({ caller: ADA, fn: SEARCH, accounts: [readOnly], team: null, account: "Mail Claire" })).toEqual({
-      kind: "write_required",
-      accounts: [readOnly],
-      shared: [],
-    })
-    // Sous la lecture même, ce n'est pas la dépense qui refuse ; une fonction sensible qui dépense exige toujours le sensible.
-    const none = account("a-acme", "Mail Acme", {}, 0)
-    expect(chooseAccount({ caller: ADA, fn: SEARCH, accounts: [none], team: null })).toMatchObject({ kind: "below_level" })
-    expect(chooseAccount({ caller: ADA, fn: { ...SEND, spends: true }, accounts: [MAIL_ACME], team: null })).toMatchObject({ kind: "below_level" })
-  })
-
-  it("should fail as a wiring fault when a spending refusal comes without its administrators", () => {
-    const choice = chooseAccount({ caller: ADA, fn: SEARCH, accounts: [account("a-acme", "Mail Acme", {}, 1)], team: null })
-    const error = vi.spyOn(console, "error").mockImplementation(() => {})
-    expect(() => refusalOf(choice, WORDS, SEARCH)).toThrow("Internal error.")
-    error.mockRestore()
-  })
-
-  it("should name the administrators by name, the one who adopted the connector first when an administrator", () => {
-    const person = (userId: string, name: string, role: "admin" | "member") => ({ userId, name, role, email: `${userId}@example.invalid`, lastSignInAt: null })
-    const directory = [person("u-zoe", "Zoé Petit", "admin"), person("u-marc", "Marc Blanc", "member"), person("u-ada", "Ada Martin", "admin"), person("u-bob", "Bob Roux", "admin")]
-    const names = (adopter: string | null) => spendAdministrators(directory, adopter).map(({ name }) => name)
-    expect([names("Bob Roux"), names("Ada Martin"), names("Marc Blanc"), names(null)]).toEqual([
-      ["Bob Roux", "Ada Martin", "Zoé Petit"],
-      ["Ada Martin", "Bob Roux", "Zoé Petit"],
-      ["Ada Martin", "Bob Roux", "Zoé Petit"],
-      ["Ada Martin", "Bob Roux", "Zoé Petit"],
-    ])
-    // Par leur nom seul : un refus n'expose jamais l'identifiant d'une personne.
-    expect(spendAdministrators(directory, "Zoé Petit")[0]).toEqual({ name: "Zoé Petit" })
-  })
-
-  it("should name those who give write access on the accounts held: a team's leads, the administrators, a personal account's owner", () => {
-    const person = (userId: string, name: string, role: "admin" | "member") => ({ userId, name, role, email: `${userId}@example.invalid`, lastSignInAt: null })
-    const directory = [person("u-ada", "Ada Martin", "admin"), person("u-bob", "Bob Roux", "admin"), person("u-claire", "Claire Morel", "member"), person("u-lea", "Léa Roux", "member")]
-    const teams = [
-      { id: "t-ventes", name: "Ventes", leads: ["u-lea", "u-claire"] },
-      { id: "t-support", name: "Support", leads: [] },
-    ]
-    const owner = (kind: "org" | "team" | "user", id: string | null = null) => ({ kind, teamId: kind === "team" ? id : null, userId: kind === "user" ? id : null })
-    const names = (owners: ReturnType<typeof owner>[]) => spendGrantors(owners, directory, "Bob Roux", teams).map(({ name }) => name)
-    expect([
-      names([owner("team", "t-ventes")]),
-      names([owner("org")]),
-      names([owner("team", "t-support")]),
-      names([owner("user", "u-claire")]),
-      names([owner("team", "t-ventes"), owner("org"), owner("user", "u-claire")]),
-    ]).toEqual([
-      ["Claire Morel", "Léa Roux"],
-      ["Bob Roux", "Ada Martin"],
-      ["Bob Roux", "Ada Martin"],
-      ["Claire Morel"],
-      ["Claire Morel", "Léa Roux", "Bob Roux", "Ada Martin"],
-    ])
-    const error = vi.spyOn(console, "error").mockImplementation(() => {})
-    expect(() => names([owner("user", "u-gone")])).toThrow("Internal error.")
-    error.mockRestore()
+    expect(accountOf(chooseAccount({ caller: ADA, fn: SEARCH, accounts: [readOnly], team: null }))).toMatchObject({ id: "a-acme", level: "read", source: "organisation" })
+    expect(accountOf(chooseAccount({ caller: ADA, fn: SEARCH, accounts: [readOnly], team: null, account: "Mail Acme" }))).toMatchObject({ id: "a-acme", source: "named" })
+    // Une écriture qui dépense exige l'écriture de sa classe, ni plus ni moins : le refus reste celui du niveau.
+    expect(chooseAccount({ caller: ADA, fn: PAID_CREATE, accounts: [readOnly], team: null })).toEqual({ kind: "below_level", accounts: [readOnly], shared: [] })
+    expect(accountOf(chooseAccount({ caller: ADA, fn: PAID_CREATE, accounts: [MAIL_ACME], team: null }))).toMatchObject({ id: "a-acme", level: "write" })
   })
 })
 

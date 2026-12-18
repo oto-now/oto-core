@@ -6,10 +6,11 @@
 // décide. Une lecture : aucune ligne de journal. Sans elle, l'iframe de la visionneuse n'aurait rien à charger.
 import { HTTP_STATUS, isPlatformError, PlatformError } from "../server/errors"
 import { fileHtml, htmlHeaders, publicFileHtml } from "../server/files/html"
+import type { OrgKey } from "../server/identity"
 import { authenticationRequired, sessionIdentity, verifiedSession, type SessionOptions } from "./session"
 
 /** Ce que la porte reçoit de l'hôte et passe à la route (`handlePlateforme`). */
-type HtmlRouteOptions = SessionOptions & { host: string | null }
+type HtmlRouteOptions = SessionOptions & { host: OrgKey }
 
 /** `GET files/<id>/html` : la route isolée d'une personne connectée, servie avant le jeton de session. */
 export function isFileHtmlRoute(segments: readonly string[], method: string): boolean {
@@ -49,7 +50,7 @@ export async function fileHtmlResponse(request: Request, options: HtmlRouteOptio
 }
 
 /** `GET public/<jeton>/files/<id>/html` (AC-c5) : hors session, sous la décision de `public_file_by_token`. */
-export async function publicFileHtmlResponse(request: Request, host: string | null, token: string, fileId: string): Promise<Response> {
+export async function publicFileHtmlResponse(request: Request, host: OrgKey, token: string, fileId: string): Promise<Response> {
   try {
     return htmlServed(await publicFileHtml(host, token, { file: fileId, secFetchDest: request.headers.get("sec-fetch-dest") }), true)
   } catch (error) {

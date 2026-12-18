@@ -28,14 +28,11 @@ export const ACCOUNT_LEVELS = { none: 0, read: 1, write: 2, sensitive: 3, manage
 export type AccountLevel = (typeof ACCOUNT_LEVELS)[keyof typeof ACCOUNT_LEVELS]
 
 /**
- * Niveau exigé sur un compte par une fonction (H67) : celui de sa classe, lecture, écriture, et le niveau sensible,
- * distinct de l'écriture, pour une fonction `sensitive` (`droits-d-acces.md` § Partage d'un compte de connecteur) ;
- * l'écriture au moins pour une fonction qui dépense (`spends`, un coût en unité facturée), sur tout compte : le plus haut des
- * deux. Le niveau d'une personne sur un compte (`accountLevelOf`) n'en dépend pas.
+ * Niveau exigé sur un compte par la classe d'une fonction (H67) : lecture, écriture, et le niveau sensible, distinct de
+ * l'écriture, pour une fonction `sensitive` (`droits-d-acces.md` § Partage d'un compte de connecteur).
  */
-export function requiredAccountLevel(fn: { class: FunctionClass; spends?: true }): AccountLevel {
-  const byClass = ACCOUNT_LEVELS[fn.class]
-  return fn.spends === true && byClass < ACCOUNT_LEVELS.write ? ACCOUNT_LEVELS.write : byClass
+export function requiredAccountLevel(fnClass: FunctionClass): AccountLevel {
+  return ACCOUNT_LEVELS[fnClass]
 }
 
 /** Propriétaire effectif d'un nœud (H52) ou propriétaire d'un compte (H67). */
@@ -222,18 +219,21 @@ function leadKeepsManage(caller: Caller, owner: Owner | null, rules: readonly Ru
   )
 }
 
-/** Sans règle, le propriétaire décide (H66 (3), H67) ; un propriétaire introuvable ne donne rien. */
+/**
+ * Sans règle, le propriétaire décide (H66 (3), H67) ; un propriétaire introuvable ne donne rien. Un espace personnel ne
+ * s'ouvre à un autre que par une règle (sa personne le gère avant toute règle, (1 ter) de `nodeLevelOf`).
+ */
 function ownerDefault(caller: Caller, owner: Owner | null): AccessLevel {
   if (owner?.kind === "org") return READ
   if (owner?.kind === "team" && owner.teamId !== null) {
     if (caller.ledTeamIds.has(owner.teamId)) return MANAGE
     return caller.teamIds.has(owner.teamId) ? WRITE : NONE
   }
-  return owner?.kind === "user" && owner.userId === caller.userId ? MANAGE : NONE
+  return NONE
 }
 
 /**
- * Niveau de l'appelant sur un nœud (H66 avec son cas 1 bis, D5, H61, N35, D20) : 0 pour un nœud
+ * Niveau de l'appelant sur un nœud (H66 avec ses cas 1 bis et 1 ter, D5, H61, N35, D20) : 0 pour un nœud
  * d'une autre organisation que celle de l'identité (ADR-004 : l'organisation est celle de l'adresse).
  */
 export function nodeLevelOf(caller: Caller, chain: NodeChain): AccessLevel {
@@ -241,6 +241,11 @@ export function nodeLevelOf(caller: Caller, chain: NodeChain): AccessLevel {
   const lineage = lineageOf(chain)
   const placed = placedOwner(chain, lineage)
   const owner = placed?.owner ?? null
+  // (1 ter) la personne d'un espace personnel gère ses nœuds avant toute règle, de personne, d'équipe ou d'organisation,
+  // comme ses comptes (`ownsPersonalAccount`) : partager un dossier de son Privé avec sa propre équipe ne lui retire
+  // rien (décidé par Alexis le 18/12/2026). Son propriétaire est celui du nœud, où qu'il soit rangé ; aucune règle n'est
+  // lue, d'où sa place avant le plancher.
+  if (owner?.kind === "user" && owner.userId === caller.userId) return MANAGE
   // D5, H61, N35 : dans un espace personnel, seules comptent les règles posées sur le nœud qui porte
   // la personne comme propriétaire, ou en dessous ; sous une équipe, une règle de la racine est ignorée.
   const floor = floorOf(placed)
@@ -359,6 +364,14 @@ function accountOwnerDefault(caller: Caller, owner: Owner): AccountLevel {
     return caller.teamIds.has(owner.teamId) ? ACCOUNT_LEVELS.sensitive : ACCOUNT_LEVELS.none
   }
   return ACCOUNT_LEVELS.none
+}
+
+/**
+ * La personne nommée par une règle (`userId`) est celle de l'espace personnel qui porte le nœud (`owner`) : une telle règle
+ * ne changerait rien, elle le gère avant toute règle ((1 ter) de `nodeLevelOf`), et le service la refuse (`owner_subject`).
+ */
+export function namesPrivateOwner(owner: { kind: Owner["kind"]; userId?: string | null } | null, userId: string | null): boolean {
+  return owner?.kind === "user" && userId !== null && owner.userId === userId.toLowerCase()
 }
 
 /** La personne d'un compte personnel : elle le gère, quelle que soit la règle (décidé le 19/10, #68). */

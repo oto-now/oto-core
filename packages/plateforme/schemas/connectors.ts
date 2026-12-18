@@ -56,6 +56,12 @@ export const hostSeatsSyncSchema = z.object({ orgId: z.uuid(), connector: connec
 export const hostSeatsPreviewSchema = hostSeatsSyncSchema.extend({ max: z.number().int().min(0).max(1_000_000).optional() })
 
 /**
+ * Un identifiant libéré, supprimé chez le tiers par le serveur de l'hôte, à sortir de la file (`settleHostedRelease`) ;
+ * borné comme un identifiant relié (`LINKED_ID`, `hosted-link.ts`).
+ */
+export const hostedReleaseSchema = connectorRefSchema.extend({ linkedId: z.string().min(1).max(128) })
+
+/**
  * Une personne désignée sur un connecteur : elle, quand et par qui (`null` : une personne oubliée depuis), et si elle y a
  * branché son compte (`linked` : un compte personnel de ce connecteur dans l'organisation, actif et relié chez le tiers).
  */
@@ -101,6 +107,12 @@ export type HostSeatsSync = { removed: ConnectorSeatRemoval[]; releasedLinkedIds
  * retirées, et celui des comptes que leur retrait passerait `disabled`.
  */
 export type HostSeatsPreview = { max: number; removedDesignations: number; disabledAccounts: number }
+
+/**
+ * Un identifiant chez le tiers en attente de suppression par l'hôte (`pendingHostedReleases`) : qu'aucun compte en usage
+ * du connecteur ne porte plus, dans aucune organisation ; pourquoi il a été libéré, et quand.
+ */
+export type HostedRelease = { linkedId: string; reason: "seat_removed" | "member_removed" | "account_deleted"; queuedAt: string }
 
 /**
  * `team_id` est exigé pour un compte d'équipe et refusé ailleurs. Un compte personnel est celui de
@@ -182,6 +194,9 @@ export const hostedLinkReturnSchema = z.object({ request: z.uuid() })
 /** Le nom d'un champ du secret ou d'un réglage, comme la déclaration d'un connecteur l'écrit. */
 const accountKeySchema = z.string().regex(/^[a-z][a-z0-9_]{0,39}$/, "a field or setting name: lowercase letters, digits and _")
 
+/** Ce que compte au plus un champ du secret d'un compte : à la saisie, et rendu par un tiers (un jeton de rafraîchissement neuf). */
+export const SECRET_FIELD_MAX = 10_000
+
 /**
  * Une saisie du secret et des réglages d'un compte réel, posée par qui le gère (`setAccountSecret`, écran Connecteurs,
  * `POST admin/accounts/<id>/secret`) : des champs du secret et des réglages, chacun une valeur, ou `null` (ou vide)
@@ -190,7 +205,7 @@ const accountKeySchema = z.string().regex(/^[a-z][a-z0-9_]{0,39}$/, "a field or 
  */
 export const accountSecretInputSchema = z
   .object({
-    secret: z.record(accountKeySchema, z.string().trim().max(10_000).nullable()).optional(),
+    secret: z.record(accountKeySchema, z.string().trim().max(SECRET_FIELD_MAX).nullable()).optional(),
     settings: z.record(accountKeySchema, z.string().trim().max(2_000).nullable()).optional(),
   })
   .strict()
@@ -208,7 +223,7 @@ export const accountSecretSchema = z.object({ account_id: z.uuid(), input: accou
  */
 export const connectorProbeInputSchema = z
   .object({
-    fields: z.record(accountKeySchema, z.string().trim().min(1).max(10_000)),
+    fields: z.record(accountKeySchema, z.string().trim().min(1).max(SECRET_FIELD_MAX)),
     settings: z.record(accountKeySchema, z.string().trim().max(2_000)).optional(),
     access: accessNameSchema.optional(),
   })
@@ -338,8 +353,19 @@ export type AccountView = {
   /**
    * Pour un compte personnel : sa personne (`userId`) et son nom dans l'annuaire (`userName`, `null` quand elle n'est
    * plus membre), que l'écran Connecteurs lit pour dire « Partagé par … » et pour reconnaître les comptes de l'appelant.
+   * Pour un compte d'équipe, l'identifiant de l'équipe (`teamId`) avec son nom : l'écran y reconnaît la règle de l'équipe
+   * propriétaire, qu'il lit comme le niveau de ses membres.
    */
-  owner: { kind: "org" | "team" | "user"; teamName?: string; userId?: string; userName?: string | null }
+  owner: { kind: "org" | "team" | "user"; teamId?: string; teamName?: string; userId?: string; userName?: string | null }
+  /** La date de création du compte (ISO 8601). Facultative : une vue construite par un hôte peut ne pas la porter. */
+  createdAt?: string
+  /**
+   * Qui a ajouté le compte (`accounts.created_by`) : son identifiant et son nom dans l'annuaire (`name` à `null` quand
+   * elle n'est plus membre), jamais son email ; `null` quand on ne le sait pas (compte créé avant la colonne, ou sans
+   * personne). L'écran le dit sous le nom d'un connecteur d'équipe ou d'organisation, dont la créatrice n'est pas la
+   * propriétaire.
+   */
+  createdBy?: { userId: string; name: string | null } | null
   mode: AccountMode
   status: "active" | "disabled" | "error"
   /** Ce que l'écran dit du secret, jamais sa valeur : les champs posés et la date de la dernière saisie. */
@@ -491,16 +517,14 @@ export type ConnectionStepView =
 
 /**
  * Un refus de dépense sur un compte de connecteur (`forbidden`, ces champs en `details`), de la forme des autres refus
- * des connecteurs (`reason` et `refusal`, le même code ; `administrators`, par leur nom seul) : `write_required`, une
- * fonction dont le coût dit une unité facturée exige l'écriture sur le compte qui la sert, et la personne n'y a que la
- * lecture ; `spend_cap_reached` et `spend_cap_too_close`, le plafond de dépense de l'organisation. `administrators` : à
- * qui demander, ceux qui donnent l'écriture sur le compte (les responsables d'un compte d'équipe, la personne à qui est un
- * compte personnel, sinon les administrateurs, en tête celui qui a adopté le connecteur quand on le sait) ; `resumesAt` (date ISO), pour un plafond
- * seulement. Aucun montant : ni la personne ni l'assistant ne voient de prix.
+ * des connecteurs (`reason` et `refusal`, le même code ; `administrators`, par leur nom seul) : `spend_cap_reached` et
+ * `spend_cap_too_close`, le plafond de dépense de l'organisation, typés d'avance. `administrators` : à qui demander ;
+ * `resumesAt` (date ISO), quand le plafond se rouvre. Aucun montant : ni la personne ni l'assistant ne voient de prix. La
+ * dépense ne change pas le niveau exigé sur un compte (`droits-d-acces.md` § Niveaux et calcul).
  */
 export type SpendRefusal = {
   reason: SpendRefusal["refusal"]
-  refusal: "write_required" | "spend_cap_reached" | "spend_cap_too_close"
+  refusal: "spend_cap_reached" | "spend_cap_too_close"
   connector: string
   function: string
   administrators: { name: string }[]

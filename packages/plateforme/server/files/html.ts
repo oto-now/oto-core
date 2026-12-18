@@ -9,7 +9,7 @@
 import { fileTypeOf } from "../../schemas"
 import type { PlatformDb } from "../db"
 import { PlatformError } from "../errors"
-import type { Identity } from "../identity"
+import type { Identity, OrgKey } from "../identity"
 import { objectText, readableFile, requireStore, unknownFile } from "./service"
 import { publicHtmlText } from "./view"
 
@@ -76,7 +76,7 @@ export async function fileHtml(db: PlatformDb, identity: Identity, input: { file
  * Le texte d'un fichier `html` pour la route isolée d'un lien public (AC-c5) : la requête d'un iframe, puis la
  * décision de `public_file_by_token`. Tout refus : `not_found`, la même réponse qu'une lecture publique introuvable.
  */
-export async function publicFileHtml(host: string | null, token: string, input: { file: string; secFetchDest: string | null }): Promise<string> {
+export async function publicFileHtml(host: OrgKey, token: string, input: { file: string; secFetchDest: string | null }): Promise<string> {
   if (!servedInFrame(input.secFetchDest)) throw new PlatformError("not_found", "Not found.")
   return publicHtmlText(host, token, input.file)
 }

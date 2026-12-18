@@ -472,6 +472,37 @@ Un hôte sans Next la passe une fois, en `host` de `createPlatformHandler`, qui 
 
 La fonction reçoit `{ host, request? }` : l'adresse appelée, normalisée, et la requête (absente au consentement, qui lit l'adresse de la ressource demandée). L'option ne choisit qu'une adresse : le jeton est vérifié avant, l'appartenance est relue à chaque appel, l'origine du 401 et de `resource` reste l'adresse appelée, comme le contrôle d'`Origin` des mutations de l'API ; les liens envoyés hors de la requête (l'email d'invitation) partent de l'adresse servie. Une exception de la fonction répond 503 au MCP, 500 à l'API ; aucune organisation n'est servie par défaut. Le MCP admin n'a pas cette option.
 
+### Désigner l'organisation sans adresse (plusieurs organisations sur une même adresse)
+
+Un hôte qui sert plusieurs organisations sur les mêmes adresses (une adresse commune, un sélecteur d'organisation, une
+adresse MCP par organisation) ne désigne plus l'organisation par une adresse : il la donne lui-même, par son id, après
+avoir vérifié que la personne en est membre, et il donne l'origine des liens que le paquet envoie pour elle.
+
+```ts
+import { createPlatformHandler } from "@otomata_tech/oto_platform/api"
+import type { OrgLinks, ServedOrg } from "@otomata_tech/oto_platform/server"
+
+// L'organisation choisie par la personne dans le sélecteur de l'hôte (en-tête, paramètre `?espace=`, cookie…) ;
+// `null` : aucune (404 `unknown_org`).
+const organisationChoisie: ServedOrg = ({ request }) => {
+  const id = request ? espaceDeLaRequete(request) : null        // le code de l'hôte : l'id de l'organisation
+  return id ? { id } : null
+}
+
+// Où mènent les liens d'une organisation : l'adresse commune, et le paramètre d'espace que l'hôte lit.
+const liens: OrgLinks = ({ id }) => ({ origin: "https://desk.example.test", params: { espace: id } })
+
+export const plateforme = createPlatformHandler({ org: organisationChoisie, links: liens })
+```
+
+Le paquet lit l'organisation par son id (`org_by_id`) et revérifie l'appartenance à chaque appel : une organisation
+dont la personne n'est pas membre répond `not_member` (403), un id inconnu, mal formé ou `null` `unknown_org` (404). Les liens envoyés hors
+de la requête (invitation, consentement d'un connecteur) partent de l'origine que rend `links`, ses paramètres ajoutés ;
+`listMyOrganisations(db, identity, host, { links })` rend pour chaque organisation le lien où passer à elle (`href`).
+`org` exige `links` et exclut `host` : `createPlatformHandler` lève sinon. Un hôte Next passe les mêmes fonctions en
+`servedOrg` et `links` de `handlePlateforme`, en `org` de `handleMcpPost` et de `handleResourceMetadata`. Sans `org`,
+rien ne change : l'organisation est celle de l'adresse.
+
 ### Lecteurs de fichiers
 
 Un assistant lit le texte d'un fichier joint par `read {path, file}`, ou par `read {file}` seul, qui lit aussi
@@ -580,12 +611,11 @@ registerFunctions([/* fonctions de l'ERP */])
   (face `server`), fonctions pures, en donnent le pire cas, la quantité à régler et la relève à votre service. Un coût
   en plusieurs unités (`cost.units`, des jetons à plusieurs tarifs) se lit par `costsOf` et `settledQuantities`, une
   valeur par unité ; `connectorCostUnits(name)` donne les unités facturées de chaque fonction d'un connecteur, à mettre
-  à votre barème. Une fonction dont le coût dit une unité facturée (`unit`, ou `units`) exige l'écriture sur le compte
-  qui la sert, quel qu'il soit ; sans elle, `forbidden` et `details` de type `SpendRefusal` (face `schemas`) : `reason`
-  et `refusal` `"write_required"`, `connector`, `function`, `administrators` (`{ name }`, ceux qui donnent l'écriture
-  sur ce compte : les responsables d'un compte d'équipe, la personne à qui est un compte personnel, sinon les
-  administrateurs, l'administrateur qui a adopté le connecteur en tête), sans montant. Un coût sans unité ne compte que
-  les appels : il ne dépense pas.
+  à votre barème. Une fonction dont le coût dit une unité facturée (`unit`, ou `units`) est marquée `spends` au
+  catalogue ; elle n'exige que le niveau de sa classe sur le compte qui la sert, comme toute fonction : un membre en
+  lecture sur un compte d'organisation l'appelle. Le grand livre et le plafond bornent la dépense ; les refus du plafond
+  ont leur type, `SpendRefusal` (face `schemas`, `"spend_cap_reached"` ou `"spend_cap_too_close"`, sans montant), qu'aucun
+  service ne lève encore. Un coût sans unité ne compte que les appels : il ne dépense pas.
 - **Grand livre de votre clé** : un appel d'une fonction à coût servi par votre clé (`holder: host`) est réservé au pire
   cas avant l'appel au tiers, puis réglé sur ce que le tiers a servi : au réel pour une page lue, au pire cas pour une
   réponse 2xx rejetée ensuite ou un envoi resté sans réponse (`unknown_outcome`) ; un appel que le tiers n'a pas servi
@@ -594,9 +624,12 @@ registerFunctions([/* fonctions de l'ERP */])
   `server`, sans personne connectée ; câblée à aucune route ni à aucun outil : c'est à vous d'autoriser qui l'appelle,
   par exemple les seuls administrateurs de l'organisation concernée) rend les quantités réglées du mois d'une organisation, par connecteur, fonction,
   personne, compte et unité, et ses réservations en cours : des quantités, à multiplier par votre barème ; son balayage
-  des réservations échues ne craint pas un règlement concurrent. Le détail se garde douze mois après le mois facturé :
-  de votre tâche planifiée, `oto-platform journal purge --usage-months 12` le retire au-delà (une réservation en cours
-  reste) ; le récapitulatif de chaque facture, avec vos prix, est à vous de le figer et de le garder, hors de
+  des réservations échues ne craint pas un règlement concurrent. Un appel servi par votre clé alors que l'organisation
+  avait sa propre clé du connecteur, sous le niveau qu'exige la fonction pour la personne (la lecture seule sur une
+  fonction qui écrit) ou en erreur (son autorisation expirée ou retirée, à reconnecter), reste servi, mais se rend en
+  ligne à part (`clientKeyBypassed: true`), à montrer à l'administrateur. Le détail se garde douze mois après le mois
+  facturé : de votre tâche planifiée, `oto-platform journal purge --usage-months 12` le retire au-delà (une réservation
+  en cours reste) ; le récapitulatif de chaque facture, avec vos prix, est à vous de le figer et de le garder, hors de
   l'organisation. Supprimer une organisation efface son grand livre : facturez son mois en cours, réservations comprises,
   avant `org delete`, qui en affiche d'abord le relevé et ne refuse rien. Le paquet ne refuse ni ne plafonne rien.
 - **Fichiers envoyés à un tiers** : `request.files` envoie en `multipart/form-data` un fichier en transit de la
@@ -696,7 +729,7 @@ registerConnectors([messagerie.connector], {
 - **Rétention** : migration `20261019100000_platform_retention.sql`, puis, de votre tâche planifiée, sur la connexion
   d'administration : `pnpm exec oto-platform journal purge --journal-days 365 --feedback-days 730 --usage-months 12`,
   l'URL dans `PLATFORM_ADMIN_DATABASE_URL` (journal et journal de l'équipe plateforme ; tickets `feedback` ; détail du
-  grand livre de votre clé, migration `20261215171311`). Sans durée, rien n'est purgé.
+  grand livre de votre clé, migration `20261217105132`). Sans durée, rien n'est purgé.
 - **Fichiers en transit échus** : de votre tâche planifiée, toutes les 15 minutes par exemple, sur la connexion
   d'administration : `pnpm exec oto-platform transit purge`, avec `PLATFORM_ADMIN_DATABASE_URL` et les cinq variables
   `PLATFORM_STORAGE_*`. Elle retire, pour toutes les organisations, les fichiers en transit échus (ligne, puis objet)
@@ -904,8 +937,8 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
   au journal du serveur).
   Les identifiants chez le tiers libérés (retrait d'un siège, d'un membre, d'un compte relié ; supprimer une
   organisation supprime ses comptes, raison `account_deleted`) attendent leur suppression chez le tiers dans
-  `platform.hosted_releases`, lue par le rôle du serveur ; un identifiant relié de nouveau en sort. Aucun geste ne vide
-  encore cette file : la fonction qui supprimera chez le tiers viendra ensuite. Elle est appelée à
+  `platform.hosted_releases`, lue par le rôle du serveur ; un identifiant relié de nouveau en sort. Le serveur de
+  l'hôte la vide (« File des identifiants libérés », plus bas). Elle est appelée à
   chaque écriture bridée et par `orgLimitsView` ; une clé inconnue, une valeur hors schéma ou une
   exception refusent l'écriture (`internal`), jamais « sans limite ».
 - **Refus** : `forbidden`, `details: { reason: "limit", limit, max }` ; le stockage, `too_large`,
@@ -944,7 +977,21 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
   disabledAccounts }` : combien de désignations `syncHostSeats` retirerait et combien de comptes il désactiverait, sans
   rien écrire (ni désignation, ni compte, ni identifiant en attente, ni journal) ni rien verrouiller. `max` est le
   plafond projeté, pas encore écrit chez l'hôte ; sans lui, celui de `registerOrgLimits`, avec les refus de
-  `syncHostSeats`. Migration `20261215230016`.
+  `syncHostSeats`. Migration `20261217105132`.
+- **Décompte des sièges sans personne** : pour facturer ses sièges depuis une tâche planifiée ou un webhook de paiement,
+  le serveur de l'hôte appelle `hostSeatsUsage(orgId, connector)`, qui rend `{ max, used, linked }` comme
+  `orgLimitsView.hostSeats` : le plafond lu chez l'hôte (`null` quand la source enregistrée ne le donne pas, une ligne
+  au journal du serveur, ou sans source), les désignées et les comptes branchés. Une lecture : rien n'est écrit ni
+  refusé pour un plafond absent ; un connecteur qui ne peut avoir de sièges, `invalid_arguments` ; une organisation
+  inconnue, `not_found`. Migration `20261217105132`.
+- **File des identifiants libérés** : `pendingHostedReleases(connector)` rend, sans personne connectée, les
+  identifiants chez le tiers en attente de suppression, `[{ linkedId, reason, queuedAt }]`, rangés par date : ceux
+  qu'aucun compte en usage du connecteur ne porte plus, dans aucune organisation (la file n'a pas d'organisation ; un
+  identifiant resté en file mais réactivé depuis n'est pas rendu). L'hôte supprime chacun chez le tiers, puis appelle
+  `settleHostedRelease(connector, linkedId)`, qui le sort de la file sous son verrou s'il est toujours libéré : `true`,
+  sinon `false` (relié de nouveau entre-temps, déjà sorti, ou de nouveau en usage). Supprimer d'abord, sortir ensuite :
+  un arrêt entre les deux laisse l'identifiant en file, supprimé de nouveau au tour suivant (le tiers doit tenir une
+  suppression répétée pour faite). Migration `20261217105132`.
 - **Compteurs sans session** : `orgUsage(orgId)` rend `{ members, pendingInvitations }` d'une organisation
   hors de toute requête d'une personne (tâche planifiée, webhook de paiement), pour prévenir d'un seuil sans
   refuser ; `null` pour une organisation inconnue.

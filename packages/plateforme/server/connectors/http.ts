@@ -46,6 +46,11 @@ export type ConnectorApi = {
    * par un point de jeton.
    */
   timeoutMs: number
+  /**
+   * Le délai de la demande entière, envois et attentes d'un 429 compris, en plus de celui de chaque envoi : un échange au
+   * point de jeton, qui tient le verrou de son compte (`token-endpoint.ts`, `tokenEndpointApi`).
+   */
+  budget?: AbortSignal
   errors: readonly ApiError[]
   /** Débit maximal du tiers, par compte : `requests` requêtes par fenêtre de `intervalMs`. */
   rateLimit?: { requests: number; intervalMs: number }
@@ -83,7 +88,18 @@ export type ApiRequest = {
 /** Ce qu'il faut à `fetch` ici : tests et hôte passent la leur. */
 export type Fetch = (input: string, init: RequestInit) => Promise<Response>
 
-const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+/** Attend `ms`, ou moins si `budget` échoit avant : la requête qui suit échoue alors à son tour, sur ce délai. */
+const wait = (ms: number, budget?: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    if (budget?.aborted) return resolve()
+    const done = () => {
+      clearTimeout(timer)
+      budget?.removeEventListener("abort", done)
+      resolve()
+    }
+    const timer = setTimeout(done, ms)
+    budget?.addEventListener("abort", done)
+  })
 
 /**
  * Instants des requêtes récentes, par compte : le rythme que le tiers admet par secret, tenu dans ce processus. Un
@@ -165,7 +181,7 @@ type Transport = { fetcher: Fetch; interrupted?: () => PlatformError }
  * `interrupted` si le transport en donne un et que le délai n'est pas échu (une redirection refusée, une coupure).
  */
 async function deliver(api: ConnectorApi, url: string, init: Pick<RequestInit, "method" | "headers" | "body">, transport: Transport): Promise<Response> {
-  const signal = AbortSignal.timeout(api.timeoutMs)
+  const signal = api.budget ? AbortSignal.any([AbortSignal.timeout(api.timeoutMs), api.budget]) : AbortSignal.timeout(api.timeoutMs)
   try {
     const answer = await transport.fetcher(url, { ...init, redirect: "error", signal })
     deadlines.set(answer, signal)
@@ -224,7 +240,7 @@ async function answered(api: ConnectorApi, request: ApiRequest, fetcher: Fetch, 
     const ms = retryWait(answer)
     if (ms === null) break
     await answer.body?.cancel()
-    await wait(ms)
+    await wait(ms, api.budget)
     answer = await send(api, request, fetcher)
   }
   if (!answer.ok) {
@@ -423,7 +439,7 @@ export async function requestToken(api: ConnectorApi, request: ApiRequest, fetch
     const ms = retryWait(answer)
     if (ms === null) break
     await answer.body?.cancel()
-    await wait(ms)
+    await wait(ms, api.budget)
     answer = await send(api, request, fetcher)
   }
   if (answer.ok) {

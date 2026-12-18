@@ -9,6 +9,7 @@ import { UPLOAD_BYTES_MAX, UPLOAD_TOKEN_PATTERN } from "../schemas"
 import { readBounded } from "../server/bounded-read"
 import { HTTP_STATUS, PlatformError } from "../server/errors"
 import { receiveFormUpload, receiveLinkUpload, unknownUploadLink } from "../server/uploads"
+import type { OrgKey } from "../server/identity"
 import {
   asPlatformError,
   authenticationRequired,
@@ -23,7 +24,7 @@ import {
  * Ce que la porte passe à la route : l'adresse qui désigne l'organisation (l'adresse servie, `handler.ts`), l'origine de
  * l'adresse appelée (contrôle d'`Origin`, liens du dépôt), et l'exécution après la réponse (journal).
  */
-type UploadRouteOptions = { host: string | null; origin: string; defer?: (task: () => Promise<void>) => void }
+type UploadRouteOptions = { host: OrgKey; origin: string; defer?: (task: () => Promise<void>) => void }
 
 /** Les en-têtes de toute réponse de la porte sans session (AC-f8) : du texte, jamais gardé, jamais indexé. */
 export const UPLOAD_HEADERS = { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "private, no-store", "X-Robots-Tag": "noindex, nofollow" } as const

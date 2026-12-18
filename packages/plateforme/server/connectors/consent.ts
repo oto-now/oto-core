@@ -25,7 +25,7 @@ import { requestedAccess } from "./accesses"
 import { applicationMissing } from "./account-secret"
 import { accountRows } from "./account-rows"
 import { labelTaken, summary, type AccountSummary } from "./accounts"
-import type { AccountCredential, StoredToken } from "./auth"
+import { unlockedExclusive, type AccountCredential, type StoredToken } from "./auth"
 import { keepDeclaredConnector } from "./declaration"
 import { HOST_CONSENT_CONNECTOR, type ConnectorView, type OAuthApplication } from "./definition"
 import { executeDescribed, valueAt, type PreparedFunction } from "./engine"
@@ -228,15 +228,17 @@ async function consumePending(db: PlatformDb, identity: Identity, state: string 
 /** Le jeton tout neuf d'un consentement, gardé en mémoire le temps de lire l'identité : rien n'est écrit. */
 function freshCredential(tokens: ConsentTokens, application: OAuthApplication, label: string): AccountCredential {
   let kept: StoredToken = { token: tokens.accessToken, expiresAt: tokens.expiresAt }
+  const read = async () => kept
   return {
     fields: {},
     settings: {},
     tokens: {
-      read: async () => kept,
+      read,
       write: async (token) => {
         kept = token
         return true
       },
+      exclusive: unlockedExclusive(read),
     },
     consent: {
       application,

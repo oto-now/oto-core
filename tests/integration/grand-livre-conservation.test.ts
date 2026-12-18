@@ -1,6 +1,6 @@
 // @vitest-environment node
 // La conservation du grand livre de la clé de l'hôte, sur une vraie base (`connecteurs-et-comptes.md` § Grand livre de la
-// clé de l'hôte, Conservation ; migration `20261215171311`) : `platform.purge_usage(mois)` retire les lignes réglées avant
+// clé de l'hôte, Conservation ; migration `20261217105132`) : `platform.purge_usage(mois)` retire les lignes réglées avant
 // le début du mois civil UTC situé ce nombre de mois avant le mois courant, de toutes les organisations, à la seconde
 // près de la frontière ; une réservation en cours (`held`) reste, si vieille soit-elle ; une durée nulle ne purge rien ;
 // une durée hors de 1 à 1 200 est refusée ; aucun rôle de session ne l'exécute ; `oto-platform journal purge
@@ -12,7 +12,7 @@ import { purgeCommand } from "../../packages/plateforme/cli/purge.mjs"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { codeOf, createSqlFixtures, SQL_SKIP_REASON, sqlConfigured, type SqlFixtures, type SqlReferenceOrg } from "../helpers/sql"
 
-const VERSION = "20261215171311"
+const VERSION = "20261217105132"
 const pending = (await pendingMigrations()).includes(VERSION)
 const suite = !sqlConfigured
   ? `the retention of the ledger (${SQL_SKIP_REASON})`

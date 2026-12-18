@@ -155,13 +155,13 @@ describe("connectorOutlook (AC21 with AC13 and AC16)", () => {
     expect(outlook.write).toEqual({ kind: "read_only", team: VENTES, labels: ["Mail Ventes"] })
   })
 
-  it("should say read only when a spending function needs write access on an account the person only reads", () => {
+  it("should give a spending read the organisation account the person only reads, and say read only for writes alone", () => {
     const paid: CatalogFunction[] = [{ ...fn("x.search", "read"), spends: true as const }, fn("x.write", "write")]
     const acme: ConnectorAccount = { ...teamAccount("X Acme", CONSEIL, 1), owner: { kind: "org", teamId: null, userId: null, description: "organisation" } }
     const outlook = connectorOutlook({ connector: "x", functions: paid, accounts: [acme], team: null, caller: "u-claire" })
-    expect(outlook.read).toEqual({ kind: "read_only", team: null, labels: ["X Acme"] })
-    expect(connectorLines([outlook])).toEqual([
-      "x: no account you can use: calls will be refused until you are given write access; you can only read « X Acme ».",
+    expect([outlook.read, outlook.write]).toMatchObject([
+      { kind: "account", team: null, account: { label: "X Acme", level: "read" } },
+      { kind: "read_only", team: null, labels: ["X Acme"] },
     ])
   })
 

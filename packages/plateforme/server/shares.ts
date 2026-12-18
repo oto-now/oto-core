@@ -20,7 +20,7 @@ import { ACCESS_LEVELS, isOrgAdmin, nodeLevels, requireNodeLevel, type Owner } f
 import { createAnonPlatformDb, type PlatformDb } from "./db"
 import { memberDirectory } from "./directory"
 import { changedMeanwhile, inTransaction, invalidInput, isPlatformError, PlatformError } from "./errors"
-import { resolveOrg, type Identity } from "./identity"
+import { resolveOrg, type Identity, type OrgKey } from "./identity"
 import { organisationLanguage } from "./language"
 import { parseId, requireAdmin, type Mutation } from "./members"
 import { findNode, unknownNode, type NodeRow } from "./nodes/lookup"
@@ -206,7 +206,7 @@ type PublicRow = {
 }
 
 /** L'organisation de l'adresse d'une lecture publique ; une adresse qui n'en sert aucune : `not_found`, la même réponse. */
-function publicOrg(db: PlatformDb, host: string | null) {
+function publicOrg(db: PlatformDb, host: OrgKey) {
   return resolveOrg(db, host).catch((error: unknown) => {
     throw isPlatformError(error) && error.code === "unknown_org" ? publicNotFound() : error
   })
@@ -221,7 +221,7 @@ function publicOrg(db: PlatformDb, host: string | null) {
  * un contenu à la corbeille, jamais publié, hors de portée ou que l'auteur ne lit plus : `not_found`, la
  * même réponse, sans dire lequel.
  */
-export async function readPublicNode(host: string | null, token: string, path?: string | null): Promise<PublicNodeView> {
+export async function readPublicNode(host: OrgKey, token: string, path?: string | null): Promise<PublicNodeView> {
   if (!SHARE_TOKEN_PATTERN.test(token)) throw publicNotFound()
   const target = path === undefined || path === null ? null : nodePathSchema.safeParse(path)
   if (target && !target.success) throw publicNotFound()
@@ -257,7 +257,7 @@ type PublicFileRow = { id: string; name: string; mime: string; size: number | st
  * décide, sous la règle de `public_node_by_token`). Un jeton ou un identifiant mal formé, inconnu, désactivé, d'une
  * autre organisation, un fichier cité par un seul brouillon ou hors du périmètre : `not_found`, la même réponse.
  */
-export async function readPublicFile(host: string | null, token: string, fileId: string): Promise<PublicFile> {
+export async function readPublicFile(host: OrgKey, token: string, fileId: string): Promise<PublicFile> {
   if (!SHARE_TOKEN_PATTERN.test(token) || !fileIdSchema.safeParse(fileId).success) throw publicNotFound()
   const db = createAnonPlatformDb()
   const org = await publicOrg(db, host)

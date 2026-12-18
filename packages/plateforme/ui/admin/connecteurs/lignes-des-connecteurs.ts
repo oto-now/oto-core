@@ -16,6 +16,38 @@ export type PartagesDuCompte = {
   general: { id: string; level: AccountLevelName } | null
 }
 
+/**
+ * Ce qu'ont les membres d'une équipe ou de l'organisation propriétaire sans règle à leur nom : le défaut du propriétaire
+ * (`accountOwnerDefault`, `server/access-levels.ts`).
+ */
+export const DEFAUT_DU_PROPRIETAIRE = { team: "sensitive", org: "read" } as const satisfies Record<"team" | "org", AccountLevelName>
+
+/** Le niveau des membres du propriétaire : sa règle (`regle`, son identifiant) si elle existe, sinon son défaut. */
+export type NiveauDuProprietaire = { niveau: AccountLevelName; defaut: AccountLevelName; regle: string | null }
+
+/**
+ * Les partages d'un compte vus de son propriétaire. Une équipe ou l'organisation propriétaire porte sur sa ligne le niveau
+ * de ses membres, sa règle s'il y en a une (au niveau même du défaut comprise), sinon son défaut ; cette
+ * règle ne se liste plus à part. Un compte personnel, ou une équipe propriétaire que la vue ne nomme pas, ne change pas
+ * (`proprietaire: null`).
+ */
+export function partagesVusDuProprietaire(owner: AccountView["owner"], partages: PartagesDuCompte): PartagesDuCompte & { proprietaire: NiveauDuProprietaire | null } {
+  if (owner.kind === "org") {
+    const defaut = DEFAUT_DU_PROPRIETAIRE.org
+    return { rules: partages.rules, general: null, proprietaire: { niveau: partages.general?.level ?? defaut, defaut, regle: partages.general?.id ?? null } }
+  }
+  if (owner.kind === "team" && owner.teamId) {
+    const defaut = DEFAUT_DU_PROPRIETAIRE.team
+    const sienne = partages.rules.find(({ subject }) => subject.kind === "team" && subject.id === owner.teamId)
+    return {
+      rules: partages.rules.filter((regle) => regle !== sienne),
+      general: partages.general,
+      proprietaire: { niveau: sienne?.level ?? defaut, defaut, regle: sienne?.id ?? null },
+    }
+  }
+  return { ...partages, proprietaire: null }
+}
+
 const FILTRES = ["all", "mine", "shared"] as const
 
 type FiltreDesConnecteurs = (typeof FILTRES)[number]

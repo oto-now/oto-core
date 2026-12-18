@@ -247,8 +247,10 @@ export function withAnonSession<T>(fn: (sql: Tx) => Promise<T>): Promise<T> {
  * `fn` dans une transaction du serveur sans appelant : rôle `platform_server`, `auth.uid()` nul. Pour l'exécutant des
  * travaux en tâche de fond (`jobs/store.ts`), qui réclame et range les travaux de tous les auteurs par les fonctions
  * réservées à ce rôle (`claim_jobs`, `mark_job_sent`, `finish_job`, `sweep_jobs`), et pour la mise au plafond des sièges
- * par le serveur de l'hôte et son aperçu (`syncHostSeats`, `previewHostSeats` : `org_slug`, `trim_host_seats`,
- * `preview_host_seats`) ; la RLS n'y montre aucune ligne.
+ * par le serveur de l'hôte, son aperçu, leur décompte et la file des identifiants libérés (`syncHostSeats`,
+ * `previewHostSeats`, `hostSeatsUsage`, `pendingHostedReleases`, `settleHostedRelease` : `org_slug`, `trim_host_seats`,
+ * `preview_host_seats`, `host_seats_usage`, `pending_hosted_releases`, `settle_hosted_release`) ; la RLS n'y montre
+ * aucune ligne.
  */
 export function withRunnerSession<T>(fn: (sql: Tx) => Promise<T>): Promise<T> {
   return inSession("platform_server", { role: "platform_server" }, fn)

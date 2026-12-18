@@ -10,7 +10,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import type { ConnectorView } from "../../packages/plateforme/server/connectors/definition"
 import { connectorAccountForms, setAccountSecret } from "../../packages/plateforme/server/connectors/account-secret"
 import { disableAccount, enableAccount, updateAccount } from "../../packages/plateforme/server/connectors/account-changes"
-import { createAccount, listOwnAccounts } from "../../packages/plateforme/server/connectors/accounts"
+import { createAccount, listOrgAccounts, listOwnAccounts } from "../../packages/plateforme/server/connectors/accounts"
 import { accountOwnerChoices } from "../../packages/plateforme/server/connectors/creation-right"
 import { activateConnector, deactivateConnector, listConnectorsForOrg } from "../../packages/plateforme/server/connectors/activations"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
@@ -367,6 +367,29 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
       const team = (teamId: string) => createAccount(claire.db, claire.identity, { connector: LIVE, owner_kind: "team", team_id: teamId, label: `Équipe ${hex(3)}`, mode: "reel" })
       expect((await team(o.teams.ventes)).owner.kind).toBe("team")
       expect((await refusal(team(o.teams.support))).code).toBe("forbidden")
+    })
+  })
+
+  describe("who added an account (20261217105132)", () => {
+    it("should name who added an account, by the session that created it, a person who left without a name, nobody for an account created without a person, and forget her with forget_user", async () => {
+      const claire = as("claire")
+      const lea = as("lea")
+      const created = await createAccount(claire.db, claire.identity, { connector: LIVE, owner_kind: "team", team_id: o.teams.ventes, label: `Ventes ${hex(3)}`, mode: "reel" })
+      const [{ id: unknown }] = await fx.admin<{ id: string }[]>`
+        insert into platform.accounts (org_id, connector, owner_kind, owner_team_id, label, mode)
+        values (${o.org.id}, ${LIVE}, 'team', ${o.teams.ventes}, ${`Ventes ${hex(3)}`}, 'reel') returning id`
+      const seenBy = async (id: string) => {
+        const view = (await listOrgAccounts(lea.db, lea.identity)).find((account) => account.id === id)
+        return { createdBy: view?.createdBy, dated: !Number.isNaN(Date.parse(view?.createdAt ?? "")) }
+      }
+      expect(await seenBy(created.id)).toEqual({ createdBy: { userId: o.people.claire.id, name: "Claire Morel" }, dated: true })
+      expect(await seenBy(unknown)).toEqual({ createdBy: null, dated: true })
+      // Une personne qui n'est plus membre : son identifiant reste, sans nom ; `forget_user` l'efface.
+      const gone = randomUUID()
+      await fx.admin`update platform.accounts set created_by = ${gone} where id = ${created.id}`
+      expect(await seenBy(created.id)).toEqual({ createdBy: { userId: gone, name: null }, dated: true })
+      await fx.admin`select platform.forget_user(${gone})`
+      expect(await seenBy(created.id)).toEqual({ createdBy: null, dated: true })
     })
   })
 })

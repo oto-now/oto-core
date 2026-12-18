@@ -25,14 +25,7 @@ import {
   type AccountView,
   type ProbeFailureCode,
 } from "../../schemas"
-import {
-  ACCOUNT_LEVELS,
-  accountLevel,
-  accountLevels,
-  administrators,
-  describeOwner,
-  type AccountLevel,
-} from "../access"
+import { ACCOUNT_LEVELS, accountLevel, accountLevels, administrators, describeOwner, type AccountLevel } from "../access"
 import type { PlatformDb } from "../db"
 import { leadNames, leadWord, memberDirectory, ownerNames, ownerView, teamsWithLeads } from "../directory"
 import { fromDatabaseError, inTransaction, invalidInput, isUniqueViolation, PlatformError } from "../errors"
@@ -295,7 +288,10 @@ export function accountStatus(value: string): AccountView["status"] {
   return value === "active" || value === "disabled" ? value : "error"
 }
 
-/** La vue d'un compte au niveau `level` ; `names` nomme la personne d'un compte personnel (`ownerNames`). */
+/**
+ * La vue d'un compte au niveau `level` ; `names` nomme la personne d'un compte personnel et qui l'a ajouté
+ * (`ownerNames`) : une personne absente de l'annuaire n'est plus membre (`name: null`).
+ */
 export function accountView(row: AccountRow, level: AccountLevel, names: ReadonlyMap<string, string>): AccountView {
   return {
     id: row.id,
@@ -312,6 +308,8 @@ export function accountView(row: AccountRow, level: AccountLevel, names: Readonl
     viewerLevel: levelName(level),
     description: row.description,
     lastProbe: lastProbeOf(row.last_probe),
+    createdAt: new Date(row.created_at).toISOString(),
+    createdBy: row.created_by === null ? null : { userId: row.created_by, name: names.get(row.created_by) ?? null },
   }
 }
 

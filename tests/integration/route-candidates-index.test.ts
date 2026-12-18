@@ -68,12 +68,16 @@ async function compare(seed: SeededData, ref: ReferenceOrgSql, person: Person, q
   })
 }
 
-/** Les seuils de `pg_trgm` que la fonction pose le temps de l'appel (`pg_proc.proconfig`). */
+/**
+ * Les seuils de `pg_trgm` que la fonction pose le temps de l'appel : les `set_config('pg_trgm.…', '<seuil>', true)` de son
+ * corps (`pg_proc.prosrc`), depuis que son en-tête n'en pose plus (restauration par un rôle non superutilisateur).
+ */
 async function preselection(sql: TestSql): Promise<Record<string, number>> {
   const rows = await sql<{ name: string; value: string }[]>`
-    select split_part(c, '=', 1) as name, split_part(c, '=', 2) as value
-      from pg_catalog.pg_proc p, unnest(p.proconfig) c
-     where p.oid = ${SIGNATURE}::regprocedure and c like 'pg_trgm.%'`
+    select m[1] as name, m[2] as value
+      from pg_catalog.pg_proc p,
+           regexp_matches(p.prosrc, 'set_config[(]''(pg_trgm[.][a-z_]+)'', ''([0-9.]+)'', true[)]', 'g') m
+     where p.oid = ${SIGNATURE}::regprocedure`
   return Object.fromEntries(rows.map((row) => [row.name, Number(row.value)]))
 }
 
@@ -291,6 +295,38 @@ describe.skipIf(!ready)(
       it("should never preselect a node in the trash (M58)", async () => {
         expect(Object.keys(await rows("ada", "ma todo"))).not.toContain(TRASHED.path)
       })
+
+      // Les seuils posés dans le corps, en local à la transaction : chaque fonction pose les siens quels que soient ceux de
+      // l'appelant, et les lui rend en sortie, comme le faisait la clause `set` de son en-tête.
+      it("should apply its own pg_trgm thresholds whatever the caller's, and give the caller's back on return", async () => {
+        const QUERY = "créé une tâcje pour essayer"
+        const run = (thresholds: readonly [string, string] | null) =>
+          adminAsCaller(seed.admin, ref.people.lea.id, [], async (tx) => {
+            if (thresholds) {
+              await tx`select pg_catalog.set_config('pg_trgm.similarity_threshold', ${thresholds[0]}, true),
+                              pg_catalog.set_config('pg_trgm.word_similarity_threshold', ${thresholds[1]}, true)`
+            }
+            const routed = await tx<Row[]>`select * from platform.route_candidates(${ref.org.id}, ${QUERY}, 'procedure', 50)`
+            const found = await tx<{ path: string; match: string; rank: number }[]>`
+              select s.path, s.match, s.rank from platform.search_content(${ref.org.id}, ${"tâcje projet"}, null, 20) s`
+            const [settings] = await tx<{ similarity: string | null; word: string | null }[]>`
+              select pg_catalog.current_setting('pg_trgm.similarity_threshold', true) as similarity,
+                     pg_catalog.current_setting('pg_trgm.word_similarity_threshold', true) as word`
+            return { routed: [...routed], found: [...found], settings }
+          })
+        const [plain, caller] = [await run(null), await run(["0.9", "0.05"])]
+        expect(plain.routed.length).toBeGreaterThan(0)
+        expect(plain.found.length).toBeGreaterThan(0)
+        expect({ routed: caller.routed, found: caller.found }).toEqual({ routed: plain.routed, found: plain.found })
+        expect(caller.settings).toEqual({ similarity: "0.9", word: "0.05" })
+        // `lexicon_fix`, qu'aucun rôle client n'exécute : par la connexion d'administration, dans une transaction.
+        const [fix] = await seed.admin.begin(async (tx) => {
+          await tx`select pg_catalog.set_config('pg_trgm.similarity_threshold', '0.9', true)`
+          return tx<{ fix: string | null; similarity: string }[]>`
+            select platform.lexicon_fix(${ref.org.id}, ${"tacje"}) as fix, pg_catalog.current_setting('pg_trgm.similarity_threshold') as similarity`
+        })
+        expect(fix).toEqual({ fix: "tache", similarity: "0.9" })
+      })
     })
 
     // E11-S04 (AC-a1, AC-a7, AC-a8) : les attributs et les privilèges des trois fonctions.
@@ -316,15 +352,27 @@ describe.skipIf(!ready)(
         expect(await read("platform.search_content(uuid, text, text[], integer)")).toEqual({
           definer: true,
           volatility: "s",
-          config: ['search_path=""', "pg_trgm.similarity_threshold=0.3"],
+          config: ['search_path=""'],
           grantees: ["authenticated"],
         })
         expect(await read("platform.lexicon_fix(uuid, text)")).toEqual({
           definer: false,
           volatility: "s",
-          config: ['search_path=""', "pg_trgm.similarity_threshold=0.3"],
+          config: ['search_path=""'],
           grantees: [],
         })
+      })
+
+      // Un rôle non superutilisateur ne rejoue une clause `set "pg_trgm.…"` d'en-tête que si la session a chargé la
+      // bibliothèque : `pg_restore` refusait ces fonctions (42501). Les seuils se posent dans le corps.
+      it("should set no pg_trgm parameter in the header of any platform function, so that a non-superuser role restores the base", async () => {
+        const rows = await admin<{ name: string }[]>`
+          select p.oid::regprocedure::text as name
+            from pg_catalog.pg_proc p
+           where p.pronamespace = 'platform'::regnamespace
+             and exists (select 1 from unnest(p.proconfig) c where c like 'pg_trgm.%')
+           order by 1`
+        expect(rows.map((row) => row.name)).toEqual([])
       })
     })
   },

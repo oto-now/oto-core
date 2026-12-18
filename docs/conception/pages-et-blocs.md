@@ -1,7 +1,7 @@
 # Pages et blocs
 
 - **Statut** : validé avec JB le 24/09/2026
-- **Dernière révision** : 2026-10-20
+- **Dernière révision** : 2026-12-16
 
 ## Résumé
 
@@ -66,7 +66,7 @@ Garder documents et tableaux dans deux modèles (sections markdown dans le nœud
 
 - H56 : un bloc `reference` `{path, view?}` cite une page ou une vue d'un tableau (`filter`, `sort`, `columns`, `limit` de 20 au plus) ; `read` le sert avec sa ligne résolue, `context` la ligne seule.
 - D122 : le lecteur tolérant (`read` affiche une ligne à la place d'un bloc de type ou de forme inconnus, `write` refuse par `conflict` une opération sur une section qui en contient un) sort avant le tag `v1.0.0`. H-M67 : `replace_block` d'un bloc inconnu est refusé aussi ; un bloc que la base admet mais que le schéma refuse reçoit la même ligne et les mêmes refus ; le type n'est pas assaini dans la ligne (liste fermée en base).
-- Diagrammes `mermaid` dessinés, à la lecture et dans l'éditeur (1.1.3) : HN-M113-1 : mermaid en 11.17.2 exacte plutôt que la 12 (ES2024, Safari 17.4+, Node ≥ 22.12 à déclarer aux hôtes, ELK embarqué, rendu par défaut changé), chargé à la demande par `import()` dans l'effet d'un composant client (`DiagrammeMermaid`) : une page sans diagramme ne le télécharge pas, le serveur ne l'exécute jamais. HN-M113-2 : le nom accessible du dessin (`role="img"`) est la ligne `title:` ou `accTitle:`, sinon la première ligne qui n'est ni directive (`%%`) ni `---`, coupée à 120 caractères (« Diagramme : <ligne> », « Diagramme » sans ligne). HN-M113-3 : dans l'éditeur, un diagramme vide est traité comme tout bloc vide (neuf : jamais envoyé ; servi puis vidé : supprimé au départ de la rangée, avec « Annuler ») ; le dessin, sous le champ, ne se refait pas pendant la frappe (hors du focus seulement) ; une clôture `mermaid` dans un repli reste du code.
+- Diagrammes `mermaid` dessinés, à la lecture et dans l'éditeur (1.1.3) : HN-M113-1 : mermaid en 12.4.1 exacte, dont le katex (^0.18) est corrigé de GHSA-238p-pmpm-9mq7, qu'aucune mermaid 11 ne corrige ; dessinée comme la 11 (`look: "classic"`, `layout: "dagre"`, `minNodeWidth: 0` et `wrappingWidth: 200` des organigrammes et des états, thèmes `neutral` et `dark`) ; elle demande ES2024 (Safari 17.4+) au navigateur et Node ≥ 22.12 à l'installation ; chargée à la demande par `import()` dans l'effet d'un composant client (`DiagrammeMermaid`) : une page sans diagramme ne le télécharge pas, le serveur ne l'exécute jamais. HN-M113-2 : le nom accessible du dessin (`role="img"`) est la ligne `title:` ou `accTitle:`, sinon la première ligne qui n'est ni directive (`%%`) ni `---`, coupée à 120 caractères (« Diagramme : <ligne> », « Diagramme » sans ligne). HN-M113-3 : dans l'éditeur, un diagramme vide est traité comme tout bloc vide (neuf : jamais envoyé ; servi puis vidé : supprimé au départ de la rangée, avec « Annuler ») ; le dessin, sous le champ, ne se refait pas pendant la frappe (hors du focus seulement) ; une clôture `mermaid` dans un repli reste du code.
 
 ## Décisions et alternatives écartées
 
@@ -76,6 +76,7 @@ Garder documents et tableaux dans deux modèles (sections markdown dans le nœud
 - **Titres de niveau 1 à 3 seulement** (ADR-011 § 2 d'origine) : étendus à cinq niveaux (D114, D115) pour le markdown de Claude ; **un `<h2>` quel que soit le niveau** (E05-S10 AC-a5) : remplacé par D141.
 - **Diagrammes Mermaid non dessinés** (D114, épic E10) : levé en 1.1.3 (HN-M113-1 à 4) ; **tons des encarts** : toujours écartés.
 - **Conversion des données existantes par migration** (HN-E10S04-6) : écartée, les blocs font foi et le markdown en est un rendu ; la conversion se fait au premier `write`.
+- **Rester en mermaid 11** (HN-M113-1 d'origine : la 12 demandait ES2024, Safari 17.4+, Node ≥ 22.12 et changeait le rendu par défaut) : abandonné, toute mermaid 11 tire un katex ^0.16, touché par GHSA-238p-pmpm-9mq7, sans correctif dans la 0.16 ; **un override de katex** n'aurait corrigé que ce dépôt, l'override d'un paquet n'étant pas lu chez l'hôte qui l'installe ; **le nouveau dessin de la 12** (aspect `neo`, thème `redux-color`, placement ELK) : écarté, une montée de sécurité ne change pas les diagrammes déjà écrits.
 - **Un `<img src="data:…">` pour le diagramme** (HN-M113-4) : écarté (liens et sélection du texte perdus, `foreignObject` des étiquettes).
 - **Pas d'abandon de brouillon** (E01-S06 N5, première partie) : remplacé par `node.discard_draft` (E11-S02).
 - **Un seul « Titre » au menu** (D115 d'origine) : remplacé le 2026-10-14 par trois titres. **Six entrées comme Notion** (trois titres et trois titres dépliants) : écartées pour garder le menu court. **La case « Repliable » d'un titre et son marqueur** (1.4.5) : remplacés le 2026-10-15, chaque titre se repliant et s'ouvrant par défaut ; une option n'apportait rien qu'un chevron toujours là n'apporte. **« Repliable » sur un Texte** : écarté, un Texte n'a pas de fin de section, et le menu dépliant couvre ce besoin. **L'état des plis en base** : écarté, c'est une préférence de lecture propre à chacun, gardée dans le navigateur comme les plis du rail. **Le marqueur `## Titre {.toggle}`** (attributs Pandoc) : écarté, les autres lecteurs markdown l'affichent en clair.
@@ -109,3 +110,4 @@ Aucune à ce jour.
 - 2026-10-14 : bloc `embed` (« Intégration »), toute adresse `https`, hauteur réglable, publié en 1.4.3 avec sa migration — décidé par JB (source : session du 14/10/2026).
 - 2026-10-14 : le bloc `embed` s'appelle « Iframe » à l'écran, et son dialogue prend aussi le code `<iframe>` d'un site, dont il ne garde que l'adresse — décidé par JB (source : session du 14/10/2026, 1.4.6).
 - 2026-10-20 : un lien à libellé tient dans une cellule de tableau simple, sa barre nue ou échappée — retour d'un assistant, corrigé avec l'accord de JB (source : session du 20/10/2026).
+- 2026-12-16 : mermaid passe en 12.4.1 pour un katex corrigé (GHSA-238p-pmpm-9mq7), dessinée comme la 11 — décidé par JB (source : alerte Dependabot d'une application cliente, session du 16/12/2026).

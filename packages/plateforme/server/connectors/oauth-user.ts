@@ -10,15 +10,25 @@
 // posé à la main. Aucun jeton ni secret n'en sort ailleurs que dans la requête au tiers : ni texte, ni erreur, ni log.
 import { PlatformError } from "../errors"
 import { isJsonObject } from "../json"
-import type { AccountCredential, Signer } from "./auth"
+import type { AccountCredential, Signer, StoredToken } from "./auth"
 import type { ConnectorView, OAuthApplication } from "./definition"
 import { requestToken, type ApiRequest, type Fetch } from "./http"
 import { isScopeList, readAccessLevels } from "./levels"
 import { addressProblem, resolveAddress, type AddressSpec } from "./settings"
-import { clientPlacement, expiryOf, sayableTokenError, tokenPrefix } from "./token-endpoint"
+import { clientPlacement, exchangeBoundMs, expiryOf, givenRefreshToken, sayableTokenError, tokenEndpointApi, tokenPrefix } from "./token-endpoint"
 
 /** Un jeton dont l'échéance tombe dans cette marge est renouvelé avant l'appel. */
 export const EXPIRY_MARGIN_MS = 60_000
+
+/**
+ * Le jeton gardé d'un compte s'il sert à l'appel, sinon `null` : il n'est pas à moins d'une minute de son échéance
+ * (`EXPIRY_MARGIN_MS`), et, après un 401 (`fresh`), il n'est pas celui que le tiers vient de refuser (`refused`, celui
+ * qu'a posé la signature d'avant ; `null`, inconnu : aucun jeton gardé ne sert).
+ */
+export function usableToken(kept: StoredToken | null, fresh: boolean, refused: string | null): string | null {
+  if (kept === null || (kept.expiresAt !== null && kept.expiresAt.getTime() - EXPIRY_MARGIN_MS <= Date.now())) return null
+  return !fresh || (refused !== null && kept.token !== refused) ? kept.token : null
+}
 
 /** Ce que l'hôte pose lui-même dans l'adresse d'autorisation : jamais une constante de la description. */
 const RESERVED_AUTHORIZE_PARAMS = ["client_id", "redirect_uri", "response_type", "scope", "state", "code_challenge", "code_challenge_method"]
@@ -233,7 +243,7 @@ async function tokenRequest(call: TokenEndpointCall, pairs: [string, string][]):
   const { url } = resolveAddress(auth.token, {}, [])
   const form: [string, string][] = [...pairs, ...resourcePair(auth), ...client.pairs]
   const request: ApiRequest = { method: "POST", path: "", headers: client.headers, form, pacingKey: call.pacingKey }
-  const api = { label: definition.label, baseUrl: url, timeoutMs: definition.timeoutMs, errors: [] }
+  const api = tokenEndpointApi(definition.label, url, definition.timeoutMs)
   const answer = await requestToken(api, request, call.fetcher)
   if (!answer.ok) {
     if (answer.error === "invalid_grant") return { refused: "grant" }
@@ -251,7 +261,7 @@ async function tokenRequest(call: TokenEndpointCall, pairs: [string, string][]):
     console.error(`[platform] connector ${definition.label}: token answer without access_token`)
     throw new PlatformError("upstream_error", `${definition.label} sent an unreadable token answer. Retry later.`)
   }
-  const refreshToken = typeof body.refresh_token === "string" && body.refresh_token ? body.refresh_token : null
+  const refreshToken = givenRefreshToken(body, definition.label)
   return { accessToken, refreshToken, expiresAt: expiryOf(body, auth.expiresInDefault, Date.now()), scopes: grantedScopes(body) }
 }
 
@@ -272,35 +282,42 @@ export async function exchangeCode(call: TokenEndpointCall, request: { code: str
 }
 
 /**
- * Le jeton d'accès d'un compte `oauth2_user` pour un appel. `fresh` : renouvelé même s'il n'est pas échu (après un 401).
- * Un jeton gardé sert tant qu'il n'est pas à moins d'une minute de son échéance ; sinon il se renouvelle selon
- * `refresh`, et le jeton de rafraîchissement rendu remplace celui qu'on a lu (`renewed`). Un renouvellement impossible
- * ou refusé (`invalid_grant`, `refresh: none` échu, aucun jeton de rafraîchissement) passe le compte à reconnecter et
- * lève son refus nommé (`revoked`).
+ * Le jeton d'accès d'un compte `oauth2_user` pour un appel. `fresh` : après un 401, un jeton autre que celui que le tiers
+ * vient de refuser (`refused`), rangé entre-temps, ou un jeton renouvelé même s'il n'est pas échu. Un jeton gardé sert tant
+ * qu'il n'est pas à moins d'une minute de son échéance ; sinon il se renouvelle selon `refresh`, un seul renouvellement à
+ * la fois par compte : sous le verrou de ses échanges (`TokenStore.exclusive`), le jeton et le jeton de rafraîchissement
+ * relus, un jeton qu'un renouvellement concurrent vient de ranger sert tel quel, et le jeton de rafraîchissement rendu
+ * remplace celui qu'on a lu (`renewed`). Un renouvellement impossible ou refusé (`invalid_grant`, `refresh: none` échu,
+ * aucun jeton de rafraîchissement) passe le compte à reconnecter et lève son refus nommé (`revoked`), hors du verrou.
  */
-export async function consentAccessToken(signer: Omit<Signer, "auth"> & { auth: ConsentFlow }, fresh: boolean): Promise<string> {
+export async function consentAccessToken(signer: Omit<Signer, "auth"> & { auth: ConsentFlow }, fresh: boolean, refused: string | null = null): Promise<string> {
   const { auth, credential, definition } = signer
   const consent = consentOf(credential, definition)
-  const kept = await credential.tokens.read()
-  const usable = !fresh && kept !== null && (kept.expiresAt === null || kept.expiresAt.getTime() - EXPIRY_MARGIN_MS > Date.now())
-  if (usable) return kept.token
+  const usable = usableToken(await credential.tokens.read(), fresh, refused)
+  if (usable !== null) return usable
   const label = definition.label
   if (auth.refresh === "none") throw await consent.revoked(`its ${label} authorization expired`)
-  const pairs: [string, string][] | null =
-    auth.refresh === "refresh_token"
-      ? consent.refreshToken
-        ? [["grant_type", "refresh_token"], ["refresh_token", consent.refreshToken]]
-        : null
-      : kept && auth.exchange
-        ? [["grant_type", auth.exchange.grantType], [auth.exchange.tokenParam, kept.token]]
-        : null
-  if (!pairs) throw await consent.revoked(`${label} gave no token to renew its authorization`)
-  const call: TokenEndpointCall = { definition, auth, application: consent.application, pacingKey: `token:${signer.accountId}`, fetcher: signer.fetcherFor(false) }
-  const tokens = await tokenRequest(call, pairs)
-  if ("refused" in tokens) throw await consent.revoked(`${label} no longer accepts its authorization (expired or revoked)`)
-  const rotated = tokens.refreshToken !== null && tokens.refreshToken !== consent.refreshToken ? tokens.refreshToken : null
-  await consent.renewed({ token: tokens.accessToken, expiresAt: tokens.expiresAt }, rotated, tokens.scopes)
-  return tokens.accessToken
+  const renewal = await credential.tokens.exclusive(exchangeBoundMs(definition.timeoutMs), async (locked): Promise<{ token: string } | { revoked: string }> => {
+    const renewed = usableToken(locked.token, fresh, refused)
+    if (renewed !== null) return { token: renewed }
+    const pairs: [string, string][] | null =
+      auth.refresh === "refresh_token"
+        ? consent.refreshToken
+          ? [["grant_type", "refresh_token"], ["refresh_token", consent.refreshToken]]
+          : null
+        : locked.token && auth.exchange
+          ? [["grant_type", auth.exchange.grantType], [auth.exchange.tokenParam, locked.token.token]]
+          : null
+    if (!pairs) return { revoked: `${label} gave no token to renew its authorization` }
+    const call: TokenEndpointCall = { definition, auth, application: consent.application, pacingKey: `token:${signer.accountId}`, fetcher: signer.fetcherFor(false) }
+    const tokens = await tokenRequest(call, pairs)
+    if ("refused" in tokens) return { revoked: `${label} no longer accepts its authorization (expired or revoked)` }
+    const rotated = tokens.refreshToken !== null && tokens.refreshToken !== consent.refreshToken ? tokens.refreshToken : null
+    await consent.renewed({ token: tokens.accessToken, expiresAt: tokens.expiresAt }, rotated, tokens.scopes)
+    return { token: tokens.accessToken }
+  })
+  if ("revoked" in renewal) throw await consent.revoked(renewal.revoked)
+  return renewal.token
 }
 
 /** Le consentement d'un compte ouvert ; absent pour un connecteur `oauth2_user`, une erreur de câblage. */

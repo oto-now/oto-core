@@ -2,7 +2,8 @@
 // § Consentement d'une personne) : contrôlée à la déclaration, puis posée sur chaque requête depuis le compte. `api_key`
 // en en-tête ou en query, `bearer`, `basic`, `oauth2_client_credentials` : le jeton échangé contre l'identifiant et le
 // secret du client, rangé en base (chiffré, `token_ciphertext`) et non dans la mémoire du processus, renouvelé à son
-// échéance, et une fois de plus après un 401 s'il a été obtenu depuis plus d'une minute ; `oauth2_refresh_token` : la
+// échéance, et une fois de plus après un 401 s'il a été obtenu depuis plus d'une minute, un seul échange à la fois par
+// compte (`TokenStore.exclusive`) ; `oauth2_refresh_token` : la
 // même mécanique, le jeton échangé contre le jeton de rafraîchissement que tient le compte, avec l'identifiant et le
 // secret de son propre client, un jeton de rafraîchissement neuf rendu par le tiers rangé à la place de l'ancien ; `oauth2_user` :
 // le jeton d'accès du consentement d'une personne, rangé de même, renouvelé par `oauth-user.ts` ; `oauth2_jwt_bearer` :
@@ -17,10 +18,10 @@ import { PlatformError } from "../errors"
 import { isJsonObject } from "../json"
 import type { ConnectorView, ConnectorSetting, OAuthApplication } from "./definition"
 import { requestJson, requestToken, type ApiRequest, type ConnectorApi, type Fetch } from "./http"
-import { consentAccessToken, EXPIRY_MARGIN_MS, prepareUserConsent, type UserConsentAuth } from "./oauth-user"
+import { consentAccessToken, prepareUserConsent, usableToken, type UserConsentAuth } from "./oauth-user"
 import { prepareServiceAccount, serviceAccountToken, type ServiceAccountAuth } from "./service-account"
 import { addressProblem, resolveAddress, type AccountSettings, type AddressSpec } from "./settings"
-import { basicOf, clientPlacement, expiryOf, sayableTokenError, tokenPrefix } from "./token-endpoint"
+import { basicOf, clientPlacement, exchangeBoundMs, expiryOf, givenRefreshToken, sayableTokenError, tokenEndpointApi, tokenPrefix } from "./token-endpoint"
 
 const HEADER_NAME = /^[A-Za-z0-9-]+$/
 const QUERY_NAME = /^[A-Za-z0-9_.-]+$/
@@ -107,22 +108,40 @@ export type TokenExchange = {
 export type HostDelegatedAuth = { kind: "host_delegated"; token: () => Promise<string> }
 
 /**
- * Le jeton d'un échange tel que le garde un compte ; `scopes` : les droits qu'il porte, rangés avec lui par un compte de
- * service à niveaux d'accès (`granted_scopes`), absents sinon.
+ * Le jeton d'un échange tel que le garde un compte ; `ageMs` : depuis quand il a été obtenu, à sa lecture, compté par
+ * l'horloge de la base (`now() - token_obtained_at`), absent pour un jeton sans date ; `scopes` : les droits qu'il porte,
+ * rangés avec lui par un compte de service à niveaux d'accès (`granted_scopes`), absents sinon.
  */
-export type StoredToken = { token: string; expiresAt: Date | null; obtainedAt?: Date; scopes?: string[] }
+export type StoredToken = { token: string; expiresAt: Date | null; ageMs?: number; scopes?: string[] }
 
 /**
- * Où le jeton d'un échange se lit et s'écrit : la ligne du compte, chiffré (`token_ciphertext`), sa date d'obtention
- * (`obtainedAt`, lue seulement) et ses droits. `write` range le jeton, et `secret`, s'il est donné, les champs du compte
- * rendus par le tiers avec lui (un jeton de rafraîchissement neuf), fusionnés dans le secret ouvert ; seulement si le
- * secret du compte n'a pas changé depuis son ouverture (`secret_updated_at`), sinon rien n'est écrit et `write` rend
- * `false`.
+ * Le jeton et le secret d'un compte relus sous le verrou de ses échanges (`TokenStore.exclusive`) : ce qu'un échange
+ * concurrent vient peut-être de ranger. `fields` : les champs du secret du compte quand il a changé depuis son
+ * ouverture (un jeton de rafraîchissement neuf rangé par cet autre échange), `null` sinon.
+ */
+export type LockedAccount = { token: StoredToken | null; fields: Readonly<Record<string, string>> | null }
+
+/**
+ * Où le jeton d'un échange se lit et s'écrit : la ligne du compte, chiffré (`token_ciphertext`), son âge (`ageMs`, lu
+ * seulement) et ses droits. `write` range le jeton, et `secret`, s'il est donné, les champs du compte rendus par le
+ * tiers avec lui (un jeton de rafraîchissement neuf), fusionnés dans le secret ouvert ; seulement si le secret du compte
+ * n'a pas changé depuis son ouverture (`secret_updated_at`), sinon rien n'est écrit et `write` rend `false`.
+ * `exclusive` court `run` sous le verrou des échanges du compte, un seul à la fois par compte, avec le jeton et le secret
+ * relus une fois le verrou obtenu ; `write` y écrit sous ce verrou. `boundMs` : ce que dure au plus l'échange, attente
+ * du verrou comprise ; au-delà, l'attente est refusée (`upstream_error`, à rejouer) et le verrou d'un échange qui ne
+ * finit pas est rendu. Un jeton gardé en mémoire le temps d'un appel n'a rien à verrouiller (`unlockedExclusive`).
  */
 export type TokenStore = {
   read: () => Promise<StoredToken | null>
   write: (token: StoredToken, secret?: Readonly<Record<string, string>>) => Promise<boolean>
+  exclusive: <T>(boundMs: number, run: (locked: LockedAccount) => Promise<T>) => Promise<T>
 }
+
+/** `exclusive` d'un jeton gardé en mémoire le temps d'un appel : aucun autre échange ne le partage, rien à attendre. */
+export const unlockedExclusive =
+  (read: TokenStore["read"]): TokenStore["exclusive"] =>
+  async (_boundMs, run) =>
+    run({ token: await read(), fields: null })
 
 /**
  * Le consentement d'un compte `oauth2_user`, ouvert pour un appel : l'application OAuth de l'hôte, le jeton de
@@ -191,7 +210,9 @@ function clientCredentials(definition: ConnectorView, auth: Record<string, unkno
 
 /**
  * Le problème d'un `oauth2_refresh_token` déclaré, ou ce qu'il prépare : trois champs du compte, l'identifiant et le
- * secret de son propre client et son jeton de rafraîchissement, secret (règle 2 de la lib de connecteurs) ; aucun `scope`.
+ * secret de son propre client et son jeton de rafraîchissement, secret (règle 2 de la lib de connecteurs) et tenu par le
+ * compte, jamais fourni par l'hôte (`holder: host`) : un jeton neuf rendu par le tiers se range dans le secret du compte ;
+ * aucun `scope`.
  */
 function refreshToken(definition: ConnectorView, auth: Record<string, unknown>): PreparedAuth | string {
   const head = `${definition.name}: auth oauth2_refresh_token`
@@ -200,6 +221,9 @@ function refreshToken(definition: ConnectorView, auth: Record<string, unknown>):
     return `${head} must name three credential fields (clientId, clientSecret, refreshToken).`
   }
   if (!isSecretField(definition, refresh)) return `${head}: refreshToken must name a secret credential field.`
+  if (definition.credential.some((field) => field.name === refresh && field.holder === "host")) {
+    return `${head}: refreshToken must name a field of the account, not one provided by the application (holder: host).`
+  }
   const exchange = tokenExchange(definition, head, auth)
   return typeof exchange === "string" ? exchange : { kind: "refresh_token", ...exchange, refreshToken: refresh }
 }
@@ -312,16 +336,35 @@ type Exchange = { auth: Extract<PreparedAuth, { kind: "client_credentials" | "re
 const REFRESH_REJECTED = ["invalid_grant", "invalid_client", "invalid_code"]
 
 /**
- * Échange les valeurs du compte contre un jeton, puis le range. `client_credentials` : l'identifiant et le secret du
- * client, un refus nomme les deux champs (`upstream_error`). `refresh_token` : le jeton de rafraîchissement du compte
- * (`grant_type=refresh_token`, aucun `scope`) ; `invalid_grant`, `invalid_client` ou `invalid_code`, sous tout statut (un 2xx sans
- * `access_token` compris), marquent le compte (`credential_rejected`), tout autre refus, une redirection comprise, est
- * une erreur du tiers (`upstream_error`), comme le moteur de la lib de connecteurs. Un jeton de rafraîchissement neuf
- * rendu avec le jeton d'accès (RFC 6749 § 6) est rangé avec lui, chiffré dans le secret du compte, par la même écriture
- * que le consentement d'une personne (`TokenStore.write`), puis sert aux échanges suivants. Rien n'est écrit si le secret
- * du compte a changé pendant l'échange : le jeton obtenu sert à cet appel seul.
+ * Le dernier jeton d'échange ou de consentement que la signature a posé pour un compte ouvert le temps d'un appel :
+ * celui qu'un 401 vient de refuser quand la requête se signe de neuf (`resign`).
  */
-async function exchangeToken(exchange: Exchange, credential: AccountCredential, settings: readonly ConnectorSetting[]): Promise<string> {
+const signedWith = new WeakMap<AccountCredential, string>()
+
+/**
+ * Échange les valeurs du compte contre un jeton, puis le range. Un seul échange à la fois par compte : sous le verrou de
+ * ses échanges (`TokenStore.exclusive`), le jeton et le secret relus ; un jeton qu'un échange concurrent vient de ranger
+ * sert sans échanger (`usableToken`, après un 401 s'il n'est pas celui que le tiers a refusé), et un jeton de
+ * rafraîchissement qu'il a fait tourner remplace celui qu'on avait lu : le même jeton de rafraîchissement n'est jamais
+ * présenté deux fois. `client_credentials` : l'identifiant et le secret du client, un refus nomme les deux champs
+ * (`upstream_error`). `refresh_token` : le jeton de rafraîchissement du compte (`grant_type=refresh_token`, aucun
+ * `scope`) ; `invalid_grant`, `invalid_client` ou `invalid_code`, sous tout statut (un 2xx sans `access_token` compris),
+ * marquent le compte (`credential_rejected`), tout autre refus, une redirection comprise, est une erreur du tiers
+ * (`upstream_error`), comme le moteur de la lib de connecteurs. Un jeton de rafraîchissement neuf rendu avec le jeton
+ * d'accès (RFC 6749 § 6), borné comme la saisie (`givenRefreshToken`), est rangé avec lui, chiffré dans le secret du
+ * compte, par la même écriture que le consentement d'une personne (`TokenStore.write`), puis sert aux échanges suivants.
+ * Rien n'est écrit si le secret du compte a changé pendant l'échange : le jeton obtenu sert à cet appel seul.
+ */
+async function exchangeToken(exchange: Exchange, credential: AccountCredential, settings: readonly ConnectorSetting[], fresh: boolean): Promise<string> {
+  const refused = fresh ? (signedWith.get(credential) ?? null) : null
+  return credential.tokens.exclusive(exchangeBoundMs(exchange.timeoutMs), async (locked) => {
+    if (locked.fields) credential.fields = { ...credential.fields, ...locked.fields }
+    return usableToken(locked.token, fresh, refused) ?? exchangeNow(exchange, credential, settings)
+  })
+}
+
+/** L'échange au point de jeton lui-même, sous le verrou de son compte (`exchangeToken`). */
+async function exchangeNow(exchange: Exchange, credential: AccountCredential, settings: readonly ConnectorSetting[]): Promise<string> {
   const { auth, label } = exchange
   const address = resolveAddress(auth.token, credential.settings, settings)
   const id = credential.fields[auth.clientId]
@@ -340,7 +383,7 @@ async function exchangeToken(exchange: Exchange, credential: AccountCredential, 
     ...(auth.tokenRequest === "form" ? { form: pairs } : { body: Object.fromEntries(pairs) }),
     pacingKey: `token:${exchange.accountId}`,
   }
-  const api: ConnectorApi = { label, baseUrl: address.url, timeoutMs: exchange.timeoutMs, errors: [] }
+  const api = tokenEndpointApi(label, address.url, exchange.timeoutMs)
   const fetcher = exchange.fetcherFor(address.guarded)
   const answer = auth.kind === "refresh_token" ? await refreshAnswer(api, request, fetcher) : await clientAnswer(api, request, fetcher)
   const token = isJsonObject(answer) ? answer.access_token : undefined
@@ -350,8 +393,8 @@ async function exchangeToken(exchange: Exchange, credential: AccountCredential, 
   }
   const now = Date.now()
   const held = auth.kind === "refresh_token" ? credential.fields[auth.refreshToken] : null
-  const given = (answer as Record<string, unknown>).refresh_token
-  const rotated = auth.kind === "refresh_token" && typeof given === "string" && given && given !== held ? { [auth.refreshToken]: given } : undefined
+  const given = auth.kind === "refresh_token" ? givenRefreshToken(answer as Record<string, unknown>, label) : null
+  const rotated = auth.kind === "refresh_token" && given !== null && given !== held ? { [auth.refreshToken]: given } : undefined
   const written = await credential.tokens.write({ token, expiresAt: expiryOf(answer as Record<string, unknown>, auth.expiresInDefault, now) }, rotated)
   if (!written) {
     console.error(`[platform] connector ${label}: account ${exchange.accountId} changed during the token exchange, its token not kept`)
@@ -389,22 +432,26 @@ export type Signer = { auth: PreparedAuth; definition: ConnectorView; credential
 export const RENEWAL_PAUSE_MS = 60_000
 
 /**
- * La signature de neuf d'une requête après un 401 (`renewsOnUnauthorized`) ; `null` : le 401 se rend tel quel. Le jeton
- * d'un échange (`client_credentials`, `refresh_token`) obtenu depuis moins d'une minute (`RENEWAL_PAUSE_MS`) ne se
- * renouvelle pas : un jeton neuf n'y changerait rien, et un échange de plus ne ferait que solliciter le point de jeton.
+ * La signature de neuf d'une requête après un 401 (`renewsOnUnauthorized`) ; `null` : le 401 se rend tel quel. Un jeton
+ * plus récent que celui que le tiers vient de refuser, rangé entre-temps par un autre appel, sert sans échanger. Sinon, le
+ * jeton d'un échange (`client_credentials`, `refresh_token`) obtenu depuis moins d'une minute (`RENEWAL_PAUSE_MS`, compté
+ * par l'horloge de la base) ne se renouvelle pas : un jeton neuf n'y changerait rien, et un échange de plus ne ferait que
+ * solliciter le point de jeton.
  */
 export async function resign(signer: Signer): Promise<Signature | null> {
   const { auth, credential } = signer
   if (auth.kind === "client_credentials" || auth.kind === "refresh_token") {
     const kept = await credential.tokens.read()
-    if (kept?.obtainedAt && Date.now() - kept.obtainedAt.getTime() < RENEWAL_PAUSE_MS) return null
+    const newer = usableToken(kept, true, signedWith.get(credential) ?? null)
+    if (newer === null && kept?.ageMs !== undefined && kept.ageMs < RENEWAL_PAUSE_MS) return null
   }
   return sign(signer, true)
 }
 
 /**
- * La signature d'une requête. `fresh` : un jeton d'échange neuf, même si celui du compte n'est pas échu (après un 401,
- * `resign`). Un jeton gardé sert tant qu'il n'est pas à moins d'une minute de son échéance.
+ * La signature d'une requête. `fresh` : après un 401 (`resign`), un jeton autre que celui que le tiers vient de refuser,
+ * rangé entre-temps, ou un jeton neuf, même si celui du compte n'est pas échu. Un jeton gardé sert tant qu'il n'est pas à
+ * moins d'une minute de son échéance.
  */
 export async function sign(signer: Signer, fresh = false): Promise<Signature> {
   const { auth, credential } = signer
@@ -412,14 +459,18 @@ export async function sign(signer: Signer, fresh = false): Promise<Signature> {
   if (auth.kind === "header") return { headers: { [auth.header]: `${auth.prefix}${field(auth.field)}` }, query: [] }
   if (auth.kind === "query") return { headers: {}, query: [[auth.param, field(auth.field)]] }
   if (auth.kind === "basic") return { headers: { authorization: basicOf(auth.username === null ? "" : field(auth.username), field(auth.password)) }, query: [] }
-  if (auth.kind === "user_consent") return { headers: { authorization: `${auth.prefix}${await consentAccessToken({ ...signer, auth }, fresh)}` }, query: [] }
   if (auth.kind === "service_account") return { headers: { authorization: `${auth.prefix}${await serviceAccountToken({ ...signer, auth }, fresh)}` }, query: [] }
   if (auth.kind === "host_delegated") return { headers: { authorization: `Bearer ${await auth.token()}` }, query: [] }
   if (auth.kind === "none") return { headers: {}, query: [] }
-  const kept = fresh ? null : await credential.tokens.read()
-  const usable = kept !== null && (kept.expiresAt === null || kept.expiresAt.getTime() - EXPIRY_MARGIN_MS > Date.now())
-  const exchange = { auth, label: signer.definition.label, timeoutMs: signer.definition.timeoutMs, accountId: signer.accountId, fetcherFor: signer.fetcherFor }
-  const token = usable ? kept.token : await exchangeToken(exchange, credential, signer.definition.settings ?? [])
+  const refused = fresh ? (signedWith.get(credential) ?? null) : null
+  let token: string
+  if (auth.kind === "user_consent") token = await consentAccessToken({ ...signer, auth }, fresh, refused)
+  else {
+    const kept = await credential.tokens.read()
+    const exchange = { auth, label: signer.definition.label, timeoutMs: signer.definition.timeoutMs, accountId: signer.accountId, fetcherFor: signer.fetcherFor }
+    token = usableToken(kept, fresh, refused) ?? (await exchangeToken(exchange, credential, signer.definition.settings ?? [], fresh))
+  }
+  signedWith.set(credential, token)
   return { headers: { authorization: `${auth.prefix}${token}` }, query: [] }
 }
 

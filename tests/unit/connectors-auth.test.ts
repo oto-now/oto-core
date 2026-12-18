@@ -150,7 +150,7 @@ describe("oauth2_client_credentials", () => {
   it("should renew a token at its expiry, and once after a 401 on a token obtained over a minute ago, then give the refusal", async () => {
     registerConnectors([exchanging({ clientAuth: "basic", tokenRequest: "json", expiresInDefault: 600 })])
     const fields = { client_id: secret(), client_secret: secret() }
-    const aged = (token: string, expiresInMs: number) => memoryTokens({ token, expiresAt: new Date(Date.now() + expiresInMs), obtainedAt: new Date(Date.now() - 61_000) })
+    const aged = (token: string, expiresInMs: number) => memoryTokens({ token, expiresAt: new Date(Date.now() + expiresInMs), ageMs: 61_000 })
     const tokens = aged("old", 30_000)
     const { sent } = stub(json({ access_token: "t1" }), json({ scopes: ["a"] }))
     await getCompany({ fields, settings: {}, tokens })

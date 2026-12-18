@@ -83,9 +83,9 @@ const perRequest = (cost: Extract<ConnectorFunctionCost, { per: "request" | "pag
 
 /**
  * Vrai quand le coût d'une fonction dit une unité que le fournisseur facture (`unit`, ou `units`, la forme à plusieurs
- * unités de la fabrique) : chaque appel dépense sur le compte qui la sert (`spends` au catalogue, garde de dépense de
- * `droits-d-acces.md` § Niveaux et calcul). Un coût sans unité (`per: request` ou `page` seul) ne fait que compter les
- * appels : il ne dépense pas.
+ * unités de la fabrique) : chaque appel dépense sur le compte qui la sert (`spends` au catalogue ; le niveau exigé n'en
+ * dépend pas, `droits-d-acces.md` § Niveaux et calcul). Un coût sans unité (`per: request` ou `page` seul) ne fait que
+ * compter les appels : il ne dépense pas.
  */
 export function spendsOnCall(fn: ConnectorFunctionDefinition): boolean {
   const cost = fn.cost

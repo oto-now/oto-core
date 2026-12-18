@@ -616,85 +616,145 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   `inherit` (23514), le nouveau sur base non migrée refuse toute création privée par défaut (42501) ; migration, puis
   paquet sur tous les hôtes de la base à la fois.
   Privilèges redits ; aucune table, colonne, policy ni index. Seule migration de la 2.10.0 : rien à réunir.
-- `20261211141649_platform_sieges_des_connecteurs.sql` (sièges désignés d'un connecteur à clé de l'hôte, connecteurs et
-  comptes § Compte de l'hôte et compte rattaché) : la table `connector_seats` (organisation, connecteur, personne,
-  `assigned_by`, `assigned_at` ; clé primaire `(org_id, connector, user_id)`), sa clé vers `members` en cascade (un
-  non-membre refusé, le siège d'une personne retirée libéré dans la même transaction), sa clé vers `connectors`, un index
-  `(org_id, user_id)` ; RLS : lecture par les membres, ajout sous le rôle du serveur seul (`platform_server`), retrait par
-  `release_seat_accounts` seule, aucune mise à jour. La table `hosted_releases` (connecteur, identifiant chez le tiers, raison, date ; clé primaire
-  `(connector, linked_id)`, clé vers `connectors`, aucune vers `orgs`) : les identifiants libérés en attente de suppression
-  chez le tiers, lus par le rôle du serveur seul, écrits par les fonctions qui suivent. `hosted_ids_released`
-  (identifiants qu'aucun compte en usage ne porte plus : non désactivé et, compte personnel, dont la personne est encore
-  membre) et `queue_hosted_releases` (sous le verrou 7601 de chaque identifiant, celui de `link_hosted_account` ; met en
-  attente et rend), appelées par les seules fonctions de la base ; `release_seat_accounts`, accordée au rôle du serveur
-  seul (retrait d'une désignation : la ligne de membre verrouillée d'abord, comme le retrait d'un membre, la désignation
-  supprimée, comptes désactivés `seat_removed`, identifiants mis en attente et rendus ; `null` sans désignation) ; les
-  déclencheurs `members_release_hosted` (après le retrait d'un membre : ses comptes reliés de l'organisation désactivés
-  `member_removed`, identifiants mis en attente) et `accounts_release_hosted` (après la suppression d'un compte relié,
-  organisation comprise). `link_hosted_account` re-versionnée à signature identique (la ligne de membre partagée au
-  contrôle d'appartenance, lue dans `members` ; l'identifiant relié sort de `hosted_releases`). Reprise unique à l'application
-  (`release_orphan_hosted_accounts`) : les comptes reliés en usage d'une personne qui n'est plus membre de leur
-  organisation passent `disabled` (`member_removed`), leurs identifiants libérés en file. `forget_user` re-versionnée à signature identique (les sièges de la personne, `assigned_by`).
-  Additif, sauf la reprise (des comptes orphelins désactivés) ; le paquet sans elle échoue sur les seules routes des
-  sièges. Rien à relancer avant.
-  Rollback dans le fichier.
-- `20261215004835_platform_date_du_jeton.sql` (non publiée ; connecteurs et comptes, § Comptes à plusieurs champs et
-  réglages) : la colonne `accounts.token_obtained_at`, la date d'obtention du jeton rangé dans `token_ciphertext`, posée à
-  chaque écriture du jeton et effacée avec lui, lue par `authenticated`, écrite sous le rôle du serveur seul
-  (`platform_server`). Après un 401, le jeton d'un échange obtenu depuis moins d'une minute ne se renouvelle pas.
-  Additif ; le paquet sans elle échoue sur l'appel d'un compte à jeton ; un paquet plus ancien avec elle la laisse
-  telle quelle. Rien à relancer avant. Rollback dans le fichier.
-- `20261215154439_platform_grand_livre.sql` (non publiée ; connecteurs et comptes, § Grand livre de la clé de l'hôte ;
-  oto-now/oto-core#353, #70) : la table `platform.usage_ledger`, une ligne par unité de chaque appel servi par la clé de
-  l'hôte d'une fonction qui déclare un `cost` (appel, organisation, personne, compte, connecteur, fonction, unité, pire
-  cas, quantité, état `held` ou `settled`, source de la quantité réglée, dates de réservation, d'échéance et de
-  règlement ; source `unknown_outcome` pour un envoi resté sans réponse ; quantités positives ou nulles et finies, ni `NaN` ni
-  `Infinity`), qu'aucune session ne voit ni n'écrit (lecture
-  accordée aux personnes, fermée par `usage_ledger_select_none`, `false`, comme le lexique ; aucun droit d'écriture ;
-  effacée avec son organisation, en cascade) ; cinq fonctions `security definer` accordées au
-  rôle du serveur seul, en session sans personne (une transaction qui porte une personne lève 42501) : `hold_usage`
-  (réserve au pire cas, sur un compte de l'organisation et du connecteur), `settle_usage` (règle une réservation en
-  cours), `release_usage` (supprime une réservation en cours), `sweep_usage` (règle au pire cas les réservations
-  échues, `swept`) et `read_usage` (les quantités réglées d'un mois, à la date de règlement, et au mois en cours les
-  réservations) ; `forget_user` re-versionnée à signature identique, son corps celui de `20261211141649` (la personne
-  s'efface du grand livre, `user_id` à nul). Additif ; le paquet sans elle refuse tout appel d'une fonction à coût sur
-  la clé de l'hôte (`internal`, rien n'est envoyé) ; un paquet plus ancien avec elle n'y écrit rien. Rien à relancer
-  avant. Rollback dans le fichier.
-- `20261215171049_platform_decompte_des_sieges.sql` (sièges ramenés au plafond par le serveur de l'hôte, connecteurs et
-  comptes § Compte de l'hôte et compte rattaché) : `release_seat_holder`, le cœur du retrait d'une désignation sorti de
-  `release_seat_accounts` (appelée par les fonctions de la base seules) ; `release_seat_accounts` re-versionnée à
-  signature identique (le contrôle de l'appelant, le verrou des limites de l'organisation, celui de `trim_host_seats`,
-  puis le cœur : un retrait concurrent d'une mise au plafond ne libère pas un siège de trop) ; `org_slug(organisation)` et
-  `trim_host_seats(organisation, connecteur, plafond)`, `security definer` accordées au rôle du serveur seul, en session
-  sans personne (une transaction qui porte une personne lève 42501) : l'adresse courte d'une organisation par son identifiant, et le retrait des désignations les plus
-  récentes au-delà du plafond, sous le verrou des limites, avec une ligne au journal de l'organisation sans personne ;
-  `connector_seats.assigned_at` par défaut à `clock_timestamp()` (l'heure de l'écriture, sous le verrou des limites,
-  et non le début de la transaction : l'ordre des désignations suit celui où elles ont été comptées).
-  Additif, aucune ligne réécrite ; le paquet sans elle échoue sur `syncHostSeats` seul. Rien à relancer avant. Rollback
-  dans le fichier.
-- `20261215171246_platform_garde_des_sieges.sql` (garde des sièges au branchement, connecteurs et comptes § Compte de
-  l'hôte et compte rattaché) : `holds_host_seat(organisation, personne, connecteur, plafond)`, `security definer`
-  accordée au rôle du serveur seul : sous la ligne de membre de la personne partagée jusqu'à la fin de la transaction,
-  vrai si sa désignation est parmi les `plafond` premières (date de désignation puis personne) ; la surcharge
-  `link_hosted_account(…, p_seats_max integer)` (corps de 20261211141649, plus le refus `seat_required` quand le
-  plafond est donné et le siège manque), accordée au rôle du serveur seul ; `link_hosted_account` à quatre paramètres
-  re-versionnée à signature identique, qui appelle la surcharge sans plafond. Additif, aucune ligne réécrite ; le paquet
-  sans elle échoue au retour de tout branchement hébergé. Rien à relancer avant. Rollback dans le fichier.
-- `20261215171311_platform_conservation_grand_livre.sql` (non publiée ; connecteurs et comptes, § Grand livre de la clé
-  de l'hôte, Conservation) : `platform.purge_usage(p_months)`, `security definer`, `search_path` vide, exécutable par
-  aucun rôle de session (connexion d'administration seule, comme `purge_expired`) : retire, dans toutes les organisations,
-  les lignes réglées du grand livre avant le début du mois civil UTC situé `p_months` mois avant le mois courant (avec
-  12, une ligne réglée en janvier 2026 part à partir du 1er février 2027), jamais une réservation en cours ; rend le
-  nombre de lignes retirées ; une durée nulle ne purge rien, hors de 1 à 1 200 mois elle est refusée (22023). Un index
-  `usage_ledger_settled_at_idx` sur `settled_at` des lignes réglées sert ce balayage de toutes les organisations.
-  Additif ; seul `oto-platform journal purge --usage-months` l'appelle : un paquet plus ancien l'ignore. Rien à relancer
-  avant. Rollback dans le fichier.
-- `20261215230016_platform_apercu_des_sieges.sql` (non publiée ; aperçu de la mise au plafond, connecteurs et comptes
-  § Compte de l'hôte et compte rattaché) : `preview_host_seats(organisation, connecteur, plafond)`, `stable`,
-  `security definer`, accordée au rôle du serveur seul, en session sans personne (une transaction qui porte une personne
-  lève 42501) : le nombre de désignations au-delà du plafond, rangées comme `trim_host_seats` les garde, et celui des
-  comptes que leur retrait désactiverait ; rien n'est écrit, aucun verrou. Additif ; le paquet sans elle échoue sur
-  `previewHostSeats` seul. Rien à relancer avant. Rollback dans le fichier.
+- `20261217105132_v3_0_0.sql` (version 3.0.0 ; un seul fichier de migration par version publiée, fiche D124) : les
+  douze migrations ajoutées depuis 2.10.0, écrites une par chantier pendant le développement puis réunies avant le tag,
+  au contenu identique, dans l'ordre de leurs horodatages (`scripts/reunir-migrations.mjs`) ; une bannière nomme le
+  fichier d'origine de chaque partie, et chaque partie garde son bloc `-- ROLLBACK:` à sa fin quand elle en a un (aucune
+  ligne changée) : pour défaire, les parties dans l'ordre inverse. Aucune version publiée ne portait les douze fichiers
+  d'origine (§ « Hôtes qui avaient appliqué une migration de la 3.0.0 »). Elle s'applique avant de déployer le paquet :
+  sans elle, tout appel d'une fonction à coût sur la clé de l'hôte est refusé, la lecture des comptes et le retour d'un
+  branchement hébergé échouent.
+  1. `20261211141649_platform_sieges_des_connecteurs.sql` (sièges désignés d'un connecteur à clé de l'hôte, connecteurs et
+     comptes § Compte de l'hôte et compte rattaché) : la table `connector_seats` (organisation, connecteur, personne,
+     `assigned_by`, `assigned_at` ; clé primaire `(org_id, connector, user_id)`), sa clé vers `members` en cascade (un
+     non-membre refusé, le siège d'une personne retirée libéré dans la même transaction), sa clé vers `connectors`, un index
+     `(org_id, user_id)` ; RLS : lecture par les membres, ajout sous le rôle du serveur seul (`platform_server`), retrait par
+     `release_seat_accounts` seule, aucune mise à jour. La table `hosted_releases` (connecteur, identifiant chez le tiers, raison, date ; clé primaire
+     `(connector, linked_id)`, clé vers `connectors`, aucune vers `orgs`) : les identifiants libérés en attente de suppression
+     chez le tiers, lus par le rôle du serveur seul, écrits par les fonctions qui suivent. `hosted_ids_released`
+     (identifiants qu'aucun compte en usage ne porte plus : non désactivé et, compte personnel, dont la personne est encore
+     membre) et `queue_hosted_releases` (sous le verrou 7601 de chaque identifiant, celui de `link_hosted_account` ; met en
+     attente et rend), appelées par les seules fonctions de la base ; `release_seat_accounts`, accordée au rôle du serveur
+     seul (retrait d'une désignation : la ligne de membre verrouillée d'abord, comme le retrait d'un membre, la désignation
+     supprimée, comptes désactivés `seat_removed`, identifiants mis en attente et rendus ; `null` sans désignation) ; les
+     déclencheurs `members_release_hosted` (après le retrait d'un membre : ses comptes reliés de l'organisation désactivés
+     `member_removed`, identifiants mis en attente) et `accounts_release_hosted` (après la suppression d'un compte relié,
+     organisation comprise). `link_hosted_account` re-versionnée à signature identique (la ligne de membre partagée au
+     contrôle d'appartenance, lue dans `members` ; l'identifiant relié sort de `hosted_releases`). Reprise unique à l'application
+     (`release_orphan_hosted_accounts`) : les comptes reliés en usage d'une personne qui n'est plus membre de leur
+     organisation passent `disabled` (`member_removed`), leurs identifiants libérés en file. `forget_user` re-versionnée à signature identique (les sièges de la personne, `assigned_by`).
+     Additif, sauf la reprise (des comptes orphelins désactivés) ; le paquet sans elle échoue sur les seules routes des
+     sièges. Rien à relancer avant.
+     Rollback dans le fichier.
+  2. `20261215004835_platform_date_du_jeton.sql` (connecteurs et comptes, § Comptes à plusieurs champs et
+     réglages) : la colonne `accounts.token_obtained_at`, la date d'obtention du jeton rangé dans `token_ciphertext`, posée à
+     chaque écriture du jeton et effacée avec lui, lue par `authenticated`, écrite sous le rôle du serveur seul
+     (`platform_server`). Après un 401, le jeton d'un échange obtenu depuis moins d'une minute ne se renouvelle pas.
+     Additif ; le paquet sans elle échoue sur l'appel d'un compte à jeton ; un paquet plus ancien avec elle la laisse
+     telle quelle. Rien à relancer avant. Rollback dans le fichier.
+  3. `20261215154439_platform_grand_livre.sql` (connecteurs et comptes, § Grand livre de la clé de l'hôte ;
+     oto-now/oto-core#353, #70) : la table `platform.usage_ledger`, une ligne par unité de chaque appel servi par la clé de
+     l'hôte d'une fonction qui déclare un `cost` (appel, organisation, personne, compte, connecteur, fonction, unité, pire
+     cas, quantité, état `held` ou `settled`, source de la quantité réglée, dates de réservation, d'échéance et de
+     règlement ; source `unknown_outcome` pour un envoi resté sans réponse ; quantités positives ou nulles et finies, ni `NaN` ni
+     `Infinity`), qu'aucune session ne voit ni n'écrit (lecture
+     accordée aux personnes, fermée par `usage_ledger_select_none`, `false`, comme le lexique ; aucun droit d'écriture ;
+     effacée avec son organisation, en cascade) ; cinq fonctions `security definer` accordées au
+     rôle du serveur seul, en session sans personne (une transaction qui porte une personne lève 42501) : `hold_usage`
+     (réserve au pire cas, sur un compte de l'organisation et du connecteur), `settle_usage` (règle une réservation en
+     cours), `release_usage` (supprime une réservation en cours), `sweep_usage` (règle au pire cas les réservations
+     échues, `swept`) et `read_usage` (les quantités réglées d'un mois, à la date de règlement, et au mois en cours les
+     réservations) ; `forget_user` re-versionnée à signature identique, son corps celui de `20261211141649` (la personne
+     s'efface du grand livre, `user_id` à nul). Additif ; le paquet sans elle refuse tout appel d'une fonction à coût sur
+     la clé de l'hôte (`internal`, rien n'est envoyé) ; un paquet plus ancien avec elle n'y écrit rien. Rien à relancer
+     avant. Rollback dans le fichier.
+  4. `20261215171049_platform_decompte_des_sieges.sql` (sièges ramenés au plafond par le serveur de l'hôte, connecteurs et
+     comptes § Compte de l'hôte et compte rattaché) : `release_seat_holder`, le cœur du retrait d'une désignation sorti de
+     `release_seat_accounts` (appelée par les fonctions de la base seules) ; `release_seat_accounts` re-versionnée à
+     signature identique (le contrôle de l'appelant, le verrou des limites de l'organisation, celui de `trim_host_seats`,
+     puis le cœur : un retrait concurrent d'une mise au plafond ne libère pas un siège de trop) ; `org_slug(organisation)` et
+     `trim_host_seats(organisation, connecteur, plafond)`, `security definer` accordées au rôle du serveur seul, en session
+     sans personne (une transaction qui porte une personne lève 42501) : l'adresse courte d'une organisation par son identifiant, et le retrait des désignations les plus
+     récentes au-delà du plafond, sous le verrou des limites, avec une ligne au journal de l'organisation sans personne ;
+     `connector_seats.assigned_at` par défaut à `clock_timestamp()` (l'heure de l'écriture, sous le verrou des limites,
+     et non le début de la transaction : l'ordre des désignations suit celui où elles ont été comptées).
+     Additif, aucune ligne réécrite ; le paquet sans elle échoue sur `syncHostSeats` seul. Rien à relancer avant. Rollback
+     dans le fichier.
+  5. `20261215171246_platform_garde_des_sieges.sql` (garde des sièges au branchement, connecteurs et comptes § Compte de
+     l'hôte et compte rattaché) : `holds_host_seat(organisation, personne, connecteur, plafond)`, `security definer`
+     accordée au rôle du serveur seul : sous la ligne de membre de la personne partagée jusqu'à la fin de la transaction,
+     vrai si sa désignation est parmi les `plafond` premières (date de désignation puis personne) ; la surcharge
+     `link_hosted_account(…, p_seats_max integer)` (corps de 20261211141649, plus le refus `seat_required` quand le
+     plafond est donné et le siège manque), accordée au rôle du serveur seul ; `link_hosted_account` à quatre paramètres
+     re-versionnée à signature identique, qui appelle la surcharge sans plafond. Additif, aucune ligne réécrite ; le paquet
+     sans elle échoue au retour de tout branchement hébergé. Rien à relancer avant. Rollback dans le fichier.
+  6. `20261215171311_platform_conservation_grand_livre.sql` (connecteurs et comptes, § Grand livre de la clé
+     de l'hôte, Conservation) : `platform.purge_usage(p_months)`, `security definer`, `search_path` vide, exécutable par
+     aucun rôle de session (connexion d'administration seule, comme `purge_expired`) : retire, dans toutes les organisations,
+     les lignes réglées du grand livre avant le début du mois civil UTC situé `p_months` mois avant le mois courant (avec
+     12, une ligne réglée en janvier 2026 part à partir du 1er février 2027), jamais une réservation en cours ; rend le
+     nombre de lignes retirées ; une durée nulle ne purge rien, hors de 1 à 1 200 mois elle est refusée (22023). Un index
+     `usage_ledger_settled_at_idx` sur `settled_at` des lignes réglées sert ce balayage de toutes les organisations.
+     Additif ; seul `oto-platform journal purge --usage-months` l'appelle : un paquet plus ancien l'ignore. Rien à relancer
+     avant. Rollback dans le fichier.
+  7. `20261215230016_platform_apercu_des_sieges.sql` (aperçu de la mise au plafond, connecteurs et comptes
+     § Compte de l'hôte et compte rattaché) : `preview_host_seats(organisation, connecteur, plafond)`, `stable`,
+     `security definer`, accordée au rôle du serveur seul, en session sans personne (une transaction qui porte une personne
+     lève 42501) : le nombre de désignations au-delà du plafond, rangées comme `trim_host_seats` les garde, et celui des
+     comptes que leur retrait désactiverait ; rien n'est écrit, aucun verrou. Additif ; le paquet sans elle échoue sur
+     `previewHostSeats` seul. Rien à relancer avant. Rollback dans le fichier.
+  8. `20261216090923_platform_auteur_du_compte.sql` (connecteurs et comptes, § Écran Connecteurs, « Le
+     détail ») : la colonne nullable `accounts.created_by`, qui a ajouté le compte, remplie par la base à l'insertion
+     (`default auth.uid()`), lue par `authenticated` (droit de lecture de la colonne), jamais insérée ni modifiée par lui ;
+     l'écran en tire « Ajouté par … le … » d'un connecteur d'équipe ou de l'organisation. Aucune reprise : les comptes
+     existants restent à nul (auteur inconnu, rien d'affiché). `forget_user` re-versionnée à signature identique, son corps
+     celui de `20261215154439` plus l'effacement de `created_by` (le compte reste). Additif ; le paquet sans elle échoue à
+     la lecture des comptes (`column a.created_by does not exist`) : appliquer la migration avant de déployer le paquet ;
+     un paquet plus ancien avec elle laisse la colonne se remplir sans la lire. Rien à relancer avant. Rollback dans le
+     fichier.
+  9. `20261216091000_platform_cle_du_client_contournee.sql` (connecteurs et comptes, § Grand livre de la clé
+     de l'hôte, la clé du client contournée) : la colonne `usage_ledger.client_key_bypassed` (`false` par défaut, lignes
+     déjà écrites comprises), un appel servi par la clé de l'hôte alors que l'organisation avait son propre compte du
+     connecteur, sous le niveau qu'exige la fonction pour la personne ou en erreur ; `hold_usage` à dix paramètres, le dernier la
+     marque, sans défaut, accordée au rôle du serveur seul ; celle à neuf re-versionnée à signature identique, qui
+     l'appelle avec `false` (un seul corps) ; `read_usage` supprimée puis recréée, son type de retour changeant : elle
+     rend `client_key_bypassed` et regroupe aussi par elle (aucune version publiée ne la lit). Additif ; le paquet sans
+     elle refuse tout appel d'une fonction à coût sur la clé de l'hôte (`internal`, rien n'est envoyé) et `readUsage`
+     échoue : elle s'applique avant le paquet ; un paquet plus ancien avec elle réserve sans marque. Rien à relancer
+     avant. Rollback dans le fichier.
+  10. `20261216151041_platform_seuils_pg_trgm_dans_le_corps.sql` (base et portabilité, § Port de base,
+      restauration sans superutilisateur) : `lexicon_fix`, `route_candidates` et `search_content` recréées (`create or
+      replace`, signatures, types rendus, attributs et privilèges inchangés) sans clause `set "pg_trgm.…"` dans leur
+      en-tête : chacune pose ses seuils au début de son corps (`set_config(…, true)`, 0,43 et 0,43 pour `route_candidates`,
+      0,3 pour les deux autres) et rend à l'appelant, en sortie, la valeur qu'elle a trouvée. `lexicon_fix` et
+      `route_candidates` passent en `plpgsql`, leur requête à l'identique : mêmes résultats, mêmes index de trigrammes. Un
+      `pg_restore` par un rôle non superutilisateur, dans une base où `pg_trgm` est déjà installée, ne refuse plus ces trois
+      fonctions (42501). Aucune table, colonne, policy ni index ; rien à relancer avant. Rollback dans le fichier.
+  11. `20261217062640_platform_sieges_lus_sans_personne.sql` (décompte des sièges et file des identifiants
+      libérés pour le serveur de l'hôte, connecteurs et comptes § Compte de l'hôte et compte rattaché) : trois fonctions
+      `security definer`, accordées au rôle du serveur seul, en session sans personne (une transaction qui porte une
+      personne lève 42501). `host_seats_usage(organisation, connecteur)`, `stable` : les désignées et les comptes branchés,
+      comptés comme `orgLimitsView`. `pending_hosted_releases(connecteur)`, `stable` : les identifiants en attente
+      qu'aucun compte en usage ne porte. `settle_hosted_release(connecteur, identifiant)` : sous le verrou de l'identifiant,
+      le sort de la file s'il est toujours libéré. Additif ; le paquet sans elle échoue sur `hostSeatsUsage`,
+      `pendingHostedReleases` et `settleHostedRelease` seuls. Rien à relancer avant. Rollback dans le fichier.
+  12. `20261217065217_platform_organisation_designee_par_l_hote.sql` (identité et connexion, § Organisation et
+      appartenance) : `org_by_id(id)`, `stable`, `security definer`, les colonnes d'`org_by_host`, exécutable par `anon`
+      et `authenticated` comme elle : l'organisation qu'un hôte désigne par son id, lue avant toute appartenance (entrée
+      sans invitation, refus `not_member`, liens publics, dépôt par lien). `connector_consent_origin` recréée (`create or
+      replace`, signature et privilèges inchangés) : elle rend aussi l'origine retenue dont l'hôte n'est l'adresse d'aucune
+      organisation (l'adresse commune d'un hôte qui sert plusieurs organisations), et refuse toujours celle d'une autre
+      organisation. Aucune table, colonne, policy ni index ; additif, rien à relancer avant. Rollback dans le fichier.
+- `20261218010758_platform_prive_garde_la_gestion.sql` (non publiée ; droits d'accès, § Niveaux et calcul, décidé par
+  Alexis le 18/12/2026) : `node_level_of` re-versionnée à signature identique, sur le corps de `20261210074618` ; une
+  étape (1 ter) rend la gestion à la personne qui porte le nœud (`owner_kind` `user`) avant toute règle, de personne,
+  d'équipe ou d'organisation, comme pour ses comptes : partager un dossier de son Privé avec sa propre équipe ne lui
+  retire plus la gestion. Le cas de l'étape (3) qui la lui rendait, devenu inatteignable, est retiré. Le paquet de la
+  même version calcule pareil (`nodeLevelOf`) et refuse une règle qui la nommerait sur son propre Privé (`owner_subject`).
+  Une règle déjà posée qui la nomme garde sa ligne et cesse de compter pour elle. Privilèges redits ; aucune table,
+  colonne, policy ni index ; rien à relancer avant. Le paquet sans elle : le service lui donne la gestion, mais la base
+  (`node_level_for`, que lisent les policies et la recherche) lui laisse le niveau de la règle, et ses gestes de gestion
+  (retirer le partage) échouent sous la RLS. Rollback dans le fichier.
 - `20261216120731_platform_compte_d_un_membre_parti.sql` (non publiée ; le compte personnel d'un membre parti, décidé
   par Alexis le 15/12/2026 ; droits d'accès, § Partage d'un compte de connecteur) : la fonction
   `platform.delete_departed_account(p_account)` (`security definer`, exécutable par `authenticated`), qui relit sous le
@@ -992,6 +1052,29 @@ des quatre fichiers, `DB_URL` posée comme au § « marquer la ligne de base V1 
   fichier d'origine manque (sa bannière le nomme), puis le cas précédent.
 
 Les copies des quatre dans `supabase/migrations/` de l'hôte se suppriment : `migrations sync` ajoute, il ne retire rien.
+
+## Hôtes qui avaient appliqué une migration de la 3.0.0
+
+Les douze fichiers d'origine de `20261217105132_v3_0_0.sql` (`20261211141649`, `20261215004835`, `20261215154439`, `20261215171049`, `20261215171246`, `20261215171311`, `20261215230016`, `20261216090923`, `20261216091000`, `20261216151041`, `20261217062640`, `20261217065217`) n'ont été publiés par aucune version : seule une base de
+développement, une base d'essai d'un hôte qui épinglait un commit de `main`, ou une base de test, a pu en appliquer.
+Comme pour la 2.3.0 (§ précédent), par qui exploite la base, jamais par la CI, à la racine d'un dépôt dont
+`supabase/migrations/` porte `20261217105132_v3_0_0.sql` et plus aucun des douze fichiers, `DB_URL` posée comme au
+§ « marquer la ligne de base V1 appliquée » :
+
+- **Base locale de test** : `pnpm db:local --reset` la recrée, rien d'autre.
+- **Les douze appliquées** (`supabase migration list` les montre côté base) : seul l'historique change.
+
+  ```bash
+  npx supabase migration repair --db-url "$DB_URL" --status reverted 20261211141649 20261215004835 20261215154439 20261215171049 20261215171246 20261215171311 20261215230016 20261216090923 20261216091000 20261216151041 20261217062640 20261217065217
+  npx supabase migration repair --db-url "$DB_URL" --status applied 20261217105132
+  npx supabase migration list --db-url "$DB_URL"
+  npx supabase db push --db-url "$DB_URL" --dry-run   # « Remote database is up to date »
+  ```
+
+- **Une partie seulement** : appliquer d'abord, à la main et dans l'ordre, les parties du fichier de version dont le
+  fichier d'origine manque (sa bannière le nomme), puis le cas précédent.
+
+Les copies des douze dans `supabase/migrations/` de l'hôte se suppriment : `migrations sync` ajoute, il ne retire rien.
 
 ## Supprimer une personne
 

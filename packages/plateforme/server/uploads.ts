@@ -23,7 +23,7 @@ import { createAnonPlatformDb, createPlatformDb, type PlatformDb } from "./db"
 import { inTransaction, isPlatformError, PlatformError } from "./errors"
 import { requireQuota } from "./files/rows"
 import { admittedType, requireStore } from "./files/service"
-import { identityInOrg, resolveOrg, type Identity, type IdentityOrg } from "./identity"
+import { identityInOrg, resolveOrg, type Identity, type IdentityOrg, type OrgKey } from "./identity"
 import { orgStorageQuota } from "./limits"
 import { clip, journalError, MAX_TARGET_CHARS, wellFormed, writeJournal, type JournalEntry } from "./journal"
 import { checkDestination, writeUpload, type UploadResult, type UploadTicket } from "./uploads-write"
@@ -218,7 +218,7 @@ export async function receiveUpload(org: IdentityOrg, request: UploadRequest): P
  * La porte sans session (AC-f4, étape 5) : l'organisation de l'adresse, lue sous `anon` ; une adresse qui n'en sert
  * aucune rend la même réponse qu'un ticket inconnu. Le jeton se contrôle avant (route), et encore ici.
  */
-export async function receiveLinkUpload(host: string | null, token: string, request: Omit<UploadRequest, "hash" | "via">): Promise<UploadResult> {
+export async function receiveLinkUpload(host: OrgKey, token: string, request: Omit<UploadRequest, "hash" | "via">): Promise<UploadResult> {
   if (!UPLOAD_TOKEN_PATTERN.test(token)) throw unknownUploadLink()
   const org = await resolveOrg(createAnonPlatformDb(), host).catch((error: unknown) => {
     throw isPlatformError(error) && error.code === "unknown_org" ? unknownUploadLink() : error

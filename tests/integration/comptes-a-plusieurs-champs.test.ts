@@ -4,7 +4,8 @@
 // secret ; l'appel lit les champs et les réglages (adresse par région, `basic`) ; le jeton d'un échange est rangé
 // chiffré sur la ligne du compte, hors de portée d'un `select`, réutilisé, effacé par une nouvelle saisie ; un jeton de
 // rafraîchissement neuf rendu par l'échange est rangé dans le secret ; un jeton obtenu pendant une nouvelle saisie n'est
-// pas rangé ; un 401 sur un jeton obtenu depuis moins d'une minute se rend tel quel. Trois connecteurs décrits de test
+// pas rangé ; un 401 sur un jeton obtenu depuis moins d'une minute se rend tel quel, sauf si un jeton plus récent a été
+// rangé entre-temps ; un seul échange à la fois par compte, sans bloquer les autres comptes. Trois connecteurs décrits de test
 // sous des noms propres au passage, leurs lignes de `platform.connectors` retirées à la fin. `fetch` simulé : aucun réseau. Secrets tirés à l'exécution.
 import { randomBytes } from "crypto"
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
@@ -15,7 +16,10 @@ import { loadOpenConnectors } from "../../packages/plateforme/server/connectors/
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import type { ConnectorView } from "../../packages/plateforme/server/connectors/definition"
 import type { Fetch } from "../../packages/plateforme/server/connectors/http"
-import { decryptCredential } from "../../packages/plateforme/server/connectors/vault"
+import { EXCHANGES_AT_ONCE, exchangePlaces } from "../../packages/plateforme/server/connectors/exchange-slots"
+import { TOKEN_EXCHANGE_TIMEOUT_MS } from "../../packages/plateforme/server/connectors/token-endpoint"
+import { TOKEN_EXCHANGE_LOCK } from "../../packages/plateforme/server/connectors/token-store"
+import { decryptCredential, encryptToken } from "../../packages/plateforme/server/connectors/vault"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import { resolveIdentity, type Identity } from "../../packages/plateforme/server/identity"
@@ -23,6 +27,7 @@ import { describedConnector } from "../factories/described-connector"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
 import { createSqlFixtures, SQL_SKIP_REASON, sqlConfigured, testAdminSql, type SqlFixtures, type SqlReferenceOrg } from "../helpers/sql"
+import { advisoryLocks, deferred, waitsForAdvisoryLock } from "../helpers/verrou-consultatif"
 
 const VERSION = "20261008090000"
 const pending = (await pendingMigrations()).includes(VERSION)
@@ -31,6 +36,8 @@ const pending = (await pendingMigrations()).includes(VERSION)
 const BASIC = `t${hex(4)}`
 const EXCHANGE = `t${hex(4)}`
 const REFRESH = `t${hex(4)}`
+/** Un échange de jeton de rafraîchissement dont les fonctions ont un délai plus long que celui d'un échange. */
+const SLOW = `t${hex(4)}`
 const FIELDS = [
   { name: "client_id", label: "Client ID", secret: false },
   { name: "client_secret", label: "Client secret", secret: true },
@@ -71,6 +78,11 @@ function refreshConnector(): ConnectorView {
   }
 }
 
+function slowConnector(): ConnectorView {
+  const { credential, auth } = refreshConnector()
+  return { ...describedConnector(SLOW), credential, auth, timeoutMs: 30_000 }
+}
+
 const newSecret = () => `s_${randomBytes(12).toString("hex")}`
 const ORIGIN = "https://acme.test"
 
@@ -109,13 +121,14 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
 
   beforeAll(async () => {
     process.env.PLATFORM_VAULT_KEY = randomBytes(32).toString("base64")
-    registerConnectors([basicConnector(), exchangeConnector(), refreshConnector()])
+    registerConnectors([basicConnector(), exchangeConnector(), refreshConnector(), slowConnector()])
     fx = createSqlFixtures()
-    await fx.admin`insert into platform.connectors (name, label) values (${BASIC}, 'Crm'), (${EXCHANGE}, 'Crm'), (${REFRESH}, 'Crm')`
+    await fx.admin`insert into platform.connectors (name, label) values (${BASIC}, 'Crm'), (${EXCHANGE}, 'Crm'), (${REFRESH}, 'Crm'), (${SLOW}, 'Crm')`
     o = await fx.buildReferenceOrg()
     await fx.addActivation(o.org.id, BASIC)
     await fx.addActivation(o.org.id, EXCHANGE)
     await fx.addActivation(o.org.id, REFRESH)
+    await fx.addActivation(o.org.id, SLOW)
     const user = o.people.ada
     const db = fx.as(user)
     ada = { db, identity: await resolveIdentity(db, o.host, { userId: user.id, email: user.email }) }
@@ -128,7 +141,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     await fx?.cleanup()
     const admin = testAdminSql()
     try {
-      await admin`delete from platform.connectors where name in (${BASIC}, ${EXCHANGE}, ${REFRESH})`
+      await admin`delete from platform.connectors where name in (${BASIC}, ${EXCHANGE}, ${REFRESH}, ${SLOW})`
     } finally {
       await admin.end({ timeout: 5 })
     }
@@ -239,11 +252,18 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const refresh = newSecret()
     await set(live.id, { secret: { client_id: newSecret(), client_secret: newSecret(), ...(connector() === REFRESH ? { refresh_token: refresh } : {}) } })
     const entered = newSecret()
+    const [asked, answer] = [deferred(), deferred()]
     answering(async () => {
-      await set(live.id, { secret: { client_secret: entered } })
+      asked.resolve()
+      await answer.promise
       return { access_token: newSecret(), expires_in: 3600, refresh_token: newSecret() }
     })
-    await call(`${connector()}.get_company`, live.label)
+    const served = call(`${connector()}.get_company`, live.label)
+    await asked.promise
+    // La saisie passe pendant l'échange : il tient le verrou des échanges du compte, jamais sa ligne.
+    await set(live.id, { secret: { client_secret: entered } })
+    answer.resolve()
+    await served
     const kept = await secretOf(live.id)
     expect([(await columns(live.id)).token_ciphertext, "fields" in kept ? [kept.fields.client_secret, kept.fields.refresh_token] : null]).toEqual([
       null,
@@ -261,5 +281,117 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const second = answering(async () => ({ access_token: newSecret(), expires_in: 3600 }), [401])
     await call(`${EXCHANGE}.get_company`, live.label)
     expect([exchanges(second), second.mock.calls.length]).toEqual([1, 3])
+  })
+
+  /** Les en-têtes `Authorization` des requêtes à l'API (hors point de jeton), dans l'ordre. */
+  const authorizations = (send: ReturnType<typeof answering>) =>
+    send.mock.calls.filter(([url]) => !url.endsWith("/token")).map(([, init]) => new Headers(init.headers).get("authorization"))
+
+  it("should exchange once for two calls at the same time on the same account, the refresh token presented once, both served with the new token", async () => {
+    const live = await account(REFRESH)
+    const entered = { client_id: newSecret(), client_secret: newSecret(), refresh_token: newSecret() }
+    await set(live.id, { secret: entered })
+    const [fresh, rotated] = [newSecret(), newSecret()]
+    const [asked, answer] = [deferred(), deferred()]
+    const sent: (string | null)[] = []
+    const send = answering(async (body) => {
+      sent.push(body.get("refresh_token"))
+      asked.resolve()
+      await answer.promise
+      return { access_token: fresh, expires_in: 3600, refresh_token: rotated }
+    })
+    const first = call(`${REFRESH}.get_company`, live.label)
+    // Le premier échange tient le verrou du compte, sa demande au tiers en cours ; le second l'attend.
+    await asked.promise
+    const second = call(`${REFRESH}.get_company`, live.label)
+    const waited = await waitsForAdvisoryLock(fx.admin, TOKEN_EXCHANGE_LOCK, live.id)
+    answer.resolve()
+    await Promise.all([first, second])
+    expect([waited, sent, authorizations(send)]).toEqual([true, [entered.refresh_token], [`Bearer ${fresh}`, `Bearer ${fresh}`]])
+    expect(await secretOf(live.id)).toEqual({ fields: { ...entered, refresh_token: rotated } })
+  })
+
+  it("should not hold the exchange of an account behind the lock of another", async () => {
+    const [held, other] = [await account(REFRESH), await account(REFRESH)]
+    for (const live of [held, other]) await set(live.id, { secret: { client_id: newSecret(), client_secret: newSecret(), refresh_token: newSecret() } })
+    const send = answering(async () => ({ access_token: newSecret(), expires_in: 3600 }))
+    let waiting: Promise<unknown> = Promise.resolve()
+    const outcome = await fx.admin.begin(async (tx) => {
+      await tx`select pg_catalog.pg_advisory_xact_lock(${TOKEN_EXCHANGE_LOCK}, pg_catalog.hashtext(${held.id}::text))`
+      waiting = call(`${REFRESH}.get_company`, held.label)
+      const waited = await waitsForAdvisoryLock(fx.admin, TOKEN_EXCHANGE_LOCK, held.id)
+      await call(`${REFRESH}.get_company`, other.label)
+      return [waited, exchanges(send)]
+    })
+    await waiting
+    expect([outcome, exchanges(send)]).toEqual([[true, 1], 2])
+  })
+
+  it("should sign again after a 401 with a newer token stored meanwhile, without exchanging", async () => {
+    const live = await account(EXCHANGE)
+    await set(live.id, { secret: { client_id: newSecret(), client_secret: newSecret() } })
+    const [refused, newer] = [newSecret(), newSecret()]
+    const send = vi.fn<Fetch>(async (url, init) => {
+      if (url.endsWith("/token")) return new Response(JSON.stringify({ access_token: refused, expires_in: 3600 }))
+      if (new Headers(init.headers).get("authorization") !== `Bearer ${refused}`) return new Response(JSON.stringify({ scopes: ["a"] }))
+      // Un autre appel range un jeton neuf pendant que celui-ci se fait refuser le sien.
+      await fx.admin`update platform.accounts set token_ciphertext = ${encryptToken(live.id, newer)}, token_obtained_at = now() where id = ${live.id}`
+      return new Response("{}", { status: 401 })
+    })
+    vi.stubGlobal("fetch", send)
+    await call(`${EXCHANGE}.get_company`, live.label)
+    expect([exchanges(send), authorizations(send)]).toEqual([1, [`Bearer ${refused}`, `Bearer ${newer}`]])
+  })
+
+  it("should cut a token endpoint that does not answer at the short delay of an exchange, give its lock and its place back, and exchange again after", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const live = await account(SLOW)
+    await set(live.id, { secret: { client_id: newSecret(), client_secret: newSecret(), refresh_token: newSecret() } })
+    // Le point de jeton ne répond jamais : seul le délai de la demande (son signal) la coupe, mesuré de l'envoi à la
+    // coupure ; sous le délai des fonctions du connecteur (30 s), il tiendrait 30 s.
+    const cuts: number[] = []
+    const mute = vi.fn<Fetch>((_url, init) => {
+      const sent = Date.now()
+      return new Promise<Response>((_resolve, reject) =>
+        init.signal?.addEventListener("abort", () => {
+          cuts.push(Date.now() - sent)
+          reject(init.signal?.reason)
+        }),
+      )
+    })
+    vi.stubGlobal("fetch", mute)
+    const refused = await refusal(call(`${SLOW}.get_company`, live.label))
+    expect([refused.code, refused.message, refused.details]).toEqual(["upstream_error", "Crm did not answer within 12 s. Retry later.", { reason: "timeout" }])
+    expect([mute.mock.calls.length, cuts.length, cuts[0] >= TOKEN_EXCHANGE_TIMEOUT_MS - 50, cuts[0] < 30_000]).toEqual([1, 1, true, true])
+    expect([await advisoryLocks(fx.admin, TOKEN_EXCHANGE_LOCK, live.id), exchangePlaces()]).toEqual([{ held: 0, waiting: 0 }, { taken: 0, waiting: 0 }])
+    const send = answering(async () => ({ access_token: newSecret(), expires_in: 3600 }))
+    await call(`${SLOW}.get_company`, live.label)
+    expect(exchanges(send)).toBe(1)
+  }, 60_000)
+
+  it("should hold a third exchange at the same time, on a third account, before it takes a connection, then serve it", async () => {
+    const accounts = [await account(REFRESH), await account(REFRESH), await account(REFRESH)]
+    for (const live of accounts) await set(live.id, { secret: { client_id: newSecret(), client_secret: newSecret(), refresh_token: newSecret() } })
+    const answer = deferred()
+    let asked = 0
+    const send = answering(async () => {
+      asked++
+      await answer.promise
+      return { access_token: newSecret(), expires_in: 3600 }
+    })
+    const [first, second] = accounts.slice(0, 2).map((live) => call(`${REFRESH}.get_company`, live.label))
+    await vi.waitFor(() => expect(asked).toBe(2), { timeout: 10_000 })
+    const third = call(`${REFRESH}.get_company`, accounts[2].label)
+    let locks: { held: number; waiting: number }[]
+    try {
+      await vi.waitFor(() => expect(exchangePlaces()).toEqual({ taken: EXCHANGES_AT_ONCE, waiting: 1 }), { timeout: 10_000 })
+      // Le troisième attend sa place en mémoire : ni transaction ouverte, ni verrou de son compte.
+      locks = await Promise.all(accounts.map((live) => advisoryLocks(fx.admin, TOKEN_EXCHANGE_LOCK, live.id)))
+    } finally {
+      answer.resolve()
+      await Promise.allSettled([first, second, third])
+    }
+    await Promise.all([first, second, third])
+    expect([locks.map((lock) => lock.held), exchanges(send), exchangePlaces()]).toEqual([[1, 1, 0], 3, { taken: 0, waiting: 0 }])
   })
 })

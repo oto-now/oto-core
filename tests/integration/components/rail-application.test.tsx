@@ -1524,6 +1524,23 @@ describe("the coque (E05-S11, lot e ; E11-S05)", () => {
       expect(verdicts).toEqual([["Atelier", "Démo", "Créer une organisation"], ["Créer une organisation"], ["Atelier", "Démo"]])
     })
 
+    it("should leave for the link the host builds for an organisation (href), before its address, and offer none it does not serve", () => {
+      const assign = vi.fn()
+      vi.stubGlobal("location", { ...window.location, protocol: "https:", assign })
+      const designees = [
+        { ...ORGANISATIONS[0], href: "https://desk.example.test/?espace=atelier" },
+        { ...ORGANISATIONS[1], href: "https://desk.example.test/?espace=demo" },
+        { ...ORGANISATIONS[2], href: "https://desk.example.test/?espace=sans-adresse" },
+        { id: "org-n", name: "Non servie", host: "non-servie.oto.test", current: false, href: null },
+      ]
+      const rail = monterLeRail({ organisations: designees })
+      fireEvent.click(within(rail).getByRole("button", { name: "Changer d'espace" }))
+      const choix = within(screen.getByRole("menu")).getAllByRole("menuitemradio")
+      expect(choix.map((item) => item.textContent)).toEqual(["Atelier", "Démo", "Sans adresse"])
+      fireEvent.click(choix[2])
+      expect(assign).toHaveBeenCalledWith("https://desk.example.test/?espace=sans-adresse")
+    })
+
     it("should show no « Changer d'espace » with a single organisation, nor with a second one that has no address", () => {
       for (const organisations of [[ORGANISATIONS[1]], [ORGANISATIONS[1], ORGANISATIONS[2]]]) {
         const rail = monterLeRail({ organisations })

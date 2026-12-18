@@ -13,14 +13,14 @@
 // un refus nomme le périmètre et propose une issue ; retiré : l'administrateur désigné par son rôle,
 // sans nom.
 import { nodeOwner, nodeOwners, readAccountFacts, readMemberCallers, readNodeChains, type ReadNodeChain } from "./access-facts"
-import { ACCESS_LEVELS, ACCOUNT_LEVELS, accountLevelOf, callerOf, departedAccountCleanup, effectiveOwner, exposureOf, nodeLevelOf, subjectPairs } from "./access-levels"
+import { ACCESS_LEVELS, ACCOUNT_LEVELS, accountLevelOf, callerOf, departedAccountCleanup, effectiveOwner, exposureOf, namesPrivateOwner, nodeLevelOf, subjectPairs } from "./access-levels"
 import type { AccessLevel, AccountLevel, Caller, NodeChain, NodeExposure, Owner } from "./access-levels"
 import type { PlatformDb } from "./db"
 import { leadNames, leadWord, memberDirectory, teamsWithLeads, type DirectoryEntry } from "./directory"
 import { fromDatabaseError, inTransaction, PlatformError } from "./errors"
 import type { Identity } from "./identity"
 
-export { ACCESS_LEVELS, ACCOUNT_LEVELS, emailFor, isOrgAdmin, isStaffWithGrant, leadsTeam, requiredAccountLevel } from "./access-levels"
+export { ACCESS_LEVELS, ACCOUNT_LEVELS, emailFor, isOrgAdmin, isStaffWithGrant, leadsTeam, namesPrivateOwner, requiredAccountLevel } from "./access-levels"
 export type { AccessLevel, AccountLevel, Caller, NodeExposure, NodeOwner, Owner } from "./access-levels"
 export { nodeOwner } from "./access-facts"
 // Chemins de l'arbre (H50, H51), sans décision : `server/nodes/` les lit ici, `access-levels.ts` lui
@@ -328,6 +328,19 @@ export async function describeOwner(db: PlatformDb, identity: Identity, owner: O
 /** Même réponse qu'un chemin inexistant : un nœud invisible est introuvable (H68). */
 export function unknownPath(path: string): string {
   return `Unknown path ${path}.`
+}
+
+/** Le refus d'une règle qui nommerait la personne d'un espace personnel sur l'un de ses nœuds (`namesPrivateOwner`). */
+export function privateOwnerRule(path: string): string {
+  return `A rule naming the owner of the private space of ${path} would change nothing: its owner manages it whatever the rules. Share it with a team or another person.`
+}
+
+/**
+ * Refuse, avant toute écriture, une règle qui nommerait (`userId`) la personne de l'espace personnel qui porte le nœud
+ * (`invalid_arguments`, `details.reason` `owner_subject`), comme sur son compte personnel (décidé par Alexis le 18/12/2026).
+ */
+export function refusePrivateOwnerRule(owner: Parameters<typeof namesPrivateOwner>[0], userId: string, path: string): void {
+  if (namesPrivateOwner(owner, userId)) throw new PlatformError("invalid_arguments", privateOwnerRule(path), { reason: "owner_subject" })
 }
 
 /**

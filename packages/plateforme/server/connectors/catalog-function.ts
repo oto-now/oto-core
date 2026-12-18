@@ -46,18 +46,19 @@ export function identityAddress(definition: ConnectorView, auth: UserConsentAuth
 
 /**
  * Les refus que `read` sert : ceux de la fonction, le compte (selon que ses accès se connectent par consentement, par
- * clé, ou les deux), puis la table du connecteur.
+ * clé, ou les deux), puis la table du connecteur. `name` : le connecteur que nomme le refus du compte, comme le refus
+ * d'un appel et le lien de connexion (la clé d'un connecteur privé) ; à défaut, le sien.
  */
-export function refusalLines(definition: ConnectorDefinition, accesses: readonly AccessView[], fn: ConnectorFunctionDefinition): string[] {
+export function refusalLines(definition: ConnectorDefinition, accesses: readonly AccessView[], fn: ConnectorFunctionDefinition, name: string = definition.name): string[] {
   // Sans clé (`auth: none`) : aucun compte, aucun refus de compte.
   const keyless = accesses.every((access) => access.view.auth.kind === "none")
   const consents = accesses.filter((access) => access.view.auth.kind === "oauth2_user").length
   const account =
     consents === accesses.length
-      ? `No ${definition.name} account connected for you, or one to connect again: each person connects their own, the refusal says how.`
+      ? `No ${name} account connected for you, or one to connect again: each person connects their own, the refusal says how.`
       : consents === 0
-        ? `No ${definition.name} account you can use, or one without its secret: the refusal says whom to ask.`
-        : `No ${definition.name} account you can use, or one to connect again or without its secret: connect your own, or ask for one; the refusal says how.`
+        ? `No ${name} account you can use, or one without its secret: the refusal says whom to ask.`
+        : `No ${name} account you can use, or one to connect again or without its secret: connect your own, or ask for one; the refusal says how.`
   return [
     ...fn.refusals.map((refusal) => `${refusal.code}: ${refusal.message}${typeof refusal.when === "number" ? ` (HTTP ${refusal.when})` : ""}`),
     ...(keyless ? [] : [account]),
@@ -121,7 +122,7 @@ export function catalogFunction({ connector, fn, byAccess, schema, refusals }: S
     ...backgroundTraits(fn),
     // Une lecture libre (`free_read`) : `read` l'exécute (`runsByRead`) ; toute autre ne court que par `call`.
     ...(fn.freeRead === true ? { freeRead: true as const } : {}),
-    // Un coût en unité facturée : la fonction exige l'écriture sur le compte qui la sert (`requiredAccountLevel`).
+    // Un coût en unité facturée : chaque appel dépense sur le compte qui la sert ; le niveau exigé reste celui de la classe.
     ...(spendsOnCall(fn) ? { spends: true as const } : {}),
     schema,
     examples: fn.examples.map((example) => ({ ...example.input })),
@@ -133,7 +134,15 @@ export function catalogFunction({ connector, fn, byAccess, schema, refusals }: S
       const prepared = preparedFor(byAccess, fn, context)
       const call = describedCall(prepared, context)
       // Sur la clé de l'hôte, une fonction qui déclare un coût est réservée, puis réglée au grand livre.
-      const ledger = { identity: context.identity, accountId: call.accountId, view: prepared.connector, fn, timeoutMs: prepared.api.timeoutMs }
+      // Servi par l'hôte alors que le client avait son propre compte sous le niveau exigé, ou en erreur : la ligne le dit (`bypassMarked`).
+      const ledger = {
+        identity: context.identity,
+        accountId: call.accountId,
+        view: prepared.connector,
+        fn,
+        timeoutMs: prepared.api.timeoutMs,
+        clientKeyBypassed: context.account?.clientKeyBypassed === true,
+      }
       return ledgeredRun(ledger, args, (meter) => runDescribed(prepared, { ...call, ...(meter ? { meter } : {}) }, args))
     },
     summarize: fn.class === "sensitive" && summary !== undefined ? async (_context, args: Record<string, unknown>) => describedSummary(summary, args) : undefined,

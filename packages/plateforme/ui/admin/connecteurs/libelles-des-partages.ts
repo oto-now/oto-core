@@ -17,6 +17,11 @@ export const NIVEAUX_DU_COMPTE: Record<AccountLevelName, string> = {
 }
 
 /** La couleur de la pastille d'un niveau (`.oto-share-level`), sur les quatre tons du partage d'une page : gris, bleu, vert, violet. */
+/** Le prénom d'une personne, d'après son nom dans l'annuaire : son premier mot, à défaut le nom entier. */
+export function prenomDe(nom: string): string {
+  return nom.trim().split(/\s+/)[0] || nom
+}
+
 export const TON_DU_NIVEAU: Record<AccountLevelName, string> = { none: "none", read: "read", write: "write", sensitive: "manage", manage: "manage" }
 
 /**
@@ -64,3 +69,7 @@ export const REFUS_DE_L_OUVERTURE = {
   organisation: "Seul un administrateur peut le donner à toute l'organisation",
   equipe: "Seul le responsable de l'équipe ou un administrateur peut le donner à l'équipe",
 } as const
+
+/** Le nom accessible de la pastille du propriétaire : « Accès des membres de Marketing », « Accès des membres de l'organisation ». */
+export const accesDesMembres = (owner: { kind: string; teamName?: string }) =>
+  owner.kind === "team" ? `Accès des membres de ${owner.teamName ?? "l'équipe"}` : "Accès des membres de l'organisation"
