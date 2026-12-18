@@ -1,0 +1,2 @@
+### Hosts
+- UI: a dialog foot (`Dialog`, `ConfirmDialog`) too wide for its dialog wraps instead of being cut: its buttons go to a second line, still aligned right, and a label wider than the foot wraps inside its button. « Passer dans <équipe> ? » of the rail, « Changer d'espace… » and « Retirer <nom> ? » open at the default width (520 px) instead of 400 px: with a long team or organisation name, « Annuler » was cut to « uler ». Nothing to do.

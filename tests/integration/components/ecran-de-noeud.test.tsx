@@ -848,6 +848,8 @@ describe("EcranDeNoeud, changer d'espace", () => {
     )
     entreesDuMenu()
     fireEvent.click(screen.getByRole("menuitem", { name: "Changer d'espace…" }))
+    // À la largeur par défaut (520 px) : « Passer dans … » nomme l'espace, et ne tenait pas dans les 400 px de `sm`.
+    expect(screen.getByRole("dialog", { name: "Changer l'espace de « Modèle de relance »" })).not.toHaveAttribute("data-size")
     const dialogue = within(screen.getByRole("dialog", { name: "Changer l'espace de « Modèle de relance »" }))
     const liste = dialogue.getByRole("combobox", { name: "Nouvel espace" })
     // Son propre Privé, l'espace actuel, n'est pas proposé.

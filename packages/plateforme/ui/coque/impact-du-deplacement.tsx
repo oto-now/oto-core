@@ -63,7 +63,10 @@ type ConfirmationProps = { demande: DemandeConfirmee; enCours: boolean; confirme
 
 const nomDeLEspace = (pass: SpacePass) => (pass.space === "all" ? DEPLACEMENT_RAIL.toutLeMonde : pass.name)
 
-/** La question du passage : qui le verra et ce qui suit, son refus s'il en a un, puis ce que change le déplacement sans passer. */
+/**
+ * La question du passage : qui le verra et ce qui suit, son refus s'il en a un, puis ce que change le déplacement sans passer.
+ * À la largeur d'un `Dialog` (`md`, 520 px) : ses trois boutons, dont un qui nomme l'espace, ne tenaient pas dans les 400 px de `sm`.
+ */
 function QuestionDuPassage({ demande, pass, enCours, confirmer, renoncer }: Omit<ConfirmationProps, "confirmer"> & { pass: SpacePass; confirmer: (espace: MoveSpace) => void }) {
   const espace = nomDeLEspace(pass)
   const { impact } = demande
@@ -82,7 +85,7 @@ function QuestionDuPassage({ demande, pass, enCours, confirmer, renoncer }: Omit
     </>
   )
   return (
-    <ConfirmDialog open title={DEPLACEMENT_RAIL.passer(espace)} onCancel={renoncer} footer={pied}>
+    <ConfirmDialog open title={DEPLACEMENT_RAIL.passer(espace)} size="md" onCancel={renoncer} footer={pied}>
       {pass.blocked === null && <p>{CHANGEMENT_D_ESPACE.apercu(pass.viewers, pass.heirs)}</p>}
       {pass.blocked === "owner" && <p>{DEPLACEMENT_RAIL.passageRefuse.owner}</p>}
       {pass.blocked === "heirs" && <p>{DEPLACEMENT_RAIL.passageRefuse.heirs}</p>}

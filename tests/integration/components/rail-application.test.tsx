@@ -790,6 +790,8 @@ describe("RailApplication, moving from the rail (E05-S10, AC-b7)", () => {
     const question = within(await screen.findByRole("dialog", { name: "Passer dans Ventes ?" }))
     expect(question.getByText("3 personnes la verront ; ses 2 sous-pages à vous la suivent.")).toBeInTheDocument()
     expect(question.getAllByRole("button").map((bouton) => bouton.textContent).slice(-3)).toEqual(["Annuler", "Laisser privée", "Passer dans Ventes"])
+    // À la largeur d'un `Dialog` (520 px) : dans les 400 px de `sm`, ces trois boutons débordaient et « Annuler » était rogné.
+    expect(screen.getByRole("dialog", { name: "Passer dans Ventes ?" })).toHaveAttribute("data-size", "md")
     fireEvent.click(question.getByRole("button", { name: "Passer dans Ventes" }))
     await waitFor(() => expect(hote.naviguer).toHaveBeenCalledTimes(1))
     expect(appels[1]).toEqual({ url: "/api/platform/nodes/move", methode: "POST", corps: { path: "conseil", new_path: "ventes/conseil", space: "destination" } })
