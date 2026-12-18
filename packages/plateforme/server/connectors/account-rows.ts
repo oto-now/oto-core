@@ -1,7 +1,9 @@
-// La lecture d'un compte de l'organisation, sans décision ni secret : sa rangée (`accountRows`, colonnes listées) et son
-// propriétaire décrit (`accountOwner`). Module de base, que lisent `accounts.ts` et ses voisins comme `rules.ts` : il
-// n'importe aucun service, pour ne fermer aucun cycle d'import avec le catalogue.
+// La lecture d'un compte de l'organisation, sans décision ni secret : sa rangée (`accountRows`, colonnes listées), son
+// propriétaire décrit (`accountOwner`) et le refus d'un geste sur le compte d'un membre parti (`departedAccountRefusal`).
+// Module de base, que lisent `accounts.ts` et ses voisins comme `rules.ts` : il n'importe aucun service, pour ne fermer
+// aucun cycle d'import avec le catalogue.
 import type { Owner } from "../access"
+import { PlatformError } from "../errors"
 import type { Tx } from "../sql"
 
 /** Propriétaire d'un compte, décrit comme le lit le modèle : « team Ventes », « organisation », « personal ». */
@@ -70,4 +72,16 @@ export function accountOwner(row: AccountRow): AccountOwner {
   }
   if (row.owner_kind === "user") return { kind: "user", teamId: null, userId: row.owner_user_id, description: "personal" }
   return { kind: "org", teamId: null, userId: null, description: "organisation" }
+}
+
+/**
+ * Le refus d'un geste sur le compte personnel d'une personne qui n'est plus membre de l'organisation (`owner_left`), quel
+ * que soit le niveau de l'appelant : nul ne s'en sert ni ne le partage plus, son administrateur le supprime ou en retire
+ * les partages (décidé par Alexis le 15/12/2026). `gesture` : le geste refusé, en tête de phrase (« Sharing »).
+ */
+export function departedAccountRefusal(gesture: string, label: string): PlatformError {
+  return new PlatformError(
+    "forbidden",
+    `${gesture} « ${label} » is not possible: it is the personal account of a former member, which nobody uses any more. An administrator deletes it or removes its shares.`,
+  )
 }

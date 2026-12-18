@@ -33,7 +33,7 @@ import type { Identity } from "../identity"
 import { isJsonObject } from "../json"
 import { orgLimits, requireAdmittedAccountOwner, requireUnderAccountsPerOwner, type LimitScope } from "../limits"
 import { connectorScopeFor } from "../private-connectors/served"
-import { accountOwner, accountRows, type AccountOwner, type AccountRow } from "./account-rows"
+import { accountOwner, accountRows, departedAccountRefusal, type AccountOwner, type AccountRow } from "./account-rows"
 import { creationAccess } from "./accesses"
 import { requireAdmittedOwner } from "./account-owners"
 import { openConnectorForAccount, requireActivable } from "./activations"
@@ -379,12 +379,7 @@ export async function managedAccount(db: PlatformDb, identity: Identity, id: str
   const [row] = await inTransaction(db, `${use.service}: accounts`, (sql) => accountRows(sql, identity.org.id, { id }))
   const level = row ? await accountLevel(db, identity, id) : ACCOUNT_LEVELS.none
   if (!row || level === ACCOUNT_LEVELS.none) throw new PlatformError("not_found", `Unknown account ${id}.`)
-  if (row.owner_left) {
-    throw new PlatformError(
-      "forbidden",
-      `${use.gesture} « ${row.label} » is not possible: it is the personal account of a former member, which nobody uses any more. An administrator deletes it or removes its shares.`,
-    )
-  }
+  if (row.owner_left) throw departedAccountRefusal(use.gesture, row.label)
   if (level < ACCOUNT_LEVELS.manage) {
     const who = await describeOwner(db, identity, accountOwner(row))
     throw new PlatformError("forbidden", `${use.gesture} « ${row.label} » is reserved to those who manage it: ${who}.`)

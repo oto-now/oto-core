@@ -45,7 +45,7 @@ import {
   type Owner,
 } from "./access"
 import { namedAccountRules } from "./account-rule-names"
-import { accountOwner, accountRows } from "./connectors/account-rows"
+import { accountOwner, accountRows, departedAccountRefusal } from "./connectors/account-rows"
 import type { PlatformDb } from "./db"
 import { leadNames, memberDirectory, ruleSubjects, teamsWithLeads } from "./directory"
 import { refuseOwnerTeamBelowOrg, teamPeople } from "./team-people"
@@ -350,7 +350,7 @@ export async function readAccount({ db, sql }: InOperation, identity: Identity, 
     : await requireAccountLevel(db, identity, { id: row.id, label: row.label }, needed === "cleanup" ? ACCOUNT_LEVELS.manage : needed).catch((refusal: unknown) => {
         throw isPlatformError(refusal) && refusal.code === "not_found" ? unknownAccount() : refusal
       })
-  return { id: row.id, label: row.label, owner, level, teamId: kind === "team" ? teamId : null }
+  return { id: row.id, label: row.label, owner, ownerLeft: row.owner_left, level, teamId: kind === "team" ? teamId : null }
 }
 
 /**
@@ -373,7 +373,10 @@ export async function listAccountRules(db: PlatformDb, identity: Identity, accou
  * `setNodeRule`) : pour une équipe, une personne ou toute l'organisation (`subject.kind` `org`, partage des comptes),
  * au niveau `read`, `write`, `sensitive` ou, par l'administrateur, `manage`. La gestion du compte est exigée avant
  * toute écriture ; sans elle, aucune requête d'écriture ne part. Une règle qui nommerait la personne d'un compte
- * personnel est refusée (`invalid_arguments`, `details.reason` `owner_subject`) : elle ne changerait rien. Le journal des partages en garde la trace (déclencheur).
+ * personnel est refusée (`invalid_arguments`, `details.reason` `owner_subject`) : elle ne changerait rien. Toute règle sur
+ * le compte personnel d'une personne partie de l'organisation (`owner_left`) est refusée (`forbidden`), quel que soit le
+ * niveau de l'appelant, comme les autres gestes sur ce compte (`managedAccount`) : son administrateur en retire les
+ * partages (`removeAccountRule`) ou le supprime. Le journal des partages en garde la trace (déclencheur).
  */
 export async function setAccountRule(
   db: PlatformDb,
@@ -385,6 +388,7 @@ export async function setAccountRule(
   const { subject, level } = parsed.data
   return inTransaction(db, "setAccountRule", async (sql) => {
     const account = await readAccount({ db, sql }, identity, parsed.data.accountId, ACCOUNT_LEVELS.manage)
+    if (account.ownerLeft) throw departedAccountRefusal("Sharing", account.label)
     if (account.owner.kind === "user" && subject.kind === "user" && subject.id === account.owner.userId) throw ownerRuleRefusal(account.label)
     if (level === "manage") requireAdmin(identity, "grant the manage level")
     if (subject.kind !== "org") await requireSubject(sql, identity, subject)

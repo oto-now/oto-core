@@ -223,7 +223,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(await stillThere(third.account.id)).toBe(true)
   })
 
-  it("should let a manage rule posed before the departure neither probe, set the secret, rename nor disable the account", async () => {
+  it("should let a manage rule posed before the departure neither probe, set the secret, rename, disable nor share the account", async () => {
     const owner = await member("Rose Lemaire", "admin")
     await setAccountRule(owner.who.db, owner.who.identity, { accountId: owner.account.id, subject: { kind: "user", id: o.people.lea.id }, level: "manage" })
     const renamed = `${owner.account.label} bis`
@@ -239,13 +239,17 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
       await refusal(setAccountSecret(lea.db, lea.identity, { ...byLea, input: { secret: { api_key: "k" } } })),
       await refusal(rename(`${renamed} ter`)),
       await refusal(disableAccount(lea.db, lea.identity, byLea)),
+      await refusal(setAccountRule(lea.db, lea.identity, { accountId: owner.account.id, subject: { kind: "team", id: o.teams.support }, level: "read" })),
     ]
     expect(refusals.map((error) => [error.code, error.message])).toEqual([
       ["forbidden", refused("Probing")],
       ["forbidden", refused("Setting the secret of")],
       ["forbidden", refused("Changing")],
       ["forbidden", refused("Disabling")],
+      ["forbidden", refused("Sharing")],
     ])
+    const [{ rules }] = await fx.admin<{ rules: number }[]>`select count(*)::int as rules from platform.access_rules where account_id = ${owner.account.id}`
+    expect(rules).toBe(1)
     // Son niveau ne change pas : la règle reste, elle ne sert plus.
     expect(await accountLevel(lea.db, lea.identity, owner.account.id)).toBe(4)
     const [row] = await fx.admin<{ label: string; status: string }[]>`select label, status from platform.accounts where id = ${owner.account.id}`
