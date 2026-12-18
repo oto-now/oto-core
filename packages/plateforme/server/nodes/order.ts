@@ -5,13 +5,13 @@
 // position du nœud rangé, le milieu de ses deux nouveaux voisins ; seul un écart devenu trop petit (`POSITION_EPSILON`)
 // renumérote les frères de ce dossier, et eux seuls. Ranger n'est pas modifier : la base garde `updated_at` quand seule
 // `position` change (déclencheur `set_updated_at_position`, HN-E05S10e-1).
-// Décidé par le service : la gestion du nœud, comme « Déplacer » (`requireNodeLevel`, action `move`) ;
-// le frère visé doit être visible et du même parent. Sans lui, le rail ne range que par chemin. Règle provisoire du
-// 18/12/2026 (décidée par Alexis, issue #415) : un nœud du Privé d'une autre personne ne se range pas
-// (`refuseOthersPrivateMove`) ; la renumérotation des frères qu'un rangement entraîne n'en est pas un, et la base ne juge
-// pas la position (`nodes_gesture_guard` : `position` seule libre).
+// Décidé par le service : l'écriture du dossier parent, comme y ajouter une page (décision d'Alexis du 18/12/2026 : gérer
+// la page ne suffit pas, l'ordre appartient à son dossier) ; le frère visé doit être visible et du même parent. Règle
+// provisoire du 18/12/2026 (décidée par Alexis, issue #415) : un nœud du Privé d'une autre personne ne se range pas
+// (`refuseOthersPrivateMove`) ; la renumérotation des frères qu'un rangement entraîne n'en est pas un. La base juge la
+// position de même (`nodes_gesture_guard`, migration 20261218145420 : l'écriture du parent).
 import { placeNodeSchema } from "../../schemas"
-import { ACCESS_LEVELS, requireNodeLevel } from "../access"
+import { ACCESS_LEVELS, describeOwner, nodeLevel } from "../access"
 import type { PlatformDb } from "../db"
 import { changedMeanwhile, inTransaction, invalidInput, PlatformError } from "../errors"
 import type { Identity } from "../identity"
@@ -19,7 +19,7 @@ import type { Mutation } from "../members"
 import type { Tx } from "../sql"
 import { positionBetween } from "./document"
 import { POSITION_STEP } from "./limits"
-import { findNode, unknownNode } from "./lookup"
+import { findNode, parentPath, ROOT_PATH, unknownNode } from "./lookup"
 import { compareSiblings, ownerOf, refuseOthersPrivateMove, teamOf } from "./view"
 
 type Sibling = { id: string; path: string; position: number }
@@ -68,8 +68,8 @@ export async function positionAfter(
 
 /**
  * Range un nœud juste après son frère `after`, en tête avec `null` (AC-b9) : `input` validé par
- * `placeNodeSchema` ; le nœud et le frère lus par `findNode` (inconnus ou invisibles : `not_found`) ; la
- * gestion du nœud exigée avant toute écriture ; le frère doit être du même parent. Une écriture de la
+ * `placeNodeSchema` ; le nœud et le frère lus par `findNode` (inconnus ou invisibles : `not_found`) ; l'écriture
+ * du dossier parent exigée avant toute écriture ; le frère doit être du même parent. Une écriture de la
  * position du nœud, gardée par son parent : un nœud déplacé entre-temps rend `conflict`.
  */
 export async function placeNode(db: PlatformDb, identity: Identity, input: unknown): Promise<Mutation<{ path: string; after: string | null }>> {
@@ -80,7 +80,13 @@ export async function placeNode(db: PlatformDb, identity: Identity, input: unkno
   if (!found) throw unknownNode(path, identity.org.prefix)
   const { node } = found
   if (node.parent_id === null) throw new PlatformError("invalid_arguments", `${node.path} is the root of the tree: it has no siblings.`)
-  if (found.level < ACCESS_LEVELS.manage) await requireNodeLevel(db, identity, { id: node.id, path: node.path }, "move")
+  const parentLevel = await nodeLevel(db, identity, node.parent_id)
+  if (parentLevel < ACCESS_LEVELS.write) {
+    const folder = parentPath(node.path) ?? ROOT_PATH
+    const owner = parentLevel >= ACCESS_LEVELS.read ? await ownerOf(db, node.parent_id) : null
+    const who = owner ? await describeOwner(db, identity, owner) : "those who can write in it"
+    throw new PlatformError("forbidden", `Changing the order of the pages in ${folder} needs the right to write in that folder, reserved to ${who}. Ask them for access.`)
+  }
   // Règle provisoire du 18/12/2026 (#415) : un nœud du Privé d'une autre personne ne se range pas parmi ses frères.
   await refuseOthersPrivateMove(db, identity, node)
   const sibling = after === null ? null : await findNode(db, identity, after)

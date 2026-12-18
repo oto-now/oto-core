@@ -822,6 +822,14 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   comme pendant un appel (`42501` sinon) ; une connexion privilégiée et les fonctions `security definer` ne sont pas
   jugées. Aucune table, colonne ni index ; privilèges redits. Le paquet sans elle : le service décide de même, la base
   admet plus large sous le rôle du serveur. Rien à relancer avant. Rollback dans le fichier.
+- `20261218145420_platform_rangement_juge_en_base.sql` (droits d'accès, § Propriétaires, déplacements, personnel ;
+  décision d'Alexis du 18/12/2026) : `nodes_gesture_guard`, sur le corps de `20261218125549` (partie 1), exige sous une
+  session, pour toute ligne dont `position` change, l'écriture du parent (`node_level_for` ≥ 2), et rien d'autre ; un
+  nœud sans parent ne se range pas (`42501`). L'écriture du parent vaut pour chaque frère renuméroté (`positionAfter`),
+  Privé d'une autre personne compris ; une connexion privilégiée n'est pas jugée. Le reste à l'identique, bloc de la
+  règle provisoire compris. Aucune table, colonne, policy ni index ; même signature, privilèges redits. Le paquet sans
+  elle : le service refuse le rangement, la base l'admet sous une session. Rien à relancer avant. Rollback dans le
+  fichier.
 - `20261218145820_platform_ordre_des_pages.sql` (nœuds et arbre, § Ordre des frères ; E05-S10, AC-b9 ; refonte demandée
   par Alexis le 18/12/2026) : toute page a une position. Déclencheur `nodes_position_at_end` (`before insert or update of
   parent_id`, fonction du même nom, `security invoker`) : une page ajoutée sans position, ou dont le parent change sans
@@ -831,8 +839,13 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   de la plus grande position de son dossier, par chemin (ordre binaire), soit l'ordre servi jusqu'ici ; les positions
   posées et `updated_at` ne bougent pas. Puis `nodes.position` obligatoire (`set not null`, retrait déclaré depuis
   v3.2.0 : ce paquet n'écrit jamais de position nulle que le déclencheur ne remplace). `nodes_gesture_guard` ne change
-  pas. Le paquet sans elle : une page créée sans position se range après les autres par chemin, et ranger n'écrit plus
-  que la page rangée. Rien à relancer avant. Rollback dans le fichier.
+  pas et passe avant le déclencheur : la position posée au changement de parent ne lui est pas soumise, ce changement
+  exigeant déjà l'écriture du parent d'arrivée ; une position fournie par l'appelant n'est pas écrasée et reste jugée.
+  `lock_timeout` de 5 s en tête : `set not null` prend un verrou exclusif sur `nodes` et parcourt la table. Le paquet
+  avec elle : ranger n'écrit que la page rangée, sauf la renumérotation rare des frères du dossier sous un écart de 1e-6
+  (une trentaine de rangements au même endroit), pour laquelle la base exige l'écriture du dossier. Le paquet sans
+  elle : une page créée sans position se range après les autres par chemin. Rien à relancer avant. Rollback dans le
+  fichier.
 
 ## Installer sur un hôte neuf
 
