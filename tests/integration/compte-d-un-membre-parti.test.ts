@@ -215,7 +215,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const revoked = await person(o, insider.user)
     expect(revoked.identity.hasOpenGrant).toBe(false)
     expect((await refusal(listDepartedAccounts(revoked.db, revoked.identity))).message).toBe(`Only an administrator of ${o.org.name} can see the accounts of former members.`)
-    expect((await refusal(deleteAccount(revoked.db, revoked.identity, third.account.id))).message).toBe(`Only an administrator of ${o.org.name} can delete the account of a former member.`)
+    // Un compte qu'il ne voit pas (niveau 0, aucun partage) : introuvable, comme pour tout membre simple.
+    expect((await refusal(deleteAccount(revoked.db, revoked.identity, third.account.id))).message).toBe(`Unknown account ${third.account.id}.`)
     expect(await deleteInBase(revoked, third.account.id)).toEqual([{ deleted: false }])
     expect(await deleteInBase(outsider, third.account.id)).toEqual([{ deleted: false }])
     expect((await refusal(resolveIdentity(outsider.db, o.host, { userId: outsiderUser.id, email: outsiderUser.email }))).code).toBe("not_member")
@@ -288,13 +289,20 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
       await release.promise
     })
     await entered.promise
-    expect((await advisoryLocks(fx.admin, MEMBER_ENTRY_LOCK, key(back.user))).held).toBe(1)
-    const deletion = refusal(deleteAccount(ada.db, ada.identity, back.account.id))
-    const waited = await waitsForAdvisoryLock(fx.admin, MEMBER_ENTRY_LOCK, key(back.user))
-    release.resolve()
-    await entry
-    expect(waited).toBe(true)
-    expect((await deletion).message).toBe(`The owner of « ${back.account.label} » is a member again: only they manage it.`)
+    // La transaction ouverte se ferme quoi qu'il arrive : un échec ne laisse rien pendre.
+    let held = 0
+    let waited = false
+    let deletion: Promise<PlatformError> | null = null
+    try {
+      held = (await advisoryLocks(fx.admin, MEMBER_ENTRY_LOCK, key(back.user))).held
+      deletion = refusal(deleteAccount(ada.db, ada.identity, back.account.id))
+      waited = await waitsForAdvisoryLock(fx.admin, MEMBER_ENTRY_LOCK, key(back.user))
+    } finally {
+      release.resolve()
+      await entry
+    }
+    expect([held, waited]).toEqual([1, true])
+    expect((await deletion)?.message).toBe(`The owner of « ${back.account.label} » is a member again: only they manage it.`)
     expect(await stillThere(back.account.id)).toBe(true)
 
     // La suppression d'abord : le retour attend sa fin ; le compte est parti, la personne revient sans lui.
@@ -309,9 +317,14 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
       return row.deleted
     })
     await deleted.promise
-    const returning = fx.addMember(o.org.id, gone.user.id, { profile: { name: "Hugo Faure" } })
-    const blocked = await waitsForAdvisoryLock(fx.admin, MEMBER_ENTRY_LOCK, key(gone.user))
-    commit.resolve()
+    let blocked = false
+    let returning: Promise<void> = Promise.resolve()
+    try {
+      returning = fx.addMember(o.org.id, gone.user.id, { profile: { name: "Hugo Faure" } })
+      blocked = await waitsForAdvisoryLock(fx.admin, MEMBER_ENTRY_LOCK, key(gone.user))
+    } finally {
+      commit.resolve()
+    }
     expect(await removal).toBe(true)
     await returning
     expect(blocked).toBe(true)

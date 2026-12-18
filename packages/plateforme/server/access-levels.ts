@@ -419,6 +419,15 @@ export function departedAccountCleanup(caller: Caller, account: AccountFact & { 
   return caller.isOrgAdmin && account.orgId === caller.orgId && account.owner.kind === "user" && account.ownerLeft
 }
 
+/**
+ * L'appelant peut-il supprimer ce compte ou en retirer les partages sans s'en servir (`departedAccountCleanup`) : son
+ * administrateur, sur le compte personnel d'une personne qui n'est plus membre (`ownerLeft`, lu par `accountRows`).
+ * Précondition : le compte lu dans l'organisation de l'identité. Servi par `access.ts`.
+ */
+export function mayCleanDepartedAccount(identity: Identity, account: { id: string; owner: Owner; ownerLeft: boolean }): boolean {
+  return departedAccountCleanup(callerOf(identity), { ...account, orgId: identity.org.id })
+}
+
 /** Rendre personnel ce qui ne l'était pas : propriétaire effectif `user` après, pas avant. */
 function becomesPersonal(before: Owner | null, after: Owner | null): boolean {
   return after?.kind === "user" && before?.kind !== "user"
