@@ -5,7 +5,8 @@
 
 .banc { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-4); padding: var(--space-4); }
 @media (min-width: 1200px) { .banc { grid-template-columns: minmax(0, 1fr) 420px; align-items: start; } }
-.banc-page { inline-size: 100%; max-inline-size: 820px; margin-inline: auto; padding: var(--space-5); border-radius: var(--r-island); background: var(--island); }
+/* La marge gauche tient la gouttière (« + » et poignée, deux cases de `--space-6`), comme la marge de la page d'un nœud. */
+.banc-page { inline-size: 100%; max-inline-size: 860px; margin-inline: auto; padding: var(--space-5) var(--space-5) var(--space-5) calc(var(--space-6) * 2 + var(--space-5)); border-radius: var(--r-island); background: var(--island); }
 @media (max-width: 640px) { .banc { padding: var(--space-2); } .banc-page { padding: var(--space-3); } }
 .banc-entete { margin-block-end: var(--space-5); }
 .banc-entete h1 { margin: var(--space-1) 0; font-size: var(--fs-xl); font-weight: var(--fw-bold); color: var(--title); }

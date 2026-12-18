@@ -21,15 +21,19 @@ import { LIST_DEPTH_MAX } from "../../../schemas/blocks"
 import { LIEN } from "../../components/classes"
 import { adresseSansIdentifiants, cibleDe, titreDuLien, type CiblesDesLiens } from "../en-ligne"
 import { EDITEUR_RICHE } from "./libelles"
+import { deplacerDUnRang } from "./gestes-des-blocs"
 import { gestesAuDoigt, invites } from "./greffons-de-la-vue"
 import { contenuDuTexte } from "./lecture"
 import { autoliens, clicSurUnLien, liensCoupes } from "./liens"
 import { adresseSure, BLOC_ATOME, CASE_A_COCHER, ELEMENT_DE_LISTE, extensionsDuDocument, type Surcharges } from "./schema"
+import { selectionDeBlocs } from "./selection-de-blocs"
 import { VueDUnAtome, VueDuDiagramme } from "./vues-de-noeud"
 
 /** Ce que la vue confie à l'écran : ⌘S, le panneau du lien, le clavier d'une liste ouverte (« / », « @ »). */
 export type GestesDeLaVue = {
   enregistrer: () => void
+  /** Une phrase dans la ligne d'annonce de l'éditeur ; `annulable` : elle porte « Annuler » (⌘Z). */
+  annoncer: (message: string, annulable?: boolean) => void
   ouvrirLeLien: () => void
   /** La liste ouverte prend la touche : `true` si elle la garde. */
   clavier: { current: ((evenement: KeyboardEvent) => boolean) | null }
@@ -271,6 +275,9 @@ function clavierDeLaVue(options: OptionsDeLaVue) {
           return true
         },
         "Mod-Enter": () => editor.commands.exitCode(),
+        // Le bloc du curseur d'un rang, un titre avec sa section, comme dans l'éditeur actuel (⌥↑, ⌥↓).
+        "Alt-ArrowUp": () => deplacerLeBloc(editor, -1),
+        "Alt-ArrowDown": () => deplacerLeBloc(editor, 1),
         "Shift-Enter": () => (editor.state.selection.$from.parent.type.spec.code ? false : editor.commands.insertContent({ type: "saut" })),
         Enter: () => {
           // À la fin d'un titre ou d'une citation, un Texte vide suit : la scission n'y emporte ni niveau ni ton.
@@ -307,7 +314,6 @@ function clavierDeLaVue(options: OptionsDeLaVue) {
     },
     addProseMirrorPlugins() {
       return [
-        new Plugin({ props: { handleKeyDown: (_vue, evenement) => options.clavier.current?.(evenement) ?? false } }),
         history({ newGroupDelay: 500 }),
         clicSurUnLien(),
         autoliens(),
@@ -320,6 +326,24 @@ function clavierDeLaVue(options: OptionsDeLaVue) {
 }
 
 /** Les extensions de la vue : celles du document, avec leur rendu et leurs règles, puis le clavier de la vue. */
+/** Le bloc du curseur d'un rang : la transaction de `deplacerDUnRang`, s'il bouge. */
+function deplacerLeBloc(editor: Editor, pas: -1 | 1): boolean {
+  const tr = deplacerDUnRang(editor.state, editor.state.selection.$from.index(0), pas)
+  if (tr) editor.view.dispatch(tr)
+  return true
+}
+
+/**
+ * L'ordre des touches : une liste ouverte (« / », « @ ») d'abord, puis la sélection de blocs, puis le clavier de la vue.
+ * Une extension par rang, chacune avant la suivante (`priority`).
+ */
+function ordreDesTouches(options: OptionsDeLaVue) {
+  return [
+    Extension.create({ name: "listesDeLaVue", priority: 1200, addProseMirrorPlugins: () => [new Plugin({ props: { handleKeyDown: (_vue, evenement) => options.clavier.current?.(evenement) ?? false } })] }),
+    Extension.create({ name: "selectionDesBlocs", priority: 1100, addProseMirrorPlugins: () => [selectionDeBlocs(options.annoncer)] }),
+  ]
+}
+
 export function extensionsDeLaVue(options: OptionsDeLaVue) {
-  return [...extensionsDuDocument(surchargesDeLaVue(options)), clavierDeLaVue(options)]
+  return [...extensionsDuDocument(surchargesDeLaVue(options)), ...ordreDesTouches(options), clavierDeLaVue(options)]
 }

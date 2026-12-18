@@ -60,3 +60,23 @@
 .oto-editeur-bulle-saisie .oto-input { inline-size: min(320px, 70vw); }
 .oto-editeur-bulle-saisie .oto-editeur-bulle-gestes { margin-block-start: var(--space-1); }
 .oto-editeur-menu-bouton[data-principal] { background: var(--oto-bg); color: var(--oto-ink); }
+
+/* ── Étape 5 : la gouttière, à la place qu'elle a dans l'éditeur actuel (`blocks.css`, `.oto-block-gutter`) : deux cases de `--space-6`, le « + » puis la poignée, à gauche du bloc, alignées sur sa première ligne. */
+.oto-editeur-zone { position: relative; }
+.oto-editeur-gouttiere { --block-slot: var(--space-6); position: absolute; z-index: 5; display: flex; align-items: flex-start; inline-size: calc(var(--block-slot) * 2); padding-block-start: var(--space-1); transform: translateX(-100%); }
+.oto-editeur-gouttiere > .oto-block-insert,
+.oto-editeur-gouttiere > .oto-block-handle { display: flex; flex: none; align-items: center; justify-content: center; inline-size: var(--block-slot); }
+.oto-editeur-gouttiere [data-geste="poignee"] { cursor: grab; touch-action: none; }
+.oto-editeur-gouttiere[data-tenue] [data-geste="poignee"] { cursor: grabbing; }
+/* Au doigt, ni « + » ni poignée : « / » reste la voie d'insertion, comme dans l'éditeur actuel. */
+@media (hover: none) { .oto-editeur-gouttiere { display: none; } }
+
+/* Un bloc sélectionné : le fond et le contour de la sélection de blocs de l'éditeur actuel (`editeur.css`) ; le curseur et la sélection de texte se taisent. */
+.oto-editeur-bloc-selectionne { border-radius: var(--r-ctrl); background: var(--oto-bg); outline: 1px solid var(--oto-ink); outline-offset: 2px; }
+@media (forced-colors: active) { .oto-editeur-bloc-selectionne { outline: 2px solid Highlight; } }
+.oto-editeur-riche-texte[data-blocs-selectionnes] { caret-color: transparent; }
+.oto-editeur-riche-texte[data-blocs-selectionnes] ::selection { background: transparent; }
+
+/* Où un glissé pose son groupe : une ligne entre deux blocs. */
+.oto-editeur-ligne-de-depot { position: absolute; z-index: 6; inset-inline: 0; block-size: 2px; margin-block-start: -1px; border-radius: 1px; background: var(--oto-ink); pointer-events: none; }
+.oto-editeur-zone > .oto-rectangle-de-selection { position: absolute; z-index: 6; pointer-events: none; }
