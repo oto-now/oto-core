@@ -23,7 +23,7 @@ import { findTarget, NODE_SQL_COLUMNS, nodeAddress, type NodeRow, type NodeTarge
 import { structureOf } from "./move"
 import { freePath, lastSegment } from "./segments"
 import { sharedWith, sharedWithLine } from "./trash-impact"
-import { ownerOf, teamOf } from "./view"
+import { ownerOf, refuseOthersPrivateMove, teamOf } from "./view"
 
 /** Jours passés à la corbeille avant la purge (AC-b11). */
 export const TRASH_DAYS = 30
@@ -193,7 +193,8 @@ async function trashedNode(db: PlatformDb, identity: Identity, path: string): Pr
 /**
  * Où revient un nœud restauré (HN-E05S10e-4) : sous son parent s'il est vivant ; sinon sous son plus
  * proche ancêtre vivant (un espace personnel, le dossier d'une équipe ou la racine ne vont jamais à la
- * corbeille), qu'il faut pouvoir écrire, à un chemin libre au même segment.
+ * corbeille), qu'il faut pouvoir écrire, à un chemin libre au même segment. Revenir sous un autre parent déplace le
+ * nœud : un nœud du Privé d'une autre personne ne le fait pas (`refuseOthersPrivateMove`, règle provisoire du 18/12/2026).
  */
 async function restorePlace(db: PlatformDb, identity: Identity, node: NodeRow): Promise<{ parentId: string; path: string } | null> {
   const paths = ancestorPaths(node.path)
@@ -201,6 +202,8 @@ async function restorePlace(db: PlatformDb, identity: Identity, node: NodeRow): 
     select id, path, deleted_at::text from platform.nodes where org_id = ${identity.org.id} and path = any(${paths})`)
   const parent = ancestors.find((row) => row.id === node.parent_id)
   if (parent && parent.deleted_at === null) return null
+  // Règle provisoire du 18/12/2026 (#415) : revenir sous un autre parent est un déplacement, réservé à la personne du Privé.
+  await refuseOthersPrivateMove(db, identity, node)
   const live = ancestors.filter((row) => row.deleted_at === null).sort((a, b) => b.path.length - a.path.length)[0]
   if (!live) throw new PlatformError("internal", "Internal error.")
   if ((await nodeLevel(db, identity, live.id)) < ACCESS_LEVELS.write) {

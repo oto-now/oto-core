@@ -137,14 +137,16 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
       () => null,
       (error: { code?: string; message?: string }) => error,
     )
-    expect(refusal).toMatchObject({ code: "forbidden", message: expect.stringContaining(`${root} is in the private space of`) })
+    // Depuis la règle provisoire du 18/12/2026 (#415), le déplacement lui-même est refusé d'abord : seule Léa le déplace.
+    const lea = ref.people.lea.name
+    expect(refusal).toMatchObject({ code: "forbidden", message: `${root} is in the private space of ${lea}: only that person moves it.` })
     expect(writesOf(spy.sent)).toEqual([])
-    // Le même refus que le transfert (`changeSpace`, `transferOwner`), au même code.
+    // Le refus du transfert (`changeSpace`, `transferOwner`), au même code, pour le changement d'espace.
     const transfer = await changeSpace(claire.db, claire.identity, { path: root, space: "team:ventes" }).then(
       () => null,
       (error: { code?: string; message?: string }) => error,
     )
-    expect(transfer).toMatchObject({ code: refusal?.code, message: refusal?.message })
+    expect(transfer).toMatchObject({ code: refusal?.code, message: `${root} is in the private space of ${lea}: only that person changes its space.` })
     expect([await spaceAt(ref, root), await spaceAt(ref, target)]).toEqual(["lea", "absent"])
   })
 

@@ -225,16 +225,21 @@ describe.skipIf(!sqlConfigured || fieldsPending)(suite, { timeout: NETWORK_TIMEO
       expect(await codeOf(lea.db.tx((sql) => sql`insert into platform.connectors (name) values (${`c_${hex(3)}`})`))).toBe("42501")
     })
 
-    it("should give the ciphertext to a member of the account's organisation only (AC10)", async () => {
+    it("should give the ciphertext to whoever uses the account only, never outside its organisation (AC10)", async () => {
       const live = await orgAccount("reel")
       const ada = as("ada")
       await setAccountSecret(ada.db, ada.identity, { account_id: live.id, input: { secret: { api_key: newSecret() } } })
       const other = await fx.createOrg()
       const stranger = await fx.createUser()
       await fx.addMember(other.id, stranger.id, { role: "admin" })
-      const read = (db: PlatformDb) => db.tx((sql) => sql<{ secret: string | null }[]>`select platform.account_secret(${live.id}) as secret`)
-      expect((await read(as("lea").db))[0].secret).toBe(await ciphertextOf(live.id))
-      expect((await read(fx.as(stranger)))[0].secret).toBeNull()
+      const read = (db: PlatformDb, id: string) => db.tx((sql) => sql<{ secret: string | null }[]>`select platform.account_secret(${id}) as secret`)
+      expect((await read(as("lea").db, live.id))[0].secret).toBe(await ciphertextOf(live.id))
+      expect((await read(fx.as(stranger), live.id))[0].secret).toBeNull()
+      // Le compte personnel d'Ada, sans règle : Léa ne s'en sert pas, son chiffré ne lui est pas rendu (20261218132840).
+      const own = await fx.createAccount(o.org.id, { connector: LIVE, ownerKind: "user", ownerUserId: o.people.ada.id, label: `Crm Ada ${hex(3)}`, mode: "reel" })
+      await setAccountSecret(ada.db, ada.identity, { account_id: own, input: { secret: { api_key: newSecret() } } })
+      expect((await read(ada.db, own))[0].secret).toBe(await ciphertextOf(own))
+      expect((await read(as("lea").db, own))[0].secret).toBeNull()
     })
 
     it("should hand the decrypted secret to the function of a live account, and to it only (AC11)", async () => {
