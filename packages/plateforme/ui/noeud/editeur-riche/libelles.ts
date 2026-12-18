@@ -31,6 +31,8 @@ export const EDITEUR_RICHE = {
   ouvrir: "Ouvrir",
   modifier: "Modifier",
   retirer: "Retirer",
+  copier: "Copier",
+  copie: "Copié",
   texteDuLien: "Texte",
   cheminDeLaPage: "Chemin de la page",
   nouveauLien: "Nouveau lien",

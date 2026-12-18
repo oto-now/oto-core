@@ -125,22 +125,21 @@ const ellipse = () => {
 }
 
 /**
- * Une adresse nue longue se montre coupée au milieu, comme à la lecture (E11-S15, AC-b10) ; le curseur dedans la montre
- * entière, pour l'écrire. Le texte du document, et donc le markdown stocké, garde l'adresse entière.
+ * Une adresse nue longue se montre coupée au milieu, comme à la lecture (E11-S15, AC-b10), et le reste pendant qu'on écrit
+ * autour d'elle ou dedans (décision de JB du 18/12/2026) : la ligne ne s'allonge jamais sous la frappe. Son adresse se
+ * change par la bulle du lien. Le texte du document, et donc le markdown stocké, garde l'adresse entière.
  */
 export function liensCoupes(): Plugin {
   const decorer = (etat: EditorState) => {
     const decorations: Decoration[] = []
     const type = etat.schema.marks.lien
-    const { from, to } = etat.selection
     etat.doc.descendants((noeud, position) => {
       if (!noeud.isText) return
       const marque = noeud.marks.find((une) => une.type === type)
       const href: unknown = marque?.attrs.href
       if (!marque || typeof href !== "string" || marque.attrs.forme === "markdown") return
       const parties = partiesMontrees(noeud.text ?? "", href)
-      const fin = position + noeud.nodeSize
-      if (!parties || (from <= fin && to >= position)) return
+      if (!parties) return
       const cache = (de: number, a: number) => a > de && decorations.push(Decoration.inline(position + de, position + a, { class: "oto-editeur-cache" }))
       decorations.push(Decoration.widget(position + parties.tete, ellipse, { side: -1, ignoreSelection: true }))
       cache(parties.tete, parties.queue[0])
@@ -152,8 +151,9 @@ export function liensCoupes(): Plugin {
 }
 
 /**
- * Le clic sur un lien pose le curseur, et la bulle du lien s'ouvre ; ⌘ ou Ctrl + clic l'ouvre : une page citée dans
- * l'onglet, une adresse web dans un nouvel onglet. Le navigateur ne suit jamais lui-même un lien du document.
+ * Le clic sur un lien l'ouvre (décision de JB du 18/12/2026) : une adresse web dans un nouvel onglet, une page d'oto dans
+ * l'onglet, comme le lecteur ; ⌘ ou Ctrl + clic l'ouvre dans un nouvel onglet. Au doigt, un toucher ne l'ouvre pas : il y
+ * pose le curseur, et la barre du lien s'ouvre (`bulle-du-lien.tsx`). Le navigateur ne suit jamais lui-même un lien du document.
  */
 export function clicSurUnLien(): Plugin {
   const lienSous = (cible: EventTarget | null, racine: HTMLElement) => {
@@ -167,9 +167,10 @@ export function clicSurUnLien(): Plugin {
           const lien = lienSous(evenement.target, view.dom)
           if (!lien) return false
           evenement.preventDefault()
-          if (!(evenement.metaKey || evenement.ctrlKey)) return false
-          if (lien.dataset.lienDePage !== undefined) window.location.assign(lien.href)
-          else window.open(lien.href, "_blank", "noopener,noreferrer")
+          if (window.matchMedia("(hover: none)").matches) return false
+          const nouvelOnglet = evenement.metaKey || evenement.ctrlKey || lien.dataset.lienDePage === undefined
+          if (nouvelOnglet) window.open(lien.href, "_blank", "noopener,noreferrer")
+          else window.location.assign(lien.href)
           return true
         },
       },

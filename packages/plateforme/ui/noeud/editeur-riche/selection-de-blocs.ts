@@ -75,6 +75,8 @@ function toucher(vue: EditorView, evenement: KeyboardEvent, annoncer: (message: 
   if (!selection) {
     // Échap dans le texte : le bloc du curseur, seul (HN-E11S17-a5).
     if (evenement.key !== "Escape" || evenement.defaultPrevented) return false
+    // Une sélection de texte se replie d'abord (le clavier de la vue) : le menu de mise en forme se ferme.
+    if (!etat.selection.empty) return false
     const rang = rangDe(etat.doc, etat.selection.from)
     return envoyer(poser(etat.tr, plage(etat, rang, rang)))
   }

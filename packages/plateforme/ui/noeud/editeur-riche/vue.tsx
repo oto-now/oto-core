@@ -30,6 +30,7 @@ import { annulerLesModifications, EtatDeLEditeur } from "./etat-de-l-editeur"
 import { markdownDes } from "./gestes-des-blocs"
 import { Gouttiere } from "./gouttiere"
 import { MenuDeMiseEnForme } from "./menu-de-mise-en-forme"
+import { PiedDuDocument } from "./pied-du-document"
 import { ListesDeSaisie } from "./saisies-de-la-vue"
 import { schemaDuDocument } from "./schema"
 import { lireLaPage, SynchronisationDuDocument, type EtatDeLaSynchronisation } from "./synchronisation"
@@ -160,6 +161,7 @@ export function VueDuDocument(props: VueDuDocumentProps) {
             <EditorContent editor={editor} />
             {fichiersEtCadres.rendu}
           </FournisseurDesBlocsComposes>
+          {editor && <PiedDuDocument editor={editor} />}
           {editor && <Gouttiere editor={editor} zone={zone} annoncer={(message) => gestes.annoncer(message, true)} composes={{ registre, gestes: gestesComposes, fichiers: fichiersEtCadres }} />}
         </div>
         {editor && <MenuDeMiseEnForme editor={editor} ouvrirLeLien={ouvrirLeLien} />}

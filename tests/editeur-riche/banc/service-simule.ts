@@ -41,6 +41,8 @@ export class ServiceSimule {
   readonly fichiers = new Map<string, { id: string; name: string; size: number; mime: string }>()
   /** Le refus que recevra la prochaine écriture (403, 401…), pour éprouver les alertes de l'éditeur. */
   prochainRefus: { code: string; statut: number } | null = null
+  /** Les fils de commentaires ouverts dans le banc. */
+  fils: unknown[] = []
   private readonly abonnes = new Set<() => void>()
 
   constructor(blocs: readonly BlocDExemple[] = BLOCS_D_EXEMPLE) {
@@ -161,6 +163,17 @@ export class ServiceSimule {
         if ("refus" in issue) return repondre({ error: { code: issue.refus } }, issue.refus === "not_found" ? 404 : 409)
         return repondre({ data: { revision: this.revision, status: this.tampon ? "draft" : "published", draft_stamp: this.tampon, touched: issue.touched } })
       }
+      // Les commentaires et l'historique, réduits à ce que montrent les gestes d'un bloc : un fil s'ouvre et se lit.
+      // `ressource` est le chemin seul, sans sa requête (`?path=`).
+      if (ressource === "comments" && init?.method !== "POST") return repondre({ data: { path: CHEMIN_DE_LA_PAGE, threads: this.fils, readers: [], mailEnabled: false } })
+      if (ressource === "comments" && init?.method === "POST") {
+        const corps = JSON.parse(String(init.body)) as { block?: string; quote?: string; text: string }
+        const quand = new Date().toISOString()
+        const fil = { id: nouvelId(), status: "open", anchor: corps.block ? "intact" : "page", block: corps.block ?? null, quote: corps.quote ?? null, section: null, canResolve: true, resolvedBy: null, resolvedAt: null, createdAt: quand, waitingAssistant: false, unread: false, comments: [{ id: nouvelId(), author: "Vous", mine: true, text: corps.text, mentions: [], createdAt: quand, editedAt: null, toAssistant: false, viaAssistant: false }] }
+        this.fils = [fil, ...this.fils]
+        return repondre({ data: { thread: fil } })
+      }
+      if (ressource === "nodes/history") return repondre({ data: { path: CHEMIN_DE_LA_PAGE, kind: "page", revision: this.revision, writable: true, entries: [], next: null } })
       if (ressource === "nodes/view") return repondre({ data: this.vue() })
       if (ressource === "nodes/revision") return repondre({ data: { path: CHEMIN_DE_LA_PAGE, revision: this.revision } })
       if (ressource === "search/recent") return repondre({ data: { matches: PAGES_DE_L_ESPACE.slice(0, 5).map(trouve) } })

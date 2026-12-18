@@ -24,7 +24,7 @@ const ecritures = (page: Page) => page.evaluate(() => window.banc.journal.filter
 async function placer(page: Page, position: number) {
   await page.evaluate((position) => {
     const editeur = (globalThis.document.querySelector(".oto-editeur-riche-texte") as HTMLElement & { editor: Editor }).editor
-    editeur.commands.focus()
+    editeur.view.focus()
     editeur.commands.setTextSelection(position)
   }, position)
 }
@@ -116,4 +116,86 @@ test("sélectionne les blocs couverts par un rectangle tiré depuis la marge", a
   await page.mouse.move(cadre.x - 50, troisieme.y + 4, { steps: 10 })
   await page.mouse.up()
   await expect(page.locator(".oto-editeur-bloc-selectionne")).toHaveCount(3)
+})
+
+test("centre la poignée sur la première ligne de chaque type de bloc, à 1 px près", async ({ page }) => {
+  // Un bloc de chaque type de la page d'exemple : titres 1, 2 et 3, Texte, liste, case à cocher, citation, code.
+  const types: [string, string][] = [
+    ["titre 1", "h2.oto-reader-heading"],
+    ["titre 2", "h3.oto-reader-heading"],
+    ["titre 3", "h4.oto-reader-heading"],
+    ["texte", ":scope > p.oto-reader-para"],
+    ["liste", ":scope > ul.oto-reader-list"],
+    ["case à cocher", ":scope > ul.oto-editeur-cases"],
+    ["citation", ":scope > .oto-editeur-citation"],
+    ["code", ":scope > pre.oto-editeur-code"],
+  ]
+  const ecarts: Record<string, number> = {}
+  for (const [nom, selecteur] of types) {
+    const bloc = documentDe(page).locator(selecteur).first()
+    await bloc.scrollIntoViewIfNeeded()
+    // Dans le rembourrage, loin des coins arrondis (Firefox ne touche pas un bloc de code hors de son arrondi).
+    await bloc.hover({ position: { x: 8, y: 8 } })
+    const poignee = page.getByRole("button", { name: /^Actions sur ce bloc/ })
+    await expect(poignee).toBeVisible()
+    // Le centre de la première ligne, lu sur le premier caractère du bloc, sans passer par l'éditeur.
+    const ligne = await bloc.evaluate((element) => {
+      const marcheur = document.createTreeWalker(element, NodeFilter.SHOW_TEXT, { acceptNode: (texte) => (texte.textContent?.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP) })
+      const texte = marcheur.nextNode()
+      if (!texte) return null
+      const plage = document.createRange()
+      plage.setStart(texte, 0)
+      plage.setEnd(texte, 1)
+      const cadre = plage.getBoundingClientRect()
+      return cadre.top + cadre.height / 2
+    })
+    const cadre = await poignee.boundingBox()
+    if (ligne === null || !cadre) throw new Error(`${nom} : première ligne introuvable`)
+    ecarts[nom] = Math.round(Math.abs(cadre.y + cadre.height / 2 - ligne) * 10) / 10
+  }
+  expect(Object.entries(ecarts).filter(([, ecart]) => ecart > 1)).toEqual([])
+})
+
+test("montre à droite du bloc survolé « Commenter ce bloc » et « Historique du bloc »", async ({ page }) => {
+  await blocs(page).nth(3).hover()
+  await expect(page.getByRole("button", { name: /^Commenter ce bloc/ })).toBeVisible()
+  await expect(page.getByRole("button", { name: /^Historique du bloc/ })).toBeVisible()
+  const [bloc, commenter] = await Promise.all([blocs(page).nth(3).boundingBox(), page.getByRole("button", { name: /^Commenter ce bloc/ }).boundingBox()])
+  if (!bloc || !commenter) throw new Error("bloc introuvable")
+  expect(commenter.x).toBeGreaterThan(bloc.x + bloc.width / 2)
+  await page.getByRole("button", { name: /^Commenter ce bloc/ }).click()
+  // Le panneau des commentaires s'ouvre, comme depuis l'éditeur actuel.
+  await expect(page.locator(".oto-two-columns-aside")).toBeVisible()
+})
+
+test("« Voir le code » d'un diagramme déplie son code sous le dessin, sans cacher le dessin ni ouvrir la source", async ({ page }) => {
+  const diagramme = documentDe(page).locator(".oto-editeur-diagramme").first()
+  await diagramme.scrollIntoViewIfNeeded()
+  const voir = diagramme.getByText("Voir le code")
+  await expect(voir).toBeVisible({ timeout: 15_000 })
+  await voir.click()
+  const code = diagramme.locator("details.oto-diagramme-code")
+  await expect(code).toHaveAttribute("open", "")
+  const dessin = diagramme.locator(".oto-editeur-diagramme-lu svg").first()
+  await expect(dessin).toBeVisible()
+  await expect(diagramme.locator(".oto-editeur-source")).toBeHidden()
+  // Le code se lit sous le dessin, jamais par-dessus.
+  const [cadreDuDessin, cadreDuCode] = await Promise.all([dessin.boundingBox(), code.boundingBox()])
+  expect(cadreDuCode!.y).toBeGreaterThanOrEqual(cadreDuDessin!.y + cadreDuDessin!.height - 1)
+  await voir.click()
+  await expect(code).not.toHaveAttribute("open", "")
+  await expect(dessin).toBeVisible()
+})
+
+test("montre un diagramme dessiné, son code replié ; un clic montre sa source, qu'on écrit", async ({ page }) => {
+  const diagramme = documentDe(page).locator(".oto-editeur-diagramme").first()
+  await diagramme.scrollIntoViewIfNeeded()
+  await expect(diagramme.locator(".oto-editeur-source")).toBeHidden()
+  await expect(diagramme.getByText("Voir le code")).toBeVisible({ timeout: 15_000 })
+  await diagramme.locator(".oto-editeur-diagramme-lu").click({ position: { x: 20, y: 20 } })
+  await expect(diagramme.locator(".oto-editeur-source")).toBeVisible()
+  await page.keyboard.type("\n  F --> G[Fin]")
+  await expect.poll(() => page.evaluate(() => window.banc.blocs.find((bloc) => bloc.type === "mermaid")?.text), POLL).toContain("F --> G[Fin]")
+  await placer(page, 0)
+  await expect(diagramme.locator(".oto-editeur-source")).toBeHidden()
 })

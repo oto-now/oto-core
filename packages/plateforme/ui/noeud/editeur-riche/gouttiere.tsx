@@ -30,11 +30,14 @@ const SEUIL_PX = 4
 /** La bande des bords de la fenêtre où un glissé fait défiler la page, et le pas par image. */
 const BANDE_PX = 40
 const PAS_PX = 12
-/** La marge où le pointeur montre encore la gouttière : ses deux cases, et la bulle à droite. */
+/** La marge où le pointeur montre encore la gouttière : ses deux cases, et les gestes du bloc à droite. */
 const MARGE_PX = 64
+/** Le centre de la première ligne d'un bloc sans texte : 4 px de rembourrage, puis la moitié d'un bouton `sm`. */
+const HAUT_D_UN_ATOME_PX = 18
 
 
-type Place = { haut: number; gauche: number; droite: number }
+/** La place de la gouttière et de la rangée du bloc : `centre`, le centre de sa première ligne ; le cadre du bloc. */
+type Place = { centre: number; haut: number; bas: number; gauche: number; droite: number }
 
 type GouttiereProps = { editor: Editor; zone: HTMLElement | null; annoncer: (message: string) => void; composes: Composes }
 
@@ -63,6 +66,26 @@ function rangDuCurseur(editor: Editor): number {
   const actif = document.activeElement
   const dansUnChamp = actif instanceof HTMLElement && actif !== editor.view.dom && editor.view.dom.contains(actif)
   return dansUnChamp ? editor.state.doc.resolve(editor.view.posAtDOM(actif, 0)).index(0) : editor.state.selection.$from.index(0)
+}
+
+/**
+ * Le centre de la première ligne d'un bloc, dans la fenêtre : celle de son premier texte, lue comme le curseur la dessine ;
+ * pour un bloc sans texte (tableau, fichier, cadre, séparateur), la première ligne de l'éditeur actuel (`HAUT_D_UN_ATOME_PX`).
+ */
+export function centreDeLaPremiereLigne(editor: Editor, rang: number, element: HTMLElement): number {
+  const { doc } = editor.state
+  const debut = positionDuBloc(doc, rang)
+  const bloc = doc.child(rang)
+  // Le bloc lui-même s'il est un texte (Texte, titre, citation, code), sinon son premier texte (un élément, une case).
+  let texte: number | null = bloc.isTextblock ? debut + 1 : null
+  bloc.descendants((noeud, position) => {
+    if (texte !== null) return false
+    if (noeud.isTextblock) texte = debut + 1 + position + 1
+    return texte === null
+  })
+  if (texte === null) return element.getBoundingClientRect().top + HAUT_D_UN_ATOME_PX
+  const ligne = editor.view.coordsAtPos(texte, 1)
+  return (ligne.top + ligne.bottom) / 2
 }
 
 /** La limite où un glissé pose son groupe : avant le bloc sous le pointeur, ou après lui dans sa moitié basse. */
@@ -145,10 +168,10 @@ export function Gouttiere({ editor, zone, annoncer, composes }: GouttiereProps) 
       const cadre = lu.element.getBoundingClientRect()
       const repere = zone.getBoundingClientRect()
       setRang(lu.rang)
-      setPlace({ haut: cadre.top - repere.top, gauche: cadre.left - repere.left, droite: cadre.right - repere.left })
+      setPlace({ centre: centreDeLaPremiereLigne(editor, lu.rang, lu.element) - repere.top, haut: cadre.top - repere.top, bas: cadre.bottom - repere.top, gauche: cadre.left - repere.left, droite: cadre.right - repere.left })
     }
-    // Le pointeur sur le document, ou dans sa marge (la gouttière, la bulle) : un cadre intégré garde ses propres
-    // mouvements, on l'approche donc par la marge.
+    // Le pointeur sur le document ou dans sa marge (la gouttière, les gestes du bloc) : un cadre intégré garde ses
+    // propres mouvements, on l'approche donc par la marge.
     const survol = (evenement: MouseEvent) => {
       if (fige || glisse.current) return
       const cadre = zone.getBoundingClientRect()
@@ -279,7 +302,7 @@ export function Gouttiere({ editor, zone, annoncer, composes }: GouttiereProps) 
   )
   return (
     <>
-      <div className="oto-editeur-gouttiere" style={{ top: place.haut, left: place.gauche }} data-tenue={glisse.current?.groupe ? "" : undefined}>
+      <div className="oto-editeur-gouttiere" style={{ top: place.centre, left: place.gauche }} data-tenue={glisse.current?.groupe ? "" : undefined}>
         <div className="oto-block-insert">
           <DropdownMenu side="bottom" align="start" className="oto-menu-du-plus" trigger={plus} items={choixDuPlus} surFermeture={() => setFige(false)} />
         </div>
@@ -287,19 +310,23 @@ export function Gouttiere({ editor, zone, annoncer, composes }: GouttiereProps) 
           <DropdownMenu side="bottom" align="start" className="oto-menu-de-poignee" trigger={poignee} items={items} surFermeture={() => setFige(false)} />
         </div>
       </div>
-      <BulleACote id={noeud.attrs.id} mots={mots} place={place} />
+      <GestesDuBloc id={noeud.attrs.id} mots={mots} place={place} />
       {ligne !== null && <div className="oto-editeur-ligne-de-depot" style={{ top: ligne }} aria-hidden="true" />}
       {rectangle && <Rectangle {...rectangle} />}
     </>
   )
 }
 
-/** La bulle de commentaire du bloc, à sa droite, comme dans l'éditeur actuel : rien pour un bloc jamais écrit. */
-function BulleACote({ id, mots, place }: { id: unknown; mots: string; place: Place }) {
+/**
+ * Les gestes du bloc à sa droite, « Commenter ce bloc » et « Historique du bloc », et la pastille de ses fils : ceux de
+ * l'éditeur actuel (`BulleDeBloc`), dans une rangée posée sur le bloc (`.oto-block-menu`, `blocks.css`, `node-page.css`),
+ * révélée avec lui. Rien pour un bloc jamais écrit, ni hors d'une page qui se commente.
+ */
+function GestesDuBloc({ id, mots, place }: { id: unknown; mots: string; place: Place }) {
   if (typeof id !== "string") return null
   return (
-    <div className="oto-editeur-bulle-du-bloc oto-block-menu" style={{ top: place.haut, left: place.droite }}>
-      <BulleDeBloc bloc={id} mots={mots} />
+    <div className="oto-editeur-rangee" style={{ top: place.haut, left: place.gauche, width: place.droite - place.gauche, height: place.bas - place.haut }}>
+      <div className="oto-block-menu"><BulleDeBloc bloc={id} mots={mots} /></div>
     </div>
   )
 }
