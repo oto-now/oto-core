@@ -16,6 +16,10 @@
 // propriétaire de son nouveau parent, ses descendants du même espace avec lui, dans la transaction du déplacement
 // (`space-pass.ts`, les règles du transfert) ; `new_path` peut alors être son chemin, pour un passage sur place. Sans
 // lui, le nœud garde son espace, et la réponse dit quand un contenu Privé reste privé sous un dossier partagé.
+//
+// Règle provisoire du 18/12/2026 (décidée par Alexis, issue #415) : un nœud du Privé d'une autre personne ne change pas
+// de parent, quel que soit le niveau de l'appelant (`refuseOthersPrivateMove`, `view.ts`) ; changer son adresse sous
+// le même parent (le chemin qui suit un titre) reste au niveau du déplacement.
 import { moveNodeSchema, type MoveNodeInput } from "../../schemas"
 import { ACCESS_LEVELS, describeOwner, moveLevels, nodeLevels, requireNodeLevel, reservedTo, type Owner } from "../access"
 import type { PlatformDb } from "../db"
@@ -28,7 +32,7 @@ import { closestExisting, findNode, notAvailable, parentPath, refuseUnderRoot, R
 import { freePath, lastSegment } from "./segments"
 import { decideSpacePass, heirsIn, ownerOfRow, sameOwner, type SpacePassPlan } from "./space-pass"
 import { currentRevision } from "./store"
-import { memberNames, ownerOf, teamOf } from "./view"
+import { memberNames, ownerOf, refuseOthersPrivateMove, teamOf } from "./view"
 
 /** Un déplacement fait : chaque nœud visible, de son ancien chemin à son nouveau (AC6). */
 export type Move = { from: string; to: string }
@@ -156,6 +160,9 @@ async function decide(db: PlatformDb, identity: Identity, request: MoveNodeInput
   await refuseStructure(db, identity, node)
   if (found.level < ACCESS_LEVELS.manage) await requireNodeLevel(db, identity, { id: node.id, path: node.path }, action)
   if (request.new_path.startsWith(`${node.path}/`)) throw underItself(node, request.new_path)
+  // Règle provisoire du 18/12/2026 (#415) : un nœud du Privé d'une autre personne ne change pas de parent, refusé avant
+  // de juger la destination (un parent atteint par un ancien chemin est refusé plus bas, `destinationParent`).
+  if (parentPath(request.new_path) !== parentPath(node.path)) await refuseOthersPrivateMove(db, identity, node)
   const parent = await destinationParent(db, identity, node, request.new_path)
   // La gestion sur le nœud et l'écriture sur la destination suffisent : un déplacement garde l'espace écrit sur le nœud
   // (migration 20261210074618), sauf le passage demandé, jugé comme un transfert (décidé par JB le 17/12/2026).

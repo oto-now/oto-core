@@ -29,6 +29,7 @@ const pending = missing.length > 0
 const CALLABLE: Record<string, string> = {
   "platform.accept_invitations()": "writes memberships from the verified email of the claims, no argument",
   "platform.account_linked_id(uuid)": "read",
+  "platform.account_owner_left(uuid)": "read: whether the account is the personal account of a former member, for the policies of access_rules (20261218125549)",
   "platform.account_secret(uuid)": "read",
   "platform.account_token(uuid)": "read",
   "platform.applied_migrations()": "read",

@@ -798,6 +798,17 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
      la gestion du compte (`manages_account`), le retrait aussi `may_clean_departed_account`. Aucune table, colonne ni
      index ; les règles déjà posées restent. Le paquet sans elle : le service refuse ces gestes, la base les admet sous une
      session à tout membre. Rien à relancer avant. Rollback dans le fichier.
+- `20261218125549_platform_prive_deplace_par_sa_personne.sql` (droits d'accès, § Propriétaires, déplacements,
+  personnel ; règle provisoire décidée par Alexis le 18/12/2026, fond à discuter avec JB dans l'issue #415) :
+  `nodes_gesture_guard`, sur le corps de `20261218100938` (partie 3), refuse sous une session le changement de
+  `parent_id` d'un nœud qui porte une personne (`owner_kind` `user`) par une autre que cette personne, quel que soit son
+  niveau (`42501`) ; une connexion privilégiée n'est pas jugée ; la position reste libre ; le bloc, entre deux marques,
+  se retire seul. `account_owner_left(compte)`, nouvelle, `security definer`, à `authenticated` : le compte est le
+  compte personnel d'une personne qui n'est plus membre. `access_rules_insert_manager` et `access_rules_update_manager`,
+  sur leur forme de `20261218100938` (partie 4), refusent sous une session une règle nouvelle ou changée sur un tel
+  compte, comme `setAccountRule` (`owner_left`) ; `account_level_of` et le retrait ne changent pas. Aucune table,
+  colonne ni index ; mêmes signatures, privilèges redits. Le paquet sans elle : le service refuse ces gestes, la base les
+  admet sous une session. Rien à relancer avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

@@ -31,6 +31,7 @@ export const nodeMove = defineFunction({
     "A new path under the node itself, or whose parent does not exist (the refusal names the closest existing page).",
     "A parent reached by an old path: the refusal gives the path to use.",
     "Moving is reserved to those who manage the node, and needs the write level under the new parent: the refusal says whom to ask.",
+    "A node of another person's private space changes parent only by that person, whatever your level (forbidden).",
     'space "destination": the private space of another person, a space you do not write in, or a content under it of the same space you do not manage.',
     "A new path already taken: the node goes to the first free path after it, e.g. ventes/relance_devis_2.",
     "The node changed meanwhile: read it again, then retry.",
