@@ -1,7 +1,7 @@
 // Opérations d'`admin_connector` (E08-S06, AC7 à AC13) : catalogue, activations et comptes d'E04-S01,
 // impact d'une désactivation et comptes de l'organisation d'E08-S03, règles d'un compte
-// (`server/rules.ts`) ; un compte s'adresse par son libellé (N6), une équipe par son slug. Aucun droit
-// ne se décide ici (H123) : chaque service décide le sien, et son refus est rendu tel quel.
+// (`server/rules.ts`), comptes personnels des membres partis (`departed-accounts.ts`) ; un compte s'adresse par son
+// libellé (N6), une équipe par son slug. Aucun droit ne se décide ici (H123) : chaque service décide le sien, et son refus est rendu tel quel.
 import * as z from "zod/v4"
 import { accountOwnerRefSchema, connectorRefSchema, createAccountSchema, orgSlugSchema, setAccountRuleSchema, type AccountView, type OrgConnector } from "../../../schemas"
 import { findAccount, ownerWords, readRef, resolveRef } from "../../../server/admin/context"
@@ -16,6 +16,7 @@ import { listAccountRules, removeAccountRule, setAccountRule } from "../../../se
 import { firstOf, listLines, nothingWas, renderHelp, targetOf, type AdminOutput, type OpCall, type OpTable } from "../ops"
 import { accountRuleOf, noRuleFor, readAccountSubject, rulesOutput, ruleSetText } from "../rule-texts"
 import { activableData, catalogue } from "./catalogue"
+import { ACCOUNT_HOMONYMS, DEPARTED_ACCOUNT_OPS, ruleAccount } from "./departed-accounts"
 import { HOST_API_OPS } from "./host-api"
 import { PRIVATE_CONNECTOR_OPS } from "./private-connector"
 import { SEAT_OPS } from "./seats"
@@ -161,7 +162,7 @@ async function addAccountRule(call: OpCall): Promise<AdminOutput> {
 async function removeAccountRuleOp(call: OpCall): Promise<AdminOutput> {
   const { db } = call.deps
   const identity = targetOf(call)
-  const account = await findAccount(db, identity, { label: String(call.input.account) })
+  const account = await ruleAccount(call)
   const subject = await readAccountSubject(db, identity, call.input.subject)
   const rule = accountRuleOf(await listAccountRules(db, identity, account.id), subject.subject)
   if (!rule) throw noRuleFor(subject, `account ${account.label}`)
@@ -179,7 +180,7 @@ const ref = z.string()
 const builtIn = "invalid_arguments: table is built in: it is always active and has no accounts."
 const unknownConnector = "not_found: Unknown connector <x>. Connectors you can activate: <list>."
 const unknownAccount = "not_found: No account labelled <label> in <org>. Accounts: <list>."
-const homonyms = "ambiguous_account: Several accounts are labelled <label> in <org>: <list with ids>. Ask which one is meant, then name it by its id."
+const homonyms = ACCOUNT_HOMONYMS
 
 export const CONNECTOR_OPS: OpTable = {
   help: {
@@ -292,4 +293,6 @@ export const CONNECTOR_OPS: OpTable = {
   ...PRIVATE_CONNECTOR_OPS,
   // Les sièges désignés d'un connecteur à clé de l'hôte, ajoutés en dernier pour la même raison.
   ...SEAT_OPS,
+  // Les comptes personnels des membres partis, ajoutés en dernier pour la même raison.
+  ...DEPARTED_ACCOUNT_OPS,
 }

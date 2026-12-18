@@ -8,6 +8,7 @@ import {
   accountLevelOf,
   accountOwnerChangeAllowed,
   callerOf,
+  departedAccountCleanup,
   exposureOf,
   isOrgAdmin,
   isStaffWithGrant,
@@ -263,6 +264,30 @@ describe("accountLevelOf: sharing a personal account (#68)", () => {
   it("should let an organisation rule raise a team account for the other members, never lower its own team", () => {
     const rules: RuleSpec[] = [{ account: "ventes", org: true, level: "read" }]
     expect((["paul", "lea", "claire"] as const).map((who) => accountLevel(who, "ventes", rules))).toEqual([1, 3, 4])
+  })
+})
+
+describe("departedAccountCleanup: the personal account of a former member (decided on 15/12/2026)", () => {
+  const cleanup = (who: Person, key: AccountKey, ownerLeft: boolean) =>
+    departedAccountCleanup(callerOf(identityOf(who)), { ...account(key).account, ownerLeft })
+
+  it("should open the cleanup to the administrator only, on a personal account whose owner has left", () => {
+    expect((["ada", "lea", "paul"] as const).map((who) => cleanup(who, "claire", true))).toEqual([true, false, false])
+  })
+
+  it("should open it to the platform team under a current access, never under a revoked one (decided on 18/12/2026)", () => {
+    const viaAccess = (who: "s" | "t", hasOpenGrant: boolean) =>
+      departedAccountCleanup(callerOf(identityOf(who, { hasOpenGrant })), { ...account("claire").account, ownerLeft: true })
+    // `s` entre par l'accès seul (révoqué, il n'entre plus : `not_member`) ; `t`, membre simple, le garde sans lui.
+    expect([viaAccess("s", true), viaAccess("t", true), viaAccess("t", false)]).toEqual([true, true, false])
+  })
+
+  it("should keep a present member's account, and team or organisation accounts, out of the cleanup", () => {
+    expect([cleanup("ada", "claire", false), cleanup("ada", "ventes", true), cleanup("ada", "org", true)]).toEqual([false, false, false])
+  })
+
+  it("should leave the administrator's level on the account unchanged: no use, no sharing", () => {
+    expect(accountLevel("ada", "claire")).toBe(0)
   })
 })
 

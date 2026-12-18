@@ -25,15 +25,15 @@ import {
   type AccountView,
   type ProbeFailureCode,
 } from "../../schemas"
-import { ACCOUNT_LEVELS, accountLevel, accountLevels, administrators, describeOwner, type AccountLevel, type Owner } from "../access"
+import { ACCOUNT_LEVELS, accountLevel, accountLevels, administrators, describeOwner, type AccountLevel } from "../access"
 import type { PlatformDb } from "../db"
 import { leadNames, leadWord, memberDirectory, ownerNames, ownerView, teamsWithLeads } from "../directory"
 import { fromDatabaseError, inTransaction, invalidInput, isUniqueViolation, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { isJsonObject } from "../json"
-import type { Tx } from "../sql"
 import { orgLimits, requireAdmittedAccountOwner, requireUnderAccountsPerOwner, type LimitScope } from "../limits"
 import { connectorScopeFor } from "../private-connectors/served"
+import { accountOwner, accountRows, type AccountOwner, type AccountRow } from "./account-rows"
 import { creationAccess } from "./accesses"
 import { requireAdmittedOwner } from "./account-owners"
 import { openConnectorForAccount, requireActivable } from "./activations"
@@ -47,9 +47,6 @@ import { accountMode, creatableModes, isSimulatedConnector, modeLabel } from "./
  * noms d'`ACCOUNT_LEVEL_NAMES`.
  */
 export type LevelName = Exclude<AccountLevelName, "none">
-
-/** Propriétaire d'un compte, décrit comme le lit le modèle : « team Ventes », « organisation », « personal ». */
-export type AccountOwner = Owner & { description: string }
 
 /**
  * Un compte tel que les services le rendent : jamais de secret. `access` : l'accès qui l'ouvre, pour un connecteur à
@@ -132,74 +129,10 @@ export function lastProbeOf(value: unknown): AccountProbe | null {
   throw new PlatformError("internal", "Internal error.")
 }
 
-/**
- * Un compte lu, et le nom de son équipe propriétaire (`team_name`, sous RLS : `null` quand elle ne se lit pas) ; ses
- * réglages en clair, les noms des champs posés de son secret et la date de la dernière saisie, jamais le secret.
- */
-export type AccountRow = {
-  id: string
-  label: string
-  connector: string
-  mode: string
-  status: string
-  owner_kind: string
-  owner_team_id: string | null
-  owner_user_id: string | null
-  team_name: string | null
-  settings: Record<string, string>
-  secret_fields: string[]
-  secret_updated_at: string | null
-  status_reason: string | null
-  description: string | null
-  /** `health -> 'mark'`, lu par `markOf`. */
-  mark: unknown
-  /** `health -> 'last_probe'`, lu par `lastProbeOf`. */
-  last_probe: unknown
-  /**
-   * Compte personnel dont la personne n'est plus membre de l'organisation (`droits-d-acces.md` § Partage d'un compte
-   * de connecteur) : il cesse de servir aux autres, rien n'est supprimé. Seul point qui dit qu'un propriétaire n'est
-   * plus là : une pause, quand elle existera, s'y ajoutera.
-   */
-  owner_left: boolean
-  /** L'accès qui ouvre le compte, pour un connecteur à plusieurs accès ; `null` pour un connecteur à un seul. */
-  access: string | null
-  /** La date de création (ISO 8601, UTC). */
-  created_at: string
-  /** Qui l'a ajouté (`auth.uid()` de la session qui l'a inséré) ; `null` : inconnu, ou oublié par `forget_user`. */
-  created_by: string | null
-}
-
-/**
- * Les comptes de l'organisation : ceux d'un connecteur, un seul par son identifiant, les comptes personnels d'une
- * personne, ou tous (un filtre absent, `null`, ne retient rien). Colonnes listées, jamais `secret_ciphertext`, que la
- * base n'accorde pas à `authenticated`.
- */
-export function accountRows(sql: Tx, orgId: string, only: { connector?: string; id?: string; ownerUserId?: string } = {}) {
-  return sql<AccountRow[]>`
-    select a.id, a.label, a.connector, a.mode, a.status, a.owner_kind, a.owner_team_id, a.owner_user_id, t.name as team_name,
-           a.settings, a.secret_fields, to_json(a.secret_updated_at) #>> '{}' as secret_updated_at, a.status_reason, a.description,
-           a.health -> 'mark' as mark, a.health -> 'last_probe' as last_probe,
-           a.owner_kind = 'user' and not exists (select 1 from platform.members m where m.org_id = a.org_id and m.user_id = a.owner_user_id) as owner_left,
-           a.access, to_json(a.created_at) #>> '{}' as created_at, a.created_by
-      from platform.accounts a left join platform.teams t on t.id = a.owner_team_id
-     where a.org_id = ${orgId}
-       and a.connector = coalesce(${only.connector ?? null}, a.connector)
-       and a.id = coalesce(${only.id ?? null}::uuid, a.id)
-       and (${only.ownerUserId ?? null}::uuid is null or (a.owner_kind = 'user' and a.owner_user_id = ${only.ownerUserId ?? null}::uuid))`
-}
-
 /** Niveau d'un compte visible (1 au moins) : `read`, `write`, `sensitive` ou `manage`, le nom de son rang (N34). */
 export function levelName(level: AccountLevel): LevelName {
   const name = ACCOUNT_LEVEL_NAMES[level]
   return name === "none" ? "read" : name
-}
-
-export function accountOwner(row: AccountRow): AccountOwner {
-  if (row.owner_kind === "team") {
-    return { kind: "team", teamId: row.owner_team_id, userId: null, description: `team ${row.team_name ?? "?"}` }
-  }
-  if (row.owner_kind === "user") return { kind: "user", teamId: null, userId: row.owner_user_id, description: "personal" }
-  return { kind: "org", teamId: null, userId: null, description: "organisation" }
 }
 
 export function summary(row: AccountRow): AccountSummary {
@@ -207,7 +140,7 @@ export function summary(row: AccountRow): AccountSummary {
 }
 
 /** L'accès d'un compte tel que le rendent les services : présent pour un connecteur à plusieurs accès seulement. */
-const accessOf = (row: AccountRow): { access?: string } => (row.access === null ? {} : { access: row.access })
+export const accessOf = (row: AccountRow): { access?: string } => (row.access === null ? {} : { access: row.access })
 
 /**
  * Les comptes du connecteur que la personne voit (niveau 1 au moins), tous états, avec son niveau
@@ -351,7 +284,7 @@ export async function createAccount(db: PlatformDb, identity: Identity, input: u
 }
 
 /** État lu en base (colonne texte sous contrainte `check`) ; une valeur inconnue compte comme en erreur. */
-function accountStatus(value: string): AccountView["status"] {
+export function accountStatus(value: string): AccountView["status"] {
   return value === "active" || value === "disabled" ? value : "error"
 }
 
@@ -437,12 +370,21 @@ export async function listUsableAccounts(
 /**
  * Le compte nommé, si l'appelant le gère (gestion, `ACCOUNT_LEVELS.manage` : responsable d'un compte d'équipe, administrateur d'un compte
  * d'organisation, propriétaire d'un compte personnel), décidé avant toute écriture ou tout appel au tiers. Inconnu ou
- * invisible (niveau 0) : `not_found` ; sous le niveau : `forbidden`, qui dit qui le gère.
+ * invisible (niveau 0) : `not_found` ; sous le niveau : `forbidden`, qui dit qui le gère. Le compte personnel d'une
+ * personne qui n'est plus membre (`owner_left`) : `forbidden`, quel que soit le niveau, celui d'une règle de gestion
+ * posée avant son départ compris : nul ne s'en sert plus (ni test, ni secret, ni libellé, ni état), son administrateur
+ * le supprime ou en retire les partages (`departed-accounts.ts`).
  */
 export async function managedAccount(db: PlatformDb, identity: Identity, id: string, use: { service: string; gesture: string }): Promise<AccountRow> {
   const [row] = await inTransaction(db, `${use.service}: accounts`, (sql) => accountRows(sql, identity.org.id, { id }))
   const level = row ? await accountLevel(db, identity, id) : ACCOUNT_LEVELS.none
   if (!row || level === ACCOUNT_LEVELS.none) throw new PlatformError("not_found", `Unknown account ${id}.`)
+  if (row.owner_left) {
+    throw new PlatformError(
+      "forbidden",
+      `${use.gesture} « ${row.label} » is not possible: it is the personal account of a former member, which nobody uses any more. An administrator deletes it or removes its shares.`,
+    )
+  }
   if (level < ACCOUNT_LEVELS.manage) {
     const who = await describeOwner(db, identity, accountOwner(row))
     throw new PlatformError("forbidden", `${use.gesture} « ${row.label} » is reserved to those who manage it: ${who}.`)
