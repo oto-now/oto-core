@@ -5,8 +5,11 @@
 // l'`id` du bloc (`plis-gardes.ts`). Un titre sans section garde son chevron, à demi-opacité. Les blocs d'une section
 // repliée restent dans le document, cachés (`oto-editeur-replie`). Un titre pas encore écrit (sans `id`) n'a pas de
 // chevron : son état ne se garderait pas.
-import { Plugin, PluginKey, type EditorState } from "@tiptap/pm/state"
-import { Decoration, DecorationSet } from "@tiptap/pm/view"
+//
+// ↑ et ↓ sautent une section repliée, comme dans l'éditeur actuel (`cleVisibleVoisine` de `clavier.ts`) : sans quoi
+// ProseMirror sélectionne un atome caché (un tableau, un séparateur) au bord de la section.
+import { NodeSelection, Plugin, PluginKey, Selection, type EditorState } from "@tiptap/pm/state"
+import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view"
 import { PLIS } from "../libelles"
 import { garderLePli, plisGardes } from "../plis-gardes"
 import { avecSaSection, positionDuBloc } from "./gestes-des-blocs"
@@ -65,6 +68,39 @@ function decorer(etat: EditorState): DecorationSet {
   return DecorationSet.create(doc, decorations)
 }
 
+/** Les rangs des blocs cachés sous un titre replié. */
+function rangsCaches(etat: EditorState): ReadonlySet<number> {
+  const replies = titresReplies(etat)
+  const caches = new Set<number>()
+  if (replies.size === 0) return caches
+  etat.doc.forEach((noeud, _position, rang) => {
+    if (noeud.type.name === "heading" && replies.has(noeud.attrs.id as string)) for (const cache of avecSaSection(etat.doc, rang).slice(1)) caches.add(cache)
+  })
+  return caches
+}
+
+/**
+ * ↑ (`pas` -1) ou ↓ (1) au bord du bloc du curseur : si la place où il irait est cachée, le curseur va au début du bloc
+ * montré suivant, ou à la fin du précédent ; `false` laisse la touche à ProseMirror et au navigateur.
+ */
+function sauterLesPlis(vue: EditorView, pas: 1 | -1): boolean {
+  const etat = vue.state
+  const caches = rangsCaches(etat)
+  const { selection, doc } = etat
+  if (caches.size === 0 || (!selection.empty && !(selection instanceof NodeSelection))) return false
+  if (!(selection instanceof NodeSelection) && !vue.endOfTextblock(pas > 0 ? "down" : "up")) return false
+  const bord = selection instanceof NodeSelection ? (pas > 0 ? selection.to : selection.from) : pas > 0 ? selection.$to.after() : selection.$from.before()
+  const visee = Selection.findFrom(doc.resolve(bord), pas)
+  if (!visee || !caches.has(visee.$from.index(0))) return false
+  let rang = visee.$from.index(0)
+  while (rang >= 0 && rang < doc.childCount && caches.has(rang)) rang += pas
+  if (rang < 0 || rang >= doc.childCount) return true
+  const debut = positionDuBloc(doc, rang)
+  const cible = pas > 0 ? Selection.findFrom(doc.resolve(debut), 1) : Selection.findFrom(doc.resolve(debut + doc.child(rang).nodeSize), -1)
+  if (cible) vue.dispatch(etat.tr.setSelection(cible).scrollIntoView())
+  return true
+}
+
 /** Le greffon des plis : leur état (gardé dans ce navigateur), leurs chevrons, les sections cachées. */
 export function plisDesTitres(): Plugin {
   return new Plugin<ReadonlySet<string>>({
@@ -83,6 +119,10 @@ export function plisDesTitres(): Plugin {
     },
     props: {
       decorations: decorer,
+      handleKeyDown(vue, evenement) {
+        if ((evenement.key !== "ArrowDown" && evenement.key !== "ArrowUp") || evenement.shiftKey || evenement.altKey || evenement.ctrlKey || evenement.metaKey) return false
+        return sauterLesPlis(vue, evenement.key === "ArrowDown" ? 1 : -1)
+      },
       handleDOMEvents: {
         // L'appui, et non le clic : le curseur ne se pose pas dans le titre ; Entrée et Espace sur le bouton passent par le clic.
         mousedown(vue, evenement) {

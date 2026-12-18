@@ -13,18 +13,18 @@
 // bulle (`bulle-du-lien.tsx`), ⌘ ou Ctrl + clic l'ouvre ; au doigt, un appui long sélectionne sans ouvrir le clavier.
 import { Extension, InputRule, markInputRule, type Editor, type MarkConfig, type NodeConfig } from "@tiptap/core"
 import { history, redo, undo } from "@tiptap/pm/history"
-import type { DOMOutputSpec, Mark, Node as Noeud, NodeType } from "@tiptap/pm/model"
+import type { DOMOutputSpec, Mark, Node as Noeud } from "@tiptap/pm/model"
 import { Plugin, TextSelection, type EditorState } from "@tiptap/pm/state"
 import type { ViewMutationRecord } from "@tiptap/pm/view"
 import { ReactNodeViewRenderer } from "@tiptap/react"
-import { LIST_DEPTH_MAX } from "../../../schemas/blocks"
 import { LIEN } from "../../components/classes"
 import { adresseSansIdentifiants, cibleDe, titreDuLien, type CiblesDesLiens } from "../en-ligne"
 import { EDITEUR_RICHE } from "./libelles"
+import { toucheDesListes } from "./clavier-des-listes"
 import { deplacerDUnRang } from "./gestes-des-blocs"
 import { gestesAuDoigt, invites } from "./greffons-de-la-vue"
 import { contenuDuTexte } from "./lecture"
-import { autoliens, clicSurUnLien, liensCoupes } from "./liens"
+import { autoliens, clicSurUnLien, correcteurCoupeSurLesLiens, lienAuCurseur, liensCoupes } from "./liens"
 import { plisDesTitres } from "./plis-des-titres"
 import { adresseSure, BLOC_ATOME, CASE_A_COCHER, ELEMENT_DE_LISTE, extensionsDuDocument, type Surcharges } from "./schema"
 import { selectionDeBlocs } from "./selection-de-blocs"
@@ -36,6 +36,8 @@ export type GestesDeLaVue = {
   /** Une phrase dans la ligne d'annonce de l'éditeur ; `annulable` : elle porte « Annuler » (⌘Z). */
   annoncer: (message: string, annulable?: boolean) => void
   ouvrirLeLien: () => void
+  /** Alt+Entrée, le curseur dans un lien : sa bulle d'édition. */
+  modifierLeLien: () => void
   /** La liste ouverte prend la touche : `true` si elle la garde. */
   clavier: { current: ((evenement: KeyboardEvent) => boolean) | null }
 }
@@ -165,18 +167,6 @@ function surchargesDeLaVue(options: OptionsDeLaVue): Surcharges {
   }
 }
 
-/** L'élément de liste ou la case qui tient le curseur : son type, ses niveaux de liste, sa ligne vide ou le curseur à son début. */
-function elementAuCurseur(etat: EditorState): { type: NodeType; niveaux: number; ligneVide: boolean; auDebut: boolean } | null {
-  const { $from, empty } = etat.selection
-  if ($from.depth < 2) return null
-  const element = $from.node(-1)
-  if (element.type.name !== ELEMENT_DE_LISTE && element.type.name !== CASE_A_COCHER) return null
-  let niveaux = 0
-  for (let profondeur = $from.depth; profondeur > 0; profondeur--) if ($from.node(profondeur).type.name === "list") niveaux++
-  const premiereLigne = $from.index(-1) === 0
-  return { type: element.type, niveaux, ligneVide: $from.parent.content.size === 0, auDebut: empty && premiereLigne && $from.parentOffset === 0 }
-}
-
 /** Un préfixe de markdown tapé au début d'un Texte de premier niveau : le bloc change de forme et garde son identité. */
 function reglesDesPrefixes(editor: Editor): InputRule[] {
   const { schema } = editor
@@ -259,6 +249,7 @@ function clavierDeLaVue(options: OptionsDeLaVue) {
       const { editor } = this
       const annuler = () => undo(editor.state, editor.view.dispatch)
       const refaire = () => redo(editor.state, editor.view.dispatch)
+      const listes = toucheDesListes(editor, options.annoncer)
       return {
         "Mod-z": annuler,
         "Shift-Mod-z": refaire,
@@ -295,27 +286,17 @@ function clavierDeLaVue(options: OptionsDeLaVue) {
             const apres = $from.after(1)
             return editor.chain().insertContentAt(apres, { type: "paragraph" }).setTextSelection(apres + 1).scrollIntoView().run()
           }
-          const element = elementAuCurseur(editor.state)
-          if (!element) return false
-          return element.ligneVide ? editor.commands.liftListItem(element.type) : editor.commands.splitListItem(element.type)
+          return listes.Enter()
         },
-        Tab: () => {
-          const element = elementAuCurseur(editor.state)
-          if (!element) return false
-          // Trois niveaux au plus (E10-S04, AC-b1) ; une liste à cocher n'a pas de sous-liste.
-          if (element.type.name === ELEMENT_DE_LISTE && element.niveaux < LIST_DEPTH_MAX) editor.commands.sinkListItem(element.type)
+        Tab: listes.Tab,
+        "Shift-Tab": listes["Shift-Tab"],
+        // Alt+Entrée dans un lien ouvre sa bulle d'édition, comme le panneau « Lien » de l'éditeur actuel (AC-b8).
+        "Alt-Enter": () => {
+          if (!lienAuCurseur(editor.state)) return false
+          options.modifierLeLien()
           return true
         },
-        "Shift-Tab": () => {
-          const element = elementAuCurseur(editor.state)
-          if (!element) return false
-          editor.commands.liftListItem(element.type)
-          return true
-        },
-        Backspace: () => {
-          const element = elementAuCurseur(editor.state)
-          return element?.auDebut === true && editor.commands.liftListItem(element.type)
-        },
+        Backspace: listes.Backspace,
       }
     },
     addInputRules() {
@@ -327,6 +308,7 @@ function clavierDeLaVue(options: OptionsDeLaVue) {
         clicSurUnLien(),
         autoliens(),
         liensCoupes(),
+        correcteurCoupeSurLesLiens(),
         plisDesTitres(),
         invites(),
         gestesAuDoigt(),

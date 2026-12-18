@@ -74,6 +74,7 @@ export function VueDuDocument(props: VueDuDocumentProps) {
     enregistrer: () => synchronisation.current?.enregistrer(),
     annoncer: (message, annulable = false) => annoncer.current(message, annulable),
     ouvrirLeLien: () => (selectionVide.current() ? ecrireLeLien.current?.() : ouvrirLeLien.current?.()),
+    modifierLeLien: () => ecrireLeLien.current?.(),
     clavier: { current: null },
   }))
   const [extensions] = useState(() => extensionsDeLaVue({ ...gestes, prefixe: prefixeDesPages, cibles }))
@@ -146,6 +147,17 @@ export function VueDuDocument(props: VueDuDocumentProps) {
       if (synchronisation.current === une) synchronisation.current = null
     }
   }, [editor])
+
+  // Recharger ou fermer l'onglet avant qu'une modification ne soit enregistrée : le navigateur demande, comme dans
+  // l'éditeur actuel (AC5 d'E05-S08, `use-editeur.ts`). Une modification attend de partir ou est en route, un conflit, un
+  // bloc retenu par le contrôle ou un refus la gardent ici.
+  const aProteger = etat.occupee || etat.conflits.length > 0 || etat.retenus.length > 0 || etat.alerte !== null || file.occupee
+  useEffect(() => {
+    if (!aProteger) return
+    const retenir = (evenement: BeforeUnloadEvent) => evenement.preventDefault()
+    window.addEventListener("beforeunload", retenir)
+    return () => window.removeEventListener("beforeunload", retenir)
+  }, [aProteger])
 
   const liens = useMemo<LiensDeLaVue>(() => ({ prefixe: prefixeDesPages, cibles, lecture: props.liens, referencesRendues: props.referencesRendues }), [prefixeDesPages, cibles, props.liens, props.referencesRendues])
   return (
