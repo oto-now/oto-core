@@ -182,6 +182,7 @@ export const NODE_OPS: OpTable = {
       "invalid_arguments: The owner of private, or of a personal space private/<handle>, cannot change.",
       "not_found: Unknown path <path>; unknown team or member.",
       "forbidden: Changing the owner of <path> is reserved to <who>. Ask them to change it.",
+      "forbidden: <path> is in the private space of <name>: only that person changes its space.",
     ],
     run: transfer,
   },

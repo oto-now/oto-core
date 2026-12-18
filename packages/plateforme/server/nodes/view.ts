@@ -5,7 +5,7 @@
 import type { NodeKind, NodeView } from "../../schemas"
 import { ACCESS_LEVELS, describeOwner, nodeLevels, nodeOwner, type Owner } from "../access"
 import type { PlatformDb } from "../db"
-import { inTransaction } from "../errors"
+import { inTransaction, PlatformError } from "../errors"
 import { leadNames, memberDirectory, teamsWithLeads } from "../directory"
 import type { Identity } from "../identity"
 import { CHILDREN_SHOWN } from "./limits"
@@ -25,6 +25,17 @@ export function teamOf(owner: Owner | null): string | null {
 /** Les noms des membres de l'organisation, par personne (`memberDirectory`, `directory.ts`). */
 export async function memberNames(db: PlatformDb, orgId: string): Promise<Map<string, string>> {
   return new Map((await memberDirectory(db, orgId)).map((member) => [member.userId, member.name]))
+}
+
+/**
+ * Le changement d'espace d'un nœud d'un espace personnel, réservé à sa personne, qui le gère avant toute règle (décidé
+ * par Alexis le 18/12/2026) : une règle de gestion n'y suffit pas. Refusé avant toute écriture (`forbidden`) ;
+ * `nodes_gesture_guard` (`20261218091116`) juge la même règle en base. Le nœud tel que `findNode` le lit.
+ */
+export async function refuseOthersPrivateSpace(db: PlatformDb, identity: Identity, node: Pick<NodeRow, "path" | "owner_kind" | "owner_user_id">): Promise<void> {
+  if (node.owner_kind !== "user" || node.owner_user_id === identity.user.id) return
+  const name = (await memberNames(db, identity.org.id)).get(node.owner_user_id ?? "") ?? "a former member"
+  throw new PlatformError("forbidden", `${node.path} is in the private space of ${name}: only that person changes its space.`)
 }
 
 /**

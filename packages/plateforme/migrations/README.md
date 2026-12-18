@@ -766,6 +766,17 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   suppression et retour d'un membre sérialisés. La suppression directe reste fermée aux sessions
   (`accounts_delete_admin`). Additif, aucune table, colonne, policy ni index ; le paquet sans elle ne supprime aucun
   compte, un paquet plus ancien avec elle ne l'appelle pas. Rien à relancer avant. Rollback dans le fichier.
+- `20261218091116_platform_base_garde_la_gestion_du_prive.sql` (non publiée ; droits d'accès, § Sécurité et
+  confidentialité ; mise en cohérence avec la règle du 18/12/2026, `20261218010758`) : la base dit la même chose que le
+  service sur la personne d'un espace personnel, qui garde la gestion de ses nœuds. `nodes_gesture_guard`, sur le corps
+  de `20261202185231`, ne change le propriétaire d'un nœud qui porte une personne que sous la session de cette personne
+  (une connexion privilégiée n'est pas jugée, comme pour les autres gestes de la garde). `access_rules_insert_manager`
+  et `access_rules_update_manager`, sur leur forme de `20261020190000`, refusent une règle dont `subject_user_id` est la
+  personne qui porte le nœud visé (`owner_subject` dans le service). `duplicate_subtree`, sur le corps de
+  `20261210074618`, ne reprend aucune règle `none` qui nomme la personne d'une copie Privée. Mêmes signatures,
+  privilèges redits ; aucune table, colonne ni index ; les règles déjà posées qui nomment cette personne restent. Le
+  paquet sans elle : le service refuse ces règles, la base les admet sous une session. Rien à relancer avant. Rollback
+  dans le fichier.
 
 ## Installer sur un hôte neuf
 
