@@ -91,7 +91,7 @@ export type { AccessLevelName, NodeRulesView, RuledNodeView, RuleSubject } from 
 export { BLOCK_OPS, NODE_KINDS, nodeKindSchema, readNodeSchema, SECTION_OPS, strictWriteOpsSchema, writeNodeSchema, writeOpSchema } from "./nodes"
 export { NODE_ID_EXAMPLE, nodeAddressSchema, nodeIdSchema, pathOrIdIssue, READ_TARGET_MISSING, refinePathOrId, refineReadTarget } from "./nodes"
 export type { BlockView, NodeKind, NodeView, ReadNodeInput, TreeNode, WriteNodeInput, WriteOp } from "./nodes"
-export { TREE_PARTS, treeQuerySchema, type TreeFile, type TreeLink, type TreePart, type TreeRules } from "./tree"
+export { TREE_PARTS, treeQuerySchema, type TreeFile, type TreeLink, type TreePart, type TreeRules, type TreeTeams } from "./tree"
 export { NODES_DESCRIBE_MAX, nodesDescribeQuerySchema, type NodeDescription } from "./node-describe"
 export { NODE_RULES_MAX, nodeRulesBodySchema, nodeRulesImpactQuerySchema, ruleSetSchema } from "./rule-sets"
 export type { ImpactTeam, NodeRuleSet, NodeRulesBody, NodeRulesImpact, NodeRulesWritten, RuleSetInput, RuleSetRefusal } from "./rule-sets"

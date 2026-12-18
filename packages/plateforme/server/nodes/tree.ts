@@ -11,9 +11,10 @@
 // Pour un hôte dont les écrans lisent par l'API : chaque nœud porte le niveau de l'identité réelle (`level`), calculé sur
 // les chaînes lues pour le filtre (`treeAccess`) ; `root` sert un sous-arbre, `include` les parties à la demande
 // (`tree-parts.ts`). Sans paramètre, l'arbre du rail, `level` en plus.
-import { treeQuerySchema, type TreeNode, type TreePart } from "../../schemas"
+import { treeQuerySchema, type TreeNode, type TreePart, type TreeTeams } from "../../schemas"
 import { ACCESS_LEVELS, treeAccess, type AccessLevel } from "../access"
 import type { PlatformDb } from "../db"
+import { teamRoster } from "../directory"
 import { inTransaction, invalidInput } from "../errors"
 import type { Identity } from "../identity"
 import { TREE_MAX } from "./limits"
@@ -61,15 +62,26 @@ function treeQuery(input: unknown): { root: string | undefined; parts: Set<TreeP
 }
 
 /**
+ * Les équipes servies avec l'arbre (`include=teams`) : celles de l'organisation, lues comme `listTeams` les lit (le
+ * dossier et le nom seuls, ni personne ni email), et celles de l'identité, relue à chaque requête. Sans elles, le rail
+ * rangeait une équipe rejointe ou créée après l'ouverture de la page avec des équipes d'avant.
+ */
+async function treeTeams(db: PlatformDb, identity: Identity): Promise<TreeTeams> {
+  const { teams } = await teamRoster(db, identity.org.id)
+  return { teams: teams.map(({ slug, name }) => ({ slug, name })), memberOf: identity.teams.map((team) => team.slug) }
+}
+
+/**
  * `{ tree, truncated }` (AC36) : `tree` porte les nœuds visibles sans ancêtre visible (la racine
  * `guide` d'ordinaire), chacun avec ses enfants visibles, les frères dans leur ordre ; un nœud visible
  * sous un parent invisible est rattaché à son ancêtre visible le plus proche. 5 000 nœuds au plus,
  * comptés après le filtre et pris dans l'ordre des chemins (un parent avant ses enfants, HN-E01S07-8) ;
  * au-delà, `truncated`. Visible : au niveau de lecture de la personne comme membre (`asMember`) ; `level` : celui de
  * l'identité réelle. `query` (`GET nodes/tree`) : `root`, le sous-arbre de ce nœud, seul en tête, refusé comme un chemin
- * inconnu s'il n'est pas visible (H68) ; `include`, les parties `rules`, `file` et `links` (`treeParts`).
+ * inconnu s'il n'est pas visible (H68) ; `include`, les parties `rules`, `file` et `links` (`treeParts`), et `teams`, à
+ * côté de l'arbre (`treeTeams`).
  */
-export async function visibleTree(db: PlatformDb, identity: Identity, query: unknown = {}): Promise<{ tree: TreeNode[]; truncated: boolean }> {
+export async function visibleTree(db: PlatformDb, identity: Identity, query: unknown = {}): Promise<{ tree: TreeNode[]; truncated: boolean } & Partial<TreeTeams>> {
   const { root, parts } = treeQuery(query)
   const under = subtreeOf(root)
   // Les nœuds de l'organisation (du sous-arbre), en une lecture : la face SQL n'a pas la coupe de `max_rows` (N48) ; puis
@@ -84,7 +96,7 @@ export async function visibleTree(db: PlatformDb, identity: Identity, query: unk
   const visible = rows.filter((row) => (access.get(row.id)?.visible ?? ACCESS_LEVELS.none) >= ACCESS_LEVELS.read).sort(comparePaths)
   if (root !== undefined && !visible.some((row) => row.path === root)) throw unknownScreenPath(root)
   const kept = visible.slice(0, TREE_MAX)
-  const added = await treeParts(db, identity, { kept, access }, parts)
+  const [added, teams] = await Promise.all([treeParts(db, identity, { kept, access }, parts), parts.has("teams") ? treeTeams(db, identity) : undefined])
   const byPath = new Map<string, TreeNode>(kept.map((row) => [row.path, treeNode(row, access.get(row.id)?.level ?? ACCESS_LEVELS.none, added)]))
   const tree: TreeNode[] = []
   for (const row of kept) {
@@ -97,5 +109,5 @@ export async function visibleTree(db: PlatformDb, identity: Identity, query: unk
     else tree.push(node)
   }
   orderSiblings(tree, new Map(kept.map((row) => [row.path, row.position])))
-  return { tree, truncated: visible.length > TREE_MAX }
+  return { tree, truncated: visible.length > TREE_MAX, ...teams }
 }

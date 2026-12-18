@@ -130,7 +130,9 @@ Pour une application Next 15 (App Router) sur Supabase.
      sert le sous-arbre de ce nœud (une racine illisible ou inconnue : `not_found`) ; `?include=rules,file,links` ajoute à
      la demande les règles propres du nœud (`{ general, teams: [{ id, name, level }], people }`, sans nom de personne,
      `null` sans règle propre), le fichier d'une page réduite à un bloc `file` publié (`{ id, name, mime, size }`) et les
-     liens sortants publiés d'une procédure vers les nœuds lus (`[{ id, path }]`, `null` hors d'une procédure).
+     liens sortants publiés d'une procédure vers les nœuds lus (`[{ id, path }]`, `null` hors d'une procédure) ;
+     `?include=teams` ajoute, à côté de l'arbre, `teams` (les équipes de l'organisation par nom, `[{ slug, name }]`) et
+     `memberOf` (les dossiers des équipes de la personne), que le rail relit avec son arbre.
    - `GET nodes/describe?ids=<id>,<id>` : un lot de 100 identifiants au plus (au-delà, ou un identifiant mal formé :
      `invalid_arguments`), `{ nodes }` dans l'ordre demandé. Chacun porte l'état de `node.describe` (`state` : `present`,
      `trashed` ou `missing` ; `can_read`) ; un nœud illisible vaut `missing`, comme un inconnu. Un nœud `present` porte
