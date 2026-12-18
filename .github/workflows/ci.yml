@@ -184,7 +184,10 @@ jobs:
           --health-retries 10
 
     steps:
+      # Les étiquettes : `migrations check` vérifie la version d'un retrait déclaré (`plus lu depuis vX.Y.Z`).
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
