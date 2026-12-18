@@ -757,12 +757,15 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   (retirer le partage) échouent sous la RLS. Rollback dans le fichier.
 - `20261218013706_platform_compte_d_un_membre_parti.sql` (non publiée ; le compte personnel d'un membre parti, décidé
   par Alexis le 15/12/2026 ; droits d'accès, § Partage d'un compte de connecteur) : la fonction
-  `platform.delete_departed_account(p_account)` (`security definer`, exécutable par `authenticated`), qui relit sous le
-  verrou de la ligne du compte que l'appelant administre son organisation (`is_org_admin`), que le compte est personnel
-  et que sa personne n'est plus membre, puis le supprime (règles, journal des partages et messages simulés en cascade) ;
-  `false` sans rien écrire sinon. La suppression directe reste fermée aux sessions (`accounts_delete_admin`). Additif,
-  aucune table, colonne, policy ni index ; le paquet sans elle ne supprime aucun compte, un paquet plus ancien avec elle
-  ne l'appelle pas. Rien à relancer avant. Rollback dans le fichier.
+  `platform.delete_departed_account(p_account)` (`security definer`, exécutable par `authenticated`), qui, pour qui
+  administre l'organisation du compte (`is_org_admin` : son administrateur, ou l'équipe plateforme sous un accès en
+  cours), prend le verrou 7901 de la paire (organisation, personne), puis relit sous le verrou de la ligne du compte que
+  le compte est le compte personnel de cette personne et qu'elle n'est plus membre, puis le supprime (règles, journal
+  des partages et messages simulés en cascade) ; `false` sans rien écrire sinon. Le déclencheur
+  `members_entry_serialized` (`before insert` sur `members`) prend le même verrou avant toute entrée d'un membre :
+  suppression et retour d'un membre sérialisés. La suppression directe reste fermée aux sessions
+  (`accounts_delete_admin`). Additif, aucune table, colonne, policy ni index ; le paquet sans elle ne supprime aucun
+  compte, un paquet plus ancien avec elle ne l'appelle pas. Rien à relancer avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

@@ -275,6 +275,13 @@ describe("departedAccountCleanup: the personal account of a former member (decid
     expect((["ada", "lea", "paul"] as const).map((who) => cleanup(who, "claire", true))).toEqual([true, false, false])
   })
 
+  it("should open it to the platform team under a current access, never under a revoked one (decided on 18/12/2026)", () => {
+    const viaAccess = (who: "s" | "t", hasOpenGrant: boolean) =>
+      departedAccountCleanup(callerOf(identityOf(who, { hasOpenGrant })), { ...account("claire").account, ownerLeft: true })
+    // `s` entre par l'accès seul (révoqué, il n'entre plus : `not_member`) ; `t`, membre simple, le garde sans lui.
+    expect([viaAccess("s", true), viaAccess("t", true), viaAccess("t", false)]).toEqual([true, true, false])
+  })
+
   it("should keep a present member's account, and team or organisation accounts, out of the cleanup", () => {
     expect([cleanup("ada", "claire", false), cleanup("ada", "ventes", true), cleanup("ada", "org", true)]).toEqual([false, false, false])
   })

@@ -1,4 +1,4 @@
 ## [2026-12-15] — Compte d'un membre parti : l'administrateur le supprime ou retire ses partages
-**Quoi :** `GET admin/accounts/departed`, `DELETE admin/accounts/<id>`, `admin_connector departed_accounts` et `delete_account` ; migration `platform.delete_departed_account`.
-**Pourquoi :** décision d'Alexis du 15/12 : nettoyer le compte d'un membre parti sans jamais s'en servir ; `accountLevelOf` inchangé.
-**Fichiers :** `server/connectors/departed-accounts.ts`, `server/rules.ts`, `server/access-levels.ts`, migration `20261218013706`, `droits-d-acces.md`.
+**Quoi :** `GET admin/accounts/departed`, `DELETE admin/accounts/<id>`, `admin_connector departed_accounts` et `delete_account` ; migration `platform.delete_departed_account` et déclencheur `members_entry_serialized` (suppression et retour d'un membre sérialisés) ; `managedAccount` refuse le compte d'un membre parti (test, secret, libellé, état), quelle que soit la règle posée avant le départ.
+**Pourquoi :** décision d'Alexis du 15/12 : nettoyer le compte d'un membre parti sans jamais s'en servir ; `accountLevelOf` inchangé ; le 18/12, Alexis confirme : l'administrateur de l'organisation ou l'équipe plateforme sous un accès en cours, jamais un accès révoqué.
+**Fichiers :** `server/connectors/departed-accounts.ts`, `server/connectors/accounts.ts`, `server/rules.ts`, `server/access-levels.ts`, migration `20261218013706`, `droits-d-acces.md`.

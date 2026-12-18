@@ -370,12 +370,21 @@ export async function listUsableAccounts(
 /**
  * Le compte nommé, si l'appelant le gère (gestion, `ACCOUNT_LEVELS.manage` : responsable d'un compte d'équipe, administrateur d'un compte
  * d'organisation, propriétaire d'un compte personnel), décidé avant toute écriture ou tout appel au tiers. Inconnu ou
- * invisible (niveau 0) : `not_found` ; sous le niveau : `forbidden`, qui dit qui le gère.
+ * invisible (niveau 0) : `not_found` ; sous le niveau : `forbidden`, qui dit qui le gère. Le compte personnel d'une
+ * personne qui n'est plus membre (`owner_left`) : `forbidden`, quel que soit le niveau, celui d'une règle de gestion
+ * posée avant son départ compris : nul ne s'en sert plus (ni test, ni secret, ni libellé, ni état), son administrateur
+ * le supprime ou en retire les partages (`departed-accounts.ts`).
  */
 export async function managedAccount(db: PlatformDb, identity: Identity, id: string, use: { service: string; gesture: string }): Promise<AccountRow> {
   const [row] = await inTransaction(db, `${use.service}: accounts`, (sql) => accountRows(sql, identity.org.id, { id }))
   const level = row ? await accountLevel(db, identity, id) : ACCOUNT_LEVELS.none
   if (!row || level === ACCOUNT_LEVELS.none) throw new PlatformError("not_found", `Unknown account ${id}.`)
+  if (row.owner_left) {
+    throw new PlatformError(
+      "forbidden",
+      `${use.gesture} « ${row.label} » is not possible: it is the personal account of a former member, which nobody uses any more. An administrator deletes it or removes its shares.`,
+    )
+  }
   if (level < ACCOUNT_LEVELS.manage) {
     const who = await describeOwner(db, identity, accountOwner(row))
     throw new PlatformError("forbidden", `${use.gesture} « ${row.label} » is reserved to those who manage it: ${who}.`)

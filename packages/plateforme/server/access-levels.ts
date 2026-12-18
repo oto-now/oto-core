@@ -406,9 +406,14 @@ export function accountLevelOf(caller: Caller, facts: AccountFacts): AccountLeve
 
 /**
  * Le compte personnel d'une personne qui n'est plus membre de l'organisation (`ownerLeft`, lu par `accountRows`) : son
- * administrateur le supprime ou retire ses partages, sans jamais s'en servir (décidé par Alexis le 15/12/2026). Un droit
- * à part du niveau : `accountLevelOf` ne change pas, l'administrateur reste à 0 sur ce compte (ni appel, ni partage, ni
- * secret, ni test, ni renommage). Le compte d'un membre présent reste hors de sa portée.
+ * administrateur le supprime ou retire ses partages, sans jamais s'en servir (décidé par Alexis le 15/12/2026).
+ * L'administrateur, c'est celui de l'organisation ou l'équipe plateforme sous un accès en cours (`isOrgAdmin`, décidé
+ * par Alexis le 18/12/2026) ; jamais un accès révoqué ni un membre simple. Un droit à part du niveau, qui n'en donne
+ * aucun : `accountLevelOf` ne change pas, et l'administrateur garde sur ce compte le niveau que lui donnent les règles
+ * posées avant le départ (0 sans elles, la lecture par une règle d'organisation). Ce niveau, le sien comme celui de
+ * quiconque, ne permet plus de s'en servir : l'appel refuse le compte (`named_owner_left`), et le test, le secret, le
+ * libellé ou l'état aussi (`managedAccount`), même à une règle de gestion. Le compte d'un membre présent reste hors de
+ * sa portée.
  */
 export function departedAccountCleanup(caller: Caller, account: AccountFact & { ownerLeft: boolean }): boolean {
   return caller.isOrgAdmin && account.orgId === caller.orgId && account.owner.kind === "user" && account.ownerLeft
