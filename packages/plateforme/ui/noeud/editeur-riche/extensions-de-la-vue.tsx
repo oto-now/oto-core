@@ -138,7 +138,8 @@ function surchargesDeLaVue(options: OptionsDeLaVue): Surcharges {
       heading: { renderHTML: ({ node }: { node: Noeud }): DOMOutputSpec => [`h${Math.min(Number(node.attrs.donnees?.level ?? 1) + 1, 6)}`, { class: "oto-reader-heading" }, 0] },
       callout: { renderHTML: (): DOMOutputSpec => ["div", { class: "oto-editeur-citation", role: "note" }, 0] },
       code: { renderHTML: (): DOMOutputSpec => ["pre", { class: "oto-editeur-code" }, ["code", 0]] },
-      mermaid: { addNodeView: () => ReactNodeViewRenderer(VueDuDiagramme) },
+      // « Voir le code » se déplie sous le dessin sans que l'éditeur prenne le clic : le dessin reste, la source ne s'ouvre pas.
+      mermaid: { addNodeView: () => ReactNodeViewRenderer(VueDuDiagramme, { stopEvent: ({ event }) => event.target instanceof Element && event.target.closest(".oto-editeur-diagramme-lu details") !== null }) },
       list: {
         renderHTML: ({ node }: { node: Noeud }): DOMOutputSpec => {
           const donnees = (node.attrs.donnees ?? {}) as Record<string, unknown>

@@ -168,6 +168,25 @@ test("montre à droite du bloc survolé « Commenter ce bloc » et « Historique
   await expect(page.locator(".oto-two-columns-aside")).toBeVisible()
 })
 
+test("« Voir le code » d'un diagramme déplie son code sous le dessin, sans cacher le dessin ni ouvrir la source", async ({ page }) => {
+  const diagramme = documentDe(page).locator(".oto-editeur-diagramme").first()
+  await diagramme.scrollIntoViewIfNeeded()
+  const voir = diagramme.getByText("Voir le code")
+  await expect(voir).toBeVisible({ timeout: 15_000 })
+  await voir.click()
+  const code = diagramme.locator("details.oto-diagramme-code")
+  await expect(code).toHaveAttribute("open", "")
+  const dessin = diagramme.locator(".oto-editeur-diagramme-lu svg").first()
+  await expect(dessin).toBeVisible()
+  await expect(diagramme.locator(".oto-editeur-source")).toBeHidden()
+  // Le code se lit sous le dessin, jamais par-dessus.
+  const [cadreDuDessin, cadreDuCode] = await Promise.all([dessin.boundingBox(), code.boundingBox()])
+  expect(cadreDuCode!.y).toBeGreaterThanOrEqual(cadreDuDessin!.y + cadreDuDessin!.height - 1)
+  await voir.click()
+  await expect(code).not.toHaveAttribute("open", "")
+  await expect(dessin).toBeVisible()
+})
+
 test("montre un diagramme dessiné, son code replié ; un clic montre sa source, qu'on écrit", async ({ page }) => {
   const diagramme = documentDe(page).locator(".oto-editeur-diagramme").first()
   await diagramme.scrollIntoViewIfNeeded()
