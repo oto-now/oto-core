@@ -4,7 +4,7 @@
 // (`20260927190000_platform_corbeille_partage.sql`, § 6, règle d'organisation d'ADR-014), que la
 // recherche emploie encore (E01-S13), tenus égaux par le test de parité
 // (`tests/integration/access-parity.test.ts`) ; le niveau d'un compte (`accountLevelOf`) a son pendant en base,
-// `platform.account_level_of`, que seules les policies d'`access_rules` lisent (migration 20261218094438), tenus égaux
+// `platform.account_level_of`, que seules les policies d'`access_rules` lisent (migration 20261218100938), tenus égaux
 // par `tests/integration/base-juge-les-regles-de-compte.test.ts`. Sans ce module, un niveau ne se lirait que par RPC, et
 // aucun droit ne se testerait sans base.
 //
@@ -389,7 +389,7 @@ function ownsPersonalAccount(caller: Caller, owner: Owner): boolean {
  * d'un compte de connecteur). Le propriétaire d'un compte personnel y échappe : il le gère avant toute règle, de
  * personne, d'équipe ou d'organisation, sur toutes les surfaces (décidé le 19/10) ; partager son compte à sa propre
  * équipe ne lui en retire donc pas la gestion. Même calcul, étape par étape et dans le même ordre, que
- * `platform.account_level_of` (migration 20261218094438), qui juge en base l'auteur d'une règle de compte.
+ * `platform.account_level_of` (migration 20261218100938), qui juge en base l'auteur d'une règle de compte.
  */
 export function accountLevelOf(caller: Caller, facts: AccountFacts): AccountLevel {
   const { account } = facts

@@ -745,50 +745,59 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
       replace`, signature et privilèges inchangés) : elle rend aussi l'origine retenue dont l'hôte n'est l'adresse d'aucune
       organisation (l'adresse commune d'un hôte qui sert plusieurs organisations), et refuse toujours celle d'une autre
       organisation. Aucune table, colonne, policy ni index ; additif, rien à relancer avant. Rollback dans le fichier.
-- `20261218010758_platform_prive_garde_la_gestion.sql` (non publiée ; droits d'accès, § Niveaux et calcul, décidé par
-  Alexis le 18/12/2026) : `node_level_of` re-versionnée à signature identique, sur le corps de `20261210074618` ; une
-  étape (1 ter) rend la gestion à la personne qui porte le nœud (`owner_kind` `user`) avant toute règle, de personne,
-  d'équipe ou d'organisation, comme pour ses comptes : partager un dossier de son Privé avec sa propre équipe ne lui
-  retire plus la gestion. Le cas de l'étape (3) qui la lui rendait, devenu inatteignable, est retiré. Le paquet de la
-  même version calcule pareil (`nodeLevelOf`) et refuse une règle qui la nommerait sur son propre Privé (`owner_subject`).
-  Une règle déjà posée qui la nomme garde sa ligne et cesse de compter pour elle. Privilèges redits ; aucune table,
-  colonne, policy ni index ; rien à relancer avant. Le paquet sans elle : le service lui donne la gestion, mais la base
-  (`node_level_for`, que lisent les policies et la recherche) lui laisse le niveau de la règle, et ses gestes de gestion
-  (retirer le partage) échouent sous la RLS. Rollback dans le fichier.
-- `20261218013706_platform_compte_d_un_membre_parti.sql` (non publiée ; le compte personnel d'un membre parti, décidé
-  par Alexis le 15/12/2026 ; droits d'accès, § Partage d'un compte de connecteur) : la fonction
-  `platform.delete_departed_account(p_account)` (`security definer`, exécutable par `authenticated`), qui, pour qui
-  administre l'organisation du compte (`is_org_admin` : son administrateur, ou l'équipe plateforme sous un accès en
-  cours), prend le verrou 7901 de la paire (organisation, personne), puis relit sous le verrou de la ligne du compte que
-  le compte est le compte personnel de cette personne et qu'elle n'est plus membre, puis le supprime (règles, journal
-  des partages et messages simulés en cascade) ; `false` sans rien écrire sinon. Le déclencheur
-  `members_entry_serialized` (`before insert` sur `members`) prend le même verrou avant toute entrée d'un membre :
-  suppression et retour d'un membre sérialisés. La suppression directe reste fermée aux sessions
-  (`accounts_delete_admin`). Additif, aucune table, colonne, policy ni index ; le paquet sans elle ne supprime aucun
-  compte, un paquet plus ancien avec elle ne l'appelle pas. Rien à relancer avant. Rollback dans le fichier.
-- `20261218091116_platform_base_garde_la_gestion_du_prive.sql` (non publiée ; droits d'accès, § Sécurité et
-  confidentialité ; mise en cohérence avec la règle du 18/12/2026, `20261218010758`) : la base dit la même chose que le
-  service sur la personne d'un espace personnel, qui garde la gestion de ses nœuds. `nodes_gesture_guard`, sur le corps
-  de `20261202185231`, ne change le propriétaire d'un nœud qui porte une personne que sous la session de cette personne
-  (une connexion privilégiée n'est pas jugée, comme pour les autres gestes de la garde). `access_rules_insert_manager`
-  et `access_rules_update_manager`, sur leur forme de `20261020190000`, refusent une règle dont `subject_user_id` est la
-  personne qui porte le nœud visé (`owner_subject` dans le service). `duplicate_subtree`, sur le corps de
-  `20261210074618`, ne reprend aucune règle `none` qui nomme la personne d'une copie Privée. Mêmes signatures,
-  privilèges redits ; aucune table, colonne ni index ; les règles déjà posées qui nomment cette personne restent. Le
-  paquet sans elle : le service refuse ces règles, la base les admet sous une session. Rien à relancer avant. Rollback
-  dans le fichier.
-- `20261218094438_platform_base_juge_les_regles_de_compte.sql` (non publiée ; droits d'accès, § Sécurité et
-  confidentialité ; mise en cohérence) : la base dit la même chose que le service sur l'auteur d'une règle de compte.
-  `account_level_of(personne, compte)`, nouvelle, `security definer`, exécutable par aucun rôle, porte en SQL le calcul
-  d'`accountLevelOf` (personne d'un compte personnel, administrateur ou équipe plateforme sous un accès en cours hors
-  compte personnel, responsable de l'équipe propriétaire sans règle qui le nomme, règles de la personne puis de ses
-  équipes, défaut du propriétaire ouvert par une règle d'organisation) ; `manages_account(compte)` dit si l'appelant
-  gère le compte et `may_clean_departed_account(compte)` dit le droit de l'administrateur sur le compte personnel
-  d'un membre parti, toutes deux à `authenticated` ; le nom `account_level_for` de la V1 n'est pas repris. `access_rules_insert_manager` et `access_rules_update_manager`, sur leur forme de
-  `20261218091116`, et `access_rules_delete_manager`, sur sa forme de `20261020190000`, exigent pour une règle de compte
-  la gestion du compte (`manages_account`), le retrait aussi `may_clean_departed_account`. Aucune table, colonne ni
-  index ; les règles déjà posées restent. Le paquet sans elle : le service refuse ces gestes, la base les admet sous une
-  session à tout membre. Rien à relancer avant. Rollback dans le fichier.
+- `20261218100938_v3_2_0.sql` (version 3.2.0 ; un seul fichier de migration par version publiée, fiche D124) : les
+  quatre migrations ajoutées depuis 3.1.0, écrites une par chantier pendant le développement puis réunies avant le tag,
+  au contenu identique, dans l'ordre de leurs horodatages (`scripts/reunir-migrations.mjs`) ; une bannière nomme le
+  fichier d'origine de chaque partie, et chaque partie garde son bloc `-- ROLLBACK:` à sa fin (aucune ligne changée) :
+  pour défaire, les parties dans l'ordre inverse. Aucune version publiée ne portait les quatre fichiers d'origine
+  (§ « Hôtes qui avaient appliqué une migration de la 3.2.0 »). Elle s'applique avec le paquet : sans elle, la
+  personne d'un espace personnel qui partage un dossier avec sa propre équipe ne peut plus retirer ce partage (RLS),
+  la suppression du compte personnel d'un membre parti échoue, et la base admet sous une session des règles que le
+  service refuse. Aucune table, colonne ni index ; rien à relancer avant.
+  1. `20261218010758_platform_prive_garde_la_gestion.sql` (droits d'accès, § Niveaux et calcul, décidé par
+     Alexis le 18/12/2026) : `node_level_of` re-versionnée à signature identique, sur le corps de `20261210074618` ; une
+     étape (1 ter) rend la gestion à la personne qui porte le nœud (`owner_kind` `user`) avant toute règle, de personne,
+     d'équipe ou d'organisation, comme pour ses comptes : partager un dossier de son Privé avec sa propre équipe ne lui
+     retire plus la gestion. Le cas de l'étape (3) qui la lui rendait, devenu inatteignable, est retiré. Le paquet de la
+     même version calcule pareil (`nodeLevelOf`) et refuse une règle qui la nommerait sur son propre Privé (`owner_subject`).
+     Une règle déjà posée qui la nomme garde sa ligne et cesse de compter pour elle. Privilèges redits ; aucune table,
+     colonne, policy ni index ; rien à relancer avant. Le paquet sans elle : le service lui donne la gestion, mais la base
+     (`node_level_for`, que lisent les policies et la recherche) lui laisse le niveau de la règle, et ses gestes de gestion
+     (retirer le partage) échouent sous la RLS. Rollback dans le fichier.
+  2. `20261218013706_platform_compte_d_un_membre_parti.sql` (le compte personnel d'un membre parti, décidé
+     par Alexis le 15/12/2026 ; droits d'accès, § Partage d'un compte de connecteur) : la fonction
+     `platform.delete_departed_account(p_account)` (`security definer`, exécutable par `authenticated`), qui, pour qui
+     administre l'organisation du compte (`is_org_admin` : son administrateur, ou l'équipe plateforme sous un accès en
+     cours), prend le verrou 7901 de la paire (organisation, personne), puis relit sous le verrou de la ligne du compte que
+     le compte est le compte personnel de cette personne et qu'elle n'est plus membre, puis le supprime (règles, journal
+     des partages et messages simulés en cascade) ; `false` sans rien écrire sinon. Le déclencheur
+     `members_entry_serialized` (`before insert` sur `members`) prend le même verrou avant toute entrée d'un membre :
+     suppression et retour d'un membre sérialisés. La suppression directe reste fermée aux sessions
+     (`accounts_delete_admin`). Additif, aucune table, colonne, policy ni index ; le paquet sans elle ne supprime aucun
+     compte, un paquet plus ancien avec elle ne l'appelle pas. Rien à relancer avant. Rollback dans le fichier.
+  3. `20261218091116_platform_base_garde_la_gestion_du_prive.sql` (droits d'accès, § Sécurité et
+     confidentialité ; mise en cohérence avec la règle du 18/12/2026, `20261218010758`) : la base dit la même chose que le
+     service sur la personne d'un espace personnel, qui garde la gestion de ses nœuds. `nodes_gesture_guard`, sur le corps
+     de `20261202185231`, ne change le propriétaire d'un nœud qui porte une personne que sous la session de cette personne
+     (une connexion privilégiée n'est pas jugée, comme pour les autres gestes de la garde). `access_rules_insert_manager`
+     et `access_rules_update_manager`, sur leur forme de `20261020190000`, refusent une règle dont `subject_user_id` est la
+     personne qui porte le nœud visé (`owner_subject` dans le service). `duplicate_subtree`, sur le corps de
+     `20261210074618`, ne reprend aucune règle `none` qui nomme la personne d'une copie Privée. Mêmes signatures,
+     privilèges redits ; aucune table, colonne ni index ; les règles déjà posées qui nomment cette personne restent. Le
+     paquet sans elle : le service refuse ces règles, la base les admet sous une session. Rien à relancer avant. Rollback
+     dans le fichier.
+  4. `20261218094438_platform_base_juge_les_regles_de_compte.sql` (droits d'accès, § Sécurité et
+     confidentialité ; mise en cohérence) : la base dit la même chose que le service sur l'auteur d'une règle de compte.
+     `account_level_of(personne, compte)`, nouvelle, `security definer`, exécutable par aucun rôle, porte en SQL le calcul
+     d'`accountLevelOf` (personne d'un compte personnel, administrateur ou équipe plateforme sous un accès en cours hors
+     compte personnel, responsable de l'équipe propriétaire sans règle qui le nomme, règles de la personne puis de ses
+     équipes, défaut du propriétaire ouvert par une règle d'organisation) ; `manages_account(compte)` dit si l'appelant
+     gère le compte et `may_clean_departed_account(compte)` dit le droit de l'administrateur sur le compte personnel
+     d'un membre parti, toutes deux à `authenticated` ; le nom `account_level_for` de la V1 n'est pas repris. `access_rules_insert_manager` et `access_rules_update_manager`, sur leur forme de
+     `20261218091116`, et `access_rules_delete_manager`, sur sa forme de `20261020190000`, exigent pour une règle de compte
+     la gestion du compte (`manages_account`), le retrait aussi `may_clean_departed_account`. Aucune table, colonne ni
+     index ; les règles déjà posées restent. Le paquet sans elle : le service refuse ces gestes, la base les admet sous une
+     session à tout membre. Rien à relancer avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 
@@ -1101,6 +1110,29 @@ Comme pour la 2.3.0 (§ précédent), par qui exploite la base, jamais par la CI
   fichier d'origine manque (sa bannière le nomme), puis le cas précédent.
 
 Les copies des douze dans `supabase/migrations/` de l'hôte se suppriment : `migrations sync` ajoute, il ne retire rien.
+
+## Hôtes qui avaient appliqué une migration de la 3.2.0
+
+Les quatre fichiers d'origine de `20261218100938_v3_2_0.sql` (`20261218010758`, `20261218013706`, `20261218091116`,
+`20261218094438`) n'ont été publiés par aucune version : seule une base de développement, une base d'essai d'un hôte
+qui épinglait un commit de `main`, ou une base de test, a pu en appliquer. Comme pour la 3.0.0 (§ précédent), par qui
+exploite la base, jamais par la CI, à la racine d'un dépôt dont `supabase/migrations/` porte `20261218100938_v3_2_0.sql`
+et plus aucun des quatre fichiers, `DB_URL` posée comme au § « marquer la ligne de base V1 appliquée » :
+
+- **Base locale de test** : `pnpm db:local --reset` la recrée, rien d'autre.
+- **Les quatre appliquées** (`supabase migration list` les montre côté base) : seul l'historique change.
+
+  ```bash
+  npx supabase migration repair --db-url "$DB_URL" --status reverted 20261218010758 20261218013706 20261218091116 20261218094438
+  npx supabase migration repair --db-url "$DB_URL" --status applied 20261218100938
+  npx supabase migration list --db-url "$DB_URL"
+  npx supabase db push --db-url "$DB_URL" --dry-run   # « Remote database is up to date »
+  ```
+
+- **Une partie seulement** : appliquer d'abord, à la main et dans l'ordre, les parties du fichier de version dont le
+  fichier d'origine manque (sa bannière le nomme), puis le cas précédent.
+
+Les copies des quatre dans `supabase/migrations/` de l'hôte se suppriment : `migrations sync` ajoute, il ne retire rien.
 
 ## Hôtes dont la base porte une migration plus récente que celles d'une version
 

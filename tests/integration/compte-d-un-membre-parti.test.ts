@@ -25,7 +25,7 @@ import { hex } from "../helpers/plateforme"
 import { createSqlFixtures, SQL_SKIP_REASON, sqlConfigured, testAdminSql, type SqlFixtures, type SqlReferenceOrg, type SqlUser } from "../helpers/sql"
 import { advisoryLocks, deferred, waitsForAdvisoryLock } from "../helpers/verrou-consultatif"
 
-const VERSION = "20261218013706"
+const VERSION = "20261218100938"
 const pending = (await pendingMigrations()).includes(VERSION)
 const ORIGIN = "https://acme.test"
 const DRAFT = { to: "sophie@valbrune.test", subject: "Votre rendez-vous", body: "Bonjour Sophie, …" }
