@@ -46,6 +46,8 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.1",
+    "@tiptap/core": "3.35.2",
+    "@tiptap/pm": "3.35.2",
     "ajv": "8.20.0",
     "aws4fetch": "1.0.20",
     "fflate": "0.8.3",

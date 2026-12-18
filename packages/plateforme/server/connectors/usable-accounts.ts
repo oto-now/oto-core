@@ -10,7 +10,7 @@ import { needsAccount } from "../catalog/registry"
 import type { PlatformDb } from "../db"
 import { inTransaction } from "../errors"
 import type { Identity } from "../identity"
-import { accountRows } from "./accounts"
+import { accountRows } from "./account-rows"
 
 /**
  * Les connecteurs dont la personne peut servir au moins un compte, avec le meilleur niveau qu'elle y a, la règle de

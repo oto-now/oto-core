@@ -62,12 +62,15 @@ rejoue sur chaque lot, et les règles d'une valeur de tableau (`tables.ts` : `is
   ressource sans organisation (`cell`, équipe plateforme) se reconnaît avant l'identité par
   l'adresse. Routes du tableau de bord sous `admin/*`, droits décidés par chaque service : le partage d'un compte,
   `POST admin/account-rules` et `DELETE admin/account-rules/<id>`, sert aussi le propriétaire d'un compte personnel
-  qui n'administre pas. `GET nodes/export` et `GET tables/export`
+  qui n'administre pas, et l'administrateur sur le compte personnel d'un membre parti, qu'il voit
+  (`GET admin/accounts/departed`) et supprime (`DELETE admin/accounts/<id>`) sans s'en servir. `GET nodes/export` et `GET tables/export`
   rendent `{filename, content}`, des lectures sans ligne de journal (D138) ; `GET nodes/tree` rend l'arbre
   visible de la personne (`visibleTree`, `{tree, truncated}`), celui que le layout de l'hôte passe au rail,
   lecture sans journal (E11-S20), chaque nœud avec son `id` et le niveau de la personne (`level`), un sous-arbre par
   `?root=<chemin>` et, par `?include=rules,file,links`, les règles propres sans nom de personne, le fichier d'une page
-  réduite à lui et les liens publiés d'une procédure (`tree-parts.ts`) ; `GET nodes/describe?ids=` lit un lot de 100
+  réduite à lui et les liens publiés d'une procédure (`tree-parts.ts`), par `?include=teams`, à côté de l'arbre, les
+  équipes de l'organisation (`teams`, dossier et nom) et celles de la personne (`memberOf`), que le rail relit avec son
+  arbre ; `GET nodes/describe?ids=` lit un lot de 100
   identifiants au plus (`describeNodesForScreen`, `node-descriptions.ts`) : l'état de `node.describe` et, d'un nœud lu,
   genre, chemin, titre, résumé, dernière modification et son auteur, enfants lus, niveau, règles sans nom de personne et
   fichier, en un nombre fixe d'instructions, lecture sans journal ; `PATCH nodes/rules` (`setNodesRules`, `rule-sets.ts`)

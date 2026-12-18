@@ -113,6 +113,22 @@ describe.skipIf(!sqlConfigured)(portable("GET /api/platform/nodes/tree (E11-S20)
     expect(chemins(lu.body.data.tree)).toContain("support/faq")
     expect(chemins(lu.body.data.tree)).not.toContain("ventes/devis")
     expect(lu.body.data.truncated).toBe(false)
+    // Sans `include=teams`, ni équipes ni appartenances.
+    expect(Object.keys(lu.body.data).sort()).toEqual(["tree", "truncated"])
+  })
+
+  it("should serve with include=teams the teams of the organisation by name, their folder and name only, and the caller's", async () => {
+    const paul = await lireSous("nodes/tree?include=teams", "paul")
+    const lea = await lireSous("nodes/tree?include=teams", "lea")
+    const ada = await lireSous("nodes/tree?include=teams", "ada")
+
+    // Ce que le layout sert au rail (`listTeams`, le dossier et le nom), et les équipes de l'identité relue à la requête.
+    const equipes = [{ slug: "support", name: "Support" }, { slug: "ventes", name: "Ventes" }]
+    expect(paul.body.data).toEqual({ ...(await visibleTree(await ref.db("paul"), ref.identityOf("paul"))), teams: equipes, memberOf: ["support"] })
+    expect([lea.body.data.teams, lea.body.data.memberOf]).toEqual([equipes, ["ventes"]])
+    // Ada administre sans être d'une équipe : toutes les équipes, aucune à elle.
+    expect([ada.body.data.teams, ada.body.data.memberOf]).toEqual([equipes, []])
+    expect(await lireSous("nodes/tree?include=teams,owners", "paul")).toMatchObject({ status: 400, body: { error: { code: "invalid_arguments" } } })
   })
 
   it("should answer 401 without a session", async () => {

@@ -232,28 +232,43 @@ export async function resolveRef(db: PlatformDb, identity: Identity, ref: OwnerR
   return ref
 }
 
+/** Comment un refus de `pickAccount` nomme les comptes cherchés : « account », « Accounts » par défaut. */
+type AccountWords = { one: string; many: string }
+
 /**
- * Un compte par son identifiant, ou par son libellé sans casse, parmi ceux que l'appelant voit (`listOrgAccounts`,
- * E08-S03 : un compte de niveau 0 n'y est pas). Le libellé est unique pour un même propriétaire (N6), non dans
- * l'organisation : deux homonymes de propriétaires différents rendent `ambiguous_account`, qui les nomme avec leur
- * identifiant, jamais un choix. Aucun : `not_found`, qui liste les libellés visibles, 20 au plus.
+ * Un compte par son identifiant, ou par son libellé sans casse, parmi `accounts`. Le libellé est unique pour un même
+ * propriétaire (N6), non dans l'organisation : deux homonymes de propriétaires différents rendent `ambiguous_account`, qui
+ * les nomme avec leur propriétaire (`owner`) et leur identifiant, jamais un choix. Aucun : `not_found`, qui liste les
+ * libellés cherchés, 20 au plus.
  */
-export async function findAccount(db: PlatformDb, identity: Identity, input: { label: string }): Promise<AccountView> {
+export function pickAccount<T extends { id: string; label: string }>(
+  accounts: readonly T[],
+  identity: Identity,
+  input: { label: string },
+  { owner, words = { one: "account", many: "Accounts" } }: { owner: (account: T) => string; words?: AccountWords },
+): T {
   const wanted = input.label.trim()
-  const accounts = await listOrgAccounts(db, identity)
   const byId = accounts.find((candidate) => candidate.id === wanted)
   if (byId) return byId
   const found = accounts.filter((candidate) => candidate.label.toLowerCase() === wanted.toLowerCase())
   if (found.length === 1) return found[0]
   if (found.length > 1) {
-    const named = boundedList(found.map((candidate) => `${candidate.label} (${ownerWords(candidate.owner)}, id ${candidate.id})`))
+    const named = boundedList(found.map((candidate) => `${candidate.label} (${owner(candidate)}, id ${candidate.id})`))
     throw new PlatformError(
       "ambiguous_account",
       `Several accounts are labelled ${wanted} in ${identity.org.slug}: ${named}. Ask which one is meant, then name it by its id.`,
     )
   }
   const labels = boundedList(accounts.map((candidate) => candidate.label)) || "none"
-  throw new PlatformError("not_found", `No account labelled ${wanted} in ${identity.org.slug}. Accounts: ${labels}.`)
+  throw new PlatformError("not_found", `No ${words.one} labelled ${wanted} in ${identity.org.slug}. ${words.many}: ${labels}.`)
+}
+
+/**
+ * Un compte parmi ceux que l'appelant voit (`listOrgAccounts`, E08-S03 : un compte de niveau 0 n'y est pas), par
+ * `pickAccount`.
+ */
+export async function findAccount(db: PlatformDb, identity: Identity, input: { label: string }): Promise<AccountView> {
+  return pickAccount(await listOrgAccounts(db, identity), identity, input, { owner: (account) => ownerWords(account.owner) })
 }
 
 /** Le propriétaire d'un compte tel qu'une ligne ou un refus le dit : « team Ventes », « organisation », « personal » (AC10, AC12). */

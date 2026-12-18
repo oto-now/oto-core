@@ -27,7 +27,7 @@ import { changedMeanwhile, inTransaction, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { findNode, parentPath, type NodeRow } from "../nodes/lookup"
 import { heirsIn, refuseDestination, sameSpaceHeirs, unmanagedRefusal } from "../nodes/space-pass"
-import { ownerOf } from "../nodes/view"
+import { ownerOf, refuseOthersPrivateSpace } from "../nodes/view"
 import { readRef, resolveRef, type ResolvedRef } from "./context"
 
 /** Ce qu'un transfert change (AC3) : la gestion avant et après, décrite, et les descendants qui héritent. */
@@ -101,8 +101,8 @@ function sameOwner(node: NodeRow, owner: Owner | null): boolean {
 /**
  * Les refus dans l'ordre d'AC4, avant toute écriture : `owner` mal formé, racine, nœud inconnu ou
  * invisible (H68 : un espace personnel est introuvable pour l'administrateur, H61, H66), `private` ou un
- * espace personnel, gestion, équipe ou personne inconnue, espace qui le reçoit sans l'écriture ; puis ce
- * qui change.
+ * espace personnel, gestion, nœud du Privé d'une autre personne (`refuseOthersPrivateSpace`), équipe ou personne
+ * inconnue, espace qui le reçoit sans l'écriture ; puis ce qui change.
  */
 async function decide(db: PlatformDb, identity: Identity, input: TransferInput): Promise<Decided> {
   const ref = readRef(ownerRefSchema, input.owner)
@@ -113,6 +113,7 @@ async function decide(db: PlatformDb, identity: Identity, input: TransferInput):
   if (!node.parent_id) throw rootRefusal()
   refuseStructure(node.path)
   if (found.level < ACCESS_LEVELS.manage) await requireNodeLevel(db, identity, node, "transfer")
+  await refuseOthersPrivateSpace(db, identity, node)
   const resolved = await resolveRef(db, identity, ref)
   const owner = explicitOwner(resolved)
   // Le chemin du parent se déduit du chemin (`nodes_guard` : le chemin est celui du parent plus un segment).

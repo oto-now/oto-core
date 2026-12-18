@@ -755,6 +755,28 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   colonne, policy ni index ; rien à relancer avant. Le paquet sans elle : le service lui donne la gestion, mais la base
   (`node_level_for`, que lisent les policies et la recherche) lui laisse le niveau de la règle, et ses gestes de gestion
   (retirer le partage) échouent sous la RLS. Rollback dans le fichier.
+- `20261218013706_platform_compte_d_un_membre_parti.sql` (non publiée ; le compte personnel d'un membre parti, décidé
+  par Alexis le 15/12/2026 ; droits d'accès, § Partage d'un compte de connecteur) : la fonction
+  `platform.delete_departed_account(p_account)` (`security definer`, exécutable par `authenticated`), qui, pour qui
+  administre l'organisation du compte (`is_org_admin` : son administrateur, ou l'équipe plateforme sous un accès en
+  cours), prend le verrou 7901 de la paire (organisation, personne), puis relit sous le verrou de la ligne du compte que
+  le compte est le compte personnel de cette personne et qu'elle n'est plus membre, puis le supprime (règles, journal
+  des partages et messages simulés en cascade) ; `false` sans rien écrire sinon. Le déclencheur
+  `members_entry_serialized` (`before insert` sur `members`) prend le même verrou avant toute entrée d'un membre :
+  suppression et retour d'un membre sérialisés. La suppression directe reste fermée aux sessions
+  (`accounts_delete_admin`). Additif, aucune table, colonne, policy ni index ; le paquet sans elle ne supprime aucun
+  compte, un paquet plus ancien avec elle ne l'appelle pas. Rien à relancer avant. Rollback dans le fichier.
+- `20261218091116_platform_base_garde_la_gestion_du_prive.sql` (non publiée ; droits d'accès, § Sécurité et
+  confidentialité ; mise en cohérence avec la règle du 18/12/2026, `20261218010758`) : la base dit la même chose que le
+  service sur la personne d'un espace personnel, qui garde la gestion de ses nœuds. `nodes_gesture_guard`, sur le corps
+  de `20261202185231`, ne change le propriétaire d'un nœud qui porte une personne que sous la session de cette personne
+  (une connexion privilégiée n'est pas jugée, comme pour les autres gestes de la garde). `access_rules_insert_manager`
+  et `access_rules_update_manager`, sur leur forme de `20261020190000`, refusent une règle dont `subject_user_id` est la
+  personne qui porte le nœud visé (`owner_subject` dans le service). `duplicate_subtree`, sur le corps de
+  `20261210074618`, ne reprend aucune règle `none` qui nomme la personne d'une copie Privée. Mêmes signatures,
+  privilèges redits ; aucune table, colonne ni index ; les règles déjà posées qui nomment cette personne restent. Le
+  paquet sans elle : le service refuse ces règles, la base les admet sous une session. Rien à relancer avant. Rollback
+  dans le fichier.
 
 ## Installer sur un hôte neuf
 
@@ -1067,6 +1089,23 @@ Comme pour la 2.3.0 (§ précédent), par qui exploite la base, jamais par la CI
   fichier d'origine manque (sa bannière le nomme), puis le cas précédent.
 
 Les copies des douze dans `supabase/migrations/` de l'hôte se suppriment : `migrations sync` ajoute, il ne retire rien.
+
+## Hôtes dont la base porte une migration plus récente que celles d'une version
+
+Une migration du paquet est datée du jour où elle est écrite, ou réunie dans le fichier de sa version, et non de sa
+publication. Une base qui porte déjà une migration de l'hôte plus récente la voit refusée par `supabase db push`
+(« Found local migration files to be inserted before the last migration on remote database ») : la pousser avec
+`--include-all`, qui applique toute migration absente de l'historique, quelle que soit sa date. Avant, `--dry-run`
+liste ce qui partira : rien d'autre que les migrations de la version, aucune migration de l'hôte laissée de côté exprès.
+
+```bash
+npx supabase db push --db-url "$DB_URL" --include-all --dry-run   # vérifier la liste à appliquer
+npx supabase db push --db-url "$DB_URL" --include-all
+```
+
+Le SQL du paquet ne touche que `platform` : appliqué après les migrations de l'hôte, il ne change rien aux siennes.
+`oto-platform migrations apply` ne bute pas sur la date : il applique déjà toute migration du paquet absente de
+l'historique.
 
 ## Supprimer une personne
 

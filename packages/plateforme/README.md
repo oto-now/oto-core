@@ -130,7 +130,9 @@ Pour une application Next 15 (App Router) sur Supabase.
      sert le sous-arbre de ce nœud (une racine illisible ou inconnue : `not_found`) ; `?include=rules,file,links` ajoute à
      la demande les règles propres du nœud (`{ general, teams: [{ id, name, level }], people }`, sans nom de personne,
      `null` sans règle propre), le fichier d'une page réduite à un bloc `file` publié (`{ id, name, mime, size }`) et les
-     liens sortants publiés d'une procédure vers les nœuds lus (`[{ id, path }]`, `null` hors d'une procédure).
+     liens sortants publiés d'une procédure vers les nœuds lus (`[{ id, path }]`, `null` hors d'une procédure) ;
+     `?include=teams` ajoute, à côté de l'arbre, `teams` (les équipes de l'organisation par nom, `[{ slug, name }]`) et
+     `memberOf` (les dossiers des équipes de la personne), que le rail relit avec son arbre.
    - `GET nodes/describe?ids=<id>,<id>` : un lot de 100 identifiants au plus (au-delà, ou un identifiant mal formé :
      `invalid_arguments`), `{ nodes }` dans l'ordre demandé. Chacun porte l'état de `node.describe` (`state` : `present`,
      `trashed` ou `missing` ; `can_read`) ; un nœud illisible vaut `missing`, comme un inconnu. Un nœud `present` porte
@@ -1136,7 +1138,9 @@ pnpm exec oto-platform migrations check
   l'application.
 - `pnpm exec oto-platform --help` : usage et codes de sortie (0 succès, 1 refus, 2 usage incorrect).
 
-Après chaque montée de version du paquet : `sync`, puis le workflow de migrations de l'application.
+Après chaque montée de version du paquet : `sync`, puis le workflow de migrations de l'application. Une base qui porte
+déjà une migration de l'application plus récente que celles de la version : `supabase db push` les refuse sans
+`--include-all` (`migrations/README.md`, « Hôtes dont la base porte une migration plus récente que celles d'une version »).
 
 Sans la CLI Supabase, ni copie : `oto-platform migrations apply`, après `db prepare`, sur la connexion
 d'administration (`PLATFORM_ADMIN_DATABASE_URL`, ou `--db-url` sans mot de passe), à chaque déploiement.

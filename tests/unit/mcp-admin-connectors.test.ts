@@ -433,6 +433,45 @@ describe.skipIf(!sqlConfigured)(portable("admin_connector of the admin MCP (E08-
     })
   })
 
+  describe("admin_connector accounts of former members (decided on 15/12/2026)", () => {
+    it("should list the account of a former member with its shares, remove a share and delete it once confirmed, never a present member's", async () => {
+      // Le compte d'une personne qui n'est plus membre d'acme : sa personne n'est dans aucune organisation.
+      const [{ id }] = await seed.admin<{ id: string }[]>`
+        insert into platform.accounts (org_id, connector, owner_kind, owner_user_id, label, mode)
+        values (${admin.orgs.acme.id}, 'mail', 'user', gen_random_uuid(), 'Mail Parti', 'simule') returning id`
+      undo.push(() => seed.admin`delete from platform.accounts where id = ${id}`)
+      await seed.admin`
+        insert into platform.access_rules (org_id, account_id, subject_team_id, level) values (${admin.orgs.acme.id}, ${id}, ${admin.id(TEAMS.support.id)}, 'read')`
+      const { connector } = await session()
+      const acme = admin.orgs.acme.slug
+      expect((await connector({ op: "departed_accounts" })).text).toBe(
+        [
+          `Personal accounts of former members of ${acme}: they serve no one. You may remove their shares or delete them, never use them; until deleted, each comes back to its owner if they rejoin.`,
+          "- Mail Parti · mail · active · shared with team Support (read)",
+        ].join("\n"),
+      )
+      expect((await connector({ op: "remove_account_rule", account: "Mail Parti", subject: "team:support" })).text).toBe(
+        `team Support no longer has a rule on account Mail Parti (it was read). ${DEFAULTS}`,
+      )
+      expect((await connector({ op: "delete_account", account: "mail parti" })).text).toBe(
+        [
+          "About to delete account Mail Parti (mail) of a former member, with its key and its shares (not shared): it will not come back if its owner rejoins.",
+          NOTHING("deleted"),
+        ].join("\n"),
+      )
+      expect((await connector({ op: "delete_account", account: "Mail Parti", confirm: true })).text).toBe(
+        "Account « Mail Parti » of a former member deleted, with its key and its shares.",
+      )
+      expect(await seed.admin`select id from platform.accounts where id = ${id}`).toHaveLength(0)
+      expect((await connector({ op: "departed_accounts" })).text).toBe(`${acme} has no account of a former member.`)
+      // Le compte personnel de Claire, membre présente, n'est pas un compte d'ancien membre.
+      expect((await connector({ op: "delete_account", account: "Mail Direction", confirm: true })).text).toBe(
+        `No account of a former member labelled Mail Direction in ${acme}. Accounts of former members: none.`,
+      )
+      expect(await statusOf(accountId(3))).toBe("active")
+    })
+  })
+
   describe("admin_connector homonyms (oto-core#103)", () => {
     it("should name the homonyms of two owners with their id, never pick one, and find an account by its id", async () => {
       // Le libellé est unique pour un même propriétaire : l'équipe Ventes nomme un compte comme celui de l'organisation.
