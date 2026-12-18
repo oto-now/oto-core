@@ -84,6 +84,7 @@ function QuestionDuPassage({ demande, pass, enCours, confirmer, renoncer }: Omit
   return (
     <ConfirmDialog open title={DEPLACEMENT_RAIL.passer(espace)} onCancel={renoncer} footer={pied}>
       {pass.blocked === null && <p>{CHANGEMENT_D_ESPACE.apercu(pass.viewers, pass.heirs)}</p>}
+      {pass.blocked === "owner" && <p>{DEPLACEMENT_RAIL.passageRefuse.owner}</p>}
       {pass.blocked === "heirs" && <p>{DEPLACEMENT_RAIL.passageRefuse.heirs}</p>}
       {pass.blocked === "destination" && <p>{DEPLACEMENT_RAIL.passageRefuse.destination(espace)}</p>}
       {sansPasser && (

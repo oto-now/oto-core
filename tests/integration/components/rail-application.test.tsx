@@ -816,6 +816,17 @@ describe("RailApplication, moving from the rail (E05-S10, AC-b7)", () => {
     expect(question.getByRole("button", { name: "Laisser privée" })).toBeEnabled()
   })
 
+  it("should not offer the pass of another person's private page, keeping the choice to leave it private", async () => {
+    const prive = { space: "private", owner: "Léa Martin (personal)" } as const
+    simulerLAPI(impact({ changes: false, before: prive, after: prive, pass: { space: "all", name: "Démo", viewers: 9, gained: 9, heirs: 0, blocked: "owner" } }))
+    const rail = monter()
+    glisserSur(lien(rail, "Grille tarifaire"), lien(rail, "Notes"))
+    const question = within(await screen.findByRole("dialog", { name: "Passer dans Tout le monde ?" }))
+    expect(question.getByText("Elle ne peut pas y passer : elle est dans le Privé d'une autre personne, et seule cette personne en change l'espace.")).toBeInTheDocument()
+    expect(question.getByRole("button", { name: "Passer dans Tout le monde" })).toBeDisabled()
+    expect(question.getByRole("button", { name: "Laisser privée" })).toBeEnabled()
+  })
+
   it("should say that nobody gains nor loses access, the space and owner kept", async () => {
     simulerLAPI(impact({}), { data: { path: "private/claire/notes/grille", moves: [] } })
     const rail = monter()

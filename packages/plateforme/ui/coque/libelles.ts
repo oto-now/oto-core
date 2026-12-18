@@ -140,6 +140,7 @@ export const DEPLACEMENT_RAIL = {
    */
   passer: (espace: string) => `Passer dans ${espace} ?`,
   passageRefuse: {
+    owner: "Elle ne peut pas y passer : elle est dans le Privé d'une autre personne, et seule cette personne en change l'espace.",
     heirs: "Elle ne peut pas y passer : une de ses sous-pages du même espace ne vous est pas gérée. Demandez à qui la gère.",
     destination: (espace: string) => `Elle ne peut pas y passer : vous n'écrivez pas dans ${espace}.`,
   },

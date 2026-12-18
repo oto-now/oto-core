@@ -3,7 +3,8 @@
 // Tout le monde peut prendre l'espace de son nouveau parent, sur demande explicite (`space: "destination"` de
 // `nodes/move` et de `node.move`), avec les mêmes règles qu'un transfert (`transferOwner`) : écrire dans l'espace qui le
 // reçoit (`refuseDestination`) et gérer chacun de ses descendants du même espace, qui le suivent (`sameSpaceHeirs`, règle
-// `heirsIn`) ; les contenus d'autres espaces rangés dessous gardent le leur. La gestion du nœud et l'écriture sous le
+// `heirsIn`) ; le nœud du Privé d'une autre personne n'en change pas (`refuseOthersPrivateSpace`, comme le transfert ;
+// `nodes_gesture_guard` depuis `20261218091116`) ; les contenus d'autres espaces rangés dessous gardent le leur. La gestion du nœud et l'écriture sous le
 // nouveau parent restent celles du déplacement. Lu par le déplacement (`move.ts`) et par son aperçu (`move-impact.ts`).
 // Sans lui, une page rangée par sa propriétaire dans le dossier de son équipe y restait invisible de l'équipe, et aucun
 // geste de membre ne l'y faisait passer.
@@ -18,7 +19,7 @@ import { inTransaction, isPlatformError, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import type { Tx } from "../sql"
 import { findNode, parentPath, ROOT_PATH, type NodeRow } from "./lookup"
-import { ownerOf } from "./view"
+import { ownerOf, refuseOthersPrivateSpace } from "./view"
 
 /**
  * Les descendants qui partagent l'espace du nœud (H52) : de parent en enfants, tant qu'ils portent le même
@@ -111,8 +112,11 @@ export async function refuseDestination(db: PlatformDb, identity: Identity, node
 /** Ce qu'un passage écrit : le propriétaire de la destination, et les descendants du même espace qui le suivent. */
 export type SpacePassPlan = { owner: Owner; heirs: string[]; readable: number }
 
-/** Un passage jugé : son plan, et son refus quand il en a un (`destination` : l'espace ; `heirs` : un descendant non géré). */
-export type SpacePassVerdict = SpacePassPlan & { blocked: { reason: "destination" | "heirs"; error: PlatformError } | null }
+/**
+ * Un passage jugé : son plan, et son refus quand il en a un (`owner` : un nœud du Privé d'une autre personne ;
+ * `destination` : l'espace ; `heirs` : un descendant non géré).
+ */
+export type SpacePassVerdict = SpacePassPlan & { blocked: { reason: "owner" | "destination" | "heirs"; error: PlatformError } | null }
 
 /** Le propriétaire écrit sur un nœud ; `null` sans propriétaire (un nœud en porte toujours un depuis 20261210074618). */
 export function ownerOfRow(node: Pick<NodeRow, "owner_kind" | "owner_team_id" | "owner_user_id">): Owner | null {
@@ -139,21 +143,29 @@ async function targetOf(db: PlatformDb, identity: Identity, owner: Owner): Promi
   return { kind: "user", person: { userId: owner.userId ?? "", name: person?.name ?? "a former member" } }
 }
 
-/**
- * Le passage du nœud dans l'espace de `parent`, jugé sans rien écrire ; `null` quand il y est déjà (rien à passer). Les
- * refus, dans l'ordre du transfert : l'espace qui le reçoit, puis les descendants du même espace qu'on ne gère pas.
- */
-export async function spacePassVerdict(db: PlatformDb, identity: Identity, node: NodeRow, parent: NodeRow): Promise<SpacePassVerdict | null> {
-  const owner = ownerOfRow(parent)
-  if (!owner || sameOwner(ownerOfRow(node), owner)) return null
-  const target = await targetOf(db, identity, owner)
-  const refused = await refuseDestination(db, identity, node, { resolved: target, parent: parentPath(node.path) ?? ROOT_PATH }).then(
+/** Le refus d'un contrôle, rendu plutôt que levé ; une autre erreur lève. */
+function refusalOf(check: Promise<void>): Promise<PlatformError | null> {
+  return check.then(
     () => null,
     (error: unknown) => {
       if (isPlatformError(error)) return error
       throw error
     },
   )
+}
+
+/**
+ * Le passage du nœud dans l'espace de `parent`, jugé sans rien écrire ; `null` quand il y est déjà (rien à passer). Les
+ * refus, dans l'ordre du transfert (`decide`, `admin/nodes.ts`) : le nœud du Privé d'une autre personne, l'espace qui le
+ * reçoit, puis les descendants du même espace qu'on ne gère pas.
+ */
+export async function spacePassVerdict(db: PlatformDb, identity: Identity, node: NodeRow, parent: NodeRow): Promise<SpacePassVerdict | null> {
+  const owner = ownerOfRow(parent)
+  if (!owner || sameOwner(ownerOfRow(node), owner)) return null
+  const othersPrivate = await refusalOf(refuseOthersPrivateSpace(db, identity, node))
+  if (othersPrivate) return { owner, heirs: [], readable: 0, blocked: { reason: "owner", error: othersPrivate } }
+  const target = await targetOf(db, identity, owner)
+  const refused = await refusalOf(refuseDestination(db, identity, node, { resolved: target, parent: parentPath(node.path) ?? ROOT_PATH }))
   if (refused) return { owner, heirs: [], readable: 0, blocked: { reason: "destination", error: refused } }
   const { heirs, readable, unmanaged } = await sameSpaceHeirs(db, identity, node)
   const blocked = unmanaged > 0 ? { reason: "heirs" as const, error: unmanagedRefusal(node.path, unmanaged) } : null

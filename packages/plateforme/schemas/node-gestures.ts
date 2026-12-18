@@ -85,10 +85,11 @@ export type PlaceView = { space: "all" | "team" | "private"; owner: string }
  * Le passage proposé dans l'espace de la destination (décidé par JB le 17/12/2026), quand un contenu va sous le dossier
  * d'une équipe ou de Tout le monde dont il n'a pas l'espace : l'espace d'arrivée (`name` : l'équipe, ou l'organisation),
  * les personnes qui le verront après le passage et celles qui y gagnent l'accès, l'appelant non compté, et ses
- * descendants du même espace qui le suivent. `blocked` : le passage refusé, `heirs` (un de ces descendants n'est pas géré par l'appelant) ou `destination`
- * (il n'écrit pas dans cet espace) ; `null` : possible.
+ * descendants du même espace qui le suivent. `blocked` : le passage refusé, `owner` (le contenu est dans le Privé d'une autre personne, que seule elle change
+ * d'espace), `heirs` (un de ces descendants n'est pas géré par l'appelant) ou `destination` (il n'écrit pas dans cet
+ * espace) ; `null` : possible.
  */
-export type SpacePass = { space: "team" | "all"; name: string; viewers: number; gained: number; heirs: number; blocked: "heirs" | "destination" | null }
+export type SpacePass = { space: "team" | "all"; name: string; viewers: number; gained: number; heirs: number; blocked: "owner" | "heirs" | "destination" | null }
 
 /**
  * L'effet d'un déplacement (AC-b7) : `changes` quand quelqu'un gagne, perd ou change d'accès, ou que le

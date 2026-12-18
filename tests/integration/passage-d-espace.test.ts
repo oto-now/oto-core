@@ -121,6 +121,33 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     expect([await spaceAt(ref, target), await spaceAt(ref, `${target}/partie`)]).toEqual(["ventes", "ventes"])
   })
 
+  it("should refuse to pass a node of another person's private space, at the preview and at the move, with the code of the transfer, writing nothing", async () => {
+    // Une page du Privé de Léa que Claire gère par une règle, et Claire écrit dans Ventes : seule Léa en change l'espace
+    // (`refuseOthersPrivateSpace`, comme le transfert ; la base le refuserait aussi, `nodes_gesture_guard`).
+    const root = `private/lea/brouillon${tag()}`
+    const id = await node(ref, root, "lea")
+    await seed.admin`insert into platform.access_rules (org_id, node_id, subject_user_id, level) values (${ref.org.id}, ${id}, ${ref.people.claire.id}, 'manage')`
+    const target = `ventes/brouillon${tag()}`
+    const claire = { db: dbOf(ref, "claire"), identity: ref.identityOf("claire") }
+
+    const impact = await moveImpact(claire.db, claire.identity, { path: root, new_path: target })
+    expect(impact.pass).toMatchObject({ space: "team", name: "Ventes", blocked: "owner" })
+    const spy = spyDb(claire.db)
+    const refusal = await moveNode(spy.db, claire.identity, { path: root, new_path: target, space: "destination" }).then(
+      () => null,
+      (error: { code?: string; message?: string }) => error,
+    )
+    expect(refusal).toMatchObject({ code: "forbidden", message: expect.stringContaining(`${root} is in the private space of`) })
+    expect(writesOf(spy.sent)).toEqual([])
+    // Le même refus que le transfert (`changeSpace`, `transferOwner`), au même code.
+    const transfer = await changeSpace(claire.db, claire.identity, { path: root, space: "team:ventes" }).then(
+      () => null,
+      (error: { code?: string; message?: string }) => error,
+    )
+    expect(transfer).toMatchObject({ code: refusal?.code, message: refusal?.message })
+    expect([await spaceAt(ref, root), await spaceAt(ref, target)]).toEqual(["lea", "absent"])
+  })
+
   it("should pass into everyone where the person writes on the root, and refuse it where she does not", async () => {
     const root = `private/lea/memo${tag()}`
     const id = await node(open, root, "lea")
