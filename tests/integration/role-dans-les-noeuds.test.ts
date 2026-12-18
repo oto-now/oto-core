@@ -199,11 +199,20 @@ describe.skipIf(!sqlConfigured || pending)(suite, () => {
     expect(await seed.admin`select owner_kind, owner_user_id from platform.nodes where id = ${written.id}`).toEqual([{ owner_kind: "user", owner_user_id: paul.id }])
   })
 
-  // Ce que la base ne distingue pas : la renumérotation des frères (`positionAfter`) range des pages de tout niveau.
-  it.each(SESSIONS)("should still let a member place pages among their siblings, as the renumbering of positions does (session %s)", async (session) => {
-    const hidden = await teamPage()
-    expect(await attempt(lea, (sql) => sql`update platform.nodes set position = 1000 where id = ${hidden.id} returning id`, session)).toBe(1)
-    expect(await seed.admin`select position from platform.nodes where id = ${hidden.id}`).toEqual([{ position: 1000 }])
+  // Ranger (20261218145420, décision d'Alexis du 18/12/2026) : la position change par qui écrit le parent, rien d'autre ;
+  // la renumérotation des frères (`positionAfter`) aussi (`rangement-juge-en-base.test.ts`).
+  it.each(SESSIONS)("should refuse a member who does not write the parent to place a page among its siblings, even its manager (session %s)", async (session) => {
+    const page = await teamPage()
+    const place = (who: SeededPerson, position: number) =>
+      attempt(who, (sql) => sql`update platform.nodes set position = ${position} where id = ${page.id} returning id`, session)
+    // Léa ne la voit pas, Marc l'écrit, Paul la gère : aucun n'écrit la racine ; Ada gère la racine.
+    expect({ lea: await place(lea, 1000), marc: await place(marc, 1000), paul: await place(paul, 2000), ada: await place(ada, 3000) }).toEqual({
+      lea: GUARD,
+      marc: GUARD,
+      paul: GUARD,
+      ada: 1,
+    })
+    expect(await seed.admin`select position from platform.nodes where id = ${page.id}`).toEqual([{ position: 3000 }])
   })
 
   it.each(SESSIONS)("should refuse a plain member writing the draft of a page she only reads, and let whoever writes it (session %s)", async (session) => {
