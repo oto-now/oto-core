@@ -32,10 +32,29 @@ export async function memberNames(db: PlatformDb, orgId: string): Promise<Map<st
  * par Alexis le 18/12/2026) : une règle de gestion n'y suffit pas. Refusé avant toute écriture (`forbidden`) ;
  * `nodes_gesture_guard` (`20261218100938`) juge la même règle en base. Le nœud tel que `findNode` le lit.
  */
-export async function refuseOthersPrivateSpace(db: PlatformDb, identity: Identity, node: Pick<NodeRow, "path" | "owner_kind" | "owner_user_id">): Promise<void> {
+export async function refuseOthersPrivateSpace(
+  db: PlatformDb,
+  identity: Identity,
+  node: Pick<NodeRow, "path" | "owner_kind" | "owner_user_id">,
+  gesture: "change its space" | "move it" = "change its space",
+): Promise<void> {
   if (node.owner_kind !== "user" || node.owner_user_id === identity.user.id) return
   const name = (await memberNames(db, identity.org.id)).get(node.owner_user_id ?? "") ?? "a former member"
-  throw new PlatformError("forbidden", `${node.path} is in the private space of ${name}: only that person changes its space.`)
+  const only = gesture === "move it" ? "only that person moves it" : "only that person changes its space"
+  throw new PlatformError("forbidden", `${node.path} is in the private space of ${name}: ${only}.`)
+}
+
+/**
+ * Règle provisoire (décidée par Alexis le 18/12/2026, fond à discuter avec JB : issue #415) : seule la personne d'un
+ * espace personnel déplace un nœud de son Privé, sous un autre parent comme parmi ses frères ; une règle de gestion,
+ * le responsable d'une équipe, l'administrateur ou l'équipe plateforme n'y suffisent pas. Le seul point de décision du
+ * service, appelé par le déplacement (`move.ts`, parent changé), le rangement parmi les frères (`order.ts`) et la
+ * restauration qui change de parent (`trash.ts`) ; `nodes_gesture_guard` juge le changement de parent en base. Un nœud
+ * d'un autre espace ne change rien : déplacer sa propre page dans le dossier partagé du Privé d'une autre personne, ou
+ * l'en sortir, reste permis.
+ */
+export function refuseOthersPrivateMove(db: PlatformDb, identity: Identity, node: Pick<NodeRow, "path" | "owner_kind" | "owner_user_id">): Promise<void> {
+  return refuseOthersPrivateSpace(db, identity, node, "move it")
 }
 
 /**

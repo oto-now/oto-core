@@ -14,7 +14,7 @@ import { TextStrikethrough } from "@phosphor-icons/react/dist/csr/TextStrikethro
 import { posToDOMRect, type Editor } from "@tiptap/core"
 import { NodeSelection } from "@tiptap/pm/state"
 import { Icon, type Glyphe } from "../../ds/react/icon"
-import { EDITEUR_RICHE } from "../libelles"
+import { EDITEUR_RICHE } from "./libelles"
 import { adresseSure } from "./schema"
 
 /** Les marques du menu, dans son ordre, et leur raccourci. */

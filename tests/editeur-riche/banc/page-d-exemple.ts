@@ -79,6 +79,7 @@ export const BLOCS_D_EXEMPLE: readonly BlocDExemple[] = [
   { type: "callout", text: "Ne jamais partager un mot de passe, même avec l'IT : l'IT ne le demande jamais.", data: { tone: "warning" } },
   titre(2, "Ressources en ligne"),
   puces(["La documentation des outils : <https://docs.exemple.test/outils>", "Le portail des formations : [portail](https://formation.exemple.test)", "La charte informatique, à lire et signer"]),
+  texte("Le guide complet de la première semaine : https://documentation.exemple.test/guides/accueil/premiere-semaine/liste-complete.html?version=2026&format=long"),
   { type: "embed", text: null, data: { url: "https://www.exemple.test/embed/video-accueil", height: "small" } },
   titre(1, "Le point d'étonnement"),
   texte("À la fin du premier mois, le collaborateur partage ce qui l'a **surpris**, en bien comme en mal. Ce point nourrit l'amélioration de cette procédure."),

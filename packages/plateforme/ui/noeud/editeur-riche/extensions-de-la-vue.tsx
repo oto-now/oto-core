@@ -9,20 +9,22 @@
 // ⇧⌘S, ⌘E, ⌘K), ⌘S qui enregistre, Entrée, Tab et ⇧Tab dans une liste, ⇧Entrée pour un saut de ligne. Les préfixes de
 // markdown tapés au début d'un Texte changent sa forme comme dans l'éditeur actuel (`# `, `- `, `1. `, `[] `, `> `,
 // trois accents graves, `---`), et les marques tapées se posent (`**gras**`, `*italique*`, `~~barré~~`, `` `code` ``,
-// `[[chemin]]`). Un clic sur un lien le suit (D151) ; au doigt, un appui long sélectionne sans ouvrir le clavier.
+// `[[chemin]]`), et une adresse tapée ou collée devient un lien (`liens.ts`). Un clic dans un lien y pose le curseur et ouvre sa
+// bulle (`bulle-du-lien.tsx`), ⌘ ou Ctrl + clic l'ouvre ; au doigt, un appui long sélectionne sans ouvrir le clavier.
 import { Extension, InputRule, markInputRule, type Editor, type MarkConfig, type NodeConfig } from "@tiptap/core"
 import { history, redo, undo } from "@tiptap/pm/history"
-import type { DOMOutputSpec, Node as Noeud, NodeType } from "@tiptap/pm/model"
+import type { DOMOutputSpec, Mark, Node as Noeud, NodeType } from "@tiptap/pm/model"
 import { Plugin, TextSelection, type EditorState } from "@tiptap/pm/state"
 import type { ViewMutationRecord } from "@tiptap/pm/view"
 import { ReactNodeViewRenderer } from "@tiptap/react"
 import { LIST_DEPTH_MAX } from "../../../schemas/blocks"
 import { LIEN } from "../../components/classes"
-import { cibleDe, titreDuLien, type CiblesDesLiens } from "../en-ligne"
-import { EDITEUR_RICHE } from "../libelles"
-import { gestesAuDoigt, invites, suivreLesLiens } from "./greffons-de-la-vue"
+import { adresseSansIdentifiants, cibleDe, titreDuLien, type CiblesDesLiens } from "../en-ligne"
+import { EDITEUR_RICHE } from "./libelles"
+import { gestesAuDoigt, invites } from "./greffons-de-la-vue"
 import { contenuDuTexte } from "./lecture"
-import { BLOC_ATOME, CASE_A_COCHER, ELEMENT_DE_LISTE, extensionsDuDocument, type Surcharges } from "./schema"
+import { autoliens, clicSurUnLien, liensCoupes } from "./liens"
+import { adresseSure, BLOC_ATOME, CASE_A_COCHER, ELEMENT_DE_LISTE, extensionsDuDocument, type Surcharges } from "./schema"
 import { VueDUnAtome, VueDuDiagramme } from "./vues-de-noeud"
 
 /** Ce que la vue confie à l'écran : ⌘S, le panneau du lien, le clavier d'une liste ouverte (« / », « @ »). */
@@ -144,6 +146,13 @@ function surchargesDeLaVue(options: OptionsDeLaVue): Surcharges {
       [CASE_A_COCHER]: { addNodeView: vueDeLaCase() },
       [BLOC_ATOME]: { addNodeView: () => ReactNodeViewRenderer(VueDUnAtome) },
       lienDePage: { addNodeView: vueDuLienDePage(options) },
+      // Un lien du texte : le style des liens du lecteur, l'adresse entière au survol, sans identifiants (H-b8).
+      lien: {
+        renderHTML: ({ mark }: { mark: Mark }): DOMOutputSpec => {
+          const href = adresseSure(mark.attrs.href)
+          return ["a", href ? { href, class: LIEN, title: adresseSansIdentifiants(href), rel: "noopener noreferrer nofollow" } : {}, 0]
+        },
+      },
       gras: reglesDeLaMarque("gras"),
       italique: reglesDeLaMarque("italique"),
       barre: reglesDeLaMarque("barre"),
@@ -300,7 +309,9 @@ function clavierDeLaVue(options: OptionsDeLaVue) {
       return [
         new Plugin({ props: { handleKeyDown: (_vue, evenement) => options.clavier.current?.(evenement) ?? false } }),
         history({ newGroupDelay: 500 }),
-        suivreLesLiens(),
+        clicSurUnLien(),
+        autoliens(),
+        liensCoupes(),
         invites(),
         gestesAuDoigt(),
       ]

@@ -94,7 +94,8 @@ test.describe("l'éditeur riche", () => {
   test("annule une frappe déjà enregistrée, en un seul historique", async ({ page }) => {
     const avant = await stocke(page, 3)
     await placer(page, 3)
-    await page.keyboard.type(" Ajout.")
+    // Une seule saisie : sous la charge, une frappe lettre à lettre peut tomber dans deux pas d'historique (500 ms).
+    await page.keyboard.insertText(" Ajout.")
     await expect.poll(() => stocke(page, 3), POLL).toBe(`${avant} Ajout.`)
     await page.keyboard.press("ControlOrMeta+z")
     await expect.poll(() => stocke(page, 3), POLL).toBe(avant)
@@ -156,5 +157,66 @@ test.describe("l'éditeur riche", () => {
     await expect(document(page)).toContainText("Écrit par l'assistant : mis à jour à")
     await expect.poll(() => stocke(page, 3), POLL).toMatch(/Ma phrase\.$/)
     await expect(document(page)).toContainText("Ma phrase.")
+  })
+})
+
+test.describe("les liens de l'éditeur riche", () => {
+  test.beforeEach(async ({ page }) => ouvrir(page))
+
+  test("fait un lien d'une adresse tapée ou collée, stylée comme un lien, l'adresse au survol", async ({ page }) => {
+    await placer(page, 0)
+    await page.keyboard.press("Enter")
+    await page.keyboard.type("Voir google.fr et https://exemple.test/a puis ")
+    await page.evaluate(() => (globalThis.document.querySelector(".oto-editeur-riche-texte") as HTMLElement & { editor: Editor }).editor.view.pasteText("site.fr"))
+    await expect.poll(() => stocke(page, 1), POLL).toBe("Voir [google.fr](https://google.fr) et https://exemple.test/a puis [site.fr](https://site.fr)")
+    const lien = document(page).getByRole("link", { name: "google.fr" })
+    await expect(lien).toHaveAttribute("title", "https://google.fr")
+    expect(await lien.evaluate((a) => [getComputedStyle(a).textDecorationLine, getComputedStyle(a).cursor])).toEqual(["underline", "pointer"])
+  })
+
+  test("montre une adresse longue coupée au milieu, et la garde entière dans le markdown stocké", async ({ page }) => {
+    const paragraphe = document(page).locator(":scope > p", { hasText: "Le guide complet" })
+    // Le texte montré (`innerText`), sans le milieu caché de l'adresse.
+    await expect.poll(() => paragraphe.evaluate((element) => (element as HTMLElement).innerText.trim()), POLL).toBe("Le guide complet de la première semaine : https://documentation.exemple.test/…omplete.html")
+    expect(await page.evaluate(() => window.banc.blocs.find((bloc) => bloc.text?.startsWith("Le guide complet"))?.text)).toContain("?version=2026&format=long")
+  })
+
+  test("pose le curseur dans un lien au clic, et le modifie, le retire ou l'ouvre depuis sa bulle", async ({ page, context }) => {
+    const ligne = () => page.evaluate(() => window.banc.blocs.find((bloc) => bloc.text?.startsWith("Dès la signature"))?.text)
+    await document(page).getByRole("link", { name: "Matériel du poste" }).click()
+    const bulle = page.getByRole("dialog", { name: "Lien" })
+    await expect(bulle).toContainText("rh/accueil/materiel")
+    await bulle.getByRole("button", { name: "Modifier" }).click()
+    await bulle.getByLabel("Texte", { exact: true }).fill("Le matériel")
+    await bulle.getByRole("button", { name: "Appliquer" }).click()
+    await expect.poll(ligne, POLL).toContain("[[rh/accueil/materiel|Le matériel]]")
+    // Un lien web : ⌘ ou Ctrl + clic l'ouvre dans un nouvel onglet ; la bulle le retire.
+    await placer(page, 3)
+    await page.keyboard.type(" Voir https://exemple.test/b ")
+    const web = document(page).getByRole("link", { name: "https://exemple.test/b" })
+    await context.route("https://exemple.test/**", (route) => route.fulfill({ body: "ouvert" }))
+    const [onglet] = await Promise.all([context.waitForEvent("page"), web.click({ modifiers: ["ControlOrMeta"] })])
+    await onglet.waitForURL(/exemple\.test\/b/)
+    await onglet.close()
+    await web.click()
+    await bulle.getByRole("button", { name: "Retirer" }).click()
+    await expect.poll(ligne, POLL).toMatch(/Voir https:\/\/exemple\.test\/b ?$/)
+    await expect(document(page).getByRole("link", { name: "https://exemple.test/b" })).toHaveCount(0)
+  })
+
+  test("crée un lien par ⌘K : sur la sélection, ou au curseur avec son texte", async ({ page }) => {
+    await placer(page, 2, 0)
+    await page.keyboard.press("Shift+End")
+    await page.keyboard.press("ControlOrMeta+k")
+    await page.getByLabel("Adresse du lien").fill("https://exemple.test/arrivee")
+    await page.keyboard.press("Enter")
+    await expect.poll(() => stocke(page, 2), POLL).toBe("[Avant l'arrivée](https://exemple.test/arrivee)")
+    await placer(page, 3)
+    await page.keyboard.press("ControlOrMeta+k")
+    const bulle = page.getByRole("dialog", { name: "Lien" })
+    await bulle.getByLabel("Texte", { exact: true }).fill("la doc")
+    await bulle.getByLabel("Adresse du lien").fill("docs.exemple.fr")
+    await bulle.getByRole("button", { name: "Appliquer" }).click()
+    await expect.poll(() => stocke(page, 3), POLL).toMatch(/\[la doc\]\(https:\/\/docs\.exemple\.fr\)$/)
   })
 })

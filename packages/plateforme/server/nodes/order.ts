@@ -5,7 +5,10 @@
 // Ranger n'est pas modifier : la base garde `updated_at` quand seule `position` change (déclencheur
 // `set_updated_at_position`, HN-E05S10e-1).
 // Décidé par le service : la gestion du nœud, comme « Déplacer » (`requireNodeLevel`, action `move`) ;
-// le frère visé doit être visible et du même parent. Sans lui, le rail ne range que par chemin.
+// le frère visé doit être visible et du même parent. Sans lui, le rail ne range que par chemin. Règle provisoire du
+// 18/12/2026 (décidée par Alexis, issue #415) : un nœud du Privé d'une autre personne ne se range pas
+// (`refuseOthersPrivateMove`) ; la renumérotation des frères qu'un rangement entraîne n'en est pas un, et la base ne juge
+// pas la position (`nodes_gesture_guard` : `position` seule libre).
 import { placeNodeSchema } from "../../schemas"
 import { ACCESS_LEVELS, requireNodeLevel } from "../access"
 import type { PlatformDb } from "../db"
@@ -16,7 +19,7 @@ import type { Tx } from "../sql"
 import { positionBetween } from "./document"
 import { POSITION_STEP } from "./limits"
 import { findNode, unknownNode } from "./lookup"
-import { compareSiblings, ownerOf, teamOf } from "./view"
+import { compareSiblings, ownerOf, refuseOthersPrivateMove, teamOf } from "./view"
 
 type Sibling = { id: string; path: string; position: number | null }
 
@@ -75,6 +78,8 @@ export async function placeNode(db: PlatformDb, identity: Identity, input: unkno
   const { node } = found
   if (node.parent_id === null) throw new PlatformError("invalid_arguments", `${node.path} is the root of the tree: it has no siblings.`)
   if (found.level < ACCESS_LEVELS.manage) await requireNodeLevel(db, identity, { id: node.id, path: node.path }, "move")
+  // Règle provisoire du 18/12/2026 (#415) : un nœud du Privé d'une autre personne ne se range pas parmi ses frères.
+  await refuseOthersPrivateMove(db, identity, node)
   const sibling = after === null ? null : await findNode(db, identity, after)
   if (after !== null && !sibling) throw unknownNode(after, identity.org.prefix)
   if (sibling && (sibling.node.id === node.id || sibling.node.parent_id !== node.parent_id)) {

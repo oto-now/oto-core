@@ -154,34 +154,6 @@ export const EDITEUR = {
   annulerLesModifications: "Annuler les modifications du bloc",
 } as const
 
-/** Les phrases de la synchronisation de l'éditeur riche (étape 2), en plus de celles de l'éditeur. */
-export const EDITEUR_RICHE = {
-  /** Une écriture refusée pour elle-même (`invalid_arguments`) : renvoyée telle quelle, elle échouerait encore. */
-  refusee: "Cette modification a été refusée : rechargez la page pour retrouver les blocs enregistrés.",
-  /** La vue (étape 3) : le nom de la page écrite, l'invite d'un Texte vide, la case d'une liste à cocher. */
-  document: "Texte de la page",
-  inviteDuBloc: "Écrivez, ou tapez « / » pour choisir un bloc et « @ » pour citer un contenu.",
-  caseACocher: "Fait",
-  /** Le menu de mise en forme d'une sélection, et son champ d'adresse. */
-  miseEnForme: "Mise en forme",
-  gras: "Gras",
-  italique: "Italique",
-  barre: "Barré",
-  code: "Code",
-  lien: "Lien",
-  retirerLeLien: "Retirer le lien",
-  adresse: "Adresse du lien",
-  appliquer: "Appliquer",
-  adresseRefusee: "Une adresse web commence par https:// ou http://.",
-  /** Un conflit, en attendant son panneau (étape 6) : le bloc nommé par ses premiers mots. */
-  conflitDuBloc: (mots: string) => `Le bloc « ${mots} » a changé ailleurs pendant que vous l'écriviez.`,
-  supprimeDuBloc: (mots: string) => `Le bloc « ${mots} » a été supprimé ailleurs pendant que vous l'écriviez.`,
-  garderMonTexte: "Garder mon texte",
-  reinsererMonTexte: "Réinsérer mon texte",
-  reprendreLaVersion: "Reprendre la version enregistrée",
-  chargement: "Chargement de l'éditeur…",
-} as const
-
 /** Les phrases de la publication (AC17) : son refus faute du droit (E11-S02, AC-c4 : écrire publie). */
 export const PUBLICATION = {
   refusee: "Vous n'avez pas le droit de publier cette modification.",

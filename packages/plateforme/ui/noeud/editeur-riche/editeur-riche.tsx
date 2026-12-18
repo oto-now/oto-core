@@ -5,8 +5,8 @@
 // l'éditeur actuel, ne télécharge ni TipTap ni ProseMirror. Le temps du chargement, la page se lit comme à la lecture.
 import { useEffect, useState, type ComponentType } from "react"
 import { Reader } from "../../ds/react/reader"
-import { EDITEUR_RICHE } from "../libelles"
 import { RenduDUnBloc } from "../rendu-des-blocs"
+import { EDITEUR_RICHE } from "./libelles"
 import type { VueDuDocumentProps } from "./vue"
 
 export function EditeurRiche(props: VueDuDocumentProps) {

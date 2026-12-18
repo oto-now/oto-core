@@ -17,11 +17,12 @@ import { useFileDOperations } from "../editeur/file-d-operations"
 import { IndicationDEnregistrement } from "../editeur/lignes-d-etat"
 import { premiersMots } from "../editeur/modele"
 import type { CiblesDesLiens } from "../en-ligne"
-import { EDITEUR_RICHE } from "../libelles"
 import { Publication } from "../publication"
+import { EDITEUR_RICHE } from "./libelles"
 import { morceauDuTexteColle } from "./collage"
 import { documentDesBlocs } from "./document"
 import { extensionsDeLaVue, type GestesDeLaVue } from "./extensions-de-la-vue"
+import { BulleDuLien } from "./bulle-du-lien"
 import { MenuDeMiseEnForme } from "./menu-de-mise-en-forme"
 import { ListesDeSaisie } from "./saisies-de-la-vue"
 import { schemaDuDocument } from "./schema"
@@ -106,10 +107,13 @@ export function VueDuDocument(props: VueDuDocumentProps) {
   // La file et les blocs servis du premier rendu : la synchronisation tient ensuite le document, les relectures passent par elle.
   const depart = useRef({ file, blocs })
   const synchronisation = useRef<SynchronisationDuDocument | null>(null)
+  // ⌘K : sur une sélection, le champ d'adresse du menu ; sans sélection, la bulle du lien, en écriture.
   const ouvrirLeLien = useRef<(() => void) | null>(null)
+  const ecrireLeLien = useRef<(() => void) | null>(null)
+  const selectionVide = useRef<() => boolean>(() => true)
   const [gestes] = useState<GestesDeLaVue>(() => ({
     enregistrer: () => synchronisation.current?.enregistrer(),
-    ouvrirLeLien: () => ouvrirLeLien.current?.(),
+    ouvrirLeLien: () => (selectionVide.current() ? ecrireLeLien.current?.() : ouvrirLeLien.current?.()),
     clavier: { current: null },
   }))
   const [extensions] = useState(() => extensionsDeLaVue({ ...gestes, prefixe: prefixeDesPages, cibles }))
@@ -144,6 +148,7 @@ export function VueDuDocument(props: VueDuDocumentProps) {
       servis,
     })
     synchronisation.current = une
+    selectionVide.current = () => editor.state.selection.empty
     const apres = ({ transaction }: { transaction: Parameters<SynchronisationDuDocument["apresTransaction"]>[0] }) => une.apresTransaction(transaction)
     editor.on("transaction", apres)
     const desabonner = une.abonner(() => setEtat(une.lire()))
@@ -174,6 +179,7 @@ export function VueDuDocument(props: VueDuDocumentProps) {
         <EditorContent editor={editor} />
         {editor && <MenuDeMiseEnForme editor={editor} ouvrirLeLien={ouvrirLeLien} />}
         {editor && <ListesDeSaisie editor={editor} clavier={gestes.clavier} />}
+        {editor && <BulleDuLien editor={editor} prefixe={prefixeDesPages} ecrire={ecrireLeLien} />}
         <p role="status" className="oto-caption min-h-5">
           {etat.annonce?.message}
         </p>

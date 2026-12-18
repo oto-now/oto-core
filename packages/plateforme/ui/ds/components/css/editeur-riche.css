@@ -46,3 +46,17 @@
 .oto-editeur-saisie { position: fixed; z-index: 50; inline-size: min(360px, calc(100vw - var(--space-4))); }
 .oto-editeur-saisie > .oto-pop.oto-citer { margin: 0; box-shadow: var(--sh-pop); }
 .oto-editeur-saisie > .oto-pop.oto-choix-de-bloc > .oto-menu { max-block-size: min(360px, 50vh); overflow-y: auto; }
+
+/* Les liens du texte : la couleur et le soulignement des liens du lecteur (`.oto-link`), le pointeur au survol ; une adresse longue se montre coupée, « … » au milieu (`liens.ts`). */
+.oto-editeur-riche-texte a[href] { cursor: pointer; }
+.oto-editeur-cache { display: none; }
+.oto-editeur-ellipse { color: var(--link); text-decoration: underline; }
+
+/* La bulle d'un lien, sous lui : son adresse et ses gestes, puis le formulaire de « Modifier ». */
+.oto-pop.oto-editeur-bulle { position: fixed; z-index: 50; padding: var(--space-1-5); max-inline-size: min(380px, calc(100vw - var(--space-4))); }
+.oto-editeur-bulle-gestes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.oto-editeur-bulle-adresse { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; padding-inline: var(--space-1); font-size: var(--fs-xs); text-overflow: ellipsis; white-space: nowrap; }
+.oto-editeur-bulle-saisie { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-1); }
+.oto-editeur-bulle-saisie .oto-input { inline-size: min(320px, 70vw); }
+.oto-editeur-bulle-saisie .oto-editeur-bulle-gestes { margin-block-start: var(--space-1); }
+.oto-editeur-menu-bouton[data-principal] { background: var(--oto-bg); color: var(--oto-ink); }

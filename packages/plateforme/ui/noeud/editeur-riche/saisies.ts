@@ -31,7 +31,7 @@ function avantLeCurseur(etat: EditorState): { texte: string; debut: number } | n
   const { $from } = selection
   if (!$from.parent.isTextblock || $from.parent.type.spec.code) return null
   const debut = $from.start()
-  return { texte: etat.doc.textBetween(debut, $from.pos, undefined, "￼"), debut }
+  return { texte: etat.doc.textBetween(debut, $from.pos, undefined, "\ufffc"), debut }
 }
 
 /** La saisie que termine le curseur, ou `null`. */
@@ -41,14 +41,14 @@ export function saisieAuCurseur(etat: EditorState): Saisie | null {
   const { $from } = etat.selection
   const { texte, debut } = avant
   // « / » : dans un Texte de premier niveau qui ne contient rien d'autre, le curseur à sa fin.
-  if ($from.depth === 1 && $from.parent.type.name === "paragraph" && texte.startsWith("/") && $from.pos === $from.end() && !texte.includes("￼")) {
+  if ($from.depth === 1 && $from.parent.type.name === "paragraph" && texte.startsWith("/") && $from.pos === $from.end() && !texte.includes("\ufffc")) {
     return { genre: "bloc", de: debut, a: $from.pos, requete: texte.slice(1) }
   }
   const citation = citationAuCurseur(texte, texte.length)
   if (citation) return { genre: "citation", de: debut + citation.debut, a: $from.pos, requete: citation.requete }
   const crochets = texte.lastIndexOf("[[")
   const requete = crochets < 0 ? "" : texte.slice(crochets + 2)
-  if (crochets >= 0 && requete.length <= REQUETE_DE_LIEN_MAX && !/[[\]|\n￼]/u.test(requete)) return { genre: "citation", de: debut + crochets, a: $from.pos, requete }
+  if (crochets >= 0 && requete.length <= REQUETE_DE_LIEN_MAX && !/[[\]|\n\ufffc]/u.test(requete)) return { genre: "citation", de: debut + crochets, a: $from.pos, requete }
   return null
 }
 

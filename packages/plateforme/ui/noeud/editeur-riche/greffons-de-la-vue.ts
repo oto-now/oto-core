@@ -1,28 +1,13 @@
-// Les greffons ProseMirror de la vue de l'éditeur riche (étape 3) : le clic qui suit un lien (D151), les invites d'une page
+// Les greffons ProseMirror de la vue de l'éditeur riche (étape 3) : les invites d'une page
 // vide et du Texte vide sous le curseur, et l'appui long au doigt qui sélectionne sans ouvrir le clavier (décision du
 // 17/12/2026). Sans React : `extensions-de-la-vue.tsx` les monte.
 import { Plugin } from "@tiptap/pm/state"
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view"
-import { EDITEUR, EDITEUR_RICHE } from "../libelles"
+import { EDITEUR } from "../libelles"
+import { EDITEUR_RICHE } from "./libelles"
 
 /** Le temps d'un appui long au doigt, avant que le navigateur ne sélectionne : le clavier ne s'ouvre pas. */
 const APPUI_LONG_MS = 350
-
-/** Le lien sous un clic (D151) : une page citée s'ouvre dans l'onglet, une adresse web dans un nouvel onglet. */
-export function suivreLesLiens(): Plugin {
-  return new Plugin({
-    props: {
-      handleClick(view, _position, evenement) {
-        if (evenement.button !== 0 || !view.state.selection.empty || !(evenement.target instanceof Element)) return false
-        const lien = evenement.target.closest("a[href]")
-        if (!(lien instanceof HTMLAnchorElement) || !view.dom.contains(lien) || lien.closest(".oto-editeur-atome")) return false
-        if (lien.dataset.lienDePage !== undefined && !(evenement.metaKey || evenement.ctrlKey || evenement.shiftKey)) window.location.assign(lien.href)
-        else window.open(lien.href, "_blank", "noopener,noreferrer")
-        return true
-      },
-    },
-  })
-}
 
 /** L'invite d'une page vide (EDITEUR.invite), et celle du Texte vide qui tient le curseur. */
 export function invites(): Plugin {

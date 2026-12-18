@@ -2,6 +2,7 @@ import { EditorState, TextSelection } from "@tiptap/pm/state"
 import { describe, expect, it } from "vitest"
 import { blocsDuTexteColle } from "../../packages/plateforme/ui/noeud/editeur-riche/collage"
 import { blocDuNoeud, documentDesBlocs } from "../../packages/plateforme/ui/noeud/editeur-riche/document"
+import { adresseDuMot } from "../../packages/plateforme/ui/noeud/editeur-riche/liens"
 import { choisir, choixDeLaBarre, citer, saisieAuCurseur } from "../../packages/plateforme/ui/noeud/editeur-riche/saisies"
 import { schemaDuDocument } from "../../packages/plateforme/ui/noeud/editeur-riche/schema"
 
@@ -55,5 +56,19 @@ describe("the typed lists of the rich editor", () => {
       titre: { ...SERVI, type: "heading", text: "", data: { level: 2 } },
       lien: "Voir [[rh/conges|Congés et absences]]",
     })
+  })
+})
+
+describe("adresseDuMot", () => {
+  it("should link a web address or a known domain, never a file name nor a non-web scheme", () => {
+    expect(["https://exemple.test/a.", "google.fr,", "www.exemple.com/x?y=1", "rapport.pdf", "v1.2", "javascript:alert(1)", "mail@x.fr"].map(adresseDuMot)).toEqual([
+      { href: "https://exemple.test/a", forme: "nu", longueur: 22 },
+      { href: "https://google.fr", forme: "markdown", longueur: 9 },
+      { href: "https://www.exemple.com/x?y=1", forme: "markdown", longueur: 21 },
+      null,
+      null,
+      null,
+      null,
+    ])
   })
 })
