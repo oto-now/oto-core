@@ -8,22 +8,20 @@
 // les lâche, en une écriture. Tirer depuis la marge dessine un rectangle qui sélectionne les blocs couverts.
 // Souris et stylet seulement : au doigt, la gouttière ne se montre pas (`hover: none`), comme dans l'éditeur actuel.
 import { useEffect, useRef, useState, type MouseEvent as EvenementDeSouris, type PointerEvent as EvenementDePointeur, type ReactNode } from "react"
-import { ArrowDown } from "@phosphor-icons/react/dist/csr/ArrowDown"
-import { ArrowUp } from "@phosphor-icons/react/dist/csr/ArrowUp"
-import { Copy } from "@phosphor-icons/react/dist/csr/Copy"
 import { DotsSixVertical } from "@phosphor-icons/react/dist/csr/DotsSixVertical"
 import { Plus } from "@phosphor-icons/react/dist/csr/Plus"
-import { Trash } from "@phosphor-icons/react/dist/csr/Trash"
 import type { Editor } from "@tiptap/core"
-import { TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state"
+import type { Transaction } from "@tiptap/pm/state"
 import { Icon } from "../../ds/react/icon"
-import { DropdownMenu, type MenuItem } from "../../ds/react/overlays"
+import { DropdownMenu } from "../../ds/react/overlays"
 import { IconButton } from "../../ds/react/primitives"
+import { BulleDeBloc } from "../commentaires/bulle-de-bloc"
 import { itemsDuChoix } from "../editeur/choix-de-bloc"
-import { avecForme, formeDe, FORMES_ECRITES, premiersMots, type Choix } from "../editeur/modele"
-import { CHOIX_DE_BLOC, EDITEUR, FORMES, MENU_DU_BLOC, SELECTION } from "../libelles"
-import { blocDuNoeud, noeudDuBloc } from "./document"
-import { avecLeursSections, avecSaSection, changerDeForme, deplacer, deplacerDUnRang, dupliquer, positionDuBloc, supprimer } from "./gestes-des-blocs"
+import { premiersMots, type Choix } from "../editeur/modele"
+import { CHOIX_DE_BLOC, SELECTION } from "../libelles"
+import { blocDuNoeud } from "./document"
+import { insertion, itemsDeLaPoignee, type Composes } from "./menus-de-la-gouttiere"
+import { avecLeursSections, avecSaSection, deplacer, positionDuBloc } from "./gestes-des-blocs"
 import { EDITEUR_RICHE } from "./libelles"
 import { basculer, deRangs, jusqua, poser, rangsSelectionnes } from "./selection-de-blocs"
 
@@ -32,24 +30,39 @@ const SEUIL_PX = 4
 /** La bande des bords de la fenêtre où un glissé fait défiler la page, et le pas par image. */
 const BANDE_PX = 40
 const PAS_PX = 12
+/** La marge où le pointeur montre encore la gouttière : ses deux cases, et la bulle à droite. */
+const MARGE_PX = 64
 
-/** Les formes que le choix du « + » propose ici ; tableau et menu dépliant viennent à l'étape 6. */
-const PAS_ENCORE: ReadonlySet<string> = new Set([FORMES.tableau.libelle, FORMES.repli.libelle])
 
-type Place = { haut: number; gauche: number }
+type Place = { haut: number; gauche: number; droite: number }
 
-type GouttiereProps = { editor: Editor; zone: HTMLElement | null; annoncer: (message: string) => void }
+type GouttiereProps = { editor: Editor; zone: HTMLElement | null; annoncer: (message: string) => void; composes: Composes }
 
 /** Le rang du bloc de premier niveau à la hauteur `y` de la fenêtre, et son élément ; `null` hors du document. */
 function blocALaHauteur(editor: Editor, y: number): { rang: number; element: HTMLElement } | null {
   const racine = editor.view.dom.getBoundingClientRect()
   if (y < racine.top || y > racine.bottom) return null
-  const lu = editor.view.posAtCoords({ left: racine.left + 8, top: y })
-  if (!lu) return null
-  const rang = editor.state.doc.resolve(Math.min(lu.pos, editor.state.doc.content.size)).index(0)
-  if (rang >= editor.state.doc.childCount) return null
-  const element = editor.view.nodeDOM(positionDuBloc(editor.state.doc, rang))
-  return element instanceof HTMLElement ? { rang, element } : null
+  // Par dichotomie sur les blocs de premier niveau, leur cadre lu dans le DOM : un atome (tableau, cadre) se trouve aussi
+  // bien qu'un texte, et une longue page ne se parcourt pas à chaque mouvement.
+  const { doc } = editor.state
+  const elementDe = (rang: number) => editor.view.nodeDOM(positionDuBloc(doc, rang))
+  let bas = 0
+  let haut = doc.childCount - 1
+  while (bas < haut) {
+    const milieu = (bas + haut) >> 1
+    const element = elementDe(milieu)
+    if (element instanceof HTMLElement && element.getBoundingClientRect().bottom < y) bas = milieu + 1
+    else haut = milieu
+  }
+  const element = elementDe(bas)
+  return element instanceof HTMLElement ? { rang: bas, element } : null
+}
+
+/** Le rang du bloc du curseur ; dans un champ d'un bloc composé (une cellule, un résumé), le bloc de ce champ. */
+function rangDuCurseur(editor: Editor): number {
+  const actif = document.activeElement
+  const dansUnChamp = actif instanceof HTMLElement && actif !== editor.view.dom && editor.view.dom.contains(actif)
+  return dansUnChamp ? editor.state.doc.resolve(editor.view.posAtDOM(actif, 0)).index(0) : editor.state.selection.$from.index(0)
 }
 
 /** La limite où un glissé pose son groupe : avant le bloc sous le pointeur, ou après lui dans sa moitié basse. */
@@ -115,41 +128,7 @@ function useRectangle(editor: Editor, zone: HTMLElement | null): Cadre | null {
   return rectangle
 }
 
-/** Le « + » : le bloc choisi, vide, après le bloc de rang `rang`, le curseur dedans ; un séparateur, puis un Texte vide. */
-function insertion(etat: EditorState, rang: number, choix: Choix): Transaction {
-  const apres = positionDuBloc(etat.doc, rang + 1)
-  const vide = { type: "paragraph", text: "", data: {}, key: null }
-  const neufs = choix === "separateur" ? [etat.schema.nodes.blocAtome.create({ type: "divider", texte: null, donnees: {} }), etat.schema.nodes.paragraph.create()] : [noeudDuBloc(avecForme(vide, choix), etat.schema)]
-  const tr = etat.tr.insert(apres, neufs)
-  const ici = apres + (choix === "separateur" ? neufs[0].nodeSize : 0)
-  return tr.setSelection(TextSelection.near(tr.doc.resolve(ici + 1))).scrollIntoView()
-}
-
-/** Le menu de la poignée : Monter, Descendre (le groupe sélectionné, chaque titre avec sa section), Style, Dupliquer, Supprimer. */
-function itemsDeLaPoignee({ editor, rang, groupe, envoyer }: { editor: Editor; rang: number; groupe: readonly number[]; envoyer: (tr: Transaction | null, message?: string) => void }): MenuItem[] {
-  const bloc = blocDuNoeud(editor.state.doc.child(rang))
-  const forme = formeDe(bloc)
-  const dansLeGroupe = groupe.length > 1 && groupe.includes(rang)
-  const cibles = dansLeGroupe ? groupe : [rang]
-  const styles: MenuItem[] =
-    bloc.type === "divider" || bloc.type === "file"
-      ? []
-      : forme && forme !== "tableau" && forme !== "repli"
-        ? [{ group: MENU_DU_BLOC.style }, ...FORMES_ECRITES.filter((une) => une !== "repli").map((une) => ({ label: FORMES[une].libelle, radio: true, checked: une === forme, onSelect: () => envoyer(changerDeForme(editor.state, rang, une)) }))]
-        : [{ group: EDITEUR.lectureSeule }]
-  const items: MenuItem[] = [
-    { label: MENU_DU_BLOC.monter, icon: <Icon as={ArrowUp} size="xs" />, shortcut: "⌥↑", disabled: Math.min(...cibles) === 0, onSelect: () => envoyer(dansLeGroupe ? deplacer(editor.state, avecLeursSections(editor.state.doc, cibles), Math.max(Math.min(...cibles) - 1, 0)) : deplacerDUnRang(editor.state, rang, -1)) },
-    { label: MENU_DU_BLOC.descendre, icon: <Icon as={ArrowDown} size="xs" />, shortcut: "⌥↓", disabled: Math.max(...avecLeursSections(editor.state.doc, cibles)) >= editor.state.doc.childCount - 1, onSelect: () => envoyer(dansLeGroupe ? deplacer(editor.state, avecLeursSections(editor.state.doc, cibles), Math.max(...cibles) + 2) : deplacerDUnRang(editor.state, rang, 1)) },
-    ...styles,
-    { separator: true },
-    { label: MENU_DU_BLOC.dupliquer, icon: <Icon as={Copy} size="xs" />, onSelect: () => envoyer(dupliquer(editor.state, rang)) },
-    { label: MENU_DU_BLOC.supprimer, icon: <Icon as={Trash} size="xs" />, destructive: true, onSelect: () => envoyer(poser(supprimer(editor.state, cibles), null), cibles.length > 1 ? SELECTION.supprimes(cibles.length) : EDITEUR.supprime) },
-  ]
-
-  return items
-}
-
-export function Gouttiere({ editor, zone, annoncer }: GouttiereProps) {
+export function Gouttiere({ editor, zone, annoncer, composes }: GouttiereProps) {
   const [rang, setRang] = useState<number | null>(null)
   const [place, setPlace] = useState<Place | null>(null)
   const [fige, setFige] = useState(false)
@@ -166,23 +145,27 @@ export function Gouttiere({ editor, zone, annoncer }: GouttiereProps) {
       const cadre = lu.element.getBoundingClientRect()
       const repere = zone.getBoundingClientRect()
       setRang(lu.rang)
-      setPlace({ haut: cadre.top - repere.top, gauche: cadre.left - repere.left })
+      setPlace({ haut: cadre.top - repere.top, gauche: cadre.left - repere.left, droite: cadre.right - repere.left })
     }
+    // Le pointeur sur le document, ou dans sa marge (la gouttière, la bulle) : un cadre intégré garde ses propres
+    // mouvements, on l'approche donc par la marge.
     const survol = (evenement: MouseEvent) => {
       if (fige || glisse.current) return
+      const cadre = zone.getBoundingClientRect()
+      if (evenement.clientX < cadre.left - MARGE_PX || evenement.clientX > cadre.right + MARGE_PX) return
       poserSur(blocALaHauteur(editor, evenement.clientY))
     }
     const curseur = () => {
       if (fige || glisse.current || !editor.view.hasFocus()) return
-      const position = positionDuBloc(editor.state.doc, editor.state.selection.$from.index(0))
-      const element = editor.view.nodeDOM(position)
-      if (element instanceof HTMLElement) poserSur({ rang: editor.state.selection.$from.index(0), element })
+      const rang = rangDuCurseur(editor)
+      const element = editor.view.nodeDOM(positionDuBloc(editor.state.doc, rang))
+      if (element instanceof HTMLElement) poserSur({ rang, element })
     }
-    zone.addEventListener("mousemove", survol)
+    document.addEventListener("mousemove", survol)
     editor.on("selectionUpdate", curseur)
     editor.on("transaction", curseur)
     return () => {
-      zone.removeEventListener("mousemove", survol)
+      document.removeEventListener("mousemove", survol)
       editor.off("selectionUpdate", curseur)
       editor.off("transaction", curseur)
     }
@@ -201,10 +184,12 @@ export function Gouttiere({ editor, zone, annoncer }: GouttiereProps) {
   }
 
   const inserer = (choix: Choix) => envoyer(insertion(editor.state, rang, choix))
+  const cible = { rang, remplacer: false }
+  const choixDuPlus = itemsDuChoix(inserer, composes.fichiers.stockageActif ? (quoi) => composes.fichiers.joindre(quoi, cible) : undefined, () => composes.fichiers.ouvrirLeCadre(cible))
 
   const groupe = rangsSelectionnes(editor.state)
   const dansLeGroupe = groupe.length > 1 && groupe.includes(rang)
-  const items = itemsDeLaPoignee({ editor, rang, groupe, envoyer })
+  const items = itemsDeLaPoignee({ editor, rang, groupe, envoyer, composes })
 
   // La poignée : un appui qui bouge de plus de 4 px glisse le bloc (ou son groupe, ou sa section) ; sinon, le clic.
   const appui = (evenement: EvenementDePointeur<HTMLButtonElement>) => {
@@ -288,7 +273,7 @@ export function Gouttiere({ editor, zone, annoncer }: GouttiereProps) {
     </IconButton>
   )
   const plus = (
-    <IconButton label={CHOIX_DE_BLOC.ajouter(mots)} variant="ghost" size="sm" data-geste="inserer" onClickCapture={() => setFige(true)}>
+    <IconButton label={CHOIX_DE_BLOC.ajouter(mots)} variant="ghost" size="sm" data-geste="inserer" onPointerEnter={composes.fichiers.connaitreLeStockage} onFocus={composes.fichiers.connaitreLeStockage} onClickCapture={() => setFige(true)}>
       <Icon as={Plus} size="xs" />
     </IconButton>
   )
@@ -296,15 +281,26 @@ export function Gouttiere({ editor, zone, annoncer }: GouttiereProps) {
     <>
       <div className="oto-editeur-gouttiere" style={{ top: place.haut, left: place.gauche }} data-tenue={glisse.current?.groupe ? "" : undefined}>
         <div className="oto-block-insert">
-          <DropdownMenu side="bottom" align="start" className="oto-menu-du-plus" trigger={plus} items={itemsDuChoix(inserer).filter((item) => !item.label || !PAS_ENCORE.has(item.label))} surFermeture={() => setFige(false)} />
+          <DropdownMenu side="bottom" align="start" className="oto-menu-du-plus" trigger={plus} items={choixDuPlus} surFermeture={() => setFige(false)} />
         </div>
         <div className="oto-block-handle">
           <DropdownMenu side="bottom" align="start" className="oto-menu-de-poignee" trigger={poignee} items={items} surFermeture={() => setFige(false)} />
         </div>
       </div>
+      <BulleACote id={noeud.attrs.id} mots={mots} place={place} />
       {ligne !== null && <div className="oto-editeur-ligne-de-depot" style={{ top: ligne }} aria-hidden="true" />}
       {rectangle && <Rectangle {...rectangle} />}
     </>
+  )
+}
+
+/** La bulle de commentaire du bloc, à sa droite, comme dans l'éditeur actuel : rien pour un bloc jamais écrit. */
+function BulleACote({ id, mots, place }: { id: unknown; mots: string; place: Place }) {
+  if (typeof id !== "string") return null
+  return (
+    <div className="oto-editeur-bulle-du-bloc oto-block-menu" style={{ top: place.haut, left: place.droite }}>
+      <BulleDeBloc bloc={id} mots={mots} />
+    </div>
   )
 }
 

@@ -8,18 +8,15 @@ import { TextSelection, type EditorState, type Transaction } from "@tiptap/pm/st
 import type { SearchMatch } from "../../../schemas/search"
 import { choixRetenus, type ChoixDeBarre } from "../editeur/choix-de-bloc"
 import { citationAuCurseur } from "../editeur/citer"
-import { avecForme, type Choix } from "../editeur/modele"
+import { avecForme, blocDuChoix, type Choix } from "../editeur/modele"
 import { blocDuNoeud, noeudDuBloc } from "./document"
 import { BLOC_ATOME } from "./schema"
 
 /** Une saisie en cours : sa place dans le document (de « / », « @ » ou `[[` jusqu'au curseur) et ce qui est tapé après. */
 export type Saisie = { genre: "bloc" | "citation"; de: number; a: number; requete: string }
 
-/** Ce que « / » propose ici : les formes qui ont un contenu dans le document, et le séparateur ; les blocs composés viendront à l'étape 6. */
-const CHOIX_DE_L_EDITEUR: ReadonlySet<ChoixDeBarre> = new Set(["texte", "grandTitre", "moyenTitre", "petitTitre", "puces", "numerotee", "cases", "citation", "code", "diagramme", "separateur"])
-
-/** Les entrées de « / » que retient ce qui est tapé après lui, dans l'ordre de la liste de l'éditeur actuel. */
-export const choixDeLaBarre = (requete: string): Choix[] => choixRetenus(requete).filter((choix): choix is Choix => CHOIX_DE_L_EDITEUR.has(choix))
+/** Les entrées de « / » que retient ce qui est tapé après lui, dans l'ordre de la liste de l'éditeur actuel ; Image et Fichier quand le stockage est activé. */
+export const choixDeLaBarre = (requete: string, fichiers = false): ChoixDeBarre[] => choixRetenus(requete, fichiers, true)
 
 /** Une citation ne cherche qu'un mot, comme « @ » (`citationAuCurseur`) ; `[[` prend aussi les blancs d'un titre. */
 const REQUETE_DE_LIEN_MAX = 60
@@ -79,6 +76,8 @@ export function choisir(etat: EditorState, saisie: Saisie, choix: Choix): Transa
     tr.replaceWith(position, fin, [separateur, etat.schema.nodes.paragraph.create()])
     return tr.setSelection(dansLeNoeud(tr.doc, position + separateur.nodeSize))
   }
-  tr.replaceWith(position, fin, noeudDuBloc(avecForme(vide, choix), etat.schema))
+  // Un tableau neuf a ses 3 × 3 cellules vides, un menu dépliant un résumé à écrire (`blocDuChoix`) ; l'identité reste.
+  const neuf = choix === "tableau" || choix === "repli" ? { ...blocDuChoix(choix), id: vide.id, ref: vide.ref, revision: vide.revision, key: vide.key } : avecForme(vide, choix)
+  tr.replaceWith(position, fin, noeudDuBloc(neuf, etat.schema))
   return tr.setSelection(dansLeNoeud(tr.doc, position))
 }

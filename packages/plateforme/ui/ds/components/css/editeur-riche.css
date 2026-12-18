@@ -80,3 +80,18 @@
 /* Où un glissé pose son groupe : une ligne entre deux blocs. */
 .oto-editeur-ligne-de-depot { position: absolute; z-index: 6; inset-inline: 0; block-size: 2px; margin-block-start: -1px; border-radius: 1px; background: var(--oto-ink); pointer-events: none; }
 .oto-editeur-zone > .oto-rectangle-de-selection { position: absolute; z-index: 6; pointer-events: none; }
+
+/* ── Étape 6 : les blocs composés (tableau, menu dépliant, image, fichier) s'écrivent avec les champs de l'éditeur actuel (`editeur.css`), dans leur atome. */
+.oto-editeur-atome[data-compose] { position: relative; }
+
+/* Le chevron d'un titre, devant son texte, comme à la lecture (`.oto-pli-chevron`) : il pointe vers le texte replié, vers le bas une fois ouvert. */
+.oto-editeur-chevron { display: inline-flex; align-items: center; justify-content: center; inline-size: 1em; block-size: 1em; margin-inline: 0 var(--space-1); padding: 0; border: 0; background: none; color: var(--mute); cursor: pointer; vertical-align: middle; }
+.oto-editeur-chevron::before { content: ""; inline-size: 0.35em; block-size: 0.35em; border-block-end: 2px solid currentColor; border-inline-end: 2px solid currentColor; transform: rotate(45deg); transition: transform var(--dur-fast) var(--ease-out); }
+.oto-editeur-chevron[aria-expanded="false"]::before { transform: rotate(-45deg); }
+.oto-editeur-chevron[data-vide] { opacity: 0.5; }
+.oto-editeur-chevron:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; border-radius: var(--r-ctrl); }
+.oto-editeur-replie { display: none !important; }
+
+/* La bulle de commentaire du bloc, à sa droite, comme `.oto-block-menu` de l'éditeur actuel. */
+.oto-editeur-bulle-du-bloc { position: absolute; z-index: 5; display: flex; align-items: center; padding-inline-start: var(--space-2); }
+@media (hover: none) { .oto-editeur-bulle-du-bloc { display: none; } }

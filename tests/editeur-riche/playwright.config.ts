@@ -3,7 +3,7 @@
 // service simulé en mémoire. Aucune autre spec : cette configuration ne lit que ce dossier.
 import { defineConfig, devices } from "@playwright/test"
 
-const PORT = 5198
+const PORT = Number(process.env.PORT_DU_BANC ?? 5198)
 
 export default defineConfig({
   testDir: ".",

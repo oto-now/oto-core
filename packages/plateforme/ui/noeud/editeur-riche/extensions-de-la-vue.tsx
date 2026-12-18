@@ -25,6 +25,7 @@ import { deplacerDUnRang } from "./gestes-des-blocs"
 import { gestesAuDoigt, invites } from "./greffons-de-la-vue"
 import { contenuDuTexte } from "./lecture"
 import { autoliens, clicSurUnLien, liensCoupes } from "./liens"
+import { plisDesTitres } from "./plis-des-titres"
 import { adresseSure, BLOC_ATOME, CASE_A_COCHER, ELEMENT_DE_LISTE, extensionsDuDocument, type Surcharges } from "./schema"
 import { selectionDeBlocs } from "./selection-de-blocs"
 import { VueDUnAtome, VueDuDiagramme } from "./vues-de-noeud"
@@ -318,6 +319,7 @@ function clavierDeLaVue(options: OptionsDeLaVue) {
         clicSurUnLien(),
         autoliens(),
         liensCoupes(),
+        plisDesTitres(),
         invites(),
         gestesAuDoigt(),
       ]

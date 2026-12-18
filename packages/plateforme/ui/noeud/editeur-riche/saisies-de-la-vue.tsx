@@ -8,18 +8,18 @@ import { useEffect, useId, useLayoutEffect, useState } from "react"
 import type { Editor } from "@tiptap/core"
 import type { SearchMatch } from "../../../schemas/search"
 import { useRechercheDeContenus } from "../../api/use-recherche-de-contenus"
-import { ListeDesChoix } from "../editeur/choix-de-bloc"
+import { ListeDesChoix, type ChoixDeBarre } from "../editeur/choix-de-bloc"
 import { idDOption, ListeACiter } from "../editeur/citer"
 import { useCheminDeLaFile } from "../editeur/file-d-operations"
-import type { Choix } from "../editeur/modele"
 import type { GestesDeLaVue } from "./extensions-de-la-vue"
+import type { FichiersEtCadres } from "./fichiers-et-cadres"
 import { choisir, choixDeLaBarre, citer, saisieAuCurseur, type Saisie } from "./saisies"
 
 const cleDe = (saisie: Saisie) => `${saisie.genre}:${saisie.de}`
 
-type ListesProps = { editor: Editor; clavier: GestesDeLaVue["clavier"] }
+type ListesProps = { editor: Editor; clavier: GestesDeLaVue["clavier"]; fichiers: FichiersEtCadres }
 
-export function ListesDeSaisie({ editor, clavier }: ListesProps) {
+export function ListesDeSaisie({ editor, clavier, fichiers }: ListesProps) {
   const id = useId()
   const chemin = useCheminDeLaFile()
   const recherche = useRechercheDeContenus()
@@ -41,6 +41,12 @@ export function ListesDeSaisie({ editor, clavier }: ListesProps) {
   }, [editor])
 
   // Une saisie qui change remet l'option active à la première, et relance la recherche d'une citation.
+  // « / » ouvert : l'état du stockage se lit, pour proposer Image et Fichier.
+  const barreOuverte = ouverte?.genre === "bloc"
+  const { connaitreLeStockage } = fichiers
+  useEffect(() => {
+    if (barreOuverte) connaitreLeStockage()
+  }, [barreOuverte, connaitreLeStockage])
   const requete = ouverte?.genre === "citation" ? ouverte.requete : null
   const { chercher, recents } = recherche
   useEffect(() => {
@@ -52,13 +58,21 @@ export function ListesDeSaisie({ editor, clavier }: ListesProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requete, chemin])
 
-  const choix: readonly Choix[] = ouverte?.genre === "bloc" ? choixDeLaBarre(ouverte.requete) : []
+  const choix: readonly ChoixDeBarre[] = ouverte?.genre === "bloc" ? choixDeLaBarre(ouverte.requete, fichiers.stockageActif) : []
   const trouves: readonly SearchMatch[] = ouverte?.genre === "citation" && "trouves" in recherche.resultat ? recherche.resultat.trouves : []
   const options = ouverte?.genre === "bloc" ? choix.length : trouves.length
   const rang = Math.min(actif, Math.max(options - 1, 0))
 
-  const prendre = (un: Choix) => {
+  const prendre = (un: ChoixDeBarre) => {
     if (!ouverte) return
+    if (un === "image" || un === "fichier" || un === "integration") {
+      // Le Texte se vide de « /… », et le fichier ou le cadre se joint après lui (D116).
+      const rang = editor.state.doc.resolve(ouverte.de).index(0)
+      editor.view.dispatch(editor.state.tr.delete(ouverte.de, ouverte.a))
+      if (un === "integration") fichiers.ouvrirLeCadre({ rang, remplacer: false })
+      else fichiers.joindre(un, { rang, remplacer: false })
+      return
+    }
     editor.view.dispatch(choisir(editor.state, ouverte, un))
     editor.view.focus()
   }
@@ -107,7 +121,7 @@ export function ListesDeSaisie({ editor, clavier }: ListesProps) {
   return (
     <div className="oto-editeur-saisie" style={{ top: coin.bottom + 4, left: coin.left }}>
       {ouverte.genre === "bloc" ? (
-        <ListeDesChoix id={id} retenus={choix} actif={rang} prendre={(un) => prendre(un as Choix)} />
+        <ListeDesChoix id={id} retenus={choix} actif={rang} prendre={prendre} />
       ) : (
         <ListeACiter id={id} resultat={recherche.resultat} actif={rang} choisir={citerLe} />
       )}

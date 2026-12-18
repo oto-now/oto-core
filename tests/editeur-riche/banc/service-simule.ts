@@ -37,6 +37,10 @@ export class ServiceSimule {
   revision = 1
   tampon: string | null = null
   journal: Ecriture[] = []
+  /** Les fichiers confirmés du stockage simulé. */
+  readonly fichiers = new Map<string, { id: string; name: string; size: number; mime: string }>()
+  /** Le refus que recevra la prochaine écriture (403, 401…), pour éprouver les alertes de l'éditeur. */
+  prochainRefus: { code: string; statut: number } | null = null
   private readonly abonnes = new Set<() => void>()
 
   constructor(blocs: readonly BlocDExemple[] = BLOCS_D_EXEMPLE) {
@@ -148,6 +152,10 @@ export class ServiceSimule {
       // Le réseau prend un peu de temps : l'indication d'enregistrement a le temps de se lire.
       await new Promise((fin) => setTimeout(fin, 120))
       if (ressource === "nodes" && init?.method === "POST") {
+        // Un refus forcé par une spec (`refuserLaProchaine`) : la prochaine écriture le reçoit, telle quelle.
+        const force = this.prochainRefus
+        this.prochainRefus = null
+        if (force) return repondre({ error: { code: force.code } }, force.statut)
         const corps = JSON.parse(String(init.body)) as { ops?: Operation[]; publish?: boolean }
         const issue = this.ecrire(corps)
         if ("refus" in issue) return repondre({ error: { code: issue.refus } }, issue.refus === "not_found" ? 404 : 409)
@@ -161,7 +169,17 @@ export class ServiceSimule {
         const matches = PAGES_DE_L_ESPACE.filter((page) => normaliser(`${page.title} ${page.path}`).includes(q)).map(trouve)
         return repondre({ data: { matches, more: 0 } })
       }
-      if (ressource === "files") return repondre({ data: { enabled: false, hostTypes: [] } })
+      // Le stockage simulé : la demande d'envoi rend l'adresse du dépôt (servie par `vite.config.ts`), puis la confirmation.
+      if (ressource === "files" && init?.method === "POST") {
+        const demande = JSON.parse(String(init.body)) as { name: string; mime: string; size: number }
+        const id = `f${nouvelId().slice(1)}`
+        this.fichiers.set(id, { id, name: demande.name, size: demande.size, mime: demande.mime })
+        return repondre({ data: { id, upload: { url: `/stockage-simule/${id}`, headers: {} } } })
+      }
+      const confirme = /^files\/([\w-]+)\/complete$/.exec(ressource)
+      if (confirme) return repondre({ data: this.fichiers.get(confirme[1]) })
+      if (ressource === "files") return repondre({ data: { enabled: true, hostTypes: [] } })
+      if (/^files\/[\w-]+$/.test(ressource)) return repondre({ data: { available: true, origin: null } })
       return repondre({ error: { code: "not_found" } }, 404)
     }
   }

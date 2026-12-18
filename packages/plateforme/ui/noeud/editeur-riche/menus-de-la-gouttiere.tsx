@@ -1,0 +1,85 @@
+"use client"
+
+// Les menus de la gouttière de l'éditeur riche (étapes 5 et 6) : ce que le « + » insère, et le menu de la poignée d'un
+// bloc. Les entrées sont celles de l'éditeur actuel (`rangee-de-bloc.tsx`) : Monter, Descendre, Style, Dupliquer,
+// Supprimer ; un tableau simple a son menu (`itemsDuTableau`, rangées, colonnes, alignement), une image sa largeur, un
+// cadre sa hauteur et « Modifier l'adresse ». Les gestes d'un tableau passent par le pont des blocs composés.
+import { ArrowDown } from "@phosphor-icons/react/dist/csr/ArrowDown"
+import { ArrowUp } from "@phosphor-icons/react/dist/csr/ArrowUp"
+import { Copy } from "@phosphor-icons/react/dist/csr/Copy"
+import { Trash } from "@phosphor-icons/react/dist/csr/Trash"
+import type { Editor } from "@tiptap/core"
+import { TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state"
+import { EMBED_HEIGHTS, IMAGE_WIDTHS } from "../../../schemas/blocks"
+import { Icon } from "../../ds/react/icon"
+import type { MenuItem } from "../../ds/react/overlays"
+import { hauteurDe } from "../cadre-integre"
+import type { Gestes } from "../editeur/gestes"
+import { blocDuChoix, formeDe, FORMES_ECRITES, type BlocEdite, type Choix } from "../editeur/modele"
+import { itemsDuTableau } from "../editeur/tableau-edite"
+import { EDITEUR, FORMES, INTEGRATION, MENU_DU_BLOC, SELECTION } from "../libelles"
+import { FICHIERS } from "../libelles-des-fichiers"
+import { largeurDe } from "../rendu-des-blocs"
+import { modifierLAtome, type RegistreDesAtomes } from "./blocs-composes"
+import { blocDuNoeud, noeudDuBloc } from "./document"
+import type { FichiersEtCadres } from "./fichiers-et-cadres"
+import { avecLeursSections, changerDeForme, deplacer, deplacerDUnRang, dupliquer, positionDuBloc, supprimer } from "./gestes-des-blocs"
+import { poser } from "./selection-de-blocs"
+
+/** Ce que la gouttière prend des blocs composés : leurs atomes montés, leurs gestes, les fichiers et les cadres. */
+export type Composes = { registre: RegistreDesAtomes; gestes: Gestes; fichiers: FichiersEtCadres }
+
+/** Le « + » : le bloc choisi, vide, après le bloc de rang `rang`, le curseur dedans ; un séparateur, puis un Texte vide. */
+export function insertion(etat: EditorState, rang: number, choix: Choix): Transaction {
+  const apres = positionDuBloc(etat.doc, rang + 1)
+  const neuf = noeudDuBloc(blocDuChoix(choix), etat.schema)
+  const neufs = choix === "separateur" ? [neuf, etat.schema.nodes.paragraph.create()] : [neuf]
+  const tr = etat.tr.insert(apres, neufs)
+  const ici = apres + (choix === "separateur" ? neufs[0].nodeSize : 0)
+  return tr.setSelection(TextSelection.near(tr.doc.resolve(ici + 1))).scrollIntoView()
+}
+
+/** Les entrées propres à un bloc : son style, ou le menu d'un tableau, la largeur d'une image, la hauteur d'un cadre. */
+function entreesPropres({ editor, rang, bloc, composes, envoyer }: { editor: Editor; rang: number; bloc: BlocEdite; composes: Composes; envoyer: (tr: Transaction | null) => void }): MenuItem[] {
+  const position = positionDuBloc(editor.state.doc, rang)
+  const modifier = (suivant: BlocEdite) => modifierLAtome(editor, position, suivant)
+  if (bloc.type === "divider" || bloc.type === "file") return []
+  if (bloc.type === "embed") {
+    const hauteur = hauteurDe(bloc.data.height)
+    const adresse = typeof bloc.data.url === "string" ? bloc.data.url : ""
+    return [
+      { group: INTEGRATION.hauteur },
+      ...EMBED_HEIGHTS.map((une) => ({ label: INTEGRATION.hauteurs[une], radio: true, checked: une === hauteur, onSelect: () => modifier({ ...bloc, data: { ...bloc.data, height: une } }) })),
+      { label: INTEGRATION.modifier, onSelect: () => composes.fichiers.modifierLeCadre(position, adresse) },
+    ]
+  }
+  if (bloc.type === "image") {
+    const largeur = largeurDe(bloc.data.width)
+    return [{ group: FICHIERS.largeur }, ...IMAGE_WIDTHS.map((une) => ({ label: FICHIERS.largeurs[une], radio: true, checked: une === largeur, onSelect: () => modifier({ ...bloc, data: { ...bloc.data, width: une } }) }))]
+  }
+  const forme = formeDe(bloc)
+  if (forme === "tableau") {
+    const cle = composes.registre.cleEn(position)
+    return cle ? itemsDuTableau(cle, bloc, composes.registre.cellule(cle), composes.gestes) : []
+  }
+  if (!forme) return [{ group: EDITEUR.lectureSeule }]
+  return [{ group: MENU_DU_BLOC.style }, ...FORMES_ECRITES.map((une) => ({ label: FORMES[une].libelle, radio: true, checked: une === forme, onSelect: () => envoyer(changerDeForme(editor.state, rang, une)) }))]
+}
+
+type MenuDeLaPoignee = { editor: Editor; rang: number; groupe: readonly number[]; envoyer: (tr: Transaction | null, message?: string) => void; composes: Composes }
+
+/** Le menu de la poignée : Monter, Descendre (le groupe sélectionné, chaque titre avec sa section), ses entrées propres, Dupliquer, Supprimer. */
+export function itemsDeLaPoignee({ editor, rang, groupe, envoyer, composes }: MenuDeLaPoignee): MenuItem[] {
+  const bloc = blocDuNoeud(editor.state.doc.child(rang))
+  const dansLeGroupe = groupe.length > 1 && groupe.includes(rang)
+  const cibles = dansLeGroupe ? groupe : [rang]
+  const sections = avecLeursSections(editor.state.doc, cibles)
+  return [
+    { label: MENU_DU_BLOC.monter, icon: <Icon as={ArrowUp} size="xs" />, shortcut: "⌥↑", disabled: Math.min(...cibles) === 0, onSelect: () => envoyer(dansLeGroupe ? deplacer(editor.state, sections, Math.max(Math.min(...cibles) - 1, 0)) : deplacerDUnRang(editor.state, rang, -1)) },
+    { label: MENU_DU_BLOC.descendre, icon: <Icon as={ArrowDown} size="xs" />, shortcut: "⌥↓", disabled: Math.max(...sections) >= editor.state.doc.childCount - 1, onSelect: () => envoyer(dansLeGroupe ? deplacer(editor.state, sections, Math.max(...cibles) + 2) : deplacerDUnRang(editor.state, rang, 1)) },
+    ...entreesPropres({ editor, rang, bloc, composes, envoyer }),
+    { separator: true },
+    { label: MENU_DU_BLOC.dupliquer, icon: <Icon as={Copy} size="xs" />, onSelect: () => envoyer(dupliquer(editor.state, rang)) },
+    { label: MENU_DU_BLOC.supprimer, icon: <Icon as={Trash} size="xs" />, destructive: true, onSelect: () => envoyer(poser(supprimer(editor.state, cibles), null), cibles.length > 1 ? SELECTION.supprimes(cibles.length) : EDITEUR.supprime) },
+  ]
+}
