@@ -755,7 +755,7 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   colonne, policy ni index ; rien à relancer avant. Le paquet sans elle : le service lui donne la gestion, mais la base
   (`node_level_for`, que lisent les policies et la recherche) lui laisse le niveau de la règle, et ses gestes de gestion
   (retirer le partage) échouent sous la RLS. Rollback dans le fichier.
-- `20261216120731_platform_compte_d_un_membre_parti.sql` (non publiée ; le compte personnel d'un membre parti, décidé
+- `20261218013706_platform_compte_d_un_membre_parti.sql` (non publiée ; le compte personnel d'un membre parti, décidé
   par Alexis le 15/12/2026 ; droits d'accès, § Partage d'un compte de connecteur) : la fonction
   `platform.delete_departed_account(p_account)` (`security definer`, exécutable par `authenticated`), qui relit sous le
   verrou de la ligne du compte que l'appelant administre son organisation (`is_org_admin`), que le compte est personnel
