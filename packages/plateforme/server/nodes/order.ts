@@ -1,9 +1,10 @@
 // L'ordre des frères (E05-S10, AC-b9) : un nœud se range entre deux frères, pour tout le monde, par sa
-// `position` (double, comme celle d'un bloc : `positionBetween`, E01-S06 N7). Un parent dont les enfants
-// n'ont pas encore de position (tout l'arbre d'avant la story, HN-E05S10e-1) les reçoit d'abord dans
-// l'ordre servi (par chemin), puis le nœud s'insère ; un écart devenu trop petit renumérote de même.
-// Ranger n'est pas modifier : la base garde `updated_at` quand seule `position` change (déclencheur
-// `set_updated_at_position`, HN-E05S10e-1).
+// `position` (double, comme celle d'un bloc : `positionBetween`, E01-S06 N7). Toute page en a une dès sa création : la
+// base pose la fin de la liste de son dossier à une page ajoutée sans position et à une page qui change de parent
+// (`nodes_position_at_end`, migration 20261218145820, refonte demandée par Alexis le 18/12/2026). Ranger n'écrit que la
+// position du nœud rangé, le milieu de ses deux nouveaux voisins ; seul un écart devenu trop petit (`POSITION_EPSILON`)
+// renumérote les frères de ce dossier, et eux seuls. Ranger n'est pas modifier : la base garde `updated_at` quand seule
+// `position` change (déclencheur `set_updated_at_position`, HN-E05S10e-1).
 // Décidé par le service : la gestion du nœud, comme « Déplacer » (`requireNodeLevel`, action `move`) ;
 // le frère visé doit être visible et du même parent. Sans lui, le rail ne range que par chemin. Règle provisoire du
 // 18/12/2026 (décidée par Alexis, issue #415) : un nœud du Privé d'une autre personne ne se range pas
@@ -21,7 +22,7 @@ import { POSITION_STEP } from "./limits"
 import { findNode, unknownNode } from "./lookup"
 import { compareSiblings, ownerOf, refuseOthersPrivateMove, teamOf } from "./view"
 
-type Sibling = { id: string; path: string; position: number | null }
+type Sibling = { id: string; path: string; position: number }
 
 /** Les frères vivants sous `parentId`, dans leur ordre (`compareSiblings`) ; une lecture dans la transaction. */
 async function siblingsOf(sql: Tx, orgId: string, parentId: string): Promise<Sibling[]> {
@@ -43,24 +44,26 @@ async function renumber(sql: Tx, orgId: string, siblings: readonly Sibling[]): P
 }
 
 /**
- * La position d'un nœud juste après le frère `afterId` (en tête avec `null`), parmi les frères de
- * `parentId` hors de `movingId` (le nœud qu'on range, ou aucun pour un nœud neuf) ; les frères reçoivent
- * d'abord une position s'il en manque une, ou si l'écart est trop petit. Dans la transaction de l'appelant.
+ * La position d'un nœud juste après le frère `afterId` (en tête avec `null`), parmi les frères vivants de `parentId`
+ * hors de `movingId` (le nœud qu'on range, ou aucun pour une copie) : le milieu de ses deux voisins, sans rien écrire.
+ * Sous un écart de `POSITION_EPSILON`, les frères de ce dossier seul sont d'abord renumérotés. Dans la transaction de
+ * l'appelant.
  */
 export async function positionAfter(
   sql: Tx,
   orgId: string,
   place: { parentId: string; afterId: string | null; movingId: string | null },
 ): Promise<number> {
-  const read = (await siblingsOf(sql, orgId, place.parentId)).filter((sibling) => sibling.id !== place.movingId)
-  const siblings = read.some((sibling) => sibling.position === null) ? await renumber(sql, orgId, read) : read
+  const siblings = (await siblingsOf(sql, orgId, place.parentId)).filter((sibling) => sibling.id !== place.movingId)
   const at = place.afterId === null ? -1 : siblings.findIndex((sibling) => sibling.id === place.afterId)
   if (place.afterId !== null && at === -1) throw new PlatformError("invalid_arguments", "The sibling to place it after is not under the same parent.")
   const between = (list: readonly Sibling[]) => positionBetween(list[at]?.position ?? null, list[at + 1]?.position ?? null)
   const position = between(siblings)
   if (position !== null) return position
-  const spaced = await renumber(sql, orgId, siblings)
-  return between(spaced) ?? POSITION_STEP * (at + 1.5)
+  const spaced = between(await renumber(sql, orgId, siblings))
+  // Renumérotés de `POSITION_STEP` en `POSITION_STEP`, deux voisins ont toujours un milieu.
+  if (spaced === null) throw new PlatformError("internal", "Internal error.")
+  return spaced
 }
 
 /**

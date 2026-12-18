@@ -112,10 +112,10 @@ describe.skipIf(!ready || privatePending)(privateFolderSuite(ready ? SUITE : `${
       const claire = as("claire")
       await placeNode(claire.db, claire.identity, { path: "ventes/oc", after: null })
       await placeNode(claire.db, claire.identity, { path: "ventes/oa", after: "ventes/ob" })
-      // Avant : par chemin (devis, oa, ob, oc) ; `oc` passe en tête, `oa` après `ob`.
+      // Avant : dans l'ordre de leur création, chacune en fin de liste (devis, oa, ob, oc) ; `oc` passe en tête, `oa` après `ob`.
       const order = (await ventesChildren("lea")).filter((path) => ["ventes/oa", "ventes/ob", "ventes/oc", "ventes/devis"].includes(path))
       expect(order).toEqual(["ventes/oc", "ventes/devis", "ventes/ob", "ventes/oa"])
-      // Ranger n'est pas modifier : ni le nœud rangé ni ses frères renumérotés ne changent de « modifié le ».
+      // Ranger n'est pas modifier : ni le nœud rangé ni ses frères ne changent de « modifié le ».
       expect(await stamps()).toEqual(before)
 
       const lea = as("lea")

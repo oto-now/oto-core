@@ -822,6 +822,17 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   comme pendant un appel (`42501` sinon) ; une connexion privilégiée et les fonctions `security definer` ne sont pas
   jugées. Aucune table, colonne ni index ; privilèges redits. Le paquet sans elle : le service décide de même, la base
   admet plus large sous le rôle du serveur. Rien à relancer avant. Rollback dans le fichier.
+- `20261218145820_platform_ordre_des_pages.sql` (nœuds et arbre, § Ordre des frères ; E05-S10, AC-b9 ; refonte demandée
+  par Alexis le 18/12/2026) : toute page a une position. Déclencheur `nodes_position_at_end` (`before insert or update of
+  parent_id`, fonction du même nom, `security invoker`) : une page ajoutée sans position, ou dont le parent change sans
+  que l'écriture pose sa position, prend 1 024 après la plus grande position des pages de son dossier, corbeille
+  comprise (1 024 dans un dossier vide) ; une position écrite est gardée ; les descendants d'une page déplacée gardent
+  la leur. Rattrapage, sous la connexion qui applique la migration : chaque page sans position en reçoit une, à la suite
+  de la plus grande position de son dossier, par chemin (ordre binaire), soit l'ordre servi jusqu'ici ; les positions
+  posées et `updated_at` ne bougent pas. Puis `nodes.position` obligatoire (`set not null`, retrait déclaré depuis
+  v3.2.0 : ce paquet n'écrit jamais de position nulle que le déclencheur ne remplace). `nodes_gesture_guard` ne change
+  pas. Le paquet sans elle : une page créée sans position se range après les autres par chemin, et ranger n'écrit plus
+  que la page rangée. Rien à relancer avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

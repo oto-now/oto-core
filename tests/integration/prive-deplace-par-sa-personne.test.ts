@@ -6,7 +6,7 @@
 // restaurent sous un autre parent ; le service le refuse avant toute écriture, et la base refuse le changement de parent
 // sous leur session (`nodes_gesture_guard`). La personne du Privé déplace ses nœuds dans son Privé et hors de lui ;
 // déplacer sa propre page dans le dossier partagé d'un autre Privé, changer l'adresse sous le même parent, ranger les
-// frères d'un tel nœud (renumérotation) et la connexion d'administration passent. Même migration : une règle du compte
+// frères d'un tel nœud et la connexion d'administration passent. Même migration : une règle du compte
 // personnel d'un membre parti ne s'ajoute ni ne change sous une session, comme le service la refuse (`owner_left`), et
 // le niveau de ce compte reste celui du service. Portable : O de `seedReferenceOrg`, sessions `asCaller`.
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
@@ -71,7 +71,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
   }, SETUP_TIMEOUT)
 
   async function nodeAt(path: string) {
-    const [row] = await seed.admin<{ id: string; parent_id: string | null; position: number | null; owner_kind: string; owner_user_id: string | null }[]>`
+    const [row] = await seed.admin<{ id: string; parent_id: string | null; position: number; owner_kind: string; owner_user_id: string | null }[]>`
       select id, parent_id, position, owner_kind, owner_user_id from platform.nodes where org_id = ${ref.org.id} and path = ${path} and deleted_at is null`
     if (!row) throw new Error(`no node ${path}`)
     return row
@@ -200,12 +200,13 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     // Changer l'adresse sous le même parent n'est pas un déplacement : comme le chemin qui suit un titre.
     expect((await move("paul", AGENDA, `${NOTES}/ordre_du_jour`)).target).toBe(`${NOTES}/ordre_du_jour`)
     expect((await move("paul", `${NOTES}/ordre_du_jour`, AGENDA)).target).toBe(AGENDA)
-    // Un contenu d'équipe se déplace et se range comme avant ; ranger un frère renumérote aussi la page Privée de Léa.
+    // Un contenu d'équipe se déplace et se range comme avant ; ranger un frère n'écrit que lui, jamais la page Privée de
+    // Léa (migration 20261218145820).
     expect((await move("claire", "ventes/devis/modele", "ventes/modele")).target).toBe("ventes/modele")
     expect((await move("claire", "ventes/modele", "ventes/devis/modele")).target).toBe("ventes/devis/modele")
-    expect((await nodeAt(LEA_PAGE)).position).toBeNull()
+    const { position } = await nodeAt(LEA_PAGE)
     expect((await place("claire", "ventes/tarifs", "ventes/devis")).data).toEqual({ path: "ventes/tarifs", after: "ventes/devis" })
-    expect((await nodeAt(LEA_PAGE)).position).not.toBeNull()
+    expect((await nodeAt(LEA_PAGE)).position).toBe(position)
     // La connexion d'administration n'est pas jugée.
     const { id } = await nodeAt(PLAN)
     const notes = await nodeAt(NOTES)

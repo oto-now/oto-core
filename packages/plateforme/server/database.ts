@@ -1187,7 +1187,7 @@ export type Database = {
           owner_user_id: string | null
           parent_id: string | null
           path: string
-          position: number | null
+          position: number
           revision: number
           search_tsv: unknown
           status: string
@@ -1210,7 +1210,7 @@ export type Database = {
           owner_user_id?: string | null
           parent_id?: string | null
           path: string
-          position?: number | null
+          position?: number
           revision?: number
           search_tsv?: unknown
           status?: string
@@ -1233,7 +1233,7 @@ export type Database = {
           owner_user_id?: string | null
           parent_id?: string | null
           path?: string
-          position?: number | null
+          position?: number
           revision?: number
           search_tsv?: unknown
           status?: string

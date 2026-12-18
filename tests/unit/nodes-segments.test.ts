@@ -60,14 +60,31 @@ describe("copyTitle", () => {
 })
 
 describe("compareSiblings", () => {
-  it("should order by position, nodes without one last, then by path", () => {
+  it("should order by position, then by path when two positions are equal", () => {
     const siblings = [
-      { path: "v/b", position: null },
+      { path: "v/b", position: 4096 },
       { path: "v/z", position: 2048 },
-      { path: "v/a", position: null },
+      { path: "v/a", position: -512 },
       { path: "v/y", position: 1024 },
       { path: "v/x", position: 1024 },
     ]
-    expect([...siblings].sort(compareSiblings).map((sibling) => sibling.path)).toEqual(["v/x", "v/y", "v/z", "v/a", "v/b"])
+    expect([...siblings].sort(compareSiblings).map((sibling) => sibling.path)).toEqual(["v/a", "v/x", "v/y", "v/z", "v/b"])
+  })
+
+  it("should give the same order whatever the order of the read", () => {
+    const siblings = [
+      { path: "v/c", position: 1024 },
+      { path: "v/a", position: 1024 },
+      { path: "v/b", position: 1024 },
+      { path: "v/d", position: 512 },
+    ]
+    const orders = [siblings, [...siblings].reverse(), [siblings[2], siblings[0], siblings[3], siblings[1]]].map((read) =>
+      [...read].sort(compareSiblings).map((sibling) => sibling.path),
+    )
+    expect(orders).toEqual([
+      ["v/d", "v/a", "v/b", "v/c"],
+      ["v/d", "v/a", "v/b", "v/c"],
+      ["v/d", "v/a", "v/b", "v/c"],
+    ])
   })
 })
