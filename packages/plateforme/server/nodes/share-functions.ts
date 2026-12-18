@@ -11,6 +11,7 @@ import { memberDirectory, sameEmail, teamsWithLeads, type DirectoryEntry } from 
 import { RESERVED_KINDS, tokenMatches } from "../pseudonym/token"
 import { boundedList, inTransaction, PlatformError } from "../errors"
 import { privateToOrganisation, setGeneralAccess } from "../general-access"
+import { refusePrivateOwnerRule } from "../access"
 import { listNodeRules, nodeRulesIn, removeRule, setNodeRule } from "../rules"
 import { activeShareAt } from "../shares"
 import { guestVerb } from "../team-guests"
@@ -269,8 +270,8 @@ async function teamFolderAt(context: FunctionContext, path: string): Promise<{ i
 
 /**
  * Le récapitulatif de `node.share`, sans rien écrire : le droit de partager d'abord (même refus que le geste), puis qui
- * gagnerait ou perdrait quoi, sur quel nœud. Plusieurs candidats, rien à retirer, ou toute l'organisation sur un nœud
- * d'un espace personnel, se refusent `invalid_arguments` :
+ * gagnerait ou perdrait quoi, sur quel nœud. Plusieurs candidats, rien à retirer, toute l'organisation sur un nœud
+ * d'un espace personnel, ou la personne de cet espace (`owner_subject`), se refusent `invalid_arguments` :
  * un récapitulatif porte toujours le jeton et la consigne de demander l'accord (`confirmationRequest`).
  */
 async function summarizeShare(context: FunctionContext, args: NodeShareArgs): Promise<FunctionSummary> {
@@ -291,6 +292,8 @@ async function summarizeShare(context: FunctionContext, args: NodeShareArgs): Pr
   // Le même texte en refus, les candidats en `details`, comme `ambiguous_team` : un récapitulatif porterait un jeton d'accord sans sujet.
   if (subject instanceof Ambiguous) throw new PlatformError("invalid_arguments", subject.output.text, { candidates: subject.output.data?.candidates })
   if (args.level !== "remove") {
+    // Le refus du geste dès le récapitulatif : la personne d'un Privé le gère avant toute règle (`setNodeRule`).
+    if (subject.kind === "user") refusePrivateOwnerRule(view.owner, subject.id, view.path)
     const summary = { text: `About to give ${subject.text} ${args.level} on ${target} and everything under it, unless a closer rule says otherwise.`, data }
     return withGuestNotice(context, view, { subject: { kind: subject.kind === "user" ? "person" : "team", id: subject.id, name: subject.name }, level: args.level }, summary)
   }
@@ -315,7 +318,7 @@ export const nodeShareFunction = defineFunction({
     "Unknown path: not a node you can read.",
     "Sharing is reserved to those who manage the node; manage is granted by an administrator only: the refusal says whom to ask.",
     "A person or a team that does not exist, or several that match: nothing changes; members of the same name are told apart by their email.",
-    "owner_team on a node that no team owns; organisation on a private space.",
+    "owner_team on a node that no team owns; organisation on a private space; the owner of a private space on it (owner_subject): its owner manages it whatever the rules.",
     "The owner team below the whole organisation on the same node: lower the organisation first.",
     "The rules changed meanwhile: read node.access again, then retry.",
   ],

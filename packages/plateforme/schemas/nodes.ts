@@ -314,6 +314,13 @@ export const writeNodeSchema = z.object({
   id: nodeIdSchema
     .optional()
     .describe(`Stable id of an existing page, procedure or table to edit, as read, find and write return it, e.g. ${NODE_ID_EXAMPLE}, instead of path; creating needs path (default: none).`),
+  // Le second temps d'une création sous un dossier partagé de son Privé (décidé par Alexis le 18/12/2026), en dernier comme tout ajout.
+  confirm: z
+    .boolean()
+    .optional()
+    .describe(
+      "true creates under a shared folder of your private space, after the user approved the summary the first call returned (who would see it); without it, such a creation writes nothing (default: false).",
+    ),
 })
 
 export type WriteNodeInput = z.infer<typeof writeNodeSchema>

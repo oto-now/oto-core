@@ -1,7 +1,7 @@
 # Nœuds et arbre
 
 - **Statut** : validé avec JB le 24/09/2026
-- **Dernière révision** : 2026-12-17
+- **Dernière révision** : 2026-12-18
 
 ## Résumé
 
@@ -81,7 +81,7 @@ Le contenu se présente sous quatre formes ; les garder dans un seul modèle de 
 
 ### Écrire publie (ADR-011 § 3, D135)
 
-- D135 : publication directe : à l'écran comme par l'assistant, un contenu est publié dès sa création et à chaque modification ; `write` publie toujours : un assistant ne laisse pas de brouillon (`publish: false`, reçu à sa porte, est retiré, et la réponse le dit, `server/nodes/publish-always.ts`) ; un brouillon ne reste que sur une publication refusée à l'écran, ou pour une procédure qu'un import d'arborescence n'a pas pu publier ; qui peut écrire publie (la gestion garde partage, droits, déplacement, suppression).
+- D135 : publication directe : à l'écran comme par l'assistant, un contenu est publié dès sa création et à chaque modification ; `write` publie toujours : un assistant ne laisse pas de brouillon (`publish: false`, reçu à sa porte, est retiré, et la réponse le dit, `server/nodes/publish-always.ts`) ; un brouillon ne reste que sur une publication refusée à l'écran, ou pour une procédure qu'un import d'arborescence n'a pas pu publier ; qui peut écrire publie (la gestion garde partage, droits, déplacement, suppression). Sous un dossier partagé de son Privé, une création par `write` ou `node.write_many` n'écrit rien sans `confirm: true` et rend d'abord qui verrait la page (décidé par Alexis le 18/12/2026, [droits d'accès](droits-d-acces.md) § Propriétaires, déplacements, personnel).
 - L'écran regroupe les frappes et publie 3 s après la dernière et en quittant la page ; HN-E11S02-20 : cadence de 3 s gardée, aucune fusion de révisions. Le brouillon est partagé, et la publication suivante le publie entier ; HN-E11S02-19 : aucun avis à l'ouverture d'un nœud qui a un brouillon : la frappe suivante le publie entier.
 - HN-E11S02-21 : le défaut de `publish` se lit dans le service (`publish !== false`) ; l'écran passe `publish: false` par la file d'opérations, comme l'import d'une arborescence et le dépôt par lien, qui écrivent en deux temps : l'option reste dans le service, retirée aux seules portes d'un assistant (`write` du MCP, `node.write_many`, `upload.link`). HN-E11S02-22 : refus de publication : brouillon gardé, `isError` avec son code (E03-S03 N28) ; une écriture d'assistant, elle, est entière ou rien (HN-E11S18-1).
 - Modifier écrit l'état `draft` : la première modification ouvre le brouillon et copie les blocs publiés, avec les mêmes `id`. Publier remplace l'état `published` par le brouillon, incrémente `nodes.revision`, prend un instantané dans `node_versions`, réécrit les liens, puis efface le brouillon. L'en-tête en attente (titre, résumé, type, schéma) vit dans `node_drafts` ; brouillon, publication et abandon passent par `open_draft`, `publish_node` et `discard_draft`.
@@ -151,3 +151,4 @@ Aucune à ce jour.
 - 2026-12-08 : l'accueil (`GET home`) et la recherche (`GET search`) de l'écran se filtrent par sous-arbre, genre et nombre, l'accueil aussi par auteur de la dernière modification, dont chaque ligne porte le nom ; les procédures utiles passent par HTTP (`GET home/procedures`) — décidé par Alexis (source : étude d'écart d'un hôte dont les écrans lisent par l'API, 08/12/2026).
 - 2026-12-08 : l'arbre de l'écran porte le niveau de la personne sur chaque nœud, sert un sous-arbre (`root`) et, à la demande, les règles propres sans nom de personne, le fichier d'une page réduite à lui et les liens des procédures (`include`) — décidé par Alexis (source : étude d'écart d'un hôte dont les écrans lisent par l'API, 08/12/2026).
 - 2026-12-17 : l'arbre de l'écran sert à la demande les équipes de l'organisation et celles de la personne (`include=teams`), que le rail relit avec lui — demandé par JB (source : constat du 17/12/2026, une équipe rejointe restait sous « Partagé avec vous » jusqu'au rechargement).
+- 2026-12-18 : sous un dossier partagé de son Privé, une création d'assistant par `write` ou `node.write_many` se fait en deux temps (résumé sans écriture, puis `confirm: true`) — décidé par Alexis (source : test de cinq assistants du 18/12/2026).

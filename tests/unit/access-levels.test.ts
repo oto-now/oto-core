@@ -8,6 +8,7 @@ import {
   accountLevelOf,
   accountOwnerChangeAllowed,
   callerOf,
+  exposureOf,
   isOrgAdmin,
   isStaffWithGrant,
   leadsTeam,
@@ -179,6 +180,18 @@ describe("nodeLevelOf", () => {
   it("should not count an organisation rule in a personal space (ADR-014, HN-E05S10e-13)", () => {
     expect([level("lea", "private/claire/notes", [{ node: "private/claire", org: true, level: "write" }]), level("claire", "private/claire/notes")]).toEqual([0, 3])
     expect(level("marc", "ventes/x/y", [{ node: "ventes/x", org: true, level: "write" }])).toBe(0)
+  })
+
+  // (1 ter), décidé par Alexis le 18/12/2026 : la personne d'un Privé gère ses nœuds avant toute règle, comme ses comptes.
+  it("should keep the owner of a personal space at manage before any rule, their team's or their own, wherever the content is put", () => {
+    const shared: RuleSpec[] = [{ node: "private/lea", team: "ventes", level: "read" }]
+    expect((["lea", "claire", "paul"] as const).map((who) => level(who, "private/lea", shared))).toEqual([3, 1, 0])
+    expect(level("lea", "private/lea", [...shared, { node: "private/lea", user: "lea", level: "none" }])).toBe(3)
+    // `ventes/x` est un contenu du Privé de Léa rangé sous le dossier de Ventes : il reste à elle.
+    expect([level("lea", "ventes/x/y", [{ node: "ventes/x", team: "ventes", level: "none" }]), level("claire", "ventes/x/y", [{ node: "ventes/x", team: "ventes", level: "read" }])]).toEqual([3, 1])
+    // L'exposition nomme l'équipe qui gagne l'accès, jamais sa propriétaire, même nommée par une règle.
+    const exposure = exposureOf({ userId: PEOPLE.claire.id, orgId: ORG.id }, chain("private/lea", [...shared, { node: "private/lea", user: "lea", level: "read" }]))
+    expect(exposure).toEqual({ teams: new Map([[TEAMS.ventes.id, 1]]), people: new Map(), org: 0, through: ["private/lea"] })
   })
 
   it("should compute on an incomplete chain with the supplied owner, the residual gap aside (AC11)", () => {

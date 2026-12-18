@@ -1,19 +1,19 @@
 // @vitest-environment node
 // Les fonctions d'un hôte sans base (`docs/conception/fonctions-d-un-hote.md`) : le document lu par le transport gardé et
 // jugé par le profil hôte, le scope de chaque fonction et la famille sans scope refusée, l'échange de jeton (succès,
-// cache, refus qui ne désignent pas un client tiers, jeton échu), le jeton de la personne jamais transmis à
-// l'hôte, les en-têtes `Oto-*`, les deux temps tenus par l'hôte et leur rupture, les refus `problem+json`. Un faux
-// émetteur et un faux hôte en local (`tests/helpers/host-api.ts`).
+// cache et ses échus retirés, refus qui ne désignent pas un client tiers, jeton échu), le jeton de la personne jamais
+// transmis à l'hôte, les en-têtes `Oto-*`, les deux temps tenus par l'hôte et leur rupture, les refus `problem+json`.
+// Un faux émetteur et un faux hôte en local (`tests/helpers/host-api.ts`).
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { checkArguments } from "../../packages/plateforme/server/catalog/arguments"
 import type { CatalogFunction, FunctionContext } from "../../packages/plateforme/server/catalog/define"
 import type { Fetch } from "../../packages/plateforme/server/connectors/http"
 import { importHostDocument, readHostDocument, type ImportedHost } from "../../packages/plateforme/server/host-api/document"
-import { forgetExchangedTokens } from "../../packages/plateforme/server/host-api/exchange"
+import { exchangedToken, forgetExchangedTokens, keptExchanges } from "../../packages/plateforme/server/host-api/exchange"
 import { hostCatalogFunctions } from "../../packages/plateforme/server/host-api/functions"
 import { hostProblems } from "../../packages/plateforme/server/host-api/problem-json"
 import { reservedNamespaces } from "../../packages/plateforme/server/host-api/served"
-import { EXCHANGE_ENV, HOST, hostDocument, ISSUER, routeFetch, startFakeHost, unsignedJwt, type FakeHost } from "../helpers/host-api"
+import { EXCHANGE_ENV, HOST, hostDocument, ISSUER, routeFetch, startFakeHost, THIRD_PARTY, unsignedJwt, type FakeHost } from "../helpers/host-api"
 
 const route = vi.hoisted(() => ({ local: "", realFetch: globalThis.fetch.bind(globalThis) }))
 
@@ -298,6 +298,34 @@ describe("host API functions", () => {
     })
     fake.state.problem = { status: 401, body: { title: "Expired" } }
     expect(await failure(lister.run(context(), args(lister, {})))).toMatchObject({ code: "unauthorized", message: expect.stringContaining("Sign in again") })
+  })
+})
+
+describe("exchangedToken", () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it("should drop the kept findings past their expiry when it keeps another, one per token of a third-party client", async () => {
+    fake.state.exchangeRefusal = THIRD_PARTY
+    vi.useFakeTimers({ toFake: ["Date"] })
+    // Un jeton neuf du même client tiers à chaque appel, comme à chaque renouvellement : une empreinte de plus.
+    const request = () => ({
+      orgId: ORG,
+      userId: "user-1",
+      subjectToken: unsignedJwt({ sub: "sub-lea", client_id: "https://client.example.test/oauth/metadata.json", exp: Math.floor(Date.now() / 1000) + 3600, jti: crypto.randomUUID() }),
+      issuer: ISSUER,
+      resource: "https://hote.example.test/api",
+      scope: "projets",
+    })
+    for (let call = 0; call < 3; call++) expect(await exchangedToken("Hote Test", request())).toEqual({ thirdParty: true })
+    expect(keptExchanges()).toBe(3)
+    // Au-delà des cinq minutes d'un constat : les trois échus sortent quand le suivant entre ; lui reste.
+    vi.setSystemTime(Date.now() + 6 * 60_000)
+    expect(await exchangedToken("Hote Test", request())).toEqual({ thirdParty: true })
+    expect(keptExchanges()).toBe(1)
+    expect(await exchangedToken("Hote Test", request())).toEqual({ thirdParty: true })
+    expect(keptExchanges()).toBe(2)
   })
 })
 

@@ -1,7 +1,7 @@
 # Connecteurs privés
 
 - **Statut** : validé avec JB le 27/11/2026
-- **Dernière révision** : 2026-12-02 (forme d'un secret : décisions et seuils mesurés)
+- **Dernière révision** : 2026-12-17 (l'espace déclaré accepté là où une session nomme le connecteur)
 
 ## Résumé
 
@@ -52,8 +52,19 @@ modification d'une version sous une session. Seule la purge (§ Purge) réécrit
 (`custom_erp.search_produits`, `custom_erp_act.create_commande`), et `connector.namespace` doit lui être égal. Deux
 organisations peuvent servir le même espace sans que l'une apprenne l'existence de l'autre ; la clé interne est celle
 que nomment les comptes de l'organisation, ses activations et le connecteur d'une fonction servie ([exposition](connecteurs-prives-exposition.md)), montrée
-telle quelle aux assistants (`find`, `read`, les refus). Un enregistrement sous un espace déjà connu de l'organisation est
+telle quelle aux assistants (`find`, `read`, les refus, le lien de connexion). Un enregistrement sous un espace déjà connu de l'organisation est
 une version de son connecteur.
+
+Une session nomme aussi le connecteur par son espace déclaré, là où elle le nomme par son nom : `connector.connect`, la
+section de `read {path: "functions"}`, et les opérations d'`admin_connector` qui prennent un connecteur (`activate`,
+`deactivate`, `accounts`, `create_account`). Une procédure cite ainsi `custom_erp` partout, sans clé propre à l'instance.
+Une seule fonction résout le nom (`namedConnector`, `privateConnectorKey`, `server/private-connectors/served.ts`), parmi
+les connecteurs privés servis à l'organisation de la session, lus sous sa session et filtrés par son organisation, et
+rend la clé, que la suite seule voit ; dans l'ordre : une clé d'un de ces connecteurs reste elle-même (la clé exacte
+garde la priorité) ; un nom qu'une autre source sert, un connecteur de l'instance ou, dans la liste des fonctions,
+l'API de l'hôte, reste le sien ; l'espace d'un de ces connecteurs devient sa clé ; tout autre nom reste lui-même, refusé
+ensuite comme avant (« Unknown connector custom_erp »). Un nom hors du préfixe `custom_` ne lit rien. Une autre
+organisation qui sert le même espace n'est jamais lue : l'espace ne mène qu'au connecteur de l'organisation de la session.
 
 **Validation** (`server/private-connectors/validation.ts`). Trois contrôles, dont tous les problèmes se rendent ensemble :
 
@@ -157,6 +168,15 @@ clé, que ces lignes ne retrouveraient jamais, et une clé absente de `platform.
 - **Clé montrée aux assistants** (décidé par JB, relecture du 30/11/2026) : le connecteur d'une fonction privée est sa clé
   interne (`custom_0a1b2c3d`), que `find`, `read` et les refus montrent telle quelle ; elle ne dit rien d'une autre
   organisation. Écarté : l'espace à la place, qui demandait une traduction dans chaque rendu.
+- **Espace accepté à l'entrée** (demandé par Alexis, 17/12/2026) : la clé reste le nom que montrent `find`, `read`, les
+  refus et le lien ; l'espace déclaré est accepté en plus partout où une session nomme le connecteur, résolu dans son
+  organisation. Le refus du compte que sert le contrat d'une fonction (`read`) nomme la clé, comme le refus d'un appel et
+  le lien, et non plus l'espace. Collision : un nom servi par un connecteur de l'instance ou par l'API de l'hôte reste à
+  cette source, comme une fonction dont le nom est déjà servi ([exposition](connecteurs-prives-exposition.md) § Exposition) ; le connecteur privé reste joignable par sa
+  clé, et l'ajout d'un connecteur privé ne fait jamais changer de connecteur un nom qui en désignait un. Écartés :
+  l'espace à la place de la clé dans les rendus (décision du 30/11/2026, ci-dessous) ; un refus sur collision, qui
+  priverait l'organisation du connecteur de l'instance qu'elle appelait déjà ; la résolution dans chaque service de
+  comptes (activation, compte, sonde, lien), où les écrans, qui nomment déjà la clé, n'en ont pas besoin.
 - **Version qui ne se déclare plus** (relecture du 30/11/2026) : écartée, une ligne au log par version. Écarté : une panne
   (`internal`), qui faisait tomber `find`, l'écran Connecteurs et tout appel d'un connecteur privé de l'organisation.
 - **Qui écrit la définition** (décidé par JB le 27/11/2026) : l'équipe plateforme seule, comme l'API d'un hôte. Écarté :
@@ -224,6 +244,10 @@ clé, que ces lignes ne retrouveraient jamais, et une clé absente de `platform.
 
 ## Historique
 
+- 2026-12-17 : l'espace déclaré est accepté là où une session nomme le connecteur (`connector.connect`, section
+  `functions`, opérations sur les comptes d'`admin_connector`), résolu dans son organisation, la clé exacte d'abord et un
+  nom servi par l'instance ou l'API de l'hôte gardé à sa source ; le refus du compte d'un contrat nomme la clé —
+  demandé par Alexis (source : sa demande du 17/12/2026).
 - 2026-12-02 : une valeur fixe se juge aussi par sa forme, quel que soit son nom (schéma d'authentification, clé à
   préfixe connu, JWT, jeton aléatoire de 32 caractères et plus), tableaux du corps et segments de chemin des adresses
   fixes compris ; un UUID avec ses tirets passe, un faux positif n'a pas de dérogation, et les seuils gardent le taux

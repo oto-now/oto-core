@@ -4,7 +4,7 @@
 // (`access.ts`) ; le brouillon ne se lit qu'à partir du niveau 2, décidé avant sa lecture (H123, N35).
 // Les fils de commentaires ouverts du nœud suivent le corps d'une lecture entière (`comments/served.ts`).
 // Sans lui, rien ne se lit.
-import { FILE_ADDRESS, type BlockView, type CommentThreadView, type NodeView, type ReadNodeInput } from "../../schemas"
+import { type BlockView, type CommentThreadView, type NodeView, type ReadNodeInput } from "../../schemas"
 import { ACCESS_LEVELS, describeOwner, type AccessLevel } from "../access"
 import { getContract, renderContract } from "../catalog/contracts"
 import { orgAssistantFunctions, readFunctionCatalog } from "../catalog/org-catalog"
@@ -21,16 +21,16 @@ import { helpGuide, HELP_PATH } from "../help"
 import type { Identity } from "../identity"
 import { readJournal } from "../journal-model"
 import { JOURNAL_PATH } from "../../schemas/journal"
-import { webUrl } from "../../schemas/oauth"
 import { countRows } from "../tables/rows"
 import { tableReadBody } from "../tables/schema"
 import type { ToolOutput } from "../tool-output"
 import { displayRefs, type DocBlock } from "./document"
+import { sharedWith, type SharedWith } from "./exposure"
 import { OUTLINE_DATA_MAX, REFERENCES_DATA_MAX, REVISIONS_LISTED } from "./limits"
 import { linkHeader } from "./link-lines"
 import { checkNodePath, findTarget, movedNotice, nodeTarget, unknownScreenPath, type FoundNode, type NodeRow, type NodeTarget } from "./lookup"
 import { serveBody, type Served } from "./read-body"
-import { checkFileModes, readFileAlone, readNodeFile } from "./read-file"
+import { checkFileModes, fileRouteOf, readFileAlone, readNodeFile } from "./read-file"
 import { headerLines, outlineOf, pendingOf, type Version } from "./read-format"
 import { checkCursor, paginate } from "./read-pages"
 import { withPageView } from "./read-view"
@@ -99,7 +99,8 @@ async function sinceVersion(db: PlatformDb, node: NodeRow, since: number): Promi
 type Context = {
   node: NodeRow
   level: AccessLevel
-  owner: { line: string; publisher: string | null; teamId: string | null }
+  /** `shared` : avec qui un contenu du Privé de l'appelant est partagé (`sharedWith`) ; `null` ailleurs. */
+  owner: { line: string; publisher: string | null; teamId: string | null; shared: SharedWith | null }
   parent: { path: string; title: string } | null
   children: Pick<Family, "children" | "total">
   draft: (DraftRow & { savedAt: string }) | null
@@ -122,12 +123,13 @@ async function contextOf(db: PlatformDb, identity: Identity, found: FoundNode): 
     openThreads(db, identity, { id: node.id, path: node.path, kind: node.kind, level }),
   ])
   // Qui écrit la page se nomme aussi à qui ne fait que la lire, quand un fil y attend un assistant (`commentsText`).
-  const texts = await ownerTexts(db, identity, owner, level === ACCESS_LEVELS.write || (!writer && waitingCount(threads) > 0))
+  const writes = level === ACCESS_LEVELS.write || (!writer && waitingCount(threads) > 0)
+  const [texts, shared] = await Promise.all([ownerTexts(db, identity, owner, writes), sharedWith(db, identity, { id: node.id, owner })])
   const savedAt = draft ? await draftSavedAt(db, node.id, draft.stamp) : null
   return {
     node,
     level,
-    owner: { ...texts, teamId: teamOf(owner) },
+    owner: { ...texts, teamId: teamOf(owner), shared },
     parent,
     children,
     draft: draft && savedAt ? { ...draft, savedAt } : null,
@@ -135,15 +137,6 @@ async function contextOf(db: PlatformDb, identity: Identity, found: FoundNode): 
     movedFrom: found.movedFrom,
     threads,
   }
-}
-
-/**
- * L'adresse des fichiers joints servie à un assistant (`/f`, E10-S02, AC-d1, HN-E10S02-3) : sur l'origine de la requête, lue
- * par `webUrl` (`http:` ou `https:`, sans identifiants : `security-patterns.md § XSS Prevention`) ; relative sinon.
- */
-function fileRouteOf(origin: string | undefined): string {
-  const url = webUrl(origin)
-  return url ? `${new URL(url).origin}${FILE_ADDRESS}` : FILE_ADDRESS
 }
 
 /**
@@ -197,6 +190,7 @@ export async function readNode(db: PlatformDb, identity: Identity, input: ReadNo
     level: context.level,
     prefix,
     owner: context.owner.line,
+    shared: context.owner.shared?.line ?? null,
     publisher: context.owner.publisher,
     parent: context.parent,
     children: context.children.children,
@@ -285,6 +279,7 @@ function dataOf(context: Context, served: Body, input: ReadNodeInput): Record<st
     revision: node.revision,
     updated_at: node.updated_at,
     owner: context.owner.line,
+    ...(context.owner.shared === null ? {} : { shared_with: context.owner.shared.exposed }),
     level: context.level,
     parent: context.parent,
     children: context.children.children.map((child) => ({ path: child.path, title: child.title, kind: child.kind })),

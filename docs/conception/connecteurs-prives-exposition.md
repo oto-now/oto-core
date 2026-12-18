@@ -1,7 +1,7 @@
 # Connecteurs privés : exposition et garde de sortie
 
 - **Statut** : validé avec JB le 27/11/2026 (tiré de [connecteurs privés](connecteurs-prives.md) le 30/11/2026)
-- **Dernière révision** : 2026-12-01 (connexion propre à chaque requête gardée)
+- **Dernière révision** : 2026-12-17 (l'espace déclaré vaut la clé là où une session nomme le connecteur)
 
 ## Résumé
 
@@ -26,7 +26,10 @@ et nomment la clé interne pour connecteur : `find`, `read` et `call` les renden
 administrateur. `call` et `read` d'un nom hors du préfixe `custom_` ne lisent pas les connecteurs privés. Les comptes
 sont ceux de tout connecteur (`byo_user`, `byo_org`), ouverts sous la clé : création, saisie de la clé, sonde, lien de
 connexion et écran Connecteurs passent par la vue de l'organisation (`connectorScopeFor`, qui ne lit rien hors d'une clé
-`custom_<8 hex>`). La ligne de `platform.connectors`, lisible de toute organisation, porte la clé pour libellé, jamais
+`custom_<8 hex>`). Là où une session nomme le connecteur (`connector.connect`, section `functions`, opérations sur les
+comptes d'`admin_connector`), son espace déclaré vaut sa clé, résolu parmi les connecteurs privés de son organisation
+(`namedConnector`, [connecteurs privés](connecteurs-prives.md) § Espace servi et clé) ; le refus du compte, au contrat
+d'une fonction comme à son appel, et le lien de connexion nomment la clé. La ligne de `platform.connectors`, lisible de toute organisation, porte la clé pour libellé, jamais
 celui de la définition. Le logo d'un connecteur privé n'est jamais lu. Une autre organisation ne voit ni ses fonctions,
 ni son formulaire, ni son connecteur, et peut servir le même espace. Chaque lecture filtre par l'organisation de la session
 dans le service, pas par la RLS seule : le personnel de la plateforme, qui atteint plusieurs organisations, ne voit dans
@@ -55,6 +58,8 @@ comptes un changement d'origine touche.
 
 ## Historique
 
+- 2026-12-17 : l'espace déclaré vaut la clé là où une session nomme le connecteur, dans son organisation seule ; le refus
+  du compte d'un contrat nomme la clé — demandé par Alexis (source : sa demande du 17/12/2026).
 - 2026-12-01 : une connexion propre à chaque requête gardée, hors du pool global (source : relecture de sécurité des
   connecteurs privés, 30/11/2026).
 - 2026-11-30 : tiré de `connecteurs-prives.md` sans changer le fond — décidé par JB (source : relecture de l'exposition

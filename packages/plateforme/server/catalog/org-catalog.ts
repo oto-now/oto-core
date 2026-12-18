@@ -14,7 +14,7 @@ import { hostApiFunctions } from "../host-api/service"
 import { hostVisibility, type HostViewer, type HostVisibility } from "../host-api/visibility"
 import type { Identity } from "../identity"
 import { oidcMode } from "../issuer"
-import { privateCatalogFunctions, servedPrivateConnectors } from "../private-connectors/served"
+import { namedConnector, privateCatalogFunctions, servedPrivateConnectors } from "../private-connectors/served"
 import type { ToolOutput } from "../tool-output"
 import { contractNames } from "./contracts"
 import type { CatalogFunction } from "./define"
@@ -59,10 +59,14 @@ export async function visibleOrgFunctions(db: PlatformDb, identity: Identity, vi
 /**
  * `read functions` : les fonctions actives de l'instance, puis celles de l'hôte que la liste de la personne nomme, par
  * famille (`fonctions-d-un-hote-index.md` § Visibilité par personne) ; une liste indisponible dit sa raison. `section` : un
- * connecteur, ou l'API de l'hôte par son nom, quand la liste entière dépasse 45 000 caractères (`functionCatalog`).
+ * connecteur (un connecteur privé par sa clé ou par son espace déclaré, `namedConnector`), ou l'API de l'hôte par son
+ * nom, quand la liste entière dépasse 45 000 caractères (`functionCatalog`).
  */
 export async function readFunctionCatalog(db: PlatformDb, identity: Identity, viewer: HostViewer, section?: string): Promise<ToolOutput> {
   const [{ instance, host, visibility }, active] = await Promise.all([visibleOrgFunctions(db, identity, viewer), loadOpenConnectors(db, identity.org.id)])
   const prefix = identity.org.prefix
-  return functionCatalog(instance.filter((fn) => isActive(fn, active)), contractNames(), prefix, { host: { functions: host, lines: hostCatalogLines(visibility, prefix) }, section })
+  // Un connecteur privé se lit aussi par son espace déclaré ; un nom que sert l'API de l'hôte reste le sien.
+  const wanted = section?.trim().toLowerCase()
+  const named = wanted ? (await namedConnector(db, identity, wanted, [...new Set(host.map((fn) => fn.connector))])).connector : section
+  return functionCatalog(instance.filter((fn) => isActive(fn, active)), contractNames(), prefix, { host: { functions: host, lines: hostCatalogLines(visibility, prefix) }, section: named })
 }

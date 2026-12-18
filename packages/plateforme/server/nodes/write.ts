@@ -37,7 +37,7 @@ import { withCurrentLinks } from "./current-links"
 import { insertNode, provenanceOf, savedResult, type Saved, type WriteAtPath, type WriteOrigin } from "./write-result"
 import { attachFiles, refuseFilesOnCreate } from "./write-files"
 import { keepAuthorCtx, writeAtomically, writesAtomically } from "./write-atomic"
-import { checkSpace, ownerAtCreation, spaceLine } from "./write-space"
+import { checkSpace, ownerAtCreation, requireExposureConfirmed, spaceLine } from "./write-space"
 
 export type { WriteOrigin } from "./write-result"
 
@@ -338,11 +338,15 @@ async function create(db: PlatformDb, identity: Identity, body: WriteAtPath, ori
   // L'espace est écrit sur le nœud à sa création : celui du parent quand l'écriture le nomme, sinon le Privé de l'auteur
   // (`write-space.ts`, décidé avec JB le 03/11).
   const owner = ownerAtCreation(identity, { parent: parent.node, space: body.space, origin })
+  // Sous un dossier partagé de son Privé, l'assistant fait d'abord confirmer qui verra la page (décidé par Alexis le
+  // 18/12/2026) : sans `confirm: true`, rien n'est écrit.
+  await requireExposureConfirmed(db, identity, { path, parent: parent.node, owner, origin, confirmed: body.confirm === true })
   const spec = { path, parent: parent.node, kind, title: body.title, summary: body.summary, owner }
   // Le nœud, son brouillon et son contenu dans une seule transaction (E01-S10, AC-x4) : une création arrêtée
   // au milieu ne laisse ni nœud ni brouillon. Un nœud neuf prend l'espace choisi ci-dessus et hérite des règles de ses
   // dossiers dans cet espace (H66) : un Privé créé sous un dossier partagé de ce Privé hérite du partage (décidé par
-  // Alexis le 14/12/2026, sans refus ; la ligne d'espace le dit), mais rien d'un dossier d'équipe ou de Tout le monde.
+  // Alexis le 14/12/2026, confirmé avant par l'assistant depuis le 18/12 ; la ligne d'espace le dit), mais rien d'un
+  // dossier d'équipe ou de Tout le monde.
   const made = await inTransaction(db, "nodes: create", async () => {
     const node = await insertNode(db, identity, spec)
     await openDraft(db, node)

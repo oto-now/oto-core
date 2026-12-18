@@ -46,7 +46,8 @@ export const nodeWriteMany = defineFunction({
     "Each page: the refusals of write (path, parent missing, rights, stale base_revision, operations, publication); the page is written whole or not at all, and the next pages are still written.",
   ],
   run: async (context, args) => {
-    const origin: WriteOrigin = { kind: "agent", ctx: context.ctx ?? null }
+    // Chaque page porte `confirm`, comme `write` : une création exposée sous un dossier partagé du Privé l'attend.
+    const origin: WriteOrigin = { kind: "agent", ctx: context.ctx ?? null, confirmable: true }
     const outcomes: PageOutcome[] = []
     const lines: string[] = []
     let teamId: string | null = null
