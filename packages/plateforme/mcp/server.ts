@@ -156,7 +156,7 @@ const SERVICES: { [K in ToolKey]: Service<K> } = {
   // Un assistant ne laisse plus de brouillon : `publish: false` est retiré, et la réponse le dit (`publish-always.ts`).
   write: async ({ db, identity, entry }, input, ctx) => {
     const { input: body, asked } = withoutDraftRequest(input)
-    const output = await writeNode(db, identity, body, { kind: "agent", ctx: ctx?.code ?? null, ...(entry ? { places: entry.places } : {}) })
+    const output = await writeNode(db, identity, body, { kind: "agent", ctx: ctx?.code ?? null, confirmable: true, ...(entry ? { places: entry.places } : {}) })
     return asked ? sayingPublished(output, identity.org.prefix) : output
   },
   // `ctx` est toujours validé ici : la garde précède tout outil autre que `context`.
