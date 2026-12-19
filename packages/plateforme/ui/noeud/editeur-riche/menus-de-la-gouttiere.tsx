@@ -7,10 +7,12 @@
 import { ArrowDown } from "@phosphor-icons/react/dist/csr/ArrowDown"
 import { ArrowUp } from "@phosphor-icons/react/dist/csr/ArrowUp"
 import { Copy } from "@phosphor-icons/react/dist/csr/Copy"
+import { Table } from "@phosphor-icons/react/dist/csr/Table"
 import { Trash } from "@phosphor-icons/react/dist/csr/Trash"
 import type { Editor } from "@tiptap/core"
 import { TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state"
 import { EMBED_HEIGHTS, IMAGE_WIDTHS } from "../../../schemas/blocks"
+import { fileTypeOf } from "../../../schemas/files"
 import { Icon } from "../../ds/react/icon"
 import type { MenuItem } from "../../ds/react/overlays"
 import { hauteurDe } from "../cadre-integre"
@@ -79,6 +81,10 @@ export function itemsDeLaPoignee({ editor, rang, groupe, envoyer, composes }: Me
     { label: MENU_DU_BLOC.descendre, icon: <Icon as={ArrowDown} size="xs" />, shortcut: "⌥↓", disabled: Math.max(...sections) >= editor.state.doc.childCount - 1, onSelect: () => envoyer(dansLeGroupe ? deplacer(editor.state, sections, Math.max(...cibles) + 2) : deplacerDUnRang(editor.state, rang, 1)) },
     ...entreesPropres({ editor, rang, bloc, composes, envoyer }),
     { separator: true },
+    // Un CSV joint devient un tableau sous la page, comme dans l'éditeur actuel (E10-S02, AC-b6).
+    ...(bloc.type === "file" && fileTypeOf(typeof bloc.data.name === "string" ? bloc.data.name : "") === "csv"
+      ? [{ label: FICHIERS.convertir, icon: <Icon as={Table} size="xs" />, onSelect: () => void composes.fichiers.convertirLeCsv(rang) }]
+      : []),
     { label: MENU_DU_BLOC.dupliquer, icon: <Icon as={Copy} size="xs" />, onSelect: () => envoyer(dupliquer(editor.state, rang)) },
     { label: MENU_DU_BLOC.supprimer, icon: <Icon as={Trash} size="xs" />, destructive: true, onSelect: () => envoyer(poser(supprimer(editor.state, cibles), null), cibles.length > 1 ? SELECTION.supprimes(cibles.length) : EDITEUR.supprime) },
   ]

@@ -105,6 +105,15 @@ describe("documentDesBlocs and operationsDuDocument", () => {
     })
   })
 
+  it("should send a new reference posed by a gesture, but never a new empty table", () => {
+    const [un, deux, titre, quatre] = enfants(doc)
+    const reference = noeudDuBloc({ type: "reference", text: null, data: { path: "rh/accueil/equipe" }, key: null }, schema)
+    const tableauVide = noeudDuBloc({ type: "simple_table", text: null, data: { columns: ["", ""], rows: [["", ""]] }, key: null }, schema)
+    expect(operationsDuDocument(avecLesNoeuds([un, reference, tableauVide, deux, titre, quatre]), PAGE).operations).toEqual([
+      { op: "insert_after", block: idDe(0), input: { type: "reference", data: { path: "rh/accueil/equipe" } } },
+    ])
+  })
+
   it("should hold back a block the editor would refuse, with its message, and send the others", () => {
     const vide = apres(doc, (etat) => etat.tr.delete(dans(doc, 2), dans(doc, 2) + "Titre".length).insertText("!", dans(doc, 0)))
     expect(operationsDuDocument(vide, PAGE)).toEqual({

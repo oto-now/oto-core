@@ -11,6 +11,8 @@ import type { Node as Noeud } from "@tiptap/pm/model"
 import { TextSelection } from "@tiptap/pm/state"
 import { useCheminDeLaFile } from "../editeur/file-d-operations"
 import { fileExtension } from "../../../schemas"
+import { filePath } from "../../../schemas/files"
+import { lireUnFichier } from "../../api/client"
 import { DialogueDesFichiers } from "../editeur/choix-au-depot"
 import { accepteDe, admis, blocDuFichier, envoyerUnFichier, messageDEnvoi, nommer, typesAdmis, useFichiersDeLEditeur, type DialogueDeFichier, type Genre } from "../editeur/envoi-de-fichier"
 import type { OptionDuDepot } from "../editeur/gestes-des-fichiers"
@@ -149,6 +151,21 @@ export function useFichiersEtCadres(lire: () => Editor | null, annoncer: Annonce
       setDepot(null)
       if (option === "contenu") void insererLeMarkdown(fichier, depot.cible)
       else void envoyer(fichier, depot.cible)
+    },
+    /**
+     * « Convertir en tableau » d'un CSV joint, au bloc de rang `rang`, comme dans l'éditeur actuel (`convertirLeCsv`,
+     * E10-S02 AC-b6) : ses octets lus par la route de lecture, puis le dialogue d'import d'E10-S01 ; le tableau créé sous
+     * la page, sa référence se pose après le fichier.
+     */
+    async convertirLeCsv(rang: number) {
+      const editor = lire()
+      const bloc = editor ? blocDuNoeud(editor.state.doc.child(rang)) : null
+      const id = typeof bloc?.data.file_id === "string" ? bloc.data.file_id : null
+      if (id === null) return
+      const nom = typeof bloc?.data.name === "string" ? bloc.data.name : "fichier.csv"
+      const octets = await lireUnFichier(filePath(id))
+      if (octets === null) return annoncer(FICHIERS.illisible)
+      setDepot({ dialogue: { genre: "import", cle: "", fichier: new File([octets], nom, { type: "text/csv" }) }, cible: { rang, remplacer: false } })
     },
     /** Le CSV importé en tableau sous la page : une référence à ce tableau après le bloc, comme dans l'éditeur actuel. */
     tableauImporte(cheminDuTableau: string) {

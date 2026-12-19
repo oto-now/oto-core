@@ -156,6 +156,24 @@ test("un .csv lâché propose de l'importer en tableau ou de le joindre ; joint,
   await expect(page.getByRole("dialog")).toHaveCount(0)
 })
 
+test("« Convertir en tableau » d'un CSV joint l'importe sous la page, puis pose sa référence après le fichier", async ({ page }) => {
+  await lacher(page, "equipe.csv", "Nom,Rôle\nAlice,RH\nBruno,IT\n", "text/csv")
+  await page.getByRole("dialog", { name: "Que faire de equipe.csv ?" }).getByRole("button", { name: "Joindre comme fichier" }).click()
+  await expect.poll(() => page.evaluate(() => window.banc.blocs[1].type), POLL).toBe("file")
+  await blocs(page).nth(1).hover()
+  await page.getByRole("button", { name: /^Actions sur ce bloc/ }).click()
+  await page.getByRole("menuitem", { name: "Convertir en tableau" }).click()
+  const importer = page.getByRole("dialog", { name: "Importer un fichier" })
+  await expect(importer).toBeVisible()
+  await importer.getByRole("button", { name: "Importer", exact: true }).click()
+  await expect(importer).toBeHidden()
+  await expect.poll(() => page.evaluate(() => window.banc.blocs[2]?.type), POLL).toBe("reference")
+  const lots = await page.evaluate(() => window.banc.tableaux)
+  // Les colonnes nommées comme le fait l'import (`columnNames`).
+  expect(lots[0].columns).toEqual(["nom", "role"])
+  expect(lots.flatMap((lot) => lot.rows)).toEqual([["Alice", "RH"], ["Bruno", "IT"]])
+})
+
 test("une sélection de blocs copiée l'annonce, et porte ses blocs", async ({ page }) => {
   await finDuBloc(page, 1)
   await page.keyboard.press("Escape")
