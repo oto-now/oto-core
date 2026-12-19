@@ -21,6 +21,7 @@ import { hostConsentAccess } from "../host-api/consent-access"
 import type { Identity } from "../identity"
 import { cut } from "../journal"
 import type { Tx } from "../sql"
+import { orgLimits, requireAccountCapacity, type LimitScope } from "../limits"
 import { requestedAccess } from "./accesses"
 import { applicationMissing } from "./account-secret"
 import { accountRows } from "./account-rows"
@@ -32,7 +33,9 @@ import { executeDescribed, valueAt, type PreparedFunction } from "./engine"
 import type { Fetch } from "./http"
 import { authorizationAddress, exchangeCode, type ConsentFlow, type ConsentTokens, type UserConsentAuth } from "./oauth-user"
 import { consentVerifier, encryptCredential, encryptToken } from "./vault"
-import { barrierIn, closedConnector, requireUsableConnector } from "./adoption"
+import { barrierIn, closedConnector, requireUsableConnector, type ConnectorBarrier } from "./adoption"
+import { reactivationRefusal } from "./account-changes"
+import { seatRequired } from "./seat-guard"
 
 /** Le chemin de l'adresse de retour, sous la porte du paquet, à déclarer chez le tiers avec l'origine de chaque adresse. */
 export const CONNECTOR_CONSENT_CALLBACK_PATH = "/api/platform/connector-consent/callback"
@@ -279,7 +282,13 @@ export function consentLabel(who: string, connector: string): string {
  * Range le consentement sur le compte personnel de la personne : le sien de ce connecteur, de cet accès et de ce
  * libellé s'il existe (pour un connecteur à un seul compte par personne, `single`, le sien de ce connecteur, quel que soit
  * son libellé, qui prend le nouveau) : une reconnexion, actif de nouveau, raison et dernier test effacés ; sinon un compte neuf, réel,
- * qui retient l'accès (`null` pour un connecteur à un seul accès). Le même libellé sur un compte d'un autre accès est pris
+ * qui retient l'accès (`null` pour un connecteur à un seul accès), sous les capacités de l'hôte, comme à sa création à la
+ * main (`requireAccountCapacity` : `account_owner_kinds`, `accounts_per_owner_max`, sous le verrou des limites). Les
+ * capacités ne sont lues chez l'hôte que pour un compte neuf ou désactivé. Un compte désactivé (par sa personne, ce qui révoque son
+ * consentement ; au retrait d'un siège ou d'un membre) ne redevient actif qu'après les contrôles de sa réactivation
+ * (`enableAccount`) : les mêmes capacités, et un siège valide pour un compte relié d'un connecteur à sièges
+ * (`reactivationRefusal`) ; refusé, rien n'est rangé. Un
+ * compte désactivé ou retiré entre sa lecture et l'écriture : `conflict`, rien n'est rangé. Le même libellé sur un compte d'un autre accès est pris
  * (`conflict`) : un compte ne change jamais d'accès. Jetons chiffrés : le jeton de rafraîchissement dans le secret du
  * compte, le jeton d'accès et son échéance à part, les droits accordés en clair, et pour un compte `single` ses réglages et
  * son libellé ; écrits sous le rôle du serveur, seul à pouvoir les écrire.
@@ -294,15 +303,26 @@ async function keepConsent(
   const access = connector.name
   const orgId = identity.org.id
   const userId = identity.user.id
-  const kept = await db
-    .tx(async (sql) => {
+  const owner = { kind: "user" as const, teamId: null, userId }
+  // Les capacités de l'hôte ne se lisent que pour un compte neuf ou désactivé, hors de la transaction comme toute
+  // capacité : la reconnexion d'un compte actif ou à reconnecter ne dépend pas de leur source. Le premier passage, sans
+  // elles, s'arrête avant toute écriture quand il en a besoin (`limits`) ; le second les a.
+  const write = (scope: LimitScope | null) => db
+    .tx(async (sql): Promise<{ barrier: ConnectorBarrier } | { seatless: true } | { changed: true } | { limits: "needed" } | AccountSummary> => {
       // Bloqué depuis le départ : ni compte ni jeton.
       const barrier = await barrierIn(sql, orgId, name)
       if (barrier) return { barrier }
-      const [own] = await sql<{ id: string }[]>`
-        select id from platform.accounts
+      const [own] = await sql<{ id: string; status: string }[]>`
+        select id, status from platform.accounts
          where org_id = ${orgId} and connector = ${name} and access is not distinct from ${access}::text and owner_kind = 'user'
            and owner_user_id = ${userId} and (${connector.single} or lower(label) = lower(${label}))`
+      if (!own || own.status === "disabled") {
+        if (!scope) return { limits: "needed" as const }
+        // Désactivé : la reconnexion le réactive, comme `enableAccount`, et seulement après ses contrôles ; un compte neuf :
+        // les capacités de l'hôte, comme à sa création à la main (`createAccount`), sous le verrou des limites.
+        if (!own) await requireAccountCapacity(sql, scope, { connector: name, owner })
+        else if ((await reactivationRefusal(sql, scope, { id: own.id, connector: name, owner })) === "seatless") return { seatless: true as const }
+      }
       let id = own?.id
       if (!id) {
         await connector.keep(sql)
@@ -313,27 +333,41 @@ async function keepConsent(
         id = created.id
       }
       const fields: Record<string, string> = tokens.refreshToken ? { refresh_token: tokens.refreshToken } : {}
-      await sql`
+      const written = await sql`
         update platform.accounts
            set secret_ciphertext = ${encryptCredential(id, fields)}, secret_fields = ${Object.keys(fields)}::text[], secret_updated_at = now(),
                token_ciphertext = ${encryptToken(id, tokens.accessToken)}, token_expires_at = ${tokens.expiresAt}, token_obtained_at = now(),
                granted_scopes = ${scopes}::text[], settings = case when ${connector.single} then ${sql.json(connector.settings)} else settings end,
                label = case when ${connector.single} then ${label} else label end, status = 'active', status_reason = null
-         where id = ${id}`
+         where id = ${id} and (${own?.status ?? null}::text is null or status = ${own?.status ?? null}::text)
+         returning id`
+      // Aucune ligne : l'état lu a changé avant l'écriture (une désactivation, un retrait) ; rien n'est rangé.
+      if (written.length === 0) return { changed: true as const }
       // Le dernier test portait sur l'ancienne connexion : il s'efface avec elle, comme à une nouvelle clé (`setAccountSecret`).
       await sql`select platform.forget_account_probe(${id})`
-      const [written] = await accountRows(sql, orgId, { id })
-      if (!written) {
+      const [row] = await accountRows(sql, orgId, { id })
+      if (!row) {
         console.error(`[platform] completeConnectorConsent: account ${id} written but not read back`)
         throw new PlatformError("internal", "Internal error.")
       }
-      return { ...summary(written) }
+      return { ...summary(row) }
     }, "server")
     .catch((error) => {
       if (isUniqueViolation(error)) throw labelTaken(label, identity.org.name)
       throw fromDatabaseError(error, "completeConnectorConsent: accounts")
     })
+  let kept = await write(null)
+  if ("limits" in kept) kept = await write({ db, identity, limits: await orgLimits(identity.org) })
+  if ("limits" in kept) {
+    console.error(`[platform] completeConnectorConsent: account of ${name} still needs the host's capacities once they are read`)
+    throw new PlatformError("internal", "Internal error.")
+  }
   if ("barrier" in kept) throw await closedConnector(db, identity, name, kept.barrier)
+  if ("seatless" in kept) throw await seatRequired(db, identity, name)
+  if ("changed" in kept) {
+    console.error(`[platform] completeConnectorConsent: account of ${name} changed between its reading and its writing`)
+    throw new PlatformError("conflict", `Your ${connector.definition.label} account « ${label} » changed meanwhile. Connect it again.`)
+  }
   return kept
 }
 
@@ -345,7 +379,8 @@ async function keepConsent(
  * refus, en `details`). Refus : demande
  * inconnue, servie, échue ou d'une autre personne, consentement refusé par la personne ou le tiers, code refusé
  * (`invalid_arguments`) ; application refusée, identité absente, panne du tiers (`upstream_error`) ; libellé pris par un
- * autre compte (`conflict`) ; connecteur bloqué depuis le départ (`not_enabled`, `closed`), avant l'échange du code et
+ * autre compte (`conflict`) ; compte neuf ou désactivé que les capacités de l'hôte refusent (plafond, propriétaire non admis : `forbidden`,
+ * `reason: limit` ; sans siège : `seatRequired`) ; compte désactivé ou retiré pendant l'écriture (`conflict`) ; connecteur bloqué depuis le départ (`not_enabled`, `closed`), avant l'échange du code et
  * encore à l'écriture. Rien n'est rangé sur un refus.
  */
 export async function completeConnectorConsent(
