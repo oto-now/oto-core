@@ -124,8 +124,7 @@ test("« / » propose, dans l'ordre de l'éditeur actuel, un glyphe et un libell
   await page.keyboard.type("/")
   const liste = page.getByRole("listbox", { name: "Blocs à insérer" })
   await expect(liste).toBeVisible()
-  // Menu dépliant, Tableau simple (avant Séparateur), Image, Fichier et Iframe (après lui) viennent avec l'étape 6, à leur place.
-  await expect(liste.getByRole("option")).toHaveText(["Texte", "Grand titre", "Moyen titre", "Petit titre", "Liste à puces", "Liste numérotée", "Liste à cocher", "Citation", "Code", "Diagramme", "Séparateur"])
+  await expect(liste.getByRole("option")).toHaveText(["Texte", "Grand titre", "Moyen titre", "Petit titre", "Liste à puces", "Liste numérotée", "Liste à cocher", "Citation", "Code", "Diagramme", "Menu dépliant", "Tableau simple", "Séparateur", "Image", "Fichier", "Iframe"])
   const glyphes = await liste.getByRole("option").evaluateAll((options) => options.map((option) => option.querySelector(".oto-icon svg") !== null))
   expect(glyphes.every(Boolean)).toBe(true)
 })

@@ -80,7 +80,6 @@
 /* Où un glissé pose son groupe : une ligne entre deux blocs. */
 .oto-editeur-ligne-de-depot { position: absolute; z-index: 6; inset-inline: 0; block-size: 2px; margin-block-start: -1px; border-radius: 1px; background: var(--oto-ink); pointer-events: none; }
 .oto-editeur-zone > .oto-rectangle-de-selection { position: absolute; z-index: 6; pointer-events: none; }
-/* La barre d'un lien, au-dessus de lui (survol, curseur, toucher) : des boutons à glyphe et libellé. */
 /* Les barres flottantes de l'éditeur riche, compactes, en pilule : les mesures de « Commenter ce passage » de l'éditeur actuel (`.oto-commenter-selection`, `blocks.css`) : 2 px autour, la pilule du bouton. */
 .oto-pop.oto-editeur-barre-du-lien { position: fixed; z-index: 50; display: flex; align-items: center; gap: var(--space-0-5); padding: var(--space-0-5); border-radius: var(--r-pill); transform: translateY(-100%); }
 .oto-editeur-barre-du-lien .oto-editeur-menu-bouton { border-radius: var(--r-pill); padding-inline: var(--space-2); }
@@ -118,3 +117,7 @@
 .oto-editeur-replie { display: none !important; }
 /* La bande sous le dernier bloc (`pied-du-document.tsx`) : un clic y écrit à la suite. */
 .oto-editeur-fin { min-block-size: calc(var(--space-6) * 2); cursor: text; }
+
+/* ── Étape 6 : les blocs composés (tableau, menu dépliant, image, fichier) s'écrivent avec les champs de l'éditeur actuel (`editeur.css`), dans leur atome. */
+.oto-editeur-atome[data-compose] { position: relative; }
+

@@ -9,6 +9,7 @@
 // lue, ou écrite avec l'éditeur actuel, ne télécharge pas TipTap.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { undo } from "@tiptap/pm/history"
+import type { Editor } from "@tiptap/core"
 import { EditorContent, useEditor } from "@tiptap/react"
 import type { BlockView, NodeKind } from "../../../schemas"
 import type { Resultat } from "../../api/resultat"
@@ -16,7 +17,6 @@ import { Reader } from "../../ds/react/reader"
 import { Button } from "../../ds/react/primitives"
 import { useFileDOperations } from "../editeur/file-d-operations"
 import { IndicationDEnregistrement } from "../editeur/lignes-d-etat"
-import { premiersMots } from "../editeur/modele"
 import type { CiblesDesLiens } from "../en-ligne"
 import { Publication } from "../publication"
 import { EDITEUR_RICHE } from "./libelles"
@@ -24,6 +24,10 @@ import { morceauDuTexteColle } from "./collage"
 import { documentDesBlocs } from "./document"
 import { extensionsDeLaVue, type GestesDeLaVue } from "./extensions-de-la-vue"
 import { BulleDuLien } from "./bulle-du-lien"
+import { FournisseurDesBlocsComposes, gestesDesBlocsComposes, RegistreDesAtomes } from "./blocs-composes"
+import { useFichiersEtCadres } from "./fichiers-et-cadres"
+import { annulerLesModifications, EtatDeLEditeur } from "./etat-de-l-editeur"
+import { markdownDes } from "./gestes-des-blocs"
 import { Gouttiere } from "./gouttiere"
 import { MenuDeMiseEnForme } from "./menu-de-mise-en-forme"
 import { PiedDuDocument } from "./pied-du-document"
@@ -49,64 +53,6 @@ const DUREE_D_ANNONCE_MS = 10_000
 
 const ETAT_VIDE: EtatDeLaSynchronisation = { conflits: [], alerte: null, retenus: [], annonce: null, occupee: false }
 
-/** L'alerte d'un refus (`alerteDuRefus`) : « Réessayer » relance l'écriture refusée, « Recharger » relit la page. */
-function AlerteDuRefus({ alerte, relancer }: { alerte: EtatDeLaSynchronisation["alerte"]; relancer: () => void }) {
-  if (!alerte) return null
-  return (
-    <div className="oto-alert" data-tone="fail">
-      <div className="oto-alert-body">
-        <p key={alerte.message} role="alert" className="oto-alert-title">
-          {alerte.message}
-        </p>
-        <div className="oto-alert-actions flex-wrap items-center">
-          {alerte.reessayer && (
-            <Button variant="secondary" size="sm" onClick={relancer}>
-              Réessayer
-            </Button>
-          )}
-          {alerte.recharger && (
-            <Button variant="secondary" size="sm" onClick={() => window.location.reload()}>
-              Recharger la page
-            </Button>
-          )}
-        </div>
-      </div>
-    </div>
-  )
-}
-
-/** Les conflits ouverts, en attendant leur panneau (étape 6) : rien ne part avant leur règlement (HN-E05S08-3). */
-function Conflits({ etat, synchronisation }: { etat: EtatDeLaSynchronisation; synchronisation: SynchronisationDuDocument | null }) {
-  if (!synchronisation || etat.conflits.length === 0) return null
-  return etat.conflits.map((conflit) => {
-    const local = synchronisation.local(conflit.id)
-    const mots = local ? premiersMots(local) : conflit.servi ? premiersMots(conflit.servi) : ""
-    return (
-      <div key={conflit.id} className="oto-alert" data-tone="review">
-        <div className="oto-alert-body">
-          <p role="alert" className="oto-alert-title">
-            {conflit.nature === "supprime" ? EDITEUR_RICHE.supprimeDuBloc(mots) : EDITEUR_RICHE.conflitDuBloc(mots)}
-          </p>
-          <div className="oto-alert-actions flex-wrap items-center">
-            {conflit.nature === "supprime" ? (
-              <Button variant="primary" size="sm" onClick={() => synchronisation.reinsererMonTexte(conflit.id)}>
-                {EDITEUR_RICHE.reinsererMonTexte}
-              </Button>
-            ) : (
-              <Button variant="primary" size="sm" onClick={() => synchronisation.enregistrerLeTexteFinal(conflit.id)}>
-                {EDITEUR_RICHE.garderMonTexte}
-              </Button>
-            )}
-            <Button variant="secondary" size="sm" onClick={() => synchronisation.abandonnerMonTexte(conflit.id)}>
-              {EDITEUR_RICHE.reprendreLaVersion}
-            </Button>
-          </div>
-        </div>
-      </div>
-    )
-  })
-}
-
 export function VueDuDocument(props: VueDuDocumentProps) {
   const { blocs, prefixeDesPages, cibles, genre } = props
   const file = useFileDOperations()
@@ -118,9 +64,12 @@ export function VueDuDocument(props: VueDuDocumentProps) {
   const ecrireLeLien = useRef<(() => void) | null>(null)
   const selectionVide = useRef<() => boolean>(() => true)
   // L'annonce d'un geste sur des blocs (supprimés, déplacés, copiés), dix secondes, « Annuler » quand il se défait.
-  const [annonce, setAnnonce] = useState<{ id: number; message: string; annulable: boolean } | null>(null)
-  const annoncer = useRef((message: string, annulable: boolean) => setAnnonce((avant) => ({ id: (avant?.id ?? 0) + 1, message, annulable })))
+  const [annonce, setAnnonce] = useState<{ id: number; message: string; annulable: boolean; annuler?: () => void } | null>(null)
+  const annoncer = useRef((message: string, annulable: boolean, annuler?: () => void) => setAnnonce((avant) => (message === "" ? null : { id: (avant?.id ?? 0) + 1, message, annulable: annulable || annuler !== undefined, annuler })))
   const [zone, setZone] = useState<HTMLDivElement | null>(null)
+  // Les blocs composés (étape 6) : leurs atomes montés, et les gestes de l'éditeur actuel qu'ils appellent.
+  const [registre] = useState(() => new RegistreDesAtomes())
+  const editeur = useRef<Editor | null>(null)
   const [gestes] = useState<GestesDeLaVue>(() => ({
     enregistrer: () => synchronisation.current?.enregistrer(),
     annoncer: (message, annulable = false) => annoncer.current(message, annulable),
@@ -143,6 +92,26 @@ export function VueDuDocument(props: VueDuDocumentProps) {
     onBlur: () => synchronisation.current?.enregistrer(),
   })
   const [etat, setEtat] = useState<EtatDeLaSynchronisation>(ETAT_VIDE)
+  useEffect(() => {
+    editeur.current = editor
+  }, [editor])
+  const fichiersEtCadres = useFichiersEtCadres(
+    () => editeur.current,
+    (message, suite) => annoncer.current(message, false, suite?.annuler),
+  )
+  const lesFichiers = useRef(fichiersEtCadres)
+  useEffect(() => {
+    lesFichiers.current = fichiersEtCadres
+  })
+  const [gestesComposes] = useState(() =>
+    gestesDesBlocsComposes({
+      lire: () => editeur.current,
+      registre,
+      enregistrer: () => synchronisation.current?.enregistrer(),
+      annoncer: (message) => annoncer.current(message, false),
+      autres: { integrer: (url) => lesFichiers.current.integrer(url), fermerLeDialogue: () => lesFichiers.current.fermer() },
+    }),
+  )
   const idDeLAnnonce = annonce?.id
   useEffect(() => {
     if (idDeLAnnonce === undefined) return
@@ -185,21 +154,18 @@ export function VueDuDocument(props: VueDuDocumentProps) {
         <IndicationDEnregistrement />
         <div className="oto-editor-status">
           <Publication genre={genre} blocs={blocs} />
-          <AlerteDuRefus alerte={etat.alerte} relancer={() => synchronisation.current?.relancer()} />
-          <Conflits etat={etat} synchronisation={synchronisation.current} />
-          {etat.retenus.map((retenu) => (
-            <p key={retenu.rang} role="alert" className="oto-field-error">
-              {retenu.message}
-            </p>
-          ))}
+          <EtatDeLEditeur etat={etat} synchronisation={synchronisation.current} gestes={gestesComposes} texteDeLaPage={() => (editor ? markdownDes(editor.state.doc, Array.from({ length: editor.state.doc.childCount }, (_, rang) => rang)) : "")} annulerLesModifications={(rang) => editor && annulerLesModifications(editor, synchronisation.current, rang)} />
         </div>
         <div ref={setZone} className="oto-editeur-zone">
-          <EditorContent editor={editor} />
+          <FournisseurDesBlocsComposes gestes={gestesComposes} registre={registre}>
+            <EditorContent editor={editor} />
+            {fichiersEtCadres.rendu}
+          </FournisseurDesBlocsComposes>
           {editor && <PiedDuDocument editor={editor} />}
-          {editor && <Gouttiere editor={editor} zone={zone} annoncer={(message) => gestes.annoncer(message, true)} />}
+          {editor && <Gouttiere editor={editor} zone={zone} annoncer={(message) => gestes.annoncer(message, true)} composes={{ registre, gestes: gestesComposes, fichiers: fichiersEtCadres }} />}
         </div>
         {editor && <MenuDeMiseEnForme editor={editor} ouvrirLeLien={ouvrirLeLien} />}
-        {editor && <ListesDeSaisie editor={editor} clavier={gestes.clavier} />}
+        {editor && <ListesDeSaisie editor={editor} clavier={gestes.clavier} fichiers={fichiersEtCadres} />}
         {editor && <BulleDuLien editor={editor} prefixe={prefixeDesPages} ecrire={ecrireLeLien} />}
         <p role="status" className="oto-caption flex min-h-5 flex-wrap items-center gap-2">
           {annonce?.message ?? etat.annonce?.message}
@@ -208,7 +174,8 @@ export function VueDuDocument(props: VueDuDocumentProps) {
               variant="ghost"
               size="sm"
               onClick={() => {
-                undo(editor.state, editor.view.dispatch)
+                if (annonce.annuler) annonce.annuler()
+                else undo(editor.state, editor.view.dispatch)
                 setAnnonce(null)
                 editor.view.focus()
               }}
