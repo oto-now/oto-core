@@ -6,7 +6,9 @@
 // chaque transaction lui passe, ⌘S et la sortie de l'éditeur enregistrent, la veille lui est confiée. Elle porte, comme
 // l'éditeur actuel, l'indication d'enregistrement, la publication, l'alerte d'un refus et, en attendant leur panneau
 // (étape 6), les conflits ouverts, chacun avec ses trois gestes. Chargée par `import()` (`editeur-riche.tsx`) : une page
-// lue, ou écrite avec l'éditeur actuel, ne télécharge pas TipTap.
+// lue, ou écrite avec l'éditeur actuel, ne télécharge pas TipTap. Comme la zone des blocs de l'éditeur actuel
+// (`editeur-de-blocs.tsx`), la zone du document est nommée, par le nombre de blocs sélectionnés quand il y en a, que dit
+// aussi une région vivante ; elle porte un anneau quand le focus est sur une sélection de blocs (`editeur-riche.css`).
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { undo } from "@tiptap/pm/history"
 import type { Editor } from "@tiptap/core"
@@ -18,6 +20,7 @@ import { Button } from "../../ds/react/primitives"
 import { useFileDOperations } from "../editeur/file-d-operations"
 import { IndicationDEnregistrement } from "../editeur/lignes-d-etat"
 import type { CiblesDesLiens } from "../en-ligne"
+import { SELECTION } from "../libelles"
 import { Publication } from "../publication"
 import { EDITEUR_RICHE } from "./libelles"
 import { morceauDuTexteColle } from "./collage"
@@ -25,6 +28,7 @@ import { documentDesBlocs } from "./document"
 import { extensionsDeLaVue, type GestesDeLaVue } from "./extensions-de-la-vue"
 import { BulleDuLien } from "./bulle-du-lien"
 import { FournisseurDesBlocsComposes, gestesDesBlocsComposes, RegistreDesAtomes } from "./blocs-composes"
+import { convertisseur } from "./conversion-en-tableau"
 import { useFichiersEtCadres } from "./fichiers-et-cadres"
 import { annulerLesModifications, EtatDeLEditeur } from "./etat-de-l-editeur"
 import { markdownDes } from "./gestes-des-blocs"
@@ -33,6 +37,7 @@ import { MenuDeMiseEnForme } from "./menu-de-mise-en-forme"
 import { PiedDuDocument } from "./pied-du-document"
 import { ListesDeSaisie } from "./saisies-de-la-vue"
 import { schemaDuDocument } from "./schema"
+import { gesteRefuse, rangsSelectionnes } from "./selection-de-blocs"
 import { lireLaPage, SynchronisationDuDocument, type EtatDeLaSynchronisation } from "./synchronisation"
 import { ContexteDesLiens, type LiensDeLaVue } from "./vues-de-noeud"
 
@@ -53,6 +58,33 @@ const DUREE_D_ANNONCE_MS = 10_000
 
 const ETAT_VIDE: EtatDeLaSynchronisation = { conflits: [], alerte: null, retenus: [], annonce: null, occupee: false }
 
+/** Le nombre de blocs sélectionnés, relu à chaque transaction ; l'écran ne se rend que quand il change. */
+function useNombreDeBlocsSelectionnes(editor: Editor | null): number {
+  const [nombre, setNombre] = useState(0)
+  useEffect(() => {
+    if (!editor) return
+    const lire = () => setNombre(rangsSelectionnes(editor.state).length)
+    editor.on("transaction", lire)
+    return () => {
+      editor.off("transaction", lire)
+    }
+  }, [editor])
+  return nombre
+}
+
+/**
+ * Recharger ou fermer l'onglet avant qu'une modification ne soit enregistrée : le navigateur demande, comme dans
+ * l'éditeur actuel (AC5 d'E05-S08, `use-editeur.ts`), tant que `aProteger` est vrai.
+ */
+function useGardeDeDepart(aProteger: boolean) {
+  useEffect(() => {
+    if (!aProteger) return
+    const retenir = (evenement: BeforeUnloadEvent) => evenement.preventDefault()
+    window.addEventListener("beforeunload", retenir)
+    return () => window.removeEventListener("beforeunload", retenir)
+  }, [aProteger])
+}
+
 export function VueDuDocument(props: VueDuDocumentProps) {
   const { blocs, prefixeDesPages, cibles, genre } = props
   const file = useFileDOperations()
@@ -67,6 +99,7 @@ export function VueDuDocument(props: VueDuDocumentProps) {
   const [annonce, setAnnonce] = useState<{ id: number; message: string; annulable: boolean; annuler?: () => void } | null>(null)
   const annoncer = useRef((message: string, annulable: boolean, annuler?: () => void) => setAnnonce((avant) => (message === "" ? null : { id: (avant?.id ?? 0) + 1, message, annulable: annulable || annuler !== undefined, annuler })))
   const [zone, setZone] = useState<HTMLDivElement | null>(null)
+  const [devant, setDevant] = useState<HTMLDivElement | null>(null)
   // Les blocs composés (étape 6) : leurs atomes montés, et les gestes de l'éditeur actuel qu'ils appellent.
   const [registre] = useState(() => new RegistreDesAtomes())
   const editeur = useRef<Editor | null>(null)
@@ -74,8 +107,10 @@ export function VueDuDocument(props: VueDuDocumentProps) {
     enregistrer: () => synchronisation.current?.enregistrer(),
     annoncer: (message, annulable = false) => annoncer.current(message, annulable),
     ouvrirLeLien: () => (selectionVide.current() ? ecrireLeLien.current?.() : ouvrirLeLien.current?.()),
+    modifierLeLien: () => ecrireLeLien.current?.(),
     clavier: { current: null },
     collage: { current: null },
+    conflitOuvert: () => (synchronisation.current?.lire().conflits.length ?? 0) > 0,
   }))
   const [extensions] = useState(() => extensionsDeLaVue({ ...gestes, prefixe: prefixeDesPages, cibles }))
   const editor = useEditor({
@@ -118,6 +153,13 @@ export function VueDuDocument(props: VueDuDocumentProps) {
       autres: { integrer: (url) => lesFichiers.current.integrer(url), fermerLeDialogue: () => lesFichiers.current.fermer(), choisirAuDepot: (option) => lesFichiers.current.choisirAuDepot(option), tableauImporte: (chemin) => lesFichiers.current.tableauImporte(chemin) },
     }),
   )
+  // « Convertir en tableau de données » d'un tableau simple : refusé pendant un conflit, comme tout geste qui écrit.
+  const [convertir] = useState(() => {
+    const conversion = convertisseur({ lire: () => editeur.current, chemin: file.chemin, annoncer: (message) => annoncer.current(message, false), refuser: () => gesteRefuse([], gestes.conflitOuvert(), (message) => annoncer.current(message, false)) })
+    return (rang: number) => void conversion(rang)
+  })
+  const nombreSelectionnes = useNombreDeBlocsSelectionnes(editor)
+  const annonceDeLaSelection = nombreSelectionnes > 0 ? SELECTION.nombre(nombreSelectionnes) : ""
   const idDeLAnnonce = annonce?.id
   useEffect(() => {
     if (idDeLAnnonce === undefined) return
@@ -153,6 +195,9 @@ export function VueDuDocument(props: VueDuDocumentProps) {
     }
   }, [editor])
 
+  // Une modification attend de partir ou est en route, un conflit, un bloc retenu par le contrôle ou un refus la gardent ici.
+  useGardeDeDepart(etat.occupee || etat.conflits.length > 0 || etat.retenus.length > 0 || etat.alerte !== null || file.occupee)
+
   const liens = useMemo<LiensDeLaVue>(() => ({ prefixe: prefixeDesPages, cibles, lecture: props.liens, referencesRendues: props.referencesRendues }), [prefixeDesPages, cibles, props.liens, props.referencesRendues])
   return (
     <ContexteDesLiens.Provider value={liens}>
@@ -162,13 +207,18 @@ export function VueDuDocument(props: VueDuDocumentProps) {
           <Publication genre={genre} blocs={blocs} />
           <EtatDeLEditeur etat={etat} synchronisation={synchronisation.current} gestes={gestesComposes} texteDeLaPage={() => (editor ? markdownDes(editor.state.doc, Array.from({ length: editor.state.doc.childCount }, (_, rang) => rang)) : "")} annulerLesModifications={(rang) => editor && annulerLesModifications(editor, synchronisation.current, rang)} />
         </div>
-        <div ref={setZone} className="oto-editeur-zone">
+        <div ref={setZone} className="oto-editeur-zone" role="group" aria-label={annonceDeLaSelection || SELECTION.zone}>
+          {/* La gouttière se pose ici, avant le document : le « + » et la poignée le précèdent dans la tabulation. */}
+          <div ref={setDevant} />
           <FournisseurDesBlocsComposes gestes={gestesComposes} registre={registre}>
             <EditorContent editor={editor} />
             {fichiersEtCadres.rendu}
           </FournisseurDesBlocsComposes>
           {editor && <PiedDuDocument editor={editor} />}
-          {editor && <Gouttiere editor={editor} zone={zone} annoncer={(message) => gestes.annoncer(message, true)} composes={{ registre, gestes: gestesComposes, fichiers: fichiersEtCadres }} />}
+          {editor && <Gouttiere editor={editor} zone={zone} devant={devant} annoncer={gestes.annoncer} conflits={etat.conflits.map((conflit) => conflit.id)} composes={{ registre, gestes: gestesComposes, fichiers: fichiersEtCadres, convertir }} />}
+          <p role="status" className="oto-sr-only">
+            {annonceDeLaSelection}
+          </p>
         </div>
         {editor && <MenuDeMiseEnForme editor={editor} ouvrirLeLien={ouvrirLeLien} />}
         {editor && <ListesDeSaisie editor={editor} clavier={gestes.clavier} fichiers={fichiersEtCadres} />}

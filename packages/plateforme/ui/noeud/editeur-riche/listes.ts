@@ -4,7 +4,9 @@
 // avec sous-liste `{ text, children }` (`listItemSchema`), la numérotation de chaque niveau et les clés inconnues
 // gardées ; une case garde son état et les autres clés de son élément. Un `data` qui n'a pas cette forme n'est pas
 // réécrit : le bloc reste un atome (`peutSeLire`).
-import type { Node as Noeud, Schema } from "@tiptap/pm/model"
+import type { Node as Noeud, NodeType, Schema } from "@tiptap/pm/model"
+import { sinkListItem } from "@tiptap/pm/schema-list"
+import type { EditorState, Transaction } from "@tiptap/pm/state"
 import { isRecord } from "../../../schemas/tables"
 import { texteDuContenu } from "./ecriture"
 import { contenuDuTexte } from "./lecture"
@@ -74,4 +76,28 @@ export function donneesDeLaListe(noeud: Noeud): Record<string, unknown> {
   const items: unknown[] = []
   noeud.forEach((une) => items.push({ ...(une.attrs.reste as Record<string, unknown>), text: texteDeLaLigne(une), checked: une.attrs.coche === true }))
   return { ...donnees, items }
+}
+
+/**
+ * Tab dans une liste : l'élément du curseur descend d'un niveau (`sinkListItem`). La sous-liste qu'il ouvre prend la
+ * numérotation du bloc, comme dans l'éditeur actuel (`niveauDeLigne` écrit `1. ` dans une liste numérotée, `- ` dans une
+ * liste à puces) ; s'il rejoint la sous-liste de l'élément d'avant, elle garde la sienne. Une seule transaction.
+ */
+export function descendreDUnNiveau(etat: EditorState, dispatch: (tr: Transaction) => void, type: NodeType): boolean {
+  const { $from } = etat.selection
+  const liste = $from.node(-2)
+  const avant = $from.index(-2) > 0 ? liste.child($from.index(-2) - 1) : null
+  const rejoint = avant?.lastChild?.type === liste.type
+  const numerotee = ($from.node(1).attrs.donnees as { ordered?: unknown } | null)?.ordered === true
+  const suite: Transaction[] = []
+  if (!sinkListItem(type)(etat, (tr) => suite.push(tr))) return false
+  const tr = suite[0]
+  if (!tr) return false
+  if (numerotee && !rejoint) {
+    const $ici = tr.selection.$from
+    const sousListe = $ici.node(-2)
+    tr.setNodeMarkup($ici.before($ici.depth - 2), undefined, { ...sousListe.attrs, donnees: { ...(sousListe.attrs.donnees as Record<string, unknown>), ordered: true } })
+  }
+  dispatch(tr)
+  return true
 }

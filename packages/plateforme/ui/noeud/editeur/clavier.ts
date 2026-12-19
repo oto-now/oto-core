@@ -137,13 +137,13 @@ export function clavier(etat: EtatDeLEditeur, actions: Clavier) {
 }
 
 /** Les formes dont le champ garde `Tab` (E10-S06, AC-a6, AC-b1) : de leur poignée, `Tab` sort du bloc. */
-const GARDENT_TAB: ReadonlySet<Forme> = new Set(["puces", "numerotee", "tableau"])
+export const GARDENT_TAB: ReadonlySet<Forme> = new Set(["puces", "numerotee", "tableau"])
 
 /**
  * Un élément de la tabulation, rendu : `tabIndex` positif ou nul, ni désactivé, ni sous `[hidden]`, `[inert]` ou dans un
  * `<details>` fermé, ni caché par le style (`checkVisibility`, là où le navigateur l'a ; jsdom ne calcule pas le rendu).
  */
-function tabulable(element: HTMLElement): boolean {
+export function tabulable(element: HTMLElement): boolean {
   return (
     element.tabIndex >= 0 &&
     !element.matches(":disabled") &&
@@ -153,13 +153,13 @@ function tabulable(element: HTMLElement): boolean {
 }
 
 /** `element` suit `repere` dans le document, hors de lui. */
-const apres = (repere: Element, element: Element) => !repere.contains(element) && (repere.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+export const apres = (repere: Element, element: Element) => !repere.contains(element) && (repere.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
 
 /**
  * Retire des éléments de la tabulation le temps de l'action par défaut de `Tab`, qui suit le `keydown`, et les y rend au
  * tour suivant, que le focus ait bougé ou non ; chacun retrouve son attribut `tabindex` tel qu'il était.
  */
-function horsDeLaTabulationUnInstant(elements: HTMLElement[]) {
+export function horsDeLaTabulationUnInstant(elements: HTMLElement[]) {
   const avant = elements.map((element) => ({ element, attribut: element.getAttribute("tabindex") }))
   for (const element of elements) element.tabIndex = -1
   setTimeout(() => {
