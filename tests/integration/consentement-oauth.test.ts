@@ -589,6 +589,44 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     }
   })
 
+  it("should save nothing when the source of the host's capacities fails during the consent of a new account (internal)", async () => {
+    const other = who("lea").replace("@", ".quater@")
+    const accounts = () => admin`select id from platform.accounts where org_id = ${o.org.id} and connector = ${CONNECTOR} and owner_user_id = ${o.people.lea.id}`
+    const before = (await accounts()).length
+    try {
+      registerOrgLimits({
+        read: () => {
+          throw new Error("source down")
+        },
+      })
+      expect(Object.fromEntries((await connect("lea", other)).searchParams)).toEqual({ consent: "failed", reason: "internal" })
+      expect(await accounts()).toHaveLength(before)
+      const all = JSON.stringify(await admin`select to_jsonb(a) as row from platform.accounts a where org_id = ${o.org.id}`)
+      for (const value of provider.issued()) expect(all).not.toContain(value)
+    } finally {
+      registerOrgLimits(null)
+    }
+  })
+
+  it("should let only one of two simultaneous consents of new accounts pass when the person is one account below the limit", async () => {
+    await connect("lea")
+    const labels = [who("lea").replace("@", ".quinque@"), who("lea").replace("@", ".sex@")]
+    const accounts = async () =>
+      (await admin<{ label: string }[]>`
+        select label from platform.accounts where org_id = ${o.org.id} and connector = ${CONNECTOR} and owner_user_id = ${o.people.lea.id} and status <> 'disabled'`).map((row) => row.label)
+    const active = (await accounts()).length
+    try {
+      registerOrgLimits({ read: ({ id: org }) => (org === o.org.id ? { accounts_per_owner_max: active + 1 } : null) })
+      const outcomes = await Promise.all(labels.map((as) => connect("lea", as).then((location) => Object.fromEntries(location.searchParams))))
+      expect(outcomes.map((outcome) => outcome.consent).sort()).toEqual(["connected", "failed"])
+      expect(outcomes.find((outcome) => outcome.consent === "failed")).toEqual({ consent: "failed", reason: "forbidden" })
+      expect(await accounts()).toHaveLength(active + 1)
+    } finally {
+      registerOrgLimits(null)
+      await admin`delete from platform.accounts where org_id = ${o.org.id} and connector = ${CONNECTOR} and owner_user_id = ${o.people.lea.id} and lower(label) = any(${labels.map((as) => `${as} (${CONNECTOR})`.toLowerCase())}::text[])`
+    }
+  })
+
   it("should share the account of a consent like any personal account: used by whoever receives it when named, renewed by its owner only", async () => {
     await connect("lea")
     const lea = people.get("lea")
