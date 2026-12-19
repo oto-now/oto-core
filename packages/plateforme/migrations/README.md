@@ -798,51 +798,60 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
      la gestion du compte (`manages_account`), le retrait aussi `may_clean_departed_account`. Aucune table, colonne ni
      index ; les règles déjà posées restent. Le paquet sans elle : le service refuse ces gestes, la base les admet sous une
      session à tout membre. Rien à relancer avant. Rollback dans le fichier.
-- `20261218125549_platform_prive_deplace_par_sa_personne.sql` (droits d'accès, § Propriétaires, déplacements,
-  personnel ; règle provisoire décidée par Alexis le 18/12/2026, fond à discuter avec JB dans l'issue #415) :
-  `nodes_gesture_guard`, sur le corps de `20261218100938` (partie 3), refuse sous une session le changement de
-  `parent_id` d'un nœud qui porte une personne (`owner_kind` `user`) par une autre que cette personne, quel que soit son
-  niveau (`42501`) ; une connexion privilégiée n'est pas jugée ; la position reste libre ; le bloc, entre deux marques,
-  se retire seul. `account_owner_left(compte)`, nouvelle, `security definer`, à `authenticated` : le compte est le
-  compte personnel d'une personne qui n'est plus membre. `access_rules_insert_manager` et `access_rules_update_manager`,
-  sur leur forme de `20261218100938` (partie 4), refusent sous une session une règle nouvelle ou changée sur un tel
-  compte, comme `setAccountRule` (`owner_left`) ; `account_level_of` et le retrait ne changent pas. Aucune table,
-  colonne ni index ; mêmes signatures, privilèges redits. Le paquet sans elle : le service refuse ces gestes, la base les
-  admet sous une session. Rien à relancer avant. Rollback dans le fichier.
-- `20261218132840_platform_secret_et_mise_a_jour_des_comptes.sql` (droits d'accès, § Partage d'un compte de connecteur,
-  § Sécurité et confidentialité ; mise en cohérence entre le service et la base) : `uses_account(compte)`, nouvelle,
-  `security definer`, à `authenticated` : l'appelant se sert du compte comme un appel le résout (`account_level_of` ≥ 1,
-  jamais le compte personnel d'une personne partie pour un autre qu'elle, `account_owner_left`). `account_secret` et
-  `account_token`, mêmes signatures, ne rendent le chiffré qu'à lui (avant : à tout membre de l'organisation du compte).
-  `accounts_update_admin`, même nom : la mise à jour d'un compte (sous `platform_server` seul, `authenticated` n'ayant
-  aucun droit `UPDATE` sur `accounts`) par qui s'en sert. Déclencheur `accounts_update_guard` (`before update`, fonction
-  du même nom) : sous une session, le libellé, la description, les réglages, l'origine du secret, l'état et sa raison
-  vers autre chose que `error` exigent la gestion du compte (`manages_account`) hors compte d'un membre parti, comme
-  `managedAccount` ; les jetons, le secret, les droits accordés et le passage à `error` restent à qui se sert du compte,
-  comme pendant un appel (`42501` sinon) ; une connexion privilégiée et les fonctions `security definer` ne sont pas
-  jugées. Aucune table, colonne ni index ; privilèges redits. Le paquet sans elle : le service décide de même, la base
-  admet plus large sous le rôle du serveur. Rien à relancer avant. Rollback dans le fichier.
-- `20261218145420_platform_rangement_juge_en_base.sql` (droits d'accès, § Propriétaires, déplacements, personnel ;
-  décision d'Alexis du 18/12/2026) : `nodes_gesture_guard`, sur le corps de `20261218125549` (partie 1), exige sous une
-  session, pour toute ligne dont `position` change, l'écriture du parent (`node_level_for` ≥ 2), et rien d'autre ; un
-  nœud sans parent ne se range pas (`42501`). L'écriture du parent vaut pour chaque frère renuméroté (`positionAfter`),
-  Privé d'une autre personne compris ; une connexion privilégiée n'est pas jugée. Le reste à l'identique, bloc de la
-  règle provisoire compris. Aucune table, colonne, policy ni index ; même signature, privilèges redits. Le paquet sans
-  elle : le service refuse le rangement, la base l'admet sous une session. Rien à relancer avant. Rollback dans le
-  fichier.
-- `20261219002105_platform_etat_et_secret_d_un_compte.sql` (droits d'accès, § Partage d'un compte de connecteur ; suite
-  de `20261218132840`, correctif d'état et de robustesse) : `accounts_update_guard`, sur le corps de `20261218132840`
-  (partie 4), seule fonction recréée, exige en plus sous une session la gestion du compte (`manages_account`, hors compte
-  d'un membre parti) pour tout changement de l'état ou de sa raison autre que le passage de `active` à `error`, pour
-  l'effacement du secret (`secret_ciphertext` à null) et pour des champs du secret (`secret_fields`) qui ne contiennent
-  plus tous les précédents. Un renouvellement refusé pendant un appel ne passe plus à reconnecter un compte désactivé,
-  sa raison gardée ; un jeton de rafraîchissement qui tourne (secret remplacé, champs gardés ou étendus) reste à qui se
-  sert du compte. Aucune table, colonne, policy ni index ; même signature, privilèges redits. Le paquet sans elle : le
-  service ne passe à reconnecter qu'un compte actif, la base admet plus large sous le rôle du serveur. Rien à relancer
-  avant. Rollback dans le fichier.
-- `20261219002133_platform_prive_partage.sql` (droits d'accès, § Propriétaires, déplacements, personnel ; décidé par JB
-  le 18/12/2026, qui remplace la règle provisoire de `20261218125549`) : `nodes_gesture_guard`, sur le corps de
-  `20261218145420`, remplace le bloc de la règle provisoire. Sous une session, le changement de `parent_id` d'un nœud qui
+- `20261219033238_v3_3_0.sql` (version 3.3.0 ; un seul fichier de migration par version publiée, fiche D124) : les
+  quatre migrations ajoutées depuis 3.2.0, écrites une par chantier pendant le développement puis réunies avant le tag,
+  au contenu identique, dans l'ordre de leurs horodatages (`scripts/reunir-migrations.mjs`) ; une bannière nomme le
+  fichier d'origine de chaque partie, et chaque partie garde son bloc `-- ROLLBACK:` à sa fin (aucune ligne changée) :
+  pour défaire, les parties dans l'ordre inverse. Aucune version publiée ne portait les quatre fichiers d'origine
+  (§ « Hôtes qui avaient appliqué une migration de la 3.3.0 »). Elle s'applique avec le paquet : sans elle, la base
+  admet sous une session ce que le service refuse (déplacer un nœud du Privé d'une autre personne, ranger un nœud sans
+  écrire dans son dossier, une règle sur le compte personnel d'un membre parti) et rend le chiffré d'un compte à tout
+  membre de son organisation. Aucune table, colonne ni index ; rien à relancer avant.
+  1. `20261218125549_platform_prive_deplace_par_sa_personne.sql` (droits d'accès, § Propriétaires, déplacements,
+     personnel ; règle provisoire décidée par Alexis le 18/12/2026, fond à discuter avec JB dans l'issue #415) :
+     `nodes_gesture_guard`, sur le corps de `20261218100938` (partie 3), refuse sous une session le changement de
+     `parent_id` d'un nœud qui porte une personne (`owner_kind` `user`) par une autre que cette personne, quel que soit son
+     niveau (`42501`) ; une connexion privilégiée n'est pas jugée ; la position reste libre ; le bloc, entre deux marques,
+     se retire seul. `account_owner_left(compte)`, nouvelle, `security definer`, à `authenticated` : le compte est le
+     compte personnel d'une personne qui n'est plus membre. `access_rules_insert_manager` et `access_rules_update_manager`,
+     sur leur forme de `20261218100938` (partie 4), refusent sous une session une règle nouvelle ou changée sur un tel
+     compte, comme `setAccountRule` (`owner_left`) ; `account_level_of` et le retrait ne changent pas. Aucune table,
+     colonne ni index ; mêmes signatures, privilèges redits. Le paquet sans elle : le service refuse ces gestes, la base les
+     admet sous une session. Rien à relancer avant. Rollback dans le fichier.
+  2. `20261218132840_platform_secret_et_mise_a_jour_des_comptes.sql` (droits d'accès, § Partage d'un compte de connecteur,
+     § Sécurité et confidentialité ; mise en cohérence entre le service et la base) : `uses_account(compte)`, nouvelle,
+     `security definer`, à `authenticated` : l'appelant se sert du compte comme un appel le résout (`account_level_of` ≥ 1,
+     jamais le compte personnel d'une personne partie pour un autre qu'elle, `account_owner_left`). `account_secret` et
+     `account_token`, mêmes signatures, ne rendent le chiffré qu'à lui (avant : à tout membre de l'organisation du compte).
+     `accounts_update_admin`, même nom : la mise à jour d'un compte (sous `platform_server` seul, `authenticated` n'ayant
+     aucun droit `UPDATE` sur `accounts`) par qui s'en sert. Déclencheur `accounts_update_guard` (`before update`, fonction
+     du même nom) : sous une session, le libellé, la description, les réglages, l'origine du secret, l'état et sa raison
+     vers autre chose que `error` exigent la gestion du compte (`manages_account`) hors compte d'un membre parti, comme
+     `managedAccount` ; les jetons, le secret, les droits accordés et le passage à `error` restent à qui se sert du compte,
+     comme pendant un appel (`42501` sinon) ; une connexion privilégiée et les fonctions `security definer` ne sont pas
+     jugées. Aucune table, colonne ni index ; privilèges redits. Le paquet sans elle : le service décide de même, la base
+     admet plus large sous le rôle du serveur. Rien à relancer avant. Rollback dans le fichier.
+  3. `20261218145420_platform_rangement_juge_en_base.sql` (droits d'accès, § Propriétaires, déplacements, personnel ;
+     décision d'Alexis du 18/12/2026) : `nodes_gesture_guard`, sur le corps de `20261218125549` (partie 1), exige sous une
+     session, pour toute ligne dont `position` change, l'écriture du parent (`node_level_for` ≥ 2), et rien d'autre ; un
+     nœud sans parent ne se range pas (`42501`). L'écriture du parent vaut pour chaque frère renuméroté (`positionAfter`),
+     Privé d'une autre personne compris ; une connexion privilégiée n'est pas jugée. Le reste à l'identique, bloc de la
+     règle provisoire compris. Aucune table, colonne, policy ni index ; même signature, privilèges redits. Le paquet sans
+     elle : le service refuse le rangement, la base l'admet sous une session. Rien à relancer avant. Rollback dans le
+     fichier.
+  4. `20261219002105_platform_etat_et_secret_d_un_compte.sql` (droits d'accès, § Partage d'un compte de connecteur ; suite
+     de `20261218132840`, correctif d'état et de robustesse) : `accounts_update_guard`, sur le corps de `20261218132840`
+     (partie 2), seule fonction recréée, exige en plus sous une session la gestion du compte (`manages_account`, hors compte
+     d'un membre parti) pour tout changement de l'état ou de sa raison autre que le passage de `active` à `error`, pour
+     l'effacement du secret (`secret_ciphertext` à null) et pour des champs du secret (`secret_fields`) qui ne contiennent
+     plus tous les précédents. Un renouvellement refusé pendant un appel ne passe plus à reconnecter un compte désactivé,
+     sa raison gardée ; un jeton de rafraîchissement qui tourne (secret remplacé, champs gardés ou étendus) reste à qui se
+     sert du compte. Aucune table, colonne, policy ni index ; même signature, privilèges redits. Le paquet sans elle : le
+     service ne passe à reconnecter qu'un compte actif, la base admet plus large sous le rôle du serveur. Rien à relancer
+     avant. Rollback dans le fichier.
+- `20261219133627_platform_prive_partage.sql` (droits d'accès, § Propriétaires, déplacements, personnel ; décidé par JB
+  le 18/12/2026, qui remplace la règle provisoire publiée par la 3.3.0, partie 1 de `20261219033238`) :
+  `nodes_gesture_guard`, sur le corps de `20261219033238` (partie 3), remplace le bloc de la règle provisoire. Sous une session, le changement de `parent_id` d'un nœud qui
   porte une autre personne n'est jugé de plus que s'il est rangé dans le Privé de cette personne (le haut de son espace,
   `node_owner`, est `private/<handle>`) : il n'en sort que sous sa session, et une autre personne ne l'y déplace que vers
   un nœud du même Privé, en gérant l'ancien et le nouveau parent (`42501` sinon). Rangé hors de ce Privé, le lieu décide :
@@ -1179,6 +1188,29 @@ et plus aucun des quatre fichiers, `DB_URL` posée comme au § « marquer la lig
   ```bash
   npx supabase migration repair --db-url "$DB_URL" --status reverted 20261218010758 20261218013706 20261218091116 20261218094438
   npx supabase migration repair --db-url "$DB_URL" --status applied 20261218100938
+  npx supabase migration list --db-url "$DB_URL"
+  npx supabase db push --db-url "$DB_URL" --dry-run   # « Remote database is up to date »
+  ```
+
+- **Une partie seulement** : appliquer d'abord, à la main et dans l'ordre, les parties du fichier de version dont le
+  fichier d'origine manque (sa bannière le nomme), puis le cas précédent.
+
+Les copies des quatre dans `supabase/migrations/` de l'hôte se suppriment : `migrations sync` ajoute, il ne retire rien.
+
+## Hôtes qui avaient appliqué une migration de la 3.3.0
+
+Les quatre fichiers d'origine de `20261219033238_v3_3_0.sql` (`20261218125549`, `20261218132840`, `20261218145420`,
+`20261219002105`) n'ont été publiés par aucune version : seule une base de développement, une base d'essai d'un hôte
+qui épinglait un commit de `main`, ou une base de test, a pu en appliquer. Comme pour la 3.2.0 (§ précédent), par qui
+exploite la base, jamais par la CI, à la racine d'un dépôt dont `supabase/migrations/` porte `20261219033238_v3_3_0.sql`
+et plus aucun des quatre fichiers, `DB_URL` posée comme au § « marquer la ligne de base V1 appliquée » :
+
+- **Base locale de test** : `pnpm db:local --reset` la recrée, rien d'autre.
+- **Les quatre appliquées** (`supabase migration list` les montre côté base) : seul l'historique change.
+
+  ```bash
+  npx supabase migration repair --db-url "$DB_URL" --status reverted 20261218125549 20261218132840 20261218145420 20261219002105
+  npx supabase migration repair --db-url "$DB_URL" --status applied 20261219033238
   npx supabase migration list --db-url "$DB_URL"
   npx supabase db push --db-url "$DB_URL" --dry-run   # « Remote database is up to date »
   ```

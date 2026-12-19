@@ -1,17 +1,17 @@
 // @vitest-environment node
 // Qui déplace un nœud du Privé d'une autre personne (décidé par JB le 18/12/2026 dans l'issue #415, qui remplace la règle
-// provisoire d'Alexis du même jour ; `droits-d-acces.md` § Propriétaires, déplacements, personnel ; migrations
-// 20261218125549 et 20261219002133). Sur une vraie base : rangé dans le Privé de sa personne, un nœud n'en sort que par
-// elle, au service comme en base ; un gestionnaire par règle du dossier partagé l'y déplace, l'y range et l'y restaure
-// quand il gère la source et la destination, et l'administratrice, qui ne gère que ce dossier, ne le pose pas plus haut
-// dans ce Privé ; qui écrit ce dossier sans le gérer ne l'y range pas. Rangé hors de ce Privé (la page Privée de Léa
-// dans le dossier de Ventes), le lieu décide : qui le gère et écrit le dossier le déplace et le range, au service comme
-// en base, et l'écart d'avant entre les deux disparaît. La personne du Privé déplace ses nœuds dans son Privé et hors de
-// lui ; déplacer sa propre page dans le dossier partagé d'un autre Privé, changer l'adresse sous le même parent, ranger
-// les frères d'un tel nœud (renumérotation) et la connexion d'administration passent. Migration 20261218125549 : une règle
-// du compte personnel d'un membre parti ne s'ajoute ni ne change sous une session, comme le service la refuse
-// (`owner_left`), et le niveau de ce compte reste celui du service. Portable : O de `seedReferenceOrg`, sessions
-// `asCaller`.
+// provisoire d'Alexis du même jour, publiée par la 3.3.0 ; `droits-d-acces.md` § Propriétaires, déplacements,
+// personnel ; migrations 20261219033238 et 20261219133627). Sur une vraie base : rangé dans le Privé de sa personne, un
+// nœud n'en sort que par elle, au service comme en base ; un gestionnaire par règle du dossier partagé l'y déplace, l'y
+// range et l'y restaure quand il gère la source et la destination, et l'administratrice, qui ne gère que ce dossier, ne le
+// pose pas plus haut dans ce Privé ; qui écrit ce dossier sans le gérer ne l'y range pas. Rangé hors de ce Privé (la page
+// Privée de Léa dans le dossier de Ventes), le lieu décide : qui le gère et écrit le dossier le déplace et le range, au
+// service comme en base, et l'écart d'avant entre les deux disparaît. La personne du Privé déplace ses nœuds dans son
+// Privé et hors de lui ; déplacer sa propre page dans le dossier partagé d'un autre Privé, changer l'adresse sous le même
+// parent, ranger les frères d'un tel nœud (renumérotation) et la connexion d'administration passent. Migration
+// 20261219033238 : une règle du compte personnel d'un membre parti ne s'ajoute ni ne change sous une session, comme le
+// service la refuse (`owner_left`), et le niveau de ce compte reste celui du service. Portable : O de
+// `seedReferenceOrg`, sessions `asCaller`.
 import { existsSync } from "node:fs"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { accountLevel, nodeLevel } from "../../packages/plateforme/server/access"
@@ -27,9 +27,9 @@ import type { Person } from "../helpers/reference-org"
 import { seedReferenceOrg, type ReferenceOrgSql } from "../helpers/reference-org-sql"
 import { asCaller, failureOf, seedWithAdmin, SQL_SKIP_REASON, sqlConfigured, type SeededData } from "../helpers/sql"
 
-const VERSION = "20261218125549"
+const VERSION = "20261219033238"
 /** Le Privé partagé (décidé par JB le 18/12/2026) : la base juge le déplacement comme le service. */
-const PRIVE_PARTAGE = "20261219002133"
+const PRIVE_PARTAGE = "20261219133627"
 const missing = (await pendingMigrations()).filter((version) => version === VERSION || version === PRIVE_PARTAGE)
 const pending = missing.length > 0
 const SETUP_TIMEOUT = 180_000
@@ -50,7 +50,7 @@ const suite = !sqlConfigured
   ? `only the person of a private space moves its nodes (${SQL_SKIP_REASON})`
   : pending
     ? `who moves a node of another person's private space (${pendingReason(missing)})`
-    : "who moves a node of another person's private space, in the service and in the base (20261218125549, 20261219002133)"
+    : "who moves a node of another person's private space, in the service and in the base (20261219033238, 20261219133627)"
 
 describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, () => {
   let seed: SeededData

@@ -1,8 +1,9 @@
 -- Le Privé partagé (droits d'accès, § Propriétaires, déplacements, personnel ; décidé par JB le 18/12/2026 dans l'issue
--- #415, qui remplace la règle provisoire d'Alexis du même jour, migration 20261218125549) : qui déplace un nœud du Privé
--- d'une autre personne.
+-- #415, qui remplace la règle provisoire d'Alexis du même jour, publiée par la 3.3.0 : 20261219033238_v3_3_0.sql,
+-- partie 1) : qui déplace un nœud du Privé d'une autre personne.
 --
--- `nodes_gesture_guard`, sur le corps de 20261218145420, seule fonction recréée : le bloc de la règle provisoire (un nœud
+-- `nodes_gesture_guard`, sur le corps de 20261219033238_v3_3_0.sql (partie 3, qui garde le bloc de la partie 1), seule
+-- fonction recréée : le bloc de la règle provisoire (un nœud
 -- d'un espace personnel ne change de parent que sous la session de sa personne, où qu'il soit rangé) est remplacé. Sous
 -- une session (`authenticated` ou `platform_server`), le changement de `parent_id` d'un nœud qui porte une autre
 -- personne n'est jugé de plus que s'il est rangé dans le Privé de cette personne : le haut de son espace (`node_owner`,
@@ -173,4 +174,4 @@ REVOKE ALL ON FUNCTION platform.nodes_gesture_guard() FROM PUBLIC;
 
 -- ROLLBACK: (jamais exécuté depuis le paquet)
 --   create or replace function platform.nodes_gesture_guard() … : le corps de
---     20261218145420_platform_rangement_juge_en_base.sql, même `search_path`, propriétaire et droits.
+--     20261219033238_v3_3_0.sql (partie 3), même `search_path`, propriétaire et droits.

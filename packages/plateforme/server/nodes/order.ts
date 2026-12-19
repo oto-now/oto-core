@@ -10,7 +10,7 @@
 // nœud rangé dans ce Privé ne s'y range que par qui gère son dossier, en plus de l'écrire (`refuseOthersPrivateMove`) ;
 // rangé hors de ce Privé, le lieu décide : l'écriture du dossier suffit. La renumérotation des frères qu'un rangement
 // entraîne n'en est pas un. La base juge la position par l'écriture du parent seule (`nodes_gesture_guard`, migration
-// 20261218145420) : elle ne distingue pas le nœud rangé des frères renumérotés.
+// 20261219033238, gardée par 20261219133627) : elle ne distingue pas le nœud rangé des frères renumérotés.
 import { placeNodeSchema } from "../../schemas"
 import { ACCESS_LEVELS, describeOwner, nodeLevel } from "../access"
 import type { PlatformDb } from "../db"
