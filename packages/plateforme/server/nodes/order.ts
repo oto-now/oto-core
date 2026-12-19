@@ -8,7 +8,7 @@
 // la page ne suffit pas, l'ordre appartient à son dossier) ; le frère visé doit être visible et du même parent. Sans
 // lui, le rail ne range que par chemin. Règle provisoire du 18/12/2026 (décidée par Alexis, issue #415) : un nœud du
 // Privé d'une autre personne ne se range pas (`refuseOthersPrivateMove`) ; la renumérotation des frères qu'un rangement
-// entraîne n'en est pas un. La base juge la position de même (`nodes_gesture_guard`, migration 20261218145420 :
+// entraîne n'en est pas un. La base juge la position de même (`nodes_gesture_guard`, migration 20261219033238 :
 // l'écriture du parent).
 import { placeNodeSchema } from "../../schemas"
 import { ACCESS_LEVELS, describeOwner, nodeLevel } from "../access"
