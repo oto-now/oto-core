@@ -2,6 +2,8 @@
 // (`../libelles.ts`, `EDITEUR`) : la synchronisation, la vue, le menu de mise en forme, la bulle d'un lien.
 /** Les phrases de la synchronisation de l'éditeur riche (étape 2), en plus de celles de l'éditeur. */
 export const EDITEUR_RICHE = {
+  /** Le code d'un diagramme ne se dessine pas : le dernier dessin valide reste au-dessus de la source. */
+  diagrammeInvalideGarde: "Code invalide : le dernier schéma valide reste affiché.",
   /** Une écriture refusée pour elle-même (`invalid_arguments`) : renvoyée telle quelle, elle échouerait encore. */
   refusee: "Cette modification a été refusée : rechargez la page pour retrouver les blocs enregistrés.",
   /** La vue (étape 3) : le nom de la page écrite, l'invite d'un Texte vide, la case d'une liste à cocher. */

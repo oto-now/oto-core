@@ -199,7 +199,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, () => {
     expect(await seed.admin`select owner_kind, owner_user_id from platform.nodes where id = ${written.id}`).toEqual([{ owner_kind: "user", owner_user_id: paul.id }])
   })
 
-  // Ranger (20261218145420, décision d'Alexis du 18/12/2026) : la position change par qui écrit le parent, rien d'autre ;
+  // Ranger (20261219033238, décision d'Alexis du 18/12/2026) : la position change par qui écrit le parent, rien d'autre ;
   // la renumérotation des frères (`positionAfter`) aussi (`rangement-juge-en-base.test.ts`).
   it.each(SESSIONS)("should refuse a member who does not write the parent to place a page among its siblings, even its manager (session %s)", async (session) => {
     const page = await teamPage()

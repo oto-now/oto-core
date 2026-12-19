@@ -20,6 +20,7 @@ import type { MenuItem } from "../../ds/react/overlays"
 import { hauteurDe } from "../cadre-integre"
 import type { Gestes } from "../editeur/gestes"
 import { blocDuChoix, formeDe, FORMES_ECRITES, type BlocEdite, type Choix } from "../editeur/modele"
+import { glypheDe } from "../editeur/choix-de-bloc"
 import { itemsDuTableau } from "../editeur/tableau-edite"
 import { EDITEUR, FORMES, INTEGRATION, MENU_DU_BLOC, SELECTION } from "../libelles"
 import { FICHIERS } from "../libelles-des-fichiers"
@@ -71,7 +72,7 @@ function entreesPropres({ editor, rang, bloc, composes, envoyer }: { editor: Edi
     return cle ? itemsDuTableau(cle, bloc, composes.registre.cellule(cle), composes.gestes) : []
   }
   if (!forme) return [{ group: EDITEUR.lectureSeule }]
-  return [{ group: MENU_DU_BLOC.style }, ...FORMES_ECRITES.map((une) => ({ label: FORMES[une].libelle, radio: true, checked: une === forme, onSelect: () => envoyer(changerDeForme(editor.state, rang, une)) }))]
+  return [{ group: MENU_DU_BLOC.style }, ...FORMES_ECRITES.map((une) => ({ label: FORMES[une].libelle, icon: glypheDe(une), radio: true, checked: une === forme, onSelect: () => envoyer(changerDeForme(editor.state, rang, une)) }))]
 }
 
 type MenuDeLaPoignee = {
@@ -84,6 +85,12 @@ type MenuDeLaPoignee = {
   refuser: (rangs: readonly number[]) => boolean
 }
 
+/** Alt+flèche, écrit comme le clavier de la personne : « ⌥↑ » sur un Mac, « Alt+↑ » ailleurs (le raccourci est `Alt-ArrowUp`). */
+function raccourci(fleche: "↑" | "↓"): string {
+  const plateforme = typeof navigator === "undefined" ? "" : navigator.platform || navigator.userAgent
+  return /Mac|iPhone|iPad/.test(plateforme) ? `⌥${fleche}` : `Alt+${fleche}`
+}
+
 /** Le menu de la poignée : Monter, Descendre (le groupe sélectionné, chaque titre avec sa section), ses entrées propres, Dupliquer, Supprimer. */
 export function itemsDeLaPoignee({ editor, rang, groupe, envoyer, composes, refuser }: MenuDeLaPoignee): MenuItem[] {
   const bloc = blocDuNoeud(editor.state.doc.child(rang))
@@ -91,8 +98,8 @@ export function itemsDeLaPoignee({ editor, rang, groupe, envoyer, composes, refu
   const cibles = dansLeGroupe ? groupe : [rang]
   const sections = avecLeursSections(editor.state.doc, cibles)
   return [
-    { label: MENU_DU_BLOC.monter, icon: <Icon as={ArrowUp} size="xs" />, shortcut: "⌥↑", disabled: Math.min(...cibles) === 0, onSelect: () => refuser(sections) || envoyer(dansLeGroupe ? deplacer(editor.state, sections, Math.max(Math.min(...cibles) - 1, 0)) : deplacerDUnRang(editor.state, rang, -1)) },
-    { label: MENU_DU_BLOC.descendre, icon: <Icon as={ArrowDown} size="xs" />, shortcut: "⌥↓", disabled: Math.max(...sections) >= editor.state.doc.childCount - 1, onSelect: () => refuser(sections) || envoyer(dansLeGroupe ? deplacer(editor.state, sections, Math.max(...cibles) + 2) : deplacerDUnRang(editor.state, rang, 1)) },
+    { label: MENU_DU_BLOC.monter, icon: <Icon as={ArrowUp} size="xs" />, shortcut: raccourci("↑"), disabled: Math.min(...cibles) === 0, onSelect: () => refuser(sections) || envoyer(dansLeGroupe ? deplacer(editor.state, sections, Math.max(Math.min(...cibles) - 1, 0)) : deplacerDUnRang(editor.state, rang, -1)) },
+    { label: MENU_DU_BLOC.descendre, icon: <Icon as={ArrowDown} size="xs" />, shortcut: raccourci("↓"), disabled: Math.max(...sections) >= editor.state.doc.childCount - 1, onSelect: () => refuser(sections) || envoyer(dansLeGroupe ? deplacer(editor.state, sections, Math.max(...cibles) + 2) : deplacerDUnRang(editor.state, rang, 1)) },
     ...entreesPropres({ editor, rang, bloc, composes, envoyer: (tr) => refuser([rang]) || envoyer(tr) }),
     { separator: true },
     ...(seConvertit(bloc) ? [{ label: MENU_DU_BLOC.convertir, icon: <Icon as={Table} size="xs" />, onSelect: () => composes.convertir(rang) }] : []),

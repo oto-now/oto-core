@@ -101,7 +101,17 @@
 .oto-editeur-rangee { position: absolute; z-index: 5; pointer-events: none; }
 .oto-editeur-rangee > .oto-block-menu,
 .oto-editeur-rangee > .oto-block-menu > .oto-block-tools { opacity: 1; pointer-events: auto; }
-.oto-island-body.oto-editeur-riche:has(.oto-editeur-riche-texte) { padding-inline-end: max(var(--island-pad), var(--space-8)); }
+/* La colonne des gestes à droite du texte, gardée dans le rembourrage du corps, qu'un bloc les montre ou non : le texte ne bouge pas au survol, et rien ne le recouvre. Sans marge à droite (fenêtre étroite, panneau des commentaires ouvert), les gestes s'y empilent, la pastille des fils au-dessus ; au doigt, un seul bouton, qui ouvre leur menu (`bulles-des-blocs.tsx`). Dans la page large, ils restent dans la marge, côte à côte (`node-page.css`). */
+.oto-island-body.oto-editeur-riche { --editeur-colonne-des-gestes: calc(var(--ctrl-h-sm) + var(--space-2)); }
+@media (pointer: coarse) { .oto-island-body.oto-editeur-riche { --editeur-colonne-des-gestes: calc(var(--touch) + var(--space-1)); } }
+.oto-island-body.oto-editeur-riche:has(.oto-editeur-riche-texte),
+.oto-node-document > .oto-island-body.oto-editeur-riche:has(.oto-editeur-riche-texte) { padding-inline-end: max(var(--island-pad), var(--editeur-colonne-des-gestes)); }
+.oto-editeur-rangee > .oto-block-menu { --block-comment: var(--editeur-colonne-des-gestes); flex-direction: column; align-items: center; gap: var(--space-0-5); }
+.oto-editeur-rangee > .oto-block-menu > .oto-block-tools { position: static; flex-direction: column; }
+@container (min-width: 900px) {
+  .oto-content > .oto-content-max[data-width="document"] .oto-node-document .oto-editeur-rangee > .oto-block-menu > .oto-block-tools { position: absolute; flex-direction: row; }
+}
+.oto-editeur-gestes-au-doigt > span { margin-inline-start: var(--space-0-5); font-size: var(--fs-xs); }
 
 /* Un diagramme au repos se lit comme à la lecture (dessin, « Voir le code » replié) ; un clic sur lui montre sa source, comme le champ de l'éditeur actuel. */
 .oto-editeur-diagramme-lu { cursor: pointer; border-radius: var(--r-card); }
@@ -131,4 +141,9 @@
 
 /* ── Étape 6 : les blocs composés (tableau, menu dépliant, image, fichier) s'écrivent avec les champs de l'éditeur actuel (`editeur.css`), dans leur atome. */
 .oto-editeur-atome[data-compose] { position: relative; }
-
+/* Pendant l'écriture d'un diagramme, son dessin reste au-dessus de la source, redessiné après la frappe ; un code invalide garde le dernier dessin, et le dit sous lui. */
+.oto-editeur-dessin-en-direct { margin-block-end: var(--space-2); }
+.oto-editeur-dessin-etat:empty { display: none; }
+.oto-editeur-dessin-etat { margin-block-start: var(--space-1); }
+/* Le bloc que vise l'encart des commentaires : la teinte et le filet du bloc commenté de l'éditeur actuel (`blocks.css`). */
+.oto-editeur-riche-texte .oto-editeur-bloc-commente { border-radius: var(--r-ctrl); background-color: color-mix(in oklab, var(--primary) 9%, var(--island)); box-shadow: calc(var(--space-0-5) * -1) 0 0 var(--primary); }

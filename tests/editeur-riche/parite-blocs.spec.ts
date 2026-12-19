@@ -284,12 +284,14 @@ test.describe("au doigt", () => {
   test.skip(({ browserName }) => browserName === "firefox", "Firefox n'émule pas un appareil sans survol.")
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 412, height: 860 } })
 
+  // Recette de JB (19/12/2026) : les gestes de chaque bloc tiennent dans un seul bouton, qui ouvre leur menu ; les deux
+  // boutons côte à côte sortaient de l'écran (`recette.spec.ts` mesure qu'ils ne recouvrent rien).
   test("les gestes de chaque bloc restent montrés, sans survol, comme dans l'éditeur actuel", async ({ page }) => {
     await page.goto("/")
     await expect(documentDe(page)).toBeVisible({ timeout: 30_000 })
-    await expect(page.getByRole("button", { name: /^Commenter ce bloc — Cette page décrit/ })).toBeVisible()
-    await expect(page.getByRole("button", { name: /^Commenter ce bloc — Toute question/ })).toBeVisible()
-    await expect(page.getByRole("button", { name: /^Commenter ce bloc — Dès la signature/ })).toBeVisible()
-    expect(await page.getByRole("button", { name: /^Commenter ce bloc/ }).count()).toBeGreaterThan(20)
+    await expect(page.getByRole("button", { name: /^Actions du bloc — Cette page décrit/ })).toBeVisible()
+    await expect(page.getByRole("button", { name: /^Actions du bloc — Toute question/ })).toBeVisible()
+    await expect(page.getByRole("button", { name: /^Actions du bloc — Dès la signature/ })).toBeVisible()
+    expect(await page.getByRole("button", { name: /^Actions du bloc/ }).count()).toBeGreaterThan(20)
   })
 })

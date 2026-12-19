@@ -1,2 +1,0 @@
-### Hosts
-- Server: the return of a consent (`oauth2_user`) makes a disabled account active again only under the checks of `enableAccount`, now shared (`account_owner_kinds`, `accounts_per_owner_max`, a valid seat for a linked account of a seated connector); refused, nothing is saved and the account stays disabled. An account disabled or removed between its reading and its writing gives `conflict`.

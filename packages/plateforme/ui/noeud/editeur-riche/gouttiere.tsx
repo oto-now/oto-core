@@ -311,8 +311,9 @@ export function Gouttiere({ editor, zone, devant, annoncer, composes, conflits }
   )
   return (
     <>
-      {devant ? createPortal(gouttiere, devant) : gouttiere}
+      {/* Les gestes d'abord, à la même place que sans gouttière : au doigt, poser le curseur ne les remonte pas (leur menu ouvert se refermait). */}
       {bulles ?? <GestesDuBloc id={noeud.attrs.id} mots={mots} place={place} />}
+      {devant ? createPortal(gouttiere, devant) : gouttiere}
       {glissement.ligne !== null && <div className="oto-editeur-ligne-de-depot" style={{ top: glissement.ligne }} aria-hidden="true" />}
       {rectangle && <Rectangle {...rectangle} />}
     </>

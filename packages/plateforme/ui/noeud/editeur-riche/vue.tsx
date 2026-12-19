@@ -26,6 +26,7 @@ import { EDITEUR_RICHE } from "./libelles"
 import { morceauDuTexteColle } from "./collage"
 import { documentDesBlocs } from "./document"
 import { extensionsDeLaVue, type GestesDeLaVue } from "./extensions-de-la-vue"
+import { useBlocCommente } from "./bloc-commente"
 import { BulleDuLien } from "./bulle-du-lien"
 import { FournisseurDesBlocsComposes, gestesDesBlocsComposes, RegistreDesAtomes } from "./blocs-composes"
 import { convertisseur } from "./conversion-en-tableau"
@@ -128,6 +129,7 @@ export function VueDuDocument(props: VueDuDocumentProps) {
     onBlur: () => synchronisation.current?.enregistrer(),
   })
   const [etat, setEtat] = useState<EtatDeLaSynchronisation>(ETAT_VIDE)
+  useBlocCommente(editor)
   useEffect(() => {
     editeur.current = editor
   }, [editor])

@@ -19,7 +19,7 @@ import { DIAGRAMME } from "./libelles"
 type Etat = { genre: "texte" } | { genre: "invalide" } | { genre: "dessin"; svg: string }
 
 /** Le nom lu d'un titre (`title:` ou `accTitle:`), sinon de la première ligne qui n'est ni directive ni délimiteur. */
-function nomDuDiagramme(texte: string): string {
+export function nomDuDiagramme(texte: string): string {
   const lignes = texte
     .split("\n")
     .map((ligne) => ligne.trim())
@@ -33,12 +33,12 @@ function nomDuDiagramme(texte: string): string {
  * Sans mise en page SVG (`getBBox`), mermaid ne mesure aucun libellé et lève même sur un texte valide : le texte
  * reste, sans « Diagramme invalide » qui mentirait.
  */
-function dessinable(): boolean {
+export function dessinable(): boolean {
   return typeof SVGGraphicsElement === "function" && "getBBox" in SVGGraphicsElement.prototype
 }
 
 /** Le SVG du texte ; `null` si mermaid ne se charge pas (réseau) : le texte reste, sans se dire invalide. */
-async function dessiner(cible: string, texte: string, sombre: boolean): Promise<string | null> {
+export async function dessiner(cible: string, texte: string, sombre: boolean): Promise<string | null> {
   const charge = await import("mermaid").catch(() => null)
   if (charge === null) return null
   const mermaid = charge.default

@@ -16,7 +16,7 @@ import { history, redo, undo } from "@tiptap/pm/history"
 import type { DOMOutputSpec, Mark, Node as Noeud } from "@tiptap/pm/model"
 import { Plugin, TextSelection, type EditorState } from "@tiptap/pm/state"
 import type { ViewMutationRecord } from "@tiptap/pm/view"
-import { ReactNodeViewRenderer } from "@tiptap/react"
+import { ReactNodeViewRenderer, type ReactNodeViewRendererOptions } from "@tiptap/react"
 import { LIEN } from "../../components/classes"
 import { adresseSansIdentifiants, cibleDe, titreDuLien, type CiblesDesLiens } from "../en-ligne"
 import { EDITEUR_RICHE } from "./libelles"
@@ -25,11 +25,13 @@ import { deplacerDUnRang } from "./gestes-des-blocs"
 import { gestesAuDoigt, invites } from "./greffons-de-la-vue"
 import { contenuDuTexte } from "./lecture"
 import { autoliens, clicSurUnLien, correcteurCoupeSurLesLiens, lienAuCurseur, liensCoupes } from "./liens"
+import { blocCommente } from "./bloc-commente"
 import { plisDesTitres } from "./plis-des-titres"
 import { pressePapiers, type GestesDuCollage } from "./presse-papiers"
 import { adresseSure, BLOC_ATOME, CASE_A_COCHER, ELEMENT_DE_LISTE, extensionsDuDocument, type Surcharges } from "./schema"
 import { gesteRefuse, selectionDeBlocs } from "./selection-de-blocs"
-import { VueDUnAtome, VueDuDiagramme } from "./vues-de-noeud"
+import { allerAuBordDeLaLigne, VueDuDiagramme } from "./diagramme-de-la-vue"
+import { VueDUnAtome } from "./vues-de-noeud"
 
 /** Ce que la vue confie à l'écran : ⌘S, le panneau du lien, le clavier d'une liste ouverte (« / », « @ »). */
 export type GestesDeLaVue = {
@@ -146,8 +148,12 @@ function surchargesDeLaVue(options: OptionsDeLaVue): Surcharges {
       heading: { renderHTML: ({ node }: { node: Noeud }): DOMOutputSpec => [`h${Math.min(Number(node.attrs.donnees?.level ?? 1) + 1, 6)}`, { class: "oto-reader-heading" }, 0] },
       callout: { renderHTML: (): DOMOutputSpec => ["div", { class: "oto-editeur-citation", role: "note" }, 0] },
       code: { renderHTML: (): DOMOutputSpec => ["pre", { class: "oto-editeur-code" }, ["code", 0]] },
-      // « Voir le code » se déplie sous le dessin sans que l'éditeur prenne le clic : le dessin reste, la source ne s'ouvre pas.
-      mermaid: { addNodeView: () => ReactNodeViewRenderer(VueDuDiagramme, { stopEvent: ({ event }) => event.target instanceof Element && event.target.closest(".oto-editeur-diagramme-lu details") !== null }) },
+      // Le diagramme au repos prend lui-même ses appuis : « Voir le code » se déplie sous le dessin, le reste ouvre la source.
+      mermaid: {
+        // Le texte du code dans un `span`, en ligne dans son `<code>`, comme le nœud de code : dans le `div` par défaut,
+        // WebKit sortait de la dernière ligne par Fin, et Entrée ouvrait un Texte après le diagramme.
+        addNodeView: () => ReactNodeViewRenderer(VueDuDiagramme, { stopEvent: ({ event }) => event.target instanceof Element && event.target.closest(".oto-editeur-diagramme-lu") !== null, contentDOMElementTag: "span" } as Partial<ReactNodeViewRendererOptions>),
+      },
       list: {
         renderHTML: ({ node }: { node: Noeud }): DOMOutputSpec => {
           const donnees = (node.attrs.donnees ?? {}) as Record<string, unknown>
@@ -281,6 +287,8 @@ function clavierDeLaVue(options: OptionsDeLaVue) {
           return true
         },
         "Mod-Enter": () => editor.commands.exitCode(),
+        Home: () => allerAuBordDeLaLigne(editor, -1),
+        End: () => allerAuBordDeLaLigne(editor, 1),
         // Le bloc du curseur d'un rang, un titre avec sa section, comme dans l'éditeur actuel (⌥↑, ⌥↓).
         "Alt-ArrowUp": () => deplacerLeBloc(editor, -1, options),
         "Alt-ArrowDown": () => deplacerLeBloc(editor, 1, options),
@@ -309,7 +317,7 @@ function clavierDeLaVue(options: OptionsDeLaVue) {
       return [...reglesDesPrefixes(this.editor), regleDuLienTape(this.editor), markInputRule({ find: /(?:^|\s)(`(?!\s+`)([^`]+)`(?!\s+`))$/, type: this.editor.schema.marks.codeEnLigne, getAttributes: { delimiteur: "`" } })]
     },
     addProseMirrorPlugins() {
-      return [history({ newGroupDelay: 500 }), clicSurUnLien(), autoliens(), liensCoupes(), correcteurCoupeSurLesLiens(), plisDesTitres(), pressePapiers(options.collage), invites(), gestesAuDoigt()]
+      return [history({ newGroupDelay: 500 }), clicSurUnLien(), autoliens(), liensCoupes(), correcteurCoupeSurLesLiens(), plisDesTitres(), pressePapiers(options.collage), blocCommente(), invites(), gestesAuDoigt()]
     },
   })
 }

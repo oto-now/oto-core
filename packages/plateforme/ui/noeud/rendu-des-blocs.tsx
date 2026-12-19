@@ -289,7 +289,7 @@ function Cases({ bloc, ...liens }: RenduProps) {
  * Un bloc à légende (code, diagramme) : l'en-tête du bloc de code du design system, puis le texte préformaté, sur le
  * fond sombre du code (`data-kind`).
  */
-function Preformate({ id, legende, texte, genre }: { id?: string; legende: string; texte: string; genre: "code" | "mermaid" }) {
+export function Preformate({ id, legende, texte, genre }: { id?: string; legende: string; texte: string; genre: "code" | "mermaid" }) {
   return (
     <figure id={id} data-kind={genre} className={`oto-code ${APRES}`}>
       <figcaption className="oto-code-head">{legende}</figcaption>
