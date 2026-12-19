@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Seule la personne d'un espace personnel déplace un nœud de son Privé (règle provisoire décidée par Alexis le 18/12/2026,
 // fond à discuter avec JB dans l'issue #415 ; `droits-d-acces.md` § Propriétaires, déplacements, personnel ; migration
-// 20261218125549). Sur une vraie base : un gestionnaire par règle, l'administratrice et la responsable d'une équipe qui
+// 20261219033238). Sur une vraie base : un gestionnaire par règle, l'administratrice et la responsable d'une équipe qui
 // gèrent un nœud du Privé d'une autre personne ne le déplacent pas, ni ne le rangent parmi ses frères, ni ne le
 // restaurent sous un autre parent ; le service le refuse avant toute écriture, et la base refuse le changement de parent
 // sous leur session (`nodes_gesture_guard`). La personne du Privé déplace ses nœuds dans son Privé et hors de lui ;
@@ -23,7 +23,7 @@ import type { Person } from "../helpers/reference-org"
 import { seedReferenceOrg, type ReferenceOrgSql } from "../helpers/reference-org-sql"
 import { asCaller, failureOf, seedWithAdmin, SQL_SKIP_REASON, sqlConfigured, type SeededData } from "../helpers/sql"
 
-const VERSION = "20261218125549"
+const VERSION = "20261219033238"
 const pending = (await pendingMigrations()).includes(VERSION)
 const SETUP_TIMEOUT = 180_000
 const NETWORK_TIMEOUT = 60_000
@@ -39,7 +39,7 @@ const suite = !sqlConfigured
   ? `only the person of a private space moves its nodes (${SQL_SKIP_REASON})`
   : pending
     ? `only the person of a private space moves its nodes (${pendingReason([VERSION])})`
-    : "only the person of a private space moves its nodes, in the service and in the base (20261218125549)"
+    : "only the person of a private space moves its nodes, in the service and in the base (20261219033238)"
 
 describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, () => {
   let seed: SeededData
