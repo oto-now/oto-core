@@ -5,14 +5,14 @@
 // personnel, jamais en clair en base ni au journal ; un `state` inconnu, rejoué, échu ou d'une autre personne refusé ;
 // l'appel par `callFunction` sur le compte de la personne sans le nommer ; le renouvellement à l'échéance et après un
 // 401, la rotation du jeton de rafraîchissement, un seul renouvellement pour deux appels simultanés ; un renouvellement refusé qui passe le compte à reconnecter, et la
-// reconnexion ; le compte partagé, qui suit le chemin de tout compte personnel ; le compte fait à la main et la saisie
+// reconnexion ; un compte désactivé reconnecté seulement sous les contrôles de sa réactivation ; le compte partagé, qui suit le chemin de tout compte personnel ; le compte fait à la main et la saisie
 // d'un secret refusés ; un connecteur à niveaux d'accès (droits de `full` demandés) dont l'identité se lit à une
 // adresse complète, et son refus quand la réponse ne dit pas qui a consenti. Un fournisseur OAuth simulé tient lieu du
 // tiers : `fetch` remplacé, aucun réseau. Jetons et secrets tirés à l'exécution.
 import { createHash, randomBytes } from "crypto"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { handlePlateforme } from "@otomata_tech/oto_platform/api"
-import { callFunction, createAccount, setAccountSecret, setAccountRule } from "@otomata_tech/oto_platform/server"
+import { callFunction, createAccount, disableAccount, registerOrgLimits, setAccountSecret, setAccountRule } from "@otomata_tech/oto_platform/server"
 import { connectionStep } from "../../packages/plateforme/server/connectors/connect-page"
 import { startConnectorConsent } from "../../packages/plateforme/server/connectors/consent"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
@@ -508,6 +508,44 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     } finally {
       await admin`update platform.accounts set status = 'active', status_reason = null where id = ${id}`
     }
+  })
+
+  it("should reconnect a disabled account only under the checks of its enabling: refused at the host's limit, keeping it disabled with its tokens", async () => {
+    await connect("lea")
+    const lea = people.get("lea")
+    if (!lea) throw new Error("people missing")
+    const { id } = await accountOf("lea")
+    const stored = () =>
+      admin<{ status: string; status_reason: string | null; secret_ciphertext: string; token_ciphertext: string }[]>`
+        select status, status_reason, secret_ciphertext, token_ciphertext from platform.accounts where id = ${id}`
+    // Un second compte actif de la même personne, puis la limite d'un compte par personne : le compte désactivé n'y compte
+    // pas, et sa reconnexion la passerait.
+    await connect("lea", who("lea").replace("@", ".bis@"))
+    await disableAccount(lea.db, lea.identity, { account_id: id })
+    const [before] = await stored()
+    expect(before.status).toBe("disabled")
+    try {
+      registerOrgLimits({ read: ({ id: org }) => (org === o.org.id ? { accounts_per_owner_max: 1 } : null) })
+      const { url } = await start("lea", { connector: CONNECTOR, return_to: "/mes-comptes" })
+      const location = await back("lea", provider.authorize(url, who("lea")))
+      expect([location.pathname, Object.fromEntries(location.searchParams)]).toEqual(["/mes-comptes", { consent: "failed", reason: "forbidden" }])
+      // Ni réactivé ni touché : son état, sa raison et ses jetons restent ; le jeton neuf n'est rangé nulle part.
+      expect(await stored()).toEqual([before])
+      const all = JSON.stringify(await admin`select to_jsonb(a) as row from platform.accounts a where org_id = ${o.org.id}`)
+      for (const value of provider.issued().slice(-2)) expect(all).not.toContain(value)
+
+      // De même quand l'hôte n'admet plus de compte personnel.
+      registerOrgLimits({ read: ({ id: org }) => (org === o.org.id ? { account_owner_kinds: ["org"] } : null) })
+      const { url: again } = await start("lea", { connector: CONNECTOR, return_to: "/mes-comptes" })
+      expect(Object.fromEntries((await back("lea", provider.authorize(again, who("lea")))).searchParams)).toEqual({ consent: "failed", reason: "forbidden" })
+      expect(await stored()).toEqual([before])
+    } finally {
+      registerOrgLimits(null)
+      await admin`delete from platform.accounts where org_id = ${o.org.id} and connector = ${CONNECTOR} and owner_user_id = ${o.people.lea.id} and id <> ${id}`
+    }
+    // Sous les limites, consentir de nouveau reprend le même compte, actif.
+    expect(Object.fromEntries((await connect("lea")).searchParams)).toEqual({ consent: "connected", account: label("lea") })
+    expect(await stored()).toEqual([expect.objectContaining({ status: "active", status_reason: null })])
   })
 
   it("should share the account of a consent like any personal account: used by whoever receives it when named, renewed by its owner only", async () => {

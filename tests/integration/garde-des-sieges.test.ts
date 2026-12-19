@@ -3,7 +3,8 @@
 // base et par la vraie porte : pour un connecteur à sièges (`host_seats_max`), seule une personne qui tient un siège
 // valide (désignée, parmi les `max` premières) relie un compte, au départ (`POST hosted-link`, avant tout appel au tiers,
 // relien direct compris), au retour (`GET hosted-link/callback`, sous le verrou de la ligne de membre, face à un retrait
-// concurrent) et à la réactivation d'un compte relié (`enableAccount`). Sans source de limites, rien ne change ; une source sans
+// concurrent) et à la réactivation d'un compte relié (`enableAccount`, par le contrôle qu'elle partage avec la reconnexion d'un
+// consentement, `reactivationRefusal`). Sans source de limites, rien ne change ; une source sans
 // `host_seats_max` pour le connecteur refuse en `internal`, sans rien écrire. Un faux port
 // du branchement tient lieu du tiers : aucun réseau. Clé et identifiants tirés à l'exécution.
 import { randomBytes } from "crypto"
@@ -11,11 +12,13 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { handlePlateforme } from "@otomata_tech/oto_platform/api"
 import { assignConnectorSeat, enableAccount, registerOrgLimits, removeConnectorSeat } from "@otomata_tech/oto_platform/server"
 import type { OrgLimits } from "../../packages/plateforme/schemas"
+import { reactivationRefusal } from "../../packages/plateforme/server/connectors/account-changes"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import { startHostedLink } from "../../packages/plateforme/server/connectors/hosted-link"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import { resolveIdentity, type Identity } from "../../packages/plateforme/server/identity"
+import { orgLimits } from "../../packages/plateforme/server/limits"
 import { fakeHostedLinks, hostedConnector } from "../factories/described-connector"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
@@ -327,8 +330,13 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect([refused.code, refused.details?.reason, refused.details?.administrators]).toEqual(["forbidden", "seat_required", [{ name: expect.any(String) }]])
     expect(refused.message).toMatch(new RegExp(`^You have no seat for ${LABEL} in ${o.org.name}: ask `))
     expect((await accountsOf("lea")).map((row) => [row.status, row.status_reason])).toEqual([["disabled", "seat_removed"]])
+    // Le contrôle commun à la réactivation et à la reconnexion d'un consentement (`reactivationRefusal`) : sans siège.
+    const check = async () =>
+      lea.db.tx(async (sql) => reactivationRefusal(sql, { db: lea.db, identity: lea.identity, limits: await orgLimits(lea.identity.org) }, { id: account.id, connector: CONNECTOR, owner: { kind: "user", teamId: null, userId: o.people.lea.id } }), "server")
+    expect(await check()).toBe("seatless")
 
     await designate("lea")
+    expect(await check()).toBeNull()
     const enabled = await enableAccount(lea.db, lea.identity, { account_id: account.id })
     expect(enabled.status).toBe("active")
     expect((await accountsOf("lea")).map((row) => row.status)).toEqual(["active"])
