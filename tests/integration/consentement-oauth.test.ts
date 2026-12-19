@@ -5,7 +5,8 @@
 // personnel, jamais en clair en base ni au journal ; un `state` inconnu, rejoué, échu ou d'une autre personne refusé ;
 // l'appel par `callFunction` sur le compte de la personne sans le nommer ; le renouvellement à l'échéance et après un
 // 401, la rotation du jeton de rafraîchissement, un seul renouvellement pour deux appels simultanés ; un renouvellement refusé qui passe le compte à reconnecter, et la
-// reconnexion ; un compte désactivé reconnecté seulement sous les contrôles de sa réactivation ; le compte partagé, qui suit le chemin de tout compte personnel ; le compte fait à la main et la saisie
+// reconnexion ; un compte désactivé reconnecté seulement sous les contrôles de sa réactivation, un compte neuf sous les
+// capacités de l'hôte ; le compte partagé, qui suit le chemin de tout compte personnel ; le compte fait à la main et la saisie
 // d'un secret refusés ; un connecteur à niveaux d'accès (droits de `full` demandés) dont l'identité se lit à une
 // adresse complète, et son refus quand la réponse ne dit pas qui a consenti. Un fournisseur OAuth simulé tient lieu du
 // tiers : `fetch` remplacé, aucun réseau. Jetons et secrets tirés à l'exécution.
@@ -546,6 +547,46 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     // Sous les limites, consentir de nouveau reprend le même compte, actif.
     expect(Object.fromEntries((await connect("lea")).searchParams)).toEqual({ consent: "connected", account: label("lea") })
     expect(await stored()).toEqual([expect.objectContaining({ status: "active", status_reason: null })])
+  })
+
+  it("should create the account of a new consent only under the host's capacities, like an account created by hand", async () => {
+    await connect("lea")
+    const other = who("lea").replace("@", ".ter@")
+    const accounts = async () => (await admin<{ label: string }[]>`
+      select label from platform.accounts where org_id = ${o.org.id} and connector = ${CONNECTOR} and owner_user_id = ${o.people.lea.id} order by label`).map((row) => row.label)
+    const before = await accounts()
+    try {
+      // Au plafond d'un compte par personne : le consentement d'un second compte est refusé, rien n'est rangé.
+      registerOrgLimits({ read: ({ id: org }) => (org === o.org.id ? { accounts_per_owner_max: 1 } : null) })
+      expect(Object.fromEntries((await connect("lea", other)).searchParams)).toEqual({ consent: "failed", reason: "forbidden" })
+      expect(await accounts()).toEqual(before)
+      // Sans compte personnel admis : de même.
+      registerOrgLimits({ read: ({ id: org }) => (org === o.org.id ? { account_owner_kinds: ["org"] } : null) })
+      expect(Object.fromEntries((await connect("lea", other)).searchParams)).toEqual({ consent: "failed", reason: "forbidden" })
+      expect(await accounts()).toEqual(before)
+      // Le compte déjà actif, lui, se reconnecte au plafond : il y compte déjà.
+      registerOrgLimits({ read: ({ id: org }) => (org === o.org.id ? { accounts_per_owner_max: 1 } : null) })
+      expect(Object.fromEntries((await connect("lea")).searchParams)).toEqual({ consent: "connected", account: label("lea") })
+    } finally {
+      registerOrgLimits(null)
+      await admin`delete from platform.accounts where org_id = ${o.org.id} and connector = ${CONNECTOR} and owner_user_id = ${o.people.lea.id} and lower(label) = lower(${`${other} (${CONNECTOR})`})`
+    }
+  })
+
+  it("should reconnect an active account without reading the host's capacities, even when their source fails", async () => {
+    await connect("lea")
+    const { id } = await accountOf("lea")
+    const read = vi.fn(() => {
+      throw new Error("source down")
+    })
+    try {
+      registerOrgLimits({ read })
+      expect(Object.fromEntries((await connect("lea")).searchParams)).toEqual({ consent: "connected", account: label("lea") })
+      expect(await accountOf("lea")).toMatchObject({ id, status: "active" })
+      expect(read).not.toHaveBeenCalled()
+    } finally {
+      registerOrgLimits(null)
+    }
   })
 
   it("should share the account of a consent like any personal account: used by whoever receives it when named, renewed by its owner only", async () => {

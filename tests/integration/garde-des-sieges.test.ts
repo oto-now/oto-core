@@ -4,7 +4,8 @@
 // valide (désignée, parmi les `max` premières) relie un compte, au départ (`POST hosted-link`, avant tout appel au tiers,
 // relien direct compris), au retour (`GET hosted-link/callback`, sous le verrou de la ligne de membre, face à un retrait
 // concurrent) et à la réactivation d'un compte relié (`enableAccount`, par le contrôle qu'elle partage avec la reconnexion d'un
-// consentement, `reactivationRefusal`). Sans source de limites, rien ne change ; une source sans
+// consentement, `reactivationRefusal`) ; la liaison d'un compte neuf ou désactivé, sous les capacités de l'hôte
+// (`accounts_per_owner_max`, `account_owner_kinds`). Sans source de limites, rien ne change ; une source sans
 // `host_seats_max` pour le connecteur refuse en `internal`, sans rien écrire. Un faux port
 // du branchement tient lieu du tiers : aucun réseau. Clé et identifiants tirés à l'exécution.
 import { randomBytes } from "crypto"
@@ -370,6 +371,49 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     // Parmi les premières désignations : réactivé.
     seats(o, 2)
     expect((await enable()).status).toBe("active")
+  })
+
+  it("should refuse to relink a disabled account beyond the host's limit of accounts per person, leaving it disabled, and relink it under the limit", async () => {
+    limits.set(o.org.id, { host_seats_max: { [CONNECTOR]: 3 }, accounts_per_owner_max: 1 })
+    await designate("lea")
+    const linkedId = `lea-${hex(4)}`
+    await admin`
+      insert into platform.accounts (org_id, connector, owner_kind, owner_user_id, label, mode, status)
+      values (${o.org.id}, ${CONNECTOR}, 'user', ${o.people.lea.id}, ${`Autre ${hex(4)}`}, 'reel', 'active')`
+    const [disabled] = await admin<{ id: string }[]>`
+      insert into platform.accounts (org_id, connector, owner_kind, owner_user_id, label, mode, status, linked_id)
+      values (${o.org.id}, ${CONNECTOR}, 'user', ${o.people.lea.id}, ${`${who("lea")} (${CONNECTOR})`}, 'reel', 'disabled', ${linkedId})
+      returning id`
+    // Son identifiant vit encore chez le tiers : le départ le relie directement, ce qui le réactiverait.
+    fake.state.accounts = [{ id: linkedId, createdAt: new Date().toISOString(), probe: "alive", who: who("lea") }]
+
+    const { status, error } = await start("lea")
+    expect([status, error?.code]).toEqual([403, "forbidden"])
+    expect((await accountsOf("lea")).map((row) => [row.id === disabled.id, row.status])).toEqual([[false, "active"], [true, "disabled"]])
+
+    // Sous la limite, le même départ le relie, actif.
+    limits.set(o.org.id, { host_seats_max: { [CONNECTOR]: 3 }, accounts_per_owner_max: 2 })
+    expect(new URL((await start("lea")).url).searchParams.get("hosted")).toBe("connected")
+    expect((await accountsOf("lea")).map((row) => row.status)).toEqual(["active", "active"])
+  })
+
+  it("should refuse to link a new account beyond the host's limit of accounts per person, or for a host that admits no personal account, linking nothing", async () => {
+    limits.set(o.org.id, { host_seats_max: { [CONNECTOR]: 3 }, accounts_per_owner_max: 1 })
+    await designate("lea")
+    await admin`
+      insert into platform.accounts (org_id, connector, owner_kind, owner_user_id, label, mode, status)
+      values (${o.org.id}, ${CONNECTOR}, 'user', ${o.people.lea.id}, ${`Autre ${hex(4)}`}, 'reel', 'active')`
+    await start("lea")
+    const request = await lastRequest("lea")
+    createdAtThirdParty(request, `lea-${hex(4)}`, "lea")
+
+    expect(outcome(await back("lea", request.id))).toEqual(["failed", "forbidden"])
+    expect((await accountsOf("lea")).map((row) => [row.status, row.linked_id])).toEqual([["active", null]])
+
+    // Sans limite comptée, mais sans compte personnel admis : de même.
+    limits.set(o.org.id, { host_seats_max: { [CONNECTOR]: 3 }, account_owner_kinds: ["org"] })
+    expect(outcome(await back("lea", request.id))).toEqual(["failed", "forbidden"])
+    expect((await accountsOf("lea")).map((row) => [row.status, row.linked_id])).toEqual([["active", null]])
   })
 
   it("should refuse the direct relink of an id linked in another organisation when the person has no seat here, before any call or link", async () => {
