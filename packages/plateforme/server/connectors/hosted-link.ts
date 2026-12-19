@@ -14,6 +14,7 @@ import type { PlatformDb } from "../db"
 import { fromDatabaseError, inTransaction, invalidInput, isUniqueViolation, PlatformError, type PlatformErrorCode } from "../errors"
 import type { Identity, IdentityOrg } from "../identity"
 import type { Tx } from "../sql"
+import { capacityGuard, personalCapacity, type PersonalCapacity } from "./account-changes"
 import { accountRows } from "./account-rows"
 import { labelTaken, summary, type AccountSummary } from "./accounts"
 import { singleAccess } from "./accesses"
@@ -202,15 +203,21 @@ const myHostedAccounts = (sql: Tx, connector: string) =>
 /** Une demande posée : son identifiant, sa date et son échéance, posées par la base. */
 type PostedRequest = { id: string; created_at: Date; expires_at: Date }
 
-/** Ce qu'une liaison écrit : la demande, l'identifiant chez le tiers et sa date, qui il est, le plafond de sièges. */
-type Linking = { requestId: string; id: string; createdAt: Date | null; who: string; seatsMax: number | null }
+/**
+ * Ce qu'une liaison écrit : la demande, l'identifiant chez le tiers et sa date, qui il est, le plafond de sièges, et les
+ * capacités de l'hôte pour un compte personnel (`personalCapacity`), lues hors de la transaction comme toute capacité.
+ */
+type Linking = { requestId: string; id: string; createdAt: Date | null; who: string; seatsMax: number | null; capacity: PersonalCapacity }
 
 /**
  * Lie l'identifiant sur le compte personnel de la personne, par `platform.link_hosted_account`, qui refait les gardes
  * sous verrou et consomme les demandes ouvertes ; le dernier test du compte, qui portait sur l'ancienne session, s'efface
  * dans la même transaction. `seatsMax` : le plafond de sièges de l'hôte pour ce connecteur (`seatCeiling`), que la base
- * applique sous la ligne de membre de la personne ; `null` sans sièges. Rend le compte lié ; un refus de la base, nommé ;
- * une personne sans siège valide, le refus qui nomme les administrateurs (`seat_required`).
+ * applique sous la ligne de membre de la personne ; `null` sans sièges. Le compte que la base crée ou réactive passe, dans
+ * la même transaction, par les capacités de l'hôte (`requireAccountCapacity`, comme `createAccount`) ou par les contrôles
+ * de sa réactivation (`reactivationRefusal`, comme `enableAccount`), le verrou des limites pris avant la base. Rend le
+ * compte lié ; un refus de la base, nommé ; une capacité dépassée (`forbidden`, `reason: limit`), rien n'est lié ; une
+ * personne sans siège valide, le refus qui nomme les administrateurs (`seat_required`).
  */
 async function link(db: PlatformDb, identity: Identity, connector: HostedConnector, linking: Linking): Promise<AccountSummary> {
   const name = connector.definition.name
@@ -220,10 +227,13 @@ async function link(db: PlatformDb, identity: Identity, connector: HostedConnect
       // Bloqué depuis le départ : rien n'est lié.
       const barrier = await barrierIn(sql, identity.org.id, name)
       if (barrier) return { barrier }
+      // La base choisit le compte : l'état des comptes de la personne, lu avant elle, dit ensuite s'il est neuf ou réactivé.
+      const guard = await capacityGuard(sql, linking.capacity)
       const [outcome] = await sql<{ account_id: string | null; refusal: string | null }[]>`
         select account_id, refusal from platform.link_hosted_account(${linking.requestId}::uuid, ${linking.id}, ${linking.createdAt?.toISOString() ?? null}::timestamptz, ${label}, ${linking.seatsMax}::integer)`
-      // Sans siège valide : le refus nomme les administrateurs, lus hors de cette transaction.
-      if (outcome?.refusal === "seat_required") return { seatless: true as const }
+      // Sans siège valide, à la base ou au contrôle du compte écrit : le refus nomme les administrateurs, lus hors de cette
+      // transaction. Une capacité refusée au compte écrit lève : la liaison est annulée avec la transaction.
+      if (outcome?.refusal === "seat_required" || (outcome?.account_id && (await guard(outcome.account_id)) === "seatless")) return { seatless: true as const }
       if (outcome?.refusal) {
         if (!(outcome.refusal in REFUSALS)) {
           console.error(`[platform] link_hosted_account: unknown refusal ${outcome.refusal}`)
@@ -325,7 +335,7 @@ export async function startHostedLink(db: PlatformDb, identity: Identity, input:
     return row
   }, "server")
   if (plan !== null && "relink" in plan) {
-    const account = await link(db, identity, connector, { requestId: posted.id, id: plan.relink, createdAt: null, who: plan.who, seatsMax })
+    const account = await link(db, identity, connector, { requestId: posted.id, id: plan.relink, createdAt: null, who: plan.who, seatsMax, capacity: await personalCapacity(db, identity, name) })
     return { url: returnAddress(options.origin, returnTo, { hosted: "connected", account: account.label }) }
   }
   try {
@@ -418,7 +428,7 @@ export async function linkHostedAccount(db: PlatformDb, identity: Identity, quer
     if ("refusal" in chosen) throw hostedRefusal(chosen.refusal, label)
     const createdAt = ownership.mine.has(chosen.account.id) ? null : chosen.account.createdAt
     const seatsMax = await seatCeiling(identity, name)
-    const account = await link(db, identity, connector, { requestId: parsed.data.request, id: chosen.account.id, createdAt, who: chosen.label, seatsMax })
+    const account = await link(db, identity, connector, { requestId: parsed.data.request, id: chosen.account.id, createdAt, who: chosen.label, seatsMax, capacity: await personalCapacity(db, identity, name) })
     return { account, returnTo }
   } catch (error) {
     if (error instanceof PlatformError) throw new PlatformError(error.code, error.message, { ...error.details, returnTo })
