@@ -75,6 +75,7 @@ export function VueDuDocument(props: VueDuDocumentProps) {
     annoncer: (message, annulable = false) => annoncer.current(message, annulable),
     ouvrirLeLien: () => (selectionVide.current() ? ecrireLeLien.current?.() : ouvrirLeLien.current?.()),
     clavier: { current: null },
+    collage: { current: null },
   }))
   const [extensions] = useState(() => extensionsDeLaVue({ ...gestes, prefixe: prefixeDesPages, cibles }))
   const editor = useEditor({
@@ -102,6 +103,11 @@ export function VueDuDocument(props: VueDuDocumentProps) {
   const lesFichiers = useRef(fichiersEtCadres)
   useEffect(() => {
     lesFichiers.current = fichiersEtCadres
+    // Le collage d'une image et le dépôt d'un fichier passent par les fichiers de la vue (`presse-papiers.ts`).
+    gestes.collage.current = {
+      joindre: (fichier, rang, image) => fichiersEtCadres.joindreLeFichier(fichier, { rang, remplacer: false }, image),
+      annoncer: (message) => annoncer.current(message, false),
+    }
   })
   const [gestesComposes] = useState(() =>
     gestesDesBlocsComposes({
@@ -109,7 +115,7 @@ export function VueDuDocument(props: VueDuDocumentProps) {
       registre,
       enregistrer: () => synchronisation.current?.enregistrer(),
       annoncer: (message) => annoncer.current(message, false),
-      autres: { integrer: (url) => lesFichiers.current.integrer(url), fermerLeDialogue: () => lesFichiers.current.fermer() },
+      autres: { integrer: (url) => lesFichiers.current.integrer(url), fermerLeDialogue: () => lesFichiers.current.fermer(), choisirAuDepot: (option) => lesFichiers.current.choisirAuDepot(option), tableauImporte: (chemin) => lesFichiers.current.tableauImporte(chemin) },
     }),
   )
   const idDeLAnnonce = annonce?.id

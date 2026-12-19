@@ -10,10 +10,14 @@ import type { Editor } from "@tiptap/core"
 import type { Node as Noeud } from "@tiptap/pm/model"
 import { TextSelection } from "@tiptap/pm/state"
 import { useCheminDeLaFile } from "../editeur/file-d-operations"
-import { accepteDe, blocDuFichier, envoyerUnFichier, messageDEnvoi, nommer, useFichiersDeLEditeur, type Genre } from "../editeur/envoi-de-fichier"
+import { fileExtension } from "../../../schemas"
+import { DialogueDesFichiers } from "../editeur/choix-au-depot"
+import { accepteDe, admis, blocDuFichier, envoyerUnFichier, messageDEnvoi, nommer, typesAdmis, useFichiersDeLEditeur, type DialogueDeFichier, type Genre } from "../editeur/envoi-de-fichier"
+import type { OptionDuDepot } from "../editeur/gestes-des-fichiers"
 import { ChoixDeLIntegration } from "../editeur/integration-editee"
 import { FICHIERS } from "../libelles-des-fichiers"
 import { modifierLAtome } from "./blocs-composes"
+import { blocsDuTexteColle } from "./collage"
 import { blocDuNoeud, noeudDuBloc } from "./document"
 import { positionDuBloc } from "./gestes-des-blocs"
 import { BLOC_ATOME } from "./schema"
@@ -40,6 +44,8 @@ export function useFichiersEtCadres(lire: () => Editor | null, annoncer: Annonce
   const { stockage } = useFichiersDeLEditeur()
   const chemin = useCheminDeLaFile()
   const [cadre, setCadre] = useState<Cadre | null>(null)
+  // Le choix au dépôt d'un `.md` ou d'un `.csv`, puis l'import d'un CSV en tableau (`choix-au-depot.tsx`), et leur cible.
+  const [depot, setDepot] = useState<{ dialogue: DialogueDeFichier; cible: Cible } | null>(null)
   const entree = useRef<HTMLInputElement>(null)
   const attente = useRef<Cible | null>(null)
   const envois = useRef(new Set<AbortController>())
@@ -70,8 +76,7 @@ export function useFichiersEtCadres(lire: () => Editor | null, annoncer: Annonce
     })
   }
 
-  const envoyer = async (brut: File) => {
-    const cible = attente.current
+  const envoyer = async (brut: File, cible: Cible | null = attente.current) => {
     if (!cible) return
     const fichier = nommer(brut)
     const controleur = new AbortController()
@@ -87,6 +92,13 @@ export function useFichiersEtCadres(lire: () => Editor | null, annoncer: Annonce
     poser(editor, cible, [noeudDuBloc(blocDuFichier(issue.pret), editor.schema)])
   }
 
+  /** Le contenu d'un `.md`, lu en blocs (`collage.ts`) et posé à la cible. */
+  const insererLeMarkdown = async (fichier: File, cible: Cible) => {
+    const blocs = blocsDuTexteColle(await fichier.text())
+    const editor = lire()
+    if (editor && blocs.length > 0) poser(editor, cible, blocs.map((bloc) => noeudDuBloc(bloc, editor.schema)))
+  }
+
   const rendu: ReactNode = (
     <>
       <input
@@ -99,6 +111,7 @@ export function useFichiersEtCadres(lire: () => Editor | null, annoncer: Annonce
         }}
       />
       {cadre && <ChoixDeLIntegration adresse={cadre.adresse} modifier={"position" in cadre} />}
+      {depot && <DialogueDesFichiers dialogue={depot.dialogue} chemin={chemin} />}
     </>
   )
   return {
@@ -108,8 +121,42 @@ export function useFichiersEtCadres(lire: () => Editor | null, annoncer: Annonce
     ouvrirLeCadre: (cible: Cible) => setCadre({ cible, adresse: "" }),
     modifierLeCadre: (position: number, adresse: string) => setCadre({ position, adresse }),
     integrer,
-    fermer: () => setCadre(null),
+    fermer: () => {
+      setCadre(null)
+      setDepot(null)
+    },
     joindre,
+    /**
+     * Un fichier collé ou lâché (`presse-papiers.ts`), comme dans l'éditeur actuel (`gestes-des-fichiers.ts`) : un `.md`
+     * ou un `.csv` ouvre le choix au dépôt (insérer le contenu ou joindre ; importer en tableau ou joindre) ; un autre
+     * type admis se joint ; sans stockage, un `.md` s'insère, une image le dit ; un type refusé le dit.
+     */
+    joindreLeFichier: (fichier: File, cible: Cible, image: boolean) => {
+      void stockage.connaitre().then((actif) => {
+        const extension = fileExtension(fichier.name)
+        const lu = image ? null : extension === "md" || extension === "csv" ? extension : null
+        if (actif && lu) return setDepot({ dialogue: { genre: "depot", cle: "", fichier, extension: lu }, cible })
+        if (actif && admis(fichier.name, stockage.typesDeLHote())) return void envoyer(fichier, cible)
+        if (!image && (extension === "md" || extension === "markdown")) return void insererLeMarkdown(fichier, cible)
+        annoncer(actif ? FICHIERS.typeRefuse(typesAdmis(stockage.typesDeLHote()).join(", ")) : FICHIERS.desactives)
+      })
+    },
+    /** L'option choisie au dépôt : le contenu inséré, le fichier joint, ou le dialogue d'import d'un CSV. */
+    choisirAuDepot(option: OptionDuDepot) {
+      if (depot?.dialogue.genre !== "depot") return setDepot(null)
+      const { fichier } = depot.dialogue
+      if (option === "tableau") return setDepot({ dialogue: { genre: "import", cle: "", fichier }, cible: depot.cible })
+      setDepot(null)
+      if (option === "contenu") void insererLeMarkdown(fichier, depot.cible)
+      else void envoyer(fichier, depot.cible)
+    },
+    /** Le CSV importé en tableau sous la page : une référence à ce tableau après le bloc, comme dans l'éditeur actuel. */
+    tableauImporte(cheminDuTableau: string) {
+      const editor = lire()
+      const cible = depot?.cible
+      setDepot(null)
+      if (editor && cible) poser(editor, cible, [noeudDuBloc({ type: "reference", text: null, data: { path: cheminDuTableau }, key: null }, editor.schema)])
+    },
   }
 }
 

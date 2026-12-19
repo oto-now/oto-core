@@ -26,6 +26,7 @@ import { gestesAuDoigt, invites } from "./greffons-de-la-vue"
 import { contenuDuTexte } from "./lecture"
 import { autoliens, clicSurUnLien, liensCoupes } from "./liens"
 import { plisDesTitres } from "./plis-des-titres"
+import { pressePapiers, type GestesDuCollage } from "./presse-papiers"
 import { adresseSure, BLOC_ATOME, CASE_A_COCHER, ELEMENT_DE_LISTE, extensionsDuDocument, type Surcharges } from "./schema"
 import { selectionDeBlocs } from "./selection-de-blocs"
 import { VueDUnAtome, VueDuDiagramme } from "./vues-de-noeud"
@@ -38,6 +39,8 @@ export type GestesDeLaVue = {
   ouvrirLeLien: () => void
   /** La liste ouverte prend la touche : `true` si elle la garde. */
   clavier: { current: ((evenement: KeyboardEvent) => boolean) | null }
+  /** Le collage d'une image et le dépôt d'un fichier (`presse-papiers.ts`), servis par la vue. */
+  collage: { current: GestesDuCollage | null }
 }
 
 export type OptionsDeLaVue = GestesDeLaVue & { prefixe: string; cibles?: CiblesDesLiens }
@@ -322,20 +325,11 @@ function clavierDeLaVue(options: OptionsDeLaVue) {
       return [...reglesDesPrefixes(this.editor), regleDuLienTape(this.editor), markInputRule({ find: /(?:^|\s)(`(?!\s+`)([^`]+)`(?!\s+`))$/, type: this.editor.schema.marks.codeEnLigne, getAttributes: { delimiteur: "`" } })]
     },
     addProseMirrorPlugins() {
-      return [
-        history({ newGroupDelay: 500 }),
-        clicSurUnLien(),
-        autoliens(),
-        liensCoupes(),
-        plisDesTitres(),
-        invites(),
-        gestesAuDoigt(),
-      ]
+      return [history({ newGroupDelay: 500 }), clicSurUnLien(), autoliens(), liensCoupes(), plisDesTitres(), pressePapiers(options.collage), invites(), gestesAuDoigt()]
     },
   })
 }
 
-/** Les extensions de la vue : celles du document, avec leur rendu et leurs règles, puis le clavier de la vue. */
 /** Le bloc du curseur d'un rang : la transaction de `deplacerDUnRang`, s'il bouge. */
 function deplacerLeBloc(editor: Editor, pas: -1 | 1): boolean {
   const tr = deplacerDUnRang(editor.state, editor.state.selection.$from.index(0), pas)
@@ -354,6 +348,7 @@ function ordreDesTouches(options: OptionsDeLaVue) {
   ]
 }
 
+/** Les extensions de la vue : celles du document, avec leur rendu et leurs règles, puis le clavier de la vue. */
 export function extensionsDeLaVue(options: OptionsDeLaVue) {
   return [...extensionsDuDocument(surchargesDeLaVue(options)), ...ordreDesTouches(options), clavierDeLaVue(options)]
 }

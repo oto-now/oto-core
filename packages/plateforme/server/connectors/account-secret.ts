@@ -202,8 +202,9 @@ export function applicationMissing(label: string): PlatformError {
  * rafraîchissement (le secret du compte, `secret_ciphertext`), le jeton d'accès (`token_ciphertext`), et leurs
  * écritures. Un jeton de rafraîchissement rendu ne remplace celui qu'on a lu que s'il est encore en place
  * (`secret_updated_at` inchangé) ; sinon un autre renouvellement l'a déjà remplacé, et le sien est gardé. Un
- * consentement qui ne vaut plus passe le compte en `error`, la raison dans `status_reason`, sauf si une reconnexion
- * l'a déjà remplacé ; ses jetons restent, rien ne les purge. Le compte s'ouvre avec sa marque (`remedy` : le compte,
+ * consentement qui ne vaut plus passe le compte en `error`, la raison dans `status_reason`, s'il est encore actif (un
+ * compte désactivé entre-temps le reste, avec sa raison) et sauf si une reconnexion l'a déjà remplacé ; ses jetons
+ * restent, rien ne les purge. Le compte s'ouvre avec sa marque (`remedy` : le compte,
  * s'il est celui de l'appelant, et à qui demander).
  */
 async function consentOpener(
@@ -246,7 +247,7 @@ async function consentOpener(
       async revoked(reason) {
         await inTransaction(db, "consent: revoked", (sql) => sql`
           update platform.accounts set status = 'error', status_reason = ${cut(reason, 500)}
-           where id = ${id} and secret_updated_at is not distinct from ${secret.version}::text::timestamptz`, "server")
+           where id = ${id} and status = 'active' and secret_updated_at is not distinct from ${secret.version}::text::timestamptz`, "server")
         console.error(`[platform] connector ${definition.name}: the consent of account ${id} no longer holds, account to connect again`)
         return remedy.refuse(reconnectSaid(definition.name, account.label, reason, own))
       },
