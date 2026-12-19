@@ -38,4 +38,6 @@ export const EDITEUR_RICHE = {
   nouveauLien: "Nouveau lien",
   texteRefuse: "Le texte d'un lien ne peut pas être vide.",
   cheminRefuse: "Le chemin d'une page ne peut pas être vide.",
+  /** La poignée d'un bloc (étape 5), nommée comme dans l'éditeur actuel. */
+  actionsSurLeBloc: (mots: string) => `Actions sur ce bloc — ${mots}`,
 } as const

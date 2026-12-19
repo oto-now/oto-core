@@ -188,8 +188,8 @@ function BarreDuLien({ editor, lien, ouvrirParLeDoigt, prefixe, garder, lacher, 
     const minuteur = setTimeout(() => setCopie(false), DUREE_DE_COPIE_MS)
     return () => clearTimeout(minuteur)
   }, [copie])
-  const { from, to } = etendue(lien)
-  const cadre = posToDOMRect(editor.view, from, to)
+  // Au-dessus du début du lien : un lien coupé sur deux lignes a un cadre de la largeur de la colonne.
+  const debut = editor.view.coordsAtPos(etendue(lien).from, 1)
   const adresse = adresseDe(lien, prefixe)
   return (
     <div
@@ -197,7 +197,7 @@ function BarreDuLien({ editor, lien, ouvrirParLeDoigt, prefixe, garder, lacher, 
       role="toolbar"
       aria-label={EDITEUR_RICHE.bulleDuLien}
       className="oto-pop oto-editeur-barre-du-lien"
-      style={{ top: cadre.top - 6, left: Math.min(Math.max(cadre.left, 8), window.innerWidth - 260) }}
+      style={{ top: debut.top - 6, left: Math.min(Math.max(debut.left, 8), window.innerWidth - 260) }}
       title={adresse}
       onMouseEnter={garder}
       onMouseLeave={lacher}
@@ -287,13 +287,14 @@ function EditionDuLien({ editor, cible, fermer }: { editor: Editor; cible: Cible
 
   const { from, to } = cible ? etendue(cible) : editor.state.selection
   const cadre = posToDOMRect(editor.view, from, to)
+  const debut = editor.view.coordsAtPos(from, 1)
   return (
     <div
       ref={bulle}
       role="dialog"
       aria-label={EDITEUR_RICHE.bulleDuLien}
       className="oto-pop oto-editeur-bulle"
-      style={{ top: cadre.bottom + 6, left: Math.min(Math.max(cadre.left, 8), window.innerWidth - 340) }}
+      style={{ top: cadre.bottom + 6, left: Math.min(Math.max(debut.left, 8), window.innerWidth - 340) }}
       onKeyDown={(evenement) => {
         if (evenement.key !== "Escape") return
         evenement.preventDefault()

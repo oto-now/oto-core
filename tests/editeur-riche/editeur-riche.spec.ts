@@ -29,7 +29,7 @@ async function placer(page: Page, rang: number, decalage: number | null = null) 
       let position = 0
       for (let un = 0; un < rang; un++) position += editeur.state.doc.child(un).nodeSize
       const noeud = editeur.state.doc.child(rang)
-      editeur.commands.focus()
+      editeur.view.focus()
       editeur.commands.setTextSelection(decalage === null ? position + noeud.nodeSize - 1 : position + 1 + decalage)
     },
     [rang, decalage] as const,
@@ -37,6 +37,18 @@ async function placer(page: Page, rang: number, decalage: number | null = null) 
 }
 
 /** Le texte stocké du bloc de rang `rang`. */
+/**
+ * Un point sur le début de la dernière ligne d'un lien : le centre de son cadre tombe hors de lui quand il est coupé sur
+ * deux lignes, et la fin de la première ligne d'un bloc survolé porte ses gestes (« Commenter ce bloc », « Historique »).
+ */
+async function pointDuLien(page: Page, nom: string) {
+  const lien = page.locator(".oto-editeur-riche-texte").getByRole("link", { name: nom })
+  await lien.scrollIntoViewIfNeeded()
+  const lignes = await lien.evaluate((lien) => [...lien.getClientRects()].map(({ x, y, height }) => ({ x, y, height })))
+  const derniere = lignes[lignes.length - 1]
+  return { x: derniere.x + 4, y: derniere.y + derniere.height / 2 }
+}
+
 const stocke = (page: Page, rang: number) => page.evaluate((rang) => window.banc.blocs[rang].text, rang)
 
 /** Les blocs stockés de `de` à `a` (exclu), sans leur identité. */
@@ -179,6 +191,21 @@ test.describe("les liens de l'éditeur riche", () => {
     // Le texte montré (`innerText`), sans le milieu caché de l'adresse.
     await expect.poll(() => paragraphe.evaluate((element) => (element as HTMLElement).innerText.trim()), POLL).toBe("Le guide complet de la première semaine : https://documentation.exemple.test/…omplete.html")
     expect(await page.evaluate(() => window.banc.blocs.find((bloc) => bloc.text?.startsWith("Le guide complet"))?.text)).toContain("?version=2026&format=long")
+    // Écrire dans le texte qui la porte ne la déplie pas : la ligne ne s'allonge pas sous la frappe.
+    await page.evaluate(() => {
+      const editeur = (globalThis.document.querySelector(".oto-editeur-riche-texte") as HTMLElement & { editor: Editor }).editor
+      let fin = 0
+      editeur.state.doc.forEach((noeud, position) => {
+        if (noeud.textContent.startsWith("Le guide complet")) fin = position + noeud.nodeSize - 1
+      })
+      editeur.view.focus()
+      editeur.commands.setTextSelection(fin)
+    })
+    await page.keyboard.type(" et la suite")
+    await expect.poll(() => paragraphe.evaluate((element) => (element as HTMLElement).innerText.trim()), POLL).toBe("Le guide complet de la première semaine : https://documentation.exemple.test/…omplete.html et la suite")
+    await page.keyboard.press("Home")
+    await page.keyboard.type("Lire ")
+    await expect.poll(() => paragraphe.evaluate((element) => (element as HTMLElement).innerText.trim()), POLL).toContain("https://documentation.exemple.test/…omplete.html et la suite")
   })
 
   test("ouvre un lien au clic : une adresse web dans un nouvel onglet, une page d'oto dans l'onglet", async ({ page, context }) => {
@@ -188,13 +215,14 @@ test.describe("les liens de l'éditeur riche", () => {
     const [onglet] = await Promise.all([context.waitForEvent("page"), document(page).getByRole("link", { name: "https://exemple.test/b" }).click()])
     await onglet.waitForURL(/exemple\.test\/b/)
     await onglet.close()
-    await document(page).getByRole("link", { name: "Matériel du poste" }).click()
+    const point = await pointDuLien(page, "Matériel du poste")
+    await page.mouse.click(point.x, point.y)
     await expect(page).toHaveURL(/#\/n\/rh\/accueil\/materiel$/)
   })
 
   test("montre au survol d'un lien la barre Copier et Modifier, qui reste quand le pointeur y passe", async ({ page, browserName }) => {
-    const lien = document(page).getByRole("link", { name: "Matériel du poste" })
-    await lien.hover()
+    const point = await pointDuLien(page, "Matériel du poste")
+    await page.mouse.move(point.x, point.y)
     const barre = page.getByRole("toolbar", { name: "Lien" })
     await expect(barre).toBeVisible()
     await barre.getByRole("button", { name: "Modifier" }).hover()
@@ -212,7 +240,8 @@ test.describe("les liens de l'éditeur riche", () => {
 
   test("modifie un lien par la barre, et par ⌘K le curseur dans le lien", async ({ page }) => {
     const ligne = () => page.evaluate(() => window.banc.blocs.find((bloc) => bloc.text?.startsWith("Dès la signature"))?.text)
-    await document(page).getByRole("link", { name: "Matériel du poste" }).hover()
+    const point = await pointDuLien(page, "Matériel du poste")
+    await page.mouse.move(point.x, point.y)
     await page.getByRole("toolbar", { name: "Lien" }).getByRole("button", { name: "Modifier" }).click()
     const bulle = page.getByRole("dialog", { name: "Lien" })
     await bulle.getByLabel("Texte", { exact: true }).fill("Le matériel")

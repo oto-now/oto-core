@@ -20,16 +20,29 @@ async function finDuBloc(page: Page, rang: number) {
     const editeur = (globalThis.document.querySelector(".oto-editeur-riche-texte") as HTMLElement & { editor: Editor }).editor
     let position = 0
     for (let un = 0; un <= rang; un++) position += editeur.state.doc.child(un).nodeSize
-    editeur.commands.focus()
+    editeur.view.focus()
     editeur.commands.setTextSelection(position - 1)
   }, rang)
+}
+
+/**
+ * Un point sur le début de la dernière ligne d'un lien : le centre de son cadre tombe hors de lui quand il est coupé sur
+ * deux lignes, et la fin de la première ligne d'un bloc survolé porte ses gestes (« Commenter ce bloc », « Historique »).
+ */
+async function pointDuLien(page: Page, nom: string) {
+  const lien = page.locator(".oto-editeur-riche-texte").getByRole("link", { name: nom })
+  await lien.scrollIntoViewIfNeeded()
+  const lignes = await lien.evaluate((lien) => [...lien.getClientRects()].map(({ x, y, height }) => ({ x, y, height })))
+  const derniere = lignes[lignes.length - 1]
+  return { x: derniere.x + 4, y: derniere.y + derniere.height / 2 }
 }
 
 /** Un appui hors de toute bulle : sur le titre de la page. */
 const appuiDehors = (page: Page) => page.getByRole("heading", { level: 1 }).click()
 
 async function ouvrirLaBulle(page: Page) {
-  await documentDe(page).getByRole("link", { name: "Matériel du poste" }).hover()
+  const point = await pointDuLien(page, "Matériel du poste")
+  await page.mouse.move(point.x, point.y)
   await page.getByRole("toolbar", { name: "Lien" }).getByRole("button", { name: "Modifier" }).click()
   return page.getByRole("dialog", { name: "Lien" })
 }
@@ -69,7 +82,8 @@ test("la bulle d'édition d'un lien se ferme sur Échap sans rien enregistrer, l
 })
 
 test("la barre d'un lien se ferme au clic dehors et sur Échap", async ({ page }) => {
-  await documentDe(page).getByRole("link", { name: "Matériel du poste" }).hover()
+  const point = await pointDuLien(page, "Matériel du poste")
+  await page.mouse.move(point.x, point.y)
   const barre = page.getByRole("toolbar", { name: "Lien" })
   await expect(barre).toBeVisible()
   await appuiDehors(page)
@@ -133,7 +147,8 @@ test.describe("au doigt", () => {
 
   test("un toucher sur un lien montre la barre Ouvrir, Copier, Modifier, sans ouvrir le lien", async ({ page }) => {
     const avant = page.url()
-    await documentDe(page).getByRole("link", { name: "Matériel du poste" }).tap()
+    const point = await pointDuLien(page, "Matériel du poste")
+    await page.touchscreen.tap(point.x, point.y)
     const barre = page.getByRole("toolbar", { name: "Lien" })
     await expect(barre).toBeVisible()
     await expect(barre.getByRole("button")).toHaveText(["Ouvrir", "Copier", "Modifier"])

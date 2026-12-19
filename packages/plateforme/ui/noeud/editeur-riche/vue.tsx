@@ -8,6 +8,7 @@
 // (étape 6), les conflits ouverts, chacun avec ses trois gestes. Chargée par `import()` (`editeur-riche.tsx`) : une page
 // lue, ou écrite avec l'éditeur actuel, ne télécharge pas TipTap.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { undo } from "@tiptap/pm/history"
 import { EditorContent, useEditor } from "@tiptap/react"
 import type { BlockView, NodeKind } from "../../../schemas"
 import type { Resultat } from "../../api/resultat"
@@ -23,7 +24,9 @@ import { morceauDuTexteColle } from "./collage"
 import { documentDesBlocs } from "./document"
 import { extensionsDeLaVue, type GestesDeLaVue } from "./extensions-de-la-vue"
 import { BulleDuLien } from "./bulle-du-lien"
+import { Gouttiere } from "./gouttiere"
 import { MenuDeMiseEnForme } from "./menu-de-mise-en-forme"
+import { PiedDuDocument } from "./pied-du-document"
 import { ListesDeSaisie } from "./saisies-de-la-vue"
 import { schemaDuDocument } from "./schema"
 import { lireLaPage, SynchronisationDuDocument, type EtatDeLaSynchronisation } from "./synchronisation"
@@ -40,6 +43,9 @@ export type VueDuDocumentProps = {
   /** Une page vide dont le titre est écrit : le document prend le focus à l'ouverture (AC-g2 d'E11-S05). */
   focusALOuverture?: boolean
 }
+
+/** Dix secondes : le temps de lire l'annonce d'un geste et de l'annuler, comme dans l'éditeur actuel. */
+const DUREE_D_ANNONCE_MS = 10_000
 
 const ETAT_VIDE: EtatDeLaSynchronisation = { conflits: [], alerte: null, retenus: [], annonce: null, occupee: false }
 
@@ -111,8 +117,13 @@ export function VueDuDocument(props: VueDuDocumentProps) {
   const ouvrirLeLien = useRef<(() => void) | null>(null)
   const ecrireLeLien = useRef<(() => void) | null>(null)
   const selectionVide = useRef<() => boolean>(() => true)
+  // L'annonce d'un geste sur des blocs (supprimés, déplacés, copiés), dix secondes, « Annuler » quand il se défait.
+  const [annonce, setAnnonce] = useState<{ id: number; message: string; annulable: boolean } | null>(null)
+  const annoncer = useRef((message: string, annulable: boolean) => setAnnonce((avant) => ({ id: (avant?.id ?? 0) + 1, message, annulable })))
+  const [zone, setZone] = useState<HTMLDivElement | null>(null)
   const [gestes] = useState<GestesDeLaVue>(() => ({
     enregistrer: () => synchronisation.current?.enregistrer(),
+    annoncer: (message, annulable = false) => annoncer.current(message, annulable),
     ouvrirLeLien: () => (selectionVide.current() ? ecrireLeLien.current?.() : ouvrirLeLien.current?.()),
     clavier: { current: null },
   }))
@@ -132,6 +143,12 @@ export function VueDuDocument(props: VueDuDocumentProps) {
     onBlur: () => synchronisation.current?.enregistrer(),
   })
   const [etat, setEtat] = useState<EtatDeLaSynchronisation>(ETAT_VIDE)
+  const idDeLAnnonce = annonce?.id
+  useEffect(() => {
+    if (idDeLAnnonce === undefined) return
+    const minuteur = setTimeout(() => setAnnonce(null), DUREE_D_ANNONCE_MS)
+    return () => clearTimeout(minuteur)
+  }, [idDeLAnnonce])
 
   useEffect(() => {
     if (!editor) return
@@ -176,12 +193,29 @@ export function VueDuDocument(props: VueDuDocumentProps) {
             </p>
           ))}
         </div>
-        <EditorContent editor={editor} />
+        <div ref={setZone} className="oto-editeur-zone">
+          <EditorContent editor={editor} />
+          {editor && <PiedDuDocument editor={editor} />}
+          {editor && <Gouttiere editor={editor} zone={zone} annoncer={(message) => gestes.annoncer(message, true)} />}
+        </div>
         {editor && <MenuDeMiseEnForme editor={editor} ouvrirLeLien={ouvrirLeLien} />}
         {editor && <ListesDeSaisie editor={editor} clavier={gestes.clavier} />}
         {editor && <BulleDuLien editor={editor} prefixe={prefixeDesPages} ecrire={ecrireLeLien} />}
-        <p role="status" className="oto-caption min-h-5">
-          {etat.annonce?.message}
+        <p role="status" className="oto-caption flex min-h-5 flex-wrap items-center gap-2">
+          {annonce?.message ?? etat.annonce?.message}
+          {annonce?.annulable && editor && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                undo(editor.state, editor.view.dispatch)
+                setAnnonce(null)
+                editor.view.focus()
+              }}
+            >
+              Annuler
+            </Button>
+          )}
         </p>
       </Reader>
     </ContexteDesLiens.Provider>

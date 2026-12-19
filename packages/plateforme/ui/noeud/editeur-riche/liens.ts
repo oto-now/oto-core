@@ -125,22 +125,21 @@ const ellipse = () => {
 }
 
 /**
- * Une adresse nue longue se montre coupée au milieu, comme à la lecture (E11-S15, AC-b10) ; le curseur dedans la montre
- * entière, pour l'écrire. Le texte du document, et donc le markdown stocké, garde l'adresse entière.
+ * Une adresse nue longue se montre coupée au milieu, comme à la lecture (E11-S15, AC-b10), et le reste pendant qu'on écrit
+ * autour d'elle ou dedans (décision de JB du 18/12/2026) : la ligne ne s'allonge jamais sous la frappe. Son adresse se
+ * change par la bulle du lien. Le texte du document, et donc le markdown stocké, garde l'adresse entière.
  */
 export function liensCoupes(): Plugin {
   const decorer = (etat: EditorState) => {
     const decorations: Decoration[] = []
     const type = etat.schema.marks.lien
-    const { from, to } = etat.selection
     etat.doc.descendants((noeud, position) => {
       if (!noeud.isText) return
       const marque = noeud.marks.find((une) => une.type === type)
       const href: unknown = marque?.attrs.href
       if (!marque || typeof href !== "string" || marque.attrs.forme === "markdown") return
       const parties = partiesMontrees(noeud.text ?? "", href)
-      const fin = position + noeud.nodeSize
-      if (!parties || (from <= fin && to >= position)) return
+      if (!parties) return
       const cache = (de: number, a: number) => a > de && decorations.push(Decoration.inline(position + de, position + a, { class: "oto-editeur-cache" }))
       decorations.push(Decoration.widget(position + parties.tete, ellipse, { side: -1, ignoreSelection: true }))
       cache(parties.tete, parties.queue[0])
