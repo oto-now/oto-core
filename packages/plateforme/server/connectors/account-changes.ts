@@ -134,13 +134,24 @@ export async function personalCapacity(db: PlatformDb, identity: Identity, conne
 }
 
 /**
+ * Les capacités de l'hôte pour un compte personnel de la personne connectée et le plafond de sièges du connecteur qu'elles
+ * donnent (`seatsMaxIn`), d'une seule lecture chez l'hôte : la liaison d'un compte hébergé lit l'un et l'autre.
+ */
+export async function personalSeating(db: PlatformDb, identity: Identity, connector: string): Promise<{ capacity: PersonalCapacity; seatsMax: number | null }> {
+  const capacity = await personalCapacity(db, identity, connector)
+  return { capacity, seatsMax: seatsMaxIn(capacity.scope.limits, identity, connector) }
+}
+
+/**
  * Le contrôle d'un compte qu'une écriture de la base choisit et écrit actif (la liaison d'un compte hébergé,
  * `link_hosted_account`), dans la même transaction. Avant l'écriture : le verrou des limites, dans l'ordre du retrait d'un
  * siège (organisation, ligne de membre, identifiants), puis l'état des comptes du propriétaire. Rend le contrôle à
  * appeler après l'écriture avec le compte écrit : neuf, les capacités de sa création (`requireAccountCapacity`, comme
  * `createAccount`) ; désactivé, celles de sa réactivation (`reactivationRefusal`, comme `enableAccount`) ; déjà actif ou
  * à reconnecter, rien. `seatless` : sans siège valide ; un refus lève, et l'écriture s'annule avec la transaction. Le
- * nombre de comptes actifs est tenu sous le verrou des limites jusqu'à la fin de la transaction.
+ * nombre de comptes actifs est tenu sous le verrou des limites jusqu'à la fin de la transaction. L'état d'avant se lit
+ * sans verrou de ligne : verrouiller les comptes ici inverserait l'ordre des verrous (limites, puis ligne de membre, puis
+ * identifiants, que prend ensuite `link_hosted_account`).
  */
 export async function capacityGuard(sql: Tx, capacity: PersonalCapacity): Promise<(id: string) => Promise<"seatless" | null>> {
   const { scope, connector, owner } = capacity
