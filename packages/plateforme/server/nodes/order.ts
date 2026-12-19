@@ -6,10 +6,11 @@
 // `set_updated_at_position`, HN-E05S10e-1).
 // Décidé par le service : l'écriture du dossier parent, comme y ajouter une page (décision d'Alexis du 18/12/2026 : gérer
 // la page ne suffit pas, l'ordre appartient à son dossier) ; le frère visé doit être visible et du même parent. Sans
-// lui, le rail ne range que par chemin. Règle provisoire du 18/12/2026 (décidée par Alexis, issue #415) : un nœud du
-// Privé d'une autre personne ne se range pas (`refuseOthersPrivateMove`) ; la renumérotation des frères qu'un rangement
-// entraîne n'en est pas un. La base juge la position de même (`nodes_gesture_guard`, migration 20261219033238 :
-// l'écriture du parent).
+// lui, le rail ne range que par chemin. Le Privé d'une autre personne (décidé par JB le 18/12/2026, issue #415) : un
+// nœud rangé dans ce Privé ne s'y range que par qui gère son dossier, en plus de l'écrire (`refuseOthersPrivateMove`) ;
+// rangé hors de ce Privé, le lieu décide : l'écriture du dossier suffit. La renumérotation des frères qu'un rangement
+// entraîne n'en est pas un. La base juge la position par l'écriture du parent seule (`nodes_gesture_guard`, migration
+// 20261219033238, gardée par 20261219133627) : elle ne distingue pas le nœud rangé des frères renumérotés.
 import { placeNodeSchema } from "../../schemas"
 import { ACCESS_LEVELS, describeOwner, nodeLevel } from "../access"
 import type { PlatformDb } from "../db"
@@ -85,8 +86,8 @@ export async function placeNode(db: PlatformDb, identity: Identity, input: unkno
     const who = owner ? await describeOwner(db, identity, owner) : "those who can write in it"
     throw new PlatformError("forbidden", `Changing the order of the pages in ${folder} needs the right to write in that folder, reserved to ${who}. Ask them for access.`)
   }
-  // Règle provisoire du 18/12/2026 (#415) : un nœud du Privé d'une autre personne ne se range pas parmi ses frères.
-  await refuseOthersPrivateMove(db, identity, node)
+  // Le Privé d'une autre personne (#415) : y ranger un nœud demande aussi de gérer son dossier.
+  await refuseOthersPrivateMove(db, identity, node, null)
   const sibling = after === null ? null : await findNode(db, identity, after)
   if (after !== null && !sibling) throw unknownNode(after, identity.org.prefix)
   if (sibling && (sibling.node.id === node.id || sibling.node.parent_id !== node.parent_id)) {
