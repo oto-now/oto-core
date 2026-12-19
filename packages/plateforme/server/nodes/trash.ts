@@ -23,7 +23,7 @@ import { findTarget, NODE_SQL_COLUMNS, nodeAddress, type NodeRow, type NodeTarge
 import { structureOf } from "./move"
 import { freePath, lastSegment } from "./segments"
 import { sharedWith, sharedWithLine } from "./trash-impact"
-import { ownerOf, refuseOthersPrivateMove, teamOf } from "./view"
+import { inOwnPrivateSpace, memberNames, ownerOf, refuseOthersPrivateMove, teamOf } from "./view"
 
 /** Jours passés à la corbeille avant la purge (AC-b11). */
 export const TRASH_DAYS = 30
@@ -70,37 +70,49 @@ async function refuseStructure(db: PlatformDb, identity: Identity, node: NodeRow
   throw new PlatformError("invalid_arguments", `${node.path} cannot be deleted: ${reasons[structure.kind]}`)
 }
 
+type Descendant = { id: string; path: string; owner_kind: string | null }
+
 /** Les descendants vivants d'un nœud (par le préfixe de son chemin), une lecture, triés par chemin. */
-async function liveDescendants(db: PlatformDb, identity: Identity, node: NodeRow): Promise<{ id: string; path: string }[]> {
-  return inTransaction(db, "trash: descendants", (sql) => sql<{ id: string; path: string }[]>`
-    select id, path from platform.nodes where org_id = ${identity.org.id} and deleted_at is null and starts_with(path, ${`${node.path}/`})
+async function liveDescendants(db: PlatformDb, identity: Identity, node: NodeRow): Promise<Descendant[]> {
+  return inTransaction(db, "trash: descendants", (sql) => sql<Descendant[]>`
+    select id, path, owner_kind from platform.nodes where org_id = ${identity.org.id} and deleted_at is null and starts_with(path, ${`${node.path}/`})
      order by path`)
 }
 
-/** Ce que la corbeille a décidé, sans rien écrire : le nœud et ses descendants vivants, tous visibles. */
-type TrashPlan = { node: NodeRow; descendants: { id: string; path: string }[] }
+/**
+ * Ce que la corbeille a décidé, sans rien écrire : le nœud, ses descendants vivants que la personne voit, et ceux qui
+ * partent avec lui sans qu'elle les voie (`carried`) : des contenus Privés d'autres personnes rangés hors de leur Privé.
+ */
+type TrashPlan = { node: NodeRow; descendants: { id: string; path: string }[]; carried: string[] }
 
 /**
  * La décision de la corbeille (AC-b11), sans écrire : le nœud lu par `findTarget` ; ce que l'arbre garde en
- * place refusé ; la gestion exigée ; un sous-arbre qui porte un contenu que la personne ne voit pas refusé
- * (sa purge l'effacerait sans que son propriétaire le sache, HN-E05S10e-3). Lue par `trashNode` et par le
- * récapitulatif de `node.trash` (E11-S02, AC-e1).
+ * place refusé ; la gestion exigée. Un contenu que la personne ne voit pas sous le nœud refuse la corbeille (sa purge
+ * l'effacerait sans que son propriétaire le sache, HN-E05S10e-3), sauf un contenu Privé d'une autre personne rangé hors
+ * de son Privé (décidé par JB le 19/12/2026, le lieu décide) : il part avec le dossier, et sa personne le retrouve dans
+ * sa propre corbeille (`listTrash`), d'où elle le restaure. Le refus reste pour tout autre contenu caché : un contenu
+ * d'équipe fermé par une règle `none`, le contenu d'une autre équipe rangé dessous, un contenu Privé rangé dans le Privé
+ * de sa personne. Lue par `trashNode` et par le récapitulatif de `node.trash` (E11-S02, AC-e1).
  */
 async function trashPlan(db: PlatformDb, identity: Identity, target: NodeTarget): Promise<TrashPlan> {
   const found = await findTarget(db, identity, target)
   const { node } = found
   await refuseStructure(db, identity, node)
   if (found.level < ACCESS_LEVELS.manage) await requireNodeLevel(db, identity, { id: node.id, path: node.path }, "trash")
-  const descendants = await liveDescendants(db, identity, node)
-  const levels = await nodeLevels(db, identity, descendants.map((row) => row.id))
-  const hidden = descendants.filter((row) => (levels.get(row.id) ?? ACCESS_LEVELS.none) === ACCESS_LEVELS.none).length
-  if (hidden > 0) {
+  const all = await liveDescendants(db, identity, node)
+  const levels = await nodeLevels(db, identity, all.map((row) => row.id))
+  const hidden = all.filter((row) => (levels.get(row.id) ?? ACCESS_LEVELS.none) === ACCESS_LEVELS.none)
+  const inOwnSpace = await inOwnPrivateSpace(db, hidden.filter((row) => row.owner_kind === "user").map((row) => row.id))
+  const carried = hidden.filter((row) => row.owner_kind === "user" && !inOwnSpace.has(row.id)).map((row) => row.id)
+  const blocking = hidden.length - carried.length
+  if (blocking > 0) {
     throw new PlatformError(
       "forbidden",
-      `${node.path} holds ${hidden} ${hidden === 1 ? "page" : "pages"} you cannot see: their owners must move them out before it is deleted.`,
+      `${node.path} holds ${blocking} ${blocking === 1 ? "page" : "pages"} you cannot see: their owners must move them out before it is deleted.`,
     )
   }
-  return { node, descendants }
+  const seen = new Set(carried)
+  return { node, descendants: all.filter((row) => !seen.has(row.id)).map(({ id, path }) => ({ id, path })), carried }
 }
 
 /**
@@ -114,7 +126,7 @@ export async function trashNode(db: PlatformDb, identity: Identity, input: unkno
   if (!parsed.success) throw invalidInput(parsed.error)
   const plan = await trashPlan(db, identity, { path: parsed.data.path })
   const { node } = plan
-  const descendants = plan.descendants.map((row) => row.id)
+  const descendants = [...plan.descendants.map((row) => row.id), ...plan.carried]
   const teamId = teamOf(await ownerOf(db, node.id))
   await purgeTrash(db, identity)
   const changed = () => changedMeanwhile("trashNode", node.id, `${node.path} changed meanwhile: reload it and try again.`)
@@ -128,49 +140,90 @@ export async function trashNode(db: PlatformDb, identity: Identity, input: unkno
          and not (id = any(${descendants}::uuid[]))
        limit 1`
     if (unjudged) throw changed()
+    // Le nœud mis à la corbeille garde qui l'y a mis (`updated_by`) : ce que dit la corbeille d'un contenu Privé parti
+    // avec lui. Ses descendants gardent le leur.
     return sql<{ id: string }[]>`
-      update platform.nodes set deleted_at = now()
+      update platform.nodes set deleted_at = now(), updated_by = case when id = ${node.id} then ${identity.user.id}::uuid else updated_by end
        where org_id = ${identity.org.id} and deleted_at is null
          and ((id = ${node.id} and path = ${node.path}) or starts_with(path, ${`${node.path}/`}))
       returning id`
   })
   if (!trashed.some((row) => row.id === node.id)) throw changed()
-  return { data: { path: node.path, count: trashed.length }, target: node.path, teamId }
+  // Les contenus Privés d'autres personnes partis avec lui ne se comptent pas : la personne ne les voit pas.
+  const seen = new Set(plan.carried)
+  return { data: { path: node.path, count: trashed.filter((row) => !seen.has(row.id)).length }, target: node.path, teamId }
 }
 
-type TrashedRow = { id: string; parent_id: string | null; path: string; title: string; kind: string; deleted_at: string }
+type TrashedRow = {
+  id: string
+  parent_id: string | null
+  path: string
+  title: string
+  kind: string
+  deleted_at: string
+  owner_kind: string | null
+  owner_team_id: string | null
+  owner_user_id: string | null
+  updated_by: string | null
+}
+
+/**
+ * Parti avec son dossier, mais à une autre personne : un contenu Privé dont le parent est entré à la corbeille au même
+ * moment et n'est pas à la même personne (le haut de son espace est lui-même : rangé hors de son Privé). Il fait son
+ * propre élément, que sa personne gère (décidé par JB le 19/12/2026).
+ */
+function carriedWith(row: TrashedRow, parent: TrashedRow | undefined): boolean {
+  if (!parent || parent.deleted_at !== row.deleted_at || row.owner_kind !== "user") return false
+  return parent.owner_kind !== row.owner_kind || parent.owner_user_id !== row.owner_user_id || parent.owner_team_id !== row.owner_team_id
+}
+
+type TrashedItem = TrashedRow & { count: number; trashedWith: TrashedRow | null }
 
 /**
  * Les éléments de la corbeille (un nœud mis à la corbeille avec son sous-arbre) : un nœud à la corbeille
- * dont le parent ne l'est pas, ou pas depuis la même date ; `count` compte les nœuds partis avec lui.
+ * dont le parent ne l'est pas, ou pas depuis la même date, et un contenu Privé parti avec le dossier d'une autre
+ * personne (`carriedWith`) ; `count` compte les nœuds partis avec lui, hors de ces derniers et de ce qu'ils rangent ;
+ * `trashedWith`, pour ceux-là, le nœud mis à la corbeille (le plus haut parti au même moment).
  */
-function trashItems(rows: readonly TrashedRow[]): (TrashedRow & { count: number })[] {
+function trashItems(rows: readonly TrashedRow[]): TrashedItem[] {
   const byId = new Map(rows.map((row) => [row.id, row]))
-  const roots = rows.filter((row) => {
-    const parent = row.parent_id === null ? undefined : byId.get(row.parent_id)
-    return !parent || parent.deleted_at !== row.deleted_at
-  })
-  return roots.map((root) => ({
+  const parentOf = (row: TrashedRow) => (row.parent_id === null ? undefined : byId.get(row.parent_id))
+  const isItem = (row: TrashedRow) => {
+    const parent = parentOf(row)
+    return !parent || parent.deleted_at !== row.deleted_at || carriedWith(row, parent)
+  }
+  // L'élément d'un nœud : lui-même s'il en est un, sinon celui de son parent.
+  const itemOf = (row: TrashedRow): TrashedRow => (isItem(row) ? row : itemOf(parentOf(row) ?? row))
+  const topOf = (row: TrashedRow): TrashedRow => {
+    const parent = parentOf(row)
+    return parent && parent.deleted_at === row.deleted_at ? topOf(parent) : row
+  }
+  return rows.filter(isItem).map((root) => ({
     ...root,
-    count: rows.filter((row) => row.deleted_at === root.deleted_at && (row.id === root.id || row.path.startsWith(`${root.path}/`))).length,
+    count: rows.filter((row) => itemOf(row).id === root.id).length,
+    trashedWith: carriedWith(root, parentOf(root)) ? topOf(root) : null,
   }))
 }
 
 /**
  * La corbeille de l'organisation (AC-b11) : purge d'abord ce qui y dort depuis plus de 30 jours, puis
  * les éléments que la personne peut gérer (niveau 3, décidé sur le nœud à la corbeille), le plus récent
- * d'abord, avec leur date de purge.
+ * d'abord, avec leur date de purge. Un contenu Privé parti avec le dossier d'une autre personne y figure pour sa
+ * personne, avec ce dossier et qui l'a mis à la corbeille (`trashedWith`), et où « Restaurer » le ramène tant que ce
+ * dossier y est : la racine de son Privé (`restoresTo`, décidé par JB le 19/12/2026).
  */
 export async function listTrash(db: PlatformDb, identity: Identity): Promise<TrashItem[]> {
   await purgeTrash(db, identity)
   const rows = await inTransaction(db, "trash: list", (sql) => sql<TrashedRow[]>`
-    select id, parent_id, path, title, kind, to_json(deleted_at) #>> '{}' as deleted_at
+    select id, parent_id, path, title, kind, to_json(deleted_at) #>> '{}' as deleted_at, owner_kind, owner_team_id, owner_user_id, updated_by
       from platform.nodes where org_id = ${identity.org.id} and deleted_at is not null
      order by deleted_at desc, path limit ${TRASH_ROWS}`)
   const items = trashItems(rows)
   const decisions = await nodeDecisions(db, identity, items.map((item) => item.id), { trashed: true })
-  return items
-    .filter((item) => (decisions.get(item.id)?.level ?? ACCESS_LEVELS.none) >= ACCESS_LEVELS.manage)
+  const kept = items.filter((item) => (decisions.get(item.id)?.level ?? ACCESS_LEVELS.none) >= ACCESS_LEVELS.manage)
+  const names = kept.some((item) => item.trashedWith) ? await memberNames(db, identity.org.id) : new Map<string, string>()
+  const ownSpace = privateSpaceOf(identity)
+  return kept
     .sort((a, b) => (a.deleted_at < b.deleted_at ? 1 : a.deleted_at > b.deleted_at ? -1 : a.path < b.path ? -1 : 1))
     .map((item) => ({
       path: item.path,
@@ -179,7 +232,19 @@ export async function listTrash(db: PlatformDb, identity: Identity): Promise<Tra
       deletedAt: item.deleted_at,
       count: item.count,
       purgeAt: new Date(new Date(item.deleted_at).getTime() + TRASH_DAYS * DAY_MS).toISOString(),
+      ...(item.trashedWith
+        ? {
+            trashedWith: { folder: item.trashedWith.path, by: names.get(item.trashedWith.updated_by ?? "") ?? null },
+            ...(ownSpace && item.owner_user_id === identity.user.id ? { restoresTo: ownSpace } : {}),
+          }
+        : {}),
     }))
+}
+
+/** L'espace personnel de la personne, `private/<handle>` ; `null` sans `handle` (l'équipe plateforme sans fiche). */
+function privateSpaceOf(identity: Identity): string | null {
+  const handle = identity.member.profile.handle
+  return handle ? `private/${handle}` : null
 }
 
 /** Un nœud à la corbeille de l'organisation, par son chemin ; `null` sinon. */
@@ -190,20 +255,27 @@ async function trashedNode(db: PlatformDb, identity: Identity, path: string): Pr
   return row?.node ?? null
 }
 
+/** Où revient un nœud restauré : son parent, et son chemin libre ; `toPrivate` quand il revient à la racine de son Privé. */
+type RestorePlace = { parentId: string; path: string; toPrivate: boolean }
+
 /**
  * Où revient un nœud restauré (HN-E05S10e-4) : sous son parent s'il est vivant ; sinon sous son plus
  * proche ancêtre vivant (un espace personnel, le dossier d'une équipe ou la racine ne vont jamais à la
  * corbeille), qu'il faut pouvoir écrire, à un chemin libre au même segment. Revenir sous un autre parent déplace le
  * nœud : dans le Privé d'une autre personne, il faut gérer son parent et l'ancêtre qui le reçoit, et ne pas sortir de ce
- * Privé (`refuseOthersPrivateMove`, décidé par JB le 18/12/2026).
+ * Privé (`refuseOthersPrivateMove`, décidé par JB le 18/12/2026). Un contenu de son propre Privé rangé hors de lui (parti
+ * avec le dossier d'une autre personne) revient à la racine de son Privé, sans attendre ce dossier (décidé par JB le
+ * 19/12/2026).
  */
-async function restorePlace(db: PlatformDb, identity: Identity, node: NodeRow): Promise<{ parentId: string; path: string } | null> {
+async function restorePlace(db: PlatformDb, identity: Identity, node: NodeRow): Promise<RestorePlace | null> {
   const paths = ancestorPaths(node.path)
   type Ancestor = Pick<NodeRow, "id" | "path" | "owner_kind" | "owner_user_id"> & { deleted_at: string | null }
   const ancestors = await inTransaction(db, "trash: ancestors", (sql) => sql<Ancestor[]>`
     select id, path, owner_kind, owner_user_id, deleted_at::text from platform.nodes where org_id = ${identity.org.id} and path = any(${paths})`)
   const parent = ancestors.find((row) => row.id === node.parent_id)
   if (parent && parent.deleted_at === null) return null
+  const own = await ownPrivateReturn(db, identity, node)
+  if (own) return own
   const live = ancestors.filter((row) => row.deleted_at === null).sort((a, b) => b.path.length - a.path.length)[0]
   if (!live) throw new PlatformError("internal", "Internal error.")
   // Revenir sous un autre parent est un déplacement : le Privé d'une autre personne le juge (#415).
@@ -212,7 +284,21 @@ async function restorePlace(db: PlatformDb, identity: Identity, node: NodeRow): 
     const owner = await ownerOf(db, live.id)
     throw new PlatformError("forbidden", reservedTo("write", `under ${live.path}`, owner ? await describeOwner(db, identity, owner) : "its managers"))
   }
-  return { parentId: live.id, path: await freePath(db, identity, { parent: live.path, segment: lastSegment(node.path), nodeId: node.id }) }
+  return { parentId: live.id, path: await freePath(db, identity, { parent: live.path, segment: lastSegment(node.path), nodeId: node.id }), toPrivate: false }
+}
+
+/**
+ * Un contenu de son propre Privé rangé hors de lui, son dossier à la corbeille : sa personne le ramène à la racine de son
+ * Privé (`private/<handle>`), à un chemin libre au même segment ; `null` pour tout autre nœud, ou sans espace personnel.
+ */
+async function ownPrivateReturn(db: PlatformDb, identity: Identity, node: NodeRow): Promise<RestorePlace | null> {
+  const space = privateSpaceOf(identity)
+  if (!space || node.owner_kind !== "user" || node.owner_user_id !== identity.user.id) return null
+  if ((await inOwnPrivateSpace(db, [node.id])).has(node.id)) return null
+  const [home] = await inTransaction(db, "trash: private space", (sql) => sql<{ id: string }[]>`
+    select id from platform.nodes where org_id = ${identity.org.id} and path = ${space} and deleted_at is null`)
+  if (!home) return null
+  return { parentId: home.id, path: await freePath(db, identity, { parent: space, segment: lastSegment(node.path), nodeId: node.id }), toPrivate: true }
 }
 
 /**
@@ -221,7 +307,7 @@ async function restorePlace(db: PlatformDb, identity: Identity, node: NodeRow): 
  * sur le nœud à la corbeille). Une transaction : la sortie de la corbeille, puis le déplacement s'il
  * faut (la base réécrit les chemins du sous-arbre et inscrit les anciens, E01-S04, E01-S06).
  */
-export async function restoreNode(db: PlatformDb, identity: Identity, input: unknown): Promise<Mutation<{ path: string; from: string; count: number }>> {
+export async function restoreNode(db: PlatformDb, identity: Identity, input: unknown): Promise<Mutation<{ path: string; from: string; count: number; toPrivate?: true }>> {
   const parsed = nodePathBodySchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
   const node = await trashedNode(db, identity, parsed.data.path)
@@ -247,7 +333,8 @@ export async function restoreNode(db: PlatformDb, identity: Identity, input: unk
     return restored.length
   })
   const path = place?.path ?? node.path
-  return { data: { path, from: node.path, count }, target: path, teamId: teamOf(await ownerOf(db, node.id)) }
+  // Revenu à la racine de son Privé, son dossier restant à la corbeille : la réponse le dit (`toPrivate`).
+  return { data: { path, from: node.path, count, ...(place?.toPrivate ? { toPrivate: true } : {}) }, target: path, teamId: teamOf(await ownerOf(db, node.id)) }
 }
 
 /** « A manager can restore it… » : où restaurer, par l'écran Corbeille de l'adresse appelée (AC-e1, AC-e2). */
@@ -275,12 +362,17 @@ export async function trashImpact(db: PlatformDb, identity: Identity, input: unk
  * perd l'accès, quand le contenu ou un contenu dessous est partagé hors de son équipe.
  */
 async function summarizeTrash(context: FunctionContext, args: { path: string }): Promise<FunctionSummary> {
-  const { node, descendants } = await trashPlan(context.db, context.identity, { path: args.path })
+  const { node, descendants, carried } = await trashPlan(context.db, context.identity, { path: args.path })
   const listed = descendants.length > 0 ? [boundedList(descendants.map((row) => `- ${row.path}`), "\n")] : []
+  // Les contenus Privés d'autres personnes rangés dessous partent aussi, sans être nommés : leur personne les retrouve.
+  const others =
+    carried.length > 0
+      ? [`${carried.length} ${carried.length === 1 ? "page" : "pages"} of other people's private spaces kept under it go too, to their owners' trash, where they can restore them.`]
+      : []
   const under = descendants.length > 0 ? `, ${underIt(descendants.length)}:` : "."
   const ownerTeamId = teamOf(await ownerOf(context.db, node.id))
   const shared = sharedWithLine(await sharedWith(context.db, context.identity, { nodeIds: [node.id, ...descendants.map((row) => row.id)], ownerTeamId }))
-  const text = [`About to move ${node.path} (${node.kind} « ${node.title} ») to the trash${under}`, ...listed, ...(shared ? [shared] : []), restoreHint(context)]
+  const text = [`About to move ${node.path} (${node.kind} « ${node.title} ») to the trash${under}`, ...listed, ...others, ...(shared ? [shared] : []), restoreHint(context)]
   return { text: text.join("\n"), data: { path: node.path, kind: node.kind, title: node.title, pages_under: descendants.length } }
 }
 
@@ -297,7 +389,7 @@ export const nodeTrash = defineFunction({
     "Unknown path: not a node you can read.",
     "The root, a personal space, a Contexte or the folder of a team: they stay in place; delete the pages inside instead.",
     "Deleting is reserved to those who manage the node: the refusal says whom to ask.",
-    "Pages under it that you cannot see: their owners must move them out first.",
+    "Pages under it that you cannot see, other than private pages of other people (those go to their owners' trash): their owners must move them out first.",
     "The node changed meanwhile: read it again, then retry.",
   ],
   summarize: summarizeTrash,

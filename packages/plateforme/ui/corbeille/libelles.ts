@@ -15,6 +15,10 @@ export const CORBEILLE = {
   restauration: "Restauration…",
   /** Ce qui part avec un contenu : lui compris (`count`). */
   nombre: (item: Pick<TrashItem, "count">) => (item.count > 1 ? `${item.count} (avec ${item.count - 1} dessous)` : "1"),
+  /** Un contenu Privé parti avec le dossier d'une autre personne (décidé par JB le 19/12/2026) : qui, avec quel dossier. */
+  partiAvec: (dossier: string, par: string | null) => (par ? `Mise à la corbeille par ${par} avec le dossier ${dossier}.` : `Mise à la corbeille avec le dossier ${dossier}.`),
+  /** Où « Restaurer » la ramène tant que ce dossier est à la corbeille. */
+  revientDansLePrive: "Le dossier est encore à la corbeille : « Restaurer » la ramène à la racine de votre Privé.",
 } as const
 
 /** Les refus de la restauration qui ont leur phrase (HN-E05S10e-4 : la gestion du contenu, l'écriture où il revient). */

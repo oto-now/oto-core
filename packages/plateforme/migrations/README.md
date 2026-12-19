@@ -846,7 +846,9 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   porte une autre personne n'est jugé de plus que s'il est rangé dans le Privé de cette personne (le haut de son espace,
   `node_owner`, est `private/<handle>`) : il n'en sort que sous sa session, et une autre personne ne l'y déplace que vers
   un nœud du même Privé, en gérant l'ancien et le nouveau parent (`42501` sinon). Rangé hors de ce Privé, le lieu décide :
-  rien de plus que les autres gestes de la garde. La position reste à l'écriture du parent seule. Aucune table, colonne,
+  rien de plus que les autres gestes de la garde. La position reste à l'écriture du parent seule. En fin d'instruction,
+  un contenu Privé d'une autre personne rangé hors de son Privé qui part à la corbeille avec son parent n'a plus à être
+  lu (décidé par JB le 19/12/2026) : il part avec le dossier ; tout autre contenu caché refuse toujours (`42501`). Aucune table, colonne,
   policy ni index ; même signature, privilèges redits. Le paquet sans elle : la base refuse ce que le service admet
   désormais (déplacer dans le Privé d'une autre personne en gérant les deux dossiers, déplacer un contenu Privé rangé
   hors de son Privé). Rien à relancer avant. Rollback dans le fichier.

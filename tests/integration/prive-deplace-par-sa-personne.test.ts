@@ -12,12 +12,13 @@
 // du compte personnel d'un membre parti ne s'ajoute ni ne change sous une session, comme le service la refuse
 // (`owner_left`), et le niveau de ce compte reste celui du service. Portable : O de `seedReferenceOrg`, sessions
 // `asCaller`.
+import { existsSync } from "node:fs"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { accountLevel, nodeLevel } from "../../packages/plateforme/server/access"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import { moveNode } from "../../packages/plateforme/server/nodes/move"
 import { placeNode } from "../../packages/plateforme/server/nodes/order"
-import { restoreNode, trashNode } from "../../packages/plateforme/server/nodes/trash"
+import { listTrash, restoreNode, trashNode } from "../../packages/plateforme/server/nodes/trash"
 import { writeNode, type WriteOrigin } from "../../packages/plateforme/server/nodes/write"
 import { removeAccountRule, setAccountRule } from "../../packages/plateforme/server/rules"
 import type { Tx } from "../../packages/plateforme/server/sql"
@@ -42,6 +43,8 @@ const ARCHIVES = "private/claire/archives"
 /** La page Privée de Léa rangée dans le dossier de Ventes (graine de O). */
 const LEA_PAGE = "ventes/x"
 const RLS = "new row violates row-level security policy for table \"access_rules\""
+/** L'ordre des pages (une page qui change de parent va en fin de liste) : présent quand sa migration l'est. */
+const ORDRE_DES_PAGES = existsSync(new URL("../../packages/plateforme/migrations/20261218145820_platform_ordre_des_pages.sql", import.meta.url))
 
 const suite = !sqlConfigured
   ? `only the person of a private space moves its nodes (${SQL_SKIP_REASON})`
@@ -59,6 +62,9 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
   const move = (person: Person, path: string, newPath: string, space?: "destination") =>
     moveNode(dbOf(person), ref.identityOf(person), { path, new_path: newPath, ...(space ? { space } : {}) })
   const place = (person: Person, path: string, after: string | null) => placeNode(dbOf(person), ref.identityOf(person), { path, after })
+  /** Une page du Privé de la personne, écrite à l'adresse demandée, hors de son Privé s'il le faut. */
+  const writePrivate = (person: Person, path: string) =>
+    writeNode(dbOf(person), ref.identityOf(person), { path, title: "Page Privée", summary: "Une page Privée.", space: "private" }, AGENT)
 
   beforeAll(async () => {
     seed = seedWithAdmin()
@@ -207,6 +213,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
   it("should let the place decide for a private page kept outside its private space, in the service and in the base", async () => {
     // La page Privée de Léa, rangée dans le dossier de Ventes : Claire la gère par la règle de son équipe et écrit Ventes.
     const id = (await nodeAt(LEA_PAGE)).id
+    const { id: ventes } = await nodeAt("ventes")
+    const positions = await seed.admin<{ id: string; position: number | null }[]>`select id, position from platform.nodes where parent_id = ${ventes}`
     expect((await move("claire", LEA_PAGE, "ventes/devis/x")).target).toBe("ventes/devis/x")
     expect(await nodeAt("ventes/devis/x")).toMatchObject({ id, owner_kind: "user", owner_user_id: userOf("lea") })
     expect((await move("claire", "ventes/devis/x", LEA_PAGE)).target).toBe(LEA_PAGE)
@@ -221,9 +229,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
       `${LEA_PAGE} is in the private space of ${ref.people.lea.name}: only that person changes its space.`,
     )
     expect(await nodeAt(LEA_PAGE)).toMatchObject({ id, owner_kind: "user", owner_user_id: userOf("lea") })
-    // Les frères de Ventes reviennent sans position, comme semés : un cas plus bas les renumérote.
-    const { id: ventes } = await nodeAt("ventes")
-    await seed.admin`update platform.nodes set position = null where parent_id = ${ventes}`
+    // Les frères de Ventes reprennent leur position d'avant : un cas plus bas les renumérote.
+    for (const row of positions) await seed.admin`update platform.nodes set position = ${row.position} where id = ${row.id}`
   })
 
   it("should let a manager of the shared folder restore a page inside it, and refuse it above that folder", async () => {
@@ -244,6 +251,89 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
       insideNeedsBoth(`${autre}/doc`, ref.people.claire.name, "private/claire"),
     )
     expect((await restoreNode(dbOf("claire"), ref.identityOf("claire"), { path: `${autre}/doc` })).data).toMatchObject({ path: "private/claire/doc" })
+  })
+
+  /** Un nœud par son chemin, à la corbeille ou non. */
+  async function anyNodeAt(path: string) {
+    const [row] = await seed.admin<{ id: string; parent_id: string | null; deleted_at: string | null; owner_kind: string; owner_user_id: string | null }[]>`
+      select id, parent_id, deleted_at::text, owner_kind, owner_user_id from platform.nodes where org_id = ${ref.org.id} and path = ${path}`
+    if (!row) throw new Error(`no node ${path}`)
+    return row
+  }
+
+  // Décidé par JB le 19/12/2026 : la corbeille du dossier emporte la page Privée d'une autre personne rangée dedans ; sa
+  // personne la retrouve dans sa corbeille et la ramène à la racine de son Privé sans attendre le dossier.
+  it("should take a private page of another person along with its folder to the trash, into her own trash, and bring it back to her private space", async () => {
+    await write("claire", "ventes/projet")
+    await writePrivate("lea", "ventes/projet/notes")
+    expect(await levels("claire", "ventes/projet/notes")).toEqual([0, 0])
+
+    const trashed = await trashNode(dbOf("claire"), ref.identityOf("claire"), { path: "ventes/projet" })
+    // La page de Léa part avec le dossier, sans compter pour Claire, qui ne la voit pas.
+    expect(trashed.data).toEqual({ path: "ventes/projet", count: 1 })
+    expect((await anyNodeAt("ventes/projet/notes")).deleted_at).not.toBeNull()
+    const claireTrash = await listTrash(dbOf("claire"), ref.identityOf("claire"))
+    expect(claireTrash.find((item) => item.path === "ventes/projet")).toMatchObject({ count: 1 })
+    expect(claireTrash.some((item) => item.path === "ventes/projet/notes")).toBe(false)
+    // Léa la retrouve dans sa corbeille, avec qui l'y a mise et avec quel dossier.
+    const leaItem = (await listTrash(dbOf("lea"), ref.identityOf("lea"))).find((item) => item.path === "ventes/projet/notes")
+    expect(leaItem).toMatchObject({ count: 1, trashedWith: { folder: "ventes/projet", by: ref.people.claire.name }, restoresTo: "private/lea" })
+
+    // Le dossier encore à la corbeille, elle la ramène à la racine de son Privé, et la réponse le dit.
+    const restored = await restoreNode(dbOf("lea"), ref.identityOf("lea"), { path: "ventes/projet/notes" })
+    expect(restored.data).toEqual({ path: "private/lea/notes", from: "ventes/projet/notes", count: 1, toPrivate: true })
+    expect(await anyNodeAt("private/lea/notes")).toMatchObject({ deleted_at: null, parent_id: (await nodeAt("private/lea")).id, owner_user_id: userOf("lea") })
+    expect((await anyNodeAt("ventes/projet")).deleted_at).not.toBeNull()
+  })
+
+  it("should bring a private page back with its folder when the folder is restored first", async () => {
+    await write("claire", "ventes/atelier")
+    await writePrivate("lea", "ventes/atelier/brouillon")
+    await trashNode(dbOf("claire"), ref.identityOf("claire"), { path: "ventes/atelier" })
+    expect((await restoreNode(dbOf("claire"), ref.identityOf("claire"), { path: "ventes/atelier" })).data).toMatchObject({ path: "ventes/atelier" })
+    expect(await anyNodeAt("ventes/atelier/brouillon")).toMatchObject({ deleted_at: null, owner_user_id: userOf("lea") })
+    expect((await listTrash(dbOf("lea"), ref.identityOf("lea"))).some((item) => item.path === "ventes/atelier/brouillon")).toBe(false)
+  })
+
+  it("should still refuse the trash of a folder holding another hidden content, in the service and in the base, and let the base carry a private page", async () => {
+    // Une page d'équipe fermée à Claire par une règle qui la nomme : ni la corbeille du service ni la base ne l'emportent.
+    await write("claire", "ventes/ferme")
+    await write("claire", "ventes/ferme/secret")
+    await seed.admin`insert into platform.access_rules (org_id, node_id, subject_user_id, level) values (${ref.org.id}, ${(await nodeAt("ventes/ferme/secret")).id}, ${userOf("claire")}, 'none')`
+    expect(await refusalOf(trashNode(dbOf("claire"), ref.identityOf("claire"), { path: "ventes/ferme" }))).toEqual({
+      code: "forbidden",
+      message: "ventes/ferme holds 1 page you cannot see: their owners must move them out before it is deleted.",
+    })
+    const trashInBase = async (path: string, session?: "server") =>
+      failureOf(
+        dbOf("claire").tx(
+          (sql: Tx) => sql`update platform.nodes set deleted_at = now() where org_id = ${ref.org.id} and deleted_at is null and (path = ${path} or starts_with(path, ${`${path}/`}))`,
+          session,
+        ),
+      )
+    for (const session of [undefined, "server"] as const) {
+      expect(await trashInBase("ventes/ferme", session)).toEqual({ code: "42501", message: "platform.nodes: this change of ventes/ferme/secret needs the level 1 on it" })
+    }
+    expect((await anyNodeAt("ventes/ferme")).deleted_at).toBeNull()
+    // Une page Privée de Léa rangée là part avec le dossier, sous la session de Claire comme sous celle du serveur.
+    for (const [folder, session] of [["ventes/cahier", undefined], ["ventes/carnet", "server"]] as const) {
+      await write("claire", folder)
+      await writePrivate("lea", `${folder}/page`)
+      expect(await trashInBase(folder, session)).toBeNull()
+      expect((await anyNodeAt(`${folder}/page`)).deleted_at).not.toBeNull()
+    }
+  })
+
+  // Décidé par JB le 19/12/2026 : passé dans une équipe, un contenu va en fin de liste de son dossier, comme toute page
+  // nouvelle ; la fin de liste est celle de l'ordre des pages, à sa fusion.
+  it.skipIf(!ORDRE_DES_PAGES)("should put a content passed into a team at the end of the team's list", async () => {
+    await write("lea", "private/lea/dossier_partage")
+    const moved = await move("lea", "private/lea/dossier_partage", "ventes/dossier_partage", "destination")
+    expect(moved.target).toBe("ventes/dossier_partage")
+    const { id: ventes } = await nodeAt("ventes")
+    const [last] = await seed.admin<{ path: string }[]>`
+      select path from platform.nodes where parent_id = ${ventes} and deleted_at is null order by position desc, path desc limit 1`
+    expect(last?.path).toBe("ventes/dossier_partage")
   })
 
   it("should let the person of the private space move her nodes inside it and out of it, in the service and in the base", async () => {

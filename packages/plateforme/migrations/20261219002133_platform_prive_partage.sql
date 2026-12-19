@@ -18,9 +18,15 @@
 -- d'une autre personne par qui n'en gère pas le dossier. Une connexion privilégiée n'est pas jugée. Le reste à
 -- l'identique.
 --
+-- Corbeille (décidé par JB le 19/12/2026) : en fin d'instruction, un nœud qui part à la corbeille avec son parent exige
+-- d'ordinaire d'être lu (`node_level_for` >= 1) ; un contenu Privé d'une autre personne rangé hors de son Privé (le haut
+-- de son espace n'est pas `private/<handle>`) en est dispensé : il part avec le dossier sans être lu, et sa personne le
+-- retrouve dans sa corbeille (`trashPlan`, `listTrash`). Tout autre contenu caché sous le nœud refuse toujours la
+-- corbeille (`42501`), comme le service (« holds N pages you cannot see »).
+--
 -- Aucune table, colonne, policy ni index ; même signature, privilèges redits. Le paquet sans elle : la base refuse ce que
 -- le service admet désormais (déplacer dans le Privé d'une autre personne en gérant les deux dossiers, déplacer un
--- contenu Privé rangé hors de son Privé) ; rien de ce qu'elle admet n'est refusé par le service. Rien à relancer avant.
+-- contenu Privé rangé hors de son Privé, mettre à la corbeille un dossier qui en range un) ; rien de ce qu'elle admet n'est refusé par le service. Rien à relancer avant.
 -- Un seul bloc ROLLBACK en fin de fichier.
 
 CREATE OR REPLACE FUNCTION platform.nodes_gesture_guard() RETURNS trigger
@@ -141,7 +147,13 @@ begin
     select n.org_id, n.lpath, n.owner_kind, n.owner_team_id, n.owner_user_id, n.path,
            case when exists (select 1 from old_rows po join new_rows pn on pn.id = po.id
                               where po.id = o.parent_id and (pn.deleted_at is null) <> (po.deleted_at is null))
-                then case when n.deleted_at is not null then 1 else 0 end
+                -- (19/12/2026, décidé par JB) un contenu Privé d'une autre personne rangé hors de son Privé part avec
+                -- son dossier sans être lu : sa personne le retrouve dans sa corbeille.
+                then case when n.deleted_at is not null
+                           and not (n.owner_kind = 'user' and n.owner_user_id is distinct from (select auth.uid())
+                                    and not exists (select 1 from platform.node_owner(n.id) w join platform.nodes t on t.id = w.owner_node_id
+                                                     where t.path ~ '^private/[^/]+$'))
+                          then 1 else 0 end
                 else 3 end as needed
       from old_rows o join new_rows n on n.id = o.id
      where (n.deleted_at is null) <> (o.deleted_at is null)

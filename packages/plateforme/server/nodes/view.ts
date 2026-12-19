@@ -47,8 +47,9 @@ const PERSONAL_SPACE = /^private\/[^/]+$/
  * Privé rangé hors de ce Privé (sous le dossier d'une équipe, de Tout le monde, ou sous un contenu d'une autre personne)
  * a pour haut de son espace le contenu lui-même : il n'y est pas. Une lecture, la même que `nodes_gesture_guard`.
  */
-async function inOwnPrivateSpace(db: PlatformDb, nodeIds: readonly string[]): Promise<Set<string>> {
+export async function inOwnPrivateSpace(db: PlatformDb, nodeIds: readonly string[]): Promise<Set<string>> {
   const ids = [...new Set(nodeIds)]
+  if (ids.length === 0) return new Set()
   const rows = await inTransaction(db, "nodes: in own private space", (sql) => sql<{ id: string; top: string }[]>`
     select n.id, t.path as top
       from unnest(${ids}::uuid[]) as n(id)
