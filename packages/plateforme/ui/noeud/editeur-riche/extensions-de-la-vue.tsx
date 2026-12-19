@@ -25,6 +25,7 @@ import { deplacerDUnRang } from "./gestes-des-blocs"
 import { gestesAuDoigt, invites } from "./greffons-de-la-vue"
 import { contenuDuTexte } from "./lecture"
 import { autoliens, clicSurUnLien, liensCoupes } from "./liens"
+import { descendreDUnNiveau } from "./listes"
 import { plisDesTitres } from "./plis-des-titres"
 import { adresseSure, BLOC_ATOME, CASE_A_COCHER, ELEMENT_DE_LISTE, extensionsDuDocument, type Surcharges } from "./schema"
 import { gesteRefuse, selectionDeBlocs } from "./selection-de-blocs"
@@ -304,10 +305,10 @@ function clavierDeLaVue(options: OptionsDeLaVue) {
         },
         Tab: () => {
           const element = elementAuCurseur(editor.state)
-          if (!element) return false
-          // Trois niveaux au plus (E10-S04, AC-b1) ; une liste à cocher n'a pas de sous-liste.
-          if (element.type.name === ELEMENT_DE_LISTE && element.niveaux < LIST_DEPTH_MAX) editor.commands.sinkListItem(element.type)
-          return true
+          // Trois niveaux au plus (E10-S04, AC-b1) ; une liste à cocher n'a pas de sous-liste. Hors d'une liste, Tab passe.
+          // La sous-liste ouverte dans une liste numérotée est numérotée, comme dans l'éditeur actuel (`descendreDUnNiveau`).
+          if (element?.type.name === ELEMENT_DE_LISTE && element.niveaux < LIST_DEPTH_MAX) descendreDUnNiveau(editor.state, editor.view.dispatch, element.type)
+          return element !== null
         },
         "Shift-Tab": () => {
           const element = elementAuCurseur(editor.state)
@@ -341,8 +342,8 @@ function clavierDeLaVue(options: OptionsDeLaVue) {
 /** Les extensions de la vue : celles du document, avec leur rendu et leurs règles, puis le clavier de la vue. */
 /** Le bloc du curseur d'un rang : la transaction de `deplacerDUnRang`, s'il bouge ; refusé pendant un conflit. */
 function deplacerLeBloc(editor: Editor, pas: -1 | 1, options: OptionsDeLaVue): boolean {
-  const rang = editor.state.selection.$from.index(0)
-  const tr = gesteRefuse([rang], options.conflitOuvert(), options.annoncer) ? null : deplacerDUnRang(editor.state, rang, pas)
+  const { $from } = editor.state.selection
+  const tr = gesteRefuse([$from.index(0)], options.conflitOuvert(), options.annoncer) ? null : deplacerDUnRang(editor.state, $from.index(0), pas)
   if (tr) editor.view.dispatch(tr)
   return true
 }

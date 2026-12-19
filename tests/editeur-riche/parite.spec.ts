@@ -79,7 +79,14 @@ test("chaque titre porte à gauche de son texte le chevron de l'éditeur actuel,
   expect(await page.evaluate(() => window.banc.journal.filter((une) => une.par === "editeur").length)).toBe(0)
 })
 
-test("la barre d'un lien et les gestes d'un bloc sont des pilules compactes", async ({ page }) => {
+/** L'air d'une barre de chaque côté : du bord gauche de la barre à son premier élément, de son dernier élément au bord droit. */
+const airDeLaBarre = (barre: Element) => {
+  const cadre = barre.getBoundingClientRect()
+  const elements = [...barre.children].filter((element) => element.getBoundingClientRect().width > 0)
+  return { gauche: elements[0].getBoundingClientRect().left - cadre.left, droite: cadre.right - elements[elements.length - 1].getBoundingClientRect().right }
+}
+
+test("la barre d'un lien, le menu de mise en forme et les gestes d'un bloc sont des pilules compactes, au même air à gauche et à droite", async ({ page }) => {
   await blocs(page).nth(3).hover()
   const gestes = page.locator(".oto-editeur-rangee .oto-block-tools")
   await expect(gestes).toBeVisible()
@@ -95,6 +102,20 @@ test("la barre d'un lien et les gestes d'un bloc sont des pilules compactes", as
   await expect(barre).toBeVisible({ timeout: 10_000 })
   expect(await barre.evaluate(rayon)).toBeGreaterThanOrEqual(999)
   expect(await barre.evaluate((element) => getComputedStyle(element).paddingTop)).toBe("2px")
+  const airs = [await barre.evaluate(airDeLaBarre)]
+  // Le menu de mise en forme, sur une sélection.
+  await page.evaluate(() => {
+    const editeur = (document.querySelector(".oto-editeur-riche-texte") as HTMLElement & { editor: Editor }).editor
+    editeur.commands.setTextSelection({ from: 3, to: 15 })
+  })
+  const menu = page.locator(".oto-editeur-menu")
+  await expect(menu).toBeVisible()
+  expect(await menu.evaluate(rayon)).toBeGreaterThanOrEqual(999)
+  airs.push(await menu.evaluate(airDeLaBarre))
+  await blocs(page).nth(3).hover()
+  await expect(gestes).toBeVisible()
+  airs.push(await gestes.evaluate(airDeLaBarre))
+  for (const { gauche, droite } of airs) expect(Math.abs(gauche - droite)).toBeLessThanOrEqual(1)
 })
 
 test("« / » propose, dans l'ordre de l'éditeur actuel, un glyphe et un libellé par ligne", async ({ page }) => {

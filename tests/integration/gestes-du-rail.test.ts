@@ -104,8 +104,8 @@ describe.skipIf(!ready || privatePending)(privateFolderSuite(ready ? SUITE : `${
   }
 
   describe("order of siblings (AC-b9)", () => {
-    it("should place a node between its siblings for everyone, and refuse a writer before any write", async () => {
-      for (const path of ["ventes/oa", "ventes/ob", "ventes/oc"]) await page(path)
+    it("should place a node between its siblings for everyone, and refuse a manager of the node who does not write its folder before any write", async () => {
+      const [oa] = [await page("ventes/oa"), await page("ventes/ob"), await page("ventes/oc")]
       const stamps = () => fx.admin<{ path: string; updated_at: string }[]>`
         select path, updated_at::text from platform.nodes where parent_id = ${o.nodes.ventes} order by path`
       const before = await stamps()
@@ -118,9 +118,14 @@ describe.skipIf(!ready || privatePending)(privateFolderSuite(ready ? SUITE : `${
       // Ranger n'est pas modifier : ni le nœud rangé ni ses frères renumérotés ne changent de « modifié le ».
       expect(await stamps()).toEqual(before)
 
+      // Ranger exige l'écriture du dossier (décision d'Alexis du 18/12/2026) : Léa, membre de Ventes, range sans gérer la
+      // page ; Marc, qui gère la page par une règle sans écrire le dossier, est refusé avant toute écriture.
       const lea = as("lea")
-      const spy = spyDb(lea.db)
-      await expect(placeNode(spy.db, lea.identity, { path: "ventes/ob", after: null })).rejects.toMatchObject({ code: "forbidden" })
+      await placeNode(lea.db, lea.identity, { path: "ventes/ob", after: null })
+      await fx.admin`insert into platform.access_rules (org_id, node_id, subject_user_id, level) values (${o.org.id}, ${oa}, ${o.people.marc.id}, 'manage')`
+      const marc = as("marc")
+      const spy = spyDb(marc.db)
+      await expect(placeNode(spy.db, marc.identity, { path: "ventes/oa", after: null })).rejects.toMatchObject({ code: "forbidden" })
       expect(writesOf(spy.sent)).toEqual([])
     })
   })

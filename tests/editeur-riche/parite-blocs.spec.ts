@@ -110,6 +110,30 @@ test.describe("l'éditeur riche", () => {
     expect(await sousElement.evaluate((p) => [getComputedStyle(p, "::before").content, getComputedStyle(p.closest("ol")!).counterReset])).toEqual(['"  " counter(oto-sous-element) ". "', "oto-sous-element 2"])
   })
 
+  test("Tab dans une liste numérotée ouvre une sous-liste numérotée ; dans une liste à puces, une sous-liste à puces", async ({ page }) => {
+    /** Le curseur au début de l'élément qui commence par `texte`, puis Tab. */
+    const descendre = async (texte: string) => {
+      await page.evaluate((texte) => {
+        const editeur = (globalThis.document.querySelector(".oto-editeur-riche-texte") as HTMLElement & { editor: Editor }).editor
+        let ici = -1
+        editeur.state.doc.descendants((noeud, position) => {
+          if (ici < 0 && noeud.isTextblock && noeud.textContent.startsWith(texte)) ici = position + 1
+          return ici < 0
+        })
+        editeur.view.focus()
+        editeur.commands.setTextSelection(ici)
+      }, texte)
+      await page.keyboard.press("Tab")
+    }
+    await descendre("Un binôme")
+    await expect(documentDe(page).locator("ol li ol li p", { hasText: "binôme" })).toBeVisible()
+    // Enregistrée comme l'écrirait l'éditeur actuel (`1. Un **binôme**…` sous le premier élément).
+    const sousListe = { ordered: true, items: ["Un **binôme** pour les premiers jours"] }
+    await expect.poll(() => page.evaluate(() => window.banc.blocs[7].data), POLL).toMatchObject({ ordered: true, items: [{ text: "Le planning de la première semaine", children: sousListe }, "Les premiers dossiers à lire, rangés dans une page dédiée"] })
+    await descendre("L'équipe finance")
+    await expect(documentDe(page).locator("ul li ul li p", { hasText: "L'équipe finance" })).toBeVisible()
+  })
+
   test("sous 826 px de colonne, la gouttière ne se montre que pendant un glissé", async ({ page }) => {
     const gouttiere = page.locator(".oto-editeur-gouttiere")
     await blocs(page).nth(3).hover()

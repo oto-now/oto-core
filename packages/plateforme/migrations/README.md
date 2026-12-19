@@ -822,6 +822,24 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   comme pendant un appel (`42501` sinon) ; une connexion privilégiée et les fonctions `security definer` ne sont pas
   jugées. Aucune table, colonne ni index ; privilèges redits. Le paquet sans elle : le service décide de même, la base
   admet plus large sous le rôle du serveur. Rien à relancer avant. Rollback dans le fichier.
+- `20261218145420_platform_rangement_juge_en_base.sql` (droits d'accès, § Propriétaires, déplacements, personnel ;
+  décision d'Alexis du 18/12/2026) : `nodes_gesture_guard`, sur le corps de `20261218125549` (partie 1), exige sous une
+  session, pour toute ligne dont `position` change, l'écriture du parent (`node_level_for` ≥ 2), et rien d'autre ; un
+  nœud sans parent ne se range pas (`42501`). L'écriture du parent vaut pour chaque frère renuméroté (`positionAfter`),
+  Privé d'une autre personne compris ; une connexion privilégiée n'est pas jugée. Le reste à l'identique, bloc de la
+  règle provisoire compris. Aucune table, colonne, policy ni index ; même signature, privilèges redits. Le paquet sans
+  elle : le service refuse le rangement, la base l'admet sous une session. Rien à relancer avant. Rollback dans le
+  fichier.
+- `20261219002105_platform_etat_et_secret_d_un_compte.sql` (droits d'accès, § Partage d'un compte de connecteur ; suite
+  de `20261218132840`, correctif d'état et de robustesse) : `accounts_update_guard`, sur le corps de `20261218132840`
+  (partie 4), seule fonction recréée, exige en plus sous une session la gestion du compte (`manages_account`, hors compte
+  d'un membre parti) pour tout changement de l'état ou de sa raison autre que le passage de `active` à `error`, pour
+  l'effacement du secret (`secret_ciphertext` à null) et pour des champs du secret (`secret_fields`) qui ne contiennent
+  plus tous les précédents. Un renouvellement refusé pendant un appel ne passe plus à reconnecter un compte désactivé,
+  sa raison gardée ; un jeton de rafraîchissement qui tourne (secret remplacé, champs gardés ou étendus) reste à qui se
+  sert du compte. Aucune table, colonne, policy ni index ; même signature, privilèges redits. Le paquet sans elle : le
+  service ne passe à reconnecter qu'un compte actif, la base admet plus large sous le rôle du serveur. Rien à relancer
+  avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 
