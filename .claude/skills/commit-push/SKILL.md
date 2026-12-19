@@ -85,6 +85,10 @@ pour le reçu (ses tests le lisent) : il s'écrit avant `pnpm verify`.
 - `git add <fichiers explicites>` — **jamais `git add -A`**, inclure le fichier d'entrée de `docs/changelog.d/`
 - Message : préfixe `fix:` / `feat:` / `refactor:` / `docs:` / `chore:` / `perf:`, 1-2 lignes,
   centré sur le **pourquoi**
+- Le hook git `.githooks/commit-msg` ajoute au message le reçu en trailers, `Verified-tree:` et `Verified:`, comme
+  `pnpm commit:export` : le job `recu` de la CI les relit, bloquant sur une pull request. Il refuse le commit si
+  l'index ne porte pas exactement l'arbre de code vérifié : un fichier modifié ou non suivi, présent pendant
+  `pnpm verify` et laissé hors de l'index, se commite aussi ou s'écarte, puis `pnpm verify` se relance.
 - Le marqueur `# checks-ok` atteste que les 4 checks de l'étape 1 sont réellement passés.
   Le hook ne s'en contente pas : il vérifie que le **reçu** couvre l'état exact du code. Poser
   le marqueur sans avoir lancé `pnpm verify` ne débloque donc rien.

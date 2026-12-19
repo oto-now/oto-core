@@ -309,6 +309,86 @@ describe("commit-depuis-export on a throwaway repository", { timeout: 60_000 }, 
   })
 })
 
+/**
+ * Le commit depuis le checkout (`commit-push`, #84 J3) : le hook `.githooks/commit-msg` pose les mêmes trailers par le
+ * même code (`--trailers`), sur le commit de l'index, et refuse le commit quand le reçu ne couvre pas cet index.
+ */
+describe("commit from the checkout, receipt posed by the commit-msg hook", { timeout: 60_000 }, () => {
+  /** Le checkout de `monter()`, ses hooks pris dans `.githooks/` comme après `pnpm install`. */
+  function checkout() {
+    const cas = monter()
+    fs.mkdirSync(path.join(cas.depot, ".githooks"))
+    fs.copyFileSync(path.join(root, ".githooks/commit-msg"), path.join(cas.depot, ".githooks/commit-msg"))
+    fs.chmodSync(path.join(cas.depot, ".githooks/commit-msg"), 0o755)
+    git(cas.depot, "config", "core.hooksPath", ".githooks")
+    return cas
+  }
+
+  const commiter = (depot: string, ...args: string[]) => {
+    const result = spawnSync("git", ["-C", depot, "commit", "--quiet", "-F", path.join(depot, "..", "message.txt"), ...args], {
+      encoding: "utf8",
+      env: { ...process.env, ...IDENTITE },
+    })
+    return { status: result.status, output: result.stdout + result.stderr }
+  }
+
+  it("should add the receipt of the checkout in trailers to the commit of the index, in the block of the message's trailers", () => {
+    const cas = checkout()
+    fs.writeFileSync(path.join(cas.depot, "a.ts"), "export const a = 2\n")
+    git(cas.depot, "add", "--all")
+    const recu = recuVert(cas.depot)
+
+    const result = commiter(cas.depot)
+
+    expect(result.status, result.output).toBe(0)
+    expect(git(cas.depot, "rev-parse", "HEAD^")).toBe(cas.base)
+    expect(git(cas.depot, "log", "-1", "--format=%(trailers:key=Verified-tree,valueonly)")).toBe(arbreDeCodeDuCommit(cas.depot, "HEAD"))
+    expect(git(cas.depot, "log", "-1", "--format=%(trailers:key=Verified,valueonly)")).toBe(ligneVerified(recu))
+    expect(git(cas.depot, "log", "-1", "--format=%(trailers:key=Changelog,valueonly)")).toBe("changed")
+
+    // `--amend` : le trailer est remplacé, pas doublé.
+    const amende = commiter(cas.depot, "--amend")
+    expect(amende.status, amende.output).toBe(0)
+    expect(git(cas.depot, "log", "-1", "--format=%(trailers:key=Verified-tree,valueonly,separator=%x2C)")).toBe(recu.tree)
+  })
+
+  it("should refuse the commit when a verified file is left out of the index, or the code changed after the receipt", () => {
+    const cas = checkout()
+    fs.writeFileSync(path.join(cas.depot, "a.ts"), "export const a = 2\n")
+    fs.writeFileSync(path.join(cas.depot, "b.ts"), "export const b = 1\n")
+    recuVert(cas.depot)
+    git(cas.depot, "add", "a.ts")
+
+    const partiel = commiter(cas.depot)
+    expect(partiel.status, partiel.output).toBe(1)
+    expect(partiel.output).toContain("n'est pas celui du reçu")
+    expect(git(cas.depot, "rev-parse", "HEAD")).toBe(cas.base)
+
+    git(cas.depot, "add", "b.ts")
+    fs.writeFileSync(path.join(cas.depot, "a.ts"), "export const a = 3\n")
+    git(cas.depot, "add", "a.ts")
+    const modifie = commiter(cas.depot)
+    expect(modifie.status, modifie.output).toBe(1)
+    expect(modifie.output).toContain("n'est pas celui du reçu")
+    expect(git(cas.depot, "rev-parse", "HEAD")).toBe(cas.base)
+  })
+
+  it("should refuse the commit without a receipt, and refuse a docs receipt on a commit that changes code", () => {
+    const cas = checkout()
+    fs.writeFileSync(path.join(cas.depot, "a.ts"), "export const a = 2\n")
+    git(cas.depot, "add", "--all")
+    const sans = commiter(cas.depot)
+    expect(sans.status, sans.output).toBe(1)
+    expect(sans.output).toContain("aucun reçu")
+
+    recuVert(cas.depot, { scope: "docs", checks: ["check:framework", "check:public"] })
+    const doc = commiter(cas.depot)
+    expect(doc.status, doc.output).toBe(1)
+    expect(doc.output).toContain("reçu doc seule")
+    expect(git(cas.depot, "rev-parse", "HEAD")).toBe(cas.base)
+  })
+})
+
 describe("lireLeRecu", () => {
   const ecrire = (recu: unknown) => {
     const chemin = path.join(fs.mkdtempSync(path.join(dir, "recu-")), "recu.json")

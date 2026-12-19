@@ -136,8 +136,9 @@ jobs:
         run: node scripts/ci/moteur-tsc-hote-nu.mjs
 
   # Le reçu de chaque commit poussé (`scripts/ci/recu.mjs`, #84) : son `Verified-tree:`, posé par `pnpm commit:export`
-  # après un `pnpm verify` complet, égale son arbre de code ; ou son arbre de code est celui de son parent (documents
-  # de méthode seuls). Sans installation : git et node suffisent. Le SHA de départ et d'arrivée passe par `env`.
+  # ou, depuis le checkout, par `.githooks/commit-msg` après un `pnpm verify` complet, égale son arbre de code ; ou son
+  # arbre de code est celui de son parent (documents de méthode seuls). Sans installation : git et node suffisent. Le
+  # SHA de départ et d'arrivée passe par `env`.
   recu:
     name: Receipt (Verified-tree of each pushed commit)
     runs-on: ubuntu-latest
@@ -151,12 +152,15 @@ jobs:
         with:
           node-version: 24
 
-      # `--avertir` jusqu'au 29/10/2026 (#85) : le retirer rend le job bloquant.
+      # Bloquant sur une pull request (#85) : `base..head` sont les commits de la branche, ceux qui portent le reçu. En
+      # avertissement (`--avertir`) sur un push : la fusion en squash concatène les messages de la branche, le trailer
+      # finit au milieu du corps, et l'arbre du squash n'est plus celui de la branche quand `main` a bougé.
       - name: Receipt of each commit
         env:
           DEPUIS: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
           JUSQUA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
-        run: node scripts/ci/recu.mjs --depuis "$DEPUIS" --jusqua "$JUSQUA" --avertir
+          AVERTIR: ${{ github.event_name != 'pull_request' && '--avertir' || '' }}
+        run: node scripts/ci/recu.mjs --depuis "$DEPUIS" --jusqua "$JUSQUA" $AVERTIR
 
   # AC10, AC12, AC13 : sur un postgres:16 vierge (sa distribution porte moddatetime, que le Postgres
   # managé de Scaleway refuse), `db prepare` deux fois, la ligne de base par `psql`, puis la

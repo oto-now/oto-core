@@ -9,7 +9,8 @@
 // premier parent, que de la documentation de méthode ou des chemins exclus (`scripts/lib/arbre-de-code.mjs`).
 // Usage : `node scripts/ci/recu.mjs --depuis <sha|vide> --jusqua <sha> [--avertir]`. Sans `--depuis` (branche neuve,
 // historique réécrit), seul `--jusqua` est lu. Code 1 si un commit n'est pas couvert ; `--avertir` le dit en
-// avertissement et sort en 0 (première semaine, jusqu'au 29/10/2026).
+// avertissement et sort en 0. La CI le passe sur un push de `main` ou `release/**` (la fusion en squash enfouit le
+// trailer et change l'arbre), jamais sur une pull request, où le job est bloquant (#85).
 import { execFileSync } from "node:child_process"
 import { pathToFileURL } from "node:url"
 import { arbreDeCodeDuCommit, cheminsHorsDoc } from "../lib/arbre-de-code.mjs"

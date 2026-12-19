@@ -42,11 +42,15 @@
  * premier commit d'une branche se construit sans `--branche`, sur `origin/main`, et se pousse sur
  * `refs/heads/<nom>`. Sans cette option, une branche de travail ne pouvait recevoir qu'un seul commit.
  *
+ * Depuis le checkout (`commit-push`), le hook `.githooks/commit-msg` pose les mêmes trailers sur le commit de l'index
+ * (`node scripts/commit-depuis-export.mjs --trailers <fichier du message>`, `poserLeRecuDuCheckout`), avec les mêmes refus
+ * sur le reçu et sur l'arbre : l'index doit porter exactement l'arbre de code vérifié.
+ *
  * Ce qui reste possible, et assumé : écrire le reçu ou les trailers à la main. C'est une garde contre
  * l'erreur, pas contre la malveillance (même principe que le gate de commit).
  */
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -90,7 +94,7 @@ function sautsToleres(depot, base) {
 
 /** Le reçu de l'export, s'il atteste un `pnpm verify` complet et vert ; sinon un refus qui dit quoi faire. */
 export function lireLeRecu(chemin, toleres, maintenant = Date.now()) {
-  if (!existsSync(chemin)) throw new Refus("aucun reçu : lancer `pnpm verify` dans l'export")
+  if (!existsSync(chemin)) throw new Refus('aucun reçu : lancer `pnpm verify`')
   let recu
   try {
     recu = JSON.parse(readFileSync(chemin, 'utf8'))
@@ -200,6 +204,61 @@ function garderCeQueMainAChange(depot, { arbre, branche, main }) {
   )
 }
 
+/**
+ * Le message `texte` suivi du reçu en trailers (`Verified-tree:`, `Verified:`), pour le commit d'arbre `arbre` dont le
+ * premier parent est `premierParent` : le chemin commun à `pnpm commit:export` et au commit depuis le checkout (hook
+ * `.githooks/commit-msg`, `commit-push`). Refusé si l'arbre de code du commit n'est pas celui du reçu, si un reçu doc
+ * couvre un commit qui change autre chose que de la documentation, ou si la base de test du reçu a été construite
+ * depuis d'autres migrations que celles de l'arbre. Un trailer déjà porté (`--amend`) est remplacé.
+ */
+export function avecLeRecu(depot, { texte, recu, arbre, premierParent }) {
+  const verifie = arbreDeCodeDuCommit(depot, arbre)
+  if (verifie !== recu.tree) {
+    throw new Refus(
+      `l'arbre de code du commit (${verifie.slice(0, 7)}) n'est pas celui du reçu (${recu.tree.slice(0, 7)}) : ` +
+        "le code a changé depuis `pnpm verify`, ou le commit ne porte pas exactement le contenu vérifié (fichier non ignoré " +
+        "apparu dans l'export ; dans le checkout, fichier modifié ou non suivi laissé hors de l'index)"
+    )
+  }
+  if (recu.scope === 'docs') {
+    // Le code du commit doit être celui de son premier parent, déjà vérifié : sur une branche dont `main` a bougé,
+    // le second parent apporte du code que personne n'a vérifié avec la branche, refusé ici aussi.
+    const horsDoc = cheminsHorsDoc(depot, premierParent, arbre)
+    if (horsDoc.length) {
+      const nommes = horsDoc.slice(0, 5).join(', ') + (horsDoc.length > 5 ? ', …' : '')
+      throw new Refus(`reçu doc seule (check:framework, check:public), mais le commit change autre chose que de la documentation : ${nommes} ; lancer \`pnpm verify\``)
+    }
+  }
+  // L'arbre de code du dossier vérifié est celui du commit : ses migrations sont celles du commit. Un reçu doc n'a pas
+  // de base de test : son commit ne change aucune migration (ci-dessus).
+  const migrations = recu.scope === 'docs' ? null : empreinteDesMigrations(ROOT)
+  if (migrations !== null && recu.base.empreinte !== migrations) {
+    throw new Refus(
+      `la base de test du reçu a été construite depuis d'autres migrations (${recu.base.empreinte.slice(0, 12)}) que ` +
+        `celles de l'arbre commité (${migrations.slice(0, 12)}) : relancer \`pnpm verify\``
+    )
+  }
+  // Le reçu d'un commit amendé s'enlève avant d'ajouter le nouveau : `--if-exists replace` n'y suffit pas, git compare
+  // les clés par préfixe et `Verified:` remplacerait `Verified-tree:`.
+  const sansAncienRecu = texte.split('\n').filter((ligne) => !/^Verified(?:-tree)?: /.test(ligne)).join('\n')
+  return git(depot, ['interpret-trailers', '--trailer', `Verified-tree: ${recu.tree}`, '--trailer', `Verified: ${ligneVerified(recu)}`], {
+    input: sansAncienRecu,
+  })
+}
+
+/**
+ * Le commit depuis le checkout (`commit-push`) : le hook `.githooks/commit-msg` pose le reçu du checkout en trailers
+ * sur `fichierMessage`, pour le commit de l'index courant (`GIT_INDEX_FILE` compris) sur `HEAD`. Mêmes refus que
+ * `commit:export` sur le reçu (`lireLeRecu`) et sur l'arbre (`avecLeRecu`) : l'index doit porter exactement l'arbre de
+ * code vérifié.
+ */
+export function poserLeRecuDuCheckout({ depot, fichierMessage }) {
+  const parent = git(depot, ['rev-parse', '--verify', 'HEAD^{commit}']).trim()
+  const recu = lireLeRecu(RECU, sautsToleres(depot, parent))
+  const arbre = git(depot, ['write-tree']).trim()
+  writeFileSync(fichierMessage, avecLeRecu(depot, { texte: readFileSync(fichierMessage, 'utf8'), recu, arbre, premierParent: parent }))
+}
+
 /** Construit le commit et rend son SHA ; lève `Refus` sans rien écrire dans `depot` qu'un arbre et un commit. */
 export function commitDepuisExport({ depot, base, message, branche }) {
   git(depot, ['fetch', '--quiet', 'origin'])
@@ -212,37 +271,8 @@ export function commitDepuisExport({ depot, base, message, branche }) {
   const arbre = arbreDuCommit(depot, parent)
   if (arbre === git(depot, ['rev-parse', `${parent}^{tree}`]).trim()) throw new Refus('le commit ne changerait rien')
   if (parents.length > 1) garderCeQueMainAChange(depot, { arbre, branche: parent, main: tete })
-  const verifie = arbreDeCodeDuCommit(depot, arbre)
-  if (verifie !== recu.tree) {
-    throw new Refus(
-      `l'arbre de code du commit (${verifie.slice(0, 7)}) n'est pas celui du reçu (${recu.tree.slice(0, 7)}) : ` +
-        "le code a changé depuis `pnpm verify`, ou un fichier non ignoré est apparu dans l'export"
-    )
-  }
-  if (recu.scope === 'docs') {
-    // Le code du commit doit être celui de son premier parent, déjà vérifié : sur une branche dont `main` a bougé,
-    // le second parent apporte du code que personne n'a vérifié avec la branche, refusé ici aussi.
-    const horsDoc = cheminsHorsDoc(depot, parents[0], arbre)
-    if (horsDoc.length) {
-      const nommes = horsDoc.slice(0, 5).join(', ') + (horsDoc.length > 5 ? ', …' : '')
-      throw new Refus(`reçu doc seule (check:framework, check:public), mais le commit change autre chose que de la documentation : ${nommes} ; lancer \`pnpm verify\``)
-    }
-  }
-  // L'arbre de code de l'export est celui du commit : ses migrations sont celles du commit. Un reçu doc n'a pas de
-  // base de test : son commit ne change aucune migration (ci-dessus).
-  const migrations = recu.scope === 'docs' ? null : empreinteDesMigrations(ROOT)
-  if (migrations !== null && recu.base.empreinte !== migrations) {
-    throw new Refus(
-      `la base de test du reçu a été construite depuis d'autres migrations (${recu.base.empreinte.slice(0, 12)}) que ` +
-        `celles de l'arbre commité (${migrations.slice(0, 12)}) : relancer \`pnpm verify\``
-    )
-  }
-
-  const texte = readFileSync(message, 'utf8')
-  const avecTrailers = git(depot, ['interpret-trailers', '--trailer', `Verified-tree: ${recu.tree}`, '--trailer', `Verified: ${ligneVerified(recu)}`], {
-    input: texte,
-  })
-  return git(depot, ['commit-tree', arbre, ...parents.flatMap((un) => ['-p', un])], { input: avecTrailers }).trim()
+  const texte = avecLeRecu(depot, { texte: readFileSync(message, 'utf8'), recu, arbre, premierParent: parents[0] })
+  return git(depot, ['commit-tree', arbre, ...parents.flatMap((un) => ['-p', un])], { input: texte }).trim()
 }
 
 function options(argv) {
@@ -255,7 +285,31 @@ function options(argv) {
   return valeurs.depot && valeurs.base && valeurs.message ? valeurs : null
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
+/**
+ * `--trailers <fichier>` : le hook `.githooks/commit-msg` d'un commit depuis le checkout. Git lui passe l'index du
+ * commit (`GIT_INDEX_FILE`, rendu absolu) et parfois `GIT_DIR` ou `GIT_WORK_TREE` : retirés, sans quoi les dépôts
+ * jetables de l'arbre de code les prendraient pour les leurs ; le hook tourne à la racine du checkout.
+ */
+function poserDepuisLeHook(fichierMessage) {
+  if (process.env.GIT_INDEX_FILE) process.env.GIT_INDEX_FILE = resolve(process.env.GIT_INDEX_FILE)
+  delete process.env.GIT_DIR
+  delete process.env.GIT_WORK_TREE
+  try {
+    poserLeRecuDuCheckout({ depot: process.cwd(), fichierMessage })
+  } catch (erreur) {
+    if (!(erreur instanceof Refus)) throw erreur
+    console.error(`Commit refusé (commit-msg), le reçu ne couvre pas ce commit : ${erreur.message}.`)
+    process.exit(1)
+  }
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1]) && process.argv[2] === '--trailers') {
+  if (!process.argv[3] || process.argv.length > 4) {
+    console.error('usage : node scripts/commit-depuis-export.mjs --trailers <fichier du message>')
+    process.exit(2)
+  }
+  poserDepuisLeHook(resolve(process.argv[3]))
+} else if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   const lus = options(process.argv.slice(2))
   if (!lus) {
     console.error('usage : node scripts/commit-depuis-export.mjs --depot <checkout> --base <sha> --message <fichier> [--branche <nom>]')

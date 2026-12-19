@@ -1,0 +1,24 @@
+#!/bin/sh
+# Hook git commit-msg — le reçu en trailers sur un commit fait depuis le checkout (`commit-push`, #84 J3).
+#
+# `pnpm commit:export` pose `Verified-tree:` et `Verified:` sur le commit d'un export ; ce hook pose les mêmes, par le
+# même code (`scripts/commit-depuis-export.mjs --trailers`), sur le commit de l'index. Le job `recu` de la CI les relit.
+# Il refuse le commit quand le reçu ne couvre pas exactement l'arbre de code de l'index (fichier vérifié laissé hors de
+# l'index, code changé depuis `pnpm verify`, reçu périmé ou partiel) : sans trailer valable, la pull request serait
+# rouge au job `recu`.
+#
+# Activation et échappement : ceux de `.githooks/pre-commit` (`core.hooksPath`, `SKIP_VERIFY_RECEIPT`, `--no-verify`).
+
+if [ -n "$SKIP_VERIFY_RECEIPT" ]; then
+  exit 0
+fi
+
+if ! command -v node >/dev/null 2>&1; then
+  echo "commit-msg: node introuvable, reçu non posé." >&2
+  exit 0
+fi
+
+RACINE=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+[ -f "$RACINE/scripts/commit-depuis-export.mjs" ] || exit 0
+
+cd "$RACINE" && exec node "$RACINE/scripts/commit-depuis-export.mjs" --trailers "$1"

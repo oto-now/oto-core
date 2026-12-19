@@ -209,3 +209,17 @@ describe("receipt of a documentation-only commit", { timeout: 60_000 }, () => {
     expect(sortie.output).toContain("2 commit(s) lus, 1 sans reçu valable.")
   })
 })
+
+/**
+ * Le job `recu` de `.github/workflows/ci.yml` (#85) : bloquant sur une pull request, où `base..head` sont les commits
+ * de la branche qui portent le reçu ; en avertissement sur un push, où la fusion en squash l'enfouit.
+ */
+describe("recu job of the CI workflow", () => {
+  it("should pass --avertir on a push only, never on a pull request", () => {
+    const ci = fs.readFileSync(path.join(root, ".github/workflows/ci.yml"), "utf8")
+    const job = ci.slice(ci.indexOf("\n  recu:\n"), ci.indexOf("\n  bare-postgres:\n"))
+    expect(job).toContain(`AVERTIR: \${{ github.event_name != 'pull_request' && '--avertir' || '' }}`)
+    expect(job).toContain('run: node scripts/ci/recu.mjs --depuis "$DEPUIS" --jusqua "$JUSQUA" $AVERTIR\n')
+    expect(job.match(/--avertir/g)).toHaveLength(2)
+  })
+})
