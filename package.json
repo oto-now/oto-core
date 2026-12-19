@@ -24,6 +24,8 @@
     "test:cleanup": "node scripts/test-cleanup.mjs",
     "db:local": "node scripts/test-db-local.mjs",
     "demo:seed": "node scripts/demo-seed.mjs",
+    "demo:editeur": "vite --config tests/editeur-riche/vite.config.ts --host --open",
+    "test:editeur": "playwright test --config tests/editeur-riche/playwright.config.ts",
     "org:export": "node scripts/org-export.mjs",
     "org:import": "node scripts/org-import.mjs",
     "oauth:clients": "node scripts/oauth-clients.mjs",

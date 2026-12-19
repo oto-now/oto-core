@@ -145,9 +145,59 @@ describe("the document schema", () => {
   it("should render a link only to a web address, and never a block's data", () => {
     const piege = schema.text("piège", [schema.marks.lien.create({ href: "javascript:alert(1)" })])
     const sur = schema.text("site", [schema.marks.lien.create({ href: "https://exemple.test" })])
-    const bloc = noeudDuBloc({ id: idDe(1), ref: "x", revision: 3, type: "list", text: null, data: { items: ["secret"] }, key: "cle" }, schema)
+    const bloc = noeudDuBloc({ id: idDe(1), ref: "x", revision: 3, type: "row", text: null, data: { secret: "x" }, key: "cle" }, schema)
     const rendu = document.createElement("div")
     rendu.appendChild(DOMSerializer.fromSchema(schema).serializeFragment(Fragment.from([schema.nodes.paragraph.create(null, [piege, sur]), bloc])))
-    expect({ html: rendu.innerHTML, atome: bloc.type.name }).toEqual({ html: '<p><a>piège</a><a href="https://exemple.test" rel="noopener noreferrer nofollow" target="_blank">site</a></p><div data-bloc="list"></div>', atome: BLOC_ATOME })
+    expect({ html: rendu.innerHTML, atome: bloc.type.name }).toEqual({ html: '<p><a>piège</a><a href="https://exemple.test" rel="noopener noreferrer nofollow" target="_blank">site</a></p><div data-bloc="row"></div>', atome: BLOC_ATOME })
+  })
+
+  it("should read pasted lists as lists, numbering included, and never a checklist", () => {
+    expect(colle('<ol start="3"><li>Un <b>gras</b><ul><li>Sous</li></ul></li><li>Deux</li></ol><ul><li><input type="checkbox" checked>Case</li></ul>')).toEqual([
+      { key: null, type: "list", text: null, data: { ordered: true, start: 3, items: [{ text: "Un **gras**", children: { items: ["Sous"] } }, "Deux"] } },
+      { key: null, type: "list", text: null, data: { items: ["Case"] } },
+    ])
+  })
+})
+
+describe("lists and checklists in the document", () => {
+  // Une liste à trois niveaux, numérotée au deuxième, une clé inconnue ; une liste à cocher dont un élément porte une clé inconnue.
+  const LISTES = servis([
+    { type: "list", text: null, data: { items: ["Un", { text: "Deux", children: { ordered: true, start: 4, items: [{ text: "Quatre", children: { items: ["Bas"] } }] } }], style: "x" }, key: "l" },
+    { type: "checklist", text: null, data: { items: [{ text: "Fait **vite**", checked: true, par: "moi" }, { text: "À faire", checked: false }] }, key: null },
+    // Un `data` qui ne se lit pas en éléments reste un atome, qui le garde tel quel.
+    { type: "list", text: null, data: { items: [] }, key: null },
+  ])
+  const doc = documentDesBlocs(LISTES, schema)
+  /** La position du début du texte de la ligne `ligne` (0 la première) d'une liste, sous-listes comprises. */
+  const ligneDe = (de: Noeud, rang: number, ligne: number) => {
+    const positions: number[] = []
+    de.child(rang).descendants((noeud, position) => {
+      if (noeud.type.name === "paragraph") positions.push(position)
+    })
+    return dans(de, rang) + positions[ligne] + 1
+  }
+
+  it("should give every list back from its elements, and keep an unreadable one as an atom", () => {
+    doc.check()
+    expect({ types: [doc.child(0).type.name, doc.child(1).type.name, doc.child(2).type.name], blocs: LISTES.map((bloc) => blocDuNoeud(noeudDuBloc(bloc, schema))), envoi: operationsDuDocument(doc, LISTES) }).toEqual({
+      types: ["list", "checklist", BLOC_ATOME],
+      blocs: LISTES,
+      envoi: { operations: [], retenus: [] },
+    })
+  })
+
+  it("should send an element typed, split, checked or nested as the whole list block", () => {
+    const cases = doc.child(1)
+    const positionDeLaCase = dans(doc, 1)
+    const CAS: [string, Noeud][] = [
+      ["typed", apres(doc, (etat) => etat.tr.insertText(" bis", ligneDe(doc, 0, 2) + "Quatre".length))],
+      ["split", apres(doc, (etat) => etat.tr.split(ligneDe(doc, 0, 0) + 1, 2))],
+      ["checked", apres(doc, (etat) => etat.tr.setNodeAttribute(positionDeLaCase + cases.child(0).nodeSize, "coche", true))],
+    ]
+    expect(Object.fromEntries(CAS.map(([nom, change]) => [nom, operationsDuDocument(change, LISTES).operations.map((operation) => operation.input?.data)]))).toEqual({
+      typed: [{ style: "x", items: ["Un", { text: "Deux", children: { ordered: true, start: 4, items: [{ text: "Quatre bis", children: { items: ["Bas"] } }] } }] }],
+      split: [{ style: "x", items: ["U", "n", { text: "Deux", children: { ordered: true, start: 4, items: [{ text: "Quatre", children: { items: ["Bas"] } }] } }] }],
+      checked: [{ items: [{ text: "Fait **vite**", checked: true, par: "moi" }, { text: "À faire", checked: true }] }],
+    })
   })
 })

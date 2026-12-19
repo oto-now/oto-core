@@ -1,0 +1,66 @@
+/* ── L'ÉDITEUR RICHE (`ui/noeud/editeur-riche/`, étape 3) : un seul document par page, rendu avec les classes du lecteur (`content.css`) pour qu'une page s'écrive comme elle se lit. Ici, ce que l'écriture ajoute : la zone sans cadre, le curseur, les éléments de liste et les cases, l'atome sélectionné, l'invite, le menu de mise en forme et les listes de « / » et « @ », posées sous le curseur. */
+
+.oto-editeur-riche-texte { outline: none; white-space: pre-wrap; word-wrap: break-word; caret-color: var(--ink); min-block-size: 3lh; }
+/* Le document n'a pas d'anneau : comme un champ de bloc (HN-E05S08-4), seul le curseur dit où l'on écrit. */
+.oto .oto-island-body .oto-editeur-riche-texte:is(:focus, :focus-visible) { outline: none; box-shadow: none; }
+.oto-editeur-riche-texte ::selection { background: color-mix(in oklab, var(--primary) 28%, transparent); }
+
+/* Un élément de liste ou une case : sa ligne sans marge de paragraphe, comme `.oto-reader-list > li`. */
+.oto-island-body[data-reading] .oto-editeur-riche-texte li > .oto-reader-para,
+.oto-island-body[data-reading] .oto-editeur-riche-texte li > div > .oto-reader-para { margin: 0; }
+.oto-island-body[data-reading] .oto-editeur-cases { margin: 0 0 var(--space-3-5); padding: 0; list-style: none; font-size: var(--fs-sm); line-height: var(--lh-relaxed); color: var(--ink); }
+.oto-editeur-case { display: flex; align-items: flex-start; gap: var(--space-2); margin-block-end: var(--space-1-5); }
+.oto-editeur-case > input { flex: none; inline-size: 1rem; block-size: 1rem; margin-block-start: 0.3em; accent-color: var(--primary); cursor: pointer; }
+.oto-editeur-case > div { flex: 1; min-inline-size: 0; }
+.oto-editeur-case[data-coche="true"] > div { color: var(--mute); text-decoration: line-through; }
+
+/* Le code et la source d'un diagramme : le fond sombre du bloc de code (`.oto-code`), écrit en place. */
+.oto-island-body[data-reading] .oto-editeur-code,
+.oto-editeur-diagramme pre { margin: 0 0 var(--space-3-5); padding: var(--space-3); border-radius: var(--r-card); background: var(--code-bg); color: var(--code-fg); font-family: var(--mono); font-size: var(--fs-xs); line-height: var(--lh-relaxed); white-space: pre-wrap; }
+.oto-editeur-diagramme pre { margin: 0; border-radius: 0; }
+.oto-editeur-dessin { padding-block-start: var(--space-3); }
+.oto-editeur-dessin .oto-diagramme-code { display: none; }
+.oto-editeur-citation { margin-block-end: var(--space-3-5); font-size: var(--fs-sm); }
+
+/* Un bloc sans contenu dans le document : lu tel quel ; sélectionné (clic, flèches), il porte le contour de la sélection de blocs. */
+.oto-editeur-atome { margin-block-end: var(--space-3-5); border-radius: var(--r-card); }
+.oto-editeur-atome[data-selectionne] { outline: 2px solid var(--oto-ink); outline-offset: 2px; background: var(--oto-bg); }
+@media (forced-colors: active) { .oto-editeur-atome[data-selectionne] { outline-color: Highlight; } }
+
+/* L'invite : celle d'une page vide, ou du Texte vide sous le curseur, sans être du texte. */
+.oto-editeur-invite::before { content: attr(data-invite); float: left; block-size: 0; color: var(--mute); pointer-events: none; }
+
+/* Le menu de mise en forme flotte au-dessus de la sélection (dessous au doigt), centré sur elle. */
+.oto-pop.oto-editeur-menu { position: fixed; z-index: 50; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-0-5, 2px); padding: var(--space-1); transform: translate(-50%, -100%); max-inline-size: calc(100vw - var(--space-4)); }
+.oto-pop.oto-editeur-menu[data-dessous] { transform: translate(-50%, 0); }
+.oto-editeur-menu-bouton { display: inline-flex; align-items: center; justify-content: center; min-inline-size: var(--ctrl-h-sm); block-size: var(--ctrl-h-sm); padding-inline: var(--space-1-5); border-radius: var(--r-btn); color: var(--ink); font-size: var(--fs-xs); }
+.oto-editeur-menu-bouton:hover { background: var(--oto-bg); }
+.oto-editeur-menu-bouton[aria-pressed="true"] { background: var(--oto-bg); color: var(--oto-ink); box-shadow: inset 0 0 0 1px var(--oto-ink); }
+.oto-editeur-menu-bouton:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+@media (pointer: coarse) { .oto-editeur-menu-bouton { min-inline-size: var(--touch); block-size: var(--touch); } }
+.oto-editeur-menu-lien { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.oto-editeur-menu-lien > .oto-input { inline-size: min(280px, 60vw); }
+.oto-editeur-menu-lien > .oto-field-error { flex-basis: 100%; margin: 0; }
+
+/* Les listes de « / » et « @ », sous le curseur, au-dessus de la page. */
+.oto-editeur-saisie { position: fixed; z-index: 50; inline-size: min(360px, calc(100vw - var(--space-4))); }
+.oto-editeur-saisie > .oto-pop.oto-citer { margin: 0; box-shadow: var(--sh-pop); }
+.oto-editeur-saisie > .oto-pop.oto-choix-de-bloc > .oto-menu { max-block-size: min(360px, 50vh); overflow-y: auto; }
+
+/* Les liens du texte : la couleur et le soulignement des liens du lecteur (`.oto-link`), le pointeur au survol ; une adresse longue se montre coupée, « … » au milieu (`liens.ts`). */
+.oto-editeur-riche-texte a[href] { cursor: pointer; }
+.oto-editeur-cache { display: none; }
+.oto-editeur-ellipse { color: var(--link); text-decoration: underline; }
+
+/* La bulle d'un lien, sous lui : son adresse et ses gestes, puis le formulaire de « Modifier ». */
+.oto-pop.oto-editeur-bulle { position: fixed; z-index: 50; padding: var(--space-1-5); max-inline-size: min(380px, calc(100vw - var(--space-4))); }
+.oto-editeur-bulle-gestes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
+.oto-editeur-bulle-adresse { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; padding-inline: var(--space-1); font-size: var(--fs-xs); text-overflow: ellipsis; white-space: nowrap; }
+.oto-editeur-bulle-saisie { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-1); }
+.oto-editeur-bulle-saisie .oto-input { inline-size: min(320px, 70vw); }
+.oto-editeur-bulle-saisie .oto-editeur-bulle-gestes { margin-block-start: var(--space-1); }
+.oto-editeur-menu-bouton[data-principal] { background: var(--oto-bg); color: var(--oto-ink); }
+
+/* La barre d'un lien, au-dessus de lui (survol, curseur, toucher) : des boutons à glyphe et libellé. */
+.oto-pop.oto-editeur-barre-du-lien { position: fixed; z-index: 50; display: flex; align-items: center; gap: var(--space-1); padding: var(--space-1); transform: translateY(-100%); }
+.oto-editeur-barre-du-lien .oto-editeur-menu-bouton { gap: var(--space-1); }

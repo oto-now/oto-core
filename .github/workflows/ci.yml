@@ -42,6 +42,25 @@ jobs:
       - name: Build
         run: pnpm build
 
+  # Les gestes de l'éditeur riche en navigateur réel (testing-strategy.md § Pas de spec de bout en bout) : Chromium,
+  # Firefox et WebKit, contre le banc servi par Vite (`tests/editeur-riche/`), sans base ni service.
+  editeur-riche:
+    name: Éditeur riche (Playwright)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Install browsers
+        run: pnpm exec playwright install --with-deps chromium firefox webkit
+      - name: Specs
+        run: pnpm test:editeur
+
   # Une pull request de version (`version` de `packages/plateforme/package.json` changée) : les contrôles de contenu
   # que `publish.yml` rejoue avant de poser le tag, vus ici avant la fusion (une seule migration depuis le tag
   # précédent, accord de la version et du CHANGELOG, tag encore libre). Sans changement de version, rien.
