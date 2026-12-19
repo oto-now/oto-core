@@ -1,0 +1,4 @@
+## [2026-12-19] — CI : le job `recu` est retiré
+**Quoi :** le job `recu` (« Receipt (Verified-tree of each pushed commit) ») de `.github/workflows/ci.yml` est retiré, avec `scripts/ci/recu.mjs` et `tests/unit/recu-ci.test.ts`. La CI ne relit plus le trailer `Verified-tree:` des commits poussés. `pnpm commit:export` (qui continue d'écrire `Verified-tree:` et `Verified:`), `scripts/lib/arbre-de-code.mjs` et le reçu local du gate de commit restent tels quels.
+**Pourquoi :** décision d'Alexis du 19/12/2026 : le reçu de commit relu par la CI est abandonné, remplacé par la protection de `main` sur GitHub (fusion seulement à CI verte). Issues #84 et #85 fermées, PR #435 fermée.
+**Fichiers :** `.github/workflows/ci.yml`, `scripts/ci/recu.mjs` et `tests/unit/recu-ci.test.ts` (supprimés), `scripts/commit-depuis-export.mjs` (commentaire), `CLAUDE.md` (§ Vérifier, commiter, pousser).

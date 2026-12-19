@@ -122,7 +122,7 @@ export function lireLeRecu(chemin, toleres, maintenant = Date.now()) {
   return recu
 }
 
-/** Début du trailer `Verified:` d'un commit fait sur un reçu doc ; `scripts/ci/recu.mjs` le relit. */
+/** Début du trailer `Verified:` d'un commit fait sur un reçu doc . */
 export const PREFIXE_DOC = 'docs seule'
 
 /** Le trailer `Verified:`, lisible sans outil. */
