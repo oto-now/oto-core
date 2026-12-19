@@ -194,18 +194,20 @@ async function trashedNode(db: PlatformDb, identity: Identity, path: string): Pr
  * Où revient un nœud restauré (HN-E05S10e-4) : sous son parent s'il est vivant ; sinon sous son plus
  * proche ancêtre vivant (un espace personnel, le dossier d'une équipe ou la racine ne vont jamais à la
  * corbeille), qu'il faut pouvoir écrire, à un chemin libre au même segment. Revenir sous un autre parent déplace le
- * nœud : un nœud du Privé d'une autre personne ne le fait pas (`refuseOthersPrivateMove`, règle provisoire du 18/12/2026).
+ * nœud : dans le Privé d'une autre personne, il faut gérer son parent et l'ancêtre qui le reçoit, et ne pas sortir de ce
+ * Privé (`refuseOthersPrivateMove`, décidé par JB le 18/12/2026).
  */
 async function restorePlace(db: PlatformDb, identity: Identity, node: NodeRow): Promise<{ parentId: string; path: string } | null> {
   const paths = ancestorPaths(node.path)
-  const ancestors = await inTransaction(db, "trash: ancestors", (sql) => sql<{ id: string; path: string; deleted_at: string | null }[]>`
-    select id, path, deleted_at::text from platform.nodes where org_id = ${identity.org.id} and path = any(${paths})`)
+  type Ancestor = Pick<NodeRow, "id" | "path" | "owner_kind" | "owner_user_id"> & { deleted_at: string | null }
+  const ancestors = await inTransaction(db, "trash: ancestors", (sql) => sql<Ancestor[]>`
+    select id, path, owner_kind, owner_user_id, deleted_at::text from platform.nodes where org_id = ${identity.org.id} and path = any(${paths})`)
   const parent = ancestors.find((row) => row.id === node.parent_id)
   if (parent && parent.deleted_at === null) return null
-  // Règle provisoire du 18/12/2026 (#415) : revenir sous un autre parent est un déplacement, réservé à la personne du Privé.
-  await refuseOthersPrivateMove(db, identity, node)
   const live = ancestors.filter((row) => row.deleted_at === null).sort((a, b) => b.path.length - a.path.length)[0]
   if (!live) throw new PlatformError("internal", "Internal error.")
+  // Revenir sous un autre parent est un déplacement : le Privé d'une autre personne le juge (#415).
+  await refuseOthersPrivateMove(db, identity, node, live)
   if ((await nodeLevel(db, identity, live.id)) < ACCESS_LEVELS.write) {
     const owner = await ownerOf(db, live.id)
     throw new PlatformError("forbidden", reservedTo("write", `under ${live.path}`, owner ? await describeOwner(db, identity, owner) : "its managers"))

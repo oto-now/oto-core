@@ -840,6 +840,16 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   sert du compte. Aucune table, colonne, policy ni index ; même signature, privilèges redits. Le paquet sans elle : le
   service ne passe à reconnecter qu'un compte actif, la base admet plus large sous le rôle du serveur. Rien à relancer
   avant. Rollback dans le fichier.
+- `20261219002133_platform_prive_partage.sql` (droits d'accès, § Propriétaires, déplacements, personnel ; décidé par JB
+  le 18/12/2026, qui remplace la règle provisoire de `20261218125549`) : `nodes_gesture_guard`, sur le corps de
+  `20261218145420`, remplace le bloc de la règle provisoire. Sous une session, le changement de `parent_id` d'un nœud qui
+  porte une autre personne n'est jugé de plus que s'il est rangé dans le Privé de cette personne (le haut de son espace,
+  `node_owner`, est `private/<handle>`) : il n'en sort que sous sa session, et une autre personne ne l'y déplace que vers
+  un nœud du même Privé, en gérant l'ancien et le nouveau parent (`42501` sinon). Rangé hors de ce Privé, le lieu décide :
+  rien de plus que les autres gestes de la garde. La position reste à l'écriture du parent seule. Aucune table, colonne,
+  policy ni index ; même signature, privilèges redits. Le paquet sans elle : la base refuse ce que le service admet
+  désormais (déplacer dans le Privé d'une autre personne en gérant les deux dossiers, déplacer un contenu Privé rangé
+  hors de son Privé). Rien à relancer avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

@@ -1,14 +1,17 @@
 // @vitest-environment node
-// Seule la personne d'un espace personnel déplace un nœud de son Privé (règle provisoire décidée par Alexis le 18/12/2026,
-// fond à discuter avec JB dans l'issue #415 ; `droits-d-acces.md` § Propriétaires, déplacements, personnel ; migration
-// 20261218125549). Sur une vraie base : un gestionnaire par règle, l'administratrice et la responsable d'une équipe qui
-// gèrent un nœud du Privé d'une autre personne ne le déplacent pas, ni ne le rangent parmi ses frères, ni ne le
-// restaurent sous un autre parent ; le service le refuse avant toute écriture, et la base refuse le changement de parent
-// sous leur session (`nodes_gesture_guard`). La personne du Privé déplace ses nœuds dans son Privé et hors de lui ;
-// déplacer sa propre page dans le dossier partagé d'un autre Privé, changer l'adresse sous le même parent, ranger les
-// frères d'un tel nœud (renumérotation) et la connexion d'administration passent. Même migration : une règle du compte
-// personnel d'un membre parti ne s'ajoute ni ne change sous une session, comme le service la refuse (`owner_left`), et
-// le niveau de ce compte reste celui du service. Portable : O de `seedReferenceOrg`, sessions `asCaller`.
+// Qui déplace un nœud du Privé d'une autre personne (décidé par JB le 18/12/2026 dans l'issue #415, qui remplace la règle
+// provisoire d'Alexis du même jour ; `droits-d-acces.md` § Propriétaires, déplacements, personnel ; migrations
+// 20261218125549 et 20261219002133). Sur une vraie base : rangé dans le Privé de sa personne, un nœud n'en sort que par
+// elle, au service comme en base ; un gestionnaire par règle du dossier partagé l'y déplace, l'y range et l'y restaure
+// quand il gère la source et la destination, et l'administratrice, qui ne gère que ce dossier, ne le pose pas plus haut
+// dans ce Privé ; qui écrit ce dossier sans le gérer ne l'y range pas. Rangé hors de ce Privé (la page Privée de Léa
+// dans le dossier de Ventes), le lieu décide : qui le gère et écrit le dossier le déplace et le range, au service comme
+// en base, et l'écart d'avant entre les deux disparaît. La personne du Privé déplace ses nœuds dans son Privé et hors de
+// lui ; déplacer sa propre page dans le dossier partagé d'un autre Privé, changer l'adresse sous le même parent, ranger
+// les frères d'un tel nœud (renumérotation) et la connexion d'administration passent. Migration 20261218125549 : une règle
+// du compte personnel d'un membre parti ne s'ajoute ni ne change sous une session, comme le service la refuse
+// (`owner_left`), et le niveau de ce compte reste celui du service. Portable : O de `seedReferenceOrg`, sessions
+// `asCaller`.
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { accountLevel, nodeLevel } from "../../packages/plateforme/server/access"
 import { PlatformError } from "../../packages/plateforme/server/errors"
@@ -24,13 +27,18 @@ import { seedReferenceOrg, type ReferenceOrgSql } from "../helpers/reference-org
 import { asCaller, failureOf, seedWithAdmin, SQL_SKIP_REASON, sqlConfigured, type SeededData } from "../helpers/sql"
 
 const VERSION = "20261218125549"
-const pending = (await pendingMigrations()).includes(VERSION)
+/** Le Privé partagé (décidé par JB le 18/12/2026) : la base juge le déplacement comme le service. */
+const PRIVE_PARTAGE = "20261219002133"
+const missing = (await pendingMigrations()).filter((version) => version === VERSION || version === PRIVE_PARTAGE)
+const pending = missing.length > 0
 const SETUP_TIMEOUT = 180_000
 const NETWORK_TIMEOUT = 60_000
 const AGENT: WriteOrigin = { kind: "agent", ctx: null }
 const NOTES = "private/claire/notes"
 const PLAN = `${NOTES}/plan`
 const AGENDA = `${NOTES}/agenda`
+/** Un autre dossier du Privé de Claire, que Paul écrit sans le gérer. */
+const ARCHIVES = "private/claire/archives"
 /** La page Privée de Léa rangée dans le dossier de Ventes (graine de O). */
 const LEA_PAGE = "ventes/x"
 const RLS = "new row violates row-level security policy for table \"access_rules\""
@@ -38,8 +46,8 @@ const RLS = "new row violates row-level security policy for table \"access_rules
 const suite = !sqlConfigured
   ? `only the person of a private space moves its nodes (${SQL_SKIP_REASON})`
   : pending
-    ? `only the person of a private space moves its nodes (${pendingReason([VERSION])})`
-    : "only the person of a private space moves its nodes, in the service and in the base (20261218125549)"
+    ? `who moves a node of another person's private space (${pendingReason(missing)})`
+    : "who moves a node of another person's private space, in the service and in the base (20261218125549, 20261219002133)"
 
 describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, () => {
   let seed: SeededData
@@ -56,13 +64,16 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     seed = seedWithAdmin()
     ref = await seedReferenceOrg(seed)
     // Les pages de Claire, écrites avant tout partage du dossier.
-    for (const path of [PLAN, AGENDA, `${NOTES}/carton`, `${NOTES}/carton/fiche`]) await write("claire", path)
-    // Paul (membre) et Ada (administratrice) gèrent le dossier de Claire par une règle ; l'équipe Ventes gère la page
-    // Privée de Léa : Claire, sa responsable, la gère par cette règle. Posées par la connexion d'administration.
+    for (const path of [PLAN, AGENDA, `${NOTES}/carton`, `${NOTES}/carton/fiche`, ARCHIVES]) await write("claire", path)
+    // Paul (membre) et Ada (administratrice) gèrent le dossier de Claire par une règle, Marc l'écrit seulement ; l'équipe
+    // Ventes gère la page Privée de Léa : Claire, sa responsable, la gère par cette règle. Posées par la connexion
+    // d'administration.
     await seed.admin`
       insert into platform.access_rules (org_id, node_id, subject_user_id, subject_team_id, level)
       values (${ref.org.id}, ${ref.nodeId(NOTES)}, ${userOf("paul")}, null, 'manage'),
              (${ref.org.id}, ${ref.nodeId(NOTES)}, ${userOf("ada")}, null, 'manage'),
+             (${ref.org.id}, ${ref.nodeId(NOTES)}, ${userOf("marc")}, null, 'write'),
+             (${ref.org.id}, (select id from platform.nodes where org_id = ${ref.org.id} and path = ${ARCHIVES}), ${userOf("paul")}, null, 'write'),
              (${ref.org.id}, ${ref.nodeId(LEA_PAGE)}, null, ${ref.id("team-ventes")}, 'manage')`
   }, SETUP_TIMEOUT)
 
@@ -112,69 +123,127 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     return failure
   }
 
-  const onlyHer = (path: string, owner: string) => ({ code: "forbidden", message: `${path} is in the private space of ${owner}: only that person moves it.` })
-  const baseRefusal = (path: string) => ({ code: "42501", message: `platform.nodes: ${path} moves only under the session of the person of its private space` })
+  const outOnlyByHer = (path: string, owner: string) => ({ code: "forbidden", message: `${path} is in the private space of ${owner}: only that person moves it out of it.` })
+  const insideNeedsBoth = (path: string, owner: string, to: string) => ({
+    code: "forbidden",
+    message: `${path} is in the private space of ${owner}: moving it inside needs to manage both ${path.slice(0, path.lastIndexOf("/"))} and ${to}; otherwise only that person does it.`,
+  })
+  const placeNeedsFolder = (path: string, owner: string) => ({
+    code: "forbidden",
+    message: `${path} is in the private space of ${owner}: changing its place in ${path.slice(0, path.lastIndexOf("/"))} needs to manage that folder; otherwise only that person does it.`,
+  })
+  const baseRefusal = (path: string) => ({
+    code: "42501",
+    message: `platform.nodes: ${path} leaves the private space of its person only under her session, and moves inside it only by who manages both folders`,
+  })
 
-  it("should give the manage level to those who will be refused: a manager by rule, the administrator, the lead of a team", async () => {
+  it("should give each caller the levels the cases need: a manager by rule, the administrator, the lead of a team, a writer", async () => {
     expect({
       paul: await levels("paul", PLAN),
       ada: await levels("ada", PLAN),
+      marc: await levels("marc", PLAN),
+      paulOnHerSpace: await levels("paul", "private/claire"),
       claireOnLea: await levels("claire", LEA_PAGE),
+      claireOnVentes: await levels("claire", "ventes/devis"),
       claire: await levels("claire", PLAN),
       lea: await levels("lea", LEA_PAGE),
-    }).toEqual({ paul: [3, 3], ada: [3, 3], claireOnLea: [3, 3], claire: [3, 3], lea: [3, 3] })
+    }).toEqual({ paul: [3, 3], ada: [3, 3], marc: [2, 2], paulOnHerSpace: [0, 0], claireOnLea: [3, 3], claireOnVentes: [3, 3], claire: [3, 3], lea: [3, 3] })
   })
 
-  it("should refuse in the service, before any write, to move or place a node of another person's private space", async () => {
-    const before = { plan: await nodeAt(PLAN), lea: await nodeAt(LEA_PAGE) }
+  it("should refuse in the service, before any write, to take a node out of another person's private space, or to move it there without managing both folders", async () => {
+    const before = await nodeAt(PLAN)
     const claire = ref.people.claire.name
-    const lea = ref.people.lea.name
-    // Dans le Privé de Claire, hors de lui (Support, que Paul mène ; Tout le monde pour Ada), et en passant d'espace.
-    expect(await refusalOf(move("paul", PLAN, "private/claire/plan"))).toEqual(onlyHer(PLAN, claire))
-    expect(await refusalOf(move("paul", PLAN, "support/plan"))).toEqual(onlyHer(PLAN, claire))
-    expect(await refusalOf(move("paul", PLAN, "support/plan", "destination"))).toEqual(onlyHer(PLAN, claire))
-    expect(await refusalOf(move("ada", PLAN, "private/claire/plan"))).toEqual(onlyHer(PLAN, claire))
-    expect(await refusalOf(move("ada", PLAN, "annonces/plan"))).toEqual(onlyHer(PLAN, claire))
-    // La responsable de Ventes, qui gère la page Privée de Léa par une règle de son équipe.
-    expect(await refusalOf(move("claire", LEA_PAGE, "ventes/devis/x"))).toEqual(onlyHer(LEA_PAGE, lea))
-    // Le rangement parmi les frères.
-    expect(await refusalOf(place("paul", PLAN, AGENDA))).toEqual(onlyHer(PLAN, claire))
-    expect(await refusalOf(place("ada", PLAN, null))).toEqual(onlyHer(PLAN, claire))
-    expect(await refusalOf(place("claire", LEA_PAGE, "ventes/devis"))).toEqual(onlyHer(LEA_PAGE, lea))
-    expect({ plan: await nodeAt(PLAN), lea: await nodeAt(LEA_PAGE) }).toEqual(before)
+    // Hors du Privé de Claire (Support, que Paul mène ; Tout le monde pour Ada), et en passant d'espace.
+    expect(await refusalOf(move("paul", PLAN, "support/plan"))).toEqual(outOnlyByHer(PLAN, claire))
+    expect(await refusalOf(move("paul", PLAN, "support/plan", "destination"))).toEqual(outOnlyByHer(PLAN, claire))
+    expect(await refusalOf(move("ada", PLAN, "annonces/plan"))).toEqual(outOnlyByHer(PLAN, claire))
+    // Dans son Privé, vers un dossier que Paul écrit sans le gérer ; plus haut, son espace, que ni Paul ni l'administratrice
+    // ne lisent : introuvable, comme toute destination invisible.
+    expect(await refusalOf(move("paul", PLAN, `${ARCHIVES}/plan`))).toEqual(insideNeedsBoth(PLAN, claire, ARCHIVES))
+    expect((await refusalOf(move("paul", PLAN, "private/claire/plan")))?.code).toBe("not_found")
+    expect((await refusalOf(move("ada", PLAN, "private/claire/plan")))?.code).toBe("not_found")
+    // Marc écrit le dossier sans le gérer : il n'y déplace ni n'y range une page de Claire.
+    expect((await refusalOf(move("marc", PLAN, `${NOTES}/carton/plan`)))?.code).toBe("forbidden")
+    expect(await refusalOf(place("marc", PLAN, AGENDA))).toEqual(placeNeedsFolder(PLAN, claire))
+    expect(await nodeAt(PLAN)).toEqual(before)
   })
 
-  it("should refuse in the base, under the session of the person and of the server, to change the parent of such a node", async () => {
-    const before = { plan: await nodeAt(PLAN), lea: await nodeAt(LEA_PAGE) }
+  it("should refuse in the base, under the session of the person and of the server, the same moves", async () => {
+    const before = await nodeAt(PLAN)
     // Chaque destination reçoit l'écriture de l'appelant : seule la règle du Privé refuse.
     const undo = { undo: true }
     expect({
       paul: await moveInBase("paul", PLAN, "support/plan", undo),
       paulAsServer: await moveInBase("paul", PLAN, "support/plan", { ...undo, session: "server" }),
-      paulInside: await moveInBase("paul", PLAN, `${NOTES}/carton/plan`, undo),
       ada: await moveInBase("ada", PLAN, "annonces/plan", undo),
-      claire: await moveInBase("claire", LEA_PAGE, "ventes/devis/x", undo),
+      paulArchives: await moveInBase("paul", PLAN, `${ARCHIVES}/plan`, undo),
+      paulAbove: await moveInBase("paul", PLAN, "private/claire/plan", undo),
     }).toEqual({
       paul: baseRefusal(PLAN),
       paulAsServer: baseRefusal(PLAN),
-      paulInside: baseRefusal(PLAN),
       ada: baseRefusal(PLAN),
-      claire: baseRefusal(LEA_PAGE),
+      paulArchives: baseRefusal(PLAN),
+      paulAbove: baseRefusal(PLAN),
     })
-    expect({ plan: await nodeAt(PLAN), lea: await nodeAt(LEA_PAGE) }).toEqual(before)
+    expect(await nodeAt(PLAN)).toEqual(before)
   })
 
-  it("should refuse a restore under another parent of such a node, and let its person do it", async () => {
+  it("should let a manager of the shared folder move and place its pages inside it, in the service and in the base", async () => {
+    const before = await nodeAt(PLAN)
+    expect((await move("paul", PLAN, `${NOTES}/carton/plan`)).target).toBe(`${NOTES}/carton/plan`)
+    expect(await nodeAt(`${NOTES}/carton/plan`)).toMatchObject({ id: before.id, owner_kind: "user", owner_user_id: userOf("claire") })
+    expect((await move("ada", `${NOTES}/carton/plan`, PLAN)).target).toBe(PLAN)
+    expect((await place("paul", PLAN, AGENDA)).data).toEqual({ path: PLAN, after: AGENDA })
+    // `space: "destination"` dans le même Privé : rien ne passe, la page reste à Claire.
+    expect((await move("paul", PLAN, `${NOTES}/carton/plan`, "destination")).target).toBe(`${NOTES}/carton/plan`)
+    expect((await move("paul", `${NOTES}/carton/plan`, PLAN)).target).toBe(PLAN)
+    expect({
+      paul: await moveInBase("paul", PLAN, `${NOTES}/carton/plan`, { undo: true }),
+      paulAsServer: await moveInBase("paul", PLAN, `${NOTES}/carton/plan`, { undo: true, session: "server" }),
+    }).toEqual({ paul: null, paulAsServer: null })
+    expect(await nodeAt(PLAN)).toMatchObject({ id: before.id, parent_id: before.parent_id, owner_user_id: userOf("claire") })
+  })
+
+  it("should let the place decide for a private page kept outside its private space, in the service and in the base", async () => {
+    // La page Privée de Léa, rangée dans le dossier de Ventes : Claire la gère par la règle de son équipe et écrit Ventes.
+    const id = (await nodeAt(LEA_PAGE)).id
+    expect((await move("claire", LEA_PAGE, "ventes/devis/x")).target).toBe("ventes/devis/x")
+    expect(await nodeAt("ventes/devis/x")).toMatchObject({ id, owner_kind: "user", owner_user_id: userOf("lea") })
+    expect((await move("claire", "ventes/devis/x", LEA_PAGE)).target).toBe(LEA_PAGE)
+    expect((await place("claire", LEA_PAGE, "ventes/devis")).data).toEqual({ path: LEA_PAGE, after: "ventes/devis" })
+    // La base l'admet aussi, sous la session de la personne et du serveur : l'écart d'avant disparaît.
+    expect({
+      claire: await moveInBase("claire", LEA_PAGE, "ventes/devis/x", { undo: true }),
+      claireAsServer: await moveInBase("claire", LEA_PAGE, "ventes/devis/x", { undo: true, session: "server" }),
+    }).toEqual({ claire: null, claireAsServer: null })
+    // Son espace, lui, reste à Léa.
+    expect((await refusalOf(move("claire", LEA_PAGE, LEA_PAGE, "destination")))?.message).toBe(
+      `${LEA_PAGE} is in the private space of ${ref.people.lea.name}: only that person changes its space.`,
+    )
+    expect(await nodeAt(LEA_PAGE)).toMatchObject({ id, owner_kind: "user", owner_user_id: userOf("lea") })
+    // Les frères de Ventes reviennent sans position, comme semés : un cas plus bas les renumérote.
+    const { id: ventes } = await nodeAt("ventes")
+    await seed.admin`update platform.nodes set position = null where parent_id = ${ventes}`
+  })
+
+  it("should let a manager of the shared folder restore a page inside it, and refuse it above that folder", async () => {
     const fiche = `${NOTES}/carton/fiche`
     await trashNode(dbOf("claire"), ref.identityOf("claire"), { path: fiche })
     await trashNode(dbOf("claire"), ref.identityOf("claire"), { path: `${NOTES}/carton` })
-    // Son parent à la corbeille, la fiche reviendrait sous `notes` : un déplacement, que Paul ne fait pas.
-    expect(await refusalOf(restoreNode(dbOf("paul"), ref.identityOf("paul"), { path: fiche }))).toEqual(onlyHer(fiche, ref.people.claire.name))
-    const restored = await restoreNode(dbOf("claire"), ref.identityOf("claire"), { path: fiche })
-    expect(restored.data).toMatchObject({ path: `${NOTES}/fiche`, from: fiche })
-    // Sous un parent vivant, la restauration ne déplace rien : Paul la fait.
-    await trashNode(dbOf("claire"), ref.identityOf("claire"), { path: `${NOTES}/fiche` })
-    expect((await restoreNode(dbOf("paul"), ref.identityOf("paul"), { path: `${NOTES}/fiche` })).data).toMatchObject({ path: `${NOTES}/fiche` })
+    // Son parent à la corbeille, la fiche revient sous `notes`, que Paul gère comme le carton : il la restaure.
+    expect((await restoreNode(dbOf("paul"), ref.identityOf("paul"), { path: fiche })).data).toMatchObject({ path: `${NOTES}/fiche`, from: fiche })
+    // Un dossier que Paul gère, sous un dossier qu'il ne gère pas : à la corbeille, sa page reviendrait sous l'espace de
+    // Claire. Il ne l'y pose pas ; Claire le fait.
+    const autre = "private/claire/autre"
+    await write("claire", autre)
+    await write("claire", `${autre}/doc`)
+    await seed.admin`insert into platform.access_rules (org_id, node_id, subject_user_id, level) values (${ref.org.id}, ${(await nodeAt(autre)).id}, ${userOf("paul")}, 'manage')`
+    await trashNode(dbOf("claire"), ref.identityOf("claire"), { path: `${autre}/doc` })
+    await trashNode(dbOf("claire"), ref.identityOf("claire"), { path: autre })
+    expect(await refusalOf(restoreNode(dbOf("paul"), ref.identityOf("paul"), { path: `${autre}/doc` }))).toEqual(
+      insideNeedsBoth(`${autre}/doc`, ref.people.claire.name, "private/claire"),
+    )
+    expect((await restoreNode(dbOf("claire"), ref.identityOf("claire"), { path: `${autre}/doc` })).data).toMatchObject({ path: "private/claire/doc" })
   })
 
   it("should let the person of the private space move her nodes inside it and out of it, in the service and in the base", async () => {
