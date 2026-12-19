@@ -1,10 +1,10 @@
 // Les liens d'un texte dans l'éditeur riche, sans React : l'adresse qu'un mot tapé ou collé désigne (autolien), le lien qui
-// tient le curseur (la bulle du lien, `bulle-du-lien.tsx`), et trois greffons : l'autolien, l'adresse longue montrée
-// coupée au milieu comme à la lecture (`libelleDUneAdresse`, le seul libellé d'une adresse nue), et le clic sur un lien,
-// qui pose le curseur (⌘ ou Ctrl + clic l'ouvre). Le texte du document ne change jamais pour l'affichage : le markdown
+// tient le curseur (la bulle du lien, `bulle-du-lien.tsx`), et quatre greffons : l'autolien, l'adresse longue montrée
+// coupée au milieu comme à la lecture (`libelleDUneAdresse`, le seul libellé d'une adresse nue), le correcteur coupé sur
+// un bloc à lien, et le clic sur un lien, qui l'ouvre. Le texte du document ne change jamais pour l'affichage : le markdown
 // stocké garde l'adresse entière.
 import type { Mark, Node as Noeud } from "@tiptap/pm/model"
-import { NodeSelection, Plugin, type EditorState, type Transaction } from "@tiptap/pm/state"
+import { NodeSelection, Plugin, PluginKey, type EditorState, type Transaction } from "@tiptap/pm/state"
 import { Decoration, DecorationSet } from "@tiptap/pm/view"
 import { libelleDUneAdresse } from "../en-ligne"
 import { META_EXTERNE } from "./fusion"
@@ -148,6 +148,34 @@ export function liensCoupes(): Plugin {
     return DecorationSet.create(etat.doc, decorations)
   }
   return new Plugin({ props: { decorations: decorer } })
+}
+
+/**
+ * Un bloc qui porte un lien (une adresse web ou une page citée) n'est pas relu par le correcteur du navigateur, comme le
+ * champ d'un texte à lien dans l'éditeur actuel (E11-S15, AC-b7, `champ-de-bloc.tsx`) : tout le bloc, une liste entière.
+ */
+export function correcteurCoupeSurLesLiens(): Plugin<DecorationSet> {
+  const decorer = (doc: Noeud) => {
+    const { lien } = doc.type.schema.marks
+    const decorations: Decoration[] = []
+    doc.forEach((bloc, position) => {
+      let aUnLien = false
+      bloc.descendants((noeud) => {
+        if (aUnLien) return false
+        aUnLien = noeud.type.name === "lienDePage" || lien.isInSet(noeud.marks) !== undefined
+        return !aUnLien
+      })
+      if (aUnLien) decorations.push(Decoration.node(position, position + bloc.nodeSize, { spellcheck: "false" }))
+    })
+    return DecorationSet.create(doc, decorations)
+  }
+  // Relu seulement quand le document change : la sélection seule ne touche pas aux liens.
+  const cle = new PluginKey<DecorationSet>("correcteurCoupeSurLesLiens")
+  return new Plugin<DecorationSet>({
+    key: cle,
+    state: { init: (_config, etat) => decorer(etat.doc), apply: (tr, avant) => (tr.docChanged ? decorer(tr.doc) : avant) },
+    props: { decorations: (etat) => cle.getState(etat) },
+  })
 }
 
 /**

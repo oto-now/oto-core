@@ -13,22 +13,25 @@
 // bulle (`bulle-du-lien.tsx`), ⌘ ou Ctrl + clic l'ouvre ; au doigt, un appui long sélectionne sans ouvrir le clavier.
 import { Extension, InputRule, markInputRule, type Editor, type MarkConfig, type NodeConfig } from "@tiptap/core"
 import { history, redo, undo } from "@tiptap/pm/history"
-import type { DOMOutputSpec, Mark, Node as Noeud, NodeType } from "@tiptap/pm/model"
+import type { DOMOutputSpec, Mark, Node as Noeud } from "@tiptap/pm/model"
 import { Plugin, TextSelection, type EditorState } from "@tiptap/pm/state"
 import type { ViewMutationRecord } from "@tiptap/pm/view"
-import { ReactNodeViewRenderer } from "@tiptap/react"
-import { LIST_DEPTH_MAX } from "../../../schemas/blocks"
+import { ReactNodeViewRenderer, type ReactNodeViewRendererOptions } from "@tiptap/react"
 import { LIEN } from "../../components/classes"
 import { adresseSansIdentifiants, cibleDe, titreDuLien, type CiblesDesLiens } from "../en-ligne"
 import { EDITEUR_RICHE } from "./libelles"
+import { toucheDesListes } from "./clavier-des-listes"
 import { deplacerDUnRang } from "./gestes-des-blocs"
 import { gestesAuDoigt, invites } from "./greffons-de-la-vue"
 import { contenuDuTexte } from "./lecture"
-import { autoliens, clicSurUnLien, liensCoupes } from "./liens"
+import { autoliens, clicSurUnLien, correcteurCoupeSurLesLiens, lienAuCurseur, liensCoupes } from "./liens"
+import { blocCommente } from "./bloc-commente"
 import { plisDesTitres } from "./plis-des-titres"
+import { pressePapiers, type GestesDuCollage } from "./presse-papiers"
 import { adresseSure, BLOC_ATOME, CASE_A_COCHER, ELEMENT_DE_LISTE, extensionsDuDocument, type Surcharges } from "./schema"
-import { selectionDeBlocs } from "./selection-de-blocs"
-import { VueDUnAtome, VueDuDiagramme } from "./vues-de-noeud"
+import { gesteRefuse, selectionDeBlocs } from "./selection-de-blocs"
+import { allerAuBordDeLaLigne, VueDuDiagramme } from "./diagramme-de-la-vue"
+import { VueDUnAtome } from "./vues-de-noeud"
 
 /** Ce que la vue confie à l'écran : ⌘S, le panneau du lien, le clavier d'une liste ouverte (« / », « @ »). */
 export type GestesDeLaVue = {
@@ -36,8 +39,14 @@ export type GestesDeLaVue = {
   /** Une phrase dans la ligne d'annonce de l'éditeur ; `annulable` : elle porte « Annuler » (⌘Z). */
   annoncer: (message: string, annulable?: boolean) => void
   ouvrirLeLien: () => void
+  /** Alt+Entrée, le curseur dans un lien : sa bulle d'édition. */
+  modifierLeLien: () => void
   /** La liste ouverte prend la touche : `true` si elle la garde. */
   clavier: { current: ((evenement: KeyboardEvent) => boolean) | null }
+  /** Le collage d'une image et le dépôt d'un fichier (`presse-papiers.ts`), servis par la vue. */
+  collage: { current: GestesDuCollage | null }
+  /** Un conflit est ouvert : un geste qui écrit des blocs entiers est refusé, et le dit (`gesteRefuse`). */
+  conflitOuvert: () => boolean
 }
 
 export type OptionsDeLaVue = GestesDeLaVue & { prefixe: string; cibles?: CiblesDesLiens }
@@ -139,13 +148,18 @@ function surchargesDeLaVue(options: OptionsDeLaVue): Surcharges {
       heading: { renderHTML: ({ node }: { node: Noeud }): DOMOutputSpec => [`h${Math.min(Number(node.attrs.donnees?.level ?? 1) + 1, 6)}`, { class: "oto-reader-heading" }, 0] },
       callout: { renderHTML: (): DOMOutputSpec => ["div", { class: "oto-editeur-citation", role: "note" }, 0] },
       code: { renderHTML: (): DOMOutputSpec => ["pre", { class: "oto-editeur-code" }, ["code", 0]] },
-      // « Voir le code » se déplie sous le dessin sans que l'éditeur prenne le clic : le dessin reste, la source ne s'ouvre pas.
-      mermaid: { addNodeView: () => ReactNodeViewRenderer(VueDuDiagramme, { stopEvent: ({ event }) => event.target instanceof Element && event.target.closest(".oto-editeur-diagramme-lu details") !== null }) },
+      // Le diagramme au repos prend lui-même ses appuis : « Voir le code » se déplie sous le dessin, le reste ouvre la source.
+      mermaid: {
+        // Le texte du code dans un `span`, en ligne dans son `<code>`, comme le nœud de code : dans le `div` par défaut,
+        // WebKit sortait de la dernière ligne par Fin, et Entrée ouvrait un Texte après le diagramme.
+        addNodeView: () => ReactNodeViewRenderer(VueDuDiagramme, { stopEvent: ({ event }) => event.target instanceof Element && event.target.closest(".oto-editeur-diagramme-lu") !== null, contentDOMElementTag: "span" } as Partial<ReactNodeViewRendererOptions>),
+      },
       list: {
         renderHTML: ({ node }: { node: Noeud }): DOMOutputSpec => {
           const donnees = (node.attrs.donnees ?? {}) as Record<string, unknown>
           if (donnees.ordered !== true) return ["ul", { class: "oto-reader-list" }, 0]
-          return ["ol", { class: "oto-reader-list", ...(typeof donnees.start === "number" ? { start: String(donnees.start) } : {}) }, 0]
+          // Le compteur des marques écrites d'une sous-liste numérotée part de son `start` (`editeur-riche.css`).
+          return ["ol", { class: "oto-reader-list", ...(typeof donnees.start === "number" ? { start: String(donnees.start), style: `counter-reset: oto-sous-element ${donnees.start - 1}` } : {}) }, 0]
         },
       },
       checklist: avecClasse("ul", "oto-editeur-cases"),
@@ -163,18 +177,6 @@ function surchargesDeLaVue(options: OptionsDeLaVue): Surcharges {
       italique: reglesDeLaMarque("italique"),
       barre: reglesDeLaMarque("barre"),
   }
-}
-
-/** L'élément de liste ou la case qui tient le curseur : son type, ses niveaux de liste, sa ligne vide ou le curseur à son début. */
-function elementAuCurseur(etat: EditorState): { type: NodeType; niveaux: number; ligneVide: boolean; auDebut: boolean } | null {
-  const { $from, empty } = etat.selection
-  if ($from.depth < 2) return null
-  const element = $from.node(-1)
-  if (element.type.name !== ELEMENT_DE_LISTE && element.type.name !== CASE_A_COCHER) return null
-  let niveaux = 0
-  for (let profondeur = $from.depth; profondeur > 0; profondeur--) if ($from.node(profondeur).type.name === "list") niveaux++
-  const premiereLigne = $from.index(-1) === 0
-  return { type: element.type, niveaux, ligneVide: $from.parent.content.size === 0, auDebut: empty && premiereLigne && $from.parentOffset === 0 }
 }
 
 /** Un préfixe de markdown tapé au début d'un Texte de premier niveau : le bloc change de forme et garde son identité. */
@@ -259,6 +261,7 @@ function clavierDeLaVue(options: OptionsDeLaVue) {
       const { editor } = this
       const annuler = () => undo(editor.state, editor.view.dispatch)
       const refaire = () => redo(editor.state, editor.view.dispatch)
+      const listes = toucheDesListes(editor, options.annoncer)
       return {
         "Mod-z": annuler,
         "Shift-Mod-z": refaire,
@@ -284,9 +287,11 @@ function clavierDeLaVue(options: OptionsDeLaVue) {
           return true
         },
         "Mod-Enter": () => editor.commands.exitCode(),
+        Home: () => allerAuBordDeLaLigne(editor, -1),
+        End: () => allerAuBordDeLaLigne(editor, 1),
         // Le bloc du curseur d'un rang, un titre avec sa section, comme dans l'éditeur actuel (⌥↑, ⌥↓).
-        "Alt-ArrowUp": () => deplacerLeBloc(editor, -1),
-        "Alt-ArrowDown": () => deplacerLeBloc(editor, 1),
+        "Alt-ArrowUp": () => deplacerLeBloc(editor, -1, options),
+        "Alt-ArrowDown": () => deplacerLeBloc(editor, 1, options),
         "Shift-Enter": () => (editor.state.selection.$from.parent.type.spec.code ? false : editor.commands.insertContent({ type: "saut" })),
         Enter: () => {
           // À la fin d'un titre ou d'une citation, un Texte vide suit : la scission n'y emporte ni niveau ni ton.
@@ -295,50 +300,32 @@ function clavierDeLaVue(options: OptionsDeLaVue) {
             const apres = $from.after(1)
             return editor.chain().insertContentAt(apres, { type: "paragraph" }).setTextSelection(apres + 1).scrollIntoView().run()
           }
-          const element = elementAuCurseur(editor.state)
-          if (!element) return false
-          return element.ligneVide ? editor.commands.liftListItem(element.type) : editor.commands.splitListItem(element.type)
+          return listes.Enter()
         },
-        Tab: () => {
-          const element = elementAuCurseur(editor.state)
-          if (!element) return false
-          // Trois niveaux au plus (E10-S04, AC-b1) ; une liste à cocher n'a pas de sous-liste.
-          if (element.type.name === ELEMENT_DE_LISTE && element.niveaux < LIST_DEPTH_MAX) editor.commands.sinkListItem(element.type)
+        Tab: listes.Tab,
+        "Shift-Tab": listes["Shift-Tab"],
+        // Alt+Entrée dans un lien ouvre sa bulle d'édition, comme le panneau « Lien » de l'éditeur actuel (AC-b8).
+        "Alt-Enter": () => {
+          if (!lienAuCurseur(editor.state)) return false
+          options.modifierLeLien()
           return true
         },
-        "Shift-Tab": () => {
-          const element = elementAuCurseur(editor.state)
-          if (!element) return false
-          editor.commands.liftListItem(element.type)
-          return true
-        },
-        Backspace: () => {
-          const element = elementAuCurseur(editor.state)
-          return element?.auDebut === true && editor.commands.liftListItem(element.type)
-        },
+        Backspace: listes.Backspace,
       }
     },
     addInputRules() {
       return [...reglesDesPrefixes(this.editor), regleDuLienTape(this.editor), markInputRule({ find: /(?:^|\s)(`(?!\s+`)([^`]+)`(?!\s+`))$/, type: this.editor.schema.marks.codeEnLigne, getAttributes: { delimiteur: "`" } })]
     },
     addProseMirrorPlugins() {
-      return [
-        history({ newGroupDelay: 500 }),
-        clicSurUnLien(),
-        autoliens(),
-        liensCoupes(),
-        plisDesTitres(),
-        invites(),
-        gestesAuDoigt(),
-      ]
+      return [history({ newGroupDelay: 500 }), clicSurUnLien(), autoliens(), liensCoupes(), correcteurCoupeSurLesLiens(), plisDesTitres(), pressePapiers(options.collage), blocCommente(), invites(), gestesAuDoigt()]
     },
   })
 }
 
-/** Les extensions de la vue : celles du document, avec leur rendu et leurs règles, puis le clavier de la vue. */
-/** Le bloc du curseur d'un rang : la transaction de `deplacerDUnRang`, s'il bouge. */
-function deplacerLeBloc(editor: Editor, pas: -1 | 1): boolean {
-  const tr = deplacerDUnRang(editor.state, editor.state.selection.$from.index(0), pas)
+/** Le bloc du curseur d'un rang : la transaction de `deplacerDUnRang`, s'il bouge ; refusé pendant un conflit. */
+function deplacerLeBloc(editor: Editor, pas: -1 | 1, options: OptionsDeLaVue): boolean {
+  const { $from } = editor.state.selection
+  const tr = gesteRefuse([$from.index(0)], options.conflitOuvert(), options.annoncer) ? null : deplacerDUnRang(editor.state, $from.index(0), pas)
   if (tr) editor.view.dispatch(tr)
   return true
 }
@@ -350,10 +337,11 @@ function deplacerLeBloc(editor: Editor, pas: -1 | 1): boolean {
 function ordreDesTouches(options: OptionsDeLaVue) {
   return [
     Extension.create({ name: "listesDeLaVue", priority: 1200, addProseMirrorPlugins: () => [new Plugin({ props: { handleKeyDown: (_vue, evenement) => options.clavier.current?.(evenement) ?? false } })] }),
-    Extension.create({ name: "selectionDesBlocs", priority: 1100, addProseMirrorPlugins: () => [selectionDeBlocs(options.annoncer)] }),
+    Extension.create({ name: "selectionDesBlocs", priority: 1100, addProseMirrorPlugins: () => [selectionDeBlocs(options)] }),
   ]
 }
 
+/** Les extensions de la vue : celles du document, avec leur rendu et leurs règles, puis le clavier de la vue. */
 export function extensionsDeLaVue(options: OptionsDeLaVue) {
   return [...extensionsDuDocument(surchargesDeLaVue(options)), ...ordreDesTouches(options), clavierDeLaVue(options)]
 }

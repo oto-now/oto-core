@@ -216,10 +216,13 @@ export function useLienAuCurseur(texte: string, champ: RefObject<HTMLTextAreaEle
 
 type AuCurseur = ReturnType<typeof useLienAuCurseur>
 
-type Page = { chemin: string; titre: string }
+export type Page = { chemin: string; titre: string }
 
-/** La page actuelle, puis la recherche d'une autre (AC-b3) : les résultats de « @ », flèches et Entrée dans le champ de recherche. */
-function ChoixDeLaPage({ page, choisir, erreur }: { page: Page | null; choisir: (page: Page) => void; erreur: ReactNode }) {
+/**
+ * La page actuelle, puis la recherche d'une autre (AC-b3) : les résultats de « @ », flèches et Entrée dans le champ de
+ * recherche. Repris par la bulle d'un lien de l'éditeur riche (`editeur-riche/bulle-du-lien.tsx`).
+ */
+export function ChoixDeLaPage({ page, choisir, erreur }: { page: Page | null; choisir: (page: Page) => void; erreur: ReactNode }) {
   const recherche = useRechercheDeContenus()
   const [requete, setRequete] = useState("")
   const id = useId()

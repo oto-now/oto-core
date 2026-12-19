@@ -1,13 +1,13 @@
 // @vitest-environment node
 // La base dit la même chose que le service sur qui obtient le secret d'un compte de connecteur et qui le met à jour
-// (`droits-d-acces.md` § Partage d'un compte de connecteur, § Sécurité et confidentialité ; migration 20261218132840).
+// (`droits-d-acces.md` § Partage d'un compte de connecteur, § Sécurité et confidentialité ; migration 20261219033238).
 // Le service se sert d'un compte que l'appel résout (`resolveAccount` : le niveau qu'exige la fonction, jamais le compte
 // personnel d'une personne partie pour une autre) et ne change ce que seul qui le gère change que par `managedAccount`
 // (la gestion, jamais `owner_left`). Sur une vraie base, pour chaque personne type et chaque compte : le secret
 // (`account_secret`) se lit sous la session de la personne et sous le rôle du serveur exactement quand l'appel résout le
 // compte ; sous le rôle du serveur, les colonnes d'un appel (le jeton) se mettent à jour à la même condition, et celles
 // de la gestion (la description, l'état désactivé) quand `managedAccount` admet la personne ; sous la session de la
-// personne, rien ne se met à jour (aucun droit `UPDATE`). Les gestes du service passent la base. Depuis 20261219002105,
+// personne, rien ne se met à jour (aucun droit `UPDATE`). Les gestes du service passent la base. Depuis 20261219033238,
 // qui se sert d'un compte sans le gérer ne le passe à reconnecter que depuis `active`, n'en efface pas le secret ni n'en
 // retire un champ ; le jeton qu'un appel renouvelle (`tokenStore.write`) se range, et une écriture sans ligne hors d'un
 // secret remplacé entre-temps lève un refus nommé. Portable : O de `seedReferenceOrg`, sessions `asCaller`, de la personne
@@ -28,7 +28,7 @@ import { seedReferenceOrg, type ReferenceOrgSql } from "../helpers/reference-org
 import { asCaller, codeOf, seedWithAdmin, SQL_SKIP_REASON, sqlConfigured, type SeededData, type SeededPerson } from "../helpers/sql"
 
 /** La mise en cohérence, puis l'état et le secret d'un compte tels que les écrit qui s'en sert sans le gérer. */
-const VERSIONS = ["20261218132840", "20261219002105"]
+const VERSIONS = ["20261219033238"]
 const missing = (await pendingMigrations()).filter((version) => VERSIONS.includes(version))
 const pending = missing.length > 0
 const SETUP_TIMEOUT = 180_000
@@ -55,7 +55,7 @@ const suite = !sqlConfigured
   ? `the base judges the secret and the update of an account (${SQL_SKIP_REASON})`
   : pending
     ? `the base judges the secret and the update of an account (${pendingReason(missing)})`
-    : "the base judges the secret and the update of an account as the service does (20261218132840, 20261219002105)"
+    : "the base judges the secret and the update of an account as the service does (20261219033238)"
 
 describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, () => {
   let seed: SeededData
