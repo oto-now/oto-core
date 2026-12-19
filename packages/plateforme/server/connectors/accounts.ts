@@ -31,7 +31,7 @@ import { leadNames, leadWord, memberDirectory, ownerNames, ownerView, teamsWithL
 import { fromDatabaseError, inTransaction, invalidInput, isUniqueViolation, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { isJsonObject } from "../json"
-import { orgLimits, requireAdmittedAccountOwner, requireUnderAccountsPerOwner, type LimitScope } from "../limits"
+import { orgLimits, requireAccountCapacity, type LimitScope } from "../limits"
 import { connectorScopeFor } from "../private-connectors/served"
 import { accountOwner, accountRows, departedAccountRefusal, type AccountOwner, type AccountRow } from "./account-rows"
 import { creationAccess } from "./accesses"
@@ -250,7 +250,6 @@ export async function createAccount(db: PlatformDb, identity: Identity, input: u
   await requireCreationRight(db, identity, account)
   if (access) requireAdmittedOwner(access.definition, account.owner_kind)
   const scope: LimitScope = { db, identity, limits: await orgLimits(identity.org) }
-  requireAdmittedAccountOwner(scope, account.owner_kind)
   const teamId = account.owner_kind === "team" ? (account.team_id ?? null) : null
   const userId = account.owner_kind === "user" ? identity.user.id : null
   // Une moitié de paire de substitution ne s'écrit jamais telle quelle : U+FFFD.
@@ -260,7 +259,7 @@ export async function createAccount(db: PlatformDb, identity: Identity, input: u
     .tx(async (sql) => {
       const opened = await openConnectorForAccount(sql, identity, account.connector, connectors)
       if (opened !== "open") return opened
-      await requireUnderAccountsPerOwner(sql, scope, { connector: account.connector, owner: { kind: account.owner_kind, teamId, userId } })
+      await requireAccountCapacity(sql, scope, { connector: account.connector, owner: { kind: account.owner_kind, teamId, userId } })
       await keepDeclaredConnector(sql, account.connector, connectors)
       const [created] = await sql<{ id: string }[]>`
         insert into platform.accounts (org_id, connector, owner_kind, owner_team_id, owner_user_id, label, mode, access)

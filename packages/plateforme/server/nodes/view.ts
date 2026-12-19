@@ -102,7 +102,7 @@ export function comparePaths(a: { path: string }, b: { path: string }): number {
 }
 
 /**
- * L'ordre des frères (E05-S10, AC-b9) : par `position`, que toute page porte (migration 20261218145820), puis par
+ * L'ordre des frères (E05-S10, AC-b9) : par `position`, que toute page porte (migration 20261219173721), puis par
  * chemin, unique dans l'organisation : deux frères à la même position (deux créations simultanées) se suivent toujours
  * dans le même ordre.
  */

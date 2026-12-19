@@ -14,7 +14,7 @@ import type { PlatformDb } from "../db"
 import { inTransaction, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import type { OrgLimits } from "../../schemas"
-import { hostSeatsMaxIn, orgLimits } from "../limits"
+import { hostSeatsMaxIn } from "../limits"
 import type { Tx } from "../sql"
 import { askAdministrators } from "./adoption"
 
@@ -28,11 +28,6 @@ export function seatsMaxIn(limits: OrgLimits, identity: Identity, connector: str
   const max = hostSeatsMaxIn(limits, identity.org, connector, "seat guard")
   if (max === "missing") throw new PlatformError("internal", "Internal error.")
   return max
-}
-
-/** Le plafond de sièges de l'hôte pour ce connecteur dans l'organisation, lu chez l'hôte (`seatsMaxIn`). */
-export async function seatCeiling(identity: Identity, connector: string): Promise<number | null> {
-  return seatsMaxIn(await orgLimits(identity.org), identity, connector)
 }
 
 /**

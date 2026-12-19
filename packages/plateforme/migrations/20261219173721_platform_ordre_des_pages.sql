@@ -21,14 +21,14 @@
 --    grande position de son dossier, pages à la corbeille comprises : 1 024 × rang de plus. Les positions posées ne
 --    bougent pas ; l'ordre servi ne change pas. Corbeille et racine comprises. `updated_at` ne bouge pas
 --    (`set_updated_at_position`).
--- 3. `nodes.position` obligatoire. Le paquet précédent (3.2.0) n'écrit jamais une position nulle que ce déclencheur ne
+-- 3. `nodes.position` obligatoire. Les paquets 3.2.0 et 3.3.0 n'écrivent jamais une position nulle que ce déclencheur ne
 --    remplace : une page créée sans position, ou une copie passée à `duplicate_subtree` avec `p_position` nul, reçoit la
 --    fin de la liste. D'où la mention de retrait depuis v3.2.0, en un temps. `set not null` prend un verrou exclusif sur
 --    `nodes` et parcourt la table, comme le rattrapage : `lock_timeout` (5 s, pour cette transaction seule, la CLI
 --    appliquant chaque fichier dans la sienne) fait échouer la migration, sans rien écrire, plutôt qu'attendre derrière
 --    une longue transaction en bloquant toute lecture de l'arbre ; elle se relance à un moment calme.
 --
--- `nodes_gesture_guard` ne change pas : il juge la position comme l'écrit 20261218145420 (l'écriture du parent), et
+-- `nodes_gesture_guard` ne change pas : il juge la position comme l'écrit 20261219033238, partie 3 (l'écriture du parent), et
 -- passe avant ce déclencheur (`nodes_guard_gesture` < `nodes_position_at_end`) : la position posée au changement de
 -- parent ne lui est pas soumise, le changement de parent exigeant déjà l'écriture du parent d'arrivée. Aucune autre
 -- table, colonne ni fonction re-versionnée. Le paquet sans elle : une page créée sans position se range après les autres par chemin, et ranger
@@ -42,7 +42,7 @@ SET LOCAL lock_timeout = '5s';
 -- La position qu'il pose n'est donc pas jugée par la garde ; elle n'a pas à l'être : il ne la pose qu'à une création, que
 -- la garde soumet au niveau 2 sur le parent, ou à un changement de parent, qu'elle soumet déjà au niveau 2 sur le parent
 -- d'arrivée. Une position fournie par l'appelant n'est jamais écrasée : la garde l'a jugée (l'écriture du parent,
--- 20261218145420), elle reste telle quelle. Renommer l'un des deux déclencheurs peut changer cet ordre : à relire alors.
+-- 20261219033238, partie 3), elle reste telle quelle. Renommer l'un des deux déclencheurs peut changer cet ordre : à relire alors.
 CREATE FUNCTION platform.nodes_position_at_end() RETURNS trigger
     LANGUAGE plpgsql
     SET search_path TO ''
