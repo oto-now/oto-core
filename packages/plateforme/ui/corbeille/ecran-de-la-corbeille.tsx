@@ -6,6 +6,9 @@
 //
 // Écrit dans le style des listes d'oto-frontend (en-tête d'écran, îlot, table du suivi, `TableServeur`) : la
 // corbeille n'y existait pas (le geste « Supprimer » y avait été retiré faute de service).
+//
+// 19/12/2026 (décidé par JB) : un contenu Privé parti avec le dossier d'une autre personne y figure pour sa personne,
+// avec ce dossier et qui l'a mis à la corbeille ; tant que ce dossier y est, « Restaurer » le ramène à la racine de son Privé.
 import { Trash } from "@phosphor-icons/react/dist/ssr/Trash"
 import type { TrashItem } from "../../schemas"
 import type { Resultat } from "../api/resultat"
@@ -42,6 +45,8 @@ function Contenus({ items, prefixeDesPages }: { items: TrashItem[]; prefixeDesPa
           <td data-primary="">
             <span className="block">{item.title}</span>
             <span className="oto-caption block">{item.path}</span>
+            {item.trashedWith && <span className="oto-caption block">{CORBEILLE.partiAvec(item.trashedWith.folder, item.trashedWith.by)}</span>}
+            {item.restoresTo && <span className="oto-caption block">{CORBEILLE.revientDansLePrive}</span>}
           </td>
           <td>{natureDe(item.kind)}</td>
           <td>{dateLisible(item.deletedAt)}</td>

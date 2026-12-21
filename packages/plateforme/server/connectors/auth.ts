@@ -125,7 +125,8 @@ export type LockedAccount = { token: StoredToken | null; fields: Readonly<Record
  * Où le jeton d'un échange se lit et s'écrit : la ligne du compte, chiffré (`token_ciphertext`), son âge (`ageMs`, lu
  * seulement) et ses droits. `write` range le jeton, et `secret`, s'il est donné, les champs du compte rendus par le
  * tiers avec lui (un jeton de rafraîchissement neuf), fusionnés dans le secret ouvert ; seulement si le secret du compte
- * n'a pas changé depuis son ouverture (`secret_updated_at`), sinon rien n'est écrit et `write` rend `false`.
+ * n'a pas changé depuis son ouverture (`secret_updated_at`), sinon rien n'est écrit et `write` rend `false` ; toute
+ * autre écriture sans ligne (le compte supprimé, ou dont l'appelant ne se sert plus) lève un refus nommé.
  * `exclusive` court `run` sous le verrou des échanges du compte, un seul à la fois par compte, avec le jeton et le secret
  * relus une fois le verrou obtenu ; `write` y écrit sous ce verrou. `boundMs` : ce que dure au plus l'échange, attente
  * du verrou comprise ; au-delà, l'attente est refusée (`upstream_error`, à rejouer) et le verrou d'un échange qui ne

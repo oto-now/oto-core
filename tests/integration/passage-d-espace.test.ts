@@ -137,9 +137,9 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
       () => null,
       (error: { code?: string; message?: string }) => error,
     )
-    // Depuis la règle provisoire du 18/12/2026 (#415), le déplacement lui-même est refusé d'abord : seule Léa le déplace.
+    // Le déplacement lui-même est refusé d'abord : seule Léa sort une page de son Privé (décidé par JB le 18/12/2026, #415).
     const lea = ref.people.lea.name
-    expect(refusal).toMatchObject({ code: "forbidden", message: `${root} is in the private space of ${lea}: only that person moves it.` })
+    expect(refusal).toMatchObject({ code: "forbidden", message: `${root} is in the private space of ${lea}: only that person moves it out of it.` })
     expect(writesOf(spy.sent)).toEqual([])
     // Le refus du transfert (`changeSpace`, `transferOwner`), au même code, pour le changement d'espace.
     const transfer = await changeSpace(claire.db, claire.identity, { path: root, space: "team:ventes" }).then(

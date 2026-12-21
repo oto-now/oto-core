@@ -16,6 +16,11 @@
 //
 // E10-S01 : la réponse dit ce que le mode tolérant a gardé en texte (`kept_as_text`, AC-a2), et la file donne le
 // chemin de sa page, sous lequel la conversion d'un tableau simple range le tableau (AC-b7).
+//
+// Éditeur riche, étape 2 (`docs/conception/editeur-de-blocs.md § Éditeur riche`) : la synchronisation du document y
+// prend la veille de la page (`confierLaVeille`), qui lui passe alors chaque révision changée ailleurs au lieu de proposer
+// de recharger, et lui donne la révision et le tampon d'une page qu'elle relit elle-même (`recevoirServi`). Sans
+// synchronisation montée, rien ne change.
 import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react"
 import type { WriteNodeBody } from "../../../schemas"
 import { appelerPlateforme, type ErreurPlateforme } from "../../api/client"
@@ -79,9 +84,18 @@ export type File = Instantane & {
   preparer: (sortie?: boolean) => boolean
   /** Un brouillon est ouvert, lu à l'instant de l'envoi : une publication sans brouillon ne part pas. */
   aUnBrouillon: () => boolean
+  /** La révision et le tampon d'une page relue : une révision plus haute l'emporte ; ignorés pendant un envoi. */
+  recevoirServi: (servi: Servi) => void
+  /**
+   * La veille de la page confiée à la synchronisation de l'éditeur riche : elle reçoit chaque révision changée ailleurs,
+   * et la veille ne propose plus de recharger. Rend le retrait.
+   */
+  confierLaVeille: (veilleur: () => void) => () => void
+  /** Le veilleur confié, `null` sans éditeur riche monté. */
+  veilleConfiee: () => (() => void) | null
 }
 
-type Servi = { revision: number; tampon: string | null }
+export type Servi = { revision: number; tampon: string | null }
 
 function plusRecent(courant: string | null, servi: string | null): string | null {
   if (courant === null || servi === null) return courant ?? servi
@@ -94,7 +108,8 @@ function avecServi(courant: Servi, servi: Servi): Servi {
   return { revision: courant.revision, tampon: plusRecent(courant.tampon, servi.tampon) }
 }
 
-class FileDEnvois {
+/** Exportée pour les tests de la synchronisation, qui la montent sans React. */
+export class FileDEnvois {
   private envois: Envoi[] = []
   private enVol = false
   private arretee = false
@@ -106,6 +121,7 @@ class FileDEnvois {
   private readonly abonnes = new Set<() => void>()
   private readonly ecouteurs = new Set<() => void>()
   private readonly participants = new Set<Participant>()
+  private veilleur: (() => void) | null = null
 
   constructor(
     private readonly chemin: string,
@@ -152,6 +168,15 @@ class FileDEnvois {
   }
 
   aUnBrouillon = () => this.etat.tampon !== null
+
+  confierLaVeille = (veilleur: () => void) => {
+    this.veilleur = veilleur
+    return () => {
+      if (this.veilleur === veilleur) this.veilleur = null
+    }
+  }
+
+  veilleConfiee = () => this.veilleur
 
   private changer(): void {
     this.instantane = this.photo()
@@ -237,6 +262,11 @@ export function useFileDOperations(): File {
   return file
 }
 
+/** La file de la page ouverte, `null` hors de `FileDOperations` (une page lue sans niveau d'écriture) : la veille. */
+export function useFileSiEcrite(): File | null {
+  return useContext(ContexteDeLaFile)
+}
+
 /** Le chemin de la page que la file écrit, sans s'abonner à son état. */
 export function useCheminDeLaFile(): string {
   const chemin = useContext(ContexteDuChemin)
@@ -262,6 +292,9 @@ export function FileDOperations({ chemin, revisionPubliee, tampon, children }: F
       participer: file.participer,
       preparer: file.preparer,
       aUnBrouillon: file.aUnBrouillon,
+      recevoirServi: file.recevoirServi,
+      confierLaVeille: file.confierLaVeille,
+      veilleConfiee: file.veilleConfiee,
     }),
     [instantane, file, chemin],
   )

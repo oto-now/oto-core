@@ -60,6 +60,25 @@ async function lockExchanges(sql: Tx, accountId: string, boundMs: number): Promi
 }
 
 /**
+ * L'écriture d'un jeton : la version du secret qu'elle a rangée, ou pourquoi aucune ligne n'a été écrite. `superseded` :
+ * le secret a changé depuis son ouverture (une reconnexion, une nouvelle saisie), le plus récent est gardé ; `gone` : le
+ * compte n'existe plus ; `no_use` : l'appelant ne s'en sert plus (son niveau retiré pendant l'appel) ; `unexplained` :
+ * rien de cela.
+ */
+type WriteOutcome = { written: string | null } | { missed: "superseded" | "gone" | "no_use" | "unexplained" }
+
+/**
+ * Le refus d'un jeton qui n'a pas pu être rangé, hors du cas prévu (un secret remplacé entre-temps) : jamais un échec
+ * silencieux, le jeton obtenu chez le tiers (un jeton de rafraîchissement qui a tourné compris) serait perdu sans trace.
+ */
+function unwritten(accountId: string, missed: "gone" | "no_use" | "unexplained"): PlatformError {
+  console.error(`[platform] tokenStore: renewed token of account ${accountId} not written (${missed})`)
+  if (missed === "gone") return new PlatformError("conflict", `Account ${accountId} was removed during this call: its renewed token could not be kept.`, { reason: "account_gone" })
+  if (missed === "no_use") return new PlatformError("forbidden", `Account ${accountId} is no longer yours to use: its renewed token could not be kept.`, { reason: "account_unusable" })
+  return new PlatformError("internal", "Internal error.")
+}
+
+/**
  * Le jeton d'un échange ou d'un consentement, lu et écrit sur la ligne du compte, chiffré à part du secret saisi, avec son
  * âge (`now() - token_obtained_at`). Une écriture ne vaut que si le secret du compte n'a pas changé depuis son ouverture
  * (`secret_updated_at` inchangé, condition de l'`update` lui-même) : un jeton obtenu par l'ancienne saisie ne remplace
@@ -67,11 +86,12 @@ async function lockExchanges(sql: Tx, accountId: string, boundMs: number): Promi
  * secret ouvert et rangés chiffrés par la même écriture, qui avance la version. Un échange court sous le verrou du compte
  * (`exclusive`), dans une transaction du rôle du serveur où il relit le jeton et le secret, puis écrit : un secret changé
  * depuis l'ouverture (un jeton de rafraîchissement qu'un échange concurrent a fait tourner) est rouvert par `reopen`, et
- * l'écriture vaut contre sa version relue. Avant toute connexion, l'échange prend une place parmi ceux du processus
- * (`withExchangePlace`, deux à la fois). La transaction reste ouverte pendant la demande au tiers, bornée par
- * `exchangeBoundMs` (le délai court d'un échange, `TOKEN_EXCHANGE_TIMEOUT_MS`) : un verrou de session ne tiendrait pas
- * derrière le pooler en mode transaction, et un verrou rendu avant la réponse laisserait un second échange présenter le
- * même jeton de rafraîchissement.
+ * l'écriture vaut contre sa version relue. Une écriture sans ligne hors de ce cas (le compte supprimé, ou dont l'appelant
+ * ne se sert plus, pendant l'appel) lève un refus nommé (`unwritten`) : le jeton n'est jamais perdu en silence. Avant
+ * toute connexion, l'échange prend une place parmi ceux du processus (`withExchangePlace`, deux à la fois). La transaction
+ * reste ouverte pendant la demande au tiers, bornée par `exchangeBoundMs` (le délai court d'un échange,
+ * `TOKEN_EXCHANGE_TIMEOUT_MS`) : un verrou de session ne tiendrait pas derrière le pooler en mode transaction, et un verrou
+ * rendu avant la réponse laisserait un second échange présenter le même jeton de rafraîchissement.
  */
 export function tokenStore(db: PlatformDb, accountId: string, opened: OpenedSecret, reopen: (ciphertext: string) => Record<string, string>): TokenStore {
   return {
@@ -80,17 +100,35 @@ export function tokenStore(db: PlatformDb, accountId: string, opened: OpenedSecr
       const access = encryptToken(accountId, token)
       const fields = secret ? { ...opened.fields, ...secret } : null
       // Des droits dits remplacent ceux du compte ; sans eux (un échange, un compte de service sans niveaux), rien n'y touche.
-      const [written] = await inTransaction(db, "tokenStore: accounts update", (sql) => sql<{ version: string | null }[]>`
-        update platform.accounts
-           set token_ciphertext = ${access}, token_expires_at = ${expiresAt}, token_obtained_at = now(),
-               granted_scopes = coalesce(${scopes ?? null}::text[], granted_scopes)
-               ${fields ? sql`, secret_ciphertext = ${encryptCredential(accountId, fields)}, secret_fields = ${Object.keys(fields).sort()}::text[], secret_updated_at = now()` : sql``}
-         where id = ${accountId} and secret_updated_at is not distinct from ${opened.version}::text::timestamptz
-         returning to_json(secret_updated_at) #>> '{}' as version`, "server")
-      if (!written) return false
-      opened.version = written.version
-      if (fields) opened.fields = fields
-      return true
+      const outcome = await inTransaction(
+        db,
+        "tokenStore: accounts update",
+        async (sql): Promise<WriteOutcome> => {
+          const [written] = await sql<{ version: string | null }[]>`
+            update platform.accounts
+               set token_ciphertext = ${access}, token_expires_at = ${expiresAt}, token_obtained_at = now(),
+                   granted_scopes = coalesce(${scopes ?? null}::text[], granted_scopes)
+                   ${fields ? sql`, secret_ciphertext = ${encryptCredential(accountId, fields)}, secret_fields = ${Object.keys(fields).sort()}::text[], secret_updated_at = now()` : sql``}
+             where id = ${accountId} and secret_updated_at is not distinct from ${opened.version}::text::timestamptz
+             returning to_json(secret_updated_at) #>> '{}' as version`
+          if (written) return { written: written.version }
+          // Aucune ligne : la raison se lit dans la même transaction, jamais supposée.
+          const [found] = await sql<{ uses: boolean; same: boolean }[]>`
+            select platform.uses_account(a.id) as uses, a.secret_updated_at is not distinct from ${opened.version}::text::timestamptz as same
+              from platform.accounts a where a.id = ${accountId}`
+          if (!found) return { missed: "gone" }
+          if (!found.uses) return { missed: "no_use" }
+          return { missed: found.same ? "unexplained" : "superseded" }
+        },
+        "server",
+      )
+      if ("written" in outcome) {
+        opened.version = outcome.written
+        if (fields) opened.fields = fields
+        return true
+      }
+      if (outcome.missed === "superseded") return false
+      throw unwritten(accountId, outcome.missed)
     },
     exclusive: (boundMs, run) =>
       withExchangePlace(boundMs, () =>

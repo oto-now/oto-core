@@ -7,6 +7,7 @@ import fs from "fs"
 import os from "os"
 import path from "path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { retraitMentions } from "../../packages/plateforme/cli/migrations-retrait.mjs"
 import { reunirMigrations } from "../../scripts/lib/reunion-des-migrations.mjs"
 
 const root = path.resolve(__dirname, "../..")
@@ -174,6 +175,27 @@ describe("retrait déclaré", () => {
     expect(JSON.parse(refused.stdout)).toMatchObject({ ok: false, requires: null, files: [{ retraits: [], errors: [{ line: 1, rule: "drop-column", detail: null }] }] })
   })
 
+  // Un checkout Windows (core.autocrlf) écrit les `.sql` en CRLF : la mention se lit comme en LF, sans `\r` dans son texte.
+  it("should read the mentions of a file in CRLF line endings as in LF", () => {
+    const lf = [
+      "-- Le second temps du retrait.",
+      "",
+      "-- retrait: platform.orgs.name ; plus lu depuis v1.8.0",
+      "alter table platform.orgs drop column name;",
+      "",
+    ].join("\n")
+    const crlf = lf.replaceAll("\n", "\r\n")
+    const read = retraitMentions(lf)
+    expect(read).toEqual([{ line: 3, text: "-- retrait: platform.orgs.name ; plus lu depuis v1.8.0", objects: ["platform.orgs.name"], since: "v1.8.0" }])
+    expect(retraitMentions(crlf)).toEqual(read)
+    for (const sql of [lf, crlf]) expect(check([fixture(sql)], TAGS).stdout).toBe("check:migrations — 1 fichier(s) conforme(s)\n")
+    const malformed = "-- retrait: platform.orgs.name\r\nalter table platform.orgs drop column name;\r\n"
+    expect(errorsOf(check([fixture(malformed)], TAGS).stdout)).toEqual([
+      "1 retrait-malformed — attendu « -- retrait: platform.<objet>[, platform.<objet>…] ; plus lu depuis vX.Y.Z »",
+      "2 retrait-uncovered — drop-column de platform.orgs.name, absent de la mention de retrait",
+    ])
+  })
+
   it("should refuse an empty tag in --tags as a usage error", () => {
     const result = check([fixture("select 1;\n")], ["--tags", "v1.7.0,"])
     expect(result.status).toBe(2)
@@ -200,6 +222,11 @@ describe("réunion des migrations d'une version", () => {
     // Sans la copie, la mention de la seconde partie tombe dans le corps : son retrait n'est plus couvert.
     const lost = merged.replace(/^(-- retrait: .*\n)(?=[\s\S]*Partie 1)/m, "")
     expect(errorsOf(check([fixture(lost, "20261122090000_v1_9_0.sql")], TAGS).stdout)).toEqual([expect.stringMatching(/^\d+ drop-column$/)])
+  })
+
+  it("should copy the mention of a part in CRLF line endings into the header, without its \\r", () => {
+    const merged = reunirMigrations({ version: "1.9.0", parts: [{ name: parts[0].name, sql: second.replaceAll("\n", "\r\n") }] })
+    expect(merged.split("\n-- ====")[0]).toContain("\n-- retrait: platform.orgs.name ; plus lu depuis v1.8.0\n")
   })
 
   it("should refuse a malformed version or part name", () => {

@@ -1,9 +1,12 @@
 // La veille d'une page ouverte (retour RET-008) : toutes les 30 secondes, onglet visible, l'écran relit la seule révision
 // de la page ; changée ailleurs, la page se relit, ou, si la personne écrit, un bandeau propose de recharger ; un onglet
-// caché ne lit rien. `fetch` simulé pour l'API, relecture fournie par le contexte de l'hôte.
+// caché ne lit rien. `fetch` simulé pour l'API, relecture fournie par le contexte de l'hôte. Confiée à la synchronisation
+// de l'éditeur riche (étape 2), elle lui passe la révision changée, sans bandeau.
+import { useEffect } from "react"
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ContexteDeRafraichissement } from "../../../packages/plateforme/ui/hote/rafraichir"
+import { FileDOperations, useFileDOperations } from "../../../packages/plateforme/ui/noeud/editeur/file-d-operations"
 import { VEILLE_MS, VeilleDeLaPage } from "../../../packages/plateforme/ui/noeud/veille-de-la-page"
 
 const fetchMock = vi.fn<typeof fetch>()
@@ -20,6 +23,13 @@ function monter() {
       <VeilleDeLaPage chemin="ventes/offre" revision={3} />
     </ContexteDeRafraichissement.Provider>,
   )
+}
+
+/** Une synchronisation d'éditeur riche montée sous la file : elle prend la veille. */
+function Synchronisation({ veilleur }: { veilleur: () => void }) {
+  const { confierLaVeille } = useFileDOperations()
+  useEffect(() => confierLaVeille(veilleur), [confierLaVeille, veilleur])
+  return null
 }
 
 /** Un tour de veille : 30 secondes, puis les promesses de la lecture. */
@@ -80,5 +90,30 @@ describe("VeilleDeLaPage", () => {
     })
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(rafraichir).toHaveBeenCalledTimes(1)
+  })
+
+  it("should hand a changed revision to the rich editor's synchronisation, without the banner, even while the person writes", async () => {
+    const veilleur = vi.fn()
+    revisionLue(4)
+    render(
+      <ContexteDeRafraichissement.Provider value={rafraichir}>
+        <FileDOperations chemin="ventes/offre" revisionPubliee={3} tampon={null}>
+          <Synchronisation veilleur={veilleur} />
+          <textarea aria-label="Bloc" />
+          <VeilleDeLaPage chemin="ventes/offre" revision={3} />
+        </FileDOperations>
+      </ContexteDeRafraichissement.Provider>,
+    )
+    screen.getByRole("textbox", { name: "Bloc" }).focus()
+    await unTour()
+    expect({ veilleur: veilleur.mock.calls.length, rafraichir: rafraichir.mock.calls.length }).toEqual({ veilleur: 1, rafraichir: 0 })
+    expect(screen.getByRole("status")).toBeEmptyDOMElement()
+    // La révision passée ne se repasse pas au tour suivant ; hors frappe, le reste de la page se relit.
+    await unTour()
+    expect(veilleur).toHaveBeenCalledTimes(1)
+    screen.getByRole("textbox", { name: "Bloc" }).blur()
+    revisionLue(5)
+    await unTour()
+    expect({ veilleur: veilleur.mock.calls.length, rafraichir: rafraichir.mock.calls.length }).toEqual({ veilleur: 2, rafraichir: 1 })
   })
 })

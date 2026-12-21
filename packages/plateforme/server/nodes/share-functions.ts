@@ -257,6 +257,24 @@ async function withGuestNotice(
   return { text: `${summary.text}\n${notice}`, data: { ...summary.data, guest_of: team.name } }
 }
 
+/**
+ * La ligne qui propose, dans le récapitulatif de `node.share`, de passer dans l'équipe plutôt que de la partager depuis
+ * son Privé (décidé par JB le 18/12/2026, issue #415 : le Privé partagé reste, mais partager avec une équipe entière
+ * propose d'abord « Passer dans <équipe> ? », comme le refus de toute l'organisation nomme la voie). Rien n'est refusé :
+ * l'accord garde le partage depuis le Privé. Quand la personne partage un nœud de son propre Privé avec une de ses
+ * équipes, à la lecture ou plus : le passage par `node.move` vers le dossier de l'équipe, avec `space: "destination"`.
+ * `data.pass_into` nomme l'équipe et le chemin proposé ; la destination et le passage restent décidés par `node.move`.
+ */
+function withPassNotice(context: FunctionContext, view: NodeRulesView, { subject, level }: { subject: Subject; level: NodeShareArgs["level"] }, summary: FunctionSummary): FunctionSummary {
+  if (level !== "read" && level !== "write" && level !== "manage") return summary
+  if (subject.kind !== "team" || view.owner.kind !== "user" || view.owner.userId !== context.identity.user.id) return summary
+  const team = context.identity.teams.find((candidate) => candidate.id === subject.id)
+  if (!team) return summary
+  const newPath = `${team.slug}/${view.path.slice(view.path.lastIndexOf("/") + 1)}`
+  const notice = `${view.path} is in your private space: shared with the whole team ${team.name}, it stays yours, and the pages its members create under it go to your private space. Ask the user first whether it should rather pass into team ${team.name}: node.move to ${newPath} with space: "destination" makes it a content of the team. If the user keeps it private, confirm this share.`
+  return { text: `${summary.text}\n${notice}`, data: { ...summary.data, pass_into: { team: team.name, new_path: newPath } } }
+}
+
 /** L'équipe dont `path` est le dossier (son slug), et ses membres ; `null` pour tout autre nœud. */
 async function teamFolderAt(context: FunctionContext, path: string): Promise<{ id: string; name: string; members: Set<string> } | null> {
   if (path.includes("/")) return null
@@ -294,7 +312,10 @@ async function summarizeShare(context: FunctionContext, args: NodeShareArgs): Pr
   if (args.level !== "remove") {
     // Le refus du geste dès le récapitulatif : la personne d'un Privé le gère avant toute règle (`setNodeRule`).
     if (subject.kind === "user") refusePrivateOwnerRule(view.owner, subject.id, view.path)
-    const summary = { text: `About to give ${subject.text} ${args.level} on ${target} and everything under it, unless a closer rule says otherwise.`, data }
+    const summary = withPassNotice(context, view, { subject, level: args.level }, {
+      text: `About to give ${subject.text} ${args.level} on ${target} and everything under it, unless a closer rule says otherwise.`,
+      data,
+    })
     return withGuestNotice(context, view, { subject: { kind: subject.kind === "user" ? "person" : "team", id: subject.id, name: subject.name }, level: args.level }, summary)
   }
   const ruled = view.rules.some((rule) => rule.subject.kind === subject.kind && rule.subject.id === subject.id)
