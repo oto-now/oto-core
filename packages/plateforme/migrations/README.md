@@ -849,22 +849,35 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
      sert du compte. Aucune table, colonne, policy ni index ; même signature, privilèges redits. Le paquet sans elle : le
      service ne passe à reconnecter qu'un compte actif, la base admet plus large sous le rôle du serveur. Rien à relancer
      avant. Rollback dans le fichier.
+- `20261219133627_platform_prive_partage.sql` (droits d'accès, § Propriétaires, déplacements, personnel ; décidé par JB
+  le 18/12/2026, qui remplace la règle provisoire publiée par la 3.3.0, partie 1 de `20261219033238`) :
+  `nodes_gesture_guard`, sur le corps de `20261219033238` (partie 3), remplace le bloc de la règle provisoire. Sous une session, le changement de `parent_id` d'un nœud qui
+  porte une autre personne n'est jugé de plus que s'il est rangé dans le Privé de cette personne (le haut de son espace,
+  `node_owner`, est `private/<handle>`) : il n'en sort que sous sa session, et une autre personne ne l'y déplace que vers
+  un nœud du même Privé, en gérant l'ancien et le nouveau parent (`42501` sinon). Rangé hors de ce Privé, le lieu décide :
+  rien de plus que les autres gestes de la garde. La position reste à l'écriture du parent seule. En fin d'instruction,
+  un contenu Privé d'une autre personne rangé hors de son Privé qui part à la corbeille avec son parent n'a plus à être
+  lu (décidé par JB le 19/12/2026) : il part avec le dossier ; tout autre contenu caché refuse toujours (`42501`). Aucune table, colonne,
+  policy ni index ; même signature, privilèges redits. Le paquet sans elle : la base refuse ce que le service admet
+  désormais (déplacer dans le Privé d'une autre personne en gérant les deux dossiers, déplacer un contenu Privé rangé
+  hors de son Privé). Rien à relancer avant. Rollback dans le fichier.
 - `20261219173721_platform_ordre_des_pages.sql` (nœuds et arbre, § Ordre des frères ; E05-S10, AC-b9 ; refonte demandée
-  par Alexis le 18/12/2026) : toute page a une position. Déclencheur `nodes_position_at_end` (`before insert or update of
-  parent_id`, fonction du même nom, `security invoker`) : une page ajoutée sans position, ou dont le parent change sans
-  que l'écriture pose sa position, prend 1 024 après la plus grande position des pages de son dossier, corbeille
+  par Alexis le 18/12/2026) : toute page a une position. Déclencheur `nodes_position_at_end` (`before insert or update
+  of parent_id`, fonction du même nom, `security invoker`) : une page ajoutée sans position, ou dont le parent change
+  sans que l'écriture pose sa position, prend 1 024 après la plus grande position des pages de son dossier, corbeille
   comprise (1 024 dans un dossier vide) ; une position écrite est gardée ; les descendants d'une page déplacée gardent
   la leur. Rattrapage, sous la connexion qui applique la migration : chaque page sans position en reçoit une, à la suite
   de la plus grande position de son dossier, par chemin (ordre binaire), soit l'ordre servi jusqu'ici ; les positions
   posées et `updated_at` ne bougent pas. Puis `nodes.position` obligatoire (`set not null`, retrait déclaré depuis
   v3.2.0 : ce paquet n'écrit jamais de position nulle que le déclencheur ne remplace). `nodes_gesture_guard` ne change
-  pas (celui de `20261219033238`, partie 3) et passe avant le déclencheur : la position posée au changement de parent ne
-  lui est pas soumise, ce changement exigeant déjà l'écriture du parent d'arrivée ; une position fournie par l'appelant
-  n'est pas écrasée et reste jugée. `lock_timeout` de 5 s en tête : `set not null` prend un verrou exclusif sur `nodes`
-  et parcourt la table. Le paquet avec elle : ranger n'écrit que la page rangée, sauf la renumérotation rare des frères
-  du dossier sous un écart de 1e-6 (une trentaine de rangements au même endroit), pour laquelle la base exige
-  l'écriture du dossier. Le paquet sans elle : une page créée sans position se range après les autres par chemin. Rien à
-  relancer avant. Rollback dans le fichier. Datée après `20261219033238_v3_3_0.sql`, qu'elle suppose appliquée.
+  pas (la position y reste jugée par l'écriture du parent, comme dans `20261219033238`, partie 3, et `20261219133627`)
+  et passe avant le déclencheur : la position posée au changement de parent ne lui est pas soumise, ce changement
+  exigeant déjà l'écriture du parent d'arrivée ; une position fournie par l'appelant n'est pas écrasée et reste jugée.
+  `lock_timeout` de 5 s en tête : `set not null` prend un verrou exclusif sur `nodes` et parcourt la table. Le paquet
+  avec elle : ranger n'écrit que la page rangée, sauf la renumérotation rare des frères du dossier sous un écart de 1e-6
+  (une trentaine de rangements au même endroit), pour laquelle la base exige l'écriture du dossier. Le paquet sans elle
+  : une page créée sans position se range après les autres par chemin. Rien à relancer avant. Rollback dans le fichier.
+  Datée après `20261219033238_v3_3_0.sql` et `20261219133627_platform_prive_partage.sql`, qu'elle suppose appliquées.
 
 ## Installer sur un hôte neuf
 

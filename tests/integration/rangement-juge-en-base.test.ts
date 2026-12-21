@@ -181,8 +181,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     expect((await place("paul", TARIFS, "ventes/contexte")).data).toEqual({ path: TARIFS, after: "ventes/contexte" })
     expect(await stillTight()).toEqual([])
     expect((await nodeAt(LEA_PAGE)).position).not.toBe(lea)
-    // La page Privée de Léa, qu'il ne voit pas, reste hors de son geste : il la renumérote, il ne la range pas (la règle
-    // du Privé, `prive-deplace-par-sa-personne.test.ts`, refuse aussi qui la voit).
+    // La page Privée de Léa, qu'il ne voit pas, reste hors de son geste : il la renumérote, il ne la range pas (rangée hors
+    // du Privé de Léa, qui la voit et écrit le dossier la range : le lieu décide, `prive-deplace-par-sa-personne.test.ts`).
     expect((await refusalOf(place("paul", LEA_PAGE, null)))?.code).toBe("not_found")
   })
 

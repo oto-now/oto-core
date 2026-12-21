@@ -21,12 +21,13 @@ import { createTeamSchema, teamMemberSchema, teamRoleSchema, updateTeamSchema, t
 import { isOrgAdmin, leadsTeam, requireNodeLevel } from "./access"
 import type { PlatformDb } from "./db"
 import { inTeam, memberDirectory, teamRoster, type DirectoryEntry } from "./directory"
-import { changedMeanwhile, fromDatabaseError, inTransaction, invalidInput, isUniqueViolation, PlatformError } from "./errors"
+import { changedMeanwhile, fromDatabaseError, inTransaction, invalidInput, isUniqueViolation, PlatformError, uniqueConstraint } from "./errors"
 import { teamRole, type Identity } from "./identity"
 import { limitedTx } from "./limits"
 import { slugOf } from "./nodes/segments"
 import { parseId, requireAdmin, type Mutation } from "./members"
 import { folderRuleOf } from "./team-guests"
+import { checkTeamPath, pathTaken } from "./team-path"
 import { teamViews } from "./team-panel"
 import { eraseTrashedNodes, trashedNodesCount } from "./team-trash"
 import { removeObjects } from "./files/service"
@@ -106,8 +107,8 @@ export async function listTeams(db: PlatformDb, identity: Identity): Promise<Tea
 }
 
 /**
- * Crée une équipe (AC11). Son dossier et son Contexte naissent par `teams_tree_sync` ; un chemin déjà pris par une page
- * d'organisation fait échouer toute la création (`23505`, `path_taken`) ; au plafond de `teams_max`, refus (E12-S02). Le créateur en devient le responsable, dans la
+ * Crée une équipe (AC11). Son dossier et son Contexte naissent par `teams_tree_sync` ; un chemin déjà pris par une page,
+ * ou ancien chemin d'une page déplacée ou renommée, est refusé avant toute écriture (`path_taken`, `checkTeamPath`) ; au plafond de `teams_max`, refus (E12-S02). Le créateur en devient le responsable, dans la
  * même transaction (E11-S10, AC-c1), sauf entré par un accès plateforme : `team_members_insert_admin` refuserait sa ligne.
  */
 export async function createTeam(
@@ -124,20 +125,23 @@ export async function createTeam(
   // Au plafond de `teams_max`, refus en tête de la transaction (E12-S02).
   const data = await limitedTx(db, identity, "teams_max", async (sql) => {
       await checkName(sql, identity, name)
+      await checkTeamPath(db, sql, identity, slug)
       const [team] = await sql<{ id: string; slug: string; name: string }[]>`
         insert into platform.teams (org_id, slug, name) values (${identity.org.id}, ${slug}, ${name})
         returning id, slug, name`
       return identity.viaGrant ? team : setSoleLead(sql, team.id, identity.user.id).then(() => team)
     })
     .catch((error: { code?: string; message?: string }) => {
-      if (isUniqueViolation(error)) {
-        // Le message de la base ne sort pas : il dit seulement quelle unicité a refusé.
-        if (error.message?.includes("nodes_")) {
-          throw new PlatformError("conflict", `A page is already at ${slug}: choose another name for the team.`, { reason: "path_taken" })
-        }
-        throw new PlatformError("conflict", `A team of ${identity.org.name} is already named ${name}.`, { reason: "name_taken" })
+      // Une création concurrente, entre les contrôles et l'insertion : la contrainte qui a refusé, jamais le message de
+      // la base ; toute autre unicité (l'ancien chemin d'un nœud écrit entre-temps) sort par `fromDatabaseError`.
+      switch (uniqueConstraint(error)) {
+        case "teams_org_id_slug_key":
+          throw new PlatformError("conflict", `A team of ${identity.org.name} is already named ${name}.`, { reason: "name_taken" })
+        case "nodes_org_id_path_key":
+          throw pathTaken(`A page is already at ${slug}`)
+        default:
+          throw fromDatabaseError(error, "createTeam: teams insert")
       }
-      throw fromDatabaseError(error, "createTeam: teams insert")
     })
   return { data, target: data.slug, teamId: data.id }
 }

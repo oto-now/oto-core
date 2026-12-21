@@ -57,6 +57,13 @@ export const PARTAGE = {
   niveauxIllisibles: (message: string) => `Les niveaux d'accès n'ont pas pu être lus : ${message}`,
   reessayer: "Réessayer",
   introuvable: INTROUVABLE,
+  /**
+   * Partager un contenu de son Privé avec toute une équipe (décidé par JB le 18/12/2026) : la question « Passer dans
+   * <équipe> ? » d'abord, les mots du passage (`DEPLACEMENT_RAIL`), puis ce que garde le partage depuis le Privé.
+   */
+  sansPasser: (equipe: string) =>
+    `Sans passer, il reste dans votre Privé, partagé avec ${equipe} : ce que ses membres y créent reste aussi dans votre Privé.`,
+  partagerSansPasser: "Partager depuis mon Privé",
 } as const
 
 /**

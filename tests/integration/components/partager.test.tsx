@@ -6,6 +6,7 @@ import { ContexteDeLHote, ContexteDeRafraichissement, EcranDeNoeud } from "@otom
 import { choisirDansLaListe, libellesDesChoix } from "../../helpers/liste-de-choix"
 import { envoiDuNiveau } from "../../../packages/plateforme/ui/noeud/niveau-d-un-membre"
 import { vueDuNoeud } from "../../helpers/noeud"
+import { simulerLesDialogues } from "../../helpers/dialogue"
 
 // « Partager » (E05-S10, partie b, AC-b5), ouvert depuis l'en-tête de l'écran d'un nœud : le champ qui ajoute
 // une personne ou une équipe, l'accès par défaut (l'équipe propriétaire et toute l'organisation, 1.4.13), la liste
@@ -309,6 +310,124 @@ describe("Partager, adding someone (AC-b5)", () => {
     await waitFor(() => expect(envoye(1).corps).toEqual({ path: "ventes/modele_relance", subject: { kind: "team", id: CONSEIL }, level: "read" }))
     fireEvent.change(champ, { target: { value: "zzz" } })
     expect(panneau().getByText("Aucune personne ni équipe de ce nom.")).toBeInTheDocument()
+  })
+})
+
+// 2026-12-18 (décidé par JB, issue #415) : partager un contenu de son Privé avec toute une équipe propose d'abord « Passer
+// dans <équipe> ? », sur le modèle de la question du passage d'un déplacement ; rien n'est interdit, « Partager depuis mon
+// Privé » pose la règle comme avant.
+describe("Partager, from her private space with a whole team", () => {
+  const PROJETS = "private/lea/projets"
+  const REGLES_PRIVE: NodeRulesView = {
+    path: PROJETS,
+    title: "Projets",
+    owner: { kind: "user", userId: LEA, userName: "Léa Martin" },
+    viewerLevel: 3,
+    rules: [],
+    general: null,
+  }
+  const PASS = { space: "team", name: "Ventes", viewers: 4, gained: 4, heirs: 1, blocked: null }
+  const IMPACT = `/api/platform/nodes/impact?path=${encodeURIComponent(PROJETS)}&new_path=${encodeURIComponent("ventes/projets")}`
+  const naviguer = vi.fn()
+  // La question est un `<dialog>` natif, que jsdom n'ouvre pas seul.
+  beforeEach(simulerLesDialogues)
+
+  function ouvrirLePrive(moi: string | null, pass: unknown = PASS) {
+    naviguer.mockReset()
+    servis.team = undefined
+    api(({ url, methode }) => {
+      if (estLaLectureDuLien(url)) return reponse(200, { data: { share: null } })
+      if (url.startsWith(LECTURE_DES_MEMBRES)) return reponse(200, { data: { ...REGLES_PRIVE, people: [], team: undefined, teamGuests: null } })
+      if (url.startsWith("/api/platform/nodes/impact?")) return reponse(200, { data: { path: PROJETS, newPath: "ventes/projets", changes: true, pass } })
+      if (url === "/api/platform/nodes/move" && methode === "POST") return reponse(200, { data: { path: "ventes/projets" } })
+      return reponse(201, { data: { rule: {} } })
+    })
+    render(
+      <ContexteDeRafraichissement.Provider value={rafraichir}>
+        <ContexteDeLHote.Provider value={{ Lien: "a", chemin: "", naviguer }}>
+          <EcranDeNoeud
+            chemin={PROJETS}
+            noeud={{ data: vueDuNoeud({ path: PROJETS, title: "Projets", owner: { kind: "user", you: true } }) }}
+            arbre={{ data: { tree: ARBRE, truncated: false } }}
+            equipes={{ data: [{ slug: "ventes", name: "Ventes" }] }}
+            handle="lea"
+            nomOrganisation="Démo"
+            versionPubliee={false}
+            Lien={LienDeTest}
+            hrefDuChemin={(chemin) => `/n/${chemin}`}
+            prefixeDesPages="/n/"
+            partage={{ regles: { data: REGLES_PRIVE }, sujets: { data: SUJETS }, gestionAccordable: false, moi }}
+          />
+        </ContexteDeLHote.Provider>
+      </ContexteDeRafraichissement.Provider>,
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Partager" }))
+    const panneau = () => within(screen.getByRole("dialog", { name: NOM_DU_PANNEAU }))
+    const ajouter = (nom: string) => {
+      const champ = panneau().getByRole("combobox", { name: "Ajouter une personne ou une équipe" })
+      fireEvent.change(champ, { target: { value: nom.replace(/^Équipe /, "").slice(0, 4) } })
+      fireEvent.click(panneau().getByRole("option", { name: nom }))
+    }
+    return { panneau, ajouter }
+  }
+
+  const gestes = () => appels().filter(({ url }) => !estLaLectureDuLien(url))
+
+  it("should ask « Passer dans Ventes ? » with who will see it, then pass it into the folder of the team and open its new address", async () => {
+    const { ajouter } = ouvrirLePrive(LEA)
+    ajouter("Équipe Ventes")
+    const question = within(await screen.findByRole("dialog", { name: "Passer dans Ventes ?" }))
+    expect(question.getByText("4 personnes la verront ; sa sous-page à vous la suit.")).toBeInTheDocument()
+    expect(question.getByText(/^Sans passer, il reste dans votre Privé, partagé avec Ventes/)).toBeInTheDocument()
+    expect(question.getAllByRole("button").map((bouton) => bouton.textContent).slice(-3)).toEqual(["Annuler", "Partager depuis mon Privé", "Passer dans Ventes"])
+    fireEvent.click(question.getByRole("button", { name: "Passer dans Ventes" }))
+    await waitFor(() => expect(naviguer).toHaveBeenCalledWith("/n/ventes/projets"))
+    expect(gestes()).toEqual([
+      { url: IMPACT, methode: "GET", corps: undefined },
+      { url: "/api/platform/nodes/move", methode: "POST", corps: { path: PROJETS, new_path: "ventes/projets", space: "destination" } },
+    ])
+    expect(rafraichir).toHaveBeenCalledTimes(1)
+  })
+
+  it("should keep it private and share it on « Partager depuis mon Privé », and do nothing on « Annuler »", async () => {
+    const { panneau, ajouter } = ouvrirLePrive(LEA)
+    ajouter("Équipe Ventes")
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Passer dans Ventes ?" })).getByRole("button", { name: "Annuler" }))
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Passer dans Ventes ?" })).toBeNull())
+    expect(gestes().map(({ methode }) => methode)).toEqual(["GET"])
+    ajouter("Équipe Ventes")
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Passer dans Ventes ?" })).getByRole("button", { name: "Partager depuis mon Privé" }))
+    await waitFor(() => expect(panneau().getByRole("status")).toHaveTextContent("Équipe Ventes peut lire ce contenu."))
+    expect(gestes().at(-1)).toEqual({ url: "/api/platform/rules", methode: "POST", corps: { path: PROJETS, subject: { kind: "team", id: VENTES }, level: "read" } })
+    expect(naviguer).not.toHaveBeenCalled()
+  })
+
+  it("should say why it cannot pass, still offering to share; and ask nothing for a person, for a team where she does not write, or on another person's private space", async () => {
+    const { ajouter } = ouvrirLePrive(LEA, { ...PASS, blocked: "heirs" })
+    ajouter("Équipe Ventes")
+    const question = within(await screen.findByRole("dialog", { name: "Passer dans Ventes ?" }))
+    expect(question.getByText(/une de ses sous-pages du même espace ne vous est pas gérée/)).toBeInTheDocument()
+    expect(question.getByRole("button", { name: "Passer dans Ventes" })).toBeDisabled()
+    expect(question.getByRole("button", { name: "Partager depuis mon Privé" })).toBeEnabled()
+    cleanup()
+    fetchMock.mockReset()
+
+    // Une personne : partagée sans question, sans aperçu.
+    ouvrirLePrive(LEA).ajouter("Nora Écoffier")
+    await waitFor(() => expect(gestes().map(({ url }) => url)).toEqual(["/api/platform/rules"]))
+    cleanup()
+    fetchMock.mockReset()
+
+    // Une équipe où elle n'écrit pas : l'aperçu le dit, l'équipe s'ajoute sans question.
+    ouvrirLePrive(LEA, { ...PASS, blocked: "destination" }).ajouter("Équipe Ventes")
+    await waitFor(() => expect(gestes().map(({ url }) => url)).toEqual([IMPACT, "/api/platform/rules"]))
+    expect(screen.queryByRole("dialog", { name: "Passer dans Ventes ?" })).toBeNull()
+    cleanup()
+    fetchMock.mockReset()
+
+    // Le Privé d'une autre personne, partagé par qui le gère : elle seule le ferait passer, rien n'est proposé.
+    ouvrirLePrive(MARC).ajouter("Équipe Ventes")
+    await waitFor(() => expect(gestes().map(({ url }) => url)).toEqual(["/api/platform/rules"]))
   })
 })
 
