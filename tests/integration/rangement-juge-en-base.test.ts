@@ -7,7 +7,10 @@
 // dossier aussi, par le service avant la base ; l'écriture du parent suffit, sur un frère qu'on ne lit pas (la page
 // Privée d'une autre personne rangée dans le même dossier) comme pour la renumérotation de tous les frères, par la base,
 // par `placeNode` et par `duplicateNode` ; la racine, sans frères, ne se range pas ; la connexion d'administration n'est
-// pas jugée. Compléments à la relecture des migrations 20261218100938 et 20261219033238 : une règle de compte sous
+// pas jugée. Depuis la migration 20261219173721, toute page a une position et ranger n'écrit que la page rangée : la
+// renumérotation de tous les frères n'a lieu que sous un écart trop petit, que les cas posent par la connexion
+// d'administration (`tighten`) ; un déplacement par qui écrit le dossier d'arrivée y reçoit la fin de la liste
+// (`nodes_position_at_end`, après la garde) sans que la garde le refuse. Compléments à la relecture des migrations 20261218100938 et 20261219033238 : une règle de compte sous
 // `platform_server` est jugée comme sous `authenticated`, l'équipe plateforme sous un accès en cours pose, change et
 // retire une règle de compte (plus après la révocation), et sous `platform_server` sans `auth.uid()` ni le parent ni la
 // position d'un nœud Privé ne changent (la RLS ne montre aucun nœud sans appelant). Portable : O de `seedReferenceOrg`,
@@ -15,6 +18,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import { duplicateNode } from "../../packages/plateforme/server/nodes/duplicate"
+import { moveNode } from "../../packages/plateforme/server/nodes/move"
 import { placeNode } from "../../packages/plateforme/server/nodes/order"
 import { withServerSession, type Tx } from "../../packages/plateforme/server/sql"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
@@ -67,7 +71,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
   }, SETUP_TIMEOUT)
 
   async function nodeAt(path: string) {
-    const [row] = await seed.admin<{ id: string; parent_id: string | null; position: number | null }[]>`
+    const [row] = await seed.admin<{ id: string; parent_id: string | null; position: number }[]>`
       select id, parent_id, position from platform.nodes where org_id = ${ref.org.id} and path = ${path} and deleted_at is null`
     if (!row) throw new Error(`no node ${path}`)
     return row
@@ -106,10 +110,22 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
 
   const place = (person: Person, path: string, after: string | null) => placeNode(dbOf(person), ref.identityOf(person), { path, after })
 
-  /** Les frères du dossier de Ventes sans position, comme après une création : le prochain rangement les renumérote. */
-  const unnumber = async () => {
+  /**
+   * Les frères du dossier de Ventes serrés à 1e-9 l'un de l'autre, dans l'ordre de leur chemin (contexte, devis, tarifs,
+   * x, zone), par la connexion d'administration : ranger une page entre deux d'entre eux les renumérote tous.
+   */
+  const tighten = async () => {
     const { id: parent } = await nodeAt(FOLDER)
-    await seed.admin`update platform.nodes set position = null where parent_id = ${parent}`
+    await seed.admin`
+      update platform.nodes as n set position = 1 + s.rank * 1e-9
+        from (select id, row_number() over (order by path collate "C") as rank from platform.nodes where parent_id = ${parent}) s
+       where n.id = s.id`
+  }
+
+  /** Les frères vivants du dossier de Ventes encore serrés (sous 2) : aucun après une renumérotation. */
+  const stillTight = async () => {
+    const { id: parent } = await nodeAt(FOLDER)
+    return seed.admin`select id from platform.nodes where parent_id = ${parent} and deleted_at is null and position < 2`
   }
 
   it("should give each caller the levels the cases need", async () => {
@@ -138,7 +154,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
   })
 
   it.each(SESSIONS)("should refuse a member who manages the page without writing its folder, in the service before the base (session %s)", async (session) => {
-    // Le service refuse avant toute écriture, que les frères aient une position ou non.
+    // Le service refuse avant toute écriture, que les frères soient serrés (le rangement les renumérote) ou espacés.
     for (const numbered of [false, true]) {
       if (numbered) {
         const { id: parent } = await nodeAt(FOLDER)
@@ -146,9 +162,9 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
           update platform.nodes as n set position = s.rank * 1024
             from (select id, row_number() over (order by path) as rank from platform.nodes where parent_id = ${parent}) s
            where n.id = s.id`
-      } else await unnumber()
+      } else await tighten()
       const snapshot = await nodeAt(TARIFS)
-      expect(await refusalOf(place("marc", TARIFS, null))).toEqual({
+      expect(await refusalOf(place("marc", TARIFS, "ventes/contexte"))).toEqual({
         code: "forbidden",
         message: `Changing the order of the pages in ${FOLDER} needs the right to write in that folder, reserved to those who can write in it. Ask them for access.`,
       })
@@ -160,10 +176,11 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
   })
 
   it("should let a member who writes the folder place a page by the service, the siblings renumbered, never a private page of another person", async () => {
-    await unnumber()
-    expect((await place("paul", TARIFS, null)).data).toEqual({ path: TARIFS, after: null })
-    const { id: parent } = await nodeAt(FOLDER)
-    expect(await seed.admin`select id from platform.nodes where parent_id = ${parent} and deleted_at is null and position is null`).toEqual([])
+    await tighten()
+    const lea = (await nodeAt(LEA_PAGE)).position
+    expect((await place("paul", TARIFS, "ventes/contexte")).data).toEqual({ path: TARIFS, after: "ventes/contexte" })
+    expect(await stillTight()).toEqual([])
+    expect((await nodeAt(LEA_PAGE)).position).not.toBe(lea)
     // La page Privée de Léa, qu'il ne voit pas, reste hors de son geste : il la renumérote, il ne la range pas (rangée hors
     // du Privé de Léa, qui la voit et écrit le dossier la range : le lieu décide, `prive-deplace-par-sa-personne.test.ts`).
     expect((await refusalOf(place("paul", LEA_PAGE, null)))?.code).toBe("not_found")
@@ -179,7 +196,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
 
   it.each(SESSIONS)("should let a member who writes the parent renumber all the siblings in one statement (session %s)", async (session) => {
     const { id: parent } = await nodeAt(FOLDER)
-    await unnumber()
+    await tighten()
     const failure = await failureOf(
       dbOf("paul").tx((sql: Tx) => sql`
         update platform.nodes as n set position = s.rank * 1024
@@ -187,16 +204,40 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
          where n.id = s.id`, session),
     )
     expect(failure).toBeNull()
-    const unplaced = await seed.admin`select id from platform.nodes where parent_id = ${parent} and deleted_at is null and position is null`
-    expect(unplaced).toEqual([])
+    expect(await stillTight()).toEqual([])
   })
 
   it("should let the copy renumber the siblings for a member who writes the parent, the private page of another person included", async () => {
-    await unnumber()
+    await tighten()
     const copy = await duplicateNode(dbOf("paul"), ref.identityOf("paul"), { path: DEVIS })
     expect(copy.data.from).toBe(DEVIS)
-    expect((await nodeAt(LEA_PAGE)).position).not.toBeNull()
-    expect((await nodeAt(copy.data.path)).position).toBeGreaterThan((await nodeAt(DEVIS)).position ?? Infinity)
+    // La copie se range entre `devis` et `tarifs`, serrés : tous les frères sont renumérotés, la page de Léa comprise.
+    expect(await stillTight()).toEqual([])
+    expect((await nodeAt(copy.data.path)).position).toBeGreaterThan((await nodeAt(DEVIS)).position)
+    expect((await nodeAt(copy.data.path)).position).toBeLessThan((await nodeAt(TARIFS)).position)
+  })
+
+  it.each(SESSIONS)("should let a member who writes the destination move a page there, at the end of its list, the guard judging before the position is set (session %s)", async (session) => {
+    // Paul gère Support (responsable) et écrit le dossier de Ventes : la base pose la fin de la liste d'arrivée après la
+    // garde (`nodes_guard_gesture` < `nodes_position_at_end`), qui ne refuse pas pour autant.
+    const name = `arrivee_${session ?? "session"}`
+    await ref.addNodes([{ path: `support/${name}` }])
+    const { id } = await nodeAt(`support/${name}`)
+    const { id: parent } = await nodeAt(FOLDER)
+    const [{ last }] = await seed.admin<{ last: number }[]>`select max(position) as last from platform.nodes where parent_id = ${parent}`
+    const moved = await failureOf(
+      dbOf("paul").tx((sql: Tx) => sql`update platform.nodes set parent_id = ${parent}, path = ${`${FOLDER}/${name}`} where id = ${id}`, session),
+    )
+    expect(moved).toBeNull()
+    expect(await nodeAt(`${FOLDER}/${name}`)).toEqual({ id, parent_id: parent, position: last + 1024 })
+  })
+
+  it("should let a member who writes the destination move a page there by the service, at the end of its list", async () => {
+    await ref.addNodes([{ path: "support/arrivee_service" }])
+    const { id: parent } = await nodeAt(FOLDER)
+    const [{ last }] = await seed.admin<{ last: number }[]>`select max(position) as last from platform.nodes where parent_id = ${parent}`
+    await moveNode(dbOf("paul"), ref.identityOf("paul"), { path: "support/arrivee_service", new_path: `${FOLDER}/arrivee_service` })
+    expect((await nodeAt(`${FOLDER}/arrivee_service`)).position).toBe(last + 1024)
   })
 
   it("should not judge the privileged connection", async () => {

@@ -88,7 +88,7 @@ async function copyPlace(db: PlatformDb, identity: Identity, node: NodeRow & { p
 /**
  * Duplique un nœud et son sous-arbre (AC-b10) : le nœud lu par `findNode` (lecture) ; ce que l'arbre garde
  * en place refusé ; l'écriture exigée sous son parent ; puis, dans une transaction, sa position juste après
- * l'original (dans le Privé de qui copie, rangée par son chemin) et `duplicate_subtree`. Rend l'identifiant et le chemin de la copie et le nombre de nœuds copiés.
+ * l'original (dans le Privé de qui copie, en fin de liste, comme une création) et `duplicate_subtree`. Rend l'identifiant et le chemin de la copie et le nombre de nœuds copiés.
  */
 export async function duplicateNode(db: PlatformDb, identity: Identity, input: unknown): Promise<Mutation<{ id: string; path: string; from: string; count: number }>> {
   const parsed = nodePathBodySchema.safeParse(input)
@@ -109,7 +109,8 @@ export async function duplicateNode(db: PlatformDb, identity: Identity, input: u
   // Lu chez l'hôte avant la transaction (E12-S02) : la copie ne sait qu'après l'insertion si elle porte des fichiers.
   const quota = await orgStorageQuota(identity.org)
   const { id, count, files } = await inTransaction(db, "duplicate: copy", async (sql) => {
-    // Dans le Privé de qui copie, la copie se range par son chemin, comme une création.
+    // Dans le Privé de qui copie, la copie prend la fin de la liste, comme une création : la base la pose à une copie
+    // sans position (`nodes_position_at_end`). Ses descendants gardent la position de leur original.
     const position = foreign ? null : await positionAfter(sql, identity.org.id, { parentId, afterId: node.id, movingId: null })
     const copies = await sql<{ source_id: string; copy_id: string; copy_path: string; copied_files: Record<string, string> }[]>`
       select source_id, copy_id, copy_path, copied_files from platform.duplicate_subtree(p_source => ${node.id}, p_nodes => ${descendants}::uuid[],

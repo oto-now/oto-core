@@ -1,18 +1,18 @@
 // @vitest-environment node
 // Qui déplace un nœud du Privé d'une autre personne (décidé par JB le 18/12/2026 dans l'issue #415, qui remplace la règle
 // provisoire d'Alexis du même jour, publiée par la 3.3.0 ; `droits-d-acces.md` § Propriétaires, déplacements,
-// personnel ; migrations 20261219033238 et 20261219133627). Sur une vraie base : rangé dans le Privé de sa personne, un
-// nœud n'en sort que par elle, au service comme en base ; un gestionnaire par règle du dossier partagé l'y déplace, l'y
-// range et l'y restaure quand il gère la source et la destination, et l'administratrice, qui ne gère que ce dossier, ne le
-// pose pas plus haut dans ce Privé ; qui écrit ce dossier sans le gérer ne l'y range pas. Rangé hors de ce Privé (la page
+// personnel ; migrations 20261219033238, 20261219133627 et 20261219173721, l'ordre des pages). Sur une vraie base :
+// rangé dans le Privé de sa personne, un nœud n'en sort que par elle, au service comme en base ; un gestionnaire par
+// règle du dossier partagé l'y déplace, l'y range et l'y restaure quand il gère la source et la destination, et
+// l'administratrice, qui ne gère que ce dossier, ne le pose pas plus haut dans ce Privé ; qui écrit ce dossier sans le
+// gérer ne l'y range pas. Rangé hors de ce Privé (la page
 // Privée de Léa dans le dossier de Ventes), le lieu décide : qui le gère et écrit le dossier le déplace et le range, au
 // service comme en base, et l'écart d'avant entre les deux disparaît. La personne du Privé déplace ses nœuds dans son
 // Privé et hors de lui ; déplacer sa propre page dans le dossier partagé d'un autre Privé, changer l'adresse sous le même
-// parent, ranger les frères d'un tel nœud (renumérotation) et la connexion d'administration passent. Migration
+// parent, ranger les frères d'un tel nœud et la connexion d'administration passent. Migration
 // 20261219033238 : une règle du compte personnel d'un membre parti ne s'ajoute ni ne change sous une session, comme le
 // service la refuse (`owner_left`), et le niveau de ce compte reste celui du service. Portable : O de
 // `seedReferenceOrg`, sessions `asCaller`.
-import { existsSync } from "node:fs"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { accountLevel, nodeLevel } from "../../packages/plateforme/server/access"
 import { PlatformError } from "../../packages/plateforme/server/errors"
@@ -30,7 +30,10 @@ import { asCaller, failureOf, seedWithAdmin, SQL_SKIP_REASON, sqlConfigured, typ
 const VERSION = "20261219033238"
 /** Le Privé partagé (décidé par JB le 18/12/2026) : la base juge le déplacement comme le service. */
 const PRIVE_PARTAGE = "20261219133627"
-const missing = (await pendingMigrations()).filter((version) => version === VERSION || version === PRIVE_PARTAGE)
+/** L'ordre des pages : toute page a une position, une page qui change de parent va en fin de liste. */
+const ORDRE_DES_PAGES = "20261219173721"
+const REQUIRED = [VERSION, PRIVE_PARTAGE, ORDRE_DES_PAGES]
+const missing = (await pendingMigrations()).filter((version) => REQUIRED.includes(version))
 const pending = missing.length > 0
 const SETUP_TIMEOUT = 180_000
 const NETWORK_TIMEOUT = 60_000
@@ -43,14 +46,12 @@ const ARCHIVES = "private/claire/archives"
 /** La page Privée de Léa rangée dans le dossier de Ventes (graine de O). */
 const LEA_PAGE = "ventes/x"
 const RLS = "new row violates row-level security policy for table \"access_rules\""
-/** L'ordre des pages (une page qui change de parent va en fin de liste) : présent quand sa migration l'est. */
-const ORDRE_DES_PAGES = existsSync(new URL("../../packages/plateforme/migrations/20261218145820_platform_ordre_des_pages.sql", import.meta.url))
 
 const suite = !sqlConfigured
   ? `only the person of a private space moves its nodes (${SQL_SKIP_REASON})`
   : pending
     ? `who moves a node of another person's private space (${pendingReason(missing)})`
-    : "who moves a node of another person's private space, in the service and in the base (20261219033238, 20261219133627)"
+    : "who moves a node of another person's private space, in the service and in the base (20261219033238, 20261219133627, 20261219173721)"
 
 describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, () => {
   let seed: SeededData
@@ -88,7 +89,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
   }, SETUP_TIMEOUT)
 
   async function nodeAt(path: string) {
-    const [row] = await seed.admin<{ id: string; parent_id: string | null; position: number | null; owner_kind: string; owner_user_id: string | null }[]>`
+    const [row] = await seed.admin<{ id: string; parent_id: string | null; position: number; owner_kind: string; owner_user_id: string | null }[]>`
       select id, parent_id, position, owner_kind, owner_user_id from platform.nodes where org_id = ${ref.org.id} and path = ${path} and deleted_at is null`
     if (!row) throw new Error(`no node ${path}`)
     return row
@@ -325,8 +326,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
   })
 
   // Décidé par JB le 19/12/2026 : passé dans une équipe, un contenu va en fin de liste de son dossier, comme toute page
-  // nouvelle ; la fin de liste est celle de l'ordre des pages, à sa fusion.
-  it.skipIf(!ORDRE_DES_PAGES)("should put a content passed into a team at the end of the team's list", async () => {
+  // nouvelle, par le déclencheur `nodes_position_at_end` (migration 20261219173721).
+  it("should put a content passed into a team at the end of the team's list", async () => {
     await write("lea", "private/lea/dossier_partage")
     const moved = await move("lea", "private/lea/dossier_partage", "ventes/dossier_partage", "destination")
     expect(moved.target).toBe("ventes/dossier_partage")
@@ -359,12 +360,13 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     // Changer l'adresse sous le même parent n'est pas un déplacement : comme le chemin qui suit un titre.
     expect((await move("paul", AGENDA, `${NOTES}/ordre_du_jour`)).target).toBe(`${NOTES}/ordre_du_jour`)
     expect((await move("paul", `${NOTES}/ordre_du_jour`, AGENDA)).target).toBe(AGENDA)
-    // Un contenu d'équipe se déplace et se range comme avant ; ranger un frère renumérote aussi la page Privée de Léa.
+    // Un contenu d'équipe se déplace et se range comme avant ; ranger un frère n'écrit que lui, jamais la page Privée de
+    // Léa (migration 20261219173721).
     expect((await move("claire", "ventes/devis/modele", "ventes/modele")).target).toBe("ventes/modele")
     expect((await move("claire", "ventes/modele", "ventes/devis/modele")).target).toBe("ventes/devis/modele")
-    expect((await nodeAt(LEA_PAGE)).position).toBeNull()
+    const { position } = await nodeAt(LEA_PAGE)
     expect((await place("claire", "ventes/tarifs", "ventes/devis")).data).toEqual({ path: "ventes/tarifs", after: "ventes/devis" })
-    expect((await nodeAt(LEA_PAGE)).position).not.toBeNull()
+    expect((await nodeAt(LEA_PAGE)).position).toBe(position)
     // La connexion d'administration n'est pas jugée.
     const { id } = await nodeAt(PLAN)
     const notes = await nodeAt(NOTES)

@@ -133,7 +133,7 @@ export async function ownerView(db: PlatformDb, identity: Identity, owner: Owner
 
 export type ChildRow = { id: string; path: string; title: string; summary: string; kind: NodeKind; status: "draft" | "published" }
 
-type ChildRead = Omit<ChildRow, "kind" | "status"> & { kind: string; status: string; position: number | null }
+type ChildRead = Omit<ChildRow, "kind" | "status"> & { kind: string; status: string; position: number }
 
 /**
  * L'ordre des chemins des enfants et de l'arbre (AC5, AC36) : par unités de code, en mémoire, après
@@ -144,16 +144,12 @@ export function comparePaths(a: { path: string }, b: { path: string }): number {
 }
 
 /**
- * L'ordre des frères (E05-S10, AC-b9) : par `position`, les nœuds sans position ensuite, puis par
- * chemin. Sans position posée, l'ordre des chemins d'avant la story (HN-E05S10e-1).
+ * L'ordre des frères (E05-S10, AC-b9) : par `position`, que toute page porte (migration 20261219173721), puis par
+ * chemin, unique dans l'organisation : deux frères à la même position (deux créations simultanées) se suivent toujours
+ * dans le même ordre.
  */
-export function compareSiblings(a: { path: string; position: number | null }, b: { path: string; position: number | null }): number {
-  if (a.position !== b.position) {
-    if (a.position === null) return 1
-    if (b.position === null) return -1
-    return a.position - b.position
-  }
-  return comparePaths(a, b)
+export function compareSiblings(a: { path: string; position: number }, b: { path: string; position: number }): number {
+  return a.position - b.position || comparePaths(a, b)
 }
 
 /** Le parent et les enfants visibles d'un nœud (`familyOf`). */

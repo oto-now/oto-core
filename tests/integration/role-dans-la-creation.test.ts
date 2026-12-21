@@ -157,7 +157,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, () => {
     expect(await seed.admin`
       select kind, status, revision, owner_kind, created_by, updated_by, deleted_at, position, meta
         from platform.nodes where parent_id = ${folder.id}`).toEqual([
-      { kind: "page", status: "draft", revision: 0, owner_kind: "team", created_by: marc.id, updated_by: marc.id, deleted_at: null, position: null, meta: {} },
+      // La fin de la liste d'un dossier vide (`nodes_position_at_end`, 20261219173721), posée par la base sous la session.
+      { kind: "page", status: "draft", revision: 0, owner_kind: "team", created_by: marc.id, updated_by: marc.id, deleted_at: null, position: 1024, meta: {} },
     ])
   })
 
@@ -214,10 +215,11 @@ describe.skipIf(!sqlConfigured || pending)(suite, () => {
 
   it.each(SESSIONS)("should still refuse a reader signing a page alone, and let a writer place it (session %s)", async (session) => {
     const [read, written] = [await node(root), await node(await node(root, led))]
+    const [{ position }] = await seed.admin<{ position: number }[]>`select position from platform.nodes where id = ${read.id}`
     expect(await attempt(lea, (sql) => sql`update platform.nodes set updated_by = ${lea.id} where id = ${read.id} returning id`, session)).toBe(GUARD)
     expect(await attempt(marc, (sql) => sql`update platform.nodes set position = 500 where id = ${written.id} returning id`, session)).toBe(1)
     expect(await seed.admin`select updated_by, position from platform.nodes where id in ${seed.admin([read.id, written.id])} order by id = ${written.id}`).toEqual([
-      { updated_by: null, position: null },
+      { updated_by: null, position },
       { updated_by: null, position: 500 },
     ])
   })
