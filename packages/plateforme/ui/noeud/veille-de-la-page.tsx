@@ -6,11 +6,16 @@
 // moment-là, rien n'est remplacé sous ses doigts : un bandeau propose de recharger. Sans elle, une écriture d'un
 // assistant n'apparaissait qu'après un rechargement à la main. Un onglet caché ne lit rien ; un échec de lecture se tait,
 // la veille réessaie au tour suivant.
+//
+// Éditeur riche (étape 2, `docs/conception/editeur-de-blocs.md § Éditeur riche`) : quand sa synchronisation a pris la
+// veille (`confierLaVeille` de la file), une révision changée lui est passée ; elle relit les blocs et les fond dans le
+// document sous les doigts de la personne. Le bandeau ne paraît plus ; le reste de la page se relit hors frappe.
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { NodeRevision } from "../../schemas/search"
 import { appelerPlateforme } from "../api/client"
 import { Alert, Button } from "../ds/react/primitives"
 import { useRafraichir } from "../hote/rafraichir"
+import { useFileSiEcrite } from "./editeur/file-d-operations"
 import { VEILLE } from "./libelles"
 
 /** L'intervalle entre deux lectures, onglet visible (décision de JB : 30 secondes). */
@@ -32,6 +37,8 @@ type VeilleDeLaPageProps = {
 
 export function VeilleDeLaPage({ chemin, revision }: VeilleDeLaPageProps) {
   const rafraichir = useRafraichir()
+  // Stable : une méthode de la file, la même d'un rendu à l'autre ; absente pour une page lue sans niveau d'écriture.
+  const veilleConfiee = useFileSiEcrite()?.veilleConfiee
   const [modifieeAilleurs, setModifieeAilleurs] = useState(false)
   // La révision servie, lue par la vérification sans la relancer à chaque rendu.
   const servie = useRef(revision)
@@ -44,9 +51,16 @@ export function VeilleDeLaPage({ chemin, revision }: VeilleDeLaPageProps) {
     if (document.visibilityState !== "visible") return
     const lue = await appelerPlateforme<NodeRevision>({ methode: "GET", ressource: `nodes/revision?path=${encodeURIComponent(chemin)}` })
     if (lue.erreur || lue.data.revision <= servie.current) return
+    const synchronisation = veilleConfiee?.()
+    if (synchronisation) {
+      servie.current = lue.data.revision
+      synchronisation()
+      if (!enTrainDEcrire()) rafraichir()
+      return
+    }
     if (enTrainDEcrire()) setModifieeAilleurs(true)
     else rafraichir()
-  }, [chemin, rafraichir])
+  }, [chemin, rafraichir, veilleConfiee])
 
   useEffect(() => {
     const tour = window.setInterval(() => void verifier(), VEILLE_MS)

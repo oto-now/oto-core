@@ -154,6 +154,12 @@ export const EDITEUR = {
   annulerLesModifications: "Annuler les modifications du bloc",
 } as const
 
+/** Les phrases de la synchronisation de l'éditeur riche (étape 2), en plus de celles de l'éditeur. */
+export const EDITEUR_RICHE = {
+  /** Une écriture refusée pour elle-même (`invalid_arguments`) : renvoyée telle quelle, elle échouerait encore. */
+  refusee: "Cette modification a été refusée : rechargez la page pour retrouver les blocs enregistrés.",
+} as const
+
 /** Les phrases de la publication (AC17) : son refus faute du droit (E11-S02, AC-c4 : écrire publie). */
 export const PUBLICATION = {
   refusee: "Vous n'avez pas le droit de publier cette modification.",
