@@ -162,7 +162,7 @@ describe("readProfile (E05-S11, AC-3)", () => {
     user: { id: "user-1", email: "lea@acme.test", name: "Léa Roux" },
     member: {
       role: "member",
-      profile: { name: "Léa Roux", first_name: "Léa", last_name: "Roux", handle: "lea", language: "de", theme: "foret" },
+      profile: { name: "Léa Roux", first_name: "Léa", last_name: "Roux", handle: "lea", language: "de", theme: "foret", text_size: "large" },
     },
     teams: [],
     isStaff: false,
@@ -173,7 +173,7 @@ describe("readProfile (E05-S11, AC-3)", () => {
 
   it("should give the profile without the handle nor a language outside fr and en, and the organisation language and theme", async () => {
     expect(await readProfile(identity())).toEqual({
-      profile: { name: "Léa Roux", first_name: "Léa", last_name: "Roux", theme: "foret" },
+      profile: { name: "Léa Roux", first_name: "Léa", last_name: "Roux", theme: "foret", text_size: "large" },
       organisation: { language: "en", theme: "cobalt" },
     })
   })

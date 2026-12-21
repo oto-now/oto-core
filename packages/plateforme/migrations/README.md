@@ -889,6 +889,11 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
      avec elle : ranger n'écrit que la page rangée, sauf la renumérotation rare des frères du dossier sous un écart de 1e-6
      (une trentaine de rangements au même endroit), pour laquelle la base exige l'écriture du dossier. Le paquet sans elle
      : une page créée sans position se range après les autres par chemin. Rien à relancer avant. Rollback dans le fichier.
+- `20261222142041_platform_taille_du_texte.sql` (non publiée ; écrans et coque, § Taille du texte des pages) :
+  `update_my_profile` re-versionnée avec sa signature et ses privilèges, son corps celui de `20261207120000` ; la fiche
+  d'une personne admet `text_size` (`small`, `large`, `larger` ; une chaîne vide la retire). Additif, aucune table ni
+  colonne, aucune ligne réécrite ; le paquet sans elle refuse `text_size` dans Profil (22023), un paquet plus ancien avec
+  elle l'ignore. Rien à relancer avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

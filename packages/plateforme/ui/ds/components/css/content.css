@@ -47,7 +47,7 @@
   font-size: var(--fs-2xs);
 }
 
-/* Le lecteur, le corps d'un document en lecture (`.oto-island-body[data-reading]` est dans `islands.css`, ses enfants ici) : de l'air entre les blocs plutôt que dans l'interligne ; les blocs lus tiennent dans une colonne centrée à la mesure du texte, qu'un tableau seul déborde des deux côtés (plus bas). */
+/* Le lecteur, le corps d'un document en lecture (`.oto-island-body[data-reading]` est dans `islands.css`, ses enfants ici ; sa taille de texte, réglage de la personne, dans `oto.css § Taille du texte des pages`) : de l'air entre les blocs plutôt que dans l'interligne ; les blocs lus tiennent dans une colonne centrée à la mesure du texte, qu'un tableau seul déborde des deux côtés (plus bas). */
 
 /* Tout est scopé par `.oto-island-body[data-reading]`, et c'est obligatoire : le reset (`.oto h2`, `.oto p`, `.oto ul`, (0,1,1)) bat une simple classe, et sans le préfixe les intertitres se collent et les puces disparaissent, sans erreur. */
 

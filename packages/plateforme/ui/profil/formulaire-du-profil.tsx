@@ -6,7 +6,8 @@
 // que rien ne change, un refus se dit par la table des messages. Prénom et nom partent ensemble : le service
 // recompose de leurs deux valeurs le nom que lisent l'annuaire, le rail et l'assistant (HN-E05S11-2). La
 // langue règle celle dans laquelle l'assistant répond ; la couleur, le thème de l'application de la personne
-// (AC-4, posé par le layout de l'hôte) ; « Celle de l'organisation » retire le choix. L'îlot survit à la
+// (AC-4, posé par le layout de l'hôte) ; « Celle de l'organisation » retire le choix. La taille du texte règle
+// celle du corps des pages (`oto.css`), « Standard » retire le choix. L'îlot survit à la
 // relecture : une fiche relue remet ses champs à ce qu'elle sert (`values`, `portage-ecrans.md § 2`).
 //
 // Repris de « Ma fiche » (E05-S04, retirée par E05-S11) : le schéma partagé, seuls les champs changés
@@ -18,7 +19,7 @@
 import { useId, useRef, useState } from "react"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { FormProvider, useController, useForm, useFormContext, useFormState } from "react-hook-form"
-import { OTO_THEMES, profilePatchSchema, THEME_LABELS, type Language, type ProfilePatch, type ProfileSheet, type Theme } from "../../schemas"
+import { OTO_THEMES, profilePatchSchema, TEXT_SIZES, THEME_LABELS, type Language, type ProfilePatch, type ProfileSheet, type Theme } from "../../schemas"
 import { appelerPlateforme } from "../api/client"
 import { messageDErreur } from "../api/messages"
 import { ANCRE } from "../components/classes"
@@ -42,6 +43,7 @@ function valeursDe({ profile }: ProfileSheet): ProfilePatch {
     last_name: profile.last_name ?? "",
     language: profile.language ?? "",
     theme: profile.theme ?? "",
+    text_size: profile.text_size ?? "",
   }
 }
 
@@ -119,6 +121,34 @@ function ChoixDeLaCouleur({ themeDeLOrganisation }: { themeDeLOrganisation: Them
   )
 }
 
+/** « Taille du texte des pages » : la taille standard (aucun choix), puis les trois autres ; un seul bouton pressé. */
+function ChoixDeLaTaille() {
+  const id = useId()
+  const { field } = useController<ProfilePatch, "text_size">({ name: "text_size" })
+  const choisi = field.value ?? ""
+  const options = [
+    { valeur: "" as const, libelle: PROFIL.tailleStandard },
+    ...TEXT_SIZES.map((taille) => ({ valeur: taille, libelle: PROFIL.tailles[taille] })),
+  ]
+  return (
+    <div className="oto-field">
+      <span id={`${id}-libelle`} className="oto-field-label">
+        {PROFIL.tailleDuTexte}
+      </span>
+      <div role="group" aria-labelledby={`${id}-libelle`} aria-describedby={`${id}-aide`} className="flex flex-wrap items-center gap-2">
+        {options.map(({ valeur, libelle }) => (
+          <Button key={valeur || "standard"} size="sm" aria-pressed={choisi === valeur} onClick={() => field.onChange(valeur)}>
+            {libelle}
+          </Button>
+        ))}
+      </div>
+      <p id={`${id}-aide`} className="oto-field-hint">
+        {PROFIL.aideDeLaTaille}
+      </p>
+    </div>
+  )
+}
+
 export function FormulaireDuProfil({ fiche }: { fiche: ProfileSheet }) {
   const id = useId()
   const rafraichir = useRafraichir()
@@ -133,6 +163,7 @@ export function FormulaireDuProfil({ fiche }: { fiche: ProfileSheet }) {
       ...(dirtyFields.first_name || dirtyFields.last_name ? { first_name: saisie.first_name ?? "", last_name: saisie.last_name ?? "" } : {}),
       ...(dirtyFields.language ? { language: saisie.language ?? "" } : {}),
       ...(dirtyFields.theme ? { theme: saisie.theme ?? "" } : {}),
+      ...(dirtyFields.text_size ? { text_size: saisie.text_size ?? "" } : {}),
     }
     const reponse = await appelerPlateforme({ methode: "PATCH", ressource: "profile", corps })
     if (reponse.erreur) {
@@ -144,7 +175,7 @@ export function FormulaireDuProfil({ fiche }: { fiche: ProfileSheet }) {
     replierLeFocusSur(`${id}-titre`, formulaire.current)
     form.reset(saisie)
     setStatut(PROFIL.enregistre)
-    // La relecture reprend la couleur dans la coque de l'hôte et le nom dans le rail.
+    // La relecture reprend la couleur et la taille du texte dans la coque de l'hôte, et le nom dans le rail.
     rafraichir()
   }
 
@@ -169,6 +200,7 @@ export function FormulaireDuProfil({ fiche }: { fiche: ProfileSheet }) {
           <IslandBody className="flex flex-col gap-3">
             <ChoixDeLaLangue langueDeLOrganisation={fiche.organisation.language} />
             <ChoixDeLaCouleur themeDeLOrganisation={fiche.organisation.theme} />
+            <ChoixDeLaTaille />
             {errors.root?.message && <Alert tone="fail" title={errors.root.message} />}
             <div className="flex flex-wrap items-center gap-3">
               <Button type="submit" variant="primary" disabled={!isDirty || isSubmitting} aria-busy={isSubmitting}>

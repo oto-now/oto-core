@@ -1,0 +1,4 @@
+### Hosts
+- Migrations: `20261222142041_platform_taille_du_texte.sql` re-versions `update_my_profile` (same signature and privileges): a member's profile accepts `text_size` (`small`, `large`, `larger`; an empty string removes it). Additive; a package without it refuses `text_size` in Profile (22023).
+- Server: `preferredTextSize(identity)` gives the text size of the pages chosen in Profile, or `undefined` (standard size, no fallback on the organisation); `readProfile` and `updateProfile` render `text_size`.
+- UI: `CoquilleOto` takes `textSize` and sets `data-oto-text-size`; the body of a document (reading, block editor, viewer) scales its font sizes accordingly, the rest of the interface keeps its scale. Pass `textSize={preferredTextSize(identity)}` next to `theme` in your layout; without it, nothing changes. Profile shows « Taille du texte des pages ».

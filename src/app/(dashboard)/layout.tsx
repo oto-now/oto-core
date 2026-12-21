@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation"
 import { Content, CoquilleOto, Desk, RailApplication, resultatDe, type AdressesDuRail } from "@otomata_tech/oto_platform/ui"
-import { isOrgAdmin, listMyOrganisations, preferredTheme, readBrand } from "@otomata_tech/oto_platform/server"
+import { isOrgAdmin, listMyOrganisations, preferredTextSize, preferredTheme, readBrand } from "@otomata_tech/oto_platform/server"
 import { lireLArbre, lireLesEquipes } from "@/lib/plateforme/lectures"
 import { getPlatformIdentitySafely } from "@/lib/plateforme/session"
 import { FournisseurDeRafraichissement } from "./fournisseur-de-rafraichissement"
@@ -15,7 +15,8 @@ import { FournisseurDeRafraichissement } from "./fournisseur-de-rafraichissement
 //
 // Une seule coque (ADR-008 point 7, E05-S09) : le bureau du paquet, son rail et le contenu, sous la
 // seule racine `.oto` des pages du groupe, au thème de la personne, sinon de l'organisation (E05-S11, AC-4 :
-// `preferredTheme`, choisi dans Profil) — l'hôte ne pose aucune autre
+// `preferredTheme`, choisi dans Profil), et à la taille du texte des pages qu'elle a choisie (`preferredTextSize`)
+// — l'hôte ne pose aucune autre
 // navigation. Le rail lit l'arbre et les équipes avec le jeton de la session, en parallèle, chacun par
 // `resultatDe` : une panne se dit dans le rail, et la page reste ouverte. Lus une fois par rendu
 // (`lectures.ts`) : la page d'un nœud reprend les mêmes (E05-S10, partie c).
@@ -78,7 +79,11 @@ export default async function DashboardLayout({
   return (
     // La seule racine `.oto` des pages du groupe (ADR-008 § 3) : une page qui en poserait une autre
     // écraserait le thème de la personne.
-    <CoquilleOto theme={identity ? preferredTheme(identity) : undefined} pleinePage>
+    <CoquilleOto
+      theme={identity ? preferredTheme(identity) : undefined}
+      textSize={identity ? preferredTextSize(identity) : undefined}
+      pleinePage
+    >
       {/* Les îlots relisent la page par `router.refresh()` après une mutation (E05-S03) ; le rail navigue par le lien de l'hôte. */}
       <FournisseurDeRafraichissement>
         <Desk>
