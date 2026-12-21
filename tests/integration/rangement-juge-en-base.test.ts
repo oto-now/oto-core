@@ -1,16 +1,16 @@
 // @vitest-environment node
 // Ranger une page parmi ses frères exige d'écrire dans son dossier (décision d'Alexis du 18/12/2026 ; `droits-d-acces.md`
-// § Propriétaires, déplacements, personnel ; migration 20261218145420) : le service l'exige avant toute écriture
+// § Propriétaires, déplacements, personnel ; migration 20261219033238) : le service l'exige avant toute écriture
 // (`placeNode` ; `duplicateNode` de même, avant la renumérotation des frères, `positionAfter`), et la base de même sous une
 // session : une ligne dont `position` change exige l'écriture du parent, rien d'autre. Sur une vraie base : un membre
 // sans niveau est refusé, sous la session de la personne et du serveur ; un membre qui gère la page sans écrire son
 // dossier aussi, par le service avant la base ; l'écriture du parent suffit, sur un frère qu'on ne lit pas (la page
 // Privée d'une autre personne rangée dans le même dossier) comme pour la renumérotation de tous les frères, par la base,
 // par `placeNode` et par `duplicateNode` ; la racine, sans frères, ne se range pas ; la connexion d'administration n'est
-// pas jugée. Depuis la migration 20261218145820, toute page a une position et ranger n'écrit que la page rangée : la
+// pas jugée. Depuis la migration 20261219173721, toute page a une position et ranger n'écrit que la page rangée : la
 // renumérotation de tous les frères n'a lieu que sous un écart trop petit, que les cas posent par la connexion
 // d'administration (`tighten`) ; un déplacement par qui écrit le dossier d'arrivée y reçoit la fin de la liste
-// (`nodes_position_at_end`, après la garde) sans que la garde le refuse. Compléments à la relecture des migrations 20261218100938 et 20261218125549 : une règle de compte sous
+// (`nodes_position_at_end`, après la garde) sans que la garde le refuse. Compléments à la relecture des migrations 20261218100938 et 20261219033238 : une règle de compte sous
 // `platform_server` est jugée comme sous `authenticated`, l'équipe plateforme sous un accès en cours pose, change et
 // retire une règle de compte (plus après la révocation), et sous `platform_server` sans `auth.uid()` ni le parent ni la
 // position d'un nœud Privé ne changent (la RLS ne montre aucun nœud sans appelant). Portable : O de `seedReferenceOrg`,
@@ -26,7 +26,7 @@ import { ACCOUNTS, type AccountKey, type Person } from "../helpers/reference-org
 import { seedReferenceOrg, type ReferenceOrgSql } from "../helpers/reference-org-sql"
 import { asCaller, codeOf, failureOf, seedWithAdmin, SQL_SKIP_REASON, sqlConfigured, type SeededData } from "../helpers/sql"
 
-const VERSION = "20261218145420"
+const VERSION = "20261219033238"
 const pending = (await pendingMigrations()).includes(VERSION)
 const SETUP_TIMEOUT = 180_000
 const NETWORK_TIMEOUT = 120_000
@@ -46,7 +46,7 @@ const suite = !sqlConfigured
   ? `the base judges the placing of a node among its siblings (${SQL_SKIP_REASON})`
   : pending
     ? `the base judges the placing of a node among its siblings (${pendingReason([VERSION])})`
-    : "placing a node among its siblings needs the right to write in its folder, in the service and in the base (20261218145420)"
+    : "placing a node among its siblings needs the right to write in its folder, in the service and in the base (20261219033238)"
 
 describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, () => {
   let seed: SeededData
@@ -246,7 +246,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     expect((await nodeAt(DEVIS)).position).toBe(4_444)
   })
 
-  // Compléments à la relecture des migrations 20261218100938 et 20261218125549.
+  // Compléments à la relecture des migrations 20261218100938 et 20261219033238.
 
   /** Les lignes touchées, ou le code du refus de la base. */
   async function rowsOrCode(query: Promise<readonly unknown[]>): Promise<number | string> {

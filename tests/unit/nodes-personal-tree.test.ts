@@ -180,7 +180,7 @@ describe.skipIf(!sqlConfigured)(portable("personal space, screens and tree on a 
       await content(base([{ path: "ventes/brouillon", status: "draft", revision: 0 }], [{ node: "support/faq", user: "claire", level: "read" }]))
       const { tree, truncated } = await visibleTree(await ref.db("claire"), who("claire"))
       const shape = (nodes: TreeNode[]): unknown[] => nodes.map((node) => (node.children.length > 0 ? [node.path, shape(node.children)] : node.path))
-      // Les frères dans l'ordre de leur position, posée en fin de liste à leur création (migration 20261218145820), puis
+      // Les frères dans l'ordre de leur position, posée en fin de liste à leur création (migration 20261219173721), puis
       // par chemin ; `support/faq`, rattachée à la racine, garde la position qu'elle a dans son dossier.
       expect(shape(tree)).toEqual([
         [

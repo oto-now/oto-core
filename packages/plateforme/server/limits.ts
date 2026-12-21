@@ -233,8 +233,8 @@ export async function requireUnderLimit(sql: Tx, scope: LimitScope, name: Counte
 export type AccountOwnerRef = { kind: "org" | "team" | "user"; teamId: string | null; userId: string | null }
 
 /**
- * Refuse un compte de connecteur que les capacités de l'hôte n'admettent pas (ADR-022 § 8), avant la transaction qui
- * l'écrit : un propriétaire hors d'`account_owner_kinds` (`forbidden`, `reason: "limit"`, `limit`, `admitted`). Sans
+ * Refuse un compte de connecteur que les capacités de l'hôte n'admettent pas (ADR-022 § 8), lues avant la transaction
+ * qui l'écrit (`requireAccountCapacity`) : un propriétaire hors d'`account_owner_kinds` (`forbidden`, `reason: "limit"`, `limit`, `admitted`). Sans
  * valeur, tout propriétaire passe. Ce n'est pas une limite comptée : l'équipe plateforme ne la passe pas.
  */
 export function requireAdmittedAccountOwner({ identity, limits }: LimitScope, kind: AccountOwnerRef["kind"]): void {
@@ -248,21 +248,49 @@ export function requireAdmittedAccountOwner({ identity, limits }: LimitScope, ki
   })
 }
 
+/** Un compte de connecteur de plus : son connecteur, son propriétaire, et lui-même s'il est déjà écrit (`except`). */
+export type AccountCapacity = { connector: string; owner: AccountOwnerRef; except?: string }
+
+/**
+ * Les capacités de l'hôte pour un compte de connecteur de plus, créé (`createAccount`, le consentement d'une personne,
+ * la liaison d'un compte hébergé) ou réactivé (`reactivationRefusal`) : un propriétaire admis (`account_owner_kinds`),
+ * puis la limite de comptes par propriétaire (`accounts_per_owner_max`), dans la transaction qui l'écrit, sous le
+ * verrou des limites. Les capacités (`scope.limits`) sont lues avant la transaction, comme toute capacité.
+ */
+export async function requireAccountCapacity(sql: Tx, scope: LimitScope, account: AccountCapacity): Promise<void> {
+  requireAdmittedAccountOwner(scope, account.owner.kind)
+  await requireUnderAccountsPerOwner(sql, scope, account)
+}
+
+/**
+ * Prend le verrou des limites de l'organisation quand la limite de comptes par propriétaire s'applique, avant une
+ * écriture qui prend ensuite d'autres verrous (la liaison d'un compte hébergé : ligne de membre, identifiants, compte),
+ * dans l'ordre du retrait d'un siège (`trim_host_seats`, `release_seat_accounts` : organisation d'abord). Le comptage
+ * qui suit (`requireUnderAccountsPerOwner`) le reprend sans attendre.
+ */
+export async function holdAccountLimits(sql: Tx, scope: LimitScope): Promise<void> {
+  if (scope.limits.accounts_per_owner_max !== undefined) await lockLimits(sql, scope.identity)
+}
+
 /**
  * Refuse un compte de connecteur de plus pour un même propriétaire au-delà d'`accounts_per_owner_max` (ADR-022 § 8),
  * dans la transaction qui l'écrit ou le réactive, sous le verrou des limites : les comptes de ce connecteur et de ce
- * propriétaire comptés, un compte désactivé exclu. Au plafond, comme `requireUnderLimit`. Sans valeur, rien n'est lu.
+ * propriétaire comptés, un compte désactivé exclu, et le compte lui-même (`except`) quand il est déjà écrit (la liaison
+ * d'un compte hébergé, contrôlée après la base qui le choisit). Au plafond, comme `requireUnderLimit`. Sans valeur, rien
+ * n'est lu.
  */
-export async function requireUnderAccountsPerOwner(sql: Tx, scope: LimitScope, account: { connector: string; owner: AccountOwnerRef }): Promise<void> {
+export async function requireUnderAccountsPerOwner(sql: Tx, scope: LimitScope, account: AccountCapacity): Promise<void> {
   const max = scope.limits.accounts_per_owner_max
   if (max === undefined) return
   const { connector, owner } = account
+  const except = account.except ?? null
   await lockLimits(sql, scope.identity)
   const [{ used }] = await sql<{ used: number }[]>`
     select count(*)::int as used from platform.accounts
      where org_id = ${scope.identity.org.id} and connector = ${connector} and status <> 'disabled'
        and owner_kind = ${owner.kind}
-       and owner_team_id is not distinct from ${owner.teamId}::uuid and owner_user_id is not distinct from ${owner.userId}::uuid`
+       and owner_team_id is not distinct from ${owner.teamId}::uuid and owner_user_id is not distinct from ${owner.userId}::uuid
+       and (${except}::uuid is null or id <> ${except}::uuid)`
   if (used < max) return
   const whose = owner.kind === "user" ? "one person" : owner.kind === "team" ? "one team" : "the organisation"
   const text = `${scope.identity.org.name} is limited to ${max} ${connector} ${max === 1 ? "account" : "accounts"} for ${whose}, disabled ones aside.`

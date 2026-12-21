@@ -1,7 +1,7 @@
 // L'ordre des frères (E05-S10, AC-b9) : un nœud se range entre deux frères, pour tout le monde, par sa
 // `position` (double, comme celle d'un bloc : `positionBetween`, E01-S06 N7). Toute page en a une dès sa création : la
 // base pose la fin de la liste de son dossier à une page ajoutée sans position et à une page qui change de parent
-// (`nodes_position_at_end`, migration 20261218145820, refonte demandée par Alexis le 18/12/2026). Ranger n'écrit que la
+// (`nodes_position_at_end`, migration 20261219173721, refonte demandée par Alexis le 18/12/2026). Ranger n'écrit que la
 // position du nœud rangé, le milieu de ses deux nouveaux voisins ; seul un écart devenu trop petit (`POSITION_EPSILON`)
 // renumérote les frères de ce dossier, et eux seuls. Ranger n'est pas modifier : la base garde `updated_at` quand seule
 // `position` change (déclencheur `set_updated_at_position`, HN-E05S10e-1).
@@ -9,7 +9,7 @@
 // la page ne suffit pas, l'ordre appartient à son dossier) ; le frère visé doit être visible et du même parent. Règle
 // provisoire du 18/12/2026 (décidée par Alexis, issue #415) : un nœud du Privé d'une autre personne ne se range pas
 // (`refuseOthersPrivateMove`) ; la renumérotation des frères qu'un rangement entraîne n'en est pas un. La base juge la
-// position de même (`nodes_gesture_guard`, migration 20261218145420 : l'écriture du parent).
+// position de même (`nodes_gesture_guard`, migration 20261219033238 : l'écriture du parent).
 import { placeNodeSchema } from "../../schemas"
 import { ACCESS_LEVELS, describeOwner, nodeLevel } from "../access"
 import type { PlatformDb } from "../db"
