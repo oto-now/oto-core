@@ -49,6 +49,28 @@ afterEach(() => {
 })
 
 describe("EcranDeLaCorbeille (AC-b11)", () => {
+  // 19/12/2026 (décidé par JB) : une page Privée partie avec le dossier d'une autre personne, dans la corbeille de sa personne.
+  it("should say who put a private page in the bin with which folder, and that restoring brings it back to the private space", () => {
+    monter({
+      data: [
+        {
+          path: "ventes/projet/notes",
+          title: "Mes notes",
+          kind: "page",
+          deletedAt: "2026-12-19T08:00:00Z",
+          count: 1,
+          purgeAt: "2027-01-18T08:00:00Z",
+          trashedWith: { folder: "ventes/projet", by: "Claire Morel" },
+          restoresTo: "private/lea",
+        },
+      ],
+    })
+    const [ligne] = within(screen.getByRole("table", { name: "Les contenus à la corbeille" })).getAllByRole("row").slice(1)
+    expect(within(ligne).getAllByRole("cell")[0].textContent).toBe(
+      "Mes notesventes/projet/notesMise à la corbeille par Claire Morel avec le dossier ventes/projet.Le dossier est encore à la corbeille : « Restaurer » la ramène à la racine de votre Privé.",
+    )
+  })
+
   it("should list each content in the bin with its type, its date, what went with it and its purge date", () => {
     monter({ data: ITEMS })
 

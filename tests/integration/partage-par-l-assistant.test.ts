@@ -160,6 +160,27 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "sharing through call" : `sharin
     expect(unknown.error).toMatchObject({ code: "invalid_arguments" })
   })
 
+  // Décidé par JB le 18/12/2026 (#415) : partager un contenu de son Privé avec toute une de ses équipes propose d'abord d'y
+  // passer, sans rien refuser ; l'accord garde le partage depuis le Privé.
+  it("should propose to pass a content of her private space into her team before sharing it with that team, and share it on confirm", async () => {
+    const path = `private/lea/projets_${hex(3)}`
+    const id = await fx.createNode(o.org.id, { parentId: o.spaces.lea, path, title: "Projets", ownerKind: "user", ownerUserId: o.people.lea.id })
+    const segment = path.slice(path.lastIndexOf("/") + 1)
+    const recap = await call("lea", { function: "node.share", arguments: { path, subject: "team", name: "Ventes", level: "write" } })
+    expect(recap.result?.data).toMatchObject({ status: "needs_confirmation", summary: { pass_into: { team: "Ventes", new_path: `ventes/${segment}` } } })
+    expect(recap.result?.text).toContain(
+      `${path} is in your private space: shared with the whole team Ventes, it stays yours, and the pages its members create under it go to your private space. Ask the user first whether it should rather pass into team Ventes: node.move to ventes/${segment} with space: "destination" makes it a content of the team. If the user keeps it private, confirm this share.`,
+    )
+    // Une équipe dont elle n'est pas membre, ou une personne : rien à proposer.
+    const support = await call("lea", { function: "node.share", arguments: { path, subject: "team", name: "Support", level: "read" } })
+    const person = await call("lea", { function: "node.share", arguments: { path, subject: "person", name: "Marc Petit", level: "read" } })
+    expect([support.result?.text, person.result?.text].some((text) => text?.includes("pass into"))).toBe(false)
+    expect([recap.writes, support.writes, person.writes, await rulesOf(id)]).toEqual([[], [], [], []])
+    const shared = await call("lea", { function: "node.share", arguments: { path, subject: "team", name: "Ventes", level: "write" }, confirm: true })
+    expect(resultOf(shared)).toMatchObject({ changed: true })
+    expect(await rulesOf(id)).toEqual([{ subject_team_id: o.teams.ventes, subject_user_id: null, subject_org: false, level: "write" }])
+  })
+
   it("should share with a team by its name, and refuse manage to a lead who is not an administrator", async () => {
     const page = await pageDeVentes()
     await call("claire", { function: "node.share", arguments: { path: page.path, subject: "team", name: "support", level: "write" }, confirm: true })
