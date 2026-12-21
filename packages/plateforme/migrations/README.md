@@ -1293,6 +1293,15 @@ garde ; la ligne de base V1 les porte toutes.
   `grant insert (…)` ; vérifié sur base par `tests/integration/droits-colonnes-comptes.test.ts`, qui nomme
   la colonne fautive. Depuis `20261017150000`, `health` ne s'insère ni ne se met à jour par `authenticated` : la
   marque d'un compte s'écrit par `mark_account` seule.
+- **Une migration régénère `droits/platform.json`.** La table des droits du paquet
+  (`packages/plateforme/droits/platform.json`, publiée) liste ce que les migrations accordent sur `platform` à
+  `anon`, `authenticated`, `platform_server` et `PUBLIC`, chaque objet du schéma, et la dernière migration
+  qu'elle couvre. Une migration qui change un droit, crée ou retire un objet, ou s'ajoute simplement, la régénère
+  dans sa pull request : `pnpm droits:generer` (une base neuve sur le Postgres du poste), diff relu. Vérifié par
+  `tests/integration/droits-du-paquet.test.ts` (la base de test contre le fichier, chaque droit manquant ou en trop
+  nommé) et `tests/unit/droits-du-paquet.test.ts` (`derniere_migration`) ; `scripts/reunir-migrations.mjs` met
+  `derniere_migration` à jour à la réunion d'une version. Un droit de `supabase_auth_admin` se régénère sur une base
+  où ce rôle existe (en-tête de `scripts/droits-generer.mjs`).
 - **Rollback en commentaire** en fin de fichier (`-- ROLLBACK:`), dans l'ordre inverse de
   création ; il ne s'exécute jamais depuis le paquet.
 - **`anon` a l'usage du schéma** (depuis E02-S01, pour atteindre `org_by_host`) : toute fonction
