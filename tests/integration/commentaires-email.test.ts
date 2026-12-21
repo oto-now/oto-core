@@ -1,13 +1,16 @@
 // @vitest-environment node
 // L'email groupé des commentaires sur une vraie base (`cli/comments-notify.mjs`, tables `comment_mails` et
 // `comment_mail_items` de la migration `20261112090000`) : un passage de la commande, joué par son service
-// (`notifyComments`) sur la connexion d'administration, avec un transport de capture. Aucun email ne part. L'organisation
+// (`notifyComments`) sous le rôle du serveur sans personne, sur la connexion du serveur, comme la tâche de l'hôte
+// (`cli/server-task.mjs`, migration `20261219192742`), avec un transport de capture. Aucun email ne part. L'organisation
 // O : Claire mène Ventes, qui possède les pages commentées ; Léa en est membre ; Marc lit chaque page par une règle qui le
 // nomme. La base est partagée : un passage sert toutes les organisations, donc chaque cas ne lit du transport que les
 // emails des personnes de O, et repart de fils et d'heures remis à zéro. Suite portable.
+import postgres from "postgres"
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { resolveIdentity, type Identity, type PlatformDb } from "@otomata_tech/oto_platform/server"
 import { commentsNotifyCommand, notifyComments } from "../../packages/plateforme/cli/comments-notify.mjs"
+import { connectTask, taskSession } from "../../packages/plateforme/cli/server-task.mjs"
 import { deleteComment } from "../../packages/plateforme/server/comments/comments"
 import { homeComments } from "../../packages/plateforme/server/comments/followed"
 import { listComments, postComment, setThreadStatus } from "../../packages/plateforme/server/comments/threads"
@@ -32,6 +35,7 @@ type Mail = { to: string; subject: string; text: string; html: string }
 describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, () => {
   let fx: LocalFixtures
   let o: SqlReferenceOrg
+  let app: postgres.Sql
   const sessions = new Map<Who, { db: PlatformDb; identity: Identity }>()
 
   /** Une page publiée de Ventes, que Marc lit par une règle qui le nomme. */
@@ -63,7 +67,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     const errors: string[] = []
     const ours = new Set(Object.values(o.people).map((person) => person.email))
     const report = await notifyComments({
-      sql: fx.admin,
+      session: taskSession(app, "server"),
       now,
       printError: (line) => errors.push(line),
       send: async (mail) => {
@@ -93,6 +97,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
   beforeAll(async () => {
     fx = createLocalFixtures()
     o = await fx.buildReferenceOrg()
+    app = connectTask(postgres, { url: process.env.PLATFORM_DATABASE_URL ?? "", role: "server", name: "oto-platform tests" })
     for (const who of ["ada", "claire", "lea", "marc"] as const) {
       const person = o.people[who]
       const db = fx.as(person)
@@ -105,6 +110,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
   })
 
   afterAll(async () => {
+    await app?.end({ timeout: 5 })
     await fx?.cleanup()
   }, SETUP_TIMEOUT)
 
@@ -285,7 +291,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     expect([without.mailEnabled, half.mailEnabled, configured.mailEnabled]).toEqual([false, false, true])
   })
 
-  it("should run as the command of the host, on its administration connection, in its mail colours, and report what it sent", async () => {
+  it("should run as the command of the host, on the server connection, in its mail colours, and report what it sent", async () => {
     await fresh()
     const p = await page("Commande de l'hôte")
     await post("lea", { path: p.path, text: "Un passage de la commande." })
@@ -293,7 +299,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     const printed: string[] = []
 
     const code = await commentsNotifyCommand({
-      dbUrl: process.env.PLATFORM_ADMIN_DATABASE_URL ?? "",
+      dbUrl: process.env.PLATFORM_DATABASE_URL ?? "",
+      role: "server",
       env: { PLATFORM_SMTP_URL: "smtps://relay.example.invalid", PLATFORM_MAIL_FROM: "Acme <no-reply@example.invalid>", PLATFORM_MAIL_BUTTON_COLOR: "#3a1430" },
       print: (line) => printed.push(line),
       printError: (line) => printed.push(line),

@@ -849,6 +849,18 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
      sert du compte. Aucune table, colonne, policy ni index ; même signature, privilèges redits. Le paquet sans elle : le
      service ne passe à reconnecter qu'un compte actif, la base admet plus large sous le rôle du serveur. Rien à relancer
      avant. Rollback dans le fichier.
+- `20261219192742_platform_taches_sous_le_role_du_serveur.sql` (base et portabilité, § Port de base ; les tâches
+  planifiées du paquet hors de l'URL du propriétaire) : huit fonctions `security definer`, `search_path` vide, accordées
+  au rôle du serveur seul, en session sans personne (une transaction qui porte une personne lève 42501), par lesquelles
+  `oto-platform journal purge` et `oto-platform comments notify` tournent sous `platform_server` sur la connexion du
+  serveur (`PLATFORM_DATABASE_URL`). `purge_retention(jours du journal, jours des retours, mois du grand livre)` appelle
+  `purge_expired` et `purge_usage`, qui restent exécutables par aucun rôle de session. `comment_digest_pending()`,
+  `comment_digest_members(organisations, personnes)`, `comment_digest_readers(nœuds, personnes)` et
+  `comment_digest_orgs(organisations)`, en lecture (`stable`), rendent ce que la commande lisait sous le propriétaire ;
+  `comment_digest_claim`, `comment_digest_failed` et `comment_digest_mark` n'écrivent que `comment_mails`,
+  `comment_mail_items` et la ligne `cli` · `comments` · `notify` d'un échec au journal de l'équipe plateforme. Additif ;
+  aucune table, colonne, policy ni index. Le paquet sans elle échoue sur ces deux commandes seules ; un paquet plus ancien
+  avec elle ne les appelle pas. Rien à relancer avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 
