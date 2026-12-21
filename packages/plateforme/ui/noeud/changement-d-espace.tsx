@@ -71,7 +71,7 @@ function TexteDeLApercu({ apercu }: { apercu: Apercu }) {
   return <p>{apercu.impact.unchanged ? CHANGEMENT_D_ESPACE.deja : CHANGEMENT_D_ESPACE.apercu(apercu.impact.viewers, apercu.impact.heirs)}</p>
 }
 
-/** Le dialogue : l'espace choisi, ce que l'aperçu en dit, puis « Passer dans … » ou « Annuler ». */
+/** Le dialogue, à la largeur par défaut (520 px) : l'espace choisi, ce que l'aperçu en dit, puis « Passer dans … », qui nomme l'espace, ou « Annuler ». */
 export function ChangementDEspace({ chemin, titre, espaces, fermer }: ChangementDEspaceProps) {
   const id = useId()
   const { choix, apercu, envoi, choisir, passer } = useChangementDEspace(chemin, fermer)
@@ -88,7 +88,7 @@ export function ChangementDEspace({ chemin, titre, espaces, fermer }: Changement
     </>
   )
   return (
-    <Dialog open onClose={fermer} title={CHANGEMENT_D_ESPACE.titre(titre)} size="sm" footer={pied}>
+    <Dialog open onClose={fermer} title={CHANGEMENT_D_ESPACE.titre(titre)} footer={pied}>
       <div className="oto-field">
         <label htmlFor={id} className="oto-field-label">
           {CHANGEMENT_D_ESPACE.espace}
