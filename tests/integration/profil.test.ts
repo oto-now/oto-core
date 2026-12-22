@@ -142,9 +142,9 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     })
   })
 
-  // La taille du texte des pages, `20261222142041_platform_taille_du_texte.sql` : sautée tant que la migration attend.
+  // La taille du texte des pages, `20261222165359_v3_5_0.sql` : sautée tant que la migration attend.
   describe("text size of the pages", () => {
-    const VERSION = "20261222142041"
+    const VERSION = "20261222165359"
     const skipIfPending = async (ctx: { skip: (condition: boolean, note: string) => void }) => {
       const pending = (await pendingMigrations()).filter((version) => version >= VERSION)
       ctx.skip(pending.length > 0, pendingReason(pending))

@@ -746,7 +746,7 @@ registerConnectors([messagerie.connector], {
   d'administration : `pnpm exec oto-platform journal purge --journal-days 365 --feedback-days 730 --usage-months 12`,
   l'URL dans `PLATFORM_ADMIN_DATABASE_URL` (journal et journal de l'équipe plateforme ; tickets `feedback` ; détail du
   grand livre de votre clé, migration `20261217105132`). Sans durée, rien n'est purgé.
-- **Fichiers en transit échus et objets à retirer** : migration `20261222144556`, puis, de votre tâche planifiée, toutes les 15 minutes par exemple, sur la connexion
+- **Fichiers en transit échus et objets à retirer** : migration `20261222165359`, puis, de votre tâche planifiée, toutes les 15 minutes par exemple, sur la connexion
   d'administration : `pnpm exec oto-platform transit purge`, avec `PLATFORM_ADMIN_DATABASE_URL` et les cinq variables
   `PLATFORM_STORAGE_*`. Elle retire, pour toutes les organisations, les fichiers en transit échus et les traces
   d'effacement de plus de 30 jours, puis les objets du stockage de tout fichier supprimé, joint ou en transit, qui y sont
@@ -789,7 +789,7 @@ registerConnectors([messagerie.connector], {
   (de `/server` ; `origin` : celle de l'adresse de l'organisation, `null` si elle n'est pas connue) dans
   `DonneesDesConnecteurs`. Vide hors d'un administrateur ; sans elle, l'îlot « Application OAuth de … » n'apparaît pas, et
   personne ne peut enregistrer l'application, donc se connecter. Base : migration
-  `20261222150000_platform_application_oauth_d_un_connecteur_prive.sql`.
+  `20261222165359_v3_5_0.sql` (sa troisième partie).
 - **Compte** : à l'écran Connecteurs (un connecteur déclaré y prend des comptes réels, avec leur formulaire), par
   `admin_connector` `create_account` avec `mode: "reel"`, ou par `createAccount` de `/server`. Un compte simulé d'un connecteur réel est refusé
   (`invalid_arguments`), un compte réel ou de bac à sable d'un connecteur simulé aussi (`unavailable_in_v1`).

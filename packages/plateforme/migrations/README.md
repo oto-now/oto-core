@@ -889,33 +889,44 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
      avec elle : ranger n'écrit que la page rangée, sauf la renumérotation rare des frères du dossier sous un écart de 1e-6
      (une trentaine de rangements au même endroit), pour laquelle la base exige l'écriture du dossier. Le paquet sans elle
      : une page créée sans position se range après les autres par chemin. Rien à relancer avant. Rollback dans le fichier.
-- `20261222142041_platform_taille_du_texte.sql` (non publiée ; écrans et coque, § Taille du texte des pages) :
-  `update_my_profile` re-versionnée avec sa signature et ses privilèges, son corps celui de `20261207120000` ; la fiche
-  d'une personne admet `text_size` (`small`, `large`, `larger` ; une chaîne vide la retire). Additif, aucune table ni
-  colonne, aucune ligne réécrite ; le paquet sans elle refuse `text_size` dans Profil (22023), un paquet plus ancien avec
-  elle l'ignore. Rien à relancer avant. Rollback dans le fichier.
-- `20261222144556_platform_file_de_suppressions.sql` (fichiers et stockage, § Durée de vie, duplication, purge) : la file
-  des objets à retirer du stockage. Table `file_removals` (`file_id`, clé ; `org_id`, sans clé étrangère, pour qu'une
-  entrée survive à l'organisation ; `queued_at`), index (`org_id`), lecture fermée (`file_removals_select_none`,
-  `false`), aucune écriture accordée. Déclencheur `files_queue_removal` (`after delete` sur `files`, fonction du même nom,
-  `security definer`, exécutable par aucun rôle) : toute ligne supprimée y inscrit son objet, quel que soit le chemin.
-  `oto-platform transit purge` la vide. Aucune personne, rien pour `forget_user`. Additive : le paquet d'avant marche avec
-  et laisse la file grandir ; ce paquet sans elle : `transit purge` et `org delete` échouent sans rien supprimer en base,
-  le reste marche. Les objets orphelins d'avant n'y entrent pas. Rien à relancer avant. Rollback dans le fichier.
-- `20261222150000_platform_application_oauth_d_un_connecteur_prive.sql` (non publiée ; connecteurs privés, § Consentement d'une
-  personne) : table `private_connector_applications`, l'application OAuth qu'un administrateur de l'organisation saisit
-  pour un connecteur privé `oauth2_user` : une ligne par connecteur (clé étrangère composée, cascade), `client_id`,
-  `client_secret_ciphertext` (chiffré par le coffre), `secret_origin` (la liaison pour laquelle elle a été saisie),
-  `updated_at`. Sous une session, un membre ne lit que l'état (`private_connector_id`, `org_id`, `secret_origin`,
-  `updated_at`) ; client et chiffré se lisent et s'écrivent sous le rôle du serveur seul, pour un administrateur
-  (`is_org_admin`) ; l'équipe plateforme la supprime avec le connecteur qu'elle retire (`is_staff`). Colonnes
-  `secret_origin` et `client_id` de `connector_consents`, ce que le départ d'un consentement à un connecteur privé a
-  retenu, exigées pour lui et nulles pour tout autre ; la lecture de cette table par `authenticated` passe de la table à ses
-  colonnes, sans ces deux-là, que le rôle du serveur seul lit. Surcharge `connector_consent_origin(text, text)`, accordée à `anon` : l'origine
-  d'une demande n'est rendue qu'à l'adresse de retour qui porte la clé de son connecteur privé ; l'ancienne signature
-  l'appelle sans clé et ne rend rien pour un connecteur privé. Aucune ligne réécrite. Le paquet précédent ne lit rien
-  d'elle ; le paquet sans elle échoue sur le départ de tout consentement, dont il écrit les deux colonnes. À appliquer avec
-  le paquet. Rien à relancer avant. Rollback dans le fichier.
+- `20261222165359_v3_5_0.sql` (version 3.5.0 ; un seul fichier de migration par version publiée, fiche D124) : les
+  trois migrations ajoutées depuis 3.4.0, écrites une par chantier pendant le développement puis réunies avant le tag,
+  au contenu identique, dans l'ordre de leurs horodatages (`scripts/reunir-migrations.mjs`) ; une bannière nomme le
+  fichier d'origine de chaque partie, et chaque partie garde son bloc `-- ROLLBACK:` à sa fin (aucune ligne changée) :
+  pour défaire, les parties dans l'ordre inverse. Aucune version publiée ne portait les trois fichiers d'origine
+  (§ « Hôtes qui avaient appliqué une migration de la 3.5.0 »). Elle s'applique avec le paquet, avant que le nouveau code
+  serve, après `20261222080758_v3_4_0.sql` : sans elle, aucun consentement ne part ni n'aboutit, connecteurs partagés et API de
+  l'hôte compris, `transit purge`, `org delete` et `accounts reseal` échouent sans rien supprimer ni écrire, et Profil
+  refuse une taille de texte. Additive : deux tables, deux colonnes nulles, un déclencheur, aucune ligne réécrite. Elle
+  tient un instant `files`, `orgs`, `private_connectors` (leurs écritures) et `connector_consents` (ses lectures aussi),
+  jusqu'à sa validation, et ne pose pas de `lock_timeout` : à lancer à un moment calme. Rien à relancer avant.
+  1. `20261222142041_platform_taille_du_texte.sql` (écrans et coque, § Taille du texte des pages) :
+     `update_my_profile` re-versionnée avec sa signature et ses privilèges, son corps celui de `20261207120000` ; la fiche
+     d'une personne admet `text_size` (`small`, `large`, `larger` ; une chaîne vide la retire). Additif, aucune table ni
+     colonne, aucune ligne réécrite ; le paquet sans elle refuse `text_size` dans Profil (22023), un paquet plus ancien avec
+     elle l'ignore. Rien à relancer avant. Rollback dans le fichier.
+  2. `20261222144556_platform_file_de_suppressions.sql` (fichiers et stockage, § Durée de vie, duplication, purge) : la file
+     des objets à retirer du stockage. Table `file_removals` (`file_id`, clé ; `org_id`, sans clé étrangère, pour qu'une
+     entrée survive à l'organisation ; `queued_at`), index (`org_id`), lecture fermée (`file_removals_select_none`,
+     `false`), aucune écriture accordée. Déclencheur `files_queue_removal` (`after delete` sur `files`, fonction du même nom,
+     `security definer`, exécutable par aucun rôle) : toute ligne supprimée y inscrit son objet, quel que soit le chemin.
+     `oto-platform transit purge` la vide. Aucune personne, rien pour `forget_user`. Additive : le paquet d'avant marche avec
+     et laisse la file grandir ; ce paquet sans elle : `transit purge` et `org delete` échouent sans rien supprimer en base,
+     le reste marche. Les objets orphelins d'avant n'y entrent pas. Rien à relancer avant. Rollback dans le fichier.
+  3. `20261222150000_platform_application_oauth_d_un_connecteur_prive.sql` (connecteurs privés, § Consentement d'une
+     personne) : table `private_connector_applications`, l'application OAuth qu'un administrateur de l'organisation saisit
+     pour un connecteur privé `oauth2_user` : une ligne par connecteur (clé étrangère composée, cascade), `client_id`,
+     `client_secret_ciphertext` (chiffré par le coffre), `secret_origin` (la liaison pour laquelle elle a été saisie),
+     `updated_at`. Sous une session, un membre ne lit que l'état (`private_connector_id`, `org_id`, `secret_origin`,
+     `updated_at`) ; client et chiffré se lisent et s'écrivent sous le rôle du serveur seul, pour un administrateur
+     (`is_org_admin`) ; l'équipe plateforme la supprime avec le connecteur qu'elle retire (`is_staff`). Colonnes
+     `secret_origin` et `client_id` de `connector_consents`, ce que le départ d'un consentement à un connecteur privé a
+     retenu, exigées pour lui et nulles pour tout autre ; la lecture de cette table par `authenticated` passe de la table à ses
+     colonnes, sans ces deux-là, que le rôle du serveur seul lit. Surcharge `connector_consent_origin(text, text)`, accordée à `anon` : l'origine
+     d'une demande n'est rendue qu'à l'adresse de retour qui porte la clé de son connecteur privé ; l'ancienne signature
+     l'appelle sans clé et ne rend rien pour un connecteur privé. Aucune ligne réécrite. Le paquet précédent ne lit rien
+     d'elle ; le paquet sans elle échoue sur le départ de tout consentement, dont il écrit les deux colonnes. À appliquer avec
+     le paquet. Rien à relancer avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 
@@ -1297,6 +1308,29 @@ au § « marquer la ligne de base V1 appliquée » :
   fichier d'origine manque (sa bannière le nomme), puis le cas précédent.
 
 Les copies des deux dans `supabase/migrations/` de l'hôte se suppriment : `migrations sync` ajoute, il ne retire rien.
+
+## Hôtes qui avaient appliqué une migration de la 3.5.0
+
+Les trois fichiers d'origine de `20261222165359_v3_5_0.sql` (`20261222142041`, `20261222144556`, `20261222150000`) n'ont été
+publiés par aucune version : seule une base de développement, une base d'essai d'un hôte qui épinglait un commit de
+`main`, ou une base de test, a pu en appliquer. Comme pour la 3.4.0 (§ précédent), par qui exploite la base, jamais par la
+CI, à la racine d'un dépôt dont `supabase/migrations/` porte `20261222165359_v3_5_0.sql` et plus aucun des trois fichiers, `DB_URL`
+posée comme au § « marquer la ligne de base V1 appliquée » :
+
+- **Base locale de test** : `pnpm db:local --reset` la recrée, rien d'autre.
+- **Les trois appliquées** (`supabase migration list` les montre côté base) : seul l'historique change.
+
+  ```bash
+  npx supabase migration repair --db-url "$DB_URL" --status reverted 20261222142041 20261222144556 20261222150000
+  npx supabase migration repair --db-url "$DB_URL" --status applied 20261222165359
+  npx supabase migration list --db-url "$DB_URL"
+  npx supabase db push --db-url "$DB_URL" --dry-run   # « Remote database is up to date »
+  ```
+
+- **Une partie seulement** : appliquer d'abord, à la main et dans l'ordre, les parties du fichier de version dont le
+  fichier d'origine manque (sa bannière le nomme), puis le cas précédent.
+
+Les copies des trois dans `supabase/migrations/` de l'hôte se suppriment : `migrations sync` ajoute, il ne retire rien.
 
 ## Hôtes dont la base porte une migration plus récente que celles d'une version
 

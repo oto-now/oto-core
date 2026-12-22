@@ -1,3 +1,154 @@
+-- Version 3.5.0 du paquet (un seul fichier de migration par version publiée, database-patterns.md § Règles) :
+-- les 3 migrations ajoutées depuis la version précédente, réunies au contenu identique, dans l'ordre
+-- de leurs horodatages, chacune précédée d'une bannière qui nomme son fichier d'origine. Aucune ligne n'est changée.
+
+-- ====================================================================================================
+-- Partie 1 sur 3 : écrite en 20261222142041_platform_taille_du_texte.sql.
+-- ====================================================================================================
+
+-- Migration : platform_taille_du_texte
+-- Description : la taille du texte des pages, choisie par la personne dans Profil (`text_size` : `small`, `large`,
+-- `larger` ; absente, la taille standard), appliquée au corps des documents par la coque (`TEXT_SIZES` de
+-- `schemas/profile.ts`). `update_my_profile` re-versionnée avec sa signature : elle admet la clé `text_size`, bornée à
+-- ces trois valeurs ; une chaîne vide la retire, comme pour les autres clés. Rien d'autre ne change dans son corps,
+-- recopié de `20261207120000_platform_teinte_prune.sql`.
+-- Additive au sens de FR-INST-04 : une fonction re-versionnée avec sa signature (ses privilèges restent, redits
+-- ci-dessous), aucune table ni colonne, aucune ligne réécrite, tout dans `platform`. Portable : Supabase comme Postgres nu.
+
+create or replace function platform.update_my_profile(p_org uuid, p_patch jsonb) returns jsonb
+    language plpgsql security definer
+    set search_path to ''
+    as $$
+declare
+  v_uid uuid := (select auth.uid());
+  v_limits constant jsonb := '{"name": 80, "first_name": 80, "last_name": 80, "language": 2, "theme": 9, "text_size": 6}';
+  v_themes constant text[] := array['manuscrit', 'ardoise', 'grenat', 'brique', 'foret', 'lagune', 'cobalt', 'violet', 'prune'];
+  v_text_sizes constant text[] := array['small', 'large', 'larger'];
+  v_profile jsonb;
+  v_key text;
+  v_value jsonb;
+  v_text text;
+  v_name text;
+begin
+  if v_uid is null then
+    raise exception 'sign in first' using errcode = '42501';
+  end if;
+  select m.profile into v_profile from platform.members m
+   where m.org_id = p_org and m.user_id = v_uid for update;
+  if v_profile is null then
+    raise exception 'not a member of this organization' using errcode = '42501';
+  end if;
+  if p_patch is null or jsonb_typeof(p_patch) <> 'object' then
+    raise exception 'the patch must be an object' using errcode = '22023';
+  end if;
+  for v_key, v_value in select e.key, e.value from jsonb_each(p_patch) e loop
+    if not (v_limits ? v_key) then
+      raise exception 'unknown profile field %; fields: name, first_name, last_name, language, theme, text_size', v_key
+        using errcode = '22023';
+    end if;
+    if jsonb_typeof(v_value) <> 'string' then
+      raise exception '% must be a string', v_key using errcode = '22023';
+    end if;
+    v_text := btrim(v_value #>> '{}');
+    if v_text = '' then
+      v_profile := v_profile - v_key;
+    elsif char_length(v_text) > (v_limits ->> v_key)::int then
+      raise exception '% holds % characters at most', v_key, v_limits ->> v_key using errcode = '22023';
+    elsif v_key = 'language' and v_text not in ('fr', 'en') then
+      raise exception 'language must be fr or en' using errcode = '22023';
+    elsif v_key = 'theme' and not (v_text = any (v_themes)) then
+      raise exception 'theme must be one of %', array_to_string(v_themes, ', ') using errcode = '22023';
+    elsif v_key = 'text_size' and not (v_text = any (v_text_sizes)) then
+      raise exception 'text_size must be one of %', array_to_string(v_text_sizes, ', ') using errcode = '22023';
+    else
+      v_profile := jsonb_set(v_profile, array[v_key], to_jsonb(v_text));
+    end if;
+  end loop;
+  -- Le prénom ou le nom écrit recompose le nom affiché, après le `name` que le même patch porterait.
+  if p_patch ? 'first_name' or p_patch ? 'last_name' then
+    v_name := concat_ws(' ', v_profile ->> 'first_name', v_profile ->> 'last_name');
+    if v_name = '' then
+      v_profile := v_profile - 'name';
+    else
+      v_profile := jsonb_set(v_profile, '{name}', to_jsonb(v_name));
+    end if;
+  end if;
+  update platform.members set profile = v_profile where org_id = p_org and user_id = v_uid;
+  return v_profile;
+end;
+$$;
+
+revoke all on function platform.update_my_profile(p_org uuid, p_patch jsonb) from public;
+grant all on function platform.update_my_profile(p_org uuid, p_patch jsonb) to authenticated;
+
+-- ROLLBACK:
+-- le corps d'`update_my_profile` de `20261207120000_platform_teinte_prune.sql` (sans `text_size`), par
+--   `create or replace function` ; ses privilèges ne changent pas. Une clé `text_size` déjà écrite reste dans
+--   `members.profile`, ignorée par un paquet qui ne la connaît pas.
+
+-- ====================================================================================================
+-- Partie 2 sur 3 : écrite en 20261222144556_platform_file_de_suppressions.sql.
+-- ====================================================================================================
+
+-- La file des objets à retirer du stockage (fichiers et stockage, § Durée de vie, duplication, purge). La ligne d'un
+-- fichier part en base, puis son objet, après la validation : un stockage qui refuse, ou un processus arrêté entre les
+-- deux, laissait l'objet sans rien qui le retrouve. Un déclencheur inscrit chaque ligne supprimée, quel que soit le chemin
+-- (service, purge, cascade d'une page ou d'une organisation, SQL), dans la transaction qui la supprime : annulée, elle
+-- n'inscrit rien. `oto-platform transit purge` vide la file, sur la connexion d'administration : l'objet, puis son
+-- entrée ; un objet refusé garde la sienne et se reprend à la passe suivante. La requête qui a supprimé la ligne tente
+-- encore l'objet aussitôt (`removeObjects`) et laisse l'entrée : supprimer un objet absent réussit.
+-- Additive : le paquet de la version précédente marche avec, sans vider la file. Un seul bloc ROLLBACK en fin de fichier.
+
+-- 1. La table. Aucune clé vers `orgs` ni `files` : une entrée survit à l'organisation supprimée en SQL. Aucune personne.
+CREATE TABLE platform.file_removals (
+    file_id uuid NOT NULL,
+    org_id uuid NOT NULL,
+    queued_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+COMMENT ON TABLE platform.file_removals IS 'Objets du stockage à retirer : un par ligne `files` supprimée, sous la clé `<org_id>/<file_id>`. Inscrits par un déclencheur, retirés par `oto-platform transit purge` une fois l''objet parti.';
+
+ALTER TABLE ONLY platform.file_removals
+    ADD CONSTRAINT file_removals_pkey PRIMARY KEY (file_id);
+
+-- Les entrées d'une organisation que l'hôte supprime (`org delete`).
+CREATE INDEX idx_file_removals_org_id ON platform.file_removals USING btree (org_id);
+
+ALTER TABLE platform.file_removals ENABLE ROW LEVEL SECURITY;
+
+-- 2. Une lecture fermée, comme celle du grand livre (`usage_ledger_select_none`) : une session n'y voit aucune ligne et
+--    n'y écrit pas ; seuls le déclencheur et la connexion d'administration la touchent.
+DROP POLICY IF EXISTS file_removals_select_none ON platform.file_removals;
+CREATE POLICY file_removals_select_none ON platform.file_removals FOR SELECT TO authenticated USING (false);
+
+REVOKE ALL ON TABLE platform.file_removals FROM PUBLIC, anon, authenticated, platform_server;
+GRANT SELECT ON TABLE platform.file_removals TO authenticated;
+
+-- 3. Le déclencheur. `security definer` : la session qui supprime la ligne n'a aucun droit d'écrire la file.
+CREATE FUNCTION platform.files_queue_removal() RETURNS trigger
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+begin
+  insert into platform.file_removals (file_id, org_id) values (old.id, old.org_id)
+  on conflict (file_id) do nothing;
+  return old;
+end
+$$;
+
+REVOKE ALL ON FUNCTION platform.files_queue_removal() FROM PUBLIC, anon, authenticated;
+
+DROP TRIGGER IF EXISTS files_queue_removal ON platform.files;
+CREATE TRIGGER files_queue_removal AFTER DELETE ON platform.files FOR EACH ROW EXECUTE FUNCTION platform.files_queue_removal();
+
+-- ROLLBACK: (jamais exécuté depuis le paquet ; avec le paquet de la version précédente)
+--   drop trigger files_queue_removal on platform.files ; drop function platform.files_queue_removal() ;
+--   drop table platform.file_removals (les objets encore en file restent dans le stockage : lancer `transit purge` avant).
+
+-- ====================================================================================================
+-- Partie 3 sur 3 : écrite en 20261222150000_platform_application_oauth_d_un_connecteur_prive.sql.
+-- ====================================================================================================
+
 -- L'application OAuth d'un connecteur privé (connecteurs privés, § Consentement d'une personne) : un connecteur privé
 -- `oauth2_user` consent sous l'application que l'organisation a créée chez le tiers, saisie par un de ses administrateurs
 -- à l'écran Connecteurs. Trois ajouts, aucune ligne réécrite, aucune colonne de personne (le journal nomme l'auteur).

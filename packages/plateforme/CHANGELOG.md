@@ -19,6 +19,33 @@ Version 1.0.0 describes the whole package; each later version lists what it chan
 
 ## Unreleased
 
+## 3.5.0 — 2026-12-22
+
+### Assistants
+- A private connector can ask each person to connect their own account.
+- Until an administrator registers its OAuth application, refusals and `connector.connect` say so, and give the administrators and the address of the Connectors screen.
+- The recap before a private connector is saved says whether its OAuth application is still to be registered.
+- `admin_connector restore_private_connector`: before confirming, it says how many accounts stop serving, and names the problems of a version that no longer passes the checks.
+- `admin_connector accounts` shows `outdated` on an account its private connector no longer serves since its last version.
+
+### Hosts
+- Migrations: apply `20261222165359_v3_5_0.sql`, the only migration of this version, with the package (`oto-platform migrations sync|check`, or `migrations apply`), after `20261222080758_v3_4_0.sql` and before the new code serves; its three parts, written as three files during development and published by no version, are described in this section. Additive: two tables, two columns, one trigger, no row rewritten. The 3.4.0 package runs on a migrated database. Without it, no connection by consent starts or completes, for the shared connectors and the host's API as for the private ones; `oto-platform transit purge`, `org delete` and `accounts reseal` fail without deleting or writing anything; Profile refuses a text size. It holds `files`, `orgs`, `private_connectors` and `connector_consents` for a moment and sets no `lock_timeout`: run it at a quiet time. A base that applied one of those files follows `migrations/README.md` § « Hôtes qui avaient appliqué une migration de la 3.5.0 ».
+- Migrations: part 1 of `20261222165359_v3_5_0.sql` (written as `20261222142041_platform_taille_du_texte.sql`) re-versions `update_my_profile` (same signature and privileges): a member's profile accepts `text_size` (`small`, `large`, `larger`; an empty string removes it). Additive; a package without it refuses `text_size` in Profile (22023).
+- Server: `preferredTextSize(identity)` gives the text size of the pages chosen in Profile, or `undefined` (standard size, no fallback on the organisation); `readProfile` and `updateProfile` render `text_size`.
+- UI: `CoquilleOto` takes `textSize` and sets `data-oto-text-size`; the body of a document (reading, block editor, viewer) scales its font sizes accordingly, the rest of the interface keeps its scale. Pass `textSize={preferredTextSize(identity)}` next to `theme` in your layout; without it, nothing changes. Profile shows « Taille du texte des pages ».
+- Migrations: part 2 of `20261222165359_v3_5_0.sql` (written as `20261222144556_platform_file_de_suppressions.sql`) adds `platform.file_removals` and a trigger on `platform.files`: every deleted file row, whatever deleted it, queues its stored object for removal. Additive. Apply it with the package: without it, `oto-platform transit purge` and `oto-platform org delete` fail, and delete no row.
+- CLI: `oto-platform transit purge` now also removes the stored objects of every deleted file, attached or in transit, that the storage still holds, because it refused the request or never received it. A refused object is named (exit 1) and tried again at the next pass. Keep it scheduled: without it the queue is never emptied. Its summary line also gives the number of objects gone from the storage, those a request had already removed included.
+- CLI: `oto-platform org delete --without-storage` is also refused while the organisation has objects left to remove from the storage.
+- Server: the log line of an object left in the storage by a request is now `[platform] files: object left in storage, queued for removal <key>` (was `[platform] files: orphan <key>`).
+- Migrations: part 3 of `20261222165359_v3_5_0.sql` (written as `20261222150000_platform_application_oauth_d_un_connecteur_prive.sql`) adds `platform.private_connector_applications`, `secret_origin` and `client_id` to `platform.connector_consents` (read by the server role only: `authenticated` now reads the other columns by name, no longer the whole table), and `connector_consent_origin(text, text)`. Additive.
+- Server: a private connector accepts `oauth2_user` with `modes: ["byo_user"]`. `orgConnectorApplications(db, identity, { origin })` gives an administrator the state of each application; `POST` and `DELETE /api/platform/admin/connector-applications/<key>` register and remove it. The secret is never returned.
+- UI: pass `applications: await orgConnectorApplications(db, identity, { origin })` in the `donnees` of `EcranConnecteurs`. Without it, the « Application OAuth de … » block does not appear and no administrator can register an application.
+- Server: a private connector has its own return addresses, `connector-consent/private-callback/<key>` and, with `consentReturnOrigin`, `connector-consent/private-return/<key>`: your route must answer them, and each is declared at the third party.
+- Server: `connectorConsentRedirectUri(origin, privateKey?)` takes the key of a private connector as an optional second argument; `connectorConsentRedirectUri(origin)` still gives the address for the connectors of the instance.
+- Server: `authorizeParams` refuses `request` and `request_uri`.
+- CLI: `oto-platform accounts reseal` also reseals the secrets of these applications after a rotation of the vault key.
+- Schemas: new optional fields: `AccountView.outdated` (`mode` or `origin`: an account its private connector no longer serves), `ConnectorAccountForm.application` and `application` on the `authorize` step of `ConnectionStepView` (`missing`, `stale`: an administrator must register the OAuth application first). A failed consent may come back with `reason` `application_missing`, `application_stale`, `application_changed` or `definition_changed`. The screens of the package say them; read them only in a screen of your own.
+
 ## 3.4.0 — 2026-12-22
 
 ### Assistants
