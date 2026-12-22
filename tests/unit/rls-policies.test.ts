@@ -152,7 +152,7 @@ ADDED.push("host_apis_select_member", "host_apis_insert_staff", "host_apis_updat
 // écrits sous le rôle du serveur seul, pour l'équipe plateforme sur une organisation qu'elle atteint (`STAFF_ROLE_REQUIRED`).
 ADDED.push("private_connectors_select_member", "private_connectors_insert_staff", "private_connectors_update_staff")
 ADDED.push("private_connector_versions_select_member", "private_connector_versions_insert_staff")
-// L'application OAuth d'un connecteur privé (`20261222150000`) : son état lu par tout membre, saisie et retirée par un
+// L'application OAuth d'un connecteur privé (`20261222165359`) : son état lu par tout membre, saisie et retirée par un
 // administrateur (`ROLE_REQUIRED`), supprimée aussi avec son connecteur par l'équipe plateforme (`STAFF_ROLE_REQUIRED`).
 ADDED.push("private_connector_applications_select_member", "private_connector_applications_insert_admin", "private_connector_applications_update_admin", "private_connector_applications_delete_admin")
 // Les équipes d'une invitation (`20261202185231`, personne en attente) : lues, ajoutées et retirées par l'administrateur
@@ -168,7 +168,7 @@ ADDED.push("hosted_releases_select_server")
 // Le grand livre de la clé de l'hôte (`20261217105132`) : une lecture fermée (`false`), comme le lexique ; seules ses fonctions
 // `security definer`, au rôle du serveur sans personne, le lisent et l'écrivent.
 ADDED.push("usage_ledger_select_none")
-// La file des objets à retirer du stockage (`20261222144556`) : une lecture fermée (`false`), comme le grand livre ; écrite par le
+// La file des objets à retirer du stockage (`20261222165359`) : une lecture fermée (`false`), comme le grand livre ; écrite par le
 // déclencheur `files_queue_removal` seul, vidée par `oto-platform transit purge` sur la connexion d'administration.
 ADDED.push("file_removals_select_none")
 

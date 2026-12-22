@@ -196,7 +196,7 @@ comptes](connecteurs-et-comptes.md) § Consentement d'une personne). Ce qui lui 
 - **L'application OAuth est celle de l'organisation.** Un administrateur la crée chez l'outil, y déclare l'adresse de
   retour, puis enregistre son identifiant et son secret à l'écran Connecteurs : jamais dans une définition, que lisent tous
   les membres, ni par un outil MCP, qui la ferait passer par la conversation. Une ligne par connecteur
-  (`platform.private_connector_applications`, `20261222150000`), le secret chiffré par le coffre et lié au connecteur.
+  (`platform.private_connector_applications`, `20261222165359`), le secret chiffré par le coffre et lié au connecteur.
   `POST admin/connector-applications/<clé>` (`{ client_id, client_secret, bound_to }`, `setConnectorApplication`) la pose
   ou la remplace, `DELETE` la retire (`removeConnectorApplication`), pour un administrateur et un connecteur servi ; le
   retrait vaut aussi pour un connecteur repassé à la clé, dont le secret resterait sinon en base. Un connecteur retiré

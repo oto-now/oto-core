@@ -344,7 +344,7 @@ async function seedRows(fx: LocalFixtures, admin: TestSql, of: { b: Place; peopl
       select id, org_id, 1, ${admin.json({ connector: { name: "custom_tournees" }, functions: [] })} from c returning private_connector_id as id`,
     "private connector of B insert",
   )
-  // Son application OAuth (`20261222150000`) : son état lu par les membres de B seuls, le reste par aucune session.
+  // Son application OAuth (`20261222165359`) : son état lu par les membres de B seuls, le reste par aucune session.
   await admin`
     insert into platform.private_connector_applications (private_connector_id, org_id, client_id, client_secret_ciphertext, secret_origin)
     select id, org_id, 'client', 'v2:sealed', ${ERP_BINDING} from platform.private_connectors where org_id = ${b.id}`
@@ -356,7 +356,7 @@ async function seedRows(fx: LocalFixtures, admin: TestSql, of: { b: Place; peopl
   await admin`
     insert into platform.erased_files (id, org_id, created_by, erased_at, cause, keep_until)
     values (gen_random_uuid(), ${b.id}, ${people.b.id}, now(), 'consumed', now() + interval '30 days')`
-  // L'objet d'un fichier supprimé de B, en file de suppression (`20261222144556`). Daté de demain : la base est partagée, et la
+  // L'objet d'un fichier supprimé de B, en file de suppression (`20261222165359`). Daté de demain : la base est partagée, et la
   // purge d'une autre suite vide la file de ce qui y est à son début.
   await admin`insert into platform.file_removals (file_id, org_id, queued_at) values (gen_random_uuid(), ${b.id}, now() + interval '1 day')`
   // Un travail en tâche de fond de B (`20261022230000`) : écrit par le serveur seul, son résultat chiffré (un chiffré
