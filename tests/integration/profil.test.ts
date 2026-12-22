@@ -6,7 +6,7 @@
 // PostgREST ; le job `bare-postgres` la joue.
 import { isDeepStrictEqual } from "node:util"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { OTO_THEMES } from "@otomata_tech/oto_platform/schemas"
+import { OTO_THEMES, TEXT_SIZES } from "@otomata_tech/oto_platform/schemas"
 import type { Json } from "../../packages/plateforme/server/database"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { asCaller, seedWithAdmin, SQL_SKIP_REASON, sqlConfigured, type SeededData, type SeededOrg, type SeededPerson } from "../helpers/sql"
@@ -139,6 +139,36 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
         verdicts[name] = { code, profileKept: isDeepStrictEqual((await member()).profile, before.profile) }
       }
       expect(verdicts).toEqual(Object.fromEntries(refused.map(([name]) => [name, { code: "22023", profileKept: true }])))
+    })
+  })
+
+  // La taille du texte des pages, `20261222142041_platform_taille_du_texte.sql` : sautée tant que la migration attend.
+  describe("text size of the pages", () => {
+    const VERSION = "20261222142041"
+    const skipIfPending = async (ctx: { skip: (condition: boolean, note: string) => void }) => {
+      const pending = (await pendingMigrations()).filter((version) => version >= VERSION)
+      ctx.skip(pending.length > 0, pendingReason(pending))
+    }
+
+    // Parité de la liste SQL (`v_text_sizes`) et de `TEXT_SIZES` (Zod) : chaque taille s'écrit, une chaîne vide la retire.
+    it("should write each text size, and remove it given an empty string", async (ctx) => {
+      await skipIfPending(ctx)
+      const written: Record<string, unknown> = {}
+      for (const size of TEXT_SIZES) {
+        const profile = await update(lea, { text_size: size })
+        written[size] = profile && typeof profile === "object" && !Array.isArray(profile) ? profile.text_size : profile
+      }
+      expect(written).toEqual(Object.fromEntries(TEXT_SIZES.map((size) => [size, size])))
+      expect(await update(lea, { text_size: "" })).not.toHaveProperty("text_size")
+    })
+
+    it("should refuse a text size outside the list or not a string (22023), writing nothing", async (ctx) => {
+      await skipIfPending(ctx)
+      const before = await member()
+      for (const patch of [{ text_size: "huge" }, { text_size: 2 }] as Json[]) {
+        await expect(update(lea, patch), JSON.stringify(patch)).rejects.toMatchObject({ code: "22023" })
+      }
+      expect((await member()).profile).toEqual(before.profile)
     })
   })
 })

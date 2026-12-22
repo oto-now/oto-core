@@ -165,7 +165,7 @@ ADDED.push("hosted_releases_select_server")
 // Le grand livre de la clé de l'hôte (`20261217105132`) : une lecture fermée (`false`), comme le lexique ; seules ses fonctions
 // `security definer`, au rôle du serveur sans personne, le lisent et l'écrivent.
 ADDED.push("usage_ledger_select_none")
-// La file des objets à retirer du stockage (`20261222132220`) : une lecture fermée (`false`), comme le grand livre ; écrite par le
+// La file des objets à retirer du stockage (`20261222144556`) : une lecture fermée (`false`), comme le grand livre ; écrite par le
 // déclencheur `files_queue_removal` seul, vidée par `oto-platform transit purge` sur la connexion d'administration.
 ADDED.push("file_removals_select_none")
 

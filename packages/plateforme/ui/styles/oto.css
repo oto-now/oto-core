@@ -476,6 +476,31 @@
   --tr-mono:    0.12em;
 }
 
+/* Taille du texte des pages : celle choisie par la personne (Profil, `text_size`, `TEXT_SIZES` de `schemas/profile.ts`) : la coque la porte (`data-oto-text-size`, `CoquilleOto`), le corps d'un document la prend (`.oto-island-body[data-reading]` : lecture, éditeur de blocs, visionneuse ; `content.css` et `blocks.css` lisent ces jetons) ; le reste de l'interface garde son échelle. Sans choix, aucun attribut, rien ne change. Les jetons sont redéclarés sur le corps : déclarés en px sur `.oto` (ci-dessus), ils y arrivent déjà résolus, comme `--text-*` de Tailwind qui en dérivent ; d'où l'échelle recopiée ici. Un grand titre reste à 28 px au plus : le titre de la page, qui ne change pas de taille, en fait 30 sur un téléphone. Rien sous 11 px (§ Typographie) ; la micro-étiquette mono reste à 10 px. */
+.oto[data-oto-text-size="small"]  { --oto-text-scale: 0.92; }
+.oto[data-oto-text-size="large"]  { --oto-text-scale: 1.15; }
+.oto[data-oto-text-size="larger"] { --oto-text-scale: 1.3; }
+.oto[data-oto-text-size] .oto-island-body[data-reading] {
+  --fs-2xs:  max(11px, calc(11px * var(--oto-text-scale)));
+  --fs-xs:   max(11px, calc(12px * var(--oto-text-scale)));
+  --fs-sm:   calc(13px * var(--oto-text-scale));
+  --fs-base: calc(14px * var(--oto-text-scale));
+  --fs-md:   calc(15px * var(--oto-text-scale));
+  --fs-lg:   calc(17px * var(--oto-text-scale));
+  --fs-xl:   calc(20px * var(--oto-text-scale));
+  --fs-2xl:  min(28px, calc(24px * var(--oto-text-scale)));
+  --fs-3xl:  calc(30px * var(--oto-text-scale));
+  --fs-4xl:  calc(38px * var(--oto-text-scale));
+  --text-xs:   var(--fs-xs);
+  --text-sm:   var(--fs-sm);
+  --text-base: var(--fs-base);
+  --text-lg:   var(--fs-lg);
+  --text-xl:   var(--fs-xl);
+  --text-2xl:  var(--fs-2xl);
+  --text-3xl:  var(--fs-3xl);
+  --text-4xl:  var(--fs-4xl);
+}
+
 /* Mouvement : cinq durées, cinq courbes ; `spring` pour le seul bouton du switch. */
 .oto {
   --dur-instant: 80ms;
