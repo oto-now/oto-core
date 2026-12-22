@@ -892,14 +892,19 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
 - `20261222165359_v3_5_0.sql` (version 3.5.0 ; un seul fichier de migration par version publiée, fiche D124) : les
   trois migrations ajoutées depuis 3.4.0, écrites une par chantier pendant le développement puis réunies avant le tag,
   au contenu identique, dans l'ordre de leurs horodatages (`scripts/reunir-migrations.mjs`) ; une bannière nomme le
-  fichier d'origine de chaque partie, et chaque partie garde son bloc `-- ROLLBACK:` à sa fin (aucune ligne changée) :
+  fichier d'origine de chaque partie, et chaque partie garde son bloc `-- ROLLBACK:` à sa fin (aucune ligne changée ;
+  une seule ajoutée, en tête du fichier : `SET LOCAL lock_timeout = '5s'`) :
   pour défaire, les parties dans l'ordre inverse. Aucune version publiée ne portait les trois fichiers d'origine
-  (§ « Hôtes qui avaient appliqué une migration de la 3.5.0 »). Elle s'applique avec le paquet, avant que le nouveau code
-  serve, après `20261222080758_v3_4_0.sql` : sans elle, aucun consentement ne part ni n'aboutit, connecteurs partagés et API de
+  (§ « Hôtes qui avaient appliqué une migration de la 3.5.0 »). **Elle s'applique avant que le
+  nouveau code serve**, après `20261222080758_v3_4_0.sql` : sans elle, aucun consentement ne part ni n'aboutit, connecteurs partagés et API de
   l'hôte compris, `transit purge`, `org delete` et `accounts reseal` échouent sans rien supprimer ni écrire, et Profil
   refuse une taille de texte. Additive : deux tables, deux colonnes nulles, un déclencheur, aucune ligne réécrite. Elle
   tient un instant `files`, `orgs`, `private_connectors` (leurs écritures) et `connector_consents` (ses lectures aussi),
-  jusqu'à sa validation, et ne pose pas de `lock_timeout` : à lancer à un moment calme. Rien à relancer avant.
+  jusqu'à sa validation. Si une autre transaction lui fait attendre un verrou 5 s, elle échoue sans rien écrire
+  (« canceling statement due to lock timeout ») et se relance. Il y faut une transaction pour le fichier entier, celle de
+  `migrations apply`, de `supabase db push` ou de `psql --single-transaction`. Par `psql` sans cette option, la ligne est
+  sans effet (un avertissement le dit), l'attente n'est pas bornée, et un échec en cours de route laisse une base à moitié
+  migrée, que le fichier relancé refuse. Rien à relancer avant.
   1. `20261222142041_platform_taille_du_texte.sql` (écrans et coque, § Taille du texte des pages) :
      `update_my_profile` re-versionnée avec sa signature et ses privilèges, son corps celui de `20261207120000` ; la fiche
      d'une personne admet `text_size` (`small`, `large`, `larger` ; une chaîne vide la retire). Additif, aucune table ni

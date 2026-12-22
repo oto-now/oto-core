@@ -1,6 +1,12 @@
 -- Version 3.5.0 du paquet (un seul fichier de migration par version publiée, database-patterns.md § Règles) :
 -- les 3 migrations ajoutées depuis la version précédente, réunies au contenu identique, dans l'ordre
--- de leurs horodatages, chacune précédée d'une bannière qui nomme son fichier d'origine. Aucune ligne n'est changée.
+-- de leurs horodatages, chacune précédée d'une bannière qui nomme son fichier d'origine. Aucune ligne des parties
+-- n'est changée ; une seule est ajoutée, le plafond d'attente ci-dessous.
+
+-- Au-delà de 5 s d'attente d'un verrou (`files`, `orgs`, `private_connectors`, `connector_consents`), la migration échoue
+-- sans rien écrire, plutôt qu'attendre derrière une longue transaction en bloquant les autres ; elle se relance. Pour cette
+-- transaction seule : la CLI applique chaque fichier dans la sienne.
+SET LOCAL lock_timeout = '5s';
 
 -- ====================================================================================================
 -- Partie 1 sur 3 : écrite en 20261222142041_platform_taille_du_texte.sql.
