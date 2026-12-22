@@ -16,6 +16,19 @@ import { servedPrivateConnectors, type ServedPrivateConnector } from "./served"
 
 type ApplicationRow = { name: string; client_id: string; secret_origin: string; updated_at: string }
 
+/** L'application gardée d'un connecteur repassé à la clé : rien n'en part plus, elle ne peut qu'être retirée. */
+const unusedView = ({ key, origin: boundTo, connector }: ServedPrivateConnector, row: ApplicationRow): OrgConnectorApplication => ({
+  connector: key,
+  label: connector.definition.label,
+  state: "unused",
+  clientId: row.client_id,
+  updatedAt: row.updated_at,
+  sentTo: null,
+  otherAddresses: [],
+  boundTo,
+  redirectUri: null,
+})
+
 /** L'application d'un connecteur, telle que l'écran la montre ; `origin` : celle de l'adresse de l'organisation, ou `null`. */
 function viewOf({ key, origin: boundTo, connector }: ServedPrivateConnector, row: ApplicationRow | undefined, origin: string | null): OrgConnectorApplication {
   const addresses = boundAddresses(boundTo).map((address) => ({ role: address.role, host: new URL(address.origin).host }))
@@ -40,17 +53,21 @@ function viewOf({ key, origin: boundTo, connector }: ServedPrivateConnector, row
 
 /**
  * Les applications OAuth des connecteurs privés `oauth2_user` servis à l'organisation, une par connecteur, posée ou non,
- * pour un administrateur ; une liste vide pour tout autre membre. `origin` : l'origine de l'adresse d'où l'écran est lu,
+ * et celle qu'un connecteur repassé à la clé garde encore (`unused`), pour un administrateur ; une liste vide pour tout autre membre. `origin` : l'origine de l'adresse d'où l'écran est lu,
  * dont dépend l'adresse de retour sans retour commun (`redirectUri` nul sans elle).
  */
 export async function orgConnectorApplications(db: PlatformDb, identity: Identity, options: { origin: string | null }): Promise<OrgConnectorApplication[]> {
   if (!isOrgAdmin(identity)) return []
-  const served = (await servedPrivateConnectors(db, identity)).filter((item) => isConsentBinding(item.origin))
+  const served = await servedPrivateConnectors(db, identity)
   if (served.length === 0) return []
   // Le client se lit sous le rôle du serveur, une fois l'administrateur reconnu : aucune session de personne ne le lit.
   const rows = await inTransaction(db, "orgConnectorApplications", (sql) => sql<ApplicationRow[]>`
     select c.name, a.client_id, a.secret_origin, to_json(a.updated_at) #>> '{}' as updated_at
       from platform.private_connector_applications a join platform.private_connectors c on c.id = a.private_connector_id
      where c.org_id = ${identity.org.id} and c.name = any(${served.map((item) => item.key)}::text[])`, "server")
-  return served.map((item) => viewOf(item, rows.find((row) => row.name === item.key), options.origin))
+  return served.flatMap((item) => {
+    const row = rows.find((candidate) => candidate.name === item.key)
+    if (isConsentBinding(item.origin)) return [viewOf(item, row, options.origin)]
+    return row ? [unusedView(item, row)] : []
+  })
 }

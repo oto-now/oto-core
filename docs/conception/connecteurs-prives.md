@@ -204,10 +204,11 @@ comptes](connecteurs-et-comptes.md) § Consentement d'une personne). Ce qui lui 
   est la liaison que l'écran montrait : une version enregistrée entre-temps rend `conflict`, `definition_changed`, et rien
   n'est écrit. Le secret n'est jamais rendu, ni journalisé ; l'identifiant ne l'est qu'à un administrateur, jamais au
   journal.
-- **Trois états.** `missing`, jamais enregistrée ; `stale`, enregistrée pour d'autres adresses que celles de la version
+- **Ses états.** `missing`, jamais enregistrée ; `stale`, enregistrée pour d'autres adresses que celles de la version
   servie ([exposition](connecteurs-prives-exposition.md) § Origine d'un secret) ; `ready`. Tout membre lit l'état
   (`ConnectorAccountForm.application`) ; un administrateur lit en plus l'identifiant, la date, l'hôte qui reçoit le secret,
-  ceux qui reçoivent autre chose, et l'adresse de retour (`orgConnectorApplications`). Hors de `ready`, nul ne se connecte
+  ceux qui reçoivent autre chose, et l'adresse de retour (`orgConnectorApplications`), et voit encore celle d'un connecteur
+  repassé à la clé (`unused`), seulement pour la retirer. Hors de `ready`, nul ne se connecte
   et aucun appel ne part, jeton d'accès encore valide compris : appel, `connector.connect` et page de connexion refusent
   (`application_missing`, `application_stale`), nomment les administrateurs et donnent l'adresse de l'écran.
 - **Relue à chaque usage**, jamais gardée avec la version : au départ, au retour, à l'appel, et sous le verrou du compte
@@ -245,7 +246,8 @@ l'administration et l'écran.
 - **Avant l'accord**, le récapitulatif d'un enregistrement ou d'un retour à une version dit le changement de mode, combien
   de comptes ne serviront plus ou sont à reconnecter, et si l'application reste à enregistrer, d'après son état : un
   connecteur retiré a perdu la sienne sans qu'une adresse change, et celle d'un connecteur repassé à la clé sert encore
-  au retour. `admin_connector accounts` montre `outdated`.
+  au retour. Il dit aussi une adresse du jeton qui change sous le même hôte (`token_address`) : la liaison compare des
+  origines, rien ne serait redemandé et rien d'autre ne le montrerait. `admin_connector accounts` montre `outdated`.
 
 ### Suppression et transfert
 
@@ -367,7 +369,6 @@ clé, que ces lignes ne retrouveraient jamais, et une clé absente de `platform.
   les refus le disent.
 - Revenir à une version peut laisser une personne au-dessus d'`accounts_per_owner_max` : les comptes mis de côté y comptent
   de nouveau, et seuls la création ou la reprise suivante d'un compte sont refusées.
-- L'écran ne montre plus l'application d'un connecteur repassé à la clé : son retrait passe par la route.
 - Pas encore écrit : la conversion d'un document OpenAPI par l'assistant ; la définition en lecture à l'écran.
 
 ## Questions ouvertes
@@ -378,6 +379,8 @@ clé, que ces lignes ne retrouveraient jamais, et une clé absente de `platform.
 
 ## Historique
 
+- 2026-12-22 : l'application gardée d'un connecteur repassé à la clé se retire à l'écran ; le récapitulatif dit une adresse
+  du jeton qui change sous le même hôte ; le nom que rend le tiers s'écrit sur une ligne, sans caractère de contrôle.
 - 2026-12-22 : `oauth2_user` admis pour un connecteur privé : application OAuth enregistrée par un administrateur à l'écran
   Connecteurs, adresse de retour propre à chaque connecteur, anciens comptes mis de côté sans être touchés au passage d'un
   mode à l'autre, application supprimée au retrait du connecteur — décidé par Alexis (source : sa décision du 22/12/2026).
