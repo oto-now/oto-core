@@ -894,6 +894,14 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   d'une personne admet `text_size` (`small`, `large`, `larger` ; une chaîne vide la retire). Additif, aucune table ni
   colonne, aucune ligne réécrite ; le paquet sans elle refuse `text_size` dans Profil (22023), un paquet plus ancien avec
   elle l'ignore. Rien à relancer avant. Rollback dans le fichier.
+- `20261222144556_platform_file_de_suppressions.sql` (fichiers et stockage, § Durée de vie, duplication, purge) : la file
+  des objets à retirer du stockage. Table `file_removals` (`file_id`, clé ; `org_id`, sans clé étrangère, pour qu'une
+  entrée survive à l'organisation ; `queued_at`), index (`org_id`), lecture fermée (`file_removals_select_none`,
+  `false`), aucune écriture accordée. Déclencheur `files_queue_removal` (`after delete` sur `files`, fonction du même nom,
+  `security definer`, exécutable par aucun rôle) : toute ligne supprimée y inscrit son objet, quel que soit le chemin.
+  `oto-platform transit purge` la vide. Aucune personne, rien pour `forget_user`. Additive : le paquet d'avant marche avec
+  et laisse la file grandir ; ce paquet sans elle : `transit purge` et `org delete` échouent sans rien supprimer en base,
+  le reste marche. Les objets orphelins d'avant n'y entrent pas. Rien à relancer avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

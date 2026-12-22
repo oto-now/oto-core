@@ -279,6 +279,8 @@ NEVER_EXPORTED.push('account_share_events', 'erased_files', 'jobs', 'comment_mai
 // Le grand livre de la clé de l'hôte (`usage_ledger`) : ce que la clé de l'hôte source a servi, que cet hôte facture ;
 // l'hôte cible n'a rien servi de ce passé.
 NEVER_EXPORTED.push('usage_ledger')
+// La file des objets à retirer du stockage (`file_removals`) : des clés du bucket de la source, que sa purge vide.
+NEVER_EXPORTED.push('file_removals')
 
 /** @param {string} name */
 function tableSpec(name) {

@@ -351,6 +351,9 @@ async function seedRows(fx: LocalFixtures, admin: TestSql, of: { b: Place; peopl
   await admin`
     insert into platform.erased_files (id, org_id, created_by, erased_at, cause, keep_until)
     values (gen_random_uuid(), ${b.id}, ${people.b.id}, now(), 'consumed', now() + interval '30 days')`
+  // L'objet d'un fichier supprimé de B, en file de suppression (`20261222144556`). Daté de demain : la base est partagée, et la
+  // purge d'une autre suite vide la file de ce qui y est à son début.
+  await admin`insert into platform.file_removals (file_id, org_id, queued_at) values (gen_random_uuid(), ${b.id}, now() + interval '1 day')`
   // Un travail en tâche de fond de B (`20261022230000`) : écrit par le serveur seul, son résultat chiffré (un chiffré
   // factice ici : aucune session ne l'ouvre). Fini, jamais en file : la base est partagée, et `runJobs` réclame le
   // plus ancien travail en file de toute la table, celui d'un autre test compris.
