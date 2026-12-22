@@ -57,6 +57,8 @@ describe.skipIf(!ready || privatePending)(privateFolderSuite(ready ? SUITE : `${
       policies: [
         { name: "accounts_delete_admin" },
         { name: "connector_activations_delete_admin" },
+        // La lecture fermée de la file des objets à retirer du stockage (`20261222132220`), comme celle du lexique.
+        { name: "file_removals_select_none" },
         { name: "lexicon_select_none" },
         { name: "node_views_delete_expired" },
         { name: "orgs_delete_admin" },

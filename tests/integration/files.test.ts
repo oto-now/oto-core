@@ -381,7 +381,7 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
   })
 
   describe("purge of abandoned uploads (AC-a6)", () => {
-    it("should delete the pending rows of more than an hour at the next request and when the trash is read, then their objects; a bucket failure only logs the orphan", async () => {
+    it("should delete the pending rows of more than an hour at the next request and when the trash is read, then their objects; a bucket failure only logs the object left in storage", async () => {
       const node = await page("ventes/f_purge")
       const lea = as("lea")
       const stale = async () => {
@@ -406,7 +406,7 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
 
       expect({
         orphanRow: await count(orphan),
-        logged: logged.includes(`[platform] files: orphan ${objectKey(o.org.id, orphan)}`),
+        logged: logged.includes(`[platform] files: object left in storage, queued for removal ${objectKey(o.org.id, orphan)}`),
         freshRow: await count(fresh.data.id),
         trashRow: await count(purgedByTrash),
         trashObject: memory.objects.has(objectKey(o.org.id, purgedByTrash)),

@@ -889,6 +889,14 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
      avec elle : ranger n'écrit que la page rangée, sauf la renumérotation rare des frères du dossier sous un écart de 1e-6
      (une trentaine de rangements au même endroit), pour laquelle la base exige l'écriture du dossier. Le paquet sans elle
      : une page créée sans position se range après les autres par chemin. Rien à relancer avant. Rollback dans le fichier.
+- `20261222132220_platform_file_de_suppressions.sql` (fichiers et stockage, § Durée de vie, duplication, purge) : la file
+  des objets à retirer du stockage. Table `file_removals` (`file_id`, clé ; `org_id`, sans clé étrangère, pour qu'une
+  entrée survive à l'organisation ; `queued_at`), index (`org_id`), lecture fermée (`file_removals_select_none`,
+  `false`), aucune écriture accordée. Déclencheur `files_queue_removal` (`after delete` sur `files`, fonction du même nom,
+  `security definer`, exécutable par aucun rôle) : toute ligne supprimée y inscrit son objet, quel que soit le chemin.
+  `oto-platform transit purge` la vide. Aucune personne, rien pour `forget_user`. Additive : le paquet d'avant marche avec
+  et laisse la file grandir ; ce paquet sans elle : `transit purge` et `org delete` échouent sans rien supprimer en base,
+  le reste marche. Les objets orphelins d'avant n'y entrent pas. Rien à relancer avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 
