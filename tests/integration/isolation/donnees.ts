@@ -21,6 +21,7 @@ import { isJsonObject } from "../../../packages/plateforme/server/json"
 import { writeNode } from "../../../packages/plateforme/server/nodes/write"
 import { hex } from "../../helpers/plateforme"
 import { packagePolicies, platformTables } from "../../helpers/platform-tables"
+import { ERP_BINDING } from "../../helpers/private-connectors"
 import { createLocalFixtures, type LocalFixtures } from "../../helpers/session-locale"
 import { asCaller, testAdminSql, type SqlUser, type TestSql } from "../../helpers/sql"
 
@@ -343,6 +344,10 @@ async function seedRows(fx: LocalFixtures, admin: TestSql, of: { b: Place; peopl
       select id, org_id, 1, ${admin.json({ connector: { name: "custom_tournees" }, functions: [] })} from c returning private_connector_id as id`,
     "private connector of B insert",
   )
+  // Son application OAuth (`20261222150000`) : son état lu par les membres de B seuls, le reste par aucune session.
+  await admin`
+    insert into platform.private_connector_applications (private_connector_id, org_id, client_id, client_secret_ciphertext, secret_origin)
+    select id, org_id, 'client', 'v2:sealed', ${ERP_BINDING} from platform.private_connectors where org_id = ${b.id}`
   // Un fichier joint de B (E10-S02, ADR-016) : sa ligne seule, aucun objet dans un bucket.
   await admin`
     insert into platform.files (org_id, node_id, name, mime, size, status, created_by)

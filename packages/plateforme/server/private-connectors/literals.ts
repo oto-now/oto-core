@@ -140,10 +140,14 @@ function deepPlaces(name: string, value: unknown, at: string): string[] {
   return looksSecret(name, value) ? [at] : []
 }
 
-/** Les places des littéraux secrets d'une définition : en-têtes du connecteur, constantes de chaque fonction. */
+/**
+ * Les places des littéraux secrets d'une définition : en-têtes du connecteur, paramètres fixes d'une adresse
+ * d'autorisation (`authorize_params`, qui partent dans l'adresse ouverte par le navigateur), constantes de chaque fonction.
+ */
 export function literalSecretPlaces(document: Record<string, unknown>): string[] {
   const connector = isJsonObject(document.connector) ? document.connector : {}
-  const places = secretPlaces(connector.headers, "connector.headers", false)
+  const auth = isJsonObject(connector.auth) ? connector.auth : {}
+  const places = [...secretPlaces(connector.headers, "connector.headers", false), ...secretPlaces(auth.authorize_params, "connector.auth.authorize_params", false)]
   const functions = Array.isArray(document.functions) ? document.functions : []
   functions.forEach((fn, i) => {
     const call = isJsonObject(fn) && isJsonObject(fn.call) ? fn.call : {}

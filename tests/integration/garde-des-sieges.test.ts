@@ -333,7 +333,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect((await accountsOf("lea")).map((row) => [row.status, row.status_reason])).toEqual([["disabled", "seat_removed"]])
     // Le contrôle commun à la réactivation et à la reconnexion d'un consentement (`reactivationRefusal`) : sans siège.
     const check = async () =>
-      lea.db.tx(async (sql) => reactivationRefusal(sql, { db: lea.db, identity: lea.identity, limits: await orgLimits(lea.identity.org) }, { id: account.id, connector: CONNECTOR, owner: { kind: "user", teamId: null, userId: o.people.lea.id } }), "server")
+      lea.db.tx(async (sql) => reactivationRefusal(sql, { db: lea.db, identity: lea.identity, limits: await orgLimits(lea.identity.org) }, { id: account.id, connector: CONNECTOR, owner: { kind: "user", teamId: null, userId: o.people.lea.id }, served: null }), "server")
     expect(await check()).toBe("seatless")
 
     await designate("lea")

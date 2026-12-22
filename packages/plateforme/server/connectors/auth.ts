@@ -145,11 +145,18 @@ export const unlockedExclusive =
     run({ token: await read(), fields: null })
 
 /**
- * Le consentement d'un compte `oauth2_user`, ouvert pour un appel : l'application OAuth de l'hôte, le jeton de
- * rafraîchissement lu, et les deux écritures d'un renouvellement.
+ * L'application OAuth d'un consentement, telle que le moteur l'envoie : celle de l'hôte, ou celle que l'organisation a
+ * saisie pour un connecteur privé, avec ce qu'il faut faire quand le tiers la refuse (`remedy` ; absent : l'hôte la
+ * corrige).
+ */
+export type ConsentApplication = OAuthApplication & { readonly remedy?: string }
+
+/**
+ * Le consentement d'un compte `oauth2_user`, ouvert pour un appel : l'application OAuth, relue sous le verrou des échanges
+ * pour un connecteur privé (`consentOpener`), le jeton de rafraîchissement lu, et les deux écritures d'un renouvellement.
  */
 export type ConsentCredential = {
-  application: OAuthApplication
+  application: ConsentApplication
   refreshToken: string | null
   /**
    * Range un renouvellement : le jeton d'accès et son échéance, les droits accordés s'ils sont dits, et le jeton de

@@ -64,7 +64,7 @@ export const sansAcces = (formulaires: readonly ConnectorAccountForm[], compte: 
 type GesteDuCompte = "saisir" | "remplacer" | "connecter" | "reconnecter"
 
 export type EtatDuCompte = {
-  code: "non_teste" | "fonctionne" | "test_en_echec" | "a_terminer" | "a_reconnecter" | "a_remplacer" | "cle_refusee" | "credits_epuises" | "desactive" | "bloque"
+  code: "non_teste" | "fonctionne" | "test_en_echec" | "a_terminer" | "a_reconnecter" | "a_remplacer" | "suspendu" | "cle_refusee" | "credits_epuises" | "desactive" | "bloque"
   /** Le mot de l'état, toujours écrit : la couleur du point ne le dit jamais seule. */
   mot: string
   precision: string | null
@@ -96,11 +96,34 @@ const jamaisConnecte = (compte: AccountView) => !compte.secret?.updatedAt
 /** À qui demander un geste sur un compte qu'on ne gère pas. */
 const aQuiDemander = (compte: AccountView) => (compte.owner.kind === "user" ? (compte.owner.userName ?? "son propriétaire") : "qui le gère")
 
-/** Un compte sans accès (`sansAcces`) : rien ne le répare, il se remplace par un connecteur ajouté de nouveau. */
-function aRemplacer(compte: AccountView): EtatDuCompte {
-  const geste = compte.viewerLevel === "manage" ? "Ajoutez-en un nouveau, puis désactivez celui-ci." : `Demandez à ${aQuiDemander(compte)} d'en ajouter un nouveau.`
-  const precision = `Cet outil se connecte maintenant de plusieurs façons : ${geste.charAt(0).toLowerCase()}${geste.slice(1)}`
+/**
+ * Un compte que rien ne répare et qui se remplace : sans accès (`sansAcces`), par un connecteur ajouté de nouveau ; d'avant
+ * le passage de son connecteur privé au compte de chacun (`outdated`), par celui que chacun connecte pour soi.
+ */
+function aRemplacer(compte: AccountView, pourquoi: "sans_acces" | "compte_de_chacun"): EtatDuCompte {
+  const gere = compte.viewerLevel === "manage"
+  const [cause, geste] =
+    pourquoi === "sans_acces"
+      ? ["Cet outil se connecte maintenant de plusieurs façons", gere ? "Ajoutez-en un nouveau, puis désactivez celui-ci." : `Demandez à ${aQuiDemander(compte)} d'en ajouter un nouveau.`]
+      : ["Cet outil se connecte maintenant avec le compte de chacun", gere ? "Connectez le vôtre, puis désactivez celui-ci." : "Connectez le vôtre."]
+  const precision = `${cause} : ${geste.charAt(0).toLowerCase()}${geste.slice(1)}`
   return { code: "a_remplacer", mot: "À remplacer", precision, precisionCourte: geste, point: "failed", demandeUnGeste: true, geste: null }
+}
+
+/**
+ * Un compte d'un connecteur privé dont l'application OAuth manque ou est à ressaisir : aucun appel ne part, et se
+ * reconnecter serait refusé, jusqu'à ce qu'un administrateur l'enregistre.
+ */
+function suspendu(application: "missing" | "stale"): EtatDuCompte {
+  const precision = `Un administrateur doit ${application === "missing" ? "d'abord enregistrer" : "enregistrer de nouveau"} l'application OAuth de cet outil.`
+  return { code: "suspendu", mot: "Suspendu", precision, point: "paused", demandeUnGeste: true, geste: null }
+}
+
+/** Pourquoi un compte est à refaire, pour qui le répare : ce que son connecteur privé a changé (`outdated`), sinon la connexion. */
+function causeDeLaReprise(outdated: AccountView["outdated"], parCle: boolean): string {
+  if (outdated === "mode") return "Cet outil se connecte maintenant avec une clé."
+  if (outdated === "origin") return parCle ? "Une adresse de cet outil a changé : la clé est à saisir de nouveau." : "Une adresse de cet outil a changé : la connexion est à refaire."
+  return "La connexion au service est à refaire."
 }
 
 function aReconnecter(compte: AccountView, formulaire: ConnectorAccountForm | undefined, aMoi: boolean): EtatDuCompte {
@@ -113,7 +136,7 @@ function aReconnecter(compte: AccountView, formulaire: ConnectorAccountForm | un
   return {
     code: "a_reconnecter",
     mot: "À reconnecter",
-    precision: aMoi || (parCle && gere) ? "La connexion au service est à refaire." : `Demandez à ${qui} de le reconnecter.`,
+    precision: aMoi || (parCle && gere) ? causeDeLaReprise(compte.outdated, parCle) : `Demandez à ${qui} de le reconnecter.`,
     point: "failed",
     demandeUnGeste: true,
     geste: parCle ? (gere ? "remplacer" : null) : aMoi && reconnectable ? "reconnecter" : null,
@@ -217,17 +240,20 @@ export type OutilDuCompte = { bloquePar?: BloqueurDeLOutil; sansSonAcces?: boole
 
 /**
  * L'état d'un compte pour la personne `moi` : désactivé, bloqué avec son outil par un administrateur (`bloquePar`), à
- * remplacer (`sansSonAcces`, ce que rend `sansAcces`), à reconnecter (en erreur, ou refusé par un service où il se
- * connecte chez le tiers), marqué (clé refusée, crédits épuisés), à terminer, sinon ce que dit son dernier test
+ * remplacer (`sansSonAcces`, ce que rend `sansAcces`, ou une clé d'avant le passage au compte de chacun), suspendu
+ * (l'application OAuth de son connecteur privé manque), à reconnecter (en erreur, périmé par une version de son connecteur
+ * privé, ou refusé par un service où il se connecte chez le tiers), marqué (clé refusée, crédits épuisés), à terminer, sinon ce que dit son dernier test
  * (« Connecté » et sa date, « Test en échec »), et « Non testé » sans test, ou quand la clé a changé depuis.
  */
 export function etatDuCompte(compte: AccountView, formulaire: ConnectorAccountForm | undefined, moi: string, { bloquePar = null, sansSonAcces = false }: OutilDuCompte = {}): EtatDuCompte {
   if (compte.status === "disabled") return { code: "desactive", mot: "Désactivé", precision: null, point: "paused", demandeUnGeste: false, geste: null }
   if (bloquePar) return bloque(bloquePar, moi)
-  if (sansSonAcces) return aRemplacer(compte)
+  if (sansSonAcces) return aRemplacer(compte, "sans_acces")
+  if (compte.outdated === "mode" && connexionDe(formulaire) === "consentement") return aRemplacer(compte, "compte_de_chacun")
+  if (formulaire?.application === "missing" || formulaire?.application === "stale") return suspendu(formulaire.application)
   const gere = compte.viewerLevel === "manage"
   const aMoi = estAMoi(compte, moi)
-  if (compte.status === "error") return aReconnecter(compte, formulaire, aMoi)
+  if (compte.status === "error" || compte.outdated) return aReconnecter(compte, formulaire, aMoi)
   return marque(compte, formulaire, { gere, aMoi }) ?? aTerminer(compte, formulaire, { gere, aMoi }) ?? teste(compte) ?? nonTeste(compte)
 }
 

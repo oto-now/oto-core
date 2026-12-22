@@ -15,6 +15,7 @@ import { createAnonPlatformDb, type PlatformDb } from "./db"
 import { memberDirectoryIn } from "./directory"
 import { inTransaction, invalidInput, PlatformError } from "./errors"
 import type { Identity } from "./identity"
+import { isConsentBinding } from "./private-connectors/binding"
 import type { Tx } from "./sql"
 
 /**
@@ -248,8 +249,11 @@ export function requireAdmittedAccountOwner({ identity, limits }: LimitScope, ki
   })
 }
 
-/** Un compte de connecteur de plus : son connecteur, son propriétaire, et lui-même s'il est déjà écrit (`except`). */
-export type AccountCapacity = { connector: string; owner: AccountOwnerRef; except?: string }
+/**
+ * Un compte de connecteur de plus : son connecteur, son propriétaire, lui-même s'il est déjà écrit (`except`), et la
+ * liaison de la version servie d'un connecteur privé (`served`, `secretOrigin` de la vue ; `null` pour tout autre).
+ */
+export type AccountCapacity = { connector: string; owner: AccountOwnerRef; except?: string; served: string | null }
 
 /**
  * Les capacités de l'hôte pour un compte de connecteur de plus, créé (`createAccount`, le consentement d'une personne,
@@ -276,7 +280,9 @@ export async function holdAccountLimits(sql: Tx, scope: LimitScope): Promise<voi
  * Refuse un compte de connecteur de plus pour un même propriétaire au-delà d'`accounts_per_owner_max` (ADR-022 § 8),
  * dans la transaction qui l'écrit ou le réactive, sous le verrou des limites : les comptes de ce connecteur et de ce
  * propriétaire comptés, un compte désactivé exclu, et le compte lui-même (`except`) quand il est déjà écrit (la liaison
- * d'un compte hébergé, contrôlée après la base qui le choisit). Au plafond, comme `requireUnderLimit`. Sans valeur, rien
+ * d'un compte hébergé, contrôlée après la base qui le choisit). D'un connecteur privé, un compte de l'autre mode que
+ * celui servi (une clé quand il se connecte par consentement, ou l'inverse : `outdatedOf`, motif `mode`) n'est pas compté :
+ * il ne sert plus, et tiendrait sinon la place du compte qui le remplace. Au plafond, comme `requireUnderLimit`. Sans valeur, rien
  * n'est lu.
  */
 export async function requireUnderAccountsPerOwner(sql: Tx, scope: LimitScope, account: AccountCapacity): Promise<void> {
@@ -284,13 +290,16 @@ export async function requireUnderAccountsPerOwner(sql: Tx, scope: LimitScope, a
   if (max === undefined) return
   const { connector, owner } = account
   const except = account.except ?? null
+  const consent = account.served === null ? null : isConsentBinding(account.served)
   await lockLimits(sql, scope.identity)
   const [{ used }] = await sql<{ used: number }[]>`
     select count(*)::int as used from platform.accounts
      where org_id = ${scope.identity.org.id} and connector = ${connector} and status <> 'disabled'
        and owner_kind = ${owner.kind}
        and owner_team_id is not distinct from ${owner.teamId}::uuid and owner_user_id is not distinct from ${owner.userId}::uuid
-       and (${except}::uuid is null or id <> ${except}::uuid)`
+       and (${except}::uuid is null or id <> ${except}::uuid)
+       and (${consent}::boolean is null or case when ${consent}::boolean then coalesce(secret_origin ~ '^oauth2_user ', false)
+                                                else secret_origin is null or secret_origin !~ '^oauth2_user ' end)`
   if (used < max) return
   const whose = owner.kind === "user" ? "one person" : owner.kind === "team" ? "one team" : "the organisation"
   const text = `${scope.identity.org.name} is limited to ${max} ${connector} ${max === 1 ? "account" : "accounts"} for ${whose}, disabled ones aside.`

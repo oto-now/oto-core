@@ -902,6 +902,20 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   `oto-platform transit purge` la vide. Aucune personne, rien pour `forget_user`. Additive : le paquet d'avant marche avec
   et laisse la file grandir ; ce paquet sans elle : `transit purge` et `org delete` échouent sans rien supprimer en base,
   le reste marche. Les objets orphelins d'avant n'y entrent pas. Rien à relancer avant. Rollback dans le fichier.
+- `20261222150000_platform_application_oauth_d_un_connecteur_prive.sql` (non publiée ; connecteurs privés, § Consentement d'une
+  personne) : table `private_connector_applications`, l'application OAuth qu'un administrateur de l'organisation saisit
+  pour un connecteur privé `oauth2_user` : une ligne par connecteur (clé étrangère composée, cascade), `client_id`,
+  `client_secret_ciphertext` (chiffré par le coffre), `secret_origin` (la liaison pour laquelle elle a été saisie),
+  `updated_at`. Sous une session, un membre ne lit que l'état (`private_connector_id`, `org_id`, `secret_origin`,
+  `updated_at`) ; client et chiffré se lisent et s'écrivent sous le rôle du serveur seul, pour un administrateur
+  (`is_org_admin`) ; l'équipe plateforme la supprime avec le connecteur qu'elle retire (`is_staff`). Colonnes
+  `secret_origin` et `client_id` de `connector_consents`, ce que le départ d'un consentement à un connecteur privé a
+  retenu, exigées pour lui et nulles pour tout autre ; la lecture de cette table par `authenticated` passe de la table à ses
+  colonnes, sans ces deux-là, que le rôle du serveur seul lit. Surcharge `connector_consent_origin(text, text)`, accordée à `anon` : l'origine
+  d'une demande n'est rendue qu'à l'adresse de retour qui porte la clé de son connecteur privé ; l'ancienne signature
+  l'appelle sans clé et ne rend rien pour un connecteur privé. Aucune ligne réécrite. Le paquet précédent ne lit rien
+  d'elle ; le paquet sans elle échoue sur le départ de tout consentement, dont il écrit les deux colonnes. À appliquer avec
+  le paquet. Rien à relancer avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

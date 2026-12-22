@@ -20,7 +20,7 @@ import {
   savePrivateConnector,
   type PrivateConnectorOutcome,
 } from "../../../server/private-connectors/service"
-import { aboutToSaveText, connectorsText, definitionText, outcomeText, refusedCheckText, summaryOf, targetOfView } from "../../../server/private-connectors/texts"
+import { aboutToRestoreText, aboutToSaveText, connectorsText, definitionText, outcomeText, refusedCheckText, summaryOf, targetOfView } from "../../../server/private-connectors/texts"
 import { nothingWas, targetOf, type AdminOutput, type OpCall, type OpTable } from "../ops"
 
 const AFTER_WRITE = ["admin_connector private_connector"]
@@ -70,8 +70,12 @@ async function restore(call: OpCall): Promise<AdminOutput> {
     requirePlatformTeam(identity)
     const detail = await readPrivateConnector(db, identity, namespace, version)
     requireNotPurged(detail, version)
-    const head = `About to serve again version ${version} of ${namespace} as a new version (served: version ${detail.version}${detail.removedAt ? ", removed" : ""}); it is checked again first.`
-    return { text: [head, nothingWas("changed")].join("\n"), data: { namespace, version }, target: `private_connector:${namespace}`, nextActions: [] }
+    // Le contrôle d'un enregistrement : ses problèmes d'aujourd'hui, et ce que la version reprise change aux comptes.
+    const checked = await checkPrivateConnector(db, identity, detail.document)
+    const target = `private_connector:${namespace}`
+    if (checked.problems.length > 0) return { ...refusedCheckText(checked.problems), target, nextActions: [] }
+    const { text, data } = aboutToRestoreText(checked, detail, version)
+    return { text: [text, nothingWas("changed")].join("\n"), data, target, nextActions: [] }
   }
   return outcomeOutput(identity.org.slug, await restorePrivateConnector(db, identity, namespace, version), `Back to version ${version}`)
 }
@@ -84,7 +88,7 @@ async function remove(call: OpCall): Promise<AdminOutput> {
     requirePlatformTeam(identity)
     const detail = await readPrivateConnector(db, identity, namespace)
     if (detail.removedAt) throw new PlatformError("not_found", `No private connector ${namespace} served in this organisation.`)
-    const head = `About to stop serving ${namespace} (version ${detail.version}) in ${identity.org.slug}; its versions are kept, and saving it again serves it back.`
+    const head = `About to stop serving ${namespace} (version ${detail.version}) in ${identity.org.slug}; its versions are kept, and saving it again serves it back. Its OAuth application, if it has one, is deleted: an administrator would have to register it again in the Connectors screen.`
     return { text: [head, nothingWas("changed")].join("\n"), data: { namespace }, target: `private_connector:${namespace}`, nextActions: [] }
   }
   const view = await removePrivateConnector(db, identity, namespace)
@@ -137,7 +141,7 @@ export const PRIVATE_CONNECTOR_OPS: OpTable = {
     org: "target",
     twoStep: true,
     summary:
-      "Checks a private connector definition (a Custom API connector.yaml as JSON text, namespace custom_…) and names all its problems; with confirm: true, saves it as the served version of its namespace. A refused definition keeps the previous version served.",
+      "Checks a private connector definition (a Custom API connector.yaml as JSON text, namespace custom_…) and names all its problems; with confirm: true, saves it as the served version of its namespace. A refused definition keeps the previous version served. With auth oauth2_user (each person connects their own account), the OAuth application is registered by an administrator of the organisation in the Connectors screen: never put a client id or secret in the definition, nor ask for one here.",
     example: { org: "acme", definition: '{"connector": {"name": "custom_erp", "namespace": "custom_erp", …}, "functions": […]}' },
     refusals: [FORBIDDEN_REFUSAL, "invalid_arguments: definition is not JSON: pass the definition as JSON text, {\"connector\": {…}, \"functions\": […]}."],
     run: save,
@@ -160,7 +164,7 @@ export const PRIVATE_CONNECTOR_OPS: OpTable = {
     schema: z.object({ org: orgSlugSchema, namespace, confirm: z.boolean().optional() }),
     org: "target",
     twoStep: true,
-    summary: "Stops serving a private connector; its versions are kept, and saving or restoring it serves it again.",
+    summary: "Stops serving a private connector and deletes its OAuth application; its versions are kept, and saving or restoring it serves it again.",
     example: { org: "acme", namespace: "custom_erp" },
     refusals: [FORBIDDEN_REFUSAL, "not_found: No private connector <namespace> served in this organisation."],
     run: remove,

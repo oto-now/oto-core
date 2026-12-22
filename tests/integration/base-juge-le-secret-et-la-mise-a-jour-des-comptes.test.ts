@@ -264,7 +264,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     const notReopened = (): Record<string, string> => {
       throw new Error("not reopened outside an exchange")
     }
-    const opened = async (id: string): Promise<OpenedSecret> => ({ fields: { refresh_token: "rt-old" }, version: await versionOf(id) })
+    const opened = async (id: string): Promise<OpenedSecret> => ({ fields: { refresh_token: "rt-old" }, version: await versionOf(id), origin: null })
     const initial = await versionOf(claire)
     let ephemeral: string | null = null
     vi.spyOn(console, "error").mockImplementation(() => {})
@@ -273,28 +273,28 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
       // Paul se sert du compte personnel de Claire par une règle (lecture) : le jeton renouvelé et le jeton de
       // rafraîchissement qui tourne sont rangés.
       const shared = await opened(claire)
-      expect(await tokenStore(dbOf("paul"), claire, shared, notReopened).write({ token: "at-new", expiresAt: null }, { refresh_token: "rt-new" })).toBe(true)
+      expect(await tokenStore(dbOf("paul"), claire, shared, { reopen: notReopened }).write({ token: "at-new", expiresAt: null }, { refresh_token: "rt-new" })).toBe(true)
       const [row] = await seed.admin<{ secret: string; token: string; fields: string[] }[]>`
         select secret_ciphertext as secret, token_ciphertext as token, secret_fields as fields from platform.accounts where id = ${claire}`
       expect([decryptCredential(claire, row.secret), decryptToken(claire, row.token), row.fields]).toEqual([{ fields: { refresh_token: "rt-new" } }, "at-new", ["refresh_token"]])
       expect(shared.version).toBe(await versionOf(claire))
 
       // Le secret remplacé depuis l'ouverture (une reconnexion) : le plus récent est gardé, rien n'est écrit.
-      const stale: OpenedSecret = { fields: { refresh_token: "rt-old" }, version: "2000-01-01T00:00:00+00:00" }
-      expect(await tokenStore(dbOf("paul"), claire, stale, notReopened).write({ token: "at-late", expiresAt: null }, { refresh_token: "rt-late" })).toBe(false)
+      const stale: OpenedSecret = { fields: { refresh_token: "rt-old" }, version: "2000-01-01T00:00:00+00:00", origin: null }
+      expect(await tokenStore(dbOf("paul"), claire, stale, { reopen: notReopened }).write({ token: "at-late", expiresAt: null }, { refresh_token: "rt-late" })).toBe(false)
       const [after] = await seed.admin<{ token: string }[]>`select token_ciphertext as token from platform.accounts where id = ${claire}`
       expect(decryptToken(claire, after.token)).toBe("at-new")
 
       // Un compte dont l'appelant ne se sert plus : refus nommé, jamais un `false` silencieux.
       const ventes = accountOf("ventes")
-      const unusable = await tokenStore(dbOf("marc"), ventes, await opened(ventes), notReopened).write({ token: "at-lost", expiresAt: null }).catch((error: unknown) => error)
+      const unusable = await tokenStore(dbOf("marc"), ventes, await opened(ventes), { reopen: notReopened }).write({ token: "at-lost", expiresAt: null }).catch((error: unknown) => error)
       expect(unusable).toMatchObject({ code: "forbidden", details: { reason: "account_unusable" } })
 
       // Un compte supprimé pendant l'appel : refus nommé.
       const [created] = await seed.admin<{ id: string }[]>`
         insert into platform.accounts (org_id, connector, owner_kind, label, mode) values (${ref.org.id}, 'mail', 'org', 'Mail éphémère', 'simule') returning id`
       ephemeral = created.id
-      const store = tokenStore(dbOf("ada"), ephemeral, await opened(ephemeral), notReopened)
+      const store = tokenStore(dbOf("ada"), ephemeral, await opened(ephemeral), { reopen: notReopened })
       await seed.admin`delete from platform.accounts where id = ${ephemeral}`
       const gone = await store.write({ token: "at-lost", expiresAt: null }, { refresh_token: "rt-lost" }).catch((error: unknown) => error)
       expect(gone).toMatchObject({ code: "conflict", details: { reason: "account_gone" } })

@@ -2,6 +2,7 @@
 // non admis, un plafond de l'offre, un nom déjà porté, trop de tests, un service non ouvert. Lus par l'ajout, le
 // renommage, le test, la réactivation, la connexion et les sièges : sans ce module, chacun écrirait ses phrases, et le
 // même refus se dirait de quatre façons.
+import type { ConnectorAccountForm } from "../../../schemas"
 import type { ErreurPlateforme } from "../../api/client"
 import { messageDErreur, type MessagesDuGeste } from "../../api/messages"
 
@@ -69,6 +70,43 @@ export const REFUS_DES_SIEGES: MessagesDuGeste = {
   internal: "L'offre de l'organisation pour ce service n'a pas pu être lue : rien n'a été enregistré. Réessayez plus tard.",
   not_found: "Cette personne ne fait plus partie de l'organisation, ou n'a plus ce siège. Rechargez la page.",
   forbidden: "Seul un administrateur de l'organisation attribue ou retire un siège.",
+}
+
+/** Le titre de l'îlot où un administrateur enregistre l'application OAuth d'un connecteur privé. */
+export const titreDeLApplication = (outil: string) => `Application OAuth de ${outil}`
+
+/**
+ * Pourquoi nul ne peut se connecter à un connecteur privé à consentement : son application OAuth n'a jamais été
+ * enregistrée (`missing`), ou une version a changé une de ses adresses (`stale`). La même phrase dans la fiche d'ajout, sur
+ * la page de connexion, au départ et au retour d'une connexion, où l'outil n'est pas nommé.
+ */
+export function connexionEnAttente(etat: Exclude<ConnectorAccountForm["application"], "ready" | undefined>, outil = "cet outil"): string {
+  return etat === "missing"
+    ? `La connexion à ${outil} n'est pas encore prête. Un administrateur doit d'abord enregistrer son application OAuth.`
+    : `La connexion à ${outil} est suspendue. Un administrateur doit enregistrer de nouveau son application OAuth.`
+}
+
+/** Ces deux refus par leur raison, au départ et au retour d'une connexion. */
+export const APPLICATION_EN_ATTENTE: MessagesDuGeste = {
+  application_missing: connexionEnAttente("missing"),
+  application_stale: connexionEnAttente("stale"),
+}
+
+const RESERVE_DE_L_APPLICATION = "Seul un administrateur de l'organisation enregistre ou retire cette application."
+
+/**
+ * Ce que l'enregistrement et le retrait d'une application OAuth disent de leurs refus (`setConnectorApplication`,
+ * `removeConnectorApplication`) ; une adresse changée entre-temps (`definition_changed`) se dit par l'îlot, qui se relit.
+ */
+export const REFUS_DE_L_APPLICATION: MessagesDuGeste = {
+  forbidden: RESERVE_DE_L_APPLICATION,
+  not_found: "Ce connecteur n'est plus servi à l'organisation. Rechargez la page.",
+  invalid_arguments: "L'identifiant ou le secret n'est pas valide, ou cet outil ne se connecte plus de cette façon. Vérifiez-les, ou rechargez la page.",
+}
+export const REFUS_DU_RETRAIT_DE_L_APPLICATION: MessagesDuGeste = {
+  forbidden: RESERVE_DE_L_APPLICATION,
+  not_found: "Cette application est déjà retirée.",
+  invalid_arguments: "Cet outil ne se connecte plus de cette façon. Rechargez la page.",
 }
 
 /** Un nom déjà porté par un connecteur du même propriétaire. */

@@ -26,6 +26,7 @@ import type { CompteExistant, FaconDeLOutil, Nommage, OutilAAjouter } from "./ca
 import { ConnexionChezLeTiers } from "./connexion-chez-le-tiers"
 import { FormulaireDAjout } from "./formulaire-d-ajout"
 import { PlaceDuPied } from "./pied-de-la-fiche"
+import { connexionEnAttente, titreDeLApplication } from "./refus-des-connecteurs"
 import { adresseDeLaVue } from "./lignes-des-connecteurs"
 
 const TITRE = "Ajouter un connecteur"
@@ -103,6 +104,23 @@ function AAdopter({ outil, gouvernance }: { outil: OutilAAjouter; gouvernance: G
   )
 }
 
+type EnAttente = Parameters<typeof connexionEnAttente>[0]
+
+/** Ce qui manque à l'application OAuth d'un connecteur privé pour s'y connecter ; `null` : rien, ou un outil sans elle. */
+function applicationEnAttente(outil: OutilAAjouter): EnAttente | null {
+  const etat = outil.formulaire?.application
+  return etat === undefined || etat === "ready" ? null : etat
+}
+
+/** Un connecteur privé que personne ne peut connecter : à qui le demander, et à un administrateur, où l'enregistrer. */
+function ApplicationAttendue({ outil, etat, administre }: { outil: string; etat: EnAttente; administre: boolean }) {
+  return (
+    <Alert tone="review" title={connexionEnAttente(etat, outil)}>
+      {administre ? `Fermez cette fenêtre : elle s'enregistre plus bas sur la page, dans « ${titreDeLApplication(outil)} ».` : undefined}
+    </Alert>
+  )
+}
+
 type OutilChoisiProps = {
   outil: OutilAAjouter
   equipes: { id: string; name: string }[]
@@ -131,6 +149,7 @@ function OutilChoisi({ outil: lOutil, equipes, nommage, ici, gouvernance, sujets
   const outil: OutilAAjouter = retenue ? { ...lOutil, ...retenue } : lOutil
   const { glyphe, texte } = facon(lOutil)
   const bloque = outil.aAdopter
+  const attente = applicationEnAttente(outil)
   const chezLeTiers = outil.facon === "consentement" || outil.facon === "branchement"
   return (
     <div className="flex flex-col gap-4">
@@ -152,11 +171,12 @@ function OutilChoisi({ outil: lOutil, equipes, nommage, ici, gouvernance, sujets
         </div>
       </div>
       <AAdopter outil={outil} gouvernance={gouvernance} />
+      {!bloque && attente && <ApplicationAttendue outil={outil.libelle} etat={attente} administre={gouvernance !== undefined} />}
       {!bloque && retenue && lOutil.facons && lOutil.facons.length > 1 && <ChoixDeLaFacon facons={lOutil.facons} choisie={retenue.acces.nom} choisir={setChoisie} enEnvoi={enEnvoi} />}
       {/* Une instance par façon : une clé saisie, un essai ou un partage choisis pour une façon ne partent jamais par une autre. */}
       <Fragment key={outil.acces?.nom}>
-        {/* À adopter, rien ne s'ajoute, quelle que soit la façon : ce que l'outil ferait, et « Annuler ». */}
-        {chezLeTiers && !bloque ? (
+        {/* À adopter, ou sans application OAuth, rien ne s'ajoute : ce que l'outil ferait, et « Annuler ». */}
+        {chezLeTiers && !bloque && !attente ? (
           <ConnexionChezLeTiers outil={outil} ici={ici} sujets={sujets} moi={moi} administre={gouvernance !== undefined} annuler={retour} signalerLEnvoi={setEnEnvoi} />
         ) : (
           <FormulaireDAjout
@@ -164,7 +184,7 @@ function OutilChoisi({ outil: lOutil, equipes, nommage, ici, gouvernance, sujets
             equipes={equipes}
             nomPropose={outil.libelle}
             nommage={nommage}
-            bloque={bloque}
+            bloque={bloque || attente !== null}
             sujets={sujets}
             moi={moi}
             administre={gouvernance !== undefined}

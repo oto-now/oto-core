@@ -10,6 +10,7 @@ import type { Identity } from "../identity"
 import { fitsPage, fittedPage, type PagePiece } from "../journal-model"
 import { isJsonObject } from "../json"
 import { MAX_RESULT_CHARS, serializedLength } from "../tool-output"
+import { boundAddresses, isConsentBinding, type BoundRole } from "./binding"
 import { secretOrigin } from "./served"
 import { readPrivateConnector, type OriginChange, type PrivateConnectorCheck, type PrivateConnectorOutcome, type PrivateConnectorView } from "./service"
 import type { PrivateConnectorProblem } from "./validation"
@@ -129,11 +130,52 @@ export function refusedCheckText(problems: readonly PrivateConnectorProblem[]): 
   return { text: [head, ...problemLines(problems)].join("\n"), data: { problems } }
 }
 
-/** Ce que change une nouvelle origine : les comptes dont la clé, posée pour l'ancienne, sera refusée jusqu'à sa nouvelle saisie. */
-function originLine({ from, to, accounts }: OriginChange): string {
-  const touched = accounts === 0 ? "no account holds a key set for it" : `${accounts} account${accounts === 1 ? "" : "s"} will be refused until their key is set again`
-  return `The address changes from ${from} to ${to}: a key is only sent to the address it was set for, so ${touched}.`
+const ROLE_WORDS: Record<BoundRole, string> = { token: "token endpoint", authorize: "sign-in page", api: "API", identity: "identity" }
+
+/** Les adresses d'une liaison, en clair ; celles d'un consentement avec leur rôle, jamais la forme gardée en base. */
+const addressWords = (binding: string): string => {
+  const addresses = boundAddresses(binding)
+  if (!isConsentBinding(binding)) return addresses.map(({ origin }) => origin).join(" ")
+  return addresses.map(({ role, origin }) => `${role ? ROLE_WORDS[role] : "address"} ${origin}`).join(", ")
 }
+
+/**
+ * L'étape qu'attend un connecteur privé à consentement dont l'application OAuth ne servira pas : un administrateur la pose
+ * à l'écran seulement. Rien pour une application déjà posée pour ces adresses, ni pour un connecteur à clé (`null`).
+ */
+function applicationStep(application: PrivateConnectorCheck["application"]): string[] {
+  if (application === null || application === "ready") return []
+  const again = application === "stale" ? " again" : ""
+  return [
+    `Before anyone connects, an administrator of the organisation must register its OAuth application${again} in the Connectors screen, which shows the return address to declare; its client secret never goes in a definition nor in a conversation.`,
+  ]
+}
+
+/**
+ * Ce que change une nouvelle origine, avant l'accord : les comptes dont la clé, posée pour l'ancienne, sera refusée jusqu'à
+ * sa nouvelle saisie ; pour un consentement, les comptes à reconnecter ; au passage d'un mode à l'autre, les comptes qui ne
+ * serviront plus. L'application OAuth à enregistrer se dit à part (`applicationStep`).
+ */
+function originLine({ from, to, accounts, mode }: OriginChange): string {
+  const count = `${accounts} account${accounts === 1 ? "" : "s"}`
+  const [was, is] = [addressWords(from), addressWords(to)]
+  if (mode?.to === "consent") {
+    const kept = accounts === 0 ? "no account holds a key" : `${count} connected by a key will no longer serve (kept, they serve again if this version is taken back, except one its owner connects again under the same name: its key is replaced)`
+    return `The connector changes from a key (${was}) to each person's own sign-in (${is}): ${kept}, and each person connects their own account.`
+  }
+  if (mode) return `The connector changes from each person's own sign-in (${was}) to a key (${is}): ${accounts === 0 ? "no account is connected" : `${count} connected by a sign-in will no longer serve`}, and a key must be set in the Connectors screen.`
+  if (isConsentBinding(to)) {
+    return `The addresses change from ${was} to ${is}: a sign-in only serves the addresses it was given for, so ${accounts === 0 ? "no account is touched" : `${count} must be connected again`}.`
+  }
+  const touched = accounts === 0 ? "no account holds a key set for it" : `${count} will be refused until their key is set again`
+  return `The address changes from ${was} to ${is}: a key is only sent to the address it was set for, so ${touched}.`
+}
+
+/** Ce qu'une définition acceptée change aux comptes et à l'application, avant l'accord : ses lignes et ses données. */
+const consequencesOf = ({ origin, application }: PrivateConnectorCheck) => ({
+  lines: [...(origin ? [originLine(origin)] : []), ...applicationStep(application)],
+  data: { ...(origin ? { origin } : {}), ...(application ? { application } : {}) },
+})
 
 /** Les fonctions ajoutées, retirées et changées d'une définition à l'autre, par leur nom, et les champs changés du connecteur. */
 function changesOf(served: Record<string, unknown>, next: Record<string, unknown>) {
@@ -154,27 +196,36 @@ function changesOf(served: Record<string, unknown>, next: Record<string, unknown
  */
 export function aboutToSaveText(org: string, checked: PrivateConnectorCheck, document: Record<string, unknown>): ConnectorText {
   const { current } = checked
-  const origin = checked.origin ? { origin: checked.origin } : {}
+  const consequences = consequencesOf(checked)
   if (!current) {
     // L'adresse où partiront les clés se dit avant l'accord : à la création, rien d'autre ne la montrerait.
     const target = secretOrigin(document)
+    const consent = isConsentBinding(target)
     const functions = functionsOf(document)
     const engaging = functions.filter((fn) => isJsonObject(fn) && fn.class === "sensitive")
     const named = (list: unknown[]) => boundedList(list.map((fn) => functionName(fn) ?? "?")) || "none"
     const text = [
-      `The definition is valid. About to create the private connector ${checked.namespace} in ${org}, served at once; its members then set its keys in the Connectors screen.`,
-      `Its keys will be sent to ${target ?? "no address"}. Functions (${functions.length}): ${named(functions)}. Asking for confirmation: ${named(engaging)}.`,
+      `The definition is valid. About to create the private connector ${checked.namespace} in ${org}, served at once; ${consent ? "each person then connects their own account" : "its members then set its keys in the Connectors screen"}.`,
+      ...consequences.lines,
+      `${consent ? "Its addresses:" : "Its keys will be sent to"} ${addressWords(target) || "no address"}. Functions (${functions.length}): ${named(functions)}. Asking for confirmation: ${named(engaging)}.`,
     ].join("\n")
-    return { text, data: { problems: [], namespace: checked.namespace, address: target, functions: functions.map(functionName) } }
+    return { text, data: { problems: [], namespace: checked.namespace, address: addressWords(target), functions: functions.map(functionName), ...consequences.data } }
   }
   const changes = changesOf(current.document, document)
   const named = (names: string[]) => boundedList(names) || "none"
   const text = [
     `The definition is valid. About to save a new version of ${checked.namespace} (served: version ${current.version}${current.removedAt ? ", removed" : ""}); it will be served to ${org} at once.`,
     `Functions: ${current.functions} in version ${current.version}, ${functionsOf(document).length} in this definition. Added: ${named(changes.added)}. Removed: ${named(changes.removed)}. Changed: ${named(changes.changed)}. Changed in the connector itself: ${named(changes.connector)}.`,
-    ...(checked.origin ? [originLine(checked.origin)] : []),
+    ...consequences.lines,
   ].join("\n")
-  return { text, data: { problems: [], namespace: checked.namespace, changes, ...origin } }
+  return { text, data: { problems: [], namespace: checked.namespace, changes, ...consequences.data } }
+}
+
+/** Ce que reprendre une version passée changerait, avant l'accord : la version servie, puis les comptes et l'application, comme un enregistrement. */
+export function aboutToRestoreText(checked: PrivateConnectorCheck, served: PrivateConnectorView, version: number): ConnectorText {
+  const { lines, data } = consequencesOf(checked)
+  const head = `About to serve again version ${version} of ${served.namespace} as a new version (served: version ${served.version}${served.removedAt ? ", removed" : ""}); it is checked again first.`
+  return { text: [head, ...lines].join("\n"), data: { namespace: served.namespace, version, ...data } }
 }
 
 /** Le texte d'une écriture faite, refusée, ou sans effet. */

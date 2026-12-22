@@ -17,6 +17,7 @@ import { memberDirectory, teamsWithLeads } from "../directory"
 import { inTransaction, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { orgLimits } from "../limits"
+import { applicationGap, type ApplicationGap } from "../private-connectors/application"
 import { connectorScopeFor } from "../private-connectors/served"
 import { hasAccesses, requestedAccess } from "./accesses"
 import { admittedOwnerKinds, formOwnerKinds, type OwnerKind } from "./account-owners"
@@ -30,8 +31,11 @@ import { paidByHostKey } from "./adoption"
 /** Le chemin de la page de connexion d'un connecteur, sous l'adresse de l'organisation. */
 export const CONNECT_PATH = "/connect"
 
-/** Le geste qui reste à faire : consentir chez le tiers, coller une clé, brancher son compte, activer le connecteur. */
-export type ConnectGesture = "oauth" | "key" | "hosted_link" | "admin_activation"
+/**
+ * Le geste qui reste à faire : consentir chez le tiers, coller une clé, brancher son compte, activer le connecteur, ou
+ * enregistrer l'application OAuth d'un connecteur privé.
+ */
+export type ConnectGesture = "oauth" | "key" | "hosted_link" | "admin_activation" | "admin_application"
 
 /** Ce qui manque : le connecteur est éteint, aucun compte ne sert, ou le compte est à reconnecter. */
 export type ConnectReason = "connector_off" | "no_account" | "reconnect"
@@ -111,7 +115,7 @@ export function connectAccess(connector: string, access?: string | null, scope: 
 }
 
 /** Le geste d'un accès quand le connecteur est ouvert : consentement, branchement hébergé, sinon la saisie d'un compte. */
-export function gestureOf(connector: string, access: DeclaredAccess | null): Exclude<ConnectGesture, "admin_activation"> {
+export function gestureOf(connector: string, access: DeclaredAccess | null): Exclude<ConnectGesture, "admin_activation" | "admin_application"> {
   if (connector === HOST_CONSENT_CONNECTOR || access?.auth.kind === "user_consent") return "oauth"
   if (access?.definition.accountIdentity !== undefined) return "hosted_link"
   return "key"
@@ -208,7 +212,8 @@ async function defaultSpace(identity: Identity, kinds: readonly OwnerKind[], tea
  * La connexion à mener : le connecteur, son accès, l'espace, le geste, et l'adresse stable. `byCaller` : la personne fait
  * le geste elle-même ; sinon l'adresse va à un administrateur (`administrators`, nommés). Un connecteur bloqué par un
  * administrateur demande sa réouverture (`admin_activation`, adresse `activate=1`) ; tout autre est ouvert par défaut, et
- * le geste est celui de son accès. `team` : l'équipe de l'espace, lue par son slug.
+ * le geste est celui de son accès. Un connecteur privé `oauth2_user` dont l'application OAuth manque ou est à ressaisir
+ * (`application`) attend un administrateur à l'écran Connecteurs (`admin_application`). `team` : l'équipe de l'espace, lue par son slug.
  */
 export type ConnectionPlan = {
   connector: string
@@ -229,6 +234,8 @@ export type ConnectionPlan = {
    * personne (« Léa Petit », « the administrators of Acme (Ada Martin) », « team Ventes (lead: Claire Morel) »).
    */
   account?: { id: string; label: string; managers: string }
+  /** L'application OAuth qui manque à un connecteur privé, ou qui est à ressaisir : nul ne s'y connecte avant (`applicationGap`). */
+  application?: ApplicationGap
 }
 
 /**
@@ -257,12 +264,15 @@ export async function planConnection(where: ConnectWhere, input: { connector: st
   const base = gestureOf(connector, access)
   // Ouvert par défaut : seul un connecteur bloqué, ou payé par la clé de l'hôte et jamais adopté, demande un administrateur.
   const off = state === "closed" || (state === "never" && paidByHostKey(connector))
-  const gesture: ConnectGesture = off ? "admin_activation" : base
-  const byCaller = off ? isOrgAdmin(identity) : problem === null
+  const served = off || base !== "oauth" ? null : scope.secretOrigin(connector)
+  const label = connectorLabel(connector, scope)
+  const application = served === null ? null : await applicationGap(db, identity, { key: connector, origin: served, label }, () => checkedOrigin(origin))
+  const gesture: ConnectGesture = off ? "admin_activation" : application ? "admin_application" : base
+  const byCaller = off || application ? isOrgAdmin(identity) : problem === null
   const { administrators, names } = byCaller ? { administrators: [], names: "" } : await administratorsOf(db, identity)
   return {
     connector,
-    label: connectorLabel(connector, scope),
+    label,
     access,
     space,
     gesture,
@@ -270,8 +280,9 @@ export async function planConnection(where: ConnectWhere, input: { connector: st
     administrators,
     administratorNames: names,
     entersKey: access !== null && accountFieldNames(access.definition).length > 0,
-    url: connectionUrl(origin, connector, space, { access: accessName, activate: off }),
+    url: application?.url ?? connectionUrl(origin, connector, space, { access: accessName, activate: off }),
     team: team ? { id: team.id, name: team.name } : null,
+    ...(application ? { application } : {}),
   }
 }
 
@@ -293,19 +304,21 @@ async function administratorsOf(db: PlatformDb, identity: Identity): Promise<{ a
 export function actionSentence(plan: ConnectionPlan, orgName: string, owner?: string): string {
   const { url, label } = plan
   const relay = `ask the user to pass them the link and call again once it is done: open ${url}`
-  if (owner !== undefined) return `Only its owner, ${owner}, can connect it again; ${relay}`
+  if (owner !== undefined && !plan.application) return `Only its owner, ${owner}, can connect it again; ${relay}`
   const { account } = plan
   if (account && !plan.byCaller) return `Only ${account.managers} can set the key of account « ${account.label} »; ${relay}`
   if (account) return `Ask the user to paste the ${label} key of account « ${account.label} », then call again: open ${url}`
   if (!plan.byCaller) {
     const names = plan.administratorNames ? ` (${plan.administratorNames})` : ""
-    return `Only an administrator of ${orgName}${names} can do it; ${relay}`
+    const act = plan.application ? "register it in the Connectors screen, never in this conversation" : "do it"
+    return `Only an administrator of ${orgName}${names} can ${act}; ${relay}`
   }
   const gesture = {
     oauth: `authorize ${label}`,
     hosted_link: `link their ${label} account`,
     key: plan.entersKey ? `paste the ${label} key` : `add the ${label} account`,
     admin_activation: `confirm the activation of ${label} and connect an account`,
+    admin_application: `register the OAuth application of ${label} in the Connectors screen, never in this conversation`,
   }[plan.gesture]
   return `Ask the user to ${gesture}, then call again: open ${url}`
 }
@@ -337,12 +350,13 @@ function otherAccesses(plan: ConnectionPlan, input: ConnectRefusalInput): string
 
 /**
  * Le refus d'un appel faute de connexion (`not_enabled`), une fois la connexion décidée (`planConnection`) : ce qui
- * manque, l'action en clair avec l'adresse finale, et en `details` : `reason`, `gesture`, `connector`, `access`
+ * manque, l'action en clair avec l'adresse finale, et en `details` : `reason` (celle de l'application OAuth quand c'est elle
+ * qui manque), `gesture`, `connector`, `access`
  * (connecteur à plusieurs accès), `space`, `url`, les `administrators` quand l'adresse leur va, et les comptes partagés.
  */
 export function refusalFromPlan(plan: ConnectionPlan, orgName: string, input: ConnectRefusalInput): PlatformError {
-  return new PlatformError("not_enabled", `${input.said}${input.shared?.text ?? ""}${otherAccesses(plan, input)} ${actionSentence(plan, orgName, input.owner)}`, {
-    reason: input.reason,
+  return new PlatformError("not_enabled", `${input.said}${plan.application ? ` ${plan.application.said}` : ""}${input.shared?.text ?? ""}${otherAccesses(plan, input)} ${actionSentence(plan, orgName, input.owner)}`, {
+    reason: plan.application?.reason ?? input.reason,
     gesture: plan.gesture,
     connector: plan.connector,
     ...(plan.access?.name ? { access: plan.access.name } : {}),

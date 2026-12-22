@@ -38,6 +38,8 @@ export type AccountRow = {
    * plus là : une pause, quand elle existera, s'y ajoutera.
    */
   owner_left: boolean
+  /** La liaison du secret d'un compte d'un connecteur privé (`account-outdated.ts`) ; `null` : aucun secret, ou un connecteur de l'instance. */
+  secret_origin: string | null
   /** L'accès qui ouvre le compte, pour un connecteur à plusieurs accès ; `null` pour un connecteur à un seul. */
   access: string | null
   /** La date de création (ISO 8601, UTC). */
@@ -57,7 +59,7 @@ export function accountRows(sql: Tx, orgId: string, only: { connector?: string; 
            a.settings, a.secret_fields, to_json(a.secret_updated_at) #>> '{}' as secret_updated_at, a.status_reason, a.description,
            a.health -> 'mark' as mark, a.health -> 'last_probe' as last_probe,
            a.owner_kind = 'user' and not exists (select 1 from platform.members m where m.org_id = a.org_id and m.user_id = a.owner_user_id) as owner_left,
-           a.access, to_json(a.created_at) #>> '{}' as created_at, a.created_by
+           a.secret_origin, a.access, to_json(a.created_at) #>> '{}' as created_at, a.created_by
       from platform.accounts a left join platform.teams t on t.id = a.owner_team_id
      where a.org_id = ${orgId}
        and a.connector = coalesce(${only.connector ?? null}, a.connector)

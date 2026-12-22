@@ -684,6 +684,13 @@ registerConnectors([microsoft.connector], {
   `return_to` (un chemin de votre application ; l'écran Connecteurs par défaut) avec `?consent=connected&account=…`
   ou `?consent=failed&reason=<code>`.
 - **Écran** : le vôtre ; l'écran Connecteurs du paquet n'en porte que le bouton par défaut « Connecter mon compte ».
+- **Connecteur privé** : son application OAuth n'est pas la vôtre. Un administrateur de l'organisation la crée chez le
+  tiers et l'enregistre à l'écran Connecteurs, si votre page lui passe `applications` (« Écran Connecteurs », plus bas) ;
+  rien n'est à passer à `registerConnectors`. Chaque connecteur privé a sa propre adresse de retour, terminée par sa clé,
+  que l'écran donne à copier : `…/connector-consent/private-return/<clé>` avec `consentReturnOrigin`, sinon
+  `…/connector-consent/private-callback/<clé>` (`connectorConsentRedirectUri(origin, clé)`). Votre route
+  `/api/platform/[...route]` doit donc répondre aussi à ces chemins, et un garde qui laisse passer le retour commun sans
+  session, laisser passer `connector-consent/private-return/<clé>`.
 - **Base** : migration `20261016090000_platform_consentement.sql` (demandes en cours, droits accordés), et
   `20261210073911_platform_retour_commun_du_consentement.sql` (l'origine retenue, pour le retour commun).
 ### Compte de l'hôte et compte rattaché (`holder: host`, `accountIdentity`)
@@ -769,7 +776,7 @@ registerConnectors([messagerie.connector], {
   secret ou appeler un connecteur réel lève `PlatformConfigError` qui la nomme. Pour la changer : la nouvelle dans
   `PLATFORM_VAULT_KEY`, l'ancienne dans `PLATFORM_VAULT_KEY_PREVIOUS` (déchiffrement seul), déployer, puis
   `pnpm exec oto-platform accounts reseal` (à blanc) et `accounts reseal --yes`, qui rechiffre sous la nouvelle clé ce
-  qui l'est encore sous l'ancienne ; retirer `PLATFORM_VAULT_KEY_PREVIOUS` quand il n'y a plus rien à rechiffrer
+  qui l'est encore sous l'ancienne, secrets des applications OAuth des connecteurs privés compris ; retirer `PLATFORM_VAULT_KEY_PREVIOUS` quand il n'y a plus rien à rechiffrer
   (`docs/exploitation/installer-un-hote.md` du dépôt). Sans la précédente, un secret chiffré sous une autre clé est
   illisible : le reposer.
 - **Écran Connecteurs** (lot 1) : un membre y ajoute son compte personnel (`POST admin/accounts`, `owner_kind:
@@ -778,6 +785,11 @@ registerConnectors([messagerie.connector], {
   description? }`), le réactive (`POST admin/accounts/<id>/enable`) et le teste. Services de `/server` :
   `updateAccount`, `enableAccount`, `probeConnector`. Base : migration
   `20261117220000_v1_8_0.sql` (sa première partie).
+  Application OAuth d'un connecteur privé : passez `applications: await orgConnectorApplications(db, identity, { origin })`
+  (de `/server` ; `origin` : celle de l'adresse de l'organisation, `null` si elle n'est pas connue) dans
+  `DonneesDesConnecteurs`. Vide hors d'un administrateur ; sans elle, l'îlot « Application OAuth de … » n'apparaît pas, et
+  personne ne peut enregistrer l'application, donc se connecter. Base : migration
+  `20261222150000_platform_application_oauth_d_un_connecteur_prive.sql`.
 - **Compte** : à l'écran Connecteurs (un connecteur déclaré y prend des comptes réels, avec leur formulaire), par
   `admin_connector` `create_account` avec `mode: "reel"`, ou par `createAccount` de `/server`. Un compte simulé d'un connecteur réel est refusé
   (`invalid_arguments`), un compte réel ou de bac à sable d'un connecteur simulé aussi (`unavailable_in_v1`).

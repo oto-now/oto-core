@@ -4,7 +4,8 @@
 // raison connue seule, avec « Réessayer »), le bouton qui part chez le tiers (`POST` de même origine, jamais à
 // l'ouverture), la saisie du compte, celle de la clé d'un compte existant, la confirmation de l'activation par un
 // administrateur (un bouton), ou l'adresse à transmettre aux administrateurs ; pour un connecteur à plusieurs accès, le
-// choix de l'accès, ou les autres accès à côté du geste de l'un. Server Component ; données, erreur (`role="alert"`). Sans lui, l'adresse d'un refus
+// choix de l'accès, ou les autres accès à côté du geste de l'un ; pour un connecteur privé dont l'application OAuth manque ou
+// est à ressaisir, à qui la demander, sans bouton. Server Component ; données, erreur (`role="alert"`). Sans lui, l'adresse d'un refus
 // ne mènerait à aucun geste.
 import { Plug } from "@phosphor-icons/react/dist/ssr/Plug"
 import type { ConnectAccessChoice, ConnectionStepView } from "../../schemas"
@@ -12,6 +13,7 @@ import { ConnexionParConsentement } from "../admin/connecteurs/connexion-par-con
 import { ORDRE } from "../admin/connecteurs/catalogue-des-connecteurs"
 import { echecDuConsentement, type IssueDuConsentement } from "../admin/connecteurs/ecran-connecteurs"
 import { faconDeLAcces } from "../admin/connecteurs/etat-du-compte"
+import { connexionEnAttente } from "../admin/connecteurs/refus-des-connecteurs"
 import type { Resultat } from "../api/resultat"
 import { ActionPlateforme } from "../components/action-plateforme"
 import { LIEN } from "../components/classes"
@@ -62,8 +64,30 @@ function AutresAcces({ etape }: { etape: { connector: string; label: string; oth
   )
 }
 
+type ApplicationManquante = NonNullable<Extract<EtapeAffichee, { kind: "authorize" }>["application"]>
+
+/** Un connecteur privé que personne ne peut connecter pour l'instant : ce qui manque, à qui le demander, et où il s'enregistre. */
+function SansApplication({ outil, application }: { outil: string; application: ApplicationManquante }) {
+  const noms = application.administrators.map((admin) => admin.name).join(", ")
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-sm text-ink">{connexionEnAttente(application.state, outil)}</p>
+      {noms && <p className="text-sm text-ink">{MOTS.aDemander(noms)}</p>}
+      <p className="text-sm text-ink">
+        {MOTS.siAdministrateur}{" "}
+        <a className={LIEN} href={application.url}>
+          {MOTS.ouvrirConnecteurs}
+        </a>
+        . {MOTS.sinonTransmettre}
+      </p>
+      <ValeurCopiable valeur={application.url} cible={MOTS.lienDesConnecteurs} />
+    </div>
+  )
+}
+
 /** Le bouton qui démarre le consentement ou le branchement, et le compte hébergé déjà relié ailleurs. */
 function Autorisation({ etape, retour }: { etape: Extract<EtapeAffichee, { kind: "authorize" }>; retour: string }) {
+  if (etape.application) return <SansApplication outil={etape.label} application={etape.application} />
   const consentement = etape.gesture === "oauth"
   // Une organisation sans nom lisible se dit une fois, quel que soit leur nombre.
   const ailleurs = etape.elsewhere && [...new Set(etape.elsewhere.map((nom) => nom ?? MOTS.autreOrganisation))].join(", ")
