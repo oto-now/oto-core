@@ -1,7 +1,7 @@
 // @vitest-environment node
 // Qui déplace un nœud du Privé d'une autre personne (décidé par JB le 18/12/2026 dans l'issue #415, qui remplace la règle
 // provisoire d'Alexis du même jour, publiée par la 3.3.0 ; `droits-d-acces.md` § Propriétaires, déplacements,
-// personnel ; migrations 20261219033238, 20261219133627 et 20261219173721, l'ordre des pages). Sur une vraie base :
+// personnel ; migrations 20261219033238, 20261222080758, le Privé partagé et l'ordre des pages). Sur une vraie base :
 // rangé dans le Privé de sa personne, un nœud n'en sort que par elle, au service comme en base ; un gestionnaire par
 // règle du dossier partagé l'y déplace, l'y range et l'y restaure quand il gère la source et la destination, et
 // l'administratrice, qui ne gère que ce dossier, ne le pose pas plus haut dans ce Privé ; qui écrit ce dossier sans le
@@ -28,11 +28,12 @@ import { seedReferenceOrg, type ReferenceOrgSql } from "../helpers/reference-org
 import { asCaller, failureOf, seedWithAdmin, SQL_SKIP_REASON, sqlConfigured, type SeededData } from "../helpers/sql"
 
 const VERSION = "20261219033238"
-/** Le Privé partagé (décidé par JB le 18/12/2026) : la base juge le déplacement comme le service. */
-const PRIVE_PARTAGE = "20261219133627"
-/** L'ordre des pages : toute page a une position, une page qui change de parent va en fin de liste. */
-const ORDRE_DES_PAGES = "20261219173721"
-const REQUIRED = [VERSION, PRIVE_PARTAGE, ORDRE_DES_PAGES]
+/**
+ * La 3.4.0 : le Privé partagé (décidé par JB le 18/12/2026), la base juge le déplacement comme le service ; et l'ordre des
+ * pages, toute page a une position, une page qui change de parent va en fin de liste.
+ */
+const VERSION_3_4_0 = "20261222080758"
+const REQUIRED = [VERSION, VERSION_3_4_0]
 const missing = (await pendingMigrations()).filter((version) => REQUIRED.includes(version))
 const pending = missing.length > 0
 const SETUP_TIMEOUT = 180_000
@@ -51,7 +52,7 @@ const suite = !sqlConfigured
   ? `only the person of a private space moves its nodes (${SQL_SKIP_REASON})`
   : pending
     ? `who moves a node of another person's private space (${pendingReason(missing)})`
-    : "who moves a node of another person's private space, in the service and in the base (20261219033238, 20261219133627, 20261219173721)"
+    : "who moves a node of another person's private space, in the service and in the base (20261219033238, 20261222080758)"
 
 describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, () => {
   let seed: SeededData
@@ -326,7 +327,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
   })
 
   // Décidé par JB le 19/12/2026 : passé dans une équipe, un contenu va en fin de liste de son dossier, comme toute page
-  // nouvelle, par le déclencheur `nodes_position_at_end` (migration 20261219173721).
+  // nouvelle, par le déclencheur `nodes_position_at_end` (migration 20261222080758).
   it("should put a content passed into a team at the end of the team's list", async () => {
     await write("lea", "private/lea/dossier_partage")
     const moved = await move("lea", "private/lea/dossier_partage", "ventes/dossier_partage", "destination")
@@ -361,7 +362,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     expect((await move("paul", AGENDA, `${NOTES}/ordre_du_jour`)).target).toBe(`${NOTES}/ordre_du_jour`)
     expect((await move("paul", `${NOTES}/ordre_du_jour`, AGENDA)).target).toBe(AGENDA)
     // Un contenu d'équipe se déplace et se range comme avant ; ranger un frère n'écrit que lui, jamais la page Privée de
-    // Léa (migration 20261219173721).
+    // Léa (migration 20261222080758).
     expect((await move("claire", "ventes/devis/modele", "ventes/modele")).target).toBe("ventes/modele")
     expect((await move("claire", "ventes/modele", "ventes/devis/modele")).target).toBe("ventes/devis/modele")
     const { position } = await nodeAt(LEA_PAGE)
