@@ -96,6 +96,20 @@ export function boundedList(items: readonly string[], separator = ", "): string 
   return [...shown, ...(more > 0 ? [`… and ${more} more`] : [])].join(separator)
 }
 
+/** Lignes au plus d'une liste servie (AC23). */
+export const MAX_LIST_LINES = 200
+
+/** Une ligne par élément, `max` au plus, puis « … and N more » (ou la suite que donne `more`). */
+export function listLines<T>(
+  items: readonly T[],
+  line: (item: T) => string,
+  options: { max?: number; more?: (count: number) => string } = {},
+): string[] {
+  const { max = MAX_LIST_LINES, more = (count: number) => `… and ${count} more` } = options
+  const lines = items.slice(0, max).map(line)
+  return items.length > max ? [...lines, more(items.length - max)] : lines
+}
+
 /** Problème d'une saisie refusée : forme structurelle de ceux de Zod, ce module n'en dépend pas. */
 type InputIssue = { path: readonly PropertyKey[]; message: string }
 

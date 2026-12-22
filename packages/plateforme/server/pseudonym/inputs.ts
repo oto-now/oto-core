@@ -95,10 +95,11 @@ async function nativeArguments(inputs: TokenInputs, args: Record<string, unknown
 /** Les arguments d'un `call` de l'assistant, leurs jetons résolus selon l'origine de la fonction. */
 export async function resolvedCallArguments(
   inputs: TokenInputs,
-  fn: Pick<CatalogFunction, "name" | "origin" | "entityArguments">,
+  fn: Pick<CatalogFunction, "name" | "origin" | "entityArguments" | "staffOnly">,
   args: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
-  if (fn.origin === "connecteur") {
+  // Une définition de connecteur lue sous la porte porte des jetons : réenregistrée, elle les servirait à tous.
+  if (fn.origin === "connecteur" || fn.staffOnly) {
     refuseTokens(inputs.dictionary, fn.name, args)
     return args
   }

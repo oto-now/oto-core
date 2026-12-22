@@ -12,6 +12,7 @@ import { reservedNamespaces, servedHost } from "../host-api/served"
 import type { Identity } from "../identity"
 import { isJsonObject } from "../json"
 import type { Tx } from "../sql"
+import { PRIVATE_CONNECTOR_FORBIDDEN } from "./forbidden"
 import { secretOrigin } from "./served"
 import { privateConnectorProblems, type PrivateConnectorProblem } from "./validation"
 
@@ -53,9 +54,6 @@ export type PrivateConnectorCheck = { namespace: string | null; problems: Privat
 export type PrivateConnectorOutcome =
   | { kind: "saved" | "unchanged"; view: PrivateConnectorView }
   | { kind: "refused"; problems: PrivateConnectorProblem[]; current: PrivateConnectorView | null }
-
-/** Le refus d'une écriture par qui n'est pas de l'équipe plateforme ; le contrat de l'administration le cite. */
-export const PRIVATE_CONNECTOR_FORBIDDEN = "Writing a private connector is reserved to the platform team."
 
 type ViewRow = { name: string; namespace: string; version: number; saved_at: string; removed_at: string | null; document: Record<string, unknown> }
 
@@ -174,8 +172,22 @@ export async function checkPrivateConnector(db: PlatformDb, identity: Identity, 
 /** Le refus de servir à nouveau une version purgée. */
 const purgedMessage = (version: number, namespace: string) => `Version ${version} of ${namespace} was purged: it cannot be served again.`
 
-/** Une version à écrire : son espace, son document, la version qu'elle reprend (`null` : un enregistrement). */
-type Written = { namespace: string; document: Record<string, unknown>; restoredFrom: number | null }
+/**
+ * Une version à écrire : son espace, son document, la version qu'elle reprend (`null` : un enregistrement), et celle dont
+ * elle part (`base`, `requireBase`), absente quand l'appelant n'en dit rien.
+ */
+type Written = { namespace: string; document: Record<string, unknown>; restoredFrom: number | null; base?: number | null }
+
+/**
+ * Refuse (`conflict`) une définition écrite à partir d'une autre version que la dernière, retirée comprise ; `null` :
+ * aucun connecteur sous cet espace. Une définition remplace la précédente en entier : partie d'une version périmée, elle
+ * retirerait sans le dire ce qu'une autre écriture a ajouté.
+ */
+export function requireBase(namespace: string, last: number | null, base: number | null): void {
+  if (last === base) return
+  const now = last === null ? `${namespace} does not exist yet: call again without base_version.` : `${namespace} is at version ${last}: read it again, carry your changes over to it, then pass base_version ${last}.`
+  throw new PlatformError("conflict", `${base === null ? "No base_version was given" : `This definition starts from version ${base}`}, but ${now} Nothing was saved.`)
+}
 
 /**
  * Écrit une version acceptée, sous le rôle du serveur : le connecteur neuf reçoit sa clé interne et sa version 1 ; un
@@ -192,7 +204,7 @@ type Written = { namespace: string; document: Record<string, unknown>; restoredF
  * `sql.json` attend un `JSONValue` de postgres.js, que `Record<string, unknown>` ne satisfait pas sans copie (sa valeur
  * `unknown` n'est pas un `JSONValue`) ; le document vient d'un `JSON.parse` contrôlé par le profil : `as never` le passe.
  */
-async function writeVersion(db: PlatformDb, identity: Identity, { namespace, document, restoredFrom }: Written): Promise<PrivateConnectorOutcome> {
+async function writeVersion(db: PlatformDb, identity: Identity, { namespace, document, restoredFrom, base }: Written): Promise<PrivateConnectorOutcome> {
   const orgId = identity.org.id
   const { kind, row } = await inTransaction(
     db,
@@ -208,6 +220,7 @@ async function writeVersion(db: PlatformDb, identity: Identity, { namespace, doc
               on conflict (org_id, namespace) do nothing returning id`
           : []
       if (created) {
+        if (base !== undefined) requireBase(namespace, null, base)
         await sql`insert into platform.private_connector_versions (private_connector_id, org_id, version, document) values (${created.id}, ${orgId}, 1, ${sql.json(document as never)})`
         return outcome("saved")
       }
@@ -215,6 +228,7 @@ async function writeVersion(db: PlatformDb, identity: Identity, { namespace, doc
         select id, version, removed_at is not null as removed from platform.private_connectors
          where org_id = ${orgId} and namespace = ${namespace} for update`
       if (!held) throw changedMeanwhile("savePrivateConnector", namespace, `${namespace} changed meanwhile: save it again.`)
+      if (base !== undefined) requireBase(namespace, held.version, base)
       let written = document
       if (restoredFrom !== null) {
         const [source] = await sql<{ document: Record<string, unknown> }[]>`
@@ -242,14 +256,15 @@ async function writeVersion(db: PlatformDb, identity: Identity, { namespace, doc
 
 /**
  * Enregistre une définition, réservé à l'équipe plateforme : contrôlée d'abord (`checkPrivateConnector`) ; refusée, rien
- * n'est écrit et la version précédente reste servie ; acceptée, elle devient la version servie de son espace.
+ * n'est écrit et la version précédente reste servie ; acceptée, elle devient la version servie de son espace. Avec `base`,
+ * la version dont elle part, relue sous le verrou de l'écriture (`requireBase`).
  */
-export async function savePrivateConnector(db: PlatformDb, identity: Identity, document: unknown): Promise<PrivateConnectorOutcome> {
+export async function savePrivateConnector(db: PlatformDb, identity: Identity, document: unknown, base?: number | null): Promise<PrivateConnectorOutcome> {
   const checked = await checkPrivateConnector(db, identity, document)
   if (checked.problems.length > 0 || !checked.namespace || !isJsonObject(document)) {
     return { kind: "refused", problems: checked.problems, current: checked.current }
   }
-  return writeVersion(db, identity, { namespace: checked.namespace, document, restoredFrom: null })
+  return writeVersion(db, identity, { namespace: checked.namespace, document, restoredFrom: null, base })
 }
 
 /** Le refus de servir à nouveau une version purgée : son document n'est plus qu'un tombeau. */

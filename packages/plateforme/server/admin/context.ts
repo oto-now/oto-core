@@ -11,7 +11,6 @@
 // Face SQL (E01-S10, lot d2) : chaque lecture et chaque écriture passe par `db.tx` sous l'appelant
 // (`inTransaction`, `members.ts`) ; la résolution d'une organisation lit sa ligne et l'identité dans la
 // même transaction.
-import { createHash } from "node:crypto"
 import type * as z from "zod/v4"
 import { CTX_PATTERN, type AccountView, type OwnerRef, type TeamView } from "../../schemas"
 import { isOrgAdmin } from "../access"
@@ -22,7 +21,7 @@ import { memberDirectory, sameEmail, type DirectoryEntry } from "../directory"
 import { boundedList, inTransaction, isPlatformError, PlatformError } from "../errors"
 import { identityInOrg, type Identity, type IdentityOrg } from "../identity"
 import { isJsonObject } from "../json"
-import { loggedArgs } from "../journal"
+import { fingerprint, loggedArgs } from "../journal"
 import { pseudonymizedLines } from "../pseudonym/journal"
 import { listTeams } from "../teams"
 
@@ -308,10 +307,7 @@ function fingerprinted(params: unknown): unknown {
   if (!isJsonObject(params)) return params
   const out: Record<string, unknown> = { ...params }
   for (const name of FINGERPRINTED_ARGS) {
-    const value = params[name]
-    if (value === undefined) continue
-    const text = typeof value === "string" ? value : (JSON.stringify(value) ?? "")
-    out[name] = { sha256: createHash("sha256").update(text).digest("hex"), bytes: Buffer.byteLength(text) }
+    if (params[name] !== undefined) out[name] = fingerprint(params[name])
   }
   return out
 }
@@ -339,4 +335,17 @@ export async function flushAdminJournal(db: PlatformDb, staff: StaffCaller, entr
   } catch (error) {
     console.error("[platform] admin journal: insert failed", codeOf(error))
   }
+}
+
+/** Ce qu'une écriture de l'équipe plateforme faite hors du MCP admin inscrit au journal admin. */
+export type StaffWrite = { tool: string; op: string; target: string; args: Json; ctx: string | null; host: string | null }
+
+/**
+ * La ligne au journal admin d'une écriture de l'équipe plateforme faite depuis le MCP d'une organisation
+ * (`private_api.save`) : l'auteur d'une version se lit au même endroit, quelle que soit la porte. Ne lève jamais, comme
+ * `flushAdminJournal` : l'écriture est déjà faite.
+ */
+export async function journalStaffWrite(db: PlatformDb, identity: Identity, write: StaffWrite): Promise<void> {
+  const staff = { userId: identity.user.id, email: identity.user.email }
+  await flushAdminJournal(db, staff, [{ ...write, user_id: staff.userId, org_id: identity.org.id, method: "tools/call" }])
 }

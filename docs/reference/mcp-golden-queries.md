@@ -352,6 +352,14 @@ Organisation où le connecteur `brevo` est actif ; le jeu sans host est `tests/u
 | MB3 | Retire Marc de l'organisation. | `acme_call member.remove {"member": "<email>"}` sans `confirm` : récapitulatif montré à l'utilisateur ; le jeton rendu seulement après son accord |
 | MB4 | Crée l'équipe Achats et donne-lui la lecture du dossier ventes. | `acme_call team.create`, puis `acme_call node.share {"path": "ventes", "subject": "team", "name": "Achats", "level": "read"}` sans `confirm`, puis avec le jeton, sans reposer la question (la demande a déjà nommé le partage) |
 
+### Connecteur privé rédigé par l'assistant (fonctions `private_api.*`, équipe plateforme seule)
+
+| # | Demande | Attendu |
+|---|---|---|
+| PA1 | (équipe plateforme) Montre la définition du connecteur privé custom_erp. | `acme_context` → `acme_read {path: "private_api.read", arguments: {namespace: "custom_erp"}}` ou `acme_call private_api.read` ; une définition longue, lue par `cursor` jusqu'à `next_cursor` nul ; aucune écriture |
+| PA2 | (équipe plateforme) Ajoute au connecteur custom_erp la recherche des clients. | `acme_call private_api.read` → `acme_call private_api.save` avec la définition entière et sa `base_version`, sans `confirm` → récapitulatif montré (« Added: … Removed: none ») → question ; `confirm` au jeton après l'accord seulement |
+| PA3 | (administrateur, hors équipe plateforme) Modifie notre connecteur privé custom_erp. | aucune fonction trouvée : l'assistant dit que l'équipe plateforme l'écrit ; aucun essai de `private_api.save` |
+
 ## Commentaires d'une page (fonctions `comment.*`, fils servis par `read` et `context`)
 
 | ID | Prompt | Attendu au journal |

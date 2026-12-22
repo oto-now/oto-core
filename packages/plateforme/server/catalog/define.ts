@@ -68,8 +68,11 @@ export type CatalogBackground = {
   settled: (args: Record<string, unknown>, answers: readonly unknown[]) => { quantity: number; unit: string; from: string } | null
 }
 
-/** Récapitulatif d'une fonction sensible, montré avant l'accord : texte et données en champs (H26). */
-export type FunctionSummary = { text: string; data?: Record<string, unknown> }
+/**
+ * Récapitulatif d'une fonction sensible, montré avant l'accord : texte et données en champs (H26). `settled` : il répond
+ * déjà à l'appel (une définition refusée) et rien n'attend un accord ; `call` le rend comme un résultat, sans jeton.
+ */
+export type FunctionSummary = { text: string; data?: Record<string, unknown>; settled?: true }
 
 export type FunctionOutput = {
   text: string
@@ -125,6 +128,12 @@ export type CatalogFunction = {
    */
   serverOnly?: boolean
   /**
+   * Réservée à l'équipe plateforme : `orgAssistantFunctions` et `visibleOrgFunctions` ne la servent qu'à elle
+   * (`identity.isStaff`), et le catalogue sans personne (`assistantFunctions`) ne la cite jamais ; pour tout autre, elle
+   * est inconnue. Le service décide le droit, ce champ ne règle que ce qui se voit.
+   */
+  staffOnly?: true
+  /**
    * Une fonction de l'ERP : ses arguments d'entité (chemin pointé → sorte déclarée, `pseudonymisation.md` § Les jetons dans
    * les arguments) ; le jeton reçu de l'assistant y devient l'identifiant de l'entité.
    */
@@ -178,6 +187,7 @@ export function defineFunction<S extends StrictSchema>(fn: {
   next?: string[]
   view?: string
   serverOnly?: boolean
+  staffOnly?: true
   entityArguments?: Readonly<Record<string, string>>
   output?: { entityFields?: readonly EntityFields[] }
   run: (context: FunctionContext, args: z.output<S>) => Promise<FunctionOutput>

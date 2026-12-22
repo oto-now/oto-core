@@ -206,6 +206,7 @@ describe.skipIf(!sqlConfigured)(portable("admin_connector of the admin MCP (E08-
           "- comment (built in): always active — comment.list (read), comment.add (write), comment.edit (write), comment.delete (sensitive), comment.resolve (write)",
           "- team (built in): always active — team.shares (read), team.create (write)",
           "- member (built in): always active — member.list (read), member.add (write), member.set_teams (write), member.remove (sensitive)",
+          "- private_api (built in): always active — private_api.read (read), private_api.save (sensitive)",
           "- application functions: always active — erp.lookup_customer (read)",
         ].join("\n"),
       )
@@ -264,6 +265,17 @@ describe.skipIf(!sqlConfigured)(portable("admin_connector of the admin MCP (E08-
             { name: "member.add", class: "write" },
             { name: "member.set_teams", class: "write" },
             { name: "member.remove", class: "sensitive" },
+          ],
+        },
+        {
+          name: "private_api",
+          kind: "built_in",
+          activable: false,
+          state: "always_active",
+          since: null,
+          functions: [
+            { name: "private_api.read", class: "read" },
+            { name: "private_api.save", class: "sensitive" },
           ],
         },
         { name: "application", kind: "application", activable: false, state: "always_active", since: null, functions: [{ name: "erp.lookup_customer", class: "read" }] },

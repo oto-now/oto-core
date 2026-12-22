@@ -1,7 +1,7 @@
 # Connecteurs privés
 
 - **Statut** : validé avec JB le 27/11/2026
-- **Dernière révision** : 2026-12-17 (l'espace déclaré accepté là où une session nomme le connecteur)
+- **Dernière révision** : 2026-12-22 (la rédaction par l'assistant, `private_api.read` et `private_api.save`)
 
 ## Résumé
 
@@ -130,9 +130,36 @@ en texte JSON, un schéma d'outil plat n'ayant ni objet ni liste ; son premier t
 journal d'administration (auteur, organisation, arguments bornés) ; la cible d'une écriture nomme l'espace et la
 version servie après elle (`private_connector:custom_erp v3`).
 
+**Rédaction par l'assistant** (`server/private-connectors/functions.ts`). Deux fonctions natives derrière `call`, dans le
+MCP de l'organisation, réservées à l'équipe plateforme ; aucun outil de plus. L'organisation est celle de l'adresse
+appelée, jamais un argument : une session ouverte sur une organisation n'en atteint aucune autre.
+
+- `private_api.read` (classe `read`, que `read` exécute aussi) : sans argument, les connecteurs privés de
+  l'organisation ; avec `namespace`, ses versions et sa définition, servie ou d'une `version`, par parties quand elle est
+  longue. Les textes sont ceux de l'administration (`server/private-connectors/texts.ts`).
+- `private_api.save` (classe `sensitive`) : la définition entière, en objet, telle que `private_api.read` la montre. Son
+  récapitulatif est le contrôle à blanc : refusée, elle nomme tous ses problèmes sans jeton d'accord (`settled`, rien à
+  confirmer) ; acceptée, il dit les fonctions ajoutées, retirées et changées et les champs changés du connecteur, car une
+  définition remplace la précédente en entier et une fonction oubliée cesserait d'être servie. Le jeton lie cette
+  définition exacte : une autre rend un nouveau récapitulatif. Un `confirm: true` sans jeton n'enregistre rien sur la
+  porte MCP. À la création, le récapitulatif dit l'adresse où partiront les clés et les fonctions servies.
+- `base_version` : la dernière version du connecteur, dont part la définition ; absente à la création seule. Une autre
+  version est refusée (`conflict`, `requireBase`), au récapitulatif puis sous le verrou de l'écriture : un accord donné sur
+  la version 1 n'écrase pas la version 2 d'un autre, et un jeton déjà employé n'enregistre rien une seconde fois.
+
+Visibilité : `staffOnly` (`catalog/define.ts`). Le catalogue d'une personne (`org-catalog.ts`) ne porte ces fonctions que
+pour l'équipe plateforme ; pour tout autre, administrateur compris, `find` et `read` ne les montrent pas et `call` les dit
+inconnues. Ce champ ne décide aucun droit : le service refuse (`requirePlatformTeam`), par `callFunction` aussi. Un jeton de
+pseudonymisation dans une définition est refusé, comme vers un connecteur : relue sous la porte puis réenregistrée, elle le
+servirait à tous.
+
 **Journal.** Le journal d'administration ne garde jamais une définition : l'argument `definition` d'un appel y est
 remplacé par son empreinte SHA-256 et sa taille (`adminJournalEntry`), qui suffisent à dire quelle version un appel a
-écrite. Une purge n'a donc rien à y effacer.
+écrite. Une purge n'a donc rien à y effacer. Le journal de l'organisation suit la même règle : dès l'ouverture de la ligne
+(`openedEntry`), un appel de `private_api.*` n'y laisse que des empreintes, qu'il soit servi, refusé ou mal écrit ; sous un
+autre nom, une définition se reconnaît à sa forme, sous la clé `definition` ou à la place des arguments. Un enregistrement par `private_api.save` inscrit en plus sa ligne
+au journal d'administration (`journalStaffWrite` : outil `private_api`, opération `save`, l'auteur, l'organisation,
+`private_connector:custom_erp v3`) : l'auteur d'une version se lit au même endroit, quelle que soit la porte.
 
 **Purge.** Un secret écrit par erreur dans une définition se retire de l'historique par la commande de l'hôte
 `oto-platform private-connector purge-version --org <slug> --namespace <custom_…> --version <n>` (`--version` se
@@ -185,6 +212,18 @@ clé, que ces lignes ne retrouveraient jamais, et une clé absente de `platform.
 - **Clé et registre** (JB, 27/11/2026) : une clé interne `custom_<8 hex>` et un espace servi propre à l'organisation.
   Écarté : le nom choisi par l'organisation comme clé de `platform.connectors` et du registre du processus, qui
   révélait l'existence d'un homonyme et faisait modifier un état global par une organisation.
+- **Rédaction dans le MCP de l'organisation** (demandé par Alexis, 22/12/2026) : deux fonctions derrière `call`. Écarté : un
+  client du MCP d'administration branché par OAuth, dont le jeton renouvelable ouvrirait toutes les organisations à un
+  assistant qu'un texte piégé aurait détourné ; ici, un tel texte n'atteint que l'organisation de la session, et chaque
+  écriture attend l'accord sur son récapitulatif.
+- **Deux fonctions, pas cinq** : le contrôle à blanc est le premier temps de `private_api.save`, comme en administration.
+  Écartés : `private_api.check`, qui le doublerait ; `from_openapi`, `restore` et `remove`, sans besoin aujourd'hui, les
+  deux dernières restant à l'administration.
+- **La définition en objet, entière** : écartés, le texte JSON (un `arguments` de `call` porte déjà un objet, et le JSON
+  échappé deux fois se recopie mal) et l'ajout d'une seule fonction, qui demanderait une fusion côté serveur ; le
+  récapitulatif dit ce qui disparaît.
+- **Une version de départ en argument** : écarté, lier le jeton d'accord à l'état du connecteur, qui changerait la
+  confirmation de toutes les fonctions ; l'argument entre déjà dans ce que le jeton signe.
 - **`oauth2_user`** (JB, 27/11/2026) : pas en V1 ; il attend l'application OAuth d'une organisation, rangée au coffre.
 - **Exceptions de sortie** (JB, 27/11/2026) : aucune ; une API joignable seulement en réseau privé passe par un pont
   exposé en `https` public. Des exceptions déclarées par l'hôte, liées à une organisation, pourront s'ajouter sans rien
@@ -232,7 +271,8 @@ clé, que ces lignes ne retrouveraient jamais, et une clé absente de `platform.
 - Écrit : le stockage, la validation, le service et l'administration ; l'exposition (vue par organisation, `find`,
   `read`, `call`, comptes, formulaire de l'écran Connecteurs), la garde de sortie sur toute requête et l'origine d'un
   secret gardée sur son compte.
-- Pas encore écrit : les fonctions natives de rédaction derrière `call` ; la définition en lecture à l'écran.
+- Écrit aussi : la lecture et l'enregistrement par l'assistant (`private_api.*`).
+- Pas encore écrit : la conversion d'un document OpenAPI par l'assistant ; la définition en lecture à l'écran.
 - Un retour à une version (`restore_private_connector`) ne dit pas dans son aperçu combien de comptes un changement
   d'origine touche ; l'appel les refuse de même.
 
@@ -244,6 +284,9 @@ clé, que ces lignes ne retrouveraient jamais, et une clé absente de `platform.
 
 ## Historique
 
+- 2026-12-22 : la rédaction par l'assistant, `private_api.read` et `private_api.save`, réservées à l'équipe plateforme et
+  invisibles des autres ; la définition réduite à son empreinte au journal de l'organisation aussi — demandé par Alexis
+  (source : sa demande du 22/12/2026), le principe décidé par JB le 27/11/2026.
 - 2026-12-17 : l'espace déclaré est accepté là où une session nomme le connecteur (`connector.connect`, section
   `functions`, opérations sur les comptes d'`admin_connector`), résolu dans son organisation, la clé exacte d'abord et un
   nom servi par l'instance ou l'API de l'hôte gardé à sa source ; le refus du compte d'un contrat nomme la clé —
