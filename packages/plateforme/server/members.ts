@@ -17,6 +17,7 @@ import * as z from "zod/v4"
 import {
   languageSchema,
   profilePatchSchema,
+  textSizeSchema,
   themeSchema,
   updateMemberSchema,
   type MemberRoleView,
@@ -308,7 +309,7 @@ export async function revokePlatformAccess(
 const text = (value: unknown): string | undefined => (typeof value === "string" && value ? value : undefined)
 
 /**
- * La fiche que rend `update_my_profile`, ou que l'identité a lue : noms, langue et couleur, s'ils ont la
+ * La fiche que rend `update_my_profile`, ou que l'identité a lue : noms, langue, couleur et taille du texte, s'ils ont la
  * forme attendue (E05-S11, AC-3) ; jamais `handle`.
  */
 function profileView(profile: unknown): ProfileView {
@@ -316,12 +317,14 @@ function profileView(profile: unknown): ProfileView {
   const [name, firstName, lastName] = [text(profile.name), text(profile.first_name), text(profile.last_name)]
   const language = languageSchema.safeParse(profile.language)
   const theme = themeSchema.safeParse(profile.theme)
+  const textSize = textSizeSchema.safeParse(profile.text_size)
   return {
     ...(name ? { name } : {}),
     ...(firstName ? { first_name: firstName } : {}),
     ...(lastName ? { last_name: lastName } : {}),
     ...(language.success ? { language: language.data } : {}),
     ...(theme.success ? { theme: theme.data } : {}),
+    ...(textSize.success ? { text_size: textSize.data } : {}),
   }
 }
 

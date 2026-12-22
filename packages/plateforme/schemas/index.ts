@@ -213,8 +213,8 @@ export type {
 } from "./table-screen"
 export { previewSearchSchema, proceduresSearchSchema } from "./procedures"
 export type { ProceduresSearch } from "./procedures"
-export { languageSchema, profilePatchSchema } from "./profile"
-export type { ProfilePatch, ProfileView } from "./profile"
+export { languageSchema, profilePatchSchema, TEXT_SIZES, textSizeSchema } from "./profile"
+export type { ProfilePatch, ProfileView, TextSize } from "./profile"
 // La page « Profil » et la langue servie à l'assistant (E05-S11, lot a).
 export { PROFILE_TEXT_MAX } from "./profile"
 export type { ProfileSheet } from "./profile"

@@ -232,7 +232,7 @@ export { resolveReferencesForScreen } from "./nodes/references-screen"
 export { updateProfile } from "./members"
 // E05-S11 (lot a) : la page « Profil », la couleur effective d'une personne.
 export { readProfile } from "./members"
-export { preferredTheme } from "./language"
+export { preferredTextSize, preferredTheme } from "./language"
 // MCP admin (E08-S06) : propriétaire d'un nœud, journal admin, références et comptes par libellé, règles d'un compte.
 export { describeTransfer, transferOwner } from "./admin/nodes"
 export type { Transfer, TransferPlan } from "./admin/nodes"
