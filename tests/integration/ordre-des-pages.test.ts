@@ -1,6 +1,6 @@
 // @vitest-environment node
 // L'ordre des pages d'un dossier sur une vraie base (E05-S10, AC-b9 ; refonte demandée par Alexis le 18/12/2026,
-// migration 20261219173721) : toute page a une position dès sa création. La base pose la fin de la liste de son dossier
+// migration 20261222080758) : toute page a une position dès sa création. La base pose la fin de la liste de son dossier
 // à une page créée sans position (service, plusieurs pages d'une même écriture), à une copie rangée dans un autre dossier
 // et à une page qui change de parent (déplacement, restauration sous un autre parent, passage dans un autre espace par un
 // déplacement) ; ses descendants gardent la leur. Ranger n'écrit que la page rangée ; seul un écart trop petit renumérote,
@@ -35,7 +35,7 @@ const SUITE = "order of the pages of a folder on a real database (E05-S10, AC-b9
 const ready = sqlConfigured
 
 /** Le rattrapage de la migration, tel qu'elle l'écrit, entre ses deux marques. */
-const MIGRATION = join(import.meta.dirname, "../../packages/plateforme/migrations/20261219173721_platform_ordre_des_pages.sql")
+const MIGRATION = join(import.meta.dirname, "../../packages/plateforme/migrations/20261222080758_v3_4_0.sql")
 const START = "-- >>> rattrapage des positions"
 const END = "-- <<< fin du rattrapage des positions"
 

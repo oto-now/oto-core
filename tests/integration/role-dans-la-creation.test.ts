@@ -157,7 +157,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, () => {
     expect(await seed.admin`
       select kind, status, revision, owner_kind, created_by, updated_by, deleted_at, position, meta
         from platform.nodes where parent_id = ${folder.id}`).toEqual([
-      // La fin de la liste d'un dossier vide (`nodes_position_at_end`, 20261219173721), posée par la base sous la session.
+      // La fin de la liste d'un dossier vide (`nodes_position_at_end`, 20261222080758), posée par la base sous la session.
       { kind: "page", status: "draft", revision: 0, owner_kind: "team", created_by: marc.id, updated_by: marc.id, deleted_at: null, position: 1024, meta: {} },
     ])
   })

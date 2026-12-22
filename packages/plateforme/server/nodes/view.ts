@@ -71,7 +71,7 @@ export async function inOwnPrivateSpace(db: PlatformDb, nodeIds: readonly string
  * `destination` : le nouveau parent ; `null` pour un rangement parmi les frères, qui garde son parent. Refusé avant
  * toute écriture (`forbidden`). Le seul point de décision du service, appelé par le déplacement (`move.ts`, parent
  * changé), le rangement parmi les frères (`order.ts`) et la restauration qui change de parent (`trash.ts`) ;
- * `nodes_gesture_guard` juge de même le changement de parent en base (migration 20261219133627). La gestion de la source
+ * `nodes_gesture_guard` juge de même le changement de parent en base (migration 20261222080758). La gestion de la source
  * et de la destination se décide sur les nœuds tels qu'ils seraient vivants (une source à la corbeille, pour une
  * restauration), comme `node_level_for` en base.
  */
@@ -144,7 +144,7 @@ export function comparePaths(a: { path: string }, b: { path: string }): number {
 }
 
 /**
- * L'ordre des frères (E05-S10, AC-b9) : par `position`, que toute page porte (migration 20261219173721), puis par
+ * L'ordre des frères (E05-S10, AC-b9) : par `position`, que toute page porte (migration 20261222080758), puis par
  * chemin, unique dans l'organisation : deux frères à la même position (deux créations simultanées) se suivent toujours
  * dans le même ordre.
  */

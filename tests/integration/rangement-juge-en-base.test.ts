@@ -7,7 +7,7 @@
 // dossier aussi, par le service avant la base ; l'écriture du parent suffit, sur un frère qu'on ne lit pas (la page
 // Privée d'une autre personne rangée dans le même dossier) comme pour la renumérotation de tous les frères, par la base,
 // par `placeNode` et par `duplicateNode` ; la racine, sans frères, ne se range pas ; la connexion d'administration n'est
-// pas jugée. Depuis la migration 20261219173721, toute page a une position et ranger n'écrit que la page rangée : la
+// pas jugée. Depuis la migration 20261222080758, toute page a une position et ranger n'écrit que la page rangée : la
 // renumérotation de tous les frères n'a lieu que sous un écart trop petit, que les cas posent par la connexion
 // d'administration (`tighten`) ; un déplacement par qui écrit le dossier d'arrivée y reçoit la fin de la liste
 // (`nodes_position_at_end`, après la garde) sans que la garde le refuse. Compléments à la relecture des migrations 20261218100938 et 20261219033238 : une règle de compte sous

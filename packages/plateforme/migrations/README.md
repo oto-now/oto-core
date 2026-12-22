@@ -849,35 +849,46 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
      sert du compte. Aucune table, colonne, policy ni index ; même signature, privilèges redits. Le paquet sans elle : le
      service ne passe à reconnecter qu'un compte actif, la base admet plus large sous le rôle du serveur. Rien à relancer
      avant. Rollback dans le fichier.
-- `20261219133627_platform_prive_partage.sql` (droits d'accès, § Propriétaires, déplacements, personnel ; décidé par JB
-  le 18/12/2026, qui remplace la règle provisoire publiée par la 3.3.0, partie 1 de `20261219033238`) :
-  `nodes_gesture_guard`, sur le corps de `20261219033238` (partie 3), remplace le bloc de la règle provisoire. Sous une session, le changement de `parent_id` d'un nœud qui
-  porte une autre personne n'est jugé de plus que s'il est rangé dans le Privé de cette personne (le haut de son espace,
-  `node_owner`, est `private/<handle>`) : il n'en sort que sous sa session, et une autre personne ne l'y déplace que vers
-  un nœud du même Privé, en gérant l'ancien et le nouveau parent (`42501` sinon). Rangé hors de ce Privé, le lieu décide :
-  rien de plus que les autres gestes de la garde. La position reste à l'écriture du parent seule. En fin d'instruction,
-  un contenu Privé d'une autre personne rangé hors de son Privé qui part à la corbeille avec son parent n'a plus à être
-  lu (décidé par JB le 19/12/2026) : il part avec le dossier ; tout autre contenu caché refuse toujours (`42501`). Aucune table, colonne,
-  policy ni index ; même signature, privilèges redits. Le paquet sans elle : la base refuse ce que le service admet
-  désormais (déplacer dans le Privé d'une autre personne en gérant les deux dossiers, déplacer un contenu Privé rangé
-  hors de son Privé). Rien à relancer avant. Rollback dans le fichier.
-- `20261219173721_platform_ordre_des_pages.sql` (nœuds et arbre, § Ordre des frères ; E05-S10, AC-b9 ; refonte demandée
-  par Alexis le 18/12/2026) : toute page a une position. Déclencheur `nodes_position_at_end` (`before insert or update
-  of parent_id`, fonction du même nom, `security invoker`) : une page ajoutée sans position, ou dont le parent change
-  sans que l'écriture pose sa position, prend 1 024 après la plus grande position des pages de son dossier, corbeille
-  comprise (1 024 dans un dossier vide) ; une position écrite est gardée ; les descendants d'une page déplacée gardent
-  la leur. Rattrapage, sous la connexion qui applique la migration : chaque page sans position en reçoit une, à la suite
-  de la plus grande position de son dossier, par chemin (ordre binaire), soit l'ordre servi jusqu'ici ; les positions
-  posées et `updated_at` ne bougent pas. Puis `nodes.position` obligatoire (`set not null`, retrait déclaré depuis
-  v3.2.0 : ce paquet n'écrit jamais de position nulle que le déclencheur ne remplace). `nodes_gesture_guard` ne change
-  pas (la position y reste jugée par l'écriture du parent, comme dans `20261219033238`, partie 3, et `20261219133627`)
-  et passe avant le déclencheur : la position posée au changement de parent ne lui est pas soumise, ce changement
-  exigeant déjà l'écriture du parent d'arrivée ; une position fournie par l'appelant n'est pas écrasée et reste jugée.
-  `lock_timeout` de 5 s en tête : `set not null` prend un verrou exclusif sur `nodes` et parcourt la table. Le paquet
-  avec elle : ranger n'écrit que la page rangée, sauf la renumérotation rare des frères du dossier sous un écart de 1e-6
-  (une trentaine de rangements au même endroit), pour laquelle la base exige l'écriture du dossier. Le paquet sans elle
-  : une page créée sans position se range après les autres par chemin. Rien à relancer avant. Rollback dans le fichier.
-  Datée après `20261219033238_v3_3_0.sql` et `20261219133627_platform_prive_partage.sql`, qu'elle suppose appliquées.
+- `20261222080758_v3_4_0.sql` (version 3.4.0 ; un seul fichier de migration par version publiée, fiche D124) : les
+  deux migrations ajoutées depuis 3.3.0, écrites une par chantier pendant le développement puis réunies avant le tag,
+  au contenu identique, dans l'ordre de leurs horodatages (`scripts/reunir-migrations.mjs`) ; une bannière nomme le
+  fichier d'origine de chaque partie, et chaque partie garde son bloc `-- ROLLBACK:` à sa fin (aucune ligne changée) :
+  pour défaire, les parties dans l'ordre inverse. Aucune version publiée ne portait les deux fichiers d'origine
+  (§ « Hôtes qui avaient appliqué une migration de la 3.4.0 »). Elle s'applique avec le paquet, après
+  `20261219033238_v3_3_0.sql` : sans elle, la base refuse sous une session ce que le service admet désormais (déplacer
+  dans le Privé d'une autre personne en gérant les deux dossiers, déplacer un contenu Privé rangé hors de son Privé, ou
+  le mettre à la corbeille avec son dossier), et une page créée n'a pas de position. Aucune table, colonne ni index. Elle
+  réécrit les lignes de `nodes` sans position et rend `nodes.position` obligatoire : les écritures de `nodes` attendent
+  du début de la partie 2 jusqu'à sa validation, les lectures pendant sa dernière instruction ; à lancer à un moment
+  calme. La mention de retrait de la partie 2 est recopiée dans l'en-tête du fichier. Rien à relancer avant.
+  1. `20261219133627_platform_prive_partage.sql` (droits d'accès, § Propriétaires, déplacements, personnel ; décidé par JB
+     le 18/12/2026, qui remplace la règle provisoire publiée par la 3.3.0, partie 1 de `20261219033238`) :
+     `nodes_gesture_guard`, sur le corps de `20261219033238` (partie 3), remplace le bloc de la règle provisoire. Sous une session, le changement de `parent_id` d'un nœud qui
+     porte une autre personne n'est jugé de plus que s'il est rangé dans le Privé de cette personne (le haut de son espace,
+     `node_owner`, est `private/<handle>`) : il n'en sort que sous sa session, et une autre personne ne l'y déplace que vers
+     un nœud du même Privé, en gérant l'ancien et le nouveau parent (`42501` sinon). Rangé hors de ce Privé, le lieu décide :
+     rien de plus que les autres gestes de la garde. La position reste à l'écriture du parent seule. En fin d'instruction,
+     un contenu Privé d'une autre personne rangé hors de son Privé qui part à la corbeille avec son parent n'a plus à être
+     lu (décidé par JB le 19/12/2026) : il part avec le dossier ; tout autre contenu caché refuse toujours (`42501`). Aucune table, colonne,
+     policy ni index ; même signature, privilèges redits. Le paquet sans elle : la base refuse ce que le service admet
+     désormais (déplacer dans le Privé d'une autre personne en gérant les deux dossiers, déplacer un contenu Privé rangé
+     hors de son Privé). Rien à relancer avant. Rollback dans le fichier.
+  2. `20261219173721_platform_ordre_des_pages.sql` (nœuds et arbre, § Ordre des frères ; E05-S10, AC-b9 ; refonte demandée
+     par Alexis le 18/12/2026) : toute page a une position. Déclencheur `nodes_position_at_end` (`before insert or update
+     of parent_id`, fonction du même nom, `security invoker`) : une page ajoutée sans position, ou dont le parent change
+     sans que l'écriture pose sa position, prend 1 024 après la plus grande position des pages de son dossier, corbeille
+     comprise (1 024 dans un dossier vide) ; une position écrite est gardée ; les descendants d'une page déplacée gardent
+     la leur. Rattrapage, sous la connexion qui applique la migration : chaque page sans position en reçoit une, à la suite
+     de la plus grande position de son dossier, par chemin (ordre binaire), soit l'ordre servi jusqu'ici ; les positions
+     posées et `updated_at` ne bougent pas. Puis `nodes.position` obligatoire (`set not null`, retrait déclaré depuis
+     v3.2.0 : ce paquet n'écrit jamais de position nulle que le déclencheur ne remplace). `nodes_gesture_guard` ne change
+     pas (la position y reste jugée par l'écriture du parent, comme dans `20261219033238`, partie 3, et la partie 1)
+     et passe avant le déclencheur : la position posée au changement de parent ne lui est pas soumise, ce changement
+     exigeant déjà l'écriture du parent d'arrivée ; une position fournie par l'appelant n'est pas écrasée et reste jugée.
+     `lock_timeout` de 5 s en tête : `set not null` prend un verrou exclusif sur `nodes` et parcourt la table. Le paquet
+     avec elle : ranger n'écrit que la page rangée, sauf la renumérotation rare des frères du dossier sous un écart de 1e-6
+     (une trentaine de rangements au même endroit), pour laquelle la base exige l'écriture du dossier. Le paquet sans elle
+     : une page créée sans position se range après les autres par chemin. Rien à relancer avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 
@@ -1236,6 +1247,29 @@ et plus aucun des quatre fichiers, `DB_URL` posée comme au § « marquer la lig
   fichier d'origine manque (sa bannière le nomme), puis le cas précédent.
 
 Les copies des quatre dans `supabase/migrations/` de l'hôte se suppriment : `migrations sync` ajoute, il ne retire rien.
+
+## Hôtes qui avaient appliqué une migration de la 3.4.0
+
+Les deux fichiers d'origine de `20261222080758_v3_4_0.sql` (`20261219133627`, `20261219173721`) n'ont été publiés par aucune
+version : seule une base de développement, une base d'essai d'un hôte qui épinglait un commit de `main`, ou une base de
+test, a pu en appliquer. Comme pour la 3.3.0 (§ précédent), par qui exploite la base, jamais par la CI, à la racine d'un
+dépôt dont `supabase/migrations/` porte `20261222080758_v3_4_0.sql` et plus aucun des deux fichiers, `DB_URL` posée comme
+au § « marquer la ligne de base V1 appliquée » :
+
+- **Base locale de test** : `pnpm db:local --reset` la recrée, rien d'autre.
+- **Les deux appliquées** (`supabase migration list` les montre côté base) : seul l'historique change.
+
+  ```bash
+  npx supabase migration repair --db-url "$DB_URL" --status reverted 20261219133627 20261219173721
+  npx supabase migration repair --db-url "$DB_URL" --status applied 20261222080758
+  npx supabase migration list --db-url "$DB_URL"
+  npx supabase db push --db-url "$DB_URL" --dry-run   # « Remote database is up to date »
+  ```
+
+- **Une partie seulement** : appliquer d'abord, à la main et dans l'ordre, les parties du fichier de version dont le
+  fichier d'origine manque (sa bannière le nomme), puis le cas précédent.
+
+Les copies des deux dans `supabase/migrations/` de l'hôte se suppriment : `migrations sync` ajoute, il ne retire rien.
 
 ## Hôtes dont la base porte une migration plus récente que celles d'une version
 
