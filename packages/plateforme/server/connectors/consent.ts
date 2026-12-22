@@ -274,15 +274,25 @@ async function consentingIdentity(
   const credential = freshCredential(tokens, connector.application, definition.label)
   const { answers } = await executeDescribed(connector.identity, { credential, accountId: pacingKey }, {})
   const who = valueAt(answers[0], auth.identity.path)
-  if ((typeof who === "string" && who.trim()) || typeof who === "number") return String(who).trim()
+  const said = typeof who === "string" || typeof who === "number" ? plainName(String(who)) : ""
+  if (said) return said
   console.error(`[platform] connector ${definition.name}: identity answer without ${auth.identity.path}`)
   throw new PlatformError("upstream_error", `${definition.label} did not say who connected. Nothing was saved; retry later.`)
 }
 
-/** Le libellé du compte d'un consentement : qui a consenti, puis le connecteur ; 80 caractères au plus. */
+/**
+ * Ce qui ne s'écrit pas dans un nom d'une ligne : les blancs, les sauts de ligne et les caractères de contrôle, et les
+ * marques invisibles de sens d'écriture ou de largeur nulle ; les deux liants (U+200C, U+200D) servent à des noms et restent.
+ */
+const NOT_IN_A_NAME = /(?:(?![\u200c\u200d])[\s\p{Cc}\p{Cf}\p{Zl}\p{Zp}])+/gu
+
+/** Le nom qu'a rendu le tiers, sur une ligne et sans caractère de contrôle : il se lit à l'écran, au journal et par l'assistant. */
+export const plainName = (name: string): string => name.replace(NOT_IN_A_NAME, " ").trim()
+
+/** Le libellé du compte d'un consentement : qui a consenti (`plainName`), puis le connecteur ; 80 caractères au plus. */
 export function consentLabel(who: string, connector: string): string {
   const suffix = ` (${connector})`
-  return `${cut(who, 80 - suffix.length)}${suffix}`.toWellFormed()
+  return `${cut(plainName(who), 80 - suffix.length)}${suffix}`.toWellFormed()
 }
 
 /**

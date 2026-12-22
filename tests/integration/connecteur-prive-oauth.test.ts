@@ -1064,6 +1064,35 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     }
   })
 
+  it("should keep showing an administrator the application of a connector back to a key, until it is removed", async () => {
+    const { namespace, key } = await ready()
+    await publish(erpDefinition(namespace))
+    expect(await applicationOf(key)).toEqual(expect.objectContaining({ state: "unused", clientId: application.clientId, sentTo: null, otherAddresses: [], redirectUri: null }))
+    expect(await applicationOf(key, "lea")).toBeUndefined()
+    const removed = await gate("ada", "DELETE", `admin/connector-applications/${key}`)
+    expect([removed.status, await applicationOf(key)]).toEqual([200, undefined])
+    expect(await fx.admin`select 1 from platform.private_connector_applications a join platform.private_connectors c on c.id = a.private_connector_id where c.name = ${key}`).toHaveLength(0)
+  })
+
+  it("should tell the platform team before saving that the token address changes on the same host, though nothing is to be entered again", async () => {
+    const { namespace } = await ready()
+    const recap = async (document: unknown) =>
+      PRIVATE_CONNECTOR_OPS.save_private_connector.run({ deps: { db: people.sam.db } as AdminDeps, identity: people.sam.identity, input: { org: o.org.slug, definition: JSON.stringify(document) }, ctx: "" })
+    const token = new URL(ERP_OAUTH.token)
+    const next = `${token.origin}/v2${token.pathname}`
+    const moved = await recap(erpConsentDefinition({ auth: { token_url: next } }, namespace))
+    expect(moved.text).toContain(`The token address changes on the same host, from ${ERP_OAUTH.token} to ${next}`)
+    expect(moved.data).toMatchObject({ token_address: { from: ERP_OAUTH.token, to: next }, application: "ready" })
+    // Rien à signaler sans changement, ni quand l'hôte change : les comptes et l'application se redemandent alors.
+    for (const [document, said] of [
+      [erpConsentDefinition({ connector: { label: "ERP bis" } }, namespace), "Changed in the connector itself: label"],
+      [erpConsentDefinition({ auth: { token_url: "https://auth2.exemple.test/token" } }, namespace), "The addresses change from"],
+    ] as const) {
+      const { text, data } = await recap(document)
+      expect([text.includes(said), text.includes("The token address changes"), Object.hasOwn(data as object, "token_address")]).toEqual([true, false, false])
+    }
+  })
+
   it("should serve a new key once the connector takes one again, even on an account left in error by its sign-in", async () => {
     const { namespace, key } = await ready()
     await connect("ada", key)
@@ -1084,8 +1113,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect((await accountsOf(key)).find((row) => row.id === failed.id)).toMatchObject({ status: "active", status_reason: null, granted_scopes: null, token_ciphertext: null, secret_origin: "https://erp.exemple.test" })
     expect((await callAs("ada", namespace, { account: failed.label })).data).toMatchObject({ account: { id: failed.id } })
     expect(net.wire.requests.at(-1)?.headers["x-erp-key"]).toBe(secret)
-    // L'application reste, et ne sert plus : l'écran n'en montre pas.
-    expect(await applicationOf(key)).toBeUndefined()
+    // L'application reste, et ne sert plus : l'écran ne la montre que pour la retirer.
+    expect(await applicationOf(key)).toMatchObject({ state: "unused" })
   })
 
   it("should not count the accounts put aside against the limit of accounts per owner, in both directions", async () => {

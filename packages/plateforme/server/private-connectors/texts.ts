@@ -171,10 +171,14 @@ function originLine({ from, to, accounts, mode }: OriginChange): string {
   return `The address changes from ${was} to ${is}: a key is only sent to the address it was set for, so ${touched}.`
 }
 
+/** L'adresse du jeton qui change sous le même hôte : rien n'est à ressaisir, donc rien d'autre ne la montrerait. */
+const tokenAddressLine = ({ from, to }: NonNullable<PrivateConnectorCheck["tokenAddress"]>): string =>
+  `The token address changes on the same host, from ${from} to ${to}: nothing is asked again, so the client secret and the refresh tokens go to the new address at once. Check it with whoever runs this service.`
+
 /** Ce qu'une définition acceptée change aux comptes et à l'application, avant l'accord : ses lignes et ses données. */
-const consequencesOf = ({ origin, application }: PrivateConnectorCheck) => ({
-  lines: [...(origin ? [originLine(origin)] : []), ...applicationStep(application)],
-  data: { ...(origin ? { origin } : {}), ...(application ? { application } : {}) },
+const consequencesOf = ({ origin, application, tokenAddress }: PrivateConnectorCheck) => ({
+  lines: [...(origin ? [originLine(origin)] : []), ...(tokenAddress ? [tokenAddressLine(tokenAddress)] : []), ...applicationStep(application)],
+  data: { ...(origin ? { origin } : {}), ...(tokenAddress ? { token_address: tokenAddress } : {}), ...(application ? { application } : {}) },
 })
 
 /** Les fonctions ajoutées, retirées et changées d'une définition à l'autre, par leur nom, et les champs changés du connecteur. */

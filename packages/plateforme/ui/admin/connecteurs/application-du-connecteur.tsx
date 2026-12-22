@@ -6,7 +6,8 @@
 // secret, toujours ensemble (`POST admin/connector-applications/<clé>`), ou retire l'application (`DELETE`).
 // `setConnectorApplication` et `removeConnectorApplication` décident le droit. L'envoi porte la liaison affichée
 // (`bound_to`) : si une version change une adresse entre-temps, le service refuse, la page se relit et la saisie se vide,
-// pour que l'administrateur n'engage que la destination qu'il a lue. Le secret ne se relit jamais. Sans ce module,
+// pour que l'administrateur n'engage que la destination qu'il a lue. L'application gardée d'un connecteur repassé à la clé
+// (`unused`) ne se montre que pour être retirée. Le secret ne se relit jamais. Sans ce module,
 // personne ne pourrait enregistrer l'application, donc connecter son compte.
 import { useRef, useState } from "react"
 import { zodResolver } from "@hookform/resolvers/zod"
@@ -30,7 +31,7 @@ type Saisie = Pick<ConnectorApplicationInput, "client_id" | "client_secret">
 /** La règle de l'API pour les deux champs saisis ; la clé du connecteur et la liaison ne se saisissent pas. */
 const saisieSchema = connectorApplicationSchema.omit({ connector: true, bound_to: true })
 
-const MOT_DE_L_ETAT: Readonly<Record<Etat, string>> = { missing: "À enregistrer", stale: "À ressaisir", ready: "Enregistrée" }
+const MOT_DE_L_ETAT: Readonly<Record<Etat, string>> = { missing: "À enregistrer", stale: "À ressaisir", ready: "Enregistrée", unused: "Inutilisée" }
 
 /** L'erreur d'un champ, par le code de la règle qui le refuse. */
 const ERREURS_DU_CHAMP: Readonly<Record<string, string>> = {
@@ -140,6 +141,13 @@ function Presentation({ application }: { application: OrgConnectorApplication })
     )
   }
   const date = dateLisible(application.updatedAt)
+  if (state === "unused") {
+    return (
+      <p className="text-sm text-ink">
+        {`${label} se connecte maintenant par une clé : cette application${date ? `, enregistrée le ${date},` : ""} ne sert plus. Son secret reste gardé, chiffré, jusqu'à ce que vous la retiriez. Identifiant : ${clientId ?? "inconnu"}.`}
+      </p>
+    )
+  }
   return <p className="text-sm text-ink">{`Application enregistrée${date ? ` le ${date}` : ""}. Identifiant : ${clientId ?? "inconnu"}. Le secret ne se relit pas.`}</p>
 }
 
@@ -166,6 +174,7 @@ export function ApplicationDuConnecteur({ application }: { application: OrgConne
   const bouton = useRef<HTMLButtonElement>(null)
   const ancre = `application-${connector}`
   const posee = state === "ready"
+  const inutile = state === "unused"
   // L'annonce d'un enregistrement ne survit pas au retrait de l'application, ni à une adresse qui l'a périmée.
   const [etatVu, setEtatVu] = useState(state)
   if (etatVu !== state) {
@@ -198,18 +207,22 @@ export function ApplicationDuConnecteur({ application }: { application: OrgConne
         ) : (
           <Presentation application={application} />
         )}
-        <AdresseDeRetour outil={label} adresse={application.redirectUri} />
-        {posee && (
+        {!inutile && <AdresseDeRetour outil={label} adresse={application.redirectUri} />}
+        {(posee || inutile) && (
           <div className="flex flex-wrap items-start gap-2">
-            <Button ref={bouton} type="button" variant="secondary" aria-expanded={remplace} aria-label={`Remplacer l'application de ${label}`} onClick={() => setRemplace(!remplace)}>
-              Remplacer
-            </Button>
+            {posee && (
+              <Button ref={bouton} type="button" variant="secondary" aria-expanded={remplace} aria-label={`Remplacer l'application de ${label}`} onClick={() => setRemplace(!remplace)}>
+                Remplacer
+              </Button>
+            )}
             <ActionPlateforme
               libelle="Retirer"
               nomAccessible={`Retirer l'application de ${label}`}
               requete={{ methode: "DELETE", ressource: `admin/connector-applications/${encodeURIComponent(connector)}` }}
               confirmation={{
-                question: `Retirer l'application de ${label} ? Plus personne ne pourra s'y connecter, et les comptes déjà connectés cesseront de servir.`,
+                question: inutile
+                  ? `Retirer l'application de ${label} ? Rien ne change pour les clés en service ; il faudra l'enregistrer de nouveau si chacun doit un jour y connecter son compte.`
+                  : `Retirer l'application de ${label} ? Plus personne ne pourra s'y connecter, et les comptes déjà connectés cesseront de servir.`,
                 libelleConfirmer: "Retirer l'application",
               }}
               ancre={ancre}
@@ -217,7 +230,7 @@ export function ApplicationDuConnecteur({ application }: { application: OrgConne
             />
           </div>
         )}
-        {(!posee || remplace) && (
+        {!inutile && (!posee || remplace) && (
           // Une instance par liaison : un secret tapé sous une adresse ne part jamais sous une autre.
           <SaisieDeLApplication
             key={application.boundTo}

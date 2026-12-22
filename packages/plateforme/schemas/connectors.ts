@@ -197,19 +197,20 @@ export type ConnectorApplicationInput = Omit<z.input<typeof connectorApplication
 /**
  * L'application OAuth d'un connecteur privé `oauth2_user`, telle que l'écran Connecteurs la montre à un administrateur
  * (`orgConnectorApplications`), posée ou non : `state` (`missing`, jamais posée ; `stale`, les adresses ont changé, à
- * ressaisir ; `ready`), son client (`clientId`, jamais son secret) et sa dernière saisie (ISO 8601), `null` sans elle.
- * `sentTo` : l'hôte où part le secret, le seul ; `otherAddresses` : les autres hôtes du connecteur, avec ce qu'ils
+ * ressaisir ; `ready` ; `unused`, gardée d'une version à consentement alors que le connecteur se sert d'une clé : elle ne
+ * peut qu'être retirée), son client (`clientId`, jamais son secret) et sa dernière saisie (ISO 8601), `null` sans elle.
+ * `sentTo` : l'hôte où part le secret, le seul, `null` pour `unused`, qui ne part plus ; `otherAddresses` : les autres hôtes du connecteur, avec ce qu'ils
  * reçoivent (`authorize` : la page où chacun consent, qui lit le client ; `api` et `identity` : le jeton d'accès de chacun).
  * `boundTo` : la liaison à renvoyer telle quelle avec la saisie (`bound_to`) ; `redirectUri` : l'adresse de retour à
- * déclarer chez le tiers, propre à ce connecteur, `null` quand l'adresse de l'organisation n'est pas connue.
+ * déclarer chez le tiers, propre à ce connecteur, `null` quand l'adresse de l'organisation n'est pas connue, et pour `unused`.
  */
 export type OrgConnectorApplication = {
   connector: string
   label: string
-  state: "missing" | "stale" | "ready"
+  state: "missing" | "stale" | "ready" | "unused"
   clientId: string | null
   updatedAt: string | null
-  sentTo: string
+  sentTo: string | null
   otherAddresses: { role: "authorize" | "api" | "identity"; host: string }[]
   boundTo: string
   redirectUri: string | null
