@@ -19,7 +19,7 @@
 import { useId, useRef, useState } from "react"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { FormProvider, useController, useForm, useFormContext, useFormState } from "react-hook-form"
-import { OTO_THEMES, profilePatchSchema, TEXT_SIZES, THEME_LABELS, type Language, type ProfilePatch, type ProfileSheet, type Theme } from "../../schemas"
+import { OTO_THEMES, profilePatchSchema, THEME_LABELS, type Language, type ProfilePatch, type ProfileSheet, type TextSize, type Theme } from "../../schemas"
 import { appelerPlateforme } from "../api/client"
 import { messageDErreur } from "../api/messages"
 import { ANCRE } from "../components/classes"
@@ -121,31 +121,21 @@ function ChoixDeLaCouleur({ themeDeLOrganisation }: { themeDeLOrganisation: Them
   )
 }
 
-/** « Taille du texte des pages » : la taille standard (aucun choix), puis les trois autres ; un seul bouton pressé. */
+/** Les tailles dans l'ordre, la standard (aucun choix, la clé retirée) à sa place entre la petite et la grande. */
+const TAILLES = [
+  { value: "small", label: PROFIL.tailles.small },
+  { value: "", label: PROFIL.tailleStandard },
+  { value: "large", label: PROFIL.tailles.large },
+  { value: "larger", label: PROFIL.tailles.larger },
+] satisfies { value: TextSize | ""; label: string }[]
+
+/** « Taille du texte des pages » : une liste, comme la langue ; quatre segments côte à côte débordaient sur un téléphone. */
 function ChoixDeLaTaille() {
-  const id = useId()
-  const { field } = useController<ProfilePatch, "text_size">({ name: "text_size" })
-  const choisi = field.value ?? ""
-  const options = [
-    { valeur: "" as const, libelle: PROFIL.tailleStandard },
-    ...TEXT_SIZES.map((taille) => ({ valeur: taille, libelle: PROFIL.tailles[taille] })),
-  ]
+  const { register } = useFormContext<ProfilePatch>()
   return (
-    <div className="oto-field">
-      <span id={`${id}-libelle`} className="oto-field-label">
-        {PROFIL.tailleDuTexte}
-      </span>
-      <div role="group" aria-labelledby={`${id}-libelle`} aria-describedby={`${id}-aide`} className="flex flex-wrap items-center gap-2">
-        {options.map(({ valeur, libelle }) => (
-          <Button key={valeur || "standard"} size="sm" aria-pressed={choisi === valeur} onClick={() => field.onChange(valeur)}>
-            {libelle}
-          </Button>
-        ))}
-      </div>
-      <p id={`${id}-aide`} className="oto-field-hint">
-        {PROFIL.aideDeLaTaille}
-      </p>
-    </div>
+    <Field label={PROFIL.tailleDuTexte} hint={PROFIL.aideDeLaTaille}>
+      <Select options={TAILLES} {...register("text_size")} />
+    </Field>
   )
 }
 

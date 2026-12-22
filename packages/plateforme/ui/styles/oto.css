@@ -476,7 +476,7 @@
   --tr-mono:    0.12em;
 }
 
-/* Taille du texte des pages : celle choisie par la personne (Profil, `text_size`, `TEXT_SIZES` de `schemas/profile.ts`) : la coque la porte (`data-oto-text-size`, `CoquilleOto`), le corps d'un document la prend (`.oto-island-body[data-reading]` : lecture, éditeur de blocs, visionneuse ; `content.css` et `blocks.css` lisent ces jetons) ; le reste de l'interface garde son échelle. Sans choix, aucun attribut, rien ne change. Les jetons sont redéclarés sur le corps : déclarés en px sur `.oto` (ci-dessus), ils y arrivent déjà résolus, comme `--text-*` de Tailwind qui en dérivent ; d'où l'échelle recopiée ici. Rien sous 11 px (§ Typographie) ; la micro-étiquette mono reste à 10 px. */
+/* Taille du texte des pages : celle choisie par la personne (Profil, `text_size`, `TEXT_SIZES` de `schemas/profile.ts`) : la coque la porte (`data-oto-text-size`, `CoquilleOto`), le corps d'un document la prend (`.oto-island-body[data-reading]` : lecture, éditeur de blocs, visionneuse ; `content.css` et `blocks.css` lisent ces jetons) ; le reste de l'interface garde son échelle. Sans choix, aucun attribut, rien ne change. Les jetons sont redéclarés sur le corps : déclarés en px sur `.oto` (ci-dessus), ils y arrivent déjà résolus, comme `--text-*` de Tailwind qui en dérivent ; d'où l'échelle recopiée ici. Un grand titre reste à 28 px au plus : le titre de la page, qui ne change pas de taille, en fait 30 sur un téléphone. Rien sous 11 px (§ Typographie) ; la micro-étiquette mono reste à 10 px. */
 .oto[data-oto-text-size="small"]  { --oto-text-scale: 0.92; }
 .oto[data-oto-text-size="large"]  { --oto-text-scale: 1.15; }
 .oto[data-oto-text-size="larger"] { --oto-text-scale: 1.3; }
@@ -488,7 +488,7 @@
   --fs-md:   calc(15px * var(--oto-text-scale));
   --fs-lg:   calc(17px * var(--oto-text-scale));
   --fs-xl:   calc(20px * var(--oto-text-scale));
-  --fs-2xl:  calc(24px * var(--oto-text-scale));
+  --fs-2xl:  min(28px, calc(24px * var(--oto-text-scale)));
   --fs-3xl:  calc(30px * var(--oto-text-scale));
   --fs-4xl:  calc(38px * var(--oto-text-scale));
   --text-xs:   var(--fs-xs);
