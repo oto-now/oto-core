@@ -3,6 +3,7 @@
 // (`database-patterns.md`, « une fenêtre entre deux instructions … se rend déterministe »). Sans ce module, chaque test
 // recopierait sa lecture de `pg_locks` et sa promesse à résoudre de l'extérieur.
 import type postgres from "postgres"
+import { exchangePlaces } from "../../packages/plateforme/server/connectors/exchange-slots"
 
 /** Une promesse que le test résout de l'extérieur. */
 export function deferred(): { promise: Promise<void>; resolve: () => void } {
@@ -37,6 +38,20 @@ export async function waitsForAdvisoryLock(admin: postgres.Sql, classid: number,
   while (Date.now() < until) {
     if ((await advisoryLocks(admin, classid, key)).waiting > 0) return true
     await new Promise((done) => setTimeout(done, 20))
+  }
+  return false
+}
+
+/**
+ * Vrai dès qu'un échange de jeton de ce processus attend (`exchange-slots.ts`) : une place, ou de réessayer parce qu'une
+ * autre transaction tient le verrou de son compte ; il n'attend jamais dans la base, `pg_locks` ne le montre pas. Faux si
+ * aucun n'attend dans `withinMs`.
+ */
+export async function waitsForExchange(withinMs = 5_000): Promise<boolean> {
+  const until = Date.now() + withinMs
+  while (Date.now() < until) {
+    if (exchangePlaces().waiting > 0) return true
+    await new Promise((done) => setTimeout(done, 5))
   }
   return false
 }

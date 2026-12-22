@@ -7,7 +7,7 @@ import type { PlatformDb } from "../db"
 import { inTransaction, PlatformError } from "../errors"
 import type { Tx } from "../sql"
 import type { StoredToken, TokenStore } from "./auth"
-import { withExchangePlace } from "./exchange-slots"
+import { HELD_ELSEWHERE, withExchangePlace, type ExchangeOwner } from "./exchange-slots"
 import { decryptToken, encryptCredential, encryptToken } from "./vault"
 
 /**
@@ -26,8 +26,6 @@ export type AccountReopening = { reopen: (ciphertext: string) => Record<string, 
 
 /** La classe du verrou consultatif des échanges de jeton d'un compte, clé `account_id` (`database-patterns.md`). */
 export const TOKEN_EXCHANGE_LOCK = 7701
-/** Un verrou attendu au-delà de sa borne : `lock_timeout` (55P03), ou `statement_timeout` (57014), armés à la même durée. */
-const LOCK_WAIT_EXPIRED = new Set(["55P03", "57014"])
 
 /**
  * Refuse un compte dont le secret a été posé, pendant l'appel, pour une autre liaison que celle de la définition qui
@@ -59,26 +57,16 @@ async function readToken(sql: Tx, accountId: string, opened: OpenedSecret): Prom
 }
 
 /**
- * Prend le verrou des échanges du compte (`pg_advisory_xact_lock`, classe 7701), rendu à la fin de la transaction.
- * L'attente, et la transaction entière, sont bornées par `boundMs` (`exchangeBoundMs`) : `lock_timeout` et
- * `statement_timeout` le temps de l'attente, `idle_in_transaction_session_timeout` jusqu'à la fin, pour que la base coupe
- * un échange qui ne finit pas et rende son verrou. L'attente expirée est un refus à rejouer (`upstream_error`).
+ * Prend le verrou des échanges du compte (`pg_try_advisory_xact_lock`, classe 7701), rendu à la fin de la transaction ;
+ * `false`, sans attendre, si un autre processus le tient : la connexion et la place de l'échange se rendent, et il
+ * réessaie (`withExchangePlace`). Le verrou pris, `idle_in_transaction_session_timeout` borne la transaction à `boundMs`
+ * (`exchangeBoundMs`), pour que la base coupe un échange qui ne finit pas et rende son verrou.
  */
-async function lockExchanges(sql: Tx, accountId: string, boundMs: number): Promise<void> {
-  const bound = `${Math.ceil(boundMs)}ms`
-  const [kept] = await sql<{ statement: string; lock: string }[]>`
-    select pg_catalog.current_setting('statement_timeout') as statement, pg_catalog.current_setting('lock_timeout') as lock`
-  await sql`select pg_catalog.set_config('statement_timeout', ${bound}, true), pg_catalog.set_config('lock_timeout', ${bound}, true),
-                   pg_catalog.set_config('idle_in_transaction_session_timeout', ${bound}, true)`
-  try {
-    await sql`select pg_catalog.pg_advisory_xact_lock(${TOKEN_EXCHANGE_LOCK}, pg_catalog.hashtext(${accountId}::text))`
-  } catch (error) {
-    const code = (error as { code?: unknown }).code
-    if (typeof code !== "string" || !LOCK_WAIT_EXPIRED.has(code)) throw error
-    console.error(`[platform] tokenStore: account ${accountId} still held by another token exchange after ${bound}`)
-    throw new PlatformError("upstream_error", "Another call is still renewing the token of this account. Retry later.")
-  }
-  await sql`select pg_catalog.set_config('statement_timeout', ${kept.statement}, true), pg_catalog.set_config('lock_timeout', ${kept.lock}, true)`
+async function lockExchanges(sql: Tx, accountId: string, boundMs: number): Promise<boolean> {
+  const [{ locked }] = await sql<{ locked: boolean }[]>`
+    select pg_catalog.pg_try_advisory_xact_lock(${TOKEN_EXCHANGE_LOCK}, pg_catalog.hashtext(${accountId}::text)) as locked`
+  if (locked) await sql`select pg_catalog.set_config('idle_in_transaction_session_timeout', ${`${Math.ceil(boundMs)}ms`}, true)`
+  return locked
 }
 
 /**
@@ -111,12 +99,14 @@ function unwritten(accountId: string, missed: "gone" | "no_use" | "unexplained")
  * l'écriture vaut contre sa version relue ; la liaison du secret se revérifie à chaque lecture (`requireSameOrigin`), et
  * ce que l'appelant relit sous ce verrou (`underLock`) avant toute demande. Une écriture sans ligne hors de ce cas (le compte supprimé, ou dont l'appelant
  * ne se sert plus, pendant l'appel) lève un refus nommé (`unwritten`) : le jeton n'est jamais perdu en silence. Avant
- * toute connexion, l'échange prend une place parmi ceux du processus (`withExchangePlace`, deux à la fois). La transaction
+ * toute connexion, l'échange prend une place parmi ceux du processus (`withExchangePlace` : deux à la fois, une par compte,
+ * une par organisation pour ses connecteurs privés). La transaction
  * reste ouverte pendant la demande au tiers, bornée par `exchangeBoundMs` (le délai court d'un échange,
  * `TOKEN_EXCHANGE_TIMEOUT_MS`) : un verrou de session ne tiendrait pas derrière le pooler en mode transaction, et un verrou
  * rendu avant la réponse laisserait un second échange présenter le même jeton de rafraîchissement.
  */
-export function tokenStore(db: PlatformDb, accountId: string, opened: OpenedSecret, { reopen, underLock }: AccountReopening): TokenStore {
+export function tokenStore(db: PlatformDb, owner: ExchangeOwner, opened: OpenedSecret, { reopen, underLock }: AccountReopening): TokenStore {
+  const { accountId } = owner
   return {
     read: () => inTransaction(db, "tokenStore: account_token", (sql) => readToken(sql, accountId, opened)),
     async write({ token, expiresAt, scopes }: StoredToken, secret?: Readonly<Record<string, string>>) {
@@ -154,12 +144,12 @@ export function tokenStore(db: PlatformDb, accountId: string, opened: OpenedSecr
       throw unwritten(accountId, outcome.missed)
     },
     exclusive: (boundMs, run) =>
-      withExchangePlace(boundMs, () =>
+      withExchangePlace(owner, boundMs, () =>
         inTransaction(
           db,
           "tokenStore: token exchange",
           async (sql) => {
-            await lockExchanges(sql, accountId, boundMs)
+            if (!(await lockExchanges(sql, accountId, boundMs))) return HELD_ELSEWHERE
             const [row] = await sql<{ secret: string | null; version: string | null; secret_origin: string | null }[]>`
               select platform.account_secret(${accountId}) as secret, to_json(a.secret_updated_at) #>> '{}' as version, a.secret_origin
                 from platform.accounts a where a.id = ${accountId}`

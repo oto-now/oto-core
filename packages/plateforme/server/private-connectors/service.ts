@@ -57,7 +57,9 @@ const modeOf = (binding: string): ConnectionMode => (isConsentBinding(binding) ?
  * Ce qu'a donné un contrôle à blanc : l'espace servi lu dans la définition, ses problèmes, ce qui est servi sous lui, et,
  * pour une définition acceptée dont l'origine change, les comptes touchés (`origin`, `null` sinon). `application` : pour
  * une définition acceptée à consentement, l'état qu'aura son application OAuth une fois servie, même si aucune adresse ne
- * change (un connecteur retiré a perdu la sienne) ; `null` sinon.
+ * change (un connecteur retiré a perdu la sienne) ; `null` sinon. `tokenAddress` : l'adresse du jeton avant et après, quand
+ * elle change sous la même liaison (son chemin seul) : comptes et application servent toujours, à la nouvelle adresse ;
+ * `null` sinon.
  */
 export type PrivateConnectorCheck = {
   namespace: string | null
@@ -65,6 +67,7 @@ export type PrivateConnectorCheck = {
   current: PrivateConnectorView | null
   origin: OriginChange | null
   application: ApplicationState | null
+  tokenAddress: { from: string; to: string } | null
 }
 
 /** Ce qu'a donné un enregistrement ou un retour : une version neuve, rien à changer (déjà servie), ou un refus nommé. */
@@ -176,14 +179,27 @@ async function judged(db: PlatformDb, identity: Identity, document: unknown): Pr
   const problems = [...(await privateConnectorProblems(document, reservedNamespaces())), ...(await hostNamespaceProblem(db, identity, namespace))]
   const row = namespace ? await inTransaction(db, "checkPrivateConnector: current", (sql) => rowOf(sql, identity.org.id, namespace)) : null
   const current = row ? viewOf(row) : null
-  if (problems.length > 0) return { namespace, problems, current, origin: null, application: null }
+  if (problems.length > 0) return { namespace, problems, current, origin: null, application: null, tokenAddress: null }
   const to = secretOrigin(document)
   const application = isConsentBinding(to) ? await applicationFor(db, identity, current, to) : null
   const from = current ? secretOrigin(current.document) : null
-  if (!current || from === null || from === to) return { namespace, problems, current, origin: null, application }
+  if (!current || from === null || from === to) return { namespace, problems, current, origin: null, application, tokenAddress: current ? tokenAddressChange(current.document, document) : null }
   const mode = modeOf(from) === modeOf(to) ? null : { from: modeOf(from), to: modeOf(to) }
   const origin = { from, to, accounts: await rekeyedAccounts(db, identity, current.key, to), mode }
-  return { namespace, problems, current, origin, application }
+  return { namespace, problems, current, origin, application, tokenAddress: null }
+}
+
+/** L'adresse du jeton d'une définition, là où part le secret d'un client ; `null` sans elle. */
+function tokenAddressOf(document: unknown): string | null {
+  const connector = isJsonObject(document) && isJsonObject(document.connector) ? document.connector : {}
+  const address = isJsonObject(connector.auth) ? connector.auth.token_url : undefined
+  return typeof address === "string" && URL.canParse(address) ? new URL(address).href : null
+}
+
+/** L'adresse du jeton avant et après, si elle change d'une définition à l'autre ; `null` sinon, ou si l'une n'en a pas. */
+function tokenAddressChange(served: unknown, next: unknown): PrivateConnectorCheck["tokenAddress"] {
+  const [from, to] = [tokenAddressOf(served), tokenAddressOf(next)]
+  return from !== null && to !== null && from !== to ? { from, to } : null
 }
 
 /** L'état de l'application OAuth du connecteur sous la liaison `to` ; un connecteur neuf n'en a pas. */

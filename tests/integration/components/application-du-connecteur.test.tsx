@@ -190,6 +190,19 @@ describe("the OAuth application of a private connector, for an administrator", (
     expect(envois()).toEqual([{ url: `/api/platform/admin/connector-applications/${CLE}`, methode: "DELETE", corps: undefined }])
   })
 
+  it("should show the application a connector back to a key still keeps only to remove it: no entry, no return address, no destination", async () => {
+    fetchMock.mockResolvedValue(reponse(200, { data: { application: null } }))
+    render(avecApplication({ ...POSEE, state: "unused", sentTo: null, otherAddresses: [], redirectUri: null }))
+    expect(ilot().getByText("Inutilisée")).toBeInTheDocument()
+    expect(ilot().getByText(/^ERP se connecte maintenant par une clé : cette application, enregistrée le .+, ne sert plus\. Son secret reste gardé, chiffré, jusqu'à ce que vous la retiriez\. Identifiant : client-erp\.$/)).toBeInTheDocument()
+    expect([ilot().queryByRole("textbox"), ilot().queryByLabelText("Secret de l'application (client_secret)"), ilot().queryByText(/Adresse de retour|sera envoyé/), ilot().queryByRole("button", { name: /Remplacer/ })]).toEqual([null, null, null, null])
+    fireEvent.click(ilot().getByRole("button", { name: "Retirer l'application de ERP" }))
+    expect(ilot().getByText(/Rien ne change pour les clés en service/)).toBeInTheDocument()
+    fireEvent.click(ilot().getByRole("button", { name: "Retirer l'application" }))
+    await waitFor(() => expect(rafraichir).toHaveBeenCalledOnce())
+    expect(envois()).toEqual([{ url: `/api/platform/admin/connector-applications/${CLE}`, methode: "DELETE", corps: undefined }])
+  })
+
   it("should no longer say « enregistrée » once the application just entered is removed", async () => {
     fetchMock.mockImplementation(async (_url, init) => reponse(200, { data: { application: init?.method === "DELETE" ? ABSENTE : POSEE } }))
     const { rerender } = render(avecApplication(ABSENTE))

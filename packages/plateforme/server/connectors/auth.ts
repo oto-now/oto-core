@@ -21,7 +21,7 @@ import { requestJson, requestToken, type ApiRequest, type ConnectorApi, type Fet
 import { consentAccessToken, prepareUserConsent, usableToken, type UserConsentAuth } from "./oauth-user"
 import { prepareServiceAccount, serviceAccountToken, type ServiceAccountAuth } from "./service-account"
 import { addressProblem, resolveAddress, type AccountSettings, type AddressSpec } from "./settings"
-import { basicOf, clientPlacement, exchangeBoundMs, expiryOf, givenRefreshToken, sayableTokenError, tokenEndpointApi, tokenPrefix } from "./token-endpoint"
+import { basicOf, clientPlacement, exchangeBoundMs, expiryOf, givenAccessToken, givenRefreshToken, sayableTokenError, tokenEndpointApi, tokenPrefix } from "./token-endpoint"
 
 const HEADER_NAME = /^[A-Za-z0-9-]+$/
 const QUERY_NAME = /^[A-Za-z0-9_.-]+$/
@@ -394,16 +394,12 @@ async function exchangeNow(exchange: Exchange, credential: AccountCredential, se
   const api = tokenEndpointApi(label, address.url, exchange.timeoutMs)
   const fetcher = exchange.fetcherFor(address.guarded)
   const answer = auth.kind === "refresh_token" ? await refreshAnswer(api, request, fetcher) : await clientAnswer(api, request, fetcher)
-  const token = isJsonObject(answer) ? answer.access_token : undefined
-  if (typeof token !== "string" || !token) {
-    console.error(`[platform] connector ${label}: token answer without access_token`)
-    throw new PlatformError("upstream_error", `${label} sent an unreadable token answer. Retry later.`)
-  }
+  const { token, answer: given } = givenAccessToken(answer, label)
   const now = Date.now()
   const held = auth.kind === "refresh_token" ? credential.fields[auth.refreshToken] : null
-  const given = auth.kind === "refresh_token" ? givenRefreshToken(answer as Record<string, unknown>, label) : null
-  const rotated = auth.kind === "refresh_token" && given !== null && given !== held ? { [auth.refreshToken]: given } : undefined
-  const written = await credential.tokens.write({ token, expiresAt: expiryOf(answer as Record<string, unknown>, auth.expiresInDefault, now) }, rotated)
+  const refreshed = auth.kind === "refresh_token" ? givenRefreshToken(given, label) : null
+  const rotated = auth.kind === "refresh_token" && refreshed !== null && refreshed !== held ? { [auth.refreshToken]: refreshed } : undefined
+  const written = await credential.tokens.write({ token, expiresAt: expiryOf(given, auth.expiresInDefault, now) }, rotated)
   if (!written) {
     console.error(`[platform] connector ${label}: account ${exchange.accountId} changed during the token exchange, its token not kept`)
     return token
