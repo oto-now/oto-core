@@ -53,6 +53,7 @@ export const ORG_TABLES = [
   deleted('host_apis'),
   deleted('private_connectors'),
   deleted('private_connector_versions'),
+  deleted('private_connector_applications'),
   deleted('connector_consents'),
   deleted('hosted_link_requests'),
   deleted('sim_outbox'),

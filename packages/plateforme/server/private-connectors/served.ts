@@ -16,6 +16,7 @@ import type { PlatformDb } from "../db"
 import { inTransaction } from "../errors"
 import type { Identity } from "../identity"
 import { isJsonObject } from "../json"
+import { consentBinding } from "./binding"
 import { addressesOf } from "./validation"
 
 /** La clé interne d'un connecteur privé, celle que nomment ses comptes (`platform.private_connectors.name`). */
@@ -36,23 +37,38 @@ type Kept = { version: number; served: ServedPrivateConnector | null }
  */
 const kept = new Map<string, Map<string, Kept>>()
 
-/** Aucun don de l'hôte (ni application OAuth, ni champ de l'hôte, ni branchement hébergé), et le transport gardé. */
+/**
+ * Aucun don de l'hôte (ni application OAuth, ni champ de l'hôte, ni branchement hébergé), et le transport gardé.
+ * L'application OAuth d'un connecteur privé est celle de son organisation, lue à chaque usage (`application.ts`) : gardée
+ * ici avec la version, une application remplacée ou retirée continuerait de servir sur les autres processus.
+ */
 const GUARDED = { application: null, hostCredentials: null, hostedLinks: null, guarded: true as const }
 
-/**
- * Les adresses de `addressesOf` vers lesquelles un secret ne part jamais : le logo, lu sans secret (et jamais lu pour un
- * connecteur privé), et l'adresse d'autorisation, ouverte par le navigateur de la personne (`oauth2_user`, hors V1).
- */
-const UNBOUND_PLACES = new Set(["connector.logo_domain", "connector.auth.authorize_url"])
+/** L'adresse de `addressesOf` vers laquelle un secret ne part jamais : le logo, lu sans secret (et jamais lu pour un connecteur privé). */
+const UNBOUND_PLACES = new Set(["connector.logo_domain"])
 
 /**
- * L'origine à laquelle un secret d'un connecteur privé est lié : les origines (`https://hôte`) des adresses fixes que la
- * validation contrôle (`addressesOf`), hors de celles où aucun secret ne part (`UNBOUND_PLACES`), triées, séparées par
- * une espace. Une adresse que la validation admettrait un jour entre ainsi d'elle-même dans l'origine.
+ * La liaison d'un secret d'un connecteur privé (`binding.ts`), tirée des adresses fixes que la validation contrôle
+ * (`addressesOf`). Pour une clé : leurs origines (`https://hôte`), hors du logo (`UNBOUND_PLACES`), triées, séparées par
+ * une espace ; une adresse que la validation admettrait un jour y entre d'elle-même. Pour un consentement
+ * (`oauth2_user`) : le mode et l'origine de chaque rôle, la page d'autorisation comprise : aucun secret n'y part, mais une
+ * page remplacée sous la confiance donnée à l'ancienne ferait consentir ailleurs.
  */
 export function secretOrigin(document: unknown): string {
   const connector = isJsonObject(document) && isJsonObject(document.connector) ? document.connector : {}
   const bound = addressesOf(connector).filter(([place, address]) => !UNBOUND_PLACES.has(place) && URL.canParse(address))
+  if (isJsonObject(connector.auth) && connector.auth.kind === "oauth2_user") {
+    const at = (place: string) => {
+      const found = bound.find(([candidate]) => candidate === place)
+      return found && new URL(found[1]).origin
+    }
+    return consentBinding({
+      token: at("connector.auth.token_url"),
+      authorize: at("connector.auth.authorize_url"),
+      api: at("connector.base_url"),
+      identity: at("connector.auth.identity.url"),
+    })
+  }
   return [...new Set(bound.map(([, address]) => new URL(address).origin))].sort().join(" ")
 }
 
@@ -76,9 +92,10 @@ export function declaredVersion(row: ServedRow, document: unknown): ServedPrivat
     console.error(`[platform] private connector ${row.name} v${row.version} no longer declares, not served (${error instanceof Error ? error.message : String(error)})`)
     return null
   }
-  const privateConnector = { keyless: isKeylessConnector(row.name, { declared: () => connector }), description: connector.definition.description ?? null }
+  const origin = secretOrigin(document)
+  const privateConnector = { keyless: isKeylessConnector(row.name, { declared: () => connector }), description: connector.definition.description ?? null, origin }
   const functions = connector.functions.map((fn): CatalogFunction => ({ ...fn, connector: row.name, privateConnector }))
-  return { key: row.name, namespace: row.namespace, version: row.version, origin: secretOrigin(document), connector: { ...connector, functions } }
+  return { key: row.name, namespace: row.namespace, version: row.version, origin, connector: { ...connector, functions } }
 }
 
 /**

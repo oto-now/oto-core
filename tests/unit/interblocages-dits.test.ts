@@ -28,8 +28,9 @@ const deadlock = () => new PlatformError("conflict", "Another change ran at the 
 
 /** Le retour du navigateur sur `GET <ressource>/callback` : la query de l'adresse où la route le renvoie. */
 async function retour(routes: ResourceRoutes, ressource: string): Promise<Record<string, string>> {
-  const route = routes.GET
-  if (!route || Array.isArray(route)) throw new Error(`${ressource}: one GET route expected`)
+  // La première : l'adresse de retour sans clé, celle des connecteurs de l'instance.
+  const route = [routes.GET].flat()[0]
+  if (!route) throw new Error(`${ressource}: a GET route expected`)
   const request = new Request(`${ORIGIN}/api/platform/${ressource}/callback?request=r`)
   const context = { db: {} as PlatformDb, identity: {} as Identity, request, params: ["callback"], body: undefined, origin: ORIGIN, linkOrigin: ORIGIN }
   const result = await (route as { handle: (context: unknown) => Promise<{ redirect?: string }> }).handle(context)
@@ -44,6 +45,13 @@ describe("the return of a consent or a hosted link on a deadlock", () => {
     vi.mocked(completeConnectorConsent).mockRejectedValueOnce(deadlock()).mockRejectedValueOnce(new PlatformError("conflict", "Label taken."))
     expect(await retour(connectorConsentRoutes, "connector-consent")).toEqual({ consent: "failed", reason: "deadlock" })
     expect(await retour(connectorConsentRoutes, "connector-consent")).toEqual({ consent: "failed", reason: "conflict" })
+    // Un connecteur privé ou son application changés entre le départ et le retour : leur raison, jamais « nom pris ».
+    for (const reason of ["application_missing", "application_stale", "application_changed", "definition_changed"]) {
+      vi.mocked(completeConnectorConsent).mockRejectedValueOnce(new PlatformError("conflict", "Changed.", { reason }))
+      expect(await retour(connectorConsentRoutes, "connector-consent")).toEqual({ consent: "failed", reason })
+    }
+    vi.mocked(completeConnectorConsent).mockRejectedValueOnce(new PlatformError("forbidden", "Limit.", { reason: "limit" }))
+    expect(await retour(connectorConsentRoutes, "connector-consent")).toEqual({ consent: "failed", reason: "forbidden" })
 
     vi.mocked(linkHostedAccount)
       .mockRejectedValueOnce(deadlock())

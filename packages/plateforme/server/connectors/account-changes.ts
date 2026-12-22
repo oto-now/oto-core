@@ -12,7 +12,8 @@ import { holdAccountLimits, orgLimits, requireAccountCapacity, seatsConnector, t
 import { ownerNames } from "../directory"
 import { connectorScopeFor } from "../private-connectors/served"
 import type { Tx } from "../sql"
-import { accountOwner, accountRows } from "./account-rows"
+import { outdatedOf } from "./account-outdated"
+import { accountOwner, accountRows, type AccountRow } from "./account-rows"
 import { accountView, labelTaken, managedAccount, summary, type AccountSummary } from "./accounts"
 import { openConnectorForAccount } from "./activations"
 import { closedConnector } from "./adoption"
@@ -57,7 +58,8 @@ async function managedView(db: PlatformDb, identity: Identity, id: string, servi
     console.error(`[platform] ${service}: account ${id} written but not read back`)
     throw new PlatformError("internal", "Internal error.")
   }
-  return accountView(row, ACCOUNT_LEVELS.manage, await ownerNames(db, identity.org.id, [row]))
+  const scope = await connectorScopeFor(db, identity, row.connector)
+  return accountView(row, ACCOUNT_LEVELS.manage, await ownerNames(db, identity.org.id, [row]), scope.secretOrigin(row.connector))
 }
 
 /**
@@ -108,11 +110,16 @@ export async function updateAccount(db: PlatformDb, identity: Identity, input: u
  * `seat_removed` ou `member_removed` reviendrait sans siège. `seatless` : sans siège valide, l'appelant n'écrit rien et
  * refuse (`seatRequired`, hors de la transaction) ; au plafond, le refus de la limite ; une source de limites qui
  * répond sans `host_seats_max` pour un connecteur à sièges, pour un compte relié, `internal`. Les capacités de l'hôte
- * (`scope.limits`) sont lues avant la transaction, comme toute capacité.
+ * (`scope.limits`) sont lues avant la transaction, comme toute capacité. `served` : la liaison de la version servie d'un
+ * connecteur privé (`AccountCapacity`), `null` pour tout autre.
  */
-export async function reactivationRefusal(sql: Tx, scope: LimitScope, account: { id: string; connector: string; owner: AccountOwnerRef }): Promise<"seatless" | null> {
-  const { id, connector, owner } = account
-  await requireAccountCapacity(sql, scope, { connector, owner, except: id })
+export async function reactivationRefusal(
+  sql: Tx,
+  scope: LimitScope,
+  account: { id: string; connector: string; owner: AccountOwnerRef; served: string | null },
+): Promise<"seatless" | null> {
+  const { id, connector, owner, served } = account
+  await requireAccountCapacity(sql, scope, { connector, owner, except: id, served })
   // Un connecteur à sièges : un compte personnel relié chez le tiers ne se réactive qu'avec un siège valide de sa personne.
   if (owner.kind !== "user" || owner.userId === null || !seatsConnector(connector)) return null
   const [{ linked }] = await sql<{ linked: boolean }[]>`select platform.account_linked_id(${id}) is not null as linked`
@@ -123,6 +130,26 @@ export async function reactivationRefusal(sql: Tx, scope: LimitScope, account: {
   // désignation en cours finit avant, un retrait suivant désactive de nouveau ce compte.
   if (seatsMax !== null && !(await holdsSeatIn(sql, { orgId: scope.identity.org.id, userId: owner.userId, connector, max: seatsMax }))) return "seatless"
   return null
+}
+
+/**
+ * Vrai pour un compte qu'un connecteur privé a mis de côté en changeant de mode (`outdatedOf`, motif `mode`), et qu'une
+ * écriture reprendrait sous la liaison servie : il n'était pas compté, il le redevient. Pas un compte
+ * désactivé, qui ne l'est ni avant ni après : sa réactivation contrôle.
+ */
+export function takesBack(account: { status: string; secret_origin: string | null }, served: string | null): boolean {
+  return account.status !== "disabled" && outdatedOf(account, served) === "mode"
+}
+
+/**
+ * Le contrôle d'une clé posée sur un compte mis de côté (`takesBack`) : les capacités de l'hôte pour un compte de plus
+ * (`requireAccountCapacity`), lues ici, hors de la transaction qui l'écrit, et à appeler en tête de celle-ci. Pour tout
+ * autre compte, rien n'est lu ni contrôlé.
+ */
+export async function takenBackGuard(db: PlatformDb, identity: Identity, account: AccountRow, served: string | null): Promise<(sql: Tx) => Promise<void>> {
+  if (!takesBack(account, served)) return async () => undefined
+  const scope: LimitScope = { db, identity, limits: await orgLimits(identity.org) }
+  return (sql) => requireAccountCapacity(sql, scope, { connector: account.connector, owner: accountOwner(account), except: account.id, served })
 }
 
 /** Un compte personnel de plus pour un connecteur : les capacités de l'hôte (`scope`), lues avant la transaction, et son propriétaire. */
@@ -151,7 +178,8 @@ export async function personalSeating(db: PlatformDb, identity: Identity, connec
  * à reconnecter, rien. `seatless` : sans siège valide ; un refus lève, et l'écriture s'annule avec la transaction. Le
  * nombre de comptes actifs est tenu sous le verrou des limites jusqu'à la fin de la transaction. L'état d'avant se lit
  * sans verrou de ligne : verrouiller les comptes ici inverserait l'ordre des verrous (limites, puis ligne de membre, puis
- * identifiants, que prend ensuite `link_hosted_account`).
+ * identifiants, que prend ensuite `link_hosted_account`). Un connecteur à compte hébergé est de l'instance, jamais privé
+ * (`served` nul).
  */
 export async function capacityGuard(sql: Tx, capacity: PersonalCapacity): Promise<(id: string) => Promise<"seatless" | null>> {
   const { scope, connector, owner } = capacity
@@ -163,10 +191,10 @@ export async function capacityGuard(sql: Tx, capacity: PersonalCapacity): Promis
   const before = new Map(rows.map((row) => [row.id, row.status]))
   return async (id) => {
     if (!before.has(id)) {
-      await requireAccountCapacity(sql, scope, { connector, owner, except: id })
+      await requireAccountCapacity(sql, scope, { connector, owner, except: id, served: null })
       return null
     }
-    return before.get(id) === "disabled" ? reactivationRefusal(sql, scope, { id, connector, owner }) : null
+    return before.get(id) === "disabled" ? reactivationRefusal(sql, scope, { id, connector, owner, served: null }) : null
   }
 }
 
@@ -198,7 +226,7 @@ export async function enableAccount(db: PlatformDb, identity: Identity, input: u
     async (sql) => {
       const opened = await openConnectorForAccount(sql, identity, row.connector, connectors)
       if (opened !== "open") return opened
-      if ((await reactivationRefusal(sql, scope, { id, connector: row.connector, owner })) === "seatless") return { seatless: true as const }
+      if ((await reactivationRefusal(sql, scope, { id, connector: row.connector, owner, served: connectors.secretOrigin(row.connector) })) === "seatless") return { seatless: true as const }
       return sql`update platform.accounts set status = 'active' where id = ${id} and status = 'disabled' returning id`
     },
     "server",

@@ -3,7 +3,9 @@
 // (les siens, ceux de ses équipes, de l'organisation, ceux qu'un autre partage avec elle), avec son accès, son état en
 // un mot et le geste qui le répare ; des filtres et une recherche tenus par l'adresse ; le détail d'un connecteur dans
 // un tiroir, ouvert par l'adresse (`detail-du-connecteur.tsx`) ; « Ajouter un connecteur » (`ajout-d-un-connecteur.tsx`) ;
-// l'issue du retour d'un consentement ; les sièges des services payés par l'application (`sieges-du-connecteur.tsx`).
+// l'issue du retour d'un consentement ; les sièges des services payés par l'application (`sieges-du-connecteur.tsx`) ;
+// pour un administrateur, l'application OAuth des connecteurs privés où chacun connecte son compte
+// (`application-du-connecteur.tsx`).
 // Sans connecteur, un état vide qui apprend à s'en servir : trois étapes, un mur de logos, le même pour un
 // administrateur. La gouvernance d'un administrateur est un geste sur l'outil, là où il apparaît : bloquer ou débloquer
 // un outil pour toute l'organisation, dans le catalogue de l'ajout et dans le détail. Server Component : il calcule les
@@ -14,7 +16,7 @@
 // § Écran Connecteurs). L'écran masque un geste, le service le décide.
 import type { ReactNode } from "react"
 import { Plug } from "@phosphor-icons/react/dist/ssr/Plug"
-import type { AccountOwnerChoices, AccountView, ConnectorAccountForm, DeactivationImpact, OrgConnector, OrgConnectorSeats, OrgLimitsView } from "../../../schemas"
+import type { AccountOwnerChoices, AccountView, ConnectorAccountForm, DeactivationImpact, OrgConnector, OrgConnectorApplication, OrgConnectorSeats, OrgLimitsView } from "../../../schemas"
 import type { Resultat } from "../../api/resultat"
 import { ErreurDeLecture } from "../../components/erreur-de-lecture"
 import { Island, IslandBody } from "../../ds/react/island"
@@ -23,6 +25,7 @@ import { Skeleton } from "../../ds/react/skeleton"
 import type { SujetsDeRegle } from "../../equipes/types"
 import { EnTeteDAdministration } from "../en-tete"
 import type { FilDeLEcran, LienDeLAdministration } from "../types"
+import { ApplicationDuConnecteur } from "./application-du-connecteur"
 import { AjoutDUnConnecteur } from "./ajout-d-un-connecteur"
 import { outilsAAjouter, type CompteExistant, type MonConnecteur } from "./catalogue-des-connecteurs"
 import { DetailDuConnecteur } from "./detail-du-connecteur"
@@ -30,7 +33,7 @@ import { estAMoi, etatDuCompte, fonctionne, formulaireDuCompte, sansAcces } from
 import { adresseDeLaVue, bloquePar, fonctionsDe, libelleDuConnecteur, lignesDesConnecteurs, logoDe, type PartagesDuCompte, type VueDesConnecteurs } from "./lignes-des-connecteurs"
 import { ListeDesConnecteurs } from "./liste-des-connecteurs"
 import { PartageAuRetour } from "./partage-au-retour"
-import { CONNEXION_NON_CONFIGUREE, ECHEC_DU_TIERS, SANS_SIEGE } from "./refus-des-connecteurs"
+import { APPLICATION_EN_ATTENTE, CONNEXION_NON_CONFIGUREE, ECHEC_DU_TIERS, SANS_SIEGE } from "./refus-des-connecteurs"
 import { MesSieges, SiegesDuConnecteur } from "./sieges-du-connecteur"
 
 /** Ce que la page lit pour l'écran : les comptes que la personne voit, le catalogue, leurs partages, et à qui partager. */
@@ -61,6 +64,11 @@ export type DonneesDesConnecteurs = {
    * des sièges.
    */
   sieges?: OrgConnectorSeats[]
+  /**
+   * L'application OAuth de chaque connecteur privé où chacun connecte son compte (`orgConnectorApplications`), posée ou
+   * non : vide pour qui n'administre pas. Absente : aucun îlot, et personne ne peut l'enregistrer.
+   */
+  applications?: OrgConnectorApplication[]
 }
 
 /**
@@ -119,6 +127,10 @@ const ECHECS_DU_CONSENTEMENT: Readonly<Record<string, string>> = {
   ambiguous_candidates: "Plusieurs comptes pourraient correspondre à cette demande ; rien n'a été rangé. Recommencez dans quelques minutes.",
   forbidden: "Ce connecteur ne peut pas être connecté par vous.",
   seat_required: SANS_SIEGE,
+  // Un connecteur privé : son application OAuth, ou ses adresses, ont bougé avant ou pendant la connexion.
+  ...APPLICATION_EN_ATTENTE,
+  application_changed: "L'application OAuth de cet outil a été remplacée pendant la connexion ; rien n'a été rangé. Recommencez.",
+  definition_changed: "Une adresse de cet outil a changé pendant la connexion ; rien n'a été rangé. Recommencez.",
 }
 
 /**
@@ -295,6 +307,11 @@ function Sieges({ donnees }: { donnees: DonneesDesConnecteurs }) {
   )
 }
 
+/** L'application OAuth de chaque connecteur privé où chacun connecte son compte, même sans aucun compte encore. */
+function Applications({ donnees }: { donnees: DonneesDesConnecteurs }) {
+  return (donnees.applications ?? []).map((application) => <ApplicationDuConnecteur key={application.connector} application={application} />)
+}
+
 // `data-entete-empile`, posé sur la phrase : elle passe sous le titre, et sous 640 px le titre, la phrase et le bouton
 // s'empilent (variante opt-in de `product.css`, sans effet avec un fil d'Ariane).
 /**
@@ -322,6 +339,7 @@ export function EcranConnecteurs({ resultat, moi, vue, Lien, ici, consentement }
         <div className="flex flex-col gap-6">
           <Liste donnees={lu} moi={moi} vue={vue} ici={ici} />
           <Sieges donnees={lu} />
+          <Applications donnees={lu} />
           <Detail donnees={lu} moi={moi} vue={vue} ici={ici} />
         </div>
       ) : (

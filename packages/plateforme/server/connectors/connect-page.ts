@@ -48,6 +48,11 @@ export async function connectionStep(db: PlatformDb, identity: Identity, input: 
   const accessName = plan.access?.name ?? null
   const others = plan.gesture === "admin_activation" ? [] : keepSpace(accessChoices(plan.connector, accessName, scope), space)
   const offered = others.length > 0 ? { others } : {}
+  // Un connecteur privé sans application OAuth qui serve : la page dit à qui la demander, sans bouton (`application`).
+  if (plan.application) {
+    const { state, url } = plan.application
+    return { kind: "authorize", gesture: "oauth", ...base, application: { state, url, administrators: plan.application.administrators } }
+  }
   if (!plan.byCaller) return { kind: "ask_admin", ...base, url: plan.url, administrators: plan.administrators, ...offered }
   if (plan.gesture === "admin_activation") return { kind: "activate", ...base }
   if (plan.gesture === "oauth" || plan.gesture === "hosted_link") {
@@ -125,5 +130,5 @@ async function accountKeyStep(db: PlatformDb, identity: Identity, input: Connect
     throw new PlatformError("internal", "Internal error.")
   }
   const names = await ownerNames(db, identity.org.id, [row])
-  return { kind: "account_key", connector: row.connector, label, space: spaceParam(space), account: accountView(row, ACCOUNT_LEVELS.manage, names), form }
+  return { kind: "account_key", connector: row.connector, label, space: spaceParam(space), account: accountView(row, ACCOUNT_LEVELS.manage, names, scope.secretOrigin(row.connector)), form }
 }

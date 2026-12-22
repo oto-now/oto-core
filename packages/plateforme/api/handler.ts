@@ -52,7 +52,7 @@ import {
   accountUpdateRoute,
   departedAccountsRoute,
 } from "./admin/accounts"
-import { activationRoute, connectorProbeRoute, connectorSeatAssignmentRoute, connectorSeatRemovalRoute, connectorSeatsRoute, deactivationRoute } from "./admin/connectors"
+import { activationRoute, connectorApplicationRemovalRoute, connectorApplicationRoute, connectorProbeRoute, connectorSeatAssignmentRoute, connectorSeatRemovalRoute, connectorSeatsRoute, deactivationRoute } from "./admin/connectors"
 import { flagRoute } from "./admin/flags"
 import { openEntryRoute, orgRoute } from "./admin/org"
 
@@ -137,7 +137,8 @@ const RESOURCES: Record<string, ResourceRoutes> = {
   // `admin/connectors/<nom>/probe` (sonde à blanc), `admin/accounts`, `admin/accounts/<id>` (libellé, description),
   // `admin/accounts/<id>/disable`, `…/enable`, `…/secret`, `…/probe`, `admin/accounts/<id>/share-journal` (lecture),
   // `admin/account-rules` et `admin/account-rules/<id>` (le partage d'un compte, pour qui le gère), `admin/flags`,
-  // `admin/connector-seats/<nom>[/<personne>]` (les sièges d'un connecteur à clé de l'hôte), `admin/accounts/departed`
+  // `admin/connector-seats/<nom>[/<personne>]` (les sièges d'un connecteur à clé de l'hôte),
+  // `admin/connector-applications/<clé>` (l'application OAuth d'un connecteur privé), `admin/accounts/departed`
   // (lecture) et `DELETE admin/accounts/<id>` (les comptes personnels des membres partis), départagées par leurs
   // segments fixes.
   admin: {
@@ -153,8 +154,9 @@ const RESOURCES: Record<string, ResourceRoutes> = {
       accountProbeRoute,
       accountRuleSettingRoute,
       connectorSeatAssignmentRoute,
+      connectorApplicationRoute,
     ],
-    DELETE: [deactivationRoute, accountRuleRemovalRoute, connectorSeatRemovalRoute, accountDeletionRoute],
+    DELETE: [deactivationRoute, accountRuleRemovalRoute, connectorSeatRemovalRoute, connectorApplicationRemovalRoute, accountDeletionRoute],
   },
   tables: tablesRoutes,
   profile: profileRoutes,
@@ -401,7 +403,7 @@ export async function handlePlateforme(request: Request, options: PlatformReques
     if (isUploadFormRoute(publicSegments, request.method)) return await uploadFormResponse(request, await uploads(), publicSegments)
     // Le retour commun des consentements, quand l'hôte en déclare un : le tiers y renvoie un navigateur sans session à
     // cette origine ; la demande désigne l'adresse de l'organisation, où le retour se fait sous la session.
-    if (isConsentReturnRoute(publicSegments, request.method)) return await consentReturnResponse(request)
+    if (isConsentReturnRoute(publicSegments, request.method)) return await consentReturnResponse(request, publicSegments)
     const session = await verifiedSession(request, options)
     if (!session) return errorResponse(authenticationRequired(), 401)
     const { db } = session

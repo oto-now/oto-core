@@ -33,6 +33,12 @@ export const CONNEXION_D_UN_CONNECTEUR = {
   administrateurs: (outil: string, noms: string) =>
     `Seul un administrateur de l'organisation peut activer ${outil} ou y connecter ce compte${noms ? ` : ${noms}` : ""}. Transmettez-lui ce lien :`,
   lien: "le lien de connexion",
+  /** Un connecteur privé dont l'application OAuth manque : à qui la demander, et où un administrateur l'enregistre. */
+  aDemander: (noms: string) => `À demander à : ${noms}.`,
+  siAdministrateur: "Vous êtes administrateur ?",
+  ouvrirConnecteurs: "Ouvrez l'écran Connecteurs",
+  sinonTransmettre: "Sinon, transmettez ce lien à un administrateur :",
+  lienDesConnecteurs: "le lien de l'écran Connecteurs",
   /** Un connecteur à plusieurs accès : la personne choisit le sien, jamais pris à sa place. */
   choisir: (outil: string) => `${outil} se connecte de plusieurs façons. Choisissez la vôtre :`,
   autres: "Ou connectez-vous autrement :",

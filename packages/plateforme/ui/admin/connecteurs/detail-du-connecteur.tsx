@@ -62,16 +62,19 @@ type Detail = { compte: AccountView; formulaire: ConnectorAccountForm | undefine
 const aSaCle = (compte: AccountView, formulaire: ConnectorAccountForm | undefined): formulaire is ConnectorAccountForm =>
   compte.viewerLevel === "manage" && compte.mode === "reel" && formulaire !== undefined && connexionDe(formulaire) === "saisie" && formulaire.fields.length + formulaire.settings.length > 0
 
+/** Bloqué, à remplacer, suspendu : tout appel serait refusé, un test n'y apprend rien. */
+const SANS_ESSAI: ReadonlySet<EtatDuCompte["code"]> = new Set(["bloque", "a_remplacer", "suspendu"])
+
 /**
  * L'état en un mot et sa précision, le geste chez le tiers quand il revient à la personne, et pour qui gère la clé
  * (« Remplacer la clé ») et le test, côte à côte.
  */
 function Etat({ compte, formulaire, etat, ici }: Detail) {
   const chezLeTiers = etat.geste === "connecter" || etat.geste === "reconnecter"
-  const gereUnReel = compte.viewerLevel === "manage" && compte.mode === "reel" && formulaire !== undefined && etat.code !== "bloque"
+  const gereUnReel = compte.viewerLevel === "manage" && compte.mode === "reel" && formulaire !== undefined && !SANS_ESSAI.has(etat.code)
   const echec = echecDuDernierTest(compte)
-  // L'outil bloqué, le connecteur à remplacer : leur précision tient une phrase entière, sur sa ligne.
-  const surSaLigne = etat.code === "bloque" || etat.code === "a_remplacer"
+  // Pour ceux-là, la précision tient une phrase entière, sur sa ligne.
+  const surSaLigne = SANS_ESSAI.has(etat.code)
   const ligne = (
     <p className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
       <span className="oto-etat inline-flex items-center gap-2 font-medium" data-state={etat.point}>
@@ -314,11 +317,11 @@ type DetailDuConnecteurProps = {
 export function DetailDuConnecteur({ compte, formulaire, outil, logo, fonctions, bloquePar, sansSonAcces, gouvernance, partages, sujets, moi, ici, fermer, partagerDAbord = false }: DetailDuConnecteurProps) {
   const etat = etatDuCompte(compte, formulaire, moi, { bloquePar, sansSonAcces })
   const gere = compte.viewerLevel === "manage"
-  // Un connecteur éteint (désactivé, outil bloqué) ne sert à personne : ni mode d'emploi, ni niveau à demander.
-  const eteint = etat.code === "desactive" || etat.code === "bloque"
-  const recu = !gere && compte.owner.kind === "user" && !eteint
   // À remplacer : aucun geste sur lui, sauf le désactiver (« Arrêter ») ; le partager ne servirait à personne.
   const aRemplacer = etat.code === "a_remplacer"
+  // Un connecteur éteint (désactivé, outil bloqué, à remplacer) ne sert à personne : ni mode d'emploi, ni niveau à demander.
+  const eteint = etat.code === "desactive" || etat.code === "bloque" || aRemplacer
+  const recu = !gere && compte.owner.kind === "user" && !eteint
   const titre = (
     <span className="flex min-w-0 items-center gap-3">
       <LogoDOrganisation nom={outil} logo={logo} taille={40} tuile />
@@ -327,8 +330,8 @@ export function DetailDuConnecteur({ compte, formulaire, outil, logo, fonctions,
   )
   const presentation = (
     <div className="flex min-w-0 flex-col gap-0.5">
-      {/* Un compte à remplacer ne retient aucun accès : ni clé ni connexion ne se disent de lui. */}
-      <span className="text-sm text-ink">{etat.code === "a_remplacer" ? outil : contexte(compte, formulaire, outil, moi)}</span>
+      {/* À remplacer, ou d'une façon de se connecter que l'outil n'a plus : ni clé ni connexion ne se disent de lui. */}
+      <span className="text-sm text-ink">{aRemplacer || compte.outdated === "mode" ? outil : contexte(compte, formulaire, outil, moi)}</span>
       <AjoutePar compte={compte} moi={moi} />
       {compte.description && <p className="oto-caption">{compte.description}</p>}
     </div>

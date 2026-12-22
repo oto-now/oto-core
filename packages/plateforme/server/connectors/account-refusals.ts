@@ -9,7 +9,7 @@ import { boundedList, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { levelName, type ConnectorAccount } from "./accounts"
 import { planConnection, refusalFromPlan, type ConnectionPlan } from "./connect-link"
-import { consentRefusal } from "./consent-accounts"
+import { consentRefusal, noLongerServes } from "./consent-accounts"
 import { modeLabel } from "./modes"
 import type { AccountRefusal, FunctionTraits } from "./resolution"
 
@@ -36,7 +36,7 @@ export const ASK_WHICH = "Show them to the user and ask which one to use; do not
 /**
  * Ce que disent les refus qui nomment des personnes : à qui demander (`describeOwner`), les noms
  * des administrateurs, le nom de la personne à qui est chaque compte personnel nommé (`owners`, par identifiant), et,
- * faute de compte, la connexion à mener (`connect`, `planConnection`), dont le refus porte l'adresse.
+ * faute de compte ou pour un compte nommé périmé, la connexion à mener (`connect`, `planConnection`), dont le refus porte l'adresse.
  */
 export type RefusalWords = { orgName: string; administrators: string; ask: string; owners?: ReadonlyMap<string, string>; connect?: ConnectionPlan }
 
@@ -116,6 +116,10 @@ export function accountRefusal(refusal: AccountRefusal, fn: FunctionTraits, word
         `Account « ${refusal.account.label} » no longer serves: its owner has left ${words.orgName}. Name another account.`,
       )
     case "named_unavailable":
+      // Un compte d'un connecteur privé que sa version servie ne peut plus servir : la vraie raison, et la connexion à mener.
+      if (refusal.account.outdated && refusal.account.status === "error") {
+        return refusalFromPlan(connectionOf(words), words.orgName, { reason: "reconnect", said: noLongerServes(refusal.account) })
+      }
       return new PlatformError(
         "not_enabled",
         refusal.account.status === "error"
@@ -177,7 +181,8 @@ export async function refusalWords(db: PlatformDb, identity: Identity, refusal: 
   const personal = "shared" in refusal ? refusal.shared : []
   const owners = [...new Map(accounts.map((account) => [JSON.stringify([account.owner.kind, account.owner.teamId, account.owner.userId]), account.owner])).values()]
   const needsDirectory = refusal.kind === "none" || personal.length > 0
-  const missing = refusal.kind === "none" || refusal.kind === "connect_needed"
+  const outdated = refusal.kind === "named_unavailable" && refusal.account.outdated != null && refusal.account.status === "error"
+  const missing = refusal.kind === "none" || refusal.kind === "connect_needed" || outdated
   const [asks, directory, connect] = await Promise.all([
     Promise.all(owners.map((owner) => describeOwner(db, identity, owner))),
     needsDirectory ? memberDirectory(db, identity.org.id) : Promise.resolve([]),

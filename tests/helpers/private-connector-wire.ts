@@ -15,6 +15,8 @@ export type Wire = {
   fallback: string
   requests: WireRequest[]
   answer: (request: WireRequest) => { status: number; body: unknown }
+  /** Attendu avant de répondre à une requête reçue : ce qui se passe pendant un appel ; absent, la réponse part aussitôt. */
+  pause?: (request: WireRequest) => Promise<void>
 }
 
 /** Un état neuf : tout hôte public, une réponse vide. */
@@ -58,9 +60,12 @@ export function fakeRequest(wire: Wire) {
           body: payload === undefined ? undefined : typeof payload === "string" ? payload : Buffer.from(payload).toString("utf8"),
         }
         wire.requests.push(request)
-        const { status, body } = wire.answer(request)
-        const answer = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { statusCode: status, headers: { "content-type": "application/json" } })
-        onResponse(answer)
+        const respond = () => {
+          const { status, body } = wire.answer(request)
+          onResponse(Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { statusCode: status, headers: { "content-type": "application/json" } }))
+        }
+        if (wire.pause) void wire.pause(request).then(respond, (error: unknown) => sent.emit("error", error))
+        else respond()
       })
     }
     return sent

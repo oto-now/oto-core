@@ -79,9 +79,11 @@ export type HostOptions = {
   hostedLinks?: Readonly<Record<string, HostedLinkProvider>>
   /**
    * L'origine de retour commune des consentements (`https://app.example.com`), pour un hôte dont chaque organisation a
-   * son adresse : le tiers renvoie tout consentement à `<origine>/api/platform/connector-consent/return`, la seule
+   * son adresse : le tiers renvoie tout consentement à un connecteur de l'instance à `<origine>/api/platform/connector-consent/return`, la seule
    * adresse de retour à déclarer par application OAuth, d'où le navigateur repart vers l'adresse de l'organisation
-   * d'où le consentement est parti. Sans elle, l'adresse de retour est celle de chaque organisation.
+   * d'où le consentement est parti. Sans elle, l'adresse de retour est celle de chaque organisation. Un connecteur privé a
+   * la sienne, `<origine>/api/platform/connector-consent/private-return/<clé>`, que l'organisation déclare dans son
+   * application : la route de l'hôte doit y répondre aussi, sans session.
    */
   consentReturnOrigin?: string
 }

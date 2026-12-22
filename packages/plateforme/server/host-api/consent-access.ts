@@ -80,10 +80,14 @@ export async function hostConsentFlow(imported: ImportedHost): Promise<ConsentFl
 export async function consentAccessFor(imported: ImportedHost): Promise<ConsentAccess> {
   const application = consentApplication()
   return {
+    connector: HOST_CONSENT_CONNECTOR,
     definition: consentView(imported),
     name: null,
     auth: await hostConsentFlow(imported),
     application,
+    origin: null,
+    // `fetch` lu à l'appel : l'émetteur de l'instance est une adresse de sa configuration, jamais une saisie.
+    fetcher: () => (address, init) => fetch(address, init),
     accountLabel: async () => imported.title.slice(0, 80).toWellFormed(),
     settings: { resource: imported.resource },
     single: true,

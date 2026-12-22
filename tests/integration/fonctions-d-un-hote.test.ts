@@ -196,7 +196,7 @@ describe.skipIf(!sqlConfigured || pending)(sqlConfigured && !pending ? SUITE : `
     /** Le lien d'un refus suivi comme le feraient la page puis l'émetteur : le retour sur l'adresse du paquet, avec un code et le `state`. */
     const consentThrough = async (link: string) => {
       const state = new URL(await opened(link)).searchParams.get("state") ?? ""
-      return completeConnectorConsent(lea.db, lea.identity, { code: `code-${randomBytes(6).toString("hex")}`, state }, { origin: ORIGIN })
+      return completeConnectorConsent(lea.db, lea.identity, { code: `code-${randomBytes(6).toString("hex")}`, state }, { origin: ORIGIN, privateKey: null })
     }
 
     beforeEach(async () => {
@@ -231,7 +231,7 @@ describe.skipIf(!sqlConfigured || pending)(sqlConfigured && !pending ? SUITE : `
       expect(toHost()).toEqual([])
 
       const state = url.searchParams.get("state") ?? ""
-      const { account: kept, returnTo } = await completeConnectorConsent(lea.db, lea.identity, { code: `code-${randomBytes(6).toString("hex")}`, state }, { origin: ORIGIN })
+      const { account: kept, returnTo } = await completeConnectorConsent(lea.db, lea.identity, { code: `code-${randomBytes(6).toString("hex")}`, state }, { origin: ORIGIN, privateKey: null })
       expect(kept).toMatchObject({ connector: "host_api", label: "Hote Test", owner: { kind: "user", userId: o.people.lea.id } })
       // Le retour ramène sur la page de connexion, qui dira de revenir à l'assistant.
       expect(returnTo).toBe("/connect/host_api?space=me")
@@ -286,8 +286,8 @@ describe.skipIf(!sqlConfigured || pending)(sqlConfigured && !pending ? SUITE : `
       const authorization = new URL(await opened(url))
       expect((await requests()).length).toBe(before + 1)
       const state = authorization.searchParams.get("state") ?? ""
-      await completeConnectorConsent(lea.db, lea.identity, { code: "code-1", state }, { origin: ORIGIN })
-      expect(await codeOf(completeConnectorConsent(lea.db, lea.identity, { code: "code-2", state }, { origin: ORIGIN }))).toBe("invalid_arguments")
+      await completeConnectorConsent(lea.db, lea.identity, { code: "code-1", state }, { origin: ORIGIN, privateKey: null })
+      expect(await codeOf(completeConnectorConsent(lea.db, lea.identity, { code: "code-2", state }, { origin: ORIGIN, privateKey: null }))).toBe("invalid_arguments")
     })
 
     it("should start the same consent from the Connectors screen (Reconnect), and refuse it in an organisation without a host's API", async () => {

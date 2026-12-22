@@ -12,6 +12,8 @@ import { reservedNamespaces, servedHost } from "../host-api/served"
 import type { Identity } from "../identity"
 import { isJsonObject } from "../json"
 import type { Tx } from "../sql"
+import { connectorApplicationStates, type ApplicationState } from "./application"
+import { isConsentBinding } from "./binding"
 import { PRIVATE_CONNECTOR_FORBIDDEN } from "./forbidden"
 import { secretOrigin } from "./served"
 import { privateConnectorProblems, type PrivateConnectorProblem } from "./validation"
@@ -40,15 +42,30 @@ export type PrivateConnectorDetail = PrivateConnectorView & { versions: PrivateC
 
 /**
  * Le changement d'origine d'une définition acceptée par rapport à la version servie (`from`, `to` : `secretOrigin`) et
- * les comptes dont le secret, posé pour l'ancienne, sera refusé jusqu'à sa nouvelle saisie (`accounts`).
+ * les comptes dont le secret, posé pour l'ancienne, sera refusé jusqu'à sa nouvelle saisie (`accounts`). `mode` : comment on
+ * s'y connectait et comment on s'y connectera, quand la définition passe d'une clé au consentement de chacun ou
+ * l'inverse ; `null` : seules des adresses changent.
  */
-export type OriginChange = { from: string; to: string; accounts: number }
+export type OriginChange = { from: string; to: string; accounts: number; mode: { from: ConnectionMode; to: ConnectionMode } | null }
+
+/** Comment on se connecte à un connecteur privé : par une clé, ou par le consentement de chacun (`oauth2_user`). */
+export type ConnectionMode = "key" | "consent"
+
+const modeOf = (binding: string): ConnectionMode => (isConsentBinding(binding) ? "consent" : "key")
 
 /**
  * Ce qu'a donné un contrôle à blanc : l'espace servi lu dans la définition, ses problèmes, ce qui est servi sous lui, et,
- * pour une définition acceptée dont l'origine change, les comptes touchés (`origin`, `null` sinon).
+ * pour une définition acceptée dont l'origine change, les comptes touchés (`origin`, `null` sinon). `application` : pour
+ * une définition acceptée à consentement, l'état qu'aura son application OAuth une fois servie, même si aucune adresse ne
+ * change (un connecteur retiré a perdu la sienne) ; `null` sinon.
  */
-export type PrivateConnectorCheck = { namespace: string | null; problems: PrivateConnectorProblem[]; current: PrivateConnectorView | null; origin: OriginChange | null }
+export type PrivateConnectorCheck = {
+  namespace: string | null
+  problems: PrivateConnectorProblem[]
+  current: PrivateConnectorView | null
+  origin: OriginChange | null
+  application: ApplicationState | null
+}
 
 /** Ce qu'a donné un enregistrement ou un retour : une version neuve, rien à changer (déjà servie), ou un refus nommé. */
 export type PrivateConnectorOutcome =
@@ -141,11 +158,15 @@ async function hostNamespaceProblem(db: PlatformDb, identity: Identity, namespac
   return [{ code: "private_connector_namespace_taken", path: "connector.name", message: `${namespace} is already served by the API of this organisation's host: choose another name` }]
 }
 
-/** Les comptes du connecteur dont le secret a été posé pour une autre origine que `origin`, lus sous la session. */
+/**
+ * Les comptes du connecteur dont le secret a été posé pour une autre origine que `origin`, lus sous la session ; un
+ * consentement se reconnaît à ses droits accordés : sans jeton de rafraîchissement, il n'a aucun champ.
+ */
 async function rekeyedAccounts(db: PlatformDb, identity: Identity, key: string, origin: string): Promise<number> {
   const [row] = await inTransaction(db, "checkPrivateConnector: accounts", (sql) => sql<{ count: number }[]>`
     select count(*)::int as count from platform.accounts
-     where org_id = ${identity.org.id} and connector = ${key} and cardinality(secret_fields) > 0 and secret_origin is distinct from ${origin}`)
+     where org_id = ${identity.org.id} and connector = ${key} and (cardinality(secret_fields) > 0 or granted_scopes is not null)
+       and secret_origin is distinct from ${origin}`)
   return row?.count ?? 0
 }
 
@@ -155,9 +176,20 @@ async function judged(db: PlatformDb, identity: Identity, document: unknown): Pr
   const problems = [...(await privateConnectorProblems(document, reservedNamespaces())), ...(await hostNamespaceProblem(db, identity, namespace))]
   const row = namespace ? await inTransaction(db, "checkPrivateConnector: current", (sql) => rowOf(sql, identity.org.id, namespace)) : null
   const current = row ? viewOf(row) : null
-  const [from, to] = [current ? secretOrigin(current.document) : null, secretOrigin(document)]
-  const origin = problems.length === 0 && current && from !== to && from !== null ? { from, to, accounts: await rekeyedAccounts(db, identity, current.key, to) } : null
-  return { namespace, problems, current, origin }
+  if (problems.length > 0) return { namespace, problems, current, origin: null, application: null }
+  const to = secretOrigin(document)
+  const application = isConsentBinding(to) ? await applicationFor(db, identity, current, to) : null
+  const from = current ? secretOrigin(current.document) : null
+  if (!current || from === null || from === to) return { namespace, problems, current, origin: null, application }
+  const mode = modeOf(from) === modeOf(to) ? null : { from: modeOf(from), to: modeOf(to) }
+  const origin = { from, to, accounts: await rekeyedAccounts(db, identity, current.key, to), mode }
+  return { namespace, problems, current, origin, application }
+}
+
+/** L'état de l'application OAuth du connecteur sous la liaison `to` ; un connecteur neuf n'en a pas. */
+async function applicationFor(db: PlatformDb, identity: Identity, current: PrivateConnectorView | null, to: string): Promise<ApplicationState> {
+  if (!current) return "missing"
+  return (await connectorApplicationStates(db, identity, [{ key: current.key, origin: to }])).get(current.key) ?? "missing"
 }
 
 /**
@@ -288,7 +320,8 @@ export async function restorePrivateConnector(db: PlatformDb, identity: Identity
 }
 
 /**
- * Retire un connecteur privé, réservé à l'équipe plateforme : il cesse d'être servi, sa clé et ses versions restent ; un
+ * Retire un connecteur privé, réservé à l'équipe plateforme : il cesse d'être servi, sa clé et ses versions restent, son
+ * application OAuth est supprimée dans la même transaction (rouvert, il en demande une nouvelle saisie) ; un
  * enregistrement ou un retour sous le même espace le rouvre. Refus : aucun connecteur servi sous cet espace (`not_found`).
  */
 export async function removePrivateConnector(db: PlatformDb, identity: Identity, namespace: string): Promise<PrivateConnectorView> {
@@ -305,6 +338,7 @@ export async function removePrivateConnector(db: PlatformDb, identity: Identity,
       if (!held) throw new PlatformError("not_found", `No private connector ${namespace} served in this organisation.`)
       const removed = await sql`update platform.private_connectors set removed_at = now() where id = ${held.id} and removed_at is null returning id`
       if (removed.length === 0) throw changedMeanwhile("removePrivateConnector", namespace, `${namespace} changed meanwhile: read it again.`)
+      await sql`delete from platform.private_connector_applications where private_connector_id = ${held.id}`
       return rowOf(sql, orgId, namespace)
     },
     "server",

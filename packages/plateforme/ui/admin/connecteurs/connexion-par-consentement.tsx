@@ -12,17 +12,19 @@ import { appelerPlateforme, type ErreurPlateforme } from "../../api/client"
 import { messageDErreur, type MessagesDuGeste } from "../../api/messages"
 import { Icon } from "../../ds/react/icon"
 import { Alert, Button } from "../../ds/react/primitives"
-import { CONNEXION_NON_CONFIGUREE, ECHEC_DU_TIERS, refusDuConnecteur, SANS_SIEGE, SERVICE_NON_OUVERT, siegeRequis } from "./refus-des-connecteurs"
+import { APPLICATION_EN_ATTENTE, CONNEXION_NON_CONFIGUREE, ECHEC_DU_TIERS, refusDuConnecteur, SANS_SIEGE, SERVICE_NON_OUVERT, siegeRequis } from "./refus-des-connecteurs"
 
 /**
  * Ce que le départ dit de ses refus nommés (`startConnectorConsent`, `startHostedLink`) : l'hôte qui ne donne pas sa clé
- * à cette organisation (`host_closed`), la personne sans siège d'un service à sièges (`seat_required`), l'application sans
- * la configuration du service (`not_enabled`), le tiers qui a refusé ou n'a pas répondu (`upstream_error`, rien n'est
+ * à cette organisation (`host_closed`), la personne sans siège d'un service à sièges (`seat_required`), un connecteur privé
+ * dont l'application OAuth manque ou est à ressaisir (`application_missing`, `application_stale`), l'application sans la
+ * configuration du service (`not_enabled`), le tiers qui a refusé ou n'a pas répondu (`upstream_error`, rien n'est
  * enregistré).
  */
 const PROPRES_DU_DEPART: MessagesDuGeste = {
   host_closed: SERVICE_NON_OUVERT,
   seat_required: SANS_SIEGE,
+  ...APPLICATION_EN_ATTENTE,
   not_enabled: CONNEXION_NON_CONFIGUREE,
   upstream_error: ECHEC_DU_TIERS,
 }

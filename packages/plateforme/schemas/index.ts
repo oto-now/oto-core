@@ -48,6 +48,7 @@ export {
   ACCOUNT_DESCRIPTION_MAX,
   accountChangeSchema,
   accountSecretInputSchema,
+  connectorApplicationSchema,
   connectorConnectSchema,
   connectorProbeInputSchema,
   connectorRefSchema,
@@ -57,8 +58,8 @@ export {
   hostSeatsSyncSchema,
   disableAccountSchema,
 } from "./connectors"
-export type { AccountChange, AccountMode, AccountSecretInput, ConnectAccessChoice, ConnectionStepView, ConnectorConnectArgs, ConnectorProbeInput } from "./connectors"
-export type { ConnectorSeat, ConnectorSeatRemoval, ConnectorSeats, DepartedAccountView, HostedRelease, HostSeatsPreview, HostSeatsSync, OrgConnectorSeats } from "./connectors"
+export type { AccountChange, AccountMode, AccountSecretInput, ConnectAccessChoice, ConnectionStepView, ConnectorApplicationInput, ConnectorConnectArgs, ConnectorProbeInput } from "./connectors"
+export type { ConnectorSeat, ConnectorSeatRemoval, ConnectorSeats, DepartedAccountView, HostedRelease, HostSeatsPreview, HostSeatsSync, OrgConnectorApplication, OrgConnectorSeats, SpendRefusal } from "./connectors"
 export { createTeamSchema, equipesSearchSchema, teamMemberSchema, teamRoleSchema, updateMemberSchema, updateTeamSchema } from "./teams"
 export { BROKEN_LINKS_MAX, teamSharesArgsSchema } from "./team-shares"
 export {
@@ -337,4 +338,3 @@ export type {
   NodeCommentsView,
   ThreadStatusInput,
 } from "./comments"
-export type { SpendRefusal } from "./connectors"

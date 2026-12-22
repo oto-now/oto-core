@@ -5,9 +5,9 @@
 // s'ouvre au serveur sans la précédente ; ce qu'aucune clé n'ouvre est laissé et nommé, code 1 ; ni secret ni clé
 // affichés. Clés et secrets tirés à l'exécution.
 import { createCipheriv, randomBytes, randomUUID } from "crypto"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { resealCommand } from "../../packages/plateforme/cli/account-reseal.mjs"
-import { decryptCredential, decryptJobText, decryptToken, encryptCredential, encryptJobText, encryptToken } from "../../packages/plateforme/server/connectors/vault"
+import { decryptApplicationSecret, decryptCredential, decryptJobText, decryptToken, encryptApplicationSecret, encryptCredential, encryptJobText, encryptToken } from "../../packages/plateforme/server/connectors/vault"
 
 type Sent = { text: string; values: unknown[] }
 
@@ -23,8 +23,10 @@ function sealV1(base64Key: string, account: string, value: string): string {
   return ["v1", iv.toString("base64url"), cipher.getAuthTag().toString("base64url"), sealed.toString("base64url")].join(":")
 }
 
-/** Un client postgres.js simulé : les comptes, puis les travaux ; chaque mise à jour rend une ligne, sauf celles de `stale`. */
-function fakeClient(rows: { accounts: object[]; jobs: object[] }, stale: string[] = []) {
+type Rows = { accounts: object[]; jobs: object[]; applications?: object[] }
+
+/** Un client postgres.js simulé : les comptes, les travaux, les applications OAuth des connecteurs privés ; chaque mise à jour rend une ligne, sauf celles de `stale`. */
+function fakeClient(rows: Rows, stale: string[] = []) {
   const sent: Sent[] = []
   const sql = Object.assign(
     async (strings: TemplateStringsArray, ...values: unknown[]) => {
@@ -32,6 +34,7 @@ function fakeClient(rows: { accounts: object[]; jobs: object[] }, stale: string[
       sent.push({ text, values })
       if (text.includes("from platform.accounts")) return rows.accounts
       if (text.includes("from platform.jobs")) return rows.jobs
+      if (text.includes("from platform.private_connector_applications")) return rows.applications ?? []
       const id = String(values[1])
       return stale.includes(id) ? [] : [{ id }]
     },
@@ -40,7 +43,7 @@ function fakeClient(rows: { accounts: object[]; jobs: object[] }, stale: string[
   return { connect: () => sql, sent }
 }
 
-async function run(options: { env: Record<string, string | undefined>; rows: { accounts: object[]; jobs: object[] }; yes: boolean; stale?: string[] }) {
+async function run(options: { env: Record<string, string | undefined>; rows: Rows; yes: boolean; stale?: string[] }) {
   const { connect, sent } = fakeClient(options.rows, options.stale)
   const printed: string[] = []
   const code = await resealCommand({
@@ -90,6 +93,26 @@ describe("oto-platform accounts reseal", () => {
       filters: [[account, rows.accounts[0].secret_ciphertext], [job, rows.jobs[0].arguments_ciphertext]],
     })
     expect([done.printed.includes(fields.api_key), done.printed.includes(before), done.printed.includes(after)]).toEqual([false, false, false])
+  })
+
+  it("should reseal the OAuth application of a private connector, bound to its connector", async () => {
+    const [before, after] = [key(), key()]
+    const rotating = { PLATFORM_VAULT_KEY: after, PLATFORM_VAULT_KEY_PREVIOUS: before }
+    const [connector, other, clientSecret] = [randomUUID(), randomUUID(), secret()]
+    const sealed = encryptApplicationSecret(connector, clientSecret, { PLATFORM_VAULT_KEY: before })
+    const rows = { accounts: [], jobs: [], applications: [{ id: connector, client_secret_ciphertext: sealed }] }
+
+    const done = await run({ env: rotating, rows, yes: true })
+    expect([done.code, done.printed]).toEqual([0, "accounts reseal : 1 rechiffré(s) ; 0 déjà sous la clé courante ; 0 laissé(s)."])
+    expect(done.writes).toHaveLength(1)
+    const [written, ...filters] = done.writes[0].values
+    expect(done.writes[0].text).toContain("platform.private_connector_applications set client_secret_ciphertext")
+    expect([decryptApplicationSecret(connector, String(written), { PLATFORM_VAULT_KEY: after }), filters]).toEqual([clientSecret, [connector, sealed]])
+    // Copié sur la ligne d'un autre connecteur, le chiffré ne s'ouvre pas.
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+    expect(() => decryptApplicationSecret(other, String(written), { PLATFORM_VAULT_KEY: after })).toThrow("Internal error.")
+    expect(JSON.stringify(logged.mock.calls)).not.toContain(clientSecret)
+    logged.mockRestore()
   })
 
   it("should leave and name what neither key opens and a v1 secret under the previous key, exit 1; refuse a malformed previous key", async () => {

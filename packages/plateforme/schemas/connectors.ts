@@ -170,7 +170,52 @@ export const connectorConsentSchema = z
   .strict()
 export type ConnectorConsentInput = z.input<typeof connectorConsentSchema>
 
-/** Le retour du tiers sur l'adresse de retour (`GET connector-consent/callback`) : la query qu'il pose. */
+/** Un identifiant ou un secret d'application OAuth collé : bords retirés, ni blanc ni caractère de contrôle au milieu. */
+const pastedCredential = (what: string, max: number) =>
+  z
+    .string()
+    .trim()
+    .min(1, `${what} is required`)
+    .max(max, `${what}: ${max} characters max`)
+    .regex(/^[^\s\p{C}]*$/u, `${what}: no space, no line break`)
+
+/** Le connecteur privé, par sa clé, dont un administrateur retire l'application OAuth (`removeConnectorApplication`). */
+export const connectorApplicationRefSchema = z.object({ connector: connectorNameSchema }).strict()
+
+/**
+ * L'application OAuth d'un connecteur privé `oauth2_user`, saisie par un administrateur à l'écran Connecteurs
+ * (`setConnectorApplication`, `POST admin/connector-applications/<clé>`) : client et secret, toujours ensemble, et
+ * `bound_to`, la liaison que l'écran montrait (`OrgConnectorApplication.boundTo`). Le secret n'est jamais rendu.
+ */
+export const connectorApplicationSchema = connectorApplicationRefSchema.extend({
+  client_id: pastedCredential("client_id", 500),
+  client_secret: pastedCredential("client_secret", 2_000),
+  bound_to: z.string().min(1).max(2_000),
+})
+export type ConnectorApplicationInput = Omit<z.input<typeof connectorApplicationSchema>, "connector">
+
+/**
+ * L'application OAuth d'un connecteur privé `oauth2_user`, telle que l'écran Connecteurs la montre à un administrateur
+ * (`orgConnectorApplications`), posée ou non : `state` (`missing`, jamais posée ; `stale`, les adresses ont changé, à
+ * ressaisir ; `ready`), son client (`clientId`, jamais son secret) et sa dernière saisie (ISO 8601), `null` sans elle.
+ * `sentTo` : l'hôte où part le secret, le seul ; `otherAddresses` : les autres hôtes du connecteur, avec ce qu'ils
+ * reçoivent (`authorize` : la page où chacun consent, qui lit le client ; `api` et `identity` : le jeton d'accès de chacun).
+ * `boundTo` : la liaison à renvoyer telle quelle avec la saisie (`bound_to`) ; `redirectUri` : l'adresse de retour à
+ * déclarer chez le tiers, propre à ce connecteur, `null` quand l'adresse de l'organisation n'est pas connue.
+ */
+export type OrgConnectorApplication = {
+  connector: string
+  label: string
+  state: "missing" | "stale" | "ready"
+  clientId: string | null
+  updatedAt: string | null
+  sentTo: string
+  otherAddresses: { role: "authorize" | "api" | "identity"; host: string }[]
+  boundTo: string
+  redirectUri: string | null
+}
+
+/** Le retour du tiers sur l'adresse de retour (`GET connector-consent/callback`, ou `…/private-callback/<clé>`) : la query qu'il pose. */
 export const connectorConsentReturnSchema = z.object({
   state: z.string().regex(/^[A-Za-z0-9_-]{43}$/).optional(),
   code: z.string().min(1).max(4000).optional(),
@@ -372,6 +417,12 @@ export type AccountView = {
   secret?: { fields: string[]; updatedAt: string | null }
   /** Les réglages saisis, en clair (une région, une adresse). */
   settings?: Record<string, string>
+  /**
+   * Le compte d'un connecteur privé que sa version servie ne peut plus servir, absent sinon ; `status` reste celui du
+   * compte, qui resservira si la version revient. `mode` : le connecteur se connecte autrement (une clé, ou le compte de
+   * chacun), le compte est à remplacer ; `origin` : une adresse a changé, la clé est à ressaisir ou le compte à reconnecter.
+   */
+  outdated?: "mode" | "origin"
   /** La raison d'un état `error` : un consentement à reconnecter. */
   statusReason?: string | null
   /** La marque du compte, sa raison et sa date : la clé refusée ou les crédits épuisés ; `null` : aucune. */
@@ -417,6 +468,11 @@ export type ConnectorAccountForm = {
   access?: { name: string; label: string }
   /** Vrai pour un connecteur `oauth2_user` : ni champ ni réglage, chacun y connecte son compte par son consentement. */
   consent?: boolean
+  /**
+   * Pour un connecteur privé à consentement, l'état de l'application OAuth qu'un administrateur enregistre ; absent pour
+   * tout autre. `missing` (jamais enregistrée) et `stale` (à ressaisir) : personne ne peut s'y connecter pour l'instant.
+   */
+  application?: "missing" | "stale" | "ready"
   /**
    * Présent pour un connecteur à `accountIdentity` : chacun y branche son compte chez le tiers, jamais créé à la main ;
    * `ready` quand l'hôte a fourni le port du branchement.
@@ -484,7 +540,9 @@ export type ConnectAccessChoice = { name: string; label: string; gesture: "oauth
  * poser la clé d'un compte existant (`account_key`, refusée par le tiers ou jamais posée), confirmer l'activation
  * (`activate`, un administrateur), ou transmettre l'adresse aux administrateurs (`ask_admin`). Un connecteur à plusieurs
  * accès dont l'adresse n'en nomme aucun fait choisir l'accès (`choose_access`) ; une adresse qui en nomme un propose
- * aussi les autres (`others`) à côté de son geste.
+ * aussi les autres (`others`) à côté de son geste. `authorize` avec `application` : un connecteur privé dont l'application
+ * OAuth manque ou est à ressaisir ; aucun bouton, la page dit à quels administrateurs la demander, et à un administrateur
+ * où l'enregistrer (`url`, l'écran Connecteurs).
  */
 export type ConnectionStepView =
   | {
@@ -494,6 +552,7 @@ export type ConnectionStepView =
       label: string
       space: string
       access?: string
+      application?: { state: "missing" | "stale"; url: string; administrators: { name: string }[] }
       /** Les autres organisations où le compte hébergé est déjà relié : leur nom, `null` quand la personne ne le lit plus. */
       elsewhere?: (string | null)[]
       others?: ConnectAccessChoice[]
