@@ -15,7 +15,7 @@ import type { ConnectorView } from "./definition"
 import { requestToken, type ApiRequest, type Fetch } from "./http"
 import { isScopeList, readAccessLevels } from "./levels"
 import { addressProblem, resolveAddress, type AddressSpec } from "./settings"
-import { clientPlacement, exchangeBoundMs, expiryOf, givenRefreshToken, sayableTokenError, tokenEndpointApi, tokenPrefix } from "./token-endpoint"
+import { clientPlacement, exchangeBoundMs, expiryOf, givenAccessToken, givenRefreshToken, sayableTokenError, tokenEndpointApi, tokenPrefix } from "./token-endpoint"
 
 /** Un jeton dont l'échéance tombe dans cette marge est renouvelé avant l'appel. */
 export const EXPIRY_MARGIN_MS = 60_000
@@ -221,9 +221,24 @@ const resourcePair = (auth: ConsentFlow): [string, string][] => (auth.resource =
 /** Ce qu'il faut pour joindre le point de jeton d'un connecteur. */
 export type TokenEndpointCall = { definition: ConnectorView; auth: ConsentFlow; application: ConsentApplication; pacingKey: string; fetcher: Fetch }
 
-/** Les droits accordés d'une réponse de jeton (`scope`, joints par des espaces) ; absents : `null`. */
-function grantedScopes(answer: Record<string, unknown>): string[] | null {
-  return typeof answer.scope === "string" ? answer.scope.split(/\s+/).filter(Boolean) : null
+/** Ce que comptent au plus les droits accordés d'une réponse de jeton. */
+export const GRANTED_SCOPES_MAX = 10_000
+
+/** Un caractère de contrôle, hors des blancs qui séparent les droits : aucun n'est admis dans un droit (RFC 6749 § 3.3). */
+const CONTROL_IN_SCOPE = /[^\P{Cc}\s]/u
+
+/**
+ * Les droits accordés d'une réponse de jeton (`scope`, joints par des espaces) ; absents : `null`. Trop longs
+ * (`GRANTED_SCOPES_MAX`) ou illisibles, ils passent pour absents, dits au journal : les jetons rendus avec eux se rangent.
+ */
+function grantedScopes(answer: Record<string, unknown>, label: string): string[] | null {
+  const { scope } = answer
+  if (typeof scope !== "string") return null
+  if (scope.length > GRANTED_SCOPES_MAX || CONTROL_IN_SCOPE.test(scope)) {
+    console.error(`[platform] connector ${label}: token answer with unreadable scopes, left out`)
+    return null
+  }
+  return scope.split(/\s+/).filter(Boolean)
 }
 
 /**
@@ -265,14 +280,9 @@ async function tokenRequest(call: TokenEndpointCall, pairs: [string, string][]):
     const passing = answer.status < 300 && said !== null ? `, ${said}` : ""
     throw new PlatformError("upstream_error", `${definition.label} refused the token request (status ${answer.status}${passing}). Retry later.`)
   }
-  const body = answer.answer
-  const accessToken = isJsonObject(body) ? body.access_token : undefined
-  if (!isJsonObject(body) || typeof accessToken !== "string" || !accessToken) {
-    console.error(`[platform] connector ${definition.label}: token answer without access_token`)
-    throw new PlatformError("upstream_error", `${definition.label} sent an unreadable token answer. Retry later.`)
-  }
+  const { token: accessToken, answer: body } = givenAccessToken(answer.answer, definition.label)
   const refreshToken = givenRefreshToken(body, definition.label)
-  return { accessToken, refreshToken, expiresAt: expiryOf(body, auth.expiresInDefault, Date.now()), scopes: grantedScopes(body) }
+  return { accessToken, refreshToken, expiresAt: expiryOf(body, auth.expiresInDefault, Date.now()), scopes: grantedScopes(body, definition.label) }
 }
 
 /**

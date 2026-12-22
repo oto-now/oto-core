@@ -18,7 +18,6 @@ import { connectionStep } from "../../packages/plateforme/server/connectors/conn
 import { startConnectorConsent } from "../../packages/plateforme/server/connectors/consent"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import type { Fetch } from "../../packages/plateforme/server/connectors/http"
-import { TOKEN_EXCHANGE_LOCK } from "../../packages/plateforme/server/connectors/token-store"
 import { decryptCredential, decryptToken } from "../../packages/plateforme/server/connectors/vault"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
 import { PlatformError } from "../../packages/plateforme/server/errors"
@@ -29,7 +28,7 @@ import { oauthProvider } from "../helpers/oauth-provider"
 import { hex } from "../helpers/plateforme"
 import { createLocalFixtures, type LocalFixtures } from "../helpers/session-locale"
 import { SQL_SKIP_REASON, sqlConfigured, testAdminSql, type SqlReferenceOrg, type TestSql } from "../helpers/sql"
-import { deferred, waitsForAdvisoryLock } from "../helpers/verrou-consultatif"
+import { deferred, waitsForExchange } from "../helpers/verrou-consultatif"
 
 const VERSION = "20261016090000"
 const pending = (await pendingMigrations()).includes(VERSION)
@@ -420,7 +419,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const first = call("lea")
     await asked.promise
     const second = call("lea")
-    const waited = await waitsForAdvisoryLock(admin, TOKEN_EXCHANGE_LOCK, id)
+    const waited = await waitsForExchange()
     answer.resolve()
     const served = await Promise.all([first, second])
     const grants = provider.sent.filter((request) => request.url === TOKEN_URL).map((request) => new URLSearchParams(request.body).get("grant_type"))

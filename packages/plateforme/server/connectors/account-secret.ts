@@ -264,7 +264,7 @@ async function consentOpener(db: PlatformDb, remedy: MarkRemedy, opening: Consen
       consent.refreshToken = fields.refresh_token ?? null
       return fields
     }
-    const store = tokenStore(db, id, secret, bound ? { reopen, underLock: (sql) => reread(sql, bound) } : { reopen })
+    const store = tokenStore(db, { accountId: id, privateOrgId: bound?.where.identity.org.id ?? null }, secret, bound ? { reopen, underLock: (sql) => reread(sql, bound) } : { reopen })
     const reread = async (sql: Tx, { served, where }: NonNullable<ConsentOpening["bound"]>) => {
       const found = await applicationIn(sql, where.identity.org.id, served)
       if (typeof found === "string") throw new PlatformError("not_enabled", `The OAuth application of ${definition.label} is ${found}.`, { reason: APPLICATION_LOST })
@@ -406,7 +406,7 @@ export async function liveCredential(where: ConnectWhere, account: CallAccount, 
   return async () => {
     const fields = ciphertext ? fieldsOf(declared, decryptCredential(account.id, ciphertext)) : {}
     await refuseMissing(Object.keys(fields))
-    const tokens = tokenStore(db, account.id, { fields, version, origin }, { reopen: (cipher) => fieldsOf(declared, decryptCredential(account.id, cipher)) })
+    const tokens = tokenStore(db, { accountId: account.id, privateOrgId: origin === null ? null : identity.org.id }, { fields, version, origin }, { reopen: (cipher) => fieldsOf(declared, decryptCredential(account.id, cipher)) })
     return { fields: { ...fields, ...readHostFields(declared, identity.org) }, settings: checked.settings, tokens, mark, ...(linkedId !== undefined ? { linkedId } : {}) }
   }
 }
