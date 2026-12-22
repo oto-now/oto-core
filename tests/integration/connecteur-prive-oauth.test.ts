@@ -19,6 +19,7 @@ import { loadOpenConnectors } from "../../packages/plateforme/server/connectors/
 import { connectionStep } from "../../packages/plateforme/server/connectors/connect-page"
 import { completeConnectorConsent, startConnectorConsent } from "../../packages/plateforme/server/connectors/consent"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
+import { exchangePlaces } from "../../packages/plateforme/server/connectors/exchange-slots"
 import { forgetRecentProbes, probeAccount } from "../../packages/plateforme/server/connectors/probe"
 import { TOKEN_EXCHANGE_LOCK } from "../../packages/plateforme/server/connectors/token-store"
 import { connectorsWithUsableAccount } from "../../packages/plateforme/server/connectors/usable-accounts"
@@ -38,7 +39,7 @@ import { newWire, type Wire, type WireRequest } from "../helpers/private-connect
 import { ERP_BINDING, ERP_OAUTH, erpConsentDefinition, erpDefinition } from "../helpers/private-connectors"
 import { createLocalFixtures, type LocalFixtures } from "../helpers/session-locale"
 import { spyDb, SQL_SKIP_REASON, sqlConfigured, type SentQuery, type SqlReferenceOrg } from "../helpers/sql"
-import { deferred, waitsForAdvisoryLock } from "../helpers/verrou-consultatif"
+import { deferred, waitsForExchange } from "../helpers/verrou-consultatif"
 
 const net = vi.hoisted(() => ({ wire: null as unknown as Wire }))
 vi.mock("node:dns", async (importOriginal) => {
@@ -772,7 +773,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     })
     await locked.promise
     const waiting = refusal(callAs("lea", second.namespace))
-    expect(await waitsForAdvisoryLock(fx.admin, TOKEN_EXCHANGE_LOCK, id)).toBe(true)
+    expect(await waitsForExchange()).toBe(true)
     await reconnectElsewhere(second.namespace, second.key)
     const sent = net.wire.requests.length
     release.resolve()
@@ -795,7 +796,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
       })
       await locked.promise
       const running = run().then((value) => value, (error: unknown) => error)
-      expect(await waitsForAdvisoryLock(fx.admin, TOKEN_EXCHANGE_LOCK, id)).toBe(true)
+      expect(await waitsForExchange()).toBe(true)
       await change()
       release.resolve()
       await holding
@@ -812,6 +813,31 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const sent = net.wire.requests.length
     const refused = await during(() => gate("ada", "DELETE", `admin/connector-applications/${key}`), () => callAs("lea", namespace))
     expect([(refused as PlatformError).code, (refused as PlatformError).details?.reason, net.wire.requests.length]).toEqual(["not_enabled", "application_missing", sent])
+  })
+
+  it("should renew the accounts of the private connectors of an organisation one at a time, the others served meanwhile and after", async () => {
+    const [one, two] = [await ready(), await ready()]
+    for (const { key } of [one, two]) {
+      await connect("lea", key)
+      await expire(key)
+    }
+    const [asked, answer] = [deferred(), deferred()]
+    let held = false
+    net.wire.pause = async (request) => {
+      if (held || request.url !== ERP_OAUTH.token) return
+      held = true
+      asked.resolve()
+      await answer.promise
+    }
+    const before = sentTo(ERP_OAUTH.token).length
+    const first = callAs("lea", one.namespace)
+    await asked.promise
+    const second = callAs("lea", two.namespace)
+    expect([await waitsForExchange(), exchangePlaces()]).toEqual([true, { taken: 1, waiting: 1 }])
+    const during = sentTo(ERP_OAUTH.token).length - before
+    answer.resolve()
+    for (const served of await Promise.all([first, second])) expect(served.data).toMatchObject({ result: { items: PRODUCTS } })
+    expect([during, sentTo(ERP_OAUTH.token).length - before, exchangePlaces()]).toEqual([1, 2, { taken: 0, waiting: 0 }])
   })
 
   // ------------------------------------------------------------ Adresses internes, adresses de retour, isolement

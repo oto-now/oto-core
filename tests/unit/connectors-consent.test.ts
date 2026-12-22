@@ -14,7 +14,8 @@ import { registerConnectors } from "../../packages/plateforme/server/connectors/
 import type { ConnectorView } from "../../packages/plateforme/server/connectors/definition"
 import { executeDescribed } from "../../packages/plateforme/server/connectors/engine"
 import type { Fetch } from "../../packages/plateforme/server/connectors/http"
-import { authorizationAddress, exchangeCode } from "../../packages/plateforme/server/connectors/oauth-user"
+import { authorizationAddress, exchangeCode, GRANTED_SCOPES_MAX } from "../../packages/plateforme/server/connectors/oauth-user"
+import { ACCESS_TOKEN_MAX } from "../../packages/plateforme/server/connectors/token-endpoint"
 import { connectorConsentRedirectUri } from "../../packages/plateforme/server/connectors/consent-return"
 import { CatalogRegistrationError } from "../../packages/plateforme/server/catalog/erp"
 import { PlatformError } from "../../packages/plateforme/server/errors"
@@ -418,6 +419,29 @@ describe("oauth2_user at the call", () => {
     vi.spyOn(console, "error").mockImplementation(() => {})
     const error = await refusal(getCompany({ fields: {}, settings: {}, tokens: memoryTokens({ token: "old", expiresAt: new Date(Date.now() - 1000) }), consent }))
     expect([error.code, error.message, consent.renewals]).toEqual(["upstream_error", "Crm sent an unreadable token answer. Retry later.", []])
+  })
+
+  it("should refuse an access token longer than its bound, keeping nothing", async () => {
+    register()
+    const consent = memoryConsent(token())
+    stub(json({ access_token: "a".repeat(ACCESS_TOKEN_MAX + 1), refresh_token: token(), expires_in: 3600 }))
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const error = await refusal(getCompany({ fields: {}, settings: {}, tokens: memoryTokens({ token: "old", expiresAt: new Date(Date.now() - 1000) }), consent }))
+    expect([error.code, error.message, consent.renewals]).toEqual(["upstream_error", "Crm sent an unreadable token answer. Retry later.", []])
+  })
+
+  it.each([
+    ["too long", "s".repeat(GRANTED_SCOPES_MAX + 1)],
+    ["with a control character", "contacts.read\u0000"],
+  ])("should keep the tokens given with scopes %s, the scopes left out", async (_name, scope) => {
+    register()
+    const [old, rotated] = [token(), token()]
+    const consent = memoryConsent(old)
+    stub(json({ access_token: "a1", refresh_token: rotated, expires_in: 3600, scope }), json({ scopes: ["a"] }))
+    const said = vi.spyOn(console, "error").mockImplementation(() => {})
+    await getCompany({ fields: {}, settings: {}, tokens: memoryTokens({ token: "old", expiresAt: new Date(Date.now() - 1000) }), consent })
+    expect(consent.renewals).toEqual([{ token: "a1", rotated, scopes: null }])
+    expect(said.mock.calls.flat().join(" ")).toContain("unreadable scopes, left out")
   })
 
   it("should mark the account to connect again when the third party refuses the refresh token, never masking it", async () => {
