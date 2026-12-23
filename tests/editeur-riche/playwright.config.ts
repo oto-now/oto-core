@@ -18,7 +18,13 @@ export default defineConfig({
   use: { baseURL: `http://localhost:${PORT}`, trace: "retain-on-failure" },
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] } },
-    { name: "firefox", use: { ...devices["Desktop Firefox"] } },
+    // Firefox sans écran sous Linux (la CI) ne voit pas de souris : `(hover: none)` y est vrai, et l'éditeur passe au
+    // doigt (gouttière cachée, gestes montrés). Les préférences de Firefox lui donnent le pointeur fin à survol du
+    // bureau (fin 2 + survol 4), comme sous Windows et macOS.
+    {
+      name: "firefox",
+      use: { ...devices["Desktop Firefox"], launchOptions: { firefoxUserPrefs: { "ui.primaryPointerCapabilities": 6, "ui.allPointerCapabilities": 6 } } },
+    },
     { name: "webkit", use: { ...devices["Desktop Safari"] } },
   ],
   webServer: {
