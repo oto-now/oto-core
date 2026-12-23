@@ -79,8 +79,10 @@ describe("package manifest (AC1)", () => {
     // Moteur des connecteurs décrits : ajv, la validation du JSON Schema 2020-12 d'un connecteur décrit (`server/catalog/arguments.ts`).
     // fflate : les ZIP du transfert d'une arborescence (`server/transfer/formats.ts`).
     // Éditeur riche : @tiptap/core et @tiptap/pm, le schéma du document d'une page (`ui/noeud/editeur-riche/schema.ts`) ;
-    // @tiptap/react, sa vue (`ui/noeud/editeur-riche/vue.tsx`), chargée par `import()`.
-    expect(pkg.dependencies).toEqual({ "@modelcontextprotocol/sdk": "1.32.1", "@tiptap/core": "3.35.2", "@tiptap/pm": "3.35.2", "@tiptap/react": "3.35.2", ajv: "8.20.0", aws4fetch: "1.0.20", fflate: "0.8.3", jose: "6.2.12", mermaid: "12.4.1", nodemailer: "10.6.2", postgres: "3.4.9" })
+    // @tiptap/react, sa vue (`ui/noeud/editeur-riche/vue.tsx`), chargée par `import()`, est une paire facultative, comme
+    // `react` qu'elle exige : en dépendance, npm installerait React chez un hôte sans écrans (`moteur-tsc-hote-nu.mjs`).
+    expect(pkg.peerDependencies["@tiptap/react"]).toBe(pkg.dependencies["@tiptap/core"])
+    expect(pkg.dependencies).toEqual({ "@modelcontextprotocol/sdk": "1.32.1", "@tiptap/core": "3.35.2", "@tiptap/pm": "3.35.2", ajv: "8.20.0", aws4fetch: "1.0.20", fflate: "0.8.3", jose: "6.2.12", mermaid: "12.4.1", nodemailer: "10.6.2", postgres: "3.4.9" })
     expect(pkg.peerDependencies.zod).toBe("^3.25 || ^4.6.6")
     // Fonctions d'un hôte : la lib de connecteurs (profil hôte, `server/host-api/document.ts`), installée par l'hôte depuis
     // git, faute d'être publiée sur npm : pnpm refuse une dépendance git dans les sous-dépendances, et une version venue de

@@ -44,9 +44,10 @@ jobs:
 
   # Les gestes de l'éditeur riche en navigateur réel (testing-strategy.md § Pas de spec de bout en bout) : Chromium,
   # Firefox et WebKit, contre le banc servi par Vite (`tests/editeur-riche/`), sans base ni service.
+  # Ubuntu 24.04 épinglée : Playwright 1.58 n'installe pas Chromium sur l'image `ubuntu-latest` (26.04).
   editeur-riche:
     name: Éditeur riche (Playwright)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
