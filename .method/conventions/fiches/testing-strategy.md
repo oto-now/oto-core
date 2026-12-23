@@ -3,7 +3,7 @@
 Texte complet : `.method/conventions/testing-strategy.md`. La fiche suffit pour écrire ; le texte complet se lit sur un doute, et toujours pour une revue. Chaque règle renvoie à sa section.
 
 - Un test vit dans `tests/unit/` ou `tests/integration/`, jamais à côté du code sous `src/`. § Unit Tests (Vitest)
-- Aucune spec Playwright : un parcours se prouve par ses tests d'intégration, ce qui ne se voit que dans un navigateur par les captures `pnpm ui:shots` ; seule exception, les gestes de l'éditeur riche (`contenteditable`), en specs Playwright sur Chromium, Firefox et WebKit. § Pas de spec de bout en bout
+- Aucune spec Playwright : un parcours se prouve par ses tests d'intégration, ce qui ne se voit que dans un navigateur par les captures `pnpm ui:shots` ; seule exception, les gestes de l'éditeur riche (`contenteditable`), en specs Playwright sur Chromium, Firefox et WebKit, sous `tests/editeur-riche/`, contre son banc. § Pas de spec de bout en bout
 - Une fonction SQL re-versionnée se rejoue sur toutes les suites qui l'appellent : `rg -l "<fonction>" tests` au rayon d'impact, résultat de chaque fichier au rapport. § Non-régression
 - Un test par critère d'acceptation, pas un par permutation ; toujours testés : isolation entre organisations, droits, contrat MCP, invariants de base, gate de commit. § Budget de tests : le minimum vital
 - La vraie base quand elle est le sujet ou qu'un service la lit par sa face SQL ; jamais deux tests pour la même règle ; un script d'outillage n'a qu'un test de fumée ; seuls les textes figés du contrat se comparent à l'octet. § Budget de tests : le minimum vital

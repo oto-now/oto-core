@@ -27,7 +27,7 @@ Documents qui font foi : la carte [`docs/README.md`](docs/README.md) mène au pr
 1. `pnpm add @otomata_tech/oto_platform@<version exacte>` ; installer aussi ses dépendances pairs
    (`peerDependencies` du `package.json` du paquet : `next` 15, `react` et `react-dom` 19,
    `@supabase/supabase-js` 2, `@phosphor-icons/react` 2, `zod` 3.25 au moins, `react-hook-form`
-   7.55 au moins, `@hookform/resolvers` 5). `@supabase/supabase-js` reste exigé même en mode OIDC.
+   7.55 au moins, `@hookform/resolvers` 5, `@tiptap/react` 3.35.2 exacte). `@supabase/supabase-js` reste exigé même en mode OIDC.
    Le mode OIDC de l'hôte ajoute `oauth4webapi` 3.8.8, en version exacte.
 2. pnpm 12 : exclure le paquet de `minimumReleaseAge` dans `pnpm-workspace.yaml`
    (README du paquet, « Installer dans une application », point 2).

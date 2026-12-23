@@ -39,5 +39,6 @@
 
 @import "./css/blocks.css";
 @import "./css/editeur.css";
+@import "./css/editeur-riche.css";
 
 @import "./css/node-page.css";

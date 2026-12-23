@@ -19,9 +19,10 @@ import type { BlockView, NodeView } from "../../../schemas"
 import { appelerPlateforme, type ErreurPlateforme } from "../../api/client"
 import { messageDErreur } from "../../api/messages"
 import type { CorpsDEnvoi, File, IssueDEnvoi } from "../editeur/file-d-operations"
-import type { BlocEdite } from "../editeur/modele"
+import { avecTexte, type BlocEdite } from "../editeur/modele"
 import { alerteDuRefus, type AlerteDeRefus } from "../editeur/operations"
-import { EDITEUR, EDITEUR_RICHE } from "../libelles"
+import { EDITEUR } from "../libelles"
+import { EDITEUR_RICHE } from "./libelles"
 import { adopter, positionDuRang, type EnVol } from "./adoption"
 import { blocDuNoeud, differenceDuDocument, noeudDuBloc, type BlocRetenu } from "./document"
 import { avecIdentite, fusionner, META_EXTERNE, trouver, type ConflitDuBloc, type Servi, type Tenu } from "./fusion"
@@ -189,7 +190,8 @@ export class SynchronisationDuDocument {
     if (!conflit?.servi || !place) return
     const { servi } = conflit
     const schema = this.dependances.vue.state.schema
-    const final = texte === undefined ? avecIdentite(place.noeud, servi) : noeudDuBloc({ ...servi, text: texte }, schema)
+    // Le texte final se repose dans le bloc comme dans l'éditeur actuel (`avecTexte`) : une liste, un tableau, un repli le lisent à leur façon.
+    const final = texte === undefined ? avecIdentite(place.noeud, servi) : noeudDuBloc(avecTexte(servi, texte), schema)
     this.base.set(id, { bloc: servi, noeud: noeudDuBloc(servi, schema) })
     this.regler(id, (tr) => tr.replaceWith(place.pos, place.pos + place.noeud.nodeSize, final))
   }
@@ -216,6 +218,11 @@ export class SynchronisationDuDocument {
     }
     this.base.delete(id)
     this.regler(id, (tr) => (etat.doc.childCount === 1 ? tr.replaceWith(place.pos, fin, etat.schema.nodes.paragraph.create()) : tr.delete(place.pos, fin)))
+  }
+
+  /** Le nœud tenu d'un bloc servi (sa version enregistrée), `null` pour un bloc neuf : « Annuler les modifications du bloc ». */
+  noeudTenu(id: string): Noeud | null {
+    return this.base.get(id)?.noeud ?? null
   }
 
   private regler(id: string, changer: (tr: Transaction) => void): void {

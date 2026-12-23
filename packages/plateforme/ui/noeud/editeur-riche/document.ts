@@ -5,17 +5,25 @@
 // n'est jamais réécrit, même si son texte ne se réécrirait pas à l'octet.
 import type { Node as Noeud, Schema } from "@tiptap/pm/model"
 import type { WriteOpBody } from "../../../schemas"
-import type { BlocEdite } from "../editeur/modele"
+import { formeDe, type BlocEdite } from "../editeur/modele"
 import { controler, estVide, operationDeplacer, operationInserer, operationRemplacer, operationSupprimer } from "../editeur/operations"
 import { texteDuContenu } from "./ecriture"
 import { contenuDuTexte } from "./lecture"
-import { BLOC_ATOME, BLOCS_DE_CODE, BLOCS_DE_TEXTE } from "./schema"
+import { contenuDeLaListe, donneesDeLaListe, peutSeLire } from "./listes"
+import { BLOC_ATOME, BLOCS_DE_CODE, BLOCS_DE_LISTE, BLOCS_DE_TEXTE } from "./schema"
 
-/** Le nœud d'un bloc : un bloc de texte porte son contenu, tout autre bloc est un atome qui le garde tel quel. */
+/**
+ * Le nœud d'un bloc : un bloc de texte porte son contenu, une liste ses éléments ; tout autre bloc, ou une liste dont le
+ * `data` ne se lit pas en éléments, est un atome qui le garde tel quel.
+ */
 export function noeudDuBloc(bloc: BlocEdite, schema: Schema): Noeud {
   const attrs = { id: bloc.id ?? null, ref: bloc.ref ?? null, revision: bloc.revision ?? null, cle: bloc.key, donnees: bloc.data }
   if (BLOCS_DE_CODE.has(bloc.type)) return schema.nodes[bloc.type].create(attrs, bloc.text ? schema.text(bloc.text) : null)
   if (BLOCS_DE_TEXTE.has(bloc.type)) return schema.nodes[bloc.type].create(attrs, contenuDuTexte(bloc.text ?? "", schema))
+  if (BLOCS_DE_LISTE.has(bloc.type) && bloc.text === null && peutSeLire(bloc.type, bloc.data)) {
+    const { donnees, contenu } = contenuDeLaListe(bloc.type, bloc.data, schema)
+    return schema.nodes[bloc.type].create({ ...attrs, donnees }, contenu)
+  }
   return schema.nodes[BLOC_ATOME].create({ ...attrs, type: bloc.type, texte: bloc.text })
 }
 
@@ -32,9 +40,17 @@ export function blocDuNoeud(noeud: Noeud, neuf = false): BlocEdite {
   // `donnees` est posé par `noeudDuBloc` (le `data` servi) ou par le schéma (`{}`) : toujours un objet.
   const data = { ...(donnees as Record<string, unknown>) }
   if (noeud.type.name === BLOC_ATOME) return { ...identite, type: String(noeud.attrs.type), text: typeof noeud.attrs.texte === "string" ? noeud.attrs.texte : null, data }
+  if (BLOCS_DE_LISTE.has(noeud.type.name)) return { ...identite, type: noeud.type.name, text: null, data: donneesDeLaListe(noeud) }
   const text = BLOCS_DE_CODE.has(noeud.type.name) ? noeud.textContent : texteDuContenu(noeud.content, noeud.type.name === "heading")
   return { ...identite, type: noeud.type.name, text, data }
 }
+
+/**
+ * Un bloc neuf vide ne part pas (un Texte, un titre, une liste, un tableau ou un repli encore vides), comme dans l'éditeur
+ * actuel. Un bloc qu'on n'écrit pas (référence, appel, type inconnu : `formeDe` nul), posé par un geste (la référence d'un
+ * CSV importé, un recollage), n'est jamais vide : il porte ses données, et part.
+ */
+const videANePasEnvoyer = (bloc: BlocEdite) => estVide(bloc) && formeDe(bloc) !== null
 
 /** Les rangs (dans `valeurs`) d'une plus longue suite croissante : les blocs qui restent en place, les autres se déplacent. */
 export function plusLongueSuiteCroissante(valeurs: readonly number[]): Set<number> {
@@ -111,7 +127,7 @@ export function differenceDuDocument(doc: Noeud, servis: readonly BlocEdite[], n
   let ancre: string | null = null
   for (const place of places) {
     if (place.servi) ancre = place.servi.id
-    else if (!estVide(blocDuNoeud(place.noeud, true))) neufs.push({ ancre, place })
+    else if (!videANePasEnvoyer(blocDuNoeud(place.noeud, true))) neufs.push({ ancre, place })
   }
   for (const { ancre: apres, place } of neufs.reverse()) {
     const entree = controle(place, true)
