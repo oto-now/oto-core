@@ -1,0 +1,1009 @@
+{
+  "format": 1,
+  "paquet": "@otomata_tech/oto_platform",
+  "derniere_migration": "20261222165359_v3_5_0",
+  "roles": [
+    "PUBLIC",
+    "anon",
+    "authenticated",
+    "platform_server"
+  ],
+  "schemas": {
+    "platform": {
+      "anon": ["USAGE"],
+      "authenticated": ["USAGE"]
+    }
+  },
+  "tables": {
+    "platform.access_rules": {
+      "authenticated": ["DELETE", "INSERT", "SELECT"],
+      "colonnes": {
+        "authenticated": {
+          "UPDATE": [
+            "level"
+          ]
+        }
+      }
+    },
+    "platform.account_share_events": {
+      "authenticated": ["SELECT"]
+    },
+    "platform.accounts": {
+      "colonnes": {
+        "authenticated": {
+          "INSERT": [
+            "access",
+            "connector",
+            "label",
+            "mode",
+            "org_id",
+            "owner_kind",
+            "owner_team_id",
+            "owner_user_id"
+          ],
+          "SELECT": [
+            "access",
+            "connector",
+            "created_at",
+            "created_by",
+            "description",
+            "granted_scopes",
+            "health",
+            "id",
+            "label",
+            "mode",
+            "org_id",
+            "owner_kind",
+            "owner_team_id",
+            "owner_user_id",
+            "secret_fields",
+            "secret_origin",
+            "secret_updated_at",
+            "settings",
+            "status",
+            "status_reason",
+            "token_expires_at",
+            "token_obtained_at",
+            "updated_at"
+          ]
+        },
+        "platform_server": {
+          "UPDATE": [
+            "description",
+            "granted_scopes",
+            "label",
+            "secret_ciphertext",
+            "secret_fields",
+            "secret_origin",
+            "secret_updated_at",
+            "settings",
+            "status",
+            "status_reason",
+            "token_ciphertext",
+            "token_expires_at",
+            "token_obtained_at"
+          ]
+        }
+      }
+    },
+    "platform.admin_journal": {
+      "authenticated": ["SELECT"],
+      "colonnes": {
+        "authenticated": {
+          "INSERT": [
+            "args",
+            "args_chars",
+            "ctx",
+            "duration_ms",
+            "error",
+            "host",
+            "is_error",
+            "method",
+            "op",
+            "org_id",
+            "result_chars",
+            "target",
+            "tool",
+            "user_agent",
+            "user_id"
+          ]
+        }
+      }
+    },
+    "platform.blocks": {
+      "authenticated": ["DELETE", "SELECT"],
+      "colonnes": {
+        "authenticated": {
+          "INSERT": [
+            "created_by",
+            "data",
+            "key",
+            "node_id",
+            "org_id",
+            "position",
+            "provenance",
+            "state",
+            "text",
+            "type",
+            "updated_by"
+          ],
+          "UPDATE": [
+            "claimed_by",
+            "claimed_by_user",
+            "data",
+            "key",
+            "lease_until",
+            "position",
+            "provenance",
+            "revision",
+            "text",
+            "type",
+            "updated_by"
+          ]
+        }
+      }
+    },
+    "platform.comment_mail_items": {
+      "authenticated": ["SELECT"]
+    },
+    "platform.comment_mails": {
+      "authenticated": ["SELECT"]
+    },
+    "platform.comment_threads": {
+      "authenticated": ["DELETE", "SELECT"],
+      "colonnes": {
+        "authenticated": {
+          "INSERT": [
+            "block_id",
+            "block_revision",
+            "created_by",
+            "node_id",
+            "org_id",
+            "quote"
+          ],
+          "UPDATE": [
+            "resolved_at",
+            "resolved_by",
+            "status"
+          ]
+        }
+      }
+    },
+    "platform.comments": {
+      "authenticated": ["DELETE", "SELECT"],
+      "colonnes": {
+        "authenticated": {
+          "INSERT": [
+            "author",
+            "mentions",
+            "org_id",
+            "text",
+            "thread_id",
+            "to_assistant",
+            "via_assistant"
+          ],
+          "UPDATE": [
+            "edited_at",
+            "mentions",
+            "text",
+            "to_assistant"
+          ]
+        }
+      }
+    },
+    "platform.connector_activations": {
+      "authenticated": ["INSERT", "SELECT", "UPDATE"]
+    },
+    "platform.connector_consents": {
+      "authenticated": ["DELETE"],
+      "colonnes": {
+        "authenticated": {
+          "INSERT": [
+            "access",
+            "connector",
+            "expires_at",
+            "org_id",
+            "return_to",
+            "state_hash",
+            "user_id"
+          ],
+          "SELECT": [
+            "access",
+            "connector",
+            "created_at",
+            "expires_at",
+            "org_id",
+            "origin",
+            "return_to",
+            "state_hash",
+            "user_id"
+          ]
+        },
+        "platform_server": {
+          "INSERT": [
+            "client_id",
+            "origin",
+            "secret_origin"
+          ],
+          "SELECT": [
+            "client_id",
+            "secret_origin"
+          ]
+        }
+      }
+    },
+    "platform.connector_seats": {
+      "authenticated": ["SELECT"],
+      "colonnes": {
+        "platform_server": {
+          "INSERT": [
+            "assigned_by",
+            "connector",
+            "org_id",
+            "user_id"
+          ]
+        }
+      }
+    },
+    "platform.connectors": {
+      "authenticated": ["SELECT"]
+    },
+    "platform.ctx": {
+      "authenticated": ["INSERT", "SELECT"],
+      "colonnes": {
+        "authenticated": {
+          "UPDATE": [
+            "contexts"
+          ]
+        }
+      }
+    },
+    "platform.erased_files": {
+      "authenticated": ["SELECT"]
+    },
+    "platform.feedback": {
+      "authenticated": ["INSERT", "SELECT"],
+      "colonnes": {
+        "authenticated": {
+          "UPDATE": [
+            "handled_at",
+            "handled_by",
+            "resolution",
+            "state"
+          ]
+        }
+      }
+    },
+    "platform.file_removals": {
+      "authenticated": ["SELECT"]
+    },
+    "platform.files": {
+      "authenticated": ["DELETE", "SELECT"],
+      "colonnes": {
+        "authenticated": {
+          "INSERT": [
+            "copied_from",
+            "created_by",
+            "expires_at",
+            "mime",
+            "name",
+            "node_id",
+            "org_id",
+            "origin_ctx",
+            "origin_function",
+            "origin_kind",
+            "size",
+            "status"
+          ]
+        }
+      }
+    },
+    "platform.host_apis": {
+      "authenticated": ["INSERT", "SELECT", "UPDATE"]
+    },
+    "platform.hosted_link_requests": {
+      "authenticated": ["DELETE", "SELECT"],
+      "colonnes": {
+        "authenticated": {
+          "INSERT": [
+            "connector",
+            "expires_at",
+            "kind",
+            "org_id",
+            "return_to",
+            "user_id"
+          ]
+        }
+      }
+    },
+    "platform.hosted_releases": {
+      "platform_server": ["SELECT"]
+    },
+    "platform.identities": {
+      "authenticated": ["SELECT"]
+    },
+    "platform.invitation_teams": {
+      "authenticated": ["DELETE", "SELECT"],
+      "colonnes": {
+        "authenticated": {
+          "INSERT": [
+            "invitation_id",
+            "team_id"
+          ]
+        }
+      }
+    },
+    "platform.invitations": {
+      "authenticated": ["SELECT"],
+      "colonnes": {
+        "authenticated": {
+          "INSERT": [
+            "email",
+            "expires_at",
+            "invited_by",
+            "org_id",
+            "role",
+            "team_id",
+            "token_hash"
+          ],
+          "UPDATE": [
+            "revoked_at"
+          ]
+        }
+      }
+    },
+    "platform.jobs": {
+      "authenticated": ["SELECT"]
+    },
+    "platform.journal": {
+      "authenticated": ["INSERT", "SELECT"]
+    },
+    "platform.lexicon": {
+      "authenticated": ["SELECT"]
+    },
+    "platform.links": {
+      "authenticated": ["SELECT"]
+    },
+    "platform.member_exclusions": {
+      "authenticated": ["SELECT"],
+      "colonnes": {
+        "authenticated": {
+          "INSERT": [
+            "excluded_by",
+            "org_id",
+            "user_id"
+          ]
+        }
+      }
+    },
+    "platform.members": {
+      "authenticated": ["DELETE", "SELECT"],
+      "colonnes": {
+        "authenticated": {
+          "INSERT": [
+            "created_at",
+            "org_id",
+            "profile",
+            "role",
+            "user_id"
+          ],
+          "UPDATE": [
+            "created_at",
+            "org_id",
+            "profile",
+            "role",
+            "user_id"
+          ]
+        }
+      }
+    },
+    "platform.node_aliases": {
+      "authenticated": ["SELECT"]
+    },
+    "platform.node_drafts": {
+      "authenticated": ["SELECT"],
+      "colonnes": {
+        "authenticated": {
+          "UPDATE": [
+            "kind",
+            "meta",
+            "summary",
+            "title",
+            "updated_by"
+          ]
+        }
+      }
+    },
+    "platform.node_shares": {
+      "authenticated": ["SELECT"],
+      "colonnes": {
+        "authenticated": {
+          "INSERT": [
+            "created_by",
+            "include_children",
+            "node_id",
+            "org_id",
+            "token"
+          ],
+          "UPDATE": [
+            "created_by",
+            "include_children",
+            "revoked_at"
+          ]
+        }
+      }
+    },
+    "platform.node_versions": {
+      "authenticated": ["SELECT"]
+    },
+    "platform.node_views": {
+      "authenticated": ["SELECT"],
+      "colonnes": {
+        "authenticated": {
+          "INSERT": [
+            "node_id",
+            "org_id",
+            "user_id"
+          ],
+          "UPDATE": [
+            "last_at",
+            "views"
+          ]
+        }
+      }
+    },
+    "platform.nodes": {
+      "authenticated": ["DELETE", "SELECT"],
+      "colonnes": {
+        "authenticated": {
+          "INSERT": [
+            "created_by",
+            "kind",
+            "org_id",
+            "owner_kind",
+            "owner_team_id",
+            "owner_user_id",
+            "parent_id",
+            "path",
+            "summary",
+            "title",
+            "updated_by"
+          ],
+          "UPDATE": [
+            "deleted_at",
+            "owner_kind",
+            "owner_team_id",
+            "owner_user_id",
+            "parent_id",
+            "path",
+            "position",
+            "updated_by"
+          ]
+        }
+      }
+    },
+    "platform.org_domains": {
+      "authenticated": ["DELETE", "INSERT", "SELECT"]
+    },
+    "platform.orgs": {
+      "authenticated": ["INSERT", "SELECT", "UPDATE"]
+    },
+    "platform.platform_grants": {
+      "colonnes": {
+        "authenticated": {
+          "INSERT": [
+            "granted_by",
+            "org_id",
+            "reason",
+            "user_id"
+          ],
+          "SELECT": [
+            "granted_at",
+            "granted_by",
+            "id",
+            "org_id",
+            "reason",
+            "revoked_at",
+            "revoked_by",
+            "user_id"
+          ],
+          "UPDATE": [
+            "revoked_at",
+            "revoked_by"
+          ]
+        }
+      }
+    },
+    "platform.platform_staff": {
+      "authenticated": ["SELECT"]
+    },
+    "platform.private_connector_applications": {
+      "platform_server": ["DELETE"],
+      "colonnes": {
+        "authenticated": {
+          "SELECT": [
+            "org_id",
+            "private_connector_id",
+            "secret_origin",
+            "updated_at"
+          ]
+        },
+        "platform_server": {
+          "INSERT": [
+            "client_id",
+            "client_secret_ciphertext",
+            "org_id",
+            "private_connector_id",
+            "secret_origin"
+          ],
+          "SELECT": [
+            "client_id",
+            "client_secret_ciphertext"
+          ],
+          "UPDATE": [
+            "client_id",
+            "client_secret_ciphertext",
+            "secret_origin"
+          ]
+        }
+      }
+    },
+    "platform.private_connector_versions": {
+      "authenticated": ["SELECT"],
+      "platform_server": ["INSERT"]
+    },
+    "platform.private_connectors": {
+      "authenticated": ["SELECT"],
+      "platform_server": ["INSERT"],
+      "colonnes": {
+        "platform_server": {
+          "UPDATE": [
+            "removed_at",
+            "version"
+          ]
+        }
+      }
+    },
+    "platform.pseudonym_orgs": {
+      "authenticated": ["SELECT"]
+    },
+    "platform.sim_outbox": {
+      "authenticated": ["INSERT", "SELECT"],
+      "colonnes": {
+        "authenticated": {
+          "UPDATE": [
+            "sent_at",
+            "sent_by",
+            "status"
+          ]
+        }
+      }
+    },
+    "platform.team_members": {
+      "authenticated": ["DELETE", "INSERT", "SELECT", "UPDATE"]
+    },
+    "platform.teams": {
+      "authenticated": ["DELETE", "INSERT", "SELECT"],
+      "colonnes": {
+        "authenticated": {
+          "UPDATE": [
+            "lead_user_id",
+            "name"
+          ]
+        }
+      }
+    },
+    "platform.upload_tickets": {
+      "authenticated": ["DELETE", "SELECT"],
+      "colonnes": {
+        "authenticated": {
+          "INSERT": [
+            "base_revision",
+            "ctx",
+            "expires_at",
+            "form_token_hash",
+            "key",
+            "kind",
+            "mode",
+            "name",
+            "org_id",
+            "publish",
+            "summary",
+            "target_path",
+            "title",
+            "token_hash",
+            "user_id"
+          ]
+        }
+      }
+    },
+    "platform.usage_ledger": {
+      "authenticated": ["SELECT"]
+    }
+  },
+  "sequences": {
+    "platform.account_share_events_id_seq": {},
+    "platform.admin_journal_id_seq": {
+      "authenticated": ["SELECT", "USAGE"]
+    },
+    "platform.feedback_id_seq": {
+      "authenticated": ["SELECT", "USAGE"]
+    },
+    "platform.journal_id_seq": {
+      "authenticated": ["SELECT", "USAGE"]
+    },
+    "platform.links_id_seq": {
+      "authenticated": ["SELECT", "USAGE"]
+    }
+  },
+  "fonctions": {
+    "platform.accept_invitations()": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.account_level_of(uuid,uuid)": {},
+    "platform.account_linked_id(uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.account_owner_left(uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.account_secret(uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.account_share_journal()": {},
+    "platform.account_token(uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.accounts_release_hosted()": {},
+    "platform.accounts_update_guard()": {},
+    "platform.applied_migrations()": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.block_search_text(text,text,jsonb,text)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.blocks_guard()": {},
+    "platform.blocks_lock_draft()": {},
+    "platform.blocks_write_guard()": {},
+    "platform.bump_rules_version()": {},
+    "platform.claim_jobs(integer)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.claim_org_admin(uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.connector_consent_origin(text)": {
+      "anon": ["EXECUTE"]
+    },
+    "platform.connector_consent_origin(text,text)": {
+      "anon": ["EXECUTE"]
+    },
+    "platform.consume_upload_ticket(uuid,text,boolean)": {
+      "anon": ["EXECUTE"]
+    },
+    "platform.create_org(text,text,text,text[])": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.declare_connector(text,text)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.delete_departed_account(uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.discard_draft(uuid,timestamp with time zone)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.duplicate_subtree(uuid,uuid[],text,text,double precision)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.enqueue_job(uuid,text,uuid,text,uuid,text,text,integer,text,text,numeric,text)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.ensure_private_space(uuid,uuid)": {},
+    "platform.erase_team_trash(uuid,uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.expires_at_clock()": {},
+    "platform.feedback_number()": {},
+    "platform.files_erased_trace()": {},
+    "platform.files_origin()": {},
+    "platform.files_queue_removal()": {},
+    "platform.finish_job(uuid,uuid,text,text)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.forbid_prefix_change()": {
+      "PUBLIC": ["EXECUTE"]
+    },
+    "platform.forget_account_probe(uuid)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.forget_user(uuid)": {},
+    "platform.hold_usage(uuid,uuid,uuid,uuid,text,text,text[],numeric[],integer)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.hold_usage(uuid,uuid,uuid,uuid,text,text,text[],numeric[],integer,boolean)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.holds_host_seat(uuid,uuid,text,integer)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.hook_before_user_created(jsonb)": {},
+    "platform.host_seats_usage(uuid,text)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.hosted_ids_released(text,text[])": {},
+    "platform.hosted_linked_elsewhere(text,text[])": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.identity_for_caller()": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.invalidate_pseudonyms(uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.invitation_teams_from_team_id()": {},
+    "platform.invitations_guard()": {},
+    "platform.is_context_path(uuid,text)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.is_org_admin(uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.is_staff()": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.join_org(uuid,integer)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.keep_transit_file(uuid,uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.keep_updated_at_on_order()": {},
+    "platform.leads_team(uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.level_rank(text)": {},
+    "platform.lexicon_fix(uuid,text)": {},
+    "platform.lexicon_rebuild(uuid)": {},
+    "platform.lexicon_sync()": {},
+    "platform.lexicon_words(text)": {},
+    "platform.link_hosted_account(uuid,text,timestamp with time zone,text)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.link_hosted_account(uuid,text,timestamp with time zone,text,integer)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.manages_account(uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.mark_account(uuid,text)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.mark_files_ready(uuid,uuid[])": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.mark_job_sent(uuid,uuid)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.may_clean_departed_account(uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.member_directory(uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.member_orgs()": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.members_cleanup()": {},
+    "platform.members_entry_serialized()": {},
+    "platform.members_identity_copy()": {},
+    "platform.members_profile_on_arrival()": {},
+    "platform.members_release_hosted()": {},
+    "platform.members_tree_sync()": {},
+    "platform.my_hosted_accounts(text)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.node_level_for(uuid,extensions.ltree,text,uuid,uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.node_level_of(uuid,uuid,extensions.ltree,text,uuid,uuid)": {},
+    "platform.node_owner(uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.node_view_counts(uuid,integer,integer)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.nodes_aliases_sync()": {},
+    "platform.nodes_gesture_guard()": {},
+    "platform.nodes_guard()": {},
+    "platform.nodes_owner_at_creation()": {},
+    "platform.nodes_path_cascade()": {},
+    "platform.nodes_position_at_end()": {},
+    "platform.norm(text)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.norm_words(text)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.oauth_clients_activity()": {},
+    "platform.oauth_pending_resource(text)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.open_draft(uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.open_entry_admits(uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.open_entry_gate(uuid,uuid,text)": {},
+    "platform.org_by_host(text)": {
+      "anon": ["EXECUTE"],
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.org_by_id(uuid)": {
+      "anon": ["EXECUTE"],
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.org_contact(uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.org_files_bytes(uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.org_skeleton(text,text,text,text[],uuid)": {},
+    "platform.org_slug(uuid)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.org_usage(uuid)": {
+      "anon": ["EXECUTE"]
+    },
+    "platform.pending_hosted_releases(text)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.platform_access_directory(uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.platform_grants_guard()": {},
+    "platform.platform_grants_identity_copy()": {},
+    "platform.preview_host_seats(uuid,text,integer)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.pseudonym_org(uuid,text,text)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.public_file_by_token(uuid,text,uuid)": {
+      "anon": ["EXECUTE"]
+    },
+    "platform.public_node_by_token(uuid,text,text)": {
+      "anon": ["EXECUTE"]
+    },
+    "platform.publish_node(uuid,integer,jsonb)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.publish_node(uuid,integer,timestamp with time zone,jsonb)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.purge_expired(integer,integer)": {},
+    "platform.purge_pending_files(uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.purge_transit_files(uuid)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.purge_trash(uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.purge_usage(integer)": {},
+    "platform.queue_hosted_releases(text,text[],text)": {},
+    "platform.read_usage(uuid,date)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.record_account_probe(uuid,boolean,text,jsonb)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.record_account_probe(uuid,boolean,text,text,jsonb)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.release_orphan_hosted_accounts()": {},
+    "platform.release_seat_accounts(uuid,uuid,text)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.release_seat_holder(uuid,uuid,text)": {},
+    "platform.release_usage(uuid)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.route_candidates(uuid,text,text,integer)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.search_content(uuid,text,text[],integer)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.seat_org_admin(uuid,uuid,text,text)": {},
+    "platform.set_updated_at()": {},
+    "platform.settle_hosted_release(text,text)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.settle_usage(uuid,text[],numeric[],text[])": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.signup_org(text,text,text,text[])": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.staff_directory()": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.staff_org_accounts(uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.staff_org_members(uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.staff_org_overview(timestamp with time zone)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.sweep_jobs()": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.sweep_node_views(uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.sweep_usage()": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.team_members_guard()": {},
+    "platform.teams_lead_sync()": {},
+    "platform.teams_tree_cleanup()": {},
+    "platform.teams_tree_sync()": {},
+    "platform.trim_host_seats(uuid,text,integer)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.unique_handle(uuid,text)": {},
+    "platform.update_my_profile(uuid,jsonb)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.usage_authorship(uuid,timestamp with time zone,uuid[],integer)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.usage_published_weeks(uuid,timestamp with time zone,uuid[])": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.usage_written(uuid,timestamp with time zone,uuid[])": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.uses_account(uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.verify_invitation_token(text,text)": {}
+  },
+  "si_le_role_existe": {
+    "supabase_auth_admin": {
+      "fonctions": {
+        "platform.hook_before_user_created(jsonb)": {
+          "supabase_auth_admin": ["EXECUTE"]
+        },
+        "platform.verify_invitation_token(text,text)": {
+          "supabase_auth_admin": ["EXECUTE"]
+        }
+      },
+      "schemas": {
+        "platform": {
+          "supabase_auth_admin": ["USAGE"]
+        }
+      }
+    }
+  },
+  "prerequis": {
+    "appartenances": [
+      { "role": "platform_app", "membre_de": "anon" },
+      { "role": "platform_app", "membre_de": "authenticated" },
+      { "role": "platform_app", "membre_de": "platform_server" },
+      { "role": "platform_server", "membre_de": "authenticated" }
+    ],
+    "usages": [
+      { "role": "anon", "schema": "auth" },
+      { "role": "anon", "schema": "extensions" },
+      { "role": "authenticated", "schema": "auth" },
+      { "role": "authenticated", "schema": "extensions" }
+    ]
+  }
+}
