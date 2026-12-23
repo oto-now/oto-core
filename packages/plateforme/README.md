@@ -388,7 +388,9 @@ d'identité de l'hôte dans une version prochaine, qui en portera le guide compl
    `--db-url <url>` sans mot de passe, celui-ci dans `PGPASSWORD` (`.pgpass` n'est pas lu) : un
    argument se lit dans `ps` et dans l'historique du shell. Une `--db-url` qui porte un mot de passe
    (`admin:…@`, vide compris, ou `?password=`) est refusée, comme les deux adresses à la fois ou aucune
-   (code 2) ; de même pour `accounts secret`, `accounts reseal`, `journal purge`, `transit purge` et `org delete`.
+   (code 2) ; de même pour `accounts secret`, `accounts reseal`, `transit purge` et `org delete`. `journal purge` et
+   `comments notify` lisent d'abord `PLATFORM_DATABASE_URL`, la connexion du serveur (« Rétention » et « Email groupé
+   des commentaires », plus bas).
 
    Elle crée les rôles `anon` et `authenticated`, le schéma `auth` réduit à `uid()`, `jwt()` et
    `role()` (lus dans `request.jwt.claims`), le schéma `extensions` et ses trois extensions, et le
@@ -742,10 +744,16 @@ registerConnectors([messagerie.connector], {
   retirée de la cible et du message d'erreur.
 - **Contenu des fichiers** : `registerDataPolicy({ fileContents: "metadata" })` (ou une fonction de l'organisation)
   fait refuser `read {file}` à l'assistant (`file_contents_withheld`) ; nom, taille et type restent servis.
-- **Rétention** : migration `20261019100000_platform_retention.sql`, puis, de votre tâche planifiée, sur la connexion
-  d'administration : `pnpm exec oto-platform journal purge --journal-days 365 --feedback-days 730 --usage-months 12`,
-  l'URL dans `PLATFORM_ADMIN_DATABASE_URL` (journal et journal de l'équipe plateforme ; tickets `feedback` ; détail du
-  grand livre de votre clé, migration `20261217105132`). Sans durée, rien n'est purgé.
+- **Rétention** : de votre tâche planifiée, sur la connexion du serveur :
+  `pnpm exec oto-platform journal purge --journal-days 365 --feedback-days 730 --usage-months 12`, l'URL dans
+  `PLATFORM_DATABASE_URL`, celle de l'application (journal et journal de l'équipe plateforme ; tickets `feedback` ;
+  détail du grand livre de votre clé). La tâche devient `platform_server` sans personne et n'exécute que
+  `platform.purge_retention` (migration `20261223161419`), qui refuse une durée inférieure à 12 mois : 365 jours pour le
+  journal et les retours, 12 mois pour le grand livre (`22023`, « below the server floor »). Une rétention plus courte
+  passe par la connexion du propriétaire (`PLATFORM_ADMIN_DATABASE_URL` sans `PLATFORM_DATABASE_URL` dans
+  l'environnement de la tâche), qui joue `purge_expired` et `purge_usage` sans plancher. Sans `PLATFORM_DATABASE_URL`,
+  `PLATFORM_ADMIN_DATABASE_URL` (ou `--db-url`) reste admise, dépréciée, avec un avertissement ; avec les deux, la
+  première sert et la commande dit que l'autre n'est plus lue. Sans durée, rien n'est purgé.
 - **Fichiers en transit échus et objets à retirer** : migration `20261222165359`, puis, de votre tâche planifiée, toutes les 15 minutes par exemple, sur la connexion
   d'administration : `pnpm exec oto-platform transit purge`, avec `PLATFORM_ADMIN_DATABASE_URL` et les cinq variables
   `PLATFORM_STORAGE_*`. Elle retire, pour toutes les organisations, les fichiers en transit échus et les traces
@@ -753,9 +761,9 @@ registerConnectors([messagerie.connector], {
   encore : toute ligne `files` supprimée met son objet en file (`platform.file_removals`). Un objet que le stockage
   refuse est nommé (code 1) et repris à la passe suivante ; sans la commande, il reste. Sans elle, un fichier échu ne quitte le stockage qu'à l'entrée en
   transit suivante de son organisation : un fichier jamais consommé y reste au plus 24 h plus la période de la tâche.
-- **Email groupé des commentaires** : de votre tâche planifiée, chaque heure, sur la connexion d'administration :
-  `pnpm exec oto-platform comments notify`, avec `PLATFORM_ADMIN_DATABASE_URL`, `PLATFORM_SMTP_URL` et
-  `PLATFORM_MAIL_FROM` dans son environnement, dans les deux modes (Supabase et OIDC). Une personne reçoit au plus un
+- **Email groupé des commentaires** : de votre tâche planifiée, chaque heure, sur la connexion du serveur :
+  `pnpm exec oto-platform comments notify`, avec `PLATFORM_DATABASE_URL`, `PLATFORM_SMTP_URL` et
+  `PLATFORM_MAIL_FROM` dans son environnement (rôle et compatibilité comme pour « Rétention »), dans les deux modes (Supabase et OIDC). Une personne reçoit au plus un
   email par heure, qui réunit les commentaires qui la concernent sur les pages qu'elle lit. Sans relais, la commande le
   dit et sort à 0, et l'écran n'annonce aucun email. Aux couleurs de l'hôte, `PLATFORM_MAIL_*` (« Invitations »
   plus haut), posées dans le même environnement.

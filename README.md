@@ -87,7 +87,7 @@ affichée, jamais commitée.
 | Variable | Mode | Lue par | Rôle | Secret |
 |---|---|---|---|---|
 | `NEXT_PUBLIC_SITE_URL` | les deux | outillage, `admin_cell`, `getRequestOrigin` | Adresse commune du site ; adresse d'entrée d'où partent aussi les liens de connexion | non |
-| `PLATFORM_DATABASE_URL` | les deux | `server/sql.ts` | Connexion du serveur, rôle `platform_app` ; TLS exigé hors de la machine locale | oui |
+| `PLATFORM_DATABASE_URL` | les deux | `server/sql.ts`, `cli/server-task.mjs` | Connexion du serveur, rôle `platform_app` ; aussi celle des tâches planifiées `oto-platform journal purge` et `comments notify` (sous `platform_server`, sans personne) ; TLS exigé hors de la machine locale | oui |
 | `PLATFORM_DEFAULT_THEME` | les deux | `server/brand.ts` (`defaultTheme`) | Thème d'une organisation qui n'en a pas choisi, et de l'image de partage sans organisation, un des neuf d'`OTO_THEMES` ; absente ou hors de la liste : Manuscrit | non |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase | middleware, `issuer.ts`, `invitations.ts` | Projet Supabase, émetteur par défaut | non |
 | `PLATFORM_OIDC_ISSUER` | OIDC | paquet et hôte | Émetteur, **exactement** comme dans `iss` ; sa présence choisit le mode | non |
@@ -99,9 +99,9 @@ affichée, jamais commitée.
 | `PLATFORM_MAIL_BUTTON_COLOR`, `PLATFORM_MAIL_BUTTON_TEXT_COLOR`, `PLATFORM_MAIL_INK_COLOR`, `PLATFORM_MAIL_HAIRLINE_COLOR`, `PLATFORM_MAIL_BACKGROUND_COLOR` | les deux | `cli/mail.mjs` (`mailStyles`) | Couleurs des emails du paquet (invitation, email des commentaires) : fond du bouton, son texte, encre, filets, fond de la page autour de la carte (`#f4f4f5` sans elle), en `#rgb` ou `#rrggbb` ; absentes : habillage neutre | non |
 | `PLATFORM_MAIL_LOGO_URL` | les deux | `cli/mail.mjs` (`mailStyles`) | Logo de la plateforme dans ces emails, en `https://`, quand l'organisation n'a pas le sien | non |
 
-Jamais dans l'environnement de l'application déployée : `PLATFORM_ADMIN_DATABASE_URL` (connexion
-d'administration), `PLATFORM_APP_PASSWORD`, `SUPABASE_SECRET_KEY`, `SUPABASE_DB_URL`,
-`SUPABASE_ACCESS_TOKEN` : outillage seulement ([`docs/conception/base-et-portabilite.md`](docs/conception/base-et-portabilite.md), sécurité et confidentialité).
+Jamais dans l'environnement de l'application déployée ni dans celui de ses tâches `journal purge` et `comments notify` :
+`PLATFORM_ADMIN_DATABASE_URL` (connexion d'administration), `PLATFORM_APP_PASSWORD`, `SUPABASE_SECRET_KEY`, `SUPABASE_DB_URL`,
+`SUPABASE_ACCESS_TOKEN` : outillage seulement ; `PLATFORM_ADMIN_DATABASE_URL` reste dans les secrets de l'hôte pour `transit purge`, qui l'exige toujours ([`docs/conception/base-et-portabilite.md`](docs/conception/base-et-portabilite.md), sécurité et confidentialité).
 
 Le mode OIDC n'a besoin d'aucune variable Supabase : l'essai a joué tout le parcours sans elles
 (§ 4.3), et `admin_cell` contrôle les variables exigées selon le mode.

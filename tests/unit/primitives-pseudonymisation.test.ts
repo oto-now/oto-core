@@ -236,27 +236,55 @@ describe("journal purge command", () => {
     ])
   })
 
-  it("should take --usage-months on the command line, and call no purge but the one asked", async () => {
+  it("should take --usage-months on the command line, and purge the ledger alone, as the server without a person", async () => {
     const run = spawnSync(process.execPath, [path.resolve(__dirname, "../../packages/plateforme/cli/bin.mjs"), "journal", "purge", "--usage-months", "12"], {
       encoding: "utf8",
-      env: { ...process.env, PLATFORM_ADMIN_DATABASE_URL: undefined },
+      env: { ...process.env, PLATFORM_DATABASE_URL: undefined, PLATFORM_ADMIN_DATABASE_URL: undefined },
     })
     // L'option connue : la commande s'arrête à l'adresse de la base absente, pas à une option inconnue.
-    expect([run.status, run.stderr.split("\n")[0]]).toEqual([2, "oto-platform : « journal purge » : adresse de la base absente : PLATFORM_ADMIN_DATABASE_URL dans l'environnement, ou --db-url <url> sans mot de passe"])
+    expect([run.status, run.stderr.split("\n")[0]]).toEqual([
+      2,
+      "oto-platform : « journal purge » : adresse de la base absente : PLATFORM_DATABASE_URL (la connexion du serveur de l'hôte, rôle platform_app) dans l'environnement",
+    ])
     const queries: string[] = []
     const sql = Object.assign(
       async (strings: TemplateStringsArray) => {
         queries.push(strings.join("?"))
-        return [strings.join("").includes("purge_usage") ? { purged: 3 } : { journal: 0, admin_journal: 0, feedback: 0 }]
+        return [{ journal: 0, admin_journal: 0, feedback: 0, usage: 3 }]
       },
-      { end: async () => {} },
+      { begin: async (fn: (tx: unknown) => Promise<unknown>) => fn(sql), end: async () => {} },
     )
     const printed: string[] = []
     const connect = (() => sql) as unknown as typeof postgres
-    expect(await purgeCommand({ dbUrl: "postgresql://admin@db.test/postgres", usageMonths: "12", print: (line) => printed.push(line), printError: (line) => printed.push(line), connect })).toBe(0)
+    expect(await purgeCommand({ dbUrl: "postgresql://platform_app@db.test/postgres", usageMonths: "12", print: (line) => printed.push(line), printError: (line) => printed.push(line), connect })).toBe(0)
     expect({ queries, printed }).toEqual({
-      queries: ["select platform.purge_usage(?::integer) as purged"],
+      queries: [
+        "select pg_catalog.set_config('role', 'platform_server', true), pg_catalog.set_config('request.jwt.claims', ?, true)",
+        "select journal, admin_journal, feedback, usage from platform.purge_retention(?::integer, ?::integer, ?::integer)",
+      ],
       printed: ["journal purge : 3 ligne(s) réglée(s) du grand livre retirée(s), au-delà de 12 mois après le mois facturé."],
+    })
+  })
+
+  it("should purge under the server floor on the owner's connection, by purge_expired and purge_usage", async () => {
+    const queries: string[] = []
+    const sql = Object.assign(
+      async (strings: TemplateStringsArray) => {
+        queries.push(strings.join("?").replace(/\s+/g, " "))
+        return [{ journal: 2, admin_journal: 1, feedback: 0, usage: 3 }]
+      },
+      { begin: async (fn: (tx: unknown) => Promise<unknown>) => fn(sql), end: async () => {} },
+    )
+    const printed: string[] = []
+    const connect = (() => sql) as unknown as typeof postgres
+    const out = { print: (line: string) => printed.push(line), printError: (line: string) => printed.push(line) }
+    expect(await purgeCommand({ dbUrl: "postgresql://postgres@db.test/postgres", role: "admin", journalDays: "30", usageMonths: "1", ...out, connect })).toBe(0)
+    expect({ queries, printed }).toEqual({
+      queries: ["select e.journal, e.admin_journal, e.feedback, platform.purge_usage(?::integer) as usage from platform.purge_expired(?::integer, ?::integer) e"],
+      printed: [
+        "journal purge : 2 ligne(s) du journal, 1 du journal de l'équipe plateforme, 0 retour(s) retirés.",
+        "journal purge : 3 ligne(s) réglée(s) du grand livre retirée(s), au-delà de 1 mois après le mois facturé.",
+      ],
     })
   })
 })

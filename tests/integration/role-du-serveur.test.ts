@@ -118,6 +118,15 @@ const RESERVED: Record<string, string> = {
   "platform.release_usage(uuid)": "the failure of a call before any answer of the third party, seen by the server",
   "platform.sweep_usage()": "the worst case of the reservations whose process fell, settled by the server",
   "platform.read_usage(uuid,date)": "read for the host's server only: the quantities of an organisation, never readable by its members",
+  // Les tâches planifiées du paquet sous le rôle du serveur (`20261223161419`) : en session du serveur sans personne seule.
+  "platform.purge_retention(integer,integer,integer)": "the retention durations of the host, applied to every organisation by its scheduled task (journal purge)",
+  "platform.comment_digest_pending()": "read for the scheduled task only: the open comments of every organisation (comments notify)",
+  "platform.comment_digest_members(uuid[],uuid[])": "read for the scheduled task only: the address, name and last email of members (comments notify)",
+  "platform.comment_digest_readers(uuid[],uuid[])": "read for the scheduled task only: who still reads which page (comments notify)",
+  "platform.comment_digest_orgs(uuid[])": "read for the scheduled task only: the name, logo and addresses of organisations (comments notify)",
+  "platform.comment_digest_claim(uuid,uuid,timestamp with time zone,timestamp with time zone)": "the hour of the email, decided by the scheduled task",
+  "platform.comment_digest_failed(uuid,uuid,timestamp with time zone,timestamp with time zone,text,integer)": "the failure of the relay, seen by the scheduled task",
+  "platform.comment_digest_mark(uuid,uuid,uuid[],timestamp with time zone)": "the comments the relay accepted, seen by the scheduled task",
 }
 
 /** Les colonnes de `platform` qu'`authenticated` peut modifier, par table (aucune pour `anon`) : des gestes de la personne. */

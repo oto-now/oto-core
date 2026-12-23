@@ -15,13 +15,20 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
         oto-platform org delete [--db-url <url>] --org <slug> [--yes --by <email>] [--without-storage]
         oto-platform private-connector purge-version [--db-url <url>] --org <slug> --namespace <custom_…> --version <n> [--version <n> …] [--place <place>] [--yes --by <email>]
 
-  Adresse de la base (migrations apply, db prepare, accounts secret, accounts reseal, journal purge,
-  transit purge, comments notify, org delete, private-connector purge-version)
+  Adresse de la base (migrations apply, db prepare, accounts secret, accounts reseal, transit purge,
+  org delete, private-connector purge-version)
     Celle d'un rôle d'administration, lue dans PLATFORM_ADMIN_DATABASE_URL, mot de passe compris ; ou
     --db-url <url> SANS mot de passe, celui-ci dans PGPASSWORD (un argument se lit dans ps et l'historique
     du shell). --db-url à mot de passe (admin:…@, vide compris, ou ?password=) : refusé. Les deux, ou
     aucune : refusé. TLS exigé, sauf sslmode écrit dans l'URL (?sslmode=disable pour un Postgres local
     sans TLS).
+
+  Adresse de la base des tâches du serveur (journal purge, comments notify)
+    Celle du serveur de l'hôte, lue dans PLATFORM_DATABASE_URL (rôle platform_app, qui devient
+    platform_server sans personne) : l'adresse du propriétaire des tables ne leur sert plus. Sans elle,
+    l'adresse d'administration ci-dessus reste admise, dépréciée, avec un avertissement ; avec elle,
+    PLATFORM_ADMIN_DATABASE_URL est ignorée (dit) et --db-url refusé. TLS exigé hors de la machine
+    locale, comme pour le serveur.
 
   migrations sync [--from <dossier>] [--to <dossier>]
     Copie les migrations du paquet dans celles de l'application hôte. Une copie qui diffère
@@ -94,8 +101,11 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
     plateforme plus anciennes que --journal-days, les retours (feedback) plus anciens que
     --feedback-days, et le détail réglé du grand livre de la clé de l'hôte au-delà de --usage-months
     mois après le mois facturé (une réservation en cours reste) ; une table sans durée reste telle
-    quelle. À lancer par la tâche planifiée de l'hôte. Rend le nombre de lignes retirées.
-    --db-url         adresse de la base sans mot de passe (Adresse de la base, ci-dessus)
+    quelle. À lancer par la tâche planifiée de l'hôte. Rend le nombre de lignes retirées. Sur la connexion
+    du serveur, 12 mois au moins (365 jours, 12 mois ; refus sinon) ; plus court : la connexion du
+    propriétaire, sans PLATFORM_DATABASE_URL.
+    --db-url         adresse d'administration sans mot de passe, dépréciée (Adresse de la base des tâches
+                     du serveur, ci-dessus)
     --journal-days   rétention du journal, en jours (1 à 36 500)
     --feedback-days  rétention des retours, en jours (1 à 36 500)
     --usage-months   conservation du détail du grand livre, en mois après le mois facturé (1 à 1 200 ;
@@ -119,7 +129,8 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
     elle n'envoie rien en double. Le relais se lit dans PLATFORM_SMTP_URL et PLATFORM_MAIL_FROM : sans
     eux, elle le dit, n'envoie rien et sort à 0. Rend le nombre d'emails, de commentaires et d'échecs ; un
     envoi en échec (code 1) laisse ses commentaires au passage suivant.
-    --db-url  adresse de la base sans mot de passe (Adresse de la base, ci-dessus)
+    --db-url  adresse d'administration sans mot de passe, dépréciée (Adresse de la base des tâches du
+              serveur, ci-dessus)
 
   org delete [--db-url <url>] --org <slug> [--yes --by <email>] [--without-storage]
     Supprime une organisation : toutes ses lignes de platform, et ses objets du stockage (sous <org_id>/).

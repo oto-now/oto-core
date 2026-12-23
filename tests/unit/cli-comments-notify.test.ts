@@ -1,7 +1,8 @@
 // @vitest-environment node
-// `oto-platform comments notify` sans base : l'usage, et ce que la commande rend avant toute connexion (hôte sans
-// relais, adresse de relais illisible), sans rien du mot de passe de la base ni du relais. Le passage lui-même se joue
-// sur une vraie base (`tests/integration/commentaires-email.test.ts`). Mots de passe tirés à l'exécution.
+// `oto-platform comments notify` sans base : l'usage (l'adresse du serveur de l'hôte, `cli-db-url.test.ts`), et ce que
+// la commande rend avant toute connexion (hôte sans relais, adresse de relais illisible), sans rien du mot de passe de
+// la base ni du relais. Le passage lui-même se joue sur une vraie base (`tests/integration/commentaires-email.test.ts`).
+// Mots de passe tirés à l'exécution.
 import { spawnSync } from "child_process"
 import { randomBytes } from "crypto"
 import path from "path"
@@ -34,11 +35,14 @@ async function run(env: Record<string, string>) {
 describe("oto-platform comments notify", () => {
   it("should ask for the address of the database (code 2)", () => {
     // Sans l'adresse que les suites portables posent dans leur environnement (`cli-db-url.test.ts`).
-    const result = spawnSync(process.execPath, [bin, "comments", "notify"], { encoding: "utf8", env: { ...process.env, PLATFORM_ADMIN_DATABASE_URL: undefined } })
+    const result = spawnSync(process.execPath, [bin, "comments", "notify"], {
+      encoding: "utf8",
+      env: { ...process.env, PLATFORM_DATABASE_URL: undefined, PLATFORM_ADMIN_DATABASE_URL: undefined },
+    })
 
     expect([result.status, result.stderr.split("\n")[0]]).toEqual([
       2,
-      "oto-platform : « comments notify » : adresse de la base absente : PLATFORM_ADMIN_DATABASE_URL dans l'environnement, ou --db-url <url> sans mot de passe",
+      "oto-platform : « comments notify » : adresse de la base absente : PLATFORM_DATABASE_URL (la connexion du serveur de l'hôte, rôle platform_app) dans l'environnement",
     ])
   })
 
