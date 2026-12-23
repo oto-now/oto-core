@@ -98,10 +98,11 @@
   font-size: var(--fs-sm);
 }
 
-/* ── le pied : l'action principale à droite, l'annulation à sa gauche ; un filet au-dessus, pour voir où s'arrête un corps qui défile. */
+/* ── le pied : l'action principale à droite, l'annulation à sa gauche ; un filet au-dessus, pour voir où s'arrête un corps qui défile. Trop large, il passe à la ligne, toujours calé à droite : sur une ligne, il débordait côté début et le dialogue (`overflow: hidden`) rognait « Annuler ». */
 .oto-dialog-foot {
   flex: none;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-2);
@@ -111,6 +112,15 @@
 }
 /* une action destructrice se met à gauche, séparée : on ne la clique pas en visant « Confirmer » */
 .oto-dialog-foot > [data-align="start"] { margin-inline-end: auto; }
+/* un libellé plus large que le pied (le nom d'une équipe, à 375 px) passe à la ligne dans son bouton, qui grandit : en `nowrap`, sa fin était coupée. */
+.oto-dialog-foot > .oto-btn {
+  max-inline-size: 100%;
+  block-size: auto;
+  min-block-size: var(--ctrl-h-md);
+  padding-block: var(--space-1);
+  white-space: normal;
+  text-align: center;
+}
 
 @media (max-width: 639px) {
   .oto-dialog { inline-size: calc(100vw - var(--space-4)); }

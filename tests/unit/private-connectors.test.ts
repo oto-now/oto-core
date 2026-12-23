@@ -16,7 +16,7 @@ import type { ConnectorDefinition } from "../../packages/plateforme/server/conne
 import { looksSecret, secretInPath } from "../../packages/plateforme/server/private-connectors/literals"
 import { declaredVersion } from "../../packages/plateforme/server/private-connectors/served"
 import { privateConnectorProblems } from "../../packages/plateforme/server/private-connectors/validation"
-import { ERP, erpDefinition } from "../helpers/private-connectors"
+import { ERP, erpConsentDefinition, erpDefinition } from "../helpers/private-connectors"
 import { readingRatio } from "../helpers/temps-lineaire"
 
 // Les faux secrets se composent à l'exécution, jamais en littéral (`testing-strategy.md § Anti-patterns`) : un jeton
@@ -56,9 +56,73 @@ describe("privateConnectorProblems", () => {
       "custom_api_base_url_not_https connector.base_url",
       expect.stringMatching(/^custom_api_schema_invalid /),
       "private_connector_namespace_mismatch connector.namespace",
-      "private_connector_auth_not_supported connector.auth.kind",
+      "private_connector_modes connector.modes",
       "private_connector_address_not_https connector.base_url",
     ])
+  })
+
+  it("should refuse an authentication the package does not run for a private connector", async () => {
+    const definition = erpDefinition()
+    Object.assign(definition.connector.auth, { kind: "oauth2_jwt_bearer" })
+    expect(await codesOf(definition)).toEqual([expect.stringMatching(/ connector\.auth\.kind$/)])
+  })
+
+  it("should accept a person's consent, its resource and scopes written as addresses without resolving them", async () => {
+    expect(await codesOf(erpConsentDefinition())).toEqual([])
+    // Ni appelés ni résolus : un hôte interne y passe, comme les droits de Google, qui sont des adresses.
+    dns.fault.set("ressource.exemple.test", "internal")
+    dns.fault.set("www.googleapis.com", "internal")
+    const auth = {
+      resource: "https://ressource.exemple.test/mcp",
+      scopes: ["https://www.googleapis.com/auth/calendar.readonly", "https://www.googleapis.com/auth/userinfo.email"],
+      identity: { url: "https://id.exemple.test/me", path: "email", scopes: ["https://www.googleapis.com/auth/userinfo.email"] },
+    }
+    expect(await codesOf(erpConsentDefinition({ auth }))).toEqual([])
+  })
+
+  it("should judge every address of a consent as the API's, and refuse an audience written as one", async () => {
+    dns.fault.set("login.exemple.test", "internal")
+    dns.fault.set("id.exemple.test", "unresolved")
+    expect((await codesOf(erpConsentDefinition())).sort()).toEqual([
+      "private_connector_address_internal connector.auth.authorize_url",
+      "private_connector_address_unresolved connector.auth.identity.url",
+    ])
+    dns.fault.clear()
+    const codes = await codesOf(erpConsentDefinition({ auth: { authorize_params: { audience: "https://erp.exemple.test" } } }))
+    expect(codes).toEqual(["private_connector_address_not_admitted connector.auth.authorize_params.audience"])
+  })
+
+  it("should refuse a consent whose modes are not each person's own account", async () => {
+    for (const modes of [["byo_org"], ["byo_user", "byo_org"], ["byo_org", "byo_user"]]) {
+      const problems = await privateConnectorProblems(erpConsentDefinition({ connector: { modes } }), new Set())
+      expect(problems.filter((problem) => problem.code === "private_connector_modes")).toEqual([
+        { code: "private_connector_modes", path: "connector.modes", message: 'with oauth2_user each person connects their own account: modes must be exactly ["byo_user"]' },
+      ])
+    }
+  })
+
+  it("should refuse a secret in authorize_params, which every member reads and the browser sends", async () => {
+    for (const params of [{ client_secret: RANDOM_TOKEN }, { prompt: PREFIXED_KEY }, { hint: JWT_TOKEN }]) {
+      expect(await codesOf(erpConsentDefinition({ auth: { authorize_params: params } }))).toContain(`private_connector_literal_secret connector.auth.authorize_params.${Object.keys(params)[0]}`)
+    }
+    expect(await codesOf(erpConsentDefinition({ auth: { authorize_params: { prompt: "consent" } } }))).toEqual([])
+  })
+
+  it("should refuse request and request_uri in authorize_params: a signed request would replace the return address, the state and the proof", async () => {
+    for (const name of ["request", "request_uri"]) {
+      const problems = await privateConnectorProblems(erpConsentDefinition({ auth: { authorize_params: { [name]: "urn:exemple:1" } } }), new Set())
+      expect(JSON.stringify(problems)).toContain(`authorizeParams must not set ${name}, which the package sets itself.`)
+    }
+  })
+
+  it("should refuse a resource with a query, credentials or a secret in its path", async () => {
+    const withUser = new URL("https://erp.exemple.test/api")
+    withUser.username = "user"
+    withUser.password = "pass"
+    for (const resource of ["https://erp.exemple.test/api?key=1", withUser.toString()]) {
+      expect((await codesOf(erpConsentDefinition({ auth: { resource } }))).length).toBeGreaterThan(0)
+    }
+    expect(await codesOf(erpConsentDefinition({ auth: { resource: `https://erp.exemple.test/${RANDOM_TOKEN}` } }))).toEqual(["private_connector_literal_secret connector.auth.resource"])
   })
 
   it("should refuse a namespace the instance already serves, alone or with _act", async () => {

@@ -4,7 +4,7 @@
 // sorti de la V1) ; la couleur, le thème de `CoquilleOto` posé par le layout de l'hôte (AC-4, HN-E05S11-3 :
 // tout compte sans choix suit l'organisation). Sans ce module, le bloc de `context`, la page « Profil » et le
 // layout décideraient chacun du repli. Des fonctions pures de l'identité : aucune lecture de plus.
-import { languageSchema, themeSchema, type Language, type Theme } from "../schemas"
+import { languageSchema, textSizeSchema, themeSchema, type Language, type TextSize, type Theme } from "../schemas"
 import { readBrand } from "./brand"
 import type { Identity } from "./identity"
 
@@ -23,4 +23,10 @@ export function preferredLanguage(identity: Identity): Language {
 export function preferredTheme(identity: Identity): Theme {
   const chosen = themeSchema.safeParse(identity.member.profile.theme)
   return chosen.success ? chosen.data : readBrand(identity.org).theme
+}
+
+/** La taille du texte des pages du profil, sinon rien : la taille standard ; aucun repli sur l'organisation. */
+export function preferredTextSize(identity: Identity): TextSize | undefined {
+  const chosen = textSizeSchema.safeParse(identity.member.profile.text_size)
+  return chosen.success ? chosen.data : undefined
 }

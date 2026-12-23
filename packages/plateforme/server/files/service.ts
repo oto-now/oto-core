@@ -90,9 +90,11 @@ export function fileStorageState(): FileStorageState {
 }
 
 /**
- * Supprime les objets de fichiers déjà retirés de la base, après le commit (AC-a6, ADR-016 § 6). Un objet
- * déjà absent n'est pas une erreur ; un échec du bucket, ou un stockage retiré depuis, laisse l'objet orphelin,
- * nommé au log serveur, sans faire échouer la requête.
+ * Supprime les objets de fichiers déjà retirés de la base, après le commit (AC-a6, ADR-016 § 6) : un essai, pour que
+ * l'objet parte aussitôt. Un objet déjà absent n'est pas une erreur ; un échec du bucket, ou un stockage retiré depuis,
+ * est nommé au log serveur sans faire échouer la requête. La suppression de la ligne a mis l'objet en file
+ * (`file_removals`) : `oto-platform transit purge` le reprend. L'entrée reste même quand l'objet est parti, pour ne pas
+ * ouvrir une transaction de plus par requête ; la passe suivante resupprime un objet absent, ce qui réussit, et la retire.
  */
 export async function removeObjects(orgId: string, fileIds: readonly string[]): Promise<void> {
   if (fileIds.length === 0) return
@@ -104,7 +106,7 @@ export async function removeObjects(orgId: string, fileIds: readonly string[]): 
         if (!store) throw new Error("storage not configured")
         await store.remove(key)
       } catch {
-        console.error(`[platform] files: orphan ${key}`)
+        console.error(`[platform] files: object left in storage, queued for removal ${key}`)
       }
     }),
   )

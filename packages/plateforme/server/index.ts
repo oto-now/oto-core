@@ -192,7 +192,12 @@ export type {
 } from "./connectors/definition"
 // Le consentement d'une personne à un connecteur `oauth2_user` : son départ pour la personne connectée (l'adresse
 // d'autorisation où l'envoyer), et l'adresse de retour à déclarer chez le tiers, servie par la porte du paquet.
-export { CONNECTOR_CONSENT_CALLBACK_PATH, connectorConsentRedirectUri, startConnectorConsent } from "./connectors/consent"
+export { startConnectorConsent } from "./connectors/consent"
+export { CONNECTOR_CONSENT_CALLBACK_PATH, connectorConsentRedirectUri } from "./connectors/consent-return"
+// L'application OAuth d'un connecteur privé `oauth2_user`, qu'un administrateur de l'organisation enregistre, remplace ou
+// retire à l'écran Connecteurs, et ce que cet écran en montre, jamais le secret.
+export { removeConnectorApplication, setConnectorApplication } from "./private-connectors/application"
+export { orgConnectorApplications } from "./private-connectors/application-view"
 export { connectionStep } from "./connectors/connect-page"
 // Le branchement hébergé d'un compte à un connecteur à `accountIdentity` : son départ pour la personne connectée
 // (l'adresse où l'envoyer), et l'adresse de retour que le paquet donne au tiers par le port `hostedLinks`.
@@ -232,7 +237,7 @@ export { resolveReferencesForScreen } from "./nodes/references-screen"
 export { updateProfile } from "./members"
 // E05-S11 (lot a) : la page « Profil », la couleur effective d'une personne.
 export { readProfile } from "./members"
-export { preferredTheme } from "./language"
+export { preferredTextSize, preferredTheme } from "./language"
 // MCP admin (E08-S06) : propriétaire d'un nœud, journal admin, références et comptes par libellé, règles d'un compte.
 export { describeTransfer, transferOwner } from "./admin/nodes"
 export type { Transfer, TransferPlan } from "./admin/nodes"

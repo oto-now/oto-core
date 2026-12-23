@@ -24,10 +24,12 @@ type DialogueDeRetraitProps = {
   onConfirmer: () => void
 }
 
+/** À la largeur d'un `Dialog` (`md`) : le geste nomme l'organisation, que les 400 px de `sm` ne tenaient pas à côté d'« Annuler ». */
 export function DialogueDeRetrait({ nom, soi, nomOrganisation, open, onRenoncer, onConfirmer }: DialogueDeRetraitProps) {
   return (
     <ConfirmDialog
       open={open}
+      size="md"
       onCancel={onRenoncer}
       title={soi ? `Vous retirer de ${nomOrganisation} ?` : `Retirer ${nom} ?`}
       confirmLabel={`Retirer de ${nomOrganisation}`}

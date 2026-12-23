@@ -123,6 +123,8 @@ export type PageFrame = {
   cursorFor: (count: number) => string | null
   /** La dernière ligne quand un curseur suit : comment lire la suite. */
   continueLine: (cursor: string) => string
+  /** Les caractères laissés à ce que la porte ajoute autour de la page (les données d'un `call`) ; aucun par défaut. */
+  margin?: number
 }
 
 /** La suite d'une section du journal : « Continue with acme_read {…, "cursor": "…"}. » (AC11). */
@@ -137,9 +139,10 @@ function assemble(frame: PageFrame, pieces: readonly PagePiece[], count: number)
   return { text: lines.join("\n"), data: { ...frame.data, [frame.items]: shown.map((piece) => piece.data), next_cursor: cursor }, cursor }
 }
 
-function fits(result: { text: string; data: Record<string, unknown> }, nextActions: string[]): boolean {
-  if (JSON.stringify(result.data).length > MAX_DATA_CHARS) return false
-  return JSON.stringify({ ...result.data, text: result.text, next_actions: nextActions }).length <= MAX_RESULT_CHARS
+/** Vrai si une page tient sous les plafonds, texte et données comptés ensemble (H26), `margin` caractères laissés libres. */
+export function fitsPage(result: { text: string; data: Record<string, unknown> }, nextActions: readonly string[], margin = 0): boolean {
+  if (JSON.stringify(result.data).length > MAX_DATA_CHARS - margin) return false
+  return JSON.stringify({ ...result.data, text: result.text, next_actions: nextActions }).length <= MAX_RESULT_CHARS - margin
 }
 
 /**
@@ -149,11 +152,11 @@ function fits(result: { text: string; data: Record<string, unknown> }, nextActio
  */
 export function fittedPage(frame: PageFrame, pieces: readonly PagePiece[]) {
   let count = pieces.length
-  if (count > 1 && !fits(assemble(frame, pieces, count), frame.nextActions)) {
+  if (count > 1 && !fitsPage(assemble(frame, pieces, count), frame.nextActions, frame.margin)) {
     let [low, high] = [1, count - 1]
     while (low < high) {
       const middle = Math.ceil((low + high) / 2)
-      if (fits(assemble(frame, pieces, middle), frame.nextActions)) low = middle
+      if (fitsPage(assemble(frame, pieces, middle), frame.nextActions, frame.margin)) low = middle
       else high = middle - 1
     }
     count = low

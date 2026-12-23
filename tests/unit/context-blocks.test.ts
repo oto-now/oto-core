@@ -593,8 +593,13 @@ describe.skipIf(!sqlConfigured)(portable("what's new (E03-S08, AC2, AC3)"), { ti
     )
     const ref = await seedO(tables)
 
+    // L'horloge figée au lendemain des données : la fenêtre de 90 jours du bloc (`RECENT_DAYS`) ramènerait sinon la borne
+    // du 20/09 à « maintenant − 90 jours » dès le 21/12/2026. La session s'ouvre avant l'horloge figée.
+    const leaDb = await ref.db("lea")
+    vi.useFakeTimers({ toFake: ["Date"] })
+    vi.setSystemTime(new Date("2026-09-25T08:00:00.000Z"))
     // La borne est lue avant l'émission du code : lue après, elle serait la date du code émis.
-    const { text } = await buildContext(await ref.db("lea"), ref.identityOf("lea"), {}, { userAgent: null })
+    const { text } = await buildContext(leaDb, ref.identityOf("lea"), {}, { userAgent: null })
     expect(section(text, "## Recent content")).toBe(
       [
         "## Recent content (new: published since 2026-09-20)",
@@ -606,10 +611,11 @@ describe.skipIf(!sqlConfigured)(portable("what's new (E03-S08, AC2, AC3)"), { ti
     )
     // Désactivé après la borne du code émis à l'instant : une activation inactive n'est pas une nouveauté.
     await theSeed().admin`update platform.connector_activations set state = 'inactive' where org_id = ${ref.org.id} and connector = 'notion'`
-    const after = await buildContext(await ref.db("lea"), ref.identityOf("lea"), {}, { userAgent: null })
+    const after = await buildContext(leaDb, ref.identityOf("lea"), {}, { userAgent: null })
     expect(after.text).not.toContain("Connector notion")
 
     // Sans `ctx` antérieur ni contenu récent : depuis 14 jours ; rien → aucun bloc. La session s'ouvre avant l'horloge figée.
+    vi.useRealTimers()
     const empty = await seedO(oTables())
     const db = await empty.db("marc")
     vi.useFakeTimers({ toFake: ["Date"] })

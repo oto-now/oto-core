@@ -237,7 +237,7 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
   })
 
   describe("trash purge (AC-e2)", () => {
-    it("should delete the files of the purged nodes with them and their objects after the commit, keep those of live nodes, and name an orphan object", async () => {
+    it("should delete the files of the purged nodes with them and their objects after the commit, keep those of live nodes, and name an object left in storage", async () => {
       const ada = as("ada")
       const purged = await page(`ventes/e_purge_${hex(3)}`)
       const orphan = await page(`ventes/e_purge_${hex(3)}`)
@@ -264,7 +264,7 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
       expect({
         afterFirst,
         rows: await rows(),
-        logged: loggedText(errors).includes(`[platform] files: orphan ${objectKey(o.org.id, left)}`),
+        logged: loggedText(errors).includes(`[platform] files: object left in storage, queued for removal ${objectKey(o.org.id, left)}`),
         kept: memory.objects.has(objectKey(o.org.id, kept)),
       }).toEqual({ afterFirst: { rows: [kept, left], object: false }, rows: [kept], logged: true, kept: true })
     })

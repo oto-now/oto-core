@@ -14,6 +14,7 @@ import {
   createTeam,
   deleteTeam,
   listTeams,
+  moveNode,
   PlatformError,
   removeTeamMember,
   resolveIdentity,
@@ -182,6 +183,36 @@ describe.skipIf(!sqlConfigured || privatePending)(
         const error = await refusal(createTeam(as("ada").db, as("ada").identity, { name: slug }))
         expect(error.code).toBe("conflict")
         expect(error.details).toEqual({ reason: "path_taken" })
+        expect(await teamRow(slug)).toEqual([])
+      })
+
+      it("should refuse a name whose slug is the former path of a moved page (path_taken), naming the page where it is now, writing nothing", async () => {
+        const slug = `archives_${hex(3)}`
+        await fx.createNode(o.org.id, { parentId: o.nodes.root, path: slug, title: "Archives" })
+        await moveNode(as("ada").db, as("ada").identity, { path: slug, new_path: `${slug}_ancien` })
+        const before = await teamCount()
+
+        const error = await refusal(createTeam(as("ada").db, as("ada").identity, { name: slug }))
+
+        expect(error.code).toBe("conflict")
+        expect(error.details).toEqual({ reason: "path_taken" })
+        expect(error.message).toBe(`${slug} is the former path of the page now at ${slug}_ancien: choose another name for the team.`)
+        expect(await teamRow(slug)).toEqual([])
+        expect(await teamCount()).toBe(before)
+      })
+
+      it("should refuse a name whose slug is the former path of a page the admin cannot read, without naming where it is now (path_taken)", async () => {
+        const slug = `archives_${hex(3)}`
+        const id = await fx.createNode(o.org.id, { parentId: o.nodes.root, path: slug, title: "Archives" })
+        const hidden = `private/${o.people.claire.handle}/${slug}`
+        await fx.admin`
+          update platform.nodes set parent_id = ${o.spaces.claire}, path = ${hidden}, owner_kind = 'user', owner_user_id = ${o.people.claire.id} where id = ${id}`
+
+        const error = await refusal(createTeam(as("ada").db, as("ada").identity, { name: slug }))
+
+        expect(error.code).toBe("conflict")
+        expect(error.details).toEqual({ reason: "path_taken" })
+        expect(error.message).toBe(`${slug} is the former path of a page: choose another name for the team.`)
         expect(await teamRow(slug)).toEqual([])
       })
 

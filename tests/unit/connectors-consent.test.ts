@@ -14,8 +14,9 @@ import { registerConnectors } from "../../packages/plateforme/server/connectors/
 import type { ConnectorView } from "../../packages/plateforme/server/connectors/definition"
 import { executeDescribed } from "../../packages/plateforme/server/connectors/engine"
 import type { Fetch } from "../../packages/plateforme/server/connectors/http"
-import { authorizationAddress, exchangeCode } from "../../packages/plateforme/server/connectors/oauth-user"
-import { connectorConsentRedirectUri } from "../../packages/plateforme/server/connectors/consent"
+import { authorizationAddress, exchangeCode, GRANTED_SCOPES_MAX } from "../../packages/plateforme/server/connectors/oauth-user"
+import { ACCESS_TOKEN_MAX } from "../../packages/plateforme/server/connectors/token-endpoint"
+import { connectorConsentRedirectUri } from "../../packages/plateforme/server/connectors/consent-return"
 import { CatalogRegistrationError } from "../../packages/plateforme/server/catalog/erp"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import { SECRET_FIELD_MAX } from "../../packages/plateforme/schemas/connectors"
@@ -101,7 +102,7 @@ describe("oauth2_user declaration", () => {
   })
 
   it.each([
-    ["credential fields", consentVariant({}, { credential: [{ name: "api_key", label: "API key", secret: true }] }), "crm: credential must be empty with oauth2_user: the tokens of a consent are not fields, and the OAuth application is the host's."],
+    ["credential fields", consentVariant({}, { credential: [{ name: "api_key", label: "API key", secret: true }] }), "crm: credential must be empty with oauth2_user: the tokens of a consent are not fields, and the OAuth application is never a field of an account."],
     ["settings", consentVariant({}, { settings: [{ name: "region", label: "Region", type: "choice", choices: ["us", "eu"] }] }), "crm: auth oauth2_user takes no settings in this version of the package."],
     ["fromToken", consentVariant({ fromToken: ["instance_url"] }), "crm: auth oauth2_user: fromToken is not supported yet by the package."],
     ["a parameter the package sets", consentVariant({ authorizeParams: { redirect_uri: "https://evil.test" } }), "crm: auth oauth2_user: authorizeParams must not set redirect_uri, which the package sets itself."],
@@ -139,15 +140,32 @@ describe("oauth2_user declaration", () => {
 
   it("should keep the return address of each organisation without a common return origin, and give every organisation the common one with it", () => {
     register()
+    // À un seul argument, comme un hôte l'appelle pour un connecteur de l'instance.
     expect(connectorConsentRedirectUri("https://a.example.com")).toBe("https://a.example.com/api/platform/connector-consent/callback")
     registerConnectors([consentConnector()], { oauthApplications: { crm: TEST_APPLICATION }, consentReturnOrigin: "https://app.example.com" })
-    expect(["https://a.example.com", "https://b.example.com"].map(connectorConsentRedirectUri)).toEqual([
+    expect(["https://a.example.com", "https://b.example.com"].map((origin) => connectorConsentRedirectUri(origin, null))).toEqual([
       "https://app.example.com/api/platform/connector-consent/return",
       "https://app.example.com/api/platform/connector-consent/return",
     ])
     // Une nouvelle déclaration sans elle revient au retour de chaque organisation.
     register()
-    expect(connectorConsentRedirectUri("https://b.example.com")).toBe("https://b.example.com/api/platform/connector-consent/callback")
+    expect(connectorConsentRedirectUri("https://b.example.com", null)).toBe("https://b.example.com/api/platform/connector-consent/callback")
+  })
+
+  it("should give each private connector a return address of its own, never the one of the connectors of the instance", () => {
+    register()
+    const [first, second] = ["custom_0a1b2c3d", "custom_4e5f6a7b"]
+    expect(connectorConsentRedirectUri("https://a.example.com", first)).toBe(`https://a.example.com/api/platform/connector-consent/private-callback/${first}`)
+    // Un tiers qui admet tout sous-chemin d'une adresse déclarée n'admet pas celle d'un privé pour l'application de l'instance.
+    const apart = () => expect(connectorConsentRedirectUri("https://a.example.com", first).startsWith(connectorConsentRedirectUri("https://a.example.com"))).toBe(false)
+    apart()
+    registerConnectors([consentConnector()], { oauthApplications: { crm: TEST_APPLICATION }, consentReturnOrigin: "https://app.example.com" })
+    expect([first, second].map((key) => connectorConsentRedirectUri("https://a.example.com", key))).toEqual([
+      `https://app.example.com/api/platform/connector-consent/private-return/${first}`,
+      `https://app.example.com/api/platform/connector-consent/private-return/${second}`,
+    ])
+    apart()
+    register()
   })
 
   it("should accept an https origin, and http on the local machine only, as a common return origin, refusing anything else and keeping the previous declaration", () => {
@@ -177,9 +195,9 @@ describe("oauth2_user declaration", () => {
       } catch (error) {
         if (!(error instanceof CatalogRegistrationError)) throw error
         // Refusée : la déclaration précédente, sans origine commune, reste en place.
-        return [origin, error.message === refused ? "refused" : error.message, connectorConsentRedirectUri("https://a.example.com")]
+        return [origin, error.message === refused ? "refused" : error.message, connectorConsentRedirectUri("https://a.example.com", null)]
       }
-      return [origin, "accepted", connectorConsentRedirectUri("https://a.example.com")]
+      return [origin, "accepted", connectorConsentRedirectUri("https://a.example.com", null)]
     })
     const own = "https://a.example.com/api/platform/connector-consent/callback"
     expect(verdicts).toEqual([
@@ -401,6 +419,29 @@ describe("oauth2_user at the call", () => {
     vi.spyOn(console, "error").mockImplementation(() => {})
     const error = await refusal(getCompany({ fields: {}, settings: {}, tokens: memoryTokens({ token: "old", expiresAt: new Date(Date.now() - 1000) }), consent }))
     expect([error.code, error.message, consent.renewals]).toEqual(["upstream_error", "Crm sent an unreadable token answer. Retry later.", []])
+  })
+
+  it("should refuse an access token longer than its bound, keeping nothing", async () => {
+    register()
+    const consent = memoryConsent(token())
+    stub(json({ access_token: "a".repeat(ACCESS_TOKEN_MAX + 1), refresh_token: token(), expires_in: 3600 }))
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const error = await refusal(getCompany({ fields: {}, settings: {}, tokens: memoryTokens({ token: "old", expiresAt: new Date(Date.now() - 1000) }), consent }))
+    expect([error.code, error.message, consent.renewals]).toEqual(["upstream_error", "Crm sent an unreadable token answer. Retry later.", []])
+  })
+
+  it.each([
+    ["too long", "s".repeat(GRANTED_SCOPES_MAX + 1)],
+    ["with a control character", "contacts.read\u0000"],
+  ])("should keep the tokens given with scopes %s, the scopes left out", async (_name, scope) => {
+    register()
+    const [old, rotated] = [token(), token()]
+    const consent = memoryConsent(old)
+    stub(json({ access_token: "a1", refresh_token: rotated, expires_in: 3600, scope }), json({ scopes: ["a"] }))
+    const said = vi.spyOn(console, "error").mockImplementation(() => {})
+    await getCompany({ fields: {}, settings: {}, tokens: memoryTokens({ token: "old", expiresAt: new Date(Date.now() - 1000) }), consent })
+    expect(consent.renewals).toEqual([{ token: "a1", rotated, scopes: null }])
+    expect(said.mock.calls.flat().join(" ")).toContain("unreadable scopes, left out")
   })
 
   it("should mark the account to connect again when the third party refuses the refresh token, never masking it", async () => {

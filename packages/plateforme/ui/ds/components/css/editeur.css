@@ -270,7 +270,7 @@
 }
 
 .oto-block-repere > span {
-  font-size: 0.85em;
+  font-size: max(11px, 0.85em);
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }

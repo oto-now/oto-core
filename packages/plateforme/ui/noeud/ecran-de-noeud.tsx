@@ -41,6 +41,7 @@ import { FournisseurDHistorique } from "./historique-du-noeud"
 import { ECRAN, genreDuNoeud, INTROUVABLE, PARTAGE, resumeMontre } from "./libelles"
 import { LiensDeLEnTete } from "./liens-de-l-en-tete"
 import { PartageDuNoeud } from "./partage-du-noeud"
+import type { PassageAuPartage } from "./passage-au-partage"
 import { PiedDuNoeud } from "./pied-du-noeud"
 import { ciblesDesLiens, nomsDesContextes } from "./sous-pages"
 import { VeilleDeLaPage } from "./veille-de-la-page"
@@ -135,12 +136,12 @@ function LecturesEnEchec({ arbre, equipes, ici, Lien }: Pick<EcranDeNoeudProps, 
  * Le panneau « Partager » : chaque lecture en échec se dit avec « Réessayer », jamais une liste partielle
  * (portage-ecrans.md § 4) ; un nœud introuvable pour ses droits, la phrase de H68 ; sinon le panneau.
  */
-function PanneauDuPartage({ partage, nomOrganisation, ici, Lien }: { partage: LecturesDuPartage; nomOrganisation: string; ici: string; Lien: LienDeLHote }) {
+function PanneauDuPartage({ partage, nomOrganisation, ici, Lien, passage }: { partage: LecturesDuPartage; nomOrganisation: string; ici: string; Lien: LienDeLHote; passage?: PassageAuPartage }) {
   const { regles, sujets } = partage
   if (regles.error !== undefined) return <ErreurDeLecture message={regles.error} href={ici} Lien={Lien} />
   if (sujets.error !== undefined) return <ErreurDeLecture message={sujets.error} href={ici} Lien={Lien} />
   if (regles.data === null) return <p role="alert">{PARTAGE.introuvable}</p>
-  return <PartageDuNoeud noeud={regles.data} sujets={sujets.data} gestionAccordable={partage.gestionAccordable} moi={partage.moi} nomOrganisation={nomOrganisation} />
+  return <PartageDuNoeud noeud={regles.data} sujets={sujets.data} gestionAccordable={partage.gestionAccordable} moi={partage.moi} nomOrganisation={nomOrganisation} passage={passage} />
 }
 
 type PageDuNoeudProps = EcranDeNoeudProps & { vue: NodeView; ici: string }
@@ -170,7 +171,9 @@ function PageDuNoeud(props: PageDuNoeudProps) {
   const titreEcrit = brouillon?.title ?? vue.title
   const titre = contexte ? titreDuContexte(vue.path, equipesLues, props.handle) : titreEcrit
   const arbreLu = arbre.error === undefined ? arbre.data.tree : null
-  const partage = props.partage && <PanneauDuPartage partage={props.partage} nomOrganisation={props.nomOrganisation} ici={props.ici} Lien={props.Lien} />
+  // Les dossiers des équipes, pour proposer d'y passer un contenu de son Privé partagé avec une équipe (18/12/2026).
+  const passage = equipesLues ? { equipes: equipesLues, prefixe: prefixeDesPages } : undefined
+  const partage = props.partage && <PanneauDuPartage partage={props.partage} nomOrganisation={props.nomOrganisation} ici={props.ici} Lien={props.Lien} passage={passage} />
   // Un Contexte cité ou rangé dessous se nomme comme dans l'en-tête et le rail (E11-S15, AC-a9).
   const contextes = nomsDesContextes(arbreLu, equipesLues, props.handle)
   const navigation = { Lien: props.Lien, hrefDuChemin: props.hrefDuChemin }

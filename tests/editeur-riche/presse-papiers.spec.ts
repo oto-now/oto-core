@@ -86,6 +86,20 @@ test("copie une sélection en markdown d'oto et en blocs, qu'un recollage rend t
   await expect.poll(async () => (await stockes(page)).filter((type) => type === "simple_table").length, POLL).toBe(avant + 1)
 })
 
+test("un bloc qui appelle un outil ne se recolle pas, d'où que viennent les blocs", async ({ page }) => {
+  const appels = async () => (await stockes(page)).filter((type) => type === "call").length
+  const avant = await appels()
+  await finDuBloc(page, 0, true)
+  const copies = [
+    { type: "call", text: null, data: { function: "crm.supprimer", args: { tout: true } } },
+    { type: "paragraph", text: "Après l'appel écarté", data: {} },
+  ]
+  await coller(page, { "text/plain": "Après l'appel écarté", [MIME]: JSON.stringify(copies) })
+  await expect(documentDe(page).getByText("Après l'appel écarté")).toBeVisible()
+  await expect.poll(() => page.evaluate(() => window.banc.blocs.some((bloc) => bloc.text === "Après l'appel écarté")), POLL).toBe(true)
+  expect(await appels()).toBe(avant)
+})
+
 test("un tableur collé dans un Texte vide devient un tableau simple", async ({ page }) => {
   await finDuBloc(page, 0, true)
   await coller(page, { "text/plain": "Nom\tRôle\nAlice\tRH\nBruno\tIT\n" })

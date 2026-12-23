@@ -7,12 +7,14 @@ import { checkArguments } from "../../packages/plateforme/server/catalog/argumen
 import { defineFunction, type CatalogFunction } from "../../packages/plateforme/server/catalog/define"
 import { rankFunctions } from "../../packages/plateforme/server/catalog/ranking"
 import {
+  assistantFunctions,
   callExamples,
   catalogFunctions,
   describeFunction,
   findFunction,
   isActive,
   looksLikeFunction,
+  staffFunctions,
 } from "../../packages/plateforme/server/catalog/registry"
 
 const ok = async () => ({ text: "ok" })
@@ -139,7 +141,12 @@ describe("catalog (AC23)", () => {
       "member.set_teams",
       "member.remove",
       "team.create",
+      // La rédaction d'un connecteur privé, servie à l'équipe plateforme seule.
+      "private_api.read",
+      "private_api.save",
     ])
+    expect(assistantFunctions().filter((fn) => fn.staffOnly)).toEqual([])
+    expect(staffFunctions().map((fn) => fn.name)).toEqual(["private_api.read", "private_api.save"])
     expect(callExamples(catalogFunctions(), NONE)).toEqual(["table.rows"])
   })
 

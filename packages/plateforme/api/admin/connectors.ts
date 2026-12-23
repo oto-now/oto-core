@@ -5,12 +5,19 @@
 // Connecteurs, lot 1) : essayer une clé avant d'ajouter un compte, par `probeConnector`, ouvert à tout membre.
 // `GET` et `POST admin/connector-seats/<nom>`, `DELETE admin/connector-seats/<nom>/<personne>` : les sièges désignés d'un
 // connecteur à clé de l'hôte, par `listConnectorSeats`, `assignConnectorSeat` et `removeConnectorSeat`, qui décident du
-// droit (administrateur) et de la limite (`host_seats_max`).
+// droit (administrateur) et de la limite (`host_seats_max`). `POST` et `DELETE admin/connector-applications/<clé>` :
+// l'application OAuth d'un connecteur privé, par `setConnectorApplication` et `removeConnectorApplication` ; le secret
+// n'est ni rendu ni journalisé.
 import { connectorRefSchema } from "../../schemas"
+import type { PlatformDb } from "../../server/db"
 import { activateConnectorGesture, deactivateConnector } from "../../server/connectors/activations"
 import { probeConnector } from "../../server/connectors/probe"
 import { assignConnectorSeat, listConnectorSeats, removeConnectorSeat } from "../../server/connectors/seats"
+import { PlatformError } from "../../server/errors"
+import type { Identity } from "../../server/identity"
 import { isJsonObject } from "../../server/json"
+import { removeConnectorApplication, setConnectorApplication } from "../../server/private-connectors/application"
+import { orgConnectorApplications } from "../../server/private-connectors/application-view"
 import type { Route } from "../handler"
 
 const ACTIVATION = { 0: "connectors", 2: "activation" } as const
@@ -89,5 +96,50 @@ export const connectorSeatRemovalRoute: Route = {
   async handle({ db, identity, params }) {
     const removal = await removeConnectorSeat(db, identity, { connector: params[1], userId: params[2] })
     return { status: 200, data: { removal }, journal: { target: `${params[1]}/${removal.userId}` } }
+  },
+}
+
+const APPLICATIONS = { 0: "connector-applications" } as const
+
+/** L'application telle que l'écran la relit, jamais son secret ; `null` : le connecteur ne se connecte pas par consentement. */
+async function applicationOf(db: PlatformDb, identity: Identity, connector: string, origin: string) {
+  return (await orgConnectorApplications(db, identity, { origin })).find((item) => item.connector === connector) ?? null
+}
+
+/** L'application après sa saisie, que l'écran doit relire. */
+async function applicationAfter(db: PlatformDb, identity: Identity, connector: string, origin: string) {
+  const application = await applicationOf(db, identity, connector, origin)
+  if (application) return application
+  console.error(`[platform] connector-applications: private connector ${connector} written but not read back`)
+  throw new PlatformError("conflict", `${connector} changed meanwhile. Reload the page.`)
+}
+
+/**
+ * Pose ou remplace l'application OAuth d'un connecteur privé, `{ client_id, client_secret, bound_to }`, pour un
+ * administrateur : `200 { application }`. Le journal ne garde que le connecteur : ni le client, ni le secret, ni la liaison.
+ */
+export const connectorApplicationRoute: Route = {
+  params: 2,
+  fixed: APPLICATIONS,
+  target: connectorOrNull,
+  journalArgs: ({ params }) => ({ connector: params[1] }),
+  async handle({ db, identity, params, body, origin }) {
+    await setConnectorApplication(db, identity, isJsonObject(body) ? { ...body, connector: params[1] } : body)
+    return { status: 200, data: { application: await applicationAfter(db, identity, params[1], origin) }, journal: { target: params[1] } }
+  },
+}
+
+/**
+ * Retire l'application OAuth d'un connecteur privé, pour un administrateur : `200 { application }`, à l'état `missing` ;
+ * `null` pour un connecteur repassé à la clé, qui n'en montre plus.
+ */
+export const connectorApplicationRemovalRoute: Route = {
+  params: 2,
+  fixed: APPLICATIONS,
+  target: connectorOrNull,
+  journalArgs: ({ params }) => ({ connector: params[1] }),
+  async handle({ db, identity, params, origin }) {
+    await removeConnectorApplication(db, identity, { connector: params[1] })
+    return { status: 200, data: { application: await applicationOf(db, identity, params[1], origin) }, journal: { target: params[1] } }
   },
 }

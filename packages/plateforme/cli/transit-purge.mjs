@@ -1,48 +1,89 @@
 /**
- * transit purge — retire, pour toutes les organisations de l'hôte, les fichiers en transit échus, ligne et objet, et
- * les traces d'effacement passé leurs 30 jours (`fichiers-et-stockage.md` § Fichier en transit). Sans elle, un fichier
+ * transit purge — retire, pour toutes les organisations de l'hôte, les fichiers en transit échus et les traces
+ * d'effacement passé leurs 30 jours, puis les objets du stockage de tout fichier supprimé, joint ou en transit
+ * (`fichiers-et-stockage.md` § Fichier en transit ; § Durée de vie, duplication, purge). Sans elle, un fichier
  * échu ne part qu'à l'entrée en transit suivante de son organisation (`purge_transit_files`), et jamais dans une
  * organisation qui ne s'en sert plus. L'hôte la lance de sa tâche planifiée, sur une connexion d'administration :
  * l'échéance de 24 h plus la période de la tâche bornent la vie d'un fichier échu dans le stockage. Les lignes partent en
- * une transaction, les objets après le commit, comme au fil d'une requête (`removeObjects`) : le déclencheur
- * `files_erased_trace` pose la trace d'un fichier `ready` quel que soit le chemin, et une ligne déjà supprimée (fichier
- * consommé, ou purgé au même instant par une requête) n'est rendue qu'une fois. Un fichier gardé sur une page a un nœud :
- * elle ne le voit pas. Rien du mot de passe de l'URL ni des clés du stockage n'est jamais écrit. TLS sauf `sslmode`
- * écrit dans l'URL (`ssl-option.mjs`).
+ * une transaction, où un déclencheur met chaque objet en file (`file_removals`), comme pour toute ligne supprimée par une
+ * requête, une cascade ou en SQL ; la file se vide après le commit, l'objet puis son entrée : un objet refusé garde la
+ * sienne et se reprend à la passe suivante. `files_erased_trace` pose la trace d'un fichier `ready`, une fois. Un fichier
+ * gardé sur une page a un nœud : elle ne le voit pas. Rien du mot de passe de l'URL ni des clés du stockage n'est jamais
+ * écrit. TLS sauf `sslmode` écrit dans l'URL (`ssl-option.mjs`).
  */
 import postgres from 'postgres'
 import { mask, urlPassword } from './masking.mjs'
 import { sslOption } from './ssl-option.mjs'
 import { bucketObjects, STORAGE_VARIABLES, storageConfig } from './storage.mjs'
 
-/** Suppressions d'objets menées ensemble, comme `org delete`. */
-const CONCURRENCY = 8
+/** Entrées de la file lues, puis supprimées du stockage ensemble, comme `org delete`. */
+const BATCH = 8
 
 /**
  * @typedef {{ remove(key: string): Promise<void> }} Bucket
- * @typedef {{ files: number, traces: number, orphans: string[] }} TransitPurgeReport
+ * @typedef {{ files: number, traces: number, objects: number, refused: string[] }} TransitPurgeReport
  */
 
 /**
- * Le service : les lignes échues de toutes les organisations, puis leurs objets. Un objet que le bucket refuse de
- * supprimer reste orphelin, nommé dans `orphans` par sa clé (identifiants seuls) : la ligne est partie, une relance ne
- * le retrouverait pas.
+ * Vide la file de ce qui y était à `started` : les entrées par lots, dans l'ordre de leur clé, chacune essayée une fois,
+ * un objet refusé n'arrêtant pas les suivants. Aucune transaction n'attend le stockage. Une ligne `files` revenue sous le
+ * même identifiant (une organisation restaurée en base) garde son objet : son entrée part seule. Ce qu'une requête
+ * supprime pendant la passe attend la suivante : la passe finit. `objects` compte aussi les objets déjà absents, que la
+ * requête avait supprimés elle-même.
+ * @param {{ sql: import('postgres').Sql, store: Bucket }} deps
+ * @param {string} started
+ * @returns {Promise<{ objects: number, refused: string[] }>}
+ */
+async function drainRemovals({ sql, store }, started) {
+  const refused = []
+  let objects = 0
+  let after = null
+  for (;;) {
+    // `::text::timestamptz` : passé en date, le pilote perdrait les microsecondes, et avec elles les lignes de cette passe.
+    const batch = await sql`
+      select r.file_id, r.org_id, exists (select 1 from platform.files f where f.org_id = r.org_id and f.id = r.file_id) as back
+        from platform.file_removals r
+       where r.queued_at <= ${started}::text::timestamptz and (${after}::uuid is null or r.file_id > ${after}::uuid)
+       order by r.file_id limit ${BATCH}`
+    if (batch.length === 0) return { objects, refused: refused.sort() }
+    const settled = []
+    await Promise.all(
+      batch.map(async ({ file_id: id, org_id: org, back }) => {
+        if (!back) {
+          // La clé d'un objet est `objectKey` (`server/files/store.ts`) : `<org_id>/<file_id>`.
+          const key = `${org}/${id}`
+          try {
+            await store.remove(key)
+          } catch {
+            refused.push(key)
+            return
+          }
+          objects += 1
+        }
+        settled.push(id)
+      }),
+    )
+    if (settled.length > 0) await sql`delete from platform.file_removals where file_id in ${sql(settled)}`
+    after = batch[batch.length - 1].file_id
+  }
+}
+
+/**
+ * Le service : les lignes échues de toutes les organisations, puis la file des objets à retirer. Un objet que le bucket
+ * refuse de supprimer est nommé dans `refused` par sa clé (identifiants seuls) et reste en file.
  * @param {{ sql: import('postgres').Sql, store: Bucket }} deps
  * @returns {Promise<TransitPurgeReport>}
  */
 export async function purgeTransit({ sql, store }) {
-  const { files, traces } = await sql.begin(async (tx) => {
+  const { files, traces, started } = await sql.begin(async (tx) => {
+    // La file lue d'abord : sans sa migration, la transaction échoue ici et ne supprime aucune ligne.
+    const [queue] = await tx`select now()::text as started from (select count(*) from platform.file_removals) as waiting`
     const erased = await tx`delete from platform.erased_files where keep_until <= now()`
     // Le prédicat de `purge_transit_files`, pour toutes les organisations ; `pending` compris (un envoi jamais confirmé).
-    const rows = await tx`delete from platform.files where node_id is null and expires_at <= now() returning org_id, id`
-    return { files: rows.map((row) => `${row.org_id}/${row.id}`), traces: erased.count }
+    const expired = await tx`delete from platform.files where node_id is null and expires_at <= now()`
+    return { files: expired.count, traces: erased.count, started: queue.started }
   })
-  const orphans = []
-  for (let at = 0; at < files.length; at += CONCURRENCY) {
-    // La clé d'un objet est `objectKey` (`server/files/store.ts`) : `<org_id>/<file_id>`.
-    await Promise.all(files.slice(at, at + CONCURRENCY).map((key) => store.remove(key).catch(() => orphans.push(key))))
-  }
-  return { files: files.length, traces, orphans: orphans.sort() }
+  return { files, traces, ...(await drainRemovals({ sql, store }, started)) }
 }
 
 /**
@@ -61,8 +102,8 @@ function commandStore(env) {
 
 /**
  * La commande. `connect` : le client postgres.js ; `store` : le bucket, à la place de celui des variables (tests).
- * Rend le code de sortie : 0 purgé ; 1 stockage non configuré, base injoignable, ou objet resté orphelin (message sur
- * `printError`).
+ * Rend le code de sortie : 0 purgé ; 1 stockage non configuré, base injoignable, ou objet refusé par le stockage, repris
+ * à la passe suivante (message sur `printError`).
  * @param {{ dbUrl: string, env: Record<string, string | undefined>, print: (line: string) => void,
  *   printError: (line: string) => void, connect?: typeof postgres, store?: Bucket }} options
  */
@@ -78,9 +119,9 @@ export async function transitPurgeCommand({ dbUrl, env, print, printError, conne
   const sql = connect(dbUrl, { max: 1, ...sslOption(dbUrl), connection: { application_name: 'oto-platform transit purge' } })
   try {
     const report = await purgeTransit({ sql, store: bucket })
-    print(`transit purge : ${report.files} fichier(s) en transit échu(s) retiré(s), ${report.traces} trace(s) d'effacement de plus de 30 jours.`)
-    if (report.orphans.length === 0) return 0
-    printError(`transit purge : ${report.orphans.length} objet(s) que le stockage n'a pas supprimé(s), restés orphelins : ${report.orphans.join(', ')}`)
+    print(`transit purge : ${report.files} fichier(s) en transit échu(s) retiré(s), ${report.traces} trace(s) d'effacement de plus de 30 jours, ${report.objects} objet(s) de fichiers supprimés partis du stockage.`)
+    if (report.refused.length === 0) return 0
+    printError(`transit purge : ${report.refused.length} objet(s) que le stockage a refusé de supprimer, repris à la passe suivante : ${report.refused.join(', ')}`)
     return 1
   } catch (error) {
     printError(mask(`transit purge : ${error?.message ?? error}`, secrets))

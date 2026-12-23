@@ -1,7 +1,8 @@
 // Le presse-papiers de l'éditeur riche (étape 4), comme l'éditeur actuel (E10-S01, E10-S02, E10-S06) :
 // - copier ou couper écrit le markdown d'oto de la sélection en `text/plain` (`renderBlocks`, `texteDuContenu`), et ses
 //   blocs en `MIME_DES_BLOCS` : recollés dans une page d'oto, un tableau, une image ou un fichier reviennent tels quels,
-//   sans leur identité (le serveur leur en donne une neuve) ;
+//   sans leur identité (le serveur leur en donne une neuve) ; un bloc qui appelle un outil (`call`) ne se recolle pas, d'où
+//   que viennent les blocs : rien ne le montre dans le texte copié (`BLOCS_ECARTES_AU_COLLAGE`) ;
 // - un tableur collé dans un Texte vide devient un tableau simple (`tableauColle`) ;
 // - un texte collé au-delà d'`OP_TEXT_MAX` caractères est refusé, l'annonce dit d'importer un fichier .md ;
 // - Ctrl+Maj+V (⌘⇧V) colle le texte brut : chaque ligne en Texte, rien n'est lu en markdown, quelle que soit sa longueur ;
@@ -59,13 +60,18 @@ export function copierLeMorceau(vue: EditorView, evenement: ClipboardEvent, coup
   return true
 }
 
-/** Les blocs lus d'un presse-papiers d'oto ; `null` si ce n'en est pas un. */
+/** Les blocs écartés d'un collage de blocs d'oto, quelle que soit leur page : un bloc qui appelle un outil. */
+export const BLOCS_ECARTES_AU_COLLAGE: ReadonlySet<string> = new Set(["call"])
+
+/** Les blocs lus d'un presse-papiers d'oto, sans ceux qu'un collage écarte ; `null` si ce n'en est pas un. */
 function blocsColles(donnees: string): BlocEdite[] | null {
   if (donnees === "") return null
   try {
     const lus: unknown = JSON.parse(donnees)
     if (!Array.isArray(lus)) return null
-    const blocs = lus.filter((un): un is BlocEdite => typeof un === "object" && un !== null && typeof (un as { type?: unknown }).type === "string")
+    const blocs = lus.filter(
+      (un): un is BlocEdite => typeof un === "object" && un !== null && typeof (un as { type?: unknown }).type === "string" && !BLOCS_ECARTES_AU_COLLAGE.has((un as { type: string }).type),
+    )
     return blocs.map(({ type, text, data }) => ({ type, text: typeof text === "string" ? text : null, data: typeof data === "object" && data !== null ? data : {}, key: null }))
   } catch {
     return null

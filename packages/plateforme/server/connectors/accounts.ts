@@ -26,6 +26,7 @@ import {
   type ProbeFailureCode,
 } from "../../schemas"
 import { ACCOUNT_LEVELS, accountLevel, accountLevels, administrators, describeOwner, type AccountLevel } from "../access"
+import type { ConnectorScope } from "../catalog/connector-source"
 import type { PlatformDb } from "../db"
 import { leadNames, leadWord, memberDirectory, ownerNames, ownerView, teamsWithLeads } from "../directory"
 import { fromDatabaseError, inTransaction, invalidInput, isUniqueViolation, PlatformError } from "../errors"
@@ -33,6 +34,7 @@ import type { Identity } from "../identity"
 import { isJsonObject } from "../json"
 import { orgLimits, requireAccountCapacity, type LimitScope } from "../limits"
 import { connectorScopeFor } from "../private-connectors/served"
+import { effectiveStatus, outdatedOf, type Outdated } from "./account-outdated"
 import { accountOwner, accountRows, departedAccountRefusal, type AccountOwner, type AccountRow } from "./account-rows"
 import { creationAccess } from "./accesses"
 import { requireAdmittedOwner } from "./account-owners"
@@ -55,7 +57,8 @@ export type LevelName = Exclude<AccountLevelName, "none">
 export type AccountSummary = { id: string; label: string; connector: string; access?: string; mode: AccountMode; owner: AccountOwner }
 
 /**
- * Un compte visible de la personne, avec son état, la raison d'un état `error` (un consentement à reconnecter), sa
+ * Un compte visible de la personne, avec son état sous la version servie (`effectiveStatus` : un compte d'un connecteur
+ * privé qu'elle ne peut plus servir est `error`, `outdated` dit pourquoi), la raison d'un état `error` (un consentement à reconnecter), sa
  * marque (clé refusée, crédits épuisés), son niveau, et, pour un compte personnel, si sa personne a quitté
  * l'organisation (`ownerLeft`, relu à chaque lecture : son compte ne sert plus aux autres) : ce que lisent les résolutions.
  */
@@ -64,6 +67,7 @@ export type ConnectorAccount = AccountSummary & {
   description?: string | null
   status: string
   statusReason?: string | null
+  outdated?: Outdated | null
   mark?: AccountMark | null
   level: AccountLevel
   ownerLeft?: boolean
@@ -145,9 +149,10 @@ export const accessOf = (row: AccountRow): { access?: string } => (row.access ==
 /**
  * Les comptes du connecteur que la personne voit (niveau 1 au moins), tous états, avec son niveau
  * sur chacun, triés par libellé. Les niveaux se lisent en un lot (`accountLevels`,
- * database-patterns.md § N+1 Queries).
+ * database-patterns.md § N+1 Queries). `given` : la vue de l'organisation, quand l'appelant l'a déjà lue.
  */
-export async function connectorAccounts(db: PlatformDb, identity: Identity, connector: string): Promise<ConnectorAccount[]> {
+export async function connectorAccounts(db: PlatformDb, identity: Identity, connector: string, given?: ConnectorScope): Promise<ConnectorAccount[]> {
+  const served = (given ?? (await connectorScopeFor(db, identity, connector))).secretOrigin(connector)
   const rows = await inTransaction(db, "connectorAccounts: accounts", (sql) => accountRows(sql, identity.org.id, { connector }))
   const levels = await accountLevels(db, identity, rows.map((row) => row.id))
   return (
@@ -155,8 +160,7 @@ export async function connectorAccounts(db: PlatformDb, identity: Identity, conn
       .map((row) => ({
         ...summary(row),
         description: row.description,
-        status: row.status,
-        statusReason: row.status_reason,
+        ...effectiveStatus(row, served),
         mark: markOf(row.mark),
         level: levels.get(row.id) ?? ACCOUNT_LEVELS.none,
         ownerLeft: row.owner_left,
@@ -259,7 +263,7 @@ export async function createAccount(db: PlatformDb, identity: Identity, input: u
     .tx(async (sql) => {
       const opened = await openConnectorForAccount(sql, identity, account.connector, connectors)
       if (opened !== "open") return opened
-      await requireAccountCapacity(sql, scope, { connector: account.connector, owner: { kind: account.owner_kind, teamId, userId } })
+      await requireAccountCapacity(sql, scope, { connector: account.connector, owner: { kind: account.owner_kind, teamId, userId }, served: connectors.secretOrigin(account.connector) })
       await keepDeclaredConnector(sql, account.connector, connectors)
       const [created] = await sql<{ id: string }[]>`
         insert into platform.accounts (org_id, connector, owner_kind, owner_team_id, owner_user_id, label, mode, access)
@@ -289,9 +293,12 @@ export function accountStatus(value: string): AccountView["status"] {
 
 /**
  * La vue d'un compte au niveau `level` ; `names` nomme la personne d'un compte personnel et qui l'a ajouté
- * (`ownerNames`) : une personne absente de l'annuaire n'est plus membre (`name: null`).
+ * (`ownerNames`) : une personne absente de l'annuaire n'est plus membre (`name: null`). `served` : la liaison de la version
+ * servie de son connecteur privé (`secretOrigin` de la vue), `null` pour un connecteur de l'instance ; elle dit si le
+ * compte est périmé (`outdated`), son état restant celui de sa ligne.
  */
-export function accountView(row: AccountRow, level: AccountLevel, names: ReadonlyMap<string, string>): AccountView {
+export function accountView(row: AccountRow, level: AccountLevel, names: ReadonlyMap<string, string>, served: string | null): AccountView {
+  const outdated = outdatedOf(row, served)
   return {
     id: row.id,
     label: row.label,
@@ -300,6 +307,7 @@ export function accountView(row: AccountRow, level: AccountLevel, names: Readonl
     owner: ownerView(accountOwner(row).kind, row, names),
     mode: accountMode(row.mode),
     status: accountStatus(row.status),
+    ...(outdated ? { outdated } : {}),
     secret: { fields: row.secret_fields, updatedAt: row.secret_updated_at },
     settings: row.settings,
     statusReason: row.status_reason,
@@ -335,7 +343,8 @@ export async function listOwnAccounts(db: PlatformDb, identity: Identity): Promi
 
 /**
  * La vue des comptes lus que l'appelant voit (niveau 1 au moins, `accountLevels` en un lot), triée par libellé. L'annuaire
- * ne se lit que si un compte personnel est visible : il nomme sa personne.
+ * ne se lit que si un compte personnel est visible : il nomme sa personne. La vue de l'organisation, une fois pour tous,
+ * que si l'un est d'un connecteur privé.
  */
 async function visibleViews(db: PlatformDb, identity: Identity, rows: AccountRow[]): Promise<AccountView[]> {
   const levels = await accountLevels(db, identity, rows.map((row) => row.id))
@@ -344,7 +353,8 @@ async function visibleViews(db: PlatformDb, identity: Identity, rows: AccountRow
     return level >= ACCOUNT_LEVELS.read ? [{ row, level }] : []
   })
   const names = await ownerNames(db, identity.org.id, visible.map(({ row }) => row))
-  return visible.map(({ row, level }) => accountView(row, level, names)).sort((a, b) => a.label.localeCompare(b.label, "fr"))
+  const scope = await connectorScopeFor(db, identity, ...visible.map(({ row }) => row.connector))
+  return visible.map(({ row, level }) => accountView(row, level, names, scope.secretOrigin(row.connector))).sort((a, b) => a.label.localeCompare(b.label, "fr"))
 }
 
 /**

@@ -264,7 +264,7 @@ describe.skipIf(!sqlConfigured || pending.length > 0)(suite, { timeout: 120_000 
     const searchMoving = () => call(ada, { function: `${moving}.search_produits`, arguments: { q: "chaise" } })
     const moved = { ...erpDefinition(moving), connector: { ...erpDefinition(moving).connector, base_url: "https://erp2.exemple.test/api" } }
     const checked = await checkPrivateConnector(staff.db, staff.identity, moved)
-    expect(checked.origin).toEqual({ from: "https://erp.exemple.test", to: "https://erp2.exemple.test", accounts: 1 })
+    expect(checked.origin).toEqual({ from: "https://erp.exemple.test", to: "https://erp2.exemple.test", accounts: 1, mode: null })
     expect((await savePrivateConnector(staff.db, staff.identity, moved)).kind).toBe("saved")
     const refused = await refusal(searchMoving())
     expect([refused.code, refused.details?.reason]).toEqual(["not_enabled", "reconnect"])

@@ -6,7 +6,7 @@
 // le reçoit comme tout compte personnel : nommé (`account`), sous la règle d'accès posée (H83). Lu par la résolution du
 // compte (`resolution.ts`), les lignes de `context` (`lines.ts`) et le renouvellement d'un consentement
 // (`account-secret.ts`) : sans ce module, chacun redirait ses refus.
-import { declaredConnector } from "../catalog/connector-source"
+import { declaredConnector, type ConnectorScope } from "../catalog/connector-source"
 import type { PlatformError } from "../errors"
 import type { AccountOwner } from "./account-rows"
 import type { ConnectorAccount } from "./accounts"
@@ -15,10 +15,11 @@ import { connectRefusal, ownerNameOf, refusalFromPlan, type ConnectionPlan, type
 /**
  * Un connecteur dont chaque personne peut connecter le sien (consentement `oauth2_user`, par son seul accès ou par l'un
  * de ses accès ; compte rattaché `accountIdentity`) : faute de compte, son refus dit à la personne de connecter le sien
- * plutôt que d'en demander un à un administrateur.
+ * plutôt que d'en demander un à un administrateur. `scope` : la vue où le lire, celle de l'organisation pour un
+ * connecteur privé.
  */
-export function isPersonalConnector(connector: string): boolean {
-  const declared = declaredConnector(connector)
+export function isPersonalConnector(connector: string, scope: Pick<ConnectorScope, "declared"> = { declared: declaredConnector }): boolean {
+  const declared = scope.declared(connector)
   return declared?.accesses.some((access) => access.auth.kind === "user_consent") === true || declared?.definition.accountIdentity !== undefined
 }
 
@@ -32,13 +33,25 @@ export function reconnectSaid(connector: string, label: string, reason: string |
 }
 
 /**
+ * Un compte d'un connecteur privé que sa version servie ne peut plus servir (`account-outdated.ts`), nommé par l'appel ou
+ * seul de la personne : la vraie raison. Se connecter de nouveau peut ouvrir un autre compte ; la phrase ne promet donc pas
+ * que celui-ci revienne.
+ */
+export function noLongerServes(account: Pick<ConnectorAccount, "label" | "statusReason">): string {
+  return `Account « ${account.label} » no longer serves: ${account.statusReason ?? "its connector changed"}.`
+}
+
+/**
  * Le refus d'un appel sans compte de la personne, la connexion décidée (`plan`) : aucun, elle connecte le sien ; le sien
- * en erreur, elle le reconnecte. `shared` : la phrase et les précisions qui nomment les comptes personnels partagés avec
+ * en erreur, elle le reconnecte ; le sien mis de côté par un changement de mode, elle en connecte un. `shared` : la phrase et les précisions qui nomment les comptes personnels partagés avec
  * elle (`resolution.ts`).
  */
 export function consentRefusal(plan: ConnectionPlan, orgName: string, account: ConnectorAccount | null, shared: { text: string; details?: Record<string, unknown> }): PlatformError {
   const { connector } = plan
-  if (account) return refusalFromPlan(plan, orgName, { reason: "reconnect", said: reconnectSaid(connector, account.label, account.statusReason ?? null), shared })
+  if (account) {
+    const said = account.outdated === "mode" ? noLongerServes(account) : reconnectSaid(connector, account.label, account.statusReason ?? null)
+    return refusalFromPlan(plan, orgName, { reason: "reconnect", said, shared })
+  }
   const said = `No ${connector} account of yours is connected: each person connects their own to ${connector}.`
   return refusalFromPlan(plan, orgName, { reason: "no_account", said, shared })
 }
@@ -54,4 +67,13 @@ export function reconnectRefuser(where: ConnectWhere, connector: string, account
     if (own || account.owner.kind !== "user") return connectRefusal(where, base)
     return connectRefusal(where, { ...base, owner: await ownerNameOf(where, account) })
   }
+}
+
+/**
+ * Le refus d'un consentement ou d'un appel à un connecteur privé dont l'application OAuth manque ou est à ressaisir
+ * (`private-connectors/application.ts`) : rien n'est parti ; le plan de la connexion dit l'état, l'écran Connecteurs et les
+ * administrateurs à qui demander (`application_missing`, `application_stale`).
+ */
+export function applicationUnavailable(where: ConnectWhere, connector: string, label: string): Promise<PlatformError> {
+  return connectRefusal(where, { reason: "reconnect", connector, said: `${label} cannot be used for now, nothing was sent.` })
 }

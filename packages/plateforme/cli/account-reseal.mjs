@@ -1,7 +1,8 @@
 /**
  * accounts reseal — rechiffre sous la clé courante du coffre (`PLATFORM_VAULT_KEY`) ce qui l'est encore sous la clé
  * précédente (`PLATFORM_VAULT_KEY_PREVIOUS`), après une rotation (`connecteurs-et-comptes.md` § Coffre et secret à
- * l'appel) : le secret et le jeton d'un échange des comptes, les arguments et l'issue des travaux en tâche de fond. Sans
+ * l'appel) : le secret et le jeton d'un échange des comptes, les arguments et l'issue des travaux en tâche de fond, le
+ * secret de l'application OAuth de chaque connecteur privé. Sans
  * `--yes`, la commande compte et n'écrit rien ; avec `--yes`, chaque chiffré se réécrit seul, filtré sur le chiffré lu
  * (un secret reposé entre-temps est laissé, déjà sous la clé courante). Laissés et nommés par leur ligne : un chiffré
  * qu'aucune des deux clés n'ouvre, un secret au format v1 sous la clé précédente (il ne s'écrit plus : le reposer par
@@ -27,11 +28,13 @@ const WRITES = {
     sql`update platform.jobs set arguments_ciphertext = ${to} where id = ${id} and arguments_ciphertext = ${from} returning id`,
   'jobs.outcome_ciphertext': (sql, id, from, to) =>
     sql`update platform.jobs set outcome_ciphertext = ${to} where id = ${id} and outcome_ciphertext = ${from} returning id`,
+  'private_connector_applications.client_secret_ciphertext': (sql, id, from, to) =>
+    sql`update platform.private_connector_applications set client_secret_ciphertext = ${to} where private_connector_id = ${id} and client_secret_ciphertext = ${from} returning private_connector_id`,
 }
 
 /**
  * @typedef {{ place: string, id: string, subject: string, column: string, ciphertext: string }} Sealed
- *   `place` : table et colonne ; `subject` : ce que le chiffré lie (le compte, l'empreinte ou l'identifiant du travail).
+ *   `place` : table et colonne ; `subject` : ce que le chiffré lie (le compte, l'empreinte ou l'identifiant du travail, le connecteur privé).
  */
 
 /** Les chiffrés de la base : comptes, puis travaux. */
@@ -42,6 +45,8 @@ async function sealedValues(sql) {
   const jobs = await sql`
     select id, digest, arguments_ciphertext, outcome_ciphertext from platform.jobs
      where arguments_ciphertext is not null or outcome_ciphertext is not null order by id`
+  const applications = await sql`
+    select private_connector_id as id, client_secret_ciphertext from platform.private_connector_applications order by private_connector_id`
   /** @type {Sealed[]} */
   const values = [
     ...accounts.flatMap((row) => [
@@ -52,6 +57,13 @@ async function sealedValues(sql) {
       { place: 'jobs.arguments_ciphertext', id: row.id, subject: row.digest, column: 'arguments_ciphertext', ciphertext: row.arguments_ciphertext },
       { place: 'jobs.outcome_ciphertext', id: row.id, subject: row.id, column: 'outcome_ciphertext', ciphertext: row.outcome_ciphertext },
     ]),
+    ...applications.map((row) => ({
+      place: 'private_connector_applications.client_secret_ciphertext',
+      id: row.id,
+      subject: row.id,
+      column: 'client_secret_ciphertext',
+      ciphertext: row.client_secret_ciphertext,
+    })),
   ]
   return values.filter((value) => value.ciphertext !== null)
 }

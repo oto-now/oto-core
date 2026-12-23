@@ -82,7 +82,8 @@ function ChampDuReglage({ reglage }: { reglage: Reglage }) {
 
 /** Les champs du secret puis les réglages d'un compte du connecteur, dans l'ordre de sa déclaration. */
 export function ChampsDuCompte({ formulaire, compte }: { formulaire: ConnectorAccountForm; compte?: AccountView }) {
-  const poses = compte?.secret?.fields ?? []
+  // Un compte périmé (`outdated`) ne reprend rien de l'ancien secret : tout se saisit de nouveau.
+  const poses = compte?.outdated ? [] : (compte?.secret?.fields ?? [])
   return (
     <>
       <ListeDesChamps champs={formulaire.fields} poses={poses} existe={compte !== undefined} />

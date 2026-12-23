@@ -190,6 +190,23 @@ describe("ui/ design tokens (ADR-008)", () => {
     })
   })
 
+  it("should wrap a dialog foot too wide for its dialog, its buttons and their labels, the main action kept at the end and stacked under 640 px", () => {
+    // Sur une ligne et en `nowrap`, un pied plus large que le dialogue débordait côté début, et `overflow: hidden` rognait
+    // « Annuler » ; un libellé qui nomme une équipe, plus large que le pied à 375 px, était coupé dans son bouton. La
+    // mise en page elle-même ne se mesure pas sous jsdom : la règle est lue ici.
+    const regles: Record<string, Record<string, string>> = {}
+    postcss.parse(fs.readFileSync(path.join(uiDir, "ds/components/css/dialog.css"), "utf8")).walkRules(/^\.oto-dialog-foot/, (regle) => {
+      const media = regle.parent?.type === "atrule" ? `${(regle.parent as postcss.AtRule).params} ` : ""
+      regle.walkDecls((declaration) => {
+        regles[media + regle.selector] = { ...regles[media + regle.selector], [declaration.prop]: declaration.value }
+      })
+    })
+    expect(regles[".oto-dialog-foot"]).toMatchObject({ display: "flex", "flex-wrap": "wrap", "justify-content": "flex-end" })
+    expect(regles[".oto-dialog-foot > .oto-btn"]).toMatchObject({ "max-inline-size": "100%", "white-space": "normal", "block-size": "auto" })
+    expect(regles['.oto-dialog-foot > [data-align="start"]']).toEqual({ "margin-inline-end": "auto" })
+    expect(regles["(max-width: 639px) .oto-dialog-foot"]).toEqual({ "flex-direction": "column-reverse", "align-items": "stretch" })
+  })
+
   it("should not keep the entrance transform of a layer a Select list can open in", () => {
     // `Select` monte sa liste, en `position: fixed`, dans le `.oto-pop` ou le `<dialog>` de son déclencheur : un `transform`
     // animé qui persiste (`both`, `forwards`) en fait le bloc conteneur de la liste, qui se pose alors hors du panneau.
