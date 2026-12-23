@@ -14,6 +14,7 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
         oto-platform comments notify [--db-url <url>]
         oto-platform org delete [--db-url <url>] --org <slug> [--yes --by <email>] [--without-storage]
         oto-platform private-connector purge-version [--db-url <url>] --org <slug> --namespace <custom_…> --version <n> [--version <n> …] [--place <place>] [--yes --by <email>]
+        oto-platform grants check [--strict]
 
   Adresse de la base (migrations apply, db prepare, accounts secret, accounts reseal, journal purge,
   transit purge, comments notify, org delete, private-connector purge-version)
@@ -157,7 +158,18 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
     --yes        purge (sans lui, rien n'est écrit)
     --by         email d'un membre de l'équipe plateforme (platform_staff) ; exigé avec --yes
 
+  grants check [--strict]
+    Compare les droits de la base sur le schéma platform à la table des droits du paquet
+    (droits/platform.json), en lecture seule, sur la connexion du serveur : PLATFORM_DATABASE_URL (rôle
+    platform_app), jamais l'adresse d'administration. Liste les droits manquants et en trop, puis le SQL qui
+    les corrigerait, affiché et jamais joué (à relire, puis à jouer sous le propriétaire des tables).
+    --strict  signale aussi les droits sur platform donnés à d'autres rôles que ceux de la table
+    Codes propres : 0 conforme ; 1 droits en écart (avec --strict, droits d'autres rôles compris) ; 2 usage
+    incorrect ou PLATFORM_DATABASE_URL absente ; 3 base plus récente que la table (un objet de platform que la
+    table ne nomme pas, ou une migration après sa dernière, si le rôle lit l'historique) : mettre le paquet à
+    jour avant de corriger ; 4 table ou base illisible.
+
   -h, --help  cette aide
 
 Codes de sortie : 0 succès, 1 copie, migration, préparation, build, secret, rechiffrement, purge, envoi ou suppression refusé,
-2 usage incorrect (adresse de la base refusée comprise).`
+2 usage incorrect (adresse de la base refusée comprise) ; grants check a les siens, ci-dessus.`
