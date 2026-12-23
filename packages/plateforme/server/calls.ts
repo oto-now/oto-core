@@ -16,7 +16,7 @@
 import type { ReadNodeInput } from "../schemas"
 import { ERP_VIEW_PREFIX } from "../schemas/views"
 import { checkArguments } from "./catalog/arguments"
-import type { CatalogFunction, FunctionContext } from "./catalog/define"
+import type { CatalogFunction, FunctionContext, FunctionSummary } from "./catalog/define"
 import { confirmation } from "./confirm-token"
 import { personalValues } from "./catalog/personal"
 import { orgAssistantFunctions } from "./catalog/org-catalog"
@@ -233,22 +233,26 @@ function lentLine(label: string, name: string): string {
 }
 
 /**
- * Récapitulatif d'une fonction sensible appelée sans accord (H86, N1) : un résultat, pas une erreur,
- * et rien d'exécuté ; `served.token`, le jeton qui le confirme, dit dans sa consigne. Une fonction sensible sans `summarize` ne
- * court jamais sans accord : câblage fautif.
+ * Le récapitulatif d'une fonction sensible, sans rien exécuter. Une fonction sensible sans `summarize` ne court jamais
+ * sans accord : câblage fautif.
  */
-async function confirmationRequest(
-  fn: CatalogFunction,
-  context: FunctionContext,
-  args: Record<string, unknown>,
-  served: { team: RunningTeam | null; account: CallAccount | undefined; token: string | null },
-) {
+async function summaryOf(fn: CatalogFunction, context: FunctionContext, args: Record<string, unknown>): Promise<FunctionSummary> {
   if (!fn.summarize) {
     console.error(`[platform] call: sensitive function ${fn.name} has no summarize`)
     throw new PlatformError("internal", "Internal error.")
   }
   // Arguments validés par `fn.schema` : le type commun du catalogue les efface en `never`.
-  const summary = await fn.summarize(context, args as never)
+  return fn.summarize(context, args as never)
+}
+
+/**
+ * Récapitulatif d'une fonction sensible appelée sans accord (H86, N1) : un résultat, pas une erreur,
+ * et rien d'exécuté ; `served.token`, le jeton qui le confirme, dit dans sa consigne.
+ */
+function confirmationRequest(
+  summary: FunctionSummary,
+  served: { team: RunningTeam | null; account: CallAccount | undefined; token: string | null },
+) {
   // Le compte d'une autre personne se dit avant l'accord : l'utilisateur sait au nom de qui il agirait.
   const lent = served.account ? lender(served.account.owner) : null
   const text = [summary.text, ...(served.team ? [`Team: ${served.team.name}`] : []), ...(served.account && lent ? [lentLine(served.account.label, lent.name)] : []), "", served.token ? nothingSentUntil(served.token) : NOTHING_SENT].join("\n")
@@ -316,7 +320,7 @@ export async function runCall(deps: CallDeps, input: CallInput): Promise<CallOut
   trace.lentBy = data.account ? (lender(data.account.owner)?.userId ?? null) : null
   // Un connecteur réel ne court que sur un compte réel qui a son secret, ses champs et ses réglages (H85), refusé avant
   // la fonction ; un connecteur simulé (`mail`) garde lui-même ses comptes simulés.
-  const openCredential = account && !isSimulatedConnector(fn.connector) ? await liveCredential({ db, identity, origin: deps.origin }, account, fn.connector, "call") : undefined
+  const openCredential = account && !isSimulatedConnector(fn.connector) ? await liveCredential({ db, identity, origin: deps.origin }, account, { connector: fn.connector, origin: fn.privateConnector?.origin ?? null }, "call") : undefined
   const context: FunctionContext = {
     db,
     identity,
@@ -335,7 +339,10 @@ export async function runCall(deps: CallDeps, input: CallInput): Promise<CallOut
     // Ce que la ligne de journal garde en `confirm` : l'accord, jamais le jeton envoyé.
     trace.confirmed = decided.confirmed
     if (!decided.confirmed) {
-      const { text, ...asked } = await confirmationRequest(fn, context, args, { team, account: data.account, token: decided.token })
+      const summary = await summaryOf(fn, context, args)
+      // Le récapitulatif répond déjà : rien à confirmer, donc aucun jeton.
+      if (summary.settled) return { text: summary.text, data: { ...data, result: summary.data ?? {} }, nextActions: [], ...journal, confirmed: false }
+      const { text, ...asked } = confirmationRequest(summary, { team, account: data.account, token: decided.token })
       return { text, data: { ...data, status: "needs_confirmation", ...asked }, nextActions: [], ...journal, confirmed: false }
     }
   }

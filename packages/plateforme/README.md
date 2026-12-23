@@ -686,6 +686,13 @@ registerConnectors([microsoft.connector], {
   `return_to` (un chemin de votre application ; l'écran Connecteurs par défaut) avec `?consent=connected&account=…`
   ou `?consent=failed&reason=<code>`.
 - **Écran** : le vôtre ; l'écran Connecteurs du paquet n'en porte que le bouton par défaut « Connecter mon compte ».
+- **Connecteur privé** : son application OAuth n'est pas la vôtre. Un administrateur de l'organisation la crée chez le
+  tiers et l'enregistre à l'écran Connecteurs, si votre page lui passe `applications` (« Écran Connecteurs », plus bas) ;
+  rien n'est à passer à `registerConnectors`. Chaque connecteur privé a sa propre adresse de retour, terminée par sa clé,
+  que l'écran donne à copier : `…/connector-consent/private-return/<clé>` avec `consentReturnOrigin`, sinon
+  `…/connector-consent/private-callback/<clé>` (`connectorConsentRedirectUri(origin, clé)`). Votre route
+  `/api/platform/[...route]` doit donc répondre aussi à ces chemins, et un garde qui laisse passer le retour commun sans
+  session, laisser passer `connector-consent/private-return/<clé>`.
 - **Base** : migration `20261016090000_platform_consentement.sql` (demandes en cours, droits accordés), et
   `20261210073911_platform_retour_commun_du_consentement.sql` (l'origine retenue, pour le retour commun).
 ### Compte de l'hôte et compte rattaché (`holder: host`, `accountIdentity`)
@@ -741,14 +748,18 @@ registerConnectors([messagerie.connector], {
   `pnpm exec oto-platform journal purge --journal-days 365 --feedback-days 730 --usage-months 12`, l'URL dans
   `PLATFORM_DATABASE_URL`, celle de l'application (journal et journal de l'équipe plateforme ; tickets `feedback` ;
   détail du grand livre de votre clé). La tâche devient `platform_server` sans personne et n'exécute que
-  `platform.purge_retention` (migration `20261219192742`) : l'URL du propriétaire des tables n'a plus à être dans son
-  environnement. Sans `PLATFORM_DATABASE_URL`, `PLATFORM_ADMIN_DATABASE_URL` (ou `--db-url`) reste admise, dépréciée,
-  avec un avertissement ; avec les deux, la première sert et la commande dit que l'autre n'est plus lue. Sans durée,
-  rien n'est purgé.
-- **Fichiers en transit échus** : de votre tâche planifiée, toutes les 15 minutes par exemple, sur la connexion
+  `platform.purge_retention` (migration `20261223161419`), qui refuse une durée inférieure à 12 mois : 365 jours pour le
+  journal et les retours, 12 mois pour le grand livre (`22023`, « below the server floor »). Une rétention plus courte
+  passe par la connexion du propriétaire (`PLATFORM_ADMIN_DATABASE_URL` sans `PLATFORM_DATABASE_URL` dans
+  l'environnement de la tâche), qui joue `purge_expired` et `purge_usage` sans plancher. Sans `PLATFORM_DATABASE_URL`,
+  `PLATFORM_ADMIN_DATABASE_URL` (ou `--db-url`) reste admise, dépréciée, avec un avertissement ; avec les deux, la
+  première sert et la commande dit que l'autre n'est plus lue. Sans durée, rien n'est purgé.
+- **Fichiers en transit échus et objets à retirer** : migration `20261222165359`, puis, de votre tâche planifiée, toutes les 15 minutes par exemple, sur la connexion
   d'administration : `pnpm exec oto-platform transit purge`, avec `PLATFORM_ADMIN_DATABASE_URL` et les cinq variables
-  `PLATFORM_STORAGE_*`. Elle retire, pour toutes les organisations, les fichiers en transit échus (ligne, puis objet)
-  et les traces d'effacement de plus de 30 jours. Sans elle, un fichier échu ne quitte le stockage qu'à l'entrée en
+  `PLATFORM_STORAGE_*`. Elle retire, pour toutes les organisations, les fichiers en transit échus et les traces
+  d'effacement de plus de 30 jours, puis les objets du stockage de tout fichier supprimé, joint ou en transit, qui y sont
+  encore : toute ligne `files` supprimée met son objet en file (`platform.file_removals`). Un objet que le stockage
+  refuse est nommé (code 1) et repris à la passe suivante ; sans la commande, il reste. Sans elle, un fichier échu ne quitte le stockage qu'à l'entrée en
   transit suivante de son organisation : un fichier jamais consommé y reste au plus 24 h plus la période de la tâche.
 - **Email groupé des commentaires** : de votre tâche planifiée, chaque heure, sur la connexion du serveur :
   `pnpm exec oto-platform comments notify`, avec `PLATFORM_DATABASE_URL`, `PLATFORM_SMTP_URL` et
@@ -773,7 +784,7 @@ registerConnectors([messagerie.connector], {
   secret ou appeler un connecteur réel lève `PlatformConfigError` qui la nomme. Pour la changer : la nouvelle dans
   `PLATFORM_VAULT_KEY`, l'ancienne dans `PLATFORM_VAULT_KEY_PREVIOUS` (déchiffrement seul), déployer, puis
   `pnpm exec oto-platform accounts reseal` (à blanc) et `accounts reseal --yes`, qui rechiffre sous la nouvelle clé ce
-  qui l'est encore sous l'ancienne ; retirer `PLATFORM_VAULT_KEY_PREVIOUS` quand il n'y a plus rien à rechiffrer
+  qui l'est encore sous l'ancienne, secrets des applications OAuth des connecteurs privés compris ; retirer `PLATFORM_VAULT_KEY_PREVIOUS` quand il n'y a plus rien à rechiffrer
   (`docs/exploitation/installer-un-hote.md` du dépôt). Sans la précédente, un secret chiffré sous une autre clé est
   illisible : le reposer.
 - **Écran Connecteurs** (lot 1) : un membre y ajoute son compte personnel (`POST admin/accounts`, `owner_kind:
@@ -782,6 +793,11 @@ registerConnectors([messagerie.connector], {
   description? }`), le réactive (`POST admin/accounts/<id>/enable`) et le teste. Services de `/server` :
   `updateAccount`, `enableAccount`, `probeConnector`. Base : migration
   `20261117220000_v1_8_0.sql` (sa première partie).
+  Application OAuth d'un connecteur privé : passez `applications: await orgConnectorApplications(db, identity, { origin })`
+  (de `/server` ; `origin` : celle de l'adresse de l'organisation, `null` si elle n'est pas connue) dans
+  `DonneesDesConnecteurs`. Vide hors d'un administrateur ; sans elle, l'îlot « Application OAuth de … » n'apparaît pas, et
+  personne ne peut enregistrer l'application, donc se connecter. Base : migration
+  `20261222165359_v3_5_0.sql` (sa troisième partie).
 - **Compte** : à l'écran Connecteurs (un connecteur déclaré y prend des comptes réels, avec leur formulaire), par
   `admin_connector` `create_account` avec `mode: "reel"`, ou par `createAccount` de `/server`. Un compte simulé d'un connecteur réel est refusé
   (`invalid_arguments`), un compte réel ou de bac à sable d'un connecteur simulé aussi (`unavailable_in_v1`).

@@ -18,17 +18,17 @@ import { connectionStep } from "../../packages/plateforme/server/connectors/conn
 import { startConnectorConsent } from "../../packages/plateforme/server/connectors/consent"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import type { Fetch } from "../../packages/plateforme/server/connectors/http"
-import { TOKEN_EXCHANGE_LOCK } from "../../packages/plateforme/server/connectors/token-store"
 import { decryptCredential, decryptToken } from "../../packages/plateforme/server/connectors/vault"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import { resolveIdentity, type Identity } from "../../packages/plateforme/server/identity"
 import { consentConnector, leveledConsentConnector, TEST_APPLICATION } from "../factories/described-connector"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
+import { oauthProvider } from "../helpers/oauth-provider"
 import { hex } from "../helpers/plateforme"
 import { createLocalFixtures, type LocalFixtures } from "../helpers/session-locale"
 import { SQL_SKIP_REASON, sqlConfigured, testAdminSql, type SqlReferenceOrg, type TestSql } from "../helpers/sql"
-import { deferred, waitsForAdvisoryLock } from "../helpers/verrou-consultatif"
+import { deferred, waitsForExchange } from "../helpers/verrou-consultatif"
 
 const VERSION = "20261016090000"
 const pending = (await pendingMigrations()).includes(VERSION)
@@ -42,83 +42,25 @@ const API = "https://crm.example.test/v2"
 type Caller = "ada" | "lea" | "claire"
 type Task = () => Promise<void>
 
-const secret = (prefix: string) => `${prefix}_${randomBytes(16).toString("hex")}`
-const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
-const base64url = (bytes: Buffer) => bytes.toString("base64url")
-
-/**
- * Le fournisseur OAuth simulé : codes émis à l'autorisation (avec leur preuve PKCE attendue), jetons d'accès et de
- * rafraîchissement valides, rotation à chaque renouvellement ; l'API répond à un jeton d'accès valide. `sent` relève
- * chaque requête.
- */
-function oauthProvider() {
-  const codes = new Map<string, { challenge: string; who: string; redirectUri: string }>()
-  const access = new Map<string, string>()
-  const refresh = new Map<string, string>()
-  const sent: { url: string; body: string; authorization: string | null }[] = []
-  const issued: string[] = []
-  let last: [string, string] = ["", ""]
-  let unauthorizedOnce = false
+/** Le fournisseur OAuth simulé, aux adresses des deux connecteurs de la suite. */
+function crmProvider() {
   let identityWithoutEmail = false
-  const issue = (who: string) => {
-    const [accessToken, refreshToken] = [secret("at"), secret("rt")]
-    access.set(accessToken, who)
-    refresh.set(refreshToken, who)
-    issued.push(accessToken, refreshToken)
-    last = [accessToken, refreshToken]
-    return { access_token: accessToken, refresh_token: refreshToken, expires_in: 3600, scope: "offline_access contacts.read", token_type: "Bearer" }
-  }
-  const fetcher: Fetch = async (url, init) => {
-    const body = typeof init.body === "string" ? init.body : ""
-    const authorization = new Headers(init.headers).get("authorization")
-    sent.push({ url, body, authorization })
-    if (url === TOKEN_URL) {
-      const form = new URLSearchParams(body)
-      if (form.get("client_id") !== TEST_APPLICATION.clientId || form.get("client_secret") !== TEST_APPLICATION.clientSecret) return json({ error: "invalid_client" }, 401)
-      if (form.get("grant_type") === "authorization_code") {
-        const code = codes.get(form.get("code") ?? "")
-        codes.delete(form.get("code") ?? "")
-        const proof = base64url(createHash("sha256").update(form.get("code_verifier") ?? "").digest())
-        if (!code || proof !== code.challenge || form.get("redirect_uri") !== code.redirectUri) return json({ error: "invalid_grant" }, 400)
-        return json(issue(code.who))
-      }
-      const who = refresh.get(form.get("refresh_token") ?? "")
-      if (form.get("grant_type") !== "refresh_token" || !who) return json({ error: "invalid_grant" }, 400)
-      refresh.delete(form.get("refresh_token") ?? "")
-      return json(issue(who))
-    }
-    const who = access.get((authorization ?? "").replace(/^Bearer /, ""))
-    if (!who || unauthorizedOnce) {
-      unauthorizedOnce = false
-      return json({ error: "unauthorized" }, 401)
-    }
-    if (url === `${API}/me`) return json({ email: who, scopes: ["contacts.read"] })
-    if (url === IDENTITY_URL) return json(identityWithoutEmail ? { sub: who } : { sub: who, email: who })
-    if (url.startsWith(`${API}/contacts`)) return json({ items: [{ id: "c-1", owner: who }], has_more: false })
-    return json({}, 404)
-  }
+  const provider = oauthProvider({
+    application: TEST_APPLICATION,
+    tokenUrl: TOKEN_URL,
+    scope: "offline_access contacts.read",
+    resources: (url, who) => {
+      if (url === `${API}/me`) return { email: who, scopes: ["contacts.read"] }
+      if (url === IDENTITY_URL) return identityWithoutEmail ? { sub: who } : { sub: who, email: who }
+      return url.startsWith(`${API}/contacts`) ? { items: [{ id: "c-1", owner: who }], has_more: false } : undefined
+    },
+  })
   return {
-    fetcher,
-    sent,
-    /** La personne consent chez le tiers : un code émis pour la preuve PKCE et l'adresse de retour de l'adresse d'autorisation. */
-    authorize(address: string, who: string): { code: string; state: string } {
-      const url = new URL(address)
-      const code = secret("code")
-      codes.set(code, { challenge: url.searchParams.get("code_challenge") ?? "", who, redirectUri: url.searchParams.get("redirect_uri") ?? "" })
-      return { code, state: url.searchParams.get("state") ?? "" }
-    },
-    revokeAll: () => refresh.clear(),
-    unauthorizedOnce: () => {
-      unauthorizedOnce = true
-    },
+    ...provider,
     /** L'adresse d'identité répond sans dire l'adresse de qui a consenti. */
     identityWithoutEmail: () => {
       identityWithoutEmail = true
     },
-    /** Le dernier jeton d'accès et le dernier jeton de rafraîchissement émis. */
-    latest: () => last,
-    /** Tous les jetons émis. */
-    issued: () => issued,
   }
 }
 
@@ -137,7 +79,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   let fx: LocalFixtures
   let admin: TestSql
   let o: SqlReferenceOrg
-  let provider: ReturnType<typeof oauthProvider>
+  let provider: ReturnType<typeof crmProvider>
   const tokens = new Map<Caller, string>()
   const people = new Map<Caller, { db: PlatformDb; identity: Identity }>()
   const savedKey = process.env.PLATFORM_VAULT_KEY
@@ -227,7 +169,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   }, 180_000)
 
   beforeEach(() => {
-    provider = oauthProvider()
+    provider = crmProvider()
     vi.stubGlobal("fetch", provider.fetcher)
     vi.spyOn(console, "error").mockImplementation(() => {})
   })
@@ -341,7 +283,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   it("should refuse a replayed, unknown, expired state, or one another person started, saving nothing", async () => {
     const before = provider.sent.length
     const errorsBefore = (await journal("GET connector-consent/callback")).filter((line) => line.is_error).length
-    const unknown = await back("lea", { state: base64url(randomBytes(32)), code: "x" })
+    const unknown = await back("lea", { state: randomBytes(32).toString("base64url"), code: "x" })
     const { url } = await start("ada")
     const granted = provider.authorize(url, who("ada"))
     const elsewhere = await back("lea", granted)
@@ -477,7 +419,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const first = call("lea")
     await asked.promise
     const second = call("lea")
-    const waited = await waitsForAdvisoryLock(admin, TOKEN_EXCHANGE_LOCK, id)
+    const waited = await waitsForExchange()
     answer.resolve()
     const served = await Promise.all([first, second])
     const grants = provider.sent.filter((request) => request.url === TOKEN_URL).map((request) => new URLSearchParams(request.body).get("grant_type"))

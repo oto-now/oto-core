@@ -101,7 +101,7 @@ affichée, jamais commitée.
 
 Jamais dans l'environnement de l'application déployée ni dans celui de ses tâches `journal purge` et `comments notify` :
 `PLATFORM_ADMIN_DATABASE_URL` (connexion d'administration), `PLATFORM_APP_PASSWORD`, `SUPABASE_SECRET_KEY`, `SUPABASE_DB_URL`,
-`SUPABASE_ACCESS_TOKEN` : outillage seulement ([`docs/conception/base-et-portabilite.md`](docs/conception/base-et-portabilite.md), sécurité et confidentialité).
+`SUPABASE_ACCESS_TOKEN` : outillage seulement ; `PLATFORM_ADMIN_DATABASE_URL` reste dans les secrets de l'hôte pour `transit purge`, qui l'exige toujours ([`docs/conception/base-et-portabilite.md`](docs/conception/base-et-portabilite.md), sécurité et confidentialité).
 
 Le mode OIDC n'a besoin d'aucune variable Supabase : l'essai a joué tout le parcours sans elles
 (§ 4.3), et `admin_cell` contrôle les variables exigées selon le mode.

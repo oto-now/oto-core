@@ -19,6 +19,7 @@ import type { PlatformDb } from "../db"
 import { memberDirectory } from "../directory"
 import { boundedList, inTransaction, PlatformError } from "../errors"
 import type { Identity } from "../identity"
+import { connectorScopeFor } from "../private-connectors/served"
 import { accountRefusal, ASK_WHICH, refusalWords } from "./account-refusals"
 import type { AccountOwner } from "./account-rows"
 import { connectorAccounts, levelName, type ConnectorAccount, type LevelName } from "./accounts"
@@ -269,8 +270,10 @@ export function chooseAccount(input: AccountChoiceInput): AccountChoice {
   const shared = input.accounts.filter(
     (account) => othersPersonal(account, caller) && account.status === "active" && account.level >= needed && account.ownerLeft !== true,
   )
-  // Le sien est à reconnecter (un consentement que le tiers ne reconnaît plus) : la personne le reconnecte.
-  const broken = own.find((account) => account.status === "error")
+  // Le sien est à reconnecter (un consentement que le tiers ne reconnaît plus) : la personne le reconnecte. Celui d'un
+  // connecteur privé passé de la clé au consentement ne se cite qu'à défaut d'un consentement à reconnecter.
+  const failed = own.filter((account) => account.status === "error")
+  const broken = failed.find((account) => account.outdated !== "mode") ?? failed[0]
   if (input.personal === true && broken) return { kind: "connect_needed", account: broken, shared }
   const seen = steps.flatMap((step) => (step.source === "personal" ? [] : step.accounts)).filter((account) => account.status === "active")
   if (seen.length > 0) return { kind: "below_level", accounts: seen, shared }
@@ -288,14 +291,15 @@ export async function resolveAccount(
   identity: Identity,
   input: { fn: FunctionTraits; team: TeamRef | null; account?: string; origin: string },
 ): Promise<ResolvedAccount> {
-  const accounts = await connectorAccounts(db, identity, input.fn.connector)
+  const scope = await connectorScopeFor(db, identity, input.fn.connector)
+  const accounts = await connectorAccounts(db, identity, input.fn.connector, scope)
   const choice = chooseAccount({
     fn: input.fn,
     accounts,
     team: input.team,
     account: input.account,
     caller: identity.user.id,
-    personal: isPersonalConnector(input.fn.connector),
+    personal: isPersonalConnector(input.fn.connector, scope),
     hostKeyed: hostKeyedAccounts(input.fn.connector, accounts),
   })
   if (choice.kind !== "account") throw accountRefusal(choice, input.fn, await refusalWords(db, identity, choice, { origin: input.origin, connector: input.fn.connector }))

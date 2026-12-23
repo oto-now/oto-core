@@ -18,8 +18,11 @@ import { literalSecretPlaces, secretInPath } from "./literals"
 /** Un problème d'une définition : son code (`custom_api_*` du profil, `private_connector_*` d'oto), sa place, son message. */
 export type PrivateConnectorProblem = { code: string; path: string; message: string; rule?: string }
 
-/** Les authentifications d'un connecteur privé en V1 : `oauth2_user`, que le profil admet, attend l'application OAuth d'une organisation. */
-export const PRIVATE_AUTH_KINDS = ["none", "api_key", "bearer", "basic", "oauth2_client_credentials"]
+/**
+ * Les authentifications d'un connecteur privé. `oauth2_user` : chacun connecte son compte, sous l'application OAuth qu'un
+ * administrateur de l'organisation enregistre à l'écran Connecteurs (`application.ts`), jamais dans la définition.
+ */
+export const PRIVATE_AUTH_KINDS = ["none", "api_key", "bearer", "basic", "oauth2_client_credentials", "oauth2_user"]
 
 const RESOLUTION_MESSAGES: Record<ResolutionFault, string> = {
   internal: "the address resolves to a private, loopback, link-local or reserved address: only public hosts are reached",
@@ -89,12 +92,18 @@ function leavesItsBase(value: string, path: boolean): boolean {
 const FUNCTION_PATH = /^functions\.\d+\.call\.path$/
 
 /**
+ * Les places d'un identifiant qui a la forme d'une adresse sans en être une : `resource` et les scopes d'un consentement
+ * partent comme paramètres, jamais appelés. Ils n'entrent ni dans la liaison d'un secret, ni dans la résolution.
+ */
+const IDENTIFIER_PLACES = /^connector\.auth\.(?:resource|scopes\.\d+|identity\.scopes\.\d+)$/
+
+/**
  * Les places du bloc `connector` (son `auth` compris) et de l'appel de chaque fonction (`functions.<i>.call` : chemin,
  * correspondances, constantes) dont la valeur mène hors de l'adresse où elle se lit, hors des adresses contrôlées :
  * défense en profondeur, même là où le profil refuse déjà la clé ou la forme.
  */
 function strayAddresses(value: unknown, at: string): string[] {
-  if (typeof value === "string") return !ADDRESS_PLACES.has(at) && leavesItsBase(value, FUNCTION_PATH.test(at)) ? [at] : []
+  if (typeof value === "string") return !ADDRESS_PLACES.has(at) && !IDENTIFIER_PLACES.test(at) && leavesItsBase(value, FUNCTION_PATH.test(at)) ? [at] : []
   if (Array.isArray(value)) return value.flatMap((item, i) => strayAddresses(item, `${at}.${i}`))
   if (isJsonObject(value)) return Object.entries(value).flatMap(([key, item]) => strayAddresses(item, `${at}.${key}`))
   return []
@@ -160,6 +169,10 @@ async function otoProblems(document: unknown, reserved: ReadonlySet<string>, nam
   if (typeof kind === "string" && !PRIVATE_AUTH_KINDS.includes(kind) && !named.has("connector.auth.kind")) {
     out.push(problem("private_connector_auth_not_supported", "connector.auth.kind", `${kind} is not available to a private connector yet (${PRIVATE_AUTH_KINDS.join(", ")})`))
   }
+  // Un consentement est celui d'une personne : un compte d'équipe ou d'organisation n'aurait personne pour consentir.
+  if (kind === "oauth2_user" && !named.has("connector.modes") && !(Array.isArray(connector.modes) && connector.modes.length === 1 && connector.modes[0] === "byo_user")) {
+    out.push(problem("private_connector_modes", "connector.modes", 'with oauth2_user each person connects their own account: modes must be exactly ["byo_user"]'))
+  }
   if (typeof connector.logo_domain === "string" && !LOGO_DOMAIN.test(connector.logo_domain)) {
     out.push(problem("private_connector_logo_domain", "connector.logo_domain", "the logo domain is a bare host name in lowercase (example.com): no scheme, port, path or user"))
   }
@@ -179,6 +192,8 @@ async function otoProblems(document: unknown, reserved: ReadonlySet<string>, nam
     if (fault) out.push(problem(`private_connector_address_${fault}`, path, RESOLUTION_MESSAGES[fault]))
   })
   for (const [path, url] of addressesOf(connector)) if (secretInPath(url)) out.push(problem("private_connector_literal_secret", path, LITERAL_SECRET))
+  const resource = isJsonObject(connector.auth) ? connector.auth.resource : undefined
+  if (typeof resource === "string" && secretInPath(resource)) out.push(problem("private_connector_literal_secret", "connector.auth.resource", LITERAL_SECRET))
   for (const path of literalSecretPlaces(document)) out.push(problem("private_connector_literal_secret", path, LITERAL_SECRET))
   return out
 }

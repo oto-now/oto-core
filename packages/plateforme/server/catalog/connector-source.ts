@@ -43,8 +43,8 @@ export type DeclaredConnector = {
  * Les connecteurs que voit une organisation : ceux de l'instance, et, pour une vue d'organisation
  * (`private-connectors/served.ts`), ses connecteurs privés, sous leur clé interne. Construite par requête : aucune
  * organisation ne change la déclaration du processus. `declared` : le connecteur de ce nom ; `catalog` : les fonctions
- * qu'on y active ; `secretOrigin` : l'origine à laquelle le secret d'un compte de ce connecteur est lié (un connecteur
- * privé), `null` pour un connecteur de l'instance.
+ * qu'on y active ; `secretOrigin` : la liaison du secret d'un compte de ce connecteur (un connecteur privé : ses
+ * origines, et leur rôle pour un consentement, `private-connectors/binding.ts`), `null` pour un connecteur de l'instance.
  */
 export type ConnectorScope = {
   declared(name: string): DeclaredConnector | null

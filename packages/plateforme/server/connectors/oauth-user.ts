@@ -10,12 +10,12 @@
 // posé à la main. Aucun jeton ni secret n'en sort ailleurs que dans la requête au tiers : ni texte, ni erreur, ni log.
 import { PlatformError } from "../errors"
 import { isJsonObject } from "../json"
-import type { AccountCredential, Signer, StoredToken } from "./auth"
-import type { ConnectorView, OAuthApplication } from "./definition"
+import type { AccountCredential, Signer, StoredToken, ConsentApplication } from "./auth"
+import type { ConnectorView } from "./definition"
 import { requestToken, type ApiRequest, type Fetch } from "./http"
 import { isScopeList, readAccessLevels } from "./levels"
 import { addressProblem, resolveAddress, type AddressSpec } from "./settings"
-import { clientPlacement, exchangeBoundMs, expiryOf, givenRefreshToken, sayableTokenError, tokenEndpointApi, tokenPrefix } from "./token-endpoint"
+import { clientPlacement, exchangeBoundMs, expiryOf, givenAccessToken, givenRefreshToken, sayableTokenError, tokenEndpointApi, tokenPrefix } from "./token-endpoint"
 
 /** Un jeton dont l'échéance tombe dans cette marge est renouvelé avant l'appel. */
 export const EXPIRY_MARGIN_MS = 60_000
@@ -30,8 +30,12 @@ export function usableToken(kept: StoredToken | null, fresh: boolean, refused: s
   return !fresh || (refused !== null && kept.token !== refused) ? kept.token : null
 }
 
-/** Ce que l'hôte pose lui-même dans l'adresse d'autorisation : jamais une constante de la description. */
-const RESERVED_AUTHORIZE_PARAMS = ["client_id", "redirect_uri", "response_type", "scope", "state", "code_challenge", "code_challenge_method"]
+/**
+ * Ce que l'hôte pose lui-même dans l'adresse d'autorisation : jamais une constante de la description. `request` et
+ * `request_uri` (RFC 9101) en sont : l'objet signé qu'ils désignent remplacerait l'adresse de retour, le `state` et la
+ * preuve PKCE.
+ */
+const RESERVED_AUTHORIZE_PARAMS = ["client_id", "redirect_uri", "response_type", "scope", "state", "code_challenge", "code_challenge_method", "request", "request_uri"]
 /**
  * L'indicateur de ressource : une adresse `https` fixe, un hôte et un chemin seuls. Plus strict que le motif du schéma
  * de la lib, qui admet la query : ni partie userinfo (`https://user@hôte`), ni query, ni fragment (RFC 8707 § 2), ni
@@ -215,16 +219,37 @@ export function authorizationAddress(auth: ConsentFlow, request: { clientId: str
 const resourcePair = (auth: ConsentFlow): [string, string][] => (auth.resource === null ? [] : [["resource", auth.resource]])
 
 /** Ce qu'il faut pour joindre le point de jeton d'un connecteur. */
-export type TokenEndpointCall = { definition: ConnectorView; auth: ConsentFlow; application: OAuthApplication; pacingKey: string; fetcher: Fetch }
+export type TokenEndpointCall = { definition: ConnectorView; auth: ConsentFlow; application: ConsentApplication; pacingKey: string; fetcher: Fetch }
 
-/** Les droits accordés d'une réponse de jeton (`scope`, joints par des espaces) ; absents : `null`. */
-function grantedScopes(answer: Record<string, unknown>): string[] | null {
-  return typeof answer.scope === "string" ? answer.scope.split(/\s+/).filter(Boolean) : null
+/** Ce que comptent au plus les droits accordés d'une réponse de jeton. */
+export const GRANTED_SCOPES_MAX = 10_000
+
+/** Un caractère de contrôle, hors des blancs qui séparent les droits : aucun n'est admis dans un droit (RFC 6749 § 3.3). */
+const CONTROL_IN_SCOPE = /[^\P{Cc}\s]/u
+
+/**
+ * Les droits accordés d'une réponse de jeton (`scope`, joints par des espaces) ; absents : `null`. Trop longs
+ * (`GRANTED_SCOPES_MAX`) ou illisibles, ils passent pour absents, dits au journal : les jetons rendus avec eux se rangent.
+ */
+function grantedScopes(answer: Record<string, unknown>, label: string): string[] | null {
+  const { scope } = answer
+  if (typeof scope !== "string") return null
+  if (scope.length > GRANTED_SCOPES_MAX || CONTROL_IN_SCOPE.test(scope)) {
+    console.error(`[platform] connector ${label}: token answer with unreadable scopes, left out`)
+    return null
+  }
+  return scope.split(/\s+/).filter(Boolean)
 }
 
-/** Le refus d'une application OAuth que le tiers ne reconnaît pas : l'état du compte n'y est pour rien. */
-const applicationRefused = (label: string) =>
-  new PlatformError("upstream_error", `${label} refused the OAuth application of this application: ask whoever runs this application to check its client id and secret.`)
+/**
+ * Le refus d'une application OAuth que le tiers ne reconnaît pas : l'état du compte n'y est pour rien. `remedy` : à qui
+ * la corriger, pour celle que l'organisation a saisie (`ConsentApplication`).
+ */
+const applicationRefused = (label: string, remedy: string | undefined) =>
+  new PlatformError(
+    "upstream_error",
+    remedy ? `${label} refused its OAuth application: ${remedy}.` : `${label} refused the OAuth application of this application: ask whoever runs this application to check its client id and secret.`,
+  )
 
 /**
  * Les codes d'une panne passagère qu'un tiers rend en HTTP 200 à son point de jeton (Slack : `{ "ok": false, "error":
@@ -247,7 +272,7 @@ async function tokenRequest(call: TokenEndpointCall, pairs: [string, string][]):
   const answer = await requestToken(api, request, call.fetcher)
   if (!answer.ok) {
     if (answer.error === "invalid_grant") return { refused: "grant" }
-    if (answer.error === "invalid_client" || answer.error === "unauthorized_client" || answer.status === 401) throw applicationRefused(definition.label)
+    if (answer.error === "invalid_client" || answer.error === "unauthorized_client" || answer.status === 401) throw applicationRefused(definition.label, application.remedy)
     const said = sayableTokenError(answer.error)
     if (answer.status < 300 && !PASSING_IN_SUCCESS.has(answer.error ?? "")) {
       throw new PlatformError("upstream_error", `${definition.label} refused the token request (${said ?? "no reason given"}).`)
@@ -255,14 +280,9 @@ async function tokenRequest(call: TokenEndpointCall, pairs: [string, string][]):
     const passing = answer.status < 300 && said !== null ? `, ${said}` : ""
     throw new PlatformError("upstream_error", `${definition.label} refused the token request (status ${answer.status}${passing}). Retry later.`)
   }
-  const body = answer.answer
-  const accessToken = isJsonObject(body) ? body.access_token : undefined
-  if (!isJsonObject(body) || typeof accessToken !== "string" || !accessToken) {
-    console.error(`[platform] connector ${definition.label}: token answer without access_token`)
-    throw new PlatformError("upstream_error", `${definition.label} sent an unreadable token answer. Retry later.`)
-  }
+  const { token: accessToken, answer: body } = givenAccessToken(answer.answer, definition.label)
   const refreshToken = givenRefreshToken(body, definition.label)
-  return { accessToken, refreshToken, expiresAt: expiryOf(body, auth.expiresInDefault, Date.now()), scopes: grantedScopes(body) }
+  return { accessToken, refreshToken, expiresAt: expiryOf(body, auth.expiresInDefault, Date.now()), scopes: grantedScopes(body, definition.label) }
 }
 
 /**

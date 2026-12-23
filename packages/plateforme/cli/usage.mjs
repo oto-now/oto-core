@@ -101,7 +101,9 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
     plateforme plus anciennes que --journal-days, les retours (feedback) plus anciens que
     --feedback-days, et le détail réglé du grand livre de la clé de l'hôte au-delà de --usage-months
     mois après le mois facturé (une réservation en cours reste) ; une table sans durée reste telle
-    quelle. À lancer par la tâche planifiée de l'hôte. Rend le nombre de lignes retirées.
+    quelle. À lancer par la tâche planifiée de l'hôte. Rend le nombre de lignes retirées. Sur la connexion
+    du serveur, 12 mois au moins (365 jours, 12 mois ; refus sinon) ; plus court : la connexion du
+    propriétaire, sans PLATFORM_DATABASE_URL.
     --db-url         adresse d'administration sans mot de passe, dépréciée (Adresse de la base des tâches
                      du serveur, ci-dessus)
     --journal-days   rétention du journal, en jours (1 à 36 500)
@@ -110,12 +112,14 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
                      12 : une ligne réglée en janvier part le 1er février de l'année suivante)
 
   transit purge [--db-url <url>]
-    Retire, pour toutes les organisations, les fichiers en transit échus (ligne, puis objet du stockage) et
-    les traces d'effacement de plus de 30 jours ; sans elle, un fichier échu ne part qu'à l'entrée en transit
-    suivante de son organisation. À lancer par la tâche planifiée de l'hôte : un fichier échu reste dans le
-    stockage au plus la période de la tâche. Le stockage se lit dans PLATFORM_STORAGE_ENDPOINT, _BUCKET,
-    _REGION, _ACCESS_KEY_ID et _SECRET_ACCESS_KEY, exigées. Rend le nombre de fichiers et de traces retirés ;
-    un objet que le stockage n'a pas supprimé est nommé, resté orphelin (code 1).
+    Retire, pour toutes les organisations, les fichiers en transit échus et les traces d'effacement de plus
+    de 30 jours, puis les objets du stockage de tout fichier supprimé, joint ou en transit, qui y sont encore ;
+    sans elle, un fichier échu ne part qu'à l'entrée en transit suivante de son organisation, et un objet que
+    le stockage a refusé de supprimer y reste. À lancer par la tâche planifiée de l'hôte : un fichier échu
+    reste dans le stockage au plus la période de la tâche. Le stockage se lit dans
+    PLATFORM_STORAGE_ENDPOINT, _BUCKET, _REGION, _ACCESS_KEY_ID et _SECRET_ACCESS_KEY, exigées. Rend le
+    nombre de fichiers et de traces retirés, et d'objets partis du stockage ; un objet que le stockage
+    refuse de supprimer est nommé (code 1) et repris à la passe suivante.
     --db-url  adresse de la base sans mot de passe (Adresse de la base, ci-dessus)
 
   comments notify [--db-url <url>]

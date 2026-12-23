@@ -265,6 +265,28 @@ describe("journal purge command", () => {
       printed: ["journal purge : 3 ligne(s) réglée(s) du grand livre retirée(s), au-delà de 12 mois après le mois facturé."],
     })
   })
+
+  it("should purge under the server floor on the owner's connection, by purge_expired and purge_usage", async () => {
+    const queries: string[] = []
+    const sql = Object.assign(
+      async (strings: TemplateStringsArray) => {
+        queries.push(strings.join("?").replace(/\s+/g, " "))
+        return [{ journal: 2, admin_journal: 1, feedback: 0, usage: 3 }]
+      },
+      { begin: async (fn: (tx: unknown) => Promise<unknown>) => fn(sql), end: async () => {} },
+    )
+    const printed: string[] = []
+    const connect = (() => sql) as unknown as typeof postgres
+    const out = { print: (line: string) => printed.push(line), printError: (line: string) => printed.push(line) }
+    expect(await purgeCommand({ dbUrl: "postgresql://postgres@db.test/postgres", role: "admin", journalDays: "30", usageMonths: "1", ...out, connect })).toBe(0)
+    expect({ queries, printed }).toEqual({
+      queries: ["select e.journal, e.admin_journal, e.feedback, platform.purge_usage(?::integer) as usage from platform.purge_expired(?::integer, ?::integer) e"],
+      printed: [
+        "journal purge : 2 ligne(s) du journal, 1 du journal de l'équipe plateforme, 0 retour(s) retirés.",
+        "journal purge : 3 ligne(s) réglée(s) du grand livre retirée(s), au-delà de 1 mois après le mois facturé.",
+      ],
+    })
+  })
 })
 
 describe.skipIf(!sqlConfigured)(portable("the primitives on a real database"), { timeout: 60_000 }, () => {

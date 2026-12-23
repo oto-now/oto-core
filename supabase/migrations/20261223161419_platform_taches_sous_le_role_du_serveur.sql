@@ -6,14 +6,18 @@
 -- `comments`, `members` ni `nodes`, et rien n'accorde la suppression dans `journal`, `admin_journal`, `feedback` ni
 -- `usage_ledger` : chaque geste des deux tâches passe par une fonction `security definer`, `search_path` vide, accordée
 -- au rôle du serveur seul, en session sans personne (une transaction qui porte une personne lève 42501, comme
--- `host_seats_usage`). Aucune n'admet de DDL ni d'écriture hors des lignes de la tâche. L'URL du propriétaire ne sert
--- plus qu'aux migrations ; sur elle, les deux tâches restent admises le temps que l'hôte change d'URL (la même fonction,
+-- `host_seats_usage`). Aucune n'admet de DDL ni d'écriture hors des lignes de la tâche. Les deux tâches n'ont plus
+-- besoin de l'URL du propriétaire, qui reste aux migrations et à l'outillage (`transit purge` l'exige toujours, elle
+-- reste donc dans les secrets de l'hôte) ; sur elle, les deux tâches restent admises le temps que l'hôte change d'URL (la même fonction,
 -- exécutée par son propriétaire).
 --
 -- 1. `purge_retention(jours du journal, jours des retours, mois du grand livre)` : `purge_expired` et `purge_usage`, aux
 --    durées de l'hôte, leurs bornes comprises (1 à 36 500 jours, 1 à 1 200 mois, 22023 sinon) ; une durée nulle laisse sa
 --    table telle quelle. Rend le nombre de lignes retirées par table. `purge_expired` et `purge_usage` restent
---    exécutables par aucun rôle de session.
+--    exécutables par aucun rôle de session. Plancher : sous le rôle du serveur, aucune durée sous 12 mois (365 jours pour
+--    le journal, le journal de l'équipe plateforme et les retours, 12 mois pour le grand livre ; 22023 « below the server
+--    floor » sinon), pour que l'URL de l'application ne suffise pas à vider le journal ou le grand livre. Une rétention
+--    plus courte passe par la connexion du propriétaire, qui appelle `purge_expired` et `purge_usage`, sans plancher.
 -- 2. L'email groupé des commentaires, en lecture (`stable`) : `comment_digest_pending()`, les commentaires des fils
 --    ouverts sur une page hors corbeille, de toutes les organisations, avec ce que lit `recipientsOf` et ceux à qui
 --    chacun est déjà parti (`mailed_to`) ; `comment_digest_members(organisations, personnes)`, l'email, le nom et le
@@ -39,6 +43,10 @@ declare
 begin
   if (select auth.uid()) is not null then
     raise exception 'server session without a person only' using errcode = '42501';
+  end if;
+  if p_journal_days < 365 or p_feedback_days < 365 or p_usage_months < 12 then
+    raise exception 'retention below the server floor: 365 days for the journal and the feedback, 12 months for the ledger'
+      using errcode = '22023', hint = 'a shorter retention runs on the owner connection (purge_expired, purge_usage)';
   end if;
   if p_journal_days is not null or p_feedback_days is not null then
     select e.journal, e.admin_journal, e.feedback into v_journal, v_admin, v_feedback

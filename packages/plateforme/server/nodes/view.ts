@@ -3,13 +3,13 @@
 // et `loadNode` (écran) ; chaque liste est filtrée par le service avant d'être servie (H123). Sans lui,
 // `read.ts` et `write.ts` liraient chacun le propriétaire et les enfants.
 import type { NodeKind, NodeView } from "../../schemas"
-import { ACCESS_LEVELS, describeOwner, nodeLevels, nodeOwner, type Owner } from "../access"
+import { ACCESS_LEVELS, describeOwner, nodeDecisions, nodeLevels, nodeOwner, type Owner } from "../access"
 import type { PlatformDb } from "../db"
 import { inTransaction, PlatformError } from "../errors"
 import { leadNames, memberDirectory, teamsWithLeads } from "../directory"
 import type { Identity } from "../identity"
 import { CHILDREN_SHOWN } from "./limits"
-import { type NodeRow } from "./lookup"
+import { parentPath, ROOT_PATH, type NodeRow } from "./lookup"
 
 /** Le propriétaire effectif d'un nœud (H52), lu par `node_owner` (`access.ts`) ; `null` s'il est introuvable. */
 export async function ownerOf(db: PlatformDb, nodeId: string): Promise<Owner | null> {
@@ -32,29 +32,71 @@ export async function memberNames(db: PlatformDb, orgId: string): Promise<Map<st
  * par Alexis le 18/12/2026) : une règle de gestion n'y suffit pas. Refusé avant toute écriture (`forbidden`) ;
  * `nodes_gesture_guard` (`20261218100938`) juge la même règle en base. Le nœud tel que `findNode` le lit.
  */
-export async function refuseOthersPrivateSpace(
-  db: PlatformDb,
-  identity: Identity,
-  node: Pick<NodeRow, "path" | "owner_kind" | "owner_user_id">,
-  gesture: "change its space" | "move it" = "change its space",
-): Promise<void> {
+export async function refuseOthersPrivateSpace(db: PlatformDb, identity: Identity, node: Pick<NodeRow, "path" | "owner_kind" | "owner_user_id">): Promise<void> {
   if (node.owner_kind !== "user" || node.owner_user_id === identity.user.id) return
   const name = (await memberNames(db, identity.org.id)).get(node.owner_user_id ?? "") ?? "a former member"
-  const only = gesture === "move it" ? "only that person moves it" : "only that person changes its space"
-  throw new PlatformError("forbidden", `${node.path} is in the private space of ${name}: ${only}.`)
+  throw new PlatformError("forbidden", `${node.path} is in the private space of ${name}: only that person changes its space.`)
+}
+
+/** L'espace d'une personne : `private/<handle>`, le haut de l'espace d'un nœud rangé dans le Privé de sa personne. */
+const PERSONAL_SPACE = /^private\/[^/]+$/
+
+/**
+ * Les nœuds de `nodeIds` rangés dans le Privé de leur personne : un nœud d'un espace personnel dont le haut de l'espace
+ * (`node_owner`, le moins profond des ancêtres contigus qui portent la même personne) est `private/<handle>`. Un contenu
+ * Privé rangé hors de ce Privé (sous le dossier d'une équipe, de Tout le monde, ou sous un contenu d'une autre personne)
+ * a pour haut de son espace le contenu lui-même : il n'y est pas. Une lecture, la même que `nodes_gesture_guard`.
+ */
+export async function inOwnPrivateSpace(db: PlatformDb, nodeIds: readonly string[]): Promise<Set<string>> {
+  const ids = [...new Set(nodeIds)]
+  if (ids.length === 0) return new Set()
+  const rows = await inTransaction(db, "nodes: in own private space", (sql) => sql<{ id: string; top: string }[]>`
+    select n.id, t.path as top
+      from unnest(${ids}::uuid[]) as n(id)
+      cross join lateral platform.node_owner(n.id) as o
+      join platform.nodes t on t.id = o.owner_node_id
+     where o.owner_kind = 'user'`)
+  return new Set(rows.filter((row) => PERSONAL_SPACE.test(row.top)).map((row) => row.id))
 }
 
 /**
- * Règle provisoire (décidée par Alexis le 18/12/2026, fond à discuter avec JB : issue #415) : seule la personne d'un
- * espace personnel déplace un nœud de son Privé, sous un autre parent comme parmi ses frères ; une règle de gestion,
- * le responsable d'une équipe, l'administrateur ou l'équipe plateforme n'y suffisent pas. Le seul point de décision du
- * service, appelé par le déplacement (`move.ts`, parent changé), le rangement parmi les frères (`order.ts`) et la
- * restauration qui change de parent (`trash.ts`) ; `nodes_gesture_guard` juge le changement de parent en base. Un nœud
- * d'un autre espace ne change rien : déplacer sa propre page dans le dossier partagé du Privé d'une autre personne, ou
- * l'en sortir, reste permis.
+ * Qui déplace un nœud du Privé d'une autre personne (décidé par JB le 18/12/2026, issue #415 ; remplace la règle
+ * provisoire d'Alexis du 18/12/2026, « seule la personne d'un Privé déplace ses nœuds ») :
+ * - **le lieu décide** : un nœud Privé rangé hors du Privé de sa personne (sous le dossier d'une équipe, par exemple) se
+ *   déplace et se range selon les droits du dossier où il est rangé, comme tout contenu ; cette règle n'y ajoute rien ;
+ * - **à l'intérieur du Privé**, une autre personne qui gère par une règle la source et la destination (l'ancien et le
+ *   nouveau parent, un seul pour un rangement parmi les frères) y déplace et y range le nœud, à condition que la
+ *   destination soit un nœud du même Privé, de la même personne ;
+ * - seule sa personne **sort** un nœud de son Privé, et seule elle en change l'espace (`refuseOthersPrivateSpace`).
+ * `destination` : le nouveau parent ; `null` pour un rangement parmi les frères, qui garde son parent. Refusé avant
+ * toute écriture (`forbidden`). Le seul point de décision du service, appelé par le déplacement (`move.ts`, parent
+ * changé), le rangement parmi les frères (`order.ts`) et la restauration qui change de parent (`trash.ts`) ;
+ * `nodes_gesture_guard` juge de même le changement de parent en base (migration 20261222080758). La gestion de la source
+ * et de la destination se décide sur les nœuds tels qu'ils seraient vivants (une source à la corbeille, pour une
+ * restauration), comme `node_level_for` en base.
  */
-export function refuseOthersPrivateMove(db: PlatformDb, identity: Identity, node: Pick<NodeRow, "path" | "owner_kind" | "owner_user_id">): Promise<void> {
-  return refuseOthersPrivateSpace(db, identity, node, "move it")
+export async function refuseOthersPrivateMove(
+  db: PlatformDb,
+  identity: Identity,
+  node: Pick<NodeRow, "id" | "parent_id" | "path" | "owner_kind" | "owner_user_id">,
+  destination: Pick<NodeRow, "id" | "path" | "owner_kind" | "owner_user_id"> | null,
+): Promise<void> {
+  if (node.owner_kind !== "user" || node.owner_user_id === identity.user.id || node.parent_id === null) return
+  const target = destination ?? { id: node.parent_id, path: "", owner_kind: node.owner_kind, owner_user_id: node.owner_user_id }
+  const inside = await inOwnPrivateSpace(db, [node.id, target.id])
+  if (!inside.has(node.id)) return
+  const name = (await memberNames(db, identity.org.id)).get(node.owner_user_id ?? "") ?? "a former member"
+  const stays = target.owner_kind === "user" && target.owner_user_id === node.owner_user_id && inside.has(target.id)
+  if (!stays) throw new PlatformError("forbidden", `${node.path} is in the private space of ${name}: only that person moves it out of it.`)
+  const levels = await nodeDecisions(db, identity, [node.parent_id, target.id], { trashed: true })
+  const manages = (id: string) => (levels.get(id)?.level ?? ACCESS_LEVELS.none) >= ACCESS_LEVELS.manage
+  if (manages(node.parent_id) && manages(target.id)) return
+  const from = parentPath(node.path) ?? ROOT_PATH
+  const message =
+    destination === null || target.id === node.parent_id
+      ? `${node.path} is in the private space of ${name}: changing its place in ${from} needs to manage that folder; otherwise only that person does it.`
+      : `${node.path} is in the private space of ${name}: moving it inside needs to manage both ${from} and ${target.path}; otherwise only that person does it.`
+  throw new PlatformError("forbidden", message)
 }
 
 /**
@@ -91,7 +133,7 @@ export async function ownerView(db: PlatformDb, identity: Identity, owner: Owner
 
 export type ChildRow = { id: string; path: string; title: string; summary: string; kind: NodeKind; status: "draft" | "published" }
 
-type ChildRead = Omit<ChildRow, "kind" | "status"> & { kind: string; status: string; position: number | null }
+type ChildRead = Omit<ChildRow, "kind" | "status"> & { kind: string; status: string; position: number }
 
 /**
  * L'ordre des chemins des enfants et de l'arbre (AC5, AC36) : par unités de code, en mémoire, après
@@ -102,16 +144,12 @@ export function comparePaths(a: { path: string }, b: { path: string }): number {
 }
 
 /**
- * L'ordre des frères (E05-S10, AC-b9) : par `position`, les nœuds sans position ensuite, puis par
- * chemin. Sans position posée, l'ordre des chemins d'avant la story (HN-E05S10e-1).
+ * L'ordre des frères (E05-S10, AC-b9) : par `position`, que toute page porte (migration 20261222080758), puis par
+ * chemin, unique dans l'organisation : deux frères à la même position (deux créations simultanées) se suivent toujours
+ * dans le même ordre.
  */
-export function compareSiblings(a: { path: string; position: number | null }, b: { path: string; position: number | null }): number {
-  if (a.position !== b.position) {
-    if (a.position === null) return 1
-    if (b.position === null) return -1
-    return a.position - b.position
-  }
-  return comparePaths(a, b)
+export function compareSiblings(a: { path: string; position: number }, b: { path: string; position: number }): number {
+  return a.position - b.position || comparePaths(a, b)
 }
 
 /** Le parent et les enfants visibles d'un nœud (`familyOf`). */

@@ -90,6 +90,7 @@ const accountData = (account: AccountView) => ({
   status: account.status,
   description: account.description,
   ...(account.mark ? { mark: account.mark } : {}),
+  ...(account.outdated ? { outdated: account.outdated } : {}),
 })
 
 async function accounts(call: OpCall): Promise<AdminOutput> {
@@ -102,8 +103,10 @@ async function accounts(call: OpCall): Promise<AdminOutput> {
     const text = `${identity.org.slug} has no ${connector ? `${connector} ` : ""}account yet. Create one with admin_connector {"op": "create_account"}.`
     return { ...output, text, data: { accounts: [] } }
   }
+  // Un compte d'un connecteur privé que sa version servie ne peut plus servir : actif sur sa ligne, il ne sert pourtant plus.
+  const outdated = (account: AccountView) => (account.outdated ? ` · outdated: ${account.outdated === "mode" ? "its connector now connects another way" : "the addresses of its connector changed"}` : "")
   const line = (account: AccountView) =>
-    `- ${account.label} · ${account.connector} · ${ownerWords(account.owner)} · ${modeLabel(account.mode)} · ${account.status}${account.mark ? ` · marked: ${markWords(account.mark)}` : ""}${quotedDescription(account.description)}`
+    `- ${account.label} · ${account.connector} · ${ownerWords(account.owner)} · ${modeLabel(account.mode)} · ${account.status}${account.mark ? ` · marked: ${markWords(account.mark)}` : ""}${outdated(account)}${quotedDescription(account.description)}`
   return { ...output, text: listLines(shown, line).join("\n"), data: { accounts: shown.map(accountData) } }
 }
 

@@ -11,7 +11,7 @@ import { PlatformError } from "../../packages/plateforme/server/errors"
 import { memoryTokens } from "../factories/described-connector"
 import { declaredVersion, secretOrigin } from "../../packages/plateforme/server/private-connectors/served"
 import { privateConnectorProblems } from "../../packages/plateforme/server/private-connectors/validation"
-import { erpDefinition } from "../helpers/private-connectors"
+import { ERP_BINDING, erpConsentDefinition, erpDefinition } from "../helpers/private-connectors"
 import { newWire, type Wire } from "../helpers/private-connector-wire"
 
 const net = vi.hoisted(() => ({ wire: null as unknown as Wire }))
@@ -164,10 +164,28 @@ describe("the egress guard of a private connector", () => {
     expect(get).not.toHaveBeenCalled()
   })
 
-  it("should bind a secret to the origins of the API and of the token, the logo and the authorization address apart", () => {
+  it("should bind a key to the origins of the API and of the token, the logo apart", () => {
     expect(secretOrigin({ connector: { ...erpDefinition().connector, logo_domain: "exemple.test" } })).toBe("https://erp.exemple.test")
-    const auth = { kind: "oauth2_user", authorize_url: "https://login.exemple.test/authorize", token_url: "https://auth.exemple.test/token" }
-    expect(secretOrigin({ connector: { ...erpDefinition().connector, auth } })).toBe("https://auth.exemple.test https://erp.exemple.test")
+    expect(secretOrigin(stockDefinition())).toBe("https://auth.exemple.test https://stock.exemple.test")
+  })
+
+  it("should bind a consent to its mode and to the origin of each role, so that swapped hosts are another binding", () => {
+    expect(secretOrigin(erpConsentDefinition())).toBe(ERP_BINDING)
+    // Un hôte qui tient deux rôles se répète, l'identité lue par une fonction n'a pas d'adresse à elle.
+    const oneHost = { authorize_url: "https://erp.exemple.test/authorize", token_url: "https://erp.exemple.test/token", identity: { function: "search_produits", path: "email" } }
+    expect(secretOrigin(erpConsentDefinition({ auth: oneHost }))).toBe("oauth2_user token=https://erp.exemple.test authorize=https://erp.exemple.test api=https://erp.exemple.test")
+    const swapped = erpConsentDefinition({ auth: { token_url: "https://erp.exemple.test/token" }, connector: { base_url: "https://auth.exemple.test/api" } })
+    expect(secretOrigin(swapped)).toBe("oauth2_user token=https://erp.exemple.test authorize=https://login.exemple.test api=https://auth.exemple.test identity=https://id.exemple.test")
+    const otherPage = erpConsentDefinition({ auth: { authorize_url: "https://autre.exemple.test/authorize" } })
+    expect(secretOrigin(otherPage)).not.toBe(ERP_BINDING)
+    // Même hôtes, un seul changement de chemin ou de droit : la même liaison.
+    expect(secretOrigin(erpConsentDefinition({ auth: { token_url: "https://auth.exemple.test/v2/token", scopes: ["produits.read", "commandes.write"] } }))).toBe(ERP_BINDING)
+  })
+
+  it("should carry on each served function the binding of its own version, and never an application", () => {
+    const erp = served(erpConsentDefinition())
+    expect(erp.connector.functions.map((fn) => fn.privateConnector?.origin)).toEqual(erp.connector.functions.map(() => ERP_BINDING))
+    expect(erp.connector.accesses.map((access) => access.application)).toEqual([null])
   })
 
   it("should set aside a served version that no longer declares, with one line at the log, instead of failing", () => {

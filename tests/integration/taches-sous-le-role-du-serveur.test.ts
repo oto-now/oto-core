@@ -1,11 +1,12 @@
 // @vitest-environment node
 // Les deux tâches planifiées du paquet sous le rôle du serveur, sur une vraie base (`base-et-portabilite.md` § Port de
-// base ; migration `20261219192742`) : `journal purge` et `comments notify` se connectent par la connexion du serveur
+// base ; migration `20261223161419`) : `journal purge` et `comments notify` se connectent par la connexion du serveur
 // (`PLATFORM_DATABASE_URL`, `platform_app`) et chaque transaction devient `platform_server` sans personne
 // (`cli/server-task.mjs`). Ce rôle n'exécute que les fonctions de la tâche, et rien de plus : ni DDL, ni lecture des
 // tables hors d'elles, ni suppression directe, ni les fonctions de purge de la connexion d'administration ; une
 // transaction qui porte une personne ne les exécute pas. Le passage de `comments notify` sous ce rôle est joué par
-// `commentaires-email.test.ts`. La purge, qui balaie toute la base, ne touche ici que des lignes de plus de cent ans.
+// `commentaires-email.test.ts`. La purge, qui balaie toute la base, ne touche ici que des lignes de plus de cent ans ;
+// au plancher de 12 mois, elle tourne dans une transaction annulée.
 import postgres from "postgres"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { purgeCommand } from "../../packages/plateforme/cli/purge.mjs"
@@ -13,7 +14,7 @@ import { connectTask, taskSession } from "../../packages/plateforme/cli/server-t
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { codeOf, createSqlFixtures, SQL_SKIP_REASON, sqlConfigured, type SqlFixtures, type SqlReferenceOrg } from "../helpers/sql"
 
-const VERSION = "20261219192742"
+const VERSION = "20261223161419"
 const pending = (await pendingMigrations()).includes(VERSION)
 const SUITE = "the scheduled tasks under the server role"
 const suite = !sqlConfigured ? `${SUITE} (${SQL_SKIP_REASON})` : pending ? `${SUITE} (${pendingReason([VERSION])})` : SUITE
@@ -40,6 +41,20 @@ const HARMLESS_CALLS = [
   "select platform.comment_digest_claim(gen_random_uuid(), gen_random_uuid(), now(), now())",
   "select platform.comment_digest_mark(gen_random_uuid(), gen_random_uuid(), '{}', now())",
 ]
+
+/**
+ * Le plancher de `purge_retention` sous le rôle du serveur, durée par durée : au plancher, admise ; juste en dessous,
+ * refusée (22023). Le journal de l'équipe plateforme suit la durée du journal.
+ */
+const FLOORS = [
+  { duration: "the journal", at: "365, null, null", below: "364, null, null" },
+  { duration: "the admin journal (with the journal)", at: "365, null, null", below: "364, 400, 12" },
+  { duration: "the feedback", at: "null, 365, null", below: "null, 364, null" },
+  { duration: "the ledger", at: "null, null, 12", below: "null, null, 11" },
+]
+
+/** Annule la transaction de la tâche après son appel : la purge au plancher ne retire rien aux autres suites. */
+class RolledBack extends Error {}
 
 /** Une ligne du journal de O, datée de `age` avant maintenant. */
 const JOURNAL_LINE = "insert into platform.journal (org_id, method, ts) values ($1, 'tools/call', now() - $2::interval)"
@@ -115,6 +130,29 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 60_000 }, () => {
     expect(held.members).toBeGreaterThan(0)
     expect(held.nodes).toBeGreaterThan(0)
     expect(await journalOf()).toBe(1)
+  })
+
+  it.each(FLOORS)("should keep the server floor of 12 months for $duration: admitted at the floor, refused just below (22023)", async ({ at, below }) => {
+    const call = (durations: string) => `select * from platform.purge_retention(${durations})`
+    const admitted = taskSession(app, "server")(async (tx) => {
+      await tx.unsafe(call(at))
+      throw new RolledBack()
+    })
+    await expect(admitted).rejects.toBeInstanceOf(RolledBack)
+    const refused = await asTask(call(below)).then(() => null, (error: { code?: string; message?: string }) => error)
+    expect({ code: refused?.code, message: refused?.message }).toEqual({
+      code: "22023",
+      message: "retention below the server floor: 365 days for the journal and the feedback, 12 months for the ledger",
+    })
+  })
+
+  it("should give the owner's connection no floor: purge_expired and purge_usage under 12 months", async () => {
+    const owner = fx.admin.begin(async (tx) => {
+      await tx`select * from platform.purge_expired(1, 1)`
+      await tx`select platform.purge_usage(1)`
+      throw new RolledBack()
+    })
+    await expect(owner).rejects.toBeInstanceOf(RolledBack)
   })
 
   it("should purge by journal purge under the server role, and still on the administration connection while the host moves", async () => {

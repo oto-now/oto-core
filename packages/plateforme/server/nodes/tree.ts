@@ -15,7 +15,7 @@ import { treeQuerySchema, type TreeNode, type TreePart, type TreeTeams } from ".
 import { ACCESS_LEVELS, treeAccess, type AccessLevel } from "../access"
 import type { PlatformDb } from "../db"
 import { teamRoster } from "../directory"
-import { inTransaction, invalidInput } from "../errors"
+import { inTransaction, invalidInput, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { TREE_MAX } from "./limits"
 import { parentPath, unknownScreenPath } from "./lookup"
@@ -23,9 +23,16 @@ import { subtreeOf } from "./subtree"
 import { treeParts, type TreeParts } from "./tree-parts"
 import { comparePaths, compareSiblings, kindOf, statusOf } from "./view"
 
-/** Les frères de chaque liste de l'arbre rangés dans leur ordre, à toute profondeur. */
-function orderSiblings(nodes: TreeNode[], positions: ReadonlyMap<string, number | null>): void {
-  const placed = (node: TreeNode) => ({ path: node.path, position: positions.get(node.path) ?? null })
+/**
+ * Les frères de chaque liste de l'arbre rangés dans leur ordre, à toute profondeur ; `positions`, celle de chaque nœud
+ * de l'arbre, lu avec lui.
+ */
+function orderSiblings(nodes: TreeNode[], positions: ReadonlyMap<string, number>): void {
+  const placed = (node: TreeNode) => {
+    const position = positions.get(node.path)
+    if (position === undefined) throw new PlatformError("internal", `The position of ${node.path} was not read with the tree.`)
+    return { path: node.path, position }
+  }
   nodes.sort((a, b) => compareSiblings(placed(a), placed(b)))
   for (const node of nodes) orderSiblings(node.children, positions)
 }
@@ -38,7 +45,7 @@ export function asMember(identity: Identity): Identity {
   return { ...identity, member: { ...identity.member, role: "member" }, isStaff: false, hasOpenGrant: false }
 }
 
-type TreeRow = { id: string; path: string; title: string; kind: string; status: string; position: number | null }
+type TreeRow = { id: string; path: string; title: string; kind: string; status: string; position: number }
 
 /** Le niveau servi d'un nœud visible : 1, 2 ou 3. */
 function servedLevel(level: AccessLevel): TreeNode["level"] {

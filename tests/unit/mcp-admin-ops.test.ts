@@ -850,6 +850,7 @@ describe.skipIf(!sqlConfigured)(portable("admin MCP on a real database"), { time
       expect(first.text).toBe(
         [
           `The definition is valid. About to create the private connector ${ERP} in ${org}, served at once; its members then set its keys in the Connectors screen.`,
+          "Its keys will be sent to https://erp.exemple.test. Functions (2): search_produits, create_commande. Asking for confirmation: create_commande.",
           "Nothing was saved. Show this to the user and ask for explicit approval, then call again with confirm: true.",
         ].join("\n"),
       )

@@ -10,7 +10,8 @@
  * @typedef {object} OrgTable
  * @property {string} name
  * @property {{ table: string, column: string } | null} parent  rattachement d'une table sans `org_id`
- * @property {'deleted' | 'anonymized'} fate  supprimée (cascade depuis `orgs`), ou anonymisée et gardée
+ * @property {'deleted' | 'anonymized'} fate  supprimée (cascade depuis `orgs` ; `file_removals`, sans clé, par la
+ *   commande), ou anonymisée et gardée
  */
 
 /** @returns {OrgTable} */
@@ -36,6 +37,7 @@ export const ORG_TABLES = [
   deleted('node_shares'),
   deleted('files'),
   deleted('erased_files'),
+  deleted('file_removals'),
   deleted('upload_tickets'),
   deleted('node_views'),
   deleted('comment_threads'),
@@ -51,6 +53,7 @@ export const ORG_TABLES = [
   deleted('host_apis'),
   deleted('private_connectors'),
   deleted('private_connector_versions'),
+  deleted('private_connector_applications'),
   deleted('connector_consents'),
   deleted('hosted_link_requests'),
   deleted('sim_outbox'),

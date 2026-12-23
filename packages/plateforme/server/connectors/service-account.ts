@@ -13,7 +13,7 @@ import type { ConnectorView } from "./definition"
 import { requestToken, type ApiRequest } from "./http"
 import { declaredLevels, FULL_LEVEL, readAccessLevels, resolveLevel } from "./levels"
 import { EXPIRY_MARGIN_MS } from "./oauth-user"
-import { expiryOf, sayableTokenError, tokenPrefix } from "./token-endpoint"
+import { expiryOf, givenAccessToken, sayableTokenError, tokenPrefix } from "./token-endpoint"
 
 /**
  * L'authentification `oauth2_jwt_bearer` déclarée, prête pour l'appel : le champ de la clé, l'audience, les droits.
@@ -175,11 +175,7 @@ export async function serviceAccountToken(signer: Signer & { auth: ServiceAccoun
     const said = sayable === null ? "" : `, ${sayable}`
     throw new PlatformError("upstream_error", `${label} refused the token request of this service account (status ${answer.status}${said}). Check the rights granted to it, or retry later.`)
   }
-  const token = isJsonObject(answer.answer) ? answer.answer.access_token : undefined
-  if (!isJsonObject(answer.answer) || typeof token !== "string" || !token) {
-    console.error(`[platform] connector ${label}: token answer without access_token`)
-    throw new PlatformError("upstream_error", `${label} sent an unreadable token answer. Retry later.`)
-  }
-  await credential.tokens.write({ token, expiresAt: expiryOf(answer.answer, null, Date.now()), ...(auth.accessLevels === null ? {} : { scopes }) })
+  const { token, answer: given } = givenAccessToken(answer.answer, label)
+  await credential.tokens.write({ token, expiresAt: expiryOf(given, null, Date.now()), ...(auth.accessLevels === null ? {} : { scopes }) })
   return token
 }

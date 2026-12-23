@@ -10,18 +10,22 @@ import { needsAccount } from "../catalog/registry"
 import type { PlatformDb } from "../db"
 import { inTransaction } from "../errors"
 import type { Identity } from "../identity"
+import { connectorScopeFor } from "../private-connectors/served"
+import { effectiveStatus } from "./account-outdated"
 import { accountRows } from "./account-rows"
 
 /**
  * Les connecteurs dont la personne peut servir au moins un compte, avec le meilleur niveau qu'elle y a, la règle de
  * `listUsableAccounts` pour tous à la fois : actif, visible (niveau lecture au moins : le sien, partagé avec elle,
- * d'équipe ou d'organisation), d'une personne encore membre. Deux lectures par appel, quel que soit le nombre de
+ * d'équipe ou d'organisation), d'une personne encore membre ; un compte d'un connecteur privé que sa version servie ne
+ * peut plus servir n'en est pas (`effectiveStatus`). Deux lectures par appel, quel que soit le nombre de
  * connecteurs ou de fonctions : les comptes de l'organisation, puis leurs niveaux en un lot (`accountLevels`, une
- * transaction).
+ * transaction) ; une de plus, la vue de l'organisation, si l'un est d'un connecteur privé.
  */
 export async function connectorsWithUsableAccount(db: PlatformDb, identity: Identity): Promise<Map<string, AccountLevel>> {
   const rows = await inTransaction(db, "connectorsWithUsableAccount: accounts", (sql) => accountRows(sql, identity.org.id))
-  const live = rows.filter((row) => row.status === "active" && !row.owner_left)
+  const scope = await connectorScopeFor(db, identity, ...rows.map((row) => row.connector))
+  const live = rows.filter((row) => effectiveStatus(row, scope.secretOrigin(row.connector)).status === "active" && !row.owner_left)
   const levels = await accountLevels(db, identity, live.map((row) => row.id))
   const best = new Map<string, AccountLevel>()
   for (const row of live) {

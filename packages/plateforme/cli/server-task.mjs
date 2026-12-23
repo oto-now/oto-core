@@ -2,7 +2,7 @@
  * Les tâches planifiées du paquet sous le rôle du serveur (`journal purge`, `comments notify`) : elles se connectent par
  * la connexion du serveur de l'hôte (`PLATFORM_DATABASE_URL`, rôle `platform_app`) et chaque transaction devient
  * `platform_server` sans personne, comme `withRunnerSession` (`server/sql.ts`) ; elles n'y appellent que les fonctions
- * qui leur sont accordées (migration `20261219192742`). Ce que ça empêche : que l'hôte laisse l'URL du propriétaire des
+ * qui leur sont accordées (migration `20261223161419`). Ce que ça empêche : que l'hôte laisse l'URL du propriétaire des
  * tables, qui ne sert qu'aux migrations, dans l'environnement de ses tâches. L'adresse d'administration
  * (`PLATFORM_ADMIN_DATABASE_URL`, ou `--db-url`) reste admise sans elle, le temps que l'hôte change d'URL, et la
  * commande le dit.

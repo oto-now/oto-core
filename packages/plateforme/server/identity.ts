@@ -35,10 +35,10 @@ export type MemberRole = "admin" | "member"
 
 /**
  * `members.profile` tel que les services le lisent (P39 : ton et préférences ne sont plus lus) ; prénom, nom
- * de famille et couleur depuis E05-S11 (page « Profil »). Des chaînes telles qu'enregistrées : langue et
- * thème se valident à la lecture (`server/language.ts`).
+ * de famille et couleur depuis E05-S11 (page « Profil »), taille du texte des pages depuis le 2026-12-21. Des
+ * chaînes telles qu'enregistrées : langue, thème et taille se valident à la lecture (`server/language.ts`).
  */
-export type MemberProfile = { name?: string; first_name?: string; last_name?: string; handle?: string; language?: string; theme?: string }
+export type MemberProfile = { name?: string; first_name?: string; last_name?: string; handle?: string; language?: string; theme?: string; text_size?: string }
 
 export type IdentityTeam = {
   id: string
@@ -268,7 +268,7 @@ export function teamRole(value: string): IdentityTeam["role"] {
 function memberProfile(value: Json): MemberProfile {
   if (!isJsonObject(value)) return {}
   const profile: MemberProfile = {}
-  for (const key of ["name", "first_name", "last_name", "handle", "language", "theme"] as const) {
+  for (const key of ["name", "first_name", "last_name", "handle", "language", "theme", "text_size"] as const) {
     const field = value[key]
     if (typeof field === "string" && field) profile[key] = field
   }

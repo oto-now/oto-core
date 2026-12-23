@@ -12,6 +12,9 @@ import { reservedNamespaces, servedHost } from "../host-api/served"
 import type { Identity } from "../identity"
 import { isJsonObject } from "../json"
 import type { Tx } from "../sql"
+import { connectorApplicationStates, type ApplicationState } from "./application"
+import { isConsentBinding } from "./binding"
+import { PRIVATE_CONNECTOR_FORBIDDEN } from "./forbidden"
 import { secretOrigin } from "./served"
 import { privateConnectorProblems, type PrivateConnectorProblem } from "./validation"
 
@@ -39,23 +42,38 @@ export type PrivateConnectorDetail = PrivateConnectorView & { versions: PrivateC
 
 /**
  * Le changement d'origine d'une définition acceptée par rapport à la version servie (`from`, `to` : `secretOrigin`) et
- * les comptes dont le secret, posé pour l'ancienne, sera refusé jusqu'à sa nouvelle saisie (`accounts`).
+ * les comptes dont le secret, posé pour l'ancienne, sera refusé jusqu'à sa nouvelle saisie (`accounts`). `mode` : comment on
+ * s'y connectait et comment on s'y connectera, quand la définition passe d'une clé au consentement de chacun ou
+ * l'inverse ; `null` : seules des adresses changent.
  */
-export type OriginChange = { from: string; to: string; accounts: number }
+export type OriginChange = { from: string; to: string; accounts: number; mode: { from: ConnectionMode; to: ConnectionMode } | null }
+
+/** Comment on se connecte à un connecteur privé : par une clé, ou par le consentement de chacun (`oauth2_user`). */
+export type ConnectionMode = "key" | "consent"
+
+const modeOf = (binding: string): ConnectionMode => (isConsentBinding(binding) ? "consent" : "key")
 
 /**
  * Ce qu'a donné un contrôle à blanc : l'espace servi lu dans la définition, ses problèmes, ce qui est servi sous lui, et,
- * pour une définition acceptée dont l'origine change, les comptes touchés (`origin`, `null` sinon).
+ * pour une définition acceptée dont l'origine change, les comptes touchés (`origin`, `null` sinon). `application` : pour
+ * une définition acceptée à consentement, l'état qu'aura son application OAuth une fois servie, même si aucune adresse ne
+ * change (un connecteur retiré a perdu la sienne) ; `null` sinon. `tokenAddress` : l'adresse du jeton avant et après, quand
+ * elle change sous la même liaison (son chemin seul) : comptes et application servent toujours, à la nouvelle adresse ;
+ * `null` sinon.
  */
-export type PrivateConnectorCheck = { namespace: string | null; problems: PrivateConnectorProblem[]; current: PrivateConnectorView | null; origin: OriginChange | null }
+export type PrivateConnectorCheck = {
+  namespace: string | null
+  problems: PrivateConnectorProblem[]
+  current: PrivateConnectorView | null
+  origin: OriginChange | null
+  application: ApplicationState | null
+  tokenAddress: { from: string; to: string } | null
+}
 
 /** Ce qu'a donné un enregistrement ou un retour : une version neuve, rien à changer (déjà servie), ou un refus nommé. */
 export type PrivateConnectorOutcome =
   | { kind: "saved" | "unchanged"; view: PrivateConnectorView }
   | { kind: "refused"; problems: PrivateConnectorProblem[]; current: PrivateConnectorView | null }
-
-/** Le refus d'une écriture par qui n'est pas de l'équipe plateforme ; le contrat de l'administration le cite. */
-export const PRIVATE_CONNECTOR_FORBIDDEN = "Writing a private connector is reserved to the platform team."
 
 type ViewRow = { name: string; namespace: string; version: number; saved_at: string; removed_at: string | null; document: Record<string, unknown> }
 
@@ -143,11 +161,15 @@ async function hostNamespaceProblem(db: PlatformDb, identity: Identity, namespac
   return [{ code: "private_connector_namespace_taken", path: "connector.name", message: `${namespace} is already served by the API of this organisation's host: choose another name` }]
 }
 
-/** Les comptes du connecteur dont le secret a été posé pour une autre origine que `origin`, lus sous la session. */
+/**
+ * Les comptes du connecteur dont le secret a été posé pour une autre origine que `origin`, lus sous la session ; un
+ * consentement se reconnaît à ses droits accordés : sans jeton de rafraîchissement, il n'a aucun champ.
+ */
 async function rekeyedAccounts(db: PlatformDb, identity: Identity, key: string, origin: string): Promise<number> {
   const [row] = await inTransaction(db, "checkPrivateConnector: accounts", (sql) => sql<{ count: number }[]>`
     select count(*)::int as count from platform.accounts
-     where org_id = ${identity.org.id} and connector = ${key} and cardinality(secret_fields) > 0 and secret_origin is distinct from ${origin}`)
+     where org_id = ${identity.org.id} and connector = ${key} and (cardinality(secret_fields) > 0 or granted_scopes is not null)
+       and secret_origin is distinct from ${origin}`)
   return row?.count ?? 0
 }
 
@@ -157,9 +179,33 @@ async function judged(db: PlatformDb, identity: Identity, document: unknown): Pr
   const problems = [...(await privateConnectorProblems(document, reservedNamespaces())), ...(await hostNamespaceProblem(db, identity, namespace))]
   const row = namespace ? await inTransaction(db, "checkPrivateConnector: current", (sql) => rowOf(sql, identity.org.id, namespace)) : null
   const current = row ? viewOf(row) : null
-  const [from, to] = [current ? secretOrigin(current.document) : null, secretOrigin(document)]
-  const origin = problems.length === 0 && current && from !== to && from !== null ? { from, to, accounts: await rekeyedAccounts(db, identity, current.key, to) } : null
-  return { namespace, problems, current, origin }
+  if (problems.length > 0) return { namespace, problems, current, origin: null, application: null, tokenAddress: null }
+  const to = secretOrigin(document)
+  const application = isConsentBinding(to) ? await applicationFor(db, identity, current, to) : null
+  const from = current ? secretOrigin(current.document) : null
+  if (!current || from === null || from === to) return { namespace, problems, current, origin: null, application, tokenAddress: current ? tokenAddressChange(current.document, document) : null }
+  const mode = modeOf(from) === modeOf(to) ? null : { from: modeOf(from), to: modeOf(to) }
+  const origin = { from, to, accounts: await rekeyedAccounts(db, identity, current.key, to), mode }
+  return { namespace, problems, current, origin, application, tokenAddress: null }
+}
+
+/** L'adresse du jeton d'une définition, là où part le secret d'un client ; `null` sans elle. */
+function tokenAddressOf(document: unknown): string | null {
+  const connector = isJsonObject(document) && isJsonObject(document.connector) ? document.connector : {}
+  const address = isJsonObject(connector.auth) ? connector.auth.token_url : undefined
+  return typeof address === "string" && URL.canParse(address) ? new URL(address).href : null
+}
+
+/** L'adresse du jeton avant et après, si elle change d'une définition à l'autre ; `null` sinon, ou si l'une n'en a pas. */
+function tokenAddressChange(served: unknown, next: unknown): PrivateConnectorCheck["tokenAddress"] {
+  const [from, to] = [tokenAddressOf(served), tokenAddressOf(next)]
+  return from !== null && to !== null && from !== to ? { from, to } : null
+}
+
+/** L'état de l'application OAuth du connecteur sous la liaison `to` ; un connecteur neuf n'en a pas. */
+async function applicationFor(db: PlatformDb, identity: Identity, current: PrivateConnectorView | null, to: string): Promise<ApplicationState> {
+  if (!current) return "missing"
+  return (await connectorApplicationStates(db, identity, [{ key: current.key, origin: to }])).get(current.key) ?? "missing"
 }
 
 /**
@@ -174,8 +220,22 @@ export async function checkPrivateConnector(db: PlatformDb, identity: Identity, 
 /** Le refus de servir à nouveau une version purgée. */
 const purgedMessage = (version: number, namespace: string) => `Version ${version} of ${namespace} was purged: it cannot be served again.`
 
-/** Une version à écrire : son espace, son document, la version qu'elle reprend (`null` : un enregistrement). */
-type Written = { namespace: string; document: Record<string, unknown>; restoredFrom: number | null }
+/**
+ * Une version à écrire : son espace, son document, la version qu'elle reprend (`null` : un enregistrement), et celle dont
+ * elle part (`base`, `requireBase`), absente quand l'appelant n'en dit rien.
+ */
+type Written = { namespace: string; document: Record<string, unknown>; restoredFrom: number | null; base?: number | null }
+
+/**
+ * Refuse (`conflict`) une définition écrite à partir d'une autre version que la dernière, retirée comprise ; `null` :
+ * aucun connecteur sous cet espace. Une définition remplace la précédente en entier : partie d'une version périmée, elle
+ * retirerait sans le dire ce qu'une autre écriture a ajouté.
+ */
+export function requireBase(namespace: string, last: number | null, base: number | null): void {
+  if (last === base) return
+  const now = last === null ? `${namespace} does not exist yet: call again without base_version.` : `${namespace} is at version ${last}: read it again, carry your changes over to it, then pass base_version ${last}.`
+  throw new PlatformError("conflict", `${base === null ? "No base_version was given" : `This definition starts from version ${base}`}, but ${now} Nothing was saved.`)
+}
 
 /**
  * Écrit une version acceptée, sous le rôle du serveur : le connecteur neuf reçoit sa clé interne et sa version 1 ; un
@@ -192,7 +252,7 @@ type Written = { namespace: string; document: Record<string, unknown>; restoredF
  * `sql.json` attend un `JSONValue` de postgres.js, que `Record<string, unknown>` ne satisfait pas sans copie (sa valeur
  * `unknown` n'est pas un `JSONValue`) ; le document vient d'un `JSON.parse` contrôlé par le profil : `as never` le passe.
  */
-async function writeVersion(db: PlatformDb, identity: Identity, { namespace, document, restoredFrom }: Written): Promise<PrivateConnectorOutcome> {
+async function writeVersion(db: PlatformDb, identity: Identity, { namespace, document, restoredFrom, base }: Written): Promise<PrivateConnectorOutcome> {
   const orgId = identity.org.id
   const { kind, row } = await inTransaction(
     db,
@@ -208,6 +268,7 @@ async function writeVersion(db: PlatformDb, identity: Identity, { namespace, doc
               on conflict (org_id, namespace) do nothing returning id`
           : []
       if (created) {
+        if (base !== undefined) requireBase(namespace, null, base)
         await sql`insert into platform.private_connector_versions (private_connector_id, org_id, version, document) values (${created.id}, ${orgId}, 1, ${sql.json(document as never)})`
         return outcome("saved")
       }
@@ -215,6 +276,7 @@ async function writeVersion(db: PlatformDb, identity: Identity, { namespace, doc
         select id, version, removed_at is not null as removed from platform.private_connectors
          where org_id = ${orgId} and namespace = ${namespace} for update`
       if (!held) throw changedMeanwhile("savePrivateConnector", namespace, `${namespace} changed meanwhile: save it again.`)
+      if (base !== undefined) requireBase(namespace, held.version, base)
       let written = document
       if (restoredFrom !== null) {
         const [source] = await sql<{ document: Record<string, unknown> }[]>`
@@ -242,14 +304,15 @@ async function writeVersion(db: PlatformDb, identity: Identity, { namespace, doc
 
 /**
  * Enregistre une définition, réservé à l'équipe plateforme : contrôlée d'abord (`checkPrivateConnector`) ; refusée, rien
- * n'est écrit et la version précédente reste servie ; acceptée, elle devient la version servie de son espace.
+ * n'est écrit et la version précédente reste servie ; acceptée, elle devient la version servie de son espace. Avec `base`,
+ * la version dont elle part, relue sous le verrou de l'écriture (`requireBase`).
  */
-export async function savePrivateConnector(db: PlatformDb, identity: Identity, document: unknown): Promise<PrivateConnectorOutcome> {
+export async function savePrivateConnector(db: PlatformDb, identity: Identity, document: unknown, base?: number | null): Promise<PrivateConnectorOutcome> {
   const checked = await checkPrivateConnector(db, identity, document)
   if (checked.problems.length > 0 || !checked.namespace || !isJsonObject(document)) {
     return { kind: "refused", problems: checked.problems, current: checked.current }
   }
-  return writeVersion(db, identity, { namespace: checked.namespace, document, restoredFrom: null })
+  return writeVersion(db, identity, { namespace: checked.namespace, document, restoredFrom: null, base })
 }
 
 /** Le refus de servir à nouveau une version purgée : son document n'est plus qu'un tombeau. */
@@ -273,7 +336,8 @@ export async function restorePrivateConnector(db: PlatformDb, identity: Identity
 }
 
 /**
- * Retire un connecteur privé, réservé à l'équipe plateforme : il cesse d'être servi, sa clé et ses versions restent ; un
+ * Retire un connecteur privé, réservé à l'équipe plateforme : il cesse d'être servi, sa clé et ses versions restent, son
+ * application OAuth est supprimée dans la même transaction (rouvert, il en demande une nouvelle saisie) ; un
  * enregistrement ou un retour sous le même espace le rouvre. Refus : aucun connecteur servi sous cet espace (`not_found`).
  */
 export async function removePrivateConnector(db: PlatformDb, identity: Identity, namespace: string): Promise<PrivateConnectorView> {
@@ -290,6 +354,7 @@ export async function removePrivateConnector(db: PlatformDb, identity: Identity,
       if (!held) throw new PlatformError("not_found", `No private connector ${namespace} served in this organisation.`)
       const removed = await sql`update platform.private_connectors set removed_at = now() where id = ${held.id} and removed_at is null returning id`
       if (removed.length === 0) throw changedMeanwhile("removePrivateConnector", namespace, `${namespace} changed meanwhile: read it again.`)
+      await sql`delete from platform.private_connector_applications where private_connector_id = ${held.id}`
       return rowOf(sql, orgId, namespace)
     },
     "server",

@@ -1,15 +1,17 @@
 # Connecteurs privés
 
 - **Statut** : validé avec JB le 27/11/2026
-- **Dernière révision** : 2026-12-17 (l'espace déclaré accepté là où une session nomme le connecteur)
+- **Dernière révision** : 2026-12-22 (`oauth2_user` : chacun y connecte son compte, sous l'application OAuth de
+  l'organisation)
 
 ## Résumé
 
 Une organisation a des connecteurs privés : les opérations de l'API interne d'un de ses outils (un ERP, typiquement),
 décrites en données, sans code ni déploiement, hors du catalogue de l'instance. Une définition **est** un
 `connector.yaml` du format, restreint par le profil Custom API de la lib de connecteurs. L'équipe plateforme l'écrit,
-les membres la lisent, l'organisation pose ses clés à l'écran Connecteurs. Chaque enregistrement est contrôlé en entier
-et ajoute une version ; une définition refusée laisse servie la précédente.
+les membres la lisent, l'organisation pose ses clés à l'écran Connecteurs, ou y enregistre l'application OAuth sous
+laquelle chacun connecte son compte. Chaque enregistrement est contrôlé en entier et ajoute une version ; une définition
+refusée laisse servie la précédente.
 
 ## Contexte
 
@@ -17,6 +19,8 @@ et ajoute une version ; une définition refusée laisse servie la précédente.
   format et sa validation : `validate(document, compile)` rend tous les problèmes, codés `custom_api_*` ; `toDefinition`
   projette la définition dans la forme que la fabrique génère. Il nomme lui-même ce qui manque à l'hôte : le stockage par
   organisation, l'application OAuth d'une organisation et l'écran.
+- Un outil qui n'admet que la connexion de chaque personne ne se joint pas avec une clé d'organisation, et l'hôte n'a pas
+  d'application OAuth chez lui : seule l'organisation peut l'y créer.
 - Le moteur des connecteurs décrits et le contrôle de déclaration existent ([connecteurs et
   comptes](connecteurs-et-comptes.md) § Moteur des connecteurs décrits) ; une source par organisation aussi, l'API d'un
   hôte ([fonctions d'un hôte](fonctions-d-un-hote.md) § Source par organisation), qui prouve qu'une définition peut
@@ -75,8 +79,9 @@ organisation qui sert le même espace n'est jamais lue : l'espace ne mène qu'au
 3. ce qu'oto exige en plus, sur ce qui se lit de la définition, sauf une place que le profil a déjà nommée : l'espace
    est le nom (`private_connector_namespace_mismatch`) ; il n'est pas déjà servi par l'instance, seul ou en `_act`
    (`private_connector_namespace_taken`, les espaces réservés de `reservedNamespaces`), ni par l'API de l'hôte de
-   l'organisation (même code) ; l'authentification est de la V1
-   (`private_connector_auth_not_supported` : `none`, `api_key`, `bearer`, `basic`, `oauth2_client_credentials`).
+   l'organisation (même code) ; l'authentification est admise (`private_connector_auth_not_supported` sinon : `none`,
+   `api_key`, `bearer`, `basic`, `oauth2_client_credentials`, `oauth2_user`) ; avec `oauth2_user`, `modes` est exactement
+   `["byo_user"]` (`private_connector_modes`) : un compte d'équipe ou d'organisation n'aurait personne pour consentir.
 
    Adresses et secrets, qu'oto juge **lui-même**, sans s'en remettre au profil, même là où le profil a déjà nommé un
    problème. Chaque adresse fixe (`base_url`, `token_url`, `authorize_url`, l'adresse d'identité, et
@@ -92,9 +97,13 @@ organisation qui sert le même espace n'est jamais lue : l'espace ne mène qu'au
    bases, `https` et `http`, sans quoi `https:hôte` et `https:/hôte` se liraient relatifs. Le chemin d'une fonction,
    collé à `base_url`, commence par `/` et reste sous sa base (ni `//hôte`, ni `/\hôte`, que le profil admet) ; une
    autre valeur du connecteur, de son `auth` ou de l'appel d'une fonction (correspondances, constantes), sans espace
-   (une phrase qui cite une adresse reste permise), ne mène à aucune autre origine web ni n'a la forme `schéma://`. Aucune valeur fixe ne ressemble à un secret
-   (`private_connector_literal_secret`, `literals.ts`) : en-têtes du connecteur, constantes d'en-tête, de query et de
-   corps de chaque fonction, tableaux compris, et segments de chemin des adresses fixes : sous un nom dont le dernier
+   (une phrase qui cite une adresse reste permise), ne mène à aucune autre origine web ni n'a la forme `schéma://`. Seules
+   exceptions, pour `oauth2_user` : `resource` et les scopes, identité comprise, des identifiants en forme d'adresse qui
+   partent en paramètres et ne sont jamais appelés ; ni résolus, ni liés au secret. Une `audience` en forme d'adresse dans
+   `authorize_params` reste refusée. Aucune valeur fixe ne ressemble à un secret
+   (`private_connector_literal_secret`, `literals.ts`) : en-têtes du connecteur, paramètres fixes de l'adresse
+   d'autorisation (`authorize_params`), constantes d'en-tête, de query et de corps de chaque fonction, tableaux compris, et
+   segments de chemin des adresses fixes et de `resource` : sous un nom dont le dernier
    mot porte un secret (`Authorization`, `X-Erp-Key`, `token`, `apiKey`, `password`…), ou par sa forme, quel que soit son
    nom (schéma d'authentification `Bearer …`, préfixe de clé connu, JWT, jeton de 32 caractères et plus à forte
    entropie) ; un UUID avec ses tirets passe, comme identifiant ; le message ne cite jamais la valeur.
@@ -115,8 +124,9 @@ Chaque écriture (enregistrement, retour, retrait) rend la vue lue dans sa propr
 ensuite, elle montrerait la version qu'une écriture concurrente aurait validée entre-temps.
 Un retour qui trouve le verrou tenu par une purge l'attend, puis relit sa source dans l'état validé : `db.tx` doit rester
 en READ COMMITTED, car en REPEATABLE READ cette relecture lirait l'instantané d'avant la purge, une source périmée.
-`removePrivateConnector` : le connecteur cesse d'être servi, sa clé et ses versions restent ; un enregistrement ou un
-retour sous le même espace le rouvre ; sa ligne se lit d'abord sous verrou (`not_found` si absente ou déjà retirée). Les
+`removePrivateConnector` : le connecteur cesse d'être servi, sa clé et ses versions restent, son application OAuth est
+supprimée dans la même transaction, ce que dit le récapitulatif avant l'accord ; un enregistrement ou un
+retour sous le même espace le rouvre, sans application : un administrateur l'enregistre de nouveau ; sa ligne se lit d'abord sous verrou (`not_found` si absente ou déjà retirée). Les
 trois écritures, leur aperçu et le contrôle à blanc sont réservés à l'équipe plateforme (`forbidden` sinon, avant toute
 requête) ; `listPrivateConnectors` et `readPrivateConnector` lisent sous la session de qui
 appelle.
@@ -130,9 +140,36 @@ en texte JSON, un schéma d'outil plat n'ayant ni objet ni liste ; son premier t
 journal d'administration (auteur, organisation, arguments bornés) ; la cible d'une écriture nomme l'espace et la
 version servie après elle (`private_connector:custom_erp v3`).
 
+**Rédaction par l'assistant** (`server/private-connectors/functions.ts`). Deux fonctions natives derrière `call`, dans le
+MCP de l'organisation, réservées à l'équipe plateforme ; aucun outil de plus. L'organisation est celle de l'adresse
+appelée, jamais un argument : une session ouverte sur une organisation n'en atteint aucune autre.
+
+- `private_api.read` (classe `read`, que `read` exécute aussi) : sans argument, les connecteurs privés de
+  l'organisation ; avec `namespace`, ses versions et sa définition, servie ou d'une `version`, par parties quand elle est
+  longue. Les textes sont ceux de l'administration (`server/private-connectors/texts.ts`).
+- `private_api.save` (classe `sensitive`) : la définition entière, en objet, telle que `private_api.read` la montre. Son
+  récapitulatif est le contrôle à blanc : refusée, elle nomme tous ses problèmes sans jeton d'accord (`settled`, rien à
+  confirmer) ; acceptée, il dit les fonctions ajoutées, retirées et changées et les champs changés du connecteur, car une
+  définition remplace la précédente en entier et une fonction oubliée cesserait d'être servie. Le jeton lie cette
+  définition exacte : une autre rend un nouveau récapitulatif. Un `confirm: true` sans jeton n'enregistre rien sur la
+  porte MCP. À la création, le récapitulatif dit l'adresse où partiront les clés et les fonctions servies.
+- `base_version` : la dernière version du connecteur, dont part la définition ; absente à la création seule. Une autre
+  version est refusée (`conflict`, `requireBase`), au récapitulatif puis sous le verrou de l'écriture : un accord donné sur
+  la version 1 n'écrase pas la version 2 d'un autre, et un jeton déjà employé n'enregistre rien une seconde fois.
+
+Visibilité : `staffOnly` (`catalog/define.ts`). Le catalogue d'une personne (`org-catalog.ts`) ne porte ces fonctions que
+pour l'équipe plateforme ; pour tout autre, administrateur compris, `find` et `read` ne les montrent pas et `call` les dit
+inconnues. Ce champ ne décide aucun droit : le service refuse (`requirePlatformTeam`), par `callFunction` aussi. Un jeton de
+pseudonymisation dans une définition est refusé, comme vers un connecteur : relue sous la porte puis réenregistrée, elle le
+servirait à tous.
+
 **Journal.** Le journal d'administration ne garde jamais une définition : l'argument `definition` d'un appel y est
 remplacé par son empreinte SHA-256 et sa taille (`adminJournalEntry`), qui suffisent à dire quelle version un appel a
-écrite. Une purge n'a donc rien à y effacer.
+écrite. Une purge n'a donc rien à y effacer. Le journal de l'organisation suit la même règle : dès l'ouverture de la ligne
+(`openedEntry`), un appel de `private_api.*` n'y laisse que des empreintes, qu'il soit servi, refusé ou mal écrit ; sous un
+autre nom, une définition se reconnaît à sa forme, sous la clé `definition` ou à la place des arguments. Un enregistrement par `private_api.save` inscrit en plus sa ligne
+au journal d'administration (`journalStaffWrite` : outil `private_api`, opération `save`, l'auteur, l'organisation,
+`private_connector:custom_erp v3`) : l'auteur d'une version se lit au même endroit, quelle que soit la porte.
 
 **Purge.** Un secret écrit par erreur dans une définition se retire de l'historique par la commande de l'hôte
 `oto-platform private-connector purge-version --org <slug> --namespace <custom_…> --version <n>` (`--version` se
@@ -151,8 +188,72 @@ fournisseur : il a été lu par les membres, et reste quelques jours dans les sa
 
 **Exposition, garde de sortie et origine d'un secret** : [connecteurs-prives-exposition.md](connecteurs-prives-exposition.md).
 
-**Suppression et transfert.** Les deux tables partent avec l'organisation (`oto-platform org delete`) et ne sont jamais
-exportées, comme l'API de l'hôte : sur un hôte cible, l'équipe plateforme relit la définition et la réenregistre. Les
+### Consentement d'une personne
+
+Un connecteur privé `oauth2_user` court sur le compte de chaque personne, connecté par le parcours commun ([connecteurs et
+comptes](connecteurs-et-comptes.md) § Consentement d'une personne). Ce qui lui est propre :
+
+- **L'application OAuth est celle de l'organisation.** Un administrateur la crée chez l'outil, y déclare l'adresse de
+  retour, puis enregistre son identifiant et son secret à l'écran Connecteurs : jamais dans une définition, que lisent tous
+  les membres, ni par un outil MCP, qui la ferait passer par la conversation. Une ligne par connecteur
+  (`platform.private_connector_applications`, `20261222165359`), le secret chiffré par le coffre et lié au connecteur.
+  `POST admin/connector-applications/<clé>` (`{ client_id, client_secret, bound_to }`, `setConnectorApplication`) la pose
+  ou la remplace, `DELETE` la retire (`removeConnectorApplication`), pour un administrateur et un connecteur servi ; le
+  retrait vaut aussi pour un connecteur repassé à la clé, dont le secret resterait sinon en base. Un connecteur retiré
+  pendant la saisie : `conflict`, rien n'est gardé. `bound_to`
+  est la liaison que l'écran montrait : une version enregistrée entre-temps rend `conflict`, `definition_changed`, et rien
+  n'est écrit. Le secret n'est jamais rendu, ni journalisé ; l'identifiant ne l'est qu'à un administrateur, jamais au
+  journal.
+- **Ses états.** `missing`, jamais enregistrée ; `stale`, enregistrée pour d'autres adresses que celles de la version
+  servie ([exposition](connecteurs-prives-exposition.md) § Origine d'un secret) ; `ready`. Tout membre lit l'état
+  (`ConnectorAccountForm.application`) ; un administrateur lit en plus l'identifiant, la date, l'hôte qui reçoit le secret,
+  ceux qui reçoivent autre chose, et l'adresse de retour (`orgConnectorApplications`), et voit encore celle d'un connecteur
+  repassé à la clé (`unused`), seulement pour la retirer. Hors de `ready`, nul ne se connecte
+  et aucun appel ne part, jeton d'accès encore valide compris : appel, `connector.connect` et page de connexion refusent
+  (`application_missing`, `application_stale`), nomment les administrateurs et donnent l'adresse de l'écran.
+- **Relue à chaque usage**, jamais gardée avec la version : au départ, au retour, à l'appel, et sous le verrou du compte
+  juste avant un renouvellement. Une application remplacée ou retirée cesse de servir tout de suite, sur tous les processus.
+- **Une adresse de retour par connecteur** : `…/api/platform/connector-consent/private-return/<clé>` avec un retour commun, sinon
+  `…/connector-consent/private-callback/<clé>` à l'adresse de l'organisation (`connectorConsentRedirectUri(origin, clé)`). Le
+  serveur d'autorisation est choisi par une organisation : sur une adresse partagée, il pourrait y renvoyer le code d'un
+  autre connecteur, que l'échange lui enverrait ensuite (RFC 9700 § 4.4). Elle n'est jamais sous celle des connecteurs de
+  l'instance : des tiers (Slack, GitHub selon le réglage) admettent tout sous-chemin d'une adresse déclarée, donc y
+  enverraient un code de l'application de l'instance. Aux deux portes, la clé du chemin est
+  exactement celle de la demande ; sinon refus, avant toute lecture de l'application et tout envoi.
+- **Du départ au retour**, la demande retient la liaison servie et l'identifiant envoyé. L'un ou l'autre changé
+  (`definition_changed`, `application_changed`), le code n'est pas échangé et la personne recommence. La base exige les deux
+  pour un connecteur privé, le retour refuse une demande qui ne les a pas, et aucune session ne les lit.
+- **Où il s'enregistre** : la clé interne partout en base ; l'espace déclaré ne sert qu'aux textes et au libellé du compte
+  (« ada@acme.test (custom_erp) »).
+
+### Passage d'une clé à un consentement
+
+Une version peut faire passer le connecteur d'une clé au compte de chacun, ou l'inverse. Rien n'est écrit ni détruit : l'état
+d'un compte se calcule à chaque lecture, depuis la liaison de son secret et celle de la version servie (`outdatedOf`,
+`effectiveStatus`, `account-outdated.ts`), en un seul endroit que lisent la résolution, `find`, `context`,
+l'administration et l'écran.
+
+- **Motif `mode`** : le compte se connectait autrement (sous un consentement, un compte sans secret l'est aussi). Il n'est
+  jamais choisi, ni ambigu avec le nouveau, ni compté dans `accounts_per_owner_max` ; nommé dans un appel, le refus dit
+  pourquoi et porte l'adresse de connexion. Une version précédente reprise, il ressert sans geste, sauf s'il a été repris
+  entre-temps : un ancien compte à clé reconnecté sous le même nom (« ada@acme.test (custom_erp) ») garde les jetons à la
+  place de sa clé, à ressaisir au retour.
+- **Repris, il compte de nouveau** : une clé posée sur un ancien consentement, ou un consentement rangé sur un ancien
+  compte à clé, passent par les capacités de l'hôte comme un compte de plus (`requireAccountCapacity`).
+- **Motif `origin`** : même mode, une adresse a changé. Un consentement est à refaire ; une clé, à saisir de nouveau.
+- **D'un consentement à une clé** : la clé posée sur l'ancien compte en efface l'état d'erreur et les droits accordés, qui
+  le laisseraient sinon à reconnecter pour toujours.
+- **Avant l'accord**, le récapitulatif d'un enregistrement ou d'un retour à une version dit le changement de mode, combien
+  de comptes ne serviront plus ou sont à reconnecter, et si l'application reste à enregistrer, d'après son état : un
+  connecteur retiré a perdu la sienne sans qu'une adresse change, et celle d'un connecteur repassé à la clé sert encore
+  au retour. Il dit aussi une adresse du jeton qui change sous le même hôte (`token_address`) : la liaison compare des
+  origines, rien ne serait redemandé et rien d'autre ne le montrerait. `admin_connector accounts` montre `outdated`.
+
+### Suppression et transfert
+
+Les trois tables partent avec l'organisation (`oto-platform org delete`) et ne sont jamais
+exportées, comme l'API de l'hôte : sur un hôte cible, l'équipe plateforme relit la définition et la réenregistre, et un
+administrateur enregistre de nouveau l'application OAuth. Les
 comptes et les activations d'un connecteur privé, et les lignes qui nomment un de ces comptes, restent aussi hors de
 l'export (`notPrivate` de `scripts/lib/org-transfer.mjs`) : sur l'hôte cible, la définition réenregistrée tire une autre
 clé, que ces lignes ne retrouveraient jamais, et une clé absente de `platform.connectors` y est refusée.
@@ -185,7 +286,31 @@ clé, que ces lignes ne retrouveraient jamais, et une clé absente de `platform.
 - **Clé et registre** (JB, 27/11/2026) : une clé interne `custom_<8 hex>` et un espace servi propre à l'organisation.
   Écarté : le nom choisi par l'organisation comme clé de `platform.connectors` et du registre du processus, qui
   révélait l'existence d'un homonyme et faisait modifier un état global par une organisation.
-- **`oauth2_user`** (JB, 27/11/2026) : pas en V1 ; il attend l'application OAuth d'une organisation, rangée au coffre.
+- **Rédaction dans le MCP de l'organisation** (demandé par Alexis, 22/12/2026) : deux fonctions derrière `call`. Écarté : un
+  client du MCP d'administration branché par OAuth, dont le jeton renouvelable ouvrirait toutes les organisations à un
+  assistant qu'un texte piégé aurait détourné ; ici, un tel texte n'atteint que l'organisation de la session, et chaque
+  écriture attend l'accord sur son récapitulatif.
+- **Deux fonctions, pas cinq** : le contrôle à blanc est le premier temps de `private_api.save`, comme en administration.
+  Écartés : `private_api.check`, qui le doublerait ; `from_openapi`, `restore` et `remove`, sans besoin aujourd'hui, les
+  deux dernières restant à l'administration.
+- **La définition en objet, entière** : écartés, le texte JSON (un `arguments` de `call` porte déjà un objet, et le JSON
+  échappé deux fois se recopie mal) et l'ajout d'une seule fonction, qui demanderait une fusion côté serveur ; le
+  récapitulatif dit ce qui disparaît.
+- **Une version de départ en argument** : écarté, lier le jeton d'accord à l'état du connecteur, qui changerait la
+  confirmation de toutes les fonctions ; l'argument entre déjà dans ce que le jeton signe.
+- **`oauth2_user` admis** (décidé par Alexis, 22/12/2026 ; remplace la décision de JB du 27/11/2026, qui l'écartait tant
+  que l'application OAuth d'une organisation n'avait pas de place au coffre) : chacun connecte son compte, sous une
+  application qu'un administrateur enregistre à l'écran seul. Écartés : le secret reçu par `private_api.save` ou
+  `admin_connector`, qui passerait par la conversation et le modèle ; l'application dans la définition, lue de tous et
+  versionnée en ajout seul, ou dans un compte d'organisation, que la résolution pourrait choisir.
+- **Adresse de retour par connecteur privé** (décidé par Alexis, 22/12/2026) : écarté, l'adresse commune aux connecteurs de
+  l'instance, qui laisserait un serveur choisi par une organisation recevoir le code d'un autre ; la même suivie de la clé,
+  qu'un tiers qui admet les sous-chemins confondrait encore.
+- **Anciens comptes mis de côté** (décidé par Alexis, 22/12/2026) : écartés, les désactiver ou les supprimer à la bascule,
+  une écriture sur le compte d'autrui qu'un retour de version ne rendrait pas ; une colonne de mode sur `accounts`, que le
+  premier mot de la liaison dit déjà.
+- **Application lue à chaque usage** : écarté, la garder en mémoire avec la version ; retirée, elle servirait encore sur les
+  autres processus.
 - **Exceptions de sortie** (JB, 27/11/2026) : aucune ; une API joignable seulement en réseau privé passe par un pont
   exposé en `https` public. Des exceptions déclarées par l'hôte, liées à une organisation, pourront s'ajouter sans rien
   casser.
@@ -224,7 +349,12 @@ clé, que ces lignes ne retrouveraient jamais, et une clé absente de `platform.
   tout se purge (§ Purge).
 - Une adresse se juge à l'écriture par sa résolution, sur toutes les adresses rendues. Ce contrôle ne remplace pas la
   garde de chaque requête : une résolution qui change ensuite est refusée à l'appel, par le transport gardé.
-- Aucune écriture sous la session d'une personne, membre de l'équipe plateforme comprise : le rôle du serveur seul, et la
+- Le secret d'une application OAuth ne part qu'à l'hôte du jeton pour lequel il a été saisi, que l'écran nomme avant la
+  saisie ; la base n'accorde à une session ni l'identifiant ni le chiffré.
+- Deux chemins d'une même origine (deux locataires d'un fournisseur d'identité partagé) ont la même liaison : une version
+  qui passe de l'un à l'autre ne redemande rien, pour une clé comme pour une application. Seule l'équipe plateforme écrit
+  une définition.
+- Aucune écriture d'une définition sous la session d'une personne, membre de l'équipe plateforme comprise : le rôle du serveur seul, et la
   RLS refuse toujours une organisation que l'appelant n'atteint pas.
 
 ## Écart avec le code
@@ -232,9 +362,14 @@ clé, que ces lignes ne retrouveraient jamais, et une clé absente de `platform.
 - Écrit : le stockage, la validation, le service et l'administration ; l'exposition (vue par organisation, `find`,
   `read`, `call`, comptes, formulaire de l'écran Connecteurs), la garde de sortie sur toute requête et l'origine d'un
   secret gardée sur son compte.
-- Pas encore écrit : les fonctions natives de rédaction derrière `call` ; la définition en lecture à l'écran.
-- Un retour à une version (`restore_private_connector`) ne dit pas dans son aperçu combien de comptes un changement
-  d'origine touche ; l'appel les refuse de même.
+- Écrit aussi : la lecture et l'enregistrement par l'assistant (`private_api.*`) ; `oauth2_user`, son application OAuth et
+  l'îlot de l'écran Connecteurs où elle s'enregistre.
+- Hors de cette version : un client OAuth public, sans secret ; un connecteur privé à plusieurs accès.
+- Une version qui périme une application ne prévient pas les administrateurs : le récapitulatif avant l'accord, l'écran et
+  les refus le disent.
+- Revenir à une version peut laisser une personne au-dessus d'`accounts_per_owner_max` : les comptes mis de côté y comptent
+  de nouveau, et seuls la création ou la reprise suivante d'un compte sont refusées.
+- Pas encore écrit : la conversion d'un document OpenAPI par l'assistant ; la définition en lecture à l'écran.
 
 ## Questions ouvertes
 
@@ -244,6 +379,14 @@ clé, que ces lignes ne retrouveraient jamais, et une clé absente de `platform.
 
 ## Historique
 
+- 2026-12-22 : l'application gardée d'un connecteur repassé à la clé se retire à l'écran ; le récapitulatif dit une adresse
+  du jeton qui change sous le même hôte ; le nom que rend le tiers s'écrit sur une ligne, sans caractère de contrôle.
+- 2026-12-22 : `oauth2_user` admis pour un connecteur privé : application OAuth enregistrée par un administrateur à l'écran
+  Connecteurs, adresse de retour propre à chaque connecteur, anciens comptes mis de côté sans être touchés au passage d'un
+  mode à l'autre, application supprimée au retrait du connecteur — décidé par Alexis (source : sa décision du 22/12/2026).
+- 2026-12-22 : la rédaction par l'assistant, `private_api.read` et `private_api.save`, réservées à l'équipe plateforme et
+  invisibles des autres ; la définition réduite à son empreinte au journal de l'organisation aussi — demandé par Alexis
+  (source : sa demande du 22/12/2026), le principe décidé par JB le 27/11/2026.
 - 2026-12-17 : l'espace déclaré est accepté là où une session nomme le connecteur (`connector.connect`, section
   `functions`, opérations sur les comptes d'`admin_connector`), résolu dans son organisation, la clé exacte d'abord et un
   nom servi par l'instance ou l'API de l'hôte gardé à sa source ; le refus du compte d'un contrat nomme la clé —

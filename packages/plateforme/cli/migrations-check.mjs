@@ -401,7 +401,8 @@ export function checkMigrations({ files, tags = null, json = false, listTags = g
   const grants = executeGrantTracker()
   const indexes = uniqueIndexTracker()
   const results = files.map((file) => {
-    const sql = readFileSync(file, 'utf8')
+    // Un checkout Windows (core.autocrlf) écrit les `.sql` en CRLF : le contrôle lit les fins de ligne en LF.
+    const sql = readFileSync(file, 'utf8').replaceAll('\r\n', '\n')
     const pgTrgmLoadedBefore = PG_TRGM_LOADED_BEFORE.includes(basename(file))
     const mentions = retraitMentions(sql)
     return { file, mentions, errors: checkSql(sql, { pgTrgmLoadedBefore, grants, indexes, mentions, tags: () => tagsOf(file) }) }

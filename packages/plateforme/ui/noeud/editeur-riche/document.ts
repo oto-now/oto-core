@@ -37,7 +37,7 @@ export function blocDuNoeud(noeud: Noeud, neuf = false): BlocEdite {
 }
 
 /** Les rangs (dans `valeurs`) d'une plus longue suite croissante : les blocs qui restent en place, les autres se déplacent. */
-function plusLongueSuiteCroissante(valeurs: readonly number[]): Set<number> {
+export function plusLongueSuiteCroissante(valeurs: readonly number[]): Set<number> {
   const fins: number[] = []
   const precedents: number[] = []
   valeurs.forEach((valeur, rang) => {
@@ -61,13 +61,22 @@ export type BlocRetenu = { rang: number; message: string }
 
 type Place = { noeud: Noeud; rang: number; servi: (BlocEdite & { id: string; revision: number }) | null }
 
+/** Une opération de la différence, et le rang dans le document du nœud qu'elle écrit (`null` : une suppression). */
+export type OperationDuDocument = { operation: WriteOpBody; rang: number | null }
+
+/** Le nœud qu'un bloc servi a dans le document quand personne n'y touche : par défaut, celui que sa lecture donne. */
+export type NoeudServi = (bloc: BlocEdite & { id: string; revision: number }) => Noeud
+
 /**
  * Les opérations qui font des blocs servis le document, dans l'ordre où elles s'appliquent : suppressions, blocs
  * changés, déplacements, puis blocs neufs. Un bloc servi garde son `id` à sa première place dans le document ; une
  * autre place qui le porte (une copie) est un bloc neuf. Un bloc neuf vide ne part pas, comme dans l'éditeur actuel.
+ * `noeudServi` : le nœud d'un bloc servi non touché ; la synchronisation (étape 2) y passe le nœud qu'elle a envoyé et
+ * que le service a pris, qui ne se relit pas toujours à l'identique de son texte écrit.
  */
-export function operationsDuDocument(doc: Noeud, servis: readonly BlocEdite[]): { operations: WriteOpBody[]; retenus: BlocRetenu[] } {
+export function differenceDuDocument(doc: Noeud, servis: readonly BlocEdite[], noeudServi?: NoeudServi): { operations: OperationDuDocument[]; retenus: BlocRetenu[] } {
   const schema = doc.type.schema
+  const noeudDe = noeudServi ?? ((bloc: BlocEdite) => noeudDuBloc(bloc, schema))
   const parId = new Map(servis.flatMap((bloc) => (bloc.id !== undefined && bloc.revision !== undefined ? [[bloc.id, { ...bloc, id: bloc.id, revision: bloc.revision }] as const] : [])))
   const places: Place[] = []
   const vus = new Set<string>()
@@ -77,24 +86,24 @@ export function operationsDuDocument(doc: Noeud, servis: readonly BlocEdite[]): 
     if (servi) vus.add(servi.id)
     places.push({ noeud, rang, servi })
   })
-  const operations: WriteOpBody[] = []
+  const operations: OperationDuDocument[] = []
   const retenus: BlocRetenu[] = []
   const controle = (place: Place, neuf: boolean) => {
     const verdict = controler(blocDuNoeud(place.noeud, neuf))
     if ("message" in verdict) retenus.push({ rang: place.rang, message: verdict.message })
     return "entree" in verdict ? verdict.entree : null
   }
-  for (const servi of parId.values()) if (!vus.has(servi.id)) operations.push(operationSupprimer(servi.id, servi.revision))
+  for (const servi of parId.values()) if (!vus.has(servi.id)) operations.push({ operation: operationSupprimer(servi.id, servi.revision), rang: null })
   for (const place of places) {
-    if (!place.servi || place.noeud.eq(noeudDuBloc(place.servi, schema))) continue
+    if (!place.servi || place.noeud.eq(noeudDe(place.servi))) continue
     const entree = controle(place, false)
-    if (entree) operations.push(operationRemplacer(place.servi.id, place.servi.revision, entree))
+    if (entree) operations.push({ operation: operationRemplacer(place.servi.id, place.servi.revision, entree), rang: place.rang })
   }
   const ordreServi = new Map([...parId.keys()].map((id, rang) => [id, rang]))
   const gardes = places.filter((place) => place.servi !== null)
   const enPlace = plusLongueSuiteCroissante(gardes.map((place) => ordreServi.get(place.servi?.id ?? "") ?? 0))
   gardes.forEach((place, rang) => {
-    if (!enPlace.has(rang) && place.servi) operations.push(operationDeplacer(place.servi.id, rang > 0 ? (gardes[rang - 1].servi?.id ?? null) : null))
+    if (!enPlace.has(rang) && place.servi) operations.push({ operation: operationDeplacer(place.servi.id, rang > 0 ? (gardes[rang - 1].servi?.id ?? null) : null), rang: place.rang })
   })
   // Une suite de blocs neufs s'insère après le dernier bloc servi qui la précède, de la fin vers le début : chaque
   // `insert_after` se pose juste après l'ancre, et la suite garde son ordre.
@@ -106,8 +115,14 @@ export function operationsDuDocument(doc: Noeud, servis: readonly BlocEdite[]): 
   }
   for (const { ancre: apres, place } of neufs.reverse()) {
     const entree = controle(place, true)
-    if (entree) operations.push(operationInserer(apres, entree))
+    if (entree) operations.push({ operation: operationInserer(apres, entree), rang: place.rang })
   }
   retenus.sort((a, b) => a.rang - b.rang)
   return { operations, retenus }
+}
+
+/** Les opérations seules de `differenceDuDocument`, avec la lecture de chaque bloc servi. */
+export function operationsDuDocument(doc: Noeud, servis: readonly BlocEdite[]): { operations: WriteOpBody[]; retenus: BlocRetenu[] } {
+  const { operations, retenus } = differenceDuDocument(doc, servis)
+  return { operations: operations.map((une) => une.operation), retenus }
 }

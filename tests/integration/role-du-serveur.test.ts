@@ -36,6 +36,7 @@ const CALLABLE: Record<string, string> = {
   "platform.claim_org_admin(uuid)": "a platform team member names themselves, from the verified claims",
   "platform.consume_upload_ticket(uuid,text,boolean)": "anon: consumes the ticket whose token the caller holds, nothing affirmed",
   "platform.connector_consent_origin(text)": "read (anon): the origin a pending consent request retains, by the hash of its state",
+  "platform.connector_consent_origin(text,text)": "read (anon): the same, only when the key of the return address is the private connector of the request (20261222165359)",
   "platform.create_org(text,text,text,text[])": "reserved to the platform team, whose decision the arguments are",
   "platform.delete_departed_account(uuid)":
     "the administrator deletes the personal account of a former member (deleteAccount); membership, role and owner read in the base under lock; nothing affirmed",
@@ -117,7 +118,7 @@ const RESERVED: Record<string, string> = {
   "platform.release_usage(uuid)": "the failure of a call before any answer of the third party, seen by the server",
   "platform.sweep_usage()": "the worst case of the reservations whose process fell, settled by the server",
   "platform.read_usage(uuid,date)": "read for the host's server only: the quantities of an organisation, never readable by its members",
-  // Les tâches planifiées du paquet sous le rôle du serveur (`20261219192742`) : en session du serveur sans personne seule.
+  // Les tâches planifiées du paquet sous le rôle du serveur (`20261223161419`) : en session du serveur sans personne seule.
   "platform.purge_retention(integer,integer,integer)": "the retention durations of the host, applied to every organisation by its scheduled task (journal purge)",
   "platform.comment_digest_pending()": "read for the scheduled task only: the open comments of every organisation (comments notify)",
   "platform.comment_digest_members(uuid[],uuid[])": "read for the scheduled task only: the address, name and last email of members (comments notify)",
@@ -179,6 +180,9 @@ const UPDATED_BY_SERVER_ONLY: Record<string, string[]> = {
   // Les connecteurs privés (`20261127170000`) : la version servie et le retrait, écrits par le service une fois décidé que
   // l'appelant est de l'équipe plateforme (`savePrivateConnector`, `removePrivateConnector`).
   private_connectors: ["version", "removed_at"],
+  // L'application OAuth d'un connecteur privé (`20261222165359`), écrite une fois décidé que l'appelant administre
+  // l'organisation (`setConnectorApplication`) : son client et son secret chiffré viennent de sa saisie, sa liaison du service.
+  private_connector_applications: ["client_id", "client_secret_ciphertext", "secret_origin"],
 }
 
 /**
@@ -204,8 +208,11 @@ const DELETED_BY_AUTHENTICATED: Record<string, string> = {
   upload_tickets: "expired tickets swept when a ticket is issued (server/uploads.ts)",
 }
 
-/** Les tables où `platform_server` supprime en plus d'`authenticated` : aucune (une désignation se retire par `release_seat_accounts`). */
-const DELETED_BY_SERVER_ONLY: Record<string, string> = {}
+/** Les tables où `platform_server` supprime en plus d'`authenticated` : une désignation se retire par `release_seat_accounts`, hors d'ici. */
+const DELETED_BY_SERVER_ONLY: Record<string, string> = {
+  private_connector_applications:
+    "removeConnectorApplication (server/private-connectors/application.ts): an administrator; removePrivateConnector (server/private-connectors/service.ts): the platform team removes the connector and its application; the policy requires the same (20261222165359)",
+}
 
 const suite = !sqlConfigured
   ? `the server role (${SQL_SKIP_REASON})`

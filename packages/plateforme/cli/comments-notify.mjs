@@ -4,7 +4,7 @@
  * réunit ce qui est arrivé depuis son précédent email. L'hôte la lance chaque heure de sa tâche planifiée, sous le
  * rôle du serveur sans personne (`server-task.mjs`), par son relais SMTP (`mail.mjs`). Qui est prévenu, la fenêtre d'une
  * heure et le modèle sont dans `comments-mail.mjs` ; ici, la lecture de la base, l'envoi et son état (`comment_mails`,
- * `comment_mail_items`), chaque geste par sa fonction `platform.comment_digest_*` (migration `20261219192742`), dans sa
+ * `comment_mail_items`), chaque geste par sa fonction `platform.comment_digest_*` (migration `20261223161419`), dans sa
  * transaction : l'heure prise est validée avant l'envoi. Relancée, elle n'envoie rien en double ; un envoi en échec
  * laisse ses commentaires au passage suivant et s'écrit au journal de l'équipe plateforme (`admin_journal`), sans
  * adresse. Rien du mot de passe de la base ni du relais n'est jamais écrit. TLS hors de la machine locale.

@@ -152,6 +152,9 @@ ADDED.push("host_apis_select_member", "host_apis_insert_staff", "host_apis_updat
 // écrits sous le rôle du serveur seul, pour l'équipe plateforme sur une organisation qu'elle atteint (`STAFF_ROLE_REQUIRED`).
 ADDED.push("private_connectors_select_member", "private_connectors_insert_staff", "private_connectors_update_staff")
 ADDED.push("private_connector_versions_select_member", "private_connector_versions_insert_staff")
+// L'application OAuth d'un connecteur privé (`20261222165359`) : son état lu par tout membre, saisie et retirée par un
+// administrateur (`ROLE_REQUIRED`), supprimée aussi avec son connecteur par l'équipe plateforme (`STAFF_ROLE_REQUIRED`).
+ADDED.push("private_connector_applications_select_member", "private_connector_applications_insert_admin", "private_connector_applications_update_admin", "private_connector_applications_delete_admin")
 // Les équipes d'une invitation (`20261202185231`, personne en attente) : lues, ajoutées et retirées par l'administrateur
 // ou le responsable de l'équipe de la ligne, sur une invitation ouverte de l'organisation (`ROLE_REQUIRED`).
 ADDED.push("invitation_teams_select_admin_lead", "invitation_teams_insert_admin_lead", "invitation_teams_delete_admin_lead")
@@ -165,6 +168,9 @@ ADDED.push("hosted_releases_select_server")
 // Le grand livre de la clé de l'hôte (`20261217105132`) : une lecture fermée (`false`), comme le lexique ; seules ses fonctions
 // `security definer`, au rôle du serveur sans personne, le lisent et l'écrivent.
 ADDED.push("usage_ledger_select_none")
+// La file des objets à retirer du stockage (`20261222165359`) : une lecture fermée (`false`), comme le grand livre ; écrite par le
+// déclencheur `files_queue_removal` seul, vidée par `oto-platform transit purge` sur la connexion d'administration.
+ADDED.push("file_removals_select_none")
 
 /** Portée plateforme : les seules policies où `is_staff()` reste (HN-E01S08-3). */
 const PLATFORM_SCOPE = [
@@ -211,6 +217,10 @@ const ROLE_REQUIRED: Record<string, string> = {
   accounts_insert_admin: "createAccount (server/connectors/accounts.ts): requireCreationRight, isOrgAdmin, or a lead of the owning team (leadsTeam)",
   accounts_update_admin:
     "under platform_server only (authenticated holds no UPDATE on accounts): the calls (tokenStore.write, revoked, after resolveAccount: the level of the function, never a former member's personal account for another, goneFor) and the gestures of whoever manages the account (setAccountSecret, updateAccount, disableAccount, enableAccount: managedAccount, never owner_left); uses_account, 20261219033238, and the trigger accounts_update_guard for the columns of the gestures",
+  private_connector_applications_insert_admin: "setConnectorApplication (server/private-connectors/application.ts): requireApplicationRight, isOrgAdmin",
+  private_connector_applications_update_admin: "setConnectorApplication (server/private-connectors/application.ts): requireApplicationRight, isOrgAdmin",
+  private_connector_applications_delete_admin:
+    "removeConnectorApplication (server/private-connectors/application.ts): isOrgAdmin, or removePrivateConnector (server/private-connectors/service.ts): isStaff",
   connector_activations_insert_admin: "activateConnector (server/connectors/activations.ts): checkedConnector, isOrgAdmin",
   connector_activations_update_admin: "activateConnector, deactivateConnector (server/connectors/activations.ts): checkedConnector, isOrgAdmin",
   feedback_update_admin: "setFeedbackState (server/feedback.ts): handlesFeedback, isOrgAdmin, and isStaff or the feedback_visible flag",
@@ -260,6 +270,8 @@ const STAFF_ROLE_REQUIRED = [
   "private_connectors_insert_staff",
   "private_connectors_update_staff",
   "private_connector_versions_insert_staff",
+  // Son application part avec lui (removePrivateConnector).
+  "private_connector_applications_delete_admin",
 ]
 
 /** Un niveau ou un rôle calculé en base. */

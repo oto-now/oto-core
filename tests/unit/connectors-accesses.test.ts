@@ -138,7 +138,7 @@ describe("a connector with several accesses: declaration", () => {
     ].map((definition) => verdict(definition))
     expect(verdicts).toEqual([
       'Access service_account of crm: crm: mode "byo_team" is unknown: platform, byo_user, byo_org.',
-      "Access sign_in of crm: crm: credential must be empty with oauth2_user: the tokens of a consent are not fields, and the OAuth application is the host's.",
+      "Access sign_in of crm: crm: credential must be empty with oauth2_user: the tokens of a consent are not fields, and the OAuth application is never a field of an account.",
       "Access service_account of crm: crm: auth oauth2_jwt_bearer: key must name the one credential field, secret (the JSON key file).",
       "Access service_account of crm: crm: access levels (accessLevels) go in every access or in none: sign_in declares them, auth oauth2_jwt_bearer declares none.",
       "Access service_account of crm: crm: auth oauth2_jwt_bearer: accessLevels needs the level full.",

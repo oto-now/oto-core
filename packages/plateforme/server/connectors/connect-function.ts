@@ -27,10 +27,11 @@ type ConnectedAccount = Omit<CallAccount, "owner"> & { owner: Exclude<CallAccoun
 
 /**
  * Le compte qui marche déjà dans l'espace du plan, pour l'accès du plan : actif, sans marque, dont la personne
- * n'est pas partie ; `null` quand le connecteur est éteint (le geste reste l'activation) ou qu'aucun ne marche.
+ * n'est pas partie ; `null` quand le connecteur est éteint (le geste reste l'activation), quand l'application OAuth d'un
+ * connecteur privé manque ou est à ressaisir (aucun compte n'y sert), ou qu'aucun ne marche.
  */
 async function workingAccount(context: FunctionContext, plan: ConnectionPlan): Promise<ConnectedAccount | null> {
-  if (plan.gesture === "admin_activation") return null
+  if (plan.gesture === "admin_activation" || plan.application) return null
   const { identity } = context
   const wanted = plan.access?.name
   const found = (await connectorAccounts(context.db, identity, plan.connector)).find(
@@ -63,8 +64,9 @@ export async function runConnectorConnect(context: FunctionContext, args: Connec
     }
   }
   return {
-    text: `Connecting ${plan.label} (${space}). ${actionSentence(plan, context.identity.org.name)}`,
+    text: `Connecting ${plan.label} (${space}). ${plan.application ? `${plan.application.said} ` : ""}${actionSentence(plan, context.identity.org.name)}`,
     data: {
+      ...(plan.application ? { reason: plan.application.reason } : {}),
       url: plan.url,
       gesture: plan.gesture,
       connector: plan.connector,

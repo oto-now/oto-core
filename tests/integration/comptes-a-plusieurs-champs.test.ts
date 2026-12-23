@@ -27,7 +27,7 @@ import { describedConnector } from "../factories/described-connector"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
 import { createSqlFixtures, SQL_SKIP_REASON, sqlConfigured, testAdminSql, type SqlFixtures, type SqlReferenceOrg } from "../helpers/sql"
-import { advisoryLocks, deferred, waitsForAdvisoryLock } from "../helpers/verrou-consultatif"
+import { advisoryLocks, deferred, waitsForExchange } from "../helpers/verrou-consultatif"
 
 const VERSION = "20261008090000"
 const pending = (await pendingMigrations()).includes(VERSION)
@@ -301,14 +301,28 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
       return { access_token: fresh, expires_in: 3600, refresh_token: rotated }
     })
     const first = call(`${REFRESH}.get_company`, live.label)
-    // Le premier échange tient le verrou du compte, sa demande au tiers en cours ; le second l'attend.
+    // Le premier échange tient le verrou du compte, sa demande au tiers en cours ; le second l'attend sans place ni connexion.
     await asked.promise
     const second = call(`${REFRESH}.get_company`, live.label)
-    const waited = await waitsForAdvisoryLock(fx.admin, TOKEN_EXCHANGE_LOCK, live.id)
+    const waited = await waitsForExchange()
+    const [places, locks] = [exchangePlaces(), await advisoryLocks(fx.admin, TOKEN_EXCHANGE_LOCK, live.id)]
     answer.resolve()
     await Promise.all([first, second])
+    expect([places, locks]).toEqual([{ taken: 1, waiting: 1 }, { held: 1, waiting: 0 }])
     expect([waited, sent, authorizations(send)]).toEqual([true, [entered.refresh_token], [`Bearer ${fresh}`, `Bearer ${fresh}`]])
     expect(await secretOf(live.id)).toEqual({ fields: { ...entered, refresh_token: rotated } })
+  })
+
+  it("should keep the tokens of an answer whose life does not fit a date, to renew within a year", async () => {
+    const live = await account(REFRESH)
+    const entered = { client_id: newSecret(), client_secret: newSecret(), refresh_token: newSecret() }
+    await set(live.id, { secret: entered })
+    const rotated = newSecret()
+    answering(async () => ({ access_token: newSecret(), expires_in: 1e18, refresh_token: rotated }))
+    await call(`${REFRESH}.get_company`, live.label)
+    expect(await secretOf(live.id)).toEqual({ fields: { ...entered, refresh_token: rotated } })
+    const [row] = await fx.admin<{ days: number }[]>`select round(extract(epoch from (token_expires_at - now())) / 86400)::int as days from platform.accounts where id = ${live.id}`
+    expect(row.days).toBe(365)
   })
 
   it("should not hold the exchange of an account behind the lock of another", async () => {
@@ -319,7 +333,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const outcome = await fx.admin.begin(async (tx) => {
       await tx`select pg_catalog.pg_advisory_xact_lock(${TOKEN_EXCHANGE_LOCK}, pg_catalog.hashtext(${held.id}::text))`
       waiting = call(`${REFRESH}.get_company`, held.label)
-      const waited = await waitsForAdvisoryLock(fx.admin, TOKEN_EXCHANGE_LOCK, held.id)
+      // Une autre transaction (un autre processus) tient le verrou : l'échange rend sa place et sa connexion, puis réessaie.
+      const waited = await waitsForExchange()
       await call(`${REFRESH}.get_company`, other.label)
       return [waited, exchanges(send)]
     })
