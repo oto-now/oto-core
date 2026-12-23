@@ -194,6 +194,8 @@ export type {
 // d'autorisation où l'envoyer), et l'adresse de retour à déclarer chez le tiers, servie par la porte du paquet.
 export { startConnectorConsent } from "./connectors/consent"
 export { CONNECTOR_CONSENT_CALLBACK_PATH, connectorConsentRedirectUri } from "./connectors/consent-return"
+// L'application OAuth que l'hôte fournit à un connecteur privé (`privateOauthApplications` de `registerConnectors`).
+export type { PrivateApplication } from "./catalog/connector-source"
 // L'application OAuth d'un connecteur privé `oauth2_user`, qu'un administrateur de l'organisation enregistre, remplace ou
 // retire à l'écran Connecteurs, et ce que cet écran en montre, jamais le secret.
 export { removeConnectorApplication, setConnectorApplication } from "./private-connectors/application"
