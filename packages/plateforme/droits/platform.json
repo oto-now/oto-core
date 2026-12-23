@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261219033238_v3_3_0",
+  "derniere_migration": "20261222165359_v3_5_0",
   "roles": [
     "PUBLIC",
     "anon",
@@ -195,7 +195,7 @@
       "authenticated": ["INSERT", "SELECT", "UPDATE"]
     },
     "platform.connector_consents": {
-      "authenticated": ["DELETE", "SELECT"],
+      "authenticated": ["DELETE"],
       "colonnes": {
         "authenticated": {
           "INSERT": [
@@ -206,11 +206,28 @@
             "return_to",
             "state_hash",
             "user_id"
+          ],
+          "SELECT": [
+            "access",
+            "connector",
+            "created_at",
+            "expires_at",
+            "org_id",
+            "origin",
+            "return_to",
+            "state_hash",
+            "user_id"
           ]
         },
         "platform_server": {
           "INSERT": [
-            "origin"
+            "client_id",
+            "origin",
+            "secret_origin"
+          ],
+          "SELECT": [
+            "client_id",
+            "secret_origin"
           ]
         }
       }
@@ -256,6 +273,9 @@
           ]
         }
       }
+    },
+    "platform.file_removals": {
+      "authenticated": ["SELECT"]
     },
     "platform.files": {
       "authenticated": ["DELETE", "SELECT"],
@@ -497,6 +517,37 @@
     "platform.platform_staff": {
       "authenticated": ["SELECT"]
     },
+    "platform.private_connector_applications": {
+      "platform_server": ["DELETE"],
+      "colonnes": {
+        "authenticated": {
+          "SELECT": [
+            "org_id",
+            "private_connector_id",
+            "secret_origin",
+            "updated_at"
+          ]
+        },
+        "platform_server": {
+          "INSERT": [
+            "client_id",
+            "client_secret_ciphertext",
+            "org_id",
+            "private_connector_id",
+            "secret_origin"
+          ],
+          "SELECT": [
+            "client_id",
+            "client_secret_ciphertext"
+          ],
+          "UPDATE": [
+            "client_id",
+            "client_secret_ciphertext",
+            "secret_origin"
+          ]
+        }
+      }
+    },
     "platform.private_connector_versions": {
       "authenticated": ["SELECT"],
       "platform_server": ["INSERT"]
@@ -624,6 +675,9 @@
     "platform.connector_consent_origin(text)": {
       "anon": ["EXECUTE"]
     },
+    "platform.connector_consent_origin(text,text)": {
+      "anon": ["EXECUTE"]
+    },
     "platform.consume_upload_ticket(uuid,text,boolean)": {
       "anon": ["EXECUTE"]
     },
@@ -653,6 +707,7 @@
     "platform.feedback_number()": {},
     "platform.files_erased_trace()": {},
     "platform.files_origin()": {},
+    "platform.files_queue_removal()": {},
     "platform.finish_job(uuid,uuid,text,text)": {
       "platform_server": ["EXECUTE"]
     },
@@ -763,6 +818,7 @@
     "platform.nodes_guard()": {},
     "platform.nodes_owner_at_creation()": {},
     "platform.nodes_path_cascade()": {},
+    "platform.nodes_position_at_end()": {},
     "platform.norm(text)": {
       "authenticated": ["EXECUTE"]
     },

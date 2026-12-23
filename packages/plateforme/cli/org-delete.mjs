@@ -155,6 +155,9 @@ async function deleteRows(sql, { org, staff, started }) {
     // Les comptes d'abord : leurs règles partent avec eux sans écrire au journal des partages (`account_share_journal`).
     await tx`delete from platform.accounts where org_id = ${org.id}`
     await tx`delete from platform.orgs where id = ${org.id}`
+    // La file des objets à retirer n'a pas de clé vers `orgs`, et la cascade vient d'y mettre les fichiers : le stockage de
+    // l'organisation se vide par son préfixe, avant et après cette transaction (`sweepObjects`).
+    await tx`delete from platform.file_removals where org_id = ${org.id}`
     const left = Object.entries(await countOrgRows(tx, org.id)).filter(([, count]) => count > 0)
     if (left.length > 0) throw new Error(`lignes restantes après la suppression, rien n'est supprimé : ${left.map(([name, count]) => `${name} ${count}`).join(', ')}`)
     const line = { user_id: staff, ...DELETION, target: `org:${org.slug}`, args: tx.json({ org_id: org.id }), duration_ms: Date.now() - started }
@@ -165,7 +168,7 @@ async function deleteRows(sql, { org, staff, started }) {
 
 /**
  * Le service : ce que la suppression ferait (`apply` faux, rien n'est écrit) ou ce qu'elle a fait. `store` : le bucket,
- * `null` pour un hôte sans stockage (refusé si l'organisation porte une ligne `files`). `announce` reçoit le relevé du
+ * `null` pour un hôte sans stockage (refusé si l'organisation porte une ligne `files`, ou un objet encore à retirer). `announce` reçoit le relevé du
  * mois en cours (`usageLines`) avant toute écriture, à blanc comme pour de bon : une panne après la suppression de la
  * base ne le perd pas.
  * @param {{ sql: import('postgres').Sql, store: Bucket | null, announce?: (lines: string[]) => void }} deps
@@ -183,7 +186,7 @@ export async function deleteOrg({ sql, store, announce = () => {} }, { slug, by,
   const usage = await monthUsage(sql, org.id)
   announce(usageLines(org, usage))
   const rows = await countOrgRows(sql, org.id)
-  if (!store && rows.files > 0) throw new OrgDeleteRefusal(`--without-storage, mais ${org.slug} porte ${rows.files} fichier(s) joint(s) : posez ${STORAGE_VARIABLES.join(', ')}`)
+  if (!store && rows.files + rows.file_removals > 0) throw new OrgDeleteRefusal(`--without-storage, mais ${org.slug} porte ${rows.files} fichier(s) et ${rows.file_removals} objet(s) à retirer du stockage : posez ${STORAGE_VARIABLES.join(', ')}`)
   const people = await soleMembers(sql, org.id)
   const report = { state: 'present', org, applied: apply, usage, rows, anonymized: rows.admin_journal, people }
   if (!apply) return { ...report, objects: store ? (await store.list(`${org.id}/`)).length : 0 }

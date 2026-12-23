@@ -1,7 +1,7 @@
 # Connexion menée par l'agent
 
 - **Statut** : proposé
-- **Dernière révision** : 2026-12-17 (un connecteur privé se nomme aussi par son espace déclaré)
+- **Dernière révision** : 2026-12-22 (un connecteur privé dont l'application OAuth manque)
 
 ## Résumé
 
@@ -125,6 +125,10 @@ une adresse relative.
   le relie. Toute organisation hors de la courante où le compte est relié compte (`hostedLinkedElsewhere`, sur
   `my_hosted_accounts`), celle que la personne a quittée comprise : elle n'en lit plus le nom (RLS de `orgs`), la page
   dit « une autre organisation ».
+- Connecteur privé `oauth2_user` dont l'application OAuth manque ou est à ressaisir ([connecteurs
+  privés](connecteurs-prives.md) § Consentement d'une personne) : aucun bouton ; la page dit ce qu'un administrateur doit
+  faire, nomme les administrateurs et donne l'adresse de l'écran Connecteurs à leur transmettre. Le refus de l'appel et
+  `connector.connect` disent de même (geste `admin_application`, raison `application_missing` ou `application_stale`).
 - Clé : le formulaire du compte, l'espace et l'équipe posés.
 - Clé d'un compte existant (`account_id`) : le formulaire de la clé et des réglages du détail du compte
   (`FormulaireDeLaCle`), réservé à qui gère le compte (`forbidden` sinon, qui dit qui le gère). L'adresse est revérifiée

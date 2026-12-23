@@ -82,12 +82,13 @@ function connectorProblem(definition: ConnectorDefinition, reserved: ReadonlySet
 
 /**
  * Le problème de ce qu'est un compte : les champs du secret, puis les réglages ; `null` : aucun. Un compte `oauth2_user`
- * n'a aucun champ : ses jetons viennent du consentement, son application OAuth de l'hôte.
+ * n'a aucun champ : ses jetons viennent du consentement, son application OAuth de l'hôte ou, pour un connecteur privé, de
+ * l'organisation.
  */
 function accountProblem(definition: ConnectorView): string | null {
   const { name, credential } = definition
   if (definition.auth?.kind === "oauth2_user") {
-    return Array.isArray(credential) && credential.length === 0 ? null : `${name}: credential must be empty with oauth2_user: the tokens of a consent are not fields, and the OAuth application is the host's.`
+    return Array.isArray(credential) && credential.length === 0 ? null : `${name}: credential must be empty with oauth2_user: the tokens of a consent are not fields, and the OAuth application is never a field of an account.`
   }
   const fields = Array.isArray(credential) ? credential : []
   const badField = fields.find((field) => typeof field?.name !== "string" || !FIELD_NAME.test(field.name) || typeof field.label !== "string" || typeof field.secret !== "boolean")

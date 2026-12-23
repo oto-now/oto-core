@@ -400,7 +400,7 @@ export type NodeView = {
 }
 
 /**
- * Un nœud de l'arbre des écrans (AC36) : triés par chemin, rattachés à l'ancêtre visible ; `id`, son identifiant stable ;
+ * Un nœud de l'arbre des écrans (AC36) : dans l'ordre des frères (position, puis chemin), rattachés à l'ancêtre visible ; `id`, son identifiant stable ;
  * `level`, le niveau de la personne sur lui (1 lire, 2 écrire, 3 gérer). `rules`, `file` et `links` : les parties
  * demandées par `include` (`TREE_PARTS`), absentes sinon ; `links` vaut `null` hors d'une procédure.
  */

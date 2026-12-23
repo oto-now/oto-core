@@ -21,6 +21,8 @@ describe("profilePatchSchema (AC13, AC-5)", () => {
       language: "",
       theme: "",
     })
+    expect(profilePatchSchema.parse({ text_size: "large" })).toEqual({ text_size: "large" })
+    expect(profilePatchSchema.parse({ text_size: "" })).toEqual({ text_size: "" })
     // En caractères, comme `char_length` dans `update_my_profile` : 80 emoji tiennent (160 unités UTF-16).
     expect(profilePatchSchema.safeParse({ first_name: "\u{1F600}".repeat(80) }).success).toBe(true)
   })
@@ -33,6 +35,7 @@ describe("profilePatchSchema (AC13, AC-5)", () => {
     ["a last name over 80 characters", { last_name: "x".repeat(81) }],
     ["an unknown language", { language: "de" }],
     ["a theme outside the eight", { theme: "rose" }],
+    ["a text size outside the list", { text_size: "huge" }],
     ["an empty patch", {}],
     ["the handle", { handle: "lea2" }],
     ["the tone", { name: "Léa", tone: "direct" }],

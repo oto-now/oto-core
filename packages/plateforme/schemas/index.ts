@@ -48,6 +48,7 @@ export {
   ACCOUNT_DESCRIPTION_MAX,
   accountChangeSchema,
   accountSecretInputSchema,
+  connectorApplicationSchema,
   connectorConnectSchema,
   connectorProbeInputSchema,
   connectorRefSchema,
@@ -57,8 +58,8 @@ export {
   hostSeatsSyncSchema,
   disableAccountSchema,
 } from "./connectors"
-export type { AccountChange, AccountMode, AccountSecretInput, ConnectAccessChoice, ConnectionStepView, ConnectorConnectArgs, ConnectorProbeInput } from "./connectors"
-export type { ConnectorSeat, ConnectorSeatRemoval, ConnectorSeats, DepartedAccountView, HostedRelease, HostSeatsPreview, HostSeatsSync, OrgConnectorSeats } from "./connectors"
+export type { AccountChange, AccountMode, AccountSecretInput, ConnectAccessChoice, ConnectionStepView, ConnectorApplicationInput, ConnectorConnectArgs, ConnectorProbeInput } from "./connectors"
+export type { ConnectorSeat, ConnectorSeatRemoval, ConnectorSeats, DepartedAccountView, HostedRelease, HostSeatsPreview, HostSeatsSync, OrgConnectorApplication, OrgConnectorSeats, SpendRefusal } from "./connectors"
 export { createTeamSchema, equipesSearchSchema, teamMemberSchema, teamRoleSchema, updateMemberSchema, updateTeamSchema } from "./teams"
 export { BROKEN_LINKS_MAX, teamSharesArgsSchema } from "./team-shares"
 export {
@@ -213,8 +214,8 @@ export type {
 } from "./table-screen"
 export { previewSearchSchema, proceduresSearchSchema } from "./procedures"
 export type { ProceduresSearch } from "./procedures"
-export { languageSchema, profilePatchSchema } from "./profile"
-export type { ProfilePatch, ProfileView } from "./profile"
+export { languageSchema, profilePatchSchema, TEXT_SIZES, textSizeSchema } from "./profile"
+export type { ProfilePatch, ProfileView, TextSize } from "./profile"
 // La page « Profil » et la langue servie à l'assistant (E05-S11, lot a).
 export { PROFILE_TEXT_MAX } from "./profile"
 export type { ProfileSheet } from "./profile"
@@ -337,4 +338,3 @@ export type {
   NodeCommentsView,
   ThreadStatusInput,
 } from "./comments"
-export type { SpendRefusal } from "./connectors"

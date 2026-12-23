@@ -137,6 +137,13 @@ export type TrashItem = {
   count: number
   /** Date de sa purge : 30 jours après sa mise à la corbeille. */
   purgeAt: string
+  /**
+   * Un contenu Privé parti avec le dossier d'une autre personne (décidé par JB le 19/12/2026) : ce dossier, le nœud mis à
+   * la corbeille, et qui l'y a mis (son nom, `null` s'il n'est plus connu).
+   */
+  trashedWith?: { folder: string; by: string | null }
+  /** Où « Restaurer » le ramène tant que ce dossier est à la corbeille : la racine du Privé de sa personne. */
+  restoresTo?: string
 }
 
 /** Un lien public (AC-d1) : le jeton n'est rendu qu'à qui gère le nœud. */

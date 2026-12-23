@@ -81,7 +81,7 @@ describe("registerHostSurface", () => {
     })
     expect(refusals[0]).toContain("not a function of the package: table.inconnue.")
     expect(refusals[1]).toBe("registerHostSurface: unknown capability sampling. Capabilities: prompts, resources.")
-    expect(assistantFunctions()).toHaveLength(packageFunctions().length)
+    expect(assistantFunctions()).toHaveLength(packageFunctions().filter((fn) => !fn.staffOnly).length)
   })
 
   it("should cite in the tools only the functions served, and nothing else changes when all are", async () => {

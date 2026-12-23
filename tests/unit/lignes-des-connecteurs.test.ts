@@ -24,6 +24,47 @@ function compte(champs: Partial<AccountView>): AccountView {
 const A_MOI: AccountView["owner"] = { kind: "user", userId: MOI, userName: "Léa Bernard" }
 const A_PAUL: AccountView["owner"] = { kind: "user", userId: PAUL, userName: "Paul Durand" }
 
+describe("etatDuCompte, an account its private connector no longer serves, or whose OAuth application is not ready", () => {
+  const PRIVE_A_CLE: ConnectorAccountForm = { ...CLE, connector: "custom_0a1b2c3d", label: "ERP" }
+  const PRIVE: ConnectorAccountForm = { ...CONSENTEMENT, connector: "custom_0a1b2c3d", label: "ERP", application: "ready" }
+
+  it("should say what replaces it, who registers the application, or what to enter again, before what its last test or its row says", () => {
+    const sain = { at: "2026-11-03T09:00:00.000Z", healthy: true, code: null, reason: null, balance: null }
+    const cas: [string, AccountView, ConnectorAccountForm][] = [
+      ["clé d'avant, gérée", compte({ outdated: "mode", lastProbe: sain }), PRIVE],
+      ["clé d'avant, lue", compte({ outdated: "mode", viewerLevel: "read" }), PRIVE],
+      ["clé d'avant, application absente", compte({ outdated: "mode" }), { ...PRIVE, application: "missing" }],
+      ["connecté, application retirée", compte({ owner: A_MOI, lastProbe: sain }), { ...PRIVE, application: "missing" }],
+      ["adresse changée, application à ressaisir", compte({ owner: A_MOI, outdated: "origin" }), { ...PRIVE, application: "stale" }],
+      ["adresse changée, application ressaisie, à moi", compte({ owner: A_MOI, outdated: "origin" }), PRIVE],
+      ["adresse changée, application ressaisie, à un autre", compte({ owner: A_PAUL, outdated: "origin", viewerLevel: "read" }), PRIVE],
+      ["consentement d'avant, géré", compte({ owner: A_MOI, outdated: "mode" }), PRIVE_A_CLE],
+      ["clé posée pour une autre adresse, gérée", compte({ outdated: "origin", lastProbe: sain }), PRIVE_A_CLE],
+      ["clé posée pour une autre adresse, lue", compte({ outdated: "origin", viewerLevel: "read" }), PRIVE_A_CLE],
+      ["prêt et à jour", compte({ owner: A_MOI, lastProbe: sain }), PRIVE],
+      ["désactivé", compte({ status: "disabled", outdated: "mode" }), PRIVE],
+    ]
+    expect(cas.map(([nom, un, formulaire]) => {
+      const { mot, precision, geste } = etatDuCompte(un, formulaire, MOI)
+      return [nom, mot, precision, geste]
+    })).toEqual([
+      ["clé d'avant, gérée", "À remplacer", "Cet outil se connecte maintenant avec le compte de chacun : connectez le vôtre, puis désactivez celui-ci.", null],
+      ["clé d'avant, lue", "À remplacer", "Cet outil se connecte maintenant avec le compte de chacun : connectez le vôtre.", null],
+      ["clé d'avant, application absente", "À remplacer", "Cet outil se connecte maintenant avec le compte de chacun : connectez le vôtre, puis désactivez celui-ci.", null],
+      ["connecté, application retirée", "Suspendu", "Un administrateur doit d'abord enregistrer l'application OAuth de cet outil.", null],
+      ["adresse changée, application à ressaisir", "Suspendu", "Un administrateur doit enregistrer de nouveau l'application OAuth de cet outil.", null],
+      ["adresse changée, application ressaisie, à moi", "À reconnecter", "Une adresse de cet outil a changé : la connexion est à refaire.", "reconnecter"],
+      ["adresse changée, application ressaisie, à un autre", "À reconnecter", "Demandez à Paul Durand de le reconnecter.", null],
+      ["consentement d'avant, géré", "À reconnecter", "Cet outil se connecte maintenant avec une clé.", "remplacer"],
+      ["clé posée pour une autre adresse, gérée", "À reconnecter", "Une adresse de cet outil a changé : la clé est à saisir de nouveau.", "remplacer"],
+      ["clé posée pour une autre adresse, lue", "À reconnecter", "Demandez à qui le gère de le reconnecter.", null],
+      ["prêt et à jour", "Connecté", "Testé le 3 novembre 2026.", null],
+      ["désactivé", "Désactivé", null, null],
+    ])
+    expect(etatDuCompte(compte({ outdated: "mode" }), PRIVE, MOI, { bloquePar: { userId: null, name: null } }).mot).toBe("Bloqué par un administrateur")
+  })
+})
+
 describe("etatDuCompte", () => {
   it("should say each state in one word, with the gesture that repairs it for whoever may make it, and none for the others", () => {
     const marque = { reason: "credential_rejected", at: "2026-11-05T09:00:00.000Z" } as const

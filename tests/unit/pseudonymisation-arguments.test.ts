@@ -145,6 +145,9 @@ describe("the tokens in the arguments, on a dictionary in memory", () => {
     const db = { tx: async (work: (sql: unknown) => unknown) => work(() => Promise.resolve(existing.map((path) => ({ path })))) } as unknown as PlatformDb
     const inputs = { db, identity: { org: { id: "org-1" } } as Identity, dictionary }
     const native = { name: "table.rows", origin: "paquet" as const }
+    // Une définition de connecteur privé ne prend aucun jeton : enregistrée, elle le servirait à tous.
+    const save = { name: "private_api.save", origin: "paquet" as const, staffOnly: true as const }
+    expect(await refusal(() => resolvedCallArguments(inputs, save, { definition: { connector: { label: `ERP ${camille}` } } }))).toBe("forbidden pseudonym_not_accepted")
     expect(await resolvedCallArguments(inputs, native, { table: `ventes/${camille}`, filter: { nom: camille } })).toEqual({ table: "ventes/dupre_camille", filter: { nom: camille } })
     existing.length = 0
     expect(await resolvedCallArguments(inputs, native, { pages: [{ path: `ventes/${camille}` }] })).toEqual({ pages: [{ path: "ventes/camille_dupre" }] })

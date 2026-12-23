@@ -12,6 +12,7 @@ import {
   listOrgAccounts,
   listTeams,
   orgConnectorAccountForms,
+  orgConnectorApplications,
   orgConnectorSeats,
   type Identity,
   type PlatformDb,
@@ -27,7 +28,7 @@ import {
 } from "@otomata_tech/oto_platform/ui"
 // Pour son effet : la page lit les connecteurs que l'hôte déclare, et son bundle n'a pas ceux des routes.
 import "@/lib/fonctions-metier"
-import { getPlatformIdentitySafely } from "@/lib/plateforme/session"
+import { getPlatformIdentitySafely, getRequestOrigin } from "@/lib/plateforme/session"
 import { ADRESSES } from "../adresses"
 
 // « Connecteurs » : une seule vue pour tout membre. La page lit les comptes que la personne voit (`listOrgAccounts` :
@@ -36,7 +37,9 @@ import { ADRESSES } from "../adresses"
 // l'adresse ouvre (`comptesAuxPartagesLus`, `listAccountRules`), avec les personnes à qui le partager. Qui administre
 // l'organisation de l'adresse, décidé ici par `isOrgAdmin`, y lit en plus l'impact de la désactivation de chaque
 // connecteur actif et les capacités. Les sièges des services payés par l'application (`orgConnectorSeats`) se lisent
-// pour tout membre : le service rend à l'administrateur les sièges, au membre le sien. Chaque service redécide son
+// pour tout membre : le service rend à l'administrateur les sièges, au membre le sien ; de même l'application OAuth des
+// connecteurs privés (`orgConnectorApplications`), vide pour un membre, avec l'adresse de retour à déclarer chez le tiers,
+// tirée de l'adresse publique de la requête. Chaque service redécide son
 // droit ; tout se lit avec le jeton de la session.
 // L'écran écrit par `/api/platform/admin/*`, partages compris (`admin/account-rules`), et connecte un compte à
 // consentement par `/api/platform/connector-consent`, dont le retour ramène ici avec son issue en query.
@@ -64,11 +67,11 @@ async function administration(db: PlatformDb, identity: Identity, connectors: Do
 }
 
 async function lire(db: PlatformDb, identity: Identity, ouvert: string | null): Promise<DonneesDesConnecteurs> {
-  // Sept lectures indépendantes, en parallèle (`performance-patterns.md § Data Fetching Performance`). L'annuaire sert au
+  // Huit lectures indépendantes, en parallèle (`performance-patterns.md § Data Fetching Performance`). L'annuaire sert au
   // partage, dans le détail comme dans la fiche d'ajout (« Qui pourra s'en servir »), et à l'attribution d'un siège ; les
   // formulaires comprennent ceux des connecteurs privés de l'organisation. Les sièges lisent les capacités de l'hôte : leur
   // panne ne retire que leur bloc, comme celle des capacités sur l'écran Équipes, dite au journal du serveur.
-  const [accounts, connectors, teams, proprietaires, members, formulaires, sieges] = await Promise.all([
+  const [accounts, connectors, teams, proprietaires, members, formulaires, sieges, applications] = await Promise.all([
     listOrgAccounts(db, identity),
     listConnectorsForOrg(db, identity),
     listTeams(db, identity),
@@ -79,6 +82,7 @@ async function lire(db: PlatformDb, identity: Identity, ouvert: string | null): 
       console.error("[admin/connectors] the seats could not be read", error)
       return undefined
     }),
+    getRequestOrigin().then((origin) => orgConnectorApplications(db, identity, { origin })),
   ])
   const [partages, reserve] = await Promise.all([
     partagesDe(db, identity, accounts, ouvert),
@@ -95,6 +99,7 @@ async function lire(db: PlatformDb, identity: Identity, ouvert: string | null): 
     // Le nom proposé d'un connecteur d'organisation (« Pennylane · <organisation> »).
     organisation: identity.org.name,
     sieges,
+    applications,
   }
 }
 

@@ -3,7 +3,7 @@
 // requête. L'écriture, la lecture et leurs refus sur la base réelle (E01-S07 AC15 ; E01-S10, lot e2b) :
 // `tests/integration/orgs-settings-sql.test.ts`.
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { defaultTheme, PlatformError, preferredTheme, readBrand, updateBrand, type Identity, type PlatformDb } from "@otomata_tech/oto_platform/server"
+import { defaultTheme, PlatformError, preferredTextSize, preferredTheme, readBrand, updateBrand, type Identity, type PlatformDb } from "@otomata_tech/oto_platform/server"
 
 const NAME = "Acme Énergies"
 const IDENTITY: Identity = {
@@ -112,6 +112,18 @@ describe("preferredTheme (AC-4)", () => {
       member: { ...IDENTITY.member, profile: profileTheme ? { theme: profileTheme } : {} },
     }
     expect(preferredTheme(identity)).toBe(expected)
+  })
+})
+
+// La taille du texte des pages : celle du profil, sinon aucune (la taille standard) ; l'organisation n'en a pas.
+describe("preferredTextSize", () => {
+  it.each([
+    ["the profile text size", "large", "large"],
+    ["nothing without a profile text size", undefined, undefined],
+    ["nothing for a text size outside the list", "huge", undefined],
+  ])("should give %s", (_case, profileSize, expected) => {
+    const identity: Identity = { ...IDENTITY, member: { ...IDENTITY.member, profile: profileSize ? { text_size: profileSize } : {} } }
+    expect(preferredTextSize(identity)).toBe(expected)
   })
 })
 

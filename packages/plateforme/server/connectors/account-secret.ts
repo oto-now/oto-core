@@ -13,20 +13,24 @@ import { accountSecretSchema } from "../../schemas/connectors"
 import { describeOwner } from "../access"
 import { declaredConnectors, type ConnectorScope, type DeclaredAccess, type DeclaredConnector } from "../catalog/connector-source"
 import type { PlatformDb } from "../db"
-import { inTransaction, invalidInput, PlatformError } from "../errors"
+import { inTransaction, invalidInput, isPlatformError, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { cut } from "../journal"
 import { isJsonObject } from "../json"
+import { applicationIn, connectorApplicationStates, openConnectorApplication, type BoundConnector } from "../private-connectors/application"
+import { isConsentBinding } from "../private-connectors/binding"
 import { connectorScopeFor, servedPrivateConnectors } from "../private-connectors/served"
+import type { Tx } from "../sql"
 import { accountAccess } from "./accesses"
 import { formOwnerKinds } from "./account-owners"
+import { takenBackGuard } from "./account-changes"
 import type { AccountOwner } from "./account-rows"
 import { managedAccount, refuseLinkedId, summary, type AccountSummary } from "./accounts"
-import { requiredFields, type AccountCredential, type ConsentCredential } from "./auth"
+import { requiredFields, type AccountCredential, type ConsentApplication, type ConsentCredential } from "./auth"
 import { accountMode } from "./modes"
 import { accountMarker, keyRefuser, type CredentialUse, type MarkRemedy } from "./account-marker"
 import type { ConnectWhere } from "./connect-link"
-import { reconnectRefuser, reconnectSaid } from "./consent-accounts"
+import { applicationUnavailable, reconnectRefuser, reconnectSaid } from "./consent-accounts"
 import { accountFieldNames, hostFieldsOf, readHostFields } from "./host-fields"
 import { accountSettings, settingValueProblem } from "./settings"
 import { tokenStore, type OpenedSecret } from "./token-store"
@@ -90,7 +94,11 @@ export function checkedSettings(declared: DeclaredAccess, given: Record<string, 
  * non géré (`forbidden`), compte simulé, connecteur non déclaré, champ ou réglage inconnu ou invalide, champ que
  * fournit l'hôte (`holder: host`), identifiant chez un tiers (`linked_id`) (`invalid_arguments`). Le compte d'un
  * connecteur privé garde l'origine de la définition servie (`secret_origin`) : son secret n'est envoyé que là
- * (`liveCredential`) ; posé pour une autre origine, l'ancien secret n'est pas repris par la fusion.
+ * (`liveCredential`) ; posé pour une autre origine, l'ancien secret n'est pas repris par la fusion, et ce que
+ * l'ancienne connexion avait laissé (un état `error`, sa raison, des droits accordés) s'efface avec lui : une clé posée
+ * sur le compte d'un consentement révolu resterait sinon en erreur pour toujours. Ce compte, mis de côté, n'était pas
+ * compté : il le redevient, sous les capacités de l'hôte comme un compte de plus (`takenBackGuard`, `forbidden`) ;
+ * désactivé, sa réactivation les contrôle.
  */
 export async function setAccountSecret(db: PlatformDb, identity: Identity, input: unknown): Promise<AccountSummary> {
   refuseLinkedId(input, isJsonObject(input) && isJsonObject(input.input) ? input.input : null)
@@ -120,13 +128,19 @@ export async function setAccountSecret(db: PlatformDb, identity: Identity, input
   const nextSettings = mergeCredential(current?.settings ?? {}, settings)
   const ciphertext = Object.keys(fields).length > 0 ? encryptCredential(id, fields) : null
   const version = current?.secret_updated_at ?? null
+  // Un consentement d'avant la bascule d'un connecteur privé à la clé : les capacités de l'hôte, lues hors de la transaction.
+  const admit = await takenBackGuard(db, identity, { ...row, secret_origin: current?.secret_origin ?? null }, origin)
   // Le dernier test portait sur l'ancienne saisie : il s'efface avec elle, dans la même transaction (`lastProbe` à `null`).
   const updated = await inTransaction(db, "setAccountSecret: accounts update", async (sql) => {
+    await admit(sql)
     const written = await sql`
       update platform.accounts
          set secret_ciphertext = ${ciphertext}, secret_fields = ${Object.keys(fields).sort()}::text[], settings = ${sql.json(nextSettings)},
              secret_updated_at = now(), secret_origin = ${origin}, token_ciphertext = null, token_expires_at = null,
-             token_obtained_at = null
+             token_obtained_at = null,
+             status = case when not ${sameOrigin} and status = 'error' then 'active' else status end,
+             status_reason = case when not ${sameOrigin} and status = 'error' then null else status_reason end,
+             granted_scopes = case when ${sameOrigin} then granted_scopes else null end
        where id = ${id} and secret_updated_at is not distinct from ${version}::text::timestamptz
        returning id`
     if (written.length > 0) await sql`select platform.forget_account_probe(${id})`
@@ -156,11 +170,17 @@ export function connectorAccountForms(): ConnectorAccountForm[] {
 
 /**
  * Les formulaires de `connectorAccountForms`, et ceux des connecteurs privés servis à l'organisation de `identity`, sous
- * leur clé : ce que l'écran Connecteurs d'une organisation montre.
+ * leur clé : ce que l'écran Connecteurs d'une organisation montre. Un privé à consentement dit aussi l'état de son
+ * application OAuth (`application`) : seule `ready` laisse quelqu'un s'y connecter.
  */
 export async function orgConnectorAccountForms(db: PlatformDb, identity: Identity): Promise<ConnectorAccountForm[]> {
   const served = await servedPrivateConnectors(db, identity)
-  return [...connectorAccountForms(), ...served.flatMap(({ key, connector }) => connectorForms(key, connector))]
+  const applications = await connectorApplicationStates(db, identity, served.filter((item) => isConsentBinding(item.origin)))
+  const formsOf = ({ key, connector }: (typeof served)[number]) => {
+    const application = applications.get(key)
+    return connectorForms(key, connector).map((form) => ({ ...form, ...(application ? { application } : {}) }))
+  }
+  return [...connectorAccountForms(), ...served.flatMap(formsOf)]
 }
 
 /** Les formulaires d'un connecteur déclaré, nommé `connector` (son nom, ou la clé d'un connecteur privé), un par accès. */
@@ -197,6 +217,19 @@ export function applicationMissing(label: string): PlatformError {
   return new PlatformError("not_enabled", `Connecting ${label} needs the OAuth application of this application, which is not configured. Ask whoever runs this application to configure it.`)
 }
 
+/** Ce qu'un consentement ouvre : le connecteur vu par le moteur, son application, et pour un connecteur privé sa liaison et où dire son refus. */
+type ConsentOpening = { definition: DeclaredAccess["definition"]; application: ConsentApplication | null; bound?: { served: BoundConnector; where: ConnectWhere } }
+
+/** L'application OAuth d'un connecteur privé pour un appel, relue en base et posée pour la liaison servie ; sinon le refus nommé. */
+async function privateApplication({ served, where }: NonNullable<ConsentOpening["bound"]>, label: string): Promise<ConsentApplication> {
+  const application = await openConnectorApplication(where.db, where.identity, served)
+  if (typeof application === "string") throw await applicationUnavailable(where, served.key, label)
+  return application
+}
+
+/** Une application partie ou périmée pendant un échange de jeton : dite sous le verrou, refusée une fois qu'il est rendu. */
+const APPLICATION_LOST = "application_lost"
+
 /**
  * Le consentement d'un compte `oauth2_user`, ouvert pour un appel : l'application OAuth de l'hôte, le jeton de
  * rafraîchissement (le secret du compte, `secret_ciphertext`), le jeton d'accès (`token_ciphertext`), et leurs
@@ -205,15 +238,13 @@ export function applicationMissing(label: string): PlatformError {
  * consentement qui ne vaut plus passe le compte en `error`, la raison dans `status_reason`, s'il est encore actif (un
  * compte désactivé entre-temps le reste, avec sa raison) et sauf si une reconnexion l'a déjà remplacé ; ses jetons
  * restent, rien ne les purge. Le compte s'ouvre avec sa marque (`remedy` : le compte,
- * s'il est celui de l'appelant, et à qui demander).
+ * s'il est celui de l'appelant, et à qui demander). Pour un connecteur privé (`bound`), l'application est celle de
+ * l'organisation, relue sous le verrou juste avant chaque échange : un jeton rangé sous une application neuve ne part
+ * jamais avec l'ancienne, et une application retirée arrête l'échange.
  */
-async function consentOpener(
-  db: PlatformDb,
-  remedy: MarkRemedy,
-  declared: Pick<DeclaredAccess, "definition" | "application">,
-  row: SecretRow | undefined,
-): Promise<() => Promise<AccountCredential>> {
-  const { definition, application } = declared
+async function consentOpener(db: PlatformDb, remedy: MarkRemedy, opening: ConsentOpening, row: SecretRow | undefined): Promise<() => Promise<AccountCredential>> {
+  const { definition, bound } = opening
+  const application = bound ? await privateApplication(bound, definition.label) : opening.application
   if (!application) throw applicationMissing(definition.label)
   const { account, own } = remedy
   if (!row?.secret) throw await remedy.refuse(`Account « ${account.label} » is not connected yet.`)
@@ -226,13 +257,25 @@ async function consentOpener(
       const opened = decryptCredential(id, cipher)
       return "fields" in opened ? opened.fields : {}
     }
-    const secret: OpenedSecret = { fields: fieldsIn(ciphertext), version }
+    const secret: OpenedSecret = { fields: fieldsIn(ciphertext), version, origin: bound?.served.origin ?? null }
     // Un secret rouvert sous le verrou des échanges porte le jeton de rafraîchissement qu'un renouvellement concurrent a rangé.
-    const tokens = tokenStore(db, id, secret, (cipher) => {
+    const reopen = (cipher: string) => {
       const fields = fieldsIn(cipher)
       consent.refreshToken = fields.refresh_token ?? null
       return fields
-    })
+    }
+    const store = tokenStore(db, { accountId: id, privateOrgId: bound?.where.identity.org.id ?? null }, secret, bound ? { reopen, underLock: (sql) => reread(sql, bound) } : { reopen })
+    const reread = async (sql: Tx, { served, where }: NonNullable<ConsentOpening["bound"]>) => {
+      const found = await applicationIn(sql, where.identity.org.id, served)
+      if (typeof found === "string") throw new PlatformError("not_enabled", `The OAuth application of ${definition.label} is ${found}.`, { reason: APPLICATION_LOST })
+      consent.application = found
+    }
+    // Le refus nomme les administrateurs, qu'il lit en base : une fois le verrou et sa transaction rendus.
+    const lost = async (error: unknown): Promise<never> => {
+      if (bound && isPlatformError(error) && error.details?.reason === APPLICATION_LOST) throw await applicationUnavailable(bound.where, bound.served.key, definition.label)
+      throw error
+    }
+    const tokens: AccountCredential["tokens"] = { ...store, exclusive: (boundMs, run) => store.exclusive(boundMs, run).catch(lost) }
     const consent: ConsentCredential = {
       application,
       refreshToken: secret.fields.refresh_token ?? null,
@@ -271,8 +314,15 @@ export async function ownConsentCredential(
   const who = () => describeOwner(db, identity, account.owner)
   const refuse = reconnectRefuser(where, access.definition.name, account, true)
   const remedy: MarkRemedy = { account, own: true, reconnect: true, hostKey: false, use: "call", who, refuse, refuseKey: keyRefuser(where, access.definition.name, account) }
-  return (await consentOpener(db, remedy, access, row))()
+  return (await consentOpener(db, remedy, { definition: access.definition, application: access.application }, row))()
 }
+
+/**
+ * Qui envoie le secret : le connecteur (sa clé pour un privé) et la liaison de la définition qui part, celle que porte sa
+ * fonction préparée (`privateConnector.origin`) ; `null` pour un connecteur de l'instance. `scope` : la vue déjà lue,
+ * quand la définition en vient (la sonde).
+ */
+export type CredentialSender = { connector: string; origin: string | null; scope?: ConnectorScope }
 
 /**
  * Le compte d'un appel à un connecteur réel déclaré, lu après sa résolution et avant tout récapitulatif ; rend de quoi
@@ -286,11 +336,14 @@ export async function ownConsentCredential(
  * geste (`connectRefusal`). Les champs de l'hôte (`holder: host`) se lisent à
  * l'ouverture et s'ajoutent à ceux du compte ; l'identifiant va à l'adresse de base, jamais à un argument. Un compte
  * marqué (clé refusée, crédits épuisés) n'est pas refusé ici : il s'ouvre avec sa marque, que l'appel pose ou lève, et
- * dont le refus dépend de `use` (`markRefusal`). Le compte d'un connecteur privé dont l'origine a changé depuis la saisie
- * de son secret mène à la saisie de sa clé (`reason: reconnect`) : son secret ne part jamais vers une autre origine.
+ * dont le refus dépend de `use` (`markRefusal`). Pour un connecteur privé, rien ne part hors de la liaison de la définition
+ * qui envoie (`sender.origin`) : elle doit être celle servie (une version enregistrée pendant l'appel : `conflict`, à
+ * rappeler), celle du secret du compte (sinon la saisie de sa clé, ou sa reconnexion, `reason: reconnect`), et celle de
+ * l'application OAuth (`application_missing`, `application_stale`), contrôlées avant tout déchiffrement.
  */
-export async function liveCredential(where: ConnectWhere, account: CallAccount, connector: string, use: CredentialUse): Promise<() => Promise<AccountCredential>> {
+export async function liveCredential(where: ConnectWhere, account: CallAccount, sender: CredentialSender, use: CredentialUse): Promise<() => Promise<AccountCredential>> {
   const { db, identity } = where
+  const { connector } = sender
   const who = () => describeOwner(db, identity, account.owner)
   if (account.mode === "simule") {
     throw new PlatformError(
@@ -298,11 +351,16 @@ export async function liveCredential(where: ConnectWhere, account: CallAccount, 
       `Account « ${account.label} » is simulated, but ${connector} is a live connector: it runs on live accounts only. Ask ${await who()} to connect a live account.`,
     )
   }
-  const scope = await connectorScopeFor(db, identity, connector)
+  const scope = sender.scope ?? (await connectorScopeFor(db, identity, connector))
   const connectorDeclared = scope.declared(connector)
   if (!connectorDeclared) {
     console.error(`[platform] call: live connector ${connector} is not declared`)
     throw new PlatformError("internal", "Internal error.")
+  }
+  const origin = scope.secretOrigin(connector)
+  if (sender.origin !== origin) {
+    console.error(`[platform] liveCredential: connector ${connector} was saved with other addresses during this call, nothing sent`)
+    throw new PlatformError("conflict", `${connectorDeclared.definition.label} was changed meanwhile: nothing was sent. Call again.`, { reason: "definition_changed" })
   }
   // Le compte s'ouvre et se signe par l'accès qu'il retient, jamais par un autre.
   const declared = accountAccess(connectorDeclared, account)
@@ -314,9 +372,15 @@ export async function liveCredential(where: ConnectWhere, account: CallAccount, 
   const reconnect = consent || declared.definition.accountIdentity !== undefined
   const hostKey = accountFieldNames(declared.definition).length === 0
   const remedy: MarkRemedy = { account, own, reconnect, hostKey, use, who, refuse: reconnectRefuser(where, connector, account, own), refuseKey: keyRefuser(where, connector, account) }
+  if (origin !== null && row?.secret && row.secret_origin !== origin) {
+    const label = declared.definition.label
+    if (consent) throw await remedy.refuse(`The way ${label} connects changed since account « ${account.label} » was set: it must be connected again, nothing was sent.`)
+    throw await remedy.refuseKey("reconnect", `The address of ${label} changed since the key of account « ${account.label} » was set: the key must be set again, nothing was sent.`)
+  }
   if (consent) {
     // Un compte partagé (règle d'accès) sert aussi à d'autres que sa personne : seule elle peut le (re)connecter.
-    return consentOpener(db, remedy, declared, row)
+    const bound = origin === null ? undefined : { served: { key: connector, origin }, where }
+    return consentOpener(db, remedy, { definition: declared.definition, application: declared.application, bound }, row)
   }
   if (!row) {
     console.error(`[platform] liveCredential: account ${account.id} resolved but not read back`)
@@ -324,11 +388,6 @@ export async function liveCredential(where: ConnectWhere, account: CallAccount, 
   }
   // Un compte sans champ à lui (tous fournis par l'hôte) n'a pas de secret : il n'en exige pas.
   if (!row.secret && !hostKey) throw await remedy.refuseKey("no_account", `Account « ${account.label} » has no secret yet.`)
-  const origin = scope.secretOrigin(connector)
-  if (origin !== null && row.secret && row.secret_origin !== origin) {
-    const label = declared.definition.label
-    throw await remedy.refuseKey("reconnect", `The address of ${label} changed since the key of account « ${account.label} » was set: the key must be set again, nothing was sent.`)
-  }
   readHostFields(declared, identity.org)
   const linkedId = declared.definition.accountIdentity ? await linkedIdOf(db, account, declared, remedy.refuse) : undefined
   const checked = accountSettings(declared.definition, row.settings)
@@ -347,7 +406,7 @@ export async function liveCredential(where: ConnectWhere, account: CallAccount, 
   return async () => {
     const fields = ciphertext ? fieldsOf(declared, decryptCredential(account.id, ciphertext)) : {}
     await refuseMissing(Object.keys(fields))
-    const tokens = tokenStore(db, account.id, { fields, version }, (cipher) => fieldsOf(declared, decryptCredential(account.id, cipher)))
+    const tokens = tokenStore(db, { accountId: account.id, privateOrgId: origin === null ? null : identity.org.id }, { fields, version, origin }, { reopen: (cipher) => fieldsOf(declared, decryptCredential(account.id, cipher)) })
     return { fields: { ...fields, ...readHostFields(declared, identity.org) }, settings: checked.settings, tokens, mark, ...(linkedId !== undefined ? { linkedId } : {}) }
   }
 }

@@ -13,6 +13,7 @@ import {
   lastHostSignature,
   loggedArgs,
   MAX_LOGGED_ARGS_CHARS,
+  openedEntry,
   writeJournal,
 } from "../../packages/plateforme/server/journal"
 
@@ -28,6 +29,24 @@ const IDENTITY: Identity = {
 
 afterEach(() => {
   vi.restoreAllMocks()
+})
+
+// La définition d'un connecteur privé ne laisse que son empreinte (`connecteurs-prives.md` § Journal) ; le reste est intact.
+describe("openedEntry and private connector definitions", () => {
+  const args = (params: unknown) => openedEntry(IDENTITY, { method: "tools/call", params, userAgent: null }).args
+  const reduced = { sha256: expect.stringMatching(/^[0-9a-f]{64}$/), bytes: expect.any(Number) }
+
+  it("should reduce a definition to its fingerprint and keep what says which call it was", () => {
+    const definition = { connector: { name: "custom_erp" }, functions: [] }
+    expect(args({ function: "private_api.save", arguments: { definition, base_version: 2 }, confirm: true })).toEqual({ function: "private_api.save", arguments: { definition: reduced, base_version: 2 }, confirm: true })
+  })
+
+  it("should leave alone a page under private_api and a definition of anything else", () => {
+    const page = { path: "private_api/notes", kind: "page", title: "Notes", publish: true, ops: [{ op: "append", text: "x" }] }
+    expect(args(page)).toEqual(page)
+    const other = { function: "erp.save_term", arguments: { definition: "A chair has four legs.", term: "chair" } }
+    expect(args(other)).toEqual(other)
+  })
 })
 
 // De petits arguments gardés tels quels : le cas courant de toute ligne de journal (`tests/integration/api-handler.test.ts`).

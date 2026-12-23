@@ -27,6 +27,9 @@
 // suite des ajoutés : « Peut lire · invité de Ventes », lue seulement (le niveau se règle sur le dossier, ou par un accès
 // propre ajouté ici). Un invité qui a aussi un accès propre à la page garde sa ligne, qui dit « Lit aussi toute l'équipe
 // Ventes ». Toute l'organisation reste dans « Accès par défaut », qui montre déjà le niveau qu'elle hérite.
+//
+// 2026-12-18 (décidé par JB) : ajouter une équipe à un contenu de son propre Privé pose d'abord « Passer dans
+// <équipe> ? » (`passage-au-partage.tsx`) ; « Partager depuis mon Privé » garde le partage d'avant.
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { ACCESS_LEVEL_NAMES, setNodeRuleSchema, type AccessLevelName, type NodeRulesView } from "../../schemas"
 import { appelerPlateforme } from "../api/client"
@@ -42,6 +45,7 @@ import { ChampDAjoutDAcces, nomDuCandidat, type Candidat } from "./champ-d-ajout
 import { NIVEAUX_D_ACCES, PARTAGE } from "./libelles"
 import { MembresDeLEquipe, useNiveauxDesMembres, type NiveauxDesMembres } from "./niveau-d-un-membre"
 import { ChoixDuNiveau, EtiquetteDeLigne, MarqueDuSujet, NiveauLu, optionDuNiveau, SectionDuPartage } from "./partage-visuel"
+import { usePassageAuPartage, type PassageAuPartage } from "./passage-au-partage"
 
 /**
  * L'ancre du panneau : l'intertitre « Partager avec », qui reçoit le focus quand la relecture emporte le contrôle
@@ -63,6 +67,8 @@ const cleDuSujet = (kind: "user" | "team", id: string) => `${kind}:${id}`
 const cleDeLInvite = (invite: InviteLu) => cleDuSujet(invite.kind === "person" ? "user" : "team", invite.id)
 
 type Envoi = { methode: "POST" | "DELETE"; ressource: string; corps?: unknown }
+
+type ProposerLePassage = ReturnType<typeof usePassageAuPartage>["proposer"]
 
 /**
  * L'envoi d'un geste : la réponse lue, l'annonce ou le refus posé (dit par `refus`, les phrases propres au
@@ -91,17 +97,25 @@ function useRepliApresSucces<T extends HTMLElement>() {
   return { geste, apresUnSucces }
 }
 
-/** « Ajouter une personne ou une équipe » : le champ commun, qui pose ici la règle d'un nœud, en lecture. */
-function AjoutDAcces({ chemin, candidats, envoyer, enCours }: { chemin: string; candidats: Candidat[]; envoyer: Envoyer; enCours: boolean }) {
+/**
+ * « Ajouter une personne ou une équipe » : le champ commun, qui pose ici la règle d'un nœud, en lecture. `proposer` : une
+ * équipe ajoutée à un contenu de son Privé reçoit d'abord la question du passage (`passage-au-partage.tsx`), qui partage
+ * ensuite, ou non ; le champ garde alors son texte.
+ */
+function AjoutDAcces({ chemin, candidats, envoyer, enCours, proposer }: { chemin: string; candidats: Candidat[]; envoyer: Envoyer; enCours: boolean; proposer: ProposerLePassage }) {
   const { geste, apresUnSucces } = useRepliApresSucces<HTMLInputElement>()
 
   async function ajouter(candidat: Candidat) {
     const corps = setNodeRuleSchema.safeParse({ path: chemin, subject: { kind: candidat.kind, id: candidat.id }, level: "read" })
     if (!corps.success) return false
-    apresUnSucces.current = false
-    const abouti = await envoyer({ methode: "POST", ressource: "rules", corps: corps.data }, PARTAGE.ajoute(nomDuCandidat(candidat)))
-    apresUnSucces.current = abouti
-    return abouti
+    const partager = async () => {
+      apresUnSucces.current = false
+      const abouti = await envoyer({ methode: "POST", ressource: "rules", corps: corps.data }, PARTAGE.ajoute(nomDuCandidat(candidat)))
+      apresUnSucces.current = abouti
+      return abouti
+    }
+    if (await proposer(candidat, partager)) return false
+    return partager()
   }
 
   return <ChampDAjoutDAcces ref={geste} candidats={candidats} ajouter={ajouter} enCours={enCours} />
@@ -244,10 +258,16 @@ export type PartageDuNoeudProps = {
   nomOrganisation: string
   /** Faux pour la racine (« Droits de Tout le monde… ») : elle ne se partage pas sur le web, le panneau n'en montre que les droits. */
   surLeWeb?: boolean
+  /**
+   * Les dossiers des équipes et le préfixe des pages : partager un contenu de son Privé avec une équipe propose d'abord
+   * d'y passer (décidé par JB le 18/12/2026). Absent, l'équipe s'ajoute sans question.
+   */
+  passage?: PassageAuPartage
 }
 
-export function PartageDuNoeud({ noeud, sujets, gestionAccordable, moi, nomOrganisation, surLeWeb = true }: PartageDuNoeudProps) {
+export function PartageDuNoeud({ noeud, sujets, gestionAccordable, moi, nomOrganisation, surLeWeb = true, passage }: PartageDuNoeudProps) {
   const rafraichir = useRafraichir()
+  const question = usePassageAuPartage(noeud, moi, passage)
   const [annonce, setAnnonce] = useState("")
   const [erreur, setErreur] = useState("")
   const [enCours, setEnCours] = useState(false)
@@ -308,7 +328,8 @@ export function PartageDuNoeud({ noeud, sujets, gestionAccordable, moi, nomOrgan
         <>
           <hr className="oto-separator" data-orientation="horizontal" />
           <SectionDuPartage id={ANCRE} titre={PARTAGE.partagerAvec}>
-            {gere && <AjoutDAcces chemin={noeud.path} candidats={candidatsDe(sujets, noeud.rules)} envoyer={envoyer} enCours={enCours} />}
+            {gere && <AjoutDAcces chemin={noeud.path} candidats={candidatsDe(sujets, noeud.rules)} envoyer={envoyer} enCours={enCours} proposer={question.proposer} />}
+            {question.dialogue}
             <ListeDesAcces regles={ajoutes} equipe={ligneDeLEquipe} invites={invites} herites={herites} chemin={noeud.path} gere={gere} niveaux={niveaux} moi={moi} envoyer={envoyer} enCours={enCours} />
             <NiveauxIllisibles niveaux={lusDesMembres} />
           </SectionDuPartage>

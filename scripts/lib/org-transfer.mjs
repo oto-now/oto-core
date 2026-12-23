@@ -269,16 +269,18 @@ NEVER_EXPORTED.push('hosted_link_requests')
 // par leur auteur ; un fichier en transit reste hors de l'export, sa trace aussi.
 // Les travaux en tâche de fond (`20261022230000`), chiffrés sous la clé de la source : un travail se relance. L'état de l'email groupé des commentaires (`20261112090000`) : l'hôte cible a son relais et sa tâche horaire, l'organisation importée y repart sans envoi passé.
 // L'API de l'hôte (`host_apis`, fonctions d'un hôte) : un réglage de l'équipe plateforme, refait sur l'hôte cible par l'administration.
-// Les connecteurs privés (`private_connectors`, leurs versions) : écrits par l'équipe plateforme seule, comme l'API de
+// Les connecteurs privés (`private_connectors`, leurs versions, leur application OAuth, chiffrée sous la clé de la source et saisie de nouveau) : écrits par l'équipe plateforme seule, comme l'API de
 // l'hôte ; refaits sur l'hôte cible par l'administration, où leur définition se relit et se réenregistre. Leurs comptes
 // et leurs activations restent aussi hors de l'export (`notPrivate`).
 // Les sièges désignés d'un connecteur à clé de l'hôte (`connector_seats`) : bornés par la capacité que l'hôte vend à
 // l'organisation, qu'un import ne porte pas ; un administrateur les désigne de nouveau sur l'hôte cible. Les identifiants
 // libérés en attente de suppression chez le tiers (`hosted_releases`) : sans organisation, propres à l'hôte qui paie la clé.
-NEVER_EXPORTED.push('account_share_events', 'erased_files', 'jobs', 'comment_mails', 'comment_mail_items', 'host_apis', 'private_connectors', 'private_connector_versions', 'connector_seats', 'hosted_releases')
+NEVER_EXPORTED.push('account_share_events', 'erased_files', 'jobs', 'comment_mails', 'comment_mail_items', 'host_apis', 'private_connectors', 'private_connector_versions', 'private_connector_applications', 'connector_seats', 'hosted_releases')
 // Le grand livre de la clé de l'hôte (`usage_ledger`) : ce que la clé de l'hôte source a servi, que cet hôte facture ;
 // l'hôte cible n'a rien servi de ce passé.
 NEVER_EXPORTED.push('usage_ledger')
+// La file des objets à retirer du stockage (`file_removals`) : des clés du bucket de la source, que sa purge vide.
+NEVER_EXPORTED.push('file_removals')
 
 /** @param {string} name */
 function tableSpec(name) {

@@ -21,6 +21,7 @@ import { nodePublicLink } from "../nodes/public-link-function"
 import { nodeAccess, nodeShareFunction } from "../nodes/share-functions"
 import { nodeTrash } from "../nodes/trash"
 import { nodeWriteMany } from "../nodes/write-many"
+import { privateApiRead, privateApiSave } from "../private-connectors/functions"
 import { tableAggregate } from "../tables/aggregate"
 import { tableClaim } from "../tables/claim"
 import { tableDeleteRows } from "../tables/delete-rows"
@@ -99,6 +100,9 @@ export function packageFunctions(): CatalogFunction[] {
     teamSharesFunction,
     // Les membres et les équipes d'une organisation, sous le jeton de la personne qui agit.
     ...memberFunctions,
+    // La rédaction d'un connecteur privé, servie à l'équipe plateforme seule (`staffOnly`).
+    privateApiRead,
+    privateApiSave,
   ]
 }
 
@@ -107,12 +111,22 @@ export function packageFunctions(): CatalogFunction[] {
  * `callFunction` court. Toute porte qui sert un assistant (`find`, `read`, `call`, exemples de `call`, procédures) lit
  * celui-ci ; les écrans et l'activation lisent `catalogFunctions()`. Quand l'hôte a déclaré sa surface
  * (`registerHostSurface`), une fonction du paquet qu'il n'a pas nommée n'y est pas : elle n'est ni trouvée, ni décrite,
- * ni exécutée, ni citée en suite.
+ * ni exécutée, ni citée en suite. Sans les fonctions de l'équipe plateforme (`staffFunctions`), que seul le catalogue
+ * d'une personne porte (`org-catalog.ts`).
  */
 export function assistantFunctions(): CatalogFunction[] {
+  return [...servedPackageFunctions(), ...hostFunctions()].filter((fn) => fn.serverOnly !== true && fn.staffOnly !== true)
+}
+
+/** Les fonctions servies à l'équipe plateforme seule (`staffOnly`), selon la surface de l'hôte comme les autres. */
+export function staffFunctions(): CatalogFunction[] {
+  return servedPackageFunctions().filter((fn) => fn.staffOnly === true)
+}
+
+/** Les fonctions du paquet que la surface de l'hôte (`registerHostSurface`) sert ; toutes sans elle. */
+function servedPackageFunctions(): CatalogFunction[] {
   const surface = hostSurface()
-  const own = surface ? packageFunctions().filter((fn) => surface.functions.includes(fn.name)) : packageFunctions()
-  return [...own, ...hostFunctions()].filter((fn) => fn.serverOnly !== true)
+  return surface ? packageFunctions().filter((fn) => surface.functions.includes(fn.name)) : packageFunctions()
 }
 
 /**
@@ -160,6 +174,7 @@ export const NATIVE_READ_RUNS: ReadonlySet<string> = new Set([
   "node.check",
   "node.describe",
   "node.tree",
+  "private_api.read",
   "table.aggregate",
   "table.rows",
   "table.schema",

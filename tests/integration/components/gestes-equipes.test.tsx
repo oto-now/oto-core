@@ -230,6 +230,8 @@ describe("member gestures (AC6 to AC9)", () => {
       "Pour revenir, il faudra l'inviter à nouveau.",
     ])
     expect(question.getByRole("button", { name: "Retirer de Démo" })).toBeInTheDocument()
+    // À la largeur d'un `Dialog` : le geste nomme l'organisation, qui ne tenait pas dans les 400 px de `sm`.
+    expect(screen.getByRole("dialog", { name: "Retirer Claire Morel ?" })).toHaveAttribute("data-size", "md")
     expect(fetchMock).not.toHaveBeenCalled()
   })
 

@@ -72,6 +72,25 @@ describe("EcranConnexionDUnConnecteur, the key of an existing account", () => {
   })
 })
 
+describe("EcranConnexionDUnConnecteur, a private connector whose OAuth application is not ready", () => {
+  const URL_DE_L_ECRAN = "https://acme.example.test/admin/connectors"
+  const etape = (state: "missing" | "stale", administrators: { name: string }[]) => ({
+    data: { kind: "authorize" as const, gesture: "oauth" as const, connector: "custom_0a1b2c3d", label: "ERP", space: "me", application: { state, url: URL_DE_L_ECRAN, administrators } },
+  })
+
+  it("should offer no button, and say what is missing, whom to ask, and where an administrator registers it", () => {
+    const { rerender } = render(<EcranConnexionDUnConnecteur outil="custom_erp" resultat={etape("missing", [{ name: "Ada Martin" }, { name: "Paul Durand" }])} reessayer="/connect/custom_0a1b2c3d" />)
+    expect(screen.getByText("La connexion à ERP n'est pas encore prête. Un administrateur doit d'abord enregistrer son application OAuth.")).toBeInTheDocument()
+    expect(screen.getByText("À demander à : Ada Martin, Paul Durand.")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Ouvrez l'écran Connecteurs" })).toHaveAttribute("href", URL_DE_L_ECRAN)
+    expect(screen.getAllByRole("button").map((bouton) => bouton.getAttribute("aria-label"))).toEqual(["Copier le lien de l'écran Connecteurs"])
+
+    rerender(<EcranConnexionDUnConnecteur outil="custom_erp" resultat={etape("stale", [])} reessayer="/connect/custom_0a1b2c3d" />)
+    expect(screen.getByText("La connexion à ERP est suspendue. Un administrateur doit enregistrer de nouveau son application OAuth.")).toBeInTheDocument()
+    expect(screen.queryByText(/À demander à/)).toBeNull()
+  })
+})
+
 describe("EcranConnexionDUnConnecteur, a connector with several accesses", () => {
   // Servis dans l'ordre de la déclaration, la clé d'abord : l'écran les range soi d'abord.
   const ACCES = [

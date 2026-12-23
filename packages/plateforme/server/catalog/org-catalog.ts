@@ -18,7 +18,12 @@ import { namedConnector, privateCatalogFunctions, servedPrivateConnectors } from
 import type { ToolOutput } from "../tool-output"
 import { contractNames } from "./contracts"
 import type { CatalogFunction } from "./define"
-import { assistantFunctions, isActive } from "./registry"
+import { assistantFunctions, isActive, staffFunctions } from "./registry"
+
+/** Le catalogue de l'instance pour une personne : ses fonctions réservées à l'équipe plateforme n'y sont que pour elle. */
+function instanceFunctions(identity: Identity): CatalogFunction[] {
+  return identity.isStaff ? [...assistantFunctions(), ...staffFunctions()] : assistantFunctions()
+}
 
 /**
  * Ce que voit l'assistant dans l'organisation de `identity` : l'instance, puis l'API de son hôte, puis ses connecteurs
@@ -26,7 +31,8 @@ import { assistantFunctions, isActive } from "./registry"
  * refuse le document) : elle n'est pas lue. Avec `names`, le catalogue où chercher ces seuls noms.
  */
 export async function orgAssistantFunctions(db: PlatformDb, identity: Identity, names?: readonly string[]): Promise<CatalogFunction[]> {
-  const served = oidcMode() ? [...assistantFunctions(), ...(await hostApiFunctions(db, identity))] : assistantFunctions()
+  const own = instanceFunctions(identity)
+  const served = oidcMode() ? [...own, ...(await hostApiFunctions(db, identity))] : own
   // Pour des noms donnés (`call`, `read`, une procédure) : une fonction privée est servie sous le préfixe réservé, d'autres
   // noms ne les lisent pas.
   if (names !== undefined && !names.some((name) => name.trim().toLowerCase().startsWith(PREFIX))) return served
@@ -52,7 +58,7 @@ export async function visibleOrgFunctions(db: PlatformDb, identity: Identity, vi
   const readHost = visibility.kind === "visible" || (visibility.kind === "unavailable" && served.length > 0)
   const hostFunctions = readHost ? await hostApiFunctions(db, identity) : []
   const host = visibility.kind === "visible" ? visibleHostFunctions(hostFunctions, visibility) : []
-  const instance = assistantFunctions()
+  const instance = instanceFunctions(identity)
   return { instance: [...instance, ...privateCatalogFunctions(served, [...instance, ...hostFunctions])], host, visibility }
 }
 

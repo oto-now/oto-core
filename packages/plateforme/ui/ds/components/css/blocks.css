@@ -156,7 +156,7 @@ ol.oto-block-steps {
 /* Le numéro rythme, il ne parle pas, comme la puce du lecteur ; `tabular-nums` garde 9 et 10 à l'aplomb. */
 .oto-block-steps > li::marker {
   color: var(--faint);
-  font-size: 0.85em;
+  font-size: max(11px, 0.85em);
   font-variant-numeric: tabular-nums;
 }
 

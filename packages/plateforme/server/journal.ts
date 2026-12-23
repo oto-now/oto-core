@@ -8,6 +8,7 @@
 // posé sur chaque ligne. Retiré : la colonne `client_name` (→ `host`, H29). Repris d'Oto
 // (`oto_mcp/calllog.py`) : masquage par nom de clé, à profondeur bornée ; retiré : HMAC corrélable
 // et `run_id`.
+import { createHash } from "node:crypto"
 import type { StaffCaller } from "./admin/context"
 import type { Database, Json } from "./database"
 import type { PlatformDb } from "./db"
@@ -141,6 +142,40 @@ export function loggedArgs(args: unknown): Json {
   return { _truncated: true, head: clip(text, MAX_LOGGED_ARGS_CHARS) }
 }
 
+/** L'empreinte d'une valeur trop lourde ou trop sensible pour le journal : son SHA-256 et sa taille, jamais son contenu. */
+export function fingerprint(value: unknown): { sha256: string; bytes: number } {
+  const text = typeof value === "string" ? value : (JSON.stringify(value) ?? "")
+  return { sha256: createHash("sha256").update(text).digest("hex"), bytes: Buffer.byteLength(text) }
+}
+
+/** Le nom d'une fonction qui rédige un connecteur privé, même mal écrit (`private_api_act.save`) ; jamais un chemin de page. */
+const DEFINITION_CALL = /^private_?api(_act)?\.[a-z0-9_]+$/
+/** Ce qu'une ligne garde en clair d'un tel appel ; tout le reste, à sa place ou non, est réduit à son empreinte. */
+const DEFINITION_CALL_KEPT: ReadonlySet<string> = new Set(["ctx", "function", "path", "team", "account", "confirm", "namespace", "version", "base_version", "cursor"])
+
+/** Vrai pour une définition de connecteur, en objet ou en texte JSON. */
+const isDefinition = (value: unknown): boolean =>
+  typeof value === "string" ? /"(connector|functions)"\s*:/.test(value) : isJsonObject(value) && ("connector" in value || "functions" in value)
+
+/** Les champs d'un appel, chacun réduit à son empreinte quand `reduced` le dit. */
+const fingerprintedFields = (fields: Record<string, unknown>, reduced: (key: string, value: unknown) => boolean) =>
+  Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, reduced(key, value) ? fingerprint(value) : value]))
+
+/**
+ * Les arguments d'un appel sans la définition de connecteur privé qu'ils portent (`connecteurs-prives.md` § Journal), dès
+ * l'ouverture de la ligne : un appel refusé avant la fonction (droits, forme, place, nom mal écrit) ne la garde pas non plus.
+ */
+function withoutDefinition(params: unknown): unknown {
+  if (!isJsonObject(params)) return params
+  const { arguments: args, ...fields } = params
+  const named = [params.function, params.path].some((name) => typeof name === "string" && DEFINITION_CALL.test(name.trim().toLowerCase()))
+  // Sous un autre nom, la définition se reconnaît à sa forme : sous sa clé, ou à la place des arguments.
+  const reduced = (key: string, value: unknown) => (named ? !DEFINITION_CALL_KEPT.has(key) || typeof value === "object" : key === "definition" && isDefinition(value))
+  const whole = isJsonObject(args) ? "connector" in args && "functions" in args : args !== undefined && (named || isDefinition(args))
+  const kept = whole ? fingerprint(args) : isJsonObject(args) ? fingerprintedFields(args, reduced) : args
+  return { ...fingerprintedFields(fields, reduced), ...(args === undefined ? {} : { arguments: kept }) }
+}
+
 /**
  * Le début de la ligne d'une requête d'un membre (H07) : qui, quoi, arguments masqués et bornés, et leur taille réelle.
  * Commun à la porte MCP et à l'appel d'une fonction par le serveur de l'hôte (`callFunction`).
@@ -151,7 +186,7 @@ export function openedEntry(identity: Identity, request: { method: string; param
     user_id: identity.user.id,
     user_agent: request.userAgent,
     method: request.method,
-    args: loggedArgs(withoutConfirmToken(request.params ?? {})),
+    args: loggedArgs(withoutDefinition(withoutConfirmToken(request.params ?? {}))),
     args_chars: JSON.stringify(request.params ?? {}).length,
   }
 }

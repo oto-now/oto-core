@@ -47,7 +47,7 @@
   font-size: var(--fs-2xs);
 }
 
-/* Le lecteur, le corps d'un document en lecture (`.oto-island-body[data-reading]` est dans `islands.css`, ses enfants ici) : de l'air entre les blocs plutôt que dans l'interligne ; les blocs lus tiennent dans une colonne centrée à la mesure du texte, qu'un tableau seul déborde des deux côtés (plus bas). */
+/* Le lecteur, le corps d'un document en lecture (`.oto-island-body[data-reading]` est dans `islands.css`, ses enfants ici ; sa taille de texte, réglage de la personne, dans `oto.css § Taille du texte des pages`) : de l'air entre les blocs plutôt que dans l'interligne ; les blocs lus tiennent dans une colonne centrée à la mesure du texte, qu'un tableau seul déborde des deux côtés (plus bas). */
 
 /* Tout est scopé par `.oto-island-body[data-reading]`, et c'est obligatoire : le reset (`.oto h2`, `.oto p`, `.oto ul`, (0,1,1)) bat une simple classe, et sans le préfixe les intertitres se collent et les puces disparaissent, sans erreur. */
 
@@ -93,7 +93,7 @@
 .oto-island-body[data-reading="blocs"] :is(.oto-reader-para, .oto-reader-list) { max-inline-size: none; }
 .oto-island-body[data-reading] .oto-reader-list > li { margin-block-end: var(--space-1-5); list-style: inherit; }
 .oto-island-body[data-reading] .oto-reader-list > li:last-child { margin-block-end: 0; }
-.oto-island-body[data-reading] .oto-reader-list > li::marker { color: var(--faint); font-size: 0.85em; }
+.oto-island-body[data-reading] .oto-reader-list > li::marker { color: var(--faint); font-size: max(11px, 0.85em); }
 
 /* Le pendant décimal (`ordered`) : seul le marqueur change, `tabular-nums` garde 9 et 10 à l'aplomb ; le sélecteur porte `ol`, (0,0,1) de plus, pour battre le `disc` de la règle sœur au même scope. */
 .oto-island-body[data-reading] ol.oto-reader-list { list-style: decimal; }

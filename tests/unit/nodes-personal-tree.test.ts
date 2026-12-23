@@ -176,27 +176,29 @@ describe.skipIf(!sqlConfigured)(portable("personal space, screens and tree on a 
       expect(malformed.calls).toEqual([])
     })
 
-    it("should build the visible tree by path, reattach a node under an invisible parent, and bound it after the filter (AC36)", { timeout: TREE_TIMEOUT }, async () => {
+    it("should build the visible tree in the order of the siblings, reattach a node under an invisible parent, and bound it after the filter (AC36)", { timeout: TREE_TIMEOUT }, async () => {
       await content(base([{ path: "ventes/brouillon", status: "draft", revision: 0 }], [{ node: "support/faq", user: "claire", level: "read" }]))
       const { tree, truncated } = await visibleTree(await ref.db("claire"), who("claire"))
       const shape = (nodes: TreeNode[]): unknown[] => nodes.map((node) => (node.children.length > 0 ? [node.path, shape(node.children)] : node.path))
+      // Les frères dans l'ordre de leur position, posée en fin de liste à leur création (migration 20261222080758), puis
+      // par chemin ; `support/faq`, rattachée à la racine, garde la position qu'elle a dans son dossier.
       expect(shape(tree)).toEqual([
         [
           "guide",
           [
-            "annonces",
-            "conseil",
-            "contexte",
             ["private", [["private/claire", ["private/claire/notes"]]]],
+            "contexte",
             "support/faq",
-            ["ventes", ["ventes/brouillon", "ventes/contexte", ["ventes/devis", ["ventes/devis/modele"]], "ventes/tarifs"]],
+            "annonces",
+            ["ventes", ["ventes/contexte", ["ventes/devis", ["ventes/devis/modele"]], "ventes/tarifs", "ventes/brouillon"]],
+            "conseil",
           ],
         ],
       ])
       expect(truncated).toBe(false)
       const [root] = tree
       expect(root.children.find((node) => node.path === "contexte")).toMatchObject({ kind: "context", status: "published" })
-      expect(root.children.find((node) => node.path === "ventes")?.children[0]).toMatchObject({ path: "ventes/brouillon", status: "draft" })
+      expect(root.children.find((node) => node.path === "ventes")?.children.at(-1)).toMatchObject({ path: "ventes/brouillon", status: "draft" })
 
       // La borne de 5 000 compte les nœuds gardés (HN-E01S07-8) : 1 001 nœuds invisibles de Marc trient en
       // tête, devant 5 000 visibles ; une borne posée avant le filtre en perdrait, ou dirait l'arbre tronqué.
@@ -220,7 +222,7 @@ describe.skipIf(!sqlConfigured)(portable("personal space, screens and tree on a 
       const ada = await ref.db("ada")
       // Membre d'aucune équipe : « Tout le monde », son espace et la page que la règle d'organisation partage (AC-b1).
       expect(shape((await visibleTree(ada, who("ada"))).tree)).toEqual([
-        ["guide", ["annonces", "conseil", "contexte", ["private", ["private/ada"]], "support/faq"]],
+        ["guide", [["private", ["private/ada"]], "contexte", "support/faq", "annonces", "conseil"]],
       ])
       // La gestion de l'administratrice reste entière hors de l'arbre (AC-b2).
       expect(await nodeLevels(ada, who("ada"), [ref.nodeId("ventes/devis")])).toEqual(new Map([[ref.nodeId("ventes/devis"), ACCESS_LEVELS.manage]]))
@@ -230,12 +232,12 @@ describe.skipIf(!sqlConfigured)(portable("personal space, screens and tree on a 
         [
           "guide",
           [
-            "annonces",
-            "conseil",
-            "contexte",
             ["private", ["private/ada"]],
+            "contexte",
             "support/faq",
+            "annonces",
             ["ventes", ["ventes/contexte", ["ventes/devis", ["ventes/devis/modele"]], "ventes/tarifs"]],
+            "conseil",
           ],
         ],
       ])

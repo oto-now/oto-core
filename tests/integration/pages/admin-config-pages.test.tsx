@@ -20,6 +20,7 @@ import {
   listShares,
   listTeams,
   loadNode,
+  orgConnectorApplications,
   orgConnectorSeats,
   previewContext,
   type Identity,
@@ -28,10 +29,10 @@ import {
 import ConnecteursPage, { metadata as connecteursMetadata } from "@/app/(dashboard)/admin/connectors/page"
 import OrganisationPage, { metadata as organisationMetadata } from "@/app/(dashboard)/admin/organization/page"
 import AdminPage from "@/app/(dashboard)/admin/page"
-import { getPlatformIdentitySafely, type PlatformSession } from "@/lib/plateforme/session"
+import { getPlatformIdentitySafely, getRequestOrigin, type PlatformSession } from "@/lib/plateforme/session"
 import { simulerLesDialogues } from "../../helpers/dialogue"
 
-vi.mock("@/lib/plateforme/session", () => ({ getPlatformIdentitySafely: vi.fn() }))
+vi.mock("@/lib/plateforme/session", () => ({ getPlatformIdentitySafely: vi.fn(), getRequestOrigin: vi.fn(async () => "https://demo.example.test") }))
 
 vi.mock("@/lib/actions/auth", () => ({ logoutAction: vi.fn() }))
 
@@ -60,6 +61,8 @@ vi.mock("@otomata_tech/oto_platform/server", async (importOriginal) => ({
   orgConnectorAccountForms: vi.fn(async () => (await importOriginal<typeof import("@otomata_tech/oto_platform/server")>()).connectorAccountForms()),
   // Les sièges des services payés par l'application : aucun ici, sauf pour leurs propres cas.
   orgConnectorSeats: vi.fn(async () => []),
+  // L'application OAuth des connecteurs privés : aucune ici, sauf pour son propre cas.
+  orgConnectorApplications: vi.fn(async () => []),
   loadNode: vi.fn(),
   // L'aperçu du Contexte servi de la même page (E05-S13, lot A), vide ici.
   previewContext: vi.fn(async () => ({ text: "", blocks: [], budget: 20_000, served: null, candidates: [] })),
@@ -280,6 +283,21 @@ describe("/admin/* pages of the dashboard (AC1)", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Connecteurs")
     expect(errors.mock.calls.flat().join(" ")).toContain("[admin/connectors] the seats could not be read")
     errors.mockRestore()
+  })
+
+  it("should read the OAuth applications of the private connectors with the public address of the request, or none when it is not known, and show each to the administrator", async () => {
+    vi.mocked(getPlatformIdentitySafely).mockResolvedValue(connecte("admin"))
+    vi.mocked(orgConnectorApplications).mockResolvedValueOnce([
+      { connector: "custom_0a1b2c3d", label: "ERP", state: "missing", clientId: null, updatedAt: null, sentTo: "id.erp.example", otherAddresses: [], boundTo: "liaison", redirectUri: "https://demo.example.test/retour" },
+    ])
+    render(await ConnecteursPage({}))
+    expect(orgConnectorApplications).toHaveBeenLastCalledWith(SESSION.db, identite("admin"), { origin: "https://demo.example.test" })
+    expect(within(screen.getByRole("region", { name: "Application OAuth de ERP" })).getByText("https://demo.example.test/retour")).toBeInTheDocument()
+    cleanup()
+
+    vi.mocked(getRequestOrigin).mockResolvedValueOnce(null)
+    render(await ConnecteursPage({}))
+    expect(orgConnectorApplications).toHaveBeenLastCalledWith(SESSION.db, identite("admin"), { origin: null })
   })
 
   it.each(PAGES)("should send a visitor without a session from $nom to /login, and say a failed identity", async ({ rendre }) => {

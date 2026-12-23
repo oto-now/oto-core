@@ -112,6 +112,29 @@ export function decryptJobText(subject: string, column: string, ciphertext: stri
   }
 }
 
+/** La colonne du secret d'une application OAuth (`private_connector_applications`), liée à son chiffré. */
+const APPLICATION_SECRET_COLUMN = "client_secret_ciphertext"
+
+/**
+ * Le chiffré du secret de l'application OAuth d'un connecteur privé (`private-connectors/application.ts`), lié à ce
+ * connecteur (`connectorId`, sa ligne) : copié sur un autre, il ne s'ouvre pas.
+ */
+export function encryptApplicationSecret(connectorId: string, secret: string, env: Env = process.env): string {
+  return seal(vaultKey(env), connectorId, APPLICATION_SECRET_COLUMN, secret)
+}
+
+/** Le secret de l'application OAuth d'un connecteur privé ; illisible, panne de l'hôte, sans le chiffré au log. */
+export function decryptApplicationSecret(connectorId: string, ciphertext: string, env: Env = process.env): string {
+  const keys = decryptionKeys(env)
+  try {
+    return open(keys, connectorId, APPLICATION_SECRET_COLUMN, ciphertext).text
+  } catch (error) {
+    if (!(error instanceof VaultError)) throw error
+    console.error(`[platform] vault: OAuth application of private connector ${connectorId} unreadable (another key, another connector or an unknown format)`)
+    throw new PlatformError("internal", "Internal error.")
+  }
+}
+
 /**
  * L'empreinte d'un texte par la clé de l'hôte (HMAC-SHA-256, préfixe `job/`) : deux travaux identiques ont la même, et nul
  * ne la refait sans la clé, ni ne retrouve les arguments d'un travail depuis elle.

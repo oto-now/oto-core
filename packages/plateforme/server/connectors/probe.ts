@@ -170,13 +170,15 @@ export async function probeAccount(db: PlatformDb, identity: Identity, input: un
   const row = await managedAccount(db, identity, id, { service: "probeAccount", gesture: "Probing" })
   // Bloqué, ou payé par la clé de l'hôte sans adoption : le test d'un compte ne joint pas le tiers (`closed`, `not_adopted`).
   await requireUsableConnector(db, identity, row.connector)
-  const connector = (await connectorScopeFor(db, identity, row.connector)).declared(row.connector)
+  // Une seule vue : la définition jouée et la liaison du secret viennent de la même version.
+  const scope = await connectorScopeFor(db, identity, row.connector)
+  const connector = scope.declared(row.connector)
   // La sonde de l'accès que le compte retient, jouée par lui.
   const declared = connector ? accountAccess(connector, { label: row.label, access: row.access }) : null
   if (!declared?.probe) throw noProbe(row.connector)
   countProbe(identity)
   const account = { id, label: row.label, ...(row.access !== null ? { access: row.access } : {}), mode: accountMode(row.mode), owner: accountOwner(row) }
-  const open = async () => (await liveCredential({ db, identity, origin: options.origin }, account, row.connector, "probe"))()
+  const open = async () => (await liveCredential({ db, identity, origin: options.origin }, account, { connector: row.connector, origin: scope.secretOrigin(row.connector), scope }, "probe"))()
   const health = await runProbe(declared, id, open, `connector ${row.connector}: account ${id}`)
   const [kept] = await inTransaction(
     db,

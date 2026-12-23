@@ -15,6 +15,7 @@ import { memoryFileStore, type MemoryFileStore } from "../../packages/plateforme
 import { pendingMigrations, pendingReason, privateFolderPending, privateFolderSuite } from "../helpers/pending-migrations"
 import { platformTables } from "../helpers/platform-tables"
 import { hex } from "../helpers/plateforme"
+import { ERP_BINDING } from "../helpers/private-connectors"
 import { createSqlFixtures, SQL_SKIP_REASON, sqlConfigured, type SqlFixtures, type SqlReferenceOrg, type SqlUser } from "../helpers/sql"
 
 const privatePending = await privateFolderPending()
@@ -81,7 +82,11 @@ describe.skipIf(!sqlConfigured || privatePending)(name(SUITE), () => {
     const [consumed] = await admin<{ id: string }[]>`
       insert into platform.files (org_id, node_id, name, mime, size, status, created_by, expires_at)
       values (${org.org.id}, null, 'envoye.csv', 'text/csv', 3, 'ready', ${claire.id}, ${inMinutes(60)}) returning id`
-    await admin`delete from platform.files where id = ${consumed.id}`
+    // Son objet entre en file (`file_removals`), daté de demain : la purge d'une autre suite, sur la même base, l'y laisse.
+    await admin.begin(async (tx) => {
+      await tx`delete from platform.files where id = ${consumed.id}`
+      await tx`update platform.file_removals set queued_at = now() + interval '1 day' where file_id = ${consumed.id}`
+    })
     await admin`
       insert into platform.upload_tickets (org_id, user_id, token_hash, form_token_hash, kind, mode, target_path, expires_at)
       values (${org.org.id}, ${claire.id}, ${sha()}, ${sha()}, 'file', 'attach', 'ventes/offre', ${inMinutes(15)})`
@@ -116,6 +121,10 @@ describe.skipIf(!sqlConfigured || privatePending)(name(SUITE), () => {
     await admin`
       with c as (insert into platform.private_connectors (org_id, name, namespace, version) values (${org.org.id}, ${`custom_${hex(4)}`}, 'custom_erp', 1) returning id, org_id)
       insert into platform.private_connector_versions (private_connector_id, org_id, version, document) select id, org_id, 1, '{}'::jsonb from c`
+    // Son application OAuth : écrite par le serveur seul, son secret chiffré (factice ici).
+    await admin`
+      insert into platform.private_connector_applications (private_connector_id, org_id, client_id, client_secret_ciphertext, secret_origin)
+      select id, org_id, 'client', 'v2:sealed', ${ERP_BINDING} from platform.private_connectors where org_id = ${org.org.id}`
     await admin`insert into platform.pseudonym_orgs (org_id, salt, witness) values (${org.org.id}, ${randomBytes(12).toString("hex")}, 'abcd')`
     await admin`insert into platform.member_exclusions (org_id, user_id) values (${org.org.id}, ${(await fx.createUser()).id})`
     // À une équipe : le déclencheur de `20261202185231` en écrit la ligne de `invitation_teams`.

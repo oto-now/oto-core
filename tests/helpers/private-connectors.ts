@@ -68,3 +68,46 @@ export function erpDefinition(namespace: string = ERP) {
     ],
   }
 }
+
+/** Les adresses de l'ERP fictif quand chacun y connecte son compte, une par rôle (`binding.ts`). */
+export const ERP_OAUTH = {
+  authorize: "https://login.exemple.test/authorize",
+  token: "https://auth.exemple.test/token",
+  api: "https://erp.exemple.test/api",
+  identity: "https://id.exemple.test/me",
+} as const
+
+/** La liaison de `erpConsentDefinition()`. */
+export const ERP_BINDING = "oauth2_user token=https://auth.exemple.test authorize=https://login.exemple.test api=https://erp.exemple.test identity=https://id.exemple.test"
+
+/**
+ * Le même ERP, où chacun connecte son compte (`oauth2_user`) : un jeton de rafraîchissement qui tourne, une ressource en
+ * forme d'adresse, et qui a consenti lu à une adresse. `auth`, `connector` : ce qu'un test y change.
+ */
+export function erpConsentDefinition(changed: { auth?: Record<string, unknown>; connector?: Record<string, unknown> } = {}, namespace: string = ERP) {
+  const erp = erpDefinition(namespace)
+  // Sans champ : le schéma de la lib refuse `credential` à un consentement.
+  const connector: Partial<typeof erp.connector> = { ...erp.connector }
+  delete connector.credential
+  return {
+    ...erp,
+    connector: {
+      ...connector,
+      auth: {
+        kind: "oauth2_user",
+        authorize_url: ERP_OAUTH.authorize,
+        token_url: ERP_OAUTH.token,
+        client_auth: "body",
+        scopes: ["openid", "produits.read"],
+        pkce: "S256",
+        refresh: "refresh_token",
+        rotates: true,
+        resource: ERP_OAUTH.api,
+        identity: { url: ERP_OAUTH.identity, path: "email", scopes: ["openid"] },
+        ...changed.auth,
+      } as Record<string, unknown>,
+      modes: ["byo_user"],
+      ...changed.connector,
+    },
+  }
+}

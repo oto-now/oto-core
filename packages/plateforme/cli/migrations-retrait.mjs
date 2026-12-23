@@ -97,9 +97,11 @@ const MENTION_FORM = 'attendu « -- retrait: platform.<objet>[, platform.<objet>
  * rend sa ligne (`line`), son texte (`text`), ses objets normalisés comme le contrôle les lit (`objects`, guillemets
  * retirés, minuscules hors guillemets) et sa version (`since`) ; une mention mal écrite rend `problem`, et ses objets
  * quand ils se lisent. Exportée pour la réunion des migrations d'une version (`scripts/lib/reunion-des-migrations.mjs`).
+ * Un fichier en CRLF (checkout Windows) se lit comme en LF : en JavaScript, `.` ne prend pas `\r`, et une ligne qui le
+ * garderait ne serait plus un commentaire pour l'en-tête ni une mention.
  */
 export function retraitMentions(sql) {
-  const lines = sql.split('\n')
+  const lines = sql.split(/\r?\n/)
   const end = lines.findIndex((raw) => !/^\s*(?:--.*)?$/.test(raw))
   return lines
     .slice(0, end === -1 ? lines.length : end)
