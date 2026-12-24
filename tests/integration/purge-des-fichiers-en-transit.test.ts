@@ -135,6 +135,8 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     const first = await purge(refusing)
     const afterFirst = { tried: tried.filter((key) => ids.map(keyOf).includes(key)).sort(), left: left(), rows: await Promise.all(ids.map(rowOf)), traces: await traces() }
     refused.clear()
+    // L'adresse d'envoi expirée : l'entrée part avec son objet.
+    await fx.admin`update platform.file_removals set queued_at = now() - interval '11 minutes' where file_id in ${fx.admin(ids)}`
     const second = await purge(refusing)
 
     expect({ code: first.code, named: ids.map((id) => first.errors.join("\n").includes(keyOf(id))), ...afterFirst, traces: afterFirst.traces.length }).toEqual({
@@ -169,6 +171,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     const first = await purge(bucket)
     const afterFirst = { code: first.code, lines: first.errors.length, said: first.errors.join().includes("arrêtée après 3 lots de suite"), batches: Math.ceil(calls.remove / 8), list: calls.list, waiting: await waiting(), objects: store.objects.size }
     silent = false
+    await fx.admin`update platform.file_removals set queued_at = now() - interval '11 minutes' where file_id in ${fx.admin(ids)}`
     const second = await purge(bucket)
 
     expect({ afterFirst, second: { code: second.code, waiting: await waiting(), objects: store.objects.size } }).toEqual({
@@ -185,6 +188,12 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     const bucket: MemoryFileStore = { ...store, remove: (key) => (passing.has(key) || !store.objects.has(key) ? store.remove(key) : Promise.reject(new Error("storage remove refused (test)"))) }
     const pass = (from: string) => purgeTransit({ sql: fx.admin, store: bucket, from, only: [o.org.id] })
     const first = "00000000-0000-0000-0000-000000000000"
+
+    // Une file à lui, où les entrées récentes des cas d'avant ne se mêlent pas aux lots ; adresses d'envoi expirées :
+    // l'entrée d'un objet retiré part avec lui.
+    await fx.admin`delete from platform.file_removals where org_id = ${o.org.id}`
+    await fx.admin`delete from platform.files where id in ${fx.admin(ids)}`
+    await fx.admin`update platform.file_removals set queued_at = now() - interval '11 minutes' where file_id in ${fx.admin(ids)}`
 
     const isolated = await pass(first)
     const left = ids.filter((_, at) => at % 8 !== 0)
@@ -349,6 +358,19 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     await purge(store)
 
     expect({ first, then: { queued: await queued(id), object: store.objects.has(keyOf(id)) } }).toEqual({ first: { queued: 1, object: true }, then: { queued: 0, object: false } })
+  })
+
+  it("should remove again an object sent back to its address after its removal, and let its entry go once the address has expired", async () => {
+    const store = memoryFileStore()
+    const id = await seedFile(store, { transit: false })
+    await fx.admin`delete from platform.files where id = ${id}`
+    await purge(store)
+    const first = { queued: await queued(id), object: store.objects.has(keyOf(id)) }
+    await store.put(keyOf(id), new Uint8Array([9]), "text/csv")
+    await fx.admin`update platform.file_removals set queued_at = now() - interval '11 minutes' where file_id = ${id}`
+    await purge(store)
+
+    expect({ first, then: { queued: await queued(id), object: store.objects.has(keyOf(id)) } }).toEqual({ first: { queued: 1, object: false }, then: { queued: 0, object: false } })
   })
 
   it("should show the queue to no member, and let none write it", async () => {

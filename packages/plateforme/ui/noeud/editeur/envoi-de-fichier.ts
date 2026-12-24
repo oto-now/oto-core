@@ -68,6 +68,7 @@ const REFUS = {
  */
 export function messageDEnvoi(erreur: ErreurPlateforme, fichier: Pick<File, "name" | "size">, hote: readonly string[]): string {
   if (erreur.raison === "content_mismatch") return FICHIERS.contenuDifferent
+  if (erreur.raison === "envoi_bloque") return FICHIERS.envoiBloque
   if (erreur.code === "invalid_arguments" && admis(fichier.name, hote)) return FICHIERS.nomRefuse
   if (erreur.code === "too_large" && erreur.raison === undefined && fichier.size < 1) return FICHIERS.vide
   // Le quota de l'organisation, posé par l'hôte (E12-S02), que le refus porte en octets ; 10 Go sinon.
@@ -102,8 +103,11 @@ function envoyerAuStockage(upload: FileUpload["upload"], fichier: File, progress
       if (evenement.lengthComputable) progresser(evenement.loaded / evenement.total)
     }
     // Un refus du stockage est une panne pour la personne : « Le stockage des fichiers ne répond pas. »
-    requete.onload = () => resolve(requete.status >= 200 && requete.status < 300 ? "ok" : { code: "internal", statut: requete.status })
-    requete.onerror = () => resolve({ code: "reseau", statut: 0 })
+    // 412 : un objet est déjà à cette adresse, qui n'en prend qu'un (le navigateur a rejoué un envoi dont la réponse s'est
+    // perdue) ; la confirmation relit l'objet et juge.
+    requete.onload = () => resolve((requete.status >= 200 && requete.status < 300) || requete.status === 412 ? "ok" : { code: "internal", statut: requete.status })
+    // Le navigateur ne dit pas pourquoi : réseau coupé, ou adresse de l'application que le stockage n'admet pas (CORS).
+    requete.onerror = () => resolve({ code: "reseau", raison: "envoi_bloque", statut: 0 })
     requete.onabort = () => resolve("annule")
     signal.addEventListener("abort", () => requete.abort(), { once: true })
     requete.send(fichier)

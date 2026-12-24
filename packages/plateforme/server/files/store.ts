@@ -18,8 +18,9 @@ export type ObjectResponse = { contentType: string; disposition: string; /** Dur
 
 export type FileStore = {
   /**
-   * URL présignée d'envoi (`PUT`), valable `UPLOAD_URL_SECONDS` ; `content-length` et `content-type` y sont
-   * signés (ADR-016 § 4). `headers` : ce que l'envoi doit porter (le navigateur pose seul `content-length`).
+   * URL présignée d'envoi (`PUT`), valable `UPLOAD_URL_SECONDS`, pour un seul envoi : `content-length`, `content-type` et
+   * `WRITE_ONCE` y sont signés (ADR-016 § 4), et le stockage répond 412 dès que l'objet existe. `headers` : ce que l'envoi
+   * doit porter (le navigateur pose seul `content-length`).
    */
   uploadUrl(key: string, object: ObjectHead): Promise<{ url: string; headers: Record<string, string> }>
   /** URL présignée de lecture (`GET`), valable `READ_URL_SECONDS`, type et disposition signés. */
@@ -41,6 +42,9 @@ export type FileStore = {
 
 /** 5 minutes pour envoyer (ADR-016 § 4). */
 export const UPLOAD_URL_SECONDS = 300
+
+/** L'écriture conditionnelle d'un envoi : elle ne passe que si aucun objet n'est à cette adresse (`If-None-Match`, RFC 9110). */
+export const WRITE_ONCE = { "if-none-match": "*" } as const
 
 /** 60 secondes pour lire (ADR-016 § 5) : une URL rejouable par qui la détient, le temps d'une redirection. */
 export const READ_URL_SECONDS = 60
