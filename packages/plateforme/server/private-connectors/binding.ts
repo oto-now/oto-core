@@ -6,6 +6,9 @@
 // un rôle qui change ne se verrait pas, et un secret partirait où nul ne l'a accepté. Pur, sans import : lu par la
 // déclaration, les comptes et les textes sans fermer de cycle.
 
+/** La clé interne d'un connecteur privé, celle que nomment ses comptes (`platform.private_connectors.name`). */
+export const PRIVATE_KEY = /^custom_[0-9a-f]{8}$/
+
 /** Ce que reçoit une adresse d'un consentement, dans l'ordre où la liaison les écrit. */
 export const BOUND_ROLES = ["token", "authorize", "api", "identity"] as const
 export type BoundRole = (typeof BOUND_ROLES)[number]

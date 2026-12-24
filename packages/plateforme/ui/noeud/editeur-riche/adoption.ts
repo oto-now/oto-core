@@ -19,6 +19,15 @@ export function positionDuRang(doc: Noeud, rang: number): number {
   return position
 }
 
+/** Les places des blocs neufs d'une écriture en route, après une transaction ; `null` : le bloc n'est plus dans le document. */
+export function placesSuivies(positions: EnVol["positions"], tr: Transaction): EnVol["positions"] {
+  return positions.map((position) => {
+    if (position === null) return null
+    const suite = tr.mapping.mapResult(position, 1)
+    return suite.deleted ? null : suite.pos
+  })
+}
+
 /** `tenus` avec `id` placé juste après `ancre` (`null` : en tête). */
 function placerApres(tenus: ReadonlyMap<string, Tenu>, ancre: string | null, id: string, tenu: Tenu): Map<string, Tenu> {
   const ordre = [...tenus.entries()].filter(([un]) => un !== id)

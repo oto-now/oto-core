@@ -4,10 +4,12 @@
 // connecteur, et la liaison pour laquelle elle a été saisie (`binding.ts`) : servie sous une autre, elle est périmée et
 // ne part plus, jusqu'à sa nouvelle saisie. Lue à chaque usage, jamais gardée en mémoire : une application remplacée ou
 // retirée cesse de servir tout de suite, sur tous les processus. Sans ce module, un connecteur privé ne pourrait être
-// qu'à clé. Le secret n'est jamais rendu, ni par un service, ni par un refus, ni par un journal, ni par un log ; le
+// qu'à clé. L'hôte peut fournir celle d'un connecteur précis (`privateOauthApplications`) : elle passe alors avant celle
+// de la base, et rien ne se saisit. Le secret n'est jamais rendu, ni par un service, ni par un refus, ni par un journal, ni par un log ; le
 // client (`client_id`) n'est lu ici que pour l'envoi au tiers (sa vue d'administrateur : `application-view.ts`).
 import { connectorApplicationRefSchema, connectorApplicationSchema } from "../../schemas/connectors"
 import { isOrgAdmin } from "../access"
+import { hostPrivateApplication } from "../catalog/connector-source"
 import type { PlatformDb } from "../db"
 import { changedMeanwhile, inTransaction, invalidInput, PlatformError } from "../errors"
 import type { Identity } from "../identity"
@@ -59,7 +61,7 @@ function applicationSaid(label: string, state: Exclude<ApplicationState, "ready"
 
 /**
  * L'état de l'application de chacun de ces connecteurs privés, par clé, pour tout membre : lu sur la liaison seule, sous
- * sa session, sans le client ni le chiffré.
+ * sa session, sans le client ni le chiffré ; prête quand l'hôte la fournit.
  */
 export async function connectorApplicationStates(db: PlatformDb, identity: Identity, served: readonly BoundConnector[]): Promise<Map<string, ApplicationState>> {
   if (served.length === 0) return new Map()
@@ -68,21 +70,26 @@ export async function connectorApplicationStates(db: PlatformDb, identity: Ident
       from platform.private_connector_applications a join platform.private_connectors c on c.id = a.private_connector_id
      where c.org_id = ${identity.org.id} and c.name = any(${served.map((item) => item.key)}::text[])`)
   const bound = new Map(rows.map((row) => [row.name, row.secret_origin]))
-  return new Map(served.map((item) => [item.key, stateOf(bound.get(item.key), item.origin)]))
+  return new Map(served.map((item) => [item.key, hostPrivateApplication(item) ? "ready" : stateOf(bound.get(item.key), item.origin)]))
 }
 
+/** Un connecteur servi et son application en base, dont les trois colonnes sont nulles ensemble sans elle. */
+type ApplicationIn = { id: string } & ({ client_id: string; client_secret_ciphertext: string; secret_origin: string } | { client_id: null; client_secret_ciphertext: null; secret_origin: null })
+
 /**
- * L'application du connecteur privé, déchiffrée pour un envoi au tiers, seulement si elle est posée pour la liaison
+ * L'application du connecteur privé : celle de l'hôte sous sa liaison, tant que le connecteur est servi ; sinon celle de l'organisation, déchiffrée pour un envoi au tiers, seulement si elle est posée pour la liaison
  * servie ; sinon son état, que l'appelant dit par son refus. `sql` : une transaction du rôle du serveur, seul à lire le
  * client et le chiffré ; sous le verrou des échanges d'un compte, celle du verrou.
  */
 export async function applicationIn(sql: Tx, orgId: string, served: BoundConnector): Promise<ConsentApplication | Exclude<ApplicationState, "ready">> {
-  const [row] = await sql<{ id: string; client_id: string; client_secret_ciphertext: string; secret_origin: string }[]>`
+  const [row] = await sql<ApplicationIn[]>`
     select c.id, a.client_id, a.client_secret_ciphertext, a.secret_origin
-      from platform.private_connector_applications a join platform.private_connectors c on c.id = a.private_connector_id
+      from platform.private_connectors c left join platform.private_connector_applications a on a.private_connector_id = c.id
      where c.org_id = ${orgId} and c.name = ${served.key} and c.removed_at is null`
-  const state = stateOf(row?.secret_origin, served.origin)
-  if (state !== "ready") return state
+  const given = row ? hostPrivateApplication(served) : null
+  if (given) return given
+  if (!row || row.secret_origin === null) return "missing"
+  if (row.secret_origin !== served.origin) return "stale"
   return {
     clientId: row.client_id,
     clientSecret: decryptApplicationSecret(row.id, row.client_secret_ciphertext),
@@ -124,7 +131,7 @@ async function consentConnector(db: PlatformDb, identity: Identity, key: string)
  * identifiant, ou envoyé à une nouvelle adresse sans ressaisie, serait la fuite que la liaison empêche. `bound_to` : la
  * liaison que l'écran montrait ; si une version l'a changée depuis, `conflict` (`definition_changed`), rien n'est écrit :
  * l'administrateur engage la destination qu'il a lue. Refus, tous avant l'écriture : non administrateur (`forbidden`),
- * saisie ou connecteur sans consentement (`invalid_arguments`), connecteur inconnu ou retiré (`not_found`) ; retiré pendant
+ * saisie, connecteur sans consentement ou dont l'hôte fournit l'application (`invalid_arguments`), connecteur inconnu ou retiré (`not_found`) ; retiré pendant
  * l'écriture, `conflict`, rien n'est gardé.
  */
 export async function setConnectorApplication(db: PlatformDb, identity: Identity, input: unknown): Promise<void> {
@@ -134,6 +141,8 @@ export async function setConnectorApplication(db: PlatformDb, identity: Identity
   const { connector: key, client_id: clientId, client_secret: secret, bound_to: boundTo } = parsed.data
   const served = await consentConnector(db, identity, key)
   const { label } = served.connector.definition
+  // Gardé, ce secret ne servirait pas : celui de l'hôte passe avant.
+  if (hostPrivateApplication(served)) throw new PlatformError("invalid_arguments", `The OAuth application of ${label} is given by this application: there is nothing to register.`)
   if (boundTo !== served.origin) {
     throw new PlatformError("conflict", `The addresses of ${label} changed meanwhile: nothing was saved. Reload the page, check where the secret goes, then enter it again.`, {
       reason: "definition_changed",

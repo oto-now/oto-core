@@ -12,7 +12,8 @@
 // relire la page (`lire`, par défaut `GET nodes/view`), quand aucune écriture de l'éditeur n'est en vol, et la relecture
 // se fond dans le document (`fusion.ts`). Un bloc touché des deux côtés passe en conflit : rien ne part tant qu'un
 // conflit reste ouvert, comme dans l'éditeur actuel (HN-E05S08-3) ; il se règle par `enregistrerLeTexteFinal`,
-// `reinsererMonTexte` ou `abandonnerMonTexte`. Un refus de révision fait relire la page, puis repartir.
+// `reinsererMonTexte` ou `abandonnerMonTexte`, ou se lève quand une édition de texte efface le bloc : sa version
+// enregistrée reparaît (`EDITEUR.blocGarde`). Un refus de révision fait relire la page, puis repartir.
 import type { Node as Noeud } from "@tiptap/pm/model"
 import type { EditorState, Transaction } from "@tiptap/pm/state"
 import type { BlockView, NodeView } from "../../../schemas"
@@ -23,9 +24,9 @@ import { avecTexte, type BlocEdite } from "../editeur/modele"
 import { alerteDuRefus, type AlerteDeRefus } from "../editeur/operations"
 import { EDITEUR } from "../libelles"
 import { EDITEUR_RICHE } from "./libelles"
-import { adopter, positionDuRang, type EnVol } from "./adoption"
-import { blocDuNoeud, differenceDuDocument, noeudDuBloc, type BlocRetenu } from "./document"
-import { avecIdentite, fusionner, META_EXTERNE, trouver, type ConflitDuBloc, type Servi, type Tenu } from "./fusion"
+import { adopter, placesSuivies, positionDuRang, type EnVol } from "./adoption"
+import { blocDuNoeud, differenceDuDocument, noeudDuBloc, structureChangee, type BlocRetenu } from "./document"
+import { avecIdentite, conflitsEffaces, fusionner, leverLesEffaces, META_EXTERNE, trouver, type ConflitDuBloc, type Servi, type Tenu } from "./fusion"
 
 /** 1 200 ms sans frappe : le différé de l'éditeur actuel (HN-E05S08-1). */
 export const DIFFERE_MS = 1_200
@@ -60,16 +61,6 @@ type Dependances = {
 
 const servisDe = (blocs: readonly (BlockView | Servi)[]): Servi[] => blocs.map(({ id, ref, revision, type, text, data, key }) => ({ id, ref, revision, type, text, data, key }))
 
-/** La structure du document a changé : un bloc ajouté, retiré, déplacé ou changé de forme. */
-function structureChangee(avant: Noeud, apres: Noeud): boolean {
-  if (avant.childCount !== apres.childCount) return true
-  for (let rang = 0; rang < avant.childCount; rang++) {
-    const [un, autre] = [avant.child(rang), apres.child(rang)]
-    if (un.type !== autre.type || un.attrs.id !== autre.attrs.id || un.attrs.type !== autre.attrs.type) return true
-  }
-  return false
-}
-
 /** La page relue par l'API (`GET nodes/view`), pour un hôte dont la synchronisation n'a pas d'autre lecture. */
 export async function lireLaPage(chemin: string): Promise<PageLue | null> {
   const lue = await appelerPlateforme<NodeView>({ methode: "GET", ressource: `nodes/view?path=${encodeURIComponent(chemin)}` })
@@ -96,6 +87,7 @@ export class SynchronisationDuDocument {
   private numero = 0
   private etat: EtatDeLaSynchronisation
   private readonly abonnes = new Set<() => void>()
+  private readonly suiveurs = new Set<() => void>()
   private readonly retraits: (() => void)[]
 
   constructor(private readonly dependances: Dependances) {
@@ -115,6 +107,12 @@ export class SynchronisationDuDocument {
 
   lire = () => this.etat
 
+  /** Prévient à chaque changement du document tant qu'un conflit est ouvert : son panneau suit la frappe, sans un nouvel état. */
+  suivreLesTextes = (suiveur: () => void) => {
+    this.suiveurs.add(suiveur)
+    return () => void this.suiveurs.delete(suiveur)
+  }
+
   /** Le bloc d'ici d'un bloc servi, tel que le document le montre ; `null` : il n'y est plus. */
   local(id: string): BlocEdite | null {
     const place = trouver(this.dependances.vue.state.doc, id)
@@ -123,14 +121,11 @@ export class SynchronisationDuDocument {
 
   /** Chaque transaction appliquée au document, celles de la synchronisation comprises : la frappe part d'ici. */
   apresTransaction(tr: Transaction): void {
-    if (this.vol && tr.docChanged) {
-      this.vol.positions = this.vol.positions.map((position) => {
-        if (position === null) return null
-        const suite = tr.mapping.mapResult(position, 1)
-        return suite.deleted ? null : suite.pos
-      })
-    }
+    if (this.vol && tr.docChanged) this.vol.positions = placesSuivies(this.vol.positions, tr)
+    if (tr.docChanged && this.conflits.size > 0) for (const suiveur of this.suiveurs) suiveur()
     if (!tr.docChanged || tr.getMeta(META_EXTERNE) === true) return
+    // Après la transaction en cours : la vue finit de l'appliquer avant d'en recevoir une autre.
+    if (conflitsEffaces(tr.doc, this.conflits).length > 0) queueMicrotask(() => this.leverLesConflitsEffaces())
     this.dependances.file.frapper()
     if (structureChangee(tr.before, tr.doc)) this.envoyer()
     else this.differer()
@@ -223,6 +218,17 @@ export class SynchronisationDuDocument {
   /** Le nœud tenu d'un bloc servi (sa version enregistrée), `null` pour un bloc neuf : « Annuler les modifications du bloc ». */
   noeudTenu(id: string): Noeud | null {
     return this.base.get(id)?.noeud ?? null
+  }
+
+  /** Un bloc en conflit que l'édition de texte a effacé : le conflit se lève, la version enregistrée reparaît, et le reste part. */
+  private leverLesConflitsEffaces(): void {
+    const { base, conflits, transaction } = leverLesEffaces(this.dependances.vue.state, this.base, this.conflits)
+    this.base = base
+    this.conflits = conflits
+    if (transaction) this.annonce = { id: ++this.numero, message: EDITEUR.blocGarde }
+    if (transaction) this.dependances.vue.dispatch(transaction)
+    this.publier()
+    if (this.conflits.size === 0) this.envoyer()
   }
 
   private regler(id: string, changer: (tr: Transaction) => void): void {

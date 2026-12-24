@@ -6,7 +6,7 @@
 // Jamais le secret.
 import type { OrgConnectorApplication } from "../../schemas/connectors"
 import { isOrgAdmin } from "../access"
-import { consentReturnOrigin } from "../catalog/connector-source"
+import { consentReturnOrigin, hostPrivateApplication } from "../catalog/connector-source"
 import { connectorConsentRedirectUri } from "../connectors/consent-return"
 import type { PlatformDb } from "../db"
 import { inTransaction, PlatformError } from "../errors"
@@ -54,7 +54,8 @@ function viewOf({ key, origin: boundTo, connector }: ServedPrivateConnector, row
 /**
  * Les applications OAuth des connecteurs privés `oauth2_user` servis à l'organisation, une par connecteur, posée ou non,
  * et celle qu'un connecteur repassé à la clé garde encore (`unused`), pour un administrateur ; une liste vide pour tout autre membre. `origin` : l'origine de l'adresse d'où l'écran est lu,
- * dont dépend l'adresse de retour sans retour commun (`redirectUri` nul sans elle).
+ * dont dépend l'adresse de retour sans retour commun (`redirectUri` nul sans elle). Celle que l'hôte fournit n'y est pas :
+ * il n'y a rien à saisir ni à retirer.
  */
 export async function orgConnectorApplications(db: PlatformDb, identity: Identity, options: { origin: string | null }): Promise<OrgConnectorApplication[]> {
   if (!isOrgAdmin(identity)) return []
@@ -66,6 +67,7 @@ export async function orgConnectorApplications(db: PlatformDb, identity: Identit
       from platform.private_connector_applications a join platform.private_connectors c on c.id = a.private_connector_id
      where c.org_id = ${identity.org.id} and c.name = any(${served.map((item) => item.key)}::text[])`, "server")
   return served.flatMap((item) => {
+    if (hostPrivateApplication(item)) return []
     const row = rows.find((candidate) => candidate.name === item.key)
     if (isConsentBinding(item.origin)) return [viewOf(item, row, options.origin)]
     return row ? [unusedView(item, row)] : []
