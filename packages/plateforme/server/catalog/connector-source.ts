@@ -54,6 +54,13 @@ export type ConnectorScope = {
 
 let declared: readonly DeclaredConnector[] = []
 let returnOrigin: string | null = null
+let privateApplications: ReadonlyMap<string, PrivateApplication> = new Map()
+
+/**
+ * L'application OAuth que l'hôte fournit à un connecteur privé (`privateOauthApplications`) : le client, le secret, et la
+ * liaison pour laquelle il la donne (`private-connectors/binding.ts`), hors de laquelle elle ne part jamais.
+ */
+export type PrivateApplication = OAuthApplication & { readonly boundTo: string }
 
 /** Les connecteurs déclarés, dans l'ordre de la déclaration. */
 export function declaredConnectors(): readonly DeclaredConnector[] {
@@ -72,11 +79,21 @@ export function declaredAccess(connector: DeclaredConnector, access: string | nu
 
 /**
  * Remplace toute la source ; seul appelant : `registerConnectors`, la liste entière et l'origine de retour commune
- * validées (`null` : aucune).
+ * (`null` : aucune) et les applications des connecteurs privés, par clé, validées.
  */
-export function replaceDeclaredConnectors(connectors: readonly DeclaredConnector[], consentReturn: string | null): void {
+export function replaceDeclaredConnectors(connectors: readonly DeclaredConnector[], consentReturn: string | null, applications: ReadonlyMap<string, PrivateApplication>): void {
   declared = [...connectors]
   returnOrigin = consentReturn
+  privateApplications = applications
+}
+
+/**
+ * L'application OAuth que l'hôte fournit à ce connecteur privé, seulement sous la liaison pour laquelle il la donne ;
+ * `null` : aucune, celle que l'organisation enregistre vaut.
+ */
+export function hostPrivateApplication(served: { key: string; origin: string }): OAuthApplication | null {
+  const given = privateApplications.get(served.key)
+  return given !== undefined && given.boundTo === served.origin ? { clientId: given.clientId, clientSecret: given.clientSecret } : null
 }
 
 /**

@@ -1171,6 +1171,48 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect((await callAs("ada", namespace)).data).toMatchObject({ account: { id: former.id } })
   })
 
+  it("should connect each person under the application the host gives, with nothing to enter, for its own connector and organisation only", async () => {
+    const namespace = newNamespace()
+    const document = erpConsentDefinition({}, namespace)
+    const key = await publish(document)
+    // Le même connecteur dans une autre organisation : sa clé est autre, l'application de l'hôte n'est pas pour lui.
+    const foreign = await savePrivateConnector(people.sam.db, await resolveIdentity(people.sam.db, other.host, { userId: people.sam.id, email: people.sam.identity.user.email ?? "" }), document)
+    if (foreign.kind !== "saved") throw new Error(`not saved (${JSON.stringify(foreign)})`)
+    registerConnectors([], { privateOauthApplications: { [key]: { ...application, boundTo: ERP_BINDING } } })
+
+    expect(await connect("lea", key)).toMatchObject({ consent: "connected" })
+    expect((await callAs("lea", namespace)).data).toMatchObject({ result: { items: PRODUCTS } })
+    await expire(key)
+    await callAs("lea", namespace)
+    expect(sentTo(ERP_OAUTH.token).map(formOf).map((form) => [form.get("grant_type"), form.get("client_id")])).toEqual([
+      ["authorization_code", application.clientId],
+      ["refresh_token", application.clientId],
+    ])
+    // Rien à l'écran, rien en base, et une saisie est refusée.
+    expect(await applicationOf(key)).toBeUndefined()
+    const entered = await gate("ada", "POST", `admin/connector-applications/${key}`, { client_id: "a", client_secret: randomUUID(), bound_to: ERP_BINDING })
+    expect(entered.status).toBe(400)
+    expect(await fx.admin`select 1 from platform.private_connector_applications a join platform.private_connectors c on c.id = a.private_connector_id where c.name = ${key}`).toHaveLength(0)
+
+    // Ailleurs : ni servi sous cette clé, ni application pour le sien.
+    expect(await start("ola", key)).toMatchObject({ status: 400, url: "" })
+    expect((await gate("ola", "POST", `admin/connector-applications/${key}`, { client_id: "a", client_secret: randomUUID(), bound_to: ERP_BINDING })).status).toBe(404)
+    expect((await start("ola", foreign.view.key)).error).toMatchObject({ code: "not_enabled", details: { reason: "application_missing" } })
+  })
+
+  it("should no longer send the host's application once an address changed, or once the connector is removed", async () => {
+    const namespace = newNamespace()
+    const key = await publish(erpConsentDefinition({}, namespace))
+    registerConnectors([], { privateOauthApplications: { [key]: { ...application, boundTo: ERP_BINDING } } })
+    await connect("lea", key)
+    await publish(erpConsentDefinition({ auth: { authorize_url: "https://login2.exemple.test/authorize" } }, namespace))
+    const before = net.wire.requests.length
+    expect((await start("lea", key)).error).toMatchObject({ code: "not_enabled", details: { reason: "application_missing" } })
+    await removePrivateConnector(people.sam.db, people.sam.identity, namespace)
+    expect(await start("lea", key)).toMatchObject({ status: 400, url: "" })
+    expect(net.wire.requests).toHaveLength(before)
+  })
+
   it("should leave a connector of the instance as it was: its application given by the host, no binding kept, no application to enter", async () => {
     const instance = `t${hex(4)}`
     await fx.admin`insert into platform.connectors (name, label) values (${instance}, 'Crm')`

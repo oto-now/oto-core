@@ -188,6 +188,40 @@ test.describe("l'éditeur riche", () => {
     await expect(page.locator(".oto-editeur-bloc-selectionne")).toHaveCount(2)
   })
 
+  test("un bloc en conflit effacé par Retour arrière laisse reparaître la version enregistrée, le dit, et le reste s'enregistre", async ({ page }) => {
+    await ouvrirUnConflit(page)
+    const avant = await blocs(page).count()
+    await placer(page, 3)
+    await page.keyboard.press("Backspace")
+    await expect(page.getByLabel("Votre texte, non enregistré")).toHaveCount(0)
+    await expect(page.getByText("Ce bloc a été modifié pendant que vous le supprimiez : il est gardé.")).toBeVisible()
+    await expect(blocs(page)).toHaveCount(avant)
+    await expect(blocs(page).nth(2)).toContainText("Ma version.")
+    await expect(blocs(page).nth(3)).toContainText("relu par l'assistant")
+    // La page s'enregistre de nouveau : le bloc fusionné, puis une frappe ailleurs.
+    await expect.poll(() => page.evaluate(() => window.banc.blocs[2].text), POLL).toContain("Ma version.")
+    await placer(page, 0, "fin")
+    await page.keyboard.insertText(" Et la suite.")
+    await expect.poll(() => page.evaluate(() => window.banc.blocs[0].text), POLL).toContain("Et la suite.")
+  })
+
+  test("le panneau d'un conflit montre le texte du document pendant la frappe, sans attendre la pause", async ({ page }) => {
+    await ouvrirUnConflit(page)
+    await placer(page, 3, "fin")
+    // D'une seule tâche : le texte du panneau est lu avant que l'attente de 1 200 ms ne le rattrape.
+    const lu = await page.evaluate(async () => {
+      const editeur = (globalThis.document.querySelector(".oto-editeur-riche-texte") as HTMLElement & { editor: Editor }).editor
+      const image = () => new Promise((suite) => requestAnimationFrame(suite))
+      // La première frappe dit l'attente à l'éditeur, qui se redessine ; la seconde ne change que le texte.
+      editeur.commands.insertContent(" Une")
+      await image()
+      editeur.commands.insertContent(" suite.")
+      await image()
+      return [...globalThis.document.querySelectorAll("textarea")].map((champ) => champ.value)
+    })
+    expect(lu[0]).toMatch(/Ma version\. Une suite\.$/)
+  })
+
   test("Tab sur la poignée d'une liste sort du bloc ; d'un autre bloc, entre dans son texte ; Maj+Tab du texte revient à la poignée", async ({ page, browserName }) => {
     await blocs(page).nth(5).hover()
     await page.mouse.move(0, 0)
