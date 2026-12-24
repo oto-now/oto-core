@@ -22,13 +22,15 @@ import { loadBlocks } from "../nodes/store"
 import { trashNode } from "../nodes/trash"
 import { writeNodeLazily } from "../nodes/write-lazy"
 import type { WriteOrigin } from "../nodes/write-result"
+import { ownerAtCreation, type SpaceAsked } from "../nodes/write-space"
 import { importRows, inferredHeader } from "../tables/import"
 import { publishedHeader } from "../tables/meta"
 import { countRows } from "../tables/rows"
 import { tableWrite } from "../tables/write"
+import { arrivals, plannedArrival, type Arrival } from "./arrival"
 import { carryFiles } from "./files"
 import type { ImportPlan, PlanNode } from "./formats"
-import { decodeCursor, emptyReport, encodeCursor, refusalOf, type Cursor, type ImportReport } from "./import-report"
+import { decodeCursor, emptyReport, encodeCursor, longTables, refusalOf, tooLong, type Cursor, type ImportReport } from "./import-report"
 import { relinkedCell, rewriteLinks, rewritePrefixes } from "./links"
 
 export { reportLines, type ImportReport } from "./import-report"
@@ -41,7 +43,9 @@ const ROWS_PER_WRITE = 50
 type Run = {
   context: FunctionContext
   plan: ImportPlan
-  args: Required<Pick<TreeImportArgs, "parent" | "root_folder" | "collision">>
+  args: Required<Pick<TreeImportArgs, "parent" | "root_folder" | "collision">> & { space: SpaceAsked }
+  /** Une validation à blanc : les chemins qu'elle aurait créés, jamais écrits ; `null` pour un import. */
+  planned: Set<string> | null
   origin: WriteOrigin
   source: string
   /** Les chemins relatifs des nœuds du plan : une cellule n'est un chemin à recoller que si elle en vaut un. */
@@ -120,10 +124,16 @@ async function placeBeside(run: Run, node: PlanNode, destination: string): Promi
   return placed
 }
 
-/** La création vide d'un nœud au chemin `target`. */
+/** La création vide d'un nœud au chemin `target`, dans l'espace demandé ; à blanc, le chemin est seulement retenu. */
 async function createEmpty(run: Run, node: PlanNode, target: string): Promise<void> {
-  const body = node.kind === "table" ? { header: creationHeader(node) } : {}
-  await writeNodeLazily(run.context.db, run.context.identity, { path: target, kind: node.kind, title: node.title, summary: node.summary, ...body }, run.origin)
+  const long = tooLong(target)
+  if (long !== null) throw new PlatformError("invalid_arguments", long)
+  if (run.planned) run.planned.add(target)
+  else {
+    const body = node.kind === "table" ? { header: creationHeader(node) } : {}
+    const space = run.args.space ? { space: run.args.space } : {}
+    await writeNodeLazily(run.context.db, run.context.identity, { path: target, kind: node.kind, title: node.title, summary: node.summary, ...space, ...body }, run.origin)
+  }
   run.report.created.push(target)
 }
 
@@ -139,13 +149,18 @@ async function reserve(run: Run, node: PlanNode): Promise<void> {
     run.report.notes.push(`${node.path}: its content goes directly under ${run.args.parent}; the root page itself is not created.`)
     return
   }
+  // Avant toute lecture : un chemin trop long ne se cherche pas, et chaque nœud dessous l'est aussi, dit avec sa longueur.
+  const long = tooLong(destination)
+  if (long !== null) return void run.report.refused.push({ path: destination, reason: long })
   const { db, identity } = run.context
   const above = parentPath(destination)
-  if (above !== null && above !== run.args.parent && !(await findNode(db, identity, above))) {
+  const underPlanned = above !== null && run.planned?.has(above) === true
+  if (above !== null && above !== run.args.parent && !underPlanned && !(await findNode(db, identity, above))) {
     run.report.skipped.push({ path: destination, reason: "left out: its parent was not imported" })
     return
   }
-  const existing = await findNode(db, identity, destination)
+  // Sous un nœud qu'un import créerait, rien n'existe encore.
+  const existing = underPlanned ? null : await findNode(db, identity, destination)
   const top = topOf(run, node.path)
   // Un nœud déjà placé par un appel précédent (`continue_from`) est à sa place : il ne se replace pas.
   const suffixed = existing !== null && run.args.collision === "suffix" && top === node.path && run.cursor.placed[node.path] === undefined
@@ -261,7 +276,7 @@ async function fill(run: Run, node: PlanNode): Promise<void> {
   const destination = destinationOf(run, node.path)
   // Un nœud sans contenu (la page d'un dossier, un tableau sans ligne) n'a rien à écrire après sa création.
   const content = node.markdown.trim() !== "" || (node.table?.rows.length ?? 0) > 0 || (node.csv?.rows.length ?? 0) > 0
-  if (destination === null || !content) return
+  if (destination === null || !content || run.planned?.has(destination) || tooLong(destination) !== null) return
   const { db, identity } = run.context
   const found = await findNode(db, identity, destination)
   if (!found || kindOf(found.node) !== node.kind) return
@@ -270,6 +285,7 @@ async function fill(run: Run, node: PlanNode): Promise<void> {
     run.report.skipped.push({ path: destination, reason: "already there, with content" })
     return
   }
+  if (run.planned) return void run.report.updated.push(destination)
   try {
     if (node.kind === "table") {
       if (node.table) await writeTableRows(run, destination, node.table.rows)
@@ -294,7 +310,7 @@ async function fill(run: Run, node: PlanNode): Promise<void> {
 async function finish(run: Run, node: PlanNode): Promise<void> {
   const destination = destinationOf(run, node.path)
   const header = node.table?.header
-  if (destination === null || !header || (!header.lifecycle && !header.closed && !header.proof)) return
+  if (destination === null || !header || run.planned || tooLong(destination) !== null || (!header.lifecycle && !header.closed && !header.proof)) return
   const { db, identity } = run.context
   const found = await findNode(db, identity, destination)
   if (!found || found.node.kind !== "table") return
@@ -317,8 +333,21 @@ function steps(plan: ImportPlan): { pass: "reserve" | "fill" | "finish"; node: P
   ]
 }
 
-/** `nodes` : les nœuds de la source ; `total` et `done` : les étapes (trois passes), pour la reprise ; `roots` : où l'arbre est arrivé. */
-export type ImportRun = { report: ImportReport; total: number; done: number; next: string | null; nodes: number; roots: string[]; elapsedMs: number }
+/**
+ * `nodes` : les nœuds de la source ; `total` et `done` : les étapes (trois passes), pour la reprise ; `roots` : où l'arbre
+ * est arrivé ; `spaces` : qui le voit, une fois fini ; `checkOnly` : une validation à blanc, rien n'est écrit.
+ */
+export type ImportRun = {
+  report: ImportReport
+  total: number
+  done: number
+  next: string | null
+  nodes: number
+  roots: string[]
+  spaces: Arrival[]
+  checkOnly: boolean
+  elapsedMs: number
+}
 
 /**
  * L'import d'un plan sous `parent` : le parent doit exister et se lire ; chaque étape à partir du curseur, jusqu'au bout
@@ -333,11 +362,15 @@ export async function runImport(
   const parent = await findNode(context.db, context.identity, args.parent)
   if (!parent) throw new PlatformError("not_found", `Unknown parent ${args.parent}. Use ${context.identity.org.prefix}_find to locate it.`)
   const collision: TreeCollision = args.collision ?? "skip"
+  const origin: WriteOrigin = { kind: "agent", ctx: context.ctx ?? null }
+  // L'espace demandé que le parent n'admet pas se refuse avant la première création, jamais nœud par nœud.
+  if (args.space) ownerAtCreation(context.identity, { parent: parent.node, space: args.space, origin })
   const run: Run = {
     context,
     plan,
-    args: { parent: parent.node.path, root_folder: args.root_folder ?? true, collision },
-    origin: { kind: "agent", ctx: context.ctx ?? null },
+    args: { parent: parent.node.path, root_folder: args.root_folder ?? true, collision, space: args.space },
+    planned: args.check_only ? new Set() : null,
+    origin,
     source: args.source,
     paths: new Set(plan.nodes.map((node) => node.path)),
     prefixes: plan.sourcePrefix && plan.sourcePrefix !== context.identity.org.prefix ? { from: plan.sourcePrefix, to: context.identity.org.prefix } : null,
@@ -348,7 +381,8 @@ export async function runImport(
   const started = now()
   let step = run.cursor.step
   for (; step < all.length; step++) {
-    if (step > run.cursor.step && now() - started > TIME_BUDGET_MS) break
+    // Une validation à blanc ne se reprend pas : elle ne lit que des chemins, et va au bout.
+    if (!run.planned && step > run.cursor.step && now() - started > TIME_BUDGET_MS) break
     const { pass, node } = all[step]
     if (pass === "reserve") await reserve(run, node)
     else if (pass === "fill") await fill(run, node)
@@ -356,5 +390,14 @@ export async function runImport(
   }
   const next = step < all.length ? encodeCursor({ step, placed: run.cursor.placed }) : null
   const roots = plan.nodes.filter((node) => topOf(run, node.path) === node.path).map((node) => destinationOf(run, node.path) ?? run.args.parent)
-  return { report: run.report, total: all.length, done: step, next, nodes: plan.nodes.length, roots: [...new Set(roots)], elapsedMs: now() - started }
+  let spaces: Arrival[] = []
+  if (run.planned) run.report.notes.push(...(await plannedArrival(context, parent.node, { space: args.space, origin })))
+  else if (!next) {
+    const paths = plan.nodes.flatMap((node) => destinationOf(run, node.path) ?? [])
+    const seen = await arrivals(context, { paths, parent: parent.node, space: args.space })
+    spaces = seen.spaces
+    run.report.notes.push(...seen.notes)
+  }
+  if (!next) run.report.notes.push(...longTables(plan.nodes, (path) => destinationOf(run, path) ?? path))
+  return { report: run.report, total: all.length, done: step, next, nodes: plan.nodes.length, roots: [...new Set(roots)], spaces, checkOnly: run.planned !== null, elapsedMs: now() - started }
 }

@@ -69,6 +69,16 @@ export const treeImportArgsSchema = z.strictObject({
     .max(4_000)
     .optional()
     .describe("The value given by a previous answer that stopped before the end (time limit): the import goes on from there, with the same other arguments (default: from the start)."),
+  space: z
+    .enum(["everyone", "private"])
+    .optional()
+    .describe(
+      'Space of the nodes the import creates, as for write: "everyone" puts them in the shared space, read by the whole organisation (parent must be in it); "private" in your private space. Default: the space of parent in a team or a private space, your private space anywhere else. Nodes already there keep theirs.',
+    ),
+  check_only: z
+    .boolean()
+    .optional()
+    .describe("true writes nothing and answers what the import would do: who would see the tree, the arrival paths over 200 characters, the paths already taken (default false). Use it first on a large tree."),
 })
 
 export type TreeImportArgs = z.infer<typeof treeImportArgsSchema>

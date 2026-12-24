@@ -1,7 +1,11 @@
 // Le rapport d'un import (`node.import_tree`) et le curseur d'une reprise : ce qui est dit de chaque nœud, chaque liste
-// bornée à 30 lignes dans le texte (entière dans les données de la réponse), le refus d'un nœud avec son détail entier, et
+// bornée à 30 lignes dans le texte (et dans les données à ce qu'une réponse transmet), le refus d'un nœud avec son détail entier, et
 // l'étape d'où repartir avec les places déjà choisies. Fichier à part d'`import.ts`, pour la borne de 300 lignes.
+import { NODE_PATH_MAX } from "../../schemas/nodes"
+import { FILTERED_ROWS_MAX } from "../../schemas/tables"
 import { isPlatformError, PlatformError } from "../errors"
+import { MAX_DATA_CHARS } from "../tool-output"
+import type { PlanNode } from "./formats"
 
 /** Lignes au plus du texte par liste du rapport : le reste se compte, la liste entière est dans les données. */
 const REPORT_LINES_MAX = 30
@@ -36,10 +40,48 @@ export function refusalOf(error: unknown): string {
   return `${error.code}: ${lines.join(" ")}`
 }
 
-/** Les lignes d'une liste du rapport, bornées : les 30 premières, puis le compte du reste, entier dans les données. */
+/** Un chemin d'arrivée que l'écriture refuserait par sa longueur, le parent compris : la raison, avec de combien il dépasse. */
+export function tooLong(path: string): string | null {
+  return path.length > NODE_PATH_MAX ? `path of ${path.length} characters once under its parent, ${NODE_PATH_MAX} at most: shorten its names in the source, or import higher in the tree` : null
+}
+
+/** Ce qu'un tableau de plus de 5 000 lignes ne sait plus faire à l'arrivée, dit avant l'import comme après. */
+export function longTables(nodes: readonly PlanNode[], arrivalOf: (path: string) => string): string[] {
+  return nodes
+    .filter((node) => (node.table?.rows.length ?? 0) > FILTERED_ROWS_MAX)
+    .map((node) => `${arrivalOf(node.path)}: ${node.table?.rows.length} rows in the source; over ${FILTERED_ROWS_MAX}, a table is read page by page only. Refused: filter, q, sort, aggregates, a filtered claim, a CSV export. A tree export leaves it out.`)
+}
+
+/** Les lignes d'une liste du rapport, bornées : les 30 premières, puis le compte du reste, dans les données si elles tiennent. */
 export function reportLines(items: readonly string[]): string[] {
   if (items.length <= REPORT_LINES_MAX) return [...items]
-  return [...items.slice(0, REPORT_LINES_MAX), `… and ${items.length - REPORT_LINES_MAX} more (the whole list is in the data of this answer)`]
+  return [...items.slice(0, REPORT_LINES_MAX), `… and ${items.length - REPORT_LINES_MAX} more`]
+}
+
+/** Marge laissée sous le plafond des données : les champs que la porte ajoute. */
+const DATA_MARGIN = 1_000
+
+/**
+ * Les données d'une réponse, sous le plafond au-delà duquel la porte les omet toutes (`MAX_DATA_CHARS`) : `lists` par
+ * ordre d'importance, chacune entière si elle tient dans ce qui reste, sinon coupée ; `cut` nomme les listes coupées, avec
+ * leur longueur entière.
+ */
+export function fittedData(fixed: Record<string, unknown>, lists: readonly (readonly [string, readonly unknown[]])[]): Record<string, unknown> {
+  const empty = Object.fromEntries(lists.map(([name]) => [name, []]))
+  let left = MAX_DATA_CHARS - DATA_MARGIN - JSON.stringify({ ...fixed, ...empty }).length
+  const kept: Record<string, unknown[]> = {}
+  const cut: Record<string, number> = {}
+  for (const [name, items] of lists) {
+    kept[name] = []
+    for (const item of items) {
+      const size = JSON.stringify(item).length + 1
+      if (size > left) break
+      left -= size
+      kept[name].push(item)
+    }
+    if (kept[name].length < items.length) cut[name] = items.length
+  }
+  return { ...fixed, ...kept, ...(Object.keys(cut).length > 0 ? { cut } : {}) }
 }
 
 /**
