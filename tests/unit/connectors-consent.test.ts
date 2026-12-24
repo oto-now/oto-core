@@ -8,7 +8,7 @@
 // tirés à l'exécution, jamais dans un log ni une erreur.
 import { randomBytes } from "crypto"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { declaredConnector } from "../../packages/plateforme/server/catalog/connector-source"
+import { declaredConnector, hostPrivateApplication } from "../../packages/plateforme/server/catalog/connector-source"
 import type { AccountCredential } from "../../packages/plateforme/server/connectors/auth"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import type { ConnectorView } from "../../packages/plateforme/server/connectors/definition"
@@ -89,6 +89,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+/** La liaison d'un consentement, telle que `private-connectors/binding.ts` l'écrit. */
+const BOUND = "oauth2_user token=https://auth.example.com authorize=https://auth.example.com api=https://api.example.com"
+
 describe("oauth2_user declaration", () => {
   it("should accept the form the factory renders, with the host's OAuth application, and keep the identity function", () => {
     register()
@@ -136,6 +139,24 @@ describe("oauth2_user declaration", () => {
   it("should refuse an OAuth application for an unknown connector, or an empty one", () => {
     expect(registrationProblem(consentConnector(), { other: TEST_APPLICATION })).toBe("OAuth application for other: no oauth2_user connector of this name is declared.")
     expect(registrationProblem(consentConnector(), { crm: { clientId: "id", clientSecret: "" } })).toBe("OAuth application for crm needs a non-empty clientId and clientSecret.")
+  })
+
+  it.each([
+    ["a name that is not an internal key", { crm: { ...TEST_APPLICATION, boundTo: BOUND } }, /custom_ and 8 hexadecimal/],
+    ["an empty secret", { custom_0a1b2c3d: { clientId: "id", clientSecret: " ", boundTo: BOUND } }, /non-empty clientId and clientSecret/],
+    ["the addresses of a key", { custom_0a1b2c3d: { ...TEST_APPLICATION, boundTo: "https://api.example.com" } }, /needs boundTo/],
+  ])("should refuse a private OAuth application with %s", (_case, given, message) => {
+    expect(() => registerConnectors([], { privateOauthApplications: given })).toThrow(message)
+  })
+
+  it("should give the host's application to its private connector under its own addresses only, until the next declaration", () => {
+    const key = "custom_0a1b2c3d"
+    registerConnectors([], { privateOauthApplications: { [key]: { ...TEST_APPLICATION, boundTo: BOUND } } })
+    expect(hostPrivateApplication({ key, origin: BOUND })).toEqual(TEST_APPLICATION)
+    expect(hostPrivateApplication({ key, origin: BOUND.replace("https://auth", "https://other") })).toBeNull()
+    expect(hostPrivateApplication({ key: "custom_ffffffff", origin: BOUND })).toBeNull()
+    registerConnectors([])
+    expect(hostPrivateApplication({ key, origin: BOUND })).toBeNull()
   })
 
   it("should keep the return address of each organisation without a common return origin, and give every organisation the common one with it", () => {

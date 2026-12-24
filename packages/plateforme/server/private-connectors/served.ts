@@ -16,11 +16,8 @@ import type { PlatformDb } from "../db"
 import { inTransaction } from "../errors"
 import type { Identity } from "../identity"
 import { isJsonObject } from "../json"
-import { consentBinding } from "./binding"
+import { consentBinding, PRIVATE_KEY } from "./binding"
 import { addressesOf } from "./validation"
-
-/** La clé interne d'un connecteur privé, celle que nomment ses comptes (`platform.private_connectors.name`). */
-export const PRIVATE_KEY = /^custom_[0-9a-f]{8}$/
 
 /**
  * Un connecteur privé servi : sa clé, son espace, sa version servie, l'origine à laquelle ses secrets sont liés
@@ -39,7 +36,7 @@ const kept = new Map<string, Map<string, Kept>>()
 
 /**
  * Aucun don de l'hôte (ni application OAuth, ni champ de l'hôte, ni branchement hébergé), et le transport gardé.
- * L'application OAuth d'un connecteur privé est celle de son organisation, lue à chaque usage (`application.ts`) : gardée
+ * L'application OAuth d'un connecteur privé est celle de son organisation, ou celle que l'hôte lui fournit, lue à chaque usage (`application.ts`) : gardée
  * ici avec la version, une application remplacée ou retirée continuerait de servir sur les autres processus.
  */
 const GUARDED = { application: null, hostCredentials: null, hostedLinks: null, guarded: true as const }

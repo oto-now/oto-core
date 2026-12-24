@@ -4,9 +4,11 @@
 // `registerConnectors` pour eux (le lecteur de ses champs, le port du branchement), ses applications OAuth et l'origine
 // de retour commune de leurs consentements. Lu par `declaration.ts` seule :
 // module à part pour garder la déclaration à sa taille ; il n'en importe rien.
+import type { PrivateApplication } from "../catalog/connector-source"
 import { CatalogRegistrationError } from "../catalog/erp"
 import { isJsonObject } from "../json"
 import { isLinkOrigin } from "../../schemas/link-origin"
+import { isConsentBinding, PRIVATE_KEY } from "../private-connectors/binding"
 import type { ConnectorAccessFields, ConnectorDefinition, ConnectorFunctionDefinition, ConnectorView, HostCredentialReader, HostedLinkProvider, OAuthApplication } from "./definition"
 import { addressProblem, citesIdentity, type AddressSpec } from "./settings"
 
@@ -86,6 +88,13 @@ export type HostOptions = {
    * application : la route de l'hôte doit y répondre aussi, sans session.
    */
   consentReturnOrigin?: string
+  /**
+   * L'application OAuth de connecteurs privés `oauth2_user`, par clé interne (`custom_<8 hex>`), lue par l'hôte (son
+   * environnement, son coffre) : chacun y connecte son compte sans qu'un administrateur saisisse rien. `boundTo` : la
+   * liaison de la version pour laquelle elle est donnée (`OrgConnectorApplication.boundTo`) ; une version servie sous une
+   * autre ne la reçoit pas. Le connecteur reste celui de sa seule organisation.
+   */
+  privateOauthApplications?: Readonly<Record<string, PrivateApplication>>
 }
 
 /**
@@ -136,6 +145,24 @@ export function checkedHostGifts(definitions: readonly ConnectorDefinition[], op
   return { readers, ports }
 }
 
+const filled = (value: unknown): value is string => typeof value === "string" && value.trim() !== ""
+
+/**
+ * Les applications OAuth des connecteurs privés, contrôlées : une clé interne, identifiant et secret non vides, et la
+ * liaison d'un consentement. La clé n'est pas cherchée en base : la déclaration se fait sans elle.
+ */
+export function checkedPrivateApplications(given: HostOptions["privateOauthApplications"]): Map<string, PrivateApplication> {
+  const applications = new Map<string, PrivateApplication>()
+  for (const [key, application] of Object.entries(given ?? {})) {
+    const head = `Private OAuth application for ${key}`
+    if (!PRIVATE_KEY.test(key)) throw new CatalogRegistrationError(`${head}: the key of a private connector is custom_ and 8 hexadecimal characters.`)
+    if (!isJsonObject(application) || !filled(application.clientId) || !filled(application.clientSecret)) throw new CatalogRegistrationError(`${head} needs a non-empty clientId and clientSecret.`)
+    if (!filled(application.boundTo) || !isConsentBinding(application.boundTo)) throw new CatalogRegistrationError(`${head} needs boundTo, the addresses it is given for (oauth2_user token=… authorize=… api=…).`)
+    applications.set(key, { clientId: application.clientId, clientSecret: application.clientSecret, boundTo: application.boundTo })
+  }
+  return applications
+}
+
 /**
  * Les applications OAuth contrôlées : chacune d'un connecteur déclaré dont un accès est `oauth2_user`, identifiant et
  * secret non vides.
@@ -147,7 +174,6 @@ export function checkedApplications(definitions: readonly ConnectorDefinition[],
     if (!accessesOf(definition).some((access) => access.auth?.kind === "oauth2_user")) {
       throw new CatalogRegistrationError(`OAuth application for ${name}: no oauth2_user connector of this name is declared.`)
     }
-    const filled = (value: unknown): value is string => typeof value === "string" && value.trim() !== ""
     const complete = isJsonObject(application) && filled(application.clientId) && filled(application.clientSecret)
     if (!complete) throw new CatalogRegistrationError(`OAuth application for ${name} needs a non-empty clientId and clientSecret.`)
     applications.set(name, { clientId: application.clientId, clientSecret: application.clientSecret })

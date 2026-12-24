@@ -10,6 +10,8 @@ import { CODES, grantsCheckCommand, instruction, rapport } from "../../packages/
 const bin = path.resolve(__dirname, "../../packages/plateforme/cli/bin.mjs")
 const cli = (args: string[], env: Record<string, string | undefined>) => spawnSync(process.execPath, [bin, ...args], { encoding: "utf8", env: { ...process.env, PLATFORM_DATABASE_URL: undefined, PLATFORM_ADMIN_DATABASE_URL: undefined, ...env } })
 const TABLE = { derniere_migration: "20261222165359_v3_5_0" }
+/** Un contrôle conforme, historique lu : chaque test n'en change que ce qu'il regarde. */
+const CONTROLE = { code: CODES.conforme, manquants: [], enTrop: [], autres: [], absents: [], prerequis: [], inconnus: [], recentes: [], sansNom: [], droits: 445 }
 
 describe("grants check, the correcting SQL", () => {
   it.each([
@@ -30,7 +32,7 @@ describe("grants check, the correcting SQL", () => {
 
   it("should put the revocations before the grants, and say the SQL is never played", () => {
     const lignes = rapport(
-      { code: CODES.ecarts, manquants: ["table platform.nodes : authenticated SELECT"], enTrop: ["table platform.nodes : anon SELECT"], autres: [], inconnus: [], recentes: null, droits: 445 },
+      { ...CONTROLE, code: CODES.ecarts, manquants: ["table platform.nodes : authenticated SELECT"], enTrop: ["table platform.nodes : anon SELECT"] },
       TABLE,
     )
     expect(lignes).toEqual([
@@ -44,10 +46,53 @@ describe("grants check, the correcting SQL", () => {
   })
 
   it("should say a database newer than the table first, and not to correct before the package is updated", () => {
-    const [premiere] = rapport({ code: CODES.plusRecente, manquants: [], enTrop: [], autres: [], inconnus: ["table platform.nouvelle"], recentes: ["20270101000000"], droits: 445 }, TABLE)
+    const [premiere] = rapport({ ...CONTROLE, code: CODES.plusRecente, inconnus: ["table platform.nouvelle"], recentes: ["20270101000000"] }, TABLE)
     expect(premiere).toBe(
-      "grants check : la base est plus récente que la table des droits (objet(s) que la table ne nomme pas : table platform.nouvelle ; migration(s) après 20261222165359_v3_5_0 : 20270101000000) : mettez le paquet à jour avant de corriger quoi que ce soit.",
+      "grants check : la base est plus récente que la table des droits (objet(s) que la table ne nomme pas : table platform.nouvelle ; migration(s) du paquet après 20261222165359_v3_5_0 : 20270101000000) : mettez le paquet à jour avant de corriger quoi que ce soit.",
     )
+  })
+})
+
+describe("grants check, what the report warns about", () => {
+  const CONFORME = "grants check : conforme à la table des droits (445 droit(s), jusqu'à 20261222165359_v3_5_0)."
+
+  it("should say on a conform database that the history was not read, and nothing more when it was", () => {
+    expect(rapport(CONTROLE, TABLE)).toEqual([CONFORME])
+    expect(rapport({ ...CONTROLE, recentes: null }, TABLE)).toEqual([
+      CONFORME,
+      "grants check : historique des migrations non lu (absent, ou fermé à ce rôle) : une base plus récente que la table peut passer inaperçue.",
+    ])
+  })
+
+  it("should carry the warning in the SQL, before its first instruction, when the history was not read", () => {
+    const lignes = rapport({ ...CONTROLE, code: CODES.ecarts, enTrop: ["table platform.nodes : anon SELECT"], recentes: null }, TABLE)
+    expect(lignes.slice(-4)).toEqual([
+      "-- SQL de correction, affiché et jamais joué : à relire, puis à jouer sous le propriétaire des tables.",
+      "-- ATTENTION : historique des migrations non lu (absent, ou fermé à ce rôle). Vérifiez d'abord, sous le propriétaire, que la base n'est pas plus récente que 20261222165359_v3_5_0 : sinon ce SQL retirerait des droits en service.",
+      "--   select version, name from supabase_migrations.schema_migrations where version > '20261222165359' order by version;",
+      "REVOKE SELECT ON TABLE platform.nodes FROM anon;",
+    ])
+  })
+
+  it("should warn the same way about a later migration without a name", () => {
+    const lignes = rapport({ ...CONTROLE, code: CODES.ecarts, enTrop: ["table platform.nodes : anon SELECT"], sansNom: ["20270101000000"] }, TABLE)
+    expect(lignes[0]).toMatch(/^grants check : migration\(s\) sans nom dans l'historique après 20261222165359_v3_5_0 : 20270101000000 : /)
+    expect(lignes.some((ligne) => ligne.startsWith("-- ATTENTION : migration(s) sans nom"))).toBe(true)
+  })
+
+  it("should put in the SQL of a newer database that it must not be played", () => {
+    const lignes = rapport({ ...CONTROLE, code: CODES.plusRecente, enTrop: ["table platform.nodes : anon SELECT"], inconnus: ["table platform.nouvelle"] }, TABLE)
+    expect(lignes.at(-2)).toBe("-- ATTENTION : la base est plus récente que la table, ce SQL retirerait des droits en service. Mettez le paquet à jour avant.")
+  })
+
+  it("should send an absent object to the migrations and a missing prerequisite to db prepare, without SQL", () => {
+    expect(rapport({ ...CONTROLE, code: CODES.ecarts, absents: ["table platform.nouvelle"], prerequis: ["platform_app membre de platform_server"] }, TABLE)).toEqual([
+      "grants check : 0 droit(s) manquant(s), 0 en trop, 1 objet(s) absent(s), 1 prérequis manquant(s).",
+      "prérequis manquant  platform_app membre de platform_server",
+      "  → se pose par « oto-platform db prepare »",
+      "objet absent  table platform.nouvelle",
+      "  → appliquez les migrations du paquet (« oto-platform migrations apply » ou « supabase db push »), puis relancez le contrôle",
+    ])
   })
 })
 

@@ -5,16 +5,21 @@
  * droits manquants et en trop, et affiche le SQL qui les corrigerait, sans jamais le jouer : une table en retard sur la
  * base retirerait des droits en service (`docs/conception/base-et-portabilite.md` § Table des droits du paquet).
  *
- * Codes de sortie : 0 conforme ; 1 droits en écart (et, avec `--strict`, droits d'autres rôles) ; 3 base plus récente
- * que la table (objet de `platform` que la table ne nomme pas, ou migration de l'historique postérieure à
- * `derniere_migration` quand le rôle lit l'historique) : le SQL affiché ne se joue pas avant la mise à jour du paquet ;
- * 4 base illisible (injoignable, refus).
+ * Elle nomme aussi les objets de la table absents de la base (migrations du paquet à appliquer, jamais un `GRANT` qui
+ * échouerait) et les prérequis manquants (`oto-platform db prepare`). Sous `platform_app`, l'historique des migrations
+ * est d'ordinaire fermé : une migration plus récente qui ne change que les droits d'un objet connu se lit alors comme un
+ * écart ; le rapport le dit, et le SQL porte l'avertissement.
+ *
+ * Codes de sortie : 0 conforme ; 1 droits en écart, objet absent ou prérequis manquant (et, avec `--strict`, droits
+ * d'autres rôles) ; 3 base plus récente que la table (objet de `platform` que la table ne nomme pas, ou migration du
+ * paquet postérieure à `derniere_migration` quand le rôle lit l'historique) : le SQL affiché ne se joue pas avant la
+ * mise à jour du paquet ; 4 base illisible (injoignable, refus).
  */
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import postgres from 'postgres'
-import { droitsDe, ecarts, lireLesDroitsDans, objetsDe, refusDeLaTable, ROLES, ROLES_CONDITIONNELS, tableDesDroits } from './grants-table.mjs'
+import { droitsDe, ecarts, lireLesDroitsDans, objetsDe, refusDeLaTable, ROLES, ROLES_CONDITIONNELS, SCHEMA, sqlDesPrerequis, tableDesDroits } from './grants-table.mjs'
 import { mask, urlPassword } from './masking.mjs'
 
 export const SERVER_URL_VARIABLE = 'PLATFORM_DATABASE_URL'
@@ -39,8 +44,8 @@ function tls(url) {
 const TABLE_DU_PAQUET = join(dirname(fileURLToPath(import.meta.url)), '../droits/platform.json')
 
 /**
- * La plus récente version de l'historique des migrations, si le rôle de la session le lit ; `null` sinon (sous
- * `platform_app`, l'historique est fermé : seuls les objets inconnus disent alors une base plus récente).
+ * La table de l'historique des migrations, si le rôle de la session la lit ; `null` sinon (sous `platform_app`,
+ * l'historique est fermé : seuls les objets inconnus disent alors une base plus récente).
  */
 const SQL_DE_L_HISTORIQUE = `select case
   when not exists (select 1 from pg_catalog.pg_namespace where nspname = 'supabase_migrations') then null
@@ -49,6 +54,57 @@ const SQL_DE_L_HISTORIQUE = `select case
           from pg_catalog.pg_class c join pg_catalog.pg_namespace n on n.oid = c.relnamespace
          where n.nspname = 'supabase_migrations' and c.relname = 'schema_migrations')
 end as historique`
+
+/** Les migrations de l'historique après `$1` ; le nom lu par `to_jsonb`, `null` si la colonne manque ou est vide. */
+const SQL_DES_MIGRATIONS_POSTERIEURES = `select m.version::text as version, pg_catalog.to_jsonb(m) ->> 'name' as nom
+  from supabase_migrations.schema_migrations m
+ where m.version::text > $1
+ order by m.version::text`
+/** Le nom d'une migration du paquet : `vX_Y_Z` une fois publiée, `platform_<sujet>` sinon. Un autre nom est de l'hôte. */
+const MIGRATION_DU_PAQUET = /^(v\d+_\d+_\d+|platform_.+)$/
+
+/**
+ * Les migrations de l'historique après la dernière de la table : celles du paquet (`recentes`, `null` si l'historique
+ * n'est pas lu), et celles sans nom, dont on ne sait pas dire l'origine (`sansNom`). Celles de l'hôte ne comptent pas.
+ */
+async function migrationsPosterieures(tx, table) {
+  const [{ historique }] = await tx.unsafe(SQL_DE_L_HISTORIQUE)
+  if (!historique) return { recentes: null, sansNom: [] }
+  const lignes = await tx.unsafe(SQL_DES_MIGRATIONS_POSTERIEURES, [table.derniere_migration.slice(0, 14)])
+  return {
+    recentes: lignes.filter((ligne) => MIGRATION_DU_PAQUET.test(ligne.nom ?? '')).map((ligne) => ligne.version),
+    sansNom: lignes.filter((ligne) => !ligne.nom).map((ligne) => ligne.version),
+  }
+}
+
+/** Les colonnes de `platform`, avec ou sans droit propre, au format de `droitsDe` : `colonne <table>(<colonne>)`. */
+const SQL_DES_COLONNES = `select 'colonne ' || n.nspname || '.' || c.relname || '(' || t.attname || ')' as colonne
+  from pg_catalog.pg_attribute t
+  join pg_catalog.pg_class c on c.oid = t.attrelid
+  join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+ where n.nspname = '${SCHEMA}' and c.relkind in ('r', 'p', 'v', 'm', 'f') and t.attnum > 0 and not t.attisdropped`
+
+/** L'objet d'un droit écrit par `droitsDe` : `<sorte> <objet>`, ou `colonne <table>(<colonne>)`. */
+const objetDuDroit = (droit) => droit.slice(0, droit.lastIndexOf(' : '))
+/** L'objet que la table des droits nomme pour lui : la table d'une colonne, sinon lui-même. */
+const objetNomme = (objet) => (objet.startsWith('colonne ') ? `table ${objet.slice('colonne '.length, objet.lastIndexOf('('))}` : objet)
+
+/**
+ * Sépare les droits manquants d'un objet (ou d'une colonne) absent de la base : le donner échouerait, l'objet vient
+ * d'une migration du paquet pas encore appliquée. Sans le schéma, lui seul est nommé.
+ */
+function separerLesAbsents(manquants, objetsAbsents, colonnes) {
+  const absents = new Set(objetsAbsents)
+  for (const droit of manquants) {
+    const objet = objetDuDroit(droit)
+    if (objet.startsWith('colonne ') && !absents.has(objetNomme(objet)) && !colonnes.has(objet)) absents.add(objet)
+  }
+  const schema = `schema ${SCHEMA}`
+  return {
+    absents: absents.has(schema) ? [schema] : [...absents].sort(),
+    manquants: manquants.filter((droit) => !absents.has(objetDuDroit(droit)) && !absents.has(objetNomme(objetDuDroit(droit)))),
+  }
+}
 
 /** Les droits du paquet donnés à un rôle hors de la table : ni ses rôles, ni ses rôles conditionnels, ni le propriétaire. */
 const autreRole = (ligne) => ligne.role && !ROLES.includes(ligne.role) && !ROLES_CONDITIONNELS.includes(ligne.role)
@@ -68,16 +124,19 @@ function droitDeLaLigne(ligne) {
 export async function controler(tx, table, { strict = false } = {}) {
   const { lignes, conditionnels } = await lireLesDroitsDans(tx)
   const reelle = tableDesDroits(lignes, { derniereMigration: table.derniere_migration })
-  const { manquants, enTrop } = ecarts(droitsDe(table, { conditionnels }), droitsDe(reelle, { conditionnels }))
-  const inconnus = ecarts(objetsDe(table), objetsDe(reelle)).enTrop
+  const droits = ecarts(droitsDe(table, { conditionnels }), droitsDe(reelle, { conditionnels }))
+  const objets = ecarts(objetsDe(table), objetsDe(reelle))
+  const colonnes = new Set((await tx.unsafe(SQL_DES_COLONNES)).map((ligne) => ligne.colonne))
+  const { absents, manquants } = separerLesAbsents(droits.manquants, objets.manquants, colonnes)
+  const { enTrop } = droits
+  const inconnus = objets.enTrop
   const autres = strict ? lignes.filter(autreRole).map(droitDeLaLigne).sort() : []
-  const [{ historique }] = await tx.unsafe(SQL_DE_L_HISTORIQUE)
-  const recentes = historique
-    ? (await tx.unsafe('select version::text as version from supabase_migrations.schema_migrations where version::text > $1 order by version', [table.derniere_migration.slice(0, 14)])).map((ligne) => ligne.version)
-    : null
+  const prerequis = (await tx.unsafe(sqlDesPrerequis(table.prerequis))).filter((ligne) => !ligne.tenu).map((ligne) => ligne.prerequis)
+  const { recentes, sansNom } = await migrationsPosterieures(tx, table)
+  const enEcart = [manquants, enTrop, autres, absents, prerequis].some((liste) => liste.length > 0)
   const plusRecente = inconnus.length > 0 || (recentes?.length ?? 0) > 0
-  const code = plusRecente ? CODES.plusRecente : manquants.length || enTrop.length || autres.length ? CODES.ecarts : CODES.conforme
-  return { code, manquants, enTrop, autres, inconnus, recentes, droits: droitsDe(table, { conditionnels }).length }
+  const code = plusRecente ? CODES.plusRecente : enEcart ? CODES.ecarts : CODES.conforme
+  return { code, manquants, enTrop, autres, absents, prerequis, inconnus, recentes, sansNom, droits: droitsDe(table, { conditionnels }).length }
 }
 
 /** Un identifiant SQL : nu s'il est simple, sinon entre guillemets. */
@@ -109,21 +168,57 @@ export function instruction(droit, donner) {
 /** Le SQL de correction : les retraits d'abord, puis les droits à donner. */
 export const sqlDeCorrection = ({ manquants, enTrop, autres }) => [...[...enTrop, ...autres].map((droit) => instruction(droit, false)), ...manquants.map((droit) => instruction(droit, true))]
 
+/** Pourquoi le contrôle ne sait pas si la base est plus récente que la table ; `null` s'il le sait. */
+function fraicheurInconnue({ recentes, sansNom }, table) {
+  if (recentes === null) return 'historique des migrations non lu (absent, ou fermé à ce rôle)'
+  return sansNom.length ? `migration(s) sans nom dans l'historique après ${table.derniere_migration} : ${sansNom.join(', ')}` : null
+}
+
+/** Ce qu'il faut savoir avant de jouer le SQL de correction, en commentaires SQL : le SQL se copie avec eux. */
+function avertissements(resultat, table) {
+  const inconnue = fraicheurInconnue(resultat, table)
+  const lignes = ['-- SQL de correction, affiché et jamais joué : à relire, puis à jouer sous le propriétaire des tables.']
+  if (resultat.code === CODES.plusRecente) lignes.push('-- ATTENTION : la base est plus récente que la table, ce SQL retirerait des droits en service. Mettez le paquet à jour avant.')
+  else if (inconnue) {
+    lignes.push(
+      `-- ATTENTION : ${inconnue}. Vérifiez d'abord, sous le propriétaire, que la base n'est pas plus récente que ${table.derniere_migration} : sinon ce SQL retirerait des droits en service.`,
+      `--   select version, name from supabase_migrations.schema_migrations where version > '${table.derniere_migration.slice(0, 14)}' order by version;`,
+    )
+  }
+  if (resultat.absents.length) lignes.push("-- Appliquez d'abord les migrations du paquet : des objets de la table manquent à la base.")
+  return lignes
+}
+
+/** Le décompte d'un contrôle, sur une ligne : les droits toujours, le reste s'il y en a. */
+function decompte({ manquants, enTrop, autres, absents, prerequis }) {
+  const parties = [`${manquants.length} droit(s) manquant(s)`, `${enTrop.length} en trop`]
+  if (autres.length) parties.push(`${autres.length} donné(s) à d'autres rôles`)
+  if (absents.length) parties.push(`${absents.length} objet(s) absent(s)`)
+  if (prerequis.length) parties.push(`${prerequis.length} prérequis manquant(s)`)
+  return `grants check : ${parties.join(', ')}.`
+}
+
 /** Les lignes du rapport d'un contrôle. */
 export function rapport(resultat, table) {
-  const { code, manquants, enTrop, autres, inconnus, recentes, droits } = resultat
+  const { code, manquants, enTrop, autres, absents, prerequis, inconnus, recentes, droits } = resultat
   const lignes = []
-  if (code === CODES.conforme) return [`grants check : conforme à la table des droits (${droits} droit(s), jusqu'à ${table.derniere_migration}).`]
+  const inconnue = fraicheurInconnue(resultat, table)
+  const reserve = inconnue ? [`grants check : ${inconnue} : une base plus récente que la table peut passer inaperçue.`] : []
+  if (code === CODES.conforme) return [`grants check : conforme à la table des droits (${droits} droit(s), jusqu'à ${table.derniere_migration}).`, ...reserve]
   if (code === CODES.plusRecente) {
-    const raisons = [...(inconnus.length ? [`objet(s) que la table ne nomme pas : ${inconnus.join(', ')}`] : []), ...(recentes?.length ? [`migration(s) après ${table.derniere_migration} : ${recentes.join(', ')}`] : [])]
+    const raisons = [...(inconnus.length ? [`objet(s) que la table ne nomme pas : ${inconnus.join(', ')}`] : []), ...(recentes?.length ? [`migration(s) du paquet après ${table.derniere_migration} : ${recentes.join(', ')}`] : [])]
     lignes.push(`grants check : la base est plus récente que la table des droits (${raisons.join(' ; ')}) : mettez le paquet à jour avant de corriger quoi que ce soit.`)
-  }
-  lignes.push(`grants check : ${manquants.length} droit(s) manquant(s), ${enTrop.length} en trop${autres.length ? `, ${autres.length} donné(s) à d'autres rôles` : ''}.`)
+  } else lignes.push(...reserve)
+  lignes.push(decompte(resultat))
+  for (const manque of prerequis) lignes.push(`prérequis manquant  ${manque}`)
+  if (prerequis.length) lignes.push('  → se pose par « oto-platform db prepare »')
+  for (const objet of absents) lignes.push(`objet absent  ${objet}`)
+  if (absents.length) lignes.push('  → appliquez les migrations du paquet (« oto-platform migrations apply » ou « supabase db push »), puis relancez le contrôle')
   for (const droit of manquants) lignes.push(`manquant  ${droit}`)
   for (const droit of enTrop) lignes.push(`en trop   ${droit}`)
   for (const droit of autres) lignes.push(`autre rôle  ${droit}`)
   const sql = sqlDeCorrection(resultat)
-  if (sql.length) lignes.push('-- SQL de correction, affiché et jamais joué : à relire, puis à jouer sous le propriétaire des tables.', ...sql)
+  if (sql.length) lignes.push(...avertissements(resultat, table), ...sql)
   return lignes
 }
 

@@ -1,8 +1,8 @@
 # Connecteurs privés
 
 - **Statut** : validé avec JB le 27/11/2026
-- **Dernière révision** : 2026-12-22 (`oauth2_user` : chacun y connecte son compte, sous l'application OAuth de
-  l'organisation)
+- **Dernière révision** : 2026-12-23 (`oauth2_user` : chacun y connecte son compte, sous l'application OAuth de
+  l'organisation, ou celle que l'hôte fournit)
 
 ## Résumé
 
@@ -204,6 +204,11 @@ comptes](connecteurs-et-comptes.md) § Consentement d'une personne). Ce qui lui 
   est la liaison que l'écran montrait : une version enregistrée entre-temps rend `conflict`, `definition_changed`, et rien
   n'est écrit. Le secret n'est jamais rendu, ni journalisé ; l'identifiant ne l'est qu'à un administrateur, jamais au
   journal.
+- **Ou celle que l'hôte fournit** : `registerConnectors(definitions, { privateOauthApplications: { <clé interne>:
+  { clientId, clientSecret, boundTo } } })`, lue par l'hôte (son environnement, son coffre), jamais par le paquet. Elle passe
+  avant celle de la base, sous sa seule liaison (`boundTo`) : une version servie sous d'autres adresses ne la reçoit pas,
+  et l'état redevient celui de la base. Personne ne la saisit : l'écran ne la propose pas, `POST` la refuse, et chacun
+  clique « Connecter mon compte ». Le connecteur reste servi à sa seule organisation, comme tout connecteur privé.
 - **Ses états.** `missing`, jamais enregistrée ; `stale`, enregistrée pour d'autres adresses que celles de la version
   servie ([exposition](connecteurs-prives-exposition.md) § Origine d'un secret) ; `ready`. Tout membre lit l'état
   (`ConnectorAccountForm.application`) ; un administrateur lit en plus l'identifiant, la date, l'hôte qui reçoit le secret,
@@ -379,6 +384,8 @@ clé, que ces lignes ne retrouveraient jamais, et une clé absente de `platform.
 
 ## Historique
 
+- 2026-12-23 : l'hôte peut fournir l'application OAuth d'un connecteur privé (`privateOauthApplications`), sous sa seule
+  liaison : personne ne saisit d'identifiant ni de secret — décidé par Alexis (source : sa décision du 23/12/2026).
 - 2026-12-22 : l'application gardée d'un connecteur repassé à la clé se retire à l'écran ; le récapitulatif dit une adresse
   du jeton qui change sous le même hôte ; le nom que rend le tiers s'écrit sur une ligne, sans caractère de contrôle.
 - 2026-12-22 : `oauth2_user` admis pour un connecteur privé : application OAuth enregistrée par un administrateur à l'écran

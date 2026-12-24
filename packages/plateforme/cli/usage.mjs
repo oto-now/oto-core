@@ -163,11 +163,14 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
     (droits/platform.json), en lecture seule, sur la connexion du serveur : PLATFORM_DATABASE_URL (rôle
     platform_app), jamais l'adresse d'administration. Liste les droits manquants et en trop, puis le SQL qui
     les corrigerait, affiché et jamais joué (à relire, puis à jouer sous le propriétaire des tables).
+    Nomme aussi les objets de la table absents de la base (migrations à appliquer) et les prérequis manquants
+    (db prepare). Si le rôle ne lit pas l'historique des migrations, le rapport et le SQL le disent : vérifier
+    alors que la base n'est pas plus récente que la table avant de jouer ce SQL.
     --strict  signale aussi les droits sur platform donnés à d'autres rôles que ceux de la table
-    Codes propres : 0 conforme ; 1 droits en écart (avec --strict, droits d'autres rôles compris) ; 2 usage
-    incorrect ou PLATFORM_DATABASE_URL absente ; 3 base plus récente que la table (un objet de platform que la
-    table ne nomme pas, ou une migration après sa dernière, si le rôle lit l'historique) : mettre le paquet à
-    jour avant de corriger ; 4 table ou base illisible.
+    Codes propres : 0 conforme ; 1 droits en écart, objet absent ou prérequis manquant (avec --strict, droits
+    d'autres rôles compris) ; 2 usage incorrect ou PLATFORM_DATABASE_URL absente ; 3 base plus récente que la
+    table (un objet de platform que la table ne nomme pas, ou une migration du paquet après sa dernière, si le
+    rôle lit l'historique) : mettre le paquet à jour avant de corriger ; 4 table ou base illisible.
 
   -h, --help  cette aide
 

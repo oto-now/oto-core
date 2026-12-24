@@ -11,7 +11,7 @@ import { connectorConsentReturnSchema } from "../../schemas/connectors"
 import { consentReturnOrigin } from "../catalog/connector-source"
 import { createAnonPlatformDb } from "../db"
 import { inTransaction } from "../errors"
-import { PRIVATE_KEY } from "../private-connectors/served"
+import { PRIVATE_KEY } from "../private-connectors/binding"
 
 /** Le chemin de l'adresse de retour, sous la porte du paquet, à déclarer chez le tiers avec l'origine de chaque adresse. */
 export const CONNECTOR_CONSENT_CALLBACK_PATH = "/api/platform/connector-consent/callback"
