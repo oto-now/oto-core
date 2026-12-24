@@ -47,7 +47,8 @@ const NETWORK_TIMEOUT = 60_000
 const SETUP_TIMEOUT = 180_000
 const SUITE = "files returned by a third party on a real database"
 const SIGNATURE = "SIGNEDTOKEN42"
-const RECORDING = new Uint8Array(3000).map((_, at) => at % 251)
+/** Un MP3 : son étiquette `ID3` en tête. */
+const RECORDING = new Uint8Array(3000).map((_, at) => [0x49, 0x44, 0x33, 3][at] ?? at % 251)
 
 type Person = "ada" | "claire" | "lea"
 type Session = { db: PlatformDb; identity: Identity }

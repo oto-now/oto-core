@@ -142,6 +142,9 @@ async function refusal(run: Promise<unknown>): Promise<PlatformError> {
 
 const suite = !sqlConfigured ? `long functions (${SQL_SKIP_REASON})` : pending ? `long functions (${pendingReason([VERSION])})` : "long functions"
 
+/** `size` octets d'un MP3 : son étiquette `ID3`, puis du remplissage. */
+const mp3 = (size: number) => new Uint8Array(size).fill(7).map((byte, at) => [0x49, 0x44, 0x33, 3][at] ?? byte)
+
 describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   let fx: SqlFixtures
   let o: SqlReferenceOrg
@@ -288,7 +291,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   })
 
   it("should send the file of the author, keep the file returned, settle the quantity read and keep the personal values out of the base and the journal", async () => {
-    const audio = await storeTransitFile(ada.db, ada.identity, { name: "appel.mp3", bytes: new Uint8Array(16).fill(7), origin: { kind: "upload" } })
+    const audio = await storeTransitFile(ada.db, ada.identity, { name: "appel.mp3", bytes: mp3(16), origin: { kind: "upload" } })
     answer = () => json({ text: "Bonjour Durand.", usage: { audio_seconds: 42 } })
     const missing = await refusal(call(ada, { function: `${CONNECTOR}.transcribe`, arguments: { file: "0f8fad5b-d9cb-469f-a165-70867728950e" } }))
     expect({ code: missing.code, message: missing.message }).toEqual({ code: "not_found", message: "Unknown file." })
@@ -340,7 +343,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     await fx.createNode(o.org.id, { parentId: o.nodes.ventes, path: "ventes/t_audio", title: "Audio" })
     const requested = await requestFileUpload(ada.db, ada.identity, { node: "ventes/t_audio", name: "reunion.mp3", mime: "", size: 16 })
     const { id, upload } = requested.data
-    expect((await storage.store?.fetch(upload.url, { method: "PUT", headers: upload.headers, body: new Uint8Array(16).fill(7) }))?.status).toBe(200)
+    expect((await storage.store?.fetch(upload.url, { method: "PUT", headers: upload.headers, body: mp3(16) }))?.status).toBe(200)
     await completeFileUpload(ada.db, ada.identity, id)
     answer = () => json({ text: "Bonjour.", usage: { audio_seconds: 12 } })
 
@@ -372,7 +375,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   })
 
   it("should never send again a call whose lease ran out after sending: outcome unknown, at the worst case", async () => {
-    const audio = await storeTransitFile(ada.db, ada.identity, { name: "appel.mp3", bytes: new Uint8Array(8).fill(1), origin: { kind: "upload" } })
+    const audio = await storeTransitFile(ada.db, ada.identity, { name: "appel.mp3", bytes: mp3(8), origin: { kind: "upload" } })
     const job = queued(await call(ada, { function: `${CONNECTOR}.transcribe`, arguments: { file: audio.id } }))
     await fx.admin`update platform.jobs set state = 'sent', lease_token = gen_random_uuid(), lease_until = now() - interval '1 second', sent_at = now() - interval '3 minutes' where id = ${job}`
 

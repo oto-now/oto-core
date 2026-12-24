@@ -11,6 +11,7 @@ import { fileIdSchema, transitFileRequestSchema, type TransitFile, type TransitF
 import type { PlatformDb } from "../db"
 import { inTransaction, invalidInput, PlatformError } from "../errors"
 import type { Identity } from "../identity"
+import { checkContent } from "./content"
 import { insertPending, markReady, type FileOrigin } from "./rows"
 import { admittedType, checkSize, confirmObject, onStorage, removeObjects, requireStore, unknownFile } from "./service"
 import { objectKey } from "./store"
@@ -131,7 +132,8 @@ export async function readyTransitFile(db: PlatformDb, identity: Identity, fileI
 /**
  * Range en fichier en transit de l'appelant un fichier que le serveur a déjà lu en entier (la sortie d'une fonction de
  * connecteur, `connecteurs-et-comptes.md` § Fichiers rendus par un tiers), pendant de `storeFile` sans nœud : purge des
- * échus de l'organisation, stockage, type de l'extension (`admittedType`), taille (50 Mo pour tout type), ligne `pending`
+ * échus de l'organisation, stockage, type de l'extension (`admittedType`), taille (50 Mo pour tout type),
+ * contenu (`checkContent`), ligne `pending`
  * à l'échéance de `TRANSIT_HOURS` sous le quota et le verrou de l'organisation, objet écrit (`put`), puis `ready`. Un
  * objet qui ne s'écrit pas efface la ligne et rend `internal` : aucun fichier partiel. Rend le fichier et son échéance.
  */
@@ -141,6 +143,7 @@ export async function storeTransitFile(db: PlatformDb, identity: Identity, file:
   const size = file.bytes.byteLength
   const { mime } = admittedType(file.name)
   checkSize(file.name, null, size)
+  checkContent(file.name, file.bytes)
   const { id, expiresAt } = await insertPending(db, identity, { nodeId: null, transitHours: TRANSIT_HOURS, name: file.name, mime, size, origin: file.origin })
   if (expiresAt === null) throw new Error("[platform] files: a transit file was inserted without expiry")
   try {

@@ -146,7 +146,7 @@ describe.skipIf(!sqlConfigured || pending)(privateFolderSuite(sqlConfigured ? SU
       vi.stubGlobal("fetch", memory.fetch)
       const path = `ventes/t_photos_${hex(3)}`
       await page(path)
-      const photo = await deposit("lea", "vitrine.png", bytesOf("png-bytes"))
+      const photo = await deposit("lea", "vitrine.png", new Uint8Array([0x89, ...bytesOf("PNG\r\n\x1a\nbytes")]))
       const plan = await deposit("lea", "plan.svg", bytesOf("<svg/>"))
       const lea = await session("lea")
 
@@ -169,7 +169,7 @@ describe.skipIf(!sqlConfigured || pending)(privateFolderSuite(sqlConfigured ? SU
       vi.stubGlobal("fetch", memory.fetch)
       const path = `ventes/t_perime_${hex(3)}`
       await page(path)
-      const id = await deposit("lea", "devis.pdf", bytesOf("%PDF"))
+      const id = await deposit("lea", "devis.pdf", bytesOf("%PDF-"))
       const before = await rowOf(id)
       const lea = await session("lea")
 
@@ -208,9 +208,9 @@ describe.skipIf(!sqlConfigured || pending)(privateFolderSuite(sqlConfigured ? SU
       vi.stubGlobal("fetch", memory.fetch)
       const path = `ventes/t_refus_${hex(3)}`
       await page(path)
-      const id = await deposit("lea", "piece.pdf", bytesOf("%PDF"))
-      const pauls = await deposit("paul", "support.pdf", bytesOf("%PDF"))
-      const gone = await deposit("lea", "parti.pdf", bytesOf("%PDF"))
+      const id = await deposit("lea", "piece.pdf", bytesOf("%PDF-"))
+      const pauls = await deposit("paul", "support.pdf", bytesOf("%PDF-"))
+      const gone = await deposit("lea", "parti.pdf", bytesOf("%PDF-"))
       await expireTransitFile(as("lea").db, as("lea").identity, gone)
       const claire = await session("claire")
       const paul = await session("paul")
@@ -319,7 +319,7 @@ describe.skipIf(!sqlConfigured || pending)(privateFolderSuite(sqlConfigured ? SU
       vi.stubGlobal("fetch", memory.fetch)
       const path = `ventes/t_journal_${hex(3)}`
       await page(path)
-      const id = await deposit("lea", "compte_rendu_confidentiel.pdf", bytesOf("%PDF"))
+      const id = await deposit("lea", "compte_rendu_confidentiel.pdf", bytesOf("%PDF-"))
       const lea = await session("lea")
 
       const kept = await lea.keep({ file: id, path, base_revision: 1 })
@@ -330,7 +330,8 @@ describe.skipIf(!sqlConfigured || pending)(privateFolderSuite(sqlConfigured ? SU
     })
 
     it("should refuse a transit file written by hand with the call of file.keep, on an edit and on a creation", async () => {
-      const id = await deposit("claire", "devis.pdf", bytesOf("%PDF"))
+      vi.stubGlobal("fetch", memory.fetch)
+      const id = await deposit("claire", "devis.pdf", bytesOf("%PDF-"))
       const path = `ventes/t_main_${hex(3)}`
       await page(path)
       const created = `ventes/t_neuve_${hex(3)}`

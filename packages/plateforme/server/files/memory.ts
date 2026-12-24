@@ -48,8 +48,10 @@ export function memoryFileStore(now: () => number = Date.now): MemoryFileStore {
     }
     const object = objects.get(key)
     if (request.method !== "GET" || !object) return new Response("not found", { status: 404 })
-    return new Response(object.bytes, {
-      status: 200,
+    // Une plage qui part du premier octet, la seule que le paquet demande (le début d'un objet, `objectStart`).
+    const end = /^bytes=0-(\d+)$/.exec(request.headers.get("range") ?? "")?.[1]
+    return new Response(end === undefined ? object.bytes : object.bytes.slice(0, Number(end) + 1), {
+      status: end === undefined ? 200 : 206,
       headers: {
         "content-type": url.searchParams.get("response-content-type") ?? object.mime,
         "content-disposition": url.searchParams.get("response-content-disposition") ?? "",
