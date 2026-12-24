@@ -4,7 +4,8 @@
  * bundle du widget avec les vues de l'ERP (story widgets-dans-la-conversation), secret et réglages d'un
  * compte réel de connecteur et rechiffrement du coffre après une rotation (connecteurs-et-comptes), purge du journal et des retours au-delà de la rétention de l'hôte
  * (pseudonymisation), purge des fichiers en transit échus (fichiers-et-stockage), email groupé des commentaires
- * (parcours 5.4), suppression d'une organisation (administration-et-cellule).
+ * (parcours 5.4), suppression d'une organisation (administration-et-cellule), contrôle des droits du paquet en base
+ * (base-et-portabilite, `grants check`, codes propres : `grants-check.mjs`).
  *
  * `run(argv)` rend le code de sortie : 0 succès, 1 copie ou migration refusée, préparation, build, envoi ou suppression
  * en échec, 2 usage incorrect. Appelée par `bin.mjs` (le `bin` du paquet) et par les scripts `migrations:sync`
@@ -42,6 +43,7 @@ const OPTIONS = {
   namespace: { type: 'string' },
   version: { type: 'string', multiple: true },
   place: { type: 'string' },
+  strict: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
 }
 // Options de chaque sous-commande : celle d'une autre y est une option inconnue.
@@ -55,6 +57,7 @@ const COMMANDS = {
   comments: { notify: ['db-url'] },
   org: { delete: ['db-url', 'org', 'by', 'yes', 'without-storage'] },
   'private-connector': { 'purge-version': ['db-url', 'org', 'namespace', 'version', 'place', 'by', 'yes'] },
+  grants: { check: ['strict'] },
 }
 
 /** Usage incorrect : le problème nommé sur stderr, puis l'usage, code 2. */
@@ -213,6 +216,16 @@ export async function run(argv) {
       print: (line) => console.log(line),
       printError: (line) => console.error(line),
     })
+  }
+  if (options.command === 'grants') {
+    // La connexion du serveur, jamais celle du propriétaire : le contrôle ne fait que lire (`grants-check.mjs`).
+    const dbUrl = process.env.PLATFORM_DATABASE_URL?.trim()
+    if (!dbUrl) {
+      console.error(`oto-platform : « grants check » : adresse de la base absente : PLATFORM_DATABASE_URL (la connexion du serveur de l'hôte, rôle platform_app) dans l'environnement\n\n${USAGE}`)
+      return 2
+    }
+    const { grantsCheckCommand } = await import('./grants-check.mjs')
+    return grantsCheckCommand({ dbUrl, strict: options.strict === true, print: (line) => console.log(line), printError: (line) => console.error(line) })
   }
   if (options.command === 'widgets') {
     const { buildWidgets } = await import('./widgets.mjs')
