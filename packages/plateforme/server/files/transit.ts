@@ -14,7 +14,7 @@ import type { Identity } from "../identity"
 import { checkContent } from "./content"
 import { insertPending, markReady, type FileOrigin } from "./rows"
 import { admittedType, checkSize, confirmObject, onStorage, removeObjects, requireStore, unknownFile } from "./service"
-import { objectKey } from "./store"
+import { fileKey, type StoredFile } from "./store"
 
 /**
  * La vie d'un fichier en transit jamais consommé, en heures (décidé le 21/10 ; une heure auparavant). La base garde la
@@ -24,7 +24,7 @@ import { objectKey } from "./store"
 export const TRANSIT_HOURS = 24
 
 /** Une ligne en transit de l'appelant, non échue, avec son échéance. */
-type TransitRow = { id: string; name: string; mime: string; size: number; expires_at: string }
+type TransitRow = { id: string; name: string; mime: string; size: number; expires_at: string; transit_object: boolean }
 
 /** L'identifiant d'un fichier, sinon la réponse d'un fichier inconnu. */
 function transitIdOf(input: unknown): string {
@@ -40,7 +40,7 @@ function transitIdOf(input: unknown): string {
  */
 async function ownTransitRow(db: PlatformDb, identity: Identity, id: string, status: "pending" | "ready"): Promise<TransitRow> {
   const [row] = await inTransaction(db, "files: transit", (sql) => sql<TransitRow[]>`
-    select id, name, mime, size::int as size, to_json(expires_at) #>> '{}' as expires_at from platform.files
+    select id, name, mime, size::int as size, to_json(expires_at) #>> '{}' as expires_at, transit_object from platform.files
      where org_id = ${identity.org.id} and id = ${id} and node_id is null and created_by = ${identity.user.id}
        and status = ${status} and expires_at > now()`)
   if (!row) throw unknownFile()
@@ -48,14 +48,14 @@ async function ownTransitRow(db: PlatformDb, identity: Identity, id: string, sta
 }
 
 /**
- * Purge les fichiers en transit échus de l'organisation, de toute personne (`purge_transit_files`, réservée au rôle du
- * serveur, qui ne rend que leurs identifiants), puis leurs objets après le commit. Le paquet n'a pas de tâche planifiée : elle court à chaque entrée en
+ * Purge les fichiers en transit échus de l'organisation, de toute personne (`purge_transit_objects`, réservée au rôle du
+ * serveur, qui ne rend que leurs identifiants et leurs adresses), puis leurs objets après le commit. Le paquet n'a pas de tâche planifiée : elle court à chaque entrée en
  * transit ; d'ici là, un fichier échu est déjà illisible et hors du quota.
  */
 export async function purgeTransitFiles(db: PlatformDb, identity: Identity): Promise<void> {
-  const purged = await inTransaction(db, "files: transit purge", (sql) => sql<{ id: string }[]>`
-    select id from platform.purge_transit_files(${identity.org.id}) as id`, "server")
-  await removeObjects(identity.org.id, purged.map((row) => row.id))
+  const purged = await inTransaction(db, "files: transit purge", (sql) => sql<StoredFile[]>`
+    select file_id as id, in_transit_folder as transit_object from platform.purge_transit_objects(${identity.org.id})`, "server")
+  await removeObjects(identity.org.id, purged)
 }
 
 /**
@@ -73,9 +73,9 @@ export async function requestTransitUpload(db: PlatformDb, identity: Identity, i
   const { mime } = admittedType(request.name)
   // 50 Mo pour tout type admis, texte compris (décision du 19/10) : la borne de 4 Mo d'un texte joint ne vaut pas ici.
   checkSize(request.name, null, request.size)
-  const { id, expiresAt } = await insertPending(db, identity, { nodeId: null, transitHours: TRANSIT_HOURS, name: request.name, mime, size: request.size, origin: { kind: "upload" } })
+  const { id, expiresAt, transitObject } = await insertPending(db, identity, { nodeId: null, transitHours: TRANSIT_HOURS, name: request.name, mime, size: request.size, origin: { kind: "upload" } })
   if (expiresAt === null) throw new Error("[platform] files: a transit file was inserted without expiry")
-  const upload = await onStorage("upload url", () => store.uploadUrl(objectKey(identity.org.id, id), { size: request.size, mime }))
+  const upload = await onStorage("upload url", () => store.uploadUrl(fileKey(identity.org.id, { id, transit_object: transitObject }), { size: request.size, mime }))
   return { id, upload, expiresAt }
 }
 
@@ -144,13 +144,13 @@ export async function storeTransitFile(db: PlatformDb, identity: Identity, file:
   const { mime } = admittedType(file.name)
   checkSize(file.name, null, size)
   checkContent(file.name, file.bytes)
-  const { id, expiresAt } = await insertPending(db, identity, { nodeId: null, transitHours: TRANSIT_HOURS, name: file.name, mime, size, origin: file.origin })
+  const { id, expiresAt, transitObject } = await insertPending(db, identity, { nodeId: null, transitHours: TRANSIT_HOURS, name: file.name, mime, size, origin: file.origin })
   if (expiresAt === null) throw new Error("[platform] files: a transit file was inserted without expiry")
   try {
-    await onStorage("put", () => store.put(objectKey(identity.org.id, id), file.bytes, mime))
+    await onStorage("put", () => store.put(fileKey(identity.org.id, { id, transit_object: transitObject }), file.bytes, mime))
   } catch (error) {
     // La ligne part ; si même cela échoue, elle reste `pending`, illisible, et part avec les envois abandonnés.
-    await expireTransitFile(db, identity, id).catch(() => console.error(`[platform] files: transit row left pending ${objectKey(identity.org.id, id)}`))
+    await expireTransitFile(db, identity, id).catch(() => console.error(`[platform] files: transit row left pending ${fileKey(identity.org.id, { id, transit_object: transitObject })}`))
     throw error
   }
   await markReady(db, identity, { id, name: file.name }, { label: "files: transit kept", advice: "call the function again" })
@@ -163,10 +163,10 @@ export async function storeTransitFile(db: PlatformDb, identity: Identity, file:
  */
 export async function expireTransitFile(db: PlatformDb, identity: Identity, fileId: unknown): Promise<void> {
   const id = transitIdOf(fileId)
-  const gone = await inTransaction(db, "files: transit expire", (sql) => sql<{ id: string }[]>`
+  const gone = await inTransaction(db, "files: transit expire", (sql) => sql<StoredFile[]>`
     delete from platform.files
      where org_id = ${identity.org.id} and id = ${id} and node_id is null and created_by = ${identity.user.id}
-    returning id`)
+    returning id, transit_object`)
   if (gone.length === 0) throw unknownFile()
-  await removeObjects(identity.org.id, [id])
+  await removeObjects(identity.org.id, gone)
 }

@@ -4,7 +4,7 @@
  * fait. Elle affiche d'abord le relevé du mois en cours du grand livre de la clé de l'hôte (`connecteurs-et-comptes.md`
  * § Grand livre de la clé de l'hôte, Conservation), que l'hôte facture avant de supprimer : le grand livre part avec
  * l'organisation, et la commande ne refuse rien pour lui. Sans `--yes`, la commande compte et n'écrit rien ; avec
- * `--yes`, au nom d'un membre de l'équipe plateforme (`--by`), elle supprime les objets sous `<org_id>/`, puis la base
+ * `--yes`, au nom d'un membre de l'équipe plateforme (`--by`), elle supprime les objets sous `<org_id>/` et `transit/<org_id>/`, puis la base
  * en une transaction (journal admin anonymisé, ligne « organisation supprimée »), puis repasse sur le stockage.
  * Relancée, elle reprend où elle s'est arrêtée, et ne change rien à ce qui est déjà supprimé. Rien du mot de passe de
  * l'URL ni des clés du stockage n'est jamais écrit. TLS sauf `sslmode` écrit dans l'URL (`ssl-option.mjs`).
@@ -13,7 +13,7 @@ import postgres from 'postgres'
 import { mask, urlPassword } from './masking.mjs'
 import { countOrgRows, ORG_TABLES } from './org-tables.mjs'
 import { sslOption } from './ssl-option.mjs'
-import { bucketObjects, STORAGE_VARIABLES, storageConfig } from './storage.mjs'
+import { bucketObjects, STORAGE_VARIABLES, storageConfig, TRANSIT_PREFIX } from './storage.mjs'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 /** Le slug d'une organisation (E08-S02 N18). */
@@ -121,7 +121,16 @@ export function usageLines(org, usage) {
 }
 
 /**
- * Supprime les objets sous `<org_id>/`, page après page, jusqu'à un préfixe vide. Rend le nombre d'objets supprimés.
+ * Les clés d'une organisation : ses fichiers joints et ses exports, puis ses fichiers en transit rangés à part.
+ * @param {Bucket} store
+ * @param {string} orgId
+ */
+async function orgKeys(store, orgId) {
+  return [...(await store.list(`${orgId}/`)), ...(await store.list(`${TRANSIT_PREFIX}${orgId}/`))]
+}
+
+/**
+ * Supprime les objets d'une organisation (`orgKeys`), page après page, jusqu'à des préfixes vides. Rend le nombre d'objets supprimés.
  * @param {Bucket | null} store
  * @param {string} orgId  un uuid : son préfixe ne couvre jamais celui d'une autre organisation
  */
@@ -130,7 +139,7 @@ export async function sweepObjects(store, orgId) {
   if (!UUID.test(orgId)) throw new Error(`identifiant d'organisation invalide : ${orgId}`)
   const removed = new Set()
   for (;;) {
-    const keys = await store.list(`${orgId}/`)
+    const keys = await orgKeys(store, orgId)
     if (keys.length === 0) return removed.size
     const again = keys.find((key) => removed.has(key))
     if (again !== undefined) throw new Error(`le stockage liste encore un objet supprimé (${again})`)
@@ -179,7 +188,7 @@ export async function deleteOrg({ sql, store, announce = () => {} }, { slug, by,
   const target = await findTarget(sql, slug)
   const staff = apply ? await staffOf(sql, by ?? '') : null
   if (target.state === 'deleted') {
-    const objects = apply ? await sweepObjects(store, target.orgId) : store ? (await store.list(`${target.orgId}/`)).length : 0
+    const objects = apply ? await sweepObjects(store, target.orgId) : store ? (await orgKeys(store, target.orgId)).length : 0
     return { state: 'deleted', slug, orgId: target.orgId, at: target.at, applied: apply, objects }
   }
   const { org } = target
@@ -189,7 +198,7 @@ export async function deleteOrg({ sql, store, announce = () => {} }, { slug, by,
   if (!store && rows.files + rows.file_removals > 0) throw new OrgDeleteRefusal(`--without-storage, mais ${org.slug} porte ${rows.files} fichier(s) et ${rows.file_removals} objet(s) à retirer du stockage : posez ${STORAGE_VARIABLES.join(', ')}`)
   const people = await soleMembers(sql, org.id)
   const report = { state: 'present', org, applied: apply, usage, rows, anonymized: rows.admin_journal, people }
-  if (!apply) return { ...report, objects: store ? (await store.list(`${org.id}/`)).length : 0 }
+  if (!apply) return { ...report, objects: store ? (await orgKeys(store, org.id)).length : 0 }
   const before = await sweepObjects(store, org.id)
   const deletedRows = await deleteRows(sql, { org, staff, started })
   let after
@@ -218,7 +227,7 @@ export function reportLines(report) {
     head,
     ...tables,
     `  admin_journal : ${report.anonymized} ligne(s) ${applied ? 'anonymisée(s), et la ligne « organisation supprimée »' : 'à anonymiser'}`,
-    `  stockage : ${report.objects} objet(s) sous ${org.id}/${applied ? ' supprimé(s)' : ''}`,
+    `  stockage : ${report.objects} objet(s) sous ${org.id}/ et ${TRANSIT_PREFIX}${org.id}/${applied ? ' supprimé(s)' : ''}`,
     `  personnes membres de cette seule organisation : ${report.people} (gardées dans identities ; forget_user pour les oublier)`,
   ]
 }

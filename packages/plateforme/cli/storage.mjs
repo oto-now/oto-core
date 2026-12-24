@@ -16,6 +16,9 @@ export const STORAGE_VARIABLES = /** @type {const} */ ([
   'PLATFORM_STORAGE_SECRET_ACCESS_KEY',
 ])
 
+/** Le préfixe des fichiers en transit rangés à part (`files.transit_object`), celui que vise la règle d'expiration de l'hôte. */
+export const TRANSIT_PREFIX = 'transit/'
+
 /** Délai d'une opération sur le bucket (`HEAD`, copie, liste, suppression). */
 export const OPERATION_TIMEOUT_MS = 10_000
 
