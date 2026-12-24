@@ -23,7 +23,7 @@ import {
   type FileUpload,
 } from "../../schemas"
 import { ACCESS_LEVELS, nodeLevel, requireNodeLevel } from "../access"
-import { readBounded } from "../bounded-read"
+import { readBounded, readStart } from "../bounded-read"
 import { sendableBytes } from "../bytes"
 import type { PlatformDb } from "../db"
 import { boundedList, inTransaction, invalidInput, PlatformError } from "../errors"
@@ -31,6 +31,7 @@ import type { Identity } from "../identity"
 import type { Mutation } from "../members"
 import { findNode, unknownNode } from "../nodes/lookup"
 import { ownerOf, teamOf } from "../nodes/view"
+import { checkContent, CONTENT_START_BYTES } from "./content"
 import { hostExtensions, hostFileType } from "./readers/registry"
 import { decodeUtf8, NOT_UTF8 } from "./readers/text"
 import { insertPending, markReady, readyFiles, type FileOrigin } from "./rows"
@@ -244,6 +245,7 @@ export async function storeFile(db: PlatformDb, identity: Identity, file: { node
   const size = file.bytes.byteLength
   const { type, mime } = admittedType(file.name)
   checkSize(file.name, type, size)
+  checkContent(file.name, file.bytes)
   const { id } = await insertPending(db, identity, { nodeId: file.nodeId, name: file.name, mime, size, origin: file.origin })
   const key = objectKey(identity.org.id, id)
   const failure = await sendObject(store, key, { bytes: file.bytes, mime }).catch((error: unknown) => {
@@ -282,10 +284,18 @@ export async function completeFileUpload(db: PlatformDb, identity: Identity, fil
   return { data, target: file.path, teamId: teamOf(await ownerOf(db, file.node_id)) }
 }
 
+/** Un envoi que la confirmation refuse : sa ligne `pending`, puis son objet après le commit. */
+async function discardPending(db: PlatformDb, identity: Identity, fileId: string): Promise<void> {
+  await inTransaction(db, "files: mismatch", (sql) => sql`
+    delete from platform.files where org_id = ${identity.org.id} and id = ${fileId} and status = 'pending'`)
+  await removeObjects(identity.org.id, [fileId])
+}
+
 /**
- * L'objet d'une ligne `pending` dont l'appelant a déjà décidé le droit, lu (`HEAD`) : taille égale à celle de la ligne,
- * `ready`. Objet absent : `conflict`. Taille différente : journalisée avec les deux tailles, puis la ligne et l'objet
- * supprimés, `conflict` qui les dit. Taille non dite par le stockage : `internal`, la ligne `pending` et l'objet gardés
+ * L'objet d'une ligne `pending` dont l'appelant a déjà décidé le droit, lu (`HEAD`, puis son début) : taille égale à
+ * celle de la ligne, contenu du type de son nom (`checkContent`), `ready`. Objet absent : `conflict`. Taille
+ * différente : journalisée avec les deux tailles, puis la ligne et l'objet supprimés, `conflict` qui les dit ; contenu
+ * d'un autre type : supprimés aussi, `invalid_arguments`. Taille non dite par le stockage : `internal`, la ligne `pending` et l'objet gardés
  * pour une nouvelle confirmation (HN-E10S02-124). La confirmation d'un fichier joint et celle d'un fichier en transit.
  *
  * Le type relu n'est pas comparé (ADR-016 § 4, HN-E10S02-114) : Supabase Storage relit un objet `text/html` en
@@ -302,10 +312,15 @@ export async function confirmObject(db: PlatformDb, identity: Identity, store: F
   }
   if (head.size !== file.size) {
     console.error("[platform] files: size mismatch", { id: file.id, announced: file.size, stored: head.size })
-    await inTransaction(db, "files: mismatch", (sql) => sql`
-      delete from platform.files where org_id = ${identity.org.id} and id = ${file.id} and status = 'pending'`)
-    await removeObjects(identity.org.id, [file.id])
+    await discardPending(db, identity, file.id)
     throw new PlatformError("conflict", `${file.name} does not match its request: ${file.size} bytes announced, ${head.size} bytes stored. Upload it again.`)
+  }
+  const start = await objectStart(store, identity.org.id, file)
+  try {
+    checkContent(file.name, start)
+  } catch (error) {
+    await discardPending(db, identity, file.id)
+    throw error
   }
   await markReady(db, identity, file, { label: "files: complete", advice: "upload it again" })
 }
@@ -362,19 +377,22 @@ export function downloadResponse(file: { name: string }, seconds: number): Objec
   return { contentType: readResponse(file, false).contentType, disposition: `attachment; filename*=UTF-8''${encodedFileName(file.name)}`, seconds }
 }
 
+/** Le corps d'une URL de lecture ; objet absent : `not_found` ; toute autre réponse : `internal`. */
+async function objectBody(url: string, init: { headers?: Record<string, string>; signal: AbortSignal }): Promise<ReadableStream<Uint8Array>> {
+  const answer = await onStorage("read", () => fetch(url, { ...init, redirect: "error" }))
+  // Un objet absent : 404, ou 403 quand les clés ne listent pas le bucket.
+  if (answer.status === 404 || answer.status === 403) throw unknownFile()
+  if (answer.ok && answer.body) return answer.body
+  console.error("[platform] files: storage read answered", answer.status)
+  throw new PlatformError("internal", "File storage unreachable. Retry later.")
+}
+
 /**
  * Les octets d'une URL de lecture : 10 s au plus (ou jusqu'à `signal`, l'échéance d'une lecture), coupés au-delà de `max`,
  * 4 Mo à défaut (`too_large`) ; objet absent : `not_found`.
  */
 export async function boundedBytes(url: string, name: string, max: number = TEXT_FILE_MAX_BYTES, signal: AbortSignal = AbortSignal.timeout(TEXT_READ_TIMEOUT_MS)): Promise<Uint8Array> {
-  const answer = await onStorage("read", () => fetch(url, { signal, redirect: "error" }))
-  // Un objet absent : 404, ou 403 quand les clés ne listent pas le bucket.
-  if (answer.status === 404 || answer.status === 403) throw unknownFile()
-  if (!answer.ok || !answer.body) {
-    console.error("[platform] files: storage read answered", answer.status)
-    throw new PlatformError("internal", "File storage unreachable. Retry later.")
-  }
-  const body = answer.body
+  const body = await objectBody(url, { signal })
   const bytes = await onStorage("read", () => readBounded(body, max, () => null))
   if (!bytes) throw new PlatformError("too_large", `${name} is over ${megabytes(max)}${max === TEXT_FILE_MAX_BYTES ? ": download it instead" : ""}.`)
   return bytes
@@ -388,6 +406,18 @@ export async function boundedBytes(url: string, name: string, max: number = TEXT
 export async function objectBytes(store: FileStore, orgId: string, file: { id: string; name: string }, bounds: { max?: number; signal?: AbortSignal } = {}): Promise<Uint8Array> {
   const url = await onStorage("read url", () => store.readUrl(objectKey(orgId, file.id), { contentType: "application/octet-stream", disposition: "attachment" }))
   return boundedBytes(url, file.name, bounds.max, bounds.signal)
+}
+
+/**
+ * Le début de l'objet d'un fichier, `CONTENT_START_BYTES` octets au plus, pour le contrôle de son contenu : `range`
+ * demande ces seuls octets, et un stockage qui l'ignore est coupé là. `identity`, comme la lecture de la taille : un CDN
+ * compresserait sinon une plage. Objet absent : `not_found` ; panne : `internal`, la ligne `pending` gardée.
+ */
+async function objectStart(store: FileStore, orgId: string, file: { id: string; name: string }): Promise<Uint8Array> {
+  const url = await onStorage("read url", () => store.readUrl(objectKey(orgId, file.id), { contentType: "application/octet-stream", disposition: "attachment" }))
+  const headers = { range: `bytes=0-${CONTENT_START_BYTES - 1}`, "accept-encoding": "identity" }
+  const body = await objectBody(url, { headers, signal: AbortSignal.timeout(TEXT_READ_TIMEOUT_MS) })
+  return onStorage("read", () => readStart(body, CONTENT_START_BYTES))
 }
 
 /**

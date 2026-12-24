@@ -631,7 +631,7 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
       const path = `ventes/f_stockage_${hex(3)}`
       expect((await claire.write({ path, title: "Stockage", summary: "Une page.", ops: [{ op: "add_section", section: "A", text: "T." }] })).isError).toBe(false)
       vi.spyOn(console, "error").mockImplementation(() => undefined)
-      source.fetched = { bytes: bytesOf("12345678"), type: null }
+      source.fetched = { bytes: bytesOf("%PDF-1.7"), type: null }
       const attach = async (name: string) => (await claire.link({ path, kind: "file", mode: "attach", name, base_revision: 1, source_url: "https://files.example.org/f" })).text
 
       memory.failing.add("uploadUrl")
@@ -657,6 +657,14 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
         "s.pdf could not be stored: the file storage kept 3 bytes instead of 8. Nothing was attached. Ask for a new upload link and send it again.",
       ])
       expect((await blocksOf(path, "published")).map((block) => block.type)).toEqual(["heading", "paragraph"])
+    })
+
+    it("should refuse a file whose content is not of the type of its name before it creates the page", async () => {
+      const lea = await conversation(as("lea"))
+      const path = `ventes/f_contenu_${hex(3)}`
+      source.fetched = { bytes: bytesOf("<!doctype html><p>Connexion</p>"), type: null }
+      const refused = await lea.link({ path, kind: "file", mode: "create", name: "rapport.pdf", title: "Rapport", summary: "Le rapport.", source_url: "https://files.example.org/r.pdf" })
+      expect({ isError: refused.isError, says: refused.text.includes("a .pdf file must hold a PDF"), node: await nodeOf(path) }).toEqual({ isError: true, says: true, node: await nodeOf(`${path}_absente`) })
     })
 
     it("should remove the page a failed create made, so a new link creates it, and keep a page that received something meanwhile or is not its own (FB-0012)", async () => {
