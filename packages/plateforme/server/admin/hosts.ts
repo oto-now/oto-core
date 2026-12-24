@@ -13,17 +13,11 @@ import { hostOpSchema } from "../../schemas"
 import type { PlatformDb } from "../db"
 import { boundedList, changedMeanwhile, inTransaction, invalidInput, isPlatformError, PlatformError } from "../errors"
 import { resolveOrg, type Identity } from "../identity"
+import { orgHosts } from "../organisations"
 import { requireStaffAdmin } from "./context"
 
 export function addressTaken(host: string): PlatformError {
   return new PlatformError("conflict", `Address ${host} already opens another organisation.`)
-}
-
-/** Les adresses d'une organisation (`org_domains`), toutes en une lecture, par nom. */
-export async function orgHosts(db: PlatformDb, orgId: string): Promise<string[]> {
-  const rows = await inTransaction(db, "orgHosts: org_domains", (sql) => sql<{ host: string }[]>`
-    select host from platform.org_domains where org_id = ${orgId} order by host`)
-  return rows.map((row) => row.host)
 }
 
 /** L'organisation servie à cette adresse, ou `null` (`org_by_host`, lisible de tout jeton). */

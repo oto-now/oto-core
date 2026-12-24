@@ -58,7 +58,8 @@ import { openEntryRoute, orgRoute } from "./admin/org"
 
 type HttpMethod = "GET" | "POST" | "PATCH" | "DELETE"
 
-type RouteContext = {
+/** `defer`, quand l'hôte le donne : ce que la réponse n'attend pas, un email (`trashNode`). */
+type RouteContext = Pick<PlatformRequestOptions, "defer"> & {
   db: PlatformDb
   identity: Identity
   request: Request
@@ -434,7 +435,7 @@ export async function handlePlateforme(request: Request, options: PlatformReques
     }
 
     const links = await requestLinks(options, key, identity.org)
-    const served = await serve(match, { db, identity, request, origin, linkOrigin: links.origin, ...(links.params ? { linkParams: links.params } : {}) })
+    const served = await serve(match, { db, identity, request, origin, linkOrigin: links.origin, ...(links.params ? { linkParams: links.params } : {}), defer: options.defer })
     if (MUTATIONS.has(method) || match.route.journaled) {
       const userAgent = request.headers.get("user-agent")
       const line = journalLine(served, { method, tool: match.tool, identity, started, userAgent })

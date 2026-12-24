@@ -24,6 +24,13 @@ function sharedSuffix(a: string, b: string): number {
   return shared
 }
 
+/** Les adresses d'une organisation (`org_domains`), toutes en une lecture, par nom. */
+export async function orgHosts(db: PlatformDb, orgId: string): Promise<string[]> {
+  const rows = await inTransaction(db, "orgHosts: org_domains", (sql) => sql<{ host: string }[]>`
+    select host from platform.org_domains where org_id = ${orgId} order by host`)
+  return rows.map((row) => row.host)
+}
+
 /**
  * Parmi les adresses d'une organisation, celle que la personne peut joindre depuis l'adresse de sa requête : la plus
  * proche de celle-ci (le plus de libellés de fin communs : même domaine parent), puis une adresse qui n'est pas du
