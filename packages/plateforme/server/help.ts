@@ -88,7 +88,7 @@ const SECTIONS: readonly HelpSection[] = [
       "node.import_tree reads that address (or a zip, a .md, a .csv, a file attached to a page) under an existing page. Rewritten on the way: links, reference blocks, the arguments of call blocks and the table cells that name an imported path; the tools named with the source organisation's prefix take this one's.",
       "A path taken: skip (default) keeps it unless it is empty, overwrite updates it, suffix puts the imported root next to it. A context page at the arrival is never replaced: the imported node goes next to it. A long import answers continue_from: call again with it.",
       "Who sees an imported tree: the space of the parent in a team or a private space, the author's private space under the shared one, unless space says everyone; the answer says it. check_only: true writes nothing and tells it before, with the paths over 200 characters and the paths taken.",
-      "An import cut in the middle of a table leaves it incomplete, and collision skip then keeps it so: run it again with collision overwrite, rows are matched by key.",
+      "A table is resumed at the row reached, with continue_from. If an import was cut and continue_from is lost, run it again: a table that lacks rows of the source is told as incomplete, N of M rows; collision overwrite completes it, and replaces the content of the other nodes already there.",
       "The report counts every node of the source: created, updated, kept or left out, refused (with the whole refusal), kept as drafts (a procedure whose publication is refused). Then run node.check on the imported root: broken links, invalid calls, cells naming a missing path.",
     ],
   },

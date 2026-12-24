@@ -12,7 +12,6 @@
 // ses preuves.
 import { readPageMarkdown } from "../../schemas/blocks-render"
 import type { TableHeader } from "../../schemas/tables"
-import { tableWriteArgsSchema } from "../../schemas/table-write"
 import type { TreeCollision, TreeImportArgs } from "../../schemas/tree-transfer"
 import type { FunctionContext } from "../catalog/define"
 import { isDeadlockConflict, isPlatformError, PlatformError } from "../errors"
@@ -26,19 +25,17 @@ import { ownerAtCreation, type SpaceAsked } from "../nodes/write-space"
 import { importRows, inferredHeader } from "../tables/import"
 import { publishedHeader } from "../tables/meta"
 import { countRows } from "../tables/rows"
-import { tableWrite } from "../tables/write"
 import { arrivals, plannedArrival, type Arrival } from "./arrival"
 import { carryFiles } from "./files"
 import type { ImportPlan, PlanNode } from "./formats"
-import { decodeCursor, emptyReport, encodeCursor, longTables, refusalOf, tooLong, type Cursor, type ImportReport } from "./import-report"
+import { decodeCursor, emptyReport, encodeCursor, longTables, refusalOf, steps, tooLong, type Cursor, type ImportReport, type ImportRun } from "./import-report"
+import { rowsPresent, writeTableRows, type PlanRows } from "./import-rows"
 import { relinkedCell, rewriteLinks, rewritePrefixes } from "./links"
 
 export { reportLines, type ImportReport } from "./import-report"
 
 /** Le temps d'un appel avant de rendre la main : la route MCP a 60 s, la réponse et le journal en prennent une part. */
 const TIME_BUDGET_MS = 40_000
-/** Lignes par écriture d'un tableau : celles de `table.write`. */
-const ROWS_PER_WRITE = 50
 
 type Run = {
   context: FunctionContext
@@ -54,6 +51,7 @@ type Run = {
   prefixes: { from: string; to: string } | null
   cursor: Cursor
   report: ImportReport
+  outOfTime: () => boolean
 }
 
 export { encodeCursor } from "./import-report"
@@ -218,20 +216,6 @@ function rowWrite(run: Run, row: NonNullable<PlanNode["table"]>["rows"][number])
   return { key: row.key, set, ...(row.verified_empty ? { verified_empty: row.verified_empty } : {}) }
 }
 
-/** Les lignes d'un tableau du pivot, par lots de 50 : une ligne refusée est dite au rapport, les autres s'écrivent. */
-async function writeTableRows(run: Run, destination: string, rows: NonNullable<PlanNode["table"]>["rows"]): Promise<void> {
-  for (let from = 0; from < rows.length; from += ROWS_PER_WRITE) {
-    const args = tableWriteArgsSchema.parse({ table: destination, rows: rows.slice(from, from + ROWS_PER_WRITE).map((row) => rowWrite(run, row)) })
-    // `run` d'une fonction du registre est typé sur l'union de ses schémas (`never` ici) : `args` sort de son propre schéma.
-    const output = await tableWrite.run(run.context, args as never)
-    // `data` d'une fonction est un objet libre : la forme des lignes est celle que `table.write` rend.
-    const outcomes = Array.isArray(output.data?.rows) ? (output.data.rows as { key?: unknown; status?: unknown; message?: unknown }[]) : []
-    for (const outcome of outcomes) {
-      if (outcome.status === "refused") run.report.refused.push({ path: `${destination} (row ${String(outcome.key)})`, reason: String(outcome.message ?? "refused") })
-    }
-  }
-}
-
 /**
  * Le corps d'une page ou d'une procédure : ses fichiers joints d'abord, puis tout son texte en une écriture. Une procédure
  * dont la publication est refusée (une fonction que ce catalogue n'a pas) garde son texte en brouillon, à corriger à
@@ -271,25 +255,53 @@ async function removeShell(run: Run, destination: string, reason: string): Promi
   run.report.refused.push({ path: destination, reason: trashed ? `${reason} (the empty node created for it was put in the trash)` : `${reason} (an empty node stays at this path)` })
 }
 
-/** Passe 2 : le contenu d'un nœud ; un chemin pris garde le sien quand `skip` le dit et qu'il n'est pas vide. */
-async function fill(run: Run, node: PlanNode): Promise<void> {
+/**
+ * Un tableau déjà là, laissé tel quel, à qui il manque des lignes de la source : un import coupé en route, ou un tableau
+ * changé depuis. Le rapport le dit avec le geste, et la passe 3 n'y touche pas : fermé, il refuserait les lignes à venir.
+ */
+async function leftIncomplete(run: Run, node: PlanNode, found: { id: string; path: string }): Promise<boolean> {
+  if (!node.table) return false
+  const { present, wanted } = await rowsPresent(run.context, found.id, node.table.rows)
+  if (present === wanted) return false
+  run.cursor.incomplete.push(node.path)
+  run.report.incomplete.push({ path: found.path, present, wanted })
+  return true
+}
+
+/** Les lignes d'un tableau du pivot à partir de `from` ; un arrêt au milieu se dit, avec la ligne atteinte. */
+async function fillTable(run: Run, destination: string, rows: PlanRows, from: number): Promise<number | null> {
+  const next = await writeTableRows(run.context, run.report, { destination, rows, from, asWritten: (row) => rowWrite(run, row), outOfTime: run.outOfTime })
+  if (next !== null) run.report.notes.push(`${destination}: ${next} of ${rows.length} rows written so far; the next call goes on from there.`)
+  return next
+}
+
+/**
+ * Passe 2 : le contenu d'un nœud ; un chemin pris garde le sien quand `skip` le dit et qu'il n'est pas vide. Rend la ligne
+ * d'où repartir quand le temps de l'appel s'achève au milieu d'un tableau, `null` sinon.
+ */
+async function fill(run: Run, node: PlanNode, fromRow: number): Promise<number | null> {
   const destination = destinationOf(run, node.path)
   // Un nœud sans contenu (la page d'un dossier, un tableau sans ligne) n'a rien à écrire après sa création.
   const content = node.markdown.trim() !== "" || (node.table?.rows.length ?? 0) > 0 || (node.csv?.rows.length ?? 0) > 0
-  if (destination === null || !content || run.planned?.has(destination) || tooLong(destination) !== null) return
+  if (destination === null || !content || run.planned?.has(destination) || tooLong(destination) !== null) return null
   const { db, identity } = run.context
   const found = await findNode(db, identity, destination)
-  if (!found || kindOf(found.node) !== node.kind) return
+  if (!found || kindOf(found.node) !== node.kind) return null
   const created = run.report.created.includes(destination)
-  if (!created && run.args.collision !== "overwrite" && !(await isEmpty(run, found.node))) {
-    run.report.skipped.push({ path: destination, reason: "already there, with content" })
-    return
+  // Un tableau commencé par l'appel précédent (`fromRow`) se poursuit : ses lignes déjà là sont les siennes.
+  if (!created && fromRow === 0 && run.args.collision !== "overwrite" && !(await isEmpty(run, found.node))) {
+    if (!(await leftIncomplete(run, node, found.node))) run.report.skipped.push({ path: destination, reason: "already there, with content" })
+    return null
   }
-  if (run.planned) return void run.report.updated.push(destination)
+  if (run.planned) {
+    run.report.updated.push(destination)
+    return null
+  }
   try {
     if (node.kind === "table") {
-      if (node.table) await writeTableRows(run, destination, node.table.rows)
-      else if (node.csv) {
+      const next = node.table ? await fillTable(run, destination, node.table.rows, fromRow) : null
+      if (next !== null) return next
+      if (node.csv) {
         const rows = node.csv.rows.map((cells) => cells.map((cell) => String(cellOf(run, cell))))
         await importRows(run.context, { path: destination, by: run.origin, comment: `Importé de ${run.source}`, headers: node.csv.headers, rows })
       }
@@ -304,13 +316,14 @@ async function fill(run: Run, node: PlanNode): Promise<void> {
     if (created && node.kind === "page" && leaf) await removeShell(run, destination, refusalOf(error))
     else run.report.refused.push({ path: destination, reason: refusalOf(error) })
   }
+  return null
 }
 
 /** Passe 3 : l'en-tête complet d'un tableau du pivot, ce que sa création a laissé (file de travail, fermeture, preuve). */
 async function finish(run: Run, node: PlanNode): Promise<void> {
   const destination = destinationOf(run, node.path)
   const header = node.table?.header
-  if (destination === null || !header || run.planned || tooLong(destination) !== null || (!header.lifecycle && !header.closed && !header.proof)) return
+  if (destination === null || !header || run.planned || run.cursor.incomplete.includes(node.path) || tooLong(destination) !== null || (!header.lifecycle && !header.closed && !header.proof)) return
   const { db, identity } = run.context
   const found = await findNode(db, identity, destination)
   if (!found || found.node.kind !== "table") return
@@ -322,31 +335,6 @@ async function finish(run: Run, node: PlanNode): Promise<void> {
   } catch (error) {
     run.report.refused.push({ path: `${destination} (header)`, reason: refusalOf(error) })
   }
-}
-
-/** Les étapes d'un plan, dans l'ordre : réserver chaque nœud, remplir chaque nœud, finir chaque tableau. */
-function steps(plan: ImportPlan): { pass: "reserve" | "fill" | "finish"; node: PlanNode }[] {
-  return [
-    ...plan.nodes.map((node) => ({ pass: "reserve" as const, node })),
-    ...plan.nodes.map((node) => ({ pass: "fill" as const, node })),
-    ...plan.nodes.filter((node) => node.table).map((node) => ({ pass: "finish" as const, node })),
-  ]
-}
-
-/**
- * `nodes` : les nœuds de la source ; `total` et `done` : les étapes (trois passes), pour la reprise ; `roots` : où l'arbre
- * est arrivé ; `spaces` : qui le voit, une fois fini ; `checkOnly` : une validation à blanc, rien n'est écrit.
- */
-export type ImportRun = {
-  report: ImportReport
-  total: number
-  done: number
-  next: string | null
-  nodes: number
-  roots: string[]
-  spaces: Arrival[]
-  checkOnly: boolean
-  elapsedMs: number
 }
 
 /**
@@ -365,6 +353,7 @@ export async function runImport(
   const origin: WriteOrigin = { kind: "agent", ctx: context.ctx ?? null }
   // L'espace demandé que le parent n'admet pas se refuse avant la première création, jamais nœud par nœud.
   if (args.space) ownerAtCreation(context.identity, { parent: parent.node, space: args.space, origin })
+  const started = now()
   const run: Run = {
     context,
     plan,
@@ -376,19 +365,22 @@ export async function runImport(
     prefixes: plan.sourcePrefix && plan.sourcePrefix !== context.identity.org.prefix ? { from: plan.sourcePrefix, to: context.identity.org.prefix } : null,
     cursor: decodeCursor(args.continue_from),
     report: emptyReport(plan.notes),
+    outOfTime: () => now() - started > TIME_BUDGET_MS,
   }
   const all = steps(plan)
-  const started = now()
   let step = run.cursor.step
+  let row: number | null = null
   for (; step < all.length; step++) {
     // Une validation à blanc ne se reprend pas : elle ne lit que des chemins, et va au bout.
-    if (!run.planned && step > run.cursor.step && now() - started > TIME_BUDGET_MS) break
+    if (!run.planned && step > run.cursor.step && run.outOfTime()) break
     const { pass, node } = all[step]
     if (pass === "reserve") await reserve(run, node)
-    else if (pass === "fill") await fill(run, node)
-    else await finish(run, node)
+    else if (pass === "fill") {
+      row = await fill(run, node, step === run.cursor.step ? run.cursor.row : 0)
+      if (row !== null) break
+    } else await finish(run, node)
   }
-  const next = step < all.length ? encodeCursor({ step, placed: run.cursor.placed }) : null
+  const next = step < all.length ? encodeCursor({ step, row: row ?? 0, placed: run.cursor.placed, incomplete: run.cursor.incomplete }) : null
   const roots = plan.nodes.filter((node) => topOf(run, node.path) === node.path).map((node) => destinationOf(run, node.path) ?? run.args.parent)
   let spaces: Arrival[] = []
   if (run.planned) run.report.notes.push(...(await plannedArrival(context, parent.node, { space: args.space, origin })))

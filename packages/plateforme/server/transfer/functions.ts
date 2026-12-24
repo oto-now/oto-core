@@ -23,7 +23,7 @@ import { collectTree, type ExportReport } from "./collect"
 import { exportKey, purgeExpiredExports, treeFetchDeps } from "./files"
 import { detectFormat, importPlan, pivotZip } from "./formats"
 import { idsAt } from "./arrival"
-import { fittedData } from "./import-report"
+import { fittedData, incompleteLine } from "./import-report"
 import { checkTree } from "./inspect"
 import { reportLines, runImport, type ImportReport } from "./import"
 
@@ -134,6 +134,7 @@ function checkText(run: Awaited<ReturnType<typeof runImport>>, args: TreeImportA
   return [
     `Check only: nothing was written under ${args.parent}. The source holds ${run.nodes} node(s): ${report.created.length} would be created, ${report.updated.length} updated, ${report.skipped.length} kept or left out, ${report.refused.length} refused.`,
     ...report.notes,
+    ...section("Already there, incomplete", report.incomplete.map(incompleteLine)),
     ...section("Would be refused", report.refused.map((item) => `${item.path}: ${item.reason}`)),
     ...section("Would be updated", report.updated),
     ...section("Would stay as they are", report.skipped.map((item) => `${item.path}: ${item.reason}`)),
@@ -162,6 +163,7 @@ function importText(run: Awaited<ReturnType<typeof runImport>>, args: TreeImport
     ...section("Created", report.created),
     ...section("Updated", report.updated),
     ...section("Kept as they were", report.skipped.map((item) => `${item.path}: ${item.reason}`)),
+    ...section("Already there, incomplete", report.incomplete.map(incompleteLine)),
     ...section("Refused", report.refused.map((item) => `${item.path}: ${item.reason}`)),
     ...section("Kept as drafts, their publication refused (fix them, then publish)", report.drafts.map((item) => `${item.path}: ${item.reason}`)),
     ...section("Links outside the imported tree, left as they are", report.orphans.map((orphan) => `${orphan.from} → ${orphan.to}`)),
@@ -217,6 +219,7 @@ async function runImportTree(context: FunctionContext, args: TreeImportArgs): Pr
   const ids = run.checkOnly ? {} : await idsAt(context, [...report.created, ...report.updated])
   // Ce qui est à corriger d'abord : `node.tree` relit le reste.
   const data = fittedData(fixed, [
+    ["incomplete", report.incomplete],
     ["refused", report.refused],
     ["drafts", report.drafts],
     ...(run.next || run.checkOnly ? [] : ([["problems", checked.problems], ["spaces", run.spaces.map(({ path, space }) => ({ path, space }))]] as const)),

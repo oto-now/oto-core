@@ -12,7 +12,10 @@ import { treeImportArgsSchema } from "../../packages/plateforme/schemas/tree-tra
 import { nodeLevel } from "../../packages/plateforme/server/access"
 import { findNode } from "../../packages/plateforme/server/nodes/lookup"
 import { writeNodeLazily } from "../../packages/plateforme/server/nodes/write-lazy"
+import { publishedHeader } from "../../packages/plateforme/server/tables/meta"
+import { importPlan } from "../../packages/plateforme/server/transfer/formats"
 import { nodeImportTree, setTreeFetchDeps } from "../../packages/plateforme/server/transfer/functions"
+import { runImport } from "../../packages/plateforme/server/transfer/import"
 import { nodeTree } from "../../packages/plateforme/server/transfer/inspect"
 import type { SourceAnswer } from "../../packages/plateforme/server/uploads-fetch"
 import { hex } from "../helpers/plateforme"
@@ -35,6 +38,13 @@ const pivotOf = (pages: readonly Page[]) => ({
   nodes: pages.map(({ path, text }) => ({ path, kind: "page", title: `Page ${path.slice(-40)}`, summary: "Une page inventée.", blocks: text ? [{ type: "paragraph", text, data: {}, key: null }] : [] })),
 })
 
+/** Un pivot d'un seul tableau, fermé à l'arrivée : seules ses lignes déjà là s'y écrivent une fois l'import fini. */
+const tableau = (name: string, count: number) => {
+  const columns = [{ name: "cle", type: "text" }, { name: "rang", type: "number" }]
+  const rows = Array.from({ length: count }, (_, rank) => ({ key: `L${rank}`, set: { cle: `L${rank}`, rang: rank } }))
+  return { ...pivotOf([{ path: name }]), nodes: [{ path: name, kind: "table", title: "Lignes", summary: "Un tableau inventé.", table: { header: { columns, key: "cle", closed: true }, rows } }] }
+}
+
 describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_REASON})`, { timeout: TIMEOUT }, () => {
   let fx: LocalFixtures
   let o: SqlReferenceOrg
@@ -48,6 +58,12 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
   async function importing(pages: readonly Page[], args: Record<string, unknown>) {
     source = JSON.stringify(pivotOf(pages))
     return nodeImportTree.run(context(), treeImportArgsSchema.parse({ source_url: "https://exemple.test/arbre.json", parent: shared, ...args }) as never)
+  }
+  const planOf = (pivot: unknown) => importPlan("json", strToU8(JSON.stringify(pivot)), "arbre.json")
+  const rowsOf = async (path: string) => Number((await fx.admin`select count(*)::int as n from platform.blocks b join platform.nodes n on n.id = b.node_id where n.org_id = ${o.org.id} and n.path = ${path} and b.type = 'row' and b.state = 'published'`)[0].n)
+  const headerOf = async (path: string) => {
+    const found = await findNode(ada.db, ada.identity, path)
+    return found ? publishedHeader(found.node) : null
   }
   const countUnder = async (path: string) => Number((await fx.admin`select count(*)::int as n from platform.nodes where org_id = ${o.org.id} and starts_with(path, ${`${path}/`})`)[0].n)
 
@@ -153,5 +169,57 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
       from = served.continue_from
     } while (from !== undefined)
     expect(ids.size).toBe(261)
+  })
+  it("should stop in the middle of a table at the time limit, and go on from the row reached until every row is there", async () => {
+    let clock = 0
+    const now = () => (clock += 30_000)
+    const args = { source_url: "https://exemple.test/x", parent: shared, source: "x" }
+    const plan = planOf(tableau("long", 230))
+    const counts: number[] = []
+    let next: string | null | undefined
+    for (let guard = 0; next !== null && guard < 20; guard++) {
+      const step = await runImport(context(), plan, { ...args, ...(next ? { continue_from: next } : {}) }, now)
+      expect(step.report.refused).toEqual([])
+      expect(step.report.skipped).toEqual([])
+      counts.push(await rowsOf(`${shared}/long`))
+      next = step.next
+    }
+    expect(next).toBeNull()
+    expect(counts.filter((count) => count > 0 && count < 230).length).toBeGreaterThan(0)
+    expect(counts.at(-1)).toBe(230)
+    expect(await headerOf(`${shared}/long`)).toMatchObject({ header: { closed: true } })
+  })
+
+  it("should tell a table cut on the way is incomplete, leave its header open, and complete it with overwrite", async () => {
+    // L'import coupé : le tableau est là, avec 50 de ses 120 lignes, et sa suite n'est jamais demandée.
+    let clock = 0
+    const args = { source_url: "https://exemple.test/x", parent: shared, source: "x" }
+    const plan = planOf(tableau("coupe", 120))
+    let next: string | null | undefined
+    do next = (await runImport(context(), plan, { ...args, ...(next ? { continue_from: next } : {}) }, () => (clock += 30_000))).next
+    while (next && (await rowsOf(`${shared}/coupe`)) === 0)
+    const present = await rowsOf(`${shared}/coupe`)
+    expect(present).toBeLessThan(120)
+
+    const relaunch = async (more: Record<string, unknown>) => {
+      source = JSON.stringify(tableau("coupe", 120))
+      return nodeImportTree.run(context(), treeImportArgsSchema.parse({ source_url: "https://exemple.test/arbre.json", parent: shared, ...more }) as never)
+    }
+    for (const output of [await relaunch({ check_only: true }), await relaunch({})]) {
+      expect(output.data?.incomplete).toEqual([{ path: `${shared}/coupe`, present, wanted: 120 }])
+      expect(output.text).toContain(`${shared}/coupe: ${present} of the 120 rows of the source.`)
+      expect(output.text).toContain('collision "overwrite"')
+    }
+    expect(await headerOf(`${shared}/coupe`)).toMatchObject({ header: { closed: false } })
+    const done = await relaunch({ collision: "overwrite" })
+    expect([done.data?.incomplete, done.data?.refused, await rowsOf(`${shared}/coupe`)]).toEqual([[], [], 120])
+    expect((await relaunch({})).data).toMatchObject({ incomplete: [], skipped: [{ path: `${shared}/coupe`, reason: "already there, with content" }] })
+  })
+
+  it("should tell before the import what a table of more than 5 000 rows will not do", async () => {
+    source = JSON.stringify(tableau("enorme", 5_001))
+    const output = await nodeImportTree.run(context(), treeImportArgsSchema.parse({ source_url: "https://exemple.test/arbre.json", parent: shared, check_only: true }) as never)
+    expect(output.text).toContain(`${shared}/enorme: 5001 rows in the source`)
+    expect(output.text).toContain("Refused: filter, q, sort, aggregates, a filtered claim, a CSV export.")
   })
 })

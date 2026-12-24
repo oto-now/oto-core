@@ -76,8 +76,15 @@ Base locale, données inventées, un seul processus ; en production, la distance
 | un tableau de 20 000 lignes, 12 colonnes | 7 Mo | 2 | 61 s | 417 puis 470 Mo |
 
 - Tout arrive, sans refus ni ligne perdue.
-- **Un tableau est une seule étape** : le budget de 40 s se juge entre deux étapes, jamais au milieu d'un tableau. Celui de 20 000 lignes tient l'appel 61 s ; un client qui coupe avant ne reçoit pas le rapport. Si l'écriture s'est arrêtée au milieu, relancer avec `skip` (défaut) laisse le tableau incomplet, puisqu'il n'est plus vide : relancer avec `overwrite`, qui réécrit chaque ligne à sa clé, sans doublon. Découper cette étape reste à faire si de tels tableaux deviennent courants.
+- Ces durées ont été relevées avant la reprise au milieu d'un tableau (ci-dessous) : celui de 20 000 lignes tenait alors l'appel 61 s.
 - **Au-delà de 5 000 lignes** : la lecture page par page, l'écriture d'une ligne et `table.claim` sans filtre marchent. Sont refusés le filtre, la recherche, le tri, les agrégats, `table.claim` filtré et l'export CSV ; l'export d'une arborescence laisse le tableau de côté, et `node.check` n'en lit que les 5 000 premières lignes. L'import le signale.
+
+### Grand tableau : repris à la ligne, jamais laissé incomplet en silence
+
+- **Reprise** : le budget de 40 s se juge aussi entre deux lots de 50 lignes (`writeTableRows`, `import-rows.ts`) ; `continue_from` porte la ligne atteinte, et la réponse dit « N of M rows written so far ». Un CSV s'écrit en une transaction : tout ou rien.
+- **Relance après une coupure** (`continue_from` perdu) : avec `skip`, un tableau à qui il manque des lignes de la source, comptées par leur clé, est rendu dans `incomplete` avec `present` et `wanted`, à blanc comme à l'import, avec le geste : relancer avec `overwrite`. Le rapport dit que ce mode remplace aussi le contenu des autres nœuds déjà là.
+- Un tel tableau garde l'en-tête ouvert de sa création : posé trop tôt, `closed` ou `proof` refuserait les lignes qui manquent.
+- **Écarté** : une seule transaction pour tout le tableau (elle ne tient pas dans le temps d'un appel), et compléter les lignes manquantes sous `skip` (une ligne retirée exprès reviendrait).
 
 ### Dates et auteur d'origine (proposé, non codé)
 
