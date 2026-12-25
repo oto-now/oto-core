@@ -250,7 +250,7 @@ Décidée par Alexis le 21/10, sur cinq propositions retenues telles quelles ; �
 
 ## Écart avec le code
 
-- M86 : fermé pour les fichiers, dont l'objet entre en file quel que soit le chemin (22/12). Restent les objets sans ligne `files` d'une organisation supprimée en SQL (les exports d'une arborescence) et ceux orphelins d'avant la file ; `org delete`, lui, vide le préfixe `<org_id>/`.
+- M86 : fermé pour les fichiers, dont l'objet entre en file quel que soit le chemin (22/12). Les exports d'arborescence échus, sans ligne `files`, partent par `transit purge` tant que l'organisation existe (25/12). Restent ceux d'une organisation supprimée en SQL et ceux orphelins d'avant la file ; `org delete`, lui, vide le préfixe `<org_id>/`.
 - M87 : `org:export --force` vide `<fichier>.files/` avant d'écrire, et une panne en cours laisse l'ancien JSON à côté d'objets en partie réécrits ; écrire dans un dossier temporaire puis remplacer.
 - M88 : la CI n'a pas de MinIO pour l'adaptateur S3 réel (SigV4, `copy`, URL signées).
 - HN-E10S02-115 : sur le bucket de l'hôte de démo en 1.1.2, `.md`, `.txt` et `.svg` échouaient ; seul l'échec de `html` est expliqué (comparaison de type), la cause des trois autres n'est pas établie sans le bucket réel (hypothèse : types MIME admis du bucket, ou refus du `PUT`) ; les messages d'HN-E10S02-116 et le log serveur la diront. Un ticket public de Supabase Storage décrit la perte du `charset`, correctif non fusionné.

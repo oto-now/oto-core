@@ -1,7 +1,8 @@
 /**
  * transit purge — retire, pour toutes les organisations de l'hôte, les fichiers en transit échus et les traces
  * d'effacement passé leurs 30 jours, puis les objets du stockage de tout fichier supprimé, joint ou en transit
- * (`fichiers-et-stockage.md` § Fichier en transit ; § Durée de vie, duplication, purge). Sans elle, un fichier
+ * (`fichiers-et-stockage.md` § Fichier en transit ; § Durée de vie, duplication, purge), et les exports d'arborescence
+ * échus (`expired-exports.mjs`). Sans elle, un fichier
  * échu ne part qu'à l'entrée en transit suivante de son organisation (`purge_transit_files`), et jamais dans une
  * organisation qui ne s'en sert plus. L'hôte la lance de sa tâche planifiée, sur une connexion d'administration :
  * l'échéance de 24 h plus la période de la tâche bornent la vie d'un fichier échu dans le stockage. Les lignes partent en
@@ -12,6 +13,7 @@
  * écrit. TLS sauf `sslmode` écrit dans l'URL (`ssl-option.mjs`).
  */
 import postgres from 'postgres'
+import { exportsPrefix, removeExpiredExports } from './expired-exports.mjs'
 import { mask, urlPassword } from './masking.mjs'
 import { sslOption } from './ssl-option.mjs'
 import { bucketObjects, STORAGE_VARIABLES, storageConfig } from './storage.mjs'
@@ -19,9 +21,12 @@ import { bucketObjects, STORAGE_VARIABLES, storageConfig } from './storage.mjs'
 /** Entrées de la file lues, puis supprimées du stockage ensemble, comme `org delete`. */
 const BATCH = 8
 
+/** Listes d'exports refusées de suite avant d'arrêter : un stockage muet ne retient pas la tâche organisation après organisation. */
+const LISTS_REFUSED_MAX = 3
+
 /**
- * @typedef {{ remove(key: string): Promise<void> }} Bucket
- * @typedef {{ files: number, traces: number, objects: number, refused: string[] }} TransitPurgeReport
+ * @typedef {{ list(prefix: string): Promise<string[]>, remove(key: string): Promise<void> }} Bucket
+ * @typedef {{ files: number, traces: number, objects: number, exports: number, refused: string[], unlisted: string[], stopped: boolean }} TransitPurgeReport
  */
 
 /**
@@ -69,7 +74,34 @@ async function drainRemovals({ sql, store }, started) {
 }
 
 /**
- * Le service : les lignes échues de toutes les organisations, puis la file des objets à retirer. Un objet que le bucket
+ * Les exports échus de chaque organisation, l'une après l'autre. Une liste refusée n'arrête pas les suivantes : son
+ * préfixe est rendu dans `unlisted`. `LISTS_REFUSED_MAX` de suite arrêtent la passe (`stopped`) : les organisations
+ * restantes se reprennent à la suivante.
+ * @param {{ sql: import('postgres').Sql, store: Bucket }} deps
+ * @returns {Promise<{ exports: number, refused: string[], unlisted: string[], stopped: boolean }>}
+ */
+async function purgeExports({ sql, store }) {
+  const refused = []
+  const unlisted = []
+  let exports = 0
+  let inARow = 0
+  for (const { id } of await sql`select id from platform.orgs order by id`) {
+    try {
+      const passed = await removeExpiredExports(store, id, Date.now())
+      exports += passed.removed
+      refused.push(...passed.refused)
+      inARow = 0
+    } catch {
+      unlisted.push(exportsPrefix(id))
+      inARow += 1
+      if (inARow === LISTS_REFUSED_MAX) return { exports, refused, unlisted, stopped: true }
+    }
+  }
+  return { exports, refused, unlisted, stopped: false }
+}
+
+/**
+ * Le service : les lignes échues de toutes les organisations, puis la file des objets à retirer, puis les exports échus. Un objet que le bucket
  * refuse de supprimer est nommé dans `refused` par sa clé (identifiants seuls) et reste en file.
  * @param {{ sql: import('postgres').Sql, store: Bucket }} deps
  * @returns {Promise<TransitPurgeReport>}
@@ -83,7 +115,9 @@ export async function purgeTransit({ sql, store }) {
     const expired = await tx`delete from platform.files where node_id is null and expires_at <= now()`
     return { files: expired.count, traces: erased.count, started: queue.started }
   })
-  return { files, traces, ...(await drainRemovals({ sql, store }, started)) }
+  const drained = await drainRemovals({ sql, store }, started)
+  const { exports, refused, unlisted, stopped } = await purgeExports({ sql, store })
+  return { files, traces, objects: drained.objects, exports, refused: [...drained.refused, ...refused], unlisted, stopped }
 }
 
 /**
@@ -102,7 +136,7 @@ function commandStore(env) {
 
 /**
  * La commande. `connect` : le client postgres.js ; `store` : le bucket, à la place de celui des variables (tests).
- * Rend le code de sortie : 0 purgé ; 1 stockage non configuré, base injoignable, ou objet refusé par le stockage, repris
+ * Rend le code de sortie : 0 purgé ; 1 stockage non configuré, base injoignable, ou objet ou liste refusés par le stockage, repris
  * à la passe suivante (message sur `printError`).
  * @param {{ dbUrl: string, env: Record<string, string | undefined>, print: (line: string) => void,
  *   printError: (line: string) => void, connect?: typeof postgres, store?: Bucket }} options
@@ -119,8 +153,9 @@ export async function transitPurgeCommand({ dbUrl, env, print, printError, conne
   const sql = connect(dbUrl, { max: 1, ...sslOption(dbUrl), connection: { application_name: 'oto-platform transit purge' } })
   try {
     const report = await purgeTransit({ sql, store: bucket })
-    print(`transit purge : ${report.files} fichier(s) en transit échu(s) retiré(s), ${report.traces} trace(s) d'effacement de plus de 30 jours, ${report.objects} objet(s) de fichiers supprimés partis du stockage.`)
-    if (report.refused.length === 0) return 0
+    print(`transit purge : ${report.files} fichier(s) en transit échu(s) retiré(s), ${report.traces} trace(s) d'effacement de plus de 30 jours, ${report.objects} objet(s) de fichiers supprimés partis du stockage, ${report.exports} export(s) échu(s) retiré(s).`)
+    if (report.unlisted.length > 0) printError(`transit purge : exports que le stockage a refusé de lister, repris à la passe suivante : ${report.unlisted.join(', ')}${report.stopped ? ` ; purge des exports arrêtée après ${LISTS_REFUSED_MAX} refus de suite, les autres organisations attendent la passe suivante` : ''}`)
+    if (report.refused.length === 0) return report.unlisted.length === 0 ? 0 : 1
     printError(`transit purge : ${report.refused.length} objet(s) que le stockage a refusé de supprimer, repris à la passe suivante : ${report.refused.join(', ')}`)
     return 1
   } catch (error) {
