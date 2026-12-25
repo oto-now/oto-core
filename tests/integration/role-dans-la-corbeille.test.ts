@@ -10,7 +10,7 @@
 // fichiers, dont les objets partent ensuite du stockage. Sous sa session comme sous celle du serveur, qui juge la même
 // personne. Une lecture écartée par la policy rend zéro ligne ; une fonction refusée lève 42501.
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest"
-import { deleteTeam, listTrash, resolveIdentity, type PlatformDb } from "@otomata_tech/oto_platform/server"
+import { deleteTeam, describeTeamDeletion, listTrash, resolveIdentity, restoreNode, type PlatformDb } from "@otomata_tech/oto_platform/server"
 import { memoryFileStore, type MemoryFileStore } from "../../packages/plateforme/server/files/memory"
 import { objectKey } from "../../packages/plateforme/server/files/store"
 import type { Tx } from "../../packages/plateforme/server/sql"
@@ -26,12 +26,14 @@ vi.mock("../../packages/plateforme/server/files/store", async (importOriginal) =
 }))
 
 const VERSION = "20261021140000"
-const pending = (await pendingMigrations()).includes(VERSION)
+const KEPT_VERSION = "20261225084500"
+const missing = await pendingMigrations()
+const pending = [VERSION, KEPT_VERSION].some((version) => missing.includes(version))
 
 const suite = !sqlConfigured
   ? `the files of a page in the trash, and its purge (${SQL_SKIP_REASON})`
   : pending
-    ? `the files of a page in the trash, and its purge (${pendingReason([VERSION])})`
+    ? `the files of a page in the trash, and its purge (${pendingReason([VERSION, KEPT_VERSION])})`
     : "the files of a page in the trash, and its purge: a plain member reads none she may not, the purge removes every page it targets, read or not"
 
 /** Les deux sessions d'une personne : la sienne, et celle du serveur, aux mêmes claims. */
@@ -277,5 +279,59 @@ describe.skipIf(!sqlConfigured || pending)(suite, () => {
     expect((await deleteTeam(db, identity, w.other.id)).data).toEqual({ id: w.other.id, slug: w.other.slug })
     expect(await remaining([owned, below], gone)).toEqual({ nodes: [], files: [] })
     expect(gone.map((id) => storage.store?.objects.has(objectKey(w.org.id, id)))).toEqual([false, false])
+  })
+
+  /** Une page Privée de `owner` sous `parent`, à la corbeille à la date `at`. */
+  async function privatePage(w: World, parent: Page, segment: string, { owner, at }: { owner: SeededPerson; at: Date }): Promise<Page> {
+    const [row] = await seed.admin<Page[]>`
+      insert into platform.nodes (org_id, parent_id, path, kind, title, summary, status, revision, owner_kind, owner_user_id, created_by, deleted_at)
+      values (${w.org.id}, ${parent.id}, ${`${parent.path}/${segment}`}, 'page', 'Page privée', 'Une page.', 'published', 1, 'user', ${owner.id}, ${owner.id}, ${at})
+      returning id, path`
+    return row
+  }
+
+  it.each(SESSIONS)("should keep, when a team is deleted, the private pages gone with its folders in their owners' trash, at their date (session %s)", async (session) => {
+    storage.store = memoryFileStore()
+    const w = await world()
+    const at = new Date(Date.now() - 3 * DAY_MS)
+    const [leaSpace] = await seed.admin<Page[]>`
+      select n.id, n.path from platform.nodes n join platform.nodes f on f.id = n.parent_id
+       where n.org_id = ${w.org.id} and f.path = 'private' and n.owner_user_id = ${w.lea.id}`
+    const folder = await node(w, { team: w.other, parent: w.other.folder, trashedDaysAgo: 3 })
+    // La page de Paul, sa sous-page, celle de Léa rangée dessous, une page de l'équipe rangée sous celle de Léa, et une
+    // page de Paul sous cette dernière. Paul a déjà une page au même segment, vivante.
+    const notes = await privatePage(w, folder, "notes", { owner: w.paul, at })
+    const sub = await privatePage(w, notes, "suite", { owner: w.paul, at })
+    const leas = await privatePage(w, sub, "avis", { owner: w.lea, at })
+    const teams = await node(w, { team: w.other, parent: leas, trashedDaysAgo: 3 })
+    const deep = await privatePage(w, teams, "fond", { owner: w.paul, at })
+    await seed.admin`
+      insert into platform.nodes (org_id, parent_id, path, kind, title, summary, owner_kind, owner_user_id, created_by)
+      values (${w.org.id}, ${w.space.id}, ${`${w.space.path}/notes`}, 'page', 'Notes', 'Une page.', 'user', ${w.paul.id}, ${w.paul.id})`
+    const gone = [await file(w, folder), await file(w, teams)]
+    const kept = [await file(w, notes), await file(w, leas), await file(w, deep)]
+
+    const admin = dbOf(w.ada, session)
+    const ada = await resolveIdentity(admin, w.org.host, { userId: w.ada.id, email: w.ada.email })
+    expect((await describeTeamDeletion(admin, ada, w.other.slug)).trashed).toBe(2)
+    await deleteTeam(admin, ada, w.other.id)
+
+    expect(await remaining([folder, notes, sub, leas, teams, deep], [...gone, ...kept])).toEqual({ nodes: ids([notes, sub, leas, deep]), files: [...kept].sort() })
+    expect(kept.map((id) => storage.store?.objects.has(objectKey(w.org.id, id)))).toEqual([true, true, true])
+    const trashOf = async (who: SeededPerson) => {
+      const db = dbOf(who, session)
+      const identity = await resolveIdentity(db, w.org.host, { userId: who.id, email: who.email })
+      return { db, identity, items: (await listTrash(db, identity)).map(({ path, count, purgeAt }) => ({ path, count, purgeAt })).sort((a, b) => a.path.localeCompare(b.path)) }
+    }
+    const purgeAt = new Date(at.getTime() + 30 * DAY_MS).toISOString()
+    const paul = await trashOf(w.paul)
+    expect(paul.items).toEqual([
+      { path: `${w.space.path}/fond`, count: 1, purgeAt },
+      { path: `${w.space.path}/notes_2`, count: 2, purgeAt },
+    ])
+    expect((await trashOf(w.lea)).items).toEqual([{ path: `${leaSpace.path}/avis`, count: 1, purgeAt }])
+    // L'administratrice ne les voit pas, et leur propriétaire les restaure sur place.
+    expect((await trashOf(w.ada)).items).toEqual([])
+    expect((await restoreNode(paul.db, paul.identity, { path: `${w.space.path}/notes_2` })).data).toMatchObject({ path: `${w.space.path}/notes_2`, count: 2 })
   })
 })
