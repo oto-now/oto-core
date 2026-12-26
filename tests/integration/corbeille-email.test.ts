@@ -2,7 +2,7 @@
 // Qui reçoit l'email d'une page Privée partie à la corbeille avec le dossier d'une autre personne (décidé par JB le
 // 24/12/2026 ; `droits-d-acces.md` § Corbeille d'un dossier). Sur une vraie base, le relais remplacé par une capture :
 // aucun email ne part. Un email par personne, quel que soit le nombre de ses pages, visibles ou non par qui supprime ;
-// rien à qui supprime ; rien du reste du dossier ; un lien bâti sur une adresse de l'organisation, jamais sur l'adresse
+// rien à qui supprime ; rien du reste du dossier, pas même son titre à qui ne le lit plus ; un lien bâti sur une adresse de l'organisation, jamais sur l'adresse
 // appelée ; et un relais en échec, ou absent, ne change rien à la corbeille. Portable : O de `seedReferenceOrg`.
 import { randomBytes } from "crypto"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
@@ -15,12 +15,16 @@ import { seedReferenceOrg, type ReferenceOrgSql } from "../helpers/reference-org
 import { asCaller, seedWithAdmin, SQL_SKIP_REASON, sqlConfigured, type SeededData } from "../helpers/sql"
 
 type Mail = { to: string; subject: string; text: string; html: string }
-const relay = vi.hoisted(() => ({ sent: [] as Mail[], failing: false }))
+const relay = vi.hoisted(() => ({ sent: [] as Mail[], failing: false, open: 0, peak: 0 }))
 // Le relais de l'hôte : les messages gardés au lieu d'être envoyés. nodemailer n'est une dépendance que du paquet : il se
 // simule par son chemin sous le paquet.
 vi.mock("../../packages/plateforme/node_modules/nodemailer", () => ({
   createTransport: () => ({
     sendMail: async (mail: Mail) => {
+      relay.open += 1
+      relay.peak = Math.max(relay.peak, relay.open)
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      relay.open -= 1
       if (relay.failing) throw Object.assign(new Error(`relay refused ${mail.to}`), { code: "EENVELOPE", responseCode: 550 })
       relay.sent.push(mail)
     },
@@ -50,6 +54,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
   beforeEach(() => {
     relay.sent = []
     relay.failing = false
+    relay.peak = 0
     const url = new URL("smtp://relay.example.invalid:587")
     url.username = "relay-user"
     url.password = randomBytes(8).toString("hex")
@@ -83,10 +88,37 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     expect(mail.text).toContain("https://desk.example.test/trash?espace=acme")
     // La sous-page suit sa page, sans se compter ; la page de Claire ne se dit pas.
     expect(`${mail.text}${mail.html}`).not.toMatch(/Annexe|Marge secrète/)
-    // Le jour annoncé est celui de la purge que sa corbeille annonce.
+    // Le jour annoncé est la veille de la purge que sa corbeille annonce : le dernier jour entier.
     const item = (await listTrash(dbOf("lea"), ref.identityOf("lea"))).find((row) => row.path === "ventes/dossier/offre")
-    const day = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", day: "numeric", month: "long", year: "numeric" }).format(new Date(item?.purgeAt ?? 0))
-    expect(mail.text).toContain(`jusqu'au ${day}.`)
+    const inParis = (options: Intl.DateTimeFormatOptions, date: Date) => new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", ...options }).format(date)
+    const purge = new Date(item?.purgeAt ?? 0)
+    const sameDay = (date: Date) => inParis({ dateStyle: "short" }, date) === inParis({ dateStyle: "short" }, purge)
+    let eve = purge
+    while (sameDay(eve)) eve = new Date(eve.getTime() - 3_600_000)
+    expect(mail.text).toContain(`jusqu'au ${inParis({ day: "numeric", month: "long", year: "numeric" }, eve)}.`)
+  })
+
+  it("should name the folder by its title to who reads it, and by its address only to who no longer does", async () => {
+    await write("claire", "ventes/ferme", "Ouvert")
+    const [{ id }] = await seed.admin<{ id: string }[]>`select id from platform.nodes where org_id = ${ref.org.id} and path = 'ventes/ferme'`
+    await seed.admin`insert into platform.access_rules (org_id, node_id, subject_user_id, level) values (${ref.org.id}, ${id}, ${ref.people.paul.id}, 'write')`
+    await write("lea", "ventes/ferme/lea", "Page de Léa", "private")
+    await write("paul", "ventes/ferme/paul", "Page de Paul", "private")
+    // Léa perd l'accès au dossier, qui change de titre ensuite.
+    await seed.admin`insert into platform.access_rules (org_id, node_id, subject_user_id, level) values (${ref.org.id}, ${id}, ${ref.people.lea.id}, 'none')`
+    await seed.admin`update platform.nodes set title = 'Rachat confidentiel' where id = ${id}`
+    await trash("claire", "ventes/ferme")
+
+    const byPerson = new Map(relay.sent.map((mail) => [mail.to, `${mail.subject}${mail.text}${mail.html}`]))
+    expect(byPerson.get(ref.people.paul.email)).toContain("le dossier « Rachat confidentiel »")
+    expect(byPerson.get(ref.people.lea.email)).toContain("le dossier « ventes/ferme »")
+    expect(byPerson.get(ref.people.lea.email)).toContain("« Page de Léa »")
+    expect(byPerson.get(ref.people.lea.email)).not.toContain("Rachat")
+    // Sa corbeille ne lui en montre pas davantage.
+    const item = (await listTrash(dbOf("lea"), ref.identityOf("lea"))).find((row) => row.path === "ventes/ferme/lea")
+    expect(item?.trashedWith?.folder).toBe("ventes/ferme")
+    // Deux emails, jamais deux à la fois.
+    expect(relay.peak).toBe(1)
   })
 
   it("should tell each owner of her own pages only, even a page the deleter can read", async () => {

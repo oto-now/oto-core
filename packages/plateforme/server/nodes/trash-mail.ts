@@ -1,10 +1,12 @@
 // L'email qui prévient une personne que sa page Privée est partie à la corbeille avec le dossier d'une autre (décidé par
 // JB le 24/12/2026 ; `droits-d-acces.md` § Corbeille d'un dossier). Sans lui, sa page est purgée au bout de 30 jours sans
 // que rien ne le lui dise : il fallait ouvrir la corbeille avant. Un seul email par personne et par suppression, qui ne
-// nomme que ses propres pages et le dossier ; aucun rappel avant la purge. Il part par le relais de l'hôte
+// nomme que ses propres pages et le dossier, par son titre à qui le lit, sinon par la seule adresse que sa corbeille lui
+// montre ; aucun rappel avant la purge. Il part par le relais de l'hôte
 // (`server/mail.ts`), une fois la corbeille écrite : ni son échec ni un hôte sans relais ne changent le geste.
 import { escapeHtml } from "../../cli/mail.mjs"
 import { linkOrigin } from "../../schemas/link-origin"
+import { nodeReaders } from "../access"
 import { readBrand, type Brand } from "../brand"
 import type { PlatformDb } from "../db"
 import { memberDirectory } from "../directory"
@@ -24,14 +26,15 @@ export type TrashMailOptions = {
   defer?: (task: () => Promise<void>) => void
 }
 
-/** Ce qui est parti : le titre du dossier, sa date de purge, et les pages Privées d'autres personnes, avec leur personne. */
-export type CarriedAway = { folder: string; purgeAt: string; pages: readonly { ownerId: string; title: string }[] }
+/** Ce qui est parti : le dossier, sa date de purge, et les pages Privées d'autres personnes, avec leur personne. */
+export type CarriedAway = { folder: { id: string; path: string; title: string }; purgeAt: string; pages: readonly { ownerId: string; title: string }[] }
 
 export type TrashMailInput = {
   to: string
   brand: Pick<Brand, "displayName" | "logoUrl">
   /** Nom de qui a supprimé le dossier. */
   by: string
+  /** Le titre du dossier pour qui le lit, sinon son adresse. */
   folder: string
   /** Les titres des pages de la personne, un au moins. */
   titles: readonly string[]
@@ -46,10 +49,21 @@ const NAME_CHARS = 120
 const SUBJECT_CHARS = 60
 /** Le fuseau des dates des écrans (`ui/format/dates.ts`). */
 const DAY = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", day: "numeric", month: "long", year: "numeric" })
+/** Le même jour en chiffres, pour compter en jours du calendrier. */
+const DAY_NUMBERS = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Paris", year: "numeric", month: "2-digit", day: "2-digit" })
 const IN_WORDS = ["Zéro", "Une", "Deux", "Trois", "Quatre", "Cinq", "Six", "Sept", "Huit", "Neuf", "Dix"]
 
 /** Un nom sur une ligne, coupé à `max` caractères. */
 const oneLine = (text: string, max: number) => cut(text.replace(/\s+/g, " ").trim(), max)
+
+/**
+ * Le dernier jour entier pour restaurer : la veille de la purge, qui peut passer à toute heure de son jour. Compté au
+ * calendrier : retirer 24 heures se tromperait d'un jour autour d'un changement d'heure.
+ */
+function lastDayToRestore(purgeAt: string): string {
+  const [year, month, day] = DAY_NUMBERS.format(new Date(purgeAt)).split("-").map(Number)
+  return DAY.format(new Date(Date.UTC(year, month - 1, day - 1, 12)))
+}
 
 /** L'email, en français : sujet, texte et HTML, à la marque de l'organisation ; le HTML échappe tout ce qu'il reçoit. */
 export function trashMail(input: TrashMailInput): MailContent {
@@ -60,7 +74,7 @@ export function trashMail(input: TrashMailInput): MailContent {
   const titles = input.titles.slice(0, LISTED).map((title) => oneLine(title, NAME_CHARS))
   const more = count - titles.length
   const list = more > 0 ? [...titles, `et ${more} ${more === 1 ? "autre" : "autres"}`] : titles
-  const day = DAY.format(new Date(input.purgeAt))
+  const day = lastDayToRestore(input.purgeAt)
 
   const moved = `${by} a mis le dossier « ${oneLine(input.folder, NAME_CHARS)} » à la corbeille.`
   const what = one
@@ -128,10 +142,20 @@ async function sendAll(db: PlatformDb, identity: Identity, gone: CarriedAway, op
   if (people.length === 0) return
   const send = mailSender()
   const trashUrl = await trashAddress(db, identity, options)
-  const common = { brand: readBrand(identity.org), by: nameOf(identity), folder: gone.folder, purgeAt: gone.purgeAt, trashUrl }
-  // Un envoi refusé n'arrête pas les autres : `mailSender` en a écrit le code au log.
-  const sent = await Promise.allSettled(people.map((person) => send(trashMail({ ...common, to: person.email, titles: titlesOf.get(person.userId) ?? [] }))))
-  const failed = sent.filter((result) => result.status === "rejected").length
+  // Une page peut rester dans un dossier que sa personne ne lit plus : le titre actuel ne se dit qu'à qui le lit.
+  const readers = await nodeReaders(db, identity, gone.folder.id, { trashed: true })
+  const common = { brand: readBrand(identity.org), by: nameOf(identity), purgeAt: gone.purgeAt, trashUrl }
+  let failed = 0
+  // Un par un : un relais limite souvent les connexions et le débit, et refuserait une partie d'un envoi groupé.
+  for (const person of people) {
+    const folder = readers.has(person.userId) ? gone.folder.title : gone.folder.path
+    try {
+      await send(trashMail({ ...common, folder, to: person.email, titles: titlesOf.get(person.userId) ?? [] }))
+    } catch {
+      // Un envoi refusé n'arrête pas les autres : `mailSender` en a écrit le code au log.
+      failed += 1
+    }
+  }
   if (failed > 0) console.error(`[platform] trashNode: ${failed} of ${people.length} page owners not told that their pages went to the trash`)
 }
 

@@ -480,10 +480,11 @@ export async function teamReadLevels(db: PlatformDb, identity: Identity, teamId:
 /**
  * Les membres de l'organisation qui lisent un nœud (niveau 1 au moins), par identifiant : ceux qu'un commentaire de la
  * page peut mentionner. Chacun tel que le calcul le décide (`nodeLevelOf`, sur les faits de chaque membre, comme
- * `teamMemberLevels`) ; vide quand le nœud manque. Calcul pur sur les faits lus, sans rien écrire.
+ * `teamMemberLevels`) ; vide quand le nœud manque. `trashed` : un nœud à la corbeille se décide aussi, comme vivant (qui
+ * lisait le dossier supprimé que l'email de la corbeille nomme). Calcul pur sur les faits lus, sans rien écrire.
  */
-export async function nodeReaders(db: PlatformDb, identity: Identity, nodeId: string): Promise<Set<string>> {
-  const [chains, callers] = await Promise.all([readNodeChains(db, identity.org.id, [nodeId]), readMemberCallers(db, identity.org.id)])
+export async function nodeReaders(db: PlatformDb, identity: Identity, nodeId: string, options: { trashed?: boolean } = {}): Promise<Set<string>> {
+  const [chains, callers] = await Promise.all([readNodeChains(db, identity.org.id, [nodeId], options), readMemberCallers(db, identity.org.id)])
   const read = chains.get(nodeId)
   if (!read) return new Set()
   const chain = await completedChain(db, nodeId, read)

@@ -154,7 +154,7 @@ export async function trashNode(db: PlatformDb, identity: Identity, input: unkno
   if (!top) throw changed()
   // Vues ou non par qui supprime : les pages que la corbeille range chez une autre personne, et elles seules.
   const pages = trashItems(trashed).flatMap(({ trashedWith, owner_user_id, title }) => (trashedWith && owner_user_id && owner_user_id !== identity.user.id ? [{ ownerId: owner_user_id, title }] : []))
-  await tellPageOwners(db, identity, { folder: node.title, purgeAt: purgeDate(top), pages }, mail)
+  await tellPageOwners(db, identity, { folder: { id: node.id, path: node.path, title: node.title }, purgeAt: purgeDate(top), pages }, mail)
   // Les contenus Privés d'autres personnes partis avec lui ne se comptent pas : la personne ne les voit pas.
   const seen = new Set(plan.carried)
   return { data: { path: node.path, count: trashed.filter((row) => !seen.has(row.id)).length }, target: node.path, teamId }

@@ -12,7 +12,7 @@ const INPUT: TrashMailInput = {
   by: "Léa Roux",
   folder: "Ventes",
   titles: ["Offre 2027"],
-  // 23 h 30 UTC : déjà le 23 janvier à Paris, le jour que disent les écrans.
+  // 23 h 30 UTC : déjà le 23 janvier à Paris, le jour que disent les écrans ; le dernier jour entier est le 22.
   purgeAt: "2027-01-22T23:30:00.000Z",
   trashUrl: "https://acme.example.test/trash",
 }
@@ -28,7 +28,7 @@ describe("trashMail", () => {
         "",
         "Léa Roux a mis le dossier « Ventes » à la corbeille. Votre page privée « Offre 2027 » y était rangée : elle est partie avec lui.",
         "",
-        "Vous pouvez la restaurer jusqu'au 23 janvier 2027. Après cette date, elle sera effacée définitivement.",
+        "Vous pouvez la restaurer jusqu'au 22 janvier 2027. Après cette date, elle sera effacée définitivement.",
         "",
         "Voir la corbeille : https://acme.example.test/trash",
         "",
@@ -36,14 +36,14 @@ describe("trashMail", () => {
       ].join("\n"),
     )
     expect(mail.html).toContain('<a href="https://acme.example.test/trash"')
-    expect(mail.html).toContain("<strong>23 janvier 2027</strong>")
+    expect(mail.html).toContain("<strong>22 janvier 2027</strong>")
   })
 
   it("should list several pages in one email", () => {
     const mail = trashMail({ ...INPUT, titles: ["Offre 2027", "Notes", "Budget"] })
     expect(mail.subject).toBe("Léa Roux a mis 3 de vos pages à la corbeille · Acme")
     expect(mail.text).toContain(
-      ["Trois de vos pages privées y étaient rangées et sont parties avec lui :", "- Offre 2027", "- Notes", "- Budget", "", "Vous pouvez les restaurer jusqu'au 23 janvier 2027. Après cette date, elles seront effacées définitivement."].join("\n"),
+      ["Trois de vos pages privées y étaient rangées et sont parties avec lui :", "- Offre 2027", "- Notes", "- Budget", "", "Vous pouvez les restaurer jusqu'au 22 janvier 2027. Après cette date, elles seront effacées définitivement."].join("\n"),
     )
     expect(mail.text).toContain("Une fois restaurées, elles reviendront dans votre espace privé.")
     expect(mail.html).toContain("<li>Offre 2027</li><li>Notes</li><li>Budget</li>")
@@ -67,6 +67,14 @@ describe("trashMail", () => {
     const mail = trashMail({ ...INPUT, trashUrl: null })
     expect(mail.html).not.toContain("<a ")
     expect(mail.text).not.toContain("Voir la corbeille")
-    expect(mail.text).toContain("Vous pouvez la restaurer jusqu'au 23 janvier 2027.")
+    expect(mail.text).toContain("Vous pouvez la restaurer jusqu'au 22 janvier 2027.")
+  })
+
+  it.each([
+    { purge: "the first of a month", purgeAt: "2027-03-01T10:00:00.000Z", day: "28 février 2027" },
+    { purge: "just after midnight, the day after the clocks go forward", purgeAt: "2027-03-28T22:30:00.000Z", day: "28 mars 2027" },
+    { purge: "late on the day the clocks go back", purgeAt: "2027-10-31T22:30:00.000Z", day: "30 octobre 2027" },
+  ])("should announce the day before the purge when it falls on $purge", ({ purgeAt, day }) => {
+    expect(trashMail({ ...INPUT, purgeAt }).text).toContain(`jusqu'au ${day}.`)
   })
 })
