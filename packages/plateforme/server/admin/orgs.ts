@@ -30,9 +30,10 @@ import { changedMeanwhile, fromDatabaseError, inTransaction, invalidInput, isPla
 import { memberRole, orgContact, type Identity, type MemberRole } from "../identity"
 import { listPlatformAccess } from "../members"
 import { routingSettings, type RoutingSettings } from "../routing"
+import { orgHosts } from "../organisations"
 import { domainsOf, requireStaff, resolveAdminOrg, type StaffCaller } from "./context"
 import { claimOrgAdmin, firstAdminPlan, inviteAdmin, type AdminNamed, type FirstAdminPlan } from "./first-admin"
-import { addressTaken, orgHosts } from "./hosts"
+import { addressTaken } from "./hosts"
 import {
   applicationAddresses,
   setupAddresses,

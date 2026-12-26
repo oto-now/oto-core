@@ -33,8 +33,9 @@ export const trashRoutes: ResourceRoutes = {
     {
       params: 0,
       target: pathTarget,
-      async handle({ db, identity, body }) {
-        const { data, target, teamId } = await trashNode(db, identity, body)
+      async handle({ db, identity, body, linkOrigin, linkParams, defer }) {
+        const link = { origin: linkOrigin, ...(linkParams ? { params: linkParams } : {}) }
+        const { data, target, teamId } = await trashNode(db, identity, body, { link, defer })
         return { status: 200, data, journal: { target, teamId } }
       },
     },
