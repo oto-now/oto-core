@@ -17,9 +17,10 @@ import type { Json } from "../database"
 import type { PlatformDb } from "../db"
 import { inTransaction } from "../errors"
 import { INSTANT } from "../feedback"
-import { displayArgs, errorCode, errorFor, hidesContent, hidesRefusal, targetFor, type JournalReader } from "../journal-rows"
+import { displayArgs, errorCode, errorFor, hidesContent, hidesRefusal, spaceOnly, targetFor, type JournalReader } from "../journal-rows"
 import { toolNamed } from "../journal-refusal"
-import { requireStaff, staffDirectory, type StaffCaller } from "./context"
+import { withheldLines, type Withheld } from "../journal-access"
+import { requireStaff, resolveAdminOrg, staffDirectory, type StaffCaller } from "./context"
 import { listOrgs } from "./orgs"
 
 /** Lignes par page (N7). */
@@ -95,6 +96,26 @@ function decodeCursor(value: string): Cursor | null {
   }
 }
 
+const targetOf = (reader: JournalReader, row: LogRow) => (row.target === null ? null : targetFor(reader, row.user_id, row.target))
+
+/**
+ * Les gestes d'un autre membre sur une page (`admin_node`) que l'appelant n'ouvre pas aujourd'hui (`withheldLines`), chaque
+ * organisation jugée sous son identité ; dans une organisation où il n'agit pas, il n'en ouvre aucune.
+ */
+async function withheldPages(db: PlatformDb, caller: StaffCaller, rows: readonly LogRow[], slugs: ReadonlyMap<string, string>): Promise<Withheld> {
+  const gestures = rows.filter((row) => row.tool === "admin_node" && row.user_id !== caller.userId)
+  const [content, target] = [new Set<number>(), new Set<number>()]
+  for (const org of new Set(gestures.map((row) => row.org_id))) {
+    const lines = gestures.filter((row) => row.org_id === org).map((row) => ({ ...row, tool: "admin_node" }))
+    const slug = org === null ? undefined : slugs.get(org)
+    const ids = lines.map((line) => line.id)
+    const found = slug === undefined ? { content: ids, target: ids } : await withheldLines(db, await resolveAdminOrg(db, caller, slug), lines)
+    for (const id of found.content) content.add(id)
+    for (const id of found.target) target.add(id)
+  }
+  return { content, target }
+}
+
 /**
  * Les lignes du journal admin sur `days` jours (AC16), filtrées par organisation, personne et session,
  * triées par `ts` puis `id` décroissants, 50 à partir du curseur composite. L'appelant est de l'équipe
@@ -131,8 +152,9 @@ export async function listAdminLog(db: PlatformDb, staff: StaffCaller, filters: 
   const emails = new Map(staffList.map((entry) => [entry.userId, entry.email]))
   const slugs = new Map(orgs.map((org) => [org.id, org.slug]))
   const reader: JournalReader = { userId: caller.userId, handle: null }
+  const withheld = await withheldPages(db, caller, rows, slugs)
   const entries = rows.map((row): AdminLogEntry => {
-    const hidden = hidesContent(reader, row, row.args)
+    const hidden = withheld.content.has(row.id) || hidesContent(reader, row, row.args)
     const entry: AdminLogEntry = {
       id: row.id,
       ts: row.ts,
@@ -143,7 +165,7 @@ export async function listAdminLog(db: PlatformDb, staff: StaffCaller, filters: 
       ctx: row.ctx,
       orgId: row.org_id,
       org: row.org_id ? (slugs.get(row.org_id) ?? null) : null,
-      target: row.target === null ? null : targetFor(reader, row.user_id, row.target),
+      target: withheld.target.has(row.id) ? spaceOnly(targetOf(reader, row)) : targetOf(reader, row),
       isError: row.is_error,
       error: hidden ? errorCode(row.error) : errorFor(reader, row.user_id, row.error),
       durationMs: row.duration_ms,

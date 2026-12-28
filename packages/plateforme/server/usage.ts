@@ -21,7 +21,8 @@ import { inTransaction, PlatformError } from "./errors"
 import type { Identity } from "./identity"
 import { cut } from "./journal"
 import { REFUSAL_KEY, targetNamed } from "./journal-refusal"
-import { errorCode, errorFor, hidesContent, journalReader } from "./journal-rows"
+import { withheldLines } from "./journal-access"
+import { bareTool, errorCode, errorFor, hidesContent, journalReader } from "./journal-rows"
 import { usageStatistics } from "./usage-statistics"
 
 /** Procédures montrées, les plus servies (AC4). */
@@ -239,7 +240,7 @@ async function readProcedures(db: PlatformDb, identity: Identity, lines: readonl
 /**
  * Les dernières erreurs de fonction (AC5) dont l'appelant ne lit que le code (D44, M14) : celles d'une
  * autre personne dont les arguments portent sur un espace personnel qui n'est pas le sien, la cible d'un
- * `call` étant sa fonction ; décidées par `hidesContent`, comme au journal. Seule la dernière erreur
+ * `call` étant sa fonction ; décidées par `hidesContent` et `withheldLines`, comme au journal. Seule la dernière erreur
  * d'une fonction est servie : les arguments de ces seules lignes, une par fonction, lus par ids en une
  * lecture, aucune sans ligne à examiner.
  */
@@ -252,10 +253,12 @@ async function hiddenFailures(db: PlatformDb, identity: Identity, lines: readonl
     select (select to_json(r) from (select j.id, j.args) r) as row
     from platform.journal j
     where j.org_id = ${identity.org.id} and j.id = any(${[...others.keys()]})`)
-  return new Set(rows.flatMap(({ row }) => {
+  const failures = rows.flatMap(({ row }) => {
     const line = others.get(row.id)
-    return line && hidesContent(reader, line, row.args) ? [row.id] : []
-  }))
+    return line ? [{ ...line, tool: bareTool(line.tool, identity.org.prefix), args: row.args }] : []
+  })
+  const { content } = await withheldLines(db, identity, failures)
+  return new Set(failures.flatMap((line) => (content.has(line.id) || hidesContent(reader, line, line.args) ? [line.id] : [])))
 }
 
 type Roster = { teams: RosterTeam[]; memberships: Membership[] }

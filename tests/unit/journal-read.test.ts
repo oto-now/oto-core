@@ -295,18 +295,19 @@ describe.skipIf(!sqlConfigured)(portable("journal reading on a real database (E0
     type Detail = Awaited<ReturnType<typeof getConversation>>
     const seen = (detail: Detail) => detail?.calls.map(({ tool, target, args, error, hidden }) => ({ tool, target, args, error, hidden }))
 
-    it("should serve anyone but the author only the tool, time, outcome, error code and target cut to private/<handle>, the reader's own space and a team node whole", async () => {
+    it("should serve anyone but the author only the tool, time, outcome, error code and target cut to private/<handle>, a team node she reads whole", async () => {
       const rows = personalRows()
       await write(rows)
       const code = ref.id("LEA5-0001")
       const ada = await getConversation(await ref.db("ada"), ref.identityOf("ada"), code)
-      const [, , devis, idees] = rows
+      const [, , devis] = rows
       const forAda = [
         // La cible d'un `context` n'est montrée que si c'est une procédure servie : jamais la phrase d'une ligne ancienne.
         { tool: "context", target: null, args: null, error: null, hidden: true },
         { tool: "write", target: "private/lea", args: null, error: null, hidden: true },
         { tool: "write", target: "ventes/devis", args: devis.args, error: null },
-        { tool: "write", target: "private/ada/idees", args: idees.args, error: null },
+        // Son propre espace, mais aucune page à ce chemin aujourd'hui : la cible reste, le contenu non.
+        { tool: "write", target: "private/ada/idees", args: null, error: null, hidden: true },
         { tool: "write", target: null, args: null, error: "stale_revision", hidden: true },
         { tool: "call", target: "table.rows", args: null, error: null, hidden: true },
         { tool: "write", target: null, args: null, error: "unavailable_in_v1", hidden: true },
@@ -360,7 +361,7 @@ describe.skipIf(!sqlConfigured)(portable("journal reading on a real database (E0
       const failed = (minutes: number, message: string) =>
         withArgs(
           { ctx: "LEA6-0001", person: "lea", tool: "call", at: minutesAgo(minutes), target: "table.rows", team: "ventes", error: true, message },
-          { function: "table.rows", arguments: { table: "ventes/suivi" }, _refusal: "after" },
+          { function: "table.rows", arguments: { table: "ventes/devis" }, _refusal: "after" },
         )
       await write([failed(5, listed), failed(4, plain)])
       const errors = async (person: Person, reader: Identity = ref.identityOf(person)) =>

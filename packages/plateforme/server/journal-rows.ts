@@ -107,7 +107,7 @@ function trimmed(value: unknown, depth: number): JournalArgs {
 
 type TruncatedArgs = { _truncated: true; head: string }
 
-function isTruncated(value: unknown): value is TruncatedArgs {
+export function isTruncated(value: unknown): value is TruncatedArgs {
   return typeof value === "object" && value !== null && "_truncated" in value && value._truncated === true && "head" in value && typeof value.head === "string"
 }
 
@@ -209,6 +209,9 @@ export function targetFor(reader: JournalReader, author: string | null, target: 
   const space = author === reader.userId ? null : spaceOf(target)
   return space !== null && isOthers(reader, space.handle) ? `${space.folder}${space.handle}` : target
 }
+
+/** La cible d'une page que le lecteur n'ouvre pas : l'espace personnel seul, déjà coupé (`targetFor`), sinon rien. */
+export const spaceOnly = (target: string | null): string | null => (target !== null && spaceOf(target) !== null ? target : null)
 
 /** Un caractère d'un chemin (`NODE_PATH_PATTERN`, `/` compris) : `private/` qui en suit un est plus bas dans un chemin, pas un espace personnel. */
 const PATH_CHAR = /[a-z0-9_/]/

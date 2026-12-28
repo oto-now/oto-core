@@ -222,7 +222,7 @@ describe.skipIf(!sqlConfigured)(portable("usage and feedback services on a real 
           // Sur un tableau de Ventes, l'erreur reste entière.
           failed({ ctx: "CLA2-0001", person: "claire", tool: "call", at: 80, target: "table.schema" }, "not_found: Unknown table ventes/suivi.", {
             function: "table.schema",
-            arguments: { table: "ventes/suivi" },
+            arguments: { table: "ventes/qualifier_prospects" },
             _refusal: "after",
           }),
         ],
@@ -259,7 +259,7 @@ describe.skipIf(!sqlConfigured)(portable("usage and feedback services on a real 
             ...journalLine({ ctx: "LEA3-0001", person: "lea", tool: "call", at: 70, target: "table.rows" }),
             is_error: true,
             error: "not_found: Unknown table ventes/suivi. Tables you can read: private/lea/budget, private/marc/budget, ventes/prospects.",
-            args: { function: "table.rows", arguments: { table: "ventes/suivi" }, _refusal: "after" },
+            args: { function: "table.rows", arguments: { table: "ventes/qualifier_prospects" }, _refusal: "after" },
           },
         ],
       })

@@ -455,6 +455,20 @@ describe.skipIf(!sqlConfigured)(portable("admin observation on a real database")
       expect(JSON.stringify(read)).not.toContain("Dupont")
     })
 
+    it("should keep to its author the path of a page the reader does not open: unknown today, or of an organisation where she does not act", async () => {
+      const moved = { user_id: PERSONS.theo.id, ctx: "TTTT-0010", ts: LOG_AT.move, tool: "admin_node", op: "move", is_error: false, error: null }
+      const args = { op: "move", path: "ventes/licenciement_dupont", new_path: "ventes/dossier_dupont" }
+      await admin.write({
+        admin_journal: [
+          adminLine(213, { ...moved, org_id: ORGS.acme.id, target: "ventes/dossier_dupont", args }),
+          adminLine(214, { ...moved, org_id: ORGS.other.id, target: "guide", args: { op: "publish", path: "guide" } }),
+        ],
+      })
+      const read = await (await session()).call("admin_journal", { op: "admin_log", code: admin.id("TTTT-0010") })
+      expect(read.structured?.rows).toHaveLength(2)
+      expect(JSON.stringify(read)).not.toMatch(/dupont|guide/)
+    })
+
     it("should cut to private/<handle> each path under someone's personal space that another member's error names (fiche D52, M14b)", async () => {
       const publish = { op: "publish", org: "acme", path: "ventes/budget", _refusal: "after" }
       const refused = "invalid_arguments: ventes/budget links to private/claire/budget, which its readers cannot open."
