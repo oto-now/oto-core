@@ -27,6 +27,7 @@ import { exportObjects, filesDir, requireTransferStore, transferStore } from './
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const PERSONAL_DATA = 'Ce fichier contient des données personnelles : ne le commitez pas.'
+const SECOND_FACTOR = "À reporter : cette organisation exige un second facteur, et l'export n'emporte pas cette exigence : l'organisation importée sera ouverte sans lui."
 
 /**
  * Les lignes d'une table de la carte (`orgRowsSql`), dans l'ordre de sa clé primaire, même absente des
@@ -63,7 +64,7 @@ async function readPeople(admin, ids) {
  * @param {{ slug: string, withJournal: boolean, url: string }} options
  */
 async function exportOrg({ sql, admin }, { slug, withJournal, url }) {
-  const { org, tables } = await sql.begin('isolation level repeatable read read only', async (tx) => {
+  const { org, tables, secondFactor } = await sql.begin('isolation level repeatable read read only', async (tx) => {
     const [found] = await readOrFail(tx`select id, slug, prefix, name from platform.orgs where slug = ${slug}`, "de l'organisation")
     if (!found) throw new Error(`Organisation inconnue : ${slug}.`)
     /** @type {Record<string, Record<string, unknown>[]>} */
@@ -72,10 +73,11 @@ async function exportOrg({ sql, admin }, { slug, withJournal, url }) {
       if (spec.journal && !withJournal) continue
       read[spec.name] = await readTable(tx, spec, found.id)
     }
-    return { org: found, tables: read }
+    const [factor] = await readOrFail(tx`select 1 as required from platform.second_factor_orgs where org_id = ${found.id}`, 'du second facteur exigé')
+    return { org: found, tables: read, secondFactor: factor !== undefined }
   })
   const people = await readPeople(admin, collectPeople(tables))
-  return { format: FORMAT, version: VERSION, exported_at: new Date().toISOString(), source: { host: new URL(url).host, org }, people, tables }
+  return { secondFactor, doc: { format: FORMAT, version: VERSION, exported_at: new Date().toISOString(), source: { host: new URL(url).host, org }, people, tables } }
 }
 
 async function main(argv) {
@@ -99,7 +101,7 @@ async function main(argv) {
   try {
     sql = adminSql(values)
     const url = values.NEXT_PUBLIC_SUPABASE_URL
-    const doc = await exportOrg({ sql, admin: serviceKeyClient(values) }, { slug: options.org, withJournal: options.withJournal, url })
+    const { doc, secondFactor } = await exportOrg({ sql, admin: serviceKeyClient(values) }, { slug: options.org, withJournal: options.withJournal, url })
     const files = doc.tables.files ?? []
     // AC-e4 : sans stockage, des fichiers à exporter arrêtent le script ici, l'export n'ayant fait que lire.
     const store = requireTransferStore(transferStore(values), files.length, 'exporter')
@@ -110,6 +112,7 @@ async function main(argv) {
     console.log(`Organisation ${options.org} exportée dans ${options.out}.`)
     console.log(`${rows} lignes dans ${tables} tables, ${doc.people.length} personnes.`)
     for (const line of objects) console.log(maskValues(line, hidden))
+    if (secondFactor) console.log(SECOND_FACTOR)
     console.log(PERSONAL_DATA)
     return 0
   } catch (error) {

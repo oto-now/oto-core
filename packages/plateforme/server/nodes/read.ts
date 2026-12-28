@@ -4,7 +4,7 @@
 // (`access.ts`) ; le brouillon ne se lit qu'à partir du niveau 2, décidé avant sa lecture (H123, N35).
 // Les fils de commentaires ouverts du nœud suivent le corps d'une lecture entière (`comments/served.ts`).
 // Sans lui, rien ne se lit.
-import { type BlockView, type CommentThreadView, type NodeView, type ReadNodeInput } from "../../schemas"
+import { type CommentThreadView, type NodeView, type OriginView, type ReadNodeInput } from "../../schemas"
 import { ACCESS_LEVELS, describeOwner, type AccessLevel } from "../access"
 import { getContract, renderContract } from "../catalog/contracts"
 import { orgAssistantFunctions, readFunctionCatalog } from "../catalog/org-catalog"
@@ -24,13 +24,14 @@ import { JOURNAL_PATH } from "../../schemas/journal"
 import { countRows } from "../tables/rows"
 import { tableReadBody } from "../tables/schema"
 import type { ToolOutput } from "../tool-output"
-import { displayRefs, type DocBlock } from "./document"
+import { blockViews } from "./document"
 import { sharedWith, type SharedWith } from "./exposure"
 import { OUTLINE_DATA_MAX, REFERENCES_DATA_MAX, REVISIONS_LISTED } from "./limits"
 import { linkHeader } from "./link-lines"
 import { checkNodePath, findTarget, movedNotice, nodeTarget, unknownScreenPath, type FoundNode, type NodeRow, type NodeTarget } from "./lookup"
 import { serveBody, type Served } from "./read-body"
 import { checkFileModes, fileRouteOf, readFileAlone, readNodeFile } from "./read-file"
+import { originData, originLine, ownerAndOrigin } from "./origins"
 import { headerLines, outlineOf, pendingOf, type Version } from "./read-format"
 import { checkCursor, paginate } from "./read-pages"
 import { withPageView } from "./read-view"
@@ -109,13 +110,15 @@ type Context = {
   movedFrom: string | null
   /** Les fils de commentaires ouverts du nœud, tels que l'appelant les lit. */
   threads: CommentThreadView[]
+  /** Ses dates et ses noms d'origine, pour un contenu repris d'une autre plateforme. */
+  origin: OriginView | null
 }
 
 async function contextOf(db: PlatformDb, identity: Identity, found: FoundNode): Promise<Context> {
   const { node, level } = found
   const writer = level >= ACCESS_LEVELS.write
-  const [owner, { parent, ...children }, draft, links, threads] = await Promise.all([
-    ownerOf(db, node.id),
+  const [{ owner, origin }, { parent, ...children }, draft, links, threads] = await Promise.all([
+    ownerAndOrigin(db, node.id),
     familyOf(db, identity, node),
     // Le brouillon ne se lit qu'à partir du niveau 2, décidé ici avant toute lecture (N35, H123).
     writer ? loadDraft(db, node.id) : Promise.resolve(null),
@@ -136,6 +139,7 @@ async function contextOf(db: PlatformDb, identity: Identity, found: FoundNode): 
     links,
     movedFrom: found.movedFrom,
     threads,
+    origin,
   }
 }
 
@@ -198,6 +202,7 @@ export async function readNode(db: PlatformDb, identity: Identity, input: ReadNo
     draft: pendingOf(context.draft),
     draftMode: draftMode && context.draft !== null,
     moved: found.movedFrom && found.movedAt ? movedNotice(found.movedFrom, found.node, found.movedAt) : null,
+    origin: context.origin === null ? null : originLine(context.origin),
     links: context.links.lines,
   })
   const body = await servedOf(db, identity, { input, context, prefix, draftMode, fileRoute: fileRouteOf(options.origin) })
@@ -278,6 +283,7 @@ function dataOf(context: Context, served: Body, input: ReadNodeInput): Record<st
     status: node.status,
     revision: node.revision,
     updated_at: node.updated_at,
+    ...(context.origin === null ? {} : { origin: originData(context.origin) }),
     owner: context.owner.line,
     ...(context.owner.shared === null ? {} : { shared_with: context.owner.shared.exposed }),
     level: context.level,
@@ -292,29 +298,6 @@ function dataOf(context: Context, served: Body, input: ReadNodeInput): Record<st
     references,
     ...(context.threads.length === 0 ? {} : { comments: { open: context.threads.length, for_assistant: waitingCount(context.threads) } }),
   }
-}
-
-/** Un bloc tel que l'écran le lit : sa référence servie comprise (AC35). */
-function blockViews(blocks: readonly DocBlock[]): BlockView[] {
-  const refs = displayRefs(blocks)
-  return blocks.flatMap((block) =>
-    block.id === null
-      ? []
-      : [
-          {
-            id: block.id,
-            ref: refs.get(block) ?? block.id,
-            // Un bloc lu en base porte l'un des types de `blocks_type_check` (E01-S06), ceux de `BlockType`.
-            type: block.type as BlockView["type"],
-            text: block.text,
-            data: block.data,
-            key: block.key,
-            position: block.position ?? 0,
-            revision: block.revision,
-            provenance: block.provenance,
-          },
-        ],
-  )
 }
 
 /**
@@ -333,8 +316,8 @@ async function loadNodeIn(db: PlatformDb, identity: Identity, request: NodeTarge
   const { node, level } = found
   const writer = level >= ACCESS_LEVELS.write
   const table = node.kind === "table"
-  const [owner, names, { parent, ...children }, published, draft, rowsTotal] = await Promise.all([
-    ownerOf(db, node.id),
+  const [{ owner, origin }, names, { parent, ...children }, published, draft, rowsTotal] = await Promise.all([
+    ownerAndOrigin(db, node.id),
     memberNames(db, identity.org.id),
     familyOf(db, identity, node),
     table ? Promise.resolve([]) : loadBlocks(db, node.id, "published"),
@@ -376,5 +359,6 @@ async function loadNodeIn(db: PlatformDb, identity: Identity, request: NodeTarge
         : null,
     meta: node.meta !== null && typeof node.meta === "object" && !Array.isArray(node.meta) ? { ...node.meta } : {},
     ...(rowsTotal === undefined ? {} : { rowsTotal }),
+    ...(origin === null ? {} : { origin }),
   }
 }

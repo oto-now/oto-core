@@ -2,8 +2,9 @@
 // et positions. Fonctions pures, sans base. Le rendu et les sections viennent de M05
 // (`schemas/blocks-render.ts`), jamais réécrits ici (N43) ; ce module n'y ajoute que ce qui est propre
 // à `read` et `write`. Sans lui, pas d'adressage par référence ni de bornes par section.
-import { blockInputSchema, blockRef, renderBlock, splitSections, type BlockSection } from "../../schemas"
+import { blockInputSchema, blockRef, renderBlock, splitSections, type BlockSection, type BlockView } from "../../schemas"
 import { chars } from "../../schemas/blocks"
+import { shownKey } from "../../schemas/blocks-words"
 import { POSITION_EPSILON, POSITION_STEP } from "./limits"
 
 /**
@@ -82,7 +83,7 @@ function shortRef(id: string): string {
 }
 
 /**
- * Références servies (E01-S06 § 3, N13) : la clé d'un bloc ; sinon les 8 premiers caractères de son
+ * Références servies (E01-S06 § 3, N13) : la clé d'un bloc quand c'est un mot (`shownKey`) ; sinon les 8 premiers caractères de son
  * id ; sinon, quand ces 8 caractères sont aussi la clé ou le début de l'id d'un autre bloc de la suite,
  * son id complet. Un bloc sans id ni clé (pas encore écrit) n'en a pas.
  */
@@ -94,7 +95,9 @@ export function displayRefs(blocks: readonly DocBlock[]): Map<DocBlock, string> 
   }
   const refs = new Map<DocBlock, string>()
   for (const block of blocks) {
-    if (block.key) refs.set(block, block.key)
+    // La clé d'une ligne de tableau est sa donnée, que l'écran montre : elle reste telle quelle.
+    const key = block.type === "row" ? block.key : shownKey(block.key)
+    if (key) refs.set(block, key)
     else if (block.id) {
       const short = shortRef(block.id)
       refs.set(block, keys.has(short) || (prefixes.get(short) ?? 0) > 1 ? block.id : short)
@@ -189,4 +192,27 @@ export function placeBlocks<B extends DocBlock>(blocks: readonly B[]): B[] {
   const tooClose = positions.some((position, index) => index > 0 && (position ?? 0) - (positions[index - 1] ?? 0) < POSITION_EPSILON)
   if (tooClose) positions = blocks.map((_, index) => POSITION_STEP * (index + 1))
   return blocks.map((block, index) => (positions[index] === block.position ? block : { ...block, position: positions[index] }))
+}
+
+/** Un bloc tel que l'écran le lit : sa référence servie comprise (AC35). */
+export function blockViews(blocks: readonly DocBlock[]): BlockView[] {
+  const refs = displayRefs(blocks)
+  return blocks.flatMap((block) =>
+    block.id === null
+      ? []
+      : [
+          {
+            id: block.id,
+            ref: refs.get(block) ?? block.id,
+            // Un bloc lu en base porte l'un des types de `blocks_type_check` (E01-S06), ceux de `BlockType`.
+            type: block.type as BlockView["type"],
+            text: block.text,
+            data: block.data,
+            key: block.key,
+            position: block.position ?? 0,
+            revision: block.revision,
+            provenance: block.provenance,
+          },
+        ],
+  )
 }

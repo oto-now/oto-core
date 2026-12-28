@@ -8,7 +8,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { renderBlocks, type BlockInput } from "../../packages/plateforme/schemas"
 import { loadNode, readNode } from "../../packages/plateforme/server/nodes/read"
-import { contextReference, readReference, referenceLines, resolveReferences } from "../../packages/plateforme/server/nodes/references"
+import { targetKey, type TargetNode } from "../../packages/plateforme/server/nodes/link-resolution"
+import { contextReference, readReference, referenceLines, resolvedReferences, resolveReferences } from "../../packages/plateforme/server/nodes/references"
 import { loadBlocks } from "../../packages/plateforme/server/nodes/store"
 import { writeNode } from "../../packages/plateforme/server/nodes/write"
 import { addBlocks, aliasRow, contentTables, identityOf, nodeId, openDraftRow, ORG, type Person } from "../helpers/reference-org"
@@ -187,12 +188,25 @@ describe.skipIf(!sqlConfigured)(portable("reference blocks on a real database"),
           "- reference block before the first heading: conseil/y does not exist (yet)",
           "- reference block in « Annexe »: conseil/x does not exist (yet)",
           "- view block in « Suivi »: conseil/tarifs is not a table",
+          "- view block in « Suivi »: ventes/suivi_prospects is cited with a view that table.rows does not take",
         ].join("\n"),
       )
       // Chaque bloc `reference` est un lien écrit par `publish_node` ; les lignes écrites n'ont pas d'ordre.
       const links = await writtenLinks(seed.admin, ref.nodeId("ventes/pub"))
       expect(linkSet(links.map(({ path }) => ({ path })))).toEqual(linkSet([{ path: "conseil/y" }, { path: "conseil/x" }, { path: "conseil/tarifs" }, { path: "ventes/suivi_prospects" }]))
     })
+  })
+})
+
+describe("a cited view that table.rows does not take", () => {
+  it("should never become a call without its filter or its limit", () => {
+    const node = { path: "ventes/t", title: "T", summary: "", kind: "table" } as TargetNode
+    const targets = new Map([[targetKey({ path: "ventes/t", key: null }), { path: "ventes/t", key: null, status: "ok" as const, node }]])
+    const resolved = (view: Record<string, unknown>) => resolvedReferences([{ blockId: "b0", path: "ventes/t", view, section: null }], targets, "acme")[0]
+    for (const view of [{ filter: "ville=Lyon", limit: 5 }, { filters: { ville: "Lyon" } }, { limit: 50 }]) {
+      expect(resolved(view)).toMatchObject({ status: "invalid", line: "→ view: invalid block (ventes/t is cited with a view that table.rows does not take)" })
+    }
+    expect(resolved({ filter: { ville: "Lyon" } }).line).toContain('"filter": {"ville": "Lyon"}')
   })
 })
 

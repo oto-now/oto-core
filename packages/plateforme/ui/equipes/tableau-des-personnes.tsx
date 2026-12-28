@@ -9,7 +9,7 @@
 // (AC-x2 ; plus d'Équipe par défaut, E05-S13 AC-26) ; une invitation en attente est une ligne « En attente » nommée par son adresse,
 // avec qui l'a envoyée, son échéance et ses équipes, réglées par le même « + » qu'un membre ; le tri et le filtre vivent dans l'adresse de l'hôte (`useHote`).
 // Retiré : TanStack Query, les pages enchaînées, « Connexions à son nom » et « Depuis » (sans source) ; la colonne
-// Statut, qui disait « Membre » à côté du rôle : seule une invitation en attente porte un badge, à côté du nom ; la
+// Statut, qui disait « Membre » à côté du rôle : seuls une invitation en attente et un membre de l'équipe plateforme portent un badge, à côté du nom ; la
 // colonne Équipes quand l'organisation n'en a aucune ; l'intitulé visible de la colonne des gestes (lu, pas montré).
 import { Users } from "@phosphor-icons/react/dist/csr/Users"
 import { WarningCircle } from "@phosphor-icons/react/dist/csr/WarningCircle"
@@ -42,7 +42,7 @@ export type TableauDesPersonnesProps = {
 
 type Contexte = { moi: Moi; nomOrganisation: string; toutes: EquipeProposee[] | null; apresUnDepart: () => void }
 
-/** La personne : son visage (décoratif, le nom est écrit à côté), son nom, « · vous » ou le badge d'une invitation en attente (le mot et la teinte), son adresse ou qui l'a invitée. */
+/** La personne : son visage (décoratif, le nom est écrit à côté), son nom, « · vous », le badge d'un membre de l'équipe plateforme ou d'une invitation en attente (le mot et la teinte), son adresse ou qui l'a invitée. */
 function Personne({ ligne }: { ligne: LigneDePersonne }) {
   const nom = nomDeLaLigne(ligne)
   const soi = ligne.genre === "membre" && ligne.soi
@@ -55,6 +55,7 @@ function Personne({ ligne }: { ligne: LigneDePersonne }) {
             {nom}
             {soi && PERSONNES.vous}
           </span>
+          {ligne.genre === "membre" && ligne.equipePlateforme && <Badge tone="oto">{PERSONNES.equipePlateforme}</Badge>}
           {ligne.genre === "invitation" && <Badge tone="review">{PERSONNES.invitee}</Badge>}
         </span>
         <span className="oto-caption truncate">{ligne.genre === "membre" ? ligne.email : PERSONNES.invitePar(ligne.invitePar)}</span>

@@ -282,6 +282,8 @@
   background: var(--card);
   font-size: var(--fs-xs);
 }
+/* Les gestes d'une carte de fichier (« Voir », « Télécharger ») : au survol et au focus clavier, la teinte du thème, nettement plus soutenue que la carte (`--card`, déjà teintée), le texte et l'icône à l'encre ; le gris neutre du bouton fantôme (`--hair`) s'y perdait. Le style global de `.oto-btn` ne change pas. */
+.oto-file .oto-btn[data-variant="ghost"]:is(:hover:not(:disabled), :focus-visible) { background: color-mix(in oklab, var(--primary) 24%, var(--card)); color: var(--ink); }
 .oto-file-name { flex: 1; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .oto-file-size { font-family: var(--mono); font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; color: var(--faint); }
 .oto-file[data-state="failed"] { border-color: color-mix(in srgb, var(--st-fail) 40%, var(--island-bd)); }

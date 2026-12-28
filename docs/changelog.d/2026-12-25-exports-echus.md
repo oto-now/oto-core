@@ -1,0 +1,4 @@
+## [2026-12-25] — Les exports échus partent aussi par la tâche planifiée
+**Quoi :** `oto-platform transit purge` retire les exports d'arborescence échus de toutes les organisations, en plus des gestes de chacune (export, import, corbeille). Un export que le stockage refuse de supprimer n'arrête plus les suivants ; il est nommé (code 1) et repris à la passe suivante. Seule une clé qui a exactement la forme d'un export part ; la purge des exports s'arrête après trois listes refusées de suite.
+**Pourquoi :** un export vaut une heure ; une organisation sans activité gardait le sien jusqu'à son prochain geste.
+**Fichiers :** `packages/plateforme/cli/{expired-exports,transit-purge,usage}.mjs`, `packages/plateforme/server/transfer/files.ts`, `docs/conception/{transfert-d-arborescence,fichiers-et-stockage}.md`, `tests/integration/purge-des-fichiers-en-transit.test.ts`, `tests/unit/exports-echus.test.ts`.

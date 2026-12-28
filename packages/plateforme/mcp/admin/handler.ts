@@ -13,6 +13,7 @@ import { adminJournalEntry, flushAdminJournal, requireStaff, type AdminJournalEn
 import type { OrgCreationHook } from "../../server/admin/org-creation"
 import { createPlatformDb } from "../../server/db"
 import { isPlatformError } from "../../server/errors"
+import { isSecondFactorRefusal } from "../../server/second-factor-refusal"
 import { rawRequestHost, requestOrigin } from "../../server/identity"
 import { initializeSignatures } from "../../server/journal"
 import { MCP_ADMIN_RESOURCE_PATH } from "../../server/oauth"
@@ -92,6 +93,8 @@ async function serveAdmin(request: Request, auth: AuthInfo, context: RequestCont
     const opened = await openAdminRequest({ accessToken: auth.token, claims: auth.extra, userAgent: context.userAgent, origin: calledOrigin(request) })
     deps = { ...opened, orgCreation: context.orgCreation, hostTools: context.hostTools }
   } catch (error) {
+    // Un 403 qui dit pourquoi, jamais un 401 : il relancerait l'autorisation, que la session sans second facteur accorderait en boucle.
+    if (isSecondFactorRefusal(error)) return rpcError(403, -32001, error.message)
     if (isPlatformError(error) && error.code === "forbidden") return outsideStaff()
     console.error("[platform] mcp-admin: platform team unavailable", error)
     return rpcError(503, -32603, SERVICE_UNAVAILABLE)

@@ -50,7 +50,7 @@ Pour une application Next 15 (App Router) sur Supabase.
 
    Dépendances pairs, à installer dans l'application : `next` 15, `react` et `react-dom` 19,
    `@supabase/supabase-js` 2, `@phosphor-icons/react` 2, `zod` 3 (3.25 au moins),
-   `react-hook-form` 7 (7.55 au moins), `@hookform/resolvers` 5. La liste qui fait foi est
+   `react-hook-form` 7 (7.55 au moins), `@hookform/resolvers` 5, `@tiptap/react` 3.35.2 (exacte). La liste qui fait foi est
    `peerDependencies` dans le `package.json` du paquet. Seules `zod` et `@otomata_tech/connectors` y sont
    obligatoires : les autres, que demandent les écrans et le mode Supabase, sont facultatives, et le
    gestionnaire de paquets ne les installe pas d'office ; une application Next les déclare dans ses
@@ -220,7 +220,10 @@ Pour une application Next 15 (App Router) sur Supabase.
      Storage → S3 Access Keys, jamais la clé `service_role` : ces clés valent pour **tous les buckets du
      projet**, aucune ne se limite à un bucket.
    - CORS du bucket : `PUT` et `GET` depuis l'origine de chaque adresse de l'application, en-tête
-     `content-type` admis.
+     `content-type` et `if-none-match` admis. Sans `if-none-match`, le navigateur bloque tout envoi.
+     `oto-platform storage check --origin <adresse>` le vérifie, et donne la règle à poser.
+   - Le stockage doit tenir l'écriture conditionnelle (`If-None-Match: *` sur un `PUT` présigné) : une adresse d'envoi ne
+     sert qu'une fois. Vérifié sur l'Object Storage de Scaleway et sur Supabase Storage.
    - CSP de l'application, si elle en pose une : `img-src` et `connect-src` admettent l'origine du bucket.
    - L'adresse d'un fichier, joint ou en transit, hors du préfixe de la porte : `GET /f/<id>[?disposition=inline]`
      (redirection 302 ; `inline` pour une image matricielle, et sur demande pour un PDF, un `txt` ou un `csv` joints,
@@ -278,6 +281,13 @@ Logto, une ressource d'API déclarée par adresse et par MCP). Une personne y en
 invitation : son sujet chez l'émetteur est relié à un identifiant interne à sa première requête, par
 l'email vérifié de l'invitation (ou de l'équipe plateforme). Les métadonnées de ressource protégée
 annoncent l'émetteur aux assistants, qui s'y enregistrent et y consentent.
+
+`PLATFORM_OIDC_SECOND_FACTOR_CLAIM`, facultative, nomme le claim booléen du jeton d'accès par lequel l'émetteur prouve que la
+connexion a vérifié un second facteur ; `true` seulement vaut preuve, et l'émetteur seul doit pouvoir l'écrire. Une organisation
+peut alors exiger ce second facteur (`setSecondFactor`, `readSecondFactor`) : sans la preuve, toutes les portes la refusent.
+`PLATFORM_STAFF_SECOND_FACTOR=1`, facultative, l'exige de l'équipe plateforme, partout où elle entre. La retirer et relancer le
+service lève l'exigence sans se connecter : c'est l'accès de secours. L'hôte appelle `checkStaffSecondFactor()` à son démarrage : toute autre
+valeur, ou l'absence du claim, le lève.
 
 | Hôte | Variables | Côté émetteur |
 |---|---|---|
@@ -751,9 +761,13 @@ registerConnectors([messagerie.connector], {
   d'administration : `pnpm exec oto-platform transit purge`, avec `PLATFORM_ADMIN_DATABASE_URL` et les cinq variables
   `PLATFORM_STORAGE_*`. Elle retire, pour toutes les organisations, les fichiers en transit échus et les traces
   d'effacement de plus de 30 jours, puis les objets du stockage de tout fichier supprimé, joint ou en transit, qui y sont
-  encore : toute ligne `files` supprimée met son objet en file (`platform.file_removals`). Un objet que le stockage
+  encore : toute ligne `files` supprimée met son objet en file (`platform.file_removals`). Elle retire aussi les
+  exports d'arborescence échus, ce qui demande à la clé de stockage le droit de lister. Un objet que le stockage
   refuse est nommé (code 1) et repris à la passe suivante ; sans la commande, il reste. Sans elle, un fichier échu ne quitte le stockage qu'à l'entrée en
   transit suivante de son organisation : un fichier jamais consommé y reste au plus 24 h plus la période de la tâche.
+  **Bucket versionné** : la migration `20261224113000` prépare un préfixe propre aux fichiers en transit, `transit/`, où
+  une règle d'expiration de 2 jours, anciennes versions comprises, les fera partir sans toucher aux autres fichiers.
+  Cette version le lit et n'y écrit pas encore : posez la règle avant celle qui y écrira.
 - **Email groupé des commentaires** : de votre tâche planifiée, chaque heure, sur la connexion d'administration :
   `pnpm exec oto-platform comments notify`, avec `PLATFORM_ADMIN_DATABASE_URL`, `PLATFORM_SMTP_URL` et
   `PLATFORM_MAIL_FROM` dans son environnement, dans les deux modes (Supabase et OIDC). Une personne reçoit au plus un

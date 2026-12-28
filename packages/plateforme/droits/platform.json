@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261228180000_platform_compte_reactive_hors_file",
+  "derniere_migration": "20261229100500_platform_equipe_dans_les_membres",
   "roles": [
     "PUBLIC",
     "anon",
@@ -293,10 +293,14 @@
             "origin_function",
             "origin_kind",
             "size",
-            "status"
+            "status",
+            "transit_object"
           ]
         }
       }
+    },
+    "platform.former_platform_staff": {
+      "authenticated": ["SELECT"]
     },
     "platform.host_apis": {
       "authenticated": ["INSERT", "SELECT", "UPDATE"]
@@ -414,6 +418,9 @@
         }
       }
     },
+    "platform.node_origins": {
+      "authenticated": ["SELECT"]
+    },
     "platform.node_shares": {
       "authenticated": ["SELECT"],
       "colonnes": {
@@ -498,6 +505,7 @@
             "user_id"
           ],
           "SELECT": [
+            "expires_at",
             "granted_at",
             "granted_by",
             "id",
@@ -513,6 +521,9 @@
           ]
         }
       }
+    },
+    "platform.platform_orgs": {
+      "authenticated": ["SELECT"]
     },
     "platform.platform_staff": {
       "authenticated": ["SELECT"]
@@ -567,6 +578,12 @@
     "platform.pseudonym_orgs": {
       "authenticated": ["SELECT"]
     },
+    "platform.row_origins": {
+      "authenticated": ["SELECT"]
+    },
+    "platform.second_factor_orgs": {
+      "authenticated": ["SELECT"]
+    },
     "platform.sim_outbox": {
       "authenticated": ["INSERT", "SELECT"],
       "colonnes": {
@@ -578,6 +595,9 @@
           ]
         }
       }
+    },
+    "platform.staff_closed_connectors": {
+      "authenticated": ["SELECT"]
     },
     "platform.team_members": {
       "authenticated": ["DELETE", "INSERT", "SELECT", "UPDATE"]
@@ -672,6 +692,7 @@
     "platform.claim_org_admin(uuid)": {
       "authenticated": ["EXECUTE"]
     },
+    "platform.closed_connectors_for(uuid,uuid)": {},
     "platform.connector_consent_origin(text)": {
       "anon": ["EXECUTE"]
     },
@@ -682,6 +703,9 @@
       "anon": ["EXECUTE"]
     },
     "platform.create_org(text,text,text,text[])": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.create_org(text,text,text,text[],text)": {
       "authenticated": ["EXECUTE"]
     },
     "platform.declare_connector(text,text)": {
@@ -743,17 +767,22 @@
     },
     "platform.invitation_teams_from_team_id()": {},
     "platform.invitations_guard()": {},
+    "platform.invitations_staff()": {},
     "platform.is_context_path(uuid,text)": {
       "authenticated": ["EXECUTE"]
     },
     "platform.is_org_admin(uuid)": {
       "authenticated": ["EXECUTE"]
     },
+    "platform.is_platform_org(uuid)": {},
     "platform.is_staff()": {
       "authenticated": ["EXECUTE"]
     },
     "platform.join_org(uuid,integer)": {
       "platform_server": ["EXECUTE"]
+    },
+    "platform.keep_copied_transit_file(uuid,uuid)": {
+      "authenticated": ["EXECUTE"]
     },
     "platform.keep_hosted_account(uuid)": {
       "platform_server": ["EXECUTE"]
@@ -805,7 +834,11 @@
     "platform.members_identity_copy()": {},
     "platform.members_profile_on_arrival()": {},
     "platform.members_release_hosted()": {},
+    "platform.members_staff_seat()": {},
     "platform.members_tree_sync()": {},
+    "platform.my_closed_connectors(uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
     "platform.my_hosted_accounts(text)": {
       "authenticated": ["EXECUTE"]
     },
@@ -842,6 +875,9 @@
       "authenticated": ["EXECUTE"]
     },
     "platform.open_entry_gate(uuid,uuid,text)": {},
+    "platform.open_platform_access(uuid,uuid,text)": {
+      "authenticated": ["EXECUTE"]
+    },
     "platform.org_by_host(text)": {
       "anon": ["EXECUTE"],
       "authenticated": ["EXECUTE"]
@@ -871,6 +907,7 @@
     },
     "platform.platform_grants_guard()": {},
     "platform.platform_grants_identity_copy()": {},
+    "platform.platform_staff_departure()": {},
     "platform.preview_host_seats(uuid,text,integer)": {
       "platform_server": ["EXECUTE"]
     },
@@ -896,11 +933,15 @@
     "platform.purge_transit_files(uuid)": {
       "platform_server": ["EXECUTE"]
     },
+    "platform.purge_transit_objects(uuid)": {
+      "platform_server": ["EXECUTE"]
+    },
     "platform.purge_trash(uuid)": {
       "authenticated": ["EXECUTE"]
     },
     "platform.purge_usage(integer)": {},
     "platform.queue_hosted_releases(text,text[],text)": {},
+    "platform.reaches_google(text)": {},
     "platform.read_usage(uuid,date)": {
       "platform_server": ["EXECUTE"]
     },
@@ -925,6 +966,12 @@
       "authenticated": ["EXECUTE"]
     },
     "platform.seat_org_admin(uuid,uuid,text,text)": {},
+    "platform.second_factor_since(uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.set_second_factor(uuid,boolean)": {
+      "platform_server": ["EXECUTE"]
+    },
     "platform.set_updated_at()": {},
     "platform.settle_hosted_release(text,text)": {
       "platform_server": ["EXECUTE"]
@@ -935,7 +982,16 @@
     "platform.signup_org(text,text,text,text[])": {
       "platform_server": ["EXECUTE"]
     },
+    "platform.staff_among_members(uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
     "platform.staff_directory()": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.staff_invite_refused(uuid,text,text)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.staff_last_admin_refused(uuid,uuid)": {
       "authenticated": ["EXECUTE"]
     },
     "platform.staff_org_accounts(uuid)": {
@@ -947,6 +1003,9 @@
     "platform.staff_org_overview(timestamp with time zone)": {
       "authenticated": ["EXECUTE"]
     },
+    "platform.staff_seat_refused(uuid,uuid,text)": {
+      "authenticated": ["EXECUTE"]
+    },
     "platform.sweep_jobs()": {
       "platform_server": ["EXECUTE"]
     },
@@ -954,6 +1013,12 @@
       "authenticated": ["EXECUTE"]
     },
     "platform.sweep_usage()": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.take_over_node(uuid,jsonb,boolean)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.take_over_rows(uuid,jsonb)": {
       "platform_server": ["EXECUTE"]
     },
     "platform.team_members_guard()": {},
@@ -979,7 +1044,8 @@
     "platform.uses_account(uuid)": {
       "authenticated": ["EXECUTE"]
     },
-    "platform.verify_invitation_token(text,text)": {}
+    "platform.verify_invitation_token(text,text)": {},
+    "platform.was_or_is_staff(uuid)": {}
   },
   "si_le_role_existe": {
     "supabase_auth_admin": {

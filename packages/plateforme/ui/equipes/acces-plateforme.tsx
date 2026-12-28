@@ -37,6 +37,19 @@ function par(nom: string | null): string {
   return nom ?? "un membre de l'équipe plateforme"
 }
 
+/** Où en est l'accès : en cours, avec sa fin ; révoqué ; ou arrivé à son terme. */
+function etatDe(acces: PlatformAccessView) {
+  const fin = dateLisible(acces.expiresAt)
+  if (acces.revokedAt) return `Révoqué le ${dateLisible(acces.revokedAt) ?? "?"} par ${par(acces.revokedByName)}`
+  if (!acces.open) return `Terminé le ${fin ?? "?"}`
+  return (
+    <span key="etat" className="flex flex-col">
+      <Badge tone="ok">En cours</Badge>
+      {fin && <span className="oto-caption">{`jusqu'au ${fin}`}</span>}
+    </span>
+  )
+}
+
 function cellulesDAcces(acces: PlatformAccessView, nomOrganisation: string) {
   const motif = motifDAcces(acces.reason)
   return [
@@ -48,8 +61,8 @@ function cellulesDAcces(acces: PlatformAccessView, nomOrganisation: string) {
       <span>{`accordé le ${dateLisible(acces.grantedAt) ?? "?"} par ${par(acces.grantedByName)}`}</span>
       {motif && <span className="oto-caption">{`Motif : ${motif}`}</span>}
     </span>,
-    acces.revokedAt ? `Révoqué le ${dateLisible(acces.revokedAt) ?? "?"} par ${par(acces.revokedByName)}` : <Badge tone="ok">En cours</Badge>,
-    acces.revokedAt ? null : (
+    etatDe(acces),
+    !acces.open ? null : (
       <ActionPlateforme
         libelle="Révoquer l'accès"
         nomAccessible={`Révoquer l'accès (${porteur(acces)})`}

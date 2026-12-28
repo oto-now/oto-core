@@ -184,7 +184,8 @@ function journalUpload(db: PlatformDb, identity: Identity, sent: { ticket: Uploa
  * refuserait, AC-f9).
  */
 async function ticketIdentity(org: IdentityOrg, ticket: UploadTicket): Promise<{ db: PlatformDb; identity: Identity }> {
-  const db = createPlatformDb({ caller: { userId: ticket.userId, email: ticket.email } })
+  // Le ticket est né d'une entrée déjà jugée, second facteur compris : il vaut jusqu'à son échéance.
+  const db = createPlatformDb({ caller: { userId: ticket.userId, email: ticket.email }, admitted: true })
   try {
     return { db, identity: await identityInOrg(db, org, { userId: ticket.userId, email: ticket.email ?? "" }) }
   } catch (error) {

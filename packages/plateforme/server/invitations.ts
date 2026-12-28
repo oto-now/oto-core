@@ -25,6 +25,7 @@ import {
 import { isOrgAdmin, leadsTeam } from "./access"
 import type { PlatformDb } from "./db"
 import { fromDatabaseError, inTransaction, PlatformError } from "./errors"
+import { refuseStaffSeat } from "./staff-seat"
 import { memberRole, type Identity, type MemberRole } from "./identity"
 import { oidcMode } from "./issuer"
 import { orgLimits, requireUnderLimit } from "./limits"
@@ -203,6 +204,7 @@ async function magicLinkEmail(redirectTo: string, token: string): Promise<Invita
  * seulement dans des équipes qu'il mène ; un administrateur peut n'en donner aucune.
  */
 async function authorizeInvitation(db: PlatformDb, identity: Identity, invite: Invite): Promise<void> {
+  await inTransaction(db, "inviteMember: staff_seat_refused", (sql) => refuseStaffSeat(sql, identity, { userId: null, email: invite.email, role: invite.role }))
   const allowed = await invitationOptions(db, identity)
   if (!allowed.roles.includes(invite.role)) {
     throw new PlatformError("forbidden", "Only an administrator can invite an administrator.", {

@@ -28,10 +28,14 @@ export const ORG_TABLES = [
   deleted('teams'),
   deleted('team_members', { table: 'teams', column: 'team_id' }),
   deleted('platform_grants'),
+  deleted('second_factor_orgs'),
+  deleted('platform_orgs'),
   deleted('nodes'),
   deleted('node_drafts', { table: 'nodes', column: 'node_id' }),
   deleted('node_versions', { table: 'nodes', column: 'node_id' }),
   deleted('blocks'),
+  deleted('node_origins', { table: 'nodes', column: 'node_id' }),
+  deleted('row_origins', { table: 'blocks', column: 'block_id' }),
   deleted('node_aliases'),
   deleted('links'),
   deleted('node_shares'),
@@ -72,6 +76,8 @@ export const NOT_DELETED = {
   platform_staff: "l'équipe plateforme de la cellule, sans organisation",
   identities:
     "le lien d'une personne à son émetteur, sans organisation : une personne membre d'une autre organisation ou de l'équipe plateforme en a besoin ; l'oublier est forget_user",
+  former_platform_staff: "qui a quitté l'équipe plateforme, sans organisation ; l'oublier est forget_user",
+  staff_closed_connectors: "les connecteurs dont les comptes d'un client sont fermés à l'équipe plateforme, sans organisation",
   connectors: "la liste des connecteurs de l'hôte, sans organisation",
   hosted_releases:
     "les identifiants chez le tiers libérés, en attente de suppression chez le tiers par l'hôte : ceux des comptes de l'organisation supprimée y entrent, et y restent jusqu'à leur suppression chez le tiers",

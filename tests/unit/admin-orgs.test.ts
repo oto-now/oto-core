@@ -54,9 +54,6 @@ function bySlug<T>(entries: [string, T][]): T[] {
 /** L'origine du MCP admin appelé, que `createOrg` et `addAdmin` reçoivent de la route. */
 const origin = { origin: ADMIN_ORIGIN }
 
-/** Un texte tel quel dans une expression régulière. */
-const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
-
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => {})
 })
@@ -191,9 +188,9 @@ describe.skipIf(!sqlConfigured)(portable("organisation services of the admin MCP
 
   describe("create an organisation (AC15, AC16)", () => {
     /** Une organisation à créer : slug jetable, noté pour le ménage, qui sert aussi de préfixe (`pnpm test:cleanup`), et une adresse libre. */
-    function draftOf(name: string, adminEmail = admin.persons.sam.email) {
+    function draftOf(name: string, adminEmail?: string) {
       const slug = orgs.slug()
-      return { org: slug, name, prefix: slug, host: `${slug}.example.test`, admin_email: adminEmail }
+      return { org: slug, name, prefix: slug, host: `${slug}.example.test`, admin_email: adminEmail, reason: "Client set-up" }
     }
 
     it("should write nothing before confirm, and refuse an address taken as soon as the first step", async () => {
@@ -202,7 +199,7 @@ describe.skipIf(!sqlConfigured)(portable("organisation services of the admin MCP
       expect(await createOrg(spy.db, as("sam"), draft, origin)).toEqual({
         created: false,
         org: { slug: draft.org, name: "Acme Deux", prefix: draft.prefix, host: draft.host },
-        firstAdmin: { email: admin.persons.sam.email, self: true },
+        firstAdmin: null,
       })
       const taken = admin.orgs.acme.host
       await expect(createOrg(spy.db, as("sam"), { ...draft, host: taken }, origin)).rejects.toMatchObject({
@@ -223,19 +220,16 @@ describe.skipIf(!sqlConfigured)(portable("organisation services of the admin MCP
       const spy = recordRequests(await dbOf("sam"))
       const draft = draftOf("Acme Deux")
       const created = await createOrg(spy.db, as("sam"), { ...draft, confirm: true }, origin)
-      // Sam se nomme premier administrateur : membre `admin` dans la transaction de `create_org`, sans invitation.
-      expect(spy.requests.slice(-2)).toMatchObject([
-        { objects: ["create_org"], values: ["Acme Deux", draft.org, draft.prefix, [draft.host]] },
-        { objects: ["claim_org_admin"] },
-      ])
-      expect(created).toMatchObject({ created: true, org: { slug: draft.org }, firstAdmin: { email: admin.persons.sam.email, self: true, outcome: "joined" } })
+      // Sans administrateur nommé : l'espace existe avant que le client en ait un, et Sam n'y prend pas place.
+      expect(spy.requests.slice(-1)).toMatchObject([{ objects: ["create_org"], values: ["Acme Deux", draft.org, draft.prefix, [draft.host], "Client set-up"] }])
+      expect(created).toMatchObject({ created: true, org: { slug: draft.org }, firstAdmin: null })
       const members = await seed.admin`
         select m.user_id, m.role, m.email from platform.members m join platform.orgs o on o.id = m.org_id where o.slug = ${draft.org}`
-      expect(admin.readable([...members])).toEqual([{ user_id: PERSONS.sam.id, role: "admin", email: PERSONS.sam.email }])
+      expect([...members]).toEqual([])
       expect(await seed.admin`select 1 from platform.invitations i join platform.orgs o on o.id = i.org_id where o.slug = ${draft.org}`).toEqual([])
       const grants = await seed.admin`
         select g.user_id, g.granted_by, g.reason from platform.platform_grants g join platform.orgs o on o.id = g.org_id where o.slug = ${draft.org}`
-      expect(admin.readable([...grants])).toEqual([{ user_id: PERSONS.sam.id, granted_by: PERSONS.sam.id, reason: "creation" }])
+      expect(admin.readable([...grants])).toEqual([{ user_id: PERSONS.sam.id, granted_by: PERSONS.sam.id, reason: "Client set-up" }])
 
       const late = draftOf("Acme Trois")
       undo.push(() => seed.admin`delete from platform.org_domains where host = ${late.host}`)
@@ -268,7 +262,7 @@ describe.skipIf(!sqlConfigured)(portable("organisation services of the admin MCP
       const rows = await seed.admin`
         select i.email, i.role, i.invited_by from platform.invitations i join platform.orgs o on o.id = i.org_id where o.slug = ${draft.org}`
       expect(admin.readable([...rows])).toEqual([{ email, role: "admin", invited_by: PERSONS.sam.id }])
-      // Le créateur n'est pas membre : il garde son accès `creation`, comme avant.
+      // Le créateur n'est pas membre : il garde son accès de 7 jours.
       expect(await seed.admin`select 1 from platform.members m join platform.orgs o on o.id = m.org_id where o.slug = ${draft.org}`).toEqual([])
     })
 
@@ -278,7 +272,7 @@ describe.skipIf(!sqlConfigured)(portable("organisation services of the admin MCP
       const noHost = { ...draftOf("Acme Deux", `first-${admin.persons.ada.email}`), host: undefined }
       await expect(createOrg(spy.db, as("sam"), { ...noHost, confirm: true }, origin)).rejects.toMatchObject({
         code: "invalid_arguments",
-        message: `Inviting first-${admin.persons.ada.email} needs an address of ${noHost.org} to sign in at: pass host, or name yourself with admin_email.`,
+        message: `Inviting first-${admin.persons.ada.email} needs an address of ${noHost.org} to sign in at: pass host, or leave admin_email out and name the administrator later with add_admin.`,
       })
       expect(requestedWrites(spy.requests)).toEqual([])
 
@@ -303,12 +297,15 @@ describe.skipIf(!sqlConfigured)(portable("organisation services of the admin MCP
       undo.push(() => seed.admin`delete from platform.members where org_id = ${admin.orgs.acme.id} and user_id = ${admin.persons.sam.id}`)
     }
 
-    it("should make the caller a member with the admin role without email, then change nothing", async () => {
+    it("should make the caller a member with the admin role in an organisation of the platform team, refused at a client's", async () => {
       forgetSamMemberOfAcme()
       const otp = magicLinks()
       const db = await dbOf("sam")
       const identity = await resolveAdminOrg(db, as("sam"), admin.orgs.acme.slug)
       const email = admin.persons.sam.email
+      await expect(addAdmin(db, identity, { admin_email: email.toUpperCase() }, origin)).rejects.toMatchObject({ code: "forbidden", details: { reason: "staff_seat" } })
+      undo.push(() => seed.admin`delete from platform.platform_orgs where org_id = ${admin.orgs.acme.id}`)
+      await seed.admin`insert into platform.platform_orgs (org_id) values (${admin.orgs.acme.id})`
       expect(await addAdmin(db, identity, { admin_email: email.toUpperCase() }, origin)).toEqual({ email, self: true, outcome: "joined" })
       const [row] = await seed.admin`select role, email from platform.members where org_id = ${admin.orgs.acme.id} and user_id = ${admin.persons.sam.id}`
       expect(row).toEqual({ role: "admin", email })
@@ -317,7 +314,7 @@ describe.skipIf(!sqlConfigured)(portable("organisation services of the admin MCP
       expect(otp).not.toHaveBeenCalled()
     })
 
-    it("should promote a member, keep an administrator, and invite another address with the admin role", async () => {
+    it("should keep an administrator and name nobody else, then invite or promote the first one", async () => {
       undo.push(() => seed.admin`update platform.members set role = 'member' where org_id = ${admin.orgs.acme.id} and user_id = ${admin.persons.claire.id}`)
       const invited = `new-${admin.persons.claire.email}`
       undo.push(() => seed.admin`delete from platform.invitations where org_id = ${admin.orgs.acme.id} and email = ${invited}`)
@@ -325,12 +322,17 @@ describe.skipIf(!sqlConfigured)(portable("organisation services of the admin MCP
       const db = await dbOf("sam")
       const identity = await resolveAdminOrg(db, as("sam"), admin.orgs.acme.slug)
       const claire = admin.persons.claire.email
-      expect(await addAdmin(db, identity, { admin_email: claire }, origin)).toEqual({ email: claire, self: false, outcome: "promoted" })
       const ada = admin.persons.ada.email
       expect(await addAdmin(db, identity, { admin_email: ada }, origin)).toEqual({ email: ada, self: false, outcome: "unchanged" })
+      for (const admin_email of [claire, invited]) await expect(addAdmin(db, identity, { admin_email }, origin)).rejects.toMatchObject({ code: "forbidden", details: { reason: "staff_invite" } })
+      // Sans administrateur du client : une adresse invitée, puis, cette invitation révoquée, un membre promu.
+      undo.push(() => seed.admin`update platform.members set role = 'admin' where org_id = ${admin.orgs.acme.id} and user_id = ${admin.persons.ada.id}`)
+      await seed.admin`update platform.members set role = 'member' where org_id = ${admin.orgs.acme.id} and user_id = ${admin.persons.ada.id}`
       const link = `https://${admin.orgs.acme.host}`
       expect(await addAdmin(db, identity, { admin_email: invited }, origin)).toMatchObject({ email: invited, self: false, outcome: "invited", link })
       expect(otp).toHaveBeenCalledTimes(1)
+      await seed.admin`update platform.invitations set revoked_at = now() where org_id = ${admin.orgs.acme.id} and email = ${invited}`
+      expect(await addAdmin(db, identity, { admin_email: claire }, origin)).toEqual({ email: claire, self: false, outcome: "promoted" })
       const roles = await seed.admin`
         select (select role from platform.members where org_id = ${admin.orgs.acme.id} and user_id = ${admin.persons.claire.id}) as claire,
                (select role from platform.invitations where org_id = ${admin.orgs.acme.id} and email = ${invited}) as invited`
@@ -439,7 +441,7 @@ describe.skipIf(!sqlConfigured)(portable("organisation services of the admin MCP
         const identity = await resolveAdminOrg(spy.db, as(person), acme.slug)
         await expect(addHost(spy.db, identity, { host: "new.test" })).rejects.toMatchObject({ code: "forbidden", message: STAFF_ADMIN("add_host", acme.slug) })
         await expect(removeHost(spy.db, identity, { host: acme.host, confirm: true })).rejects.toMatchObject({ code: "forbidden" })
-        await expect(grantAccess(spy.db, identity, { email: admin.persons.theo.email })).rejects.toMatchObject({
+        await expect(grantAccess(spy.db, identity, { email: admin.persons.theo.email, reason: "Support" })).rejects.toMatchObject({
           code: "forbidden",
           message: STAFF_ADMIN("grant_access", acme.slug),
         })
@@ -464,7 +466,7 @@ describe.skipIf(!sqlConfigured)(portable("organisation services of the admin MCP
   })
 
   describe("platform accesses (AC19, AC24)", () => {
-    it("should grant a colleague a dated access, then refuse a second one and an email outside the platform team", async () => {
+    it("should grant a colleague a dated access, then renew it by a second one, and refuse an email outside the platform team", async () => {
       forgetTheoOnAcme()
       const { acme } = admin.orgs
       const { theo, ada } = admin.persons
@@ -474,11 +476,9 @@ describe.skipIf(!sqlConfigured)(portable("organisation services of the admin MCP
       expect(granted.email).toBe(theo.email)
       const grants = await seed.admin`select org_id, user_id, granted_by, reason from platform.platform_grants where org_id = ${acme.id} and user_id = ${theo.id}`
       expect(admin.readable([...grants])).toEqual([{ org_id: ORGS.acme.id, user_id: PERSONS.theo.id, granted_by: PERSONS.sam.id, reason: "Pilot support" }])
-      await expect(grantAccess(db, identity, { email: theo.email })).rejects.toMatchObject({
-        code: "conflict",
-        message: expect.stringMatching(new RegExp(`^${literal(theo.email)} already has a platform access to ${literal(acme.slug)} \\(since \\d{4}-\\d{2}-\\d{2}\\)\\.$`)),
-      })
-      await expect(grantAccess(db, identity, { email: ada.email })).rejects.toMatchObject({
+      expect(granted.renewed).toBe(false)
+      expect((await grantAccess(db, identity, { email: theo.email, reason: "Second week" })).renewed).toBe(true)
+      await expect(grantAccess(db, identity, { email: ada.email, reason: "Support" })).rejects.toMatchObject({
         code: "not_found",
         message: `No member of the platform team has the email ${ada.email}.`,
       })
@@ -492,7 +492,7 @@ describe.skipIf(!sqlConfigured)(portable("organisation services of the admin MCP
       const theoDb = await dbOf("theo")
       await expect(resolveAdminOrg(theoDb, as("theo"), acme.slug)).rejects.toMatchObject({ code: "not_found" })
       const sam = await resolveAdminOrg(samDb, as("sam"), acme.slug)
-      await grantAccess(samDb, sam, { email: theo.email })
+      await grantAccess(samDb, sam, { email: theo.email, reason: "Support" })
       expect((await resolveAdminOrg(theoDb, as("theo"), acme.slug)).hasOpenGrant).toBe(true)
 
       const summary = await revokeAccess(samDb, sam, { email: theo.email })

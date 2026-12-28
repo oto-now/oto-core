@@ -8,6 +8,7 @@ const PAR_RAISON = new Map<string, string>([
   ["forbidden/admin_role_reserved", "Seul un administrateur peut inviter un administrateur."],
   ["forbidden/team_required", "Choisissez une équipe que vous dirigez."],
   ["forbidden/email_required", "L'inscription demande une adresse email vérifiée."],
+  ["forbidden/second_factor", "Cette organisation exige la double authentification. Reconnectez-vous avec votre code."],
   ["conflict/already_member", "Cette personne fait déjà partie de l'organisation."],
   ["conflict/already_invited", "Une invitation attend déjà cette adresse. Révoquez-la pour en envoyer une autre."],
   ["conflict/email_rate_limited", "Un email vient de partir vers cette adresse. Réessayez dans une minute."],

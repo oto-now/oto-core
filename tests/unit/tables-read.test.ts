@@ -215,7 +215,8 @@ describe.skipIf(!sqlConfigured)(portable("tables read on a real database"), { ti
         expect(page.output.text.split("\n")[0]).toBe("ventes/suivi_prospects: 5,001 row(s); rows 1-20 in database key order (more than 5,000 rows).")
         // L'ordre de la base sur `key` (sa collation), pas l'ordre naturel : « Atelier 10 » avant « Atelier 2 ».
         expect(rowKeys(page.output).slice(0, 3)).toEqual(["Atelier 10", "Atelier 2", "Boulangerie Fournier"])
-        expect(blockCalls(page.calls)).toHaveLength(2)
+        // Le compte, la page, puis l'origine des lignes de cette page, par leur clé.
+        expect(blockCalls(page.calls)).toHaveLength(3)
         // La 21e clé dans l'ordre de la collation de la base (sur le projet, « École » y vient entre
         // « Clinique » et « Ferme », non après « Z… » comme dans l'ordre des caractères).
         const [twentyFirst] = await seed.admin<{ key: string }[]>`

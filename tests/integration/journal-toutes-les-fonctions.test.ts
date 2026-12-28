@@ -83,6 +83,7 @@ describe("every built-in function that touches a page, read by another administr
     "node.import_tree": [{ by: "path", args: ({ page }) => ({ source_url: `https://exemple.test/${MARK}.md`, parent: page }) }],
     "node.tree": [{ by: "path", args: ({ page }) => ({ path: page }) }],
     "node.check": [{ by: "path", args: ({ page }) => ({ path: page }) }],
+    "node.count": [{ by: "path", args: ({ page }) => ({ path: page }) }],
     "node.access": [{ by: "path", args: ({ page }) => ({ path: page }) }],
     "node.share": [{ by: "path", args: ({ page }) => ({ path: page, subject: "person", name: "Léa Roux", level: "read" }) }],
     "node.public_link": [{ by: "path", args: ({ page }) => ({ path: page, action: "create" }) }],
@@ -123,7 +124,7 @@ describe("every built-in function that touches a page, read by another administr
       select c.id as comment, t.id as thread from platform.comments c join platform.comment_threads t on t.id = c.thread_id where t.node_id = ${node.id}`
     const db = claire().db
     const identity = await claire().identity()
-    const bytes = new TextEncoder().encode("%PDF")
+    const bytes = new TextEncoder().encode("%PDF-1.7")
     const asked = await requestTransitUpload(db, identity, { name: `${MARK}.pdf`, mime: "", size: bytes.byteLength })
     await storage.store!.fetch(asked.upload.url, { method: "PUT", headers: asked.upload.headers, body: bytes })
     await completeTransitUpload(db, identity, asked.id)

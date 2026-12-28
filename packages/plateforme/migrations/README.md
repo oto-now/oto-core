@@ -932,6 +932,22 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
      l'appelle sans clé et ne rend rien pour un connecteur privé. Aucune ligne réécrite. Le paquet précédent ne lit rien
      d'elle ; le paquet sans elle échoue sur le départ de tout consentement, dont il écrit les deux colonnes. À appliquer avec
      le paquet. Rien à relancer avant. Rollback dans le fichier.
+- `20261224113000_platform_adresse_des_fichiers_en_transit.sql` (fichiers et stockage, § Fichier en transit, « Adresse de
+  l'objet ») : `files.transit_object` et `file_removals.transit_object` (`false` par défaut), contrainte
+  `files_transit_object_check` (jamais sur un fichier joint) ; `files_queue_removal` et `keep_transit_file`
+  re-versionnées (mêmes signatures, mêmes privilèges) ; `keep_copied_transit_file` et `purge_transit_objects`, neuves.
+  **Elle s'applique avant que le nouveau code serve** : sans elle, aucun fichier en transit n'entre ni ne se lit, et
+  `transit purge` échoue sans rien supprimer. Additive, aucune ligne réécrite : le paquet d'avant marche avec, tant
+  qu'aucune ligne ne vaut `true`. Rien à relancer avant. Rollback dans le fichier.
+- `20261225084500_platform_corbeille_d_equipe.sql` (droits d'accès, § suppression d'une équipe) : `erase_team_trash`
+  re-versionnée, même signature, mêmes privilèges : une page Privée partie à la corbeille avec un dossier de l'équipe passe
+  dans l'espace personnel de sa propriétaire, toujours à la corbeille et à la même date, au lieu d'être effacée. Ni table ni
+  colonne, aucune ligne réécrite. Le paquet précédent marche avec ; sa confirmation compte encore ces pages. Rien à relancer
+  avant. Rollback dans le fichier.
+- `20261228043000_platform_origine_des_contenus.sql` (transfert d'arborescence, § Dates et auteur d'origine) : tables
+  `node_origins` et `row_origins`, lues avec leur contenu, écrites par `take_over_node` et `take_over_rows` seules (rôle
+  du serveur). Additive, aucune ligne réécrite : le paquet précédent marche avec. **Elle s'applique avant que le nouveau code
+  serve.** Rien à relancer avant. Rollback dans le fichier.
 - `20261228165000_platform_liaisons_simultanees.sql` (connecteurs et comptes § Compte de l'hôte et compte rattaché) : la
   surcharge `link_hosted_account(…, p_seats_max integer, p_named boolean)`, `security definer` accordée au rôle du
   serveur seul : `p_named` vrai (l'identifiant que porte l'adresse de retour), la demande ouverte d'une autre
@@ -943,6 +959,25 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   va écrire sort de `hosted_releases`, sous le verrou de son identifiant. Une reprise unique en sort les identifiants
   qu'un compte en usage porte déjà. Additif ; le paquet sans elle échoue à la réactivation d'un compte. Rien à relancer
   avant. Rollback dans le fichier.
+- `20261228203000_platform_second_facteur_exige.sql` (non publiée) : une organisation peut exiger un second facteur
+  (`second_factor_orgs`, `second_factor_since`, `set_second_factor`). Éteint partout. À appliquer avant le paquet, dont toute
+  requête échoue sans elle ; le paquet précédent continue de servir, sans connaître l'exigence : n'en poser aucune avant que
+  toutes les instances servent ce paquet. Rollback dans le fichier.
+- `20261229100000_platform_acces_de_l_equipe.sql` (non publiée ; accès de l'équipe plateforme, décision d'Alexis du 2026-12-25) : `platform_grants.expires_at` (7 jours par défaut ; un accès déjà ouvert garde une échéance nulle et
+  reste ouvert), jugée dans `is_org_admin`, `member_orgs`, `node_level_of`, `account_level_of` et `open_entry_gate` ;
+  `platform_orgs` (les organisations de l'équipe) ; `staff_closed_connectors` (les sept connecteurs Google) ;
+  `former_platform_staff` (qui a quitté l'équipe, pour qui ils restent fermés ; `forget_user` l'efface) ;
+  `open_platform_access`, `create_org` avec un motif, `staff_seat_refused`, `staff_invite_refused` (chez un client, l'équipe
+  n'invite et ne promeut que le premier administrateur, jugé aussi dans `invitations` et `members`), `staff_last_admin_refused` (ni ne retire le dernier),
+  `my_closed_connectors` ; `claim_org_admin` refusé chez un client ; `set_second_factor`, ouvert à l'équipe dans ses propres organisations ; `admin_journal` lu de l'équipe plateforme seule. Le
+  paquet précédent continue de servir, sauf nommer l'appelant administrateur d'un client, et inviter ou promouvoir au-delà de son premier administrateur (refusés, sans
+  rien écrire). Après
+  elle : marquer les organisations de l'équipe (`oto-platform access own-org`), puis, sur décision, dater les accès d'avant
+  (`oto-platform access date`). Rollback dans le fichier.
+- `20261229100500_platform_equipe_dans_les_membres.sql` (non publiée) : `staff_among_members`, les membres d'une organisation
+  qui sont de l'équipe plateforme, lue par la liste des membres. Une fonction neuve, aucun droit changé ; après
+  `20261229100000`, dont elle lit `is_platform_org`. À appliquer avant le paquet, dont la liste des membres échoue sans
+  elle ; le paquet précédent ne l'appelle pas. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

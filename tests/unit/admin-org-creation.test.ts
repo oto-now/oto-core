@@ -71,10 +71,10 @@ describe.skipIf(!sqlConfigured)(
     }, SETUP_TIMEOUT)
 
     const staff = (person: AdminPerson): StaffCaller => ({ userId: admin.persons[person].id, email: admin.persons[person].email })
-    /** Sam se nomme premier administrateur (décision du 2026-10-14) : le cas sans invitation, celui de ces tests. */
-    const samFirst = () => ({ admin_email: admin.persons.sam.email })
+    /** Sans administrateur nommé : le cas sans invitation, celui de ces tests. */
+    const setUp = () => ({ reason: "Client set-up" })
     const options = (orgCreation: OrgCreationHook) => ({ orgCreation, origin: ADMIN_ORIGIN })
-    const firstAdminLine = () => `You (${admin.persons.sam.email}) are its first administrator: a member with the admin role.`
+    const firstAdminLine = () => 'No administrator yet. Name someone of the client later with admin_org {"op": "add_admin"}.'
 
     /** Les organisations de ces slugs et les adresses de cette liste, dans la base : ce qu'une création y aurait écrit. */
     async function written(slugs: string[], hosts: string[]) {
@@ -102,7 +102,7 @@ describe.skipIf(!sqlConfigured)(
       const { code } = await session.openAdmin()
       const slug = orgs.slug()
       const create = (args: Record<string, unknown> = {}) =>
-        session.call("admin_org", { ctx: code, op: "create", org: slug, name: "Acme", prefix: slug, ...samFirst(), ...args })
+        session.call("admin_org", { ctx: code, op: "create", org: slug, name: "Acme", prefix: slug, ...setUp(), ...args })
       return { spy: watched, session, create, slug }
     }
 
@@ -116,7 +116,7 @@ describe.skipIf(!sqlConfigured)(
           return [cellOf(slug)]
         }),
       })
-      const summary = await createOrg(spy.db, staff("sam"), { org: slug, name: "Acme", prefix: slug, ...samFirst() }, options(point))
+      const summary = await createOrg(spy.db, staff("sam"), { org: slug, name: "Acme", prefix: slug, ...setUp() }, options(point))
       expect(point.addresses).toHaveBeenCalledTimes(1)
       expect(point.addresses).toHaveBeenCalledWith({ slug, hosts: [] })
       expect(before).toEqual([["is_staff"]])
@@ -126,7 +126,7 @@ describe.skipIf(!sqlConfigured)(
       expect(summary).toEqual({
         created: false,
         org: { slug, name: "Acme", prefix: slug, host: null },
-        firstAdmin: { email: admin.persons.sam.email, self: true },
+        firstAdmin: null,
         addresses: { hosts: [cellOf(slug)], added: [cellOf(slug)] },
       })
       expect(point.created).not.toHaveBeenCalled()
@@ -142,7 +142,7 @@ describe.skipIf(!sqlConfigured)(
         prefix: other.slug,
         host: otherOf(other.slug),
         hosts: [otherOf(other.slug), cellOf(other.slug)],
-        first_admin: { email: admin.persons.sam.email, self: true },
+        first_admin: null,
       })
       expect(createOrgRequests(spy.requests)).toEqual([])
       expect(await written([slug, other.slug], [cellOf(slug), cellOf(other.slug), otherOf(other.slug)])).toEqual({ orgs: 0, hosts: 0 })
@@ -182,7 +182,7 @@ describe.skipIf(!sqlConfigured)(
       expect(first.addresses).toHaveBeenCalledTimes(2)
       expect(one.spy.requests.filter((request) => request.objects.includes("org_by_host"))).toHaveLength(2)
       // `create_org` une fois, avec l'adresse passée et celle du point dédoublonnées : une seule est créée.
-      expect(createOrgRequests(one.spy.requests).map((request) => request.values)).toEqual([["Acme", one.slug, one.slug, [cellOf(one.slug)]]])
+      expect(createOrgRequests(one.spy.requests).map((request) => request.values)).toEqual([["Acme", one.slug, one.slug, [cellOf(one.slug)], "Client set-up"]])
       const [created] = await seed.admin<{ name: string; prefix: string }[]>`select name, prefix from platform.orgs where slug = ${one.slug}`
       expect(created).toEqual({ name: "Acme", prefix: one.slug })
       expect(await hostsOf(one.slug)).toEqual([cellOf(one.slug)])
@@ -208,8 +208,8 @@ describe.skipIf(!sqlConfigured)(
       const both = await two.create({ host: otherOf(two.slug), confirm: true })
       expect(second.created).toHaveBeenCalledTimes(1)
       expect(second.created).toHaveBeenCalledWith({ slug: two.slug, hosts: [otherOf(two.slug), cellOf(two.slug)] })
-      // Sam se nomme premier administrateur : `claim_org_admin` suit `create_org`, dans sa transaction.
-      expect(seen.slice(-2)).toEqual([["create_org"], ["claim_org_admin"]])
+      // Rien entre `create_org` et la suite : l'équipe plateforme ne prend pas place dans l'organisation.
+      expect(seen.slice(-1)).toEqual([["create_org"]])
       expect(both.text.split("\n").slice(0, 1)).toEqual([
         `Organisation ${two.slug} (Acme) created: root page guide, context page contexte, personal spaces (private), your platform access, addresses ${otherOf(two.slug)}, ${cellOf(two.slug)}.`,
       ])
@@ -270,17 +270,17 @@ describe.skipIf(!sqlConfigured)(
       const point = hook({ addresses: vi.fn<OrgCreationHook["addresses"]>(() => [taken]) })
       const slug = orgs.slug()
       const ada = await admin.deps("ada")
-      await expect(createOrg(ada.db, staff("ada"), { org: slug, name: "Acme", prefix: slug, ...samFirst(), confirm: true }, options(point))).rejects.toMatchObject({
+      await expect(createOrg(ada.db, staff("ada"), { org: slug, name: "Acme", prefix: slug, ...setUp(), confirm: true }, options(point))).rejects.toMatchObject({
         code: "forbidden",
       })
       const sam = recordRequests((await admin.deps("sam")).db)
-      await expect(createOrg(sam.db, staff("sam"), { org: "Acme!", name: "Acme", prefix: "acme", ...samFirst() }, options(point))).rejects.toMatchObject({
+      await expect(createOrg(sam.db, staff("sam"), { org: "Acme!", name: "Acme", prefix: "acme", ...setUp() }, options(point))).rejects.toMatchObject({
         code: "invalid_arguments",
       })
       expect(sam.requests).toEqual([])
       expect(point.addresses).not.toHaveBeenCalled()
 
-      await expect(createOrg(sam.db, staff("sam"), { org: slug, name: "Acme", prefix: slug, ...samFirst(), confirm: true }, options(point))).rejects.toMatchObject({
+      await expect(createOrg(sam.db, staff("sam"), { org: slug, name: "Acme", prefix: slug, ...setUp(), confirm: true }, options(point))).rejects.toMatchObject({
         code: "conflict",
         message: `Address ${taken} already opens another organisation.`,
       })

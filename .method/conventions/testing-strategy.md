@@ -54,10 +54,12 @@ vi.mock("@/lib/supabase/server", () => ({
   thèmes) se juge sur les captures `pnpm ui:shots`, que la revue lit (`ui-patterns.md § Preuve visuelle`).
 - **Exception : l'éditeur riche** (`ui/noeud/editeur-riche/`), un `contenteditable` que jsdom ne sait pas tester (ni
   mise en page, ni sélection réelle, ni composition) : ses gestes se prouvent en navigateur réel, par des specs
-  Playwright sur Chromium, Firefox et WebKit, pour l'éditeur seul. Elles arrivent avec sa vue, et la CI les lance ; son
-  modèle (schéma, lecture, écriture, opérations) reste testé sous Vitest, sans DOM monté.
-- **Vérifiable :** aucun fichier `*.spec.ts` sous `tests/` hors des specs de l'éditeur riche, aucune configuration
-  Playwright à la racine qui en lance d'autres.
+  Playwright sur Chromium, Firefox et WebKit, pour l'éditeur seul : `tests/editeur-riche/*.spec.ts`, lancées par
+  `pnpm test:editeur` et le job `editeur-riche` de la CI, contre le banc de `tests/editeur-riche/banc/` (le vrai éditeur
+  sur une page d'exemple, l'API du paquet simulée en mémoire, sans base ; `pnpm demo:editeur` l'ouvre à la main). Son
+  modèle (schéma, lecture, écriture, opérations, collage) reste testé sous Vitest, sans DOM monté.
+- **Vérifiable :** aucun fichier `*.spec.ts` sous `tests/` hors de `tests/editeur-riche/`, aucune configuration
+  Playwright hors de `tests/editeur-riche/playwright.config.ts`, qui ne lit que ce dossier.
 
 ## Non-régression
 

@@ -80,7 +80,7 @@ describe.skipIf(!sqlConfigured)(portable(SUITE), { timeout: NETWORK_TIMEOUT }, (
     ]
 
     it("should let a platform staff member with a current access administer as a plain member, and refuse her once revoked, or a member, before anything is read", async () => {
-      expect((await updateMember(await ref.db("t"), who("t"), marc(), { role: "admin" })).data.role).toBe("admin")
+      expect((await updateMember(await ref.db("t"), who("t"), marc(), { role: "member" })).data.role).toBe("member")
 
       const refusals: [Person, Identity][] = [
         ["t", who("t", { hasOpenGrant: false })],

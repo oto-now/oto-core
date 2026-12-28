@@ -28,6 +28,10 @@ export { FLAGS, isEnabled, listFlags, setFlag } from "./flags"
 // E12-S02 (ADR-022) : les capacités d'une organisation, dont l'hôte enregistre la source ; l'état pour les écrans.
 export { orgLimitsView, orgUsage, registerOrgLimits } from "./limits"
 export { readOpenEntry, setOpenEntry } from "./open-entry"
+// Le second facteur qu'une organisation exige (`second-facteur-exige.md`) : la preuve vient de l'hôte, l'écran aussi.
+export { readSecondFactor, setSecondFactor } from "./second-factor"
+export type { SecondFactorView } from "./second-factor"
+export { checkStaffSecondFactor, isSecondFactorRefusal } from "./second-factor-refusal"
 // Les données servies aux assistants (`pseudonymisation.md` § Les quatre primitives) : le contenu des fichiers joints
 // servi ou retenu, par l'hôte.
 export { registerDataPolicy } from "./data-policy"

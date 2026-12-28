@@ -23,6 +23,7 @@ import { defineFunction, type FunctionContext, type FunctionOutput } from "../ca
 import type { PlatformDb } from "../db"
 import { boundedList, inTransaction, PlatformError, READ_PAGE_ROWS } from "../errors"
 import { formatCount } from "../nodes/document"
+import { originData, rowOrigins } from "../nodes/origins"
 import { memberNames } from "../nodes/view"
 import type { Tx } from "../sql"
 import { serializedLength } from "../tool-output"
@@ -96,6 +97,18 @@ export async function loadRows(db: PlatformDb, nodeId: string, max: number): Pro
       after = rows[rows.length - 1].key
     }
   })
+}
+
+/** Toutes les lignes du tableau, page par page, ordonnées par clé, sans borne : pour qui les parcourt sans les garder. */
+export async function* rowPages(db: PlatformDb, nodeId: string): AsyncGenerator<RowBlock[]> {
+  let after: string | null = null
+  for (;;) {
+    const from: string | null = after
+    const page = (await inTransaction(db, "blocks: rows page", (sql) => rowsPage(sql, nodeId, from, READ_PAGE_ROWS))).map(rowBlock)
+    if (page.length > 0) yield page
+    if (page.length < READ_PAGE_ROWS) return
+    after = page[page.length - 1].key
+  }
 }
 
 /** Une page lue par la base dans l'ordre de sa collation sur `key` (au-delà de 5 000 lignes, AC16). */
@@ -283,7 +296,11 @@ async function servedPage(request: PageRequest, selection: Selection & { fast: b
   const now = Date.now()
   const claimed = selection.blocks.some((block) => (leaseEnd(block) ?? 0) > now)
   const names = query.provenance || claimed ? await memberNames(context.db, context.identity.org.id) : new Map<string, string>()
-  const rows = selection.blocks.map((block) => toReadRow(block, table.header, names, { columns: query.columns, provenance: query.provenance, now }))
+  const origins = await rowOrigins(context.db, table.node.id, selection.blocks.map((block) => block.key))
+  const rows = selection.blocks.map((block) => {
+    const origin = origins.get(block.key)
+    return { ...toReadRow(block, table.header, names, { columns: query.columns, provenance: query.provenance, now }), ...(origin ? { origin: originData(origin) } : {}) }
+  })
   const lines = rows.map((row, index) => `${JSON.stringify(row)}${leaseExpired(selection.blocks[index], now) ? " (lease expired)" : ""}`)
   const served = fittingRows(rows, lines, selection.blocks.map((block) => block.key))
   const cut = served < rows.length

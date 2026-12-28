@@ -7,7 +7,7 @@
 // (HN-E10S04-5), chaque refus mot pour mot, et les textes hostiles lus en temps linéaire
 // (`security-patterns.md § Validation des inputs`).
 import { describe, expect, it } from "vitest"
-import { blockInputSchema, renderBlocks, type BlockInput } from "../../packages/plateforme/schemas"
+import { blockInputSchema, renderBlock, renderBlocks, type BlockInput } from "../../packages/plateforme/schemas"
 import { extractLinks } from "../../packages/plateforme/server/nodes/links"
 import { parseMarkdown } from "../../packages/plateforme/server/nodes/markdown-parse"
 import { applyOps } from "../../packages/plateforme/server/nodes/ops"
@@ -282,6 +282,23 @@ describe("parseMarkdown — page markdown forms read back (E10-S04)", () => {
       const started = performance.now()
       parseMarkdown(text)
       expect(performance.now() - started, what).toBeLessThan(TEMPS_LINEAIRE_MS)
+    }
+  })
+})
+
+describe("a rendered block reads back as one block of its type", () => {
+  const relu = (block: Parameters<typeof renderBlock>[0]) => {
+    const result = parseMarkdown(renderBlock(block))
+    return "blocks" in result ? result.blocks : result
+  }
+  it("a callout, whatever its tone", () => {
+    for (const tone of ["note", "deux\nlignes", "deux mots", ""]) {
+      expect(relu({ type: "callout", text: "Bonjour", data: { tone } })).toEqual([{ type: "callout", text: "Bonjour", data: tone === "note" ? { tone } : {} }])
+    }
+  })
+  it("a code block, whatever its language", () => {
+    for (const language of ["sql", "call", "reference", "embed", "a`b"]) {
+      expect(relu({ type: "code", text: "x = 1", data: { language } })).toEqual([{ type: "code", text: "x = 1", data: language === "sql" ? { language } : {} }])
     }
   })
 })

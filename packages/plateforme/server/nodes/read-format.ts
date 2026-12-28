@@ -51,6 +51,8 @@ export type HeaderInput = {
   draftMode: boolean
   /** La ligne « moved to » d'un nœud lu par un ancien chemin, en tête (E03-S07 AC7) ; `null` sinon. */
   moved: string | null
+  /** La ligne `origin:` d'un contenu repris d'une autre plateforme (`originLine`) ; `null` ailleurs. */
+  origin: string | null
   /** `links in` et `links out`, après les enfants (E03-S07 AC4). */
   links: string[]
 }
@@ -103,6 +105,7 @@ export function headerLines(input: HeaderInput): string[] {
     ...(input.moved === null ? [] : [input.moved]),
     `# ${node.title}`,
     `path: ${node.path} · ${node.kind} · ${node.status} · revision ${node.revision} · updated ${day(node.updated_at)}`,
+    ...(input.origin === null ? [] : [input.origin]),
     `id: ${node.id}`,
     `summary: ${node.summary}`,
     `owner: ${input.owner}`,

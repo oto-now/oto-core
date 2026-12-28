@@ -192,3 +192,6 @@ export function renderHelp(tool: AdminToolKey, table: OpTable): string {
   const ops = Object.entries(table).filter(([name]) => name !== "help")
   return [...intro, ...ops.flatMap(([name, op]) => ["", ...describeOp(tool, name, op)])].join("\n").trim()
 }
+
+/** Ce que dit une liste d'une organisation qui exige un second facteur, à une connexion qui ne l'a pas prouvé : son nom, et ceci. */
+export const WITHHELD_ORG = "requires two-factor authentication: sign in with yours to read more"

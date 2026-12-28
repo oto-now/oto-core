@@ -6,12 +6,14 @@
 // annule le rattachement : aucun fichier n'est rangé sans bloc. Gardé de nouveau sur la même page, rien n'est écrit ;
 // sur une autre, une copie sous un identifiant neuf, pour qui lit la page source et écrit la cible. Un texte de plus de
 // 4 Mo ne se garde pas. Le journal porte la page et l'identifiant, jamais le nom. Le bucket est l'adaptateur en mémoire.
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { resolveIdentity, type Identity, type PlatformDb } from "@otomata_tech/oto_platform/server"
 import { fileLink } from "../../packages/plateforme/schemas/files"
 import { fileReadUrl } from "../../packages/plateforme/server/files/address"
 import { memoryFileStore, type MemoryFileStore } from "../../packages/plateforme/server/files/memory"
-import { objectKey } from "../../packages/plateforme/server/files/store"
+import { readCallerBytes } from "../../packages/plateforme/server/files/caller-file"
+import { KEEP_COPY_LOCK } from "../../packages/plateforme/server/files/keep-slots"
+import { objectKey, transitKey } from "../../packages/plateforme/server/files/store"
 import { completeTransitUpload, expireTransitFile, requestTransitUpload } from "../../packages/plateforme/server/files/transit"
 import { connectDeps } from "../helpers/mcp"
 import { hex } from "../helpers/plateforme"
@@ -146,7 +148,7 @@ describe.skipIf(!sqlConfigured || pending)(privateFolderSuite(sqlConfigured ? SU
       vi.stubGlobal("fetch", memory.fetch)
       const path = `ventes/t_photos_${hex(3)}`
       await page(path)
-      const photo = await deposit("lea", "vitrine.png", bytesOf("png-bytes"))
+      const photo = await deposit("lea", "vitrine.png", new Uint8Array([0x89, ...bytesOf("PNG\r\n\x1a\nbytes")]))
       const plan = await deposit("lea", "plan.svg", bytesOf("<svg/>"))
       const lea = await session("lea")
 
@@ -169,7 +171,7 @@ describe.skipIf(!sqlConfigured || pending)(privateFolderSuite(sqlConfigured ? SU
       vi.stubGlobal("fetch", memory.fetch)
       const path = `ventes/t_perime_${hex(3)}`
       await page(path)
-      const id = await deposit("lea", "devis.pdf", bytesOf("%PDF"))
+      const id = await deposit("lea", "devis.pdf", bytesOf("%PDF-"))
       const before = await rowOf(id)
       const lea = await session("lea")
 
@@ -208,9 +210,9 @@ describe.skipIf(!sqlConfigured || pending)(privateFolderSuite(sqlConfigured ? SU
       vi.stubGlobal("fetch", memory.fetch)
       const path = `ventes/t_refus_${hex(3)}`
       await page(path)
-      const id = await deposit("lea", "piece.pdf", bytesOf("%PDF"))
-      const pauls = await deposit("paul", "support.pdf", bytesOf("%PDF"))
-      const gone = await deposit("lea", "parti.pdf", bytesOf("%PDF"))
+      const id = await deposit("lea", "piece.pdf", bytesOf("%PDF-"))
+      const pauls = await deposit("paul", "support.pdf", bytesOf("%PDF-"))
+      const gone = await deposit("lea", "parti.pdf", bytesOf("%PDF-"))
       await expireTransitFile(as("lea").db, as("lea").identity, gone)
       const claire = await session("claire")
       const paul = await session("paul")
@@ -319,7 +321,7 @@ describe.skipIf(!sqlConfigured || pending)(privateFolderSuite(sqlConfigured ? SU
       vi.stubGlobal("fetch", memory.fetch)
       const path = `ventes/t_journal_${hex(3)}`
       await page(path)
-      const id = await deposit("lea", "compte_rendu_confidentiel.pdf", bytesOf("%PDF"))
+      const id = await deposit("lea", "compte_rendu_confidentiel.pdf", bytesOf("%PDF-"))
       const lea = await session("lea")
 
       const kept = await lea.keep({ file: id, path, base_revision: 1 })
@@ -330,7 +332,8 @@ describe.skipIf(!sqlConfigured || pending)(privateFolderSuite(sqlConfigured ? SU
     })
 
     it("should refuse a transit file written by hand with the call of file.keep, on an edit and on a creation", async () => {
-      const id = await deposit("claire", "devis.pdf", bytesOf("%PDF"))
+      vi.stubGlobal("fetch", memory.fetch)
+      const id = await deposit("claire", "devis.pdf", bytesOf("%PDF-"))
       const path = `ventes/t_main_${hex(3)}`
       await page(path)
       const created = `ventes/t_neuve_${hex(3)}`
@@ -348,6 +351,194 @@ describe.skipIf(!sqlConfigured || pending)(privateFolderSuite(sqlConfigured ? SU
         true,
         `File ${id} is in transit: create ${created} without it, then keep it there with ${prefix}_call {"function": "file.keep", "arguments": {"file": "${id}", "path": "${created}", "base_revision": 1}}.`,
       ])
+    })
+  })
+
+  describe("a transit file whose object is stored apart, under transit/", () => {
+    const BYTES = bytesOf("a;b\n1;2")
+
+    /** Un fichier en transit de `person` dont l'objet est sous `transit/`. */
+    async function apart(person: Person, name: string): Promise<string> {
+      const id = await deposit(person, name, BYTES)
+      const object = memory.objects.get(objectKey(o.org.id, id)) ?? memory.objects.get(transitKey(o.org.id, id))
+      if (!object) throw new Error("no object deposited")
+      memory.objects.delete(objectKey(o.org.id, id))
+      memory.objects.set(transitKey(o.org.id, id), object)
+      await fx.admin`update platform.files set transit_object = true where id = ${id}`
+      return id
+    }
+
+    const has = (id: string) => ({ joined: memory.objects.has(objectKey(o.org.id, id)), apart: memory.objects.has(transitKey(o.org.id, id)) })
+    const queuedOf = async (id: string) => (await fx.admin<{ transit_object: boolean }[]>`select transit_object from platform.file_removals where file_id = ${id}`)[0] ?? null
+    const blocksOf = (nodeId: string, id: string) => fx.admin`select 1 from platform.blocks where node_id = ${nodeId} and state = 'published' and data ->> 'file_id' = ${id}`
+
+    beforeEach(() => {
+      vi.stubGlobal("fetch", memory.fetch)
+    })
+
+    it("should be read at its address, by read and by the engine, then leave with its object once consumed", async () => {
+      const { db, identity } = as("claire")
+      const id = await apart("claire", "a-part.csv")
+
+      const answer = await memory.fetch(await fileReadUrl(db, identity, id, {}))
+      const read = await (await session("claire")).call("read", { file: id })
+      const raw = await (await session("claire")).call("read", { file: id, raw: true })
+      const engine = await readCallerBytes(db, identity, id)
+      await expireTransitFile(db, identity, id)
+
+      expect({ address: new Uint8Array(await answer.arrayBuffer()), engine: engine.bytes, read: read.isError, raw: raw.isError, left: has(id), queued: await queuedOf(id) }).toEqual({
+        address: BYTES,
+        engine: BYTES,
+        read: false,
+        raw: false,
+        left: { joined: false, apart: false },
+        queued: { transit_object: true },
+      })
+    })
+
+    it("should be copied to the address of an attached file when kept, its link unchanged, the first object removed", async () => {
+      const id = await apart("claire", "garde.csv")
+      const nodeId = await page("ventes/garde_a_part")
+
+      const kept = await (await session("claire")).keep({ file: id, path: "ventes/garde_a_part", base_revision: 1 })
+
+      const [row] = await fx.admin`select node_id, expires_at, transit_object from platform.files where id = ${id}`
+      expect(kept.isError, kept.text).toBe(false)
+      expect({ row, objects: has(id), queued: await queuedOf(id), blocks: (await blocksOf(nodeId, id)).length }).toEqual({
+        row: { node_id: nodeId, expires_at: null, transit_object: false },
+        objects: { joined: true, apart: false },
+        queued: { transit_object: true },
+        blocks: 1,
+      })
+    })
+
+    it.each([
+      ["fails", () => void memory.failing.add("copy")],
+      ["does not hold the same bytes", () => {
+        const copy = memory.copy.bind(memory)
+        vi.spyOn(memory, "copy").mockImplementation(async (from, to) => {
+          await copy(from, to)
+          memory.objects.set(to, { bytes: bytesOf("a;b\n1;3"), mime: "text/csv" })
+        })
+      }],
+    ])("should keep nothing when the copy %s: the file stays in transit", async (what, breaks) => {
+      const id = await apart("claire", "copie-refusee.csv")
+      const path = `ventes/copie_${what.startsWith("fails") ? "en_panne" : "differente"}`
+      const nodeId = await page(path)
+      const errors = vi.spyOn(console, "error").mockImplementation(() => undefined)
+      breaks()
+
+      const kept = await (await session("claire")).keep({ file: id, path, base_revision: 1 })
+      memory.failing.clear()
+      vi.restoreAllMocks()
+      errors.mockRestore()
+
+      expect({ refused: kept.isError, node: (await rowOf(id))?.node_id, apart: has(id).apart, blocks: (await blocksOf(nodeId, id)).length }).toEqual({ refused: true, node: null, apart: true, blocks: 0 })
+    })
+
+    it("should keep nothing when the write is refused after the copy, and queue both objects once the file goes", async () => {
+      const id = await apart("claire", "ecriture-refusee.csv")
+      await page("ventes/ecriture_refusee")
+
+      const kept = await (await session("claire")).keep({ file: id, path: "ventes/ecriture_refusee", base_revision: 0 })
+      const after = { refused: kept.isError, node: (await rowOf(id))?.node_id, objects: has(id), queued: await queuedOf(id) }
+      await fx.admin`delete from platform.files where id = ${id}`
+
+      expect({ after, queued: await queuedOf(id) }).toEqual({ after: { refused: true, node: null, objects: { joined: true, apart: true }, queued: null }, queued: { transit_object: true } })
+    })
+
+    it("should write one block and one file when kept twice at the same time", async () => {
+      const id = await apart("claire", "deux-fois.csv")
+      const nodeId = await page("ventes/deux_fois")
+      const one = await session("claire")
+      const two = await session("claire")
+      const errors = vi.spyOn(console, "error").mockImplementation(() => undefined)
+
+      const answers = await Promise.all([one, two].map((each) => each.keep({ file: id, path: "ventes/deux_fois", base_revision: 1 })))
+      errors.mockRestore()
+
+      expect(answers.map((answer) => answer.isError), answers.map((answer) => answer.text).join("\n")).toEqual([false, false])
+      expect({ files: (await filesOn(nodeId)).map((file) => file.id), blocks: (await blocksOf(nodeId, id)).length, joined: has(id).joined }).toEqual({ files: [id], blocks: 1, joined: true })
+    })
+
+    it("should never copy over a file already attached, its first object replaced meanwhile", async () => {
+      const id = await apart("claire", "remplace-entre-temps.csv")
+      const nodeId = await page("ventes/remplace")
+      const [one, two] = [await session("claire"), await session("claire")]
+      const keep = (each: typeof one) => each.keep({ file: id, path: "ventes/remplace", base_revision: 1 })
+      const copy = memory.copy.bind(memory)
+      let second: ReturnType<typeof keep> | null = null
+      let copies = 0
+      vi.spyOn(memory, "copy").mockImplementation(async (from, to) => {
+        copies += 1
+        if (copies === 1) {
+          // La seconde lit la ligne encore en transit, puis arrive à sa copie.
+          second = keep(two)
+          await new Promise((done) => setTimeout(done, 600))
+        } else {
+          await vi.waitFor(async () => expect((await rowOf(id))?.node_id).toBe(nodeId), { timeout: 10_000 })
+          memory.objects.set(from, { bytes: bytesOf("a;b\n9;9"), mime: "text/csv" })
+        }
+        await copy(from, to)
+      })
+
+      const first = await keep(one)
+      const other = await (second as ReturnType<typeof keep> | null)
+      vi.restoreAllMocks()
+
+      expect({ refused: [first.isError, other?.isError], copies, bytes: memory.objects.get(objectKey(o.org.id, id))?.bytes, files: (await filesOn(nodeId)).length, blocks: (await blocksOf(nodeId, id)).length }).toEqual({
+        refused: [false, false],
+        copies: 1,
+        bytes: BYTES,
+        files: 1,
+        blocks: 1,
+      })
+    })
+
+    it("should wait, without copying, for a keep running on another server", async () => {
+      const id = await apart("claire", "autre-serveur.csv")
+      await page("ventes/autre_serveur")
+      const copy = vi.spyOn(memory, "copy")
+      const claire = await session("claire")
+      let kept: ReturnType<typeof claire.keep> | null = null
+
+      const during = await fx.admin.begin(async (sql) => {
+        await sql`select pg_catalog.pg_advisory_xact_lock(${KEEP_COPY_LOCK}, pg_catalog.hashtext(${id}::text))`
+        kept = claire.keep({ file: id, path: "ventes/autre_serveur", base_revision: 1 })
+        await new Promise((done) => setTimeout(done, 700))
+        return copy.mock.calls.length
+      })
+      const answer = await (kept as ReturnType<typeof claire.keep> | null)
+      const after = copy.mock.calls.length
+      vi.restoreAllMocks()
+
+      expect({ during, after, refused: answer?.isError }).toEqual({ during: 0, after: 1, refused: false })
+    })
+
+    it("should refuse with its date a file that expires while it is copied, and never cite it", async () => {
+      const id = await apart("claire", "echu-pendant.csv")
+      const nodeId = await page("ventes/echu_pendant")
+      const copy = memory.copy.bind(memory)
+      vi.spyOn(memory, "copy").mockImplementation(async (from, to) => {
+        await copy(from, to)
+        await fx.admin`update platform.files set expires_at = now() - interval '1 second' where id = ${id}`
+      })
+
+      const kept = await (await session("claire")).keep({ file: id, path: "ventes/echu_pendant", base_revision: 1 })
+      vi.restoreAllMocks()
+
+      expect({ refused: kept.isError, dated: kept.text.includes("hours in transit ran out"), blocks: (await blocksOf(nodeId, id)).length }).toEqual({ refused: true, dated: true, blocks: 0 })
+    })
+
+    it("should never be joined without its copy: the base refuses the previous function and the column", async () => {
+      const id = await apart("claire", "sans-copie.csv")
+      const nodeId = await page("ventes/sans_copie")
+      const codeOf = (run: Promise<unknown>) => run.then(() => "ok", (error: { code?: string }) => error.code)
+
+      expect([
+        await codeOf(as("claire").db.tx((sql) => sql`select platform.keep_transit_file(${id}, ${nodeId})`)),
+        await codeOf(fx.admin`update platform.files set node_id = ${nodeId}, expires_at = null where id = ${id}`),
+      ]).toEqual(["42501", "23514"])
     })
   })
 })

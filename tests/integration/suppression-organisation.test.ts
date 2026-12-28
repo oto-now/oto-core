@@ -63,9 +63,13 @@ describe.skipIf(!sqlConfigured || privatePending)(name(SUITE), () => {
     const { admin } = fx
     const { claire, lea } = org.people
     const page = await fx.createNode(org.org.id, { parentId: org.nodes.ventes, path: "ventes/offre", title: "Offre tarifaire" })
-    await fx.publishBlocks(page, [{ type: "paragraph", text: "Premier paragraphe publié." }, { type: "paragraph", text: "Second." }], { links: [{ block: 0, path: "support/faq" }] })
+    const { blockIds } = await fx.publishBlocks(page, [{ type: "paragraph", text: "Premier paragraphe publié." }, { type: "paragraph", text: "Second." }], { links: [{ block: 0, path: "support/faq" }] })
+    await admin`insert into platform.node_origins (node_id, created_by, revision) values (${page}, 'Une personne', 1)`
+    await admin`insert into platform.row_origins (block_id, created_by, revision) values (${blockIds[0]}, 'Une personne', 1)`
     await admin`select * from platform.open_draft(${page})`
     await admin`insert into platform.node_aliases (org_id, old_path, node_id) values (${org.org.id}, 'ventes/offre_ancienne', ${page})`
+    await admin`insert into platform.second_factor_orgs (org_id) values (${org.org.id})`
+    await admin`insert into platform.platform_orgs (org_id) values (${org.org.id})`
     await admin`insert into platform.node_shares (org_id, node_id, created_by) values (${org.org.id}, ${page}, ${claire.id})`
     await admin`insert into platform.node_views (org_id, node_id, user_id) values (${org.org.id}, ${page}, ${claire.id})`
     const [thread] = await admin<{ id: string }[]>`insert into platform.comment_threads (org_id, node_id, created_by) values (${org.org.id}, ${page}, ${claire.id}) returning id`
@@ -248,13 +252,14 @@ describe.skipIf(!sqlConfigured || privatePending)(name(SUITE), () => {
       "  réservé en cours, au pire cas : mail, mail.create_draft, requests : 3 (1 appel(s))",
       "  l'hôte facture ce mois, réservations en cours comprises, avant de supprimer : le grand livre part avec l'organisation.",
     ])
-    expect({ code, head, files: printed.find((line) => line.startsWith("  files :")), people: printed.at(-1) }).toEqual({
+    expect({ code, head, files: printed.find((line) => line.startsWith("  files :")), people: printed.at(-2), again: printed.at(-1)?.includes("relancer la commande après ce délai") }).toEqual({
       code: 0,
       head: 4,
       files: `  files : ${aRows.files} ligne(s)`,
       people: "  personnes membres de cette seule organisation : 1 (gardées dans identities ; forget_user pour les oublier)",
+      again: true,
     })
-    expect(printed).toContain(`  stockage : 2 objet(s) sous ${a.org.id}/ supprimé(s)`)
+    expect(printed).toContain(`  stockage : 2 objet(s) sous ${a.org.id}/ et transit/${a.org.id}/ supprimé(s)`)
     expect(Object.entries(await counts(a)).filter(([, count]) => count > 0)).toEqual([])
     expect({ a: objectsOf(a), b: objectsOf(b), bRows: await counts(b) }).toEqual({ a: [], b: bObjects, bRows })
 

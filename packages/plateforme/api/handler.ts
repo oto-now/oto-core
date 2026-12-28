@@ -125,8 +125,9 @@ export type { Route }
 /** Une route par méthode, ou plusieurs que leurs segments départagent (`teams` et `teams/<id>/members`). */
 export type ResourceRoutes = Partial<Record<HttpMethod, Route | readonly Route[]>>
 
-// Table de dispatch : une ligne par ressource (E05-S03 et les stories suivantes l'étendent).
-const RESOURCES: Record<string, ResourceRoutes> = {
+// Table de dispatch : une ligne par ressource (E05-S03 et les stories suivantes l'étendent). Exportée pour l'essai qui parcourt
+// toutes les routes (`second-facteur-exige.test.ts`), jamais par `api/index.ts`.
+export const RESOURCES: Record<string, ResourceRoutes> = {
   invitations: invitationsRoutes,
   brand: brandRoutes,
   teams: teamsRoutes,

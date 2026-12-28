@@ -1,7 +1,7 @@
 # Contenu HTML isolé et lecture des fichiers
 
 - **Statut** : validé avec JB le 30/09/2026
-- **Dernière révision** : 2026-10-21
+- **Dernière révision** : 2026-12-24
 
 ## Résumé
 
@@ -69,6 +69,11 @@ JB veut déposer une page HTML (un rapport, une petite application générés pa
 
 ## Sécurité et confidentialité
 
+- **Comment un HTML ou un SVG déposé est servi**, en bref, pour une évaluation de sécurité :
+  - aucun des deux ne s'ouvre dans l'origine de l'application. À leur adresse (`/f/<id>`), comme par un lien public, ils se téléchargent : `Content-Disposition: attachment`, signé dans l'URL de lecture de 60 secondes, vers un bucket privé (`readResponse`) ;
+  - un **HTML** ne se rend que dans la visionneuse, par une route à part (`server/files/html.ts`) qui pose `Content-Security-Policy: sandbox` sans `allow-same-origin` : une origine opaque, sans cookie, ni stockage, ni API de l'hôte. `default-src 'none'`, `connect-src 'none'`, `form-action 'none'` et `base-uri 'none'` ferment les requêtes et les formulaires ; `nosniff`, `no-referrer` et `no-store` l'accompagnent. Demandée hors d'un iframe (`Sec-Fetch-Dest`), la route répond `not_found` ;
+  - un **SVG** ne se montre que par une balise `<img>`, où le navigateur n'exécute aucun script et ne charge aucune ressource externe ; il n'a pas de route de rendu ;
+  - les tests : `tests/unit/files-html.test.ts` (en-têtes exacts), `tests/integration/files-view.test.ts` (accès), `tests/integration/files.test.ts` (dispositions).
 - Le risque qui reste est celui d'un auteur malveillant qui peut écrire dans la page : sept canaux ouverts (O1 à O7), traités par la bannière et le journal. La politique de sécurité est validée à la main : chaque ligne a été relue à la revue d'E10-S02.
 - Le jeton d'un lien public, lisible par le script (O7), ne donne que ce que le lien sert déjà.
 

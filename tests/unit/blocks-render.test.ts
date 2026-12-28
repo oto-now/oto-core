@@ -16,6 +16,9 @@ import {
   splitSections,
   type BlockLike,
 } from "../../packages/plateforme/schemas"
+import { fileLink } from "../../packages/plateforme/schemas/files"
+import { tableViewSchema } from "../../packages/plateforme/schemas/table-screen"
+import { displayRefs, resolveBlockRef, type DocBlock } from "../../packages/plateforme/server/nodes/document"
 import { DOCUMENT_CASES } from "../helpers/block-cases"
 
 type Extra = Partial<BlockLike>
@@ -129,6 +132,16 @@ describe("renderBlock — canonical forms of E03-S03", () => {
 
   it("should write the alt and the caption of an image as they are, without escaping, as the table of E03-S03 does", () => {
     expect(renderBlock({ type: "image", text: 'Plan "A"', data: { src: "a.png", alt: "x]y" } })).toBe('![x]y](a.png "Plan "A"")')
+  })
+
+  it("should write a language only as one word that reads back as a language", () => {
+    const rendered = (language: string) => renderBlock({ type: "code", text: "x", data: { language } })
+    expect(["ts title=a", " sql ", "c++", "objective-c"].map(rendered)).toEqual(["```ts\nx\n```", "```sql\nx\n```", "```c++\nx\n```", "```objective-c\nx\n```"])
+    for (const language of ["call", "Call", "reference", "embed", "a`b", "x".repeat(51), "\nsuite", ""]) expect(rendered(language)).toBe(language === "\nsuite" ? "```suite\nx\n```" : "```\nx\n```")
+  })
+
+  it("should write a tone only when it is a word of letters", () => {
+    for (const tone of ["deux mots", "deux\nlignes", "note1", "x".repeat(31)]) expect(renderBlock({ type: "callout", text: "Note.", data: { tone } })).toBe("> Note.")
   })
 
   it("should render a callout as a quote, its tone first in capitals", () => {
@@ -513,5 +526,42 @@ describe("blocks the shared schema refuses (E01-S06 N44)", () => {
     expect(callLocation(blocks, "c")).toEqual({ section: "Étapes", rank: 1, step: null })
     const accepted = [heading("Étapes", 1), list(["Réserve"], { ordered: true, start: 3 }), call("table.claim", {}, { id: "c" })]
     expect(callLocation(accepted, "c")).toEqual({ section: "Étapes", rank: 1, step: 3 })
+  })
+})
+
+describe("what a block shows outside its text", () => {
+  const ID = "3f9a2c1b-0000-4000-8000-000000000001"
+  const blocOf = (key: string | null, type = "paragraph") => ({ id: ID, type, text: "Texte", data: {}, key, position: 1 }) as DocBlock
+
+  it("should show a key as a reference only when it is one word, and the short id otherwise", () => {
+    const shown = (key: string | null, type?: string) => [...displayRefs([blocOf(key, type)]).values()][0]
+    for (const key of ["etape-1", "Été_2026", "Été".normalize("NFD"), "a:b.c"]) expect(shown(key)).toBe(key)
+    for (const key of ["deux mots", "a-->b", "x".repeat(81), null]) expect(shown(key)).toBe("3f9a2c1b")
+    expect(shown("Deux mots", "row")).toBe("Deux mots")
+  })
+
+  it("should resolve the block by its key and by the short id it shows", () => {
+    const block = blocOf("deux mots")
+    for (const ref of ["deux mots", "3f9a2c1b"]) expect(resolveBlockRef([block], ref)).toEqual({ block })
+  })
+
+  it("should write a cited view as it is, and keep a refused one refused, never wider", () => {
+    const written = (view: Record<string, unknown>) => JSON.parse(renderBlock(reference("ventes/offres", view)).split("\n")[1].replace("ventes/offres ", "")) as unknown
+    const valid = { limit: 5, columns: ["ville"], filter: { ville: "Lyon" } }
+    expect(JSON.stringify(written(valid))).toBe(JSON.stringify(valid))
+    expect(written({})).toEqual({})
+    expect(written({ filter: "ville=Lyon", limit: 5 })).toEqual({ filter: null, limit: 5 })
+    expect(written({ limit: 50 })).toEqual({ limit: null })
+    expect(written({ filters: { ville: "Lyon" }, limit: 5 })).toEqual({ unknown: null, limit: 5 })
+    for (const view of [{ filter: "x" }, { sort: 1 }, { columns: "x" }, { limit: 50 }, { filters: {} }]) {
+      expect(tableViewSchema.safeParse(view).success).toBe(false)
+      expect(tableViewSchema.safeParse(written(view)).success).toBe(false)
+    }
+  })
+
+  it("should write the type of a file without extension only as type/subtype", () => {
+    const link = (mime: string) => fileLink({ id: ID, name: "plan", size: 1, mime })
+    expect(link("image/svg+xml")).toContain("(1 byte, image/svg+xml)")
+    for (const mime of ["deux mots", "a/b c", `a/${"x".repeat(100)}`]) expect(link(mime)).toContain("(1 byte, application/octet-stream)")
   })
 })
