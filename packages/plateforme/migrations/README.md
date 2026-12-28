@@ -1005,6 +1005,12 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
      colonne par colonne. Aucune adresse ni aucun droit ne change. S'arrête sans rien écrire si une équipe n'a
      pas son dossier à l'adresse de son slug. Additive : le paquet précédent marche avec. **Elle s'applique avant que le nouveau
      code serve.** Rien à relancer avant. Rollback dans le fichier.
+- `20261229103000_platform_usage_unique_des_accords.sql` (connecteurs et comptes, § Usage unique d'une confirmation) : table
+  `confirmation_uses`, une ligne par jeton de confirmation pris : deux empreintes, un état et des dates, sans personne ni
+  organisation (rien pour `forget_user`), lecture fermée (`confirmation_uses_select_none`, `false`), aucune écriture
+  accordée. Fonctions `read_confirmation`, `claim_confirmation` et `settle_confirmation` (`security definer`,
+  `platform_server` seul). Additive : le paquet précédent marche avec, sans y écrire. À appliquer AVANT le paquet : sans
+  elle, toute fonction sensible demandée par un assistant échoue, sans rien exécuter. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

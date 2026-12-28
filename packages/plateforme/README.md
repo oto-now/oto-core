@@ -445,7 +445,10 @@ les fonctions natives, sans outil de plus. Un besoin nouveau devient une fonctio
   d'abord ce que fait la fonction (1 000 caractères au plus). Classe `read`, `write` ou `sensitive` ;
   une fonction `sensitive` (envoyer, supprimer, payer) déclare `summarize`, le récapitulatif montré
   avant l'accord de la personne, et ne court qu'une fois confirmée : sur MCP, avec le jeton
-  `confirm_token` du récapitulatif quand `PLATFORM_VAULT_KEY` est posée, sinon avec `confirm: true`. `next` ne cite que des
+  `confirm_token` du récapitulatif quand `PLATFORM_VAULT_KEY` est posée, sinon avec `confirm: true`. Ce jeton vaut dix
+  minutes, une seule fois, et pour ce que le récapitulatif a montré : `summarize` est rappelé avant l'exécution, et s'il
+  rend autre chose, rien ne court. Il ne cite donc ni l'heure ni un compteur qui change sans que le geste change, et n'a
+  aucun effet. Il est montré entier, ou l'appel est refusé au-delà de 45 000 caractères. `next` ne cite que des
   fonctions du catalogue ; une fonction sensible n'y est jamais proposée.
 - **Refus** : une liste mal déclarée lève `CatalogRegistrationError` au chargement de la route, et
   rien n'est inscrit.

@@ -156,10 +156,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 60_000 }, () => {
     const [a, b] = [{ definition: label("A"), base_version: 1 }, { definition: label("B"), base_version: 1 }]
     const [askedA, askedB] = [await staff.call("private_api.save", a), await staff.call("private_api.save", b)]
     expect((await staff.call("private_api.save", a, askedA.data.confirm_token)).text).toContain("is served at version 2.")
-    for (const [args, token] of [[b, askedB], [a, askedA]] as const) {
-      const late = await staff.call("private_api.save", args, token.data.confirm_token)
-      expect(late).toMatchObject({ isError: true, text: expect.stringContaining("starts from version 1, but custom_course is at version 2") })
-    }
+    expect(await staff.call("private_api.save", b, askedB.data.confirm_token)).toMatchObject({ isError: true, text: expect.stringContaining("starts from version 1, but custom_course is at version 2") })
+    expect(await staff.call("private_api.save", a, askedA.data.confirm_token)).toMatchObject({ isError: true, text: expect.stringMatching(/^Nothing was run: this confirm_token was used on .* and the call was carried out\./) })
     expect((await staff.call("private_api.read", { namespace: "custom_course" })).text).toContain("custom_course (A): version 2")
     // Relue aussi sous le verrou de l'écriture : deux accords au même instant, un seul enregistre.
     const next = [{ definition: label("C"), base_version: 2 }, { definition: label("D"), base_version: 2 }]

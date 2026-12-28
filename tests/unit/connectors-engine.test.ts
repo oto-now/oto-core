@@ -179,10 +179,12 @@ describe("described connector engine", () => {
     expect(send).not.toHaveBeenCalled()
   })
 
-  it("should summarize a sensitive function from its template, its arguments in place (AC10)", async () => {
+  it("should summarize a sensitive function from its template, its arguments in place and whole, those it does not cite after it (AC10)", async () => {
     const fn = findFunction(catalogFunctions(), "crm_act.post_entry")
     const summary = await fn?.summarize?.(context(secret()), { label: "Fees", lines: [] } as never)
-    expect(summary).toEqual({ text: 'Post entry "Fees": it cannot be deleted.', data: { arguments: { label: "Fees", lines: [] } } })
+    expect(summary).toEqual({ text: 'Post entry "Fees": it cannot be deleted.\nlines: []', data: { arguments: { label: "Fees", lines: [] } } })
+    const label = `${"long ".repeat(1000)}end`
+    expect((await fn?.summarize?.(context(secret()), { label, lines: [] } as never))?.text).toContain(`Post entry "${label}"`)
   })
 
   it("should name a function that engages by the name the assistant calls, in its result text", async () => {
