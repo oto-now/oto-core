@@ -22,10 +22,11 @@ import { MAX_ANSWER_BYTES, requestDownload, requestFile, requestJson, type ApiRe
 import { typesProblem } from "./file-types"
 import { DOTTED_PATH } from "./probe-declaration"
 import { namesClosedPage } from "./session-login"
+import { asUtf8, fallbackEncodingProblem } from "./text-encoding"
 import { inDoubt, withDoubt } from "./write-doubt"
 
 const OUTPUT_KEYS = ["items", "strip", "projection", "schema", "file"]
-const FILE_KEYS = ["from", "path", "auth", "origin", "types", "name", "maxBytes"]
+const FILE_KEYS = ["from", "path", "auth", "origin", "types", "name", "maxBytes", "fallbackEncoding"]
 const NAME_KEYS = ["header", "path", "template"]
 const SHAPING_KEYS = ["items", "strip", "projection", "schema"]
 const FROMS = ["body", "url", "base64", "base64url", "json", "text"]
@@ -112,7 +113,7 @@ function codedProblem(fn: ConnectorFunctionDefinition, at: string, output: Recor
  * 17 de la fabrique : ses quatorze refus codés d'abord (`codedProblem`), puis ni pagination, ni travail asynchrone ni
  * relève ; `path` exigé avec `url`, `base64` et `base64url`, facultatif avec `json` et `text`, refusé avec `body` ; `header` avec
  * `body` ou `url`, `name.path` hors `body` ; gabarit sur les arguments requis, fini par une extension déclarée ou par `{file_name}` ; extensions et
- * types MIME bien formés, jamais un type qu'un navigateur rend (sauf `text/html` pour `txt`, `typesProblem`) ; `maxBytes` de 1 à 50 Mo ; `expect` refusé avec `body`.
+ * types MIME bien formés, jamais un type qu'un navigateur rend (sauf `text/html` pour `txt`, `typesProblem`) ; `maxBytes` de 1 à 50 Mo ; `expect` refusé avec `body` ; `fallbackEncoding` avec `body` et des types de texte seulement.
  * De plus : chaque extension est un type du paquet (`FILE_TYPES`), à son premier type MIME (une description partagée sert
  * tous les hôtes : un type ouvert par `registerReaders` n'y vaut pas).
  */
@@ -139,7 +140,7 @@ export function fileOutputProblem(definition: ConnectorDefinition, fn: Connector
   if (branch && file.path !== undefined && (typeof file.path !== "string" || !DOTTED_PATH.test(file.path))) return `${at} path must be a dotted path.`
   if (from !== "body" && !branch && (typeof file.path !== "string" || !DOTTED_PATH.test(file.path))) return `${at} needs the path of the field that holds the address or the bytes.`
   if (file.auth !== undefined && file.auth !== "none" && file.auth !== "account") return `${at} auth must be none or account.`
-  const typesFault = from === "json" ? null : typesProblem(at, file.types, from === "body" && namesClosedPage(definition.auth))
+  const typesFault = (from === "json" ? null : typesProblem(at, file.types, from === "body" && namesClosedPage(definition.auth))) ?? fallbackEncodingProblem(at, file)
   if (typesFault) return typesFault
   const nameFault = nameProblem(fn, at, file)
   if (nameFault) return nameFault
@@ -293,7 +294,7 @@ const encodedSize = (bytes: number) => 4 * Math.ceil(bytes / 3)
 /**
  * Lit le fichier chez le tiers, sous le délai de la fonction, lecture du corps comprise, et sous `maxBytes`. `body` : la
  * requête de `requestJson`, qui demande les types déclarés et rend les octets, sauf si leur texte entier est un refus de la
- * fonction (`wholeBodyRefusal`). `url` : la réponse JSON (ses `expect`
+ * fonction (`wholeBodyRefusal`), jugé sur les octets reçus, avant de les convertir en UTF-8 (`fallbackEncoding`, `asUtf8`). `url` : la réponse JSON (ses `expect`
  * joués), puis l'adresse au chemin `path`, téléchargée par le transport gardé (`https`, hôte public, aucune
  * redirection), sans authentification, ou, sous `auth: account`, avec celle du compte vers l'origine de l'adresse de
  * base seulement, ou, si elle est déclarée, vers `origin` seulement. `base64`, `base64url` : la réponse JSON lue jusqu'à la taille encodée de `maxBytes` au-delà des 4 Mo
@@ -338,7 +339,8 @@ async function readFile(prepared: PreparedFunction, file: ConnectorFileOutput, a
     const answer = await requestFile(api, asking(request), fetcher, { resign: renewed, maxBytes: max, before: named(null) })
     const refused = answer.bytes && wholeBodyRefusal(prepared.connector, prepared.fn, answer.status, answer.bytes)
     if (refused) throw refused
-    return fileOf(fail, max, { name, bytes: answer.bytes, empty: "its body is empty", answer: null })
+    const bytes = answer.bytes && file.fallbackEncoding ? asUtf8(answer.bytes, max) : answer.bytes
+    return fileOf(fail, max, { name, bytes, empty: "its body is empty", answer: null })
   }
   const path = file.path ?? ""
   const bound = file.from === "url" ? undefined : { maxBytes: MAX_ANSWER_BYTES + encodedSize(max), tooLarge: fail.tooLarge }
