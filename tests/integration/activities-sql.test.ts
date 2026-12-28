@@ -137,12 +137,11 @@ describe.skipIf(!sqlConfigured)(portable("listActivities on a real base: scope, 
     expect(page.truncated).toBe(false)
   })
 
-  it("should give a team lead her gestures and those of the team she leads, never a gesture of another team nor of a personal space", async () => {
+  it("should give a team lead her gestures and those of the team she leads, never a gesture of another team, of a personal space nor of a page she does not read", async () => {
     expect(shown(await activitiesOf("claire"))).toEqual([
       ["trashed", "ventes/tarifs", "Tarifs 2026", "page", 1, "Léa Roux"],
       ["deleted_rows", "ventes/salons", "Salons", "table", 2, "Léa Roux"],
       ["reviewed", "ventes/salons", "Salons", "table", 1, "Claire Morel"],
-      ["trashed", "ventes/cachee", null, null, 1, "Léa Roux"],
       ["trashed", "ventes/ancienne", null, "page", 1, "Léa Roux"],
       ["wrote_rows", "ventes/salons", "Salons", "table", 1, "Léa Roux"],
       ["published", "ventes/tarifs", "Tarifs 2026", "page", 1, "Léa Roux"],

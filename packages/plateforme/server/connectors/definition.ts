@@ -278,6 +278,12 @@ export type ConnectorRequest = {
   /** Relatif à `baseUrl`, avec des `{param}` listés dans `pathParams`. */
   readonly path: string
   readonly pathParams: readonly string[]
+  /**
+   * Argument du chemin → ce que deviennent ses barres obliques (`path-argument.ts`, règle 33 de la fabrique de `connectors`) :
+   * `kept`, un chemin aux segments encodés un par un ; `encoded`, un seul segment, pour un service qui le documente ;
+   * `refused`, `%` admis, jamais `/`. Sans déclaration, une valeur qui porte l'un ou l'autre est refusée.
+   */
+  readonly pathSlashes?: { readonly [argument: string]: "kept" | "encoded" | "refused" }
   readonly query: ConnectorArgumentMap
   /**
    * Corps JSON, quelle que soit la méthode, en table emboîtée ou non (`body-table.ts`) ; avec `files`, les parties texte du

@@ -20,7 +20,10 @@ import { memberDirectory, teamRoster, type Membership, type RosterTeam } from ".
 import { inTransaction, PlatformError } from "./errors"
 import type { Identity } from "./identity"
 import { cut } from "./journal"
-import { errorCode, errorFor, hidesContent, journalReader } from "./journal-rows"
+import { REFUSAL_KEY, targetNamed, UNKNOWN } from "./journal-refusal"
+import { existingFunctions } from "./journal-names"
+import { withheldLines } from "./journal-access"
+import { bareTool, errorCode, errorFor, hidesContent, journalReader } from "./journal-rows"
 import { usageStatistics } from "./usage-statistics"
 
 /** Procédures montrées, les plus servies (AC4). */
@@ -46,6 +49,8 @@ export type UsageLine = {
   is_error: boolean
   error: string | null
   host: string | null
+  /** Refusée avant `journal-refusal.ts` : la fonction demandée peut être un texte de l'appel. */
+  old_refusal?: boolean
 }
 
 /**
@@ -205,7 +210,7 @@ async function windowLines(db: PlatformDb, identity: Identity, request: LinesReq
   // Une équipe sans personne aujourd'hui : aucune ligne, et aucune requête.
   if (request.userIds?.length === 0) return []
   const rows = await inTransaction(db, "usageSummary: journal", (sql) => sql<{ row: UsageLine }[]>`
-    select (select to_json(r) from (select j.id, j.ts, j.ctx, coalesce(c.root, j.ctx) as conversation, (j.target is not null or coalesce(j.args ? 'phrase', false)) as asked, j.user_id, j.tool, j.target, j.is_error, j.error, j.host) r) as row
+    select (select to_json(r) from (select j.id, j.ts, j.ctx, coalesce(c.root, j.ctx) as conversation, (j.target is not null or coalesce(j.args ? 'phrase', false)) as asked, j.user_id, j.tool, j.target, j.is_error, j.error, j.host, (j.is_error and not coalesce(j.args ? ${REFUSAL_KEY}, false)) as old_refusal) r) as row
     from platform.journal j
     left join platform.ctx c on c.code = j.ctx and c.org_id = j.org_id
     where j.org_id = ${identity.org.id} and j.method = 'tools/call' and j.ts >= ${new Date(request.since)}
@@ -236,7 +241,7 @@ async function readProcedures(db: PlatformDb, identity: Identity, lines: readonl
 /**
  * Les dernières erreurs de fonction (AC5) dont l'appelant ne lit que le code (D44, M14) : celles d'une
  * autre personne dont les arguments portent sur un espace personnel qui n'est pas le sien, la cible d'un
- * `call` étant sa fonction ; décidées par `hidesContent`, comme au journal. Seule la dernière erreur
+ * `call` étant sa fonction ; décidées par `hidesContent` et `withheldLines`, comme au journal. Seule la dernière erreur
  * d'une fonction est servie : les arguments de ces seules lignes, une par fonction, lus par ids en une
  * lecture, aucune sans ligne à examiner.
  */
@@ -249,10 +254,12 @@ async function hiddenFailures(db: PlatformDb, identity: Identity, lines: readonl
     select (select to_json(r) from (select j.id, j.args) r) as row
     from platform.journal j
     where j.org_id = ${identity.org.id} and j.id = any(${[...others.keys()]})`)
-  return new Set(rows.flatMap(({ row }) => {
+  const failures = rows.flatMap(({ row }) => {
     const line = others.get(row.id)
-    return line && hidesContent(reader, line, row.args) ? [row.id] : []
-  }))
+    return line ? [{ ...line, tool: bareTool(line.tool, identity.org.prefix), args: row.args }] : []
+  })
+  const { content } = await withheldLines(db, identity, failures)
+  return new Set(failures.flatMap((line) => (content.has(line.id) || hidesContent(reader, line, line.args) ? [line.id] : [])))
 }
 
 type Roster = { teams: RosterTeam[]; memberships: Membership[] }
@@ -296,8 +303,20 @@ async function summaryOf(db: PlatformDb, identity: Identity, query: UsageQuery):
   const lines = read.slice(0, USAGE_MAX_LINES)
   const [procedures, hidden] = await Promise.all([readProcedures(db, identity, lines), hiddenFailures(db, identity, lines)])
   const reader = journalReader(identity)
+  const calls = lines.filter((line) => line.tool === `${identity.org.prefix}_call`)
+  const existing = await existingFunctions(db, identity, calls.map((line) => ({ target: line.target, calls: 1, errors: line.is_error ? 1 : 0 })))
+  /** La cible montrée : la fonction d'un appel si elle existe, sinon `[unknown]` ; ailleurs, l'auteur relit ce qu'il a écrit. */
+  const shown = (line: UsageLine) => {
+    if (line.target === null) return null
+    if (line.tool === `${identity.org.prefix}_call`) return existing.has(line.target) ? line.target : UNKNOWN
+    return line.old_refusal && line.user_id !== reader.userId ? targetNamed(line.target) : line.target
+  }
   // Les messages tels que l'appelant les lit, avant la coupe à 120 caractères, comme au journal (D52).
-  const seen = lines.map((line) => ({ ...line, error: errorFor(reader, line.user_id, line.error) }))
+  const seen = lines.map((line) => ({
+    ...line,
+    target: shown(line),
+    error: errorFor(reader, line.user_id, line.error),
+  }))
   const aggregate = aggregateUsage(seen, procedures, identity.org.prefix, hidden)
   return {
     periode: query.period,

@@ -28,7 +28,7 @@ vi.mock("../../packages/plateforme/server/cell", async (importOriginal) => {
 })
 
 const RESTARTED = "The cursor is no longer valid: this is the first page again."
-const HIDDEN_ARGS = "args not shown: call on another person's personal space"
+const HIDDEN_ARGS = "args not shown: only the person who made this call reads them"
 const NETWORK_TIMEOUT = 60_000
 const SETUP_TIMEOUT = 180_000
 
@@ -69,7 +69,7 @@ function journal(prefix: Prefixes): Row[] {
       is_error: true,
       error: "invalid_arguments: The account is refused.",
       duration_ms: 120,
-      args: { api_key: "abc", authorization: "Bearer x", key: "P-001" },
+      args: { api_key: "abc", authorization: "Bearer x", key: "P-001", _refusal: "after" },
     }),
     journalRow(3, { user_id: PERSONS.marc.id, team_id: TEAMS.support.id, ctx: "BBBB-0002", ts: AT.read, tool: `${prefix.acme}_read`, target: "support/faq", user_agent: "Claude-User" }),
     journalRow(4, { org_id: ORGS.other.id, user_id: PERSONS.otto.id, ctx: "CCCC-0003", ts: AT.other, tool: `${prefix.other}_read`, target: "guide" }),
@@ -280,7 +280,7 @@ describe.skipIf(!sqlConfigured)(portable("admin observation on a real database")
         const acme = admin.orgs.acme.slug
         const claire = admin.id("AAAA-0001")
         const read = await call("admin_journal", { op: "conversation", org: acme, code: claire.toLowerCase() })
-        const masked: Record<string, string> = { api_key: "[masked]", authorization: "[masked]", key: "P-001" }
+        const masked: Record<string, string> = { api_key: "[masked]", authorization: "[masked]", key: "P-001", _refusal: "after" }
         const shown = Object.fromEntries((await storedKeys("AAAA-0001", "mail.send_draft")).map((key) => [key, masked[key]]))
         expect(read.text).toBe(
           [
@@ -315,7 +315,7 @@ describe.skipIf(!sqlConfigured)(portable("admin observation on a real database")
           duration_ms: 120,
           is_error: true,
           error: "invalid_arguments: The account is refused.",
-          args: { api_key: "[masked]", authorization: "[masked]", key: "P-001" },
+          args: { api_key: "[masked]", authorization: "[masked]", key: "P-001", _refusal: "after" },
         },
       ])
     })
@@ -330,7 +330,7 @@ describe.skipIf(!sqlConfigured)(portable("admin observation on a real database")
         target: "private/claire/budget",
         is_error: true,
         error: "invalid_arguments: private/claire/budget has no section Salaires.",
-        args: { path: "private/claire/budget", ops: [{ op: "append", section: "Salaires" }] },
+        args: { path: "private/claire/budget", ops: [{ op: "append", section: "Salaires" }], _refusal: "after" },
       })
       await admin.write({ journal: [personal] })
       try {
@@ -402,7 +402,7 @@ describe.skipIf(!sqlConfigured)(portable("admin observation on a real database")
       await admin.write({ admin_journal: adminLines() })
       const deps = await admin.deps("ada")
       const { db, sent } = spyDb(deps.db)
-      await expect(listAdminLog(db, deps.caller, { days: 7 })).rejects.toMatchObject({ code: "forbidden" })
+      await expect(listAdminLog(db, deps.caller, { days: 7, opsOf: () => [] })).rejects.toMatchObject({ code: "forbidden" })
       expect(sent.filter((query) => query.target === "admin_journal")).toEqual([])
       // L'espion voit les requêtes du service : celle de sa décision, `is_staff`.
       expect(sent.some((query) => query.target === "is_staff")).toBe(true)
@@ -410,7 +410,7 @@ describe.skipIf(!sqlConfigured)(portable("admin observation on a real database")
 
     it("should serve another member's line on someone's personal space without its arguments or message, its target cut, and the caller's own line whole (fiche D44)", async () => {
       const refused = { tool: "admin_node", op: "publish", target: "org:acme", is_error: true, error: "not_found: Unknown path private/claire/budget." }
-      const publish = { op: "publish", org: "acme", path: "private/claire/budget" }
+      const publish = { op: "publish", org: "acme", path: "private/claire/budget", _refusal: "after" }
       const lines = [
         adminLine(201, { user_id: PERSONS.theo.id, org_id: ORGS.acme.id, ctx: "TTTT-0003", ts: LOG_AT.move, tool: "admin_node", op: "rules", target: "private/claire/budget", args: { op: "rules", path: "private/claire/budget" } }),
         adminLine(202, { user_id: PERSONS.theo.id, org_id: ORGS.acme.id, ctx: "TTTT-0003", ts: LOG_AT.create, ...refused, args: publish }),
@@ -436,8 +436,56 @@ describe.skipIf(!sqlConfigured)(portable("admin observation on a real database")
       )
     })
 
+    it("should serve another member's refused line that keeps its content without its arguments nor message, its target whole", async () => {
+      const kept = { user_id: PERSONS.theo.id, org_id: ORGS.acme.id, ctx: "TTTT-0008", ts: LOG_AT.move, tool: "admin_node", op: "publish", target: "org:acme", is_error: true, error: "conflict: Dupont" }
+      await admin.write({ admin_journal: [adminLine(207, { ...kept, args: { op: "publish", title: "Dupont", _refusal: "kept" } })] })
+      const read = await (await session()).call("admin_journal", { op: "admin_log", code: admin.id("TTTT-0008") })
+      expect(JSON.stringify(read)).not.toContain("Dupont")
+      expect(read.text).toContain("error: conflict ·")
+      expect(read.structured?.rows).toEqual([expect.objectContaining({ op: "publish", target: "org:acme", is_error: true, args: null, args_hidden: true })])
+    })
+
+    it("should serve another member's refused line written before the rule without its arguments, message, target nor a free operation name", async () => {
+      const old = { user_id: PERSONS.theo.id, org_id: ORGS.acme.id, ctx: "TTTT-0009", ts: LOG_AT.move, tool: "admin_node", op: "publie Dupont", target: "Dupont", is_error: true, error: "invalid_arguments: Dupont" }
+      await admin.write({ admin_journal: [adminLine(209, { ...old, args: { op: "publie Dupont", text: "Dupont" } })] })
+      const { call } = await session()
+      const read = await call("admin_journal", { op: "admin_log", code: admin.id("TTTT-0009") })
+      expect(read.structured?.rows).toEqual([expect.objectContaining({ op: "[unknown]", target: null, args: null, args_hidden: true })])
+      expect(read.text).toContain("error: invalid_arguments")
+      expect(JSON.stringify(read)).not.toContain("Dupont")
+    })
+
+    it("should keep to its author the path of a page the reader does not open: unknown today, or of an organisation where she does not act", async () => {
+      const moved = { user_id: PERSONS.theo.id, ctx: "TTTT-0010", ts: LOG_AT.move, tool: "admin_node", op: "move", is_error: false, error: null }
+      const args = { op: "move", path: "ventes/licenciement_dupont", new_path: "ventes/dossier_dupont" }
+      await admin.write({
+        admin_journal: [
+          adminLine(213, { ...moved, org_id: ORGS.acme.id, target: "ventes/dossier_dupont", args }),
+          adminLine(214, { ...moved, org_id: ORGS.other.id, target: "guide", args: { op: "publish", path: "guide" } }),
+        ],
+      })
+      const read = await (await session()).call("admin_journal", { op: "admin_log", code: admin.id("TTTT-0010") })
+      expect(read.structured?.rows).toHaveLength(2)
+      expect(JSON.stringify(read)).not.toMatch(/dupont|guide/)
+    })
+
+    it("should keep and show an operation only when the tool has it: a key pasted in its place stays out, old lines included", async () => {
+      const key = ["sk", "live", "0123456789abcdef0123"].join("_")
+      const old = { user_id: PERSONS.theo.id, org_id: ORGS.acme.id, ctx: "TTTT-0007", ts: LOG_AT.move, tool: "admin_node", op: key, is_error: true, error: "invalid_arguments" }
+      await admin.write({ admin_journal: [adminLine(211, { ...old, args: { _refusal: "before" } })] })
+      const { call, deps } = await session()
+      const { journal } = deps
+      const refused = await call("admin_node", { op: key })
+      expect(refused.isError).toBe(true)
+      expect(journal.filter((line) => line.is_error)).toEqual([expect.objectContaining({ tool: "admin_node", op: "[unknown]", args: expect.objectContaining({ op: "[unknown]" }) })])
+      expect(JSON.stringify(journal)).not.toContain(key)
+      const read = await call("admin_journal", { op: "admin_log", code: admin.id("TTTT-0007") })
+      expect(read.structured?.rows).toEqual([expect.objectContaining({ tool: "admin_node", op: "[unknown]" })])
+      expect(JSON.stringify(read)).not.toContain(key)
+    })
+
     it("should cut to private/<handle> each path under someone's personal space that another member's error names (fiche D52, M14b)", async () => {
-      const publish = { op: "publish", org: "acme", path: "ventes/budget" }
+      const publish = { op: "publish", org: "acme", path: "ventes/budget", _refusal: "after" }
       const refused = "invalid_arguments: ventes/budget links to private/claire/budget, which its readers cannot open."
       const line = adminLine(204, { user_id: PERSONS.theo.id, org_id: ORGS.acme.id, ctx: "TTTT-0004", ts: LOG_AT.move, tool: "admin_node", op: "publish", target: "org:acme", is_error: true, error: refused, args: publish })
       await admin.write({ admin_journal: [line] })

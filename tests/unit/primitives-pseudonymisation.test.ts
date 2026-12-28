@@ -306,6 +306,28 @@ describe.skipIf(!sqlConfigured)(portable("the primitives on a real database"), {
     expect(JSON.stringify(lines)).not.toContain("valbrune")
   })
 
+  it("should keep no value of a call stopped before its function is known or its arguments admitted", async () => {
+    const { run, call, journal } = await session()
+    const person = { email: EMAIL, phones: [PHONE] }
+    const refused = [
+      // Un nom de fonction mal écrit, un argument mal nommé, un champ hors de `arguments`, un outil inconnu.
+      await run("call", { function: "erp.lookup_persons", arguments: person }),
+      await run("call", { function: "erp.lookup_person", arguments: { mail: EMAIL } }),
+      await run("call", { function: "erp.lookup_person", arguments: {}, email: EMAIL }),
+      await run("calls", { function: "erp.lookup_person", arguments: person }),
+      // Un code de conversation inconnu : arrêté à la porte.
+      await call("call", { ctx: "ZZZZ-ZZZZ", function: "erp.lookup_person", arguments: person }),
+    ]
+    expect(refused.map((result) => result.isError)).toEqual([true, true, true, true, true])
+    const lines = journal.filter((line) => line.is_error)
+    expect(lines).toHaveLength(5)
+    expect(JSON.stringify(lines)).not.toMatch(/valbrune|33612345678/)
+    // Ce qui dit l'erreur reste lisible : la fonction demandée si elle existe, et les noms des arguments qu'une fonction connue déclare.
+    expect(lines[0].args).toMatchObject({ function: "[unknown]", arguments: { "[unknown]": "[withheld]" } })
+    expect(lines[2].args).toMatchObject({ function: "erp.lookup_person", "[unknown]": "[withheld]" })
+    expect(lines[4].args).toMatchObject({ ctx: "ZZZZ-ZZZZ", function: "erp.lookup_person" })
+  })
+
   it("should hide a reserved function from find, read and call, and run it by callFunction", async () => {
     const { run } = await session()
     const found = await run("find", { query: "geocode address", type: "function" })

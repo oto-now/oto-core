@@ -181,7 +181,7 @@ describe("admin server (AC5)", () => {
     const refused = await session.call("admin_org", { ctx: "AAAA-BBBB", op: "get", org: nested })
     expect({ isError: refused.isError, text: refused.text, calls }).toEqual({ isError: true, text: "Arguments: more than 32 levels of nested objects or arrays.", calls: [] })
     expect(deps.journal.map(({ tool, op, args, args_chars, is_error, error }) => ({ tool, op, args, args_chars, is_error, error }))).toEqual([
-      { tool: "admin_org", op: "get", args: {}, args_chars: null, is_error: true, error: "too_large: Arguments: more than 32 levels of nested objects or arrays." },
+      { tool: "admin_org", op: "get", args: { _refusal: "before" }, args_chars: null, is_error: true, error: "too_large: Arguments: more than 32 levels of nested objects or arrays." },
     ])
   })
 })
