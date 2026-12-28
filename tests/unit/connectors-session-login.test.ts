@@ -152,6 +152,7 @@ describe("a declared session_login", () => {
     ["an error that marks the account", () => ({ ...sessionConnector(), errors: [{ status: 401, code: "expired", message: "x", marksAccount: "credential_rejected" }] }), "only a refused sign-in marks the account"],
     ["a refusal that marks the account", () => withFunction(() => ({ refusals: [{ code: "x", when: 401, message: "x", marksAccount: "credential_rejected" }] })), "only a refused sign-in marks the account"],
     ["a file downloaded under the account", () => withFunction((fn) => (fn.output?.file?.from === "url" ? { output: { file: { ...fn.output.file, auth: "account" } } } : {})), "to an address read in an answer"],
+    ["a file downloaded under the account, from a declared origin", () => withFunction((fn) => (fn.output?.file?.from === "url" ? { output: { file: { ...fn.output.file, auth: "account", origin: "https://files.example.test" } } } : {})), "to an address read in an answer"],
     ["a cookie header of its own", () => ({ ...sessionConnector(), headers: { Cookie: "a=b" } }), "would replace the authentication header cookie"],
   ])("should refuse %s", (_name, definition, said) => {
     expect(declaration(definition())).toContain(said)
