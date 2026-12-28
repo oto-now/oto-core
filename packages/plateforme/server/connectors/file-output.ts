@@ -20,6 +20,7 @@ import { executeDescribed, nonEmpty, valueAt, type DescribedCall, type Exchange,
 import { MAX_ANSWER_BYTES, requestDownload, requestFile, requestJson, type ApiRequest, type FileAnswer } from "./http"
 import { typesProblem } from "./file-types"
 import { DOTTED_PATH } from "./probe-declaration"
+import { inDoubt, withDoubt } from "./write-doubt"
 
 const OUTPUT_KEYS = ["items", "strip", "projection", "schema", "file"]
 const FILE_KEYS = ["from", "path", "auth", "origin", "types", "name", "maxBytes"]
@@ -170,23 +171,27 @@ function sizeText(bytes: number): string {
 /** Les sept refus nommés communs avec la lib (`connectors : connectors/_cases/file.yaml`). */
 type FileRefusal = "file_missing" | "file_download_refused" | "file_too_large" | "file_type_refused" | "file_unreadable" | "file_foreign_origin" | "file_extension_refused"
 
-/** Les refus d'une fonction qui rend un fichier, dits avec elle et le tiers ; chacun nommé au log, jamais avec l'adresse. */
+/**
+ * Les refus d'une fonction qui rend un fichier, dits avec elle et le tiers ; chacun nommé au log, jamais avec l'adresse.
+ * Tous suivent une réponse 2xx : d'une fonction qui écrit, l'action a pu aboutir, et le refus ne dit jamais de rappeler.
+ */
 function refusalsOf(prepared: PreparedFunction, file: ConnectorFileOutput) {
   const { connector, fn } = prepared
   const label = connector.label
   const refused = (code: PlatformErrorCode, refusal: FileRefusal, message: string, status?: number): PlatformError => {
     console.error(`[platform] connector ${connector.name}: ${fn.name}: file not kept (${refusal}${status === undefined ? "" : `, HTTP ${status}`})`)
-    return new PlatformError(code, `${fn.name}: ${message}`, { refusal })
+    const error = new PlatformError(code, `${fn.name}: ${message}`, { refusal })
+    return prepared.api.writes ? withDoubt(error) : error
   }
-  const served = servedName(fn)
+  const again = (mark: string) => (prepared.api.writes ? "" : `${mark} call ${servedName(fn)} again`)
   return {
     missing: (where: string) => refused("not_found", "file_missing", `${label} answered without a file (${where}). Nothing was kept.`),
     downloadRefused: (status: number) =>
-      refused("upstream_error", "file_download_refused", `${label} refused the download (HTTP ${status}); the link may have expired: call ${served} again. Nothing was kept.`, status),
+      refused("upstream_error", "file_download_refused", `${label} refused the download (HTTP ${status}); the link may have expired${again(":")}. Nothing was kept.`, status),
     tooLarge: () => refused("too_large", "file_too_large", `the file is over ${sizeText(maxBytesOf(file))}. Nothing was kept.`),
     type: (announced: string, extension: string) => refused("upstream_error", "file_type_refused", `${label} sent ${announced} instead of the file (${extension}). Nothing was kept.`),
     content: (name: string) => refused("upstream_error", "file_type_refused", `${label} sent a file (${name}) whose content is not of the type of its extension. Nothing was kept.`),
-    interrupted: () => refused("upstream_error", "file_download_refused", `${label} cut the download short; call ${served} again. Nothing was kept.`),
+    interrupted: () => refused("upstream_error", "file_download_refused", `${label} cut the download short${again(";")}. Nothing was kept.`),
     unreadable: (what = `a file field that is not valid ${file.from}`) => refused("upstream_error", "file_unreadable", `${label} sent ${what}. Nothing was kept.`),
     address: () => refused("upstream_error", "file_download_refused", `${label} gave a file address that cannot be downloaded (a public https address only); nothing was downloaded.`),
     foreign: () => refused("upstream_error", "file_foreign_origin", `${label} gave a file address outside its API; nothing was downloaded.`),
@@ -403,7 +408,10 @@ export async function runFileOutput(prepared: PreparedFunction, call: DescribedC
     const { name, bytes } = answers[0] as ReadFile
     const kept = await files.keep({ name, bytes }).catch((error: unknown) => {
       // Le tiers a rendu autre chose : rien dans les arguments de l'appelant n'est à corriger.
-      throw error instanceof PlatformError && error.details?.reason === CONTENT_MISMATCH ? refusalsOf(prepared, file).content(name) : error
+      const refusal = error instanceof PlatformError && error.details?.reason === CONTENT_MISMATCH ? refusalsOf(prepared, file).content(name) : null
+      if (!prepared.api.writes) throw refusal ?? error
+      // La fonction qui écrit a déjà agi : ni ce refus, ni une panne du rangement ne la fait rejouer.
+      throw refusal ? withDoubt(refusal) : inDoubt(`${fn.name}: ${connector.label} gave the file, which could not be kept`)
     })
     return keptOutput(fn, kept, files.route)
   } catch (error) {

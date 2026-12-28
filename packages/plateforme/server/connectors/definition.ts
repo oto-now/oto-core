@@ -392,8 +392,13 @@ export type ConnectorCheck = {
   readonly fields: readonly [string, string]
 }
 
-/** Contrôle de la réponse : le refus nommé au lieu de la réponse s'il échoue. */
-export type ConnectorExpectation = { readonly kind: string; readonly refusal: string; readonly path: string }
+/**
+ * Contrôle de la réponse : le refus nommé au lieu de la réponse s'il échoue. `non_empty` : une valeur au chemin `path` ;
+ * `same_id` : un des identifiants lus aux chemins `paths` est celui de l'argument `argument`, et le genre au chemin `type.path`, s'il est dit, `type.equals`.
+ */
+export type ConnectorExpectation =
+  | { readonly kind: "non_empty"; readonly refusal: string; readonly path: string }
+  | { readonly kind: "same_id"; readonly refusal: string; readonly argument: string; readonly paths: readonly string[]; readonly type?: { readonly path: string; readonly equals: string } }
 
 /** Où lire la quantité réelle d'un appel : un nombre JSON fini, positif ou nul, au chemin pointé `path` de sa réponse. */
 export type ConnectorCostSettle = {

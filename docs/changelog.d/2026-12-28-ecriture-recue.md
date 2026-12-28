@@ -1,0 +1,4 @@
+## [2026-12-28] — Connecteurs : une écriture reçue mais non confirmée dit qu'elle a pu aboutir
+**Quoi :** pour une fonction qui écrit, un contrôle `expect` qui échoue sur une réponse 2xx, un 408 et une ligne d'erreur sous un 2xx disent que l'action a pu aboutir et de vérifier avant de rappeler (`details.may_be_done`), le refus nommé gardé ; un `expect` en échec y rend `upstream_error` au lieu de `not_found`. Sous un 2xx, un refus déclaré par la fonction, une ligne qui marque le compte et `invalid_request` restent des refus sans doute. Une lecture ne change pas.
+**Pourquoi :** ces réponses ne prouvent pas que rien n'a été fait ; rejouée sans vérifier, l'écriture partirait deux fois.
+**Fichiers :** `packages/plateforme/server/connectors/{engine,error-table,http,write-doubt}.ts`, `tests/unit/connectors-write-received.test.ts`, `docs/conception/connecteurs-et-comptes.md`.

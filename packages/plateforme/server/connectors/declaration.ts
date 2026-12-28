@@ -26,6 +26,7 @@ import { messageProblem } from "./message-declaration"
 import { bodyArguments, bodyTableProblem, bodyTableShaped } from "./body-table"
 import { HOST_CONSENT_CONNECTOR, type ConnectorDefinition, type ConnectorFunctionDefinition, type ConnectorView, type OAuthApplication } from "./definition"
 import { catalogFunction, functionApi, identityAddress, refusalLines } from "./catalog-function"
+import { expectationProblem } from "./expectations"
 import type { PreparedFunction } from "./engine"
 import { backgroundProblem } from "./background-declaration"
 import { asyncProblem, costProblem, functionKeysProblem } from "./cost-declaration"
@@ -176,11 +177,8 @@ function controlsProblem(fn: ConnectorFunctionDefinition): string | null {
       return `${fn.name}: check ${String(check.kind)} is not supported, or names no refusal of the function (equal_sums with items and two fields).`
     }
   }
-  for (const expectation of fn.expect ?? []) {
-    if (expectation.kind !== "non_empty" || !codes.includes(expectation.refusal) || typeof expectation.path !== "string") {
-      return `${fn.name}: expect ${String(expectation.kind)} is not supported, or names no refusal of the function (non_empty with a path).`
-    }
-  }
+  const expected = expectationProblem(fn)
+  if (expected) return expected
   // Les deux temps tenus par l'API elle-même (`by: host`) n'appartiennent qu'aux fonctions de l'API d'un hôte (`host-api/`).
   if (fn.confirm?.by !== undefined) return `${fn.name}: confirm by host is reserved to the functions of a host's API, not to a declared connector.`
   if (fn.class === "sensitive" && (typeof fn.confirm?.summary !== "string" || !fn.confirm.summary.trim())) {
