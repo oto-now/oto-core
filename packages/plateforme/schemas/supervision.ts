@@ -22,10 +22,11 @@ export type SupervisedAccounts = {
 export const SUPERVISION_DAYS = 30
 
 /** Une organisation de la plateforme : son identité, ses chiffres (appels des `SUPERVISION_DAYS` derniers jours), ses membres et ses comptes. */
-export type SupervisedOrg = {
+export type SupervisedDetails = {
   id: string
   slug: string
   name: string
+  withheld?: undefined
   prefix: string
   createdAt: string
   members: number
@@ -36,3 +37,8 @@ export type SupervisedOrg = {
   people: SupervisedMember[]
   accountGroups: SupervisedAccounts[]
 }
+
+/** L'organisation exige un second facteur, que cette connexion n'a pas prouvé : elle est nommée, et tout le reste est tu, chiffres compris. */
+export type WithheldOrg = { id: string; slug: string; name: string; withheld: true }
+
+export type SupervisedOrg = SupervisedDetails | WithheldOrg

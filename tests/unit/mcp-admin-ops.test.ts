@@ -252,6 +252,7 @@ describe.skipIf(!sqlConfigured)(portable("admin MCP on a real database"), { time
           "Required: org. Optional: none.",
           'Example: admin_org {"op":"members","ctx":"7K3Q-M2XA","org":"acme"}',
           "Possible refusals:",
+          "- forbidden: <org> requires two-factor authentication, and this sign-in did not use it.",
           '- not_found: Unknown organisation <org>. List them all with admin_org {"op": "overview"}.',
         ].join("\n"),
       )).toBe(true)
@@ -456,7 +457,7 @@ describe.skipIf(!sqlConfigured)(portable("admin MCP on a real database"), { time
       const [header, ...lines] = overview.text.split("\n")
       expect(header).toMatch(/^All organisations of this platform \(\d+\), calls over the last 30 days:$/)
       expect(lines.length).toBeGreaterThan(0)
-      for (const line of lines.filter((text) => !text.startsWith("… and "))) {
+      for (const line of lines.filter((text) => !text.includes("requires two-factor authentication") && !text.startsWith("… and "))) {
         expect(line).toMatch(/^- \S+ · .+ · prefix [a-z0-9]+ · \d+ members? · \d+ teams? · \d+ calls? in 30 days · \d+ active connectors? · \d+ accounts? · created \d{4}-\d{2}-\d{2}$/)
       }
       expect(overview.structured?.next_actions).toEqual(["admin_org members"])

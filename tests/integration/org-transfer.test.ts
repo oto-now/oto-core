@@ -377,6 +377,16 @@ describe.skipIf(!sqlConfigured || accountFieldsPending)(
     const rows = (doc: ExportFile, table: string) => doc.tables[table] ?? []
     const node = (doc: ExportFile, nodePath: string) => rows(doc, "nodes").find((row) => row.path === nodePath)
 
+    it("should say that the second factor an organisation requires is not carried over", async () => {
+      await admin`insert into platform.second_factor_orgs (org_id) values (${source.id})`
+      try {
+        const again = await script("org-export.mjs", ["--org", source.slug, "--out", sourceFile.replace(".org-export.json", "-second-facteur.org-export.json")])
+        expect(again.stdout).toContain("À reporter : cette organisation exige un second facteur")
+      } finally {
+        await admin`delete from platform.second_factor_orgs where org_id = ${source.id}`
+      }
+    })
+
     it("AC1 — should write the file's format, source, people and every row of every table of the map, and say so", async () => {
       expect(sourceDoc).toMatchObject({
         format: "oto-platform-org-export",

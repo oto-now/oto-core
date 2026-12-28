@@ -24,6 +24,7 @@ import { isJsonObject } from "../json"
 import { fingerprint, loggedArgs } from "../journal"
 import { pseudonymizedLines } from "../pseudonym/journal"
 import { listTeams } from "../teams"
+import { refuseStaffWithoutSecondFactor } from "../second-factor-refusal"
 
 /** Un membre de l'équipe plateforme, reconnu par `requireStaff` : l'appelant du MCP admin. */
 export type StaffCaller = { userId: string; email: string }
@@ -78,6 +79,7 @@ export async function requireStaff(db: PlatformDb, caller: { email: string }): P
   const [row] = await inTransaction(db, "requireStaff: is_staff", (sql) => sql<{ user_id: string | null }[]>`
     select case when platform.is_staff() then auth.uid() end as user_id`)
   if (!row?.user_id) throw new PlatformError("forbidden", "Unauthorized")
+  refuseStaffWithoutSecondFactor(db, true)
   return { userId: row.user_id, email: caller.email }
 }
 

@@ -9,7 +9,7 @@ import type { AddressSetup, CreationAddresses } from "../../../server/admin/org-
 import { createOrg, getOrg, listOrgOverviews, updateOrg, type OrgChange, type OrgSheet } from "../../../server/admin/orgs"
 import { boundedList } from "../../../server/errors"
 import { TOOL_KEYS } from "../../tools"
-import { day, MAX_LIST_LINES, nothingWas, plural, renderHelp, targetOf, type AdminOutput, type OpCall, type OpTable } from "../ops"
+import { day, MAX_LIST_LINES, nothingWas, plural, renderHelp, targetOf, WITHHELD_ORG, type AdminOutput, type OpCall, type OpTable } from "../ops"
 import { NO_ORGANISATION } from "./context"
 import { adminAdded, firstAdminData, firstAdminLine, firstAdminSummary } from "./first-admin"
 import { SUPERVISION_OPS } from "./org-supervision"
@@ -30,8 +30,8 @@ async function list(call: OpCall): Promise<AdminOutput> {
   const shown = orgs.slice(0, MAX_LIST_LINES)
   const emails = new Map(staff.map((entry) => [entry.userId, entry.email]))
   const rows = shown.map((org) => {
+    if (org.withheld) return { slug: org.slug, name: org.name, withheld: true as const }
     const overview = overviews.get(org.id) ?? { hosts: [], members: 0, teams: 0, accesses: [] }
-    const accesses = overview.accesses.map((access) => ({ email: emails.get(access.userId) ?? null, since: access.grantedAt }))
     return {
       slug: org.slug,
       name: org.name,
@@ -40,10 +40,11 @@ async function list(call: OpCall): Promise<AdminOutput> {
       members: overview.members,
       teams: overview.teams,
       created_at: org.createdAt,
-      platform_accesses: accesses,
+      platform_accesses: overview.accesses.map((access) => ({ email: emails.get(access.userId) ?? null, since: access.grantedAt })),
     }
   })
   const line = (row: (typeof rows)[number]) => {
+    if (row.withheld) return `- ${row.slug} · ${row.name} · ${WITHHELD_ORG}`
     const hosts = row.hosts.length > 0 ? `addresses ${boundedList(row.hosts)}` : "no address"
     const granted = row.platform_accesses.map((access) => `${access.email ?? "a former platform team member"} since ${day(access.since)}`)
     const platform = granted.length > 0 ? `platform access: ${boundedList(granted)}` : "no platform access"
@@ -321,6 +322,5 @@ export const ORG_OPS: OpTable = {
     ],
     run: adminAdded,
   },
-  // La supervision (N9), ajoutée en dernier : `overview` et `members` (`org-supervision.ts`).
-  ...SUPERVISION_OPS,
+  ...SUPERVISION_OPS, // N9, ajoutée en dernier : `overview` et `members` (`org-supervision.ts`)
 }

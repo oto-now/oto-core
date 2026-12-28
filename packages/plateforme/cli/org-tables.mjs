@@ -28,6 +28,7 @@ export const ORG_TABLES = [
   deleted('teams'),
   deleted('team_members', { table: 'teams', column: 'team_id' }),
   deleted('platform_grants'),
+  deleted('second_factor_orgs'),
   deleted('nodes'),
   deleted('node_drafts', { table: 'nodes', column: 'node_id' }),
   deleted('node_versions', { table: 'nodes', column: 'node_id' }),

@@ -57,6 +57,8 @@ export type AdminOrg = {
   since: string
   /** Qui a accordé l'accès ; `null` pour un membre. */
   grantedBy: string | null
+  /** Elle exige un second facteur, que cette connexion n'a pas prouvé : seuls son nom et l'appartenance se montrent. */
+  withheld?: true
 }
 
 /** Adresses, effectifs et accès plateforme en cours d'une organisation (AC14). */
@@ -92,10 +94,10 @@ const REVOKED_SHOWN = 5
  * Une ligne `members` ou un accès de l'appelant, avec les colonnes de son organisation, jointe sous RLS :
  * une organisation qu'il ne lit pas ne rend aucune ligne. Les dates en texte, comme PostgREST les rendait.
  */
-type AccessRow = { org_id: string; since: string; slug: string; name: string; prefix: string; created_at: string }
+type AccessRow = { org_id: string; since: string; slug: string; name: string; prefix: string; created_at: string; second_factor: boolean }
 
-function orgFields(row: AccessRow) {
-  return { id: row.org_id, slug: row.slug, name: row.name, prefix: row.prefix, createdAt: row.created_at }
+function orgFields(row: AccessRow, proven: boolean) {
+  return { id: row.org_id, slug: row.slug, name: row.name, prefix: row.prefix, createdAt: row.created_at, ...(row.second_factor && !proven ? { withheld: true as const } : {}) }
 }
 
 /**
@@ -107,23 +109,26 @@ export async function listOrgs(db: PlatformDb, staff: StaffCaller): Promise<Admi
   const { memberships, grants } = await inTransaction(db, "listOrgs: members, platform_grants", async (sql) => ({
     memberships: await sql<(AccessRow & { role: string })[]>`
       select m.org_id, m.role, to_json(m.created_at) #>> '{}' as since,
-             o.slug, o.name, o.prefix, to_json(o.created_at) #>> '{}' as created_at
+             o.slug, o.name, o.prefix, to_json(o.created_at) #>> '{}' as created_at,
+             platform.second_factor_since(o.id) is not null as second_factor
         from platform.members m join platform.orgs o on o.id = m.org_id
        where m.user_id = ${staff.userId}`,
     // Un accès en cours au plus par organisation (`uq_platform_grants_open`) ; rangés par date.
     grants: await sql<(AccessRow & { granted_by: string | null })[]>`
       select g.org_id, g.granted_by, to_json(g.granted_at) #>> '{}' as since,
-             o.slug, o.name, o.prefix, to_json(o.created_at) #>> '{}' as created_at
+             o.slug, o.name, o.prefix, to_json(o.created_at) #>> '{}' as created_at,
+             platform.second_factor_since(o.id) is not null as second_factor
         from platform.platform_grants g join platform.orgs o on o.id = g.org_id
        where g.user_id = ${staff.userId} and g.revoked_at is null
        order by g.granted_at, g.id`,
   }))
+  const proven = db.secondFactor !== undefined
   const orgs = new Map<string, AdminOrg>()
   for (const grant of grants) {
-    orgs.set(grant.org_id, { ...orgFields(grant), access: "platform_access", role: null, since: grant.since, grantedBy: grant.granted_by })
+    orgs.set(grant.org_id, { ...orgFields(grant, proven), access: "platform_access", role: null, since: grant.since, grantedBy: grant.granted_by })
   }
   for (const member of memberships) {
-    orgs.set(member.org_id, { ...orgFields(member), access: "member", role: memberRole(member.role), since: member.since, grantedBy: null })
+    orgs.set(member.org_id, { ...orgFields(member, proven), access: "member", role: memberRole(member.role), since: member.since, grantedBy: null })
   }
   return [...orgs.values()].sort((a, b) => a.slug.localeCompare(b.slug))
 }
@@ -161,7 +166,7 @@ export async function listOrgOverviews(
   const shown = orgs.slice(0, max)
   const read = await orgOverviews(
     db,
-    shown.map((org) => org.id),
+    shown.filter((org) => !org.withheld).map((org) => org.id),
   )
   const overviews = new Map<string, OrgOverview>()
   for (const org of shown) {

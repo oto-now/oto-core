@@ -282,6 +282,13 @@ invitation : son sujet chez l'émetteur est relié à un identifiant interne à 
 l'email vérifié de l'invitation (ou de l'équipe plateforme). Les métadonnées de ressource protégée
 annoncent l'émetteur aux assistants, qui s'y enregistrent et y consentent.
 
+`PLATFORM_OIDC_SECOND_FACTOR_CLAIM`, facultative, nomme le claim booléen du jeton d'accès par lequel l'émetteur prouve que la
+connexion a vérifié un second facteur ; `true` seulement vaut preuve, et l'émetteur seul doit pouvoir l'écrire. Une organisation
+peut alors exiger ce second facteur (`setSecondFactor`, `readSecondFactor`) : sans la preuve, toutes les portes la refusent.
+`PLATFORM_STAFF_SECOND_FACTOR=1`, facultative, l'exige de l'équipe plateforme, partout où elle entre. La retirer et relancer le
+service lève l'exigence sans se connecter : c'est l'accès de secours. L'hôte appelle `checkStaffSecondFactor()` à son démarrage : toute autre
+valeur, ou l'absence du claim, le lève.
+
 | Hôte | Variables | Côté émetteur |
 |---|---|---|
 | Supabase | `PLATFORM_DATABASE_URL`, en plus des variables Supabase (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`) | Réglages d'Auth reproduits (`pnpm auth:settings` : hook, serveur OAuth, adresses de retour) |

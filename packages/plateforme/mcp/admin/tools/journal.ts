@@ -106,6 +106,9 @@ function logData(entry: AdminLogEntry): Record<string, unknown> {
   return hidden ? { ...data, args_hidden: true } : data
 }
 
+/** Des lignes manquent : le dire, sans nommer les organisations. */
+const LINES_WITHHELD = "Lines of organisations that require two-factor authentication are left out: this sign-in did not use it."
+
 async function adminLog(call: OpCall): Promise<AdminOutput> {
   const { db, caller } = call.deps
   const days = daysOf(call.input.days, 7)
@@ -115,7 +118,7 @@ async function adminLog(call: OpCall): Promise<AdminOutput> {
   const code = textOf(call.input.code)?.trim().toUpperCase()
   const page = await listAdminLog(db, caller, { orgId: identity?.org.id, userId: staff?.userId, days, code, cursor: textOf(call.input.cursor), opsOf: (tool) => opsOf(tool, call.deps.hostTools) })
   const scope = { orgId: identity?.org.id ?? null, target: identity ? `org:${identity.org.slug}` : null }
-  const head = page.restarted ? [RESTARTED] : []
+  const head = [...(page.restarted ? [RESTARTED] : []), ...(page.withheld ? [LINES_WITHHELD] : [])]
   if (page.entries.length === 0) {
     const filters = filtersText([identity ? `org ${identity.org.slug}` : null, staff ? `person ${staff.email}` : null, code ? `session ${code}` : null])
     return { ...scope, text: [...head, `No line in the admin journal over the last ${days} days${filters}.`].join("\n"), data: { rows: [], next_cursor: null }, nextActions: [] }

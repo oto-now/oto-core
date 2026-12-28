@@ -73,6 +73,8 @@ describe("envReport (AC10)", () => {
       { name: "PLATFORM_OIDC_EXCHANGE_CLIENT_SECRET", present: false, optional: true },
       { name: "PLATFORM_OIDC_CONSENT_CLIENT_ID", present: false, optional: true },
       { name: "PLATFORM_OIDC_CONSENT_CLIENT_SECRET", present: false, optional: true },
+      { name: "PLATFORM_OIDC_SECOND_FACTOR_CLAIM", present: false, optional: true },
+      { name: "PLATFORM_STAFF_SECOND_FACTOR", present: false, optional: true },
     ])
   })
 })

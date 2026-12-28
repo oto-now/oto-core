@@ -62,6 +62,8 @@ describe.skipIf(!ready || privatePending)(privateFolderSuite(ready ? SUITE : `${
         { name: "lexicon_select_none" },
         { name: "node_views_delete_expired" },
         { name: "orgs_delete_admin" },
+        // Le second facteur exigé (`20261228203000`), que `second_factor_since` seule lit.
+        { name: "second_factor_orgs_select_none" },
         // La lecture fermée du grand livre de la clé de l'hôte (`20261217105132`), comme celle du lexique.
         { name: "usage_ledger_select_none" },
       ],
