@@ -26,6 +26,7 @@ import { idsAt } from "./arrival"
 import { fittedData, incompleteLine } from "./import-report"
 import { checkTree } from "./inspect"
 import { reportLines, runImport, type ImportReport } from "./import"
+import { tableLine, tallyLine, tallyOfPlan, type Tally } from "./tally"
 
 /** Les lignes d'une liste nommée du rapport, ou rien quand elle est vide. */
 function section(title: string, items: readonly string[]): string[] {
@@ -129,10 +130,12 @@ async function checkImported(context: FunctionContext, run: { roots: readonly st
 }
 
 /** Une validation à blanc : ce que l'import ferait, sans rien d'écrit ; l'espace et les chemins trop longs d'abord. */
-function checkText(run: Awaited<ReturnType<typeof runImport>>, args: TreeImportArgs): string {
+function checkText(run: Awaited<ReturnType<typeof runImport>>, args: TreeImportArgs, source: Tally): string {
   const { report } = run
   return [
     `Check only: nothing was written under ${args.parent}. The source holds ${run.nodes} node(s): ${report.created.length} would be created, ${report.updated.length} updated, ${report.skipped.length} kept or left out, ${report.refused.length} refused.`,
+    `In the source, to compare with node.count after the import: ${tallyLine(source)}.`,
+    ...section("Tables of the source", source.tables.map(tableLine)),
     ...report.notes,
     ...section("Already there, incomplete", report.incomplete.map(incompleteLine)),
     ...section("Would be refused", report.refused.map((item) => `${item.path}: ${item.reason}`)),
@@ -150,9 +153,9 @@ function cutLines(data: Record<string, unknown>, roots: readonly string[]): stri
   return [`Lists cut in the data of this answer too (whole length): ${cut.map(([name, length]) => `${name} ${length}`).join(", ")}. node.tree on ${roots.join(", ")} lists every node with its id, page by page.`]
 }
 
-function importText(run: Awaited<ReturnType<typeof runImport>>, args: TreeImportArgs, checked: { problems: readonly string[]; notes: readonly string[] }): string {
+function importText(run: Awaited<ReturnType<typeof runImport>>, args: TreeImportArgs, checked: { problems: readonly string[]; notes: readonly string[] }, source: Tally): string {
   const report: ImportReport = run.report
-  if (run.checkOnly) return checkText(run, args)
+  if (run.checkOnly) return checkText(run, args, source)
   const head = run.next
     ? `Import under ${args.parent} stopped at step ${run.done} of ${run.total} (time limit): call node.import_tree again with the same arguments and continue_from "${run.next}".`
     : `Import under ${args.parent} done.`
@@ -208,10 +211,12 @@ async function runImportTree(context: FunctionContext, args: TreeImportArgs): Pr
   const run = await runImport(context, plan, { ...args, source: name || "node.import_tree" })
   const checked = run.next || run.checkOnly ? { problems: [], notes: [] } : await checkImported(context, run)
   const { report } = run
+  const source = tallyOfPlan(plan)
+  const { tables, ...totals } = source
   const fixed = {
     parent: args.parent,
     format,
-    ...(run.checkOnly ? { check_only: true } : { done: run.done, total: run.total }),
+    ...(run.checkOnly ? { check_only: true, source: totals } : { done: run.done, total: run.total }),
     ...(run.next ? { continue_from: run.next } : {}),
     rewritten: report.rewritten,
     nodes: run.nodes,
@@ -223,14 +228,15 @@ async function runImportTree(context: FunctionContext, args: TreeImportArgs): Pr
     ["refused", report.refused],
     ["drafts", report.drafts],
     ...(run.next || run.checkOnly ? [] : ([["problems", checked.problems], ["spaces", run.spaces.map(({ path, space }) => ({ path, space }))]] as const)),
+    ...(run.checkOnly ? ([["source_tables", tables]] as const) : []),
     ["skipped", report.skipped],
     ["orphans", report.orphans],
     ["updated", report.updated],
     ["created", report.created],
     ...(run.checkOnly ? [] : ([["ids", Object.entries(ids).map(([path, id]) => ({ path, id }))]] as const)),
   ])
-  const text = [importText(run, args, checked), ...(run.checkOnly ? [] : cutLines(data, run.roots))].join("\n")
-  return { text, data, next: ["node.import_tree", "node.check"] }
+  const text = [importText(run, args, checked, source), ...(run.checkOnly ? [] : cutLines(data, run.roots))].join("\n")
+  return { text, data, next: ["node.import_tree", "node.count", "node.check"] }
 }
 
 export const nodeImportTree = defineFunction({
@@ -239,7 +245,7 @@ export const nodeImportTree = defineFunction({
   class: "write",
   origin: "paquet",
   description:
-    "Imports a tree under an existing page, from an https address the platform downloads itself: the address node.export_tree gave on another Oto platform (json, faithful: blocks, table headers, rows and proofs, attached files), or a .zip (folders become parent pages, .md files pages, .csv files tables; a folder's page is <folder>.md next to it or <folder>/index.md), a single .md (one page) or a single .csv (one table, columns inferred); or the address of a file attached to a page of this platform, as read gives it. Links between imported pages follow their new paths. A path already taken: skip (default) keeps it unless it is empty, overwrite updates it (same kind), suffix puts the imported root next to it. Use it after node.export_tree, or to bring a folder of markdown files; for a file on the person's disk, attach it to a page first (on screen, or upload.link kind file), then pass the address of that file. A long import answers continue_from: call again with it. Under the shared space, what it creates goes to your private space unless space says everyone; the answer says who sees the tree. check_only: true first, on a large tree: it writes nothing and tells who would see it, the paths too long and the paths taken. In French: importer, restaurer, greffer une arborescence.",
+    "Imports a tree under an existing page, from an https address the platform downloads itself: the address node.export_tree gave on another Oto platform (json, faithful: blocks, table headers, rows and proofs, attached files), or a .zip (folders become parent pages, .md files pages, .csv files tables; a folder's page is <folder>.md next to it or <folder>/index.md), a single .md (one page) or a single .csv (one table, columns inferred); or the address of a file attached to a page of this platform, as read gives it. Links between imported pages follow their new paths. A path already taken: skip (default) keeps it unless it is empty, overwrite updates it (same kind), suffix puts the imported root next to it. Use it after node.export_tree, or to bring a folder of markdown files; for a file on the person's disk, attach it to a page first (on screen, or upload.link kind file), then pass the address of that file. A long import answers continue_from: call again with it. Under the shared space, what it creates goes to your private space unless space says everyone; the answer says who sees the tree. check_only: true first, on a large tree: it writes nothing and tells who would see it, the paths too long, the paths taken, and what the source holds, to compare with node.count afterwards. In French: importer, restaurer, greffer une arborescence.",
   schema: treeImportArgsSchema,
   examples: [
     { source_url: "https://storage.example.com/exports/sav.json?X-Amz-Signature=…", parent: "csm_sav" },

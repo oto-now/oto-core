@@ -116,6 +116,7 @@ describe("catalog (AC23)", () => {
       // 1.4.3 : inventaire et contrôle d'une arborescence.
       "node.tree",
       "node.check",
+      "node.count",
       // 1.4.13 : le partage d'un nœud et son lien public.
       "node.access",
       "node.share",

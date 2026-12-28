@@ -98,6 +98,18 @@ export async function loadRows(db: PlatformDb, nodeId: string, max: number): Pro
   })
 }
 
+/** Toutes les lignes du tableau, page par page, ordonnées par clé, sans borne : pour qui les parcourt sans les garder. */
+export async function* rowPages(db: PlatformDb, nodeId: string): AsyncGenerator<RowBlock[]> {
+  let after: string | null = null
+  for (;;) {
+    const from: string | null = after
+    const page = (await inTransaction(db, "blocks: rows page", (sql) => rowsPage(sql, nodeId, from, READ_PAGE_ROWS))).map(rowBlock)
+    if (page.length > 0) yield page
+    if (page.length < READ_PAGE_ROWS) return
+    after = page[page.length - 1].key
+  }
+}
+
 /** Une page lue par la base dans l'ordre de sa collation sur `key` (au-delà de 5 000 lignes, AC16). */
 async function databasePage(db: PlatformDb, nodeId: string, after: string | null, limit: number): Promise<RowBlock[]> {
   const page = await inTransaction(db, "blocks: rows page", (sql) => rowsPage(sql, nodeId, after, limit + 1))

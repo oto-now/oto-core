@@ -8,7 +8,6 @@
 import * as z from "zod/v4"
 import { JOURNAL_PATH } from "../../schemas/journal"
 import { NODE_PATH_PATTERN, nodePathSchema } from "../../schemas/nodes"
-import { FILTERED_ROWS_MAX } from "../../schemas/tables"
 import { TREE_NODES_MAX } from "../../schemas/tree-transfer"
 import { defineFunction, type FunctionContext, type FunctionOutput } from "../catalog/define"
 import type { PlatformDb } from "../db"
@@ -18,7 +17,7 @@ import type { Identity } from "../identity"
 import { findNode, type NodeRow } from "../nodes/lookup"
 import { loadBlocks } from "../nodes/store"
 import { FUNCTIONS_PATH } from "../reserved-paths"
-import { loadRows } from "../tables/rows"
+import { rowPages } from "../tables/rows"
 import { MAX_DATA_CHARS } from "../tool-output"
 import { citedPaths, readableSubtree } from "./collect"
 import { toolPrefixesIn } from "./links"
@@ -111,7 +110,8 @@ function blockTexts(block: { text: string | null; data: Record<string, unknown> 
 /** Les cellules texte d'une ligne de tableau. */
 const cellsOf = (data: unknown): string[] => (data !== null && typeof data === "object" ? Object.values(data).filter((value): value is string => typeof value === "string") : [])
 
-type Finding = { path: string; problem: string }
+/** Un problème d'un nœud ; `link` : un chemin cité qui n'existe pas. */
+type Finding = { path: string; problem: string; link?: true }
 
 /** Ce qu'on contrôle d'un nœud : ses liens et ses mentions, ses appels (procédure), ses cellules (tableau). */
 async function nodeFindings(db: PlatformDb, identity: Identity, node: NodeRow, cited: Map<string, Set<string>>): Promise<Finding[]> {
@@ -119,15 +119,21 @@ async function nodeFindings(db: PlatformDb, identity: Identity, node: NodeRow, c
   const cite = (path: string) => {
     if (checkable(path)) cited.set(path, (cited.get(path) ?? new Set()).add(node.path))
   }
-  const texts: string[] = []
+  const foreign = new Set<string>()
+  const read = (texts: readonly string[]) => {
+    for (const other of foreignPrefixes(texts.join("\n"), identity.org.prefix)) foreign.add(other)
+  }
   if (node.kind === "table") {
-    const cells = (await loadRows(db, node.id, FILTERED_ROWS_MAX)).flatMap((row) => cellsOf(row.data))
-    texts.push(...cells)
-    for (const cell of cells.filter((one) => one.includes("/"))) cite(cell)
+    // Page par page, sans borne de lignes : un grand tableau ne se garde pas en mémoire.
+    for await (const rows of rowPages(db, node.id)) {
+      const cells = rows.flatMap((row) => cellsOf(row.data))
+      read(cells)
+      for (const cell of cells.filter((one) => one.includes("/"))) cite(cell)
+    }
   } else if (node.revision > 0) {
     const blocks = await loadBlocks(db, node.id, "published")
     for (const block of blocks) {
-      texts.push(...blockTexts(block))
+      read(blockTexts(block))
       for (const path of citedPaths({ type: block.type, text: block.text, data: block.data, key: null })) cite(path)
     }
     if (node.kind === "procedure") {
@@ -136,7 +142,7 @@ async function nodeFindings(db: PlatformDb, identity: Identity, node: NodeRow, c
       for (const refusal of await checkProcedureBlocks(db, identity, blocks)) findings.push({ path: node.path, problem: `procedure: ${refusal.message}` })
     }
   }
-  for (const other of foreignPrefixes(texts.join("\n"), identity.org.prefix)) {
+  for (const other of foreign) {
     findings.push({ path: node.path, problem: `names tools of another organisation (${other}_…): write read, write, find, call without prefix` })
   }
   return findings
@@ -156,11 +162,8 @@ function nestedProcedures(nodes: readonly NodeRow[]): Finding[] {
     }))
 }
 
-/**
- * Les problèmes de l'arbre lisible sous chaque racine : une ligne par problème, `<chemin>: <problème>`. Relu par l'import
- * sur ce qu'il a importé. Les chemins cités sont vérifiés en une requête.
- */
-export async function checkTree(db: PlatformDb, identity: Identity, roots: readonly string[]): Promise<string[]> {
+/** Les problèmes de l'arbre lisible sous chaque racine. Les chemins cités sont vérifiés en une requête. */
+export async function treeFindings(db: PlatformDb, identity: Identity, roots: readonly string[]): Promise<Finding[]> {
   const findings: Finding[] = []
   const cited = new Map<string, Set<string>>()
   for (const root of roots) {
@@ -171,9 +174,14 @@ export async function checkTree(db: PlatformDb, identity: Identity, roots: reado
   const existing = await existingPaths(db, identity, [...cited.keys()])
   for (const [path, from] of cited) {
     if (existing.has(path)) continue
-    for (const source of from) findings.push({ path: source, problem: `links to ${path}, which does not exist` })
+    for (const source of from) findings.push({ path: source, problem: `links to ${path}, which does not exist`, link: true })
   }
-  return findings.map((finding) => `${finding.path}: ${finding.problem}`)
+  return findings
+}
+
+/** Les mêmes, une ligne par problème, `<chemin>: <problème>`. Relu par l'import sur ce qu'il a importé. */
+export async function checkTree(db: PlatformDb, identity: Identity, roots: readonly string[]): Promise<string[]> {
+  return (await treeFindings(db, identity, roots)).map((finding) => `${finding.path}: ${finding.problem}`)
 }
 
 async function runCheck(context: FunctionContext, args: z.infer<typeof checkArgsSchema>): Promise<FunctionOutput> {
