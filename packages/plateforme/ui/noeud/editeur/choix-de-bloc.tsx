@@ -75,7 +75,7 @@ const GLYPHES_DES_CHOIX: Record<ChoixDeBarre, Glyphe> = {
   integration: Browser,
 }
 
-const glypheDe = (choix: ChoixDeBarre) => <Icon as={GLYPHES_DES_CHOIX[choix]} size="xs" />
+export const glypheDe = (choix: ChoixDeBarre) => <Icon as={GLYPHES_DES_CHOIX[choix]} size="xs" />
 
 const libelleDe = (choix: ChoixDeBarre) =>
   choix === "integration" ? INTEGRATION.entree : estUnFichier(choix) ? FICHIERS[choix] : choix === "separateur" ? CHOIX_DE_BLOC.separateur : FORMES[choix].libelle

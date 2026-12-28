@@ -9,12 +9,12 @@
 // (AC-a1, AC-a4) ; « Convertir en tableau de données » crée le tableau d'un tableau simple sous la page, puis le
 // remplace par sa référence (AC-b7). Chacun part derrière les écritures en attente, puis fait relire le brouillon.
 import { columnNames, fileExtension, IMPORT_NAME_MAX, inferTable, NODE_HEAD_MAX, OP_TEXT_MAX, slugOf, withLineKey, type WriteOpBody } from "../../../schemas"
-import { chars, simpleTableOf } from "../../../schemas/blocks"
+import { chars, simpleTableOf, type SimpleTable } from "../../../schemas/blocks"
 import type { NodeHead } from "../../../schemas/search"
 import { appelerPlateforme } from "../../api/client"
 import { messageDErreur } from "../../api/messages"
 import { adressesAEssayer } from "../../coque/creation-dans-le-rail"
-import { envoyerLesLots } from "../../coque/envoi-d-import"
+import { envoyerLesLots, type LotsDImport, type Refus } from "../../coque/envoi-d-import"
 import { nombreLisible } from "../../format/nombres"
 import { EDITEUR, MARKDOWN_DANS_L_EDITEUR } from "../libelles"
 import { verrouille, type EtatDeLEditeur } from "./actions"
@@ -70,9 +70,32 @@ function titreQuiPrecede(modele: readonly Rangee[], cle: string): string | null 
 const coupe = (texte: string) => Array.from(texte).slice(0, NODE_HEAD_MAX).join("")
 
 /**
- * « Convertir en tableau de données » (AC-b7) : le tableau créé sous la page (types et clé par `inferTable`, sinon
- * une colonne `ligne`), chaque valeur « Converti depuis <page> » ; puis le bloc remplacé par sa référence. Un refus
- * de création laisse tout en place ; un remplacement refusé laisse le tableau créé et le bloc en place, et le dit.
+ * Les lots de « Convertir en tableau de données » (AC-b7), pour l'éditeur actuel et l'éditeur riche : le tableau à créer
+ * sous la page `chemin` (types et clé par `inferTable`, sinon une colonne `ligne`), titré par le titre qui précède le bloc
+ * ou « Tableau de <page> », chaque valeur « Converti depuis <page> » ; `dejaCree`, le tableau qu'un premier lot refusé a
+ * laissé vide, que la reprise remplit sans le recréer (HN-E10S01-21).
+ */
+export function lotsDeLaConversion({ chemin, page, titre, simple, dejaCree }: { chemin: string; page: string; titre: string | null; simple: SimpleTable; dejaCree: string | undefined }): LotsDImport {
+  const leTitre = titre ?? MARKDOWN_DANS_L_EDITEUR.tableauDe(page)
+  const noms = columnNames(simple.columns)
+  const deduit = inferTable(simple.rows, noms, simple.columns)
+  const genere = deduit.key === null ? withLineKey(noms, simple.rows) : null
+  const colonnes = genere ? [{ name: genere.key, type: "text" as const }, ...deduit.columns] : deduit.columns
+  const lignes = genere?.rows ?? simple.rows
+  const adresses = adressesAEssayer(chemin, new Set(), slugOf(leTitre, IMPORT_NAME_MAX) || "tableau")
+  const header = { columns: colonnes, key: genere?.key ?? deduit.key ?? "" }
+  const creation = { title: coupe(leTitre), summary: coupe(MARKDOWN_DANS_L_EDITEUR.convertiDepuis(page, nombreLisible(lignes.length))), header }
+  const tableau = dejaCree === undefined ? { adresses, creation } : { chemin: dejaCree }
+  return { tableau, source: { converted_from: chemin }, colonnes: genere?.names ?? noms, lignes }
+}
+
+/** Ce que dit une conversion refusée : la page a changé d'adresse, ou le refus du service. */
+export const refusDeLaConversion = (refus: Refus): string => (refus === "adresses" ? EDITEUR.pageChangee : messageDErreur(refus, MARKDOWN_DANS_L_EDITEUR.conversionRefusee))
+
+/**
+ * « Convertir en tableau de données » (AC-b7) : le tableau créé sous la page (`lotsDeLaConversion`) ; puis le bloc
+ * remplacé par sa référence. Un refus de création laisse tout en place ; un remplacement refusé laisse le tableau créé et
+ * le bloc en place, et le dit.
  */
 async function convertirEnTableau(etat: EtatDeLEditeur, cle: string): Promise<void> {
   const { modele, setErreur, envois } = etat
@@ -83,24 +106,12 @@ async function convertirEnTableau(etat: EtatDeLEditeur, cle: string): Promise<vo
   if (verrouille(etat) || !id || !simple || simple.columns.length === 0) return
   const tete = await appelerPlateforme<NodeHead>({ methode: "GET", ressource: `nodes?path=${encodeURIComponent(envois.chemin)}` })
   if (tete.erreur) return setErreur(cle, messageDErreur(tete.erreur))
-  const page = tete.data.title
-  const titre = titreQuiPrecede(modele.current, cle) ?? MARKDOWN_DANS_L_EDITEUR.tableauDe(page)
-  const noms = columnNames(simple.columns)
-  const deduit = inferTable(simple.rows, noms, simple.columns)
-  const genere = deduit.key === null ? withLineKey(noms, simple.rows) : null
-  const colonnes = genere ? [{ name: genere.key, type: "text" as const }, ...deduit.columns] : deduit.columns
-  const lignes = genere?.rows ?? simple.rows
-  const adresses = adressesAEssayer(envois.chemin, new Set(), slugOf(titre, IMPORT_NAME_MAX) || "tableau")
-  const header = { columns: colonnes, key: genere?.key ?? deduit.key ?? "" }
-  const creation = { title: coupe(titre), summary: coupe(MARKDOWN_DANS_L_EDITEUR.convertiDepuis(page, nombreLisible(lignes.length))), header }
-  const dejaCree = envois.convertis.current.get(cle)
-  const tableau = dejaCree === undefined ? { adresses, creation } : { chemin: dejaCree }
-  const lots = { tableau, source: { converted_from: envois.chemin }, colonnes: genere?.names ?? noms, lignes }
+  const lots = lotsDeLaConversion({ chemin: envois.chemin, page: tete.data.title, titre: titreQuiPrecede(modele.current, cle), simple, dejaCree: envois.convertis.current.get(cle) })
   const issue = await envoyerLesLots(lots, 0, () => undefined)
   if ("refus" in issue) {
     // Un premier lot refusé après la création laisse le tableau, vide : la relance le remplit (HN-E10S01-21).
     if (issue.chemin !== null) envois.convertis.current.set(cle, issue.chemin)
-    return setErreur(cle, issue.refus === "adresses" ? EDITEUR.pageChangee : messageDErreur(issue.refus, MARKDOWN_DANS_L_EDITEUR.conversionRefusee))
+    return setErreur(cle, refusDeLaConversion(issue.refus))
   }
   envois.convertis.current.delete(cle)
   const reference: WriteOpBody = { op: "replace_block", block: id, input: { type: "reference", text: null, data: { path: issue.chemin } } }

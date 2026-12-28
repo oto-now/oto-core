@@ -300,7 +300,7 @@ function nouvelleRangee(forme: Forme, texte: string): Rangee {
 }
 
 /** Le bloc neuf d'un choix (E10-S06, AC-a1) : une forme vide, un tableau de 3 × 3 cellules vides, ou un séparateur. */
-function blocDuChoix(choix: Choix): BlocEdite {
+export function blocDuChoix(choix: Choix): BlocEdite {
   if (choix === "separateur") return { type: "divider", text: null, data: {}, key: null }
   if (choix === "tableau") return { type: "simple_table", text: null, data: avecTableau({}, TABLEAU_NEUF), key: null }
   return nouvelleRangee(choix, "").bloc

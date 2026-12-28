@@ -50,7 +50,7 @@ Pour une application Next 15 (App Router) sur Supabase.
 
    Dépendances pairs, à installer dans l'application : `next` 15, `react` et `react-dom` 19,
    `@supabase/supabase-js` 2, `@phosphor-icons/react` 2, `zod` 3 (3.25 au moins),
-   `react-hook-form` 7 (7.55 au moins), `@hookform/resolvers` 5. La liste qui fait foi est
+   `react-hook-form` 7 (7.55 au moins), `@hookform/resolvers` 5, `@tiptap/react` 3.35.2 (exacte). La liste qui fait foi est
    `peerDependencies` dans le `package.json` du paquet. Seules `zod` et `@otomata_tech/connectors` y sont
    obligatoires : les autres, que demandent les écrans et le mode Supabase, sont facultatives, et le
    gestionnaire de paquets ne les installe pas d'office ; une application Next les déclare dans ses

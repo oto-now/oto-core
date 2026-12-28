@@ -65,6 +65,7 @@
     "@phosphor-icons/react": "^2",
     "@supabase/supabase-js": "^2",
     "@tailwindcss/postcss": "^4",
+    "@tiptap/react": "3.35.2",
     "@vitejs/plugin-react": "^4",
     "next": "^15 || ^16",
     "react": "^19",
@@ -114,12 +115,16 @@
     },
     "@hookform/resolvers": {
       "optional": true
+    },
+    "@tiptap/react": {
+      "optional": true
     }
   },
   "devDependencies": {
     "@modelcontextprotocol/ext-apps": "1.7.5",
     "@otomata_tech/connectors": "github:oto-now/connectors#b38d8a30424ffd901b8f4eff040c076ca50aca93&path:/ts",
     "@tailwindcss/postcss": "4.2.1",
+    "@tiptap/react": "3.35.2",
     "@vitejs/plugin-react": "4.7.0",
     "tailwindcss": "4.2.1",
     "vite": "7.3.1",

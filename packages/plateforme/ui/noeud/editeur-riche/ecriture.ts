@@ -225,3 +225,39 @@ export function texteDuContenu(contenu: Fragment, titre = false): string {
   if (relu.eq(contenu) || vuDuContenu(relu) === vuDuContenu(contenu)) return fidele
   return ecrire(morceauxDe(contenu), titre, true)
 }
+
+/** Les liens d'un contenu, chacun par sa place (un atome compte pour un), son texte et sa cible. */
+function liensDuContenu(contenu: Fragment): string[] {
+  const liens: { de: number; a: number; cle: string; texte: string }[] = []
+  contenu.forEach((noeud, de) => {
+    const a = de + noeud.nodeSize
+    if (noeud.type.name === "lienDePage") {
+      const { chemin, reference, libelle } = noeud.attrs as Record<string, unknown>
+      return void liens.push({ de, a, cle: `page:${String(chemin)}#${String(reference)}|${String(libelle ?? "").trim()}`, texte: "" })
+    }
+    const href: unknown = noeud.marks.find((marque) => marque.type.name === "lien")?.attrs.href
+    if (!noeud.isText || typeof href !== "string") return
+    const dernier = liens.at(-1)
+    if (dernier && dernier.a === de && dernier.cle === `web:${href}`) {
+      dernier.a = a
+      dernier.texte += noeud.text ?? ""
+    } else liens.push({ de, a, cle: `web:${href}`, texte: noeud.text ?? "" })
+  })
+  return liens.map(({ de, a, cle, texte }) => `${de}-${a}:${cle}:${texte}`)
+}
+
+/**
+ * Le lien qui occupe `de` à `a` dans `doc` se relit tel quel à sa place, une fois son bloc écrit : même place, même texte,
+ * même adresse ou même page (HN-E11S06-9, l'éditeur actuel). Sinon l'écriture sûre le changerait (son texte perdu, ou le
+ * lien rendu en texte) : la bulle du lien refuse plutôt, avec la phrase de l'éditeur actuel.
+ */
+export function lienSeRelit(doc: Noeud, de: number, a: number): boolean {
+  const $de = doc.resolve(de)
+  const bloc = $de.parent
+  if (!bloc.isTextblock || !$de.sameParent(doc.resolve(a))) return false
+  const debut = $de.start()
+  const voulu = liensDuContenu(bloc.content).find((lien) => lien.startsWith(`${de - debut}-${a - debut}:`))
+  if (voulu === undefined) return false
+  const relu = Fragment.from(contenuDuTexte(texteDuContenu(bloc.content, bloc.type.name === "heading"), bloc.type.schema))
+  return liensDuContenu(relu).includes(voulu)
+}
