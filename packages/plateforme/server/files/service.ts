@@ -387,7 +387,7 @@ export function downloadResponse(file: { name: string }, seconds: number): Objec
 }
 
 /** L'empreinte SHA-256 et la taille d'un objet, lu par le serveur sans le garder en mémoire, 10 s au plus. */
-async function objectDigest(store: FileStore, key: string): Promise<{ sha256: string; size: number }> {
+export async function objectDigest(store: FileStore, key: string): Promise<{ sha256: string; size: number }> {
   const url = await onStorage("read url", () => store.readUrl(key, { contentType: "application/octet-stream", disposition: "attachment" }))
   const body = await objectBody(url, { signal: AbortSignal.timeout(TEXT_READ_TIMEOUT_MS) })
   return onStorage("read", async () => {

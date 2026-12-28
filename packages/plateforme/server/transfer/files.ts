@@ -9,6 +9,7 @@ import { FILE_MAX_BYTES, filePath, FILES_ROUTE } from "../../schemas/files"
 import { TREE_EXPORT_URL_SECONDS, TREE_FILES_MAX, type PivotBlock, type PivotFile, type PivotNode } from "../../schemas/tree-transfer"
 import type { PlatformDb } from "../db"
 import { inTransaction, PlatformError } from "../errors"
+import { sameAttachedFile } from "../files/same"
 import { storeFile } from "../files/service"
 import { objectKey, type FileStore } from "../files/store"
 import type { Identity } from "../identity"
@@ -93,8 +94,10 @@ function reasonOf(error: unknown): string {
 /**
  * Les fichiers d'une page importée : chacun relu à son URL (gardes de `fetchSource`, 50 Mo), joint à la page d'arrivée
  * par `storeFile` (droits, type, taille, quota), puis son lien dans le markdown pointé vers la copie, à son adresse
- * (`/f/<id>`) ; un export d'avant cette adresse cite l'ancienne, lue aussi. Un fichier qui n'arrive pas laisse sa mention à
- * la place de sa ligne, et se rend dans `failed`.
+ * (`/f/<id>`) ; un export d'avant cette adresse cite l'ancienne, lue aussi. Une copie que la page porte déjà (même nom,
+ * mêmes octets) resert : une page refaite ou reprise ne garde pas une seconde copie que rien ne cite. Deux fichiers
+ * identiques de la source restent deux. Un fichier qui n'arrive pas laisse sa mention à la place de sa ligne, et se rend
+ * dans `failed`.
  */
 export async function carryFiles(
   context: { db: PlatformDb; identity: Identity; ctx?: string | null },
@@ -104,12 +107,15 @@ export async function carryFiles(
 ): Promise<{ markdown: string; failed: { name: string; reason: string }[] }> {
   let text = markdown
   const failed: { name: string; reason: string }[] = []
+  const used = new Set<string>()
   for (const file of files) {
     const cited = [filePath(file.id), `${FILES_ROUTE}/${file.id}`]
     try {
       const fetched = await fetchSource(file.url, { ...fetchDeps, maxBytes: FILE_MAX_BYTES, timeoutMs: 30_000 })
       if ("failure" in fetched) throw new Error(`could not download it: ${fetched.failure}`)
-      const stored = await storeFile(context.db, context.identity, { nodeId, name: file.name, bytes: fetched.bytes, origin: { kind: "function", function: "node.import_tree", ctx: context.ctx ?? null } })
+      const same = await sameAttachedFile(context.db, context.identity, { nodeId, name: file.name, bytes: fetched.bytes, used })
+      const stored = same ?? (await storeFile(context.db, context.identity, { nodeId, name: file.name, bytes: fetched.bytes, origin: { kind: "function", function: "node.import_tree", ctx: context.ctx ?? null } }))
+      used.add(stored.id)
       text = cited.reduce((current, form) => current.replaceAll(form, filePath(stored.id)), text)
     } catch (error) {
       failed.push({ name: file.name, reason: reasonOf(error) })
