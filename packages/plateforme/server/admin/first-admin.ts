@@ -12,10 +12,9 @@ import type { Identity } from "../identity"
 import { inviteMember } from "../invitations"
 import { limitedTx } from "../limits"
 import { updateMember } from "../members"
-import { reachableHost } from "../organisations"
+import { orgHosts, reachableHost } from "../organisations"
 import type { Tx } from "../sql"
 import { requireStaffAdmin, type StaffCaller } from "./context"
-import { orgHosts } from "./hosts"
 
 /** La place d'administrateur prise : membre ajouté (`joined`), membre promu, ou déjà administrateur (`unchanged`). */
 export type AdminSeat = "joined" | "promoted" | "unchanged"

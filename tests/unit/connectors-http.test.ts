@@ -46,6 +46,20 @@ afterEach(() => {
 })
 
 describe("requestJson", () => {
+  it("should retry a 429 that follows a renewed signature with that signature, never with the refused one", async () => {
+    const [refused, renewed] = [token(), token()]
+    const seen: (string | null)[] = []
+    const answers = [json({}, 401), new Response("{}", { status: 429, headers: { "retry-after": "0" } }), json({ ok: true })]
+    const send = vi.fn<Fetch>(async (_url, init) => {
+      seen.push(new Headers(init.headers).get("authorization"))
+      return answers[seen.length - 1]
+    })
+    const first = request(refused)
+    const again = { ...first, headers: { authorization: `Bearer ${renewed}` } }
+    expect(await requestJson(API, first, send, { resign: async () => again })).toEqual({ ok: true })
+    expect(seen).toEqual([`Bearer ${refused}`, `Bearer ${renewed}`, `Bearer ${renewed}`])
+  })
+
   it("should send the headers it is given, the query pairs in order, a JSON body even on DELETE, and a deadline", async () => {
     const secret = token()
     const send = vi.fn<Fetch>(async () => json({ ok: true }))

@@ -67,6 +67,13 @@ describe("privateConnectorProblems", () => {
     expect(await codesOf(definition)).toEqual([expect.stringMatching(/ connector\.auth\.kind$/)])
   })
 
+  it("should refuse a file output, and so an origin that would receive the account's authentication", async () => {
+    const definition = erpDefinition()
+    const file = { from: "url", path: "file.url", auth: "account", origin: "https://files.exemple.test", types: { pdf: ["application/pdf"] }, name: { template: "f.pdf" } }
+    Object.assign(definition.functions[0], { output: { file } })
+    expect(await codesOf(definition)).toEqual([expect.stringMatching(/ functions\.0\.output\.file$/)])
+  })
+
   it("should accept a person's consent, its resource and scopes written as addresses without resolving them", async () => {
     expect(await codesOf(erpConsentDefinition())).toEqual([])
     // Ni appelés ni résolus : un hôte interne y passe, comme les droits de Google, qui sont des adresses.
