@@ -1,0 +1,4 @@
+## [2026-12-25] — Supprimer une équipe garde les pages Privées à la corbeille
+**Quoi :** une page Privée partie à la corbeille avec un dossier d'une équipe n'est plus effacée quand l'équipe est supprimée : elle passe à la racine de l'espace personnel de sa propriétaire, toujours à la corbeille et à la même date, avec ses fichiers et ses sous-pages. La confirmation ne compte plus que les pages réellement effacées. Migration `20261225084500_platform_corbeille_d_equipe.sql` : `erase_team_trash` re-versionnée avec sa signature.
+**Pourquoi :** la corbeille annonce 30 jours pour restaurer une page ; ce délai vaut aussi quand l'équipe disparaît entre-temps.
+**Fichiers :** `packages/plateforme/server/{team-trash,teams}.ts`, `docs/conception/{droits-d-acces,noeuds-et-arbre}.md`, `docs/reference/schema-platform.md`, `tests/integration/role-dans-la-corbeille.test.ts`.

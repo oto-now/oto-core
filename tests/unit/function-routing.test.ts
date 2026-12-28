@@ -119,11 +119,11 @@ describe("function routing measure", () => {
       lead: rank("crée un lead dans une campagne lemlist", "lemlist_act.create_lead"),
       // Un objet natif nommé avec son connecteur : l'objet du connecteur.
       notion: rank("ajoute un commentaire sur la page Notion", "notion_act.add_comment"),
-      // Aucun objet natif : rien n'est détourné vers le paquet.
+      // Aucun objet natif : rien n'est détourné vers le paquet. Trois depuis connectors v1.278.0 (Zoho Desk).
       ticket: proposed("commente ce ticket").map((name) => origins.get(name)),
       // La règle n'est pas propre aux commentaires : un tableau, une page en anglais ; deuxièmes sans elle.
       table: rank("importe des lignes dans le tableau", "table.import"),
       share: rank("share the page", "node.share"),
-    }).toEqual({ comment: 0, draft: 0, lead: 0, notion: 2, ticket: ["connecteur", "connecteur"], table: 0, share: 0 })
+    }).toEqual({ comment: 0, draft: 0, lead: 0, notion: 2, ticket: ["connecteur", "connecteur", "connecteur"], table: 0, share: 0 })
   })
 })

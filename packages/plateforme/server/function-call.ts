@@ -13,9 +13,14 @@ import { loadOpenConnectors } from "./connectors/activations"
 import type { PlatformDb } from "./db"
 import { isPlatformError } from "./errors"
 import type { Identity } from "./identity"
+import { functionNamed } from "./journal-names"
+import { refusalOf } from "./journal-refusal"
 import { clip, failedEntry, MAX_TARGET_CHARS, openedEntry, servedEntry, writeJournal, type JournalEntry } from "./journal"
 
 /** La ligne de journal d'un appel venu de l'hôte : la `method` des portes des écrans (H07), l'outil `call`. */
+/** Les champs que déclare un appel : ce qu'un refus nomme à la ligne. */
+const CALL_FIELDS = ["function", "arguments", "confirm", "team", "account"] as const
+
 export const HOST_CALL_JOURNAL = { method: "api", tool: "call" } as const
 
 /** L'entrée de `<p>_call` sans `ctx` : la fonction, ses arguments, `confirm`, l'équipe et le compte choisis. */
@@ -81,7 +86,7 @@ export async function callFunction(db: PlatformDb, identity: Identity, input: Fu
     target: clip(input.function.trim(), MAX_TARGET_CHARS),
   }
   const served = { ctx: null, host: null }
-  const trace: CallTrace = {}
+  const trace: CallTrace = { refusal: refusalOf(input, CALL_FIELDS, functionNamed(input.function), "function") }
   try {
     const output = await runCall(
       {

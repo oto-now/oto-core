@@ -92,7 +92,7 @@ describe("transit-files resource of the gate", () => {
     expect({ status: response.status, body: await response.json() }).toEqual({ status: 404, body: { error: { code: "not_found", message: "Unknown route." } } })
   })
 
-  it("should journal only the id, the size and the MIME type, never the file name, served or refused", async () => {
+  it("should journal only the id, the size and the MIME type of a file served, and nothing of a refused one but its code", async () => {
     const name = "bilan-confidentiel.csv"
     const body = { name, mime: "text/csv", size: 6_000_000 }
     vi.mocked(requestTransitUpload)
@@ -112,8 +112,8 @@ describe("transit-files resource of the gate", () => {
     expect(lines.map((line) => ({ tool: line.tool, target: line.target, args: line.args, error: line.error }))).toEqual([
       { tool: "POST transit-files", target: null, args: { id: FILE_ID, size: 6_000_000, mime: "text/csv" }, error: null },
       { tool: "POST transit-files/complete", target: null, args: { id: FILE_ID, size: 6_000_000, mime: "text/csv" }, error: null },
-      { tool: "POST transit-files", target: null, args: { size: 6_000_000, mime: "text/csv" }, error: "too_large" },
-      { tool: "POST transit-files/complete", target: null, args: { id: FILE_ID }, error: "conflict" },
+      { tool: "POST transit-files", target: null, args: { _withheld: true }, error: "too_large" },
+      { tool: "POST transit-files/complete", target: null, args: { _withheld: true }, error: "conflict" },
     ])
     expect(lines.filter((line) => JSON.stringify(line).includes("bilan-confidentiel"))).toEqual([])
   })
@@ -134,7 +134,7 @@ describe("transit-files resource of the gate", () => {
     expect(keepTransitFile).toHaveBeenCalledWith(expect.anything(), IDENTITY, { file: FILE_ID, path: "ventes/appels", base_revision: 2, section: "Mardi" }, { origin: { kind: "human" }, route: `${ORIGIN}/f` })
     expect(lines.map((line) => ({ tool: line.tool, target: line.target, args: line.args, error: line.error }))).toEqual([
       { tool: "POST transit-files/keep", target: "ventes/appels", args: { id: FILE_ID, node: "ventes/appels", base_revision: 2, section: "Mardi" }, error: null },
-      { tool: "POST transit-files/keep", target: "ventes/appels", args: { id: FILE_ID, node: "ventes/appels", base_revision: 2, section: "Mardi" }, error: "stale_revision" },
+      { tool: "POST transit-files/keep", target: "ventes/appels", args: { _withheld: true }, error: "stale_revision" },
     ])
     expect(lines.filter((line) => JSON.stringify(line).includes("confidentiel"))).toEqual([])
   })

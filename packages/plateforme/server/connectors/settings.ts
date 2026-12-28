@@ -6,6 +6,7 @@
 // compte rattaché (`accountIdentity`) se cite comme un réglage, dans l'adresse de base seulement, après l'hôte. Un
 // en-tête du connecteur (`headers`) cite un réglage `choice` ou `text` de la même façon, résolu à chaque appel.
 import { isIP } from "node:net"
+import { PathSegmentRefused, pathSegment } from "@otomata_tech/connectors/path-segment"
 import { PlatformError } from "../errors"
 import type { ConnectorDefinition, ConnectorSetting, ConnectorUrlsBySetting } from "./definition"
 import { isPublicAddress } from "./address-guard"
@@ -171,7 +172,15 @@ export type AddressIdentity = { name: string; value: string }
 
 /** La valeur de l'identité, encodée ; absente alors que l'adresse la cite : le compte n'a pas été ouvert pour elle. */
 function identityValue(name: string, identity: AddressIdentity | undefined): string {
-  if (identity?.name === name) return encodeURIComponent(identity.value)
+  if (identity?.name === name) {
+    try {
+      return pathSegment(identity.value, name)
+    } catch (error) {
+      if (!(error instanceof PathSegmentRefused)) throw error
+      console.error(`[platform] connector address: account identity ${error.message}`)
+      throw new PlatformError("internal", "Internal error.")
+    }
+  }
   console.error(`[platform] connector address cites {${name}} without the account identity`)
   throw new PlatformError("internal", "Internal error.")
 }

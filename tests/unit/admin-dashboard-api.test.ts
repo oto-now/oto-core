@@ -320,7 +320,7 @@ describe.skipIf(!sqlConfigured)(portable("admin/* routes of the dashboard (AC10)
     expect(refused.status).toBe(403)
     expect(refused.body.error.code).toBe("forbidden")
     expect(refused.writes).toEqual([])
-    expect(refused.journal).toMatchObject([{ method: "api", tool, is_error: true, error: expect.stringMatching(/^forbidden: /) }])
+    expect(refused.journal).toMatchObject([{ method: "api", tool, is_error: true, error: expect.stringMatching(/^forbidden/) }])
 
     const invalid = await call("ada", { ...route, ...route.invalid })
     expect(invalid.status).toBe(400)
@@ -379,13 +379,13 @@ describe.skipIf(!sqlConfigured)(portable("admin/* routes of the dashboard (AC10)
     }
   })
 
-  it("should journal a refused account creation under its label made well-formed, a lone surrogate half becoming U+FFFD", async () => {
+  it("should journal a refused account creation without its label, even one that holds a lone surrogate half", async () => {
     // PostgREST refuse un corps qui porte une moitié de paire (PGRST102) et la ligne du refus se perdrait :
-    // relue dans la base, elle y est arrivée, sa cible bien formée.
+    // relue dans la base, elle y est arrivée, sans le libellé, qui vient du corps.
     const refused = await call("marc", { method: "POST", path: "admin/accounts", body: { connector: "mail", owner_kind: "org", label: "Mail \ud83d" } })
 
     expect(refused.status).toBe(403)
-    expect(refused.journal).toMatchObject([{ tool: "POST admin/accounts", target: "Mail \ufffd", is_error: true }])
+    expect(refused.journal).toMatchObject([{ tool: "POST admin/accounts", target: "[personal]", args: { _withheld: true }, is_error: true }])
     expect(String(refused.journal[0]?.target).isWellFormed()).toBe(true)
   })
 })
@@ -440,7 +440,7 @@ describe.skipIf(!sqlConfigured)(portable("admin/account-rules for the owner of a
     const refused = await call("marc", { method: "POST", path: "admin/account-rules", body: { accountId: MARCS, subject: { kind: "user", id: PERSONS.marc.id }, level: "read" }, change: (all) => accounts(all) })
     expect([refused.status, refused.body.error.code, refused.body.error.details, refused.writes]).toEqual([400, "invalid_arguments", { reason: "owner_subject" }, []])
     expect(refused.body.error.message.startsWith("A rule naming the owner of the personal account « Mail Marc » would change nothing")).toBe(true)
-    expect(refused.journal).toMatchObject([{ tool: "POST admin/account-rules", is_error: true, error: expect.stringMatching(/^invalid_arguments: /) }])
+    expect(refused.journal).toMatchObject([{ tool: "POST admin/account-rules", is_error: true, error: "invalid_arguments" }])
   })
 
   it("should keep an administrator out of the personal account of a member, as before: 404 unseen, 403 once shared with all in read", async () => {
