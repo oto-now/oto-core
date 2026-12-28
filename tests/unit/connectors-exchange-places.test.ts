@@ -88,10 +88,10 @@ describe("the places of the token exchanges of a process", () => {
     await second.release()
   })
 
-  it("should give the private connectors of an organisation one place at a time, without holding another organisation or a connector of the instance", async () => {
+  it("should give the private connectors of an organisation one place at a time, without holding a connector of the instance", async () => {
     const first = hold(owner("a-1", "org-a"))
     const second = hold(owner("a-2", "org-a"))
-    const elsewhere = hold(owner("b-1", "org-b"))
+    const elsewhere = hold(owner("instance"))
     await settled()
     expect([first.started(), second.started(), elsewhere.started(), exchangePlaces()]).toEqual([true, false, true, { taken: 2, waiting: 1 }])
     const shared = hold(owner("shared"))
@@ -103,6 +103,45 @@ describe("the places of the token exchanges of a process", () => {
     await settled()
     expect([second.started(), exchangePlaces()]).toEqual([true, { taken: 2, waiting: 0 }])
     await Promise.all([second.release(), shared.release()])
+    expect(exchangePlaces()).toEqual(NONE)
+  })
+
+  it("should keep one place for the connectors of the instance, whatever the private connectors of several organisations ask", async () => {
+    const first = hold(owner("a-1", "org-a"))
+    const second = hold(owner("b-1", "org-b"))
+    await settled()
+    expect([first.started(), second.started(), exchangePlaces()]).toEqual([true, false, { taken: 1, waiting: 1 }])
+    const shared = hold(owner("shared"))
+    await settled()
+    expect([shared.started(), exchangePlaces()]).toEqual([true, { taken: 2, waiting: 1 }])
+    // La place rendue par un connecteur de l'instance ne va pas à une seconde organisation : la première tient la sienne.
+    await shared.release()
+    await settled()
+    expect(second.started()).toBe(false)
+    await first.release()
+    await settled()
+    expect(second.started()).toBe(true)
+    await second.release()
+    expect(exchangePlaces()).toEqual(NONE)
+  })
+
+  it("should give the next place to the organisation served the longest ago, not to the first in line", async () => {
+    const first = hold(owner("a-1", "org-a"))
+    const second = hold(owner("a-2", "org-a"))
+    const third = hold(owner("a-3", "org-a"))
+    const late = hold(owner("b-1", "org-b"))
+    await first.release()
+    await settled()
+    expect([second.started(), third.started(), late.started()]).toEqual([false, false, true])
+    const again = hold(owner("b-2", "org-b"))
+    await late.release()
+    await settled()
+    expect([second.started(), third.started(), again.started()]).toEqual([true, false, false])
+    await second.release()
+    await settled()
+    expect([third.started(), again.started()]).toEqual([false, true])
+    await again.release()
+    await third.release()
     expect(exchangePlaces()).toEqual(NONE)
   })
 
