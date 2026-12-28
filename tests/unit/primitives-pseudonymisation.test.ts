@@ -322,8 +322,8 @@ describe.skipIf(!sqlConfigured)(portable("the primitives on a real database"), {
     const lines = journal.filter((line) => line.is_error)
     expect(lines).toHaveLength(5)
     expect(JSON.stringify(lines)).not.toMatch(/valbrune|33612345678/)
-    // Ce qui dit l'erreur reste lisible : la fonction demandée, et les noms des arguments qu'une fonction connue déclare.
-    expect(lines[0].args).toMatchObject({ function: "erp.lookup_persons", arguments: { "[unknown]": "[withheld]" } })
+    // Ce qui dit l'erreur reste lisible : la fonction demandée si elle existe, et les noms des arguments qu'une fonction connue déclare.
+    expect(lines[0].args).toMatchObject({ function: "[unknown]", arguments: { "[unknown]": "[withheld]" } })
     expect(lines[2].args).toMatchObject({ function: "erp.lookup_person", "[unknown]": "[withheld]" })
     expect(lines[4].args).toMatchObject({ ctx: "ZZZZ-ZZZZ", function: "erp.lookup_person" })
   })

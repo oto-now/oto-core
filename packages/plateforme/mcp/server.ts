@@ -21,7 +21,8 @@ import pkg from "../package.json"
 import { CTX_PATTERN } from "../schemas"
 import type { CatalogFunction } from "../server/catalog/define"
 import { isJsonObject } from "../server/json"
-import { admittedAs, fieldsReason, markedRefusal, refusalMessage, refusalOf, UNREADABLE, WITHHELD } from "../server/journal-refusal"
+import { admittedAs, fieldsReason, markedRefusal, refusalMessage, refusalOf, targetNamed, UNREADABLE, WITHHELD } from "../server/journal-refusal"
+import { functionNamed } from "../server/journal-names"
 import { asksToRun, runCall, runRead, type CallDeps, type CallTrace } from "../server/calls"
 import { visibleOrgFunctions } from "../server/catalog/org-catalog"
 import { hostUnavailableNotice } from "../server/host-api/index-view"
@@ -260,9 +261,10 @@ async function runTool(
   const key = toolKey(deps.org.prefix, name)
   const entry: JournalEntry = { ...opened, tool: key ? name : UNREADABLE, ctx: ctxOfArgs(args) }
   // La fonction demandée, posée avant les gardes : un `call` refusé la garde (E03-S04, N7), un `read` qui l'exécute aussi.
-  if (runsFunction(key, args)) entry.target = functionOfArgs(key, args)
+  const named = runsFunction(key, args) ? (key === "call" ? "function" : "path") : undefined
+  if (named) entry.target = functionOfArgs(key, args)
   // Jusqu'à ce que l'entrée soit admise, un refus écrit une ligne construite (`journal-refusal.ts`), à toutes les gardes.
-  trace.refusal = refusalOf(misshapen ? {} : args, key ? Object.keys(inputSchemas(deps.org.prefix)[key].shape) : [], entry.target)
+  trace.refusal = refusalOf(misshapen ? {} : args, key ? Object.keys(inputSchemas(deps.org.prefix)[key].shape) : [], named ? functionNamed(args[named]) : null, named)
   // La demande de la personne ne revient pas non plus par le message d'un refus qui suit.
   const request = key === "context" ? args.phrase : key === "find" ? args.query : undefined
   if (typeof request === "string") trace.personal = [request]
@@ -347,7 +349,7 @@ function promptFailure(deps: McpDeps, request: HandledRequest, error: unknown, f
       : { code: "internal" as const, message: "Internal error.", rpc: ErrorCode.InternalError }
   if (!isPlatformError(error)) console.error(`[platform] mcp: ${request.method} failed`, error)
   const params = isJsonObject(request.params) ? request.params : {}
-  const refusal = refusalOf(params, ["name", "arguments"], params.name)
+  const refusal = refusalOf(params, ["name", "arguments"], targetNamed(params.name))
   record(deps, request, {
     ...fields,
     is_error: true,

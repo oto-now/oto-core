@@ -13,6 +13,7 @@ import { loadOpenConnectors } from "./connectors/activations"
 import type { PlatformDb } from "./db"
 import { isPlatformError } from "./errors"
 import type { Identity } from "./identity"
+import { functionNamed } from "./journal-names"
 import { refusalOf } from "./journal-refusal"
 import { clip, failedEntry, MAX_TARGET_CHARS, openedEntry, servedEntry, writeJournal, type JournalEntry } from "./journal"
 
@@ -85,7 +86,7 @@ export async function callFunction(db: PlatformDb, identity: Identity, input: Fu
     target: clip(input.function.trim(), MAX_TARGET_CHARS),
   }
   const served = { ctx: null, host: null }
-  const trace: CallTrace = { refusal: refusalOf(input, CALL_FIELDS, input.function) }
+  const trace: CallTrace = { refusal: refusalOf(input, CALL_FIELDS, functionNamed(input.function), "function") }
   try {
     const output = await runCall(
       {

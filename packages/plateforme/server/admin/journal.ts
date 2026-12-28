@@ -18,7 +18,7 @@ import type { PlatformDb } from "../db"
 import { inTransaction } from "../errors"
 import { INSTANT } from "../feedback"
 import { displayArgs, errorCode, errorFor, hidesContent, hidesRefusal, spaceOnly, targetFor, type JournalReader } from "../journal-rows"
-import { toolNamed } from "../journal-refusal"
+import { opNamed, toolNamed } from "../journal-refusal"
 import { withheldLines, type Withheld } from "../journal-access"
 import { requireStaff, resolveAdminOrg, staffDirectory, type StaffCaller } from "./context"
 import { listOrgs } from "./orgs"
@@ -45,8 +45,11 @@ type LogRow = {
   args: Json | null
 }
 
-/** `orgId`, `userId` : l'organisation et la personne déjà résolues par la porte ; `days` : la fenêtre. */
-export type AdminLogFilters = { orgId?: string; userId?: string; days: number; code?: string; cursor?: string }
+/**
+ * `orgId`, `userId` : l'organisation et la personne déjà résolues par la porte ; `days` : la fenêtre ; `opsOf` : les opérations
+ * d'un outil, les seules qu'une ligne montre.
+ */
+export type AdminLogFilters = { orgId?: string; userId?: string; days: number; code?: string; cursor?: string; opsOf: (tool: string) => readonly string[] }
 
 export type AdminLogEntry = {
   id: number
@@ -161,7 +164,7 @@ export async function listAdminLog(db: PlatformDb, staff: StaffCaller, filters: 
       email: row.user_id ? (emails.get(row.user_id) ?? null) : null,
       method: row.method,
       tool: row.tool,
-      op: row.op,
+      op: row.op === null ? null : opNamed(row.op, filters.opsOf(row.tool ?? "")),
       ctx: row.ctx,
       orgId: row.org_id,
       org: row.org_id ? (slugs.get(row.org_id) ?? null) : null,
@@ -172,9 +175,9 @@ export async function listAdminLog(db: PlatformDb, staff: StaffCaller, filters: 
       ...(code ? { args: hidden ? null : displayArgs(row.args) } : {}),
     }
     if (!hidden) return entry
-    // Un refus d'avant la règle : sa cible, son opération et le nom d'un outil inconnu sont du texte de l'appel.
+    // Un refus d'avant la règle : sa cible et le nom d'un outil inconnu sont du texte de l'appel.
     if (!hidesRefusal(reader, row, row.args)) return { ...entry, hidden: true }
-    return { ...entry, hidden: true, target: null, tool: row.tool === null ? null : toolNamed(row.tool), op: row.op === null ? null : toolNamed(row.op) }
+    return { ...entry, hidden: true, target: null, tool: row.tool === null ? null : toolNamed(row.tool) }
   })
   const last = entries.at(-1)
   return { entries, nextCursor: data.length > ADMIN_LOG_PAGE && last ? cursorAfter(last) : null, restarted, cursorAfter }

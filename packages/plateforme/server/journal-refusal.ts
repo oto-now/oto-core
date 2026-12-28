@@ -34,6 +34,9 @@ const slugShaped = shaped(SLUG, 64)
 /** Un nom court qui n'a pas la forme d'une clé : collée à la place d'un compte ou d'une équipe, elle en a l'air. */
 const isSlug = (value: string) => slugShaped(value) && !looksSecret("", value)
 
+/** L'opération d'un outil d'administration, telle que sa ligne la garde : une des siennes (`known`), sinon `[unknown]`. */
+export const opNamed = (op: string, known: readonly string[]): string => (known.includes(op) ? op : UNKNOWN)
+
 /** Le nom d'un outil tel que la ligne le garde. */
 export const toolNamed = (name: string): string => (shaped(TOOL_NAME, 64)(name) ? name : UNREADABLE)
 
@@ -70,19 +73,25 @@ export type Refusal = {
   args: { [key: string]: Json }
   target: string | null
   reason: string
+  /** Le champ qui porte le nom de la fonction. */
+  named?: string
   /** L'entrée admise par le schéma, comme champs d'un outil ou comme arguments d'une fonction. */
   admitted?: "tool" | "function"
 }
 
-/** Le refus d'une entrée dont l'outil déclare `declared` ; `target` : ce que l'appel vise, tel qu'envoyé. */
-export function refusalOf(input: Record<string, unknown>, declared: readonly string[], target?: unknown): Refusal {
+/**
+ * Le refus d'une entrée dont l'outil déclare `declared` ; `target` : ce que l'appel vise, tel que sa ligne le garde ; `named` :
+ * le champ qui le porte (`function`, ou `path` pour un `read` qui exécute une fonction), gardé de même.
+ */
+export function refusalOf(input: Record<string, unknown>, declared: readonly string[], target: string | null = null, named?: string): Refusal {
   const args: { [key: string]: Json } = {}
   for (const [name, value] of Object.entries(input)) {
     if (!declared.includes(name)) args[UNKNOWN] = WITHHELD
+    else if (name === named) args[name] = target
     else if (Object.hasOwn(ROUTING, name)) args[name] = ROUTING[name](value)
     else args[name] = name === "arguments" ? namesOnly(value, []) : WITHHELD
   }
-  return { args, target: targetNamed(target), reason: "Refused before its arguments were accepted." }
+  return { args, target, ...(named === undefined ? {} : { named }), reason: "Refused before its arguments were accepted." }
 }
 
 /** Le même refus une fois l'entrée admise : il ne sert plus que si une valeur est refusée ensuite (`builtRefusal`). */
@@ -107,9 +116,10 @@ export const jobFailureMessage = (failure: { code: string; message: string }): s
 /** La cible d'une ligne d'administration construite (`org:acme`) : gardée sans un blanc, sinon illisible. */
 export const adminTargetNamed = (target: string | null): string | null => (target === null || /^[a-z_]+:\S{1,200}$/i.test(target) ? target : UNREADABLE)
 
-/** Le même refus une fois la fonction connue : les noms de ses arguments déclarés se lisent. */
-export function withFunction(refusal: Refusal, args: unknown, declared: readonly string[]): Refusal {
-  return { ...refusal, args: { ...refusal.args, arguments: namesOnly(args ?? {}, declared) } }
+/** Le même refus une fois la fonction `fn` trouvée : son nom, et ceux de ses arguments déclarés, se lisent. */
+export function withFunction(refusal: Refusal, fn: { name: string; declared: readonly string[] }, args: unknown): Refusal {
+  const named = refusal.named === undefined ? {} : { [refusal.named]: fn.name }
+  return { ...refusal, target: fn.name, args: { ...refusal.args, ...named, arguments: namesOnly(args ?? {}, fn.declared) } }
 }
 
 /** Le motif d'arguments refusés : les champs déclarés en cause, jamais le message du schéma, qui nomme une clé inconnue. */

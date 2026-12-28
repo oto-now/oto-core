@@ -237,17 +237,20 @@ describe.skipIf(!sqlConfigured)(portable("usage and feedback services on a real 
       ])
     })
 
-    it("should show nothing of a refused call written before the rule but its code, and its function only when it has the form of a name", async () => {
+    it("should show nothing of a refused call written before the rule but its code, and its function only when it exists", async () => {
       const failed = (spec: Parameters<typeof journalLine>[0], error: string, args: Row) => ({ ...journalLine(spec), is_error: true, error, args })
       await ref.write({
         journal: [
           failed({ ctx: "LEA8-0001", person: "lea", tool: "call", at: 90, target: "envoie Dupont" }, "not_found: Unknown function envoie Dupont.", { function: "envoie Dupont" }),
-          failed({ ctx: "LEA8-0001", person: "lea", tool: "call", at: 80, target: "gmail.search" }, "invalid_arguments: Dupont", { function: "gmail.search", q: "Dupont" }),
+          failed({ ctx: "LEA8-0001", person: "lea", tool: "call", at: 80, target: "table.rows" }, "invalid_arguments: Dupont", { function: "table.rows", q: "Dupont" }),
+          failed({ ctx: "LEA8-0001", person: "lea", tool: "call", at: 70, target: "0123456789abcdef0123456789abcdef01234567" }, "not_found: Unknown function.", { function: "x" }),
         ],
       })
       const usage = await usageSummary(await ref.db("ada"), ref.identityOf("ada"), { period: 7 })
-      expect(usage.functions.map((entry) => [entry.name, entry.lastError?.message])).toEqual(expect.arrayContaining([["[unreadable]", "not_found"], ["gmail.search", "invalid_arguments"]]))
+      expect(usage.functions.map((entry) => [entry.name, entry.lastError?.message])).toEqual(expect.arrayContaining([["[unknown]", "not_found"], ["table.rows", "invalid_arguments"]]))
       expect(JSON.stringify(usage)).not.toContain("Dupont")
+      // Ni le nom de la fonction, ni celui de son connecteur dans les statistiques.
+      expect(JSON.stringify(usage)).not.toContain("0123456789abcdef")
     })
 
     it("should cut to private/<handle> the paths under another person's space that the last error of a function names (D52, M14b)", async () => {

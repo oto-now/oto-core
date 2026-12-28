@@ -153,8 +153,8 @@ describe.skipIf(!sqlConfigured)(portable("acme_call through the MCP gate"), { ti
       ["mail.send_draft", ventes, mailVentes, false, send],
       ["mail.send_draft", ventes, mailVentes, false, { ...send, confirm: true }],
       ["mail.send_draft", ventes, mailVentes, true, { ...send, confirm: true, _refusal: "kept" }],
-      ["sellsy.list_estimates", null, null, true, { ctx: CTX, function: "sellsy.list_estimates", _refusal: "before" }],
-      ["[unreadable]", null, null, true, { ctx: CTX, function: "[unreadable]", _refusal: "before" }],
+      ["[unknown]", null, null, true, { ctx: CTX, function: "[unknown]", _refusal: "before" }],
+      ["[unknown]", null, null, true, { ctx: CTX, function: "[unknown]", _refusal: "before" }],
       ["test.write", TEAMS.support.id, null, false, { ctx: CTX, function: "test.write", arguments: { team_id: TEAMS.support.id } }],
     ])
     expect(lines.map((line) => [line.method, line.tool, line.ctx])).toEqual(Array.from({ length: 6 }, () => ["tools/call", `${ref.org.prefix}_call`, CTX]))

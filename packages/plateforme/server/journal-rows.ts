@@ -270,28 +270,15 @@ export function hidesRefusal(reader: JournalReader, line: { user_id: string | nu
   return line.user_id !== reader.userId && isOldRefusal(line, args)
 }
 
-/** Les fonctions qui reçoivent un texte et ne nomment sa page que par un identifiant : la ligne ne dit pas où il est. */
-const TEXT_BY_ID = /^comment(_act)?\.edit$/
-/** Celles dont des arguments coupés peuvent taire la page : `node.write_many` toujours, les autres si elle n'est pas leur premier argument. */
-const TEXT_OF_PAGE = /^(comment|file|node|table|upload)(_act)?\./
-const MANY_PAGES = /^node(_act)?\.write_many$/
-
-/** Vrai pour une ligne servie dont les arguments portent un texte sans dire de quelle page. */
-function unplacedText(target: string | null, args: unknown): boolean {
-  if (target === null) return false
-  if (TEXT_BY_ID.test(target)) return true
-  return TEXT_OF_PAGE.test(target) && isTruncated(args) && (MANY_PAGES.test(target) || !/"arguments":\{"(table|path)":"/.test(args.head))
-}
-
 /**
  * Les arguments et le message d'erreur d'une ligne ne sont pas servis à son lecteur : il n'en est pas
- * l'auteur, et la ligne est un refus qui garde le contenu de l'appel (`keepsRefusedContent`), porte un texte sans dire de
- * quelle page (`unplacedText`), ou vise l'espace personnel d'une autre personne par sa cible, ou par l'un de ses
- * arguments (un appel refusé avant son service n'a pas de cible, un `call` a pour cible sa fonction).
+ * l'auteur, et la ligne est un refus qui garde le contenu de l'appel (`keepsRefusedContent`), ou vise l'espace personnel
+ * d'une autre personne par sa cible, ou par l'un de ses arguments (un appel refusé avant son service n'a pas de cible, un
+ * `call` a pour cible sa fonction). Le droit du lecteur sur les pages nommées se juge à part (`journal-access.ts`).
  */
 export function hidesContent(reader: JournalReader, line: { user_id: string | null; target: string | null; is_error: boolean }, args: unknown): boolean {
   if (line.user_id === reader.userId) return false
-  if (keepsRefusedContent(line, args) || unplacedText(line.target, args)) return true
+  if (keepsRefusedContent(line, args)) return true
   if (line.target !== null && isOthers(reader, handleOf(line.target))) return true
   return handlesIn(args).some((handle) => isOthers(reader, handle))
 }

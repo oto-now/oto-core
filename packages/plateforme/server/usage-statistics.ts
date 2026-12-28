@@ -6,7 +6,8 @@
 // `usage-people.ts`, sur les lectures d'ici.
 import { NODE_PATH_PATTERN, type UsageStatistics, type UsageWeek } from "../schemas"
 import { ACCESS_LEVELS, nodeLevels } from "./access"
-import { REFUSAL_KEY } from "./journal-refusal"
+import { existingFunctions } from "./journal-names"
+import { REFUSAL_KEY, UNKNOWN } from "./journal-refusal"
 import type { PlatformDb } from "./db"
 import type { DirectoryEntry, Membership, RosterTeam } from "./directory"
 import { inTransaction } from "./errors"
@@ -296,6 +297,10 @@ export async function usageStatistics(
   return inTransaction(db, "usageStatistics", async () => {
     const [conversations, targets, counts, people] = await Promise.all([readConversations(db, scope), readTargets(db, scope), readOrgCounts(db, scope), readPeople(db, scope)])
     const { titles, procedures } = await readableNodes(db, identity, targets, people.demands)
-    return aggregateStatistics({ conversations, targets, ...counts, ...people }, { ...input, prefix: identity.org.prefix, titles, procedures })
+    // Une fonction qui n'existe pas (clé collée, nom inventé) se compte sans se nommer.
+    const calls = `${identity.org.prefix}_call`
+    const existing = await existingFunctions(db, identity, targets.filter((row) => row.tool === calls))
+    const named = targets.map((row) => (row.tool !== calls || existing.has(row.target) ? row : { ...row, target: UNKNOWN }))
+    return aggregateStatistics({ conversations, targets: named, ...counts, ...people }, { ...input, prefix: identity.org.prefix, titles, procedures })
   })
 }

@@ -45,7 +45,7 @@ function pagesOfCall(args: unknown): string[] {
 }
 
 /** Ce que la ligne dit toucher, et qu'il faut lire pour la voir ; `null` quand elle touche une page sans dire laquelle. */
-function pagesTouched(line: JudgedLine): string[] | null {
+export function pagesTouched(line: Pick<JudgedLine, "tool" | "target" | "is_error" | "args">): string[] | null {
   const { target, args } = line
   // Un refus construit ne porte aucun contenu : seuls les chemins qu'il nomme se jugent.
   if (target !== null && PAGE_FUNCTION.test(target)) {

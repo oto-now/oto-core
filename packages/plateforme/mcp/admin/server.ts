@@ -19,8 +19,8 @@ import { pseudonymizerFor } from "../../server/pseudonym/service"
 import { gatedOutput } from "../pseudonym"
 import { formatError, formatResult, type ToolResult } from "../result"
 import { MAX_ARGS_CHARS } from "../server"
-import { admittedAs, adminTargetNamed, builtRefusal, markedRefusal, refusalMessage, refusalOf, toolNamed, UNREADABLE } from "../../server/journal-refusal"
-import { ADMIN_INPUTS } from "./inputs"
+import { admittedAs, adminTargetNamed, builtRefusal, markedRefusal, opNamed, refusalMessage, refusalOf, UNREADABLE } from "../../server/journal-refusal"
+import { ADMIN_INPUTS, opsOf } from "./inputs"
 import { runHostTool, type AdminHostTool } from "./host-tools"
 import { MAX_NAME_CHARS, runAdminOp, type AdminOutput, type OpTable, type OpTrace } from "./ops"
 import { ADMIN_INSTRUCTIONS, ADMIN_SERVER_VERSION, adminToolKey, buildAdminTools, type AdminToolKey } from "./tools"
@@ -142,7 +142,7 @@ async function runAdminCall(deps: AdminMcpDeps, name: string, args: Record<strin
   const opened = misshapen
     ? { ...adminJournalEntry(deps.caller, { method: "tools/call", params: {}, userAgent: deps.userAgent }), args_chars: null }
     : adminJournalEntry(deps.caller, { method: "tools/call", params: args, userAgent: deps.userAgent })
-  const op = typeof args.op === "string" ? toolNamed(args.op) : name === "admin_context" ? "ctx" : null
+  const op = typeof args.op === "string" ? opNamed(args.op, opsOf(name, deps.hostTools)) : name === "admin_context" ? "ctx" : null
   // `admin_context` n'a pas de `ctx` : sa ligne porte le code qu'il émet, ou aucun.
   const known = adminToolKey(name) !== null || deps.hostTools?.some((tool) => tool.name === name)
   const entry: AdminJournalEntry = { ...opened, tool: known ? name : UNREADABLE, op, ctx: name === "admin_context" ? null : ctxOfArgs(args) }
@@ -164,7 +164,7 @@ async function runAdminCall(deps: AdminMcpDeps, name: string, args: Record<strin
     const key = adminToolKey(name)
     const host = deps.hostTools?.find((tool) => tool.name === name)
     const declared = key ? Object.keys(ADMIN_INPUTS[key].shape) : host ? ["ctx", ...Object.keys(host.inputSchema.shape)] : []
-    const opening = refusalOf(misshapen ? {} : args, declared)
+    const opening = refusalOf(misshapen ? {} : args, declared, op, "op")
     const refusal = builtRefusal(trace.admitted ? admittedAs(opening, "tool") : opening, failure.code)
     const kept = refusal
       ? { args: markedRefusal(refusal.args, trace.admitted ? "after" : "before"), error: journalError(failure.code, refusalMessage(refusal, failure)) }

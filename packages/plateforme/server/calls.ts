@@ -306,7 +306,7 @@ export async function runCall(deps: CallDeps, input: CallInput): Promise<CallOut
     if (trace.refusal) trace.refusal = { ...trace.refusal, reason: "Unknown function." }
     throw unknownFunction(functions, input.function, prefix)
   }
-  if (trace.refusal) trace.refusal = withFunction(trace.refusal, input.arguments, argumentNames(fn.schema))
+  if (trace.refusal) trace.refusal = withFunction(trace.refusal, { name: fn.name, declared: argumentNames(fn.schema) }, input.arguments)
   const active = await deps.activeConnectors()
   if (!isActive(fn, active)) throw await notEnabled(deps, fn)
   // Payé par la clé de l'hôte : visible, mais appelable seulement une fois adopté par un administrateur.
@@ -463,7 +463,7 @@ export async function runRead(deps: CallDeps, input: ReadNodeInput & ReadRunFiel
   const functions = deps.functions ?? (await orgAssistantFunctions(deps.db, deps.identity))
   const fn = findFunction(functions, call.function.trim().toLowerCase())
   if (fn && !runsByRead(fn)) {
-    if (deps.trace?.refusal) deps.trace.refusal = { ...withFunction(deps.trace.refusal, call.arguments, argumentNames(fn.schema)), reason: "Not a function that read runs." }
+    if (deps.trace?.refusal) deps.trace.refusal = { ...withFunction(deps.trace.refusal, { name: fn.name, declared: argumentNames(fn.schema) }, call.arguments), reason: "Not a function that read runs." }
     throw notPureRead(fn, call, prefix)
   }
   return runCall({ ...deps, functions }, call)

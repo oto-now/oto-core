@@ -20,7 +20,8 @@ import { memberDirectory, teamRoster, type Membership, type RosterTeam } from ".
 import { inTransaction, PlatformError } from "./errors"
 import type { Identity } from "./identity"
 import { cut } from "./journal"
-import { REFUSAL_KEY, targetNamed } from "./journal-refusal"
+import { REFUSAL_KEY, targetNamed, UNKNOWN } from "./journal-refusal"
+import { existingFunctions } from "./journal-names"
 import { withheldLines } from "./journal-access"
 import { bareTool, errorCode, errorFor, hidesContent, journalReader } from "./journal-rows"
 import { usageStatistics } from "./usage-statistics"
@@ -302,11 +303,18 @@ async function summaryOf(db: PlatformDb, identity: Identity, query: UsageQuery):
   const lines = read.slice(0, USAGE_MAX_LINES)
   const [procedures, hidden] = await Promise.all([readProcedures(db, identity, lines), hiddenFailures(db, identity, lines)])
   const reader = journalReader(identity)
+  const calls = lines.filter((line) => line.tool === `${identity.org.prefix}_call`)
+  const existing = await existingFunctions(db, identity, calls.map((line) => ({ target: line.target, calls: 1, errors: line.is_error ? 1 : 0 })))
+  /** La cible montrée : la fonction d'un appel si elle existe, sinon `[unknown]` ; ailleurs, l'auteur relit ce qu'il a écrit. */
+  const shown = (line: UsageLine) => {
+    if (line.target === null) return null
+    if (line.tool === `${identity.org.prefix}_call`) return existing.has(line.target) ? line.target : UNKNOWN
+    return line.old_refusal && line.user_id !== reader.userId ? targetNamed(line.target) : line.target
+  }
   // Les messages tels que l'appelant les lit, avant la coupe à 120 caractères, comme au journal (D52).
   const seen = lines.map((line) => ({
     ...line,
-    // La fonction d'un refus ancien d'une autre personne : son nom s'il en a la forme, comme une ligne d'aujourd'hui.
-    target: line.old_refusal && line.user_id !== reader.userId ? targetNamed(line.target) : line.target,
+    target: shown(line),
     error: errorFor(reader, line.user_id, line.error),
   }))
   const aggregate = aggregateUsage(seen, procedures, identity.org.prefix, hidden)

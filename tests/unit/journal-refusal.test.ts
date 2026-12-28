@@ -11,6 +11,7 @@ import { registerConnectors } from "../../packages/plateforme/server/connectors/
 import type { PlatformDb } from "../../packages/plateforme/server/db"
 import type { Identity } from "../../packages/plateforme/server/identity"
 import { failedEntry, openedEntry } from "../../packages/plateforme/server/journal"
+import { pagesTouched } from "../../packages/plateforme/server/journal-access"
 import { hidesContent } from "../../packages/plateforme/server/journal-rows"
 import { isOldRefusal, keepsRefusedContent, refusalOf } from "../../packages/plateforme/server/journal-refusal"
 import { connectDeps } from "../helpers/mcp"
@@ -176,7 +177,7 @@ describe("a line read by someone else than its author", () => {
     expect(keepsRefusedContent({ is_error: false }, {})).toBe(false)
   })
 
-  it.each<[string, { target: string; is_error: boolean }, unknown, boolean]>([
+  it.each<[string, { tool?: string; target: string; is_error: boolean }, unknown, boolean]>([
     ["an edited comment", { target: "comment.edit", is_error: false }, { arguments: { comment: ID, text: TEXT } }, true],
     ["the same by its former name", { target: "comment_act.edit", is_error: false }, { arguments: { comment: ID, text: TEXT } }, true],
     ["a comment that names its page", { target: "comment.add", is_error: false }, { arguments: { path: "ventes/a", text: TEXT } }, false],
@@ -186,13 +187,14 @@ describe("a line read by someone else than its author", () => {
     ["cut arguments run by read", { target: "table.rows", is_error: false }, cut('{"path":"table.rows","arguments":{"q":"'), true],
     ["several pages, cut", { target: "node.write_many", is_error: false }, cut('{"arguments":{"pages":[{"path":"ventes/a","ops":['), true],
     ["cut arguments of a third party", { target: "gmail.create_draft", is_error: false }, cut('{"arguments":{"text":"'), false],
-    ["a cut page: the target names it", { target: "ventes/a", is_error: false }, cut('{"ops":['), false],
-    ["a built refusal", { target: "comment.edit", is_error: true }, { _refusal: "after" }, true],
+    ["a cut page: the target names it", { tool: "write", target: "ventes/a", is_error: false }, cut('{"ops":['), false],
+    ["a built refusal, without any content", { target: "comment.edit", is_error: true }, { _refusal: "after" }, false],
     ["a built refusal of a table", { target: "table.write", is_error: true }, { _refusal: "after" }, false],
     ["a refusal that keeps its content", { target: "table.write", is_error: true }, { arguments: { table: "ventes/t" }, _refusal: "kept" }, true],
   ])("should be hidden or not: %s", (_case, call, args, hidden) => {
     const line = { user_id: "lea", ...call }
-    expect(hidesContent({ userId: "ada", handle: "ada" }, line, args)).toBe(hidden)
+    // Un contenu gardé, ou une page que rien ne dit ; une page nommée se juge ensuite sur les droits du lecteur, en base.
+    expect(hidesContent({ userId: "ada", handle: "ada" }, line, args) || pagesTouched({ tool: "call", ...line, args }) === null).toBe(hidden)
     expect(hidesContent({ userId: "lea", handle: "lea" }, line, args)).toBe(false)
   })
 })
