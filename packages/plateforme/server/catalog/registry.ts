@@ -174,6 +174,7 @@ export const NATIVE_READ_RUNS: ReadonlySet<string> = new Set([
   "member.list",
   "node.access",
   "node.check",
+  "node.count",
   "node.describe",
   "node.tree",
   "private_api.read",
