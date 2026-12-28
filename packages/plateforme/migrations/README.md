@@ -932,59 +932,78 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
      l'appelle sans clé et ne rend rien pour un connecteur privé. Aucune ligne réécrite. Le paquet précédent ne lit rien
      d'elle ; le paquet sans elle échoue sur le départ de tout consentement, dont il écrit les deux colonnes. À appliquer avec
      le paquet. Rien à relancer avant. Rollback dans le fichier.
-- `20261224113000_platform_adresse_des_fichiers_en_transit.sql` (fichiers et stockage, § Fichier en transit, « Adresse de
-  l'objet ») : `files.transit_object` et `file_removals.transit_object` (`false` par défaut), contrainte
-  `files_transit_object_check` (jamais sur un fichier joint) ; `files_queue_removal` et `keep_transit_file`
-  re-versionnées (mêmes signatures, mêmes privilèges) ; `keep_copied_transit_file` et `purge_transit_objects`, neuves.
-  **Elle s'applique avant que le nouveau code serve** : sans elle, aucun fichier en transit n'entre ni ne se lit, et
-  `transit purge` échoue sans rien supprimer. Additive, aucune ligne réécrite : le paquet d'avant marche avec, tant
-  qu'aucune ligne ne vaut `true`. Rien à relancer avant. Rollback dans le fichier.
-- `20261225084500_platform_corbeille_d_equipe.sql` (droits d'accès, § suppression d'une équipe) : `erase_team_trash`
-  re-versionnée, même signature, mêmes privilèges : une page Privée partie à la corbeille avec un dossier de l'équipe passe
-  dans l'espace personnel de sa propriétaire, toujours à la corbeille et à la même date, au lieu d'être effacée. Ni table ni
-  colonne, aucune ligne réécrite. Le paquet précédent marche avec ; sa confirmation compte encore ces pages. Rien à relancer
-  avant. Rollback dans le fichier.
-- `20261228043000_platform_origine_des_contenus.sql` (transfert d'arborescence, § Dates et auteur d'origine) : tables
-  `node_origins` et `row_origins`, lues avec leur contenu, écrites par `take_over_node` et `take_over_rows` seules (rôle
-  du serveur). Additive, aucune ligne réécrite : le paquet précédent marche avec. **Elle s'applique avant que le nouveau code
-  serve.** Rien à relancer avant. Rollback dans le fichier.
-- `20261228165000_platform_liaisons_simultanees.sql` (connecteurs et comptes § Compte de l'hôte et compte rattaché) : la
-  surcharge `link_hosted_account(…, p_seats_max integer, p_named boolean)`, `security definer` accordée au rôle du
-  serveur seul : `p_named` vrai (l'identifiant que porte l'adresse de retour), la demande ouverte d'une autre
-  personne ne refuse plus la liaison ; la signature à cinq paramètres, re-versionnée, l'appelle avec `p_named` faux et
-  garde son comportement. Additif, aucune ligne réécrite ; le paquet sans elle échoue au retour de tout branchement
-  hébergé. Rien à relancer avant. Rollback dans le fichier.
-- `20261228180000_platform_compte_reactive_hors_file.sql` (connecteurs et comptes § Sièges désignés) :
-  `keep_hosted_account(compte)`, `security definer` accordée au rôle du serveur seul : le compte relié qu'une réactivation
-  va écrire sort de `hosted_releases`, sous le verrou de son identifiant. Une reprise unique en sort les identifiants
-  qu'un compte en usage porte déjà. Additif ; le paquet sans elle échoue à la réactivation d'un compte. Rien à relancer
-  avant. Rollback dans le fichier.
-- `20261228203000_platform_second_facteur_exige.sql` (non publiée) : une organisation peut exiger un second facteur
-  (`second_factor_orgs`, `second_factor_since`, `set_second_factor`). Éteint partout. À appliquer avant le paquet, dont toute
-  requête échoue sans elle ; le paquet précédent continue de servir, sans connaître l'exigence : n'en poser aucune avant que
-  toutes les instances servent ce paquet. Rollback dans le fichier.
-- `20261229100000_platform_acces_de_l_equipe.sql` (non publiée ; accès de l'équipe plateforme, décision d'Alexis du 2026-12-25) : `platform_grants.expires_at` (7 jours par défaut ; un accès déjà ouvert garde une échéance nulle et
-  reste ouvert), jugée dans `is_org_admin`, `member_orgs`, `node_level_of`, `account_level_of` et `open_entry_gate` ;
-  `platform_orgs` (les organisations de l'équipe) ; `staff_closed_connectors` (les sept connecteurs Google) ;
-  `former_platform_staff` (qui a quitté l'équipe, pour qui ils restent fermés ; `forget_user` l'efface) ;
-  `open_platform_access`, `create_org` avec un motif, `staff_seat_refused`, `staff_invite_refused` (chez un client, l'équipe
-  n'invite et ne promeut que le premier administrateur, jugé aussi dans `invitations` et `members`), `staff_last_admin_refused` (ni ne retire le dernier),
-  `my_closed_connectors` ; `claim_org_admin` refusé chez un client ; `set_second_factor`, ouvert à l'équipe dans ses propres organisations ; `admin_journal` lu de l'équipe plateforme seule. Le
-  paquet précédent continue de servir, sauf nommer l'appelant administrateur d'un client, et inviter ou promouvoir au-delà de son premier administrateur (refusés, sans
-  rien écrire). Après
-  elle : marquer les organisations de l'équipe (`oto-platform access own-org`), puis, sur décision, dater les accès d'avant
-  (`oto-platform access date`). Rollback dans le fichier.
-- `20261229100500_platform_equipe_dans_les_membres.sql` (non publiée) : `staff_among_members`, les membres d'une organisation
-  qui sont de l'équipe plateforme, lue par la liste des membres. Une fonction neuve, aucun droit changé ; après
-  `20261229100000`, dont elle lit `is_platform_org`. À appliquer avant le paquet, dont la liste des membres échoue sans
-  elle ; le paquet précédent ne l'appelle pas. Rollback dans le fichier.
-- `20261229101000_platform_dossier_d_equipe.sql` (nœuds et arbre, #445) : `teams.root_node_id`, le dossier de l'équipe par
-  son identifiant, au lieu de l'adresse déduite de son slug ; remplie pour chaque équipe, puis écrite par la base seule
-  (`teams_root_sync`). `is_context_path`, `nodes_guard`, `nodes_gesture_guard`, `teams_tree_cleanup` et
-  `erase_team_trash` re-versionnées, mêmes signatures, mêmes privilèges ; `teams` s'insère désormais
-  colonne par colonne. Aucune adresse ni aucun droit ne change. S'arrête sans rien écrire si une équipe n'a
-  pas son dossier à l'adresse de son slug. Additive : le paquet précédent marche avec. **Elle s'applique avant que le nouveau
-  code serve.** Rien à relancer avant. Rollback dans le fichier.
+- `20261229101500_v3_6_0.sql` (version 3.6.0 ; un seul fichier de migration par version publiée, fiche D124) : les
+  neuf migrations ajoutées depuis 3.5.0, écrites une par chantier pendant le développement puis réunies avant le tag,
+  au contenu identique, dans l'ordre de leurs horodatages (`scripts/reunir-migrations.mjs`) ; une bannière nomme le
+  fichier d'origine de chaque partie, et chaque partie garde son retour arrière à sa fin (aucune ligne changée ;
+  une seule ajoutée, en tête du fichier : `SET LOCAL lock_timeout = '5s'`) :
+  pour défaire, les parties dans l'ordre inverse. Aucune version publiée ne portait les neuf fichiers d'origine
+  (§ « Hôtes qui avaient appliqué une migration de la 3.6.0 »). **Elle s'applique avant que le nouveau code serve**, après
+  `20261222165359_v3_5_0.sql` : sans elle, toute requête du nouveau code échoue. **Avant de l'appliquer, compter les équipes
+  sans dossier** (§ « Avant la 3.6.0 : une équipe sans dossier ») : une seule arrête le fichier entier, sans rien écrire.
+  Le paquet 3.5.0 marche sur la base migrée, sauf ce que la partie 7 refuse désormais à l'équipe plateforme. Lignes
+  existantes changées : `teams.root_node_id` rempli (partie 9), et les entrées de `hosted_releases` qu'un compte en usage
+  porte encore supprimées (partie 5) ; rien d'autre n'est réécrit ni supprimé. Elle tient un instant, jusqu'à sa validation,
+  `files`, `file_removals`, `teams`, `members`, `platform_grants` et `admin_journal` (leurs lectures aussi), et les écritures
+  de `nodes`, `blocks`, `orgs`, `platform_staff` et `invitations` : à lancer à un moment calme. Si une autre transaction lui fait attendre
+  un verrou 5 s, elle échoue sans rien écrire (« canceling statement due to lock timeout ») et se relance. Il y faut une
+  transaction pour le fichier entier, celle de `migrations apply`, de `supabase db push` ou de `psql --single-transaction` ;
+  par `psql` sans cette option, l'attente n'est pas bornée, et un échec en cours de route laisse une base à moitié migrée.
+  Aussitôt après : marquer les organisations de l'équipe (`oto-platform access own-org`, partie 7). D'ici là, quel que soit
+  le paquet servi, un membre de l'équipe plateforme n'y emploie plus les comptes Google partagés, seulement les siens.
+  1. `20261224113000_platform_adresse_des_fichiers_en_transit.sql` (fichiers et stockage, § Fichier en transit, « Adresse de
+     l'objet ») : `files.transit_object` et `file_removals.transit_object` (`false` par défaut), contrainte
+     `files_transit_object_check` (jamais sur un fichier joint) ; `files_queue_removal` et `keep_transit_file`
+     re-versionnées (mêmes signatures, mêmes privilèges) ; `keep_copied_transit_file` et `purge_transit_objects`, neuves.
+     **Elle s'applique avant que le nouveau code serve** : sans elle, aucun fichier en transit n'entre ni ne se lit, et
+     `transit purge` échoue sans rien supprimer. Additive, aucune ligne réécrite : le paquet d'avant marche avec, tant
+     qu'aucune ligne ne vaut `true`. Rien à relancer avant. Rollback dans le fichier.
+  2. `20261225084500_platform_corbeille_d_equipe.sql` (droits d'accès, § suppression d'une équipe) : `erase_team_trash`
+     re-versionnée, même signature, mêmes privilèges : une page Privée partie à la corbeille avec un dossier de l'équipe passe
+     dans l'espace personnel de sa propriétaire, toujours à la corbeille et à la même date, au lieu d'être effacée. Ni table ni
+     colonne, aucune ligne réécrite. Le paquet précédent marche avec ; sa confirmation compte encore ces pages. Rien à relancer
+     avant. Rollback dans le fichier.
+  3. `20261228043000_platform_origine_des_contenus.sql` (transfert d'arborescence, § Dates et auteur d'origine) : tables
+     `node_origins` et `row_origins`, lues avec leur contenu, écrites par `take_over_node` et `take_over_rows` seules (rôle
+     du serveur). Additive, aucune ligne réécrite : le paquet précédent marche avec. **Elle s'applique avant que le nouveau code
+     serve.** Rien à relancer avant. Rollback dans le fichier.
+  4. `20261228165000_platform_liaisons_simultanees.sql` (connecteurs et comptes § Compte de l'hôte et compte rattaché) : la
+     surcharge `link_hosted_account(…, p_seats_max integer, p_named boolean)`, `security definer` accordée au rôle du
+     serveur seul : `p_named` vrai (l'identifiant que porte l'adresse de retour), la demande ouverte d'une autre
+     personne ne refuse plus la liaison ; la signature à cinq paramètres, re-versionnée, l'appelle avec `p_named` faux et
+     garde son comportement. Additif, aucune ligne réécrite ; le paquet sans elle échoue au retour de tout branchement
+     hébergé. Rien à relancer avant. Rollback dans le fichier.
+  5. `20261228180000_platform_compte_reactive_hors_file.sql` (connecteurs et comptes § Sièges désignés) :
+     `keep_hosted_account(compte)`, `security definer` accordée au rôle du serveur seul : le compte relié qu'une réactivation
+     va écrire sort de `hosted_releases`, sous le verrou de son identifiant. Une reprise unique en sort les identifiants
+     qu'un compte en usage porte déjà. Additif ; le paquet sans elle échoue à la réactivation d'un compte. Rien à relancer
+     avant. Rollback dans le fichier.
+  6. `20261228203000_platform_second_facteur_exige.sql` : une organisation peut exiger un second facteur
+     (`second_factor_orgs`, `second_factor_since`, `set_second_factor`). Éteint partout. À appliquer avant le paquet, dont toute
+     requête échoue sans elle ; le paquet précédent continue de servir, sans connaître l'exigence : n'en poser aucune avant que
+     toutes les instances servent ce paquet. Rollback dans le fichier.
+  7. `20261229100000_platform_acces_de_l_equipe.sql` (accès de l'équipe plateforme, décision d'Alexis du 2026-12-25) : `platform_grants.expires_at` (7 jours par défaut ; un accès déjà ouvert garde une échéance nulle et
+     reste ouvert), jugée dans `is_org_admin`, `member_orgs`, `node_level_of`, `account_level_of` et `open_entry_gate` ;
+     `platform_orgs` (les organisations de l'équipe) ; `staff_closed_connectors` (les sept connecteurs Google) ;
+     `former_platform_staff` (qui a quitté l'équipe, pour qui ils restent fermés ; `forget_user` l'efface) ;
+     `open_platform_access`, `create_org` avec un motif, `staff_seat_refused`, `staff_invite_refused` (chez un client, l'équipe
+     n'invite et ne promeut que le premier administrateur, jugé aussi dans `invitations` et `members`), `staff_last_admin_refused` (ni ne retire le dernier),
+     `my_closed_connectors` ; `claim_org_admin` refusé chez un client ; `set_second_factor`, ouvert à l'équipe dans ses propres organisations ; `admin_journal` lu de l'équipe plateforme seule. Le
+     paquet précédent continue de servir, sauf employer un compte Google partagé (équipe plateforme, dans toute organisation qui n'est pas marquée la sienne), nommer l'appelant administrateur d'un client, et inviter ou promouvoir au-delà de son premier administrateur (refusés, sans
+     rien écrire). Après
+     elle : marquer les organisations de l'équipe (`oto-platform access own-org`), puis, sur décision, dater les accès d'avant
+     (`oto-platform access date`). Rollback dans le fichier.
+  8. `20261229100500_platform_equipe_dans_les_membres.sql` : `staff_among_members`, les membres d'une organisation
+     qui sont de l'équipe plateforme, lue par la liste des membres. Une fonction neuve, aucun droit changé ; après
+     `20261229100000`, dont elle lit `is_platform_org`. À appliquer avant le paquet, dont la liste des membres échoue sans
+     elle ; le paquet précédent ne l'appelle pas. Rollback dans le fichier.
+  9. `20261229101000_platform_dossier_d_equipe.sql` (nœuds et arbre, #445) : `teams.root_node_id`, le dossier de l'équipe par
+     son identifiant, au lieu de l'adresse déduite de son slug ; remplie pour chaque équipe, puis écrite par la base seule
+     (`teams_root_sync`). `is_context_path`, `nodes_guard`, `nodes_gesture_guard`, `teams_tree_cleanup` et
+     `erase_team_trash` re-versionnées, mêmes signatures, mêmes privilèges ; `teams` s'insère désormais
+     colonne par colonne. Aucune adresse ni aucun droit ne change. S'arrête sans rien écrire si une équipe n'a
+     pas son dossier à l'adresse de son slug. Additive : le paquet précédent marche avec. **Elle s'applique avant que le nouveau
+     code serve.** Rien à relancer avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 
@@ -1389,6 +1408,44 @@ posée comme au § « marquer la ligne de base V1 appliquée » :
   fichier d'origine manque (sa bannière le nomme), puis le cas précédent.
 
 Les copies des trois dans `supabase/migrations/` de l'hôte se suppriment : `migrations sync` ajoute, il ne retire rien.
+
+## Avant la 3.6.0 : une équipe sans dossier
+
+La partie 9 de `20261229101500_v3_6_0.sql` s'arrête, et le fichier entier avec elle, si une équipe n'a pas son propre dossier à l'adresse
+de son slug (« team(s) without their own folder at the path of their slug »). Rien n'est alors écrit, mais la version ne se
+monte pas. À compter avant, en lecture seule, sur la connexion d'administration (la RLS cacherait des lignes à une autre) :
+
+```sql
+select count(*) from platform.teams t
+ where not exists (select 1 from platform.nodes n
+                    where n.org_id = t.org_id and n.path = t.slug and n.owner_kind = 'team' and n.owner_team_id = t.id);
+```
+
+Zéro : la migration passe. Sinon, réparer chaque équipe d'abord (un dossier à elle à cette adresse, et son Contexte).
+
+## Hôtes qui avaient appliqué une migration de la 3.6.0
+
+Les neuf fichiers d'origine de `20261229101500_v3_6_0.sql` (`20261224113000`, `20261225084500`, `20261228043000`, `20261228165000`, `20261228180000`,
+`20261228203000`, `20261229100000`, `20261229100500`, `20261229101000`) n'ont été publiés par aucune version : seule une
+base de développement, une base d'essai d'un hôte qui épinglait un commit de `main`, ou une base de test, a pu en
+appliquer. Comme pour la 3.5.0 (§ « Hôtes qui avaient appliqué une migration de la 3.5.0 »), par qui exploite la base,
+jamais par la CI, à la racine d'un dépôt dont `supabase/migrations/` porte `20261229101500_v3_6_0.sql` et plus aucun des neuf
+fichiers, `DB_URL` posée comme au § « marquer la ligne de base V1 appliquée » :
+
+- **Base locale de test** : `pnpm db:local --reset` la recrée, rien d'autre.
+- **Les neuf appliquées** (`supabase migration list` les montre côté base) : seul l'historique change.
+
+  ```bash
+  npx supabase migration repair --db-url "$DB_URL" --status reverted 20261224113000 20261225084500 20261228043000 20261228165000 20261228180000 20261228203000 20261229100000 20261229100500 20261229101000
+  npx supabase migration repair --db-url "$DB_URL" --status applied 20261229101500
+  npx supabase migration list --db-url "$DB_URL"
+  npx supabase db push --db-url "$DB_URL" --dry-run   # « Remote database is up to date »
+  ```
+
+- **Une partie seulement** : appliquer d'abord, à la main et dans l'ordre, les parties du fichier de version dont le
+  fichier d'origine manque (sa bannière le nomme), puis le cas précédent.
+
+Les copies des neuf dans `supabase/migrations/` de l'hôte se suppriment : `migrations sync` ajoute, il ne retire rien.
 
 ## Hôtes dont la base porte une migration plus récente que celles d'une version
 

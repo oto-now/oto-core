@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261229101000_platform_dossier_d_equipe",
+  "derniere_migration": "20261229101500_v3_6_0",
   "roles": [
     "PUBLIC",
     "anon",

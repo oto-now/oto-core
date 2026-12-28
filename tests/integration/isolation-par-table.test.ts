@@ -289,7 +289,7 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
       x: none,
       // L'accès plateforme en cours compte comme appartenance (`member_orgs`, H73).
       sa: inA,
-      // Le journal d'administration ne se lit que de l'équipe plateforme (20261229100000).
+      // Le journal d'administration ne se lit que de l'équipe plateforme (20261229101500).
       beaInB: { ...(await keysOf(service, scopeB)), admin_journal: [] },
     })
     const staff = [people.s0.id, people.sa.id].sort()

@@ -392,7 +392,7 @@ function ownsPersonalAccount(caller: Caller, owner: Owner): boolean {
  * d'un compte de connecteur). Le propriétaire d'un compte personnel y échappe : il le gère avant toute règle, de
  * personne, d'équipe ou d'organisation, sur toutes les surfaces (décidé le 19/10) ; partager son compte à sa propre
  * équipe ne lui en retire donc pas la gestion. Même calcul, étape par étape et dans le même ordre, que
- * `platform.account_level_of` (migration 20261229100000), qui juge en base l'auteur d'une règle de compte. Un membre de
+ * `platform.account_level_of` (migration 20261229101500), qui juge en base l'auteur d'une règle de compte. Un membre de
  * l'équipe plateforme n'a aucun niveau sur les comptes d'un connecteur qui lui est fermé chez ce client
  * (`closedConnectors`, `acces-de-l-equipe-plateforme.md`), quels que soient son rôle et les partages ; le sien lui reste.
  */

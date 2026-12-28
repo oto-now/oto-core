@@ -1,6 +1,6 @@
 // @vitest-environment node
 // L'accès de l'équipe plateforme à une organisation (`docs/conception/acces-de-l-equipe-plateforme.md` ; migration
-// 20261229100000), sur une vraie base : il prend fin seul, jugé à chaque appel ; il se renouvelle et se rouvre avec un
+// 20261229101500), sur une vraie base : il prend fin seul, jugé à chaque appel ; il se renouvelle et se rouvre avec un
 // motif ; il ne se change pas en place permanente ; il n'ouvre aucun compte Google du client, par aucun chemin
 // (assistant, écran, administration, tâche différée) ; et le journal d'administration ne se lit que de l'équipe.
 import { randomUUID } from "crypto"
