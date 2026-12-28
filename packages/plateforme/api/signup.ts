@@ -7,6 +7,7 @@ import { signUp, type SignupOptions, type SignupResult } from "../server/admin/s
 import { PlatformError } from "../server/errors"
 import { resolveIdentity } from "../server/identity"
 import { loggedArgs, writeJournal } from "../server/journal"
+import { launched } from "../server/journal-live"
 import { readJson } from "./json-body"
 import { errorResponse, type VerifiedSession } from "./session"
 
@@ -57,9 +58,7 @@ export async function signupResponse(
   }
   if (result.created) {
     const created = result
-    const task = () => journalSignup({ session, request, body, started }, created)
-    if (options.defer) options.defer(task)
-    else void task()
+    void launched(() => journalSignup({ session, request, body, started }, created), options.defer)
   }
   return Response.json({ data: result }, { status: result.created ? 201 : 200 })
 }

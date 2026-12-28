@@ -244,6 +244,9 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? name : `${name} (${SQL_SKIP_REAS
       const mark = `mark-${hex()}`
       await seed.admin`insert into platform.admin_journal (user_id, method, tool, op, org_id, target) values
         (${staff.id}, 'tools/call', 'admin_node', 'get', ${org.id}, ${`${mark}-closed`}), (${staff.id}, 'tools/call', 'admin_node', 'get', ${other.id}, ${`${mark}-open`})`
+      // Un geste commencé que rien n'achève, dans l'organisation qui l'exige : tu comme ses autres lignes.
+      await seed.admin`insert into platform.admin_journal (user_id, method, tool, op, org_id, target, args) values
+        (${staff.id}, 'tools/call:started', 'admin_node', 'move', ${org.id}, ${`${mark}-begun`}, ${seed.admin.json({ _started: mark })})`
       const via = async (proof?: unknown) => {
         const bearer = await token(staff, proof)
         const session = await connectAdminMcp(await openAdminRequest({ accessToken: bearer, claims: await claimsOf(bearer), userAgent: "vitest", origin: "https://cell.example.test" }))
@@ -268,10 +271,12 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? name : `${name} (${SQL_SKIP_REAS
       }
       const log = (await without("admin_journal", "admin_log")).text
       expect(log).not.toContain(`${mark}-closed`)
+      expect(log).not.toContain(`${mark}-begun`)
       expect(log).toContain(`${mark}-open`)
       expect(log).toMatch(leftOut)
       const whole = (await proven("admin_journal", "admin_log")).text
       expect(whole).toContain(`${mark}-closed`)
+      expect(whole.split("\n").find((line) => line.includes(`${mark}-begun`))).toContain("STARTED, end unknown")
       expect(whole).not.toMatch(leftOut)
     })
 

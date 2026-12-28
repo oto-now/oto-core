@@ -87,6 +87,7 @@ export const SUPERVISION_OPS = {
     schema: z.object({}),
     org: "none",
     twoStep: false,
+    reads: true,
     summary: `Lists every organisation of this platform, platform access or not: members, teams, calls over the last ${SUPERVISION_DAYS} days, active connectors, accounts. Never a key nor any content.`,
     example: {},
     refusals: [],
@@ -97,6 +98,7 @@ export const SUPERVISION_OPS = {
     // Nommée, jamais résolue par l'accès daté (N9) : `readPlatformOrg` décide, pour l'équipe plateforme entière.
     org: "named",
     twoStep: false,
+    reads: true,
     summary:
       "Reads any organisation of this platform, platform access or not: its members and their role, and its accounts by connector and owner (organisation, team or person), with their state and mode. Never a key, an account label nor any content.",
     example: { org: "acme" },

@@ -23,6 +23,7 @@ import type { PlatformDb } from "../../packages/plateforme/server/db"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import { resolveIdentity, type Identity } from "../../packages/plateforme/server/identity"
 import { consentConnector, leveledConsentConnector, TEST_APPLICATION } from "../factories/described-connector"
+import { outcomes } from "../helpers/issues-du-journal"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { oauthProvider } from "../helpers/oauth-provider"
 import { hex } from "../helpers/plateforme"
@@ -136,9 +137,9 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     if (!person) throw new Error(`no person ${caller}`)
     return callFunction(person.db, person.identity, { function: `${CONNECTOR}.list_contacts`, account }, { origin: origin() })
   }
-  const journal = (tool: string) =>
-    admin<{ target: string | null; is_error: boolean; error: string | null; args: unknown }[]>`
-      select target, is_error, error, args from platform.journal where org_id = ${o.org.id} and tool = ${tool} order by id`
+  const journal = async (tool: string) =>
+    outcomes(await admin<{ method: string; target: string | null; is_error: boolean; error: string | null; args: unknown }[]>`
+      select method, target, is_error, error, args from platform.journal where org_id = ${o.org.id} and tool = ${tool} order by id`)
 
   beforeAll(async () => {
     process.env.PLATFORM_VAULT_KEY = randomBytes(32).toString("base64")

@@ -139,6 +139,7 @@ export const SEAT_OPS: OpTable = {
     schema: z.object(onConnector),
     org: "target",
     twoStep: false,
+    reads: true,
     summary:
       "Lists the designated seats of a connector paid by the host's key: the host's ceiling, who is designated (in order, since when, by whom, linked or not, within the ceiling or not) and the linked accounts.",
     example: { org: "acme", connector: "messaging" },

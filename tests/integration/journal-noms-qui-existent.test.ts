@@ -9,6 +9,7 @@ import { usageSummary } from "../../packages/plateforme/server/usage"
 import { connectMcp } from "../helpers/mcp"
 import { createLocalFixtures } from "../helpers/session-locale"
 import { testAdminSql } from "../helpers/sql"
+import { outcomes } from "../helpers/issues-du-journal"
 
 const SETUP = 180_000
 /** La forme d'une clé, que rien ne distingue d'un nom. */
@@ -47,7 +48,7 @@ describe("the names and texts of a refused request", () => {
     const answer = (await response.json()) as { error?: { message: string } }
     await Promise.all(tasks.map((task) => task()))
     const [line] = await sql<Line[]>`select tool, target, error, args from platform.journal where org_id = ${ref.org.id} and method = 'api' order by id desc limit 1`
-    return { status: response.status, message: answer.error?.message ?? null, line }
+    return { status: response.status, message: answer.error?.message ?? null, line: outcomes([line])[0] }
   }
 
   it("should keep the function of a refused call only when it exists, and never name another in the usage", async () => {

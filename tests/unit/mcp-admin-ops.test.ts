@@ -751,7 +751,7 @@ describe.skipIf(!sqlConfigured)(portable("admin MCP on a real database"), { time
         await fresh.session.flush()
         const operations = await seed.admin<Row[]>`
           select tool, op, org_id, target, is_error from platform.admin_journal
-           where user_id = ${sam} and id > ${mark} and tool is distinct from 'admin_context' order by id`
+           where user_id = ${sam} and id > ${mark} and method = 'tools/call' and tool is distinct from 'admin_context' order by id`
         expect(admin.readable([...operations]).map((line) => [line.tool, line.op, line.org_id, line.target, line.is_error])).toEqual([
           ["admin_node", "rules", ORGS.acme.id, "ventes", false],
           ["admin_connector", "activate", ORGS.acme.id, "mail", false],
@@ -877,7 +877,7 @@ describe.skipIf(!sqlConfigured)(portable("admin MCP on a real database"), { time
       await session.flush()
       const lines = await mine.seed.admin<{ op: string; target: string | null; is_error: boolean }[]>`
         select op, target, is_error from platform.admin_journal
-         where user_id = ${mine.admin.persons.sam.id} and id > ${mark} and tool = 'admin_connector' order by id`
+         where user_id = ${mine.admin.persons.sam.id} and id > ${mark} and method = 'tools/call' and tool = 'admin_connector' order by id`
       // La définition n'est jamais copiée au journal : son empreinte et sa taille seulement (une purge n'a rien à y effacer).
       const text = JSON.stringify(erpDefinition())
       const [saved] = await mine.seed.admin<{ args: Record<string, unknown> }[]>`

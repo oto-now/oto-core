@@ -18,6 +18,7 @@ import { ORGS, PERSONS } from "../helpers/mcp-admin"
 import { seedAdminFixture, type AdminFixtureSql } from "../helpers/mcp-admin-sql"
 import type { Row, Tables } from "../helpers/simulated-db"
 import { sqlConfigured, recordDb, seedWithAdmin, testAdminSql, type SeededData, type SentRequest, portable } from "../helpers/sql"
+import { outcomes } from "../helpers/issues-du-journal"
 
 const base = vi.hoisted((): { current: PlatformDb | null } => ({ current: null }))
 
@@ -107,13 +108,13 @@ function personal(id: string, owner: "ada" | "marc", label: string): Row {
 
 /** Les lignes de journal d'acme, relues en identifiants simulés. */
 async function journal(): Promise<Row[]> {
-  return admin.readable([...(await seed.admin<Row[]>`select * from platform.journal where org_id = ${admin.orgs.acme.id} order by id`)])
+  return outcomes(admin.readable([...(await seed.admin<Row[]>`select * from platform.journal where org_id = ${admin.orgs.acme.id} order by id`)]))
 }
 
 /**
  * Un appel de la porte, sous `person`, sur une base neuve comme la base simulée : acme sans réglage, drapeau,
  * compte, activation ni ligne de journal, puis les lignes de `tables()` (`change` les retouche). Rend les
- * écritures du service, relevées avant la ligne de journal que la porte écrit après la réponse, et cette
+ * écritures du service, relevées avant la ligne d'issue que la porte écrit sans retenir la réponse, et cette
  * ligne, relue dans la base.
  */
 async function call(person: "ada" | "marc" | null, { method, path, body, change }: Sent) {
@@ -133,7 +134,8 @@ async function call(person: "ada" | "marc" | null, { method, path, body, change 
     // L'adresse et le corps portent les identifiants réels des lignes, tirés à l'écriture ci-dessus.
     const realPath = path.split("/").map((segment) => admin.real(segment)).join("/")
     const response = await handlePlateforme(request(method, realPath, admin.real(body)), { accessToken: person ? "token" : null, host: admin.orgs.acme.host, defer: (task) => tasks.push(task), verifyToken })
-    const writes: SentRequest[] = spied?.writes() ?? []
+    // La première est la ligne « commencé » de la requête, écrite avant le service.
+    const writes: SentRequest[] = (spied?.writes() ?? []).slice(1)
     for (const task of tasks) await task()
     return { status: response.status, body: await response.json(), writes, journal: await journal() }
   } finally {

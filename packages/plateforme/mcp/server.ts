@@ -30,13 +30,16 @@ import { assistantFunctions, callExamples, catalogNames, findFunction } from "..
 import { servesCapability } from "../server/catalog/surface-source"
 import { readBrand } from "../server/brand"
 import { buildContext } from "../server/context"
-import { changedCtxMessage, requireCtx, type CallOutcome, type CtxChange } from "../server/ctx"
+import { requireCtx } from "../server/ctx"
 import type { PlatformDb } from "../server/db"
-import { isPlatformError, PlatformError, type PlatformErrorCode } from "../server/errors"
+import { isPlatformError, PlatformError } from "../server/errors"
 import { recordFeedback } from "../server/feedback"
 import { find } from "../server/find"
 import type { Identity, IdentityOrg } from "../server/identity"
 import { jsonShapeRefusal } from "../server/json"
+import type { JournalSink } from "../server/journal-live"
+import type { Marked } from "../server/journal-marks"
+import { startedCall, startGesture } from "../server/journal-started"
 import { clip, failedEntry, journalError, openedEntry, servedEntry, withoutRequest, type JournalEntry } from "../server/journal"
 import { preferredTheme } from "../server/language"
 import { sayingPublished, withoutDraftRequest } from "../server/nodes/publish-always"
@@ -45,6 +48,7 @@ import { writeNode } from "../server/nodes/write"
 import { listPrompts, type ProcedurePrompt, unknownPromptMessage } from "../server/prompts"
 import { pseudonymizationFor, pseudonymizerFor, type Pseudonymizer } from "../server/pseudonym/service"
 import type { ToolOutput } from "../server/tool-output"
+import { failureOf, notRecorded, withCtxNotice, type ValidCtx } from "./outcome"
 import { gatedOutput, gatedPrompt, gatedPrompts, resolvedToolInput } from "./pseudonym"
 import { formatError, formatResult, type ToolResult } from "./result"
 import { inputSchemas, parseInput, type ToolInput } from "./schemas"
@@ -63,14 +67,16 @@ const MAX_NAME_CHARS = 200
 /** Qui appelle : un membre, ou une personne connectée qui ne l'est pas (sa liste d'outils reste servie). */
 export type McpCaller = { kind: "member"; identity: Identity } | { kind: "not_member"; refusal: string }
 
-export type McpDeps = {
+export type McpServerDeps = {
   db: PlatformDb
   /** Organisation de l'adresse appelée, jamais du jeton (ADR-004). */
   org: IdentityOrg
   caller: McpCaller
   userAgent: string | null
-  /** Lignes empilées pendant la requête ; la porte les écrit après la réponse (AC17). */
-  journal: JournalEntry[]
+  /** Où se posent les lignes de la requête ; la porte écrit chacune dès qu'elle y est (`liveJournal`, AC17). */
+  journal: JournalSink<Marked<JournalEntry>>
+  /** Suit un appel d'outil jusqu'à sa fin, que la réponse soit lue ou non (`liveJournal`). */
+  follow?: <T>(call: Promise<T>) => Promise<T>
   /**
    * Connecteurs ouverts de l'organisation (E04-S01, N9, N27) : tout connecteur déclaré qu'un administrateur n'a pas
    * bloqué, ce que voient `find`, `read` et `call` ; lus au premier appel, puis gardés pour cette requête seule, jamais
@@ -93,27 +99,18 @@ export type McpDeps = {
   widgets?: boolean
 }
 
+/** Ce qu'une requête résolue donne à l'installation (`resolveMcpRequest`) : ses lignes s'empilent, tant que la porte ne les écrit pas. */
+export type McpDeps = McpServerDeps & { journal: Marked<JournalEntry>[] }
+
 /** `trace` : ce qu'un `call` a établi avant d'échouer (équipe, compte), pour sa ligne de journal (E03-S04, AC16). */
 /**
  * `gate` : la porte de l'organisation, lue avant le service ; `null` quand l'hôte ne déclare aucune personne ou éteint
  * l'organisation. `entry` : ce qui résout les jetons de l'assistant, la porte, ou, éteinte, le dictionnaire quand ses
- * arguments portent un jeton (`pseudonymizationFor`).
+ * arguments portent un jeton (`pseudonymizationFor`). `begin` : écrit la ligne « commencé » de l'appel, juste avant un geste
+ * (`journal-started.ts`) ; elle lève, et rien n'est fait, quand la ligne ne s'écrit pas.
  */
-type MemberDeps = McpDeps & { identity: Identity; trace?: CallTrace; gate?: Pseudonymizer | null; entry?: Pseudonymizer | null }
-type ValidCtx = { code: string; host: string | null; changed?: CtxChange }
+type MemberDeps = McpServerDeps & { identity: Identity; trace?: CallTrace; gate?: Pseudonymizer | null; entry?: Pseudonymizer | null; begin?: () => Promise<void> }
 
-/** Titre posé entre l'avis d'un Contexte changé et ce que l'appel a rendu. */
-const RESULT_HEADING = "## Result of this call"
-
-/**
- * `text` précédé de l'avis d'un Contexte changé (`changedCtxMessage`) quand le code de l'appel était périmé : l'appel a
- * couru sous le nouveau code, a été refusé ou est tombé en panne (`outcome`), et le modèle lit d'abord le code à passer
- * désormais, ce qu'est devenu l'appel et ce qui a changé.
- */
-function withCtxNotice(text: string, prefix: string, ctx: ValidCtx | null, outcome: CallOutcome = "ran"): string {
-  if (!ctx?.changed) return text
-  return `${changedCtxMessage(prefix, { paths: ctx.changed.paths, code: ctx.code, served: ctx.changed.served }, outcome)}\n\n${RESULT_HEADING}\n\n${text}`
-}
 type Service<K extends ToolKey> = (deps: MemberDeps, input: ToolInput<K>, ctx: ValidCtx | null) => Promise<ToolOutput>
 /** Un appel d'outil tel que reçu ; `size` : ses arguments sérialisés, en caractères. */
 type ToolCall = { name: string; args: Record<string, unknown>; size: number }
@@ -129,8 +126,8 @@ class JsonRpcError extends Error {
 }
 
 /** Ce que la porte passe à une exécution, par `call` ou par `read` : le même chemin (`runCall`). */
-function callDeps({ db, identity, origin, activeConnectors, trace, accessToken, gate, entry }: MemberDeps, ctx: ValidCtx | null): CallDeps {
-  return { db, identity, ctxCode: ctx?.code ?? null, ctxHost: ctx?.host ?? null, origin, activeConnectors, trace, accessToken, dictionary: entry?.dictionary, gated: Boolean(gate), confirmByToken: true }
+function callDeps({ db, identity, origin, activeConnectors, trace, accessToken, gate, entry, begin }: MemberDeps, ctx: ValidCtx | null): CallDeps {
+  return { db, identity, ctxCode: ctx?.code ?? null, ctxHost: ctx?.host ?? null, origin, activeConnectors, trace, accessToken, dictionary: entry?.dictionary, gated: Boolean(gate), confirmByToken: true, begin }
 }
 
 // Une ligne par outil : chaque story de la vague 4 remplace la sienne (E03-S02 à E03-S05).
@@ -206,13 +203,6 @@ function functionOfArgs(key: ToolKey | null, args: Record<string, unknown>): str
   return typeof name === "string" ? clip(name.trim(), MAX_NAME_CHARS) : null
 }
 
-/** Refus nommé tel quel ; toute panne, `internal` compris, devient la consigne de H04. */
-function failureOf(error: unknown, prefix: string): { code: PlatformErrorCode; message: string } {
-  if (isPlatformError(error) && error.code !== "internal") return { code: error.code, message: error.message }
-  if (!isPlatformError(error)) console.error("[platform] mcp: tools/call failed", error)
-  return { code: "internal", message: `Internal error. Retry once, then report it with ${prefix}_feedback (type error).` }
-}
-
 /** Gardes dans l'ordre, après la forme (`runTool`) : nom d'outil, taille, `ctx` (sauf `context`), Zod ; puis le service. */
 async function serve(deps: MemberDeps, call: ToolCall, validated: { ctx: ValidCtx | null }) {
   const { name, args, size } = call
@@ -235,11 +225,13 @@ async function serve(deps: MemberDeps, call: ToolCall, validated: { ctx: ValidCt
   if (deps.trace && !runsFunction(key, args)) deps.trace.refusal = admittedAs(deps.trace.refusal, "tool")
   // `parsed.data` suit le schéma de `key` : TypeScript ne relie pas `SERVICES[key]` à ce schéma.
   const service = SERVICES[key] as Service<ToolKey>
+  // Un appel de fonction ouvre sa ligne lui-même, une fois ses contrôles passés (`runCall`).
+  if (key === "write" || key === "feedback") await deps.begin?.()
   return service(deps, parsed.data, validated.ctx)
 }
 
 async function runTool(
-  deps: McpDeps,
+  deps: McpServerDeps,
   functions: readonly CatalogFunction[],
   name: string,
   args: Record<string, unknown>,
@@ -259,7 +251,7 @@ async function runTool(
     : { ...openEntry(member, "tools/call", withoutRequest(toolKey(deps.org.prefix, name), args)), args_chars: JSON.stringify(args).length }
   // Le nom d'un outil que rien ne sert est du texte de l'appel.
   const key = toolKey(deps.org.prefix, name)
-  const entry: JournalEntry = { ...opened, tool: key ? name : UNREADABLE, ctx: ctxOfArgs(args) }
+  const entry: Marked<JournalEntry> = { ...opened, tool: key ? name : UNREADABLE, ctx: ctxOfArgs(args) }
   // La fonction demandée, posée avant les gardes : un `call` refusé la garde (E03-S04, N7), un `read` qui l'exécute aussi.
   const named = runsFunction(key, args) ? (key === "call" ? "function" : "path") : undefined
   if (named) entry.target = functionOfArgs(key, args)
@@ -271,6 +263,10 @@ async function runTool(
   const validated: { ctx: ValidCtx | null } = { ctx: null }
   // La porte (pseudonymisation) : lue avant le service, fermée en cas de panne ; rien ne part en clair.
   let gate: Pseudonymizer | null = null
+  member.begin = async () => {
+    const at = { ctx: validated.ctx?.code ?? entry.ctx, host: validated.ctx?.host ?? null }
+    entry.started = await startGesture(member.db, startedCall({ ...entry, ...at }, { refusal: trace.refusal, accountId: trace.accountId, personal: trace.personal }))
+  }
   try {
     if (misshapen) throw misshapen
     const pseudonymization = await pseudonymizationFor(member.db, member.identity.org.id)
@@ -292,7 +288,7 @@ async function runTool(
     const failure = failureOf(error, deps.org.prefix)
     const message = gate ? gate.text(failure.message) : failure.message
     // Un refus d'un service n'a rien écrit ; une panne a pu courir en partie : l'avis le dit autrement.
-    const result = formatError(withCtxNotice(message, deps.org.prefix, validated.ctx, failure.code === "internal" ? "failed" : "refused"))
+    const result = formatError(withCtxNotice(message, deps.org.prefix, validated.ctx, failure.code === "internal" && !notRecorded(error) ? "failed" : "refused"))
     failedEntry(entry, failure, { ctx: validated.ctx?.code ?? entry.ctx ?? null, host: validated.ctx?.host ?? null, trace, resultChars: result.content[0].text.length })
     return result
   } finally {
@@ -304,7 +300,7 @@ async function runTool(
 type HandledRequest = { method: string; params?: unknown; started: number }
 
 /** Une ligne pour une requête d'un membre sans outil (`tools/list`, `prompts/*`). */
-function record(deps: McpDeps, request: HandledRequest, fields: Partial<JournalEntry>): void {
+function record(deps: McpServerDeps, request: HandledRequest, fields: Partial<JournalEntry>): void {
   if (deps.caller.kind !== "member") return
   const entry = openEntry({ ...deps, identity: deps.caller.identity }, request.method, request.params)
   deps.journal.push({ ...entry, duration_ms: Date.now() - request.started, ...fields })
@@ -315,7 +311,7 @@ function record(deps: McpDeps, request: HandledRequest, fields: Partial<JournalE
  * liste sans exemples de connecteur, comme sans connecteur actif, au lieu de refuser `tools/list`
  * (N38) : la description reste vraie, et la liste est servie à tout jeton valide.
  */
-async function exampleConnectors(deps: McpDeps): Promise<ReadonlySet<string>> {
+async function exampleConnectors(deps: McpServerDeps): Promise<ReadonlySet<string>> {
   try {
     return await deps.adoptedConnectors()
   } catch (error) {
@@ -325,14 +321,14 @@ async function exampleConnectors(deps: McpDeps): Promise<ReadonlySet<string>> {
 }
 
 /** `prompts/list` : nom, titre et description de chaque prompt ; aucun pour un non-membre (N5). */
-async function visiblePrompts(deps: McpDeps): Promise<ProcedurePrompt[]> {
+async function visiblePrompts(deps: McpServerDeps): Promise<ProcedurePrompt[]> {
   if (deps.caller.kind !== "member") return []
   const gate = await pseudonymizerFor(deps.db, deps.caller.identity.org.id)
   return gatedPrompts(gate, await listPrompts(deps.db, deps.caller.identity))
 }
 
 /** `prompts/get` : un message de la personne, le titre de la procédure (P37) ; inconnu pour un non-membre. */
-async function servedPrompt(deps: McpDeps, name: string) {
+async function servedPrompt(deps: McpServerDeps, name: string) {
   if (deps.caller.kind !== "member") throw new PlatformError("not_found", unknownPromptMessage(name))
   const gate = await pseudonymizerFor(deps.db, deps.caller.identity.org.id)
   return gatedPrompt(deps.db, deps.caller.identity, gate, name)
@@ -342,7 +338,7 @@ async function servedPrompt(deps: McpDeps, name: string) {
  * Refus d'une requête `prompts/*`, journalisé : un nom inconnu rend -32602 et son message (N21) ;
  * toute autre erreur, -32603 « Internal error. », le détail au log serveur seulement (N23).
  */
-function promptFailure(deps: McpDeps, request: HandledRequest, error: unknown, fields: Partial<JournalEntry>): JsonRpcError {
+function promptFailure(deps: McpServerDeps, request: HandledRequest, error: unknown, fields: Partial<JournalEntry>): JsonRpcError {
   const failure =
     isPlatformError(error) && error.code === "not_found"
       ? { code: error.code, message: error.message, rpc: ErrorCode.InvalidParams }
@@ -362,7 +358,7 @@ function promptFailure(deps: McpDeps, request: HandledRequest, error: unknown, f
   return new JsonRpcError(failure.rpc, failure.message)
 }
 
-export function installPlatformMcp(server: McpServer, deps: McpDeps): void {
+export function installPlatformMcp(server: McpServer, deps: McpServerDeps): void {
   // Ce que voit l'assistant : sans les fonctions réservées au serveur de l'hôte (`serverOnly`).
   const functions = assistantFunctions()
 
@@ -374,16 +370,17 @@ export function installPlatformMcp(server: McpServer, deps: McpDeps): void {
     return { tools }
   })
 
-  server.server.setRequestHandler(CallToolRequestSchema, (request) =>
-    runTool(deps, functions, request.params.name, request.params.arguments ?? {}),
-  )
+  server.server.setRequestHandler(CallToolRequestSchema, (request) => {
+    const call = runTool(deps, functions, request.params.name, request.params.arguments ?? {})
+    return deps.follow ? deps.follow(call) : call
+  })
 
   if (deps.widgets) installWidgetResources(server, deps)
   if (servesCapability("prompts")) installPrompts(server, deps)
 }
 
 /** Les procédures publiées lisibles (P37, E03-S05) : Claude Code lit `prompts/list` à chaque session. */
-function installPrompts(server: McpServer, deps: McpDeps): void {
+function installPrompts(server: McpServer, deps: McpServerDeps): void {
   server.server.setRequestHandler(ListPromptsRequestSchema, async (request) => {
     const handled = { method: "prompts/list", params: request.params, started: Date.now() }
     try {
@@ -415,7 +412,7 @@ const RESOURCE_NOT_FOUND = -32002
  * Le bundle du widget (story widgets-dans-la-conversation) : servi à tout jeton valide, comme la liste d'outils ;
  * il ne porte aucune donnée, seulement le code qui rend un résultat déjà servi.
  */
-function installWidgetResources(server: McpServer, deps: McpDeps): void {
+function installWidgetResources(server: McpServer, deps: McpServerDeps): void {
   server.server.setRequestHandler(ListResourcesRequestSchema, async (request) => {
     const resources = widgetResources()
     record(deps, { method: "resources/list", params: request.params, started: Date.now() }, { result_chars: JSON.stringify(resources).length })

@@ -1,11 +1,11 @@
 # Journal et retours
 
 - **Statut** : proposé
-- **Dernière révision** : 2026-12-03
+- **Dernière révision** : 2026-12-28
 
 ## Résumé
 
-Chaque appel MCP et chaque mutation de l'API laisse une ligne de journal, écrite après la réponse, arguments bornés et secrets masqués ; les lignes d'un même `ctx` forment une conversation.
+Chaque appel MCP et chaque mutation de l'API laisse une ligne de journal, écrite dès que l'appel finit, arguments bornés et secrets masqués ; un geste en ouvre une avant de partir, « commencé » ; les lignes d'un même `ctx` forment une conversation.
 Une personne lit ses lignes et celles des équipes qu'elle mène, l'administrateur toute l'organisation ; ce qui touche l'espace personnel d'autrui n'en livre que la forme.
 Un assistant signale une friction, un manque ou une erreur par `feedback` ; l'équipe plateforme traite ces retours, et l'administrateur aussi quand l'organisation les affiche ; la page « Activité » réunit l'onglet Statistiques, pour l'administrateur, et l'onglet Journal, pour tous.
 
@@ -18,7 +18,8 @@ il faut que l'assistant puisse dire ce qui l'a gêné, et que l'administrateur v
 
 ## Objectifs et non-objectifs
 
-- Tracer chaque appel sans que la trace change jamais la réponse.
+- Tracer chaque appel, que le client attende la réponse ou non, sans que la trace d'une lecture change jamais la réponse.
+- Ne laisser partir aucun geste (écriture, envoi, suppression) sans trace.
 - Une seule portée de lecture du journal, décidée par le service, à l'écran, par `read` et au MCP admin.
 - Ne rien livrer, à un autre lecteur que son auteur, du contenu de l'espace personnel d'autrui.
 - Hors objectif : une vue de l'usage pour le responsable d'une équipe en V1 (E08-S09 N6) ; la
@@ -28,7 +29,9 @@ il faut que l'assistant puisse dire ce qui l'a gêné, et que l'administrateur v
 
 ### Écriture du journal
 
-- Les portes écrivent le journal après la réponse, sous l'appelant : une ligne par appel MCP, une par mutation de l'API ; arguments bornés à 2 048 caractères, clés de secret masquées ; une panne du journal ne change jamais la réponse (H07). Colonnes : [schéma `platform`](../reference/schema-platform.md) (`journal`, `admin_journal`, `feedback`).
+- Les portes écrivent le journal sous l'appelant : une ligne par appel MCP, une par mutation de l'API, dès que l'appel finit et sans retenir la réponse (`server/journal-live.ts`) ; arguments bornés à 2 048 caractères, clés de secret masquées ; une panne à l'écriture de cette ligne ne change jamais la réponse (H07). La tâche différée de l'hôte (`defer`, `after` de Next) ne fait que garder le processus en vie jusqu'à la dernière ligne : l'écriture n'en dépend pas, car elle part tôt quand le client s'en va. Colonnes : [schéma `platform`](../reference/schema-platform.md) (`journal`, `admin_journal`, `feedback`).
+- Un geste ouvre sa ligne avant de partir (`server/journal-started.ts`) : une ligne « commencé », écrite et attendue une fois les contrôles passés et l'accord donné, que la ligne de l'issue achève. Elle ne s'écrit pas : rien n'est fait, et le refus le dit (« Nothing was done… »). Sont des gestes : `write`, `feedback`, tout `call` d'une fonction qui n'est pas une pure lecture (`isGesture`, `server/catalog/registry.ts`), une mise en file, une opération d'administration sans `reads` (le second temps seul quand elle en a deux), un outil d'administration de l'hôte sans `readOnly: true`, une route de l'API journalisée, un dépôt de fichier. Une lecture n'a qu'une ligne ; un travail en tâche de fond garde sa trace dans sa file.
+- Le journal ne fait qu'ajouter : la ligne « commencé » n'est jamais réécrite. Sa `method` porte le suffixe `:started` (`tools/call:started`, `api:started`), et les deux lignes le même repère, la clé réservée `_started` de `args` (`server/journal-marks.ts`), qu'aucune lecture ne montre. Elle garde ce que garderait le refus du même appel (noms déclarés, champs de routage, jamais une valeur), le compte, et aucune équipe : seuls son auteur et l'administrateur la lisent.
 - `journal.tool` porte le nom préfixé (`demo_context`), la forme nue est lue aussi ; une ligne `api` porte `<VERBE> <ressource>`, la cible du service et `error` `<code>: <message>`, hors de la vue par conversation (HN-E05S05-6). Un appel de fonction par le serveur de l'hôte (`callFunction`, [connecteurs et comptes](connecteurs-et-comptes.md)) écrit une ligne `api` d'outil `call`, aux colonnes d'un `call` (cible, équipe, compte, `_outcome`), sans `ctx` ni `host`. Le retour d'un consentement (`GET connector-consent/callback`, [connecteurs et comptes](connecteurs-et-comptes.md) § Consentement d'une personne), une lecture qui crée ou reconnecte un compte, laisse sa ligne comme une mutation : cible le libellé du compte, ou le refus, sans arguments (ni code ni `state`).
 - Un argument marqué « donnée personnelle » d'une fonction (`.meta({ personal: true })` dans le schéma Zod de l'hôte, `personal: true` dans le JSON Schema d'un connecteur décrit) n'est jamais journalisé, aux deux portes qui courent une fonction (MCP et `callFunction`) : sa valeur devient `[personal]` dans `args` (des arguments coupés d'un tel appel perdent tout leur `head`, qui devient `[personal]`) et est retirée par substitution de la cible et du message d'erreur, avant la coupe de celui-ci à 500 caractères, où qu'un tiers l'ait recopiée ; une valeur de moins de trois caractères n'est remplacée que là où elle est seule ([pseudonymisation](pseudonymisation.md) § Les quatre primitives).
 - La demande d'une personne en ses mots n'est jamais journalisée : la phrase de `context` (souvent son premier message recopié) et les mots cherchés par `find` deviennent `[masked]` dans `args` avant la coupe (`withoutRequest`, `server/journal.ts`), leur taille réelle restant dans `args_chars` ; la cible d'un `context` est la procédure servie, sinon vide, celle d'un `find` vide (sauf `read functions`). Le journal se lit par l'administrateur, le responsable d'équipe et l'équipe plateforme, et une demande peut dire ce que la personne ne partagerait pas avec eux. Une ligne écrite avant la règle ne montre plus sa demande à la lecture : arguments masqués de même, cible d'un `context` montrée seulement si c'est une procédure, cible d'un `find` jamais.
@@ -48,6 +51,7 @@ il faut que l'assistant puisse dire ce qui l'a gêné, et que l'administrateur v
 
 - Une personne lit au journal ses propres lignes et celles des équipes qu'elle mène ; l'administrateur et l'équipe plateforme avec un accès en cours lisent toute l'organisation (H74).
 - Une conversation regroupe les lignes de journal de la portée de l'appelant d'un même `ctx`, en TypeScript, sur les 2 000 lignes les plus récentes de la période ; 50 conversations par page ; curseur opaque à fenêtre gelée (HN-E05S05-1).
+- Une ligne « commencé » qu'une autre achève ne se montre pas. L'issue se cherche dans la même conversation ; pour un geste sans `ctx` (API, appel par l'hôte, dépôt), parmi les lignes sans `ctx` de l'heure qui suit, par l'index de `ts` (`isShownLine`). Celle que rien n'achève (serveur arrêté en plein geste, ou geste encore en cours) se lit « commencé, fin inconnue », jamais réussie ni refusée : à l'écran, par `read journal` et au MCP admin (`is_error` nul, `unfinished`), et dans l'usage à part des appels (`totals.unfinished`).
 - `today` couvre les 24 dernières heures et `week` les 7 derniers jours, fenêtres glissantes ; les heures servies au modèle sont en UTC explicite, l'écran les affiche en Europe/Paris (HN-E05S05-3).
 - La procédure servie d'une conversation est la cible de son appel `context` quand c'est une procédure que l'appelant lit ; sinon la conversation dit « Aucune » (« no procedure » au modèle), sans citer de demande (HN-E05S05-4).
 - Les arguments d'un appel sont visibles, masqués, pour qui voit la ligne, à l'écran comme par `read` (HN-E05S05-7). Les clés secrètes des arguments sont masquées à toute profondeur à la lecture ; au-delà de six niveaux, la valeur passe en texte après masquage, puis est coupée ; un argument stocké tronqué montre son `head` (HN-E05S05-20).
@@ -98,6 +102,8 @@ Les procédures publiées lisibles se servent aussi en prompts MCP ([procédures
 - **Une vue de l'usage par le responsable pour son équipe** : écartée en V1, l'usage reste à l'administrateur (E08-S09 N6).
 - **Les retours traités par l'administrateur du client sans condition** (E08-S09 N6 et N9) : remplacé par E05-S13, les retours étant des frictions d'assistant destinées à l'équipe plateforme ; depuis la 1.4.13, l'organisation les ouvre à ses administrateurs par l'option « Retours visibles ».
 - **Une option qui coupe l'envoi des retours par les assistants** : écartée, l'outil `feedback` fait partie des outils figés (ADR-002) et l'équipe plateforme garde ses retours ; l'option ne règle que leur lecture par l'administrateur (décidé par JB le 20/10).
+- **Compléter la ligne « commencé » par une mise à jour** : écarté, l'appelant n'a que le droit d'ajouter au journal, et une trace que son auteur peut réécrire n'en est plus une.
+- **Une colonne d'état au journal** : écartée, `method` et une clé réservée de `args` suffisent, sans migration.
 - **Journaliser les exports** : écarté, un export est une lecture, et aucune lecture n'est journalisée (D138).
 - **La forme `perso/<handle>` des espaces personnels** : remplacée par `private/<handle>` (D107) ; les lignes anciennes ne sont pas réécrites et se coupent à leur forme d'origine (D44, D52).
 - **L'écran « Usage » caché** (D128, lot B d'HN-E05S13 dans [droits d'accès](droits-d-acces.md)) : remplacé en 1.4.13, l'écran revient sous le nom « Statistiques » pour l'administrateur.
@@ -115,6 +121,8 @@ Les procédures publiées lisibles se servent aussi en prompts MCP ([procédures
 
 ## Écart avec le code
 
+- Le premier temps d'un `write` qui expose une page partagée, et le refus d'un service ou d'une route de l'API, se décident dans le service : leur ligne « commencé » est écrite, puis achevée par le refus.
+- L'inscription d'une organisation n'ouvre pas de ligne : l'organisation où l'écrire n'existe pas encore.
 - Curseur (instant, id) commun à `server/feedback.ts`, `server/usage.ts` et `server/admin/journal.ts` (M18b).
 - `EcranUsage` et `EcranDuJournal` restent exportés, montables seuls ; l'hôte de référence ne monte que `EcranDActivite`.
 - Lectures sans borne relevées en revue (M13).
@@ -141,3 +149,4 @@ Les procédures publiées lisibles se servent aussi en prompts MCP ([procédures
 - 2026-11-26 : `feedback` n'est plus silencieux : l'assistant dit l'envoi en une phrase, toujours sans numéro, et le signalement ne porte pas de donnée personnelle au-delà du problème — décidé par Alexis (source : signalement d'un chercheur en sécurité sur la description de l'outil).
 - 2026-11-30 : la demande d'une personne (phrase de `context`, mots de `find`) n'est plus journalisée ni relue ; un appel d'assistant vaut une connexion ; une procédure compte servie ou lue, une fois par conversation ; une conversation se compte par le code qui l'a ouverte ; invitations sans échéance comptées, invitations et liens publics suivent le filtre d'équipe ; seules les lectures réussies comptent dans les plus lus — décidé par JB (source : retours sur la page Activité d'un client, 30/11/2026).
 - 2026-12-03 : des arguments coupés qui portent une donnée personnelle ne gardent plus de `head`, et l'erreur est nettoyée avant sa coupe — décidé par JB (source : retours de l'agent de l'ERP d'un partenaire, 03/12/2026).
+- 2026-12-28 : chaque ligne écrite dès la fin de l'appel, sans dépendre de la tâche différée de l'hôte ; un geste ouvre sa ligne avant de partir, et ne part pas sans elle — écrit, à valider.

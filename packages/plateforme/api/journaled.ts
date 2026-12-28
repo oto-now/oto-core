@@ -2,7 +2,9 @@
 // module, chaque route déciderait de son côté, et un refus garderait un texte que nul service n'a admis.
 import type { Json } from "../server/database"
 import { isPlatformError, type PlatformError } from "../server/errors"
-import { loggedArgs, refusedGesture, wellFormed, withheldValues, withoutWithheld } from "../server/journal"
+import type { Identity } from "../server/identity"
+import { loggedArgs, refusedGesture, wellFormed, withheldValues, withoutWithheld, type JournalEntry } from "../server/journal"
+import { startedMethod } from "../server/journal-marks"
 import type { Route } from "./handler"
 
 /**
@@ -33,5 +35,67 @@ export async function targetOf(route: Route, request: Parameters<NonNullable<Rou
   } catch (error) {
     console.error("[platform] api: journal target not read", isPlatformError(error) ? error.code : error)
     return null
+  }
+}
+
+/** Ce que la porte rend d'une requête, et ce que sa ligne en garde. */
+export type Served = {
+  response: Response
+  failure: PlatformError | null
+  target: string | null
+  teamId: string | null
+  args: Json | null
+  /** Voir `journaled`. */
+  error: string | null
+}
+
+type JournalLine = {
+  org_id: string
+  user_id: string
+  method: "api"
+  tool: string
+  target: string | null
+  team_id: string | null
+  args: Json | null
+  is_error: boolean
+  error: string | null
+  duration_ms: number
+  user_agent: string | null
+  ctx: null
+  host: null
+}
+
+export type JournaledRequest = { method: string; tool: string; identity: Identity; started: number; userAgent: string | null }
+
+/** La ligne « commencé » d'un geste : ce que garderait son refus (`refusedGesture`), sans une valeur du corps. */
+export function startedLine(body: Json | undefined, target: string | null, request: JournaledRequest): JournalEntry {
+  const kept = refusedGesture(body, { code: "invalid_arguments", message: "" }, target)
+  return {
+    org_id: request.identity.org.id,
+    user_id: request.identity.user.id,
+    method: startedMethod("api"),
+    tool: request.tool,
+    target: kept.target,
+    args: request.method === "DELETE" ? null : kept.args,
+    user_agent: request.userAgent,
+  }
+}
+
+/** La ligne de l'issue d'une requête. */
+export function journalLine(served: Served, request: JournaledRequest): JournalLine {
+  return {
+    org_id: request.identity.org.id,
+    user_id: request.identity.user.id,
+    method: "api",
+    tool: request.tool,
+    target: served.target,
+    team_id: served.teamId,
+    args: request.method === "DELETE" ? null : served.args,
+    is_error: served.failure !== null,
+    error: served.error,
+    duration_ms: Date.now() - request.started,
+    user_agent: request.userAgent,
+    ctx: null,
+    host: null,
   }
 }

@@ -28,6 +28,7 @@ describe("groupConversations (AC3)", () => {
         contextTarget: "ventes/qualifier_prospects",
         calls: 2,
         errors: 1,
+        unfinished: 0,
       },
       {
         ctx: "P4QR-2XYZ",
@@ -38,6 +39,7 @@ describe("groupConversations (AC3)", () => {
         contextTarget: "Combien de prospects ?",
         calls: 1,
         errors: 0,
+        unfinished: 0,
       },
       {
         ctx: "ZZZZ-0001",
@@ -48,6 +50,7 @@ describe("groupConversations (AC3)", () => {
         contextTarget: undefined,
         calls: 1,
         errors: 0,
+        unfinished: 0,
       },
     ])
   })

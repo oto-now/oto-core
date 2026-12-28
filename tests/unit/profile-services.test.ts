@@ -147,7 +147,7 @@ describe.skipIf(!sqlConfigured)(portable(SUITE), { timeout: NETWORK_TIMEOUT }, (
       const { status, body } = await call(patch({ name: "  Léa R.  ", language: "fr" }), true)
       expect(status).toBe(200)
       expect(body).toEqual({ data: { name: "Léa R.", language: "fr" } })
-      const journal = await seed.admin`select org_id, user_id, method, tool, target, is_error, error from platform.journal where org_id = ${ref.org.id}`
+      const journal = await seed.admin`select org_id, user_id, method, tool, target, is_error, error from platform.journal where org_id = ${ref.org.id} and method = 'api'`
       expect(ref.readable([...journal])).toMatchObject([
         { org_id: ORG.id, user_id: PEOPLE.lea.id, method: "api", tool: "PATCH profile", target: PEOPLE.lea.email, is_error: false, error: null },
       ])

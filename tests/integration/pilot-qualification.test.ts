@@ -422,7 +422,7 @@ describe.skipIf(!sqlConfigured || privatePending)(
         ["P-001", "qualifié", { origin: "human", by: a.id, ctx: null, at: expect.any(String) }],
         ["P-002", "écarté", { origin: "human", by: a.id, ctx: null, at: expect.any(String), comment: reason }],
       ])
-      const apiLines = await admin`select method, tool, target, user_id, is_error from platform.journal where org_id = ${org.id} and user_agent = ${reviewAgent}`
+      const apiLines = await admin`select method, tool, target, user_id, is_error from platform.journal where org_id = ${org.id} and user_agent = ${reviewAgent} and method = 'api'`
       expect(apiLines).toEqual([0, 1].map(() => ({ method: "api", tool: "POST tables/review", target: TABLE, user_id: a.id, is_error: false })))
 
       // AC11 : la ligne approuvée, seule « qualifié », avec ses valeurs et leur provenance (forme de H93).
@@ -446,7 +446,8 @@ describe.skipIf(!sqlConfigured || privatePending)(
       // dans le résultat, E07-S02).
       await session.flush()
       const lines = await admin<{ ctx: string | null; tool: string | null; target: string | null; is_error: boolean; error: string | null }[]>`
-        select ctx, tool, target, is_error, error from platform.journal where org_id = ${org.id} and user_agent = ${agent} order by id`
+        select ctx, tool, target, is_error, error from platform.journal
+        where org_id = ${org.id} and user_agent = ${agent} and method <> 'tools/call:started' order by id`
       const tool = (name: string | null) => (name ?? "").replace(`${prefix}_`, "")
       expect(lines.map((line) => [line.ctx, tool(line.tool), line.target, line.is_error])).toEqual(
         [

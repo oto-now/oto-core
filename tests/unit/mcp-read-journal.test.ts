@@ -178,8 +178,8 @@ describe.skipIf(!sqlConfigured)(portable("acme_read journal through MCP on a rea
       const before = await nodes()
       const refused = await mcp.call("write", { ctx: ref.id(SESSION), path: "journal", title: "Journal", summary: "Mes notes.", ops: [{ op: "append", text: "x" }] })
       expect([refused.isError, refused.text]).toEqual([true, "journal is reserved: it serves the call journal. Choose another path."])
-      // Aucune requête d'écriture (espion, AC-x3), et l'arbre de O relu identique.
-      expect(mcp.requests.filter((request) => request.write)).toEqual([])
+      // Aucune requête d'écriture hors de sa ligne « commencé » (espion, AC-x3), et l'arbre de O relu identique.
+      expect(mcp.requests.filter((request) => request.write).map((request) => request.tables)).toEqual([["journal"]])
       expect(await nodes()).toEqual(before)
     })
   })

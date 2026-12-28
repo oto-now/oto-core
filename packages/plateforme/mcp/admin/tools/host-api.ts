@@ -58,6 +58,7 @@ export const HOST_API_OPS: OpTable = {
     schema: z.object({ org: orgSlugSchema }),
     org: "target",
     twoStep: false,
+    reads: true,
     summary: "Shows the host API of the organisation: its address, served version, last refresh, and the problems of its last refused document.",
     example: { org: "acme" },
     refusals: [],

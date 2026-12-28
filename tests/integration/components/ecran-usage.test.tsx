@@ -23,7 +23,7 @@ const USAGE: UsageSummary = {
   team: { id: VENTES, name: "Ventes" },
   truncated: false,
   coveredFrom: null,
-  totals: { conversations: 1234, people: 3, calls: 8, errors: 1 },
+  totals: { conversations: 1234, people: 3, calls: 8, errors: 1, unfinished: 0 },
   procedures: [
     { path: "ventes/qualifier_prospects", title: "Qualifier les prospects", served: 3, conversations: 2, people: 2, lastServedAt: "2026-09-23T12:02:07.000Z" },
   ],
@@ -77,7 +77,7 @@ const USAGE: UsageSummary = {
 const VIDE: UsageSummary = {
   ...USAGE,
   team: null,
-  totals: { conversations: 0, people: 0, calls: 0, errors: 0 },
+  totals: { conversations: 0, people: 0, calls: 0, errors: 0, unfinished: 0 },
   procedures: [],
   functions: [],
   unmatched: { count: 0, items: [] },

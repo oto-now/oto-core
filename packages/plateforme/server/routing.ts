@@ -14,6 +14,7 @@ import { ACCESS_LEVELS, nodeLevels } from "./access"
 import type { PlatformDb } from "./db"
 import { fromDatabaseError, inTransaction, PlatformError, READ_PAGE_ROWS } from "./errors"
 import type { Identity } from "./identity"
+import { isFinishedLine } from "./journal-marks"
 
 /**
  * Parts du résumé (ou du titre), de la meilleure formulation du résumé et des lexèmes (E11-S04, AC-b1),
@@ -324,7 +325,7 @@ export async function usedPaths(db: PlatformDb, identity: Identity): Promise<Set
   return db
     .tx((sql) => sql<{ target: string }[]>`
       select j.target from platform.journal j
-       where j.org_id = ${identity.org.id} and j.user_id = ${identity.user.id} and j.ts >= ${since} and j.target is not null
+       where j.org_id = ${identity.org.id} and j.user_id = ${identity.user.id} and j.ts >= ${since} and j.target is not null and ${isFinishedLine(sql)}
        order by j.ts desc
        limit ${READ_PAGE_ROWS}`)
     .then(

@@ -13,6 +13,7 @@ import { ACCOUNTS, CONTENT_AT, ORG, PEOPLE, referenceTables, TEAMS } from "../he
 import { keysOf, seedReferenceTables, type ReferenceOrgSql } from "../helpers/reference-org-sql"
 import type { Row, Tables } from "../helpers/simulated-db"
 import { portable, seedWithAdmin, sqlConfigured, type SeededData } from "../helpers/sql"
+import { outcomes } from "../helpers/issues-du-journal"
 
 const ORIGIN = "https://acme.test"
 const USER_AGENT = "host-screen-test"
@@ -64,10 +65,10 @@ async function call(identity: Identity, input: FunctionCallInput) {
 
 /** Les lignes de journal d'O, dans l'ordre, en valeurs simulées. */
 async function journal(): Promise<Row[]> {
-  return ref.readable([
+  return outcomes(ref.readable([
     ...(await seed.admin<Row[]>`select method, tool, target, ctx, host, user_id, user_agent, team_id, account_id, is_error, error, args
                                  from platform.journal where org_id = ${ref.org.id} order by id`),
-  ])
+  ]))
 }
 
 /** Les brouillons d'O relus, en valeurs simulées, dans l'ordre. */
