@@ -38,6 +38,7 @@ const CALLABLE: Record<string, string> = {
   "platform.connector_consent_origin(text)": "read (anon): the origin a pending consent request retains, by the hash of its state",
   "platform.connector_consent_origin(text,text)": "read (anon): the same, only when the key of the return address is the private connector of the request (20261222165359)",
   "platform.create_org(text,text,text,text[])": "reserved to the platform team, whose decision the arguments are",
+  "platform.second_factor_since(uuid)": "read: since when an organisation requires a second factor (20261228203000)",
   "platform.delete_departed_account(uuid)":
     "the administrator deletes the personal account of a former member (deleteAccount); membership, role and owner read in the base under lock; nothing affirmed",
   "platform.discard_draft(uuid,timestamp with time zone)": "the person's own gesture on a draft",
@@ -93,6 +94,7 @@ const CALLABLE: Record<string, string> = {
 const RESERVED: Record<string, string> = {
   "platform.declare_connector(text,text)": "the label the host declares",
   "platform.join_org(uuid,integer)": "the member limit read from the host",
+  "platform.set_second_factor(uuid,boolean)": "the second factor of the administrator, read from the token (setSecondFactor)",
   "platform.link_hosted_account(uuid,text,timestamp with time zone,text)": "the identifier and creation date given by the third party",
   "platform.link_hosted_account(uuid,text,timestamp with time zone,text,integer)": "the identifier and creation date given by the third party, and the seat ceiling read from the host",
   "platform.holds_host_seat(uuid,uuid,text,integer)": "the seat ceiling read from the host by the server (startHostedLink, enableAccount)",

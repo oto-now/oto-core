@@ -948,6 +948,10 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   `node_origins` et `row_origins`, lues avec leur contenu, écrites par `take_over_node` et `take_over_rows` seules (rôle
   du serveur). Additive, aucune ligne réécrite : le paquet précédent marche avec. **Elle s'applique avant que le nouveau code
   serve.** Rien à relancer avant. Rollback dans le fichier.
+- `20261228203000_platform_second_facteur_exige.sql` (non publiée) : une organisation peut exiger un second facteur
+  (`second_factor_orgs`, `second_factor_since`, `set_second_factor`). Éteint partout. À appliquer avant le paquet, dont toute
+  requête échoue sans elle ; le paquet précédent continue de servir, sans connaître l'exigence : n'en poser aucune avant que
+  toutes les instances servent ce paquet. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

@@ -6,10 +6,11 @@
 // contenu, l'administration et la fiche `get` restent derrière l'accès daté (`resolveAdminOrg`).
 //
 // Face SQL : `db.tx` sous l'appelant (`inTransaction`) ; les trois lectures dans une transaction.
-import { SUPERVISION_DAYS, type SupervisedAccounts, type SupervisedMember, type SupervisedOrg } from "../../schemas"
+import { SUPERVISION_DAYS, type SupervisedAccounts, type SupervisedDetails, type SupervisedMember, type SupervisedOrg } from "../../schemas"
 import type { PlatformDb } from "../db"
 import { inTransaction, PlatformError } from "../errors"
 import { memberRole } from "../identity"
+import { secondFactorRequired } from "../second-factor-refusal"
 import type { Tx } from "../sql"
 import { requireStaff } from "./context"
 
@@ -24,6 +25,7 @@ type OverviewRow = {
   calls: number
   active_connectors: number
   accounts: number
+  second_factor: boolean
 }
 type MemberRow = { org_id: string; user_id: string; email: string | null; name: string | null; role: string; since: string }
 type AccountsRow = { org_id: string; connector: string; owner_kind: string; owner_label: string | null; status: string; mode: string; accounts: number }
@@ -75,7 +77,7 @@ async function readDetails(sql: Tx, org: string | null): Promise<{ members: Memb
   return { members, accounts }
 }
 
-function supervisedOrg(row: OverviewRow, members: readonly MemberRow[], accounts: readonly AccountsRow[]): SupervisedOrg {
+function supervisedOrg(row: OverviewRow, members: readonly MemberRow[], accounts: readonly AccountsRow[]): SupervisedDetails {
   return {
     id: row.id,
     slug: row.slug,
@@ -96,7 +98,8 @@ function overviewOf(sql: Tx, slug: string | null) {
   // `slug` nul : toutes les organisations ; rangées par slug par la fonction.
   return sql<OverviewRow[]>`
     select o.id, o.slug, o.name, o.prefix, to_json(o.created_at) #>> '{}' as created_at,
-           o.members, o.teams, o.calls, o.active_connectors, o.accounts
+           o.members, o.teams, o.calls, o.active_connectors, o.accounts,
+           platform.second_factor_since(o.id) is not null as second_factor
       from platform.staff_org_overview(${windowStart()}) o
      where ${slug}::text is null or o.slug = ${slug}::text
      order by o.slug`
@@ -104,7 +107,8 @@ function overviewOf(sql: Tx, slug: string | null) {
 
 /**
  * Toutes les organisations de la plateforme (N9), rangées par slug, chacune avec ses chiffres, ses membres et ses
- * comptes : réservé à l'équipe plateforme (`forbidden` sinon, avant toute lecture), sans accès daté.
+ * comptes : réservé à l'équipe plateforme (`forbidden` sinon, avant toute lecture), sans accès daté. Une organisation qui
+ * exige un second facteur n'est que nommée à qui ne l'a pas prouvé (`withheld`).
  */
 export async function listPlatformOrgs(db: PlatformDb, caller: { email: string }): Promise<SupervisedOrg[]> {
   await requireStaff(db, caller)
@@ -112,19 +116,20 @@ export async function listPlatformOrgs(db: PlatformDb, caller: { email: string }
     overview: await overviewOf(sql, null),
     details: await readDetails(sql, null),
   }))
-  return overview.map((row) => supervisedOrg(row, details.members, details.accounts))
+  return overview.map((row) => (row.second_factor && !db.secondFactor ? { id: row.id, slug: row.slug, name: row.name, withheld: true } : supervisedOrg(row, details.members, details.accounts)))
 }
 
 /**
  * Une organisation de la plateforme par son slug (N9) : ses chiffres, ses membres et rôles, ses comptes par
  * connecteur et titulaire. Réservé à l'équipe plateforme (`forbidden`), sans accès daté ; un slug inconnu : `not_found`.
  */
-export async function readPlatformOrg(db: PlatformDb, caller: { email: string }, slug: string): Promise<SupervisedOrg> {
+export async function readPlatformOrg(db: PlatformDb, caller: { email: string }, slug: string): Promise<SupervisedDetails> {
   await requireStaff(db, caller)
   return inTransaction(db, "readPlatformOrg: staff_org_overview, staff_org_members, staff_org_accounts", async (sql) => {
     // `slug` est unique (`orgs_slug_key`) : une ligne au plus.
     const [row] = await overviewOf(sql, slug)
     if (!row) throw new PlatformError("not_found", `Unknown organisation ${slug}. List them all with admin_org {"op": "overview"}.`)
+    if (row.second_factor && !db.secondFactor) throw secondFactorRequired(row)
     const { members, accounts } = await readDetails(sql, row.id)
     return supervisedOrg(row, members, accounts)
   })

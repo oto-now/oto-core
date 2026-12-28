@@ -93,7 +93,9 @@ async function concluded(claim: Claimed, refused: boolean, outcome: JobOutcome):
  * mise en file), puis l'issue et la ligne de fin, avec la quantité réglée lue dans ses réponses. Rien ne lève.
  */
 async function runClaimed(claim: Claimed): Promise<void> {
-  const db = createPlatformDb({ caller: { userId: claim.user_id, ...(claim.email ? { email: claim.email } : {}) } })
+  // Mis en file par une personne déjà entrée, second facteur compris : le travail se termine. Une exécution qui se répéterait
+  // sans elle ne pourrait pas s'en réclamer sans limite (`second-facteur-exige.md`).
+  const db = createPlatformDb({ caller: { userId: claim.user_id, ...(claim.email ? { email: claim.email } : {}) }, admitted: true })
   const functions = catalogFunctions()
   const trace: CallTrace = {}
   const started = Date.now()

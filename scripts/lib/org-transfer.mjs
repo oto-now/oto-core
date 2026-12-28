@@ -279,6 +279,8 @@ NEVER_EXPORTED.push('account_share_events', 'erased_files', 'jobs', 'comment_mai
 // Le grand livre de la clé de l'hôte (`usage_ledger`) : ce que la clé de l'hôte source a servi, que cet hôte facture ;
 // l'hôte cible n'a rien servi de ce passé.
 NEVER_EXPORTED.push('usage_ledger')
+// L'exigence d'un second facteur (`second_factor_orgs`) : l'hôte cible peut ne pas savoir le prouver ; `org-export` le dit.
+NEVER_EXPORTED.push('second_factor_orgs')
 // La file des objets à retirer du stockage (`file_removals`) : des clés du bucket de la source, que sa purge vide.
 NEVER_EXPORTED.push('file_removals')
 // L'origine d'un contenu repris d'une autre plateforme (`node_origins`, `row_origins`) : écrite par le serveur seul, pour un

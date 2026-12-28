@@ -13,7 +13,7 @@ import { isJsonObject } from "./json"
 import { PlatformConfigError } from "./sql"
 
 /** L'émetteur des jetons : Supabase Auth du projet (`aud` non vérifiée), ou un émetteur OIDC et son audience. */
-type IssuerConfig = { kind: "supabase"; issuer: string } | { kind: "oidc"; issuer: string; audience: string }
+type IssuerConfig = { kind: "supabase"; issuer: string } | { kind: "oidc"; issuer: string; audience: string; secondFactorClaim?: string }
 
 /**
  * Ce que le paquet lit de la découverte d'un émetteur OIDC ; `tokenEndpoint` : son point de jeton, où s'échange le jeton
@@ -61,7 +61,8 @@ export function oidcMode(env: Record<string, string | undefined> = process.env):
  * L'émetteur configuré. Lève `PlatformConfigError`, qui nomme la variable, quand il n'y en a aucun
  * (ni `PLATFORM_OIDC_ISSUER` ni `NEXT_PUBLIC_SUPABASE_URL`), quand `PLATFORM_OIDC_ISSUER` n'est pas
  * une adresse `https` sans requête ni fragment (OpenID Connect Discovery, § 2), ou quand
- * `PLATFORM_OIDC_AUDIENCE` manque en mode OIDC (AC-a3).
+ * `PLATFORM_OIDC_AUDIENCE` manque en mode OIDC (AC-a3). `PLATFORM_OIDC_SECOND_FACTOR_CLAIM`, facultative, nomme le claim
+ * booléen par lequel l'émetteur prouve un second facteur (`second-facteur-exige.md`).
  */
 export function issuerConfig(): IssuerConfig {
   const oidc = process.env.PLATFORM_OIDC_ISSUER
@@ -74,7 +75,8 @@ export function issuerConfig(): IssuerConfig {
   if (!url || url.search || url.hash) throw new PlatformConfigError("PLATFORM_OIDC_ISSUER is not an https address without query nor fragment")
   const audience = process.env.PLATFORM_OIDC_AUDIENCE
   if (!audience) throw new PlatformConfigError("PLATFORM_OIDC_AUDIENCE missing: required with PLATFORM_OIDC_ISSUER")
-  return { kind: "oidc", issuer: oidc, audience }
+  const secondFactorClaim = process.env.PLATFORM_OIDC_SECOND_FACTOR_CLAIM?.trim()
+  return { kind: "oidc", issuer: oidc, audience, ...(secondFactorClaim ? { secondFactorClaim } : {}) }
 }
 
 /**

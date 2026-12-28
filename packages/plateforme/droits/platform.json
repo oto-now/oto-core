@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261228043000_platform_origine_des_contenus",
+  "derniere_migration": "20261228203000_platform_second_facteur_exige",
   "roles": [
     "PUBLIC",
     "anon",
@@ -574,6 +574,9 @@
     "platform.row_origins": {
       "authenticated": ["SELECT"]
     },
+    "platform.second_factor_orgs": {
+      "authenticated": ["SELECT"]
+    },
     "platform.sim_outbox": {
       "authenticated": ["INSERT", "SELECT"],
       "colonnes": {
@@ -932,6 +935,12 @@
       "authenticated": ["EXECUTE"]
     },
     "platform.seat_org_admin(uuid,uuid,text,text)": {},
+    "platform.second_factor_since(uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.set_second_factor(uuid,boolean)": {
+      "platform_server": ["EXECUTE"]
+    },
     "platform.set_updated_at()": {},
     "platform.settle_hosted_release(text,text)": {
       "platform_server": ["EXECUTE"]

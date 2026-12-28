@@ -11,6 +11,7 @@ import type { PlatformDb } from "./db"
 import { databaseFailure, inTransaction, PlatformError } from "./errors"
 import { oidcMode } from "./issuer"
 import { deprecatedLimitWarnings } from "./limits"
+import { refuseStaffWithoutSecondFactor, STAFF_SECOND_FACTOR_ENV } from "./second-factor-refusal"
 
 /** Version du paquet qui tourne (`packages/plateforme/package.json`). */
 export const packageVersion: string = pkg.version
@@ -41,6 +42,9 @@ export const EXCHANGE_CLIENT_ENV = { id: "PLATFORM_OIDC_EXCHANGE_CLIENT_ID", sec
  */
 export const CONSENT_CLIENT_ENV = { id: "PLATFORM_OIDC_CONSENT_CLIENT_ID", secret: "PLATFORM_OIDC_CONSENT_CLIENT_SECRET" } as const
 
+/** Le claim qui prouve un second facteur (`issuer.ts`) : dite présente ou non, hors de la santé. Sans elle, une organisation qui l'exige n'admet personne. */
+export const SECOND_FACTOR_CLAIM_ENV = "PLATFORM_OIDC_SECOND_FACTOR_CLAIM"
+
 /** Une variable dite présente ou non ; `optional` : elle ne compte pas dans la santé. */
 type EnvPresence = { name: string; present: boolean; optional?: true }
 
@@ -70,14 +74,14 @@ export type CellStatus = {
 const DATABASE_UNREACHABLE = "Database unreachable."
 
 /**
- * Présence de chaque variable requise dans le mode de `env`, puis, en mode OIDC, des clients d'échange et de consentement
+ * Présence de chaque variable requise dans le mode de `env`, puis, en mode OIDC, des clients d'échange et de consentement, et du claim du second facteur
  * (`optional`) ; vide ou blanche, elle est absente. Aucune valeur n'en sort.
  */
 export function envReport(env: Record<string, string | undefined>): EnvPresence[] {
   const present = (name: string) => Boolean(env[name]?.trim())
   const required = REQUIRED_ENV[oidcMode(env) ? "oidc" : "supabase"].map((name): EnvPresence => ({ name, present: present(name) }))
   if (!oidcMode(env)) return required
-  return [...required, ...[...Object.values(EXCHANGE_CLIENT_ENV), ...Object.values(CONSENT_CLIENT_ENV)].map((name): EnvPresence => ({ name, present: present(name), optional: true }))]
+  return [...required, ...[...Object.values(EXCHANGE_CLIENT_ENV), ...Object.values(CONSENT_CLIENT_ENV), SECOND_FACTOR_CLAIM_ENV, STAFF_SECOND_FACTOR_ENV].map((name): EnvPresence => ({ name, present: present(name), optional: true }))]
 }
 
 /**
@@ -91,6 +95,7 @@ export async function cellStatus(db: PlatformDb, env: Record<string, string | un
     .tx(async (sql) => {
       const [staff] = await sql<{ is_staff: boolean }[]>`select platform.is_staff() as is_staff`
       if (staff?.is_staff !== true) throw new PlatformError("forbidden", "The cell status is reserved to the platform team.")
+      refuseStaffWithoutSecondFactor(db, true)
       const started = Date.now()
       const applied = await sql<{ version: string; name: string | null }[]>`select m.version, m.name from platform.applied_migrations() m`
       return { migrations: applied.map((row) => ({ version: row.version, name: row.name })), latencyMs: Date.now() - started }

@@ -53,6 +53,8 @@ type TokenCheck = {
   kind: IssuedCaller["issuerKind"]
   audience?: string[]
   keys: JWTVerifyGetKey
+  /** Le claim qui prouve un second facteur ; absent, aucun jeton ne le prouve. */
+  secondFactorClaim?: string
   email: (payload: JWTPayload, bearer: string) => Promise<string | undefined>
   variable: "NEXT_PUBLIC_SUPABASE_URL" | "PLATFORM_OIDC_ISSUER"
 }
@@ -168,7 +170,7 @@ async function tokenCheck(options: { jwks?: JWTVerifyGetKey; issuer?: string }, 
     if (config.kind === "supabase") return supabaseCheck(config.issuer, options.jwks)
     const found = await discover(config.issuer)
     const keys = options.jwks ?? remoteJwks(found.jwksUri)
-    return { issuer: config.issuer, kind: "oidc", audience: audiencesOf(config.audience, request), keys, email: oidcEmail(found.userinfoEndpoint), variable: "PLATFORM_OIDC_ISSUER" }
+    return { issuer: config.issuer, kind: "oidc", audience: audiencesOf(config.audience, request), keys, secondFactorClaim: config.secondFactorClaim, email: oidcEmail(found.userinfoEndpoint), variable: "PLATFORM_OIDC_ISSUER" }
   } catch (error) {
     return configFailure(error)
   }
@@ -191,6 +193,8 @@ async function verify(bearer: string, check: TokenCheck): Promise<AuthInfo | und
         name: callerName({ user_metadata: payload.user_metadata, name: payload.name }),
         iss: check.issuer,
         issuer_kind: check.kind,
+        // `true` exactement : ni `"true"` ni 1. Un claim que l'émetteur signe et qu'aucune personne n'écrit.
+        ...(check.secondFactorClaim && payload[check.secondFactorClaim] === true ? { second_factor: true } : {}),
       },
     }
   } catch (error) {
@@ -209,12 +213,12 @@ async function verify(bearer: string, check: TokenCheck): Promise<AuthInfo | und
  * (E01-S11), avec `email` et `name` ; `null` sans `sub`. Un `extra` qui ne dit pas son émetteur (un
  * vérificateur que l'hôte injecte lui-même, M10) garde le contrat d'E01-S10 : `sub` y est l'identifiant
  * interne. Jamais de valeur de repli : un email absent reste `null` (HN-E01S09-3), quel que soit le
- * texte que la porte affiche.
+ * texte que la porte affiche. `second_factor` vaut preuve à `true` seulement (`second-facteur-exige.md`).
  */
 export function verifiedCaller(extra: Record<string, unknown> | undefined): Caller | null {
   const subject = claimText(extra?.sub)
   if (!subject) return null
-  const profile = { email: claimText(extra?.email) ?? null, name: claimText(extra?.name) ?? null }
+  const profile = { email: claimText(extra?.email) ?? null, name: claimText(extra?.name) ?? null, ...(extra?.second_factor === true ? { secondFactor: true } : {}) }
   const issuer = claimText(extra?.iss)
   const kind = extra?.issuer_kind
   if (!issuer || (kind !== "supabase" && kind !== "oidc")) return { userId: subject, ...profile }
