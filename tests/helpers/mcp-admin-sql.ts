@@ -14,7 +14,7 @@
 import type { AdminMcpDeps } from "../../packages/plateforme/mcp/admin/server"
 import { ADMIN_ORIGIN, adminTables, adminTree, ORGS, PERSONS, type AdminPerson } from "./mcp-admin"
 import { keysOf, mapRecord, personDb, simulatedIds, writeTables, type Directory, type SeededNamed } from "./reference-org-sql"
-import type { Tables } from "./simulated-db"
+import type { Row, Tables } from "./simulated-db"
 import type { SeededData, SeededOrg } from "./sql"
 
 type AdminOrg = keyof typeof ORGS
@@ -38,14 +38,19 @@ export type AdminFixtureSql = {
   forgetJournal(): Promise<void>
 }
 
+/** Ces nœuds, et le Contexte de Conseil, l'équipe qu'un test supprime avec son dossier. */
+export function nodesWithoutTree(): Row[] {
+  const tree: Tables = {}
+  adminTree(tree)
+  return [...tree.nodes.filter((row) => WITHOUT_TREE.has(String(row.path))), { id: "node-conseil-contexte", org_id: ORGS.acme.id, path: "conseil/contexte", kind: "context" }]
+}
+
 /** Les tables d'`adminTables()`, avec l'arbre d'acme (`tree`) ou ses seuls dossiers d'équipe et `support/faq`. */
 function adminBase(tree: boolean): Tables {
   const tables = adminTables()
   // L'adresse de chaque organisation est celle, jetable, que `seed.createOrg` a posée.
   tables.org_domains = []
-  const scratch: Tables = {}
-  adminTree(scratch)
-  if (!tree) return { ...tables, nodes: scratch.nodes.filter((row) => WITHOUT_TREE.has(String(row.path))) }
+  if (!tree) return { ...tables, nodes: nodesWithoutTree() }
   adminTree(tables)
   const claire = tables.members.find((row) => row.user_id === PERSONS.claire.id)
   // `Object` rend l'objet `profile` de la ligne simulée (`{ name }`, `member` d'`adminTables`), typé `unknown` par `Row`.

@@ -569,6 +569,8 @@ describe.skipIf(!sqlConfigured)(portable("admin MCP on a real database"), { time
       const { acme, demo } = mine.admin.orgs
       const { sam, marc } = mine.admin.persons
       const team = (org: string, args: Record<string, unknown>) => session.call("admin_team", { ctx: code, org, ...args })
+      // La racine de Demo, comme à la création d'une organisation : une équipe y naît avec son dossier.
+      await mine.admin.write({ nodes: [{ id: "node-demo", org_id: ORGS.demo.id, path: "guide", owner_kind: "org" }] })
       const roles = async (orgId: string, slug: string) => {
         const rows = await mine.seed.admin<Row[]>`
           select tm.user_id, tm.role from platform.team_members tm join platform.teams t on t.id = tm.team_id
@@ -681,13 +683,11 @@ describe.skipIf(!sqlConfigured)(portable("admin MCP on a real database"), { time
     it("should serve the blocked text when a page is placed between the two steps", async () => {
       const mine = await ownSeed()
       const conseil = { org_id: ORGS.acme.id, owner_kind: "team", owner_team_id: TEAMS.conseil.id, owner_user_id: null }
-      // Le schéma veut le dossier de Conseil sous la page (`nodes_guard`) : posé d'abord, il ne bloque rien.
-      await mine.admin.write({ nodes: [{ id: "node-conseil", path: "conseil", ...conseil }] })
       // `deleteTeam` relit l'équipe par son identifiant, puis ce qu'elle possède : la page arrive juste avant cette
       // lecture, après le récapitulatif (`meanwhile` de la base simulée).
       let placed = false
       const late = async (query: SentQuery) => {
-        if (placed || query.op !== "select" || query.target !== "teams" || !/[?&]id=eq\.|\bwhere id = \?/.test(String(query.detail))) return
+        if (placed || query.op !== "select" || query.target !== "teams" || !/[?&]id=eq\.|\bwhere (?:t\.)?id = \?/.test(String(query.detail))) return
         placed = true
         await mine.admin.write({ nodes: [{ id: "node-late", path: "conseil/offre", ...conseil }] })
       }

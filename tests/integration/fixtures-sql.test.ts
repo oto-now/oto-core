@@ -11,7 +11,7 @@ import { resolveIdentity } from "../../packages/plateforme/server/identity"
 import { fixtureTables, FOREIGN_TABLE, PROSPECT_ROWS, PROSPECTS } from "../factories/table-fixture"
 import { FOREIGN_FOLDER, seedTableFixture } from "../factories/table-fixture-sql"
 import { adminTables, adminTree, ORGS, PERSONS, type AdminPerson } from "../helpers/mcp-admin"
-import { seedAdminFixture, type AdminFixtureSql } from "../helpers/mcp-admin-sql"
+import { nodesWithoutTree, seedAdminFixture, type AdminFixtureSql } from "../helpers/mcp-admin-sql"
 import {
   ACCOUNTS,
   addBlocks,
@@ -393,12 +393,10 @@ describe.skipIf(!sqlConfigured)(
         }
       }, SETUP_TIMEOUT)
 
-      it("should seed the simulated admin base with support/faq under its root and folder, and write the journal lines of an admin session", async () => {
+      it("should seed the simulated admin base with the folder of each team and support/faq, and write the journal lines of an admin session", async () => {
         const simulated = adminTables()
-        const tree: Tables = {}
-        adminTree(tree)
-        // Le schéma veut sa racine et son dossier à `support/faq` (`nodes_guard`) : les lignes d'`adminTree`.
-        simulated.nodes = tree.nodes.filter((row) => ["guide", "support", "support/faq"].includes(String(row.path)))
+        // Le schéma veut un dossier à chaque équipe (`teams.root_node_id`), et la racine : les lignes d'`adminTree`.
+        simulated.nodes = nodesWithoutTree()
         await expectSeeded(seed.admin, admin, simulated, adminScope(admin))
 
         // Ce qu'écrit `mcp-admin-ops.test.ts` : l'ancrage d'une session admin, sous un code tiré au hasard.
