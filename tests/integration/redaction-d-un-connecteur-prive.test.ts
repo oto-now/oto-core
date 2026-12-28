@@ -207,8 +207,9 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 60_000 }, () => {
     const lines = await fx.admin<{ target: string; text: string }[]>`select target, args::text || coalesce(error, '') as text from platform.journal where org_id = ${o.org.id} and user_id = ${sam.id} and (tool like '%call' or tool like '%read')`
     expect(lines.length).toBeGreaterThanOrEqual(11)
     expect(lines.filter((line) => line.text.includes(MARK) || line.text.includes("erp.exemple.test"))).toEqual([])
+    // Un refus d'avant l'admission ne garde pas même l'empreinte : restent la version écrite et le refus de la fonction.
     const sha256 = createHash("sha256").update(JSON.stringify(definition)).digest("hex")
-    expect(lines.filter((line) => line.text.includes(sha256)).length).toBeGreaterThanOrEqual(9)
+    expect(lines.filter((line) => line.text.includes(sha256)).length).toBeGreaterThanOrEqual(2)
     const written = await fx.admin<{ user_id: string; tool: string; op: string; args: unknown }[]>`
       select user_id, tool, op, args from platform.admin_journal where org_id = ${o.org.id} and target = 'private_connector:custom_trace v1'`
     expect(written).toEqual([{ user_id: sam.id, tool: "private_api", op: "save", args: { definition: { sha256, bytes: Buffer.byteLength(JSON.stringify(definition)) } } }])

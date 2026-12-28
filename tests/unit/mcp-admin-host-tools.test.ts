@@ -155,9 +155,9 @@ describe.skipIf(!sqlConfigured)(portable("host tools served by the admin MCP on 
        where user_id = ${admin.persons.sam.id} and tool <> 'admin_context' and method = 'tools/call' order by id`
     expect(admin.readable([...lines])).toEqual([
       { tool: "admin_business", op: "set", ctx: null, org_id: null, target: null, is_error: true, error: `ctx_missing: ${MISSING}` },
-      { tool: "admin_business", op: "set", ctx: code, org_id: null, target: null, is_error: true, error: expect.stringMatching(/^invalid_arguments: Field currency/) },
-      { tool: "admin_business", op: "set", ctx: code, org_id: null, target: null, is_error: true, error: expect.stringMatching(/^invalid_arguments: Invalid arguments/) },
-      { tool: "admin_business", op: "get", ctx: code, org_id: null, target: `org:${admin.orgs.other.slug}`, is_error: true, error: expect.stringMatching(/^not_found: Unknown organisation/) },
+      { tool: "admin_business", op: "set", ctx: code, org_id: null, target: null, is_error: true, error: "invalid_arguments: Refused before its arguments were accepted." },
+      { tool: "admin_business", op: "set", ctx: code, org_id: null, target: null, is_error: true, error: "invalid_arguments: Refused before its arguments were accepted." },
+      { tool: "admin_business", op: "get", ctx: code, org_id: null, target: `org:${admin.orgs.other.slug}`, is_error: true, error: "not_found: Refused: nothing matches what it was given." },
       { tool: "admin_business", op: "set", ctx: code, org_id: ORGS.acme.id, target: `org:${acme}`, is_error: false, error: null },
       { tool: "admin_failing", op: "get", ctx: code, org_id: null, target: null, is_error: true, error: expect.stringMatching(/^internal: Internal error\. Retry once/) },
       { tool: "admin_refusing", op: "get", ctx: code, org_id: null, target: null, is_error: true, error: "conflict: A quote is already pending." },

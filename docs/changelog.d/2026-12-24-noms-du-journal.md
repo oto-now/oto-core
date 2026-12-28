@@ -1,0 +1,4 @@
+## [2026-12-24] — Journal : noms qui existent
+**Quoi :** une ligne du journal ne garde le nom d'une fonction, d'un connecteur ou d'une opération d'administration que s'il existe, sinon `[unknown]` ; l'usage, les statistiques et `admin_journal admin_log` suivent la règle pour les lignes déjà écrites. Le refus d'une route à `journalArgs` passe par le filtre commun. Sans migration.
+**Pourquoi :** une seule règle pour les noms du journal, à l'écriture comme à la lecture.
+**Fichiers :** `packages/plateforme/server/{journal-names,journal-refusal,calls,function-call,usage,usage-statistics}.ts`, `packages/plateforme/server/admin/journal.ts`, `packages/plateforme/api/{journaled,handler,connector-consent,hosted-link}.ts`, `packages/plateforme/api/admin/accounts.ts`, `packages/plateforme/mcp/server.ts`, `packages/plateforme/mcp/admin/{inputs,server}.ts`, `packages/plateforme/mcp/admin/tools/journal.ts`, `tests/integration/journal-noms-qui-existent.test.ts`.

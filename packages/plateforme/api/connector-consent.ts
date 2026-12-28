@@ -16,7 +16,7 @@ import { consentReturnTarget, PRIVATE_CALLBACK, PRIVATE_RETURN } from "../server
 import { consentReturnOrigin } from "../server/catalog/connector-source"
 import { returnAddress } from "../server/connectors/return-address"
 import { isDeadlockConflict, isPlatformError, PlatformError } from "../server/errors"
-import { clip, MAX_TARGET_CHARS } from "../server/journal"
+import { connectorNamed } from "../server/journal-names"
 import type { ResourceRoutes, Route } from "./handler"
 
 /** L'écran de départ d'un refus, quand la demande l'a dit (`details.returnTo`) ; sinon l'écran Connecteurs. */
@@ -58,7 +58,7 @@ const callbackRoute = (segment: "callback" | typeof PRIVATE_CALLBACK): Route => 
 export const connectorConsentRoutes: ResourceRoutes = {
   POST: {
     params: 0,
-    target: ({ body }) => (typeof body === "object" && body !== null && "connector" in body && typeof body.connector === "string" ? clip(body.connector, MAX_TARGET_CHARS) : null),
+    target: ({ db, identity, body }) => connectorNamed(db, identity, body),
     async handle({ db, identity, body, origin, linkOrigin }) {
       const { url } = await startConnectorConsent(db, identity, body, { origin, linkOrigin })
       const connector = (body as { connector: string }).connector

@@ -55,7 +55,12 @@ export type AdminOp = {
 export type OpTable = Record<string, AdminOp>
 
 /** Ce que l'appel a touché, lu par sa ligne de journal même quand il échoue (AC22, N15). */
-export type OpTrace = { orgId: string | null; target: string | null }
+export type OpTrace = {
+  orgId: string | null
+  target: string | null
+  /** Vrai une fois l'entrée admise par le schéma : avant, un refus écrit une ligne construite (`journal-refusal.ts`). */
+  admitted?: boolean
+}
 
 /** Borne d'un nom venu du host (opération, champ), non validé, dans un refus et au journal. */
 export const MAX_NAME_CHARS = 100
@@ -123,6 +128,7 @@ export async function runAdminOp(
     throw new PlatformError("invalid_arguments", `op ${name} of ${tool} needs org = the organisation slug. List yours with admin_context {"op": "orgs"}.`)
   }
   const input = validated(tool, name, op, values)
+  context.trace.admitted = true
   if (op.org !== "none") context.trace.target = `org:${String(input.org)}`
   const identity = op.org === "target" ? await resolveAdminOrg(context.deps.db, context.deps.caller, String(input.org)) : null
   if (identity) context.trace.orgId = identity.org.id
