@@ -6,6 +6,7 @@
 // `usage-people.ts`, sur les lectures d'ici.
 import { NODE_PATH_PATTERN, type UsageStatistics, type UsageWeek } from "../schemas"
 import { ACCESS_LEVELS, nodeLevels } from "./access"
+import { REFUSAL_KEY } from "./journal-refusal"
 import type { PlatformDb } from "./db"
 import type { DirectoryEntry, Membership, RosterTeam } from "./directory"
 import { inTransaction } from "./errors"
@@ -182,6 +183,8 @@ async function readTargets(db: PlatformDb, scope: Scope): Promise<TargetRow[]> {
     from platform.journal j
     left join platform.ctx c on c.code = j.ctx and c.org_id = j.org_id
     where j.org_id = ${scope.orgId} and j.method = 'tools/call' and j.ts >= ${scope.since} and j.tool = any(${tools}) and j.target is not null
+      -- Un refus d'avant la règle peut porter un texte à la place du nom : il ne compte que sous la forme d'un nom.
+      and (not j.is_error or coalesce(j.args ? ${REFUSAL_KEY}, false) or j.target ~ '^[a-z0-9_]+([./][a-z0-9_]+)*$')
       and (${scope.userIds}::uuid[] is null or j.user_id = any(${scope.userIds}::uuid[]))
     group by j.tool, j.target
     order by count(*) desc, j.target

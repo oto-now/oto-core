@@ -17,7 +17,8 @@ import type { Json } from "../database"
 import type { PlatformDb } from "../db"
 import { inTransaction } from "../errors"
 import { INSTANT } from "../feedback"
-import { displayArgs, errorCode, errorFor, hidesContent, targetFor, type JournalReader } from "../journal-rows"
+import { displayArgs, errorCode, errorFor, hidesContent, hidesRefusal, targetFor, type JournalReader } from "../journal-rows"
+import { toolNamed } from "../journal-refusal"
 import { requireStaff, staffDirectory, type StaffCaller } from "./context"
 import { listOrgs } from "./orgs"
 
@@ -148,7 +149,10 @@ export async function listAdminLog(db: PlatformDb, staff: StaffCaller, filters: 
       durationMs: row.duration_ms,
       ...(code ? { args: hidden ? null : displayArgs(row.args) } : {}),
     }
-    return hidden ? { ...entry, hidden: true } : entry
+    if (!hidden) return entry
+    // Un refus d'avant la règle : sa cible, son opération et le nom d'un outil inconnu sont du texte de l'appel.
+    if (!hidesRefusal(reader, row, row.args)) return { ...entry, hidden: true }
+    return { ...entry, hidden: true, target: null, tool: row.tool === null ? null : toolNamed(row.tool), op: row.op === null ? null : toolNamed(row.op) }
   })
   const last = entries.at(-1)
   return { entries, nextCursor: data.length > ADMIN_LOG_PAGE && last ? cursorAfter(last) : null, restarted, cursorAfter }

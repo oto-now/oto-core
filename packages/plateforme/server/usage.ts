@@ -20,6 +20,7 @@ import { memberDirectory, teamRoster, type Membership, type RosterTeam } from ".
 import { inTransaction, PlatformError } from "./errors"
 import type { Identity } from "./identity"
 import { cut } from "./journal"
+import { REFUSAL_KEY, targetNamed } from "./journal-refusal"
 import { errorCode, errorFor, hidesContent, journalReader } from "./journal-rows"
 import { usageStatistics } from "./usage-statistics"
 
@@ -46,6 +47,8 @@ export type UsageLine = {
   is_error: boolean
   error: string | null
   host: string | null
+  /** Refusée avant `journal-refusal.ts` : la fonction demandée peut être un texte de l'appel. */
+  old_refusal?: boolean
 }
 
 /**
@@ -205,7 +208,7 @@ async function windowLines(db: PlatformDb, identity: Identity, request: LinesReq
   // Une équipe sans personne aujourd'hui : aucune ligne, et aucune requête.
   if (request.userIds?.length === 0) return []
   const rows = await inTransaction(db, "usageSummary: journal", (sql) => sql<{ row: UsageLine }[]>`
-    select (select to_json(r) from (select j.id, j.ts, j.ctx, coalesce(c.root, j.ctx) as conversation, (j.target is not null or coalesce(j.args ? 'phrase', false)) as asked, j.user_id, j.tool, j.target, j.is_error, j.error, j.host) r) as row
+    select (select to_json(r) from (select j.id, j.ts, j.ctx, coalesce(c.root, j.ctx) as conversation, (j.target is not null or coalesce(j.args ? 'phrase', false)) as asked, j.user_id, j.tool, j.target, j.is_error, j.error, j.host, (j.is_error and not coalesce(j.args ? ${REFUSAL_KEY}, false)) as old_refusal) r) as row
     from platform.journal j
     left join platform.ctx c on c.code = j.ctx and c.org_id = j.org_id
     where j.org_id = ${identity.org.id} and j.method = 'tools/call' and j.ts >= ${new Date(request.since)}
@@ -297,7 +300,12 @@ async function summaryOf(db: PlatformDb, identity: Identity, query: UsageQuery):
   const [procedures, hidden] = await Promise.all([readProcedures(db, identity, lines), hiddenFailures(db, identity, lines)])
   const reader = journalReader(identity)
   // Les messages tels que l'appelant les lit, avant la coupe à 120 caractères, comme au journal (D52).
-  const seen = lines.map((line) => ({ ...line, error: errorFor(reader, line.user_id, line.error) }))
+  const seen = lines.map((line) => ({
+    ...line,
+    // La fonction d'un refus ancien d'une autre personne : son nom s'il en a la forme, comme une ligne d'aujourd'hui.
+    target: line.old_refusal && line.user_id !== reader.userId ? targetNamed(line.target) : line.target,
+    error: errorFor(reader, line.user_id, line.error),
+  }))
   const aggregate = aggregateUsage(seen, procedures, identity.org.prefix, hidden)
   return {
     periode: query.period,

@@ -10,7 +10,7 @@ import type { Json } from "../server/database"
 import type { PlatformDb } from "../server/db"
 import { PlatformError } from "../server/errors"
 import type { Identity, OrgLinks, ServedHost, ServedOrg } from "../server/identity"
-import { journalError, loggedArgs, wellFormed, withheldValues, withoutWithheld, writeJournal } from "../server/journal"
+import { loggedArgs, refusedGesture, wellFormed, withheldValues, withoutWithheld, writeJournal } from "../server/journal"
 import { brandRoutes } from "./brand"
 import { cellRoutes } from "./cell"
 import { commentsRoutes, commentThreadsRoutes } from "./comments"
@@ -311,7 +311,7 @@ type Served = {
   target: string | null
   teamId: string | null
   args: Json | null
-  /** La colonne `error` : code et message, le code seul sous `journalArgs`. */
+  /** La colonne `error` : code et message, le code seul sous `journalArgs` ou pour un corps ou une valeur refusés. */
   error: string | null
 }
 
@@ -330,7 +330,7 @@ function journaled(
     const args = wellFormed(route.journalArgs(request))
     return { args, error: failure ? failure.code : null, target: withoutWithheld(target, withheldValues(request.body, args)) }
   }
-  return { args: request.body === undefined ? null : loggedArgs(request.body), error: failure ? journalError(failure.code, failure.message) : null, target }
+  return failure ? refusedGesture(request.body, failure, target) : { args: request.body === undefined ? null : loggedArgs(request.body), error: null, target }
 }
 
 async function serve(match: MatchedRoute, context: Omit<RouteContext, "params" | "body">): Promise<Served> {

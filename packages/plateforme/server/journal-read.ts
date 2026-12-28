@@ -18,7 +18,8 @@ import { memberDirectory } from "./directory"
 import { inTransaction } from "./errors"
 import type { Identity } from "./identity"
 import { withoutRequest } from "./journal"
-import { bareTool, displayArgs, displayError, errorCode, errorFor, groupConversations, hidesContent, journalReader, targetFor, type ConversationGroup, type JournalRow } from "./journal-rows"
+import { bareTool, displayArgs, displayError, errorCode, errorFor, groupConversations, hidesContent, hidesRefusal, journalReader, targetFor, type ConversationGroup, type JournalRow } from "./journal-rows"
+import { toolNamed } from "./journal-refusal"
 import { fingerprint } from "./nodes/read-format"
 import { FUNCTIONS_PATH } from "./reserved-paths"
 import type { Tx } from "./sql"
@@ -298,7 +299,10 @@ async function callsOf(db: PlatformDb, identity: Identity, request: { page: Jour
       args: displayArgs(withoutRequest(tool, detail?.args ?? null)),
     }
     // Sur l'espace personnel d'autrui, restent l'outil, l'heure, l'issue et le code d'erreur (D44).
-    return hidesContent(reader, row, detail?.args ?? null) ? { ...call, error: errorCode(detail?.error ?? null), args: null, hidden: true } : call
+    if (!hidesContent(reader, row, detail?.args ?? null)) return call
+    const hidden: JournalCall = { ...call, error: errorCode(detail?.error ?? null), args: null, hidden: true }
+    // Un refus d'avant la règle : sa cible et le nom d'un outil inconnu sont du texte de l'appel.
+    return hidesRefusal(reader, row, detail?.args ?? null) ? { ...hidden, tool: toolNamed(tool), target: null } : hidden
   })
 }
 

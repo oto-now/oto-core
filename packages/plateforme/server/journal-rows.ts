@@ -12,6 +12,7 @@
 import type { JournalArgs } from "../schemas"
 import { PLATFORM_ERROR_CODES, type PlatformErrorCode } from "./errors"
 import type { Identity } from "./identity"
+import { isOldRefusal } from "./journal-refusal"
 import { clip, cut, MASK_DEPTH, MAX_ERROR_CHARS, maskSecretArgs } from "./journal"
 
 /** Une valeur d'argument montrée : 300 caractères, puis « … » (AC8). */
@@ -259,12 +260,21 @@ export function errorFor(reader: JournalReader, author: string | null, text: str
 }
 
 /**
+ * Une ligne refusée d'avant `journal-refusal.ts`, lue par un autre que son auteur : ses arguments, sa cible, son message
+ * et le nom de son outil peuvent porter un contenu que l'appel admis n'y laisse pas ; restent l'heure, l'issue et le code.
+ */
+export function hidesRefusal(reader: JournalReader, line: { user_id: string | null; is_error: boolean }, args: unknown): boolean {
+  return line.user_id !== reader.userId && isOldRefusal(line, args)
+}
+
+/**
  * Les arguments et le message d'erreur d'une ligne ne sont pas servis à son lecteur : il n'en est pas
- * l'auteur, et la ligne vise l'espace personnel d'une autre personne par sa cible, ou par l'un de ses
+ * l'auteur, et la ligne est un refus d'avant la règle (`hidesRefusal`), ou la ligne vise l'espace personnel d'une autre personne par sa cible, ou par l'un de ses
  * arguments (un appel refusé avant son service n'a pas de cible, un `call` a pour cible sa fonction).
  */
-export function hidesContent(reader: JournalReader, line: { user_id: string | null; target: string | null }, args: unknown): boolean {
+export function hidesContent(reader: JournalReader, line: { user_id: string | null; target: string | null; is_error: boolean }, args: unknown): boolean {
   if (line.user_id === reader.userId) return false
+  if (hidesRefusal(reader, line, args)) return true
   if (line.target !== null && isOthers(reader, handleOf(line.target))) return true
   return handlesIn(args).some((handle) => isOthers(reader, handle))
 }

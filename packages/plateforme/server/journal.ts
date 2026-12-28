@@ -15,6 +15,7 @@ import type { PlatformDb } from "./db"
 import type { Identity } from "./identity"
 import { isJsonObject, jsonLeaves } from "./json"
 import { pseudonymizedLines } from "./pseudonym/journal"
+import { builtRefusal, jobFailureMessage, markedRefusal, refusalMessage, targetNamed, type Refusal } from "./journal-refusal"
 import type { ToolOutput } from "./tool-output"
 
 export type JournalEntry = Database["platform"]["Tables"]["journal"]["Insert"]
@@ -213,7 +214,11 @@ export const PERSONAL = "[personal]"
 const MIN_PERSONAL_CHARS = 3
 
 /** `text` sans aucune des `values` : seule, elle devient `[personal]` ; dans un texte, chaque occurrence aussi. */
-function scrubbed(text: string, values: readonly string[]): string {
+function scrubbed(raw: string, raws: readonly string[]): string {
+  // La même mise en forme des deux côtés (une moitié d'emoji devient U+FFFD à l'écriture), et la plus longue d'abord : une
+  // valeur courte retirée la première casserait celle qui la contient.
+  const text = raw.toWellFormed()
+  const values = raws.map((value) => value.toWellFormed()).sort((a, b) => b.length - a.length)
   if (values.includes(text)) return PERSONAL
   let out = text
   for (const value of values) if (value.length >= MIN_PERSONAL_CHARS) out = out.split(value).join(PERSONAL)
@@ -240,6 +245,19 @@ export function withheldValues(body: unknown, kept: Json | null): string[] {
 /** `text` sans aucune des `values` retenues hors du journal (`withheldValues`) ; `null` reste `null`. */
 export function withoutWithheld(text: string | null, values: readonly string[]): string | null {
   return text === null || values.length === 0 ? text : scrubbed(text, values)
+}
+
+/** Les refus dont le message cite une valeur reçue, celle de l'adresse comprise. */
+const CITES_VALUE: ReadonlySet<string> = new Set(["invalid_arguments", "not_found"])
+
+/**
+ * Ce que garde la ligne d'un geste refusé à la porte HTTP dont la requête a un corps, ou une valeur refusée dans son
+ * adresse : rien ne dit si l'entrée a été admise, donc ni corps, ni message. La cible reste quand elle a la forme d'un chemin ou d'un identifiant ; un libellé perd ce qui vient du corps.
+ */
+export function refusedGesture(body: Json | undefined, failure: { code: string; message: string }, target: string | null): { args: Json | null; error: string; target: string | null } {
+  if (body === undefined && !CITES_VALUE.has(failure.code)) return { args: null, error: journalError(failure.code, failure.message), target }
+  const kept = target !== null && targetNamed(target) === target ? target : withoutWithheld(target, withheldValues(body, null))
+  return { args: body === undefined ? null : { _withheld: true }, error: failure.code, target: kept }
 }
 
 /**
@@ -300,8 +318,9 @@ export function servedEntry(entry: JournalEntry, output: ToolOutput, served: Ser
 export function failedEntry(
   entry: JournalEntry,
   failure: { code: string; message: string },
-  served: ServedEntry & { trace: Pick<ToolOutput, "teamId" | "accountId" | "outcome" | "lentBy" | "personal" | "job" | "cost" | "confirmed"> },
+  served: ServedEntry & { trace: Pick<ToolOutput, "teamId" | "accountId" | "outcome" | "lentBy" | "personal" | "job" | "cost" | "confirmed"> & { refusal?: Refusal } },
 ): void {
+  const refusal = builtRefusal(served.trace.refusal, failure.code)
   Object.assign(entry, {
     ctx: served.ctx,
     host: served.host,
@@ -309,11 +328,14 @@ export function failedEntry(
     account_id: served.trace.accountId ?? null,
     is_error: true,
     // Les valeurs personnelles retirées avant la coupe à 500 caractères : coupée, une valeur laisserait son début.
-    error: journalError(failure.code, scrubbed(failure.message, served.trace.personal ?? [])),
+    error: journalError(failure.code, refusal ? refusalMessage(refusal, failure) : scrubbed(served.trace.refusal ? failure.message : jobFailureMessage(failure), served.trace.personal ?? [])),
     result_chars: served.resultChars,
   })
-  withoutPersonal(entry, served.trace.personal)
+  // Refusée avant l'admission de son entrée, ou pour une valeur, la ligne est construite (`journal-refusal.ts`).
+  if (refusal) Object.assign(entry, { args: refusal.args, target: refusal.target })
+  else withoutPersonal(entry, served.trace.personal)
   reservedArgs(entry, served.trace)
+  entry.args = markedRefusal(entry.args, refusal && !refusal.admitted ? "before" : "after")
 }
 
 function signaturePart(value: unknown): string {

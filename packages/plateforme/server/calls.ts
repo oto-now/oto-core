@@ -15,11 +15,12 @@
 // comme le `confirm=<N>` et l'envoi d'essai d'`oto_mcp\capabilities\outreach.py` (H86).
 import type { ReadNodeInput } from "../schemas"
 import { ERP_VIEW_PREFIX } from "../schemas/views"
-import { checkArguments } from "./catalog/arguments"
+import { argumentNames, checkArguments } from "./catalog/arguments"
 import type { CatalogFunction, FunctionContext, FunctionSummary } from "./catalog/define"
 import { confirmation } from "./confirm-token"
-import { personalValues } from "./catalog/personal"
+import { allValues, personalValues } from "./catalog/personal"
 import { orgAssistantFunctions } from "./catalog/org-catalog"
+import { admittedAs, fieldsReason, withFunction, type Refusal } from "./journal-refusal"
 import { ACT_SUFFIX, actName, findFunction, isActive, looksLikeFunction, NATIVE_CONNECTOR, runsByRead } from "./catalog/registry"
 import { liveCredential } from "./connectors/account-secret"
 import { connectRefusal } from "./connectors/connect-link"
@@ -61,7 +62,10 @@ export type CallInput = {
  * `lentBy` : la personne qui a partagé le compte personnel servi ; `personal` : les valeurs des arguments marqués
  * « donnée personnelle », que la ligne retire, posées dès la fonction connue.
  */
-export type CallTrace = Pick<ToolOutput, "teamId" | "accountId" | "outcome" | "lentBy" | "personal" | "confirmed">
+export type CallTrace = Pick<ToolOutput, "teamId" | "accountId" | "outcome" | "lentBy" | "personal" | "confirmed"> & {
+  /** Tant que l'entrée n'est pas admise : ce que la ligne d'un refus garde (`journal-refusal.ts`) ; posé par la porte, dit admis ici. */
+  refusal?: Refusal
+}
 
 /** L'équipe sous laquelle l'appel court (F8), telle que ses données la rendent. */
 export type CallTeam = { slug: string; name: string }
@@ -161,9 +165,10 @@ async function notAdopted(deps: Pick<CallDeps, "db" | "identity" | "origin">, fn
  * Arguments validés par le schéma strict de la fonction (AC3), Zod ou JSON Schema d'un connecteur décrit : chaque
  * problème par son chemin, 20 au plus.
  */
-function checkedArguments(fn: CatalogFunction, args: Record<string, unknown>, prefix: string): Record<string, unknown> {
+function checkedArguments(fn: CatalogFunction, args: Record<string, unknown>, prefix: string, trace: CallTrace): Record<string, unknown> {
   const checked = checkArguments(fn.schema, args)
   if (checked.success) return checked.data
+  if (trace.refusal) trace.refusal = { ...trace.refusal, reason: fieldsReason(checked.issues, argumentNames(fn.schema)) }
   throw new PlatformError(
     "invalid_arguments",
     `Invalid arguments for ${fn.name}: ${issuesText(checked.issues)}. Read the contract with ${prefix}_read {"path": "${fn.name}"}.`,
@@ -293,18 +298,26 @@ export async function runCall(deps: CallDeps, input: CallInput): Promise<CallOut
   const prefix = identity.org.prefix
   const functions = deps.functions ?? (await orgAssistantFunctions(db, identity, [input.function]))
   const fn = findFunction(functions, input.function.trim().toLowerCase())
-  if (!fn) throw unknownFunction(functions, input.function, prefix)
   const trace: CallTrace = deps.trace ?? {}
-  // Dès la fonction connue : un refus qui suit (activation, arguments, tiers) ne garde pas ses valeurs au journal.
-  const personal = personalValues(fn, input.arguments ?? {})
-  if (personal.length > 0) trace.personal = personal
+  // Avant que ses arguments soient admis, une valeur peut être à une autre place que la sienne (nom simple d'une fonction
+  // qui engage, argument mal nommé) : un refus n'en garde aucune au journal, seulement les noms que la fonction déclare.
+  trace.personal = allValues(input.arguments ?? {})
+  if (!fn) {
+    if (trace.refusal) trace.refusal = { ...trace.refusal, reason: "Unknown function." }
+    throw unknownFunction(functions, input.function, prefix)
+  }
+  if (trace.refusal) trace.refusal = withFunction(trace.refusal, input.arguments, argumentNames(fn.schema))
   const active = await deps.activeConnectors()
   if (!isActive(fn, active)) throw await notEnabled(deps, fn)
   // Payé par la clé de l'hôte : visible, mais appelable seulement une fois adopté par un administrateur.
   if (fn.origin === "connecteur" && paidByHostKey(fn.connector) && (await connectorBarrier(db, identity, fn.connector))) throw await notAdopted(deps, fn)
   // Les jetons de l'assistant (pseudonymisation) : résolus avant le contrôle du schéma, qui attend un identifiant.
   const received = deps.dictionary ? await resolvedCallArguments({ db, identity, dictionary: deps.dictionary }, fn, input.arguments ?? {}) : (input.arguments ?? {})
-  const args = checkedArguments(fn, received, prefix)
+  const args = checkedArguments(fn, received, prefix, trace)
+  // Les arguments admis, chaque valeur est à sa place : seules les places marquées restent hors du journal.
+  const personal = personalValues(fn, input.arguments ?? {})
+  trace.personal = personal.length > 0 ? personal : undefined
+  trace.refusal = admittedAs(trace.refusal, "function")
   const tablePath = fn.connector === NATIVE_CONNECTOR && typeof args.table === "string" ? args.table : undefined
   const team = await runningTeam(db, identity, { fn, team: input.team, tablePath, ctxCode: deps.ctxCode })
   trace.teamId = journalTeam(identity, team?.id)
@@ -449,6 +462,9 @@ export async function runRead(deps: CallDeps, input: ReadNodeInput & ReadRunFiel
   const call = readCallInput(input, prefix)
   const functions = deps.functions ?? (await orgAssistantFunctions(deps.db, deps.identity))
   const fn = findFunction(functions, call.function.trim().toLowerCase())
-  if (fn && !runsByRead(fn)) throw notPureRead(fn, call, prefix)
+  if (fn && !runsByRead(fn)) {
+    if (deps.trace?.refusal) deps.trace.refusal = { ...withFunction(deps.trace.refusal, call.arguments, argumentNames(fn.schema)), reason: "Not a function that read runs." }
+    throw notPureRead(fn, call, prefix)
+  }
   return runCall({ ...deps, functions }, call)
 }

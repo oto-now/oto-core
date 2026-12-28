@@ -1,0 +1,167 @@
+// @vitest-environment node
+// La ligne d'un appel refusé avant que son entrée soit admise (`journal-refusal.ts`), sans base : à la porte des
+// assistants par le vrai SDK, un outil après l'autre ; au contrôle d'une fonction, comme pour le serveur de l'hôte. Un
+// faux texte, posé à chaque place où un appel mal formé peut le mettre, se cherche dans toute la ligne écrite.
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
+import { gmail, googleCalendar, googleDrive, googleSheets } from "@otomata_tech/connectors"
+import type { McpDeps } from "../../packages/plateforme/mcp/server"
+import { catalogFunctions } from "../../packages/plateforme/server/catalog/registry"
+import { runCall, type CallTrace } from "../../packages/plateforme/server/calls"
+import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
+import type { PlatformDb } from "../../packages/plateforme/server/db"
+import type { Identity } from "../../packages/plateforme/server/identity"
+import { failedEntry, openedEntry } from "../../packages/plateforme/server/journal"
+import { isOldRefusal, refusalOf } from "../../packages/plateforme/server/journal-refusal"
+import { connectDeps } from "../helpers/mcp"
+
+vi.mock("../../packages/plateforme/server/ctx", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../packages/plateforme/server/ctx")>()),
+  requireCtx: vi.fn(async (_db: unknown, _identity: unknown, code: unknown) => {
+    const { PlatformError } = await import("../../packages/plateforme/server/errors")
+    if (code !== "AAAA-BBBB") throw new PlatformError("ctx_missing", "Missing or unknown ctx.")
+    return { code: "AAAA-BBBB", host: null }
+  }),
+}))
+vi.mock("../../packages/plateforme/server/pseudonym/service", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../packages/plateforme/server/pseudonym/service")>()),
+  pseudonymizationFor: vi.fn(async () => ({ gate: null, entry: async () => null })),
+}))
+vi.mock("../../packages/plateforme/server/private-connectors/served", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../packages/plateforme/server/private-connectors/served")>()),
+  servedPrivateConnectors: vi.fn(async () => []),
+}))
+
+const ORG = { id: "org-1", slug: "acme", name: "Acme", prefix: "acme", brand: {}, domains: "sales" }
+const IDENTITY: Identity = {
+  org: ORG,
+  user: { id: "user-1", email: "claire@example.test", name: "Claire Morel" },
+  member: { role: "member", profile: {} },
+  teams: [],
+  isStaff: false,
+  viaGrant: false,
+  hasOpenGrant: false,
+}
+const untouchable = new Proxy({}, { get: () => { throw new Error("database touched") } }) as unknown as PlatformDb
+const ACTIVE = new Set(["gmail", "google_calendar", "google_drive", "google_sheets"])
+
+/** Le faux texte : une phrase, son début court, et la même coupée au milieu d'un emoji. */
+const TEXT = "Dupont quitte la société"
+const WORDS = /dupont|quitte|société/i
+const CTX = "AAAA-BBBB"
+
+const member = (extra: Partial<McpDeps> = {}) => {
+  const deps = { db: untouchable, org: ORG, caller: { kind: "member", identity: IDENTITY }, userAgent: "unit-test", journal: [], activeConnectors: async () => ACTIVE, adoptedConnectors: async () => ACTIVE, origin: "https://acme.test", ...extra }
+  return connectDeps(deps as unknown as McpDeps)
+}
+
+beforeAll(() => registerConnectors([gmail.connector, googleCalendar.connector, googleDrive.connector, googleSheets.connector]))
+afterAll(() => registerConnectors([]))
+
+describe("a call refused at the assistants' door", () => {
+  const event = { calendar_id: TEXT, summary: TEXT, start: { dateTime: TEXT }, attendees: [TEXT] }
+  it.each<[string, string, Record<string, unknown>]>([
+    ["call: the plain name of a function that engages", "acme_call", { function: "google_calendar.create_event", arguments: event }],
+    ["call: a misspelt function", "acme_call", { function: "google_sheets.append_row", arguments: { values: [[TEXT]] } }],
+    ["call: a sentence as the function", "acme_call", { function: `envoie : ${TEXT}`, arguments: {} }],
+    ["call: a missing argument", "acme_call", { function: "google_calendar_act.create_event", arguments: { summary: TEXT } }],
+    ["call: a misnamed argument, and a text as its name", "acme_call", { function: "google_calendar_act.create_event", arguments: { ...event, title: TEXT, [TEXT]: true } }],
+    ["call: a field beside arguments", "acme_call", { function: "gmail.search", q: TEXT }],
+    ["call: an object as the account, a sentence as the team", "acme_call", { function: "gmail.search", account: { body: TEXT }, team: TEXT, arguments: {} }],
+    ["call: arguments as a text", "acme_call", { function: "gmail.search", arguments: TEXT }],
+    ["call: an unknown conversation code", "acme_call", { ctx: "ZZZZ-ZZZZ", function: "gmail.search", arguments: { query: TEXT } }],
+    ["call: a sentence as the code", "acme_call", { ctx: TEXT, function: "gmail.search", arguments: { query: TEXT } }],
+    ["call: a long text, cut", "acme_call", { function: "gmail.create_draft", arguments: { text: `${TEXT} `.repeat(400) } }],
+    ["call: a text cut inside an emoji", "acme_call", { function: "gmail.create_draft", arguments: { text: `${TEXT}\ud83d` } }],
+    ["read: an argument beside the path", "acme_read", { path: "gmail.search", query: TEXT }],
+    ["read: a function field", "acme_read", { function: "gmail.search", q: TEXT }],
+    ["read: a function that writes", "acme_read", { path: "google_sheets.append_rows", arguments: { values: [[TEXT]] } }],
+    ["read: a sentence as the path of a run", "acme_read", { path: TEXT, arguments: { query: TEXT } }],
+    ["write: a function field", "acme_write", { function: "gmail.create_draft", body: TEXT }],
+    ["write: a bad operation", "acme_write", { path: "ventes/notes", ops: [{ op: "bogus", text: TEXT }] }],
+    ["find: a misnamed request", "acme_find", { q: TEXT }],
+    ["context: a misnamed request", "acme_context", { question: TEXT }],
+    ["feedback: a bad type", "acme_feedback", { type: "bogus", text: TEXT }],
+    ["an unknown tool", "acme_send", { body: TEXT }],
+    ["a sentence as the tool", `acme ${TEXT}`, { body: TEXT }],
+  ])("should write none of the content: %s", async (_case, tool, args) => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const session = await member()
+    const sent = tool === "acme_context" || "ctx" in args ? args : { ctx: CTX, ...args }
+    const refused = await session.callNamed(tool, sent)
+    expect(refused.isError).toBe(true)
+    expect(session.journal).toHaveLength(1)
+    const [line] = session.journal
+    expect(JSON.stringify(line)).not.toMatch(WORDS)
+    expect(line).toMatchObject({ is_error: true, org_id: "org-1", user_id: "user-1", args_chars: expect.any(Number), args: { _refusal: "before" } })
+  })
+
+  it.each<[string, string, Record<string, unknown>]>([
+    ["read: a sentence as the path", "acme_read", { path: TEXT }],
+    ["read: a sentence as the section", "acme_read", { path: "journal", section: TEXT }],
+  ])("should write none of the content once the schema has accepted it: %s", async (_case, tool, args) => {
+    const session = await member()
+    expect((await session.callNamed(tool, { ctx: CTX, ...args })).isError).toBe(true)
+    expect(JSON.stringify(session.journal)).not.toMatch(WORDS)
+    expect(session.journal[0]).toMatchObject({ is_error: true, args: { ctx: CTX, _refusal: "after" } })
+  })
+
+  it("should not keep a key given as an account, nor a tool that nothing serves", async () => {
+    const key = ["ghp", "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"].join("_")
+    const session = await member()
+    await session.call("call", { ctx: CTX, function: "gmail.search", account: key, arguments: { q: "x" } })
+    await session.callNamed("dupont", { ctx: CTX })
+    expect(JSON.stringify(session.journal)).not.toContain(key)
+    expect(session.journal[1]).toMatchObject({ tool: "[unreadable]", error: "not_found: Refused before its arguments were accepted." })
+  })
+
+  it("should not keep the address of an unknown resource", async () => {
+    const session = await member({ widgets: true })
+    await expect(session.client.readResource({ uri: `ui://${encodeURIComponent("x")}/Dupont quitte` })).rejects.toThrow()
+    expect(JSON.stringify(session.journal)).not.toMatch(WORDS)
+    expect(session.journal[0]).toMatchObject({ method: "resources/read", is_error: true, args: { uri: "[withheld]", _refusal: "before" }, error: "not_found: Unknown resource." })
+  })
+
+  it("should still say what was asked and which declared fields were wrong", async () => {
+    const session = await member()
+    await session.call("call", { ctx: CTX, function: "google_calendar_act.create_event", arguments: { summary: TEXT, titre: TEXT } })
+    expect(session.journal[0]).toMatchObject({
+      tool: "acme_call",
+      target: "google_calendar_act.create_event",
+      ctx: CTX,
+      args: { ctx: CTX, function: "google_calendar_act.create_event", arguments: { summary: "[withheld]", "[unknown]": "[withheld]" } },
+      error: expect.stringMatching(/^invalid_arguments: Invalid arguments: .*calendar_id/),
+    })
+  })
+})
+
+describe("a call refused by a function, for the host's server and a background job", () => {
+  const run = async (fn: string, args: Record<string, unknown>, refusal: boolean) => {
+    const trace: CallTrace = refusal ? { refusal: refusalOf({ function: fn, arguments: args }, ["function", "arguments"], fn) } : {}
+    const entry = openedEntry(IDENTITY, { method: "api", params: { function: fn, arguments: args }, userAgent: null })
+    const deps = { functions: catalogFunctions(), db: untouchable, identity: IDENTITY, ctxCode: null, origin: "https://acme.test", activeConnectors: async () => ACTIVE, trace }
+    const failure = (await runCall(deps, { function: fn, arguments: args }).then(() => null, (error: unknown) => error)) as { code: string; message: string }
+    failedEntry(entry, { code: failure.code, message: `${failure.message} (${TEXT})` }, { ctx: null, host: null, resultChars: 0, trace })
+    return entry
+  }
+
+  it("should write none of the content of a call of the host's server", async () => {
+    const line = await run("google_calendar.create_event", { summary: TEXT }, true)
+    expect(JSON.stringify(line)).not.toMatch(WORDS)
+  })
+
+  it("should take the longest value first, and a half emoji as it is written, out of the message of a job", async () => {
+    // Sans ligne construite (un travail n'écrit pas d'arguments), les valeurs se retirent du message.
+    const line = await run("google_calendar_act.create_event", { summary: "Dupont", description: TEXT, location: "Dupont\ud83d" }, false)
+    expect(JSON.stringify(line)).not.toMatch(WORDS)
+  })
+})
+
+describe("a refused line written before the rule", () => {
+  it("should be told apart by its missing mark only, a served line never", () => {
+    expect(isOldRefusal({ is_error: true }, { function: "gmail.search" })).toBe(true)
+    expect(isOldRefusal({ is_error: true }, null)).toBe(true)
+    expect(isOldRefusal({ is_error: true }, { arguments: { _refusal: "before" } })).toBe(true)
+    expect(isOldRefusal({ is_error: true }, { _refusal: "after" })).toBe(false)
+    expect(isOldRefusal({ is_error: false }, { function: "gmail.search" })).toBe(false)
+  })
+})
