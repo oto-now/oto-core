@@ -75,6 +75,11 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "folder of a team on a real data
       { slug: "ventes", path: FOLDER, owned: true },
     ])
     expect(refused?.code).toBe("42501")
+    const [other] = await seed.admin<{ id: string }[]>`select id from platform.nodes where org_id = ${ref.org.id} and path = 'guide'`
+    const inserted = await failureOf(
+      (await ref.db("ada")).tx((sql) => sql`insert into platform.teams (org_id, slug, name, root_node_id) values (${ref.org.id}, 'pirate', 'Pirate', ${other.id})`),
+    )
+    expect(inserted?.code).toBe("42501")
   })
 
   it("should keep the Contexte of a team one of its folder, wherever the folder is", async () => {

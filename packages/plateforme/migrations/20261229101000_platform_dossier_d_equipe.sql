@@ -33,7 +33,10 @@ alter table platform.teams
 
 comment on column platform.teams.root_node_id is 'Le dossier de l''équipe ; nul seulement tant que ce dossier n''est pas né (`teams_root_sync`).';
 
-grant select (root_node_id) on platform.teams to authenticated;
+-- Une session lit la colonne avec la table et ne l'écrit jamais : l'insertion, ouverte à toute la table, se fait colonne par
+-- colonne, sans elle (la modification l'était déjà).
+revoke insert on platform.teams from authenticated;
+grant insert (id, org_id, slug, name, lead_user_id, created_at) on platform.teams to authenticated;
 
 -- 2. Le dossier né, son équipe le désigne : à la création d'une équipe (`teams_tree_sync`) comme à l'import d'une
 --    organisation, qui insère les équipes avant l'arbre. Avant l'insertion, pour que le Contexte inséré ensuite, dans la
@@ -444,4 +447,5 @@ grant execute on function platform.erase_team_trash(uuid, uuid) to authenticated
 -- (ligne de base) et `erase_team_trash` (`20261225084500`), puis
 --   drop trigger teams_root_sync on platform.nodes;
 --   drop function platform.teams_root_sync();
+--   grant insert on platform.teams to authenticated;
 --   alter table platform.teams drop column root_node_id;
