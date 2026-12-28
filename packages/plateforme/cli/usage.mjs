@@ -111,7 +111,8 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
     reste dans le stockage au plus la période de la tâche. Le stockage se lit dans
     PLATFORM_STORAGE_ENDPOINT, _BUCKET, _REGION, _ACCESS_KEY_ID et _SECRET_ACCESS_KEY, exigées. Rend le
     nombre de fichiers et de traces retirés, d'objets partis du stockage et d'exports retirés ; un objet que le stockage
-    refuse de supprimer est nommé (code 1) et repris à la passe suivante.
+    refuse de supprimer est nommé (code 1) et repris à la passe suivante ; trois lots de suite entièrement
+    refusés arrêtent la passe, le reste attend la suivante.
     --db-url  adresse de la base sans mot de passe (Adresse de la base, ci-dessus)
 
   comments notify [--db-url <url>]
