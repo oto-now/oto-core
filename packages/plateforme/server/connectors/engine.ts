@@ -31,8 +31,12 @@ import { pathArgument } from "./path-argument"
 import { consumeSent, uploadOf, type TransitFiles, type Upload } from "./multipart"
 import { shaped } from "./output"
 import { serviceAccountLevel } from "./service-account"
+import { watchSession } from "./session-transport"
 import { connectorHeaders, resolveAddress, type AddressSpec } from "./settings"
+import { valueAt } from "./value-at"
 import { withDoubt } from "./write-doubt"
+
+export { valueAt }
 
 /** Une fonction décrite prête à courir, préparée une fois à la déclaration (`declaration.ts`). */
 export type PreparedFunction = {
@@ -70,17 +74,6 @@ export type DescribedCall = {
   files?: TransitFiles
   answered?: (answers: readonly unknown[]) => void
   meter?: RequestMeter
-}
-
-/** La valeur au chemin pointé (`items`, `data.next_cursor`, `lines.0.id`), `undefined` s'il manque. */
-export function valueAt(value: unknown, path: string): unknown {
-  let current = value
-  for (const segment of path.split(".")) {
-    if (isJsonObject(current)) current = current[segment]
-    else if (Array.isArray(current) && /^\d+$/.test(segment)) current = current[Number(segment)]
-    else return undefined
-  }
-  return current
 }
 
 /** Ni absente, ni nulle, ni chaîne, liste ou objet vides (`expect` et sonde). */
@@ -314,7 +307,7 @@ export async function executeDescribed(
   const address = resolveAddress(prepared.address, credential.settings, connector.settings ?? [], identity)
   const headers = connectorHeaders(connector, credential.settings)
   const api: ConnectorApi = { ...prepared.api, baseUrl: address.url }
-  const signer: Signer = { auth: prepared.auth, definition: connector, credential, accountId: call.accountId, fetcherFor }
+  const signer: Signer = { auth: prepared.auth, definition: connector, credential, accountId: call.accountId, fetcherFor, base: address }
   const pagination = fn.pagination
   const pages = pageCount(fn, args)
   const answers: unknown[] = []
@@ -331,8 +324,11 @@ export async function executeDescribed(
       // Après un 401, une signature neuve, ou aucune (`null`) : le 401 se rend tel quel.
       const resign: Resign | undefined = renewsOnUnauthorized(prepared.auth) ? async () => resignature(signer).then((signed) => signed && built(signed)) : undefined
       const request = await built(await sign(signer))
-      const fetcher = metered(fetcherFor(address.guarded), call.meter, page)
-      const answer = await read({ api, request, fetcher, resign, signature: () => signature, download: fetcherFor(true), expect: (json) => runExpectations(fn, args, json, api.writes === true) })
+      const expect = (json: unknown) => runExpectations(fn, args, json, api.writes === true)
+      const sending = { fetcher: metered(fetcherFor(address.guarded), call.meter, page), resign }
+      const { auth } = prepared
+      const watched = auth.kind === "session" && resign ? watchSession({ api, auth, document: fn.output?.file?.from === "body", ...sending, resign }) : sending
+      const answer = await read({ api, request, ...watched, signature: () => signature, download: fetcherFor(true), expect })
       answers.push(answer)
       call.meter?.read(page, answer)
       next = nextCursor(answer, pagination)

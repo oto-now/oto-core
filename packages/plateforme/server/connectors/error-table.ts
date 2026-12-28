@@ -4,8 +4,8 @@
 // s'appliquer. Tenue à part du moteur (`engine.ts`), qui lit les réponses ; préparée une fois à la déclaration.
 import type { PlatformErrorCode } from "../errors"
 import type { ConnectorBodyCondition, ConnectorDefinition, ConnectorFunctionDefinition } from "./definition"
-import { valueAt } from "./engine"
 import type { ApiError } from "./http"
+import { valueAt } from "./value-at"
 
 /** Le code du paquet d'un statut du tiers (H04, liste fermée) ; le refus nommé par la description reste dans le message. */
 export function platformCode(status: number): PlatformErrorCode {
@@ -21,7 +21,7 @@ export function platformCode(status: number): PlatformErrorCode {
  * contient l'un des textes listés, les deux en minuscules (`toLowerCase()`, sans locale) ; une valeur qui n'est pas un
  * texte ne contient rien, ni un corps illisible (`null`).
  */
-function bodyMatches(condition: ConnectorBodyCondition): (answer: unknown) => boolean {
+export function bodyMatches(condition: ConnectorBodyCondition): (answer: unknown) => boolean {
   if (condition.contains !== undefined) {
     const texts = condition.contains.map((text) => text.toLowerCase())
     return (answer) => {

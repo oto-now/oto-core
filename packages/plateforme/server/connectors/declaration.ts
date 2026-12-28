@@ -38,6 +38,7 @@ import { stripProblem } from "./output"
 import { presentationProblem } from "./presentation-declaration"
 import { identityProblem, probeProblem } from "./probe-declaration"
 import { withServerOnly, type ServerOnlyOption } from "./server-only"
+import { ownSessionProblem } from "./session-login"
 import { signalProblem } from "./signal-declaration"
 import { baseAddress, headersProblem, settingProblem } from "./settings"
 
@@ -290,8 +291,9 @@ export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<
   if (shape) throw new CatalogRegistrationError(shape)
   const views = accessViews(definition)
   const prepared: PreparedAccess[] = views.map((access) => ({ access, auth: preparedAccess(access), probe: null, identity: null }))
-  const levels = keylessAccessesProblem(definition.name, prepared.map(({ auth }) => auth.kind)) ?? levelsProblem(definition, prepared)
-  if (levels) throw new CatalogRegistrationError(levels)
+  const kinds = prepared.map(({ auth }) => auth.kind)
+  const together = keylessAccessesProblem(definition.name, kinds) ?? ownSessionProblem(definition.name, kinds, given.guarded === true) ?? levelsProblem(definition, prepared)
+  if (together) throw new CatalogRegistrationError(together)
   const address = baseAddress(definition)
   if (!address) throw new CatalogRegistrationError(`${definition.name}: needs baseUrl or baseUrls, not both.`)
   const addressFault = baseAddressProblem(definition, address) ?? headersProblem(definition)
@@ -373,7 +375,7 @@ export type ConnectorOptions = HostOptions & {
  * connecteur (celui de `platform.connectors`), espace de noms libre, doublon, libellé, description et domaine (`presentation-declaration.ts`), délai, table d'erreurs (et son
  * signal de refus, `body` et `marksAccount`, comme les refus de chaque fonction), champs
  * du secret et réglages, adresse (fixe, gabarit ou par réglage), authentification (`api_key`, `bearer`, `basic`,
- * `oauth2_client_credentials`, `oauth2_user` et `oauth2_jwt_bearer`, avec `scopes` ou des niveaux d'accès) ; puis chaque fonction : nom,
+ * `oauth2_client_credentials`, `session_login`, `oauth2_user` et `oauth2_jwt_bearer`, avec `scopes` ou des niveaux d'accès) ; puis chaque fonction : nom,
  * classe, description, schéma strict et compilé (JSON Schema 2020-12), exemples, requête, pagination, contrôles,
  * récapitulatif d'une fonction sensible, droits exigés d'un connecteur à niveaux (accordés par un niveau au moins), délai propre (toute clé inconnue d'une
  * fonction refusée), fonction longue (`background`, comme la règle 21 de la fabrique), coût (`cost`) et travail

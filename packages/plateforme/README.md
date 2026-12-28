@@ -620,7 +620,8 @@ registerFunctions([/* fonctions de l'ERP */])
   à son échéance et une fois après un 401), `oauth2_user` (le consentement d'une personne, ci-dessous), `oauth2_jwt_bearer` (un compte de service : le fichier JSON de
   sa clé collé dans le seul champ secret, une assertion RS256 échangée à un `tokenUrl` fixe, le jeton rangé et renouvelé
   comme celui d'un échange ; avec des niveaux d'accès, l'assertion demande les droits du `defaultLevel` de la description
-  et une fonction hors de ce niveau est refusée avant tout envoi, `access_level_denied`) ; adresse fixe, par région (`baseUrls`) ou en gabarit sur un réglage
+  et une fonction hors de ce niveau est refusée avant tout envoi, `access_level_denied`), `session_login` (un identifiant et un mot de passe échangés contre un
+  cookie de session, pour un connecteur partagé seulement ; un mot de passe refusé arrête les appels jusqu'à sa saisie) ; adresse fixe, par région (`baseUrls`) ou en gabarit sur un réglage
   (`https://{domain}.example.net`, `{server}/v1`), une adresse saisie ne joignant jamais un hôte interne ; `GET`, `POST`, `PUT`, `PATCH`, `DELETE` ; en-têtes et constantes ; listes en query ; arguments encodés
   en JSON ; pagination (`all_pages`) ; contrôles avant l'appel et sur la réponse ; débit du tiers par compte et nouvel
   essai après un 429 ; délai de chaque requête, celui de la fonction si elle déclare le sien (`timeoutMs`), sinon

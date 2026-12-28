@@ -3,9 +3,11 @@
 // sous le verrou des échanges du compte, un seul à la fois. Ouvert par `account-secret.ts` pour un appel. Sans ce
 // module, deux échanges simultanés présenteraient le même jeton de rafraîchissement, et un jeton obtenu par une saisie
 // remplacée écraserait celui de la nouvelle. Aucun jeton ni secret n'en sort, ni par un refus, ni par un log.
+import type { AccountMark } from "../../schemas"
 import type { PlatformDb } from "../db"
 import { inTransaction, PlatformError } from "../errors"
 import type { Tx } from "../sql"
+import { markOf } from "./accounts"
 import type { StoredToken, TokenStore } from "./auth"
 import { HELD_ELSEWHERE, withExchangePlace, type ExchangeOwner } from "./exchange-slots"
 import { decryptToken, encryptCredential, encryptToken } from "./vault"
@@ -89,6 +91,21 @@ function unwritten(accountId: string, missed: "gone" | "no_use" | "unexplained")
 }
 
 /**
+ * Marque le compte dont le service vient de refuser le secret ouvert (`credential_rejected`), et efface son jeton, dans la
+ * transaction du verrou des échanges : la ligne est prise à la version du secret refusé, si bien qu'une saisie concurrente passe
+ * avant (rien n'est marqué, `null`) ou après (elle lève la marque, `setAccountSecret`), jamais entre les deux.
+ */
+async function rejectSecret(sql: Tx, accountId: string, opened: OpenedSecret): Promise<AccountMark | null> {
+  const [same] = await sql`
+    update platform.accounts set token_ciphertext = null, token_expires_at = null, token_obtained_at = null
+     where id = ${accountId} and secret_updated_at is not distinct from ${opened.version}::text::timestamptz
+     returning id`
+  if (!same) return null
+  const [marked] = await sql<{ mark: unknown }[]>`select mark from platform.mark_account(${accountId}, 'credential_rejected')`
+  return markOf(marked?.mark)
+}
+
+/**
  * Le jeton d'un échange ou d'un consentement, lu et écrit sur la ligne du compte, chiffré à part du secret saisi, avec son
  * âge (`now() - token_obtained_at`). Une écriture ne vaut que si le secret du compte n'a pas changé depuis son ouverture
  * (`secret_updated_at` inchangé, condition de l'`update` lui-même) : un jeton obtenu par l'ancienne saisie ne remplace
@@ -150,11 +167,12 @@ export function tokenStore(db: PlatformDb, owner: ExchangeOwner, opened: OpenedS
           "tokenStore: token exchange",
           async (sql) => {
             if (!(await lockExchanges(sql, accountId, boundMs))) return HELD_ELSEWHERE
-            const [row] = await sql<{ secret: string | null; version: string | null; secret_origin: string | null }[]>`
-              select platform.account_secret(${accountId}) as secret, to_json(a.secret_updated_at) #>> '{}' as version, a.secret_origin
+            const [row] = await sql<{ secret: string | null; version: string | null; secret_origin: string | null; mark: unknown }[]>`
+              select platform.account_secret(${accountId}) as secret, to_json(a.secret_updated_at) #>> '{}' as version, a.secret_origin, a.health -> 'mark' as mark
                 from platform.accounts a where a.id = ${accountId}`
             // Avant de rouvrir : un secret posé pour une autre liaison ne se déchiffre pas pour celle-ci.
             if (row) requireSameOrigin(accountId, opened, row.secret_origin)
+            const changed = !row || row.version !== opened.version
             let fields: Record<string, string> | null = null
             if (row?.secret && row.version !== opened.version) {
               fields = reopen(row.secret)
@@ -162,7 +180,7 @@ export function tokenStore(db: PlatformDb, owner: ExchangeOwner, opened: OpenedS
               opened.version = row.version
             }
             await underLock?.(sql)
-            return run({ token: await readToken(sql, accountId, opened), fields })
+            return run({ token: await readToken(sql, accountId, opened), fields, changed, version: row?.version ?? null, mark: markOf(row?.mark), reject: () => rejectSecret(sql, accountId, opened) })
           },
           "server",
         ),

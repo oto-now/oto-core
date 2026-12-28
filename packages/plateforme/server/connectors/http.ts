@@ -426,6 +426,22 @@ export async function requestDownload(
 }
 
 /**
+ * La réponse d'une connexion par session (`session-login.ts`), en un seul envoi : ni nouvel essai après un 429, ni
+ * redirection suivie. Son statut, et sous un 2xx son JSON ; trop gros (`maxBytes`) ou illisible, `upstream_error`. Rien du corps
+ * n'est gardé ni journalisé.
+ */
+export async function requestSignIn(api: ConnectorApi, request: ApiRequest, fetcher: Fetch, maxBytes: number): Promise<{ status: number; value: unknown }> {
+  const answer = await send(api, request, fetcher)
+  if (answer.ok) {
+    const unusable = () => lostAnswer(api, "answered the sign-in with a page that opens no session: the password is not in question")
+    return { status: answer.status, value: await readAnswer(api, answer, { bound: { maxBytes, tooLarge: unusable }, unreadable: unusable }) }
+  }
+  // Un corps coupé ne change rien au statut déjà lu.
+  answer.body?.cancel().catch(() => undefined)
+  return { status: answer.status, value: null }
+}
+
+/**
  * La réponse d'un point de jeton : son JSON, ou son statut, le code d'erreur OAuth qu'elle porte (`invalid_grant`) et sa
  * description (`error_description`), lue pour distinguer deux refus d'un même code (`host-api/exchange.ts`).
  */

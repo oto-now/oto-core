@@ -12,7 +12,7 @@ const ACCOUNT_MARKS: readonly ConnectorAccountMark[] = ["credential_rejected", "
  * Le problème d'une condition sur le corps (`body`) : un chemin et un seul opérateur, `equals`, une liste non vide de
  * valeurs distinctes, texte, nombre ou booléen, ou `contains`, une liste non vide de textes distincts non vides.
  */
-function bodyProblem(body: unknown): string | null {
+export function bodyProblem(body: unknown): string | null {
   const scalar = (value: unknown) => typeof value === "string" || typeof value === "number" || typeof value === "boolean"
   const keys = isJsonObject(body) ? Object.keys(body).filter((key) => key !== "path") : []
   if (!isJsonObject(body) || keys.length !== 1 || (keys[0] !== "equals" && keys[0] !== "contains")) return "body must be {path, equals} or {path, contains}"

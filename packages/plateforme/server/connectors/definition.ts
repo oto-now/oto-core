@@ -177,9 +177,27 @@ export type ConnectorOAuthUser = {
   ConnectorOAuthScopes
 
 /**
+ * Un identifiant et un mot de passe échangés contre un cookie de session (`session-login.ts`), pour un connecteur partagé
+ * seulement. `loginPath`, sous l'adresse du connecteur, reçoit en `POST` JSON les champs du compte `login` et `password`, chacun
+ * sous son nom ; `session` : où lire le cookie dans la réponse, et son motif (`^NOM=[classe]+$`) ; `expiresIn` : où lire sa durée
+ * (`3600`, `"3600s"`), et celle à prendre sans elle ; `closed` : la condition sur une réponse JSON 2xx qui dit la session fermée,
+ * en plus d'un 401 et d'une page HTML à la place d'un document.
+ */
+export type ConnectorSessionLogin = {
+  readonly kind: "session_login"
+  readonly loginPath: string
+  readonly login: string
+  readonly password: string
+  readonly session: { readonly path: string; readonly pattern: string }
+  readonly expiresIn?: { readonly path?: string; readonly default?: number }
+  readonly closed?: ConnectorBodyCondition
+  readonly in: "cookie"
+}
+
+/**
  * L'authentification : `api_key` (en en-tête ou en query), `bearer`, `basic`, `oauth2_client_credentials`,
  * `oauth2_refresh_token` (le jeton de rafraîchissement que tient le compte, pour son propre client), `oauth2_user` (le
- * consentement d'une personne), `oauth2_jwt_bearer` (un compte de service) et `none` s'exécutent ; toute autre sorte se
+ * consentement d'une personne), `oauth2_jwt_bearer` (un compte de service), `session_login` (un mot de passe) et `none` s'exécutent ; toute autre sorte se
  * déclare mais est refusée nommément par `registerConnectors`, comme toute clé que sa sorte ne connaît pas. Les modes
  * OAuth posent leur jeton derrière `prefix` (`Bearer ` par défaut). Chaque valeur qui désigne un secret
  * nomme un champ de `credential`. `basic` : `Authorization: Basic base64(username + ":" + password)`, en UTF-8 ; sans
@@ -216,6 +234,7 @@ export type ConnectorAuth =
     } & ConnectorTokenEndpoint)
   | ConnectorOAuthUser
   | ({ readonly kind: "oauth2_jwt_bearer"; readonly tokenUrl: string; readonly key: string; readonly prefix?: string } & ConnectorServiceAccountScopes)
+  | ConnectorSessionLogin
   | { readonly kind: "host_delegated"; readonly issuer: string; readonly resource: string }
   | { readonly kind: string }
 

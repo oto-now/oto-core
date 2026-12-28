@@ -66,6 +66,10 @@ export function accountMarker(db: PlatformDb, mark: unknown, remedy: MarkRemedy)
       marker.current = markOf(written?.mark)
       if (written?.changed) marker.effect = reason === null ? "lifted" : "marked"
     },
+    noted(found, now) {
+      marker.current = found
+      if (now) marker.effect = "marked"
+    },
     async refusal(error) {
       const current = marker.current
       if (!current) {
