@@ -140,8 +140,7 @@ describe.skipIf(!sqlConfigured)(portable("acme_call through the MCP gate"), { ti
     expect((await run({ function: "mail.send_draft", account, arguments: { id: draftId }, confirm: true })).isError).toBe(true)
     // Refusé avant : la fonction demandée seule.
     expect((await run({ function: "sellsy.list_estimates" })).isError).toBe(true)
-    // Un nom de 250 caractères, refusé par le schéma (100 au plus) après la pose de la cible, qui en
-    // garde 200 (N19) : la garde de taille laisse passer jusqu'à 1 000 000 caractères d'arguments.
+    // Un nom de 250 caractères, refusé par le schéma (100 au plus) : la ligne ne le garde pas, il peut porter un texte ; la garde de taille laisse passer jusqu'à 1 000 000 caractères d'arguments.
     const long = `mail.${"x".repeat(245)}`
     expect((await run({ function: long })).isError).toBe(true)
     // L'équipe rendue par la fonction prime sur celle de l'appel, Ventes (N8).
@@ -153,14 +152,14 @@ describe.skipIf(!sqlConfigured)(portable("acme_call through the MCP gate"), { ti
     expect(lines.map((line) => [line.target, line.team_id, line.account_id, line.is_error ?? false, line.args])).toEqual([
       ["mail.send_draft", ventes, mailVentes, false, send],
       ["mail.send_draft", ventes, mailVentes, false, { ...send, confirm: true }],
-      ["mail.send_draft", ventes, mailVentes, true, { ...send, confirm: true }],
-      ["sellsy.list_estimates", null, null, true, { ctx: CTX, function: "sellsy.list_estimates" }],
-      [long.slice(0, 200), null, null, true, { ctx: CTX, function: long }],
+      ["mail.send_draft", ventes, mailVentes, true, { ...send, confirm: true, _refusal: "kept" }],
+      ["[unknown]", null, null, true, { ctx: CTX, function: "[unknown]", _refusal: "before" }],
+      ["[unknown]", null, null, true, { ctx: CTX, function: "[unknown]", _refusal: "before" }],
       ["test.write", TEAMS.support.id, null, false, { ctx: CTX, function: "test.write", arguments: { team_id: TEAMS.support.id } }],
     ])
     expect(lines.map((line) => [line.method, line.tool, line.ctx])).toEqual(Array.from({ length: 6 }, () => ["tools/call", `${ref.org.prefix}_call`, CTX]))
     expect(journal[2].error).toMatch(new RegExp(`^conflict: Draft ${draftId} was already sent on \\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2} UTC\\.$`))
-    expect(journal[3].error).toBe(`not_found: Unknown function sellsy.list_estimates. Use ${ref.org.prefix}_find with type function.`)
+    expect(journal[3].error).toBe("not_found: Unknown function.")
   })
 
   // La clé du coffre posée : `confirm: true` ou un jeton retouché ne font rien courir, seul le jeton du récapitulatif.
@@ -190,7 +189,7 @@ describe.skipIf(!sqlConfigured)(portable("acme_call through the MCP gate"), { ti
       expect(await status()).toEqual(["sent"])
 
       const logged = { ctx: CTX, function: "mail.send_draft", account, arguments: { id: DRAFT_ID } }
-      const refused = { ...logged, arguments: { id: DRAFT_ID, cc: "x" }, confirm: "[masked]" }
+      const refused = { ...logged, account: "[unreadable]", arguments: { id: "[withheld]", "[unknown]": "[withheld]" }, confirm: "[withheld]", _refusal: "before" }
       expect(ref.readable(journal).map((line) => line.args)).toEqual([logged, logged, refused, { ...logged, confirm: true }])
       expect(JSON.stringify(journal)).not.toContain(token)
     } finally {

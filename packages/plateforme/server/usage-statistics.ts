@@ -6,6 +6,8 @@
 // `usage-people.ts`, sur les lectures d'ici.
 import { NODE_PATH_PATTERN, type UsageStatistics, type UsageWeek } from "../schemas"
 import { ACCESS_LEVELS, nodeLevels } from "./access"
+import { existingFunctions } from "./journal-names"
+import { REFUSAL_KEY, UNKNOWN } from "./journal-refusal"
 import type { PlatformDb } from "./db"
 import type { DirectoryEntry, Membership, RosterTeam } from "./directory"
 import { inTransaction } from "./errors"
@@ -182,6 +184,8 @@ async function readTargets(db: PlatformDb, scope: Scope): Promise<TargetRow[]> {
     from platform.journal j
     left join platform.ctx c on c.code = j.ctx and c.org_id = j.org_id
     where j.org_id = ${scope.orgId} and j.method = 'tools/call' and j.ts >= ${scope.since} and j.tool = any(${tools}) and j.target is not null
+      -- Un refus d'avant la règle peut porter un texte à la place du nom : il ne compte que sous la forme d'un nom.
+      and (not j.is_error or coalesce(j.args ? ${REFUSAL_KEY}, false) or j.target ~ '^[a-z0-9_]+([./][a-z0-9_]+)*$')
       and (${scope.userIds}::uuid[] is null or j.user_id = any(${scope.userIds}::uuid[]))
     group by j.tool, j.target
     order by count(*) desc, j.target
@@ -293,6 +297,10 @@ export async function usageStatistics(
   return inTransaction(db, "usageStatistics", async () => {
     const [conversations, targets, counts, people] = await Promise.all([readConversations(db, scope), readTargets(db, scope), readOrgCounts(db, scope), readPeople(db, scope)])
     const { titles, procedures } = await readableNodes(db, identity, targets, people.demands)
-    return aggregateStatistics({ conversations, targets, ...counts, ...people }, { ...input, prefix: identity.org.prefix, titles, procedures })
+    // Une fonction qui n'existe pas (clé collée, nom inventé) se compte sans se nommer.
+    const calls = `${identity.org.prefix}_call`
+    const existing = await existingFunctions(db, identity, targets.filter((row) => row.tool === calls))
+    const named = targets.map((row) => (row.tool !== calls || existing.has(row.target) ? row : { ...row, target: UNKNOWN }))
+    return aggregateStatistics({ conversations, targets: named, ...counts, ...people }, { ...input, prefix: identity.org.prefix, titles, procedures })
   })
 }

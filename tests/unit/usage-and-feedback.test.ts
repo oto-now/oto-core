@@ -222,7 +222,8 @@ describe.skipIf(!sqlConfigured)(portable("usage and feedback services on a real 
           // Sur un tableau de Ventes, l'erreur reste entière.
           failed({ ctx: "CLA2-0001", person: "claire", tool: "call", at: 80, target: "table.schema" }, "not_found: Unknown table ventes/suivi.", {
             function: "table.schema",
-            arguments: { table: "ventes/suivi" },
+            arguments: { table: "ventes/qualifier_prospects" },
+            _refusal: "after",
           }),
         ],
       })
@@ -236,6 +237,22 @@ describe.skipIf(!sqlConfigured)(portable("usage and feedback services on a real 
       ])
     })
 
+    it("should show nothing of a refused call written before the rule but its code, and its function only when it exists", async () => {
+      const failed = (spec: Parameters<typeof journalLine>[0], error: string, args: Row) => ({ ...journalLine(spec), is_error: true, error, args })
+      await ref.write({
+        journal: [
+          failed({ ctx: "LEA8-0001", person: "lea", tool: "call", at: 90, target: "envoie Dupont" }, "not_found: Unknown function envoie Dupont.", { function: "envoie Dupont" }),
+          failed({ ctx: "LEA8-0001", person: "lea", tool: "call", at: 80, target: "table.rows" }, "invalid_arguments: Dupont", { function: "table.rows", q: "Dupont" }),
+          failed({ ctx: "LEA8-0001", person: "lea", tool: "call", at: 70, target: "0123456789abcdef0123456789abcdef01234567" }, "not_found: Unknown function.", { function: "x" }),
+        ],
+      })
+      const usage = await usageSummary(await ref.db("ada"), ref.identityOf("ada"), { period: 7 })
+      expect(usage.functions.map((entry) => [entry.name, entry.lastError?.message])).toEqual(expect.arrayContaining([["[unknown]", "not_found"], ["table.rows", "invalid_arguments"]]))
+      expect(JSON.stringify(usage)).not.toContain("Dupont")
+      // Ni le nom de la fonction, ni celui de son connecteur dans les statistiques.
+      expect(JSON.stringify(usage)).not.toContain("0123456789abcdef")
+    })
+
     it("should cut to private/<handle> the paths under another person's space that the last error of a function names (D52, M14b)", async () => {
       // Sur un tableau de Ventes, le refus de Léa nomme son tableau et celui que Marc lui partage (N35).
       await ref.write({
@@ -245,7 +262,7 @@ describe.skipIf(!sqlConfigured)(portable("usage and feedback services on a real 
             ...journalLine({ ctx: "LEA3-0001", person: "lea", tool: "call", at: 70, target: "table.rows" }),
             is_error: true,
             error: "not_found: Unknown table ventes/suivi. Tables you can read: private/lea/budget, private/marc/budget, ventes/prospects.",
-            args: { function: "table.rows", arguments: { table: "ventes/suivi" } },
+            args: { function: "table.rows", arguments: { table: "ventes/qualifier_prospects" }, _refusal: "after" },
           },
         ],
       })
