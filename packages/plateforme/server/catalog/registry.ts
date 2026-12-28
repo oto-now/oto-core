@@ -33,6 +33,7 @@ import { tableWrite } from "../tables/write"
 import { teamSharesFunction } from "../team-shares"
 import { nodeExportTree, nodeImportTree } from "../transfer/functions"
 import { nodeCheck, nodeTree } from "../transfer/inspect"
+import { nodeCount } from "../transfer/tally"
 import { argumentsJsonSchema } from "./arguments"
 import { declaredConnector, declaredConnectors, type ConnectorScope } from "./connector-source"
 import type { CatalogFunction } from "./define"
@@ -85,6 +86,7 @@ export function packageFunctions(): CatalogFunction[] {
     nodeImportTree,
     nodeTree,
     nodeCheck,
+    nodeCount,
     nodeAccess,
     nodeShareFunction,
     nodePublicLink,
@@ -172,6 +174,7 @@ export const NATIVE_READ_RUNS: ReadonlySet<string> = new Set([
   "member.list",
   "node.access",
   "node.check",
+  "node.count",
   "node.describe",
   "node.tree",
   "private_api.read",

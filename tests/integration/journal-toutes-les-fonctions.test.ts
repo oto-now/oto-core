@@ -83,6 +83,7 @@ describe("every built-in function that touches a page, read by another administr
     "node.import_tree": [{ by: "path", args: ({ page }) => ({ source_url: `https://exemple.test/${MARK}.md`, parent: page }) }],
     "node.tree": [{ by: "path", args: ({ page }) => ({ path: page }) }],
     "node.check": [{ by: "path", args: ({ page }) => ({ path: page }) }],
+    "node.count": [{ by: "path", args: ({ page }) => ({ path: page }) }],
     "node.access": [{ by: "path", args: ({ page }) => ({ path: page }) }],
     "node.share": [{ by: "path", args: ({ page }) => ({ path: page, subject: "person", name: "Léa Roux", level: "read" }) }],
     "node.public_link": [{ by: "path", args: ({ page }) => ({ path: page, action: "create" }) }],

@@ -1,7 +1,7 @@
 # Transfert d'une arborescence
 
 - **Statut** : proposé
-- **Dernière révision** : 2026-12-24
+- **Dernière révision** : 2026-12-28
 
 ## Résumé
 
@@ -64,6 +64,15 @@ Avant, déplacer une base d'une organisation à l'autre passait par l'assistant,
 - La réponse d'un import rend `ids` (chemin et identifiant de ce que l'appel a créé ou mis à jour), dans ce qu'une réponse transmet.
 - `node.tree` en rend autant qu'une réponse en porte, 200 au plus, puis `continue_from`. Une page de 200 nœuds aux chemins longs dépassait le plafond des données, que la porte omet alors toutes, identifiants compris.
 
+### Relevé de contrôle (`node.count`)
+
+- Un transfert se vérifie en comptant la même chose des deux côtés (`server/transfer/tally.ts`) : pages, procédures et tableaux, lignes et cellules remplies de chaque tableau, fichiers joints et leurs octets. La validation à blanc compte la source (`source`, `source_tables`) ; `node.count`, de classe `read`, compte ce qui est en base sous une racine.
+- **Aucune borne** : la base compte, aucune ligne n'est chargée, un tableau de plus de 5 000 lignes compris. `node.count` rend aussi le nombre de liens cassés, sauf au-delà des 2 000 nœuds de `node.check`, ce que la réponse dit.
+- `node.count` compte la racine elle-même et ce que la personne lit : un écart peut venir d'un contenu qu'elle ne voit pas, d'un nœud refusé ou de pages déjà là, que le rapport d'import nomme.
+- Un Contexte compte comme une page. Un fichier cité par deux pages y compte deux fois : l'import en fait deux copies.
+- `node.check` lit désormais toutes les lignes d'un tableau, page par page.
+- **Hors du relevé** : les sommes de colonnes et l'empreinte des fichiers. Une cellule changée sans être vidée ne s'y voit pas.
+
 ### Grands volumes : mesures du 24/12/2026
 
 Base locale, données inventées, un seul processus ; en production, la distance à la base allonge les durées.
@@ -77,7 +86,7 @@ Base locale, données inventées, un seul processus ; en production, la distance
 
 - Tout arrive, sans refus ni ligne perdue.
 - Ces durées ont été relevées avant la reprise au milieu d'un tableau (ci-dessous) : celui de 20 000 lignes tenait alors l'appel 61 s.
-- **Au-delà de 5 000 lignes** : la lecture page par page, l'écriture d'une ligne et `table.claim` sans filtre marchent. Sont refusés le filtre, la recherche, le tri, les agrégats, `table.claim` filtré et l'export CSV ; l'export d'une arborescence laisse le tableau de côté, et `node.check` n'en lit que les 5 000 premières lignes. L'import le signale.
+- **Au-delà de 5 000 lignes** : la lecture page par page, l'écriture d'une ligne et `table.claim` sans filtre marchent. Sont refusés le filtre, la recherche, le tri, les agrégats, `table.claim` filtré et l'export CSV ; l'export d'une arborescence laisse le tableau de côté. L'import le signale.
 
 ### Grand tableau : repris à la ligne, jamais laissé incomplet en silence
 
@@ -136,3 +145,4 @@ Un arbre importé porte la date de l'import et l'auteur de l'import. Un suivi da
 - 2026-12-24 : `space` et `check_only` de l'import, qui voit l'arbre dit dans la réponse, chemins trop longs nommés avant l'écriture, identifiants relisibles (#386) ; dates et auteur d'origine décrits, non codés — proposé, à valider à la revue.
 - 2026-12-25 : `oto-platform transit purge` retire aussi les exports échus de toutes les organisations ; la purge aux gestes de l'organisation reste, la règle d'une heure ne change pas.
 - 2026-12-28 : sans `space`, un arbre importé sous un dossier de Tout le monde va dans le Privé de son auteur, et la réponse le dit ; `space: "everyone"` l'ouvre à l'organisation — décidé par JB (source : #468).
+- 2026-12-28 : relevé de contrôle, `node.count` et le compte de la source par la validation à blanc ; `node.check` sans borne de lignes — proposé, à valider à la revue.
