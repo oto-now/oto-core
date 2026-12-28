@@ -39,6 +39,7 @@ export const FICHIERS = {
   desactives: "Les fichiers ne sont pas activés sur cette plateforme.",
   typeRefuse: (types: string) => `Ce type de fichier n'est pas joint à une page. Formats admis : ${types}.`,
   nomRefuse: "Le nom de ce fichier n'est pas admis (trop long, ou avec un caractère invisible) : renommez-le.",
+  contenuDifferent: "Le contenu de ce fichier ne correspond pas à son extension : donnez-lui celle de son vrai format, ou enregistrez-le de nouveau dans le format voulu.",
   vide: "Ce fichier est vide : il n'y a rien à joindre.",
   tropLourd: (max: string, maxTexte: string) => `Ce fichier dépasse ${max}, ou ${maxTexte} pour un fichier texte (${TEXTES}).`,
   quota: (quota: string) => `Les fichiers de l'organisation dépasseraient ${quota} : supprimez les pages dont les fichiers ne servent plus.`,

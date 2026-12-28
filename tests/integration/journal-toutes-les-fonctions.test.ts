@@ -123,7 +123,7 @@ describe("every built-in function that touches a page, read by another administr
       select c.id as comment, t.id as thread from platform.comments c join platform.comment_threads t on t.id = c.thread_id where t.node_id = ${node.id}`
     const db = claire().db
     const identity = await claire().identity()
-    const bytes = new TextEncoder().encode("%PDF")
+    const bytes = new TextEncoder().encode("%PDF-1.7")
     const asked = await requestTransitUpload(db, identity, { name: `${MARK}.pdf`, mime: "", size: bytes.byteLength })
     await storage.store!.fetch(asked.upload.url, { method: "PUT", headers: asked.upload.headers, body: bytes })
     await completeTransitUpload(db, identity, asked.id)

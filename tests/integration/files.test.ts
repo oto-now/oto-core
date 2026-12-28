@@ -7,7 +7,7 @@
 // d'isolation, verrou consultatif. Le bucket est l'adaptateur en mémoire, à la place de `fileStore()` et de
 // `fetch` : aucun service extérieur. Chaque refus est décidé avant toute insertion (espion `spyDb`,
 // `security-patterns.md § Droits dans le service`). Organisation de référence jetable (H120). Suite portable.
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { readNode, resolveIdentity, type Identity, type PlatformDb } from "@otomata_tech/oto_platform/server"
 import { FILE_MAX_BYTES, FILE_TYPES, fileTypeOf, ORG_QUOTA_BYTES, TEXT_FILE_MAX_BYTES } from "../../packages/plateforme/schemas"
 import { memoryFileStore, type MemoryFileStore } from "../../packages/plateforme/server/files/memory"
@@ -59,6 +59,11 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
     memory = memoryFileStore()
     storage.store = memory
   }, SETUP_TIMEOUT)
+
+  // La confirmation lit le début de l'objet à son URL signée.
+  beforeEach(() => {
+    vi.stubGlobal("fetch", memory.fetch)
+  })
 
   afterEach(() => {
     storage.store = memory
@@ -213,7 +218,7 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
       await page("ventes/f_confirme")
       const lea = as("lea")
       const claire = as("claire")
-      const request = () => requestFileUpload(lea.db, lea.identity, { node: "ventes/f_confirme", name: "r.pdf", mime: "application/pdf", size: 4 })
+      const request = () => requestFileUpload(lea.db, lea.identity, { node: "ventes/f_confirme", name: "r.pdf", mime: "application/pdf", size: 5 })
 
       const absent = (await request()).data.id
       const otherPerson = await outcome(completeFileUpload(claire.db, claire.identity, absent))
@@ -221,7 +226,7 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
       const [stillPending] = await fx.admin`select status from platform.files where id = ${absent}`
 
       const mismatching = (await request()).data.id
-      memory.objects.set(objectKey(o.org.id, mismatching), { bytes: bytesOf("12345"), mime: "application/pdf" })
+      memory.objects.set(objectKey(o.org.id, mismatching), { bytes: bytesOf("%PDF-1"), mime: "application/pdf" })
       // Le log part avant la suppression : il garde la preuve que la ligne et l'objet emportent.
       const objectWhenLogged: boolean[] = []
       const errors = vi.spyOn(console, "error").mockImplementation(() => {
@@ -233,7 +238,7 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
       const [gone] = await fx.admin<{ n: number }[]>`select count(*)::int as n from platform.files where id = ${mismatching}`
 
       const done = await request()
-      await memory.fetch(done.data.upload.url, { method: "PUT", headers: done.data.upload.headers, body: bytesOf("1234") })
+      await memory.fetch(done.data.upload.url, { method: "PUT", headers: done.data.upload.headers, body: bytesOf("%PDF-") })
       await completeFileUpload(lea.db, lea.identity, done.data.id)
       const again = await outcome(completeFileUpload(lea.db, lea.identity, done.data.id))
 
@@ -251,8 +256,8 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
         otherPerson: "not_found",
         notUploaded: "conflict",
         stillPending: "pending",
-        mismatch: { code: "conflict", message: "r.pdf does not match its request: 4 bytes announced, 5 bytes stored. Upload it again." },
-        logged: `[platform] files: size mismatch { id: '${mismatching}', announced: 4, stored: 5 }`,
+        mismatch: { code: "conflict", message: "r.pdf does not match its request: 5 bytes announced, 6 bytes stored. Upload it again." },
+        logged: `[platform] files: size mismatch { id: '${mismatching}', announced: 5, stored: 6 }`,
         objectWhenLogged: [true],
         rowGone: 0,
         objectGone: false,
@@ -279,6 +284,41 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
         objectKept: true,
         later: 4,
       })
+    })
+
+    it("should refuse a content that is not of the type of the name and remove the row and the object, and keep both when the start cannot be read", async () => {
+      await page("ventes/f_contenu")
+      const lea = as("lea")
+      const html = bytesOf("<!doctype html><p>Facture</p>")
+      const sent = async (name: string) => {
+        const { data } = await requestFileUpload(lea.db, lea.identity, { node: "ventes/f_contenu", name, mime: "application/pdf", size: html.byteLength })
+        await memory.fetch(data.upload.url, { method: "PUT", headers: data.upload.headers, body: html })
+        return data.id
+      }
+      const stateOf = async (id: string) => {
+        const [row] = await fx.admin<{ status: string }[]>`select status from platform.files where id = ${id}`
+        return { status: row?.status, object: memory.objects.has(objectKey(o.org.id, id)) }
+      }
+      const updates = async (id: string) => {
+        const spy = spyDb(lea.db)
+        const refused = await outcome(completeFileUpload(spy.db, lea.identity, id))
+        return { code: refused.code, message: refused.message, details: refused.details, updates: spy.sent.filter((query) => query.op === "update" && query.target === "files") }
+      }
+
+      const renamed = await sent("facture.pdf")
+      expect({ ...(await updates(renamed)), ...(await stateOf(renamed)) }).toEqual({
+        code: "invalid_arguments",
+        message: "facture.pdf: a .pdf file must hold a PDF, and its format is not recognized. The file was not kept: give it the extension of its real format, or save it again as .pdf, then send it again.",
+        details: { reason: "content_mismatch" },
+        updates: [],
+        status: undefined,
+        object: false,
+      })
+
+      const unread = await sent("facture.pdf")
+      vi.spyOn(console, "error").mockImplementation(() => undefined)
+      vi.stubGlobal("fetch", async () => new Response("down", { status: 503 }))
+      expect({ ...(await updates(unread)), ...(await stateOf(unread)) }).toMatchObject({ code: "internal", updates: [], status: "pending", object: true })
     })
 
     it("should confirm an HTML file that the storage reads back as text/plain, like Supabase Storage, on its size alone", async () => {

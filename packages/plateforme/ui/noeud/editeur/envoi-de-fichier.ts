@@ -61,11 +61,13 @@ const REFUS = {
 }
 
 /**
- * Le refus d'un envoi dit en français. Un même code a deux causes, que le service ne dit qu'en anglais : l'écran la
- * retrouve par le fichier qu'il envoie. `invalid_arguments` sur une extension admise : le nom est refusé, pas le type ;
+ * Le refus d'un envoi dit en français. Un contenu d'un autre type a sa raison ; sinon, un même code a deux causes,
+ * que le service ne dit qu'en anglais : l'écran la retrouve par le fichier qu'il envoie. `invalid_arguments` sur une
+ * extension admise : le nom est refusé, pas le type ;
  * `too_large` d'un fichier de 0 octet : il est vide, il ne dépasse rien.
  */
 export function messageDEnvoi(erreur: ErreurPlateforme, fichier: Pick<File, "name" | "size">, hote: readonly string[]): string {
+  if (erreur.raison === "content_mismatch") return FICHIERS.contenuDifferent
   if (erreur.code === "invalid_arguments" && admis(fichier.name, hote)) return FICHIERS.nomRefuse
   if (erreur.code === "too_large" && erreur.raison === undefined && fichier.size < 1) return FICHIERS.vide
   // Le quota de l'organisation, posé par l'hôte (E12-S02), que le refus porte en octets ; 10 Go sinon.
