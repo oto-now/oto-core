@@ -944,6 +944,10 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   dans l'espace personnel de sa propriétaire, toujours à la corbeille et à la même date, au lieu d'être effacée. Ni table ni
   colonne, aucune ligne réécrite. Le paquet précédent marche avec ; sa confirmation compte encore ces pages. Rien à relancer
   avant. Rollback dans le fichier.
+- `20261228043000_platform_origine_des_contenus.sql` (transfert d'arborescence, § Dates et auteur d'origine) : tables
+  `node_origins` et `row_origins`, lues avec leur contenu, écrites par `take_over_node` et `take_over_rows` seules (rôle
+  du serveur). Additive, aucune ligne réécrite : le paquet précédent marche avec. **Elle s'applique avant que le nouveau code
+  serve.** Rien à relancer avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

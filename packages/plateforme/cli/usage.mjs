@@ -13,12 +13,13 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
         oto-platform transit purge [--db-url <url>]
         oto-platform storage check --origin <url> [--origin <url> …]
         oto-platform comments notify [--db-url <url>]
+        oto-platform origins forget [--db-url <url>] --org <slug> [--yes] < nom.txt
         oto-platform org delete [--db-url <url>] --org <slug> [--yes --by <email>] [--without-storage]
         oto-platform private-connector purge-version [--db-url <url>] --org <slug> --namespace <custom_…> --version <n> [--version <n> …] [--place <place>] [--yes --by <email>]
         oto-platform grants check [--strict]
 
   Adresse de la base (migrations apply, db prepare, accounts secret, accounts reseal, journal purge,
-  transit purge, comments notify, org delete, private-connector purge-version)
+  transit purge, comments notify, origins forget, org delete, private-connector purge-version)
     Celle d'un rôle d'administration, lue dans PLATFORM_ADMIN_DATABASE_URL, mot de passe compris ; ou
     --db-url <url> SANS mot de passe, celui-ci dans PGPASSWORD (un argument se lit dans ps et l'historique
     du shell). --db-url à mot de passe (admin:…@, vide compris, ou ?password=) : refusé. Les deux, ou
@@ -132,6 +133,13 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
     eux, elle le dit, n'envoie rien et sort à 0. Rend le nombre d'emails, de commentaires et d'échecs ; un
     envoi en échec (code 1) laisse ses commentaires au passage suivant.
     --db-url  adresse de la base sans mot de passe (Adresse de la base, ci-dessus)
+
+  origins forget [--db-url <url>] --org <slug> [--yes]
+    Retire un nom des dates et noms d'origine des contenus repris d'une autre plateforme, dans une
+    organisation : un nom d'origine est un texte, relié à aucun compte, que l'oubli d'un compte ne trouve
+    pas. Le nom se lit sur l'entrée standard, jamais en argument ; nom entier, casse, espaces et écriture
+    des accents ignorées. Sans --yes, compte et nomme les contenus, et n'écrit rien. Les dates restent. Un
+    nouvel import de la même source remettrait le nom : le retirer aussi à la source.
 
   org delete [--db-url <url>] --org <slug> [--yes --by <email>] [--without-storage]
     Supprime une organisation : toutes ses lignes de platform, et ses objets du stockage (sous <org_id>/).

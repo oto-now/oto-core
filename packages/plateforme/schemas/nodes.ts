@@ -369,6 +369,12 @@ export type BlockView = {
   provenance: Record<string, unknown>
 }
 
+/**
+ * L'origine d'un contenu repris d'une autre plateforme : ses dates et ses noms là-bas, chacun nul quand il est inconnu,
+ * effacé, ou, pour la modification, dépassé par une modification faite ici. `takenAt` : le jour de la reprise.
+ */
+export type OriginView = { createdAt: string | null; createdBy: string | null; updatedAt: string | null; updatedBy: string | null; takenAt: string }
+
 /** Un nœud complet pour l'écran de page (AC35, E05-S02) : sans plan servi ni plafond. */
 export type NodeView = {
   id: string
@@ -400,6 +406,8 @@ export type NodeView = {
   meta: Record<string, unknown>
   /** Les lignes d'un tableau, comptées à la lecture du nœud (méta « <n> lignes », E07-S03 AC1) ; absent hors d'un tableau. */
   rowsTotal?: number
+  /** Un contenu repris d'une autre plateforme : ce que la source en disait (`OriginView`) ; absent d'un contenu né ici. */
+  origin?: OriginView
 }
 
 /**

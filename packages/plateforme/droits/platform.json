@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261225084500_platform_corbeille_d_equipe",
+  "derniere_migration": "20261228043000_platform_origine_des_contenus",
   "roles": [
     "PUBLIC",
     "anon",
@@ -415,6 +415,9 @@
         }
       }
     },
+    "platform.node_origins": {
+      "authenticated": ["SELECT"]
+    },
     "platform.node_shares": {
       "authenticated": ["SELECT"],
       "colonnes": {
@@ -566,6 +569,9 @@
       }
     },
     "platform.pseudonym_orgs": {
+      "authenticated": ["SELECT"]
+    },
+    "platform.row_origins": {
       "authenticated": ["SELECT"]
     },
     "platform.sim_outbox": {
@@ -955,6 +961,12 @@
       "authenticated": ["EXECUTE"]
     },
     "platform.sweep_usage()": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.take_over_node(uuid,jsonb,boolean)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.take_over_rows(uuid,jsonb)": {
       "platform_server": ["EXECUTE"]
     },
     "platform.team_members_guard()": {},

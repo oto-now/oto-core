@@ -9,6 +9,8 @@ import { tableHeaderSchema } from "./tables"
 /** Le nom et la version du format pivot : un import refuse tout autre format qu'il ne sait pas lire. */
 export const TREE_FORMAT = "oto-tree"
 export const TREE_FORMAT_VERSION = 1
+/** La version qui porte l'origine des contenus (`origin`) ; l'import lit les deux, l'export écrit la première. */
+export const TREE_FORMAT_VERSION_ORIGINS = 2
 
 /** Racines au plus par export, nœuds au plus par arbre exporté ou importé. */
 export const TREE_ROOTS_MAX = 20
@@ -79,6 +81,12 @@ export const treeImportArgsSchema = z.strictObject({
     .boolean()
     .optional()
     .describe("true writes nothing and answers what the import would do: who would see the tree, the arrival paths over 200 characters, the paths already taken (default false). Use it first on a large tree."),
+  take_over: z
+    .boolean()
+    .optional()
+    .describe(
+      "true, for an administrator of the organisation: also keeps the original dates and names the source carries (origin, version 2 of the pivot), shown as the origin of each page and row, next to the real date and author of this import (default false: a source that carries them is refused).",
+    ),
 })
 
 export type TreeImportArgs = z.infer<typeof treeImportArgsSchema>
@@ -97,12 +105,42 @@ export type PivotBlock = z.infer<typeof pivotBlockSchema>
 
 const pivotCellSchema = z.union([z.string(), z.number(), z.boolean()])
 
+/** Un nom sous une seule écriture (accents composés, une espace entre deux mots) : `origins forget` le retrouve ainsi. */
+const normalizedName = (name: string): string => name.normalize("NFC").replace(/\s+/g, " ").trim()
+
+/** Un nom d'origine : celui que la source affichait, jamais une adresse ni un identifiant ; un texte, relié à aucun compte. */
+const originNameSchema = z
+  .string()
+  .refine((name) => !name.includes("@"), "a display name, never an email address")
+  .refine((name) => !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(name), "a display name on one line, without invisible characters")
+  .transform(normalizedName)
+  .pipe(z.string().min(1).max(200))
+
+const originDateSchema = z.iso.datetime({ offset: true }).refine((at) => Date.parse(at) <= Date.now(), "a date in the future")
+
+/**
+ * L'origine d'un contenu : ses dates et ses noms à la source, chacun absent quand elle ne le sait pas. Une valeur fausse
+ * refuse tout le fichier, avec son champ, avant la première écriture.
+ */
+export const contentOriginSchema = z
+  .strictObject({
+    created_at: originDateSchema.optional(),
+    updated_at: originDateSchema.optional(),
+    created_by: originNameSchema.optional(),
+    updated_by: originNameSchema.optional(),
+  })
+  .refine((origin) => Object.values(origin).some((value) => value !== undefined), "at least one of created_at, updated_at, created_by, updated_by")
+  .refine((origin) => !origin.created_at || !origin.updated_at || Date.parse(origin.created_at) <= Date.parse(origin.updated_at), "updated_at before created_at")
+
+export type ContentOrigin = z.infer<typeof contentOriginSchema>
+
 /** Une ligne d'un tableau : ses valeurs, ses vides vérifiés et la preuve de chaque valeur (commentaire ou lien). */
 const pivotRowSchema = z.strictObject({
   key: z.union([z.string(), z.number()]),
   set: z.record(z.string(), pivotCellSchema),
   verified_empty: z.array(z.strictObject({ column: z.string(), reason: z.string() })).optional(),
   proofs: z.record(z.string(), z.strictObject({ comment: z.string().optional(), link: z.string().optional() })).optional(),
+  origin: contentOriginSchema.optional(),
 })
 
 export type PivotRow = z.infer<typeof pivotRowSchema>
@@ -116,6 +154,7 @@ const pivotNodeSchema = z.strictObject({
   summary: z.string().trim().min(1).max(NODE_HEAD_MAX),
   blocks: z.array(pivotBlockSchema).optional(),
   table: z.strictObject({ header: tableHeaderSchema, rows: z.array(pivotRowSchema) }).optional(),
+  origin: contentOriginSchema.optional(),
 })
 
 export type PivotNode = z.infer<typeof pivotNodeSchema>
@@ -135,7 +174,7 @@ export type PivotFile = z.infer<typeof pivotFileSchema>
 
 export const treePivotSchema = z.strictObject({
   format: z.literal(TREE_FORMAT),
-  version: z.literal(TREE_FORMAT_VERSION),
+  version: z.union([z.literal(TREE_FORMAT_VERSION), z.literal(TREE_FORMAT_VERSION_ORIGINS)]),
   exported_at: z.string(),
   /** L'organisation source : son slug, son adresse, et le préfixe de ses outils, que l'import remplace dans les textes. */
   source: z.strictObject({ org: z.string(), origin: z.string().optional(), prefix: z.string().optional() }),
@@ -143,6 +182,10 @@ export const treePivotSchema = z.strictObject({
   roots: z.array(z.strictObject({ path: nodePathSchema, name: nodePathSchema })).min(1).max(TREE_ROOTS_MAX),
   nodes: z.array(pivotNodeSchema).max(TREE_NODES_MAX),
   files: z.array(pivotFileSchema).max(TREE_FILES_MAX).optional(),
+}).superRefine((pivot, issues) => {
+  if (pivot.version === TREE_FORMAT_VERSION_ORIGINS) return
+  const at = pivot.nodes.findIndex((node) => node.origin !== undefined || node.table?.rows.some((row) => row.origin !== undefined))
+  if (at >= 0) issues.addIssue({ code: "custom", path: ["nodes", at], message: "origin needs version 2 of the format" })
 })
 
 export type TreePivot = z.infer<typeof treePivotSchema>

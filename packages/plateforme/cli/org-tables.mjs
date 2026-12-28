@@ -32,6 +32,8 @@ export const ORG_TABLES = [
   deleted('node_drafts', { table: 'nodes', column: 'node_id' }),
   deleted('node_versions', { table: 'nodes', column: 'node_id' }),
   deleted('blocks'),
+  deleted('node_origins', { table: 'nodes', column: 'node_id' }),
+  deleted('row_origins', { table: 'blocks', column: 'block_id' }),
   deleted('node_aliases'),
   deleted('links'),
   deleted('node_shares'),

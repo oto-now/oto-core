@@ -281,6 +281,9 @@ NEVER_EXPORTED.push('account_share_events', 'erased_files', 'jobs', 'comment_mai
 NEVER_EXPORTED.push('usage_ledger')
 // La file des objets à retirer du stockage (`file_removals`) : des clés du bucket de la source, que sa purge vide.
 NEVER_EXPORTED.push('file_removals')
+// L'origine d'un contenu repris d'une autre plateforme (`node_origins`, `row_origins`) : écrite par le serveur seul, pour un
+// administrateur qui la reprend d'une source ; l'import d'une organisation n'en est pas une.
+NEVER_EXPORTED.push('node_origins', 'row_origins')
 
 /** @param {string} name */
 function tableSpec(name) {

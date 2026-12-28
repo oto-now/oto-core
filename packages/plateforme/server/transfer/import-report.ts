@@ -20,6 +20,8 @@ export type ImportReport = {
   drafts: { path: string; reason: string }[]
   /** Un tableau déjà là, laissé tel quel, à qui il manque des lignes de la source. */
   incomplete: { path: string; present: number; wanted: number }[]
+  /** Déjà là avant l'import, sans origine : ils n'en reçoivent pas, et la source en donnait une. */
+  withoutOrigin: string[]
   orphans: { from: string; to: string }[]
   /** Ce que l'import a réécrit : chemins (cellules, appels) et mentions d'outils préfixés par l'organisation source. */
   rewritten: { paths: number; prefixes: number }
@@ -52,7 +54,7 @@ export type ImportRun = {
 }
 
 export function emptyReport(notes: readonly string[]): ImportReport {
-  return { created: [], updated: [], skipped: [], refused: [], drafts: [], incomplete: [], orphans: [], rewritten: { paths: 0, prefixes: 0 }, notes: [...notes] }
+  return { created: [], updated: [], skipped: [], refused: [], drafts: [], incomplete: [], withoutOrigin: [], orphans: [], rewritten: { paths: 0, prefixes: 0 }, notes: [...notes] }
 }
 
 /**

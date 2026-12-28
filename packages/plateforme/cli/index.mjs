@@ -57,6 +57,7 @@ const COMMANDS = {
   transit: { purge: ['db-url'] },
   storage: { check: ['origin'] },
   comments: { notify: ['db-url'] },
+  origins: { forget: ['db-url', 'org', 'yes'] },
   org: { delete: ['db-url', 'org', 'by', 'yes', 'without-storage'] },
   'private-connector': { 'purge-version': ['db-url', 'org', 'namespace', 'version', 'place', 'by', 'yes'] },
   grants: { check: ['strict'] },
@@ -103,6 +104,7 @@ function parse(argv, env) {
   }
   if (values.tags !== undefined && !values.tags.split(',').every((tag) => tag.trim())) throw new UsageError(`l'option « --tags » attend des étiquettes séparées par des virgules`)
   if (command === 'accounts' && subcommand === 'secret' && !values.account) throw new UsageError('« accounts secret » attend --account <id>')
+  if (command === 'origins' && !values.org) throw new UsageError('« origins forget » attend --org <slug>')
   if (command === 'org' && !values.org) throw new UsageError('« org delete » attend --org <slug>')
   if (command === 'org' && values.yes && !values.by) throw new UsageError('« org delete --yes » attend --by <email>')
   if (command === 'private-connector' && (!values.org || !values.namespace || !values.version)) {
@@ -191,6 +193,19 @@ export async function run(argv) {
     return commentsNotifyCommand({
       dbUrl: options.dbUrl,
       env: process.env,
+      print: (line) => console.log(line),
+      printError: (line) => console.error(line),
+    })
+  }
+  if (options.command === 'origins') {
+    // Chargé à la demande, comme `db prepare` : le pilote Postgres ne sert qu'ici.
+    const { readStdin } = await import('./account-secret.mjs')
+    const { originsForgetCommand } = await import('./origins-forget.mjs')
+    return originsForgetCommand({
+      dbUrl: options.dbUrl,
+      org: options.org,
+      yes: options.yes === true,
+      readName: () => readStdin(),
       print: (line) => console.log(line),
       printError: (line) => console.error(line),
     })

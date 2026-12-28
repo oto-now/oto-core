@@ -63,7 +63,9 @@ describe.skipIf(!sqlConfigured || privatePending)(name(SUITE), () => {
     const { admin } = fx
     const { claire, lea } = org.people
     const page = await fx.createNode(org.org.id, { parentId: org.nodes.ventes, path: "ventes/offre", title: "Offre tarifaire" })
-    await fx.publishBlocks(page, [{ type: "paragraph", text: "Premier paragraphe publié." }, { type: "paragraph", text: "Second." }], { links: [{ block: 0, path: "support/faq" }] })
+    const { blockIds } = await fx.publishBlocks(page, [{ type: "paragraph", text: "Premier paragraphe publié." }, { type: "paragraph", text: "Second." }], { links: [{ block: 0, path: "support/faq" }] })
+    await admin`insert into platform.node_origins (node_id, created_by, revision) values (${page}, 'Une personne', 1)`
+    await admin`insert into platform.row_origins (block_id, created_by, revision) values (${blockIds[0]}, 'Une personne', 1)`
     await admin`select * from platform.open_draft(${page})`
     await admin`insert into platform.node_aliases (org_id, old_path, node_id) values (${org.org.id}, 'ventes/offre_ancienne', ${page})`
     await admin`insert into platform.node_shares (org_id, node_id, created_by) values (${org.org.id}, ${page}, ${claire.id})`
