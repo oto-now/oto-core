@@ -33,9 +33,10 @@ export function longestAnswerMs(timeoutMs: number): number {
  * Une ligne de la table d'erreurs d'un connecteur : le statut du tiers, le code et le message servis, et le refus nommé
  * par la description (`details.refusal`) ; `body`, la condition sur le corps JSON de la réponse sans laquelle la ligne
  * ne s'applique pas (seule une ligne à condition s'applique à un 2xx) ; `refuses` : la ligne dit que le tiers a refusé
- * l'appel, quel que soit son statut (un refus de la fonction, une ligne qui marque le compte).
+ * l'appel, quel que soit son statut (un refus de la fonction, une ligne qui marque le compte, une requête invalide) ;
+ * `retryable` : son message invite à rejouer, ce qu'une écriture en doute ne dit pas.
  */
-export type ApiError = { status: number | readonly number[]; code: PlatformErrorCode; message: string; refusal?: string; refuses?: true; body?: (answer: unknown) => boolean }
+export type ApiError = { status: number | readonly number[]; code: PlatformErrorCode; message: string; refusal?: string; refuses?: true; retryable?: true; body?: (answer: unknown) => boolean }
 
 /** L'API d'un tiers, telle que sa description la donne. */
 export type ConnectorApi = {
@@ -135,14 +136,25 @@ function rowOf(api: ConnectorApi, status: number, answer: unknown): ApiError | u
 
 const refusalOf = (row: ApiError) => new PlatformError(row.code, row.message, row.refusal ? { refusal: row.refusal } : undefined)
 
+/** L'échec d'une écriture dont le statut, ou la ligne sous un 2xx, laisse l'issue inconnue : le statut et le refus nommé. */
+const failedInDoubt = (api: ConnectorApi, status: number, row: ApiError | undefined) =>
+  inDoubt(`${api.label} failed (HTTP ${status}${row?.refusal ? `, ${row.refusal}` : ""})`, row?.refusal ? { refusal: row.refusal } : undefined)
+
 function errorOf(api: ConnectorApi, status: number, answer: unknown): PlatformError {
   const known = rowOf(api, status, answer)
-  if (api.writes && doubtfulStatus(status) && !known?.refuses) {
-    return inDoubt(`${api.label} failed (HTTP ${status}${known?.refusal ? `, ${known.refusal}` : ""})`, known?.refusal ? { refusal: known.refusal } : undefined)
-  }
+  if (api.writes && doubtfulStatus(status) && !known?.refuses) return failedInDoubt(api, status, known)
   if (known) return refusalOf(known)
   if (status === 429) return new PlatformError("rate_limited", `${api.label} request rate exceeded: retry later.`)
   return new PlatformError("upstream_error", `${api.label} answered with an unexpected status (${status}). Retry later.`)
+}
+
+/**
+ * Le refus d'une ligne qui s'applique sous un 2xx. D'une écriture, seule une ligne qui dit l'appel refusé (`refuses`)
+ * prouve que rien n'a été fait ; toute autre laisse le doute, son message gardé sauf s'il invite à rejouer.
+ */
+function refusedByBody(api: ConnectorApi, status: number, row: ApiError): PlatformError {
+  if (!api.writes || row.refuses) return refusalOf(row)
+  return row.retryable ? failedInDoubt(api, status, row) : withDoubt(refusalOf(row))
 }
 
 /** Une réponse perdue ou illisible (`what`) : à rejouer (`next`), sauf d'une écriture, dont l'issue est inconnue. */
@@ -320,7 +332,7 @@ export async function requestAnswer(api: ConnectorApi, request: ApiRequest, fetc
   const refused = rowOf(api, answer.status, value)
   if (refused) {
     console.error(`[platform] connector ${api.label}: status ${answer.status} refused by its body`)
-    throw refusalOf(refused)
+    throw refusedByBody(api, answer.status, refused)
   }
   return { status: answer.status, value }
 }

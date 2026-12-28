@@ -32,6 +32,7 @@ import { consumeSent, uploadOf, type TransitFiles, type Upload } from "./multipa
 import { shaped } from "./output"
 import { serviceAccountLevel } from "./service-account"
 import { connectorHeaders, resolveAddress, type AddressSpec } from "./settings"
+import { withDoubt } from "./write-doubt"
 
 /** Une fonction décrite prête à courir, préparée une fois à la déclaration (`declaration.ts`). */
 export type PreparedFunction = {
@@ -158,11 +159,14 @@ const readJson: AnswerReader = async (exchange) => {
   return answer
 }
 
-/** Les contrôles de la réponse (`expect`) : le premier qui échoue rend son refus nommé au lieu de la réponse. */
-function runExpectations(fn: ConnectorFunctionDefinition, args: Record<string, unknown>, answer: unknown): void {
+/**
+ * Les contrôles de la réponse (`expect`) : le premier qui échoue rend son refus nommé au lieu de la réponse. Le tiers a
+ * répondu 2xx : d'une fonction qui écrit (`writes`), l'action a pu aboutir, et le refus le dit au lieu de `not_found`.
+ */
+function runExpectations(fn: ConnectorFunctionDefinition, args: Record<string, unknown>, answer: unknown, writes: boolean): void {
   for (const expectation of fn.expect ?? []) {
     const holds = expectation.kind === "same_id" ? sameId(expectation, args[expectation.argument], (path) => valueAt(answer, path)) : nonEmpty(valueAt(answer, expectation.path))
-    if (!holds) throw namedRefusal(fn, expectation.refusal, "not_found")
+    if (!holds) throw writes ? withDoubt(namedRefusal(fn, expectation.refusal, "upstream_error")) : namedRefusal(fn, expectation.refusal, "not_found")
   }
 }
 
@@ -327,9 +331,8 @@ export async function executeDescribed(
       // Après un 401, une signature neuve, ou aucune (`null`) : le 401 se rend tel quel.
       const resign: Resign | undefined = renewsOnUnauthorized(prepared.auth) ? async () => resignature(signer).then((signed) => signed && built(signed)) : undefined
       const request = await built(await sign(signer))
-      const expect = (json: unknown) => runExpectations(fn, args, json)
       const fetcher = metered(fetcherFor(address.guarded), call.meter, page)
-      const answer = await read({ api, request, fetcher, resign, signature: () => signature, download: fetcherFor(true), expect })
+      const answer = await read({ api, request, fetcher, resign, signature: () => signature, download: fetcherFor(true), expect: (json) => runExpectations(fn, args, json, api.writes === true) })
       answers.push(answer)
       call.meter?.read(page, answer)
       next = nextCursor(answer, pagination)

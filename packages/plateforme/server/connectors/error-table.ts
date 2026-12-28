@@ -36,11 +36,14 @@ function bodyMatches(condition: ConnectorBodyCondition): (answer: unknown) => bo
   }
 }
 
+/** Le code convenu des descriptions pour une requête refusée comme invalide (`connectors`, `signal-de-refus.md`). */
+const INVALID_REQUEST = "invalid_request"
+
 /**
  * La table d'erreurs d'une fonction : ses refus dont `when` est un statut passent avant la table du connecteur. Une
  * ligne qui marque le compte rend le code de sa marque (`credential_rejected`, `quota_exhausted`), les autres le code
- * de leur statut ; une condition sur le corps devient le prédicat que lit le client HTTP. Les refus de la fonction et
- * les lignes qui marquent le compte disent l'appel refusé (`refuses`), même sous un 5xx.
+ * de leur statut ; une condition sur le corps devient le prédicat que lit le client HTTP. Les refus de la fonction,
+ * les lignes qui marquent le compte et la requête invalide disent l'appel refusé (`refuses`), même sous un 2xx ou un 5xx.
  */
 export function errorTable(connector: ConnectorDefinition, fn: ConnectorFunctionDefinition): ApiError[] {
   const own = fn.refusals.flatMap((refusal) => (typeof refusal.when === "number" ? [{ ...refusal, status: refusal.when }] : []))
@@ -51,7 +54,8 @@ export function errorTable(connector: ConnectorDefinition, fn: ConnectorFunction
       code: error.marksAccount ?? platformCode(statuses[0]),
       message: `${error.message} (${error.code})`,
       refusal: error.code,
-      ...(index < own.length || error.marksAccount ? { refuses: true as const } : {}),
+      ...(index < own.length || error.marksAccount || error.code === INVALID_REQUEST ? { refuses: true as const } : {}),
+      ...("retryable" in error && error.retryable ? { retryable: true as const } : {}),
       ...(error.body ? { body: bodyMatches(error.body) } : {}),
     }
   })
