@@ -167,9 +167,9 @@ export async function listAdminLog(db: PlatformDb, staff: StaffCaller, filters: 
   const emails = new Map(staffList.map((entry) => [entry.userId, entry.email]))
   const slugs = new Map(orgs.map((org) => [org.id, org.slug]))
   const reader: JournalReader = { userId: caller.userId, handle: null }
-  const withheld = await withheldPages(db, caller, rows, slugs)
+  const pages = await withheldPages(db, caller, rows, slugs)
   const entries = rows.map((row): AdminLogEntry => {
-    const hidden = withheld.content.has(row.id) || hidesContent(reader, row, row.args)
+    const hidden = pages.content.has(row.id) || hidesContent(reader, row, row.args)
     const entry: AdminLogEntry = {
       id: row.id,
       ts: row.ts,
@@ -180,7 +180,7 @@ export async function listAdminLog(db: PlatformDb, staff: StaffCaller, filters: 
       ctx: row.ctx,
       orgId: row.org_id,
       org: row.org_id ? (slugs.get(row.org_id) ?? null) : null,
-      target: withheld.target.has(row.id) ? spaceOnly(targetOf(reader, row)) : targetOf(reader, row),
+      target: pages.target.has(row.id) ? spaceOnly(targetOf(reader, row)) : targetOf(reader, row),
       isError: row.is_error,
       error: hidden ? errorCode(row.error) : errorFor(reader, row.user_id, row.error),
       durationMs: row.duration_ms,
