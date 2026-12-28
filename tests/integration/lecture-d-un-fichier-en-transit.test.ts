@@ -170,7 +170,8 @@ describe.skipIf(!sqlConfigured || pending)(privateFolderSuite(sqlConfigured ? SU
 
   describe("a transit file cited in a page", () => {
     it("should refuse its author's page with what to do, on an edit and on a creation, and a teammate's as a file not attached", async () => {
-      const id = await deposit("claire", "devis.pdf", "%PDF")
+      vi.stubGlobal("fetch", memory.fetch)
+      const id = await deposit("claire", "devis.pdf", "%PDF-")
       const path = `ventes/t_cite_${hex(3)}`
       await page(path)
       const created = `ventes/t_neuve_${hex(3)}`

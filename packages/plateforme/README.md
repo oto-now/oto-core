@@ -220,7 +220,10 @@ Pour une application Next 15 (App Router) sur Supabase.
      Storage → S3 Access Keys, jamais la clé `service_role` : ces clés valent pour **tous les buckets du
      projet**, aucune ne se limite à un bucket.
    - CORS du bucket : `PUT` et `GET` depuis l'origine de chaque adresse de l'application, en-tête
-     `content-type` admis.
+     `content-type` et `if-none-match` admis. Sans `if-none-match`, le navigateur bloque tout envoi.
+     `oto-platform storage check --origin <adresse>` le vérifie, et donne la règle à poser.
+   - Le stockage doit tenir l'écriture conditionnelle (`If-None-Match: *` sur un `PUT` présigné) : une adresse d'envoi ne
+     sert qu'une fois. Vérifié sur l'Object Storage de Scaleway et sur Supabase Storage.
    - CSP de l'application, si elle en pose une : `img-src` et `connect-src` admettent l'origine du bucket.
    - L'adresse d'un fichier, joint ou en transit, hors du préfixe de la porte : `GET /f/<id>[?disposition=inline]`
      (redirection 302 ; `inline` pour une image matricielle, et sur demande pour un PDF, un `txt` ou un `csv` joints,
@@ -754,6 +757,9 @@ registerConnectors([messagerie.connector], {
   exports d'arborescence échus, ce qui demande à la clé de stockage le droit de lister. Un objet que le stockage
   refuse est nommé (code 1) et repris à la passe suivante ; sans la commande, il reste. Sans elle, un fichier échu ne quitte le stockage qu'à l'entrée en
   transit suivante de son organisation : un fichier jamais consommé y reste au plus 24 h plus la période de la tâche.
+  **Bucket versionné** : la migration `20261224113000` prépare un préfixe propre aux fichiers en transit, `transit/`, où
+  une règle d'expiration de 2 jours, anciennes versions comprises, les fera partir sans toucher aux autres fichiers.
+  Cette version le lit et n'y écrit pas encore : posez la règle avant celle qui y écrira.
 - **Email groupé des commentaires** : de votre tâche planifiée, chaque heure, sur la connexion d'administration :
   `pnpm exec oto-platform comments notify`, avec `PLATFORM_ADMIN_DATABASE_URL`, `PLATFORM_SMTP_URL` et
   `PLATFORM_MAIL_FROM` dans son environnement, dans les deux modes (Supabase et OIDC). Une personne reçoit au plus un

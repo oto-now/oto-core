@@ -715,7 +715,7 @@ describe.skipIf(!sqlConfigured)(portable("admin MCP on a real database"), { time
       ])
       expect(lines.every((line) => line.user_id === PERSONS.sam.id && line.user_agent === "vitest")).toBe(true)
       expect(lines[2]).toMatchObject({ ctx: code, org_id: ORGS.acme.id, target: `org:${acme}`, args: { ctx: code, op: "get", org: acme } })
-      expect(lines[3]).toMatchObject({ org_id: null, args: { api_key: "[masked]" }, error: expect.stringMatching(/^invalid_arguments: Field api_key is not used/) })
+      expect(lines[3]).toMatchObject({ org_id: null, args: { ctx: code, op: "get", org: acme, "[unknown]": "[withheld]", _refusal: "before" }, error: "invalid_arguments: Refused before its arguments were accepted." })
       for (const line of lines.slice(2)) expect(line.result_chars).toBeGreaterThan(0)
       const [{ count }] = await seed.admin<{ count: number }[]>`select count(*)::int as count from platform.journal where user_id = ${sam}`
       expect(count).toBe(0)

@@ -9,14 +9,14 @@
 import { linkHostedAccount, startHostedLink } from "../server/connectors/hosted-link"
 import { returnAddress } from "../server/connectors/return-address"
 import { isDeadlockConflict, isPlatformError } from "../server/errors"
-import { clip, MAX_TARGET_CHARS } from "../server/journal"
+import { connectorNamed } from "../server/journal-names"
 import { returnOf } from "./connector-consent"
 import type { ResourceRoutes } from "./handler"
 
 export const hostedLinkRoutes: ResourceRoutes = {
   POST: {
     params: 0,
-    target: ({ body }) => (typeof body === "object" && body !== null && "connector" in body && typeof body.connector === "string" ? clip(body.connector, MAX_TARGET_CHARS) : null),
+    target: ({ db, identity, body }) => connectorNamed(db, identity, body),
     async handle({ db, identity, body, origin }) {
       const { url } = await startHostedLink(db, identity, body, { origin })
       const connector = (body as { connector: string }).connector

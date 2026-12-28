@@ -20,6 +20,9 @@ import {
 import pkg from "../package.json"
 import { CTX_PATTERN } from "../schemas"
 import type { CatalogFunction } from "../server/catalog/define"
+import { isJsonObject } from "../server/json"
+import { admittedAs, fieldsReason, markedRefusal, refusalMessage, refusalOf, targetNamed, UNREADABLE, WITHHELD } from "../server/journal-refusal"
+import { functionNamed } from "../server/journal-names"
 import { asksToRun, runCall, runRead, type CallDeps, type CallTrace } from "../server/calls"
 import { visibleOrgFunctions } from "../server/catalog/org-catalog"
 import { hostUnavailableNotice } from "../server/host-api/index-view"
@@ -191,6 +194,9 @@ function ctxOfArgs(args: Record<string, unknown>): string | null {
   return CTX_PATTERN.test(code) ? code : null
 }
 
+/** Vrai pour un appel de fonction : `call`, ou `read` qui l'exécute (`asksToRun`). */
+const runsFunction = (key: ToolKey | null, args: Record<string, unknown>): boolean => key === "call" || (key === "read" && asksToRun(args))
+
 /**
  * Fonction demandée par un `call`, ou par un `read` qui l'exécute (`asksToRun`), telle qu'envoyée, sans espace de bord
  * et bornée (N22) ; sinon `null`.
@@ -221,7 +227,12 @@ async function serve(deps: MemberDeps, call: ToolCall, validated: { ctx: ValidCt
   // Les jetons de l'assistant (pseudonymisation), résolus avant le schéma : un chemin de `write` n'admet pas de jeton.
   const inputs = deps.entry ? { db: deps.db, identity: deps.identity, dictionary: deps.entry.dictionary } : null
   const parsed = parseInput(inputSchemas(prefix)[key], await resolvedToolInput(inputs, key, args))
-  if ("issues" in parsed) throw new PlatformError("invalid_arguments", `Invalid arguments for ${name}: ${parsed.issues}`)
+  if ("issues" in parsed) {
+    if (deps.trace?.refusal) deps.trace.refusal = { ...deps.trace.refusal, reason: fieldsReason(parsed.fields, Object.keys(inputSchemas(prefix)[key].shape)) }
+    throw new PlatformError("invalid_arguments", `Invalid arguments for ${name}: ${parsed.issues}`)
+  }
+  // Les champs de l'outil admis, sa ligne les garde, sauf si une valeur est refusée ensuite ; ceux d'un appel de fonction attendent que la fonction les admette.
+  if (deps.trace && !runsFunction(key, args)) deps.trace.refusal = admittedAs(deps.trace.refusal, "tool")
   // `parsed.data` suit le schéma de `key` : TypeScript ne relie pas `SERVICES[key]` à ce schéma.
   const service = SERVICES[key] as Service<ToolKey>
   return service(deps, parsed.data, validated.ctx)
@@ -246,10 +257,17 @@ async function runTool(
   const opened = misshapen
     ? { ...openEntry(member, "tools/call", {}), args_chars: null }
     : { ...openEntry(member, "tools/call", withoutRequest(toolKey(deps.org.prefix, name), args)), args_chars: JSON.stringify(args).length }
-  const entry: JournalEntry = { ...opened, tool: clip(name, MAX_NAME_CHARS), ctx: ctxOfArgs(args) }
-  // La fonction demandée, posée avant les gardes : un `call` refusé la garde (E03-S04, N7), un `read` qui l'exécute aussi.
+  // Le nom d'un outil que rien ne sert est du texte de l'appel.
   const key = toolKey(deps.org.prefix, name)
-  if (key === "call" || (key === "read" && asksToRun(args))) entry.target = functionOfArgs(key, args)
+  const entry: JournalEntry = { ...opened, tool: key ? name : UNREADABLE, ctx: ctxOfArgs(args) }
+  // La fonction demandée, posée avant les gardes : un `call` refusé la garde (E03-S04, N7), un `read` qui l'exécute aussi.
+  const named = runsFunction(key, args) ? (key === "call" ? "function" : "path") : undefined
+  if (named) entry.target = functionOfArgs(key, args)
+  // Jusqu'à ce que l'entrée soit admise, un refus écrit une ligne construite (`journal-refusal.ts`), à toutes les gardes.
+  trace.refusal = refusalOf(misshapen ? {} : args, key ? Object.keys(inputSchemas(deps.org.prefix)[key].shape) : [], named ? functionNamed(args[named]) : null, named)
+  // La demande de la personne ne revient pas non plus par le message d'un refus qui suit.
+  const request = key === "context" ? args.phrase : key === "find" ? args.query : undefined
+  if (typeof request === "string") trace.personal = [request]
   const validated: { ctx: ValidCtx | null } = { ctx: null }
   // La porte (pseudonymisation) : lue avant le service, fermée en cas de panne ; rien ne part en clair.
   let gate: Pseudonymizer | null = null
@@ -330,10 +348,15 @@ function promptFailure(deps: McpDeps, request: HandledRequest, error: unknown, f
       ? { code: error.code, message: error.message, rpc: ErrorCode.InvalidParams }
       : { code: "internal" as const, message: "Internal error.", rpc: ErrorCode.InternalError }
   if (!isPlatformError(error)) console.error(`[platform] mcp: ${request.method} failed`, error)
+  const params = isJsonObject(request.params) ? request.params : {}
+  const refusal = refusalOf(params, ["name", "arguments"], targetNamed(params.name))
   record(deps, request, {
     ...fields,
     is_error: true,
-    error: journalError(failure.code, failure.message),
+    // Le nom et les arguments d'un prompt refusé sont du texte de l'appel : la ligne n'en garde que les champs.
+    args: markedRefusal(refusal.args, "before"),
+    target: refusal.target,
+    error: journalError(failure.code, refusalMessage({ ...refusal, reason: "Unknown prompt." }, failure)),
     result_chars: failure.message.length,
   })
   return new JsonRpcError(failure.rpc, failure.message)
@@ -405,7 +428,8 @@ function installWidgetResources(server: McpServer, deps: McpDeps): void {
     const resource = readWidgetResource(request.params.uri)
     if (!resource) {
       const message = `Unknown resource ${uri}.`
-      record(deps, handled, { target: uri, is_error: true, error: journalError("not_found", message), result_chars: message.length })
+      // L'adresse reçue est du texte de l'appel : la ligne ne la garde pas.
+      record(deps, handled, { args: markedRefusal({ uri: WITHHELD }, "before"), is_error: true, error: journalError("not_found", "Unknown resource."), result_chars: message.length })
       throw new JsonRpcError(RESOURCE_NOT_FOUND, message)
     }
     record(deps, handled, { target: uri, result_chars: resource.contents[0].text.length })

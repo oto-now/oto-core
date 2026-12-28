@@ -9,6 +9,7 @@ export declare const STORAGE_VARIABLES: readonly [
   "PLATFORM_STORAGE_ACCESS_KEY_ID",
   "PLATFORM_STORAGE_SECRET_ACCESS_KEY",
 ]
+export declare const TRANSIT_PREFIX: string
 export declare const OPERATION_TIMEOUT_MS: number
 
 export type StorageConfig = { endpoint: string; bucket: string; region: string; accessKeyId: string; secretAccessKey: string }

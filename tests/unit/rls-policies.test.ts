@@ -324,7 +324,8 @@ const TRASH_FUNCTIONS: Record<string, string> = {
 const FILE_PURGE_FUNCTIONS: Record<string, string> = {
   "purge_trash(p_org uuid)": "purgeTrash (server/nodes/trash.ts): the files of the expired trashed nodes",
   "erase_team_trash(p_org uuid, p_team uuid)": "eraseTrashedNodes for deleteTeam (server/team-trash.ts): the files of the trashed pages of a team",
-  "purge_transit_files(p_org uuid)": "purgeTransitFiles (server/files/transit.ts), under platform_server: the expired transit files of the organisation",
+  "purge_transit_files(p_org uuid)": "called by the previous version of the package, under platform_server: the expired transit files of the organisation",
+  "purge_transit_objects(p_org uuid)": "purgeTransitFiles (server/files/transit.ts), under platform_server: the expired transit files of the organisation, and where their objects are",
   "purge_pending_files(p_org uuid)": "purgePendingFiles (server/files/service.ts), from requestFileUpload, listTrash and trashNode: any member (member_orgs), pending for more than an hour",
 }
 

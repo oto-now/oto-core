@@ -16,6 +16,7 @@ import { fileSizeText } from "../schemas/files"
 import { ACCESS_LEVELS, requireNodeLevel } from "./access"
 import type { PlatformDb } from "./db"
 import { inTransaction, isPlatformError, PlatformError } from "./errors"
+import { checkContent } from "./files/content"
 import { admittedType, checkSize, removeObjects, requireStore, storeFile } from "./files/service"
 import type { Identity } from "./identity"
 import { findNode, unknownNode } from "./nodes/lookup"
@@ -189,15 +190,17 @@ async function fileFailure(db: PlatformDb, identity: Identity, sent: SentFile, e
 }
 
 /**
- * Un fichier (AC-f8) : stockage, type et taille d'abord ; `create` crée la page en brouillon, puis la ligne `files` et l'objet
+ * Un fichier (AC-f8) : stockage, type, taille et contenu d'abord ; `create` crée la page en brouillon, puis la ligne
+ * `files` et l'objet
  * (`storeFile`), puis un bloc `file` à la fin de la page, écrit sous la révision du ticket (HN-E10S02-71) et publié selon
  * `publish`. Un échec après la création retire la page que l'envoi a créée (`afterFailedCreation`), et le dit.
  */
 async function writeFile(db: PlatformDb, identity: Identity, ticket: UploadTicket, bytes: Uint8Array): Promise<Omit<UploadDone, "url">> {
   const name = ticket.name ?? ""
-  // Le stockage retiré depuis le lien, le type et la taille : refusés avant la page d'une création.
+  // Le stockage retiré depuis le lien, le type, la taille et le contenu : refusés avant la page d'une création.
   requireStore()
   checkSize(name, admittedType(name).type, bytes.byteLength)
+  checkContent(name, bytes)
   const origin: WriteOrigin = { kind: "agent", ctx: ticket.ctx }
   let path = ticket.path
   if (ticket.mode === "create") {

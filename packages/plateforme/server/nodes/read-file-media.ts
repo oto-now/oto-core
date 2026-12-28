@@ -15,7 +15,7 @@ import { PlatformError } from "../errors"
 import { startDeadline, statusError } from "../files/readers/document"
 import { decodeUtf8 } from "../files/readers/text"
 import { downloadResponse, objectBytes, onStorage } from "../files/service"
-import { objectKey } from "../files/store"
+import { fileKey } from "../files/store"
 import { MAX_RESULT_CHARS, serializedLength, type ToolMedia, type ToolOutput } from "../tool-output"
 import type { Decided } from "./read-file"
 
@@ -74,7 +74,7 @@ async function downloadLink(decided: Decided, orgId: string, serving: FileServin
   if (serving.pseudonymized) throw pseudonymizedBytes(file.name)
   const expiresAt = new Date(Date.now() + RAW_URL_SECONDS * 1000).toISOString()
   const response = downloadResponse(file, RAW_URL_SECONDS)
-  const url = await onStorage("read url", () => store.readUrl(objectKey(orgId, file.id), response))
+  const url = await onStorage("read url", () => store.readUrl(fileKey(orgId, file), response))
   const text = [
     headLine(file, response.contentType),
     ...(why ? [why] : []),

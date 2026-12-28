@@ -8,11 +8,11 @@ import type { PlatformDb } from "../db"
 import { isPlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { boundedBytes, onStorage, readableFile, requireStore } from "./service"
-import { objectKey } from "./store"
+import { fileKey } from "./store"
 import { readyTransitFile } from "./transit"
 
 /** Un fichier de l'appelant : sa ligne, son nœud s'il est joint, son échéance s'il est en transit. */
-export type CallerFile = { id: string; name: string; size: number; mime: string; node_id: string | null; expires_at: string | null }
+export type CallerFile = { id: string; name: string; size: number; mime: string; node_id: string | null; expires_at: string | null; transit_object: boolean }
 
 /** Un fichier lu en octets par le moteur, pour un envoi au tiers : joint (`attached`), il n'est jamais consommé. */
 export type CallerBytes = { id: string; name: string; mime: string; size: number; bytes: Uint8Array; attached: boolean }
@@ -29,7 +29,7 @@ export async function callerFile(db: PlatformDb, identity: Identity, fileId: unk
     const joined = await readableFile(db, identity, fileId).catch(() => {
       throw error
     })
-    return { ...joined, expires_at: null }
+    return { ...joined, expires_at: null, transit_object: false }
   }
 }
 
@@ -40,7 +40,7 @@ export async function callerFile(db: PlatformDb, identity: Identity, fileId: unk
 export async function readCallerBytes(db: PlatformDb, identity: Identity, fileId: unknown): Promise<CallerBytes> {
   const store = requireStore()
   const file = await callerFile(db, identity, fileId)
-  const url = await onStorage("read url", () => store.readUrl(objectKey(identity.org.id, file.id), { contentType: "application/octet-stream", disposition: "attachment" }))
+  const url = await onStorage("read url", () => store.readUrl(fileKey(identity.org.id, file), { contentType: "application/octet-stream", disposition: "attachment" }))
   const bytes = await boundedBytes(url, file.name, FILE_MAX_BYTES)
   return { id: file.id, name: file.name, mime: file.mime, size: file.size, bytes, attached: file.node_id !== null }
 }

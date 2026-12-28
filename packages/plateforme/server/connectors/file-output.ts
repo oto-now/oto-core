@@ -11,6 +11,7 @@ import { FILE_MAX_BYTES, FILE_TYPES, fileExtension, fileLink, filePath, type Tra
 import type { FunctionOutput } from "../catalog/define"
 import { servedName } from "../catalog/registry"
 import { PlatformError, type PlatformErrorCode } from "../errors"
+import { CONTENT_MISMATCH } from "../files/content"
 import { MEDIA_TYPE, REFUSED_MIMES } from "../files/readers/registry"
 import { requireStore } from "../files/service"
 import { isJsonObject } from "../json"
@@ -190,6 +191,7 @@ function refusalsOf(prepared: PreparedFunction, file: ConnectorFileOutput) {
       refused("upstream_error", "file_download_refused", `${label} refused the download (HTTP ${status}); the link may have expired: call ${served} again. Nothing was kept.`, status),
     tooLarge: () => refused("too_large", "file_too_large", `the file is over ${sizeText(maxBytesOf(file))}. Nothing was kept.`),
     type: (announced: string, extension: string) => refused("upstream_error", "file_type_refused", `${label} sent ${announced} instead of the file (${extension}). Nothing was kept.`),
+    content: (name: string) => refused("upstream_error", "file_type_refused", `${label} sent a file (${name}) whose content is not of the type of its extension. Nothing was kept.`),
     interrupted: () => refused("upstream_error", "file_download_refused", `${label} cut the download short; call ${served} again. Nothing was kept.`),
     unreadable: (what = `a file field that is not valid ${file.from}`) => refused("upstream_error", "file_unreadable", `${label} sent ${what}. Nothing was kept.`),
     address: () => refused("upstream_error", "file_download_refused", `${label} gave a file address that cannot be downloaded (a public https address only); nothing was downloaded.`),
@@ -395,7 +397,11 @@ export async function runFileOutput(prepared: PreparedFunction, call: DescribedC
     const meter = call.meter && { ...call.meter, read: (page: number, read: unknown) => call.meter?.read(page, (read as ReadFile).answer) }
     const { answers } = await executeDescribed(prepared, { ...call, answered, meter }, args, (exchange) => readFile(prepared, file, args, exchange))
     const { name, bytes } = answers[0] as ReadFile
-    return keptOutput(fn, await files.keep({ name, bytes }), files.route)
+    const kept = await files.keep({ name, bytes }).catch((error: unknown) => {
+      // Le tiers a rendu autre chose : rien dans les arguments de l'appelant n'est à corriger.
+      throw error instanceof PlatformError && error.details?.reason === CONTENT_MISMATCH ? refusalsOf(prepared, file).content(name) : error
+    })
+    return keptOutput(fn, kept, files.route)
   } catch (error) {
     const named = error instanceof PlatformError && typeof error.details?.refusal === "string" && error.details.refusal.startsWith("file_")
     if (!named) console.error(`[platform] connector ${connector.name}: ${fn.name}: file not kept (${error instanceof PlatformError ? error.code : error instanceof Error ? error.name : typeof error})`)
