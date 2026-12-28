@@ -133,6 +133,15 @@ export async function reactivationRefusal(
 }
 
 /**
+ * Sort de la file des identifiants à supprimer chez le tiers (`hosted_releases`) celui du compte qu'une réactivation va
+ * écrire, dans la même transaction et juste avant (`enableAccount`, `keepConsent`) ; la liaison le fait elle-même
+ * (`link_hosted_account`). Rien pour un compte jamais relié. Sous le rôle du serveur.
+ */
+export async function keepHostedAccount(sql: Tx, id: string): Promise<void> {
+  await sql`select platform.keep_hosted_account(${id}::uuid)`
+}
+
+/**
  * Vrai pour un compte qu'un connecteur privé a mis de côté en changeant de mode (`outdatedOf`, motif `mode`), et qu'une
  * écriture reprendrait sous la liaison servie : il n'était pas compté, il le redevient. Pas un compte
  * désactivé, qui ne l'est ni avant ni après : sa réactivation contrôle.
@@ -207,7 +216,8 @@ export async function capacityGuard(sql: Tx, capacity: PersonalCapacity): Promis
  * `seat_removed` ou `member_removed` reviendrait sans siège. Refus : inconnu ou invisible (`not_found`), non géré
  * (`forbidden`), pas désactivé (`conflict`, `not_disabled`), sans siège valide (`forbidden`, `seat_required`), source de
  * limites qui répond sans `host_seats_max` pour un connecteur à sièges, pour un compte relié chez le tiers (`internal`,
- * rien n'est écrit ; un compte jamais relié se réactive). Écrit sous le rôle du serveur.
+ * rien n'est écrit ; un compte jamais relié se réactive). Un compte relié sort de la file des identifiants à supprimer
+ * chez le tiers (`keepHostedAccount`). Écrit sous le rôle du serveur.
  */
 export async function enableAccount(db: PlatformDb, identity: Identity, input: unknown): Promise<AccountView> {
   const parsed = disableAccountSchema.safeParse(input)
@@ -227,6 +237,7 @@ export async function enableAccount(db: PlatformDb, identity: Identity, input: u
       const opened = await openConnectorForAccount(sql, identity, row.connector, connectors)
       if (opened !== "open") return opened
       if ((await reactivationRefusal(sql, scope, { id, connector: row.connector, owner, served: connectors.secretOrigin(row.connector) })) === "seatless") return { seatless: true as const }
+      await keepHostedAccount(sql, id)
       return sql`update platform.accounts set status = 'active' where id = ${id} and status = 'disabled' returning id`
     },
     "server",

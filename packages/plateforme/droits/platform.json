@@ -784,6 +784,9 @@
     "platform.keep_copied_transit_file(uuid,uuid)": {
       "authenticated": ["EXECUTE"]
     },
+    "platform.keep_hosted_account(uuid)": {
+      "platform_server": ["EXECUTE"]
+    },
     "platform.keep_transit_file(uuid,uuid)": {
       "authenticated": ["EXECUTE"]
     },
@@ -800,6 +803,9 @@
       "platform_server": ["EXECUTE"]
     },
     "platform.link_hosted_account(uuid,text,timestamp with time zone,text,integer)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.link_hosted_account(uuid,text,timestamp with time zone,text,integer,boolean)": {
       "platform_server": ["EXECUTE"]
     },
     "platform.manages_account(uuid)": {

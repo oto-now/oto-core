@@ -948,6 +948,17 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   `node_origins` et `row_origins`, lues avec leur contenu, écrites par `take_over_node` et `take_over_rows` seules (rôle
   du serveur). Additive, aucune ligne réécrite : le paquet précédent marche avec. **Elle s'applique avant que le nouveau code
   serve.** Rien à relancer avant. Rollback dans le fichier.
+- `20261228165000_platform_liaisons_simultanees.sql` (connecteurs et comptes § Compte de l'hôte et compte rattaché) : la
+  surcharge `link_hosted_account(…, p_seats_max integer, p_named boolean)`, `security definer` accordée au rôle du
+  serveur seul : `p_named` vrai (l'identifiant que porte l'adresse de retour), la demande ouverte d'une autre
+  personne ne refuse plus la liaison ; la signature à cinq paramètres, re-versionnée, l'appelle avec `p_named` faux et
+  garde son comportement. Additif, aucune ligne réécrite ; le paquet sans elle échoue au retour de tout branchement
+  hébergé. Rien à relancer avant. Rollback dans le fichier.
+- `20261228180000_platform_compte_reactive_hors_file.sql` (connecteurs et comptes § Sièges désignés) :
+  `keep_hosted_account(compte)`, `security definer` accordée au rôle du serveur seul : le compte relié qu'une réactivation
+  va écrire sort de `hosted_releases`, sous le verrou de son identifiant. Une reprise unique en sort les identifiants
+  qu'un compte en usage porte déjà. Additif ; le paquet sans elle échoue à la réactivation d'un compte. Rien à relancer
+  avant. Rollback dans le fichier.
 - `20261228203000_platform_second_facteur_exige.sql` (non publiée) : une organisation peut exiger un second facteur
   (`second_factor_orgs`, `second_factor_since`, `set_second_factor`). Éteint partout. À appliquer avant le paquet, dont toute
   requête échoue sans elle ; le paquet précédent continue de servir, sans connaître l'exigence : n'en poser aucune avant que
