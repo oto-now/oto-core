@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261222165359_v3_5_0",
+  "derniere_migration": "20261225084500_platform_corbeille_d_equipe",
   "roles": [
     "PUBLIC",
     "anon",
@@ -293,7 +293,8 @@
             "origin_function",
             "origin_kind",
             "size",
-            "status"
+            "status",
+            "transit_object"
           ]
         }
       }
@@ -755,6 +756,9 @@
     "platform.join_org(uuid,integer)": {
       "platform_server": ["EXECUTE"]
     },
+    "platform.keep_copied_transit_file(uuid,uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
     "platform.keep_transit_file(uuid,uuid)": {
       "authenticated": ["EXECUTE"]
     },
@@ -888,6 +892,9 @@
       "authenticated": ["EXECUTE"]
     },
     "platform.purge_transit_files(uuid)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.purge_transit_objects(uuid)": {
       "platform_server": ["EXECUTE"]
     },
     "platform.purge_trash(uuid)": {
