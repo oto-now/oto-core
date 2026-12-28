@@ -85,18 +85,24 @@ function pathsIn(value: unknown): string[] {
   return Object.entries(value).flatMap(([key, item]) => [...(isPath(key) ? [key] : []), ...pathsIn(item)])
 }
 
-/** Un chemin aujourd'hui : lisible du lecteur ou non, et depuis quand la page qu'il désigne existe. */
+/** Un chemin aujourd'hui : lisible du lecteur ou non, et depuis quand il désigne à coup sûr la même page. */
 type Place = { readable: boolean; since: number }
 
-/** Les pages de ces chemins, anciens chemins et corbeille compris, jugées en un lot ; un chemin que plusieurs portent doit être lisible pour toutes. */
+/**
+ * Les pages de ces chemins, anciens chemins et corbeille compris, jugées en un lot ; un chemin que plusieurs portent doit être lisible pour toutes.
+ * Une page a pu prendre l'adresse d'une page effacée. Chaque déplacement date l'ancien chemin (`nodes_aliases_sync`) : le
+ * dernier est l'arrivée au chemin d'aujourd'hui, à défaut la création. L'arrivée à un ancien chemin ne se connaît pas
+ * toujours : il ne vaut que depuis le départ, où la base le réserve à cette page.
+ */
 async function placesOf(db: PlatformDb, identity: Identity, paths: readonly string[]): Promise<Map<string, Place>> {
   if (paths.length === 0) return new Map()
   const org = identity.org.id
   const rows = await inTransaction(db, "journal: pages", (sql) => sql<{ path: string; id: string; since: number }[]>`
-    select n.path, n.id, extract(epoch from n.created_at)::float8 * 1000 as since
+    select n.path, n.id, extract(epoch from coalesce(
+             (select max(m.created_at) from platform.node_aliases m where m.org_id = n.org_id and m.node_id = n.id), n.created_at))::float8 * 1000 as since
       from platform.nodes n where n.org_id = ${org} and n.path = any(${paths})
     union
-    select a.old_path, n.id, extract(epoch from n.created_at)::float8 * 1000
+    select a.old_path, n.id, extract(epoch from a.created_at)::float8 * 1000
       from platform.node_aliases a join platform.nodes n on n.org_id = a.org_id and n.id = a.node_id
      where a.org_id = ${org} and a.old_path = any(${paths})`)
   const levels = await nodeLevels(db, identity, [...new Set(rows.map((row) => row.id))], { trashed: true })
@@ -104,7 +110,7 @@ async function placesOf(db: PlatformDb, identity: Identity, paths: readonly stri
   for (const row of rows) {
     const known = places.get(row.path)
     const readable = (levels.get(row.id) ?? ACCESS_LEVELS.none) >= ACCESS_LEVELS.read
-    places.set(row.path, { readable: readable && known?.readable !== false, since: Math.min(row.since, known?.since ?? row.since) })
+    places.set(row.path, { readable: readable && known?.readable !== false, since: Math.max(row.since, known?.since ?? row.since) })
   }
   return places
 }
@@ -112,7 +118,7 @@ async function placesOf(db: PlatformDb, identity: Identity, paths: readonly stri
 /**
  * Ce que ce lecteur ne voit pas de ces lignes : le contenu d'une ligne se montre à un autre que son auteur s'il lit
  * aujourd'hui chaque page qu'elle touche, et qu'elle n'en nomme aucune qu'il ne lit pas. Un chemin qui ne mène nulle part,
- * ou à une page née après la ligne, ne prouve rien. Deux lectures pour toutes les lignes.
+ * ou à une page arrivée là après la ligne, ne prouve rien. Deux lectures pour toutes les lignes.
  */
 export async function withheldLines(db: PlatformDb, identity: Identity, lines: readonly JudgedLine[]): Promise<Withheld> {
   const judged = lines.flatMap((line) => (line.user_id === identity.user.id ? [] : [{ line, touched: pagesTouched(line), named: pathsIn(line.args) }]))

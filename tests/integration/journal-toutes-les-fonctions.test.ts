@@ -251,7 +251,7 @@ describe("every built-in function that touches a page, read by another administr
     }
   }, SETUP)
 
-  it("should judge a page on the rights of today: hidden while private, shown once shared", async () => {
+  it("should judge a page on the rights of today, from the day it is known to be at this path", async () => {
     const { ada } = ref.people
     const place = await target("private in a team folder")
     const { code } = await session.openContext("Écris")
@@ -263,6 +263,34 @@ describe("every built-in function that touches a page, read by another administr
     const usage = await usageSummary(fx.as(ada), await resolveIdentity(fx.as(ada), ref.host, { userId: ada.id, email: ada.email }), { period: 7 })
     expect(JSON.stringify([usage.functions, usage.unmatched])).not.toContain(MARK)
     await attempt("node.move", { path: place.page, new_path: `ventes/ouverte_${count}`, space: "destination" }, (await session.openContext("Partage")).code)
-    expect(JSON.stringify(await lines(ada, code))).toContain(MARK)
+    // L'ancien chemin a pu être celui d'une autre page avant le départ : ce qui le nomme avant reste à son auteur.
+    expect(JSON.stringify(await lines(ada, code))).not.toContain(MARK)
+    session.journal.length = 0
+    for (const path of [place.page, `ventes/ouverte_${count}`]) await run("call", { function: "comment.add", arguments: { path, text: MARK } }, code)
+    await session.flush()
+    expect((await lines(ada, code)).map((line) => line.args !== null)).toEqual([false, false, true, true])
+  }, SETUP)
+
+  it("should keep hidden what was written on a private page deleted for good, once an older shared page takes its path", async () => {
+    const { ada } = ref.people
+    const older = await target("shared")
+    const place = await target("private in a team folder")
+    const { code } = await session.openContext("Écris")
+    session.journal.length = 0
+    const comment = (path: string) => run("call", { function: "comment.add", arguments: { path, text: MARK } }, code)
+    expect((await comment(place.page)).isError).toBe(false)
+    expect((await run("write", { path: place.page, base_revision: place.revision, ops: [{ op: "append", section: "S", text: MARK }] }, code)).isError).toBe(false)
+    await session.flush()
+    // La purge de la corbeille : la page et ses anciens chemins disparaissent.
+    await sql`delete from platform.nodes where org_id = ${ref.org.id} and id = ${place.id}`
+    const moved = await attempt("node.move", { path: older.page, new_path: place.page, space: "destination" }, (await session.openContext("Range")).code)
+    expect(moved.isError, moved.text).toBe(false)
+    session.journal.length = 0
+    expect((await comment(place.page)).isError).toBe(false)
+    await session.flush()
+    expect((await lines(ada, code)).map((line) => line.args !== null)).toEqual([false, true])
+    const db = fx.as(ada)
+    const calls = (await readConversation(db, await resolveIdentity(db, ref.host, { userId: ada.id, email: ada.email }), code))!.detail.calls
+    expect(calls.filter((line) => line.tool === "write").map((line) => line.args)).toEqual([null])
   }, SETUP)
 })
