@@ -248,7 +248,7 @@ describe("choosing the candidate of a return", () => {
   const at = (minutes: number) => new Date(requestAt.getTime() + minutes * 60_000)
   const none = { mine: new Set<string>(), elsewhere: new Set<string>() }
 
-  it("should keep accounts created at most 5 minutes before the request, and the person's own whatever their date", () => {
+  it("should keep the named account when created at most 5 minutes before the request, or the person's own whatever its date", () => {
     const listed = [
       { id: "fresh", createdAt: at(1) },
       { id: "edge", createdAt: at(-5) },
@@ -256,9 +256,17 @@ describe("choosing the candidate of a return", () => {
       { id: "undated", createdAt: null },
       { id: "mine", createdAt: at(-60 * 24 * 365) },
     ]
-    expect(hostedCandidates(listed, { mine: new Set(["mine"]), elsewhere: new Set() }, { createdAt: requestAt })).toEqual({
-      candidates: [listed[0], listed[1], listed[4]],
-    })
+    const kept = listed.filter((account) => "candidates" in hostedCandidates(listed, { mine: new Set(["mine"]), elsewhere: new Set() }, { createdAt: requestAt, hint: account.id }))
+    expect(kept.map((account) => account.id)).toEqual(["fresh", "edge", "mine"])
+  })
+
+  it("should keep only the person's own accounts when the return names none", () => {
+    const listed = [
+      { id: "fresh", createdAt: at(1) },
+      { id: "mine", createdAt: at(-60 * 24 * 365) },
+    ]
+    expect(hostedCandidates(listed, { mine: new Set(["mine"]), elsewhere: new Set() }, { createdAt: requestAt })).toEqual({ candidates: [listed[1]] })
+    expect(hostedCandidates(listed, none, { createdAt: requestAt })).toEqual({ refusal: "no_candidate" })
   })
 
   it("should drop another person's ids, refuse one named by the hint, and refuse when nothing is left", () => {

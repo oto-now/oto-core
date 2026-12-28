@@ -711,7 +711,8 @@ registerConnectors([messagerie.connector], {
 - **Port** : `createLink({ requestId, kind, linkedId?, returnUrl, expiresAt })` rend `{ url }` (https) ;
   `listAccounts()` rend tous les comptes de la clé, toutes pages, du bon fournisseur, `{ id, createdAt }` (ISO 8601
   ou `null`) ; `probe(id)` rend `{ state: "alive", label }`, `{ state: "dead" }` ou `{ state: "unavailable" }`. Une
-  méthode qui lève devient `upstream_error`, sans détail.
+  méthode qui lève devient `upstream_error`, sans détail. Au succès, le tiers doit ajouter à `returnUrl`
+  l'identifiant du compte, sous le nom d'`accountIdentity` : sans lui, un premier branchement est refusé (`no_candidate`).
 - **Départ** : `startHostedLink(db, identity, { connector, return_to? }, { origin })`, ou `POST /api/platform/hosted-link`,
   rend `{ url }` ; envoyez-y le navigateur. Le paquet sert le retour (`/api/platform/hosted-link/callback`, en `GET`
   avec la session), lie le compte sur le compte personnel de la personne et revient à `return_to` avec
