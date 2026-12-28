@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261229101000_platform_dossier_d_equipe",
+  "derniere_migration": "20261229130000_platform_equipe_sur_place",
   "roles": [
     "PUBLIC",
     "anon",
@@ -1028,6 +1028,9 @@
     },
     "platform.take_over_rows(uuid,jsonb)": {
       "platform_server": ["EXECUTE"]
+    },
+    "platform.team_from_folder(uuid,uuid,text,text,boolean,uuid[])": {
+      "authenticated": ["EXECUTE"]
     },
     "platform.team_members_guard()": {},
     "platform.teams_lead_sync()": {},
