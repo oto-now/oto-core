@@ -9,7 +9,7 @@ import { resolveIdentity, type Identity, type PlatformDb } from "@otomata_tech/o
 import { treeImportArgsSchema } from "../../packages/plateforme/schemas/tree-transfer"
 import { writeNodeLazily } from "../../packages/plateforme/server/nodes/write-lazy"
 import { nodeImportTree, setTreeFetchDeps } from "../../packages/plateforme/server/transfer/functions"
-import { nodeCheck } from "../../packages/plateforme/server/transfer/inspect"
+import { checkTree, nodeCheck } from "../../packages/plateforme/server/transfer/inspect"
 import { nodeCount } from "../../packages/plateforme/server/transfer/tally"
 import type { SourceAnswer } from "../../packages/plateforme/server/uploads-fetch"
 import { hex } from "../helpers/plateforme"
@@ -102,6 +102,21 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
   it("should read every row of a long table in node.check", async () => {
     const checked = await nodeCheck.run(context("ada"), { path: root } as never)
     expect(checked.data?.problems).toEqual([`${root}/long: links to base/absente, which does not exist`])
+  })
+
+  it("should check a large tree call after call, each problem said once", async () => {
+    // Chaque lecture de l'horloge avance d'une minute : un appel contrôle un nœud, puis rend la main.
+    let clock = 0
+    const now = () => (clock += 60_000)
+    const said: string[] = []
+    const stops: (number | null)[] = []
+    let next: number | null = 0
+    while (next !== null) {
+      const check = await checkTree(people.ada.db, people.ada.identity, root, { from: next, now })
+      said.push(...check.findings.map((finding) => finding.path))
+      stops.push((next = check.next))
+    }
+    expect({ said, stops }).toEqual({ said: [`${root}/long`], stops: [1, 2, 3, null] })
   })
 
   it("should count the attached files of the tree with their bytes, and nothing a person cannot read", async () => {

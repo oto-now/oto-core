@@ -4,7 +4,6 @@
 // de lignes : la base compte, rien n'est chargé. Sans lui, un import complet ne se distinguait d'un import troué qu'à la main.
 import * as z from "zod/v4"
 import { nodePathSchema } from "../../schemas/nodes"
-import { TREE_NODES_MAX } from "../../schemas/tree-transfer"
 import { defineFunction, type FunctionContext, type FunctionOutput } from "../catalog/define"
 import type { PlatformDb } from "../db"
 import { inTransaction, PlatformError } from "../errors"
@@ -13,7 +12,7 @@ import { findNode, type NodeRow } from "../nodes/lookup"
 import { readableSubtree } from "./collect"
 import type { ImportPlan } from "./formats"
 import { fittedData, reportLines } from "./import-report"
-import { treeFindings } from "./inspect"
+import { checkTree } from "./inspect"
 
 /** Identifiants par requête : un arbre n'a pas de borne ici. */
 const IDS_PER_READ = 1_000
@@ -105,10 +104,11 @@ const countArgsSchema = z.strictObject({
   path: nodePathSchema.describe("The root to count, with everything under it that you can read, e.g. csm_sav/sav."),
 })
 
-/** Les liens cassés, comptés par le contrôle ; au-delà de sa borne de nœuds, la réponse dit de le lancer dossier par dossier. */
-async function brokenLinks(context: FunctionContext, path: string, nodes: number): Promise<{ count: number | null; line: string }> {
-  if (nodes > TREE_NODES_MAX) return { count: null, line: `Broken links not counted over ${formatCount(TREE_NODES_MAX)} nodes: call node.check on its folders one by one.` }
-  const count = (await treeFindings(context.db, context.identity, [path])).filter((finding) => finding.link).length
+/** Les liens cassés, comptés par le contrôle ; sans compte quand le temps l'arrête : la réponse dit de le lancer. */
+async function brokenLinks(context: FunctionContext, path: string): Promise<{ count: number | null; line: string }> {
+  const { findings, next } = await checkTree(context.db, context.identity, path)
+  if (next !== null) return { count: null, line: "Broken links not counted, the tree is too large for one call: node.check finds them, call after call." }
+  const count = findings.filter((finding) => finding.link).length
   return { count, line: count === 0 ? "No broken link." : `${formatCount(count)} broken link(s): node.check names them.` }
 }
 
@@ -120,7 +120,7 @@ async function runCount(context: FunctionContext, args: z.infer<typeof countArgs
   const tables = await tableTallies(db, nodes.filter((node) => node.kind === "table"))
   const files = await fileTally(db, identity.org.id, nodes.map((node) => node.id))
   const tally = summed(nodes.map((node) => node.kind), tables, files)
-  const links = await brokenLinks(context, args.path, nodes.length)
+  const links = await brokenLinks(context, args.path)
   const { tables: list, ...totals } = tally
   const data = fittedData({ path: args.path, ...totals, broken_links: links.count }, [["tables", list]])
   const text = [`Under ${args.path}, that you can read, itself included: ${tallyLine(tally)}.`, links.line, ...reportLines(list.map(tableLine)).map((line) => `- ${line}`)].join("\n")
