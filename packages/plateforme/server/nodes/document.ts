@@ -4,6 +4,7 @@
 // à `read` et `write`. Sans lui, pas d'adressage par référence ni de bornes par section.
 import { blockInputSchema, blockRef, renderBlock, splitSections, type BlockSection } from "../../schemas"
 import { chars } from "../../schemas/blocks"
+import { shownKey } from "../../schemas/blocks-words"
 import { POSITION_EPSILON, POSITION_STEP } from "./limits"
 
 /**
@@ -82,7 +83,7 @@ function shortRef(id: string): string {
 }
 
 /**
- * Références servies (E01-S06 § 3, N13) : la clé d'un bloc ; sinon les 8 premiers caractères de son
+ * Références servies (E01-S06 § 3, N13) : la clé d'un bloc quand c'est un mot (`shownKey`) ; sinon les 8 premiers caractères de son
  * id ; sinon, quand ces 8 caractères sont aussi la clé ou le début de l'id d'un autre bloc de la suite,
  * son id complet. Un bloc sans id ni clé (pas encore écrit) n'en a pas.
  */
@@ -94,7 +95,9 @@ export function displayRefs(blocks: readonly DocBlock[]): Map<DocBlock, string> 
   }
   const refs = new Map<DocBlock, string>()
   for (const block of blocks) {
-    if (block.key) refs.set(block, block.key)
+    // La clé d'une ligne de tableau est sa donnée, que l'écran montre : elle reste telle quelle.
+    const key = block.type === "row" ? block.key : shownKey(block.key)
+    if (key) refs.set(block, key)
     else if (block.id) {
       const short = shortRef(block.id)
       refs.set(block, keys.has(short) || (prefixes.get(short) ?? 0) > 1 ? block.id : short)
