@@ -12,13 +12,13 @@ import type { FunctionOutput } from "../catalog/define"
 import { servedName } from "../catalog/registry"
 import { PlatformError, type PlatformErrorCode } from "../errors"
 import { CONTENT_MISMATCH } from "../files/content"
-import { MEDIA_TYPE, REFUSED_MIMES } from "../files/readers/registry"
 import { requireStore } from "../files/service"
 import { isJsonObject } from "../json"
 import type { ConnectorDefinition, ConnectorFileOutput, ConnectorFunctionDefinition } from "./definition"
 import { FILE_NAME_ARGUMENT, FILE_NAME_AT_END, fileNameProblem, nameOf, type NamingAnswer } from "./file-name"
 import { executeDescribed, nonEmpty, valueAt, type DescribedCall, type Exchange, type PreparedFunction } from "./engine"
 import { MAX_ANSWER_BYTES, requestDownload, requestFile, requestJson, type ApiRequest, type FileAnswer } from "./http"
+import { typesProblem } from "./file-types"
 import { DOTTED_PATH } from "./probe-declaration"
 
 const OUTPUT_KEYS = ["items", "strip", "projection", "schema", "file"]
@@ -30,8 +30,6 @@ const FROMS = ["body", "url", "base64", "base64url", "json", "text"]
 const JSON_TYPES: Readonly<Record<string, readonly string[]>> = { json: [FILE_TYPES.json] }
 /** Un type de texte, le seul qu'un fichier `from: text` déclare : `text/*` ou `application/json`. */
 const textType = (mime: unknown): boolean => typeof mime !== "string" || mime.startsWith("text/") || mime === "application/json"
-/** L'extension d'un type, comme `fileExtension` la lit. */
-const EXTENSION = /^[a-z0-9]{1,16}$/
 /** Un nom d'en-tête HTTP (un `token` de la RFC 9110). */
 const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/
 /**
@@ -46,23 +44,6 @@ const REWRITTEN = /[\\\u0000-\u001f\u007f]/
 const NEUTRAL_TYPES = ["application/octet-stream", "binary/octet-stream"]
 /** La première clé de `value` hors de `known`. */
 const unknownKey = (value: Record<string, unknown>, known: readonly string[]): string | undefined => Object.keys(value).find((key) => !known.includes(key))
-
-/** Le problème des types déclarés : extension et types MIME bien formés, une extension du paquet à son premier type. */
-function typesProblem(at: string, types: unknown): string | null {
-  if (!isJsonObject(types) || Object.keys(types).length === 0) return `${at} types must list at least one extension with its media types.`
-  for (const [extension, mimes] of Object.entries(types)) {
-    if (!EXTENSION.test(extension)) return `${at} type ${JSON.stringify(extension)}: 1 to 16 lowercase ASCII letters or digits.`
-    if (!Array.isArray(mimes) || mimes.length === 0) return `${at} type ${extension} must list at least one media type.`
-    for (const mime of mimes) {
-      if (typeof mime !== "string" || !MEDIA_TYPE.test(mime)) return `${at} type ${extension}: ${String(mime)} must be a lowercase media type without parameters.`
-      if (REFUSED_MIMES.has(mime)) return `${at} type ${extension}: ${mime} is rendered or run by a browser.`
-    }
-    if (!Object.hasOwn(FILE_TYPES, extension)) return `${at} type ${extension} is not a type of the package (the types of a host reader do not count for a shared description).`
-    const own = FILE_TYPES[extension as keyof typeof FILE_TYPES]
-    if (mimes[0] !== own) return `${at} type ${extension} must first name ${own}, the type of the package.`
-  }
-  return null
-}
 
 /** Le problème du nom : en-tête (corps et adresse seulement), champ, puis gabarit exigé sur les arguments requis. */
 function nameProblem(fn: ConnectorFunctionDefinition, at: string, file: Record<string, unknown>): string | null {
