@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261222165359_v3_5_0",
+  "derniere_migration": "20261228180000_platform_compte_reactive_hors_file",
   "roles": [
     "PUBLIC",
     "anon",
@@ -755,6 +755,9 @@
     "platform.join_org(uuid,integer)": {
       "platform_server": ["EXECUTE"]
     },
+    "platform.keep_hosted_account(uuid)": {
+      "platform_server": ["EXECUTE"]
+    },
     "platform.keep_transit_file(uuid,uuid)": {
       "authenticated": ["EXECUTE"]
     },
@@ -771,6 +774,9 @@
       "platform_server": ["EXECUTE"]
     },
     "platform.link_hosted_account(uuid,text,timestamp with time zone,text,integer)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.link_hosted_account(uuid,text,timestamp with time zone,text,integer,boolean)": {
       "platform_server": ["EXECUTE"]
     },
     "platform.manages_account(uuid)": {
