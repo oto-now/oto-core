@@ -250,7 +250,7 @@ const ROLE_REQUIRED: Record<string, string> = {
   node_shares_select_member:
     "managedNode (server/shares.ts), activeShareAt for node.access: node_level_for >= 3; listShares, revokeShare: isOrgAdmin",
   // Les vues des pages (migration `20261021150000`) ; les comptes de l'organisation passent par `node_view_counts`.
-  node_origins_select_reader: "nodeOrigin (server/nodes/origins.ts) behind findTarget (server/nodes/read.ts): node_level_for >= 1",
+  node_origins_select_reader: "ownerAndOrigin (server/nodes/origins.ts) behind findTarget (server/nodes/read.ts): node_level_for >= 1",
   row_origins_select_reader: "rowOrigins (server/nodes/origins.ts) behind loadTable (server/tables/rows.ts): node_level_for >= 1 on its table",
   node_views_insert_own: "recordNodeView (server/node-views.ts): findNode, node_level_for >= 1, for the caller herself",
   node_views_update_own: "recordNodeView (server/node-views.ts), on conflict do update: her own row, node_level_for >= 1",

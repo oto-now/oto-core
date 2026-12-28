@@ -4,6 +4,7 @@
 // repris ne porterait que la date de son import.
 import type { ContentOrigin } from "../../schemas/tree-transfer"
 import type { OriginView } from "../../schemas/nodes"
+import type { Owner } from "../access"
 import type { PlatformDb } from "../db"
 import { inTransaction } from "../errors"
 import { day } from "./read-format"
@@ -16,15 +17,23 @@ function viewOf(row: OriginRow): OriginView | null {
   return { createdAt: row.created_at, createdBy: row.created_by, updatedAt: row.updated_at, updatedBy: row.updated_by, takenAt: row.taken_at }
 }
 
-/** L'origine d'un nœud lu, `null` pour un contenu né ici. */
-export async function nodeOrigin(db: PlatformDb, nodeId: string): Promise<OriginView | null> {
-  const [row] = await inTransaction(db, "origins: node", (sql) => sql<OriginRow[]>`
-    select to_json(o.created_at) as created_at, o.created_by, to_json(o.taken_at) as taken_at,
+type OwnerRow = { owner_kind: Owner["kind"]; owner_team_id: string | null; owner_user_id: string | null }
+
+/**
+ * Le propriétaire effectif d'un nœud lu (`node_owner`, comme `ownerOf`) et son origine, `null` pour un contenu né ici : une
+ * seule instruction, pour qu'un contenu qui n'en a pas ne coûte rien de plus à l'affichage.
+ */
+export async function ownerAndOrigin(db: PlatformDb, nodeId: string): Promise<{ owner: Owner | null; origin: OriginView | null }> {
+  const [row] = await inTransaction(db, "origins: owner and origin", (sql) => sql<(OwnerRow & (OriginRow | { taken_at: null }))[]>`
+    select w.owner_kind, w.owner_team_id, w.owner_user_id,
+           to_json(o.created_at) as created_at, o.created_by, to_json(o.taken_at) as taken_at,
            case when o.revision = n.revision then to_json(o.updated_at) end as updated_at,
            case when o.revision = n.revision then o.updated_by end as updated_by
-      from platform.node_origins o join platform.nodes n on n.id = o.node_id
-     where o.node_id = ${nodeId}`)
-  return row ? viewOf(row) : null
+      from platform.node_owner(${nodeId}) w
+      left join (platform.node_origins o join platform.nodes n on n.id = o.node_id) on o.node_id = ${nodeId}`)
+  if (!row) return { owner: null, origin: null }
+  const owner = { kind: row.owner_kind, teamId: row.owner_team_id, userId: row.owner_user_id }
+  return { owner, origin: row.taken_at === null ? null : viewOf(row) }
 }
 
 /** L'origine de lignes d'un tableau, par leur clé ; une ligne née ici n'y est pas. */

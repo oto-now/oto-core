@@ -31,7 +31,7 @@ import { linkHeader } from "./link-lines"
 import { checkNodePath, findTarget, movedNotice, nodeTarget, unknownScreenPath, type FoundNode, type NodeRow, type NodeTarget } from "./lookup"
 import { serveBody, type Served } from "./read-body"
 import { checkFileModes, fileRouteOf, readFileAlone, readNodeFile } from "./read-file"
-import { nodeOrigin, originData, originLine } from "./origins"
+import { originData, originLine, ownerAndOrigin } from "./origins"
 import { headerLines, outlineOf, pendingOf, type Version } from "./read-format"
 import { checkCursor, paginate } from "./read-pages"
 import { withPageView } from "./read-view"
@@ -117,14 +117,13 @@ type Context = {
 async function contextOf(db: PlatformDb, identity: Identity, found: FoundNode): Promise<Context> {
   const { node, level } = found
   const writer = level >= ACCESS_LEVELS.write
-  const [owner, { parent, ...children }, draft, links, threads, origin] = await Promise.all([
-    ownerOf(db, node.id),
+  const [{ owner, origin }, { parent, ...children }, draft, links, threads] = await Promise.all([
+    ownerAndOrigin(db, node.id),
     familyOf(db, identity, node),
     // Le brouillon ne se lit qu'à partir du niveau 2, décidé ici avant toute lecture (N35, H123).
     writer ? loadDraft(db, node.id) : Promise.resolve(null),
     linkHeader(db, identity, node),
     openThreads(db, identity, { id: node.id, path: node.path, kind: node.kind, level }),
-    nodeOrigin(db, node.id),
   ])
   // Qui écrit la page se nomme aussi à qui ne fait que la lire, quand un fil y attend un assistant (`commentsText`).
   const writes = level === ACCESS_LEVELS.write || (!writer && waitingCount(threads) > 0)
@@ -317,14 +316,13 @@ async function loadNodeIn(db: PlatformDb, identity: Identity, request: NodeTarge
   const { node, level } = found
   const writer = level >= ACCESS_LEVELS.write
   const table = node.kind === "table"
-  const [owner, names, { parent, ...children }, published, draft, rowsTotal, origin] = await Promise.all([
-    ownerOf(db, node.id),
+  const [{ owner, origin }, names, { parent, ...children }, published, draft, rowsTotal] = await Promise.all([
+    ownerAndOrigin(db, node.id),
     memberNames(db, identity.org.id),
     familyOf(db, identity, node),
     table ? Promise.resolve([]) : loadBlocks(db, node.id, "published"),
     writer ? loadDraft(db, node.id) : Promise.resolve(null),
     table ? countRows(db, node.id) : Promise.resolve(undefined),
-    nodeOrigin(db, node.id),
   ])
   const draftBlocks = draft && !table ? await loadBlocks(db, node.id, "draft") : []
   const savedAt = draft ? await draftSavedAt(db, node.id, draft.stamp) : null
