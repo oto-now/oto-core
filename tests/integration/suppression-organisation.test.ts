@@ -68,6 +68,8 @@ describe.skipIf(!sqlConfigured || privatePending)(name(SUITE), () => {
     await admin`insert into platform.row_origins (block_id, created_by, revision) values (${blockIds[0]}, 'Une personne', 1)`
     await admin`select * from platform.open_draft(${page})`
     await admin`insert into platform.node_aliases (org_id, old_path, node_id) values (${org.org.id}, 'ventes/offre_ancienne', ${page})`
+    await admin`insert into platform.second_factor_orgs (org_id) values (${org.org.id})`
+    await admin`insert into platform.platform_orgs (org_id) values (${org.org.id})`
     await admin`insert into platform.node_shares (org_id, node_id, created_by) values (${org.org.id}, ${page}, ${claire.id})`
     await admin`insert into platform.node_views (org_id, node_id, user_id) values (${org.org.id}, ${page}, ${claire.id})`
     const [thread] = await admin<{ id: string }[]>`insert into platform.comment_threads (org_id, node_id, created_by) values (${org.org.id}, ${page}, ${claire.id}) returning id`

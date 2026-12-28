@@ -1,7 +1,7 @@
 // Opérations d'`admin_org` (E08-S02, AC14 à AC19) : chaque opération appelle un service de
 // `server/admin/` et met son résultat en texte ; aucun droit ne se décide ici (H123).
 import * as z from "zod/v4"
-import { addAdminSchema, hostOpSchema, orgCreateSchema, orgSlugSchema, orgUpdateSchema, platformAccessSchema, type PlatformAccessView } from "../../../schemas"
+import { addAdminSchema, grantAccessSchema, hostOpSchema, orgCreateSchema, orgSlugSchema, orgUpdateSchema, platformAccessSchema, type PlatformAccessView } from "../../../schemas"
 import { staffDirectory } from "../../../server/admin/context"
 import { grantAccess, revokeAccess } from "../../../server/admin/grants"
 import { addHost, removeHost } from "../../../server/admin/hosts"
@@ -9,7 +9,7 @@ import type { AddressSetup, CreationAddresses } from "../../../server/admin/org-
 import { createOrg, getOrg, listOrgOverviews, updateOrg, type OrgChange, type OrgSheet } from "../../../server/admin/orgs"
 import { boundedList } from "../../../server/errors"
 import { TOOL_KEYS } from "../../tools"
-import { day, MAX_LIST_LINES, nothingWas, plural, renderHelp, targetOf, type AdminOutput, type OpCall, type OpTable } from "../ops"
+import { day, MAX_LIST_LINES, nothingWas, plural, renderHelp, targetOf, WITHHELD_ORG, type AdminOutput, type OpCall, type OpTable } from "../ops"
 import { NO_ORGANISATION } from "./context"
 import { adminAdded, firstAdminData, firstAdminLine, firstAdminSummary } from "./first-admin"
 import { SUPERVISION_OPS } from "./org-supervision"
@@ -30,8 +30,8 @@ async function list(call: OpCall): Promise<AdminOutput> {
   const shown = orgs.slice(0, MAX_LIST_LINES)
   const emails = new Map(staff.map((entry) => [entry.userId, entry.email]))
   const rows = shown.map((org) => {
+    if (org.withheld) return { slug: org.slug, name: org.name, withheld: true as const }
     const overview = overviews.get(org.id) ?? { hosts: [], members: 0, teams: 0, accesses: [] }
-    const accesses = overview.accesses.map((access) => ({ email: emails.get(access.userId) ?? null, since: access.grantedAt }))
     return {
       slug: org.slug,
       name: org.name,
@@ -40,10 +40,11 @@ async function list(call: OpCall): Promise<AdminOutput> {
       members: overview.members,
       teams: overview.teams,
       created_at: org.createdAt,
-      platform_accesses: accesses,
+      platform_accesses: overview.accesses.map((access) => ({ email: emails.get(access.userId) ?? null, since: access.grantedAt })),
     }
   })
   const line = (row: (typeof rows)[number]) => {
+    if (row.withheld) return `- ${row.slug} · ${row.name} · ${WITHHELD_ORG}`
     const hosts = row.hosts.length > 0 ? `addresses ${boundedList(row.hosts)}` : "no address"
     const granted = row.platform_accesses.map((access) => `${access.email ?? "a former platform team member"} since ${day(access.since)}`)
     const platform = granted.length > 0 ? `platform access: ${boundedList(granted)}` : "no platform access"
@@ -58,7 +59,9 @@ async function list(call: OpCall): Promise<AdminOutput> {
 function accessLine(access: PlatformAccessView): string {
   const who = access.email ?? access.name ?? "a former platform team member"
   const by = access.grantedByName ? ` by ${access.grantedByName}` : ""
-  if (access.revokedAt === null) return `${who} since ${day(access.grantedAt)} (granted${by})`
+  const why = access.reason ? `, reason: ${access.reason}` : ""
+  if (access.open) return `${who} since ${day(access.grantedAt)} (granted${by}, ${access.expiresAt ? `ends ${day(access.expiresAt)}` : "no end date yet"}${why})`
+  if (access.revokedAt === null) return `${who}, granted ${day(access.grantedAt)}${by}, expired ${day(access.expiresAt ?? access.grantedAt)}${why}`
   const revokedBy = access.revokedByName ? ` by ${access.revokedByName}` : ""
   return `${who}, granted ${day(access.grantedAt)}${by}, revoked ${day(access.revokedAt)}${revokedBy}`
 }
@@ -66,8 +69,8 @@ function accessLine(access: PlatformAccessView): string {
 function sheetText(sheet: OrgSheet): string {
   const people = (list: { name: string; email: string }[]) => boundedList(list.map((person) => `${person.name} <${person.email}>`)) || "none"
   const flags = Object.entries(sheet.flags).map(([name, value]) => `${name} ${JSON.stringify(value)}`)
-  const current = sheet.accesses.filter((access) => access.revokedAt === null).map(accessLine)
-  const revoked = sheet.accesses.filter((access) => access.revokedAt !== null).map(accessLine)
+  const current = sheet.accesses.filter((access) => access.open).map(accessLine)
+  const revoked = sheet.accesses.filter((access) => !access.open).map(accessLine)
   const brand = sheet.brand
   return [
     `Organisation ${sheet.slug} (${sheet.name}), created ${day(sheet.createdAt)}.`,
@@ -82,7 +85,7 @@ function sheetText(sheet: OrgSheet): string {
     `Administrators: ${people(sheet.administrators)}.`,
     `Contact (oldest administrator): ${sheet.contact ? `${sheet.contact.name} <${sheet.contact.email}>` : "none"}.`,
     `Platform accesses in progress: ${boundedList(current, "; ") || "none"}.`,
-    `Revoked platform accesses (last 5): ${revoked.join("; ") || "none"}.`,
+    `Ended platform accesses (last 5): ${revoked.join("; ") || "none"}.`,
   ].join("\n")
 }
 
@@ -124,8 +127,8 @@ async function create(call: OpCall): Promise<AdminOutput> {
       `Its assistant tools will be named ${toolNames(prefix)}, for good: the prefix never changes and no operation deletes an organisation.`,
       summaryAddresses(host, result.addresses),
       firstAdminSummary(result.firstAdmin),
-      // E05-S13 (AC-7, HN-E05S13-5) : l'écran client ne montre plus les accès ; le journal, lu par ses administrateurs, les trace.
-      "You get a platform access to it. Your calls are recorded in its journal, which its administrators read.",
+      // E05-S13 (AC-7, HN-E05S13-5) : l'écran client ne montre plus les accès ; le texte dit quel journal garde quels appels.
+      "You get a platform access to it for 7 days, with your reason. Its journal, which its administrators read, records the changes you make in the web app and your calls to its MCP server; your calls to this admin server are in the admin journal, which the platform team reads.",
       nothingWas("created"),
     ].join("\n")
     return { text, data: { summary: { ...result.org, ...withHosts, first_admin: firstAdminData(result.firstAdmin) } }, nextActions: [] }
@@ -181,7 +184,7 @@ async function granted(call: OpCall): Promise<AdminOutput> {
   const identity = targetOf(call)
   const org = identity.org.slug
   const access = await grantAccess(call.deps.db, identity, call.input)
-  const text = `${access.email} now has a platform access to ${org} (granted by you on ${day(access.grantedAt)}). They act as an administrator of ${org}, personal spaces excepted. Their calls are recorded in its journal, which its administrators read.`
+  const text = `${access.email} now has a platform access to ${org} until ${day(access.expiresAt)} (${access.renewed ? "renewed" : "granted"} by you on ${day(access.grantedAt)}). They act as an administrator of ${org}, personal spaces and closed connector accounts (Google) excepted. Its journal, which its administrators read, records the changes they make in the web app and their calls to its MCP server; their calls to this admin server are in the admin journal, which the platform team reads.`
   return { text, data: { access }, nextActions: AFTER_WRITE }
 }
 
@@ -245,10 +248,11 @@ export const ORG_OPS: OpTable = {
     org: "new",
     twoStep: true,
     summary:
-      "Creates an organisation with its root page, context page, personal spaces, your platform access, its first address and its first administrator (admin_email): your own email makes you a member with the admin role at creation, without email; another email is invited with the admin role, by the invitation email of the web app (Équipes).",
-    example: { org: "acme2", name: "Acme Deux", prefix: "acmedeux", host: "acme2.localhost", admin_email: "alice@example.com" },
+      "Creates an organisation with its root page, context page, personal spaces, your platform access (7 days, with the required reason), its first address and, optional, its first administrator (admin_email): someone of the client, invited with the admin role by the invitation email of the web app (Équipes); never you nor a colleague.",
+    example: { org: "acme2", name: "Acme Deux", prefix: "acmedeux", host: "acme2.localhost", admin_email: "alice@example.com", reason: "Set-up requested by the client" },
     refusals: [
-      "invalid_arguments: Inviting <admin_email> needs an address of <org> to sign in at: pass host, or name yourself with admin_email.",
+      "invalid_arguments: Inviting <admin_email> needs an address of <org> to sign in at: pass host, or leave admin_email out and name the administrator later with add_admin.",
+      "forbidden: <org> is the organisation of a client: a platform team member does not become its member or administrator, nor names a colleague.",
       "conflict: Address <host> already opens another organisation.",
       "conflict: Slug <org> is already taken. Pick another slug.",
       "conflict: Prefix <prefix> is already used by another organisation.",
@@ -286,14 +290,13 @@ export const ORG_OPS: OpTable = {
     run: hostRemoved,
   },
   grant_access: {
-    schema: platformAccessSchema.pick({ org: true, email: true, reason: true }),
+    schema: grantAccessSchema,
     org: "target",
     twoStep: false,
-    summary: "Grants a platform team colleague a dated platform access: they act as an administrator of the organisation, personal spaces excepted.",
+    summary: "Opens or renews a platform access for 7 days, yours or a colleague's, with a required reason: they act as an administrator of the organisation, personal spaces and closed connector accounts (Google) excepted. An access that has ended is reopened by a colleague who still has one, or by the host's command.",
     example: { org: "acme", email: "colleague@oto.example", reason: "Pilot support" },
     refusals: [
       "not_found: No member of the platform team has the email <email>.",
-      "conflict: <email> already has a platform access to <org>.",
       staffAdmin,
     ],
     run: granted,
@@ -312,15 +315,16 @@ export const ORG_OPS: OpTable = {
     org: "target",
     twoStep: false,
     summary:
-      "Names an administrator of the organisation, by the rule of create: your own email makes you a member with the admin role at once, without email; a member becomes an administrator; another email is invited with the admin role, by the invitation email of the web app (Équipes).",
+      "Names the first administrator of the organisation, someone of the client; once there is one, or one is invited, ask them to invite or promote anyone else. A member becomes an administrator; another email is invited with the admin role, by the invitation email of the web app (Équipes). You and your colleagues are refused, except in an organisation of the platform team itself, where your own email makes you a member with the admin role at once.",
     example: { org: "acme", admin_email: "alice@example.com" },
     refusals: [
       'invalid_arguments: Inviting <admin_email> needs an address of <org> to sign in at: add one with admin_org {"op": "add_host"} first.',
       "conflict: An invitation is already pending for <admin_email>. Revoke it to send another.",
+      "forbidden: <org> is the organisation of a client: a platform team member does not become its member or administrator, nor names a colleague.",
+      "forbidden: <org> is the organisation of a client: the platform team only names its first administrator, one at a time.",
       staffAdmin,
     ],
     run: adminAdded,
   },
-  // La supervision (N9), ajoutée en dernier : `overview` et `members` (`org-supervision.ts`).
-  ...SUPERVISION_OPS,
+  ...SUPERVISION_OPS, // N9, ajoutée en dernier : `overview` et `members` (`org-supervision.ts`)
 }

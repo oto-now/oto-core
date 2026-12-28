@@ -289,7 +289,8 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
       x: none,
       // L'accès plateforme en cours compte comme appartenance (`member_orgs`, H73).
       sa: inA,
-      beaInB: await keysOf(service, scopeB),
+      // Le journal d'administration ne se lit que de l'équipe plateforme (20261229100000).
+      beaInB: { ...(await keysOf(service, scopeB)), admin_journal: [] },
     })
     const staff = [people.s0.id, people.sa.id].sort()
     expect({ bea: await staffRows(session("bea")), x: await staffRows(session("x")), s0: await staffRows(session("s0")), sa: await staffRows(session("sa")) }).toEqual({
@@ -462,7 +463,7 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
   it("should let a plain member without a team read every row of his organisation but the content he does not read (AC5)", async () => {
     const all = await keysOf(service, scopeA)
     const hidden = (tables: string[]) => Object.fromEntries(tables.map((table) => [table, []]))
-    expect(await keysOf(session("marc"), scopeA)).toEqual({ ...all, ...hidden([...CONTENT, ...ADMIN_OR_LEAD]) })
+    expect(await keysOf(session("marc"), scopeA)).toEqual({ ...all, ...hidden([...CONTENT, ...ADMIN_OR_LEAD, "admin_journal"]) })
     const [rule] = await fx.admin<{ id: string }[]>`
       insert into platform.access_rules (org_id, node_id, subject_org, level, created_by)
       values (${a.org.id}, ${a.nodes.ventes}, true, 'read', ${a.people.claire.id}) returning id`
@@ -470,7 +471,7 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
       const opened = await keysOf(service, scopeA)
       const published = (opened.blocks as string[]).filter((key) => key.endsWith("/published"))
       expect(published.length).toBeGreaterThan(0)
-      expect(await keysOf(session("marc"), scopeA)).toEqual({ ...opened, ...hidden(["node_drafts", "node_shares", ...ADMIN_OR_LEAD]), blocks: published })
+      expect(await keysOf(session("marc"), scopeA)).toEqual({ ...opened, ...hidden(["node_drafts", "node_shares", ...ADMIN_OR_LEAD, "admin_journal"]), blocks: published })
     } finally {
       await fx.admin`delete from platform.access_rules where id = ${rule.id}`
     }

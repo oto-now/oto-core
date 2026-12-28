@@ -188,7 +188,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, () => {
     expect(await seed.admin`select 1 from platform.invitations where org_id = ${org.id} and invited_by in ${seed.admin([lea.id, paul.id])}`).toHaveLength(0)
     expect(await attempt(paul, invite(paul, "member", led), session)).toBe(1)
     expect(await attempt(ada, invite(ada, "admin", null), session)).toBe(1)
-    expect(await attempt(sam, invite(sam, "admin", null), session)).toBe(1)
+    // L'équipe plateforme n'invite que le premier administrateur (`acces-de-l-equipe-plateforme.md`) : Ada l'est déjà.
+    expect(await attempt(sam, invite(sam, "admin", null), session)).toContain("staff_invite")
     expect(await seed.admin`select role, team_id from platform.invitations where org_id = ${org.id} and invited_by = ${paul.id}`).toEqual([{ role: "member", team_id: led }])
     await seed.admin`delete from platform.invitations where org_id = ${org.id}`
   })

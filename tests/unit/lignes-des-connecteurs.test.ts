@@ -312,7 +312,7 @@ describe("partagesVusDuProprietaire, for a member of two teams", () => {
     vue: { id: `regle:${team}`, subject: { kind: "team" as const, id: TEAMS[team].id, name: TEAMS[team].name }, level },
   })
   const niveaux = (regles: ReturnType<typeof regle>[]) => ({
-    effectif: accountLevelOf(lea, { account: { id: ACCOUNTS.ventes.id, orgId: ORG.id, owner: ACCOUNTS.ventes.owner }, rules: regles.map(({ fait }) => fait) }),
+    effectif: accountLevelOf(lea, { account: { id: ACCOUNTS.ventes.id, orgId: ORG.id, connector: "mail", owner: ACCOUNTS.ventes.owner }, rules: regles.map(({ fait }) => fait) }),
     ligne: partagesVusDuProprietaire(DE_VENTES, { general: null, rules: regles.map(({ vue }) => vue) }).proprietaire?.niveau,
   })
 

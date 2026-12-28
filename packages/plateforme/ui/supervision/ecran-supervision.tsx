@@ -6,7 +6,7 @@
 // Absent d'oto-frontend : posé sur la grammaire des écrans d'administration (en-tête, un îlot, la table serveur), sans
 // le fil de l'administration d'une organisation, dont il ne fait pas partie.
 import { Binoculars } from "@phosphor-icons/react/dist/ssr/Binoculars"
-import { SUPERVISION_DAYS, type SupervisedAccounts, type SupervisedMember, type SupervisedOrg } from "../../schemas"
+import { SUPERVISION_DAYS, type SupervisedAccounts, type SupervisedDetails, type SupervisedMember, type SupervisedOrg, type WithheldOrg } from "../../schemas"
 import type { Resultat } from "../api/resultat"
 import { LIEN } from "../components/classes"
 import { ErreurDeLecture } from "../components/erreur-de-lecture"
@@ -80,7 +80,20 @@ function Comptes({ groupes }: { groupes: SupervisedAccounts[] }) {
   )
 }
 
-function LigneDEspace({ espace }: { espace: SupervisedOrg }) {
+/** Un espace qui exige un second facteur, pour une connexion sans : son nom, et la façon d'en voir plus. */
+function LigneDEspaceTu({ espace }: { espace: WithheldOrg }) {
+  return (
+    <tr>
+      <td data-primary="">{espace.name}</td>
+      <td>
+        <span className="oto-mono">{espace.slug}</span>
+      </td>
+      <td colSpan={COLONNES.length - 2}>Exige un second facteur : reconnectez-vous avec le vôtre pour voir ses chiffres.</td>
+    </tr>
+  )
+}
+
+function LigneDEspace({ espace }: { espace: SupervisedDetails }) {
   return (
     <>
       <tr>
@@ -121,9 +134,7 @@ function Espaces({ espaces }: { espaces: SupervisedOrg[] }) {
         <EmptyState title="Aucun espace sur cette plateforme." />
       ) : (
         <TableServeur legende="Espaces de la plateforme" colonnes={COLONNES}>
-          {espaces.map((espace) => (
-            <LigneDEspace key={espace.id} espace={espace} />
-          ))}
+          {espaces.map((espace) => (espace.withheld ? <LigneDEspaceTu key={espace.id} espace={espace} /> : <LigneDEspace key={espace.id} espace={espace} />))}
         </TableServeur>
       )}
     </Ilot>

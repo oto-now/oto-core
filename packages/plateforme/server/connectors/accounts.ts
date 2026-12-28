@@ -43,6 +43,7 @@ import { closedConnector } from "./adoption"
 import { mayCreateAccountFor } from "./creation-right"
 import { keepDeclaredConnector } from "./declaration"
 import { accountMode, creatableModes, isSimulatedConnector, modeLabel } from "./modes"
+import { closedToStaff, isClosedToCaller } from "./staff-closed"
 
 /**
  * Niveau sur un compte tel que le lit le modèle : 1 lecture, 2 écriture, 3 sensible, 4 gestion (`ACCOUNT_LEVELS`) ; les
@@ -175,8 +176,9 @@ export async function connectorAccounts(db: PlatformDb, identity: Identity, conn
  * La règle de la création (`mayCreateAccountFor`) appliquée avant l'insertion : l'équipe visée doit exister dans
  * l'organisation, et un refus nomme qui peut créer.
  */
-async function requireCreationRight(db: PlatformDb, identity: Identity, account: { owner_kind: string; team_id?: string }): Promise<void> {
+async function requireCreationRight(db: PlatformDb, identity: Identity, account: { connector: string; owner_kind: string; team_id?: string }): Promise<void> {
   if (account.owner_kind === "user") return
+  if (isClosedToCaller(identity, account.connector)) throw closedToStaff(identity, account.connector)
   if (account.owner_kind === "org") {
     if (mayCreateAccountFor(identity, { kind: "org" })) return
     const who = administrators(identity, await memberDirectory(db, identity.org.id))
@@ -387,6 +389,7 @@ export async function listUsableAccounts(
 export async function managedAccount(db: PlatformDb, identity: Identity, id: string, use: { service: string; gesture: string }): Promise<AccountRow> {
   const [row] = await inTransaction(db, `${use.service}: accounts`, (sql) => accountRows(sql, identity.org.id, { id }))
   const level = row ? await accountLevel(db, identity, id) : ACCOUNT_LEVELS.none
+  if (row && level === ACCOUNT_LEVELS.none && isClosedToCaller(identity, row.connector)) throw closedToStaff(identity, row.connector)
   if (!row || level === ACCOUNT_LEVELS.none) throw new PlatformError("not_found", `Unknown account ${id}.`)
   if (row.owner_left) throw departedAccountRefusal(use.gesture, row.label)
   if (level < ACCOUNT_LEVELS.manage) {

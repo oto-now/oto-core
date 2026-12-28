@@ -189,7 +189,7 @@ export const TABLES = [
   table('invitations', { columns: cols('id org_id email role team_id invited_by created_at expires_at accepted_at accepted_by declined_at revoked_at'), excluded: ['token_hash'], refs: { org_id: 'orgs', team_id: 'teams' }, people: { invited_by: 'auteur', accepted_by: 'null' } }),
   table('invitation_teams', { parent: { table: 'invitations', column: 'invitation_id' }, key: ['invitation_id', 'team_id'], newKey: null, columns: cols('invitation_id team_id created_at'), refs: { invitation_id: 'invitations', team_id: 'teams' } }),
   table('platform_grants', {
-    columns: cols('id org_id user_id granted_by granted_at revoked_at revoked_by reason user_email user_name'),
+    columns: cols('id org_id user_id granted_by granted_at expires_at revoked_at revoked_by reason user_email user_name'),
     refs: { org_id: 'orgs' },
     // `granted_by` : `null`, jamais l'auteur par défaut, qui n'a pas accordé l'accès (trace d'audit).
     people: { user_id: 'sauter', granted_by: 'null', revoked_by: 'null' },
@@ -281,6 +281,11 @@ NEVER_EXPORTED.push('account_share_events', 'erased_files', 'jobs', 'comment_mai
 // Le grand livre de la clé de l'hôte (`usage_ledger`) : ce que la clé de l'hôte source a servi, que cet hôte facture ;
 // l'hôte cible n'a rien servi de ce passé.
 NEVER_EXPORTED.push('usage_ledger')
+// L'exigence d'un second facteur (`second_factor_orgs`) : l'hôte cible peut ne pas savoir le prouver ; `org-export` le dit.
+NEVER_EXPORTED.push('second_factor_orgs')
+// L'équipe plateforme de l'hôte source : ses propres organisations (`platform_orgs`) et les connecteurs qui lui sont fermés
+// (`staff_closed_connectors`), que l'outillage et la migration de l'hôte cible posent.
+NEVER_EXPORTED.push('platform_orgs', 'former_platform_staff', 'staff_closed_connectors')
 // La file des objets à retirer du stockage (`file_removals`) : des clés du bucket de la source, que sa purge vide.
 NEVER_EXPORTED.push('file_removals')
 // L'origine d'un contenu repris d'une autre plateforme (`node_origins`, `row_origins`) : écrite par le serveur seul, pour un

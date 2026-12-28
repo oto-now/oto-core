@@ -1,7 +1,7 @@
 # Droits d'accès
 
 - **Statut** : validé avec JB le 27/09/2026
-- **Dernière révision** : 2026-12-26
+- **Dernière révision** : 2026-12-28
 
 ## Résumé
 
@@ -162,8 +162,8 @@ Origine : un incident d'oto 1, où une personne sans compte propre a écrit dans
 
 ### Équipe plateforme
 
-- L'équipe plateforme (`platform_staff`) entre dans une organisation par un accès daté (`platform_grants`), donné à qui la crée, révocable par l'administrateur du client ; avec un accès en cours, elle agit en administrateur hors espaces personnels (H73). Elle reçoit un accès à l'organisation qu'elle crée et en nomme le premier administrateur, elle-même ou le client invité ([administration et cellule](administration-et-cellule.md)) ; l'administrateur du client voit ces accès, nommés et datés, et peut les révoquer (D2).
-- Un membre de l'équipe plateforme avec un accès en cours peut devenir membre de l'organisation ; la liste des accès plateforme montre à côté les membres ajoutés par l'équipe plateforme (D17). Ces membres, lus dans `invitations`, ne se lisent et ne se servent qu'aux administrateurs de l'organisation, jamais au reste de l'équipe plateforme (HN-E01S07-C2).
+- L'équipe plateforme (`platform_staff`) entre dans une organisation par un accès motivé de 7 jours (`platform_grants`), révocable par l'administrateur du client ; avec un accès en cours, elle agit en administrateur hors espaces personnels (H73) et hors comptes des connecteurs fermés ([accès de l'équipe plateforme](acces-de-l-equipe-plateforme.md)). Elle reçoit un accès à l'organisation qu'elle crée et en nomme le premier administrateur, quelqu'un du client ([administration et cellule](administration-et-cellule.md)) ; l'administrateur du client voit ces accès, nommés et datés, et peut les révoquer (D2).
+- Un membre de l'équipe plateforme ne devient membre d'un client que sur l'invitation d'un de ses administrateurs, et n'y invite ni n'y promeut que le premier ; la liste des accès plateforme montre à côté les membres ajoutés par l'équipe plateforme (D17). Ces membres, lus dans `invitations`, ne se lisent et ne se servent qu'aux administrateurs de l'organisation, jamais au reste de l'équipe plateforme (HN-E01S07-C2).
 - `platform_access_directory(p_org)` nomme, pour le staff et les administrateurs de l'organisation, qui tient ou a tenu un accès plateforme et qui en a accordé ou révoqué un sans être membre ; rien pour les autres (E01-S04 N14). Nom et email s'y lisent dans `platform_staff`, puis `members`, puis la copie posée sur l'accès (P27).
 
 ### Isolation de deux organisations
@@ -283,3 +283,4 @@ La suite d'isolation prouve qu'aucune ligne ne passe d'une organisation à l'aut
 - 2026-12-21 : la création d'une équipe dont le slug est l'ancien chemin d'une page déplacée ou renommée est refusée en `path_taken`, avant toute écriture, et non plus en `name_taken` alors qu'aucune équipe ne porte ce nom ; `name_taken` ne sort plus que de l'unicité des équipes ; correctif du refus, la règle (une équipe ne reprend pas l'ancien chemin d'un autre nœud) inchangée.
 - 2026-12-24 : une personne dont une page Privée part à la corbeille avec le dossier d'une autre reçoit un email : ses pages, le dossier, qui l'a supprimé, le dernier jour pour les restaurer. Le titre du dossier ne va qu'à qui le lit encore, les autres en reçoivent l'adresse (précisé le 26/12/2026). Écartés : exclure ces pages de la purge (elles resteraient à la corbeille sans limite, sans que leur personne le sache davantage) et un rappel avant la purge — décidé par JB (source : revue de la corbeille d'un dossier partagé, relecture d'Alexis du 25/12/2026).
 - 2026-12-25 : supprimer une équipe n'efface plus les pages Privées parties à la corbeille avec un de ses dossiers ; elles gardent leurs 30 jours dans la corbeille de leur propriétaire (`erase_team_trash`, migration `20261225084500`) ; correctif, la règle des 30 jours et l'effacement des pages de l'équipe inchangés.
+- 2026-12-25 : l'accès de l'équipe plateforme à une organisation porte un motif et prend fin après 7 jours, renouvelable ; elle n'y emploie aucun compte Google, sans exception, n'y devient membre que sur l'invitation d'un administrateur du client, et n'y nomme que le premier administrateur ; la décision du 2026-10-14 ne vaut plus que pour ses propres organisations — décidé par Alexis ([accès de l'équipe plateforme](acces-de-l-equipe-plateforme.md)).

@@ -181,6 +181,8 @@ describe.skipIf(!sqlConfigured || privatePending)(
             email: staff.email,
             grantedAt: expect.any(String),
             grantedByName: "Sam Staff",
+            expiresAt: expect.any(String),
+            open: true,
             revokedAt: null,
             revokedByName: null,
             reason: null,

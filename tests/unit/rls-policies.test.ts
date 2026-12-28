@@ -174,6 +174,11 @@ ADDED.push("file_removals_select_none")
 // L'origine d'un contenu repris (`20261228043000`) : lue avec son contenu, jamais écrite par une session (`take_over_node` et
 // `take_over_rows`, `security definer`, au rôle du serveur, pour un administrateur).
 ADDED.push("node_origins_select_reader", "row_origins_select_reader")
+// Le second facteur exigé (`20261228203000`) : une lecture fermée, `second_factor_since` répond.
+ADDED.push("second_factor_orgs_select_none")
+// Les organisations de l'équipe plateforme et les connecteurs qui lui sont fermés et ses anciens (`20261229100000`) : trois lectures fermées,
+// écrites par l'outillage et la migration seuls.
+ADDED.push("platform_orgs_select_none", "former_platform_staff_select_none", "staff_closed_connectors_select_none")
 
 /** Portée plateforme : les seules policies où `is_staff()` reste (HN-E01S08-3). */
 const PLATFORM_SCOPE = [

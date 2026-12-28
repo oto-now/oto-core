@@ -1,9 +1,8 @@
 // Administrateur nommé par l'équipe plateforme (décision du 2026-10-14, `docs/conception/administration-et-cellule.md`) :
 // `createOrg` nomme le premier à la création, `addAdmin` (`admin_org add_admin`) en nomme un pour une organisation
-// existante. Une règle, deux cas : l'adresse de l'appelant, comparée sans casse à celle de son identité vérifiée, le
-// fait membre `admin` tout de suite, sans invitation ni email (`claim_org_admin`) ; une autre adresse reçoit une
-// invitation `admin` par `inviteMember`, le service et l'email de l'écran Équipes. Sans ce module, le créateur d'une
-// organisation n'en était pas membre et devait s'inviter lui-même pour l'administrer depuis l'application.
+// existante : une adresse du client reçoit une invitation `admin` par `inviteMember`, le service et l'email de l'écran
+// Équipes. L'équipe plateforme ne se nomme plus elle-même chez un client (`acces-de-l-equipe-plateforme.md`) ; dans une
+// organisation à elle, l'appelant devient membre `admin` sans invitation (`claim_org_admin`).
 import { addAdminSchema, linkOrigin } from "../../schemas"
 import type { PlatformDb } from "../db"
 import { memberDirectory, sameEmail } from "../directory"
@@ -14,13 +13,14 @@ import { limitedTx } from "../limits"
 import { updateMember } from "../members"
 import { orgHosts, reachableHost } from "../organisations"
 import type { Tx } from "../sql"
-import { requireStaffAdmin, type StaffCaller } from "./context"
+import { refuseStaffSeat, staffSeatRefusal } from "../staff-seat"
+import { requireStaffAdmin, staffDirectory, type StaffCaller } from "./context"
 
 /** La place d'administrateur prise : membre ajouté (`joined`), membre promu, ou déjà administrateur (`unchanged`). */
 export type AdminSeat = "joined" | "promoted" | "unchanged"
 
-/** Le premier administrateur d'une création, décidé avant elle : l'appelant lui-même, ou une adresse invitée depuis `link`. */
-export type FirstAdminPlan = { email: string; self: true } | { email: string; self: false; link: string }
+/** Le premier administrateur d'une création, décidé avant elle : une adresse du client, invitée depuis `link`. */
+export type FirstAdminPlan = { email: string; self: false; link: string }
 
 /** Un administrateur nommé : sa place, ou son invitation (lien de l'invitation et fin de validité). */
 export type AdminNamed =
@@ -47,12 +47,13 @@ export function invitationLink(origin: string, hosts: readonly string[], refusal
 }
 
 /**
- * Le premier administrateur d'une création (`createOrg`), décidé avant d'écrire : l'appelant si `email` est le sien,
- * sinon une invitation, qui exige une adresse parmi `hosts`.
+ * Le premier administrateur d'une création (`createOrg`), décidé avant d'écrire : une invitation, qui exige une adresse
+ * parmi `hosts`. Refusé pour l'appelant et pour un collègue : une organisation neuve est celle d'un client
+ * (`staff-seat.ts`) ; celle de l'équipe se marque d'abord par l'outillage, puis `add_admin`.
  */
-export function firstAdminPlan(staff: StaffCaller, email: string, context: { slug: string; hosts: readonly string[]; origin: string }): FirstAdminPlan {
-  if (sameEmail(staff.email, email)) return { email, self: true }
-  const refusal = `Inviting ${email} needs an address of ${context.slug} to sign in at: pass host, or name yourself with admin_email.`
+export async function firstAdminPlan(db: PlatformDb, staff: StaffCaller, email: string, context: { slug: string; hosts: readonly string[]; origin: string }): Promise<FirstAdminPlan> {
+  if (sameEmail(staff.email, email) || (await staffDirectory(db)).some((entry) => sameEmail(entry.email, email))) throw staffSeatRefusal(context.slug)
+  const refusal = `Inviting ${email} needs an address of ${context.slug} to sign in at: pass host, or leave admin_email out and name the administrator later with add_admin.`
   return { email, self: false, link: invitationLink(context.origin, context.hosts, refusal) }
 }
 
@@ -77,7 +78,8 @@ export async function inviteAdmin(db: PlatformDb, identity: Identity, email: str
  * Nomme un administrateur de l'organisation de l'identité (`admin_org add_admin`), réservé au membre de l'équipe
  * plateforme qui l'administre (`requireStaffAdmin`, comme `add_host`), décidé avant toute lecture ; l'appelant est la
  * personne de l'identité (`identity.user`, celle du jeton vérifié). Un membre présent
- * passe `admin` (`updateMember`, le geste de l'écran Équipes ; l'appelant par `claim_org_admin`) ; un administrateur
+ * passe `admin` (`updateMember`, le geste de l'écran Équipes) ; l'appelant et ses collègues sont refusés chez un client
+ * (`refuseStaffSeat`), comme tout autre que son premier administrateur, et ne passent que dans une organisation de l'équipe (l'appelant par `claim_org_admin`) ; un administrateur
  * présent ne change pas ; l'appelant absent devient membre `admin` sous la limite `members_max`, que l'équipe
  * plateforme passe en le journalisant ; une autre adresse est invitée `admin`.
  */
@@ -90,6 +92,7 @@ export async function addAdmin(db: PlatformDb, identity: Identity, input: unknow
   const directory = await memberDirectory(db, identity.org.id)
   const person = directory.find((entry) => (self ? entry.userId === identity.user.id : sameEmail(entry.email, email)))
   if (person?.role === "admin") return { email, self, outcome: "unchanged" }
+  await inTransaction(db, "addAdmin: staff_seat_refused", (sql) => refuseStaffSeat(sql, identity, { userId: person?.userId ?? null, email, role: "admin" }))
   if (self) {
     const claim = (sql: Tx) => claimOrgAdmin(sql, identity.org.id)
     const seat = person

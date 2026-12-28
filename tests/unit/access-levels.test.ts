@@ -66,7 +66,7 @@ function level(who: Person | Identity, path: string, rules: RuleSpec[] = []): Ac
 
 function account(key: AccountKey, rules: RuleSpec[] = []): AccountFacts {
   const { id, owner } = ACCOUNTS[key]
-  return { account: { id, orgId: ORG.id, owner }, rules: rules.map(accountRuleFact) }
+  return { account: { id, orgId: ORG.id, connector: "mail", owner }, rules: rules.map(accountRuleFact) }
 }
 
 function accountLevel(who: Person, key: AccountKey, rules: RuleSpec[] = []): AccountLevel {

@@ -15,6 +15,7 @@ import { loadActiveConnectors, loadOpenConnectors } from "../server/connectors/a
 import { createPlatformDb } from "../server/db"
 import { isPlatformError } from "../server/errors"
 import { requestHost, resolveIdentity, resolveOrg, servedHost, servedOrg, type IdentityOrg, type OrgKey, type ServedHost, type ServedOrg } from "../server/identity"
+import { isSecondFactorRefusal } from "../server/second-factor-refusal"
 import { initializeSignatures, writeJournal, type JournalEntry } from "../server/journal"
 import { verifiedCaller, type VerifyToken } from "./auth"
 import { installPlatformMcp, serverOptions, type McpDeps } from "./server"
@@ -94,8 +95,11 @@ export async function resolveMcpRequest(facts: McpRequestFacts): Promise<Resolve
     if (error.code === "unknown_org") return { kind: "unknown_org", host: facts.host, message: error.message }
     // Le plafond de membres atteint à l'entrée sans invitation (`enterOrg`) : un refus d'appartenance qui dit sa raison.
     const atLimit = error.code === "forbidden" && error.details?.reason === "limit"
-    if (error.code !== "not_member" && !atLimit) throw error
-    const org = await resolveOrg(db, facts.host)
+    // Le second facteur qu'exige l'organisation : une réponse d'outil lisible, jamais un 401, qui relancerait l'autorisation en boucle.
+    if (error.code !== "not_member" && !atLimit && !isSecondFactorRefusal(error)) throw error
+    const found = await resolveOrg(db, facts.host)
+    // Un membre refusé faute de second facteur ne reçoit que le nom de l'organisation : ses domaines de travail sont du contenu.
+    const org = isSecondFactorRefusal(error) ? { ...found, domains: null } : found
     // Un non-membre ne lit pas les activations (RLS) : sa liste d'outils n'a pas d'exemples de connecteur.
     const none = () => Promise.resolve(new Set<string>())
     const deps: McpDeps = { db, org, caller: { kind: "not_member", refusal: error.message }, userAgent: facts.userAgent, journal, activeConnectors: none, adoptedConnectors: none, origin: facts.origin }

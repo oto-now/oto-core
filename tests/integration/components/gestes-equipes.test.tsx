@@ -750,7 +750,7 @@ describe("platform access gesture (AC18)", () => {
   it("should revoke after a confirmation that names the person and the organisation, the focus then on the title of the accesses", async () => {
     fetchMock.mockResolvedValue(reponse(200, { data: { access: { alreadyRevoked: false } } }))
     const acces = {
-      accesses: [{ id: "a1", userId: "u1", name: "Paul Staff", email: "paul@editeur.test", grantedAt: "2026-09-01T09:00:00Z", grantedByName: null, revokedAt: null, revokedByName: null, reason: null }],
+      accesses: [{ id: "a1", userId: "u1", name: "Paul Staff", email: "paul@editeur.test", grantedAt: "2026-09-01T09:00:00Z", grantedByName: null, expiresAt: null, open: true, revokedAt: null, revokedByName: null, reason: null }],
       addedByStaff: [],
     }
     render(

@@ -137,6 +137,8 @@ describe.skipIf(!sqlConfigured)(
 
     beforeAll(async () => {
       data = await preparer()
+      // Ici seulement : B exigerait sinon un second facteur des essais qui y entrent.
+      await data.admin`insert into platform.second_factor_orgs (org_id) values (${data.b.id})`
       scopeB = await data.scopeOf(data.b.id)
       before = await data.snapshot(data.b.id)
     }, SETUP_TIMEOUT)

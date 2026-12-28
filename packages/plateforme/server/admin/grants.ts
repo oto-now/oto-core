@@ -6,59 +6,37 @@
 // Repris d'Oto (`db/schema/entitlements.py` l. 18-35) : la ligne datée, son auteur, sa révocation
 // datée ; retiré : les droits commerciaux.
 //
-// Face SQL (E01-S10, lot d2) : l'accès en cours lu, puis l'insertion, dans une transaction
-// (`inTransaction`, `members.ts`) ; un accès accordé entre les deux se lit par `on conflict do nothing`
-// sans ligne, jamais par un `23505` rattrapé (`supabase-patterns.md § Couplage à Supabase (ADR-012)`).
-import { platformAccessSchema } from "../../schemas"
+// Face SQL (E01-S10, lot d2) : une fonction de la base clôt l'accès d'avant et ouvre le neuf en une instruction.
+import { grantAccessSchema, platformAccessSchema } from "../../schemas"
 import type { PlatformDb } from "../db"
 import { inTransaction, invalidInput, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { listPlatformAccess, revokePlatformAccess } from "../members"
-import type { Tx } from "../sql"
 import { findStaff, requireStaffAdmin } from "./context"
 
-/** Un accès, sa date en texte comme PostgREST la rendait (`to_json`). */
-type GrantRow = { id: string; granted_at: string }
+/** Un accès ouvert, ses dates en texte comme PostgREST les rendait (`to_json`). */
+type GrantRow = { id: string; granted_at: string; expires_at: string; renewed: boolean }
 
-/** L'accès en cours d'une personne à l'organisation : un seul par couple (`uq_platform_grants_open`). */
-async function openGrant(sql: Tx, identity: Identity, userId: string): Promise<GrantRow | undefined> {
-  const [row] = await sql<GrantRow[]>`
-    select id, to_json(granted_at) #>> '{}' as granted_at from platform.platform_grants
-     where org_id = ${identity.org.id} and user_id = ${userId} and revoked_at is null`
-  return row
-}
-
-function alreadyGranted(email: string, identity: Identity, since: string | undefined): PlatformError {
-  const date = since ? ` (since ${since.slice(0, 10)})` : ""
-  return new PlatformError("conflict", `${email} already has a platform access to ${identity.org.slug}${date}.`)
-}
+/** Ce que rend un accès ouvert : sa fin, et s'il en a remplacé un, en cours ou échu. */
+export type GrantedAccess = { id: string; email: string; grantedAt: string; expiresAt: string; renewed: boolean }
 
 /**
- * Accorde un accès plateforme (AC19, N13) : l'appelant administre l'organisation comme membre de
- * l'équipe plateforme, le destinataire en est, sans accès en cours ; décidés avant l'insertion, la
- * policy `platform_grants_insert_staff` n'en étant que la seconde barrière.
+ * Accorde ou renouvelle un accès plateforme (AC19, N13 ; `acces-de-l-equipe-plateforme.md`) : 7 jours, avec un motif.
+ * L'appelant administre l'organisation comme membre de l'équipe plateforme, le destinataire en est ; décidés avant
+ * l'écriture, `open_platform_access` n'en étant que la seconde barrière. L'accès d'avant est clos et une ligne neuve
+ * ouverte, dans la même instruction : chaque période garde son auteur, son motif et ses dates.
  */
-export async function grantAccess(
-  db: PlatformDb,
-  identity: Identity,
-  input: unknown,
-): Promise<{ id: string; email: string; grantedAt: string }> {
-  const parsed = platformAccessSchema.pick({ email: true, reason: true }).safeParse(input)
+export async function grantAccess(db: PlatformDb, identity: Identity, input: unknown): Promise<GrantedAccess> {
+  const parsed = grantAccessSchema.pick({ email: true, reason: true }).safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
   requireStaffAdmin(identity, "grant_access")
   const { email, reason } = parsed.data
   const colleague = await findStaff(db, email)
-  return inTransaction(db, "grantAccess: platform_grants", async (sql) => {
-    const open = await openGrant(sql, identity, colleague.userId)
-    if (open) throw alreadyGranted(email, identity, open.granted_at)
-    const [granted] = await sql<GrantRow[]>`
-      insert into platform.platform_grants (org_id, user_id, granted_by, reason)
-      values (${identity.org.id}, ${colleague.userId}, ${identity.user.id}, ${reason || null})
-      on conflict do nothing
-      returning id, to_json(granted_at) #>> '{}' as granted_at`
-    if (!granted) throw alreadyGranted(email, identity, (await openGrant(sql, identity, colleague.userId))?.granted_at)
-    return { id: granted.id, email, grantedAt: granted.granted_at }
-  })
+  const [granted] = await inTransaction(db, "grantAccess: open_platform_access", (sql) => sql<GrantRow[]>`
+    select id, to_json(granted_at) #>> '{}' as granted_at, to_json(expires_at) #>> '{}' as expires_at, renewed
+      from platform.open_platform_access(${identity.org.id}, ${colleague.userId}, ${reason})`)
+  if (!granted) throw new PlatformError("internal", "Internal error.")
+  return { id: granted.id, email, grantedAt: granted.granted_at, expiresAt: granted.expires_at, renewed: granted.renewed }
 }
 
 /**
@@ -75,7 +53,7 @@ export async function revokeAccess(
   if (!parsed.success) throw invalidInput(parsed.error)
   const { email, confirm } = parsed.data
   const { accesses } = await listPlatformAccess(db, identity)
-  const access = accesses.find((candidate) => candidate.revokedAt === null && candidate.email?.toLowerCase() === email)
+  const access = accesses.find((candidate) => candidate.open && candidate.email?.toLowerCase() === email)
   if (!access) throw new PlatformError("not_found", `${email} has no platform access to ${identity.org.slug} in progress.`)
   const summary = { email, grantedAt: access.grantedAt, grantedBy: access.grantedByName, own: access.userId === identity.user.id }
   if (confirm !== true) return { ...summary, revoked: false }

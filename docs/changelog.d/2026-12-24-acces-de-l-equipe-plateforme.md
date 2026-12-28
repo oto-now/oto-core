@@ -1,0 +1,4 @@
+## [2026-12-24] — L'accès de l'équipe plateforme à une organisation : motif, 7 jours, aucun compte Google
+**Quoi :** un accès s'ouvre avec un motif, prend fin seul après 7 jours et se renouvelle ; un accès échu se rouvre par `oto-platform access open`. L'équipe plateforme n'emploie, ne voit ni ne gère aucun compte Google d'une organisation, connecteur privé visant Google compris, sans exception. Elle ne s'y nomme plus membre, et n'y invite ni n'y promeut que le premier administrateur. Le journal d'administration ne se lit que de l'équipe plateforme.
+**Pourquoi :** un accès de dépannage court et motivé, qui ne donne jamais prise sur les données Google d'une organisation.
+**Fichiers :** `docs/conception/acces-de-l-equipe-plateforme.md`, migration `20261229100000`, `server/staff-seat.ts`, `server/connectors/staff-closed.ts`, `cli/platform-access.mjs`.
