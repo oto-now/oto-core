@@ -42,16 +42,16 @@ Avant, déplacer une base d'une organisation à l'autre passait par l'assistant,
 - Temps : 40 s de travail par appel, sous les 60 s de la route MCP. Au-delà, la réponse rend `continue_from`, un curseur opaque (l'étape atteinte et les places choisies par `suffix`) ; l'assistant rappelle avec les mêmes arguments et ce curseur, la source étant relue.
 - Rapport : une ligne de compte en tête (les nœuds de la source, puis créés, mis à jour, gardés ou laissés, refusés, gardés en brouillon, et les réécritures), puis les listes : créés, mis à jour, gardés tels quels (avec la raison), refusés (avec le refus entier sur une ligne, chaque problème d'une publication refusée compris), procédures gardées en brouillon (avec le refus de leur publication), liens hors de l'arbre importé, notes du format ; chaque liste est coupée à 30 lignes dans le texte ; dans les données, elle est entière si elle tient dans ce qu'une réponse transmet (20 000 caractères en tout), les refus servis d'abord, sinon coupée et nommée dans `cut` avec sa longueur (`fittedData`). Une fois l'import fini, `node.check` sur ce qui est arrivé, son résultat à la suite, sauf quand l'appel a passé 20 s (la route en a 60) : la réponse dit alors de le lancer ; une panne du contrôle est dite, jamais lue comme « rien à corriger ». Un refus sur un nœud n'arrête pas les autres.
 
-### Espace d'arrivée (`space`) : proposé, à trancher à la revue
+### Espace d'arrivée (`space`)
 
 - **Le constat** : un import sous un dossier de Tout le monde va dans le Privé de son auteur, comme toute écriture d'assistant qui ne nomme aucun espace ([droits d'accès](droits-d-acces.md), « Création ») ; mais l'import n'avait aucun moyen de nommer l'espace, et sa réponse ne disait pas où l'arbre était tombé.
-- **Proposition retenue par le code** : `space: "everyone" | "private"`, le même argument et la même règle que `write` (`ownerAtCreation`). Absent, rien ne change : l'espace du parent dans une équipe ou un Privé, sinon le Privé de l'auteur. Rien ne devient donc plus visible sans avoir été demandé.
+- **Décidé** (JB, 28/12/2026) : `space: "everyone" | "private"`, le même argument et la même règle que `write` (`ownerAtCreation`). Absent, rien ne change : l'espace du parent dans une équipe ou un Privé, sinon le Privé de l'auteur. Rien ne devient donc plus visible sans avoir été demandé.
   - `everyone` sous un parent hors de Tout le monde : `invalid_arguments` avant la première création.
   - Il ne range que ce que l'import crée. Un nœud déjà là garde son espace ; sous une page Privée déjà là, un nœud neuf demandé pour tous est refusé, jamais ouvert ni caché en silence.
 - **La réponse dit qui voit l'arbre** (`arrivals`, `server/transfer/arrival.ts`), une fois l'import fini : le haut de chaque racine, et tout nœud dessous qui change d'espace ou porte ses propres règles, 20 au plus, avec la ligne de `write` (`spaceLine`) ; en données, `spaces`. Le Privé pris par défaut le dit, et dit quoi faire.
-- **Alternatives, pour la décision** :
+- **Alternatives écartées** :
   1. *Hériter toujours de l'espace du parent* : le geste attendu par qui importe, mais il revient sur « aucun partage sans geste explicite » (03/11) pour cette seule porte, et publie un arbre entier d'un coup.
-  2. *Refuser l'import sous Tout le monde tant que `space` manque* : plus aucun arbre au mauvais endroit, au prix d'un appel qui marche aujourd'hui et ne marcherait plus. À préférer si le Privé par défaut continue de surprendre.
+  2. *Refuser l'import sous Tout le monde tant que `space` manque* : plus aucun arbre au mauvais endroit, au prix d'un appel qui marche aujourd'hui et ne marcherait plus.
 
 ### Validation à blanc (`check_only`)
 
@@ -135,7 +135,6 @@ Un arbre importé porte la date de l'import et l'auteur de l'import. Un suivi da
 
 ## Questions ouvertes
 
-- Espace d'arrivée : garder le Privé par défaut avec `space` et une réponse qui le dit (ce que fait le code), hériter toujours du parent, ou refuser sans `space` sous Tout le monde ?
 - Dates et auteur d'origine : retient-on quatre colonnes à part, réservées à un administrateur et marquées « repris » ?
 
 ## Historique
@@ -146,3 +145,4 @@ Un arbre importé porte la date de l'import et l'auteur de l'import. Un suivi da
 - 2026-12-24 : `space` et `check_only` de l'import, qui voit l'arbre dit dans la réponse, chemins trop longs nommés avant l'écriture, identifiants relisibles (#386) ; dates et auteur d'origine décrits, non codés — proposé, à valider à la revue.
 - 2026-12-25 : `oto-platform transit purge` retire aussi les exports échus de toutes les organisations ; la purge aux gestes de l'organisation reste, la règle d'une heure ne change pas.
 - 2026-12-28 : relevé de contrôle, `node.count` et le compte de la source par la validation à blanc ; `node.check` sans borne de lignes — proposé, à valider à la revue.
+- 2026-12-28 : sans `space`, un arbre importé sous un dossier de Tout le monde va dans le Privé de son auteur, et la réponse le dit ; `space: "everyone"` l'ouvre à l'organisation — décidé par JB (source : #468).
