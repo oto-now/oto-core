@@ -16,6 +16,7 @@
 // sans casse, sans accent et sans espace de bord. Retiré : les sections `{title, body}` en markdown
 // (→ plages de blocs).
 import { blockInputSchema, chars, isBlankLine, trimBlanks, type BlockInput } from "./blocks"
+import { fenceLanguage, toneLine } from "./blocks-words"
 import { fileBaseName } from "./csv"
 import { fileLink, filePath } from "./files"
 import { frontmatterHead, splitFrontmatter } from "./frontmatter"
@@ -173,7 +174,7 @@ function renderBody<B extends BlockLike>(block: B, options: RenderOptions<B>): s
     case "checklist":
       return valid.data.items.map((item) => listItem(item.checked ? "- [x]" : "- [ ]", item.text)).join("\n")
     case "code":
-      return fenced(valid.data?.language ?? "", valid.text, fenceFor(valid.text))
+      return fenced(fenceLanguage(valid.data?.language), valid.text, fenceFor(valid.text))
     case "call":
       return fenced("call", `${valid.data.function} ${JSON.stringify(valid.data.args)}`)
     case "mermaid":
@@ -183,10 +184,8 @@ function renderBody<B extends BlockLike>(block: B, options: RenderOptions<B>): s
       // Une image jointe (E10-S02, AC-d1) : l'adresse de lecture du fichier, sur la route donnée (`read` : absolue).
       return `![${valid.data.alt ?? ""}](${valid.data.src ?? filePath(valid.data.file_id ?? "", options.fileRoute)}${caption})`
     }
-    case "callout": {
-      const tone = valid.data?.tone ? [`> [!${valid.data.tone.toUpperCase()}]`] : []
-      return [...tone, ...valid.text.split("\n").map((line) => `> ${line}`)].join("\n")
-    }
+    case "callout":
+      return [...toneLine(valid.data?.tone), ...valid.text.split("\n").map((line) => `> ${line}`)].join("\n")
     case "reference": {
       if (options.reference) return options.reference(block)
       const { path, view } = valid.data

@@ -131,6 +131,16 @@ describe("renderBlock — canonical forms of E03-S03", () => {
     expect(renderBlock({ type: "image", text: 'Plan "A"', data: { src: "a.png", alt: "x]y" } })).toBe('![x]y](a.png "Plan "A"")')
   })
 
+  it("should write a language only as one word that reads back as a language", () => {
+    const rendered = (language: string) => renderBlock({ type: "code", text: "x", data: { language } })
+    expect(["ts title=a", " sql ", "c++", "objective-c"].map(rendered)).toEqual(["```ts\nx\n```", "```sql\nx\n```", "```c++\nx\n```", "```objective-c\nx\n```"])
+    for (const language of ["call", "Call", "reference", "embed", "a`b", "x".repeat(51), "\nsuite", ""]) expect(rendered(language)).toBe(language === "\nsuite" ? "```suite\nx\n```" : "```\nx\n```")
+  })
+
+  it("should write a tone only when it is a word of letters", () => {
+    for (const tone of ["deux mots", "deux\nlignes", "note1", "x".repeat(31)]) expect(renderBlock({ type: "callout", text: "Note.", data: { tone } })).toBe("> Note.")
+  })
+
   it("should render a callout as a quote, its tone first in capitals", () => {
     expect(renderBlock({ type: "callout", text: "Attention.", data: { tone: "warning" } })).toBe("> [!WARNING]\n> Attention.")
     expect(renderBlock({ type: "callout", text: "Ligne 1\nLigne 2" })).toBe("> Ligne 1\n> Ligne 2")
