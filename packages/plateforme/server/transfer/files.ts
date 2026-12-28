@@ -4,6 +4,7 @@
 // bloc qui le cite pointé vers lui. Sans lui, une base copiée perdrait ses pièces jointes, et chaque export resterait
 // dans le bucket.
 import { randomUUID } from "node:crypto"
+import { exportsPrefix, removeExpiredExports } from "../../cli/expired-exports.mjs"
 import { FILE_MAX_BYTES, filePath, FILES_ROUTE } from "../../schemas/files"
 import { TREE_EXPORT_URL_SECONDS, TREE_FILES_MAX, type PivotBlock, type PivotFile, type PivotNode } from "../../schemas/tree-transfer"
 import type { PlatformDb } from "../db"
@@ -120,25 +121,21 @@ export async function carryFiles(
 }
 
 /** La clé d'un export : son instant d'expiration en tête (secondes), que la purge relit sans autre registre. */
-export function exportKey(orgId: string, format: string, now: number = Date.now()): string {
-  return objectKey(orgId, `exports/${Math.ceil(now / 1000) + TREE_EXPORT_URL_SECONDS}-${randomUUID()}.${format}`)
+export function exportKey(orgId: string, format: "json" | "zip", now: number = Date.now()): string {
+  return `${exportsPrefix(orgId)}${Math.ceil(now / 1000) + TREE_EXPORT_URL_SECONDS}-${randomUUID()}.${format}`
 }
 
 /**
- * Les exports expirés de l'organisation retirés du bucket, à chaque transfert et à chaque passage de la corbeille (le
- * paquet n'a pas de tâche planifiée). Sans stockage, rien ; une panne du bucket est dite au log, jamais levée : elle
- * n'empêche pas le geste qui l'a appelée. Rend le nombre d'exports retirés.
+ * Les exports expirés de l'organisation retirés du bucket, à chaque transfert et à chaque passage de la corbeille ; ceux
+ * d'une organisation sans activité partent par `oto-platform transit purge`. Sans stockage, rien ; une panne du bucket
+ * est dite au log, jamais levée : elle n'empêche pas le geste qui l'a appelée. Rend le nombre d'exports retirés.
  */
 export async function purgeExpiredExports(store: FileStore | null, orgId: string, now: number = Date.now()): Promise<number> {
   if (!store) return 0
-  const prefix = objectKey(orgId, "exports/")
   try {
-    const expired = (await store.list(prefix)).filter((key) => {
-      const expires = Number(key.slice(prefix.length).split("-")[0])
-      return Number.isFinite(expires) && expires * 1000 <= now
-    })
-    for (const key of expired) await store.remove(key)
-    return expired.length
+    const { removed, refused } = await removeExpiredExports(store, orgId, now)
+    if (refused.length > 0) console.error(`[platform] node.export_tree: ${refused.length} expired exports left in storage, tried again at the next pass`)
+    return removed
   } catch (error) {
     console.error("[platform] node.export_tree: purge of expired exports failed", reasonOf(error))
     return 0

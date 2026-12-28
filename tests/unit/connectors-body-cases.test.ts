@@ -222,7 +222,7 @@ describe("free text keys of a whole body, all personal data", () => {
     failedEntry(failed, { code: failure.code, message: `${failure.message} (city: ${contact.city})` }, { ctx: null, host: null, resultChars: 0, trace })
     const line = JSON.stringify(failed)
     for (const value of [EMAIL, "Valbrune-sur-Test", "10-50"]) expect(line).not.toContain(value)
-    expect(failed.args).toMatchObject({ arguments: { contact: { first_name: "Ada", city: PERSONAL, seats: PERSONAL } } })
+    expect(failed.args).toMatchObject({ arguments: { contact: { first_name: PERSONAL, city: PERSONAL, seats: PERSONAL } } })
   })
 })
 

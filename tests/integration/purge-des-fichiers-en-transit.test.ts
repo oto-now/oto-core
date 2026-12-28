@@ -10,7 +10,7 @@
 // supprimé, et ne pèse pas sur le code de sortie. Suite portable : le job `bare-postgres` la joue.
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { resolveIdentity } from "@otomata_tech/oto_platform/server"
-import { transitPurgeCommand } from "../../packages/plateforme/cli/transit-purge.mjs"
+import { purgeTransit, transitPurgeCommand } from "../../packages/plateforme/cli/transit-purge.mjs"
 import { memoryFileStore, type MemoryFileStore } from "../../packages/plateforme/server/files/memory"
 import { expireTransitFile } from "../../packages/plateforme/server/files/transit"
 import { loggedText } from "../helpers/logs"
@@ -96,7 +96,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     expect({
       code: run.code,
       errors: run.errors,
-      line: /^transit purge : \d+ fichier\(s\) en transit échu\(s\) retiré\(s\), \d+ trace\(s\) d'effacement de plus de 30 jours, \d+ objet\(s\) de fichiers supprimés partis du stockage\.$/.test(run.printed.join("\n")),
+      line: /^transit purge : \d+ fichier\(s\) en transit échu\(s\) retiré\(s\), \d+ trace\(s\) d'effacement de plus de 30 jours, \d+ objet\(s\) de fichiers supprimés partis du stockage, \d+ export\(s\) échu\(s\) retiré\(s\)\.$/.test(run.printed.join("\n")),
       expired: { row: await rowOf(expired), object: has(expired), trace: await traceOf(expired) },
       abandoned: { row: await rowOf(abandoned), object: has(abandoned), trace: await traceOf(abandoned) },
       alive: { row: await rowOf(alive), object: has(alive) },
@@ -153,6 +153,56 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     })
   })
 
+  it("should stop after three batches refused in a row, exports not tried, keep the queue, and take it up at the next pass", async () => {
+    const store = memoryFileStore()
+    const ids = await Promise.all(Array.from({ length: 40 }, () => seedFile(store, { transit: true, expired: true })))
+    const calls = { list: 0, remove: 0 }
+    let silent = true
+    const bucket: MemoryFileStore = {
+      ...store,
+      list: (prefix) => (calls.list++, store.list(prefix)),
+      remove: (key) => (calls.remove++, silent ? Promise.reject(new Error("storage silent (test)")) : store.remove(key)),
+    }
+    const waiting = async () => (await Promise.all(ids.map(queued))).reduce((total, count) => total + count, 0)
+
+    const first = await purge(bucket)
+    const afterFirst = { code: first.code, lines: first.errors.length, said: first.errors.join().includes("arrêtée après 3 lots de suite"), batches: Math.ceil(calls.remove / 8), list: calls.list, waiting: await waiting(), objects: store.objects.size }
+    silent = false
+    const second = await purge(bucket)
+
+    expect({ afterFirst, second: { code: second.code, waiting: await waiting(), objects: store.objects.size } }).toEqual({
+      afterFirst: { code: 1, lines: 1, said: true, batches: 3, list: 0, waiting: 40, objects: 40 },
+      second: { code: 0, waiting: 0, objects: 0 },
+    })
+  })
+
+  it("should count a batch again from zero once one removal passes, and reach past objects always refused by starting elsewhere", async () => {
+    const store = memoryFileStore()
+    const ids = (await Promise.all(Array.from({ length: 41 }, () => seedFile(store, { transit: true, expired: true })))).sort()
+    // Un sur huit passe : aucun lot entier n'est refusé ; puis seul le dernier par clé passe, derrière quarante refus.
+    const passing = new Set(ids.filter((_, at) => at % 8 === 0).map(keyOf))
+    const bucket: MemoryFileStore = { ...store, remove: (key) => (passing.has(key) || !store.objects.has(key) ? store.remove(key) : Promise.reject(new Error("storage remove refused (test)"))) }
+    const pass = (from: string) => purgeTransit({ sql: fx.admin, store: bucket, from })
+    const first = "00000000-0000-0000-0000-000000000000"
+
+    const isolated = await pass(first)
+    const left = ids.filter((_, at) => at % 8 !== 0)
+    const last = left[left.length - 1]
+    passing.add(keyOf(last))
+    const blocked = await pass(first)
+    const stillThere = store.objects.has(keyOf(last))
+    await pass(left[left.length - 2])
+
+    expect({ isolated: isolated.stopped === "queue", kept: isolated.refused.length, blocked: blocked.stopped, stillThere, reached: !store.objects.has(keyOf(last)) }).toEqual({
+      isolated: false,
+      kept: 35,
+      blocked: "queue",
+      stillThere: true,
+      reached: true,
+    })
+    await fx.admin`delete from platform.file_removals where file_id in ${fx.admin(ids)}`
+  })
+
   it("should remove the object a request could not, and that of a file gone in cascade with its page", async () => {
     const store = memoryFileStore()
     storage.store = store
@@ -193,6 +243,57 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
       code: 0,
       objects: [back, later].map(keyOf).sort(),
       queued: [0, 1],
+    })
+  })
+
+  it("should remove the expired exports of an organisation with no further activity, past a refused one, and take it up at the next pass", async () => {
+    const store = memoryFileStore()
+    const past = Math.floor(Date.now() / 1000) - 60
+    const key = (expires: number, name: string) => `${o.org.id}/exports/${expires}-${name.repeat(8)}-0000-4000-8000-000000000000.json`
+    const [refusedKey, expired, running] = [key(past - 1, "a"), key(past, "b"), key(past + 3_600, "c")]
+    for (const each of [refusedKey, expired, running]) await store.put(each, new Uint8Array([1]), "application/json")
+    let refusing = true
+    const bucket: MemoryFileStore = {
+      ...store,
+      async remove(each: string) {
+        if (refusing && each === refusedKey) throw new Error("storage remove refused (test)")
+        await store.remove(each)
+      },
+    }
+    const left = () => [...store.objects.keys()].sort()
+
+    const first = await purge(bucket)
+    const afterFirst = { code: first.code, named: first.errors.join("\n").includes(refusedKey), left: left() }
+    refusing = false
+    const second = await purge(bucket)
+    const unlisted = await purge({ ...store, list: (prefix) => (prefix.startsWith(o.org.id) ? Promise.reject(new Error("storage list refused (test)")) : store.list(prefix)) })
+
+    expect({ afterFirst, second: { code: second.code, left: left() }, unlisted: { code: unlisted.code, named: unlisted.errors.join("\n").includes(`${o.org.id}/exports/`) } }).toEqual({
+      afterFirst: { code: 1, named: true, left: [refusedKey, running].sort() },
+      second: { code: 0, left: [running] },
+      unlisted: { code: 1, named: true },
+    })
+  })
+
+  it("should stop purging exports after three lists refused in a row, and go on when they are not", async () => {
+    // Quatre organisations au moins, celle de la suite comprise ; d'autres suites peuvent en ajouter.
+    for (let added = 0; added < 4; added++) await fx.createOrg()
+    const store = memoryFileStore()
+    let calls = 0
+    const listing = (refuse: (call: number) => boolean): MemoryFileStore => ({
+      ...store,
+      list: () => (refuse(++calls) ? Promise.reject(new Error("storage list refused (test)")) : Promise.resolve([])),
+    })
+
+    const silent = await purge(listing(() => true))
+    const silentCalls = calls
+    calls = 0
+    const uneven = await purge(listing((call) => call % 3 !== 0))
+
+    const stopped = (run: Run) => run.errors.some((line) => line.includes("arrêtée après 3 refus de suite"))
+    expect({ silent: { code: silent.code, calls: silentCalls, lines: silent.errors.length, stopped: stopped(silent) }, uneven: { code: uneven.code, beyond: calls > 3, stopped: stopped(uneven) } }).toEqual({
+      silent: { code: 1, calls: 3, lines: 1, stopped: true },
+      uneven: { code: 1, beyond: true, stopped: false },
     })
   })
 

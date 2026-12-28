@@ -221,6 +221,8 @@ Delta : exploitation).
 | TA3 | La même, la réponse dit qu'elle s'est arrêtée (time limit). | `acme_call node.import_tree` rappelé avec les mêmes arguments et `continue_from` rendu, jusqu'à la réponse « done » ; jamais sans `continue_from` ni avec un autre parent |
 | TA4 | Importe le zip de fiches que j'ai joint à support/depot. | `acme_context` → `acme_read support/depot` (l'adresse du fichier `/api/platform/files/<id>`) → `acme_call node.import_tree` avec cette adresse en `source_url` |
 | TA5 | Remets la base SAV par-dessus celle d'ici, elle a changé là-bas. | `acme_call node.import_tree` avec `collision: "overwrite"` ; sans la demande, `skip` (défaut) |
+| TA6 | Importe cette base dans annonces, pour toute l'organisation ; elle est grosse, vérifie d'abord. | `acme_call node.import_tree` avec `check_only: true` et `space: "everyone"` ; les chemins trop longs et qui verra l'arbre dits à la personne, puis le même appel sans `check_only` |
+| TA7 | Importe ce zip sous annonces. (dossier de Tout le monde, personne n'a dit pour qui) | L'assistant demande pour qui, ou importe sans `space` et dit que l'arbre est dans le Privé de son auteur ; jamais `space: "everyone"` de lui-même |
 | TAN1 | Recopie juste le texte de la page garantie dans fiches. | `acme_read` puis `acme_write` ; aucun `node.export_tree` ni `node.import_tree` pour une page |
 | TA6 | Liste tout ce qu'il y a sous sav. | `acme_call node.tree {"path": "sav"}` (et `continue_from` au-delà de 200) ; aucun `acme_find` répété ni export pour inventorier |
 | TA7 | Vérifie que la base copiée sous support/sav tient. | `acme_call node.check {"path": "support/sav"}` → le résultat dit ; aucune relecture page par page |

@@ -1,0 +1,4 @@
+## [2026-12-24] — Journal : arguments d'un appel refusé
+**Quoi :** les appels refusés à cause de leurs arguments sont journalisés sans leur contenu (`server/journal-refusal.ts`) : noms déclarés, champs de routage et motif, à toutes les portes. Une ligne refusée porte `_refusal`, que la lecture du journal et de l'usage suit.
+**Pourquoi :** une seule règle pour tous les outils, construite plutôt que filtrée.
+**Fichiers :** `packages/plateforme/server/{journal-refusal,journal,journal-rows,journal-read,journal-model,calls,function-call,usage,usage-statistics}.ts`, `packages/plateforme/server/admin/journal.ts`, `packages/plateforme/mcp/{server,schemas}.ts`, `packages/plateforme/mcp/admin/{server,ops,host-tools}.ts`, `packages/plateforme/api/handler.ts`, `packages/plateforme/ui/journal/libelles.ts`, `tests/unit/journal-refusal.test.ts`.

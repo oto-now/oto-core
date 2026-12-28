@@ -10,7 +10,7 @@ import type { Json } from "../server/database"
 import type { PlatformDb } from "../server/db"
 import { PlatformError } from "../server/errors"
 import type { Identity, OrgLinks, ServedHost, ServedOrg } from "../server/identity"
-import { journalError, loggedArgs, wellFormed, withheldValues, withoutWithheld, writeJournal } from "../server/journal"
+import { wellFormed, writeJournal } from "../server/journal"
 import { brandRoutes } from "./brand"
 import { cellRoutes } from "./cell"
 import { commentsRoutes, commentThreadsRoutes } from "./comments"
@@ -38,6 +38,7 @@ import { trashRoutes } from "./trash"
 import { isUploadFormRoute, isUploadRoute, uploadFormResponse, uploadResponse } from "./uploads"
 import { tablesRoutes } from "./tables"
 import { teamsRoutes } from "./teams"
+import { journaled, targetOf } from "./journaled"
 import { transitFilesRoutes } from "./transit-files"
 import {
   accountCreationRoute,
@@ -105,7 +106,7 @@ type Route = {
   fixed?: Readonly<Record<number, string>>
   handle: (context: RouteContext) => Promise<RouteResult>
   /** Cible journalisée quand le service échoue : celle de la requête validée, sinon `null`. */
-  target?: (request: { params: string[]; body: unknown }) => string | null
+  target?: (request: { params: string[]; body: unknown; db: PlatformDb; identity: Identity }) => string | null | Promise<string | null>
   /** Une lecture (`GET`) qui écrit pourtant : sa ligne de journal part comme celle d'une mutation. */
   journaled?: boolean
   /**
@@ -311,36 +312,18 @@ type Served = {
   target: string | null
   teamId: string | null
   args: Json | null
-  /** La colonne `error` : code et message, le code seul sous `journalArgs`. */
+  /** Voir `journaled`. */
   error: string | null
 }
 
-/**
- * Arguments, erreur et cible de la ligne : le corps masqué (`loggedArgs`), sinon la liste blanche de la route. Sous la
- * liste blanche, une valeur du corps qu'elle ne garde pas (une donnée personnelle, un nom de fichier) ne revient ni par
- * l'erreur, réduite à son code, ni par la cible, d'où elle est retirée (`pseudonymisation.md` § Les quatre primitives).
- */
-function journaled(
-  route: Route,
-  request: { params: string[]; body: Json | undefined; data?: unknown },
-  failure: PlatformError | null,
-  target: string | null,
-): Pick<Served, "args" | "error" | "target"> {
-  if (route.journalArgs) {
-    const args = wellFormed(route.journalArgs(request))
-    return { args, error: failure ? failure.code : null, target: withoutWithheld(target, withheldValues(request.body, args)) }
-  }
-  return { args: request.body === undefined ? null : loggedArgs(request.body), error: failure ? journalError(failure.code, failure.message) : null, target }
-}
-
 async function serve(match: MatchedRoute, context: Omit<RouteContext, "params" | "body">): Promise<Served> {
-  const { request } = context
+  const { request, db, identity } = context
   let body: Json | undefined
   try {
     if (request.method === "POST" || request.method === "PATCH") body = await readJson(request)
     const result = await match.route.handle({ ...context, params: match.params, body })
     const failure = result.journal?.error ?? null
-    const lined = journaled(match.route, { params: match.params, body, data: result.data }, failure, result.journal?.target ?? match.route.target?.({ params: match.params, body }) ?? null)
+    const lined = journaled(match.route, { params: match.params, body, data: result.data }, failure, result.journal?.target ?? (await targetOf(match.route, { params: match.params, body, db, identity })))
     return {
       response: result.redirect ? redirection(result.redirect, result.status) : Response.json({ data: result.data }, { status: result.status }),
       failure,
@@ -354,7 +337,7 @@ async function serve(match: MatchedRoute, context: Omit<RouteContext, "params" |
       response: errorResponse(failure),
       failure,
       teamId: null,
-      ...journaled(match.route, { params: match.params, body }, failure, match.route.target?.({ params: match.params, body }) ?? null),
+      ...journaled(match.route, { params: match.params, body }, failure, await targetOf(match.route, { params: match.params, body, db, identity })),
     }
   }
 }

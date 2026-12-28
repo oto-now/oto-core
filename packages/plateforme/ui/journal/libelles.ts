@@ -32,8 +32,8 @@ export const CONVERSATION_INTROUVABLE = "Cette conversation n'existe pas ou ne v
 /** La personne d'une conversation qui n'est plus membre (AC3). */
 export const PERSONNE_RETIREE = "Personne retirée"
 
-/** À la place des arguments d'un appel sur l'espace personnel d'une autre personne (D44, M14). */
-export const ARGUMENTS_NON_MONTRES = "Arguments non montrés : appel sur l'espace personnel d'une autre personne."
+/** À la place des arguments d'un appel que seul son auteur lit (D44, M14). */
+export const ARGUMENTS_NON_MONTRES = "Arguments non montrés : seule la personne qui a fait cet appel peut les lire."
 
 /** L'issue d'un appel : un mot et une teinte, jamais la teinte seule (AC7, AC14). */
 export const ISSUES = { reussi: "Réussi", echec: "Échec" } as const
