@@ -55,9 +55,14 @@ async function glisser(page: Page, nom: RegExp, y: number) {
 /** Un bloc en conflit : du texte tapé à la fin du bloc de rang 3, changé ailleurs pendant ce temps. */
 async function ouvrirUnConflit(page: Page) {
   await placer(page, 3, "fin")
-  // D'un seul geste, pour que le texte n'ait pas le temps de partir avant l'écriture venue d'ailleurs.
-  await page.keyboard.insertText(" Ma version.")
-  await page.getByRole("button", { name: "… sur le bloc du curseur" }).click()
+  // D'une seule tâche : sur une machine lente, le texte partait (1 200 ms) avant l'écriture venue d'ailleurs, et rien n'était en conflit.
+  await page.evaluate(() => {
+    const { view } = (globalThis.document.querySelector(".oto-editeur-riche-texte") as HTMLElement & { editor: Editor }).editor
+    view.dispatch(view.state.tr.insertText(" Ma version."))
+    const geste = [...globalThis.document.querySelectorAll("button")].find((bouton) => bouton.textContent === "… sur le bloc du curseur")
+    if (!geste) throw new Error("geste du banc introuvable")
+    geste.click()
+  })
   await expect(page.getByText("Ce bloc a changé pendant que vous écriviez.", { exact: false })).toBeVisible(POLL)
 }
 
@@ -203,6 +208,35 @@ test.describe("l'éditeur riche", () => {
     await placer(page, 0, "fin")
     await page.keyboard.insertText(" Et la suite.")
     await expect.poll(() => page.evaluate(() => window.banc.blocs[0].text), POLL).toContain("Et la suite.")
+  })
+
+  test("la phrase d'un bloc gardé s'efface après dix secondes", async ({ page }) => {
+    // Dix secondes d'attente voulue : la limite de 30 s ne laisse pas assez au chargement sur une machine lente.
+    test.slow()
+    await ouvrirUnConflit(page)
+    await placer(page, 3)
+    await page.keyboard.press("Backspace")
+    const phrase = page.getByText("Ce bloc a été modifié pendant que vous le supprimiez : il est gardé.")
+    await expect(phrase).toBeVisible()
+    await expect(phrase).toHaveCount(0, { timeout: 15_000 })
+  })
+
+  test("« Annuler » après une suppression enregistrée : le bloc revenu n'est écrit qu'une fois, même quand on écrit ailleurs", async ({ page }) => {
+    const nombre = await page.evaluate(() => window.banc.blocs.length)
+    await placer(page, 3)
+    await page.keyboard.press("Escape")
+    await page.keyboard.press("Delete")
+    await expect.poll(() => page.evaluate(() => window.banc.blocs.length), POLL).toBe(nombre - 1)
+    await page.keyboard.press("ControlOrMeta+z")
+    await expect.poll(() => page.evaluate(() => window.banc.blocs.length), POLL).toBe(nombre)
+    const revenu = await page.evaluate(() => window.banc.blocs[3].id)
+    for (const texte of [" Une suite.", " Et la fin."]) {
+      await placer(page, 0, "fin")
+      await page.keyboard.insertText(texte)
+      await expect.poll(() => page.evaluate(() => window.banc.blocs[0].text), POLL).toContain(texte.trim())
+    }
+    expect(await page.evaluate(() => window.banc.blocs[3].id)).toBe(revenu)
+    expect(await page.evaluate(() => window.banc.journal.flatMap((une) => une.ops.map((op) => op.op)).filter((op) => op === "insert_after" || op === "delete_block"))).toEqual(["insert_after", "delete_block"])
   })
 
   test("le panneau d'un conflit montre le texte du document pendant la frappe, sans attendre la pause", async ({ page }) => {

@@ -66,10 +66,13 @@ export function adopter(base: ReadonlyMap<string, Tenu>, vol: EnVol, reponse: Re
     // Un bloc neuf : il n'a pas de clé (une copie ne reprend pas celle de son modèle).
     const noeud = avecIdentite(envoye, rendu, null)
     tenus = placerApres(tenus, operation.block ?? null, rendu.id, { bloc: { ...blocDuNoeud(envoye, true), ...rendu }, noeud })
-    // Le nœud parti en bloc neuf : sans `id`, ou une autre place d'un `id` (une scission, une copie).
+    // Le nœud parti en bloc neuf : sans `id`, une autre place d'un `id` (une scission, une copie), ou un `id` que l'éditeur
+    // ne tient plus (« Annuler » après une suppression enregistrée). Sans ce dernier cas, le bloc garderait son ancien
+    // `id` et serait supprimé puis réinséré à chaque écriture.
     const position = vol.positions[rang]
     const ici = position === null ? null : tr.doc.nodeAt(position)
-    const neuf = typeof ici?.attrs.id === "string" ? trouver(tr.doc, ici.attrs.id)?.pos !== position : ici?.attrs.id === null
+    const porte: unknown = ici?.attrs.id
+    const neuf = typeof porte === "string" ? !tenus.has(porte) || trouver(tr.doc, porte)?.pos !== position : porte === null
     if (neuf) poserLIdentite(tr, position, noeud)
   })
   return tenus

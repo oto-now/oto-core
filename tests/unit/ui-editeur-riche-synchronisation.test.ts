@@ -187,6 +187,55 @@ describe("SynchronisationDuDocument, sending", () => {
     expect(page.service.blocs.map((bloc) => bloc.text)).toEqual(["Un", "Neuf bloc", "Deux"])
   })
 
+  it("should give a block brought back by undo after its deletion was saved a new identity, and leave it alone afterwards", async () => {
+    const page = monter(["Un", "Deux", "Trois"])
+    page.vue.dispatch(page.vue.state.tr.delete(page.dans(1) - 1, page.dans(2) - 1))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.service.blocs.map((bloc) => bloc.text)).toEqual(["Un", "Trois"])
+    page.annuler()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.service.operations()).toEqual(["delete_block@2", "insert_after « Deux »"])
+    const rendu = page.service.blocs[1]
+    expect({ id: page.vue.state.doc.child(1).attrs.id, revision: page.vue.state.doc.child(1).attrs.revision }).toEqual({ id: rendu.id, revision: rendu.revision })
+    // Une frappe ailleurs ne réécrit pas le bloc revenu, puis une frappe dedans le remplace, sans le recréer.
+    page.taper(0, 2, " bis")
+    await apresLeDiffere()
+    page.taper(1, 4, " bis")
+    await apresLeDiffere()
+    expect(page.service.operations().slice(2)).toEqual(["replace_block@2 « Un bis »", "replace_block@1 « Deux bis »"])
+    expect(page.service.blocs.map((bloc) => bloc.id)).toEqual([idDe(0), rendu.id, idDe(2)])
+  })
+
+  it("should read what an assistant writes in a block brought back by undo, without a second copy", async () => {
+    const page = monter(["Un", "Deux", "Trois"])
+    page.vue.dispatch(page.vue.state.tr.delete(page.dans(1) - 1, page.dans(2) - 1))
+    await vi.advanceTimersByTimeAsync(0)
+    page.annuler()
+    await vi.advanceTimersByTimeAsync(0)
+    page.service.ailleurs((blocs) => blocs.map((bloc) => (bloc.text === "Deux" ? { ...bloc, text: "Deux, relu" } : bloc)))
+    await page.veiller()
+    expect(page.textes()).toEqual(["Un", "Deux, relu", "Trois"])
+    page.taper(0, 2, " bis")
+    await apresLeDiffere()
+    expect(page.service.blocs.map((bloc) => bloc.text)).toEqual(["Un bis", "Deux, relu", "Trois"])
+  })
+
+  it("should give a new identity to a block brought back while its deletion is still on its way", async () => {
+    const page = monter(["Un", "Deux", "Trois"])
+    let relacher = () => {}
+    page.service.retenue = new Promise((suite) => (relacher = suite))
+    page.vue.dispatch(page.vue.state.tr.delete(page.dans(1) - 1, page.dans(2) - 1))
+    await vi.advanceTimersByTimeAsync(0)
+    page.annuler()
+    page.service.retenue = null
+    relacher()
+    await vi.advanceTimersByTimeAsync(0)
+    page.taper(0, 2, " bis")
+    await apresLeDiffere()
+    expect(page.service.operations()).toEqual(["delete_block@2", "insert_after « Deux »", "replace_block@2 « Un bis »"])
+    expect(page.vue.state.doc.child(1).attrs.id).toBe(page.service.blocs[1].id)
+  })
+
   it("should keep a single queue: what is typed during a write leaves after it, on the revision it returned", async () => {
     const page = monter(["Un", "Deux"])
     let relacher = () => {}
