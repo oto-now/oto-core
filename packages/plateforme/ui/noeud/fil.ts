@@ -1,5 +1,5 @@
-// Le fil d'un nœud en données (E05-S02, AC2 ; E05-S09, partie c1) : la section de son premier segment (une
-// équipe, Perso, sinon Tout le monde), ses ancêtres visibles sous le dossier d'équipe ou l'espace de la
+// Le fil d'un nœud en données (E05-S02, AC2 ; E05-S09, partie c1) : la section de son chemin (l'équipe dont
+// le dossier le contient, Perso, sinon Tout le monde), ses ancêtres visibles sous le dossier d'équipe ou l'espace de la
 // personne, puis le nœud ; chaque maillon avec ses frères, ceux de la liste qui le range dans l'arbre du
 // rail (le maillon de section : les sections, chacune menant à son Contexte). Fonctions pures, calculées
 // par l'écran serveur ; le fil client n'y ajoute que la navigation. Sans elles, le fil ne dit ni où l'on
@@ -9,11 +9,11 @@
 // coché ; un frère sans destination reste affiché, inerte. Changé : les frères se lisent dans l'arbre
 // visible (`sectionsDeLArbre`, l'ordre du rail), un espace mène à son Contexte (aucune page de section).
 import type { NodeView, TreeNode } from "../../schemas"
-import { PERSO, SECTION_PERSO, sectionsDeLArbre, titreDeContexte, titresParChemin, TOUT_LE_MONDE } from "../arbre/depuis-l-arbre"
-import type { NatureDeNoeud, NoeudDArbre, SectionCle } from "../arbre/types"
+import { dossierDeLEquipe, equipeDuChemin, PERSO, SECTION_PERSO, sectionsDeLArbre, titreDeContexte, titresParChemin, TOUT_LE_MONDE } from "../arbre/depuis-l-arbre"
+import type { EquipeDeLArbre, NatureDeNoeud, NoeudDArbre, SectionCle } from "../arbre/types"
 import type { PorteeDEspace } from "./glyphes"
 
-type Equipes = readonly { slug: string; name: string }[]
+type Equipes = readonly EquipeDeLArbre[]
 
 export type GlypheDuFil = { nature: NatureDeNoeud } | { portee: PorteeDEspace }
 
@@ -43,15 +43,16 @@ export function espaceDuNoeud(owner: NodeView["owner"]): { titre: string; portee
 }
 
 /**
- * La section d'un chemin : Perso (l'espace de la personne n'est pas un maillon), l'équipe de son dossier (le
- * dossier non plus), sinon Tout le monde. Équipes illisibles : le premier segment tel quel.
+ * La section d'un chemin : Perso (l'espace de la personne n'est pas un maillon), l'équipe dont le dossier le contient, à
+ * tout niveau (le dossier non plus), sinon Tout le monde. Équipes illisibles : le premier segment tel quel.
  */
 export function sectionDuChemin(chemin: string, equipes: Equipes | null, handle: string | null): SectionDuChemin {
   const segments = chemin.split("/")
   if (segments[0] === PERSO) return { cle: PERSO, titre: SECTION_PERSO, debut: handle !== null && segments[1] === handle ? 2 : 1 }
   if (equipes === null) return { cle: null, titre: segments[0], debut: 1 }
-  const equipe = equipes.find((une) => une.slug === segments[0])
-  return equipe ? { cle: equipe.slug, titre: equipe.name, debut: 1 } : { cle: "", titre: TOUT_LE_MONDE, debut: 0 }
+  const equipe = equipeDuChemin(chemin, equipes)
+  if (!equipe) return { cle: "", titre: TOUT_LE_MONDE, debut: 0 }
+  return { cle: equipe.slug, titre: equipe.name, debut: dossierDeLEquipe(equipe).split("/").length }
 }
 
 /**

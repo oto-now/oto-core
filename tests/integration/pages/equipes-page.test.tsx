@@ -232,8 +232,8 @@ describe("/teams page for a lead who is not an administrator (AC6, AC13)", () =>
     vi.mocked(listMembers).mockResolvedValue([membre(ADA, "Ada Martin"), membre(CLAIRE, "Claire Morel"), membre(MARC, "Marc Petit")])
     // Marc n'est dans aucune équipe : chacune a un candidat à ajouter.
     vi.mocked(listTeams).mockResolvedValue([
-      { id: SUPPORT, slug: "support", name: "Support", leadName: "Claire Morel", members: [personne(CLAIRE, "Claire Morel", "lead"), personne(ADA, "Ada Martin", "member")] },
-      { id: VENTES, slug: "ventes", name: "Ventes", leadName: "Ada Martin", members: [personne(ADA, "Ada Martin", "lead")] },
+      { id: SUPPORT, slug: "support", name: "Support", folder: "support", leadName: "Claire Morel", members: [personne(CLAIRE, "Claire Morel", "lead"), personne(ADA, "Ada Martin", "member")] },
+      { id: VENTES, slug: "ventes", name: "Ventes", folder: "ventes", leadName: "Ada Martin", members: [personne(ADA, "Ada Martin", "lead")] },
     ])
     vi.mocked(invitationOptions).mockResolvedValue({ roles: ["member"], teams: [{ id: VENTES, slug: "ventes", name: "Ventes" }], teamRequired: true })
     const invitation = (id: string, email: string, teamId: string, invitedBy: string) => ({

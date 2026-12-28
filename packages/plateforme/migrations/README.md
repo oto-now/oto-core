@@ -985,6 +985,13 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   colonne par colonne. Aucune adresse ni aucun droit ne change. S'arrête sans rien écrire si une équipe n'a
   pas son dossier à l'adresse de son slug. Additive : le paquet précédent marche avec. **Elle s'applique avant que le nouveau
   code serve.** Rien à relancer avant. Rollback dans le fichier.
+- `20261229130000_platform_equipe_sur_place.sql` (nœuds et arbre, #445) : un dossier de Tout le monde devient une équipe
+  sur place, à tout niveau. `team_from_folder` (nouvelle, réservée à l'administrateur) crée l'équipe, son Contexte, et
+  passe le dossier et ses descendants contigus à l'équipe, sans changer une adresse. `node_level_of` et `teams_tree_sync`
+  re-versionnées, mêmes signatures, mêmes privilèges : les règles d'une équipe se comptent depuis son dossier. Aucun droit
+  ne change pour les équipes existantes. Additive : le paquet précédent marche avec. **Elle s'applique avant que le
+  nouveau code serve.** Rien à relancer avant. Rollback dans le fichier ; une équipe déjà née d'un dossier
+  profond y compterait de nouveau les règles des dossiers du dessus.
 
 ## Installer sur un hôte neuf
 

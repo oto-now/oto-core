@@ -61,15 +61,9 @@ export {
 export type { AccountChange, AccountMode, AccountSecretInput, ConnectAccessChoice, ConnectionStepView, ConnectorApplicationInput, ConnectorConnectArgs, ConnectorProbeInput } from "./connectors"
 export type { ConnectorSeat, ConnectorSeatRemoval, ConnectorSeats, DepartedAccountView, HostedRelease, HostSeatsPreview, HostSeatsSync, OrgConnectorApplication, OrgConnectorSeats, SpendRefusal } from "./connectors"
 export { createTeamSchema, equipesSearchSchema, teamMemberSchema, teamRoleSchema, updateMemberSchema, updateTeamSchema } from "./teams"
+export { teamFromFolderSchema, type TeamFromFolderArgs, type TeamFromFolderImpact, type TeamFromFolderInput } from "./team-from-folder"
 export { BROKEN_LINKS_MAX, teamSharesArgsSchema } from "./team-shares"
-export {
-  MEMBER_LIST_PAGE,
-  memberAddArgsSchema,
-  memberListArgsSchema,
-  memberRemoveArgsSchema,
-  memberSetTeamsArgsSchema,
-  teamCreateArgsSchema,
-} from "./member-functions"
+export { MEMBER_LIST_PAGE, memberAddArgsSchema, memberListArgsSchema, memberRemoveArgsSchema, memberSetTeamsArgsSchema, teamCreateArgsSchema } from "./member-functions"
 export type { MemberAddArgs, MemberListArgs, MemberRemoveArgs, MemberSetTeamsArgs, TeamCreateArgs } from "./member-functions"
 export type { ShareLevel, ShareSubject, TeamShares, TeamSharesArgs } from "./team-shares"
 export type {

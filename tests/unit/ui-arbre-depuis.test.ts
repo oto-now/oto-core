@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest"
 import type { TreeNode } from "@otomata_tech/oto_platform/schemas"
 import { destinationsDuDeplacement, noeudsDArbreDepuis, sectionsDeLArbre } from "../../packages/plateforme/ui/arbre/depuis-l-arbre"
+import { porteeDe } from "../../packages/plateforme/ui/contexte/libelles"
+import { ancreDeLaPartie } from "../../packages/plateforme/ui/contexte/parties-du-contexte"
+import { sectionDuChemin } from "../../packages/plateforme/ui/noeud/fil"
 
 // L'arbre visible servi par `visibleTree` (E03-S03, AC36) en données de l'écran de nœud (E05-S02,
 // AC1, AC20) : sections d'équipes de P39 et nouveaux parents d'un déplacement.
@@ -66,6 +69,47 @@ describe("sectionsDeLArbre (AC1)", () => {
       ["Ventes", false],
       ["Privé", false],
     ])
+  })
+
+  // Une équipe née d'un dossier (#445) : `conseil/atelier`, avec une équipe rangée dedans et une page dont le dossier est caché.
+  const SUR_PLACE = [
+    noeud("guide", "page", "Guide de Démo", [
+      noeud("conseil", "page", "Conseil", [
+        noeud("conseil/atelier", "page", "Atelier", [
+          noeud("conseil/atelier/contexte", "context", "Contexte"),
+          noeud("conseil/atelier/labo", "page", "Labo", [noeud("conseil/atelier/labo/essai", "page", "Essai")]),
+          noeud("conseil/atelier/plans", "page", "Plans"),
+        ]),
+        noeud("conseil/atelier_2", "page", "Atelier 2"),
+      ]),
+      noeud("conseil/cache/page", "page", "Page"),
+    ]),
+  ]
+  const EQUIPES_SUR_PLACE = [
+    { slug: "atelier", name: "Atelier", folder: "conseil/atelier" },
+    { slug: "labo", name: "Labo", folder: "conseil/atelier/labo" },
+    { slug: "cache", name: "Caché", folder: "conseil/cache" },
+  ]
+
+  it("should give a team in place its own section for its members, rooted at its folder, and leave it where it lies for the others", () => {
+    const pour = (siennes?: string[]) => sectionsDeLArbre(SUR_PLACE, EQUIPES_SUR_PLACE, "claire", siennes).map((section) => [section.titre, section.dossier ?? null, section.noeuds.map((une) => une.chemin)])
+
+    expect(pour(["atelier", "cache"])).toEqual([
+      ["Tout le monde", null, ["conseil"]],
+      ["Atelier", "conseil/atelier", ["conseil/atelier/contexte", "conseil/atelier/labo", "conseil/atelier/plans"]],
+      ["Caché", "conseil/cache", ["conseil/cache/page"]],
+    ])
+    expect(pour()).toContainEqual(["Labo", "conseil/atelier/labo", ["conseil/atelier/labo/essai"]])
+    const [commun, ...autres] = sectionsDeLArbre(SUR_PLACE, EQUIPES_SUR_PLACE, "claire", [])
+    expect(autres).toEqual([])
+    expect(commun.noeuds[0].enfants?.map((une) => [une.chemin, une.enfants?.length ?? 0])).toEqual([["conseil/atelier", 3], ["conseil/atelier_2", 0]])
+  })
+
+  it("should name the space of a path by the nearest team folder, in the trail and the Contexte", () => {
+    const debut = (chemin: string) => sectionDuChemin(chemin, EQUIPES_SUR_PLACE, "claire")
+    expect([debut("conseil/atelier/plans"), debut("conseil/atelier/labo/essai"), debut("conseil/atelier_2"), debut("atelier/plans")].map(({ cle, debut: rang }) => [cle, rang])).toEqual([["atelier", 2], ["labo", 3], ["", 0], ["", 0]])
+    expect(porteeDe("conseil/atelier/contexte", EQUIPES_SUR_PLACE)).toEqual({ genre: "equipe", nom: "Atelier" })
+    expect([ancreDeLaPartie({ name: "ventes/contexte" }, 0), ancreDeLaPartie({ name: "conseil/atelier/contexte" }, 1)]).toEqual(["context-ventes", "context-conseil.atelier"])
   })
 
   it("should keep the children of a node, natures mapped", () => {

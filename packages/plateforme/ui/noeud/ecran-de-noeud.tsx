@@ -25,6 +25,7 @@ import { FileText } from "@phosphor-icons/react/dist/ssr/FileText"
 import type { FileView, NodeCommentsView, NodeRulesView, NodeView, TreeNode } from "../../schemas"
 import type { Resultat } from "../api/resultat"
 import type { LienDeLHote } from "../arbre/navigateur-d-arbre"
+import type { EquipeDeLArbre } from "../arbre/types"
 import { ErreurDeLecture } from "../components/erreur-de-lecture"
 import { EmptyState } from "../ds/react/empty-state"
 import { Icon } from "../ds/react/icon"
@@ -47,7 +48,7 @@ import { ciblesDesLiens, nomsDesContextes } from "./sous-pages"
 import { VeilleDeLaPage } from "./veille-de-la-page"
 import { VisionneuseDeFichier } from "./visionneuse-de-fichier"
 
-type Equipe = { slug: string; name: string }
+type Equipe = EquipeDeLArbre
 
 /** Les lectures du panneau « Partager » (AC-b5), chacune dite en échec dans le panneau (portage § 4). */
 type LecturesDuPartage = {

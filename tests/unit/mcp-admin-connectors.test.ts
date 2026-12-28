@@ -204,7 +204,7 @@ describe.skipIf(!sqlConfigured)(portable("admin_connector of the admin MCP (E08-
           "- file (built in): always active — file.keep (write)",
           "- job (built in): always active — job.read (read)",
           "- comment (built in): always active — comment.list (read), comment.add (write), comment.edit (write), comment.delete (sensitive), comment.resolve (write)",
-          "- team (built in): always active — team.shares (read), team.create (write)",
+          "- team (built in): always active — team.shares (read), team.create (write), team.from_folder (sensitive)",
           "- member (built in): always active — member.list (read), member.add (write), member.set_teams (write), member.remove (sensitive)",
           "- private_api (built in): always active — private_api.read (read), private_api.save (sensitive)",
           "- application functions: always active — erp.lookup_customer (read)",
@@ -252,6 +252,7 @@ describe.skipIf(!sqlConfigured)(portable("admin_connector of the admin MCP (E08-
           functions: [
             { name: "team.shares", class: "read" },
             { name: "team.create", class: "write" },
+            { name: "team.from_folder", class: "sensitive" },
           ],
         },
         {

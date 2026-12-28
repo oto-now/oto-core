@@ -23,14 +23,15 @@ import { ScreenHeader } from "../ds/react/screen-header"
 import { Tooltip } from "../ds/react/tooltip"
 import { proprietaire } from "../equipes/libelles"
 import { dateLisible, ilYA } from "../format/dates"
-import { TOUT_LE_MONDE } from "../arbre/depuis-l-arbre"
+import { dossierDeLEquipe, TOUT_LE_MONDE } from "../arbre/depuis-l-arbre"
+import type { EquipeDeLArbre } from "../arbre/types"
 import { ActionsDuNoeud, type EspaceModifiable, type GenreModifiable, type TableauModifiable } from "./actions-du-noeud"
 import { ResumeModifiable, TitreModifiable } from "./en-tete-modifiable"
 import { espaceDuNoeud, filDuChemin } from "./fil"
 import { FilDuNoeud } from "./fil-du-noeud"
 import { CHANGEMENT_D_ESPACE, detailsDuNoeud, ECRAN, genreDuNoeud, INFOBULLE, metaDuNoeud, modifieeDuNoeud, origineDuNoeud, resumeMontre } from "./libelles"
 
-type Equipes = readonly { slug: string; name: string }[]
+type Equipes = readonly EquipeDeLArbre[]
 
 type EnTeteDuNoeudProps = {
   vue: NodeView
@@ -114,7 +115,7 @@ function tableauModifiable(vue: NodeView, ecrit: boolean): TableauModifiable | n
  */
 function espaceModifiable(vue: NodeView, titre: string, equipes: Equipes | null): EspaceModifiable | null {
   const fixe = vue.path === "guide" || vue.path === "private" || /^private\/[^/]+$/.test(vue.path) || vue.kind === "context"
-  if (vue.level < 3 || fixe || (equipes ?? []).some((equipe) => equipe.slug === vue.path)) return null
+  if (vue.level < 3 || fixe || (equipes ?? []).some((equipe) => dossierDeLEquipe(equipe) === vue.path)) return null
   const { owner } = vue
   const espaces = [
     ...(owner.kind === "org" ? [] : [{ valeur: "everyone", nom: TOUT_LE_MONDE }]),

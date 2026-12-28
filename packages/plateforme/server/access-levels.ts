@@ -58,8 +58,11 @@ export type Caller = {
   closedConnectors?: ReadonlySet<string>
 }
 
-/** Un nœud : `owner` est son propriétaire explicite, `null` quand il l'hérite (H52). */
-export type NodeFact = { id: string; orgId: string; path: string; owner: Owner | null }
+/**
+ * Un nœud : `owner` est son propriétaire explicite, `null` quand il l'hérite (H52) ; `folderOf`, l'équipe dont il est le
+ * dossier (`teams.root_node_id`).
+ */
+export type NodeFact = { id: string; orgId: string; path: string; owner: Owner | null; folderOf?: string | null }
 
 /**
  * Une règle (H82) sur un nœud ou un compte (`targetId`), pour une équipe, une personne, ou toute l'organisation (`org`,
@@ -185,12 +188,18 @@ function sameOwner(a: Owner, b: Owner): boolean {
 
 /**
  * Profondeur minimale d'une règle comptée (D5, H61, N35 ; règle de la racine, décidée par JB le 28/10) : dans un espace
- * personnel, le haut de cet espace (un contenu Privé rangé sous un dossier partagé n'en reçoit aucune règle) ; sous une équipe, ou sans propriétaire connu, sous la racine, dont les règles
- * ne valent que pour les contenus de l'organisation (Tout le monde) ; ailleurs, toute la branche.
+ * personnel, le haut de cet espace (un contenu Privé rangé sous un dossier partagé n'en reçoit aucune règle) ; pour un
+ * contenu rangé sous le dossier de son équipe, ce dossier, à toute profondeur (#445 : une règle posée sur un dossier de
+ * Tout le monde n'ouvre rien dans l'équipe rangée dessous) ; pour un contenu d'équipe rangé ailleurs, ou sans propriétaire
+ * connu, sous la racine, dont les règles ne valent que pour les contenus de l'organisation (Tout le monde) ; ailleurs,
+ * toute la branche. Même règle que `platform.node_level_of`.
  */
-function floorOf(placed: PlacedOwner | null): number {
-  if (placed?.owner.kind === "user") return placed.depth
-  return placed?.owner.kind === "org" ? 0 : 1
+function floorOf(placed: PlacedOwner | null, lineage: readonly NodeFact[]): number {
+  const owner = placed?.owner
+  if (owner?.kind === "user") return placed?.depth ?? 0
+  if (owner?.kind === "org") return 0
+  const folder = owner?.teamId ? lineage.find((node) => node.folderOf === owner.teamId) : undefined
+  return folder ? nodeDepth(folder.path) : 1
 }
 
 /** Propriétaire effectif (H52) : le sien, sinon celui de l'ancêtre le plus proche qui en porte un. */
@@ -252,7 +261,7 @@ export function nodeLevelOf(caller: Caller, chain: NodeChain): AccessLevel {
   if (owner?.kind === "user" && owner.userId === caller.userId) return MANAGE
   // D5, H61, N35 : dans un espace personnel, seules comptent les règles posées sur le nœud qui porte
   // la personne comme propriétaire, ou en dessous ; sous une équipe, une règle de la racine est ignorée.
-  const floor = floorOf(placed)
+  const floor = floorOf(placed, lineage)
   // ADR-014 : une règle d'organisation ne compte pas dans un espace personnel (HN-E05S10e-13).
   const orgCounts = owner?.kind !== "user"
   // (1) administrateur, ou staff avec un accès en cours : gestion, sauf dans un espace personnel.
@@ -284,7 +293,7 @@ export function nodeLevelOf(caller: Caller, chain: NodeChain): AccessLevel {
 function countedRules(chain: NodeChain): RuleFact[] {
   const lineage = lineageOf(chain)
   const placed = placedOwner(chain, lineage)
-  const floor = floorOf(placed)
+  const floor = floorOf(placed, lineage)
   const orgCounts = placed?.owner.kind !== "user"
   const depths = new Map(lineage.map((n) => [n.id, nodeDepth(n.path)]))
   return chain.rules.filter((rule) => (depths.get(rule.targetId) ?? -1) >= floor && (orgCounts || rule.org !== true))

@@ -117,7 +117,7 @@ beforeEach(() => {
   vi.mocked(getPlatformIdentitySafely).mockResolvedValue(connecte())
   vi.mocked(loadNode).mockResolvedValue(vueDuNoeud({ level: 3 }))
   vi.mocked(visibleTree).mockResolvedValue({ tree: ARBRE, truncated: false })
-  vi.mocked(listTeams).mockResolvedValue([{ id: "t-ventes", slug: "ventes", name: "Ventes", leadName: "Léa Martin", members: [] }])
+  vi.mocked(listTeams).mockResolvedValue([{ id: "t-ventes", slug: "ventes", name: "Ventes", folder: "ventes", leadName: "Léa Martin", members: [] }])
   vi.mocked(listMembers).mockResolvedValue([])
   vi.mocked(listNodeRules).mockResolvedValue(REGLES)
   vi.mocked(nodeLinks).mockResolvedValue({ links_out: [], links_out_total: 0, links_in: [], links_in_total: 0 })

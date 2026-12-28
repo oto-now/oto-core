@@ -83,7 +83,8 @@ async function managedNode(db: PlatformDb, identity: Identity, path: string): Pr
  */
 async function refuseUnshareable(db: PlatformDb, identity: Identity, node: NodeRow): Promise<Owner | null> {
   const structure = await structureOf(db, identity, node)
-  if (structure) {
+  // Un dossier qui range celui d'une équipe se partage : ses sous-contenus se servent au niveau de qui partage.
+  if (structure && structure.kind !== "holder") {
     const reasons: Record<typeof structure.kind, string> = {
       root: "it is the root of the tree.",
       private: "it holds the personal spaces.",

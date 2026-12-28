@@ -45,6 +45,8 @@ type NodeRow = {
   owner_kind: string | null
   owner_team_id: string | null
   owner_user_id: string | null
+  /** L'équipe dont il est le dossier (`teams.root_node_id`). */
+  folder_of: string | null
 }
 
 type RuleRow = { subject_team_id: string | null; subject_user_id: string | null; subject_org: boolean; level: string }
@@ -80,7 +82,7 @@ function ownerOf(row: OwnerColumns): Owner {
 }
 
 function nodeFact(row: NodeRow): NodeFact {
-  return { id: row.id, orgId: row.org_id, path: row.path, owner: row.owner_kind === null ? null : ownerOf(row) }
+  return { id: row.id, orgId: row.org_id, path: row.path, owner: row.owner_kind === null ? null : ownerOf(row), folderOf: row.folder_of }
 }
 
 function ruleFact(targetId: string, row: RuleRow): RuleFact {
@@ -108,7 +110,9 @@ type ChainFacts = { targets: NodeRow[]; byPath: Map<string, NodeFact>; rules: No
 async function readChainFacts(sql: Tx, orgId: string, ids: readonly string[], trashed: boolean): Promise<ChainFacts> {
   const [facts] = await sql<{ targets: NodeRow[]; ancestors: NodeRow[]; rules: NodeRuleRow[] }[]>`
     with targets as (
-      select id, org_id, path, owner_kind, owner_team_id, owner_user_id from platform.nodes
+      select id, org_id, path, owner_kind, owner_team_id, owner_user_id,
+             (select t.id from platform.teams t where t.root_node_id = nodes.id) as folder_of
+        from platform.nodes
        where org_id = ${orgId} and id = any(${ids}::uuid[]) and (deleted_at is null or ${trashed})
     ), wanted as (
       select above.path from targets
@@ -119,7 +123,9 @@ async function readChainFacts(sql: Tx, orgId: string, ids: readonly string[], tr
            from generate_series(1, cardinality(string_to_array(targets.path, '/')) - 1) as depth
        ) as above
     ), ancestors as (
-      select id, org_id, path, owner_kind, owner_team_id, owner_user_id from platform.nodes
+      select id, org_id, path, owner_kind, owner_team_id, owner_user_id,
+             (select t.id from platform.teams t where t.root_node_id = nodes.id) as folder_of
+        from platform.nodes
        where org_id = ${orgId} and path in (select path from wanted) and path not in (select path from targets)
     ), rules as (
       select id, node_id, subject_team_id, subject_user_id, subject_org, level from platform.access_rules

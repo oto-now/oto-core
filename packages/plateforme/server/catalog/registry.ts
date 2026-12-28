@@ -14,6 +14,7 @@ import { mailCreateDraft, mailSendDraft } from "../connectors/simulated/mail"
 import { fileKeep } from "../files/keep-function"
 import { jobRead } from "../jobs/read-function"
 import { memberFunctions } from "../member-functions"
+import { teamFromFolderFunction } from "../team-from-folder-function"
 import { nodeDescribe } from "../nodes/describe"
 import { nodeDiscardDraft } from "../nodes/discard"
 import { nodeMove } from "../nodes/move-function"
@@ -102,6 +103,7 @@ export function packageFunctions(): CatalogFunction[] {
     teamSharesFunction,
     // Les membres et les équipes d'une organisation, sous le jeton de la personne qui agit.
     ...memberFunctions,
+    teamFromFolderFunction,
     // La rédaction d'un connecteur privé, servie à l'équipe plateforme seule (`staffOnly`).
     privateApiRead,
     privateApiSave,
