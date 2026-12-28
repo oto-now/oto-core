@@ -1,8 +1,10 @@
-// Les lignes du journal d'une autre personne, jugées sur le droit que leur lecteur a aujourd'hui sur les pages qu'elles
-// nomment. Le chemin d'une page ne dit pas qui la lit : une page privée se range sous le dossier d'une équipe, un ancien
-// chemin mène à une page devenue privée. Sans ce module, le journal servirait le contenu d'une page que son lecteur n'ouvre pas.
+// Ce que le lecteur du journal voit des lignes d'une autre personne : le contenu d'un appel de connecteur reste à son auteur ;
+// celui des autres se juge sur le droit que le lecteur a aujourd'hui sur les pages nommées. Le chemin d'une page ne dit pas qui
+// la lit : une page privée se range sous le dossier d'une équipe, un ancien chemin mène à une page devenue privée. Sans ce
+// module, le journal servirait le contenu d'une page que son lecteur n'ouvre pas.
 import { NODE_PATH_PATTERN } from "../schemas"
 import { ACCESS_LEVELS, nodeLevels } from "./access"
+import { ACT_SUFFIX, packageFunctions } from "./catalog/registry"
 import type { PlatformDb } from "./db"
 import { inTransaction } from "./errors"
 import { HELP_PATH } from "./help"
@@ -26,6 +28,8 @@ const PAGE_TOOLS: ReadonlySet<string> = new Set(["write", "read", "admin_node"])
 const NO_PAGE: ReadonlySet<string> = new Set([FUNCTIONS_PATH, HELP_PATH, "journal"])
 /** Un nom de fonction, que `read` décrit ou exécute. */
 const FUNCTION_NAME = /^[a-z0-9_]+\.[a-z0-9_.]+$/
+/** Une fonction du paquet qui envoie hors d'oto, comme un connecteur. */
+const SENDS_OUT = "mail"
 /** Un chemin tient en 1 000 caractères en base (`nodes_guard`). */
 const PATH_CHARS = 1000
 /** La page que nomment des arguments coupés : leur premier argument seulement, une cellule peut s'appeler `path`. */
@@ -44,9 +48,22 @@ function pagesOfCall(args: unknown): string[] {
   return [...texts(fields.path), ...texts(fields.table), ...texts(fields.paths), ...texts(fields.parent), ...listed]
 }
 
-/** Ce que la ligne dit toucher, et qu'il faut lire pour la voir ; `null` quand elle touche une page sans dire laquelle. */
+/**
+ * L'appel servi d'une fonction qui n'est pas du paquet : ce qu'il envoie (un message, une recherche) peut venir d'une page
+ * sans la nommer. Tout nom inconnu compte pour un connecteur : une fonction retirée, ou d'un connecteur privé.
+ */
+function isConnectorCall({ tool, target, is_error }: Pick<JudgedLine, "tool" | "target" | "is_error">): boolean {
+  if (is_error || (tool !== "call" && tool !== "read")) return false
+  if (target === null || !FUNCTION_NAME.test(target)) return tool === "call"
+  const [prefix] = target.split(".")
+  const connector = prefix.endsWith(ACT_SUFFIX) ? prefix.slice(0, -ACT_SUFFIX.length) : prefix
+  return connector === SENDS_OUT || !packageFunctions().some((fn) => fn.connector === connector)
+}
+
+/** Ce que la ligne dit toucher, et qu'il faut lire pour la voir ; `null` quand rien ne le prouve : une page tue, ou un envoi par un connecteur. */
 export function pagesTouched(line: Pick<JudgedLine, "tool" | "target" | "is_error" | "args">): string[] | null {
   const { target, args } = line
+  if (isConnectorCall(line)) return null
   // Un refus construit ne porte aucun contenu : seuls les chemins qu'il nomme se jugent.
   if (target !== null && PAGE_FUNCTION.test(target)) {
     const pages = pagesOfCall(args)
@@ -106,6 +123,6 @@ export async function withheldLines(db: PlatformDb, identity: Identity, lines: r
     return place === undefined || !place.readable || place.since > Date.parse(line.ts)
   }
   const content = judged.filter(({ line, touched, named }) => touched === null || touched.some(unread(line)) || named.some((path) => places.get(path)?.readable === false))
-  const target = judged.filter(({ line, touched }) => line.target !== null && PAGE_TOOLS.has(line.tool) && (touched === null || (touched.includes(line.target) && unread(line)(line.target))))
+  const target = judged.filter(({ line, touched }) => line.target !== null && PAGE_TOOLS.has(line.tool) && !FUNCTION_NAME.test(line.target) && (touched === null || (touched.includes(line.target) && unread(line)(line.target))))
   return { content: new Set(content.map(({ line }) => line.id)), target: new Set(target.map(({ line }) => line.id)) }
 }
