@@ -449,7 +449,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
       const ventes = o.teams.ventes
       expect(await journal(p.path)).toEqual([
         { tool: "POST comments", user_id: marc, team_id: ventes, is_error: false, error: null },
-        { tool: "POST comments", user_id: o.people.paul.id, team_id: null, is_error: true, error: `not_found: Unknown path ${p.path}.` },
+        // Un geste refusé ne garde que son code : ni corps ni message.
+        { tool: "POST comments", user_id: o.people.paul.id, team_id: null, is_error: true, error: "not_found" },
         { tool: "PATCH comments", user_id: marc, team_id: ventes, is_error: false, error: null },
         { tool: "PATCH comment-threads", user_id: marc, team_id: ventes, is_error: false, error: null },
         { tool: "PATCH comment-threads", user_id: marc, team_id: ventes, is_error: false, error: null },

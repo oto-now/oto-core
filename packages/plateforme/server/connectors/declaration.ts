@@ -21,6 +21,7 @@ import { authHeader, prepareAuth, RUN_AUTH_KINDS, type PreparedAuth } from "./au
 import { keylessAccessesProblem } from "./keyless"
 import { bodyArgumentProblem } from "./body-argument"
 import { bodyListProblem } from "./body-list"
+import { pathSlashesProblem } from "./path-argument"
 import { messageProblem } from "./message-declaration"
 import { bodyArguments, bodyTableProblem, bodyTableShaped } from "./body-table"
 import { HOST_CONSENT_CONNECTOR, type ConnectorDefinition, type ConnectorFunctionDefinition, type ConnectorView, type OAuthApplication } from "./definition"
@@ -122,7 +123,7 @@ function requestProblem(definition: ConnectorView, fn: ConnectorFunctionDefiniti
     return `${fn.name}: request needs a method (GET, POST, PUT, PATCH, DELETE) and a path starting with /.`
   }
   const shaped = isJsonObject(spec.query) && (bodyTableShaped(spec.body) || typeof spec.body === "string") && isJsonObject(spec.headers) && Array.isArray(spec.pathParams)
-  const shape = shaped ? (bodyArgumentProblem(fn) ?? bodyTableProblem(fn) ?? bodyListProblem(fn) ?? messageProblem(fn)) : `${fn.name}: request needs pathParams, query, body (a map, or the argument that is the whole body) and headers.`
+  const shape = shaped ? (bodyArgumentProblem(fn) ?? bodyTableProblem(fn) ?? bodyListProblem(fn) ?? messageProblem(fn) ?? pathSlashesProblem(fn)) : `${fn.name}: request needs pathParams, query, body (a map, or the argument that is the whole body) and headers.`
   if (shape) return shape
   const properties = isJsonObject(fn.schema.properties) ? fn.schema.properties : {}
   const inPath = [...spec.path.matchAll(/\{([^{}]+)\}/g)].map((match) => match[1])
@@ -226,8 +227,7 @@ function compiledFunction(definition: ConnectorDefinition, fn: ConnectorFunction
 function functionTimeoutProblem(definition: ConnectorDefinition, fn: ConnectorFunctionDefinition): string | null {
   const timeout = fn.timeoutMs
   if (timeout === undefined) return null
-  const bounded = Number.isInteger(timeout) && timeout >= FUNCTION_TIMEOUT_MIN_MS && timeout <= TIMEOUT_MAX_MS
-  if (!bounded) return `${fn.name}: timeoutMs must be an integer from ${FUNCTION_TIMEOUT_MIN_MS} to ${TIMEOUT_MAX_MS}.`
+  if (!Number.isInteger(timeout) || timeout < FUNCTION_TIMEOUT_MIN_MS || timeout > TIMEOUT_MAX_MS) return `${fn.name}: timeoutMs must be an integer from ${FUNCTION_TIMEOUT_MIN_MS} to ${TIMEOUT_MAX_MS}.`
   return timeout === definition.timeoutMs ? `${fn.name}: timeoutMs equals the connector's (${timeout}): it says nothing, drop it.` : null
 }
 

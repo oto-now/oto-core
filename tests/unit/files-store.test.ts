@@ -146,7 +146,7 @@ describe("S3 adapter", () => {
     expect(url.searchParams.get("X-Amz-Signature")).toBe("aeeed9bbccd4d02ee5c0109b86d86835f995330da4c265957d157751f604d404")
   })
 
-  it("should sign content-length and content-type in an upload URL of 5 minutes, under <endpoint>/<bucket>/<key>", async () => {
+  it("should sign content-length, content-type and if-none-match in an upload URL of 5 minutes, under <endpoint>/<bucket>/<key>", async () => {
     const store = s3FileStore({ ...AWS_EXAMPLE, endpoint: "https://s3.fr-par.scw.cloud/", bucket: "plateforme-essai", region: "fr-par" })
     const { url, headers } = await store.uploadUrl(objectKey(ORG, FILE), { size: 1234, mime: "text/csv" })
     const signed = new URL(url)
@@ -158,8 +158,8 @@ describe("S3 adapter", () => {
     }).toEqual({
       path: `/plateforme-essai/${ORG}/${FILE}`,
       expires: "300",
-      signedHeaders: "content-length;content-type;host",
-      headers: { "content-type": "text/csv" },
+      signedHeaders: "content-length;content-type;host;if-none-match",
+      headers: { "content-type": "text/csv", "if-none-match": "*" },
     })
   })
 

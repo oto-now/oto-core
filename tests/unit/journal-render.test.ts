@@ -163,7 +163,7 @@ describe("read journal: a call on another person's personal space (D44, M14)", (
     expect(served.text.split("\n").slice(2)).toEqual([
       "1. 14:02:07 write private/lea · 180 ms · OK",
       "2. 14:03:40 write · 180 ms · ERROR stale_revision",
-      "   args not shown: call on another person's personal space",
+      "   args not shown: only the person who made this call reads them",
     ])
     const fields = { target: null, team: null, account: null, duration_ms: 180, args: null, args_hidden: true }
     expect(served.data?.calls).toEqual([

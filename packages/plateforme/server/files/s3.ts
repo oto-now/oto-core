@@ -13,7 +13,7 @@ import type { AwsClient } from "aws4fetch"
 import { bucketBase, listKeys, OPERATION_TIMEOUT_MS, removeObject, s3Client, storageFailure, type StorageConfig } from "../../cli/storage.mjs"
 import { sendableBytes } from "../bytes"
 import { PlatformConfigError } from "../db"
-import { READ_URL_SECONDS, UPLOAD_URL_SECONDS, type FileStore, type ObjectHead, type ObjectResponse } from "./store"
+import { READ_URL_SECONDS, UPLOAD_URL_SECONDS, WRITE_ONCE, type FileStore, type ObjectHead, type ObjectResponse } from "./store"
 
 export { s3Client }
 
@@ -27,7 +27,7 @@ type SignOptions = { method: string; headers?: Record<string, string>; query?: R
 
 /**
  * Une URL présignée (signature dans la requête, `X-Amz-Expires` en secondes). Les en-têtes passés sont tous
- * signés (`allHeaders`) : `content-type` et `content-length` d'un envoi, que `aws4fetch` laisse sinon hors de
+ * signés (`allHeaders`) : `content-type`, `content-length` et `if-none-match` d'un envoi, que `aws4fetch` laisse sinon hors de
  * la signature. Un espace de la requête sort en `%20`, jamais en `+`, que S3 ne relit pas comme un espace : la
  * sérialisation d'`URLSearchParams` écrit `+` pour un espace et `%2B` pour un `+`, le remplacement est sûr.
  */
@@ -88,9 +88,9 @@ export function s3FileStore(config: S3Config): FileStore {
 
   return {
     async uploadUrl(key: string, object: ObjectHead) {
-      const headers = { "content-type": object.mime, "content-length": String(object.size) }
-      const url = await presign(client, objectUrl(key), { method: "PUT", headers, seconds: UPLOAD_URL_SECONDS })
-      return { url, headers: { "content-type": object.mime } }
+      const headers = { "content-type": object.mime, ...WRITE_ONCE }
+      const url = await presign(client, objectUrl(key), { method: "PUT", headers: { ...headers, "content-length": String(object.size) }, seconds: UPLOAD_URL_SECONDS })
+      return { url, headers }
     },
 
     readUrl(key: string, response: ObjectResponse) {

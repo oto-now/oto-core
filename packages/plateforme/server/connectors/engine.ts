@@ -1,7 +1,7 @@
 // Le moteur des connecteurs décrits (`connecteurs-et-comptes.md` § Moteur des connecteurs décrits) : il exécute une
 // fonction déclarée par l'hôte à partir de sa seule définition. Contrôles des arguments (`checks`) avant tout envoi ;
 // requête composée (en-têtes du connecteur, résolus sur les réglages du compte, puis constantes et arguments de la fonction, authentification en dernier ;
-// chemin aux `{param}` encodés ; query, listes selon `queryArrays` ; corps JSON quelle que soit la méthode, en table
+// chemin aux `{param}` contrôlés et encodés (`path-argument.ts`) ; query, listes selon `queryArrays` ; corps JSON quelle que soit la méthode, en table
 // emboîtée ou non ; `encode: json`) ; pagination suivie quand l'agent passe `all_pages` ; contrôles de la réponse
 // (`expect`) ; sortie taillée (`output`, chemins de `strip` compris, `output.ts`) et texte du résultat composé ici ;
 // table d'erreurs de la fonction (`error-table.ts`) ; adresse résolue sur les réglages du compte et sur son identité
@@ -26,6 +26,7 @@ import { requestJson, type ApiRequest, type ConnectorApi, type Fetch, type Resig
 import { declaredLevels, refuseUnserved } from "./levels"
 import { metered, type RequestMeter } from "./request-meter"
 import { messageFor, withMessage, type SentMessage } from "./message-call"
+import { pathArgument } from "./path-argument"
 import { consumeSent, uploadOf, type TransitFiles, type Upload } from "./multipart"
 import { shaped } from "./output"
 import { serviceAccountLevel } from "./service-account"
@@ -206,10 +207,7 @@ function buildRequest(
   const { connector, fn } = prepared
   const spec = fn.request
   const placed = (argument: string): unknown => placedValue(fn, args, argument)
-  const path = spec.path.replace(/\{([^{}]+)\}/g, (_whole, name: string) => {
-    if (args[name] === undefined || args[name] === null) throw new PlatformError("invalid_arguments", `${servedName(fn)}: argument ${name} is required.`)
-    return encodeURIComponent(asText(args[name]))
-  })
+  const path = spec.path.replace(/\{([^{}]+)\}/g, (_whole, name: string) => pathArgument(fn, name, args[name], prepared.guarded === true))
   const headers: Record<string, string> = {}
   const setHeader = (name: string, value: string) => {
     headers[name.toLowerCase()] = value

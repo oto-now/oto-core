@@ -136,7 +136,7 @@ export function toInputSchema(schema: z.ZodObject): Record<string, unknown> {
  * (`additionalProperties: false`), nommée avec les clés de l'outil : retirée en silence, un `text` passé à `write`
  * créait une page vide. De même dans une opération de `write` (`ops.<rang>`), nommée avec les clés d'une opération.
  */
-export function parseInput<S extends z.ZodObject>(schema: S, args: unknown): { data: z.output<S> } | { issues: string } {
+export function parseInput<S extends z.ZodObject>(schema: S, args: unknown): { data: z.output<S> } | { issues: string; fields: readonly { path: readonly PropertyKey[] }[] } {
   const result = schema.strict().safeParse(args)
   // `strict()` ne change que le sort des clés inconnues : la sortie est celle de `schema`, que TypeScript ne relie pas.
   if (result.success) return { data: result.data as z.output<S> }
@@ -147,5 +147,5 @@ export function parseInput<S extends z.ZodObject>(schema: S, args: unknown): { d
     const where = issue.path.length === 0 ? "" : `${issue.path.map(String).join(".")}: `
     return `${where}unknown ${issue.keys.length > 1 ? "keys" : "key"} ${boundedList(issue.keys.map((key) => `« ${cut(key, MAX_KEY_CHARS)} »`))}; keys: ${accepted}`
   })
-  return { issues: boundedList(problems, "; ") }
+  return { issues: boundedList(problems, "; "), fields: result.error.issues }
 }

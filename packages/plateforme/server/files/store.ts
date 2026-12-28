@@ -3,7 +3,7 @@
 // adaptateur en mémoire pour les tests (`memory.ts`). L'hôte le configure par cinq variables ; sans l'une
 // d'elles, `fileStore()` rend `null` et les fichiers sont désactivés, tout le reste fonctionne. Les clés
 // d'accès restent dans `server/` : jamais dans `ui/`, jamais la clé secrète de la base, réservée à l'outillage.
-import { STORAGE_VARIABLES, storageConfig } from "../../cli/storage.mjs"
+import { STORAGE_VARIABLES, storageConfig, TRANSIT_PREFIX } from "../../cli/storage.mjs"
 import { PlatformError } from "../errors"
 import { s3FileStore } from "./s3"
 
@@ -18,8 +18,9 @@ export type ObjectResponse = { contentType: string; disposition: string; /** Dur
 
 export type FileStore = {
   /**
-   * URL présignée d'envoi (`PUT`), valable `UPLOAD_URL_SECONDS` ; `content-length` et `content-type` y sont
-   * signés (ADR-016 § 4). `headers` : ce que l'envoi doit porter (le navigateur pose seul `content-length`).
+   * URL présignée d'envoi (`PUT`), valable `UPLOAD_URL_SECONDS`, pour un seul envoi : `content-length`, `content-type` et
+   * `WRITE_ONCE` y sont signés (ADR-016 § 4), et le stockage répond 412 dès que l'objet existe. `headers` : ce que l'envoi
+   * doit porter (le navigateur pose seul `content-length`).
    */
   uploadUrl(key: string, object: ObjectHead): Promise<{ url: string; headers: Record<string, string> }>
   /** URL présignée de lecture (`GET`), valable `READ_URL_SECONDS`, type et disposition signés. */
@@ -42,12 +43,31 @@ export type FileStore = {
 /** 5 minutes pour envoyer (ADR-016 § 4). */
 export const UPLOAD_URL_SECONDS = 300
 
+/** L'écriture conditionnelle d'un envoi : elle ne passe que si aucun objet n'est à cette adresse (`If-None-Match`, RFC 9110). */
+export const WRITE_ONCE = { "if-none-match": "*" } as const
+
 /** 60 secondes pour lire (ADR-016 § 5) : une URL rejouable par qui la détient, le temps d'une redirection. */
 export const READ_URL_SECONDS = 60
 
 /** La clé d'un objet : `<org_id>/<id>`, jamais le nom d'origine (`uploads-patterns.md § Nommage du chemin`). */
 export function objectKey(orgId: string, fileId: string): string {
   return `${orgId}/${fileId}`
+}
+
+/**
+ * La clé de l'objet d'un fichier en transit rangé à part : `transit/<org_id>/<id>`. L'hôte y pose une règle d'expiration
+ * qui ne vise que ce préfixe ; aucun fichier joint n'y est jamais (`files_transit_object_check`).
+ */
+export function transitKey(orgId: string, fileId: string): string {
+  return `${TRANSIT_PREFIX}${objectKey(orgId, fileId)}`
+}
+
+/** Un fichier et le lieu de son objet, dit par sa ligne (`files.transit_object`) ; absent, l'adresse d'un fichier joint. */
+export type StoredFile = { id: string; transit_object?: boolean }
+
+/** La clé de l'objet d'un fichier, joint ou en transit, selon sa ligne. */
+export function fileKey(orgId: string, file: StoredFile): string {
+  return file.transit_object ? transitKey(orgId, file.id) : objectKey(orgId, file.id)
 }
 
 /**
