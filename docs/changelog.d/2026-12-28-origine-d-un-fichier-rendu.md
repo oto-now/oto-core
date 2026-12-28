@@ -1,0 +1,5 @@
+## [2026-12-28] — Fichier rendu par un tiers : une origine déclarée (`output.file.origin`)
+**À appliquer :** dans un hôte, monter ce paquet avant toute description qui déclare `output.file.origin` : un paquet antérieur la refuse, et avec elle toute la déclaration de l'hôte.
+**Quoi :** sous `from: url` et `auth: account`, `origin` nomme la seule origine qui reçoit l'authentification du compte au téléchargement, à la place de celle de l'adresse de base. Constante de la description : `https://` et un nom d'hôte exact. Deux refus à la déclaration, `file_origin_not_account` et `file_origin_malformed` ; à l'appel, toute autre adresse est refusée avant le téléchargement (`file_foreign_origin`). Le refus d'une extension non déclarée dit d'ouvrir le fichier chez le tiers.
+**Pourquoi :** certains tiers servent leurs fichiers d'un autre hôte que leur API et y exigent le même jeton ; sans la clé, chaque fichier était refusé.
+**Fichiers :** `packages/plateforme/server/connectors/{definition,file-output}.ts`, `docs/conception/connecteurs-et-comptes.md`, `tests/unit/{connectors-file-output,private-connectors}.test.ts`.

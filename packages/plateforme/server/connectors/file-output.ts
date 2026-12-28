@@ -22,7 +22,7 @@ import { MAX_ANSWER_BYTES, requestDownload, requestFile, requestJson, type ApiRe
 import { DOTTED_PATH } from "./probe-declaration"
 
 const OUTPUT_KEYS = ["items", "strip", "projection", "schema", "file"]
-const FILE_KEYS = ["from", "path", "auth", "types", "name", "maxBytes"]
+const FILE_KEYS = ["from", "path", "auth", "origin", "types", "name", "maxBytes"]
 const NAME_KEYS = ["header", "path", "template"]
 const SHAPING_KEYS = ["items", "strip", "projection", "schema"]
 const FROMS = ["body", "url", "base64", "base64url", "json", "text"]
@@ -34,6 +34,14 @@ const textType = (mime: unknown): boolean => typeof mime !== "string" || mime.st
 const EXTENSION = /^[a-z0-9]{1,16}$/
 /** Un nom d'en-tête HTTP (un `token` de la RFC 9110). */
 const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/
+/**
+ * L'origine déclarée d'un téléchargement : `https://`, puis un nom d'hôte exact d'au moins deux segments, en minuscules
+ * ASCII. Ni port, ni chemin, ni identifiants, ni joker, ni point final ; le dernier segment commence par une lettre :
+ * jamais une adresse IP, sous aucune écriture.
+ */
+const ORIGIN = /^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])$/
+/** Une barre oblique inverse ou un caractère de contrôle : `URL` les réécrit ou les retire sans le dire. */
+const REWRITTEN = /[\\\u0000-\u001f\u007f]/
 /** Les types annoncés qui ne disent rien du fichier, admis quel que soit son type. */
 const NEUTRAL_TYPES = ["application/octet-stream", "binary/octet-stream"]
 /** La première clé de `value` hors de `known`. */
@@ -83,8 +91,9 @@ function nameProblem(fn: ConnectorFunctionDefinition, at: string, file: Record<s
 }
 
 /**
- * Les douze refus codés de la règle 17, jugés avant les autres et dans cet ordre, le message finissant par son code :
- * `output.file` seul (`file_output_not_alone`) ; `auth` avec `url` seulement (`file_auth_not_url`) ; pour `from: text`,
+ * Les quatorze refus codés de la règle 17, jugés avant les autres et dans cet ordre, le message finissant par son code :
+ * `output.file` seul (`file_output_not_alone`) ; `auth` avec `url` seulement (`file_auth_not_url`) ;
+ * `origin` sous `auth: account` seulement (`file_origin_not_account`) et bien formée (`file_origin_malformed`) ; pour `from: text`,
  * des types de texte seulement, `text/*` ou `application/json` (`file_text_types`), 4 Mo au plus (`file_text_max_bytes`) ;
  * hors `from: json`, les cinq de l'argument `{file_name}` qui finit le gabarit du nom (`fileNameProblem`) ; pour
  * `from: json`, sans `types` (`file_json_types`), nommé par son gabarit seul, fini par `.json` (`file_json_name`), 4 Mo
@@ -94,6 +103,10 @@ function codedProblem(fn: ConnectorFunctionDefinition, at: string, output: Recor
   const shaping = SHAPING_KEYS.find((key) => output[key] !== undefined)
   if (shaping !== undefined) return `${at} excludes items, strip, projection and schema: ${shaping} (file_output_not_alone).`
   if (file.auth !== undefined && file.from !== "url") return `${at} auth is for url only (file_auth_not_url).`
+  if (file.origin !== undefined) {
+    if (file.auth !== "account") return `${at} origin is for auth account only (file_origin_not_account).`
+    if (typeof file.origin !== "string" || !ORIGIN.test(file.origin)) return `${at} origin must be https:// and one exact host name, lowercase, without port or path (file_origin_malformed).`
+  }
   if (file.from === "text") {
     const declared = isJsonObject(file.types) ? Object.values(file.types).flatMap((mimes) => (Array.isArray(mimes) ? mimes : [])) : []
     if (!declared.every(textType)) return `${at} from text declares types of text only, text/* or application/json (file_text_types).`
@@ -112,7 +125,7 @@ function codedProblem(fn: ConnectorFunctionDefinition, at: string, output: Recor
 /**
  * Le problème de la sortie d'une fonction ; `null` : aucun. Toute clé d'`output` hors de celles que le paquet exécute est
  * refusée, jamais ignorée : un paquet qui ignorerait `file` rendrait l'adresse signée. Puis `output.file`, comme la règle
- * 17 de la fabrique : ses douze refus codés d'abord (`codedProblem`), puis ni pagination, ni travail asynchrone ni
+ * 17 de la fabrique : ses quatorze refus codés d'abord (`codedProblem`), puis ni pagination, ni travail asynchrone ni
  * relève ; `path` exigé avec `url`, `base64` et `base64url`, facultatif avec `json` et `text`, refusé avec `body` ; `header` avec
  * `body` ou `url`, `name.path` hors `body` ; gabarit sur les arguments requis, fini par une extension déclarée ou par `{file_name}` ; extensions et
  * types MIME bien formés, jamais un type qu'un navigateur rend ; `maxBytes` de 1 à 50 Mo ; `expect` refusé avec `body`.
@@ -200,7 +213,7 @@ function refusalsOf(prepared: PreparedFunction, file: ConnectorFileOutput) {
       refused(
         "invalid_arguments",
         "file_extension_refused",
-        `${FILE_NAME_ARGUMENT} must end with a declared extension (${Object.keys(typesOf(file)).map((extension) => `.${extension}`).join(", ")}). Nothing was kept.`,
+        `${FILE_NAME_ARGUMENT} must end with a declared extension (${Object.keys(typesOf(file)).map((extension) => `.${extension}`).join(", ")}): open another type of file in ${label} itself. Nothing was kept.`,
       ),
   }
 }
@@ -228,6 +241,16 @@ function addressOf(value: string): URL | null {
   } catch {
     return null
   }
+}
+
+/**
+ * L'authentification du compte ne part que vers une origine : celle déclarée (`origin`), sinon celle de l'adresse de
+ * base. Sous `origin`, le texte reçu commence aussi par elle, suivie de `/`, sans rien que l'analyse réécrirait :
+ * identifiants, port, même celui par défaut, et barre oblique inverse sont refusés, jamais normalisés.
+ */
+function ownOrigin(file: ConnectorFileOutput, value: string, url: URL, baseUrl: string): boolean {
+  if (file.origin === undefined) return url.origin === new URL(baseUrl).origin
+  return value.startsWith(`${file.origin}/`) && !REWRITTEN.test(value) && url.origin === file.origin
 }
 
 /** Une adresse qui se télécharge : `https`, sans identifiants. */
@@ -284,7 +307,7 @@ const encodedSize = (bytes: number) => 4 * Math.ceil(bytes / 3)
  * requête de `requestJson`, qui demande les types déclarés et rend les octets. `url` : la réponse JSON (ses `expect`
  * joués), puis l'adresse au chemin `path`, téléchargée par le transport gardé (`https`, hôte public, aucune
  * redirection), sans authentification, ou, sous `auth: account`, avec celle du compte vers l'origine de l'adresse de
- * base seulement. `base64`, `base64url` : la réponse JSON lue jusqu'à la taille encodée de `maxBytes` au-delà des 4 Mo
+ * base seulement, ou, si elle est déclarée, vers `origin` seulement. `base64`, `base64url` : la réponse JSON lue jusqu'à la taille encodée de `maxBytes` au-delà des 4 Mo
  * d'une réponse ordinaire, le champ décodé strictement. `json` : la réponse JSON (4 Mo au plus, sinon `file_too_large` ;
  * illisible, `file_unreadable`), ses `expect` joués, entière ou sa branche au chemin `path`, écrite par `JSON.stringify`
  * et bornée par `maxBytes`, nommée par son gabarit, sans contrôle du type annoncé. `text` : la réponse JSON lue comme pour
@@ -336,7 +359,7 @@ async function readFile(prepared: PreparedFunction, file: ConnectorFileOutput, a
     if (typeof value !== "string") throw fail.unreadable("a file address that is not text")
     const url = addressOf(value)
     // L'origine d'abord : sous le compte, une adresse hors de l'API (en `http` sur le même hôte aussi) n'est pas la sienne.
-    if (url && file.auth === "account" && url.origin !== new URL(api.baseUrl).origin) throw fail.foreign()
+    if (url && file.auth === "account" && !ownOrigin(file, value, url, api.baseUrl)) throw fail.foreign()
     if (!url || !downloadable(url)) throw fail.address()
     const headers: Record<string, string> = { accept }
     if (file.auth === "account") {

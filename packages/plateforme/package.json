@@ -24,6 +24,7 @@
     "api",
     "server",
     "migrations",
+    "droits",
     "cli",
     "widgets",
     "CHANGELOG.md",
@@ -41,6 +42,7 @@
     "./api": "./api/index.ts",
     "./server": "./server/index.ts",
     "./migrations/*": "./migrations/*",
+    "./droits/*": "./droits/*",
     "./widgets": "./widgets/index.ts",
     "./package.json": "./package.json"
   },
