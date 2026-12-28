@@ -108,6 +108,7 @@ const RESERVED: Record<string, string> = {
   "platform.preview_host_seats(uuid,text,integer)": "the ceiling read from the host or projected by its server, previewed without a caller (previewHostSeats)",
   "platform.host_seats_usage(uuid,text)": "the seats of an organisation counted without a caller, for the host's server (hostSeatsUsage)",
   "platform.pending_hosted_releases(text)": "the released ids of every organisation, judged on accounts no caller can all see, for the host's server (pendingHostedReleases)",
+  "platform.keep_hosted_account(uuid)": "the reactivation of a linked account, decided by the server (enableAccount, keepConsent)",
   "platform.settle_hosted_release(text,text)": "the deletion at the third party done by the host's server, without a caller (settleHostedRelease)",
   "platform.release_seat_accounts(uuid,uuid,text)": "the release of ids at the third party, judged on accounts of other organisations the caller cannot see (removeConnectorSeat)",
   "platform.signup_org(text,text,text,text[])": "the addresses given by the host",

@@ -938,6 +938,11 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   personne ne refuse plus la liaison ; la signature à cinq paramètres, re-versionnée, l'appelle avec `p_named` faux et
   garde son comportement. Additif, aucune ligne réécrite ; le paquet sans elle échoue au retour de tout branchement
   hébergé. Rien à relancer avant. Rollback dans le fichier.
+- `20261228180000_platform_compte_reactive_hors_file.sql` (connecteurs et comptes § Sièges désignés) :
+  `keep_hosted_account(compte)`, `security definer` accordée au rôle du serveur seul : le compte relié qu'une réactivation
+  va écrire sort de `hosted_releases`, sous le verrou de son identifiant. Une reprise unique en sort les identifiants
+  qu'un compte en usage porte déjà. Additif ; le paquet sans elle échoue à la réactivation d'un compte. Rien à relancer
+  avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

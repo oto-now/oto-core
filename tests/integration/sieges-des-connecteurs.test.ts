@@ -12,6 +12,8 @@ import { handlePlateforme } from "@otomata_tech/oto_platform/api"
 import {
   assignConnectorSeat,
   createTeam,
+  disableAccount,
+  enableAccount,
   hostSeatsUsage,
   listConnectorSeats,
   orgConnectorSeats,
@@ -357,6 +359,73 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
 
     expect(await linkedIn(o.org.id)).toEqual([{ linked_id: linked, status: "active", status_reason: null }])
     expect(await queued()).toEqual([])
+  })
+
+  it("should take an id out of the queue when its account is enabled again, and keep it out once its person disables it", async () => {
+    const { lea, claire } = o.people
+    limit({ host_seats_max: { [CONNECTOR]: 2 } })
+    const [linked, other] = [`x-${hex(4)}`, `y-${hex(4)}`]
+    for (const person of [lea, claire]) await assign(person)
+    await link(o.org.id, lea, linked)
+    await link(o.org.id, claire, other)
+    for (const person of [lea, claire]) await removeConnectorSeat(ada().db, ada().identity, { connector: CONNECTOR, userId: person.id })
+    const [{ id }] = await fx.admin<{ id: string }[]>`select id from platform.accounts where org_id = ${o.org.id} and linked_id = ${linked}`
+    const hers = as(lea)
+    await fx.admin`insert into platform.connector_activations (org_id, connector) values (${o.org.id}, ${CONNECTOR}) on conflict do nothing`
+
+    // Refusée sans siège : l'identifiant reste en file.
+    expect((await refusal(enableAccount(hers.db, hers.identity, { account_id: id })))?.code).toBe("forbidden")
+    expect((await queued()).map((row) => row.linked_id).sort()).toEqual([linked, other].sort())
+
+    await assign(lea)
+    expect((await enableAccount(hers.db, hers.identity, { account_id: id })).status).toBe("active")
+    expect(await queued()).toEqual([{ linked_id: other, reason: "seat_removed" }])
+
+    // Désactivé par sa personne, qui garde son siège : rien à supprimer chez le tiers.
+    await disableAccount(hers.db, hers.identity, { account_id: id })
+    expect((await pendingHostedReleases(CONNECTOR)).map((release) => release.linkedId)).toEqual([other])
+    await fx.admin`delete from platform.connector_activations where org_id = ${o.org.id} and connector = ${CONNECTOR}`
+  })
+
+  it("should keep in the queue the id of a person who left the organisation, and of an account out of the caller's reach", async () => {
+    const { lea } = o.people
+    const linked = `x-${hex(4)}`
+    const [{ id }] = await fx.admin<{ id: string }[]>`
+      insert into platform.accounts (org_id, connector, owner_kind, owner_user_id, label, mode, status, linked_id)
+      values (${o.org.id}, ${CONNECTOR}, 'user', ${"00000000-0000-4000-8000-0000000000aa"}, ${`Compte ${hex(4)}`}, 'reel', 'disabled', ${linked}) returning id`
+    await fx.admin`insert into platform.hosted_releases (connector, linked_id, reason) values (${CONNECTOR}, ${linked}, 'member_removed')`
+    await ada().db.tx((sql) => sql`select platform.keep_hosted_account(${id}::uuid)`, "server")
+    expect((await queued()).map((row) => row.linked_id)).toContain(linked)
+
+    // La personne membre, mais l'appelant d'une autre organisation.
+    await fx.admin`update platform.accounts set owner_user_id = ${lea.id} where id = ${id}`
+    const stranger = await fx.createUser({ fullName: `Tiers ${hex(3)}` })
+    await fx.as(stranger).tx((sql) => sql`select platform.keep_hosted_account(${id}::uuid)`, "server")
+    expect((await queued()).map((row) => row.linked_id)).toContain(linked)
+    await ada().db.tx((sql) => sql`select platform.keep_hosted_account(${id}::uuid)`, "server")
+    expect(await queued()).toEqual([])
+  })
+
+  it("should leave in the queue the id of an account deleted while it is being enabled", async () => {
+    const { lea } = o.people
+    const linked = `x-${hex(4)}`
+    await link(o.org.id, lea, linked, "disabled")
+    const [{ id }] = await fx.admin<{ id: string }[]>`select id from platform.accounts where org_id = ${o.org.id} and linked_id = ${linked}`
+    const second = testAdminSql()
+    try {
+      let kept: Promise<unknown> = Promise.resolve()
+      let done = false
+      await second.begin(async (sql) => {
+        await sql`delete from platform.accounts where id = ${id}`
+        kept = ada().db.tx((tx) => tx`select platform.keep_hosted_account(${id}::uuid)`, "server").then(() => (done = true))
+        await new Promise((resolve) => setTimeout(resolve, 400))
+        expect(done).toBe(false)
+      })
+      await kept
+      expect(await queued()).toEqual([{ linked_id: linked, reason: "account_deleted" }])
+    } finally {
+      await second.end({ timeout: 5 })
+    }
   })
 
   it("should make a link wait for a concurrent removal of its person, then refuse it, leaving no active account", async () => {
