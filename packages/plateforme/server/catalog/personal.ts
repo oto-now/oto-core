@@ -85,6 +85,12 @@ function walk(value: unknown, path: Path, into: Set<string>): void {
 }
 
 /**
+ * Toutes les valeurs des arguments d'un appel : ce qu'un refus retient hors du journal tant que leurs places ne se
+ * connaissent pas (fonction inconnue, arguments refusés, appel arrêté à la porte).
+ */
+export const allValues = (args: unknown): string[] => [...jsonLeaves(args)]
+
+/**
  * Les valeurs que les arguments de l'appel portent aux places marquées, telles qu'envoyées (avant toute validation) :
  * chaînes et nombres, à toute profondeur sous la place ; vide sans argument marqué.
  */

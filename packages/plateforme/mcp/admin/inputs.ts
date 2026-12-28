@@ -62,6 +62,13 @@ export const ADMIN_OPS = {
   admin_cell: ["help", "version", "migrations", "health"],
 } as const satisfies Record<AdminToolKey, readonly [string, ...string[]]>
 
+/** Les opérations d'un outil d'administration, celles qu'énumère le champ `op` d'un outil de l'hôte comprises ; aucune sinon. */
+export function opsOf(tool: string, hostTools: readonly { name: string; inputSchema: z.ZodObject }[] = []): readonly string[] {
+  if (Object.hasOwn(ADMIN_OPS, tool)) return ADMIN_OPS[tool as AdminToolKey]
+  const op: unknown = hostTools.find((host) => host.name === tool)?.inputSchema.shape.op
+  return op instanceof z.ZodEnum ? op.options.map(String) : []
+}
+
 const days = (text: string) => z.literal([7, 30, 90]).optional().describe(text)
 
 export const ADMIN_INPUTS = {
