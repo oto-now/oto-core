@@ -24,7 +24,8 @@ export type DirectoryEntry = {
   platformTeam?: true
 }
 
-export type RosterTeam = { id: string; slug: string; name: string }
+/** Une équipe de l'annuaire ; `folder` : le chemin de son dossier (`teams.root_node_id`). */
+export type RosterTeam = { id: string; slug: string; name: string; folder: string }
 
 export type Membership = { teamId: string; userId: string; role: "lead" | "member" }
 
@@ -121,10 +122,12 @@ function entriesOf(rows: readonly DirectoryRow[]): DirectoryEntry[] {
  */
 export async function teamRoster(db: PlatformDb, orgId: string): Promise<{ teams: RosterTeam[]; memberships: Membership[] }> {
   return inTransaction(db, "teamRoster", async (sql) => {
-    const rows = await sql<RosterTeam[]>`select id, slug, name from platform.teams where org_id = ${orgId}`.catch((error) => {
+    const rows = await sql<RosterTeam[]>`
+      select t.id, t.slug, t.name, f.path as folder from platform.teams t join platform.nodes f on f.id = t.root_node_id
+       where t.org_id = ${orgId}`.catch((error) => {
       throw fromDatabaseError(error, "teamRoster: teams")
     })
-    const teams = rows.map((row) => ({ id: row.id, slug: row.slug, name: row.name })).sort((a, b) => a.name.localeCompare(b.name, "fr"))
+    const teams = rows.map((row) => ({ id: row.id, slug: row.slug, name: row.name, folder: row.folder })).sort((a, b) => a.name.localeCompare(b.name, "fr"))
     if (teams.length === 0) return { teams, memberships: [] }
     const links = await sql<{ team_id: string; user_id: string; role: string }[]>`select team_id, user_id, role from platform.team_members
                                                                                  where team_id = any(${teams.map((team) => team.id)}::uuid[])`.catch((error) => {

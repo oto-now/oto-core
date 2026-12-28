@@ -9,7 +9,7 @@
 import type { Identity } from "./identity"
 import type { Tx } from "./sql"
 
-type TeamRef = { id: string; slug: string }
+type TeamRef = { id: string; folder: string }
 
 /**
  * Le nombre de pages à la corbeille que la suppression de l'équipe efface, sous-pages comprises : ce que la confirmation
@@ -20,7 +20,7 @@ export async function trashedNodesCount(sql: Tx, identity: Identity, team: TeamR
     with roots as (
       select path from platform.nodes
        where org_id = ${identity.org.id} and deleted_at is not null
-         and (owner_team_id = ${team.id} or starts_with(path, ${`${team.slug}/`}))
+         and (owner_team_id = ${team.id} or starts_with(path, ${`${team.folder}/`}))
     )
     select count(*)::int as count from platform.nodes n
      where n.org_id = ${identity.org.id} and n.deleted_at is not null and n.owner_kind <> 'user'

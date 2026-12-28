@@ -113,6 +113,8 @@ describe.skipIf(!sqlConfigured)(
       people.claire = await person()
       people.jb = await person()
       people.outsider = await person()
+      // La racine avant les équipes : chacune naît avec son dossier (`teams_tree_sync`), que son identité désigne.
+      await admin`insert into platform.nodes (org_id, path, title, summary, owner_kind) values (${orgA.id}, 'guide', 'Guide', 'La racine.', 'org')`
       await fx.createTeam(orgA.id, { slug: "ventes", name: "Ventes", leadUserId: people.claire.id })
       const conseil = await fx.createTeam(orgA.id, { slug: "conseil", name: "Conseil", leadUserId: people.jb.id })
       await fx.addMember(orgA.id, people.claire.id, {

@@ -39,9 +39,11 @@ export function teamViews(identity: Identity, roster: { teams: RosterTeam[]; mem
  * même transaction que la composition, que leur calcul départage.
  */
 export async function teamPanel(db: PlatformDb, identity: Identity, slug: string): Promise<TeamPanel> {
-  const [roster, directory, rules] = await inTransaction(db, "teamPanel", (sql) =>
-    Promise.all([teamRoster(db, identity.org.id), memberDirectory(db, identity.org.id), readFolderRules(sql, identity.org.id, [slug])]),
-  )
+  const [roster, directory, rules] = await inTransaction(db, "teamPanel", async (sql) => {
+    const [read, people] = await Promise.all([teamRoster(db, identity.org.id), memberDirectory(db, identity.org.id)])
+    const ids = read.teams.filter((one) => one.slug === slug).map((one) => one.id)
+    return [read, people, await readFolderRules(sql, identity.org.id, ids)] as const
+  })
   const team = teamViews(identity, roster, directory).find((one) => one.slug === slug)
   if (!team) throw new PlatformError("not_found", `No team ${slug} in ${identity.org.name}.`)
   const admin = isOrgAdmin(identity)

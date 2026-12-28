@@ -55,7 +55,7 @@ export function accessReport(view: NodeRulesView, orgName: string, link: LinkSta
   // Les invités de l'équipe dont le dossier porte le nœud : sur le dossier même, ses règles propres ; plus bas, hérités.
   const guests = view.teamGuests?.guests ?? []
   const guestOf = view.teamGuests ? `guest of team ${view.teamGuests.team.name}` : ""
-  const onFolder = view.teamGuests?.team.slug === view.path
+  const onFolder = view.teamGuests?.team.folder === view.path
   const isGuest = (rule: NodeRulesView["rules"][number]) => onFolder && guests.some((guest) => guest.ruleId === rule.id)
   const lines = [`Access to ${view.path} « ${view.title} », ${ownerLine(view)}. Your level: ${levels[view.viewerLevel]}.`]
   if (view.team) lines.push(`- Team ${view.owner.teamName ?? "?"} (owner), default for its members: ${view.team.level}${view.team.ruleId ? " (set here)" : " (inherited)"}.`)
@@ -270,16 +270,18 @@ function withPassNotice(context: FunctionContext, view: NodeRulesView, { subject
   if (subject.kind !== "team" || view.owner.kind !== "user" || view.owner.userId !== context.identity.user.id) return summary
   const team = context.identity.teams.find((candidate) => candidate.id === subject.id)
   if (!team) return summary
-  const newPath = `${team.slug}/${view.path.slice(view.path.lastIndexOf("/") + 1)}`
+  const newPath = `${team.folder}/${view.path.slice(view.path.lastIndexOf("/") + 1)}`
   const notice = `${view.path} is in your private space: shared with the whole team ${team.name}, it stays yours, and the pages its members create under it go to your private space. Ask the user first whether it should rather pass into team ${team.name}: node.move to ${newPath} with space: "destination" makes it a content of the team. If the user keeps it private, confirm this share.`
   return { text: `${summary.text}\n${notice}`, data: { ...summary.data, pass_into: { team: team.name, new_path: newPath } } }
 }
 
-/** L'équipe dont `path` est le dossier (son slug), et ses membres ; `null` pour tout autre nœud. */
+/** L'équipe dont `path` est le dossier (`teams.root_node_id`), et ses membres ; `null` pour tout autre nœud. */
 async function teamFolderAt(context: FunctionContext, path: string): Promise<{ id: string; name: string; members: Set<string> } | null> {
   if (path.includes("/")) return null
   return inTransaction(context.db, "node.share: team folder", async (sql) => {
-    const [team] = await sql<{ id: string; name: string }[]>`select id, name from platform.teams where org_id = ${context.identity.org.id} and slug = ${path}`
+    const [team] = await sql<{ id: string; name: string }[]>`
+      select t.id, t.name from platform.teams t join platform.nodes f on f.id = t.root_node_id
+       where t.org_id = ${context.identity.org.id} and f.path = ${path}`
     if (!team) return null
     const links = await sql<{ user_id: string }[]>`select user_id from platform.team_members where team_id = ${team.id}`
     return { id: team.id, name: team.name, members: new Set(links.map((link) => link.user_id)) }

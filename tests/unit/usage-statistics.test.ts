@@ -57,7 +57,7 @@ const INPUT: StatisticsInput = {
   now: NOW,
   prefix: "demo",
   roster: {
-    teams: [{ id: "t-ventes", slug: "ventes", name: "Ventes" }, { id: "t-compta", slug: "compta", name: "Compta" }],
+    teams: [{ id: "t-ventes", slug: "ventes", name: "Ventes", folder: "ventes" }, { id: "t-compta", slug: "compta", name: "Compta", folder: "compta" }],
     memberships: [{ teamId: "t-ventes", userId: "lea", role: "member" }, { teamId: "t-ventes", userId: "paul", role: "lead" }, { teamId: "t-compta", userId: "marc", role: "member" }],
   },
   directory: [

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest"
 import { contextParts, fullTeamContexts, heaviestTeamContexts, worstCaseParts, type ContextBody, type PartFacts } from "../../packages/plateforme/server/context/blocks/contexts"
 import type { Identity, IdentityTeam } from "../../packages/plateforme/server/identity"
 
-const team = (slug: string, name: string, role: IdentityTeam["role"] = "member"): IdentityTeam => ({ id: `team-${slug}`, slug, name, role })
+const team = (slug: string, name: string, role: IdentityTeam["role"] = "member"): IdentityTeam => ({ id: `team-${slug}`, slug, name, folder: slug, role })
 
 const EQUIPES = [team("achats", "Achats"), team("compta", "Comptabilité"), team("juridique", "Juridique"), team("rh", "Ressources humaines"), team("ventes", "Ventes", "lead")]
 

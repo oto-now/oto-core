@@ -60,6 +60,8 @@ export const TABLES = [
   table('org_domains', { key: ['host'], newKey: null, columns: cols('host org_id created_at'), refs: { org_id: 'orgs' } }),
   table('teams', {
     columns: cols('id org_id slug name lead_user_id created_at'),
+    // Le dossier de l'équipe se retrouve à l'import, quand il s'insère après elle (`teams_root_sync`).
+    excluded: ['root_node_id'],
     refs: { org_id: 'orgs' },
     people: { lead_user_id: 'null' },
   }),

@@ -176,6 +176,8 @@ export async function replaceContent(
 ): Promise<void> {
   const orgs = [ref.org.id, ref.other.id]
   await seed.admin.begin(async (sql) => {
+    // Le dossier d'une équipe ne se supprime pas tant qu'elle le désigne ; écrit de nouveau, elle le désigne (`teams_root_sync`).
+    await sql`update platform.teams set root_node_id = null where org_id in ${sql(orgs)}`
     // Les blocs, brouillons, versions, anciens chemins, liens sortants et règles d'un nœud partent avec lui.
     await sql`delete from platform.nodes where org_id in ${sql(orgs)}`
     await sql`delete from platform.access_rules where org_id in ${sql(orgs)}`

@@ -8,6 +8,7 @@ import { ACCESS_LEVELS, nodeLevels } from "../access"
 import type { PlatformDb } from "../db"
 import { inTransaction } from "../errors"
 import type { Identity } from "../identity"
+import { closestFolder } from "../team-folder"
 import { parentPath } from "./lookup"
 import { asMember } from "./tree"
 import { comparePaths, kindOf } from "./view"
@@ -18,7 +19,7 @@ export type GuestEntry = { path: string; title: string; summary: string; kind: N
 /** Une équipe dont la personne n'est pas membre, et ce qu'elle lui a ouvert, par chemin. */
 export type GuestTeam = { id: string; slug: string; name: string; entries: GuestEntry[] }
 
-type TeamRow = { id: string; slug: string; name: string }
+type TeamRow = { id: string; slug: string; name: string; folder: string }
 type NodeRow = { path: string; title: string; summary: string; kind: string }
 
 /**
@@ -27,12 +28,13 @@ type NodeRow = { path: string; title: string; summary: string; kind: string }
  * nom (comparaison française), entrées par chemin ; une équipe sans entrée n'y est pas.
  */
 export function guestTeamsOf(teams: readonly TeamRow[], readable: readonly NodeRow[]): GuestTeam[] {
+  const folders = teams.map((team) => team.folder)
   const paths = new Set(readable.map((row) => row.path))
   const entries = new Map<string, GuestEntry>()
   const under: string[] = []
   for (const row of [...readable].sort(comparePaths)) {
-    const folder = row.path.split("/")[0]
-    if (row.path === folder) continue
+    const folder = closestFolder(folders, row.path)
+    if (folder === null || row.path === folder) continue
     let top: string | null = null
     for (let ancestor = parentPath(row.path); ancestor !== null && ancestor !== folder; ancestor = parentPath(ancestor)) {
       if (paths.has(ancestor)) top = ancestor
@@ -46,7 +48,7 @@ export function guestTeamsOf(teams: readonly TeamRow[], readable: readonly NodeR
   }
   return [...teams]
     .sort((a, b) => a.name.localeCompare(b.name, "fr"))
-    .map((team) => ({ ...team, entries: [...entries.values()].filter((entry) => entry.path.startsWith(`${team.slug}/`)) }))
+    .map(({ id, slug, name, folder }) => ({ id, slug, name, entries: [...entries.values()].filter((entry) => closestFolder(folders, entry.path) === folder) }))
     .filter((team) => team.entries.length > 0)
 }
 
@@ -59,12 +61,13 @@ export async function guestTeams(db: PlatformDb, identity: Identity): Promise<Gu
   const mine = identity.teams.map((team) => team.id)
   const { teams, rows, levels } = await inTransaction(db, "nodes: guest entries", async (sql) => {
     const others = await sql<TeamRow[]>`
-      select id, slug, name from platform.teams where org_id = ${identity.org.id} and not (id = any(${mine}::uuid[]))`
+      select t.id, t.slug, t.name, f.path as folder from platform.teams t join platform.nodes f on f.id = t.root_node_id
+       where t.org_id = ${identity.org.id} and not (t.id = any(${mine}::uuid[]))`
     if (others.length === 0) return { teams: others, rows: [], levels: new Map<string, number>() }
     const read = await sql<(NodeRow & { id: string })[]>`
       select id, path, title, summary, kind from platform.nodes
        where org_id = ${identity.org.id} and status = 'published' and deleted_at is null
-         and split_part(path, '/', 1) = any(${others.map((team) => team.slug)}::text[])`
+         and exists (select 1 from unnest(${others.map((team) => team.folder)}::text[]) as folder where starts_with(path, folder || '/'))`
     // Un filtre de liste compare `nodeLevels` à 1 seulement.
     return { teams: others, rows: read, levels: await nodeLevels(db, asMember(identity), read.map((row) => row.id)) }
   })

@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261229100500_platform_equipe_dans_les_membres",
+  "derniere_migration": "20261229101000_platform_dossier_d_equipe",
   "roles": [
     "PUBLIC",
     "anon",
@@ -603,9 +603,17 @@
       "authenticated": ["DELETE", "INSERT", "SELECT", "UPDATE"]
     },
     "platform.teams": {
-      "authenticated": ["DELETE", "INSERT", "SELECT"],
+      "authenticated": ["DELETE", "SELECT"],
       "colonnes": {
         "authenticated": {
+          "INSERT": [
+            "created_at",
+            "id",
+            "lead_user_id",
+            "name",
+            "org_id",
+            "slug"
+          ],
           "UPDATE": [
             "lead_user_id",
             "name"
@@ -1023,6 +1031,7 @@
     },
     "platform.team_members_guard()": {},
     "platform.teams_lead_sync()": {},
+    "platform.teams_root_sync()": {},
     "platform.teams_tree_cleanup()": {},
     "platform.teams_tree_sync()": {},
     "platform.trim_host_seats(uuid,text,integer)": {

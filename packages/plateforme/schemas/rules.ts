@@ -71,7 +71,7 @@ export type NodeRulesView = {
    * membres de cette équipe et les administrateurs seuls : chacun avec la règle du dossier (`TeamGuest`) et son niveau réel
    * sur ce nœud (`here`), une règle plus proche comprise ; absent ou `null` hors d'une équipe, ou pour un autre lecteur.
    */
-  teamGuests?: { team: { id: string; slug: string; name: string }; guests: (TeamGuest & { here: AccessLevelName })[] } | null
+  teamGuests?: { team: { id: string; slug: string; name: string; folder: string }; guests: (TeamGuest & { here: AccessLevelName })[] } | null
 }
 
 export type RuledNodeView = { path: string; title: string; rulesCount: number }

@@ -122,7 +122,7 @@ Le contenu se présente sous quatre formes ; les garder dans un seul modèle de 
 - M70 : une création titrée d'un assistant sur un chemin tenu par un nœud invisible ou à la corbeille refuse encore (`conflict`) au lieu de prendre le premier chemin libre (D125) ; branche `context` inatteignable de `createsElsewhere` (`write.ts`).
 - M91 : un commentaire de `ui/noeud/en-tete-modifiable.tsx` dit encore qu'un nœud neuf est « jamais publié » ; états `brouillon` et `ecrit` sans lecteur.
 - M69 : après un déplacement par « ⋯ », le focus tombe sur le document au lieu du nœud déplacé.
-- #445 : le dossier d'une équipe se retrouve encore par son adresse (`path = slug` : rail, Contexte, invités, `nodes_gesture_guard`), et ses droits se comptent depuis le premier niveau. Décidé le 28/12/2026, à faire dans cet ordre : des favoris propres à chacun, gardés avec le compte, et « n'afficher que ce dossier », gardé dans le navigateur, sans effet sur les droits ; l'équipe reliée à son dossier par un identifiant (`teams.root_node_id`), sans changer aucune adresse ; un dossier transformé en équipe sur place, à tout niveau.
+- #445 : une équipe désigne son dossier par son identifiant (`teams.root_node_id`, 28/12/2026) ; ses droits se comptent encore depuis le premier niveau (`node_level_of`, `floorOf`) et le rail, le fil et la garde « ce que l'arbre tient en place » le cherchent encore au premier niveau. Restent, décidés le 28/12/2026 : des favoris propres à chacun, gardés avec le compte, et « n'afficher que ce dossier », gardé dans le navigateur, sans effet sur les droits ; un dossier transformé en équipe sur place, à tout niveau.
 
 ## Questions ouvertes
 

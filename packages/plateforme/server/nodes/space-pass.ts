@@ -18,6 +18,7 @@ import { memberDirectory } from "../directory"
 import { inTransaction, isPlatformError, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import type { Tx } from "../sql"
+import { teamFolderPath } from "../team-folder"
 import { findNode, parentPath, ROOT_PATH, type NodeRow } from "./lookup"
 import { ownerOf, refuseOthersPrivateSpace } from "./view"
 
@@ -79,7 +80,7 @@ export function unmanagedRefusal(path: string, unmanaged: number): PlatformError
  * L'espace qui reçoit un nœud, tel que `refuseDestination` le juge : une référence résolue (`ResolvedRef`), ou l'espace
  * qu'un déplacement lit sur sa destination (l'équipe et la personne par ce qu'en dit le refus).
  */
-export type SpaceTarget = { kind: "org" } | { kind: "inherit" } | { kind: "team"; team: Pick<ResolvedTeam, "id" | "slug" | "name"> } | { kind: "user"; person: { userId: string; name: string } }
+export type SpaceTarget = { kind: "org" } | { kind: "inherit" } | { kind: "team"; team: Pick<ResolvedTeam, "id" | "name"> } | { kind: "user"; person: { userId: string; name: string } }
 
 type ResolvedTeam = Extract<ResolvedRef, { kind: "team" }>["team"]
 
@@ -98,9 +99,10 @@ export async function refuseDestination(db: PlatformDb, identity: Identity, node
       `${node.path} cannot go to the private space of ${resolved.person.name}: only they put content there. Give it to yourself, or to a team or the organisation you write in.`,
     )
   }
-  const [path, place] =
-    resolved.kind === "org" ? [ROOT_PATH, "the organisation (Tout le monde)"] : resolved.kind === "team" ? [resolved.team.slug, `team ${resolved.team.name}`] : [target.parent, `${target.parent} (its parent)`]
-  const found = await findNode(db, identity, path)
+  const place = resolved.kind === "org" ? "the organisation (Tout le monde)" : resolved.kind === "team" ? `team ${resolved.team.name}` : `${target.parent} (its parent)`
+  const path =
+    resolved.kind === "org" ? ROOT_PATH : resolved.kind === "team" ? await inTransaction(db, "space pass: team folder", (sql) => teamFolderPath(sql, identity.org.id, resolved.team.id)) : target.parent
+  const found = path === null ? null : await findNode(db, identity, path)
   // Le dossier d'une équipe porte l'équipe pour propriétaire (`teams_tree_sync`) ; sans lui, rien où écrire.
   const there = resolved.kind === "team" && found?.node.owner_team_id !== resolved.team.id ? null : found
   if (there && there.level >= ACCESS_LEVELS.write) return
@@ -133,8 +135,8 @@ export function sameOwner(a: Owner | null, b: Owner | null): boolean {
 async function targetOf(db: PlatformDb, identity: Identity, owner: Owner): Promise<SpaceTarget> {
   if (owner.kind === "org") return { kind: "org" }
   if (owner.kind === "team") {
-    const [team] = await inTransaction(db, "space pass: team", (sql) => sql<{ id: string; slug: string; name: string }[]>`
-      select id, slug, name from platform.teams where org_id = ${identity.org.id} and id = ${owner.teamId}`)
+    const [team] = await inTransaction(db, "space pass: team", (sql) => sql<{ id: string; name: string }[]>`
+      select id, name from platform.teams where org_id = ${identity.org.id} and id = ${owner.teamId}`)
     // Une équipe propriétaire existe toujours (`nodes.owner_team_id`, clé différée sans action) : sans elle, rien où écrire.
     if (!team) throw new PlatformError("internal", "Internal error.")
     return { kind: "team", team }

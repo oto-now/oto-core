@@ -223,8 +223,8 @@ describe("/teams page for a lead who is not an administrator (AC6, AC13)", () =>
     const responsable: Identity = {
       ...identite("member"),
       teams: [
-        { id: VENTES, slug: "ventes", name: "Ventes", role: "lead" },
-        { id: SUPPORT, slug: "support", name: "Support", role: "member" },
+        { id: VENTES, slug: "ventes", name: "Ventes", folder: "ventes", role: "lead" },
+        { id: SUPPORT, slug: "support", name: "Support", folder: "support", role: "member" },
       ],
     }
     vi.mocked(getPlatformIdentitySafely).mockResolvedValue({ data: { identity: responsable, session: SESSION } })
