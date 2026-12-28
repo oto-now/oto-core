@@ -30,7 +30,7 @@ export const SESSION_LIFE_MAX_S = 3600
 export const SESSION_COOKIE_MAX = 4096
 /** La réponse de connexion la plus grosse qui se lit. */
 export const SIGN_IN_ANSWER_MAX_BYTES = 64 * 1024
-/** L'authentification `session_login` prête pour l'appel ; `closed` : le signe déclaré d'une session fermée, dans une réponse JSON. */
+/** L'authentification `session_login` prête pour l'appel ; `closed` et `closedPage` : les signes déclarés d'une session fermée, dans une réponse JSON et dans une page HTML. */
 export type SessionAuth = {
   kind: "session"
   loginPath: string
@@ -39,10 +39,13 @@ export type SessionAuth = {
   cookie: { path: string; matches: (value: string) => boolean }
   expiresIn: { path: string | null; fallback: number }
   closed: ((answer: unknown) => boolean) | null
+  closedPage: string | null
 }
 
 /** Un chemin fixe sous l'adresse du connecteur : des segments simples, jamais `.` ni `..`. */
 const LOGIN_PATH = /^(?:\/(?!\.{1,2}(?:\/|$))[A-Za-z0-9._-]+)+$/
+/** Le texte qui dit la page d'une session fermée : ASCII visible, sans espace, pour se chercher octet par octet quel que soit l'encodage. */
+const CLOSED_PAGE = /^[!-~]{3,80}$/
 /**
  * La forme d'un motif de cookie : `^NOM=[classe]` suivi de `+` ou `{n,m}`, puis `$`. Rien d'autre (ni groupe, ni `.`, ni `\`) :
  * ce sous-ensemble se lit pareil en JavaScript et en Python, et ne s'emballe sur aucune valeur.
@@ -67,6 +70,12 @@ export function cookieMatcher(pattern: unknown): ((value: string) => boolean) | 
   }
   return (value) => value.length <= SESSION_COOKIE_MAX && COOKIE_SAFE.test(value) && whole.test(value)
 }
+
+/** Vrai si `text` est un texte admis pour `closedPage`. */
+export const isClosedPage = (text: unknown): text is string => typeof text === "string" && CLOSED_PAGE.test(text)
+
+/** Vrai pour l'authentification d'une session dont `closedPage` dit la page fermée : une autre page HTML peut y être un document. */
+export const namesClosedPage = (auth: unknown): boolean => isJsonObject(auth) && auth.kind === SESSION_LOGIN && isClosedPage(auth.closedPage)
 
 /**
  * La durée d'une session, en secondes : un entier positif, ou son texte suivi ou non de `s` (`3600s`) ; toute autre valeur,
@@ -104,11 +113,12 @@ function besideProblem(head: string, definition: ConnectorView): string | null {
 /**
  * Le problème d'un `session_login` déclaré, ou ce qu'il prépare : `loginPath` fixe sous l'adresse du connecteur, `login` et
  * `password` deux champs du compte (le mot de passe secret), `session` où lire le cookie et son motif, `expiresIn` où lire sa
- * durée, `in: cookie`, et `closed`, facultatif, la condition sur une réponse JSON 2xx qui dit la session fermée.
+ * durée, `in: cookie`, et deux facultatifs : `closed`, la condition sur une réponse JSON 2xx qui dit la session fermée, et
+ * `closedPage`, le texte qui le dit dans une page HTML.
  */
 export function prepareSession(definition: ConnectorView, auth: Record<string, unknown>): SessionAuth | string {
   const head = `${definition.name}: auth ${SESSION_LOGIN}`
-  const { loginPath, session, expiresIn, closed } = auth
+  const { loginPath, session, expiresIn, closed, closedPage } = auth
   if (typeof loginPath !== "string" || !LOGIN_PATH.test(loginPath)) return `${head} needs loginPath, a fixed path under the address of the connector (/api/login).`
   const [login, password] = [ownField(definition, auth.login), ownField(definition, auth.password)]
   if (!login || !password || login === password) return `${head} must name two credential fields of the account (login, password).`
@@ -125,6 +135,7 @@ export function prepareSession(definition: ConnectorView, auth: Record<string, u
   }
   const sign = closed === undefined ? null : bodyProblem(closed)
   if (sign) return `${head}: closed: ${sign}.`
+  if (closedPage !== undefined && !isClosedPage(closedPage)) return `${head}: closedPage is a fixed text of 3 to 80 visible ASCII characters.`
   const beside = besideProblem(head, definition)
   if (beside) return beside
   return {
@@ -136,6 +147,7 @@ export function prepareSession(definition: ConnectorView, auth: Record<string, u
     expiresIn: { path: life.path ?? null, fallback: Number(fallback) },
     // `bodyProblem` vient d'en contrôler la forme, que TypeScript ne relie pas au type.
     closed: closed === undefined ? null : bodyMatches(closed as ConnectorBodyCondition),
+    closedPage: closedPage ?? null,
   }
 }
 

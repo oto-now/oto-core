@@ -181,7 +181,8 @@ export type ConnectorOAuthUser = {
  * seulement. `loginPath`, sous l'adresse du connecteur, reçoit en `POST` JSON les champs du compte `login` et `password`, chacun
  * sous son nom ; `session` : où lire le cookie dans la réponse, et son motif (`^NOM=[classe]+$`) ; `expiresIn` : où lire sa durée
  * (`3600`, `"3600s"`), et celle à prendre sans elle ; `closed` : la condition sur une réponse JSON 2xx qui dit la session fermée,
- * en plus d'un 401 et d'une page HTML à la place d'un document.
+ * en plus d'un 401 et d'une page HTML à la place d'un document ; `closedPage` : le texte, 3 à 80 caractères ASCII visibles, qui
+ * seul dit qu'une telle page est celle d'une session fermée, lu dans ses 300 premiers octets (sans lui, toute page HTML l'est).
  */
 export type ConnectorSessionLogin = {
   readonly kind: "session_login"
@@ -191,6 +192,7 @@ export type ConnectorSessionLogin = {
   readonly session: { readonly path: string; readonly pattern: string }
   readonly expiresIn?: { readonly path?: string; readonly default?: number }
   readonly closed?: ConnectorBodyCondition
+  readonly closedPage?: string
   readonly in: "cookie"
 }
 
@@ -270,14 +272,21 @@ export type ConnectorApiError = {
 }
 
 /**
+ * La condition d'un refus sur un document rendu (`output.file`, `from: body`), sous un statut 2xx : le corps entier, ses
+ * blancs de bord retirés, est ce texte, de 1 à 64 caractères ASCII. Pour un service qui répond un mot à la place du document.
+ */
+export type ConnectorWholeBody = { readonly text: string }
+
+/**
  * Un refus propre à une fonction : `when` est un statut HTTP (il surcharge la table) ou une condition (contrôle) ;
- * `body` et `marksAccount`, comme une ligne de la table, avec un statut seulement.
+ * `body` et `marksAccount`, comme une ligne de la table, avec un statut seulement ; `body` peut aussi porter sur le corps
+ * entier d'un document (`ConnectorWholeBody`).
  */
 export type ConnectorRefusal = {
   readonly code: string
   readonly when: number | string
   readonly message: string
-  readonly body?: ConnectorBodyCondition
+  readonly body?: ConnectorBodyCondition | ConnectorWholeBody
   readonly marksAccount?: ConnectorAccountMark
 }
 

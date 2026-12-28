@@ -14,7 +14,10 @@ import { declared, registerConnectors } from "../../packages/plateforme/server/c
 import { declarationProblem } from "../../packages/plateforme/server/connectors/declaration-check"
 import type { ConnectorDefinition, ConnectorView } from "../../packages/plateforme/server/connectors/definition"
 import type { Fetch } from "../../packages/plateforme/server/connectors/http"
-import { cookieMatcher, SESSION_COOKIE_MAX, SESSION_LIFE_MAX_S, SESSION_LIFE_MIN_S, sessionLife, SIGN_IN_ANSWER_MAX_BYTES } from "../../packages/plateforme/server/connectors/session-login"
+import { isWholeText } from "../../packages/plateforme/server/connectors/error-table"
+import { cookieMatcher, isClosedPage, SESSION_COOKIE_MAX, SESSION_LIFE_MAX_S, SESSION_LIFE_MIN_S, sessionLife, SIGN_IN_ANSWER_MAX_BYTES } from "../../packages/plateforme/server/connectors/session-login"
+import { PAGE_HEAD_BYTES, saysClosedPage } from "../../packages/plateforme/server/connectors/session-transport"
+import { isWholeTextAdmitted } from "../../packages/plateforme/server/connectors/signal-declaration"
 import { countSignIn, SIGN_INS_PER_MINUTE } from "../../packages/plateforme/server/connectors/sign-in-pauses"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import { PRIVATE_AUTH_KINDS } from "../../packages/plateforme/server/private-connectors/validation"
@@ -105,7 +108,7 @@ afterEach(() => {
 
 describe("the cases shared by the two engines", () => {
   it("should hold the bounds of the cases", () => {
-    expect([SESSION_COOKIE_MAX, SESSION_LIFE_MIN_S, SESSION_LIFE_MAX_S]).toEqual([cases.cookieMax, cases.lifeMin, cases.lifeMax])
+    expect([SESSION_COOKIE_MAX, SESSION_LIFE_MIN_S, SESSION_LIFE_MAX_S, PAGE_HEAD_BYTES]).toEqual([cases.cookieMax, cases.lifeMin, cases.lifeMax, cases.pageHead])
   })
   it.each(cases.patterns)("pattern: $name", ({ pattern, admitted }) => {
     expect(cookieMatcher(pattern) !== null).toBe(admitted)
@@ -116,6 +119,18 @@ describe("the cases shared by the two engines", () => {
   })
   it.each(cases.lives)("life: $name", ({ given, default: fallback, kept }) => {
     expect(sessionLife(given, fallback)).toBe(kept)
+  })
+  it.each(cases.closedPages)("closed page text: $name", ({ text, admitted }) => {
+    expect(isClosedPage(text)).toBe(admitted)
+  })
+  it.each(cases.pages)("page: $name", ({ text, pad, body, closed }) => {
+    expect(saysClosedPage(text, new TextEncoder().encode("x".repeat(pad) + body))).toBe(closed)
+  })
+  it.each(cases.wholeTexts)("whole body text: $name", ({ text, admitted }) => {
+    expect(isWholeTextAdmitted(text)).toBe(admitted)
+  })
+  it.each(cases.bodies)("body: $name", ({ text, body, refused }) => {
+    expect(isWholeText(text, new TextEncoder().encode(body))).toBe(refused)
   })
 })
 

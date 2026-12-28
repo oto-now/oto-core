@@ -1,0 +1,4 @@
+## [2026-12-28] — Connecteurs : la page d'une session fermée se reconnaît à son texte
+**Quoi :** `auth.closedPage`, facultatif, d'un connecteur `session_login` : une page HTML à la place d'un document ne vaut session fermée que si ce texte est dans ses 300 premiers octets ; sans lui, toute page HTML l'est, comme avant. Sous une telle session, un `.txt` peut être annoncé en `text/html` ; il reste rangé et servi en `text/plain`. Un refus de fonction peut porter sur le corps entier d'un document (`body: { text }`, sous un statut 2xx) : le refus nommé part et aucun fichier n'est gardé.
+**Pourquoi :** lire les textes d'un service qui les annonce en `text/html` et répond un mot à la place d'un document absent.
+**Fichiers :** `packages/plateforme/server/connectors/{session-login,session-transport,error-table,signal-declaration,file-output}.ts`, `docs/conception/connecteurs-et-comptes.md`, `tests/unit/connectors-session-page.test.ts`, `tests/cases/session-login.json`.

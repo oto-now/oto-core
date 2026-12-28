@@ -65,7 +65,7 @@ const AUTH_KEYS: Readonly<Record<string, readonly string[]>> = {
     "prefix",
   ],
   oauth2_jwt_bearer: ["tokenUrl", "key", "scopes", "accessLevels", "scopeImplies", "defaultLevel", "prefix"],
-  [SESSION_LOGIN]: ["loginPath", "login", "password", "session", "expiresIn", "closed", "in"],
+  [SESSION_LOGIN]: ["loginPath", "login", "password", "session", "expiresIn", "closed", "closedPage", "in"],
   none: [],
 }
 

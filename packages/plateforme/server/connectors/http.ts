@@ -360,10 +360,10 @@ async function readAnswer(api: ConnectorApi, answer: Response, { bound, unreadab
 }
 
 /**
- * Un fichier lu dans une réponse : ses octets (`null` au-delà de la borne, annoncée par `content-length` ou comptée à la
+ * Un fichier lu dans une réponse : le statut 2xx de celle-ci, ses octets (`null` au-delà de la borne, annoncée par `content-length` ou comptée à la
  * lecture), le type annoncé (`content-type`, tel quel) et les en-têtes, où se lit son nom.
  */
-export type FileAnswer = { bytes: Uint8Array | null; type: string | null; headers: Headers }
+export type FileAnswer = { status: number; bytes: Uint8Array | null; type: string | null; headers: Headers }
 
 /**
  * La lecture d'un fichier : sa borne ; `before`, le contrôle de la tête de la réponse (son type annoncé, son nom) avant
@@ -377,7 +377,7 @@ export type FileReading = { maxBytes: number; before: (head: Omit<FileAnswer, "b
  * `upstream_error`, ou `interrupted`.
  */
 async function readFileAnswer(api: ConnectorApi, answer: Response, reading: FileReading): Promise<FileAnswer> {
-  const found = { type: answer.headers.get("content-type"), headers: answer.headers }
+  const found = { status: answer.status, type: answer.headers.get("content-type"), headers: answer.headers }
   const announced = Number(answer.headers.get("content-length") ?? Number.NaN)
   const cancel = async () => answer.body?.cancel().catch(() => undefined)
   try {

@@ -185,7 +185,7 @@ function controlsProblem(fn: ConnectorFunctionDefinition): string | null {
   if (fn.class === "sensitive" && (typeof fn.confirm?.summary !== "string" || !fn.confirm.summary.trim())) {
     return `${fn.name}: a sensitive function needs confirm.summary (two-step confirmation).`
   }
-  return signalProblem(fn.refusals, `${fn.name}: refusal`)
+  return signalProblem(fn.refusals, `${fn.name}: refusal`, fn.output?.file?.from === "body")
 }
 
 /** Le premier problème d'une fonction, puis son schéma compilé ; les examples sont joués contre lui. */
