@@ -9,14 +9,16 @@ import { registerConnectors } from "../../packages/plateforme/server/connectors/
 import type { ConnectorView } from "../../packages/plateforme/server/connectors/definition"
 import { requestJson, type ConnectorApi, type Fetch } from "../../packages/plateforme/server/connectors/http"
 import { PlatformError } from "../../packages/plateforme/server/errors"
+import { checkContent } from "../../packages/plateforme/server/files/content"
 import { hostProblems } from "../../packages/plateforme/server/host-api/problem-json"
 import { describedConnector, fileConnector, markingConnector, memoryMark, memoryTokens } from "../factories/described-connector"
 
-const transit = vi.hoisted(() => ({ fails: false }))
+const transit = vi.hoisted(() => ({ fails: false, checks: false }))
 
 vi.mock("../../packages/plateforme/server/files/transit", () => ({
   expireTransitFile: async () => undefined,
-  storeTransitFile: async () => {
+  storeTransitFile: async (_db: unknown, _identity: unknown, file: { name: string; bytes: Uint8Array }) => {
+    if (transit.checks) checkContent(file.name, file.bytes)
     throw new PlatformError("internal", "File storage unreachable. Retry later.")
   },
 }))
@@ -72,6 +74,7 @@ const read = (answer: Answer) => refused("crm.get_company", {}, answer)
 afterEach(() => {
   registerConnectors([])
   transit.fails = false
+  transit.checks = false
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -171,6 +174,17 @@ describe("a write that returns a file", () => {
     expect((await recording()).seen).toEqual(["upstream_error", `crm.get_call_recording: Crm cut the download short. Nothing was kept. The ${CHECK}`, { refusal: "file_download_refused", may_be_done: true }])
     registerConnectors([fileConnector()])
     expect((await recording()).seen[1]).toBe("crm.get_call_recording: Crm cut the download short; call crm.get_call_recording again. Nothing was kept.")
+  })
+
+  it("should say it once when the content is not of the type of its extension, and a read never", async () => {
+    transit.checks = true
+    const wrong = () => refused("crm.get_export", { export_id: 7 }, () => json({ export: { data: Buffer.from("%PDF-1.7\n").toString("base64"), filename: "a.csv" } }))
+    registerConnectors([writing()])
+    const { seen } = await wrong()
+    expect(seen).toEqual(["upstream_error", `crm.get_export: Crm sent a file (a.csv) whose content is not of the type of its extension. Nothing was kept. The ${CHECK}`, { refusal: "file_type_refused", may_be_done: true }])
+    expect(seen[1].match(/MAY have been carried out/g)).toHaveLength(1)
+    registerConnectors([fileConnector()])
+    expect((await wrong()).seen[1]).not.toContain("MAY")
   })
 
   it("should say it when the file could not be kept, instead of an internal error to retry", async () => {
