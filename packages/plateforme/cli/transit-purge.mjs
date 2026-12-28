@@ -35,6 +35,13 @@ const REFUSED_IN_A_ROW_MAX = 3
 const COPY_SETTLED = '10 minutes'
 
 /**
+ * Une entrée reste en file ce délai, son objet pourtant retiré à chaque passe : l'adresse d'envoi (5 minutes,
+ * `UPLOAD_URL_SECONDS`) n'accepte qu'un objet tant qu'il existe, et en reprend un une fois qu'il est supprimé. Passé ce
+ * délai, elle a expiré : la dernière suppression est définitive. Une ligne présente n'a rien à retirer : son entrée part.
+ */
+const ADDRESS_EXPIRED = '10 minutes'
+
+/**
  * Les objets à retirer d'une entrée. Jamais l'adresse que porte une ligne présente : revenue sous le même identifiant (une
  * organisation restaurée en base), ou gardée sur une page, dont seul l'objet d'origine, sous `transit/`, est à retirer.
  * La clé d'un objet est `fileKey` (`server/files/store.ts`) : `<org_id>/<file_id>`, ou `transit/<org_id>/<file_id>`.
@@ -55,13 +62,14 @@ function keysOf(entry) {
  */
 
 /**
- * Un lot de la file, chaque entrée essayée une fois : elle part avec ses objets (`keysOf`), ou reste dès que l'un est
- * refusé. Aucune transaction n'attend le stockage.
+ * Un lot de la file, chaque entrée essayée une fois : elle part avec ses objets (`keysOf`) une fois leur adresse
+ * d'envoi expirée (`ADDRESS_EXPIRED`), ou reste dès que l'un est refusé. Aucune transaction n'attend le stockage.
  * @param {{ sql: import('postgres').Sql, store: Bucket }} deps
  * @param {import('postgres').RowList<import('postgres').Row[]>} batch
+ * @param {string} started
  * @returns {Promise<{ objects: number, refused: string[] }>}
  */
-async function removeBatch({ sql, store }, batch) {
+async function removeBatch({ sql, store }, batch, started) {
   const refused = []
   const settled = []
   let objects = 0
@@ -80,10 +88,11 @@ async function removeBatch({ sql, store }, batch) {
     }),
   )
   // L'entrée lue, jamais une autre : une ligne supprimée depuis la lecture a remis la sienne en file, avec une autre heure.
-  for (const { file_id, queued_at, transit_object } of settled)
+  for (const { file_id, queued_at, transit_object, present } of settled)
     await sql`
       delete from platform.file_removals
-       where file_id = ${file_id} and queued_at = ${queued_at}::text::timestamptz and transit_object = ${transit_object}`
+       where file_id = ${file_id} and queued_at = ${queued_at}::text::timestamptz and transit_object = ${transit_object}
+         and (${present} or queued_at <= ${started}::text::timestamptz - ${ADDRESS_EXPIRED}::interval)`
   return { objects, refused }
 }
 
@@ -92,7 +101,7 @@ async function removeBatch({ sql, store }, batch) {
  * pas les suivants. `REFUSED_IN_A_ROW_MAX` lots de suite entièrement refusés arrêtent la passe (`stopped`), les entrées
  * restantes gardées. La passe part de `from` et revient au début : tirée au hasard, cette clé change à chaque passe, et
  * des objets toujours refusés ne cachent pas les autres. Ce qu'une requête supprime pendant la passe attend la suivante :
- * la passe finit. `objects` compte aussi les objets déjà absents, que la requête avait supprimés elle-même.
+ * la passe finit. `objects` compte aussi les objets déjà absents, que la requête ou une passe d'avant avait supprimés.
  * @param {{ sql: import('postgres').Sql, store: Bucket, only?: string[] }} deps
  * @param {string} started
  * @param {string} from
@@ -116,7 +125,7 @@ async function drainRemovals({ sql, store, only }, started, from) {
            and (${high}::uuid is null or r.file_id <= ${high}::uuid)
          order by r.file_id limit ${BATCH}`
       if (batch.length === 0) break
-      const passed = await removeBatch({ sql, store }, batch)
+      const passed = await removeBatch({ sql, store }, batch, started)
       objects += passed.objects
       refused.push(...passed.refused)
       // Un seul objet retiré, même d'une entrée refusée ensuite, et le stockage répond.

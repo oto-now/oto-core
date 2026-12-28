@@ -271,6 +271,7 @@ export async function orgDeleteCommand({ dbUrl, org, by, yes, withoutStorage, en
     const announce = (/** @type {string[]} */ lines) => lines.forEach((line) => print(line))
     const report = await deleteOrg({ sql, store: bucket, announce }, { slug: org, by, apply: yes })
     for (const line of reportLines(report)) print(line)
+    if (yes && bucket) print('org delete : une adresse d\'envoi signée avant la suppression vit encore 5 minutes : relancer la commande après ce délai retire ce qui serait arrivé.')
     return 0
   } catch (error) {
     printError(mask(`org delete : ${error?.message ?? error}`, secrets))

@@ -165,7 +165,7 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
       expect({ row: { ...pending }, target: requested.target, headers: upload.headers }).toEqual({
         row: { node_id: node, name: "Notes.MD", mime: "text/markdown", size: 5, status: "pending", created_by: o.people.lea.id },
         target: "ventes/f_envoi",
-        headers: { "content-type": "text/markdown" },
+        headers: { "content-type": "text/markdown", "if-none-match": "*" },
       })
 
       const sent = await memory.fetch(upload.url, { method: "PUT", headers: upload.headers, body: bytesOf("# Hi\n") })
@@ -176,6 +176,23 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
         data: { id, name: "Notes.MD", size: 5, mime: "text/markdown" },
         status: "ready",
       })
+    })
+
+    it("should take one upload per address: a second one, before or after the confirmation, changes nothing, nor does one without the condition", async () => {
+      await page("ventes/f_une_fois")
+      const lea = as("lea")
+      const { id, upload } = (await requestFileUpload(lea.db, lea.identity, { node: "ventes/f_une_fois", name: "n.md", mime: "", size: 5 })).data
+      const send = async (text: string, headers: Record<string, string> = upload.headers) => (await memory.fetch(upload.url, { method: "PUT", headers, body: bytesOf(text) })).status
+      const statuses = [await send("sans.", { "content-type": "text/markdown" }), await send("un. 1"), await send("deux.")]
+      await completeFileUpload(lea.db, lea.identity, id)
+      statuses.push(await send("trois"))
+      const stored = memory.objects.get(objectKey(o.org.id, id))
+      expect({ statuses, stored: new TextDecoder().decode(stored?.bytes) }).toEqual({ statuses: [403, 200, 412, 412], stored: "un. 1" })
+      // L'objet et sa ligne supprimés, l'adresse reprend un envoi : il ne se confirme ni ne se lit.
+      await fx.admin`delete from platform.files where id = ${id}`
+      memory.objects.delete(objectKey(o.org.id, id))
+      expect([await send("apres"), await outcome(completeFileUpload(lea.db, lea.identity, id))]).toMatchObject([200, { code: "not_found" }])
+      memory.objects.delete(objectKey(o.org.id, id))
     })
 
     it("should read the quota under the lock of the organisation, counting pending and ready rows (AC-a3, 5)", async () => {

@@ -43,6 +43,7 @@ const OPTIONS = {
   namespace: { type: 'string' },
   version: { type: 'string', multiple: true },
   place: { type: 'string' },
+  origin: { type: 'string', multiple: true },
   strict: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
 }
@@ -54,6 +55,7 @@ const COMMANDS = {
   accounts: { secret: ['db-url', 'account', 'setting'], reseal: ['db-url', 'yes'] },
   journal: { purge: ['db-url', 'journal-days', 'feedback-days', 'usage-months'] },
   transit: { purge: ['db-url'] },
+  storage: { check: ['origin'] },
   comments: { notify: ['db-url'] },
   org: { delete: ['db-url', 'org', 'by', 'yes', 'without-storage'] },
   'private-connector': { 'purge-version': ['db-url', 'org', 'namespace', 'version', 'place', 'by', 'yes'] },
@@ -107,6 +109,7 @@ function parse(argv, env) {
     throw new UsageError('« private-connector purge-version » attend --org <slug>, --namespace <custom_…> et --version <n>')
   }
   if (command === 'private-connector' && values.yes && !values.by) throw new UsageError('« private-connector purge-version --yes » attend --by <email>')
+  if (command === 'storage' && !values.origin?.every((origin) => URL.canParse(origin) && new URL(origin).origin === origin)) throw new UsageError('« storage check » attend --origin <https://adresse de l’application>, sans chemin ni barre finale')
   if (command === 'widgets' && (!values.views || !values.out)) throw new UsageError('« widgets build » attend --views <dossier> et --out <fichier>')
   // Une commande à connexion d'administration : celle qui admet --db-url (`admin-url.mjs`).
   if (!subcommands[subcommand].includes('db-url')) return { command, subcommand, ...values }
@@ -177,6 +180,10 @@ export async function run(argv) {
     // Chargé à la demande, comme `db prepare` : le pilote Postgres et le client du stockage ne servent qu'ici.
     const { transitPurgeCommand } = await import('./transit-purge.mjs')
     return transitPurgeCommand({ dbUrl: options.dbUrl, env: process.env, print: (line) => console.log(line), printError: (line) => console.error(line) })
+  }
+  if (options.command === 'storage') {
+    const { storageCheckCommand } = await import('./storage-check.mjs')
+    return storageCheckCommand({ origins: options.origin, env: process.env, print: (line) => console.log(line), printError: (line) => console.error(line) })
   }
   if (options.command === 'comments') {
     // Chargé à la demande, comme `db prepare` : le pilote Postgres et le client SMTP ne servent qu'ici.

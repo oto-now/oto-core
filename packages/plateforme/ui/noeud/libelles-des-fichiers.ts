@@ -45,6 +45,7 @@ export const FICHIERS = {
   quota: (quota: string) => `Les fichiers de l'organisation dépasseraient ${quota} : supprimez les pages dont les fichiers ne servent plus.`,
   interdit: "Vous ne pouvez pas joindre de fichier à cette page : il faut pouvoir la modifier.",
   different: "Le fichier reçu ne correspond pas à l'envoi : réessayez.",
+  envoiBloque: "Votre navigateur n'a pas pu envoyer le fichier au stockage. Vérifiez votre connexion et réessayez ; si cela continue, prévenez l'administrateur de la plateforme : le stockage n'accepte peut-être pas cette adresse.",
   stockage: "Le stockage des fichiers ne répond pas. Réessayez plus tard.",
   illisible: "Le fichier n'a pas pu être lu : téléchargez-le.",
   choix: (nom: string) => `Que faire de ${nom} ?`,

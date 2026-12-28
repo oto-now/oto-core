@@ -220,7 +220,10 @@ Pour une application Next 15 (App Router) sur Supabase.
      Storage → S3 Access Keys, jamais la clé `service_role` : ces clés valent pour **tous les buckets du
      projet**, aucune ne se limite à un bucket.
    - CORS du bucket : `PUT` et `GET` depuis l'origine de chaque adresse de l'application, en-tête
-     `content-type` admis.
+     `content-type` et `if-none-match` admis. Sans `if-none-match`, le navigateur bloque tout envoi.
+     `oto-platform storage check --origin <adresse>` le vérifie, et donne la règle à poser.
+   - Le stockage doit tenir l'écriture conditionnelle (`If-None-Match: *` sur un `PUT` présigné) : une adresse d'envoi ne
+     sert qu'une fois. Vérifié sur l'Object Storage de Scaleway et sur Supabase Storage.
    - CSP de l'application, si elle en pose une : `img-src` et `connect-src` admettent l'origine du bucket.
    - L'adresse d'un fichier, joint ou en transit, hors du préfixe de la porte : `GET /f/<id>[?disposition=inline]`
      (redirection 302 ; `inline` pour une image matricielle, et sur demande pour un PDF, un `txt` ou un `csv` joints,
