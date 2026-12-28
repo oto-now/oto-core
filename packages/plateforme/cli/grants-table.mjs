@@ -7,8 +7,8 @@
  * paquet.
  *
  * Module pur, sans dépendance : la lecture prend le client postgres.js de l'appelant. Le générateur
- * (`scripts/droits-generer.mjs`) et le test d'égalité (`tests/integration/droits-du-paquet.test.ts`) s'en servent ;
- * aucune commande du paquet ne le rejoue encore.
+ * (`scripts/droits-generer.mjs`), le test d'égalité (`tests/integration/droits-du-paquet.test.ts`) et le contrôle de
+ * l'hôte (`oto-platform grants check`, `grants-check.mjs`) s'en servent ; aucune commande ne rejoue la table.
  */
 
 export const FORMAT = 1
@@ -76,17 +76,19 @@ select o.sorte, o.objet, o.colonne,
   left join pg_catalog.pg_roles r on r.oid = a.grantee`
 
 /**
- * Les droits de `platform` lus sur la base de `sql` (client postgres.js), et les rôles conditionnels qui y existent.
+ * Les droits de `platform` lus dans la transaction `tx` (client postgres.js), et les rôles conditionnels qui y existent.
+ * Les catalogues seuls : tout rôle les lit, `platform_app` compris.
  * @returns {Promise<{ lignes: object[], conditionnels: string[] }>}
  */
-export async function lireLesDroits(sql) {
-  return sql.begin(async (tx) => {
-    await tx.unsafe("set local search_path = ''")
-    const lignes = await tx.unsafe(SQL_DES_DROITS)
-    const presents = await tx.unsafe('select rolname::text as role from pg_catalog.pg_roles where rolname = any ($1::text[])', [ROLES_CONDITIONNELS])
-    return { lignes: [...lignes], conditionnels: presents.map((ligne) => ligne.role).sort() }
-  })
+export async function lireLesDroitsDans(tx) {
+  await tx.unsafe("set local search_path = ''")
+  const lignes = await tx.unsafe(SQL_DES_DROITS)
+  const presents = await tx.unsafe('select rolname::text as role from pg_catalog.pg_roles where rolname = any ($1::text[])', [ROLES_CONDITIONNELS])
+  return { lignes: [...lignes], conditionnels: presents.map((ligne) => ligne.role).sort() }
 }
+
+/** `lireLesDroitsDans`, dans une transaction en lecture seule sur la base de `sql`. */
+export const lireLesDroits = (sql) => sql.begin('read only', lireLesDroitsDans)
 
 const ajouter = (liste, valeur) => (liste.includes(valeur) ? liste : liste.push(valeur))
 
