@@ -603,11 +603,16 @@
       "authenticated": ["DELETE", "INSERT", "SELECT", "UPDATE"]
     },
     "platform.teams": {
-      "authenticated": ["DELETE", "INSERT", "SELECT"],
+      "authenticated": ["DELETE", "SELECT"],
       "colonnes": {
         "authenticated": {
-          "SELECT": [
-            "root_node_id"
+          "INSERT": [
+            "created_at",
+            "id",
+            "lead_user_id",
+            "name",
+            "org_id",
+            "slug"
           ],
           "UPDATE": [
             "lead_user_id",
