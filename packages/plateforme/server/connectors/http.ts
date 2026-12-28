@@ -9,6 +9,7 @@ import { readBounded } from "../bounded-read"
 import { sendableBytes } from "../bytes"
 import { PlatformError, type PlatformErrorCode } from "../errors"
 import { isJsonObject } from "../json"
+import { doubtfulStatus, inDoubt, neverSent, withDoubt } from "./write-doubt"
 
 /** Une réponse plus grosse ne se lit pas : le résultat d'un outil tient de toute façon en 45 000 caractères. */
 export const MAX_ANSWER_BYTES = 4 * 1024 * 1024
@@ -31,9 +32,10 @@ export function longestAnswerMs(timeoutMs: number): number {
 /**
  * Une ligne de la table d'erreurs d'un connecteur : le statut du tiers, le code et le message servis, et le refus nommé
  * par la description (`details.refusal`) ; `body`, la condition sur le corps JSON de la réponse sans laquelle la ligne
- * ne s'applique pas (seule une ligne à condition s'applique à un 2xx).
+ * ne s'applique pas (seule une ligne à condition s'applique à un 2xx) ; `refuses` : la ligne dit que le tiers a refusé
+ * l'appel, quel que soit son statut (un refus de la fonction, une ligne qui marque le compte).
  */
-export type ApiError = { status: number | readonly number[]; code: PlatformErrorCode; message: string; refusal?: string; body?: (answer: unknown) => boolean }
+export type ApiError = { status: number | readonly number[]; code: PlatformErrorCode; message: string; refusal?: string; refuses?: true; body?: (answer: unknown) => boolean }
 
 /** L'API d'un tiers, telle que sa description la donne. */
 export type ConnectorApi = {
@@ -52,6 +54,8 @@ export type ConnectorApi = {
    */
   budget?: AbortSignal
   errors: readonly ApiError[]
+  /** La fonction appelée écrit : une réponse perdue ou illisible laisse son issue inconnue (`write-doubt.ts`). */
+  writes?: true
   /** Débit maximal du tiers, par compte : `requests` requêtes par fenêtre de `intervalMs`. */
   rateLimit?: { requests: number; intervalMs: number }
   /**
@@ -133,21 +137,31 @@ const refusalOf = (row: ApiError) => new PlatformError(row.code, row.message, ro
 
 function errorOf(api: ConnectorApi, status: number, answer: unknown): PlatformError {
   const known = rowOf(api, status, answer)
+  if (api.writes && doubtfulStatus(status) && !known?.refuses) {
+    return inDoubt(`${api.label} failed (HTTP ${status}${known?.refusal ? `, ${known.refusal}` : ""})`, known?.refusal ? { refusal: known.refusal } : undefined)
+  }
   if (known) return refusalOf(known)
   if (status === 429) return new PlatformError("rate_limited", `${api.label} request rate exceeded: retry later.`)
   return new PlatformError("upstream_error", `${api.label} answered with an unexpected status (${status}). Retry later.`)
 }
 
+/** Une réponse perdue ou illisible (`what`) : à rejouer (`next`), sauf d'une écriture, dont l'issue est inconnue. */
+export function lostAnswer(api: Pick<ConnectorApi, "label" | "writes">, what: string, details?: Record<string, unknown>, next = "Retry later."): PlatformError {
+  return api.writes ? inDoubt(`${api.label} ${what}`, details) : new PlatformError("upstream_error", `${api.label} ${what}. ${next}`, details)
+}
+
 /**
  * Une panne de `fetch` (réseau, délai) : une erreur neuve, sans cause, qui n'emporte ni la requête ni le jeton ; sa
- * raison (`details.reason`, `timeout` ou `unreachable`) départage les deux pour la sonde (`ProbeFailureCode`).
+ * raison (`details.reason`, `timeout` ou `unreachable`) départage les deux pour la sonde (`ProbeFailureCode`). Une
+ * écriture dont la requête a pu partir reste en doute.
  */
 function unreachable(api: ConnectorApi, error: unknown): PlatformError {
   const name = error instanceof Error ? error.name : "unknown"
   console.error(`[platform] connector ${api.label}: request failed (${name})`)
   if (name === "TimeoutError") {
-    return new PlatformError("upstream_error", `${api.label} did not answer within ${Math.round(api.timeoutMs / 1000)} s. Retry later.`, { reason: "timeout" })
+    return lostAnswer(api, `did not answer within ${Math.round(api.timeoutMs / 1000)} s`, { reason: "timeout" })
   }
+  if (api.writes && !neverSent(error)) return inDoubt(`${api.label} did not answer (connection lost)`, { reason: "unreachable" })
   return new PlatformError("upstream_error", `${api.label} could not be reached. Retry later.`, { reason: "unreachable" })
 }
 
@@ -269,7 +283,8 @@ async function problemOf(api: ConnectorApi, answer: Response, translate: (status
     // Un corps illisible ne dit rien de plus que son statut.
   }
   console.error(`[platform] connector ${api.label}: status ${answer.status} (problem)`)
-  return translate(answer.status, problem)
+  const refused = translate(answer.status, problem)
+  return api.writes && doubtfulStatus(answer.status) ? withDoubt(refused) : refused
 }
 
 /** La borne d'une réponse JSON, et le refus au-delà ; les 4 Mo d'une réponse ordinaire à défaut. */
@@ -286,7 +301,8 @@ export type RequestOptions = { resign?: Resign; bound?: AnswerBound; unreadable?
  * plus, après le `Retry-After` du tiers s'il tient en 10 s. Refus : statut hors 2xx, la première ligne de la table
  * d'erreurs du connecteur qui s'applique (une ligne à condition, si son corps la satisfait), sinon `rate_limited` (429)
  * ou `upstream_error` ; un 2xx dont le corps satisfait une ligne à condition de son statut (un refus sous un 200) ;
- * panne, délai dépassé, réponse trop grosse ou illisible : `upstream_error`. `resign` : après un 401, la requête signée
+ * panne, délai dépassé, réponse trop grosse ou illisible : `upstream_error`, qui dit d'une écriture (`api.writes`)
+ * qu'elle a pu aboutir. `resign` : après un 401, la requête signée
  * de neuf (un jeton renouvelé), envoyée une fois de plus ; aucune (`null`), le 401 se rend. `bound` : une autre borne que 4 Mo (un fichier en base64).
  * `unreadable` : le refus d'une réponse illisible (un fichier JSON, `file_unreadable`).
  */
@@ -321,13 +337,13 @@ async function readAnswer(api: ConnectorApi, answer: Response, { bound, unreadab
     // Le délai court jusqu'à la fin de la lecture du corps.
     throw unreachable(api, readFailure(answer, error))
   }
-  if (bytes === null) throw bound ? bound.tooLarge() : new PlatformError("upstream_error", `${api.label} sent an answer too large to read. Narrow the request.`)
+  if (bytes === null) throw bound ? bound.tooLarge() : lostAnswer(api, "sent an answer too large to read", undefined, "Narrow the request.")
   if (bytes.length === 0) return null
   try {
     return JSON.parse(new TextDecoder().decode(bytes))
   } catch {
     console.error(`[platform] connector ${api.label}: answer is not JSON`)
-    throw unreadable ? unreadable() : new PlatformError("upstream_error", `${api.label} sent an unreadable answer. Retry later.`)
+    throw unreadable ? unreadable() : lostAnswer(api, "sent an unreadable answer")
   }
 }
 

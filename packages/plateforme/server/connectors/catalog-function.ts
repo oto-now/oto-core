@@ -19,9 +19,10 @@ import { ledgeredRun } from "./ledger"
 import { callerTransitFiles } from "./multipart"
 import type { UserConsentAuth } from "./oauth-user"
 
-/** Le tiers d'une fonction : le délai de la fonction s'il en déclare un, sinon celui du connecteur ; sa table d'erreurs. */
+/** Le tiers d'une fonction : le délai de la fonction s'il en déclare un, sinon celui du connecteur ; sa table d'erreurs ; si elle écrit. */
 export function functionApi(definition: ConnectorView, fn: ConnectorFunctionDefinition): PreparedFunction["api"] {
-  return { label: definition.label, timeoutMs: fn.timeoutMs ?? definition.timeoutMs, errors: errorTable(definition, fn), rateLimit: definition.rateLimit }
+  const writes = fn.class === "read" ? {} : { writes: true as const }
+  return { label: definition.label, timeoutMs: fn.timeoutMs ?? definition.timeoutMs, errors: errorTable(definition, fn), rateLimit: definition.rateLimit, ...writes }
 }
 
 /**

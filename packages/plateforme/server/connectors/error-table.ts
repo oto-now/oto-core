@@ -39,17 +39,19 @@ function bodyMatches(condition: ConnectorBodyCondition): (answer: unknown) => bo
 /**
  * La table d'erreurs d'une fonction : ses refus dont `when` est un statut passent avant la table du connecteur. Une
  * ligne qui marque le compte rend le code de sa marque (`credential_rejected`, `quota_exhausted`), les autres le code
- * de leur statut ; une condition sur le corps devient le prédicat que lit le client HTTP.
+ * de leur statut ; une condition sur le corps devient le prédicat que lit le client HTTP. Les refus de la fonction et
+ * les lignes qui marquent le compte disent l'appel refusé (`refuses`), même sous un 5xx.
  */
 export function errorTable(connector: ConnectorDefinition, fn: ConnectorFunctionDefinition): ApiError[] {
   const own = fn.refusals.flatMap((refusal) => (typeof refusal.when === "number" ? [{ ...refusal, status: refusal.when }] : []))
-  return [...own, ...connector.errors].map((error) => {
+  return [...own, ...connector.errors].map((error, index) => {
     const statuses = typeof error.status === "number" ? [error.status] : error.status
     return {
       status: error.status,
       code: error.marksAccount ?? platformCode(statuses[0]),
       message: `${error.message} (${error.code})`,
       refusal: error.code,
+      ...(index < own.length || error.marksAccount ? { refuses: true as const } : {}),
       ...(error.body ? { body: bodyMatches(error.body) } : {}),
     }
   })

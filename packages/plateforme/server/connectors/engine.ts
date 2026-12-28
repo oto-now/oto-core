@@ -23,7 +23,7 @@ import { bodyEntries, tableBody } from "./body-table"
 import type { ConnectorView, ConnectorFunctionDefinition, ConnectorPagination } from "./definition"
 import { sameId } from "./expectations"
 import { runFileOutput } from "./file-output"
-import { requestJson, type ApiRequest, type ConnectorApi, type Fetch, type Resign } from "./http"
+import { lostAnswer, requestJson, type ApiRequest, type ConnectorApi, type Fetch, type Resign } from "./http"
 import { declaredLevels, refuseUnserved } from "./levels"
 import { metered, type RequestMeter } from "./request-meter"
 import { messageFor, withMessage, type SentMessage } from "./message-call"
@@ -391,7 +391,7 @@ function itemsOf(prepared: PreparedFunction, answers: readonly unknown[], path: 
     const list = valueAt(answer, path)
     if (Array.isArray(list)) return list.map((item) => shaped(item, prepared.fn))
     console.error(`[platform] connector ${prepared.connector.name}: ${prepared.fn.name} answer without its list ${path}`)
-    throw new PlatformError("upstream_error", `${prepared.connector.label} sent an unexpected answer. Retry later.`)
+    throw lostAnswer(prepared.api, "sent an unexpected answer")
   })
 }
 

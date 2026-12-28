@@ -76,7 +76,9 @@ function prepared(host: HostFunction, context: FunctionContext, confirmed: boole
   const request = confirmed ? { ...fn.request, constants: { ...fn.request.constants, query: { ...fn.request.constants?.query, confirm: "true" } } } : fn.request
   const served: ConnectorFunctionDefinition = { ...fn, request }
   const subject = subjectToken(context, fn.name)
-  const api = { ...functionApi(connector, served), problems: hostProblems(definition.label) }
+  // Le premier temps d'une fonction sensible demande l'accord sans agir : perdu, il se rejoue comme une lecture.
+  const asks = fn.class === "sensitive" && !confirmed
+  const api = { ...functionApi(connector, served), problems: hostProblems(definition.label), ...(asks ? { writes: undefined } : {}) }
   const auth = { kind: "host_delegated" as const, token: () => hostBearer(context, imported, scope, subject) }
   const credential: AccountCredential = { fields: {}, settings: { address }, tokens: noTokens }
   return {
