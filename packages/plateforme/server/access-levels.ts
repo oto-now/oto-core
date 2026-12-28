@@ -54,6 +54,8 @@ export type Caller = {
   teamIds: ReadonlySet<string>
   /** Les équipes dont il est l'un des responsables (`team_members.role`, E05-S13). */
   ledTeamIds: ReadonlySet<string>
+  /** Les connecteurs dont aucun compte du client ne lui est ouvert (`Identity.closedConnectors`) ; absent : aucun. */
+  closedConnectors?: ReadonlySet<string>
 }
 
 /** Un nœud : `owner` est son propriétaire explicite, `null` quand il l'hérite (H52). */
@@ -81,7 +83,7 @@ export type NodeChain = {
   owner?: NodeOwner | null
 }
 
-export type AccountFact = { id: string; orgId: string; owner: Owner }
+export type AccountFact = { id: string; orgId: string; owner: Owner; connector: string }
 
 /** Un compte et les règles posées sur lui : les comptes sont à plat, sans héritage (H67). */
 export type AccountFacts = { account: AccountFact; rules: readonly AccountRuleFact[] }
@@ -123,6 +125,7 @@ export function callerOf(identity: Identity): Caller {
     isOrgAdmin: isOrgAdmin(identity),
     teamIds: new Set(identity.teams.map((team) => team.id)),
     ledTeamIds: new Set(identity.teams.filter((team) => team.role === "lead").map((team) => team.id)),
+    closedConnectors: new Set(identity.closedConnectors),
   }
 }
 
@@ -389,12 +392,15 @@ function ownsPersonalAccount(caller: Caller, owner: Owner): boolean {
  * d'un compte de connecteur). Le propriétaire d'un compte personnel y échappe : il le gère avant toute règle, de
  * personne, d'équipe ou d'organisation, sur toutes les surfaces (décidé le 19/10) ; partager son compte à sa propre
  * équipe ne lui en retire donc pas la gestion. Même calcul, étape par étape et dans le même ordre, que
- * `platform.account_level_of` (migration 20261218100938), qui juge en base l'auteur d'une règle de compte.
+ * `platform.account_level_of` (migration 20261229100000), qui juge en base l'auteur d'une règle de compte. Un membre de
+ * l'équipe plateforme n'a aucun niveau sur les comptes d'un connecteur qui lui est fermé chez ce client
+ * (`closedConnectors`, `acces-de-l-equipe-plateforme.md`), quels que soient son rôle et les partages ; le sien lui reste.
  */
 export function accountLevelOf(caller: Caller, facts: AccountFacts): AccountLevel {
   const { account } = facts
   if (account.orgId !== caller.orgId) return ACCOUNT_LEVELS.none
   if (ownsPersonalAccount(caller, account.owner)) return ACCOUNT_LEVELS.manage
+  if (caller.closedConnectors?.has(account.connector)) return ACCOUNT_LEVELS.none
   if (account.owner.kind !== "user" && caller.isOrgAdmin) return ACCOUNT_LEVELS.manage
   const rules = facts.rules.filter((rule) => rule.targetId === account.id)
   if (leadKeepsManage(caller, account.owner, rules)) return ACCOUNT_LEVELS.manage
@@ -417,7 +423,7 @@ export function accountLevelOf(caller: Caller, facts: AccountFacts): AccountLeve
  * libellé ou l'état aussi (`managedAccount`), même à une règle de gestion. Le compte d'un membre présent reste hors de
  * sa portée.
  */
-export function departedAccountCleanup(caller: Caller, account: AccountFact & { ownerLeft: boolean }): boolean {
+export function departedAccountCleanup(caller: Caller, account: Omit<AccountFact, "connector"> & { ownerLeft: boolean }): boolean {
   return caller.isOrgAdmin && account.orgId === caller.orgId && account.owner.kind === "user" && account.ownerLeft
 }
 

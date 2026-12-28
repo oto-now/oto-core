@@ -208,7 +208,12 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "members and teams through call 
 
   it("should let a platform team member with an open access add the first administrator of the organisation", async () => {
     const person = seed.person()
+    const refused = await settle(as("s").add({ email: person.email, role: "admin" }))
+    expect(refused.error).toMatchObject({ code: "forbidden", details: { reason: "staff_invite" } })
+
+    const admins = await seed.admin<{ user_id: string }[]>`update platform.members set role = 'member' where org_id = ${ref.org.id} and role = 'admin' returning user_id`
     const added = await as("s").add({ email: person.email, role: "admin" })
+    await seed.admin`update platform.members set role = 'admin' where org_id = ${ref.org.id} and user_id in ${seed.admin(admins.map((row) => row.user_id))}`
 
     expect(added.data).toMatchObject({ status: "pending", role: "admin", teams: [] })
   })

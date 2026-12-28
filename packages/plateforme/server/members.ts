@@ -31,13 +31,14 @@ import {
 import { emailFor, isOrgAdmin } from "./access"
 import { readBrand } from "./brand"
 import type { PlatformDb } from "./db"
-import { memberDirectory, teamRoster, type DirectoryEntry } from "./directory"
+import { memberDirectory, memberDirectoryWithStaff, teamRoster, type DirectoryEntry } from "./directory"
 import { changedMeanwhile, inTransaction, invalidInput, PlatformError } from "./errors"
 import { memberRole, type Identity } from "./identity"
 import { wellFormed } from "./journal"
 import { isJsonObject } from "./json"
 import { organisationLanguage } from "./language"
 import type { Tx } from "./sql"
+import { refuseLastClientAdmin, refuseStaffSeat } from "./staff-seat"
 
 const idSchema = z.uuid()
 
@@ -82,10 +83,10 @@ function memberChanged(context: string, person: DirectoryEntry): PlatformError {
   return changedMeanwhile(context, person.userId, `Member ${person.email} changed meanwhile. Reload the members and retry.`)
 }
 
-/** Les membres (par nom) et leurs équipes (AC4). */
+/** Les membres (par nom), leurs équipes (AC4), et qui d'entre eux est de l'équipe plateforme (`staff_among_members`). */
 export async function listMembers(db: PlatformDb, identity: Identity): Promise<MemberView[]> {
   const [directory, roster] = await inTransaction(db, "listMembers", () =>
-    Promise.all([memberDirectory(db, identity.org.id), teamRoster(db, identity.org.id)]),
+    Promise.all([memberDirectoryWithStaff(db, identity.org.id), teamRoster(db, identity.org.id)]),
   )
   const names = new Map(roster.teams.map((team) => [team.id, team.name]))
   return directory.map((person) => {
@@ -101,6 +102,7 @@ export async function listMembers(db: PlatformDb, identity: Identity): Promise<M
       teams,
       lastSignInAt: person.lastSignInAt,
       isSelf: person.userId === identity.user.id,
+      ...(person.platformTeam ? { platformTeam: true as const } : {}),
     }
   })
 }
@@ -136,7 +138,10 @@ export async function updateMember(
     const directory = await memberDirectory(db, identity.org.id)
     const person = directory.find((entry) => entry.userId === id)
     if (!person) throw unknownMember(identity, id)
-    if (role === "member") guardLastAdmin(identity, directory, person)
+    if (role === "member") {
+      guardLastAdmin(identity, directory, person)
+      await refuseLastClientAdmin(sql, identity, person)
+    } else if (person.role !== "admin") await refuseStaffSeat(sql, identity, { userId: id, email: person.email, role })
 
     const [row] = await sql<{ role: string }[]>`
       update platform.members set role = ${role}
@@ -160,6 +165,7 @@ export async function removeMember(db: PlatformDb, identity: Identity, userId: u
     const person = directory.find((entry) => entry.userId === id)
     if (!person) throw unknownMember(identity, id)
     guardLastAdmin(identity, directory, person)
+    await refuseLastClientAdmin(sql, identity, person)
 
     // Retirée, la personne ne rentre plus par l'entrée sans invitation (`join_org`) : seule une invitation acceptée lève
     // l'exclusion. Inscrite que le réglage soit actif ou non : l'activer plus tard ne fait pas revenir d'anciens membres.
@@ -177,6 +183,8 @@ type GrantRow = {
   user_id: string
   granted_by: string | null
   granted_at: string
+  expires_at: string | null
+  open: boolean
   revoked_at: string | null
   revoked_by: string | null
   reason: string | null
@@ -238,6 +246,8 @@ export async function listPlatformAccess(db: PlatformDb, identity: Identity): Pr
       // Les dates comme PostgREST les écrivait (`to_json`) : les écrans et le MCP admin les lisent en texte.
       sql<GrantRow[]>`
         select g.id, g.user_id, g.granted_by, to_json(g.granted_at) #>> '{}' as granted_at,
+               to_json(g.expires_at) #>> '{}' as expires_at,
+               g.revoked_at is null and (g.expires_at is null or g.expires_at > now()) as open,
                to_json(g.revoked_at) #>> '{}' as revoked_at, g.revoked_by, g.reason
           from platform.platform_grants g
          where g.org_id = ${identity.org.id}
@@ -260,11 +270,13 @@ export async function listPlatformAccess(db: PlatformDb, identity: Identity): Pr
       email: people.get(grant.user_id)?.email ?? null,
       grantedAt: grant.granted_at,
       grantedByName: nameOf(grant.granted_by),
+      expiresAt: grant.expires_at,
+      open: grant.open,
       revokedAt: grant.revoked_at,
       revokedByName: nameOf(grant.revoked_by),
       reason: grant.reason,
     }))
-    .sort((a, b) => Number(a.revokedAt !== null) - Number(b.revokedAt !== null))
+    .sort((a, b) => Number(!a.open) - Number(!b.open))
   return { accesses, addedByStaff: staffAdded }
 }
 

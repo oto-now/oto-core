@@ -39,6 +39,13 @@ const CALLABLE: Record<string, string> = {
   "platform.connector_consent_origin(text,text)": "read (anon): the same, only when the key of the return address is the private connector of the request (20261222165359)",
   "platform.create_org(text,text,text,text[])": "reserved to the platform team, whose decision the arguments are",
   "platform.second_factor_since(uuid)": "read: since when an organisation requires a second factor (20261228203000)",
+  "platform.create_org(text,text,text,text[],text)": "the same, with the reason of the access it opens (20261229100000)",
+  "platform.my_closed_connectors(uuid)": "read: the connectors closed to the caller in this organisation",
+  "platform.open_platform_access(uuid,uuid,text)": "a platform team member who administers the organisation opens 7 days; staff and access read in the base",
+  "platform.staff_among_members(uuid)": "read: which members of an organisation of the caller are of the platform team (20261229100500)",
+  "platform.staff_invite_refused(uuid,text,text)": "read: whether the caller's invitation or promotion of this person is refused",
+  "platform.staff_last_admin_refused(uuid,uuid)": "read: whether the caller may not remove or demote this last administrator",
+  "platform.staff_seat_refused(uuid,uuid,text)": "read: whether the caller's seat for this person is refused",
   "platform.delete_departed_account(uuid)":
     "the administrator deletes the personal account of a former member (deleteAccount); membership, role and owner read in the base under lock; nothing affirmed",
   "platform.discard_draft(uuid,timestamp with time zone)": "the person's own gesture on a draft",

@@ -197,12 +197,15 @@ describe.skipIf(!sqlConfigured)(
         expect(caller).toEqual({ uid: ref.people.claire.id, email: ref.people.claire.email, name: ref.people.claire.name })
       })
 
+      /** T, de l'équipe plateforme : les connecteurs dont les comptes du client lui sont fermés (`20261229100000`). */
+      const CLOSED_TO_STAFF = ["gmail", "google_calendar", "google_docs", "google_drive", "google_search_console", "google_sheets", "google_slides"]
+
       it("should give the identity and the teams that resolveIdentity resolves on the base (identityOf, teamOf)", async () => {
         const resolve = async (person: "claire" | "lea" | "t") =>
           resolveIdentity(await ref.db(person), ref.org.host, { userId: ref.people[person].id, email: ref.people[person].email })
         const claire = await resolve("claire")
         const lea = await resolve("lea")
-        expect([claire, lea, await resolve("t")]).toEqual([ref.identityOf("claire"), ref.identityOf("lea"), ref.identityOf("t")])
+        expect([claire, lea, await resolve("t")]).toEqual([ref.identityOf("claire"), ref.identityOf("lea"), { ...ref.identityOf("t"), closedConnectors: CLOSED_TO_STAFF }])
         expect([claire.teams, lea.teams]).toEqual([[ref.teamOf("ventes", "claire")], [ref.teamOf("ventes", "lea")]])
       })
 

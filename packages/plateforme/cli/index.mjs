@@ -38,6 +38,8 @@ const OPTIONS = {
   'usage-months': { type: 'string' },
   org: { type: 'string' },
   by: { type: 'string' },
+  email: { type: 'string' },
+  reason: { type: 'string' },
   yes: { type: 'boolean' },
   'without-storage': { type: 'boolean' },
   namespace: { type: 'string' },
@@ -59,6 +61,7 @@ const COMMANDS = {
   comments: { notify: ['db-url'] },
   origins: { forget: ['db-url', 'org', 'yes'] },
   org: { delete: ['db-url', 'org', 'by', 'yes', 'without-storage'] },
+  access: { open: ['db-url', 'org', 'email', 'reason', 'by', 'yes'], date: ['db-url', 'by', 'yes'], leave: ['db-url', 'email', 'by', 'yes'], 'own-org': ['db-url', 'org', 'by', 'yes'], count: ['db-url'] },
   'private-connector': { 'purge-version': ['db-url', 'org', 'namespace', 'version', 'place', 'by', 'yes'] },
   grants: { check: ['strict'] },
 }
@@ -107,6 +110,10 @@ function parse(argv, env) {
   if (command === 'origins' && !values.org) throw new UsageError('« origins forget » attend --org <slug>')
   if (command === 'org' && !values.org) throw new UsageError('« org delete » attend --org <slug>')
   if (command === 'org' && values.yes && !values.by) throw new UsageError('« org delete --yes » attend --by <email>')
+  if (command === 'access' && subcommand === 'open' && (!values.org || !values.email || !values.reason?.trim())) throw new UsageError('« access open » attend --org <slug>, --email <collègue> et --reason <motif>')
+  if (command === 'access' && subcommand === 'leave' && !values.email) throw new UsageError('« access leave » attend --email <collègue qui part>')
+  if (command === 'access' && subcommand === 'own-org' && !values.org) throw new UsageError('« access own-org » attend --org <slug>')
+  if (command === 'access' && values.yes && !values.by) throw new UsageError(`« access ${subcommand} --yes » attend --by <email>`)
   if (command === 'private-connector' && (!values.org || !values.namespace || !values.version)) {
     throw new UsageError('« private-connector purge-version » attend --org <slug>, --namespace <custom_…> et --version <n>')
   }
@@ -223,6 +230,11 @@ export async function run(argv) {
       print: (line) => console.log(line),
       printError: (line) => console.error(line),
     })
+  }
+  if (options.command === 'access') {
+    // Chargé à la demande, comme `db prepare` : le pilote Postgres ne sert qu'ici.
+    const { accessCommand } = await import('./platform-access.mjs')
+    return accessCommand({ ...options, yes: options.yes === true, print: (line) => console.log(line), printError: (line) => console.error(line) })
   }
   if (options.command === 'private-connector') {
     // Chargé à la demande, comme `db prepare` : le pilote Postgres ne sert qu'ici.
