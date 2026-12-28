@@ -736,7 +736,7 @@ describe("the declaration of a file output (registerConnectors)", () => {
     const expecting = {
       ...base,
       functions: base.functions.map((fn) =>
-        fn.name === body.name ? { ...fn, refusals: [{ code: "empty", when: "no file", message: "No file." }], expect: [{ kind: "non_empty", refusal: "empty", path: "id" }] } : fn,
+        fn.name === body.name ? { ...fn, refusals: [{ code: "empty", when: "no file", message: "No file." }], expect: [{ kind: "non_empty" as const, refusal: "empty", path: "id" }] } : fn,
       ),
     }
     expect(refusedWith(expecting)).toBe("crm.download_recording: output.file from body has no JSON: expect is refused.")

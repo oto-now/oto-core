@@ -21,6 +21,7 @@ import { bodyArgument, bodyTable } from "./body-argument"
 import { listedBody } from "./body-list"
 import { bodyEntries, tableBody } from "./body-table"
 import type { ConnectorView, ConnectorFunctionDefinition, ConnectorPagination } from "./definition"
+import { sameId } from "./expectations"
 import { runFileOutput } from "./file-output"
 import { requestJson, type ApiRequest, type ConnectorApi, type Fetch, type Resign } from "./http"
 import { declaredLevels, refuseUnserved } from "./levels"
@@ -158,9 +159,10 @@ const readJson: AnswerReader = async (exchange) => {
 }
 
 /** Les contrôles de la réponse (`expect`) : le premier qui échoue rend son refus nommé au lieu de la réponse. */
-function runExpectations(fn: ConnectorFunctionDefinition, answer: unknown): void {
+function runExpectations(fn: ConnectorFunctionDefinition, args: Record<string, unknown>, answer: unknown): void {
   for (const expectation of fn.expect ?? []) {
-    if (!nonEmpty(valueAt(answer, expectation.path))) throw namedRefusal(fn, expectation.refusal, "not_found")
+    const holds = expectation.kind === "same_id" ? sameId(expectation, args[expectation.argument], (path) => valueAt(answer, path)) : nonEmpty(valueAt(answer, expectation.path))
+    if (!holds) throw namedRefusal(fn, expectation.refusal, "not_found")
   }
 }
 
@@ -325,7 +327,7 @@ export async function executeDescribed(
       // Après un 401, une signature neuve, ou aucune (`null`) : le 401 se rend tel quel.
       const resign: Resign | undefined = renewsOnUnauthorized(prepared.auth) ? async () => resignature(signer).then((signed) => signed && built(signed)) : undefined
       const request = await built(await sign(signer))
-      const expect = (json: unknown) => runExpectations(fn, json)
+      const expect = (json: unknown) => runExpectations(fn, args, json)
       const fetcher = metered(fetcherFor(address.guarded), call.meter, page)
       const answer = await read({ api, request, fetcher, resign, signature: () => signature, download: fetcherFor(true), expect })
       answers.push(answer)
