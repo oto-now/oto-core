@@ -932,6 +932,12 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
      l'appelle sans clé et ne rend rien pour un connecteur privé. Aucune ligne réécrite. Le paquet précédent ne lit rien
      d'elle ; le paquet sans elle échoue sur le départ de tout consentement, dont il écrit les deux colonnes. À appliquer avec
      le paquet. Rien à relancer avant. Rollback dans le fichier.
+- `20261228165000_platform_liaisons_simultanees.sql` (connecteurs et comptes § Compte de l'hôte et compte rattaché) : la
+  surcharge `link_hosted_account(…, p_seats_max integer, p_named boolean)`, `security definer` accordée au rôle du
+  serveur seul : `p_named` vrai (l'identifiant que porte l'adresse de retour), la demande ouverte d'une autre
+  personne ne refuse plus la liaison ; la signature à cinq paramètres, re-versionnée, l'appelle avec `p_named` faux et
+  garde son comportement. Additif, aucune ligne réécrite ; le paquet sans elle échoue au retour de tout branchement
+  hébergé. Rien à relancer avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

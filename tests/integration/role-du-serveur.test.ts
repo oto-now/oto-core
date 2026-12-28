@@ -94,6 +94,7 @@ const RESERVED: Record<string, string> = {
   "platform.join_org(uuid,integer)": "the member limit read from the host",
   "platform.link_hosted_account(uuid,text,timestamp with time zone,text)": "the identifier and creation date given by the third party",
   "platform.link_hosted_account(uuid,text,timestamp with time zone,text,integer)": "the identifier and creation date given by the third party, and the seat ceiling read from the host",
+  "platform.link_hosted_account(uuid,text,timestamp with time zone,text,integer,boolean)": "the same, and whether the third party named the account at the return",
   "platform.holds_host_seat(uuid,uuid,text,integer)": "the seat ceiling read from the host by the server (startHostedLink, enableAccount)",
   "platform.mark_account(uuid,text)": "the refusal of the third party",
   "platform.mark_files_ready(uuid,uuid[])": "the object read in the storage",

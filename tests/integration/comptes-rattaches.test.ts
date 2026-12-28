@@ -17,6 +17,7 @@ import { startHostedLink } from "../../packages/plateforme/server/connectors/hos
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import type { Fetch } from "../../packages/plateforme/server/connectors/http"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
+import type { Tx } from "../../packages/plateforme/server/sql"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import { resolveIdentity, type Identity } from "../../packages/plateforme/server/identity"
 import { fakeHostedLinks, hostedConnector, type FakeHostedAccount } from "../factories/described-connector"
@@ -568,48 +569,46 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(await accountsOf("lea")).toMatchObject([{ linked_id: one }])
   })
 
-  it("should say ambiguous when another person's open request could cover the only candidate, and link once it cannot", async () => {
+  it("should link the account the return names while another person's request is open, and refuse it unnamed at the write", async () => {
     await start("claire")
     const claires = await lastRequest("claire")
     await start("lea")
     const request = await lastRequest("lea")
     const id = accountId("lea")
+    // Au point d'écriture : sans que le serveur dise l'identifiant nommé au retour, la demande de l'autre refuse.
+    const lea = person("lea", o)
+    const at = (run: (sql: Tx) => Promise<{ refusal: string | null }[]>) => lea.db.tx(run, "server")
+    expect(await at((sql) => sql<{ refusal: string | null }[]>`select refusal from platform.link_hosted_account(${request.id}::uuid, ${id}, now(), ${label("lea")}, null::integer, false)`)).toEqual([{ refusal: "ambiguous_candidates" }])
+    expect(await at((sql) => sql<{ refusal: string | null }[]>`select refusal from platform.link_hosted_account(${request.id}::uuid, ${id}, now(), ${label("lea")}, null::integer, null::boolean)`)).toEqual([{ refusal: "ambiguous_candidates" }])
+    expect(await at((sql) => sql<{ refusal: string | null }[]>`select refusal from platform.link_hosted_account(${request.id}::uuid, ${id}, now(), ${label("lea")}, null::integer)`)).toEqual([{ refusal: "ambiguous_candidates" }])
     fake.state.accounts = [{ id, createdAt: near(request, 1), probe: "alive", who: who("lea") }]
-    const covered = await back("lea", { request: request.id, account_id: id })
-    expect(outcome(covered)).toEqual(["/admin/connectors", "failed", "ambiguous_candidates"])
-    const lines = await journal("GET hosted-link/callback")
-    expect(lines.at(-1)?.error).toBe(`conflict: Several ${LABEL} accounts could match this request. Nothing was saved; connect the account again in a few minutes. (ambiguous_candidates)`)
-    // Une demande de l'autre personne posée plus de 5 minutes après la création du compte ne le couvre pas.
-    await admin`update platform.hosted_link_requests set created_at = ${near(request, 7)}::timestamptz, expires_at = ${near(request, 60)}::timestamptz where id = ${claires.id}`
     expect(outcome(await back("lea", { request: request.id, account_id: id }))).toEqual(["/admin/connectors", "connected", label("lea")])
+    // Le compte de Léa n'est plus à prendre, et la demande de Claire reste ouverte.
+    expect(outcome(await back("claire", { request: claires.id, account_id: id }))).toEqual(["/admin/connectors", "failed", "forbidden"])
+    expect((await lastRequest("claire")).consumed_at).toBeNull()
   })
 
-  it("should require the account id on a first link, and never cross two people who connect at the same time", async () => {
+  it("should require the account id on a first link, and link two people who connect at the same time, each to their own", async () => {
     await start("lea")
-    await start("claire")
-    const [leas, claires] = [await lastRequest("lea"), await lastRequest("claire")]
+    await start("claire", o2)
+    const [leas, claires] = [await lastRequest("lea"), await lastRequest("claire", o2)]
     const [hers, theirs] = [accountId("lea"), accountId("claire")]
-    fake.state.accounts = [{ id: theirs, createdAt: near(claires, 1), probe: "alive", who: who("claire") }]
-    expect(outcome(await back("lea", { request: leas.id }))).toEqual(["/admin/connectors", "failed", "no_candidate"])
-    expect((await journal("GET hosted-link/callback")).at(-1)?.error?.split(":")[0]).toBe("not_found")
-    await admin`delete from platform.hosted_link_requests where id = ${claires.id}`
-    expect(outcome(await back("lea", { request: leas.id }))).toEqual(["/admin/connectors", "failed", "no_candidate"])
-    expect([await accountsOf("lea"), await linkedRows(theirs), (await lastRequest("lea")).consumed_at]).toEqual([[], [], null])
-    // Les deux retours ensemble, chacun avec son identifiant : jamais le compte de l'autre.
-    await start("claire")
-    const again = await lastRequest("claire")
     fake.state.accounts = [
       { id: hers, createdAt: near(leas, 1), probe: "alive", who: who("lea") },
-      { id: theirs, createdAt: near(again, 1), probe: "alive", who: who("claire") },
+      { id: theirs, createdAt: near(claires, 1), probe: "alive", who: who("claire") },
     ]
-    await Promise.all([back("lea", { request: leas.id, account_id: hers }), back("claire", { request: again.id, account_id: theirs })])
-    expect((await linkedRows(hers)).every((row) => row.owner_user_id === o.people.lea.id)).toBe(true)
-    expect((await linkedRows(theirs)).every((row) => row.owner_user_id === o.people.claire.id)).toBe(true)
-    // Une fois l'autre demande close, chacune aboutit sur son compte.
-    await admin`delete from platform.hosted_link_requests where id = ${again.id}`
-    expect(outcome(await back("lea", { request: leas.id, account_id: hers }))).toEqual(["/admin/connectors", "connected", label("lea")])
-    expect(outcome(await connect("claire", theirs))).toEqual(["/admin/connectors", "connected", label("claire")])
-    expect([(await accountsOf("lea"))[0].linked_id, (await accountsOf("claire"))[0].linked_id]).toEqual([hers, theirs])
+    expect(outcome(await back("lea", { request: leas.id }))).toEqual(["/admin/connectors", "failed", "no_candidate"])
+    expect((await journal("GET hosted-link/callback")).at(-1)?.error?.split(":")[0]).toBe("not_found")
+    expect([await accountsOf("lea"), (await lastRequest("lea")).consumed_at]).toEqual([[], null])
+    const both = await Promise.all([back("lea", { request: leas.id, account_id: hers }), back("claire", { request: claires.id, account_id: theirs }, o2)])
+    expect(both.map(outcome)).toEqual([
+      ["/admin/connectors", "connected", label("lea")],
+      ["/admin/connectors", "connected", label("claire")],
+    ])
+    expect([await linkedRows(hers), await linkedRows(theirs)]).toEqual([
+      [{ org_id: o.org.id, owner_user_id: o.people.lea.id }],
+      [{ org_id: o2.org.id, owner_user_id: o.people.claire.id }],
+    ])
   })
 
   it("should let only one of two concurrent links of the same id win", async () => {

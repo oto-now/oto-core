@@ -1,0 +1,4 @@
+## [2026-12-28] — Compte hébergé : plusieurs personnes se connectent en même temps
+**Quoi :** la demande de branchement encore ouverte d'une personne ne refuse plus, jusqu'à une heure, la liaison des autres sur le même connecteur (`ambiguous_candidates`), dans toutes les organisations de l'instance : le compte que le tiers nomme au retour se lie. Migration `20261228165000_platform_liaisons_simultanees.sql` : surcharge de `link_hosted_account` à un paramètre de plus, l'ancienne signature gardée. Les autres gardes ne changent pas.
+**Pourquoi :** une connexion commencée et laissée là bloquait celles des autres personnes.
+**Fichiers :** `packages/plateforme/migrations/20261228165000_platform_liaisons_simultanees.sql` et sa copie `supabase/migrations/`, `packages/plateforme/server/connectors/hosted-link.ts`, `docs/conception/connecteurs-et-comptes.md`, `tests/integration/{comptes-rattaches,role-du-serveur}.test.ts`.
