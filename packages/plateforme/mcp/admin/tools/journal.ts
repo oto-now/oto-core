@@ -13,6 +13,7 @@ import { listAdminLog, type AdminLogEntry } from "../../../server/admin/journal"
 import { PlatformError } from "../../../server/errors"
 import { callData, fittedPage, HIDDEN_ARGS, summaryData, type PageFrame, type PagePiece } from "../../../server/journal-model"
 import { readConversation, readConversations } from "../../../server/journal-read"
+import { opsOf } from "../inputs"
 import { oneLine, plural, renderHelp, targetOf, type AdminOutput, type OpCall, type OpTable } from "../ops"
 
 /** Un curseur qui ne mène plus à rien : la première page, dite par `admin_journal` et `admin_connector catalogue`. */
@@ -112,7 +113,7 @@ async function adminLog(call: OpCall): Promise<AdminOutput> {
   const identity = textOf(call.input.org) ? await resolveAdminOrg(db, caller, String(call.input.org)) : null
   const staff = textOf(call.input.email) ? await findStaff(db, String(call.input.email)) : null
   const code = textOf(call.input.code)?.trim().toUpperCase()
-  const page = await listAdminLog(db, caller, { orgId: identity?.org.id, userId: staff?.userId, days, code, cursor: textOf(call.input.cursor) })
+  const page = await listAdminLog(db, caller, { orgId: identity?.org.id, userId: staff?.userId, days, code, cursor: textOf(call.input.cursor), opsOf: (tool) => opsOf(tool, call.deps.hostTools) })
   const scope = { orgId: identity?.org.id ?? null, target: identity ? `org:${identity.org.slug}` : null }
   const head = page.restarted ? [RESTARTED] : []
   if (page.entries.length === 0) {

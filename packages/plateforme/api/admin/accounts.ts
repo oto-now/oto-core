@@ -142,6 +142,8 @@ export const accountDeletionRoute: Route = {
   params: 2,
   fixed: { 0: "accounts" },
   target: ({ params }) => idOrNull(params[1]),
+  // Un refus cite le libellé du compte : la ligne n'en garde que le code.
+  journalArgs: () => null,
   async handle({ db, identity, params }) {
     const deleted = await deleteAccount(db, identity, params[1])
     return { status: 200, data: { deleted }, journal: { target: deleted.id } }

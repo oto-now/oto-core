@@ -21,7 +21,7 @@ import { memberDirectory } from "./directory"
 import { inTransaction } from "./errors"
 import type { Identity } from "./identity"
 import { inScope, journalScope } from "./journal-read"
-import { bareTool, journalReader, targetFor, type JournalReader } from "./journal-rows"
+import { bareTool, journalReader, spaceOnly, targetFor, type JournalReader } from "./journal-rows"
 import { resolveTargets, type TargetNode } from "./nodes/link-resolution"
 
 const DAY_MS = 86_400_000
@@ -259,6 +259,8 @@ export async function listActivities(db: PlatformDb, identity: Identity, options
     if (gestures.length === 0) return { activities: [], truncated: scan.truncated }
     const [resolutions, directory] = await Promise.all([resolvePaths(db, identity, gestures), memberDirectory(db, identity.org.id)])
     const names = new Map(directory.map((person) => [person.userId, person.name]))
-    return { activities: groupGestures(gestures, resolutions, names, ACTIVITIES_MAX), truncated: scan.truncated }
+    // Le chemin d'une page que le lecteur n'ouvre pas, ou qui n'existe plus, ne se dit qu'à l'auteur du geste.
+    const shown = gestures.filter((gesture) => gesture.userId === reader.userId || resolutions.has(gesture.path) || spaceOnly(gesture.path) !== null)
+    return { activities: groupGestures(shown, resolutions, names, ACTIVITIES_MAX), truncated: scan.truncated }
   })
 }

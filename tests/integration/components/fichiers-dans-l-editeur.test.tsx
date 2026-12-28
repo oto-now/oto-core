@@ -272,6 +272,18 @@ describe("EditeurDeBlocs — an image (AC-b1)", () => {
 })
 
 describe("EditeurDeBlocs — a file (AC-b2)", () => {
+  it("should say the browser could not send the file when the storage does not admit the page, and write no block", async () => {
+    const { ecritures } = simulerLeStockage()
+    render(<Editeur />)
+    await act(async () => {
+      deposer(rangeeDe(champDuTexte()), new File([new Uint8Array(8)], "rapport.pdf", { type: "application/pdf" }))
+    })
+    await waitFor(() => expect(EnvoiSimule.envois).toHaveLength(1))
+    await act(async () => EnvoiSimule.envois[0].onerror?.())
+    expect((await screen.findAllByText(FICHIERS.envoiBloque)).length).toBeGreaterThan(0)
+    expect(ecritures()).toEqual([])
+  })
+
   it("should take a dropped PDF as a drop, never a block move (AC-b4), and show its card once confirmed: name, readable size, « Voir » in a new tab, « Télécharger »", async () => {
     const { ecritures } = simulerLeStockage()
     render(<Editeur />)
@@ -282,7 +294,8 @@ describe("EditeurDeBlocs — a file (AC-b2)", () => {
     })
     expect(accepte).toBe(true)
     await waitFor(() => expect(EnvoiSimule.envois).toHaveLength(1))
-    await act(async () => EnvoiSimule.envois[0].repondre(200))
+    // 412 : l'envoi était arrivé, sa réponse s'est perdue ; la confirmation juge.
+    await act(async () => EnvoiSimule.envois[0].repondre(412))
     await waitFor(() => expect(ecritures()).toHaveLength(1))
     expect(ecritures()).toEqual([[{ op: "insert_after", block: ID.objet, input: { type: "file", data: { file_id: ID_FICHIER, name: "rapport.pdf", size: 12_800, mime: "application/pdf" } } }]])
     const voir = await screen.findByRole("link", { name: FICHIERS.voirNom("rapport.pdf") })

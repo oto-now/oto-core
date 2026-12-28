@@ -16,6 +16,7 @@ describe("messageDEnvoi (AC-b4)", () => {
       ["type refused", "invalid_arguments", undefined, { name: "setup.exe", size: 3 }, FICHIERS.typeRefuse("png, jpeg, jpg, gif, webp, svg, pdf, csv, txt, md, html, json, docx, xlsx, pptx, odt, ods, zip, mp3, wav, m4a, ogg")],
       // Une extension admise : le service a refusé le nom, pas le type.
       ["name refused", "invalid_arguments", undefined, { name: `rapport${String.fromCodePoint(1)}.pdf`, size: 3 }, FICHIERS.nomRefuse],
+      ["content of another type", "invalid_arguments", "content_mismatch", rapport, FICHIERS.contenuDifferent],
       ["too large", "too_large", undefined, { name: "gros.pdf", size: 60_000_000 }, FICHIERS.tropLourd("50 Mo", "4 Mo")],
       ["empty", "too_large", undefined, { name: "vide.pdf", size: 0 }, FICHIERS.vide],
       ["quota", "too_large", "quota", rapport, FICHIERS.quota("10 Go")],

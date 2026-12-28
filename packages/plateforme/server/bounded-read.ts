@@ -43,3 +43,19 @@ export async function readBounded<Refused>(source: ByteSource, max: number, refu
   }
   return bytes
 }
+
+/** Le début d'un flux web, `max` octets au plus : la lecture s'arrête et la source est annulée dès qu'ils sont là. */
+export async function readStart(source: ReadableStream<Uint8Array>, max: number): Promise<Uint8Array> {
+  const start = new Uint8Array(max)
+  let at = 0
+  const reader = source.getReader()
+  while (at < max) {
+    const { done, value } = await reader.read()
+    if (done) return start.subarray(0, at)
+    const kept = value.subarray(0, max - at)
+    start.set(kept, at)
+    at += kept.byteLength
+  }
+  reader.cancel().catch(() => {})
+  return start
+}

@@ -105,7 +105,7 @@ export const TABLES = [
   // d'un appelant que l'import n'a pas (et qui peut être un fichier en transit, jamais exporté).
   table('files', {
     columns: cols('id org_id node_id name mime size status created_by created_at origin_kind origin_function origin_by origin_at'),
-    excluded: ['expires_at', 'origin_ctx', 'copied_from'],
+    excluded: ['expires_at', 'origin_ctx', 'copied_from', 'transit_object'],
     refs: { org_id: 'orgs', node_id: 'nodes' },
     people: { created_by: 'null', origin_by: 'null' },
     only: { column: 'status', value: 'ready' },

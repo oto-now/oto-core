@@ -262,7 +262,8 @@ function teamOwnsObjects(team: TeamRow, owned: OwnedObjects): PlatformError {
 
 /**
  * Supprime une équipe sans nœud vivant ni compte à elle (AC14, H69) : ses règles et ses appartenances tombent
- * en cascade, ses pages à la corbeille sont effacées dans la même transaction, avant elle (le déclencheur
+ * en cascade, ses pages à la corbeille sont effacées dans la même transaction, avant elle, les pages Privées parties
+ * avec elles gardées dans la corbeille de leur propriétaire (`team-trash.ts`) (le déclencheur
  * `teams_tree_cleanup` ne voit plus que le dossier et le Contexte), et les objets de leurs fichiers partent
  * après le `commit`, comme à la purge de la corbeille. Sinon `team_owns_objects`, avec ce qu'il faut
  * transférer ou supprimer.

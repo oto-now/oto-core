@@ -12,6 +12,7 @@
 import type { JournalArgs } from "../schemas"
 import { PLATFORM_ERROR_CODES, type PlatformErrorCode } from "./errors"
 import type { Identity } from "./identity"
+import { isOldRefusal, keepsRefusedContent } from "./journal-refusal"
 import { clip, cut, MASK_DEPTH, MAX_ERROR_CHARS, maskSecretArgs } from "./journal"
 
 /** Une valeur d'argument montrée : 300 caractères, puis « … » (AC8). */
@@ -106,7 +107,7 @@ function trimmed(value: unknown, depth: number): JournalArgs {
 
 type TruncatedArgs = { _truncated: true; head: string }
 
-function isTruncated(value: unknown): value is TruncatedArgs {
+export function isTruncated(value: unknown): value is TruncatedArgs {
   return typeof value === "object" && value !== null && "_truncated" in value && value._truncated === true && "head" in value && typeof value.head === "string"
 }
 
@@ -209,6 +210,9 @@ export function targetFor(reader: JournalReader, author: string | null, target: 
   return space !== null && isOthers(reader, space.handle) ? `${space.folder}${space.handle}` : target
 }
 
+/** La cible d'une page que le lecteur n'ouvre pas : l'espace personnel seul, déjà coupé (`targetFor`), sinon rien. */
+export const spaceOnly = (target: string | null): string | null => (target !== null && spaceOf(target) !== null ? target : null)
+
 /** Un caractère d'un chemin (`NODE_PATH_PATTERN`, `/` compris) : `private/` qui en suit un est plus bas dans un chemin, pas un espace personnel. */
 const PATH_CHAR = /[a-z0-9_/]/
 /** Un caractère du mot d'un texte libre : ni blanc, ni `"`, ni `\` (la classe du `handle` de `handleOf`, plus `/`). */
@@ -259,12 +263,22 @@ export function errorFor(reader: JournalReader, author: string | null, text: str
 }
 
 /**
- * Les arguments et le message d'erreur d'une ligne ne sont pas servis à son lecteur : il n'en est pas
- * l'auteur, et la ligne vise l'espace personnel d'une autre personne par sa cible, ou par l'un de ses
- * arguments (un appel refusé avant son service n'a pas de cible, un `call` a pour cible sa fonction).
+ * Une ligne refusée d'avant `journal-refusal.ts`, lue par un autre que son auteur : ses arguments, sa cible, son message
+ * et le nom de son outil peuvent porter un contenu que l'appel admis n'y laisse pas ; restent l'heure, l'issue et le code.
  */
-export function hidesContent(reader: JournalReader, line: { user_id: string | null; target: string | null }, args: unknown): boolean {
+export function hidesRefusal(reader: JournalReader, line: { user_id: string | null; is_error: boolean }, args: unknown): boolean {
+  return line.user_id !== reader.userId && isOldRefusal(line, args)
+}
+
+/**
+ * Les arguments et le message d'erreur d'une ligne ne sont pas servis à son lecteur : il n'en est pas
+ * l'auteur, et la ligne est un refus qui garde le contenu de l'appel (`keepsRefusedContent`), ou vise l'espace personnel
+ * d'une autre personne par sa cible, ou par l'un de ses arguments (un appel refusé avant son service n'a pas de cible, un
+ * `call` a pour cible sa fonction). Le droit du lecteur sur les pages nommées se juge à part (`journal-access.ts`).
+ */
+export function hidesContent(reader: JournalReader, line: { user_id: string | null; target: string | null; is_error: boolean }, args: unknown): boolean {
   if (line.user_id === reader.userId) return false
+  if (keepsRefusedContent(line, args)) return true
   if (line.target !== null && isOthers(reader, handleOf(line.target))) return true
   return handlesIn(args).some((handle) => isOthers(reader, handle))
 }

@@ -86,8 +86,8 @@ export function summaryData(summary: ConversationSummary): Record<string, unknow
 
 const duration = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`)
 
-/** Ce qui remplace les arguments d'un appel sur l'espace personnel d'autrui, pour qui n'en est pas l'auteur (D44) ; `admin_journal` le sert aussi. */
-export const HIDDEN_ARGS = "args not shown: call on another person's personal space"
+/** Ce qui remplace les arguments d'un appel que seul son auteur lit (D44, `hidesContent`) ; `admin_journal` le sert aussi. */
+export const HIDDEN_ARGS = "args not shown: only the person who made this call reads them"
 
 /** « 3. 14:03:40 call table.write · team Ventes · 120 ms · ERROR invalid_arguments: … », puis ses arguments (AC10) ou `HIDDEN_ARGS`. */
 function callLines(call: JournalCall): string[] {

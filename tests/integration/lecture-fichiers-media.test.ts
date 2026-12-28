@@ -112,6 +112,7 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
     stubFetch()
     const mcp = await session()
     const big = new Uint8Array(MEDIA_FILE_MAX_BYTES + 1).fill(7)
+    big.set([0xff, 0xd8, 0xff])
     const { path, ids } = await pageWith(mcp, { "photo.png": PNG, "devis.pdf": PDF, "grand.jpg": big })
 
     reads = 0
@@ -173,7 +174,7 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
   it("should refuse raw with section or cursor or without file, and a type without reader with raw offered", async () => {
     stubFetch()
     const mcp = await session()
-    const { path, ids } = await pageWith(mcp, { "contrat.docx": bytesOf("PK fake docx"), "notes.md": bytesOf("# Notes\n\nTexte.") })
+    const { path, ids } = await pageWith(mcp, { "contrat.docx": bytesOf("PK\x03\x04 fake docx"), "notes.md": bytesOf("# Notes\n\nTexte.") })
 
     const withSection = await mcp.call("read", { path, file: ids["notes.md"], raw: true, section: "Notes" })
     const withCursor = await mcp.call("read", { path, file: ids["notes.md"], raw: true, cursor: "abc" })

@@ -11,6 +11,7 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
         oto-platform accounts reseal [--db-url <url>] [--yes]
         oto-platform journal purge [--db-url <url>] [--journal-days <jours>] [--feedback-days <jours>] [--usage-months <mois>]
         oto-platform transit purge [--db-url <url>]
+        oto-platform storage check --origin <url> [--origin <url> …]
         oto-platform comments notify [--db-url <url>]
         oto-platform origins forget [--db-url <url>] --org <slug> [--yes] < nom.txt
         oto-platform org delete [--db-url <url>] --org <slug> [--yes --by <email>] [--without-storage]
@@ -111,8 +112,17 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
     reste dans le stockage au plus la période de la tâche. Le stockage se lit dans
     PLATFORM_STORAGE_ENDPOINT, _BUCKET, _REGION, _ACCESS_KEY_ID et _SECRET_ACCESS_KEY, exigées. Rend le
     nombre de fichiers et de traces retirés, d'objets partis du stockage et d'exports retirés ; un objet que le stockage
-    refuse de supprimer est nommé (code 1) et repris à la passe suivante.
+    refuse de supprimer est nommé (code 1) et repris à la passe suivante ; trois lots de suite entièrement
+    refusés arrêtent la passe, le reste attend la suivante.
     --db-url  adresse de la base sans mot de passe (Adresse de la base, ci-dessus)
+
+  storage check --origin <url> [--origin <url> …]
+    Dit si le stockage de l'hôte accepte les envois du navigateur : la règle CORS, pour chaque adresse de
+    l'application, puis l'usage unique d'une adresse d'envoi, par un fichier de quelques octets envoyé deux
+    fois sous controle/ et supprimé. À lancer à l'installation et avant une mise à jour qui le demande. Le
+    stockage se lit dans les cinq variables PLATFORM_STORAGE_*. Un contrôle en échec est nommé (code 1),
+    avec la règle CORS à poser.
+    --origin  une adresse de l'application, https://… sans chemin
 
   comments notify [--db-url <url>]
     Envoie l'email groupé des commentaires, pour toutes les organisations : à chaque personne qu'un
