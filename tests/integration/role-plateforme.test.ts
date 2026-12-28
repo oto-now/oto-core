@@ -117,7 +117,7 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
       expect((revoked[0].revoked_at ?? past).getTime()).toBeGreaterThanOrEqual(revoked[0].granted_at.getTime())
     })
 
-    it("should let the staff journal for itself only, and the admins read their organisation's lines", async () => {
+    it("should let the staff journal for itself only, and the platform team alone read it", async () => {
       const journal = (who: Who, userId: string, op: string | null = null) =>
         write(who, (sql) => sql`insert into platform.admin_journal (org_id, user_id, method, op) values (${o.org.id}, ${userId}, 'tools/call', ${op})`)
       expect(await codeOf(journal("s", staff.s.id, "list"))).toBeNull()
@@ -127,7 +127,7 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
       await fx.admin`insert into platform.admin_journal (org_id, user_id, method) values (${elsewhere.id}, ${staff.s.id}, 'tools/call')`
 
       const linesOf = (who: Who) => as(who).tx((sql) => sql<{ org_id: string }[]>`select org_id from platform.admin_journal where user_id = ${staff.s.id}`)
-      expect((await linesOf("ada")).map((line) => line.org_id)).toEqual([o.org.id])
+      expect(await linesOf("ada")).toEqual([])
       expect((await linesOf("s")).map((line) => line.org_id).sort()).toEqual([o.org.id, elsewhere.id].sort())
     })
   })

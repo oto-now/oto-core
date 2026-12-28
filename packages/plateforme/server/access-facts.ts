@@ -165,7 +165,7 @@ export async function readNodeChains(
   return chains
 }
 
-type AccountRow = OwnerColumns & { id: string; org_id: string }
+type AccountRow = OwnerColumns & { id: string; org_id: string; connector: string }
 type AccountRuleRow = RuleRow & { account_id: string }
 
 /**
@@ -182,7 +182,7 @@ export async function readAccountFacts(
   if (ids.length === 0) return facts
   const [accounts, rules] = await inTransaction(db, "access: accounts, account rules", (sql) =>
     Promise.all([
-      sql<AccountRow[]>`select id, org_id, owner_kind, owner_team_id, owner_user_id from platform.accounts
+      sql<AccountRow[]>`select id, org_id, connector, owner_kind, owner_team_id, owner_user_id from platform.accounts
                           where org_id = ${orgId} and id = any(${ids}::uuid[])`,
       sql<AccountRuleRow[]>`select id, account_id, subject_team_id, subject_user_id, subject_org, level from platform.access_rules
                               where org_id = ${orgId} and account_id = any(${ids}::uuid[])`,
@@ -190,7 +190,7 @@ export async function readAccountFacts(
   )
   for (const row of accounts) {
     facts.set(row.id, {
-      account: { id: row.id, orgId: row.org_id, owner: ownerOf(row) },
+      account: { id: row.id, orgId: row.org_id, owner: ownerOf(row), connector: row.connector },
       rules: rules.filter((rule) => rule.account_id === row.id).map((rule): AccountRuleFact => ({ ...ruleFact(row.id, rule), level: accountLevelRank(rule.level) })),
     })
   }

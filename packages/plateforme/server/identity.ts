@@ -63,11 +63,17 @@ export type Identity = {
    */
   viaGrant: boolean
   /**
-   * Accès plateforme en cours à l'organisation (`platform_grants`, `revoked_at` nul), lu pour tout
+   * Accès plateforme en cours à l'organisation (`platform_grants`, ni révoqué ni échu), lu pour tout
    * membre de l'équipe plateforme, membre de l'organisation ou non (HN-E01S07-2) : avec `isStaff`,
    * il fait l'administrateur de `isOrgAdmin` (`access.ts`), comme `platform.is_org_admin`.
    */
   hasOpenGrant: boolean
+  /**
+   * Équipe plateforme seulement : les connecteurs dont aucun compte du client ne lui est ouvert ici
+   * (`platform.my_closed_connectors`, `acces-de-l-equipe-plateforme.md`), membre de l'organisation ou non. Vide ou
+   * absent pour toute autre personne, dans une organisation de l'équipe, et pour un membre que le client a invité.
+   */
+  closedConnectors?: readonly string[]
 }
 
 // `normalizeHost` vit avec `linkOrigin` (`schemas/link-origin.ts`), que le middleware de l'hôte lit sans la face server.
@@ -373,8 +379,9 @@ type MemberRow = { role: string; profile: Json; name: string | null }
 
 /**
  * Ce que l'identité lit de la personne dans l'organisation, en une fois : sa ligne `members`, les
- * équipes de l'organisation, ses appartenances et leur rôle, sa ligne `platform_staff`, et si l'organisation exige un second
- * facteur. `platform_staff` se lit sous RLS : le staff y voit sa ligne, les autres rien (même réponse que `platform.is_staff()`).
+ * équipes de l'organisation, ses appartenances et leur rôle, sa ligne `platform_staff`, et les connecteurs qui lui sont
+ * fermés, pour qui est ou a été de l'équipe plateforme ; et si l'organisation exige un second facteur. `platform_staff` se lit
+ * sous RLS : le staff y voit sa ligne, les autres rien (même réponse que `platform.is_staff()`).
  * Toutes les équipes de l'organisation, rangées par id comme la lecture par pages qui les rendait
  * (le tri par nom garde cet ordre entre homonymes) : le calcul des niveaux en tire celles de la
  * personne. Une lecture en échec lève : la transaction s'arrête à elle, et les suivantes, parties
@@ -385,19 +392,21 @@ async function personInOrg(sql: Tx, orgId: string, userId: string) {
     sql<MemberRow[]>`select role, profile, name from platform.members where org_id = ${orgId} and user_id = ${userId}`,
     sql<TeamRow[]>`select id, slug, name from platform.teams where org_id = ${orgId} order by id`,
     sql<{ team_id: string; role: string }[]>`select team_id, role from platform.team_members where user_id = ${userId}`,
-    // Une seule lecture pour les deux : chaque requête du produit passe par ici.
-    sql<{ staff: boolean; second_factor: boolean }[]>`select exists (select 1 from platform.platform_staff where user_id = ${userId}) as staff,
+    // Une seule lecture pour les trois : chaque requête du produit passe par ici.
+    sql<{ staff: boolean; closed: string[]; second_factor: boolean }[]>`select exists (select 1 from platform.platform_staff where user_id = ${userId}) as staff,
+                                                       array(select c.connector from platform.my_closed_connectors(${orgId}) c(connector)) as closed,
                                                        platform.second_factor_since(${orgId}) is not null as second_factor`,
   ]).catch((error) => {
-    throw fromDatabaseError(error, "resolveIdentity: members, teams, team_members, platform_staff, second_factor_since")
+    throw fromDatabaseError(error, "resolveIdentity: members, teams, team_members, platform_staff, my_closed_connectors, second_factor_since")
   })
-  return { member: members[0] ?? null, teams, memberships, isStaff: platform.staff, needsSecondFactor: platform.second_factor }
+  return { member: members[0] ?? null, teams, memberships, isStaff: platform.staff, closedConnectors: platform.closed, needsSecondFactor: platform.second_factor }
 }
 
 /** Un accès plateforme en cours de l'appelant à l'organisation (fiche D2) ; lu sous RLS par le staff. */
 async function hasOpenGrant(sql: Tx, orgId: string, userId: string): Promise<boolean> {
   const rows = await sql`select id from platform.platform_grants
-                          where org_id = ${orgId} and user_id = ${userId} and revoked_at is null limit 1`.catch((error) => {
+                          where org_id = ${orgId} and user_id = ${userId} and revoked_at is null
+                            and (expires_at is null or expires_at > now()) limit 1`.catch((error) => {
     throw fromDatabaseError(error, "resolveIdentity: platform_grants")
   })
   return rows.length > 0
@@ -417,7 +426,7 @@ export async function identityInOrg(
   caller: { userId: string; email: string },
 ): Promise<Identity> {
   return inTransaction(db, "resolveIdentity", async (sql) => {
-    const { member, teams, memberships, isStaff, needsSecondFactor } = await personInOrg(sql, org.id, caller.userId)
+    const { member, teams, memberships, isStaff, closedConnectors, needsSecondFactor } = await personInOrg(sql, org.id, caller.userId)
     const openGrant = isStaff && (await hasOpenGrant(sql, org.id, caller.userId))
     const viaGrant = !member && openGrant
     if (!member && !viaGrant) throw notMember(org)
@@ -434,6 +443,7 @@ export async function identityInOrg(
       isStaff,
       viaGrant,
       hasOpenGrant: openGrant,
+      ...(closedConnectors.length > 0 ? { closedConnectors } : {}),
     }
   })
 }

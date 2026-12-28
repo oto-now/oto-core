@@ -15,11 +15,16 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
         oto-platform comments notify [--db-url <url>]
         oto-platform origins forget [--db-url <url>] --org <slug> [--yes] < nom.txt
         oto-platform org delete [--db-url <url>] --org <slug> [--yes --by <email>] [--without-storage]
+        oto-platform access open [--db-url <url>] --org <slug> --email <collègue> --reason <motif> [--yes --by <email>]
+        oto-platform access date [--db-url <url>] [--yes --by <email>]
+        oto-platform access leave [--db-url <url>] --email <collègue> [--yes --by <email>]
+        oto-platform access own-org [--db-url <url>] --org <slug> [--yes --by <email>]
+        oto-platform access count [--db-url <url>]
         oto-platform private-connector purge-version [--db-url <url>] --org <slug> --namespace <custom_…> --version <n> [--version <n> …] [--place <place>] [--yes --by <email>]
         oto-platform grants check [--strict]
 
   Adresse de la base (migrations apply, db prepare, accounts secret, accounts reseal, journal purge,
-  transit purge, comments notify, origins forget, org delete, private-connector purge-version)
+  transit purge, comments notify, origins forget, org delete, access, private-connector purge-version)
     Celle d'un rôle d'administration, lue dans PLATFORM_ADMIN_DATABASE_URL, mot de passe compris ; ou
     --db-url <url> SANS mot de passe, celui-ci dans PGPASSWORD (un argument se lit dans ps et l'historique
     du shell). --db-url à mot de passe (admin:…@, vide compris, ou ?password=) : refusé. Les deux, ou
@@ -159,6 +164,15 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
                        exigé avec --yes
     --without-storage  hôte sans stockage ; refusé si les variables sont posées ou si l'organisation
                        porte un fichier joint
+
+  access open|date|leave|own-org|count
+    L'accès de l'équipe plateforme aux organisations (platform_grants). open : rouvre ou renouvelle pour 7 jours l'accès
+    d'un membre de l'équipe (--email), avec son motif (--reason : la demande du client). date : donne 7 jours aux accès
+    ouverts sans échéance. leave : retire quelqu'un de l'équipe, clôt ses accès et liste les places qu'il garde
+    chez des clients et dans les organisations de l'équipe. own-org : marque une organisation comme celle de l'équipe elle-même. count : l'inventaire, en
+    nombres et en dates, sans aucun nom.
+    --yes        écrit (sans lui, rien n'est écrit)
+    --by         email d'un membre de l'équipe plateforme (platform_staff) ; exigé avec --yes
 
   private-connector purge-version [--db-url <url>] --org <slug> --namespace <custom_…> --version <n> [--version <n> …] [--place <place>] [--yes --by <email>]
     Efface le document de versions d'un connecteur privé (un secret écrit par erreur dans sa définition) :

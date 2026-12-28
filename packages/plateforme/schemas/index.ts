@@ -122,7 +122,7 @@ export type { HomeComments, HomeCommentThread, HomeContent, HomeContentsPage, Ho
 // et le domaine de base de la cellule (E08-S02).
 export {
   addAdminSchema,
-  emailSchema,
+  emailSchema, grantAccessSchema,
   hostOpSchema,
   hostSchema,
   orgCreateSchema,

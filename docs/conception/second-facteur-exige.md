@@ -77,7 +77,7 @@ trois seulement : `identityInOrg`, `requireStaff`, `cellStatus` ; un essai fige 
 ### Le réglage
 
 `setSecondFactor` demande un administrateur **membre** de l'organisation, entré lui-même avec un second facteur : sinon il
-s'enfermerait dehors. Une personne de l'équipe plateforme, ou qui a tenu ou accordé un de ses accès, ne le change nulle part. La fonction SQL
+s'enfermerait dehors. Une personne de l'équipe plateforme, présente ou passée, ne le change pas chez un client. La fonction SQL
 est réservée au rôle du serveur, qui seul a lu la preuve. Le changement et sa ligne au journal (`second factor required`,
 `second factor lifted`) s'écrivent ensemble ou pas du tout. `readSecondFactor` rend l'état et l'historique encore au journal.
 

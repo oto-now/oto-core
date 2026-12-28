@@ -112,6 +112,10 @@ export type PlatformAccessView = {
   email: string | null
   grantedAt: string
   grantedByName: string | null
+  /** Fin automatique ; `null` : un accès d'avant les échéances, pas encore daté. */
+  expiresAt: string | null
+  /** Ni révoqué, ni échu, à l'horloge de la base. */
+  open: boolean
   revokedAt: string | null
   revokedByName: string | null
   /** Motif posé à l'accord (`creation` pour l'accès du créateur de l'organisation). */

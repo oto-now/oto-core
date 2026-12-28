@@ -422,10 +422,15 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? name : `${name} (${SQL_SKIP_REAS
 
       const former = await known()
       await seed.addMember(org.id, former, "admin")
-      await seed.admin`insert into platform.platform_grants (org_id, user_id, granted_by, revoked_at, reason) values (${org.id}, ${former.id}, ${staff.id}, now(), 'essai')`
+      await seed.admin`insert into platform.former_platform_staff (user_id) values (${former.id})`
       await expect(setSecondFactor(await dbOf(former, true), await enter(former, true), true)).rejects.toMatchObject({ code: "forbidden" })
       expect(await seed.admin`select 1 from platform.second_factor_orgs where org_id = ${org.id}`).toEqual([])
       expect(await seed.admin`select 1 from platform.journal where org_id = ${org.id}`).toEqual([])
+
+      // Dans une organisation de l'équipe elle-même, elle le règle.
+      await seed.admin`insert into platform.platform_orgs (org_id) values (${org.id})`
+      await setSecondFactor(await dbOf(former, true), await enter(former, true), true)
+      expect(await seed.admin`select 1 from platform.second_factor_orgs where org_id = ${org.id}`).toHaveLength(1)
     })
 
     it("should keep the setting out of the reach of a session", async () => {

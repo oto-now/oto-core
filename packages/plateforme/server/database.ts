@@ -1333,6 +1333,7 @@ export type Database = {
       }
       platform_grants: {
         Row: {
+          expires_at: string | null
           granted_at: string
           granted_by: string | null
           id: string
@@ -1345,6 +1346,7 @@ export type Database = {
           user_name: string | null
         }
         Insert: {
+          expires_at?: string | null
           granted_at?: string
           granted_by?: string | null
           id?: string
@@ -1357,6 +1359,7 @@ export type Database = {
           user_name?: string | null
         }
         Update: {
+          expires_at?: string | null
           granted_at?: string
           granted_by?: string | null
           id?: string

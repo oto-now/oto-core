@@ -25,6 +25,7 @@ import type { AccountOwner } from "./account-rows"
 import { connectorAccounts, levelName, type ConnectorAccount, type LevelName } from "./accounts"
 import { isPersonalConnector } from "./consent-accounts"
 import { hostKeyedAccounts } from "./host-fields"
+import { closedToStaff, isClosedToCaller } from "./staff-closed"
 
 /** Lignes du journal du `ctx` relues pour trouver la dernière procédure, les plus récentes d'abord (N11). */
 const JOURNAL_LOOKBACK = 50
@@ -302,6 +303,7 @@ export async function resolveAccount(
     personal: isPersonalConnector(input.fn.connector, scope),
     hostKeyed: hostKeyedAccounts(input.fn.connector, accounts),
   })
+  if (choice.kind !== "account" && isClosedToCaller(identity, input.fn.connector)) throw closedToStaff(identity, input.fn.connector)
   if (choice.kind !== "account") throw accountRefusal(choice, input.fn, await refusalWords(db, identity, choice, { origin: input.origin, connector: input.fn.connector }))
   const { owner } = choice.account
   if (owner.kind !== "user") return choice.account
