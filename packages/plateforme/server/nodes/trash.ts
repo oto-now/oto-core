@@ -22,6 +22,7 @@ import { purgeExpiredExports } from "../transfer/files"
 import { findTarget, NODE_SQL_COLUMNS, nodeAddress, type NodeRow, type NodeTarget } from "./lookup"
 import { structureOf } from "./move"
 import { freePath, lastSegment } from "./segments"
+import { tellPageOwners, type TrashMailOptions } from "./trash-mail"
 import { sharedWith, sharedWithLine } from "./trash-impact"
 import { inOwnPrivateSpace, memberNames, ownerOf, refuseOthersPrivateMove, teamOf } from "./view"
 
@@ -119,9 +120,10 @@ async function trashPlan(db: PlatformDb, identity: Identity, target: NodeTarget)
  * Met un nœud et son sous-arbre à la corbeille (AC-b11) : la décision (`trashPlan`), puis purge d'abord
  * l'ancien et, sous le verrou de l'arbre, une écriture de `deleted_at`, gardée par le chemin lu et par
  * les descendants jugés : un nœud déplacé, ou un contenu rangé dessous entre-temps, rend `conflict`. Rend
- * le nombre de nœuds partis, lui compris.
+ * le nombre de nœuds partis, lui compris. Une fois la corbeille écrite, les personnes dont une page Privée est partie
+ * avec le dossier d'une autre reçoivent un email (`tellPageOwners`), dont l'échec ne change rien au geste.
  */
-export async function trashNode(db: PlatformDb, identity: Identity, input: unknown): Promise<Mutation<{ path: string; count: number }>> {
+export async function trashNode(db: PlatformDb, identity: Identity, input: unknown, mail: TrashMailOptions = {}): Promise<Mutation<{ path: string; count: number }>> {
   const parsed = nodePathBodySchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
   const plan = await trashPlan(db, identity, { path: parsed.data.path })
@@ -142,13 +144,17 @@ export async function trashNode(db: PlatformDb, identity: Identity, input: unkno
     if (unjudged) throw changed()
     // Le nœud mis à la corbeille garde qui l'y a mis (`updated_by`) : ce que dit la corbeille d'un contenu Privé parti
     // avec lui. Ses descendants gardent le leur.
-    return sql<{ id: string }[]>`
+    return sql<TrashedRow[]>`
       update platform.nodes set deleted_at = now(), updated_by = case when id = ${node.id} then ${identity.user.id}::uuid else updated_by end
        where org_id = ${identity.org.id} and deleted_at is null
          and ((id = ${node.id} and path = ${node.path}) or starts_with(path, ${`${node.path}/`}))
-      returning id`
+      returning id, parent_id, path, title, kind, to_json(deleted_at) #>> '{}' as deleted_at, owner_kind, owner_team_id, owner_user_id, updated_by`
   })
-  if (!trashed.some((row) => row.id === node.id)) throw changed()
+  const top = trashed.find((row) => row.id === node.id)
+  if (!top) throw changed()
+  // Vues ou non par qui supprime : les pages que la corbeille range chez une autre personne, et elles seules.
+  const pages = trashItems(trashed).flatMap(({ trashedWith, owner_user_id, title }) => (trashedWith && owner_user_id && owner_user_id !== identity.user.id ? [{ ownerId: owner_user_id, title }] : []))
+  await tellPageOwners(db, identity, { folder: { id: node.id, path: node.path, title: node.title }, purgeAt: purgeDate(top), pages }, mail)
   // Les contenus Privés d'autres personnes partis avec lui ne se comptent pas : la personne ne les voit pas.
   const seen = new Set(plan.carried)
   return { data: { path: node.path, count: trashed.filter((row) => !seen.has(row.id)).length }, target: node.path, teamId }
@@ -175,6 +181,11 @@ type TrashedRow = {
 function carriedWith(row: TrashedRow, parent: TrashedRow | undefined): boolean {
   if (!parent || parent.deleted_at !== row.deleted_at || row.owner_kind !== "user") return false
   return parent.owner_kind !== row.owner_kind || parent.owner_user_id !== row.owner_user_id || parent.owner_team_id !== row.owner_team_id
+}
+
+/** Quand un nœud à la corbeille est purgé : `TRASH_DAYS` jours après son entrée. */
+function purgeDate(row: TrashedRow): string {
+  return new Date(new Date(row.deleted_at).getTime() + TRASH_DAYS * DAY_MS).toISOString()
 }
 
 type TrashedItem = TrashedRow & { count: number; trashedWith: TrashedRow | null }
@@ -231,7 +242,7 @@ export async function listTrash(db: PlatformDb, identity: Identity): Promise<Tra
       kind: item.kind,
       deletedAt: item.deleted_at,
       count: item.count,
-      purgeAt: new Date(new Date(item.deleted_at).getTime() + TRASH_DAYS * DAY_MS).toISOString(),
+      purgeAt: purgeDate(item),
       ...(item.trashedWith
         ? {
             trashedWith: { folder: item.trashedWith.path, by: names.get(item.trashedWith.updated_by ?? "") ?? null },
@@ -394,7 +405,7 @@ export const nodeTrash = defineFunction({
   ],
   summarize: summarizeTrash,
   run: async (context, args) => {
-    const { data, teamId } = await trashNode(context.db, context.identity, args)
+    const { data, teamId } = await trashNode(context.db, context.identity, args, { calledOrigin: context.origin })
     const pages = data.count - 1
     return {
       text: `${data.path} moved to the trash${pages > 0 ? ` ${underIt(pages)}` : ""}. ${restoreHint(context)}`,

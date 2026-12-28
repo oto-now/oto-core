@@ -1,8 +1,9 @@
 // Les places des échanges de jeton d'un processus (`connecteurs-et-comptes.md` § Comptes à plusieurs champs et
 // réglages, « Exécution ») : un échange tient une connexion du pool pendant sa demande au tiers (`token-store.ts`) ; au
 // plus `EXCHANGES_AT_ONCE` à la fois, en mémoire, avant de prendre une connexion, dont une par compte et une par
-// organisation pour ses connecteurs privés. Sans ce module, un fournisseur muet tiendrait autant de connexions que de
-// comptes qui s'échangent, et le pool entier (5) attendrait avec lui.
+// organisation pour ses connecteurs privés, qui laissent toujours une place aux connecteurs de l'instance. Une place rendue
+// va à l'organisation servie il y a le plus longtemps. Sans ce module, un fournisseur muet tiendrait autant de connexions que
+// de comptes qui s'échangent, et le pool entier (5) attendrait avec lui.
 import { PlatformError } from "../errors"
 
 /** Les échanges de jeton qu'un processus tient à la fois : deux connexions du pool au plus, trois restent aux autres. */
@@ -21,27 +22,42 @@ const RETRY_MS = 250
 type Wait = "account" | "organisation" | "process"
 
 const running: ExchangeOwner[] = []
-/** Les échanges qui attendent une place, dans l'ordre d'arrivée : chacun la reçoit dès que rien ne l'en sépare. */
+/** Les échanges qui attendent une place, dans l'ordre d'arrivée ; `giveBack` choisit lequel la reçoit. */
 const waiting: { owner: ExchangeOwner; give: () => void }[] = []
 /** Les échanges qui attendent de réessayer, leur compte tenu par un autre processus. */
 let retrying = 0
+/**
+ * Le rang de la dernière place prise par chaque organisation pour ses connecteurs privés, `null` pour ceux de l'instance :
+ * oublié dès que plus rien ne court ni n'attend.
+ */
+const lastServed = new Map<string | null, number>()
+let served = 0
 
 /** Ce qui sépare un échange d'une place, `null` s'il peut la prendre. */
 function waitOf({ accountId, privateOrgId }: ExchangeOwner): Wait | null {
   if (running.some((other) => other.accountId === accountId)) return "account"
   if (privateOrgId !== null && running.some((other) => other.privateOrgId === privateOrgId)) return "organisation"
+  if (privateOrgId !== null && running.filter((other) => other.privateOrgId !== null).length >= EXCHANGES_AT_ONCE - 1) return "process"
   return running.length >= EXCHANGES_AT_ONCE ? "process" : null
 }
 
-/** Rend une place, puis sert dans l'ordre chaque échange en attente que rien ne retient plus. */
+/** Prend une place, et note que son organisation vient d'être servie. */
+function take(owner: ExchangeOwner): void {
+  running.push(owner)
+  lastServed.set(owner.privateOrgId, ++served)
+}
+
+/** Rend une place, puis sert chaque échange que rien ne retient plus : l'organisation servie il y a le plus longtemps d'abord, puis l'ordre d'arrivée. */
 function giveBack(owner: ExchangeOwner): void {
   running.splice(running.indexOf(owner), 1)
-  for (const next of [...waiting]) {
+  const rankOf = ({ owner: { privateOrgId } }: (typeof waiting)[number]) => lastServed.get(privateOrgId) ?? 0
+  for (const next of waiting.toSorted((one, other) => rankOf(one) - rankOf(other))) {
     if (waitOf(next.owner) !== null) continue
     waiting.splice(waiting.indexOf(next), 1)
-    running.push(next.owner)
+    take(next.owner)
     next.give()
   }
+  if (running.length + waiting.length + retrying === 0) lastServed.clear()
 }
 
 /** Le refus d'un échange resté sans place, à rejouer, selon ce qu'il attendait. */
@@ -55,7 +71,7 @@ function refusalOf(wait: Wait, { accountId }: ExchangeOwner, withinMs: number): 
 /** Une place prise tout de suite, ou dès que rien n'en sépare plus l'échange, au plus tard à `until` ; `withinMs` : la borne dite au journal. */
 function takePlace(owner: ExchangeOwner, until: number, withinMs: number): Promise<void> {
   if (waitOf(owner) === null) {
-    running.push(owner)
+    take(owner)
     return Promise.resolve()
   }
   return new Promise<void>((resolve, reject) => {
@@ -83,8 +99,8 @@ async function waitToRetry(): Promise<void> {
 
 /**
  * `run` sur une place parmi les échanges du processus (`EXCHANGES_AT_ONCE`), une seule par compte et une seule par
- * organisation pour ses connecteurs privés. L'attente dure au plus `withinMs` en tout (la borne d'un échange,
- * `exchangeBoundMs`), puis se refuse (`upstream_error`, à rejouer) sans rien avoir pris. Un compte en échange dans un autre
+ * organisation pour ses connecteurs privés, qui n'occupent jamais toutes les places à eux tous. L'attente dure au plus
+ * `withinMs` en tout (la borne d'un échange, `exchangeBoundMs`), puis se refuse (`upstream_error`, à rejouer) sans rien avoir pris. Un compte en échange dans un autre
  * processus (`run` rend `HELD_ELSEWHERE`) ne garde aucune place : elle se rend, puis se redemande. La place se rend quoi
  * qu'il arrive à `run`, succès, refus ou panne.
  */

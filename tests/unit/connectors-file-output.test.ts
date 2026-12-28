@@ -467,6 +467,62 @@ describe("the refusals of a file returned by a third party", () => {
     expect(state.guarded).toBe(0)
   })
 
+  describe("under a declared origin (auth account)", () => {
+    const FILES = "https://files.vendor.test"
+    const ADDRESS = `${FILES}/f/9.zip?X-Signature=SIGNEDTOKEN42`
+    const archive = (url: string) => api(json({ archive: { url } }))
+    beforeEach(() => {
+      const base = fileConnector()
+      registerConnectors([{ ...base, functions: base.functions.map((fn) => (fn.name === "crm.get_archive" ? { ...fn, output: { file: { ...fn.output?.file, origin: FILES } } } : fn)) } as ConnectorDefinition])
+    })
+
+    it("should send the account's authentication to that origin, by the address as given", async () => {
+      archive(ADDRESS)
+      const downloads = download(new Response(bytesOf("PK"), { status: 200, headers: { "content-type": "application/zip" } }))
+      await run("crm.get_archive", { archive_id: 9 })
+      expect(downloads.map((sent) => [sent.url, new Headers(sent.init.headers).get("authorization")])).toEqual([[ADDRESS, "Bearer key_test"]])
+    })
+
+    it.each([
+      ["the API's own origin, which the declared one replaces", "https://crm.example.test/f/9.zip"],
+      ["another host", "https://docs.example.test/f/9.zip"],
+      ["http", "http://files.vendor.test/f/9.zip"],
+      ["a longer host", "https://files.vendor.test.evil.example/f/9.zip"],
+      ["a subdomain", "https://a.files.vendor.test/f/9.zip"],
+      ["the origin as a user", "https://files.vendor.test@evil.example/f/9.zip"],
+      ["a user on the origin", "https://user@files.vendor.test/f/9.zip"],
+      ["another port", "https://files.vendor.test:8443/f/9.zip"],
+      ["the default port, written", "https://files.vendor.test:443/f/9.zip"],
+      ["a backslash before the user", "https://evil.example\\@files.vendor.test/f/9.zip"],
+      ["a backslash in the path", "https://files.vendor.test/\\evil.example/9.zip"],
+      ["a control character", "https://files.vendor.test/f\n/9.zip"],
+      ["a final dot", "https://files.vendor.test./f/9.zip"],
+      ["the origin without a path", "https://files.vendor.test"],
+    ])("file_foreign_origin: %s, nothing downloaded", async (_what, url) => {
+      archive(url)
+      const error = await refused(() => run("crm.get_archive", { archive_id: 9 }))
+      expect(error).toMatchObject({ code: "upstream_error", refusal: "file_foreign_origin", message: "crm.get_archive: Crm gave a file address outside its API; nothing was downloaded." })
+      expect(state.guarded).toBe(0)
+    })
+
+    it("file_download_refused: a redirection to another host is not followed", async () => {
+      archive(ADDRESS)
+      const downloads = download(new Response(null, { status: 302, headers: { location: "https://evil.example/login" } }))
+      expect(await refused(() => run("crm.get_archive", { archive_id: 9 }))).toMatchObject({ refusal: "file_download_refused" })
+      expect(downloads).toHaveLength(1)
+      expect(downloads[0].init.redirect).toBe("error")
+    })
+
+    it("file_type_refused: a sign-in page under a 200 is never kept as the file, nor said", async () => {
+      archive(ADDRESS)
+      download(new Response("<html>SIGNEDTOKEN42 key_test</html>", { status: 200, headers: { "content-type": "text/html; charset=utf-8" } }))
+      const error = await refused(() => run("crm.get_archive", { archive_id: 9 }))
+      expect(error).toMatchObject({ refusal: "file_type_refused" })
+      expect(error.message).not.toMatch(/html>|key_test/)
+      expect(state.kept).toEqual([])
+    })
+  })
+
   it("the deadline of the function covers the reading of the body", async () => {
     vi.stubGlobal("fetch", async (_input: string, init: RequestInit) => {
       const signal = init.signal
@@ -609,6 +665,22 @@ describe("the declaration of a file output (registerConnectors)", () => {
     expect(verdicts).toEqual(Object.fromEntries(refusals.map(([what, , message]) => [what, message])))
   })
 
+  it("should refuse an origin out of auth account, or that is not one exact https host", () => {
+    const account = { auth: "account", origin: "https://files.vendor.test" }
+    expect(refusedWith(withFile(account))).toBe("declared")
+    const misplaced = "crm.get_call_recording: output.file origin is for auth account only (file_origin_not_account)."
+    for (const file of [{ ...account, auth: undefined }, { ...account, auth: "none" }, { ...account, from: "body", path: undefined, auth: undefined }]) expect(refusedWith(withFile(file))).toBe(misplaced)
+    expect(refusedWith(withFile({ ...account, from: "base64" }))).toBe("crm.get_call_recording: output.file auth is for url only (file_auth_not_url).")
+    const malformed = [
+      "http://files.vendor.test", "https://*.vendor.test", "https://files.vendor.test/", "https://files.vendor.test/f", "https://files.vendor.test:443",
+      "https://user@files.vendor.test", "https://Files.vendor.test", "https://files.vendor.test.", "https://fichiers.é.test", "https://127.0.0.1", "https://0x7f.0x1",
+      "https://[::1]", "https://localhost", "https://{host}.vendor.test", "https://files.vendor.test\n", "files.vendor.test", "", 1, null, ["https://files.vendor.test"],
+    ]
+    const verdicts = malformed.map((origin) => [origin, refusedWith(withFile({ ...account, origin }))])
+    const message = "crm.get_call_recording: output.file origin must be https:// and one exact host name, lowercase, without port or path (file_origin_malformed)."
+    expect(verdicts).toEqual(malformed.map((origin) => [origin, message]))
+  })
+
   it("should refuse a text file whose types are not text, whose bound passes 4 MB, or that a browser would render", () => {
     const text = { from: "text", path: "call.transcript", auth: undefined, types: { txt: ["text/plain"] }, name: { template: "call-{call_id}.txt" } }
     const refusals: [string, Record<string, unknown>, string][] = [
@@ -730,7 +802,7 @@ describe("the shared file cases", () => {
     const send = api(caseAnswer({ status: 200, headers: { "Content-Type": "application/json" }, json: { attachmentId: "a-1", size: 8, data: "JVBERi0xLjQ" } }))
     expect(await refusal(run("file_cases.get_mail_attachment", { id: "a-1", file_name: "setup.exe" }))).toMatchObject({
       code: "invalid_arguments",
-      message: "file_cases.get_mail_attachment: file_name must end with a declared extension (.pdf, .txt). Nothing was kept.",
+      message: "file_cases.get_mail_attachment: file_name must end with a declared extension (.pdf, .txt): open another type of file in File cases itself. Nothing was kept.",
       details: { refusal: "file_extension_refused" },
     })
     expect(send).toHaveBeenCalledTimes(1)

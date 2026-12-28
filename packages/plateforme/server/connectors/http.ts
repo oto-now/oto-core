@@ -230,18 +230,20 @@ export type Resign = () => Promise<ApiRequest | null>
  * une, un 429 deux fois au plus ; hors 2xx, le refus de la table d'erreurs (`errorOf`).
  */
 async function answered(api: ConnectorApi, request: ApiRequest, fetcher: Fetch, resign?: Resign): Promise<Response> {
-  let answer = await send(api, request, fetcher)
+  let current = request
+  let answer = await send(api, current, fetcher)
   const again = answer.status === 401 && resign ? await resign() : null
   if (again !== null) {
     await answer.body?.cancel()
-    answer = await send(api, again, fetcher)
+    current = again
+    answer = await send(api, current, fetcher)
   }
   for (let retry = 0; answer.status === 429 && retry < MAX_RETRIES; retry++) {
     const ms = retryWait(answer)
     if (ms === null) break
     await answer.body?.cancel()
     await wait(ms, api.budget)
-    answer = await send(api, request, fetcher)
+    answer = await send(api, current, fetcher)
   }
   if (!answer.ok) {
     if (api.problems && isProblem(answer)) throw await problemOf(api, answer, api.problems)
