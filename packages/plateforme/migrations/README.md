@@ -963,6 +963,10 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   rien écrire). Après
   elle : marquer les organisations de l'équipe (`oto-platform access own-org`), puis, sur décision, dater les accès d'avant
   (`oto-platform access date`). Rollback dans le fichier.
+- `20261229100500_platform_equipe_dans_les_membres.sql` (non publiée) : `staff_among_members`, les membres d'une organisation
+  qui sont de l'équipe plateforme, lue par la liste des membres. Une fonction neuve, aucun droit changé ; après
+  `20261229100000`, dont elle lit `is_platform_org`. À appliquer avant le paquet, dont la liste des membres échoue sans
+  elle ; le paquet précédent ne l'appelle pas. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

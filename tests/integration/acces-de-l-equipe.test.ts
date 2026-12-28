@@ -17,7 +17,7 @@ import { resolveAccount } from "../../packages/plateforme/server/connectors/reso
 import { callFunction } from "../../packages/plateforme/server/function-call"
 import { identityInOrg, resolveIdentity, type Identity } from "../../packages/plateforme/server/identity"
 import { registerInvitation } from "../../packages/plateforme/server/invitations"
-import { removeMember, updateMember } from "../../packages/plateforme/server/members"
+import { listMembers, removeMember, updateMember } from "../../packages/plateforme/server/members"
 import { setAccountRule } from "../../packages/plateforme/server/rules"
 import { asCaller, codeOf, portable, seedWithAdmin, sqlConfigured, type SeededData, type SeededOrg, type SeededPerson } from "../helpers/sql"
 
@@ -439,6 +439,26 @@ describe.skipIf(!sqlConfigured)(portable("the platform team's access to an organ
       expect(shipped.length).toBeGreaterThanOrEqual(7)
       expect([...new Set(shipped)].filter((name) => !closed.includes(name))).toEqual([])
     })
+  })
+
+  it("should tell every member of a client who is of the platform team, never elsewhere nor to an outsider", async () => {
+    const marked = async (person: SeededPerson, at = org) =>
+      (await listMembers(dbOf(person), await identityOf(person, at))).filter((entry) => entry.platformTeam).map((entry) => entry.userId)
+    const read = (person: SeededPerson, at = org) => dbOf(person).tx((sql) => sql`select platform.staff_among_members(${at.id}) as id`)
+    expect(await marked(member)).toEqual([])
+    await seed.addMember(org.id, staff, "admin")
+    for (const person of [chief, member, staff]) expect(await marked(person)).toEqual([staff.id])
+    // Un accès sans place ne met personne dans la liste ; qui n'est pas de l'organisation n'apprend rien, l'équipe comprise.
+    await grant(colleague)
+    expect(await marked(member)).toEqual([staff.id])
+    const outsider = seed.person()
+    expect(await read(outsider)).toEqual([])
+    const elsewhere = await seed.createOrg()
+    await seed.addMember(elsewhere.id, colleague, "admin")
+    expect(await read(staff, elsewhere)).toEqual([])
+    // Une organisation de l'équipe : aucune mention.
+    await markOwnOrg(seed.admin, { org: elsewhere.slug, by: staff.email, apply: true })
+    expect(await marked(colleague, elsewhere)).toEqual([])
   })
 
   it("should serve the admin journal to the platform team only, in the base too", async () => {

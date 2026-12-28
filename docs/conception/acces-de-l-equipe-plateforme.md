@@ -54,6 +54,13 @@ connexion d'administration, avec un motif et le nom de qui agit, inscrits au jou
 - Exception : les organisations de l'équipe elle-même, dans `platform_orgs`, table que l'outillage de l'hôte écrit seul
   (`access own-org`). Une colonne d'`orgs` ne convient pas : un administrateur écrit la ligne de son organisation.
 
+### La mention dans la liste des membres
+
+Un membre de l'équipe plateforme placé chez un client porte « Équipe Oto » à côté de son nom, dans la liste des membres, pour
+tout membre du client. `staff_among_members(org)` le lit : `platform_staff` ne se lit que de l'équipe, et la fonction n'en rend
+que les membres de cette organisation, à qui en est. Aucun droit n'en dépend. Rien dans une organisation de l'équipe elle-même,
+ni pour qui a quitté l'équipe. Un accès sans place ne met personne dans cette liste.
+
 ### Les connecteurs fermés
 
 - `staff_closed_connectors` liste les connecteurs dont un membre de l'équipe plateforme n'emploie, ne voit ni ne gère aucun

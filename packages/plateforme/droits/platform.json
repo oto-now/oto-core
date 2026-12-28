@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261229100000_platform_acces_de_l_equipe",
+  "derniere_migration": "20261229100500_platform_equipe_dans_les_membres",
   "roles": [
     "PUBLIC",
     "anon",
@@ -975,6 +975,9 @@
     },
     "platform.signup_org(text,text,text,text[])": {
       "platform_server": ["EXECUTE"]
+    },
+    "platform.staff_among_members(uuid)": {
+      "authenticated": ["EXECUTE"]
     },
     "platform.staff_directory()": {
       "authenticated": ["EXECUTE"]

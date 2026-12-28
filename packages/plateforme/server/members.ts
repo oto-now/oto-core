@@ -31,7 +31,7 @@ import {
 import { emailFor, isOrgAdmin } from "./access"
 import { readBrand } from "./brand"
 import type { PlatformDb } from "./db"
-import { memberDirectory, teamRoster, type DirectoryEntry } from "./directory"
+import { memberDirectory, memberDirectoryWithStaff, teamRoster, type DirectoryEntry } from "./directory"
 import { changedMeanwhile, inTransaction, invalidInput, PlatformError } from "./errors"
 import { memberRole, type Identity } from "./identity"
 import { wellFormed } from "./journal"
@@ -83,10 +83,10 @@ function memberChanged(context: string, person: DirectoryEntry): PlatformError {
   return changedMeanwhile(context, person.userId, `Member ${person.email} changed meanwhile. Reload the members and retry.`)
 }
 
-/** Les membres (par nom) et leurs équipes (AC4). */
+/** Les membres (par nom), leurs équipes (AC4), et qui d'entre eux est de l'équipe plateforme (`staff_among_members`). */
 export async function listMembers(db: PlatformDb, identity: Identity): Promise<MemberView[]> {
   const [directory, roster] = await inTransaction(db, "listMembers", () =>
-    Promise.all([memberDirectory(db, identity.org.id), teamRoster(db, identity.org.id)]),
+    Promise.all([memberDirectoryWithStaff(db, identity.org.id), teamRoster(db, identity.org.id)]),
   )
   const names = new Map(roster.teams.map((team) => [team.id, team.name]))
   return directory.map((person) => {
@@ -102,6 +102,7 @@ export async function listMembers(db: PlatformDb, identity: Identity): Promise<M
       teams,
       lastSignInAt: person.lastSignInAt,
       isSelf: person.userId === identity.user.id,
+      ...(person.platformTeam ? { platformTeam: true as const } : {}),
     }
   })
 }

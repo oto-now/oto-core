@@ -273,6 +273,15 @@ describe("EcranEquipes people table (AC4 to AC7, AC-d1)", () => {
     expect(within(tableau).getAllByRole("columnheader").map((entete) => entete.textContent)).toEqual(["Personne", "Rôle", "Dernière connexion", "Actions"])
   })
 
+  it("should mark a person of the platform team for every member, and nobody else", () => {
+    for (const moi of [ADMIN, SIMPLE_MEMBRE]) {
+      rendre({ moi, membres: { data: MEMBRES.map((membre) => (membre.userId === CLAIRE ? { ...membre, platformTeam: true as const } : membre)) } })
+      const marquees = lignes("Les personnes de Démo").filter((ligne) => within(ligne).queryByText("Équipe Oto") !== null)
+      expect(marquees.map((ligne) => cellules(ligne)[0])).toEqual([expect.stringContaining("Claire Morel")])
+      cleanup()
+    }
+  })
+
   it("should sort by name in the order of the address, and ask the host for the other order", () => {
     rendre({ reglages: { q: "", order: "desc" } })
 

@@ -127,6 +127,7 @@ export const PERSONNES = {
   seul: "Vous êtes seul ici",
   seulTexte: "Les personnes que vous inviterez apparaîtront ici, avec les équipes dont elles font partie.",
   invitee: "En attente",
+  equipePlateforme: "Équipe Oto",
   vous: " · vous",
   aucune: "Aucune",
   jamais: "Jamais",

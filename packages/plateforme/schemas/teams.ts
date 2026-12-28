@@ -56,6 +56,8 @@ export type MemberView = {
   teams: { id: string; name: string; role: "lead" | "member" }[]
   lastSignInAt: string | null
   isSelf: boolean
+  /** De l'équipe plateforme, chez un client : dit à tout membre (`staff_among_members`) ; absent sinon. */
+  platformTeam?: true
 }
 
 export type TeamView = {
