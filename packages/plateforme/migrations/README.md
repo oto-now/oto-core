@@ -932,6 +932,11 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
      l'appelle sans clé et ne rend rien pour un connecteur privé. Aucune ligne réécrite. Le paquet précédent ne lit rien
      d'elle ; le paquet sans elle échoue sur le départ de tout consentement, dont il écrit les deux colonnes. À appliquer avec
      le paquet. Rien à relancer avant. Rollback dans le fichier.
+- `20261225084500_platform_corbeille_d_equipe.sql` (droits d'accès, § suppression d'une équipe) : `erase_team_trash`
+  re-versionnée, même signature, mêmes privilèges : une page Privée partie à la corbeille avec un dossier de l'équipe passe
+  dans l'espace personnel de sa propriétaire, toujours à la corbeille et à la même date, au lieu d'être effacée. Ni table ni
+  colonne, aucune ligne réécrite. Le paquet précédent marche avec ; sa confirmation compte encore ces pages. Rien à relancer
+  avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 
