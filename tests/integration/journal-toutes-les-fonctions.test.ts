@@ -10,6 +10,7 @@ import { completeTransitUpload, requestTransitUpload } from "../../packages/plat
 import { resolveIdentity } from "../../packages/plateforme/server/identity"
 import { listActivities } from "../../packages/plateforme/server/activities"
 import { readConversation } from "../../packages/plateforme/server/journal-read"
+import { addTeamMember, createTeam, deleteTeam, setTeamMemberRole } from "../../packages/plateforme/server/teams"
 import { usageSummary } from "../../packages/plateforme/server/usage"
 import { writeNode } from "../../packages/plateforme/server/nodes/write"
 import { setTreeFetchDeps } from "../../packages/plateforme/server/transfer/functions"
@@ -292,5 +293,78 @@ describe("every built-in function that touches a page, read by another administr
     const db = fx.as(ada)
     const calls = (await readConversation(db, await resolveIdentity(db, ref.host, { userId: ada.id, email: ada.email }), code))!.detail.calls
     expect(calls.filter((line) => line.tool === "write").map((line) => line.args)).toEqual([null])
+  }, SETUP)
+
+  it("should keep hidden what was written on a private page deleted for good, once a moved folder brings an older shared page to its path", async () => {
+    const { ada } = ref.people
+    const n = (count += 1)
+    const [source, goal] = [`ventes/source_${n}`, `ventes/cible_${n}`]
+    const add = (path: string) => prepare("write", { path, title: `Page ${n}`, summary: "R.", ops: [{ op: "add_section", section: "S", text: "Texte." }] })
+    for (const path of [source, `${source}/note`, goal, `private/${handle}/note_${n}`]) await add(path)
+    await prepared("node.move", { path: `private/${handle}/note_${n}`, new_path: `${goal}/note`, space: "keep" })
+    const { code } = await session.openContext("Écris")
+    const comment = () => run("call", { function: "comment.add", arguments: { path: `${goal}/note`, text: MARK } }, code)
+    session.journal.length = 0
+    expect((await comment()).isError).toBe(false)
+    await session.flush()
+    await sql`delete from platform.nodes where org_id = ${ref.org.id} and (path = ${goal} or path = ${`${goal}/note`})`
+    const moved = await attempt("node.move", { path: source, new_path: goal, space: "destination" }, (await session.openContext("Range")).code)
+    expect(moved.isError, moved.text).toBe(false)
+    session.journal.length = 0
+    expect((await comment()).isError).toBe(false)
+    await session.flush()
+    expect((await lines(ada, code)).map((line) => line.args !== null)).toEqual([false, true])
+  }, SETUP)
+
+  it("should keep hidden, once a team is deleted, what was written on a private page of its trash, even when a new team takes its path", async () => {
+    const { ada, claire: author, lea } = ref.people
+    const n = (count += 1)
+    const admin = fx.as(ada)
+    const identity = async () => resolveIdentity(admin, ref.host, { userId: ada.id, email: ada.email })
+    /** Une équipe du même nom, donc du même dossier, menée par Claire, avec Léa. */
+    const team = async () => {
+      const { data } = await createTeam(admin, await identity(), { name: `Projet ${n}` })
+      for (const person of [author, lea]) await addTeamMember(admin, await identity(), data.id, { userId: person.id })
+      await setTeamMemberRole(admin, await identity(), { teamId: data.id, userId: author.id }, { role: "lead" })
+      // Une session neuve : elle a lu les équipes de Claire à son ouverture.
+      session = await connectMcp({ host: ref.host }, { id: author.id, email: author.email, accessToken: (await fx.sessionFor(author)).accessToken })
+      return data
+    }
+    const add = (path: string) => prepare("write", { path, title: `Page ${n}`, summary: "R.", ops: [{ op: "add_section", section: "S", text: "Texte." }] })
+    const older = `ventes/ancienne_${n}`
+    await add(older)
+    const first = await team()
+    const [folder, place] = [`${first.slug}/dossier`, `${first.slug}/dossier/note`]
+    await add(folder)
+    await add(`private/${handle}/note_${n}`)
+    await prepared("node.move", { path: `private/${handle}/note_${n}`, new_path: place, space: "keep" })
+    const { code } = await session.openContext("Écris")
+    session.journal.length = 0
+    expect((await run("call", { function: "comment.add", arguments: { path: place, text: MARK } }, code)).isError).toBe(false)
+    expect((await run("read", { path: place }, code)).isError).toBe(false)
+    await session.flush()
+    const [{ id }] = await sql<{ id: string }[]>`select id from platform.nodes where org_id = ${ref.org.id} and path = ${place}`
+    /** Ce que voient l'administratrice et une ancienne membre de l'équipe. */
+    const seen = async () => JSON.stringify([await read(ada), await read(lea)])
+    const read = async (person: typeof ada) => {
+      const db = fx.as(person)
+      return (await readConversation(db, await resolveIdentity(db, ref.host, { userId: person.id, email: person.email }), code))?.detail.calls.filter((line) => line.tool !== "context") ?? []
+    }
+    const trashed = await attempt("node.trash", { path: folder }, (await session.openContext("Jette")).code)
+    expect(trashed.isError, trashed.text).toBe(false)
+    await deleteTeam(admin, await identity(), first.id)
+    for (const secret of [MARK, place]) expect(await seen()).not.toContain(secret)
+
+    // La page effacée pour de bon à son tour, une équipe neuve reprend le dossier, et une page plus ancienne ce chemin.
+    await sql`delete from platform.nodes where org_id = ${ref.org.id} and id = ${id}`
+    expect((await team()).slug).toBe(first.slug)
+    await add(folder)
+    const moved = await attempt("node.move", { path: older, new_path: place, space: "destination" }, (await session.openContext("Range")).code)
+    expect(moved.isError, moved.text).toBe(false)
+    for (const secret of [MARK, place]) expect(await seen()).not.toContain(secret)
+    session.journal.length = 0
+    expect((await run("call", { function: "comment.add", arguments: { path: place, text: MARK } }, code)).isError).toBe(false)
+    await session.flush()
+    expect((await lines(ada, code)).map((line) => line.args !== null)).toEqual([false, true])
   }, SETUP)
 })
