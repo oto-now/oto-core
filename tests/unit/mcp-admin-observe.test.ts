@@ -436,6 +436,15 @@ describe.skipIf(!sqlConfigured)(portable("admin observation on a real database")
       )
     })
 
+    it("should serve another member's refused line that keeps its content without its arguments nor message, its target whole", async () => {
+      const kept = { user_id: PERSONS.theo.id, org_id: ORGS.acme.id, ctx: "TTTT-0008", ts: LOG_AT.move, tool: "admin_node", op: "publish", target: "org:acme", is_error: true, error: "conflict: Dupont" }
+      await admin.write({ admin_journal: [adminLine(207, { ...kept, args: { op: "publish", title: "Dupont", _refusal: "kept" } })] })
+      const read = await (await session()).call("admin_journal", { op: "admin_log", code: admin.id("TTTT-0008") })
+      expect(JSON.stringify(read)).not.toContain("Dupont")
+      expect(read.text).toContain("error: conflict ·")
+      expect(read.structured?.rows).toEqual([expect.objectContaining({ op: "publish", target: "org:acme", is_error: true, args: null, args_hidden: true })])
+    })
+
     it("should serve another member's refused line written before the rule without its arguments, message, target nor a free operation name", async () => {
       const old = { user_id: PERSONS.theo.id, org_id: ORGS.acme.id, ctx: "TTTT-0009", ts: LOG_AT.move, tool: "admin_node", op: "publie Dupont", target: "Dupont", is_error: true, error: "invalid_arguments: Dupont" }
       await admin.write({ admin_journal: [adminLine(209, { ...old, args: { op: "publie Dupont", text: "Dupont" } })] })

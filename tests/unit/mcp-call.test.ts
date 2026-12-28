@@ -152,7 +152,7 @@ describe.skipIf(!sqlConfigured)(portable("acme_call through the MCP gate"), { ti
     expect(lines.map((line) => [line.target, line.team_id, line.account_id, line.is_error ?? false, line.args])).toEqual([
       ["mail.send_draft", ventes, mailVentes, false, send],
       ["mail.send_draft", ventes, mailVentes, false, { ...send, confirm: true }],
-      ["mail.send_draft", ventes, mailVentes, true, { ...send, confirm: true, _refusal: "after" }],
+      ["mail.send_draft", ventes, mailVentes, true, { ...send, confirm: true, _refusal: "kept" }],
       ["sellsy.list_estimates", null, null, true, { ctx: CTX, function: "sellsy.list_estimates", _refusal: "before" }],
       ["[unreadable]", null, null, true, { ctx: CTX, function: "[unreadable]", _refusal: "before" }],
       ["test.write", TEAMS.support.id, null, false, { ctx: CTX, function: "test.write", arguments: { team_id: TEAMS.support.id } }],

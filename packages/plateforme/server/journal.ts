@@ -335,7 +335,7 @@ export function failedEntry(
   if (refusal) Object.assign(entry, { args: refusal.args, target: refusal.target })
   else withoutPersonal(entry, served.trace.personal)
   reservedArgs(entry, served.trace)
-  entry.args = markedRefusal(entry.args, refusal && !refusal.admitted ? "before" : "after")
+  entry.args = markedRefusal(entry.args, refusal ? (refusal.admitted ? "after" : "before") : "kept")
 }
 
 function signaturePart(value: unknown): string {

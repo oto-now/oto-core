@@ -168,7 +168,7 @@ async function runAdminCall(deps: AdminMcpDeps, name: string, args: Record<strin
     const refusal = builtRefusal(trace.admitted ? admittedAs(opening, "tool") : opening, failure.code)
     const kept = refusal
       ? { args: markedRefusal(refusal.args, trace.admitted ? "after" : "before"), error: journalError(failure.code, refusalMessage(refusal, failure)) }
-      : { args: markedRefusal(entry.args, "after"), error: journalError(failure.code, failure.message) }
+      : { args: markedRefusal(entry.args, "kept"), error: journalError(failure.code, failure.message) }
     const fields = { org_id: trace.orgId, target: refusal ? adminTargetNamed(trace.target) : trace.target, host: session.host, is_error: true, ...kept }
     deps.journal.push({ ...entry, ...fields, result_chars: result.content[0].text.length, duration_ms: Date.now() - started })
     return result

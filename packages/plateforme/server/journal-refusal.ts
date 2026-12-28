@@ -17,7 +17,10 @@ export const UNREADABLE = "[unreadable]"
 /** La valeur d'un champ d'une entrée que rien n'a admise. */
 export const WITHHELD = "[withheld]"
 
-/** La clé réservée des arguments d'une ligne refusée : `before` ou `after` l'admission de l'entrée. */
+/**
+ * La clé réservée des arguments d'une ligne refusée : construite `before` ou `after` l'admission de l'entrée, ou `kept`, avec
+ * les arguments et le message de l'appel, que son auteur seul lit.
+ */
 export const REFUSAL_KEY = "_refusal"
 
 const FUNCTION_NAME = /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/i
@@ -123,7 +126,11 @@ const FIXED_MESSAGES: ReadonlySet<string> = new Set(["ctx_missing", "ctx_stale",
 export const refusalMessage = (refusal: Refusal, failure: { code: string; message: string }): string => (FIXED_MESSAGES.has(failure.code) ? failure.message : refusal.reason)
 
 /** Les arguments d'une ligne refusée, avec la marque de cette règle. */
-export const markedRefusal = (args: Json | null | undefined, when: "before" | "after"): Json => ({ ...(isJsonObject(args) ? (args as { [key: string]: Json }) : {}), [REFUSAL_KEY]: when })
+export const markedRefusal = (args: Json | null | undefined, when: "before" | "after" | "kept"): Json => ({ ...(isJsonObject(args) ? (args as { [key: string]: Json }) : {}), [REFUSAL_KEY]: when })
+
+/** Vrai pour une ligne refusée qui n'est pas construite : ses arguments et son message sont ceux de l'appel. */
+export const keepsRefusedContent = (line: { is_error: boolean }, args: unknown): boolean =>
+  line.is_error && !(isJsonObject(args) && (args[REFUSAL_KEY] === "before" || args[REFUSAL_KEY] === "after"))
 
 /** Vrai pour une ligne refusée écrite avant cette règle : ses arguments, sa cible et son message peuvent porter un contenu. */
 export const isOldRefusal = (line: { is_error: boolean }, args: unknown): boolean => line.is_error && !(isJsonObject(args) && REFUSAL_KEY in args)
