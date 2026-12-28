@@ -104,12 +104,13 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
 
   transit purge [--db-url <url>]
     Retire, pour toutes les organisations, les fichiers en transit échus et les traces d'effacement de plus
-    de 30 jours, puis les objets du stockage de tout fichier supprimé, joint ou en transit, qui y sont encore ;
+    de 30 jours, puis les objets du stockage de tout fichier supprimé, joint ou en transit, qui y sont encore,
+    et les exports d'arborescence échus ;
     sans elle, un fichier échu ne part qu'à l'entrée en transit suivante de son organisation, et un objet que
     le stockage a refusé de supprimer y reste. À lancer par la tâche planifiée de l'hôte : un fichier échu
     reste dans le stockage au plus la période de la tâche. Le stockage se lit dans
     PLATFORM_STORAGE_ENDPOINT, _BUCKET, _REGION, _ACCESS_KEY_ID et _SECRET_ACCESS_KEY, exigées. Rend le
-    nombre de fichiers et de traces retirés, et d'objets partis du stockage ; un objet que le stockage
+    nombre de fichiers et de traces retirés, d'objets partis du stockage et d'exports retirés ; un objet que le stockage
     refuse de supprimer est nommé (code 1) et repris à la passe suivante.
     --db-url  adresse de la base sans mot de passe (Adresse de la base, ci-dessus)
 

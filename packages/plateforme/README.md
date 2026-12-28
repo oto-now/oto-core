@@ -750,7 +750,8 @@ registerConnectors([messagerie.connector], {
   d'administration : `pnpm exec oto-platform transit purge`, avec `PLATFORM_ADMIN_DATABASE_URL` et les cinq variables
   `PLATFORM_STORAGE_*`. Elle retire, pour toutes les organisations, les fichiers en transit échus et les traces
   d'effacement de plus de 30 jours, puis les objets du stockage de tout fichier supprimé, joint ou en transit, qui y sont
-  encore : toute ligne `files` supprimée met son objet en file (`platform.file_removals`). Un objet que le stockage
+  encore : toute ligne `files` supprimée met son objet en file (`platform.file_removals`). Elle retire aussi les
+  exports d'arborescence échus, ce qui demande à la clé de stockage le droit de lister. Un objet que le stockage
   refuse est nommé (code 1) et repris à la passe suivante ; sans la commande, il reste. Sans elle, un fichier échu ne quitte le stockage qu'à l'entrée en
   transit suivante de son organisation : un fichier jamais consommé y reste au plus 24 h plus la période de la tâche.
 - **Email groupé des commentaires** : de votre tâche planifiée, chaque heure, sur la connexion d'administration :

@@ -96,7 +96,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     expect({
       code: run.code,
       errors: run.errors,
-      line: /^transit purge : \d+ fichier\(s\) en transit échu\(s\) retiré\(s\), \d+ trace\(s\) d'effacement de plus de 30 jours, \d+ objet\(s\) de fichiers supprimés partis du stockage\.$/.test(run.printed.join("\n")),
+      line: /^transit purge : \d+ fichier\(s\) en transit échu\(s\) retiré\(s\), \d+ trace\(s\) d'effacement de plus de 30 jours, \d+ objet\(s\) de fichiers supprimés partis du stockage, \d+ export\(s\) échu\(s\) retiré\(s\)\.$/.test(run.printed.join("\n")),
       expired: { row: await rowOf(expired), object: has(expired), trace: await traceOf(expired) },
       abandoned: { row: await rowOf(abandoned), object: has(abandoned), trace: await traceOf(abandoned) },
       alive: { row: await rowOf(alive), object: has(alive) },
@@ -193,6 +193,57 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
       code: 0,
       objects: [back, later].map(keyOf).sort(),
       queued: [0, 1],
+    })
+  })
+
+  it("should remove the expired exports of an organisation with no further activity, past a refused one, and take it up at the next pass", async () => {
+    const store = memoryFileStore()
+    const past = Math.floor(Date.now() / 1000) - 60
+    const key = (expires: number, name: string) => `${o.org.id}/exports/${expires}-${name.repeat(8)}-0000-4000-8000-000000000000.json`
+    const [refusedKey, expired, running] = [key(past - 1, "a"), key(past, "b"), key(past + 3_600, "c")]
+    for (const each of [refusedKey, expired, running]) await store.put(each, new Uint8Array([1]), "application/json")
+    let refusing = true
+    const bucket: MemoryFileStore = {
+      ...store,
+      async remove(each: string) {
+        if (refusing && each === refusedKey) throw new Error("storage remove refused (test)")
+        await store.remove(each)
+      },
+    }
+    const left = () => [...store.objects.keys()].sort()
+
+    const first = await purge(bucket)
+    const afterFirst = { code: first.code, named: first.errors.join("\n").includes(refusedKey), left: left() }
+    refusing = false
+    const second = await purge(bucket)
+    const unlisted = await purge({ ...store, list: (prefix) => (prefix.startsWith(o.org.id) ? Promise.reject(new Error("storage list refused (test)")) : store.list(prefix)) })
+
+    expect({ afterFirst, second: { code: second.code, left: left() }, unlisted: { code: unlisted.code, named: unlisted.errors.join("\n").includes(`${o.org.id}/exports/`) } }).toEqual({
+      afterFirst: { code: 1, named: true, left: [refusedKey, running].sort() },
+      second: { code: 0, left: [running] },
+      unlisted: { code: 1, named: true },
+    })
+  })
+
+  it("should stop purging exports after three lists refused in a row, and go on when they are not", async () => {
+    // Quatre organisations au moins, celle de la suite comprise ; d'autres suites peuvent en ajouter.
+    for (let added = 0; added < 4; added++) await fx.createOrg()
+    const store = memoryFileStore()
+    let calls = 0
+    const listing = (refuse: (call: number) => boolean): MemoryFileStore => ({
+      ...store,
+      list: () => (refuse(++calls) ? Promise.reject(new Error("storage list refused (test)")) : Promise.resolve([])),
+    })
+
+    const silent = await purge(listing(() => true))
+    const silentCalls = calls
+    calls = 0
+    const uneven = await purge(listing((call) => call % 3 !== 0))
+
+    const stopped = (run: Run) => run.errors.some((line) => line.includes("arrêtée après 3 refus de suite"))
+    expect({ silent: { code: silent.code, calls: silentCalls, lines: silent.errors.length, stopped: stopped(silent) }, uneven: { code: uneven.code, beyond: calls > 3, stopped: stopped(uneven) } }).toEqual({
+      silent: { code: 1, calls: 3, lines: 1, stopped: true },
+      uneven: { code: 1, beyond: true, stopped: false },
     })
   })
 
