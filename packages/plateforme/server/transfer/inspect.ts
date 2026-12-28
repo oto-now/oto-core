@@ -8,7 +8,6 @@
 import * as z from "zod/v4"
 import { JOURNAL_PATH } from "../../schemas/journal"
 import { NODE_PATH_PATTERN, nodePathSchema } from "../../schemas/nodes"
-import { TREE_NODES_MAX } from "../../schemas/tree-transfer"
 import { defineFunction, type FunctionContext, type FunctionOutput } from "../catalog/define"
 import type { PlatformDb } from "../db"
 import { inTransaction, PlatformError } from "../errors"
@@ -25,6 +24,12 @@ import { toolPrefixesIn } from "./links"
 /** Nœuds par page de `node.tree`, au plus. */
 const TREE_PAGE = 200
 
+/** Le temps d'un contrôle avant de rendre la main : la route MCP a 60 s, et l'import le lance après 20 s au plus. */
+const CHECK_BUDGET_MS = 30_000
+
+/** Chemins vérifiés par requête. */
+const PATHS_PER_READ = 5_000
+
 /** Problèmes au plus que `node.check` rend : au-delà, le compte. */
 const PROBLEMS_MAX = 200
 
@@ -35,15 +40,14 @@ const treeArgsSchema = z.strictObject({
 
 const checkArgsSchema = z.strictObject({
   path: nodePathSchema.describe("The root to check, with everything under it that you can read, e.g. csm_sav/sav."),
+  continue_from: z.number().int().min(0).optional().describe("The value given by a previous answer that stopped before the end (time limit; default: from the start)."),
 })
 
 /** La racine et ce qu'on lit sous elle ; une racine inconnue ou illisible refuse, comme `read`. */
 async function treeOf(db: PlatformDb, identity: Identity, path: string): Promise<NodeRow[]> {
   const found = await findNode(db, identity, path)
   if (!found) throw new PlatformError("not_found", `Unknown path ${path}. Use ${identity.org.prefix}_find to locate it.`)
-  const nodes = await readableSubtree(db, identity, found.node)
-  if (nodes.length > TREE_NODES_MAX) throw new PlatformError("too_large", `${path} holds more than ${TREE_NODES_MAX} nodes: check its folders one by one.`)
-  return nodes
+  return readableSubtree(db, identity, found.node)
 }
 
 /** L'identifiant stable et la place d'un nœud, en données. */
@@ -83,12 +87,16 @@ async function runTree(context: FunctionContext, args: z.infer<typeof treeArgsSc
 
 /** Les chemins qui existent, rangés ou anciens chemins d'un contenu déplacé, parmi ceux qu'on demande. */
 async function existingPaths(db: PlatformDb, identity: Identity, paths: readonly string[]): Promise<Set<string>> {
-  if (paths.length === 0) return new Set()
-  const rows = await inTransaction(db, "check: paths", (sql) => sql<{ path: string }[]>`
-    select path from platform.nodes where org_id = ${identity.org.id} and deleted_at is null and path in ${sql([...paths])}
-    union
-    select old_path as path from platform.node_aliases where org_id = ${identity.org.id} and old_path in ${sql([...paths])}`)
-  return new Set(rows.map((row) => row.path))
+  const existing = new Set<string>()
+  for (let from = 0; from < paths.length; from += PATHS_PER_READ) {
+    const asked = paths.slice(from, from + PATHS_PER_READ)
+    const rows = await inTransaction(db, "check: paths", (sql) => sql<{ path: string }[]>`
+      select path from platform.nodes where org_id = ${identity.org.id} and deleted_at is null and path in ${sql(asked)}
+      union
+      select old_path as path from platform.node_aliases where org_id = ${identity.org.id} and old_path in ${sql(asked)}`)
+    for (const row of rows) existing.add(row.path)
+  }
+  return existing
 }
 
 const RESERVED: ReadonlySet<string> = new Set([JOURNAL_PATH, FUNCTIONS_PATH, HELP_PATH])
@@ -162,34 +170,48 @@ function nestedProcedures(nodes: readonly NodeRow[]): Finding[] {
     }))
 }
 
-/** Les problèmes de l'arbre lisible sous chaque racine. Les chemins cités sont vérifiés en une requête. */
-export async function treeFindings(db: PlatformDb, identity: Identity, roots: readonly string[]): Promise<Finding[]> {
-  const findings: Finding[] = []
+/** Un contrôle, entier ou arrêté par le temps : `next`, le rang du nœud d'où repartir, `null` une fois au bout. */
+export type TreeCheck = { findings: Finding[]; total: number; next: number | null }
+
+/**
+ * Les problèmes de l'arbre lisible sous `path`, à partir du nœud de rang `from` : au moins un nœud, puis jusqu'à la fin de
+ * l'arbre ou du temps d'un appel. Les chemins cités sont vérifiés à la fin, ensemble.
+ */
+export async function checkTree(db: PlatformDb, identity: Identity, path: string, { from = 0, now = Date.now }: { from?: number; now?: () => number } = {}): Promise<TreeCheck> {
+  const started = now()
+  const nodes = await treeOf(db, identity, path)
   const cited = new Map<string, Set<string>>()
-  for (const root of roots) {
-    const nodes = await treeOf(db, identity, root)
-    for (const node of nodes) findings.push(...(await nodeFindings(db, identity, node, cited)))
-    findings.push(...nestedProcedures(nodes))
+  // Vu sur tout l'arbre d'un coup : dit une fois, par le premier appel.
+  const nested = from === 0 ? nestedProcedures(nodes) : []
+  const findings: Finding[] = []
+  let at = from
+  for (; at < nodes.length; at++) {
+    if (at > from && now() - started > CHECK_BUDGET_MS) break
+    findings.push(...(await nodeFindings(db, identity, nodes[at], cited)))
   }
+  findings.push(...nested)
   const existing = await existingPaths(db, identity, [...cited.keys()])
-  for (const [path, from] of cited) {
-    if (existing.has(path)) continue
-    for (const source of from) findings.push({ path: source, problem: `links to ${path}, which does not exist`, link: true })
+  for (const [target, sources] of cited) {
+    if (existing.has(target)) continue
+    for (const source of sources) findings.push({ path: source, problem: `links to ${target}, which does not exist`, link: true })
   }
-  return findings
+  return { findings, total: nodes.length, next: at < nodes.length ? at : null }
 }
 
-/** Les mêmes, une ligne par problème, `<chemin>: <problème>`. Relu par l'import sur ce qu'il a importé. */
-export async function checkTree(db: PlatformDb, identity: Identity, roots: readonly string[]): Promise<string[]> {
-  return (await treeFindings(db, identity, roots)).map((finding) => `${finding.path}: ${finding.problem}`)
-}
+/** Un problème, sur une ligne : `<chemin>: <problème>`. */
+export const findingLine = (finding: Finding): string => `${finding.path}: ${finding.problem}`
 
 async function runCheck(context: FunctionContext, args: z.infer<typeof checkArgsSchema>): Promise<FunctionOutput> {
-  const problems = await checkTree(context.db, context.identity, [args.path])
-  if (problems.length === 0) return { text: `Nothing to fix under ${args.path}: links, calls, table cells and tool names hold.`, data: { problems: [] } }
+  const from = args.continue_from ?? 0
+  const { findings, total, next } = await checkTree(context.db, context.identity, args.path, { from })
+  const problems = findings.map(findingLine)
+  const part = next === null && from === 0 ? "" : ` (nodes ${Math.min(from + 1, total)} to ${next ?? total} of ${total})`
+  const tail = next === null ? [] : [`Stopped by the time limit: call node.check again with continue_from ${next} for the next nodes.`]
+  const more = next === null ? {} : { continue_from: next }
+  if (problems.length === 0) return { text: [`Nothing to fix under ${args.path}${part}: links, calls, table cells and tool names hold.`, ...tail].join("\n"), data: { problems: [], ...more } }
   const shown = problems.slice(0, PROBLEMS_MAX)
-  const more = problems.length > PROBLEMS_MAX ? [`… and ${problems.length - PROBLEMS_MAX} more.`] : []
-  return { text: [`${problems.length} problem(s) under ${args.path}:`, ...shown.map((line) => `- ${line}`), ...more].join("\n"), data: { problems } }
+  const rest = problems.length > PROBLEMS_MAX ? [`… and ${problems.length - PROBLEMS_MAX} more.`] : []
+  return { text: [`${problems.length} problem(s) under ${args.path}${part}:`, ...shown.map((line) => `- ${line}`), ...rest, ...tail].join("\n"), data: { problems, ...more } }
 }
 
 export const nodeTree = defineFunction({
@@ -201,7 +223,7 @@ export const nodeTree = defineFunction({
     "Lists a root and everything under it that you can read: path, kind, title, whether it was ever published, revision, and each stable id in the data; 200 nodes per answer at most, fewer when their paths are long, continue_from for the next ones. Use it to take stock of a folder before reorganising, copying or checking it; find returns a few results only. In French: lister, inventorier, arborescence d'un dossier.",
   schema: treeArgsSchema,
   examples: [{ path: "sav" }, { path: "sav", continue_from: 200 }],
-  refusals: ["An unknown root, or one you cannot read; more than 2,000 nodes (list the folders one by one)."],
+  refusals: ["An unknown root, or one you cannot read."],
   next: ["node.check"],
   run: runTree,
 })
@@ -212,10 +234,10 @@ export const nodeCheck = defineFunction({
   class: "read",
   origin: "paquet",
   description:
-    "Checks a root and everything under it that you can read: links [[…]] to a path that does not exist, call blocks of a procedure that publication would refuse now (unknown function or table), table cells naming a path that does not exist, tools named with another organisation's prefix, a procedure under a procedure. One line per problem, with its path. Use it after an import, a reorganisation or before relying on a folder. In French: vérifier, contrôler, liens cassés.",
+    "Checks a root and everything under it that you can read: links [[…]] to a path that does not exist, call blocks of a procedure that publication would refuse now (unknown function or table), table cells naming a path that does not exist, tools named with another organisation's prefix, a procedure under a procedure. One line per problem, with its path; a large tree answers continue_from: call again with it. Use it after an import, a reorganisation or before relying on a folder. In French: vérifier, contrôler, liens cassés.",
   schema: checkArgsSchema,
   examples: [{ path: "csm_sav/sav" }],
-  refusals: ["An unknown root, or one you cannot read; more than 2,000 nodes (check the folders one by one)."],
+  refusals: ["An unknown root, or one you cannot read."],
   next: [],
   run: runCheck,
 })

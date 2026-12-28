@@ -24,7 +24,7 @@ import { exportKey, purgeExpiredExports, treeFetchDeps } from "./files"
 import { detectFormat, importPlan, pivotZip } from "./formats"
 import { idsAt } from "./arrival"
 import { fittedData, incompleteLine } from "./import-report"
-import { checkTree } from "./inspect"
+import { checkTree, findingLine } from "./inspect"
 import { reportLines, runImport, type ImportReport } from "./import"
 import { tableLine, tallyLine, tallyOfPlan, type Tally } from "./tally"
 
@@ -121,8 +121,11 @@ async function checkImported(context: FunctionContext, run: { roots: readonly st
   const problems: string[] = []
   const notes: string[] = []
   for (const root of run.roots) {
-    await checkTree(context.db, context.identity, [root]).then(
-      (found) => problems.push(...found),
+    await checkTree(context.db, context.identity, root).then(
+      ({ findings, total, next }) => {
+        problems.push(...findings.map(findingLine))
+        if (next !== null) notes.push(`${root}: ${next} of ${total} nodes checked in this call (time): call node.check on it with continue_from ${next} for the others.`)
+      },
       (error: unknown) => notes.push(`node.check could not run on ${root}: ${error instanceof Error ? error.message : String(error)}`),
     )
   }

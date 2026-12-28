@@ -112,7 +112,8 @@ const pivotNodeSchema = z.strictObject({
   path: nodePathSchema,
   kind: nodeKindSchema,
   title: z.string().min(1).max(NODE_HEAD_MAX),
-  summary: z.string().max(NODE_HEAD_MAX),
+  /** Jamais vide : la création d'un nœud le refuserait, une fois l'import commencé. */
+  summary: z.string().trim().min(1).max(NODE_HEAD_MAX),
   blocks: z.array(pivotBlockSchema).optional(),
   table: z.strictObject({ header: tableHeaderSchema, rows: z.array(pivotRowSchema) }).optional(),
 })
