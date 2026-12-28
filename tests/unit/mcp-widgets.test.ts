@@ -124,7 +124,7 @@ describe("widgets on", () => {
     const session = await connectDeps(deps({ widgets: true }))
     await expect(session.client.readResource({ uri: "ui://oto/other.html" })).rejects.toMatchObject({ code: -32002, message: expect.stringContaining("Unknown resource ui://oto/other.html.") })
     expect(readWidgetResource("ui://oto/other.html")).toBeNull()
-    expect(session.journal).toEqual([expect.objectContaining({ method: "resources/read", target: "ui://oto/other.html", is_error: true, error: "not_found: Unknown resource ui://oto/other.html." })])
+    expect(session.journal).toEqual([expect.objectContaining({ method: "resources/read", is_error: true, error: "not_found: Unknown resource." })])
   })
 
   it("should serve a result's view under the person's theme, else the organisation's, its data unchanged", async () => {

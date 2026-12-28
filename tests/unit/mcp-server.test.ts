@@ -167,10 +167,10 @@ describe("tools/call guards before the database (AC11, AC15)", () => {
     }
     expect(session.journal[0]).toMatchObject({
       method: "tools/call",
-      tool: "acme_delete",
+      tool: "[unreadable]",
       ctx: "AAAA-BBBB",
       is_error: true,
-      error: "not_found: Unknown tool acme_delete. The tools of this server all start with acme_.",
+      error: "not_found: Refused before its arguments were accepted.",
     })
   })
 
@@ -180,7 +180,7 @@ describe("tools/call guards before the database (AC11, AC15)", () => {
     const refused = await session.call("feedback", args)
     const size = JSON.stringify(args).length
     expect(refused.text).toBe(`Arguments too large (${size} characters, max 1000000). Split the content into several calls.`)
-    expect(session.journal[0]).toMatchObject({ is_error: true, args_chars: size, args: { _truncated: true } })
+    expect(session.journal[0]).toMatchObject({ is_error: true, args_chars: size, args: { ctx: "AAAA-BBBB", type: "[withheld]", text: "[withheld]", _refusal: "before" } })
   })
 
   it("should refuse the arguments of call nested too deep and the operations of write over 10,000 before serialising them, the ctx and the schema, journaled without them", async () => {
@@ -193,8 +193,8 @@ describe("tools/call guards before the database (AC11, AC15)", () => {
     const long = await session.call("write", { ctx: "AAAA-BBBB", path: "ventes/x", ops: Array.from({ length: JSON_ARRAY_MAX + 1 }, () => ({ op: "append" })) })
     expect([deep.text, long.text]).toEqual(["Arguments: more than 32 levels of nested objects or arrays.", "Arguments: an array of more than 10,000 items."])
     expect(session.journal.map(({ tool, target, ctx, args, args_chars, is_error, error }) => ({ tool, target, ctx, args, args_chars, is_error, error }))).toEqual([
-      { tool: "acme_call", target: "table.rows", ctx: "AAAA-BBBB", args: {}, args_chars: null, is_error: true, error: "too_large: Arguments: more than 32 levels of nested objects or arrays." },
-      { tool: "acme_write", target: undefined, ctx: "AAAA-BBBB", args: {}, args_chars: null, is_error: true, error: "too_large: Arguments: an array of more than 10,000 items." },
+      { tool: "acme_call", target: "table.rows", ctx: "AAAA-BBBB", args: { _refusal: "before" }, args_chars: null, is_error: true, error: "too_large: Arguments: more than 32 levels of nested objects or arrays." },
+      { tool: "acme_write", target: null, ctx: "AAAA-BBBB", args: { _refusal: "before" }, args_chars: null, is_error: true, error: "too_large: Arguments: an array of more than 10,000 items." },
     ])
   })
 
@@ -208,8 +208,8 @@ describe("tools/call guards before the database (AC11, AC15)", () => {
     expect(JSON.stringify(session.journal)).not.toContain("salaire")
     // Refusés ici (la base n'est pas jointe) : aucune cible posée.
     expect(session.journal.map(({ tool, args, args_chars, target }) => ({ tool, args, args_chars, target: target ?? null }))).toEqual([
-      { tool: "acme_context", args: { phrase: "[masked]" }, args_chars: JSON.stringify({ phrase }).length, target: null },
-      { tool: "acme_find", args: { ctx: "AAAA-BBBB", query: "[masked]" }, args_chars: JSON.stringify({ ctx: "AAAA-BBBB", query: "salaire de Léa" }).length, target: null },
+      { tool: "acme_context", args: { phrase: "[withheld]", _refusal: "before" }, args_chars: JSON.stringify({ phrase }).length, target: null },
+      { tool: "acme_find", args: { ctx: "AAAA-BBBB", query: "[withheld]", _refusal: "before" }, args_chars: JSON.stringify({ ctx: "AAAA-BBBB", query: "salaire de Léa" }).length, target: null },
     ])
   })
 
@@ -238,7 +238,7 @@ describe("tools/call guards before the database (AC11, AC15)", () => {
     expect(refused.text.match(/ops\.\d+\.op: /g)).toHaveLength(20)
     expect(refused.text.endsWith("; … and 980 more")).toBe(true)
     expect(JSON.stringify(refused.text).length).toBeLessThanOrEqual(MAX_RESULT_CHARS)
-    expect(session.journal[0].error?.startsWith("invalid_arguments: Invalid arguments for acme_write: ops.0.op: ")).toBe(true)
+    expect(session.journal[0].error).toBe("invalid_arguments: Invalid arguments: ops.")
     expect(session.journal[0].result_chars).toBe(refused.text.length)
   })
 
@@ -297,7 +297,7 @@ describe("prompts of the procedures (E03-S05: AC8, AC10, AC11)", () => {
         method: "prompts/get",
         target: "relance",
         is_error: true,
-        error: "not_found: Unknown prompt relance.",
+        error: "not_found: Unknown prompt.",
         result_chars: "Unknown prompt relance.".length,
       }),
     ])
