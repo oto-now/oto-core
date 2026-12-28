@@ -171,6 +171,9 @@ ADDED.push("usage_ledger_select_none")
 // La file des objets à retirer du stockage (`20261222165359`) : une lecture fermée (`false`), comme le grand livre ; écrite par le
 // déclencheur `files_queue_removal` seul, vidée par `oto-platform transit purge` sur la connexion d'administration.
 ADDED.push("file_removals_select_none")
+// L'origine d'un contenu repris (`20261228043000`) : lue avec son contenu, jamais écrite par une session (`take_over_node` et
+// `take_over_rows`, `security definer`, au rôle du serveur, pour un administrateur).
+ADDED.push("node_origins_select_reader", "row_origins_select_reader")
 
 /** Portée plateforme : les seules policies où `is_staff()` reste (HN-E01S08-3). */
 const PLATFORM_SCOPE = [
@@ -247,6 +250,8 @@ const ROLE_REQUIRED: Record<string, string> = {
   node_shares_select_member:
     "managedNode (server/shares.ts), activeShareAt for node.access: node_level_for >= 3; listShares, revokeShare: isOrgAdmin",
   // Les vues des pages (migration `20261021150000`) ; les comptes de l'organisation passent par `node_view_counts`.
+  node_origins_select_reader: "nodeOrigin (server/nodes/origins.ts) behind findTarget (server/nodes/read.ts): node_level_for >= 1",
+  row_origins_select_reader: "rowOrigins (server/nodes/origins.ts) behind loadTable (server/tables/rows.ts): node_level_for >= 1 on its table",
   node_views_insert_own: "recordNodeView (server/node-views.ts): findNode, node_level_for >= 1, for the caller herself",
   node_views_update_own: "recordNodeView (server/node-views.ts), on conflict do update: her own row, node_level_for >= 1",
   // Les commentaires d'une page (migration `20261112090000`) ; un commentaire se lit et s'écrit quand son fil se lit.

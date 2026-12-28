@@ -22,13 +22,13 @@ import { AccessPanel } from "../ds/react/access-panel"
 import { ScreenHeader } from "../ds/react/screen-header"
 import { Tooltip } from "../ds/react/tooltip"
 import { proprietaire } from "../equipes/libelles"
-import { ilYA } from "../format/dates"
+import { dateLisible, ilYA } from "../format/dates"
 import { TOUT_LE_MONDE } from "../arbre/depuis-l-arbre"
 import { ActionsDuNoeud, type EspaceModifiable, type GenreModifiable, type TableauModifiable } from "./actions-du-noeud"
 import { ResumeModifiable, TitreModifiable } from "./en-tete-modifiable"
 import { espaceDuNoeud, filDuChemin } from "./fil"
 import { FilDuNoeud } from "./fil-du-noeud"
-import { CHANGEMENT_D_ESPACE, detailsDuNoeud, ECRAN, genreDuNoeud, INFOBULLE, metaDuNoeud, modifieeDuNoeud, resumeMontre } from "./libelles"
+import { CHANGEMENT_D_ESPACE, detailsDuNoeud, ECRAN, genreDuNoeud, INFOBULLE, metaDuNoeud, modifieeDuNoeud, origineDuNoeud, resumeMontre } from "./libelles"
 
 type Equipes = readonly { slug: string; name: string }[]
 
@@ -58,7 +58,12 @@ type EnTeteDuNoeudProps = {
  */
 function MetaDuNoeud({ vue, espace }: { vue: NodeView; espace: string | null }) {
   const modifiee = modifieeDuNoeud(vue, { quand: ilYA(vue.updatedAt), qui: vue.updatedByName })
-  const faits = [...detailsDuNoeud(vue), { intitule: INFOBULLE.proprietaire, valeur: proprietaire(vue.owner) }]
+  const origine = origineDuNoeud(vue, dateLisible)
+  const faits = [
+    ...detailsDuNoeud(vue),
+    { intitule: INFOBULLE.proprietaire, valeur: proprietaire(vue.owner) },
+    ...(origine === null ? [] : [{ intitule: INFOBULLE.origine, valeur: origine.origine }, { intitule: INFOBULLE.reprise, valeur: origine.reprise }]),
+  ]
   const infobulle = (
     <dl className="oto-node-facts">
       {faits.map((fait) => (
@@ -73,7 +78,7 @@ function MetaDuNoeud({ vue, espace }: { vue: NodeView; espace: string | null }) 
     <Tooltip content={infobulle} side="bottom">
       {/* Une ligne de texte qui prend le focus pour ouvrir son infobulle au clavier : rien à activer, pas un bouton. */}
       <span tabIndex={0} className="oto-node-modified">
-        {metaDuNoeud(vue, modifiee, espace)}
+        {metaDuNoeud(vue, modifiee, espace, origine?.origine ?? null)}
       </span>
     </Tooltip>
   )

@@ -29,6 +29,7 @@ import { arrivals, plannedArrival, type Arrival } from "./arrival"
 import { carryFiles } from "./files"
 import type { ImportPlan, PlanNode } from "./formats"
 import { decodeCursor, emptyReport, encodeCursor, longTables, refusalOf, steps, tooLong, type Cursor, type ImportReport, type ImportRun } from "./import-report"
+import { keepOrigin, originsNote } from "./import-origins"
 import { rowsPresent, writeTableRows, type PlanRows } from "./import-rows"
 import { relinkedCell, rewriteLinks, rewritePrefixes } from "./links"
 
@@ -133,6 +134,7 @@ async function createEmpty(run: Run, node: PlanNode, target: string): Promise<vo
     await writeNodeLazily(run.context.db, run.context.identity, { path: target, kind: node.kind, title: node.title, summary: node.summary, ...space, ...body }, run.origin)
   }
   run.report.created.push(target)
+  if (!run.planned) await keepOrigin(run.context, run.report, { node, destination: target, isNew: true })
 }
 
 /**
@@ -269,8 +271,9 @@ async function leftIncomplete(run: Run, node: PlanNode, found: { id: string; pat
 }
 
 /** Les lignes d'un tableau du pivot à partir de `from` ; un arrêt au milieu se dit, avec la ligne atteinte. */
-async function fillTable(run: Run, destination: string, rows: PlanRows, from: number): Promise<number | null> {
-  const next = await writeTableRows(run.context, run.report, { destination, rows, from, asWritten: (row) => rowWrite(run, row), outOfTime: run.outOfTime })
+async function fillTable(run: Run, table: { destination: string; nodeId: string }, rows: PlanRows, from: number): Promise<number | null> {
+  const { destination } = table
+  const next = await writeTableRows(run.context, run.report, { ...table, rows, from, asWritten: (row) => rowWrite(run, row), outOfTime: run.outOfTime })
   if (next !== null) run.report.notes.push(`${destination}: ${next} of ${rows.length} rows written so far; the next call goes on from there.`)
   return next
 }
@@ -299,7 +302,7 @@ async function fill(run: Run, node: PlanNode, fromRow: number): Promise<number |
   }
   try {
     if (node.kind === "table") {
-      const next = node.table ? await fillTable(run, destination, node.table.rows, fromRow) : null
+      const next = node.table ? await fillTable(run, { destination, nodeId: found.node.id }, node.table.rows, fromRow) : null
       if (next !== null) return next
       if (node.csv) {
         const rows = node.csv.rows.map((cells) => cells.map((cell) => String(cellOf(run, cell))))
@@ -315,7 +318,9 @@ async function fill(run: Run, node: PlanNode, fromRow: number): Promise<number |
     const leaf = !run.plan.nodes.some((other) => other.path.startsWith(`${node.path}/`))
     if (created && node.kind === "page" && leaf) await removeShell(run, destination, refusalOf(error))
     else run.report.refused.push({ path: destination, reason: refusalOf(error) })
+    return null
   }
+  await keepOrigin(run.context, run.report, { node, destination, isNew: false })
   return null
 }
 
@@ -333,8 +338,9 @@ async function finish(run: Run, node: PlanNode): Promise<void> {
   try {
     await writeNodeLazily(db, identity, { path: destination, base_revision: found.node.revision, header: patch }, run.origin)
   } catch (error) {
-    run.report.refused.push({ path: `${destination} (header)`, reason: refusalOf(error) })
+    return void run.report.refused.push({ path: `${destination} (header)`, reason: refusalOf(error) })
   }
+  await keepOrigin(run.context, run.report, { node, destination, isNew: false })
 }
 
 /**
@@ -353,6 +359,7 @@ export async function runImport(
   const origin: WriteOrigin = { kind: "agent", ctx: context.ctx ?? null }
   // L'espace demandé que le parent n'admet pas se refuse avant la première création, jamais nœud par nœud.
   if (args.space) ownerAtCreation(context.identity, { parent: parent.node, space: args.space, origin })
+  const origins = originsNote(context, plan, args.take_over === true)
   const started = now()
   const run: Run = {
     context,
@@ -364,7 +371,7 @@ export async function runImport(
     paths: new Set(plan.nodes.map((node) => node.path)),
     prefixes: plan.sourcePrefix && plan.sourcePrefix !== context.identity.org.prefix ? { from: plan.sourcePrefix, to: context.identity.org.prefix } : null,
     cursor: decodeCursor(args.continue_from),
-    report: emptyReport(plan.notes),
+    report: emptyReport([...plan.notes, ...origins]),
     outOfTime: () => now() - started > TIME_BUDGET_MS,
   }
   const all = steps(plan)

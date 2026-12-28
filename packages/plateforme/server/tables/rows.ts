@@ -23,6 +23,7 @@ import { defineFunction, type FunctionContext, type FunctionOutput } from "../ca
 import type { PlatformDb } from "../db"
 import { boundedList, inTransaction, PlatformError, READ_PAGE_ROWS } from "../errors"
 import { formatCount } from "../nodes/document"
+import { originData, rowOrigins } from "../nodes/origins"
 import { memberNames } from "../nodes/view"
 import type { Tx } from "../sql"
 import { serializedLength } from "../tool-output"
@@ -295,7 +296,11 @@ async function servedPage(request: PageRequest, selection: Selection & { fast: b
   const now = Date.now()
   const claimed = selection.blocks.some((block) => (leaseEnd(block) ?? 0) > now)
   const names = query.provenance || claimed ? await memberNames(context.db, context.identity.org.id) : new Map<string, string>()
-  const rows = selection.blocks.map((block) => toReadRow(block, table.header, names, { columns: query.columns, provenance: query.provenance, now }))
+  const origins = await rowOrigins(context.db, table.node.id, selection.blocks.map((block) => block.key))
+  const rows = selection.blocks.map((block) => {
+    const origin = origins.get(block.key)
+    return { ...toReadRow(block, table.header, names, { columns: query.columns, provenance: query.provenance, now }), ...(origin ? { origin: originData(origin) } : {}) }
+  })
   const lines = rows.map((row, index) => `${JSON.stringify(row)}${leaseExpired(selection.blocks[index], now) ? " (lease expired)" : ""}`)
   const served = fittingRows(rows, lines, selection.blocks.map((block) => block.key))
   const cut = served < rows.length

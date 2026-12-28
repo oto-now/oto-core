@@ -4,9 +4,10 @@ import type { z } from "zod"
 import type { FunctionContext } from "../catalog/define"
 import { tableWriteArgsSchema } from "../../schemas/table-write"
 import { inTransaction } from "../errors"
+import { takeOverRows } from "../nodes/origins"
 import { tableWrite } from "../tables/write"
 import type { PlanNode } from "./formats"
-import type { ImportReport } from "./import-report"
+import { refusalOf, type ImportReport } from "./import-report"
 
 export type PlanRows = NonNullable<PlanNode["table"]>["rows"]
 
@@ -17,6 +18,8 @@ const KEYS_PER_READ = 5_000
 
 export type RowsWrite = {
   destination: string
+  /** Le tableau, dont les lignes gardent leur origine quand la source la donne. */
+  nodeId: string
   rows: PlanRows
   /** La première ligne à écrire : celle où l'appel précédent s'est arrêté. */
   from: number
@@ -33,13 +36,25 @@ export async function writeTableRows(context: FunctionContext, report: ImportRep
   const { destination, rows } = write
   for (let from = write.from; from < rows.length; from += ROWS_PER_WRITE) {
     if (from > write.from && write.outOfTime()) return from
-    const args = tableWriteArgsSchema.parse({ table: destination, rows: rows.slice(from, from + ROWS_PER_WRITE).map(write.asWritten) })
+    const batch = rows.slice(from, from + ROWS_PER_WRITE)
+    const args = tableWriteArgsSchema.parse({ table: destination, rows: batch.map(write.asWritten) })
     // `run` d'une fonction du registre est typé sur l'union de ses schémas (`never` ici) : `args` sort de son propre schéma.
     const output = await tableWrite.run(context, args as never)
     // `data` d'une fonction est un objet libre : la forme des lignes est celle que `table.write` rend.
     const outcomes = Array.isArray(output.data?.rows) ? (output.data.rows as { key?: unknown; status?: unknown; message?: unknown }[]) : []
     for (const outcome of outcomes) {
       if (outcome.status === "refused") report.refused.push({ path: `${destination} (row ${String(outcome.key)})`, reason: String(outcome.message ?? "refused") })
+    }
+    const statuses = new Map(outcomes.map((outcome) => [String(outcome.key), outcome.status]))
+    const taken = batch.flatMap(({ key, origin }) => {
+      const status = statuses.get(String(key))
+      return origin && status !== undefined && status !== "refused" ? [{ ...origin, key: String(key), new: status === "created" }] : []
+    })
+    try {
+      const without = await takeOverRows(context.db, write.nodeId, taken)
+      report.withoutOrigin.push(...without.map((key) => `${destination} (row ${key})`))
+    } catch (error) {
+      report.refused.push({ path: `${destination} (origin of rows ${from + 1} to ${from + batch.length})`, reason: refusalOf(error) })
     }
   }
   return null

@@ -51,6 +51,8 @@ const PARENTS: Readonly<Record<string, { table: string; column: string }>> = {
   invitation_teams: { table: "invitations", column: "invitation_id" },
   node_versions: { table: "nodes", column: "node_id" },
   node_drafts: { table: "nodes", column: "node_id" },
+  node_origins: { table: "nodes", column: "node_id" },
+  row_origins: { table: "blocks", column: "block_id" },
 }
 
 /**
@@ -317,6 +319,11 @@ async function seedRows(fx: LocalFixtures, admin: TestSql, of: { b: Place; peopl
   await admin`insert into platform.node_shares (org_id, node_id, created_by) values (${b.id}, ${table}, ${people.b.id})`
   // Une vue du tableau de B à l'écran (1.4.13) : une ligne par page, personne et jour.
   await admin`insert into platform.node_views (org_id, node_id, user_id) values (${b.id}, ${table}, ${people.b.id})`
+  // L'origine du tableau de B et de ses lignes, reprises d'une autre plateforme (`20261228043000`) : écrite par les fonctions de l'import seules.
+  await admin`insert into platform.node_origins (node_id, created_at, created_by, revision) values (${table}, now(), 'Ancien outil de B', 1)`
+  await admin`
+    insert into platform.row_origins (block_id, created_at, created_by, revision)
+    select id, now(), 'Ancien outil de B', revision from platform.blocks where node_id = ${table} and state = 'published' and type = 'row'`
   // Un fil de commentaires de B sur son tableau et son premier commentaire (`20261112090000`).
   const thread = await one(
     admin<{ id: string }[]>`insert into platform.comment_threads (org_id, node_id, created_by) values (${b.id}, ${table}, ${people.b.id}) returning id`,

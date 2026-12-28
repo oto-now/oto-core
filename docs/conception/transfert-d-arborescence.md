@@ -95,18 +95,21 @@ Base locale, données inventées, un seul processus ; en production, la distance
 - Un tel tableau garde l'en-tête ouvert de sa création : posé trop tôt, `closed` ou `proof` refuserait les lignes qui manquent.
 - **Écarté** : une seule transaction pour tout le tableau (elle ne tient pas dans le temps d'un appel), et compléter les lignes manquantes sous `skip` (une ligne retirée exprès reviendrait).
 
-### Dates et auteur d'origine (proposé, non codé)
+### Dates et auteur d'origine
 
-Un arbre importé porte la date de l'import et l'auteur de l'import. Un suivi dans le temps devient faux, et une durée de conservation comptée depuis la collecte aussi. À décider avant de coder :
+Un arbre importé porte la date et l'auteur de l'import. Quand un espace entier est repris d'une autre plateforme, un suivi dans le temps devient faux. L'import d'un administrateur garde donc ce que la source en disait, à part (`server/nodes/origins.ts`, `20261228043000`).
 
-- **Dans le format** : version 2 du pivot, avec par nœud et par ligne un `origin` facultatif `{ created_at, updated_at, created_by, updated_by }`, les dates en ISO 8601, les auteurs en nom affiché seulement, jamais une adresse ni un identifiant. Une plateforme qui ne lit que la version 1 refuse la version 2 en le disant : une clé de plus dans la version 1 y serait refusée sans explication. L'import lit les deux ; l'export n'écrit la version 2 que sur demande (`with_origin: true`).
-- **En base** : quatre colonnes à part sur `nodes` et `blocks` (`origin_created_at`, `origin_updated_at`, `origin_created_by`, `origin_updated_by`, texte pour les deux dernières), nulles partout ailleurs. `created_at`, `created_by` et le journal gardent le geste réel : l'import, sa date et la personne qui l'a lancé.
-- **Réservé à un administrateur de l'organisation** : l'import porte `take_over: true`, refusé à tout autre avant la première écriture. Les colonnes ne s'écrivent que sous le rôle du serveur, après cette décision, jamais sous une session. Une date future est refusée ; une date d'origine ne change plus une fois posée.
-- **Marqué « repris »** partout où la date ou l'auteur se lit : « Créé le 3 mars 2025 par Claire Martin, repris le 24 décembre 2026 ». `read` et `table.rows` rendent `origin` à côté des champs d'aujourd'hui, jamais à leur place.
-- **Ce qui compte depuis l'origine** : le tri et le filtre par date de création, et une durée de conservation, prennent la date d'origine quand elle existe. Les limites, les quotas et les droits, jamais. Un auteur d'origine ne donne aucun droit.
-- **Première modification après l'import** : la date de modification d'origine cesse d'être servie ; celle de création reste.
-- **Écarté** : écrire les dates d'origine dans `created_at` et relier l'auteur à un compte par son adresse. Le journal et les droits diraient alors un geste qui n'a pas eu lieu ici.
-- **Hors de cette étape** : l'historique des versions, et l'ordre des pages dans leur dossier.
+- **Dans le format** : version 2 du pivot. Un nœud et une ligne de tableau portent un `origin` facultatif `{ created_at, updated_at, created_by, updated_by }`, chaque champ facultatif, un au moins. Dates ISO 8601 avec fuseau, jamais à venir, la modification jamais avant la création. Auteurs : le nom affiché, 200 caractères au plus, gardé sous une seule écriture (accents composés, une espace entre deux mots) ; « @ », un caractère de contrôle ou un caractère invisible le font refuser. Une valeur fausse refuse tout le fichier avant la première écriture, avec son champ. Une source en version 1 qui porte un `origin` est refusée. L'import lit les deux versions ; l'export écrit la version 1, sans origine.
+- **Ordre des pages** : celui de `nodes`. L'import crée les pages dans cet ordre, et une page créée se range au bout de ses sœurs : aucun champ de position.
+- **Sur demande, par un administrateur** : `take_over: true`, refusé à tout autre avant la première écriture. Une source qui porte des origines sans `take_over` est refusée : personne ne les perd sans le savoir.
+- **En base** : deux tables à part, `node_origins` et `row_origins`, qui partent avec leur contenu. `created_at`, `updated_at`, leurs auteurs et le journal gardent le geste réel. Elles ne s'écrivent que par `take_over_node` et `take_over_rows`, au rôle du serveur, qui exigent un administrateur et l'écriture du contenu.
+- **Qui en reçoit** : ce que l'import crée. Une page ou une ligne déjà là sans origine n'en reçoit pas, même remplacée ; le compte rendu les nomme (`without_origin`). La création d'origine ne change plus une fois posée.
+- **Dit « d'origine » partout** : `read` ajoute une ligne `origin:` et `table.rows` un champ `origin` à côté des dates d'ici, jamais à leur place ; l'écran écrit « D'origine : créée le 3 mars 2025 par Claire Martin » après « Modifiée … », et le jour de la reprise dans l'infobulle. Rien ne se confond avec le journal.
+- **Première modification après l'import** : la modification d'origine n'est plus servie (la révision du contenu n'est plus celle de la reprise) ; la création reste.
+- **Un nom ne donne aucun droit** et ne se relie à aucun compte. Oublier une personne passe donc par `oto-platform origins forget --org <slug>`, le nom sur l'entrée standard : la commande compte et nomme les contenus, puis retire le nom avec `--yes` ; les dates restent. Un nouvel import de la même source remet le nom : il se retire aussi à la source, ou l'on ne réimporte pas. Le nom part aussi avec le contenu supprimé.
+- **Pas masqués** : ces noms partent à l'assistant comme le corps d'une page ; la [pseudonymisation](pseudonymisation.md) ne masque que les personnes que l'hôte déclare.
+- **Écarté** : écrire l'origine dans `created_at` et relier l'auteur à un compte par son adresse (le journal et les droits diraient un geste qui n'a pas eu lieu ici) ; quatre colonnes sur `nodes` et `blocks`, proposées le 24/12 (deux tables très lues grossiraient pour un geste rare, et leurs droits de colonne seraient à revoir).
+- **Hors de cette étape** : l'historique des versions ; l'origine d'une ligne à l'écran du tableau, celle du tableau y est ; le tri, le filtre et une durée de conservation comptés depuis l'origine ; l'export des origines, et leur transfert avec une organisation entière.
 
 ## Décisions et alternatives écartées
 
@@ -136,7 +139,7 @@ Un arbre importé porte la date de l'import et l'auteur de l'import. Un suivi da
 ## Questions ouvertes
 
 - Espace d'arrivée : garder le Privé par défaut avec `space` et une réponse qui le dit (ce que fait le code), hériter toujours du parent, ou refuser sans `space` sous Tout le monde ?
-- Dates et auteur d'origine : retient-on quatre colonnes à part, réservées à un administrateur et marquées « repris » ?
+- Dates et auteur d'origine : retient-on deux tables à part, un `take_over` réservé à un administrateur et le mot « d'origine » ?
 
 ## Historique
 
@@ -146,4 +149,5 @@ Un arbre importé porte la date de l'import et l'auteur de l'import. Un suivi da
 - 2026-12-24 : `space` et `check_only` de l'import, qui voit l'arbre dit dans la réponse, chemins trop longs nommés avant l'écriture, identifiants relisibles (#386) ; dates et auteur d'origine décrits, non codés — proposé, à valider à la revue.
 - 2026-12-25 : `oto-platform transit purge` retire aussi les exports échus de toutes les organisations ; la purge aux gestes de l'organisation reste, la règle d'une heure ne change pas.
 - 2026-12-28 : relevé de contrôle, `node.count` et le compte de la source par la validation à blanc ; `node.check` sans borne de lignes — proposé, à valider à la revue.
+- 2026-12-28 : dates et auteur d'origine codés : version 2 du pivot, `take_over`, deux tables à part au lieu de quatre colonnes, `origins forget` — proposé, à valider par JB et Alexis.
 - 2026-12-28 : `node.check` et `node.tree` sans la borne de 2 000 nœuds ; un résumé vide refuse la source avant l'écriture — proposé, à valider à la revue.

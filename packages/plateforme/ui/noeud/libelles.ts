@@ -237,11 +237,11 @@ export function modifieeDuNoeud(noeud: Pick<NodeView, "kind">, modifiee: { quand
 /**
  * La méta entière (refonte #217, brief § 5.6) : la nature en tête sauf pour une page (seule l'exception se marque), la
  * ligne « Modifiée … », puis l'espace : « Procédure · Modifiée il y a 3 jours par Claire · Ventes ». Sans date ni auteur,
- * la nature seule, puis l'espace.
+ * la nature seule, puis l'espace. `origine` : celle d'un contenu repris d'une autre plateforme, entre les deux.
  */
-export function metaDuNoeud(noeud: Pick<NodeView, "kind">, modifiee: string | null, espace: string | null): string {
+export function metaDuNoeud(noeud: Pick<NodeView, "kind">, modifiee: string | null, espace: string | null, origine: string | null = null): string {
   const nature = noeud.kind === "page" && modifiee !== null ? [] : [NATURES[noeud.kind]]
-  return [...nature, ...(modifiee === null ? [] : [modifiee]), ...(espace === null ? [] : [espace])].join(" · ")
+  return [...nature, ...(modifiee === null ? [] : [modifiee]), ...(origine === null ? [] : [`${INFOBULLE.origine} : ${origine}`]), ...(espace === null ? [] : [espace])].join(" · ")
 }
 
 /** Les contrôles de l'en-tête d'un contenu (refonte #218) : leurs noms, infobulles et les entrées du menu « ⋯ ». */
@@ -278,7 +278,20 @@ export const PIED = {
 } as const
 
 /** Les intitulés de l'infobulle de la ligne sous le titre (AC-a7). */
-export const INFOBULLE = { type: "Type", etat: "État", revision: "Révision", lignes: "Lignes", proprietaire: "Propriétaire" } as const
+export const INFOBULLE = { type: "Type", etat: "État", revision: "Révision", lignes: "Lignes", proprietaire: "Propriétaire", origine: "D'origine", reprise: "Repris le" } as const
+
+/**
+ * Un contenu repris d'une autre plateforme : « créée le 3 mars 2025 par Claire Martin, modifiée le 2 avril 2025 », puis le
+ * jour de la reprise. À part de « Modifiée … », qui dit toujours le geste fait ici ; `null` pour un contenu né ici.
+ */
+export function origineDuNoeud(noeud: Pick<NodeView, "kind" | "origin">, jour: (iso: string) => string | undefined): { origine: string; reprise: string } | null {
+  const { origin } = noeud
+  if (!origin) return null
+  const e = AU_MASCULIN.has(noeud.kind) ? "" : "e"
+  const dit = (verbe: string, quand: string | null, qui: string | null) =>
+    quand === null && qui === null ? [] : [`${verbe}${e}${quand === null ? "" : ` le ${jour(quand) ?? quand}`}${qui === null ? "" : ` par ${qui}`}`]
+  return { origine: [...dit("créé", origin.createdAt, origin.createdBy), ...dit("modifié", origin.updatedAt, origin.updatedBy)].join(", "), reprise: jour(origin.takenAt) ?? origin.takenAt }
+}
 
 /**
  * Le type, l'état et la révision d'un nœud, puis ses lignes pour un tableau : les lignes de l'infobulle (AC-a7) ;

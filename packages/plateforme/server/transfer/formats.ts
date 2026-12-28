@@ -9,6 +9,7 @@ import { detectSeparator, fileBaseName, fileExtension, parseCsv, toCsv } from ".
 import { splitFrontmatter } from "../../schemas/frontmatter"
 import { slugOf } from "../../schemas/nodes"
 import {
+  type ContentOrigin,
   TREE_NODES_MAX,
   treePivotSchema,
   type PivotFile,
@@ -35,6 +36,8 @@ export type PlanNode = {
   csv?: { headers: string[]; rows: string[][] }
   /** Les fichiers joints que cite le corps d'une page du pivot, à relire à leur URL et joindre à la page d'arrivée. */
   files?: PivotFile[]
+  /** Les dates et les noms d'origine que la source en donne ; ceux d'une ligne voyagent avec elle. */
+  origin?: ContentOrigin
 }
 
 /**
@@ -125,11 +128,11 @@ function pivotPlan(bytes: Uint8Array): ImportPlan {
   const checked = treePivotSchema.safeParse(parsed)
   if (!checked.success) {
     const first = checked.error.issues[0]
-    throw new PlatformError("invalid_arguments", `The source is not an Oto tree (format oto-tree, version 1): ${first ? `${first.path.join(".")}: ${first.message}` : "unreadable"}.`)
+    throw new PlatformError("invalid_arguments", `The source is not an Oto tree (format oto-tree, version 1 or 2): ${first ? `${first.path.join(".")}: ${first.message}` : "unreadable"}.`)
   }
   const pivot = checked.data
   const nodes = pivot.nodes.map((node): PlanNode => {
-    const base = { path: node.path, kind: node.kind, title: node.title, summary: node.summary }
+    const base = { path: node.path, kind: node.kind, title: node.title, summary: node.summary, ...(node.origin ? { origin: node.origin } : {}) }
     if (node.table) return { ...base, markdown: "", table: node.table }
     const cited = new Set((node.blocks ?? []).map(attachedFileId))
     const files = (pivot.files ?? []).filter((file) => cited.has(file.id))

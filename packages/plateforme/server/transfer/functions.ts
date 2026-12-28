@@ -170,6 +170,7 @@ function importText(run: Awaited<ReturnType<typeof runImport>>, args: TreeImport
     ...section("Updated", report.updated),
     ...section("Kept as they were", report.skipped.map((item) => `${item.path}: ${item.reason}`)),
     ...section("Already there, incomplete", report.incomplete.map(incompleteLine)),
+    ...section("Already there before the import: they keep no original date or name", report.withoutOrigin),
     ...section("Refused", report.refused.map((item) => `${item.path}: ${item.reason}`)),
     ...section("Kept as drafts, their publication refused (fix them, then publish)", report.drafts.map((item) => `${item.path}: ${item.reason}`)),
     ...section("Links outside the imported tree, left as they are", report.orphans.map((orphan) => `${orphan.from} → ${orphan.to}`)),
@@ -233,6 +234,7 @@ async function runImportTree(context: FunctionContext, args: TreeImportArgs): Pr
     ...(run.next || run.checkOnly ? [] : ([["problems", checked.problems], ["spaces", run.spaces.map(({ path, space }) => ({ path, space }))]] as const)),
     ...(run.checkOnly ? ([["source_tables", tables]] as const) : []),
     ["skipped", report.skipped],
+    ["without_origin", report.withoutOrigin],
     ["orphans", report.orphans],
     ["updated", report.updated],
     ["created", report.created],
@@ -258,6 +260,7 @@ export const nodeImportTree = defineFunction({
   refusals: [
     "source_url that cannot be downloaded (not https, private address, more than 25 MB, expired export): export it again; the address of an attached file you cannot read (not_found).",
     "A source that is not an Oto tree, a readable zip, a markdown file or a CSV; a CSV whose quote is never closed.",
+    "A source that carries original dates and names without take_over: true, or take_over by someone who is not an administrator (forbidden): nothing is written.",
     "space everyone under a parent that is not in the shared space: nothing is written.",
     "An unknown parent, or one you cannot read. Each node: the refusals of write and table.write (rights under the parent, kind of an existing node, an arrival path over 200 characters, a row the table refuses), listed in the report while the others are imported.",
   ],
