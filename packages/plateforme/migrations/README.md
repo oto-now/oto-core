@@ -939,6 +939,11 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   **Elle s'applique avant que le nouveau code serve** : sans elle, aucun fichier en transit n'entre ni ne se lit, et
   `transit purge` échoue sans rien supprimer. Additive, aucune ligne réécrite : le paquet d'avant marche avec, tant
   qu'aucune ligne ne vaut `true`. Rien à relancer avant. Rollback dans le fichier.
+- `20261225084500_platform_corbeille_d_equipe.sql` (droits d'accès, § suppression d'une équipe) : `erase_team_trash`
+  re-versionnée, même signature, mêmes privilèges : une page Privée partie à la corbeille avec un dossier de l'équipe passe
+  dans l'espace personnel de sa propriétaire, toujours à la corbeille et à la même date, au lieu d'être effacée. Ni table ni
+  colonne, aucune ligne réécrite. Le paquet précédent marche avec ; sa confirmation compte encore ces pages. Rien à relancer
+  avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

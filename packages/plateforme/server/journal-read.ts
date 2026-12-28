@@ -18,7 +18,9 @@ import { memberDirectory } from "./directory"
 import { inTransaction } from "./errors"
 import type { Identity } from "./identity"
 import { withoutRequest } from "./journal"
-import { bareTool, displayArgs, displayError, errorCode, errorFor, groupConversations, hidesContent, journalReader, targetFor, type ConversationGroup, type JournalRow } from "./journal-rows"
+import { withheldLines } from "./journal-access"
+import { bareTool, displayArgs, displayError, errorCode, errorFor, groupConversations, hidesContent, hidesRefusal, journalReader, spaceOnly, targetFor, type ConversationGroup, type JournalRow } from "./journal-rows"
+import { toolNamed } from "./journal-refusal"
 import { fingerprint } from "./nodes/read-format"
 import { FUNCTIONS_PATH } from "./reserved-paths"
 import type { Tx } from "./sql"
@@ -281,6 +283,7 @@ async function callsOf(db: PlatformDb, identity: Identity, request: { page: Jour
   const accountIds = [...details.values()].flatMap((row) => (row.account_id ? [row.account_id] : []))
   const [teams, accounts] = await Promise.all([teamNames(db, identity, teamIds), accountLabels(db, identity, accountIds)])
   const reader = journalReader(identity)
+  const withheld = await withheldLines(db, identity, page.map((row) => ({ ...row, tool: bareTool(row.tool, prefix), args: details.get(row.id)?.args ?? null })))
   return page.map((row, index) => {
     const detail = details.get(row.id)
     const tool = bareTool(row.tool, prefix)
@@ -297,8 +300,11 @@ async function callsOf(db: PlatformDb, identity: Identity, request: { page: Jour
       error: displayError(errorFor(reader, row.user_id, detail?.error ?? null)),
       args: displayArgs(withoutRequest(tool, detail?.args ?? null)),
     }
-    // Sur l'espace personnel d'autrui, restent l'outil, l'heure, l'issue et le code d'erreur (D44).
-    return hidesContent(reader, row, detail?.args ?? null) ? { ...call, error: errorCode(detail?.error ?? null), args: null, hidden: true } : call
+    // Sur l'espace personnel d'autrui ou une page que le lecteur n'ouvre pas, restent l'outil, l'heure, l'issue et le code d'erreur (D44).
+    if (!hidesContent(reader, row, detail?.args ?? null) && !withheld.content.has(row.id)) return call
+    const hidden: JournalCall = { ...call, target: withheld.target.has(row.id) ? spaceOnly(call.target) : call.target, error: errorCode(detail?.error ?? null), args: null, hidden: true }
+    // Un refus d'avant la règle : sa cible et le nom d'un outil inconnu sont du texte de l'appel.
+    return hidesRefusal(reader, row, detail?.args ?? null) ? { ...hidden, tool: toolNamed(tool), target: null } : hidden
   })
 }
 

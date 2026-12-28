@@ -154,7 +154,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
       expect(written[0].duration_ms).toBeGreaterThanOrEqual(0)
     })
 
-    it("should log a refusal as <code>: <message>, with the target of the validated request", async () => {
+    it("should log a refused gesture by its code alone, without its body, its message nor a target taken from its body", async () => {
       vi.mocked(inviteMember).mockRejectedValue(
         new PlatformError("conflict", "m@x.test is already a member of Acme.", { reason: "already_member" }),
       )
@@ -162,8 +162,8 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
       await tasks[0]()
       expect(await lastLine()).toMatchObject({
         is_error: true,
-        error: "conflict: m@x.test is already a member of Acme.",
-        target: "m@x.test",
+        error: "conflict",
+        args: { _withheld: true },
         team_id: null,
       })
     })
@@ -176,18 +176,16 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     })
 
     // E03-S01 AC27 : l'écrivain commun `server/journal.ts` masque les valeurs secrètes (H07), une clé métier restant
-    // lisible, puis coupe au-delà de 2 048 caractères ; l'erreur, à la même borne que la porte MCP (N4, revue du
-    // cycle 1), hors d'une paire de substitution. Chaque règle en détail : `tests/unit/server-journal.test.ts`.
-    it("should write args through the common writer (masked, then cut at 2,048) and the error cut at 500", async () => {
-      vi.mocked(inviteMember).mockRejectedValue(new PlatformError("invalid_arguments", `${"m".repeat(480)}😀 and more`))
+    // lisible, puis coupe au-delà de 2 048 caractères. Chaque règle en détail : `tests/unit/server-journal.test.ts`.
+    it("should write the args of a served gesture through the common writer (masked, then cut at 2,048)", async () => {
       const args = { api_key: "k-123", password: "p-456", key: "ref-042", email: "x".repeat(3000) }
+      vi.mocked(inviteMember).mockResolvedValue({
+        invitation: { id: INVITATION_ID, email: "a@x.test", role: "member", teamId, teamIds: [teamId], expiresAt: "2026-10-01T00:00:00Z" },
+        emailed: true,
+      })
       const { tasks } = await call(request("POST", "invitations", { body: JSON.stringify(args) }))
       await tasks[0]()
-      const line = await lastLine()
-      expect({ args: line?.args, error: line?.error }).toEqual({
-        args: { _truncated: true, head: JSON.stringify({ ...args, api_key: "[masked]", password: "[masked]" }).slice(0, 2048) },
-        error: `invalid_arguments: ${"m".repeat(480)}`,
-      })
+      expect((await lastLine())?.args).toEqual({ _truncated: true, head: JSON.stringify({ ...args, api_key: "[masked]", password: "[masked]" }).slice(0, 2048) })
     })
 
     it("should keep the response unchanged when the journal write fails", async () => {
@@ -238,7 +236,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
         tool: "PATCH brand",
         target: "brand",
         is_error: true,
-        error: "forbidden: Only an administrator of Acme can change its brand.",
+        error: "forbidden",
       })
     })
   })
@@ -283,7 +281,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
         const refused = await call(request("POST", "nodes", { body: JSON.stringify(BODY) }))
         expect([refused.response.status, refused.body.error.code, refused.body.error.message], refusal.code).toEqual([status, refusal.code, refusal.message])
         await refused.tasks[0]()
-        expect(await lastLine(), refusal.code).toMatchObject({ tool: "POST nodes", target: "ventes/devis", is_error: true, error: `${refusal.code}: ${refusal.message}` })
+        expect(await lastLine(), refusal.code).toMatchObject({ tool: "POST nodes", target: "ventes/devis", is_error: true, error: refusal.code })
       }
       vi.mocked(writeNode).mockRejectedValueOnce(statuses[3][0])
       expect((await call(request("POST", "nodes", { body: JSON.stringify(BODY) }))).body.error.details).toEqual({ revision: 4 })
@@ -320,7 +318,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
         const refused = await call(request("POST", "nodes/move", { body: JSON.stringify(BODY) }))
         expect([refused.response.status, refused.body], refusal.code).toEqual([status, { error: { code: refusal.code, message: refusal.message } }])
         await refused.tasks[0]()
-        expect(await lastLine(), refusal.code).toMatchObject({ tool: "POST nodes/move", target: "ventes/a", is_error: true, error: `${refusal.code}: ${refusal.message}` })
+        expect(await lastLine(), refusal.code).toMatchObject({ tool: "POST nodes/move", target: "ventes/a", is_error: true, error: refusal.code })
       }
 
       // Un corps non conforme à `moveNodeSchema` : le service le refuse avant toute lecture, sans cible au journal.

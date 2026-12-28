@@ -295,18 +295,19 @@ describe.skipIf(!sqlConfigured)(portable("journal reading on a real database (E0
     type Detail = Awaited<ReturnType<typeof getConversation>>
     const seen = (detail: Detail) => detail?.calls.map(({ tool, target, args, error, hidden }) => ({ tool, target, args, error, hidden }))
 
-    it("should serve anyone but the author only the tool, time, outcome, error code and target cut to private/<handle>, the reader's own space and a team node whole", async () => {
+    it("should serve anyone but the author only the tool, time, outcome, error code and target cut to private/<handle>, a team node she reads whole", async () => {
       const rows = personalRows()
       await write(rows)
       const code = ref.id("LEA5-0001")
       const ada = await getConversation(await ref.db("ada"), ref.identityOf("ada"), code)
-      const [, , devis, idees] = rows
+      const [, , devis] = rows
       const forAda = [
         // La cible d'un `context` n'est montrée que si c'est une procédure servie : jamais la phrase d'une ligne ancienne.
         { tool: "context", target: null, args: null, error: null, hidden: true },
         { tool: "write", target: "private/lea", args: null, error: null, hidden: true },
         { tool: "write", target: "ventes/devis", args: devis.args, error: null },
-        { tool: "write", target: "private/ada/idees", args: idees.args, error: null },
+        // Son propre espace, mais aucune page à ce chemin aujourd'hui : la cible reste, le contenu non.
+        { tool: "write", target: "private/ada/idees", args: null, error: null, hidden: true },
         { tool: "write", target: null, args: null, error: "stale_revision", hidden: true },
         { tool: "call", target: "table.rows", args: null, error: null, hidden: true },
         { tool: "write", target: null, args: null, error: "unavailable_in_v1", hidden: true },
@@ -315,7 +316,7 @@ describe.skipIf(!sqlConfigured)(portable("journal reading on a real database (E0
       expect(ada?.summary).toMatchObject({ procedurePath: null, request: null })
       expect(ref.readable((await list("ada")).conversations[0])).toMatchObject({ ctx: "LEA5-0001", procedurePath: null })
       // Un chemin personnel en clé d'argument compte comme en valeur.
-      expect(hidesContent(journalReader(identityOf("ada")), { user_id: PEOPLE.lea.id, target: "table.rows" }, { arguments: { "private/lea/budget": { q: "loyer" } } })).toBe(true)
+      expect(hidesContent(journalReader(identityOf("ada")), { user_id: PEOPLE.lea.id, target: "table.rows", is_error: false }, { arguments: { "private/lea/budget": { q: "loyer" } } })).toBe(true)
 
       // Sam, de l'équipe plateforme, non membre, sans espace personnel (H73) : tout espace personnel lui est celui d'autrui.
       const staff = await getConversation(await ref.db("s"), ref.identityOf("s"), code)
@@ -329,6 +330,28 @@ describe.skipIf(!sqlConfigured)(portable("journal reading on a real database (E0
       expect(lea?.summary.procedurePath).toBeNull()
     })
 
+    it("should serve a refused line written before the rule to its author only, its target and the name of an unknown tool included", async () => {
+      const at = (minutes: number) => ({ ctx: "LEA7-0001", person: "lea" as const, at: minutesAgo(minutes), team: "ventes" as const, error: true })
+      await write([
+        withArgs({ ...at(5), tool: "call", target: "envoie Dupont", message: "not_found: Unknown function envoie Dupont." }, { function: "envoie Dupont", arguments: { text: "Dupont" } }),
+        withArgs({ ...at(4), tool: "write", target: "ventes/devis", message: "stale_revision: Dupont" }, { path: "ventes/devis", ops: [{ text: "Dupont" }] }),
+        { ...withArgs({ ...at(3), tool: "call", message: "not_found: Unknown tool Dupont part." }, { body: "Dupont" }), tool: "Dupont part" },
+      ])
+      const read = async (person: Person, identity: Identity = ref.identityOf(person)) => getConversation(await ref.db(person), identity, ref.id("LEA7-0001"))
+      const hidden = { target: null, args: null, hidden: true }
+      const expected = [
+        { ...hidden, tool: "call", error: "not_found" },
+        { ...hidden, tool: "write", error: "stale_revision" },
+        { ...hidden, tool: "[unreadable]", error: "not_found" },
+      ]
+      // L'administratrice, la responsable de l'équipe de la ligne, et ce que sert `read journal`.
+      expect(seen(await read("ada"))).toEqual(expected)
+      expect(seen(await read("claire"))).toEqual(expected)
+      expect(JSON.stringify([await read("ada"), await list("ada")])).not.toContain("Dupont")
+      // Léa, l'autrice, relit ses lignes entières.
+      expect(JSON.stringify(await read("lea"))).toContain("Dupont")
+    })
+
     it("should cut to private/<handle> each path under another person's space that an error names, for anyone but the author, the reader's own space whole (D52, M14b)", async () => {
       // Un appel sur un tableau de Ventes : ni sa cible ni ses arguments ne visent un espace personnel, son
       // refus nomme le tableau de Léa et celui que Marc lui partage (N35).
@@ -338,7 +361,7 @@ describe.skipIf(!sqlConfigured)(portable("journal reading on a real database (E0
       const failed = (minutes: number, message: string) =>
         withArgs(
           { ctx: "LEA6-0001", person: "lea", tool: "call", at: minutesAgo(minutes), target: "table.rows", team: "ventes", error: true, message },
-          { function: "table.rows", arguments: { table: "ventes/suivi" } },
+          { function: "table.rows", arguments: { table: "ventes/devis" }, _refusal: "after" },
         )
       await write([failed(5, listed), failed(4, plain)])
       const errors = async (person: Person, reader: Identity = ref.identityOf(person)) =>
@@ -358,7 +381,7 @@ describe("the journal of another person's personal space (D44, M14)", () => {
   it("should decide in linear time on hostile texts far larger than the 2,048 characters the writer keeps (security)", () => {
     const n = 40_000
     const reader = journalReader(identityOf("ada"))
-    const lea = { user_id: PEOPLE.lea.id, target: null }
+    const lea = { user_id: PEOPLE.lea.id, target: null, is_error: false }
     const within = (what: string, run: () => unknown) => {
       const started = performance.now()
       run()
@@ -380,7 +403,7 @@ describe("the journal of another person's personal space (D44, M14)", () => {
 
   it("should cut a line that names the old folder, written before D107 or by a caller using the alias, to perso/<handle> as it cuts private/<handle>", () => {
     const ada = journalReader(identityOf("ada"))
-    const byLea = { user_id: PEOPLE.lea.id, target: null }
+    const byLea = { user_id: PEOPLE.lea.id, target: null, is_error: false }
     expect(targetFor(ada, PEOPLE.lea.id, "perso/lea/notes")).toBe("perso/lea")
     expect(targetFor(ada, PEOPLE.lea.id, "perso/ada/idees")).toBe("perso/ada/idees")
     expect(hidesContent(ada, byLea, { path: "perso/lea/notes" })).toBe(true)

@@ -76,9 +76,13 @@ describe("rewriteLinks and decodeCursor", () => {
   it("should refuse a continue_from whose places are not a map of paths, as a step not given by an answer", () => {
     const token = (cursor: unknown) => Buffer.from(JSON.stringify(cursor), "utf8").toString("base64url")
     for (const placed of [null, [], { a: 1 }]) {
-      expect(() => decodeCursor(token({ step: 3, placed }))).toThrow(/continue_from is not a step given by a previous answer/)
+      expect(() => decodeCursor(token({ step: 3, row: 0, placed, incomplete: [] }))).toThrow(/continue_from is not a step given by a previous answer/)
     }
-    expect(decodeCursor(token({ step: 3, placed: { sav: "support/sav_2" } }))).toEqual({ step: 3, placed: { sav: "support/sav_2" } })
+    for (const wrong of [{ row: -1 }, { row: 1.5 }, { row: undefined }, { incomplete: [1] }, { incomplete: undefined }]) {
+      expect(() => decodeCursor(token({ step: 3, row: 0, placed: {}, incomplete: [], ...wrong }))).toThrow(/continue_from is not a step/)
+    }
+    const cursor = { step: 3, row: 100, placed: { sav: "support/sav_2" }, incomplete: ["sav/suivi"] }
+    expect(decodeCursor(token(cursor))).toEqual(cursor)
   })
 })
 

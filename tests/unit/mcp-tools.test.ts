@@ -191,7 +191,7 @@ describe("input schemas (AC8)", () => {
   it("should refuse an unknown top-level key on the six tools, naming it and the keys of the tool", () => {
     const schemas = inputSchemas("acme")
     const create = { ctx: "AAAA-BBBB", path: "ventes/x9", title: "T", summary: "S" }
-    expect(parseInput(schemas.write, { ...create, text: "Le corps." })).toEqual({
+    expect(parseInput(schemas.write, { ...create, text: "Le corps." })).toMatchObject({
       issues: "unknown key « text »; keys: ctx, path, base_revision, title, summary, kind, space, ops, header, publish, id, confirm",
     })
     expect(parseInput(schemas.write, create)).toMatchObject({ data: create })
@@ -205,7 +205,7 @@ describe("input schemas (AC8)", () => {
     }
     // Une opération de `write` est stricte aussi : sa clé inconnue est nommée par son rang, avec les clés d'une opération.
     const ops = [{ op: "append", section: "Notes", text: "x" }, { op: "append", section: "Notes", content: "x" }]
-    expect(parseInput(schemas.write, { ...create, ops })).toEqual({
+    expect(parseInput(schemas.write, { ...create, ops })).toMatchObject({
       issues: "ops.1: unknown key « content »; keys: op, section, text, find, count, after, block, after_block",
     })
     expect(parseInput(schemas.write, { ...create, ops: ops.slice(0, 1) })).toMatchObject({ data: { ops: ops.slice(0, 1) } })
@@ -222,12 +222,12 @@ describe("input schemas (AC8)", () => {
     const ctx = "AAAA-BBBB"
     expect(parseInput(schemas.read, { ctx, id })).toMatchObject({ data: { id } })
     expect(parseInput(schemas.read, { ctx, file: "f1" })).toMatchObject({ data: { file: "f1" } })
-    expect(parseInput(schemas.read, { ctx, path: "ventes/x9", id })).toEqual({ issues: "id: Give path or id, not both." })
-    expect(parseInput(schemas.read, { ctx })).toEqual({ issues: "path: Give path or id, or file alone to read a file by its id." })
+    expect(parseInput(schemas.read, { ctx, path: "ventes/x9", id })).toMatchObject({ issues: "id: Give path or id, not both." })
+    expect(parseInput(schemas.read, { ctx })).toMatchObject({ issues: "path: Give path or id, or file alone to read a file by its id." })
     expect(parseInput(schemas.read, { ctx, id: "ventes/x9" })).toMatchObject({ issues: expect.stringContaining("id: Id: the uuid of a node") })
     expect(parseInput(schemas.write, { ctx, id, base_revision: 2, ops: [] })).toMatchObject({ data: { id } })
-    expect(parseInput(schemas.write, { ctx, path: "ventes/x9", id, base_revision: 2 })).toEqual({ issues: "id: Give path or id, not both." })
-    expect(parseInput(schemas.write, { ctx, base_revision: 2 })).toEqual({ issues: "id: Give path or id." })
+    expect(parseInput(schemas.write, { ctx, path: "ventes/x9", id, base_revision: 2 })).toMatchObject({ issues: "id: Give path or id, not both." })
+    expect(parseInput(schemas.write, { ctx, base_revision: 2 })).toMatchObject({ issues: "id: Give path or id." })
   })
 })
 

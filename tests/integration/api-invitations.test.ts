@@ -155,7 +155,7 @@ describe.skipIf(!sqlConfigured)(
         expect(lines[0].duration_ms).toBeGreaterThanOrEqual(0)
       })
 
-      it("should journal a refusal after identity with its code and message", async () => {
+      it("should journal a refusal after identity by its code, without the address", async () => {
         const address = `twice-${hex(4)}@example.invalid`
         const first = await call(request("POST", "invitations", { email: address }))
         for (const task of first.tasks) await task()
@@ -164,12 +164,13 @@ describe.skipIf(!sqlConfigured)(
         for (const task of second.tasks) await task()
 
         expect(second.response.status).toBe(409)
-        const lines = await journal("POST invitations", address)
-        expect(lines).toHaveLength(2)
+        // L'adresse vient du corps : la ligne du refus ne la garde pas, même en cible.
+        expect(await journal("POST invitations", address)).toHaveLength(1)
+        const lines = await journal("POST invitations", "[personal]")
         expect(lines.find((line) => line.is_error)).toMatchObject({
           is_error: true,
-          error: `conflict: An invitation is already pending for ${address}. Revoke it to send another.`,
-          target: address,
+          error: "conflict",
+          target: "[personal]",
         })
       })
     })

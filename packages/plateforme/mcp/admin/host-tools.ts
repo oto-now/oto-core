@@ -139,6 +139,7 @@ export async function runHostTool(
   context: { deps: AdminDeps; ctx: string; trace: OpTrace },
 ): Promise<AdminOutput> {
   const input = validated(tool, args)
+  context.trace.admitted = true
   const { db, caller, origin } = context.deps
   const resolveOrg = async (slug: string): Promise<IdentityOrg> => {
     context.trace.target = `org:${clip(String(slug), MAX_NAME_CHARS)}`

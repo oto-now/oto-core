@@ -19,10 +19,11 @@ import { findNode, type NodeRow } from "../nodes/lookup"
 import { loadBlocks } from "../nodes/store"
 import { FUNCTIONS_PATH } from "../reserved-paths"
 import { loadRows } from "../tables/rows"
+import { MAX_DATA_CHARS } from "../tool-output"
 import { citedPaths, readableSubtree } from "./collect"
 import { toolPrefixesIn } from "./links"
 
-/** Nœuds par page de `node.tree`. */
+/** Nœuds par page de `node.tree`, au plus. */
 const TREE_PAGE = 200
 
 /** Problèmes au plus que `node.check` rend : au-delà, le compte. */
@@ -30,7 +31,7 @@ const PROBLEMS_MAX = 200
 
 const treeArgsSchema = z.strictObject({
   path: nodePathSchema.describe("The root to list, with everything under it that you can read, e.g. sav."),
-  continue_from: z.number().int().min(0).optional().describe("The value given by a previous answer that stopped at 200 nodes (default: from the start)."),
+  continue_from: z.number().int().min(0).optional().describe("The value given by a previous answer that stopped before the end (default: from the start)."),
 })
 
 const checkArgsSchema = z.strictObject({
@@ -46,18 +47,36 @@ async function treeOf(db: PlatformDb, identity: Identity, path: string): Promise
   return nodes
 }
 
+/** L'identifiant stable et la place d'un nœud, en données. */
+const treeEntry = (node: NodeRow) => ({ id: node.id, path: node.path, kind: node.kind, title: node.title, revision: node.revision })
+
+/**
+ * Une page de l'inventaire à partir de `from` : 200 nœuds au plus, et ce que les données d'une réponse transmettent. Au-delà
+ * de `MAX_DATA_CHARS`, la porte les omet toutes, et les identifiants avec elles.
+ */
+function pageOf(nodes: readonly NodeRow[], from: number): NodeRow[] {
+  const page: NodeRow[] = []
+  let left = MAX_DATA_CHARS - 1_000
+  for (const node of nodes.slice(from, from + TREE_PAGE)) {
+    left -= JSON.stringify(treeEntry(node)).length + 1
+    if (left < 0 && page.length > 0) break
+    page.push(node)
+  }
+  return page
+}
+
 async function runTree(context: FunctionContext, args: z.infer<typeof treeArgsSchema>): Promise<FunctionOutput> {
   const nodes = await treeOf(context.db, context.identity, args.path)
   const from = args.continue_from ?? 0
-  const page = nodes.slice(from, from + TREE_PAGE)
-  const next = from + TREE_PAGE < nodes.length ? from + TREE_PAGE : null
+  const page = pageOf(nodes, from)
+  const next = from + page.length < nodes.length ? from + page.length : null
   const lines = page.map((node) => `- ${node.path} (${node.kind}, ${node.revision === 0 ? "never published" : `revision ${node.revision}`}): ${node.title}`)
   const head = `${nodes.length} node(s) under ${args.path} that you can read${next === null ? "" : `, ${from + 1} to ${from + page.length} here`}:`
   const tail = next === null ? [] : [`Call node.tree again with continue_from ${next} for the next ones.`]
   const data = {
     total: nodes.length,
     // L'identifiant stable de chaque nœud, en données seulement : un hôte qui garde ses pages par `id` le relève ici.
-    nodes: page.map((node) => ({ id: node.id, path: node.path, kind: node.kind, title: node.title, revision: node.revision })),
+    nodes: page.map(treeEntry),
     ...(next === null ? {} : { continue_from: next }),
   }
   return { text: [head, ...lines, ...tail].join("\n"), data }
@@ -171,7 +190,7 @@ export const nodeTree = defineFunction({
   class: "read",
   origin: "paquet",
   description:
-    "Lists a root and everything under it that you can read: path, kind, title, whether it was ever published, revision, and each stable id in the data; 200 nodes per answer, continue_from for the next ones. Use it to take stock of a folder before reorganising, copying or checking it; find returns a few results only. In French: lister, inventorier, arborescence d'un dossier.",
+    "Lists a root and everything under it that you can read: path, kind, title, whether it was ever published, revision, and each stable id in the data; 200 nodes per answer at most, fewer when their paths are long, continue_from for the next ones. Use it to take stock of a folder before reorganising, copying or checking it; find returns a few results only. In French: lister, inventorier, arborescence d'un dossier.",
   schema: treeArgsSchema,
   examples: [{ path: "sav" }, { path: "sav", continue_from: 200 }],
   refusals: ["An unknown root, or one you cannot read; more than 2,000 nodes (list the folders one by one)."],

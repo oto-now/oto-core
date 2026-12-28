@@ -13,11 +13,14 @@ import type { TreeFile, TreeLink, TreeRules } from "./tree"
 
 export const NODE_PATH_PATTERN = /^[a-z0-9_]+(\/[a-z0-9_]+)*$/
 
+/** Caractères d'un chemin au plus, parents compris. */
+export const NODE_PATH_MAX = 200
+
 export const nodePathSchema = z
   .string()
   .trim()
   .min(1)
-  .max(200)
+  .max(NODE_PATH_MAX)
   .regex(NODE_PATH_PATTERN, "Path: lowercase letters, digits and _ separated by /, e.g. ventes/relance_devis")
 
 /**
