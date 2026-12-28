@@ -254,7 +254,7 @@ describe.skipIf(!sqlConfigured || privatePending)(name(SUITE), () => {
       files: `  files : ${aRows.files} ligne(s)`,
       people: "  personnes membres de cette seule organisation : 1 (gardées dans identities ; forget_user pour les oublier)",
     })
-    expect(printed).toContain(`  stockage : 2 objet(s) sous ${a.org.id}/ supprimé(s)`)
+    expect(printed).toContain(`  stockage : 2 objet(s) sous ${a.org.id}/ et transit/${a.org.id}/ supprimé(s)`)
     expect(Object.entries(await counts(a)).filter(([, count]) => count > 0)).toEqual([])
     expect({ a: objectsOf(a), b: objectsOf(b), bRows: await counts(b) }).toEqual({ a: [], b: bObjects, bRows })
 

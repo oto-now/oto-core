@@ -8,11 +8,11 @@ import { invalidInput, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { fileOrigin } from "./origin"
 import { onStorage, readableFile, readResponse, requireStore } from "./service"
-import { objectKey } from "./store"
+import { fileKey } from "./store"
 import { readyTransitFile } from "./transit"
 
-/** Un fichier lu à son adresse : son identifiant, son nom, et s'il est en transit. */
-type AddressedFile = { id: string; name: string; transit: boolean }
+/** Un fichier lu à son adresse : son identifiant, son nom, s'il est en transit, et où est son objet. */
+type AddressedFile = { id: string; name: string; transit: boolean; transit_object?: boolean }
 
 /** Le fichier `fileId` selon son état : joint et lisible, sinon en transit et à l'appelant ; `not_found` pour tout autre. */
 async function addressedFile(db: PlatformDb, identity: Identity, fileId: unknown): Promise<AddressedFile> {
@@ -23,7 +23,7 @@ async function addressedFile(db: PlatformDb, identity: Identity, fileId: unknown
     if (!(error instanceof PlatformError) || error.code !== "not_found") throw error
   }
   const file = await readyTransitFile(db, identity, fileId)
-  return { id: file.id, name: file.name, transit: true }
+  return { id: file.id, name: file.name, transit: true, transit_object: file.transit_object }
 }
 
 /**
@@ -37,7 +37,7 @@ export async function fileReadUrl(db: PlatformDb, identity: Identity, fileId: un
   const store = requireStore()
   const file = await addressedFile(db, identity, fileId)
   const inline = parsed.data.disposition === "inline" && !file.transit
-  return onStorage("read url", () => store.readUrl(objectKey(identity.org.id, file.id), readResponse(file, inline)))
+  return onStorage("read url", () => store.readUrl(fileKey(identity.org.id, file), readResponse(file, inline)))
 }
 
 /**
@@ -48,6 +48,6 @@ export async function fileReadUrl(db: PlatformDb, identity: Identity, fileId: un
 export async function fileAvailability(db: PlatformDb, identity: Identity, fileId: unknown): Promise<FileAvailability> {
   const store = requireStore()
   const file = await addressedFile(db, identity, fileId)
-  const head = await onStorage("head", () => store.head(objectKey(identity.org.id, file.id)))
+  const head = await onStorage("head", () => store.head(fileKey(identity.org.id, file)))
   return { available: head !== null, origin: await fileOrigin(db, identity, file.id) }
 }

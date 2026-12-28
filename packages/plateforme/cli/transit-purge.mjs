@@ -3,7 +3,7 @@
  * d'effacement passé leurs 30 jours, puis les objets du stockage de tout fichier supprimé, joint ou en transit
  * (`fichiers-et-stockage.md` § Fichier en transit ; § Durée de vie, duplication, purge), et les exports d'arborescence
  * échus (`expired-exports.mjs`). Sans elle, un fichier
- * échu ne part qu'à l'entrée en transit suivante de son organisation (`purge_transit_files`), et jamais dans une
+ * échu ne part qu'à l'entrée en transit suivante de son organisation (`purge_transit_objects`), et jamais dans une
  * organisation qui ne s'en sert plus. L'hôte la lance de sa tâche planifiée, sur une connexion d'administration :
  * l'échéance de 24 h plus la période de la tâche bornent la vie d'un fichier échu dans le stockage. Les lignes partent en
  * une transaction, où un déclencheur met chaque objet en file (`file_removals`), comme pour toute ligne supprimée par une
@@ -17,7 +17,7 @@ import postgres from 'postgres'
 import { exportsPrefix, removeExpiredExports } from './expired-exports.mjs'
 import { mask, urlPassword } from './masking.mjs'
 import { sslOption } from './ssl-option.mjs'
-import { bucketObjects, STORAGE_VARIABLES, storageConfig } from './storage.mjs'
+import { bucketObjects, STORAGE_VARIABLES, storageConfig, TRANSIT_PREFIX } from './storage.mjs'
 
 /** Entrées de la file lues, puis supprimées du stockage ensemble, comme `org delete`. */
 const BATCH = 8
@@ -29,14 +29,34 @@ const BATCH = 8
 const REFUSED_IN_A_ROW_MAX = 3
 
 /**
+ * Un fichier rangé sous `transit/` attend ce délai en file : une garde commencée avant sa suppression a pu copier son
+ * objet à l'adresse d'un fichier joint, et une copie arrivée après la passe ne serait plus reprise.
+ */
+const COPY_SETTLED = '10 minutes'
+
+/**
+ * Les objets à retirer d'une entrée. Jamais l'adresse que porte une ligne présente : revenue sous le même identifiant (une
+ * organisation restaurée en base), ou gardée sur une page, dont seul l'objet d'origine, sous `transit/`, est à retirer.
+ * La clé d'un objet est `fileKey` (`server/files/store.ts`) : `<org_id>/<file_id>`, ou `transit/<org_id>/<file_id>`.
+ * @param {{ file_id: string, org_id: string, transit_object: boolean, present: boolean, present_apart: boolean }} entry
+ * @returns {string[]}
+ */
+function keysOf(entry) {
+  const key = `${entry.org_id}/${entry.file_id}`
+  // Une ligne présente encore en transit garde les deux : une garde en cours peut écrire la copie à cet instant.
+  if (entry.present && entry.present_apart) return []
+  const apart = entry.transit_object ? [`${TRANSIT_PREFIX}${key}`] : []
+  return entry.present ? apart : [...apart, key]
+}
+
+/**
  * @typedef {{ list(prefix: string): Promise<string[]>, remove(key: string): Promise<void> }} Bucket
  * @typedef {{ files: number, traces: number, objects: number, exports: number, refused: string[], unlisted: string[], stopped: 'queue' | 'exports' | null }} TransitPurgeReport
  */
 
 /**
- * Un lot de la file, chaque objet essayé une fois : son entrée part avec lui, ou reste s'il est refusé. Aucune
- * transaction n'attend le stockage. Une ligne `files` revenue sous le même identifiant (une organisation restaurée en
- * base) garde son objet : son entrée part seule.
+ * Un lot de la file, chaque entrée essayée une fois : elle part avec ses objets (`keysOf`), ou reste dès que l'un est
+ * refusé. Aucune transaction n'attend le stockage.
  * @param {{ sql: import('postgres').Sql, store: Bucket }} deps
  * @param {import('postgres').RowList<import('postgres').Row[]>} batch
  * @returns {Promise<{ objects: number, refused: string[] }>}
@@ -46,10 +66,8 @@ async function removeBatch({ sql, store }, batch) {
   const settled = []
   let objects = 0
   await Promise.all(
-    batch.map(async ({ file_id: id, org_id: org, back }) => {
-      if (!back) {
-        // La clé d'un objet est `objectKey` (`server/files/store.ts`) : `<org_id>/<file_id>`.
-        const key = `${org}/${id}`
+    batch.map(async (entry) => {
+      for (const key of keysOf(entry)) {
         try {
           await store.remove(key)
         } catch {
@@ -58,10 +76,14 @@ async function removeBatch({ sql, store }, batch) {
         }
         objects += 1
       }
-      settled.push(id)
+      settled.push(entry)
     }),
   )
-  if (settled.length > 0) await sql`delete from platform.file_removals where file_id in ${sql(settled)}`
+  // L'entrée lue, jamais une autre : une ligne supprimée depuis la lecture a remis la sienne en file, avec une autre heure.
+  for (const { file_id, queued_at, transit_object } of settled)
+    await sql`
+      delete from platform.file_removals
+       where file_id = ${file_id} and queued_at = ${queued_at}::text::timestamptz and transit_object = ${transit_object}`
   return { objects, refused }
 }
 
@@ -71,12 +93,12 @@ async function removeBatch({ sql, store }, batch) {
  * restantes gardées. La passe part de `from` et revient au début : tirée au hasard, cette clé change à chaque passe, et
  * des objets toujours refusés ne cachent pas les autres. Ce qu'une requête supprime pendant la passe attend la suivante :
  * la passe finit. `objects` compte aussi les objets déjà absents, que la requête avait supprimés elle-même.
- * @param {{ sql: import('postgres').Sql, store: Bucket }} deps
+ * @param {{ sql: import('postgres').Sql, store: Bucket, only?: string[] }} deps
  * @param {string} started
  * @param {string} from
  * @returns {Promise<{ objects: number, refused: string[], stopped: boolean }>}
  */
-async function drainRemovals({ sql, store }, started, from) {
+async function drainRemovals({ sql, store, only }, started, from) {
   const refused = []
   let objects = 0
   let inARow = 0
@@ -85,16 +107,20 @@ async function drainRemovals({ sql, store }, started, from) {
     for (;;) {
       // `::text::timestamptz` : passé en date, le pilote perdrait les microsecondes, et avec elles les lignes de cette passe.
       const batch = await sql`
-        select r.file_id, r.org_id, exists (select 1 from platform.files f where f.org_id = r.org_id and f.id = r.file_id) as back
+        select r.file_id, r.org_id, r.transit_object, r.queued_at::text as queued_at, f.id is not null as present, coalesce(f.transit_object, false) as present_apart
           from platform.file_removals r
-         where r.queued_at <= ${started}::text::timestamptz and (${after}::uuid is null or r.file_id > ${after}::uuid)
+          left join platform.files f on f.org_id = r.org_id and f.id = r.file_id
+         where r.queued_at <= ${started}::text::timestamptz - case when r.transit_object then ${COPY_SETTLED}::interval else interval '0' end
+           ${only === undefined ? sql`` : sql`and r.org_id in ${sql(only)}`}
+           and (${after}::uuid is null or r.file_id > ${after}::uuid)
            and (${high}::uuid is null or r.file_id <= ${high}::uuid)
          order by r.file_id limit ${BATCH}`
       if (batch.length === 0) break
       const passed = await removeBatch({ sql, store }, batch)
       objects += passed.objects
       refused.push(...passed.refused)
-      inARow = passed.refused.length === batch.length ? inARow + 1 : 0
+      // Un seul objet retiré, même d'une entrée refusée ensuite, et le stockage répond.
+      inARow = passed.objects === 0 && passed.refused.length === batch.length ? inARow + 1 : 0
       if (inARow === REFUSED_IN_A_ROW_MAX) return { objects, refused: refused.sort(), stopped: true }
       after = batch[batch.length - 1].file_id
     }
@@ -106,15 +132,15 @@ async function drainRemovals({ sql, store }, started, from) {
  * Les exports échus de chaque organisation, l'une après l'autre. Une liste refusée n'arrête pas les suivantes : son
  * préfixe est rendu dans `unlisted`. `REFUSED_IN_A_ROW_MAX` de suite arrêtent la passe (`stopped`) : les organisations
  * restantes se reprennent à la suivante.
- * @param {{ sql: import('postgres').Sql, store: Bucket }} deps
+ * @param {{ sql: import('postgres').Sql, store: Bucket, only?: string[] }} deps
  * @returns {Promise<{ exports: number, refused: string[], unlisted: string[], stopped: boolean }>}
  */
-async function purgeExports({ sql, store }) {
+async function purgeExports({ sql, store, only }) {
   const refused = []
   const unlisted = []
   let exports = 0
   let inARow = 0
-  for (const { id } of await sql`select id from platform.orgs order by id`) {
+  for (const { id } of await sql`select id from platform.orgs ${only === undefined ? sql`` : sql`where id in ${sql(only)}`} order by id`) {
     try {
       const passed = await removeExpiredExports(store, id, Date.now())
       exports += passed.removed
@@ -132,22 +158,24 @@ async function purgeExports({ sql, store }) {
 /**
  * Le service : les lignes échues de toutes les organisations, puis la file des objets à retirer, puis les exports échus. Un objet que le bucket
  * refuse de supprimer est nommé dans `refused` par sa clé (identifiants seuls) et reste en file. La file arrêtée par un
- * stockage muet, les exports attendent aussi la passe suivante. `from` : d'où part la file, fixé par les tests.
- * @param {{ sql: import('postgres').Sql, store: Bucket, from?: string }} deps
+ * stockage muet, les exports attendent aussi la passe suivante. `from` : d'où part la file, fixé par les tests ;
+ * `only` borne la passe à des organisations : les tests, sur une base que d'autres suites partagent. La commande ne le pose jamais.
+ * @param {{ sql: import('postgres').Sql, store: Bucket, from?: string, only?: string[] }} deps
  * @returns {Promise<TransitPurgeReport>}
  */
-export async function purgeTransit({ sql, store, from = randomUUID() }) {
+export async function purgeTransit({ sql, store, from = randomUUID(), only }) {
   const { files, traces, started } = await sql.begin(async (tx) => {
+    const bound = only === undefined ? tx`` : tx`and org_id in ${tx(only)}`
     // La file lue d'abord : sans sa migration, la transaction échoue ici et ne supprime aucune ligne.
     const [queue] = await tx`select now()::text as started from (select count(*) from platform.file_removals) as waiting`
-    const erased = await tx`delete from platform.erased_files where keep_until <= now()`
+    const erased = await tx`delete from platform.erased_files where keep_until <= now() ${bound}`
     // Le prédicat de `purge_transit_files`, pour toutes les organisations ; `pending` compris (un envoi jamais confirmé).
-    const expired = await tx`delete from platform.files where node_id is null and expires_at <= now()`
+    const expired = await tx`delete from platform.files where node_id is null and expires_at <= now() ${bound}`
     return { files: expired.count, traces: erased.count, started: queue.started }
   })
-  const drained = await drainRemovals({ sql, store }, started, from)
+  const drained = await drainRemovals({ sql, store, only }, started, from)
   if (drained.stopped) return { files, traces, objects: drained.objects, exports: 0, refused: drained.refused, unlisted: [], stopped: 'queue' }
-  const { exports, refused, unlisted, stopped } = await purgeExports({ sql, store })
+  const { exports, refused, unlisted, stopped } = await purgeExports({ sql, store, only })
   return { files, traces, objects: drained.objects, exports, refused: [...drained.refused, ...refused], unlisted, stopped: stopped ? 'exports' : null }
 }
 
@@ -166,13 +194,14 @@ function commandStore(env) {
 }
 
 /**
- * La commande. `connect` : le client postgres.js ; `store` : le bucket, à la place de celui des variables (tests).
+ * La commande. `connect` : le client postgres.js ; `store` : le bucket, à la place de celui des variables, et `only`,
+ * les organisations auxquelles borner la passe (tests).
  * Rend le code de sortie : 0 purgé ; 1 stockage non configuré, base injoignable, ou objet ou liste refusés par le stockage, repris
  * à la passe suivante (message sur `printError`).
  * @param {{ dbUrl: string, env: Record<string, string | undefined>, print: (line: string) => void,
- *   printError: (line: string) => void, connect?: typeof postgres, store?: Bucket }} options
+ *   printError: (line: string) => void, connect?: typeof postgres, store?: Bucket, only?: string[] }} options
  */
-export async function transitPurgeCommand({ dbUrl, env, print, printError, connect = postgres, store }) {
+export async function transitPurgeCommand({ dbUrl, env, print, printError, connect = postgres, store, only }) {
   const secrets = [urlPassword(dbUrl), env.PLATFORM_STORAGE_SECRET_ACCESS_KEY, env.PLATFORM_STORAGE_ACCESS_KEY_ID]
   let bucket
   try {
@@ -183,7 +212,7 @@ export async function transitPurgeCommand({ dbUrl, env, print, printError, conne
   }
   const sql = connect(dbUrl, { max: 1, ...sslOption(dbUrl), connection: { application_name: 'oto-platform transit purge' } })
   try {
-    const report = await purgeTransit({ sql, store: bucket })
+    const report = await purgeTransit({ sql, store: bucket, only })
     print(`transit purge : ${report.files} fichier(s) en transit échu(s) retiré(s), ${report.traces} trace(s) d'effacement de plus de 30 jours, ${report.objects} objet(s) de fichiers supprimés partis du stockage, ${report.exports} export(s) échu(s) retiré(s).`)
     if (report.unlisted.length > 0) printError(`transit purge : exports que le stockage a refusé de lister, repris à la passe suivante : ${report.unlisted.join(', ')}${report.stopped === 'exports' ? ` ; purge des exports arrêtée après ${REFUSED_IN_A_ROW_MAX} refus de suite, les autres organisations attendent la passe suivante` : ''}`)
     if (report.refused.length === 0) return report.unlisted.length === 0 ? 0 : 1

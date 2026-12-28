@@ -7,6 +7,7 @@
 // l'organisation, et cache un fichier en transit à tout autre que son auteur (`transit.ts`). Les octets ne passent
 // jamais par le paquet pour l'écran : le navigateur envoie au bucket par l'URL présignée, et lit par la
 // redirection. Sans lui, aucun fichier ne se dépose ni ne se lit.
+import { createHash } from "node:crypto"
 import {
   FILE_MAX_BYTES,
   FILE_TYPES,
@@ -35,7 +36,7 @@ import { checkContent, CONTENT_START_BYTES, contentChecked } from "./content"
 import { hostExtensions, hostFileType } from "./readers/registry"
 import { decodeUtf8, NOT_UTF8 } from "./readers/text"
 import { insertPending, markReady, readyFiles, type FileOrigin } from "./rows"
-import { fileStore, objectKey, storageNotEnabled, type FileStore, type ObjectResponse } from "./store"
+import { fileKey, fileStore, objectKey, storageNotEnabled, transitKey, type FileStore, type ObjectResponse, type StoredFile } from "./store"
 
 /** Délai de la lecture d'un fichier texte par le serveur (AC-a8). */
 const TEXT_READ_TIMEOUT_MS = 10_000
@@ -96,13 +97,14 @@ export function fileStorageState(): FileStorageState {
  * est nommé au log serveur sans faire échouer la requête. La suppression de la ligne a mis l'objet en file
  * (`file_removals`) : `oto-platform transit purge` le reprend. L'entrée reste même quand l'objet est parti, pour ne pas
  * ouvrir une transaction de plus par requête ; la passe suivante resupprime un objet absent, ce qui réussit, et la retire.
+ * Un identifiant seul est celui d'un fichier joint ; un fichier qui a pu être en transit vient avec le lieu de son objet.
  */
-export async function removeObjects(orgId: string, fileIds: readonly string[]): Promise<void> {
-  if (fileIds.length === 0) return
+export async function removeObjects(orgId: string, files: readonly (string | StoredFile)[]): Promise<void> {
+  if (files.length === 0) return
   const store = fileStore()
   await Promise.all(
-    fileIds.map(async (id) => {
-      const key = objectKey(orgId, id)
+    files.map(async (file) => {
+      const key = typeof file === "string" ? objectKey(orgId, file) : fileKey(orgId, file)
       try {
         if (!store) throw new Error("storage not configured")
         await store.remove(key)
@@ -120,9 +122,14 @@ export async function removeObjects(orgId: string, fileIds: readonly string[]): 
  * par l'appelant, plus ses propres envois en transit, et ne rend que les identifiants, comme la purge de la corbeille.
  */
 export async function purgePendingFiles(db: PlatformDb, identity: Identity): Promise<void> {
-  const purged = await inTransaction(db, "files: purge", (sql) => sql<{ id: string }[]>`
-    select id from platform.purge_pending_files(${identity.org.id}) as id`)
-  await removeObjects(identity.org.id, purged.map((row) => row.id))
+  const purged = await inTransaction(db, "files: purge", async (sql) => {
+    // La purge ne rend que des identifiants ; ceux qui ont leur objet sous `transit/` sont les envois de l'appelant, lus avant.
+    const apart = await sql<{ id: string }[]>`
+      select id from platform.files where org_id = ${identity.org.id} and node_id is null and status = 'pending' and transit_object`
+    const gone = await sql<{ id: string }[]>`select id from platform.purge_pending_files(${identity.org.id}) as id`
+    return gone.map(({ id }): StoredFile => ({ id, transit_object: apart.some((row) => row.id === id) }))
+  })
+  await removeObjects(identity.org.id, purged)
 }
 
 /** Copies d'objets lancées ensemble au plus : une page qui cite des centaines de fichiers n'ouvre pas autant de requêtes. */
@@ -285,10 +292,10 @@ export async function completeFileUpload(db: PlatformDb, identity: Identity, fil
 }
 
 /** Un envoi que la confirmation refuse : sa ligne `pending`, puis son objet après le commit. */
-async function discardPending(db: PlatformDb, identity: Identity, fileId: string): Promise<void> {
+async function discardPending(db: PlatformDb, identity: Identity, file: StoredFile): Promise<void> {
   await inTransaction(db, "files: mismatch", (sql) => sql`
-    delete from platform.files where org_id = ${identity.org.id} and id = ${fileId} and status = 'pending'`)
-  await removeObjects(identity.org.id, [fileId])
+    delete from platform.files where org_id = ${identity.org.id} and id = ${file.id} and status = 'pending'`)
+  await removeObjects(identity.org.id, [file])
 }
 
 /**
@@ -303,8 +310,8 @@ async function discardPending(db: PlatformDb, identity: Identity, fileId: string
  * type de l'extension, et aucune lecture ne sert le type de l'objet (`readResponse` le tire du nom, la route
  * isolée d'ADR-017 pose le sien, `objectText` lit en `application/octet-stream`).
  */
-export async function confirmObject(db: PlatformDb, identity: Identity, store: FileStore, file: { id: string; name: string; size: number }): Promise<void> {
-  const head = await onStorage("head", () => store.head(objectKey(identity.org.id, file.id)))
+export async function confirmObject(db: PlatformDb, identity: Identity, store: FileStore, file: StoredFile & { name: string; size: number }): Promise<void> {
+  const head = await onStorage("head", () => store.head(fileKey(identity.org.id, file)))
   if (!head) throw new PlatformError("conflict", `${file.name} has not been uploaded: send it to its upload address, then confirm.`)
   if (head.size === null) {
     console.error("[platform] files: size unknown", { id: file.id, announced: file.size })
@@ -312,7 +319,7 @@ export async function confirmObject(db: PlatformDb, identity: Identity, store: F
   }
   if (head.size !== file.size) {
     console.error("[platform] files: size mismatch", { id: file.id, announced: file.size, stored: head.size })
-    await discardPending(db, identity, file.id)
+    await discardPending(db, identity, file)
     throw new PlatformError("conflict", `${file.name} does not match its request: ${file.size} bytes announced, ${head.size} bytes stored. Upload it again.`)
   }
   if (contentChecked(file.name)) {
@@ -320,7 +327,7 @@ export async function confirmObject(db: PlatformDb, identity: Identity, store: F
     try {
       checkContent(file.name, start)
     } catch (error) {
-      await discardPending(db, identity, file.id)
+      await discardPending(db, identity, file)
       throw error
     }
   }
@@ -379,6 +386,37 @@ export function downloadResponse(file: { name: string }, seconds: number): Objec
   return { contentType: readResponse(file, false).contentType, disposition: `attachment; filename*=UTF-8''${encodedFileName(file.name)}`, seconds }
 }
 
+/** L'empreinte SHA-256 et la taille d'un objet, lu par le serveur sans le garder en mémoire, 10 s au plus. */
+async function objectDigest(store: FileStore, key: string): Promise<{ sha256: string; size: number }> {
+  const url = await onStorage("read url", () => store.readUrl(key, { contentType: "application/octet-stream", disposition: "attachment" }))
+  const body = await objectBody(url, { signal: AbortSignal.timeout(TEXT_READ_TIMEOUT_MS) })
+  return onStorage("read", async () => {
+    const hash = createHash("sha256")
+    let size = 0
+    const reader = body.getReader()
+    for (let read = await reader.read(); !read.done; read = await reader.read()) {
+      hash.update(read.value)
+      size += read.value.byteLength
+    }
+    return { sha256: hash.digest("hex"), size }
+  })
+}
+
+/**
+ * Copie l'objet d'un fichier en transit de `transit/` à l'adresse d'un fichier joint, puis relit les deux : même taille
+ * que la ligne, même empreinte, sinon `internal` et rien n'est rattaché. La copie ne se retire pas ici : une autre
+ * demande a pu rattacher la même ; sans ligne rattachée, elle part avec l'objet d'origine (`file_removals`).
+ */
+export async function copyOutOfTransit(store: FileStore, orgId: string, file: { id: string; name: string; size: number }): Promise<void> {
+  const from = transitKey(orgId, file.id)
+  const to = objectKey(orgId, file.id)
+  await onStorage("copy", () => store.copy(from, to))
+  const [source, copy] = await Promise.all([objectDigest(store, from), objectDigest(store, to)])
+  if (copy.size === file.size && copy.size === source.size && copy.sha256 === source.sha256) return
+  console.error("[platform] files: copy out of transit does not match", { id: file.id, size: file.size, source: source.size, copy: copy.size })
+  throw new PlatformError("internal", `${file.name} could not be copied to the page: nothing was written. Retry later.`)
+}
+
 /** Le corps d'une URL de lecture ; objet absent : `not_found` ; toute autre réponse : `internal`. */
 async function objectBody(url: string, init: { headers?: Record<string, string>; signal: AbortSignal }): Promise<ReadableStream<Uint8Array>> {
   const answer = await onStorage("read", () => fetch(url, { ...init, redirect: "error" }))
@@ -405,8 +443,8 @@ export async function boundedBytes(url: string, name: string, max: number = TEXT
  * une lecture déjà décidée : `max` octets au plus (`too_large` au-delà), jusqu'à `signal` (10 s à défaut). Un objet
  * absent : `not_found`.
  */
-export async function objectBytes(store: FileStore, orgId: string, file: { id: string; name: string }, bounds: { max?: number; signal?: AbortSignal } = {}): Promise<Uint8Array> {
-  const url = await onStorage("read url", () => store.readUrl(objectKey(orgId, file.id), { contentType: "application/octet-stream", disposition: "attachment" }))
+export async function objectBytes(store: FileStore, orgId: string, file: StoredFile & { name: string }, bounds: { max?: number; signal?: AbortSignal } = {}): Promise<Uint8Array> {
+  const url = await onStorage("read url", () => store.readUrl(fileKey(orgId, file), { contentType: "application/octet-stream", disposition: "attachment" }))
   return boundedBytes(url, file.name, bounds.max, bounds.signal)
 }
 
@@ -415,8 +453,8 @@ export async function objectBytes(store: FileStore, orgId: string, file: { id: s
  * demande ces seuls octets, et un stockage qui l'ignore est coupé là. `identity`, comme la lecture de la taille : un CDN
  * compresserait sinon une plage. Objet absent : `not_found` ; panne : `internal`, la ligne `pending` gardée.
  */
-async function objectStart(store: FileStore, orgId: string, file: { id: string; name: string }): Promise<Uint8Array> {
-  const url = await onStorage("read url", () => store.readUrl(objectKey(orgId, file.id), { contentType: "application/octet-stream", disposition: "attachment" }))
+async function objectStart(store: FileStore, orgId: string, file: StoredFile & { name: string }): Promise<Uint8Array> {
+  const url = await onStorage("read url", () => store.readUrl(fileKey(orgId, file), { contentType: "application/octet-stream", disposition: "attachment" }))
   const headers = { range: `bytes=0-${CONTENT_START_BYTES - 1}`, "accept-encoding": "identity" }
   const body = await objectBody(url, { headers, signal: AbortSignal.timeout(TEXT_READ_TIMEOUT_MS) })
   return onStorage("read", () => readStart(body, CONTENT_START_BYTES))
@@ -427,7 +465,7 @@ async function objectStart(store: FileStore, orgId: string, file: { id: string; 
  * lecteur du nœud, AC-a8 ; un lien public, AC-c5). Un octet invalide : `invalid_arguments`, raison `not_utf8`, que la
  * visionneuse dit (AC-c2) ; un objet absent : `not_found` ; au-delà de 4 Mo lus : `too_large`.
  */
-export async function objectText(store: FileStore, orgId: string, file: { id: string; name: string }): Promise<string> {
+export async function objectText(store: FileStore, orgId: string, file: StoredFile & { name: string }): Promise<string> {
   const text = decodeUtf8(await objectBytes(store, orgId, file))
   if (text === null) throw new PlatformError("invalid_arguments", NOT_UTF8, { reason: "not_utf8" })
   return text

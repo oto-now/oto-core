@@ -3,7 +3,7 @@
 // adaptateur en mémoire pour les tests (`memory.ts`). L'hôte le configure par cinq variables ; sans l'une
 // d'elles, `fileStore()` rend `null` et les fichiers sont désactivés, tout le reste fonctionne. Les clés
 // d'accès restent dans `server/` : jamais dans `ui/`, jamais la clé secrète de la base, réservée à l'outillage.
-import { STORAGE_VARIABLES, storageConfig } from "../../cli/storage.mjs"
+import { STORAGE_VARIABLES, storageConfig, TRANSIT_PREFIX } from "../../cli/storage.mjs"
 import { PlatformError } from "../errors"
 import { s3FileStore } from "./s3"
 
@@ -48,6 +48,22 @@ export const READ_URL_SECONDS = 60
 /** La clé d'un objet : `<org_id>/<id>`, jamais le nom d'origine (`uploads-patterns.md § Nommage du chemin`). */
 export function objectKey(orgId: string, fileId: string): string {
   return `${orgId}/${fileId}`
+}
+
+/**
+ * La clé de l'objet d'un fichier en transit rangé à part : `transit/<org_id>/<id>`. L'hôte y pose une règle d'expiration
+ * qui ne vise que ce préfixe ; aucun fichier joint n'y est jamais (`files_transit_object_check`).
+ */
+export function transitKey(orgId: string, fileId: string): string {
+  return `${TRANSIT_PREFIX}${objectKey(orgId, fileId)}`
+}
+
+/** Un fichier et le lieu de son objet, dit par sa ligne (`files.transit_object`) ; absent, l'adresse d'un fichier joint. */
+export type StoredFile = { id: string; transit_object?: boolean }
+
+/** La clé de l'objet d'un fichier, joint ou en transit, selon sa ligne. */
+export function fileKey(orgId: string, file: StoredFile): string {
+  return file.transit_object ? transitKey(orgId, file.id) : objectKey(orgId, file.id)
 }
 
 /**

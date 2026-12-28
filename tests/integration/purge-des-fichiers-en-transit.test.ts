@@ -5,9 +5,9 @@
 // un fichier qui n'est pas encore échu ni à un fichier joint à une page, et retire les traces passé leurs 30 jours. Toute
 // ligne supprimée, par elle, par une requête ou en cascade, met son objet en file (`file_removals`) : un objet que le
 // stockage refuse est nommé, code 1, et repris à la passe suivante ; sans stockage configuré, rien n'est purgé. La base
-// est le sujet ; le bucket est l'adaptateur en mémoire. La purge vaut pour toute la base : les assertions portent sur
-// les lignes de cette suite, jamais sur un total ; l'objet d'une autre suite est absent du bucket de celle-ci, donc
-// supprimé, et ne pèse pas sur le code de sortie. Suite portable : le job `bare-postgres` la joue.
+// est le sujet ; le bucket est l'adaptateur en mémoire. La passe est bornée aux organisations de cette suite (`only`) :
+// sans borne, elle emporterait les fichiers échus et la file des suites lancées en même temps sur la même base. Que la
+// commande, elle, ne pose aucune borne se lit dans ses requêtes (dernier cas). Suite portable : le job `bare-postgres` la joue.
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { resolveIdentity } from "@otomata_tech/oto_platform/server"
 import { purgeTransit, transitPurgeCommand } from "../../packages/plateforme/cli/transit-purge.mjs"
@@ -63,7 +63,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     return row.id
   }
 
-  async function purge(store: MemoryFileStore | undefined, env: Record<string, string> = {}): Promise<Run> {
+  async function purge(store: MemoryFileStore | undefined, env: Record<string, string> = {}, only: string[] = [o.org.id]): Promise<Run> {
     const printed: string[] = []
     const errors: string[] = []
     const code = await transitPurgeCommand({
@@ -72,6 +72,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
       print: (line: string) => printed.push(line),
       printError: (line: string) => errors.push(line),
       store,
+      only,
     })
     return { code, printed, errors }
   }
@@ -182,7 +183,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     // Un sur huit passe : aucun lot entier n'est refusé ; puis seul le dernier par clé passe, derrière quarante refus.
     const passing = new Set(ids.filter((_, at) => at % 8 === 0).map(keyOf))
     const bucket: MemoryFileStore = { ...store, remove: (key) => (passing.has(key) || !store.objects.has(key) ? store.remove(key) : Promise.reject(new Error("storage remove refused (test)"))) }
-    const pass = (from: string) => purgeTransit({ sql: fx.admin, store: bucket, from })
+    const pass = (from: string) => purgeTransit({ sql: fx.admin, store: bucket, from, only: [o.org.id] })
     const first = "00000000-0000-0000-0000-000000000000"
 
     const isolated = await pass(first)
@@ -276,8 +277,8 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
   })
 
   it("should stop purging exports after three lists refused in a row, and go on when they are not", async () => {
-    // Quatre organisations au moins, celle de la suite comprise ; d'autres suites peuvent en ajouter.
-    for (let added = 0; added < 4; added++) await fx.createOrg()
+    const orgs = [o.org.id]
+    for (let added = 0; added < 4; added++) orgs.push((await fx.createOrg()).id)
     const store = memoryFileStore()
     let calls = 0
     const listing = (refuse: (call: number) => boolean): MemoryFileStore => ({
@@ -285,16 +286,69 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
       list: () => (refuse(++calls) ? Promise.reject(new Error("storage list refused (test)")) : Promise.resolve([])),
     })
 
-    const silent = await purge(listing(() => true))
+    const silent = await purge(listing(() => true), {}, orgs)
     const silentCalls = calls
     calls = 0
-    const uneven = await purge(listing((call) => call % 3 !== 0))
+    const uneven = await purge(listing((call) => call % 3 !== 0), {}, orgs)
 
     const stopped = (run: Run) => run.errors.some((line) => line.includes("arrêtée après 3 refus de suite"))
     expect({ silent: { code: silent.code, calls: silentCalls, lines: silent.errors.length, stopped: stopped(silent) }, uneven: { code: uneven.code, beyond: calls > 3, stopped: stopped(uneven) } }).toEqual({
       silent: { code: 1, calls: 3, lines: 1, stopped: true },
       uneven: { code: 1, beyond: true, stopped: false },
     })
+  })
+
+  it("should remove both objects of a file stored apart once its entry has settled, and never the one its row still names", async () => {
+    const store = memoryFileStore()
+    const apartOf = (id: string) => `transit/${keyOf(id)}`
+    /** Un fichier rangé sous `transit/`, et la copie qu'une garde interrompue a laissée. */
+    const seedApart = async () => {
+      const id = await seedFile(store, { transit: true })
+      await store.put(apartOf(id), new Uint8Array([1, 2, 3]), "text/csv")
+      await fx.admin`update platform.files set transit_object = true where id = ${id}`
+      return id
+    }
+    const settle = (id: string) => fx.admin`update platform.file_removals set queued_at = now() - interval '11 minutes' where file_id = ${id}`
+    const [gone, recent, kept, back] = [await seedApart(), await seedApart(), await seedApart(), await seedApart()]
+    await fx.admin`delete from platform.files where id in ${fx.admin([gone, recent])}`
+    await fx.admin`update platform.files set node_id = ${o.nodes.ventes}, expires_at = null, transit_object = false where id = ${kept}`
+    await fx.admin`insert into platform.file_removals (file_id, org_id, transit_object) values (${kept}, ${o.org.id}, true), (${back}, ${o.org.id}, true)`
+    for (const id of [gone, kept, back]) await settle(id)
+
+    const run = await purge(store)
+
+    const has = (id: string) => ({ joined: store.objects.has(keyOf(id)), apart: store.objects.has(apartOf(id)) })
+    expect({ code: run.code, gone: has(gone), recent: has(recent), kept: has(kept), back: has(back), queued: await Promise.all([gone, recent, kept, back].map(queued)) }).toEqual({
+      code: 0,
+      gone: { joined: false, apart: false },
+      recent: { joined: true, apart: true },
+      kept: { joined: true, apart: false },
+      back: { joined: true, apart: true },
+      queued: [0, 1, 0, 0],
+    })
+  })
+
+  it("should leave to the next pass the entry of a kept file whose page goes during this one", async () => {
+    const store = memoryFileStore()
+    const id = await seedFile(store, { transit: true })
+    await fx.admin`update platform.files set node_id = ${o.nodes.ventes}, expires_at = null where id = ${id}`
+    const settle = () => fx.admin`update platform.file_removals set queued_at = now() - interval '11 minutes' where file_id = ${id}`
+    await fx.admin`insert into platform.file_removals (file_id, org_id, transit_object) values (${id}, ${o.org.id}, true)`
+    await settle()
+    const remove = store.remove.bind(store)
+    // La ligne part entre la lecture du lot et la suppression de son entrée.
+    const during = vi.spyOn(store, "remove").mockImplementation(async (key) => {
+      if (key === `transit/${keyOf(id)}`) await fx.admin`delete from platform.files where id = ${id}`
+      await remove(key)
+    })
+
+    await purge(store)
+    during.mockRestore()
+    const first = { queued: await queued(id), object: store.objects.has(keyOf(id)) }
+    await settle()
+    await purge(store)
+
+    expect({ first, then: { queued: await queued(id), object: store.objects.has(keyOf(id)) } }).toEqual({ first: { queued: 1, object: true }, then: { queued: 0, object: false } })
   })
 
   it("should show the queue to no member, and let none write it", async () => {
@@ -328,5 +382,17 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
       row: 1,
     })
     await fx.admin`delete from platform.files where id = ${expired}`
+  })
+  it("should bound no query to an organisation when the host's command runs it", async () => {
+    const queries: string[] = []
+    // Une base qui rend une file vide : seul le texte des requêtes compte.
+    const answer = Object.assign([], { count: 0 })
+    const tag = (strings: TemplateStringsArray) => {
+      queries.push(strings.join("?"))
+      return strings.join("").includes("as started") ? Object.assign([{ started: "2026-12-24" }], { count: 1 }) : answer
+    }
+    const sql = Object.assign(tag, { begin: (run: (tx: unknown) => unknown) => run(tag), end: async () => {} })
+    const code = await transitPurgeCommand({ dbUrl: "postgresql://x@localhost/x", env: {}, print: () => {}, printError: () => {}, store: memoryFileStore(), connect: (() => sql) as never })
+    expect({ code, deletes: queries.filter((query) => query.includes("delete from")).length, bounded: queries.filter((query) => query.includes("and org_id") || query.includes("and r.org_id") || query.includes("where id in")) }).toEqual({ code: 0, deletes: 2, bounded: [] })
   })
 })
