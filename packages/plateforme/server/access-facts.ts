@@ -110,10 +110,9 @@ type ChainFacts = { targets: NodeRow[]; byPath: Map<string, NodeFact>; rules: No
 async function readChainFacts(sql: Tx, orgId: string, ids: readonly string[], trashed: boolean): Promise<ChainFacts> {
   const [facts] = await sql<{ targets: NodeRow[]; ancestors: NodeRow[]; rules: NodeRuleRow[] }[]>`
     with targets as (
-      select id, org_id, path, owner_kind, owner_team_id, owner_user_id,
-             (select t.id from platform.teams t where t.root_node_id = nodes.id) as folder_of
-        from platform.nodes
-       where org_id = ${orgId} and id = any(${ids}::uuid[]) and (deleted_at is null or ${trashed})
+      select n.id, n.org_id, n.path, n.owner_kind, n.owner_team_id, n.owner_user_id, t.id as folder_of
+        from platform.nodes n left join platform.teams t on t.root_node_id = n.id
+       where n.org_id = ${orgId} and n.id = any(${ids}::uuid[]) and (n.deleted_at is null or ${trashed})
     ), wanted as (
       select above.path from targets
        cross join lateral (
@@ -123,10 +122,9 @@ async function readChainFacts(sql: Tx, orgId: string, ids: readonly string[], tr
            from generate_series(1, cardinality(string_to_array(targets.path, '/')) - 1) as depth
        ) as above
     ), ancestors as (
-      select id, org_id, path, owner_kind, owner_team_id, owner_user_id,
-             (select t.id from platform.teams t where t.root_node_id = nodes.id) as folder_of
-        from platform.nodes
-       where org_id = ${orgId} and path in (select path from wanted) and path not in (select path from targets)
+      select n.id, n.org_id, n.path, n.owner_kind, n.owner_team_id, n.owner_user_id, t.id as folder_of
+        from platform.nodes n left join platform.teams t on t.root_node_id = n.id
+       where n.org_id = ${orgId} and n.path in (select path from wanted) and n.path not in (select path from targets)
     ), rules as (
       select id, node_id, subject_team_id, subject_user_id, subject_org, level from platform.access_rules
        where org_id = ${orgId} and node_id in (select id from targets union all select id from ancestors)
