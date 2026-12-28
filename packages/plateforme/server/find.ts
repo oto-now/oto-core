@@ -10,6 +10,7 @@
 // Repris d'Oto (`oto_mcp/search.py` l. 63-65 et 223-235) : un extrait sur une ligne, une liste coupée
 // qui le dit (N15, N16). Retiré : fusion de sources, sémantique, `limit` en argument, projets.
 import { blockRef, orderBlocks, sectionOfBlock, SERVED_RELATED } from "../schemas"
+import { shownKey } from "../schemas/blocks-words"
 import { ACCESS_LEVELS, nodeLevels } from "./access"
 import type { CatalogFunction } from "./catalog/define"
 import { firstSentence, MISSING_MARK, missingLines, rankFunctions, usableFirst, type Missing, type RankedFunction } from "./catalog/ranking"
@@ -100,7 +101,7 @@ function oneLine(text: string): string {
 function placeOf(row: SearchRow): Place {
   const snippet = oneLine(row.snippet ?? "")
   if (row.match !== "block" || row.block_id === null) return { match: row.match, block: null, block_type: null, column: null, snippet, blockId: null }
-  const block = blockRef({ id: row.block_id, key: row.block_key })
+  const block = blockRef({ id: row.block_id, key: row.block_type === "row" ? row.block_key : shownKey(row.block_key) })
   return { match: row.match, block, block_type: row.block_type, column: row.column_name, snippet, blockId: row.block_id }
 }
 

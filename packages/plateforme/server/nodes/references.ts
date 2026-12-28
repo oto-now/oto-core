@@ -10,6 +10,7 @@
 // cité au milieu du texte, page ou tableau, à l'endroit où la phrase qui précède dit pourquoi. Retiré :
 // `scope`, `volume` et le mode d'injection (« cité n'est pas injecté » : une ligne, jamais le corps).
 import { blockInputSchema, renderBlock, sectionOfBlock, type BlockLike } from "../../schemas"
+import { tableViewSchema } from "../../schemas/table-screen"
 import type { PlatformDb } from "../db"
 import type { Identity } from "../identity"
 import type { DocBlock } from "./document"
@@ -25,6 +26,8 @@ export type ResolvedReference = ReferenceBlock & {
   kind: "page" | "view"
   status: ReferenceStatus
   line: string
+  /** Pourquoi le bloc est `invalid`, après le chemin de sa cible. */
+  problem?: string
   title?: string
   movedTo?: string
 }
@@ -81,7 +84,10 @@ function resolvedOne(reference: ReferenceBlock, target: TargetResolution | undef
   const found = { ...reference, kind, title: node.title, ...(moved ? { movedTo: node.path } : {}) }
   const where = moved ? `${node.path}, moved from ${reference.path}` : node.path
   if (reference.view === null) return { ...found, status, line: `→ page: ${node.title} — ${node.summary} (${where})` }
-  if (node.kind !== "table") return { ...found, status: "invalid", line: `→ view: invalid block (${node.path} is not a table)` }
+  const invalid = (problem: string): ResolvedReference => ({ ...found, status: "invalid", problem, line: `→ view: invalid block (${node.path} ${problem})` })
+  if (node.kind !== "table") return invalid("is not a table")
+  // Une vue refusée ne propose aucun appel : sans sa clé mal formée, il rendrait plus de lignes qu'elle.
+  if (!tableViewSchema.safeParse(reference.view).success) return invalid("is cited with a view that table.rows does not take")
   const description = viewDescription(reference.view)
   const head = `→ view of table ${node.title} (${where})${description === "" ? "" : `: ${description}`}`
   return { ...found, status, line: `${head}. Rows: ${rowsCall(prefix, node.path, reference.view)}` }
@@ -144,7 +150,7 @@ export function contextReference(lines: ReadonlyMap<string, string>): (block: Bl
 
 /**
  * Les avertissements de la publication (AC12), dans l'ordre du document : une cible absente ou
- * invisible, une vue qui ne vise pas un tableau ; la section vient de `sectionOfBlock` (M05). Un bloc
+ * invisible, une vue qui ne vise pas un tableau ou que `table.rows` refuserait ; la section vient de `sectionOfBlock` (M05). Un bloc
  * `reference` n'a que son avertissement propre, jamais celui d'un lien.
  */
 export function referenceWarnings(resolved: readonly ResolvedReference[]): string[] {
@@ -152,7 +158,7 @@ export function referenceWarnings(resolved: readonly ResolvedReference[]): strin
     const where = reference.section === null ? "before the first heading" : `in « ${reference.section} »`
     const label = `${reference.kind === "view" ? "view" : "reference"} block ${where}`
     if (reference.status === "missing") return [`${label}: ${reference.path} does not exist (yet)`]
-    if (reference.status === "invalid") return [`${label}: ${reference.movedTo ?? reference.path} is not a table`]
+    if (reference.status === "invalid") return [`${label}: ${reference.movedTo ?? reference.path} ${reference.problem}`]
     return []
   })
 }
