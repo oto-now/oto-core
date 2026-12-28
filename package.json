@@ -23,6 +23,7 @@
     "ui:shots": "node scripts/long-run.mjs ui:shots -- \"node scripts/ui-shots.mjs\"",
     "test:cleanup": "node scripts/test-cleanup.mjs",
     "db:local": "node scripts/test-db-local.mjs",
+    "droits:generer": "node scripts/droits-generer.mjs",
     "demo:seed": "node scripts/demo-seed.mjs",
     "org:export": "node scripts/org-export.mjs",
     "org:import": "node scripts/org-import.mjs",
