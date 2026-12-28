@@ -301,7 +301,6 @@ async function seedRows(fx: LocalFixtures, admin: TestSql, of: { b: Place; peopl
     "revoked grant of B insert",
   )
   await admin`insert into platform.admin_journal (org_id, user_id, method) values (${b.id}, ${people.b.id}, 'tools/call')`
-  await admin`insert into platform.second_factor_orgs (org_id) values (${b.id})`
   await fx.seedCtxJournal({ id: b.id }, people.b, [{ tool: `${b.prefix}_read`, target: MARKERS.page.path }])
   const account = await one(admin<{ id: string }[]>`select id from platform.accounts where org_id = ${b.id} and label = 'Mail Ventes'`, "account of B read")
   await admin`
