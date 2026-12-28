@@ -8,6 +8,8 @@
 // secret de son propre client, un jeton de rafraîchissement neuf rendu par le tiers rangé à la place de l'ancien ; `oauth2_user` :
 // le jeton d'accès du consentement d'une personne, rangé de même, renouvelé par `oauth-user.ts` ; `oauth2_jwt_bearer` :
 // le jeton d'un compte de service, rangé et renouvelé comme celui d'un échange, par `service-account.ts` ;
+// `session_login` : un identifiant et un mot de passe échangés contre un cookie de session, rangé de même, par
+// `session-login.ts`, pour un connecteur partagé seulement ;
 // `host_delegated` : le jeton de la personne pour l'API d'un hôte, obtenu à l'appel (`host-api/exchange.ts`), sans
 // compte ; `none` : une API ouverte (open data), rien à poser, ni compte ni secret (`keyless.ts`). Les modes OAuth posent
 // leur jeton derrière `prefix`, `Bearer ` par défaut. Une clé de `auth` que la sorte ne connaît pas est refusée à la
@@ -20,14 +22,15 @@ import type { ConnectorView, ConnectorSetting, OAuthApplication } from "./defini
 import { requestJson, requestToken, type ApiRequest, type ConnectorApi, type Fetch } from "./http"
 import { consentAccessToken, prepareUserConsent, usableToken, type UserConsentAuth } from "./oauth-user"
 import { prepareServiceAccount, serviceAccountToken, type ServiceAccountAuth } from "./service-account"
-import { addressProblem, resolveAddress, type AccountSettings, type AddressSpec } from "./settings"
+import { cookieOf, prepareSession, SESSION_LOGIN, sessionToken, type SessionAuth } from "./session-login"
+import { addressProblem, resolveAddress, type AccountSettings, type AddressSpec, type ResolvedAddress } from "./settings"
 import { basicOf, clientPlacement, exchangeBoundMs, expiryOf, givenAccessToken, givenRefreshToken, sayableTokenError, tokenEndpointApi, tokenPrefix } from "./token-endpoint"
 
 const HEADER_NAME = /^[A-Za-z0-9-]+$/
 const QUERY_NAME = /^[A-Za-z0-9_.-]+$/
 
 /** Les sortes d'authentification que le moteur exécute. */
-export const RUN_AUTH_KINDS: readonly string[] = ["api_key", "bearer", "basic", "oauth2_client_credentials", "oauth2_refresh_token", "oauth2_user", "oauth2_jwt_bearer", "none"]
+export const RUN_AUTH_KINDS: readonly string[] = ["api_key", "bearer", "basic", "oauth2_client_credentials", "oauth2_refresh_token", "oauth2_user", "oauth2_jwt_bearer", SESSION_LOGIN, "none"]
 
 /** Les clés d'un échange au point de jeton, `oauth2_client_credentials` ou `oauth2_refresh_token`. */
 const EXCHANGE_KEYS = ["tokenUrl", "tokenUrls", "tokenRequest", "clientAuth", "clientId", "clientSecret", "expiresInDefault", "prefix"]
@@ -62,6 +65,7 @@ const AUTH_KEYS: Readonly<Record<string, readonly string[]>> = {
     "prefix",
   ],
   oauth2_jwt_bearer: ["tokenUrl", "key", "scopes", "accessLevels", "scopeImplies", "defaultLevel", "prefix"],
+  [SESSION_LOGIN]: ["loginPath", "login", "password", "session", "expiresIn", "closed", "closedPage", "in"],
   none: [],
 }
 
@@ -81,6 +85,7 @@ export type PreparedAuth =
   | ({ kind: "refresh_token"; refreshToken: string } & TokenExchange)
   | UserConsentAuth
   | ServiceAccountAuth
+  | SessionAuth
   | HostDelegatedAuth
   /** Une API ouverte : aucune authentification, aucun compte (`keyless.ts`). */
   | { kind: "none" }
@@ -117,9 +122,12 @@ export type StoredToken = { token: string; expiresAt: Date | null; ageMs?: numbe
 /**
  * Le jeton et le secret d'un compte relus sous le verrou de ses échanges (`TokenStore.exclusive`) : ce qu'un échange
  * concurrent vient peut-être de ranger. `fields` : les champs du secret du compte quand il a changé depuis son
- * ouverture (un jeton de rafraîchissement neuf rangé par cet autre échange), `null` sinon.
+ * ouverture (un jeton de rafraîchissement neuf rangé par cet autre échange), `null` sinon. Le reste ne sert qu'à une
+ * connexion par session : `changed`, le secret a changé ou le compte a disparu depuis l'ouverture ; `version`, celle du secret ; `mark`, la marque du
+ * compte ; `reject`, qui marque le compte (`credential_rejected`) et efface son jeton dans la transaction du verrou, seulement si
+ * son secret est encore celui qui vient d'être refusé : la marque posée, sinon `null`.
  */
-export type LockedAccount = { token: StoredToken | null; fields: Readonly<Record<string, string>> | null }
+export type LockedAccount = { token: StoredToken | null; fields: Readonly<Record<string, string>> | null; changed: boolean; version: string | null; mark: AccountMark | null; reject: () => Promise<AccountMark | null> }
 
 /**
  * Où le jeton d'un échange se lit et s'écrit : la ligne du compte, chiffré (`token_ciphertext`), son âge (`ageMs`, lu
@@ -142,7 +150,7 @@ export type TokenStore = {
 export const unlockedExclusive =
   (read: TokenStore["read"]): TokenStore["exclusive"] =>
   async (_boundMs, run) =>
-    run({ token: await read(), fields: null })
+    run({ token: await read(), fields: null, changed: false, version: null, mark: null, reject: async () => null })
 
 /**
  * L'application OAuth d'un consentement, telle que le moteur l'envoie : celle de l'hôte, ou celle que l'organisation a
@@ -172,12 +180,14 @@ export type ConsentCredential = {
  * la pose (une raison) ou la lève (`null`) par `platform.mark_account`, sans rien écrire si rien ne change ; `effect`, ce
  * que l'appel en a fait, pour sa ligne de journal, une écriture qui a échoué comprise (`mark_failed`, `lift_failed`,
  * posé par le moteur) ; `refusal`, le refus que devient un refus du tiers qui vient de marquer le compte (`error`) : il dit
- * la marque, sa date, et à qui demander ou l'adresse où poser une clé neuve (`account-secret.ts`).
+ * la marque, sa date, et à qui demander ou l'adresse où poser une clé neuve (`account-secret.ts`) ; `noted`, qui retient sans
+ * rien écrire une marque déjà en base, posée sous le verrou des échanges, par cet appel (`now`) ou par un autre.
  */
 export type AccountMarker = {
   current: AccountMark | null
   effect: "marked" | "lifted" | "mark_failed" | "lift_failed" | null
   set: (reason: AccountMarkReason | null) => Promise<void>
+  noted: (mark: AccountMark, now: boolean) => void
   refusal: (error: PlatformError) => Promise<PlatformError>
 }
 
@@ -314,8 +324,9 @@ function preparedKind(definition: ConnectorView): PreparedAuth | string {
   if (auth.kind === "oauth2_refresh_token") return refreshToken(definition, auth)
   if (auth.kind === "oauth2_user") return prepareUserConsent(definition, auth)
   if (auth.kind === "oauth2_jwt_bearer") return prepareServiceAccount(definition, auth)
+  if (auth.kind === SESSION_LOGIN) return prepareSession(definition, auth)
   if (auth.kind === "none") return keylessProblem(definition) ?? { kind: "none" }
-  return `${head} is not supported; the package runs api_key, bearer, basic, oauth2_client_credentials, oauth2_refresh_token, oauth2_user, oauth2_jwt_bearer and none.`
+  return `${head} is not supported; the package runs api_key, bearer, basic, oauth2_client_credentials, oauth2_refresh_token, oauth2_user, oauth2_jwt_bearer, session_login and none.`
 }
 
 /** Les champs du compte que l'authentification lit : chacun est exigé à l'appel. */
@@ -325,6 +336,7 @@ export function requiredFields(auth: PreparedAuth): string[] {
   if (auth.kind === "refresh_token") return [auth.clientId, auth.clientSecret, auth.refreshToken]
   if (auth.kind === "user_consent") return []
   if (auth.kind === "service_account") return [auth.key]
+  if (auth.kind === "session") return [auth.login, auth.password]
   if (auth.kind === "host_delegated" || auth.kind === "none") return []
   return [auth.field]
 }
@@ -332,7 +344,7 @@ export function requiredFields(auth: PreparedAuth): string[] {
 /** L'en-tête qu'occupe l'authentification, qu'aucun autre en-tête ne remplace ; `null` : elle va en query. */
 export function authHeader(auth: PreparedAuth): string | null {
   if (auth.kind === "query" || auth.kind === "none") return null
-  return auth.kind === "header" ? auth.header : "authorization"
+  return auth.kind === "header" ? auth.header : auth.kind === "session" ? "cookie" : "authorization"
 }
 
 type Exchange = { auth: Extract<PreparedAuth, { kind: "client_credentials" | "refresh_token" }>; label: string; timeoutMs: number; accountId: string; fetcherFor: (guarded: boolean) => Fetch }
@@ -429,8 +441,8 @@ async function refreshAnswer(api: ConnectorApi, request: ApiRequest, fetcher: Fe
   throw new PlatformError("upstream_error", `${label} refused the token request of this account (status ${answer.status}${said === null ? "" : `, ${said}`}). Retry later.`)
 }
 
-/** Ce qu'il faut pour signer une requête : l'authentification, le compte, de quoi joindre le point de jeton. */
-export type Signer = { auth: PreparedAuth; definition: ConnectorView; credential: AccountCredential; accountId: string; fetcherFor: (guarded: boolean) => Fetch }
+/** Ce qu'il faut pour signer une requête : l'authentification, le compte, de quoi joindre le point de jeton ; `base` : l'adresse de l'appel, celle d'une session. */
+export type Signer = { auth: PreparedAuth; definition: ConnectorView; credential: AccountCredential; accountId: string; fetcherFor: (guarded: boolean) => Fetch; base?: ResolvedAddress }
 
 /** Un jeton d'échange obtenu depuis moins que ce délai ne se renouvelle pas après un 401. */
 export const RENEWAL_PAUSE_MS = 60_000
@@ -438,13 +450,13 @@ export const RENEWAL_PAUSE_MS = 60_000
 /**
  * La signature de neuf d'une requête après un 401 (`renewsOnUnauthorized`) ; `null` : le 401 se rend tel quel. Un jeton
  * plus récent que celui que le tiers vient de refuser, rangé entre-temps par un autre appel, sert sans échanger. Sinon, le
- * jeton d'un échange (`client_credentials`, `refresh_token`) obtenu depuis moins d'une minute (`RENEWAL_PAUSE_MS`, compté
+ * jeton d'un échange (`client_credentials`, `refresh_token`) ou une session obtenu depuis moins d'une minute (`RENEWAL_PAUSE_MS`, compté
  * par l'horloge de la base) ne se renouvelle pas : un jeton neuf n'y changerait rien, et un échange de plus ne ferait que
  * solliciter le point de jeton.
  */
 export async function resign(signer: Signer): Promise<Signature | null> {
   const { auth, credential } = signer
-  if (auth.kind === "client_credentials" || auth.kind === "refresh_token") {
+  if (auth.kind === "client_credentials" || auth.kind === "refresh_token" || auth.kind === "session") {
     const kept = await credential.tokens.read()
     const newer = usableToken(kept, true, signedWith.get(credential) ?? null)
     if (newer === null && kept?.ageMs !== undefined && kept.ageMs < RENEWAL_PAUSE_MS) return null
@@ -469,18 +481,20 @@ export async function sign(signer: Signer, fresh = false): Promise<Signature> {
   const refused = fresh ? (signedWith.get(credential) ?? null) : null
   let token: string
   if (auth.kind === "user_consent") token = await consentAccessToken({ ...signer, auth }, fresh, refused)
+  else if (auth.kind === "session") token = await sessionToken({ ...signer, auth }, fresh, refused)
   else {
     const kept = await credential.tokens.read()
     const exchange = { auth, label: signer.definition.label, timeoutMs: signer.definition.timeoutMs, accountId: signer.accountId, fetcherFor: signer.fetcherFor }
     token = usableToken(kept, fresh, refused) ?? (await exchangeToken(exchange, credential, signer.definition.settings ?? [], fresh))
   }
   signedWith.set(credential, token)
+  if (auth.kind === "session") return { headers: { cookie: cookieOf(token) }, query: [] }
   return { headers: { authorization: `${auth.prefix}${token}` }, query: [] }
 }
 
 /**
- * Vrai si un 401 se rejoue une fois sur un jeton neuf : un échange (`client_credentials`, `refresh_token`), un compte de service, ou un consentement qui se
+ * Vrai si un 401 se rejoue une fois sur un jeton neuf : un échange (`client_credentials`, `refresh_token`), un compte de service, une session, ou un consentement qui se
  * renouvelle (`refresh` autre que `none`), dont le jeton vient d'un compte.
  */
 export const renewsOnUnauthorized = (auth: PreparedAuth): boolean =>
-  auth.kind === "client_credentials" || auth.kind === "refresh_token" || auth.kind === "service_account" || (auth.kind === "user_consent" && auth.refresh !== "none")
+  auth.kind === "client_credentials" || auth.kind === "refresh_token" || auth.kind === "service_account" || auth.kind === "session" || (auth.kind === "user_consent" && auth.refresh !== "none")
