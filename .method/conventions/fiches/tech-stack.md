@@ -10,7 +10,7 @@ Texte complet : `.method/conventions/tech-stack.md`. La fiche suffit pour écrir
 - Zod 4 (`^4.6.6` à la racine), peer du paquet `^3.25 || ^4.6.6` ; un refus posé par `error` sur une union se pose aussi sur son option objet, que Zod rend seule pour un objet. § Stack Technique
 - postgres.js en 3.4.9 exacte, `prepare: false` pour le pooler en mode transaction ; nodemailer 10.6.2 exacte (10.1.4 au moins). § Stack Technique
 - mermaid en 12.4.1 exacte (katex ^0.18, sans override), chargé à la demande dans le navigateur seulement (`import()` dans un effet client), `securityLevel: "strict"`, dessin de la 11 gardé (`look: "classic"`, `layout: "dagre"`, largeurs des boîtes). § Stack Technique
-- `@tiptap/core` et `@tiptap/pm` en 3.35.2 exactes, montés ensemble ; ProseMirror s'importe par `@tiptap/pm/*`, jamais par un `prosemirror-*` ; ni `@tiptap/markdown` ni `prosemirror-markdown`. § Stack Technique
+- `@tiptap/core`, `@tiptap/pm` et `@tiptap/react` en 3.35.2 exactes, montés ensemble ; ProseMirror s'importe par `@tiptap/pm/*`, jamais par un `prosemirror-*` ; ni `@tiptap/markdown` ni `prosemirror-markdown`. § Stack Technique
 - La borne basse de chaque peer du paquet satisfait les `peerDependencies` des autres peers ; toute plage modifiée passe par `pnpm install`. § Stack Technique
 - Une dépendance du paquet que `tests/` importe est aussi en `devDependencies` de la racine, à la même version exacte. § Canal MCP (si le produit expose un serveur MCP)
 - SDK MCP 1.32.1 exact, seul (ni `mcp-handler` ni autre dépendance qui en exige une autre version), sans état ; la JWKS se lit au premier jeton, jamais à l'import. § Canal MCP (si le produit expose un serveur MCP)

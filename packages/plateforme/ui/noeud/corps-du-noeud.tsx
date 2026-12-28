@@ -28,6 +28,7 @@ import { EmptyState } from "../ds/react/empty-state"
 import { Alert } from "../ds/react/primitives"
 import { Reader } from "../ds/react/reader"
 import { EditeurDeBlocs } from "./editeur/editeur-de-blocs"
+import { EditeurRiche } from "./editeur-riche/editeur-riche"
 import { IndicationDEnregistrement } from "./editeur/lignes-d-etat"
 import { cheminsCitesDans, type CiblesDesLiens } from "./en-ligne"
 import { ECRAN, genreDuNoeud, PAGE_VIDE } from "./libelles"
@@ -84,6 +85,11 @@ export type CorpsDuNoeudProps = {
   cibles?: CiblesDesLiens
   /** Les champs de `read` sur le nœud (ses liens sortants), lus par l'hôte après la page. */
   liens?: Promise<Resultat<Record<string, unknown>>>
+  /**
+   * L'option de l'hôte qui écrit la page avec l'éditeur riche (`docs/conception/editeur-de-blocs.md § Éditeur riche`,
+   * étape 3), désactivée par défaut : un seul document par page, sans source visible. Absente, l'éditeur actuel.
+   */
+  editeurRiche?: boolean
 }
 
 type LectureProps = Pick<CorpsDuNoeudProps, "Lien" | "hrefDuChemin" | "referencesRendues" | "cibles" | "liens"> & { blocs: BlockView[] }
@@ -150,6 +156,17 @@ export function CorpsDuNoeud(props: CorpsDuNoeudProps) {
         <section className="oto-node-document" aria-label={titre}>
           {niveauDEcriture === null ? (
             <Lecture blocs={blocs} Lien={Lien} hrefDuChemin={hrefDuChemin} referencesRendues={props.referencesRendues} cibles={props.cibles} liens={props.liens} />
+          ) : props.editeurRiche === true ? (
+            <EditeurRiche
+              key={vue.id}
+              blocs={blocs}
+              prefixeDesPages={props.prefixeDesPages}
+              referencesRendues={props.referencesRendues}
+              cibles={props.cibles}
+              liens={props.liens}
+              genre={genreDuNoeud(vue)}
+              focusALOuverture={blocs.length === 0 && titre !== CREATION.sansTitre}
+            />
           ) : (
             <EditeurDeBlocs
               key={vue.id}

@@ -81,6 +81,11 @@ type EcranDeNoeudProps = {
   prefixeDesPages: string
   complement?: ReactNode
   /**
+   * L'éditeur riche (`docs/conception/editeur-de-blocs.md § Éditeur riche`, étape 3), désactivé par défaut : une option
+   * de l'hôte, le temps que l'éditeur se construise ; absente, la page s'écrit avec l'éditeur actuel.
+   */
+  editeurRiche?: boolean
+  /**
    * Les annexes d'un Contexte (E05-S04, AC10 ; refonte #217) : sous la méta, avant le texte (`AnnexesDuContexte` : sa
    * phrase de portée et la reprise de « Mes instructions »).
    */

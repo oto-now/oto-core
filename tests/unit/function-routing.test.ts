@@ -68,7 +68,9 @@ describe("function routing measure", () => {
     registerConnectors([])
   })
 
-  it("should find the expected function among the three proposed for the direct requests, and measure paraphrases and negatives", () => {
+  // Une mesure qui calcule tout le catalogue : 5 s seule, plus de 20 s sous les quatre forks de `pnpm verify` quand les
+  // suites de l'éditeur riche tournent à côté ; d'où son délai propre.
+  it("should find the expected function among the three proposed for the direct requests, and measure paraphrases and negatives", { timeout: 60_000 }, () => {
     const functions = assistantFunctions()
     const verdicts = FUNCTION_ROUTING_CASES.map((one) => {
       const proposed = proposedFunctions(functions, one.phrase).map(({ name }) => name)
