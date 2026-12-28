@@ -104,4 +104,8 @@ describe("checkContent", () => {
     expect(refusal("a.txt", bytes("a".repeat(CONTENT_START_BYTES), [0]))).toBeNull()
     expect(refusal("piece.stl", PROGRAM)).toBeNull()
   })
+
+  it("should not take a text for an MP4 when it says ftyp after four characters", () => {
+    expect([refusal("notes.md", text("The ftyp box comes first")), refusal("export.csv", text("ref,ftyp,taille\n"))]).toEqual([null, null])
+  })
 })

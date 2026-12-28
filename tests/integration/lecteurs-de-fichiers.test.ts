@@ -156,6 +156,20 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
     expect([all.isError, all.text]).toEqual([false, `plan.dxf (${bigSize}) — whole text (14,000 characters)\n\n\`\`\`text\n${levels.RDC}\n${levels["Étage 1"]}\n\`\`\``])
   })
 
+  it("should confirm a host type without reading its object, whose content only its reader knows", async () => {
+    vi.stubGlobal("fetch", memory.fetch)
+    const path = `ventes/l_confirme_${hex(3)}`
+    await page(await session(), path)
+    registerReaders([planReader])
+    const bytes = bytesOf("{}")
+    const requested = await requestFileUpload(claire.db, claire.identity, { node: path, name: "plan.dxf", mime: "", size: bytes.byteLength })
+    await memory.fetch(requested.data.upload.url, { method: "PUT", headers: requested.data.upload.headers, body: bytes })
+    const read = vi.fn(async () => new Response("down", { status: 503 }))
+    vi.stubGlobal("fetch", read)
+    const confirmed = await completeFileUpload(claire.db, claire.identity, requested.data.id)
+    expect({ name: confirmed.data.name, reads: read.mock.calls.length }).toEqual({ name: "plan.dxf", reads: 0 })
+  })
+
   it("should serve a long markdown as the outline of its headings, a section by name and its rest by the cursor, refuse an unknown section with the parts, and serve a small csv as before", async () => {
     vi.stubGlobal("fetch", memory.fetch)
     const mcp = await session()

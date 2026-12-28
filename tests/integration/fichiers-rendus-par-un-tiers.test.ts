@@ -50,6 +50,9 @@ const SIGNATURE = "SIGNEDTOKEN42"
 /** Un MP3 : son étiquette `ID3` en tête. */
 const RECORDING = new Uint8Array(3000).map((_, at) => [0x49, 0x44, 0x33, 3][at] ?? at % 251)
 
+/** L'appel dont l'enregistrement, annoncé `audio/mpeg`, est une page web. */
+const MISNAMED = 404
+
 type Person = "ada" | "claire" | "lea"
 type Session = { db: PlatformDb; identity: Identity }
 
@@ -81,8 +84,9 @@ describe.skipIf(!sqlConfigured || pending)(sqlConfigured && !pending ? SUITE : `
         return
       }
       if (path.startsWith("/rec/") && path.includes(`X-Signature=${SIGNATURE}`)) {
-        response.writeHead(200, { "content-type": "audio/mpeg", "content-length": String(RECORDING.byteLength) })
-        response.end(Buffer.from(RECORDING))
+        const body = path.startsWith(`/rec/${MISNAMED}.`) ? Buffer.from("<!doctype html><p>Session expired</p>") : Buffer.from(RECORDING)
+        response.writeHead(200, { "content-type": "audio/mpeg", "content-length": String(body.byteLength) })
+        response.end(body)
         return
       }
       response.writeHead(404)
@@ -200,6 +204,20 @@ describe.skipIf(!sqlConfigured || pending)(sqlConfigured && !pending ? SUITE : `
       (reason: { code?: string; details?: Record<string, unknown> }) => reason,
     )
     expect({ code: error?.code, reason: error?.details?.reason }).toEqual({ code: "too_large", reason: "quota" })
+    expect(await rows()).toEqual(before)
+  })
+
+  it("should blame the third party, not the arguments, for a file whose content is not of its type, and keep nothing", async () => {
+    thirdParty()
+    const logged = logs()
+    const before = await rows()
+    const error = await recording("lea", MISNAMED).then(
+      () => null,
+      (reason: { code?: string; message?: string; details?: Record<string, unknown> }) => reason,
+    )
+    expect({ code: error?.code, details: error?.details }).toEqual({ code: "upstream_error", details: { refusal: "file_type_refused" } })
+    expect(error?.message).toMatch(/^crm\.get_call_recording: .+ sent a file \(call-404-recording\.mp3\) whose content is not of the type of its extension\. Nothing was kept\.$/)
+    expect(logged()).toContain("file not kept (file_type_refused)")
     expect(await rows()).toEqual(before)
   })
 

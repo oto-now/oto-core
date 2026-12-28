@@ -31,7 +31,7 @@ import type { Identity } from "../identity"
 import type { Mutation } from "../members"
 import { findNode, unknownNode } from "../nodes/lookup"
 import { ownerOf, teamOf } from "../nodes/view"
-import { checkContent, CONTENT_START_BYTES } from "./content"
+import { checkContent, CONTENT_START_BYTES, contentChecked } from "./content"
 import { hostExtensions, hostFileType } from "./readers/registry"
 import { decodeUtf8, NOT_UTF8 } from "./readers/text"
 import { insertPending, markReady, readyFiles, type FileOrigin } from "./rows"
@@ -292,7 +292,7 @@ async function discardPending(db: PlatformDb, identity: Identity, fileId: string
 }
 
 /**
- * L'objet d'une ligne `pending` dont l'appelant a déjà décidé le droit, lu (`HEAD`, puis son début) : taille égale à
+ * L'objet d'une ligne `pending` dont l'appelant a déjà décidé le droit, lu (`HEAD`, puis son début, sauf un type d'hôte) : taille égale à
  * celle de la ligne, contenu du type de son nom (`checkContent`), `ready`. Objet absent : `conflict`. Taille
  * différente : journalisée avec les deux tailles, puis la ligne et l'objet supprimés, `conflict` qui les dit ; contenu
  * d'un autre type : supprimés aussi, `invalid_arguments`. Taille non dite par le stockage : `internal`, la ligne `pending` et l'objet gardés
@@ -315,12 +315,14 @@ export async function confirmObject(db: PlatformDb, identity: Identity, store: F
     await discardPending(db, identity, file.id)
     throw new PlatformError("conflict", `${file.name} does not match its request: ${file.size} bytes announced, ${head.size} bytes stored. Upload it again.`)
   }
-  const start = await objectStart(store, identity.org.id, file)
-  try {
-    checkContent(file.name, start)
-  } catch (error) {
-    await discardPending(db, identity, file.id)
-    throw error
+  if (contentChecked(file.name)) {
+    const start = await objectStart(store, identity.org.id, file)
+    try {
+      checkContent(file.name, start)
+    } catch (error) {
+      await discardPending(db, identity, file.id)
+      throw error
+    }
   }
   await markReady(db, identity, file, { label: "files: complete", advice: "upload it again" })
 }

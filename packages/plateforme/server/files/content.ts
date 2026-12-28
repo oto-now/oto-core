@@ -10,6 +10,9 @@ import { PlatformError } from "../errors"
 /** Les octets lus au début d'un fichier : assez pour toute signature, et pour l'en-tête d'un PDF, admis à 1 024 octets. */
 export const CONTENT_START_BYTES = 4_096
 
+/** La raison d'un refus de `checkContent`. */
+export const CONTENT_MISMATCH = "content_mismatch"
+
 /** Où l'en-tête `%PDF-` peut commencer : des lecteurs admettent des octets avant lui. */
 const PDF_HEADER_WITHIN = 1_024
 
@@ -55,7 +58,8 @@ function formatOf(bytes: Uint8Array): Format | null {
   if (/^ID3[\x02-\x04]/.test(head)) return "mp3"
   if (head.startsWith("RIFF") && head.slice(8) === "WEBP") return "webp"
   if (/^(?:RIFF|RIFX|RF64|BW64)/.test(head) && head.slice(8) === "WAVE") return "wav"
-  if (head.slice(4, 8) === "ftyp") return HEIF_BRANDS.has(head.slice(8)) ? "heif" : "m4a"
+  // La taille de cette première boîte précède `ftyp`, sur quatre octets : le premier est nul, jamais dans un texte.
+  if (bytes[0] === 0 && head.slice(4, 8) === "ftyp") return HEIF_BRANDS.has(head.slice(8)) ? "heif" : "m4a"
   return null
 }
 
@@ -123,6 +127,9 @@ const RULES: Readonly<Record<FileType, Rule>> = {
   ogg: AUDIO,
 }
 
+/** `name` a-t-il une règle ici : un type d'hôte n'en a pas, et son contenu n'est pas à lire. */
+export const contentChecked = (name: string): boolean => fileTypeOf(name) !== null
+
 /**
  * Refuse un fichier dont le début (`CONTENT_START_BYTES` octets, ou plus) ne tient pas le type de son nom :
  * `invalid_arguments`, raison `content_mismatch`, qui dit le format attendu, celui reconnu, et quoi faire. Un type
@@ -139,6 +146,6 @@ export function checkContent(name: string, bytes: Uint8Array): void {
   throw new PlatformError(
     "invalid_arguments",
     `${name}: a .${type} file must hold ${rule.expected}, and ${found}. The file was not kept: give it the extension of its real format, or save it again as .${type}, then send it again.`,
-    { reason: "content_mismatch" },
+    { reason: CONTENT_MISMATCH },
   )
 }
