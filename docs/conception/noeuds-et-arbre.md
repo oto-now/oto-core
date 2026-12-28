@@ -122,6 +122,7 @@ Le contenu se présente sous quatre formes ; les garder dans un seul modèle de 
 - M70 : une création titrée d'un assistant sur un chemin tenu par un nœud invisible ou à la corbeille refuse encore (`conflict`) au lieu de prendre le premier chemin libre (D125) ; branche `context` inatteignable de `createsElsewhere` (`write.ts`).
 - M91 : un commentaire de `ui/noeud/en-tete-modifiable.tsx` dit encore qu'un nœud neuf est « jamais publié » ; états `brouillon` et `ecrit` sans lecteur.
 - M69 : après un déplacement par « ⋯ », le focus tombe sur le document au lieu du nœud déplacé.
+- #445 : le dossier d'une équipe se retrouve encore par son adresse (`path = slug` : rail, Contexte, invités, `nodes_gesture_guard`), et ses droits se comptent depuis le premier niveau. Décidé le 28/12/2026, à faire dans cet ordre : des favoris propres à chacun, gardés avec le compte, et « n'afficher que ce dossier », gardé dans le navigateur, sans effet sur les droits ; l'équipe reliée à son dossier par un identifiant (`teams.root_node_id`), sans changer aucune adresse ; un dossier transformé en équipe sur place, à tout niveau.
 
 ## Questions ouvertes
 
@@ -152,3 +153,4 @@ Aucune à ce jour.
 - 2026-12-08 : l'arbre de l'écran porte le niveau de la personne sur chaque nœud, sert un sous-arbre (`root`) et, à la demande, les règles propres sans nom de personne, le fichier d'une page réduite à lui et les liens des procédures (`include`) — décidé par Alexis (source : étude d'écart d'un hôte dont les écrans lisent par l'API, 08/12/2026).
 - 2026-12-17 : l'arbre de l'écran sert à la demande les équipes de l'organisation et celles de la personne (`include=teams`), que le rail relit avec lui — demandé par JB (source : constat du 17/12/2026, une équipe rejointe restait sous « Partagé avec vous » jusqu'au rechargement).
 - 2026-12-18 : sous un dossier partagé de son Privé, une création d'assistant par `write` ou `node.write_many` se fait en deux temps (résumé sans écriture, puis `confirm: true`) — décidé par Alexis (source : test de cinq assistants du 18/12/2026).
+- 2026-12-28 : un espace partagé reste une équipe pour l'instant, sans espace à part de l'équipe ; le dossier d'une équipe se lira par identifiant, puis un dossier existant pourra devenir une équipe sur place, à tout niveau, sans l'étape d'abord prévue au seul premier niveau — décidé par JB (source : #445).

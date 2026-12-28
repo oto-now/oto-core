@@ -41,15 +41,16 @@ function invitedBy(inviterName: string | null, orgName: string): string {
   return inviterName ? `${inviterName} vous invite à rejoindre ${orgName}` : `Vous êtes invité·e à rejoindre ${orgName}`
 }
 
-function invitationHtml(input: InvitationMailInput, loginUrl: string): string {
+/**
+ * Le HTML d'un email de la plateforme : la carte à la marque de l'organisation (logo, nom en titre), « Bonjour, », puis
+ * `body`, que l'appelant a échappé ; une ligne nulle ne compte pas.
+ */
+export function brandedHtml(brand: Pick<Brand, "displayName" | "logoUrl">, body: (styles: ReturnType<typeof mailStyles>) => readonly (string | null)[]): string {
   // Les couleurs et le logo de la plateforme que l'hôte donne à ses emails (`PLATFORM_MAIL_*`), le neutre sans eux.
   const styles = mailStyles(process.env)
-  const org = escapeHtml(input.brand.displayName)
-  const link = escapeHtml(loginUrl)
-  const inviter = input.inviterName === null ? null : escapeHtml(input.inviterName)
   // Le logo est décoratif : le nom affiché le suit en titre, et le texte reste lisible images bloquées. Celui de
   // l'organisation, sinon celui de la plateforme.
-  const logoUrl = input.brand.logoUrl ?? styles.logoUrl
+  const logoUrl = brand.logoUrl ?? styles.logoUrl
   const logo = logoUrl
     ? `<img src="${escapeHtml(logoUrl)}" alt="" height="40" style="display:block;height:40px;width:auto;max-width:200px;margin:0 0 24px">`
     : null
@@ -60,19 +61,28 @@ function invitationHtml(input: InvitationMailInput, loginUrl: string): string {
     `<body style="${styles.body}">`,
     `<div style="${styles.card}">`,
     logo,
-    `<h1 style="margin:0 0 24px;font-size:22px;line-height:1.3">${org}</h1>`,
+    `<h1 style="margin:0 0 24px;font-size:22px;line-height:1.3">${escapeHtml(brand.displayName)}</h1>`,
     '<p style="margin:0 0 16px">Bonjour,</p>',
-    `<p style="margin:0 0 16px">${invitedBy(inviter, org)}.</p>`,
-    `<p style="margin:0 0 24px">Pour accepter l'invitation, créez votre compte avec l'adresse <strong>${escapeHtml(input.to)}</strong>, ou connectez-vous avec elle si vous en avez déjà un.</p>`,
-    `<p style="margin:0 0 24px"><a href="${link}" style="${styles.button}">Accepter l'invitation</a></p>`,
-    `<p style="${styles.note}">Le bouton ne s'ouvre pas ? Copiez cette adresse dans votre navigateur : ${link}</p>`,
-    `<p style="${styles.note}">Si vous n'attendiez pas cette invitation, ignorez ce message.</p>`,
+    ...body(styles),
     "</div>",
     "</body>",
     "</html>",
   ]
     .filter((line) => line !== null)
     .join("\n")
+}
+
+function invitationHtml(input: InvitationMailInput, loginUrl: string): string {
+  const org = escapeHtml(input.brand.displayName)
+  const link = escapeHtml(loginUrl)
+  const inviter = input.inviterName === null ? null : escapeHtml(input.inviterName)
+  return brandedHtml(input.brand, (styles) => [
+    `<p style="margin:0 0 16px">${invitedBy(inviter, org)}.</p>`,
+    `<p style="margin:0 0 24px">Pour accepter l'invitation, créez votre compte avec l'adresse <strong>${escapeHtml(input.to)}</strong>, ou connectez-vous avec elle si vous en avez déjà un.</p>`,
+    `<p style="margin:0 0 24px"><a href="${link}" style="${styles.button}">Accepter l'invitation</a></p>`,
+    `<p style="${styles.note}">Le bouton ne s'ouvre pas ? Copiez cette adresse dans votre navigateur : ${link}</p>`,
+    `<p style="${styles.note}">Si vous n'attendiez pas cette invitation, ignorez ce message.</p>`,
+  ])
 }
 
 /**
