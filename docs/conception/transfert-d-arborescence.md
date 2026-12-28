@@ -138,7 +138,7 @@ Un arbre importé porte la date et l'auteur de l'import. Quand un espace entier 
 
 ## Questions ouvertes
 
-- Dates et auteur d'origine : retient-on deux tables à part, un `take_over` réservé à un administrateur et le mot « d'origine » ?
+Aucune à ce jour.
 
 ## Historique
 
@@ -151,3 +151,4 @@ Un arbre importé porte la date et l'auteur de l'import. Quand un espace entier 
 - 2026-12-28 : dates et auteur d'origine codés : version 2 du pivot, `take_over`, deux tables à part au lieu de quatre colonnes, `origins forget` — proposé, à valider par JB et Alexis.
 - 2026-12-28 : `node.check` et `node.tree` sans la borne de 2 000 nœuds ; un résumé vide refuse la source avant l'écriture — proposé, à valider à la revue.
 - 2026-12-28 : sans `space`, un arbre importé sous un dossier de Tout le monde va dans le Privé de son auteur, et la réponse le dit ; `space: "everyone"` l'ouvre à l'organisation — décidé par JB (source : #468).
+- 2026-12-28 : dates et auteur d'origine dans deux tables à part, `take_over` réservé à un administrateur, dits « d'origine » à l'écran — décidé par JB, accord d'Alexis pour la migration (source : #472).
