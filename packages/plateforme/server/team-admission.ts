@@ -38,7 +38,7 @@ export async function admitTeamGuest(
       requireComposer(identity, team)
       const person = await memberOf(db, identity, memberId)
       if (await inTeam(db, id, person.userId)) return done({ person, added: false })
-      const own = await folderRuleOf(sql, { orgId: identity.org.id, slug: team.slug, userId: person.userId })
+      const own = await folderRuleOf(sql, { orgId: identity.org.id, teamId: team.id, userId: person.userId })
       // Le niveau d'un membre que rien ne nomme, décidé avant l'écriture : l'adhésion n'y change rien.
       const plain = own ? await teamMemberLevels(db, identity, own.folder.id, id) : null
       const same = own !== null && plain !== null && ACCESS_LEVEL_NAMES[plain.team.level] === own.rule.level

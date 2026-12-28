@@ -100,7 +100,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
         root: null,
       })
       // Sans `handle`, aucun Privé gardé ; une équipe sans Contexte, à 0 ; le Contexte d'une équipe d'ailleurs (Support), jamais.
-      const achats = { id: ref.id(TEAMS.ventes.id), slug: "achats", name: "Achats", role: "member" as const }
+      const achats = { id: ref.id(TEAMS.ventes.id), slug: "achats", name: "Achats", folder: "achats", role: "member" as const }
       const other = await issueCtx(dbOf("lea"), ref.identityOf("lea", { member: { role: "member", profile: {} }, teams: [achats] }), { host: null, userAgent: null })
       expect((await ctxRow(other)).contexts).toEqual({ contexte: await revisionOf("contexte"), "achats/contexte": 0 })
     })

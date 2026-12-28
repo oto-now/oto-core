@@ -26,6 +26,7 @@ import { teamRole, type Identity } from "./identity"
 import { limitedTx } from "./limits"
 import { slugOf } from "./nodes/segments"
 import { parseId, requireAdmin, type Mutation } from "./members"
+import { teamContextPath } from "./team-folder"
 import { folderRuleOf } from "./team-guests"
 import { checkTeamPath, pathTaken } from "./team-path"
 import { teamViews } from "./team-panel"
@@ -40,6 +41,8 @@ const MAX_SLUG = 40
 const MAX_LISTED = 20
 
 type TeamRow = { id: string; slug: string; name: string }
+/** Une équipe et le chemin de son dossier (`teams.root_node_id`). */
+type PlacedTeam = TeamRow & { folder: string }
 
 /**
  * Slug d'une équipe (HN-E05S03-8) : sans accents, en minuscules, tout ce qui n'est pas `[a-z0-9]`
@@ -86,9 +89,10 @@ async function checkName(sql: Tx, identity: Identity, name: string, exceptId?: s
   }
 }
 
-export async function readTeam(sql: Tx, identity: Identity, teamId: string): Promise<TeamRow> {
-  const [team] = await sql<TeamRow[]>`
-    select id, slug, name from platform.teams where id = ${teamId} and org_id = ${identity.org.id}`
+export async function readTeam(sql: Tx, identity: Identity, teamId: string): Promise<PlacedTeam> {
+  const [team] = await sql<PlacedTeam[]>`
+    select t.id, t.slug, t.name, f.path as folder from platform.teams t join platform.nodes f on f.id = t.root_node_id
+     where t.id = ${teamId} and t.org_id = ${identity.org.id}`
   if (!team) throw new PlatformError("not_found", `No team ${teamId} in ${identity.org.name}.`)
   return team
 }
@@ -233,17 +237,17 @@ type OwnedObjects = { nodes: string[]; accounts: string[] }
  * partent avec elle, `teams_tree_cleanup`) ; ses comptes. Listes triées, 20 au plus. Ses pages à la
  * corbeille ne bloquent pas : elles partent avec elle (`eraseTrashedNodes`, 1.4.13).
  */
-async function ownedObjects(sql: Tx, identity: Identity, team: TeamRow): Promise<OwnedObjects> {
-  const escaped = team.slug.replace(/[\\%_]/g, "\\$&")
+async function ownedObjects(sql: Tx, identity: Identity, team: PlacedTeam): Promise<OwnedObjects> {
+  const escaped = team.folder.replace(/[\\%_]/g, "\\$&")
   const [owned, below, accounts] = await Promise.all([
     sql<{ path: string }[]>`select path from platform.nodes where org_id = ${identity.org.id} and owner_team_id = ${team.id} and deleted_at is null`,
     sql<{ path: string }[]>`select path from platform.nodes where org_id = ${identity.org.id} and path like ${`${escaped}/%`} and deleted_at is null`,
     sql<{ label: string }[]>`select label from platform.accounts where org_id = ${identity.org.id} and owner_team_id = ${team.id}`,
   ])
-  const folderOwned = owned.some((node) => node.path === team.slug)
-  const underFolder = folderOwned ? below.map((node) => node.path).filter((path) => path.startsWith(`${team.slug}/`)) : []
+  const folderOwned = owned.some((node) => node.path === team.folder)
+  const underFolder = folderOwned ? below.map((node) => node.path).filter((path) => path.startsWith(`${team.folder}/`)) : []
   const nodes = [...new Set([...owned.map((node) => node.path), ...underFolder])]
-    .filter((path) => path !== team.slug && path !== `${team.slug}/contexte`)
+    .filter((path) => path !== team.folder && path !== teamContextPath(team))
     .sort()
   const labels = accounts.map((account) => account.label).sort((a, b) => a.localeCompare(b, "fr"))
   return { nodes, accounts: labels }
@@ -306,8 +310,9 @@ export type TeamDeletion = TeamDeletionView
 export async function describeTeamDeletion(db: PlatformDb, identity: Identity, teamSlug: string): Promise<TeamDeletion> {
   requireAdmin(identity, "delete a team")
   return inTransaction(db, "describeTeamDeletion", async (sql) => {
-    const [team] = await sql<TeamRow[]>`
-      select id, slug, name from platform.teams where org_id = ${identity.org.id} and slug = ${teamSlug}`
+    const [team] = await sql<PlacedTeam[]>`
+      select t.id, t.slug, t.name, f.path as folder from platform.teams t join platform.nodes f on f.id = t.root_node_id
+       where t.org_id = ${identity.org.id} and t.slug = ${teamSlug}`
     if (!team) throw new PlatformError("not_found", `No team ${teamSlug} in ${identity.org.name}.`)
     // Ni les membres d'une équipe ni les règles qui la nomment n'ont de borne : la face SQL les lit en
     // entier (aucune page, la borne de PostgREST n'y est pas).
@@ -415,7 +420,7 @@ export async function removeTeamMember(
     if (!link) return done(false)
     const admin = isOrgAdmin(identity)
     if (link.role === "lead" && !admin) throw new PlatformError("forbidden", `Only the administrators of ${identity.org.name} remove a lead of team ${team.name}.`)
-    const own = await folderRuleOf(sql, { orgId: identity.org.id, slug: team.slug, userId: memberId, opening: true })
+    const own = await folderRuleOf(sql, { orgId: identity.org.id, teamId: team.id, userId: memberId, opening: true })
     if (own) await requireNodeLevel(db, identity, own.folder, "share")
     // Rien n'est verrouillé à la lecture : nommée responsable entre-temps, la personne n'est plus supprimée
     // par un responsable qui compose (HN-E05S13-20), et la course est un conflit.

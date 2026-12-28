@@ -44,6 +44,8 @@ export type IdentityTeam = {
   id: string
   slug: string
   name: string
+  /** Le chemin de son dossier (`teams.root_node_id`). */
+  folder: string
   /** Son rôle dans l'équipe (`team_members.role`, seule source des responsables depuis E05-S13). */
   role: "lead" | "member"
 }
@@ -275,13 +277,13 @@ function memberProfile(value: Json): MemberProfile {
   return profile
 }
 
-type TeamRow = { id: string; slug: string; name: string }
+type TeamRow = { id: string; slug: string; name: string; folder: string }
 
 function identityTeams(rows: TeamRow[], memberships: { team_id: string; role: string }[]): IdentityTeam[] {
   const roles = new Map(memberships.map((row) => [row.team_id, row.role]))
   return rows
     .filter((row) => roles.has(row.id))
-    .map((row) => ({ id: row.id, slug: row.slug, name: row.name, role: teamRole(roles.get(row.id) ?? "member") }))
+    .map((row) => ({ id: row.id, slug: row.slug, name: row.name, folder: row.folder, role: teamRole(roles.get(row.id) ?? "member") }))
     .sort((a, b) => a.name.localeCompare(b.name, "fr"))
 }
 
@@ -375,7 +377,9 @@ type MemberRow = { role: string; profile: Json; name: string | null }
 async function personInOrg(sql: Tx, orgId: string, userId: string) {
   const [members, teams, memberships, staff] = await Promise.all([
     sql<MemberRow[]>`select role, profile, name from platform.members where org_id = ${orgId} and user_id = ${userId}`,
-    sql<TeamRow[]>`select id, slug, name from platform.teams where org_id = ${orgId} order by id`,
+    sql<TeamRow[]>`
+      select t.id, t.slug, t.name, f.path as folder from platform.teams t join platform.nodes f on f.id = t.root_node_id
+       where t.org_id = ${orgId} order by t.id`,
     sql<{ team_id: string; role: string }[]>`select team_id, role from platform.team_members where user_id = ${userId}`,
     sql<{ user_id: string }[]>`select user_id from platform.platform_staff where user_id = ${userId}`,
   ]).catch((error) => {

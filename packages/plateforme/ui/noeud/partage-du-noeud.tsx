@@ -284,7 +284,7 @@ export function PartageDuNoeud({ noeud, sujets, gestionAccordable, moi, nomOrgan
   // l'accès complet reste réservé à l'administrateur (N6).
   // Les invités de l'équipe propriétaire, sur ses pages, pas sur son dossier (leurs règles y sont les ajoutés) ; toute
   // l'organisation reste dans « Accès par défaut ». Hérités : ceux qui n'ont pas d'accès propre à la page et la lisent.
-  const invites = vue?.teamGuests && vue.teamGuests.team.slug !== noeud.path ? vue.teamGuests : null
+  const invites = vue?.teamGuests && vue.teamGuests.team.folder !== noeud.path ? vue.teamGuests : null
   const propres = new Set(noeud.rules.map((regle) => cleDuSujet(regle.subject.kind, regle.subject.id)))
   const herites = (invites?.guests ?? []).filter((invite) => invite.kind !== "organisation" && invite.here !== "none" && !propres.has(cleDeLInvite(invite)))
   const niveaux = gestionAccordable ? ACCESS_LEVEL_NAMES : ACCESS_LEVEL_NAMES.filter((niveau) => niveau !== "manage")

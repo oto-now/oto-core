@@ -948,6 +948,12 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   `node_origins` et `row_origins`, lues avec leur contenu, écrites par `take_over_node` et `take_over_rows` seules (rôle
   du serveur). Additive, aucune ligne réécrite : le paquet précédent marche avec. **Elle s'applique avant que le nouveau code
   serve.** Rien à relancer avant. Rollback dans le fichier.
+- `20261228225802_platform_dossier_d_equipe.sql` (nœuds et arbre, #445) : `teams.root_node_id`, le dossier de l'équipe par
+  son identifiant, au lieu de l'adresse déduite de son slug ; remplie pour chaque équipe, puis écrite par la base seule
+  (`teams_root_sync`). `is_context_path`, `nodes_guard`, `nodes_gesture_guard`, `teams_tree_cleanup` et `erase_team_trash` re-versionnées,
+  mêmes signatures, mêmes privilèges. Aucune adresse ni aucun droit ne change. S'arrête sans rien écrire si une équipe n'a
+  pas son dossier à l'adresse de son slug. Additive : le paquet précédent marche avec. **Elle s'applique avant que le nouveau
+  code serve.** Rien à relancer avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

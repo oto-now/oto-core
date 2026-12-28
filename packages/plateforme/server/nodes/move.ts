@@ -65,12 +65,14 @@ function underItself(node: NodeRow, newPath: string): PlatformError {
   return invalid(`Cannot move ${node.path} under itself: ${newPath} is inside ${node.path}.`)
 }
 
-/** Le nom d'une équipe dont `path` est le dossier (P39 : `<slug>` porte `<slug>/contexte`), sinon `null`. */
+/** Le nom d'une équipe dont `path` est le dossier (`teams.root_node_id`), sinon `null`. */
 async function teamOfFolder(db: PlatformDb, identity: Identity, path: string): Promise<string | null> {
   const [team] = await inTransaction(
     db,
     "move: team folder",
-    (sql) => sql<{ name: string }[]>`select name from platform.teams where org_id = ${identity.org.id} and slug = ${path}`,
+    (sql) => sql<{ name: string }[]>`
+      select t.name from platform.teams t join platform.nodes f on f.id = t.root_node_id
+       where t.org_id = ${identity.org.id} and f.path = ${path}`,
   )
   return team?.name ?? null
 }

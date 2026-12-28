@@ -102,7 +102,7 @@ const dossier: { people: NonNullable<NodeRulesView["people"]>; rules: NodeRulesV
 
 /** Les invités de Ventes : Marc, l'équipe Support, toute l'organisation, chacun en lecture. */
 const INVITES_DE_VENTES: NonNullable<NodeRulesView["teamGuests"]> = {
-  team: { id: VENTES, slug: "ventes", name: "Ventes" },
+  team: { id: VENTES, slug: "ventes", name: "Ventes", folder: "ventes" },
   guests: [
     { kind: "person", id: MARC, name: "Marc Petit", level: "read", ruleId: REGLE_DE_MARC, here: "read" },
     { kind: "team", id: SUPPORT, name: "Support", level: "read", ruleId: REGLE_DE_SUPPORT, here: "read" },

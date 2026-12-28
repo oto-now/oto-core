@@ -435,7 +435,7 @@ describe("Partager, from her private space with a whole team", () => {
 // 2026-12-15 (décidé par JB) : les invités de l'équipe propriétaire, qui lisent tout son dossier sans en être membres.
 describe("Partager, guests of the owner team", () => {
   const INVITES: NonNullable<NodeRulesView["teamGuests"]> = {
-    team: { id: VENTES, slug: "ventes", name: "Ventes" },
+    team: { id: VENTES, slug: "ventes", name: "Ventes", folder: "ventes" },
     guests: [
       { kind: "person", id: MARC, name: "Marc Dupont", level: "read", ruleId: "5e6f7a8b-9c0d-4e1f-8a2b-000000000021", here: "manage" },
       { kind: "person", id: NORA, name: "Nora Écoffier", level: "read", ruleId: "5e6f7a8b-9c0d-4e1f-8a2b-000000000022", here: "read" },

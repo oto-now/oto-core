@@ -1,5 +1,5 @@
 // Les invités d'une équipe (décidé par JB le 2026-12-15, `droits-d-acces.md` § Les invités d'une équipe) : les sujets
-// des règles de lecture ou plus posées sur le dossier de l'équipe (sa racine, chemin = son slug) qui n'en sont pas
+// des règles de lecture ou plus posées sur le dossier de l'équipe (`teams.root_node_id`) qui n'en sont pas
 // membres : une personne, une autre équipe, ou toute l'organisation. Une règle `none` n'est pas un invité ; une règle
 // nominative qui vise un membre reste une exception de membre (droits par personne) ; une règle plus bas reste un partage
 // de page (`team-shares.ts`). Calcul à la lecture, sans table ; servi aux seuls membres de l'équipe et aux
@@ -14,10 +14,10 @@ import { inTransaction } from "./errors"
 import type { Identity } from "./identity"
 import type { Tx } from "./sql"
 
-/** Une règle de lecture ou plus posée sur le dossier d'une équipe ; `path` : le chemin du dossier, le slug de l'équipe. */
+/** Une règle de lecture ou plus posée sur le dossier d'une équipe ; `team_id` : cette équipe. */
 export type FolderRule = {
   id: string
-  path: string
+  team_id: string
   subject_team_id: string | null
   subject_user_id: string | null
   subject_org: boolean
@@ -26,32 +26,34 @@ export type FolderRule = {
 
 const ORDER: Record<TeamGuest["kind"], number> = { person: 0, team: 1, organisation: 2 }
 
-/** Les règles de lecture ou plus des dossiers vivants de ces équipes, en une lecture (un dossier est au chemin de son slug). */
-export function readFolderRules(sql: Tx, orgId: string, slugs: readonly string[]): Promise<FolderRule[]> {
-  if (slugs.length === 0) return Promise.resolve([])
+/** Les règles de lecture ou plus des dossiers vivants de ces équipes, en une lecture. */
+export function readFolderRules(sql: Tx, orgId: string, teamIds: readonly string[]): Promise<FolderRule[]> {
+  if (teamIds.length === 0) return Promise.resolve([])
   return sql<FolderRule[]>`
-    select r.id, n.path, r.subject_team_id, r.subject_user_id, r.subject_org, r.level
+    select r.id, t.id as team_id, r.subject_team_id, r.subject_user_id, r.subject_org, r.level
       from platform.access_rules r
       join platform.nodes n on n.id = r.node_id
+      join platform.teams t on t.root_node_id = n.id
      where r.org_id = ${orgId} and n.org_id = ${orgId} and n.deleted_at is null
-       and n.path = any(${[...slugs]}::text[]) and r.level in ('read', 'write', 'manage')`
+       and t.id = any(${[...teamIds]}::uuid[]) and r.level in ('read', 'write', 'manage')`
 }
 
 /** La règle nominative d'une personne sur le dossier d'une équipe, et ce dossier. */
 export type FolderRuleOf = { folder: { id: string; path: string }; rule: { id: string; level: AccessLevelName } } | null
 
 /**
- * La règle nominative de la personne sur le dossier de l'équipe (son chemin est son slug), et ce dossier ; `null` sans
+ * La règle nominative de la personne sur le dossier de l'équipe (`teams.root_node_id`), et ce dossier ; `null` sans
  * dossier vivant ou sans règle qui la nomme. `opening` : les seules règles de lecture ou plus, celles qui font d'une
  * personne hors de l'équipe un invité. Lu par `removeTeamMember` et `admitTeamGuest`.
  */
-export async function folderRuleOf(sql: Tx, of: { orgId: string; slug: string; userId: string; opening?: boolean }): Promise<FolderRuleOf> {
+export async function folderRuleOf(sql: Tx, of: { orgId: string; teamId: string; userId: string; opening?: boolean }): Promise<FolderRuleOf> {
   const opening = of.opening ?? false
   const [row] = await sql<{ node_id: string; path: string; rule_id: string; level: AccessLevelName }[]>`
     select n.id as node_id, n.path, r.id as rule_id, r.level
-      from platform.nodes n
+      from platform.teams t
+      join platform.nodes n on n.id = t.root_node_id
       join platform.access_rules r on r.node_id = n.id
-     where n.org_id = ${of.orgId} and n.path = ${of.slug} and n.deleted_at is null and r.subject_user_id = ${of.userId}
+     where t.org_id = ${of.orgId} and t.id = ${of.teamId} and n.deleted_at is null and r.subject_user_id = ${of.userId}
        and (not ${opening}::boolean or r.level in ('read', 'write', 'manage'))`
   return row ? { folder: { id: row.node_id, path: row.path }, rule: { id: row.rule_id, level: row.level } } : null
 }
@@ -64,9 +66,9 @@ export type GuestNames = { teams: ReadonlyMap<string, string>; people: ReadonlyM
  * une personne qui n'est pas dans `members`, une autre équipe, toute l'organisation. Les personnes, puis les équipes, par
  * nom, puis l'organisation.
  */
-export function guestsOf(rules: readonly FolderRule[], team: { id: string; slug: string }, members: ReadonlySet<string>, names: GuestNames): TeamGuest[] {
+export function guestsOf(rules: readonly FolderRule[], team: { id: string }, members: ReadonlySet<string>, names: GuestNames): TeamGuest[] {
   const guests = rules
-    .filter((rule) => rule.path === team.slug)
+    .filter((rule) => rule.team_id === team.id)
     .flatMap((rule): TeamGuest[] => {
       const { id: ruleId, level } = rule
       if (rule.subject_org) return [{ kind: "organisation", id: names.organisation.id, name: names.organisation.name, level, ruleId }]
@@ -99,10 +101,11 @@ export function seesGuests(identity: Identity, teamId: string): boolean {
   return isOrgAdmin(identity) || identity.teams.some((team) => team.id === teamId)
 }
 
-type TeamRow = { id: string; slug: string; name: string }
+/** Une équipe et le chemin de son dossier. */
+type TeamRow = { id: string; slug: string; name: string; folder: string }
 
 /**
- * L'équipe dont le dossier porte le chemin `path` (son premier segment), ses invités et le niveau réel de chacun sur le
+ * L'équipe dont le dossier porte le chemin `path` (le plus proche), ses invités et le niveau réel de chacun sur le
  * nœud `nodeId` (`here`) ; `null` hors du dossier d'une équipe, ou pour qui n'est ni membre de cette équipe ni
  * administrateur (décidé avant toute lecture de ses règles). Lu dans la transaction de l'appelant s'il en a une, les niveaux par
  * `guestLevels`, sur les faits d'`access.ts`, qui reprend la transaction par `db`.
@@ -112,11 +115,13 @@ export function nodeTeamGuests(db: PlatformDb, identity: Identity, node: { id: s
 }
 
 async function teamGuestsAt({ db, sql }: { db: PlatformDb; sql: Tx }, identity: Identity, node: { id: string; path: string }): Promise<{ team: TeamRow; guests: (TeamGuest & { here: AccessLevelName })[] } | null> {
-  const [slug] = node.path.split("/")
-  const [team] = await sql<TeamRow[]>`select id, slug, name from platform.teams where org_id = ${identity.org.id} and slug = ${slug}`
+  const [team] = await sql<TeamRow[]>`
+    select t.id, t.slug, t.name, f.path as folder from platform.teams t join platform.nodes f on f.id = t.root_node_id
+     where t.org_id = ${identity.org.id} and (f.path = ${node.path} or starts_with(${node.path}, f.path || '/'))
+     order by char_length(f.path) desc limit 1`
   if (!team || !seesGuests(identity, team.id)) return null
   const [rules, links, teams, directory] = await Promise.all([
-    readFolderRules(sql, identity.org.id, [team.slug]),
+    readFolderRules(sql, identity.org.id, [team.id]),
     sql<{ user_id: string }[]>`select user_id from platform.team_members where team_id = ${team.id}`,
     sql<{ id: string; name: string }[]>`select id, name from platform.teams where org_id = ${identity.org.id}`,
     memberDirectoryIn(sql, identity.org.id),
@@ -140,7 +145,7 @@ export async function listTeamGuests(db: PlatformDb, identity: Identity): Promis
   const [roster, directory, rules] = await inTransaction(db, "listTeamGuests", async (sql) => {
     const [read, people] = await Promise.all([teamRoster(db, identity.org.id), memberDirectoryIn(sql, identity.org.id)])
     const seen = read.teams.filter((team) => seesGuests(identity, team.id))
-    return [read, people, await readFolderRules(sql, identity.org.id, seen.map((team) => team.slug))] as const
+    return [read, people, await readFolderRules(sql, identity.org.id, seen.map((team) => team.id))] as const
   })
   const names: GuestNames = {
     teams: new Map(roster.teams.map((team) => [team.id, team.name])),

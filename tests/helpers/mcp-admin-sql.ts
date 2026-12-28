@@ -19,8 +19,8 @@ import type { SeededData, SeededOrg } from "./sql"
 
 type AdminOrg = keyof typeof ORGS
 
-/** Les nœuds d'acme qu'écrit la fixture sans l'arbre : `support/faq` et ses parents. */
-const WITHOUT_TREE: ReadonlySet<string> = new Set(["guide", "support", "support/faq"])
+/** Les nœuds d'acme qu'écrit la fixture sans l'arbre : la racine, le dossier de chaque équipe (une équipe a toujours le sien) et `support/faq`. */
+const WITHOUT_TREE: ReadonlySet<string> = new Set(["guide", "ventes", "support", "conseil", "support/faq"])
 
 export type AdminFixtureSql = {
   persons: Record<AdminPerson, SeededNamed>
@@ -38,7 +38,7 @@ export type AdminFixtureSql = {
   forgetJournal(): Promise<void>
 }
 
-/** Les tables d'`adminTables()`, avec l'arbre d'acme (`tree`) ou `support/faq` et ses parents. */
+/** Les tables d'`adminTables()`, avec l'arbre d'acme (`tree`) ou ses seuls dossiers d'équipe et `support/faq`. */
 function adminBase(tree: boolean): Tables {
   const tables = adminTables()
   // L'adresse de chaque organisation est celle, jetable, que `seed.createOrg` a posée.

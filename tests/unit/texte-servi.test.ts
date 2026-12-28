@@ -58,7 +58,7 @@ const LEA: Identity = {
   org: { id: "org-1", slug: "demo", name: "Démo", prefix: "demo", brand: {}, domains: null },
   user: { id: "user-lea", email: "lea@example.test", name: "Léa Martin" },
   member: { role: "member", profile: { name: "Léa Martin", handle: "lea" } },
-  teams: [{ id: "team-ventes", slug: "ventes", name: "Ventes", role: "member" }],
+  teams: [{ id: "team-ventes", slug: "ventes", name: "Ventes", folder: "ventes", role: "member" }],
   isStaff: false,
   viaGrant: false,
   hasOpenGrant: false,
@@ -80,8 +80,8 @@ const TETES = {
 
 // Claire, d'Acme Énergies : le texte servi.
 
-const VENTES: IdentityTeam = { id: "team-ventes", slug: "ventes", name: "Ventes", role: "lead" }
-const CONSEIL: IdentityTeam = { id: "team-conseil", slug: "conseil", name: "Conseil", role: "member" }
+const VENTES: IdentityTeam = { id: "team-ventes", slug: "ventes", name: "Ventes", folder: "ventes", role: "lead" }
+const CONSEIL: IdentityTeam = { id: "team-conseil", slug: "conseil", name: "Conseil", folder: "conseil", role: "member" }
 
 function identity(fields: Partial<Identity> = {}): Identity {
   return {
