@@ -932,6 +932,10 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
      l'appelle sans clé et ne rend rien pour un connecteur privé. Aucune ligne réécrite. Le paquet précédent ne lit rien
      d'elle ; le paquet sans elle échoue sur le départ de tout consentement, dont il écrit les deux colonnes. À appliquer avec
      le paquet. Rien à relancer avant. Rollback dans le fichier.
+- `20261228043000_platform_origine_des_contenus.sql` (transfert d'arborescence, § Dates et auteur d'origine) : tables
+  `node_origins` et `row_origins`, lues avec leur contenu, écrites par `take_over_node` et `take_over_rows` seules (rôle
+  du serveur). Additive, aucune ligne réécrite : le paquet précédent marche avec. **Elle s'applique avant que le nouveau code
+  serve.** Rien à relancer avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 
