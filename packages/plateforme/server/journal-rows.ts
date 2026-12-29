@@ -9,12 +9,13 @@
 // l'erreur, la valeur au-delà de six niveaux convertie en texte puis coupée. Retiré : l'empreinte HMAC
 // (« [masked] » suffit à la lecture) et la déclaration des secrets par outil (le masquage par nom de
 // clé est celui d'E03-S01, `maskSecretArgs`, rejoué ici).
+import { maskSecretArgs } from "../cli/secret-args.mjs"
 import type { JournalArgs } from "../schemas"
 import { PLATFORM_ERROR_CODES, type PlatformErrorCode } from "./errors"
 import type { Identity } from "./identity"
 import { isOldRefusal, keepsRefusedContent } from "./journal-refusal"
 import { withoutMark } from "./journal-marks"
-import { clip, cut, MASK_DEPTH, MAX_ERROR_CHARS, maskSecretArgs } from "./journal"
+import { clip, cut, MAX_ERROR_CHARS } from "./journal"
 
 /** Une valeur d'argument montrée : 300 caractères, puis « … » (AC8). */
 export const MAX_ARG_CHARS = 300
@@ -101,6 +102,9 @@ function cutValue(text: string): string {
   return text.length > MAX_ARG_CHARS ? `${clip(text, MAX_ARG_CHARS)}…` : text
 }
 
+/** Niveaux montrés en objets et en tableaux ; plus bas, un texte coupé. */
+const SHOWN_DEPTH = 6
+
 /** Chaque valeur coupée ; au-delà de `depth` niveaux, le reste devient un texte coupé. */
 function trimmed(value: unknown, depth: number): JournalArgs {
   if (typeof value === "string") return cutValue(value)
@@ -126,7 +130,7 @@ export function isTruncated(value: unknown): value is TruncatedArgs {
  */
 export function displayArgs(value: unknown): JournalArgs {
   if (isTruncated(value)) return { _truncated: true, head: cutValue(value.head) }
-  return trimmed(maskSecretArgs(withoutMark(value), Number.POSITIVE_INFINITY), MASK_DEPTH)
+  return trimmed(maskSecretArgs(withoutMark(value)), SHOWN_DEPTH)
 }
 
 /** L'erreur d'un appel, coupée à `MAX_ERROR_CHARS` comme à l'écriture (AC7) ; `null` sans erreur. */
