@@ -66,9 +66,26 @@ export function useNativeDialog(ref: RefObject<HTMLDialogElement | null>, open: 
   return closing
 }
 
+/**
+ * Chrome ferme un `<dialog>` après quelques Échap de suite, même quand `cancel` est refusé : la touche s'arrête donc
+ * avant lui, au document, car le bouton de l'envoi, devenu inerte, a pu perdre le focus.
+ */
+function useEchapRetenu(retenu: boolean): void {
+  useEffect(() => {
+    if (!retenu) return
+    const retenir = (evenement: KeyboardEvent) => {
+      if (evenement.key === "Escape") evenement.preventDefault()
+    }
+    document.addEventListener("keydown", retenir, true)
+    return () => document.removeEventListener("keydown", retenir, true)
+  }, [retenu])
+}
+
 type DialogProps = Omit<ComponentProps<"dialog">, "title" | "open"> & {
   open: boolean
   onClose: () => void
+  /** Un envoi en cours que rien ne doit fermer : Échap, le fond et la croix n'agissent plus. */
+  retenu?: boolean
   title?: ReactNode
   description?: ReactNode
   size?: "sm" | "md" | "lg" | "xl"
@@ -76,9 +93,13 @@ type DialogProps = Omit<ComponentProps<"dialog">, "title" | "open"> & {
   closeLabel?: string
 }
 
-export function Dialog({ open, onClose, title, description, size, footer, closeLabel = "Fermer", className, children, ref: leurRef, ...rest }: DialogProps) {
+export function Dialog({ open, onClose, retenu = false, title, description, size, footer, closeLabel = "Fermer", className, children, ref: leurRef, ...rest }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null)
-  const closing = useNativeDialog(ref, open, onClose)
+  const quitter = () => {
+    if (!retenu) onClose()
+  }
+  const closing = useNativeDialog(ref, open, quitter)
+  useEchapRetenu(open && retenu)
   const titreId = useId()
   const descriptionId = useId()
 
@@ -93,7 +114,7 @@ export function Dialog({ open, onClose, title, description, size, footer, closeL
       aria-describedby={description ? descriptionId : rest["aria-describedby"]}
       onClick={(evenement) => {
         rest.onClick?.(evenement)
-        if (evenement.target === ref.current) onClose()
+        if (evenement.target === ref.current) quitter()
       }}
     >
       {(title || description) && (
@@ -110,7 +131,7 @@ export function Dialog({ open, onClose, title, description, size, footer, closeL
               </p>
             )}
           </div>
-          <button type="button" className="oto-icon-btn oto-dialog-close" aria-label={closeLabel} onClick={onClose}>
+          <button type="button" className="oto-icon-btn oto-dialog-close" aria-label={closeLabel} aria-disabled={retenu || undefined} onClick={quitter}>
             {GLYPHE_FERMER}
           </button>
         </header>
