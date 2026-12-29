@@ -15,6 +15,8 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
         oto-platform comments notify [--db-url <url>]
         oto-platform origins forget [--db-url <url>] --org <slug> [--yes] < nom.txt
         oto-platform org delete [--db-url <url>] --org <slug> [--yes --by <email>] [--without-storage]
+        oto-platform org export [--db-url <url>] --org <slug> --out <dossier> --by <email> --public-key <fichier> --contact <adresse> [--reason <motif>] [--request <référence>] [--private-space <email>] [--dry-run] [--without-storage]
+        oto-platform org import [--db-url <url>] --in <dossier> --org <slug> --prefix <préfixe> [--name <nom>] [--admin <email> …] [--yes --by <email>] [--without-storage]
         oto-platform access open [--db-url <url>] --org <slug> --email <collègue> --reason <motif> [--yes --by <email>]
         oto-platform access date [--db-url <url>] [--yes --by <email>]
         oto-platform access leave [--db-url <url>] --email <collègue> [--yes --by <email>]
@@ -24,7 +26,7 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
         oto-platform grants check [--strict]
 
   Adresse de la base (migrations apply, db prepare, accounts secret, accounts reseal, journal purge,
-  transit purge, comments notify, origins forget, org delete, access, private-connector purge-version)
+  transit purge, comments notify, origins forget, org, access, private-connector purge-version)
     Celle d'un rôle d'administration, lue dans PLATFORM_ADMIN_DATABASE_URL, mot de passe compris ; ou
     --db-url <url> SANS mot de passe, celui-ci dans PGPASSWORD (un argument se lit dans ps et l'historique
     du shell). --db-url à mot de passe (admin:…@, vide compris, ou ?password=) : refusé. Les deux, ou
@@ -165,6 +167,51 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
     --without-storage  hôte sans stockage ; refusé si les variables sont posées ou si l'organisation
                        porte un fichier joint
 
+  org export [--db-url <url>] --org <slug> --out <dossier> --by <email> --public-key <fichier> --contact <adresse> [--reason <motif>] [--request <référence>] [--private-space <email>] [--dry-run] [--without-storage]
+    Rend à une organisation ses données et ses réglages, lus dans un seul instantané de la base, avec ses fichiers
+    joints : une archive tar chiffrée vers la clé publique qu'elle a donnée, qu'elle ouvre avec un logiciel OpenPGP
+    courant. Aucun secret enregistré par oto n'y est ; le Privé et les comptes personnels de chacun restent, seul leur
+    nombre est dit. Une ligne au journal de l'équipe plateforme est écrite avant toute lecture. Le clair n'est sur le
+    disque que le temps de chiffrer, sauf arrêt forcé du programme ou de la machine : le disque de la machine DOIT
+    être chiffré, et elle doit avoir tar et gpg. Une base que ce paquet ne connaît pas en entier est refusée. Un
+    fichier joint absent du stockage est nommé dans la notice et au manifeste (code 1). Le stockage se lit dans PLATFORM_STORAGE_*.
+    --db-url           adresse de la base sans mot de passe (Adresse de la base, ci-dessus)
+    --org              slug de l'organisation
+    --out              dossier à créer ; rien n'est écrasé
+    --by               email d'un membre de l'équipe plateforme (platform_staff), au nom de qui exporter
+    --public-key       clé publique OpenPGP du destinataire (fichier .asc ou .gpg) ; vérifier son empreinte avec lui, par
+                       un canal déjà connu
+    --reason           motif, écrit au journal
+    --request          référence de la demande, écrite au journal
+    --contact          adresse email de votre équipe, écrite dans la notice : où le destinataire pose ses questions
+    --private-space    fait, à la place de celle de l'organisation, l'archive de l'espace privé d'une personne,
+                       désignée par son adresse : ses pages, ses comptes sans clé, les retours qu'elle a envoyés.
+                       --public-key est alors SA clé, à remettre à elle seule ; exige --reason, --request et --by.
+                       Une clé qui a déjà servi pour une autre personne ou une autre organisation est refusée,
+                       sous-clés comprises, tant que le journal de l'équipe plateforme en garde la trace
+    --dry-run          compte et n'écrit rien sur le disque ; --out, --public-key et --contact ne servent pas, ni --by
+                       sans --private-space
+    --without-storage  hôte sans stockage ; refusé si l'organisation porte un fichier joint
+
+  org import [--db-url <url>] --in <dossier> --org <slug> --prefix <préfixe> [--name <nom>] [--admin <email> …] [--yes --by <email>] [--without-storage]
+    Crée une organisation neuve depuis l'export d'une autre, archive déchiffrée et ouverte dans un dossier. Vérifie
+    tailles, empreintes et chaque ligne, puis dit ce qui viendrait : chaque personne rapprochée et son rôle dans le
+    dossier, les règles de gestion et d'écriture qu'il donne, l'exigence du second facteur, chaque connecteur privé avec
+    ses hôtes, que l'essai cherche dans le DNS. Un connecteur privé dont la définition serait refusée à l'enregistrement arrive retiré. Sans --yes,
+    n'écrit rien. Chaque contenu reçoit un nouvel identifiant. Une personne n'est rapprochée que
+    par l'adresse sous laquelle elle s'est déjà connectée ici ; elle entre simple membre, et reprend sa place dans ses
+    équipes. Ne reprend ni lien public, ni compte connecté, ni accès de l'équipe de l'instance. Aucun commentaire repris
+    ne part par email. L'archive d'un espace privé ne s'importe pas.
+    --db-url           adresse de la base sans mot de passe (Adresse de la base, ci-dessus)
+    --in               le dossier qui contient manifeste.json
+    --org              slug de l'organisation à créer
+    --prefix           préfixe de ses outils
+    --name             son nom (défaut : celui de l'export)
+    --admin            adresse d'une personne rapprochée qui entre administrateur ; se répète. Sans elle, personne
+    --yes              importe (sans lui, rien n'est écrit)
+    --by               email d'un membre de l'équipe plateforme (platform_staff) ; exigé avec --yes
+    --without-storage  hôte sans stockage ; refusé si l'export porte un fichier joint
+
   access open|date|leave|own-org|count
     L'accès de l'équipe plateforme aux organisations (platform_grants). open : rouvre ou renouvelle pour 7 jours l'accès
     d'un membre de l'équipe (--email), avec son motif (--reason : la demande du client). date : donne 7 jours aux accès
@@ -207,5 +254,5 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
 
   -h, --help  cette aide
 
-Codes de sortie : 0 succès, 1 copie, migration, préparation, build, secret, rechiffrement, purge, envoi ou suppression refusé,
+Codes de sortie : 0 succès, 1 copie, migration, préparation, build, secret, rechiffrement, purge, envoi, suppression, export ou import refusé,
 2 usage incorrect (adresse de la base refusée comprise) ; grants check a les siens, ci-dessus.`

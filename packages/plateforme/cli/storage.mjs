@@ -1,8 +1,8 @@
 /**
- * Le bucket de l'hôte (ADR-016 § 1, § 2), ce qu'en partagent l'adaptateur S3 du serveur (`server/files/s3.ts`) et la
- * commande `oto-platform org delete` (`org-delete.mjs`) : les cinq variables, l'adresse du bucket, le client SigV4
- * (`aws4fetch`), la liste des clés sous un préfixe et la suppression d'un objet. Sans ce module partagé, la commande
- * parlerait au bucket par une copie qui divergerait du serveur. Adresses en chemin (`<endpoint>/<bucket>/<clé>`), que
+ * Le bucket de l'hôte (ADR-016 § 1, § 2), ce qu'en partagent l'adaptateur S3 du serveur (`server/files/s3.ts`) et les
+ * commandes `oto-platform org …` : les cinq variables, l'adresse du bucket, le client SigV4
+ * (`aws4fetch`), la liste des clés sous un préfixe, la lecture, l'écriture et la suppression d'un objet. Sans ce module partagé, les commandes
+ * parleraient au bucket par une copie qui divergerait du serveur. Adresses en chemin (`<endpoint>/<bucket>/<clé>`), que
  * sert tout stockage compatible S3. Aucun message ne cite une adresse signée ni une clé d'accès.
  */
 import { AwsClient } from 'aws4fetch'
@@ -22,6 +22,9 @@ export const TRANSIT_PREFIX = 'transit/'
 /** Délai d'une opération sur le bucket (`HEAD`, copie, liste, suppression). */
 export const OPERATION_TIMEOUT_MS = 10_000
 
+/** Délai de la lecture ou de l'envoi d'un objet entier par une commande (50 Mo au plus). */
+const TRANSFER_TIMEOUT_MS = 300_000
+
 /** Un envoi de plus : `aws4fetch` rejoue une réponse 5xx ou 429 ; dix fois par défaut, trop long dans une requête. */
 const RETRIES = 1
 
@@ -29,6 +32,8 @@ const RETRIES = 1
 const LIST_PAGES_MAX = 10
 
 /**
+ * @typedef {{ list(prefix: string): Promise<string[]>, remove(key: string): Promise<void>, read(key: string): Promise<Uint8Array | null>,
+ *   write(key: string, bytes: Uint8Array, mime: string): Promise<void> }} CommandStore
  * @typedef {{ endpoint: string, bucket: string, region: string, accessKeyId: string, secretAccessKey: string }} StorageConfig
  */
 
@@ -141,13 +146,51 @@ export async function removeObject(client, base, key) {
 }
 
 /**
- * Le bucket vu par la commande : lister un préfixe, supprimer un objet ; ou ce qui ne va pas dans la configuration.
+ * Les octets d'un objet, `null` s'il n'est pas au stockage (404). Un accès refusé (403) échoue : un
+ * bucket dont la clé ne liste pas le rend aussi pour un objet absent, et rien ne départage les deux.
+ * @param {AwsClient} client
+ * @param {string} base  l'adresse du bucket (`bucketBase`)
+ * @param {string} key
+ * @returns {Promise<Uint8Array | null>}
+ */
+async function readObject(client, base, key) {
+  const answer = await client.fetch(`${base}/${key}`, { signal: AbortSignal.timeout(TRANSFER_TIMEOUT_MS) })
+  if (answer.ok) return new Uint8Array(await answer.arrayBuffer())
+  await answer.body?.cancel()
+  if (answer.status === 404) return null
+  if (answer.status === 403) throw new Error('storage GET answered HTTP 403: the key may not read this object, or may not list the bucket to tell a missing one')
+  throw storageFailure('GET', answer.status)
+}
+
+/**
+ * Écrit un objet neuf : un objet déjà sous cette clé est refusé.
+ * @param {AwsClient} client
+ * @param {string} base  l'adresse du bucket (`bucketBase`)
+ * @param {{ key: string, bytes: Uint8Array, mime: string }} object
+ */
+async function writeObject(client, base, { key, bytes, mime }) {
+  const headers = { 'content-type': mime, 'if-none-match': '*' }
+  const answer = await client.fetch(`${base}/${key}`, { method: 'PUT', headers, body: bytes, signal: AbortSignal.timeout(TRANSFER_TIMEOUT_MS) })
+  await answer.body?.cancel()
+  if (!answer.ok) throw storageFailure('PUT', answer.status)
+}
+
+/**
+ * Le bucket vu par une commande : lister un préfixe, lire, écrire ou supprimer un objet ; ou ce qui ne va pas dans la
+ * configuration.
  * @param {StorageConfig} config
- * @returns {{ store: { list(prefix: string): Promise<string[]>, remove(key: string): Promise<void> } } | { problem: string }}
+ * @returns {{ store: import('./storage.mjs').CommandStore } | { problem: string }}
  */
 export function bucketObjects(config) {
   const at = bucketBase(config)
   if ('problem' in at) return at
   const client = s3Client(config)
-  return { store: { list: (prefix) => listKeys(client, at.base, prefix), remove: (key) => removeObject(client, at.base, key) } }
+  return {
+    store: {
+      list: (prefix) => listKeys(client, at.base, prefix),
+      remove: (key) => removeObject(client, at.base, key),
+      read: (key) => readObject(client, at.base, key),
+      write: (key, bytes, mime) => writeObject(client, at.base, { key, bytes, mime }),
+    },
+  }
 }

@@ -17,14 +17,10 @@ const TOOLING = [
   ...DEMO_FILES,
   "scripts/platform-staff.mjs",
   "scripts/test-cleanup.mjs",
-  "scripts/org-export.mjs",
-  "scripts/org-import.mjs",
   "scripts/oauth-clients.mjs",
   "scripts/lib/env.mjs",
   "scripts/lib/oauth-clients.mjs",
-  "scripts/lib/org-transfer-args.mjs",
-  "scripts/lib/org-transfer.mjs",
-  "scripts/lib/org-transfer-plan.mjs",
+  "scripts/lib/args.mjs",
 ]
 
 /** Un appel au Data API de supabase-js ; `Array.from(` et `Buffer.from(` n'en sont pas. */

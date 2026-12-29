@@ -17,6 +17,10 @@
  * l'empreinte de ses sources, qu'un test compare : un script périmé ne passe pas. `--if-missing` le reconstruit aussi
  * quand une source est plus récente que lui.
  *
+ * Il assemble de même le contrôle des connecteurs privés que lit `org import` (`cli/private-connector-check.generated.mjs`,
+ * non suivi par git) : la commande est du JavaScript, le contrôle du TypeScript. `--if-missing` le reconstruit quand
+ * l'empreinte de ses sources a changé.
+ *
  * Vite, ses plugins, Tailwind et `ext-apps` se chargent à la demande : un hôte sans vue de l'ERP ne les installe pas.
  */
 import { createHash } from 'node:crypto'
@@ -31,6 +35,8 @@ const PACKAGE_ROOT = join(ROOT, '..')
 const READERS = join(PACKAGE_ROOT, 'server', 'files', 'readers')
 const WORKER_ENTRY = join(READERS, 'worker', 'entry.ts')
 const WORKER_TARGET = join(READERS, 'worker', 'generated.ts')
+const CHECK_ENTRY = join(PACKAGE_ROOT, 'server', 'private-connectors', 'import-check.ts')
+const CHECK_TARGET = join(PACKAGE_ROOT, 'cli', 'private-connector-check.generated.mjs')
 const STYLES = join(ROOT, 'styles.css')
 const VIEWS_MODULE = 'virtual:oto-erp-views'
 // La barre oblique inverse, composée : le module généré n'écrit que de l'ASCII (CLAUDE.md, modifications documentaires).
@@ -176,24 +182,55 @@ async function buildReaderWorker() {
     const built = statSync(WORKER_TARGET).mtimeMs
     if (readerSources().every((file) => statSync(file).mtimeMs <= built)) return
   }
+  const { code, files } = await assemble('worker des lecteurs', WORKER_ENTRY, 'cjs')
+  const header = '// Généré par packages/plateforme/widgets/build.mjs : ne pas modifier, ne pas commiter.\n'
+  const inputs = `export const READER_WORKER_INPUTS = { files: ${JSON.stringify(files)}, digest: ${JSON.stringify(workerDigest(files))} }\n`
+  writeFileSync(WORKER_TARGET, `${header}${inputs}export const READER_WORKER_SOURCE = ${asciiLiteral(code)}\n`)
+  console.log(`worker des lecteurs : ${kb(Buffer.byteLength(code))}, ${files.length} sources, dans server/files/readers/worker/generated.ts`)
+}
+
+/** Le contrôle déjà assemblé vient-il des sources d'aujourd'hui ? Sa première ligne porte leur liste et leur empreinte. */
+function checkIsFresh() {
+  if (!existsSync(CHECK_TARGET)) return false
+  const inputs = /^export const CHECK_INPUTS = (.*)$/m.exec(readFileSync(CHECK_TARGET, 'utf8'))
+  const { files, digest } = inputs ? JSON.parse(inputs[1]) : { files: [], digest: '' }
+  return files.length > 0 && files.every((file) => existsSync(join(PACKAGE_ROOT, file))) && workerDigest(files) === digest
+}
+
+async function buildConnectorCheck() {
+  if (process.argv.includes('--if-missing') && checkIsFresh()) return
+  const { code, files } = await assemble('contrôle des connecteurs privés', CHECK_ENTRY, 'es')
+  // `package.json` épingle la bibliothèque des connecteurs, dont le profil est dans le script.
+  const sources = ['package.json', ...files]
+  const header = '// Généré par packages/plateforme/widgets/build.mjs : ne pas modifier, ne pas commiter.\n'
+  const inputs = `export const CHECK_INPUTS = ${JSON.stringify({ files: sources, digest: workerDigest(sources) })}\n`
+  writeFileSync(CHECK_TARGET, `${header}${inputs}${code}`)
+  console.log(`contrôle des connecteurs privés : ${kb(Buffer.byteLength(code))}, ${files.length} sources, dans cli/private-connector-check.generated.mjs`)
+}
+
+/**
+ * Un point d'entrée du serveur et tout ce qu'il importe, dépendances comprises, en un script : son code, et les sources
+ * du paquet qui y sont.
+ */
+async function assemble(what, entry, format) {
   const { build } = await import('vite')
   const output = await build({
     root: PACKAGE_ROOT,
     configFile: false,
     logLevel: 'warn',
-    // Tout dans le script, `fflate` compris : le worker n'a pas de `node_modules` à lui chez l'hôte.
+    // Tout dans le script, dépendances comprises : le worker n'a pas de `node_modules` à lui chez l'hôte.
     ssr: { noExternal: true, target: 'node' },
     build: {
-      ssr: WORKER_ENTRY,
+      ssr: entry,
       write: false,
       minify: false,
       target: 'node20',
       reportCompressedSize: false,
-      rollupOptions: { output: { format: 'cjs', inlineDynamicImports: true } },
+      rollupOptions: { output: { format, inlineDynamicImports: true }, onwarn: (warning, warn) => (zodAnnotation(warning) ? undefined : warn(warning)) },
     },
   })
   const chunks = (Array.isArray(output) ? output : [output]).flatMap((one) => one.output ?? []).filter((one) => one.type === 'chunk')
-  if (chunks.length !== 1) throw new Error(`worker des lecteurs : ${chunks.length} morceaux au lieu d'un`)
+  if (chunks.length !== 1) throw new Error(`${what} : ${chunks.length} morceaux au lieu d'un`)
   const [chunk] = chunks
   // Les sources du paquet assemblées dans le script, par leur chemin dans le paquet, barres obliques sur tout système :
   // sous Windows, Vite rend ses identifiants en barres obliques, la racine du paquet en barres inverses.
@@ -202,18 +239,16 @@ async function buildReaderWorker() {
     .map((id) => id.split(sep).join('/'))
     .filter((id) => id.startsWith(root) && !id.includes('/node_modules/'))
     .map((id) => id.slice(root.length))
-  const header = '// Généré par packages/plateforme/widgets/build.mjs : ne pas modifier, ne pas commiter.\n'
-  const inputs = `export const READER_WORKER_INPUTS = { files: ${JSON.stringify(files.sort())}, digest: ${JSON.stringify(workerDigest(files))} }\n`
-  writeFileSync(WORKER_TARGET, `${header}${inputs}export const READER_WORKER_SOURCE = ${asciiLiteral(chunk.code)}\n`)
-  console.log(`worker des lecteurs : ${kb(Buffer.byteLength(chunk.code))}, ${files.length} sources, dans server/files/readers/worker/generated.ts`)
+  return { code: chunk.code, files: files.sort() }
 }
 
-// Lancé seul (`node widgets/build.mjs`) : le bundle du paquet et le worker des lecteurs ; importé par la CLI, rien ne
+// Lancé seul (`node widgets/build.mjs`) : le bundle du paquet, le worker des lecteurs et le contrôle des connecteurs privés ; importé par la CLI, rien ne
 // court.
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
     await buildPackageBundle()
     await buildReaderWorker()
+    await buildConnectorCheck()
   } catch (error) {
     console.error(`widgets : build en échec : ${error?.message ?? error}`)
     process.exitCode = 1

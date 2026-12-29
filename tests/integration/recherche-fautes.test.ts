@@ -11,7 +11,7 @@ import fs from "fs"
 import path from "path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { withAnonSession } from "../../packages/plateforme/server/sql"
-import { NEVER_EXPORTED, TABLES } from "../../scripts/lib/org-transfer.mjs"
+import { EXPORTED, LEFT } from "../../packages/plateforme/cli/org-map.mjs"
 import { blockUuid, OTHER_ORG, type ContentNode, type Person } from "../helpers/reference-org"
 import type { ReferenceOrgSql } from "../helpers/reference-org-sql"
 import { adminAsCaller } from "../helpers/admin-sql"
@@ -305,7 +305,7 @@ describe.skipIf(!ready)(
         select grantee, privilege_type as privilege from information_schema.role_table_grants
          where table_schema = 'platform' and table_name = 'lexicon' and grantee in ('anon', 'authenticated') order by 1, 2`
       expect(grants).toEqual([{ grantee: "authenticated", privilege: "SELECT" }])
-      expect({ exported: TABLES.some((spec) => spec.name === "lexicon"), never: NEVER_EXPORTED.includes("lexicon") }).toEqual({ exported: false, never: true })
+      expect({ exported: EXPORTED.some((table) => table.name === "lexicon"), left: "lexicon" in LEFT }).toEqual({ exported: false, left: true })
     })
   },
 )

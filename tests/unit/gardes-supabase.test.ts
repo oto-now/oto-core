@@ -34,7 +34,6 @@ const MIXED: Record<string, string> = {
   "tests/integration/oauth-consent-page.test.tsx": "one describe drives the OAuth server of Supabase",
   "tests/integration/platform-staff-script.test.ts": "one describe runs the script in its Supabase mode",
   "tests/unit/server-oauth.test.ts": "one describe drives the OAuth server of Supabase",
-  "tests/integration/org-transfer.test.ts": "one describe reads a real Auth account through the admin API; the rest is portable",
   "tests/integration/demo-seed.test.ts": "the smoke test and the guard run the Demo script in its Supabase mode, E2E account by the Auth admin API (the replayed sections are portable)",
   "tests/integration/test-cleanup.test.ts": "the smoke test runs the script, which lists and deletes Auth accounts (forgetting members without an account is portable)",
 }

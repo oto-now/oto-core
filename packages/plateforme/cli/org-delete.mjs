@@ -236,9 +236,9 @@ export function reportLines(report) {
  * Le bucket de la commande : celui des cinq variables ; aucun avec `--without-storage`, refusé si elles sont posées.
  * @param {Record<string, string | undefined>} env
  * @param {boolean} withoutStorage
- * @returns {Bucket | null}
+ * @returns {import("./storage.mjs").CommandStore | null}
  */
-function commandStore(env, withoutStorage) {
+export function commandStore(env, withoutStorage) {
   const config = storageConfig(env)
   if (withoutStorage) {
     if (config) throw new OrgDeleteRefusal(`--without-storage, mais ${STORAGE_VARIABLES.join(', ')} sont posées`)

@@ -179,7 +179,7 @@ compte supprimé du tableau de bord. Un script la lit dans les copies de `platfo
 qui suit son passage (les organisations qu'elle sert : `staleStaff` de `scripts/test-cleanup.mjs`),
 jamais par une date que la fixture écrit (`added_at`, que la base admin des fixtures pose au 1er
 septembre). **Vérifiable :** `rg -n "getUserById" scripts` ne trouve que des appels qui tiennent le
-compte absent (404, `org-export.mjs`), et le test de fumée de `platform:staff` joue `list` pendant
+compte absent (404), et le test de fumée de `platform:staff` joue `list` pendant
 qu'une personne sans compte est de l'équipe plateforme.
 
 ## Droits dans le service

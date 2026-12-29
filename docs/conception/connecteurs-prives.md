@@ -256,12 +256,10 @@ l'administration et l'écran.
 
 ### Suppression et transfert
 
-Les trois tables partent avec l'organisation (`oto-platform org delete`) et ne sont jamais
-exportées, comme l'API de l'hôte : sur un hôte cible, l'équipe plateforme relit la définition et la réenregistre, et un
-administrateur enregistre de nouveau l'application OAuth. Les
-comptes et les activations d'un connecteur privé, et les lignes qui nomment un de ces comptes, restent aussi hors de
-l'export (`notPrivate` de `scripts/lib/org-transfer.mjs`) : sur l'hôte cible, la définition réenregistrée tire une autre
-clé, que ces lignes ne retrouveraient jamais, et une clé absente de `platform.connectors` y est refusée.
+Les trois tables partent avec l'organisation (`oto-platform org delete`). Son export (`org export`) porte les connecteurs,
+leurs versions et l'identifiant de leur application OAuth, jamais son secret. L'import (`org import`) reprend les
+définitions sous une clé interne neuve, leurs activations fermées et leurs comptes désactivés, sans clé ; l'application
+OAuth s'enregistre de nouveau. La définition servie est contrôlée à l'import comme à son enregistrement ; refusée, le connecteur arrive retiré.
 
 ## Décisions et alternatives écartées
 

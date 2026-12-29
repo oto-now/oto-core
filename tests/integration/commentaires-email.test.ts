@@ -169,6 +169,21 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     expect(await stateOf("marc")).toEqual({ items: [], mailed: false })
   })
 
+  it("should send nothing of a comment older than its organisation, not even to a person who joins later, and send the next one", async () => {
+    const there = await page("Reprise")
+    const old = await post("lea", { path: there.path, text: "Un commentaire repris." })
+    await fx.admin`update platform.comments c set created_at = o.created_at - interval '1 second' from platform.orgs o where o.id = c.org_id and c.id = ${old.comment}`
+    expect((await pass(new Date())).mails).toEqual([])
+    // Une personne arrivée depuis, qui gère la page.
+    await fx.addRule({ orgId: o.org.id, nodeId: there.id, userId: o.people.ada.id, level: "manage" })
+    expect((await pass(new Date())).mails).toEqual([])
+    await post("claire", { path: there.path, thread: old.thread, text: "Une réponse neuve." })
+    const { mails } = await pass(new Date())
+    expect(to(mails, "lea")).toHaveLength(1)
+    expect(to(mails, "lea")[0].text).toContain("Une réponse neuve.")
+    expect(mails.map((mail) => mail.text).join()).not.toContain("Un commentaire repris.")
+  })
+
   it("should send nothing of a page to a person who no longer reads it (AC3)", async () => {
     await fresh()
     const [lost, read] = [await page("Page retirée à Marc"), await page("Page que Marc lit")]

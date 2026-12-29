@@ -27,8 +27,6 @@
     "demo:seed": "node scripts/demo-seed.mjs",
     "demo:editeur": "vite --config tests/editeur-riche/vite.config.ts --host --open",
     "test:editeur": "playwright test --config tests/editeur-riche/playwright.config.ts",
-    "org:export": "node scripts/org-export.mjs",
-    "org:import": "node scripts/org-import.mjs",
     "oauth:clients": "node scripts/oauth-clients.mjs",
     "auth:settings": "node scripts/supabase-auth-settings.mjs",
     "data-api:close": "node scripts/supabase-data-api.mjs",
