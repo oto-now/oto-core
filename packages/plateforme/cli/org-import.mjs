@@ -3,7 +3,8 @@
  * (`administration-et-cellule.md` § Export et import d'une organisation). Sans `--yes`, vérifie tout et n'écrit rien.
  *
  * Ce que la copie n'apporte jamais : un accès. Les personnes ne sont rapprochées que par l'adresse sous laquelle elles
- * se sont déjà connectées à cette instance, les autres sont absentes ; les liens publics arrivent fermés, les comptes et
+ * se sont déjà connectées à cette instance, les autres sont absentes ; chacune entre simple membre, sauf
+ * les administrateurs que l'opérateur nomme (`--admin`) ; les liens publics arrivent fermés, les comptes et
  * les connecteurs éteints, sans clé ; ni invitation, ni accès de l'équipe de l'instance, ni entrée par domaine. La
  * base s'écrit en une transaction, après les fichiers joints : un échec retire ceux qui sont partis.
  */
@@ -22,7 +23,7 @@ const PREFIX = /^[a-z][a-z0-9]{1,11}$/
 /**
  * @typedef {import('postgres').Sql} Sql
  * @typedef {import('./storage.mjs').CommandStore} Store
- * @typedef {{ dir: string, slug: string, prefix: string, name?: string, by?: string, apply: boolean }} ImportRequest
+ * @typedef {{ dir: string, slug: string, prefix: string, name?: string, by?: string, admins?: string[], apply: boolean }} ImportRequest
  * @typedef {import('./org-import-rows.mjs').Loaded} Loaded
  */
 
@@ -55,6 +56,15 @@ async function matchPeople(sql, addresses) {
     people.set(from, { id, email })
   }
   return people
+}
+
+/** Les administrateurs que l'opérateur nomme sont de ceux que le dossier et l'instance ont en commun. */
+function namedAdmins(/** @type {string[]} */ named, /** @type {Map<string, { email: string }>} */ people) {
+  const matched = new Set([...people.values()].map(({ email }) => email))
+  const admins = new Set(named.map((address) => address.trim().toLowerCase()))
+  const unknown = [...admins].filter((address) => !matched.has(address))
+  if (unknown.length > 0) throw new OrgImportRefusal(`--admin : ${unknown.join(', ')} n'est pas un membre rapproché`)
+  return admins
 }
 
 /** Insère des lignes : les colonnes de la carte seules, chaque valeur lue par la base au type de sa colonne. */
@@ -112,6 +122,10 @@ async function writeRows(/** @type {Sql} */ sql, /** @type {any} */ { folder, lo
     // La liste commune ne porte que sa clé interne, qui est aussi son libellé (`keepDeclaredConnector`).
     if (table.name === 'private_connectors') await sql`insert into platform.connectors (name, label) select name, name from platform.private_connectors where org_id = ${org.id} on conflict (name) do nothing`
   }
+  // Aucun commentaire repris ne prévient personne : l'email groupé (`comments notify`) les croirait nouveaux.
+  await sql`
+    insert into platform.comment_mail_items (comment_id, user_id, org_id, sent_at)
+    select c.id, m.user_id, c.org_id, now() from platform.comments c join platform.members m on m.org_id = c.org_id where c.org_id = ${org.id}`
   for (const { id } of people.values()) await sql`select platform.ensure_private_space(${org.id}, ${id})`
   await sql`insert into platform.admin_journal ${sql({ user_id: staff, method: 'cli', tool: 'org', op: 'import', org_id: org.id, target: `org:${org.slug}`, args: sql.json({ membres: people.size }), duration_ms: Date.now() - started })}`
   return { counts, moved }
@@ -141,16 +155,18 @@ export async function importOrg({ sql, store }, request) {
   const attached = [...held.files].filter((id) => folder.hasObject(id)).length
   if (!store && attached > 0) throw new OrgImportRefusal(`--without-storage, mais le dossier porte ${attached} fichier(s) joint(s) : posez ${STORAGE_VARIABLES.join(', ')}`)
   const people = await matchPeople(sql, addresses)
+  const admins = namedAdmins(request.admins ?? [], people)
   const connectors = new Set((await sql`select name from platform.connectors where name !~ '^custom_[0-9a-f]{8}$'`).map((row) => row.name))
   const org = { id: /** @type {string} */ (ids.get([...held.orgs][0])), slug: request.slug, prefix: request.prefix, name: request.name }
-  const report = { org, applied: request.apply, attached, missing: held.files.size - attached, members: people.size, absent: members.size - people.size, ids }
+  const matched = [...people].map(([from, { email }]) => ({ email, .../** @type {{ admin: boolean, leads: number }} */ (members.get(from)), entersAdmin: admins.has(email) }))
+  const report = { org, applied: request.apply, attached, missing: held.files.size - attached, matched, members: people.size, absent: members.size - people.size, ids }
   if (!request.apply) return { ...report, counts: null, moved: 0 }
 
   /** @type {string[]} */
   const sent = []
   try {
     if (store) await sendObjects({ folder, ids, orgId: org.id, store }, sent)
-    const loader = rowLoader({ folder, ids, held, people, connectors, org })
+    const loader = rowLoader({ folder, ids, held, people, connectors, admins, org })
     const written = await sql.begin((tx) => writeRows(/** @type {any} */ (tx), { folder, loader, ids, people, org, staff, started }))
     return { ...report, ...written }
   } catch (error) {
@@ -166,11 +182,20 @@ export function importLines(report) {
   const { org, counts } = report
   const people = `  membres : ${report.members} rapproché(s) par leur adresse, ${report.absent} absent(s) de cette instance (à inviter)`
   const files = `  fichiers joints : ${report.attached}${report.missing > 0 ? `, ${report.missing} absent(s) du dossier` : ''}`
-  if (!counts) return [`org import : dossier vérifié ; rien n'est écrit sans --yes. Serait créée : ${org.slug}.`, people, files]
+  const admins = report.matched.filter((one) => one.entersAdmin).length
+  const ruled = admins > 0 ? `  administrateurs : ${admins}` : '  aucun administrateur : les nommer avec --admin <email>'
+  if (!counts) {
+    const each = report.matched.map((one) => {
+      const leads = one.leads > 0 ? `, responsable de ${one.leads} équipe(s)` : ''
+      return `    ${one.email} : ${one.admin ? 'administrateur' : 'membre'}${leads} dans le dossier ; entrerait ${one.entersAdmin ? 'administrateur' : 'simple membre'}`
+    })
+    return [`org import : dossier vérifié ; rien n'est écrit sans --yes. Serait créée : ${org.slug}.`, people, ...each, ruled, files]
+  }
   return [
     `org import : organisation ${org.slug} créée (${org.id}).`,
     ...Object.entries(counts).map(([name, count]) => `  ${name} : ${count.written} ligne(s)${count.skipped > 0 ? `, ${count.skipped} laissée(s)` : ''}`),
     people,
+    ruled,
     files,
     ...(report.moved > 0 ? [`  ${report.moved} page(s) dont le dossier était privé, rangée(s) à la racine`] : []),
     `  jamais importées : ${EXPORTED.filter((table) => table.load.left).map((table) => table.name).join(', ')}`,

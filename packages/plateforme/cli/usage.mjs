@@ -16,7 +16,7 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
         oto-platform origins forget [--db-url <url>] --org <slug> [--yes] < nom.txt
         oto-platform org delete [--db-url <url>] --org <slug> [--yes --by <email>] [--without-storage]
         oto-platform org export [--db-url <url>] --org <slug> --out <dossier> --by <email> --public-key <fichier> --contact <adresse> [--reason <motif>] [--request <référence>] [--private-space <email>] [--dry-run] [--without-storage]
-        oto-platform org import [--db-url <url>] --in <dossier> --org <slug> --prefix <préfixe> [--name <nom>] [--yes --by <email>] [--without-storage]
+        oto-platform org import [--db-url <url>] --in <dossier> --org <slug> --prefix <préfixe> [--name <nom>] [--admin <email> …] [--yes --by <email>] [--without-storage]
         oto-platform access open [--db-url <url>] --org <slug> --email <collègue> --reason <motif> [--yes --by <email>]
         oto-platform access date [--db-url <url>] [--yes --by <email>]
         oto-platform access leave [--db-url <url>] --email <collègue> [--yes --by <email>]
@@ -191,17 +191,19 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
                        sans --private-space
     --without-storage  hôte sans stockage ; refusé si l'organisation porte un fichier joint
 
-  org import [--db-url <url>] --in <dossier> --org <slug> --prefix <préfixe> [--name <nom>] [--yes --by <email>] [--without-storage]
+  org import [--db-url <url>] --in <dossier> --org <slug> --prefix <préfixe> [--name <nom>] [--admin <email> …] [--yes --by <email>] [--without-storage]
     Crée une organisation neuve depuis l'export d'une autre, archive déchiffrée et ouverte dans un dossier. Vérifie
-    tailles, empreintes et références, puis dit ce qui viendrait ; sans --yes, n'écrit rien. Chaque contenu reçoit un
-    nouvel identifiant. Une personne n'est rapprochée que par l'adresse sous laquelle elle s'est déjà connectée ici.
-    Rien ne s'ouvre : liens publics fermés, connecteurs et comptes éteints, sans clé. L'archive d'un espace privé ne
-    s'importe pas.
+    tailles, empreintes et références, puis dit ce qui viendrait, avec chaque personne rapprochée et son rôle dans le
+    dossier ; sans --yes, n'écrit rien. Chaque contenu reçoit un nouvel identifiant. Une personne n'est rapprochée que
+    par l'adresse sous laquelle elle s'est déjà connectée ici ; elle entre simple membre, et reprend sa place dans ses
+    équipes. Ne reprend ni lien public, ni compte connecté, ni accès de l'équipe de l'instance. Aucun commentaire repris
+    ne part par email. L'archive d'un espace privé ne s'importe pas.
     --db-url           adresse de la base sans mot de passe (Adresse de la base, ci-dessus)
     --in               le dossier qui contient manifeste.json
     --org              slug de l'organisation à créer
     --prefix           préfixe de ses outils
     --name             son nom (défaut : celui de l'export)
+    --admin            adresse d'une personne rapprochée qui entre administrateur ; se répète. Sans elle, personne
     --yes              importe (sans lui, rien n'est écrit)
     --by               email d'un membre de l'équipe plateforme (platform_staff) ; exigé avec --yes
     --without-storage  hôte sans stockage ; refusé si l'export porte un fichier joint

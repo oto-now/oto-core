@@ -12,6 +12,8 @@ export const LOADED = EXPORTED.filter((table) => !table.load.left)
 const PRIVATE_CONNECTOR = /^custom_[0-9a-f]{8}$/
 /** Tout ce qui peut être un identifiant du dossier, où qu'il soit dans une ligne : colonne, contenu, provenance. */
 const IDENTIFIERS = /[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|\b(?:custom|sim)_[0-9a-f]{8}\b/g
+/** Les réglages d'une organisation qui entrent ; l'entrée ouverte à un domaine d'adresses se rouvre par un administrateur. */
+const SETTINGS = ['domains', 'routing']
 const NEW_KEY = { uuid: () => randomUUID(), sim: () => `sim_${randomBytes(4).toString('hex')}` }
 const KEY_SHAPE = { uuid: UUID, sim: /^sim_[0-9a-f]{8}$/ }
 
@@ -32,6 +34,21 @@ function parsed(line, name) {
   throw new OrgImportRefusal(`${name} : une ligne n'est pas un enregistrement JSON`)
 }
 
+/**
+ * Une ligne aux identifiants neufs. Le remplacement porte sur la valeur lue, texte et noms de champs, quelle que soit la
+ * façon dont le fichier l'écrit ; un nombre que JavaScript arrondirait garde ses chiffres.
+ * @param {string} line @param {(text: string) => string} rename
+ */
+function renamedLine(line, rename) {
+  const value = JSON.parse(line, (/** @type {string} */ _key, /** @type {any} */ one, /** @type {any} */ { source }) => {
+    if (typeof one === 'string') return rename(one)
+    if (typeof one === 'number') return String(one) === source ? one : /** @type {any} */ (JSON).rawJSON(source)
+    if (one === null || typeof one !== 'object' || Array.isArray(one) || /** @type {any} */ (JSON).isRawJSON(one)) return one
+    return Object.keys(one).some((name) => rename(name) !== name) ? Object.fromEntries(Object.entries(one).map(([name, inner]) => [rename(name), inner])) : one
+  })
+  return JSON.stringify(value)
+}
+
 /** Les enregistrements d'un fichier du dossier, l'un après l'autre. */
 export async function* rowsOf(/** @type {Folder} */ folder, /** @type {string} */ name) {
   for await (const page of folder.pages(name)) for (const line of page) yield parsed(line, name)
@@ -49,7 +66,8 @@ function keepKey(/** @type {ExportedTable} */ table, /** @type {any} */ row, /**
 }
 
 /**
- * Première lecture du dossier : ses identifiants, chacun avec le sien, neuf, et les adresses de ses membres.
+ * Première lecture du dossier : ses identifiants, chacun avec le sien, neuf, les adresses de ses membres, leur rôle, et
+ * combien d'équipes chacun dirige.
  * @param {Folder} folder
  */
 export async function readIdentifiers(folder) {
@@ -57,12 +75,15 @@ export async function readIdentifiers(folder) {
   const ids = new Map()
   /** @type {Record<string, Set<string>>} */
   const held = {}
-  const members = new Set()
+  /** @type {Map<string, { admin: boolean, leads: number }>} */
+  const members = new Map()
   for (const table of LOADED) {
     held[table.name] = new Set()
-    if (!table.newKey && table.name !== 'members') continue
+    if (!table.newKey && table.name !== 'members' && table.name !== 'team_members') continue
     for await (const row of rowsOf(folder, tableFile(table.name))) {
-      if (table.name === 'members') members.add(row.user_id)
+      if (table.name === 'members') members.set(row.user_id, { admin: row.role === 'admin', leads: 0 })
+      const lead = table.name === 'team_members' && row.role === 'lead' && members.get(row.user_id)
+      if (lead) lead.leads += 1
       if (table.newKey) keepKey(table, row, { ids, held: held[table.name] })
     }
   }
@@ -76,11 +97,12 @@ export async function readIdentifiers(folder) {
 }
 
 /**
- * Le travail d'une ligne. `people` : l'identifiant, ici, de chaque membre rapproché ; `connectors` : ceux de l'instance.
+ * Le travail d'une ligne. `people` : l'identifiant, ici, de chaque membre rapproché ; `connectors` : ceux de l'instance ;
+ * `admins` : les adresses que l'opérateur nomme administrateurs.
  * @param {{ folder: Folder, ids: Map<string, string>, held: Record<string, Set<string>>, people: Map<string, { id: string, email: string }>,
- *   connectors: Set<string>, org: { id: string, slug: string, prefix: string, name?: string } }} context
+ *   connectors: Set<string>, admins: Set<string>, org: { id: string, slug: string, prefix: string, name?: string } }} context
  */
-export function rowLoader({ folder, ids, held, people, connectors, org }) {
+export function rowLoader({ folder, ids, held, people, connectors, admins, org }) {
   const renamed = new Map([...ids, ...[...people].map(([from, to]) => /** @type {const} */ ([from, to.id]))])
   const rename = (/** @type {string} */ text) => text.replace(IDENTIFIERS, (id) => renamed.get(id) ?? id)
   /** @type {Record<string, Set<string>>} */
@@ -89,24 +111,29 @@ export function rowLoader({ folder, ids, held, people, connectors, org }) {
 
   /** Ce qu'une table change à ses lignes ; `null` : la ligne n'entre pas. @type {Record<string, (row: any) => Record<string, any> | null>} */
   const RULES = {
-    // L'entrée ouverte à un domaine d'adresses se rouvre par un administrateur ; les réglages de l'équipe de l'instance aussi.
     orgs: (row) => {
-      const settings = Object.fromEntries(Object.entries(row.settings ?? {}).filter(([setting]) => setting !== 'open_entry'))
+      const settings = Object.fromEntries(Object.entries(row.settings ?? {}).filter(([setting]) => SETTINGS.includes(setting)))
       return { slug: org.slug, prefix: org.prefix, flags: {}, settings, ...(org.name ? { name: org.name } : {}) }
     },
     teams: () => ({ root_node_id: null, lead_user_id: null }),
-    // L'adresse est celle que l'instance connaît, jamais celle du dossier.
-    members: (row) => ({ email: people.get(row.user_id)?.email, default_team_id: null, last_sign_in_at: null }),
+    // L'adresse est celle que l'instance connaît, jamais celle du dossier ; le rôle, celui que l'opérateur donne.
+    members: (row) => ({ email: people.get(row.user_id)?.email, role: admins.has(people.get(row.user_id)?.email ?? '') ? 'admin' : 'member', default_team_id: null, last_sign_in_at: null }),
     accounts: (row) => (connects(row) ? { status: 'disabled', status_reason: 'Importé : saisir une clé pour l’ouvrir.', ...shared(row) } : null),
     connector_activations: (row) => (connects(row) ? { state: 'inactive' } : null),
     sim_outbox: (row) => (connects(row) ? {} : null),
     nodes: (row) => shared(row),
     files: (row) => (folder.hasObject(row.id) ? {} : null),
+    // Une personne qui n'est pas ici n'est pas mentionnée.
+    comments: (row) => ({ mentions: (Array.isArray(row.mentions) ? row.mentions : []).flatMap((/** @type {any} */ who) => people.get(who)?.id ?? []) }),
     node_shares: (row) => ({ revoked_at: row.revoked_at ?? now }),
     // Le bloc d'un fil a pu être effacé depuis : le fil garde une ancre, qui ne désigne rien.
     comment_threads: (row) => ({ block_id: row.block_id === null ? null : held.blocks.has(row.block_id) ? ids.get(row.block_id) : randomUUID() }),
   }
-  const connects = (/** @type {any} */ row) => connectors.has(row.connector) || ids.has(row.connector)
+  /** Le connecteur existe ici, ou le dossier l'apporte. Un connecteur privé d'ailleurs serait celui d'une autre organisation. */
+  const connects = (/** @type {any} */ row) => {
+    if (PRIVATE_CONNECTOR.test(row.connector) && !ids.has(row.connector)) throw new OrgImportRefusal('le dossier désigne un connecteur privé qu’il ne porte pas')
+    return connectors.has(row.connector) || ids.has(row.connector)
+  }
   const shared = (/** @type {any} */ row) => {
     if (row.owner_kind === 'user') throw new OrgImportRefusal('le dossier porte un contenu privé : un export d’organisation n’en a pas')
     return {}
@@ -145,7 +172,7 @@ export function rowLoader({ folder, ids, held, people, connectors, org }) {
       const row = parsed(line, table.name)
       const over = overrides(table, row)
       if (!over && table.newKey) skipped[table.name].add(row.id)
-      return { row, loaded: over ? { line: rename(line), over } : null }
+      return { row, loaded: over ? { line: renamedLine(line, rename), over } : null }
     },
   }
 }

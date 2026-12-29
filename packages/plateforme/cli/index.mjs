@@ -55,6 +55,7 @@ const OPTIONS = {
   in: { type: 'string' },
   prefix: { type: 'string' },
   name: { type: 'string' },
+  admin: { type: 'string', multiple: true },
   help: { type: 'boolean', short: 'h' },
 }
 // Options de chaque sous-commande : celle d'une autre y est une option inconnue.
@@ -71,7 +72,7 @@ const COMMANDS = {
   org: {
     delete: ['db-url', 'org', 'by', 'yes', 'without-storage'],
     export: ['db-url', 'org', 'out', 'by', 'public-key', 'reason', 'request', 'contact', 'private-space', 'dry-run', 'without-storage'],
-    import: ['db-url', 'in', 'org', 'prefix', 'name', 'by', 'yes', 'without-storage'],
+    import: ['db-url', 'in', 'org', 'prefix', 'name', 'admin', 'by', 'yes', 'without-storage'],
   },
   access: { open: ['db-url', 'org', 'email', 'reason', 'by', 'yes'], date: ['db-url', 'by', 'yes'], leave: ['db-url', 'email', 'by', 'yes'], 'own-org': ['db-url', 'org', 'by', 'yes'], count: ['db-url'] },
   'private-connector': { 'purge-version': ['db-url', 'org', 'namespace', 'version', 'place', 'by', 'yes'] },
@@ -156,7 +157,7 @@ async function runOrg(options) {
   }
   if (options.subcommand === 'import') {
     const { orgImportCommand } = await import('./org-import.mjs')
-    return orgImportCommand({ ...common, request: { dir: options.in, slug, prefix: options.prefix, name: options.name, by, apply: options.yes === true } })
+    return orgImportCommand({ ...common, request: { dir: options.in, slug, prefix: options.prefix, name: options.name, admins: options.admin, by, apply: options.yes === true } })
   }
   const { orgDeleteCommand } = await import('./org-delete.mjs')
   return orgDeleteCommand({ ...common, org: slug, by, yes: options.yes === true })
