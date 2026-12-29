@@ -193,5 +193,6 @@ export const LEFT = {
   comment_mail_items: 'suivi technique des courriels',
   file_removals: 'file technique du stockage',
   erased_files: 'traces techniques de fichiers effacés',
+  node_favorites: 'les favoris de chacun, que personne d’autre ne voit',
   platform_orgs: 'marque interne de l’équipe de l’instance',
 }

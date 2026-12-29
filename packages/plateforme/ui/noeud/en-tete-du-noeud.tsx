@@ -155,6 +155,7 @@ export function EnTeteDuNoeud({ vue, titre, arbre, equipes, handle, prefixeDesPa
         access={
           <ActionsDuNoeud
             chemin={vue.path}
+            titre={titre}
             telechargement={telechargement}
             genre={genreModifiable(vue, titre, arbre, modifiable)}
             tableau={tableauModifiable(vue, modifiable)}

@@ -1,9 +1,9 @@
 // Session OIDC de l'hôte de référence (E01-S11 partie b, ADR-012 § 1). Hors Supabase, la personne se
 // connecte chez l'émetteur de l'hôte (fiche D79) ; l'hôte garde ses jetons dans un cookie chiffré
-// (`PLATFORM_SESSION_SECRET`, AES-GCM), que les écrans et la route de l'API lisent et que le middleware
+// (`PLATFORM_SESSION_SECRET`, AES-GCM), que les écrans et la route de l'API lisent et que le proxy
 // rafraîchit, et sert les trois routes `/auth/oidc/*`. Sans ce module, personne ne se connecte aux
 // écrans hors Supabase, et la route de l'API n'a aucun jeton à passer au paquet. Les échanges avec
-// l'émetteur sont dans `oidc-client.ts`. Chargé par le middleware (Edge) : aucune API propre à Node.
+// l'émetteur sont dans `oidc-client.ts`. Chargé par `src/proxy.ts` ; API du web seulement, comme lui.
 import { NextResponse, type NextRequest } from "next/server"
 import { z } from "zod"
 import {

@@ -18,6 +18,7 @@ import { RailItem } from "./layout"
 import { cx } from "./outils"
 import { DropdownMenu, type MenuItem } from "./overlays"
 import { Avatar, IconButton, Kbd } from "./primitives"
+import { Tooltip } from "./tooltip"
 
 /** Le menu de création coiffé de sa destination : « Dans <l'espace> ». */
 export function menuDeCreation(items: MenuItem[], ou: string): MenuItem[] {
@@ -88,10 +89,10 @@ export function RailSection({ label, addLabel, addItems, as, to, expanded, onTog
   )
 }
 
-type RailSearchProps = Omit<ComponentProps<"label">, "onSelect"> & { label?: string; placeholder?: string; shortcut?: string; onOpen?: () => void }
+type RailSearchProps = Omit<ComponentProps<"label">, "onSelect"> & { label?: string; placeholder?: string; shortcut?: string; onOpen?: () => void; /** La loupe seule, le raccourci en infobulle : la recherche sur la ligne d'un autre bloc. */ compact?: boolean }
 
 /** Le déclencheur de la recherche : un champ en lecture seule, le clic, Entrée ou ⌘K (sur toute la fenêtre) ouvrent. */
-export function RailSearch({ label = "Rechercher", placeholder = "Rechercher", shortcut = "⌘K", onOpen, className, ...rest }: RailSearchProps) {
+export function RailSearch({ label = "Rechercher", placeholder = "Rechercher", shortcut = "⌘K", onOpen, compact = false, className, ...rest }: RailSearchProps) {
   const ouvrir = useRef(onOpen)
   useEffect(() => {
     ouvrir.current = onOpen
@@ -107,6 +108,16 @@ export function RailSearch({ label = "Rechercher", placeholder = "Rechercher", s
     window.addEventListener("keydown", surTouche)
     return () => window.removeEventListener("keydown", surTouche)
   }, [])
+
+  if (compact) {
+    return (
+      <Tooltip content={`${label} (${shortcut})`} side="bottom">
+        <IconButton label={label} size="sm" onClick={() => onOpen?.()}>
+          <AnimatedIcon as={MagnifyingGlass} anim="magnify" size="xs" />
+        </IconButton>
+      </Tooltip>
+    )
+  }
 
   return (
     <label {...rest} className={cx("oto-rail-search", className)}>
@@ -150,7 +161,7 @@ export function RailAccount({ name, email, avatarSrc, items }: { name: string; e
           variant="account"
           label={name}
           aria-label={`Compte : ${name}. Ouvrir le menu`}
-          icon={<Avatar name={name} src={avatarSrc} size="sm" self />}
+          icon={<Avatar name={name} src={avatarSrc} size="xs" self />}
           end={<AnimatedIcon as={CaretUp} size="xs" />}
         />
       }

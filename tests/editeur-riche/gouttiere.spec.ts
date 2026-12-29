@@ -174,7 +174,7 @@ test("« Voir le code » d'un diagramme déplie son code sous le dessin, sans ca
   const voir = diagramme.getByText("Voir le code")
   await expect(voir).toBeVisible({ timeout: 15_000 })
   await voir.click()
-  const code = diagramme.locator("details.oto-diagramme-code")
+  const code = diagramme.locator("details.oto-repli")
   await expect(code).toHaveAttribute("open", "")
   const dessin = diagramme.locator(".oto-editeur-diagramme-lu svg").first()
   await expect(dessin).toBeVisible()

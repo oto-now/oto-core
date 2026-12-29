@@ -17,22 +17,27 @@
 // segment tiré de son nom. La page importée s'ouvre, avec l'encart des éléments gardés en texte (AC-a2), annoncé par
 // la région de statut du rail et retiré quand la personne ouvre une autre adresse.
 // Retiré : poignées `doc_id`, projection du rail, messages propres au serveur d'Oto.
-import { useCallback, useMemo, useRef, useState, type ReactNode } from "react"
+import { lazy, Suspense, useCallback, useMemo, useRef, useState, type ReactNode } from "react"
 import { UploadSimple } from "@phosphor-icons/react/dist/csr/UploadSimple"
 import { nodePathSchema, type TreeNode } from "../../schemas"
 import { appelerPlateforme, estUnInterblocage, type ErreurPlateforme } from "../api/client"
 import { messageDErreur } from "../api/messages"
 import { RACINE } from "../arbre/depuis-l-arbre"
+import { Dialog } from "../ds/react/dialog"
 import { AnimatedIcon, type Glyphe } from "../ds/react/icon"
 import type { MenuItem } from "../ds/react/overlays"
 import { Alert } from "../ds/react/primitives"
 import { useHote } from "../hote/navigation"
 import { useRafraichir } from "../hote/rafraichir"
 import { GLYPHES } from "./arbre-du-rail"
-import { ImportDeFichier, type ImportFait } from "./import-de-fichier"
 import { aplatir } from "./freres"
 import { CREATION, IMPORT } from "./libelles"
+import type { ImportFait } from "./import-de-fichier"
 import { useAdresseCourante } from "./noeud-ouvert"
+
+// Le dialogue d'import se charge à son ouverture : chargé avec le rail, il entrait dans le JavaScript de chaque page du
+// tableau de bord, au-delà de son budget (`performance-patterns.md § Bundle Size`, job `packed-host-build`).
+const ImportDeFichier = lazy(() => import("./import-de-fichier").then((module) => ({ default: module.ImportDeFichier })))
 
 type Genre = "page" | "table" | "procedure"
 
@@ -212,12 +217,22 @@ export function useMenuDeCreation(prefixe: string, pris: ReadonlySet<string>, mo
           </Alert>
         )}
         {importation && (
-          <ImportDeFichier
-            cible={{ genre: "sous", parent: importation.cible.parent, nom: importation.cible.nom, adresses: (segment) => adressesAEssayer(importation.cible.parent, pris, segment) }}
-            fichier={importation.fichier}
-            fermer={() => setImportation(null)}
-            termine={importe}
-          />
+          <Suspense
+            fallback={
+              <Dialog open onClose={() => setImportation(null)} title={IMPORT.titre} size="lg">
+                <p role="status" aria-busy="true">
+                  {IMPORT.ouverture}
+                </p>
+              </Dialog>
+            }
+          >
+            <ImportDeFichier
+              cible={{ genre: "sous", parent: importation.cible.parent, nom: importation.cible.nom, adresses: (segment) => adressesAEssayer(importation.cible.parent, pris, segment) }}
+              fichier={importation.fichier}
+              fermer={() => setImportation(null)}
+              termine={importe}
+            />
+          </Suspense>
         )}
       </>
     ),

@@ -5,9 +5,9 @@
 // (`uploads-patterns.md § Côté composant`). Le fichier est lu par le navigateur, jamais téléversé (HN-E10S01-1) :
 // un `.md` devient une page publiée (titre, résumé, morceaux de `readPageMarkdown` ; écrire publie, E11-S02) ;
 // un `.csv`, un tableau nouveau ou les lignes d'un tableau existant (`import-csv.tsx`). Ouvert par le « + » du rail, par un fichier lâché
-// sur une ligne du rail (`DeposerSurLeRail`), ou sur un tableau (`DepotSurLeTableau`). Sans lui, un fichier ne se
+// sur une ligne du rail (`fichier-lache.ts`), ou sur un tableau (`DepotSurLeTableau`). Sans lui, un fichier ne se
 // range qu'à travers un assistant.
-import { createContext, useEffect, useId, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react"
+import { useEffect, useId, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react"
 import { UploadSimple } from "@phosphor-icons/react/dist/csr/UploadSimple"
 import { fileExtension, IMPORT_COLUMNS_MAX, IMPORT_FILE_BYTES_MAX, IMPORT_ROWS_MAX, PAGE_MAX, readPageMarkdown, segmentOf, type TableHeader } from "../../schemas"
 import { chars } from "../../schemas/blocks"
@@ -18,6 +18,7 @@ import { Alert, Button } from "../ds/react/primitives"
 import { nombreLisible } from "../format/nombres"
 import { useRafraichir } from "../hote/rafraichir"
 import { importerUnePage } from "./envoi-d-import"
+import { aDesFichiers } from "./fichier-lache"
 import { ReglagesDuCsv } from "./import-csv"
 import { IMPORT } from "./libelles"
 
@@ -34,12 +35,6 @@ type Lu = { genre: "md"; nom: string; texte: string } | { genre: "csv"; nom: str
 const MEGAOCTETS = nombreLisible(IMPORT_FILE_BYTES_MAX / (1024 * 1024))
 const LIMITES = IMPORT.limites(nombreLisible(IMPORT_ROWS_MAX), nombreLisible(IMPORT_COLUMNS_MAX), MEGAOCTETS)
 const LIMITES_DU_TABLEAU = IMPORT.limitesDuTableau(nombreLisible(IMPORT_ROWS_MAX), MEGAOCTETS)
-
-/** Un glisser qui porte un fichier, pas une ligne du rail : `dataTransfer.types` contient `Files`. */
-export const aDesFichiers = (evenement: DragEvent) => Array.from(evenement.dataTransfer?.types ?? []).includes("Files")
-
-/** Un fichier lâché sur une ligne du rail (AC-a3, AC-b1) : le dialogue s'ouvre sous ce nœud, le fichier lu. */
-export const DeposerSurLeRail = createContext<((chemin: string, fichier: File) => void) | null>(null)
 
 /** Un fichier lu par le navigateur, jamais téléversé (HN-E10S01-1) ; ou pourquoi il est refusé avant tout envoi. */
 async function lire(fichier: File, cible: CibleDImport): Promise<Lu | { erreur: string }> {

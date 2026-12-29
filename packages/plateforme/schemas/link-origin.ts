@@ -1,7 +1,7 @@
 // L'hôte appelé, comparable à `org_domains.host`, et l'origine d'un lien bâti sur lui : sans base ni en-tête lu, pour
-// que la face server (`trustedRequestOrigin`) et le middleware de l'hôte, qui tourne sur Edge sans la face server,
-// appliquent la même règle. Le protocole ne vient jamais de `x-forwarded-proto`, qu'un proxy peut transmettre du client
-// (`security-patterns.md § XSS Prevention`).
+// que la face server (`trustedRequestOrigin`) et le proxy de l'hôte (son middleware sous Next 15), qui n'importe pas
+// la face server, appliquent la même règle. Le protocole ne vient jamais de `x-forwarded-proto`, qu'un proxy peut
+// transmettre du client (`security-patterns.md § XSS Prevention`).
 import { HOST_PATTERN } from "./admin"
 
 /**

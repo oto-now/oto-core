@@ -236,7 +236,7 @@ function sameQueryName(one: string, other: string): boolean {
 /**
  * Le problème des réglages qu'une fonction envoie en query (`request.querySettings`) ; `null` : aucun. Chaque paramètre
  * nomme un réglage déclaré, `choice` ou `text`, et n'est ni un argument, ni une constante, ni le paramètre de
- * l'authentification (`authParam`), ni un autre de ces paramètres, à la casse et à un `[]` final près ; le code est celui de la règle 34 de la fabrique de `connectors`.
+ * l'authentification (`authParam`), ni un autre de ces paramètres, à la casse et à un `[]` final près ; le code est celui de la règle 39 de la fabrique de `connectors`.
  */
 export function querySettingsProblem(definition: Pick<ConnectorDefinition, "settings">, fn: ConnectorFunctionDefinition, authParam: string | null): string | null {
   const placed: unknown = fn.request.querySettings

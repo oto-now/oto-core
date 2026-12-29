@@ -210,13 +210,14 @@ function refusalsOf(prepared: PreparedFunction, file: ConnectorFileOutput) {
 /** Ni absente, ni nulle, ni vide : un champ qui porte un fichier. */
 const given = (value: unknown): boolean => value !== undefined && value !== null && value !== ""
 
-const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/
+// Une seule classe répétée, jamais un groupe : un groupe répété déborde la pile sur un champ de plusieurs mégaoctets.
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/
 const BASE64URL = /^[A-Za-z0-9_-]*={0,2}$/
 
 /** Les octets d'un champ encodé, lu strictement (alphabet, longueur, remplissage) ; `null` s'il ne l'est pas. */
 function decoded(value: unknown, encoding: "base64" | "base64url"): Uint8Array | null {
   if (typeof value !== "string") return null
-  if (encoding === "base64") return BASE64.test(value) ? new Uint8Array(Buffer.from(value, "base64")) : null
+  if (encoding === "base64") return value.length % 4 === 0 && BASE64.test(value) ? new Uint8Array(Buffer.from(value, "base64")) : null
   const bare = value.replace(/=+$/, "")
   // Un remplissage, s'il y en a un, complète la longueur à un multiple de 4 ; un reste d'un caractère ne code rien.
   if (!BASE64URL.test(value) || bare.length % 4 === 1 || (bare.length !== value.length && value.length % 4 !== 0)) return null

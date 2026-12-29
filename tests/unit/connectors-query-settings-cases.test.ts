@@ -3,7 +3,7 @@
 // réglages), sur un `fetch` simulé, sans base. Les cas communs avec la lib (`connectors/_cases/query_settings.yaml`),
 // copiés (`tests/factories/query-settings-cases.ts`) : chaque cas par le chemin réel d'appel d'une fonction décrite, les
 // réglages lus comme `liveCredential` les lit (`accountSettings`), chaque appel dont un réglage est refusé, rien d'envoyé,
-// et chaque fonction refusée contre `registerConnectors`, avec le code de la règle 34 de la fabrique.
+// et chaque fonction refusée contre `registerConnectors`, avec le code de la règle 39 de la fabrique.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { checkArguments } from "../../packages/plateforme/server/catalog/arguments"
 import type { FunctionContext } from "../../packages/plateforme/server/catalog/define"
@@ -97,7 +97,7 @@ describe("the shared query-settings cases", () => {
 })
 
 describe("the shared refused query settings (registerConnectors)", () => {
-  it("should name the three refusals of rule 34, each with a refused function", () => {
+  it("should name the three refusals of rule 39, each with a refused function", () => {
     expect([...querySettingRefusals]).toEqual(["query_setting_undeclared", "query_setting_url", "query_setting_twice"])
     expect(new Set(querySettingRefusedFunctions.map((one) => one.refusal))).toEqual(new Set(querySettingRefusals))
   })

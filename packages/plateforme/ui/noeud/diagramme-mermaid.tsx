@@ -14,6 +14,7 @@
 // Le thème suit la nuit de la coque (`.dark` sur un ancêtre, ADR-008 § 3) : `neutral` le jour, `dark` la nuit ; un
 // changement de mode redessine.
 import { useEffect, useId, useRef, useState, type ReactNode } from "react"
+import { RepliDiscret } from "../components/repli-discret"
 import { DIAGRAMME } from "./libelles"
 
 type Etat = { genre: "texte" } | { genre: "invalide" } | { genre: "dessin"; svg: string }
@@ -105,10 +106,9 @@ export function DiagrammeMermaid({ id, texte, children }: Props) {
         <>
           {/* Assaini par mermaid (`securityLevel: "strict"`, DOMPurify), voir l'en-tête. */}
           <div role="img" aria-label={DIAGRAMME.nom(nomDuDiagramme(texte))} className="oto-diagramme-dessin" dangerouslySetInnerHTML={{ __html: etat.svg }} />
-          <details className="oto-diagramme-code">
-            <summary className="oto-caption rounded-sm focus-visible:ring-2 focus-visible:ring-ink">{DIAGRAMME.voirLeCode}</summary>
+          <RepliDiscret resume={DIAGRAMME.voirLeCode}>
             {children}
-          </details>
+          </RepliDiscret>
         </>
       ) : (
         <>

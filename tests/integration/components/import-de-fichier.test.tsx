@@ -276,6 +276,8 @@ describe("SectionsDuRail — the notice of a .md imported from the rail (AC-a2, 
     expect(annonces()).not.toContain(IMPORT.conserves(2))
     fireEvent.click(screen.getByRole("button", { name: "Ajouter dans Conseil" }))
     fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: IMPORT.entree }))
+    // Le dialogue se charge à son ouverture.
+    await screen.findByLabelText(new RegExp(IMPORT.zone))
     await choisirLeFichier("# Réunion\n\n```call\nx {\n```", "Compte rendu.md")
     await act(async () => {
       fireEvent.click(bouton(IMPORT.importer))

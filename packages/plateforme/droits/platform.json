@@ -468,6 +468,18 @@
         }
       }
     },
+    "platform.node_favorites": {
+      "authenticated": ["DELETE", "SELECT"],
+      "colonnes": {
+        "authenticated": {
+          "INSERT": [
+            "node_id",
+            "org_id",
+            "user_id"
+          ]
+        }
+      }
+    },
     "platform.node_origins": {
       "authenticated": ["SELECT"]
     },
@@ -779,6 +791,27 @@
       "authenticated": ["EXECUTE"]
     },
     "platform.closed_connectors_for(uuid,uuid)": {},
+    "platform.comment_digest_claim(uuid,uuid,timestamp with time zone,timestamp with time zone)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.comment_digest_failed(uuid,uuid,timestamp with time zone,timestamp with time zone,text,integer)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.comment_digest_mark(uuid,uuid,uuid[],timestamp with time zone)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.comment_digest_members(uuid[],uuid[])": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.comment_digest_orgs(uuid[])": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.comment_digest_pending()": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.comment_digest_readers(uuid[],uuid[])": {
+      "platform_server": ["EXECUTE"]
+    },
     "platform.connector_consent_origin(text)": {
       "anon": ["EXECUTE"]
     },
@@ -1027,10 +1060,16 @@
     "platform.publish_node(uuid,integer,timestamp with time zone,jsonb)": {
       "authenticated": ["EXECUTE"]
     },
+    "platform.purge_at_term()": {
+      "platform_server": ["EXECUTE"]
+    },
     "platform.purge_connector_sends()": {},
     "platform.purge_expired(integer,integer)": {},
     "platform.purge_pending_files(uuid)": {
       "authenticated": ["EXECUTE"]
+    },
+    "platform.purge_retention(integer,integer,integer)": {
+      "platform_server": ["EXECUTE"]
     },
     "platform.purge_terms_agreements()": {},
     "platform.purge_transit_files(uuid)": {

@@ -1,4 +1,4 @@
-// Les cas communs d'un réglage du compte en query (`call.query_settings`, règle 34 de la fabrique), copiés tels quels de la
+// Les cas communs d'un réglage du compte en query (`call.query_settings`, règle 39 de la fabrique), copiés tels quels de la
 // sortie de la fabrique de `connectors` (`connectors/_cases/query_settings.yaml`, `ts/src/query-settings-cases.ts`), typés
 // par la définition du paquet. Ils seront lus de `@otomata_tech/connectors/query-settings-cases` quand l'épingle de
 // développement l'apportera : ce fichier sera alors retiré.
@@ -119,7 +119,7 @@ export const connector = described({
   ],
 })
 
-/** The refusals of a setting in the query (rule 34 of the fabrique), the same on both sides, in the order they are judged. */
+/** The refusals of a setting in the query (rule 39 of the fabrique), the same on both sides, in the order they are judged. */
 export const querySettingRefusals = ["query_setting_undeclared", "query_setting_url", "query_setting_twice"] as const
 
 export type QuerySettingRefusal = (typeof querySettingRefusals)[number]
@@ -148,7 +148,7 @@ export type QuerySettingUnsentCall = {
 }
 
 /**
- * A function rule 34 refuses among the functions of `connector`, and the refusal; `settings` are added to the
+ * A function rule 39 refuses among the functions of `connector`, and the refusal; `settings` are added to the
  * connector's for it. Never in `connector.functions`.
  */
 export type QuerySettingRefusedFunction = {
@@ -158,7 +158,7 @@ export type QuerySettingRefusedFunction = {
   readonly refusal: QuerySettingRefusal
 }
 
-// The functions rule 34 refuses, never in connector.functions.
+// The functions rule 39 refuses, never in connector.functions.
 export const refusedUndeclared: ConnectorFunctionDefinition = {
   name: "query_settings_cases.list_tags",
   connector: "query_settings_cases",
@@ -416,7 +416,7 @@ export const querySettingUnsentCalls: readonly QuerySettingUnsentCall[] = [
   },
 ]
 
-/** The functions rule 34 refuses, in the order of the file. */
+/** The functions rule 39 refuses, in the order of the file. */
 export const querySettingRefusedFunctions: readonly QuerySettingRefusedFunction[] = [
   {
     name: "undeclared",

@@ -43,12 +43,12 @@ function publicShare(): NextResponse {
 }
 
 /**
- * L'adresse publique d'une destination de la requête. Sous `next start` derrière un proxy, Next bâtit
- * `request.url` du middleware sur l'adresse d'écoute (`localhost:<port>`) : une redirection qui s'en servirait
+ * L'adresse publique d'une destination de la requête. Sous `next start` derrière un proxy inverse, Next
+ * bâtit `request.url` sur l'adresse d'écoute (`localhost:<port>`) : une redirection qui s'en servirait
  * enverrait le navigateur sur `https://localhost:<port>`. L'hôte vient donc de `X-Forwarded-Host`, sinon de
- * `Host`, comme l'organisation (`rawRequestHost` du paquet, que le middleware n'importe pas : il tourne sur Edge,
- * sans la face server), et l'origine de `linkOrigin` : `https` hors du poste local, jamais `X-Forwarded-Proto`.
- * L'hôte n'est pas vérifié en base (Edge, sans `org_by_host`) : la redirection ne va qu'à qui a envoyé la requête,
+ * `Host`, comme l'organisation (`rawRequestHost` du paquet, de la face server, que le proxy n'importe pas), et
+ * l'origine de `linkOrigin` : `https` hors du poste local, jamais `X-Forwarded-Proto`. L'hôte n'est pas vérifié en
+ * base (le proxy ne la lit pas, sans `org_by_host`) : la redirection ne va qu'à qui a envoyé la requête,
  * et un 307 n'est gardé par aucun cache partagé sans en-tête qui le permette. Sans hôte lisible, l'adresse de la requête.
  */
 function publicUrl(request: NextRequest, destination: string): URL {
@@ -92,7 +92,7 @@ async function supabaseSession(request: NextRequest): Promise<{ response: NextRe
   return { response: supabaseResponse, signedIn: Boolean(user) }
 }
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   if (request.nextUrl.pathname.startsWith(PUBLIC_SHARE_PREFIX)) return publicShare()
   // En mode OIDC (E01-S11 b), la session est le cookie chiffré de l'hôte, rafraîchi ici (AC-b3) ;
   // sinon, celle de Supabase Auth. Les règles qui suivent sont les mêmes dans les deux modes.
@@ -117,7 +117,7 @@ export async function middleware(request: NextRequest) {
     // La décision du consentement (POST de sa Server Action) passe : redirigée, elle serait rejouée
     // sur `/login`, qui rend `{}`, d'où la page d'erreur générique (banc E03). L'action revérifie la
     // session et ramène elle-même à la connexion, avec le retour (AC18, HN-E02S02-27). Le chemin est
-    // `CONSENT_PATH` du paquet, écrit ici : le middleware tourne sur Edge, sans la face server du
+    // `CONSENT_PATH` du paquet, écrit ici : `proxy` n'importe pas la face server du
     // paquet ; `tests/unit/middleware.test.ts` lie les deux.
     if (request.method === "POST" && pathname === "/oauth/consent") return response
     // Les autres, comme avant E02-S02 : `/login`, la requête de la demande gardée.

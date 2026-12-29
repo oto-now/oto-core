@@ -96,7 +96,7 @@ export function Badge({ tone, solid, count, icon, className, children, ...rest }
   )
 }
 
-type AvatarProps = ComponentProps<"span"> & { name?: string; src?: string | null; size?: "sm" | "md" | "lg"; self?: boolean }
+type AvatarProps = ComponentProps<"span"> & { name?: string; src?: string | null; size?: "xs" | "sm" | "md" | "lg"; self?: boolean }
 
 /** Une personne : son image, sinon ses initiales, le nom lu par le lecteur d'écran. */
 export function Avatar({ name = "", src, size = "md", self, className, ...rest }: AvatarProps) {
