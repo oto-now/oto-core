@@ -14,7 +14,7 @@ import { namedAccountRules, type NamedAccountRules } from "../account-rule-names
 import type { InOperation } from "../rules"
 import { accountOwner, accountRows, type AccountRow } from "./account-rows"
 import { accessOf, accountStatus } from "./accounts"
-import { consentAccountOf, eraseConsentAccount, refuseHeldGrant } from "./disconnect"
+import { canRevoke, consentAccountOf, eraseConsentAccount, refuseHeldGrant } from "./disconnect"
 
 const isDeparted = (identity: Identity, row: AccountRow) => mayCleanDepartedAccount(identity, { id: row.id, owner: accountOwner(row), ownerLeft: row.owner_left })
 
@@ -89,12 +89,12 @@ export async function deleteAccount(db: PlatformDb, identity: Identity, accountI
     if (!deleted) throw await notDeleted(sql, identity, row)
   }
   const account = row.mode === "reel" ? await consentAccountOf(db, identity, row) : null
-  if (account?.revocation) {
+  if (account && canRevoke(account)) {
     const lost = () => changedMeanwhile("deleteAccount", id, `Account « ${row.label} » changed meanwhile. Reload it and retry.`)
     await eraseConsentAccount(db, identity, { id, account, service: "deleteAccount", lost, remove })
   } else {
     const erase = async (sql: InOperation["sql"]) => {
-      if (account) await refuseHeldGrant(sql, id, account)
+      await refuseHeldGrant(sql, id, account?.said.provider ?? row.connector)
       await remove(sql)
     }
     await inTransaction(db, "deleteAccount", erase, "server")

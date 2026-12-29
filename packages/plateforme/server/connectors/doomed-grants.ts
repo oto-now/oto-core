@@ -9,7 +9,7 @@ import { doomedAccounts, type Authorizations, type Doomed } from "../../cli/live
 import { declaredConnector } from "../catalog/connector-source"
 import { changedMeanwhile, PlatformError } from "../errors"
 import { PlatformConfigError, type Tx } from "../sql"
-import { consentOf, revokeAndRemove, tokenToRevoke, type ConsentAccount, type GrantSession, type Opened, type Outcome } from "./disconnect"
+import { canRevoke, consentOf, revokeAndRemove, tokenToRevoke, type ConsentAccount, type GrantSession, type Opened, type Outcome } from "./disconnect"
 import { TOKEN_EXCHANGE_TIMEOUT_MS } from "./token-endpoint"
 
 type DoomedRow = { id: string; connector: string; access: string | null; provider_grant: string | null; secret: string | null; token: string | null; private: boolean }
@@ -21,7 +21,7 @@ function blockedReason(row: DoomedRow, consent: ConsentAccount | null): string |
   if (row.private) return "un connecteur privé ne révoque jamais"
   const revocation = consent?.revocation
   if (!revocation) return `${row.connector} : non déclaré par ce processus, ou déclaré sans révocation`
-  if (revocation.revoke.clientAuth !== "none" && !revocation.application) return `${row.connector} : application OAuth absente de ce processus`
+  if (!canRevoke(consent)) return `${row.connector} : application OAuth absente de ce processus`
   try {
     return tokenToRevoke(row.id, revocation, row) === null ? `${row.connector} : jeton absent, ou illisible sous la clé du coffre de ce processus` : null
   } catch (error) {

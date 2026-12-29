@@ -394,6 +394,36 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     }
   })
 
+  it("should erase nothing either while the client the provider asks for is missing, or once the access is no longer a consent", async () => {
+    const id = await connect(lea, CALENDAR, `p-${hex(4)}@contoso.test`)
+    const former = await connect(claire, CALENDAR, `q-${hex(4)}@contoso.test`)
+    await removeMember(ada.db, ada.identity, claire.identity.user.id)
+    const base = revocableConsentConnector(CALENDAR)
+    const asksForTheClient = { ...base, auth: { ...base.auth, revoke: { url: REVOKE_URL, token: "refresh_token", clientAuth: "body" } } as typeof base.auth }
+    try {
+      registerConnectors([asksForTheClient])
+      expect((await disconnect(lea, id)).body.error).toMatchObject({ code: "not_enabled", details: { reason: "revocation_unavailable" } })
+      await expect(deleteAccount(ada.db, ada.identity, former)).rejects.toMatchObject({ code: "not_enabled" })
+      registerConnectors([describedConnector(CALENDAR)])
+      expect((await disconnect(lea, id)).body.error?.code).toBe("invalid_arguments")
+      await expect(deleteAccount(ada.db, ada.identity, former)).rejects.toMatchObject({ code: "not_enabled" })
+      expect([await exists(id), await exists(former), revocations()]).toEqual([true, true, []])
+    } finally {
+      register()
+      await fx.addMember(here.org.id, claire.identity.user.id, {})
+    }
+  })
+
+  it("should name the provider the authorization is withdrawn at, when the host gives it", async () => {
+    registerConnectors([revocableConsentConnector(CALENDAR)], { oauthApplications: { [CALENDAR]: { ...APPLICATION, provider: "Contoso" } } })
+    try {
+      expect((await withdraw(lea, await connect(lea, CALENDAR, `p-${hex(4)}@contoso.test`))).body.data).toEqual({ provider: "Contoso", confirmed: true, manageUrl: MANAGE_URL })
+      expect((await disconnect(lea, (await accountOf(lea, CALENDAR)).id)).body.data).toEqual({ ...SAID, provider: "Contoso" })
+    } finally {
+      register()
+    }
+  })
+
   it("should revoke with the account of a former member too, the last one only, the answer unchanged", async () => {
     const who = `p-${hex(4)}@contoso.test`
     const other = await connect(lea, SHEETS, who)

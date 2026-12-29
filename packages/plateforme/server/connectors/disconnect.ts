@@ -48,7 +48,7 @@ export function consentOf(declared: DeclaredConnector | null, isPrivate: boolean
   const revoke: ConsentRevocation | null = access?.auth.kind === "user_consent" && !isPrivate ? access.auth.revoke : null
   return {
     said: {
-      provider: declared?.definition.label ?? (row.connector === HOST_CONSENT_CONNECTOR ? HOST_CONSENT_CONNECTOR_LABEL : row.connector),
+      provider: access?.application?.provider ?? declared?.definition.label ?? (row.connector === HOST_CONSENT_CONNECTOR ? HOST_CONSENT_CONNECTOR_LABEL : row.connector),
       application: access?.application?.name ?? null,
       ...(revoke?.manageUrl ? { manageUrl: revoke.manageUrl } : {}),
     },
@@ -134,7 +134,7 @@ export function revokeAndRemove(session: GrantSession, { id, account, service, l
 
 /**
  * Le refus d'effacer un compte qui tient une autorisation que ce processus ne sait pas révoquer (connecteur non déclaré,
- * ou déclaré sans révocation) : ses jetons sont le seul moyen de la retirer, un processus qui le déclare finira le geste.
+ * déclaré sans révocation, ou sans l'application OAuth que le tiers exige) : ses jetons sont le seul moyen de la retirer, un processus qui le déclare finira le geste.
  * Le même qu'un autre compte y tienne ou non : la réponse ne dit pas qu'il existe.
  */
 const heldHere = (provider: string) =>
@@ -144,9 +144,12 @@ const heldHere = (provider: string) =>
     { reason: "revocation_unavailable" },
   )
 
-/** Refuse (`heldHere`) l'effacement d'un compte sans révocation d'ici, s'il tient une autorisation ; un compte hébergé, jamais lu, passe. */
-export async function refuseHeldGrant(sql: Tx, id: string, account: ConsentAccount): Promise<void> {
-  if (account.revocation === null && (await readDisconnection(sql, id))?.provider_grant) throw heldHere(account.said.provider)
+/** Vrai si ce processus a de quoi demander la révocation : déclarée, et l'application OAuth quand le tiers l'exige du client. */
+export const canRevoke = ({ revocation }: ConsentAccount): boolean => revocation !== null && (revocation.revoke.clientAuth === "none" || revocation.application !== null)
+
+/** Refuse (`heldHere`) l'effacement d'un compte qui tient une autorisation, quoi que déclare son accès ; un compte hébergé, jamais lu, passe. */
+export async function refuseHeldGrant(sql: Tx, id: string, provider: string): Promise<void> {
+  if ((await readDisconnection(sql, id))?.provider_grant) throw heldHere(provider)
 }
 
 /**
@@ -157,7 +160,7 @@ export async function refuseHeldGrant(sql: Tx, id: string, account: ConsentAccou
 export async function eraseConsentAccount(db: PlatformDb, identity: Identity, erasure: Erasure): Promise<void> {
   const { id, account, service } = erasure
   const remove: Erasure["remove"] = async (sql, answer, opened) => {
-    if (!account.revocation && opened.provider_grant !== null) throw heldHere(account.said.provider)
+    if (!canRevoke(account) && opened.provider_grant !== null) throw heldHere(account.said.provider)
     await erasure.remove(sql, answer, opened)
   }
   const [outcome] = await Promise.all([revokeAndRemove(callerGrants(db), { ...erasure, remove }), account.revocation ? new Promise((done) => setTimeout(done, ERASURE_FLOOR_MS)) : null])

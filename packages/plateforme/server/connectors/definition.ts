@@ -27,10 +27,11 @@ export const HOST_CONSENT_CONNECTOR_LABEL = "Host API"
 /**
  * L'application OAuth d'un connecteur `oauth2_user`, fournie par l'hôte (jamais lue de l'environnement par le paquet).
  * `name` : le nom sous lequel le tiers la montre à la personne, rendu à la déconnexion pour qu'elle l'y retrouve.
- * `revocationGroup` : ce que le tiers révoque d'un coup, exigé dès que le connecteur déclare `revoke` ; chez Google, le
+ * `provider` : le nom du tiers chez qui l'autorisation se retire (« Google »), quand le libellé du connecteur en nomme un
+ * service (« Google Agenda ») ; le libellé sans lui. `revocationGroup` : ce que le tiers révoque d'un coup, exigé dès que le connecteur déclare `revoke` ; chez Google, le
  * projet Cloud, dont tous les clients tombent ensemble. Le même pour toutes les applications de ce groupe.
  */
-export type OAuthApplication = { readonly clientId: string; readonly clientSecret: string; readonly name?: string; readonly revocationGroup?: string }
+export type OAuthApplication = { readonly clientId: string; readonly clientSecret: string; readonly name?: string; readonly provider?: string; readonly revocationGroup?: string }
 
 export type ConnectorFunctionClass = "read" | "write" | "sensitive"
 

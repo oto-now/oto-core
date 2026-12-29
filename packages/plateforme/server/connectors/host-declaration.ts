@@ -187,7 +187,7 @@ export function checkedPrivateApplications(given: HostOptions["privateOauthAppli
 
 /**
  * Les applications OAuth contrôlées : chacune d'un connecteur déclaré dont un accès est `oauth2_user`, identifiant et
- * secret non vides, nom non vide s'il est donné ; `revocationGroup` exigé quand un accès déclare `revoke`.
+ * secret non vides, nom et tiers non vides s'ils sont donnés ; `revocationGroup` exigé quand un accès déclare `revoke`.
  */
 export function checkedApplications(definitions: readonly ConnectorDefinition[], given: Readonly<Record<string, OAuthApplication>> | undefined): Map<string, OAuthApplication> {
   const applications = new Map<string, OAuthApplication>()
@@ -198,13 +198,14 @@ export function checkedApplications(definitions: readonly ConnectorDefinition[],
     }
     const complete = isJsonObject(application) && filled(application.clientId) && filled(application.clientSecret)
     if (!complete) throw new CatalogRegistrationError(`OAuth application for ${name} needs a non-empty clientId and clientSecret.`)
-    if (application.name !== undefined && !filled(application.name)) throw new CatalogRegistrationError(`OAuth application for ${name}: name must not be empty.`)
-    const { clientId, clientSecret, name: shown, revocationGroup } = application
+    const empty = (["name", "provider"] as const).find((key) => application[key] !== undefined && !filled(application[key]))
+    if (empty) throw new CatalogRegistrationError(`OAuth application for ${name}: ${empty} must not be empty.`)
+    const { clientId, clientSecret, name: shown, provider, revocationGroup } = application
     const revokes = accessesOf(definition).some((access) => access.auth?.kind === "oauth2_user" && "revoke" in access.auth && access.auth.revoke !== undefined)
     if ((revokes || revocationGroup !== undefined) && !filled(revocationGroup)) {
       throw new CatalogRegistrationError(`OAuth application for ${name} needs a non-empty revocationGroup: what the provider revokes in one go (for Google, the Cloud project), the same for every application of that group.`)
     }
-    applications.set(name, { clientId, clientSecret, ...(shown !== undefined ? { name: shown } : {}), ...(revocationGroup !== undefined ? { revocationGroup } : {}) })
+    applications.set(name, { clientId, clientSecret, ...(shown !== undefined ? { name: shown } : {}), ...(provider !== undefined ? { provider } : {}), ...(revocationGroup !== undefined ? { revocationGroup } : {}) })
   }
   return applications
 }
