@@ -43,68 +43,155 @@ export type CsvTable = { rows: string[][]; lines: number[] }
 /** Une apostrophe devant `=`, `+`, `-`, `@`, une tabulation ou un retour chariot : celle qu'un export pose (AC-b6). */
 const unguarded = (cell: string) => (/^'[=+\-@\t\r]/.test(cell) ? cell.slice(1) : cell)
 
+/** Ce qu'une lecture garde au plus : lignes de données, colonnes, caractères d'une cellule. */
+export type CsvBounds = { rows: number; columns: number; cell: number }
+
+/** La borne qu'un CSV passe, et sa mesure : ses lignes de données, ses colonnes, ou la ligne du texte d'une cellule trop longue. */
+export type CsvExcess = { bound: keyof CsvBounds; value: number }
+
+/** Une ligne plus large que son en-tête se dit avec son compte (`checkImport`), jusqu'à ce multiple de la borne. */
+const WIDE_ROW = 10
+
+/**
+ * La lecture d'un CSV par morceaux de texte, dans l'ordre (`push`), puis sa fin (`end`) : les règles de `parseCsv`. Avec des
+ * bornes, un CSV qui en passe une se lit jusqu'au bout sans rien garder : `excess` dit laquelle, et un guillemet jamais fermé
+ * se voit encore. Un seul parcours, chaque caractère lu une fois.
+ */
+export class CsvReader {
+  private readonly table: CsvTable = { rows: [], lines: [] }
+  private row: string[] = []
+  private cells = 0
+  private field = ""
+  private fieldLength = 0
+  private fresh = true
+  private quoted = false
+  private wasQuoted = false
+  private line = 1
+  private rowLine = 1
+  private quoteLine = 0
+  /** Un `"` ou un retour chariot en fin de morceau : le caractère suivant dit ce qu'il est. */
+  private held = ""
+  private started = false
+  private rowCount = 0
+  /** Les cellules de l'en-tête, ou de la ligne la plus large quand elle passe `WIDE_ROW` fois la borne. */
+  private widest = 0
+  private longCell: number | null = null
+
+  private readonly separator: CsvSeparator
+  private readonly bounds: CsvBounds
+
+  constructor(separator: CsvSeparator, bounds: CsvBounds = { rows: Infinity, columns: Infinity, cell: Infinity }) {
+    this.separator = separator
+    this.bounds = bounds
+  }
+
+  /** La première borne passée, dans l'ordre lignes, colonnes, cellule ; `null` en deçà. */
+  get excess(): CsvExcess | null {
+    if (this.rowCount - 1 > this.bounds.rows) return { bound: "rows", value: this.rowCount - 1 }
+    if (this.widest > this.bounds.columns) return { bound: "columns", value: this.widest }
+    return this.longCell === null ? null : { bound: "cell", value: this.longCell }
+  }
+
+  push(text: string): void {
+    const source = this.held + (this.started ? text : withoutBom(text))
+    this.started ||= text !== ""
+    const last = source[source.length - 1]
+    this.held = last === '"' || last === "\r" ? last : ""
+    if (this.read(source, source.length - this.held.length)) this.held = ""
+  }
+
+  end(): CsvTable | { unclosedQuote: number } {
+    this.read(this.held, this.held.length)
+    this.held = ""
+    if (this.quoted) return { unclosedQuote: this.quoteLine }
+    this.endRow()
+    return this.table
+  }
+
+  /** Une suite de caractères de la cellule en cours ; trop longue pour la borne, elle se mesure sans se garder. */
+  private add(piece: string): void {
+    this.fieldLength += piece.length
+    if (this.fieldLength <= this.bounds.cell * 2) this.field += piece
+    else this.field = ""
+  }
+
+  private endField(): void {
+    // Deux unités au plus par caractère : au-delà du double, la cellule est trop longue sans avoir à la compter.
+    const long = this.fieldLength > this.bounds.cell && (this.fieldLength > this.bounds.cell * 2 || Array.from(this.field).length > this.bounds.cell)
+    if (long) this.longCell ??= this.rowLine
+    if (this.cells++ < this.bounds.columns * WIDE_ROW) this.row.push(unguarded(this.field))
+    this.field = ""
+    this.fieldLength = 0
+    this.fresh = true
+  }
+
+  private endRow(): void {
+    const blank = this.cells === 0 && this.fieldLength === 0 && !this.wasQuoted
+    if (!blank) {
+      this.endField()
+      if (this.rowCount++ === 0 || this.cells > this.bounds.columns * WIDE_ROW) this.widest = Math.max(this.widest, this.cells)
+      if (this.excess === null) {
+        this.table.rows.push(this.row)
+        this.table.lines.push(this.rowLine)
+      } else {
+        this.table.rows.length = 0
+        this.table.lines.length = 0
+      }
+    }
+    this.row = []
+    this.cells = 0
+    this.fresh = true
+    this.wasQuoted = false
+  }
+
+  /** Lit `source` jusqu'à `end` ; le caractère qui suit `end` ne sert qu'à lire le dernier. Rend s'il a été lu avec lui (`""`). */
+  private read(source: string, end: number): boolean {
+    const { separator } = this
+    let from = 0
+    let at = 0
+    for (; at < end; at++) {
+      const char = source[at]
+      if (this.quoted) {
+        if (char === '"') {
+          // `""` : un guillemet dans la cellule ; `"` seul la ferme.
+          this.quoted = source[at + 1] === '"'
+          this.add(source.slice(from, this.quoted ? at + 1 : at))
+          at += this.quoted ? 1 : 0
+          from = at + 1
+        } else if (char === "\n" || (char === "\r" && source[at + 1] !== "\n")) this.line++
+      } else if (char === '"' && this.fresh) {
+        this.quoted = true
+        this.wasQuoted = true
+        this.fresh = false
+        this.quoteLine = this.line
+        from = at + 1
+      } else if (char === separator) {
+        this.add(source.slice(from, at))
+        this.endField()
+        from = at + 1
+      } else if (char === "\n" || char === "\r") {
+        this.add(source.slice(from, at))
+        if (char === "\r" && source[at + 1] === "\n") at++
+        this.endRow()
+        this.line++
+        this.rowLine = this.line
+        from = at + 1
+      } else this.fresh = false
+    }
+    if (from < end) this.add(source.slice(from, end))
+    return at > end
+  }
+}
+
 /**
  * Un CSV lu (RFC 4180, AC-b2) : BOM retiré ; guillemets doubles, `""` pour un guillemet, sauts de ligne dans une
  * cellule ; fins de ligne CRLF, LF ou CR ; une ligne vide ignorée ; l'apostrophe d'un export retirée. Un guillemet
- * jamais fermé : le problème, avec la ligne où il s'ouvre. Un seul parcours, chaque caractère lu une fois.
+ * jamais fermé : le problème, avec la ligne où il s'ouvre.
  */
 export function parseCsv(text: string, separator: CsvSeparator): CsvTable | { unclosedQuote: number } {
-  const source = withoutBom(text)
-  const table: CsvTable = { rows: [], lines: [] }
-  let row: string[] = []
-  let field = ""
-  let fresh = true
-  let quoted = false
-  let wasQuoted = false
-  let line = 1
-  let rowLine = 1
-  let quoteLine = 0
-  const endField = () => {
-    row.push(unguarded(field))
-    field = ""
-    fresh = true
-  }
-  const endRow = () => {
-    const blank = row.length === 0 && field === "" && !wasQuoted
-    if (!blank) {
-      endField()
-      table.rows.push(row)
-      table.lines.push(rowLine)
-    }
-    row = []
-    field = ""
-    fresh = true
-    wasQuoted = false
-  }
-  for (let at = 0; at < source.length; at++) {
-    const char = source[at]
-    if (quoted) {
-      // `""` : un guillemet dans la cellule ; `"` seul la ferme ; un saut de ligne y compte une ligne du texte.
-      const doubled = char === '"' && source[at + 1] === '"'
-      if (char === '"' && !doubled) quoted = false
-      else field += char
-      if (doubled) at++
-      else if (char === "\n" || (char === "\r" && source[at + 1] !== "\n")) line++
-    } else if (char === '"' && fresh) {
-      quoted = true
-      wasQuoted = true
-      fresh = false
-      quoteLine = line
-    } else if (char === separator) {
-      endField()
-    } else if (char === "\n" || char === "\r") {
-      if (char === "\r" && source[at + 1] === "\n") at++
-      endRow()
-      line++
-      rowLine = line
-    } else {
-      field += char
-      fresh = false
-    }
-  }
-  if (quoted) return { unclosedQuote: quoteLine }
-  endRow()
-  return table
+  const reader = new CsvReader(separator)
+  reader.push(text)
+  return reader.end()
 }
 
 // --------------------------------------------------------------------------------------------- Noms
@@ -119,18 +206,26 @@ export function columnNameOf(header: string, rank: number): string {
   return /^[0-9]/.test(slug) ? cutAtWord(`c_${slug}`, IMPORT_NAME_MAX) : slug
 }
 
-/** Un nom pris : `_2`, `_3`… jusqu'à un nom libre, sous 60 caractères, la base coupée au mot (E11-S18). */
-function freeName(base: string, used: ReadonlySet<string>): string {
-  let name = base
-  for (let rank = 2; used.has(name); rank++) name = `${cutAtWord(base, IMPORT_NAME_MAX - String(rank).length - 1)}_${rank}`
+/**
+ * Un nom pris : `_2`, `_3`… jusqu'à un nom libre, sous 60 caractères, la base coupée au mot (E11-S18). `ranks` : le dernier
+ * rang essayé de chaque base, d'où repartir quand `used` ne fait que grandir.
+ */
+function freeName(base: string, used: ReadonlySet<string>, ranks: Map<string, number> = new Map()): string {
+  if (!used.has(base)) return base
+  let rank = ranks.get(base) ?? 1
+  let name: string
+  do name = `${cutAtWord(base, IMPORT_NAME_MAX - String(++rank).length - 1)}_${rank}`
+  while (used.has(name))
+  ranks.set(base, rank)
   return name
 }
 
 /** Les noms de colonne d'une ligne d'en-tête : `columnNameOf`, une collision prend `_2`, `_3`… (AC-b2). */
 export function columnNames(headers: readonly string[]): string[] {
   const used = new Set<string>()
+  const ranks = new Map<string, number>()
   return headers.map((header, index) => {
-    const name = freeName(columnNameOf(header, index + 1), used)
+    const name = freeName(columnNameOf(header, index + 1), used, ranks)
     used.add(name)
     return name
   })

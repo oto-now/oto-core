@@ -9,8 +9,10 @@ import { fileReadQuerySchema, fileTypeOf, type FileMarkdown, type FileView, type
 import type { PlatformDb } from "../db"
 import { invalidInput, PlatformError } from "../errors"
 import type { Identity, OrgKey } from "../identity"
-import { parseMarkdown } from "../nodes/markdown-parse"
+import { parseMarkdownSteps } from "../nodes/markdown-parse"
+import { Pace } from "../pace"
 import { readPublicFile, type PublicFile } from "../shares"
+import { tooManyLines } from "../transfer/read-texts"
 import { fileOrigin } from "./origin"
 import { objectText, onStorage, readableFile, readResponse, requireStore, unknownFile } from "./service"
 import { objectKey } from "./store"
@@ -21,13 +23,17 @@ function viewedType(name: string): "html" | "md" | null {
   return type === "html" || type === "md" ? type : null
 }
 
+const asCode = (text: string): ViewedBlock[] => [{ type: "code", text, data: {} }]
+
 /**
  * Les blocs d'un `.md` (AC-c2) : l'analyse du mode tolérant d'E10-S01, qui ne refuse rien ; un texte qu'elle ne sait
- * même pas garder en blocs se montre entier, en un bloc de code (HN-E10S02-57).
+ * même pas garder en blocs, ou de plus de lignes qu'une page, se montre entier, en un bloc de code (HN-E10S02-57).
+ * Par tranches : le serveur répond aux autres requêtes entre deux.
  */
-function markdownBlocks(text: string): ViewedBlock[] {
-  const parsed = parseMarkdown(text, { tolerant: true })
-  if ("problem" in parsed) return [{ type: "code", text, data: {} }]
+async function markdownBlocks(text: string): Promise<ViewedBlock[]> {
+  if (tooManyLines(text)) return asCode(text)
+  const parsed = await new Pace().run(parseMarkdownSteps(text, { tolerant: true }))
+  if ("problem" in parsed) return asCode(text)
   return parsed.blocks.map((block) => ({ type: block.type, text: block.text ?? null, data: block.data ?? {} }))
 }
 
@@ -44,7 +50,7 @@ export async function fileView(db: PlatformDb, identity: Identity, input: { node
   if (file.node_id !== input.node || type === null) throw unknownFile()
   const shown = { id: file.id, name: file.name, size: file.size, path: file.path, origin: await fileOrigin(db, identity, file.id) }
   if (type === "html") return { ...shown, type }
-  return { ...shown, type, blocks: markdownBlocks(await objectText(store, identity.org.id, file)) }
+  return { ...shown, type, blocks: await markdownBlocks(await objectText(store, identity.org.id, file)) }
 }
 
 /** `GET files/<id>/markdown` (AC-c2) : le nom d'un `.md` que l'appelant lit, et ses blocs ; tout autre fichier : `not_found`. */
@@ -52,7 +58,7 @@ export async function fileMarkdown(db: PlatformDb, identity: Identity, fileId: u
   const store = requireStore()
   const file = await readableFile(db, identity, fileId)
   if (viewedType(file.name) !== "md") throw unknownFile()
-  return { name: file.name, blocks: markdownBlocks(await objectText(store, identity.org.id, file)) }
+  return { name: file.name, blocks: await markdownBlocks(await objectText(store, identity.org.id, file)) }
 }
 
 /** Le même refus qu'une lecture publique introuvable (`readPublicFile`). */
@@ -78,14 +84,14 @@ export async function publicFileView(host: OrgKey, token: string, input: { path:
   if (file.nodePath !== input.path) throw publicNotFound()
   const shown = { id: file.id, name: file.name, size: file.size, path: file.nodePath }
   if (file.type === "html") return { ...shown, type: "html" }
-  return { ...shown, type: "md", blocks: markdownBlocks(await objectText(store, file.orgId, file)) }
+  return { ...shown, type: "md", blocks: await markdownBlocks(await objectText(store, file.orgId, file)) }
 }
 
 /** `GET public/<jeton>/files/<id>/markdown` (AC-c5) : un `.md` que le lien sert, et ses blocs. */
 export async function publicFileMarkdown(host: OrgKey, token: string, fileId: string): Promise<FileMarkdown> {
   const store = requireStore()
   const file = await publicViewed(host, token, fileId, "md")
-  return { name: file.name, blocks: markdownBlocks(await objectText(store, file.orgId, file)) }
+  return { name: file.name, blocks: await markdownBlocks(await objectText(store, file.orgId, file)) }
 }
 
 /** Le texte d'un fichier `html` qu'un lien public sert (AC-c5), pour sa route isolée (`files/html.ts`). */

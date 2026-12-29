@@ -213,7 +213,7 @@ async function runImportTree(context: FunctionContext, args: TreeImportArgs): Pr
   const fetched = await sourceOf(context, args.source_url)
   const name = fetched.name
   const format = detectFormat(args.format ?? "auto", fetched.bytes, fetched.type, name)
-  const plan = importPlan(format, fetched.bytes, name || `import.${fileExtension(name) || format}`)
+  const plan = await importPlan(format, fetched.bytes, name || `import.${fileExtension(name) || format}`)
   const run = await runImport(context, plan, { ...args, source: name || "node.import_tree" })
   const checked = run.next || run.checkOnly ? { problems: [], notes: [] } : await checkImported(context, run)
   const { report } = run
