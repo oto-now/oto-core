@@ -21,7 +21,8 @@ async function finDuBloc(page: Page, rang: number) {
     const editeur = (globalThis.document.querySelector(".oto-editeur-riche-texte") as HTMLElement & { editor: Editor }).editor
     let position = 0
     for (let un = 0; un <= rang; un++) position += editeur.state.doc.child(un).nodeSize
-    editeur.commands.focus()
+    // Tout de suite : `commands.focus()` attend l'image suivante, et la touche qui suit partait encore dans une cellule.
+    editeur.view.focus()
     editeur.commands.setTextSelection(position - 1)
   }, rang)
 }
