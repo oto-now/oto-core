@@ -259,7 +259,7 @@ l'administration et l'écran.
 Les trois tables partent avec l'organisation (`oto-platform org delete`). Son export (`org export`) porte les connecteurs,
 leurs versions et l'identifiant de leur application OAuth, jamais son secret. L'import (`org import`) reprend les
 définitions sous une clé interne neuve, leurs activations fermées et leurs comptes désactivés, sans clé ; l'application
-OAuth s'enregistre de nouveau. La définition importée n'est pas relue à l'import : elle l'est quand elle se sert, comme toute autre.
+OAuth s'enregistre de nouveau. La définition servie est contrôlée à l'import comme à son enregistrement ; refusée, le connecteur arrive retiré.
 
 ## Décisions et alternatives écartées
 

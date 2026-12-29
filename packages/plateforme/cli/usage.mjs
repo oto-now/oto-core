@@ -195,8 +195,10 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
 
   org import [--db-url <url>] --in <dossier> --org <slug> --prefix <préfixe> [--name <nom>] [--admin <email> …] [--yes --by <email>] [--without-storage]
     Crée une organisation neuve depuis l'export d'une autre, archive déchiffrée et ouverte dans un dossier. Vérifie
-    tailles, empreintes et références, puis dit ce qui viendrait, avec chaque personne rapprochée et son rôle dans le
-    dossier ; sans --yes, n'écrit rien. Chaque contenu reçoit un nouvel identifiant. Une personne n'est rapprochée que
+    tailles, empreintes et chaque ligne, puis dit ce qui viendrait : chaque personne rapprochée et son rôle dans le
+    dossier, les règles de gestion et d'écriture qu'il donne, l'exigence du second facteur, chaque connecteur privé avec
+    ses hôtes. Un connecteur privé dont la définition serait refusée à l'enregistrement arrive retiré. Sans --yes,
+    n'écrit rien. Chaque contenu reçoit un nouvel identifiant. Une personne n'est rapprochée que
     par l'adresse sous laquelle elle s'est déjà connectée ici ; elle entre simple membre, et reprend sa place dans ses
     équipes. Ne reprend ni lien public, ni compte connecté, ni accès de l'équipe de l'instance. Aucun commentaire repris
     ne part par email. L'archive d'un espace privé ne s'importe pas.
