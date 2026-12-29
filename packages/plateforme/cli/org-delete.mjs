@@ -10,6 +10,7 @@
  * l'URL ni des clés du stockage n'est jamais écrit. TLS sauf `sslmode` écrit dans l'URL (`ssl-option.mjs`).
  */
 import postgres from 'postgres'
+import { blockedProblem, deleteAccounts, grantTrace, outcomeLine, surveyLines, tracedOnFailure, unconfirmedProblem, WITHOUT_CONNECTORS } from './live-grants.mjs'
 import { mask, urlPassword } from './masking.mjs'
 import { countOrgRows, ORG_TABLES } from './org-tables.mjs'
 import { sslOption } from './ssl-option.mjs'
@@ -156,23 +157,24 @@ export async function sweepObjects(store, orgId) {
  * l'organisation supprimés (les cascades emportent le reste), le contrôle qu'aucune table de la carte ne garde une
  * ligne, la ligne « organisation supprimée ». Les tables rattachées à leur parent suivent sa clé étrangère.
  * @param {import('postgres').Sql} sql
- * @param {{ org: Org, staff: string, started: number }} deletion
+ * @param {{ org: Org, staff: string, started: number, acceptUnrevoked: boolean, trace: ReturnType<typeof grantTrace> }} deletion
  */
-async function deleteRows(sql, { org, staff, started }) {
+async function deleteRows(sql, { org, staff, started, acceptUnrevoked, trace }) {
   return sql.begin(async (tx) => {
     const [locked] = await tx`select id from platform.orgs where id = ${org.id} and slug = ${org.slug} for update`
     if (!locked) throw new OrgDeleteRefusal(`l'organisation ${org.slug} a changé pendant la commande : relancez-la`)
     const rows = await countOrgRows(tx, org.id)
     await tx`update platform.admin_journal set args = null, target = null, error = null, ctx = null, org_id = null where org_id = ${org.id}`
     // Les comptes d'abord : leurs règles partent avec eux sans écrire au journal des partages (`account_share_journal`).
-    await tx`delete from platform.accounts where org_id = ${org.id}`
+    const undone = await deleteAccounts(tx, { orgId: org.id }, acceptUnrevoked)
+    if (undone) throw new OrgDeleteRefusal(undone)
     await tx`delete from platform.orgs where id = ${org.id}`
     // La file des objets à retirer n'a pas de clé vers `orgs`, et la cascade vient d'y mettre les fichiers : le stockage de
     // l'organisation se vide par son préfixe, avant et après cette transaction (`sweepObjects`).
     await tx`delete from platform.file_removals where org_id = ${org.id}`
     const left = Object.entries(await countOrgRows(tx, org.id)).filter(([name, count]) => count > 0 && !KEPT.has(name))
     if (left.length > 0) throw new Error(`lignes restantes après la suppression, rien n'est supprimé : ${left.map(([name, count]) => `${name} ${count}`).join(', ')}`)
-    const line = { user_id: staff, ...DELETION, target: `org:${org.slug}`, args: tx.json({ org_id: org.id }), duration_ms: Date.now() - started }
+    const line = { user_id: staff, ...DELETION, target: `org:${org.slug}`, args: tx.json({ org_id: org.id, ...trace }), duration_ms: Date.now() - started }
     await tx`insert into platform.admin_journal ${tx(line)}`
     return rows
   })
@@ -183,10 +185,13 @@ async function deleteRows(sql, { org, staff, started }) {
  * `null` pour un hôte sans stockage (refusé si l'organisation porte une ligne `files`, ou un objet encore à retirer). `announce` reçoit le relevé du
  * mois en cours (`usageLines`) avant toute écriture, à blanc comme pour de bon : une panne après la suppression de la
  * base ne le perd pas.
- * @param {{ sql: import('postgres').Sql, store: Bucket | null, announce?: (lines: string[]) => void }} deps
- * @param {{ slug: string, by?: string, apply: boolean }} request
+ * `authorizations` : ce qui compte et révoque les autorisations de ses comptes chez un tiers, avant le stockage et la base :
+ * un refus laisse l'organisation entière, fichiers compris. Celles qui ne peuvent pas l'être, ou que le tiers ne confirme
+ * pas, arrêtent la suppression, sauf `acceptUnrevoked`.
+ * @param {{ sql: import('postgres').Sql, store: Bucket | null, announce?: (lines: string[]) => void, authorizations?: import('./live-grants.mjs').Authorizations }} deps
+ * @param {{ slug: string, by?: string, apply: boolean, acceptUnrevoked?: boolean }} request
  */
-export async function deleteOrg({ sql, store, announce = () => {} }, { slug, by, apply }) {
+export async function deleteOrg({ sql, store, announce = () => {}, authorizations = WITHOUT_CONNECTORS }, { slug, by, apply, acceptUnrevoked = false }) {
   const started = Date.now()
   const target = await findTarget(sql, slug)
   const staff = apply ? await staffOf(sql, by ?? '') : null
@@ -199,11 +204,24 @@ export async function deleteOrg({ sql, store, announce = () => {} }, { slug, by,
   announce(usageLines(org, usage))
   const rows = await countOrgRows(sql, org.id)
   if (!store && rows.files + rows.file_removals > 0) throw new OrgDeleteRefusal(`--without-storage, mais ${org.slug} porte ${rows.files} fichier(s) et ${rows.file_removals} objet(s) à retirer du stockage : posez ${STORAGE_VARIABLES.join(', ')}`)
+  const survey = await authorizations.survey(sql, { orgId: org.id })
+  announce(surveyLines(survey).map((line) => `org delete : ${line}`))
   const people = await soleMembers(sql, org.id)
   const report = { state: 'present', org, applied: apply, usage, rows, anonymized: rows.admin_journal, people }
   if (!apply) return { ...report, objects: store ? (await orgKeys(store, org.id)).length : 0 }
-  const before = await sweepObjects(store, org.id)
-  const deletedRows = await deleteRows(sql, { org, staff, started })
+  const problem = blockedProblem(survey, acceptUnrevoked)
+  if (problem) throw new OrgDeleteRefusal(problem)
+  // Un stockage qui ne répond pas arrête tout avant la révocation, qui ne se reprend pas.
+  if (store) await orgKeys(store, org.id)
+  const outcome = await authorizations.revoke(sql, { orgId: org.id }, acceptUnrevoked)
+  announce([`org delete : ${outcomeLine(outcome)}`])
+  const trace = grantTrace(outcome, survey)
+  const { before, deletedRows } = await tracedOnFailure(sql, { user_id: staff, ...DELETION, target: `org:${org.slug}` }, trace, async () => {
+    const unconfirmed = unconfirmedProblem(outcome, acceptUnrevoked)
+    if (unconfirmed) throw new OrgDeleteRefusal(unconfirmed)
+    const before = await sweepObjects(store, org.id)
+    return { before, deletedRows: await deleteRows(sql, { org, staff, started, acceptUnrevoked, trace }) }
+  })
   let after
   try {
     after = await sweepObjects(store, org.id)
@@ -232,7 +250,7 @@ export function reportLines(report) {
     `  admin_journal : ${report.anonymized} ligne(s) ${applied ? 'anonymisée(s), et la ligne « organisation supprimée »' : 'à anonymiser'}`,
     `  terms_agreements : ${rows.terms_agreements} accord(s) donné(s) avant un branchement ${applied ? 'gardé(s)' : 'à garder'}, avec l'adresse e-mail de leur personne, jusqu'à cinq ans après le débranchement (${applied ? 'écrit à cette date' : 'écrit à la date de la suppression'} pour un compte encore branché)`,
     `  stockage : ${report.objects} objet(s) sous ${org.id}/ et ${TRANSIT_PREFIX}${org.id}/${applied ? ' supprimé(s)' : ''}`,
-    `  personnes membres de cette seule organisation : ${report.people} (gardées dans identities ; forget_user pour les oublier)`,
+    `  personnes membres de cette seule organisation : ${report.people} (gardées dans identities ; forgetPerson pour les oublier)`,
   ]
 }
 
@@ -257,10 +275,10 @@ export function commandStore(env, withoutStorage) {
 /**
  * La commande. `connect` : le client postgres.js ; `store` : le bucket, à la place de celui des variables (tests).
  * Rend le code de sortie : 0 compté, supprimé ou déjà supprimé ; 1 refusé ou en échec (message sur `printError`).
- * @param {{ dbUrl: string, org: string, by?: string, yes: boolean, withoutStorage: boolean, env: Record<string, string | undefined>,
+ * @param {{ dbUrl: string, org: string, by?: string, yes: boolean, withoutStorage: boolean, acceptUnrevoked?: boolean, authorizations?: import('./live-grants.mjs').Authorizations, env: Record<string, string | undefined>,
  *   print: (line: string) => void, printError: (line: string) => void, connect?: typeof postgres, store?: Bucket | null }} options
  */
-export async function orgDeleteCommand({ dbUrl, org, by, yes, withoutStorage, env, print, printError, connect = postgres, store }) {
+export async function orgDeleteCommand({ dbUrl, org, by, yes, withoutStorage, acceptUnrevoked, authorizations, env, print, printError, connect = postgres, store }) {
   const secrets = [urlPassword(dbUrl), env.PLATFORM_STORAGE_SECRET_ACCESS_KEY, env.PLATFORM_STORAGE_ACCESS_KEY_ID]
   let bucket
   try {
@@ -273,7 +291,7 @@ export async function orgDeleteCommand({ dbUrl, org, by, yes, withoutStorage, en
   const sql = connect(dbUrl, { max: 1, ...sslOption(dbUrl), connection: { application_name: 'oto-platform org delete' } })
   try {
     const announce = (/** @type {string[]} */ lines) => lines.forEach((line) => print(line))
-    const report = await deleteOrg({ sql, store: bucket, announce }, { slug: org, by, apply: yes })
+    const report = await deleteOrg({ sql, store: bucket, announce, authorizations }, { slug: org, by, apply: yes, acceptUnrevoked })
     for (const line of reportLines(report)) print(line)
     if (yes && bucket) print('org delete : une adresse d\'envoi signée avant la suppression vit encore 5 minutes : relancer la commande après ce délai retire ce qui serait arrivé.')
     return 0

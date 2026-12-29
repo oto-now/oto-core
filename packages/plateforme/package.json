@@ -41,6 +41,7 @@
     "./mcp": "./mcp/index.ts",
     "./api": "./api/index.ts",
     "./server": "./server/index.ts",
+    "./operator": "./cli/operator.mjs",
     "./migrations/*": "./migrations/*",
     "./droits/*": "./droits/*",
     "./widgets": "./widgets/index.ts",

@@ -6,7 +6,7 @@
 // Aucune réponse ne dit qu'un autre compte existe, ni si le tiers a été joint ; l'issue ne va qu'au log du serveur. Sans ce
 // module, un compte ne pourrait qu'être désactivé, ses jetons gardés.
 import type { AccountDisconnection, AuthorizationWithdrawal } from "../../schemas"
-import type { DeclaredAccess } from "../catalog/connector-source"
+import type { DeclaredAccess, DeclaredConnector } from "../catalog/connector-source"
 import type { PlatformDb } from "../db"
 import { changedMeanwhile, inTransaction, PlatformError } from "../errors"
 import type { Identity } from "../identity"
@@ -38,10 +38,14 @@ export type ConsentAccount = { said: AccountDisconnection; revocation: Revocatio
  */
 export async function consentAccountOf(db: PlatformDb, identity: Identity, row: AccountRow): Promise<ConsentAccount | null> {
   const scope = await connectorScopeFor(db, identity, row.connector)
-  const declared = scope.declared(row.connector)
+  return consentOf(scope.declared(row.connector), scope.secretOrigin(row.connector) !== null, row)
+}
+
+/** `consentAccountOf`, le connecteur du compte déjà trouvé (`null` : plus déclaré) ; `isPrivate` : un connecteur privé. */
+export function consentOf(declared: DeclaredConnector | null, isPrivate: boolean, row: Pick<AccountRow, "id" | "connector"> & { access?: string | null }): ConsentAccount | null {
   const access: DeclaredAccess | undefined = declared?.accesses.find((candidate) => candidate.name === (row.access ?? null))
   if (access && access.auth.kind !== "user_consent") return null
-  const revoke: ConsentRevocation | null = access?.auth.kind === "user_consent" && scope.secretOrigin(row.connector) === null ? access.auth.revoke : null
+  const revoke: ConsentRevocation | null = access?.auth.kind === "user_consent" && !isPrivate ? access.auth.revoke : null
   return {
     said: {
       provider: declared?.definition.label ?? (row.connector === HOST_CONSENT_CONNECTOR ? HOST_CONSENT_CONNECTOR_LABEL : row.connector),
@@ -53,7 +57,8 @@ export async function consentAccountOf(db: PlatformDb, identity: Identity, row: 
   }
 }
 
-type Opened = { provider_grant: string | null; secret: string | null; token: string | null; shared: boolean }
+/** Un compte ouvert pour sa révocation ; `shared` : un autre compte tient encore à la même autorisation. */
+export type Opened = { provider_grant: string | null; secret: string | null; token: string | null; shared: boolean }
 
 const readDisconnection = async (sql: Tx, id: string): Promise<Opened | null> => {
   const [row] = await sql<Opened[]>`select provider_grant, secret, token, shared from platform.account_disconnection(${id})`
@@ -61,7 +66,7 @@ const readDisconnection = async (sql: Tx, id: string): Promise<Opened | null> =>
 }
 
 /** Le jeton à révoquer, en clair ; absent ou illisible (clé du coffre changée, dit au log par le coffre) : `null`, rien ne part. */
-function tokenToRevoke(id: string, { revoke }: RevocationCall, opened: Opened): string | null {
+export function tokenToRevoke(id: string, { revoke }: RevocationCall, opened: Pick<Opened, "secret" | "token">): string | null {
   try {
     if (revoke.token === "access_token") return opened.token === null ? null : decryptToken(id, opened.token)
     const secret = opened.secret === null ? null : decryptCredential(id, opened.secret)
@@ -75,8 +80,14 @@ function tokenToRevoke(id: string, { revoke }: RevocationCall, opened: Opened): 
 /** Le `fetch` de l'hôte, lu à l'appel. */
 const revokeNow = (call: RevocationCall, token: string) => revokeAtProvider(call, token, (address, init) => fetch(address, init))
 
-/** L'issue chez le tiers, pour le log du serveur seul. */
-type Outcome = "confirmed" | "unconfirmed" | "not asked"
+/** L'issue chez le tiers, pour le log du serveur et l'opérateur d'une suppression, jamais pour un client. */
+export type Outcome = "confirmed" | "unconfirmed" | "not asked"
+
+/** Où se lit et s'efface un compte : la transaction, et sa lecture (`null` : parti, ou pas à l'appelant). */
+export type GrantSession = { transaction<T>(service: string, fn: (sql: Tx) => Promise<T>): Promise<T>; read(sql: Tx, id: string): Promise<Opened | null> }
+
+/** La session du serveur pour l'appelant : ses droits sur le compte, relus par la base. */
+const callerGrants = (db: PlatformDb): GrantSession => ({ transaction: (service, fn) => inTransaction(db, service, fn, "server"), read: readDisconnection })
 
 /**
  * `run` avec le compte ouvert, sous le verrou de son autorisation puis celui de ses échanges, dans une transaction du
@@ -84,50 +95,50 @@ type Outcome = "confirmed" | "unconfirmed" | "not asked"
  * pendant ce temps. Un verrou tenu ailleurs rend la connexion et se redemande (`withExchangePlace`). `lost` : le refus quand
  * le compte a changé ou n'est plus à l'appelant.
  */
-function underGrantLock<T>(db: PlatformDb, id: string, account: ConsentAccount, use: { service: string; lost: () => PlatformError; run: (sql: Tx, opened: Opened) => Promise<T> }): Promise<T> {
+function underGrantLock<T>(session: GrantSession, id: string, account: ConsentAccount, use: { service: string; lost: () => PlatformError; run: (sql: Tx, opened: Opened) => Promise<T> }): Promise<T> {
   const boundMs = exchangeBoundMs(account.timeoutMs)
   return withExchangePlace({ accountId: id, privateOrgId: null }, boundMs, () =>
-    inTransaction(
-      db,
-      use.service,
-      async (sql) => {
-        const before = await readDisconnection(sql, id)
-        if (!before) throw use.lost()
-        if (before.provider_grant !== null && !(await lockProviderGrant(sql, before.provider_grant))) return HELD_ELSEWHERE
-        if (!(await lockExchanges(sql, id, boundMs))) return HELD_ELSEWHERE
-        // Relu sous les verrous : une autre autorisation entre-temps n'est pas celle qu'on tient, tout se refait.
-        const opened = await readDisconnection(sql, id)
-        if (!opened) throw use.lost()
-        return opened.provider_grant === before.provider_grant ? use.run(sql, opened) : HELD_ELSEWHERE
-      },
-      "server",
-    ),
+    session.transaction(use.service, async (sql) => {
+      const before = await session.read(sql, id)
+      if (!before) throw use.lost()
+      if (before.provider_grant !== null && !(await lockProviderGrant(sql, before.provider_grant))) return HELD_ELSEWHERE
+      if (!(await lockExchanges(sql, id, boundMs))) return HELD_ELSEWHERE
+      // Relu sous les verrous : une autre autorisation entre-temps n'est pas celle qu'on tient, tout se refait.
+      const opened = await session.read(sql, id)
+      if (!opened) throw use.lost()
+      return opened.provider_grant === before.provider_grant ? use.run(sql, opened) : HELD_ELSEWHERE
+    }),
   )
 }
 
+type Erasure = { id: string; account: ConsentAccount; service: string; lost: () => PlatformError; remove: (sql: Tx, outcome: Outcome, opened: Opened) => Promise<void> }
+
 /**
- * Efface un compte à consentement : révoque son autorisation chez le tiers s'il est le dernier à y tenir, puis le supprime
- * par `remove`, quelle que soit la réponse du tiers. Un compte sans empreinte (connecté avant elle) n'est pas révoqué : on
- * ne sait pas si un autre tient à la même autorisation, et la couper serait le geste de trop. Dure au moins
- * `ERASURE_FLOOR_MS` quand le connecteur sait révoquer, révocation ou non.
+ * Révoque l'autorisation d'un compte chez le tiers s'il est le dernier à y tenir, puis appelle `remove`, qui l'efface :
+ * une personne quoi que réponde le tiers, un opérateur selon l'issue (`doomed-grants.ts`). Un compte sans empreinte (connecté avant elle) n'est pas révoqué : on ne sait pas si un autre
+ * tient à la même autorisation, et la couper serait le geste de trop.
  */
-export async function eraseConsentAccount(
-  db: PlatformDb,
-  identity: Identity,
-  { id, account, service, lost, remove }: { id: string; account: ConsentAccount; service: string; lost: () => PlatformError; remove: (sql: Tx) => Promise<void> },
-): Promise<void> {
+export function revokeAndRemove(session: GrantSession, { id, account, service, lost, remove }: Erasure): Promise<Outcome> {
   const { revocation } = account
-  const erased = underGrantLock(db, id, account, {
+  return underGrantLock(session, id, account, {
     service,
     lost,
     async run(sql, opened): Promise<Outcome> {
       const token = revocation && opened.provider_grant !== null && !opened.shared ? tokenToRevoke(id, revocation, opened) : null
       const outcome = revocation && token !== null ? ((await revokeNow(revocation, token)) ? "confirmed" : "unconfirmed") : "not asked"
-      await remove(sql)
+      await remove(sql, outcome, opened)
       return outcome
     },
   })
-  const [outcome] = await Promise.all([erased, revocation ? new Promise((done) => setTimeout(done, ERASURE_FLOOR_MS)) : null])
+}
+
+/**
+ * Efface un compte à consentement pour son appelant (`revokeAndRemove`). Dure au moins `ERASURE_FLOOR_MS` quand le
+ * connecteur sait révoquer, révocation ou non ; l'issue ne va qu'au log.
+ */
+export async function eraseConsentAccount(db: PlatformDb, identity: Identity, erasure: Erasure): Promise<void> {
+  const { id, account, service } = erasure
+  const [outcome] = await Promise.all([revokeAndRemove(callerGrants(db), erasure), account.revocation ? new Promise((done) => setTimeout(done, ERASURE_FLOOR_MS)) : null])
   console.warn(`[platform] ${service}: account ${id} erased by ${identity.user.id}, revocation at the provider ${outcome}`)
 }
 
@@ -178,7 +189,7 @@ export async function withdrawAuthorization(db: PlatformDb, identity: Identity, 
   if (!account) throw notAConsent(row.label)
   const { said, revocation } = account
   if (!revocation) throw new PlatformError("invalid_arguments", `Withdrawing an authorization of ${said.provider} from here is not possible: disconnect the account, then withdraw it at ${said.provider}.`)
-  const confirmed = await underGrantLock(db, id, account, {
+  const confirmed = await underGrantLock(callerGrants(db), id, account, {
     service: "withdrawAuthorization",
     lost: () => changedMeanwhile("withdrawAuthorization", id, `Account « ${row.label} » changed meanwhile. Reload it and retry.`),
     async run(sql, opened) {

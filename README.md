@@ -128,8 +128,8 @@ créer un schéma), jamais par l'application :
    (`POOL_MAX`, `server/sql.ts`) : le nombre d'instances × 5 reste sous `max_connections`.
 
 Après chaque montée de version du paquet : `migrations sync`, puis le point 3. Oublier une personne :
-`select platform.forget_user('<identifiant interne>');` par le compte d'administration
-(`migrations/README.md`, « Supprimer une personne »).
+`forgetPerson` (`/operator`), depuis un script de l'hôte (`docs/exploitation/installer-un-hote.md`), jamais
+`platform.forget_user` à la main, qui efface les comptes sans révoquer leurs autorisations chez les tiers.
 
 **Vérifier** : `select version from supabase_migrations.schema_migrations order by 1` liste les
 migrations du paquet ; `admin_cell {"op":"migrations"}` les compte (§ 4.3, étape 11).

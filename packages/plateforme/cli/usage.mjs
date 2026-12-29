@@ -16,7 +16,7 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
         oto-platform origins forget [--db-url <url>] --org <slug> [--yes] < nom.txt
         oto-platform agreements read [--db-url <url>] --by <email> [--person <email ou id>] [--org <slug ou id>] [--connector <nom>]
         oto-platform agreements count [--db-url <url>] --by <email> --connector <nom> --version <version>
-        oto-platform org delete [--db-url <url>] --org <slug> [--yes --by <email>] [--without-storage]
+        oto-platform org delete [--db-url <url>] --org <slug> [--yes --by <email>] [--without-storage] [--accept-unrevoked]
         oto-platform org export [--db-url <url>] --org <slug> --out <dossier> --by <email> --public-key <fichier> --contact <adresse> [--reason <motif>] [--request <référence>] [--private-space <email>] [--dry-run] [--without-storage]
         oto-platform org import [--db-url <url>] --in <dossier> --org <slug> --prefix <préfixe> [--name <nom>] [--admin <email> …] [--yes --by <email>] [--without-storage]
         oto-platform access open [--db-url <url>] --org <slug> --email <collègue> --reason <motif> [--yes --by <email>]
@@ -169,7 +169,7 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
     --version  la version courante, celle que l'application déclare (hostedTerms) ; version_known à false : personne
                ne l'a encore acceptée, vérifiez la saisie
 
-  org delete [--db-url <url>] --org <slug> [--yes --by <email>] [--without-storage]
+  org delete [--db-url <url>] --org <slug> [--yes --by <email>] [--without-storage] [--accept-unrevoked]
     Supprime une organisation : toutes ses lignes de platform, et ses objets du stockage (sous <org_id>/).
     Affiche d'abord le relevé du mois en cours du grand livre de la clé de l'hôte (réglé et réservations
     en cours, par connecteur, fonction et unité, sans personne), que l'hôte facture avant de supprimer :
@@ -188,6 +188,9 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
                        exigé avec --yes
     --without-storage  hôte sans stockage ; refusé si les variables sont posées ou si l'organisation
                        porte un fichier joint
+    --accept-unrevoked supprime même si des comptes tiennent une autorisation chez un tiers, que cette
+                       commande ne sait pas révoquer, ou que le tiers refuse de confirmer ; sans lui, refusé. Pour révoquer : deleteOrganization,
+                       de /operator, dans un processus de l'hôte qui déclare ses connecteurs
 
   org export [--db-url <url>] --org <slug> --out <dossier> --by <email> --public-key <fichier> --contact <adresse> [--reason <motif>] [--request <référence>] [--private-space <email>] [--dry-run] [--without-storage]
     Rend à une organisation ses données et ses réglages, lus dans un seul instantané de la base, avec ses fichiers

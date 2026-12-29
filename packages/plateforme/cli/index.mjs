@@ -44,6 +44,7 @@ const OPTIONS = {
   connector: { type: 'string' },
   yes: { type: 'boolean' },
   'without-storage': { type: 'boolean' },
+  'accept-unrevoked': { type: 'boolean' },
   namespace: { type: 'string' },
   version: { type: 'string', multiple: true },
   place: { type: 'string' },
@@ -73,7 +74,7 @@ const COMMANDS = {
   origins: { forget: ['db-url', 'org', 'yes'] },
   agreements: { read: ['db-url', 'by', 'person', 'org', 'connector'], count: ['db-url', 'by', 'connector', 'version'] },
   org: {
-    delete: ['db-url', 'org', 'by', 'yes', 'without-storage'],
+    delete: ['db-url', 'org', 'by', 'yes', 'without-storage', 'accept-unrevoked'],
     export: ['db-url', 'org', 'out', 'by', 'public-key', 'reason', 'request', 'contact', 'private-space', 'dry-run', 'without-storage'],
     import: ['db-url', 'in', 'org', 'prefix', 'name', 'admin', 'by', 'yes', 'without-storage'],
   },
@@ -167,7 +168,7 @@ async function runOrg(options) {
     return orgImportCommand({ ...common, request: { dir: options.in, slug, prefix: options.prefix, name: options.name, admins: options.admin, by, apply: options.yes === true } })
   }
   const { orgDeleteCommand } = await import('./org-delete.mjs')
-  return orgDeleteCommand({ ...common, org: slug, by, yes: options.yes === true })
+  return orgDeleteCommand({ ...common, org: slug, by, yes: options.yes === true, acceptUnrevoked: options['accept-unrevoked'] === true })
 }
 
 export async function run(argv) {

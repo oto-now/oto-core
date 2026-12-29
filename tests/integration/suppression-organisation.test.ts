@@ -115,7 +115,7 @@ describe.skipIf(!sqlConfigured || privatePending)(name(SUITE), () => {
       "  réglé : mail, mail.create_draft, requests : 1 (1 appel(s))",
       "  réservé en cours, au pire cas : mail, mail.create_draft, requests : 3 (1 appel(s))",
       "  l'hôte facture ce mois, réservations en cours comprises, avant de supprimer : le grand livre part avec l'organisation.",
-    ]])
+    ], ["org delete : autorisations chez un tiers : 0 tenue(s) par ces comptes, dont 0 impossible(s) à révoquer d'ici"]])
     expect(JSON.stringify(announced)).not.toContain(a.people.claire.id)
   })
 
@@ -169,12 +169,14 @@ describe.skipIf(!sqlConfigured || privatePending)(name(SUITE), () => {
       "  réglé : mail, mail.create_draft, requests : 1 (1 appel(s))",
       "  réservé en cours, au pire cas : mail, mail.create_draft, requests : 3 (1 appel(s))",
       "  l'hôte facture ce mois, réservations en cours comprises, avant de supprimer : le grand livre part avec l'organisation.",
+      "org delete : autorisations chez un tiers : 0 tenue(s) par ces comptes, dont 0 impossible(s) à révoquer d'ici",
+      "org delete : autorisations chez un tiers : 0 révoquée(s), 0 gardée(s) (un compte qui reste y tient), 0 laissée(s) vivante(s) sans confirmation du tiers",
     ])
     expect({ code, head, files: printed.find((line) => line.startsWith("  files :")), people: printed.at(-2), again: printed.at(-1)?.includes("relancer la commande après ce délai") }).toEqual({
       code: 0,
-      head: 4,
+      head: 6,
       files: `  files : ${aRows.files} ligne(s)`,
-      people: "  personnes membres de cette seule organisation : 1 (gardées dans identities ; forget_user pour les oublier)",
+      people: "  personnes membres de cette seule organisation : 1 (gardées dans identities ; forgetPerson pour les oublier)",
       again: true,
     })
     expect(printed).toContain(`  stockage : 2 objet(s) sous ${a.org.id}/ et transit/${a.org.id}/ supprimé(s)`)
