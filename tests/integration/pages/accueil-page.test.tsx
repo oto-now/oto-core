@@ -81,7 +81,7 @@ beforeEach(() => {
     hasMore: false,
   })
   vi.mocked(homeComments).mockResolvedValue({
-    threads: [{ id: "f1", path: "ventes/grille", title: "Grille tarifaire", author: "Marc Petit", viaAssistant: false, excerpt: "Le tarif est-il à jour ?", at: "2026-09-20T08:00:00Z", unread: true }],
+    threads: [{ id: "f1", path: "ventes/grille", title: "Grille tarifaire", author: "Marc Petit", viaAssistant: false, excerpt: "Le tarif est-il à jour ?", at: "2026-09-20T08:00:00Z", unread: true, assistantReadAt: null }],
     more: 0,
   })
   vi.mocked(lastConnections).mockResolvedValue([{ family: "Claude", signature: "claude-code@2.1.280", at: "2026-09-23T09:00:00Z" }])

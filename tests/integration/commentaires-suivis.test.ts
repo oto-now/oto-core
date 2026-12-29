@@ -8,7 +8,7 @@
 // Suite portable.
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { resolveIdentity, type Identity, type PlatformDb } from "@otomata_tech/oto_platform/server"
-import { followedThreads, homeComments, pagesWithNewComments } from "../../packages/plateforme/server/comments/followed"
+import { followedThreads, readFollowed, homeComments, pagesWithNewComments } from "../../packages/plateforme/server/comments/followed"
 import { listComments, postComment, setThreadStatus } from "../../packages/plateforme/server/comments/threads"
 import { recentBlock } from "../../packages/plateforme/server/context/blocks/recent"
 import { recordNodeView } from "../../packages/plateforme/server/node-views"
@@ -18,7 +18,7 @@ import { hex } from "../helpers/plateforme"
 import { createLocalFixtures, type LocalFixtures } from "../helpers/session-locale"
 import { spyDb, SQL_SKIP_REASON, sqlConfigured, type SqlReferenceOrg } from "../helpers/sql"
 
-const VERSION = "20261113180000"
+const VERSION = "20261229191500"
 const pending = (await pendingMigrations()).includes(VERSION)
 
 const NETWORK_TIMEOUT = 60_000
@@ -113,6 +113,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
       excerpt: `@${o.people.lea.name} peux-tu confirmer la remise ?`,
       at: null,
       unread: true,
+      assistantReadAt: null,
     })
   })
 
@@ -166,6 +167,18 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
       marc: [[], []],
     })
     expect(afterLeasVisit).toEqual({ ...before, lea: [[], []] })
+  })
+
+  it("should say that the reading reached its limit even when the rule keeps fewer threads than it read", async () => {
+    const p = await page("Page au plafond")
+    await post("marc", { path: p.path, text: "Seul mon fil." })
+    await post("marc", { path: p.path, text: "Et un second." })
+    const { db, identity } = as("marc")
+    const all = await readFollowed(db, identity, null, { limit: 1000, writtenSince: null })
+    const two = await readFollowed(db, identity, null, { limit: 2, writtenSince: null })
+
+    // Les deux derniers fils ouverts sont les siens : aucun ne lui est destiné, et la lecture s'est arrêtée là.
+    expect([all.capped, two.threads, two.capped]).toEqual([false, [], true])
   })
 
   it("should leave out a resolved thread, a thread of a trashed page and of a page the person no longer reads, on the home and in context (AC4)", async () => {

@@ -20,11 +20,10 @@ import {
   type CommentView,
   type NodeCommentsView,
 } from "../../schemas"
-import { COMMENT_THREADS_UNDER } from "../../schemas/comments"
 import { managersOf } from "../../cli/comments-mail.mjs"
-import { ACCESS_LEVELS, describeOwner, nodeDecisions, nodeLevel, unknownPath, type AccessLevel } from "../access"
+import { ACCESS_LEVELS, describeOwner, nodeLevel, unknownPath, type AccessLevel } from "../access"
 import type { PlatformDb } from "../db"
-import { changedMeanwhile, inTransaction, invalidInput, PlatformError, READ_PAGE_ROWS } from "../errors"
+import { changedMeanwhile, inTransaction, invalidInput, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { mailRelayConfigured } from "../mail"
 import { parseId, type Mutation } from "../members"
@@ -34,6 +33,7 @@ import { BLOCK_SQL_COLUMNS, docBlock, loadBlocks } from "../nodes/store"
 import { memberNames, ownerOf, teamOf } from "../nodes/view"
 import type { InOperation } from "../rules"
 import type { Tx } from "../sql"
+import { assistantReadAt, writtenAt } from "./assistant-reads"
 import { unreadBy } from "./followed"
 import { addressesAssistant, readersOf, readMentions } from "./mentions"
 
@@ -69,6 +69,8 @@ type CommentRow = {
   via_assistant: boolean
   /** Le commentaire suit la dernière visite de la page par l'appelant (`node_views.last_at`), ou il ne l'a jamais visitée. */
   unseen: boolean
+  /** Quand l'assistant de l'appelant a reçu ce commentaire tel qu'il est écrit (`comment_assistant_reads`), nul sinon. */
+  assistant_read_at: string | null
   /** Les faits de `managersOf` pour l'appelant (la même valeur sur chaque ligne) : le propriétaire effectif de la page, s'il mène son équipe, s'il y a l'Accès complet. */
   owner_kind: string | null
   owner_user: string | null
@@ -122,7 +124,7 @@ export async function commentedNode(db: PlatformDb, identity: Identity, path: st
 }
 
 /** Les fils d'un nœud, ou ce fil seul, ou ceux d'un état. */
-function readThreads(sql: Tx, nodeId: string, threadId: string | null = null, status: CommentThreadStatus | null = null): Promise<ThreadRow[]> {
+export function readThreads(sql: Tx, nodeId: string, threadId: string | null = null, status: CommentThreadStatus | null = null): Promise<ThreadRow[]> {
   return sql<ThreadRow[]>`
     select t.id, t.node_id, t.block_id, t.quote, t.block_revision, t.status, t.resolved_by, to_json(t.resolved_at) as resolved_at,
            t.created_by, to_json(t.created_at) as created_at
@@ -151,7 +153,7 @@ export async function reachedThread({ db, sql }: InOperation, identity: Identity
  * que l'appelant peut faire, et s'il est non lu pour lui (`unreadBy`, la règle de l'accueil, sur sa dernière visite de
  * la page lue dans la même requête que les commentaires).
  */
-async function threadViews({ db, sql }: InOperation, identity: Identity, node: CommentedNode, rows: readonly ThreadRow[]): Promise<CommentThreadView[]> {
+export async function threadViews({ db, sql }: InOperation, identity: Identity, node: CommentedNode, rows: readonly ThreadRow[]): Promise<CommentThreadView[]> {
   if (rows.length === 0) return []
   const me = identity.user.id
   const led = identity.teams.filter((team) => team.role === "lead").map((team) => team.id)
@@ -160,8 +162,10 @@ async function threadViews({ db, sql }: InOperation, identity: Identity, node: C
     sql<CommentRow[]>`
       select c.id, c.thread_id, c.author, c.text, c.mentions::text[] as mentions, to_json(c.created_at) as created_at, to_json(c.edited_at) as edited_at,
              c.to_assistant, c.via_assistant, (s.seen_at is null or c.created_at > s.seen_at) as unseen,
+             case when ${writtenAt(sql, "c")} <= r.last_comment_at then to_json(r.read_at) end as assistant_read_at,
              l.owner_kind, l.owner_user, coalesce(l.led, false) as led, coalesce(fa.full_access, false) as full_access
         from platform.comments c
+        left join platform.comment_assistant_reads r on r.thread_id = c.thread_id and r.user_id = ${me}
         left join lateral (select max(v.last_at) as seen_at from platform.node_views v where v.org_id = ${identity.org.id} and v.node_id = ${node.id} and v.user_id = ${me}) s on true
         left join lateral (select o.owner_kind, o.owner_user_id::text as owner_user, o.owner_kind = 'team' and o.owner_team_id = any(${led}::uuid[]) as led from platform.node_owner(${node.id}) o) l on true
         left join lateral (select exists (select 1 from platform.nodes n join platform.nodes a on a.org_id = n.org_id and a.lpath operator(extensions.@>) n.lpath
@@ -219,6 +223,7 @@ async function threadViews({ db, sql }: InOperation, identity: Identity, node: C
         createdAt: row.created_at,
         waitingAssistant: waitingAssistant(status, comments),
         unread: status === "open" && unreadBy(me, { author: row.created_by, managers, comments: ruled }),
+        assistantReadAt: assistantReadAt(me, ruled),
         comments,
       }
     }),
@@ -248,50 +253,6 @@ export async function listComments(db: PlatformDb, identity: Identity, path: str
     const node = await commentedNode(db, identity, path)
     const [threads, readers] = await Promise.all([threadViews({ db, sql }, identity, node, await readThreads(sql, node.id)), readersOf(db, identity, node.id)])
     return { path: node.path, threads, readers, mailEnabled: mailRelayConfigured() }
-  })
-}
-
-/** Les fils sous un dossier : par page, dans l'ordre des chemins, `COMMENT_THREADS_UNDER` au plus ; `total` compte tous ceux des pages lues. */
-export type ThreadsUnder = { path: string; pages: { node: CommentedNode; threads: CommentThreadView[] }[]; total: number }
-
-type CountedNode = { id: string; path: string; kind: string; threads: number }
-
-/**
- * Les fils du nœud au chemin donné et des nœuds hors corbeille qu'il range, à tout niveau, dans un état (`null` : tous),
- * sur les seules pages que l'appelant lit : groupés par page dans l'ordre des chemins, chaque page dans l'ordre servi,
- * `COMMENT_THREADS_UNDER` fils au plus en tout, et le compte de tous. Le nœud du chemin se lit comme pour `listComments`
- * (`not_found` sinon) ; une page qu'il ne lit pas ne compte pas, sans rien dire d'elle. Une lecture, sans ligne de journal.
- */
-export async function threadsUnder(db: PlatformDb, identity: Identity, path: string, status: CommentThreadStatus | null): Promise<ThreadsUnder> {
-  return inTransaction(db, "comments: threads under", async (sql) => {
-    const folder = await commentedNode(db, identity, path)
-    const counted = await sql<CountedNode[]>`
-      select n.id, n.path, n.kind, count(*)::int as threads
-        from platform.comment_threads t
-        join platform.nodes n on n.id = t.node_id and n.org_id = t.org_id and n.deleted_at is null
-        join platform.nodes f on f.id = ${folder.id} and f.org_id = n.org_id
-       where t.org_id = ${identity.org.id} and f.lpath operator(extensions.@>) n.lpath
-         and (${status}::text is null or t.status = ${status}::text)
-       group by n.id, n.path, n.kind
-       order by n.path
-       limit ${READ_PAGE_ROWS}`
-    if (counted.length === 0) return { path: folder.path, pages: [], total: 0 }
-    // Niveau exact : `canResolve` se décide à l'écriture, que `nodeLevels` ne dit pas exactement.
-    const decisions = await nodeDecisions(db, identity, counted.map((node) => node.id))
-    const readable = counted.flatMap((node) => {
-      const level = decisions.get(node.id)?.level ?? ACCESS_LEVELS.none
-      return level >= ACCESS_LEVELS.read ? [{ node: { id: node.id, path: node.path, kind: node.kind, level }, threads: node.threads }] : []
-    })
-    const pages: ThreadsUnder["pages"] = []
-    let room = COMMENT_THREADS_UNDER
-    for (const { node } of readable) {
-      if (room === 0) break
-      const threads = (await threadViews({ db, sql }, identity, node, await readThreads(sql, node.id, null, status))).slice(0, room)
-      if (threads.length === 0) continue
-      pages.push({ node, threads })
-      room -= threads.length
-    }
-    return { path: folder.path, pages, total: readable.reduce((sum, page) => sum + page.threads, 0) }
   })
 }
 

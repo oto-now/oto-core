@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest"
 import { recipientsOf } from "../../packages/plateforme/cli/comments-mail.mjs"
 import { HOME_COMMENT_EXCERPT_CHARS, HOME_COMMENTS_SHOWN } from "../../packages/plateforme/schemas/accueil"
 import { SERVED_RECENT } from "../../packages/plateforme/schemas/context-index"
+import { assistantReadAt } from "../../packages/plateforme/server/comments/assistant-reads"
 import { concerns, homeCommentsOf, type FollowedThread, type OtherComment, type RuledThread } from "../../packages/plateforme/server/comments/followed"
 import { markedPages, recentText } from "../../packages/plateforme/server/context/blocks/recent"
 import { LIGNES_SERVIES } from "../../packages/plateforme/ui/contexte/libelles"
@@ -71,7 +72,7 @@ describe("threads meant for a person", () => {
 
 describe("comments block of the home", () => {
   const other = (at: string, surcharge: Partial<OtherComment> = {}): OtherComment => ({ author: "marc", viaAssistant: false, text: "Vu.", at, unseen: false, fresh: false, ...surcharge })
-  const thread = (id: string, others: OtherComment[]): FollowedThread => ({ id, node: { id: `n-${id}`, path: `ventes/${id}`, kind: "page", title: `Page ${id}` }, others })
+  const thread = (id: string, others: OtherComment[], assistantReadAt: string | null = null): FollowedThread => ({ id, node: { id: `n-${id}`, path: `ventes/${id}`, kind: "page", title: `Page ${id}` }, others, assistantReadAt, awaiting: others.length > 0 })
   const names = new Map([["marc", "Marc Petit"]])
   const nameOf = (userId: string) => names.get(userId)
 
@@ -108,6 +109,17 @@ describe("comments block of the home", () => {
       true,
     ])
     expect(block.more).toBe(0)
+  })
+
+  it("should call a thread read by the assistant only once it received the last comment of another, whatever the person wrote since", () => {
+    const line = (author: string | null, assistant_read_at: string | null) => ({ author, assistant_read_at })
+    expect([
+      assistantReadAt("lea", [line("marc", "t1"), line("lea", null)]),
+      assistantReadAt("lea", [line("marc", "t1"), line("marc", null)]),
+      assistantReadAt("lea", [line("lea", null)]),
+      assistantReadAt("lea", [line(null, "t1")]),
+      assistantReadAt("lea", []),
+    ]).toEqual(["t1", null, null, "t1", null])
   })
 
   it("should show ten threads at most, the unread ones kept, and count the others (AC5)", () => {

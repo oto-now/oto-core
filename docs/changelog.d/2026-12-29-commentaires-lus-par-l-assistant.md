@@ -1,0 +1,5 @@
+## [2026-12-29] — Commentaires : ce que son assistant a lu, et « lis mes nouveaux commentaires »
+**À appliquer :** `20261229191500_platform_commentaires_lus_par_l_assistant.sql`, avant le code. Additive, aucune ligne réécrite.
+**Quoi :** une mention, montrée à la personne seule, dit sur chaque fil que son assistant l'a lu et quand ; il reste non lu tant qu'elle n'a pas ouvert la page. `comment.list` sans chemin rend ses fils ouverts, toutes pages confondues, les non lus d'abord ; `since` et `awaiting_reply` ne gardent que ce qui est nouveau ou attend sa réponse, une ligne par fil, avec un curseur au lieu d'une liste coupée.
+**Pourquoi :** l'email groupé annonçait des commentaires sans dire si l'assistant les avait lus, et il fallait lui nommer chaque page (#508) ; un dossier commenté dépassait une réponse.
+**Fichiers :** `packages/plateforme/server/comments/{assistant-reads,threads-by-page,threads,followed,served,list,functions}.ts`, `packages/plateforme/server/nodes/read.ts`, `packages/plateforme/schemas/{comments,accueil}.ts`, `packages/plateforme/ui/{noeud/commentaires,accueil}/`, `packages/plateforme/migrations/`, `docs/conception/commentaires.md`.

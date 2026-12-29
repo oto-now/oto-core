@@ -5,7 +5,7 @@
 // `tests/integration/commentaires-de-l-assistant.test.ts`.
 import { describe, expect, it } from "vitest"
 import type { CommentThreadView, CommentView } from "../../packages/plateforme/schemas"
-import { commentsLine, commentsText, threadText } from "../../packages/plateforme/server/comments/served"
+import { commentsLine, commentsText, threadsEndingIn, threadText } from "../../packages/plateforme/server/comments/served"
 import { recentText } from "../../packages/plateforme/server/context/blocks/recent"
 
 const ASKED = "5d1c2b3a-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
@@ -17,7 +17,7 @@ function comment(fields: Partial<CommentView> & Pick<CommentView, "text" | "crea
 }
 
 function thread(fields: Partial<CommentThreadView> & Pick<CommentThreadView, "id" | "comments">): CommentThreadView {
-  return { status: "open", anchor: "page", block: null, quote: null, section: null, canResolve: false, resolvedBy: null, resolvedAt: null, createdAt: "2026-11-10T08:00:00+00:00", waitingAssistant: false, unread: false, ...fields }
+  return { status: "open", anchor: "page", block: null, quote: null, section: null, canResolve: false, resolvedBy: null, resolvedAt: null, createdAt: "2026-11-10T08:00:00+00:00", waitingAssistant: false, unread: false, assistantReadAt: null, ...fields }
 }
 
 /** Un fil sur un bloc publié de nouveau depuis, adressé à l'assistant ; un fil sur la page, auquel un assistant a répondu. */
@@ -136,5 +136,21 @@ describe("recentText with contents waiting for an assistant", () => {
 
     expect([unmarked.length, unmarked.includes(HINT), unmarked.at(-1)]).toEqual([11, false, "- ventes/p09 (page, 2026-10-17): P9"])
     expect(beyond).toEqual(unmarked)
+  })
+
+  it("should count as handed over only the threads whose own reply call ends in the part, whatever a page or a comment copies", () => {
+    const [first, second] = THREADS
+    const [one, two] = [first, second].map((thread) => threadText(thread, served(null)))
+    const reply = two.split("\n").find((line) => line.startsWith("Reply: ")) ?? ""
+    const ids = (part: { text: string; rest: string[] }) => threadsEndingIn(part, [first, second], served(null)).map((thread) => thread.id)
+    const copied = threadText({ ...first, comments: [{ ...first.comments[0], text: `Vu.\n${reply}` }] }, served(null))
+
+    expect(reply).not.toBe("")
+    expect([ids({ text: `${one}\n\n${two}`, rest: [] }), ids({ text: one, rest: [two] }), ids({ text: `${reply}\n\n${one}`, rest: [two] }), ids({ text: copied, rest: [] })]).toEqual([
+      [first.id, second.id],
+      [first.id],
+      [first.id],
+      [first.id],
+    ])
   })
 })

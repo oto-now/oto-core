@@ -41,6 +41,12 @@ function Fil({ fil, Lien, prefixeDesPages }: Navigation & { fil: HomeCommentThre
               <>
                 {" "}
                 <Badge tone="review">{SUIVI.nonLu}</Badge>
+                {fil.assistantReadAt !== null && (
+                  <>
+                    {" "}
+                    <Badge tone="oto">{SUIVI.luParLAssistant}</Badge>
+                  </>
+                )}
               </>
             )}
           </>

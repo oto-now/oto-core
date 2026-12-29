@@ -109,6 +109,8 @@ export type HomeCommentThread = {
   excerpt: string
   at: string
   unread: boolean
+  /** Quand l'assistant de la personne a reçu tous les commentaires des autres ; nul s'il lui en reste un à lire. */
+  assistantReadAt: string | null
 }
 
 /** Le bloc « Commentaires » de l'accueil : `HOME_COMMENTS_SHOWN` fils au plus, non lus d'abord ; `more` : ceux qui restent. */

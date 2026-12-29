@@ -51,6 +51,7 @@ function fil(propres: Partial<CommentThreadView> = {}): CommentThreadView {
     createdAt: "2026-11-10T09:00:00.000Z",
     waitingAssistant: false,
     unread: false,
+    assistantReadAt: null,
     comments: [commentaire()],
     ...propres,
   }
@@ -268,6 +269,16 @@ describe("CarteDeFil", () => {
     await waitFor(() => expect(screen.queryByRole("article")).not.toBeInTheDocument())
     expect(ecritures()).toEqual([{ methode: "DELETE", adresse: `/api/platform/comments/${premier.id}`, corps: undefined }])
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("group", { name: "Fils ouverts" })))
+  })
+
+  it("should say on a thread that the assistant of the person read it and when, and nothing while a comment remains to read", async () => {
+    const lu = "2026-11-10T14:00:00.000Z"
+    servir(vue([fil({ assistantReadAt: lu }), fil({ id: "f2" })]))
+    rendre()
+
+    const [premier, second] = await screen.findAllByRole("article")
+    expect(within(premier).getByText(/^Lu par votre assistant/).querySelector("time")).toHaveAttribute("datetime", lu)
+    expect(within(second).queryByText(/Lu par votre assistant/)).toBeNull()
   })
 
   it("should show what happened to the passage, a former member, the assistant's signature, mentions, and the waiting label above « Répondre »", async () => {

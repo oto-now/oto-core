@@ -34,6 +34,7 @@ export const REPRENDRE = {
 export const SUIVI = {
   titre: "Commentaires",
   nonLu: "Non lu",
+  luParLAssistant: "Lu par votre assistant",
   ancienMembre: "Ancien membre",
   assistantDe: (nom: string) => `Assistant de ${nom}`,
   assistantDUnAncienMembre: "Assistant d'un ancien membre",

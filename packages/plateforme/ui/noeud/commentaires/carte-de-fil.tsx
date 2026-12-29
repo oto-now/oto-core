@@ -14,6 +14,7 @@ import { messageDErreur } from "../../api/messages"
 import { Icon } from "../../ds/react/icon"
 import { Badge, Button, IconButton } from "../../ds/react/primitives"
 import { Tooltip } from "../../ds/react/tooltip"
+import { dateEtHeureLisibles, ilYA } from "../../format/dates"
 import { changerLEtatDuFil, envoyerUnCommentaire } from "./api"
 import { ChampDeCommentaire } from "./champ-de-commentaire"
 import { CommentaireDuFil } from "./commentaire-du-fil"
@@ -73,6 +74,20 @@ function CommentairesDuFil({ fil, commentaires }: { fil: CommentThreadView; comm
         <CommentaireDuFil key={commentaire.id} fil={fil} commentaire={commentaire} premier={rang === 0} commentaires={commentaires} />
       ))}
     </ol>
+  )
+}
+
+/** Ce que l'assistant de la personne a lu du fil, et quand ; rien s'il lui reste un commentaire à lire. */
+function LectureDeLAssistant({ quand }: { quand: string | null }) {
+  if (quand === null) return null
+  return (
+    <p className="oto-caption" title={FIL.luParLAssistantAide}>
+      {FIL.luParLAssistant}
+      {" · "}
+      <time dateTime={quand} title={dateEtHeureLisibles(quand)}>
+        {ilYA(quand)}
+      </time>
+    </p>
   )
 }
 
@@ -136,6 +151,7 @@ export function CarteDeFil({ fil, commentaires }: { fil: CommentThreadView; comm
       </header>
       {fil.quote !== null && <blockquote className="oto-fil-citation">{FIL.citation(fil.quote)}</blockquote>}
       <CommentairesDuFil fil={fil} commentaires={commentaires} />
+      <LectureDeLAssistant quand={fil.assistantReadAt} />
       {erreur !== null && !repond && (
         <p role="alert" className="oto-field-error">
           {erreur}

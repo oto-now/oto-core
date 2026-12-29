@@ -83,13 +83,18 @@ export function checkCursor(input: ReadNodeInput, node: PageSubject): void {
  * comment lire la suite ; `structuredContent` porte alors `next_cursor`, `part` et `parts`.
  */
 export function paginate(request: PageRequest): ToolOutput {
+  return pageOf(request).output
+}
+
+/** Le même résultat, et les parties du corps qui restent à lire après celle-ci ; aucune quand il est servi entier. */
+export function pageOf(request: PageRequest): { output: ToolOutput; rest: string[] } {
   const { input, node, prefix, served } = request
   const footer = served.footer.join("\n")
   const data = fitted(request.data)
   // Un fichier en transit entre au journal par son adresse seule, jamais par son nom.
   const base = { nextActions: request.nextActions, target: node.path ?? filePath(node.id), teamId: request.teamId }
   const whole = [request.header, served.body, footer].filter((part) => part !== "").join("\n\n")
-  if (input.cursor === undefined && fits(whole, data, request.nextActions)) return { text: whole, data, ...base }
+  if (input.cursor === undefined && fits(whole, data, request.nextActions)) return { output: { text: whole, data, ...base }, rest: [] }
 
   const key = requestKey(input, node)
   const print = fingerprint(served.body)
@@ -116,10 +121,11 @@ export function paginate(request: PageRequest): ToolOutput {
   const head = part === 1 ? request.header : shortHeader(part, parts.length)
   const end = last ? footer : continued(part, parts.length)
   const text = [head, parts[part - 1], end].filter((chunk) => chunk !== "").join("\n\n")
-  return {
+  const output = {
     text,
     data: { ...data, next_cursor: last ? null : tokenFor(part + 1), part, parts: parts.length },
     ...base,
     continuation: last ? undefined : `Read the rest with ${call(part + 1)}.`,
   }
+  return { output, rest: parts.slice(part) }
 }
