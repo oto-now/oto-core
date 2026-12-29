@@ -6,9 +6,10 @@
 // admin/account-rules/<id>` : poser ou remplacer, puis retirer, le partage d'un compte, pour qui le gère (l'écran
 // Connecteurs ouvert aux membres : le propriétaire d'un compte personnel y partage le sien) ; `GET admin/accounts/departed`
 // et `DELETE admin/accounts/<id>` : les comptes personnels des membres partis, que l'administrateur voit et supprime
-// sans s'en servir. Adaptateur mince : la validation, les droits et l'écriture sont dans `createAccount`,
+// sans s'en servir ; `GET admin/accounts/unshared` : les comptes des autres pour les connecteurs dont les comptes ne se
+// partagent jamais, que l'administrateur voit et débranche (`…/disable`). Adaptateur mince : la validation, les droits et l'écriture sont dans `createAccount`,
 // `updateAccount`, `disableAccount`, `enableAccount`, `setAccountSecret`, `probeAccount`, `listAccountShareJournal`,
-// `setAccountRule`, `removeAccountRule`, `listDepartedAccounts` et `deleteAccount`. Un compte
+// `setAccountRule`, `removeAccountRule`, `listDepartedAccounts`, `listUnsharedAccounts` et `deleteAccount`. Un compte
 // personnel se crée toujours au nom de l'appelant (E04-S01 N15). Le secret arrive sous la clé `secret` du corps, que le
 // journal masque entière ; la réponse ne le rend jamais.
 import { createAccountSchema, setAccountRuleSchema } from "../../schemas"
@@ -17,6 +18,7 @@ import { setAccountSecret } from "../../server/connectors/account-secret"
 import { disableAccount, enableAccount, updateAccount } from "../../server/connectors/account-changes"
 import { createAccount } from "../../server/connectors/accounts"
 import { deleteAccount, listDepartedAccounts } from "../../server/connectors/departed-accounts"
+import { listUnsharedAccounts } from "../../server/connectors/unshared-accounts"
 import { probeAccount } from "../../server/connectors/probe"
 import { clip, MAX_TARGET_CHARS } from "../../server/journal"
 import { removeAccountRule, setAccountRule } from "../../server/rules"
@@ -134,6 +136,15 @@ export const departedAccountsRoute: Route = {
   fixed: { 0: "accounts", 1: "departed" },
   async handle({ db, identity }) {
     return { status: 200, data: { accounts: await listDepartedAccounts(db, identity) } }
+  },
+}
+
+/** Les comptes jamais partagés des autres, pour l'administrateur : `{ accounts }`. */
+export const unsharedAccountsRoute: Route = {
+  params: 2,
+  fixed: { 0: "accounts", 1: "unshared" },
+  async handle({ db, identity }) {
+    return { status: 200, data: { accounts: await listUnsharedAccounts(db, identity) } }
   },
 }
 

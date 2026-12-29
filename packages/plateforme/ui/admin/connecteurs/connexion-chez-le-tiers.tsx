@@ -4,7 +4,7 @@
 // l'assistant pourra faire, « Qui pourra s'en servir » (le connecteur reste à vous, quel que soit le partage), puis
 // le bouton qui part chez le tiers, dans le pied de la fenêtre. Un partage choisi passe par la confirmation du premier
 // partage (l'autre agira par votre compte, en votre nom), puis est gardé dans l'onglet et posé au retour
-// (`partage-au-retour.tsx`). Module à part : la fenêtre d'ajout dépassait sa taille.
+// (`partage-au-retour.tsx`). Un outil dont les comptes ne se partagent jamais le dit à la place du partage. Module à part : la fenêtre d'ajout dépassait sa taille.
 import { useState } from "react"
 import { Button } from "../../ds/react/primitives"
 import type { SujetsDeRegle } from "../../equipes/types"
@@ -12,7 +12,7 @@ import { nomDuCandidat } from "../../noeud/champ-d-ajout-d-acces"
 import type { OutilAAjouter } from "./catalogue-des-connecteurs"
 import { ConnexionParConsentement } from "./connexion-par-consentement"
 import { FonctionsDuConnecteur } from "./fonctions-du-connecteur"
-import { actionsParClasse, nomDe } from "./libelles-des-partages"
+import { actionsParClasse, JAMAIS_PARTAGE, nomDe } from "./libelles-des-partages"
 import { PartageALAjout, SANS_PARTAGE, type PartageDeLAjout } from "./partage-a-l-ajout"
 import { garderLePartage, oublierLePartage, stockageDisponible } from "./partage-au-retour"
 import { PiedDeLaFiche } from "./pied-de-la-fiche"
@@ -72,17 +72,21 @@ export function ConnexionChezLeTiers({ outil, ici, sujets, moi, administre, annu
 
   return (
     <>
-      <PartageALAjout
-        partage={partage}
-        changer={setPartage}
-        proprietaire={{ owner_kind: "user" }}
-        nomDeMoi={nomDe(sujets, moi)}
-        sujets={sujets}
-        actions={outil.fonctions.length > 0 ? actionsParClasse(outil.fonctions) : null}
-        administre={administre}
-        moi={moi}
-        parAutorisation
-      />
+      {outil.jamaisPartage ? (
+        <p className="oto-caption">{JAMAIS_PARTAGE}</p>
+      ) : (
+        <PartageALAjout
+          partage={partage}
+          changer={setPartage}
+          proprietaire={{ owner_kind: "user" }}
+          nomDeMoi={nomDe(sujets, moi)}
+          sujets={sujets}
+          actions={outil.fonctions.length > 0 ? actionsParClasse(outil.fonctions) : null}
+          administre={administre}
+          moi={moi}
+          parAutorisation
+        />
+      )}
       {partageChoisi && !stockageDisponible() && <p className="oto-caption">Ce navigateur ne gardera pas ce partage pendant la connexion : vous le poserez au retour, dans le détail.</p>}
       <FonctionsDuConnecteur titre="Ce que votre assistant IA pourra faire" fonctions={outil.fonctions} />
       <p className="oto-caption min-w-0">{`Vous autorisez chez ${outil.libelle}, puis vous revenez ici. Le connecteur reste à vous, à votre nom.`}</p>

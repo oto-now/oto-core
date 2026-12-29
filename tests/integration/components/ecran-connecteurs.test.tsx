@@ -1792,3 +1792,47 @@ describe("EcranConnecteurs, the seats of a service paid by the application", () 
     expect(ilot().getAllByText(/Au-delà de l'unique siège : ne peut pas se connecter/)).toHaveLength(2)
   })
 })
+
+describe("EcranConnecteurs, a tool whose accounts are never shared", () => {
+  const RESEAU: OrgConnector = { ...CRM, connector: "reseau", label: "Réseau Pro", accountsNeverShared: true }
+  const FORMULAIRE: ConnectorAccountForm = { connector: "reseau", label: "Réseau Pro", hosted: { ready: true }, ownerKinds: ["user"], probe: { available: false, balance: false }, fields: [], settings: [] }
+  const LE_MIEN: AccountView = { ...BANQUE, id: "6b2f3c1d-4e5a-4b6c-8d7e-9f0a1b2c3d51", label: "Mon réseau", connector: "reseau", neverShared: true }
+  const PHRASE = "Ce connecteur est personnel : vous seul vous en servez, il ne se partage pas."
+  const RESEAUX: Partial<DonneesDesConnecteurs> = { accounts: [LE_MIEN], connectors: [MAIL, RESEAU], formulaires: [FORMULAIRE] }
+
+  it("should offer no share when adding it, only the sentence that says it stays personal", () => {
+    rendre({ ...RESEAUX, accounts: [BANQUE] })
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter un connecteur" }))
+    const fiche = within(screen.getByRole("dialog", { name: "Ajouter un connecteur" }))
+    fireEvent.click(fiche.getByRole("button", { name: /^Réseau Pro/ }))
+    expect(fiche.getByText(PHRASE)).toBeInTheDocument()
+    expect(fiche.queryByRole("combobox")).toBeNull()
+    expect(fiche.getByRole("button", { name: "Relier mon compte Réseau Pro" })).toBeInTheDocument()
+  })
+
+  it("should offer neither the share field nor the share journal in its detail, even with rules read by the page", () => {
+    rendre({ ...RESEAUX, ...ADMINISTRE, partages: { [LE_MIEN.id]: PARTAGES_DE_BANQUE } }, { vue: { compte: LE_MIEN.id } })
+    const detail = detailDe(LE_MIEN)
+    expect(detail.getByText(PHRASE)).toBeInTheDocument()
+    expect(detail.queryByRole("combobox")).toBeNull()
+    expect(detail.queryByRole("button", { name: /journal/i })).toBeNull()
+  })
+
+  it("should show an administrator the accounts of the others and disconnect one after a question; nothing to a member", async () => {
+    const id = "6b2f3c1d-4e5a-4b6c-8d7e-9f0a1b2c3d52"
+    const jamaisPartages = [{ id, label: "Réseau de Paul", connector: "reseau", status: "active" as const, owner: { kind: "user" as const, name: "Paul Durand" }, createdAt: "2026-12-01T09:00:00.000Z" }]
+    fetchMock.mockResolvedValue(reponse(200, { data: { account: { id } } }))
+    rendre({ ...RESEAUX, ...ADMINISTRE, jamaisPartages })
+    const ilot = within(screen.getByRole("region", { name: /Comptes personnels des membres/ }))
+    expect(ilot.getAllByText("Paul Durand").length).toBeGreaterThan(0)
+    expect(ilot.getByText("Connecté")).toBeInTheDocument()
+    fireEvent.click(ilot.getByRole("button", { name: "Débrancher le compte Réseau Pro de Paul Durand" }))
+    expect(envois()).toEqual([])
+    fireEvent.click(ilot.getByRole("button", { name: "Débrancher" }))
+    await waitFor(() => expect(rafraichir).toHaveBeenCalled())
+    expect(envois()).toEqual([{ url: `/api/platform/admin/accounts/${id}/disable`, methode: "POST", corps: {} }])
+    cleanup()
+    rendre(RESEAUX)
+    expect(screen.queryByText("Comptes personnels des membres")).toBeNull()
+  })
+})

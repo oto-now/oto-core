@@ -26,7 +26,7 @@ import {
   type ProbeFailureCode,
 } from "../../schemas"
 import { ACCOUNT_LEVELS, accountLevel, accountLevels, administrators, describeOwner, type AccountLevel } from "../access"
-import type { ConnectorScope } from "../catalog/connector-source"
+import { accountsNeverShared, type ConnectorScope } from "../catalog/connector-source"
 import type { PlatformDb } from "../db"
 import { leadNames, leadWord, memberDirectory, ownerNames, ownerView, teamsWithLeads } from "../directory"
 import { fromDatabaseError, inTransaction, invalidInput, isUniqueViolation, PlatformError } from "../errors"
@@ -310,6 +310,7 @@ export function accountView(row: AccountRow, level: AccountLevel, names: Readonl
     mode: accountMode(row.mode),
     status: accountStatus(row.status),
     ...(outdated ? { outdated } : {}),
+    ...(accountsNeverShared(row.connector) ? { neverShared: true as const } : {}),
     secret: { fields: row.secret_fields, updatedAt: row.secret_updated_at },
     settings: row.settings,
     statusReason: row.status_reason,

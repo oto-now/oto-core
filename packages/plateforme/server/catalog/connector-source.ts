@@ -72,6 +72,15 @@ export function declaredConnector(name: string): DeclaredConnector | null {
   return declared.find((connector) => connector.definition.name === name) ?? null
 }
 
+/**
+ * Vrai pour un connecteur de l'instance dont les comptes ne se partagent jamais (`accountsNeverShared`,
+ * `droits-d-acces.md` § Compte jamais partagé) : la seule lecture de la marque, pour le calcul des niveaux, les services
+ * et l'écran. Un connecteur privé, servi sous sa clé interne, n'en déclare pas.
+ */
+export function accountsNeverShared(name: string): boolean {
+  return declaredConnector(name)?.definition.accountsNeverShared === true
+}
+
 /** L'accès de ce nom d'un connecteur déclaré (`null` : celui d'un connecteur à un seul accès), ou `null`. */
 export function declaredAccess(connector: DeclaredConnector, access: string | null): DeclaredAccess | null {
   return connector.accesses.find((candidate) => candidate.name === access) ?? null

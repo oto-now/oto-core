@@ -641,6 +641,12 @@ type ConnectorShared = {
   readonly baseUrls?: ConnectorUrlsBySetting
   /** Présente pour un compte rattaché chez un tiers qui héberge les comptes de ses utilisateurs. */
   readonly accountIdentity?: ConnectorAccountIdentity
+  /**
+   * `true` : chaque compte de ce connecteur est personnel et ne se partage jamais (`droits-d-acces.md` § Compte jamais
+   * partagé). Ni compte d'équipe ni d'organisation, aucune règle d'accès posée sur un compte, et à l'appel la seule
+   * personne à qui est le compte, une règle déjà en base comprise. Absente : le partage reste ouvert.
+   */
+  readonly accountsNeverShared?: true
   readonly settings?: readonly ConnectorSetting[]
   readonly timeoutMs: number
   readonly queryArrays?: "repeat" | "brackets" | "comma"

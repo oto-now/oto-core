@@ -25,7 +25,7 @@ import { ConnexionParConsentement } from "./connexion-par-consentement"
 import { ANCRE_DE_L_ETAT, ANCRE_DU_PARTAGE, connexionDe, echecDuDernierTest, estAMoi, etatDuCompte, type BloqueurDeLOutil as Blocage, type EtatDuCompte } from "./etat-du-compte"
 import { classesDuNiveau, FonctionsDuConnecteur } from "./fonctions-du-connecteur"
 import { JournalDesPartages } from "./journal-des-partages"
-import { actionsParClasse, NIVEAUX_DU_COMPTE, nomDe, TON_DU_NIVEAU } from "./libelles-des-partages"
+import { actionsParClasse, JAMAIS_PARTAGE, NIVEAUX_DU_COMPTE, nomDe, TON_DU_NIVEAU } from "./libelles-des-partages"
 import { partagesVusDuProprietaire, type PartagesDuCompte } from "./lignes-des-connecteurs"
 import { ModificationDuConnecteur } from "./modification-du-connecteur"
 import { PartageDuConnecteur } from "./partage-du-connecteur"
@@ -157,15 +157,17 @@ type AccesProps = { compte: AccountView; partages: PartagesDuCompte | undefined;
 
 /**
  * Qui peut s'en servir : pour qui le gère, `partager` (le champ et la liste, `PartageDuConnecteur`), sinon le
- * propriétaire, puis les partages lus pour qui gère ; pour les autres, leur propre niveau.
+ * propriétaire, puis les partages lus pour qui gère ; pour les autres, leur propre niveau. Un compte qui ne se partage
+ * jamais (`neverShared`) le dit, sans champ d'ajout ni journal.
  */
 function Acces({ compte, partages, moi, nomDeMoi, partager }: AccesProps) {
   const gere = compte.viewerLevel === "manage"
   const aMoi = estAMoi(compte, moi)
   const partage = partages !== undefined && (partages.general !== null || partages.rules.length > 0)
   return (
-    <Section titre="Qui peut s'en servir" id={ANCRE_DU_PARTAGE} aside={gere && <JournalDesPartages compte={compte} />}>
+    <Section titre="Qui peut s'en servir" id={ANCRE_DU_PARTAGE} aside={gere && !compte.neverShared && <JournalDesPartages compte={compte} />}>
       {partager ?? <LignesDAcces compte={compte} partages={partages} moi={moi} nomDeMoi={nomDeMoi} />}
+      {compte.neverShared && <p className="oto-caption">{JAMAIS_PARTAGE}</p>}
       {!partager && gere && aMoi && partage && <p className="oto-caption">Ceux avec qui vous le partagez s&apos;en servent en le nommant ; leur assistant y agit en votre nom.</p>}
       {!gere && <p className="oto-caption">{`Géré par ${gestionnaire(compte.owner)}.`}</p>}
     </Section>
@@ -347,7 +349,7 @@ export function DetailDuConnecteur({ compte, formulaire, outil, logo, fonctions,
           moi={moi}
           nomDeMoi={nomDe(sujets, moi)}
           partager={
-            gere && partages && !aRemplacer ? (
+            gere && partages && !compte.neverShared && !aRemplacer ? (
               <PartageDuConnecteur
                 compte={{ id: compte.id, label: compte.label, owner: compte.owner }}
                 partages={partages}

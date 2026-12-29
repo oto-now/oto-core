@@ -54,6 +54,7 @@ import {
   accountShareJournalRoute,
   accountUpdateRoute,
   departedAccountsRoute,
+  unsharedAccountsRoute,
 } from "./admin/accounts"
 import { activationRoute, connectorApplicationRemovalRoute, connectorApplicationRoute, connectorProbeRoute, connectorSeatAssignmentRoute, connectorSeatRemovalRoute, connectorSeatsRoute, deactivationRoute } from "./admin/connectors"
 import { flagRoute } from "./admin/flags"
@@ -144,10 +145,10 @@ export const RESOURCES: Record<string, ResourceRoutes> = {
   // `admin/account-rules` et `admin/account-rules/<id>` (le partage d'un compte, pour qui le gère), `admin/flags`,
   // `admin/connector-seats/<nom>[/<personne>]` (les sièges d'un connecteur à clé de l'hôte),
   // `admin/connector-applications/<clé>` (l'application OAuth d'un connecteur privé), `admin/accounts/departed`
-  // (lecture) et `DELETE admin/accounts/<id>` (les comptes personnels des membres partis), départagées par leurs
-  // segments fixes.
+  // (lecture) et `DELETE admin/accounts/<id>` (les comptes personnels des membres partis), `admin/accounts/unshared`
+  // (lecture : les comptes jamais partagés des autres), départagées par leurs segments fixes.
   admin: {
-    GET: [accountShareJournalRoute, connectorSeatsRoute, departedAccountsRoute],
+    GET: [accountShareJournalRoute, connectorSeatsRoute, departedAccountsRoute, unsharedAccountsRoute],
     PATCH: [orgRoute, flagRoute, openEntryRoute, accountUpdateRoute],
     POST: [
       activationRoute,

@@ -1019,6 +1019,12 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   `platform_server` seul). Additive : le paquet précédent marche avec, sans y écrire. À appliquer AVANT le paquet : sans
   elle, toute fonction sensible demandée par un assistant échoue, sans rien exécuter. Rollback dans le fichier.
 
+- `20261229134000_platform_debranchement_d_un_compte.sql` (droits d'accès, § Compte jamais partagé) : la fonction
+  `platform.disconnect_account(uuid)`, `security definer`, réservée au rôle du serveur : un administrateur de
+  l'organisation du compte le passe à `disabled` sans le lire ni le gérer ; rend `false` à tout autre. Le service ne l'appelle que pour un connecteur `accountsNeverShared`. Additive : aucune table,
+  colonne ni ligne changée ; le paquet d'avant ne l'appelle pas ; ce paquet sans elle : le débranchement par un
+  administrateur échoue sans rien écrire, le reste marche. **À appliquer avant le code.** Rollback dans le fichier.
+
 ## Installer sur un hôte neuf
 
 1. Sur un Postgres sans Supabase (Postgres managé de Scaleway, Postgres nu), une fois, par un rôle

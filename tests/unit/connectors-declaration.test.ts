@@ -164,6 +164,18 @@ describe("registerConnectors", () => {
       () => [{ ...describedConnector(), modes: ["byo_user", "byo_team"] } as unknown as ConnectorView],
       'crm: mode "byo_team" is unknown: platform, byo_user, byo_org.',
     ],
+    // `accountsNeverShared` : un connecteur qui admet un compte commun, ou qu'aucune personne n'ouvre, le contredit.
+    ["accountsNeverShared false", () => [{ ...describedConnector(), modes: ["byo_user"], accountsNeverShared: false } as unknown as ConnectorView], "crm: accountsNeverShared is true, or absent."],
+    [
+      "accounts never shared with organisation accounts",
+      () => [{ ...describedConnector(), modes: ["byo_user", "byo_org"], accountsNeverShared: true }],
+      "crm: accountsNeverShared does not go with the mode byo_org: an account is always one person's own.",
+    ],
+    [
+      "accounts never shared that no person opens",
+      () => [{ ...describedConnector(), modes: ["platform"], accountsNeverShared: true }],
+      "crm: accountsNeverShared needs an access each person opens for themselves: byo_user, oauth2_user or accountIdentity.",
+    ],
     ["a mode twice", () => [{ ...describedConnector(), modes: ["byo_org", "byo_org"] }], "crm: modes lists a mode twice."],
     ["an http address", () => [{ ...describedConnector(), baseUrl: "http://crm.example.test" }], "crm: baseUrl must start with https:// or with a url setting."],
     [

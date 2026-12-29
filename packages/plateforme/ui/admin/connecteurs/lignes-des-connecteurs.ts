@@ -82,9 +82,12 @@ export function adresseDeLaVue(ici: string, vue: VueDesConnecteurs): string {
   return requete ? `${ici}?${requete}` : ici
 }
 
-/** Les comptes dont la page lit les partages : ceux de la personne, que la liste résume, et le compte ouvert s'il le gère. */
+/**
+ * Les comptes dont la page lit les partages : ceux de la personne, que la liste résume, et le compte ouvert s'il le gère ;
+ * jamais un compte qui ne se partage pas (`neverShared`), dont aucune règle ne sert.
+ */
 export function comptesAuxPartagesLus(comptes: readonly AccountView[], moi: string, ouvert: string | null): AccountView[] {
-  return comptes.filter((compte) => compte.viewerLevel === "manage" && (estAMoi(compte, moi) || compte.id === ouvert))
+  return comptes.filter((compte) => compte.viewerLevel === "manage" && !compte.neverShared && (estAMoi(compte, moi) || compte.id === ouvert))
 }
 
 /** Le libellé lisible d'un connecteur : celui de sa déclaration, à défaut son nom technique. */

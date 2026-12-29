@@ -325,6 +325,8 @@ export type OrgConnector = {
    * connecteur simulé (`mail`), `["reel"]` pour tout autre ; un autre mode est refusé (`unavailable_in_v1`).
    */
   accountModes: AccountMode[]
+  /** `true` : ses comptes sont personnels et ne se partagent jamais ; l'écran ne propose aucun partage. Absent sinon. */
+  accountsNeverShared?: true
 }
 
 /**
@@ -424,6 +426,8 @@ export type AccountView = {
    * chacun), le compte est à remplacer ; `origin` : une adresse a changé, la clé est à ressaisir ou le compte à reconnecter.
    */
   outdated?: "mode" | "origin"
+  /** `true` : le compte ne se partage jamais (`OrgConnector.accountsNeverShared`), seule sa personne s'en sert. Absent sinon. */
+  neverShared?: true
   /** La raison d'un état `error` : un consentement à reconnecter. */
   statusReason?: string | null
   /** La marque du compte, sa raison et sa date : la clé refusée ou les crédits épuisés ; `null` : aucune. */
@@ -454,6 +458,24 @@ export type DepartedAccountView = {
   status: AccountView["status"]
   ownerLeft: true
   shares: { ruleId: string; subject: { kind: "org" | "team" | "user"; name: string }; level: AccountLevelName }[]
+}
+
+/**
+ * Le compte d'un autre pour un connecteur dont les comptes ne se partagent jamais, tel que le voit l'administrateur, qui le
+ * débranche sans le lire ni s'en servir (`GET admin/accounts/unshared`) : ni secret, ni réglages, ni description, ni
+ * partages. `owner` : la personne (`name`, son nom dans l'annuaire) ; un compte d'équipe ou d'organisation créé avant la
+ * marque, qui ne sert plus à personne, dit son genre et le nom de l'équipe.
+ */
+export type UnsharedAccountView = {
+  id: string
+  label: string
+  connector: string
+  /** L'accès qui ouvre le compte, pour un connecteur à plusieurs accès ; absent pour un connecteur à un seul. */
+  access?: string
+  status: AccountView["status"]
+  owner: { kind: "org" | "team" | "user"; name: string | null }
+  /** La date de création du compte (ISO 8601). */
+  createdAt: string
 }
 
 /**

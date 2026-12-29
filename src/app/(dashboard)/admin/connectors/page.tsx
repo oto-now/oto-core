@@ -11,6 +11,7 @@ import {
   listMembers,
   listOrgAccounts,
   listTeams,
+  listUnsharedAccounts,
   orgConnectorAccountForms,
   orgConnectorApplications,
   orgConnectorSeats,
@@ -36,7 +37,8 @@ import { ADRESSES } from "../adresses"
 // le formulaire de compte de chaque connecteur réel déclaré, pour qui la personne peut en ajouter un (`accountOwnerChoices`), puis les partages de ses propres comptes et du compte que
 // l'adresse ouvre (`comptesAuxPartagesLus`, `listAccountRules`), avec les personnes à qui le partager. Qui administre
 // l'organisation de l'adresse, décidé ici par `isOrgAdmin`, y lit en plus l'impact de la désactivation de chaque
-// connecteur actif et les capacités. Les sièges des services payés par l'application (`orgConnectorSeats`) se lisent
+// connecteur actif, et les comptes des autres pour les connecteurs dont les comptes ne se partagent jamais
+// (`listUnsharedAccounts`), à débrancher. Les sièges des services payés par l'application (`orgConnectorSeats`) se lisent
 // pour tout membre : le service rend à l'administrateur les sièges, au membre le sien ; de même l'application OAuth des
 // connecteurs privés (`orgConnectorApplications`), vide pour un membre, avec l'adresse de retour à déclarer chez le tiers,
 // tirée de l'adresse publique de la requête. Chaque service redécide son
@@ -84,9 +86,11 @@ async function lire(db: PlatformDb, identity: Identity, ouvert: string | null): 
     }),
     getRequestOrigin().then((origin) => orgConnectorApplications(db, identity, { origin })),
   ])
-  const [partages, reserve] = await Promise.all([
+  const administre = isOrgAdmin(identity)
+  const [partages, reserve, jamaisPartages] = await Promise.all([
     partagesDe(db, identity, accounts, ouvert),
-    isOrgAdmin(identity) ? administration(db, identity, connectors) : undefined,
+    administre ? administration(db, identity, connectors) : undefined,
+    administre && connectors.some((connecteur) => connecteur.accountsNeverShared) ? listUnsharedAccounts(db, identity) : undefined,
   ])
   return {
     accounts,
@@ -100,6 +104,7 @@ async function lire(db: PlatformDb, identity: Identity, ouvert: string | null): 
     organisation: identity.org.name,
     sieges,
     applications,
+    jamaisPartages,
   }
 }
 

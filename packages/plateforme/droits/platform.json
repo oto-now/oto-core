@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261229133000_platform_usage_unique_des_accords",
+  "derniere_migration": "20261229134000_platform_debranchement_d_un_compte",
   "roles": [
     "PUBLIC",
     "anon",
@@ -730,6 +730,9 @@
     },
     "platform.discard_draft(uuid,timestamp with time zone)": {
       "authenticated": ["EXECUTE"]
+    },
+    "platform.disconnect_account(uuid)": {
+      "platform_server": ["EXECUTE"]
     },
     "platform.duplicate_subtree(uuid,uuid[],text,text,double precision)": {
       "authenticated": ["EXECUTE"]

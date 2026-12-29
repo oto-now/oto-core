@@ -86,7 +86,11 @@ export type NodeChain = {
   owner?: NodeOwner | null
 }
 
-export type AccountFact = { id: string; orgId: string; owner: Owner; connector: string }
+/**
+ * Un compte, son organisation et son propriétaire. `neverShared` : son connecteur déclare que ses comptes ne se partagent
+ * jamais (`accountsNeverShared`) ; absent, le partage est ouvert.
+ */
+export type AccountFact = { id: string; orgId: string; owner: Owner; connector: string; neverShared?: true }
 
 /** Un compte et les règles posées sur lui : les comptes sont à plat, sans héritage (H67). */
 export type AccountFacts = { account: AccountFact; rules: readonly AccountRuleFact[] }
@@ -404,12 +408,17 @@ function ownsPersonalAccount(caller: Caller, owner: Owner): boolean {
  * `platform.account_level_of` (migration 20261229101500), qui juge en base l'auteur d'une règle de compte. Un membre de
  * l'équipe plateforme n'a aucun niveau sur les comptes d'un connecteur qui lui est fermé chez ce client
  * (`closedConnectors`, `acces-de-l-equipe-plateforme.md`), quels que soient son rôle et les partages ; le sien lui reste.
+ * Seul écart avec la base, vers le plus fermé : un compte d'un connecteur dont les comptes ne se partagent jamais
+ * (`neverShared`, `accountsNeverShared` de sa déclaration, que la base ne connaît pas) vaut 0 pour tout autre que sa
+ * personne, administrateur compris, quelle que soit la règle déjà en base.
  */
 export function accountLevelOf(caller: Caller, facts: AccountFacts): AccountLevel {
   const { account } = facts
   if (account.orgId !== caller.orgId) return ACCOUNT_LEVELS.none
   if (ownsPersonalAccount(caller, account.owner)) return ACCOUNT_LEVELS.manage
   if (caller.closedConnectors?.has(account.connector)) return ACCOUNT_LEVELS.none
+  // Un compte jamais partagé : hors de sa personne, ni règle, ni équipe, ni administration n'ouvre rien.
+  if (account.neverShared) return ACCOUNT_LEVELS.none
   if (account.owner.kind !== "user" && caller.isOrgAdmin) return ACCOUNT_LEVELS.manage
   const rules = facts.rules.filter((rule) => rule.targetId === account.id)
   if (leadKeepsManage(caller, account.owner, rules)) return ACCOUNT_LEVELS.manage

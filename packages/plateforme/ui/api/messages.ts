@@ -17,6 +17,7 @@ const PAR_RAISON = new Map<string, string>([
   ["conflict/path_taken", "Une page porte déjà ce nom : choisissez-en un autre pour l'équipe."],
   ["conflict/slug_taken", "Une autre équipe de l'organisation utilise déjà le chemin de ce nom : choisissez-en un autre."],
   ["conflict/team_owns_objects", "L'équipe possède encore des nœuds ou des comptes : transférez-les ou supprimez-les avant."],
+  ["forbidden/never_shared", "Ce connecteur est personnel : il ne se partage pas. Chacun connecte son propre compte."],
   ["invalid_arguments/reserved_slug", "Ce nom est réservé : choisissez-en un autre."],
 ])
 

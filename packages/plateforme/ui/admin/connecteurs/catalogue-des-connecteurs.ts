@@ -49,6 +49,8 @@ export type OutilAAjouter = {
   mesComptes: string[]
   /** Combien de ces connecteurs servent (`fonctionne`) : « Connecté » au catalogue. */
   connectes: number
+  /** Ses comptes sont personnels et ne se partagent jamais (`OrgConnector.accountsNeverShared`) : la fiche ne propose aucun partage. */
+  jamaisPartage?: true
   formulaire: ConnectorAccountForm | null
 }
 
@@ -121,6 +123,7 @@ export function outilsAAjouter(connecteurs: readonly OrgConnector[], formulaires
           miens: miens.map((un) => un.libelle),
           mesComptes: miens.map((un) => un.id),
           connectes: miens.filter((un) => un.fonctionne).length,
+          ...(connecteur.accountsNeverShared ? { jamaisPartage: true as const } : {}),
         },
       ]
     })

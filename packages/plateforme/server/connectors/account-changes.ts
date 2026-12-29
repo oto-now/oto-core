@@ -17,6 +17,7 @@ import { accountOwner, accountRows, type AccountRow } from "./account-rows"
 import { accountView, labelTaken, managedAccount, summary, type AccountSummary } from "./accounts"
 import { openConnectorForAccount } from "./activations"
 import { closedConnector } from "./adoption"
+import { disconnectUnsharedAccount } from "./unshared-accounts"
 import { holdsSeatIn, seatRequired, seatsMaxIn } from "./seat-guard"
 
 /**
@@ -24,7 +25,8 @@ import { holdsSeatIn, seatRequired, seatsMaxIn } from "./seat-guard"
  * administrateur d'un compte d'organisation, propriétaire d'un compte personnel), décidé avant
  * l'écriture. Inconnu ou invisible (niveau 0) : `not_found`. Déjà désactivé : rien n'est écrit. Une
  * écriture qui ne rend aucune ligne après la décision est un conflit (HN-E01S07-6). L'état d'un compte ne s'écrit
- * que sous le rôle du serveur.
+ * que sous le rôle du serveur. Un compte jamais partagé d'un autre, que l'administrateur ne gère pas mais débranche :
+ * `disconnectUnsharedAccount`.
  */
 export async function disableAccount(
   db: PlatformDb,
@@ -34,6 +36,8 @@ export async function disableAccount(
   const parsed = disableAccountSchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
   const id = parsed.data.account_id
+  const unshared = await disconnectUnsharedAccount(db, identity, id)
+  if (unshared) return { ...summary(unshared), status: "disabled" }
   const row = await managedAccount(db, identity, id, { service: "disableAccount", gesture: "Disabling" })
   if (row.status !== "disabled") {
     const updated = await inTransaction(

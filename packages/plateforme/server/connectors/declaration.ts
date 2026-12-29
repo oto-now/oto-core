@@ -16,7 +16,7 @@ import { backgroundRunnerProblem, declareBackgroundRunner, type BackgroundRunner
 import { isJsonObject } from "../json"
 import type { Tx } from "../sql"
 import { accessesProblem, accessProblem, accessViews, type AccessView } from "./accesses"
-import { modesProblem } from "./account-owners"
+import { modesProblem, neverSharedProblem } from "./account-owners"
 import { authHeader, prepareAuth, RUN_AUTH_KINDS, type PreparedAuth } from "./auth"
 import { keylessAccessesProblem } from "./keyless"
 import { bodyArgumentProblem } from "./body-argument"
@@ -279,7 +279,7 @@ export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<
   const views = accessViews(definition)
   const prepared: PreparedAccess[] = views.map((access) => ({ access, auth: preparedAccess(access), probe: null, identity: null }))
   const kinds = prepared.map(({ auth }) => auth.kind)
-  const together = keylessAccessesProblem(definition.name, kinds) ?? ownSessionProblem(definition.name, kinds, given.guarded === true) ?? levelsProblem(definition, prepared)
+  const together = keylessAccessesProblem(definition.name, kinds) ?? ownSessionProblem(definition.name, kinds, given.guarded === true) ?? levelsProblem(definition, prepared) ?? firstAccessProblem(prepared, ({ access }) => neverSharedProblem(access.view))
   if (together) throw new CatalogRegistrationError(together)
   const address = baseAddress(definition)
   if (!address) throw new CatalogRegistrationError(`${definition.name}: needs baseUrl or baseUrls, not both.`)
