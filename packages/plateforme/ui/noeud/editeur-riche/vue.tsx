@@ -17,6 +17,7 @@ import type { BlockView, NodeKind } from "../../../schemas"
 import type { Resultat } from "../../api/resultat"
 import { Reader } from "../../ds/react/reader"
 import { Button } from "../../ds/react/primitives"
+import { rangSous, useDepotSurLaPage } from "../editeur/depot-sur-la-page"
 import { useFileDOperations } from "../editeur/file-d-operations"
 import { IndicationDEnregistrement } from "../editeur/lignes-d-etat"
 import type { CiblesDesLiens } from "../en-ligne"
@@ -101,6 +102,23 @@ function useGardeDeDepart(aProteger: boolean) {
   }, [aProteger])
 }
 
+/** Un fichier lâché hors du texte (la marge, le titre, le vide dessous) : après le bloc le plus proche au-dessus. */
+function useDepotHorsDuTexte(zone: HTMLDivElement | null, editor: Editor | null, joindre: (fichier: File, rang: number) => void) {
+  const racine = useRef(zone)
+  useEffect(() => {
+    racine.current = zone
+  }, [zone])
+  useDepotSurLaPage(racine, (fichiers, y) => {
+    if (!editor) return
+    const boites: Pick<DOMRect, "top" | "height">[] = []
+    editor.state.doc.forEach((_noeud, position) => {
+      const element = editor.view.nodeDOM(position)
+      boites.push(element instanceof Element ? element.getBoundingClientRect() : { top: 0, height: 0 })
+    })
+    for (const fichier of fichiers) joindre(fichier, rangSous(boites, y))
+  })
+}
+
 export function VueDuDocument(props: VueDuDocumentProps) {
   const { blocs, prefixeDesPages, cibles, genre } = props
   const file = useFileDOperations()
@@ -161,6 +179,7 @@ export function VueDuDocument(props: VueDuDocumentProps) {
       annoncer: (message, annulable = false) => annoncer.current(message, annulable),
     }
   })
+  useDepotHorsDuTexte(zone, editor, (fichier, rang) => fichiersEtCadres.joindreLeFichier(fichier, { rang, remplacer: false }, false))
   const [gestesComposes] = useState(() =>
     gestesDesBlocsComposes({
       lire: () => editeur.current,
