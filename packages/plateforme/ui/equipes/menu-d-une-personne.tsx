@@ -11,12 +11,14 @@
 // (E02-S01). Retiré : « Quitter l'entreprise… » (aucun départ volontaire dans la plateforme).
 import { useState } from "react"
 import { DotsThree } from "@phosphor-icons/react/dist/csr/DotsThree"
+import { UserGear } from "@phosphor-icons/react/dist/csr/UserGear"
 import { UserMinus } from "@phosphor-icons/react/dist/csr/UserMinus"
 import { XCircle } from "@phosphor-icons/react/dist/csr/XCircle"
 import { updateMemberSchema } from "../../schemas"
 import { AnimatedIcon } from "../ds/react/icon"
 import { DropdownMenu, type MenuItem } from "../ds/react/overlays"
 import { IconButton } from "../ds/react/primitives"
+import { useActionDeLHote, type ActionSurUnMembre } from "./action-de-l-hote"
 import { DialogueDAnnulation, DialogueDEchec, DialogueDeRetrait } from "./dialogues-des-personnes"
 import { EchecDuGeste, equipesComposables, itemsDeSesEquipes, useBascule, type EquipeProposee } from "./equipes-d-une-personne"
 import { useGeste } from "./gestes"
@@ -24,7 +26,15 @@ import { refusDuDernierAdministrateur, ROLES } from "./libelles"
 import type { LigneDeMembre, LigneDInvitation } from "./lignes-des-personnes"
 import type { Moi } from "./types"
 
-type MenuProps = { ligne: LigneDeMembre; moi: Moi; nomOrganisation: string; toutes: readonly EquipeProposee[] | null; apresUnDepart: () => void }
+type MenuProps = {
+  ligne: LigneDeMembre
+  moi: Moi
+  nomOrganisation: string
+  toutes: readonly EquipeProposee[] | null
+  /** Le geste de l'hôte sur un autre membre, proposé à l'administrateur ; absent : rien. */
+  actionDeLHote?: ActionSurUnMembre
+  apresUnDepart: () => void
+}
 
 /**
  * Le déclencheur du menu d'une ligne, nommé : vingt lignes annonceraient sinon vingt boutons identiques. Un
@@ -46,12 +56,15 @@ function itemsDeReglages(ligne: LigneDeMembre, regler: (role: "admin" | "member"
   ]
 }
 
-export function MenuDUnMembre({ ligne, moi, nomOrganisation, toutes, apresUnDepart }: MenuProps) {
+export function MenuDUnMembre({ ligne, moi, nomOrganisation, toutes, actionDeLHote, apresUnDepart }: MenuProps) {
   const bascule = useBascule(ligne)
   const reglage = useGeste()
   const retrait = useGeste()
   const [aRetirer, setARetirer] = useState(false)
   const [echec, setEchec] = useState("")
+  // Jamais sur sa propre ligne : l'hôte règle ailleurs ce qu'on fait de son propre compte.
+  const surLui = moi.estAdmin && !ligne.soi ? actionDeLHote : undefined
+  const deLHote = useActionDeLHote(surLui, ligne)
   const composables = equipesComposables(toutes, moi)
   const messages = refusDuDernierAdministrateur(nomOrganisation)
 
@@ -73,7 +86,11 @@ export function MenuDUnMembre({ ligne, moi, nomOrganisation, toutes, apresUnDepa
     ...(moi.estAdmin ? itemsDeReglages(ligne, regler) : []),
     ...(composables.length > 0 ? itemsDeSesEquipes(ligne, composables, bascule.basculer, bascule.enCours) : []),
     ...(moi.estAdmin
-      ? [{ separator: true }, { label: `Retirer de ${nomOrganisation}`, icon: <AnimatedIcon as={UserMinus} size="xs" />, destructive: true, onSelect: () => setARetirer(true) }]
+      ? [
+          { separator: true },
+          ...(surLui ? [{ label: surLui.libelle, icon: <AnimatedIcon as={UserGear} size="xs" />, onSelect: deLHote.ouvrir }] : []),
+          { label: `Retirer de ${nomOrganisation}`, icon: <AnimatedIcon as={UserMinus} size="xs" />, destructive: true, onSelect: () => setARetirer(true) },
+        ]
       : []),
   ]
   if (items.length === 0) return null
@@ -84,6 +101,7 @@ export function MenuDUnMembre({ ligne, moi, nomOrganisation, toutes, apresUnDepa
         <EchecDuGeste erreur={reglage.erreur || bascule.erreur} />
       </span>
       <DialogueDeRetrait nom={ligne.nom} soi={ligne.soi} nomOrganisation={nomOrganisation} open={aRetirer} onRenoncer={() => setARetirer(false)} onConfirmer={retirer} />
+      {deLHote.dialogue}
       <DialogueDEchec titre={`Retirer ${ligne.nom} de ${nomOrganisation}`} message={echec} onFermer={() => setEchec("")} />
     </>
   )

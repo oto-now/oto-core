@@ -2,7 +2,7 @@ import type { AnchorHTMLAttributes, ReactNode } from "react"
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MemberView, NodeRulesView, TeamView } from "@otomata_tech/oto_platform/schemas"
-import { AccesPlateforme, ContexteDeLHote, ContexteDeRafraichissement, CoquilleOto, EcranEquipes, type EcranEquipesProps } from "@otomata_tech/oto_platform/ui"
+import { AccesPlateforme, ContexteDeLHote, ContexteDeRafraichissement, CoquilleOto, EcranEquipes, type ActionSurUnMembre, type EcranEquipesProps, type ReponseDeLAction } from "@otomata_tech/oto_platform/ui"
 import { coucheDuDessus, simulerLesDialogues } from "../../helpers/dialogue"
 import { choisirDansLaListe, libellesDesChoix } from "../../helpers/liste-de-choix"
 
@@ -261,6 +261,103 @@ describe("member gestures (AC6 to AC9)", () => {
     const echec = await screen.findByRole("dialog", { name: "Retirer Ada Martin de Démo" })
     expect(within(echec).getByRole("alert")).toHaveTextContent("C'est le dernier administrateur de Démo : nommez-en un autre avant.")
     expect(rafraichir).not.toHaveBeenCalled()
+  })
+
+  describe("host action on a member", () => {
+    const GESTE = "Rouvrir son compte"
+    const FAIT = { etat: "fait", titre: "Compte rouvert", message: "Les sessions de {nom} sont fermées." } as const
+    const executer = vi.fn<ActionSurUnMembre["executer"]>()
+    const action: ActionSurUnMembre = {
+      libelle: GESTE,
+      question: { titre: "Rouvrir le compte de {nom} ?", paragraphes: ["{nom} sera prévenue.", "Vérifiez sa demande de vive voix."], confirmer: "Rouvrir" },
+      executer,
+    }
+    const entrees = (nom: string) => {
+      fireEvent.click(screen.getByRole("button", { name: `Gérer ${nom}` }))
+      return within(screen.getByRole("menu")).queryAllByRole("menuitem").map((entree) => entree.textContent)
+    }
+    const confirmer = () => {
+      choisir("Gérer Claire Morel", "menuitem", GESTE)
+      fireEvent.click(dialogue("Rouvrir le compte de Claire Morel ?").getByRole("button", { name: "Rouvrir" }))
+    }
+
+    beforeEach(() => {
+      executer.mockReset()
+    })
+
+    it("should offer it just above the removal, never on one's own line, to an administrator only, and not at all without the prop", () => {
+      const { unmount } = rendre({ actionSurUnMembre: action })
+      expect(entrees("Claire Morel").slice(-2)).toEqual([GESTE, "Retirer de Démo"])
+      unmount()
+      const { unmount: fermer } = rendre({ actionSurUnMembre: action })
+      expect(entrees("Ada Martin")).not.toContain(GESTE)
+      fermer()
+      const { unmount: quitter } = rendre({ actionSurUnMembre: action, moi: { userId: ADA, estAdmin: false, equipesDirigees: [SUPPORT] } })
+      expect(entrees("Claire Morel")).not.toContain(GESTE)
+      quitter()
+      rendre()
+      expect(entrees("Claire Morel")).not.toContain(GESTE)
+    })
+
+    it("should ask first, naming the person, and send nothing when cancelled", () => {
+      rendre({ actionSurUnMembre: action })
+      choisir("Gérer Claire Morel", "menuitem", GESTE)
+      const question = dialogue("Rouvrir le compte de Claire Morel ?")
+      expect(question.getAllByRole("paragraph").map((phrase) => phrase.textContent)).toEqual(["Claire Morel sera prévenue.", "Vérifiez sa demande de vive voix."])
+      fireEvent.click(question.getByRole("button", { name: "Annuler" }))
+      expect(screen.queryByRole("dialog")).toBeNull()
+      expect(executer).not.toHaveBeenCalled()
+    })
+
+    it("should stay open and inert while it runs, Escape included, then say the outcome alone and have the page re-read", async () => {
+      let rendreLaReponse: (reponse: ReponseDeLAction) => void = () => undefined
+      executer.mockReturnValue(new Promise((resoudre) => (rendreLaReponse = resoudre)))
+      rendre({ actionSurUnMembre: action })
+      confirmer()
+
+      const question = screen.getByRole("dialog", { name: "Rouvrir le compte de Claire Morel ?" })
+      await waitFor(() => expect(within(question).getByRole("button", { name: "Rouvrir" })).toHaveAttribute("aria-busy", "true"))
+      expect(within(question).getByRole("button", { name: "Annuler" })).toBeDisabled()
+      fireEvent(question, new Event("cancel", { cancelable: true }))
+      // Le navigateur ferme le dialogue au second Échap si la touche elle-même n'est pas retenue.
+      expect(fireEvent.keyDown(document.body, { key: "Escape" })).toBe(false)
+      fireEvent.click(within(question).getByRole("button", { name: "Fermer" }))
+      expect(question).toBeInTheDocument()
+
+      rendreLaReponse(FAIT)
+      const issue = await screen.findByRole("dialog", { name: "Compte rouvert" })
+      expect(fireEvent.keyDown(document.body, { key: "Escape" })).toBe(true)
+      expect(screen.getAllByRole("dialog")).toHaveLength(1)
+      expect(within(issue).getByRole("status")).toHaveTextContent("Les sessions de Claire Morel sont fermées.")
+      expect(executer.mock.calls).toEqual([[CLAIRE]])
+      expect(rafraichir).toHaveBeenCalledTimes(1)
+    })
+
+    it("should say a refusal as an alert with the host's plain link, without re-reading", async () => {
+      executer.mockResolvedValue({ etat: "refus", titre: "Reconnectez-vous", message: "Rien n'a été fait.", lien: { libelle: "Me reconnecter", href: "/login?next=/teams" } })
+      rendre({ actionSurUnMembre: action })
+      confirmer()
+      const refuse = within(await screen.findByRole("dialog", { name: "Reconnectez-vous" }))
+      expect(refuse.getByRole("alert")).toHaveTextContent("Rien n'a été fait.")
+      expect(refuse.getByRole("link", { name: "Me reconnecter" })).toHaveAttribute("href", "/login?next=/teams")
+      expect(rafraichir).not.toHaveBeenCalled()
+    })
+
+    it("should say that the outcome is unknown when no answer comes back", async () => {
+      executer.mockRejectedValue(new Error("network"))
+      rendre({ actionSurUnMembre: action })
+      confirmer()
+      const inconnue = within(await screen.findByRole("dialog", { name: GESTE }))
+      expect(inconnue.getByRole("alert")).toHaveTextContent("Nous ne savons pas si le geste a abouti pour Claire Morel. Refaites-le depuis son menu : s'il était commencé, il se terminera.")
+    })
+
+    it("should say a known obstacle instead of the question, and run nothing", () => {
+      rendre({ actionSurUnMembre: { ...action, obstacle: { etat: "refus", titre: "Reconnectez-vous", message: "Rien n'a été fait." } } })
+      choisir("Gérer Claire Morel", "menuitem", GESTE)
+      expect(screen.getAllByRole("dialog")).toHaveLength(1)
+      expect(dialogue("Reconnectez-vous").getByRole("alert")).toHaveTextContent("Rien n'a été fait.")
+      expect(executer).not.toHaveBeenCalled()
+    })
   })
 
   it("should cancel an invitation after the confirmation, say it is no longer pending when it was accepted meanwhile, then re-read (AC6)", async () => {

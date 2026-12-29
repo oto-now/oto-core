@@ -22,6 +22,7 @@ import { ScreenHeader } from "../ds/react/screen-header"
 import { Skeleton } from "../ds/react/skeleton"
 import { BoutonDInvitation } from "../invitations/bouton-d-invitation"
 import { LimiteAtteinte, type NomDeLimite } from "../limites/limite-atteinte"
+import type { ActionSurUnMembre } from "./action-de-l-hote"
 import { CreationDEquipe } from "./creation-d-equipe"
 import { OngletEquipes } from "./equipes"
 import { ECRAN, ONGLETS, pluriel } from "./libelles"
@@ -43,6 +44,8 @@ export type EcranEquipesProps = {
   limites?: OrgLimitsView
   /** L'entrée sans invitation (`readOpenEntry`), montrée à qui administre sous les membres ; absente : rien. */
   entreeSansInvitation?: OpenEntry
+  /** Un geste de l'hôte sur un autre membre, dans son menu « ⋯ », pour qui administre ; absent : rien. */
+  actionSurUnMembre?: ActionSurUnMembre
   Lien: LienDeLHote
   /** L'adresse d'un onglet ; `reglages` : ceux de ses tableaux (un réglage absent y prend son défaut). */
   hrefDOnglet: (onglet: EquipesTab, reglages?: Partial<ReglagesDesListes>) => string
@@ -107,6 +110,7 @@ function Contenu(props: EcranEquipesProps & { reglages: ReglagesDesListes }) {
       navigation={navigation}
       adresseAvec={adresseAvec}
       entreeSansInvitation={moi.estAdmin ? props.entreeSansInvitation : undefined}
+      actionSurUnMembre={moi.estAdmin ? props.actionSurUnMembre : undefined}
     />
   )
 }
