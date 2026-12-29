@@ -179,15 +179,16 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
     --org              slug de l'organisation
     --out              dossier à créer ; rien n'est écrasé
     --by               email d'un membre de l'équipe plateforme (platform_staff), au nom de qui exporter
-    --public-key       clé publique OpenPGP du destinataire (fichier .asc ou .gpg) ; vérifier son empreinte avec lui
+    --public-key       clé publique OpenPGP du destinataire (fichier .asc ou .gpg) ; vérifier son empreinte avec lui, par
+                       un canal déjà connu
     --reason           motif, écrit au journal
     --request          référence de la demande, écrite au journal
     --contact          adresse email de votre équipe, écrite dans la notice : où le destinataire pose ses questions
     --private-space    fait, à la place de celle de l'organisation, l'archive de l'espace privé d'une personne,
                        désignée par son adresse : ses pages, ses comptes sans clé, les retours qu'elle a envoyés.
                        --public-key est alors SA clé, à remettre à elle seule ; exige --reason, --request et --by.
-                       Une clé qui a déjà servi pour un autre destinataire est refusée, sous-clés comprises, tant
-                       que le journal de l'équipe plateforme en garde la trace
+                       Une clé qui a déjà servi pour une autre personne ou une autre organisation est refusée,
+                       sous-clés comprises, tant que le journal de l'équipe plateforme en garde la trace
     --dry-run          compte et n'écrit rien sur le disque ; --out, --public-key et --contact ne servent pas, ni --by
                        sans --private-space
     --without-storage  hôte sans stockage ; refusé si l'organisation porte un fichier joint

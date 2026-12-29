@@ -191,7 +191,7 @@ export async function exportOrg({ open, objects }, request) {
         const org = await findOrg(tx, request.slug)
         const staff = await staffOf(tx, request.by ?? '')
         const person = request.privateSpace === undefined ? null : await privateOwner(tx, org.id, request.privateSpace)
-        if (keys.length > 0) await refuseReusedKey(tx, keys, person)
+        if (keys.length > 0) await refuseReusedKey(tx, keys, { org: org.id, person })
         await writeJournal(tx, { org, staff, request, phase: 'debut', person, keys, started })
         return person
       }),

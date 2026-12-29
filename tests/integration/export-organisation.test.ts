@@ -375,7 +375,7 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
   })
 
   it("should refuse a key already used for another recipient, even one that only shares a subkey", async () => {
-    const reused = "org export : --public-key : cette clé, ou une de ses sous-clés, a déjà servi pour un autre destinataire ; chaque personne donne la sienne, et l'organisation une autre"
+    const reused = "org export : --public-key : cette clé, ou une de ses sous-clés, a déjà servi pour un autre destinataire ; chaque personne et chaque organisation donne la sienne"
     const lea = { ...adaRequest(), privateSpace: a.people.lea.email }
     expect([(await run()).code, (await run(adaRequest())).code]).toEqual([0, 0])
     expect((await run({ ...adaRequest(), publicKey: key.publicKey })).printed).toEqual([reused])
@@ -386,6 +386,9 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     expect(keys).toHaveLength(4)
     await fx.admin`insert into platform.admin_journal (org_id, user_id, method, tool, op, target, args) values (${b.org.id}, ${staff.id}, 'cli', 'org', 'export', 'org:b', ${fx.admin.json({ phase: "debut", personne: null, cles: keys.slice(-1) })})`
     expect((await run({ ...lea, publicKey: leaKey.publicKey })).printed).toEqual([reused])
+    // La clé d'une organisation ne sert pas à une autre ; à la même, de nouveau.
+    expect((await run({ slug: b.org.slug })).printed).toEqual([reused])
+    expect((await run()).code).toBe(0)
     // La même personne redemande le sien avec sa clé.
     expect((await run(adaRequest())).code).toBe(0)
   })

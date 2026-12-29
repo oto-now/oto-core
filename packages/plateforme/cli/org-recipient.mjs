@@ -29,16 +29,17 @@ export async function privateOwner(sql, org, email) {
 }
 
 /**
- * Refuse une clé déjà employée pour un autre destinataire, dans n'importe quelle organisation : `person` nul, l'archive
- * d'une organisation. Un journal purgé ne sait plus rien des clés d'avant.
+ * Refuse une clé déjà employée pour un autre destinataire : une autre personne, ou une autre organisation (`person` nul,
+ * l'archive de l'organisation). Une ligne purgée, ou vidée par `org delete`, ne sait plus rien de sa clé : l'opérateur
+ * vérifie toujours l'empreinte avec le destinataire.
  * @param {Sql} sql
  * @param {string[]} keys  empreintes de la clé et de ses sous-clés
- * @param {string | null} person
+ * @param {{ org: string, person: string | null }} recipient
  */
-export async function refuseReusedKey(sql, keys, person) {
+export async function refuseReusedKey(sql, keys, { org, person }) {
   const [used] = await sql`
     select 1 from platform.admin_journal
      where method = 'cli' and tool = 'org' and op = 'export' and args -> 'cles' ?| ${keys}::text[]
-       and args ->> 'personne' is distinct from ${person}::text limit 1`
-  if (used) throw new OrgExportRefusal("--public-key : cette clé, ou une de ses sous-clés, a déjà servi pour un autre destinataire ; chaque personne donne la sienne, et l'organisation une autre")
+       and (args ->> 'personne' is distinct from ${person}::text or (${person}::text is null and org_id is distinct from ${org})) limit 1`
+  if (used) throw new OrgExportRefusal("--public-key : cette clé, ou une de ses sous-clés, a déjà servi pour un autre destinataire ; chaque personne et chaque organisation donne la sienne")
 }
