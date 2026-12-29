@@ -936,7 +936,8 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   neuf migrations ajoutées depuis 3.5.0, écrites une par chantier pendant le développement puis réunies avant le tag,
   au contenu identique, dans l'ordre de leurs horodatages (`scripts/reunir-migrations.mjs`) ; une bannière nomme le
   fichier d'origine de chaque partie, et chaque partie garde son retour arrière à sa fin (aucune ligne changée ;
-  une seule ajoutée, en tête du fichier : `SET LOCAL lock_timeout = '5s'`) :
+  deux ajoutées, en tête du fichier : `SET LOCAL lock_timeout = '5s'`, puis `LOCK TABLE` sur `members` et
+  `platform_grants`, pour ne pas croiser une lecture en cours) :
   pour défaire, les parties dans l'ordre inverse. Aucune version publiée ne portait les neuf fichiers d'origine
   (§ « Hôtes qui avaient appliqué une migration de la 3.6.0 »). **Elle s'applique avant que le nouveau code serve**, après
   `20261222165359_v3_5_0.sql` : sans elle, toute requête du nouveau code échoue. **Avant de l'appliquer, compter les équipes

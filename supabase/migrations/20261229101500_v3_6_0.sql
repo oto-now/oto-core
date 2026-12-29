@@ -1,13 +1,17 @@
 -- Version 3.6.0 du paquet (un seul fichier de migration par version publiée, database-patterns.md § Règles) :
 -- les 9 migrations ajoutées depuis la version précédente, réunies au contenu identique, dans l'ordre
 -- de leurs horodatages, chacune précédée d'une bannière qui nomme son fichier d'origine. Aucune ligne des parties
--- n'est changée ; une seule est ajoutée, le plafond d'attente ci-dessous.
+-- n'est changée ; deux sont ajoutées ci-dessous, le plafond d'attente et la prise des deux verrous les plus lus.
 
 -- Au-delà de 5 s d'attente d'un verrou (`files`, `file_removals`, `teams`, `members`, `platform_grants`, `admin_journal`,
 -- `nodes`, `blocks`, `orgs`, `platform_staff`, `invitations`), la migration échoue sans rien écrire, plutôt qu'attendre
 -- derrière une longue transaction en bloquant les autres ; elle se relance. Pour cette transaction seule : la CLI
 -- applique chaque fichier dans la sienne.
 SET LOCAL lock_timeout = '5s';
+
+-- Les deux tables que lit tout calcul de droits, verrouillées ensemble avant la première partie : prises plus loin, l'une
+-- après l'autre, elles pouvaient croiser une lecture en cours (interblocage). Les lectures attendent la fin du fichier.
+LOCK TABLE platform.members, platform.platform_grants IN ACCESS EXCLUSIVE MODE;
 
 -- ====================================================================================================
 -- Partie 1 sur 9 : écrite en 20261224113000_platform_adresse_des_fichiers_en_transit.sql.
