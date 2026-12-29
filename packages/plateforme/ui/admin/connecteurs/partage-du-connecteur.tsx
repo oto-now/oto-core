@@ -21,6 +21,7 @@ import { UsersThree } from "@phosphor-icons/react/dist/csr/UsersThree"
 import { setAccountRuleSchema, type AccountLevelName, type AccountView } from "../../../schemas"
 import { appelerPlateforme } from "../../api/client"
 import { messageDErreur, type MessagesDuGeste } from "../../api/messages"
+import { LIEN } from "../../components/classes"
 import { replierLeFocusSur } from "../../components/focus"
 import { AnimatedIcon } from "../../ds/react/icon"
 import { Avatar } from "../../ds/react/primitives"
@@ -35,10 +36,12 @@ import { partagesVusDuProprietaire, type NiveauDuProprietaire, type PartagesDuCo
 import { candidatsDe, LigneDeToutLOrganisation, LigneDuProprietaire, niveauLu, optionsDeNiveau, OuvrirAToutLOrganisation, PastilleDeNiveau, RETIRER_L_ACCES } from "./niveaux-du-partage"
 import { PremierPartage, type Accord } from "./premier-partage"
 import { poserLaRegle, RappelDuPartage, useRappelDuPartage } from "./rappel-du-partage"
+import { pageDuTexte, TEXTE_AVANT_UN_PARTAGE } from "./refus-des-connecteurs"
 
 const REFUS: MessagesDuGeste = {
   forbidden: "Seule une personne qui gère ce connecteur peut le partager.",
   owner_only_share: "Seule la personne de ce compte peut le partager. Vous pouvez en retirer un partage.",
+  terms_required: TEXTE_AVANT_UN_PARTAGE,
   not_found: "Ce connecteur n'existe plus ou ne vous est plus visible. Rechargez la page.",
   invalid_arguments: "Ce partage n'a pas pu être enregistré. Rechargez la page, puis recommencez.",
 }
@@ -283,6 +286,7 @@ export function PartageDuConnecteur({ compte, partages, sujets, actions, moi, ad
   const rafraichir = useRafraichir()
   const [annonce, setAnnonce] = useState("")
   const [erreur, setErreur] = useState("")
+  const [page, setPage] = useState<string | null>(null)
   const [enCours, setEnCours] = useState(false)
   const champ = useRef<HTMLInputElement>(null)
   const lien = useRef<HTMLDivElement>(null)
@@ -304,6 +308,7 @@ export function PartageDuConnecteur({ compte, partages, sujets, actions, moi, ad
 
   const envoyer: Envoyer = async (envoi, succes) => {
     setErreur("")
+    setPage(null)
     setAnnonce("")
     setEnCours(true)
     const reponse = "regle" in envoi ? await poserLaRegle(envoi.regle, demander) : await appelerPlateforme({ methode: "DELETE", ressource: envoi.retirer })
@@ -311,6 +316,7 @@ export function PartageDuConnecteur({ compte, partages, sujets, actions, moi, ad
     if (reponse === null) return false
     if (reponse.erreur) {
       setErreur(messageDErreur(reponse.erreur, REFUS))
+      setPage(pageDuTexte(reponse.erreur))
       return false
     }
     setAnnonce(succes)
@@ -354,6 +360,14 @@ export function PartageDuConnecteur({ compte, partages, sujets, actions, moi, ad
       {erreur && (
         <p role="alert" className="oto-caption">
           {erreur}
+          {page && (
+            <>
+              {" "}
+              <a className={LIEN} href={page}>
+                Lire et accepter
+              </a>
+            </>
+          )}
         </p>
       )}
       <Pied owner={compte.owner} parAutorisation={parAutorisation} proprietaire={aMoi ? null : (compte.owner.userName ?? "son propriétaire")} />

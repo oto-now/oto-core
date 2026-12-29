@@ -97,6 +97,7 @@ function Autorisation({ etape, retour }: { etape: Extract<EtapeAffichee, { kind:
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm text-ink">{consentement ? MOTS.consentement(etape.label) : etape.connected ? MOTS.dejaBranche(etape.label) : MOTS.branchement(etape.label)}</p>
+      {etape.connected && etape.shared && <p className="text-sm text-ink">{MOTS.dejaPartage}</p>}
       <TexteAvantLeDepart notice={etape.consentNotice} />
       {ailleurs && !etape.connected && <p className="text-sm text-ink">{MOTS.ailleurs(etape.label, ailleurs)}</p>}
       {etape.terms ? (

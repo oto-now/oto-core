@@ -28,6 +28,7 @@ import type { AccountCredential } from "./connectors/auth"
 import { isKeylessConnector } from "./connectors/keyless"
 import { connectorBarrier, paidByHostKey } from "./connectors/adoption"
 import { isSimulatedConnector, modeLabel } from "./connectors/modes"
+import { termsOfCall } from "./connectors/shared-terms"
 import { resolveAccount, runningTeam, type ResolvedAccount, type RunningTeam } from "./connectors/resolution"
 import type { PlatformDb } from "./db"
 import { connectorScopeFor } from "./private-connectors/served"
@@ -333,6 +334,9 @@ export async function runCall(deps: CallDeps, input: CallInput): Promise<CallOut
   trace.accountId = account?.id ?? null
   const data = callData(identity, fn, team, account)
   trace.lentBy = data.account ? (lender(data.account.owner)?.userId ?? null) : null
+  // Le texte de l'hôte que la personne du compte n'a pas accepté : une ligne pour elle, après toute réponse ; un refus pour qui emprunte.
+  const terms = await termsOfCall(deps, fn, data.account)
+  const reminded = (text: string) => (terms ? `${text}\n${terms}` : text)
   // Un connecteur réel ne court que sur un compte réel qui a son secret, ses champs et ses réglages (H85), refusé avant
   // la fonction ; un connecteur simulé (`mail`) garde lui-même ses comptes simulés.
   const openCredential = account && !isSimulatedConnector(fn.connector) ? await liveCredential({ db, identity, origin: deps.origin }, account, { connector: fn.connector, origin: fn.privateConnector?.origin ?? null }, "call") : undefined
@@ -362,9 +366,9 @@ export async function runCall(deps: CallDeps, input: CallInput): Promise<CallOut
     trace.confirmed = decided.confirmed
     if (!decided.confirmed) {
       // Le récapitulatif répond déjà : rien à confirmer, donc aucun jeton.
-      if (decided.summary.settled) return { text: decided.summary.text, data: { ...data, result: decided.summary.data ?? {} }, nextActions: [], ...journal, confirmed: false }
+      if (decided.summary.settled) return { text: reminded(decided.summary.text), data: { ...data, result: decided.summary.data ?? {} }, nextActions: [], ...journal, confirmed: false }
       const { text, ...asked } = confirmationRequest(decided)
-      return { text, data: { ...data, status: "needs_confirmation", ...asked }, nextActions: [], ...journal, confirmed: false, whole: true, ...(decided.summary.source ? { source: decided.summary.source } : {}) }
+      return { text: reminded(text), data: { ...data, status: "needs_confirmation", ...asked }, nextActions: [], ...journal, confirmed: false, whole: true, ...(decided.summary.source ? { source: decided.summary.source } : {}) }
     }
     agreement = decided.agreement
   }
@@ -382,7 +386,7 @@ export async function runCall(deps: CallDeps, input: CallInput): Promise<CallOut
     const queued = await enqueueJob(db, identity, { ...request, accountId: account?.id ?? null, ctx: deps.ctxCode, origin: deps.origin })
     const text = queuedText(fn.name, queued)
     return {
-      text: data.account ? [text, ...accountLines(team, data.account)].join("\n") : text,
+      text: data.account ? reminded([text, ...accountLines(team, data.account)].join("\n")) : text,
       data: { ...data, status: "queued", job: queued.job, retry_after_s: RETRY_AFTER_S },
       nextActions: nextActions([JOB_READ], functions, active),
       ...journal,
@@ -402,7 +406,7 @@ export async function runCall(deps: CallDeps, input: CallInput): Promise<CallOut
   const output = deps.gated && deps.dictionary && entityFields ? { ...ran, ...withEntityTokens(deps.dictionary, ran, entityFields) } : ran
   const outcome = { ...output.outcome, ...markOutcome(credential) }
   return {
-    text: data.account ? [output.text, ...accountLines(team, data.account)].join("\n") : output.text,
+    text: data.account ? reminded([output.text, ...accountLines(team, data.account)].join("\n")) : output.text,
     data: { ...data, result: output.data ?? {} },
     nextActions: nextActions(output.next ?? fn.next ?? [], functions, active),
     ...journal,

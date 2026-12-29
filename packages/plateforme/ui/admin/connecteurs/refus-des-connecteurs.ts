@@ -62,6 +62,9 @@ export const ECHEC_DU_TIERS = "Le service tiers n'a pas pu terminer la connexion
 export const pageDuTexte = (erreur: ErreurPlateforme): string | null =>
   erreur.code === "forbidden" && erreur.raison === "terms_required" && typeof erreur.details?.url === "string" ? erreur.details.url : null
 
+/** Un partage refusé faute de l'accord au texte de l'hôte (`terms_required`), par le détail et par l'ajout. */
+export const TEXTE_AVANT_UN_PARTAGE = "Un texte est à accepter avant de partager ce compte davantage. Rien n'a été partagé ; votre compte reste connecté."
+
 /** Le texte à accepter a changé sans version neuve (`terms_changed`) : l'accord ne se garderait pas, rien ne part. */
 export const TEXTE_CHANGE = "Le texte à accepter a changé sans nouvelle version sur cette application : rien n'a été enregistré. Signalez-le à l'équipe qui la gère."
 

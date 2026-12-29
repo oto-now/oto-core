@@ -48,7 +48,8 @@ import {
 import { namedAccountRules } from "./account-rule-names"
 import { accountsNeverShared } from "./catalog/connector-source"
 import { accountOwner, accountRows, departedAccountRefusal, neverSharedRefusal } from "./connectors/account-rows"
-import { askBeforeSharing } from "./connectors/share-checks"
+import { checkOpening } from "./connectors/share-checks"
+import { termsBeforeSharing, type TermsOrigin } from "./connectors/shared-terms"
 import { isClosedToCaller } from "./connectors/staff-closed"
 import type { PlatformDb } from "./db"
 import { leadNames, memberDirectory, ruleSubjects, teamsWithLeads } from "./directory"
@@ -393,23 +394,27 @@ export async function listAccountRules(db: PlatformDb, identity: Identity, accou
  * niveau de l'appelant, comme les autres gestes sur ce compte (`managedAccount`) : son administrateur en retire les
  * partages (`removeAccountRule`) ou le supprime. Aucune règle ne se pose ni ne change sur un compte d'un connecteur dont
  * les comptes ne se partagent jamais (`forbidden`, `never_shared`) ; une règle ancienne se retire. Un compte personnel dont
- * le connecteur a un rappel (`sharingNotices` de l'hôte) ne s'ouvre davantage qu'avec `confirm: true`. Le journal des partages en garde la trace (déclencheur).
+ * le connecteur a un rappel (`sharingNotices` de l'hôte) ne s'ouvre davantage qu'avec `confirm: true`, et, sous un texte à
+ * accepter (`hostedTerms`), qu'une fois sa version courante acceptée par sa personne (`terms_required`, avec l'adresse de la
+ * page, bâtie sur `options.origin`) ; baisser un niveau reste possible. Le journal des partages en garde la trace (déclencheur).
  */
 export async function setAccountRule(
   db: PlatformDb,
   identity: Identity,
   input: unknown,
+  options: { origin?: TermsOrigin } = {},
 ): Promise<Mutation<{ id: string; accountId: string; label: string; subject: AccountRuleSubject; level: AccountLevelName; created: boolean }>> {
   const parsed = setAccountRuleSchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
   const { subject, level } = parsed.data
+  const terms = await termsBeforeSharing(db, identity, parsed.data.accountId, options.origin)
   return inTransaction(db, "setAccountRule", async (sql) => {
     const account = await readAccount({ db, sql }, identity, parsed.data.accountId, "share")
     if (account.ownerLeft) throw departedAccountRefusal("Sharing", account.label)
     if (account.owner.kind === "user" && subject.kind === "user" && subject.id === account.owner.userId) throw ownerRuleRefusal(account.label)
     if (level === "manage") requireAdmin(identity, "grant the manage level")
     if (subject.kind !== "org") await requireSubject(sql, identity, subject)
-    if (account.owner.kind === "user" && parsed.data.confirm !== true) await askBeforeSharing(sql, identity, account, { subject, level })
+    if (account.owner.kind === "user") await checkOpening(sql, identity, account, { subject, level, terms, confirmed: parsed.data.confirm === true })
 
     const target = { column: "account_id" as const, id: account.id }
     const saved = await saveRule(sql, identity, { target, subject, level }, { context: "setAccountRule", message: accountRulesChanged(account.label) })

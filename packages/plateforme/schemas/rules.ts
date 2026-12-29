@@ -93,7 +93,7 @@ export type AccountRuleSubject = z.infer<typeof accountRuleSubjectSchema>
 
 /**
  * Une règle sur un compte de connecteur (E08-S06, N10) : le compte, le sujet, le niveau de l'échelle des comptes ;
- * `confirm` : la personne a lu le rappel de l'hôte (`needs_confirmation`, raison `sharing_notice`) et partage quand même.
+ * `confirm` : le rappel de l'hôte est montré (`needs_confirmation`, raison `sharing_notice`), et le partage demande une confirmation.
  */
 export const setAccountRuleSchema = z.object({
   accountId: z.uuid(),

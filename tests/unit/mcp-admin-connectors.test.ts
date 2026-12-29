@@ -14,7 +14,7 @@ import { defineErpFunction, registerFunctions } from "../../packages/plateforme/
 import { catalogFunctions } from "../../packages/plateforme/server/catalog/registry"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import { listAccountRules } from "../../packages/plateforme/server/rules"
-import { asNeverShared, describedConnector, hostedConnector } from "../factories/described-connector"
+import { asNeverShared, describedConnector, HOSTED_TERMS, hostedConnector } from "../factories/described-connector"
 import { adminTree, codes, connectAdminMcp, NODES, ORGS, PERSONS, TEAMS, type AdminPerson } from "../helpers/mcp-admin"
 import { seedAdminFixture, type AdminFixtureSql } from "../helpers/mcp-admin-sql"
 import type { Row, Tables } from "../helpers/simulated-db"
@@ -568,6 +568,15 @@ describe.skipIf(!sqlConfigured)(portable("admin_connector of the admin MCP (E08-
       expect(await rules()).toHaveLength(0)
       expect((await claire.connector({ ...share, confirm: true })).text).toBe("team Conseil now has read on account Compte de Claire.")
       expect(await rules()).toHaveLength(1)
+      // Un texte à accepter : confirmer ne suffit plus, et l'adresse est celle de l'organisation.
+      registerConnectors([hostedConnector("noticed")], { hostedTerms: { noticed: HOSTED_TERMS } })
+      await seed.admin`update platform.accounts set linked_id = 'acc-notice', linked_at = now() where id = ${id}`
+      const refused = (await claire.connector({ ...share, level: "sensitive", confirm: true })).text
+      const [{ host }] = await seed.admin<{ host: string }[]>`select host from platform.org_domains where org_id = ${admin.orgs.acme.id} order by host limit 1`
+      expect(refused).toContain("Sharing your Hosted Crm account, or opening it further, requires reading a text")
+      expect(refused).toContain(`://${host}`)
+      expect(refused).toContain("/connect/noticed?space=me")
+      expect(await seed.admin`select level from platform.access_rules where account_id = ${id}`).toEqual([{ level: "read" }])
     })
   })
 

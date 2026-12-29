@@ -1,4 +1,4 @@
 ## [2026-12-29] — Connecteurs : un rappel de l'hôte avant de partager un compte personnel
 **Quoi :** l'hôte donne, par connecteur, un texte à confirmer avant de partager un compte personnel (`sharingNotices`). `setAccountRule` ne pose une règle nouvelle, ou plus ouverte, qu'avec `confirm: true` ; l'écran, l'API et le MCP d'administration montrent le texte au nom du bénéficiaire. Baisser un niveau ou retirer un partage n'en demande pas.
-**Pourquoi :** qui partage un compte sait, avant de le faire, ce que l'autre pourra lire et écrire.
+**Pourquoi :** ce que l'autre pourra lire et écrire se montre avant le partage, qui demande une confirmation.
 **Fichiers :** `packages/plateforme/server/connectors/{sharing-notice,host-declaration,declaration,accounts}.ts`, `packages/plateforme/server/rules.ts`, `packages/plateforme/schemas/{rules,connectors}.ts`, `packages/plateforme/mcp/admin/{inputs.ts,tools/connector.ts}`, `packages/plateforme/ui/admin/connecteurs/{rappel-du-partage,partage-du-connecteur,partage-a-l-ajout,partage-au-retour,formulaire-d-ajout}.tsx`, `docs/conception/droits-d-acces.md`, `tests/integration/rappel-avant-partage.test.ts`

@@ -28,6 +28,8 @@ export const CONNEXION_D_UN_CONNECTEUR = {
   aCocher: "Cochez chaque case pour continuer.",
   /** Le compte déjà branché, qui sert sans l'accord au texte courant : accepter ne reconnecte rien. */
   dejaBranche: (outil: string) => `Votre compte ${outil} est déjà connecté et continue de servir. Lisez ce texte et acceptez-le : vous n'aurez rien à reconnecter.`,
+  /** Le même, déjà partagé : l'accord vaut pour ces partages. */
+  dejaPartage: "Ce compte est partagé : en acceptant, vous confirmez ses partages. Pour en retirer un, ouvrez ce compte dans Connecteurs avant d'accepter.",
   accepter: "Accepter",
   accordEnregistre: "Votre accord est enregistré.",
   rienAReconnecter: (outil: string) => `Votre compte ${outil} reste connecté.`,

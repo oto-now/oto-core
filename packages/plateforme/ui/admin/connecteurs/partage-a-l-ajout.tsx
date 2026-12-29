@@ -18,6 +18,7 @@ import { prenomDe, REFUS_DE_L_OUVERTURE, type ActionsParClasse } from "./libelle
 import { DEFAUT_DU_PROPRIETAIRE } from "./lignes-des-connecteurs"
 import { candidatsDe, LigneDeToutLOrganisation, LigneDuProprietaire, niveauLu, optionsDeNiveau, OuvrirAToutLOrganisation, PastilleDeNiveau, RETIRER_L_ACCES } from "./niveaux-du-partage"
 import { poserLaRegle, type DemanderLeRappel } from "./rappel-du-partage"
+import { TEXTE_AVANT_UN_PARTAGE } from "./refus-des-connecteurs"
 
 /** Ce que la fiche posera après la création : le niveau de toute l'organisation, et chaque personne ou équipe ajoutée. */
 export type PartageDeLAjout = { general: AccountLevelName | null; regles: { sujet: Candidat; niveau: AccountLevelName }[] }
@@ -145,7 +146,7 @@ export async function poserLePartage(compte: string, partage: PartageDeLAjout, d
     }
     const reponse = await poserLaRegle(corps.data, demander)
     if (reponse === null) renonces += 1
-    else if (reponse.erreur) dire(messageDErreur(reponse.erreur))
+    else if (reponse.erreur) dire(messageDErreur(reponse.erreur, { terms_required: TEXTE_AVANT_UN_PARTAGE }))
   }
   return { echecs, renonces }
 }

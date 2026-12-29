@@ -5,7 +5,9 @@
 import * as z from "zod/v4"
 import { accountOwnerRefSchema, connectorRefSchema, createAccountSchema, orgSlugSchema, setAccountRuleSchema, type AccountView, type OrgConnector } from "../../../schemas"
 import { findAccount, ownerWords, readRef, resolveRef } from "../../../server/admin/context"
+import { invitationLink } from "../../../server/admin/first-admin"
 import { ownerDescription } from "../../../server/admin/nodes"
+import { orgHosts } from "../../../server/organisations"
 import { disableAccount } from "../../../server/connectors/account-changes"
 import { quotedDescription } from "../../../server/connectors/account-refusals"
 import { createAccount, listOrgAccounts, markWords } from "../../../server/connectors/accounts"
@@ -165,7 +167,9 @@ async function addAccountRule(call: OpCall): Promise<AdminOutput> {
   // Un compte jamais partagé d'un autre : ses règles ne se lisent pas, et `setAccountRule` refuse la nouvelle.
   const previous = account.unshared ? null : accountRuleOf(await listAccountRules(db, identity, account.id), subject.subject)?.level ?? null
   const wanted = { accountId: account.id, subject: subject.subject, level: call.input.level, confirm: call.input.confirm }
-  const set = await setAccountRule(db, identity, wanted).catch((refusal: unknown) => {
+  // L'adresse de l'organisation, pour la page du texte à accepter : celle du MCP d'administration peut être une autre.
+  const origin = async () => invitationLink(call.deps.origin, await orgHosts(db, identity.org.id), `Sharing account ${account.label} first requires accepting a text, on an address ${identity.org.slug} does not have.`)
+  const set = await setAccountRule(db, identity, wanted, { origin }).catch((refusal: unknown) => {
     if (isPlatformError(refusal) && refusal.code === "needs_confirmation") return refusal
     throw refusal
   })
@@ -298,6 +302,7 @@ export const CONNECTOR_OPS: OpTable = {
       "forbidden: Using account « <label> » is reserved to <who>.",
       "forbidden: Account « <label> » cannot be shared: accounts of <connector> are personal, and only their owner uses them.",
       "forbidden: Only the person of account « <label> » can share it: it is their own account at <connector>.",
+      "forbidden: Sharing your <connector> account, or opening it further, requires reading a text and accepting each of its boxes, in its current version (<version>), on this page: <url> …",
     ],
     run: addAccountRule,
   },

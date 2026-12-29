@@ -398,6 +398,10 @@ describe("EcranConnecteurs, the detail of a connector", () => {
     expect(detail.getByText("Votre compte continue de servir, et vous n'aurez rien à reconnecter.")).toBeInTheDocument()
     expect(detail.getByRole("link", { name: "Lire et accepter" })).toHaveAttribute("href", `/connect/${BANQUE.connector}?space=me`)
     expect(detail.getByRole("button", { name: /^Désactiver/ })).toBeInTheDocument()
+    expect(detail.getByText("Tant que ce texte n'est pas accepté, il ne se partage pas davantage ; vous pouvez retirer un partage.")).toBeInTheDocument()
+    cleanup()
+    rendre({ accounts: [{ ...BANQUE, termsPending: true, neverShared: true }] }, { vue: { compte: BANQUE.id } })
+    expect(detailDe(BANQUE).queryByText(/ne se partage pas davantage/)).toBeNull()
   })
 
   it("should enable a disabled account again without a question, keeping its key form, and say a refusal by its reason", async () => {
@@ -1534,6 +1538,21 @@ describe("EcranConnecteurs, the first share of a connector connected by authoris
     fireEvent.click((await rappel()).getByRole("button", { name: "Partager" }))
     await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(1))
     expect(envois().map((envoi) => envoi.corps)).toEqual([corps, corps, { ...corps, confirm: true }])
+  })
+
+  it("should lead to the text to accept when a share is refused without it, and share nothing", async () => {
+    const page = "https://acme.example.com/connect/agenda?space=me"
+    fetchMock.mockImplementation(async () => reponse(403, { error: { code: "forbidden", details: { reason: "terms_required", url: page } } }))
+    const compte: AccountView = { ...MON_AGENDA, sharingNotice: true }
+    rendre({ accounts: [compte], connectors: [MAIL, CRM, MS], partages: { [compte.id]: { general: null, rules: [] } } }, { vue: { compte: compte.id } })
+    const panneau = within(detailDe(compte).getByRole("heading", { name: "Qui peut s'en servir" }).closest("section") ?? document.body)
+    fireEvent.change(panneau.getByRole("combobox", { name: "Ajouter une personne ou une équipe" }), { target: { value: "ventes" } })
+    fireEvent.click(panneau.getByRole("option", { name: "Équipe Ventes" }))
+    const refus = within(await panneau.findByRole("alert"))
+    expect(refus.getByText(/^Un texte est à accepter avant de partager ce compte davantage\. Rien n'a été partagé/)).toBeInTheDocument()
+    expect(refus.getByRole("link", { name: "Lire et accepter" })).toHaveAttribute("href", page)
+    expect(envois()).toHaveLength(1)
+    expect(rafraichir).not.toHaveBeenCalled()
   })
 
   it("should not ask again once the connector is shared, nor for a connector with a key", () => {

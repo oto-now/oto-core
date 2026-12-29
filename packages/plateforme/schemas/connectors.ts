@@ -664,6 +664,8 @@ export type ConnectionStepView =
       terms?: HostedTermsView
       /** Le compte de la personne est déjà branché et sert : le texte s'accepte sans repasser chez le tiers (`POST hosted-link/terms`). */
       connected?: true
+      /** Avec `connected` : ce compte est partagé ; l'accord confirme ces partages, et la page le dit avant. */
+      shared?: true
       others?: ConnectAccessChoice[]
     }
   | {

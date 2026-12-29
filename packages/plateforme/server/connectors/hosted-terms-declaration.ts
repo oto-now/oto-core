@@ -13,9 +13,12 @@ export type HostedTermsText = { fr: string; en: string }
  * Le texte à accepter avant le branchement d'un connecteur à `accountIdentity`. `version` : change à chaque changement
  * du texte ou des cases ; toute autre valeur que celle déjà acceptée redemande l'accord. `text` : du texte simple, ses
  * retours à la ligne gardés. `checks` : une case au moins, toutes exigées, chacune nommée par son `id`. `title`, le titre
- * au-dessus du texte, et `button`, le libellé du bouton : facultatifs, ceux du paquet à défaut.
+ * au-dessus du texte, et `button`, le libellé du bouton : facultatifs, ceux du paquet à défaut. `sharesKeep` : les
+ * fonctions sensibles, par leur nom court, qu'une personne à qui le compte est partagé garde tant que celle du compte n'a
+ * pas accepté cette version ; toute autre fonction sensible du connecteur lui est refusée d'ici là, même ajoutée plus tard.
+ * Une liste vide les ferme toutes. Absent : le partage les garde toutes. N'entre pas dans la preuve : il ne se lit pas.
  */
-export type HostedTerms = { version: string; title?: HostedTermsText; text: HostedTermsText; checks: readonly { id: string; label: HostedTermsText }[]; button?: HostedTermsText }
+export type HostedTerms = { version: string; title?: HostedTermsText; text: HostedTermsText; checks: readonly { id: string; label: HostedTermsText }[]; button?: HostedTermsText; sharesKeep?: readonly string[] }
 
 const VERSION = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/
 const CHECK_ID = /^[a-z][a-z0-9_]{0,39}$/
@@ -51,6 +54,15 @@ export const termsContent = ({ title, text, checks, button }: HostedTerms) => ({
   ...(button ? { button: both(button) } : {}),
 })
 
+/** Le problème de `sharesKeep` : une fonction que le connecteur n'a pas, ou qui n'est pas sensible, ne se retient pas. */
+function sharesKeepProblem({ sharesKeep }: HostedTerms, definition: ConnectorDefinition): string | null {
+  if (sharesKeep === undefined) return null
+  if (!Array.isArray(sharesKeep)) return "have sharesKeep: it needs a list of function names."
+  const known = new Set(definition.functions.filter((fn) => fn.class === "sensitive").map((fn) => fn.name.split(".").at(-1)))
+  const unknown = sharesKeep.filter((name) => !known.has(name))
+  return unknown.length === 0 ? null : `have sharesKeep: ${unknown.map(String).join(", ")} is no sensitive function of this connector (${[...known].join(", ")}).`
+}
+
 /**
  * Les textes de l'hôte, contrôlés : chacun d'un connecteur déclaré qui a une `accountIdentity`, complet dans les deux
  * langues ; et un pour chaque connecteur dont les comptes se branchent par un lien hébergé (`linked`, ceux de
@@ -59,10 +71,11 @@ export const termsContent = ({ title, text, checks, button }: HostedTerms) => ({
 export function checkedHostedTerms(definitions: readonly ConnectorDefinition[], linked: Iterable<string>, given: Readonly<Record<string, HostedTerms>> | undefined): Map<string, HostedTerms> {
   const accepted = new Map<string, HostedTerms>()
   for (const [name, terms] of Object.entries(given ?? {})) {
-    if (definitions.find((candidate) => candidate.name === name)?.accountIdentity === undefined) {
+    const definition = definitions.find((candidate) => candidate.name === name)
+    if (definition?.accountIdentity === undefined) {
       throw new CatalogRegistrationError(`Hosted terms for ${name}: no connector of this name with an accountIdentity is declared.`)
     }
-    const problem = termsProblem(terms)
+    const problem = termsProblem(terms) ?? sharesKeepProblem(terms, definition)
     if (problem) throw new CatalogRegistrationError(`Hosted terms for ${name} ${problem}`)
     accepted.set(name, terms)
   }

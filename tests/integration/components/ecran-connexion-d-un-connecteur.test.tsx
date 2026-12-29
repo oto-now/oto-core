@@ -202,6 +202,16 @@ describe("EcranConnexionDUnConnecteur, the text to accept before leaving for the
     expect(assign).not.toHaveBeenCalled()
   })
 
+  it("should say, before the agreement, that it confirms the shares of an account already shared, and only then", () => {
+    const branche = { data: { ...etape(TEXTE).data, connected: true as const, shared: true as const } }
+    render(<EcranConnexionDUnConnecteur outil="reseau" resultat={branche} reessayer={ICI} />)
+    const PHRASE = /^Ce compte est partagé : en acceptant, vous confirmez ses partages\. Pour en retirer un/
+    expect(screen.getByText(PHRASE)).toBeInTheDocument()
+    cleanup()
+    render(<EcranConnexionDUnConnecteur outil="reseau" resultat={{ data: { ...branche.data, shared: undefined } }} reessayer={ICI} />)
+    expect(screen.queryByText(PHRASE)).toBeNull()
+  })
+
   it("should go to the page of the text when the departure asks for it, and show no text without one", async () => {
     const assign = vi.fn()
     vi.stubGlobal("location", { ...window.location, assign })

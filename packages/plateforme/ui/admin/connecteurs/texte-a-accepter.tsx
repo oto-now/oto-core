@@ -7,7 +7,8 @@ import { Alert } from "../../ds/react/primitives"
 /** La phrase courte de la liste. */
 export const TEXTE_A_ACCEPTER = "Un texte est à accepter."
 
-export function TexteAAccepter({ connecteur, outil }: { connecteur: string; outil: string }) {
+/** `partageable` : le compte peut se partager ; ses partages en place continuent, il ne s'ouvre pas davantage. */
+export function TexteAAccepter({ connecteur, outil, partageable }: { connecteur: string; outil: string; partageable: boolean }) {
   return (
     <Alert
       tone="review"
@@ -19,6 +20,7 @@ export function TexteAAccepter({ connecteur, outil }: { connecteur: string; outi
       }
     >
       Votre compte continue de servir, et vous n&apos;aurez rien à reconnecter.
+      {partageable && <span className="block">Tant que ce texte n&apos;est pas accepté, il ne se partage pas davantage ; vous pouvez retirer un partage.</span>}
     </Alert>
   )
 }

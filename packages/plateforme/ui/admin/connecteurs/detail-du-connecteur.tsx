@@ -274,7 +274,7 @@ export function DetailDuConnecteur({ compte, formulaire, outil, logo, fonctions,
     <TiroirDeConversation titre={titre} fermer={fermer} taille="lg">
       <div className="flex flex-col gap-4">
         {gere && !aRemplacer ? <ModificationDuConnecteur compte={{ id: compte.id, label: compte.label, description: compte.description }} avant={presentation} /> : presentation}
-        {compte.termsPending && <TexteAAccepter connecteur={compte.connector} outil={outil} />}
+        {compte.termsPending && <TexteAAccepter connecteur={compte.connector} outil={outil} partageable={!compte.neverShared} />}
         <Etat compte={compte} formulaire={formulaire} etat={etat} ici={ici} />
         <Acces
           compte={compte}

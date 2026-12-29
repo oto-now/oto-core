@@ -770,6 +770,11 @@ registerConnectors([messagerie.connector], {
   leur personne (`AccountView.termsPending`), qui accepte sur la page de connexion sans rien reconnecter
   (`acceptHostedTerms(db, identity, { connector, terms }, { origin })`, ou `POST /api/platform/hosted-link/terms`), pour ses
   seuls comptes. Combien restent : `oto-platform agreements count --by <email> --connector messagerie --version 2026-12`.
+- **Partager un compte sous un texte** : sans l'accord de sa personne à la version courante, un compte ne s'ouvre ni à quelqu'un de
+  plus, ni davantage (`setAccountRule(db, identity, input, { origin })` lève `forbidden`, raison `terms_required`, avec l'adresse
+  de la page). Les partages en place continuent. `sharesKeep: ["reply"]`, dans `hostedTerms`, nomme les fonctions sensibles qu'ils
+  gardent d'ici là ; les autres sont refusées à qui emprunte le compte (`owner_terms_required`). Sans `sharesKeep`, ils les gardent
+  toutes, celles d'une nouvelle version du connecteur comprises : donnez-le quand elle en ajoute.
 - **Dire si une fonction envoie** : une fonction sensible porte `send: { kind, target?, messageId? }` (envoi plafonné, depuis
   un compte hébergé, partageable ou non), `sends: true` (elle envoie à quelqu'un, sans plafond) ou `sends: false` (elle n'envoie
   rien à personne) ; jamais deux. Avec `accountsNeverShared: true`, ou un compte hébergé et `sendLimits` (les vôtres

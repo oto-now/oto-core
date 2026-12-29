@@ -113,8 +113,8 @@ export const accountRuleSettingRoute: Route = {
     const parsed = setAccountRuleSchema.safeParse(body)
     return parsed.success ? parsed.data.accountId : null
   },
-  async handle({ db, identity, body }) {
-    const { data, target, teamId } = await setAccountRule(db, identity, body)
+  async handle({ db, identity, body, origin }) {
+    const { data, target, teamId } = await setAccountRule(db, identity, body, { origin })
     return { status: data.created ? 201 : 200, data: { rule: data }, journal: { target, teamId } }
   },
 }
