@@ -445,6 +445,19 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
       expect([long.status, long.text.startsWith("too_large: ")]).toEqual([413, true])
       expect([lines.status, lines.text.startsWith("too_large: ")]).toEqual([413, true])
     })
+
+    it("should refuse a markdown file and a CSV over what a page or a table can hold before reading them into blocks or columns", async () => {
+      const lea = await conversation(as("lea"))
+      const path = `ventes/f_grand_${hex(3)}`
+      const link = async (kind: string) => tokenOf((await lea.link({ path, mode: "create", title: "G", summary: "Grand.", kind })).text)
+      const answers = [await send(await link("md"), "- a\n".repeat(150_000)), await send(await link("csv"), "a,b\n".repeat(200_000)), await send(await link("csv"), ",".repeat(500_000))]
+
+      expect(answers.map(({ status, text }) => [status, text])).toEqual([
+        [413, "too_large: The markdown file holds too many lines; a page holds at most 300,000 characters: split it into several files. Nothing was written.\n"],
+        [413, "too_large: Nothing was written: 199,999 lines; 5,000 at most per import: split it into several files, each starting with the header line.\n"],
+        [413, "too_large: Nothing was written: 500,001 columns; 100 at most: keep only the columns the table needs, or split it into several files.\n"],
+      ])
+    })
   })
 
   describe("rights read again at sending (AC-f6)", () => {

@@ -174,7 +174,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     let clock = 0
     const now = () => (clock += 30_000)
     const args = { source_url: "https://exemple.test/x", parent: shared, source: "x" }
-    const plan = planOf(tableau("long", 230))
+    const plan = await planOf(tableau("long", 230))
     const counts: number[] = []
     let next: string | null | undefined
     for (let guard = 0; next !== null && guard < 20; guard++) {
@@ -194,7 +194,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     // L'import coupé : le tableau est là, avec 50 de ses 120 lignes, et sa suite n'est jamais demandée.
     let clock = 0
     const args = { source_url: "https://exemple.test/x", parent: shared, source: "x" }
-    const plan = planOf(tableau("coupe", 120))
+    const plan = await planOf(tableau("coupe", 120))
     let next: string | null | undefined
     do next = (await runImport(context(), plan, { ...args, ...(next ? { continue_from: next } : {}) }, () => (clock += 30_000))).next
     while (next && (await rowsOf(`${shared}/coupe`)) === 0)

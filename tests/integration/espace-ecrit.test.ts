@@ -131,7 +131,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
 
   it("should put the top nodes node.import_tree creates under the shared space in the author's private space, their children with them", async () => {
     const zip = zipSync({ "Base/Fiches.md": strToU8("# Fiches\n\nLes fiches."), "Base/Fiches/Garantie.md": strToU8("# Garantie\n\nDeux ans.") })
-    const plan = importPlan("zip", zip, "base.zip")
+    const plan = await importPlan("zip", zip, "base.zip")
     const args = { source_url: "https://exemple.test/base.zip", parent: "annonces", source: "base.zip" }
     const done = await runImport(context("ada") as never, plan, args as never)
     expect(done.roots).toEqual(["annonces/base"])

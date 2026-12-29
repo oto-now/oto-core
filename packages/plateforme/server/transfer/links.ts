@@ -67,23 +67,25 @@ export function relinkedCell(value: string, exact: Relink, relink: Relink): { va
 function rewriteLine(line: string, relink: Relink, orphan: (to: string) => void): string {
   const found = linksIn(line).filter((entry) => entry.link !== null)
   if (found.length === 0) return line
-  let out = ""
+  // Des morceaux joints à la fin, en une seule chaîne.
+  const out: string[] = []
   let at = 0
   for (const entry of found) {
     const link = entry.link
     if (!link) continue
     const target = relink(link.path)
-    out += line.slice(at, entry.start)
+    out.push(line.slice(at, entry.start))
     if (target === null) {
       orphan(link.path)
-      out += line.slice(entry.start, entry.end)
+      out.push(line.slice(entry.start, entry.end))
     } else {
       const inner = line.slice(entry.start + 2, entry.end - 2)
-      out += `[[${inner.replace(link.path, target)}]]`
+      out.push("[[", inner.replace(link.path, target), "]]")
     }
     at = entry.end
   }
-  return out + line.slice(at)
+  out.push(line.slice(at))
+  return out.join("")
 }
 
 /** Une valeur des arguments d'un appel, chaque chaîne qui vaut le chemin d'un nœud importé (`exact`) remplacée par son chemin d'arrivée. */

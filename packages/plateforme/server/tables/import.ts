@@ -9,7 +9,6 @@
 // provenance `import` et son commentaire, qui tient lieu de preuve (D100). Sans lui, un CSV ne devient un tableau
 // que ligne à ligne, par `table.write`.
 import {
-  checkImport,
   columnNameOf,
   columnNames,
   detectSeparator,
@@ -18,7 +17,6 @@ import {
   IMPORT_CSV_MAX,
   IMPORT_ROWS_MAX,
   importProblemsText,
-  inferTable,
   parseCsv,
   tableImportArgsSchema,
   tableImportBodySchema,
@@ -28,6 +26,7 @@ import {
   type TableHeader,
   type TableImportArgs,
 } from "../../schemas"
+import { boundsProblem, checkImportSteps, inferTableSteps, type ImportBound } from "../../schemas/csv-cells"
 import { isRecord } from "../../schemas/tables"
 import { ACCESS_LEVELS, describeOwner, reservedTo } from "../access"
 import { defineFunction, type FunctionContext, type FunctionOutput } from "../catalog/define"
@@ -37,6 +36,7 @@ import { charCount, formatCount } from "../nodes/document"
 import { findNode, lookupAlias, lookupNode, notAvailable, parentPath, ROOT_PATH } from "../nodes/lookup"
 import { ownerOf } from "../nodes/view"
 import type { WriteOrigin } from "../nodes/write"
+import { Pace } from "../pace"
 import { writeNodeLazily } from "../nodes/write-lazy"
 import { columnOf } from "./header"
 import { loadTable, type LoadedTable } from "./meta"
@@ -153,10 +153,18 @@ function namesOf(header: TableHeader, headers: readonly string[]): { names: (str
   return { names, ignored }
 }
 
+const tooLarge = ({ bound, text }: ImportBound) => new PlatformError("too_large", `${text}: ${BOUND_ADVICE[bound]}`)
+
+/** Les bornes d'un import (`too_large`) : lignes, colonnes, caractères d'une cellule. */
+export function checkBounds(names: readonly string[], rows: readonly (readonly string[])[], lines?: readonly number[]): void {
+  const excess = boundsProblem({ names, rows, lines })
+  if (excess !== null) throw tooLarge(excess)
+}
+
 /** Le lot contrôlé (AC-b4) : bornes (`too_large`), puis chaque cellule, forme et clé (`invalid_arguments`). */
-function checkedRows(header: ImportedHeader, names: readonly (string | null)[], request: ImportRequest): ImportRow[] {
-  const checked = checkImport({ columns: header.columns, key: header.key, names, rows: request.rows, lines: request.lines })
-  if (checked.tooLarge !== null) throw new PlatformError("too_large", `${checked.tooLarge.text}: ${BOUND_ADVICE[checked.tooLarge.bound]}`)
+async function checkedRows(header: ImportedHeader, names: readonly (string | null)[], request: ImportRequest): Promise<ImportRow[]> {
+  const checked = await new Pace().run(checkImportSteps({ columns: header.columns, key: header.key, names, rows: request.rows, lines: request.lines }))
+  if (checked.tooLarge !== null) throw tooLarge(checked.tooLarge)
   if (checked.problems.length > 0) throw new PlatformError("invalid_arguments", `Nothing was written: ${importProblemsText(checked.problems)}.`)
   return checked.rows
 }
@@ -250,7 +258,7 @@ export async function importRows(context: ImportContext, request: ImportRequest)
     await requireCreation(context, request.path)
     const header: TableHeader = { ...request.create.header, closed: false, proof: false }
     const { names, ignored } = namesOf(header, request.headers)
-    const rows = checkedRows(request.create.header, names, request)
+    const rows = await checkedRows(request.create.header, names, request)
     const created = await createTable(context, request, request.create)
     try {
       const table = await loadTable(context, created)
@@ -269,7 +277,7 @@ export async function importRows(context: ImportContext, request: ImportRequest)
   }
   const teamId = await tableTeamId(context.db, table)
   const { names, ignored } = namesOf(table.header, request.headers)
-  const rows = checkedRows(table.header, names, request)
+  const rows = await checkedRows(table.header, names, request)
   const counts = await writeLot({ ...lot, table }, rows)
   return { table, ...counts, ignored, teamId }
 }
@@ -294,11 +302,12 @@ export async function importLot(context: ImportContext, body: unknown): Promise<
 /**
  * L'en-tête d'un tableau créé par `table.import` (AC-b2, AC-c1) : les noms de la ligne d'en-tête, les types
  * déduits, la clé nommée par l'appel, sinon déduite ; sans elle, le refus d'AC-c1 (aucune clé générée par `call`).
- * Relu par le dépôt d'un CSV par lien (E10-S02, AC-f7).
+ * Relu par le dépôt d'un CSV par lien (E10-S02, AC-f7). Les bornes d'un import se disent avant toute déduction.
  */
-export function inferredHeader(headers: readonly string[], rows: readonly (readonly string[])[], key: string | undefined): ImportedHeader {
+export async function inferredHeader(headers: readonly string[], rows: readonly (readonly string[])[], key: string | undefined): Promise<ImportedHeader> {
+  checkBounds(headers, rows)
   const names = columnNames(headers)
-  const inferred = inferTable(rows, names, headers)
+  const inferred = await new Pace().run(inferTableSteps(rows, names, headers))
   if (key === undefined) {
     if (inferred.key === null) throw new PlatformError("invalid_arguments", "no column has a value on every line, all distinct: pass key, the column that identifies a row")
     return { columns: inferred.columns, key: inferred.key }
@@ -336,7 +345,7 @@ async function runImport(context: FunctionContext, validated: TableImportArgs): 
   const read = parseCsv(args.csv, detectSeparator(args.csv))
   if ("unclosedQuote" in read) throw new PlatformError("invalid_arguments", `Nothing was written: line ${read.unclosedQuote}: a quote is never closed.`)
   const [headers = [], ...rows] = read.rows
-  const header = args.create ? inferredHeader(headers, rows, args.key) : undefined
+  const header = args.create ? await inferredHeader(headers, rows, args.key) : undefined
   const outcome = await importRows(context, {
     path: args.table,
     by: { kind: "agent", ctx: context.ctx ?? null },

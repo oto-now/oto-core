@@ -168,7 +168,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
 
   it("should keep the original update of a page created by one call and filled by the next", async () => {
     const parent = await folder()
-    const plan = importPlan("json", strToU8(JSON.stringify(pivot("base"))), "arbre.json")
+    const plan = await importPlan("json", strToU8(JSON.stringify(pivot("base"))), "arbre.json")
     // Chaque lecture de l'horloge avance d'une minute : un appel fait une étape, puis rend la main.
     let clock = 0
     const now = () => (clock += 60_000)
