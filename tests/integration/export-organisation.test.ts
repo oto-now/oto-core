@@ -8,6 +8,9 @@ import { createHash } from "node:crypto"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { spawn } from "node:child_process"
+import { createServer } from "node:http"
+import type { AddressInfo } from "node:net"
 import postgres from "postgres"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { openSealer } from "../../packages/plateforme/cli/org-archive.mjs"
@@ -117,15 +120,16 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     await admin`update platform.accounts set secret_ciphertext = ${SECRET_WORD}, secret_origin = ${SECRET_WORD}, token_ciphertext = ${SECRET_WORD}, linked_id = ${SECRET_WORD} || left(id::text, 8), granted_scopes = ${[SECRET_WORD]} where org_id = ${a.org.id}`
     await admin`update platform.private_connector_applications set client_secret_ciphertext = ${`v2:${SECRET_WORD}`} where org_id = ${a.org.id}`
     await admin`update platform.host_apis set refused_address = ${`https://${SECRET_WORD}.example.test`}, etag = ${SECRET_WORD}, address = 'https://api.example.test/openapi.json', document = '{"openapi": "3.1.0"}'::jsonb, version = '1', served_at = now() where org_id = ${a.org.id}`
-    // Le relevé : un appel d'Ada par son compte personnel, arrêté, et un appel de Léa en cours. Les consultations : une page partagée lue par deux
-    // personnes, une page privée. Les retours : ceux d'Ada, dans les deux organisations.
+    // Le relevé : un appel d'Ada par son compte personnel, arrêté, et un appel de Léa en cours. Les consultations : une page partagée lue par trois
+    // personnes, une par deux, et une page privée lue par trois. Les retours : ceux d'Ada, dans les deux organisations.
     await admin`
       insert into platform.usage_ledger (call_id, org_id, user_id, account_id, connector, function, unit, worst, quantity, state, settled_from, expires_at, settled_at, client_key_bypassed)
       values (gen_random_uuid(), ${a.org.id}, ${a.people.ada.id}, ${ada.account}, 'mail', 'mail.ada', 'requests', 71234, 3, 'settled', 'worst_case', now(), now(), true),
              (gen_random_uuid(), ${a.org.id}, ${a.people.lea.id}, ${ada.account}, 'mail', 'mail.lea', 'requests', 71234, 71234, 'held', null, now() + interval '1 hour', null, false)`
     await admin`
       insert into platform.node_views (org_id, node_id, user_id, day, views)
-      values (${a.org.id}, ${page}, ${a.people.ada.id}, '2026-03-02', 4), (${a.org.id}, ${page}, ${a.people.lea.id}, '2026-03-02', 5), (${a.org.id}, ${ada.nodes[0]}, ${a.people.ada.id}, '2026-03-02', 6)`
+      values (${a.org.id}, ${page}, ${a.people.ada.id}, '2026-03-02', 4), (${a.org.id}, ${page}, ${a.people.lea.id}, '2026-03-02', 5), (${a.org.id}, ${a.nodes.faq}, ${a.people.ada.id}, '2026-03-02', 6), (${a.org.id}, ${a.nodes.faq}, ${a.people.lea.id}, '2026-03-03', 7),
+             (${a.org.id}, ${ada.nodes[0]}, ${a.people.ada.id}, '2026-03-02', 6), (${a.org.id}, ${ada.nodes[0]}, ${a.people.lea.id}, '2026-03-02', 6), (${a.org.id}, ${ada.nodes[0]}, ${a.people.claire.id}, '2026-03-02', 6)`
     await admin`insert into platform.feedback (org_id, user_id, type, text, number) values (${a.org.id}, ${a.people.ada.id}, 'gap', ${PRIVATE_WORD}, 0), (${b.org.id}, ${a.people.ada.id}, 'gap', ${OTHER_WORD}, 0)`
     for (const id of ada.files) objects.set(`${a.org.id}/${id}`, Buffer.from(PRIVATE_WORD))
     for (const id of lea.files) objects.set(`${a.org.id}/${id}`, Buffer.from(LEA_WORD))
@@ -250,6 +254,8 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     expect(files["donnees/usage_ledger.jsonl"].toString()).not.toContain("71234")
     const views = rowsIn(files, "node_views")
     expect(views.filter((row) => row.day === "2026-03-02")).toEqual([{ org_id: a.org.id, node_id: page, day: "2026-03-02", views: 9 }])
+    // Ni la page que deux personnes seulement ont lue, ni la page privée, même lue par trois.
+    expect([...new Set(views.map((row) => row.node_id))]).toEqual([page])
     expect(manifestIn(files).lignes.node_views).toBe(views.length)
   })
 
@@ -267,17 +273,23 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     expect(notice).not.toContain("Fichiers joints manquants")
   })
 
-  it("should keep a journal target only when it named an exported page at the time, and a called function only in a known namespace", async () => {
+  it("should keep a journal target only when it named an exported page at the time, and a tool or a called function only under a name once served", async () => {
     await fx.admin`update platform.nodes set created_at = now() - interval '2 days' where id = ${page}`
     await fx.admin`update platform.node_aliases set created_at = now() - interval '1 day' where node_id = ${page}`
     const at = (days: number) => new Date(Date.now() - days * 86_400_000)
-    const lines: [Date, string | null][] = [[at(0.5), "ventes/offre"], [at(1.5), "ventes/offre"], [at(0.5), "support/offre"], [at(1.5), "support/offre"], [at(0.5), "mail.create_draft"], [at(0.5), "custom_erp.lire"], [at(0.5), "prenom.nom"]]
-    const tool = `t_${hex(3)}`
+    const lines: [Date, string | null][] = [[at(0.5), "ventes/offre"], [at(1.5), "ventes/offre"], [at(0.5), "support/offre"], [at(1.5), "support/offre"], [at(0.5), "mail.create_draft"], [at(0.5), "mail.prenom_nom"]]
+    const tool = `t${hex(3)}_read`
+    // Un nom n'est connu que servi : par un appel réussi pour une fonction, par toute ligne réussie pour un outil.
+    await fx.admin`insert into platform.journal (org_id, user_id, method, tool, target, is_error) values (${a.org.id}, ${a.people.lea.id}, 'tools/call', 't_call', 'mail.create_draft', false), (${a.org.id}, ${a.people.lea.id}, 'tools/call', ${`${tool}.cherche`}, 'cherche.moi', false), (${a.org.id}, ${a.people.lea.id}, 'tools/call', 'jamais_servi', 'mail.create_draft', true)`
     for (const [ts, target] of lines) await fx.admin`insert into platform.journal (ts, org_id, user_id, method, tool, target) values (${ts}, ${a.org.id}, ${a.people.lea.id}, 'tools/call', ${tool}, ${target})`
     const { out } = await run()
-    const kept = rowsIn(filesOf(key.open(path.join(out, "organisation.tar.gpg"))), "journal").filter((row) => row.tool === tool)
+    const all = rowsIn(filesOf(key.open(path.join(out, "organisation.tar.gpg"))), "journal")
+    const kept = all.filter((row) => row.tool === tool)
     expect(kept.map((row) => row.target).filter(Boolean).sort()).toEqual(["ventes/offre", "ventes/offre"])
-    expect(kept.map((row) => row.called).filter(Boolean).sort()).toEqual(["custom_erp.lire", "mail.create_draft"])
+    expect(kept.map((row) => row.called).filter(Boolean).sort()).toEqual(["mail.create_draft"])
+    expect(all.filter((row) => row.tool === "jamais_servi")).toEqual([])
+    expect(all.filter((row) => row.tool === null).length).toBeGreaterThan(0)
+    expect(all.map((row) => row.called)).not.toContain("cherche.moi")
   })
 
   it("should write the journal line before the reading opens, and read nothing when it cannot", async () => {
@@ -335,7 +347,7 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     expect(manifestIn(files)).toMatchObject({ contenu: "espace-prive", personne: a.people.ada.id })
     // Ses retours, et eux seuls ; ni consultation, ni relevé, ni journal ; rien de l'autre organisation, dont elle est membre aussi.
     expect(rowsIn(files, "feedback").map((row) => row.user_id)).toEqual([a.people.ada.id])
-    expect(["node_views", "usage_ledger", "journal", "admin_journal"].filter((table) => `donnees/${table}.jsonl` in files)).toEqual([])
+    expect(["node_views", "usage_ledger", "journal"].filter((table) => `donnees/${table}.jsonl` in files)).toEqual([])
     expect({ other: found(files, OTHER_WORD), secret: found(files, SECRET_WORD) }).toEqual({ other: [], secret: [] })
     // Rien du Privé de Léa, adresses comprises : ni sa page, ni le dossier où la page d'Ada est rangée, ni le lien qui y mène.
     expect(found(files, LEA_WORD)).toEqual([])
@@ -390,6 +402,74 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
       out: false,
     })
     expect([...plain.printed, ...touched.printed].join("\n")).not.toContain(PRIVATE_WORD)
+  })
+
+  it("should refuse a database that holds a table or a column nobody placed, before the journal and any content", async () => {
+    const before = await exportLines()
+    const altered = ((url: string, options: postgres.Options<Record<string, never>>) => {
+      const sql = postgres(url, options)
+      const begin = sql.begin.bind(sql) as (run: (tx: postgres.TransactionSql) => Promise<unknown>) => Promise<unknown>
+      // Une base plus récente que le paquet, le temps d'une transaction que le refus annule.
+      return Object.assign(sql, {
+        begin: (...args: unknown[]) =>
+          begin(async (tx) => {
+            await tx`create table platform.zz_neuve (id int)`
+            await tx`alter table platform.row_origins add column zz_neuve text`
+            return (args.at(-1) as (tx: postgres.TransactionSql) => Promise<unknown>)(tx)
+          }),
+      })
+    }) as unknown as typeof postgres
+    const said = "org export : la base n'est pas celle que ce paquet connaît, rien n'est lu : colonne inconnue row_origins.zz_neuve, table inconnue zz_neuve ; mettez le paquet et la base à la même version"
+    expect((await run({}, altered)).printed).toEqual([said])
+    expect((await run({ dryRun: true }, altered)).printed).toEqual([said])
+    expect(await exportLines()).toEqual(before)
+  })
+
+  it("should read the output path once normalised, and erase only the folder it created", async () => {
+    const out = path.join(work, hex(6))
+    fs.mkdirSync(`${out}.partiel`)
+    expect((await run({ out: `${out}/` })).printed.join()).toContain(`${out}.partiel existe déjà`)
+    // Le dossier de quelqu'un d'autre, apparu une fois la demande vérifiée.
+    fs.rmdirSync(`${out}.partiel`)
+    const racing = ((url: string, options: postgres.Options<Record<string, never>>) => {
+      fs.mkdirSync(`${out}.partiel`, { recursive: true })
+      fs.writeFileSync(`${out}.partiel/a-quelqu-un`, "")
+      return postgres(url, options)
+    }) as unknown as typeof postgres
+    expect((await run({ out: `${out}/` }, racing)).code).toBe(1)
+    expect(fs.readdirSync(`${out}.partiel`)).toEqual(["a-quelqu-un"])
+    fs.rmSync(`${out}.partiel`, { recursive: true })
+  })
+
+  it("should erase the clear content when stopped by a signal, from the keyboard included", async () => {
+    // Un stockage qui ne répond pas : la commande attend, le dossier clair sur le disque.
+    const asked: (() => void)[] = []
+    const server = createServer(() => asked.forEach((tell) => tell()))
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+    const env = {
+      ...process.env,
+      PLATFORM_STORAGE_ENDPOINT: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+      PLATFORM_STORAGE_BUCKET: "b",
+      PLATFORM_STORAGE_REGION: "r",
+      PLATFORM_STORAGE_ACCESS_KEY_ID: "k",
+      PLATFORM_STORAGE_SECRET_ACCESS_KEY: "s",
+    }
+    const bin = path.resolve(__dirname, "../../packages/plateforme/cli/bin.mjs")
+    try {
+      for (const signal of ["SIGQUIT", "SIGTERM"] as const) {
+        const out = path.join(work, hex(6))
+        const waiting = new Promise<void>((resolve) => asked.push(resolve))
+        const child = spawn(process.execPath, [bin, "org", "export", "--org", a.org.slug, "--out", out, "--by", staff.email, "--public-key", key.publicKey, "--contact", "contact@example.test"], { env, stdio: "ignore" })
+        const ended = new Promise<number | null>((resolve) => child.on("close", resolve))
+        await Promise.race([waiting, ended])
+        const during = fs.existsSync(`${out}.partiel/clair/donnees/nodes.jsonl`)
+        child.kill(signal)
+        expect({ signal, during, code: await ended, after: fs.existsSync(`${out}.partiel`), out: fs.existsSync(out) }).toEqual({ signal, during: true, code: 130, after: false, out: false })
+      }
+    } finally {
+      server.closeAllConnections()
+      server.close()
+    }
   })
 
   it("should name an attached file missing from the storage and end in partial failure, and leave nothing in clear after a failure", async () => {

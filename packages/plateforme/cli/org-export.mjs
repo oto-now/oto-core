@@ -17,6 +17,7 @@ import { mask, urlPassword } from './masking.mjs'
 import { openSealer } from './org-archive.mjs'
 import { commandStore, SLUG, staffOf } from './org-delete.mjs'
 import { privateOwner, refuseReusedKey } from './org-recipient.mjs'
+import { checkSchema } from './org-schema.mjs'
 import { countLines, organisationTables, OrgExportRefusal, PRIVATE_TABLES, splitScopes } from './org-scope.mjs'
 import { writeFolder } from './org-write.mjs'
 import { sslOption } from './ssl-option.mjs'
@@ -24,7 +25,7 @@ import { STORAGE_VARIABLES } from './storage.mjs'
 
 const SNAPSHOT = 'isolation level repeatable read read only'
 const CONTACT = /^[^\s@<>()[\]`]+@[^\s@<>()[\]`]+\.[a-z]{2,}$/i
-const SIGNALS = /** @type {const} */ (['SIGINT', 'SIGTERM', 'SIGHUP'])
+const SIGNALS = /** @type {const} */ (['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT'])
 
 /**
  * @typedef {import('postgres').Sql} Sql
@@ -70,20 +71,28 @@ function checkRequest(/** @type {ExportRequest} */ request) {
     throw new OrgExportRefusal('attend --out <dossier>, --by <email>, --public-key <fichier> et --contact <adresse>, ou --dry-run')
   }
   if (!CONTACT.test(request.contact)) throw new OrgExportRefusal('--contact attend une adresse email, celle où le destinataire écrira')
-  for (const path of [request.out, `${request.out}.partiel`]) {
-    if (existsSync(path)) throw new OrgExportRefusal(`${path} existe déjà : ${path === request.out ? 'rien ne s’écrase' : 'un export interrompu y a laissé des données en clair, effacez-le'}`)
+  const out = resolve(request.out)
+  for (const path of [out, `${out}.partiel`]) {
+    if (existsSync(path)) throw new OrgExportRefusal(`${path} existe déjà : ${path === out ? 'rien ne s’écrase' : 'un export interrompu y a laissé des données en clair, effacez-le'}`)
   }
 }
 
-/** Efface le clair quand la commande s'arrête, d'un échec ou d'un signal. */
+/** Efface le clair quand la commande s'arrête, d'un échec ou d'un signal : le dossier qu'elle a créé, jamais un autre. */
 function guardClear(/** @type {string} */ dir) {
-  const erase = () => rmSync(dir, { recursive: true, force: true })
+  let created = false
+  const erase = () => {
+    if (created) rmSync(dir, { recursive: true, force: true })
+  }
   const stop = () => {
     erase()
     process.exit(130)
   }
   for (const signal of SIGNALS) process.once(signal, stop)
-  return { erase, release: () => SIGNALS.forEach((signal) => process.off(signal, stop)) }
+  const create = async () => {
+    await mkdir(dir, { mode: 0o700 })
+    created = true
+  }
+  return { create, erase, release: () => SIGNALS.forEach((signal) => process.off(signal, stop)) }
 }
 
 /** Ce que porte l'archive d'un destinataire : l'organisation, ou une personne dont l'espace privé existe encore dans l'instantané. */
@@ -165,13 +174,20 @@ export async function exportOrg({ open, objects }, request) {
     }
   }
   const reading = (/** @type {(sql: Sql, org: Org) => Promise<any>} */ run) =>
-    using((sql) => sql.begin(SNAPSHOT, async (tx) => run(/** @type {any} */ (tx), await findOrg(/** @type {any} */ (tx), request.slug))))
+    using((sql) =>
+      sql.begin(SNAPSHOT, async (transaction) => {
+        const tx = /** @type {any} */ (transaction)
+        await checkSchema(tx)
+        return run(tx, await findOrg(tx, request.slug))
+      }),
+    )
   /** La ligne du début, et la personne dont l'espace part : l'adresse et la clé jugées dans la même transaction, une commande à la fois. */
   const begin = (/** @type {string[]} */ keys) =>
     using((sql) =>
       sql.begin(async (transaction) => {
         const tx = /** @type {any} */ (transaction)
         await tx`select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('oto-platform org export', 0))`
+        await checkSchema(tx)
         const org = await findOrg(tx, request.slug)
         const staff = await staffOf(tx, request.by ?? '')
         const person = request.privateSpace === undefined ? null : await privateOwner(tx, org.id, request.privateSpace)
@@ -191,7 +207,7 @@ export async function exportOrg({ open, objects }, request) {
   const guard = guardClear(dir)
   try {
     const person = await begin(sealer.keys)
-    await mkdir(dir, { mode: 0o700 })
+    await guard.create()
     const report = await reading(async (sql, org) => {
       if (!objects) await refuseFiles(sql, org)
       return exportFolder({ sql, objects, sealer }, { org, dir, person, contact: /** @type {string} */ (request.contact) })
