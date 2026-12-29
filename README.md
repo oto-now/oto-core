@@ -66,9 +66,9 @@ modes), `src/lib/plateforme/oidc-client.ts` et `oidc-session.ts` (mode OIDC : d�
 chiffré `__Host-plateforme-session`, rafraîchissement), `src/lib/schemas/auth.ts` (`loginPath`,
 `safeRedirect`), `src/lib/actions/auth.ts` (déconnexion).
 
-### 2.3 Middleware
+### 2.3 Proxy (le middleware de Next 15)
 
-`src/middleware.ts` : en mode OIDC, la session est le cookie chiffré de l'hôte, rafraîchi une
+`src/proxy.ts` : en mode OIDC, la session est le cookie chiffré de l'hôte, rafraîchi une
 minute avant l'expiration du jeton d'accès ; en mode Supabase, la session
 `@supabase/ssr`. Routes publiques : `/login`, `/auth/oidc`, `/api`, `/.well-known`, `/p` et les pages
 d'authentification de Supabase. Une page sans session renvoie à `/auth/oidc/login?redirect=<page>`.

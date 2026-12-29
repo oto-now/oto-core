@@ -7,7 +7,7 @@
 // `EcranDAuthentification`, que la page de l'hôte pose ; un titre qui situe, un seul geste, en pied,
 // le bouton principal du design system, pleine largeur ; l'échec dans un `Alert`. Retiré : Logto.
 
-import type { ReactNode } from "react"
+import type { ReactElement, ReactNode } from "react"
 import { IlotDAuthentification } from "../authentification/ilot-d-authentification"
 import { LIEN } from "../components/classes"
 import { Alert, Button } from "../ds/react/primitives"
@@ -38,12 +38,22 @@ type AucuneOrganisationProps = {
   resultat: ResultatAucuneOrganisation
   /** Server Action de l'hôte, posée sur le formulaire « Se déconnecter ». */
   actionDeDeconnexion: (formData: FormData) => void | Promise<void>
+  /** Le titre de l'hôte, à la place de celui de l'état. Absent ou vide : l'îlot garde celui de l'état. */
+  entete?: string
+  /**
+   * L'alerte de l'hôte, à la place de celle de l'erreur ; sans effet quand `resultat` n'en est pas une. Rendue telle
+   * quelle : elle porte son propre rôle (`role="alert"`, que l'`Alert` du paquet pose seule).
+   */
+  alerte?: ReactElement
 }
 
 /** Le titre de l'îlot et son corps, selon l'état. */
-function etat(resultat: ResultatAucuneOrganisation): { titre: string; corps: ReactNode } {
+function etat(
+  resultat: ResultatAucuneOrganisation,
+  alerte: ReactElement | undefined,
+): { titre: string; corps: ReactNode } {
   if (resultat.error !== undefined) {
-    return { titre: "Aucune organisation", corps: <Alert tone="fail">{resultat.error}</Alert> }
+    return { titre: "Aucune organisation", corps: alerte ?? <Alert tone="fail">{resultat.error}</Alert> }
   }
 
   const { email, hote, organisation, organisations = [] } = resultat.data
@@ -101,11 +111,11 @@ function etat(resultat: ResultatAucuneOrganisation): { titre: string; corps: Rea
   }
 }
 
-export function AucuneOrganisation({ resultat, actionDeDeconnexion }: AucuneOrganisationProps) {
-  const { titre, corps } = etat(resultat)
+export function AucuneOrganisation({ resultat, actionDeDeconnexion, entete, alerte }: AucuneOrganisationProps) {
+  const { titre, corps } = etat(resultat, alerte)
   return (
     <IlotDAuthentification
-      titre={titre}
+      titre={entete || titre}
       pied={
         <form action={actionDeDeconnexion}>
           <Button type="submit" variant="primary" block>

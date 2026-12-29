@@ -18,7 +18,7 @@
 .oto-editeur-diagramme pre { margin: 0 0 var(--space-3-5); padding: var(--space-3); border-radius: var(--r-card); background: var(--code-bg); color: var(--code-fg); font-family: var(--mono); font-size: var(--fs-xs); line-height: var(--lh-relaxed); white-space: pre-wrap; }
 .oto-editeur-diagramme pre { margin: 0; border-radius: 0; }
 .oto-editeur-dessin { padding-block-start: var(--space-3); }
-.oto-editeur-dessin .oto-diagramme-code { display: none; }
+.oto-editeur-dessin .oto-repli { display: none; }
 .oto-editeur-citation { margin-block-end: var(--space-3-5); font-size: var(--fs-sm); }
 
 /* Un bloc sans contenu dans le document : lu tel quel ; sélectionné (clic, flèches), il porte le contour de la sélection de blocs. */

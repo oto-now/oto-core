@@ -46,7 +46,7 @@ src/
 ├── types/                        # Types TypeScript partagés
 │   ├── database.ts               # Types générés depuis Supabase (npx supabase gen types)
 │   └── index.ts                  # Types métier custom
-└── middleware.ts                  # Auth middleware (redirect si non connecté)
+└── proxy.ts                      # Session (redirect si non connecté)
 ```
 
 ## Server Components vs Client Components

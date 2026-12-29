@@ -129,7 +129,7 @@ export function CarteDeFil({ fil, commentaires }: { fil: CommentThreadView; comm
   }
 
   return (
-    <article ref={carte} tabIndex={-1} className="oto-fil" aria-label={FIL.nom(lieuDuFil(fil))} data-actif={commentaires.actif === fil.id ? "" : undefined}>
+    <article ref={carte} tabIndex={-1} className="oto-fil" data-fil={fil.id} aria-label={FIL.nom(lieuDuFil(fil))} data-actif={commentaires.actif === fil.id ? "" : undefined}>
       <header className="oto-fil-tete">
         <AncreDuFil fil={fil} aller={() => commentaires.ouvrirLeFil(fil.id, false)} />
         <EtatDuFil fil={fil} envoi={envoi && !repond} changer={() => void changerLEtat()} />

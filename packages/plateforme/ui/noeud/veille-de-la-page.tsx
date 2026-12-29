@@ -17,9 +17,7 @@ import { Alert, Button } from "../ds/react/primitives"
 import { useRafraichir } from "../hote/rafraichir"
 import { useFileSiEcrite } from "./editeur/file-d-operations"
 import { VEILLE } from "./libelles"
-
-/** L'intervalle entre deux lectures, onglet visible (décision de JB : 30 secondes). */
-export const VEILLE_MS = 30_000
+import { useTourDeVeille } from "./tour-de-veille"
 
 /** Vrai quand la personne écrit dans la page : le focus est dans un champ de saisie ou une zone modifiable. */
 function enTrainDEcrire(): boolean {
@@ -48,7 +46,6 @@ export function VeilleDeLaPage({ chemin, revision }: VeilleDeLaPageProps) {
   }, [revision])
 
   const verifier = useCallback(async () => {
-    if (document.visibilityState !== "visible") return
     const lue = await appelerPlateforme<NodeRevision>({ methode: "GET", ressource: `nodes/revision?path=${encodeURIComponent(chemin)}` })
     if (lue.erreur || lue.data.revision <= servie.current) return
     const synchronisation = veilleConfiee?.()
@@ -62,17 +59,7 @@ export function VeilleDeLaPage({ chemin, revision }: VeilleDeLaPageProps) {
     else rafraichir()
   }, [chemin, rafraichir, veilleConfiee])
 
-  useEffect(() => {
-    const tour = window.setInterval(() => void verifier(), VEILLE_MS)
-    const auRetour = () => void verifier()
-    document.addEventListener("visibilitychange", auRetour)
-    window.addEventListener("focus", auRetour)
-    return () => {
-      window.clearInterval(tour)
-      document.removeEventListener("visibilitychange", auRetour)
-      window.removeEventListener("focus", auRetour)
-    }
-  }, [verifier])
+  useTourDeVeille(verifier)
 
   // La région se monte vide et reçoit son message ensuite (`accessibility-patterns.md § Régions dynamiques`) ; l'encart
   // du design system y entre sans rôle propre, qui ferait annoncer deux fois. Son écart au texte est celui de la ligne du

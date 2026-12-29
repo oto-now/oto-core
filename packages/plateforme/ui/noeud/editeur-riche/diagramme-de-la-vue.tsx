@@ -10,6 +10,7 @@ import { useEffect, useId, useRef, useState } from "react"
 import type { Editor } from "@tiptap/core"
 import { TextSelection } from "@tiptap/pm/state"
 import { NodeViewContent, NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react"
+import { RepliDiscret } from "../../components/repli-discret"
 import { dessinable, dessiner, nomDuDiagramme } from "../diagramme-mermaid"
 import { DIAGRAMME } from "../libelles"
 import { Preformate } from "../rendu-des-blocs"
@@ -121,10 +122,9 @@ export function VueDuDiagramme({ node, editor, getPos }: ReactNodeViewProps) {
             }} onFocus={(evenement) => evenement.target === evenement.currentTarget && ouvrir()}>
             {image}
             {image ? (
-              <details className="oto-diagramme-code">
-                <summary className="oto-caption rounded-sm focus-visible:ring-2 focus-visible:ring-ink">{DIAGRAMME.voirLeCode}</summary>
+              <RepliDiscret resume={DIAGRAMME.voirLeCode}>
                 <Preformate genre="mermaid" legende={DIAGRAMME.legende} texte={texte} />
-              </details>
+              </RepliDiscret>
             ) : (
               <>
                 {invalide && <p className="oto-caption">{DIAGRAMME.invalide}</p>}

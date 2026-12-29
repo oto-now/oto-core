@@ -49,7 +49,7 @@ Versions exactes et règles de montée : `.method/conventions/tech-stack.md`.
 │   ├── lib/fonctions-metier.ts                 # Fonctions de l'ERP inscrites au catalogue, importé en tête des routes MCP et API
 │   ├── lib/plateforme/                         # Session de l'hôte dans les deux modes, client et session OIDC, marque de l'adresse
 │   ├── lib/cellule/sous-domaines.ts            # Propre au SaaS : sous-domaines par l'API Vercel, désactivé sans ses variables
-│   └── middleware.ts                           # Session ; `/api`, `/.well-known`, `/p`, `/opengraph-image` publics (le MCP gère son auth)
+│   └── proxy.ts                                # Session ; `/api`, `/.well-known`, `/p`, `/opengraph-image` publics (le MCP gère son auth)
 ├── packages/plateforme/                        # @otomata_tech/oto_platform
 │   ├── ui/                                     # Écrans copiés d'oto-frontend et leur design system ; JAMAIS server/, migrations/ ni client de base
 │   ├── schemas/                                # Zod partagé par toutes les faces, ui/ compris ; rendu des blocs, syntaxe des liens

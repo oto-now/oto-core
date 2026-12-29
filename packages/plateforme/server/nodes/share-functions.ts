@@ -330,7 +330,7 @@ export const nodeShareFunction = defineFunction({
   class: "sensitive",
   origin: "paquet",
   description:
-    "Sets or removes the access of one person, one team, the owner team or the whole organisation to a page, procedure, table or folder and everything under it, as the Share panel does: level none, read, write or manage, or remove the rule here. Use it when the user asks to share, open, restrict or hide a content. Two steps: a summary of who would get what, then confirm set to its confirm_token after the user agreed. Needs the manage level; only an administrator grants manage. Read node.access first. In French: partager, donner accès, retirer l'accès, droits, ouvrir à l'entreprise, masquer.",
+    "Sets or removes the access of one person, one team, the owner team or the whole organisation to a page, procedure, table or folder and everything under it, as the Share panel does: level none, read, write or manage, or remove the rule here. Use it when the user asks to share, open, restrict or hide a content. Two steps: a summary of who would get what, then confirm set to its confirm_token after the user agreed. Needs the manage level; only an administrator grants manage. Read node.access first. To close a content that a folder above opens to the organisation, give the organisation none: remove falls back on that folder. A content of everyone's space stays readable by all even so: move it to a team or a private space. In French: partager, donner accès, retirer l'accès, droits, ouvrir à l'entreprise, masquer.",
   schema: nodeShareArgsSchema,
   examples: [
     { path: "ventes/devis", subject: "person", name: "Léa Roux", level: "read" },

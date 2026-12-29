@@ -150,12 +150,22 @@ function ListeDesSections({ sections, arbre, equipes, handle, prefixe, montrer, 
   const garder = servis === undefined ? undefined : geste.garder
   const dossier = useDossierSeul(arbre, prefixe)
   const seule = lignes.find((ligne) => ligne.chemin === dossier.chemin)
-  /** Tout le rail, la ligne du dossier dépliée jusqu'à elle : elle reprend le focus. */
-  const toutAfficher = (depuis: LigneDeLArbre) => {
+  /** La section et les ancêtres d'une ligne dépliés, pour qu'elle puisse prendre le focus. */
+  const deplierJusqua = (depuis: LigneDeLArbre) => {
     const pli = pliDeLAdresse(sections, prefixe, `${prefixe}${depuis.chemin}`)
     if (pli !== null) unfold(pli)
     for (const ancetre of lignes.filter((ligne) => depuis.chemin.startsWith(`${ligne.chemin}/`))) depliage.basculer(ancetre.chemin, true)
+  }
+  /** Tout le rail, la ligne du dossier dépliée jusqu'à elle : elle reprend le focus. */
+  const toutAfficher = (depuis: LigneDeLArbre) => {
+    deplierJusqua(depuis)
     dossier.toutAfficher()
+  }
+  const favorisMontres = favoris.flatMap((garde) => lignes.find((ligne) => ligne.chemin === garde) ?? [])
+  const retirer = (ligne: LigneDeLArbre) => {
+    // Le dernier emporte la section : sa ligne de l'arbre prend le focus.
+    if (favorisMontres.length === 1) deplierJusqua(ligne)
+    void geste.garder({ chemin: ligne.chemin, nom: ligne.titre }, false)
   }
   const menus: MenusDesLignes = {
     // Chaque ligne crée sous elle, Contexte compris (fiche D110 a) ; le titre de la section, à la racine de l'espace.
@@ -209,9 +219,9 @@ function ListeDesSections({ sections, arbre, equipes, handle, prefixe, montrer, 
   return (
     <DeplierAuClic.Provider value={depliage.deplier}>
       {seule ? (
-        <BarreDuDossier ligne={seule} prefixe={prefixe} addItems={menus.addItems({ id: seule.chemin, label: seule.titre })} toutAfficher={() => toutAfficher(seule)} prendreLeFocus={dossier.parGeste} />
+        <BarreDuDossier key={seule.chemin} ligne={seule} prefixe={prefixe} addItems={menus.addItems({ id: seule.chemin, label: seule.titre })} toutAfficher={() => toutAfficher(seule)} prendreLeFocus={dossier.parGeste} />
       ) : (
-        <FavorisDuRail lignes={favoris.flatMap((garde) => lignes.find((ligne) => ligne.chemin === garde) ?? [])} prefixe={prefixe} retirer={(ligne) => void geste.garder({ chemin: ligne.chemin, nom: ligne.titre }, false)} isoler={dossier.isoler} />
+        <FavorisDuRail lignes={favorisMontres} prefixe={prefixe} retirer={retirer} isoler={dossier.isoler} />
       )}
       <DeposerSurLeRail.Provider value={deposer}>
         <GlisserDansLeRail.Provider value={deplacement.glisser}>

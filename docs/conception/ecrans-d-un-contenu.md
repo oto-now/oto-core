@@ -40,7 +40,7 @@ Les écrans viennent d'`oto-frontend` ([écrans et coque](ecrans-et-coque.md)). 
 
 ### Une page modifiée ailleurs
 
-- Une page ouverte se tient à jour sans rechargement : tant que l'onglet est visible, toutes les 30 secondes et au retour sur l'onglet ou dans la fenêtre, l'écran relit sa seule révision publiée (`GET nodes/revision`, `VeilleDeLaPage`) ; changée ailleurs (un assistant, une autre personne), la page se relit (`useRafraichir`). Un onglet caché ne lit rien.
+- Une page ouverte se tient à jour sans rechargement : tant que l'onglet est visible, toutes les 30 secondes et au retour sur l'onglet ou dans la fenêtre, l'écran relit sa seule révision publiée (`GET nodes/revision`, `VeilleDeLaPage`) ; changée ailleurs (un assistant, une autre personne), la page se relit (`useRafraichir`). Un onglet caché ne lit rien. Ses commentaires suivent le même rythme ([commentaires](commentaires.md)).
 - Si la personne écrit dans la page à ce moment-là (le focus dans un champ ou une zone modifiable), rien n'est remplacé sous ses doigts : un bandeau `Alert`, une ligne sous la méta (et sous la ligne du genre), dit « Cette page a été modifiée ailleurs, par un assistant ou une autre personne. » et propose « Recharger la page » ; jamais un toast.
 
 ### Résumé, page vide, tableau vide

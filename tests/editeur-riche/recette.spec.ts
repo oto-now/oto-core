@@ -32,7 +32,7 @@ const autourDuDiagramme = (page: Page) =>
 async function ecrireLeDiagramme(page: Page) {
   await diagramme(page).scrollIntoViewIfNeeded()
   await diagramme(page).getByText("Voir le code").click()
-  await diagramme(page).locator("details.oto-diagramme-code pre").click()
+  await diagramme(page).locator("details.oto-repli pre").click()
   await expect(diagramme(page).locator(".oto-editeur-source")).toBeVisible()
 }
 

@@ -75,6 +75,12 @@ describe("/p/<jeton> public page (AC-d2, AC-d3, AC-d4)", () => {
     expect(screen.getByRole("heading", { level: 2, name: "Prix" }).closest(".oto-island-body")).toHaveAttribute("data-reading", "blocs")
   })
 
+  it("should mark the update date so the header can stack on small screens", async () => {
+    render(await PagePubliqueDuLien(params()))
+
+    expect(screen.getByText("Mis à jour le 27 septembre 2026")).toHaveAttribute("data-entete-empile", "etroit")
+  })
+
   it("should open the sub-contents by the same token, and write a link outside the share as plain text", async () => {
     render(await PagePubliqueDuLien(params()))
 

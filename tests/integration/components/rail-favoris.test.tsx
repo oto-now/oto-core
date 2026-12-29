@@ -147,6 +147,18 @@ describe("the favorites of a person", () => {
     await waitFor(() => expect(corps).toEqual([{ path: "deux", favorite: true }, { path: "un", favorite: false }]))
   })
 
+  it("should give the focus to the same content in the tree, unfolded down to it, once her last favorite is dropped", () => {
+    simulerLAPI()
+    const { rail } = monter({ favoris: ["dossiers/alpha"] })
+    fireEvent.click(rail.getByRole("button", { name: "Actions du favori Alpha" }))
+    choisir("Retirer des favoris")
+
+    expect(favorisDe(rail)).toBeNull()
+    const ligne = rail.getByRole("link", { name: "Alpha" })
+    expect(ligne).toBeVisible()
+    expect(ligne).toHaveFocus()
+  })
+
   it("should open the palette on them, with where they are, each once", () => {
     monter({ favoris: ["dossiers/alpha"] })
     fireEvent.keyDown(window, { key: "k", ctrlKey: true })
@@ -200,6 +212,7 @@ describe("a single folder shown", () => {
     choisir("N'afficher que ce dossier")
     expect(rail.queryByRole("link", { name: "Dossiers" })).toBeNull()
     expect(rail.getByRole("link", { name: "Notes" })).toBeInTheDocument()
+    expect(rail.getByRole("button", { name: "Tout afficher" })).toHaveFocus()
   })
 
   it("should be kept by this browser, a page opened elsewhere and a renamed folder included, and give the whole rail back once the folder is gone", async () => {
