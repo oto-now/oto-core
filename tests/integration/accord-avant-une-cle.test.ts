@@ -188,6 +188,30 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect([(await account(id)).terms_agreements, (await lines()).map((line) => line.disconnected_at !== null)]).toEqual([[claire.id], [true, false]])
   })
 
+  it("should keep on a connected account the agreement given with a setting, when it holds none of the current text", async () => {
+    const id = await before("lea")
+    const change = (caller: Caller, body: object) => secret(caller, id, { ...body, terms: accepted(CONNECTOR) })
+    expect((await change("lea", { settings: { region: "eu" } })).status).toBe(200)
+    const [line] = await lines()
+    expect([(await account(id)).terms_agreements, line.disconnected_at]).toEqual([[line.id], null])
+    expect(await step("lea", { account_id: id })).not.toHaveProperty("terms")
+    // Un compte qui perd sa clé dans le même geste n'est plus branché : rien ne s'y range.
+    const emptied = await before("claire")
+    expect((await secret("claire", emptied, { secret: { api_key: null }, settings: { region: "eu" }, terms: accepted(CONNECTOR) })).status).toBe(200)
+    expect((await account(emptied)).terms_agreements).toEqual([])
+  })
+
+  it("should add the agreement given with a setting to the older one of another person, and detach neither", async () => {
+    const id = idIn(await create("ada", { owner_kind: "org", terms: accepted(CONNECTOR) }))
+    await secret("ada", id, { secret: KEY })
+    await manages("claire", id)
+    register({ version: "test-2" })
+    expect((await secret("claire", id, { settings: { region: "eu" }, terms: accepted(CONNECTOR) })).status).toBe(200)
+    const [ada, claire] = await lines()
+    expect(await account(id)).toMatchObject({ terms_agreements: [ada.id, claire.id], terms_version: agreementOf(CONNECTOR).version })
+    expect([ada.disconnected_at, claire.disconnected_at]).toEqual([null, null])
+  })
+
   it("should ask the person of a personal account that someone else manages, and let nobody accept for them", async () => {
     const id = await before("lea")
     await manages("ada", id)

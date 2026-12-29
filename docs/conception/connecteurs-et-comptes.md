@@ -238,7 +238,7 @@ Proposé le 29/12/2026, en attente de décision. L'hôte déclare un seul texte,
 
 - La personne qui branche, une fois par organisation et par connecteur tant que le texte ne change pas. Un connecteur à plusieurs accès n'a qu'un texte.
 - Elle n'accepte que par sa session web : aucun geste d'un assistant ne vaut accord. Les routes qui branchent (`POST admin/accounts`, `…/secret`, `…/enable`, `connector-consent`, `hosted-link`, `hosted-link/terms`) refusent le jeton d'un client qu'elle a autorisé (`forbidden`, raison `web_session_required`). Chez Supabase Auth, ce jeton nomme son client. Chez un autre émetteur, l'hôte nomme le client de sa connexion web (`PLATFORM_OIDC_CLIENT_ID`), comparé à `client_id`, sinon à `azp` ; l'audience ne les sépare pas. Quand rien ne dit à qui le jeton a été émis, un texte déclaré suffit à refuser, et la cause s'écrit au log du serveur.
-- Une autre personne qui remplace la clé d'un compte accepte à son tour : son accord remplace le précédent sur le compte, et celui-ci prend sa date de débranchement dans la même transaction. Un réglage changé, ou un compte réactivé, n'en détache aucun.
+- Une autre personne qui remplace la clé d'un compte accepte à son tour : son accord remplace le précédent sur le compte, et celui-ci prend sa date de débranchement dans la même transaction. Un réglage changé, ou un compte réactivé, n'en détache aucun ; l'accord donné en changeant un réglage se range sur le compte branché qui n'en porte aucun au texte courant.
 - Le compte personnel d'une autre personne, que l'on gère : l'accord exigé est celui de cette personne (`owner_terms_required`), et nul ne l'accepte pour elle.
 
 **Où il est exigé**

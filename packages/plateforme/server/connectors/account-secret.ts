@@ -26,7 +26,7 @@ import { formOwnerKinds } from "./account-owners"
 import { takenBackGuard } from "./account-changes"
 import { accountOwner, type AccountOwner } from "./account-rows"
 import { managedAccount, refuseLinkedId, summary, type AccountSummary } from "./accounts"
-import { accessAsk, agreementIn, attachAgreement, requireAccountAgreement } from "./agreement"
+import { accessAsk, agreementIn, attachAgreement, awaitsAgreement, requireAccountAgreement } from "./agreement"
 import { agreementsDue } from "./agreement-pending"
 import { requiredFields, type AccountCredential, type ConsentApplication, type ConsentCredential } from "./auth"
 import { accountMode } from "./modes"
@@ -108,7 +108,8 @@ export function checkedSettings(declared: DeclaredAccess, given: Record<string, 
  * compté : il le redevient, sous les capacités de l'hôte comme un compte de plus (`takenBackGuard`, `forbidden`) ;
  * désactivé, sa réactivation les contrôle. Une valeur posée, réglage compris, exige l'accord au texte de l'hôte, s'il en
  * déclare un (`requireAccountAgreement` : `forbidden`, `terms_required` avec l'adresse de la page, bâtie sur `options.origin`,
- * ou `owner_terms_required`) ; un champ de secret le range sur le compte, à la place de celui d'une autre personne.
+ * ou `owner_terms_required`) ; un champ de secret le range sur le compte, à la place de celui d'une autre personne ; un
+ * réglage seul, à côté des autres, et seulement si le compte branché n'en porte aucun au texte courant.
  */
 export async function setAccountSecret(db: PlatformDb, identity: Identity, input: unknown, options: { origin?: string } = {}): Promise<AccountSummary> {
   refuseLinkedId(input, isJsonObject(input) && isJsonObject(input.input) ? input.input : null)
@@ -161,7 +162,7 @@ export async function setAccountSecret(db: PlatformDb, identity: Identity, input
     await forgetAfterEntry(sql, id, declared.auth, secret)
     if (ask && acceptance) {
       const agreement = await agreementIn(sql, identity, ask, acceptance)
-      if (posed.secret) await attachAgreement(sql, id, agreement.id, { replaces: true })
+      if (posed.secret || (await awaitsAgreement(sql, id, ask))) await attachAgreement(sql, id, agreement.id, { replaces: posed.secret })
     }
     return written
   }, "server")

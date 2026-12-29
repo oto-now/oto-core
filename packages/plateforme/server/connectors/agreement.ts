@@ -124,6 +124,12 @@ export async function lapsedIn(sql: Tx, accountId: string, { name, agreement }: 
   return row?.lapsed ?? true
 }
 
+/** Vrai quand un compte branché ne porte aucun accord au texte courant : celui que sa personne vient de donner s'y range. */
+export async function awaitsAgreement(sql: Tx, accountId: string, ask: AgreementAsk): Promise<boolean> {
+  const [{ connected }] = await sql<{ connected: boolean }[]>`select platform.account_connected(${accountId}::uuid) as connected`
+  return connected && (await lapsedIn(sql, accountId, ask))
+}
+
 /** Un compte existant qu'un geste rebranche, et la personne qui le tient ; `keyed` : sa page le nomme et prend sa clé, sinon elle mène au parcours du tiers. */
 type AskedAccount = { id: string; label: string; access: string | null; owner: AccountOwner; keyed: boolean }
 
