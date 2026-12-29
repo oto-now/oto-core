@@ -193,6 +193,8 @@ pas : l'adresse va à une personne.
   activation passent chacun par un `POST` de même origine sous session (l'activation, réservée aux administrateurs par
   sa route).
 - L'issue du retour ne reprend aucun texte de l'adresse : raison par liste blanche, succès sans nom de compte.
+- Un texte à accepter avant un branchement ([connecteurs et comptes](connecteurs-et-comptes.md) § Texte à accepter, proposé) se lit et s'accepte sur
+  cette page seule : l'assistant n'en reçoit que l'adresse, et ne peut pas accepter à la place de la personne.
 - `administrators` ne porte que des noms.
 - Le retour du tiers ne peut ramener que sur un chemin local (`return_to` validé par le parcours de consentement).
 

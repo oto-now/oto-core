@@ -6,6 +6,7 @@
 import type { PreparedAuth } from "../connectors/auth"
 import type { ConnectorDefinition, ConnectorView, HostCredentialReader, HostedLinkProvider, OAuthApplication } from "../connectors/definition"
 import type { PreparedFunction } from "../connectors/engine"
+import type { HostedTerms } from "../connectors/hosted-terms-declaration"
 import type { CatalogFunction } from "./define"
 
 /**
@@ -15,7 +16,8 @@ import type { CatalogFunction } from "./define"
  * (`probeAccount`), `null` sans sonde. Pour `oauth2_user` : la fonction préparée qui nomme qui a consenti (`identity`) et
  * l'application OAuth que l'hôte a fournie (`application`, `null` sans elle) ; `null` toutes deux pour une autre
  * authentification. Le lecteur des champs `holder: host` (`hostCredentials`) et le port du branchement hébergé d'un
- * connecteur à `accountIdentity` (`hostedLinks`), fournis par l'hôte ; `null` sans eux.
+ * connecteur à `accountIdentity` (`hostedLinks`), et le texte à accepter avant lui (`hostedTerms`), fournis par l'hôte ;
+ * `null` sans eux.
  */
 export type DeclaredAccess = {
   name: string | null
@@ -27,6 +29,7 @@ export type DeclaredAccess = {
   application: OAuthApplication | null
   hostCredentials: HostCredentialReader | null
   hostedLinks: HostedLinkProvider | null
+  hostedTerms: HostedTerms | null
 }
 
 /**

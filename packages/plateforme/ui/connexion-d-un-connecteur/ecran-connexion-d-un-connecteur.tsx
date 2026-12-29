@@ -23,6 +23,7 @@ import { Icon } from "../ds/react/icon"
 import { Island, IslandBody } from "../ds/react/island"
 import { Alert } from "../ds/react/primitives"
 import { ScreenHeader } from "../ds/react/screen-header"
+import { AccordDuTexte } from "./accord-du-texte"
 import { CONNEXION_D_UN_CONNECTEUR as MOTS } from "./libelles"
 import { SaisieDeLaCleDuCompte, SaisieDuCompteAConnecter } from "./saisie-du-compte-a-connecter"
 
@@ -85,7 +86,7 @@ function SansApplication({ outil, application }: { outil: string; application: A
   )
 }
 
-/** Le bouton qui démarre le consentement ou le branchement, et le compte hébergé déjà relié ailleurs. */
+/** Le bouton qui démarre le consentement ou le branchement, le texte à accepter avant, et le compte hébergé déjà relié ailleurs. */
 function Autorisation({ etape, retour }: { etape: Extract<EtapeAffichee, { kind: "authorize" }>; retour: string }) {
   if (etape.application) return <SansApplication outil={etape.label} application={etape.application} />
   const consentement = etape.gesture === "oauth"
@@ -96,15 +97,19 @@ function Autorisation({ etape, retour }: { etape: Extract<EtapeAffichee, { kind:
     <div className="flex flex-col gap-3">
       <p className="text-sm text-ink">{consentement ? MOTS.consentement(etape.label) : MOTS.branchement(etape.label)}</p>
       {ailleurs && <p className="text-sm text-ink">{MOTS.ailleurs(etape.label, ailleurs)}</p>}
-      <div>
-        <ConnexionParConsentement
-          ressource={consentement ? "connector-consent" : "hosted-link"}
-          connecteur={etape.connector}
-          {...(etape.access ? { acces: etape.access } : {})}
-          libelle={libelle}
-          retour={retour}
-        />
-      </div>
+      {etape.terms ? (
+        <AccordDuTexte key={etape.terms.version} texte={etape.terms} connecteur={etape.connector} libelle={libelle} retour={retour} />
+      ) : (
+        <div>
+          <ConnexionParConsentement
+            ressource={consentement ? "connector-consent" : "hosted-link"}
+            connecteur={etape.connector}
+            {...(etape.access ? { acces: etape.access } : {})}
+            libelle={libelle}
+            retour={retour}
+          />
+        </div>
+      )}
     </div>
   )
 }

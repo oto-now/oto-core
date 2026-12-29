@@ -223,12 +223,21 @@ export const connectorConsentReturnSchema = z.object({
   error: z.string().max(200).optional(),
 })
 
+/** L'accord de la personne au texte d'un connecteur : la version qu'elle a lue, et les cases qu'elle a cochées, par leur `id`. */
+const hostedTermsAcceptanceSchema = z.object({ version: z.string().min(1).max(40), checks: z.array(z.string().max(40)).max(10) }).strict()
+export type HostedTermsAcceptance = z.input<typeof hostedTermsAcceptanceSchema>
+
+/** Le texte à accepter avant un branchement hébergé, dans la langue de la personne (`termsToAccept`). */
+export type HostedTermsView = { version: string; text: string; checks: { id: string; label: string }[] }
+
 /**
  * Le branchement hébergé du compte d'une personne à un connecteur à `accountIdentity` (`startHostedLink`,
  * `POST hosted-link`) : le connecteur et l'écran de l'hôte où revenir, sans accès (un compte rattaché ne se sert qu'à
- * un connecteur à un seul accès).
+ * un connecteur à un seul accès) ; `terms`, l'accord au texte que l'hôte déclare pour lui.
  */
-export const hostedLinkSchema = z.object({ connector: connectorNameSchema, return_to: returnPathSchema.optional() }).strict()
+export const hostedLinkSchema = z
+  .object({ connector: connectorNameSchema, return_to: returnPathSchema.optional(), terms: hostedTermsAcceptanceSchema.optional() })
+  .strict()
 export type HostedLinkInput = z.input<typeof hostedLinkSchema>
 
 /**
@@ -578,6 +587,8 @@ export type ConnectionStepView =
       application?: { state: "missing" | "stale"; url: string; administrators: { name: string }[] }
       /** Les autres organisations où le compte hébergé est déjà relié : leur nom, `null` quand la personne ne le lit plus. */
       elsewhere?: (string | null)[]
+      /** Le texte à accepter avant de partir ; absent : rien à accepter, ou version courante déjà acceptée. */
+      terms?: HostedTermsView
       others?: ConnectAccessChoice[]
     }
   | {

@@ -137,3 +137,44 @@ describe("EcranConnexionDUnConnecteur, a connector with several accesses", () =>
     ])
   })
 })
+
+describe("EcranConnexionDUnConnecteur, the text to accept before leaving for the third party", () => {
+  const TEXTE = { version: "v1", text: "Première ligne.\nSeconde ligne.", checks: [{ id: "mien", label: "C'est mon compte" }, { id: "lu", label: "J'ai lu" }] }
+  const ICI = "/connect/reseau?space=me"
+  const etape = (terms?: typeof TEXTE) => ({ data: { kind: "authorize" as const, gesture: "hosted_link" as const, connector: "reseau", label: "Réseau Pro", space: "me", ...(terms ? { terms } : {}) } })
+  const bouton = () => screen.getByRole("button", { name: "Connecter mon compte Réseau Pro" })
+
+  it("should show the text and its boxes, keep the button closed until every box is ticked, and send the version with them", async () => {
+    const assign = vi.fn()
+    vi.stubGlobal("location", { ...window.location, assign })
+    fetchMock.mockResolvedValue(reponse(200, { data: { url: "https://link.example.test/auth/abc" } }))
+    render(<EcranConnexionDUnConnecteur outil="reseau" resultat={etape(TEXTE)} reessayer={ICI} />)
+    expect(screen.getByText(/Première ligne\.\s+Seconde ligne\./)).toBeInTheDocument()
+    expect(bouton()).toBeDisabled()
+    fireEvent.click(screen.getByRole("checkbox", { name: "C'est mon compte" }))
+    expect(bouton()).toBeDisabled()
+    fireEvent.click(screen.getByRole("checkbox", { name: "J'ai lu" }))
+    expect(bouton()).toBeEnabled()
+    fireEvent.click(bouton())
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("https://link.example.test/auth/abc"))
+    const [url, init] = fetchMock.mock.calls[0]
+    expect([url, JSON.parse(String(init?.body))]).toEqual(["/api/platform/hosted-link", { connector: "reseau", return_to: ICI, terms: { version: "v1", checks: ["mien", "lu"] } }])
+  })
+
+  it("should go to the page of the text when the departure asks for it, and show no text without one", async () => {
+    const assign = vi.fn()
+    vi.stubGlobal("location", { ...window.location, assign })
+    const page = "https://acme.example.test/connect/reseau?space=me"
+    fetchMock.mockResolvedValue(reponse(403, { error: { code: "forbidden", message: "…", details: { reason: "terms_required", url: page } } }))
+    render(<EcranConnexionDUnConnecteur outil="reseau" resultat={etape()} reessayer={ICI} />)
+    expect(screen.queryByRole("checkbox")).toBeNull()
+    fireEvent.click(bouton())
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(page))
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("should say at the return that the text was missing", () => {
+    render(<EcranConnexionDUnConnecteur outil="reseau" issue={{ issue: "failed", raison: "terms_required" }} reessayer={ICI} />)
+    expect(screen.getByText("Un texte est à accepter avant de connecter ce compte ; rien n'a été rangé. Recommencez.")).toBeInTheDocument()
+  })
+})

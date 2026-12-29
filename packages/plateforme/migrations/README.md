@@ -1025,6 +1025,12 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   colonne ni ligne changée ; le paquet d'avant ne l'appelle pas ; ce paquet sans elle : le débranchement par un
   administrateur échoue sans rien écrire, le reste marche. **À appliquer avant le code.** Rollback dans le fichier.
 
+- `20261229134500_platform_texte_accepte.sql` (connecteurs et comptes, § Texte à accepter) : `terms_version` et
+  `terms_accepted_at` sur `hosted_link_requests` et sur `accounts`, ensemble ou aucune (deux contraintes) ; écrites sous
+  le rôle du serveur seul, celles du compte lues par `authenticated`. Additive : colonnes nulles, aucune ligne réécrite,
+  `link_hosted_account` inchangée ; le paquet d'avant les ignore ; ce paquet sans elle : aucun branchement hébergé ne part
+  ni n'aboutit, même sans texte déclaré, et aucun compte n'est lié. **À appliquer avant le code.** Rollback dans le fichier.
+
 ## Installer sur un hôte neuf
 
 1. Sur un Postgres sans Supabase (Postgres managé de Scaleway, Postgres nu), une fois, par un rôle

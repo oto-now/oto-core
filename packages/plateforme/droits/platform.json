@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261229134000_platform_debranchement_d_un_compte",
+  "derniere_migration": "20261229134500_platform_texte_accepte",
   "roles": [
     "PUBLIC",
     "anon",
@@ -62,6 +62,8 @@
             "settings",
             "status",
             "status_reason",
+            "terms_accepted_at",
+            "terms_version",
             "token_expires_at",
             "token_obtained_at",
             "updated_at"
@@ -79,6 +81,8 @@
             "settings",
             "status",
             "status_reason",
+            "terms_accepted_at",
+            "terms_version",
             "token_ciphertext",
             "token_expires_at",
             "token_obtained_at"
@@ -319,6 +323,12 @@
             "org_id",
             "return_to",
             "user_id"
+          ]
+        },
+        "platform_server": {
+          "INSERT": [
+            "terms_accepted_at",
+            "terms_version"
           ]
         }
       }

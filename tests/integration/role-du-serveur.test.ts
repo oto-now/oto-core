@@ -181,6 +181,9 @@ const UPDATED_BY_SERVER_ONLY: Record<string, string[]> = {
     "token_obtained_at",
     "status_reason",
     "granted_scopes",
+    // Le texte accepté avant un branchement hébergé (`20261229134500`), repris de la demande à la liaison.
+    "terms_version",
+    "terms_accepted_at",
     "label",
     "description",
   ],

@@ -133,6 +133,7 @@ const ECHECS_DU_CONSENTEMENT: Readonly<Record<string, string>> = {
   ambiguous_candidates: "Plusieurs comptes pourraient correspondre à cette demande ; rien n'a été rangé. Recommencez dans quelques minutes.",
   forbidden: "Ce connecteur ne peut pas être connecté par vous.",
   seat_required: SANS_SIEGE,
+  terms_required: "Un texte est à accepter avant de connecter ce compte ; rien n'a été rangé. Recommencez.",
   // Un connecteur privé : son application OAuth, ou ses adresses, ont bougé avant ou pendant la connexion.
   ...APPLICATION_EN_ATTENTE,
   application_changed: "L'application OAuth de cet outil a été remplacée pendant la connexion ; rien n'a été rangé. Recommencez.",

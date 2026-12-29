@@ -749,6 +749,13 @@ registerConnectors([messagerie.connector], {
   l'organisation apporte sa propre clé ne passe pas par ce lecteur.
 - **Appel** : la personne n'a pas à nommer son compte rattaché, son appel le prend ; elle peut le partager comme
   tout compte personnel (qui le reçoit le nomme dans `account`).
+- **Texte à accepter** : `hostedTerms: { messagerie: { version: "2026-12", text: { fr, en }, checks: [{ id: "read", label: { fr,
+  en } }] } }`, à côté de `hostedLinks`, exige l'accord de la personne avant tout lien : `startHostedLink` attend `terms: {
+  version, checks }`, la version courante et toutes les cases, sinon `forbidden`, raison `terms_required`, avec l'adresse de
+  la page de connexion du paquet, qui montre le texte. Si vous avez votre propre écran, menez-y (`details.url`). Changez
+  `version` à chaque changement du texte ou des cases ; un compte déjà branché continue de servir, l'accord se redemande à
+  la reconnexion. La version et la date se gardent avec le compte ; gardez vous-même vos textes. Base : migration
+  `20261229134500_platform_texte_accepte.sql`, à appliquer avant le code.
 - **Jamais partagé** : `accountsNeverShared: true` dans la description (`{ ...messagerie.connector, accountsNeverShared:
   true }`) rend ses comptes strictement personnels : ni compte d'équipe ni d'organisation, aucune règle d'accès, et seule
   la personne du compte s'en sert, même si une règle existe déjà. Un administrateur voit que le compte existe

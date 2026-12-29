@@ -11,7 +11,7 @@
 import { hostedLinkReturnSchema, hostedLinkSchema } from "../../schemas/connectors"
 import { declaredConnector, type DeclaredAccess } from "../catalog/connector-source"
 import type { PlatformDb } from "../db"
-import { fromDatabaseError, inTransaction, invalidInput, isUniqueViolation, PlatformError, type PlatformErrorCode } from "../errors"
+import { fromDatabaseError, inTransaction, invalidInput, isUniqueViolation, PlatformError } from "../errors"
 import type { Identity, IdentityOrg } from "../identity"
 import type { Tx } from "../sql"
 import { capacityGuard, personalSeating, type PersonalCapacity } from "./account-changes"
@@ -21,6 +21,8 @@ import { singleAccess } from "./accesses"
 import { CONSENT_DEFAULT_RETURN, consentLabel } from "./consent"
 import { keepDeclaredConnector } from "./declaration"
 import type { ConnectorAccountIdentity, HostedLinkProvider } from "./definition"
+import { hostedRefusal, isHostedRefusal, type HostedRefusal } from "./hosted-refusals"
+import { keepTerms, requireTerms } from "./hosted-terms"
 import { readHostFields } from "./host-fields"
 import { returnAddress } from "./return-address"
 import { barrierIn, closedConnector, requireUsableConnector } from "./adoption"
@@ -109,48 +111,6 @@ export function hostedCreatedAt(value: string | null): Date | null {
   return Number.isNaN(at.getTime()) ? null : at
 }
 
-/** Les raisons d'un refus du branchement : le code du paquet, et le message que lit la personne. */
-const REFUSALS = {
-  not_found: "not_found",
-  expired: "invalid_arguments",
-  invalid_arguments: "invalid_arguments",
-  no_candidate: "not_found",
-  candidates_dead: "not_enabled",
-  ambiguous_candidates: "conflict",
-  forbidden: "forbidden",
-  seat_required: "forbidden",
-} as const satisfies Record<string, PlatformErrorCode>
-
-export type HostedRefusal = keyof typeof REFUSALS
-
-function refusalMessage(refusal: HostedRefusal, label: string): string {
-  switch (refusal) {
-    case "not_found":
-      return "This connection request is unknown or already used. Connect the account again."
-    case "expired":
-      return "This connection request has expired. Connect the account again."
-    case "invalid_arguments":
-      return `${label} came back with an account reference that is not valid. Connect the account again.`
-    case "no_candidate":
-      return `No ${label} account connected during this request was found. Connect the account again.`
-    case "candidates_dead":
-      return `The ${label} session of this account is disconnected. Connect the account again.`
-    case "ambiguous_candidates":
-      return `Several ${label} accounts could match this request. Nothing was saved; connect the account again in a few minutes.`
-    case "forbidden":
-      return `This ${label} account cannot be connected by you.`
-    case "seat_required":
-      return `You have no seat for ${label}: ask an administrator to assign you one.`
-  }
-}
-
-/** Le refus nommé d'un branchement : son code, et la raison en `details.refusal` quand elle n'est pas le code. */
-export function hostedRefusal(refusal: HostedRefusal, label: string): PlatformError {
-  const code = REFUSALS[refusal]
-  const details = refusal === code ? undefined : { refusal }
-  return new PlatformError(code, details ? `${refusalMessage(refusal, label)} (${refusal})` : refusalMessage(refusal, label), details)
-}
-
 /** Un compte de la clé, tel que le port le liste et que le paquet en lit la date. */
 export type HostedListed = { id: string; createdAt: Date | null }
 
@@ -237,13 +197,16 @@ async function link(db: PlatformDb, identity: Identity, connector: HostedConnect
       // transaction. Une capacité refusée au compte écrit lève : la liaison est annulée avec la transaction.
       if (outcome?.refusal === "seat_required" || (outcome?.account_id && (await guard(outcome.account_id)) === "seatless")) return { seatless: true as const }
       if (outcome?.refusal) {
-        if (!(outcome.refusal in REFUSALS)) {
+        if (!isHostedRefusal(outcome.refusal)) {
           console.error(`[platform] link_hosted_account: unknown refusal ${outcome.refusal}`)
           throw new PlatformError("internal", "Internal error.")
         }
-        throw hostedRefusal(outcome.refusal as HostedRefusal, connector.definition.label)
+        throw hostedRefusal(outcome.refusal, connector.definition.label)
       }
-      if (outcome?.account_id) await sql`select platform.forget_account_probe(${outcome.account_id}::uuid)`
+      if (outcome?.account_id) {
+        await sql`select platform.forget_account_probe(${outcome.account_id}::uuid)`
+        await keepTerms(sql, linking.requestId, outcome.account_id)
+      }
       const [written] = outcome?.account_id ? await accountRows(sql, identity.org.id, { id: outcome.account_id }) : []
       if (!written) {
         console.error(`[platform] link_hosted_account: account ${outcome?.account_id ?? "?"} linked but not read back`)
@@ -310,7 +273,8 @@ export async function hostedLinkedElsewhere(db: PlatformDb, identity: Identity, 
  * (l'écran Connecteurs par défaut). Refus : saisie invalide, connecteur sans compte rattaché (`invalid_arguments`),
  * port ou champ de l'hôte absent, connecteur bloqué par un administrateur (`not_enabled`, `closed`), personne sans siège
  * valide d'un connecteur à sièges (`forbidden`, `seat_required`, avant toute demande posée et tout appel au tiers, relien
- * direct compris), source de limites qui répond sans `host_seats_max` pour un connecteur à sièges (`internal`, au même
+ * direct compris), texte de l'hôte non accepté dans sa version courante (`forbidden`, `terms_required`, avec l'adresse de
+ * la page où l'accepter, au même moment, `requireTerms`), source de limites qui répond sans `host_seats_max` pour un connecteur à sièges (`internal`, au même
  * moment, `personalSeating`), panne du tiers ou adresse qui n'est pas `https` (`upstream_error`).
  */
 export async function startHostedLink(db: PlatformDb, identity: Identity, input: unknown, options: { origin: string }): Promise<{ url: string }> {
@@ -321,6 +285,7 @@ export async function startHostedLink(db: PlatformDb, identity: Identity, input:
   await requireUsableConnector(db, identity, name)
   const { capacity, seatsMax } = await personalSeating(db, identity, name)
   await requireSeat(db, identity, name, seatsMax)
+  const terms = await requireTerms({ db, identity, origin: options.origin }, connector, parsed.data.terms)
   const returnTo = parsed.data.return_to ?? CONSENT_DEFAULT_RETURN
   const owned = await inTransaction(db, "startHostedLink: my_hosted_accounts", async (sql) => {
     await sql`delete from platform.hosted_link_requests where org_id = ${identity.org.id} and expires_at < now()`
@@ -331,8 +296,9 @@ export async function startHostedLink(db: PlatformDb, identity: Identity, input:
   const posted = await inTransaction(db, "startHostedLink: hosted_link_requests", async (sql) => {
     await keepDeclaredConnector(sql, name)
     const [row] = await sql<PostedRequest[]>`
-      insert into platform.hosted_link_requests (org_id, user_id, connector, kind, return_to, expires_at)
-      values (${identity.org.id}, ${identity.user.id}, ${name}, ${kind}, ${parsed.data.return_to ?? null}, now() + make_interval(mins => ${HOSTED_LINK_TTL_MINUTES}))
+      insert into platform.hosted_link_requests (org_id, user_id, connector, kind, return_to, expires_at, terms_version, terms_accepted_at)
+      values (${identity.org.id}, ${identity.user.id}, ${name}, ${kind}, ${parsed.data.return_to ?? null}, now() + make_interval(mins => ${HOSTED_LINK_TTL_MINUTES}),
+              ${terms?.version ?? null}, ${terms ? sql`coalesce(${terms.acceptedAt}::timestamptz, now())` : null})
       returning id, created_at, expires_at`
     return row
   }, "server")
@@ -360,7 +326,7 @@ export async function startHostedLink(db: PlatformDb, identity: Identity, input:
 }
 
 /** Une demande de branchement lue au retour. */
-type PendingRequest = { connector: string; return_to: string | null; created_at: Date; expires: boolean; consumed: boolean }
+type PendingRequest = { connector: string; return_to: string | null; created_at: Date; terms_version: string | null; expires: boolean; consumed: boolean }
 
 /** Les comptes de la clé, tels que le port les liste : leur forme contrôlée, les identifiants hors motif écartés. */
 async function listedAccounts(connector: HostedConnector): Promise<HostedListed[]> {
@@ -391,7 +357,7 @@ async function listedAccounts(connector: HostedConnector): Promise<HostedListed[
  * aussi sur un refus postérieur à la lecture de la demande (`details.returnTo`). Refus : `not_found` (demande inconnue,
  * d'une autre personne ou consommée ; `no_candidate`), `invalid_arguments` (indice hors liste blanche ; `expired`),
  * `not_enabled` (`candidates_dead`, port ou champ de l'hôte absent), `conflict` (`ambiguous_candidates`, libellé pris),
- * `forbidden` (dont `seat_required` : sans siège valide d'un connecteur à sièges, lu à l'écriture sous verrou),
+ * `forbidden` (dont `terms_required` : demande sans accord alors que l'hôte déclare un texte ; `seat_required` : sans siège valide d'un connecteur à sièges, lu à l'écriture sous verrou),
  * `internal` (source de limites qui répond sans `host_seats_max` pour un connecteur à sièges, avant l'écriture),
  * `upstream_error` ; `not_enabled` (`closed`) : connecteur bloqué depuis le départ, avant tout appel au tiers et
  * encore à l'écriture. Rien n'est rangé sur un refus, et la demande reste ouverte.
@@ -400,7 +366,7 @@ export async function linkHostedAccount(db: PlatformDb, identity: Identity, quer
   const parsed = hostedLinkReturnSchema.safeParse(query)
   if (!parsed.success) throw hostedRefusal("not_found", "")
   const [pending] = await inTransaction(db, "linkHostedAccount: hosted_link_requests", (sql) => sql<PendingRequest[]>`
-    select connector, return_to, created_at, expires_at <= now() as expires, consumed_at is not null as consumed
+    select connector, return_to, created_at, terms_version, expires_at <= now() as expires, consumed_at is not null as consumed
       from platform.hosted_link_requests
      where id = ${parsed.data.request} and org_id = ${identity.org.id} and user_id = ${identity.user.id}`)
   if (!pending || pending.consumed) throw hostedRefusal("not_found", "")
@@ -412,6 +378,9 @@ export async function linkHostedAccount(db: PlatformDb, identity: Identity, quer
     // Un connecteur bloqué entre le départ et le retour : refusé avant tout appel au tiers (`closed`).
     await requireUsableConnector(db, identity, pending.connector)
     const label = connector.definition.label
+    // Une demande partie avant que l'hôte déclare un texte : rien n'est lié. Une version changée depuis le départ : celle
+    // que la personne a acceptée est gardée, la nouvelle se demande à la reconnexion.
+    if (connector.hostedTerms && pending.terms_version === null) throw hostedRefusal("terms_required", label)
     const hint = query[connector.identityOf.name]
     if (hint !== undefined && !acceptedId(connector, hint)) throw hostedRefusal("invalid_arguments", label)
     const listed = await listedAccounts(connector)

@@ -23,6 +23,9 @@ export const CONNEXION_D_UN_CONNECTEUR = {
   relier: (outil: string) => `Relier mon compte ${outil}`,
   /** Une organisation où le compte est relié, dont la personne ne lit plus le nom (elle l'a quittée). */
   autreOrganisation: "une autre organisation",
+  /** Le texte de l'hôte à accepter avant de partir chez le tiers. */
+  accord: "Votre accord",
+  aCocher: "Cochez chaque case pour continuer.",
   reessayer: "Réessayer",
   cle: (outil: string) => `Collez la clé de ${outil} ; elle part chiffrée, et ne se réaffiche jamais.`,
   cleDuCompte: (outil: string, compte: string) =>

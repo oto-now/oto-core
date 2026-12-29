@@ -84,7 +84,7 @@ export const TABLES = [
     notPrivate: 'connector',
     // Le secret, ce qui en dit l'état, le jeton d'un échange ou d'un consentement et ses droits accordés ne quittent
     // jamais la base : un compte importé se reconnecte par qui le gère.
-    excluded: ['secret_ciphertext', 'secret_fields', 'secret_updated_at', 'secret_origin', 'token_ciphertext', 'token_expires_at', 'token_obtained_at', 'granted_scopes', 'linked_id', 'linked_at'],
+    excluded: ['secret_ciphertext', 'secret_fields', 'secret_updated_at', 'secret_origin', 'token_ciphertext', 'token_expires_at', 'token_obtained_at', 'granted_scopes', 'linked_id', 'linked_at', 'terms_version', 'terms_accepted_at'],
     refs: { org_id: 'orgs', owner_team_id: 'teams' },
     // Qui a ajouté le compte, absent de la cible : nul, jamais prêté à l'auteur par défaut, qui ne l'a pas ajouté.
     people: { owner_user_id: 'sauter', created_by: 'null' },

@@ -9,6 +9,7 @@
 import { useState } from "react"
 import { ArrowSquareOut } from "@phosphor-icons/react/dist/csr/ArrowSquareOut"
 import { appelerPlateforme, type ErreurPlateforme } from "../../api/client"
+import type { HostedTermsAcceptance } from "../../../schemas"
 import { messageDErreur, type MessagesDuGeste } from "../../api/messages"
 import { Icon } from "../../ds/react/icon"
 import { Alert, Button } from "../../ds/react/primitives"
@@ -63,9 +64,17 @@ type ConnexionProps = {
    * mon compte Google Search Console » ne tient pas à 375 px) ; l'icône dit qu'on part chez le tiers.
    */
   dansLePied?: boolean
+  /** L'accord au texte de l'hôte, donné sur la page de connexion (`AccordDuTexte`) : envoyé avec le départ. */
+  accord?: HostedTermsAcceptance
+  /** Le bouton attend : l'accord n'est pas complet. */
+  bloque?: boolean
 }
 
-export function ConnexionParConsentement({ ressource, connecteur, acces, libelle, nomAccessible, retour, avantDePartir, apresUnEchec, variante = "secondary", dansLePied = false }: ConnexionProps) {
+/** La page où lire et accepter le texte de l'hôte, quand le départ refuse faute d'accord (`terms_required`). */
+const pageDuTexte = (erreur: ErreurPlateforme): string | null =>
+  erreur.code === "forbidden" && erreur.raison === "terms_required" && typeof erreur.details?.url === "string" ? erreur.details.url : null
+
+export function ConnexionParConsentement({ ressource, connecteur, acces, libelle, nomAccessible, retour, avantDePartir, apresUnEchec, variante = "secondary", dansLePied = false, accord, bloque = false }: ConnexionProps) {
   const [enCours, setEnCours] = useState(false)
   const [erreur, setErreur] = useState("")
 
@@ -73,10 +82,13 @@ export function ConnexionParConsentement({ ressource, connecteur, acces, libelle
     if (avantDePartir && !(await avantDePartir())) return
     setErreur("")
     setEnCours(true)
-    const corps = { connector: connecteur, ...(acces !== undefined ? { access: acces } : {}), ...(retour ? { return_to: retour } : {}) }
+    const corps = { connector: connecteur, ...(acces !== undefined ? { access: acces } : {}), ...(retour ? { return_to: retour } : {}), ...(accord ? { terms: accord } : {}) }
     const reponse = await appelerPlateforme<{ url: string }>({ methode: "POST", ressource, corps })
     if (reponse.erreur) {
       apresUnEchec?.()
+      // Un texte à accepter d'abord : on va à sa page, d'où l'on part chez le tiers. Le bouton reste pris jusque-là.
+      const page = pageDuTexte(reponse.erreur)
+      if (page) return window.location.assign(page)
       setErreur(refusDuDepart(reponse.erreur))
       setEnCours(false)
       return
@@ -89,7 +101,7 @@ export function ConnexionParConsentement({ ressource, connecteur, acces, libelle
       <Button
         type="button"
         variant={variante}
-        disabled={enCours}
+        disabled={enCours || bloque}
         aria-busy={enCours}
         aria-label={nomAccessible}
         onClick={() => void connecter()}

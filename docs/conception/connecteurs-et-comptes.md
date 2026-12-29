@@ -184,6 +184,19 @@ Décidé par Alexis le 16/10, priorité haute, écrit le 17/10 (issue « Compte 
 - **Adresse.** Unipile v2 a une adresse fixe, `https://api.unipile.com/v2` ; le DSN propre à une clé (`apiNN.unipile.com:port`) est celui de la v1, retirée d'oto 1 le 16/07/2026.
 - **Écran.** Comme pour le consentement : l'hôte bâtit son interface sur `startHostedLink` ; l'écran Connecteurs du paquet n'ajoute que le défaut, « Connecter mon compte » et « Reconnecter », et l'issue du retour.
 
+### Texte à accepter
+
+Proposé le 28/12/2026, en attente de décision. L'hôte peut déclarer, pour un connecteur à compte rattaché, un texte à accepter avant le branchement (`registerConnectors`, `hostedTerms`). Le paquet n'en contient aucun.
+
+- **Déclaration** : `hostedTerms: { <connecteur>: { version, text: { fr, en }, checks: [{ id, label: { fr, en } }] } }`. Une version (1 à 40 caractères), un texte simple dans les deux langues, une à dix cases. Un texte incomplet, ou pour un connecteur sans `accountIdentity`, lève `CatalogRegistrationError`. L'hôte change la version à chaque changement du texte ou des cases : le paquet ne compare que la version.
+- **Départ** : `startHostedLink`, seul endroit où naît un lien du tiers, exige `terms: { version, checks }`, la version courante et toutes les cases. Sinon `forbidden`, raison `terms_required`, avec l'adresse de la page de connexion (`details.url`), avant toute demande posée et tout appel au tiers ; le reliage direct d'un identifiant déjà à la personne n'y échappe pas.
+- **Écran** : la page de connexion (`/connect/<connecteur>?space=me`) montre le texte, dans la langue du profil, et ses cases ; son bouton ne s'ouvre que toutes cochées. C'est le seul écran qui le montre : l'écran Connecteurs (ajout, « Reconnecter ») y mène quand le départ le demande.
+- **Assistant** : `connector.connect` et les refus d'un appel donnent l'adresse de cette page, jamais un lien du tiers.
+- **Preuve gardée** : `terms_version` et `terms_accepted_at` sur la demande (la date posée par la base), puis sur le compte, dans la transaction de la liaison, car les demandes échues sont effacées. Le compte garde le dernier accord, pas l'historique, ni le texte, ni la langue lue : l'hôte garde ses versions. L'accord part avec le compte supprimé. Écrites sous le rôle du serveur seul.
+- **Version changée** : un compte déjà branché continue de servir, sans rappel. L'accord se redemande à la reconnexion ; à version égale, il ne se redemande pas et garde sa date. Un compte branché avant tout texte suit la même règle. Réactiver un compte désactivé (`enableAccount`) ne crée aucun lien et ne redemande rien.
+- **Entre le départ et le retour** : une demande partie sans accord, avant que l'hôte déclare un texte, ne lie rien (`terms_required`). Une version changée entre-temps : le compte garde celle que la personne a acceptée.
+- **Par organisation** : le compte d'une autre organisation ne dispense pas de l'accord.
+
 ### Grand livre de la clé de l'hôte
 
 Décidé avec JB le 14/12 (oto-now/oto-core#353, « La lecture du grand livre » et découpage, point 5 ; #70) : le paquet tient les quantités que la clé de l'hôte a servies, l'hôte leur prix, sa marge et sa facture.
@@ -596,3 +609,4 @@ Décidé par Alexis le 21/10 (chantier « fichier », étape 1 ; `connectors : d
 - 2026-12-28 : le récapitulatif montre davantage du message : HTML lu par `parse5`, toutes ses adresses, textes `alt` et `value` ; `notFound: "empty"` pour une liste ; ce qu'il dit quand l'organisation pseudonymise — proposé, à décider.
 - 2026-12-28 : deux genres de champ de plus avant l'accord, `rows` (une liste d'objets, ligne par ligne) et `text` (un texte entier, HTML ou non), pour un service qui rend ses destinataires en liste d'objets — proposé, à décider.
 - 2026-12-28 : `accountsNeverShared`, des comptes qui ne se partagent jamais — proposé, en attente de décision.
+- 2026-12-28 : `hostedTerms`, un texte de l'hôte à accepter avant de brancher un compte rattaché — proposé, en attente de décision.
