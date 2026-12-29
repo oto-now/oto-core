@@ -103,7 +103,7 @@ describe.skipIf(!sqlConfigured)(
     const journalOf = (userAgent: string) =>
       admin<JournalRow[]>`
         select org_id, user_id, method, tool, ctx, target, args, args_chars, result_chars, is_error, error, duration_ms, user_agent
-        from platform.journal where org_id = ${orgA.id} and user_agent = ${userAgent} order by id`
+        from platform.journal where org_id = ${orgA.id} and user_agent = ${userAgent} and method <> 'tools/call:started' order by id`
 
     beforeAll(async () => {
       fx = createLocalFixtures()
@@ -342,6 +342,7 @@ describe.skipIf(!sqlConfigured)(
         expect(rows).toHaveLength(4)
         expect([rows?.[0].target, rows?.[0].args]).toEqual([null, { phrase: "[masked]" }])
         expect(rows?.[1].args).toEqual({
+          _started: expect.any(String),
           _truncated: true,
           head: JSON.stringify({ ctx: code, type: "gap", text }).slice(0, MAX_LOGGED_ARGS_CHARS - 1),
         })

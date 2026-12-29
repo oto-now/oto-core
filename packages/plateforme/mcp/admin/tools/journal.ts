@@ -11,7 +11,7 @@ import { journalPeriodSchema } from "../../../schemas/journal"
 import { findMember, findStaff, findTeam, resolveAdminOrg } from "../../../server/admin/context"
 import { listAdminLog, type AdminLogEntry } from "../../../server/admin/journal"
 import { PlatformError } from "../../../server/errors"
-import { callData, fittedPage, HIDDEN_ARGS, summaryData, type PageFrame, type PagePiece } from "../../../server/journal-model"
+import { callData, fittedPage, HIDDEN_ARGS, summaryData, UNFINISHED, unfinishedText, type PageFrame, type PagePiece } from "../../../server/journal-model"
 import { readConversation, readConversations } from "../../../server/journal-read"
 import { opsOf } from "../inputs"
 import { oneLine, plural, renderHelp, targetOf, type AdminOutput, type OpCall, type OpTable } from "../ops"
@@ -43,7 +43,7 @@ const textOf = (value: unknown) => (typeof value === "string" ? value : undefine
 function conversationText(summary: ConversationSummary): string {
   const served = summary.procedurePath ? `served ${summary.procedurePath}` : "no procedure served"
   const who = summary.userName ?? "removed person"
-  const counts = `${plural(summary.calls, "call", "calls")}, ${plural(summary.errors, "error", "errors")}`
+  const counts = [`${plural(summary.calls, "call", "calls")}, ${plural(summary.errors, "error", "errors")}`, ...unfinishedText(summary)].join(", ")
   return `${when(summary.lastAt)} · ${summary.ctx} · ${who} · ${summary.host ?? "unknown host"} · ${served} · ${counts}`
 }
 
@@ -71,7 +71,7 @@ async function conversations(call: OpCall): Promise<AdminOutput> {
 /** « - <heure> · <outil> <cible> · ok (ou error: …) · <n> ms · args <JSON> » (AC15) ; un appel masqué par la lecture (D44) : `HIDDEN_ARGS`. */
 function callLine(entry: JournalCall): string {
   const target = entry.target ? ` ${oneLine(entry.target)}` : ""
-  const outcome = entry.isError ? `error: ${oneLine(entry.error ?? "unknown")}` : "ok"
+  const outcome = entry.unfinished ? UNFINISHED : entry.isError ? `error: ${oneLine(entry.error ?? "unknown")}` : "ok"
   const duration = entry.durationMs === null ? [] : [`${entry.durationMs} ms`]
   const args = entry.hidden ? HIDDEN_ARGS : `args ${JSON.stringify(entry.args)}`
   return [`- ${when(entry.ts, true)}`, `${entry.tool}${target}`, outcome, ...duration, args].join(" · ")
@@ -94,15 +94,15 @@ function logLine(entry: AdminLogEntry, withArgs: boolean): string {
   const what = [entry.tool ?? entry.method, entry.op].filter((part) => part !== null).join(" ")
   const org = entry.orgId === null ? "—" : (entry.org ?? "an organisation you cannot read")
   const duration = entry.durationMs === null ? [] : [`${entry.durationMs} ms`]
-  const outcome = entry.isError && withArgs && entry.error ? `error: ${oneLine(entry.error)}` : entry.isError ? "error" : "ok"
+  const outcome = entry.unfinished ? UNFINISHED : entry.isError && withArgs && entry.error ? `error: ${oneLine(entry.error)}` : entry.isError ? "error" : "ok"
   const args = withArgs ? [entry.hidden ? HIDDEN_ARGS : `args ${JSON.stringify(entry.args ?? null)}`] : []
   const who = entry.email ?? "a former platform team member"
   return [`- ${when(entry.ts)}`, who, what, org, entry.target ? oneLine(entry.target) : "—", outcome, ...duration, ...args].join(" · ")
 }
 
 function logData(entry: AdminLogEntry): Record<string, unknown> {
-  const { ts, email, tool, op, org, target, isError, durationMs, ctx, args, hidden } = entry
-  const data = { at: ts, email, tool, op, org, target, is_error: isError, duration_ms: durationMs, ctx, ...(args === undefined ? {} : { args }) }
+  const { ts, email, tool, op, org, target, isError, unfinished, durationMs, ctx, args, hidden } = entry
+  const data = { at: ts, email, tool, op, org, target, is_error: unfinished ? null : isError, ...(unfinished ? { unfinished } : {}), duration_ms: durationMs, ctx, ...(args === undefined ? {} : { args }) }
   return hidden ? { ...data, args_hidden: true } : data
 }
 
@@ -138,6 +138,7 @@ export const JOURNAL_OPS: OpTable = {
     schema: z.object({}),
     org: "none",
     twoStep: false,
+    reads: true,
     summary: "Gives the fields of each operation of admin_journal.",
     example: {},
     refusals: [],
@@ -147,6 +148,7 @@ export const JOURNAL_OPS: OpTable = {
     schema: z.object({ org: orgSlugSchema, team: z.string().trim().min(1).max(100).optional(), email: emailSchema.optional(), errors: z.boolean().optional(), days: period, cursor }),
     org: "target",
     twoStep: false,
+    reads: true,
     summary: "Lists the conversations of the organisation, most recent first, grouped by ctx code: person, host, procedure served, calls and errors (7 days by default).",
     example: { org: "acme", errors: true, days: 7 },
     refusals: ["not_found: Unknown team <team> in <org>.", "not_found: No member of <org> has the email <email>."],
@@ -156,6 +158,7 @@ export const JOURNAL_OPS: OpTable = {
     schema: z.object({ org: orgSlugSchema, code: codeField, cursor }),
     org: "target",
     twoStep: false,
+    reads: true,
     summary: "Lists the calls of one conversation: time, tool and target, outcome, duration and arguments, secret-looking values masked.",
     example: { org: "acme", code: "7K3Q-M2XA" },
     refusals: ["not_found: No conversation <code> in <org>."],
@@ -165,6 +168,7 @@ export const JOURNAL_OPS: OpTable = {
     schema: z.object({ org: orgSlugSchema.optional(), email: emailSchema.optional(), days: period, code: codeField.optional(), cursor }),
     org: "none",
     twoStep: false,
+    reads: true,
     summary: "Lists the lines of this admin connector's journal for the whole platform team, most recent first; with code, the lines of one admin session with their arguments, masked.",
     example: { org: "acme", days: 7 },
     refusals: ["not_found: No member of the platform team has the email <email>.", "not_found: Unknown organisation <org>, or you have no platform access to it."],

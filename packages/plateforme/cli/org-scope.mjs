@@ -99,16 +99,22 @@ function enoughPeople(/** @type {Sql} */ sql, /** @type {ExportedTable} */ table
      group by ${group('v')} having count(distinct v.user_id) >= ${atLeast})`
 }
 
+/** Une ligne du journal qui n'est pas « commencé » (`server/journal-marks.ts`). */
+const finished = (/** @type {Sql} */ sql, /** @type {string} */ line) => sql`${sql(line)}.method !~ ':started$'`
+
 /** L'adresse d'une page dans l'export. `id`, `path` : ses colonnes. */
 const addressOf = (/** @type {Sql} */ sql, /** @type {Scope} */ scope, /** @type {any} */ id, /** @type {any} */ path) => sql`coalesce(${sql.json(scope.addresses)}::jsonb ->> ${id}::text, ${path})`
 
 /**
- * Ce que deux tables d'adresses demandent de plus. Un lien mène quelque part, et une seule fois par bloc : celui d'une
+ * Ce que trois tables demandent de plus. Un geste a deux lignes au journal, « commencé » puis son issue, reliées par un
+ * repère : la première ne part que si rien ne l'achève, comme à l'écran « Usage » (`isShownLine`). Un lien mène quelque part, et une seule fois par bloc : celui d'une
  * adresse ancienne et celui de la nouvelle donnent la même ligne. Une ancienne adresse ne nomme que des dossiers dont
  * l'adresse entière se dit, et la page par son nom d'aujourd'hui : rien d'autre ne dit si elle était alors privée.
  * @type {Record<string, (sql: Sql, scope: Scope) => any>}
  */
-const ADDRESSED = {
+const NARROWED = {
+  journal: (sql) => sql`and (${finished(sql, 't')} or t.args ? '_started' and t.args ->> '_started' not in (
+      select f.args ->> '_started' from platform.journal f where ${finished(sql, 'f')} and f.args ? '_started'))`,
   links: (sql) => sql`and t.target_node_id is not null and not exists (
       select 1 from platform.links o where o.source_block_id = t.source_block_id and o.target_node_id = t.target_node_id
          and o.target_key is not distinct from t.target_key and o.id < t.id)`,
@@ -135,7 +141,7 @@ export function rowsWhere(sql, table, scope) {
   return sql`
     ${orgRowsWhere(sql, /** @type {any} */ (table), scope.org)}
     ${only ? sql`and t.${sql(only.column)} = ${only.value}` : sql``}
-    ${ADDRESSED[table.name]?.(sql, scope) ?? sql``}
+    ${NARROWED[table.name]?.(sql, scope) ?? sql``}
     ${table.name in GROUPED ? enoughPeople(sql, table, scope) : sql``}
     ${table.name === 'feedback' && scope.person ? sql`and t.user_id = ${scope.person}` : sql``}
     ${kept.length > 0 ? sql`and ${kept.reduce((all, one) => sql`${all} and ${one}`)} and (${some.reduce((all, one) => sql`${all} or ${one}`)})` : sql``}`
@@ -143,14 +149,16 @@ export function rowsWhere(sql, table, scope) {
 
 /**
  * Les colonnes jugées du journal. `tool` et `called` (la fonction appelée) : un nom que le serveur connaît, et un appel
- * servi le prouve, comme `existingFunctions` ; un texte saisi à la place d'un nom n'a jamais été servi. `target` : ne reste
+ * servi et achevé le prouve, comme `existingFunctions` ; un texte saisi à la place d'un nom n'a jamais été servi. `target` : ne reste
  * que si elle désignait, à la date de la ligne, une page exportée et elle seule (son adresse, ou une ancienne), sous
- * l'adresse que l'export lui donne ; une phrase cherchée, une page privée ou effacée n'y est pas.
+ * l'adresse que l'export lui donne ; une phrase cherchée, une page privée ou effacée n'y est pas. `is_error` : vide pour un
+ * appel dont la fin n'est pas connue.
  * @param {Sql} sql
  * @param {Scope} scope
  */
 function journalColumns(sql, scope) {
   return {
+    is_error: sql`(case when ${finished(sql, 't')} then t.is_error end)`,
     target: sql`(select ${addressOf(sql, scope, sql`held.id`, sql`held.path`)} from (
         select min(a.id::text) as id, min(a.path) as path, min(a.since) as since, count(*) as holders, bool_and(a.id = any(${scope.nodes}::uuid[])) as kept
           from (select n.id, n.path, coalesce((select max(m.created_at) from platform.node_aliases m where m.node_id = n.id), n.created_at) as since
@@ -158,10 +166,10 @@ function journalColumns(sql, scope) {
                 union all
                 select o.node_id, m.path, o.created_at from platform.node_aliases o join platform.nodes m on m.id = o.node_id where o.org_id = ${scope.org} and o.old_path = t.target) a
       ) held where held.holders = 1 and held.kept and t.ts >= held.since)`,
-    tool: sql`(case when t.tool in (select j.tool from platform.journal j where j.org_id = ${scope.org} and not j.is_error) then t.tool end)`,
+    tool: sql`(case when t.tool in (select j.tool from platform.journal j where j.org_id = ${scope.org} and not j.is_error and ${finished(sql, 'j')}) then t.tool end)`,
     called: sql`(case when t.tool ~ '(^|_)(call|read|write)$' and t.target in (
         select j.target from platform.journal j
-         where j.org_id = ${scope.org} and not j.is_error and j.tool ~ '(^|_)call$' and j.target ~ '^[a-z0-9_]+[.][a-z0-9_.]+$'
+         where j.org_id = ${scope.org} and not j.is_error and ${finished(sql, 'j')} and j.tool ~ '(^|_)call$' and j.target ~ '^[a-z0-9_]+[.][a-z0-9_.]+$'
       ) then t.target end)`,
   }
 }

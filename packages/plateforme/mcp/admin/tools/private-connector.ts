@@ -117,6 +117,7 @@ export const PRIVATE_CONNECTOR_OPS: OpTable = {
     schema: z.object({ org: orgSlugSchema }),
     org: "target",
     twoStep: false,
+    reads: true,
     summary: "Lists the private connectors of the organisation: namespace, label, served version, number of functions, or removed.",
     example: { org: "acme" },
     refusals: [],
@@ -126,6 +127,7 @@ export const PRIVATE_CONNECTOR_OPS: OpTable = {
     schema: z.object({ org: orgSlugSchema, namespace, version: version.optional(), cursor: z.string().max(40).optional() }),
     org: "target",
     twoStep: false,
+    reads: true,
     summary:
       "Shows one private connector: its versions and the definition served (or of the version given), as compact JSON; a definition longer than a page comes in parts (the connector, then each function), the next ones by next_cursor.",
     example: { org: "acme", namespace: "custom_erp" },

@@ -6,7 +6,7 @@
 // cloisonnement par grain, jamais le nom d'un collègue. Retiré : « déposé dans les instructions du
 // serveur MCP » (architecture § 10), l'aide servie (`help`).
 import type { TeamView } from "../../schemas"
-import { PERSO, SECTION_PERSO, titreDeContexte, TOUT_LE_MONDE } from "../arbre/depuis-l-arbre"
+import { equipeDuChemin, PERSO, SECTION_PERSO, titreDeContexte, TOUT_LE_MONDE } from "../arbre/depuis-l-arbre"
 import { nombreLisible, scoreLisible } from "../format/nombres"
 import { estUnContexte, type PourLAuteur } from "./parties-du-contexte"
 
@@ -14,7 +14,7 @@ import { estUnContexte, type PourLAuteur } from "./parties-du-contexte"
 const motsEnCommun = (mots: readonly string[]) => (mots.length === 0 ? "aucun mot en commun" : `mots en commun : ${mots.join(", ")}`)
 
 /** Les équipes de l'organisation (`listTeams`) : le nom d'un Contexte d'équipe. */
-export type EquipesNommees = readonly Pick<TeamView, "slug" | "name">[]
+export type EquipesNommees = readonly (Pick<TeamView, "slug" | "name"> & Partial<Pick<TeamView, "folder">>)[]
 
 /**
  * La portée d'un Contexte, par son chemin (P39) : `contexte`, `<équipe>/contexte`, `private/<handle>/contexte` ;
@@ -22,13 +22,12 @@ export type EquipesNommees = readonly Pick<TeamView, "slug" | "name">[]
  */
 export type Portee = { genre: "all" } | { genre: "equipe"; nom: string } | { genre: "private" } | { genre: "private-d-autrui" }
 
-/** La portée d'un Contexte par son chemin (P39) ; une équipe se nomme par `listTeams`, sinon par son slug. */
+/** La portée d'un Contexte par son chemin (P39) ; une équipe se nomme par `listTeams`, sinon par son dossier. */
 export function porteeDe(chemin: string, equipes: EquipesNommees): Portee {
   if (chemin === "contexte") return { genre: "all" }
   // `private` seul : la partie du Privé d'une personne sans `handle` (E05-S12, AC-3).
   if (chemin === PERSO || chemin.startsWith(`${PERSO}/`)) return { genre: "private" }
-  const slug = chemin.split("/")[0]
-  return { genre: "equipe", nom: equipes.find((equipe) => equipe.slug === slug)?.name ?? slug }
+  return { genre: "equipe", nom: equipeDuChemin(chemin, equipes)?.name ?? chemin.replace(/\/contexte$/, "") }
 }
 
 /**

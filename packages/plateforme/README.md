@@ -159,6 +159,10 @@ Pour une application Next 15 (App Router) sur Supabase.
    - `GET nodes/space?path=&space=` et `POST nodes/space` `{ path, space }` : « Changer d'espace », vers `everyone`,
      `team:<slug>` ou `private` (le Privé de l'appelant), aux règles d'un transfert ; l'aperçu rend `{ path, unchanged,
      viewers, gained, heirs }`, le geste `{ path, changed }`. En processus : `spaceChangeImpact`, `changeSpace`.
+   - `GET nodes/team?folder=&name=&organisation_reads=true|false` et `POST nodes/team` `{ folder, name?, organisation_reads? }` :
+     « Transformer en équipe », d'une page de Tout le monde, à l'administrateur ; l'aperçu dit qui gagne, perd ou change
+     d'accès (`TeamFromFolderImpact`), le geste rend `{ team: { id, slug, name, folder, contents } }`. En processus :
+     `folderTeamImpact`, `teamFromFolder`.
    - `POST nodes/position` `{ path, after }` : range un nœud juste après un frère (`null` : en tête).
    - `POST nodes/duplicate` `{ path }` : copie le nœud et son sous-arbre, juste après lui, et rend l'`id` de la copie ; les fichiers joints
      que ses blocs publiés citent sont copiés sous des identifiants neufs (objets copiés dans le bucket).
@@ -289,6 +293,9 @@ peut alors exiger ce second facteur (`setSecondFactor`, `readSecondFactor`) : sa
 service lève l'exigence sans se connecter : c'est l'accès de secours. L'hôte appelle `checkStaffSecondFactor()` à son démarrage : toute autre
 valeur, ou l'absence du claim, le lève.
 
+`PLATFORM_TEAM_FROM_FOLDER=1`, facultative, ouvre « un dossier devient une équipe sur place » à l'écran, à l'API et aux
+assistants ; sans elle, le geste est fermé partout. À n'ouvrir qu'une fois la version stable.
+
 | Hôte | Variables | Côté émetteur |
 |---|---|---|
 | Supabase | `PLATFORM_DATABASE_URL`, en plus des variables Supabase (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`) | Réglages d'Auth reproduits (`pnpm auth:settings` : hook, serveur OAuth, adresses de retour) |
@@ -376,7 +383,8 @@ Une seule coque est visible, quel que soit le niveau choisi :
 
 3. **Un écran seul** dans une page de l'ERP (la grille d'un tableau dans une fiche client) : l'écran
    exporté (`TableauDuNoeud`, `EcranDeNoeud`…), sous une `CoquilleOto`, avec ses données lues par la
-   page ; ses liens reçoivent le lien de l'hôte par props (`Lien`, `hrefDuChemin`).
+   page ; ses liens reçoivent le lien de l'hôte par props (`Lien`, `hrefDuChemin`). `EcranDeNoeud` prend
+   `offreEquipe={offersTeamFromFolder(identity)}`, qui montre « Transformer en équipe… » dans le « ⋯ ».
 
 ## Installer sur un Postgres sans Supabase
 
@@ -1141,7 +1149,8 @@ export function POST(request: Request): Promise<Response> {
   caractères au plus, jamais le nom d'un outil du paquet ni deux fois le même), `title` facultatif
   (« Platform admin: <title> »), `description` en anglais (servie après « Requires the ctx code from
   admin_context; call it first. », 1 000 caractères en tout), `inputSchema` (un `z.object` plat de
-  `zod/v4`, sans `ctx`, que le paquet ajoute en tête et vérifie), `readOnly` (`false` par défaut) et
+  `zod/v4`, sans `ctx`, que le paquet ajoute en tête et vérifie), `readOnly` (`false` par défaut :
+  l'appel est alors un geste, journalisé avant de partir, et ne part pas si le journal ne s'écrit pas) et
   `openWorld` (`true` par défaut : le paquet ne sait pas si l'outil sort de la plateforme). Une
   déclaration fautive fait lever `handleAdminMcp` d'une `Error` qui nomme l'outil et le défaut, avant
   la lecture du jeton.

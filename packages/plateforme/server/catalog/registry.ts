@@ -14,6 +14,8 @@ import { mailCreateDraft, mailSendDraft } from "../connectors/simulated/mail"
 import { fileKeep } from "../files/keep-function"
 import { jobRead } from "../jobs/read-function"
 import { memberFunctions } from "../member-functions"
+import { teamFromFolderFunction } from "../team-from-folder-function"
+import { teamFromFolderOpen } from "../team-from-folder-setting"
 import { nodeDescribe } from "../nodes/describe"
 import { nodeDiscardDraft } from "../nodes/discard"
 import { nodeMove } from "../nodes/move-function"
@@ -102,6 +104,7 @@ export function packageFunctions(): CatalogFunction[] {
     teamSharesFunction,
     // Les membres et les équipes d'une organisation, sous le jeton de la personne qui agit.
     ...memberFunctions,
+    teamFromFolderFunction,
     // La rédaction d'un connecteur privé, servie à l'équipe plateforme seule (`staffOnly`).
     privateApiRead,
     privateApiSave,
@@ -125,10 +128,11 @@ export function staffFunctions(): CatalogFunction[] {
   return servedPackageFunctions().filter((fn) => fn.staffOnly === true)
 }
 
-/** Les fonctions du paquet que la surface de l'hôte (`registerHostSurface`) sert ; toutes sans elle. */
+/** Les fonctions du paquet que la surface de l'hôte (`registerHostSurface`) sert, toutes sans elle ; `team.from_folder` seulement si l'instance l'ouvre. */
 function servedPackageFunctions(): CatalogFunction[] {
   const surface = hostSurface()
-  return surface ? packageFunctions().filter((fn) => surface.functions.includes(fn.name)) : packageFunctions()
+  const open = packageFunctions().filter((fn) => fn !== teamFromFolderFunction || teamFromFolderOpen())
+  return surface ? open.filter((fn) => surface.functions.includes(fn.name)) : open
 }
 
 /**
@@ -196,6 +200,15 @@ export function runsByRead(fn: CatalogFunction): boolean {
   if (fn.origin === "paquet") return NATIVE_READ_RUNS.has(fn.name)
   if (fn.origin === "connecteur") return fn.freeRead === true
   return true
+}
+
+/**
+ * Une fonction dont l'appel est un geste, journalisé avant de partir (`journal-started.ts`) : elle écrit, envoie ou
+ * détruit par sa classe ou son espace `<connecteur>_act`, ou, native, n'est pas dans la liste fermée des lectures sans effet.
+ */
+export function isGesture(fn: CatalogFunction): boolean {
+  if (fn.class !== "read" || (fn.name.split(".")[0] ?? "").endsWith(ACT_SUFFIX)) return true
+  return fn.origin === "paquet" && !NATIVE_READ_RUNS.has(fn.name)
 }
 
 /** Nom de fonction (`table.rows`) plutôt que chemin de nœud (`ventes/relance_devis`). */

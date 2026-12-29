@@ -17,6 +17,7 @@ import { pagesWaitingAssistant, type WaitingPage } from "../../comments/waiting"
 import type { PlatformDb } from "../../db"
 import { inTransaction } from "../../errors"
 import type { Identity } from "../../identity"
+import { isFinishedLine } from "../../journal-marks"
 import { ROOT_PATH } from "../../nodes/lookup"
 import { day } from "../../nodes/read-format"
 import { daysAgo, type ContextBlock } from "../engine"
@@ -67,10 +68,10 @@ async function personalReads(db: PlatformDb, identity: Identity): Promise<Person
   return inTransaction(db, "context: recent content", async (sql) => {
     const [journal, blocks, nodes] = await Promise.all([
       sql<PersonalReads["journal"]>`
-        select target, ts from platform.journal
-         where org_id = ${org} and user_id = ${me} and tool = any(${tools}) and is_error = false
-           and target is not null and ts >= ${since}
-         order by ts desc
+        select j.target, j.ts from platform.journal j
+         where j.org_id = ${org} and j.user_id = ${me} and j.tool = any(${tools}) and j.is_error = false
+           and j.target is not null and j.ts >= ${since} and ${isFinishedLine(sql)}
+         order by j.ts desc
          limit ${SOURCE_ROWS}`,
       sql<PersonalReads["blocks"]>`
         select node_id, updated_at from platform.blocks

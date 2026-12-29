@@ -271,7 +271,7 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
         select f.id, f.status, f.size::int as size, f.mime from platform.files f join platform.nodes n on n.id = f.node_id
          where n.org_id = ${o.org.id} and n.path = ${path}`
       const [line] = await fx.admin<JournalEntry[]>`
-        select tool, method, target, args, is_error, ctx, user_id from platform.journal where org_id = ${o.org.id} and tool = 'uploads' and target = ${path}`
+        select tool, method, target, args - '_started' as args, is_error, ctx, user_id from platform.journal where org_id = ${o.org.id} and method = 'api' and tool = 'uploads' and target = ${path}`
       const node = await nodeOf(path)
 
       expect({ status: sent.status, type: sent.type, cache: sent.cache, robots: sent.robots }).toEqual({

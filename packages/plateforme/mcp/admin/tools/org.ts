@@ -219,7 +219,7 @@ export const ORG_OPS: OpTable = {
   help: {
     schema: z.object({}),
     org: "none",
-    twoStep: false,
+    twoStep: false, reads: true,
     summary: "Gives the fields of each operation of admin_org.",
     example: {},
     refusals: [],
@@ -228,7 +228,7 @@ export const ORG_OPS: OpTable = {
   list: {
     schema: z.object({}),
     org: "none",
-    twoStep: false,
+    twoStep: false, reads: true,
     summary: "Lists the organisations you can act on: addresses, members, teams, creation date, platform accesses in progress.",
     example: {},
     refusals: [],
@@ -237,7 +237,7 @@ export const ORG_OPS: OpTable = {
   get: {
     schema: orgOnly,
     org: "target",
-    twoStep: false,
+    twoStep: false, reads: true,
     summary: "Reads an organisation: tools, addresses, work domains, brand, routing thresholds, flags, administrators, contact, platform accesses.",
     example: { org: "acme" },
     refusals: [],

@@ -180,7 +180,7 @@ describe.skipIf(!sqlConfigured)(portable("the human review of a table"), { timeo
       }
       const lines = await seed.admin<Row[]>`
         select org_id, user_id, method, tool, target, team_id, is_error, args from platform.journal
-         where org_id = ${ref.org.id} and tool = 'POST tables/review'`
+         where org_id = ${ref.org.id} and method = 'api' and tool = 'POST tables/review'`
       expect(ref.readable([...lines])).toMatchObject([
         { org_id: ORG.id, user_id: PEOPLE.lea.id, method: "api", tool: "POST tables/review", target: PROSPECTS.path, team_id: TEAMS.ventes.id, is_error: false, args: { key: "Clinique des Saules", decision: "approve" } },
       ])

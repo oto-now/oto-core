@@ -1,5 +1,6 @@
 // Les données du rail (E05-S09, partie a), lues par la page de l'hôte avec le jeton de la session et
 // passées telles quelles : aucune fonction ne traverse la frontière client (portage-ecrans.md § 2).
+import type { EquipeDeLArbre } from "../arbre/types"
 import type { PersonOrganisation, TreeNode } from "../../schemas"
 import type { Resultat } from "../api/resultat"
 
@@ -44,7 +45,7 @@ export type AdressesDuRail = {
   conditions?: string
 }
 
-export type EquipeDuRail = { slug: string; name: string }
+export type EquipeDuRail = EquipeDeLArbre
 
 export type DonneesDuRail = {
   /** Le nom affiché et le logo de l'organisation (marque, E09-S01) ; `null` quand l'identité n'a pas été lue. */

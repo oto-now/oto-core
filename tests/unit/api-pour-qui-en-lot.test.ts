@@ -153,7 +153,7 @@ describe.skipIf(!sqlConfigured)(portable("PATCH nodes/rules"), { timeout: NETWOR
     expect(nodes.every((node) => JSON.stringify(node.rules) === JSON.stringify({ general: "none", teams: [{ id: support(), level: "read" }], people: [] }))).toBe(true)
     expect(await reglesDe(ALIGNES)).toEqual(ALIGNES.flatMap((path) => [`${path} ${support()} read`, `${path} org none`]).sort())
     const journal = await seed.admin<{ tool: string; target: string; is_error: boolean; args: { nodes: { path: string }[] } }[]>`
-      select tool, target, is_error, args from platform.journal where org_id = ${ref.org.id} and tool = 'PATCH nodes/rules' and not is_error`
+      select tool, target, is_error, args from platform.journal where org_id = ${ref.org.id} and method = 'api' and tool = 'PATCH nodes/rules' and not is_error`
     expect(journal).toHaveLength(1)
     expect(journal[0]).toMatchObject({ target: "ventes/p1", args: { nodes: ALIGNES.map((path) => ({ path })) } })
 

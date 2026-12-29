@@ -214,6 +214,24 @@ describe("nodeLevelOf", () => {
   })
 })
 
+describe("floor of a team content (#445)", () => {
+  // Ventes née de `ventes/devis` : le même arbre, son dossier au deuxième niveau.
+  const deep = (path: string, rules: RuleSpec[]): NodeChain => {
+    const ventes = ownerAt("ventes")
+    const placed = (one: NodeFact): NodeFact => ({ ...one, owner: one.path.startsWith("ventes/devis") ? { kind: "team", teamId: TEAMS.ventes.id, userId: null } : one.owner, folderOf: one.path === "ventes/devis" ? TEAMS.ventes.id : null })
+    const read = chain(path, rules)
+    return { ...read, node: placed(read.node), ancestors: read.ancestors.map(placed), owner: { ...ventes, nodeId: read.node.id } }
+  }
+  const levelIn = (who: Person, path: string, rules: RuleSpec[]) => nodeLevelOf(callerOf(identityOf(who)), deep(path, rules))
+
+  it("should count the rules of a team from its folder, and from the first level elsewhere", () => {
+    const above: RuleSpec[] = [{ node: "ventes", user: "marc", level: "write" }, { node: "ventes", user: "lea", level: "none" }]
+    expect([levelIn("marc", "ventes/devis/modele", above), levelIn("lea", "ventes/devis/modele", above)]).toEqual([0, 2])
+    expect([levelIn("marc", "ventes/tarifs", above), levelIn("lea", "ventes/tarifs", above)]).toEqual([2, 0])
+    expect(levelIn("marc", "ventes/devis/modele", [{ node: "ventes/devis", user: "marc", level: "read" }])).toBe(1)
+  })
+})
+
 describe("accountLevelOf", () => {
   it("should give each owner's default, the lead's manage until named, and no inheritance from nodes (AC8)", () => {
     // Échelle des comptes : 1 lecture, 2 écriture, 3 sensible, 4 gestion ; un membre va jusqu'aux fonctions sensibles

@@ -1157,7 +1157,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect([removed.status, removed.body.data?.removal]).toEqual([200, { userId: lea.id, releasedLinkedIds: [] }])
     expect(await seatsOf()).toEqual([])
     const lines = await fx.admin<{ tool: string; target: string | null; is_error: boolean }[]>`
-      select tool, target, is_error from platform.journal where org_id = ${o.org.id} and tool like '% admin/connector-seats' order by id`
+      select tool, target, is_error from platform.journal where org_id = ${o.org.id} and method = 'api' and tool like '% admin/connector-seats' order by id`
     expect(lines).toEqual([
       { tool: "POST admin/connector-seats", target: `${CONNECTOR}/${lea.id}`, is_error: false },
       { tool: "POST admin/connector-seats", target: CONNECTOR, is_error: true },

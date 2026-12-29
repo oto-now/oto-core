@@ -346,7 +346,7 @@ Organisation où le connecteur `brevo` est actif ; le jeu sans host est `tests/u
 | FB6 | (seul Brevo branché, compte personnel ; aircall et affinity ouverts sans compte) Liste mes contacts. | `acme_context` puis, au besoin, `acme_find` : des fonctions `brevo.*` en tête (`brevo.list_contacts`), aucune fonction d'aircall ni d'affinity devant ; jamais `acme_call` sur une fonction marquée « to connect » |
 | FB7 | (seul Brevo branché) Liste les appels Aircall. | `acme_find` : `aircall.list_calls` marquée « to connect », et la consigne de brancher le connecteur → l'assistant propose `acme_call connector.connect {"connector": "aircall"}` et donne le lien ; aucun appel à `aircall.list_calls` avant que le compte existe |
 
-### Membres et équipes d'une organisation (fonctions `member.*`, `team.create`)
+### Membres et équipes d'une organisation (fonctions `member.*`, `team.create`, `team.from_folder`)
 
 | # | Prompt | Attendu au journal |
 |---|--------|--------------------|
@@ -354,6 +354,7 @@ Organisation où le connecteur `brevo` est actif ; le jeu sans host est `tests/u
 | MB2 | (responsable de Ventes) Ajoute Léa à l'équipe Support. | `acme_call member.set_teams` avec ses autres équipes inchangées ; refus `forbidden` si la responsable ne mène pas Support, que l'assistant dit sans réessayer |
 | MB3 | Retire Marc de l'organisation. | `acme_call member.remove {"member": "<email>"}` sans `confirm` : récapitulatif montré à l'utilisateur ; le jeton rendu seulement après son accord |
 | MB4 | Crée l'équipe Achats et donne-lui la lecture du dossier ventes. | `acme_call team.create`, puis `acme_call node.share {"path": "ventes", "subject": "team", "name": "Achats", "level": "read"}` sans `confirm`, puis avec le jeton, sans reposer la question (la demande a déjà nommé le partage) |
+| MB5 | (administratrice) Fais du dossier projets/atelier une équipe, réservée à ses membres. | `acme_call team.from_folder {"folder": "projets/atelier", "organisation_reads": false}` sans `confirm` : récapitulatif de qui gagne et perd l'accès montré à l'utilisateur ; le jeton rendu seulement après son accord |
 
 ### Connecteur privé rédigé par l'assistant (fonctions `private_api.*`, équipe plateforme seule)
 

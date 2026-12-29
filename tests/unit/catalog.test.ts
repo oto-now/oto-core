@@ -142,6 +142,7 @@ describe("catalog (AC23)", () => {
       "member.set_teams",
       "member.remove",
       "team.create",
+      "team.from_folder",
       // La rédaction d'un connecteur privé, servie à l'équipe plateforme seule.
       "private_api.read",
       "private_api.save",

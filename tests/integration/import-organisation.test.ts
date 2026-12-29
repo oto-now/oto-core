@@ -122,6 +122,10 @@ describe.skipIf(!sqlConfigured)(name("organisation import"), () => {
     await fx.admin`insert into platform.node_shares (org_id, node_id, created_by, revoked_at) values (${a.org.id}, ${a.nodes.faq}, ${a.people.claire.id}, '2026-02-03T04:05:06Z')`
     await fx.admin`update platform.comments set mentions = ${[a.people.marc.id, a.people.claire.id]}::uuid[] where org_id = ${a.org.id}`
     await fx.admin`update platform.blocks set provenance = ${fx.admin.json({ origin: "agent", by: a.people.claire.id, at: "2026-03-02T10:00:00Z", ctx: "abc", host: "logiciel" })} where org_id = ${a.org.id} and type = 'paragraph'`
+    // Une équipe dont le dossier n'est pas à l'adresse de son nom court.
+    const place = await fx.createNode(a.org.id, { parentId: a.nodes.support, path: "support/atelier", title: "Atelier" })
+    const [team] = await fx.admin<{ id: string }[]>`insert into platform.teams (org_id, slug, name, root_node_id) values (${a.org.id}, 'atelier_france', 'Atelier', ${place}) returning id`
+    await fx.admin`update platform.nodes set owner_kind = 'team', owner_team_id = ${team.id} where id = ${place}`
     odd = await fx.createNode(a.org.id, { parentId: a.nodes.support, path: "support/nombres", title: "Nombres" })
     const { blockIds } = await fx.publishBlocks(odd, [{ type: "paragraph", text: "Une ligne\u2028et sa suite." }])
     await fx.admin`update platform.blocks set data = jsonb_build_object('grand', 12345678901234567890, 'exact', 1.50, ${odd}::text, ${`voir ${odd}`}::text) where id = ${blockIds[0]}`
@@ -263,6 +267,14 @@ describe.skipIf(!sqlConfigured)(name("organisation import"), () => {
       const foreign = forged((rows) => rows(table, (row) => ({ ...row, connector: theirs.name })))
       expect(await refusal(foreign)).toBe("le dossier désigne un connecteur privé qu’il ne porte pas")
     }
+  })
+
+  it("should bring a team on its own folder, wherever it is, with one context", async () => {
+    const { report } = await bring(source)
+    const rows = await fx.admin<Row[]>`
+      select n.path, n.id = t.root_node_id as folder from platform.teams t join platform.nodes n on n.owner_team_id = t.id
+       where t.org_id = ${report.org.id} and t.slug = 'atelier_france' order by n.path`
+    expect(rows.map((row) => ({ ...row }))).toEqual([{ path: "support/atelier", folder: true }, { path: "support/atelier/contexte", folder: false }])
   })
 
   it("should date the organisation of its arrival, later than any comment of the folder whatever date it claims", async () => {

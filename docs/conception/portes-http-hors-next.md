@@ -83,7 +83,7 @@ Déjà en place ([identité et connexion](identite-et-connexion.md), § Émetteu
 
 ### Travail après la réponse
 
-Sans `defer` de l'hôte, chaque requête collecte les tâches que lui confient les portes (le journal) et rend la réponse dont le corps les lance quand il est lu jusqu'au bout, en erreur, ou abandonné par le client (`afterBody`) ; sans corps, aussitôt. C'est le moment où `after` de Next les lance. Une tâche en échec part au log serveur, sans changer la réponse déjà servie. Un hébergeur qui gèle le processus après la réponse (fonctions serverless) passe son `defer` (`waitUntil`).
+Sans `defer` de l'hôte, chaque requête collecte les tâches que lui confient les portes (le journal) et rend la réponse dont le corps les lance quand il est lu jusqu'au bout, en erreur, ou abandonné par le client (`afterBody`) ; sans corps, aussitôt. C'est le moment où `after` de Next les lance. La tâche du journal ne fait que tenir le processus jusqu'à la dernière ligne, déjà en cours d'écriture. Une tâche en échec part au log serveur, sans changer la réponse déjà servie. Un hébergeur qui gèle le processus après la réponse (fonctions serverless) passe son `defer` (`waitUntil`).
 
 ### Chez un hôte Fastify
 

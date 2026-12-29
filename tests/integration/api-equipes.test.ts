@@ -12,6 +12,7 @@ import { randomUUID } from "crypto"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { handlePlateforme } from "@otomata_tech/oto_platform/api"
 import { teamSlug } from "@otomata_tech/oto_platform/server"
+import { outcomes } from "../helpers/issues-du-journal"
 import { hex } from "../helpers/plateforme"
 import { createLocalFixtures, type LocalFixtures } from "../helpers/session-locale"
 import { portable, sqlConfigured, testAdminSql, type SqlReferenceOrg, type SqlUser, type TestSql } from "../helpers/sql"
@@ -57,7 +58,7 @@ describe.skipIf(!sqlConfigured || privatePending)(
     }
 
     const journal = (tool: string, target: string) =>
-      admin<{ is_error: boolean; error: string | null }[]>`
+      admin<{ method: string; is_error: boolean; error: string | null }[]>`
         select user_id, method, tool, target, team_id, is_error, error, user_agent from platform.journal
         where org_id = ${o.org.id} and tool = ${tool} and target = ${target}`
 
@@ -182,7 +183,7 @@ describe.skipIf(!sqlConfigured || privatePending)(
 
         expect([first.status, second.status]).toEqual([200, 200])
         expect(second.body.data.access.alreadyRevoked).toBe(true)
-        expect(await journal("POST platform-access/revoke", grant)).toHaveLength(2)
+        expect(outcomes(await journal("POST platform-access/revoke", grant))).toHaveLength(2)
         expect((await call("lea", "POST", `platform-access/${grant}/revoke`, {})).status).toBe(403)
         // POST platform-access/<id>/revoke seul : ni l'accès sans `revoke`, ni une autre méthode.
         expect((await call("ada", "POST", `platform-access/${grant}`, {})).status).toBe(404)
@@ -190,8 +191,8 @@ describe.skipIf(!sqlConfigured || privatePending)(
       })
 
       // Même limite (HN-E05S03-36) : entré par cet accès, sans ligne `members`, le staff qui le révoque
-      // n'est plus de l'organisation quand la porte écrit sa ligne.
-      it("should revoke one's own access with 200, the journal line refused by the RLS (HN-E05S03-36)", async () => {
+      // n'est plus de l'organisation quand la porte écrit l'issue ; la ligne « commencé », écrite avant le geste, reste.
+      it("should revoke one's own access with 200, the outcome's line refused by the RLS, the started one kept (HN-E05S03-36)", async () => {
         const grant = await fx.grantPlatformAccess(o.org.id, staff.id, staff.id)
         tokens.set("sam", (await fx.sessionFor(staff)).accessToken)
         const erreurs = vi.spyOn(console, "error").mockImplementation(() => {})
@@ -202,7 +203,7 @@ describe.skipIf(!sqlConfigured || privatePending)(
           expect(status).toBe(200)
           expect(body.data.access.alreadyRevoked).toBe(false)
           expect(erreurs).toHaveBeenCalledWith("[platform] journal: insert failed", "42501")
-          expect(await journal("POST platform-access/revoke", grant)).toEqual([])
+          expect((await journal("POST platform-access/revoke", grant)).map((line) => line.method)).toEqual(["api:started"])
         } finally {
           erreurs.mockRestore()
         }

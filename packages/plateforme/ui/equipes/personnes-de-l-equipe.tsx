@@ -229,7 +229,7 @@ export function PersonnesDeLEquipe({ equipe, personnes, compose, nommeLesRespons
   const geste = useGeste()
   const apresUnDepart = useRepliDuFocus(ANCRE, equipe.members)
   // Relu quand la composition change : un membre ajouté ou nommé responsable change de niveau.
-  const niveaux = useNiveauxDesMembres(equipe.slug, equipe.members.map((membre) => `${membre.userId}:${membre.role}`).join(","))
+  const niveaux = useNiveauxDesMembres(equipe.folder, equipe.members.map((membre) => `${membre.userId}:${membre.role}`).join(","))
   const [aRetirer, setARetirer] = useState<Membre | null>(null)
   const retirer = (personne: Membre) => {
     setARetirer(null)

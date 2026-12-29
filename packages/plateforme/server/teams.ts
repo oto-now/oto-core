@@ -58,7 +58,7 @@ function comparable(name: string): string {
 }
 
 /** Le slug d'un nom ; un slug réservé est refusé avant toute requête (AC11, `reserved_slug`). */
-function unreservedSlug(name: string): string {
+export function unreservedSlug(name: string): string {
   const slug = teamSlug(name)
   if (RESERVED_SLUGS.has(slug)) {
     throw new PlatformError("invalid_arguments", `The name ${name} is reserved: choose another one.`, { reason: "reserved_slug" })
@@ -73,7 +73,7 @@ function unreservedSlug(name: string): string {
  * porte ce nom, mais son chemin est pris (`slug_taken`, HN-E05S03-32). L'équipe renommée s'exclut
  * elle-même.
  */
-async function checkName(sql: Tx, identity: Identity, name: string, exceptId?: string): Promise<void> {
+export async function checkName(sql: Tx, identity: Identity, name: string, exceptId?: string): Promise<void> {
   const slug = teamSlug(name)
   const others = (await sql<TeamRow[]>`select id, slug, name from platform.teams where org_id = ${identity.org.id}`).filter((team) => team.id !== exceptId)
   // Un nom se compare aux noms courants, par leur slug du jour (`name_taken`, noms voisins compris) ; le chemin, au slug
@@ -154,7 +154,7 @@ export async function createTeam(
  * Le seul responsable de l'équipe (`admin_team set_lead`, AC-25) : la personne le devient, entrant dans
  * l'équipe au besoin, et les autres responsables redeviennent membres ; `null` : plus aucun responsable.
  */
-async function setSoleLead(sql: Tx, teamId: string, leadUserId: string | null): Promise<void> {
+export async function setSoleLead(sql: Tx, teamId: string, leadUserId: string | null): Promise<void> {
   await sql`update platform.team_members set role = 'member'
              where team_id = ${teamId} and role = 'lead' and user_id is distinct from ${leadUserId}::uuid`
   if (!leadUserId) return

@@ -98,6 +98,8 @@ export type ConversationSummary = {
   request: string | null
   calls: number
   errors: number
+  /** Parmi `calls`, les gestes commencés dont la fin est inconnue (serveur arrêté en plein geste) ; absent sans aucun. */
+  unfinished?: number
 }
 
 /** Une page de conversations (AC3, AC6), la plus récente d'abord ; les comptes portent sur toute la fenêtre. */
@@ -128,7 +130,10 @@ export type JournalCall = {
   /** Libellé du compte, s'il est lisible par l'appelant. */
   accountLabel: string | null
   durationMs: number | null
+  /** Faux aussi pour un appel `unfinished`, dont rien ne dit l'issue. */
   isError: boolean
+  /** Un geste commencé dont la fin est inconnue : ni réussi, ni refusé ; absent sinon. */
+  unfinished?: boolean
   error: string | null
   args: JournalArgs
   /**

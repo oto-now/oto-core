@@ -117,13 +117,13 @@ describe.skipIf(!sqlConfigured)(portable("GET /api/platform/nodes/tree (E11-S20)
     expect(Object.keys(lu.body.data).sort()).toEqual(["tree", "truncated"])
   })
 
-  it("should serve with include=teams the teams of the organisation by name, their folder and name only, and the caller's", async () => {
+  it("should serve with include=teams the teams of the organisation by name, their slug, name and folder only, and the caller's", async () => {
     const paul = await lireSous("nodes/tree?include=teams", "paul")
     const lea = await lireSous("nodes/tree?include=teams", "lea")
     const ada = await lireSous("nodes/tree?include=teams", "ada")
 
-    // Ce que le layout sert au rail (`listTeams`, le dossier et le nom), et les équipes de l'identité relue à la requête.
-    const equipes = [{ slug: "support", name: "Support" }, { slug: "ventes", name: "Ventes" }]
+    // Ce que le layout sert au rail (`listTeams`, le slug, le nom et le dossier), et les équipes de l'identité relue à la requête.
+    const equipes = [{ slug: "support", name: "Support", folder: "support" }, { slug: "ventes", name: "Ventes", folder: "ventes" }]
     expect(paul.body.data).toEqual({ ...(await visibleTree(await ref.db("paul"), ref.identityOf("paul"))), teams: equipes, memberOf: ["support"] })
     expect([lea.body.data.teams, lea.body.data.memberOf]).toEqual([equipes, ["ventes"]])
     // Ada administre sans être d'une équipe : toutes les équipes, aucune à elle.

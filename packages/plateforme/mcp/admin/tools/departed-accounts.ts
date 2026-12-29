@@ -68,6 +68,7 @@ export const DEPARTED_ACCOUNT_OPS: OpTable = {
     schema: z.object({ org: orgSlugSchema }),
     org: "target",
     twoStep: false,
+    reads: true,
     summary:
       "Lists the personal accounts of former members, with their shares: they serve no one. An administrator removes their shares (remove_account_rule) or deletes them (delete_account), never uses them.",
     example: { org: "acme" },

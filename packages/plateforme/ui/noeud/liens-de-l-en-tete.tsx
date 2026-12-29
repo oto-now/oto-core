@@ -9,6 +9,7 @@ import { LinkSimple } from "@phosphor-icons/react/dist/ssr/LinkSimple"
 import type { TreeNode } from "../../schemas"
 import type { Resultat } from "../api/resultat"
 import type { LienDeLHote } from "../arbre/navigateur-d-arbre"
+import type { EquipeDeLArbre } from "../arbre/types"
 import { Icon } from "../ds/react/icon"
 import { Button } from "../ds/react/primitives"
 import { PopoverDesLiens } from "./actions-du-noeud"
@@ -18,7 +19,7 @@ import { ACTIONS, PIED } from "./libelles"
 import { lignesDesLiens, type LigneLiee } from "./pied-du-noeud"
 import { liensDeLaLecture, naturesParChemin, type NomsDesContextes } from "./sous-pages"
 
-type Equipes = readonly { slug: string; name: string }[]
+type Equipes = readonly EquipeDeLArbre[]
 
 type LiensDeLEnTeteProps = {
   lecture: Promise<Resultat<Record<string, unknown>>>

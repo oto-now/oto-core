@@ -13,6 +13,7 @@ import { resolveIdentity } from "../../packages/plateforme/server/identity"
 import { removeRule, setNodeRule } from "../../packages/plateforme/server/rules"
 import { admitTeamGuest } from "../../packages/plateforme/server/team-admission"
 import { addTeamMember, createTeam, deleteTeam, removeTeamMember, setTeamMemberRole, updateTeam } from "../../packages/plateforme/server/teams"
+import { outcomes } from "../helpers/issues-du-journal"
 import { TEAMS } from "../helpers/reference-org"
 import { seedReferenceOrg, type ReferenceOrgSql } from "../helpers/reference-org-sql"
 import { seedWithAdmin, SQL_SKIP_REASON, sqlConfigured, type SeededData } from "../helpers/sql"
@@ -124,8 +125,8 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
   /** La porte, puis la dernière ligne de journal de O. */
   async function call(req: Request) {
     const { status, body } = await serve(req)
-    const [line] = await seed.admin<JournalLine[]>`select tool, target, team_id, args, is_error, error from platform.journal
-                                                   where org_id = ${ref.org.id} order by id desc limit 1`
+    const [line] = outcomes(await seed.admin<JournalLine[]>`select method, tool, target, team_id, args, is_error, error from platform.journal
+                                                   where org_id = ${ref.org.id} order by id desc limit 1`)
     return { status, body, line }
   }
 

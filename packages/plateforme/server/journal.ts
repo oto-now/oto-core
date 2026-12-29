@@ -1,5 +1,5 @@
 // Journal des portes (H07) : une ligne par requête MCP traitée et par mutation de l'API, écrite
-// après la réponse, sous l'appelant de la session, dans sa propre transaction (face SQL, E01-S10,
+// dès que l'appel finit, sans retenir la réponse (`journal-live.ts`), sous l'appelant de la session, dans sa propre transaction (face SQL, E01-S10,
 // HN-E01S10-2). Le journal fait foi, jamais le récit du modèle (banc : ChatGPT annonce des succès
 // qui n'ont pas eu lieu) ; sans ce module, chaque porte aurait son écrivain et son format.
 //
@@ -16,6 +16,7 @@ import type { Identity } from "./identity"
 import { isJsonObject, jsonLeaves } from "./json"
 import { pseudonymizedLines } from "./pseudonym/journal"
 import { builtRefusal, jobFailureMessage, markedRefusal, refusalMessage, targetNamed, type Refusal } from "./journal-refusal"
+import { markedLine, type Marked } from "./journal-marks"
 import type { ToolOutput } from "./tool-output"
 
 export type JournalEntry = Database["platform"]["Tables"]["journal"]["Insert"]
@@ -268,7 +269,7 @@ export function refusedGesture(body: Json | undefined, failure: { code: string; 
  * marquées ne se connaissent qu'après l'appel, et dans ce texte sérialisé une valeur coupée par la borne, ou échappée
  * (guillemets, sauts de ligne), ne se retrouverait plus.
  */
-function withoutPersonal(entry: JournalEntry, values: readonly string[] | undefined): void {
+export function withoutPersonal(entry: JournalEntry, values: readonly string[] | undefined): void {
   if (!values || values.length === 0) return
   entry.args = isJsonObject(entry.args) && entry.args._truncated === true ? { _truncated: true, head: PERSONAL } : (scrubbedJson(entry.args, values) as Json)
   if (typeof entry.target === "string") entry.target = scrubbed(entry.target, values)
@@ -404,30 +405,34 @@ function codeOf(error: unknown): unknown {
 type JournalColumn = keyof JournalEntry
 
 /**
- * Insertion groupée, qui ne lève jamais : un journal en panne ne change pas la réponse servie
- * (H07). Chaque ligne reçoit toutes les colonnes du lot, nulles quand elle ne les donne pas, comme
- * les écrivait PostgREST (`sql(lignes)` ne prendrait que celles de la première) ; `is_error`, `not
+ * Insertion groupée, qui lève en panne. Chaque ligne reçoit toutes les colonnes du lot, nulles quand elle ne les donne
+ * pas, comme les écrivait PostgREST (`sql(lignes)` ne prendrait que celles de la première) ; `is_error`, `not
  * null`, est donc posé sur chaque ligne. `args` part par `sql.json` (`supabase-patterns.md § Couplage
  * à Supabase (ADR-012)`).
  */
-export async function writeJournal(db: PlatformDb, entries: readonly JournalEntry[]): Promise<void> {
-  if (entries.length === 0) return
+export async function insertJournal(db: PlatformDb, entries: readonly Marked<JournalEntry>[]): Promise<void> {
   // Arguments, cible et erreur pseudonymisés à l'écriture, aux trois portes (pseudonymisation, J2).
-  const lines = await pseudonymizedLines(db, entries.map((entry) => ({ is_error: false, ...entry })))
+  const lines: JournalEntry[] = (await pseudonymizedLines(db, entries.map((entry) => ({ is_error: false, ...entry })))).map(markedLine)
   // `Object.keys` rend des `string` : ce sont ici les clés d'une ligne du journal.
   const columns = [...new Set(lines.flatMap((line) => Object.keys(line) as JournalColumn[]))]
+  await db.tx((sql) => {
+    const rows = lines.map((line) =>
+      Object.fromEntries(
+        columns.map((column) => {
+          const value = line[column] ?? null
+          return [column, column === "args" && value !== null ? sql.json(value) : value]
+        }),
+      ),
+    )
+    return sql`insert into platform.journal ${sql(rows, columns)}`
+  })
+}
+
+/** `insertJournal`, qui ne lève jamais : un journal en panne ne change pas la réponse servie (H07). */
+export async function writeJournal(db: PlatformDb, entries: readonly Marked<JournalEntry>[]): Promise<void> {
+  if (entries.length === 0) return
   try {
-    await db.tx((sql) => {
-      const rows = lines.map((line) =>
-        Object.fromEntries(
-          columns.map((column) => {
-            const value = line[column] ?? null
-            return [column, column === "args" && value !== null ? sql.json(value) : value]
-          }),
-        ),
-      )
-      return sql`insert into platform.journal ${sql(rows, columns)}`
-    })
+    await insertJournal(db, entries)
   } catch (error) {
     console.error("[platform] journal: insert failed", codeOf(error))
   }

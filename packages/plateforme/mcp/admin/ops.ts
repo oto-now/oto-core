@@ -43,6 +43,8 @@ export type AdminOp = {
   schema: z.ZodObject
   org: OrgTarget
   twoStep: boolean
+  /** Vrai pour une lecture ; sans elle, l'opération est un geste, journalisé avant de partir (`journal-started.ts`). */
+  reads?: boolean
   /** Une phrase : ce que fait l'opération. */
   summary: string
   /** Ses champs d'exemple, sans `ctx` ni `op`. */
@@ -61,6 +63,9 @@ export type OpTrace = {
   /** Vrai une fois l'entrée admise par le schéma : avant, un refus écrit une ligne construite (`journal-refusal.ts`). */
   admitted?: boolean
 }
+
+/** Écrit la ligne « commencé » d'un geste, juste avant lui ; lève, et rien n'est fait, quand elle ne s'écrit pas. */
+export type Begin = () => Promise<void>
 
 /** Borne d'un nom venu du host (opération, champ), non validé, dans un refus et au journal. */
 export const MAX_NAME_CHARS = 100
@@ -112,7 +117,7 @@ export async function runAdminOp(
   tool: AdminToolKey,
   table: OpTable,
   args: Record<string, unknown>,
-  context: { deps: AdminDeps; ctx: string; trace: OpTrace; defaultOp?: string },
+  context: { deps: AdminDeps; ctx: string; trace: OpTrace; begin?: Begin; defaultOp?: string },
 ): Promise<AdminOutput> {
   const [name, op] = opNamed(tool, table, args, context.defaultOp)
   const fields = fieldsOf(op)
@@ -132,6 +137,8 @@ export async function runAdminOp(
   if (op.org !== "none") context.trace.target = `org:${String(input.org)}`
   const identity = op.org === "target" ? await resolveAdminOrg(context.deps.db, context.deps.caller, String(input.org)) : null
   if (identity) context.trace.orgId = identity.org.id
+  // Le premier temps d'une opération en deux temps ne change rien.
+  if (!op.reads && (!op.twoStep || input.confirm === true)) await context.begin?.()
   return op.run({ deps: context.deps, identity, input, ctx: context.ctx })
 }
 

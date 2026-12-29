@@ -13,6 +13,7 @@ import type { JournalArgs } from "../schemas"
 import { PLATFORM_ERROR_CODES, type PlatformErrorCode } from "./errors"
 import type { Identity } from "./identity"
 import { isOldRefusal, keepsRefusedContent } from "./journal-refusal"
+import { withoutMark } from "./journal-marks"
 import { clip, cut, MASK_DEPTH, MAX_ERROR_CHARS, maskSecretArgs } from "./journal"
 
 /** Une valeur d'argument montrée : 300 caractères, puis « … » (AC8). */
@@ -28,6 +29,8 @@ export type JournalRow = {
   tool: string | null
   target: string | null
   is_error: boolean
+  /** Un geste commencé que rien n'achève (`journal-marks.ts`) : ni réussi, ni refusé. */
+  started?: boolean
   host: string | null
   user_agent: string | null
 }
@@ -46,6 +49,8 @@ export type ConversationGroup = {
   contextTarget: string | null | undefined
   calls: number
   errors: number
+  /** Parmi `calls`, les gestes commencés dont la fin est inconnue. */
+  unfinished: number
 }
 
 /** `demo_context` → `context` : le nom préfixé (HN-E05S05-6), la forme nue acceptée aussi. */
@@ -71,6 +76,7 @@ function groupOf(ctx: string, lines: JournalRow[], prefix: string): Conversation
     contextTarget: context ? context.target : undefined,
     calls: ordered.length,
     errors: ordered.filter((line) => line.is_error).length,
+    unfinished: ordered.filter((line) => line.started).length,
   }
 }
 
@@ -120,7 +126,7 @@ export function isTruncated(value: unknown): value is TruncatedArgs {
  */
 export function displayArgs(value: unknown): JournalArgs {
   if (isTruncated(value)) return { _truncated: true, head: cutValue(value.head) }
-  return trimmed(maskSecretArgs(value, Number.POSITIVE_INFINITY), MASK_DEPTH)
+  return trimmed(maskSecretArgs(withoutMark(value), Number.POSITIVE_INFINITY), MASK_DEPTH)
 }
 
 /** L'erreur d'un appel, coupée à `MAX_ERROR_CHARS` comme à l'écriture (AC7) ; `null` sans erreur. */

@@ -31,7 +31,8 @@ export type UsageSummary = {
   truncated: boolean
   /** La date de la plus ancienne ligne lue quand le calcul est tronqué. */
   coveredFrom: string | null
-  totals: { conversations: number; people: number; calls: number; errors: number }
+  /** `unfinished` : les gestes commencés dont la fin est inconnue, comptés ni dans `calls` ni dans `errors`. */
+  totals: { conversations: number; people: number; calls: number; errors: number; unfinished: number }
   procedures: { path: string; title: string; served: number; conversations: number; people: number; lastServedAt: string }[]
   functions: { name: string; calls: number; errors: number; lastError: { message: string; at: string } | null }[]
   /**

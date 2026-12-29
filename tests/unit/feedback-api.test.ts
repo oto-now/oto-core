@@ -11,6 +11,7 @@ import { ORG, PEOPLE, type Person } from "../helpers/reference-org"
 import { seedReferenceOrg, type ReferenceOrgSql } from "../helpers/reference-org-sql"
 import type { Row } from "../helpers/simulated-db"
 import { seedWithAdmin, spyRequests, sqlConfigured, type SeededData, type SpiedRequest, portable } from "../helpers/sql"
+import { outcomes } from "../helpers/issues-du-journal"
 
 // Le jeton que la porte reçoit, et le client que `createPlatformDb` lui rend pendant l'appel (la fabrique ne
 // reçoit plus le jeton, M47), posé par `call` :
@@ -77,8 +78,8 @@ async function call(request: Request, options: { person?: Person; token?: string
 
 /** Les lignes de journal de O dans l'ordre d'écriture, relues par la connexion d'administration, en identifiants simulés. */
 async function journal(): Promise<Row[]> {
-  return ref.readable([...(await seed.admin<Row[]>`
-    select org_id, user_id, method, tool, target, is_error, error from platform.journal where org_id = ${ref.org.id} order by id`)])
+  return outcomes(ref.readable([...(await seed.admin<Row[]>`
+    select org_id, user_id, method, tool, target, is_error, error from platform.journal where org_id = ${ref.org.id} order by id`)]))
 }
 
 /** Le ticket de O, relu tel qu'il est en base. */

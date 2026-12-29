@@ -68,9 +68,9 @@ export default async function DashboardLayout({
   const [arbre, equipes, organisations] = lu
     ? await Promise.all([
         resultatDe(lireLArbre(lu.session.db, lu.identity)),
-        // Des équipes, le rail ne lit que le dossier et le nom : l'annuaire (membres, emails, rôles) ne
+        // Des équipes, le rail ne lit que le slug, le nom et le dossier : l'annuaire (membres, emails, rôles) ne
         // part pas dans chaque page rendue.
-        resultatDe(lireLesEquipes(lu.session.db, lu.identity).then((lues) => lues.map(({ slug, name }) => ({ slug, name })))),
+        resultatDe(lireLesEquipes(lu.session.db, lu.identity).then((lues) => lues.map(({ slug, name, folder }) => ({ slug, name, folder })))),
         // Les organisations de la personne, pour « Changer d'espace » ; leur panne ne montre pas de bascule.
         listMyOrganisations(lu.session.db, lu.identity, lu.session.host).catch(() => undefined),
       ])

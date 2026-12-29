@@ -14,6 +14,7 @@ import type { AddressInfo } from "node:net"
 import postgres from "postgres"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { openSealer } from "../../packages/plateforme/cli/org-archive.mjs"
+import { STARTED_KEY, startedMethod } from "../../packages/plateforme/server/journal-marks"
 import { orgExportCommand } from "../../packages/plateforme/cli/org-export.mjs"
 import { EXPORTED, LEFT } from "../../packages/plateforme/cli/org-map.mjs"
 import { effectiveOwners, splitScopes } from "../../packages/plateforme/cli/org-scope.mjs"
@@ -257,6 +258,22 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     expect(views).toEqual([{ org_id: a.org.id, node_id: page, day: "2026-03-02", views: 10 }])
     // Ni le jour où deux personnes seulement ont lu cette page, ni la page que trois ont lue des jours différents, ni la page privée.
     expect(manifestIn(files).lignes.node_views).toBe(views.length)
+  })
+
+  it("should give a call and its start as one line, and a start that nothing ends without saying whether it succeeded", async () => {
+    const word = `sonde${hex(6)}`
+    const line = (method: string, mark: string, target: string, tool = `${word}_call`) => ({ org_id: a.org.id, user_id: a.people.lea.id, method, tool, target, args: fx.admin.json({ [STARTED_KEY]: mark }) })
+    const begun = startedMethod("tools/call")
+    for (const row of [line(begun, `${word}1`, "essai.fini"), line("tools/call", `${word}1`, "essai.fini"), line(begun, `${word}2`, "essai.inconnu"), line(begun, `${word}3`, "essai.inconnu", `${word}_autre`)]) await fx.admin`insert into platform.journal ${fx.admin(row)}`
+    await fx.admin`insert into platform.journal ${fx.admin({ ...line(begun, "", "essai.vide"), args: null })}`
+    const files = filesOf(key.open(path.join((await run()).out, "organisation.tar.gpg")))
+    const lines = rowsIn(files, "journal").filter((row) => row.method === begun || row.tool === `${word}_call`)
+    // Un nom d'outil ou de fonction qu'aucun appel achevé ne prouve ne sort pas.
+    expect(lines.map((row) => [row.method, row.tool, row.called, row.is_error]).sort()).toEqual([
+      ["tools/call", `${word}_call`, "essai.fini", false],
+      [begun, null, null, null],
+      [begun, `${word}_call`, null, null],
+    ])
   })
 
   it("should leave the conversation and the software out of what tells who wrote, and keep a column that bears their name", async () => {
