@@ -11,6 +11,7 @@
 // attribut de bloc (identité, données) ne se lit du HTML collé.
 import { getSchema, Mark, Node, type Attribute, type MarkConfig, type NodeConfig } from "@tiptap/core"
 import type { Schema } from "@tiptap/pm/model"
+import { fenceLanguage } from "../../../schemas/blocks-words"
 import { segmentsEnLigne, titreDuLien } from "../en-ligne"
 
 /** Le groupe des nœuds de premier niveau : un par bloc d'oto. Distinct de tout nom de nœud, qu'une expression de contenu lirait d'abord. */
@@ -102,7 +103,8 @@ const Citation = Node.create({
 /** Le langage d'un bloc de code collé, lu de la classe `language-…` de son `<code>`, comme l'écrivent les sites. */
 function langageDuCode(element: HTMLElement): Record<string, unknown> {
   const classe = [...(element.querySelector("code")?.classList ?? [])].find((nom) => nom.startsWith("language-"))
-  return classe ? { language: classe.slice("language-".length) } : {}
+  const langage = fenceLanguage(classe?.slice("language-".length))
+  return langage ? { language: langage } : {}
 }
 
 const Code = Node.create({

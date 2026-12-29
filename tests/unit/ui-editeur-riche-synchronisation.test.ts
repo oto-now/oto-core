@@ -6,6 +6,7 @@ import { FileDEnvois } from "../../packages/plateforme/ui/noeud/editeur/file-d-o
 import type { BlocEdite } from "../../packages/plateforme/ui/noeud/editeur/modele"
 import { blocDuNoeud, documentDesBlocs } from "../../packages/plateforme/ui/noeud/editeur-riche/document"
 import type { Servi } from "../../packages/plateforme/ui/noeud/editeur-riche/fusion"
+import { EDITEUR } from "../../packages/plateforme/ui/noeud/libelles"
 import { schemaDuDocument } from "../../packages/plateforme/ui/noeud/editeur-riche/schema"
 import { DIFFERE_MS, lireLaPage, SynchronisationDuDocument } from "../../packages/plateforme/ui/noeud/editeur-riche/synchronisation"
 
@@ -186,6 +187,55 @@ describe("SynchronisationDuDocument, sending", () => {
     expect(page.service.blocs.map((bloc) => bloc.text)).toEqual(["Un", "Neuf bloc", "Deux"])
   })
 
+  it("should give a block brought back by undo after its deletion was saved a new identity, and leave it alone afterwards", async () => {
+    const page = monter(["Un", "Deux", "Trois"])
+    page.vue.dispatch(page.vue.state.tr.delete(page.dans(1) - 1, page.dans(2) - 1))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.service.blocs.map((bloc) => bloc.text)).toEqual(["Un", "Trois"])
+    page.annuler()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(page.service.operations()).toEqual(["delete_block@2", "insert_after « Deux »"])
+    const rendu = page.service.blocs[1]
+    expect({ id: page.vue.state.doc.child(1).attrs.id, revision: page.vue.state.doc.child(1).attrs.revision }).toEqual({ id: rendu.id, revision: rendu.revision })
+    // Une frappe ailleurs ne réécrit pas le bloc revenu, puis une frappe dedans le remplace, sans le recréer.
+    page.taper(0, 2, " bis")
+    await apresLeDiffere()
+    page.taper(1, 4, " bis")
+    await apresLeDiffere()
+    expect(page.service.operations().slice(2)).toEqual(["replace_block@2 « Un bis »", "replace_block@1 « Deux bis »"])
+    expect(page.service.blocs.map((bloc) => bloc.id)).toEqual([idDe(0), rendu.id, idDe(2)])
+  })
+
+  it("should read what an assistant writes in a block brought back by undo, without a second copy", async () => {
+    const page = monter(["Un", "Deux", "Trois"])
+    page.vue.dispatch(page.vue.state.tr.delete(page.dans(1) - 1, page.dans(2) - 1))
+    await vi.advanceTimersByTimeAsync(0)
+    page.annuler()
+    await vi.advanceTimersByTimeAsync(0)
+    page.service.ailleurs((blocs) => blocs.map((bloc) => (bloc.text === "Deux" ? { ...bloc, text: "Deux, relu" } : bloc)))
+    await page.veiller()
+    expect(page.textes()).toEqual(["Un", "Deux, relu", "Trois"])
+    page.taper(0, 2, " bis")
+    await apresLeDiffere()
+    expect(page.service.blocs.map((bloc) => bloc.text)).toEqual(["Un bis", "Deux, relu", "Trois"])
+  })
+
+  it("should give a new identity to a block brought back while its deletion is still on its way", async () => {
+    const page = monter(["Un", "Deux", "Trois"])
+    let relacher = () => {}
+    page.service.retenue = new Promise((suite) => (relacher = suite))
+    page.vue.dispatch(page.vue.state.tr.delete(page.dans(1) - 1, page.dans(2) - 1))
+    await vi.advanceTimersByTimeAsync(0)
+    page.annuler()
+    page.service.retenue = null
+    relacher()
+    await vi.advanceTimersByTimeAsync(0)
+    page.taper(0, 2, " bis")
+    await apresLeDiffere()
+    expect(page.service.operations()).toEqual(["delete_block@2", "insert_after « Deux »", "replace_block@2 « Un bis »"])
+    expect(page.vue.state.doc.child(1).attrs.id).toBe(page.service.blocs[1].id)
+  })
+
   it("should keep a single queue: what is typed during a write leaves after it, on the revision it returned", async () => {
     const page = monter(["Un", "Deux"])
     let relacher = () => {}
@@ -338,6 +388,63 @@ describe("SynchronisationDuDocument, conflicts", () => {
     page.sync.reinsererMonTexte(deux.id)
     await vi.advanceTimersByTimeAsync(0)
     expect({ operations: page.service.operations(), servis: page.service.blocs.map((bloc) => bloc.text) }).toEqual({ operations: ["insert_after « Deux ici »"], servis: ["Un", "Deux ici"] })
+  })
+
+  it("should give the saved version back when text editing erases a block changed elsewhere, say it, and send the rest", async () => {
+    const page = monter(["Un", "Deux", "Trois"])
+    page.taper(1, 4, " ici")
+    page.service.ailleurs(([un, deux, trois]) => [un, { ...deux, text: "Deux ailleurs" }, trois])
+    await page.veiller()
+    // Retour arrière au début du bloc : son texte rejoint le bloc d'avant.
+    page.vue.dispatch(page.vue.state.tr.join(page.dans(1) - 1))
+    await vi.advanceTimersByTimeAsync(0)
+    expect({ textes: page.textes(), conflits: page.sync.lire().conflits, annonce: page.sync.lire().annonce?.message, operations: page.service.operations() }).toEqual({
+      textes: ["UnDeux ici", "Deux ailleurs", "Trois"],
+      conflits: [],
+      annonce: EDITEUR.blocGarde,
+      operations: ["replace_block@2 « UnDeux ici »"],
+    })
+    page.taper(2, 5, " aussi")
+    await apresLeDiffere()
+    expect(page.service.blocs.map((bloc) => bloc.text)).toEqual(["UnDeux ici", "Deux ailleurs", "Trois aussi"])
+    // « Annuler » rend le texte d'ici à côté de la version enregistrée : aucun des deux ne se perd.
+    page.annuler()
+    page.annuler()
+    await apresLeDiffere()
+    expect(page.service.blocs.map((bloc) => bloc.text)).toEqual(["Un", "Deux ici", "Deux ailleurs", "Trois"])
+    expect(page.textes()).toEqual(["Un", "Deux ici", "Deux ailleurs", "Trois"])
+  })
+
+  it("should let go of a block removed elsewhere when text editing erases it too, and send the rest", async () => {
+    const page = monter(["Un", "Deux", "Trois"])
+    page.taper(1, 4, " ici")
+    page.service.ailleurs(([un, , trois]) => [un, trois])
+    await page.veiller()
+    page.vue.dispatch(page.vue.state.tr.join(page.dans(1) - 1))
+    await vi.advanceTimersByTimeAsync(0)
+    expect({ textes: page.textes(), conflits: page.sync.lire().conflits, annonce: page.sync.lire().annonce, operations: page.service.operations() }).toEqual({
+      textes: ["UnDeux ici", "Trois"],
+      conflits: [],
+      annonce: null,
+      operations: ["replace_block@2 « UnDeux ici »"],
+    })
+  })
+
+  it("should follow the text of a block in conflict at each keystroke, without publishing a new state", async () => {
+    const page = monter(["Un", "Deux"])
+    page.taper(1, 4, " ici")
+    page.service.ailleurs(([un, deux]) => [un, { ...deux, text: "Deux ailleurs" }])
+    await page.veiller()
+    await apresLeDiffere()
+    const lus: (string | null | undefined)[] = []
+    const cesser = page.sync.suivreLesTextes(() => lus.push(page.sync.local(idDe(1))?.text))
+    page.taper(1, 8, " m")
+    const etat = page.sync.lire()
+    page.taper(1, 10, "ême")
+    expect({ lus, memeEtat: page.sync.lire() === etat }).toEqual({ lus: ["Deux ici m", "Deux ici même"], memeEtat: true })
+    cesser()
+    page.taper(1, 13, " !")
+    expect(lus).toHaveLength(2)
   })
 
   it("should reread the page after a stale revision, open the conflict, and leave the queue running", async () => {

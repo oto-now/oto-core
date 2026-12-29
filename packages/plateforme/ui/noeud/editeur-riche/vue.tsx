@@ -74,6 +74,21 @@ function useNombreDeBlocsSelectionnes(editor: Editor | null): number {
 }
 
 /**
+ * L'état de la synchronisation, à chaque changement ; son annonce (un bloc gardé) se dit une fois, dans la ligne des
+ * gestes, et s'y efface comme eux. Rend le désabonnement.
+ */
+function suivreLEtat(synchronisation: SynchronisationDuDocument, recevoir: (etat: EtatDeLaSynchronisation) => void, annoncer: (message: string) => void): () => void {
+  let dite: number | null = null
+  return synchronisation.abonner(() => {
+    const etat = synchronisation.lire()
+    recevoir(etat)
+    if (etat.annonce === null || etat.annonce.id === dite) return
+    dite = etat.annonce.id
+    annoncer(etat.annonce.message)
+  })
+}
+
+/**
  * Recharger ou fermer l'onglet avant qu'une modification ne soit enregistrée : le navigateur demande, comme dans
  * l'éditeur actuel (AC5 d'E05-S08, `use-editeur.ts`), tant que `aProteger` est vrai.
  */
@@ -143,7 +158,7 @@ export function VueDuDocument(props: VueDuDocumentProps) {
     // Le collage d'une image et le dépôt d'un fichier passent par les fichiers de la vue (`presse-papiers.ts`).
     gestes.collage.current = {
       joindre: (fichier, rang, image) => fichiersEtCadres.joindreLeFichier(fichier, { rang, remplacer: false }, image),
-      annoncer: (message) => annoncer.current(message, false),
+      annoncer: (message, annulable = false) => annoncer.current(message, annulable),
     }
   })
   const [gestesComposes] = useState(() =>
@@ -187,7 +202,7 @@ export function VueDuDocument(props: VueDuDocumentProps) {
     selectionVide.current = () => editor.state.selection.empty
     const apres = ({ transaction }: { transaction: Parameters<SynchronisationDuDocument["apresTransaction"]>[0] }) => une.apresTransaction(transaction)
     editor.on("transaction", apres)
-    const desabonner = une.abonner(() => setEtat(une.lire()))
+    const desabonner = suivreLEtat(une, setEtat, (message) => annoncer.current(message, false))
     setEtat(une.lire())
     return () => {
       editor.off("transaction", apres)
@@ -226,7 +241,7 @@ export function VueDuDocument(props: VueDuDocumentProps) {
         {editor && <ListesDeSaisie editor={editor} clavier={gestes.clavier} fichiers={fichiersEtCadres} />}
         {editor && <BulleDuLien editor={editor} prefixe={prefixeDesPages} ecrire={ecrireLeLien} />}
         <p role="status" className="oto-caption flex min-h-5 flex-wrap items-center gap-2">
-          {annonce?.message ?? etat.annonce?.message}
+          {annonce?.message}
           {annonce?.annulable && editor && (
             <Button
               variant="ghost"
