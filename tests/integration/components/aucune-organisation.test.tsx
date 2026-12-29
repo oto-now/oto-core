@@ -95,6 +95,46 @@ describe("AucuneOrganisation", () => {
       cleanup()
     }
   })
+
+  it("should replace the title of the state with the header of the host, naming the island", () => {
+    render(<AucuneOrganisation resultat={{ error: "Panne." }} actionDeDeconnexion={vi.fn()} entete="Accès fermé" />)
+
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Accès fermé")
+    expect(screen.getByRole("region", { name: "Accès fermé" })).toBeInTheDocument()
+    expect(screen.queryByText("Aucune organisation")).not.toBeInTheDocument()
+    expect(screen.getByRole("alert")).toHaveTextContent("Panne.")
+  })
+
+  it("should keep the title of the state when the header of the host is empty", () => {
+    render(<AucuneOrganisation resultat={{ error: "Panne." }} actionDeDeconnexion={vi.fn()} entete="" />)
+
+    expect(screen.getByRole("region", { name: "Aucune organisation" })).toBeInTheDocument()
+  })
+
+  it("should replace the error alert with the alert of the host", () => {
+    render(
+      <AucuneOrganisation
+        resultat={{ error: "Panne." }}
+        actionDeDeconnexion={vi.fn()}
+        alerte={<p role="alert">Écrivez au support.</p>}
+      />,
+    )
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Écrivez au support.")
+    expect(screen.queryByText("Panne.")).not.toBeInTheDocument()
+    expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Aucune organisation")
+  })
+
+  it("should render nothing more for an alert without an error", () => {
+    const resultat: ResultatAucuneOrganisation = { data: { email: "a@b.test", hote: "x.test", organisation: null } }
+    const sansAlerte = rendre(resultat).container.innerHTML
+    cleanup()
+    const { container } = render(
+      <AucuneOrganisation resultat={resultat} actionDeDeconnexion={vi.fn()} alerte={<p role="alert">En trop.</p>} />,
+    )
+
+    expect(container.innerHTML).toBe(sansAlerte)
+  })
 })
 
 describe("AucuneOrganisationChargement", () => {

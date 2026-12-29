@@ -1,11 +1,12 @@
 import type { ReactNode } from "react"
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { CommentThreadView, CommentView, NodeCommentsView } from "@otomata_tech/oto_platform/schemas"
 import { BulleDeBloc } from "../../packages/plateforme/ui/noeud/commentaires/bulle-de-bloc"
 import { BoutonDesCommentaires } from "../../packages/plateforme/ui/noeud/commentaires/bouton-des-commentaires"
 import { CorpsDesCommentaires, PanneauDesCommentaires } from "../../packages/plateforme/ui/noeud/commentaires/encart-commentaires"
 import { FournisseurDeCommentaires } from "../../packages/plateforme/ui/noeud/commentaires/fournisseur-de-commentaires"
+import { VEILLE_MS } from "../../packages/plateforme/ui/noeud/tour-de-veille"
 import { passageChoisi, plageDeLaCitation } from "../../packages/plateforme/ui/noeud/commentaires/passage"
 
 // L'écran des commentaires d'une page (parcours 5.4) : le bouton de l'en-tête et le panneau (D8), la carte d'un fil selon qui la lit, le champ et ses
@@ -307,6 +308,101 @@ describe("CarteDeFil", () => {
     fireEvent.click(within(lue).getByRole("button", { name: "Envoyer" }))
     expect(await within(lue).findByRole("alert")).toHaveTextContent("Ce fil est résolu : rouvrez-le pour y répondre.")
     expect(champ).toHaveValue("D'accord.")
+  })
+})
+
+describe("la veille des commentaires d'une page ouverte", () => {
+  let visibilite: DocumentVisibilityState = "visible"
+  /** Un tour de veille, puis les promesses de la lecture. */
+  const unTour = () => act(async () => vi.advanceTimersByTimeAsync(VEILLE_MS))
+  const arriver = async () => {
+    rendre(<BulleDeBloc bloc={BLOC} mots="Sans réponse 30 jours" />)
+    await act(async () => vi.advanceTimersByTimeAsync(0))
+  }
+  const reponseDeLAssistant = commentaire({ id: "c2", text: "Fait, trois occurrences.", viaAssistant: true, createdAt: "2026-11-10T10:00:00.000Z" })
+  beforeEach(() => {
+    vi.useFakeTimers()
+    visibilite = "visible"
+    vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibilite)
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.restoreAllMocks()
+  })
+
+  it("should show the threads and replies written elsewhere, on the panel, the button and the block, without a reload", async () => {
+    servir(vue([]))
+    await arriver()
+    servir(vue([fil({ comments: [commentaire(), reponseDeLAssistant] })]))
+    await unTour()
+    expect(screen.getByText("Fait, trois occurrences.")).toBeInTheDocument()
+    expect(boutonDesCommentaires()).toHaveAccessibleName("Commentaires, 1 fil ouvert")
+    expect(screen.queryByRole("status", { name: /charge/i })).toBeNull()
+  })
+
+  it("should read at once on coming back to the window, and nothing while the tab is hidden", async () => {
+    servir(vue([]))
+    await arriver()
+    fetchMock.mockClear()
+    visibilite = "hidden"
+    await unTour()
+    expect(fetchMock).not.toHaveBeenCalled()
+    visibilite = "visible"
+    servir(vue([fil()]))
+    await act(async () => {
+      fireEvent.focus(window)
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(screen.getByRole("article")).toBeInTheDocument()
+  })
+
+  it("should keep a thread unread that was on arrival, though the visit now counts", async () => {
+    servir(vue([fil({ unread: true })]))
+    await arriver()
+    servir(vue([fil({ unread: false, comments: [commentaire(), reponseDeLAssistant] })]))
+    await unTour()
+    expect(screen.getByText("Fait, trois occurrences.")).toBeInTheDocument()
+    expect(boutonDesCommentaires()).toHaveAttribute("data-non-lu")
+  })
+
+  it.each([
+    ["resolved", [fil({ status: "resolved", comments: [commentaire(), reponseDeLAssistant] })]],
+    ["deleted", []],
+  ])("should keep the reply being written in a thread %s elsewhere, then let the thread go", async (_cas, relus) => {
+    servir(vue([fil()]))
+    await arriver()
+    fireEvent.click(screen.getByRole("button", { name: "Répondre" }))
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Ma réponse en cours" } })
+    servir(vue(relus))
+    await unTour()
+    expect(screen.getByRole("textbox")).toHaveValue("Ma réponse en cours")
+    if (relus.length > 0) expect(screen.getByText("Fait, trois occurrences.")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Annuler" }))
+    await unTour()
+    expect(screen.queryByRole("article")).toBeNull()
+  })
+
+  it("should drop a background reading that left before a gesture of the person, and stay silent when one fails", async () => {
+    servir(vue([fil()]))
+    await arriver()
+    let rendreLaLecture: (reponse: Response) => void = () => {}
+    fetchMock.mockImplementation(async (_adresse, init) => {
+      if ((init?.method ?? "GET") === "GET") return new Promise<Response>((suite) => (rendreLaLecture = suite))
+      return reponse(200, { data: { thread: fil({ status: "resolved" }) } })
+    })
+    await unTour()
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Résoudre le fil" }))
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    await act(async () => {
+      rendreLaLecture(reponse(200, { data: vue([fil()]) }))
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    expect(screen.queryByRole("article")).toBeNull()
+    servir(reponse(500, { error: { code: "internal" } }))
+    await unTour()
+    expect(screen.queryByRole("alert")).toBeNull()
   })
 })
 

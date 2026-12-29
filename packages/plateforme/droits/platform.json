@@ -1032,6 +1032,9 @@
     "platform.publish_node(uuid,integer,timestamp with time zone,jsonb)": {
       "authenticated": ["EXECUTE"]
     },
+    "platform.purge_at_term()": {
+      "platform_server": ["EXECUTE"]
+    },
     "platform.purge_connector_sends()": {},
     "platform.purge_expired(integer,integer)": {},
     "platform.purge_pending_files(uuid)": {

@@ -13,12 +13,15 @@
 --
 -- 1. `purge_retention(jours du journal, jours des retours, mois du grand livre)` : `purge_expired` et `purge_usage`, aux
 --    durées de l'hôte, leurs bornes comprises (1 à 36 500 jours, 1 à 1 200 mois, 22023 sinon) ; une durée nulle laisse sa
---    table telle quelle. Puis, à chaque passage et sans durée, `purge_terms_agreements` et `purge_connector_sends`, dont
---    le terme est fixé par la base : les accords donnés avant un branchement et les envois depuis un compte hébergé.
---    Rend le nombre de lignes retirées par table. Ces quatre fonctions restent exécutables par aucun rôle de session. Plancher : sous le rôle du serveur, aucune durée sous 12 mois (365 jours pour
---    le journal, le journal de l'équipe plateforme et les retours, 12 mois pour le grand livre ; 22023 « below the server
---    floor » sinon), pour que l'URL de l'application ne suffise pas à vider le journal ou le grand livre. Une rétention
---    plus courte passe par la connexion du propriétaire, qui appelle `purge_expired` et `purge_usage`, sans plancher.
+--    table telle quelle. Rend le nombre de lignes retirées par table. Plancher : sous le rôle du serveur, aucune durée
+--    sous 12 mois (365 jours pour le journal, le journal de l'équipe plateforme et les retours, 12 mois pour le grand
+--    livre ; 22023 « below the server floor » sinon), pour que l'URL de l'application ne suffise pas à vider le journal
+--    ou le grand livre. Une rétention plus courte passe par la connexion du propriétaire, qui appelle `purge_expired` et
+--    `purge_usage`, sans plancher.
+--    `purge_at_term()` : `purge_terms_agreements` et `purge_connector_sends`, dont le terme est fixé par la base, à chaque
+--    passage et sans durée : les accords donnés avant un branchement et les envois depuis un compte hébergé. La commande
+--    l'appelle dans une seconde transaction : son échec n'annule pas la purge du journal. Les quatre fonctions appelées
+--    restent exécutables par aucun rôle de session.
 -- 2. L'email groupé des commentaires, en lecture (`stable`) : `comment_digest_pending()`, les commentaires des fils
 --    ouverts sur une page hors corbeille, de toutes les organisations, avec ce que lit `recipientsOf` et ceux à qui
 --    chacun est déjà parti (`mailed_to`) ; `comment_digest_members(organisations, personnes)`, l'email, le nom et le
@@ -27,12 +30,16 @@
 -- 3. L'email groupé des commentaires, en écriture, sur ses seules tables : `comment_digest_claim(organisation, personne,
 --    heure, échéance)` prend l'heure d'un membre si son dernier email la laisse partir ; `comment_digest_failed(…)` la
 --    rend et écrit au journal de l'équipe plateforme la seule ligne `cli` · `comments` · `notify` de l'échec, sans
---    adresse ; `comment_digest_mark(organisation, personne, commentaires, heure)` marque les commentaires envoyés.
+--    adresse ; `comment_digest_mark(organisation, personne, commentaires, heure)` marque les commentaires envoyés. Une
+--    organisation, un membre ou un commentaire supprimé au même instant n'arrête pas le passage : chacune verrouille
+--    d'abord l'organisation (`for key share`, dans l'ordre d'`org delete`, donc sans interblocage), puis les lignes que
+--    ses clés étrangères visent, et n'écrit rien pour ce qui n'existe plus ; une clé refusée malgré tout, ou un verrou
+--    attendu au-delà du `lock_timeout` de la session, rend de même « rien d'écrit » au lieu d'une erreur.
 -- Additive : aucune table, colonne, policy ni index ; aucune ligne réécrite. Le paquet sans elle échoue sur ces deux
 -- commandes seules ; un paquet plus ancien avec elle ne les appelle pas. Rien à relancer avant.
 
 CREATE FUNCTION platform.purge_retention(p_journal_days integer, p_feedback_days integer, p_usage_months integer)
-    RETURNS TABLE(journal bigint, admin_journal bigint, feedback bigint, usage bigint, disconnected bigint, never_connected bigint, sends bigint)
+    RETURNS TABLE(journal bigint, admin_journal bigint, feedback bigint, usage bigint)
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
     AS $$
@@ -53,14 +60,30 @@ begin
     select e.journal, e.admin_journal, e.feedback into v_journal, v_admin, v_feedback
       from platform.purge_expired(p_journal_days, p_feedback_days) e;
   end if;
-  return query
-    select v_journal, v_admin, v_feedback, platform.purge_usage(p_usage_months), t.disconnected, t.never_connected, platform.purge_connector_sends()
-      from platform.purge_terms_agreements() t;
+  return query select v_journal, v_admin, v_feedback, platform.purge_usage(p_usage_months);
 end
 $$;
 
 REVOKE ALL ON FUNCTION platform.purge_retention(p_journal_days integer, p_feedback_days integer, p_usage_months integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION platform.purge_retention(p_journal_days integer, p_feedback_days integer, p_usage_months integer) TO platform_server;
+
+CREATE FUNCTION platform.purge_at_term()
+    RETURNS TABLE(disconnected bigint, never_connected bigint, sends bigint)
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+#variable_conflict use_column
+begin
+  if (select auth.uid()) is not null then
+    raise exception 'server session without a person only' using errcode = '42501';
+  end if;
+  return query
+    select t.disconnected, t.never_connected, platform.purge_connector_sends() from platform.purge_terms_agreements() t;
+end
+$$;
+
+REVOKE ALL ON FUNCTION platform.purge_at_term() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION platform.purge_at_term() TO platform_server;
 
 -- Le propriétaire effectif d'une page est porté par elle ou par son ancêtre le plus proche, comme `platform.node_owner` ;
 -- un « Accès complet » vise une personne, son équipe ou toute l'organisation, sur la page ou un ancêtre. Un commentaire
@@ -177,7 +200,8 @@ REVOKE ALL ON FUNCTION platform.comment_digest_orgs(p_orgs uuid[]) FROM PUBLIC, 
 GRANT EXECUTE ON FUNCTION platform.comment_digest_orgs(p_orgs uuid[]) TO platform_server;
 
 -- Prend l'heure d'un membre en une instruction : `comment_mails` passe à `p_now` si son dernier email date d'avant
--- `p_due_before`. Faux sans ligne écrite : un autre passage vient de le servir, ou il n'est plus membre.
+-- `p_due_before`. Faux sans ligne écrite : un autre passage vient de le servir, il n'est plus membre, ou son
+-- organisation est supprimée au même instant.
 CREATE FUNCTION platform.comment_digest_claim(p_org uuid, p_user uuid, p_now timestamp with time zone, p_due_before timestamp with time zone)
     RETURNS boolean
     LANGUAGE plpgsql SECURITY DEFINER
@@ -187,10 +211,13 @@ begin
   if (select auth.uid()) is not null then
     raise exception 'server session without a person only' using errcode = '42501';
   end if;
+  perform 1 from platform.orgs g where g.id = p_org for key share;
   insert into platform.comment_mails as s (org_id, user_id, sent_at)
-  select m.org_id, m.user_id, p_now from platform.members m where m.org_id = p_org and m.user_id = p_user
+  select m.org_id, m.user_id, p_now from platform.members m where m.org_id = p_org and m.user_id = p_user for key share of m
   on conflict (org_id, user_id) do update set sent_at = excluded.sent_at where s.sent_at <= p_due_before;
   return found;
+exception when foreign_key_violation or lock_not_available then
+  return false;
 end
 $$;
 
@@ -198,7 +225,8 @@ REVOKE ALL ON FUNCTION platform.comment_digest_claim(p_org uuid, p_user uuid, p_
 GRANT EXECUTE ON FUNCTION platform.comment_digest_claim(p_org uuid, p_user uuid, p_now timestamp with time zone, p_due_before timestamp with time zone) TO platform_server;
 
 -- Un envoi en échec : l'heure prise à `p_now` revient à `p_previous` (supprimée s'il n'y en avait pas), et la ligne de
--- l'échec s'écrit au journal de l'équipe plateforme, la personne par son identifiant, l'erreur par son code.
+-- l'échec s'écrit au journal de l'équipe plateforme, la personne par son identifiant, l'erreur par son code. Rien pour
+-- une organisation supprimée pendant l'envoi : l'heure est partie avec elle.
 CREATE FUNCTION platform.comment_digest_failed(p_org uuid, p_user uuid, p_now timestamp with time zone, p_previous timestamp with time zone,
                                                p_error text, p_duration_ms integer)
     RETURNS void
@@ -209,6 +237,10 @@ begin
   if (select auth.uid()) is not null then
     raise exception 'server session without a person only' using errcode = '42501';
   end if;
+  perform 1 from platform.orgs g where g.id = p_org for key share;
+  if not found then
+    return;
+  end if;
   if p_previous is null then
     delete from platform.comment_mails s where s.org_id = p_org and s.user_id = p_user and s.sent_at = p_now;
   else
@@ -216,6 +248,8 @@ begin
   end if;
   insert into platform.admin_journal (org_id, method, tool, op, target, is_error, error, duration_ms)
   values (p_org, 'cli', 'comments', 'notify', 'user:' || p_user::text, true, p_error, p_duration_ms);
+exception when foreign_key_violation or lock_not_available then
+  return;
 end
 $$;
 
@@ -223,7 +257,8 @@ REVOKE ALL ON FUNCTION platform.comment_digest_failed(p_org uuid, p_user uuid, p
 GRANT EXECUTE ON FUNCTION platform.comment_digest_failed(p_org uuid, p_user uuid, p_now timestamp with time zone, p_previous timestamp with time zone, p_error text, p_duration_ms integer) TO platform_server;
 
 -- Marque les commentaires envoyés à un membre ; un commentaire supprimé entre-temps, ou une personne qui n'est plus
--- membre, n'écrit aucune ligne ; un commentaire déjà marqué reste tel quel. Rend le nombre de lignes écrites.
+-- membre, n'écrit aucune ligne, sans faire perdre la marque des autres (`for key share` relit la ligne après
+-- l'attente) ; un commentaire déjà marqué reste tel quel. Rend le nombre de lignes écrites.
 CREATE FUNCTION platform.comment_digest_mark(p_org uuid, p_user uuid, p_comments uuid[], p_now timestamp with time zone)
     RETURNS integer
     LANGUAGE plpgsql SECURITY DEFINER
@@ -235,13 +270,17 @@ begin
   if (select auth.uid()) is not null then
     raise exception 'server session without a person only' using errcode = '42501';
   end if;
+  perform 1 from platform.orgs g where g.id = p_org for key share;
   insert into platform.comment_mail_items (comment_id, user_id, org_id, sent_at)
   select c.id, m.user_id, c.org_id, p_now
     from platform.comments c join platform.members m on m.org_id = c.org_id and m.user_id = p_user
    where c.org_id = p_org and c.id = any (p_comments)
+     for key share of c, m
   on conflict do nothing;
   get diagnostics v_marked = row_count;
   return v_marked;
+exception when foreign_key_violation or lock_not_available then
+  return 0;
 end
 $$;
 
@@ -254,4 +293,4 @@ GRANT EXECUTE ON FUNCTION platform.comment_digest_mark(p_org uuid, p_user uuid, 
 --   drop function platform.comment_digest_claim(uuid, uuid, timestamptz, timestamptz) ;
 --   drop function platform.comment_digest_orgs(uuid[]) ; drop function platform.comment_digest_readers(uuid[], uuid[]) ;
 --   drop function platform.comment_digest_members(uuid[], uuid[]) ; drop function platform.comment_digest_pending() ;
---   drop function platform.purge_retention(integer, integer, integer).
+--   drop function platform.purge_at_term() ; drop function platform.purge_retention(integer, integer, integer).

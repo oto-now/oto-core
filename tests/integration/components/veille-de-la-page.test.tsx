@@ -7,7 +7,8 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ContexteDeRafraichissement } from "../../../packages/plateforme/ui/hote/rafraichir"
 import { FileDOperations, useFileDOperations } from "../../../packages/plateforme/ui/noeud/editeur/file-d-operations"
-import { VEILLE_MS, VeilleDeLaPage } from "../../../packages/plateforme/ui/noeud/veille-de-la-page"
+import { VEILLE_MS } from "../../../packages/plateforme/ui/noeud/tour-de-veille"
+import { VeilleDeLaPage } from "../../../packages/plateforme/ui/noeud/veille-de-la-page"
 
 const fetchMock = vi.fn<typeof fetch>()
 const rafraichir = vi.fn()

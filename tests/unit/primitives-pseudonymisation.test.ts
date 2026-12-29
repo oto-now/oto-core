@@ -236,7 +236,7 @@ describe("journal purge command", () => {
     ])
   })
 
-  it("should take --usage-months on the command line, and purge the ledger, the agreements and the sends at their term in one call, as the server without a person", async () => {
+  it("should take --usage-months on the command line, and purge the ledger, then the agreements and the sends at their term in their own transaction, as the server without a person", async () => {
     const run = spawnSync(process.execPath, [path.resolve(__dirname, "../../packages/plateforme/cli/bin.mjs"), "journal", "purge", "--usage-months", "12"], {
       encoding: "utf8",
       env: { ...process.env, PLATFORM_DATABASE_URL: undefined, PLATFORM_ADMIN_DATABASE_URL: undefined },
@@ -250,23 +250,56 @@ describe("journal purge command", () => {
     const sql = Object.assign(
       async (strings: TemplateStringsArray) => {
         queries.push(strings.join("?"))
-        return [{ journal: 0, admin_journal: 0, feedback: 0, usage: 3, disconnected: 2, never_connected: 1, sends: 4 }]
+        return [queries.at(-1)?.includes("purge_at_term") ? { disconnected: 2, never_connected: 1, sends: 4 } : { journal: 0, admin_journal: 0, feedback: 0, usage: 3 }]
       },
       { begin: async (fn: (tx: unknown) => Promise<unknown>) => fn(sql), end: async () => {} },
     )
+    const asServer = "select pg_catalog.set_config('role', 'platform_server', true), pg_catalog.set_config('request.jwt.claims', ?, true), pg_catalog.set_config('lock_timeout', ?, true)"
     const printed: string[] = []
     const connect = (() => sql) as unknown as typeof postgres
     expect(await purgeCommand({ dbUrl: "postgresql://platform_app@db.test/postgres", usageMonths: "12", print: (line) => printed.push(line), printError: (line) => printed.push(line), connect })).toBe(0)
     expect({ queries, printed }).toEqual({
       queries: [
-        "select pg_catalog.set_config('role', 'platform_server', true), pg_catalog.set_config('request.jwt.claims', ?, true)",
-        "select journal, admin_journal, feedback, usage, disconnected, never_connected, sends from platform.purge_retention(?::integer, ?::integer, ?::integer)",
+        asServer,
+        "select journal, admin_journal, feedback, usage from platform.purge_retention(?::integer, ?::integer, ?::integer)",
+        asServer,
+        "select disconnected, never_connected, sends from platform.purge_at_term()",
       ],
       printed: [
         "journal purge : 3 ligne(s) réglée(s) du grand livre retirée(s), au-delà de 12 mois après le mois facturé.",
         "journal purge : 2 accord(s) effacé(s), cinq ans après le débranchement ; 1 sans branchement, après 30 jours.",
         "journal purge : 4 envoi(s) depuis un compte hébergé retiré(s), à leur terme.",
       ],
+    })
+  })
+
+  it("should keep what the durations purged when the agreements and the sends fail, each in its own transaction", async () => {
+    const outcomes: string[] = []
+    const sql = Object.assign(
+      async (strings: TemplateStringsArray) => {
+        if (strings.join("?").includes("purge_at_term")) throw new Error("canceling statement due to lock timeout")
+        return [{ journal: 2, admin_journal: 1, feedback: 0, usage: 0 }]
+      },
+      {
+        begin: async (fn: (tx: unknown) => Promise<unknown>) => {
+          try {
+            const result = await fn(sql)
+            outcomes.push("committed")
+            return result
+          } catch (error) {
+            outcomes.push("rolled back")
+            throw error
+          }
+        },
+        end: async () => {},
+      },
+    )
+    const printed: string[] = []
+    const out = { print: (line: string) => printed.push(line), printError: (line: string) => printed.push(`error: ${line}`) }
+    expect(await purgeCommand({ dbUrl: "postgresql://platform_app@db.test/postgres", journalDays: "365", ...out, connect: (() => sql) as unknown as typeof postgres })).toBe(1)
+    expect({ outcomes, printed }).toEqual({
+      outcomes: ["committed", "rolled back"],
+      printed: ["journal purge : 2 ligne(s) du journal, 1 du journal de l'équipe plateforme, 0 retour(s) retirés.", "error: journal purge : canceling statement due to lock timeout"],
     })
   })
 

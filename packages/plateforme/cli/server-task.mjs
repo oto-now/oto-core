@@ -14,6 +14,8 @@ export const SERVER_URL_VARIABLE = 'PLATFORM_DATABASE_URL'
 
 /** Les claims d'une session du serveur sans personne : `auth.uid()` nul, comme `withRunnerSession`. */
 const RUNNER_CLAIMS = JSON.stringify({ role: 'platform_server' })
+/** L'attente d'un verrou, celle des sessions du serveur (`LOCK_TIMEOUT` de `server/sql.ts`) : une tâche n'attend pas sans fin. */
+const LOCK_TIMEOUT = '8s'
 /** Une base sur la même machine, seule jointe sans TLS : la règle de `server/sql.ts` pour la même URL. */
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
 /** Modes de l'URL plus stricts que `require` : ils vérifient aussi le certificat, ils sont gardés. */
@@ -82,7 +84,7 @@ export function connectTask(connect, { url, role, name }) {
 
 /**
  * Le geste d'une tâche, dans sa transaction : sous le rôle du serveur, elle devient `platform_server` sans personne
- * (`set_config` en local : le pooler rend la connexion sans la remettre à zéro) ; sur la connexion d'administration,
+ * (`set_config` en local : le pooler rend la connexion sans la remettre à zéro) et borne l'attente d'un verrou ; sur la connexion d'administration,
  * le propriétaire exécute les mêmes fonctions.
  * @param {import('postgres').Sql} sql
  * @param {'server' | 'admin'} role
@@ -92,7 +94,7 @@ export function taskSession(sql, role) {
   return (fn) =>
     sql.begin(async (tx) => {
       if (role === 'server') {
-        await tx`select pg_catalog.set_config('role', 'platform_server', true), pg_catalog.set_config('request.jwt.claims', ${RUNNER_CLAIMS}, true)`
+        await tx`select pg_catalog.set_config('role', 'platform_server', true), pg_catalog.set_config('request.jwt.claims', ${RUNNER_CLAIMS}, true), pg_catalog.set_config('lock_timeout', ${LOCK_TIMEOUT}, true)`
       }
       return fn(tx)
     })

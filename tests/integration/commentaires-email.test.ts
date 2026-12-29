@@ -88,6 +88,54 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     return { items: items.map((item) => item.comment_id).sort(), mailed: mailed.length > 0 }
   }
 
+  /** Un nouveau fil de Léa sur le dossier Ventes de `org`, que Claire mène. */
+  async function commentIn(org: SqlReferenceOrg, text: string): Promise<void> {
+    const lea = org.people.lea.id
+    const [thread] = await fx.admin<{ id: string }[]>`insert into platform.comment_threads (org_id, node_id, created_by) values (${org.org.id}, ${org.nodes.ventes}, ${lea}) returning id`
+    await fx.admin`insert into platform.comments (org_id, thread_id, author, text) values (${org.org.id}, ${thread.id}, ${lea}, ${text})`
+  }
+
+  /**
+   * La session d'un passage réduit à `orgIds`, qui joue `removal` au même instant que le premier appel de `fn` : la
+   * suppression est faite, pas encore validée, quand l'appel part ; elle l'est dès qu'il l'attend. `raced` : l'a-t-il attendue.
+   */
+  function racingSession(orgIds: string[], fn: string, removal: (tx: postgres.TransactionSql) => PromiseLike<unknown>) {
+    const run = taskSession(app, "server")
+    let started = false
+    let waited = false
+    let removed: Promise<unknown> = Promise.resolve()
+    const start = () =>
+      new Promise<void>((ready, failed) => {
+        removed = fx.admin.begin(async (tx) => {
+          await removal(tx)
+          ready()
+          for (let attempt = 0; attempt < 100 && !waited; attempt += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 20))
+            const [{ blocked }] = await tx<{ blocked: boolean }[]>`
+              select exists (select 1 from pg_catalog.pg_locks l where not l.granted and pg_catalog.pg_backend_pid() = any (pg_catalog.pg_blocking_pids(l.pid))) as blocked`
+            waited = blocked
+          }
+        })
+        removed.catch(failed)
+      })
+    const racing = (async (work: (tx: postgres.TransactionSql) => Promise<unknown>) =>
+      run(async (tx) => {
+        const spied = async (strings: TemplateStringsArray, ...values: never[]) => {
+          const query = strings.join("?")
+          if (!started && query.includes(`platform.${fn}(`)) {
+            started = true
+            await start()
+          }
+          const rows = await tx(strings, ...values)
+          return query.includes("comment_digest_pending") ? rows.filter((row) => orgIds.includes(row.org_id as string)) : rows
+        }
+        const result = await work(spied as unknown as postgres.TransactionSql)
+        await removed
+        return result
+      })) as unknown as ReturnType<typeof taskSession>
+    return { session: racing, raced: () => waited }
+  }
+
   /** La précondition de chaque cas : O sans fil ni email passé. */
   async function fresh(): Promise<void> {
     await fx.admin`delete from platform.comment_threads where org_id = ${o.org.id}`
@@ -290,6 +338,53 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     expect(JSON.stringify([lines, failed.errors])).not.toContain(claire.email)
     expect(to(replayed.mails, "claire").map((mail) => mail.subject)).toEqual(["Léa Roux a commenté « Devis type » · Acme Test"])
     expect(await stateOf("claire")).toEqual({ items: [comment], mailed: true })
+  })
+
+  // Une suppression au même instant que chaque écriture du passage : elle verrouille sa ligne, l'écriture de la tâche
+  // l'attend, puis la suppression est validée. Sans verrou ni clé refusée rattrapée, l'écriture lève 23503 et le passage
+  // s'arrête là : les organisations suivantes attendent l'heure d'après.
+  it.each([
+    { moment: "takes the hour of its member", fn: "comment_digest_claim", refused: false, mailed: false },
+    { moment: "records its failed sending", fn: "comment_digest_failed", refused: true, mailed: false },
+    { moment: "marks its comments", fn: "comment_digest_mark", refused: false, mailed: true },
+  ])("should serve the next organisation when one is deleted while the pass $moment", async ({ fn, refused, mailed }) => {
+    await fresh()
+    const doomed = await fx.buildReferenceOrg(o.people)
+    await commentIn(doomed, "Le dernier commentaire.")
+    const p = await page("Page de l'organisation suivante")
+    const { comment } = await post("lea", { path: p.path, text: "À lire malgré tout." })
+    const { session: racing, raced } = racingSession([doomed.org.id, o.org.id], fn, (tx) => tx`delete from platform.orgs where id = ${doomed.org.id}`)
+    const sent: Mail[] = []
+
+    const report = await notifyComments({
+      session: racing,
+      now: new Date(),
+      printError: () => {},
+      send: async (mail) => {
+        if (refused && mail.html.includes(doomed.host)) throw Object.assign(new Error("relay refused"), { code: "EENVELOPE", responseCode: 550 })
+        sent.push(mail)
+      },
+    })
+
+    expect(raced()).toBe(true)
+    expect(report).toEqual({ mails: mailed ? 2 : 1, comments: mailed ? 2 : 1, failures: refused ? 1 : 0 })
+    expect(sent.map((mail) => mail.html.includes(doomed.host))).toEqual(mailed ? [true, false] : [false])
+    expect(await stateOf("claire")).toEqual({ items: [comment], mailed: true })
+    expect(await fx.admin`select 1 from platform.orgs where id = ${doomed.org.id}`).toHaveLength(0)
+  })
+
+  it("should still mark the other comments when one of them is deleted while the pass marks them", async () => {
+    await fresh()
+    const p = await page("Page à deux commentaires")
+    const lost = await post("lea", { path: p.path, text: "Supprimé pendant le passage." })
+    const kept = await post("lea", { path: p.path, text: "Gardé." })
+    const { session: racing, raced } = racingSession([o.org.id], "comment_digest_mark", (tx) => tx`delete from platform.comments where id = ${lost.comment}`)
+
+    const report = await notifyComments({ session: racing, now: new Date(), printError: () => {}, send: async () => {} })
+
+    expect(raced()).toBe(true)
+    expect(report).toEqual({ mails: 1, comments: 2, failures: 0 })
+    expect(await stateOf("claire")).toEqual({ items: [kept.comment], mailed: true })
   })
 
   it("should tell the screen that an email will leave only when the host has a relay (AC4)", async () => {

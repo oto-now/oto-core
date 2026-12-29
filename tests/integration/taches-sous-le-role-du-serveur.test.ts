@@ -22,6 +22,7 @@ const suite = !sqlConfigured ? `${SUITE} (${SQL_SKIP_REASON})` : pending ? `${SU
 /** Les fonctions des deux tâches, par leur signature. */
 const TASK_FUNCTIONS = [
   "platform.purge_retention(integer,integer,integer)",
+  "platform.purge_at_term()",
   "platform.comment_digest_pending()",
   "platform.comment_digest_members(uuid[],uuid[])",
   "platform.comment_digest_readers(uuid[],uuid[])",
@@ -34,6 +35,7 @@ const TASK_FUNCTIONS = [
 /** Un appel de chaque fonction qui n'écrit rien, hors des accords et envois déjà à leur terme : aucune durée, aucun membre de ces identifiants. */
 const HARMLESS_CALLS = [
   "select * from platform.purge_retention(null, null, null)",
+  "select * from platform.purge_at_term()",
   "select count(*) from platform.comment_digest_pending()",
   "select * from platform.comment_digest_members('{}', '{}')",
   "select * from platform.comment_digest_readers('{}', '{}')",
@@ -162,13 +164,17 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 60_000 }, () => {
     await fx.admin.unsafe(JOURNAL_LINE, [o.org.id, "101 years"])
     await fx.admin.unsafe(JOURNAL_LINE, [o.org.id, "1 day"])
     // Un envoi au-delà de ses 90 jours, un autre en deçà : la purge des envois passe elle aussi par le rôle du serveur.
-    const send = (age: string) => fx.admin`
+    // Comptés dans la transaction qui les pose : validés, une autre suite de la même base peut déjà purger le premier.
+    const send = (tx: postgres.TransactionSql, age: string) => tx`
       insert into platform.connector_sends (id, org_id, user_id, account_id, connector, linked_id, function, kind, target_digest, reserved_at)
       values (gen_random_uuid(), ${o.org.id}, ${o.people.claire.id}, gen_random_uuid(), 'messagerie', 'tiers', 'chat.send', 'reply', 'cible', now() - ${age}::interval)`
-    await send("91 days")
-    await send("89 days")
-    const sendsOf = async () => (await fx.admin`select 1 from platform.connector_sends where org_id = ${o.org.id}`).length
-    expect(await sendsOf()).toBe(2)
+    const sendsOf = async (sql: postgres.Sql | postgres.TransactionSql = fx.admin) => (await sql`select 1 from platform.connector_sends where org_id = ${o.org.id}`).length
+    const posed = await fx.admin.begin(async (tx) => {
+      await send(tx, "91 days")
+      await send(tx, "89 days")
+      return sendsOf(tx)
+    })
+    expect(posed).toBe(2)
     const printed: string[] = []
     const out = { print: (line: string) => printed.push(line), printError: (line: string) => printed.push(`error: ${line}`) }
 

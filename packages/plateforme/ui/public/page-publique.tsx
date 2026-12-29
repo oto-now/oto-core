@@ -235,6 +235,7 @@ function Contenu({ vue, adresse, routeDesFichiers }: { vue: PublicNodeView; adre
   const racine = vue.node.path !== vue.root.path
   return (
     <>
+      {/* Sans fil d'Ariane, sous 640 px, la date passe sous le titre au lieu d'être recouverte par le bouton. */}
       <ScreenHeader
         breadcrumb={
           racine ? (
@@ -245,7 +246,7 @@ function Contenu({ vue, adresse, routeDesFichiers }: { vue: PublicNodeView; adre
         }
         icon={<GlypheDeNature nature={natureDuGenre(vue.node.kind)} taille="sm" />}
         title={vue.node.title}
-        meta={quand ? PAGE_PUBLIQUE.misAJour(quand) : undefined}
+        meta={quand ? <span data-entete-empile="etroit">{PAGE_PUBLIQUE.misAJour(quand)}</span> : undefined}
         actions={<Telechargement vue={vue} />}
       />
       {resumeMontre(vue.node.kind) && <p className="text-ink">{vue.node.summary}</p>}

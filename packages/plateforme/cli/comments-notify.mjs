@@ -100,8 +100,8 @@ function authorName(members, orgId, author) {
 
 /**
  * Prend l'heure d'une personne : `comment_mails` passe à `now` si son dernier email laisse partir le suivant
- * (`dueBefore`), en une instruction. Sans ligne rendue, un autre passage vient de la servir, ou elle n'est plus membre :
- * rien ne part. C'est ce qui tient « un par heure » entre deux commandes lancées ensemble.
+ * (`dueBefore`), en une instruction. Faux : un autre passage vient de la servir, elle n'est plus membre, ou son
+ * organisation vient d'être supprimée ; rien ne part, et le passage continue. C'est ce qui tient « un par heure » entre deux commandes lancées ensemble.
  */
 async function claimHour(session, { orgId, userId }, now) {
   const [row] = await session((sql) => sql`select platform.comment_digest_claim(${orgId}::uuid, ${userId}::uuid, ${now}::timestamptz, ${dueBefore(now)}::timestamptz) as claimed`)
@@ -111,7 +111,8 @@ async function claimHour(session, { orgId, userId }, now) {
 /**
  * Un envoi en échec : l'heure de la personne revient à ce qu'elle était (ses commentaires partiront au passage
  * suivant, aucun n'est marqué), et l'échec s'écrit au journal de l'équipe plateforme, la personne par son identifiant,
- * l'erreur par son seul code (`failureCode`) : ni adresse, ni message du relais.
+ * l'erreur par son seul code (`failureCode`) : ni adresse, ni message du relais. Rien pour une organisation supprimée
+ * pendant l'envoi.
  */
 async function recordFailure(session, { person, previous, now, error, started }) {
   const { orgId, userId } = person

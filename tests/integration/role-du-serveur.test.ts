@@ -146,6 +146,7 @@ const RESERVED: Record<string, string> = {
   "platform.read_usage(uuid,date)": "read for the host's server only: the quantities of an organisation, never readable by its members",
   // Les tâches planifiées du paquet sous le rôle du serveur (`20261229190000`) : en session du serveur sans personne seule.
   "platform.purge_retention(integer,integer,integer)": "the retention durations of the host, applied to every organisation by its scheduled task (journal purge)",
+  "platform.purge_at_term()": "no parameter: the agreements and the sends whose term the database fixes, in every organisation (journal purge)",
   "platform.comment_digest_pending()": "read for the scheduled task only: the open comments of every organisation (comments notify)",
   "platform.comment_digest_members(uuid[],uuid[])": "read for the scheduled task only: the address, name and last email of members (comments notify)",
   "platform.comment_digest_readers(uuid[],uuid[])": "read for the scheduled task only: who still reads which page (comments notify)",
