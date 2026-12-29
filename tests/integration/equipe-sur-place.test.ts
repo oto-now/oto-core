@@ -308,7 +308,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "folder turned into a team" : `f
   })
 
   it("should change no level of the existing teams: the former calculation and this one agree for every person and node", async () => {
-    const body = migration("20261229100000_platform_acces_de_l_equipe.sql")
+    const body = migration("20261229101500_v3_6_0.sql")
     const start = body.indexOf("CREATE OR REPLACE FUNCTION platform.node_level_of(p_user")
     const former = body.slice(start, body.indexOf("REVOKE ALL ON FUNCTION platform.node_level_of(", start)).replace("platform.node_level_of(", "pg_temp.node_level_before(")
     const scenarios: RuleSpec[][] = [
