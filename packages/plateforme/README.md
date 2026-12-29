@@ -802,7 +802,7 @@ registerConnectors([messagerie.connector], {
   règles de gestion et d'écriture, et chaque connecteur privé avec ses hôtes ; `--yes --by <email>`
   crée l'organisation, sous de nouveaux identifiants. Les personnes déjà connues de l'instance y entrent simples
   membres, sauf celles que `--admin <email>` nomme ; ni lien public, ni compte connecté, ni accès de l'équipe de
-  l'instance n'est repris. Prévoir environ 600 Mo de mémoire pour 200 000 blocs.
+  l'instance n'est repris. Prévoir environ 700 Mo de mémoire pour 200 000 blocs.
 - **Purge d'une version de connecteur privé** (un secret écrit par erreur dans une définition) : `pnpm exec oto-platform
   private-connector purge-version --org <slug> --namespace <custom_…> --version <n>` dit ce qui serait purgé ;
   `--yes --by <email>` remplace son document, et celui de ses copies au même contenu, par un tombeau vide et l'écrit au journal de l'équipe plateforme. La version
