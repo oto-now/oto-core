@@ -179,9 +179,6 @@ export function ImportDeFichier({ cible, fichier, fermer, termine }: ImportDeFic
   // Pendant un envoi, rien ne ferme le dialogue (« Annuler », Échap, clic sur le fond, « Fermer ») : il n'arrêterait
   // pas les requêtes déjà parties.
   const [occupe, setOccupe] = useState(false)
-  const fermerSiLibre = () => {
-    if (!occupe) fermer()
-  }
   const pied = (action: ReactNode) => (
     <div className="flex justify-end gap-2">
       <Button onClick={fermer} disabled={occupe}>
@@ -192,7 +189,7 @@ export function ImportDeFichier({ cible, fichier, fermer, termine }: ImportDeFic
   )
   const titre = cible.genre === "tableau" ? IMPORT.titreDans(cible.nom) : IMPORT.titre
   return (
-    <Dialog open onClose={fermerSiLibre} title={titre} size="lg" description={cible.genre === "tableau" ? LIMITES_DU_TABLEAU : LIMITES}>
+    <Dialog open onClose={fermer} retenu={occupe} title={titre} size="lg" description={cible.genre === "tableau" ? LIMITES_DU_TABLEAU : LIMITES}>
       <div className="flex flex-col gap-3">
         {!lu && <ZoneDeDepot limites={cible.genre === "tableau" ? LIMITES_DU_TABLEAU : LIMITES} choisir={(choisi) => void choisir(choisi)} />}
         <p role="status" className="oto-sr-only">
