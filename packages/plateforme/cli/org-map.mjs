@@ -128,6 +128,30 @@ export const EXPORTED = [
   table('platform_grants', { newKey: 'uuid', columns: cols('id org_id user_id granted_by granted_at expires_at revoked_at revoked_by reason user_email user_name'), people: ['user_id', 'granted_by', 'revoked_by'], refs: { org_id: 'orgs' }, load: { left: 'l’accès de l’équipe d’une instance ne passe pas à une autre' } }),
   table('sim_outbox', { newKey: 'sim', columns: cols('id org_id account_id connector function payload status created_by created_at sent_by sent_at'), follows: { account_id: 'accounts' }, people: ['created_by', 'sent_by'], refs: { org_id: 'orgs', account_id: 'accounts' } }),
   table('feedback', { columns: cols('org_id number user_id type target text state resolution handled_by handled_at created_at'), excluded: { ...left(WHY.computed, 'id'), ...left(WHY.conversation, 'ctx') }, people: ['user_id', 'handled_by'], refs: { org_id: 'orgs' }, load: { left: JOURNAL } }),
+  // Le relevé de consommation. Un compte personnel n'est pas désigné ; `quantity` ne part qu'une fois arrêtée (`org-scope.mjs`).
+  table('usage_ledger', {
+    key: ['call_id', 'unit'],
+    columns: cols('held_at settled_at org_id user_id account_id connector function unit quantity state'),
+    excluded: {
+      ...left(WHY.technical, 'call_id expires_at'),
+      worst: 'la réserve prise avant l’appel, une estimation et non une consommation',
+      settled_from: 'la façon dont l’instance a arrêté la quantité, propre à son fonctionnement',
+      client_key_bypassed: 'appel servi par la clé de l’instance alors que l’organisation avait un compte : propre à son fonctionnement',
+    },
+    cut: ['account_id'],
+    people: ['user_id'],
+    refs: { org_id: 'orgs', account_id: 'accounts' },
+    load: { left: 'l’instance d’arrivée n’a rien servi de ce passé' },
+  }),
+  // Les consultations, additionnées par page et par jour (`GROUPED`).
+  table('node_views', {
+    key: ['org_id', 'node_id', 'user_id', 'day'],
+    columns: cols('org_id node_id day views'),
+    excluded: { user_id: 'qui a lu quoi n’est pas dit', last_at: 'l’heure d’une lecture désignerait son lecteur' },
+    follows: { node_id: 'nodes' },
+    refs: { org_id: 'orgs', node_id: 'nodes' },
+    load: { left: 'les consultations restent celles de l’instance d’origine' },
+  }),
   // Les deux journaux : `target` ne reste que si elle désigne une page exportée, `called` nomme la fonction appelée (`org-scope.mjs`).
   table('journal', { columns: cols('ts org_id user_id team_id method tool target is_error duration_ms'), excluded: { ...left(WHY.computed, 'id'), ...left(WHY.conversation, 'ctx'), ...left(WHY.content, 'args error account_id args_chars result_chars'), ...left(WHY.device, 'host user_agent') }, people: ['user_id'], refs: { org_id: 'orgs', team_id: 'teams' }, load: { left: JOURNAL } }),
   table('admin_journal', { columns: cols('ts org_id user_id method tool op target is_error duration_ms'), excluded: { ...left(WHY.computed, 'id'), ...left(WHY.conversation, 'ctx'), ...left(WHY.content, 'args error args_chars result_chars'), ...left(WHY.device, 'host user_agent') }, people: ['user_id'], refs: { org_id: 'orgs' }, load: { left: JOURNAL } }),
@@ -135,6 +159,9 @@ export const EXPORTED = [
 
 /** Seules les lignes où la colonne vaut cette valeur s'exportent. @type {Record<string, { column: string, value: string }>} */
 export const ONLY = { files: { column: 'status', value: 'ready' } }
+
+/** Les tables dont seul un total part : une ligne par groupe. @type {Record<string, { by: string[], sum: string }>} */
+export const GROUPED = { node_views: { by: ['org_id', 'node_id', 'day'], sum: 'views' } }
 
 /** Les tables d'une organisation que l'export laisse, et pourquoi. @type {Record<string, string>} */
 export const LEFT = {
@@ -144,8 +171,6 @@ export const LEFT = {
   pseudonym_orgs: 'le sel de la pseudonymisation, un secret',
   ctx: 'les codes des conversations, qui ne servent plus',
   lexicon: 'les mots de la recherche, tirés du contenu exporté',
-  node_views: 'mesure de consultation, par personne et par jour',
-  usage_ledger: 'mesure de l’instance, qu’elle facture',
   jobs: 'tâches techniques en cours, chiffrées',
   comment_mails: 'suivi technique des courriels',
   comment_mail_items: 'suivi technique des courriels',

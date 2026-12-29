@@ -4,7 +4,7 @@
  * commande : `platform.node_owner` filtre par les organisations de l'appelant et ne rend rien sur une connexion
  * d'administration, ce qui ferait passer le Privé pour du partagé.
  */
-import { EXPORTED, ONLY } from './org-map.mjs'
+import { EXPORTED, GROUPED, ONLY } from './org-map.mjs'
 import { orgRowsWhere } from './org-tables.mjs'
 
 /** Niveaux remontés au plus : un arbre plus profond, ou une boucle, laisse le nœud sans propriétaire, et arrête l'export. */
@@ -15,7 +15,8 @@ export class OrgExportRefusal extends Error {}
 
 /**
  * @typedef {import('postgres').Sql} Sql
- * @typedef {{ org: string, nodes: string[], accounts: string[] }} Scope  les pages et les comptes dont le contenu part
+ * @typedef {{ org: string, nodes: string[], accounts: string[], person: string | null }} Scope  les pages et les comptes dont le
+ *   contenu part, et la personne d'un espace privé
  * @typedef {import('./org-map.mjs').ExportedTable} ExportedTable
  */
 
@@ -57,14 +58,14 @@ export async function splitScopes(sql, org) {
     nodes: { what: 'une page', rows: await effectiveOwners(sql, org) },
     accounts: { what: 'un compte', rows: await sql`select id, owner_kind as owner, owner_user_id as person from platform.accounts where org_id = ${org}` },
   }
-  const empty = () => ({ org, nodes: /** @type {string[]} */ ([]), accounts: /** @type {string[]} */ ([]) })
+  const empty = (/** @type {string | null} */ person = null) => ({ org, person, nodes: /** @type {string[]} */ ([]), accounts: /** @type {string[]} */ ([]) })
   const shared = empty()
   const spaces = new Map()
   const people = { nodes: new Set(), accounts: 0 }
   for (const kind of /** @type {const} */ (['nodes', 'accounts'])) {
     for (const row of owned[kind].rows) {
       const person = personOf(/** @type {any} */ (row), owned[kind].what)
-      if (person && !spaces.has(person)) spaces.set(person, empty())
+      if (person && !spaces.has(person)) spaces.set(person, empty(person))
       const scope = person ? spaces.get(person) : shared
       scope[kind].push(row.id)
       if (person && kind === 'nodes') people.nodes.add(person)
@@ -84,7 +85,7 @@ function followed(/** @type {Sql} */ sql, /** @type {string} */ column, /** @typ
 
 /**
  * Les lignes d'une table qui partent. Une ligne qui suit un contenu part si chaque contenu qu'elle désigne part, et si
- * elle en désigne un : sans aucun, rien ne dit à qui elle est.
+ * elle en désigne un : sans aucun, rien ne dit à qui elle est. Des retours, une personne n'a que les siens.
  * @param {Sql} sql
  * @param {ExportedTable} table
  * @param {Scope} scope
@@ -97,6 +98,7 @@ export function rowsWhere(sql, table, scope) {
   return sql`
     ${orgRowsWhere(sql, /** @type {any} */ (table), scope.org)}
     ${only ? sql`and t.${sql(only.column)} = ${only.value}` : sql``}
+    ${table.name === 'feedback' && scope.person ? sql`and t.user_id = ${scope.person}` : sql``}
     ${kept.length > 0 ? sql`and ${kept.reduce((all, one) => sql`${all} and ${one}`)} and (${some.reduce((all, one) => sql`${all} or ${one}`)})` : sql``}`
 }
 
@@ -127,6 +129,19 @@ function journalColumns(sql, scope) {
   }
 }
 
+/** La quantité d'un appel en cours est la réserve que l'instance a prise, pas une consommation : elle n'est pas dite. */
+const settledQuantity = (/** @type {Sql} */ sql) => sql`(case when t.state = 'settled' then t.quantity end)`
+
+/** Une table dont seul un total part (`GROUPED`) : une ligne par groupe, sans rien de ce qui a été additionné. */
+function groupedLines(/** @type {Sql} */ sql, /** @type {ExportedTable} */ table, /** @type {Scope} */ scope) {
+  const { by, sum } = GROUPED[table.name]
+  const group = by.map((column) => sql`t.${sql(column)}`).reduce((list, one) => sql`${list}, ${one}`)
+  return sql`
+    select to_json(r)::text as line
+      from (select ${group}, sum(t.${sql(sum)}) as ${sql(sum)} from ${sql(`platform.${table.name}`)} t
+             where ${rowsWhere(sql, table, scope)} group by ${group} order by ${group}) r`
+}
+
 /**
  * La lecture d'une table : une ligne JSON par enregistrement, écrite par la base (dates et nombres sans perte), dans
  * l'ordre de sa clé.
@@ -136,10 +151,11 @@ function journalColumns(sql, scope) {
  * @returns {import('postgres').PendingQuery<{ line: string }[]>}
  */
 export function tableLines(sql, table, scope) {
-  const judged = /journal$/.test(table.name) ? journalColumns(sql, scope) : {}
+  if (table.name in GROUPED) return groupedLines(sql, table, scope)
+  const judged = /journal$/.test(table.name) ? journalColumns(sql, scope) : table.name === 'usage_ledger' ? { quantity: settledQuantity(sql) } : {}
   const values = table.columns.map((column) => {
-    if (column in judged) return sql`${judged[/** @type {'target'} */ (column)]} as ${sql(column)}`
-    if (table.cut.includes(column)) return sql`case when t.${sql(column)} = any(${scope.nodes}::uuid[]) then t.${sql(column)} end as ${sql(column)}`
+    if (column in judged) return sql`${/** @type {any} */ (judged)[column]} as ${sql(column)}`
+    if (table.cut.includes(column)) return sql`case when t.${sql(column)} = any(${scope[table.refs[column] === 'accounts' ? 'accounts' : 'nodes']}::uuid[]) then t.${sql(column)} end as ${sql(column)}`
     return sql`t.${sql(column)}`
   })
   if ('called' in judged) values.push(sql`${judged.called} as called`)
@@ -160,14 +176,15 @@ export function tableLines(sql, table, scope) {
 export async function countLines(sql, tables, scope) {
   const counts = {}
   for (const table of tables) {
-    const [row] = await sql`select count(*)::int as count from ${sql(`platform.${table.name}`)} t where ${rowsWhere(sql, table, scope)}`
+    const counted = GROUPED[table.name] ? sql`count(distinct (${GROUPED[table.name].by.map((column) => sql`t.${sql(column)}`).reduce((list, one) => sql`${list}, ${one}`)}))` : sql`count(*)`
+    const [row] = await sql`select ${counted}::int as count from ${sql(`platform.${table.name}`)} t where ${rowsWhere(sql, table, scope)}`
     counts[table.name] = row.count
   }
   return counts
 }
 
-/** Les tables d'un dossier privé : celles qui suivent un contenu. */
-export const PRIVATE_TABLES = EXPORTED.filter((table) => Object.keys(table.follows).length > 0)
+/** Les tables d'un dossier privé : celles qui suivent un contenu, sans les consultations, et les retours de sa personne. */
+export const PRIVATE_TABLES = EXPORTED.filter((table) => table.name === 'feedback' || (Object.keys(table.follows).length > 0 && !(table.name in GROUPED)))
 
 /**
  * Les tables du dossier de l'organisation. Les retours n'y sont que si l'organisation les montre à ses administrateurs
