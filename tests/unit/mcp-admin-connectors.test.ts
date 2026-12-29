@@ -485,6 +485,23 @@ describe.skipIf(!sqlConfigured)(portable("admin_connector of the admin MCP (E08-
     })
   })
 
+  describe("admin_connector add_account_rule on the personal hosted account of another person", () => {
+    it("should set nothing, even for an administrator whom a rule lets manage it", async () => {
+      registerConnectors([hostedConnector("personal")])
+      await seed.admin`insert into platform.connectors (name, label) values ('personal', 'Hosted Crm') on conflict do nothing`
+      const [{ id }] = await seed.admin<{ id: string }[]>`
+        insert into platform.accounts (org_id, connector, owner_kind, owner_user_id, label, mode)
+        values (${admin.orgs.acme.id}, 'personal', 'user', ${admin.persons.claire.id}, 'Compte de Claire', 'reel') returning id`
+      undo.push(() => seed.admin`delete from platform.accounts where id = ${id}`)
+      await seed.admin`insert into platform.access_rules (org_id, account_id, subject_org, level) values (${admin.orgs.acme.id}, ${id}, true, 'manage')`
+      const { connector } = await session()
+      expect((await connector({ op: "add_account_rule", account: "Compte de Claire", subject: "team:conseil", level: "read" })).text).toBe(
+        "Only the person of account « Compte de Claire » can share it: it is their own account at Hosted Crm.",
+      )
+      expect(await seed.admin`select 1 from platform.access_rules where account_id = ${id}`).toHaveLength(1)
+    })
+  })
+
   describe("admin_connector accounts that are never shared", () => {
     const NEVER = "never"
     /** Le compte de Claire pour un connecteur dont les comptes ne se partagent jamais, une règle ancienne posée dessus. */

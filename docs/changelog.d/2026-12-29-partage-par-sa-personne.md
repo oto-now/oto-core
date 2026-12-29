@@ -1,0 +1,4 @@
+## [2026-12-29] — Connecteurs : un compte personnel hébergé ne se partage que par sa personne
+**Quoi :** `setAccountRule` refuse une règle sur le compte personnel d'un connecteur à `accountIdentity` à toute autre personne que la sienne, même quand une règle lui en donne la gestion (`forbidden`, `owner_only_share`) ; elle peut en retirer. Les autres connecteurs ne changent pas.
+**Pourquoi :** ce compte est celui de la personne chez le tiers ; elle seule décide qui s'en sert.
+**Fichiers :** `packages/plateforme/server/rules.ts`, `packages/plateforme/server/connectors/owner-only-share.ts`, `packages/plateforme/mcp/admin/tools/connector.ts`, `packages/plateforme/ui/admin/connecteurs/partage-du-connecteur.tsx`, `docs/conception/droits-d-acces.md`, `tests/integration/partage-par-sa-personne.test.ts`
