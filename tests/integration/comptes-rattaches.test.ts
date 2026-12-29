@@ -21,6 +21,7 @@ import type { Tx } from "../../packages/plateforme/server/sql"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import { resolveIdentity, type Identity } from "../../packages/plateforme/server/identity"
 import { fakeHostedLinks, hostedConnector, type FakeHostedAccount } from "../factories/described-connector"
+import { outcomes } from "../helpers/issues-du-journal"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
 import { createLocalFixtures, type LocalFixtures } from "../helpers/session-locale"
@@ -132,9 +133,9 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
       select id, label, owner_kind, mode, status, linked_id from platform.accounts
        where org_id = ${org.org.id} and connector = ${CONNECTOR} and owner_user_id = ${o.people[caller].id} order by created_at`
   const linkedRows = (id: string) => admin<{ org_id: string; owner_user_id: string }[]>`select org_id, owner_user_id from platform.accounts where connector = ${CONNECTOR} and linked_id = ${id}`
-  const journal = (tool: string, org = o) =>
-    admin<{ target: string | null; is_error: boolean; error: string | null; args: unknown }[]>`
-      select target, is_error, error, args from platform.journal where org_id = ${org.org.id} and tool = ${tool} order by id`
+  const journal = async (tool: string, org = o) =>
+    outcomes(await admin<{ method: string; target: string | null; is_error: boolean; error: string | null; args: unknown }[]>`
+      select method, target, is_error, error, args from platform.journal where org_id = ${org.org.id} and tool = ${tool} order by id`)
   const outcome = (location: URL) => [location.pathname, location.searchParams.get("hosted"), location.searchParams.get("reason") ?? location.searchParams.get("account")]
 
   beforeAll(async () => {
@@ -323,6 +324,9 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(await accountsOf("lea")).toEqual([{ id: expect.any(String), label: label("lea"), owner_kind: "user", mode: "reel", status: "active", linked_id: id }])
     expect((await lastRequest("lea")).consumed_at).not.toBeNull()
     expect((await journal("GET hosted-link/callback")).at(-1)).toMatchObject({ target: label("lea"), is_error: false, args: null })
+    // Le retour crée le compte : inscrit avant de partir, sans rien de ce que le tiers a passé.
+    const begun = await admin<{ args: unknown }[]>`select args from platform.journal where org_id = ${o.org.id} and tool = 'GET hosted-link/callback' and method = 'api:started' order by id`
+    expect(begun.at(-1)?.args).toEqual({ _started: expect.any(String) })
 
     // Son propre compte sert sans être nommé (§ Compte rattaché, À l'appel).
     const lea = person("lea", o)
@@ -714,7 +718,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect([plain.code, plain.message]).toEqual(["not_found", `Unknown function ${CONNECTOR}.post_entry: it engages or destroys, so it is served as ${served}. Call ${served}.`])
     expect(sent.filter((request) => request.url.endsWith("/entries"))).toHaveLength(1)
     const lines = await admin<{ target: string | null; is_error: boolean }[]>`
-      select target, is_error from platform.journal where org_id = ${o.org.id} and tool = 'call' and target like ${`%post_entry`} order by id`
+      select target, is_error from platform.journal where org_id = ${o.org.id} and method = 'api' and tool = 'call' and target like ${`%post_entry`} order by id`
     expect(lines.slice(-2)).toEqual([{ target: served, is_error: false }, { target: `${CONNECTOR}.post_entry`, is_error: true }])
   })
 })

@@ -18,6 +18,7 @@ import type { PlatformDb } from "../db"
 import { inTransaction } from "../errors"
 import { INSTANT } from "../feedback"
 import { displayArgs, errorCode, errorFor, hidesContent, hidesRefusal, spaceOnly, targetFor, type JournalReader } from "../journal-rows"
+import { isShownLine, isStartedLine } from "../journal-marks"
 import { opNamed, toolNamed } from "../journal-refusal"
 import { withheldLines, type Withheld } from "../journal-access"
 import { requireStaff, resolveAdminOrg, staffDirectory, type StaffCaller } from "./context"
@@ -40,6 +41,7 @@ type LogRow = {
   org_id: string | null
   target: string | null
   is_error: boolean
+  started: boolean
   error: string | null
   duration_ms: number | null
   args: Json | null
@@ -65,6 +67,8 @@ export type AdminLogEntry = {
   org: string | null
   target: string | null
   isError: boolean
+  /** Un geste commencé dont la fin est inconnue (`journal-marks.ts`) : ni réussi, ni refusé ; absent sinon. */
+  unfinished?: boolean
   error: string | null
   durationMs: number | null
   /** Les arguments masqués puis coupés, pour une session (`code`) seulement. */
@@ -146,14 +150,14 @@ export async function listAdminLog(db: PlatformDb, staff: StaffCaller, filters: 
   const since = new Date(Date.now() - filters.days * DAY_MS)
   const { data, withheld } = await inTransaction(db, "listAdminLog: admin_journal", async (sql) => {
     // Une organisation qui exige un second facteur ne se lit pas par le journal non plus : le filtre est dans la requête, avant la page.
-    const wanted = sql`j.ts >= ${since}
+    const wanted = sql`j.ts >= ${since} and ${isShownLine(sql, "admin_journal")}
          ${filters.orgId ? sql`and j.org_id = ${filters.orgId}` : sql``}
          ${filters.userId ? sql`and j.user_id = ${filters.userId}` : sql``}
          ${code ? sql`and j.ctx = ${code}` : sql``}`
     const closed = sql`j.org_id is not null and platform.second_factor_since(j.org_id) is not null`
     const read = await sql<{ row: LogRow }[]>`
       select (select to_json(r) from (select j.id, j.ts, j.user_id, j.method, j.ctx, j.tool, j.op, j.org_id, j.target,
-                                             j.is_error, j.error, j.duration_ms, j.args) r) as row
+                                             j.is_error, ${isStartedLine(sql)} as started, j.error, j.duration_ms, j.args) r) as row
         from platform.admin_journal j
        where ${wanted} ${db.secondFactor ? sql`` : sql`and not (${closed})`}
          ${cursor ? sql`and (j.ts, j.id) < (${cursor.ts}::text::timestamptz, ${cursor.id})` : sql``}
@@ -182,6 +186,7 @@ export async function listAdminLog(db: PlatformDb, staff: StaffCaller, filters: 
       org: row.org_id ? (slugs.get(row.org_id) ?? null) : null,
       target: pages.target.has(row.id) ? spaceOnly(targetOf(reader, row)) : targetOf(reader, row),
       isError: row.is_error,
+      ...(row.started ? { unfinished: true } : {}),
       error: hidden ? errorCode(row.error) : errorFor(reader, row.user_id, row.error),
       durationMs: row.duration_ms,
       ...(code ? { args: hidden ? null : displayArgs(row.args) } : {}),

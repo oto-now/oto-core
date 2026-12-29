@@ -30,6 +30,12 @@ export type PanneauDeConversationProps = {
   hrefDesAppelsSuivants: (curseur: string) => string
 }
 
+/** L'issue d'un appel ; un geste que rien n'achève n'est dit ni réussi, ni en échec. */
+function Issue({ appel }: { appel: JournalCall }) {
+  if (appel.unfinished) return <Badge tone="review">{ISSUES.inconnue}</Badge>
+  return appel.isError ? <Badge tone="fail">{ISSUES.echec}</Badge> : <Badge tone="ok">{ISSUES.reussi}</Badge>
+}
+
 function Appel({ appel }: { appel: JournalCall }) {
   return (
     <li className="flex flex-col gap-1">
@@ -37,7 +43,7 @@ function Appel({ appel }: { appel: JournalCall }) {
         {/* Le rang écrit : le reset du design system retire la numérotation des listes. */}
         <span className="oto-caption oto-num" aria-hidden="true">{`${appel.rank}.`}</span>
         <strong>{appel.target ? `${appel.tool} ${appel.target}` : appel.tool}</strong>
-        {appel.isError ? <Badge tone="fail">{ISSUES.echec}</Badge> : <Badge tone="ok">{ISSUES.reussi}</Badge>}
+        <Issue appel={appel} />
         <span className="oto-caption">{heureLisible(appel.ts) ?? ABSENT}</span>
         <span className="oto-caption">{`Durée : ${dureeLisible(appel.durationMs) ?? ABSENT}`}</span>
       </div>

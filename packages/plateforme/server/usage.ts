@@ -20,6 +20,7 @@ import { memberDirectory, teamRoster, type Membership, type RosterTeam } from ".
 import { inTransaction, PlatformError } from "./errors"
 import type { Identity } from "./identity"
 import { cut } from "./journal"
+import { isShownLine, startedMethod } from "./journal-marks"
 import { REFUSAL_KEY, targetNamed, UNKNOWN } from "./journal-refusal"
 import { existingFunctions } from "./journal-names"
 import { withheldLines } from "./journal-access"
@@ -62,7 +63,8 @@ export type UsageProcedures = ReadonlyMap<string, string | null>
 
 type UnmatchedItem = { ctx: string; at: string; userId: string | null; host: string | null }
 
-export type UsageAggregate = Pick<UsageSummary, "totals" | "procedures" | "functions"> & {
+export type UsageAggregate = Pick<UsageSummary, "procedures" | "functions"> & {
+  totals: Omit<UsageSummary["totals"], "unfinished">
   unmatched: { count: number; items: UnmatchedItem[] }
 }
 
@@ -220,6 +222,16 @@ async function windowLines(db: PlatformDb, identity: Identity, request: LinesReq
   return rows.map(({ row }) => row)
 }
 
+/** Les gestes de la fenêtre commencés que rien n'achève (`journal-marks.ts`) : hors des appels, dont l'issue est connue. */
+async function unfinishedCalls(db: PlatformDb, identity: Identity, request: LinesRequest): Promise<number> {
+  if (request.userIds?.length === 0) return 0
+  const [row] = await inTransaction(db, "usageSummary: unfinished", (sql) => sql<{ count: number }[]>`
+    select count(*)::int as count from platform.journal j
+    where j.org_id = ${identity.org.id} and j.method = ${startedMethod("tools/call")} and j.ts >= ${new Date(request.since)} and ${isShownLine(sql, "journal")}
+      ${request.userIds ? sql`and j.user_id = any(${request.userIds})` : sql``}`)
+  return row?.count ?? 0
+}
+
 /**
  * Les procédures de l'organisation parmi les cibles de `context` et de `read` qui ont la forme d'un chemin (la phrase
  * d'une ligne ancienne ne va jamais dans un filtre), en une lecture, aucune pour une liste vide ; niveaux de
@@ -295,8 +307,9 @@ async function summaryOf(db: PlatformDb, identity: Identity, query: UsageQuery):
   const [directory, roster] = await Promise.all([memberDirectory(db, identity.org.id), teamRoster(db, identity.org.id)])
   const names = new Map(directory.map((person) => [person.userId, person.name]))
   const team = query.team ? teamOf(roster, names, query.team) : null
-  const [read, statistics] = await Promise.all([
+  const [read, unfinished, statistics] = await Promise.all([
     windowLines(db, identity, { since, userIds: team?.userIds ?? null }),
+    unfinishedCalls(db, identity, { since, userIds: team?.userIds ?? null }),
     usageStatistics(db, identity, { since: new Date(since), now, roster, directory, team }),
   ])
   const truncated = read.length > USAGE_MAX_LINES
@@ -323,7 +336,7 @@ async function summaryOf(db: PlatformDb, identity: Identity, query: UsageQuery):
     team: team ? { id: team.id, name: team.name } : null,
     truncated,
     coveredFrom: truncated ? (lines.at(-1)?.ts ?? null) : null,
-    totals: aggregate.totals,
+    totals: { ...aggregate.totals, unfinished },
     procedures: aggregate.procedures,
     functions: aggregate.functions,
     unmatched: {

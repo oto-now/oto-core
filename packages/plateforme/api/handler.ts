@@ -1,7 +1,7 @@
 // Porte HTTP du paquet : `/api/platform/<ressource>[/<paramètres>]` (H03, H06). La route de
 // l'hôte délègue ici avec le jeton de sa session ; chaque ressource délègue à ses services.
 // Réponses `{ data }` ou `{ error: { code, message, details? } }`, au statut de `HTTP_STATUS`
-// (H04). Une ligne de journal par mutation, écrite après la réponse (H07).
+// (H04). Une ligne de journal par mutation, écrite sans retenir la réponse (H07).
 import type { VerifyToken } from "../mcp/auth"
 import type { SignupOptions } from "../server/admin/signup"
 import { FILE_ADDRESS, PLATFORM_API_PREFIX } from "../schemas/api"
@@ -11,6 +11,8 @@ import type { PlatformDb } from "../server/db"
 import { PlatformError } from "../server/errors"
 import type { Identity, OrgLinks, ServedHost, ServedOrg } from "../server/identity"
 import { wellFormed, writeJournal } from "../server/journal"
+import { launched } from "../server/journal-live"
+import { startGesture } from "../server/journal-started"
 import { brandRoutes } from "./brand"
 import { cellRoutes } from "./cell"
 import { commentsRoutes, commentThreadsRoutes } from "./comments"
@@ -38,7 +40,7 @@ import { trashRoutes } from "./trash"
 import { isUploadFormRoute, isUploadRoute, uploadFormResponse, uploadResponse } from "./uploads"
 import { tablesRoutes } from "./tables"
 import { teamsRoutes } from "./teams"
-import { journaled, targetOf } from "./journaled"
+import { journaled, journalLine, startedLine, targetOf, type Served } from "./journaled"
 import { transitFilesRoutes } from "./transit-files"
 import {
   accountCreationRoute,
@@ -287,42 +289,18 @@ function matchRoute(segments: readonly string[], method: string): MatchedRoute |
   }
 }
 
-type JournalLine = {
-  org_id: string
-  user_id: string
-  method: "api"
-  tool: string
-  target: string | null
-  team_id: string | null
-  args: Json | null
-  is_error: boolean
-  error: string | null
-  duration_ms: number
-  user_agent: string | null
-  ctx: null
-  host: null
-}
-
 /** Une redirection sans corps, jamais gardée par un cache (E10-S02, AC-a5) : une adresse signée pour 60 s, ou `/f/<id>`. */
 function redirection(location: string, status: number): Response {
   return new Response(null, { status, headers: { Location: location, "Cache-Control": "private, no-store" } })
 }
 
-type Served = {
-  response: Response
-  failure: PlatformError | null
-  target: string | null
-  teamId: string | null
-  args: Json | null
-  /** Voir `journaled`. */
-  error: string | null
-}
-
-async function serve(match: MatchedRoute, context: Omit<RouteContext, "params" | "body">): Promise<Served> {
+/** `begin` : pour une route journalisée, écrit la ligne « commencé » avant le service ; elle lève, et rien n'est fait, quand la ligne ne s'écrit pas. */
+async function serve(match: MatchedRoute, context: Omit<RouteContext, "params" | "body">, begin?: (body: Json | undefined, target: string | null) => Promise<void>): Promise<Served> {
   const { request, db, identity } = context
   let body: Json | undefined
   try {
     if (request.method === "POST" || request.method === "PATCH") body = await readJson(request)
+    await begin?.(body, await targetOf(match.route, { params: match.params, body, db, identity }))
     const result = await match.route.handle({ ...context, params: match.params, body })
     const failure = result.journal?.error ?? null
     const lined = journaled(match.route, { params: match.params, body, data: result.data }, failure, result.journal?.target ?? (await targetOf(match.route, { params: match.params, body, db, identity })))
@@ -344,28 +322,10 @@ async function serve(match: MatchedRoute, context: Omit<RouteContext, "params" |
   }
 }
 
-function journalLine(served: Served, request: { method: string; tool: string; identity: Identity; started: number; userAgent: string | null }): JournalLine {
-  return {
-    org_id: request.identity.org.id,
-    user_id: request.identity.user.id,
-    method: "api",
-    tool: request.tool,
-    target: served.target,
-    team_id: served.teamId,
-    args: request.method === "DELETE" ? null : served.args,
-    is_error: served.failure !== null,
-    error: served.error,
-    duration_ms: Date.now() - request.started,
-    user_agent: request.userAgent,
-    ctx: null,
-    host: null,
-  }
-}
-
 /**
  * La porte : jeton vérifié, origine contrôlée pour les mutations, route, identité par l'adresse,
- * service, réponse ; puis la ligne de journal d'une mutation, confiée à `defer` pour partir après
- * la réponse. Sans `defer`, la promesse n'est pas attendue ; son échec part au log serveur.
+ * service, réponse. Une mutation est journalisée avant de partir (`journal-started.ts`), puis par la ligne de son issue,
+ * que la réponse n'attend pas : `defer` la laisse finir ; son échec part au log serveur.
  */
 export async function handlePlateforme(request: Request, options: PlatformRequestOptions): Promise<Response> {
   // Avant toute validation : chez un hôte empaqueté, Zod n'a pas ses messages (`schemas/zod-messages.ts`).
@@ -419,14 +379,18 @@ export async function handlePlateforme(request: Request, options: PlatformReques
     }
 
     const links = await requestLinks(options, key, identity.org)
-    const served = await serve(match, { db, identity, request, origin, linkOrigin: links.origin, ...(links.params ? { linkParams: links.params } : {}), defer: options.defer })
-    if (MUTATIONS.has(method) || match.route.journaled) {
-      const userAgent = request.headers.get("user-agent")
-      const line = journalLine(served, { method, tool: match.tool, identity, started, userAgent })
+    const context = { db, identity, request, origin, linkOrigin: links.origin, ...(links.params ? { linkParams: links.params } : {}), defer: options.defer }
+    const called = { method, tool: match.tool, identity, started, userAgent: request.headers.get("user-agent") }
+    const journals = MUTATIONS.has(method) || match.route.journaled === true
+    let mark: string | undefined
+    const begin = async (body: Json | undefined, target: string | null) => {
+      mark = await startGesture(db, startedLine(body, target, called))
+    }
+    const served = await serve(match, context, journals ? begin : undefined)
+    if (journals) {
+      const line = { ...journalLine(served, called), started: mark }
       // L'écrivain commun des portes (H07) : il ne lève jamais, un journal en panne ne change rien.
-      const task = () => writeJournal(db, [line])
-      if (options.defer) options.defer(task)
-      else void task()
+      void launched(() => writeJournal(db, [line]), options.defer)
     }
     return served.response
   } catch (error) {

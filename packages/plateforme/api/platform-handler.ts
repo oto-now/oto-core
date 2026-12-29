@@ -1,8 +1,8 @@
 // Toutes les portes HTTP du paquet derrière un seul gestionnaire `(Request) => Promise<Response>`, pour un hôte qui
 // n'est pas Next (un serveur Fastify, ou `node:http`) : `docs/conception/portes-http-hors-next.md`. Une application Next
 // monte chaque porte par sa route (`src/app/`) ; sans ce module, un autre hôte recopiait l'aiguillage des chemins, les
-// 405 et le travail après la réponse, que Next tient par `after` : sans lui, le journal du MCP partirait avant la fin
-// du flux de la réponse, que ses outils remplissent encore. Le gestionnaire ne pose aucun contrôle de l'hôte : celui-ci
+// 405 et le travail après la réponse, que Next tient par `after` : il garde le processus en vie jusqu'à la
+// dernière ligne du journal, quand des outils tournent encore après la réponse. Le gestionnaire ne pose aucun contrôle de l'hôte : celui-ci
 // place les siens avant de l'appeler.
 import { handleAdminMcp } from "../mcp/admin/handler"
 import { makeVerifyToken, type VerifyToken } from "../mcp/auth"

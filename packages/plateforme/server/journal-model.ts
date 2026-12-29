@@ -75,13 +75,20 @@ function summaryText(summary: ConversationSummary): string {
     ...routing(summary),
     counted(summary.calls, "call"),
     counted(summary.errors, "error"),
+    ...unfinishedText(summary),
   ].join(" · ")
 }
 
+/** L'issue d'un geste commencé que rien n'achève : ni réussi, ni refusé. `admin_journal` la dit de même. */
+export const UNFINISHED = "STARTED, end unknown (it may or may not have been done: check before retrying)"
+
+/** « 1 started, end unknown » : les gestes d'une conversation dont la fin est inconnue, s'il y en a. */
+export const unfinishedText = (summary: ConversationSummary): string[] => (summary.unfinished ? [`${formatCount(summary.unfinished)} started, end unknown`] : [])
+
 /** Les champs d'une conversation servis au modèle, par `read journal` et par `admin_journal`. */
 export function summaryData(summary: ConversationSummary): Record<string, unknown> {
-  const { ctx, userName, host, startedAt, lastAt, procedurePath, request, calls, errors } = summary
-  return { ctx, person: userName, host, started_at: startedAt, last_at: lastAt, procedure: procedurePath, request, calls, errors }
+  const { ctx, userName, host, startedAt, lastAt, procedurePath, request, calls, errors, unfinished } = summary
+  return { ctx, person: userName, host, started_at: startedAt, last_at: lastAt, procedure: procedurePath, request, calls, errors, ...(unfinished ? { unfinished } : {}) }
 }
 
 const duration = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`)
@@ -96,16 +103,16 @@ function callLines(call: JournalCall): string[] {
     ...(call.teamName ? [`team ${call.teamName}`] : []),
     ...(call.accountLabel ? [`account ${call.accountLabel}`] : []),
     ...(call.durationMs === null ? [] : [duration(call.durationMs)]),
-    call.isError ? `ERROR${call.error ? ` ${oneLine(call.error)}` : ""}` : "OK",
+    call.unfinished ? UNFINISHED : call.isError ? `ERROR${call.error ? ` ${oneLine(call.error)}` : ""}` : "OK",
   ].join(" · ")
-  if (!call.isError) return [line]
+  if (!call.isError && !call.unfinished) return [line]
   return [line, `   ${call.hidden ? HIDDEN_ARGS : `args ${JSON.stringify(call.args)}`}`]
 }
 
-/** Les champs d'un appel servis au modèle, sans son rang : `read journal` le met en tête, `admin_journal` ne le sert pas. */
+/** Les champs d'un appel servis au modèle (`is_error` nul et `unfinished` pour une fin inconnue), sans son rang : `read journal` le met en tête, `admin_journal` ne le sert pas. */
 export function callData(call: JournalCall): Record<string, unknown> {
-  const { ts, tool, target, teamName, accountLabel, durationMs, isError, error, args, hidden } = call
-  const data = { at: ts, tool, target, team: teamName, account: accountLabel, duration_ms: durationMs, is_error: isError, error, args }
+  const { ts, tool, target, teamName, accountLabel, durationMs, isError, unfinished, error, args, hidden } = call
+  const data = { at: ts, tool, target, team: teamName, account: accountLabel, duration_ms: durationMs, is_error: unfinished ? null : isError, ...(unfinished ? { unfinished } : {}), error, args }
   return hidden ? { ...data, args_hidden: true } : data
 }
 

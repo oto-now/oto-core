@@ -88,7 +88,7 @@ describe.skipIf(!sqlConfigured)(portable(SUITE), { timeout: NETWORK_TIMEOUT }, (
     expect(domains).toEqual([{ host }])
 
     await session.flush()
-    const lines = await admin`select tool, op, org_id, is_error, error from platform.admin_journal where user_id = ${staff.id} order by id`
+    const lines = await admin`select tool, op, org_id, is_error, error from platform.admin_journal where user_id = ${staff.id} and method = 'tools/call' order by id`
     expect(lines).toEqual([
       { tool: "admin_context", op: "ctx", org_id: null, is_error: false, error: null },
       { tool: "admin_org", op: "create", org_id: null, is_error: true, error: `conflict: Slug ${taken.slug} is already taken. Pick another slug.` },

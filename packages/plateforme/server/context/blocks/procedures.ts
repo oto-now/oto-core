@@ -12,6 +12,7 @@ import { ACCESS_LEVELS, isOrgAdmin, leadsTeam, nodeLevels } from "../../access"
 import type { PlatformDb } from "../../db"
 import { inTransaction, READ_PAGE_ROWS } from "../../errors"
 import type { Identity } from "../../identity"
+import { isFinishedLine } from "../../journal-marks"
 import { daysAgo } from "../engine"
 import { byPath } from "./contexts"
 
@@ -42,16 +43,16 @@ async function usageByPath(db: PlatformDb, identity: Identity): Promise<Map<stri
   const reads = await inTransaction(db, "context: journal usage", (sql) => {
     const queries = [
       sql<UsageLine[]>`
-        select id, target from platform.journal
-         where org_id = ${org} and ts >= ${since} and target is not null and user_id = ${identity.user.id}
-         order by ts desc
+        select j.id, j.target from platform.journal j
+         where j.org_id = ${org} and j.ts >= ${since} and j.target is not null and ${isFinishedLine(sql)} and j.user_id = ${identity.user.id}
+         order by j.ts desc
          limit ${READ_PAGE_ROWS}`,
     ]
     if (teams.length > 0) {
       queries.push(sql<UsageLine[]>`
-        select id, target from platform.journal
-         where org_id = ${org} and ts >= ${since} and target is not null and team_id = any(${teams})
-         order by ts desc
+        select j.id, j.target from platform.journal j
+         where j.org_id = ${org} and j.ts >= ${since} and j.target is not null and ${isFinishedLine(sql)} and j.team_id = any(${teams})
+         order by j.ts desc
          limit ${READ_PAGE_ROWS}`)
     }
     return Promise.all(queries)

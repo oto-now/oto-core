@@ -202,6 +202,15 @@ export function runsByRead(fn: CatalogFunction): boolean {
   return true
 }
 
+/**
+ * Une fonction dont l'appel est un geste, journalisé avant de partir (`journal-started.ts`) : elle écrit, envoie ou
+ * détruit par sa classe ou son espace `<connecteur>_act`, ou, native, n'est pas dans la liste fermée des lectures sans effet.
+ */
+export function isGesture(fn: CatalogFunction): boolean {
+  if (fn.class !== "read" || (fn.name.split(".")[0] ?? "").endsWith(ACT_SUFFIX)) return true
+  return fn.origin === "paquet" && !NATIVE_READ_RUNS.has(fn.name)
+}
+
 /** Nom de fonction (`table.rows`) plutôt que chemin de nœud (`ventes/relance_devis`). */
 export function looksLikeFunction(path: string): boolean {
   return /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/.test(path.trim())

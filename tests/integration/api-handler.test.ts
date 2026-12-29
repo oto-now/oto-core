@@ -17,6 +17,7 @@ import { writeNode } from "../../packages/plateforme/server/nodes/write"
 import { TEAMS } from "../helpers/reference-org"
 import { seedReferenceOrg, type ReferenceOrgSql } from "../helpers/reference-org-sql"
 import { seedWithAdmin, SQL_SKIP_REASON, sqlConfigured, type SeededData } from "../helpers/sql"
+import { outcomes } from "../helpers/issues-du-journal"
 
 // Le client que la porte construit : celui de l'appelant que le vérificateur lui a rendu, face SQL seule.
 vi.mock("../../packages/plateforme/server/db", async (importOriginal) => {
@@ -117,22 +118,22 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
   })
 
   /** Les lignes de O, dans l'ordre d'écriture. */
-  const lines = () =>
-    seed.admin<JournalLine[]>`select org_id, user_id, method, tool, target, team_id, args, is_error, error, duration_ms, user_agent, ctx, host
-                              from platform.journal where org_id = ${ref.org.id} order by id`
+  const lines = async () =>
+    outcomes(await seed.admin<JournalLine[]>`select org_id, user_id, method, tool, target, team_id, args, is_error, error, duration_ms, user_agent, ctx, host
+                              from platform.journal where org_id = ${ref.org.id} order by id`)
 
   /** La dernière ligne écrite pour O. */
   const lastLine = async () => (await lines()).at(-1)
 
   describe("handlePlateforme journal (AC21)", () => {
-    it("should write the line of a mutation only when the deferred task runs", async () => {
+    it("should write the line of a mutation without waiting for the deferred task, which only holds the host until it is written", async () => {
       vi.mocked(inviteMember).mockResolvedValue({
         invitation: { id: INVITATION_ID, email: "a@x.test", role: "member", teamId, teamIds: [teamId], expiresAt: "2026-10-01T00:00:00Z" },
         emailed: true,
       })
       const { tasks } = await call(request("POST", "invitations", { body: JSON.stringify({ email: "A@x.test", teamId }) }))
       expect(tasks).toHaveLength(1)
-      expect(await lines()).toEqual([])
+      await vi.waitFor(async () => expect(await lines()).toHaveLength(1))
 
       await tasks[0]()
       const written = await lines()
@@ -188,15 +189,19 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
       expect((await lastLine())?.args).toEqual({ _truncated: true, head: JSON.stringify({ ...args, api_key: "[masked]", password: "[masked]" }).slice(0, 2048) })
     })
 
-    it("should keep the response unchanged when the journal write fails", async () => {
+    it("should do nothing when the gesture cannot be recorded first, and say so", async () => {
       // Une identité dans P, dont Ada n'est pas membre : la base refuse sa ligne (`journal_insert_own`, 42501).
       const log = vi.spyOn(console, "error").mockImplementation(() => {})
       vi.mocked(resolveIdentity).mockResolvedValue({ ...identity, org: { ...identity.org, id: ref.other.id } })
       vi.mocked(revokeInvitation).mockResolvedValue({ id: INVITATION_ID, state: "revoked", teamId: null })
+      vi.mocked(revokeInvitation).mockClear()
       const { response, body, tasks } = await call(request("DELETE", `invitations/${INVITATION_ID}`))
+      // La ligne de l'issue ne s'écrit pas non plus : elle ne lève jamais.
       await expect(tasks[0]()).resolves.toBeUndefined()
-      expect(response.status).toBe(200)
-      expect(body.data.invitation.id).toBe(INVITATION_ID)
+      expect(response.status).toBe(500)
+      expect(body.error).toMatchObject({ code: "internal", message: expect.stringMatching(/^Nothing was done: /) })
+      expect(revokeInvitation).not.toHaveBeenCalled()
+      expect(log).toHaveBeenCalledWith("[platform] journal: gesture not recorded, not run", "42501")
       expect(log).toHaveBeenCalledWith("[platform] journal: insert failed", "42501")
       expect(await seed.admin`select id from platform.journal where org_id = ${ref.other.id} and user_id = ${identity.user.id}`).toEqual([])
     })

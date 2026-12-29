@@ -26,6 +26,9 @@ import { admittedType, requireStore } from "./files/service"
 import { identityInOrg, resolveOrg, type Identity, type IdentityOrg, type OrgKey } from "./identity"
 import { orgStorageQuota } from "./limits"
 import { clip, journalError, MAX_TARGET_CHARS, wellFormed, writeJournal, type JournalEntry } from "./journal"
+import { launched } from "./journal-live"
+import { startedMethod } from "./journal-marks"
+import { startGesture } from "./journal-started"
 import { checkDestination, writeUpload, type UploadResult, type UploadTicket } from "./uploads-write"
 
 export { checkDestination, type UploadResult, type UploadTicket } from "./uploads-write"
@@ -150,32 +153,38 @@ export type UploadRequest = {
   defer?: (task: () => Promise<void>) => void
 }
 
-/**
- * La ligne de journal d'un envoi qui a servi son ticket (AC-f9) : sous le `ctx` du ticket, `method` `api`, `tool`
- * `uploads`, la cible, et `{ kind, mode, bytes }` en arguments, jamais le jeton ; l'issue et sa durée.
- */
-function journalUpload(db: PlatformDb, identity: Identity, sent: { ticket: UploadTicket; request: UploadRequest }, outcome: { started: number; target: string; failure: unknown }): Promise<void> {
-  const { ticket, request } = sent
-  const failure = outcome.failure === null ? null : isPlatformError(outcome.failure) ? outcome.failure : new PlatformError("internal", "Internal error.")
-  const line: JournalEntry = {
+/** Ce que gardent d'un envoi la ligne « commencé » et celle de son issue. */
+function uploadLine(identity: Identity, { ticket, request }: { ticket: UploadTicket; request: UploadRequest }, target: string): Omit<JournalEntry, "method"> {
+  return {
     org_id: identity.org.id,
     user_id: identity.user.id,
-    method: "api",
     tool: "uploads",
-    target: clip(outcome.target, MAX_TARGET_CHARS),
+    target: clip(target, MAX_TARGET_CHARS),
     args: { kind: ticket.kind, mode: ticket.mode, bytes: request.bytes.byteLength },
-    is_error: failure !== null,
-    error: failure ? journalError(failure.code, failure.message) : null,
-    duration_ms: Date.now() - outcome.started,
     user_agent: request.userAgent,
     ctx: ticket.ctx,
     host: null,
   }
+}
+
+/**
+ * La ligne de journal d'un envoi qui a servi son ticket (AC-f9) : sous le `ctx` du ticket, `method` `api`, `tool`
+ * `uploads`, la cible, et `{ kind, mode, bytes }` en arguments, jamais le jeton ; l'issue et sa durée.
+ */
+function journalUpload(db: PlatformDb, identity: Identity, sent: { ticket: UploadTicket; request: UploadRequest }, outcome: { started: number; target: string; failure: unknown; mark?: string }): Promise<void> {
+  const { request } = sent
+  const failure = outcome.failure === null ? null : isPlatformError(outcome.failure) ? outcome.failure : new PlatformError("internal", "Internal error.")
+  const line = {
+    ...uploadLine(identity, sent, outcome.target),
+    method: "api",
+    is_error: failure !== null,
+    error: failure ? journalError(failure.code, failure.message) : null,
+    duration_ms: Date.now() - outcome.started,
+    started: outcome.mark,
+  }
   // L'écrivain commun des portes (H07) : il ne lève jamais, un journal en panne ne change rien.
-  const task = () => writeJournal(db, [line])
-  if (!request.defer) return task()
-  request.defer(task)
-  return Promise.resolve()
+  const written = launched(() => writeJournal(db, [line]), request.defer)
+  return request.defer ? Promise.resolve() : written
 }
 
 /**
@@ -197,20 +206,23 @@ async function ticketIdentity(org: IdentityOrg, ticket: UploadTicket): Promise<{
 
 /**
  * Un envoi (AC-f4, étapes 5 à 8) : le ticket consommé, l'identité reconstruite, puis l'écriture, qui relit la destination,
- * contrôle le contenu et écrit (`writeUpload`) ; la ligne de journal suit, réussie ou non. À partir de la consommation, le
- * ticket est servi, quelle que soit l'issue.
+ * contrôle le contenu et écrit (`writeUpload`), une fois sa ligne « commencé » écrite ; la ligne de journal suit, réussie
+ * ou non. À partir de la consommation, le ticket est servi, quelle que soit l'issue.
  */
 export async function receiveUpload(org: IdentityOrg, request: UploadRequest): Promise<UploadResult> {
   const ticket = await consumeTicket(org.id, request.hash, request.via)
   if (!ticket) throw unknownUploadLink()
   const started = Date.now()
   const { db, identity } = await ticketIdentity(org, ticket)
+  const sent = { ticket, request }
+  let mark: string | undefined
   try {
+    mark = await startGesture(db, { ...uploadLine(identity, sent, ticket.path), method: startedMethod("api") })
     const result = await writeUpload(db, identity, ticket, request)
-    await journalUpload(db, identity, { ticket, request }, { started, target: result.data.path, failure: null })
+    await journalUpload(db, identity, sent, { started, target: result.data.path, failure: null, mark })
     return result
   } catch (error) {
-    await journalUpload(db, identity, { ticket, request }, { started, target: ticket.path, failure: error })
+    await journalUpload(db, identity, sent, { started, target: ticket.path, failure: error, mark })
     throw error
   }
 }

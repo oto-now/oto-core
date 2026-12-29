@@ -1133,7 +1133,8 @@ export function POST(request: Request): Promise<Response> {
   caractères au plus, jamais le nom d'un outil du paquet ni deux fois le même), `title` facultatif
   (« Platform admin: <title> »), `description` en anglais (servie après « Requires the ctx code from
   admin_context; call it first. », 1 000 caractères en tout), `inputSchema` (un `z.object` plat de
-  `zod/v4`, sans `ctx`, que le paquet ajoute en tête et vérifie), `readOnly` (`false` par défaut) et
+  `zod/v4`, sans `ctx`, que le paquet ajoute en tête et vérifie), `readOnly` (`false` par défaut :
+  l'appel est alors un geste, journalisé avant de partir, et ne part pas si le journal ne s'écrit pas) et
   `openWorld` (`true` par défaut : le paquet ne sait pas si l'outil sort de la plateforme). Une
   déclaration fautive fait lever `handleAdminMcp` d'une `Error` qui nomme l'outil et le défaut, avant
   la lecture du jeton.

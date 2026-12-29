@@ -186,7 +186,7 @@ describe.skipIf(!sqlConfigured)(
 
     it("should write each journal line and ctx of these calls in A, and refuse on B a ctx issued on A (AC7)", async () => {
       const { admin, a, b } = data
-      const lines = await admin<{ org_id: string | null }[]>`select org_id from platform.journal where user_agent = ${agent.a}`
+      const lines = await admin<{ org_id: string | null }[]>`select org_id from platform.journal where user_agent = ${agent.a} and method <> 'tools/call:started'`
       expect(lines.length).toBe(AC6_LINES)
       expect([...new Set(lines.map((line) => line.org_id))]).toEqual([a.id])
       expect(await admin`select org_id from platform.ctx where code = ${calls.context.code}`).toEqual([{ org_id: a.id }])

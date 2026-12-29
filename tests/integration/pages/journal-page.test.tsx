@@ -52,7 +52,7 @@ const USAGE_VIDE: UsageSummary = {
   team: null,
   truncated: false,
   coveredFrom: null,
-  totals: { conversations: 0, people: 0, calls: 0, errors: 0 },
+  totals: { conversations: 0, people: 0, calls: 0, errors: 0, unfinished: 0 },
   procedures: [],
   functions: [],
   unmatched: { count: 0, items: [] },

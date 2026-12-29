@@ -36,7 +36,7 @@ export const PERSONNE_RETIREE = "Personne retirée"
 export const ARGUMENTS_NON_MONTRES = "Arguments non montrés : seule la personne qui a fait cet appel peut les lire."
 
 /** L'issue d'un appel : un mot et une teinte, jamais la teinte seule (AC7, AC14). */
-export const ISSUES = { reussi: "Réussi", echec: "Échec" } as const
+export const ISSUES = { reussi: "Réussi", echec: "Échec", inconnue: "Commencé, fin inconnue" } as const
 
 /** « 1 erreur », « 3 erreurs ». */
 export function erreurs(nombre: number): string {

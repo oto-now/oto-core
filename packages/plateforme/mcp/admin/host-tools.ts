@@ -8,7 +8,7 @@ import { resolveAdminOrg, type StaffCaller } from "../../server/admin/context"
 import { isPlatformError, issuesText, PlatformError } from "../../server/errors"
 import type { IdentityOrg } from "../../server/identity"
 import { clip } from "../../server/journal"
-import { MAX_NAME_CHARS, type AdminDeps, type AdminOutput, type OpTrace } from "./ops"
+import { MAX_NAME_CHARS, type AdminDeps, type AdminOutput, type Begin, type OpTrace } from "./ops"
 import { ADMIN_PREREQUISITE, ADMIN_TOOL_KEYS } from "./tools"
 
 /** Ce que reçoit `run`, après la garde de l'équipe plateforme et celle du code de session. */
@@ -38,7 +38,7 @@ export type AdminHostTool<S extends z.ZodObject = z.ZodObject> = {
   description: string
   /** Schéma plat des arguments, sans `ctx`, que le paquet ajoute et vérifie. */
   inputSchema: S
-  /** `readOnlyHint` : `false` par défaut. */
+  /** `readOnlyHint` : `false` par défaut ; l'appel est alors un geste, journalisé avant de partir. */
   readOnly?: boolean
   /** `openWorldHint` : `true` par défaut, le paquet ne sachant pas si l'outil sort de la plateforme. */
   openWorld?: boolean
@@ -136,7 +136,7 @@ function outputOf(name: string, result: unknown): AdminOutput {
 export async function runHostTool(
   tool: AdminHostTool,
   args: Record<string, unknown>,
-  context: { deps: AdminDeps; ctx: string; trace: OpTrace },
+  context: { deps: AdminDeps; ctx: string; trace: OpTrace; begin?: Begin },
 ): Promise<AdminOutput> {
   const input = validated(tool, args)
   context.trace.admitted = true
@@ -148,6 +148,7 @@ export async function runHostTool(
     return identity.org
   }
   const staff: StaffCaller = { userId: caller.userId, email: caller.email }
+  if (tool.readOnly !== true) await context.begin?.()
   let result: unknown
   try {
     result = await tool.run(input, { caller: staff, origin, session: context.ctx, resolveOrg })

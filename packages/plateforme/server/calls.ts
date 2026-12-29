@@ -21,7 +21,7 @@ import { confirmation } from "./confirm-token"
 import { allValues, personalValues } from "./catalog/personal"
 import { orgAssistantFunctions } from "./catalog/org-catalog"
 import { admittedAs, fieldsReason, withFunction, type Refusal } from "./journal-refusal"
-import { ACT_SUFFIX, actName, findFunction, isActive, looksLikeFunction, NATIVE_CONNECTOR, runsByRead } from "./catalog/registry"
+import { ACT_SUFFIX, actName, findFunction, isActive, isGesture, looksLikeFunction, NATIVE_CONNECTOR, runsByRead } from "./catalog/registry"
 import { liveCredential } from "./connectors/account-secret"
 import { connectRefusal } from "./connectors/connect-link"
 import type { AccountCredential } from "./connectors/auth"
@@ -114,6 +114,12 @@ export type CallDeps = {
    */
   functions?: readonly CatalogFunction[]
   trace?: CallTrace
+  /**
+   * Appelée juste avant un geste (`isGesture`), une fois ses contrôles passés et son accord donné : la porte écrit sa ligne
+   * « commencé » (`journal-started.ts`), et lève quand elle ne s'écrit pas : rien ne part. L'exécutant des travaux n'en
+   * passe pas : la file garde déjà l'envoi (`beforeSend`) et son issue.
+   */
+  begin?: () => Promise<void>
   /**
    * Le dictionnaire de l'organisation quand le MCP résout des jetons : les jetons des arguments se résolvent par lui. Il
    * vient aussi d'une organisation éteinte (`enabled`) dont l'assistant renvoie un jeton reçu plus tôt.
@@ -362,6 +368,7 @@ export async function runCall(deps: CallDeps, input: CallInput): Promise<CallOut
   // Une fonction longue se met en file, après les mêmes contrôles ; seul l'exécutant la court (`deps.job`).
   if (fn.background && !deps.job) {
     const request = { function: fn.name, background: fn.background, args, teamSlug: team?.slug ?? null, journalTeamId: trace.teamId ?? null }
+    if (isGesture(fn)) await deps.begin?.()
     const queued = await enqueueJob(db, identity, { ...request, accountId: account?.id ?? null, ctx: deps.ctxCode, origin: deps.origin })
     const text = queuedText(fn.name, queued)
     return {
@@ -375,6 +382,7 @@ export async function runCall(deps: CallDeps, input: CallInput): Promise<CallOut
   }
   // Le secret ne va qu'à `run`, déchiffré au dernier moment : jamais au récapitulatif, ni au journal, ni au texte.
   const credential = openCredential ? await openCredential() : undefined
+  if (isGesture(fn)) await deps.begin?.()
   // Un travail en tâche de fond : marqué envoyé juste avant l'appel ; un bail perdu lève, et rien ne part.
   await deps.job?.beforeSend()
   // Arguments validés par `fn.schema` : le type commun du catalogue les efface en `never`.
