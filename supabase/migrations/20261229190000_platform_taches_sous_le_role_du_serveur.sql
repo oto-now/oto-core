@@ -20,7 +20,7 @@
 --    `purge_usage`, sans plancher.
 --    `purge_at_term()` : `purge_terms_agreements` et `purge_connector_sends`, dont le terme est fixé par la base, à chaque
 --    passage et sans durée : les accords donnés avant un branchement et les envois depuis un compte hébergé. La commande
---    l'appelle dans une seconde transaction : son échec n'annule pas la purge du journal. Les quatre fonctions appelées
+--    l'appelle dans sa propre transaction : son échec n'annule pas la purge du journal. Les quatre fonctions appelées
 --    restent exécutables par aucun rôle de session.
 -- 2. L'email groupé des commentaires, en lecture (`stable`) : `comment_digest_pending()`, les commentaires des fils
 --    ouverts sur une page hors corbeille, de toutes les organisations, avec ce que lit `recipientsOf` et ceux à qui
@@ -33,8 +33,8 @@
 --    adresse ; `comment_digest_mark(organisation, personne, commentaires, heure)` marque les commentaires envoyés. Une
 --    organisation, un membre ou un commentaire supprimé au même instant n'arrête pas le passage : chacune verrouille
 --    d'abord l'organisation (`for key share`, dans l'ordre d'`org delete`, donc sans interblocage), puis les lignes que
---    ses clés étrangères visent, et n'écrit rien pour ce qui n'existe plus ; une clé refusée malgré tout, ou un verrou
---    attendu au-delà du `lock_timeout` de la session, rend de même « rien d'écrit » au lieu d'une erreur.
+--    ses clés étrangères visent, et n'écrit rien pour ce qui n'existe plus ; une clé refusée malgré tout, un verrou
+--    attendu au-delà du `lock_timeout` de la session ou un interblocage, rend de même « rien d'écrit » au lieu d'une erreur.
 -- Additive : aucune table, colonne, policy ni index ; aucune ligne réécrite. Le paquet sans elle échoue sur ces deux
 -- commandes seules ; un paquet plus ancien avec elle ne les appelle pas. Rien à relancer avant.
 
@@ -216,7 +216,7 @@ begin
   select m.org_id, m.user_id, p_now from platform.members m where m.org_id = p_org and m.user_id = p_user for key share of m
   on conflict (org_id, user_id) do update set sent_at = excluded.sent_at where s.sent_at <= p_due_before;
   return found;
-exception when foreign_key_violation or lock_not_available then
+exception when foreign_key_violation or lock_not_available or deadlock_detected then
   return false;
 end
 $$;
@@ -248,7 +248,7 @@ begin
   end if;
   insert into platform.admin_journal (org_id, method, tool, op, target, is_error, error, duration_ms)
   values (p_org, 'cli', 'comments', 'notify', 'user:' || p_user::text, true, p_error, p_duration_ms);
-exception when foreign_key_violation or lock_not_available then
+exception when foreign_key_violation or lock_not_available or deadlock_detected then
   return;
 end
 $$;
@@ -279,7 +279,7 @@ begin
   on conflict do nothing;
   get diagnostics v_marked = row_count;
   return v_marked;
-exception when foreign_key_violation or lock_not_available then
+exception when foreign_key_violation or lock_not_available or deadlock_detected then
   return 0;
 end
 $$;

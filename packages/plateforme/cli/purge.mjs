@@ -4,9 +4,9 @@
  * l'hôte le détail réglé au-delà de sa durée de conservation, en mois après le mois facturé (`connecteurs-et-comptes.md`
  * § Grand livre de la clé de l'hôte, Conservation). Chaque passage efface aussi, sans option, les accords donnés avant un
  * branchement arrivés à leur terme (§ Journal des accords) et les envois depuis un compte hébergé (§ Plafonds d'envoi).
- * Tout passe par `platform.purge_retention` (12 mois au moins) puis `platform.purge_at_term`, chacune dans sa
- * transaction (l'échec de la seconde n'annule pas la première), sous le rôle du serveur sans personne
- * (`server-task.mjs`) ; sur la connexion du propriétaire, par les fonctions qu'elle appelle (`purge_expired`,
+ * Tout passe par `platform.purge_retention` (12 mois au moins), pour le journal et les retours puis pour le grand
+ * livre, et par `platform.purge_at_term`, chaque appel dans sa transaction (un échec n'annule pas les précédents),
+ * sous le rôle du serveur sans personne (`server-task.mjs`) ; sur la connexion du propriétaire, par les fonctions qu'elle appelle (`purge_expired`,
  * `purge_usage`, `purge_terms_agreements`, `purge_connector_sends`), sans plancher. L'hôte la lance de sa tâche
  * planifiée ; les durées sont les
  * siennes, pour toutes ses organisations. Sans durée pour une table, elle reste telle quelle. Rien du mot de passe de
@@ -100,12 +100,16 @@ export async function purgeCommand({ dbUrl, role = 'server', journalDays, feedba
   const sql = connectTask(connect, { url: dbUrl, role, name: 'oto-platform journal purge' })
   try {
     const session = taskSession(sql, role)
-    const [row] = await session((tx) => (role === 'server' ? retention : ownerRetention)(tx, journal, feedback, usage))
+    const purge = role === 'server' ? retention : ownerRetention
     if (journal !== null || feedback !== null) {
+      const [row] = await session((tx) => purge(tx, journal, feedback, null))
       print(`journal purge : ${row.journal} ligne(s) du journal, ${row.admin_journal} du journal de l'équipe plateforme, ${row.feedback} retour(s) retirés.`)
     }
     // Le grand livre seulement sur sa durée : un hôte qui ne la pose pas garde tout.
-    if (usage !== null) print(`journal purge : ${row.usage} ligne(s) réglée(s) du grand livre retirée(s), au-delà de ${usage} mois après le mois facturé.`)
+    if (usage !== null) {
+      const [ledger] = await session((tx) => purge(tx, null, null, usage))
+      print(`journal purge : ${ledger.usage} ligne(s) réglée(s) du grand livre retirée(s), au-delà de ${usage} mois après le mois facturé.`)
+    }
     const [term] = await session((tx) => atTerm(tx, role))
     print(`journal purge : ${term.disconnected} accord(s) effacé(s), cinq ans après le débranchement ; ${term.never_connected} sans branchement, après 30 jours.`)
     print(`journal purge : ${term.sends} envoi(s) depuis un compte hébergé retiré(s), à leur terme.`)

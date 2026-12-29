@@ -1099,7 +1099,7 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   au rôle du serveur seul, en session sans personne (une transaction qui porte une personne lève 42501), par lesquelles
   `oto-platform journal purge` et `oto-platform comments notify` tournent sous `platform_server` sur la connexion du
   serveur (`PLATFORM_DATABASE_URL`). `purge_retention(jours du journal, jours des retours, mois du grand livre)` appelle
-  `purge_expired` et `purge_usage` ; `purge_at_term()`, dans une seconde transaction, `purge_terms_agreements` et
+  `purge_expired` et `purge_usage` ; `purge_at_term()`, dans sa propre transaction, `purge_terms_agreements` et
   `purge_connector_sends` (à chaque passage, sans durée) ; ces quatre fonctions restent exécutables par aucun rôle de
   session ; `purge_retention` refuse une durée inférieure
   à 12 mois (365 jours, 12 mois ; `22023`), la connexion du propriétaire gardant `purge_expired` et `purge_usage` sans
