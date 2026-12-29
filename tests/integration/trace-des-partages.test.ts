@@ -19,6 +19,13 @@ const CONNECTOR = `t${hex(4)}`
 const SUITE = "the trace of the shares of an account connected under an agreement"
 const suite = !sqlConfigured ? `${SUITE} (${SQL_SKIP_REASON})` : pending ? `${SUITE} (${pendingReason([VERSION])})` : SUITE
 type Proof = { owner_user_id: string; action: string; subject_kind: string; subject_id: string | null; level: string; previous_level: string | null; actor_user_id: string | null }
+type Line = { account_id: string; subject_kind: string; subject_id: string | null; action: string; level: string; at: Date }
+/** Les partages en place à une date, rejoués depuis `shares` : par compte et par bénéficiaire, le dernier geste d'avant cette date. */
+function inPlaceAt(shares: Record<string, unknown>[], date: Date) {
+  const last = new Map<string, Line>()
+  for (const line of shares as Line[]) if (line.at <= date) last.set(`${line.account_id} ${line.subject_kind} ${line.subject_id}`, line)
+  return [...last.values()].filter((line) => line.action === "set").map(({ subject_kind, subject_id, level, at }) => ({ subject_kind, subject_id, level, at }))
+}
 
 describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   let door: ConnectorDoor
@@ -162,6 +169,45 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(await left()).toEqual([5, 1])
     await purgeAt("5 years 1 day")
     expect(await left()).toEqual([0, 0])
+  })
+
+  it("should give the shares in place at the date of an agreement, those made before it included, once the account is deleted too", async () => {
+    const { db, identity } = door.people.lea
+    const [paul, ada, claire] = [idOf("paul"), idOf("ada"), idOf("claire")]
+    const account = await connect(idOf("lea"), false)
+    const share = (subject: object, level: string) => setAccountRule(db, identity, { accountId: account, subject, level })
+    await share({ kind: "user", id: paul }, "read")
+    await share({ kind: "user", id: paul }, "write")
+    const { data: org } = await share({ kind: "org" }, "read")
+    const { data: ended } = await share({ kind: "user", id: ada }, "read")
+    await removeAccountRule(db, identity, ended.id)
+    // Les dates lues ici s'arrêtent à la milliseconde : l'accord s'écarte des gestes qui l'entourent.
+    const pause = () => door.admin`select pg_sleep(0.02)`
+    await pause()
+    await giveAgreement(door.admin, account)
+    await pause()
+    await share({ kind: "user", id: paul }, "sensitive")
+    await share({ kind: "user", id: claire }, "read")
+    await removeAccountRule(db, identity, org.id)
+
+    const dates = await door.admin<{ subject_id: string | null; at: Date }[]>`
+      select subject_id, at from platform.account_share_events where account_id = ${account} and action = 'set' and level in ('read', 'write') and subject_id is distinct from ${ada} and subject_id is distinct from ${claire} order by at`
+    const read = async () => {
+      const { agreements, shares } = await readAgreements(door.admin, { by: staff.email, person: idOf("lea"), connector: CONNECTOR })
+      expect(agreements).toHaveLength(1)
+      return { atAgreement: inPlaceAt(shares, agreements[0].accepted_at), now: inPlaceAt(shares, new Date(Date.now() + 60_000)) }
+    }
+    const expected = [
+      { subject_kind: "user", subject_id: paul, level: "write", at: dates[1].at },
+      { subject_kind: "org", subject_id: null, level: "read", at: dates[2].at },
+    ]
+    const serving = await read()
+    expect(serving.atAgreement).toEqual(expected)
+    expect(serving.now.map((line) => [line.subject_id, line.level])).toEqual([[paul, "sensitive"], [claire, "read"]])
+    await remove(account)
+    const deleted = await read()
+    expect(deleted.atAgreement).toEqual(expected)
+    expect(deleted.now).toEqual([])
   })
 
   it("should be read by the platform team with the agreement, whether the account serves or is deleted, and by no session", async () => {

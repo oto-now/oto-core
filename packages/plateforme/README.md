@@ -812,7 +812,8 @@ registerConnectors([messagerie.connector], {
   diffère.
 - **Preuve des accords** : une ligne par accord (personne, adresse, organisation, connecteur, version, cases, langue affichée, dates), gardée
   cinq ans après le débranchement, même si la personne ou l'organisation est supprimée ; trente jours si rien n'a été
-  branché. Les partages lus avec elle durent autant ; une personne oubliée y est dite « personne effacée » (`subject`, `actor`), ses
+  branché. Les partages lus avec elle (`shares`) commencent au premier, avant l'accord
+  compris : la dernière ligne de chaque bénéficiaire à la date d'`accepted_at` donne ceux qui étaient en place, leur niveau et leur date. Ils durent autant ; une personne oubliée y est dite « personne effacée » (`subject`, `actor`), ses
   dates gardées. `oto-platform journal purge`, dans votre tâche planifiée, efface à terme, sans option de plus. Pour lire :
   `oto-platform agreements read --by <email de l'équipe plateforme> --person <email ou id>` (ou `--org <slug ou id>`), tracé au
   journal de l'équipe plateforme. Dites cette durée aux personnes. Base : migrations `20261229134500_platform_texte_accepte.sql`

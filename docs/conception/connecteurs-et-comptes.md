@@ -249,6 +249,7 @@ Proposé le 29/12/2026, en attente de décision. Qui a reçu un compte branché 
 - **`forget_user`** : la personne oubliée n'y reste ni comme bénéficiaire ni comme auteur ; le geste, le niveau et la date restent. Celle qui tenait le compte y garde son identifiant, comme dans son accord.
 - **`org delete`** la laisse, comme l'accord ; **`org export`** la laisse aussi, avec sa raison.
 - **Lecture** : `oto-platform agreements read`, clé `shares`, comptes en service (`account_deleted` faux) et supprimés ; aucune session. Une personne oubliée s'y lit « personne effacée » / “erased person”, en `subject` ou en `actor`, à côté de l'identifiant nul ; un auteur nul peut aussi être un geste hors de toute session, et la lecture le dit. « Toute l'organisation » n'a pas d'identifiant et ne se dit pas effacée.
+- **Partages en place à la date d'un accord** : `shares` part du premier partage du compte, avant l'accord compris. Pour chaque compte et chaque bénéficiaire, la dernière ligne datée au plus de `accepted_at` : `set`, le partage était en place, à ce niveau, depuis cette date ; `removed`, il ne l'était plus. Une règle posée avant le journal des partages (migration `20261018090000`) n'y a pas de ligne `set`.
 
 ### Dire si une fonction envoie
 

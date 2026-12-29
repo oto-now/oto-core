@@ -54,7 +54,9 @@ const readable = (line) => ({
 /**
  * Le service : les accords d'une personne, d'une organisation ou des deux, du plus ancien au plus récent, et le texte
  * exact de leurs versions ; les partages des comptes de ces personnes pour ces connecteurs (`shares`), en service ou
- * supprimés, une personne oubliée dite « personne effacée » (`readable`) ; la lecture tracée, même vide.
+ * supprimés, une personne oubliée dite « personne effacée » (`readable`), depuis le
+ * premier partage, avant l'accord compris : la dernière ligne de chaque bénéficiaire à la date d'un accord dit ce qui était
+ * en place ; la lecture tracée, même vide.
  * @param {import('postgres').Sql} db
  * @param {{ by: string, person?: string, org?: string, connector?: string }} request
  */
