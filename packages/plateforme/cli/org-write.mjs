@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path'
 import { CHAMPS, MANIFEST, manifestOf, NOTICE, noticeOf, objectFile, PEOPLE, SENDS, tableFile } from './org-folder.mjs'
 import { fieldsDocument } from './org-format.mjs'
 import { tableLines } from './org-scope.mjs'
+import { maskSecretArgs } from './secret-args.mjs'
 import { countSecretShapes } from './secret-shapes.mjs'
 
 const PACKAGE_VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
@@ -44,6 +45,13 @@ async function writeSealed(path, chunks) {
     await file.close()
   }
   return { sha256: hash.digest('hex'), octets }
+}
+
+/** Une ligne du journal, le masquage du serveur rejoué sur la demande qu'elle porte (l'archive d'une personne seule). */
+function ownRequestMasked(/** @type {ExportedTable} */ table, /** @type {string} */ line) {
+  if (table.name !== 'journal') return line
+  const row = JSON.parse(line)
+  return row.args ? JSON.stringify({ ...row, args: maskSecretArgs(row.args) }) : line
 }
 
 /** Les personnes que nomme une ligne : ses colonnes de personne, qui a reçu un partage, l'auteur d'une cellule, une mention. */
@@ -85,7 +93,8 @@ export async function writeFolder({ sql, objects }, { dir, tables, scope }, abou
   }
   async function* linesOf(/** @type {ExportedTable} */ table) {
     for await (const page of tableLines(sql, table, scope).cursor(PAGE)) {
-      for (const { line } of page) {
+      const lines = page.map(({ line }) => ownRequestMasked(table, line))
+      for (const line of lines) {
         const row = JSON.parse(line)
         for (const person of peopleOf(table, row)) people.add(person)
         if (table.name === 'files') attached.push({ id: row.id, name: row.name })
@@ -93,7 +102,7 @@ export async function writeFolder({ sql, objects }, { dir, tables, scope }, abou
         contents.secretShapes += countSecretShapes(line.replace(/\\[bfnrt]/g, ' '))
       }
       contents.rows[table.name] += page.length
-      yield page.map(({ line }) => `${line}\n`).join('')
+      yield lines.map((line) => `${line}\n`).join('')
     }
   }
   for (const table of tables) {

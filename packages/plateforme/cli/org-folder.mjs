@@ -3,6 +3,7 @@
  * et `org import`, qui le lit. Un seul format, une seule version.
  */
 import { organisationHostedNote, personSendsNote, unreadableNote } from './hosted-sends.mjs'
+import { PRIVATE_FIELDS } from './org-fields.mjs'
 import { EXPORTED, INSIDE, LEFT } from './org-map.mjs'
 
 export const FORMAT = 'oto-organisation'
@@ -24,13 +25,21 @@ export const objectFile = (id) => `fichiers/${id}`
 export const SECRETS_NOTE = 'Les secrets enregistrés par oto n’y sont pas ; ceux écrits dans vos contenus y sont, changez-les.'
 
 const ADDRESS_NOTE =
-  'L’adresse d’une page ne dit que des dossiers de cet export : celle d’une page rangée sous un dossier qui n’y est pas commence après lui. Une adresse qu’une personne a écrite, dans une page, un commentaire ou un retour, y reste telle que ses lecteurs la voient.'
+  'L’adresse d’une page ne dit que des dossiers de cet export : celle d’une page rangée sous un dossier qui n’y est pas commence après lui. Une adresse qu’une personne a écrite, dans une page, un commentaire, un retour ou une demande, y reste telle que ses lecteurs la voient.'
 
 /** Les fichiers que la carte ne prend pas (`ONLY`, et ceux qui ne sont dans aucune page), dits au manifeste et dans la notice. */
 const FILES_NOTE = 'Les fichiers temporaires, déposés pour un envoi sans être rangés dans une page, et les fichiers dont l’envoi n’est pas allé au bout.'
 
 const JOURNAL_NOTE =
   'Le journal dit la date, la personne, l’outil, la fonction, la réussite et la durée. Une méthode qui finit par « :started » est un appel commencé dont la fin n’est pas connue. Les arguments n’y sont pas, car ils peuvent citer un contenu privé. Ni les textes d’erreur, ni l’appareil n’y sont ; la page visée n’y est que si elle est dans cet export. Une page partagée sans avoir changé d’adresse garde les lectures du temps où elle était privée : rien ne date ce partage.'
+
+/** Dans l'archive d'une personne : ce que son journal porte, et ses limites. @param {boolean} member */
+const ownJournalNote = (member) =>
+  `\`${tableFile('journal')}\` porte vos propres appels, aussi loin que le service les garde. ${
+    member
+      ? 'Le champ `args` donne ce que vous, ou votre assistant, avez demandé, tel que le service l’a gardé. Une demande de plus de 2 048 caractères n’y est pas : `_truncated` le dit. À la place d’une valeur, `[masked]` : son nom indique un secret, ou elle est trop imbriquée ; `[personal]` : une donnée personnelle ; `[withheld]` : une valeur que le service n’a pas gardée ; `[unknown]` et `[unreadable]` : un nom que le service ne connaît pas, ou qui n’avait pas la forme attendue. Nous avons retiré la phrase qui ouvre une conversation, les mots d’une recherche, le code de la conversation, et ce que le service ajoute à une ligne : l’effet de l’appel, la personne qui a partagé le compte, le coût, le travail lancé et le motif d’un refus. Les appels que l’application a faits en votre nom y sont, sans leur contenu. Une demande peut reprendre un contenu de l’organisation et des données d’autres personnes : destinataires, messages, fiches. Ne la transmettez pas sans y penser.'
+      : 'Vous n’êtes plus membre de l’organisation : le contenu de vos demandes, qui peut reprendre le sien, n’y est pas.'
+  } Les réponses reçues ne sont pas gardées.`
 
 const USAGE_NOTE =
   'Le relevé de consommation nomme, pour chaque appel, la personne, le connecteur, la fonction et la date. Il ne dit ni le destinataire ni le contenu. Seuls y sont les appels servis par une clé de l’instance et comptés, avec l’unité, la quantité et l’état. Il ne porte aucun montant : vos factures se téléchargent à part. Un appel encore en cours n’a pas de quantité ; un compte personnel n’y est pas désigné.'
@@ -41,6 +50,7 @@ const USAGE_NOTE =
  * @property {'organisation' | 'espace-prive'} kind
  * @property {{ id: string, slug: string, name: string }} org
  * @property {string | null} person  la personne d'un espace privé
+ * @property {boolean} member  cette personne est encore membre
  * @property {string} snapshot  la date de l'instantané
  * @property {Record<string, number>} rows
  * @property {number} people
@@ -53,9 +63,21 @@ const USAGE_NOTE =
  * @property {import('./hosted-sends.mjs').SendsList | null} sends  la liste des envois d'une personne ; `null` : aucune
  */
 
-/** Les colonnes laissées de chaque table écrite, ce qui est retiré à l'intérieur des autres, et leur raison. */
-function leftColumns(/** @type {Contents} */ { rows }) {
-  return Object.fromEntries(EXPORTED.filter((table) => table.name in rows && (Object.keys(table.excluded).length > 0 || table.name in INSIDE)).map((table) => [table.name, { ...table.excluded, ...INSIDE[table.name] }]))
+/**
+ * Ce qu'une archive laisse d'une table, à l'intérieur de ses colonnes compris, et pourquoi. L'archive d'une personne porte
+ * des champs que l'autre laisse (`PRIVATE_FIELDS`), vides, donc laissés, si elle n'est plus membre.
+ * @param {import('./org-map.mjs').ExportedTable} table @param {Contents['kind']} [kind] @param {boolean} [member]
+ * @returns {Record<string, string>}
+ */
+export function leftOf(table, kind, member = true) {
+  const own = kind === 'espace-prive' && member ? (PRIVATE_FIELDS[table.name] ?? {}) : {}
+  return Object.fromEntries(Object.entries({ ...table.excluded, ...INSIDE[table.name] }).filter(([name]) => !(name in own)))
+}
+
+/** Les colonnes laissées de chaque table écrite. */
+function leftColumns(/** @type {Contents} */ { rows, kind, member }) {
+  const all = EXPORTED.filter((table) => table.name in rows).map((table) => /** @type {const} */ ([table.name, leftOf(table, kind, member)]))
+  return Object.fromEntries(all.filter(([, left]) => Object.keys(left).length > 0))
 }
 
 /** @param {Contents} contents */
@@ -128,7 +150,7 @@ export const ABOUT = {
   feedback: 'les retours envoyés',
   usage_ledger: 'le relevé de consommation des connecteurs, sans montant',
   node_views: 'les consultations : le total par page et par jour, si trois personnes au moins l’ont lue ce jour-là, sans dire qui',
-  journal: 'le journal des appels, aussi loin que le service le garde, sans le contenu des demandes ni des réponses',
+  journal: 'le journal des appels, aussi loin que le service le garde, sans les réponses reçues',
 }
 
 export const SENDS_ABOUT =
@@ -169,7 +191,7 @@ export function noticeOf(contents) {
     [...Object.entries(contents.rows).map(([name, count]) => `- \`${tableFile(name)}\` : ${ABOUT[name]} (${count})`), ...(sends ? [`- \`${SENDS}\` : ${SENDS_ABOUT} (${sends.lines.length})`] : [])].join('\n'),
     '## Ce qui n’y est pas',
     absent.join('\n'),
-    ...(whole ? [JOURNAL_NOTE, USAGE_NOTE] : []),
+    ...(whole ? [JOURNAL_NOTE, USAGE_NOTE] : [ownJournalNote(contents.member)]),
     whole
       ? `Ce dossier contient des données personnelles : noms, adresses, activité de vos membres. Gardez-le en lieu sûr et limitez qui peut l’ouvrir. Vos factures se téléchargent à part. Une question, ou un manque : ${contents.contact}.`
       : `Ce dossier contient des données personnelles. Gardez-le en lieu sûr. Une question, ou un manque : ${contents.contact}.`,

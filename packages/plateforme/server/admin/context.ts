@@ -21,7 +21,7 @@ import { memberDirectory, sameEmail, type DirectoryEntry } from "../directory"
 import { boundedList, inTransaction, isPlatformError, PlatformError } from "../errors"
 import { identityInOrg, type Identity, type IdentityOrg } from "../identity"
 import { isJsonObject } from "../json"
-import { fingerprint, loggedArgs } from "../journal"
+import { fingerprint, loggedArgs, sizeOf } from "../journal"
 import { markedLine, newMark, startedMethod, type Marked } from "../journal-marks"
 import { recordStart } from "../journal-started"
 import { pseudonymizedLines } from "../pseudonym/journal"
@@ -324,7 +324,7 @@ function fingerprinted(params: unknown): unknown {
 export function adminJournalEntry(staff: StaffCaller, request: { method: string; params?: unknown; userAgent: string | null }): AdminJournalEntry {
   const entry: AdminJournalEntry = { user_id: staff.userId, method: request.method, user_agent: request.userAgent }
   if (request.params === undefined) return entry
-  return { ...entry, args: loggedArgs(fingerprinted(request.params)), args_chars: JSON.stringify(request.params).length }
+  return { ...entry, args: loggedArgs(fingerprinted(request.params)), args_chars: sizeOf(request.params) }
 }
 
 /** Pseudonymisé à l'écriture, comme le journal des membres : sous l'organisation de chaque ligne (J2). Lève en panne. */
