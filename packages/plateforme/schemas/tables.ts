@@ -351,6 +351,10 @@ export const tableRowReadSchema = z.strictObject({
   verified_empty: z.array(z.strictObject({ column: columnNameSchema, reason: z.string() })).optional(),
   provenance: z.record(columnNameSchema, provenanceReadSchema).optional(),
   claim: z.strictObject({ worker: z.string(), by: z.string(), until: z.string() }).optional(),
+  /** Une ligne reprise d'une autre plateforme : ses dates et ses noms là-bas, jamais un geste fait ici. */
+  origin: z
+    .strictObject({ created_at: z.string().optional(), created_by: z.string().optional(), updated_at: z.string().optional(), updated_by: z.string().optional(), taken_over_at: z.string() })
+    .optional(),
 })
 
 export type TableRowRead = z.infer<typeof tableRowReadSchema>

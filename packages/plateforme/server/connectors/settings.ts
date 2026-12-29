@@ -4,10 +4,13 @@
 // une région) ne se dirait pas, et une valeur libre se glisserait dans une adresse sans garde. Une adresse libre
 // (réglage `url`, ou `text` dans un gabarit) est en plus gardée à chaque appel par `address-guard.ts`. L'identité d'un
 // compte rattaché (`accountIdentity`) se cite comme un réglage, dans l'adresse de base seulement, après l'hôte. Un
-// en-tête du connecteur (`headers`) cite un réglage `choice` ou `text` de la même façon, résolu à chaque appel.
+// en-tête du connecteur (`headers`) cite un réglage `choice` ou `text` de la même façon, résolu à chaque appel ; un
+// paramètre de query d'une fonction (`request.querySettings`) nomme un tel réglage et en prend la valeur.
 import { isIP } from "node:net"
+import { PathSegmentRefused, pathSegment } from "@otomata_tech/connectors/path-segment"
 import { PlatformError } from "../errors"
-import type { ConnectorDefinition, ConnectorSetting, ConnectorUrlsBySetting } from "./definition"
+import { isJsonObject } from "../json"
+import type { ConnectorDefinition, ConnectorFunctionDefinition, ConnectorSetting, ConnectorUrlsBySetting } from "./definition"
 import { isPublicAddress } from "./address-guard"
 
 /** Ce qu'une valeur `text` ou `choice` peut porter pour entrer dans une adresse : lettres, chiffres, `-` et `_`. */
@@ -171,7 +174,15 @@ export type AddressIdentity = { name: string; value: string }
 
 /** La valeur de l'identité, encodée ; absente alors que l'adresse la cite : le compte n'a pas été ouvert pour elle. */
 function identityValue(name: string, identity: AddressIdentity | undefined): string {
-  if (identity?.name === name) return encodeURIComponent(identity.value)
+  if (identity?.name === name) {
+    try {
+      return pathSegment(identity.value, name)
+    } catch (error) {
+      if (!(error instanceof PathSegmentRefused)) throw error
+      console.error(`[platform] connector address: account identity ${error.message}`)
+      throw new PlatformError("internal", "Internal error.")
+    }
+  }
   console.error(`[platform] connector address cites {${name}} without the account identity`)
   throw new PlatformError("internal", "Internal error.")
 }
@@ -216,6 +227,67 @@ export function headersProblem(definition: ConnectorDefinition): string | null {
   return null
 }
 
+/** Deux paramètres de query qu'une API peut lire comme un seul : la casse et un `[]` final ne les distinguent pas. */
+function sameQueryName(one: string, other: string): boolean {
+  const bare = (name: string) => name.replace(/\[\]$/, "").toLowerCase()
+  return bare(one) === bare(other)
+}
+
+/**
+ * Le problème des réglages qu'une fonction envoie en query (`request.querySettings`) ; `null` : aucun. Chaque paramètre
+ * nomme un réglage déclaré, `choice` ou `text`, et n'est ni un argument, ni une constante, ni le paramètre de
+ * l'authentification (`authParam`), ni un autre de ces paramètres, à la casse et à un `[]` final près ; le code est celui de la règle 34 de la fabrique de `connectors`.
+ */
+export function querySettingsProblem(definition: Pick<ConnectorDefinition, "settings">, fn: ConnectorFunctionDefinition, authParam: string | null): string | null {
+  const placed: unknown = fn.request.querySettings
+  if (placed === undefined) return null
+  const where = `${fn.name}: request.querySettings`
+  if (!isJsonObject(placed) || Object.keys(placed).length === 0) return `${where} must map at least one query parameter to a setting.`
+  const byName = new Map((definition.settings ?? []).map((setting) => [setting.name, setting]))
+  const entries = Object.entries(placed)
+  for (const [param, name] of entries) {
+    if (typeof name !== "string" || !byName.has(name)) return `${where} ${param} names ${JSON.stringify(name)}, which is not a setting (query_setting_undeclared).`
+  }
+  for (const [param, name] of entries) {
+    if (byName.get(String(name))?.type === "url") return `${where} ${param} names ${JSON.stringify(name)}, a url setting: a query takes a choice or text setting only (query_setting_url).`
+  }
+  const others: [string, readonly string[]][] = [
+    ["an argument", Object.keys(fn.request.query)],
+    ["a constant", Object.keys(fn.request.constants?.query ?? {})],
+    ["the authentication parameter", authParam === null ? [] : [authParam]],
+  ]
+  for (const [index, [param]] of entries.entries()) {
+    const other = [...others, ["another setting", entries.slice(0, index).map(([name]) => name)] as const].find(([, names]) => names.some((taken) => sameQueryName(taken, param)))
+    if (other) return `${where} ${param} is also ${other[0]} (query_setting_twice).`
+  }
+  return null
+}
+
+/** La valeur d'un réglage `choice` ou `text` du compte, que cite `where` ; sans valeur, ou hors de ses caractères, l'appel est refusé avant tout envoi. */
+function citedValue(definition: ConnectorDefinition, setting: ConnectorSetting, settings: AccountSettings, where: string): string {
+  const value = Object.hasOwn(settings, setting.name) ? settings[setting.name] : undefined
+  if (value === undefined || !SUBSTITUTABLE.test(value)) {
+    throw new PlatformError("not_enabled", `The ${setting.label} setting of this account ${value === undefined ? "is not set" : "may only hold letters, digits, - and _"}: a ${definition.label} ${where} cites it. Ask whoever manages the account to set it.`)
+  }
+  return value
+}
+
+/**
+ * Les paires de query qu'une fonction prend des réglages du compte (`request.querySettings`), dans l'ordre déclaré. Un
+ * nom qui n'est pas un réglage `choice` ou `text` a été refusé à la déclaration (`querySettingsProblem`) : ici, un
+ * câblage fautif, jamais envoyé.
+ */
+export function querySettingPairs(definition: ConnectorDefinition, fn: ConnectorFunctionDefinition, settings: AccountSettings): [string, string][] {
+  return Object.entries(fn.request.querySettings ?? {}).map(([param, name]) => {
+    const setting = (definition.settings ?? []).find((one) => one.name === name)
+    if (setting === undefined || setting.type === "url") {
+      console.error(`[platform] connector ${definition.name}: ${fn.name} sends ${name} in the query, which is not a choice or text setting`)
+      throw new PlatformError("internal", "Internal error.")
+    }
+    return [param, citedValue(definition, setting, settings, "query parameter")]
+  })
+}
+
 /**
  * Les en-têtes du connecteur, résolus sur les réglages du compte : chaque `{nom}` d'un réglage `choice` ou `text`
  * déclaré prend la valeur du compte, qui ne porte que lettres, chiffres, `-` et `_` (elle ne casse jamais un en-tête).
@@ -230,11 +302,7 @@ export function connectorHeaders(definition: ConnectorDefinition, settings: Acco
     resolved[header] = template.replace(PLACEHOLDER, (whole, name: string) => {
       const setting = declared.get(name)
       if (setting === undefined) return whole
-      const value = settings[name]
-      if (value === undefined || !SUBSTITUTABLE.test(value)) {
-        throw new PlatformError("not_enabled", `The ${setting.label} setting of this account ${value === undefined ? "is not set" : "may only hold letters, digits, - and _"}: a ${definition.label} header cites it. Ask whoever manages the account to set it.`)
-      }
-      return value
+      return citedValue(definition, setting, settings, "header")
     })
   }
   return resolved

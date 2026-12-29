@@ -18,6 +18,7 @@ import { ORGS, PERSONS } from "../helpers/mcp-admin"
 import { seedAdminFixture, type AdminFixtureSql } from "../helpers/mcp-admin-sql"
 import type { Row, Tables } from "../helpers/simulated-db"
 import { sqlConfigured, recordDb, seedWithAdmin, testAdminSql, type SeededData, type SentRequest, portable } from "../helpers/sql"
+import { outcomes } from "../helpers/issues-du-journal"
 
 const base = vi.hoisted((): { current: PlatformDb | null } => ({ current: null }))
 
@@ -107,13 +108,13 @@ function personal(id: string, owner: "ada" | "marc", label: string): Row {
 
 /** Les lignes de journal d'acme, relues en identifiants simulés. */
 async function journal(): Promise<Row[]> {
-  return admin.readable([...(await seed.admin<Row[]>`select * from platform.journal where org_id = ${admin.orgs.acme.id} order by id`)])
+  return outcomes(admin.readable([...(await seed.admin<Row[]>`select * from platform.journal where org_id = ${admin.orgs.acme.id} order by id`)]))
 }
 
 /**
  * Un appel de la porte, sous `person`, sur une base neuve comme la base simulée : acme sans réglage, drapeau,
  * compte, activation ni ligne de journal, puis les lignes de `tables()` (`change` les retouche). Rend les
- * écritures du service, relevées avant la ligne de journal que la porte écrit après la réponse, et cette
+ * écritures du service, relevées avant la ligne d'issue que la porte écrit sans retenir la réponse, et cette
  * ligne, relue dans la base.
  */
 async function call(person: "ada" | "marc" | null, { method, path, body, change }: Sent) {
@@ -133,7 +134,8 @@ async function call(person: "ada" | "marc" | null, { method, path, body, change 
     // L'adresse et le corps portent les identifiants réels des lignes, tirés à l'écriture ci-dessus.
     const realPath = path.split("/").map((segment) => admin.real(segment)).join("/")
     const response = await handlePlateforme(request(method, realPath, admin.real(body)), { accessToken: person ? "token" : null, host: admin.orgs.acme.host, defer: (task) => tasks.push(task), verifyToken })
-    const writes: SentRequest[] = spied?.writes() ?? []
+    // La première est la ligne « commencé » de la requête, écrite avant le service.
+    const writes: SentRequest[] = (spied?.writes() ?? []).slice(1)
     for (const task of tasks) await task()
     return { status: response.status, body: await response.json(), writes, journal: await journal() }
   } finally {
@@ -320,7 +322,7 @@ describe.skipIf(!sqlConfigured)(portable("admin/* routes of the dashboard (AC10)
     expect(refused.status).toBe(403)
     expect(refused.body.error.code).toBe("forbidden")
     expect(refused.writes).toEqual([])
-    expect(refused.journal).toMatchObject([{ method: "api", tool, is_error: true, error: expect.stringMatching(/^forbidden: /) }])
+    expect(refused.journal).toMatchObject([{ method: "api", tool, is_error: true, error: expect.stringMatching(/^forbidden/) }])
 
     const invalid = await call("ada", { ...route, ...route.invalid })
     expect(invalid.status).toBe(400)
@@ -379,13 +381,13 @@ describe.skipIf(!sqlConfigured)(portable("admin/* routes of the dashboard (AC10)
     }
   })
 
-  it("should journal a refused account creation under its label made well-formed, a lone surrogate half becoming U+FFFD", async () => {
+  it("should journal a refused account creation without its label, even one that holds a lone surrogate half", async () => {
     // PostgREST refuse un corps qui porte une moitié de paire (PGRST102) et la ligne du refus se perdrait :
-    // relue dans la base, elle y est arrivée, sa cible bien formée.
+    // relue dans la base, elle y est arrivée, sans le libellé, qui vient du corps.
     const refused = await call("marc", { method: "POST", path: "admin/accounts", body: { connector: "mail", owner_kind: "org", label: "Mail \ud83d" } })
 
     expect(refused.status).toBe(403)
-    expect(refused.journal).toMatchObject([{ tool: "POST admin/accounts", target: "Mail \ufffd", is_error: true }])
+    expect(refused.journal).toMatchObject([{ tool: "POST admin/accounts", target: "[personal]", args: { _withheld: true }, is_error: true }])
     expect(String(refused.journal[0]?.target).isWellFormed()).toBe(true)
   })
 })
@@ -440,7 +442,7 @@ describe.skipIf(!sqlConfigured)(portable("admin/account-rules for the owner of a
     const refused = await call("marc", { method: "POST", path: "admin/account-rules", body: { accountId: MARCS, subject: { kind: "user", id: PERSONS.marc.id }, level: "read" }, change: (all) => accounts(all) })
     expect([refused.status, refused.body.error.code, refused.body.error.details, refused.writes]).toEqual([400, "invalid_arguments", { reason: "owner_subject" }, []])
     expect(refused.body.error.message.startsWith("A rule naming the owner of the personal account « Mail Marc » would change nothing")).toBe(true)
-    expect(refused.journal).toMatchObject([{ tool: "POST admin/account-rules", is_error: true, error: expect.stringMatching(/^invalid_arguments: /) }])
+    expect(refused.journal).toMatchObject([{ tool: "POST admin/account-rules", is_error: true, error: "invalid_arguments" }])
   })
 
   it("should keep an administrator out of the personal account of a member, as before: 404 unseen, 403 once shared with all in read", async () => {

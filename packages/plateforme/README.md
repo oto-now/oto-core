@@ -16,7 +16,7 @@ sans étape de build, sous licence MIT.
 | `api/` | `@otomata_tech/oto_platform/api` | Route handlers `/api/platform/*` : adaptateurs des services |
 | `server/` | `@otomata_tech/oto_platform/server` | Services : la seule porte d'écriture (Zod → droits → écriture → journal) |
 | `migrations/` | `@otomata_tech/oto_platform/migrations/*` | SQL du schéma `platform`, additif, copié par l'application hôte |
-| `cli/` | commande `oto-platform` | Copie et contrôle des migrations dans l'application hôte ; préparation d'une base (`db prepare`) ; bundle du widget avec les vues de l'ERP (`widgets build`) ; purge du journal (`journal purge`) ; purge des fichiers en transit échus (`transit purge`) ; email groupé des commentaires (`comments notify`) ; suppression d'une organisation (`org delete`) ; purge d'une version de connecteur privé (`private-connector purge-version`) |
+| `cli/` | commande `oto-platform` | Copie et contrôle des migrations dans l'application hôte ; préparation d'une base (`db prepare`) ; bundle du widget avec les vues de l'ERP (`widgets build`) ; purge du journal (`journal purge`) ; purge des fichiers en transit échus (`transit purge`) ; email groupé des commentaires (`comments notify`) ; suppression, export et import d'une organisation (`org delete`, `org export`, `org import`) ; purge d'une version de connecteur privé (`private-connector purge-version`) |
 | `widgets/` | `@otomata_tech/oto_platform/widgets` | Widget routeur dans la conversation (sources construites par Vite) ; l'export ne porte que les types d'une vue de l'ERP (`ErpView`, `ErpViewProps`) |
 
 ## Règle de dépendance entre faces
@@ -159,6 +159,10 @@ Pour une application Next 15 (App Router) sur Supabase.
    - `GET nodes/space?path=&space=` et `POST nodes/space` `{ path, space }` : « Changer d'espace », vers `everyone`,
      `team:<slug>` ou `private` (le Privé de l'appelant), aux règles d'un transfert ; l'aperçu rend `{ path, unchanged,
      viewers, gained, heirs }`, le geste `{ path, changed }`. En processus : `spaceChangeImpact`, `changeSpace`.
+   - `GET nodes/team?folder=&name=&organisation_reads=true|false` et `POST nodes/team` `{ folder, name?, organisation_reads? }` :
+     « Transformer en équipe », d'une page de Tout le monde, à l'administrateur ; l'aperçu dit qui gagne, perd ou change
+     d'accès (`TeamFromFolderImpact`), le geste rend `{ team: { id, slug, name, folder, contents } }`. En processus :
+     `folderTeamImpact`, `teamFromFolder`.
    - `POST nodes/position` `{ path, after }` : range un nœud juste après un frère (`null` : en tête).
    - `POST nodes/duplicate` `{ path }` : copie le nœud et son sous-arbre, juste après lui, et rend l'`id` de la copie ; les fichiers joints
      que ses blocs publiés citent sont copiés sous des identifiants neufs (objets copiés dans le bucket).
@@ -220,7 +224,10 @@ Pour une application Next 15 (App Router) sur Supabase.
      Storage → S3 Access Keys, jamais la clé `service_role` : ces clés valent pour **tous les buckets du
      projet**, aucune ne se limite à un bucket.
    - CORS du bucket : `PUT` et `GET` depuis l'origine de chaque adresse de l'application, en-tête
-     `content-type` admis.
+     `content-type` et `if-none-match` admis. Sans `if-none-match`, le navigateur bloque tout envoi.
+     `oto-platform storage check --origin <adresse>` le vérifie, et donne la règle à poser.
+   - Le stockage doit tenir l'écriture conditionnelle (`If-None-Match: *` sur un `PUT` présigné) : une adresse d'envoi ne
+     sert qu'une fois. Vérifié sur l'Object Storage de Scaleway et sur Supabase Storage.
    - CSP de l'application, si elle en pose une : `img-src` et `connect-src` admettent l'origine du bucket.
    - L'adresse d'un fichier, joint ou en transit, hors du préfixe de la porte : `GET /f/<id>[?disposition=inline]`
      (redirection 302 ; `inline` pour une image matricielle, et sur demande pour un PDF, un `txt` ou un `csv` joints,
@@ -278,6 +285,16 @@ Logto, une ressource d'API déclarée par adresse et par MCP). Une personne y en
 invitation : son sujet chez l'émetteur est relié à un identifiant interne à sa première requête, par
 l'email vérifié de l'invitation (ou de l'équipe plateforme). Les métadonnées de ressource protégée
 annoncent l'émetteur aux assistants, qui s'y enregistrent et y consentent.
+
+`PLATFORM_OIDC_SECOND_FACTOR_CLAIM`, facultative, nomme le claim booléen du jeton d'accès par lequel l'émetteur prouve que la
+connexion a vérifié un second facteur ; `true` seulement vaut preuve, et l'émetteur seul doit pouvoir l'écrire. Une organisation
+peut alors exiger ce second facteur (`setSecondFactor`, `readSecondFactor`) : sans la preuve, toutes les portes la refusent.
+`PLATFORM_STAFF_SECOND_FACTOR=1`, facultative, l'exige de l'équipe plateforme, partout où elle entre. La retirer et relancer le
+service lève l'exigence sans se connecter : c'est l'accès de secours. L'hôte appelle `checkStaffSecondFactor()` à son démarrage : toute autre
+valeur, ou l'absence du claim, le lève.
+
+`PLATFORM_TEAM_FROM_FOLDER=1`, facultative, ouvre « un dossier devient une équipe sur place » à l'écran, à l'API et aux
+assistants ; sans elle, le geste est fermé partout. À n'ouvrir qu'une fois la version stable.
 
 | Hôte | Variables | Côté émetteur |
 |---|---|---|
@@ -366,7 +383,8 @@ Une seule coque est visible, quel que soit le niveau choisi :
 
 3. **Un écran seul** dans une page de l'ERP (la grille d'un tableau dans une fiche client) : l'écran
    exporté (`TableauDuNoeud`, `EcranDeNoeud`…), sous une `CoquilleOto`, avec ses données lues par la
-   page ; ses liens reçoivent le lien de l'hôte par props (`Lien`, `hrefDuChemin`).
+   page ; ses liens reçoivent le lien de l'hôte par props (`Lien`, `hrefDuChemin`). `EcranDeNoeud` prend
+   `offreEquipe={offersTeamFromFolder(identity)}`, qui montre « Transformer en équipe… » dans le « ⋯ ».
 
 ## Installer sur un Postgres sans Supabase
 
@@ -388,7 +406,7 @@ d'identité de l'hôte dans une version prochaine, qui en portera le guide compl
    `--db-url <url>` sans mot de passe, celui-ci dans `PGPASSWORD` (`.pgpass` n'est pas lu) : un
    argument se lit dans `ps` et dans l'historique du shell. Une `--db-url` qui porte un mot de passe
    (`admin:…@`, vide compris, ou `?password=`) est refusée, comme les deux adresses à la fois ou aucune
-   (code 2) ; de même pour `accounts secret`, `accounts reseal`, `journal purge`, `transit purge` et `org delete`.
+   (code 2) ; de même pour `accounts secret`, `accounts reseal`, `journal purge`, `transit purge` et `org …`.
 
    Elle crée les rôles `anon` et `authenticated`, le schéma `auth` réduit à `uid()`, `jwt()` et
    `role()` (lus dans `request.jwt.claims`), le schéma `extensions` et ses trois extensions, et le
@@ -435,7 +453,10 @@ les fonctions natives, sans outil de plus. Un besoin nouveau devient une fonctio
   d'abord ce que fait la fonction (1 000 caractères au plus). Classe `read`, `write` ou `sensitive` ;
   une fonction `sensitive` (envoyer, supprimer, payer) déclare `summarize`, le récapitulatif montré
   avant l'accord de la personne, et ne court qu'une fois confirmée : sur MCP, avec le jeton
-  `confirm_token` du récapitulatif quand `PLATFORM_VAULT_KEY` est posée, sinon avec `confirm: true`. `next` ne cite que des
+  `confirm_token` du récapitulatif quand `PLATFORM_VAULT_KEY` est posée, sinon avec `confirm: true`. Ce jeton vaut dix
+  minutes, une seule fois, et pour ce que le récapitulatif a montré : `summarize` est rappelé avant l'exécution, et s'il
+  rend autre chose, rien ne court. Il ne cite donc ni l'heure ni un compteur qui change sans que le geste change, et n'a
+  aucun effet. Il est montré entier, ou l'appel est refusé au-delà de 45 000 caractères. `next` ne cite que des
   fonctions du catalogue ; une fonction sensible n'y est jamais proposée.
 - **Refus** : une liste mal déclarée lève `CatalogRegistrationError` au chargement de la route, et
   rien n'est inscrit.
@@ -610,7 +631,8 @@ registerFunctions([/* fonctions de l'ERP */])
   à son échéance et une fois après un 401), `oauth2_user` (le consentement d'une personne, ci-dessous), `oauth2_jwt_bearer` (un compte de service : le fichier JSON de
   sa clé collé dans le seul champ secret, une assertion RS256 échangée à un `tokenUrl` fixe, le jeton rangé et renouvelé
   comme celui d'un échange ; avec des niveaux d'accès, l'assertion demande les droits du `defaultLevel` de la description
-  et une fonction hors de ce niveau est refusée avant tout envoi, `access_level_denied`) ; adresse fixe, par région (`baseUrls`) ou en gabarit sur un réglage
+  et une fonction hors de ce niveau est refusée avant tout envoi, `access_level_denied`), `session_login` (un identifiant et un mot de passe échangés contre un
+  cookie de session, pour un connecteur partagé seulement ; un mot de passe refusé arrête les appels jusqu'à sa saisie) ; adresse fixe, par région (`baseUrls`) ou en gabarit sur un réglage
   (`https://{domain}.example.net`, `{server}/v1`), une adresse saisie ne joignant jamais un hôte interne ; `GET`, `POST`, `PUT`, `PATCH`, `DELETE` ; en-têtes et constantes ; listes en query ; arguments encodés
   en JSON ; pagination (`all_pages`) ; contrôles avant l'appel et sur la réponse ; débit du tiers par compte et nouvel
   essai après un 429 ; délai de chaque requête, celui de la fonction si elle déclare le sien (`timeoutMs`), sinon
@@ -711,7 +733,8 @@ registerConnectors([messagerie.connector], {
 - **Port** : `createLink({ requestId, kind, linkedId?, returnUrl, expiresAt })` rend `{ url }` (https) ;
   `listAccounts()` rend tous les comptes de la clé, toutes pages, du bon fournisseur, `{ id, createdAt }` (ISO 8601
   ou `null`) ; `probe(id)` rend `{ state: "alive", label }`, `{ state: "dead" }` ou `{ state: "unavailable" }`. Une
-  méthode qui lève devient `upstream_error`, sans détail.
+  méthode qui lève devient `upstream_error`, sans détail. Au succès, le tiers doit ajouter à `returnUrl`
+  l'identifiant du compte, sous le nom d'`accountIdentity` : sans lui, un premier branchement est refusé (`no_candidate`).
 - **Départ** : `startHostedLink(db, identity, { connector, return_to? }, { origin })`, ou `POST /api/platform/hosted-link`,
   rend `{ url }` ; envoyez-y le navigateur. Le paquet sert le retour (`/api/platform/hosted-link/callback`, en `GET`
   avec la session), lie le compte sur le compte personnel de la personne et revient à `return_to` avec
@@ -750,9 +773,13 @@ registerConnectors([messagerie.connector], {
   d'administration : `pnpm exec oto-platform transit purge`, avec `PLATFORM_ADMIN_DATABASE_URL` et les cinq variables
   `PLATFORM_STORAGE_*`. Elle retire, pour toutes les organisations, les fichiers en transit échus et les traces
   d'effacement de plus de 30 jours, puis les objets du stockage de tout fichier supprimé, joint ou en transit, qui y sont
-  encore : toute ligne `files` supprimée met son objet en file (`platform.file_removals`). Un objet que le stockage
+  encore : toute ligne `files` supprimée met son objet en file (`platform.file_removals`). Elle retire aussi les
+  exports d'arborescence échus, ce qui demande à la clé de stockage le droit de lister. Un objet que le stockage
   refuse est nommé (code 1) et repris à la passe suivante ; sans la commande, il reste. Sans elle, un fichier échu ne quitte le stockage qu'à l'entrée en
   transit suivante de son organisation : un fichier jamais consommé y reste au plus 24 h plus la période de la tâche.
+  **Bucket versionné** : la migration `20261229101500` prépare un préfixe propre aux fichiers en transit, `transit/`, où
+  une règle d'expiration de 2 jours, anciennes versions comprises, les fera partir sans toucher aux autres fichiers.
+  Cette version le lit et n'y écrit pas encore : posez la règle avant celle qui y écrira.
 - **Email groupé des commentaires** : de votre tâche planifiée, chaque heure, sur la connexion d'administration :
   `pnpm exec oto-platform comments notify`, avec `PLATFORM_ADMIN_DATABASE_URL`, `PLATFORM_SMTP_URL` et
   `PLATFORM_MAIL_FROM` dans son environnement, dans les deux modes (Supabase et OIDC). Une personne reçoit au plus un
@@ -763,6 +790,22 @@ registerConnectors([messagerie.connector], {
   `PLATFORM_ADMIN_DATABASE_URL`) compte ce qui partirait ; `--yes --by <email>` (un membre de l'équipe plateforme) supprime ses objets du stockage
   (les cinq variables `PLATFORM_STORAGE_*`, ou `--without-storage`), puis toutes ses lignes ; ses lignes du journal de
   l'équipe plateforme restent, anonymisées. Relancez la même commande après un échec.
+- **Export complet d'une organisation** : `pnpm exec oto-platform org export --org <slug> --out <dossier> --by <email>
+  --public-key <clé.asc> --contact <votre adresse>` écrit `organisation.tar.gpg`, ses données et ses fichiers joints en JSON lisible sans oto,
+  chiffrés vers la clé publique OpenPGP du destinataire, qui l'ouvre par `gpg -d organisation.tar.gpg | tar x`. Les
+  espaces privés et les comptes personnels n'y sont pas, ni aucun secret enregistré par oto ; ceux qu'une personne a
+  écrits dans une page y sont. `--dry-run` compte. L'archive d'un espace privé se fait à part, une personne à la fois :
+  `--private-space <son email> --public-key <SA clé> --reason <motif> --request <référence>`, à lui remettre à elle
+  seule ; une clé qui a servi pour une autre personne ou une autre organisation est refusée tant que le journal de
+  l'équipe plateforme s'en souvient : vérifiez l'empreinte avec le destinataire, par un canal déjà connu. **Condition** : une
+  machine de confiance au disque chiffré, avec `tar` et `gpg` ; un arrêt forcé du programme ou de la machine peut y
+  laisser du clair. Les fichiers joints ne sont pas examinés : ils peuvent porter un secret.
+- **Import d'une organisation** : `pnpm exec oto-platform org import --in <dossier déchiffré> --org <slug> --prefix
+  <préfixe>` vérifie l'export et dit ce qui viendrait, avec chaque personne rapprochée et son rôle, les
+  règles de gestion et d'écriture, et chaque connecteur privé avec ses hôtes, cherchés dans le DNS ; `--yes --by <email>`
+  crée l'organisation, sous de nouveaux identifiants. Les personnes déjà connues de l'instance y entrent simples
+  membres, sauf celles que `--admin <email>` nomme ; ni lien public, ni compte connecté, ni accès de l'équipe de
+  l'instance n'est repris. Prévoir environ 700 Mo de mémoire pour 200 000 blocs.
 - **Purge d'une version de connecteur privé** (un secret écrit par erreur dans une définition) : `pnpm exec oto-platform
   private-connector purge-version --org <slug> --namespace <custom_…> --version <n>` dit ce qui serait purgé ;
   `--yes --by <email>` remplace son document, et celui de ses copies au même contenu, par un tombeau vide et l'écrit au journal de l'équipe plateforme. La version
@@ -960,7 +1003,8 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
   au journal du serveur).
   Les identifiants chez le tiers libérés (retrait d'un siège, d'un membre, d'un compte relié ; supprimer une
   organisation supprime ses comptes, raison `account_deleted`) attendent leur suppression chez le tiers dans
-  `platform.hosted_releases`, lue par le rôle du serveur ; un identifiant relié de nouveau en sort. Le serveur de
+  `platform.hosted_releases`, lue par le rôle du serveur ; un identifiant relié de nouveau, ou dont le
+  compte est réactivé, en sort. Le serveur de
   l'hôte la vide (« File des identifiants libérés », plus bas). Elle est appelée à
   chaque écriture bridée et par `orgLimitsView` ; une clé inconnue, une valeur hors schéma ou une
   exception refusent l'écriture (`internal`), jamais « sans limite ».
@@ -1010,7 +1054,7 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
 - **File des identifiants libérés** : `pendingHostedReleases(connector)` rend, sans personne connectée, les
   identifiants chez le tiers en attente de suppression, `[{ linkedId, reason, queuedAt }]`, rangés par date : ceux
   qu'aucun compte en usage du connecteur ne porte plus, dans aucune organisation (la file n'a pas d'organisation ; un
-  identifiant resté en file mais réactivé depuis n'est pas rendu). L'hôte supprime chacun chez le tiers, puis appelle
+  compte réactivé en sort). L'hôte supprime chacun chez le tiers, puis appelle
   `settleHostedRelease(connector, linkedId)`, qui le sort de la file sous son verrou s'il est toujours libéré : `true`,
   sinon `false` (relié de nouveau entre-temps, déjà sorti, ou de nouveau en usage). Supprimer d'abord, sortir ensuite :
   un arrêt entre les deux laisse l'identifiant en file, supprimé de nouveau au tour suivant (le tiers doit tenir une
@@ -1108,7 +1152,8 @@ export function POST(request: Request): Promise<Response> {
   caractères au plus, jamais le nom d'un outil du paquet ni deux fois le même), `title` facultatif
   (« Platform admin: <title> »), `description` en anglais (servie après « Requires the ctx code from
   admin_context; call it first. », 1 000 caractères en tout), `inputSchema` (un `z.object` plat de
-  `zod/v4`, sans `ctx`, que le paquet ajoute en tête et vérifie), `readOnly` (`false` par défaut) et
+  `zod/v4`, sans `ctx`, que le paquet ajoute en tête et vérifie), `readOnly` (`false` par défaut :
+  l'appel est alors un geste, journalisé avant de partir, et ne part pas si le journal ne s'écrit pas) et
   `openWorld` (`true` par défaut : le paquet ne sait pas si l'outil sort de la plateforme). Une
   déclaration fautive fait lever `handleAdminMcp` d'une `Error` qui nomme l'outil et le défaut, avant
   la lecture du jeton.

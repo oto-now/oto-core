@@ -147,6 +147,21 @@ describe.skipIf(!sqlConfigured)(portable("find on the real database, Acme on O")
     })
   })
 
+  describe("find: the reference of a block found", () => {
+    it("should show the key of a block when it is one word, its short id otherwise, and the key of a row as it is", async () => {
+      const { db } = await searchDb({
+        repère: [
+          acmeSearchRow(GRILLE, inBlock(0x3f2a9c1e, "paragraph", { block_key: "deux mots", snippet: "**repère** un", rank: 0.2 })),
+          acmeSearchRow(GRILLE, inBlock(0x4f2a9c1e, "paragraph", { block_key: "tarif-1", snippet: "**repère** deux", rank: 0.2 })),
+          acmeSearchRow(TABLE, inBlock(0x5f2a9c1e, "row", { block_key: "Mairie de Valbrune", column_name: "ville", snippet: "ville: **repère**", rank: 0.1 })),
+        ],
+      })
+      const found = await find(db, ref.identityOf("ada"), { query: "repère" }, NO_CATALOG)
+      expect(found.data?.matches).toMatchObject([{ places: [{ block: "3f2a9c1e" }, { block: "tarif-1" }] }, { places: [{ block: "Mairie de Valbrune" }] }])
+      expect(found.text).not.toContain("deux mots")
+    })
+  })
+
   describe("find: table rows (AC11)", () => {
     /** Une ligne du tableau trouvée par la colonne `column_name` de `fields`. */
     const row = (index: number, key: string, fields: Partial<Row>) => acmeSearchRow(TABLE, inBlock(index, "row", { block_key: key, ...fields }))

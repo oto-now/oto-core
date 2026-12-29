@@ -2,7 +2,7 @@
 // que celle des six outils (`../handler.ts`) : le jeton d'abord (401 et `WWW-Authenticate` vers les
 // métadonnées suffixées `…/api/mcp-admin`), puis l'équipe plateforme, relue à chaque requête : hors
 // d'elle, 401 sans métadonnées et rien d'annoncé (AC2, N2) ; puis un serveur construit pour la
-// requête, sans état (ADR-009). Le journal à part part après la réponse.
+// requête, sans état (ADR-009). Chaque appel écrit sa ligne au journal à part dès qu'il finit.
 //
 // Repris du banc E03 (`mcp-test/src/auth-test/http.ts` l. 111-155) : jeton exigé (`withBearer`), métadonnées
 // suffixées, 401 sans motif au client ; (`src/app/api/proto/u/[user]/[transport]/route.ts` l. 49-59) :
@@ -13,14 +13,17 @@ import { adminJournalEntry, flushAdminJournal, requireStaff, type AdminJournalEn
 import type { OrgCreationHook } from "../../server/admin/org-creation"
 import { createPlatformDb } from "../../server/db"
 import { isPlatformError } from "../../server/errors"
+import { isSecondFactorRefusal } from "../../server/second-factor-refusal"
 import { rawRequestHost, requestOrigin } from "../../server/identity"
 import { initializeSignatures } from "../../server/journal"
+import { liveJournal } from "../../server/journal-live"
+import type { Marked } from "../../server/journal-marks"
 import { MCP_ADMIN_RESOURCE_PATH } from "../../server/oauth"
 import { verifiedCaller, type VerifyToken } from "../auth"
 import { readRpcBody, rpcError } from "../handler"
 import { serveStateless, withBearer } from "../transport"
 import { checkHostTools, type AdminHostTool } from "./host-tools"
-import { buildAdminServerOptions, installAdmin, type AdminMcpDeps } from "./server"
+import { buildAdminServerOptions, installAdmin, type AdminMcpDeps, type AdminServerDeps } from "./server"
 
 const RESOURCE_METADATA_PATH = `/.well-known/oauth-protected-resource${MCP_ADMIN_RESOURCE_PATH}`
 const SERVICE_UNAVAILABLE = "Service unavailable. Retry in a moment."
@@ -76,7 +79,7 @@ function parses(body: string): boolean {
 }
 
 /** Lignes `initialize` de la requête (H29) : aucun handler du SDK ne les voit passer. */
-function initializeEntries(deps: AdminMcpDeps, body: string): AdminJournalEntry[] {
+function initializeEntries(deps: AdminServerDeps, body: string): AdminJournalEntry[] {
   return initializeSignatures(body).map((host) => ({ ...adminJournalEntry(deps.caller, { method: "initialize", userAgent: deps.userAgent }), host }))
 }
 
@@ -87,20 +90,25 @@ async function serveAdmin(request: Request, auth: AuthInfo, context: RequestCont
   if (body instanceof Response) return body
   if (!parses(body)) return rpcError(400, -32700, "Parse error")
 
-  let deps: AdminMcpDeps
+  let deps: AdminServerDeps
   try {
     const opened = await openAdminRequest({ accessToken: auth.token, claims: auth.extra, userAgent: context.userAgent, origin: calledOrigin(request) })
     deps = { ...opened, orgCreation: context.orgCreation, hostTools: context.hostTools }
   } catch (error) {
+    // Un 403 qui dit pourquoi, jamais un 401 : il relancerait l'autorisation, que la session sans second facteur accorderait en boucle.
+    if (isSecondFactorRefusal(error)) return rpcError(403, -32001, error.message)
     if (isPlatformError(error) && error.code === "forbidden") return outsideStaff()
     console.error("[platform] mcp-admin: platform team unavailable", error)
     return rpcError(503, -32603, SERVICE_UNAVAILABLE)
   }
+  // Comme la porte des membres (`../handler.ts`) : chaque ligne s'écrit dès qu'elle est posée, que le client soit là ou non.
+  const { db, caller } = deps
+  const live = liveJournal<Marked<AdminJournalEntry>>((lines) => flushAdminJournal(db, caller, lines))
+  deps = { ...deps, journal: live, follow: live.follow }
   const response = await serveStateless(request, auth, { options: buildAdminServerOptions(), install: (server) => installAdmin(server, deps) })
   // Refus du transport (406, 415, version de protocole) : rien n'a été servi, aucun `initialize`.
-  if (response.status < 400) deps.journal.push(...initializeEntries(deps, body))
-  // Les outils écrivent encore pendant le flux de la réponse : le journal part après elle.
-  context.defer(() => flushAdminJournal(deps.db, deps.caller, deps.journal))
+  if (response.status < 400) live.push(...initializeEntries(deps, body))
+  context.defer(live.settled)
   return response
 }
 

@@ -13,6 +13,8 @@ export type LigneDeMembre = {
   nom: string
   email: string
   soi: boolean
+  /** De l'équipe plateforme, chez un client : son badge le dit à tous. */
+  equipePlateforme: boolean
   role: MemberRoleView
   equipes: { id: string; nom: string }[]
   derniereConnexion: string | null
@@ -50,6 +52,7 @@ function versLigneDeMembre(membre: MemberView): LigneDeMembre {
     nom: membre.name,
     email: membre.email,
     soi: membre.isSelf,
+    equipePlateforme: membre.platformTeam === true,
     role: membre.role,
     equipes: membre.teams.map((equipe) => ({ id: equipe.id, nom: equipe.name })),
     derniereConnexion: membre.lastSignInAt,

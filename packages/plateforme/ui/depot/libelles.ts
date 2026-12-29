@@ -38,6 +38,7 @@ export const REFUS_DU_DEPOT = {
   not_found: "Ce lien de dépôt est inconnu, déjà utilisé, expiré, ou demandé par une autre personne. Demandez un nouveau lien à l'assistant.",
   too_large: `Le fichier dépasse ${tailleLisible(UPLOAD_BYTES_MAX)} : joignez-le depuis la page.`,
   invalid_arguments: "Ce fichier ne convient pas à cette destination : son type, son encodage (UTF-8) ou ses lignes. Le lien est utilisé : demandez-en un nouveau à l'assistant.",
+  content_mismatch: "Le contenu de ce fichier ne correspond pas à son extension : enregistrez-le de nouveau dans le bon format. Le lien est utilisé : demandez-en un nouveau à l'assistant.",
   stale_revision: "La destination a changé depuis le lien. Le lien est utilisé : demandez-en un nouveau à l'assistant.",
   conflict: "La destination n'est plus libre, ou le stockage n'a pas répondu. Le lien est utilisé : demandez-en un nouveau à l'assistant.",
   forbidden: "Vous ne pouvez plus écrire à cette destination.",

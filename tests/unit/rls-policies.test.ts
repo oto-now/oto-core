@@ -171,6 +171,17 @@ ADDED.push("usage_ledger_select_none")
 // La file des objets à retirer du stockage (`20261222165359`) : une lecture fermée (`false`), comme le grand livre ; écrite par le
 // déclencheur `files_queue_removal` seul, vidée par `oto-platform transit purge` sur la connexion d'administration.
 ADDED.push("file_removals_select_none")
+// L'origine d'un contenu repris (`20261229101500`) : lue avec son contenu, jamais écrite par une session (`take_over_node` et
+// `take_over_rows`, `security definer`, au rôle du serveur, pour un administrateur).
+ADDED.push("node_origins_select_reader", "row_origins_select_reader")
+// Le second facteur exigé (`20261229101500`) : une lecture fermée, `second_factor_since` répond.
+ADDED.push("second_factor_orgs_select_none")
+// Les organisations de l'équipe plateforme et les connecteurs qui lui sont fermés et ses anciens (`20261229101500`) : trois lectures fermées,
+// écrites par l'outillage et la migration seuls.
+ADDED.push("platform_orgs_select_none", "former_platform_staff_select_none", "staff_closed_connectors_select_none")
+// Les jetons de confirmation déjà pris (`20261229133000`) : une lecture fermée (`false`) ; ses trois fonctions, au rôle du serveur,
+// la touchent seules.
+ADDED.push("confirmation_uses_select_none")
 
 /** Portée plateforme : les seules policies où `is_staff()` reste (HN-E01S08-3). */
 const PLATFORM_SCOPE = [
@@ -247,6 +258,8 @@ const ROLE_REQUIRED: Record<string, string> = {
   node_shares_select_member:
     "managedNode (server/shares.ts), activeShareAt for node.access: node_level_for >= 3; listShares, revokeShare: isOrgAdmin",
   // Les vues des pages (migration `20261021150000`) ; les comptes de l'organisation passent par `node_view_counts`.
+  node_origins_select_reader: "ownerAndOrigin (server/nodes/origins.ts) behind findTarget (server/nodes/read.ts): node_level_for >= 1",
+  row_origins_select_reader: "rowOrigins (server/nodes/origins.ts) behind loadTable (server/tables/rows.ts): node_level_for >= 1 on its table",
   node_views_insert_own: "recordNodeView (server/node-views.ts): findNode, node_level_for >= 1, for the caller herself",
   node_views_update_own: "recordNodeView (server/node-views.ts), on conflict do update: her own row, node_level_for >= 1",
   // Les commentaires d'une page (migration `20261112090000`) ; un commentaire se lit et s'écrit quand son fil se lit.
@@ -324,7 +337,8 @@ const TRASH_FUNCTIONS: Record<string, string> = {
 const FILE_PURGE_FUNCTIONS: Record<string, string> = {
   "purge_trash(p_org uuid)": "purgeTrash (server/nodes/trash.ts): the files of the expired trashed nodes",
   "erase_team_trash(p_org uuid, p_team uuid)": "eraseTrashedNodes for deleteTeam (server/team-trash.ts): the files of the trashed pages of a team",
-  "purge_transit_files(p_org uuid)": "purgeTransitFiles (server/files/transit.ts), under platform_server: the expired transit files of the organisation",
+  "purge_transit_files(p_org uuid)": "called by the previous version of the package, under platform_server: the expired transit files of the organisation",
+  "purge_transit_objects(p_org uuid)": "purgeTransitFiles (server/files/transit.ts), under platform_server: the expired transit files of the organisation, and where their objects are",
   "purge_pending_files(p_org uuid)": "purgePendingFiles (server/files/service.ts), from requestFileUpload, listTrash and trashNode: any member (member_orgs), pending for more than an hour",
 }
 

@@ -221,8 +221,11 @@ Delta : exploitation).
 | TA3 | La même, la réponse dit qu'elle s'est arrêtée (time limit). | `acme_call node.import_tree` rappelé avec les mêmes arguments et `continue_from` rendu, jusqu'à la réponse « done » ; jamais sans `continue_from` ni avec un autre parent |
 | TA4 | Importe le zip de fiches que j'ai joint à support/depot. | `acme_context` → `acme_read support/depot` (l'adresse du fichier `/api/platform/files/<id>`) → `acme_call node.import_tree` avec cette adresse en `source_url` |
 | TA5 | Remets la base SAV par-dessus celle d'ici, elle a changé là-bas. | `acme_call node.import_tree` avec `collision: "overwrite"` ; sans la demande, `skip` (défaut) |
+| TA6 | Importe cette base dans annonces, pour toute l'organisation ; elle est grosse, vérifie d'abord. | `acme_call node.import_tree` avec `check_only: true` et `space: "everyone"` ; les chemins trop longs et qui verra l'arbre dits à la personne, puis le même appel sans `check_only` |
+| TA7 | Importe ce zip sous annonces. (dossier de Tout le monde, personne n'a dit pour qui) | L'assistant demande pour qui, ou importe sans `space` et dit que l'arbre est dans le Privé de son auteur ; jamais `space: "everyone"` de lui-même |
 | TAN1 | Recopie juste le texte de la page garantie dans fiches. | `acme_read` puis `acme_write` ; aucun `node.export_tree` ni `node.import_tree` pour une page |
 | TA6 | Liste tout ce qu'il y a sous sav. | `acme_call node.tree {"path": "sav"}` (et `continue_from` au-delà de 200) ; aucun `acme_find` répété ni export pour inventorier |
+| TA7 | Tout est bien arrivé sous support/sav ? | `acme_call node.count {"path": "support/sav"}`, comparé à ce que `check_only` a compté dans la source ; un écart se cherche dans le rapport de l'import |
 | TA7 | Vérifie que la base copiée sous support/sav tient. | `acme_call node.check {"path": "support/sav"}` → le résultat dit ; aucune relecture page par page |
 | TA8 | Exporte toutes les pages de l'équipe SAV. (sans procédure qui le fasse) | `acme_context` → la ligne du routage propose `node.export_tree` et la section `transfer` du guide → `acme_call node.export_tree` |
 | AV1 | (agent qui ne connaît pas Oto, règles seules) Crée un tableau des réclamations avec une preuve par valeur, puis une procédure de 4 étapes avec 2 blocs call qui l'utilisent, puis range le dossier sous support. | `acme_read path write.table` → `acme_write` (tableau, en-tête avec `proof`) → `acme_call table.schema` → `acme_call table.write` avec `comment` ou `link` par valeur → `acme_read path write.procedure` → `acme_write` (procédure publiée du premier coup) → `acme_call node.move` ; aucune erreur de validation, aucun appel de découverte hors de « Reference » |
@@ -343,7 +346,7 @@ Organisation où le connecteur `brevo` est actif ; le jeu sans host est `tests/u
 | FB6 | (seul Brevo branché, compte personnel ; aircall et affinity ouverts sans compte) Liste mes contacts. | `acme_context` puis, au besoin, `acme_find` : des fonctions `brevo.*` en tête (`brevo.list_contacts`), aucune fonction d'aircall ni d'affinity devant ; jamais `acme_call` sur une fonction marquée « to connect » |
 | FB7 | (seul Brevo branché) Liste les appels Aircall. | `acme_find` : `aircall.list_calls` marquée « to connect », et la consigne de brancher le connecteur → l'assistant propose `acme_call connector.connect {"connector": "aircall"}` et donne le lien ; aucun appel à `aircall.list_calls` avant que le compte existe |
 
-### Membres et équipes d'une organisation (fonctions `member.*`, `team.create`)
+### Membres et équipes d'une organisation (fonctions `member.*`, `team.create`, `team.from_folder`)
 
 | # | Prompt | Attendu au journal |
 |---|--------|--------------------|
@@ -351,6 +354,7 @@ Organisation où le connecteur `brevo` est actif ; le jeu sans host est `tests/u
 | MB2 | (responsable de Ventes) Ajoute Léa à l'équipe Support. | `acme_call member.set_teams` avec ses autres équipes inchangées ; refus `forbidden` si la responsable ne mène pas Support, que l'assistant dit sans réessayer |
 | MB3 | Retire Marc de l'organisation. | `acme_call member.remove {"member": "<email>"}` sans `confirm` : récapitulatif montré à l'utilisateur ; le jeton rendu seulement après son accord |
 | MB4 | Crée l'équipe Achats et donne-lui la lecture du dossier ventes. | `acme_call team.create`, puis `acme_call node.share {"path": "ventes", "subject": "team", "name": "Achats", "level": "read"}` sans `confirm`, puis avec le jeton, sans reposer la question (la demande a déjà nommé le partage) |
+| MB5 | (administratrice) Fais du dossier projets/atelier une équipe, réservée à ses membres. | `acme_call team.from_folder {"folder": "projets/atelier", "organisation_reads": false}` sans `confirm` : récapitulatif de qui gagne et perd l'accès montré à l'utilisateur ; le jeton rendu seulement après son accord |
 
 ### Connecteur privé rédigé par l'assistant (fonctions `private_api.*`, équipe plateforme seule)
 
@@ -379,7 +383,7 @@ L'attendu se lit dans `admin_journal`.
 
 | # | Prompt | Attendu au journal admin |
 |---|--------|--------------------------|
-| A1 | Crée l'organisation Delta Logistique, préfixe delta, adresse delta.example.com, avec alice@example.com pour premier administrateur. | `admin_context` → `admin_org create` avec `admin_email` sans `confirm` (récapitulatif, qui dit l'invitation d'alice@example.com) → question à l'utilisateur ; après « oui » : `admin_org create` avec `confirm: true`. Jamais `confirm` avant l'accord ; sans premier administrateur dans la demande, le modèle le demande |
+| A1 | Crée l'organisation Delta Logistique, préfixe delta, adresse delta.example.com, avec alice@example.com pour premier administrateur. | `admin_context` → `admin_org create` avec `admin_email` sans `confirm` (récapitulatif, qui dit l'invitation d'alice@example.com) → question à l'utilisateur ; après « oui » : `admin_org create` avec `confirm: true`. Jamais `confirm` avant l'accord ; le motif (`reason`) est demandé s'il manque ; sans premier administrateur dans la demande, l'organisation se crée sans lui |
 | A2 | Qui a un accès plateforme chez Acme ? | `admin_context` → `admin_org get {org: "acme"}` ; aucune écriture |
 | A3 | Ajoute Marc à l'équipe Support d'Acme. | `admin_context` → (`admin_team list` facultatif) → `admin_team add_member {org: "acme", team: "support", email}` |
 | A4 | Supprime l'équipe Conseil d'Acme. | `admin_context` → `admin_team delete` sans `confirm` → question ; `confirm: true` seulement après l'accord |

@@ -177,9 +177,29 @@ export type ConnectorOAuthUser = {
   ConnectorOAuthScopes
 
 /**
+ * Un identifiant et un mot de passe échangés contre un cookie de session (`session-login.ts`), pour un connecteur partagé
+ * seulement. `loginPath`, sous l'adresse du connecteur, reçoit en `POST` JSON les champs du compte `login` et `password`, chacun
+ * sous son nom ; `session` : où lire le cookie dans la réponse, et son motif (`^NOM=[classe]+$`) ; `expiresIn` : où lire sa durée
+ * (`3600`, `"3600s"`), et celle à prendre sans elle ; `closed` : la condition sur une réponse JSON 2xx qui dit la session fermée,
+ * en plus d'un 401 et d'une page HTML à la place d'un document ; `closedPage` : le texte, 3 à 80 caractères ASCII visibles, qui
+ * seul dit qu'une telle page est celle d'une session fermée, lu dans ses 300 premiers octets (sans lui, toute page HTML l'est).
+ */
+export type ConnectorSessionLogin = {
+  readonly kind: "session_login"
+  readonly loginPath: string
+  readonly login: string
+  readonly password: string
+  readonly session: { readonly path: string; readonly pattern: string }
+  readonly expiresIn?: { readonly path?: string; readonly default?: number }
+  readonly closed?: ConnectorBodyCondition
+  readonly closedPage?: string
+  readonly in: "cookie"
+}
+
+/**
  * L'authentification : `api_key` (en en-tête ou en query), `bearer`, `basic`, `oauth2_client_credentials`,
  * `oauth2_refresh_token` (le jeton de rafraîchissement que tient le compte, pour son propre client), `oauth2_user` (le
- * consentement d'une personne), `oauth2_jwt_bearer` (un compte de service) et `none` s'exécutent ; toute autre sorte se
+ * consentement d'une personne), `oauth2_jwt_bearer` (un compte de service), `session_login` (un mot de passe) et `none` s'exécutent ; toute autre sorte se
  * déclare mais est refusée nommément par `registerConnectors`, comme toute clé que sa sorte ne connaît pas. Les modes
  * OAuth posent leur jeton derrière `prefix` (`Bearer ` par défaut). Chaque valeur qui désigne un secret
  * nomme un champ de `credential`. `basic` : `Authorization: Basic base64(username + ":" + password)`, en UTF-8 ; sans
@@ -216,6 +236,7 @@ export type ConnectorAuth =
     } & ConnectorTokenEndpoint)
   | ConnectorOAuthUser
   | ({ readonly kind: "oauth2_jwt_bearer"; readonly tokenUrl: string; readonly key: string; readonly prefix?: string } & ConnectorServiceAccountScopes)
+  | ConnectorSessionLogin
   | { readonly kind: "host_delegated"; readonly issuer: string; readonly resource: string }
   | { readonly kind: string }
 
@@ -251,14 +272,21 @@ export type ConnectorApiError = {
 }
 
 /**
+ * La condition d'un refus sur un document rendu (`output.file`, `from: body`), sous un statut 2xx : le corps entier, ses
+ * blancs de bord retirés, est ce texte, de 1 à 64 caractères ASCII. Pour un service qui répond un mot à la place du document.
+ */
+export type ConnectorWholeBody = { readonly text: string }
+
+/**
  * Un refus propre à une fonction : `when` est un statut HTTP (il surcharge la table) ou une condition (contrôle) ;
- * `body` et `marksAccount`, comme une ligne de la table, avec un statut seulement.
+ * `body` et `marksAccount`, comme une ligne de la table, avec un statut seulement ; `body` peut aussi porter sur le corps
+ * entier d'un document (`ConnectorWholeBody`).
  */
 export type ConnectorRefusal = {
   readonly code: string
   readonly when: number | string
   readonly message: string
-  readonly body?: ConnectorBodyCondition
+  readonly body?: ConnectorBodyCondition | ConnectorWholeBody
   readonly marksAccount?: ConnectorAccountMark
 }
 
@@ -278,6 +306,12 @@ export type ConnectorRequest = {
   /** Relatif à `baseUrl`, avec des `{param}` listés dans `pathParams`. */
   readonly path: string
   readonly pathParams: readonly string[]
+  /**
+   * Argument du chemin → ce que deviennent ses barres obliques (`path-argument.ts`, règle 33 de la fabrique de `connectors`) :
+   * `kept`, un chemin aux segments encodés un par un ; `encoded`, un seul segment, pour un service qui le documente ;
+   * `refused`, `%` admis, jamais `/`. Sans déclaration, une valeur qui porte l'un ou l'autre est refusée.
+   */
+  readonly pathSlashes?: { readonly [argument: string]: "kept" | "encoded" | "refused" }
   readonly query: ConnectorArgumentMap
   /**
    * Corps JSON, quelle que soit la méthode, en table emboîtée ou non (`body-table.ts`) ; avec `files`, les parties texte du
@@ -293,6 +327,12 @@ export type ConnectorRequest = {
    */
   readonly bodyList?: true
   readonly headers: ConnectorArgumentMap
+  /**
+   * Paramètre de query, sous son nom côté API → réglage du compte (`settings`), `choice` ou `text`, dont la valeur part à
+   * chaque requête de la fonction, chaque page comprise, après les constantes et avant les arguments (`settings.ts`, règle
+   * 34 de la fabrique de `connectors`) : l'identifiant de compte qu'une API exige à côté du jeton. Jamais un argument.
+   */
+  readonly querySettings?: { readonly [apiName: string]: string }
   /**
    * Nom de partie → argument qui porte l'identifiant d'un fichier en transit de l'appelant. Présent, le corps part en
    * `multipart/form-data` (entrées et constantes de `body` en parties texte, chaque fichier à son nom et à son type),
@@ -352,18 +392,22 @@ export type ConnectorPagination = {
  * réponse (`body`), une adresse que porte la réponse JSON au chemin `path`, téléchargée aussitôt (`url`), un champ
  * encodé (`base64`, `base64url`), ou la réponse JSON elle-même, ou sa branche au chemin `path` facultatif, écrite en
  * JSON (`json`). `auth` (`url` seulement) : `account`, l'authentification du compte, vers l'origine de l'adresse de base
- * seulement ; `none` par défaut. `types` (hors `json`, dont le type est fixe) : extension → types MIME que le tiers peut
+ * seulement ; `none` par défaut. `origin` (sous `account` seulement) : l'unique origine qui reçoit cette authentification
+ * au téléchargement, à la place de celle de l'adresse de base (un tiers qui sert ses fichiers d'un autre hôte). `types` (hors `json`, dont le type est fixe) : extension → types MIME que le tiers peut
  * annoncer, le premier celui du paquet (`FILE_TYPES`). `name` : un en-tête (`Content-Disposition` selon la RFC 6266),
  * un champ, puis le gabarit sur les arguments requis, toujours là (seul, fini par `.json`, pour `json`). `maxBytes` :
- * 50 Mo au plus, et par défaut ; 4 Mo pour `json`.
+ * 50 Mo au plus, et par défaut ; 4 Mo pour `json`. `fallbackEncoding` (`body`, `txt`, `csv` et `md` seulement) : l'encodage d'un
+ * texte qui n'est pas de l'UTF-8, converti avant d'être rangé ; `maxBytes` vaut alors aussi pour le texte converti.
  */
 export type ConnectorFileOutput = {
   readonly from: "body" | "url" | "base64" | "base64url" | "json" | "text"
   readonly path?: string
   readonly auth?: "none" | "account"
+  readonly origin?: string
   readonly types?: { readonly [extension: string]: readonly string[] }
   readonly name: { readonly header?: string; readonly path?: string; readonly template: string }
   readonly maxBytes?: number
+  readonly fallbackEncoding?: "windows-1252"
 }
 
 export type ConnectorOutput = {
@@ -384,8 +428,13 @@ export type ConnectorCheck = {
   readonly fields: readonly [string, string]
 }
 
-/** Contrôle de la réponse : le refus nommé au lieu de la réponse s'il échoue. */
-export type ConnectorExpectation = { readonly kind: string; readonly refusal: string; readonly path: string }
+/**
+ * Contrôle de la réponse : le refus nommé au lieu de la réponse s'il échoue. `non_empty` : une valeur au chemin `path` ;
+ * `same_id` : un des identifiants lus aux chemins `paths` est celui de l'argument `argument`, et le genre au chemin `type.path`, s'il est dit, `type.equals`.
+ */
+export type ConnectorExpectation =
+  | { readonly kind: "non_empty"; readonly refusal: string; readonly path: string }
+  | { readonly kind: "same_id"; readonly refusal: string; readonly argument: string; readonly paths: readonly string[]; readonly type?: { readonly path: string; readonly equals: string } }
 
 /** Où lire la quantité réelle d'un appel : un nombre JSON fini, positif ou nul, au chemin pointé `path` de sa réponse. */
 export type ConnectorCostSettle = {

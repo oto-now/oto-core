@@ -53,6 +53,7 @@ export type TreeLink = { id: string; path: string }
 
 /**
  * Les équipes servies avec l'arbre (`include=teams`), relues avec lui par le rail : celles de l'organisation, par nom (le
- * dossier et le nom, ce que le layout de l'hôte sert au rail), et les dossiers de celles dont la personne est membre.
+ * slug, le nom et le chemin du dossier, ce que le layout de l'hôte sert au rail), et les slugs de celles dont la personne
+ * est membre.
  */
-export type TreeTeams = { teams: { slug: string; name: string }[]; memberOf: string[] }
+export type TreeTeams = { teams: { slug: string; name: string; folder: string }[]; memberOf: string[] }

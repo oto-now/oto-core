@@ -19,12 +19,14 @@ import type { PlatformDb } from "../db"
 import { memberDirectory } from "../directory"
 import { boundedList, inTransaction, PlatformError } from "../errors"
 import type { Identity } from "../identity"
+import { isFinishedLine } from "../journal-marks"
 import { connectorScopeFor } from "../private-connectors/served"
 import { accountRefusal, ASK_WHICH, refusalWords } from "./account-refusals"
 import type { AccountOwner } from "./account-rows"
 import { connectorAccounts, levelName, type ConnectorAccount, type LevelName } from "./accounts"
 import { isPersonalConnector } from "./consent-accounts"
 import { hostKeyedAccounts } from "./host-fields"
+import { closedToStaff, isClosedToCaller } from "./staff-closed"
 
 /** Lignes du journal du `ctx` relues pour trouver la dernière procédure, les plus récentes d'abord (N11). */
 const JOURNAL_LOOKBACK = 50
@@ -302,6 +304,7 @@ export async function resolveAccount(
     personal: isPersonalConnector(input.fn.connector, scope),
     hostKeyed: hostKeyedAccounts(input.fn.connector, accounts),
   })
+  if (choice.kind !== "account" && isClosedToCaller(identity, input.fn.connector)) throw closedToStaff(identity, input.fn.connector)
   if (choice.kind !== "account") throw accountRefusal(choice, input.fn, await refusalWords(db, identity, choice, { origin: input.origin, connector: input.fn.connector }))
   const { owner } = choice.account
   if (owner.kind !== "user") return choice.account
@@ -352,15 +355,15 @@ async function tableTeam(db: PlatformDb, identity: Identity, tablePath: string):
 /**
  * Dernière procédure du `ctx` (N11) : parmi les lignes `<p>_context` et `<p>_read` réussies de la
  * personne sous ce code, la plus récente dont la cible est une procédure qu'elle voit. Une ligne
- * pas encore écrite (le journal part après la réponse, H07) n'est pas vue.
+ * pas encore écrite (le journal s'écrit sans retenir la réponse, H07) n'est pas vue.
  */
 export async function lastProcedure(db: PlatformDb, identity: Identity, ctxCode: string): Promise<{ id: string; path: string } | null> {
   const orgId = identity.org.id
   const prefix = identity.org.prefix
   const lines = await inTransaction(db, "lastProcedure: journal", (sql) => sql<{ target: string | null }[]>`
-    select target from platform.journal where org_id = ${orgId} and user_id = ${identity.user.id} and ctx = ${ctxCode}
-       and tool in (${`${prefix}_context`}, ${`${prefix}_read`}) and is_error = false and target is not null
-     order by ts desc, id desc limit ${JOURNAL_LOOKBACK}`)
+    select j.target from platform.journal j where j.org_id = ${orgId} and j.user_id = ${identity.user.id} and j.ctx = ${ctxCode}
+       and j.tool in (${`${prefix}_context`}, ${`${prefix}_read`}) and ${isFinishedLine(sql)} and j.is_error = false and j.target is not null
+     order by j.ts desc, j.id desc limit ${JOURNAL_LOOKBACK}`)
   // Une cible de `context` peut être une phrase : seuls les chemins partent dans la liste lue (`path =
   // any`), les plus récents d'abord. Une liste liée n'a pas la borne de l'adresse de PostgREST (N22,
   // retirée avec sa face, E01-S10 f2) : `JOURNAL_LOOKBACK` borne les lignes lues.

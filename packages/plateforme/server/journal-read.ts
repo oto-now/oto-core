@@ -18,7 +18,10 @@ import { memberDirectory } from "./directory"
 import { inTransaction } from "./errors"
 import type { Identity } from "./identity"
 import { withoutRequest } from "./journal"
-import { bareTool, displayArgs, displayError, errorCode, errorFor, groupConversations, hidesContent, journalReader, targetFor, type ConversationGroup, type JournalRow } from "./journal-rows"
+import { withheldLines } from "./journal-access"
+import { isShownLine, isStartedLine } from "./journal-marks"
+import { bareTool, displayArgs, displayError, errorCode, errorFor, groupConversations, hidesContent, hidesRefusal, journalReader, spaceOnly, targetFor, type ConversationGroup, type JournalRow } from "./journal-rows"
+import { toolNamed } from "./journal-refusal"
 import { fingerprint } from "./nodes/read-format"
 import { FUNCTIONS_PATH } from "./reserved-paths"
 import type { Tx } from "./sql"
@@ -54,7 +57,7 @@ export function inScope(sql: Tx, scope: JournalScope) {
  * et une chaîne).
  */
 function listRow(sql: Tx) {
-  return sql`(select to_json(r) from (select j.id, j.ts, j.user_id, j.team_id, j.ctx, j.tool, j.target, j.is_error, j.host, j.user_agent) r)`
+  return sql`(select to_json(r) from (select j.id, j.ts, j.user_id, j.team_id, j.ctx, j.tool, j.target, j.is_error, ${isStartedLine(sql)} as started, j.host, j.user_agent) r)`
 }
 
 /** Les lignes telles que l'appelant les voit, avant le regroupement : cible sur l'espace personnel d'autrui coupée (D44). */
@@ -79,7 +82,7 @@ async function scanWindow(db: PlatformDb, identity: Identity, request: ScanReque
     select ${listRow(sql)} as row
     from platform.journal j
     where j.org_id = ${identity.org.id} ${inScope(sql, scope)}
-      and j.ts >= ${new Date(window.since)} and j.ctx is not null
+      and j.ts >= ${new Date(window.since)} and j.ctx is not null and ${isShownLine(sql, "journal")}
       ${request.teamId ? sql`and j.team_id = ${request.teamId}` : sql``}
       ${request.userId ? sql`and j.user_id = ${request.userId}` : sql``}
       ${window.maxId === null ? sql`` : sql`and j.id <= ${window.maxId}`}
@@ -117,6 +120,7 @@ function summaryOf(group: ConversationGroup, names: Map<string, string>, procedu
     request: null,
     calls: group.calls,
     errors: group.errors,
+    ...(group.unfinished > 0 ? { unfinished: group.unfinished } : {}),
   }
 }
 
@@ -226,7 +230,7 @@ async function conversationRows(db: PlatformDb, identity: Identity, code: string
   const read = await inTransaction(db, "journal: rows", (sql) => sql<{ row: JournalRow }[]>`
     select ${listRow(sql)} as row
     from platform.journal j
-    where j.org_id = ${identity.org.id} ${inScope(sql, scope)} and j.ctx = ${code}
+    where j.org_id = ${identity.org.id} ${inScope(sql, scope)} and j.ctx = ${code} and ${isShownLine(sql, "journal")}
     order by j.id`)
   return seenBy(identity, read.map(({ row }) => row))
 }
@@ -281,6 +285,7 @@ async function callsOf(db: PlatformDb, identity: Identity, request: { page: Jour
   const accountIds = [...details.values()].flatMap((row) => (row.account_id ? [row.account_id] : []))
   const [teams, accounts] = await Promise.all([teamNames(db, identity, teamIds), accountLabels(db, identity, accountIds)])
   const reader = journalReader(identity)
+  const withheld = await withheldLines(db, identity, page.map((row) => ({ ...row, tool: bareTool(row.tool, prefix), args: details.get(row.id)?.args ?? null })))
   return page.map((row, index) => {
     const detail = details.get(row.id)
     const tool = bareTool(row.tool, prefix)
@@ -294,11 +299,15 @@ async function callsOf(db: PlatformDb, identity: Identity, request: { page: Jour
       accountLabel: detail?.account_id ? (accounts.get(detail.account_id) ?? null) : null,
       durationMs: detail?.duration_ms ?? null,
       isError: row.is_error,
+      ...(row.started ? { unfinished: true } : {}),
       error: displayError(errorFor(reader, row.user_id, detail?.error ?? null)),
       args: displayArgs(withoutRequest(tool, detail?.args ?? null)),
     }
-    // Sur l'espace personnel d'autrui, restent l'outil, l'heure, l'issue et le code d'erreur (D44).
-    return hidesContent(reader, row, detail?.args ?? null) ? { ...call, error: errorCode(detail?.error ?? null), args: null, hidden: true } : call
+    // Sur l'espace personnel d'autrui ou une page que le lecteur n'ouvre pas, restent l'outil, l'heure, l'issue et le code d'erreur (D44).
+    if (!hidesContent(reader, row, detail?.args ?? null) && !withheld.content.has(row.id)) return call
+    const hidden: JournalCall = { ...call, target: withheld.target.has(row.id) ? spaceOnly(call.target) : call.target, error: errorCode(detail?.error ?? null), args: null, hidden: true }
+    // Un refus d'avant la règle : sa cible et le nom d'un outil inconnu sont du texte de l'appel.
+    return hidesRefusal(reader, row, detail?.args ?? null) ? { ...hidden, tool: toolNamed(tool), target: null } : hidden
   })
 }
 

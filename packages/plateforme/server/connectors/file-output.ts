@@ -11,17 +11,22 @@ import { FILE_MAX_BYTES, FILE_TYPES, fileExtension, fileLink, filePath, type Tra
 import type { FunctionOutput } from "../catalog/define"
 import { servedName } from "../catalog/registry"
 import { PlatformError, type PlatformErrorCode } from "../errors"
-import { MEDIA_TYPE, REFUSED_MIMES } from "../files/readers/registry"
+import { CONTENT_MISMATCH } from "../files/content"
 import { requireStore } from "../files/service"
 import { isJsonObject } from "../json"
 import type { ConnectorDefinition, ConnectorFileOutput, ConnectorFunctionDefinition } from "./definition"
 import { FILE_NAME_ARGUMENT, FILE_NAME_AT_END, fileNameProblem, nameOf, type NamingAnswer } from "./file-name"
+import { wholeBodyRefusal } from "./error-table"
 import { executeDescribed, nonEmpty, valueAt, type DescribedCall, type Exchange, type PreparedFunction } from "./engine"
 import { MAX_ANSWER_BYTES, requestDownload, requestFile, requestJson, type ApiRequest, type FileAnswer } from "./http"
+import { typesProblem } from "./file-types"
 import { DOTTED_PATH } from "./probe-declaration"
+import { namesClosedPage } from "./session-login"
+import { asUtf8, fallbackEncodingProblem } from "./text-encoding"
+import { inDoubt, withDoubt } from "./write-doubt"
 
 const OUTPUT_KEYS = ["items", "strip", "projection", "schema", "file"]
-const FILE_KEYS = ["from", "path", "auth", "types", "name", "maxBytes"]
+const FILE_KEYS = ["from", "path", "auth", "origin", "types", "name", "maxBytes", "fallbackEncoding"]
 const NAME_KEYS = ["header", "path", "template"]
 const SHAPING_KEYS = ["items", "strip", "projection", "schema"]
 const FROMS = ["body", "url", "base64", "base64url", "json", "text"]
@@ -29,31 +34,20 @@ const FROMS = ["body", "url", "base64", "base64url", "json", "text"]
 const JSON_TYPES: Readonly<Record<string, readonly string[]>> = { json: [FILE_TYPES.json] }
 /** Un type de texte, le seul qu'un fichier `from: text` déclare : `text/*` ou `application/json`. */
 const textType = (mime: unknown): boolean => typeof mime !== "string" || mime.startsWith("text/") || mime === "application/json"
-/** L'extension d'un type, comme `fileExtension` la lit. */
-const EXTENSION = /^[a-z0-9]{1,16}$/
 /** Un nom d'en-tête HTTP (un `token` de la RFC 9110). */
 const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,64}$/
+/**
+ * L'origine déclarée d'un téléchargement : `https://`, puis un nom d'hôte exact d'au moins deux segments, en minuscules
+ * ASCII. Ni port, ni chemin, ni identifiants, ni joker, ni point final ; le dernier segment commence par une lettre :
+ * jamais une adresse IP, sous aucune écriture.
+ */
+const ORIGIN = /^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])$/
+/** Une barre oblique inverse ou un caractère de contrôle : `URL` les réécrit ou les retire sans le dire. */
+const REWRITTEN = /[\\\u0000-\u001f\u007f]/
 /** Les types annoncés qui ne disent rien du fichier, admis quel que soit son type. */
 const NEUTRAL_TYPES = ["application/octet-stream", "binary/octet-stream"]
 /** La première clé de `value` hors de `known`. */
 const unknownKey = (value: Record<string, unknown>, known: readonly string[]): string | undefined => Object.keys(value).find((key) => !known.includes(key))
-
-/** Le problème des types déclarés : extension et types MIME bien formés, une extension du paquet à son premier type. */
-function typesProblem(at: string, types: unknown): string | null {
-  if (!isJsonObject(types) || Object.keys(types).length === 0) return `${at} types must list at least one extension with its media types.`
-  for (const [extension, mimes] of Object.entries(types)) {
-    if (!EXTENSION.test(extension)) return `${at} type ${JSON.stringify(extension)}: 1 to 16 lowercase ASCII letters or digits.`
-    if (!Array.isArray(mimes) || mimes.length === 0) return `${at} type ${extension} must list at least one media type.`
-    for (const mime of mimes) {
-      if (typeof mime !== "string" || !MEDIA_TYPE.test(mime)) return `${at} type ${extension}: ${String(mime)} must be a lowercase media type without parameters.`
-      if (REFUSED_MIMES.has(mime)) return `${at} type ${extension}: ${mime} is rendered or run by a browser.`
-    }
-    if (!Object.hasOwn(FILE_TYPES, extension)) return `${at} type ${extension} is not a type of the package (the types of a host reader do not count for a shared description).`
-    const own = FILE_TYPES[extension as keyof typeof FILE_TYPES]
-    if (mimes[0] !== own) return `${at} type ${extension} must first name ${own}, the type of the package.`
-  }
-  return null
-}
 
 /** Le problème du nom : en-tête (corps et adresse seulement), champ, puis gabarit exigé sur les arguments requis. */
 function nameProblem(fn: ConnectorFunctionDefinition, at: string, file: Record<string, unknown>): string | null {
@@ -82,8 +76,9 @@ function nameProblem(fn: ConnectorFunctionDefinition, at: string, file: Record<s
 }
 
 /**
- * Les douze refus codés de la règle 17, jugés avant les autres et dans cet ordre, le message finissant par son code :
- * `output.file` seul (`file_output_not_alone`) ; `auth` avec `url` seulement (`file_auth_not_url`) ; pour `from: text`,
+ * Les quatorze refus codés de la règle 17, jugés avant les autres et dans cet ordre, le message finissant par son code :
+ * `output.file` seul (`file_output_not_alone`) ; `auth` avec `url` seulement (`file_auth_not_url`) ;
+ * `origin` sous `auth: account` seulement (`file_origin_not_account`) et bien formée (`file_origin_malformed`) ; pour `from: text`,
  * des types de texte seulement, `text/*` ou `application/json` (`file_text_types`), 4 Mo au plus (`file_text_max_bytes`) ;
  * hors `from: json`, les cinq de l'argument `{file_name}` qui finit le gabarit du nom (`fileNameProblem`) ; pour
  * `from: json`, sans `types` (`file_json_types`), nommé par son gabarit seul, fini par `.json` (`file_json_name`), 4 Mo
@@ -93,6 +88,10 @@ function codedProblem(fn: ConnectorFunctionDefinition, at: string, output: Recor
   const shaping = SHAPING_KEYS.find((key) => output[key] !== undefined)
   if (shaping !== undefined) return `${at} excludes items, strip, projection and schema: ${shaping} (file_output_not_alone).`
   if (file.auth !== undefined && file.from !== "url") return `${at} auth is for url only (file_auth_not_url).`
+  if (file.origin !== undefined) {
+    if (file.auth !== "account") return `${at} origin is for auth account only (file_origin_not_account).`
+    if (typeof file.origin !== "string" || !ORIGIN.test(file.origin)) return `${at} origin must be https:// and one exact host name, lowercase, without port or path (file_origin_malformed).`
+  }
   if (file.from === "text") {
     const declared = isJsonObject(file.types) ? Object.values(file.types).flatMap((mimes) => (Array.isArray(mimes) ? mimes : [])) : []
     if (!declared.every(textType)) return `${at} from text declares types of text only, text/* or application/json (file_text_types).`
@@ -111,10 +110,10 @@ function codedProblem(fn: ConnectorFunctionDefinition, at: string, output: Recor
 /**
  * Le problème de la sortie d'une fonction ; `null` : aucun. Toute clé d'`output` hors de celles que le paquet exécute est
  * refusée, jamais ignorée : un paquet qui ignorerait `file` rendrait l'adresse signée. Puis `output.file`, comme la règle
- * 17 de la fabrique : ses douze refus codés d'abord (`codedProblem`), puis ni pagination, ni travail asynchrone ni
+ * 17 de la fabrique : ses quatorze refus codés d'abord (`codedProblem`), puis ni pagination, ni travail asynchrone ni
  * relève ; `path` exigé avec `url`, `base64` et `base64url`, facultatif avec `json` et `text`, refusé avec `body` ; `header` avec
  * `body` ou `url`, `name.path` hors `body` ; gabarit sur les arguments requis, fini par une extension déclarée ou par `{file_name}` ; extensions et
- * types MIME bien formés, jamais un type qu'un navigateur rend ; `maxBytes` de 1 à 50 Mo ; `expect` refusé avec `body`.
+ * types MIME bien formés, jamais un type qu'un navigateur rend (sauf `text/html` pour `txt`, `typesProblem`) ; `maxBytes` de 1 à 50 Mo ; `expect` refusé avec `body` ; `fallbackEncoding` avec `body` et des types de texte seulement.
  * De plus : chaque extension est un type du paquet (`FILE_TYPES`), à son premier type MIME (une description partagée sert
  * tous les hôtes : un type ouvert par `registerReaders` n'y vaut pas).
  */
@@ -141,7 +140,7 @@ export function fileOutputProblem(definition: ConnectorDefinition, fn: Connector
   if (branch && file.path !== undefined && (typeof file.path !== "string" || !DOTTED_PATH.test(file.path))) return `${at} path must be a dotted path.`
   if (from !== "body" && !branch && (typeof file.path !== "string" || !DOTTED_PATH.test(file.path))) return `${at} needs the path of the field that holds the address or the bytes.`
   if (file.auth !== undefined && file.auth !== "none" && file.auth !== "account") return `${at} auth must be none or account.`
-  const typesFault = from === "json" ? null : typesProblem(at, file.types)
+  const typesFault = (from === "json" ? null : typesProblem(at, file.types, from === "body" && namesClosedPage(definition.auth))) ?? fallbackEncodingProblem(at, file)
   if (typesFault) return typesFault
   const nameFault = nameProblem(fn, at, file)
   if (nameFault) return nameFault
@@ -175,22 +174,27 @@ function sizeText(bytes: number): string {
 /** Les sept refus nommés communs avec la lib (`connectors : connectors/_cases/file.yaml`). */
 type FileRefusal = "file_missing" | "file_download_refused" | "file_too_large" | "file_type_refused" | "file_unreadable" | "file_foreign_origin" | "file_extension_refused"
 
-/** Les refus d'une fonction qui rend un fichier, dits avec elle et le tiers ; chacun nommé au log, jamais avec l'adresse. */
+/**
+ * Les refus d'une fonction qui rend un fichier, dits avec elle et le tiers ; chacun nommé au log, jamais avec l'adresse.
+ * Tous suivent une réponse 2xx : d'une fonction qui écrit, l'action a pu aboutir, et le refus ne dit jamais de rappeler.
+ */
 function refusalsOf(prepared: PreparedFunction, file: ConnectorFileOutput) {
   const { connector, fn } = prepared
   const label = connector.label
   const refused = (code: PlatformErrorCode, refusal: FileRefusal, message: string, status?: number): PlatformError => {
     console.error(`[platform] connector ${connector.name}: ${fn.name}: file not kept (${refusal}${status === undefined ? "" : `, HTTP ${status}`})`)
-    return new PlatformError(code, `${fn.name}: ${message}`, { refusal })
+    const error = new PlatformError(code, `${fn.name}: ${message}`, { refusal })
+    return prepared.api.writes ? withDoubt(error) : error
   }
-  const served = servedName(fn)
+  const again = (mark: string) => (prepared.api.writes ? "" : `${mark} call ${servedName(fn)} again`)
   return {
     missing: (where: string) => refused("not_found", "file_missing", `${label} answered without a file (${where}). Nothing was kept.`),
     downloadRefused: (status: number) =>
-      refused("upstream_error", "file_download_refused", `${label} refused the download (HTTP ${status}); the link may have expired: call ${served} again. Nothing was kept.`, status),
+      refused("upstream_error", "file_download_refused", `${label} refused the download (HTTP ${status}); the link may have expired${again(":")}. Nothing was kept.`, status),
     tooLarge: () => refused("too_large", "file_too_large", `the file is over ${sizeText(maxBytesOf(file))}. Nothing was kept.`),
     type: (announced: string, extension: string) => refused("upstream_error", "file_type_refused", `${label} sent ${announced} instead of the file (${extension}). Nothing was kept.`),
-    interrupted: () => refused("upstream_error", "file_download_refused", `${label} cut the download short; call ${served} again. Nothing was kept.`),
+    content: (name: string) => refused("upstream_error", "file_type_refused", `${label} sent a file (${name}) whose content is not of the type of its extension. Nothing was kept.`),
+    interrupted: () => refused("upstream_error", "file_download_refused", `${label} cut the download short${again(";")}. Nothing was kept.`),
     unreadable: (what = `a file field that is not valid ${file.from}`) => refused("upstream_error", "file_unreadable", `${label} sent ${what}. Nothing was kept.`),
     address: () => refused("upstream_error", "file_download_refused", `${label} gave a file address that cannot be downloaded (a public https address only); nothing was downloaded.`),
     foreign: () => refused("upstream_error", "file_foreign_origin", `${label} gave a file address outside its API; nothing was downloaded.`),
@@ -198,7 +202,7 @@ function refusalsOf(prepared: PreparedFunction, file: ConnectorFileOutput) {
       refused(
         "invalid_arguments",
         "file_extension_refused",
-        `${FILE_NAME_ARGUMENT} must end with a declared extension (${Object.keys(typesOf(file)).map((extension) => `.${extension}`).join(", ")}). Nothing was kept.`,
+        `${FILE_NAME_ARGUMENT} must end with a declared extension (${Object.keys(typesOf(file)).map((extension) => `.${extension}`).join(", ")}): open another type of file in ${label} itself. Nothing was kept.`,
       ),
   }
 }
@@ -226,6 +230,16 @@ function addressOf(value: string): URL | null {
   } catch {
     return null
   }
+}
+
+/**
+ * L'authentification du compte ne part que vers une origine : celle déclarée (`origin`), sinon celle de l'adresse de
+ * base. Sous `origin`, le texte reçu commence aussi par elle, suivie de `/`, sans rien que l'analyse réécrirait :
+ * identifiants, port, même celui par défaut, et barre oblique inverse sont refusés, jamais normalisés.
+ */
+function ownOrigin(file: ConnectorFileOutput, value: string, url: URL, baseUrl: string): boolean {
+  if (file.origin === undefined) return url.origin === new URL(baseUrl).origin
+  return value.startsWith(`${file.origin}/`) && !REWRITTEN.test(value) && url.origin === file.origin
 }
 
 /** Une adresse qui se télécharge : `https`, sans identifiants. */
@@ -279,10 +293,11 @@ const encodedSize = (bytes: number) => 4 * Math.ceil(bytes / 3)
 
 /**
  * Lit le fichier chez le tiers, sous le délai de la fonction, lecture du corps comprise, et sous `maxBytes`. `body` : la
- * requête de `requestJson`, qui demande les types déclarés et rend les octets. `url` : la réponse JSON (ses `expect`
+ * requête de `requestJson`, qui demande les types déclarés et rend les octets, sauf si leur texte entier est un refus de la
+ * fonction (`wholeBodyRefusal`), jugé sur les octets reçus, avant de les convertir en UTF-8 (`fallbackEncoding`, `asUtf8`). `url` : la réponse JSON (ses `expect`
  * joués), puis l'adresse au chemin `path`, téléchargée par le transport gardé (`https`, hôte public, aucune
  * redirection), sans authentification, ou, sous `auth: account`, avec celle du compte vers l'origine de l'adresse de
- * base seulement. `base64`, `base64url` : la réponse JSON lue jusqu'à la taille encodée de `maxBytes` au-delà des 4 Mo
+ * base seulement, ou, si elle est déclarée, vers `origin` seulement. `base64`, `base64url` : la réponse JSON lue jusqu'à la taille encodée de `maxBytes` au-delà des 4 Mo
  * d'une réponse ordinaire, le champ décodé strictement. `json` : la réponse JSON (4 Mo au plus, sinon `file_too_large` ;
  * illisible, `file_unreadable`), ses `expect` joués, entière ou sa branche au chemin `path`, écrite par `JSON.stringify`
  * et bornée par `maxBytes`, nommée par son gabarit, sans contrôle du type annoncé. `text` : la réponse JSON lue comme pour
@@ -322,7 +337,10 @@ async function readFile(prepared: PreparedFunction, file: ConnectorFileOutput, a
         }
       : undefined
     const answer = await requestFile(api, asking(request), fetcher, { resign: renewed, maxBytes: max, before: named(null) })
-    return fileOf(fail, max, { name, bytes: answer.bytes, empty: "its body is empty", answer: null })
+    const refused = answer.bytes && wholeBodyRefusal(prepared.connector, prepared.fn, answer.status, answer.bytes)
+    if (refused) throw refused
+    const bytes = answer.bytes && file.fallbackEncoding ? asUtf8(answer.bytes, max) : answer.bytes
+    return fileOf(fail, max, { name, bytes, empty: "its body is empty", answer: null })
   }
   const path = file.path ?? ""
   const bound = file.from === "url" ? undefined : { maxBytes: MAX_ANSWER_BYTES + encodedSize(max), tooLarge: fail.tooLarge }
@@ -334,7 +352,7 @@ async function readFile(prepared: PreparedFunction, file: ConnectorFileOutput, a
     if (typeof value !== "string") throw fail.unreadable("a file address that is not text")
     const url = addressOf(value)
     // L'origine d'abord : sous le compte, une adresse hors de l'API (en `http` sur le même hôte aussi) n'est pas la sienne.
-    if (url && file.auth === "account" && url.origin !== new URL(api.baseUrl).origin) throw fail.foreign()
+    if (url && file.auth === "account" && !ownOrigin(file, value, url, api.baseUrl)) throw fail.foreign()
     if (!url || !downloadable(url)) throw fail.address()
     const headers: Record<string, string> = { accept }
     if (file.auth === "account") {
@@ -395,7 +413,14 @@ export async function runFileOutput(prepared: PreparedFunction, call: DescribedC
     const meter = call.meter && { ...call.meter, read: (page: number, read: unknown) => call.meter?.read(page, (read as ReadFile).answer) }
     const { answers } = await executeDescribed(prepared, { ...call, answered, meter }, args, (exchange) => readFile(prepared, file, args, exchange))
     const { name, bytes } = answers[0] as ReadFile
-    return keptOutput(fn, await files.keep({ name, bytes }), files.route)
+    const kept = await files.keep({ name, bytes }).catch((error: unknown) => {
+      // Le tiers a rendu autre chose : rien dans les arguments de l'appelant n'est à corriger.
+      const refusal = error instanceof PlatformError && error.details?.reason === CONTENT_MISMATCH ? refusalsOf(prepared, file).content(name) : null
+      if (!prepared.api.writes) throw refusal ?? error
+      // La fonction qui écrit a déjà agi : ni ce refus (`refusalsOf` le dit), ni une panne du rangement ne la fait rejouer.
+      throw refusal ?? inDoubt(`${fn.name}: ${connector.label} gave the file, which could not be kept`)
+    })
+    return keptOutput(fn, kept, files.route)
   } catch (error) {
     const named = error instanceof PlatformError && typeof error.details?.refusal === "string" && error.details.refusal.startsWith("file_")
     if (!named) console.error(`[platform] connector ${connector.name}: ${fn.name}: file not kept (${error instanceof PlatformError ? error.code : error instanceof Error ? error.name : typeof error})`)

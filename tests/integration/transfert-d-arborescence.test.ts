@@ -152,6 +152,25 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     }
   })
 
+  it("should count the contents left out because the person cannot read them, without naming them", async () => {
+    const base = `lu_${hex(3)}`
+    for (const path of [base, `${base}/ouverte`, `${base}/fermee`, `${base}/fermee/dessous`]) await write({ path, kind: "page", title: `Titre ${path.split("/").at(-1)}`, summary: "Une page.", space: "everyone" })
+    await fx.admin`insert into platform.access_rules (org_id, node_id, subject_user_id, level) select org_id, id, ${o.people.marc.id}, 'none' from platform.nodes where org_id = ${o.org.id} and path = ${`${base}/fermee`}`
+    const marc = fx.as(o.people.marc)
+    const identity = await resolveIdentity(marc, o.host, { userId: o.people.marc.id, email: o.people.marc.email })
+    const mine = await nodeExportTree.run({ db: marc, identity, ctx: null, origin: `https://${o.host}` }, treeExportArgsSchema.parse({ paths: [base] }) as never)
+    expect(mine.data).toMatchObject({ nodes: 2, unreadable: 2, skipped: [] })
+    expect(mine.text).toContain("Incomplete: 2 content(s)")
+    expect(JSON.stringify(mine)).not.toContain("fermee")
+    // Une page Privée d'une autre personne, rangée sous un dossier partagé : ni comptée, ni dite.
+    await fx.admin`update platform.nodes set owner_kind = 'user', owner_user_id = ${o.people.ada.id}, owner_team_id = null where org_id = ${o.org.id} and path = ${`${base}/fermee/dessous`}`
+    const again = await nodeExportTree.run({ db: marc, identity, ctx: null, origin: `https://${o.host}` }, treeExportArgsSchema.parse({ paths: [base] }) as never)
+    expect(again.data).toMatchObject({ nodes: 2, unreadable: 1 })
+    const whole = await exportTree({ paths: [base] })
+    expect(whole.data).toMatchObject({ nodes: 4, unreadable: 0 })
+    expect(whole.text).not.toContain("Incomplete")
+  })
+
   it("should leave out what the person cannot read, and refuse to import under a page she cannot read, writing nothing", async () => {
     const marc = o.people.marc
     const asMarc = { db: fx.as(marc), identity: await resolveIdentity(fx.as(marc), o.host, { userId: marc.id, email: marc.email }), ctx: null, origin: `https://${o.host}` }
@@ -218,7 +237,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
   it("should stop at the time limit and go on from continue_from to the same end", async () => {
     await write({ path: `support/reprise_${root}`, kind: "page", title: "Reprise", summary: "La reprise." })
     const answer = await memory.fetch(await exported())
-    const plan = importPlan("json", new Uint8Array(await answer.arrayBuffer()), `${root}.json`)
+    const plan = await importPlan("json", new Uint8Array(await answer.arrayBuffer()), `${root}.json`)
     let clock = 0
     const now = () => (clock += 30_000)
     const args = { source_url: "https://memory.invalid/x", parent: `support/reprise_${root}`, source: "x" }
@@ -291,7 +310,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
       const source = `pj_${root}`
       await write({ path: source, kind: "page", title: "Pièces", summary: "Les pièces jointes." })
       const page = await findNode(ada.db, ada.identity, source)
-      const kept = await storeFile(ada.db, ada.identity, { nodeId: page!.node.id, name: "rapport.pdf", bytes: new Uint8Array([1, 2, 3]), origin: { kind: "upload" } })
+      const kept = await storeFile(ada.db, ada.identity, { nodeId: page!.node.id, name: "rapport.pdf", bytes: new TextEncoder().encode("%PDF-1.7"), origin: { kind: "upload" } })
       const lost = await storeFile(ada.db, ada.identity, { nodeId: page!.node.id, name: "perdu.txt", bytes: strToU8("perdu"), origin: { kind: "upload" } })
       const text = ["Le rapport :", `[rapport.pdf (3 bytes, pdf)](${FILES_ROUTE}/${kept.id})`, `[perdu.txt (5 bytes, txt)](${FILES_ROUTE}/${lost.id})`].join("\n\n")
       await write({ path: source, base_revision: page!.node.revision, ops: [{ op: "set_markdown", text }] })
@@ -305,9 +324,9 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
       const arrival = await findNode(ada.db, ada.identity, `support/pj_${root}/${source}`)
       const blocks = await loadBlocks(ada.db, arrival!.node.id, "published")
       const file = blocks.find((block) => block.type === "file")
-      expect(file?.data).toMatchObject({ name: "rapport.pdf", size: 3 })
+      expect(file?.data).toMatchObject({ name: "rapport.pdf", size: 8 })
       expect(file?.data.file_id).not.toBe(kept.id)
-      expect(memory.objects.get(`${o.org.id}/${String(file?.data.file_id)}`)?.bytes).toEqual(new Uint8Array([1, 2, 3]))
+      expect(memory.objects.get(`${o.org.id}/${String(file?.data.file_id)}`)?.bytes).toEqual(new TextEncoder().encode("%PDF-1.7"))
       expect(blocks.map((block) => block.text)).toContain("(Fichier joint non transféré : perdu.txt)")
       const zip = await exportTree({ paths: [source], format: "zip" })
       expect(zip.data?.files_left).toEqual([{ from: source, name: "rapport.pdf" }, { from: source, name: "perdu.txt" }])
@@ -416,6 +435,6 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     served.set("https://exemple.test/autre.json", { bytes: strToU8('{"hello": 1}'), type: "application/json" })
     await expect(importTree({ source_url: "https://exemple.test/autre.json", parent: "ventes" })).rejects.toMatchObject({ code: "invalid_arguments" })
     // Une bombe de décompression : 101 Mo de zéros tiennent en quelques centaines de kilo-octets zippés.
-    expect(() => importPlan("zip", zipSync({ "bombe.md": new Uint8Array(101 * 1024 * 1024) }), "bombe.zip")).toThrow(/once unzipped/)
+    await expect(importPlan("zip", zipSync({ "bombe.md": new Uint8Array(101 * 1024 * 1024) }), "bombe.zip")).rejects.toThrow(/once unzipped/)
   })
 })

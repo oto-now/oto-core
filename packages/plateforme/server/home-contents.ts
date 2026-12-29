@@ -27,6 +27,7 @@ import { ACCESS_LEVELS, nodeLevels } from "./access"
 import type { PlatformDb } from "./db"
 import { inTransaction, invalidInput } from "./errors"
 import type { Identity } from "./identity"
+import { isFinishedLine } from "./journal-marks"
 import { inScope, journalScope } from "./journal-read"
 import { inSubtree, readableSubtree, type Subtree } from "./nodes/subtree"
 import { memberNames } from "./nodes/view"
@@ -120,7 +121,7 @@ async function viewedCandidates(sql: Tx, identity: Identity): Promise<Viewed[]> 
     sql<{ target: string; assistant: number; at: string }[]>`
       select j.target, count(*)::int as assistant, to_json(max(j.ts)) #>> '{}' as at from platform.journal j
        where j.org_id = ${org} ${inScope(sql, journalScope(identity))}
-         and j.tool = any(${toolNames(identity, "read")}) and not j.is_error and j.target is not null and j.ts >= ${since}
+         and j.tool = any(${toolNames(identity, "read")}) and ${isFinishedLine(sql)} and not j.is_error and j.target is not null and j.ts >= ${since}
        group by j.target order by assistant desc limit ${SCANNED}`,
   ])
   const ids = views.map((row) => row.node_id)

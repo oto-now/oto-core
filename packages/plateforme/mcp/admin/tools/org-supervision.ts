@@ -4,12 +4,12 @@
 // compte ni un contenu. `members` nomme son organisation sans la résoudre par l'accès daté (`org: "named"`) :
 // `readPlatformOrg` décide. Aucun droit ne se décide ici (H123).
 import * as z from "zod/v4"
-import { orgSlugSchema, SUPERVISION_DAYS, type SupervisedAccounts, type SupervisedOrg } from "../../../schemas"
+import { orgSlugSchema, SUPERVISION_DAYS, type SupervisedAccounts, type SupervisedDetails, type SupervisedOrg } from "../../../schemas"
 import { listPlatformOrgs, readPlatformOrg } from "../../../server/admin/supervision"
-import { day, listLines, MAX_LIST_LINES, plural, type AdminOutput, type OpCall, type OpTable } from "../ops"
+import { day, listLines, MAX_LIST_LINES, plural, WITHHELD_ORG, type AdminOutput, type OpCall, type OpTable } from "../ops"
 
 /** Les chiffres d'une organisation, sur une ligne (supervision, N9) : ni clé, ni libellé de compte, ni contenu. */
-function figuresOf(org: SupervisedOrg): string {
+function figuresOf(org: SupervisedDetails): string {
   return [
     plural(org.members, "member", "members"),
     plural(org.teams, "team", "teams"),
@@ -21,6 +21,7 @@ function figuresOf(org: SupervisedOrg): string {
 
 /** Les chiffres d'une organisation en données, sans ses membres ni ses comptes (`overview`). */
 function figuresData(org: SupervisedOrg) {
+  if (org.withheld) return { slug: org.slug, name: org.name, withheld: true }
   return {
     slug: org.slug,
     name: org.name,
@@ -37,7 +38,7 @@ function figuresData(org: SupervisedOrg) {
 async function overview(call: OpCall): Promise<AdminOutput> {
   const orgs = await listPlatformOrgs(call.deps.db, call.deps.caller)
   if (orgs.length === 0) return { text: "No organisation on this platform yet.", data: { orgs: [], total: 0, days: SUPERVISION_DAYS }, nextActions: [] }
-  const lines = listLines(orgs, (org) => `- ${org.slug} · ${org.name} · prefix ${org.prefix} · ${figuresOf(org)} · created ${day(org.createdAt)}`)
+  const lines = listLines(orgs, (org) => org.withheld ? `- ${org.slug} · ${org.name} · ${WITHHELD_ORG}` : `- ${org.slug} · ${org.name} · prefix ${org.prefix} · ${figuresOf(org)} · created ${day(org.createdAt)}`)
   const text = [`All organisations of this platform (${orgs.length}), calls over the last ${SUPERVISION_DAYS} days:`, ...lines].join("\n")
   const rows = orgs.slice(0, MAX_LIST_LINES).map(figuresData)
   return { text, data: { orgs: rows, total: orgs.length, days: SUPERVISION_DAYS }, nextActions: ["admin_org members"] }
@@ -86,6 +87,7 @@ export const SUPERVISION_OPS = {
     schema: z.object({}),
     org: "none",
     twoStep: false,
+    reads: true,
     summary: `Lists every organisation of this platform, platform access or not: members, teams, calls over the last ${SUPERVISION_DAYS} days, active connectors, accounts. Never a key nor any content.`,
     example: {},
     refusals: [],
@@ -96,10 +98,11 @@ export const SUPERVISION_OPS = {
     // Nommée, jamais résolue par l'accès daté (N9) : `readPlatformOrg` décide, pour l'équipe plateforme entière.
     org: "named",
     twoStep: false,
+    reads: true,
     summary:
       "Reads any organisation of this platform, platform access or not: its members and their role, and its accounts by connector and owner (organisation, team or person), with their state and mode. Never a key, an account label nor any content.",
     example: { org: "acme" },
-    refusals: ['not_found: Unknown organisation <org>. List them all with admin_org {"op": "overview"}.'],
+    refusals: ["forbidden: <org> requires two-factor authentication, and this sign-in did not use it.", 'not_found: Unknown organisation <org>. List them all with admin_org {"op": "overview"}.'],
     run: members,
   },
 } satisfies OpTable

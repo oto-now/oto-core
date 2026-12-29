@@ -45,6 +45,8 @@ export const emailSchema = z.string().trim().toLowerCase().max(254).pipe(z.email
 
 /** Motif d'un accès plateforme (fiche D2) : 500 caractères au plus, le check de `platform_grants.reason`. */
 const accessReasonSchema = z.string().trim().max(500)
+/** Le motif d'un accès qui s'ouvre (`create`, `grant_access`) : exigé, gardé avec la ligne datée. */
+const requiredReasonSchema = accessReasonSchema.min(1, "reason is required: why the platform team needs this access")
 
 const SETTING_KEYS = ["name", "domains", "display_name", "theme", "logo_url", "routing_threshold", "routing_gap"] as const
 
@@ -157,20 +159,24 @@ export type SignupInput = z.infer<typeof signupSchema>
 export type PersonOrganisation = { id: string; name: string; host: string | null; current: boolean; href?: string | null }
 
 /**
- * `create` d'`admin_org` : slug, nom, préfixe, première adresse facultative, premier administrateur exigé (décision du
- * 2026-10-14 : l'appelant lui-même, membre `admin` tout de suite, ou une autre adresse, invitée `admin`), deux temps (N8).
+ * `create` d'`admin_org` : slug, nom, préfixe, première adresse facultative, premier administrateur facultatif (une
+ * adresse du client, invitée `admin`), motif exigé de l'accès de 7 jours que la création ouvre, deux temps (N8).
  */
 export const orgCreateSchema = z.strictObject({
   org: orgSlugSchema,
   name: orgNameSchema,
   prefix: toolPrefixSchema,
   host: hostSchema.optional(),
-  admin_email: emailSchema,
+  admin_email: emailSchema.optional(),
+  reason: requiredReasonSchema,
   confirm: z.boolean().optional(),
 })
 
 /** `add_admin` d'`admin_org` : l'organisation visée et l'email de l'administrateur à nommer, selon la règle de `create`. */
 export const addAdminSchema = z.object({ org: orgSlugSchema, admin_email: emailSchema })
+
+/** `grant_access` : le collègue, et le motif exigé. */
+export const grantAccessSchema = z.object({ org: orgSlugSchema, email: emailSchema, reason: requiredReasonSchema })
 
 /** `add_host` et `remove_host` d'`admin_org` (seul `remove_host` passe en deux temps). */
 export const hostOpSchema = z.object({ org: orgSlugSchema, host: hostSchema, confirm: z.boolean().optional() })

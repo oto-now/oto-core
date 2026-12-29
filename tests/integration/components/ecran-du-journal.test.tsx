@@ -55,7 +55,7 @@ const DETAIL: ConversationDetail = {
   nextCursor: "apres-12",
 }
 
-const EQUIPES: TeamView[] = [{ id: VENTES, slug: "ventes", name: "Ventes", leadName: "Claire Morel", members: [] }]
+const EQUIPES: TeamView[] = [{ id: VENTES, slug: "ventes", name: "Ventes", folder: "ventes", leadName: "Claire Morel", members: [] }]
 const PERSONNES: MemberView[] = [
   { userId: CLAIRE, email: "claire@demo.test", name: "Claire Morel", role: "member", teams: [], lastSignInAt: null, isSelf: true },
 ]

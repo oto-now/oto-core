@@ -4,8 +4,6 @@
 // `importRows`), qui relisent chacun leur droit, jamais recopié du ticket. Sans lui, un fichier déposé par lien
 // n'arriverait nulle part. Fichier à part de `uploads.ts` (borne de 300 lignes).
 import {
-  detectSeparator,
-  parseCsv,
   readPageMarkdown,
   type UploadDone,
   type UploadKind,
@@ -16,6 +14,7 @@ import { fileSizeText } from "../schemas/files"
 import { ACCESS_LEVELS, requireNodeLevel } from "./access"
 import type { PlatformDb } from "./db"
 import { inTransaction, isPlatformError, PlatformError } from "./errors"
+import { checkContent } from "./files/content"
 import { admittedType, checkSize, removeObjects, requireStore, storeFile } from "./files/service"
 import type { Identity } from "./identity"
 import { findNode, unknownNode } from "./nodes/lookup"
@@ -25,6 +24,7 @@ import { writeNodeLazily } from "./nodes/write-lazy"
 import type { WriteOrigin } from "./nodes/write-result"
 import { importRows, inferredHeader, requireCreation } from "./tables/import"
 import type { ToolOutput } from "./tool-output"
+import { pageRefusal, piecesOf, readCsvText, readingPace } from "./transfer/read-texts"
 
 /** Un ticket consommé (AC-f5) : la personne et son e-mail dans `members`, le `ctx` de l'appel, la destination. */
 export type UploadTicket = {
@@ -189,15 +189,17 @@ async function fileFailure(db: PlatformDb, identity: Identity, sent: SentFile, e
 }
 
 /**
- * Un fichier (AC-f8) : stockage, type et taille d'abord ; `create` crée la page en brouillon, puis la ligne `files` et l'objet
+ * Un fichier (AC-f8) : stockage, type, taille et contenu d'abord ; `create` crée la page en brouillon, puis la ligne
+ * `files` et l'objet
  * (`storeFile`), puis un bloc `file` à la fin de la page, écrit sous la révision du ticket (HN-E10S02-71) et publié selon
  * `publish`. Un échec après la création retire la page que l'envoi a créée (`afterFailedCreation`), et le dit.
  */
 async function writeFile(db: PlatformDb, identity: Identity, ticket: UploadTicket, bytes: Uint8Array): Promise<Omit<UploadDone, "url">> {
   const name = ticket.name ?? ""
-  // Le stockage retiré depuis le lien, le type et la taille : refusés avant la page d'une création.
+  // Le stockage retiré depuis le lien, le type, la taille et le contenu : refusés avant la page d'une création.
   requireStore()
   checkSize(name, admittedType(name).type, bytes.byteLength)
+  checkContent(name, bytes)
   const origin: WriteOrigin = { kind: "agent", ctx: ticket.ctx }
   let path = ticket.path
   if (ticket.mode === "create") {
@@ -229,6 +231,8 @@ async function writeFile(db: PlatformDb, identity: Identity, ticket: UploadTicke
 async function writeMarkdown(db: PlatformDb, identity: Identity, ticket: UploadTicket, bytes: Uint8Array): Promise<Omit<UploadDone, "url">> {
   const markdown = utf8(bytes)
   if (HTML_START.test(markdown.slice(0, 200).trimStart())) throw new PlatformError("invalid_arguments", HTML_NOT_MARKDOWN)
+  const refusal = pageRefusal(markdown)
+  if (refusal !== null) throw new PlatformError("too_large", `The markdown file holds ${refusal}. Nothing was written.`)
   const page = readPageMarkdown(markdown, ticket.name ?? `${lastSegment(ticket.path)}.md`)
   if (page.chunks.length === 0) throw new PlatformError("invalid_arguments", "The markdown file holds nothing under its title: nothing was written.")
   // Chaque morceau en tête, du dernier au premier : l'ordre du fichier, en une écriture (`importerUnePage` de l'écran).
@@ -247,11 +251,12 @@ async function writeMarkdown(db: PlatformDb, identity: Identity, ticket: UploadT
  * clé ; la provenance `import` et « Importé de <nom> ».
  */
 async function writeCsv(db: PlatformDb, identity: Identity, ticket: UploadTicket, request: { bytes: Uint8Array; origin: string }): Promise<Omit<UploadDone, "url">> {
-  const text = utf8(request.bytes)
-  const read = parseCsv(text, detectSeparator(text))
+  utf8(request.bytes)
+  const read = await readCsvText(piecesOf(request.bytes), readingPace())
   if ("unclosedQuote" in read) throw new PlatformError("invalid_arguments", `Nothing was written: line ${read.unclosedQuote}: a quote is never closed.`)
+  if ("refusal" in read) throw new PlatformError("too_large", `Nothing was written: ${read.refusal}.`)
   const [headers = [], ...rows] = read.rows
-  const header = ticket.mode === "create" ? inferredHeader(headers, rows, ticket.key ?? undefined) : undefined
+  const header = ticket.mode === "create" ? await inferredHeader(headers, rows, ticket.key ?? undefined) : undefined
   const creation = header && ticket.title && ticket.summary ? { create: { title: ticket.title, summary: ticket.summary, header } } : { key: ticket.key ?? undefined }
   const outcome = await importRows(
     { db, identity, ctx: ticket.ctx, origin: request.origin },

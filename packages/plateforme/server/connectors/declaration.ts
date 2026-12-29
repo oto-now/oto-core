@@ -21,10 +21,12 @@ import { authHeader, prepareAuth, RUN_AUTH_KINDS, type PreparedAuth } from "./au
 import { keylessAccessesProblem } from "./keyless"
 import { bodyArgumentProblem } from "./body-argument"
 import { bodyListProblem } from "./body-list"
+import { pathSlashesProblem } from "./path-argument"
 import { messageProblem } from "./message-declaration"
 import { bodyArguments, bodyTableProblem, bodyTableShaped } from "./body-table"
 import { HOST_CONSENT_CONNECTOR, type ConnectorDefinition, type ConnectorFunctionDefinition, type ConnectorView, type OAuthApplication } from "./definition"
 import { catalogFunction, functionApi, identityAddress, refusalLines } from "./catalog-function"
+import { expectationProblem } from "./expectations"
 import type { PreparedFunction } from "./engine"
 import { backgroundProblem } from "./background-declaration"
 import { asyncProblem, costProblem, functionKeysProblem } from "./cost-declaration"
@@ -36,8 +38,9 @@ import { stripProblem } from "./output"
 import { presentationProblem } from "./presentation-declaration"
 import { identityProblem, probeProblem } from "./probe-declaration"
 import { withServerOnly, type ServerOnlyOption } from "./server-only"
+import { ownSessionProblem } from "./session-login"
 import { signalProblem } from "./signal-declaration"
-import { baseAddress, headersProblem, settingProblem } from "./settings"
+import { baseAddress, headersProblem, querySettingsProblem, settingProblem } from "./settings"
 
 /** La contrainte de `platform.connectors.name`. */
 const CONNECTOR_NAME = /^[a-z][a-z0-9_]{0,39}$/
@@ -122,7 +125,7 @@ function requestProblem(definition: ConnectorView, fn: ConnectorFunctionDefiniti
     return `${fn.name}: request needs a method (GET, POST, PUT, PATCH, DELETE) and a path starting with /.`
   }
   const shaped = isJsonObject(spec.query) && (bodyTableShaped(spec.body) || typeof spec.body === "string") && isJsonObject(spec.headers) && Array.isArray(spec.pathParams)
-  const shape = shaped ? (bodyArgumentProblem(fn) ?? bodyTableProblem(fn) ?? bodyListProblem(fn) ?? messageProblem(fn)) : `${fn.name}: request needs pathParams, query, body (a map, or the argument that is the whole body) and headers.`
+  const shape = shaped ? (bodyArgumentProblem(fn) ?? bodyTableProblem(fn) ?? bodyListProblem(fn) ?? messageProblem(fn) ?? pathSlashesProblem(fn)) : `${fn.name}: request needs pathParams, query, body (a map, or the argument that is the whole body) and headers.`
   if (shape) return shape
   const properties = isJsonObject(fn.schema.properties) ? fn.schema.properties : {}
   const inPath = [...spec.path.matchAll(/\{([^{}]+)\}/g)].map((match) => match[1])
@@ -175,17 +178,14 @@ function controlsProblem(fn: ConnectorFunctionDefinition): string | null {
       return `${fn.name}: check ${String(check.kind)} is not supported, or names no refusal of the function (equal_sums with items and two fields).`
     }
   }
-  for (const expectation of fn.expect ?? []) {
-    if (expectation.kind !== "non_empty" || !codes.includes(expectation.refusal) || typeof expectation.path !== "string") {
-      return `${fn.name}: expect ${String(expectation.kind)} is not supported, or names no refusal of the function (non_empty with a path).`
-    }
-  }
+  const expected = expectationProblem(fn)
+  if (expected) return expected
   // Les deux temps tenus par l'API elle-même (`by: host`) n'appartiennent qu'aux fonctions de l'API d'un hôte (`host-api/`).
   if (fn.confirm?.by !== undefined) return `${fn.name}: confirm by host is reserved to the functions of a host's API, not to a declared connector.`
   if (fn.class === "sensitive" && (typeof fn.confirm?.summary !== "string" || !fn.confirm.summary.trim())) {
     return `${fn.name}: a sensitive function needs confirm.summary (two-step confirmation).`
   }
-  return signalProblem(fn.refusals, `${fn.name}: refusal`)
+  return signalProblem(fn.refusals, `${fn.name}: refusal`, fn.output?.file?.from === "body")
 }
 
 /** Le premier problème d'une fonction, puis son schéma compilé ; les examples sont joués contre lui. */
@@ -226,8 +226,7 @@ function compiledFunction(definition: ConnectorDefinition, fn: ConnectorFunction
 function functionTimeoutProblem(definition: ConnectorDefinition, fn: ConnectorFunctionDefinition): string | null {
   const timeout = fn.timeoutMs
   if (timeout === undefined) return null
-  const bounded = Number.isInteger(timeout) && timeout >= FUNCTION_TIMEOUT_MIN_MS && timeout <= TIMEOUT_MAX_MS
-  if (!bounded) return `${fn.name}: timeoutMs must be an integer from ${FUNCTION_TIMEOUT_MIN_MS} to ${TIMEOUT_MAX_MS}.`
+  if (!Number.isInteger(timeout) || timeout < FUNCTION_TIMEOUT_MIN_MS || timeout > TIMEOUT_MAX_MS) return `${fn.name}: timeoutMs must be an integer from ${FUNCTION_TIMEOUT_MIN_MS} to ${TIMEOUT_MAX_MS}.`
   return timeout === definition.timeoutMs ? `${fn.name}: timeoutMs equals the connector's (${timeout}): it says nothing, drop it.` : null
 }
 
@@ -292,8 +291,9 @@ export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<
   if (shape) throw new CatalogRegistrationError(shape)
   const views = accessViews(definition)
   const prepared: PreparedAccess[] = views.map((access) => ({ access, auth: preparedAccess(access), probe: null, identity: null }))
-  const levels = keylessAccessesProblem(definition.name, prepared.map(({ auth }) => auth.kind)) ?? levelsProblem(definition, prepared)
-  if (levels) throw new CatalogRegistrationError(levels)
+  const kinds = prepared.map(({ auth }) => auth.kind)
+  const together = keylessAccessesProblem(definition.name, kinds) ?? ownSessionProblem(definition.name, kinds, given.guarded === true) ?? levelsProblem(definition, prepared)
+  if (together) throw new CatalogRegistrationError(together)
   const address = baseAddress(definition)
   if (!address) throw new CatalogRegistrationError(`${definition.name}: needs baseUrl or baseUrls, not both.`)
   const addressFault = baseAddressProblem(definition, address) ?? headersProblem(definition)
@@ -305,7 +305,7 @@ export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<
     const cursor = cursorArgument(fn)
     const later =
       functionKeysProblem(fn) ??
-      firstAccessProblem(prepared, ({ access, auth }) => requestProblem(access.view, fn, auth)) ??
+      firstAccessProblem(prepared, ({ access, auth }) => requestProblem(access.view, fn, auth) ?? querySettingsProblem(access.view, fn, auth.kind === "query" ? auth.param : null)) ??
       (typeof cursor === "object" && cursor !== null ? cursor.problem : null) ??
       controlsProblem(fn) ??
       firstAccessProblem(prepared, ({ auth }) => functionScopesProblem(fn, levelsOf(auth))) ??
@@ -375,7 +375,7 @@ export type ConnectorOptions = HostOptions & {
  * connecteur (celui de `platform.connectors`), espace de noms libre, doublon, libellé, description et domaine (`presentation-declaration.ts`), délai, table d'erreurs (et son
  * signal de refus, `body` et `marksAccount`, comme les refus de chaque fonction), champs
  * du secret et réglages, adresse (fixe, gabarit ou par réglage), authentification (`api_key`, `bearer`, `basic`,
- * `oauth2_client_credentials`, `oauth2_user` et `oauth2_jwt_bearer`, avec `scopes` ou des niveaux d'accès) ; puis chaque fonction : nom,
+ * `oauth2_client_credentials`, `session_login`, `oauth2_user` et `oauth2_jwt_bearer`, avec `scopes` ou des niveaux d'accès) ; puis chaque fonction : nom,
  * classe, description, schéma strict et compilé (JSON Schema 2020-12), exemples, requête, pagination, contrôles,
  * récapitulatif d'une fonction sensible, droits exigés d'un connecteur à niveaux (accordés par un niveau au moins), délai propre (toute clé inconnue d'une
  * fonction refusée), fonction longue (`background`, comme la règle 21 de la fabrique), coût (`cost`) et travail

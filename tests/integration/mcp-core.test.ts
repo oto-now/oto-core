@@ -103,7 +103,7 @@ describe.skipIf(!sqlConfigured)(
     const journalOf = (userAgent: string) =>
       admin<JournalRow[]>`
         select org_id, user_id, method, tool, ctx, target, args, args_chars, result_chars, is_error, error, duration_ms, user_agent
-        from platform.journal where org_id = ${orgA.id} and user_agent = ${userAgent} order by id`
+        from platform.journal where org_id = ${orgA.id} and user_agent = ${userAgent} and method <> 'tools/call:started' order by id`
 
     beforeAll(async () => {
       fx = createLocalFixtures()
@@ -113,6 +113,8 @@ describe.skipIf(!sqlConfigured)(
       people.claire = await person()
       people.jb = await person()
       people.outsider = await person()
+      // La racine avant les équipes : chacune naît avec son dossier (`teams_tree_sync`), que son identité désigne.
+      await admin`insert into platform.nodes (org_id, path, title, summary, owner_kind) values (${orgA.id}, 'guide', 'Guide', 'La racine.', 'org')`
       await fx.createTeam(orgA.id, { slug: "ventes", name: "Ventes", leadUserId: people.claire.id })
       const conseil = await fx.createTeam(orgA.id, { slug: "conseil", name: "Conseil", leadUserId: people.jb.id })
       await fx.addMember(orgA.id, people.claire.id, {
@@ -287,7 +289,7 @@ describe.skipIf(!sqlConfigured)(
         expect(find.text.startsWith(`Invalid arguments for ${orgA.prefix}_find: query: `)).toBe(true)
         const feedback = await session.call("feedback", { ctx: code, type: "bogus", text: "x" })
         expect(feedback.text.startsWith(`Invalid arguments for ${orgA.prefix}_feedback: type: `)).toBe(true)
-        expect(session.journal.at(-1)?.error?.startsWith("invalid_arguments: Invalid arguments for")).toBe(true)
+        expect(session.journal.at(-1)?.error).toBe("invalid_arguments: Invalid arguments: type.")
       })
     })
 
@@ -306,8 +308,8 @@ describe.skipIf(!sqlConfigured)(
         expect(rows?.map((row) => [row.method, row.tool, row.ctx, row.is_error, row.error])).toEqual([
           ["tools/list", null, null, false, null],
           ["tools/call", `${orgA.prefix}_context`, code, false, null],
-          // Une clé inconnue est refusée (`parseInput`) : la ligne est journalisée, sa valeur masquée (plus bas).
-          ["tools/call", feedbackTool, code, true, `invalid_arguments: Invalid arguments for ${feedbackTool}: unknown key « api_key »; keys: ctx, type, text, target`],
+          // Une clé inconnue est refusée (`parseInput`) : la ligne est journalisée, sans sa valeur ni son nom (plus bas).
+          ["tools/call", feedbackTool, code, true, "invalid_arguments: Invalid arguments: unknown or missing fields."],
           ["tools/call", feedbackTool, null, true, `ctx_missing: Missing or unknown ctx. Call ${orgA.prefix}_context first and pass its ctx code.`],
         ])
         for (const row of rows ?? []) {
@@ -320,7 +322,7 @@ describe.skipIf(!sqlConfigured)(
         expect(rows?.[0].result_chars).toBe(JSON.stringify(buildTools(session.deps.org, callExamples(catalogFunctions(), new Set()))).length)
         // La phrase n'est jamais journalisée : ni en cible, ni en argument.
         expect([rows?.[1].target, rows?.[1].args]).toEqual([null, { phrase: "[masked]" }])
-        expect(rows?.[2].args).toMatchObject({ ctx: code, api_key: "[masked]", type: "gap" })
+        expect(rows?.[2].args).toEqual({ ctx: code, type: "[withheld]", text: "[withheld]", "[unknown]": "[withheld]", _refusal: "before" })
       })
 
       // Revue du cycle 1 : une moitié de paire de substitution seule, laissée par une coupe dans un
@@ -340,13 +342,14 @@ describe.skipIf(!sqlConfigured)(
         expect(rows).toHaveLength(4)
         expect([rows?.[0].target, rows?.[0].args]).toEqual([null, { phrase: "[masked]" }])
         expect(rows?.[1].args).toEqual({
+          _started: expect.any(String),
           _truncated: true,
           head: JSON.stringify({ ctx: code, type: "gap", text }).slice(0, MAX_LOGGED_ARGS_CHARS - 1),
         })
-        expect(rows?.[2].args).toMatchObject({ note: "a�" })
+        expect(rows?.[2].args).toMatchObject({ "[unknown]": "[withheld]" })
         expect(rows?.[3]).toMatchObject({
-          tool: `${orgA.prefix}_�`,
-          error: `not_found: Unknown tool ${orgA.prefix}_�. The tools of this server all start with ${orgA.prefix}_.`,
+          tool: "[unreadable]",
+          error: "not_found: Refused before its arguments were accepted.",
         })
       })
     })

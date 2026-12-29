@@ -1,0 +1,4 @@
+## [2026-12-28] — Compte hébergé : un compte réactivé sort de la file de suppression
+**Quoi :** un compte relié chez un tiers et réactivé (`enableAccount`, reconnexion d'un consentement) sort de `hosted_releases` dans la transaction qui le réactive, comme un compte relié de nouveau. Migration `20261228180000_platform_compte_reactive_hors_file.sql` : `keep_hosted_account`, réservée au rôle du serveur, et une reprise unique de la file.
+**Pourquoi :** la file ne doit garder que des identifiants libérés.
+**Fichiers :** `packages/plateforme/migrations/20261228180000_platform_compte_reactive_hors_file.sql` et sa copie `supabase/migrations/`, `packages/plateforme/server/connectors/{account-changes,consent}.ts`, `packages/plateforme/README.md`, `docs/conception/connecteurs-et-comptes.md`, `tests/integration/{sieges-des-connecteurs,role-du-serveur}.test.ts`.

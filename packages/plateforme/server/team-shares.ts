@@ -31,25 +31,26 @@ function reserved(given: string): PlatformError {
 type Facts = { rules: RuleRow[]; nodes: NodeRow[]; links: LinkRow[]; folder: FolderRule[] }
 
 /** Les règles qui partagent les contenus de l'équipe, les contenus publiés des autres équipes et les liens de ses contenus, en une transaction. */
-function readFacts(db: PlatformDb, orgId: string, team: { id: string; slug: string }, otherSlugs: readonly string[]): Promise<Facts> {
+function readFacts(db: PlatformDb, orgId: string, team: { id: string; folder: string }, otherFolders: readonly string[]): Promise<Facts> {
   return inTransaction(db, "teamShares", async (sql) => {
     const rules = await sql<RuleRow[]>`
       select r.node_id, n.path, n.title, n.kind, r.subject_team_id as team_id, r.subject_user_id as user_id, r.subject_org as org, r.level
         from platform.access_rules r
         join platform.nodes n on n.id = r.node_id
        where r.org_id = ${orgId} and n.deleted_at is null and r.level in ('read', 'write', 'manage')
-         and split_part(n.path, '/', 1) = ${team.slug}`
+         and (n.path = ${team.folder} or starts_with(n.path, ${`${team.folder}/`}))`
     const nodes = await sql<NodeRow[]>`
       select id, path, title, summary, kind from platform.nodes
-       where org_id = ${orgId} and deleted_at is null and status = 'published' and split_part(path, '/', 1) = any(${[...otherSlugs]}::text[])`
+       where org_id = ${orgId} and deleted_at is null and status = 'published'
+         and exists (select 1 from unnest(${[...otherFolders]}::text[]) as folder where starts_with(path, folder || '/'))`
     const links = await sql<LinkRow[]>`
       select s.id as from_id, s.path as from_path, s.title as from_title, t.id as to_id, l.target_path, t.title as to_title
         from platform.links l
         join platform.nodes s on s.id = l.source_node_id
         join platform.nodes t on t.id = l.target_node_id
        where l.org_id = ${orgId} and s.deleted_at is null and s.status = 'published' and t.deleted_at is null
-         and split_part(s.path, '/', 1) = ${team.slug}`
-    const folder = await readFolderRules(sql, orgId, [team.slug])
+         and (s.path = ${team.folder} or starts_with(s.path, ${`${team.folder}/`}))`
+    const folder = await readFolderRules(sql, orgId, [team.id])
     return { rules, nodes, links, folder }
   })
 }
@@ -97,7 +98,7 @@ export async function teamShares(db: PlatformDb, identity: Identity, given: stri
     members: new Set(roster.memberships.filter((link) => link.teamId === team.id).map((link) => link.userId)),
   }
   const others = roster.teams.filter((one) => one.id !== team.id)
-  const facts = await readFacts(db, identity.org.id, team, others.map((one) => one.slug))
+  const facts = await readFacts(db, identity.org.id, team, others.map((one) => one.folder))
   const outside = [...new Set([...facts.nodes.map((node) => node.id), ...facts.links.map((link) => link.to_id)])]
   const [mine, theirs] = await Promise.all([
     nodeLevels(db, identity, [...new Set([...facts.rules.map((rule) => rule.node_id), ...facts.links.map((link) => link.from_id), ...outside])]),
@@ -106,7 +107,7 @@ export async function teamShares(db: PlatformDb, identity: Identity, given: stri
   const reads = (levels: ReadonlyMap<string, AccessLevel>) => (id: string) => (levels.get(id) ?? ACCESS_LEVELS.none) >= ACCESS_LEVELS.read
 
   // Le dossier de l'équipe : ses règles font ses invités, pas un partage de page.
-  const opened = [...new Set(facts.rules.filter((rule) => rule.path !== team.slug).map((rule) => rule.node_id))]
+  const opened = [...new Set(facts.rules.filter((rule) => rule.path !== team.folder).map((rule) => rule.node_id))]
     .filter(reads(mine))
     .flatMap((id) => {
       const rules = facts.rules.filter((rule) => rule.node_id === id)

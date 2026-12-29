@@ -13,6 +13,7 @@ import { AuthClient } from "@supabase/supabase-js"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { handlePlateforme } from "@otomata_tech/oto_platform/api"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
+import { outcomes } from "../helpers/issues-du-journal"
 import { hex, type TestOrg } from "../helpers/plateforme"
 import { createLocalFixtures, type LocalFixtures } from "../helpers/session-locale"
 import { asCaller, portable, sqlConfigured, testAdminSql, type TestSql } from "../helpers/sql"
@@ -116,7 +117,7 @@ describe.skipIf(!sqlConfigured)(
     })
 
     describe("routes (AC20) and journal (AC21)", () => {
-      it("should invite with 201, a link back to the address, and a journal line written after the response", async () => {
+      it("should invite with 201, a link back to the address, and a journal line", async () => {
         const address = `api-${hex(4)}@example.invalid`
         const body = { email: address, teamId: ventes }
 
@@ -133,10 +134,8 @@ describe.skipIf(!sqlConfigured)(
           email: address,
           options: { shouldCreateUser: true, emailRedirectTo: `https://${host}/auth/confirm?next=/`, data: { platform_invitation: expect.any(String) } },
         })
-        expect(await journal("POST invitations", address)).toEqual([])
-
         for (const task of tasks) await task()
-        const lines = await journal("POST invitations", address)
+        const lines = outcomes(await journal("POST invitations", address))
         expect(lines).toHaveLength(1)
         expect(lines[0]).toMatchObject({
           org_id: org.id,
@@ -155,7 +154,7 @@ describe.skipIf(!sqlConfigured)(
         expect(lines[0].duration_ms).toBeGreaterThanOrEqual(0)
       })
 
-      it("should journal a refusal after identity with its code and message", async () => {
+      it("should journal a refusal after identity by its code, without the address", async () => {
         const address = `twice-${hex(4)}@example.invalid`
         const first = await call(request("POST", "invitations", { email: address }))
         for (const task of first.tasks) await task()
@@ -164,12 +163,13 @@ describe.skipIf(!sqlConfigured)(
         for (const task of second.tasks) await task()
 
         expect(second.response.status).toBe(409)
-        const lines = await journal("POST invitations", address)
-        expect(lines).toHaveLength(2)
+        // L'adresse vient du corps : la ligne du refus ne la garde pas, même en cible.
+        expect(await journal("POST invitations", address)).toHaveLength(1)
+        const lines = await journal("POST invitations", "[personal]")
         expect(lines.find((line) => line.is_error)).toMatchObject({
           is_error: true,
-          error: `conflict: An invitation is already pending for ${address}. Revoke it to send another.`,
-          target: address,
+          error: "conflict",
+          target: "[personal]",
         })
       })
     })

@@ -7,7 +7,7 @@
 // compte (`resolution.ts`), les lignes de `context` (`lines.ts`) et le renouvellement d'un consentement
 // (`account-secret.ts`) : sans ce module, chacun redirait ses refus.
 import { declaredConnector, type ConnectorScope } from "../catalog/connector-source"
-import type { PlatformError } from "../errors"
+import { PlatformError } from "../errors"
 import type { AccountOwner } from "./account-rows"
 import type { ConnectorAccount } from "./accounts"
 import { connectRefusal, ownerNameOf, refusalFromPlan, type ConnectionPlan, type ConnectWhere } from "./connect-link"
@@ -76,4 +76,10 @@ export function reconnectRefuser(where: ConnectWhere, connector: string, account
  */
 export function applicationUnavailable(where: ConnectWhere, connector: string, label: string): Promise<PlatformError> {
   return connectRefusal(where, { reason: "reconnect", connector, said: `${label} cannot be used for now, nothing was sent.` })
+}
+
+/** Le refus d'un connecteur `oauth2_user` dont l'hôte n'a pas fourni l'application OAuth (`registerConnectors`). */
+export function applicationMissing(label: string): PlatformError {
+  console.error(`[platform] connector ${label}: no OAuth application given to registerConnectors`)
+  return new PlatformError("not_enabled", `Connecting ${label} needs the OAuth application of this application, which is not configured. Ask whoever runs this application to configure it.`)
 }

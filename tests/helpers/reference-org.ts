@@ -265,7 +265,7 @@ export function referenceRpc(): Record<string, RpcHandler> {
 /** L'équipe telle que l'identité de `person` la porte. */
 export function teamOf(key: TeamKey, person: Person): IdentityTeam {
   const team = TEAMS[key]
-  return { id: team.id, slug: team.slug, name: team.name, role: team.lead === person ? "lead" : "member" }
+  return { id: team.id, slug: team.slug, name: team.name, folder: team.slug, role: team.lead === person ? "lead" : "member" }
 }
 
 /**

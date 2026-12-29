@@ -22,8 +22,11 @@ import { boundedList, inTransaction, isPlatformError, PlatformError } from "../e
 import { identityInOrg, type Identity, type IdentityOrg } from "../identity"
 import { isJsonObject } from "../json"
 import { fingerprint, loggedArgs } from "../journal"
+import { markedLine, newMark, startedMethod, type Marked } from "../journal-marks"
+import { recordStart } from "../journal-started"
 import { pseudonymizedLines } from "../pseudonym/journal"
 import { listTeams } from "../teams"
+import { refuseStaffWithoutSecondFactor } from "../second-factor-refusal"
 
 /** Un membre de l'équipe plateforme, reconnu par `requireStaff` : l'appelant du MCP admin. */
 export type StaffCaller = { userId: string; email: string }
@@ -78,6 +81,7 @@ export async function requireStaff(db: PlatformDb, caller: { email: string }): P
   const [row] = await inTransaction(db, "requireStaff: is_staff", (sql) => sql<{ user_id: string | null }[]>`
     select case when platform.is_staff() then auth.uid() end as user_id`)
   if (!row?.user_id) throw new PlatformError("forbidden", "Unauthorized")
+  refuseStaffWithoutSecondFactor(db, true)
   return { userId: row.user_id, email: caller.email }
 }
 
@@ -323,15 +327,30 @@ export function adminJournalEntry(staff: StaffCaller, request: { method: string;
   return { ...entry, args: loggedArgs(fingerprinted(request.params)), args_chars: JSON.stringify(request.params).length }
 }
 
+/** Pseudonymisé à l'écriture, comme le journal des membres : sous l'organisation de chaque ligne (J2). Lève en panne. */
+async function insertAdminLines(db: PlatformDb, staff: StaffCaller, entries: readonly Marked<AdminJournalEntry>[]): Promise<void> {
+  const lines: Marked<AdminJournalEntry>[] = await pseudonymizedLines(db, entries.map((entry) => ({ ...EMPTY_ENTRY, ...entry, user_id: staff.userId })))
+  await insertAdminJournal(db, lines.map(markedLine))
+}
+
+/**
+ * Écrit la ligne « commencé » d'un geste d'administration et rend son repère, que portera la ligne qui l'achève
+ * (`journal-started.ts`) ; lève, et rien n'est fait, si elle ne s'écrit pas.
+ */
+export async function startAdminGesture(db: PlatformDb, staff: StaffCaller, entry: AdminJournalEntry): Promise<string> {
+  const started = newMark()
+  await recordStart(() => insertAdminLines(db, staff, [{ ...entry, method: startedMethod(entry.method), started }]))
+  return started
+}
+
 /**
  * Insertion groupée des lignes de la requête, qui ne lève jamais (H07) : un journal en panne ne
  * change pas la réponse servie. Chaque ligne est celle de l'appelant (`user_id`), jamais d'un autre.
  */
-export async function flushAdminJournal(db: PlatformDb, staff: StaffCaller, entries: readonly AdminJournalEntry[]): Promise<void> {
+export async function flushAdminJournal(db: PlatformDb, staff: StaffCaller, entries: readonly Marked<AdminJournalEntry>[]): Promise<void> {
   if (entries.length === 0) return
   try {
-    // Pseudonymisé à l'écriture, comme le journal des membres : sous l'organisation de chaque ligne (J2).
-    await insertAdminJournal(db, await pseudonymizedLines(db, entries.map((entry) => ({ ...EMPTY_ENTRY, ...entry, user_id: staff.userId }))))
+    await insertAdminLines(db, staff, entries)
   } catch (error) {
     console.error("[platform] admin journal: insert failed", codeOf(error))
   }

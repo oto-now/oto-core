@@ -6,7 +6,7 @@
 import type { TreeNode } from "../../schemas"
 import type { Resultat } from "../api/resultat"
 import { natureDuGenre } from "../arbre/depuis-l-arbre"
-import type { NatureDeNoeud } from "../arbre/types"
+import type { EquipeDeLArbre, NatureDeNoeud } from "../arbre/types"
 import { cibleDe, dernierSegment, type CiblesDesLiens } from "./en-ligne"
 import { titreDuContexte } from "./fil"
 
@@ -59,7 +59,7 @@ export type NomsDesContextes = ReadonlyMap<string, string>
  * SAV », « Contexte · Tout le monde », « Contexte · Privé ») : un lien vers lui et sa ligne d'encart le montrent au lieu de
  * son titre enregistré (E11-S15, AC-a9). Le genre vient de l'arbre, que le service sert déjà ; arbre illisible : aucun nom.
  */
-export function nomsDesContextes(arbre: readonly TreeNode[] | null, equipes: readonly { slug: string; name: string }[] | null, handle: string | null): NomsDesContextes {
+export function nomsDesContextes(arbre: readonly TreeNode[] | null, equipes: readonly EquipeDeLArbre[] | null, handle: string | null): NomsDesContextes {
   return new Map((arbre ? aplatir(arbre) : []).flatMap((noeud) => (noeud.kind === "context" ? [[noeud.path, titreDuContexte(noeud.path, equipes, handle)] as const] : [])))
 }
 

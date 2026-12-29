@@ -1,7 +1,7 @@
 // Porte HTTP du MCP (H06, H20) : `POST /api/mcp` de l'hôte délègue ici. Le jeton d'abord (401 et
 // `WWW-Authenticate` vers les métadonnées de l'adresse appelée, jamais de mode anonyme) ; puis
 // l'organisation par l'adresse et l'appartenance, relues à chaque requête (ADR-004) ; puis un
-// serveur MCP construit pour cette requête, sans état (ADR-009). Le journal part après la réponse.
+// serveur MCP construit pour cette requête, sans état (ADR-009). Chaque appel écrit sa ligne dès qu'il finit.
 //
 // Repris du banc E03 (`mcp-test/src/auth-test/http.ts` l. 98-156) : jeton exigé (`withBearer`), serveur construit
 // par requête (`serveStateless`), corps illisible refusé avant le transport, 405. Retiré : l'organisation résolue
@@ -15,9 +15,12 @@ import { loadActiveConnectors, loadOpenConnectors } from "../server/connectors/a
 import { createPlatformDb } from "../server/db"
 import { isPlatformError } from "../server/errors"
 import { requestHost, resolveIdentity, resolveOrg, servedHost, servedOrg, type IdentityOrg, type OrgKey, type ServedHost, type ServedOrg } from "../server/identity"
+import { isSecondFactorRefusal } from "../server/second-factor-refusal"
 import { initializeSignatures, writeJournal, type JournalEntry } from "../server/journal"
+import { liveJournal } from "../server/journal-live"
+import type { Marked } from "../server/journal-marks"
 import { verifiedCaller, type VerifyToken } from "./auth"
-import { installPlatformMcp, serverOptions, type McpDeps } from "./server"
+import { installPlatformMcp, serverOptions, type McpDeps, type McpServerDeps } from "./server"
 import { mcpMethodNotAllowed, publicOrigin, serveStateless, withBearer } from "./transport"
 
 export { mcpMethodNotAllowed }
@@ -76,7 +79,7 @@ export async function resolveMcpRequest(facts: McpRequestFacts): Promise<Resolve
   // Le refus d'un non-membre le nomme par son email, sinon par son sujet (AC5, N19) ; l'identifiant
   // interne est celui de la session, traduit par la base.
   const caller = { email: email || `user ${sub}` }
-  const journal: JournalEntry[] = []
+  const journal: Marked<JournalEntry>[] = []
   try {
     const identity = await resolveIdentity(db, facts.host, caller)
     // Lus au premier usage, gardés pour cette requête seule (N9, N27) : une activation vaut dès la
@@ -94,8 +97,11 @@ export async function resolveMcpRequest(facts: McpRequestFacts): Promise<Resolve
     if (error.code === "unknown_org") return { kind: "unknown_org", host: facts.host, message: error.message }
     // Le plafond de membres atteint à l'entrée sans invitation (`enterOrg`) : un refus d'appartenance qui dit sa raison.
     const atLimit = error.code === "forbidden" && error.details?.reason === "limit"
-    if (error.code !== "not_member" && !atLimit) throw error
-    const org = await resolveOrg(db, facts.host)
+    // Le second facteur qu'exige l'organisation : une réponse d'outil lisible, jamais un 401, qui relancerait l'autorisation en boucle.
+    if (error.code !== "not_member" && !atLimit && !isSecondFactorRefusal(error)) throw error
+    const found = await resolveOrg(db, facts.host)
+    // Un membre refusé faute de second facteur ne reçoit que le nom de l'organisation : ses domaines de travail sont du contenu.
+    const org = isSecondFactorRefusal(error) ? { ...found, domains: null } : found
     // Un non-membre ne lit pas les activations (RLS) : sa liste d'outils n'a pas d'exemples de connecteur.
     const none = () => Promise.resolve(new Set<string>())
     const deps: McpDeps = { db, org, caller: { kind: "not_member", refusal: error.message }, userAgent: facts.userAgent, journal, activeConnectors: none, adoptedConnectors: none, origin: facts.origin }
@@ -114,7 +120,7 @@ function isJson(body: string): boolean {
 }
 
 /** Lignes `initialize` d'un membre (H29) : aucun handler du SDK ne les voit passer. */
-function initializeEntries(deps: McpDeps, body: string): JournalEntry[] {
+function initializeEntries(deps: McpServerDeps, body: string): JournalEntry[] {
   if (deps.caller.kind !== "member") return []
   const { identity } = deps.caller
   return initializeSignatures(body).map((host) => ({
@@ -149,12 +155,16 @@ async function serveAuthenticated(request: Request, auth: AuthInfo, context: Req
 
   // Le widget tient par les ressources MCP : un hôte qui ne les sert pas (`registerHostSurface`) sert le texte seul.
   const widgets = Boolean(context.widgets) && servesCapability("resources")
-  const deps: McpDeps = { ...resolved.deps, widgets }
+  // Les outils courent encore pendant le flux de la réponse, que le client peut quitter : chaque ligne s'écrit dès qu'elle
+  // est posée ; `defer` ne fait que garder l'hôte en vie jusqu'à la dernière (AC17).
+  const { db, caller } = resolved.deps
+  const live = liveJournal<Marked<JournalEntry>>((lines) => writeJournal(db, lines))
+  const deps: McpServerDeps = { ...resolved.deps, widgets, journal: live, follow: live.follow }
   const response = await serveStateless(request, auth, { options: serverOptions(resolved.org, { widgets }), install: (server) => installPlatformMcp(server, deps) })
   // Refus du transport (406, 415, version de protocole) : rien n'a été servi, aucun `initialize`.
-  if (response.status < 400) deps.journal.push(...initializeEntries(deps, body))
-  // Les outils écrivent encore pendant le flux de la réponse : le journal part après elle (AC17).
-  if (deps.caller.kind === "member") context.defer(() => writeJournal(deps.db, deps.journal))
+  if (response.status < 400) live.push(...initializeEntries(deps, body))
+  // Hors de l'organisation, aucune ligne : la RLS du journal exige d'être membre (N2).
+  if (caller.kind === "member") context.defer(live.settled)
   return response
 }
 

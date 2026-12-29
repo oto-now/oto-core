@@ -6,7 +6,7 @@
 // négatives bruyantes sont figées ici : un changement du classement qui en gagne ou en perd une se voit au diff. Les taux
 // sont imprimés, avec le poids de `read path functions` sur ce catalogue, plan par connecteur au-delà de 45 000 caractères (AC11).
 import * as connectorsLibrary from "@otomata_tech/connectors"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { assistantFunctions } from "../../packages/plateforme/server/catalog/registry"
 import { contractNames } from "../../packages/plateforme/server/catalog/contracts"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
@@ -61,10 +61,12 @@ const rate = (found: number, total: number) => `${found}/${total} (${((100 * fou
 
 describe("function routing measure", () => {
   beforeAll(() => {
+    vi.stubEnv("PLATFORM_TEAM_FROM_FOLDER", "1")
     registerConnectors(accepted(libraryConnectors()))
   })
 
   afterAll(() => {
+    vi.unstubAllEnvs()
     registerConnectors([])
   })
 
@@ -121,11 +123,11 @@ describe("function routing measure", () => {
       lead: rank("crée un lead dans une campagne lemlist", "lemlist_act.create_lead"),
       // Un objet natif nommé avec son connecteur : l'objet du connecteur.
       notion: rank("ajoute un commentaire sur la page Notion", "notion_act.add_comment"),
-      // Aucun objet natif : rien n'est détourné vers le paquet.
+      // Aucun objet natif : rien n'est détourné vers le paquet. Trois depuis connectors v1.278.0 (Zoho Desk).
       ticket: proposed("commente ce ticket").map((name) => origins.get(name)),
       // La règle n'est pas propre aux commentaires : un tableau, une page en anglais ; deuxièmes sans elle.
       table: rank("importe des lignes dans le tableau", "table.import"),
       share: rank("share the page", "node.share"),
-    }).toEqual({ comment: 0, draft: 0, lead: 0, notion: 2, ticket: ["connecteur", "connecteur"], table: 0, share: 0 })
+    }).toEqual({ comment: 0, draft: 0, lead: 0, notion: 2, ticket: ["connecteur", "connecteur", "connecteur"], table: 0, share: 0 })
   })
 })

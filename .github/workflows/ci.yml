@@ -81,9 +81,8 @@ jobs:
 
       - name: Migrations and CHANGELOG of the version
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: node scripts/ci/version-publiable.mjs --ref "$GITHUB_SHA" --base "$BASE_SHA" --head "$HEAD_SHA"
+        run: node scripts/ci/version-publiable.mjs --ref "$GITHUB_SHA" --head "$HEAD_SHA"
 
   # Le build ci-dessus lit le paquet par le lien du workspace ; un hôte l'installe depuis son archive, où
   # son bundler applique `"sideEffects": false` et peut ouvrir une face par n'importe quel module. Ce job
@@ -320,7 +319,8 @@ jobs:
 
       # Un fichier tout sauté ne prouverait rien (variable absente, serveur OAuth fermé) : le job échoue sur tout test
       # sauté, en le nommant.
-      # Suites mixtes et suites qui lisent l'historique de la CLI : `MIXED` et `CLI_HISTORY` de `tests/unit/gardes-supabase.test.ts`.
+      # Suites mixtes, suites qui lisent l'historique de la CLI et suites qui comparent un rôle de Supabase : `MIXED`,
+      # `CLI_HISTORY` et `SUPABASE_ROLES` de `tests/unit/gardes-supabase.test.ts`.
       - name: Supabase suites (scripts/sauts-toleres.txt and mixed suites)
         run: |
           mapfile -t fichiers < <(tr -d '\r' < scripts/sauts-toleres.txt | grep -v -e '^#' -e '^[[:space:]]*$')
@@ -332,8 +332,8 @@ jobs:
             tests/unit/server-oauth.test.ts
             tests/integration/demo-seed.test.ts
             tests/integration/test-cleanup.test.ts
-            tests/integration/org-transfer.test.ts
             tests/integration/role-plateforme.test.ts
+            tests/integration/droits-du-paquet.test.ts
           )
           pnpm exec vitest run "${fichiers[@]}" --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/vitest.json"
           node -e '

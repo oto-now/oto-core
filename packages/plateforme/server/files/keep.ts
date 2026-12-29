@@ -21,7 +21,8 @@ import type { WriteOrigin } from "../nodes/write-result"
 import type { ToolOutput } from "../tool-output"
 import { insertPending, markReady } from "./rows"
 import { callerFile, type CallerFile } from "./caller-file"
-import { INLINE_IMAGES, onStorage, removeObjects, requireStore } from "./service"
+import { KEPT_ELSEWHERE, lockKeep, withKeepPlace } from "./keep-slots"
+import { copyOutOfTransit, INLINE_IMAGES, onStorage, removeObjects, requireStore } from "./service"
 import { objectKey } from "./store"
 
 /** La porte qui garde : la provenance de l'écriture, et la route des liens rendus (`<origine>/f`). */
@@ -98,17 +99,48 @@ function keptData(output: ToolOutput, file: Pick<Source, "id" | "name" | "size">
   return { path: data.path, revision: data.revision, file: { id: file.id, name: file.name, size: file.size, url: `${route}/${file.id}` }, ...(block ? { block } : {}) }
 }
 
-/** Un fichier en transit : le rattachement et le bloc, dans une seule transaction. */
-async function keepInTransit(db: PlatformDb, identity: Identity, keeping: Keeping): Promise<Kept> {
-  const { source, node, options } = keeping
-  refuseLargeText(source, options.route)
-  const output = await inTransaction(db, "files: keep", async (sql) => {
+/** Le rattachement et le bloc d'un fichier déjà à l'adresse d'un fichier joint, dans une seule transaction. */
+function attach(db: PlatformDb, identity: Identity, keeping: Keeping): Promise<ToolOutput> {
+  const { source, node } = keeping
+  return inTransaction(db, "files: keep", async (sql) => {
     await sql`select platform.keep_transit_file(${source.id}, ${node.id})`
     return writeBlock(db, identity, keeping, mediaBlock(source))
   })
+}
+
+/**
+ * Le même geste pour un objet sous `transit/`, d'abord copié et relu à l'adresse d'un fichier joint (`copyOutOfTransit`) :
+ * la page ne cite jamais un objet qui expire. Une seule garde à la fois par fichier (`keep-slots.ts`) : le verrou d'abord,
+ * puis la ligne relue, puis la copie ; `null`, sans copie, si le fichier n'est plus en transit : jamais une copie sur
+ * l'objet d'un fichier joint.
+ */
+function copyThenAttach(db: PlatformDb, identity: Identity, keeping: Keeping): Promise<ToolOutput | null> {
+  const { source, node } = keeping
+  return withKeepPlace(source.id, () =>
+    inTransaction(db, "files: keep", async (sql) => {
+      if (!(await lockKeep(sql, source.id))) return KEPT_ELSEWHERE
+      if (!(await callerFile(db, identity, source.id)).transit_object) return null
+      await copyOutOfTransit(requireStore(), identity.org.id, source)
+      await sql`select platform.keep_copied_transit_file(${source.id}, ${node.id})`
+      return writeBlock(db, identity, keeping, mediaBlock(source))
+    }),
+  )
+}
+
+/** Un fichier en transit, gardé ; `null` si une autre demande l'a joint entre-temps. */
+async function keepInTransit(db: PlatformDb, identity: Identity, keeping: Keeping): Promise<Kept | null> {
+  const { source, options } = keeping
+  refuseLargeText(source, options.route)
+  const output = source.transit_object ? await copyThenAttach(db, identity, keeping) : await attach(db, identity, keeping)
+  if (!output) return null
+  // L'objet d'origine, après le commit ; un échec est journalisé, et la file le reprend.
+  if (source.transit_object) await removeObjects(identity.org.id, [{ id: source.id, transit_object: true }])
   const data = keptData(output, source, options.route)
   return { text: `Kept ${source.name} on ${String(data.path)}, revision ${String(data.revision)}: ${fileLink(source, options.route)}.`, data, teamId: output.teamId }
 }
+
+/** Ce que rend une garde qui a perdu la ligne pendant sa copie : elle vient d'échoir ou d'être consommée. */
+const LOST: readonly string[] = ["forbidden", "internal", "not_found"]
 
 /** Un fichier déjà joint à cette page : rien n'est écrit s'il y est cité ; sinon (son bloc retiré), un nouveau bloc. */
 async function keepAgain(db: PlatformDb, identity: Identity, keeping: Keeping): Promise<Kept> {
@@ -156,7 +188,15 @@ export async function keepTransitFile(db: PlatformDb, identity: Identity, input:
   const source = await callerFile(db, identity, args.file)
   const draft = await loadDraft(db, node.id)
   const keeping: Keeping = { node, args, source, blocks: await loadBlocks(db, node.id, draft ? "draft" : "published"), options }
-  if (source.node_id === null) return keepInTransit(db, identity, keeping)
+  if (source.node_id === null) {
+    const kept = await keepInTransit(db, identity, keeping).catch(async (error: unknown) => {
+      // Le fichier relu : échu ou consommé, son refus daté sort d'ici ; inchangé, le premier refus.
+      if (source.transit_object && error instanceof PlatformError && LOST.includes(error.code)) await callerFile(db, identity, args.file)
+      throw error
+    })
+    // Joint entre-temps par une autre demande : la garde reprend sur un fichier joint, sans second fichier sur la même page.
+    return kept ?? keepTransitFile(db, identity, input, options)
+  }
   if (source.node_id === node.id) return keepAgain(db, identity, keeping)
   return keepCopy(db, identity, keeping)
 }

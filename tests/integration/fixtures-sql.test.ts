@@ -11,7 +11,7 @@ import { resolveIdentity } from "../../packages/plateforme/server/identity"
 import { fixtureTables, FOREIGN_TABLE, PROSPECT_ROWS, PROSPECTS } from "../factories/table-fixture"
 import { FOREIGN_FOLDER, seedTableFixture } from "../factories/table-fixture-sql"
 import { adminTables, adminTree, ORGS, PERSONS, type AdminPerson } from "../helpers/mcp-admin"
-import { seedAdminFixture, type AdminFixtureSql } from "../helpers/mcp-admin-sql"
+import { nodesWithoutTree, seedAdminFixture, type AdminFixtureSql } from "../helpers/mcp-admin-sql"
 import {
   ACCOUNTS,
   addBlocks,
@@ -197,12 +197,15 @@ describe.skipIf(!sqlConfigured)(
         expect(caller).toEqual({ uid: ref.people.claire.id, email: ref.people.claire.email, name: ref.people.claire.name })
       })
 
+      /** T, de l'équipe plateforme : les connecteurs dont les comptes du client lui sont fermés (`20261229101500`). */
+      const CLOSED_TO_STAFF = ["gmail", "google_calendar", "google_docs", "google_drive", "google_search_console", "google_sheets", "google_slides"]
+
       it("should give the identity and the teams that resolveIdentity resolves on the base (identityOf, teamOf)", async () => {
         const resolve = async (person: "claire" | "lea" | "t") =>
           resolveIdentity(await ref.db(person), ref.org.host, { userId: ref.people[person].id, email: ref.people[person].email })
         const claire = await resolve("claire")
         const lea = await resolve("lea")
-        expect([claire, lea, await resolve("t")]).toEqual([ref.identityOf("claire"), ref.identityOf("lea"), ref.identityOf("t")])
+        expect([claire, lea, await resolve("t")]).toEqual([ref.identityOf("claire"), ref.identityOf("lea"), { ...ref.identityOf("t"), closedConnectors: CLOSED_TO_STAFF }])
         expect([claire.teams, lea.teams]).toEqual([[ref.teamOf("ventes", "claire")], [ref.teamOf("ventes", "lea")]])
       })
 
@@ -390,12 +393,10 @@ describe.skipIf(!sqlConfigured)(
         }
       }, SETUP_TIMEOUT)
 
-      it("should seed the simulated admin base with support/faq under its root and folder, and write the journal lines of an admin session", async () => {
+      it("should seed the simulated admin base with the folder of each team and support/faq, and write the journal lines of an admin session", async () => {
         const simulated = adminTables()
-        const tree: Tables = {}
-        adminTree(tree)
-        // Le schéma veut sa racine et son dossier à `support/faq` (`nodes_guard`) : les lignes d'`adminTree`.
-        simulated.nodes = tree.nodes.filter((row) => ["guide", "support", "support/faq"].includes(String(row.path)))
+        // Le schéma veut un dossier à chaque équipe (`teams.root_node_id`), et la racine : les lignes d'`adminTree`.
+        simulated.nodes = nodesWithoutTree()
         await expectSeeded(seed.admin, admin, simulated, adminScope(admin))
 
         // Ce qu'écrit `mcp-admin-ops.test.ts` : l'ancrage d'une session admin, sous un code tiré au hasard.

@@ -43,6 +43,8 @@ export type AdminOp = {
   schema: z.ZodObject
   org: OrgTarget
   twoStep: boolean
+  /** Vrai pour une lecture ; sans elle, l'opération est un geste, journalisé avant de partir (`journal-started.ts`). */
+  reads?: boolean
   /** Une phrase : ce que fait l'opération. */
   summary: string
   /** Ses champs d'exemple, sans `ctx` ni `op`. */
@@ -55,7 +57,15 @@ export type AdminOp = {
 export type OpTable = Record<string, AdminOp>
 
 /** Ce que l'appel a touché, lu par sa ligne de journal même quand il échoue (AC22, N15). */
-export type OpTrace = { orgId: string | null; target: string | null }
+export type OpTrace = {
+  orgId: string | null
+  target: string | null
+  /** Vrai une fois l'entrée admise par le schéma : avant, un refus écrit une ligne construite (`journal-refusal.ts`). */
+  admitted?: boolean
+}
+
+/** Écrit la ligne « commencé » d'un geste, juste avant lui ; lève, et rien n'est fait, quand elle ne s'écrit pas. */
+export type Begin = () => Promise<void>
 
 /** Borne d'un nom venu du host (opération, champ), non validé, dans un refus et au journal. */
 export const MAX_NAME_CHARS = 100
@@ -107,7 +117,7 @@ export async function runAdminOp(
   tool: AdminToolKey,
   table: OpTable,
   args: Record<string, unknown>,
-  context: { deps: AdminDeps; ctx: string; trace: OpTrace; defaultOp?: string },
+  context: { deps: AdminDeps; ctx: string; trace: OpTrace; begin?: Begin; defaultOp?: string },
 ): Promise<AdminOutput> {
   const [name, op] = opNamed(tool, table, args, context.defaultOp)
   const fields = fieldsOf(op)
@@ -123,9 +133,12 @@ export async function runAdminOp(
     throw new PlatformError("invalid_arguments", `op ${name} of ${tool} needs org = the organisation slug. List yours with admin_context {"op": "orgs"}.`)
   }
   const input = validated(tool, name, op, values)
+  context.trace.admitted = true
   if (op.org !== "none") context.trace.target = `org:${String(input.org)}`
   const identity = op.org === "target" ? await resolveAdminOrg(context.deps.db, context.deps.caller, String(input.org)) : null
   if (identity) context.trace.orgId = identity.org.id
+  // Le premier temps d'une opération en deux temps ne change rien.
+  if (!op.reads && (!op.twoStep || input.confirm === true)) await context.begin?.()
   return op.run({ deps: context.deps, identity, input, ctx: context.ctx })
 }
 
@@ -186,3 +199,6 @@ export function renderHelp(tool: AdminToolKey, table: OpTable): string {
   const ops = Object.entries(table).filter(([name]) => name !== "help")
   return [...intro, ...ops.flatMap(([name, op]) => ["", ...describeOp(tool, name, op)])].join("\n").trim()
 }
+
+/** Ce que dit une liste d'une organisation qui exige un second facteur, à une connexion qui ne l'a pas prouvé : son nom, et ceci. */
+export const WITHHELD_ORG = "requires two-factor authentication: sign in with yours to read more"

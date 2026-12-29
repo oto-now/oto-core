@@ -65,32 +65,40 @@ function underItself(node: NodeRow, newPath: string): PlatformError {
   return invalid(`Cannot move ${node.path} under itself: ${newPath} is inside ${node.path}.`)
 }
 
-/** Le nom d'une équipe dont `path` est le dossier (P39 : `<slug>` porte `<slug>/contexte`), sinon `null`. */
-async function teamOfFolder(db: PlatformDb, identity: Identity, path: string): Promise<string | null> {
+/**
+ * L'équipe dont `path` est le dossier (`teams.root_node_id`), à tout niveau ; à défaut, une équipe dont le dossier est
+ * rangé dessous ; sinon `null`.
+ */
+async function teamAtOrUnder(db: PlatformDb, identity: Identity, path: string): Promise<{ name: string; folder: string } | null> {
   const [team] = await inTransaction(
     db,
     "move: team folder",
-    (sql) => sql<{ name: string }[]>`select name from platform.teams where org_id = ${identity.org.id} and slug = ${path}`,
+    (sql) => sql<{ name: string; folder: string }[]>`
+      select t.name, f.path as folder from platform.teams t join platform.nodes f on f.id = t.root_node_id
+       where t.org_id = ${identity.org.id} and (f.path = ${path} or starts_with(f.path, ${`${path}/`}))
+       order by f.path limit 1`,
   )
-  return team?.name ?? null
+  return team ?? null
 }
 
 /**
  * Ce que l'arbre tient en place (AC9, H50, H61, P39) : la racine, `private`, un espace personnel, un
- * Contexte, le dossier d'une équipe (son nom) ; `null` pour un nœud qui bouge. Lu aussi par la corbeille,
- * la duplication, l'adresse qui suit le titre et l'accès général (E05-S10), qui disent leur refus.
+ * Contexte, le dossier d'une équipe (son nom), à tout niveau, et un dossier qui en range un (`holder`, #445 : le Contexte
+ * de l'équipe ne bouge pas) ; `null` pour un nœud qui bouge. Lu aussi par la corbeille, la duplication, l'adresse qui suit
+ * le titre et le partage web (E05-S10), qui disent leur refus.
  */
 export async function structureOf(
   db: PlatformDb,
   identity: Identity,
   node: Pick<NodeRow, "path" | "kind">,
-): Promise<{ kind: "root" | "private" | "space" | "context" } | { kind: "team"; team: string } | null> {
+): Promise<{ kind: "root" | "private" | "space" | "context" } | { kind: "team"; team: string } | { kind: "holder"; team: string; folder: string } | null> {
   if (node.path === ROOT_PATH) return { kind: "root" }
   if (node.path === PRIVATE) return { kind: "private" }
   if (/^private\/[^/]+$/.test(node.path)) return { kind: "space" }
   if (node.kind === "context") return { kind: "context" }
-  const team = node.path.includes("/") ? null : await teamOfFolder(db, identity, node.path)
-  return team === null ? null : { kind: "team", team }
+  const team = await teamAtOrUnder(db, identity, node.path)
+  if (!team) return null
+  return team.folder === node.path ? { kind: "team", team: team.name } : { kind: "holder", team: team.name, folder: team.folder }
 }
 
 /** Ce qui ne bouge pas (AC9, H50, H61, P39) : la racine, `private`, un espace personnel, un Contexte et le dossier qui le porte. */
@@ -102,6 +110,7 @@ async function refuseStructure(db: PlatformDb, identity: Identity, node: NodeRow
   if (structure?.kind === "space") throw cannot("it is a personal space; move the pages inside it instead.")
   if (structure?.kind === "context") throw cannot("a Contexte stays at the head of its team; move the pages inside it instead.")
   if (structure?.kind === "team") throw cannot(`it holds the Contexte of team ${structure.team}; move the pages inside it instead.`)
+  if (structure?.kind === "holder") throw cannot(`team ${structure.team} lives under it, at ${structure.folder}, and stays in place; move the other pages inside it instead.`)
 }
 
 /**

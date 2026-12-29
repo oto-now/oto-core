@@ -156,10 +156,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 60_000 }, () => {
     const [a, b] = [{ definition: label("A"), base_version: 1 }, { definition: label("B"), base_version: 1 }]
     const [askedA, askedB] = [await staff.call("private_api.save", a), await staff.call("private_api.save", b)]
     expect((await staff.call("private_api.save", a, askedA.data.confirm_token)).text).toContain("is served at version 2.")
-    for (const [args, token] of [[b, askedB], [a, askedA]] as const) {
-      const late = await staff.call("private_api.save", args, token.data.confirm_token)
-      expect(late).toMatchObject({ isError: true, text: expect.stringContaining("starts from version 1, but custom_course is at version 2") })
-    }
+    expect(await staff.call("private_api.save", b, askedB.data.confirm_token)).toMatchObject({ isError: true, text: expect.stringContaining("starts from version 1, but custom_course is at version 2") })
+    expect(await staff.call("private_api.save", a, askedA.data.confirm_token)).toMatchObject({ isError: true, text: expect.stringMatching(/^Nothing was run: this confirm_token was used on .* and the call was carried out\./) })
     expect((await staff.call("private_api.read", { namespace: "custom_course" })).text).toContain("custom_course (A): version 2")
     // Relue aussi sous le verrou de l'écriture : deux accords au même instant, un seul enregistre.
     const next = [{ definition: label("C"), base_version: 2 }, { definition: label("D"), base_version: 2 }]
@@ -207,8 +205,9 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 60_000 }, () => {
     const lines = await fx.admin<{ target: string; text: string }[]>`select target, args::text || coalesce(error, '') as text from platform.journal where org_id = ${o.org.id} and user_id = ${sam.id} and (tool like '%call' or tool like '%read')`
     expect(lines.length).toBeGreaterThanOrEqual(11)
     expect(lines.filter((line) => line.text.includes(MARK) || line.text.includes("erp.exemple.test"))).toEqual([])
+    // Un refus d'avant l'admission ne garde pas même l'empreinte : restent la version écrite et le refus de la fonction.
     const sha256 = createHash("sha256").update(JSON.stringify(definition)).digest("hex")
-    expect(lines.filter((line) => line.text.includes(sha256)).length).toBeGreaterThanOrEqual(9)
+    expect(lines.filter((line) => line.text.includes(sha256)).length).toBeGreaterThanOrEqual(2)
     const written = await fx.admin<{ user_id: string; tool: string; op: string; args: unknown }[]>`
       select user_id, tool, op, args from platform.admin_journal where org_id = ${o.org.id} and target = 'private_connector:custom_trace v1'`
     expect(written).toEqual([{ user_id: sam.id, tool: "private_api", op: "save", args: { definition: { sha256, bytes: Buffer.byteLength(JSON.stringify(definition)) } } }])

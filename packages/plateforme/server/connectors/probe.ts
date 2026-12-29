@@ -228,7 +228,7 @@ function checkedFields(declared: DeclaredAccess, fields: Record<string, string>)
  * ni compte, ni marque, ni jeton gardé ; la même garde d'adresse qu'un appel (`guardedFetch`). Ouverte à tout membre.
  * Refus : connecteur inconnu (`not_found`) ; fermé par un administrateur (`not_enabled`, `closed`) ; accès absent,
  * inconnu ou de trop (`invalid_arguments`, `access` : celui du compte à créer, pour un connecteur à plusieurs) ; sans
- * sonde, à consentement (`oauth2_user`) ou à compte rattaché (`invalid_arguments`, `no_probe`) ; champ manquant, inconnu ou de
+ * sonde, à consentement (`oauth2_user`), à session (`session_login`) ou à compte rattaché (`invalid_arguments`, `no_probe`) ; champ manquant, inconnu ou de
  * l'hôte, réglage inconnu, hors de ses valeurs ou manquant (`invalid_arguments`) ; plus de 10 tests par minute
  * (`rate_limited`). Une clé refusée par le tiers rend une issue non saine, jamais un refus.
  */
@@ -245,6 +245,8 @@ export async function probeConnector(db: PlatformDb, identity: Identity, input: 
   const declared = requestedAccess(found, given.access)
   if (!declared.probe) throw noProbe(connector)
   if (declared.auth.kind === "user_consent") throw noProbe(connector, "connects by consent")
+  // Sans compte, rien ne retiendrait un mot de passe refusé, et chaque test en enverrait un de plus : il se teste sur le compte.
+  if (declared.auth.kind === "session") throw noProbe(connector, "signs in with a password, tested on the account only")
   if (declared.definition.accountIdentity) throw noProbe(connector, "connects through its own sign-in")
   const fields = checkedFields(declared, given.fields)
   const settings = accountSettings(declared.definition, Object.fromEntries(Object.entries(checkedSettings(declared, given.settings ?? {})).flatMap(([name, value]) => (value === null ? [] : [[name, value]]))))

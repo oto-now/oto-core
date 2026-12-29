@@ -36,6 +36,12 @@ export type PlatformDb = {
    * pendant la requête (`join_org`), qui crée l'identité d'un sujet que la base ne connaissait pas.
    */
   retranslate?(): void
+  /**
+   * Ce que l'on sait du second facteur de l'appelant : `proven`, son jeton le prouve ; `admitted`, il est déjà entré par une
+   * porte contrôlée, et le serveur finit son geste (un travail en tâche de fond, un dépôt par lien) ; absent, rien : une
+   * organisation qui l'exige refuse (`identityInOrg`).
+   */
+  readonly secondFactor?: "proven" | "admitted"
 }
 
 /** Un appelant qui désigne quelqu'un : un identifiant interne, ou un émetteur et un sujet. */
@@ -50,13 +56,17 @@ function designates(caller: Caller | undefined): caller is Caller {
  * `identity_for_caller()` avant la première transaction de ce client, une fois : un client par requête,
  * donc une traduction par requête (`retranslate` l'oublie, après une entrée qui crée l'identité) ; chaque transaction
  * porte ensuite son identifiant interne en `sub`.
+ *
+ * `admitted` : à poser seulement pour finir le geste d'une personne déjà entrée, sans son jeton (`PlatformDb.secondFactor`).
  */
-export function createPlatformDb(session: { caller: Caller | undefined }): PlatformDb {
+export function createPlatformDb(session: { caller: Caller | undefined; admitted?: true }): PlatformDb {
   const { caller } = session
+  const secondFactor = caller?.secondFactor === true ? "proven" : session.admitted ? "admitted" : undefined
   let translated: Promise<Caller | TranslatedCaller> | undefined
   const sessionCaller = (known: Caller) =>
     (translated ??= "userId" in known ? Promise.resolve(known) : translateCaller(known).then((userId) => ({ ...known, userId })))
   return {
+    ...(secondFactor ? { secondFactor } : {}),
     tx: async <T>(fn: (sql: Tx) => Promise<T>, session?: TxSession): Promise<T> => {
       if (!designates(caller)) throw new PlatformConfigError("caller absent : l'hôte doit passer l'appelant vérifié de la session")
       const known = await sessionCaller(caller)

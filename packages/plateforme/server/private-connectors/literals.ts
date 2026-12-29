@@ -6,6 +6,7 @@
 // reste permise : la définition n'en porte que le nom. Oto en juge lui-même, sans s'en remettre au profil de la lib,
 // qui ne refuse que quelques noms d'en-tête. Le nom et la forme se jugent tous deux : un secret sous un nom anodin
 // (`X-Trace`, `ref`) se reconnaît à sa valeur.
+import { JWT, KEY_PREFIX } from "../../cli/secret-shapes.mjs"
 import { isJsonObject } from "../json"
 
 /** Un nom qui porte un secret : son dernier mot (`X-Erp-Key`, `access_token`, `apiKey`, `Authorization`). */
@@ -13,20 +14,6 @@ const SECRET_NAME = /(?:^|[-_.\s])(?:authorization|auth|api[-_]?key|apikey|key|t
 
 /** Une valeur qui porte un schéma d'authentification, quel que soit son nom (`Bearer …`, `Basic …`). */
 const SECRET_VALUE = /^\s*(?:bearer|basic|token|digest)\s+\S/i
-
-/**
- * Une clé à préfixe connu, n'importe où dans la valeur, après un caractère qui n'est ni lettre ni chiffre : Stripe
- * (secrète ou restreinte), Supabase, GitHub, GitLab, npm, Slack, Anthropic et OpenAI, AWS, Google, SendGrid, clé privée
- * PEM. Le préfixe seul ne suffit pas : un corps de 20 caractères au moins le suit. Chaque essai lit au plus son préfixe
- * et 20 caractères avant d'échouer, ou réussit : lecture linéaire (`security-patterns.md § Validation des inputs`).
- */
-const KEY_PREFIX = /(?:^|[^A-Za-z0-9])(?:(?:[sr]k_(?:live|test)_|sb_secret_|gh[pousr]_|github_pat_|glpat-|npm_|xox[abposr]-|sk-)[A-Za-z0-9_-]{20,}|A[KS]IA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|SG\.[\w-]{16,}\.[\w-]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY)/
-
-/**
- * Un JWT : `eyJ` (un objet JSON en base64url), puis trois parties séparées par des points, la signature pouvant être
- * vide. Un essai ne commence qu'après un caractère hors de `[\w-]` : deux essais ne relisent jamais la même suite.
- */
-const JWT = /(?:^|[^\w-])eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]*/
 
 /** Ce qui sépare les jetons d'une valeur : tout caractère hors de l'alphabet base64 et base64url (`.`, `:`, espaces…). */
 const TOKEN_SEPARATOR = /[^A-Za-z0-9+/=_-]+/

@@ -11,6 +11,7 @@
 // équipes d'avant (« Partagé avec vous », « Tout le monde ») jusqu'au rechargement.
 import { useCallback, useEffect, useRef, useState } from "react"
 import { appelerPlateforme } from "../api/client"
+import type { EquipeDeLArbre } from "../arbre/types"
 import type { DonneesDuRail } from "./types"
 
 type ArbreDuRail = DonneesDuRail["arbre"]
@@ -43,8 +44,8 @@ function estUnArbre(data: unknown): data is Relu {
 }
 
 const estUneListe = <T>(valeur: unknown, element: (un: unknown) => un is T): valeur is T[] => Array.isArray(valeur) && valeur.every(element)
-const estUneEquipe = (un: unknown): un is { slug: string; name: string } =>
-  typeof un === "object" && un !== null && "slug" in un && typeof un.slug === "string" && "name" in un && typeof un.name === "string"
+const estUneEquipe = (un: unknown): un is Required<EquipeDeLArbre> =>
+  typeof un === "object" && un !== null && "slug" in un && typeof un.slug === "string" && "name" in un && typeof un.name === "string" && "folder" in un && typeof un.folder === "string"
 const estUnSlug = (un: unknown): un is string => typeof un === "string"
 
 async function lireLArbre(): Promise<Relu | null> {
@@ -59,7 +60,7 @@ async function lireLArbre(): Promise<Relu | null> {
 function apresRelecture(avant: LectureDuRail, relu: Relu): LectureDuRail {
   return {
     arbre: { data: { tree: relu.tree, truncated: relu.truncated } },
-    equipes: estUneListe(relu.teams, estUneEquipe) ? { data: relu.teams.map(({ slug, name }) => ({ slug, name })) } : avant.equipes,
+    equipes: estUneListe(relu.teams, estUneEquipe) ? { data: relu.teams.map(({ slug, name, folder }) => ({ slug, name, folder })) } : avant.equipes,
     equipesDeLaPersonne: avant.equipesDeLaPersonne !== undefined && estUneListe(relu.memberOf, estUnSlug) ? relu.memberOf : avant.equipesDeLaPersonne,
   }
 }

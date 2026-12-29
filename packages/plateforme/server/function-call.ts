@@ -13,9 +13,17 @@ import { loadOpenConnectors } from "./connectors/activations"
 import type { PlatformDb } from "./db"
 import { isPlatformError } from "./errors"
 import type { Identity } from "./identity"
+import { functionNamed } from "./journal-names"
+import { refusalOf } from "./journal-refusal"
 import { clip, failedEntry, MAX_TARGET_CHARS, openedEntry, servedEntry, writeJournal, type JournalEntry } from "./journal"
+import { launched } from "./journal-live"
+import type { Marked } from "./journal-marks"
+import { startedCall, startGesture } from "./journal-started"
 
 /** La ligne de journal d'un appel venu de l'hôte : la `method` des portes des écrans (H07), l'outil `call`. */
+/** Les champs que déclare un appel : ce qu'un refus nomme à la ligne. */
+const CALL_FIELDS = ["function", "arguments", "confirm", "team", "account"] as const
+
 export const HOST_CALL_JOURNAL = { method: "api", tool: "call" } as const
 
 /** L'entrée de `<p>_call` sans `ctx` : la fonction, ses arguments, `confirm`, l'équipe et le compte choisis. */
@@ -28,7 +36,7 @@ export type FunctionCallOptions = {
   accessToken?: string
   /** Agent utilisateur de la requête de l'écran, pour la ligne de journal. */
   userAgent?: string | null
-  /** Exécute une tâche après la réponse (`after` de `next/server`) ; sans elle, la ligne de journal est attendue. */
+  /** Laisse finir une tâche après la réponse (`after` de `next/server`) ; sans elle, la ligne de journal est attendue. */
   defer?: (task: () => Promise<void>) => void
 }
 
@@ -74,14 +82,14 @@ function failureOf(error: unknown): { code: string; message: string } {
  */
 export async function callFunction(db: PlatformDb, identity: Identity, input: FunctionCallInput, options: FunctionCallOptions): Promise<FunctionCallResult> {
   const started = Date.now()
-  const entry: JournalEntry = {
+  const entry: Marked<JournalEntry> = {
     ...openedEntry(identity, { method: HOST_CALL_JOURNAL.method, params: input, userAgent: options.userAgent ?? null }),
     tool: HOST_CALL_JOURNAL.tool,
     // La fonction demandée, posée avant les contrôles : un appel refusé la garde (E03-S04, N7).
     target: clip(input.function.trim(), MAX_TARGET_CHARS),
   }
   const served = { ctx: null, host: null }
-  const trace: CallTrace = {}
+  const trace: CallTrace = { refusal: refusalOf(input, CALL_FIELDS, functionNamed(input.function), "function") }
   try {
     const output = await runCall(
       {
@@ -94,6 +102,9 @@ export async function callFunction(db: PlatformDb, identity: Identity, input: Fu
         // Tout le catalogue : une fonction réservée au serveur (`serverOnly`) ne court que par ici.
         functions: catalogFunctions(),
         trace,
+        begin: async () => {
+          entry.started = await startGesture(db, startedCall(entry, { refusal: trace.refusal, accountId: trace.accountId, personal: trace.personal }))
+        },
       },
       input,
     )
@@ -106,8 +117,7 @@ export async function callFunction(db: PlatformDb, identity: Identity, input: Fu
   } finally {
     entry.duration_ms = Date.now() - started
     // L'écrivain commun des portes (H07) : il ne lève jamais, un journal en panne ne change rien.
-    const task = () => writeJournal(db, [entry])
-    if (options.defer) options.defer(task)
-    else await task()
+    const written = launched(() => writeJournal(db, [entry]), options.defer)
+    if (!options.defer) await written
   }
 }

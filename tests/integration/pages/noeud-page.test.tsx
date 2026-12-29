@@ -117,7 +117,7 @@ beforeEach(() => {
   vi.mocked(getPlatformIdentitySafely).mockResolvedValue(connecte())
   vi.mocked(loadNode).mockResolvedValue(vueDuNoeud({ level: 3 }))
   vi.mocked(visibleTree).mockResolvedValue({ tree: ARBRE, truncated: false })
-  vi.mocked(listTeams).mockResolvedValue([{ id: "t-ventes", slug: "ventes", name: "Ventes", leadName: "Léa Martin", members: [] }])
+  vi.mocked(listTeams).mockResolvedValue([{ id: "t-ventes", slug: "ventes", name: "Ventes", folder: "ventes", leadName: "Léa Martin", members: [] }])
   vi.mocked(listMembers).mockResolvedValue([])
   vi.mocked(listNodeRules).mockResolvedValue(REGLES)
   vi.mocked(nodeLinks).mockResolvedValue({ links_out: [], links_out_total: 0, links_in: [], links_in_total: 0 })
@@ -126,6 +126,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.unstubAllEnvs()
   cleanup()
   vi.restoreAllMocks()
 })
@@ -237,6 +238,19 @@ describe("/n/[...chemin] page reads (AC9, AC19, AC22)", () => {
     await monter(await page(["ventes", "modele_relance"]))
     const niveaux = libellesDesChoix(ouvrirLePartage().getByRole("combobox", { name: "Accès de Équipe Ventes" }))
     expect(niveaux.includes("Accès complet - Responsable")).toBe(gestion)
+  })
+
+  it.each([
+    ["an administrator, open", "admin", "1", true],
+    ["an administrator, closed", "admin", "", false],
+    ["a member, open", "member", "1", false],
+  ] as const)("should offer « Transformer en équipe… » on a page of Tout le monde to an administrator, where the instance opens it: %s (#445)", async (_cas, role, reglage, propose) => {
+    vi.stubEnv("PLATFORM_TEAM_FROM_FOLDER", reglage)
+    vi.mocked(getPlatformIdentitySafely).mockResolvedValue(connecte(role))
+    vi.mocked(loadNode).mockResolvedValue(vueDuNoeud({ path: "projets", title: "Projets", level: 3, owner: { kind: "org" } }))
+    await monter(await page(["projets"]))
+    fireEvent.click(screen.getByRole("button", { name: "Plus d'actions" }))
+    expect(screen.queryByRole("menuitem", { name: "Transformer en équipe…" }) !== null).toBe(propose)
   })
 })
 

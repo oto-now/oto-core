@@ -45,6 +45,8 @@ type NodeRow = {
   owner_kind: string | null
   owner_team_id: string | null
   owner_user_id: string | null
+  /** L'équipe dont il est le dossier (`teams.root_node_id`). */
+  folder_of: string | null
 }
 
 type RuleRow = { subject_team_id: string | null; subject_user_id: string | null; subject_org: boolean; level: string }
@@ -80,7 +82,7 @@ function ownerOf(row: OwnerColumns): Owner {
 }
 
 function nodeFact(row: NodeRow): NodeFact {
-  return { id: row.id, orgId: row.org_id, path: row.path, owner: row.owner_kind === null ? null : ownerOf(row) }
+  return { id: row.id, orgId: row.org_id, path: row.path, owner: row.owner_kind === null ? null : ownerOf(row), folderOf: row.folder_of }
 }
 
 function ruleFact(targetId: string, row: RuleRow): RuleFact {
@@ -108,8 +110,9 @@ type ChainFacts = { targets: NodeRow[]; byPath: Map<string, NodeFact>; rules: No
 async function readChainFacts(sql: Tx, orgId: string, ids: readonly string[], trashed: boolean): Promise<ChainFacts> {
   const [facts] = await sql<{ targets: NodeRow[]; ancestors: NodeRow[]; rules: NodeRuleRow[] }[]>`
     with targets as (
-      select id, org_id, path, owner_kind, owner_team_id, owner_user_id from platform.nodes
-       where org_id = ${orgId} and id = any(${ids}::uuid[]) and (deleted_at is null or ${trashed})
+      select n.id, n.org_id, n.path, n.owner_kind, n.owner_team_id, n.owner_user_id, t.id as folder_of
+        from platform.nodes n left join platform.teams t on t.root_node_id = n.id
+       where n.org_id = ${orgId} and n.id = any(${ids}::uuid[]) and (n.deleted_at is null or ${trashed})
     ), wanted as (
       select above.path from targets
        cross join lateral (
@@ -119,8 +122,9 @@ async function readChainFacts(sql: Tx, orgId: string, ids: readonly string[], tr
            from generate_series(1, cardinality(string_to_array(targets.path, '/')) - 1) as depth
        ) as above
     ), ancestors as (
-      select id, org_id, path, owner_kind, owner_team_id, owner_user_id from platform.nodes
-       where org_id = ${orgId} and path in (select path from wanted) and path not in (select path from targets)
+      select n.id, n.org_id, n.path, n.owner_kind, n.owner_team_id, n.owner_user_id, t.id as folder_of
+        from platform.nodes n left join platform.teams t on t.root_node_id = n.id
+       where n.org_id = ${orgId} and n.path in (select path from wanted) and n.path not in (select path from targets)
     ), rules as (
       select id, node_id, subject_team_id, subject_user_id, subject_org, level from platform.access_rules
        where org_id = ${orgId} and node_id in (select id from targets union all select id from ancestors)
@@ -165,7 +169,7 @@ export async function readNodeChains(
   return chains
 }
 
-type AccountRow = OwnerColumns & { id: string; org_id: string }
+type AccountRow = OwnerColumns & { id: string; org_id: string; connector: string }
 type AccountRuleRow = RuleRow & { account_id: string }
 
 /**
@@ -182,7 +186,7 @@ export async function readAccountFacts(
   if (ids.length === 0) return facts
   const [accounts, rules] = await inTransaction(db, "access: accounts, account rules", (sql) =>
     Promise.all([
-      sql<AccountRow[]>`select id, org_id, owner_kind, owner_team_id, owner_user_id from platform.accounts
+      sql<AccountRow[]>`select id, org_id, connector, owner_kind, owner_team_id, owner_user_id from platform.accounts
                           where org_id = ${orgId} and id = any(${ids}::uuid[])`,
       sql<AccountRuleRow[]>`select id, account_id, subject_team_id, subject_user_id, subject_org, level from platform.access_rules
                               where org_id = ${orgId} and account_id = any(${ids}::uuid[])`,
@@ -190,7 +194,7 @@ export async function readAccountFacts(
   )
   for (const row of accounts) {
     facts.set(row.id, {
-      account: { id: row.id, orgId: row.org_id, owner: ownerOf(row) },
+      account: { id: row.id, orgId: row.org_id, owner: ownerOf(row), connector: row.connector },
       rules: rules.filter((rule) => rule.account_id === row.id).map((rule): AccountRuleFact => ({ ...ruleFact(row.id, rule), level: accountLevelRank(rule.level) })),
     })
   }

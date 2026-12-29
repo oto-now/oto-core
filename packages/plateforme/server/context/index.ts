@@ -31,6 +31,7 @@ import {
 import type { ToolOutput } from "../tool-output"
 import { token } from "../pseudonym/token"
 import type { HostViewer } from "../host-api/visibility"
+import { teamContextPath } from "../team-folder"
 import { codeBlock } from "./blocks/code"
 import { changedContextParts, contextBodies, contextParts, heaviestTeamContexts, worstCaseParts, type ContextBody } from "./blocks/contexts"
 import { guestsBlock } from "./blocks/guests"
@@ -252,7 +253,7 @@ export async function assembleContext(db: PlatformDb, identity: Identity, assemb
 /** Le pire cas d'une demande (`WorstCase`) : le poids de ses blocs, et les Contextes d'équipe qu'il sert en résumé. */
 function worstCase(identity: Identity, bodies: ReadonlyMap<string, ContextBody>, blocks: readonly ContextBlock[]): WorstCase {
   const full = heaviestTeamContexts(identity, bodies)
-  const summarised = identity.teams.map((team) => `${team.slug}/contexte`).filter((path) => !full.has(path) && Boolean(bodies.get(path)?.text))
+  const summarised = identity.teams.map(teamContextPath).filter((path) => !full.has(path) && Boolean(bodies.get(path)?.text))
   return { ...wholeWeights(blocks), summarised }
 }
 

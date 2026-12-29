@@ -17,6 +17,7 @@ import { writeNode } from "../../packages/plateforme/server/nodes/write"
 import { TEAMS } from "../helpers/reference-org"
 import { seedReferenceOrg, type ReferenceOrgSql } from "../helpers/reference-org-sql"
 import { seedWithAdmin, SQL_SKIP_REASON, sqlConfigured, type SeededData } from "../helpers/sql"
+import { outcomes } from "../helpers/issues-du-journal"
 
 // Le client que la porte construit : celui de l'appelant que le vérificateur lui a rendu, face SQL seule.
 vi.mock("../../packages/plateforme/server/db", async (importOriginal) => {
@@ -117,22 +118,22 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
   })
 
   /** Les lignes de O, dans l'ordre d'écriture. */
-  const lines = () =>
-    seed.admin<JournalLine[]>`select org_id, user_id, method, tool, target, team_id, args, is_error, error, duration_ms, user_agent, ctx, host
-                              from platform.journal where org_id = ${ref.org.id} order by id`
+  const lines = async () =>
+    outcomes(await seed.admin<JournalLine[]>`select org_id, user_id, method, tool, target, team_id, args, is_error, error, duration_ms, user_agent, ctx, host
+                              from platform.journal where org_id = ${ref.org.id} order by id`)
 
   /** La dernière ligne écrite pour O. */
   const lastLine = async () => (await lines()).at(-1)
 
   describe("handlePlateforme journal (AC21)", () => {
-    it("should write the line of a mutation only when the deferred task runs", async () => {
+    it("should write the line of a mutation without waiting for the deferred task, which only holds the host until it is written", async () => {
       vi.mocked(inviteMember).mockResolvedValue({
         invitation: { id: INVITATION_ID, email: "a@x.test", role: "member", teamId, teamIds: [teamId], expiresAt: "2026-10-01T00:00:00Z" },
         emailed: true,
       })
       const { tasks } = await call(request("POST", "invitations", { body: JSON.stringify({ email: "A@x.test", teamId }) }))
       expect(tasks).toHaveLength(1)
-      expect(await lines()).toEqual([])
+      await vi.waitFor(async () => expect(await lines()).toHaveLength(1))
 
       await tasks[0]()
       const written = await lines()
@@ -154,7 +155,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
       expect(written[0].duration_ms).toBeGreaterThanOrEqual(0)
     })
 
-    it("should log a refusal as <code>: <message>, with the target of the validated request", async () => {
+    it("should log a refused gesture by its code alone, without its body, its message nor a target taken from its body", async () => {
       vi.mocked(inviteMember).mockRejectedValue(
         new PlatformError("conflict", "m@x.test is already a member of Acme.", { reason: "already_member" }),
       )
@@ -162,8 +163,8 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
       await tasks[0]()
       expect(await lastLine()).toMatchObject({
         is_error: true,
-        error: "conflict: m@x.test is already a member of Acme.",
-        target: "m@x.test",
+        error: "conflict",
+        args: { _withheld: true },
         team_id: null,
       })
     })
@@ -176,29 +177,31 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     })
 
     // E03-S01 AC27 : l'écrivain commun `server/journal.ts` masque les valeurs secrètes (H07), une clé métier restant
-    // lisible, puis coupe au-delà de 2 048 caractères ; l'erreur, à la même borne que la porte MCP (N4, revue du
-    // cycle 1), hors d'une paire de substitution. Chaque règle en détail : `tests/unit/server-journal.test.ts`.
-    it("should write args through the common writer (masked, then cut at 2,048) and the error cut at 500", async () => {
-      vi.mocked(inviteMember).mockRejectedValue(new PlatformError("invalid_arguments", `${"m".repeat(480)}😀 and more`))
+    // lisible, puis coupe au-delà de 2 048 caractères. Chaque règle en détail : `tests/unit/server-journal.test.ts`.
+    it("should write the args of a served gesture through the common writer (masked, then cut at 2,048)", async () => {
       const args = { api_key: "k-123", password: "p-456", key: "ref-042", email: "x".repeat(3000) }
+      vi.mocked(inviteMember).mockResolvedValue({
+        invitation: { id: INVITATION_ID, email: "a@x.test", role: "member", teamId, teamIds: [teamId], expiresAt: "2026-10-01T00:00:00Z" },
+        emailed: true,
+      })
       const { tasks } = await call(request("POST", "invitations", { body: JSON.stringify(args) }))
       await tasks[0]()
-      const line = await lastLine()
-      expect({ args: line?.args, error: line?.error }).toEqual({
-        args: { _truncated: true, head: JSON.stringify({ ...args, api_key: "[masked]", password: "[masked]" }).slice(0, 2048) },
-        error: `invalid_arguments: ${"m".repeat(480)}`,
-      })
+      expect((await lastLine())?.args).toEqual({ _truncated: true, head: JSON.stringify({ ...args, api_key: "[masked]", password: "[masked]" }).slice(0, 2048) })
     })
 
-    it("should keep the response unchanged when the journal write fails", async () => {
+    it("should do nothing when the gesture cannot be recorded first, and say so", async () => {
       // Une identité dans P, dont Ada n'est pas membre : la base refuse sa ligne (`journal_insert_own`, 42501).
       const log = vi.spyOn(console, "error").mockImplementation(() => {})
       vi.mocked(resolveIdentity).mockResolvedValue({ ...identity, org: { ...identity.org, id: ref.other.id } })
       vi.mocked(revokeInvitation).mockResolvedValue({ id: INVITATION_ID, state: "revoked", teamId: null })
+      vi.mocked(revokeInvitation).mockClear()
       const { response, body, tasks } = await call(request("DELETE", `invitations/${INVITATION_ID}`))
+      // La ligne de l'issue ne s'écrit pas non plus : elle ne lève jamais.
       await expect(tasks[0]()).resolves.toBeUndefined()
-      expect(response.status).toBe(200)
-      expect(body.data.invitation.id).toBe(INVITATION_ID)
+      expect(response.status).toBe(500)
+      expect(body.error).toMatchObject({ code: "internal", message: expect.stringMatching(/^Nothing was done: /) })
+      expect(revokeInvitation).not.toHaveBeenCalled()
+      expect(log).toHaveBeenCalledWith("[platform] journal: gesture not recorded, not run", "42501")
       expect(log).toHaveBeenCalledWith("[platform] journal: insert failed", "42501")
       expect(await seed.admin`select id from platform.journal where org_id = ${ref.other.id} and user_id = ${identity.user.id}`).toEqual([])
     })
@@ -238,7 +241,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
         tool: "PATCH brand",
         target: "brand",
         is_error: true,
-        error: "forbidden: Only an administrator of Acme can change its brand.",
+        error: "forbidden",
       })
     })
   })
@@ -283,7 +286,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
         const refused = await call(request("POST", "nodes", { body: JSON.stringify(BODY) }))
         expect([refused.response.status, refused.body.error.code, refused.body.error.message], refusal.code).toEqual([status, refusal.code, refusal.message])
         await refused.tasks[0]()
-        expect(await lastLine(), refusal.code).toMatchObject({ tool: "POST nodes", target: "ventes/devis", is_error: true, error: `${refusal.code}: ${refusal.message}` })
+        expect(await lastLine(), refusal.code).toMatchObject({ tool: "POST nodes", target: "ventes/devis", is_error: true, error: refusal.code })
       }
       vi.mocked(writeNode).mockRejectedValueOnce(statuses[3][0])
       expect((await call(request("POST", "nodes", { body: JSON.stringify(BODY) }))).body.error.details).toEqual({ revision: 4 })
@@ -320,7 +323,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
         const refused = await call(request("POST", "nodes/move", { body: JSON.stringify(BODY) }))
         expect([refused.response.status, refused.body], refusal.code).toEqual([status, { error: { code: refusal.code, message: refusal.message } }])
         await refused.tasks[0]()
-        expect(await lastLine(), refusal.code).toMatchObject({ tool: "POST nodes/move", target: "ventes/a", is_error: true, error: `${refusal.code}: ${refusal.message}` })
+        expect(await lastLine(), refusal.code).toMatchObject({ tool: "POST nodes/move", target: "ventes/a", is_error: true, error: refusal.code })
       }
 
       // Un corps non conforme à `moveNodeSchema` : le service le refuse avant toute lecture, sans cible au journal.

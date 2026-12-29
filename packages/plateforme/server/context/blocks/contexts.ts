@@ -38,6 +38,7 @@ import { resolveTargets, targetKey, type TargetResolution } from "../../nodes/li
 import { contextReference, extractReferences, referenceLines, resolvedReferences, type ReferenceBlock } from "../../nodes/references"
 import { BLOCK_SQL_COLUMNS, docBlock } from "../../nodes/store"
 import { wordsInCommon } from "../../routing"
+import { teamContextPath } from "../../team-folder"
 import { readRest, type ContextBlock } from "../engine"
 
 /** Lignes de la liste des enfants d'un Contexte (AC12) ; au-delà, son pointeur le dit (E11-S03, AC-b2). */
@@ -125,8 +126,8 @@ function contextPaths(identity: Identity): ContextPath[] {
     { name: "contexte", path: "contexte", header: "everyone", facts: (facts) => [facts.everyone, ...facts.connectors] },
     { name: personal ?? "private", path: personal && searchable(personal), header: "you only", facts: (facts) => [facts.private] },
     ...identity.teams.map((team, index): ContextPath => ({
-      name: `${team.slug}/contexte`,
-      path: searchable(`${team.slug}/contexte`),
+      name: teamContextPath(team),
+      path: searchable(teamContextPath(team)),
       header: `team ${team.name}`,
       facts: (facts) => [facts.teams[index], ...(facts.teamConnectors[index] ?? [])],
     })),
@@ -249,7 +250,7 @@ function closeness(phrase: string | undefined, name: string, body: ContextBody |
  */
 export function fullTeamContexts(identity: Identity, bodies: ReadonlyMap<string, ContextBody>, phrase?: string): Set<string> {
   const teams = identity.teams.map((team, rank) => {
-    const path = `${team.slug}/contexte`
+    const path = teamContextPath(team)
     const body = bodies.get(path)
     return { path, rank, lead: team.role === "lead", hasBody: Boolean(body?.text), score: closeness(phrase, team.name, body) }
   })
@@ -264,7 +265,7 @@ export function fullTeamContexts(identity: Identity, bodies: ReadonlyMap<string,
  */
 export function heaviestTeamContexts(identity: Identity, bodies: ReadonlyMap<string, ContextBody>): Set<string> {
   const teams = identity.teams.map((team, rank) => {
-    const path = `${team.slug}/contexte`
+    const path = teamContextPath(team)
     return { path, rank, chars: bodies.get(path)?.text.length ?? 0 }
   })
   const ranked = [...teams].sort((a, b) => b.chars - a.chars || a.rank - b.rank)
@@ -298,7 +299,7 @@ function partsServing(
   bodies: ReadonlyMap<string, ContextBody> | null,
   choice: { full: ReadonlySet<string> | null; condensed: string },
 ): ContextBlock[] {
-  const teamPaths = new Set(identity.teams.map((team) => `${team.slug}/contexte`))
+  const teamPaths = new Set(identity.teams.map(teamContextPath))
   const { full: served, condensed: line } = choice
   return contextPaths(identity).map((entry) => {
     if (bodies === null) return partBlock(entry, entry.facts(facts), identity.org.prefix, { notLoaded: true })

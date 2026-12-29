@@ -61,15 +61,9 @@ export {
 export type { AccountChange, AccountMode, AccountSecretInput, ConnectAccessChoice, ConnectionStepView, ConnectorApplicationInput, ConnectorConnectArgs, ConnectorProbeInput } from "./connectors"
 export type { ConnectorSeat, ConnectorSeatRemoval, ConnectorSeats, DepartedAccountView, HostedRelease, HostSeatsPreview, HostSeatsSync, OrgConnectorApplication, OrgConnectorSeats, SpendRefusal } from "./connectors"
 export { createTeamSchema, equipesSearchSchema, teamMemberSchema, teamRoleSchema, updateMemberSchema, updateTeamSchema } from "./teams"
+export { teamFromFolderSchema, type TeamFromFolderArgs, type TeamFromFolderImpact, type TeamFromFolderInput } from "./team-from-folder"
 export { BROKEN_LINKS_MAX, teamSharesArgsSchema } from "./team-shares"
-export {
-  MEMBER_LIST_PAGE,
-  memberAddArgsSchema,
-  memberListArgsSchema,
-  memberRemoveArgsSchema,
-  memberSetTeamsArgsSchema,
-  teamCreateArgsSchema,
-} from "./member-functions"
+export { MEMBER_LIST_PAGE, memberAddArgsSchema, memberListArgsSchema, memberRemoveArgsSchema, memberSetTeamsArgsSchema, teamCreateArgsSchema } from "./member-functions"
 export type { MemberAddArgs, MemberListArgs, MemberRemoveArgs, MemberSetTeamsArgs, TeamCreateArgs } from "./member-functions"
 export type { ShareLevel, ShareSubject, TeamShares, TeamSharesArgs } from "./team-shares"
 export type {
@@ -91,7 +85,7 @@ export { ACCESS_LEVEL_NAMES, setNodeRuleSchema } from "./rules"
 export type { AccessLevelName, NodeRulesView, RuledNodeView, RuleSubject } from "./rules"
 export { BLOCK_OPS, NODE_KINDS, nodeKindSchema, readNodeSchema, SECTION_OPS, strictWriteOpsSchema, writeNodeSchema, writeOpSchema } from "./nodes"
 export { NODE_ID_EXAMPLE, nodeAddressSchema, nodeIdSchema, pathOrIdIssue, READ_TARGET_MISSING, refinePathOrId, refineReadTarget } from "./nodes"
-export type { BlockView, NodeKind, NodeView, ReadNodeInput, TreeNode, WriteNodeInput, WriteOp } from "./nodes"
+export type { BlockView, NodeKind, NodeView, OriginView, ReadNodeInput, TreeNode, WriteNodeInput, WriteOp } from "./nodes"
 export { TREE_PARTS, treeQuerySchema, type TreeFile, type TreeLink, type TreePart, type TreeRules, type TreeTeams } from "./tree"
 export { NODES_DESCRIBE_MAX, nodesDescribeQuerySchema, type NodeDescription } from "./node-describe"
 export { NODE_RULES_MAX, nodeRulesBodySchema, nodeRulesImpactQuerySchema, ruleSetSchema } from "./rule-sets"
@@ -122,7 +116,7 @@ export type { HomeComments, HomeCommentThread, HomeContent, HomeContentsPage, Ho
 // et le domaine de base de la cellule (E08-S02).
 export {
   addAdminSchema,
-  emailSchema,
+  emailSchema, grantAccessSchema,
   hostOpSchema,
   hostSchema,
   orgCreateSchema,
@@ -227,7 +221,7 @@ export { ACCOUNT_LEVEL_NAMES, setAccountRuleSchema } from "./rules"
 export type { AccountLevelName, AccountRuleSubject, AccountShareEventView } from "./rules"
 // La supervision de la plateforme (N9) : la liste des organisations que l'équipe plateforme lit sans accès daté.
 export { SUPERVISION_DAYS } from "./supervision"
-export type { SupervisedAccounts, SupervisedMember, SupervisedOrg } from "./supervision"
+export type { SupervisedAccounts, SupervisedDetails, SupervisedMember, SupervisedOrg, WithheldOrg } from "./supervision"
 // L'écran « Équipes et droits » (E05-S09, partie d1) : la recherche, le filtre et le tri de ses tableaux,
 // lus dans l'adresse par la page de l'hôte.
 export { equipesListesSchema } from "./team-screen"

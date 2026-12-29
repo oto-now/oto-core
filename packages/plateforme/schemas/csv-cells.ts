@@ -7,6 +7,7 @@
 // Chaque cellule se lit en temps linéaire : des expressions ancrées dont chaque caractère n'a qu'une lecture
 // (`security-patterns.md § Validation des inputs`).
 import { chars } from "./blocks"
+import { finished } from "./steps"
 import { IMPORT_CELL_MAX, IMPORT_COLUMNS_MAX, IMPORT_ROWS_MAX, LINK_PATTERN } from "./table-write"
 import { COLUMN_TEXT_MAX, instantOf, isEmail, isValidDate, KEY_COLUMN_TYPES, maxLengthOf, ROW_KEY_MAX, tableColumnSchema, type CellValue, type ColumnType } from "./tables"
 
@@ -123,11 +124,13 @@ function mixedDecimals(values: readonly string[]): boolean {
   return seen.has(".") && seen.has(",")
 }
 
-function inferColumn(name: string, cells: readonly string[]): ImportColumn {
+function* inferColumn(name: string, cells: readonly string[]): Generator<void, ImportColumn> {
   const values = cells.filter((cell) => cell.trim() !== "")
   const fits = (type: ColumnType) => values.every((value) => "value" in readCell({ name, type }, value))
-  const type = values.length === 0 ? undefined : INFERRED.find((candidate) => fits(candidate) && (candidate !== "number" || !mixedDecimals(values)))
-  if (type) return { name, type }
+  for (const type of values.length === 0 ? [] : INFERRED) {
+    if (fits(type) && (type !== "number" || !mixedDecimals(values))) return { name, type }
+    yield
+  }
   const longest = values.reduce((most, value) => Math.max(most, chars(value)), 0)
   return longest > COLUMN_TEXT_MAX ? { name, type: "text", max_length: longest } : { name, type: "text" }
 }
@@ -155,13 +158,14 @@ const decimalsIn = (column: ImportColumn, cells: readonly string[]) => column.ty
  * La colonne clé proposée (AC-b2) : la première, dans l'ordre, de type `text`, `number` entier, `email` ou `date`
  * (FB-0014), dont toutes les valeurs sont présentes, distinctes une fois lues et rangeables comme clé ; `null` sinon.
  */
-function proposedKey(columns: readonly ImportColumn[], rows: readonly (readonly string[])[]): string | null {
-  const found = columns.findIndex((column, index) => {
-    if (!PROPOSED_KEY_TYPES.includes(column.type) || decimalsIn(column, rows.map((row) => row[index] ?? ""))) return false
+function* proposedKey(columns: readonly ImportColumn[], rows: readonly (readonly string[])[]): Generator<void, string | null> {
+  for (const [index, column] of columns.entries()) {
+    yield
+    if (rows.length === 0 || !PROPOSED_KEY_TYPES.includes(column.type) || decimalsIn(column, rows.map((row) => row[index] ?? ""))) continue
     const keys = rows.map((row) => keyText(column, row[index] ?? ""))
-    return rows.length > 0 && keys.every((key) => key !== "" && keyProblem(key) === null) && new Set(keys).size === keys.length
-  })
-  return found === -1 ? null : columns[found].name
+    if (keys.every((key) => key !== "" && keyProblem(key) === null) && new Set(keys).size === keys.length) return column.name
+  }
+  return null
 }
 
 export type InferredTable = { columns: ImportColumn[]; key: string | null }
@@ -182,8 +186,14 @@ function withLabel(column: ImportColumn, header: string | undefined): ImportColu
  * que `./schemas` l'exporte et que le paquet ne fait qu'ajouter (ADR-006) : sans lui, aucun libellé.
  */
 export function inferTable(rows: readonly (readonly string[])[], names: readonly string[], headers: readonly string[] = []): InferredTable {
-  const columns = names.map((name, index) => withLabel(inferColumn(name, rows.map((row) => row[index] ?? "")), headers[index]))
-  return { columns, key: proposedKey(columns, rows) }
+  return finished(inferTableSteps(rows, names, headers))
+}
+
+/** `inferTable` par étapes, pour un serveur qui répond à d'autres entre deux. */
+export function* inferTableSteps(rows: readonly (readonly string[])[], names: readonly string[], headers: readonly string[] = []): Generator<void, InferredTable> {
+  const columns: ImportColumn[] = []
+  for (const [index, name] of names.entries()) columns.push(withLabel(yield* inferColumn(name, rows.map((row) => row[index] ?? "")), headers[index]))
+  return { columns, key: yield* proposedKey(columns, rows) }
 }
 
 // ------------------------------------------------------------------------------------------- Contrôle
@@ -225,7 +235,7 @@ export type ImportBound = { bound: "lines" | "columns" | "cell"; text: string }
 export type CheckedImport = { tooLarge: ImportBound | null; problems: ImportProblem[]; rows: ImportRow[] }
 
 /** Les bornes d'un import (AC-b4) : lignes, colonnes, caractères d'une cellule ; `null` en deçà. */
-function boundsProblem(plan: ImportPlan): ImportBound | null {
+export function boundsProblem(plan: Pick<ImportPlan, "names" | "rows" | "lines">): ImportBound | null {
   if (plan.rows.length > IMPORT_ROWS_MAX) return { bound: "lines", text: `${count(plan.rows.length)} lines; ${count(IMPORT_ROWS_MAX)} at most per import` }
   if (plan.names.length > IMPORT_COLUMNS_MAX) return { bound: "columns", text: `${count(plan.names.length)} columns; ${count(IMPORT_COLUMNS_MAX)} at most` }
   const at = plan.rows.findIndex((row) => row.some((cell) => cell.length > IMPORT_CELL_MAX && chars(cell) > IMPORT_CELL_MAX))
@@ -283,6 +293,14 @@ function checkRow(check: RowCheck, plan: ImportPlan, row: readonly string[], lin
  * qu'il rend un problème.
  */
 export function checkImport(plan: ImportPlan): CheckedImport {
+  return finished(checkImportSteps(plan))
+}
+
+/** Lignes contrôlées par étape. */
+const ROWS_PER_STEP = 50
+
+/** `checkImport` par étapes, pour un serveur qui répond à d'autres entre deux. */
+export function* checkImportSteps(plan: ImportPlan): Generator<void, CheckedImport> {
   const tooLarge = boundsProblem(plan)
   if (tooLarge !== null) return { tooLarge, problems: [], rows: [] }
   const keyIndex = plan.names.indexOf(plan.key)
@@ -290,7 +308,12 @@ export function checkImport(plan: ImportPlan): CheckedImport {
     return { tooLarge: null, problems: [{ kind: "key_missing", line: null, column: plan.key, value: "", expected: "the key column" }], rows: [] }
   }
   const check: RowCheck = { byName: new Map(plan.columns.map((column) => [column.name, column])), keyIndex, seen: new Map(), problems: [] }
-  const rows = plan.rows.flatMap((row, index) => checkRow(check, plan, row, plan.lines?.[index] ?? index + 2) ?? [])
+  const rows: ImportRow[] = []
+  for (const [index, row] of plan.rows.entries()) {
+    if (index % ROWS_PER_STEP === 0) yield
+    const checked = checkRow(check, plan, row, plan.lines?.[index] ?? index + 2)
+    if (checked) rows.push(checked)
+  }
   return { tooLarge: null, problems: check.problems, rows }
 }
 

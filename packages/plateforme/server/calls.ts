@@ -15,12 +15,13 @@
 // comme le `confirm=<N>` et l'envoi d'essai d'`oto_mcp\capabilities\outreach.py` (H86).
 import type { ReadNodeInput } from "../schemas"
 import { ERP_VIEW_PREFIX } from "../schemas/views"
-import { checkArguments } from "./catalog/arguments"
+import { argumentNames, checkArguments } from "./catalog/arguments"
 import type { CatalogFunction, FunctionContext, FunctionSummary } from "./catalog/define"
-import { confirmation } from "./confirm-token"
-import { personalValues } from "./catalog/personal"
+import { decide, runOnce, type Agreement, type Decision, type UseState } from "./confirm-use"
+import { allValues, personalValues } from "./catalog/personal"
 import { orgAssistantFunctions } from "./catalog/org-catalog"
-import { ACT_SUFFIX, actName, findFunction, isActive, looksLikeFunction, NATIVE_CONNECTOR, runsByRead } from "./catalog/registry"
+import { admittedAs, fieldsReason, withFunction, type Refusal } from "./journal-refusal"
+import { ACT_SUFFIX, actName, findFunction, isActive, isGesture, looksLikeFunction, NATIVE_CONNECTOR, runsByRead } from "./catalog/registry"
 import { liveCredential } from "./connectors/account-secret"
 import { connectRefusal } from "./connectors/connect-link"
 import type { AccountCredential } from "./connectors/auth"
@@ -61,7 +62,10 @@ export type CallInput = {
  * `lentBy` : la personne qui a partagé le compte personnel servi ; `personal` : les valeurs des arguments marqués
  * « donnée personnelle », que la ligne retire, posées dès la fonction connue.
  */
-export type CallTrace = Pick<ToolOutput, "teamId" | "accountId" | "outcome" | "lentBy" | "personal" | "confirmed">
+export type CallTrace = Pick<ToolOutput, "teamId" | "accountId" | "outcome" | "lentBy" | "personal" | "confirmed"> & {
+  /** Tant que l'entrée n'est pas admise : ce que la ligne d'un refus garde (`journal-refusal.ts`) ; posé par la porte, dit admis ici. */
+  refusal?: Refusal
+}
 
 /** L'équipe sous laquelle l'appel court (F8), telle que ses données la rendent. */
 export type CallTeam = { slug: string; name: string }
@@ -79,10 +83,11 @@ export type CallAccount = { id: string; label: string; mode: ResolvedAccount["mo
  * Données en champs d'un `call` (F7) : la fonction, l'équipe, le compte d'une fonction de connecteur, puis le résultat
  * de l'exécution, le récapitulatif d'une fonction sensible appelée sans `confirm` (H86), où rien n'a couru, ou le
  * travail d'une fonction longue mis en file (`fonctions-longues.md`), à relever par `job.read`. `confirm_token` : le jeton
- * qui confirme ce récapitulatif sur la porte MCP, quand l'hôte a posé la clé de son coffre.
+ * qui confirme ce récapitulatif sur la porte MCP, quand l'hôte a posé la clé de son coffre ; `already_confirmed` : un appel
+ * identique confirmé dans l'heure, et ce qu'il est devenu.
  */
 export type CallData = { function: string; team: CallTeam | null; account?: CallAccount } & (
-  | { status: "needs_confirmation"; summary: Record<string, unknown>; confirm_token?: string }
+  | { status: "needs_confirmation"; summary: Record<string, unknown>; already_confirmed?: { state: UseState; at: string }; confirm_token?: string }
   | { status: "queued"; job: string; retry_after_s: number }
   | { status?: never; result: Record<string, unknown> }
 )
@@ -111,6 +116,12 @@ export type CallDeps = {
   functions?: readonly CatalogFunction[]
   trace?: CallTrace
   /**
+   * Appelée juste avant un geste (`isGesture`), une fois ses contrôles passés et son accord donné : la porte écrit sa ligne
+   * « commencé » (`journal-started.ts`), et lève quand elle ne s'écrit pas : rien ne part. L'exécutant des travaux n'en
+   * passe pas : la file garde déjà l'envoi (`beforeSend`) et son issue.
+   */
+  begin?: () => Promise<void>
+  /**
    * Le dictionnaire de l'organisation quand le MCP résout des jetons : les jetons des arguments se résolvent par lui. Il
    * vient aussi d'une organisation éteinte (`enabled`) dont l'assistant renvoie un jeton reçu plus tôt.
    */
@@ -125,7 +136,7 @@ export type CallDeps = {
   job?: { beforeSend(): Promise<void>; answered(answers: readonly unknown[]): void }
   /**
    * Vrai sur la porte MCP : une fonction sensible n'y court que sur le `confirm_token` de son récapitulatif quand l'hôte a
-   * posé la clé de son coffre (`confirm-token.ts`). Faux pour le serveur de l'hôte (`callFunction`) et l'exécutant des
+   * posé la clé de son coffre, une fois par jeton (`confirm-use.ts`). Faux pour le serveur de l'hôte (`callFunction`) et l'exécutant des
    * travaux, appelants de confiance qui gardent `confirm: true`.
    */
   confirmByToken?: boolean
@@ -161,9 +172,10 @@ async function notAdopted(deps: Pick<CallDeps, "db" | "identity" | "origin">, fn
  * Arguments validés par le schéma strict de la fonction (AC3), Zod ou JSON Schema d'un connecteur décrit : chaque
  * problème par son chemin, 20 au plus.
  */
-function checkedArguments(fn: CatalogFunction, args: Record<string, unknown>, prefix: string): Record<string, unknown> {
+function checkedArguments(fn: CatalogFunction, args: Record<string, unknown>, prefix: string, trace: CallTrace): Record<string, unknown> {
   const checked = checkArguments(fn.schema, args)
   if (checked.success) return checked.data
+  if (trace.refusal) trace.refusal = { ...trace.refusal, reason: fieldsReason(checked.issues, argumentNames(fn.schema)) }
   throw new PlatformError(
     "invalid_arguments",
     `Invalid arguments for ${fn.name}: ${issuesText(checked.issues)}. Read the contract with ${prefix}_read {"path": "${fn.name}"}.`,
@@ -245,18 +257,24 @@ async function summaryOf(fn: CatalogFunction, context: FunctionContext, args: Re
   return fn.summarize(context, args as never)
 }
 
+/** Le texte montré avant l'accord : le récapitulatif, l'équipe, puis à qui est le compte d'une autre personne. */
+function shownText(summary: FunctionSummary, team: RunningTeam | null, account: CallAccount | undefined): string {
+  // Le compte d'une autre personne se dit avant l'accord : l'utilisateur sait au nom de qui il agirait.
+  const lent = account ? lender(account.owner) : null
+  return [summary.text, ...(team ? [`Team: ${team.name}`] : []), ...(account && lent ? [lentLine(account.label, lent.name)] : [])].join("\n")
+}
+
 /**
  * Récapitulatif d'une fonction sensible appelée sans accord (H86, N1) : un résultat, pas une erreur,
- * et rien d'exécuté ; `served.token`, le jeton qui le confirme, dit dans sa consigne.
+ * et rien d'exécuté ; `token`, le jeton qui le confirme, dit dans sa consigne ; `earlier`, l'appel identique déjà confirmé.
  */
-function confirmationRequest(
-  summary: FunctionSummary,
-  served: { team: RunningTeam | null; account: CallAccount | undefined; token: string | null },
-) {
-  // Le compte d'une autre personne se dit avant l'accord : l'utilisateur sait au nom de qui il agirait.
-  const lent = served.account ? lender(served.account.owner) : null
-  const text = [summary.text, ...(served.team ? [`Team: ${served.team.name}`] : []), ...(served.account && lent ? [lentLine(served.account.label, lent.name)] : []), "", served.token ? nothingSentUntil(served.token) : NOTHING_SENT].join("\n")
-  return { text, summary: summary.data ?? {}, ...(served.token ? { confirm_token: served.token } : {}) }
+function confirmationRequest({ text, summary, token, earlier }: Extract<Decision, { confirmed: false }>) {
+  return {
+    text: [text, "", token ? nothingSentUntil(token) : NOTHING_SENT].join("\n"),
+    summary: summary.data ?? {},
+    ...(earlier ? { already_confirmed: earlier } : {}),
+    ...(token ? { confirm_token: token } : {}),
+  }
 }
 
 /**
@@ -293,18 +311,26 @@ export async function runCall(deps: CallDeps, input: CallInput): Promise<CallOut
   const prefix = identity.org.prefix
   const functions = deps.functions ?? (await orgAssistantFunctions(db, identity, [input.function]))
   const fn = findFunction(functions, input.function.trim().toLowerCase())
-  if (!fn) throw unknownFunction(functions, input.function, prefix)
   const trace: CallTrace = deps.trace ?? {}
-  // Dès la fonction connue : un refus qui suit (activation, arguments, tiers) ne garde pas ses valeurs au journal.
-  const personal = personalValues(fn, input.arguments ?? {})
-  if (personal.length > 0) trace.personal = personal
+  // Avant que ses arguments soient admis, une valeur peut être à une autre place que la sienne (nom simple d'une fonction
+  // qui engage, argument mal nommé) : un refus n'en garde aucune au journal, seulement les noms que la fonction déclare.
+  trace.personal = allValues(input.arguments ?? {})
+  if (!fn) {
+    if (trace.refusal) trace.refusal = { ...trace.refusal, reason: "Unknown function." }
+    throw unknownFunction(functions, input.function, prefix)
+  }
+  if (trace.refusal) trace.refusal = withFunction(trace.refusal, { name: fn.name, declared: argumentNames(fn.schema) }, input.arguments)
   const active = await deps.activeConnectors()
   if (!isActive(fn, active)) throw await notEnabled(deps, fn)
   // Payé par la clé de l'hôte : visible, mais appelable seulement une fois adopté par un administrateur.
   if (fn.origin === "connecteur" && paidByHostKey(fn.connector) && (await connectorBarrier(db, identity, fn.connector))) throw await notAdopted(deps, fn)
   // Les jetons de l'assistant (pseudonymisation) : résolus avant le contrôle du schéma, qui attend un identifiant.
   const received = deps.dictionary ? await resolvedCallArguments({ db, identity, dictionary: deps.dictionary }, fn, input.arguments ?? {}) : (input.arguments ?? {})
-  const args = checkedArguments(fn, received, prefix)
+  const args = checkedArguments(fn, received, prefix, trace)
+  // Les arguments admis, chaque valeur est à sa place : seules les places marquées restent hors du journal.
+  const personal = personalValues(fn, input.arguments ?? {})
+  trace.personal = personal.length > 0 ? personal : undefined
+  trace.refusal = admittedAs(trace.refusal, "function")
   const tablePath = fn.connector === NATIVE_CONNECTOR && typeof args.table === "string" ? args.table : undefined
   const team = await runningTeam(db, identity, { fn, team: input.team, tablePath, ctxCode: deps.ctxCode })
   trace.teamId = journalTeam(identity, team?.id)
@@ -333,22 +359,35 @@ export async function runCall(deps: CallDeps, input: CallInput): Promise<CallOut
     ...(deps.job ? { answered: deps.job.answered } : {}),
   }
   const journal = { target: fn.name, teamId: trace.teamId, accountId: trace.accountId, lentBy: trace.lentBy, personal: trace.personal }
+  let agreement: Agreement | null = null
   if (fn.class === "sensitive") {
     const binding = { userId: identity.user.id, orgId: identity.org.id, function: fn.name, teamId: team?.id ?? null, accountId: account?.id ?? null, args }
-    const decided = confirmation(input.confirm, binding, { byToken: deps.confirmByToken === true })
+    const decided = await decide({ db, byToken: deps.confirmByToken === true }, input.confirm, binding, async () => {
+      const summary = await summaryOf(fn, context, args)
+      return { summary, text: shownText(summary, team, data.account), served: data }
+    })
     // Ce que la ligne de journal garde en `confirm` : l'accord, jamais le jeton envoyé.
     trace.confirmed = decided.confirmed
     if (!decided.confirmed) {
-      const summary = await summaryOf(fn, context, args)
+      const { summary } = decided
       // Le récapitulatif répond déjà : rien à confirmer, donc aucun jeton.
       if (summary.settled) return { text: summary.text, data: { ...data, result: summary.data ?? {} }, nextActions: [], ...journal, confirmed: false }
-      const { text, ...asked } = confirmationRequest(summary, { team, account: data.account, token: decided.token })
-      return { text, data: { ...data, status: "needs_confirmation", ...asked }, nextActions: [], ...journal, confirmed: false }
+      const { text, ...asked } = confirmationRequest(decided)
+      return { text, data: { ...data, status: "needs_confirmation", ...asked }, nextActions: [], ...journal, confirmed: false, whole: true }
     }
+    agreement = decided.agreement
+  }
+  // Une fonction longue confirmée par un jeton : le jeton pris, l'appel se met en file comme celui d'un appelant de
+  // confiance, sur l'équipe et le compte du récapitulatif. Inscrit avant la prise, comme plus bas : sans sa ligne, rien n'est pris.
+  if (agreement && fn.background && !deps.job) {
+    const trusted: CallInput = { ...input, confirm: true, ...(team ? { team: team.slug } : {}), ...(account ? { account: account.id } : {}) }
+    if (isGesture(fn)) await deps.begin?.()
+    return runOnce({ db, origin: fn.origin }, agreement, "queued", () => runCall({ ...deps, functions, confirmByToken: false, begin: undefined }, trusted))
   }
   // Une fonction longue se met en file, après les mêmes contrôles ; seul l'exécutant la court (`deps.job`).
   if (fn.background && !deps.job) {
     const request = { function: fn.name, background: fn.background, args, teamSlug: team?.slug ?? null, journalTeamId: trace.teamId ?? null }
+    if (isGesture(fn)) await deps.begin?.()
     const queued = await enqueueJob(db, identity, { ...request, accountId: account?.id ?? null, ctx: deps.ctxCode, origin: deps.origin })
     const text = queuedText(fn.name, queued)
     return {
@@ -362,10 +401,11 @@ export async function runCall(deps: CallDeps, input: CallInput): Promise<CallOut
   }
   // Le secret ne va qu'à `run`, déchiffré au dernier moment : jamais au récapitulatif, ni au journal, ni au texte.
   const credential = openCredential ? await openCredential() : undefined
+  if (isGesture(fn)) await deps.begin?.()
   // Un travail en tâche de fond : marqué envoyé juste avant l'appel ; un bail perdu lève, et rien ne part.
   await deps.job?.beforeSend()
   // Arguments validés par `fn.schema` : le type commun du catalogue les efface en `never`.
-  const ran = await fn.run({ ...context, credential }, args as never).catch((error: unknown) => {
+  const ran = await runOnce({ db, origin: fn.origin }, agreement, "done", () => fn.run({ ...context, credential }, args as never)).catch((error: unknown) => {
     // Un refus qui a marqué le compte le dit à la ligne de l'échec.
     const marked = markOutcome(credential)
     if (Object.keys(marked).length > 0) trace.outcome = marked
@@ -449,6 +489,9 @@ export async function runRead(deps: CallDeps, input: ReadNodeInput & ReadRunFiel
   const call = readCallInput(input, prefix)
   const functions = deps.functions ?? (await orgAssistantFunctions(deps.db, deps.identity))
   const fn = findFunction(functions, call.function.trim().toLowerCase())
-  if (fn && !runsByRead(fn)) throw notPureRead(fn, call, prefix)
+  if (fn && !runsByRead(fn)) {
+    if (deps.trace?.refusal) deps.trace.refusal = { ...withFunction(deps.trace.refusal, { name: fn.name, declared: argumentNames(fn.schema) }, call.arguments), reason: "Not a function that read runs." }
+    throw notPureRead(fn, call, prefix)
+  }
   return runCall({ ...deps, functions }, call)
 }

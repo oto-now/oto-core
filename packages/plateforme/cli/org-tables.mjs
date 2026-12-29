@@ -1,78 +1,38 @@
 /**
- * La carte des tables d'une organisation pour sa suppression (`administration-et-cellule.md` § Suppression d'une
- * organisation) : chaque table de `platform` qui tient l'organisation, par `org_id` (`id` pour `orgs`) ou par sa ligne
- * parente, avec ce que la suppression en fait ; les autres tables, avec la raison qui les laisse. La suite
- * `tests/integration/suppression-organisation.test.ts` confronte la carte au catalogue de la base et sème une ligne
- * dans chaque table : une table ajoutée à `platform` y échoue tant qu'elle n'est pas rangée ici.
+ * Les tables d'une organisation pour sa suppression (`administration-et-cellule.md` § Suppression d'une organisation),
+ * tirées de la carte commune (`org-map.mjs`) : chaque table de `platform` qui tient l'organisation, par `org_id` (`id`
+ * pour `orgs`) ou par sa ligne parente, avec ce que la suppression en fait ; les autres tables, avec la raison qui les
+ * laisse. La suite `tests/integration/suppression-organisation.test.ts` confronte la carte au catalogue de la base et
+ * sème une ligne dans chaque table : une table ajoutée à `platform` y échoue tant qu'elle n'est pas rangée.
  */
+import { EXPORTED, LEFT } from './org-map.mjs'
 
 /**
  * @typedef {object} OrgTable
  * @property {string} name
  * @property {{ table: string, column: string } | null} parent  rattachement d'une table sans `org_id`
  * @property {'deleted' | 'anonymized'} fate  supprimée (cascade depuis `orgs` ; `file_removals`, sans clé, par la
- *   commande), ou anonymisée et gardée
+ *   commande), ou anonymisée et gardée : décision d'Alexis, la trace de l'équipe plateforme reste, sans ce qui nomme le
+ *   contenu de l'organisation
  */
 
-/** @returns {OrgTable} */
-const deleted = (name, parent = null) => ({ name, parent, fate: 'deleted' })
-
-/** Dans l'ordre du compte rendu : l'organisation et ses personnes, le contenu, les connecteurs, le journal. */
-export const ORG_TABLES = [
-  deleted('orgs'),
-  deleted('org_domains'),
-  deleted('members'),
-  deleted('member_exclusions'),
-  deleted('invitations'),
-  deleted('invitation_teams', { table: 'invitations', column: 'invitation_id' }),
-  deleted('teams'),
-  deleted('team_members', { table: 'teams', column: 'team_id' }),
-  deleted('platform_grants'),
-  deleted('nodes'),
-  deleted('node_drafts', { table: 'nodes', column: 'node_id' }),
-  deleted('node_versions', { table: 'nodes', column: 'node_id' }),
-  deleted('blocks'),
-  deleted('node_aliases'),
-  deleted('links'),
-  deleted('node_shares'),
-  deleted('files'),
-  deleted('erased_files'),
-  deleted('file_removals'),
-  deleted('upload_tickets'),
-  deleted('node_views'),
-  deleted('comment_threads'),
-  deleted('comments'),
-  deleted('comment_mails'),
-  deleted('comment_mail_items'),
-  deleted('lexicon'),
-  deleted('accounts'),
-  deleted('access_rules'),
-  deleted('account_share_events'),
-  deleted('connector_activations'),
-  deleted('connector_seats'),
-  deleted('host_apis'),
-  deleted('private_connectors'),
-  deleted('private_connector_versions'),
-  deleted('private_connector_applications'),
-  deleted('connector_consents'),
-  deleted('hosted_link_requests'),
-  deleted('sim_outbox'),
-  deleted('jobs'),
-  deleted('usage_ledger'),
-  deleted('ctx'),
-  deleted('journal'),
-  deleted('feedback'),
-  deleted('pseudonym_orgs'),
-  // Décision d'Alexis : la trace de l'équipe plateforme reste, sans ce qui nomme le contenu de l'organisation.
-  { name: 'admin_journal', parent: null, fate: 'anonymized' },
-]
+/** @type {OrgTable[]} */
+export const ORG_TABLES = [...EXPORTED, ...Object.keys(LEFT).map((name) => ({ name, parent: null }))].map(({ name, parent }) => ({
+  name,
+  parent,
+  fate: name === 'admin_journal' ? 'anonymized' : 'deleted',
+}))
 
 /** Les tables de `platform` qui ne tiennent aucune organisation, et pourquoi la suppression les laisse. */
 export const NOT_DELETED = {
   platform_staff: "l'équipe plateforme de la cellule, sans organisation",
   identities:
     "le lien d'une personne à son émetteur, sans organisation : une personne membre d'une autre organisation ou de l'équipe plateforme en a besoin ; l'oublier est forget_user",
+  former_platform_staff: "qui a quitté l'équipe plateforme, sans organisation ; l'oublier est forget_user",
+  staff_closed_connectors: "les connecteurs dont les comptes d'un client sont fermés à l'équipe plateforme, sans organisation",
   connectors: "la liste des connecteurs de l'hôte, sans organisation",
+  confirmation_uses:
+    "les jetons de confirmation déjà pris : des empreintes, un état et des dates, sans personne ni organisation, effacés après une heure",
   hosted_releases:
     "les identifiants chez le tiers libérés, en attente de suppression chez le tiers par l'hôte : ceux des comptes de l'organisation supprimée y entrent, et y restent jusqu'à leur suppression chez le tiers",
 }

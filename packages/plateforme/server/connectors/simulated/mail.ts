@@ -14,19 +14,12 @@ import { ACCESS_LEVELS, accountLevel, describeOwner } from "../../access"
 import { defineFunction, type FunctionContext } from "../../catalog/define"
 import type { Json } from "../../database"
 import { fromDatabaseError, inTransaction, isUniqueViolation, PlatformError } from "../../errors"
-import { cut } from "../../journal"
 import { isJsonObject } from "../../json"
 import { requireSimulated } from "../modes"
 import type { ResolvedAccount } from "../resolution"
 
 /** Identifiant d'une ligne de `sim_outbox` (architecture § 4) : `sim_` et 8 chiffres hexadécimaux. */
 const DRAFT_ID_PATTERN = /^sim_[0-9a-f]{8}$/
-
-/**
- * Place du corps dans le récapitulatif avant l'envoi (AC18, N14) : ses 300 premiers caractères puis
- * « … » ; un corps de 301 caractères y tient entier.
- */
-const SUMMARY_BODY_ROOM = 301
 
 /**
  * Un brouillon lu : `sent_at` par `to_json`, en texte ISO comme PostgREST le rendait ; `account_label`,
@@ -183,7 +176,7 @@ export const mailSendDraft = defineFunction({
         `About to send draft ${draft.id}:`,
         `To: ${draft.to}`,
         `Subject: ${draft.subject}`,
-        `Body: ${cut(draft.body, SUMMARY_BODY_ROOM)}`,
+        `Body: ${draft.body}`,
         `Account: « ${account.label} » (simulated: nothing will leave the server)`,
       ].join("\n"),
       data: { draft_id: draft.id, to: draft.to, subject: draft.subject, account: { label: account.label, mode: account.mode } },

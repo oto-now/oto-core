@@ -2,7 +2,7 @@
 // nœuds de `NavigateurDArbre`, sections d'équipes de P39 (AC1), destinations d'un déplacement (AC20).
 // Fonctions pures. Sans elles, l'arbre reste une liste de chemins et non les sections d'équipes.
 import type { TreeNode } from "../../schemas"
-import type { NatureDeNoeud, NoeudDArbre, SectionCle } from "./types"
+import type { EquipeDeLArbre, NatureDeNoeud, NoeudDArbre, SectionCle } from "./types"
 
 /** La racine technique de l'arbre (H50) : jamais une ligne, ni un maillon, ni une destination nommée. */
 export const RACINE = "guide"
@@ -67,44 +67,65 @@ function contexteDAbord(noeuds: readonly NoeudDArbre[]): NoeudDArbre[] {
   return [...noeuds.filter((noeud) => noeud.nature === "contexte"), ...noeuds.filter((noeud) => noeud.nature !== "contexte")]
 }
 
+/** Le chemin du dossier d'une équipe. */
+export function dossierDeLEquipe(equipe: EquipeDeLArbre): string {
+  return equipe.folder ?? equipe.slug
+}
+
+/** L'équipe dont le dossier contient ce chemin, ou qu'il est, le dossier le plus proche ; `undefined` hors de toutes. */
+export function equipeDuChemin<E extends EquipeDeLArbre>(chemin: string, equipes: readonly E[]): E | undefined {
+  const dessus = equipes.filter((equipe) => chemin === dossierDeLEquipe(equipe) || chemin.startsWith(`${dossierDeLEquipe(equipe)}/`))
+  return dessus.sort((a, b) => dossierDeLEquipe(b).length - dossierDeLEquipe(a).length)[0]
+}
+
 /**
  * Les sections de l'arbre (AC1, HN-E05S02-8) : « Tout le monde » (nœuds d'organisation), une par
  * équipe (ses dossier et nom lus par `listTeams`), triées par nom, puis « Privé ». Un nœud va dans la
- * section de son premier segment de chemin, dossier visible ou non ; la racine, les dossiers
+ * section de l'équipe dont le dossier le contient, à tout niveau, dossier visible ou non ; la racine, les dossiers
  * d'équipe et l'espace de la personne (`handle`) ne sont pas des lignes, leurs enfants oui ; le
  * Contexte ouvre sa section ; une section vide n'est pas rendue. Chaque section porte sa clé (`""`, le
  * slug de l'équipe, `private`), que lit le rail (E05-S09). La clé `""` de « Tout le monde » est aussi le parent
  * de ce qu'on y crée (le haut de l'arbre) ; `all` y ferait une clé qu'une équipe au slug `all` pourrait prendre.
  * `equipesDeLaPersonne` (les slugs de ses équipes) : les équipes dont elle n'est pas membre viennent après « Privé »,
- * par nom, marquées `invite` ; sans lui, toutes les équipes se suivent comme avant.
+ * par nom, marquées `invite` ; sans lui, toutes les équipes se suivent comme avant. Une équipe née d'un dossier rangé
+ * dans un autre (#445) reste à sa place dans l'arbre pour qui n'en est pas membre : elle n'a de section que pour ses membres.
  */
 export function sectionsDeLArbre(
   arbre: readonly TreeNode[],
-  equipes: readonly { slug: string; name: string }[],
+  equipes: readonly EquipeDeLArbre[],
   handle: string | null,
   equipesDeLaPersonne?: readonly string[],
 ): SectionCle[] {
   const premiers = arbre.flatMap((noeud) => (noeud.path === RACINE ? noeud.children : [noeud]))
-  const slugs = new Set(equipes.map((equipe) => equipe.slug))
+  const membre = (equipe: { slug: string }) => equipesDeLaPersonne === undefined || equipesDeLaPersonne.includes(equipe.slug)
+  const aSection = equipes.filter((equipe) => membre(equipe) || !dossierDeLEquipe(equipe).includes("/"))
   const lignes = new Map<string, TreeNode[]>()
   const ajouter = (section: string, noeuds: TreeNode[]) => lignes.set(section, [...(lignes.get(section) ?? []), ...noeuds])
+  // Ce qui reste d'un nœud dans la section `ici` : lui, sans les dossiers d'équipe rangés dessous, partis dans la leur.
+  const ranger = (noeud: TreeNode, ici: string): TreeNode[] => {
+    const equipe = equipeDuChemin(noeud.path, aSection)
+    const section = equipe?.slug ?? ""
+    const enfants = noeud.children.flatMap((enfant) => ranger(enfant, section))
+    const lignes = equipe && dossierDeLEquipe(equipe) === noeud.path ? enfants : [{ ...noeud, children: enfants }]
+    if (section === ici) return lignes
+    ajouter(section, lignes)
+    return []
+  }
   for (const noeud of premiers) {
-    const segment = noeud.path.split("/")[0]
-    if (segment === PERSO) ajouter(PERSO, lignesDePerso(noeud, handle))
-    else if (slugs.has(segment)) ajouter(segment, noeud.path === segment ? noeud.children : [noeud])
-    else ajouter("", [noeud])
+    if (noeud.path.split("/")[0] === PERSO) ajouter(PERSO, lignesDePerso(noeud, handle))
+    else ajouter("", ranger(noeud, ""))
   }
   const parNom = [...equipes].sort((a, b) => a.name.localeCompare(b.name, "fr"))
-  const membre = (equipe: { slug: string }) => equipesDeLaPersonne === undefined || equipesDeLaPersonne.includes(equipe.slug)
-  const ordre: { cle: string; titre: string; invite?: boolean }[] = [
+  const deLEquipe = (equipe: EquipeDeLArbre) => ({ cle: equipe.slug, titre: equipe.name, ...(dossierDeLEquipe(equipe) === equipe.slug ? {} : { dossier: dossierDeLEquipe(equipe) }) })
+  const ordre: { cle: string; titre: string; dossier?: string; invite?: boolean }[] = [
     { cle: "", titre: TOUT_LE_MONDE },
-    ...parNom.filter(membre).map((equipe) => ({ cle: equipe.slug, titre: equipe.name, ...(equipesDeLaPersonne === undefined ? {} : { invite: false }) })),
+    ...parNom.filter(membre).map((equipe) => ({ ...deLEquipe(equipe), ...(equipesDeLaPersonne === undefined ? {} : { invite: false }) })),
     { cle: PERSO, titre: SECTION_PERSO },
-    ...parNom.filter((equipe) => !membre(equipe)).map((equipe) => ({ cle: equipe.slug, titre: equipe.name, invite: true })),
+    ...parNom.filter((equipe) => !membre(equipe)).map((equipe) => ({ ...deLEquipe(equipe), invite: true })),
   ]
-  return ordre.flatMap(({ cle, titre, invite }) => {
+  return ordre.flatMap(({ cle, titre, dossier, invite }) => {
     const noeuds = contexteDAbord(noeudsDArbreDepuis(lignes.get(cle) ?? []))
-    return noeuds.length > 0 ? [{ cle, titre, noeuds, ...(invite === undefined ? {} : { invite }) }] : []
+    return noeuds.length > 0 ? [{ cle, titre, noeuds, ...(dossier === undefined ? {} : { dossier }), ...(invite === undefined ? {} : { invite }) }] : []
   })
 }
 

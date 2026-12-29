@@ -24,9 +24,9 @@ function team(name: string, count: number, summary: number): GuestView {
 describe("guestTeamsOf", () => {
   it("should keep the readable contents without a readable ancestor, count what is under them at any depth, never list the folder of the team, and order teams by name and entries by path", () => {
     const teams = [
-      { id: "t-s", slug: "support", name: "Support" },
-      { id: "t-e", slug: "etudes", name: "Études" },
-      { id: "t-v", slug: "ventes", name: "Ventes" },
+      { id: "t-s", slug: "support", name: "Support", folder: "support" },
+      { id: "t-e", slug: "etudes", name: "Études", folder: "etudes" },
+      { id: "t-v", slug: "ventes", name: "Ventes", folder: "ventes" },
     ]
     const readable = [
       node("support/faq", "FAQ"),

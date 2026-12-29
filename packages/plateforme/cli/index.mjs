@@ -4,7 +4,8 @@
  * bundle du widget avec les vues de l'ERP (story widgets-dans-la-conversation), secret et réglages d'un
  * compte réel de connecteur et rechiffrement du coffre après une rotation (connecteurs-et-comptes), purge du journal et des retours au-delà de la rétention de l'hôte
  * (pseudonymisation), purge des fichiers en transit échus (fichiers-et-stockage), email groupé des commentaires
- * (parcours 5.4), suppression d'une organisation (administration-et-cellule).
+ * (parcours 5.4), suppression, export et import d'une organisation (administration-et-cellule), contrôle des droits du paquet en base
+ * (base-et-portabilite, `grants check`, codes propres : `grants-check.mjs`).
  *
  * `run(argv)` rend le code de sortie : 0 succès, 1 copie ou migration refusée, préparation, build, envoi ou suppression
  * en échec, 2 usage incorrect. Appelée par `bin.mjs` (le `bin` du paquet) et par les scripts `migrations:sync`
@@ -37,11 +38,24 @@ const OPTIONS = {
   'usage-months': { type: 'string' },
   org: { type: 'string' },
   by: { type: 'string' },
+  email: { type: 'string' },
+  reason: { type: 'string' },
   yes: { type: 'boolean' },
   'without-storage': { type: 'boolean' },
   namespace: { type: 'string' },
   version: { type: 'string', multiple: true },
   place: { type: 'string' },
+  origin: { type: 'string', multiple: true },
+  strict: { type: 'boolean' },
+  'dry-run': { type: 'boolean' },
+  'private-space': { type: 'string' },
+  contact: { type: 'string' },
+  request: { type: 'string' },
+  'public-key': { type: 'string' },
+  in: { type: 'string' },
+  prefix: { type: 'string' },
+  name: { type: 'string' },
+  admin: { type: 'string', multiple: true },
   help: { type: 'boolean', short: 'h' },
 }
 // Options de chaque sous-commande : celle d'une autre y est une option inconnue.
@@ -52,9 +66,17 @@ const COMMANDS = {
   accounts: { secret: ['db-url', 'account', 'setting'], reseal: ['db-url', 'yes'] },
   journal: { purge: ['db-url', 'journal-days', 'feedback-days', 'usage-months'] },
   transit: { purge: ['db-url'] },
+  storage: { check: ['origin'] },
   comments: { notify: ['db-url'] },
-  org: { delete: ['db-url', 'org', 'by', 'yes', 'without-storage'] },
+  origins: { forget: ['db-url', 'org', 'yes'] },
+  org: {
+    delete: ['db-url', 'org', 'by', 'yes', 'without-storage'],
+    export: ['db-url', 'org', 'out', 'by', 'public-key', 'reason', 'request', 'contact', 'private-space', 'dry-run', 'without-storage'],
+    import: ['db-url', 'in', 'org', 'prefix', 'name', 'admin', 'by', 'yes', 'without-storage'],
+  },
+  access: { open: ['db-url', 'org', 'email', 'reason', 'by', 'yes'], date: ['db-url', 'by', 'yes'], leave: ['db-url', 'email', 'by', 'yes'], 'own-org': ['db-url', 'org', 'by', 'yes'], count: ['db-url'] },
   'private-connector': { 'purge-version': ['db-url', 'org', 'namespace', 'version', 'place', 'by', 'yes'] },
+  grants: { check: ['strict'] },
 }
 
 /** Usage incorrect : le problème nommé sur stderr, puis l'usage, code 2. */
@@ -98,18 +120,47 @@ function parse(argv, env) {
   }
   if (values.tags !== undefined && !values.tags.split(',').every((tag) => tag.trim())) throw new UsageError(`l'option « --tags » attend des étiquettes séparées par des virgules`)
   if (command === 'accounts' && subcommand === 'secret' && !values.account) throw new UsageError('« accounts secret » attend --account <id>')
-  if (command === 'org' && !values.org) throw new UsageError('« org delete » attend --org <slug>')
-  if (command === 'org' && values.yes && !values.by) throw new UsageError('« org delete --yes » attend --by <email>')
+  if (command === 'origins' && !values.org) throw new UsageError('« origins forget » attend --org <slug>')
+  if (command === 'org' && !values.org) throw new UsageError(`« org ${subcommand} » attend --org <slug>`)
+  if (command === 'org' && values.yes && !values.by) throw new UsageError(`« org ${subcommand} --yes » attend --by <email>`)
+  if (command === 'org' && subcommand === 'import' && (!values.in || !values.prefix)) throw new UsageError('« org import » attend --in <dossier> et --prefix <préfixe>')
+  if (command === 'access' && subcommand === 'open' && (!values.org || !values.email || !values.reason?.trim())) throw new UsageError('« access open » attend --org <slug>, --email <collègue> et --reason <motif>')
+  if (command === 'access' && subcommand === 'leave' && !values.email) throw new UsageError('« access leave » attend --email <collègue qui part>')
+  if (command === 'access' && subcommand === 'own-org' && !values.org) throw new UsageError('« access own-org » attend --org <slug>')
+  if (command === 'access' && values.yes && !values.by) throw new UsageError(`« access ${subcommand} --yes » attend --by <email>`)
   if (command === 'private-connector' && (!values.org || !values.namespace || !values.version)) {
     throw new UsageError('« private-connector purge-version » attend --org <slug>, --namespace <custom_…> et --version <n>')
   }
   if (command === 'private-connector' && values.yes && !values.by) throw new UsageError('« private-connector purge-version --yes » attend --by <email>')
+  if (command === 'storage' && !values.origin?.every((origin) => URL.canParse(origin) && new URL(origin).origin === origin)) throw new UsageError('« storage check » attend --origin <https://adresse de l’application>, sans chemin ni barre finale')
   if (command === 'widgets' && (!values.views || !values.out)) throw new UsageError('« widgets build » attend --views <dossier> et --out <fichier>')
   // Une commande à connexion d'administration : celle qui admet --db-url (`admin-url.mjs`).
   if (!subcommands[subcommand].includes('db-url')) return { command, subcommand, ...values }
   const address = adminDbUrl({ flag: values['db-url'], env })
   if ('problem' in address) throw new UsageError(`« ${command} ${subcommand} » : ${address.problem}`)
   return { command, subcommand, ...values, dbUrl: address.url }
+}
+
+/** Les trois commandes d'une organisation, chargées à la demande comme `db prepare` : le pilote Postgres et le client du stockage ne servent qu'ici. */
+async function runOrg(options) {
+  const { org: slug, by, out, reason, request, 'public-key': publicKey } = options
+  const common = {
+    dbUrl: options.dbUrl,
+    withoutStorage: options['without-storage'] === true,
+    env: process.env,
+    print: (line) => console.log(line),
+    printError: (line) => console.error(line),
+  }
+  if (options.subcommand === 'export') {
+    const { orgExportCommand } = await import('./org-export.mjs')
+    return orgExportCommand({ ...common, request: { slug, out, by, reason, request, publicKey, contact: options.contact, privateSpace: options['private-space'], dryRun: options['dry-run'] === true } })
+  }
+  if (options.subcommand === 'import') {
+    const { orgImportCommand } = await import('./org-import.mjs')
+    return orgImportCommand({ ...common, request: { dir: options.in, slug, prefix: options.prefix, name: options.name, admins: options.admin, by, apply: options.yes === true } })
+  }
+  const { orgDeleteCommand } = await import('./org-delete.mjs')
+  return orgDeleteCommand({ ...common, org: slug, by, yes: options.yes === true })
 }
 
 export async function run(argv) {
@@ -175,6 +226,10 @@ export async function run(argv) {
     const { transitPurgeCommand } = await import('./transit-purge.mjs')
     return transitPurgeCommand({ dbUrl: options.dbUrl, env: process.env, print: (line) => console.log(line), printError: (line) => console.error(line) })
   }
+  if (options.command === 'storage') {
+    const { storageCheckCommand } = await import('./storage-check.mjs')
+    return storageCheckCommand({ origins: options.origin, env: process.env, print: (line) => console.log(line), printError: (line) => console.error(line) })
+  }
   if (options.command === 'comments') {
     // Chargé à la demande, comme `db prepare` : le pilote Postgres et le client SMTP ne servent qu'ici.
     const { commentsNotifyCommand } = await import('./comments-notify.mjs')
@@ -185,19 +240,24 @@ export async function run(argv) {
       printError: (line) => console.error(line),
     })
   }
-  if (options.command === 'org') {
-    // Chargé à la demande, comme `db prepare` : le pilote Postgres et le client du stockage ne servent qu'ici.
-    const { orgDeleteCommand } = await import('./org-delete.mjs')
-    return orgDeleteCommand({
+  if (options.command === 'origins') {
+    // Chargé à la demande, comme `db prepare` : le pilote Postgres ne sert qu'ici.
+    const { readStdin } = await import('./account-secret.mjs')
+    const { originsForgetCommand } = await import('./origins-forget.mjs')
+    return originsForgetCommand({
       dbUrl: options.dbUrl,
       org: options.org,
-      by: options.by,
       yes: options.yes === true,
-      withoutStorage: options['without-storage'] === true,
-      env: process.env,
+      readName: () => readStdin(),
       print: (line) => console.log(line),
       printError: (line) => console.error(line),
     })
+  }
+  if (options.command === 'org') return runOrg(options)
+  if (options.command === 'access') {
+    // Chargé à la demande, comme `db prepare` : le pilote Postgres ne sert qu'ici.
+    const { accessCommand } = await import('./platform-access.mjs')
+    return accessCommand({ ...options, yes: options.yes === true, print: (line) => console.log(line), printError: (line) => console.error(line) })
   }
   if (options.command === 'private-connector') {
     // Chargé à la demande, comme `db prepare` : le pilote Postgres ne sert qu'ici.
@@ -213,6 +273,16 @@ export async function run(argv) {
       print: (line) => console.log(line),
       printError: (line) => console.error(line),
     })
+  }
+  if (options.command === 'grants') {
+    // La connexion du serveur, jamais celle du propriétaire : le contrôle ne fait que lire (`grants-check.mjs`).
+    const dbUrl = process.env.PLATFORM_DATABASE_URL?.trim()
+    if (!dbUrl) {
+      console.error(`oto-platform : « grants check » : adresse de la base absente : PLATFORM_DATABASE_URL (la connexion du serveur de l'hôte, rôle platform_app) dans l'environnement\n\n${USAGE}`)
+      return 2
+    }
+    const { grantsCheckCommand } = await import('./grants-check.mjs')
+    return grantsCheckCommand({ dbUrl, strict: options.strict === true, print: (line) => console.log(line), printError: (line) => console.error(line) })
   }
   if (options.command === 'widgets') {
     const { buildWidgets } = await import('./widgets.mjs')

@@ -30,8 +30,9 @@ import { requiredFields, type AccountCredential, type ConsentApplication, type C
 import { accountMode } from "./modes"
 import { accountMarker, keyRefuser, type CredentialUse, type MarkRemedy } from "./account-marker"
 import type { ConnectWhere } from "./connect-link"
-import { applicationUnavailable, reconnectRefuser, reconnectSaid } from "./consent-accounts"
+import { applicationMissing, applicationUnavailable, reconnectRefuser, reconnectSaid } from "./consent-accounts"
 import { accountFieldNames, hostFieldsOf, readHostFields } from "./host-fields"
+import { forgetAfterEntry, requireUnmarkedSession } from "./session-login"
 import { accountSettings, settingValueProblem } from "./settings"
 import { tokenStore, type OpenedSecret } from "./token-store"
 import { decryptCredential, encryptCredential, type OpenedCredential } from "./vault"
@@ -90,7 +91,8 @@ export function checkedSettings(declared: DeclaredAccess, given: Record<string, 
  * l'efface. Champs et réglages sont contrôlés contre la déclaration du connecteur ; les champs sont chiffrés ensemble,
  * et le jeton d'un échange est effacé (il découlait de l'ancienne saisie). Une saisie concurrente entre la lecture et
  * l'écriture est refusée (`stale_revision`). Le dernier test du compte (`lastProbe`) s'efface : il portait sur l'ancienne
- * saisie ; un jeton renouvelé (consentement, échange) n'y touche pas. Rien du secret n'est rendu. Refus : inconnu ou invisible (`not_found`),
+ * saisie ; un jeton renouvelé (consentement, échange) n'y touche pas. Pour une connexion par session, la marque de l'ancien mot
+ * de passe se lève quand un mot de passe est saisi, et seulement alors (`forgetAfterEntry`). Rien du secret n'est rendu. Refus : inconnu ou invisible (`not_found`),
  * non géré (`forbidden`), compte simulé, connecteur non déclaré, champ ou réglage inconnu ou invalide, champ que
  * fournit l'hôte (`holder: host`), identifiant chez un tiers (`linked_id`) (`invalid_arguments`). Le compte d'un
  * connecteur privé garde l'origine de la définition servie (`secret_origin`) : son secret n'est envoyé que là
@@ -143,7 +145,7 @@ export async function setAccountSecret(db: PlatformDb, identity: Identity, input
              granted_scopes = case when ${sameOrigin} then granted_scopes else null end
        where id = ${id} and secret_updated_at is not distinct from ${version}::text::timestamptz
        returning id`
-    if (written.length > 0) await sql`select platform.forget_account_probe(${id})`
+    if (written.length > 0) await forgetAfterEntry(sql, id, declared.auth, secret)
     return written
   }, "server")
   // Aucune ligne après la décision : une autre saisie a été écrite depuis la lecture qui fonde la fusion.
@@ -185,7 +187,7 @@ export async function orgConnectorAccountForms(db: PlatformDb, identity: Identit
 
 /** Les formulaires d'un connecteur déclaré, nommé `connector` (son nom, ou la clé d'un connecteur privé), un par accès. */
 export function connectorForms(connector: string, declared: DeclaredConnector | null): ConnectorAccountForm[] {
-  return (declared?.accesses ?? []).flatMap(({ name, label: accessLabel, definition, hostedLinks, probe }) => {
+  return (declared?.accesses ?? []).flatMap(({ name, label: accessLabel, definition, auth, hostedLinks, probe }) => {
       const ownerKinds = formOwnerKinds(definition)
       if (ownerKinds.length === 0) return []
       return [
@@ -196,7 +198,8 @@ export function connectorForms(connector: string, declared: DeclaredConnector | 
           consent: definition.auth.kind === "oauth2_user",
           ...(definition.accountIdentity ? { hosted: { ready: hostedLinks !== null } } : {}),
           ownerKinds,
-          probe: { available: probe !== null, balance: definition.probe?.balance !== undefined },
+          // La sonde à blanc refuse un mot de passe (`probe.ts`), et l'écran l'essaierait à chaque sortie de champ.
+          probe: { available: probe !== null && auth.kind !== "session", balance: definition.probe?.balance !== undefined },
           fields: definition.credential.filter((field) => field.holder !== "host").map(({ name: field, label, secret }) => ({ name: field, label, secret })),
           settings: (definition.settings ?? []).map((setting) => (setting.type === "choice" ? { ...setting, choices: [...setting.choices] } : { ...setting })),
         },
@@ -209,12 +212,6 @@ export function missingField(declared: DeclaredAccess, present: readonly string[
   const own = accountFieldNames(declared.definition)
   const name = requiredFields(declared.auth).find((field) => own.includes(field) && !present.includes(field))
   return name === undefined ? null : (declared.definition.credential.find((field) => field.name === name)?.label ?? name)
-}
-
-/** Le refus d'un connecteur `oauth2_user` dont l'hôte n'a pas fourni l'application OAuth (`registerConnectors`). */
-export function applicationMissing(label: string): PlatformError {
-  console.error(`[platform] connector ${label}: no OAuth application given to registerConnectors`)
-  return new PlatformError("not_enabled", `Connecting ${label} needs the OAuth application of this application, which is not configured. Ask whoever runs this application to configure it.`)
 }
 
 /** Ce qu'un consentement ouvre : le connecteur vu par le moteur, son application, et pour un connecteur privé sa liaison et où dire son refus. */
@@ -336,7 +333,8 @@ export type CredentialSender = { connector: string; origin: string | null; scope
  * geste (`connectRefusal`). Les champs de l'hôte (`holder: host`) se lisent à
  * l'ouverture et s'ajoutent à ceux du compte ; l'identifiant va à l'adresse de base, jamais à un argument. Un compte
  * marqué (clé refusée, crédits épuisés) n'est pas refusé ici : il s'ouvre avec sa marque, que l'appel pose ou lève, et
- * dont le refus dépend de `use` (`markRefusal`). Pour un connecteur privé, rien ne part hors de la liaison de la définition
+ * dont le refus dépend de `use` (`markRefusal`) ; sauf un compte à session dont le mot de passe a été refusé, qui arrête l'appel
+ * ici, rien n'étant envoyé (`requireUnmarkedSession`). Pour un connecteur privé, rien ne part hors de la liaison de la définition
  * qui envoie (`sender.origin`) : elle doit être celle servie (une version enregistrée pendant l'appel : `conflict`, à
  * rappeler), celle du secret du compte (sinon la saisie de sa clé, ou sa reconnexion, `reason: reconnect`), et celle de
  * l'application OAuth (`application_missing`, `application_stale`), contrôlées avant tout déchiffrement.
@@ -403,6 +401,7 @@ export async function liveCredential(where: ConnectWhere, account: CallAccount, 
   const ciphertext = row.secret
   const version = row.secret_updated_at
   const mark = accountMarker(db, row.mark, remedy)
+  await requireUnmarkedSession(declared.auth, mark, declared.definition.label)
   return async () => {
     const fields = ciphertext ? fieldsOf(declared, decryptCredential(account.id, ciphertext)) : {}
     await refuseMissing(Object.keys(fields))

@@ -116,6 +116,7 @@ export const PARTAGE_WEB = {
 export const REFUS_DU_PARTAGE_WEB = {
   invalid_arguments:
     "Ce contenu ne se partage pas sur le web : la racine, Privé, un espace personnel, un Contexte et le dossier d'une équipe restent dans l'organisation. Partagez une page qu'ils contiennent.",
+  holds_team: "Une équipe est rangée sous cette page : son lien public ne peut pas inclure les sous-contenus. Partagez la page seule, ou les pages voulues une à une.",
   forbidden: "Vous ne pouvez pas partager ce contenu sur le web : il faut l'accès complet, et un contenu du Privé d'une autre personne ne se partage que par elle.",
   conflict: "Le lien a changé pendant votre geste : fermez puis rouvrez « Partager ».",
 } as const
@@ -145,6 +146,6 @@ export const CHANGEMENT_D_ESPACE = {
     forbidden:
       "Ce changement d'espace vous est refusé : il faut gérer ce contenu et chacune de ses sous-pages du même espace, et pouvoir écrire dans l'espace choisi.",
     not_found: "Ce contenu ou cet espace n'existe plus ou ne vous est plus partagé.",
-    invalid_arguments: "Ce contenu ne change pas d'espace : la racine, Privé et un espace personnel restent à leur place.",
+    invalid_arguments: "Ce contenu ne change pas d'espace : la racine, Privé, un espace personnel, le dossier d'une équipe et un Contexte gardent le leur.",
   },
 } as const

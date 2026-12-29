@@ -1,14 +1,15 @@
 // Les formats d'un transfert d'arborescence, ramenés à un seul plan d'import : le pivot JSON (fidèle : blocs, en-têtes,
 // lignes et preuves), un ZIP ou un dossier (`.md` en pages, `.csv` en tableaux, la page d'un dossier dans `<dossier>.md`
 // à côté de lui ou dans `<dossier>/index.md`), un `.md` seul, un CSV seul. Et l'inverse pour l'export d'une personne :
-// le pivot rendu en ZIP. Fonctions pures, sans base : `import.ts` exécute le plan sous les droits de l'appelant. Sans lui,
+// le pivot rendu en ZIP. Sans base, un texte lu par morceaux (`read-texts.ts`) : `import.ts` exécute le plan sous les droits de l'appelant. Sans lui,
 // chaque format aurait son import, et un lien ne se recollerait pas de la même façon.
-import { strFromU8, strToU8, unzipSync, zipSync } from "fflate"
+import { strFromU8, strToU8, zipSync } from "fflate"
 import { readPageMarkdown, renderBlocks } from "../../schemas/blocks-render"
-import { detectSeparator, fileBaseName, fileExtension, parseCsv, toCsv } from "../../schemas/csv"
+import { fileBaseName, fileExtension, toCsv } from "../../schemas/csv"
 import { splitFrontmatter } from "../../schemas/frontmatter"
 import { slugOf } from "../../schemas/nodes"
 import {
+  type ContentOrigin,
   TREE_NODES_MAX,
   treePivotSchema,
   type PivotFile,
@@ -18,8 +19,12 @@ import {
 } from "../../schemas/tree-transfer"
 import type { TableHeader } from "../../schemas/tables"
 import { PlatformError } from "../errors"
+import { formatCount } from "../nodes/document"
 import { SEGMENT_MAX, UNTITLED_SEGMENT } from "../nodes/segments"
+import type { Pace } from "../pace"
 import { attachedFileId } from "./files"
+import { IMPORT_CELLS_MAX, IMPORT_PAGE_LINES_MAX, linesOf, piecesOf, readCsvText, readingPace, readPageText, type Content } from "./read-texts"
+import { zipEntries } from "./zip"
 
 /** Un nœud à importer, son chemin relatif à la destination : `sav`, `sav/fiches/garantie`. */
 export type PlanNode = {
@@ -33,8 +38,12 @@ export type PlanNode = {
   table?: { header: TableHeader; rows: PivotRow[] }
   /** Un tableau d'un CSV : la ligne d'en-tête et les lignes, lues comme `table.import` les lit. */
   csv?: { headers: string[]; rows: string[][] }
+  /** Pourquoi le contenu ne s'écrira pas, et quoi faire : un `.md` ou un CSV trop grand pour une page ou un tableau. */
+  refusal?: string
   /** Les fichiers joints que cite le corps d'une page du pivot, à relire à leur URL et joindre à la page d'arrivée. */
   files?: PivotFile[]
+  /** Les dates et les noms d'origine que la source en donne ; ceux d'une ligne voyagent avec elle. */
+  origin?: ContentOrigin
 }
 
 /**
@@ -50,9 +59,6 @@ export type ImportPlan = {
   /** Ce que la lecture a laissé, dit au rapport. */
   notes: string[]
 }
-
-/** Octets au plus des `.md` et `.csv` d'un ZIP une fois décompressés. */
-const TREE_UNZIPPED_BYTES_MAX = 100 * 1024 * 1024
 
 const EXTENSIONS: Record<string, Exclude<TreeImportFormat, "auto">> = { json: "json", zip: "zip", md: "md", markdown: "md", csv: "csv" }
 
@@ -82,22 +88,39 @@ function text(bytes: Uint8Array): string {
   return strFromU8(bytes).replace(/^﻿/, "")
 }
 
+/** Une lecture de la source : son pas, les cellules lues de ses CSV et les lignes lues de ses `.md`. */
+type Reading = { pace: Pace; cells: number; lines: number }
+
+const newReading = (): Reading => ({ pace: readingPace(), cells: 0, lines: 0 })
+
 /** Une page tirée d'un `.md` : titre et résumé du fichier (frontmatter, premier titre, sinon le nom), son corps. */
-function markdownNode(path: string, content: string, fileName: string): PlanNode {
-  const read = readPageMarkdown(content, fileName)
-  const front = splitFrontmatter(content.replace(/\r\n?/g, "\n").split("\n"))
+async function markdownNode(path: string, content: Content, fileName: string, reading: Reading): Promise<PlanNode> {
+  const { text: source, refusal } = await readPageText(content, reading.pace)
+  reading.lines += linesOf(source)
+  if (reading.lines > IMPORT_PAGE_LINES_MAX) throw new PlatformError("too_large", `The .md files of the source hold more than ${formatCount(IMPORT_PAGE_LINES_MAX)} lines: split it. Nothing was imported.`)
+  const read = readPageMarkdown(source, fileName)
+  const front = splitFrontmatter(source.replace(/\r\n?/g, "\n").split("\n"))
   const kind = front?.fields.get("kind") === "procedure" ? "procedure" : "page"
-  return { path, kind, title: read.title, summary: read.summary, markdown: read.chunks.join("\n\n").trim() }
+  await reading.pace.step()
+  const head = { path, kind, title: read.title, summary: read.summary } as const
+  return refusal === undefined ? { ...head, markdown: read.chunks.join("\n\n").trim() } : { ...head, markdown: "", refusal }
 }
 
 /** Un tableau tiré d'un CSV ; un CSV illisible refuse l'import entier, nommant le fichier. */
-function csvNode(path: string, content: string, fileName: string): PlanNode {
-  const read = parseCsv(content, detectSeparator(content))
+async function csvNode(path: string, content: Content, fileName: string, reading: Reading): Promise<PlanNode> {
+  const read = await readCsvText(content, reading.pace)
   if ("unclosedQuote" in read) throw new PlatformError("invalid_arguments", `${fileName}: line ${read.unclosedQuote}: a quote is never closed. Nothing was imported.`)
-  const [headers = [], ...rows] = read.rows
   const title = fileBaseName(fileName).slice(0, 200) || path
-  return { path, kind: "table", title, summary: `Importé de ${fileName}`.slice(0, 200), markdown: "", csv: { headers, rows } }
+  const node = { path, kind: "table", title, summary: `Importé de ${fileName}`.slice(0, 200), markdown: "" } as const
+  if ("refusal" in read) return { ...node, refusal: read.refusal }
+  const [headers = [], ...rows] = read.rows
+  reading.cells += read.rows.reduce((total, row) => total + row.length, 0)
+  if (reading.cells > IMPORT_CELLS_MAX) throw new PlatformError("too_large", `The .csv files of the source hold more than ${formatCount(IMPORT_CELLS_MAX)} cells: split it. Nothing was imported.`)
+  return { ...node, csv: { headers, rows } }
 }
+
+/** Le nœud d'un `.md` ou d'un CSV, selon l'extension de son nom ou le format demandé. */
+const textNode = (format: "md" | "csv") => (format === "csv" ? csvNode : markdownNode)
 
 /** Un lien vers un chemin du plan (lui ou sous lui), tel qu'écrit dans un ZIP ou un `.md` : depuis la racine du ZIP, ou depuis
  * son dossier de tête (`[[fiches/garantie]]` dans `Base/` vise `base/fiches/garantie`). */
@@ -108,9 +131,11 @@ function relinkWithin(paths: ReadonlySet<string>, roots: readonly string[]): (so
     }
     return false
   }
+  // Chaque racine est un nœud du plan : la première reçoit tout lien qu'aucun chemin ne reconnaît.
+  const head = roots.find((root) => paths.has(root))
   return (sourcePath) => {
     if (known(sourcePath)) return sourcePath
-    return roots.map((root) => `${root}/${sourcePath}`).find(known) ?? null
+    return head === undefined ? null : `${head}/${sourcePath}`
   }
 }
 
@@ -125,11 +150,11 @@ function pivotPlan(bytes: Uint8Array): ImportPlan {
   const checked = treePivotSchema.safeParse(parsed)
   if (!checked.success) {
     const first = checked.error.issues[0]
-    throw new PlatformError("invalid_arguments", `The source is not an Oto tree (format oto-tree, version 1): ${first ? `${first.path.join(".")}: ${first.message}` : "unreadable"}.`)
+    throw new PlatformError("invalid_arguments", `The source is not an Oto tree (format oto-tree, version 1 or 2): ${first ? `${first.path.join(".")}: ${first.message}` : "unreadable"}.`)
   }
   const pivot = checked.data
   const nodes = pivot.nodes.map((node): PlanNode => {
-    const base = { path: node.path, kind: node.kind, title: node.title, summary: node.summary }
+    const base = { path: node.path, kind: node.kind, title: node.title, summary: node.summary, ...(node.origin ? { origin: node.origin } : {}) }
     if (node.table) return { ...base, markdown: "", table: node.table }
     const cited = new Set((node.blocks ?? []).map(attachedFileId))
     const files = (pivot.files ?? []).filter((file) => cited.has(file.id))
@@ -143,58 +168,36 @@ function pivotPlan(bytes: Uint8Array): ImportPlan {
   return { nodes, roots: pivot.roots.map((root) => root.name), relink, notes: [], ...(pivot.source.prefix ? { sourcePrefix: pivot.source.prefix } : {}) }
 }
 
-/** Le nom d'une entrée de ZIP, barres obliques normalisées ; `null` pour un dossier ou un fichier caché (`.git/…`, `__MACOSX/…`). */
-function entryName(name: string): string | null {
-  const clean = name.replace(/\\/g, "/").replace(/^\.?\//, "")
-  if (clean.endsWith("/") || clean.startsWith("__MACOSX/") || clean.split("/").some((part) => part.startsWith("."))) return null
-  return clean
-}
+/** Le refus d'un ZIP de plus de `TREE_NODES_MAX` nœuds. */
+const tooManyNodes = () => new PlatformError("too_large", `The zip gives more than ${TREE_NODES_MAX} nodes: split it.`)
 
-const isText = (name: string) => ["md", "markdown", "csv"].includes(fileExtension(name))
-
-/**
- * Les fichiers d'un ZIP, par chemin ; les dossiers et ce qui n'est ni `.md` ni `.csv` sont ignorés, et dits. Seuls les
- * `.md` et `.csv` sont décompressés, sous `TREE_UNZIPPED_BYTES_MAX` en tout, comptés à la taille que le ZIP déclare (le
- * tampon de chaque fichier a cette taille) : un ZIP de 25 Mo qui se décompresserait en gigaoctets ne remplit pas la mémoire.
- */
-function zipEntries(bytes: Uint8Array): { files: Map<string, Uint8Array>; ignored: string[] } {
-  const ignored: string[] = []
-  let unzipped = 0
-  const wanted = (file: { name: string; originalSize: number }): boolean => {
-    const name = entryName(file.name)
-    if (name === null) return false
-    if (!isText(name)) {
-      ignored.push(name)
-      return false
+/** Les dossiers d'un ZIP, leur chemin et le premier nom que les fichiers leur donnent, en une passe. Chacun est un nœud. */
+function foldersOf(files: Iterable<string>): Map<string, string> {
+  const titles = new Map<string, string>()
+  for (const file of files) {
+    let path = ""
+    for (const name of file.split("/").slice(0, -1)) {
+      path = path === "" ? segment(name) : `${path}/${segment(name)}`
+      if (titles.has(path)) continue
+      if (titles.size === TREE_NODES_MAX) throw tooManyNodes()
+      titles.set(path, name)
     }
-    unzipped += file.originalSize
-    return unzipped <= TREE_UNZIPPED_BYTES_MAX
   }
-  let entries: Record<string, Uint8Array>
-  try {
-    entries = unzipSync(bytes, { filter: wanted })
-  } catch {
-    throw new PlatformError("invalid_arguments", "The source is not a readable zip file.")
-  }
-  if (unzipped > TREE_UNZIPPED_BYTES_MAX) throw new PlatformError("too_large", `The .md and .csv files of the zip make more than ${TREE_UNZIPPED_BYTES_MAX / (1024 * 1024)} MB once unzipped: split it.`)
-  const files = new Map<string, Uint8Array>()
-  for (const [name, content] of Object.entries(entries)) {
-    const clean = entryName(name)
-    if (clean !== null) files.set(clean, content)
-  }
-  return { files, ignored }
+  return titles
 }
 
 /**
  * Un ZIP ou un dossier : un sous-dossier est un nœud parent, un `.md` une page, un `.csv` un tableau. La page d'un
  * dossier est `<dossier>.md` à côté de lui, sinon `<dossier>/index.md` ; les deux présents, le premier l'emporte et le
- * rapport le dit. Un dossier sans page devient une page vide titrée d'après lui.
+ * rapport le dit. Un dossier sans page devient une page vide titrée d'après lui. Les nœuds se comptent avant qu'un seul
+ * texte ne se lise.
  */
-function zipPlan(bytes: Uint8Array): ImportPlan {
+async function zipPlan(bytes: Uint8Array): Promise<ImportPlan> {
   const { files, ignored } = zipEntries(bytes)
   if (files.size === 0) throw new PlatformError("invalid_arguments", "The zip holds no .md nor .csv file.")
   const notes = ignored.length > 0 ? [`Ignored files, neither .md nor .csv: ${ignored.slice(0, 20).join(", ")}${ignored.length > 20 ? ` and ${ignored.length - 20} more` : ""}.`] : []
-  const nodes = new Map<string, PlanNode>()
+  const folders = foldersOf(files.keys())
+  const pages = new Map<string, { name: string; fileName: string }>()
   const fromIndex = new Set<string>()
   const pathOf = (parts: readonly string[]) => parts.map(segment).join("/")
   // D'abord les fichiers ordinaires, puis les `index.md`, qui ne prennent une page que si `<dossier>.md` manque.
@@ -204,27 +207,26 @@ function zipPlan(bytes: Uint8Array): ImportPlan {
     const fileName = parts[parts.length - 1]
     const isIndex = /^index\.md$/i.test(fileName) && parts.length > 1
     const path = isIndex ? pathOf(parts.slice(0, -1)) : pathOf([...parts.slice(0, -1), fileBaseName(fileName)])
-    if (nodes.has(path)) {
+    if (pages.has(path)) {
       notes.push(isIndex ? `${name} ignored: ${parts.slice(0, -1).join("/")}.md already holds the page of that folder.` : `${name} ignored: another file gives the same path ${path}.`)
       continue
     }
-    const content = text(files.get(name) ?? new Uint8Array())
-    nodes.set(path, fileExtension(fileName) === "csv" ? csvNode(path, content, fileName) : markdownNode(path, content, fileName))
+    pages.set(path, { name, fileName })
     if (isIndex) fromIndex.add(path)
   }
   // Un dossier sans page : une page vide titrée d'après lui, pour que ses enfants aient un parent.
-  for (const path of [...nodes.keys()]) {
-    const parts = path.split("/")
-    for (let depth = 1; depth < parts.length; depth++) {
-      const parent = parts.slice(0, depth).join("/")
-      if (nodes.has(parent)) continue
-      const folder = [...files.keys()].map((name) => name.split("/")).find((names) => names.length > depth && pathOf(names.slice(0, depth)) === parent)
-      const title = (folder ? folder[depth - 1] : parts[depth - 1]).slice(0, 200)
-      nodes.set(parent, { path: parent, kind: "page", title, summary: `Le dossier ${title}.`.slice(0, 200), markdown: "" })
-    }
+  const bare = [...folders].filter(([path]) => !pages.has(path))
+  if (pages.size + bare.length > TREE_NODES_MAX) throw tooManyNodes()
+  const nodes: PlanNode[] = []
+  const reading = newReading()
+  for (const [path, { name, fileName }] of pages) {
+    nodes.push(await textNode(fileExtension(fileName) === "csv" ? "csv" : "md")(path, files.get(name) ?? [], fileName, reading))
   }
-  const sorted = [...nodes.values()].sort((a, b) => a.path.split("/").length - b.path.split("/").length || a.path.localeCompare(b.path))
-  if (sorted.length > TREE_NODES_MAX) throw new PlatformError("too_large", `The zip gives more than ${TREE_NODES_MAX} nodes: split it.`)
+  for (const [path, name] of bare) {
+    const title = name.slice(0, 200)
+    nodes.push({ path, kind: "page", title, summary: `Le dossier ${title}.`.slice(0, 200), markdown: "" })
+  }
+  const sorted = nodes.sort((a, b) => a.path.split("/").length - b.path.split("/").length || a.path.localeCompare(b.path))
   if (fromIndex.size > 0 && notes.length === 0) notes.push(`${fromIndex.size} folder page(s) read from index.md.`)
   const paths = new Set(sorted.map((node) => node.path))
   const roots = [...new Set(sorted.map((node) => node.path.split("/")[0]))]
@@ -232,12 +234,12 @@ function zipPlan(bytes: Uint8Array): ImportPlan {
 }
 
 /** Le plan d'une source déjà téléchargée, selon son format ; `name` : le nom de fichier de son adresse. */
-export function importPlan(format: Exclude<TreeImportFormat, "auto">, bytes: Uint8Array, name: string): ImportPlan {
+export async function importPlan(format: Exclude<TreeImportFormat, "auto">, bytes: Uint8Array, name: string): Promise<ImportPlan> {
   if (format === "json") return pivotPlan(bytes)
   if (format === "zip") return zipPlan(bytes)
   const fileName = name || (format === "csv" ? "import.csv" : "import.md")
   const path = segment(fileBaseName(fileName))
-  const node = format === "csv" ? csvNode(path, text(bytes), fileName) : markdownNode(path, text(bytes), fileName)
+  const node = await textNode(format)(path, piecesOf(bytes), fileName, newReading())
   return { nodes: [node], roots: [path], relink: relinkWithin(new Set([path]), [path]), notes: [] }
 }
 

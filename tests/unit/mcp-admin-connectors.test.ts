@@ -191,7 +191,7 @@ describe.skipIf(!sqlConfigured)(portable("admin_connector of the admin MCP (E08-
       const crm = catalogFunctions()
         .filter((fn) => fn.connector === "crm")
         .sort((a, b) => a.name.localeCompare(b.name))
-      expect(nodes.map((fn) => `${fn.name} (${fn.class})`)).toEqual(["node.discard_draft (sensitive)", "node.trash (sensitive)", "node.move (write)", "node.describe (read)", "node.write_many (write)", "node.export_tree (read)", "node.import_tree (write)", "node.tree (read)", "node.check (read)", "node.access (read)", "node.share (sensitive)", "node.public_link (sensitive)"])
+      expect(nodes.map((fn) => `${fn.name} (${fn.class})`)).toEqual(["node.discard_draft (sensitive)", "node.trash (sensitive)", "node.move (write)", "node.describe (read)", "node.write_many (write)", "node.export_tree (read)", "node.import_tree (write)", "node.tree (read)", "node.check (read)", "node.count (read)", "node.access (read)", "node.share (sensitive)", "node.public_link (sensitive)"])
       expect(uploads.map((fn) => `${fn.name} (${fn.class})`)).toEqual(["upload.link (write)"])
       expect(listed.text).toBe(
         [
@@ -204,7 +204,7 @@ describe.skipIf(!sqlConfigured)(portable("admin_connector of the admin MCP (E08-
           "- file (built in): always active — file.keep (write)",
           "- job (built in): always active — job.read (read)",
           "- comment (built in): always active — comment.list (read), comment.add (write), comment.edit (write), comment.delete (sensitive), comment.resolve (write)",
-          "- team (built in): always active — team.shares (read), team.create (write)",
+          "- team (built in): always active — team.shares (read), team.create (write), team.from_folder (sensitive)",
           "- member (built in): always active — member.list (read), member.add (write), member.set_teams (write), member.remove (sensitive)",
           "- private_api (built in): always active — private_api.read (read), private_api.save (sensitive)",
           "- application functions: always active — erp.lookup_customer (read)",
@@ -252,6 +252,7 @@ describe.skipIf(!sqlConfigured)(portable("admin_connector of the admin MCP (E08-
           functions: [
             { name: "team.shares", class: "read" },
             { name: "team.create", class: "write" },
+            { name: "team.from_folder", class: "sensitive" },
           ],
         },
         {

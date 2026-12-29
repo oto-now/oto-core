@@ -66,15 +66,15 @@ export function cheminDuContexte(bloc: Pick<BlocServi, "name">): string | null {
 
 /**
  * L'ancre stable d'une partie (HN-E05S11-9, AC-8), en anglais (E11-S07) : un Contexte par sa portée
- * (`everyone-context`, `private-context`, `context-<slug d'équipe>`), un autre bloc par son nom servi, un nom
- * inconnu par son rang (`part-<n>`). Les deux ancres fixes ne commencent pas par `context-` : un slug d'équipe
+ * (`everyone-context`, `private-context`, `context-<dossier d'équipe>`, un point pour chaque `/`), un autre bloc par son nom servi, un nom
+ * inconnu par son rang (`part-<n>`). Les deux ancres fixes ne commencent pas par `context-` : un chemin
  * (`[a-z0-9_]`, sans tiret) ne peut pas les reproduire, une équipe `everyone` comprise.
  */
 export function ancreDeLaPartie(bloc: Pick<BlocServi, "name">, rang: number): string {
   if (estUnContexte(bloc.name)) {
     if (bloc.name === CONTEXTE_DE_TOUT_LE_MONDE) return "everyone-context"
     if (estLePrive(bloc.name)) return "private-context"
-    return `context-${bloc.name.split("/")[0]}`
+    return `context-${bloc.name.split("/").slice(0, -1).join(".")}`
   }
   return ANCRES_DES_BLOCS[bloc.name] ?? `part-${rang + 1}`
 }

@@ -5,6 +5,7 @@
 // leur liste de types et leurs limites.
 import * as z from "zod/v4"
 import { FILE_ADDRESS, PLATFORM_API_PREFIX } from "./api"
+import { shownMime } from "./blocks-words"
 import { fileExtension } from "./csv"
 import { nodePathSchema } from "./nodes"
 
@@ -181,7 +182,7 @@ export function fileSizeText(bytes: number): string {
  * forme le fichier en transit qu'une fonction lui rend. `route` : `<origine>/f` pour une adresse absolue.
  */
 export function fileLink(file: { id: string; name: string; size: number; mime: string }, route: string = FILE_ADDRESS): string {
-  return `[${file.name} (${fileSizeText(file.size)}, ${fileExtension(file.name) || file.mime})](${filePath(file.id, route)})`
+  return `[${file.name} (${fileSizeText(file.size)}, ${fileExtension(file.name) || shownMime(file.mime)})](${filePath(file.id, route)})`
 }
 
 /**

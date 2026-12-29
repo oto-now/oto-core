@@ -83,11 +83,11 @@ describe("described connector engine", () => {
   it("should send the body constants with the arguments, a constant header, an encoded path, and a body on PUT and DELETE (AC5)", async () => {
     const { sent } = stub(json({ id: 9 }), json({ id: "a/b c" }), json({}))
     await run("crm_act.post_entry", { label: "Fees", lines: [{ debit: "15.00" }, { credit: "15" }] })
-    await run("crm.rename_contact", { contact_id: "a/b c", name: "Ada" })
+    await run("crm.rename_contact", { contact_id: "a?b c", name: "Ada" })
     await run("crm.untag_contact", { tag_id: "t-1", reason: "duplicate" })
     expect(sent().map(({ url, method, body }) => [method, url, body])).toEqual([
       ["POST", "https://crm.example.test/v2/entries", { draft: false, label: "Fees", lines: [{ debit: "15.00" }, { credit: "15" }] }],
-      ["PUT", "https://crm.example.test/v2/contacts/a%2Fb%20c", { name: "Ada" }],
+      ["PUT", "https://crm.example.test/v2/contacts/a%3Fb%20c", { name: "Ada" }],
       ["DELETE", "https://crm.example.test/v2/tags/t-1", { reason: "duplicate" }],
     ])
     expect(sent()[0].headers["crm-mode"]).toBe("strict")
@@ -179,10 +179,12 @@ describe("described connector engine", () => {
     expect(send).not.toHaveBeenCalled()
   })
 
-  it("should summarize a sensitive function from its template, its arguments in place (AC10)", async () => {
+  it("should summarize a sensitive function from its template, its arguments in place and whole, those it does not cite after it (AC10)", async () => {
     const fn = findFunction(catalogFunctions(), "crm_act.post_entry")
     const summary = await fn?.summarize?.(context(secret()), { label: "Fees", lines: [] } as never)
-    expect(summary).toEqual({ text: 'Post entry "Fees": it cannot be deleted.', data: { arguments: { label: "Fees", lines: [] } } })
+    expect(summary).toEqual({ text: 'Post entry "Fees": it cannot be deleted.\nlines: []', data: { arguments: { label: "Fees", lines: [] } } })
+    const label = `${"long ".repeat(1000)}end`
+    expect((await fn?.summarize?.(context(secret()), { label, lines: [] } as never))?.text).toContain(`Post entry "${label}"`)
   })
 
   it("should name a function that engages by the name the assistant calls, in its result text", async () => {

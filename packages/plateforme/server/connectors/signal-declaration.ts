@@ -12,7 +12,7 @@ const ACCOUNT_MARKS: readonly ConnectorAccountMark[] = ["credential_rejected", "
  * Le problème d'une condition sur le corps (`body`) : un chemin et un seul opérateur, `equals`, une liste non vide de
  * valeurs distinctes, texte, nombre ou booléen, ou `contains`, une liste non vide de textes distincts non vides.
  */
-function bodyProblem(body: unknown): string | null {
+export function bodyProblem(body: unknown): string | null {
   const scalar = (value: unknown) => typeof value === "string" || typeof value === "number" || typeof value === "boolean"
   const keys = isJsonObject(body) ? Object.keys(body).filter((key) => key !== "path") : []
   if (!isJsonObject(body) || keys.length !== 1 || (keys[0] !== "equals" && keys[0] !== "contains")) return "body must be {path, equals} or {path, contains}"
@@ -25,14 +25,33 @@ function bodyProblem(body: unknown): string | null {
   return distinct && listed.every(scalar) ? null : "body equals must list distinct text, number or boolean values"
 }
 
+/** Un texte fixe de 1 à 64 caractères ASCII, sans blanc au bord : un corps entier s'y compare octet par octet. */
+const WHOLE_TEXT = /^[!-~](?:[ -~]{0,62}[!-~])?$/
+
+/** Vrai si `text` est un texte admis pour une condition sur le corps entier. */
+export const isWholeTextAdmitted = (text: unknown): boolean => typeof text === "string" && WHOLE_TEXT.test(text)
+
+/**
+ * Le problème d'une condition sur le corps entier (`body: { text }`) : pour une fonction qui rend le corps de la réponse en
+ * fichier (`document`) seulement, sous un statut 2xx, et sans marque : un mot reçu à la place d'un document ne dit rien du
+ * compte.
+ */
+function wholeBodyProblem(body: Record<string, unknown>, status: unknown, mark: unknown, document: boolean): string | null {
+  if (Object.keys(body).length !== 1 || !isWholeTextAdmitted(body.text)) return "body text must be a fixed text of 1 to 64 ASCII characters, without edge blanks, alone in body"
+  if (!document) return "body text is for a refusal of a function whose output.file is the body of the answer"
+  if (typeof status !== "number" || status < 200 || status > 299) return "body text needs a 2xx status in when: under another status, the body is not a document"
+  return mark === undefined ? null : "body text marks no account"
+}
+
 /**
  * Le problème du signal de refus d'une table (la table d'erreurs du connecteur, ou les refus d'une fonction), comme la
  * règle 10 de la fabrique : `body` et `marksAccount` de forme fermée, sur un statut HTTP seulement ; un 2xx sans
  * condition sur le corps refuserait tout succès ; un 403 seul ne dit pas une clé refusée (un droit manque), un 429 seul
  * pas des crédits épuisés (un débit) ; une ligne qui marque ne se rejoue pas ; une ligne à condition après une ligne
- * sans condition du même statut ne serait jamais lue. `null` : aucun.
+ * sans condition du même statut ne serait jamais lue. `document` : les refus d'une fonction qui rend le corps de la réponse en
+ * fichier, seuls à porter une condition sur le corps entier (`wholeBodyProblem`). `null` : aucun.
  */
-export function signalProblem(entries: readonly (ConnectorApiError | ConnectorRefusal)[], at: string): string | null {
+export function signalProblem(entries: readonly (ConnectorApiError | ConnectorRefusal)[], at: string, document = false): string | null {
   const plain = new Set<number>()
   for (const entry of entries) {
     const label = `${at} ${entry.code}`
@@ -44,7 +63,9 @@ export function signalProblem(entries: readonly (ConnectorApiError | ConnectorRe
       continue
     }
     if (mark !== undefined && !ACCOUNT_MARKS.includes(mark)) return `${label}: marksAccount must be ${ACCOUNT_MARKS.join(" or ")}.`
-    const shape = body ? bodyProblem(entry.body) : null
+    const condition: unknown = entry.body
+    const whole = isJsonObject(condition) && condition.text !== undefined ? condition : null
+    const shape = whole ? wholeBodyProblem(whole, status, mark, document) : body ? bodyProblem(entry.body) : null
     if (shape) return `${label}: ${shape}.`
     const statuses = typeof status === "number" ? [status] : status
     if (!body && statuses.some((code) => code >= 200 && code < 300)) return `${label}: a 2xx status needs a body condition, or every success would be refused.`

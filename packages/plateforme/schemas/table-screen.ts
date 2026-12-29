@@ -63,6 +63,18 @@ export const tableViewSchema = z.strictObject({
   limit: z.number().int().min(1).max(TABLE_VIEW_ROWS_MAX).optional(),
 })
 
+/**
+ * La vue telle que le markdown l'écrit : chaque clé de `tableViewSchema` de bonne forme, dans son ordre. Une vue que le
+ * schéma refuse reste refusée une fois relue, sans jamais s'élargir : une clé mal formée s'écrit `null`, et `unknown: null`
+ * tient lieu des clés hors du schéma.
+ */
+export function shownView(view: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  const shapes = tableViewSchema.shape
+  const known = (key: string): key is keyof typeof shapes => Object.hasOwn(shapes, key)
+  const entries = Object.entries(view).map(([key, value]) => (known(key) ? [key, shapes[key].safeParse(value).success ? value : null] : ["unknown", null]))
+  return Object.fromEntries(entries)
+}
+
 /** Les lignes de la grille (AC5 à AC7) : celles de la page, le nombre qui répond, le nombre du tableau. */
 export type TableGridRows = { rows: TableRowRead[]; total: number; count: number }
 

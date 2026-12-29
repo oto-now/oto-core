@@ -14,7 +14,6 @@ import type { ConnectorDefinition, ConnectorFunctionDefinition, ConnectorView } 
 import { executeDescribed, runDescribed, type AnswerReader, type DescribedCall, type PreparedFunction } from "../connectors/engine"
 import { requestAnswer } from "../connectors/http"
 import { PlatformError } from "../errors"
-import { cut } from "../journal"
 import { isJsonObject } from "../json"
 import { assistantName } from "../usage-statistics"
 import type { ImportedHost } from "./document"
@@ -23,8 +22,6 @@ import { hostProblems } from "./problem-json"
 
 /** Au plus, en caractères, la valeur d'un en-tête `Oto-*`. */
 const HEADER_MAX = 200
-/** Au plus, en caractères, le récapitulatif de l'hôte relayé avant l'accord. */
-const SUMMARY_MAX = 2000
 
 /** Une valeur d'en-tête sûre : ASCII imprimable, coupée ; `null` si rien n'en reste. */
 function headerValue(value: string | null | undefined): string | null {
@@ -76,7 +73,9 @@ function prepared(host: HostFunction, context: FunctionContext, confirmed: boole
   const request = confirmed ? { ...fn.request, constants: { ...fn.request.constants, query: { ...fn.request.constants?.query, confirm: "true" } } } : fn.request
   const served: ConnectorFunctionDefinition = { ...fn, request }
   const subject = subjectToken(context, fn.name)
-  const api = { ...functionApi(connector, served), problems: hostProblems(definition.label) }
+  // Le premier temps d'une fonction sensible demande l'accord sans agir : perdu, il se rejoue comme une lecture.
+  const asks = fn.class === "sensitive" && !confirmed
+  const api = { ...functionApi(connector, served), problems: hostProblems(definition.label), ...(asks ? { writes: undefined } : {}) }
   const auth = { kind: "host_delegated" as const, token: () => hostBearer(context, imported, scope, subject) }
   const credential: AccountCredential = { fields: {}, settings: { address }, tokens: noTokens }
   return {
@@ -134,7 +133,7 @@ function catalogFunction(host: HostFunction): CatalogFunction {
             const { prepared: ready, call } = prepared(host, context, false)
             const { answers } = await executeDescribed(ready, call, args, firstStep(definition.label, fn.name))
             const summary = String((answers[0] as { summary: string }).summary)
-            return { text: cut(summary.trim(), SUMMARY_MAX), data: { arguments: args, confirmed_by: "host" } }
+            return { text: summary.trim(), data: { arguments: args, confirmed_by: "host" } }
           }
         : undefined,
   }

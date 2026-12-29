@@ -1,19 +1,22 @@
-// Textes du premier administrateur d'`admin_org create` et opération `add_admin` (décision du 2026-10-14) : chaque
-// texte dit lequel des deux cas se produit, l'appelant membre `admin` sans email, ou une invitation `admin` ; les droits
+// Textes du premier administrateur d'`admin_org create` et opération `add_admin` : une invitation `admin` à quelqu'un du
+// client, aucun administrateur encore, ou l'appelant dans une organisation de l'équipe plateforme ; les droits
 // et l'écriture sont dans `server/admin/first-admin.ts` (H123). À part de `org.ts`, qui passerait sinon la borne de
 // lignes d'ESLint.
 import { addAdmin, type AdminNamed, type FirstAdminPlan } from "../../../server/admin/first-admin"
 import type { FirstAdminOutcome } from "../../../server/admin/orgs"
 import { day, targetOf, type AdminOutput, type OpCall } from "../ops"
 
+const NAME_LATER = 'Name someone of the client later with admin_org {"op": "add_admin"}.'
+
 /** La ligne du récapitulatif de `create` (premier temps) : lequel des deux cas va se produire. */
-export function firstAdminSummary(plan: FirstAdminPlan): string {
-  if (plan.self) return `First administrator: you (${plan.email}), a member with the admin role as soon as it is created; no invitation, no email.`
+export function firstAdminSummary(plan: FirstAdminPlan | null): string {
+  if (!plan) return `First administrator: none yet. ${NAME_LATER}`
   return `First administrator: ${plan.email}, invited with the admin role once it is created, by the invitation email of the web app (Équipes), with a link to ${plan.link}, valid 7 days; they become a member when they sign in with that address.`
 }
 
 /** Ce que le premier administrateur est devenu, une fois l'organisation créée. */
-export function firstAdminLine(slug: string, outcome: FirstAdminOutcome): string {
+export function firstAdminLine(slug: string, outcome: FirstAdminOutcome | null): string {
+  if (!outcome) return `No administrator yet. ${NAME_LATER}`
   if (outcome.outcome === "invitation_failed") {
     return `Organisation ${slug} is created, but the invitation of its first administrator ${outcome.email} failed: ${outcome.failure} Send it again with admin_org {"op": "add_admin"}.`
   }
@@ -24,7 +27,8 @@ export function firstAdminLine(slug: string, outcome: FirstAdminOutcome): string
 }
 
 /** `first_admin` des données de `create` : l'email, le cas, et l'invitation ou son échec. */
-export function firstAdminData(outcome: FirstAdminPlan | FirstAdminOutcome): Record<string, unknown> {
+export function firstAdminData(outcome: FirstAdminPlan | FirstAdminOutcome | null): Record<string, unknown> | null {
+  if (!outcome) return null
   const { email, self } = outcome
   const link = "link" in outcome ? { link: outcome.link } : {}
   const result = "outcome" in outcome ? { outcome: outcome.outcome } : {}

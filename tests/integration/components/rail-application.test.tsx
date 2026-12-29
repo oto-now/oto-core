@@ -46,7 +46,7 @@ const ARBRE: TreeNode[] = [
     noeud("ventes", "page", "Ventes", [noeud("ventes/contexte", "context", "Contexte"), noeud("ventes/qualifier", "procedure", "Qualifier un prospect")]),
   ]),
 ]
-const EQUIPES = [{ slug: "ventes", name: "Ventes" }]
+const EQUIPES = [{ slug: "ventes", name: "Ventes", folder: "ventes" }]
 
 const ADRESSES: AdressesDuRail = {
   pages: "/n/",
@@ -377,7 +377,7 @@ describe("RailApplication menus (AC-a4)", () => {
 
   // Le « ⋯ » d'une équipe (2026-10-15) : ses personnes, ouvertes sur place sur `GET teams/<slug>` ; sa suppression, pour qui administre.
   it("should open « Les personnes de » a team from the « ⋯ » of its section, read by GET teams/<slug>, and offer its deletion to an administrator only", async () => {
-    const equipe = { id: "t-ventes", slug: "ventes", name: "Ventes", leadName: "Claire Morel", members: [{ userId: "u-claire", name: "Claire Morel", email: "claire@demo.test", role: "lead" }] }
+    const equipe = { id: "t-ventes", slug: "ventes", name: "Ventes", folder: "ventes", leadName: "Claire Morel", members: [{ userId: "u-claire", name: "Claire Morel", email: "claire@demo.test", role: "lead" }] }
     const appels = simulerLAPI({ data: { team: equipe, people: [{ id: "u-claire", name: "Claire Morel", email: "claire@demo.test" }], compose: true, admin: true } })
     const rail = monter()
     expect(within(rail).queryByRole("button", { name: "Actions sur l'équipe Tout le monde" })).toBeNull()
@@ -1616,7 +1616,7 @@ describe("the teams where the person is a guest", () => {
       noeud("finance/mandat", "page", "Mandat SEPA"),
     ]),
   ]
-  const TOUTES = [...EQUIPES, { slug: "support", name: "Support" }, { slug: "finance", name: "Finance" }]
+  const TOUTES = [...EQUIPES, { slug: "support", name: "Support", folder: "support" }, { slug: "finance", name: "Finance", folder: "finance" }]
   const donnees = { arbre: { data: { tree: INVITEE, truncated: false } }, equipes: { data: TOUTES } }
 
   it("should group them after Privé under one heading that names their group, each saying the person is not a member, without a « + » of section", () => {
@@ -1670,7 +1670,7 @@ describe("the teams where the person is a guest", () => {
     it("should give a team created since the page opened its own section, instead of « Tout le monde »", async () => {
       const AVEC_MARKETING = [noeud("guide", "page", "Guide de Démo", [...INVITEE[0].children, noeud("marketing", "page", "Marketing", [noeud("marketing/plan", "page", "Plan de campagne")])])]
       simulerLAPI()
-      relectures.reponses.push({ data: { tree: AVEC_MARKETING, truncated: false, teams: [...TOUTES, { slug: "marketing", name: "Marketing" }], memberOf: ["marketing", "ventes"] } })
+      relectures.reponses.push({ data: { tree: AVEC_MARKETING, truncated: false, teams: [...TOUTES, { slug: "marketing", name: "Marketing", folder: "marketing" }], memberOf: ["marketing", "ventes"] } })
       const { rerender } = render(railA("/n/conseil/grille", servies))
       expect(within(rail()).queryByRole("button", { name: "Replier Marketing" })).toBeNull()
 

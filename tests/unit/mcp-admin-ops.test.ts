@@ -30,9 +30,9 @@ const CODE = /^ctx: ([0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}) \(admin sessio
 const MISSING = "Missing or unknown admin ctx. Call admin_context first and pass its ctx code."
 const STALE = "Admin ctx expired after 24 hours: call admin_context again, then retry this call."
 const HOUR = 3600 * 1000
-/** Ce que fait `create`, dans son contrat (`op help`), depuis le premier administrateur exigé (décision du 2026-10-14). */
+/** Ce que fait `create`, dans son contrat (`op help`). */
 const CREATE_SUMMARY =
-  "Creates an organisation with its root page, context page, personal spaces, your platform access, its first address and its first administrator (admin_email): your own email makes you a member with the admin role at creation, without email; another email is invited with the admin role, by the invitation email of the web app (Équipes)."
+  "Creates an organisation with its root page, context page, personal spaces, your platform access (7 days, with the required reason), its first address and, optional, its first administrator (admin_email): someone of the client, invited with the admin role by the invitation email of the web app (Équipes); never you nor a colleague."
 const NETWORK_TIMEOUT = 60_000
 const SETUP_TIMEOUT = 180_000
 /** La migration de la supervision (N9) : ses opérations se sautent tant que le projet ne l'a pas. */
@@ -199,7 +199,7 @@ describe.skipIf(!sqlConfigured)(portable("admin MCP on a real database"), { time
       expect(unknown.text).toBe("Unknown op delete for admin_org. Operations: help, list, get, create, update, add_host, remove_host, grant_access, revoke_access, add_admin, overview, members.")
       const extra = await session.call("admin_org", { ctx: code, op: "get", org: acme, name: "Acme" })
       expect(extra.text).toBe('Field name is not used by op get of admin_org. Fields of get: org. Call admin_org {"op": "help"} for details.')
-      const invalid = await session.call("admin_org", { ctx: code, op: "create", org: "acme2", name: "Acme Deux", prefix: "2acme", admin_email: "alice@example.com" })
+      const invalid = await session.call("admin_org", { ctx: code, op: "create", org: "acme2", name: "Acme Deux", prefix: "2acme", reason: "Set-up", admin_email: "alice@example.com" })
       expect(invalid.text).toBe(
         'Invalid arguments for admin_org op create: prefix: 2 to 12 lowercase letters or digits, starting with a letter. Call admin_org {"op": "help"} for details.',
       )
@@ -224,10 +224,11 @@ describe.skipIf(!sqlConfigured)(portable("admin MCP on a real database"), { time
         [
           "Op create (two steps: without confirm: true it returns a summary and changes nothing)",
           `${CREATE_SUMMARY}`,
-          "Required: org, name, prefix, admin_email. Optional: host, confirm.",
-          'Example: admin_org {"op":"create","ctx":"7K3Q-M2XA","org":"acme2","name":"Acme Deux","prefix":"acmedeux","host":"acme2.localhost","admin_email":"alice@example.com"}',
+          "Required: org, name, prefix, reason. Optional: host, admin_email, confirm.",
+          'Example: admin_org {"op":"create","ctx":"7K3Q-M2XA","org":"acme2","name":"Acme Deux","prefix":"acmedeux","host":"acme2.localhost","admin_email":"alice@example.com","reason":"Set-up requested by the client"}',
           "Possible refusals:",
-          "- invalid_arguments: Inviting <admin_email> needs an address of <org> to sign in at: pass host, or name yourself with admin_email.",
+          "- invalid_arguments: Inviting <admin_email> needs an address of <org> to sign in at: pass host, or leave admin_email out and name the administrator later with add_admin.",
+          "- forbidden: <org> is the organisation of a client: a platform team member does not become its member or administrator, nor names a colleague.",
           "- conflict: Address <host> already opens another organisation.",
         ].join("\n"),
       )
@@ -235,12 +236,14 @@ describe.skipIf(!sqlConfigured)(portable("admin MCP on a real database"), { time
       expect(text).toContain(
         [
           "Op add_admin",
-          "Names an administrator of the organisation, by the rule of create: your own email makes you a member with the admin role at once, without email; a member becomes an administrator; another email is invited with the admin role, by the invitation email of the web app (Équipes).",
+          "Names the first administrator of the organisation, someone of the client; once there is one, or one is invited, ask them to invite or promote anyone else. A member becomes an administrator; another email is invited with the admin role, by the invitation email of the web app (Équipes). You and your colleagues are refused, except in an organisation of the platform team itself, where your own email makes you a member with the admin role at once.",
           "Required: org, admin_email. Optional: none.",
           'Example: admin_org {"op":"add_admin","ctx":"7K3Q-M2XA","org":"acme","admin_email":"alice@example.com"}',
           "Possible refusals:",
           '- invalid_arguments: Inviting <admin_email> needs an address of <org> to sign in at: add one with admin_org {"op": "add_host"} first.',
           "- conflict: An invitation is already pending for <admin_email>. Revoke it to send another.",
+          "- forbidden: <org> is the organisation of a client: a platform team member does not become its member or administrator, nor names a colleague.",
+          "- forbidden: <org> is the organisation of a client: the platform team only names its first administrator, one at a time.",
           "- forbidden: op <op> of admin_org is reserved to platform team members who administer <org>.",
         ].join("\n"),
       )
@@ -252,6 +255,7 @@ describe.skipIf(!sqlConfigured)(portable("admin MCP on a real database"), { time
           "Required: org. Optional: none.",
           'Example: admin_org {"op":"members","ctx":"7K3Q-M2XA","org":"acme"}',
           "Possible refusals:",
+          "- forbidden: <org> requires two-factor authentication, and this sign-in did not use it.",
           '- not_found: Unknown organisation <org>. List them all with admin_org {"op": "overview"}.',
         ].join("\n"),
       )).toBe(true)
@@ -361,12 +365,12 @@ describe.skipIf(!sqlConfigured)(portable("admin MCP on a real database"), { time
           "Rules version: 1.",
           `Administrators: Ada Martin <${ada.email}>.`,
           `Contact (oldest administrator): Ada Martin <${ada.email}>.`,
-          `Platform accesses in progress: ${sam.email} since 2026-09-20 (granted by Théo Staff).`,
-          "Revoked platform accesses (last 5): none.",
+          `Platform accesses in progress: ${sam.email} since 2026-09-20 (granted by Théo Staff, ends ${new Date(Date.now() + 7 * 24 * HOUR).toISOString().slice(0, 10)}).`,
+          "Ended platform accesses (last 5): none.",
         ].join("\n"),
       )
       // Slug et adresse jetables : aucune organisation du projet partagé ne les porte.
-      const draft = { org: `t${hex(4)}`, name: "Acme Deux", prefix: "acmedeux", host: `t${hex(4)}.example.invalid`, admin_email: "alice@example.com" }
+      const draft = { org: `t${hex(4)}`, name: "Acme Deux", prefix: "acmedeux", host: `t${hex(4)}.example.invalid`, admin_email: "alice@example.com", reason: "Set-up requested by the client" }
       const preview = await org({ op: "create", ...draft })
       expect(preview).toMatchObject({ isError: false, structured: expect.objectContaining({ next_actions: [] }) })
       expect(preview.text).toBe(
@@ -377,7 +381,7 @@ describe.skipIf(!sqlConfigured)(portable("admin MCP on a real database"), { time
           // Décision du 2026-10-14 : le récapitulatif dit lequel des deux cas se produira, ici une invitation.
           `First administrator: alice@example.com, invited with the admin role once it is created, by the invitation email of the web app (Équipes), with a link to https://${draft.host}, valid 7 days; they become a member when they sign in with that address.`,
           // E05-S13 (AC-7) : plus de promesse d'un écran client qui montre et révoque l'accès.
-          "You get a platform access to it. Your calls are recorded in its journal, which its administrators read.",
+          "You get a platform access to it for 7 days, with your reason. Its journal, which its administrators read, records the changes you make in the web app and your calls to its MCP server; your calls to this admin server are in the admin journal, which the platform team reads.",
           "Nothing was created. Show this to the user and ask for explicit approval, then call again with confirm: true.",
         ].join("\n"),
       )
@@ -412,8 +416,10 @@ describe.skipIf(!sqlConfigured)(portable("admin MCP on a real database"), { time
         ].join("\n"),
       )
       const today = new Date().toISOString().slice(0, 10)
-      expect((await org({ op: "grant_access", email: theo.email })).text).toBe(
-        `${theo.email} now has a platform access to ${acme.slug} (granted by you on ${today}). They act as an administrator of ${acme.slug}, personal spaces excepted. Their calls are recorded in its journal, which its administrators read.`,
+      const end = new Date(Date.now() + 7 * 24 * HOUR).toISOString().slice(0, 10)
+      expect((await org({ op: "grant_access", email: theo.email })).isError).toBe(true)
+      expect((await org({ op: "grant_access", email: theo.email, reason: "Support" })).text).toBe(
+        `${theo.email} now has a platform access to ${acme.slug} until ${end} (granted by you on ${today}). They act as an administrator of ${acme.slug}, personal spaces and closed connector accounts (Google) excepted. Its journal, which its administrators read, records the changes they make in the web app and their calls to its MCP server; their calls to this admin server are in the admin journal, which the platform team reads.`,
       )
       expect((await org({ op: "revoke_access", email: sam.email })).text).toBe(
         [
@@ -425,12 +431,16 @@ describe.skipIf(!sqlConfigured)(portable("admin MCP on a real database"), { time
       expect((await org({ op: "revoke_access", email: sam.email, confirm: true })).text).toBe(`Platform access of ${sam.email} to ${acme.slug} revoked.`)
     })
 
-    it("should name an administrator: oneself a member at once, a member promoted, an administrator unchanged (add_admin, 2026-10-14)", async () => {
+    it("should name an administrator: oneself refused at a client's and a member at once in an organisation of the platform team, a member promoted, an administrator unchanged (add_admin, 2026-10-14)", async () => {
       const mine = await ownSeed()
       const { session, code } = await opened(mine.admin)
       const { acme } = mine.admin.orgs
       const { sam, claire, ada } = mine.admin.persons
       const named = (email: string) => session.call("admin_org", { ctx: code, op: "add_admin", org: acme.slug, admin_email: email })
+      expect((await named(sam.email)).text).toBe(
+        `${acme.slug} is the organisation of a client: a platform team member does not become its member or administrator, nor names a colleague. An administrator of ${acme.slug} can invite them; to work on it, use a platform access.`,
+      )
+      await mine.seed.admin`insert into platform.platform_orgs (org_id) values (${acme.id})`
       const self = await named(sam.email.toUpperCase())
       expect(self).toMatchObject({ isError: false, text: `You (${sam.email}) are now a member of ${acme.slug} with the admin role.` })
       expect(self.structured).toMatchObject({ admin: { email: sam.email, self: true, outcome: "joined" }, next_actions: ["admin_org get"] })
@@ -456,7 +466,7 @@ describe.skipIf(!sqlConfigured)(portable("admin MCP on a real database"), { time
       const [header, ...lines] = overview.text.split("\n")
       expect(header).toMatch(/^All organisations of this platform \(\d+\), calls over the last 30 days:$/)
       expect(lines.length).toBeGreaterThan(0)
-      for (const line of lines.filter((text) => !text.startsWith("… and "))) {
+      for (const line of lines.filter((text) => !text.includes("requires two-factor authentication") && !text.startsWith("… and "))) {
         expect(line).toMatch(/^- \S+ · .+ · prefix [a-z0-9]+ · \d+ members? · \d+ teams? · \d+ calls? in 30 days · \d+ active connectors? · \d+ accounts? · created \d{4}-\d{2}-\d{2}$/)
       }
       expect(overview.structured?.next_actions).toEqual(["admin_org members"])
@@ -559,6 +569,8 @@ describe.skipIf(!sqlConfigured)(portable("admin MCP on a real database"), { time
       const { acme, demo } = mine.admin.orgs
       const { sam, marc } = mine.admin.persons
       const team = (org: string, args: Record<string, unknown>) => session.call("admin_team", { ctx: code, org, ...args })
+      // La racine de Demo, comme à la création d'une organisation : une équipe y naît avec son dossier.
+      await mine.admin.write({ nodes: [{ id: "node-demo", org_id: ORGS.demo.id, path: "guide", owner_kind: "org" }] })
       const roles = async (orgId: string, slug: string) => {
         const rows = await mine.seed.admin<Row[]>`
           select tm.user_id, tm.role from platform.team_members tm join platform.teams t on t.id = tm.team_id
@@ -671,13 +683,11 @@ describe.skipIf(!sqlConfigured)(portable("admin MCP on a real database"), { time
     it("should serve the blocked text when a page is placed between the two steps", async () => {
       const mine = await ownSeed()
       const conseil = { org_id: ORGS.acme.id, owner_kind: "team", owner_team_id: TEAMS.conseil.id, owner_user_id: null }
-      // Le schéma veut le dossier de Conseil sous la page (`nodes_guard`) : posé d'abord, il ne bloque rien.
-      await mine.admin.write({ nodes: [{ id: "node-conseil", path: "conseil", ...conseil }] })
       // `deleteTeam` relit l'équipe par son identifiant, puis ce qu'elle possède : la page arrive juste avant cette
       // lecture, après le récapitulatif (`meanwhile` de la base simulée).
       let placed = false
       const late = async (query: SentQuery) => {
-        if (placed || query.op !== "select" || query.target !== "teams" || !/[?&]id=eq\.|\bwhere id = \?/.test(String(query.detail))) return
+        if (placed || query.op !== "select" || query.target !== "teams" || !/[?&]id=eq\.|\bwhere (?:t\.)?id = \?/.test(String(query.detail))) return
         placed = true
         await mine.admin.write({ nodes: [{ id: "node-late", path: "conseil/offre", ...conseil }] })
       }
@@ -715,7 +725,7 @@ describe.skipIf(!sqlConfigured)(portable("admin MCP on a real database"), { time
       ])
       expect(lines.every((line) => line.user_id === PERSONS.sam.id && line.user_agent === "vitest")).toBe(true)
       expect(lines[2]).toMatchObject({ ctx: code, org_id: ORGS.acme.id, target: `org:${acme}`, args: { ctx: code, op: "get", org: acme } })
-      expect(lines[3]).toMatchObject({ org_id: null, args: { api_key: "[masked]" }, error: expect.stringMatching(/^invalid_arguments: Field api_key is not used/) })
+      expect(lines[3]).toMatchObject({ org_id: null, args: { ctx: code, op: "get", org: acme, "[unknown]": "[withheld]", _refusal: "before" }, error: "invalid_arguments: Refused before its arguments were accepted." })
       for (const line of lines.slice(2)) expect(line.result_chars).toBeGreaterThan(0)
       const [{ count }] = await seed.admin<{ count: number }[]>`select count(*)::int as count from platform.journal where user_id = ${sam}`
       expect(count).toBe(0)
@@ -741,7 +751,7 @@ describe.skipIf(!sqlConfigured)(portable("admin MCP on a real database"), { time
         await fresh.session.flush()
         const operations = await seed.admin<Row[]>`
           select tool, op, org_id, target, is_error from platform.admin_journal
-           where user_id = ${sam} and id > ${mark} and tool is distinct from 'admin_context' order by id`
+           where user_id = ${sam} and id > ${mark} and method = 'tools/call' and tool is distinct from 'admin_context' order by id`
         expect(admin.readable([...operations]).map((line) => [line.tool, line.op, line.org_id, line.target, line.is_error])).toEqual([
           ["admin_node", "rules", ORGS.acme.id, "ventes", false],
           ["admin_connector", "activate", ORGS.acme.id, "mail", false],
@@ -867,7 +877,7 @@ describe.skipIf(!sqlConfigured)(portable("admin MCP on a real database"), { time
       await session.flush()
       const lines = await mine.seed.admin<{ op: string; target: string | null; is_error: boolean }[]>`
         select op, target, is_error from platform.admin_journal
-         where user_id = ${mine.admin.persons.sam.id} and id > ${mark} and tool = 'admin_connector' order by id`
+         where user_id = ${mine.admin.persons.sam.id} and id > ${mark} and method = 'tools/call' and tool = 'admin_connector' order by id`
       // La définition n'est jamais copiée au journal : son empreinte et sa taille seulement (une purge n'a rien à y effacer).
       const text = JSON.stringify(erpDefinition())
       const [saved] = await mine.seed.admin<{ args: Record<string, unknown> }[]>`

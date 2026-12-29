@@ -16,11 +16,13 @@
 // sans casse, sans accent et sans espace de bord. Retiré : les sections `{title, body}` en markdown
 // (→ plages de blocs).
 import { blockInputSchema, chars, isBlankLine, trimBlanks, type BlockInput } from "./blocks"
+import { fenceLanguage, toneLine } from "./blocks-words"
 import { fileBaseName } from "./csv"
 import { fileLink, filePath } from "./files"
 import { frontmatterHead, splitFrontmatter } from "./frontmatter"
 import { closesFence, LINE_SEPARATORS, openingFence, type Fence } from "./link-syntax"
 import { NODE_HEAD_MAX, normalizeTitle, OP_TEXT_MAX } from "./nodes"
+import { shownView } from "./table-screen"
 
 /**
  * Forme minimale d'un bloc : celle de `BlockInput` (E01-S06), d'une ligne de `blocks`, ou d'un bloc
@@ -173,7 +175,7 @@ function renderBody<B extends BlockLike>(block: B, options: RenderOptions<B>): s
     case "checklist":
       return valid.data.items.map((item) => listItem(item.checked ? "- [x]" : "- [ ]", item.text)).join("\n")
     case "code":
-      return fenced(valid.data?.language ?? "", valid.text, fenceFor(valid.text))
+      return fenced(fenceLanguage(valid.data?.language), valid.text, fenceFor(valid.text))
     case "call":
       return fenced("call", `${valid.data.function} ${JSON.stringify(valid.data.args)}`)
     case "mermaid":
@@ -183,14 +185,12 @@ function renderBody<B extends BlockLike>(block: B, options: RenderOptions<B>): s
       // Une image jointe (E10-S02, AC-d1) : l'adresse de lecture du fichier, sur la route donnée (`read` : absolue).
       return `![${valid.data.alt ?? ""}](${valid.data.src ?? filePath(valid.data.file_id ?? "", options.fileRoute)}${caption})`
     }
-    case "callout": {
-      const tone = valid.data?.tone ? [`> [!${valid.data.tone.toUpperCase()}]`] : []
-      return [...tone, ...valid.text.split("\n").map((line) => `> ${line}`)].join("\n")
-    }
+    case "callout":
+      return [...toneLine(valid.data?.tone), ...valid.text.split("\n").map((line) => `> ${line}`)].join("\n")
     case "reference": {
       if (options.reference) return options.reference(block)
       const { path, view } = valid.data
-      return fenced("reference", view === undefined ? path : `${path} ${JSON.stringify(view)}`)
+      return fenced("reference", view === undefined ? path : `${path} ${JSON.stringify(shownView(view))}`)
     }
     case "row":
       return null
@@ -411,20 +411,21 @@ function splitPart(part: string, max: number): string[] {
   return pieces
 }
 
-/** Les morceaux d'un corps (AC-a3) : `max` caractères au plus, coupés à une ligne vide hors d'une clôture. */
+/**
+ * Les morceaux d'un corps (AC-a3) : `max` caractères au plus, coupés à une ligne vide hors d'une clôture. La longueur du
+ * morceau en cours s'additionne : chaque caractère se compte une fois.
+ */
 function chunksOf(lines: readonly string[], max: number): string[] {
-  const chunks: string[] = []
-  let current = ""
+  const chunks: string[][] = []
+  let length = 0
   for (const part of partsOf(lines).flatMap((one) => (chars(one) > max ? splitPart(one, max) : [one]))) {
-    const joined = current === "" ? part : `${current}\n\n${part}`
-    if (chars(joined) <= max) current = joined
-    else {
-      chunks.push(current)
-      current = part
-    }
+    const added = chars(part)
+    const fits = length > 0 && length + 2 + added <= max
+    if (fits) chunks[chunks.length - 1].push(part)
+    else chunks.push([part])
+    length = fits ? length + 2 + added : added
   }
-  if (current !== "") chunks.push(current)
-  return chunks
+  return chunks.map((parts) => parts.join("\n\n")).filter((chunk) => chunk !== "")
 }
 
 /** Un fichier `.md` lu pour devenir une page (AC-a3) : son titre, son résumé, les morceaux de son corps. */

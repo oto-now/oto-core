@@ -93,8 +93,9 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     return { status: response.status, url: answer.data?.url ?? "", error: answer.error }
   }
 
+  /** Le retour, avec l'identifiant du compte que le tiers liste, comme il l'ajoute à l'adresse. */
   async function back(caller: Caller, requestId: string, org = o): Promise<URL> {
-    const response = await gate(caller, org, `hosted-link/callback?${new URLSearchParams({ request: requestId }).toString()}`)
+    const response = await gate(caller, org, `hosted-link/callback?${new URLSearchParams({ request: requestId, account_id: fake.state.accounts[0].id }).toString()}`)
     expect(response.status).toBe(302)
     return new URL(response.headers.get("location") ?? "")
   }

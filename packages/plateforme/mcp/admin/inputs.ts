@@ -62,6 +62,13 @@ export const ADMIN_OPS = {
   admin_cell: ["help", "version", "migrations", "health"],
 } as const satisfies Record<AdminToolKey, readonly [string, ...string[]]>
 
+/** Les opérations d'un outil d'administration, celles qu'énumère le champ `op` d'un outil de l'hôte comprises ; aucune sinon. */
+export function opsOf(tool: string, hostTools: readonly { name: string; inputSchema: z.ZodObject }[] = []): readonly string[] {
+  if (Object.hasOwn(ADMIN_OPS, tool)) return ADMIN_OPS[tool as AdminToolKey]
+  const op: unknown = hostTools.find((host) => host.name === tool)?.inputSchema.shape.op
+  return op instanceof z.ZodEnum ? op.options.map(String) : []
+}
+
 const days = (text: string) => z.literal([7, 30, 90]).optional().describe(text)
 
 export const ADMIN_INPUTS = {
@@ -97,14 +104,14 @@ export const ADMIN_INPUTS = {
     routing_gap: orgSettingsSchema.shape.routing_gap.describe("Minimum lead of the first candidate over the second, from 0 to 1, default 0.1 (update)"),
     email: z.string().optional().describe("Email of a platform team colleague (grant_access, revoke_access)"),
     // `revoke_access` : `platform_grants` n'a pas de motif de révocation, la ligne du journal admin le garde (N35).
-    reason: platformAccessSchema.shape.reason.describe("Why, kept with the dated access line (grant_access) or in the admin journal (revoke_access)"),
+    reason: platformAccessSchema.shape.reason.describe("Why, kept with the dated access line (create and grant_access: required) or in the admin journal (revoke_access)"),
     confirm: confirm("create, remove_host, revoke_access"),
     // Décision du 2026-10-14 : ajouté en dernier, le schéma servi n'évoluant que par ajout.
     admin_email: z
       .string()
       .optional()
       .describe(
-        "Email of the administrator to name (create: its first administrator, required; add_admin). Your own email makes you a member with the admin role at once, without email; another email is invited with the admin role",
+        "Email of the administrator to name (create: its first administrator, optional; add_admin): someone of the client, invited with the admin role; never you nor a colleague, except in an organisation of the platform team itself",
       ),
   }),
   admin_team: z.object({

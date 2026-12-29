@@ -74,8 +74,8 @@ vi.mock("../../packages/plateforme/server/ctx", async (importOriginal) => {
 })
 
 const ORG = { id: "org-1", slug: "acme", name: "Acme Énergies", prefix: "acme", brand: {}, domains: "sales, customer support, energy consulting" }
-const VENTES: IdentityTeam = { id: "team-ventes", slug: "ventes", name: "Ventes", role: "lead" }
-const CONSEIL: IdentityTeam = { id: "team-conseil", slug: "conseil", name: "Conseil", role: "member" }
+const VENTES: IdentityTeam = { id: "team-ventes", slug: "ventes", name: "Ventes", folder: "ventes", role: "lead" }
+const CONSEIL: IdentityTeam = { id: "team-conseil", slug: "conseil", name: "Conseil", folder: "conseil", role: "member" }
 
 function identity(fields: Partial<Identity> = {}): Identity {
   return {

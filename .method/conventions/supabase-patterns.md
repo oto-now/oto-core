@@ -207,8 +207,8 @@ franchit une de ces règles passe par un ADR.
   ne trouve que des arguments de `set_config` (`tests/integration/sql-session.test.ts`).
 - **`sql(rows)` prend les colonnes de la première ligne**, pendant de `defaultToNull`
   (§ Error Handling) : une clé en plus sur une ligne suivante est perdue sans bruit, une clé qui lui
-  manque lève `UNDEFINED_VALUE`. Des lignes de formes différentes s'écrivent par jeu de colonnes
-  (`insertRows` de `scripts/org-import.mjs`) ; sinon une même fabrique leur donne les mêmes clés
+  manque lève `UNDEFINED_VALUE`. Des lignes de formes différentes s'écrivent par
+  `jsonb_populate_record` et une liste fermée de colonnes (`insertRows` de `cli/org-import.mjs`) ; sinon une même fabrique leur donne les mêmes clés
   (`documentBlocks` de `scripts/demo/publication.mjs`). **Vérifiable :** dans un diff, les lignes de
   tout `sql(rows)` qui en insère plusieurs sortent d'une même fabrique ou d'un groupe par colonnes.
 - **Une ligne insérée se retrouve dans le `returning` par son rang, jamais par une valeur flottante relue** : les

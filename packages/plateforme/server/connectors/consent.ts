@@ -28,13 +28,12 @@ import { connectorScopeFor } from "../private-connectors/served"
 import type { Tx } from "../sql"
 import { orgLimits, requireAccountCapacity, type LimitScope } from "../limits"
 import { requestedAccess } from "./accesses"
-import { applicationMissing } from "./account-secret"
 import { accountRows } from "./account-rows"
 import { labelTaken, summary, type AccountSummary } from "./accounts"
 import { guardedFetch } from "./address-guard"
 import { unlockedExclusive, type AccountCredential, type ConsentApplication, type StoredToken } from "./auth"
 import type { ConnectWhere } from "./connect-link"
-import { applicationUnavailable } from "./consent-accounts"
+import { applicationMissing, applicationUnavailable } from "./consent-accounts"
 import { connectorConsentRedirectUri, returnKeyOf, stateHash } from "./consent-return"
 import { keepDeclaredConnector } from "./declaration"
 import { HOST_CONSENT_CONNECTOR, type ConnectorView } from "./definition"
@@ -43,7 +42,7 @@ import type { Fetch } from "./http"
 import { authorizationAddress, exchangeCode, type ConsentFlow, type ConsentTokens, type UserConsentAuth } from "./oauth-user"
 import { consentVerifier, encryptCredential, encryptToken } from "./vault"
 import { barrierIn, closedConnector, requireUsableConnector, type ConnectorBarrier } from "./adoption"
-import { reactivationRefusal, takesBack } from "./account-changes"
+import { keepHostedAccount, reactivationRefusal, takesBack } from "./account-changes"
 import { seatRequired } from "./seat-guard"
 
 /** L'écran où revenir quand le départ n'en nomme pas : l'écran Connecteurs du paquet. */
@@ -345,6 +344,7 @@ async function keepConsent(
         // Mis de côté par un changement de mode : il compte de nouveau, sans rien d'autre à revérifier.
         if (!own || aside) await requireAccountCapacity(sql, scope, { connector: name, owner, except: own?.id, served: connector.origin })
         else if ((await reactivationRefusal(sql, scope, { id: own.id, connector: name, owner, served: connector.origin })) === "seatless") return { seatless: true as const }
+        else await keepHostedAccount(sql, own.id)
       }
       let id = own?.id
       if (!id) {

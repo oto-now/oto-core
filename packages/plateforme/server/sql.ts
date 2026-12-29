@@ -27,6 +27,11 @@ type CallerProfile = {
   email?: string | null
   /** Le nom du jeton (`callerName`) ; `null` sans nom. */
   name?: string | null
+  /**
+   * La connexion a prouvé un second facteur, d'après le jeton vérifié (`second-facteur-exige.md`). Jamais dans les claims de la
+   * base : `identityInOrg` la lit par `PlatformDb.secondFactor`. Absente, elle ferme les organisations qui l'exigent.
+   */
+  secondFactor?: boolean
 }
 
 /**

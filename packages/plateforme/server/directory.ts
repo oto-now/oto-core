@@ -20,9 +20,12 @@ export type DirectoryEntry = {
   name: string
   role: MemberRoleView
   lastSignInAt: string | null
+  /** De l'équipe plateforme, chez un client ; rempli par `memberDirectoryWithStaff` seul. */
+  platformTeam?: true
 }
 
-export type RosterTeam = { id: string; slug: string; name: string }
+/** Une équipe de l'annuaire ; `folder` : le chemin de son dossier (`teams.root_node_id`). */
+export type RosterTeam = { id: string; slug: string; name: string; folder: string }
 
 export type Membership = { teamId: string; userId: string; role: "lead" | "member" }
 
@@ -45,6 +48,7 @@ type DirectoryRow = {
   name: string | null
   role: string
   signed_in_at: string | null
+  platform_team?: boolean
 }
 
 /**
@@ -82,8 +86,20 @@ export function ownerView(
  * nomme qui peut le lever sans ouvrir une seconde transaction.
  */
 export async function memberDirectoryIn(sql: Tx, orgId: string): Promise<DirectoryEntry[]> {
-  const rows = await sql<DirectoryRow[]>`select user_id, email, name, role, to_json(last_sign_in_at) as signed_in_at
-                                           from platform.member_directory(${orgId})`
+  return entriesOf(await sql<DirectoryRow[]>`select user_id, email, name, role, to_json(last_sign_in_at) as signed_in_at
+                                               from platform.member_directory(${orgId})`)
+}
+
+/** `memberDirectory`, et qui d'entre eux est de l'équipe plateforme (`staff_among_members`), en une seule lecture. */
+export async function memberDirectoryWithStaff(db: PlatformDb, orgId: string): Promise<DirectoryEntry[]> {
+  return inTransaction(db, "memberDirectoryWithStaff: member_directory", async (sql) =>
+    entriesOf(await sql<DirectoryRow[]>`select user_id, email, name, role, to_json(last_sign_in_at) as signed_in_at,
+                                               user_id in (select platform.staff_among_members(${orgId})) as platform_team
+                                          from platform.member_directory(${orgId})`),
+  )
+}
+
+function entriesOf(rows: readonly DirectoryRow[]): DirectoryEntry[] {
   return rows
     .map((row) => ({
       userId: row.user_id,
@@ -93,6 +109,7 @@ export async function memberDirectoryIn(sql: Tx, orgId: string): Promise<Directo
       name: row.name || `user ${row.user_id}`,
       role: memberRole(row.role),
       lastSignInAt: row.signed_in_at,
+      ...(row.platform_team ? { platformTeam: true as const } : {}),
     }))
     // Entre homonymes, un email absent passe d'abord.
     .sort((a, b) => a.name.localeCompare(b.name, "fr") || (a.email || "").localeCompare(b.email || "", "fr"))
@@ -105,10 +122,12 @@ export async function memberDirectoryIn(sql: Tx, orgId: string): Promise<Directo
  */
 export async function teamRoster(db: PlatformDb, orgId: string): Promise<{ teams: RosterTeam[]; memberships: Membership[] }> {
   return inTransaction(db, "teamRoster", async (sql) => {
-    const rows = await sql<RosterTeam[]>`select id, slug, name from platform.teams where org_id = ${orgId}`.catch((error) => {
+    const rows = await sql<RosterTeam[]>`
+      select t.id, t.slug, t.name, f.path as folder from platform.teams t join platform.nodes f on f.id = t.root_node_id
+       where t.org_id = ${orgId}`.catch((error) => {
       throw fromDatabaseError(error, "teamRoster: teams")
     })
-    const teams = rows.map((row) => ({ id: row.id, slug: row.slug, name: row.name })).sort((a, b) => a.name.localeCompare(b.name, "fr"))
+    const teams = rows.map((row) => ({ id: row.id, slug: row.slug, name: row.name, folder: row.folder })).sort((a, b) => a.name.localeCompare(b.name, "fr"))
     if (teams.length === 0) return { teams, memberships: [] }
     const links = await sql<{ team_id: string; user_id: string; role: string }[]>`select team_id, user_id, role from platform.team_members
                                                                                  where team_id = any(${teams.map((team) => team.id)}::uuid[])`.catch((error) => {

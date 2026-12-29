@@ -13,11 +13,14 @@ import type { TreeFile, TreeLink, TreeRules } from "./tree"
 
 export const NODE_PATH_PATTERN = /^[a-z0-9_]+(\/[a-z0-9_]+)*$/
 
+/** Caractères d'un chemin au plus, parents compris. */
+export const NODE_PATH_MAX = 200
+
 export const nodePathSchema = z
   .string()
   .trim()
   .min(1)
-  .max(200)
+  .max(NODE_PATH_MAX)
   .regex(NODE_PATH_PATTERN, "Path: lowercase letters, digits and _ separated by /, e.g. ventes/relance_devis")
 
 /**
@@ -366,6 +369,12 @@ export type BlockView = {
   provenance: Record<string, unknown>
 }
 
+/**
+ * L'origine d'un contenu repris d'une autre plateforme : ses dates et ses noms là-bas, chacun nul quand il est inconnu,
+ * effacé, ou, pour la modification, dépassé par une modification faite ici. `takenAt` : le jour de la reprise.
+ */
+export type OriginView = { createdAt: string | null; createdBy: string | null; updatedAt: string | null; updatedBy: string | null; takenAt: string }
+
 /** Un nœud complet pour l'écran de page (AC35, E05-S02) : sans plan servi ni plafond. */
 export type NodeView = {
   id: string
@@ -397,6 +406,8 @@ export type NodeView = {
   meta: Record<string, unknown>
   /** Les lignes d'un tableau, comptées à la lecture du nœud (méta « <n> lignes », E07-S03 AC1) ; absent hors d'un tableau. */
   rowsTotal?: number
+  /** Un contenu repris d'une autre plateforme : ce que la source en disait (`OriginView`) ; absent d'un contenu né ici. */
+  origin?: OriginView
 }
 
 /**

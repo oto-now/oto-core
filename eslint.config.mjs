@@ -24,7 +24,7 @@ const SUPABASE_HORS_DU_PORT = {
   group: ["@supabase/*"],
   message: "server/, api/ et mcp/ parlent à la base par db.tx : @supabase/* n'entre que dans server/invitations.ts (ADR-012 § 1), chargé à la demande.",
 };
-const ACCESS_FILES = ["packages/plateforme/server/access.ts", "packages/plateforme/server/access-facts.ts"];
+const ACCESS_FILES = ["packages/plateforme/server/access.ts", "packages/plateforme/server/access-facts.ts", "packages/plateforme/server/access-folder-team.ts"];
 const SUPABASE_PORT_FILES = ["packages/plateforme/server/invitations.ts"];
 
 const eslintConfig = [
@@ -45,6 +45,8 @@ const eslintConfig = [
       "packages/plateforme/mcp/widgets/generated.ts",
       // Script du worker des lecteurs, assemblé par le même script.
       "packages/plateforme/server/files/readers/worker/generated.ts",
+      // Contrôle des connecteurs privés de `org import`, assemblé par le même script.
+      "packages/plateforme/cli/private-connector-check.generated.mjs",
     ],
   },
   ...nextVitals,

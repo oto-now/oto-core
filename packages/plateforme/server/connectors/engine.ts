@@ -1,7 +1,7 @@
 // Le moteur des connecteurs décrits (`connecteurs-et-comptes.md` § Moteur des connecteurs décrits) : il exécute une
 // fonction déclarée par l'hôte à partir de sa seule définition. Contrôles des arguments (`checks`) avant tout envoi ;
 // requête composée (en-têtes du connecteur, résolus sur les réglages du compte, puis constantes et arguments de la fonction, authentification en dernier ;
-// chemin aux `{param}` encodés ; query, listes selon `queryArrays` ; corps JSON quelle que soit la méthode, en table
+// chemin aux `{param}` contrôlés et encodés (`path-argument.ts`) ; query, listes selon `queryArrays` ; corps JSON quelle que soit la méthode, en table
 // emboîtée ou non ; `encode: json`) ; pagination suivie quand l'agent passe `all_pages` ; contrôles de la réponse
 // (`expect`) ; sortie taillée (`output`, chemins de `strip` compris, `output.ts`) et texte du résultat composé ici ;
 // table d'erreurs de la fonction (`error-table.ts`) ; adresse résolue sur les réglages du compte et sur son identité
@@ -13,7 +13,6 @@ import type { AccountMarkReason } from "../../schemas"
 import type { FunctionOutput, FunctionSummary } from "../catalog/define"
 import { servedName } from "../catalog/registry"
 import { PlatformError, type PlatformErrorCode } from "../errors"
-import { cut } from "../journal"
 import { asText, isJsonObject } from "../json"
 import { guardedFetch } from "./address-guard"
 import { renewsOnUnauthorized, resign as resignature, sign, type AccountCredential, type AccountMarker, type PreparedAuth, type Signature, type Signer } from "./auth"
@@ -21,15 +20,22 @@ import { bodyArgument, bodyTable } from "./body-argument"
 import { listedBody } from "./body-list"
 import { bodyEntries, tableBody } from "./body-table"
 import type { ConnectorView, ConnectorFunctionDefinition, ConnectorPagination } from "./definition"
+import { sameId } from "./expectations"
 import { runFileOutput } from "./file-output"
-import { requestJson, type ApiRequest, type ConnectorApi, type Fetch, type Resign } from "./http"
+import { lostAnswer, requestJson, type ApiRequest, type ConnectorApi, type Fetch, type Resign } from "./http"
 import { declaredLevels, refuseUnserved } from "./levels"
 import { metered, type RequestMeter } from "./request-meter"
 import { messageFor, withMessage, type SentMessage } from "./message-call"
+import { pathArgument } from "./path-argument"
 import { consumeSent, uploadOf, type TransitFiles, type Upload } from "./multipart"
 import { shaped } from "./output"
 import { serviceAccountLevel } from "./service-account"
-import { connectorHeaders, resolveAddress, type AddressSpec } from "./settings"
+import { watchSession } from "./session-transport"
+import { connectorHeaders, querySettingPairs, resolveAddress, type AddressSpec } from "./settings"
+import { valueAt } from "./value-at"
+import { withDoubt } from "./write-doubt"
+
+export { valueAt }
 
 /** Une fonction décrite prête à courir, préparée une fois à la déclaration (`declaration.ts`). */
 export type PreparedFunction = {
@@ -67,17 +73,6 @@ export type DescribedCall = {
   files?: TransitFiles
   answered?: (answers: readonly unknown[]) => void
   meter?: RequestMeter
-}
-
-/** La valeur au chemin pointé (`items`, `data.next_cursor`, `lines.0.id`), `undefined` s'il manque. */
-export function valueAt(value: unknown, path: string): unknown {
-  let current = value
-  for (const segment of path.split(".")) {
-    if (isJsonObject(current)) current = current[segment]
-    else if (Array.isArray(current) && /^\d+$/.test(segment)) current = current[Number(segment)]
-    else return undefined
-  }
-  return current
 }
 
 /** Ni absente, ni nulle, ni chaîne, liste ou objet vides (`expect` et sonde). */
@@ -156,10 +151,14 @@ const readJson: AnswerReader = async (exchange) => {
   return answer
 }
 
-/** Les contrôles de la réponse (`expect`) : le premier qui échoue rend son refus nommé au lieu de la réponse. */
-function runExpectations(fn: ConnectorFunctionDefinition, answer: unknown): void {
+/**
+ * Les contrôles de la réponse (`expect`) : le premier qui échoue rend son refus nommé au lieu de la réponse. Le tiers a
+ * répondu 2xx : d'une fonction qui écrit (`writes`), l'action a pu aboutir, et le refus le dit au lieu de `not_found`.
+ */
+function runExpectations(fn: ConnectorFunctionDefinition, args: Record<string, unknown>, answer: unknown, writes: boolean): void {
   for (const expectation of fn.expect ?? []) {
-    if (!nonEmpty(valueAt(answer, expectation.path))) throw namedRefusal(fn, expectation.refusal, "not_found")
+    const holds = expectation.kind === "same_id" ? sameId(expectation, args[expectation.argument], (path) => valueAt(answer, path)) : nonEmpty(valueAt(answer, expectation.path))
+    if (!holds) throw writes ? withDoubt(namedRefusal(fn, expectation.refusal, "upstream_error")) : namedRefusal(fn, expectation.refusal, "not_found")
   }
 }
 
@@ -192,7 +191,7 @@ async function uploadFor(fn: ConnectorFunctionDefinition, call: DescribedCall, a
 
 /**
  * La requête d'une page, composée des seuls arguments donnés ; l'authentification en dernier, rien ne la remplace ;
- * `sending` : le compte (clé du rythme), pour une fonction qui compose un message, ce message, posé au corps à `at`
+ * `sending` : le compte (clé du rythme), les en-têtes et les paires de query pris de ses réglages, pour une fonction qui compose un message, ce message, posé au corps à `at`
  * (`message-call.ts`), et, pour une fonction qui envoie des fichiers, le corps multipart déjà encodé,
  * à la place du corps JSON.
  */
@@ -200,16 +199,13 @@ function buildRequest(
   prepared: PreparedFunction,
   args: Record<string, unknown>,
   signature: Signature,
-  sending: { accountId: string; headers: Record<string, string>; upload: Upload | null; message: SentMessage | null },
+  sending: { accountId: string; headers: Record<string, string>; querySettings: [string, string][]; upload: Upload | null; message: SentMessage | null },
 ): ApiRequest {
   const { accountId, upload, message } = sending
   const { connector, fn } = prepared
   const spec = fn.request
   const placed = (argument: string): unknown => placedValue(fn, args, argument)
-  const path = spec.path.replace(/\{([^{}]+)\}/g, (_whole, name: string) => {
-    if (args[name] === undefined || args[name] === null) throw new PlatformError("invalid_arguments", `${servedName(fn)}: argument ${name} is required.`)
-    return encodeURIComponent(asText(args[name]))
-  })
+  const path = spec.path.replace(/\{([^{}]+)\}/g, (_whole, name: string) => pathArgument(fn, name, args[name], prepared.guarded === true))
   const headers: Record<string, string> = {}
   const setHeader = (name: string, value: string) => {
     headers[name.toLowerCase()] = value
@@ -218,7 +214,7 @@ function buildRequest(
   for (const [name, value] of Object.entries(spec.constants?.headers ?? {})) setHeader(name, value)
   for (const [name, argument] of Object.entries(spec.headers)) if (args[argument] !== undefined) setHeader(name, asText(placed(argument)))
   for (const [name, value] of Object.entries(signature.headers)) setHeader(name, value)
-  const query: [string, string][] = Object.entries(spec.constants?.query ?? {}).map(([name, value]) => [name, String(value)])
+  const query: [string, string][] = [...Object.entries(spec.constants?.query ?? {}).map(([name, value]): [string, string] => [name, String(value)]), ...sending.querySettings]
   for (const [name, argument] of Object.entries(spec.query)) {
     if (args[argument] === undefined) continue
     const value = placed(argument)
@@ -308,9 +304,9 @@ export async function executeDescribed(
   const fetcherFor = (guarded: boolean): Fetch => (prepared.guarded ? guardedFetch() : (call.fetcher ?? (guarded ? guardedFetch() : (input, init) => fetch(input, init))))
   const identity = connector.accountIdentity && credential.linkedId !== undefined ? { name: connector.accountIdentity.name, value: credential.linkedId } : undefined
   const address = resolveAddress(prepared.address, credential.settings, connector.settings ?? [], identity)
-  const headers = connectorHeaders(connector, credential.settings)
+  const fromSettings = { headers: connectorHeaders(connector, credential.settings), querySettings: querySettingPairs(connector, fn, credential.settings) }
   const api: ConnectorApi = { ...prepared.api, baseUrl: address.url }
-  const signer: Signer = { auth: prepared.auth, definition: connector, credential, accountId: call.accountId, fetcherFor }
+  const signer: Signer = { auth: prepared.auth, definition: connector, credential, accountId: call.accountId, fetcherFor, base: address }
   const pagination = fn.pagination
   const pages = pageCount(fn, args)
   const answers: unknown[] = []
@@ -322,14 +318,16 @@ export async function executeDescribed(
       let signature: Signature = { headers: {}, query: [] }
       const built = (signed: Signature) => {
         signature = signed
-        return buildRequest(prepared, pageArgs, signature, { accountId: call.accountId, headers, upload, message })
+        return buildRequest(prepared, pageArgs, signature, { accountId: call.accountId, ...fromSettings, upload, message })
       }
       // Après un 401, une signature neuve, ou aucune (`null`) : le 401 se rend tel quel.
       const resign: Resign | undefined = renewsOnUnauthorized(prepared.auth) ? async () => resignature(signer).then((signed) => signed && built(signed)) : undefined
       const request = await built(await sign(signer))
-      const expect = (json: unknown) => runExpectations(fn, json)
-      const fetcher = metered(fetcherFor(address.guarded), call.meter, page)
-      const answer = await read({ api, request, fetcher, resign, signature: () => signature, download: fetcherFor(true), expect })
+      const expect = (json: unknown) => runExpectations(fn, args, json, api.writes === true)
+      const sending = { fetcher: metered(fetcherFor(address.guarded), call.meter, page), resign }
+      const { auth } = prepared
+      const watched = auth.kind === "session" && resign ? watchSession({ api, auth, document: fn.output?.file?.from === "body", ...sending, resign }) : sending
+      const answer = await read({ api, request, ...watched, signature: () => signature, download: fetcherFor(true), expect })
       answers.push(answer)
       call.meter?.read(page, answer)
       next = nextCursor(answer, pagination)
@@ -391,7 +389,7 @@ function itemsOf(prepared: PreparedFunction, answers: readonly unknown[], path: 
     const list = valueAt(answer, path)
     if (Array.isArray(list)) return list.map((item) => shaped(item, prepared.fn))
     console.error(`[platform] connector ${prepared.connector.name}: ${prepared.fn.name} answer without its list ${path}`)
-    throw new PlatformError("upstream_error", `${prepared.connector.label} sent an unexpected answer. Retry later.`)
+    throw lostAnswer(prepared.api, "sent an unexpected answer")
   })
 }
 
@@ -425,13 +423,17 @@ export async function runDescribed(prepared: PreparedFunction, call: DescribedCa
   return { text: [`${servedName(fn)}:`, JSON.stringify(value), ...more].join("\n"), data: isJsonObject(value) ? value : { value } }
 }
 
-/** Au plus, en caractères, une valeur citée dans un récapitulatif. */
-const SUMMARY_VALUE_MAX = 300
-
-/** Le récapitulatif d'une fonction sensible (son `confirm.summary`), ses `{argument}` remplacés par les valeurs données. */
+/**
+ * Le récapitulatif d'une fonction sensible (son `confirm.summary`), ses `{argument}` remplacés par les valeurs données,
+ * entières : ce que la personne approuve est ce qui part. Un argument donné que le gabarit ne cite pas suit, à la ligne :
+ * certains clients ne montrent que le texte.
+ */
 export function describedSummary(template: string, args: Record<string, unknown>): FunctionSummary {
-  const text = template.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_whole, name: string) =>
-    args[name] === undefined ? "(not given)" : cut(asText(args[name]), SUMMARY_VALUE_MAX),
-  )
-  return { text, data: { arguments: args } }
+  const cited = new Set<string>()
+  const text = template.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_whole, name: string) => {
+    cited.add(name)
+    return args[name] === undefined ? "(not given)" : asText(args[name])
+  })
+  const others = Object.entries(args).filter(([name, value]) => value !== undefined && !cited.has(name))
+  return { text: [text, ...others.map(([name, value]) => `${name}: ${asText(value)}`)].join("\n"), data: { arguments: args } }
 }

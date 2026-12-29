@@ -34,7 +34,6 @@ const MIXED: Record<string, string> = {
   "tests/integration/oauth-consent-page.test.tsx": "one describe drives the OAuth server of Supabase",
   "tests/integration/platform-staff-script.test.ts": "one describe runs the script in its Supabase mode",
   "tests/unit/server-oauth.test.ts": "one describe drives the OAuth server of Supabase",
-  "tests/integration/org-transfer.test.ts": "one describe reads a real Auth account through the admin API; the rest is portable",
   "tests/integration/demo-seed.test.ts": "the smoke test and the guard run the Demo script in its Supabase mode, E2E account by the Auth admin API (the replayed sections are portable)",
   "tests/integration/test-cleanup.test.ts": "the smoke test runs the script, which lists and deletes Auth accounts (forgetting members without an account is portable)",
 }
@@ -45,6 +44,14 @@ const MIXED: Record<string, string> = {
  */
 const CLI_HISTORY: Record<string, string> = {
   "tests/integration/role-plateforme.test.ts": "applied_migrations() reads supabase_migrations.schema_migrations",
+}
+
+/**
+ * Suites portables dont un cas ne se compare en entier que sur Supabase, qui porte un rôle absent d'un Postgres nu :
+ * le job `supabase-local` les joue aussi.
+ */
+const SUPABASE_ROLES: Record<string, string> = {
+  "tests/integration/droits-du-paquet.test.ts": "the rights of supabase_auth_admin (si_le_role_existe) are compared only where that role exists",
 }
 
 /** Les fichiers qui importent un nom de `GUARDED_NAMES`, et pourquoi ils gardent le projet. */
@@ -102,11 +109,11 @@ describe("the supabase-local job of the CI", () => {
     expect(job).toContain("< scripts/sauts-toleres.txt")
   })
 
-  it("should play the mixed suites and those reading the CLI history in full, and no other test file", () => {
+  it("should play the mixed suites, those reading the CLI history and those comparing a Supabase role in full, and no other test file", () => {
     const added = job.match(/fichiers\+=\(\n([^)]*)\)/)
     expect(added).not.toBeNull()
     const listed = added![1].split("\n").map((line) => line.trim()).filter(Boolean)
-    expect(listed.sort()).toEqual(Object.keys({ ...MIXED, ...CLI_HISTORY }).sort())
+    expect(listed.sort()).toEqual(Object.keys({ ...MIXED, ...CLI_HISTORY, ...SUPABASE_ROLES }).sort())
     const cited = [...new Set(job.match(/tests\/[\w./-]+\.test\.tsx?/g) ?? [])]
     expect(cited.sort()).toEqual(listed)
   })

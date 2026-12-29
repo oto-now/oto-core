@@ -1,0 +1,4 @@
+## [2026-12-28] — Connecteurs : une écriture sans réponse ne se rejoue pas à l'aveugle
+**Quoi :** quand une fonction qui écrit perd la réponse du tiers (délai, coupure, réponse illisible, 5xx), le refus dit que l'action a pu aboutir et de vérifier avant de rappeler, au lieu de « Retry later. » ; `details.may_be_done` le dit à une machine. Une lecture, un 4xx, un 429, une connexion refusée et un échange de jeton en échec gardent leur message.
+**Pourquoi :** rejouée sans vérifier, l'écriture partirait deux fois.
+**Fichiers :** `packages/plateforme/server/connectors/{write-doubt,http,error-table,catalog-function,engine,file-output}.ts`, `packages/plateforme/server/host-api/functions.ts`, `tests/unit/connectors-write-doubt.test.ts`, `tests/unit/connectors-multipart.test.ts`, `docs/conception/connecteurs-et-comptes.md`.

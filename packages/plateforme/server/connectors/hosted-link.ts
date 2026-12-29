@@ -1,8 +1,8 @@
 // Le branchement hébergé du compte d'une personne à un connecteur à `accountIdentity` (`connecteurs-et-comptes.md`
 // § Compte de l'hôte et compte rattaché) : le départ, pour la personne connectée, qui pose une demande datée et rend
 // l'adresse du lien d'authentification hébergée du tiers (ou relie sans lui un identifiant déjà à elle) ; puis le
-// retour sur l'adresse de retour du paquet, qui liste les comptes de la clé de l'hôte, applique les gardes, sonde les
-// candidats et ne lie que s'il en reste un seul vivant. Le tiers n'est joint que par le port que l'hôte a fourni à
+// retour sur l'adresse de retour du paquet, avec l'identifiant du compte que le tiers vient de connecter, qui liste les
+// comptes de la clé de l'hôte, applique les gardes, sonde les candidats et ne lie que s'il en reste un seul vivant. Le tiers n'est joint que par le port que l'hôte a fourni à
 // `registerConnectors` (`hostedLinks`), construit avec sa clé : aucun champ de l'hôte ni secret n'y passe par le
 // paquet. L'écriture de `accounts.linked_id` revient à `platform.link_hosted_account` seule, réservée au rôle du serveur
 // (`db.tx(…, "server")`), qui refait les gardes sous verrou : ce module décide des candidats, la base garde le point
@@ -158,8 +158,8 @@ export type HostedListed = { id: string; createdAt: Date | null }
 export type HostedOwnership = { mine: ReadonlySet<string>; elsewhere: ReadonlySet<string> }
 
 /**
- * Les candidats d'un retour, avant toute sonde : les comptes de la clé, restreints à l'indice quand le tiers en a donné
- * un ; jamais l'identifiant d'une autre personne ; un identifiant déjà à la personne, ou un compte créé chez le tiers
+ * Les candidats d'un retour, avant toute sonde : le compte de la clé que le tiers nomme au retour (l'indice) ; sans
+ * indice, les seuls identifiants déjà à la personne (une reconnexion) ; jamais l'identifiant d'une autre personne ; un identifiant déjà à la personne, ou un compte créé chez le tiers
  * au plus tôt cinq minutes avant la demande (date absente ou illisible : écarté). L'indice ne lève aucune garde : un
  * indice d'une autre personne refuse (`forbidden`), un indice absent de la liste ou sans provenance aussi
  * (`no_candidate`). Aucun candidat : `no_candidate`.
@@ -169,7 +169,7 @@ export function hostedCandidates(
   ownership: HostedOwnership,
   request: { createdAt: Date; hint?: string },
 ): { refusal: HostedRefusal } | { candidates: HostedListed[] } {
-  const offered = request.hint === undefined ? listed : listed.filter((account) => account.id === request.hint)
+  const offered = request.hint === undefined ? listed.filter((account) => ownership.mine.has(account.id)) : listed.filter((account) => account.id === request.hint)
   if (request.hint !== undefined && ownership.elsewhere.has(request.hint)) return { refusal: "forbidden" }
   const earliest = request.createdAt.getTime() - PROVENANCE_SLACK_MS
   const candidates = offered.filter(
@@ -206,9 +206,10 @@ type PostedRequest = { id: string; created_at: Date; expires_at: Date }
 /**
  * Ce qu'une liaison écrit : la demande, l'identifiant chez le tiers et sa date, qui il est, le plafond de sièges, et les
  * capacités de l'hôte pour un compte personnel, lues hors de la transaction comme toute capacité, une seule fois avec le
- * plafond de sièges (`personalSeating`).
+ * plafond de sièges (`personalSeating`). `named` : l'identifiant est celui que porte l'adresse de retour ; la
+ * demande ouverte d'une autre personne ne le refuse pas.
  */
-type Linking = { requestId: string; id: string; createdAt: Date | null; who: string; seatsMax: number | null; capacity: PersonalCapacity }
+type Linking = { requestId: string; id: string; createdAt: Date | null; who: string; seatsMax: number | null; named: boolean; capacity: PersonalCapacity }
 
 /**
  * Lie l'identifiant sur le compte personnel de la personne, par `platform.link_hosted_account`, qui refait les gardes
@@ -231,7 +232,7 @@ async function link(db: PlatformDb, identity: Identity, connector: HostedConnect
       // La base choisit le compte : l'état des comptes de la personne, lu avant elle, dit ensuite s'il est neuf ou réactivé.
       const guard = await capacityGuard(sql, linking.capacity)
       const [outcome] = await sql<{ account_id: string | null; refusal: string | null }[]>`
-        select account_id, refusal from platform.link_hosted_account(${linking.requestId}::uuid, ${linking.id}, ${linking.createdAt?.toISOString() ?? null}::timestamptz, ${label}, ${linking.seatsMax}::integer)`
+        select account_id, refusal from platform.link_hosted_account(${linking.requestId}::uuid, ${linking.id}, ${linking.createdAt?.toISOString() ?? null}::timestamptz, ${label}, ${linking.seatsMax}::integer, ${linking.named}::boolean)`
       // Sans siège valide, à la base ou au contrôle du compte écrit : le refus nomme les administrateurs, lus hors de cette
       // transaction. Une capacité refusée au compte écrit lève : la liaison est annulée avec la transaction.
       if (outcome?.refusal === "seat_required" || (outcome?.account_id && (await guard(outcome.account_id)) === "seatless")) return { seatless: true as const }
@@ -336,7 +337,7 @@ export async function startHostedLink(db: PlatformDb, identity: Identity, input:
     return row
   }, "server")
   if (plan !== null && "relink" in plan) {
-    const account = await link(db, identity, connector, { requestId: posted.id, id: plan.relink, createdAt: null, who: plan.who, seatsMax, capacity })
+    const account = await link(db, identity, connector, { requestId: posted.id, id: plan.relink, createdAt: null, who: plan.who, seatsMax, named: false, capacity })
     return { url: returnAddress(options.origin, returnTo, { hosted: "connected", account: account.label }) }
   }
   try {
@@ -384,7 +385,7 @@ async function listedAccounts(connector: HostedConnector): Promise<HostedListed[
 /**
  * Le retour du tiers sur l'adresse de retour (`GET hosted-link/callback?request=<demande>`) : la demande lue à la
  * personne et à l'organisation de l'appel, non consommée, non échue ; l'indice du tiers (sous le nom de
- * `accountIdentity`) contrôlé avant tout appel au tiers ; les comptes de la clé listés, les gardes appliquées
+ * `accountIdentity`) contrôlé avant tout appel au tiers, et exigé pour un compte qui n'est pas déjà à la personne ; les comptes de la clé listés, les gardes appliquées
  * (`hostedCandidates`), chaque candidat sondé (`chooseHostedCandidate`), puis le seul vivant lié sur le compte
  * personnel de la personne, nommé « <qui> (<connecteur>) ». Rend le compte et l'écran où revenir, que l'appelant reçoit
  * aussi sur un refus postérieur à la lecture de la demande (`details.returnTo`). Refus : `not_found` (demande inconnue,
@@ -429,7 +430,7 @@ export async function linkHostedAccount(db: PlatformDb, identity: Identity, quer
     if ("refusal" in chosen) throw hostedRefusal(chosen.refusal, label)
     const createdAt = ownership.mine.has(chosen.account.id) ? null : chosen.account.createdAt
     const { capacity, seatsMax } = await personalSeating(db, identity, name)
-    const account = await link(db, identity, connector, { requestId: parsed.data.request, id: chosen.account.id, createdAt, who: chosen.label, seatsMax, capacity })
+    const account = await link(db, identity, connector, { requestId: parsed.data.request, id: chosen.account.id, createdAt, who: chosen.label, seatsMax, named: hint !== undefined, capacity })
     return { account, returnTo }
   } catch (error) {
     if (error instanceof PlatformError) throw new PlatformError(error.code, error.message, { ...error.details, returnTo })

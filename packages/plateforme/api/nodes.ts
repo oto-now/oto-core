@@ -27,7 +27,9 @@
 // identifiant stable (`nodeAddress`) ; un identifiant inconnu ou illisible est refusé comme un chemin inconnu (H68).
 // `GET nodes/space` et `POST nodes/space` : « Changer d'espace » (décidé par JB le 17/12/2026), son aperçu et le passage,
 // aux règles du transfert (`space-change.ts`).
-import { generalAccessSchema, moveNodeSchema, nodePathBodySchema, nodeRulesBodySchema, nodeSpaceSchema, placeNodeSchema, writeNodeBodySchema } from "../schemas"
+// `GET nodes/team` et `POST nodes/team` : « Transformer en équipe » (#445), l'aperçu de qui gagne ou perd l'accès et le
+// geste, le service de `team.from_folder` (`team-from-folder.ts`).
+import { generalAccessSchema, moveNodeSchema, nodePathBodySchema, nodeRulesBodySchema, nodeSpaceSchema, placeNodeSchema, teamFromFolderSchema, writeNodeBodySchema } from "../schemas"
 import type { NodeHead } from "../schemas/search"
 import { setGeneralAccess } from "../server/general-access"
 import { duplicateNode } from "../server/nodes/duplicate"
@@ -45,12 +47,19 @@ import { visibleTree } from "../server/nodes/tree"
 import { writeNode } from "../server/nodes/write"
 import { setNodesRules } from "../server/rule-sets"
 import { nodeRulesImpact } from "../server/rule-sets-impact"
+import { folderTeamImpact, teamFromFolder } from "../server/team-from-folder"
 import type { ResourceRoutes } from "./handler"
 import { historyReadRoutes, restoreRoute } from "./node-history"
 
 /** Les paramètres de l'adresse d'un `GET`, que le service valide par son schéma. */
 function queryOf(request: Request): Record<string, string> {
   return Object.fromEntries(new URL(request.url).searchParams)
+}
+
+/** La demande de `GET nodes/team` : `organisation_reads` écrit `true` ou `false` y redevient un booléen, toute autre valeur est refusée par le schéma. */
+function folderTeamQuery(request: Request): unknown {
+  const { organisation_reads: reads, ...query } = queryOf(request)
+  return reads === undefined ? query : { ...query, organisation_reads: reads === "true" || (reads === "false" ? false : reads) }
 }
 
 /** La cible du journal d'un corps qui nomme un nœud par `path` : celle de la requête validée, sinon `null`. */
@@ -103,6 +112,14 @@ export const nodesRoutes: ResourceRoutes = {
       fixed: { 0: "space" },
       async handle({ db, identity, request }) {
         return { status: 200, data: await spaceChangeImpact(db, identity, queryOf(request)) }
+      },
+    },
+    {
+      // L'aperçu de « Transformer en équipe » ; `?folder=&name=&organisation_reads=`. Une lecture : aucune ligne de journal.
+      params: 1,
+      fixed: { 0: "team" },
+      async handle({ db, identity, request }) {
+        return { status: 200, data: await folderTeamImpact(db, identity, folderTeamQuery(request)) }
       },
     },
     {
@@ -200,6 +217,18 @@ export const nodesRoutes: ResourceRoutes = {
       async handle({ db, identity, body }) {
         const { path, changed, teamId } = await changeSpace(db, identity, body)
         return { status: 200, data: { path, changed }, journal: { target: path, teamId } }
+      },
+    },
+    {
+      params: 1,
+      fixed: { 0: "team" },
+      target: ({ body }) => {
+        const parsed = teamFromFolderSchema.safeParse(body)
+        return parsed.success ? parsed.data.folder : null
+      },
+      async handle({ db, identity, body }) {
+        const { data, target, teamId } = await teamFromFolder(db, identity, body)
+        return { status: 201, data: { team: data }, journal: { target, teamId } }
       },
     },
     {

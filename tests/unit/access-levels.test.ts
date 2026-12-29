@@ -66,7 +66,7 @@ function level(who: Person | Identity, path: string, rules: RuleSpec[] = []): Ac
 
 function account(key: AccountKey, rules: RuleSpec[] = []): AccountFacts {
   const { id, owner } = ACCOUNTS[key]
-  return { account: { id, orgId: ORG.id, owner }, rules: rules.map(accountRuleFact) }
+  return { account: { id, orgId: ORG.id, connector: "mail", owner }, rules: rules.map(accountRuleFact) }
 }
 
 function accountLevel(who: Person, key: AccountKey, rules: RuleSpec[] = []): AccountLevel {
@@ -211,6 +211,24 @@ describe("nodeLevelOf", () => {
     // HN-E01S07-4 (c) : la règle qui la nomme est sur un ancêtre caché, le cas 1 bis s'applique à tort ; sur la racine,
     // elle ne compterait plus sous l'équipe (règle de la racine, 28/10).
     expect([nodeLevelOf(claire, asClaireReadsIt), nodeLevelOf(claire, chain("ventes/devis", gap))]).toEqual([3, 2])
+  })
+})
+
+describe("floor of a team content (#445)", () => {
+  // Ventes née de `ventes/devis` : le même arbre, son dossier au deuxième niveau.
+  const deep = (path: string, rules: RuleSpec[]): NodeChain => {
+    const ventes = ownerAt("ventes")
+    const placed = (one: NodeFact): NodeFact => ({ ...one, owner: one.path.startsWith("ventes/devis") ? { kind: "team", teamId: TEAMS.ventes.id, userId: null } : one.owner, folderOf: one.path === "ventes/devis" ? TEAMS.ventes.id : null })
+    const read = chain(path, rules)
+    return { ...read, node: placed(read.node), ancestors: read.ancestors.map(placed), owner: { ...ventes, nodeId: read.node.id } }
+  }
+  const levelIn = (who: Person, path: string, rules: RuleSpec[]) => nodeLevelOf(callerOf(identityOf(who)), deep(path, rules))
+
+  it("should count the rules of a team from its folder, and from the first level elsewhere", () => {
+    const above: RuleSpec[] = [{ node: "ventes", user: "marc", level: "write" }, { node: "ventes", user: "lea", level: "none" }]
+    expect([levelIn("marc", "ventes/devis/modele", above), levelIn("lea", "ventes/devis/modele", above)]).toEqual([0, 2])
+    expect([levelIn("marc", "ventes/tarifs", above), levelIn("lea", "ventes/tarifs", above)]).toEqual([2, 0])
+    expect(levelIn("marc", "ventes/devis/modele", [{ node: "ventes/devis", user: "marc", level: "read" }])).toBe(1)
   })
 })
 

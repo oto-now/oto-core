@@ -30,9 +30,10 @@ import { changedMeanwhile, fromDatabaseError, inTransaction, invalidInput, isPla
 import { memberRole, orgContact, type Identity, type MemberRole } from "../identity"
 import { listPlatformAccess } from "../members"
 import { routingSettings, type RoutingSettings } from "../routing"
+import { orgHosts } from "../organisations"
 import { domainsOf, requireStaff, resolveAdminOrg, type StaffCaller } from "./context"
-import { claimOrgAdmin, firstAdminPlan, inviteAdmin, type AdminNamed, type FirstAdminPlan } from "./first-admin"
-import { addressTaken, orgHosts } from "./hosts"
+import { firstAdminPlan, inviteAdmin, type AdminNamed, type FirstAdminPlan } from "./first-admin"
+import { addressTaken } from "./hosts"
 import {
   applicationAddresses,
   setupAddresses,
@@ -56,6 +57,8 @@ export type AdminOrg = {
   since: string
   /** Qui a accordé l'accès ; `null` pour un membre. */
   grantedBy: string | null
+  /** Elle exige un second facteur, que cette connexion n'a pas prouvé : seuls son nom et l'appartenance se montrent. */
+  withheld?: true
 }
 
 /** Adresses, effectifs et accès plateforme en cours d'une organisation (AC14). */
@@ -84,17 +87,20 @@ export type OrgDraft = { slug: string; name: string; prefix: string; host: strin
 /** Un champ réglé par `updateOrg`, avant et après ; `null` : aucune valeur. */
 export type OrgChange = { field: string; before: string | number | null; after: string | number | null }
 
-/** Accès révoqués montrés par la fiche (AC14). */
+/** La fin d'un accès clos : sa révocation, sinon son échéance. */
+const endOf = (access: PlatformAccessView) => access.revokedAt ?? access.expiresAt ?? ""
+
+/** Accès clos (révoqués ou échus) montrés par la fiche (AC14). */
 const REVOKED_SHOWN = 5
 
 /**
  * Une ligne `members` ou un accès de l'appelant, avec les colonnes de son organisation, jointe sous RLS :
  * une organisation qu'il ne lit pas ne rend aucune ligne. Les dates en texte, comme PostgREST les rendait.
  */
-type AccessRow = { org_id: string; since: string; slug: string; name: string; prefix: string; created_at: string }
+type AccessRow = { org_id: string; since: string; slug: string; name: string; prefix: string; created_at: string; second_factor: boolean }
 
-function orgFields(row: AccessRow) {
-  return { id: row.org_id, slug: row.slug, name: row.name, prefix: row.prefix, createdAt: row.created_at }
+function orgFields(row: AccessRow, proven: boolean) {
+  return { id: row.org_id, slug: row.slug, name: row.name, prefix: row.prefix, createdAt: row.created_at, ...(row.second_factor && !proven ? { withheld: true as const } : {}) }
 }
 
 /**
@@ -106,23 +112,26 @@ export async function listOrgs(db: PlatformDb, staff: StaffCaller): Promise<Admi
   const { memberships, grants } = await inTransaction(db, "listOrgs: members, platform_grants", async (sql) => ({
     memberships: await sql<(AccessRow & { role: string })[]>`
       select m.org_id, m.role, to_json(m.created_at) #>> '{}' as since,
-             o.slug, o.name, o.prefix, to_json(o.created_at) #>> '{}' as created_at
+             o.slug, o.name, o.prefix, to_json(o.created_at) #>> '{}' as created_at,
+             platform.second_factor_since(o.id) is not null as second_factor
         from platform.members m join platform.orgs o on o.id = m.org_id
        where m.user_id = ${staff.userId}`,
     // Un accès en cours au plus par organisation (`uq_platform_grants_open`) ; rangés par date.
     grants: await sql<(AccessRow & { granted_by: string | null })[]>`
       select g.org_id, g.granted_by, to_json(g.granted_at) #>> '{}' as since,
-             o.slug, o.name, o.prefix, to_json(o.created_at) #>> '{}' as created_at
+             o.slug, o.name, o.prefix, to_json(o.created_at) #>> '{}' as created_at,
+             platform.second_factor_since(o.id) is not null as second_factor
         from platform.platform_grants g join platform.orgs o on o.id = g.org_id
-       where g.user_id = ${staff.userId} and g.revoked_at is null
+       where g.user_id = ${staff.userId} and g.revoked_at is null and (g.expires_at is null or g.expires_at > now())
        order by g.granted_at, g.id`,
   }))
+  const proven = db.secondFactor !== undefined
   const orgs = new Map<string, AdminOrg>()
   for (const grant of grants) {
-    orgs.set(grant.org_id, { ...orgFields(grant), access: "platform_access", role: null, since: grant.since, grantedBy: grant.granted_by })
+    orgs.set(grant.org_id, { ...orgFields(grant, proven), access: "platform_access", role: null, since: grant.since, grantedBy: grant.granted_by })
   }
   for (const member of memberships) {
-    orgs.set(member.org_id, { ...orgFields(member), access: "member", role: memberRole(member.role), since: member.since, grantedBy: null })
+    orgs.set(member.org_id, { ...orgFields(member, proven), access: "member", role: memberRole(member.role), since: member.since, grantedBy: null })
   }
   return [...orgs.values()].sort((a, b) => a.slug.localeCompare(b.slug))
 }
@@ -141,7 +150,8 @@ async function orgOverviews(db: PlatformDb, orgIds: readonly string[]): Promise<
            (select count(*)::int from platform.members m where m.org_id = o.id) as members,
            (select count(*)::int from platform.teams t where t.org_id = o.id) as teams,
            (select coalesce(json_agg(json_build_object('userId', g.user_id, 'grantedAt', g.granted_at) order by g.id), '[]')
-              from platform.platform_grants g where g.org_id = o.id and g.revoked_at is null) as accesses
+              from platform.platform_grants g where g.org_id = o.id and g.revoked_at is null
+                and (g.expires_at is null or g.expires_at > now())) as accesses
       from unnest(${orgIds}::uuid[]) as o(id)`)
   return new Map(rows.map(({ id, ...overview }) => [id, overview]))
 }
@@ -160,7 +170,7 @@ export async function listOrgOverviews(
   const shown = orgs.slice(0, max)
   const read = await orgOverviews(
     db,
-    shown.map((org) => org.id),
+    shown.filter((org) => !org.withheld).map((org) => org.id),
   )
   const overviews = new Map<string, OrgOverview>()
   for (const org of shown) {
@@ -198,8 +208,8 @@ export async function getOrg(db: PlatformDb, identity: Identity): Promise<OrgShe
   // L'organisation de l'identité, supprimée entre-temps.
   if (!org) throw new PlatformError("not_found", "Not found.")
   const revoked = platform.accesses
-    .filter((access) => access.revokedAt !== null)
-    .sort((a, b) => String(b.revokedAt).localeCompare(String(a.revokedAt)))
+    .filter((access) => !access.open)
+    .sort((a, b) => endOf(b).localeCompare(endOf(a)))
   return {
     slug: org.slug,
     name: org.name,
@@ -213,7 +223,7 @@ export async function getOrg(db: PlatformDb, identity: Identity): Promise<OrgShe
     rulesVersion: org.rules_version,
     administrators: directory.filter((person) => person.role === "admin").map((person) => ({ name: person.name, email: person.email })),
     contact,
-    accesses: [...platform.accesses.filter((access) => access.revokedAt === null), ...revoked.slice(0, REVOKED_SHOWN)],
+    accesses: [...platform.accesses.filter((access) => access.open), ...revoked.slice(0, REVOKED_SHOWN)],
   }
 }
 
@@ -243,14 +253,13 @@ export async function createConflict(
 /**
  * Crée une organisation cliente, en deux temps (AC15, AC16, N8) : les adresses et le premier administrateur sont
  * vérifiés dès le premier ; sans `confirm`, rien n'est écrit. Confirmé, `create_org` (E01-S04) pose l'organisation,
- * sa racine, son Contexte, `private`, l'accès du créateur (`creation`, fiche D2) et les adresses. Seule
+ * sa racine, son Contexte, `private`, l'accès du créateur (7 jours, avec le motif `reason`) et les adresses. Seule
  * l'équipe plateforme crée : décidé ici (`requireStaff`) avant toute autre requête, la porte qui
  * l'appelle ne suffisant pas (H123) ; le contrôle `is_staff()` de `create_org` en est la seconde barrière.
  * Avec le point de l'hôte (E09-S02, `org-creation.ts`) : ses adresses aux deux temps, contrôlées comme
  * la première, puis `created` une fois l'organisation créée.
- * Premier administrateur (décision du 2026-10-14, `first-admin.ts`) : l'appelant lui-même devient membre `admin` dans
- * la transaction de `create_org` (`claim_org_admin`) ; une autre adresse est invitée `admin` une fois l'organisation
- * créée, le lien ramenant à une de ses adresses (`origin` : celle du MCP admin appelé, pour le protocole et le port).
+ * Premier administrateur, facultatif (`first-admin.ts`, `acces-de-l-equipe-plateforme.md`) : quelqu'un du client, jamais
+ * l'équipe plateforme ; son adresse est invitée `admin` une fois l'organisation créée, le lien ramenant à une de ses adresses (`origin` : celle du MCP admin appelé, pour le protocole et le port).
  */
 export async function createOrg(
   db: PlatformDb,
@@ -258,13 +267,13 @@ export async function createOrg(
   input: unknown,
   { orgCreation, origin }: { orgCreation?: OrgCreationHook; origin: string },
 ): Promise<
-  | { created: false; org: OrgDraft; firstAdmin: FirstAdminPlan; addresses?: CreationAddresses }
-  | { created: true; org: OrgDraft & { id: string }; firstAdmin: FirstAdminOutcome; addresses?: CreationAddresses; setup?: AddressSetup[] | null }
+  | { created: false; org: OrgDraft; firstAdmin: FirstAdminPlan | null; addresses?: CreationAddresses }
+  | { created: true; org: OrgDraft & { id: string }; firstAdmin: FirstAdminOutcome | null; addresses?: CreationAddresses; setup?: AddressSetup[] | null }
 > {
   const parsed = orgCreateSchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
   await requireStaff(db, staff)
-  const { org: slug, name, prefix, host, admin_email: adminEmail, confirm } = parsed.data
+  const { org: slug, name, prefix, host, admin_email: adminEmail, reason, confirm } = parsed.data
   const draft: OrgDraft = { slug, name, prefix, host: host ?? null }
   const passed = host ? [host] : []
   const takenHost = await takenAddress(db, passed)
@@ -272,22 +281,17 @@ export async function createOrg(
   const addresses = orgCreation ? await applicationAddresses(db, orgCreation, slug, passed) : undefined
   const hosts = addresses?.hosts ?? passed
   const withAddresses = addresses ? { addresses } : {}
-  const plan = firstAdminPlan(staff, adminEmail, { slug, hosts, origin })
+  const plan = adminEmail === undefined ? null : await firstAdminPlan(db, staff, adminEmail, { slug, hosts, origin })
   if (confirm !== true) return { created: false, org: draft, firstAdmin: plan, ...withAddresses }
-  // Sa propre transaction : un refus de `create_org` la perd, et `createConflict` relit dans une autre. Le créateur
-  // nommé premier administrateur y devient membre : l'organisation n'existe jamais sans lui.
+  // Sa propre transaction : un refus de `create_org` la perd, et `createConflict` relit dans une autre.
   const [row] = await db
-    .tx(async (sql) => {
-      const created = await sql<{ id: string }[]>`
-        select platform.create_org(p_name => ${name}, p_slug => ${slug}, p_prefix => ${prefix}, p_hosts => ${hosts}::text[]) as id`
-      if (plan.self && created[0]) await claimOrgAdmin(sql, created[0].id)
-      return created
-    })
+    .tx((sql) => sql<{ id: string }[]>`
+        select platform.create_org(p_name => ${name}, p_slug => ${slug}, p_prefix => ${prefix}, p_hosts => ${hosts}::text[], p_reason => ${reason}) as id`)
     .catch(async (error: { code?: string; message?: string }) => {
       throw (await createConflict(db, error, draft, hosts)) ?? fromDatabaseError(error, `createOrg: create_org by ${staff.userId}`)
     })
   const org = { ...draft, id: row.id }
-  const firstAdmin = await firstAdminOf(db, staff, slug, plan)
+  const firstAdmin = plan && (await firstAdminOf(db, staff, slug, plan))
   if (!orgCreation) return { created: true, org, firstAdmin }
   return { created: true, org, firstAdmin, ...withAddresses, setup: await setupAddresses(orgCreation, slug, hosts) }
 }
@@ -296,12 +300,11 @@ export async function createOrg(
 export type FirstAdminOutcome = AdminNamed | { email: string; self: false; outcome: "invitation_failed"; failure: string }
 
 /**
- * Le premier administrateur d'une organisation créée : l'appelant, déjà membre (`create_org`) ; sinon l'invitation, par
- * l'accès `creation` de l'appelant (`resolveAdminOrg`). L'organisation reste créée quand l'invitation échoue : le refus
+ * Le premier administrateur d'une organisation créée : son invitation, par l'accès que la création a ouvert à l'appelant
+ *  (`resolveAdminOrg`). L'organisation reste créée quand l'invitation échoue : le refus
  * est rendu dans le résultat, jamais levé, pour que la création ne se rejoue pas sur un slug pris.
  */
 async function firstAdminOf(db: PlatformDb, staff: StaffCaller, slug: string, plan: FirstAdminPlan): Promise<FirstAdminOutcome> {
-  if (plan.self) return { email: plan.email, self: true, outcome: "joined" }
   try {
     return await inviteAdmin(db, await resolveAdminOrg(db, staff, slug), plan.email, plan.link)
   } catch (error) {

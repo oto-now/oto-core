@@ -17,8 +17,11 @@ import type { Json } from "../database"
 import type { PlatformDb } from "../db"
 import { inTransaction } from "../errors"
 import { INSTANT } from "../feedback"
-import { displayArgs, errorCode, errorFor, hidesContent, targetFor, type JournalReader } from "../journal-rows"
-import { requireStaff, staffDirectory, type StaffCaller } from "./context"
+import { displayArgs, errorCode, errorFor, hidesContent, hidesRefusal, spaceOnly, targetFor, type JournalReader } from "../journal-rows"
+import { isShownLine, isStartedLine } from "../journal-marks"
+import { opNamed, toolNamed } from "../journal-refusal"
+import { withheldLines, type Withheld } from "../journal-access"
+import { requireStaff, resolveAdminOrg, staffDirectory, type StaffCaller } from "./context"
 import { listOrgs } from "./orgs"
 
 /** Lignes par page (N7). */
@@ -38,13 +41,17 @@ type LogRow = {
   org_id: string | null
   target: string | null
   is_error: boolean
+  started: boolean
   error: string | null
   duration_ms: number | null
   args: Json | null
 }
 
-/** `orgId`, `userId` : l'organisation et la personne déjà résolues par la porte ; `days` : la fenêtre. */
-export type AdminLogFilters = { orgId?: string; userId?: string; days: number; code?: string; cursor?: string }
+/**
+ * `orgId`, `userId` : l'organisation et la personne déjà résolues par la porte ; `days` : la fenêtre ; `opsOf` : les opérations
+ * d'un outil, les seules qu'une ligne montre.
+ */
+export type AdminLogFilters = { orgId?: string; userId?: string; days: number; code?: string; cursor?: string; opsOf: (tool: string) => readonly string[] }
 
 export type AdminLogEntry = {
   id: number
@@ -60,6 +67,8 @@ export type AdminLogEntry = {
   org: string | null
   target: string | null
   isError: boolean
+  /** Un geste commencé dont la fin est inconnue (`journal-marks.ts`) : ni réussi, ni refusé ; absent sinon. */
+  unfinished?: boolean
   error: string | null
   durationMs: number | null
   /** Les arguments masqués puis coupés, pour une session (`code`) seulement. */
@@ -72,7 +81,14 @@ export type AdminLogEntry = {
 }
 
 /** Une page, sa suite, et un curseur après toute ligne servie : la porte coupe sous le plafond de 45 000 caractères. */
-export type AdminLogPage = { entries: AdminLogEntry[]; nextCursor: string | null; restarted: boolean; cursorAfter: (entry: AdminLogEntry) => string }
+export type AdminLogPage = {
+  entries: AdminLogEntry[]
+  nextCursor: string | null
+  restarted: boolean
+  /** Des lignes d'organisations qui exigent un second facteur, que cette connexion n'a pas prouvé, sont tues. */
+  withheld: boolean
+  cursorAfter: (entry: AdminLogEntry) => string
+}
 
 type Cursor = { ts: string; id: number }
 
@@ -94,6 +110,26 @@ function decodeCursor(value: string): Cursor | null {
   }
 }
 
+const targetOf = (reader: JournalReader, row: LogRow) => (row.target === null ? null : targetFor(reader, row.user_id, row.target))
+
+/**
+ * Les gestes d'un autre membre sur une page (`admin_node`) que l'appelant n'ouvre pas aujourd'hui (`withheldLines`), chaque
+ * organisation jugée sous son identité ; dans une organisation où il n'agit pas, il n'en ouvre aucune.
+ */
+async function withheldPages(db: PlatformDb, caller: StaffCaller, rows: readonly LogRow[], slugs: ReadonlyMap<string, string>): Promise<Withheld> {
+  const gestures = rows.filter((row) => row.tool === "admin_node" && row.user_id !== caller.userId)
+  const [content, target] = [new Set<number>(), new Set<number>()]
+  for (const org of new Set(gestures.map((row) => row.org_id))) {
+    const lines = gestures.filter((row) => row.org_id === org).map((row) => ({ ...row, tool: "admin_node" }))
+    const slug = org === null ? undefined : slugs.get(org)
+    const ids = lines.map((line) => line.id)
+    const found = slug === undefined ? { content: ids, target: ids } : await withheldLines(db, await resolveAdminOrg(db, caller, slug), lines)
+    for (const id of found.content) content.add(id)
+    for (const id of found.target) target.add(id)
+  }
+  return { content, target }
+}
+
 /**
  * Les lignes du journal admin sur `days` jours (AC16), filtrées par organisation, personne et session,
  * triées par `ts` puis `id` décroissants, 50 à partir du curseur composite. L'appelant est de l'équipe
@@ -102,54 +138,64 @@ function decodeCursor(value: string): Cursor | null {
  * l'espace personnel d'autrui perd arguments et message, sa cible coupée (fiche D44, fonctions de M14),
  * pour un lecteur sans espace personnel : le journal admin couvre toutes les organisations, un `handle`
  * n'en vaut qu'une ; ses propres lignes restent entières. Un code mal formé ne désigne aucune session ;
- * un curseur illisible fait repartir la liste du début.
+ * un curseur illisible fait repartir la liste du début. Sans second facteur prouvé, les lignes des organisations qui
+ * l'exigent sont tues, et la page le dit (`withheld`).
  */
 export async function listAdminLog(db: PlatformDb, staff: StaffCaller, filters: AdminLogFilters): Promise<AdminLogPage> {
   const caller = await requireStaff(db, staff)
   const cursor = filters.cursor === undefined ? null : decodeCursor(filters.cursor)
   const restarted = filters.cursor !== undefined && cursor === null
   const code = filters.code?.trim().toUpperCase()
-  if (code !== undefined && !CTX_PATTERN.test(code)) return { entries: [], nextCursor: null, restarted, cursorAfter }
+  if (code !== undefined && !CTX_PATTERN.test(code)) return { entries: [], nextCursor: null, restarted, withheld: false, cursorAfter }
   const since = new Date(Date.now() - filters.days * DAY_MS)
-  const data = await inTransaction(db, "listAdminLog: admin_journal", async (sql) => {
-    const read = await sql<{ row: LogRow }[]>`
-      select (select to_json(r) from (select j.id, j.ts, j.user_id, j.method, j.ctx, j.tool, j.op, j.org_id, j.target,
-                                             j.is_error, j.error, j.duration_ms, j.args) r) as row
-        from platform.admin_journal j
-       where j.ts >= ${since}
+  const { data, withheld } = await inTransaction(db, "listAdminLog: admin_journal", async (sql) => {
+    // Une organisation qui exige un second facteur ne se lit pas par le journal non plus : le filtre est dans la requête, avant la page.
+    const wanted = sql`j.ts >= ${since} and ${isShownLine(sql, "admin_journal")}
          ${filters.orgId ? sql`and j.org_id = ${filters.orgId}` : sql``}
          ${filters.userId ? sql`and j.user_id = ${filters.userId}` : sql``}
-         ${code ? sql`and j.ctx = ${code}` : sql``}
+         ${code ? sql`and j.ctx = ${code}` : sql``}`
+    const closed = sql`j.org_id is not null and platform.second_factor_since(j.org_id) is not null`
+    const read = await sql<{ row: LogRow }[]>`
+      select (select to_json(r) from (select j.id, j.ts, j.user_id, j.method, j.ctx, j.tool, j.op, j.org_id, j.target,
+                                             j.is_error, ${isStartedLine(sql)} as started, j.error, j.duration_ms, j.args) r) as row
+        from platform.admin_journal j
+       where ${wanted} ${db.secondFactor ? sql`` : sql`and not (${closed})`}
          ${cursor ? sql`and (j.ts, j.id) < (${cursor.ts}::text::timestamptz, ${cursor.id})` : sql``}
        order by j.ts desc, j.id desc
        limit ${ADMIN_LOG_PAGE + 1}`
-    return read.map(({ row }) => row)
+    const [hidden] = db.secondFactor ? [] : await sql<{ some: boolean }[]>`select exists (select 1 from platform.admin_journal j where ${wanted} and ${closed}) as some`
+    return { data: read.map(({ row }) => row), withheld: hidden?.some === true }
   })
   const rows = data.slice(0, ADMIN_LOG_PAGE)
   const [staffList, orgs] = await Promise.all([staffDirectory(db), listOrgs(db, caller)])
   const emails = new Map(staffList.map((entry) => [entry.userId, entry.email]))
   const slugs = new Map(orgs.map((org) => [org.id, org.slug]))
   const reader: JournalReader = { userId: caller.userId, handle: null }
+  const pages = await withheldPages(db, caller, rows, slugs)
   const entries = rows.map((row): AdminLogEntry => {
-    const hidden = hidesContent(reader, row, row.args)
+    const hidden = pages.content.has(row.id) || hidesContent(reader, row, row.args)
     const entry: AdminLogEntry = {
       id: row.id,
       ts: row.ts,
       email: row.user_id ? (emails.get(row.user_id) ?? null) : null,
       method: row.method,
       tool: row.tool,
-      op: row.op,
+      op: row.op === null ? null : opNamed(row.op, filters.opsOf(row.tool ?? "")),
       ctx: row.ctx,
       orgId: row.org_id,
       org: row.org_id ? (slugs.get(row.org_id) ?? null) : null,
-      target: row.target === null ? null : targetFor(reader, row.user_id, row.target),
+      target: pages.target.has(row.id) ? spaceOnly(targetOf(reader, row)) : targetOf(reader, row),
       isError: row.is_error,
+      ...(row.started ? { unfinished: true } : {}),
       error: hidden ? errorCode(row.error) : errorFor(reader, row.user_id, row.error),
       durationMs: row.duration_ms,
       ...(code ? { args: hidden ? null : displayArgs(row.args) } : {}),
     }
-    return hidden ? { ...entry, hidden: true } : entry
+    if (!hidden) return entry
+    // Un refus d'avant la règle : sa cible et le nom d'un outil inconnu sont du texte de l'appel.
+    if (!hidesRefusal(reader, row, row.args)) return { ...entry, hidden: true }
+    return { ...entry, hidden: true, target: null, tool: row.tool === null ? null : toolNamed(row.tool) }
   })
   const last = entries.at(-1)
-  return { entries, nextCursor: data.length > ADMIN_LOG_PAGE && last ? cursorAfter(last) : null, restarted, cursorAfter }
+  return { entries, nextCursor: data.length > ADMIN_LOG_PAGE && last ? cursorAfter(last) : null, restarted, withheld, cursorAfter }
 }

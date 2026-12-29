@@ -5,7 +5,7 @@ import * as z from "zod/v4"
 import { ADMIN_CTX_MS, ADMIN_SESSION_FAILED, staffDirectory, type StaffEntry } from "../../../server/admin/context"
 import { listOrgOverviews, listOrgs, type AdminOrg } from "../../../server/admin/orgs"
 import { ADMIN_OPS } from "../inputs"
-import { day, listLines, MAX_LIST_LINES, plural, renderHelp, type AdminOutput, type OpCall, type OpTable } from "../ops"
+import { day, listLines, MAX_LIST_LINES, plural, renderHelp, WITHHELD_ORG, type AdminOutput, type OpCall, type OpTable } from "../ops"
 import { ADMIN_TOOL_KEYS } from "../tools"
 
 /** Organisations nommées par `op ctx` ; toutes sont dans `op orgs` (AC12). */
@@ -40,7 +40,7 @@ function sessionData(call: OpCall, me: StaffEntry | undefined, orgs: AdminOrg[])
     orgs: orgs.slice(0, MAX_LIST_LINES).map((org) => ({
       slug: org.slug,
       name: org.name,
-      prefix: org.prefix,
+      ...(org.withheld ? { withheld: true } : { prefix: org.prefix }),
       access: org.access,
       ...(org.role ? { role: org.role } : {}),
       since: org.since,
@@ -85,6 +85,7 @@ async function listReach(call: OpCall): Promise<AdminOutput> {
   if (orgs.length === 0) return { text: `${ctxLine(call.ctx)}\n${NO_ORGANISATION}`, data: sessionData(call, me, orgs), nextActions: NEXT }
   const emails = new Map(staff.map((entry) => [entry.userId, entry.email]))
   const line = (org: AdminOrg) => {
+    if (org.withheld) return `- ${org.slug} · ${org.name} · ${reach(org)} · ${WITHHELD_ORG}`
     const addresses = plural(overviews.get(org.id)?.hosts.length ?? 0, "address", "addresses")
     const granter = org.grantedBy ? emails.get(org.grantedBy) : undefined
     const by = granter ? ` (granted by ${granter})` : ""
@@ -106,6 +107,7 @@ export const CONTEXT_OPS: OpTable = {
     schema: noField,
     org: "none",
     twoStep: false,
+    reads: true,
     summary: "Opens an admin session (the default): who you are, the organisations you can act on, the admin tools and their operations.",
     example: {},
     refusals: [`internal: ${ADMIN_SESSION_FAILED}`],
@@ -115,6 +117,7 @@ export const CONTEXT_OPS: OpTable = {
     schema: noField,
     org: "none",
     twoStep: false,
+    reads: true,
     summary: "Opens an admin session and lists all the organisations you can act on, with how you reach each one and since when.",
     example: {},
     refusals: [`internal: ${ADMIN_SESSION_FAILED}`],
@@ -124,6 +127,7 @@ export const CONTEXT_OPS: OpTable = {
     schema: noField,
     org: "none",
     twoStep: false,
+    reads: true,
     summary: "Opens an admin session and gives the fields of each operation of admin_context.",
     example: {},
     refusals: [],

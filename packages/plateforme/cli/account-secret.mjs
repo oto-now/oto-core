@@ -6,7 +6,7 @@
  * `--setting nom=valeur`. La saisie fusionne avec ce qui est posé : un champ absent est gardé, `null` ou vide l'efface
  * (un secret à l'ancien format, d'un seul champ sans nom, est remplacé par les champs donnés). Chiffré ici par le format
  * du coffre (`vault.mjs`, clé `PLATFORM_VAULT_KEY`), écrit dans `accounts` par une connexion d'administration, le jeton
- * d'un échange effacé. La commande ne connaît pas la déclaration de l'application : elle contrôle la forme des noms et
+ * d'un échange effacé ; un champ saisi lève aussi la marque « clé refusée », qui arrêterait un compte à session. La commande ne connaît pas la déclaration de l'application : elle contrôle la forme des noms et
  * des valeurs, l'appel refuse ensuite un champ manquant ou un réglage invalide. Rien du secret, du chiffré, de la clé
  * ni du mot de passe de l'URL n'est jamais écrit. TLS sauf `sslmode` écrit dans l'URL (`ssl-option.mjs`).
  */
@@ -124,10 +124,12 @@ export async function setAccountSecretCommand({ dbUrl, account, settings: pairs 
     const merged = 'fields' in opened ? mergeCredential(opened.fields, fields) : mergeCredential({}, fields)
     const ciphertext = keepsV1 ? row.secret_ciphertext : Object.keys(merged).length > 0 ? sealCredential(keys[0], account, merged) : null
     const names = keepsV1 ? [] : Object.keys(merged).sort()
+    const entered = values.some((value) => value !== '')
     const updated = await sql`
       update platform.accounts
          set secret_ciphertext = ${ciphertext}, secret_fields = ${names}::text[], settings = ${sql.json(mergeCredential(row.settings ?? {}, settings))},
-             secret_updated_at = now(), token_ciphertext = null, token_expires_at = null, token_obtained_at = null
+             secret_updated_at = now(), token_ciphertext = null, token_expires_at = null, token_obtained_at = null,
+             health = case when ${entered} and health -> 'mark' ->> 'reason' = 'credential_rejected' then health - 'mark' else health end
        where id = ${account} and secret_updated_at is not distinct from ${row.secret_updated_at}::text::timestamptz
        returning id`
     if (updated.length === 0) {

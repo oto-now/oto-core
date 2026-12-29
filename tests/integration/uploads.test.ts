@@ -271,7 +271,7 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
         select f.id, f.status, f.size::int as size, f.mime from platform.files f join platform.nodes n on n.id = f.node_id
          where n.org_id = ${o.org.id} and n.path = ${path}`
       const [line] = await fx.admin<JournalEntry[]>`
-        select tool, method, target, args, is_error, ctx, user_id from platform.journal where org_id = ${o.org.id} and tool = 'uploads' and target = ${path}`
+        select tool, method, target, args - '_started' as args, is_error, ctx, user_id from platform.journal where org_id = ${o.org.id} and method = 'api' and tool = 'uploads' and target = ${path}`
       const node = await nodeOf(path)
 
       expect({ status: sent.status, type: sent.type, cache: sent.cache, robots: sent.robots }).toEqual({
@@ -444,6 +444,19 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
       expect(wide.status, wide.text).toBe(200)
       expect([long.status, long.text.startsWith("too_large: ")]).toEqual([413, true])
       expect([lines.status, lines.text.startsWith("too_large: ")]).toEqual([413, true])
+    })
+
+    it("should refuse a markdown file and a CSV over what a page or a table can hold before reading them into blocks or columns", async () => {
+      const lea = await conversation(as("lea"))
+      const path = `ventes/f_grand_${hex(3)}`
+      const link = async (kind: string) => tokenOf((await lea.link({ path, mode: "create", title: "G", summary: "Grand.", kind })).text)
+      const answers = [await send(await link("md"), "- a\n".repeat(150_000)), await send(await link("csv"), "a,b\n".repeat(200_000)), await send(await link("csv"), ",".repeat(500_000))]
+
+      expect(answers.map(({ status, text }) => [status, text])).toEqual([
+        [413, "too_large: The markdown file holds too many lines; a page holds at most 300,000 characters: split it into several files. Nothing was written.\n"],
+        [413, "too_large: Nothing was written: 199,999 lines; 5,000 at most per import: split it into several files, each starting with the header line.\n"],
+        [413, "too_large: Nothing was written: 500,001 columns; 100 at most: keep only the columns the table needs, or split it into several files.\n"],
+      ])
     })
   })
 
@@ -631,7 +644,7 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
       const path = `ventes/f_stockage_${hex(3)}`
       expect((await claire.write({ path, title: "Stockage", summary: "Une page.", ops: [{ op: "add_section", section: "A", text: "T." }] })).isError).toBe(false)
       vi.spyOn(console, "error").mockImplementation(() => undefined)
-      source.fetched = { bytes: bytesOf("12345678"), type: null }
+      source.fetched = { bytes: bytesOf("%PDF-1.7"), type: null }
       const attach = async (name: string) => (await claire.link({ path, kind: "file", mode: "attach", name, base_revision: 1, source_url: "https://files.example.org/f" })).text
 
       memory.failing.add("uploadUrl")
@@ -657,6 +670,14 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
         "s.pdf could not be stored: the file storage kept 3 bytes instead of 8. Nothing was attached. Ask for a new upload link and send it again.",
       ])
       expect((await blocksOf(path, "published")).map((block) => block.type)).toEqual(["heading", "paragraph"])
+    })
+
+    it("should refuse a file whose content is not of the type of its name before it creates the page", async () => {
+      const lea = await conversation(as("lea"))
+      const path = `ventes/f_contenu_${hex(3)}`
+      source.fetched = { bytes: bytesOf("<!doctype html><p>Connexion</p>"), type: null }
+      const refused = await lea.link({ path, kind: "file", mode: "create", name: "rapport.pdf", title: "Rapport", summary: "Le rapport.", source_url: "https://files.example.org/r.pdf" })
+      expect({ isError: refused.isError, says: refused.text.includes("a .pdf file must hold a PDF"), node: await nodeOf(path) }).toEqual({ isError: true, says: true, node: await nodeOf(`${path}_absente`) })
     })
 
     it("should remove the page a failed create made, so a new link creates it, and keep a page that received something meanwhile or is not its own (FB-0012)", async () => {

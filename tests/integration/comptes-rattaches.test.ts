@@ -17,9 +17,11 @@ import { startHostedLink } from "../../packages/plateforme/server/connectors/hos
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import type { Fetch } from "../../packages/plateforme/server/connectors/http"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
+import type { Tx } from "../../packages/plateforme/server/sql"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import { resolveIdentity, type Identity } from "../../packages/plateforme/server/identity"
 import { fakeHostedLinks, hostedConnector, type FakeHostedAccount } from "../factories/described-connector"
+import { outcomes } from "../helpers/issues-du-journal"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
 import { createLocalFixtures, type LocalFixtures } from "../helpers/session-locale"
@@ -123,7 +125,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     await start(caller, org)
     const request = await lastRequest(caller, org)
     fake.state.accounts = [...extra, { id, createdAt: near(request, 1), probe: "alive", who: who(caller) }]
-    return back(caller, { request: request.id }, org)
+    return back(caller, { request: request.id, account_id: id }, org)
   }
 
   const accountsOf = (caller: Caller, org = o) =>
@@ -131,9 +133,9 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
       select id, label, owner_kind, mode, status, linked_id from platform.accounts
        where org_id = ${org.org.id} and connector = ${CONNECTOR} and owner_user_id = ${o.people[caller].id} order by created_at`
   const linkedRows = (id: string) => admin<{ org_id: string; owner_user_id: string }[]>`select org_id, owner_user_id from platform.accounts where connector = ${CONNECTOR} and linked_id = ${id}`
-  const journal = (tool: string, org = o) =>
-    admin<{ target: string | null; is_error: boolean; error: string | null; args: unknown }[]>`
-      select target, is_error, error, args from platform.journal where org_id = ${org.org.id} and tool = ${tool} order by id`
+  const journal = async (tool: string, org = o) =>
+    outcomes(await admin<{ method: string; target: string | null; is_error: boolean; error: string | null; args: unknown }[]>`
+      select method, target, is_error, error, args from platform.journal where org_id = ${org.org.id} and tool = ${tool} order by id`)
   const outcome = (location: URL) => [location.pathname, location.searchParams.get("hosted"), location.searchParams.get("reason") ?? location.searchParams.get("account")]
 
   beforeAll(async () => {
@@ -216,7 +218,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
       const request = await lastRequest("lea")
       fake.state.accounts = [{ id: accountId("lea"), createdAt: near(request, 1), probe: "alive", who: who("lea") }]
       await block("inactive")
-      const location = await back("lea", { request: request.id })
+      const location = await back("lea", { request: request.id, account_id: fake.state.accounts[0].id })
       expect([location.pathname, location.searchParams.get("hosted"), location.searchParams.get("reason")]).toEqual(["/mes-comptes", "failed", "not_enabled"])
       expect(fake.calls.map((call) => call.method)).toEqual(["createLink"])
 
@@ -227,7 +229,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
         await block("inactive")
         return probe(id)
       })
-      const late = await back("lea", { request: request.id })
+      const late = await back("lea", { request: request.id, account_id: fake.state.accounts[0].id })
       expect([late.searchParams.get("hosted"), late.searchParams.get("reason")]).toEqual(["failed", "not_enabled"])
       expect(fake.calls.map((call) => call.method)).toContain("probe")
       expect(await accountsOf("lea")).toEqual([])
@@ -262,7 +264,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
       const request = await lastRequest("lea")
       const id = accountId("lea")
       fake.state.accounts = [{ id, createdAt: near(request, 1), probe: "alive", who: who("lea") }]
-      expect((await back("lea", { request: request.id })).searchParams.get("hosted")).toBe("connected")
+      expect((await back("lea", { request: request.id, account_id: fake.state.accounts[0].id })).searchParams.get("hosted")).toBe("connected")
       const result = await callFunction(lea.db, lea.identity, { function: `${CONNECTOR}.list_contacts` }, { origin: origin(o) })
       expect([result.status, result.account?.label]).toEqual(["done", label("lea")])
     } finally {
@@ -276,7 +278,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     await start("lea", o, { connector: CONNECTOR })
     const request = await lastRequest("lea")
     fake.state.accounts = [{ id: accountId("lea"), createdAt: near(request, 1), probe: "alive", who: who("lea") }]
-    expect((await back("lea", { request: request.id })).searchParams.get("hosted")).toBe("connected")
+    expect((await back("lea", { request: request.id, account_id: fake.state.accounts[0].id })).searchParams.get("hosted")).toBe("connected")
     const [account] = await accountsOf("lea")
     const reached = () => [fake.calls.length, sent.length]
     try {
@@ -317,11 +319,14 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     await start("lea", o, { connector: CONNECTOR, return_to: "/dossiers/42?tab=pieces" })
     const request = await lastRequest("lea")
     fake.state.accounts = [{ id, createdAt: near(request, 1), probe: "alive", who: who("lea") }]
-    const location = await back("lea", { request: request.id })
+    const location = await back("lea", { request: request.id, account_id: id })
     expect([location.origin, location.pathname, Object.fromEntries(location.searchParams)]).toEqual([origin(o), "/dossiers/42", { tab: "pieces", hosted: "connected", account: label("lea") }])
     expect(await accountsOf("lea")).toEqual([{ id: expect.any(String), label: label("lea"), owner_kind: "user", mode: "reel", status: "active", linked_id: id }])
     expect((await lastRequest("lea")).consumed_at).not.toBeNull()
     expect((await journal("GET hosted-link/callback")).at(-1)).toMatchObject({ target: label("lea"), is_error: false, args: null })
+    // Le retour crée le compte : inscrit avant de partir, sans rien de ce que le tiers a passé.
+    const begun = await admin<{ args: unknown }[]>`select args from platform.journal where org_id = ${o.org.id} and tool = 'GET hosted-link/callback' and method = 'api:started' order by id`
+    expect(begun.at(-1)?.args).toEqual({ _started: expect.any(String) })
 
     // Son propre compte sert sans être nommé (§ Compte rattaché, À l'appel).
     const lea = person("lea", o)
@@ -398,7 +403,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const id = accountId("lea")
     const tryWith = async (createdAt: string | null) => {
       fake.state.accounts = [{ id, createdAt, probe: "alive", who: who("lea") }]
-      return outcome(await back("lea", { request: request.id }))
+      return outcome(await back("lea", { request: request.id, account_id: id }))
     }
     expect(await tryWith(near(request, -10))).toEqual(["/admin/connectors", "failed", "no_candidate"])
     expect(await tryWith(null)).toEqual(["/admin/connectors", "failed", "no_candidate"])
@@ -475,13 +480,13 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const request = await lastRequest("lea")
     const id = accountId("lea")
     fake.state.accounts = [{ id, createdAt: near(request, 1), probe: "dead" }]
-    const dead = await back("lea", { request: request.id })
+    const dead = await back("lea", { request: request.id, account_id: id })
     fake.state.accounts = [{ id, createdAt: near(request, 1), probe: "unavailable" }]
-    const unavailable = await back("lea", { request: request.id })
+    const unavailable = await back("lea", { request: request.id, account_id: id })
     fake.state.accounts = [{ id, createdAt: near(request, 1), probe: "throws" }]
-    const thrown = await back("lea", { request: request.id })
+    const thrown = await back("lea", { request: request.id, account_id: id })
     fake.state.fail = "listAccounts"
-    const listing = await back("lea", { request: request.id })
+    const listing = await back("lea", { request: request.id, account_id: id })
     expect([outcome(dead), outcome(unavailable), outcome(thrown), outcome(listing)]).toEqual([
       ["/admin/connectors", "failed", "candidates_dead"],
       ["/admin/connectors", "failed", "upstream_error"],
@@ -556,32 +561,58 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     }
     expect(fake.calls).toEqual([])
     const absent = await back("lea", { request: request.id, account_id: accountId("absent") })
-    const ambiguous = await back("lea", { request: request.id })
-    expect([outcome(absent), outcome(ambiguous)]).toEqual([
+    const unnamed = await back("lea", { request: request.id })
+    expect([outcome(absent), outcome(unnamed)]).toEqual([
       ["/admin/connectors", "failed", "no_candidate"],
-      ["/admin/connectors", "failed", "ambiguous_candidates"],
+      ["/admin/connectors", "failed", "no_candidate"],
     ])
-    expect(fake.calls.filter((call) => call.method === "probe").every((call) => call.input === one || call.input === two)).toBe(true)
+    expect(fake.calls.filter((call) => call.method === "probe")).toEqual([])
     const hinted = await back("lea", { request: request.id, account_id: one })
     expect(outcome(hinted)).toEqual(["/admin/connectors", "connected", label("lea")])
     expect(hinted.toString()).not.toContain(one)
     expect(await accountsOf("lea")).toMatchObject([{ linked_id: one }])
   })
 
-  it("should say ambiguous when another person's open request could cover the only candidate, and link once it cannot", async () => {
+  it("should link the account the return names while another person's request is open, and refuse it unnamed at the write", async () => {
     await start("claire")
     const claires = await lastRequest("claire")
     await start("lea")
     const request = await lastRequest("lea")
     const id = accountId("lea")
+    // Au point d'écriture : sans que le serveur dise l'identifiant nommé au retour, la demande de l'autre refuse.
+    const lea = person("lea", o)
+    const at = (run: (sql: Tx) => Promise<{ refusal: string | null }[]>) => lea.db.tx(run, "server")
+    expect(await at((sql) => sql<{ refusal: string | null }[]>`select refusal from platform.link_hosted_account(${request.id}::uuid, ${id}, now(), ${label("lea")}, null::integer, false)`)).toEqual([{ refusal: "ambiguous_candidates" }])
+    expect(await at((sql) => sql<{ refusal: string | null }[]>`select refusal from platform.link_hosted_account(${request.id}::uuid, ${id}, now(), ${label("lea")}, null::integer, null::boolean)`)).toEqual([{ refusal: "ambiguous_candidates" }])
+    expect(await at((sql) => sql<{ refusal: string | null }[]>`select refusal from platform.link_hosted_account(${request.id}::uuid, ${id}, now(), ${label("lea")}, null::integer)`)).toEqual([{ refusal: "ambiguous_candidates" }])
     fake.state.accounts = [{ id, createdAt: near(request, 1), probe: "alive", who: who("lea") }]
-    const covered = await back("lea", { request: request.id })
-    expect(outcome(covered)).toEqual(["/admin/connectors", "failed", "ambiguous_candidates"])
-    const lines = await journal("GET hosted-link/callback")
-    expect(lines.at(-1)?.error).toBe(`conflict: Several ${LABEL} accounts could match this request. Nothing was saved; connect the account again in a few minutes. (ambiguous_candidates)`)
-    // Une demande de l'autre personne posée plus de 5 minutes après la création du compte ne le couvre pas.
-    await admin`update platform.hosted_link_requests set created_at = ${near(request, 7)}::timestamptz, expires_at = ${near(request, 60)}::timestamptz where id = ${claires.id}`
-    expect(outcome(await back("lea", { request: request.id }))).toEqual(["/admin/connectors", "connected", label("lea")])
+    expect(outcome(await back("lea", { request: request.id, account_id: id }))).toEqual(["/admin/connectors", "connected", label("lea")])
+    // Le compte de Léa n'est plus à prendre, et la demande de Claire reste ouverte.
+    expect(outcome(await back("claire", { request: claires.id, account_id: id }))).toEqual(["/admin/connectors", "failed", "forbidden"])
+    expect((await lastRequest("claire")).consumed_at).toBeNull()
+  })
+
+  it("should require the account id on a first link, and link two people who connect at the same time, each to their own", async () => {
+    await start("lea")
+    await start("claire", o2)
+    const [leas, claires] = [await lastRequest("lea"), await lastRequest("claire", o2)]
+    const [hers, theirs] = [accountId("lea"), accountId("claire")]
+    fake.state.accounts = [
+      { id: hers, createdAt: near(leas, 1), probe: "alive", who: who("lea") },
+      { id: theirs, createdAt: near(claires, 1), probe: "alive", who: who("claire") },
+    ]
+    expect(outcome(await back("lea", { request: leas.id }))).toEqual(["/admin/connectors", "failed", "no_candidate"])
+    expect((await journal("GET hosted-link/callback")).at(-1)?.error?.split(":")[0]).toBe("not_found")
+    expect([await accountsOf("lea"), (await lastRequest("lea")).consumed_at]).toEqual([[], null])
+    const both = await Promise.all([back("lea", { request: leas.id, account_id: hers }), back("claire", { request: claires.id, account_id: theirs }, o2)])
+    expect(both.map(outcome)).toEqual([
+      ["/admin/connectors", "connected", label("lea")],
+      ["/admin/connectors", "connected", label("claire")],
+    ])
+    expect([await linkedRows(hers), await linkedRows(theirs)]).toEqual([
+      [{ org_id: o.org.id, owner_user_id: o.people.lea.id }],
+      [{ org_id: o2.org.id, owner_user_id: o.people.claire.id }],
+    ])
   })
 
   it("should let only one of two concurrent links of the same id win", async () => {
@@ -591,7 +622,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     await start("lea")
     const second = await lastRequest("lea")
     fake.state.accounts = [{ id, createdAt: near(first, 1), probe: "alive", who: who("lea") }]
-    const both = await Promise.all([back("lea", { request: first.id }), back("lea", { request: second.id })])
+    const both = await Promise.all([back("lea", { request: first.id, account_id: id }), back("lea", { request: second.id, account_id: id })])
     // La seconde attend la première sans interblocage, puis trouve sa demande consommée.
     expect(both.map((location) => location.searchParams.get("reason") ?? location.searchParams.get("hosted")).sort()).toEqual(["connected", "not_found"])
     expect(await linkedRows(id)).toHaveLength(1)
@@ -687,7 +718,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect([plain.code, plain.message]).toEqual(["not_found", `Unknown function ${CONNECTOR}.post_entry: it engages or destroys, so it is served as ${served}. Call ${served}.`])
     expect(sent.filter((request) => request.url.endsWith("/entries"))).toHaveLength(1)
     const lines = await admin<{ target: string | null; is_error: boolean }[]>`
-      select target, is_error from platform.journal where org_id = ${o.org.id} and tool = 'call' and target like ${`%post_entry`} order by id`
+      select target, is_error from platform.journal where org_id = ${o.org.id} and method = 'api' and tool = 'call' and target like ${`%post_entry`} order by id`
     expect(lines.slice(-2)).toEqual([{ target: served, is_error: false }, { target: `${CONNECTOR}.post_entry`, is_error: true }])
   })
 })

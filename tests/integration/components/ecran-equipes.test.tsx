@@ -44,11 +44,12 @@ const MEMBRES: MemberView[] = [
 ]
 
 const EQUIPES: TeamView[] = [
-  { id: SUPPORT, slug: "support", name: "Support", leadName: null, members: [{ userId: CLAIRE, name: "Claire Morel", email: "claire@demo.test", role: "member" }] },
+  { id: SUPPORT, slug: "support", name: "Support", folder: "support", leadName: null, members: [{ userId: CLAIRE, name: "Claire Morel", email: "claire@demo.test", role: "member" }] },
   {
     id: VENTES,
     slug: "ventes",
     name: "Ventes",
+    folder: "ventes",
     leadName: "Ada Martin",
     members: [
       { userId: ADA, name: "Ada Martin", email: "ada@demo.test", role: "lead" },
@@ -271,6 +272,15 @@ describe("EcranEquipes people table (AC4 to AC7, AC-d1)", () => {
 
     const tableau = screen.getByRole("table", { name: "Les personnes de Démo" })
     expect(within(tableau).getAllByRole("columnheader").map((entete) => entete.textContent)).toEqual(["Personne", "Rôle", "Dernière connexion", "Actions"])
+  })
+
+  it("should mark a person of the platform team for every member, and nobody else", () => {
+    for (const moi of [ADMIN, SIMPLE_MEMBRE]) {
+      rendre({ moi, membres: { data: MEMBRES.map((membre) => (membre.userId === CLAIRE ? { ...membre, platformTeam: true as const } : membre)) } })
+      const marquees = lignes("Les personnes de Démo").filter((ligne) => within(ligne).queryByText("Équipe Oto") !== null)
+      expect(marquees.map((ligne) => cellules(ligne)[0])).toEqual([expect.stringContaining("Claire Morel")])
+      cleanup()
+    }
   })
 
   it("should sort by name in the order of the address, and ask the host for the other order", () => {

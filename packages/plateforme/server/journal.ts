@@ -1,5 +1,5 @@
 // Journal des portes (H07) : une ligne par requête MCP traitée et par mutation de l'API, écrite
-// après la réponse, sous l'appelant de la session, dans sa propre transaction (face SQL, E01-S10,
+// dès que l'appel finit, sans retenir la réponse (`journal-live.ts`), sous l'appelant de la session, dans sa propre transaction (face SQL, E01-S10,
 // HN-E01S10-2). Le journal fait foi, jamais le récit du modèle (banc : ChatGPT annonce des succès
 // qui n'ont pas eu lieu) ; sans ce module, chaque porte aurait son écrivain et son format.
 //
@@ -15,6 +15,8 @@ import type { PlatformDb } from "./db"
 import type { Identity } from "./identity"
 import { isJsonObject, jsonLeaves } from "./json"
 import { pseudonymizedLines } from "./pseudonym/journal"
+import { builtRefusal, jobFailureMessage, markedRefusal, refusalMessage, targetNamed, type Refusal } from "./journal-refusal"
+import { markedLine, type Marked } from "./journal-marks"
 import type { ToolOutput } from "./tool-output"
 
 export type JournalEntry = Database["platform"]["Tables"]["journal"]["Insert"]
@@ -213,7 +215,11 @@ export const PERSONAL = "[personal]"
 const MIN_PERSONAL_CHARS = 3
 
 /** `text` sans aucune des `values` : seule, elle devient `[personal]` ; dans un texte, chaque occurrence aussi. */
-function scrubbed(text: string, values: readonly string[]): string {
+function scrubbed(raw: string, raws: readonly string[]): string {
+  // La même mise en forme des deux côtés (une moitié d'emoji devient U+FFFD à l'écriture), et la plus longue d'abord : une
+  // valeur courte retirée la première casserait celle qui la contient.
+  const text = raw.toWellFormed()
+  const values = raws.map((value) => value.toWellFormed()).sort((a, b) => b.length - a.length)
   if (values.includes(text)) return PERSONAL
   let out = text
   for (const value of values) if (value.length >= MIN_PERSONAL_CHARS) out = out.split(value).join(PERSONAL)
@@ -242,6 +248,19 @@ export function withoutWithheld(text: string | null, values: readonly string[]):
   return text === null || values.length === 0 ? text : scrubbed(text, values)
 }
 
+/** Les refus dont le message cite une valeur reçue, celle de l'adresse comprise. */
+const CITES_VALUE: ReadonlySet<string> = new Set(["invalid_arguments", "not_found"])
+
+/**
+ * Ce que garde la ligne d'un geste refusé à la porte HTTP dont la requête a un corps, ou une valeur refusée dans son
+ * adresse : rien ne dit si l'entrée a été admise, donc ni corps, ni message. La cible reste quand elle a la forme d'un chemin ou d'un identifiant ; un libellé perd ce qui vient du corps.
+ */
+export function refusedGesture(body: Json | undefined, failure: { code: string; message: string }, target: string | null): { args: Json | null; error: string; target: string | null } {
+  if (body === undefined && !CITES_VALUE.has(failure.code)) return { args: null, error: journalError(failure.code, failure.message), target }
+  const kept = target !== null && targetNamed(target) === target ? target : withoutWithheld(target, withheldValues(body, null))
+  return { args: body === undefined ? null : { _withheld: true }, error: failure.code, target: kept }
+}
+
 /**
  * La ligne sans les valeurs des arguments marqués « donnée personnelle » (`pseudonymisation.md` § Les quatre
  * primitives) : dans les arguments gardés, la cible et le message d'erreur, où qu'un tiers les ait recopiées. Une valeur
@@ -250,7 +269,7 @@ export function withoutWithheld(text: string | null, values: readonly string[]):
  * marquées ne se connaissent qu'après l'appel, et dans ce texte sérialisé une valeur coupée par la borne, ou échappée
  * (guillemets, sauts de ligne), ne se retrouverait plus.
  */
-function withoutPersonal(entry: JournalEntry, values: readonly string[] | undefined): void {
+export function withoutPersonal(entry: JournalEntry, values: readonly string[] | undefined): void {
   if (!values || values.length === 0) return
   entry.args = isJsonObject(entry.args) && entry.args._truncated === true ? { _truncated: true, head: PERSONAL } : (scrubbedJson(entry.args, values) as Json)
   if (typeof entry.target === "string") entry.target = scrubbed(entry.target, values)
@@ -300,8 +319,9 @@ export function servedEntry(entry: JournalEntry, output: ToolOutput, served: Ser
 export function failedEntry(
   entry: JournalEntry,
   failure: { code: string; message: string },
-  served: ServedEntry & { trace: Pick<ToolOutput, "teamId" | "accountId" | "outcome" | "lentBy" | "personal" | "job" | "cost" | "confirmed"> },
+  served: ServedEntry & { trace: Pick<ToolOutput, "teamId" | "accountId" | "outcome" | "lentBy" | "personal" | "job" | "cost" | "confirmed"> & { refusal?: Refusal } },
 ): void {
+  const refusal = builtRefusal(served.trace.refusal, failure.code)
   Object.assign(entry, {
     ctx: served.ctx,
     host: served.host,
@@ -309,11 +329,14 @@ export function failedEntry(
     account_id: served.trace.accountId ?? null,
     is_error: true,
     // Les valeurs personnelles retirées avant la coupe à 500 caractères : coupée, une valeur laisserait son début.
-    error: journalError(failure.code, scrubbed(failure.message, served.trace.personal ?? [])),
+    error: journalError(failure.code, refusal ? refusalMessage(refusal, failure) : scrubbed(served.trace.refusal ? failure.message : jobFailureMessage(failure), served.trace.personal ?? [])),
     result_chars: served.resultChars,
   })
-  withoutPersonal(entry, served.trace.personal)
+  // Refusée avant l'admission de son entrée, ou pour une valeur, la ligne est construite (`journal-refusal.ts`).
+  if (refusal) Object.assign(entry, { args: refusal.args, target: refusal.target })
+  else withoutPersonal(entry, served.trace.personal)
   reservedArgs(entry, served.trace)
+  entry.args = markedRefusal(entry.args, refusal ? (refusal.admitted ? "after" : "before") : "kept")
 }
 
 function signaturePart(value: unknown): string {
@@ -382,30 +405,34 @@ function codeOf(error: unknown): unknown {
 type JournalColumn = keyof JournalEntry
 
 /**
- * Insertion groupée, qui ne lève jamais : un journal en panne ne change pas la réponse servie
- * (H07). Chaque ligne reçoit toutes les colonnes du lot, nulles quand elle ne les donne pas, comme
- * les écrivait PostgREST (`sql(lignes)` ne prendrait que celles de la première) ; `is_error`, `not
+ * Insertion groupée, qui lève en panne. Chaque ligne reçoit toutes les colonnes du lot, nulles quand elle ne les donne
+ * pas, comme les écrivait PostgREST (`sql(lignes)` ne prendrait que celles de la première) ; `is_error`, `not
  * null`, est donc posé sur chaque ligne. `args` part par `sql.json` (`supabase-patterns.md § Couplage
  * à Supabase (ADR-012)`).
  */
-export async function writeJournal(db: PlatformDb, entries: readonly JournalEntry[]): Promise<void> {
-  if (entries.length === 0) return
+export async function insertJournal(db: PlatformDb, entries: readonly Marked<JournalEntry>[]): Promise<void> {
   // Arguments, cible et erreur pseudonymisés à l'écriture, aux trois portes (pseudonymisation, J2).
-  const lines = await pseudonymizedLines(db, entries.map((entry) => ({ is_error: false, ...entry })))
+  const lines: JournalEntry[] = (await pseudonymizedLines(db, entries.map((entry) => ({ is_error: false, ...entry })))).map(markedLine)
   // `Object.keys` rend des `string` : ce sont ici les clés d'une ligne du journal.
   const columns = [...new Set(lines.flatMap((line) => Object.keys(line) as JournalColumn[]))]
+  await db.tx((sql) => {
+    const rows = lines.map((line) =>
+      Object.fromEntries(
+        columns.map((column) => {
+          const value = line[column] ?? null
+          return [column, column === "args" && value !== null ? sql.json(value) : value]
+        }),
+      ),
+    )
+    return sql`insert into platform.journal ${sql(rows, columns)}`
+  })
+}
+
+/** `insertJournal`, qui ne lève jamais : un journal en panne ne change pas la réponse servie (H07). */
+export async function writeJournal(db: PlatformDb, entries: readonly Marked<JournalEntry>[]): Promise<void> {
+  if (entries.length === 0) return
   try {
-    await db.tx((sql) => {
-      const rows = lines.map((line) =>
-        Object.fromEntries(
-          columns.map((column) => {
-            const value = line[column] ?? null
-            return [column, column === "args" && value !== null ? sql.json(value) : value]
-          }),
-        ),
-      )
-      return sql`insert into platform.journal ${sql(rows, columns)}`
-    })
+    await insertJournal(db, entries)
   } catch (error) {
     console.error("[platform] journal: insert failed", codeOf(error))
   }

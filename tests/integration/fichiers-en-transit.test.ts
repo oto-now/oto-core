@@ -7,7 +7,7 @@
 // autres, puis le libère ; 50 Mo pour tout type, un export CSV de plus de 4 Mo compris, qu'un fichier joint refuse. La
 // base est le sujet : RLS, `org_files_bytes`, `purge_transit_files`. Le bucket est
 // l'adaptateur en mémoire. Organisation de référence jetable (H120). Suite portable.
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { registerOrgLimits, resolveIdentity, type Identity, type PlatformDb } from "@otomata_tech/oto_platform/server"
 import { memoryFileStore, type MemoryFileStore } from "../../packages/plateforme/server/files/memory"
 import { fileReadUrl } from "../../packages/plateforme/server/files/address"
@@ -18,9 +18,11 @@ import {
   completeTransitUpload,
   expireTransitFile,
   requestTransitUpload,
+  storeTransitFile,
   TRANSIT_HOURS,
 } from "../../packages/plateforme/server/files/transit"
-import { orgRowsSql, TABLES } from "../../scripts/lib/org-transfer.mjs"
+import { EXPORTED } from "../../packages/plateforme/cli/org-map.mjs"
+import { rowsWhere, splitScopes } from "../../packages/plateforme/cli/org-scope.mjs"
 import { pendingMigrations } from "../helpers/pending-migrations"
 import { createSqlFixtures, SQL_SKIP_REASON, sqlConfigured, type SqlFixtures, type SqlReferenceOrg } from "../helpers/sql"
 
@@ -71,6 +73,11 @@ describe.skipIf(!sqlConfigured || pending)(sqlConfigured && !pending ? SUITE : `
     memory = memoryFileStore()
     storage.store = memory
   }, SETUP_TIMEOUT)
+
+  // La confirmation lit le début de l'objet à son URL signée.
+  beforeEach(() => {
+    vi.stubGlobal("fetch", memory.fetch)
+  })
 
   afterEach(() => {
     registerOrgLimits(null)
@@ -229,15 +236,30 @@ describe.skipIf(!sqlConfigured || pending)(sqlConfigured && !pending ? SUITE : `
     await expireTransitFile(lea.db, lea.identity, id)
   })
 
+  it("should refuse a content that is not of the type of the name, uploaded or returned by a third party, and keep neither row nor object", async () => {
+    const lea = as("lea")
+    const stored = async () => ({ rows: (await fx.admin`select id from platform.files where org_id = ${o.org.id}`).length, objects: memory.objects.size })
+    const before = await stored()
+    const text = "<!doctype html>"
+    const requested = await requestTransitUpload(lea.db, lea.identity, { name: "facture.pdf", mime: "", size: bytesOf(text).byteLength })
+    await memory.fetch(requested.upload.url, { method: "PUT", headers: requested.upload.headers, body: bytesOf(text) })
+    expect({
+      uploaded: await codeOf(completeTransitUpload(lea.db, lea.identity, requested.id)),
+      returned: await codeOf(storeTransitFile(lea.db, lea.identity, { name: "facture.pdf", bytes: bytesOf(text), origin: { kind: "upload" } })),
+      after: await stored(),
+    }).toEqual({ uploaded: "invalid_arguments", returned: "invalid_arguments", after: before })
+  })
+
   it("should leave a transit file out of the export of the organisation, and keep a ready attached file in it", async () => {
     const node = await fx.createNode(o.org.id, { parentId: o.nodes.ventes, path: "ventes/t_export", title: "Export" })
     const [attached] = await fx.admin<{ id: string }[]>`
       insert into platform.files (org_id, node_id, name, mime, size, status, created_by)
       values (${o.org.id}, ${node}, 'joint.pdf', 'application/pdf', 3, 'ready', ${o.people.lea.id}) returning id`
-    const { id: transit } = await deposit("lea", "transit.pdf", "%PDF")
-    const spec = TABLES.find((table) => table.name === "files")
-    if (!spec) throw new Error("files is not in the transfer map")
-    const exported = (await fx.admin<{ id: string }[]>`select id from platform.files where ${orgRowsSql(fx.admin, spec, o.org.id)}`).map((row) => row.id)
+    const { id: transit } = await deposit("lea", "transit.pdf", "%PDF-")
+    const files = EXPORTED.find((table) => table.name === "files")
+    if (!files) throw new Error("files is not on the map")
+    const { shared } = await splitScopes(fx.admin, o.org.id)
+    const exported = (await fx.admin<{ id: string }[]>`select id from platform.files t where ${rowsWhere(fx.admin, files, shared)}`).map((row) => row.id)
     expect({ attached: exported.includes(attached.id), transit: exported.includes(transit) }).toEqual({ attached: true, transit: false })
   })
 
