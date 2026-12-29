@@ -15,8 +15,9 @@ import { registerConnectors, type ConnectorOptions } from "../../packages/platef
 import type { ConnectorView } from "../../packages/plateforme/server/connectors/definition"
 import { readHostFields } from "../../packages/plateforme/server/connectors/host-fields"
 import { chooseHostedCandidate, hostedCandidates, hostedCreatedAt } from "../../packages/plateforme/server/connectors/hosted-link"
-import { hostedRefusal } from "../../packages/plateforme/server/connectors/hosted-refusals"
+import { hostedRefusal, settleHostedReturn } from "../../packages/plateforme/server/connectors/hosted-refusals"
 import type { Fetch } from "../../packages/plateforme/server/connectors/http"
+import type { PlatformDb } from "../../packages/plateforme/server/db"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import { consentConnector, describedConnector, fakeHostedLinks, HOSTED_TERMS, hostedConnector, leveledConsentConnector, memoryTokens } from "../factories/described-connector"
 import { loggedText } from "../helpers/logs"
@@ -311,5 +312,19 @@ describe("choosing the candidate of a return", () => {
       ["ambiguous_candidates", "conflict", "ambiguous_candidates"],
       ["forbidden", "forbidden", null],
     ])
+  })
+})
+
+describe("settling a refused return", () => {
+  it("should log its own failure by name only, and leave the refusal the person must read", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+    const db = {
+      tx: async () => {
+        throw new TypeError("secret detail")
+      },
+    } as unknown as PlatformDb
+    await expect(settleHostedReturn(db, "request", hostedRefusal("no_candidate", "Crm"))).resolves.toBeUndefined()
+    expect(loggedText(logged)).toContain("settle_hosted_return failed (TypeError)")
+    expect(loggedText(logged)).not.toContain("secret detail")
   })
 })

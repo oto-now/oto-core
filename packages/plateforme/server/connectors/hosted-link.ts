@@ -21,10 +21,10 @@ import { singleAccess } from "./accesses"
 import { consentLabel } from "./consent-label"
 import { keepDeclaredConnector } from "./declaration"
 import type { ConnectorAccountIdentity, HostedLinkProvider } from "./definition"
-import { hostedRefusal, isHostedRefusal, type HostedRefusal } from "./hosted-refusals"
 import { agreementOf, keepTerms, requireTerms } from "./hosted-terms"
 import type { HostedTerms } from "./hosted-terms-declaration"
 import { readHostFields } from "./host-fields"
+import { hostedRefusal, isHostedRefusal, settleHostedReturn, takeHostedReturn, type HostedRefusal } from "./hosted-refusals"
 import { CONSENT_DEFAULT_RETURN, returnAddress } from "./return-address"
 import { barrierIn, closedConnector, requireUsableConnector } from "./adoption"
 import { requireSeat, seatRequired } from "./seat-guard"
@@ -363,7 +363,9 @@ async function listedAccounts(connector: HostedConnector): Promise<HostedListed[
  * `forbidden` (dont `terms_required` : demande sans accord gardé ; `seat_required` : sans siège valide d'un connecteur à sièges, lu à l'écriture sous verrou),
  * `internal` (source de limites qui répond sans `host_seats_max` pour un connecteur à sièges, avant l'écriture),
  * `upstream_error` ; `not_enabled` (`closed`) : connecteur bloqué depuis le départ, avant tout appel au tiers et
- * encore à l'écriture. Rien n'est rangé sur un refus, et la demande reste ouverte.
+ * encore à l'écriture. Rien n'est rangé sur un refus, et la demande reste ouverte jusqu'au cinquième retour refusé
+ * (`COUNTED_REFUSALS`) : elle échoit alors, et la personne recommence. Un retour se compte avant tout appel au tiers
+ * (`take_hosted_return`), et se rend quand il n'a pas jugé le compte (`settle_hosted_return`).
  */
 export async function linkHostedAccount(db: PlatformDb, identity: Identity, query: Record<string, string>): Promise<{ account: AccountSummary; returnTo: string }> {
   const parsed = hostedLinkReturnSchema.safeParse(query)
@@ -374,9 +376,12 @@ export async function linkHostedAccount(db: PlatformDb, identity: Identity, quer
      where id = ${parsed.data.request} and org_id = ${identity.org.id} and user_id = ${identity.user.id}`)
   if (!pending || pending.consumed) throw hostedRefusal("not_found", "")
   const returnTo = pending.return_to ?? CONSENT_DEFAULT_RETURN
+  let taken = false
   try {
     const declaredLabel = declaredConnector(pending.connector)?.definition.label ?? pending.connector
     if (pending.expires) throw hostedRefusal("expired", declaredLabel)
+    await takeHostedReturn(db, parsed.data.request, declaredLabel)
+    taken = true
     const connector = hostedConnector(pending.connector, identity.org)
     // Un connecteur bloqué entre le départ et le retour : refusé avant tout appel au tiers (`closed`).
     await requireUsableConnector(db, identity, pending.connector)
@@ -405,6 +410,7 @@ export async function linkHostedAccount(db: PlatformDb, identity: Identity, quer
     const account = await link(db, identity, connector, { requestId: parsed.data.request, id: chosen.account.id, createdAt, who: chosen.label, seatsMax, named: hint !== undefined, capacity })
     return { account, returnTo }
   } catch (error) {
+    if (taken) await settleHostedReturn(db, parsed.data.request, error)
     if (error instanceof PlatformError) throw new PlatformError(error.code, error.message, { ...error.details, returnTo })
     throw error
   }

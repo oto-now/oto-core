@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261229153000_platform_depart_et_connecteur_ferme",
+  "derniere_migration": "20261229161500_platform_retours_d_un_branchement",
   "roles": [
     "PUBLIC",
     "anon",
@@ -1070,6 +1070,9 @@
     "platform.settle_hosted_release(text,text)": {
       "platform_server": ["EXECUTE"]
     },
+    "platform.settle_hosted_return(uuid,boolean)": {
+      "platform_server": ["EXECUTE"]
+    },
     "platform.settle_send(uuid,text)": {
       "platform_server": ["EXECUTE"]
     },
@@ -1111,6 +1114,9 @@
       "authenticated": ["EXECUTE"]
     },
     "platform.sweep_usage()": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.take_hosted_return(uuid)": {
       "platform_server": ["EXECUTE"]
     },
     "platform.take_over_node(uuid,jsonb,boolean)": {
