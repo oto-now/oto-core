@@ -718,6 +718,34 @@ registerConnectors([microsoft.connector], {
   `return_to` (un chemin de votre application ; l'écran Connecteurs par défaut) avec `?consent=connected&account=…`
   ou `?consent=failed&reason=<code>`.
 - **Écran** : le vôtre ; l'écran Connecteurs du paquet n'en porte que le bouton par défaut « Connecter mon compte ».
+- **Fichiers choisis** : pour un droit limité aux fichiers que la personne choisit dans le sélecteur du tiers, passez
+  `filePickers` à `registerConnectors`, par connecteur : `clientId`, `apiKey` et `appId`, qui vont au navigateur
+  (restreignez la clé à vos adresses chez le tiers ; jamais le secret du client), et les deux lectures du connecteur qui
+  listent les fichiers ouverts et en relisent un :
+
+  ```ts
+  filePickers: {
+    google_drive_files: {
+      clientId, apiKey, appId,
+      // The rights the connector asks for, those of the identity left out: one more, at any access level, is refused at start.
+      scopes: ["https://www.googleapis.com/auth/drive.file"],
+      list: {
+        function: "google_drive_files.list_files",
+        input: { query: "trashed = false" },
+        fields: { id: "id", name: "name", mimeType: "mimeType", modifiedAt: "modifiedTime" },
+      },
+      check: { function: "google_drive_files.get_file", argument: "file_id" },
+    },
+  }
+  ```
+
+  `filePickerStep(db, identity, { connector })` (face `server`) rend ce que votre page montre ;
+  `GET /api/platform/connector-files?account=&cursor=` les fichiers ouverts ; `POST /api/platform/connector-files/check`
+  (`{ account, ids }`, 50 au plus) ceux d'un choix que le compte ouvre vraiment. Ne donnez pas de sélecteur à un
+  connecteur dont le droit ouvre tout l'espace de fichiers (`google_drive`, droit `drive`) : la liste rendrait tous les
+  fichiers de la personne, et le contrôle accepterait un fichier jamais choisi. Le
+  paquet ne connaît pas le sens d'un droit : écrivez dans `scopes` ceux que vous attendez, et un connecteur qui peut en
+  demander un autre est refusé au démarrage.
 - **Connecteur privé** : son application OAuth n'est pas la vôtre. Un administrateur de l'organisation la crée chez le
   tiers et l'enregistre à l'écran Connecteurs, si votre page lui passe `applications` (« Écran Connecteurs », plus bas) ;
   rien n'est à passer à `registerConnectors`. Chaque connecteur privé a sa propre adresse de retour, terminée par sa clé,

@@ -17,6 +17,7 @@ import { brandRoutes } from "./brand"
 import { cellRoutes } from "./cell"
 import { commentsRoutes, commentThreadsRoutes } from "./comments"
 import { connectorConsentRoutes, consentReturnResponse, isConsentReturnRoute } from "./connector-consent"
+import { connectorFilesRoutes } from "./connector-files"
 import { feedbackRoutes } from "./feedback"
 import { fileAddressRoute, filesRoutes } from "./files"
 import { connectorSendsRoutes } from "./connector-sends"
@@ -181,6 +182,8 @@ export const RESOURCES: Record<string, ResourceRoutes> = {
   "transit-files": transitFilesRoutes,
   // Le consentement d'une personne à un connecteur `oauth2_user` : son départ, et l'adresse de retour du tiers.
   "connector-consent": connectorConsentRoutes,
+  // Les fichiers qu'une personne ouvre à l'application dans le sélecteur d'un tiers : les siens, et le contrôle d'un choix.
+  "connector-files": connectorFilesRoutes,
   // Le branchement hébergé d'un compte à un connecteur à `accountIdentity` : son départ, et l'adresse de retour du tiers.
   "hosted-link": hostedLinkRoutes,
   // Les envois d'une personne depuis ses comptes hébergés : l'API ne les rend qu'à elle.

@@ -184,6 +184,7 @@ export { connectorAccountForms, orgConnectorAccountForms, setAccountSecret } fro
 export { registerConnectors } from "./connectors/declaration"
 export type { ConnectorOptions } from "./connectors/declaration"
 export type { ServerOnlyOption } from "./connectors/server-only"
+export type { FilePicker, FilePickersOption } from "./connectors/file-picker"
 export type {
   ConnectorAccountIdentity,
   ConnectorAsyncJob,
@@ -211,6 +212,9 @@ export type { PrivateApplication } from "./catalog/connector-source"
 export { removeConnectorApplication, setConnectorApplication } from "./private-connectors/application"
 export { orgConnectorApplications } from "./private-connectors/application-view"
 export { connectionStep } from "./connectors/connect-page"
+// Ce que montre la page du choix des fichiers d'un connecteur dont l'hôte a donné le sélecteur (`filePickers`) ; ses
+// lectures passent par la porte (`connector-files`).
+export { filePickerStep } from "./connectors/picked-files"
 // Le branchement hébergé d'un compte à un connecteur à `accountIdentity` : son départ pour la personne connectée
 // (l'adresse où l'envoyer), et l'adresse de retour que le paquet donne au tiers par le port `hostedLinks`.
 export type { HostedTerms, HostedTermsText } from "./connectors/hosted-terms-declaration"
