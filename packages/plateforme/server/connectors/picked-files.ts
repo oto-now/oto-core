@@ -79,7 +79,7 @@ export async function filePickerStep(db: PlatformDb, identity: Identity, input: 
 /** Un compte de la personne, ouvert pour courir les lectures du sélecteur de son connecteur. */
 type OpenAccount = {
   connector: PickerConnector
-  /** Court la lecture `name` du connecteur avec le jeton du compte ; `null` : le tiers ne connaît pas l'objet (404). */
+  /** Court la lecture `name` du connecteur avec le jeton du compte ; `null` : le tiers ne connaît pas l'objet (`isUnknownObject`). */
   read(name: string, args: Record<string, unknown>): Promise<Record<string, unknown> | null>
 }
 
@@ -107,6 +107,9 @@ async function openOwnAccount(db: PlatformDb, identity: Identity, id: string, or
 
 type ReadContext = { db: PlatformDb; identity: Identity; account: CallAccount; credential: AccountCredential }
 
+/** Le tiers ne connaît pas l'objet : un 404, ou, sous un autre statut, la ligne `not_found` de la table du connecteur. */
+const isUnknownObject = (error: unknown) => isPlatformError(error) && (error.code === "not_found" || error.details?.refusal === "not_found")
+
 /** Une lecture du catalogue sous le compte ouvert, ses arguments validés contre son schéma, hors du journal des appels. */
 async function pickerRead({ db, identity, account, credential }: ReadContext, connector: PickerConnector, name: string, args: Record<string, unknown>): Promise<Record<string, unknown> | null> {
   const fn = connector.functions.find((candidate) => candidate.name === name)
@@ -120,7 +123,7 @@ async function pickerRead({ db, identity, account, credential }: ReadContext, co
     const { data } = await fn.run({ db, identity, account: { ...account, connector: connector.definition.name, level: "manage", source: "named" }, credential }, checked.data as never)
     return data ?? {}
   } catch (error) {
-    if (isPlatformError(error) && error.code === "not_found") return null
+    if (isUnknownObject(error)) return null
     throw error
   }
 }
@@ -159,8 +162,8 @@ export async function listPickedFiles(db: PlatformDb, identity: Identity, input:
 }
 
 /**
- * Le contrôle final d'un choix : parmi `ids`, ceux que le compte ouvre vraiment, relus un à un chez le tiers. Un 404 vaut
- * « pas ouvert » ; tout autre refus (débit, autorisation, panne) fait échouer le contrôle entier, jamais une absence.
+ * Le contrôle final d'un choix : parmi `ids`, ceux que le compte ouvre vraiment, relus un à un chez le tiers. Un 404, ou le refus
+ * `not_found` du connecteur, vaut « pas ouvert » ; tout autre refus (débit, autorisation, panne) fait échouer le contrôle entier, jamais une absence.
  */
 export async function checkPickedFiles(db: PlatformDb, identity: Identity, input: unknown, options: { origin: string }): Promise<PickedFilesCheck> {
   const parsed = pickedFilesCheckSchema.safeParse(input)
