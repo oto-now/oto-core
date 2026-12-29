@@ -13,6 +13,7 @@ import { mask, urlPassword } from './masking.mjs'
 import { commandStore, SLUG, staffOf } from './org-delete.mjs'
 import { tableFile } from './org-folder.mjs'
 import { openFolder, OrgImportRefusal } from './org-import-read.mjs'
+import { connectorLines, previewLines, previewRows } from './org-import-preview.mjs'
 import { arrangeNodes, LOADED, readIdentifiers, rowLoader, rowsOf } from './org-import-rows.mjs'
 import { EXPORTED } from './org-map.mjs'
 import { sslOption } from './ssl-option.mjs'
@@ -111,7 +112,7 @@ async function writeRows(/** @type {Sql} */ sql, /** @type {any} */ { folder, lo
       counts[table.name].skipped += read.length - kept.length
       if (table.name === 'teams') kept.forEach((/** @type {any} */ { row }) => teamOfRoot.set(ids.get(row.root_node_id), ids.get(row.id)))
       // L'identifiant neuf d'une page se lit aussi hors de sa ligne : ses enfants et le dossier de son équipe s'y rangent.
-      if (table.name === 'nodes') nodes.push(...kept.map((/** @type {any} */ { row, loaded }) => ({ row, loaded: { line: loaded.line, over: { ...loaded.over, id: ids.get(row.id) } } })))
+      if (table.name === 'nodes') nodes.push(...kept.map((/** @type {any} */ { row, loaded }) => ({ row: { id: row.id, parent_id: row.parent_id, path: row.path }, loaded: { line: loaded.line, over: { ...loaded.over, id: ids.get(row.id) } } })))
       else await insertRows(sql, table, kept.map((/** @type {any} */ one) => one.loaded))
     }
     if (table.name === 'nodes') {
@@ -122,10 +123,6 @@ async function writeRows(/** @type {Sql} */ sql, /** @type {any} */ { folder, lo
     // La liste commune ne porte que sa clé interne, qui est aussi son libellé (`keepDeclaredConnector`).
     if (table.name === 'private_connectors') await sql`insert into platform.connectors (name, label) select name, name from platform.private_connectors where org_id = ${org.id} on conflict (name) do nothing`
   }
-  // Aucun commentaire repris ne prévient personne : l'email groupé (`comments notify`) les croirait nouveaux.
-  await sql`
-    insert into platform.comment_mail_items (comment_id, user_id, org_id, sent_at)
-    select c.id, m.user_id, c.org_id, now() from platform.comments c join platform.members m on m.org_id = c.org_id where c.org_id = ${org.id}`
   for (const { id } of people.values()) await sql`select platform.ensure_private_space(${org.id}, ${id})`
   await sql`insert into platform.admin_journal ${sql({ user_id: staff, method: 'cli', tool: 'org', op: 'import', org_id: org.id, target: `org:${org.slug}`, args: sql.json({ membres: people.size }), duration_ms: Date.now() - started })}`
   return { counts, moved }
@@ -156,19 +153,22 @@ export async function importOrg({ sql, store }, request) {
   if (!store && attached > 0) throw new OrgImportRefusal(`--without-storage, mais le dossier porte ${attached} fichier(s) joint(s) : posez ${STORAGE_VARIABLES.join(', ')}`)
   const people = await matchPeople(sql, addresses)
   const admins = namedAdmins(request.admins ?? [], people)
+  const [{ at }] = await sql`select to_json(clock_timestamp()) #>> '{}' as at`
   const connectors = new Set((await sql`select name from platform.connectors where name !~ '^custom_[0-9a-f]{8}$'`).map((row) => row.name))
   const org = { id: /** @type {string} */ (ids.get([...held.orgs][0])), slug: request.slug, prefix: request.prefix, name: request.name }
   const matched = [...people].map(([from, { email }]) => ({ email, .../** @type {{ admin: boolean, leads: number }} */ (members.get(from)), entersAdmin: admins.has(email) }))
   const report = { org, applied: request.apply, attached, missing: held.files.size - attached, matched, members: people.size, absent: members.size - people.size, ids }
-  if (!request.apply) return { ...report, counts: null, moved: 0 }
+  const loader = rowLoader({ folder, ids, held, people, connectors, admins, now: at, org })
+  // Tout ce qui arrêterait l'import l'arrête ici, avant qu'un fichier ne parte.
+  const preview = await previewRows({ folder, loader, people, connectors })
+  if (!request.apply) return { ...report, preview, counts: null, moved: 0 }
 
   /** @type {string[]} */
   const sent = []
   try {
     if (store) await sendObjects({ folder, ids, orgId: org.id, store }, sent)
-    const loader = rowLoader({ folder, ids, held, people, connectors, admins, org })
     const written = await sql.begin((tx) => writeRows(/** @type {any} */ (tx), { folder, loader, ids, people, org, staff, started }))
-    return { ...report, ...written }
+    return { ...report, preview, ...written }
   } catch (error) {
     const kept = []
     for (const key of sent) await store?.remove(key).catch(() => kept.push(key))
@@ -189,13 +189,14 @@ export function importLines(report) {
       const leads = one.leads > 0 ? `, responsable de ${one.leads} équipe(s)` : ''
       return `    ${one.email} : ${one.admin ? 'administrateur' : 'membre'}${leads} dans le dossier ; entrerait ${one.entersAdmin ? 'administrateur' : 'simple membre'}`
     })
-    return [`org import : dossier vérifié ; rien n'est écrit sans --yes. Serait créée : ${org.slug}.`, people, ...each, ruled, files]
+    return [`org import : dossier vérifié ; rien n'est écrit sans --yes. Serait créée : ${org.slug}.`, people, ...each, ruled, ...previewLines(report.preview), files]
   }
   return [
     `org import : organisation ${org.slug} créée (${org.id}).`,
     ...Object.entries(counts).map(([name, count]) => `  ${name} : ${count.written} ligne(s)${count.skipped > 0 ? `, ${count.skipped} laissée(s)` : ''}`),
     people,
     ruled,
+    ...connectorLines(report.preview.privateConnectors),
     files,
     ...(report.moved > 0 ? [`  ${report.moved} page(s) dont le dossier était privé, rangée(s) à la racine`] : []),
     `  jamais importées : ${EXPORTED.filter((table) => table.load.left).map((table) => table.name).join(', ')}`,

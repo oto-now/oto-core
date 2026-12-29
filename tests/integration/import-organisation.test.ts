@@ -16,6 +16,7 @@ import { seedEveryTable } from "../helpers/every-table"
 import { filesOf, openpgpKey } from "../helpers/openpgp"
 import { privateFolderPending, privateFolderSuite } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
+import { erpDefinition } from "../helpers/private-connectors"
 import { seedPrivateSpace } from "../helpers/private-space"
 import { createSqlFixtures, SQL_SKIP_REASON, sqlConfigured, type SqlFixtures, type SqlReferenceOrg, type SqlUser } from "../helpers/sql"
 
@@ -25,9 +26,12 @@ const name = (suite: string) => privateFolderSuite(sqlConfigured ? suite : `${su
 
 type Row = Record<string, unknown>
 
+/** Une adresse IP publique, qui se juge sans résolution. */
+const PUBLIC = "93.184.215.14"
+
 /** Ce que l'import change ou ferme, colonne par colonne : le reste doit revenir égal. */
 const CHANGED: Record<string, string[]> = {
-  orgs: ["slug", "prefix", "name", "flags", "rules_version", "updated_at"],
+  orgs: ["created_at", "slug", "prefix", "name", "flags", "rules_version", "updated_at"],
   members: ["last_sign_in_at", "email", "role"],
   accounts: ["status", "status_reason"],
   connector_activations: ["state", "updated_at"],
@@ -47,11 +51,16 @@ describe.skipIf(!sqlConfigured)(name("organisation import"), () => {
   let secondKey: ReturnType<typeof openpgpKey>
   let source: string
   const objects = new Map<string, Uint8Array>()
+  /** Les envois au stockage, retirés depuis ou non. */
+  let writes = 0
   const store = {
     list: async (prefix: string) => [...objects.keys()].filter((id) => id.startsWith(prefix)),
     remove: async (id: string) => void objects.delete(id),
     read: async (id: string) => objects.get(id) ?? null,
-    write: async (id: string, bytes: Uint8Array) => void objects.set(id, bytes),
+    write: async (id: string, bytes: Uint8Array) => {
+      writes += 1
+      objects.set(id, bytes)
+    },
   }
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "imp-"))
 
@@ -78,12 +87,12 @@ describe.skipIf(!sqlConfigured)(name("organisation import"), () => {
     return message
   }
   /** Une copie du dossier, changée puis rescellée au manifeste, comme le ferait qui veut tromper l'import. */
-  function forged(change: (rows: (table: string, edit: (row: Row) => Row) => void, dir: string) => void, reseal = true): string {
+  function forged(change: (rows: (table: string, edit: (row: Row) => Row | Row[]) => void, dir: string) => void, reseal = true): string {
     const dir = path.join(work, hex(6))
     fs.cpSync(source, dir, { recursive: true })
     change((table, edit) => {
       const file = path.join(dir, `donnees/${table}.jsonl`)
-      const rows = fs.readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => JSON.stringify(edit(JSON.parse(line))))
+      const rows = fs.readFileSync(file, "utf8").split("\n").filter(Boolean).flatMap((line) => edit(JSON.parse(line))).map((row) => JSON.stringify(row))
       fs.writeFileSync(file, rows.map((row) => `${row}\n`).join(""))
       if (!reseal) return
       const manifest = JSON.parse(fs.readFileSync(path.join(dir, "manifeste.json"), "utf8"))
@@ -116,6 +125,13 @@ describe.skipIf(!sqlConfigured)(name("organisation import"), () => {
     odd = await fx.createNode(a.org.id, { parentId: a.nodes.support, path: "support/nombres", title: "Nombres" })
     const { blockIds } = await fx.publishBlocks(odd, [{ type: "paragraph", text: "Une ligne\u2028et sa suite." }])
     await fx.admin`update platform.blocks set data = jsonb_build_object('grand', 12345678901234567890, 'exact', 1.50, ${odd}::text, ${`voir ${odd}`}::text) where id = ${blockIds[0]}`
+    const erp = erpDefinition()
+    erp.connector.base_url = `https://${PUBLIC}/api`
+    await fx.admin`update platform.private_connector_versions set document = ${fx.admin.json(erp)} where org_id = ${a.org.id}`
+    await fx.addRule({ orgId: a.org.id, nodeId: a.nodes.faq, userId: a.people.lea.id, level: "manage" })
+    await fx.addRule({ orgId: a.org.id, nodeId: a.nodes.faq, teamId: a.teams.ventes, level: "write" })
+    await fx.addRule({ orgId: a.org.id, nodeId: a.nodes.faq, userId: a.people.marc.id, level: "manage" })
+    await fx.admin`insert into platform.access_rules (org_id, node_id, subject_org, level) values (${a.org.id}, ${odd}, true, 'write')`
     source = await exported(a.org.slug)
   }, SETUP_TIMEOUT)
 
@@ -167,15 +183,14 @@ describe.skipIf(!sqlConfigured)(name("organisation import"), () => {
       const got = rowsIn(after, table.name).map((row) => (table.name === "node_shares" && closed.has(String(row.id)) ? { ...row, revoked_at: "fermé" } : row))
       expect({ table: table.name, rows: canonical(got) }).toEqual({ table: table.name, rows: canonical(renamed) })
     }
-    // Les réglages de la liste seuls ; chaque commentaire repris est tenu pour déjà envoyé à chaque membre.
+    // Les réglages de la liste seuls ; chaque commentaire repris est plus ancien que l'organisation, ce que lit l'email groupé.
     expect(rowsIn(after, "orgs")[0].settings).toMatchObject({ domains: "Achats, ventes", routing: { threshold: 0.4 } })
     expect(rowsIn(after, "orgs")[0].settings).not.toHaveProperty("autre_reglage")
     expect(rowsIn(after, "comments")[0].mentions).toEqual([a.people.claire.id])
     const [mails] = await fx.admin<Row[]>`
       select (select count(*)::int from platform.comments where org_id = ${report.org.id}) as comments,
-             (select count(*)::int from platform.comments c join platform.members m on m.org_id = c.org_id where c.org_id = ${report.org.id}
-                and not exists (select 1 from platform.comment_mail_items i where i.comment_id = c.id and i.user_id = m.user_id)) as unsent`
-    expect(mails).toEqual({ comments: 1, unsent: 0 })
+             (select count(*)::int from platform.comments c join platform.orgs o on o.id = c.org_id where c.org_id = ${report.org.id} and c.created_at >= o.created_at) as recent`
+    expect(mails).toEqual({ comments: 1, recent: 0 })
     // Un nombre garde ses chiffres, un texte son séparateur de ligne, un nom de champ suit son identifiant.
     const page = String(report.ids.get(odd))
     const [block] = await fx.admin<{ text: string; data: string }[]>`select text, data::text as data from platform.blocks where node_id = ${page}`
@@ -200,6 +215,12 @@ describe.skipIf(!sqlConfigured)(name("organisation import"), () => {
         return `    ${email} : ${role} dans le dossier ; entrerait simple membre`
       }),
       "  aucun administrateur : les nommer avec --admin <email>",
+      "  droits que donnent les règles du dossier :",
+      `    ${a.people.lea.email.toLowerCase()} : gestion sur support/faq`,
+      "    toute l’organisation : écriture sur support/nombres",
+      "    équipe « Ventes » : écriture sur support/faq",
+      "  second facteur : exigé",
+      `  connecteur privé custom_erp (${PUBLIC}) : définition acceptée`,
       "  fichiers joints : 1",
     ])
     expect({ objects: objects.size, orgs: (await fx.admin`select 1 from platform.orgs where slug = ${slug}`).length }).toEqual({ objects: before, orgs: 0 })
@@ -244,6 +265,54 @@ describe.skipIf(!sqlConfigured)(name("organisation import"), () => {
     }
   })
 
+  it("should date the organisation of its arrival, later than any comment of the folder whatever date it claims", async () => {
+    const claimed = forged((rows) => rows("comments", (row) => ({ ...row, created_at: "2099-01-01T00:00:00Z" })))
+    const { report } = await bring(claimed)
+    const [dates] = await fx.admin<Row[]>`
+      select o.created_at > now() - interval '5 minutes' as today, (select bool_and(c.created_at < o.created_at) from platform.comments c where c.org_id = o.id) as older
+        from platform.orgs o where o.id = ${report.org.id}`
+    expect(dates).toEqual({ today: true, older: true })
+  })
+
+  it("should refuse a repeated identifier, a row nested too deep and too many pages, on a dry run as well and before anything is sent", async () => {
+    const before = writes
+    const said = async (dir: string) => [await bring(dir, false).then(() => "checked", (error: Error) => error.message), await refusal(dir)]
+    for (const table of ["files", "nodes", "blocks", "comments", "access_rules", "teams"]) {
+      const twice = forged((rows) => rows(table, (row) => [row, row]))
+      expect(await said(twice)).toEqual(Array(2).fill(`${table} : un identifiant est répété`))
+    }
+    const nest = (levels: number): unknown => (levels === 0 ? 1 : [nest(levels - 1)])
+    const deep = forged((rows) => rows("blocks", (row) => ({ ...row, data: { a: nest(200) } })))
+    expect(await said(deep)).toEqual(Array(2).fill("blocks : une ligne emboîte trop d'objets ou de listes, 100 niveaux au plus"))
+    const loop = forged((rows) => rows("nodes", (row) => (row.path === "support/faq" ? { ...row, parent_id: row.id } : row)))
+    expect(await said(loop)).toEqual(Array(2).fill("nodes : des pages se rangent en boucle"))
+    const large = forged((_rows, dir) => {
+      const file = path.join(dir, "manifeste.json")
+      const manifest = JSON.parse(fs.readFileSync(file, "utf8"))
+      manifest.fichiers["donnees/nodes.jsonl"].octets = 300_000_000
+      fs.writeFileSync(file, JSON.stringify(manifest))
+    })
+    expect(await said(large)).toEqual(Array(2).fill("donnees/nodes.jsonl est trop gros : 268435456 octets au plus"))
+    expect(writes).toBe(before)
+  })
+
+  it("should show each private connector and its hosts, and bring removed the one its registration would refuse", async () => {
+    const inner = forged((rows) =>
+      rows("private_connector_versions", (row) => {
+        const document = row.document as ReturnType<typeof erpDefinition>
+        return { ...row, document: { ...document, connector: { ...document.connector, name: "custom_autre", base_url: "https://10.0.0.1/api" } } }
+      }),
+    )
+    const { report } = await bring(inner)
+    const line = importLines(report).find((said) => said.includes("connecteur privé"))
+    expect(line).toMatch(/^ {2}connecteur privé custom_erp \(10\.0\.0\.1\) : définition refusée, il arrive retiré : private_connector_namespace_mismatch \(connector\.name\), .*private_connector_address_internal \(connector\.base_url\)/)
+    const removed = async (id: string) => (await fx.admin<{ removed: boolean }[]>`select removed_at is not null as removed from platform.private_connectors where org_id = ${id}`).map((row) => row.removed)
+    expect(await removed(report.org.id)).toEqual([true])
+    expect(await removed((await bring(source)).report.org.id)).toEqual([false])
+    const missing = forged((rows) => rows("private_connector_versions", () => []))
+    expect(await refusal(missing)).toBe("private_connectors : la version servie d’un connecteur manque au dossier")
+  })
+
   it("should refuse sizes out of bounds before it reads anything", async () => {
     const sized = (seals: (files: Record<string, { sha256: string; octets: unknown }>) => void, grow?: [string, number]) =>
       forged((_rows, dir) => {
@@ -257,7 +326,7 @@ describe.skipIf(!sqlConfigured)(name("organisation import"), () => {
     expect(await refusal(sized((files) => void (files[object].octets = 60_000_000), [object, 60_000_000]))).toBe(`${object} est trop gros : 52428800 octets au plus`)
     expect(await refusal(sized((files) => void (files["donnees/blocks.jsonl"].octets = 3_000_000_000)))).toBe("donnees/blocks.jsonl est trop gros : 2000000000 octets au plus")
     expect(await refusal(sized((files) => void (files["donnees/blocks.jsonl"].octets = "12")))).toBe("manifeste.json : la taille de donnees/blocks.jsonl n'en est pas une")
-    expect(await refusal(sized((files) => Object.keys(files).filter((name) => name.startsWith("donnees/")).forEach((name) => (files[name].octets = 1_900_000_000))))).toBe("le dossier est trop gros : 20000000000 octets au plus")
+    expect(await refusal(sized((files) => Object.keys(files).filter((name) => name.startsWith("donnees/") && name !== "donnees/nodes.jsonl").forEach((name) => (files[name].octets = 1_900_000_000))))).toBe("le dossier est trop gros : 20000000000 octets au plus")
     // Un fichier plus gros que ce que le manifeste annonce.
     expect(await refusal(sized(() => {}, [object, 40_000_000]))).toBe(`${object} n'est pas celui du manifeste : dossier abîmé ou modifié`)
     const long = 67_108_865
