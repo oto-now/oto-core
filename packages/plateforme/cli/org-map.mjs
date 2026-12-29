@@ -32,14 +32,16 @@ const cols = (/** @type {string} */ text) => text.split(' ')
 
 /** Pourquoi une colonne reste. */
 const WHY = {
-  secret: 'secret, ou ce qui en dit l’état',
+  secret: 'secret, ou information sur ce secret',
   third: 'identifiant ou droits chez un service tiers',
   computed: 'calculée par la base',
   technical: 'état technique du serveur',
   conversation: 'code d’une conversation, qui ne sert plus',
   content: 'peut citer un contenu que son lecteur n’ouvre pas',
+  size: 'taille d’une demande ou d’une réponse, qui renseigne sur un contenu que son lecteur n’ouvre pas',
+  personal: 'peut désigner le compte personnel de quelqu’un',
   device: 'appareil ou logiciel d’une personne',
-  agreement: 'l’accord qu’une personne a donné avant de brancher ce compte, gardé par l’équipe de l’instance',
+  agreement: 'accord donné par une personne avant de relier son compte ; elle seule peut en demander une copie',
 }
 
 /** @param {string} reason @param {string} names */
@@ -139,8 +141,8 @@ export const EXPORTED = [
     excluded: {
       ...left(WHY.technical, 'call_id expires_at'),
       worst: 'la réserve prise avant l’appel, une estimation et non une consommation',
-      settled_from: 'la façon dont l’instance a arrêté la quantité, propre à son fonctionnement',
-      client_key_bypassed: 'appel servi par la clé de l’instance alors que l’organisation avait un compte : propre à son fonctionnement',
+      settled_from: 'la façon dont le service a arrêté la quantité, propre à son fonctionnement',
+      client_key_bypassed: 'appel passé par la clé du service alors qu’un compte existait pour ce connecteur : ce compte est parfois celui d’une personne, et un compte personnel n’est pas désigné',
     },
     cut: ['account_id'],
     people: ['user_id'],
@@ -157,7 +159,7 @@ export const EXPORTED = [
     load: { left: 'les consultations restent celles de l’instance d’origine' },
   }),
   // Le journal des appels : `tool` et `called` ne sont que des noms que le serveur connaît ; `target` ne reste que si elle désigne une page exportée (`org-scope.mjs`).
-  table('journal', { columns: cols('ts org_id user_id team_id method tool target is_error duration_ms'), excluded: { ...left(WHY.computed, 'id'), ...left(WHY.conversation, 'ctx'), ...left(WHY.content, 'args error account_id args_chars result_chars'), ...left(WHY.device, 'host user_agent') }, people: ['user_id'], refs: { org_id: 'orgs', team_id: 'teams' }, load: { left: JOURNAL } }),
+  table('journal', { columns: cols('ts org_id user_id team_id method tool target is_error duration_ms'), excluded: { ...left(WHY.computed, 'id'), ...left(WHY.conversation, 'ctx'), ...left(WHY.content, 'args error'), ...left(WHY.size, 'args_chars result_chars'), ...left(WHY.personal, 'account_id'), ...left(WHY.device, 'host user_agent') }, people: ['user_id'], refs: { org_id: 'orgs', team_id: 'teams' }, load: { left: JOURNAL } }),
 ]
 
 /** Ce que l'export retire à l'intérieur d'une colonne (`provenanceOf`, `org-scope.mjs`), et pourquoi. @type {Record<string, Record<string, string>>} */
@@ -178,12 +180,12 @@ export const GROUPED = { node_views: { by: ['org_id', 'node_id', 'day'], sum: 'v
 
 /** Les tables d'une organisation que l'export laisse, et pourquoi. @type {Record<string, string>} */
 export const LEFT = {
-  admin_journal: 'les gestes de l’équipe de l’instance, que la base ne montre qu’à elle',
+  admin_journal: 'les gestes de l’équipe qui exploite le service, que la base ne montre qu’à elle',
   connector_consents: 'jetons à usage unique, dix minutes',
   hosted_link_requests: 'jetons à usage unique, une heure',
   connector_sends: 'les envois faits depuis un compte personnel, que seules les personnes concernées peuvent lire',
-  terms_agreements: 'la preuve des accords donnés avant de brancher un compte : elle porte l’adresse d’une personne, et l’équipe de l’instance la garde jusqu’à son terme',
-  account_share_proofs: 'la trace des partages d’un compte supprimé, que l’équipe de l’instance garde avec l’accord de sa personne',
+  terms_agreements: 'la preuve des accords donnés avant de brancher un compte : elle porte l’adresse d’une personne, et l’équipe qui exploite le service la garde jusqu’à son terme',
+  account_share_proofs: 'la trace des partages d’un compte supprimé, que l’équipe qui exploite le service garde avec l’accord de sa personne',
   upload_tickets: 'jetons à usage unique, quinze minutes',
   pseudonym_orgs: 'le sel de la pseudonymisation, un secret',
   ctx: 'les codes des conversations, qui ne servent plus',
@@ -193,5 +195,5 @@ export const LEFT = {
   comment_mail_items: 'suivi technique des courriels',
   file_removals: 'file technique du stockage',
   erased_files: 'traces techniques de fichiers effacés',
-  platform_orgs: 'marque interne de l’équipe de l’instance',
+  platform_orgs: 'marque interne de l’équipe qui exploite le service',
 }

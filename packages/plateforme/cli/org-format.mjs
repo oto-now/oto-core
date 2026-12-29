@@ -1,0 +1,76 @@
+/**
+ * La description du format d'un export d'organisation, champ par champ, tirée de la carte (`org-map.mjs`) et des phrases
+ * (`org-fields.mjs`) : l'entrée `/export-format` du paquet, qu'une application publie pour la version qu'elle sert, et le
+ * fichier `CHAMPS.md` de chaque archive. Aucune donnée, aucune connexion.
+ */
+import { ABOUT, PEOPLE, tableFile } from './org-folder.mjs'
+import { FIELDS, PEOPLE_FIELDS } from './org-fields.mjs'
+import { EXPORTED, INSIDE, LEFT } from './org-map.mjs'
+import { PRIVATE_TABLES } from './org-scope.mjs'
+
+/**
+ * @typedef {{ name: string, type: string, text: string }} Field
+ * @typedef {{ name: string, reason: string }} Left
+ * @typedef {{ file: string, about: string, where: string, fields: Field[], left: Left[] }} FileFormat
+ */
+
+const BOTH = 'Les deux archives'
+const whereOf = (/** @type {string} */ name) => {
+  if (name === 'feedback') return 'Archive d’une personne, pour ses propres retours ; archive de l’organisation seulement si elle montre les retours à ses administrateurs, sinon seul leur nombre y est dit'
+  return PRIVATE_TABLES.some((table) => table.name === name) ? BOTH : 'Archive de l’organisation'
+}
+
+/** Comment lire les fichiers : formats et normes, pour la page de l'hôte comme pour l'archive. */
+const READING = [
+  'Les fichiers de `donnees/` et `personnes.jsonl` sont au format JSON Lines, en UTF-8 : une ligne, un objet JSON. Les dates suivent la norme ISO 8601, en temps universel. Un champ vide vaut `null`. Un identifiant relie un fichier à un autre. Les fichiers joints gardent leur format d’origine. L’archive est un fichier `tar` chiffré au format OpenPGP, qui s’ouvre avec GnuPG.',
+  'Les champs déclarés secrets ne sont pas exportés. Un secret écrit par une personne dans une page, un fichier ou un réglage part avec l’archive.',
+]
+
+const PEOPLE_FORMAT = { file: PEOPLE, about: 'le nom et l’adresse, quand ils sont connus, derrière chaque identifiant de personne', where: BOTH, fields: fieldsOf(PEOPLE_FIELDS), left: [] }
+
+/** @param {Record<string, [string, string]>} described @returns {Field[]} */
+function fieldsOf(described) {
+  return Object.entries(described).map(([name, [type, text]]) => ({ name, type, text }))
+}
+
+/** @param {string[]} [tables] les tables à décrire ; toutes sans lui @returns {FileFormat[]} */
+function filesOf(tables) {
+  const held = EXPORTED.filter((table) => tables === undefined || tables.includes(table.name))
+  return [
+    ...held.map((table) => ({
+      file: tableFile(table.name),
+      about: ABOUT[table.name],
+      where: whereOf(table.name),
+      fields: fieldsOf(FIELDS[table.name]),
+      left: Object.entries({ ...table.excluded, ...INSIDE[table.name] }).map(([name, reason]) => ({ name, reason })),
+    })),
+    PEOPLE_FORMAT,
+  ]
+}
+
+/** Le format entier de cette version du paquet : chaque fichier, ses champs, ce qui en est laissé, et les tables laissées. */
+export const exportFormat = () => ({ reading: READING, files: filesOf(), left: Object.entries(LEFT).map(([name, reason]) => ({ name, reason })) })
+
+/** Une barre verticale couperait la cellule. */
+const cell = (/** @type {string} */ text) => text.replaceAll('|', '\\|')
+
+/**
+ * `CHAMPS.md` : les champs des fichiers d'un dossier.
+ * @param {{ tables: string[], kind: 'organisation' | 'espace-prive', version: string, snapshot: string }} folder
+ */
+export function fieldsDocument({ tables, kind, version, snapshot }) {
+  const files = filesOf(tables).map(({ file, about, fields, left }) =>
+    [
+      `## \`${file}\``,
+      `${about[0].toUpperCase()}${about.slice(1)}.`,
+      ['| Champ | Type | Ce qu’il dit |', '|---|---|---|', ...fields.map(({ name, type, text }) => `| \`${name}\` | ${type} | ${cell(text)} |`)].join('\n'),
+      ...(left.length > 0 ? [`Laissés : ${left.map(({ name, reason }) => `\`${name}\` (${reason})`).join(' ; ')}.`] : []),
+    ].join('\n\n'),
+  )
+  return `${[
+    '# Les champs de cet export',
+    `Version d’oto : ${version}. Export du ${snapshot}. Ce texte décrit l’archive ${kind === 'organisation' ? 'de l’organisation' : 'de l’espace privé d’une personne'}.`,
+    ...READING,
+    ...files,
+  ].join('\n\n')}\n`
+}

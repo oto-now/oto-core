@@ -1,0 +1,4 @@
+## [2026-12-29] — Export d'une organisation : chaque champ expliqué
+**Quoi :** l'archive porte `CHAMPS.md`, qui donne le type et le sens de chaque champ de chaque fichier. L'entrée `/export-format` du paquet rend la même description à l'hôte, qui la publie pour la version qu'il sert. La personne qui a reçu le partage d'un compte est maintenant dans `personnes.jsonl`, comme les autres personnes citées.
+**Pourquoi :** qui reprend ses données doit pouvoir les lire sans connaître oto. Un champ ajouté sans sa phrase, ou dont le type change, fait échouer les essais : la description ne vieillit pas.
+**Fichiers :** `packages/plateforme/cli/{org-fields,org-fields-content,org-format,org-folder,org-write,org-import-read}.mjs`, `packages/plateforme/package.json`, `tests/unit/champs-de-l-export.test.ts`, `tests/integration/export-organisation.test.ts`.

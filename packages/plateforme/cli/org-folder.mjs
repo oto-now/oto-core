@@ -10,6 +10,8 @@ export const FORMAT_VERSION = 1
 export const MANIFEST = 'manifeste.json'
 export const NOTICE = 'LISEZ-MOI.md'
 export const PEOPLE = 'personnes.jsonl'
+/** La description des champs, écrite par `org-format.mjs`. */
+export const CHAMPS = 'CHAMPS.md'
 /** @param {string} table */
 export const tableFile = (table) => `donnees/${table}.jsonl`
 /** @param {string} id */
@@ -84,7 +86,7 @@ export function manifestOf(contents) {
 }
 
 /** Ce que chaque table contient, pour un lecteur qui ne connaît pas oto. @type {Record<string, string>} */
-const ABOUT = {
+export const ABOUT = {
   orgs: 'l’organisation et ses réglages',
   org_domains: 'ses adresses',
   second_factor_orgs: 'l’exigence du second facteur',
@@ -99,7 +101,7 @@ const ABOUT = {
   accounts: 'les comptes de connecteur, sans leur clé',
   nodes: 'les pages, dossiers, procédures et tableaux (titre, adresse, propriétaire), corbeille comprise',
   node_origins: 'dates et auteurs d’origine des pages reprises d’un autre outil',
-  files: 'les fichiers joints : nom, type, page ; leurs octets sont dans fichiers/<id>',
+  files: 'les fichiers joints : nom, type, page ; leurs octets sont dans `fichiers/<id>`',
   node_drafts: 'les brouillons en cours',
   blocks: 'le contenu des pages et les lignes des tableaux (type « row »)',
   row_origins: 'dates et auteurs d’origine des lignes reprises',
@@ -115,12 +117,12 @@ const ABOUT = {
   connector_seats: 'les places des connecteurs',
   invitations: 'les invitations',
   invitation_teams: 'les équipes de chaque invitation',
-  platform_grants: 'les accès donnés à l’équipe de l’instance',
+  platform_grants: 'les accès à l’organisation ouverts dans l’application à l’équipe qui exploite le service ; l’administration technique du serveur et de la base n’y figure pas',
   sim_outbox: 'les envois simulés',
   feedback: 'les retours envoyés',
   usage_ledger: 'le relevé de consommation des connecteurs, sans montant',
   node_views: 'les consultations : le total par page et par jour, si trois personnes au moins l’ont lue ce jour-là, sans dire qui',
-  journal: 'le journal des appels',
+  journal: 'le journal des appels, aussi loin que le service le garde, sans le contenu des demandes ni des réponses',
 }
 
 /** Les fichiers joints que le stockage n'a plus, nommés en tête de la notice : leur ligne est là, pas leur contenu. */
@@ -149,7 +151,7 @@ export function noticeOf(contents) {
     ADDRESS_NOTE,
     ...missingLines(contents),
     '## Lire ce dossier',
-    'Chaque fichier de `donnees/` porte une table : une ligne, un enregistrement, au format JSON (UTF-8). Un éditeur de texte les ouvre, et la plupart des outils de données les lisent. Les dates sont en temps universel.',
+    'Chaque fichier de `donnees/` porte une table : une ligne, un enregistrement, au format JSON (UTF-8). Un éditeur de texte les ouvre, et la plupart des outils de données les lisent. Les dates sont en temps universel. `CHAMPS.md` explique chaque champ de chaque fichier.',
     '`personnes.jsonl` donne le nom et l’adresse derrière chaque identifiant de personne ; une personne partie n’a que son identifiant. `fichiers/` porte les fichiers joints, nommés par leur identifiant : leur vrai nom est dans `donnees/files.jsonl`. `manifeste.json` donne le nombre de lignes et l’empreinte SHA-256 de chaque fichier.',
     Object.entries(contents.rows).map(([name, count]) => `- \`${tableFile(name)}\` : ${ABOUT[name]} (${count})`).join('\n'),
     '## Ce qui n’y est pas',

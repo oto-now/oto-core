@@ -16,6 +16,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { openSealer } from "../../packages/plateforme/cli/org-archive.mjs"
 import { STARTED_KEY, startedMethod } from "../../packages/plateforme/server/journal-marks"
 import { orgExportCommand } from "../../packages/plateforme/cli/org-export.mjs"
+import { FIELDS, PEOPLE_FIELDS } from "../../packages/plateforme/cli/org-fields.mjs"
+import { fieldsDocument } from "../../packages/plateforme/cli/org-format.mjs"
 import { EXPORTED, LEFT } from "../../packages/plateforme/cli/org-map.mjs"
 import { effectiveOwners, splitScopes } from "../../packages/plateforme/cli/org-scope.mjs"
 import { ORG_TABLES } from "../../packages/plateforme/cli/org-tables.mjs"
@@ -260,6 +262,26 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     expect(files["LISEZ-MOI.md"].toString()).toContain(`- ${manifest.laisse.fichiers}`)
     expect(manifest.secrets).toEqual({ avis: said, formes_reconnues_dans_les_contenus: 2 })
     expect([printed.join("\n"), JSON.stringify(manifest), files["LISEZ-MOI.md"].toString()].filter((text) => text.includes(WRITTEN_KEY))).toEqual([])
+  })
+
+  it("should describe every field it writes, under the type the database gives it", async () => {
+    const files = filesOf(key.open(path.join((await run()).out, "organisation.tar.gpg")))
+    const written = Object.keys(manifestIn(files).lignes)
+    const { version } = JSON.parse(fs.readFileSync("packages/plateforme/package.json", "utf8")) as { version: string }
+    expect(files["CHAMPS.md"].toString()).toBe(fieldsDocument({ tables: written, kind: "organisation", version, snapshot: manifestIn(files).instantane }))
+    // Chaque ligne écrite porte exactement les champs décrits, dans leur ordre.
+    for (const table of written) for (const row of rowsIn(files, table)) expect({ table, fields: Object.keys(row) }).toEqual({ table, fields: Object.keys(FIELDS[table]) })
+    for (const line of files["personnes.jsonl"].toString().trim().split("\n")) expect(Object.keys(JSON.parse(line) as Record<string, unknown>)).toEqual(Object.keys(PEOPLE_FIELDS))
+    const columns = await fx.admin<{ table: string; name: string; type: string }[]>`
+      select c.relname as table, a.attname as name, format_type(a.atttypid, null) as type
+        from pg_attribute a join pg_class c on c.oid = a.attrelid where c.relnamespace = 'platform'::regnamespace and c.relkind = 'r' and a.attnum > 0`
+    const READ: Record<string, string[]> = {
+      uuid: ["identifiant"], text: ["texte"], integer: ["nombre"], bigint: ["nombre"], numeric: ["nombre"], "double precision": ["nombre"], boolean: ["vrai ou faux"],
+      "timestamp with time zone": ["date et heure"], date: ["jour"], jsonb: ["objet", "liste"], "uuid[]": ["liste"], "text[]": ["liste"],
+    }
+    const typeOf = new Map(columns.map((column) => [`${column.table}.${column.name}`, column.type]))
+    const wrong = EXPORTED.flatMap((table) => table.columns.filter((column) => !READ[typeOf.get(`${table.name}.${column}`) ?? ""]?.includes(FIELDS[table.name][column][0])).map((column) => `${table.name}.${column}`))
+    expect(wrong).toEqual([])
   })
 
   it("should give the usage statement without amounts, personal accounts nor what the instance estimated, and views as totals without a person", async () => {
