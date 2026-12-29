@@ -4,7 +4,7 @@
 // plusieurs niveaux et un mot témoin dans tout ce qui le suit et dans chaque secret ; une organisation B, pleine d'un
 // autre mot témoin, dont les personnes sont aussi celles de A. L'archive s'ouvre comme le fera son destinataire, par
 // `gpg` et `tar`, et chaque octet du dossier est relu. Suite portable : le job `bare-postgres` la joue.
-import { createHash } from "node:crypto"
+import { createHash, randomBytes } from "node:crypto"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -12,13 +12,14 @@ import { spawn } from "node:child_process"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
 import postgres from "postgres"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { openSealer } from "../../packages/plateforme/cli/org-archive.mjs"
 import { STARTED_KEY, startedMethod } from "../../packages/plateforme/server/journal-marks"
 import { orgExportCommand } from "../../packages/plateforme/cli/org-export.mjs"
 import { EXPORTED, LEFT } from "../../packages/plateforme/cli/org-map.mjs"
 import { effectiveOwners, splitScopes } from "../../packages/plateforme/cli/org-scope.mjs"
 import { ORG_TABLES } from "../../packages/plateforme/cli/org-tables.mjs"
+import { exportedSends } from "../../packages/plateforme/server/connectors/exported-sends"
 import { forgetAgreementsOf } from "../helpers/accords"
 import { seedEveryTable } from "../helpers/every-table"
 import { filesOf, openpgpKey } from "../helpers/openpgp"
@@ -89,6 +90,8 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
       printError: (line) => printed.push(line),
       connect,
       store,
+      // Comme un script de l'hôte (`exportOrganization`) : la commande seule refuse l'archive d'une personne qui a des envois.
+      hosted: exportedSends,
     })
     return { code, printed, out }
   }
@@ -106,6 +109,9 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
       select to_json(ts) #>> '{}' as ts, user_id, args from platform.admin_journal where org_id = ${a.org.id} and method = 'cli' and op = 'export' order by id`
 
   beforeAll(async () => {
+    vi.stubEnv("PLATFORM_VAULT_KEY", randomBytes(32).toString("base64"))
+    // Les envois semés portent un chiffré illisible : chaque lecture le dit au log.
+    vi.spyOn(console, "error").mockImplementation(() => {})
     ;[key, adaKey, leaKey] = [openpgpKey(), openpgpKey(), openpgpKey()]
     fx = createSqlFixtures()
     const { admin } = fx
@@ -167,6 +173,8 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
   afterAll(async () => {
     for (const pair of [key, adaKey, leaKey]) pair?.close()
     fs.rmSync(work, { recursive: true, force: true })
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
     if (fx) await forgetAgreementsOf(fx.admin, [a, b].filter(Boolean).map((org) => org.org.id))
     await fx?.cleanup()
   }, SETUP_TIMEOUT)
@@ -394,9 +402,9 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     expect(fs.readdirSync(out)).toEqual([path.basename(mine)])
     expect(() => key.open(mine)).toThrow()
     const files = filesOf(adaKey.open(mine))
-    // Le mot témoin est dans chaque table qui suit une page, dans chaque fichier joint, et dans le retour qu'elle a envoyé.
+    // Le mot témoin est dans chaque table qui suit une page, dans chaque fichier joint, dans le retour qu'elle a envoyé, et dans ses envois : le nom de son compte.
     expect(found(files, PRIVATE_WORD).sort()).toEqual(
-      [...["accounts", "blocks", "comments", "feedback", "files", "node_drafts", "node_origins", "node_versions", "nodes", "row_origins", "sim_outbox"].map((table) => `donnees/${table}.jsonl`), ...ada.files.map((id) => `fichiers/${id}`)].sort(),
+      [...["accounts", "blocks", "comments", "feedback", "files", "node_drafts", "node_origins", "node_versions", "nodes", "row_origins", "sim_outbox"].map((table) => `donnees/${table}.jsonl`), ...ada.files.map((id) => `fichiers/${id}`), "envois.jsonl"].sort(),
     )
     expect(manifestIn(files)).toMatchObject({ contenu: "espace-prive", personne: a.people.ada.id })
     // Ses retours, et eux seuls ; ni consultation, ni relevé, ni journal ; rien de l'autre organisation, dont elle est membre aussi.

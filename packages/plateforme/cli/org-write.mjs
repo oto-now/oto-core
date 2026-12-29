@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto'
 import { mkdir, open } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { MANIFEST, manifestOf, NOTICE, noticeOf, objectFile, PEOPLE, tableFile } from './org-folder.mjs'
+import { MANIFEST, manifestOf, NOTICE, noticeOf, objectFile, PEOPLE, SENDS, tableFile } from './org-folder.mjs'
 import { tableLines } from './org-scope.mjs'
 import { countSecretShapes } from './secret-shapes.mjs'
 
@@ -98,6 +98,7 @@ export async function writeFolder({ sql, objects }, { dir, tables, scope }, abou
   const named = await peopleLines(sql, scope.org, people)
   contents.people = named.length
   await put(PEOPLE, named)
+  if (about.sends) await put(SENDS, about.sends.map((line) => `${line}\n`))
   for (const { id, name } of attached) {
     const bytes = objects ? await objects.read(`${scope.org}/${id}`) : null
     if (bytes) await put(objectFile(id), [bytes])

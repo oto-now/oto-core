@@ -17,7 +17,7 @@ sans étape de build, sous licence MIT.
 | `server/` | `@otomata_tech/oto_platform/server` | Services : la seule porte d'écriture (Zod → droits → écriture → journal) |
 | `migrations/` | `@otomata_tech/oto_platform/migrations/*` | SQL du schéma `platform`, additif, copié par l'application hôte |
 | `cli/` | commande `oto-platform` | Copie et contrôle des migrations dans l'application hôte ; préparation d'une base (`db prepare`) ; bundle du widget avec les vues de l'ERP (`widgets build`) ; purge du journal (`journal purge`) ; lecture des accords donnés avant un branchement et leur compte (`agreements read`, `agreements count`) ; purge des fichiers en transit échus (`transit purge`) ; email groupé des commentaires (`comments notify`) ; suppression, export et import d'une organisation (`org delete`, `org export`, `org import`) ; purge d'une version de connecteur privé (`private-connector purge-version`) |
-| `cli/operator.mjs` | `@otomata_tech/oto_platform/operator` | Gestes d'un opérateur, dans un script de l'hôte qui déclare ses connecteurs : supprimer une organisation, oublier une personne, en révoquant leurs autorisations chez les tiers (`deleteOrganization`, `forgetPerson`) |
+| `cli/operator.mjs` | `@otomata_tech/oto_platform/operator` | Gestes d'un opérateur, dans un script de l'hôte qui déclare ses connecteurs : supprimer une organisation, oublier une personne, en révoquant leurs autorisations chez les tiers (`deleteOrganization`, `forgetPerson`) ; exporter une organisation ou une personne avec la liste de ses envois (`exportOrganization`) |
 | `widgets/` | `@otomata_tech/oto_platform/widgets` | Widget routeur dans la conversation (sources construites par Vite) ; l'export ne porte que les types d'une vue de l'ERP (`ErpView`, `ErpViewProps`) |
 
 ## Règle de dépendance entre faces
@@ -882,6 +882,11 @@ registerConnectors([messagerie.connector], {
   l'équipe plateforme s'en souvient : vérifiez l'empreinte avec le destinataire, par un canal déjà connu. **Condition** : une
   machine de confiance au disque chiffré, avec `tar` et `gpg` ; un arrêt forcé du programme ou de la machine peut y
   laisser du clair. Les fichiers joints ne sont pas examinés : ils peuvent porter un secret.
+  **Comptes hébergés** (`hostedLinks`) : la commande ne connaît pas vos connecteurs. Appelez `exportOrganization({ org, out, by,
+  publicKey, contact, reason, request, privateSpace, hosted: exportedSends })` de `/operator` (`exportedSends` vient de `/server`),
+  depuis un script qui appelle `registerConnectors`, avec `PLATFORM_ADMIN_DATABASE_URL` et `PLATFORM_VAULT_KEY`. L'archive d'une
+  personne porte alors ses envois des quatre-vingt-dix derniers jours ; la commande seule la refuse. `contact` est aussi l'adresse où
+  une personne demande la copie de ses accords.
 - **Import d'une organisation** : `pnpm exec oto-platform org import --in <dossier déchiffré> --org <slug> --prefix
   <préfixe>` vérifie l'export et dit ce qui viendrait, avec chaque personne rapprochée et son rôle, les
   règles de gestion et d'écriture, et chaque connecteur privé avec ses hôtes, cherchés dans le DNS ; `--yes --by <email>`
