@@ -10,8 +10,9 @@ import { absent, fieldLines, fieldProblem, isScalar, isText, onlyKeys, subjectOf
 import { HtmlBudget } from "./confirm-html-page"
 import { oneLine, Unreadable } from "./confirm-lines"
 import { countsCallOnly } from "./cost"
-import type { ConnectorConfirmField, ConnectorConfirmRead, ConnectorDefinition, ConnectorFunctionDefinition } from "./definition"
+import type { ConnectorConfirmCondition, ConnectorConfirmField, ConnectorConfirmRead, ConnectorDefinition, ConnectorFunctionDefinition } from "./definition"
 import { executeDescribed, type DescribedCall, type PreparedFunction } from "./engine"
+import { sameNumber } from "./phone-number"
 import type { RequestMeter } from "./request-meter"
 import { valueAt } from "./value-at"
 
@@ -30,17 +31,25 @@ export type PreparedRead = { read: ConnectorConfirmRead; prepared: PreparedFunct
 
 const NOT_ASKED = "Nothing was done, and this call cannot be approved"
 
-/** Ce que les lectures d'une demande d'accord partagent : les champs déjà lus, ce qu'il reste à lire d'HTML, l'objet trouvé. */
-type Reading = { kept: Map<string, unknown>; budget: HtmlBudget; subject?: string }
+/** Ce que les lectures d'une demande d'accord partagent : les arguments de l'appel, les champs déjà lus, ce qu'il reste à lire d'HTML, l'objet trouvé. */
+type Reading = { args: Record<string, unknown>; kept: Map<string, unknown>; budget: HtmlBudget; subject?: string }
 
-/** Les champs déclarés d'une réponse, en lignes, après ses conditions ; ce que la suite en reprend va dans `reading`. */
+/**
+ * Refuse l'appel quand une condition n'est pas tenue. Un numéro ne se compare que si l'appel et le service en donnent chacun
+ * un ; sinon la ligne rendue le dit au récapitulatif, sans citer de valeur.
+ */
+function requireHeld(fn: ConnectorFunctionDefinition, { path, equals, sameNumberAs, message }: ConnectorConfirmCondition, answer: unknown, args: Record<string, unknown>): string[] {
+  const value = valueAt(answer, path)
+  if (sameNumberAs === undefined && absent(value)) throw new PlatformError("upstream_error", `${NOT_ASKED}: the service did not give ${path}, which ${fn.name} checks first.`, { reason: "confirm_read_missing" })
+  const held = sameNumberAs === undefined ? value === equals : sameNumber(asText(args[sameNumberAs]), isScalar(value) ? asText(value) : "")
+  if (held === false) throw new PlatformError("invalid_arguments", `Nothing was done: ${message}`, { reason: "confirm_read_refused" })
+  return held === null ? [`${sameNumberAs}: number not compared, the call or the service did not give one`] : []
+}
+
+/** Les champs déclarés d'une réponse, en lignes, après ses conditions et ce qu'elles n'ont pas pu comparer ; ce que la suite en reprend va dans `reading`. */
 function shownFields(fn: ConnectorFunctionDefinition, { read }: PreparedRead, answer: unknown, reading: Reading): string[] {
-  for (const { path, equals, message } of read.require ?? []) {
-    const value = valueAt(answer, path)
-    if (absent(value)) throw new PlatformError("upstream_error", `${NOT_ASKED}: the service did not give ${path}, which ${fn.name} checks first.`, { reason: "confirm_read_missing" })
-    if (value !== equals) throw new PlatformError("invalid_arguments", `Nothing was done: ${message}`, { reason: "confirm_read_refused" })
-  }
-  return Object.entries(read.show).flatMap(([name, field]) => {
+  const unchecked = (read.require ?? []).flatMap((condition) => requireHeld(fn, condition, answer, reading.args))
+  const shown = Object.entries(read.show).flatMap(([name, field]) => {
     const value = valueAt(answer, field.path)
     reading.kept.set(name, value)
     let lines: string[] | null
@@ -55,6 +64,7 @@ function shownFields(fn: ConnectorFunctionDefinition, { read }: PreparedRead, an
     if (field.optional) return [`${field.label}: not given by the service`]
     throw new PlatformError("upstream_error", `${NOT_ASKED}: the service did not give ${field.label}.`, { reason: "confirm_read_missing" })
   })
+  return [...unchecked, ...shown]
 }
 
 /** Les arguments d'une lecture : ceux de l'appel, une constante, ou un champ déjà lu, contrôlés comme ceux d'un appel. */
@@ -102,7 +112,7 @@ async function answerOf({ read, prepared, counted }: PreparedRead, call: Describ
 }
 
 async function readAll(fn: ConnectorFunctionDefinition, reads: readonly PreparedRead[], call: DescribedCall, args: Record<string, unknown>): Promise<{ lines: string[]; subject?: string }> {
-  const reading: Reading = { kept: new Map(), budget: new HtmlBudget() }
+  const reading: Reading = { args, kept: new Map(), budget: new HtmlBudget() }
   const lines: string[] = []
   // L'une après l'autre : une lecture peut prendre pour argument un champ de la précédente.
   for (const one of reads) {
@@ -169,6 +179,18 @@ function notFoundProblem(read: Record<string, unknown>, checks: boolean, known: 
   return from.some((one) => "field" in one || known.has(one.argument)) ? null : "notFound follows a read that found the same object, by the same argument or by a field it gave."
 }
 
+/** Le problème d'une condition (`require`) ; `null` : bonne. */
+function conditionProblem(fn: ConnectorFunctionDefinition, one: unknown): string | null {
+  const forms = "require lists {path, equals, message} or {path, sameNumberAs, message}, never both"
+  if (!onlyKeys(one, ["path", "equals", "sameNumberAs", "message"]) || !isText(one.path) || !isText(one.message)) return forms
+  if (one.sameNumberAs === undefined) return isScalar(one.equals) ? null : forms
+  if (one.equals !== undefined) return forms
+  const properties = isJsonObject(fn.schema.properties) ? fn.schema.properties : {}
+  const argument = isText(one.sameNumberAs) && Object.hasOwn(properties, one.sameNumberAs) ? properties[one.sameNumberAs] : undefined
+  const required = Array.isArray(fn.schema.required) && fn.schema.required.includes(one.sameNumberAs)
+  return isJsonObject(argument) && argument.type === "string" && required ? null : `require: sameNumberAs ${JSON.stringify(one.sameNumberAs)} must be a required text argument`
+}
+
 /** Le problème des lectures d'une fonction (`confirm.reads`), à la déclaration ; `null` : aucune, ou bonnes. */
 export function confirmReadsProblem(definition: Pick<ConnectorDefinition, "functions">, fn: ConnectorFunctionDefinition): string | null {
   const confirm: unknown = fn.confirm
@@ -195,7 +217,9 @@ export function confirmReadsProblem(definition: Pick<ConnectorDefinition, "funct
     const missing = required.find((name) => !Object.hasOwn(read.arguments as object, String(name)))
     if (missing !== undefined) return `${here}: argument ${String(missing)} of ${target.name} is required.`
     const conditions = read.require === undefined ? [] : read.require
-    if (!Array.isArray(conditions) || !conditions.every((one) => onlyKeys(one, ["path", "equals", "message"]) && isText(one.path) && isScalar(one.equals) && isText(one.message))) return `${here}: require lists {path, equals, message}.`
+    if (!Array.isArray(conditions)) return `${here}: require lists conditions.`
+    const unfit = conditions.map((one) => conditionProblem(fn, one)).find((problem) => problem !== null)
+    if (unfit) return `${here}: ${unfit}.`
     if (Object.keys(read.show).length === 0 && conditions.length === 0) return `${here} shows and checks nothing.`
     const empty = notFoundProblem(read, conditions.length > 0, known)
     if (empty) return `${here}: ${empty}`

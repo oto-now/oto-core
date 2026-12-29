@@ -767,6 +767,10 @@ registerConnectors([messagerie.connector], {
   écrire. Une organisation qui pseudonymise refuse `send` et `sends: true` (`forbidden`, raison `pseudonymized_recipient`),
   comptes partagés compris. Sans marque, un connecteur aux comptes partagés ne change pas. Version à exiger : celle dont le
   CHANGELOG annonce `sends` ; un paquet plus ancien refuse la fonction au démarrage (`unknown key sends`).
+- **Comparer un numéro avant l'accord** : une lecture d'avant l'accord (`confirm.reads`) peut exiger que le numéro rendu par
+  le service soit celui d'un argument de l'appel : `require: [{ path, sameNumberAs, message }]`. Deux numéros lisibles et
+  différents refusent l'appel. Si l'un des deux manque ou n'est pas un numéro (`…@lid`), l'appel n'est pas refusé et le
+  récapitulatif dit que le numéro n'a pas été comparé.
 - **Plafonds d'envoi** : un connecteur dont des fonctions envoient des messages directs (`send`) porte ses plafonds
   (`sendLimits`), par compte hébergé et sur vingt-quatre heures glissantes. Changez-les au démarrage, valeur par valeur :
   `registerConnectors(definitions, { sendLimits: { messagerie: { intervalMs: 20_000, kinds: { reply: { perDay: 50,

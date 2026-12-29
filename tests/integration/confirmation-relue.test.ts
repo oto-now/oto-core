@@ -3,13 +3,14 @@
 // vraie base et contre un faux service local en HTTP : le brouillon entier, la conversation et la personne au récapitulatif ;
 // relus avant d'envoyer, un contenu changé n'est pas envoyé ; une lecture en échec, un champ absent ou une condition non
 // tenue, et rien ne peut être confirmé ; rien de ce qui est lu au journal.
-import { randomBytes } from "node:crypto"
+import { createHash, randomBytes } from "node:crypto"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { setAccountSecret } from "../../packages/plateforme/server/connectors/account-secret"
 import { loadOpenConnectors } from "../../packages/plateforme/server/connectors/activations"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import { callFunction } from "../../packages/plateforme/server/function-call"
 import { resolveIdentity, type Identity } from "../../packages/plateforme/server/identity"
+import { CONFIRM_TOKEN_TTL_S } from "../../packages/plateforme/server/confirm-token"
 import { registerSensitiveEntities } from "../../packages/plateforme/server/pseudonym/declaration"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
 import { draftPayload, fakeService, readingConnector } from "../factories/confirm-reads"
@@ -218,6 +219,76 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 60_000 }, () => {
     chat(id, { name: "Team", user_id: `u-${id}` })
     expect((await run("send_message", { chat_id: id, text: "Hello" })).text).toContain("the service did not give is_group")
     expect(service.writes()).toEqual([])
+  })
+
+  it("should send only to the number the conversation is with, checked again at the run, and say so when one side gives no number", async () => {
+    const id = hex(4)
+    const contact = (value?: unknown) => service.answers.set(`/chats/${id}`, { body: { name: "Ada", ...(value === undefined ? {} : { contact: value }) } })
+    const to = (number: string, confirm?: string) => run("send_to_number", { chat_id: id, to: number, text: "Hello" }, confirm)
+    contact("33612345679@chat.example.net")
+    const other = await to("+33 6 12 34 56 78")
+    expect([other.isError, other.data.confirm_token, other.text]).toEqual([true, undefined, expect.stringContaining("Nothing was done: this conversation is with another number than the one given.")])
+    expect(other.text).not.toContain("33612345679")
+    const trusted = callFunction(db, identity, { function: `${CONNECTOR}_act.send_to_number`, arguments: { chat_id: id, to: "+33612345678", text: "Hello" }, account, confirm: true }, { origin: "https://acme.test" })
+    await expect(trusted).rejects.toMatchObject({ details: { reason: "confirm_read_refused" } })
+    contact("33612345678:12@chat.example.net")
+    const asked = await to("+33 6 12 34 56 78")
+    expect(asked.data.status).toBe("needs_confirmation")
+    // La conversation change de numéro entre l'accord et l'envoi.
+    contact("33612345679@chat.example.net")
+    expect((await to("+33 6 12 34 56 78", asked.data.confirm_token)).isError).toBe(true)
+    expect(service.writes()).toEqual([])
+    // Sans numéro d'un côté, rien n'est refusé, et la personne lit qu'il n'est pas comparé, sans la valeur du service.
+    const line = "\nto: number not compared, the call or the service did not give one\nConversation: Ada"
+    expect(asked.text).not.toContain("not compared")
+    const internal = await to("33612345678901@lid")
+    expect([internal.data.status, internal.text]).toEqual(["needs_confirmation", expect.stringContaining(line)])
+    for (const none of [undefined, null, "", "ada-l", { id: "33612345679" }, "33612345679012@lid"]) {
+      contact(none)
+      const unread = await to("+33612345678")
+      expect([unread.data.status, unread.text], String(none)).toEqual(["needs_confirmation", expect.stringContaining(line)])
+      expect(unread.text).not.toContain("33612345679")
+    }
+    // Approuvé sans comparaison, il ne part pas si le service donne ensuite un autre numéro.
+    const unread = await to("+33612345678")
+    contact("33612345679")
+    expect((await to("+33612345678", unread.data.confirm_token)).text).toContain("another number than the one given")
+    expect(service.writes()).toEqual([])
+    contact("33612345678")
+    expect((await to("+33 6 12 34 56 78", asked.data.confirm_token)).isError).toBe(false)
+    expect(service.writes()).toHaveLength(1)
+  })
+
+  it("should send nothing and keep the approval until its time when the service limits the read made again before the run", async () => {
+    const id = hex(4)
+    draft(id, "Hello")
+    const asked = await run("send_draft", { draft_id: id })
+    const taken = () => fx.admin<{ state: string }[]>`select state from platform.confirmation_uses where token_digest = ${createHash("sha256").update(String(asked.data.confirm_token)).digest("hex")}`
+    for (const wait of ["3600", "0"]) {
+      service.requests.length = 0
+      service.answers.set(`/drafts/${id}`, { status: 429, body: {}, headers: { "retry-after": wait } })
+      const limited = await run("send_draft", { draft_id: id }, asked.data.confirm_token)
+      expect([limited.isError, limited.text]).toEqual([true, expect.stringContaining(`${CONNECTOR}.get_draft, read first, failed.`)])
+      // La lecture seule est partie, rejouée quand le service dit d'attendre peu.
+      expect(service.requests).toEqual(Array.from({ length: wait === "0" ? 3 : 1 }, () => `GET /v2/drafts/${id}?format=full`))
+      expect(await taken()).toEqual([])
+    }
+    draft(id, "Hello")
+    vi.useFakeTimers({ toFake: ["Date"] })
+    try {
+      const at = Date.now()
+      // Passé son heure, le même accord ne vaut plus rien ; juste avant, il sert, une fois.
+      vi.setSystemTime(at + (CONFIRM_TOKEN_TTL_S + 60) * 1000)
+      expect((await run("send_draft", { draft_id: id }, asked.data.confirm_token)).data.status).toBe("needs_confirmation")
+      expect(service.writes()).toEqual([])
+      vi.setSystemTime(at + (CONFIRM_TOKEN_TTL_S - 60) * 1000)
+      expect((await run("send_draft", { draft_id: id }, asked.data.confirm_token)).isError).toBe(false)
+      expect([service.writes().length, (await taken()).length]).toEqual([1, 1])
+      await run("send_draft", { draft_id: id }, asked.data.confirm_token)
+      expect(service.writes()).toHaveLength(1)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("should check an id given by the service like an argument, before it goes in a path", async () => {

@@ -521,6 +521,16 @@ export type ConnectorConfirmField = { readonly path: string; readonly label: str
 export type ConnectorConfirmSource = { readonly argument: string } | { readonly field: string } | { readonly value: string | number | boolean }
 
 /**
+ * Ce qu'une lecture faite avant l'accord exige de sa réponse, au chemin pointé `path`, et la phrase qui refuse l'appel :
+ * `equals`, la valeur exacte, absente comprise dans le refus ; ou `sameNumberAs`, l'argument de l'appel (un texte requis) dont
+ * la valeur doit être le même numéro de téléphone, comparé quand les deux en donnent un (`sameNumber`), et sinon dit non comparé au récapitulatif. Jamais les deux.
+ */
+export type ConnectorConfirmCondition = { readonly path: string; readonly message: string } & (
+  | { readonly equals: string | number | boolean; readonly sameNumberAs?: never }
+  | { readonly sameNumberAs: string; readonly equals?: never }
+)
+
+/**
  * Une lecture faite avant de demander l'accord : `function`, une lecture `GET` du même connecteur (son nom qualifié), sans
  * coût facturé, fichier ni travail long ; ses `arguments` ; `require`, les valeurs exigées de sa réponse, chacune avec la phrase qui
  * refuse l'appel ; `show`, ses champs montrés, nommés une fois par fonction. `notFound: "empty"` : le service répond 404
@@ -529,7 +539,7 @@ export type ConnectorConfirmSource = { readonly argument: string } | { readonly 
 export type ConnectorConfirmRead = {
   readonly function: string
   readonly arguments: Readonly<Record<string, ConnectorConfirmSource>>
-  readonly require?: readonly { readonly path: string; readonly equals: string | number | boolean; readonly message: string }[]
+  readonly require?: readonly ConnectorConfirmCondition[]
   readonly show: Readonly<Record<string, ConnectorConfirmField>>
   readonly notFound?: "empty"
 }

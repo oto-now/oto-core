@@ -57,6 +57,20 @@ export function readingConnector(name: string): ConnectorDefinition {
     read(`${name}.get_chat`, "/chats/{chat_id}", "chat_id"),
     read(`${name}.get_user`, "/users/{user_id}", "user_id"),
     read(`${name}.find_chat`, "/users/{user_id}/chat", "user_id"),
+    {
+      name: `${name}.send_to_number`, class: "sensitive", act: true, description: "Answer in a conversation, to the number it is with.", schema: strict({ chat_id: ID, to: ID, text: ID }), examples: [{ title: "One", input: { chat_id: "c-1", to: "+33612345678", text: "Hello" } }], refusals: [],
+      request: { method: "POST", path: "/chats/{chat_id}/messages", pathParams: ["chat_id"], query: {}, body: { to: "to", text: "text" }, headers: {} },
+      confirm: {
+        summary: "Send to {to}:\n{text}",
+        reads: [
+          {
+            function: `${name}.get_chat`, arguments: { chat_id: { argument: "chat_id" } },
+            require: [{ path: "contact", sameNumberAs: "to", message: "this conversation is with another number than the one given." }],
+            show: { chat: { kind: "value", path: "name", label: "Conversation", optional: true } },
+          },
+        ],
+      },
+    },
   ]
   return { ...describedConnector(name), probe: undefined, functions: functions.map((fn) => ({ ...fn, connector: name })) }
 }
@@ -103,7 +117,7 @@ export function draftPayload(text: string, html = `<p>${text}</p>`): MailPart {
   }
 }
 
-export type Answer = { status?: number; body: unknown }
+export type Answer = { status?: number; body: unknown; headers?: Record<string, string> }
 
 /** Le faux service : les réponses des `GET` par chemin, les requêtes reçues (méthode et adresse), et ce qui a été envoyé. */
 export async function fakeService() {
@@ -112,8 +126,8 @@ export async function fakeService() {
   const server: Server = createServer((request, response) => {
     requests.push(`${request.method} ${request.url}`)
     const path = (request.url ?? "").replace(/^\/v2/, "").split("?")[0]
-    const { status = 200, body } = request.method === "GET" ? (answers.get(path) ?? { status: 404, body: {} }) : { body: { id: "sent-1" } }
-    request.resume().on("end", () => response.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body)))
+    const { status = 200, body, headers } = request.method === "GET" ? (answers.get(path) ?? { status: 404, body: {} }) : ({ body: { id: "sent-1" } } as Answer)
+    request.resume().on("end", () => response.writeHead(status, { "content-type": "application/json", ...headers }).end(JSON.stringify(body)))
   })
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
   const local = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
