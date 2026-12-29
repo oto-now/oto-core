@@ -549,6 +549,28 @@ describe.skipIf(!sqlConfigured)(portable("admin_connector of the admin MCP (E08-
     })
   })
 
+  describe("admin_connector add_account_rule, a connector with a sharing notice", () => {
+    it("should return the notice and set nothing, then share once the user approved it", async () => {
+      const text = { fr: "{name} pourra tout lire.", en: "{name} will be able to read everything." }
+      registerConnectors([hostedConnector("noticed")], { sharingNotices: { noticed: { person: text, group: text } } })
+      await seed.admin`insert into platform.connectors (name, label) values ('noticed', 'Hosted Crm') on conflict do nothing`
+      const [{ id }] = await seed.admin<{ id: string }[]>`
+        insert into platform.accounts (org_id, connector, owner_kind, owner_user_id, label, mode)
+        values (${admin.orgs.acme.id}, 'noticed', 'user', ${admin.persons.claire.id}, 'Compte de Claire', 'reel') returning id`
+      undo.push(() => seed.admin`delete from platform.accounts where id = ${id}`)
+      const rules = () => seed.admin`select 1 from platform.access_rules where account_id = ${id}`
+      // Une session du MCP d'administration : Claire entre dans l'équipe plateforme le temps du test.
+      undo.push(() => seed.admin`delete from platform.platform_staff where user_id = ${admin.persons.claire.id}`)
+      await admin.write({ platform_staff: [{ user_id: PERSONS.claire.id }] })
+      const claire = await session("claire")
+      const share = { op: "add_account_rule", account: "Compte de Claire", subject: "team:conseil", level: "read" }
+      expect((await claire.connector(share)).text).toBe(["Team Conseil will be able to read everything.", NOTHING("shared")].join("\n"))
+      expect(await rules()).toHaveLength(0)
+      expect((await claire.connector({ ...share, confirm: true })).text).toBe("team Conseil now has read on account Compte de Claire.")
+      expect(await rules()).toHaveLength(1)
+    })
+  })
+
   describe("admin_connector homonyms (oto-core#103)", () => {
     it("should name the homonyms of two owners with their id, never pick one, and find an account by its id", async () => {
       // Le libellé est unique pour un même propriétaire : l'équipe Ventes nomme un compte comme celui de l'organisation.

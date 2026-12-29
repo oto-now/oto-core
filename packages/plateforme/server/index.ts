@@ -214,6 +214,7 @@ export { connectionStep } from "./connectors/connect-page"
 // Le branchement hébergé d'un compte à un connecteur à `accountIdentity` : son départ pour la personne connectée
 // (l'adresse où l'envoyer), et l'adresse de retour que le paquet donne au tiers par le port `hostedLinks`.
 export type { HostedTerms, HostedTermsText } from "./connectors/hosted-terms-declaration"
+export type { SharingNotice } from "./connectors/sharing-notice"
 export type { HostSendLimits } from "./connectors/send-declaration"
 export { listSends } from "./connectors/sends"
 export { acceptHostedTerms } from "./connectors/hosted-terms-acceptance"

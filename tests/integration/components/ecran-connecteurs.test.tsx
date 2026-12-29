@@ -1445,6 +1445,19 @@ describe("EcranConnecteurs, sharing a connector connected at the third party, fr
     expect(window.sessionStorage.getItem(CLE)).toBeNull()
   })
 
+  it("should show the notice of the host before posing the kept share, and pose nothing when it is declined", async () => {
+    fetchMock.mockImplementation(async () => reponse(409, { error: { code: "needs_confirmation", details: { reason: "sharing_notice", notice: { fr: "Le rappel.", en: "The notice." } } } }))
+    garde()
+    rendre({ accounts: [ANCIEN, NOUVEAU], connectors: [MAIL, CRM, MS] }, { consentement: { issue: "connected" } })
+    const rappel = within(await screen.findByRole("alertdialog", { name: "Partager ce compte ?" }))
+    expect(rappel.getByText("Le rappel.")).toBeInTheDocument()
+    fireEvent.click(rappel.getByRole("button", { name: "Annuler" }))
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+    expect(envois()).toHaveLength(1)
+    expect(screen.queryByText("Partagé comme vous l'aviez choisi.")).toBeNull()
+    expect(screen.queryByText(/n'a pas pu être posé/)).toBeNull()
+  })
+
   it("should pose nothing without a single new connector of the tool, and lead to the person's connectors to share it", async () => {
     garde()
     rendre({ accounts: [ANCIEN, DE_PAUL, AUTRE_OUTIL], connectors: [MAIL, CRM, MS] }, { consentement: { issue: "connected" } })
@@ -1492,6 +1505,35 @@ describe("EcranConnecteurs, the first share of a connector connected by authoris
     fireEvent.click(question().getByRole("button", { name: "Partager quand même" }))
     await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(1))
     expect(envois()).toEqual([{ url: "/api/platform/admin/account-rules", methode: "POST", corps: { accountId: MON_AGENDA.id, subject: { kind: "team", id: VENTES }, level: "read" } }])
+  })
+
+  it("should show the notice of the host in place of that question, and share only once it is confirmed", async () => {
+    const texte = "L'équipe Ventes pourra tout lire. Les personnes qui la rejoindront plus tard aussi."
+    fetchMock.mockImplementation(async (_, init) =>
+      JSON.parse(String(init?.body)).confirm === true
+        ? reponse(201, { data: { rule: {} } })
+        : reponse(409, { error: { code: "needs_confirmation", details: { reason: "sharing_notice", notice: { fr: texte, en: "Team Ventes…" } } } }),
+    )
+    const compte: AccountView = { ...MON_AGENDA, sharingNotice: true }
+    rendre({ accounts: [compte], connectors: [MAIL, CRM, MS], partages: { [compte.id]: { general: null, rules: [] } } }, { vue: { compte: compte.id } })
+    const ajouter = () => {
+      const panneau = within(detailDe(compte).getByRole("heading", { name: "Qui peut s'en servir" }).closest("section") ?? document.body)
+      fireEvent.change(panneau.getByRole("combobox", { name: "Ajouter une personne ou une équipe" }), { target: { value: "ventes" } })
+      fireEvent.click(panneau.getByRole("option", { name: "Équipe Ventes" }))
+    }
+    const rappel = async () => within(await screen.findByRole("alertdialog", { name: "Partager ce compte ?" }))
+    const corps = { accountId: compte.id, subject: { kind: "team", id: VENTES }, level: "read" }
+    ajouter()
+    expect((await rappel()).getByText(texte)).toBeInTheDocument()
+    fireEvent.click((await rappel()).getByRole("button", { name: "Annuler" }))
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+    expect(envois().map((envoi) => envoi.corps)).toEqual([corps])
+    expect(rafraichir).not.toHaveBeenCalled()
+
+    ajouter()
+    fireEvent.click((await rappel()).getByRole("button", { name: "Partager" }))
+    await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(1))
+    expect(envois().map((envoi) => envoi.corps)).toEqual([corps, corps, { ...corps, confirm: true }])
   })
 
   it("should not ask again once the connector is shared, nor for a connector with a key", () => {

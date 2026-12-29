@@ -6,7 +6,7 @@
 // l'organisation »), puis les sujets ajoutés, chacun avec son niveau en pastille, dans la langue des connecteurs (« Lire »,
 // « Lire et modifier », « Tout, avec accord », et « Gestion » pour un administrateur, qui seul l'accorde), et « Retirer
 // l'accès ». Le premier partage d'un connecteur personnel connecté chez le tiers (par autorisation) passe par une
-// confirmation : l'autre agira par ce compte, au nom de son propriétaire. Une équipe ou l'organisation propriétaire porte
+// confirmation : l'autre agira par ce compte, au nom de son propriétaire ; le rappel de l'hôte, s'il y en a un, la remplace. Une équipe ou l'organisation propriétaire porte
 // sur sa ligne la pastille du niveau de ses membres (`partagesVusDuProprietaire`) : sa règle n'est pas une ligne à part ;
 // revenir à son défaut réécrit la règle d'une équipe à ce niveau, et retire celle de l'organisation. Ajouter ou changer part à
 // `POST /api/platform/admin/account-rules` (`setAccountRuleSchema`), retirer à `DELETE admin/account-rules/<id>` ;
@@ -34,6 +34,7 @@ import { accesDesMembres, NIVEAUX_DU_COMPTE, type ActionsParClasse } from "./lib
 import { partagesVusDuProprietaire, type NiveauDuProprietaire, type PartagesDuCompte } from "./lignes-des-connecteurs"
 import { candidatsDe, LigneDeToutLOrganisation, LigneDuProprietaire, niveauLu, optionsDeNiveau, OuvrirAToutLOrganisation, PastilleDeNiveau, RETIRER_L_ACCES } from "./niveaux-du-partage"
 import { PremierPartage, type Accord } from "./premier-partage"
+import { poserLaRegle, RappelDuPartage, useRappelDuPartage } from "./rappel-du-partage"
 
 const REFUS: MessagesDuGeste = {
   forbidden: "Seule une personne qui gère ce connecteur peut le partager.",
@@ -42,7 +43,8 @@ const REFUS: MessagesDuGeste = {
   invalid_arguments: "Ce partage n'a pas pu être enregistré. Rechargez la page, puis recommencez.",
 }
 
-type Envoi = { methode: "POST" | "DELETE"; ressource: string; corps?: unknown }
+/** Une règle à poser (`POST admin/account-rules`, `poserLaRegle`) ou à retirer (son adresse). */
+type Envoi = { regle: object } | { retirer: string }
 
 /** L'envoi d'un geste : la réponse lue, l'annonce ou le refus posé, la page relue ; `true` s'il a abouti. */
 type Envoyer = (envoi: Envoi, annonce: string) => Promise<boolean>
@@ -52,10 +54,10 @@ type Regle = PartagesDuCompte["rules"][number]
 /** Le corps de `POST admin/account-rules`, validé par le schéma de l'API ; `null` : une valeur que le schéma refuse. */
 function regleAPoser(compte: string, sujet: { kind: "team" | "user"; id: string } | { kind: "org" }, niveau: string): Envoi | null {
   const corps = setAccountRuleSchema.safeParse({ accountId: compte, subject: sujet, level: niveau })
-  return corps.success ? { methode: "POST", ressource: "admin/account-rules", corps: corps.data } : null
+  return corps.success ? { regle: corps.data } : null
 }
 
-const regleARetirer = (id: string): Envoi => ({ methode: "DELETE", ressource: `admin/account-rules/${encodeURIComponent(id)}` })
+const regleARetirer = (id: string): Envoi => ({ retirer: `admin/account-rules/${encodeURIComponent(id)}` })
 
 /** L'annonce d'un niveau posé : « Équipe Ventes : lire. » */
 const annonceDuNiveau = (nom: string, niveau: AccountLevelName) => `${nom} : ${NIVEAUX_DU_COMPTE[niveau].toLowerCase()}.`
@@ -232,7 +234,7 @@ function Pied({ owner, parAutorisation, proprietaire }: { owner: AccountView["ow
 }
 
 type PartageDuConnecteurProps = {
-  compte: Pick<AccountView, "id" | "label" | "owner">
+  compte: Pick<AccountView, "id" | "label" | "owner" | "sharingNotice">
   partages: PartagesDuCompte
   sujets: SujetsDeRegle
   /** Les actions du connecteur par classe, dites sous chaque niveau ; `null` : le catalogue ne le décrit plus. */
@@ -287,7 +289,9 @@ export function PartageDuConnecteur({ compte, partages, sujets, actions, moi, ad
   const vus = partagesVusDuProprietaire(compte.owner, partages)
   // La confirmation du premier partage engage l'autorisation de qui regarde : seulement sur son propre connecteur.
   const aMoi = compte.owner.kind === "user" && compte.owner.userId === moi
-  const { question, accord } = useAccord(parAutorisation && aMoi && partages.general === null && partages.rules.length === 0)
+  // Le rappel de l'hôte, quand il y en a un, tient lieu de cette confirmation.
+  const { question, accord } = useAccord(parAutorisation && aMoi && !compte.sharingNotice && partages.general === null && partages.rules.length === 0)
+  const { rappel, demander } = useRappelDuPartage()
 
   // Le tiroir, un `<dialog>` modal, pose le focus à son ouverture, après ce rendu : il va au champ marqué `autofocus`.
   useLayoutEffect(() => {
@@ -302,8 +306,9 @@ export function PartageDuConnecteur({ compte, partages, sujets, actions, moi, ad
     setErreur("")
     setAnnonce("")
     setEnCours(true)
-    const reponse = await appelerPlateforme(envoi)
+    const reponse = "regle" in envoi ? await poserLaRegle(envoi.regle, demander) : await appelerPlateforme({ methode: "DELETE", ressource: envoi.retirer })
     setEnCours(false)
+    if (reponse === null) return false
     if (reponse.erreur) {
       setErreur(messageDErreur(reponse.erreur, REFUS))
       return false
@@ -353,6 +358,7 @@ export function PartageDuConnecteur({ compte, partages, sujets, actions, moi, ad
       )}
       <Pied owner={compte.owner} parAutorisation={parAutorisation} proprietaire={aMoi ? null : (compte.owner.userName ?? "son propriétaire")} />
       {question && <PremierPartage libelle={compte.label} accord={question} />}
+      <RappelDuPartage rappel={rappel} />
     </div>
   )
 }

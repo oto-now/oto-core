@@ -12,6 +12,7 @@ import { createAccount, listOrgAccounts, markWords } from "../../../server/conne
 import { activateConnector, deactivateConnector, deactivationImpact, listConnectorsForOrg } from "../../../server/connectors/activations"
 import { modeLabel } from "../../../server/connectors/modes"
 import { namedConnector } from "../../../server/private-connectors/served"
+import { isPlatformError } from "../../../server/errors"
 import { listAccountRules, removeAccountRule, setAccountRule } from "../../../server/rules"
 import { firstOf, listLines, nothingWas, renderHelp, targetOf, type AdminOutput, type OpCall, type OpTable } from "../ops"
 import { accountRuleOf, noRuleFor, readAccountSubject, rulesOutput, ruleSetText } from "../rule-texts"
@@ -163,7 +164,13 @@ async function addAccountRule(call: OpCall): Promise<AdminOutput> {
   const subject = await readAccountSubject(db, identity, call.input.subject)
   // Un compte jamais partagé d'un autre : ses règles ne se lisent pas, et `setAccountRule` refuse la nouvelle.
   const previous = account.unshared ? null : accountRuleOf(await listAccountRules(db, identity, account.id), subject.subject)?.level ?? null
-  const set = await setAccountRule(db, identity, { accountId: account.id, subject: subject.subject, level: call.input.level })
+  const wanted = { accountId: account.id, subject: subject.subject, level: call.input.level, confirm: call.input.confirm }
+  const set = await setAccountRule(db, identity, wanted).catch((refusal: unknown) => {
+    if (isPlatformError(refusal) && refusal.code === "needs_confirmation") return refusal
+    throw refusal
+  })
+  // Le rappel de l'hôte avant ce partage : rien n'est posé, le texte se montre à la personne.
+  if (set instanceof Error) return { text: [set.message, nothingWas("shared")].join("\n"), data: { summary: { account: account.label, subject: subject.text, level: call.input.level, notice: set.message } }, target: `account:${account.label}`, nextActions: [] }
   const { level } = set.data
   const text = ruleSetText(subject, { level, scope: `account ${account.label}`, previous })
   return { text, data: { rules: [{ subject: subject.text, level, previous }] }, target: set.target, nextActions: AFTER_ACCOUNT_RULES }
@@ -278,10 +285,10 @@ export const CONNECTOR_OPS: OpTable = {
     run: accountRules,
   },
   add_account_rule: {
-    schema: z.object({ ...onAccount, subject: ref, level: setAccountRuleSchema.shape.level }),
+    schema: z.object({ ...onAccount, subject: ref, level: setAccountRuleSchema.shape.level, confirm: z.boolean().optional() }),
     org: "target",
     twoStep: false,
-    summary: "Sets the access level of a team, a person or the whole organisation (org) on an account, replacing the rule of that subject if there is one.",
+    summary: "Sets the access level of a team, a person or the whole organisation (org) on an account, replacing the rule of that subject if there is one. For some connectors, opening a personal account returns a notice and changes nothing until confirm: true.",
     example: { org: "acme", account: "Mail Ventes", subject: "team:support", level: "read" },
     refusals: [
       unknownAccount,

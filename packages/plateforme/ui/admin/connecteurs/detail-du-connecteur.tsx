@@ -284,7 +284,7 @@ export function DetailDuConnecteur({ compte, formulaire, outil, logo, fonctions,
           partager={
             gere && partages && !compte.neverShared && !aRemplacer ? (
               <PartageDuConnecteur
-                compte={{ id: compte.id, label: compte.label, owner: compte.owner }}
+                compte={{ id: compte.id, label: compte.label, owner: compte.owner, sharingNotice: compte.sharingNotice }}
                 partages={partages}
                 sujets={sujets}
                 actions={fonctions.length > 0 ? actionsParClasse(fonctions) : null}

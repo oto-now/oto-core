@@ -13,6 +13,7 @@ import { useHote } from "../../hote/navigation"
 import { useRafraichir } from "../../hote/rafraichir"
 import { adresseDeLaVue } from "./lignes-des-connecteurs"
 import { poserLePartage, type PartageDeLAjout } from "./partage-a-l-ajout"
+import { RappelDuPartage, useRappelDuPartage } from "./rappel-du-partage"
 
 const CLE = "oto-connecteurs:partage-au-retour"
 
@@ -99,6 +100,7 @@ export function PartageAuRetour({ issue: retour, miens, ici }: PartageAuRetourPr
   const [compte, setCompte] = useState<string | null>(null)
   const [outil, setOutil] = useState("")
   const fait = useRef(false)
+  const { rappel, demander } = useRappelDuPartage()
   useEffect(() => {
     // Une seule fois par retour, même si React rejoue l'effet.
     if (fait.current) return
@@ -109,13 +111,13 @@ export function PartageAuRetour({ issue: retour, miens, ici }: PartageAuRetourPr
     const cree = connecteurDuRetour(miens, garde)
     if (!cree) return setIssue("a_faire")
     setCompte(cree.id)
-    void poserLePartage(cree.id, garde.partage).then((echecs) => {
-      setIssue(echecs.length > 0 ? "a_faire" : "pose")
+    void poserLePartage(cree.id, garde.partage, demander).then(({ echecs, renonces }) => {
+      setIssue(echecs.length > 0 ? "a_faire" : renonces > 0 ? "rien" : "pose")
       rafraichir()
     })
-  }, [retour, miens, rafraichir])
+  }, [retour, miens, rafraichir, demander])
   if (issue === "pose") return <Alert tone="ok" title="Partagé comme vous l'aviez choisi." />
-  if (issue === "rien") return null
+  if (issue === "rien") return <RappelDuPartage rappel={rappel} />
   return (
     <Alert
       tone="review"

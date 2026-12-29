@@ -13,6 +13,7 @@ import { isConsentBinding, PRIVATE_KEY } from "../private-connectors/binding"
 import { checkedConsentNotices } from "./consent-notice"
 import type { ConnectorAccessFields, ConnectorDefinition, ConnectorFunctionDefinition, ConnectorView, HostCredentialReader, HostedLinkProvider, OAuthApplication } from "./definition"
 import { checkedHostedTerms, type HostedTerms } from "./hosted-terms-declaration"
+import type { SharingNotice } from "./sharing-notice"
 import type { HostSendLimits } from "./send-declaration"
 import { addressProblem, citesIdentity, type AddressSpec } from "./settings"
 
@@ -89,6 +90,11 @@ export type HostOptions = {
    * à sa version courante, aucun lien du tiers n'est créé.
    */
   hostedTerms?: Readonly<Record<string, HostedTerms>>
+  /**
+   * Le rappel à confirmer avant de partager un compte personnel, par nom de connecteur : écrit par l'hôte, en français et
+   * en anglais. Avec lui, l'écran, l'API et le MCP d'administration ne posent la règle qu'une fois confirmée.
+   */
+  sharingNotices?: Readonly<Record<string, SharingNotice>>
   /**
    * Les plafonds d'envoi que l'hôte change, par nom de connecteur, sans nouvelle version du connecteur : chaque valeur
    * donnée remplace celle de sa déclaration (`sendLimits`), les autres restent.

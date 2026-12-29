@@ -757,6 +757,9 @@ registerConnectors([messagerie.connector], {
   l'organisation apporte sa propre clé ne passe pas par ce lecteur.
 - **Appel** : la personne n'a pas à nommer son compte rattaché, son appel le prend ; elle peut le partager comme
   tout compte personnel (qui le reçoit le nomme dans `account`).
+- **Rappel avant un partage** : `sharingNotices: { messagerie: { person: { fr, en }, group: { fr, en } } }`, `{name}` dans chaque
+  texte. Ouvrir un compte personnel à quelqu'un demande alors une confirmation, à l'écran, par l'API et par le MCP
+  d'administration : `setAccountRule` lève `needs_confirmation` (raison `sharing_notice`, `details.notice`) sans `confirm: true`.
 - **Texte à accepter, obligatoire** : chaque connecteur de `hostedLinks` exige son `hostedTerms: { messagerie: { version: "2026-12",
   title?: { fr, en }, text: { fr, en }, checks: [{ id: "read", label: { fr, en } }], button?: { fr, en } } }` ; sans lui,
   `registerConnectors` lève et **l'application ne démarre pas**. `startHostedLink` attend `terms: { version, locale, checks }`, la

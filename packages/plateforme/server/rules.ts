@@ -46,11 +46,12 @@ import {
   type Owner,
 } from "./access"
 import { namedAccountRules } from "./account-rule-names"
-import { accountsNeverShared } from "./catalog/connector-source"
+import { accountsNeverShared, sharingNoticeOf } from "./catalog/connector-source"
 import { accountOwner, accountRows, departedAccountRefusal, neverSharedRefusal } from "./connectors/account-rows"
 import { isClosedToCaller } from "./connectors/staff-closed"
+import { sharingNoticeRefusal, type NoticeSubject } from "./connectors/sharing-notice"
 import type { PlatformDb } from "./db"
-import { leadNames, memberDirectory, ruleSubjects, teamsWithLeads } from "./directory"
+import { leadNames, memberDirectory, memberDirectoryIn, ruleSubjects, teamsWithLeads } from "./directory"
 import { refuseOwnerTeamBelowOrg, teamPeople } from "./team-people"
 import { changedMeanwhile, inTransaction, invalidInput, isPlatformError, PlatformError } from "./errors"
 import type { Identity } from "./identity"
@@ -364,7 +365,7 @@ export async function readAccount({ db, sql }: InOperation, identity: Identity, 
     : await requireAccountLevel(db, identity, { id: row.id, label: row.label }, typeof needed === "string" ? ACCOUNT_LEVELS.manage : needed).catch((refusal: unknown) => {
         throw isPlatformError(refusal) && refusal.code === "not_found" ? unknownAccount() : refusal
       })
-  return { id: row.id, label: row.label, owner, ownerLeft: row.owner_left, level, teamId: kind === "team" ? teamId : null }
+  return { id: row.id, label: row.label, connector: row.connector, owner, ownerLeft: row.owner_left, level, teamId: kind === "team" ? teamId : null }
 }
 
 /**
@@ -382,6 +383,28 @@ export async function listAccountRules(db: PlatformDb, identity: Identity, accou
   })
 }
 
+/** Le bénéficiaire d'une règle, nommé pour le rappel. */
+async function noticeSubject(sql: Tx, identity: Identity, subject: AccountRuleSubject): Promise<NoticeSubject> {
+  if (subject.kind === "org") return { kind: "org" }
+  if (subject.kind === "team") {
+    const [team] = await sql<{ name: string }[]>`select name from platform.teams where id = ${subject.id} and org_id = ${identity.org.id}`
+    return { kind: "team", name: team?.name ?? subject.id }
+  }
+  const person = (await memberDirectoryIn(sql, identity.org.id)).find((member) => member.userId === subject.id)
+  return { kind: "user", name: person?.name ?? subject.id }
+}
+
+/** Le rappel de l'hôte avant une règle qui ouvre un compte personnel, ou l'ouvre davantage : un refus à confirmer. Baisser un niveau n'en demande pas. */
+async function askBeforeSharing(sql: Tx, identity: Identity, account: { id: string; connector: string }, { subject, level }: { subject: AccountRuleSubject; level: AccountLevelName }): Promise<void> {
+  const notice = sharingNoticeOf(account.connector)
+  if (!notice) return
+  const [rule] = await sql<{ level: AccountLevelName }[]>`
+    select level from platform.access_rules
+     where account_id = ${account.id}
+       and ${subject.kind === "org" ? sql`subject_org` : subject.kind === "team" ? sql`subject_team_id = ${subject.id}` : sql`subject_user_id = ${subject.id}`}`
+  if (ACCOUNT_LEVELS[level] > ACCOUNT_LEVELS[rule?.level ?? "none"]) throw sharingNoticeRefusal(notice, await noticeSubject(sql, identity, subject))
+}
+
 /**
  * Pose une règle sur un compte, ou remplace le niveau de la règle du même sujet (`saveRule`, comme
  * `setNodeRule`) : pour une équipe, une personne ou toute l'organisation (`subject.kind` `org`, partage des comptes),
@@ -391,7 +414,8 @@ export async function listAccountRules(db: PlatformDb, identity: Identity, accou
  * le compte personnel d'une personne partie de l'organisation (`owner_left`) est refusée (`forbidden`), quel que soit le
  * niveau de l'appelant, comme les autres gestes sur ce compte (`managedAccount`) : son administrateur en retire les
  * partages (`removeAccountRule`) ou le supprime. Aucune règle ne se pose ni ne change sur un compte d'un connecteur dont
- * les comptes ne se partagent jamais (`forbidden`, `never_shared`) ; une règle ancienne se retire. Le journal des partages en garde la trace (déclencheur).
+ * les comptes ne se partagent jamais (`forbidden`, `never_shared`) ; une règle ancienne se retire. Un compte personnel dont
+ * le connecteur a un rappel (`sharingNotices` de l'hôte) ne s'ouvre davantage qu'avec `confirm: true`. Le journal des partages en garde la trace (déclencheur).
  */
 export async function setAccountRule(
   db: PlatformDb,
@@ -407,6 +431,7 @@ export async function setAccountRule(
     if (account.owner.kind === "user" && subject.kind === "user" && subject.id === account.owner.userId) throw ownerRuleRefusal(account.label)
     if (level === "manage") requireAdmin(identity, "grant the manage level")
     if (subject.kind !== "org") await requireSubject(sql, identity, subject)
+    if (account.owner.kind === "user" && parsed.data.confirm !== true) await askBeforeSharing(sql, identity, account, { subject, level })
 
     const target = { column: "account_id" as const, id: account.id }
     const saved = await saveRule(sql, identity, { target, subject, level }, { context: "setAccountRule", message: accountRulesChanged(account.label) })

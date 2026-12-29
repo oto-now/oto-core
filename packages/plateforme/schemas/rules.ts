@@ -91,11 +91,15 @@ const accountRuleSubjectSchema = z.discriminatedUnion("kind", [...ruleSubjectSch
 
 export type AccountRuleSubject = z.infer<typeof accountRuleSubjectSchema>
 
-/** Une règle sur un compte de connecteur (E08-S06, N10) : le compte, le sujet, le niveau de l'échelle des comptes. */
+/**
+ * Une règle sur un compte de connecteur (E08-S06, N10) : le compte, le sujet, le niveau de l'échelle des comptes ;
+ * `confirm` : la personne a lu le rappel de l'hôte (`needs_confirmation`, raison `sharing_notice`) et partage quand même.
+ */
 export const setAccountRuleSchema = z.object({
   accountId: z.uuid(),
   subject: accountRuleSubjectSchema,
   level: accountLevelSchema,
+  confirm: z.boolean().optional(),
 })
 
 /**

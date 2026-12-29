@@ -89,6 +89,15 @@ Origine : un incident d'oto 1, où une personne sans compte propre a écrit dans
 - **Journal** : chaque règle de compte posée, remplacée (niveau changé) ou retirée s'écrit dans `account_share_events` (qui, quel compte, vers qui, quel niveau, l'ancien, quand), par un déclencheur sur `access_rules`, dans la transaction du geste : services, départ d'une personne (`members_cleanup`) et outillage compris ; l'auteur est l'appelant de la session (`auth.uid()`), nul hors session. Seule la personne qui gère le compte le lit (`listAccountShareJournal`, `GET admin/accounts/<id>/share-journal`, « Journal des partages » sous le compte à l'écran Connecteurs) : pour un compte personnel, son propriétaire, tant qu'une règle ne lui retire pas la gestion. `forget_user` y efface la personne, pas l'événement ; l'export d'une organisation ne le porte pas, l'import l'écrit en reposant les règles.
 - **Plus tard** : une organisation pourra interdire les comptes personnels d'un connecteur, partage compris.
 
+### Rappel avant un partage
+
+L'hôte peut donner, par connecteur, un rappel à confirmer avant de partager un compte personnel (`registerConnectors`, `sharingNotices: { <connecteur>: { person: { fr, en }, group: { fr, en } } }`) ; le paquet n'en écrit aucun.
+
+- **Texte** : `person` pour un partage à une personne, `group` pour une équipe ou toute l'organisation. `{name}`, exigé, y prend en tête de phrase le nom du bénéficiaire. Une règle d'équipe ou d'organisation se lit sur l'appartenance du moment (`accountLevelOf`, `account_level_of`) : qui la rejoint ensuite en bénéficie, ce que `group` peut dire.
+- **Une seule porte** : `setAccountRule` refuse la règle tant que `confirm: true` ne l'accompagne pas (`needs_confirmation`, raison `sharing_notice`, `details.notice` dans les deux langues). L'écran montre le rappel, « Partager » et « Annuler », partout où il pose un partage : le détail, l'ajout, le retour du tiers. L'API rend 409. `add_account_rule` du MCP d'administration rend le rappel et attend `confirm: true`, après l'accord de la personne.
+- **Quand** : la règle est nouvelle ou monte le niveau. Baisser un niveau ou retirer un partage n'en demande pas. Seulement sur un compte personnel.
+- **Au premier partage** d'un compte connecté par autorisation, le rappel remplace la question du paquet (`AccountView.sharingNotice`). Un partage choisi avant la connexion se confirme au retour : c'est là que la règle se pose.
+
 ### Compte jamais partagé
 
 Proposé le 28/12/2026, en attente de décision. Un connecteur peut déclarer que ses comptes sont strictement personnels (`accountsNeverShared: true` dans sa description, [connecteurs et comptes](connecteurs-et-comptes.md) § Comptes et résolution) : le partage décrit ci-dessus ne s'y applique pas.
@@ -300,3 +309,4 @@ La suite d'isolation prouve qu'aucune ligne ne passe d'une organisation à l'aut
 - 2026-12-28 : compte jamais partagé (`accountsNeverShared`) — proposé, en attente de décision.
 - 2026-12-29 : les règles d'une équipe se comptent depuis son dossier, à la profondeur où il est, au lieu du premier niveau ; aucun droit ne change pour les équipes existantes, toutes au premier niveau — règle énoncée par JB (source : #445, 23/12/2026).
 - 2026-12-29 : le droit de l'équipe plateforme sur le compte personnel d'un membre parti s'arrête aux connecteurs qui lui sont fermés (migration `20261229153000`).
+- 2026-12-29 : un rappel de l'hôte à confirmer avant de partager un compte personnel (`sharingNotices`), exigé par `setAccountRule` pour l'écran, l'API et le MCP d'administration — proposé, à valider.

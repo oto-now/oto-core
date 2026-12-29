@@ -446,6 +446,8 @@ export type AccountView = {
   outdated?: "mode" | "origin"
   /** `true` : le compte ne se partage jamais (`OrgConnector.accountsNeverShared`), seule sa personne s'en sert. Absent sinon. */
   neverShared?: true
+  /** `true` : ouvrir ce compte personnel à quelqu'un demande de confirmer le rappel de l'hôte (`sharingNotices`). Absent sinon. */
+  sharingNotice?: true
   /** `true` : le compte de l'appelant sert sans accord à la version courante du texte de l'hôte, à accepter sur la page de connexion. Absent sinon, et sur le compte d'un autre. */
   termsPending?: true
   /** `true` : l'appelant peut envoyer des messages directs depuis ce compte personnel, le sien ou celui qu'on lui partage ; ses envois se lisent (`GET connector-sends/<connecteur>`). Absent sinon. */

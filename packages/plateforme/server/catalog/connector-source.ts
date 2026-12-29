@@ -8,6 +8,7 @@ import type { PreparedAuth } from "../connectors/auth"
 import type { ConnectorDefinition, ConnectorView, HostCredentialReader, HostedLinkProvider, OAuthApplication } from "../connectors/definition"
 import type { PreparedFunction } from "../connectors/engine"
 import type { HostedTerms } from "../connectors/hosted-terms-declaration"
+import type { SharingNotice } from "../connectors/sharing-notice"
 import type { CatalogFunction } from "./define"
 
 /**
@@ -37,12 +38,14 @@ export type DeclaredAccess = {
 
 /**
  * Un connecteur déclaré : sa définition telle que l'hôte l'a passée, ses accès (un seul, sans nom, ou chacun de ceux
- * de `accesses`, dans leur ordre) et ses fonctions au contrat du catalogue, communes à ses accès.
+ * de `accesses`, dans leur ordre) et ses fonctions au contrat du catalogue, communes à ses accès. `sharingNotice` : le
+ * rappel de l'hôte à confirmer avant de partager un compte ; absent d'un connecteur privé.
  */
 export type DeclaredConnector = {
   definition: ConnectorDefinition
   accesses: readonly DeclaredAccess[]
   functions: readonly CatalogFunction[]
+  sharingNotice?: SharingNotice | null
 }
 
 /**
@@ -85,6 +88,11 @@ export function declaredConnector(name: string): DeclaredConnector | null {
  */
 export function accountsNeverShared(name: string): boolean {
   return declaredConnector(name)?.definition.accountsNeverShared === true
+}
+
+/** Le rappel de l'hôte à confirmer avant de partager un compte personnel de ce connecteur, ou `null`. */
+export function sharingNoticeOf(name: string): SharingNotice | null {
+  return declaredConnector(name)?.sharingNotice ?? null
 }
 
 /** L'accès de ce nom d'un connecteur déclaré (`null` : celui d'un connecteur à un seul accès), ou `null`. */
