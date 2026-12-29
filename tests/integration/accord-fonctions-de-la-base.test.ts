@@ -11,7 +11,7 @@ import { hex } from "../helpers/plateforme"
 import { connectorDoor, type Caller, type ConnectorDoor } from "../helpers/porte-d-un-connecteur"
 import { SQL_SKIP_REASON, sqlConfigured } from "../helpers/sql"
 
-const VERSION = "20261229171000"
+const VERSION = "20261229192000"
 const pending = (await pendingMigrations()).includes(VERSION)
 const CONNECTOR = `t${hex(4)}`
 const SUITE = "the functions of the database behind an agreement"

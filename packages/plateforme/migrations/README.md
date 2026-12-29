@@ -1095,7 +1095,7 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   10. `20261229170300_platform_trace_des_partages.sql` (connecteurs et comptes, § Trace des partages) : `account_share_proofs`, les partages d'un compte personnel supprimé dont la personne a un accord, copiés par le déclencheur `accounts_keep_shares` ; `purge_terms_agreements` et `forget_user`, re-versionnées. Additive ; le code d'avant marche avec elle, sauf `org export`, qui refuse une table inconnue.
   11. `20261229170500_platform_envois_lus_par_le_titulaire.sql` (connecteurs et comptes, § Liste des envois) : la personne qui tient un compte hébergé lit les envois faits depuis lui par une autre (`connector_sends_select_holder`) ; `holder_user_id` lisible au rôle du serveur. Additive ; le code d'avant marche avec elle.
 
-- `20261229171000_platform_accord_avant_tout_branchement.sql` (connecteurs et comptes, § Texte à accepter et § Journal des
+- `20261229192000_platform_accord_avant_tout_branchement.sql` (connecteurs et comptes, § Texte à accepter et § Journal des
   accords) : `connector_consents.terms_agreement_id`, `accounts.shares_unconfirmed_at` et `terms_texts.wording`, nulles ; les
   versions gardées passent de 40 à 120 caractères ; `account_is_connected` dit seule ce qu'est un compte branché (clé, jeton ou
   identifiant), et `settle_terms_agreements`, `accounts_settle_terms` et `purge_terms_agreements` la suivent. Fonctions

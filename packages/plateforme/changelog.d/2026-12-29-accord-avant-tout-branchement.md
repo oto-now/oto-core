@@ -11,4 +11,4 @@
 - Screen: the connection page shows the text, a link to the terms with its domain, then the boxes, before the key or the departure. The Connectors screen leads there.
 - Command line: `agreements count --version` takes your version, without the digest, and counts every connected account of the connector.
 - Accounts already connected keep serving. Agreements last as before.
-- Database: apply `20261229171000_platform_accord_avant_tout_branchement.sql` before the code. Additive; the package before it runs with it, except `org export`, which refuses a column it does not know.
+- Database: apply `20261229192000_platform_accord_avant_tout_branchement.sql` before the code. Additive; the package before it runs with it, except `org export`, which refuses a column it does not know.

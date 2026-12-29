@@ -1,5 +1,5 @@
 // @vitest-environment node
-// La migration de l'accord avant tout branchement (20261229171000) sur une base que la version d'avant a remplie : une base
+// La migration de l'accord avant tout branchement (20261229192000) sur une base que la version d'avant a remplie : une base
 // neuve du même serveur, menée jusqu'à la migration précédente, garnie de comptes, de demandes, d'accords et de textes, puis
 // migrée. Aucune ligne n'est réécrite, et ce que le paquet d'avant écrit passe encore : elle s'applique avant le code.
 import { randomBytes, randomUUID } from "crypto"
@@ -14,7 +14,7 @@ import { sqlFiles } from "../../packages/plateforme/cli/migrations-sync.mjs"
 import { sslOption } from "../../packages/plateforme/cli/ssl-option.mjs"
 import { portable, sqlConfigured, testAdminSql, type TestSql } from "../helpers/sql"
 
-const VERSION = "20261229171000"
+const VERSION = "20261229192000"
 const packageMigrations = path.resolve(__dirname, "../../packages/plateforme/migrations")
 const database = `oto_accord_${randomBytes(4).toString("hex")}`
 const databaseUrl = () => {

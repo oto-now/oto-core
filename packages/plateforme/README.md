@@ -855,7 +855,7 @@ registerConnectors(definitions, {
   dates gardées. `oto-platform journal purge`, dans votre tâche planifiée, efface à terme, sans option de plus. Pour lire :
   `oto-platform agreements read --by <email de l'équipe plateforme> --person <email ou id>` (ou `--org <slug ou id>`), tracé au
   journal de l'équipe plateforme. Dites cette durée aux personnes. Base : migrations `20261229170900_v4_0_0.sql`
-  puis `20261229171000_platform_accord_avant_tout_branchement.sql`, à appliquer avant le code. Un compte supprimé laisse la trace de ses
+  puis `20261229192000_platform_accord_avant_tout_branchement.sql`, à appliquer avant le code. Un compte supprimé laisse la trace de ses
   partages, gardée aussi longtemps que l'accord et lue par la même commande (`shares`) : `20261229170900_v4_0_0.sql`.
 
 - **Sonde** : `probeAccount(db, identity, { account_id })` joue la sonde du connecteur (`probe`) sur un compte, pour

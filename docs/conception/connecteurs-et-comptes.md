@@ -261,7 +261,7 @@ Proposé le 29/12/2026, en attente de décision. L'hôte déclare un seul texte,
 
 ### Journal des accords
 
-Proposé le 28/12/2026, en attente de décision. La preuve de l'accord se garde à part du compte, et lui survit (`terms_agreements`, `terms_texts`, migrations `20261229170900` et `20261229171000`).
+Proposé le 28/12/2026, en attente de décision. La preuve de l'accord se garde à part du compte, et lui survit (`terms_agreements`, `terms_texts`, migrations `20261229170900` et `20261229192000`).
 
 - **Une ligne par accord donné** : la personne (identifiant, adresse e-mail à cette date), l'organisation, le connecteur, la version, les cases cochées, la langue où le texte s'est affiché (`locale`, `fr` ou `en`), la date, et la date du débranchement. Rien du compte : ni identifiant, ni libellé, ni numéro, ni message. Aucune ligne n'est écrasée ; un déclencheur refuse toute modification hors de la date du débranchement. Un accord repris au même texte n'écrit rien, dans une autre langue non plus. L'écran envoie la langue qu'il a affichée ; absente ou autre, la saisie est refusée.
 - **Le lien est du côté du compte** : `accounts.terms_agreements`, les accords sous lesquels il est branché, le dernier en fin de liste ; `hosted_link_requests.terms_agreement_id` et `connector_consents.terms_agreement_id` pour une demande. Il ne s'y range qu'à l'écriture d'une clé, d'un jeton ou d'un identifiant, à la réactivation, ou à l'accord donné pour un compte déjà branché (`attach_terms_agreement`, l'accord de l'appelant seul).
