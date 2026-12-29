@@ -19,6 +19,40 @@ Version 1.0.0 describes the whole package; each later version lists what it chan
 
 ## Unreleased
 
+## 3.7.0 — 2026-12-29
+
+### Assistants
+- A `confirm_token` runs its call once and lasts ten minutes. Used again, it runs nothing and says what became of the call: done and when, queued, maybe running, or unknown.
+- A summary to approve is shown whole, or refused over 45,000 characters, and says when an identical call was confirmed within the hour.
+- If what a summary shows has changed at the second call, nothing runs and the new summary is returned.
+- A call that writes, sends or deletes is recorded in the journal before it runs. When it cannot be recorded, nothing is done and the refusal says so: retry in a moment.
+- `read journal` and `admin_journal` show such a call whose end was never recorded as "STARTED, end unknown" (`is_error: null`, `unfinished: true`): check what was done before retrying.
+- `node.import_tree`: a zip holds at most 65,535 files and folders, 4,000 .md and .csv files, 100 nested folders and paths of 2,048 characters. A refusal says what to do; nothing is then imported.
+- `team.from_folder` turns a folder of Everyone into a team, in place: no path changes, and the recap says who gains or loses access before confirmation. Administrators only.
+- `node.export_tree` says how many contents it left out because you cannot read them (`unreadable`), never which ones.
+- `node.check` stops cleanly on a very large table and says how far it read (`partial`).
+- A connector function that writes and returns a file of another type than its extension says once, not twice, that the action may have been carried out.
+- `node.import_tree`: a .md too long for a page, or a CSV over 5,000 lines, 100 columns or 10,000 characters per cell, is refused alone, with what to do; the other files are imported.
+
+### Hosts
+- Migrations: **apply `20261229133900_v3_7_0.sql` before the new code serves**: without it, a sensitive function called by an assistant fails and runs nothing. It is the only migration of this version, after `20261229101500_v3_6_0.sql` (`oto-platform migrations sync|check`, or `migrations apply`); its three parts, written as three files during development and published by no version, are described in this section. Nothing to count or repair before, no existing row is changed, and package 3.6.0 works on the migrated database. If another transaction keeps it waiting 5 seconds for a lock, it fails without writing anything: run it again.
+- Migrations: part 2 of `20261229133900_v3_7_0.sql` (written as `20261229133000_platform_usage_unique_des_accords.sql`) adds `platform.confirmation_uses` and three functions. Additive.
+- Server: with `PLATFORM_VAULT_KEY` set, `summarize` (and the first step of an operation confirmed by the host) runs again before the call: it must have no effect and return the same summary while the action is the same, with no clock time nor moving counter. An `upstream_error` it raises when running is reported as an unknown outcome.
+- Server: `callFunction`, background jobs and a host without `PLATFORM_VAULT_KEY` keep `confirm: true`.
+- Server: every call is journaled as soon as it ends, whether or not the client waited for the answer; `defer` only keeps the process alive until the last line is written. No migration.
+- Server: a call that writes has two lines in `platform.journal` (and `platform.admin_journal`): one whose `method` ends with `:started`, then its outcome, both with the same `args._started`. A query of your own that counts calls must filter `method = 'tools/call'`.
+- MCP: a host admin tool without `readOnly: true` is recorded before it runs. Usage gains `totals.unfinished`.
+- Server: a described function may send a setting of the account in its query (`request.querySettings`, API-side parameter to the name of a `choice` or `text` setting), on every request, pages included. A package without it refuses the function at declaration: raise this package before a connector description that uses it.
+- Server: turning a folder into a team is closed by default: `PLATFORM_TEAM_FROM_FOLDER=1` opens it, for the screen, the API and assistants (`team.from_folder`) at once. Open it only once this version is settled: the previous code would count the rules set above such a team again, and would share a parent folder on the web with its pages. Restart to apply; closing it again leaves existing teams as they are.
+- UI: `EcranDeNoeud` takes `offreEquipe`: pass `offersTeamFromFolder(identity)` to show « Transformer en équipe… » in the menu of a page of Everyone; without it the entry stays hidden. New routes behind it: `GET` and `POST /api/platform/nodes/team`.
+- Migrations: part 1 of `20261229133900_v3_7_0.sql` (written as `20261229130000_platform_equipe_sur_place.sql`) adds `platform.team_from_folder` and re-versions two functions with the same signatures. Additive.
+- Server: `folderTeamImpact` and `teamFromFolder` are exported for a host's own screen. A folder that holds the folder of a team is shared on the web alone, without the pages under it (`shareNode`, reason `holds_team`). `TeamView` and the teams of the tree carry `folder`, the path of the team's folder: a host that lists teams for the rail passes it along.
+- CLI: **removed, `pnpm org:export` and `pnpm org:import`**, with their file format. Use `oto-platform org export` and `oto-platform org import` instead. A `*.org-export.json` file written by the former scripts can no longer be imported: import it with the previous version before upgrading, or export again.
+- CLI: `oto-platform org export --org <slug> --out <folder> --by <email> --public-key <key.asc> --contact <your address>` gives an organisation its data back: one encrypted tar archive (OpenPGP), readable without the package, with its attached files. No secret stored by the platform is in it, nor the private space or the personal accounts of anyone, and an address only names folders that are in the export; attached files are not scanned for secrets. Its usage statement (no amount) and its page views per day (no person, and only for a page read by at least three people that day) are. `--private-space <email>` makes, instead, the archive of one person's private space, encrypted to that person's own key: a key already used for another person or another organisation is refused, as long as the platform team's journal remembers it: check the fingerprint with the recipient. `--contact` is written in the notice. `--dry-run` only counts. The command writes to the platform team's journal before it reads anything. It refuses a database that holds a table or a column this version does not know. It needs `tar` and `gpg` on the machine that runs it, whose disk must be encrypted: a forced stop can leave clear data on it.
+- CLI: `oto-platform org import --in <folder> --org <slug> --prefix <prefix>` checks a decrypted export, then creates a new organisation with `--yes --by <email>`. The check goes through every row, and lists each matched person with their role in the folder, the manage and write rules, the second factor requirement, and each private connector with its hosts (one whose definition would be refused at registration arrives removed); everyone enters as a plain member, except those named by `--admin <email>`. Every content gets a new id; no public link, connected account or platform team access is brought over, and no comment is mailed: `comments notify` now ignores a comment older than its organisation. The check looks up the hosts of private connectors in DNS.
+- Server: `node.import_tree` checks the write level of a page before it downloads its files.
+- Migrations: part 3 of `20261229133900_v3_7_0.sql` (written as `20261229133500_platform_fichiers_droit_d_ecriture.sql`) asks for the write level on a page to insert a file on it, as the service does. Additive.
+
 ## 3.6.0 — 2026-12-29
 
 ### Assistants
