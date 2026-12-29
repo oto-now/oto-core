@@ -19,6 +19,7 @@ import { Avatar, Badge } from "../ds/react/primitives"
 import { Table, type Column } from "../ds/react/table"
 import { dateLisible } from "../format/dates"
 import { useHote } from "../hote/navigation"
+import type { ActionSurUnMembre } from "./action-de-l-hote"
 import { EquipesDUnePersonne, type EquipeProposee } from "./equipes-d-une-personne"
 import { COLONNES_DES_PERSONNES, PERSONNES, ROLES } from "./libelles"
 import { nomDeLaLigne, type LigneDePersonne } from "./lignes-des-personnes"
@@ -36,11 +37,13 @@ export type TableauDesPersonnesProps = {
   /** Les adresses du tableau trié dans chaque sens, et celle de la liste sans recherche ni filtre. */
   adresses: { asc: string; desc: string; sansFiltre: string }
   filtrePose: boolean
+  /** Le geste de l'hôte sur un membre (`EcranEquipes`) ; absent : le menu ne change pas. */
+  actionDeLHote?: ActionSurUnMembre
   /** Le conteneur de l'onglet (`tabIndex={-1}`), qui reçoit le focus quand un geste emporte son déclencheur. */
   ancre: string
 }
 
-type Contexte = { moi: Moi; nomOrganisation: string; toutes: EquipeProposee[] | null; apresUnDepart: () => void }
+type Contexte = { moi: Moi; nomOrganisation: string; toutes: EquipeProposee[] | null; actionDeLHote?: ActionSurUnMembre; apresUnDepart: () => void }
 
 /** La personne : son visage (décoratif, le nom est écrit à côté), son nom, « · vous », le badge d'un membre de l'équipe plateforme ou d'une invitation en attente (le mot et la teinte), son adresse ou qui l'a invitée. */
 function Personne({ ligne }: { ligne: LigneDePersonne }) {
@@ -69,7 +72,7 @@ function echeance(expiration: string | null): string {
   return expiration === null ? PERSONNES.sansEcheance : PERSONNES.expire(dateLisible(expiration) ?? "?")
 }
 
-function colonnes({ moi, nomOrganisation, toutes, apresUnDepart }: Contexte, avecActions: boolean): Column<LigneDePersonne>[] {
+function colonnes({ moi, nomOrganisation, toutes, actionDeLHote, apresUnDepart }: Contexte, avecActions: boolean): Column<LigneDePersonne>[] {
   const c = COLONNES_DES_PERSONNES
   // Une organisation sans équipe n'a rien à montrer dans la colonne ; une lecture des équipes en échec (`null`) la garde.
   const equipes: Column<LigneDePersonne>[] =
@@ -96,7 +99,7 @@ function colonnes({ moi, nomOrganisation, toutes, apresUnDepart }: Contexte, ave
       align: "end",
       render: (ligne) =>
         ligne.genre === "membre" ? (
-          <MenuDUnMembre ligne={ligne} moi={moi} nomOrganisation={nomOrganisation} toutes={toutes} apresUnDepart={apresUnDepart} />
+          <MenuDUnMembre ligne={ligne} moi={moi} nomOrganisation={nomOrganisation} toutes={toutes} actionDeLHote={actionDeLHote} apresUnDepart={apresUnDepart} />
         ) : (
           <MenuDUneInvitation ligne={ligne} nomOrganisation={nomOrganisation} apresUnDepart={apresUnDepart} />
         ),
@@ -129,7 +132,7 @@ function TableauVide({ filtrePose, sansFiltre }: { filtrePose: boolean; sansFilt
   )
 }
 
-export function TableauDesPersonnes({ lignes, moi, nomOrganisation, toutes, sens, adresses, filtrePose, ancre }: TableauDesPersonnesProps) {
+export function TableauDesPersonnes({ lignes, moi, nomOrganisation, toutes, sens, adresses, filtrePose, actionDeLHote, ancre }: TableauDesPersonnesProps) {
   const { naviguer } = useHote()
   const apresUnDepart = useRepliDuFocus(ancre, lignes)
   const avecActions = moi.estAdmin || moi.equipesDirigees.length > 0 || lignes.some((ligne) => ligne.genre === "invitation" && ligne.annulable)
@@ -137,7 +140,7 @@ export function TableauDesPersonnes({ lignes, moi, nomOrganisation, toutes, sens
     <Table<LigneDePersonne>
       caption={PERSONNES.legende(nomOrganisation)}
       responsive="scroll"
-      columns={colonnes({ moi, nomOrganisation, toutes, apresUnDepart }, avecActions)}
+      columns={colonnes({ moi, nomOrganisation, toutes, actionDeLHote, apresUnDepart }, avecActions)}
       rows={lignes}
       getRowId={(ligne) => `${ligne.genre}-${ligne.id}`}
       sort={{ key: "personne", dir: sens }}
