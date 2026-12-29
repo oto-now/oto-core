@@ -237,7 +237,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
   it("should stop at the time limit and go on from continue_from to the same end", async () => {
     await write({ path: `support/reprise_${root}`, kind: "page", title: "Reprise", summary: "La reprise." })
     const answer = await memory.fetch(await exported())
-    const plan = importPlan("json", new Uint8Array(await answer.arrayBuffer()), `${root}.json`)
+    const plan = await importPlan("json", new Uint8Array(await answer.arrayBuffer()), `${root}.json`)
     let clock = 0
     const now = () => (clock += 30_000)
     const args = { source_url: "https://memory.invalid/x", parent: `support/reprise_${root}`, source: "x" }
@@ -435,6 +435,6 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     served.set("https://exemple.test/autre.json", { bytes: strToU8('{"hello": 1}'), type: "application/json" })
     await expect(importTree({ source_url: "https://exemple.test/autre.json", parent: "ventes" })).rejects.toMatchObject({ code: "invalid_arguments" })
     // Une bombe de décompression : 101 Mo de zéros tiennent en quelques centaines de kilo-octets zippés.
-    expect(() => importPlan("zip", zipSync({ "bombe.md": new Uint8Array(101 * 1024 * 1024) }), "bombe.zip")).toThrow(/once unzipped/)
+    await expect(importPlan("zip", zipSync({ "bombe.md": new Uint8Array(101 * 1024 * 1024) }), "bombe.zip")).rejects.toThrow(/once unzipped/)
   })
 })

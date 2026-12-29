@@ -281,15 +281,14 @@ NEVER_EXPORTED.push('account_share_events', 'erased_files', 'jobs', 'comment_mai
 // l'hôte cible n'a rien servi de ce passé.
 NEVER_EXPORTED.push('usage_ledger')
 // L'exigence d'un second facteur (`second_factor_orgs`) : l'hôte cible peut ne pas savoir le prouver ; `org-export` le dit.
-NEVER_EXPORTED.push('second_factor_orgs')
 // L'équipe plateforme de l'hôte source : ses propres organisations (`platform_orgs`) et les connecteurs qui lui sont fermés
 // (`staff_closed_connectors`), que l'outillage et la migration de l'hôte cible posent.
-NEVER_EXPORTED.push('platform_orgs', 'former_platform_staff', 'staff_closed_connectors')
-// La file des objets à retirer du stockage (`file_removals`) : des clés du bucket de la source, que sa purge vide.
-NEVER_EXPORTED.push('file_removals')
+NEVER_EXPORTED.push('second_factor_orgs', 'platform_orgs', 'former_platform_staff', 'staff_closed_connectors')
+// La file des objets à retirer du stockage (`file_removals`) : des clés du bucket de la source, que sa purge vide. Et les jetons
+// de confirmation déjà pris (`confirmation_uses`) : une heure, signés par la clé de la source, sans organisation.
 // L'origine d'un contenu repris d'une autre plateforme (`node_origins`, `row_origins`) : écrite par le serveur seul, pour un
 // administrateur qui la reprend d'une source ; l'import d'une organisation n'en est pas une.
-NEVER_EXPORTED.push('node_origins', 'row_origins')
+NEVER_EXPORTED.push('file_removals', 'confirmation_uses', 'node_origins', 'row_origins')
 
 /** @param {string} name */
 function tableSpec(name) {

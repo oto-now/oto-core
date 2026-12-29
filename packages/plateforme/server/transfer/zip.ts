@@ -1,13 +1,14 @@
 // Les `.md` et `.csv` d'un ZIP à importer. Tout ce que l'archive annonce se contrôle avant de décompresser : le nombre
 // d'entrées de son répertoire, celui des textes, la longueur et la profondeur de leurs noms, la place de leurs octets, leur
-// taille en tout. Chaque texte se décompresse ensuite dans la taille qu'il déclare : l'archive ne coûte jamais plus que ce
-// qu'elle dit, et un texte n'est jamais coupé. Fonctions pures, sans base. Sans lui, une petite archive prendrait à
-// l'import un temps sans rapport avec ce qu'elle contient.
-import { inflateRawSync } from "node:zlib"
+// taille en tout. Chaque texte se décompresse ensuite, quand on le lit, dans la taille qu'il déclare : l'archive ne coûte
+// jamais plus que ce qu'elle dit, et un texte n'est jamais coupé. Sans base. Sans lui, une archive se
+// décompresserait avant d'être contrôlée.
+import { createInflateRaw } from "node:zlib"
 import { strFromU8 } from "fflate"
 import { fileExtension } from "../../schemas/csv"
 import { TREE_NODES_MAX } from "../../schemas/tree-transfer"
 import { PlatformError } from "../errors"
+import { piecesOf, type Content } from "./read-texts"
 
 /** Entrées au plus, dossiers, images et fichiers cachés compris : celles d'un ZIP sans extension ZIP64. */
 export const ZIP_ENTRIES_MAX = 65_535
@@ -23,6 +24,10 @@ export const ZIP_NAME_MAX = 2_048
 
 /** Octets au plus des `.md` et `.csv` d'un ZIP une fois décompressés. */
 const TREE_UNZIPPED_BYTES_MAX = 100 * 1024 * 1024
+
+/** Le tampon d'une décompression : celui du fichier entier quand il est petit. */
+const CHUNK_MIN = 64
+const CHUNK_MAX = 256 * 1024
 
 const SIGNATURE = { central: 0x02014b50, end: 0x06054b50, end64: 0x06064b50, locator64: 0x07064b50 } as const
 const END_RECORD = 22
@@ -128,28 +133,42 @@ function dataOf(bytes: Uint8Array, entries: readonly Entry[]): Uint8Array[] {
   return places.map(({ from, to }) => bytes.subarray(from, to))
 }
 
-/** Les octets d'une entrée, dans la taille qu'elle déclare ; une autre taille : refusé, jamais coupé. */
-function contentOf(entry: Entry, data: Uint8Array): Uint8Array {
+/** Les octets d'une entrée compressée, décompressés hors du fil principal ; des données abîmées : refusé. */
+async function* inflated(entry: Entry, data: Uint8Array): AsyncGenerator<Uint8Array> {
+  const inflate = createInflateRaw({ chunkSize: Math.min(CHUNK_MAX, Math.max(CHUNK_MIN, entry.declaredSize + 1)) })
+  inflate.end(data)
+  try {
+    yield* inflate as AsyncIterable<Uint8Array>
+  } catch (error) {
+    throw inflate.errored === error ? unreadable("one of its files is damaged") : error
+  }
+}
+
+/**
+ * Les octets d'une entrée, par morceaux, dans la taille qu'elle déclare ; une autre taille : refusé, jamais coupé.
+ */
+async function* contentOf(entry: Entry, data: Uint8Array): AsyncGenerator<Uint8Array> {
+  let size = 0
+  const pieces = entry.method === 0 || data.length === 0 ? piecesOf(data) : inflated(entry, data)
+  for await (const piece of pieces) {
+    size += piece.length
+    if (size > entry.declaredSize) break
+    yield piece
+  }
+  if (size !== entry.declaredSize) throw unreadable("one of its files does not have the size it declares")
+}
+
+/** Une entrée chiffrée, ou d'une compression que rien ne lit ici : refusée avant de rien décompresser. */
+function checkReadable(entry: Entry): void {
   if (entry.flags & ENCRYPTED) throw unreadable("it is protected by a password")
   if (entry.method !== 0 && entry.method !== 8) throw unreadable("one of its files uses a compression that is not read")
-  let content = data
-  if (entry.method === 8 && data.length > 0) {
-    try {
-      // Un tampon d'un octet de plus que la taille déclarée : un fichier qui la tient s'y range d'un coup, un autre s'arrête là.
-      content = inflateRawSync(data, { maxOutputLength: entry.declaredSize + 1, chunkSize: Math.max(64, entry.declaredSize + 1) })
-    } catch {
-      throw unreadable("one of its files is damaged")
-    }
-  }
-  if (content.length !== entry.declaredSize) throw unreadable("one of its files does not have the size it declares")
-  return content
 }
 
 /**
  * Les fichiers d'un ZIP, par chemin ; les dossiers et ce qui n'est ni `.md` ni `.csv` sont ignorés, et dits. Seuls les
- * `.md` et `.csv` sont décompressés, sous `TREE_UNZIPPED_BYTES_MAX` en tout.
+ * `.md` et `.csv` sont décompressés, sous `TREE_UNZIPPED_BYTES_MAX` en tout, chacun à sa lecture.
  */
-export function zipEntries(bytes: Uint8Array): { files: Map<string, Uint8Array>; ignored: string[] } {
+export function zipEntries(bytes: Uint8Array): { files: Map<string, Content>; ignored: string[] } {
   const ignored: string[] = []
   const texts: { name: string; entry: Entry }[] = []
   let unzipped = 0
@@ -163,6 +182,7 @@ export function zipEntries(bytes: Uint8Array): { files: Map<string, Uint8Array>;
     if (texts.length === ZIP_TEXTS_MAX) throw tooLarge(`The zip holds more than ${ZIP_TEXTS_MAX} .md and .csv files`)
     if (name.length > ZIP_NAME_MAX) throw tooLarge(`The zip holds a file whose path is over ${ZIP_NAME_MAX} characters`, "shorten its names, or split it")
     if (name.split("/").length - 1 > ZIP_DEPTH_MAX) throw tooLarge(`The zip holds more than ${ZIP_DEPTH_MAX} folders one inside the other`, "move the inner ones up, or split it")
+    checkReadable(entry)
     texts.push({ name, entry })
     unzipped += entry.declaredSize
   }

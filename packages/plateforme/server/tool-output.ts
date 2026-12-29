@@ -80,6 +80,8 @@ export type ToolOutput = {
    * les widgets sont allumés (`structuredContent.view`), l'ignore sinon (story widgets-dans-la-conversation).
    */
   view?: ServedViewKind
+  /** Vrai pour ce qu'une personne doit approuver : servi entier, ou refusé ; jamais coupé à 45 000 caractères. */
+  whole?: true
   /** Le fichier lui-même, que seul `formatResult` met en forme, après le texte (`read {file}` d'une image ou d'un PDF). */
   media?: ToolMedia
 }

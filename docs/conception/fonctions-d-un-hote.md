@@ -78,7 +78,9 @@ traduits, et trois en-têtes :
 `202 { status: "needs_confirmation", summary }` tient le premier temps, et son `summary` est relayé comme tout
 `needs_confirmation`. Avec `confirm: true`, la requête porte `?confirm=true`. Toute autre réponse réussie au premier temps
 rompt le contrat : refus `upstream_error` (`details.reason = host_confirmation_broken`), journalisé, qui dit que l'hôte a
-pu agir, jamais que rien n'a été fait.
+pu agir, jamais que rien n'a été fait. Sur MCP, avec `PLATFORM_VAULT_KEY`, ce premier temps est rejoué avant d'envoyer
+`confirm=true` : l'hôte rend le même `summary` tant que l'action est la même, sans heure ni compteur, sinon le nouveau est
+montré et rien ne part. Il est relayé entier, sans la coupe à 2 000 caractères d'avant.
 
 **Erreurs** (`server/host-api/problem-json.ts`). Un `application/problem+json` devient une `PlatformError` : 400 et 422
 → `invalid_arguments`, 401 → `unauthorized` (« reconnectez-vous »), 403 → `forbidden`, 404 → `not_found`, 409 →

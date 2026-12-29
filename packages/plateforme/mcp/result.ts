@@ -6,6 +6,7 @@
 // Repris de la maquette (`mcp-test/src/proto/result.ts` l. 6-23) : la frontière entre refus
 // actionnable (texte lu par le modèle) et panne (cachée). Retiré : `structuredContent: { text }` seul.
 import type { ServedView } from "../schemas/views"
+import { PlatformError } from "../server/errors"
 import { MAX_DATA_CHARS, MAX_RESULT_CHARS, serializedLength, type ToolMedia, type ToolOutput } from "../server/tool-output"
 
 // Définis dans `server/tool-output.ts`, que `read` lit pour paginer : server/ n'importe pas mcp/
@@ -65,7 +66,8 @@ function dataFields(data: Record<string, unknown> | undefined): Record<string, u
  * 45 000 caractères sérialisés, le texte est coupé à la ligne et dit comment lire la suite. `view` : la vue
  * du widget, posée par la porte quand les widgets sont allumés ; elle part avec les données omises, qu'elle
  * rendrait. `media` (une image, un PDF) suit le texte dans `content` seulement : ses octets ne comptent pas dans le
- * plafond, mesuré sur `structuredContent`, et n'y entrent jamais.
+ * plafond, mesuré sur `structuredContent`, et n'y entrent jamais. Un récapitulatif à approuver (`whole`) ne se coupe pas :
+ * trop long, ses données en champs sont omises d'abord, puis il est refusé (`too_large`), et rien ne peut être confirmé.
  */
 export function formatResult(output: ToolOutput, isSensitive: (name: string) => boolean, view?: ServedView): ToolResult {
   const media = output.media ? [output.media] : []
@@ -75,6 +77,11 @@ export function formatResult(output: ToolOutput, isSensitive: (name: string) => 
   const whole = { ...data, text: output.text, next_actions: nextActions }
   if (JSON.stringify(whole).length <= MAX_RESULT_CHARS) {
     return { content: [{ type: "text", text: output.text }, ...media], structuredContent: whole }
+  }
+  if (output.whole) {
+    const alone = { data_omitted: true, text: output.text, next_actions: nextActions }
+    if (JSON.stringify(alone).length <= MAX_RESULT_CHARS) return { content: [{ type: "text", text: output.text }], structuredContent: alone }
+    throw new PlatformError("too_large", "Nothing was sent: the summary of this call is too long to be shown whole, so it cannot be approved. Shorten its content, or split it into several calls.", { reason: "summary_too_long" })
   }
   const notice = `\n\n[Result cut at 45,000 characters. ${output.continuation ?? DEFAULT_CONTINUATION}]`
   const frame = JSON.stringify({ ...data, text: notice, next_actions: nextActions, truncated: true }).length

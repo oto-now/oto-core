@@ -4,8 +4,8 @@
 // module lit la clé de l'hôte à l'usage (jamais au démarrage : un hôte sans connecteur réel ne la pose pas) et traduit
 // les refus du coffre en erreurs du paquet. Pas de Supabase Vault : le paquet reste portable sur un Postgres nu (ADR-012).
 // Rotation : un chiffré se lit sous la clé courante ou sous `PLATFORM_VAULT_KEY_PREVIOUS` ; tout chiffrement et toute
-// empreinte (HMAC) se font sous la clé courante seule. Aucune empreinte n'est durable : un jeton de confirmation vit une
-// heure, une preuve PKCE le temps d'un consentement, l'empreinte d'un travail le temps qu'il court. Un travail identique
+// empreinte (HMAC) se font sous la clé courante seule. Aucune empreinte n'est durable : un jeton de confirmation vit dix
+// minutes et l'empreinte de son appel une heure, une preuve PKCE le temps d'un consentement, l'empreinte d'un travail le temps qu'il court. Un travail identique
 // en cours au moment de la bascule n'est plus dédoublonné une fois : son empreinte se recalcule sous la nouvelle clé.
 import { createHmac } from "node:crypto"
 import { open, openCredential, parseVaultKey, readVaultKeys, seal, sealCredential, TOKEN_COLUMN, VAULT_KEY_VARIABLE, VaultError } from "../../cli/vault.mjs"

@@ -173,7 +173,7 @@ describe.skipIf(!sqlConfigured)(portable("acme_call through the MCP gate"), { ti
       const status = async () => (await seed.admin<{ status: string }[]>`select status from platform.sim_outbox where org_id = ${ref.org.id}`).map((row) => row.status)
 
       const early = await run({ ...send, confirm: true })
-      expect(early.result.structuredContent).toMatchObject({ status: "needs_confirmation", confirm_token: expect.stringMatching(/^\d+\.[0-9a-f]{64}$/), next_actions: [] })
+      expect(early.result.structuredContent).toMatchObject({ status: "needs_confirmation", confirm_token: expect.stringMatching(/^\d+\.[0-9a-f]{16}\.[0-9a-f]{32}\.[0-9a-f]{64}$/), next_actions: [] })
       const content: unknown = early.result.structuredContent
       const token = content && typeof content === "object" && "confirm_token" in content ? String(content.confirm_token) : ""
       expect(early.text).toContain(`then call again with the same arguments and confirm: "${token}".`)

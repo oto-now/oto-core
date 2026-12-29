@@ -193,6 +193,16 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
       })
     })
 
+    it("should show a .md of more lines than a page in one block of code, whole", async () => {
+      vi.stubGlobal("fetch", memory.fetch)
+      const node = await page("ventes/v_md_long")
+      const text = "- a\n".repeat(100_001)
+      const markdown = await attached(node, "long.md", bytesOf(text))
+      const claire = as("claire")
+
+      expect(await fileView(claire.db, claire.identity, { node, file: markdown })).toMatchObject({ type: "md", blocks: [{ type: "code", text, data: {} }] })
+    })
+
     it("should say not_found for a file of another node, another type or an unreadable node, not_utf8 for invalid bytes, not_enabled without storage", async () => {
       vi.stubGlobal("fetch", memory.fetch)
       const node = await page("ventes/v_refus")

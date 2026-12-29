@@ -13,7 +13,6 @@ import type { AccountMarkReason } from "../../schemas"
 import type { FunctionOutput, FunctionSummary } from "../catalog/define"
 import { servedName } from "../catalog/registry"
 import { PlatformError, type PlatformErrorCode } from "../errors"
-import { cut } from "../journal"
 import { asText, isJsonObject } from "../json"
 import { guardedFetch } from "./address-guard"
 import { renewsOnUnauthorized, resign as resignature, sign, type AccountCredential, type AccountMarker, type PreparedAuth, type Signature, type Signer } from "./auth"
@@ -424,13 +423,17 @@ export async function runDescribed(prepared: PreparedFunction, call: DescribedCa
   return { text: [`${servedName(fn)}:`, JSON.stringify(value), ...more].join("\n"), data: isJsonObject(value) ? value : { value } }
 }
 
-/** Au plus, en caractères, une valeur citée dans un récapitulatif. */
-const SUMMARY_VALUE_MAX = 300
-
-/** Le récapitulatif d'une fonction sensible (son `confirm.summary`), ses `{argument}` remplacés par les valeurs données. */
+/**
+ * Le récapitulatif d'une fonction sensible (son `confirm.summary`), ses `{argument}` remplacés par les valeurs données,
+ * entières : ce que la personne approuve est ce qui part. Un argument donné que le gabarit ne cite pas suit, à la ligne :
+ * certains clients ne montrent que le texte.
+ */
 export function describedSummary(template: string, args: Record<string, unknown>): FunctionSummary {
-  const text = template.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_whole, name: string) =>
-    args[name] === undefined ? "(not given)" : cut(asText(args[name]), SUMMARY_VALUE_MAX),
-  )
-  return { text, data: { arguments: args } }
+  const cited = new Set<string>()
+  const text = template.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_whole, name: string) => {
+    cited.add(name)
+    return args[name] === undefined ? "(not given)" : asText(args[name])
+  })
+  const others = Object.entries(args).filter(([name, value]) => value !== undefined && !cited.has(name))
+  return { text: [text, ...others.map(([name, value]) => `${name}: ${asText(value)}`)].join("\n"), data: { arguments: args } }
 }

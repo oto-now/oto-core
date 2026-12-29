@@ -25,6 +25,7 @@
 import { blockInputSchema, NODE_PATH_PATTERN, type BlockInput } from "../../schemas"
 import { COLLAPSIBLE_MARKER, EMBED_HEIGHTS, embedUrlSchema, trimBlanks } from "../../schemas/blocks"
 import { closesFence, LINE_SEPARATORS, openingFence, type Fence } from "../../schemas/link-syntax"
+import { finished } from "../../schemas/steps"
 import { cut } from "../journal"
 import { charCount, formatCount } from "./document"
 import { FUNCTION_NAME_MAX, HEADING_TEXT_MAX, IMAGE_SRC_MAX, REFERENCE_PATH_MAX } from "./limits"
@@ -295,17 +296,28 @@ function keptAsCode(lines: readonly string[], from: number, to: number): BlockIn
  * ignorées. Chaque bloc rendu passe `blockInputSchema`. `tolerant` (E10-S01, AC-a2) : rien n'est refusé, et
  * `keptAsText` compte les constructions gardées en texte ; sans lui, aucun champ de plus.
  */
-export function parseMarkdown(text: string, options: { tolerant?: boolean } = {}): { blocks: BlockInput[]; lines: number[]; keptAsText?: number } | { problem: string } {
+export function parseMarkdown(text: string, options: { tolerant?: boolean } = {}): ParsedMarkdown {
+  return finished(parseMarkdownSteps(text, options))
+}
+
+type ParsedMarkdown = { blocks: BlockInput[]; lines: number[]; keptAsText?: number } | { problem: string }
+
+/** `parseMarkdown` par étapes, un bloc à la fois : un long texte se lit sans tenir le serveur (`server/pace.ts`). */
+export function* parseMarkdownSteps(text: string, options: { tolerant?: boolean } = {}): Generator<void, ParsedMarkdown> {
   const lines = text.replace(/\r\n?/g, "\n").split("\n")
   const reading: Reading = { lines, out: [], mode: { tolerant: options.tolerant === true, kept: 0 } }
   try {
-    for (let at = 0; at < lines.length; ) at = parseBlockAt(reading, at)
+    for (let at = 0; at < lines.length; ) {
+      at = parseBlockAt(reading, at)
+      yield
+    }
   } catch (error) {
     if (error instanceof ParseProblem) return { problem: error.message }
     throw error
   }
   const { out: parsed, mode } = reading
   for (const [index, entry] of parsed.entries()) {
+    yield
     const valid = blockInputSchema.safeParse(entry.block)
     if (valid.success) continue
     const kept = mode.tolerant ? keptAsCode(lines, entry.line, parsed[index + 1]?.line ?? lines.length + 1) : null
