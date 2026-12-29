@@ -2,8 +2,8 @@
 // découverte et échanges avec l'émetteur de l'hôte (Logto, Keycloak : `PLATFORM_OIDC_ISSUER`). Le
 // protocole (PKCE, `state`, `nonce`, échange du code, validation de l'`id_token`, rafraîchissement)
 // passe par `oauth4webapi`, jamais écrit à la main (story, Contexte) ; le cookie de la session est dans
-// `oidc-session.ts`. Chargé par le middleware, qui tourne sur Edge : ni la face server du paquet, ni
-// API propre à Node.
+// `oidc-session.ts`. Chargé par `src/proxy.ts` à chaque requête : sans la face server du paquet. API du web seulement,
+// pour qu'un hôte sous Next 15 le charge aussi dans un middleware sur Edge.
 import * as oauth from "oauth4webapi"
 
 /** Entrée de la connexion chez l'émetteur ; `?redirect=` : la page où revenir (AC-b1). */

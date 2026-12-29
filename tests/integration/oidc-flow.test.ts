@@ -27,7 +27,7 @@ import { POST as logoutRoute } from "@/app/auth/oidc/logout/route"
 import ConsentPage from "@/app/oauth/consent/page"
 import { loginAction, logoutAction } from "@/lib/actions/auth"
 import { getPlatformSession, getSessionAccessToken } from "@/lib/plateforme/session"
-import { middleware } from "@/middleware"
+import { proxy } from "@/proxy"
 import { makeVerifyToken } from "../../packages/plateforme/mcp/auth"
 import { loggedText } from "../helpers/logs"
 import { orgDomainsDb } from "../helpers/org-domains"
@@ -126,8 +126,8 @@ describe("sign-in at the issuer (AC-b1)", () => {
   it("should send a page opened without a session to the issuer, with PKCE, state, nonce and the resource", async () => {
     const issuer = await oidcHost()
 
-    const opened = await middleware(request("/n/contexte"))
-    const posted = await middleware(request("/platform/invitations", new Map(), { method: "POST" }))
+    const opened = await proxy(request("/n/contexte"))
+    const posted = await proxy(request("/platform/invitations", new Map(), { method: "POST" }))
     const login = await loginRoute(request("/auth/oidc/login?redirect=%2Fn%2Fcontexte"))
 
     expect(opened.headers.get("location")).toBe(`${ORIGIN}/auth/oidc/login?redirect=%2Fn%2Fcontexte`)
@@ -271,7 +271,7 @@ describe("the silent refresh (AC-b3)", () => {
     const expired = await getSessionAccessToken()
     issuer.accessTokenTtl = 3600
 
-    const response = await middleware(request("/n/contexte", jar))
+    const response = await proxy(request("/n/contexte", jar))
 
     expect(expired).toBeNull()
     expect(response.headers.get("location")).toBeNull()
@@ -292,7 +292,7 @@ describe("the silent refresh (AC-b3)", () => {
     const { jar } = await signIn(issuer)
     issuer.refreshTokens.clear()
 
-    const response = await middleware(request("/n/contexte", jar))
+    const response = await proxy(request("/n/contexte", jar))
 
     expect(response.headers.get("location")).toBe(`${ORIGIN}/auth/oidc/login?redirect=%2Fn%2Fcontexte`)
     expect(sessionCookies(response).map((cookie) => [cookie.value, cookie.maxAge, cookie.secure])).toEqual([["", 0, true]])
@@ -307,7 +307,7 @@ describe("the silent refresh (AC-b3)", () => {
     const { jar } = await signIn(issuer)
     for (const granted of issuer.refreshTokens.values()) granted.person = { sub: randomUUID(), claims: { email: "autre@acme.example.test", email_verified: true } }
 
-    const response = await middleware(request("/n/contexte", jar))
+    const response = await proxy(request("/n/contexte", jar))
 
     expect(response.headers.get("location")).toBe(`${ORIGIN}/auth/oidc/login?redirect=%2Fn%2Fcontexte`)
     expect(sessionCookies(response).map((cookie) => cookie.maxAge)).toEqual([0])
@@ -322,7 +322,7 @@ describe("the silent refresh (AC-b3)", () => {
     const { jar } = await signIn(issuer)
     issuer.refreshTokens.clear()
 
-    const response = await middleware(request("/n/contexte", jar))
+    const response = await proxy(request("/n/contexte", jar))
 
     expect(response.headers.get("location")).toBeNull()
     expect(response.cookies.getAll()).toEqual([])

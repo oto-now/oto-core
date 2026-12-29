@@ -158,13 +158,13 @@ Une branche écrite pour l'un capte l'autre. **Vérifiable :** toute branche d'e
 ## Middleware
 
 ```typescript
-// src/middleware.ts
+// src/proxy.ts (Next 16, sous Node ; `middleware.ts` et `middleware` sous Next 15)
 import { createServerClient } from "@supabase/ssr"
 import { NextResponse, type NextRequest } from "next/server"
 
 const PUBLIC_ROUTES = ["/login", "/signup", "/forgot-password", "/auth/callback"]
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const response = NextResponse.next({ request })
 
   const supabase = createServerClient(
