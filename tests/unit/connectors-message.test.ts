@@ -300,10 +300,10 @@ describe("the shared refused built messages (registerConnectors)", () => {
 
   it("should refuse a request key the package does not execute, rather than send the request without it", () => {
     const [createDraft] = connector.functions
-    const extra = { inlineFiles: {} }
+    const extra = { bodyText: {} }
     const unknown: ConnectorFunctionDefinition = { ...createDraft, request: { ...createDraft.request, ...extra } }
     expect(refusedWith({ ...connector, functions: [unknown] })).toBe(
-      "message_cases.create_draft: unknown request key inlineFiles: this package does not execute it, so the function is refused, not sent without it.",
+      "message_cases.create_draft: unknown request key bodyText: this package does not execute it, so the function is refused, not sent without it.",
     )
   })
 

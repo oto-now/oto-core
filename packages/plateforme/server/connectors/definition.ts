@@ -8,8 +8,9 @@
 // `auth` nomme des champs de `credential`, les valeurs viennent du compte à l'appel ; celles d'un consentement
 // (`oauth2_user`) viennent de la personne qui a consenti et de l'application OAuth de l'hôte.
 import type { ConnectorFileOutput } from "./file-output-type"
+import type { ConnectorInlineFiles } from "./inline-files-type"
 
-export type { ConnectorFileOutput }
+export type { ConnectorFileOutput, ConnectorInlineFiles }
 
 /**
  * Qui sert un compte du connecteur, comme la fabrique l'écrit : `byo_user`, la clé d'une personne (un compte personnel) ;
@@ -361,6 +362,11 @@ export type ConnectorRequest = {
    * puis le seul fichier, d'un argument requis ; règle 30 de la fabrique), au lieu de `multipart/form-data`.
    */
   readonly multipart?: "related"
+  /**
+   * Argument → l'objet que devient chaque fichier qu'il nomme, encodé en base64 dans le corps JSON à la place de
+   * l'argument (règle 29 de la fabrique, `inline-files-declaration.ts`) : la pièce jointe d'un courriel, l'image d'un modèle.
+   */
+  readonly inlineFiles?: ConnectorInlineFiles
   readonly constants?: {
     readonly query?: { readonly [apiName: string]: string | number | boolean }
     readonly body?: { readonly [apiName: string]: ConnectorJsonValue }
