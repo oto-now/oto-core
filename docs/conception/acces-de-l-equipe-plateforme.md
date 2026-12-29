@@ -120,4 +120,4 @@ Aucun.
 - 2026-12-25 : motif et 7 jours, accès d'avant arrêtés 7 jours après leur datation sauf renouvellement, aucune place chez un
   client pour l'équipe plateforme de son propre chef, aucun compte Google sans exception, seul le premier administrateur
   nommé par elle — décidé par Alexis.
-- 2026-12-29 : la fermeture vaut pour le compte personnel d'un membre parti (migration `20261229153000`).
+- 2026-12-29 : la fermeture vaut pour le compte personnel d'un membre parti (migration `20261229170900`).

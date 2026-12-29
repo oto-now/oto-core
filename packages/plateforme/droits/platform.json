@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261229170500_platform_envois_lus_par_le_titulaire",
+  "derniere_migration": "20261229170900_v4_0_0",
   "roles": [
     "PUBLIC",
     "anon",

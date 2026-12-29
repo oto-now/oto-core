@@ -1033,58 +1033,67 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
      le nœud pour y joindre un fichier, comme `files_delete_member` pour l'en retirer ; un fichier en transit ne change pas.
      Additive : le paquet précédent marche avec. Rien à relancer avant ni après. Rollback dans le fichier.
 
-- `20261229134000_platform_debranchement_d_un_compte.sql` (droits d'accès, § Compte jamais partagé) : la fonction
-  `platform.disconnect_account(uuid)`, `security definer`, réservée au rôle du serveur : un administrateur de
-  l'organisation du compte le passe à `disabled` sans le lire ni le gérer ; rend `false` à tout autre. Le service ne l'appelle que pour un connecteur `accountsNeverShared`. Additive : aucune table,
-  colonne ni ligne changée ; le paquet d'avant ne l'appelle pas ; ce paquet sans elle : le débranchement par un
-  administrateur échoue sans rien écrire, le reste marche. **À appliquer avant le code.** Rollback dans le fichier.
-
-- `20261229134500_platform_texte_accepte.sql` (connecteurs et comptes, § Texte à accepter) : `terms_version` et
-  `terms_accepted_at` sur `hosted_link_requests` et sur `accounts`, ensemble ou aucune (deux contraintes) ; écrites sous
-  le rôle du serveur seul, celles du compte lues par `authenticated`. Additive : colonnes nulles, aucune ligne réécrite,
-  `link_hosted_account` inchangée ; le paquet d'avant les ignore ; ce paquet sans elle : aucun branchement hébergé ne part
-  ni n'aboutit, même sans texte déclaré, et aucun compte n'est lié. **À appliquer avant le code.** Rollback dans le fichier.
-
-- `20261229135000_platform_journal_des_accords.sql` (connecteurs et comptes, § Journal des accords) : tables
-  `terms_texts` (le texte exact d'une version, jamais modifié) et `terms_agreements` (une ligne par accord donné, sans clé
-  vers la personne, l'organisation ni le connecteur : aucune cascade), lectures fermées (`false`) ;
-  `accounts.terms_agreements` et `hosted_link_requests.terms_agreement_id`, au rôle du serveur seul. Les déclencheurs
-  `accounts_settle_terms` et `accounts_reset_terms` datent le débranchement, quelle que soit la voie. Fonctions
-  `archive_terms_text` et `record_terms_agreement` (`platform_server` seul), `purge_terms_agreements` (cinq ans, trente
-  jours sans branchement ; `journal purge`) et `settle_terms_agreements` (interne). Additive : aucune ligne réécrite ; le paquet d'avant marche avec, sans y écrire ;
-  ce paquet sans elle : aucun branchement hébergé, `journal purge` et la réactivation d'un compte hébergé en échec. **À appliquer
-  avant le code.** Rollback dans le fichier ; il efface les preuves gardées.
-- `20261229135500_platform_plafonds_d_envoi.sql` (connecteurs et comptes, § Plafonds d'envoi) : table `connector_sends`,
-  une ligne par envoi depuis un compte hébergé, réservée avant l'appel au tiers ; `reserve_send`, `settle_send`,
-  `purge_connector_sends` ; `forget_user` retire celles de la personne. Additive, à appliquer avant le code.
-- `20261229143000_platform_liste_des_envois.sql` (connecteurs et comptes, § Liste des envois) : `target_ciphertext` et
-  `message_ciphertext` sur `connector_sends`, lus par le rôle du serveur seul ; `note_send` ; `purge_connector_sends`
-  passe de deux à quatre-vingt-dix jours. Additive, à appliquer avant le code.
-- `20261229150000_platform_deconnexion_des_comptes.sql` (connecteurs et comptes, § Déconnecter et supprimer) : colonne
-  `accounts.provider_grant`, l'empreinte de l'autorisation donnée chez le tiers, nulle pour tout compte existant, écrite
-  sous `platform_server`, lue par aucun rôle client ; index partiel. Trois fonctions `security definer` réservées à
-  `platform_server`, chacune jugeant l'appelant (`auth.uid()`) : `account_disconnection(compte)` (ce qu'il faut pour
-  révoquer, et si un autre compte tient à la même autorisation), `delete_disconnected_account(compte)` et
-  `forget_provider_grant(compte, raison)`. Additive, aucune ligne réécrite ; **elle s'applique avant que le nouveau code
-  serve** : sans elle, aucun consentement ne se range. Un paquet plus ancien marche avec, mais n'écrit pas l'empreinte.
-  5 s d'attente d'un verrou au plus. Rien pour `forget_user` : la colonne part avec sa ligne. Rollback dans le fichier.
-- `20261229153000_platform_depart_et_connecteur_ferme.sql` (accès de l'équipe plateforme, § Les connecteurs fermés) :
-  `may_clean_departed_account` et `delete_departed_account` remplacées, même signature et mêmes droits. Le droit sur le compte
-  personnel d'un membre parti ne vaut pas, pour qui est ou a été de l'équipe plateforme, sur un connecteur qui lui est fermé
-  (`closed_connectors_for`), son propre compte excepté ; l'administrateur de l'organisation le garde. Aucune table, colonne,
-  policy ni ligne ; avant ou après le code. Rollback dans le fichier.
-- `20261229161500_platform_retours_d_un_branchement.sql` (connecteurs et comptes § Compte de l'hôte et compte rattaché) :
-  `hosted_link_requests.return_count`, `take_hosted_return(demande)` et `settle_hosted_return(demande, refusé)`,
-  `security definer` accordées au rôle du serveur seul : une demande de branchement échoit à son cinquième retour refusé.
-  Additif, aucune ligne réécrite ; le paquet sans elle échoue au retour de tout branchement hébergé, le précédent ne lit
-  rien d'elle. Rien à relancer avant. Rollback dans le fichier.
-- `20261229170000_platform_envois_d_un_compte_partage.sql` (connecteurs et comptes, § Plafonds d'envoi) : `holder_user_id`
-  sur `connector_sends`, `user_id` peut se vider ; `reserve_send` à dix arguments (`p_shared`), qui compte par compte du
-  tiers et par personne qui le tient, et relit le droit de l'appelant ; la forme à neuf arguments l'appelle et n'admet que
-  la personne qui tient le compte ; `purge_connector_sends` et `forget_user` à jour. Additive : aucune ligne réécrite, le paquet d'avant
-  marche avec. À appliquer avant le code.
-- `20261229170300_platform_trace_des_partages.sql` (connecteurs et comptes, § Trace des partages) : `account_share_proofs`, les partages d'un compte personnel supprimé dont la personne a un accord, copiés par le déclencheur `accounts_keep_shares` ; `purge_terms_agreements` et `forget_user`, re-versionnées. Additive ; le code d'avant marche avec elle, sauf `org export`, qui refuse une table inconnue.
-- `20261229170500_platform_envois_lus_par_le_titulaire.sql` (connecteurs et comptes, § Liste des envois) : la personne qui tient un compte hébergé lit les envois faits depuis lui par une autre (`connector_sends_select_holder`) ; `holder_user_id` lisible au rôle du serveur. Additive ; le code d'avant marche avec elle.
+- `20261229170900_v4_0_0.sql` (version 4.0.0 ; un seul fichier de migration par version publiée, fiche D124) : les
+  onze migrations ajoutées depuis la 3.7.0, réunies par `scripts/reunir-migrations.mjs`, au contenu identique, dans l'ordre de
+  leurs horodatages, une bannière avant chacune ; une ligne est ajoutée en tête, `SET LOCAL lock_timeout = '5s'`. Aucune
+  version publiée ne portait les onze fichiers d'origine (§ « Hôtes qui avaient appliqué une migration de la 4.0.0 »).
+  **Elle s'applique avant que le nouveau code serve**, après `20261229133900_v3_7_0.sql` : sans elle, aucun
+  consentement ne se range, aucun compte hébergé ne se branche ni n'envoie, et `journal purge` échoue. Rien à compter ni à réparer avant, aucune ligne existante réécrite. Le
+  paquet 3.7.0 marche sur la base migrée, à quatre réserves près (§ « Revenir de la 4.0.0 au paquet 3.7.0 »). Elle tient un instant,
+  jusqu'à sa validation, `accounts` et `hosted_link_requests` (leurs lectures aussi). Si une autre transaction lui fait
+  attendre ce verrou 5 s, elle échoue sans rien écrire et se relance ; par `psql`, toujours avec `--single-transaction`.
+  Entre la migration et la mise en service du nouveau code, `org export` du paquet 3.7.0 refuse la base : aucun export
+  d'organisation dans cet intervalle.
+  1. `20261229134000_platform_debranchement_d_un_compte.sql` (droits d'accès, § Compte jamais partagé) : la fonction
+     `platform.disconnect_account(uuid)`, `security definer`, réservée au rôle du serveur : un administrateur de
+     l'organisation du compte le passe à `disabled` sans le lire ni le gérer ; rend `false` à tout autre. Le service ne l'appelle que pour un connecteur `accountsNeverShared`. Additive : aucune table,
+     colonne ni ligne changée ; le paquet d'avant ne l'appelle pas ; ce paquet sans elle : le débranchement par un
+     administrateur échoue sans rien écrire, le reste marche. **À appliquer avant le code.** Rollback dans le fichier.
+  2. `20261229134500_platform_texte_accepte.sql` (connecteurs et comptes, § Texte à accepter) : `terms_version` et
+     `terms_accepted_at` sur `hosted_link_requests` et sur `accounts`, ensemble ou aucune (deux contraintes) ; écrites sous
+     le rôle du serveur seul, celles du compte lues par `authenticated`. Additive : colonnes nulles, aucune ligne réécrite,
+     `link_hosted_account` inchangée ; le paquet d'avant les ignore ; ce paquet sans elle : aucun branchement hébergé ne part
+     ni n'aboutit, même sans texte déclaré, et aucun compte n'est lié. **À appliquer avant le code.** Rollback dans le fichier.
+  3. `20261229135000_platform_journal_des_accords.sql` (connecteurs et comptes, § Journal des accords) : tables
+     `terms_texts` (le texte exact d'une version, jamais modifié) et `terms_agreements` (une ligne par accord donné, sans clé
+     vers la personne, l'organisation ni le connecteur : aucune cascade), lectures fermées (`false`) ;
+     `accounts.terms_agreements` et `hosted_link_requests.terms_agreement_id`, au rôle du serveur seul. Les déclencheurs
+     `accounts_settle_terms` et `accounts_reset_terms` datent le débranchement, quelle que soit la voie. Fonctions
+     `archive_terms_text` et `record_terms_agreement` (`platform_server` seul), `purge_terms_agreements` (cinq ans, trente
+     jours sans branchement ; `journal purge`) et `settle_terms_agreements` (interne). Additive : aucune ligne réécrite ; le paquet d'avant marche avec, sans y écrire ;
+     ce paquet sans elle : aucun branchement hébergé, `journal purge` et la réactivation d'un compte hébergé en échec. **À appliquer
+     avant le code.** Rollback dans le fichier ; il efface les preuves gardées.
+  4. `20261229135500_platform_plafonds_d_envoi.sql` (connecteurs et comptes, § Plafonds d'envoi) : table `connector_sends`,
+     une ligne par envoi depuis un compte hébergé, réservée avant l'appel au tiers ; `reserve_send`, `settle_send`,
+     `purge_connector_sends` ; `forget_user` retire celles de la personne. Additive, à appliquer avant le code.
+  5. `20261229143000_platform_liste_des_envois.sql` (connecteurs et comptes, § Liste des envois) : `target_ciphertext` et
+     `message_ciphertext` sur `connector_sends`, lus par le rôle du serveur seul ; `note_send` ; `purge_connector_sends`
+     passe de deux à quatre-vingt-dix jours. Additive, à appliquer avant le code.
+  6. `20261229150000_platform_deconnexion_des_comptes.sql` (connecteurs et comptes, § Déconnecter et supprimer) : colonne
+     `accounts.provider_grant`, l'empreinte de l'autorisation donnée chez le tiers, nulle pour tout compte existant, écrite
+     sous `platform_server`, lue par aucun rôle client ; index partiel. Trois fonctions `security definer` réservées à
+     `platform_server`, chacune jugeant l'appelant (`auth.uid()`) : `account_disconnection(compte)` (ce qu'il faut pour
+     révoquer, et si un autre compte tient à la même autorisation), `delete_disconnected_account(compte)` et
+     `forget_provider_grant(compte, raison)`. Additive, aucune ligne réécrite ; **elle s'applique avant que le nouveau code
+     serve** : sans elle, aucun consentement ne se range. Un paquet plus ancien marche avec, mais n'écrit pas l'empreinte.
+     5 s d'attente d'un verrou au plus. Rien pour `forget_user` : la colonne part avec sa ligne. Rollback dans le fichier.
+  7. `20261229153000_platform_depart_et_connecteur_ferme.sql` (accès de l'équipe plateforme, § Les connecteurs fermés) :
+     `may_clean_departed_account` et `delete_departed_account` remplacées, même signature et mêmes droits. Le droit sur le compte
+     personnel d'un membre parti ne vaut pas, pour qui est ou a été de l'équipe plateforme, sur un connecteur qui lui est fermé
+     (`closed_connectors_for`), son propre compte excepté ; l'administrateur de l'organisation le garde. Aucune table, colonne,
+     policy ni ligne ; avant ou après le code. Rollback dans le fichier.
+  8. `20261229161500_platform_retours_d_un_branchement.sql` (connecteurs et comptes § Compte de l'hôte et compte rattaché) :
+     `hosted_link_requests.return_count`, `take_hosted_return(demande)` et `settle_hosted_return(demande, refusé)`,
+     `security definer` accordées au rôle du serveur seul : une demande de branchement échoit à son cinquième retour refusé.
+     Additif, aucune ligne réécrite ; le paquet sans elle échoue au retour de tout branchement hébergé, le précédent ne lit
+     rien d'elle. Rien à relancer avant. Rollback dans le fichier.
+  9. `20261229170000_platform_envois_d_un_compte_partage.sql` (connecteurs et comptes, § Plafonds d'envoi) : `holder_user_id`
+     sur `connector_sends`, `user_id` peut se vider ; `reserve_send` à dix arguments (`p_shared`), qui compte par compte du
+     tiers et par personne qui le tient, et relit le droit de l'appelant ; la forme à neuf arguments l'appelle et n'admet que
+     la personne qui tient le compte ; `purge_connector_sends` et `forget_user` à jour. Additive : aucune ligne réécrite, le paquet d'avant
+     marche avec. À appliquer avant le code.
+  10. `20261229170300_platform_trace_des_partages.sql` (connecteurs et comptes, § Trace des partages) : `account_share_proofs`, les partages d'un compte personnel supprimé dont la personne a un accord, copiés par le déclencheur `accounts_keep_shares` ; `purge_terms_agreements` et `forget_user`, re-versionnées. Additive ; le code d'avant marche avec elle, sauf `org export`, qui refuse une table inconnue.
+  11. `20261229170500_platform_envois_lus_par_le_titulaire.sql` (connecteurs et comptes, § Liste des envois) : la personne qui tient un compte hébergé lit les envois faits depuis lui par une autre (`connector_sends_select_holder`) ; `holder_user_id` lisible au rôle du serveur. Additive ; le code d'avant marche avec elle.
 
 ## Installer sur un hôte neuf
 
@@ -1550,6 +1559,46 @@ trois fichiers, `DB_URL` posée comme au § « marquer la ligne de base V1 appli
   fichier d'origine manque (sa bannière le nomme), puis le cas précédent.
 
 Les copies des trois dans `supabase/migrations/` de l'hôte se suppriment : `migrations sync` ajoute, il ne retire rien.
+
+## Hôtes qui avaient appliqué une migration de la 4.0.0
+
+Les onze fichiers d'origine de `20261229170900_v4_0_0.sql` (`20261229134000`, `20261229134500`, `20261229135000`, `20261229135500`, `20261229143000`, `20261229150000`, `20261229153000`, `20261229161500`, `20261229170000`, `20261229170300` et `20261229170500`) n'ont été publiés par aucune version : seule une base de
+développement, une base d'essai d'un hôte qui épinglait un commit de `main`, ou une base de test, a pu en appliquer. Comme
+pour la 3.7.0 (§ « Hôtes qui avaient appliqué une migration de la 3.7.0 »), par qui exploite la base, jamais par la CI, à la
+racine d'un dépôt dont `supabase/migrations/` porte `20261229170900_v4_0_0.sql` et plus aucun des onze fichiers :
+
+- **Base locale de test** : `pnpm db:local --reset` la recrée, rien d'autre.
+- **Les onze appliquées** : seul l'historique change.
+
+  ```bash
+  npx supabase migration repair --db-url "$DB_URL" --status reverted 20261229134000 20261229134500 20261229135000 20261229135500 20261229143000 20261229150000 20261229153000 20261229161500 20261229170000 20261229170300 20261229170500
+  npx supabase migration repair --db-url "$DB_URL" --status applied 20261229170900
+  npx supabase migration list --db-url "$DB_URL"
+  npx supabase db push --db-url "$DB_URL" --dry-run   # « Remote database is up to date »
+  ```
+
+- **Une partie seulement** : appliquer d'abord, à la main et dans l'ordre, les parties du fichier de version dont le
+  fichier d'origine manque (sa bannière le nomme), puis le cas précédent.
+
+Les copies des onze dans `supabase/migrations/` de l'hôte se suppriment : `migrations sync` ajoute, il ne retire rien.
+
+## Revenir de la 4.0.0 au paquet 3.7.0
+
+La base reste migrée, rien n'est à défaire. Le paquet 3.7.0 y marche, à quatre réserves près, chacune avec son geste :
+
+- **Il ignore ce que la 4.0.0 ajoute aux comptes hébergés** : ni texte à accepter, ni plafond d'envoi, ni liste des envois, ni
+  texte avant un partage, ni compte jamais partagé, ni siège exigé à chaque appel. *Geste, dans la même livraison que le retour* : remettre la version
+  des connecteurs que l'application épinglait avant la 4.0.0 (une description qui porte une clé neuve est refusée au
+  démarrage, ou la clé ignorée), et fermer chaque connecteur hébergé qui envoie : son `hostCredentials` rend `null` pour toute
+  organisation, l'appel est alors refusé (`not_enabled`, `host_closed`).
+- **Il n'écrit pas l'empreinte des autorisations données chez un tiers**, et supprimer un compte n'y révoque rien. *Geste, une
+  fois revenu à la 4.0.0* : faire reconnecter les comptes à consentement connectés pendant le retour (`provider_grant` nul,
+  compte plus récent que le retour).
+- **`journal purge` n'y efface plus** les accords ni les envois à leur terme. *Geste* : la passer une fois revenu à la 4.0.0,
+  `oto-platform journal purge` avec les options de la tâche planifiée ; elle rattrape tout ce qui est échu.
+- **`org export` y refuse la base**, sans rien lire (« la base n'est pas celle que ce paquet connaît »), et `grants check` sort
+  en code 3, base plus récente. *Geste* : lancer `org export` depuis une installation du paquet 4.0.0 ; retirer `grants check`
+  des étapes qui bloquent une livraison le temps du retour, et ne jouer aucun SQL qu'il propose.
 
 ## Hôtes dont la base porte une migration plus récente que celles d'une version
 

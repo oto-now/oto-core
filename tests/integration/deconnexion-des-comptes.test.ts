@@ -26,7 +26,7 @@ import { createLocalFixtures, type LocalFixtures } from "../helpers/session-loca
 import { SQL_SKIP_REASON, sqlConfigured, testAdminSql, type SqlReferenceOrg, type TestSql } from "../helpers/sql"
 import { deferred, waitsForAdvisoryLock, waitsForExchange } from "../helpers/verrou-consultatif"
 
-const VERSION = "20261229150000"
+const VERSION = "20261229170900"
 const pending = (await pendingMigrations()).includes(VERSION)
 /** Deux connecteurs du même groupe chez le même fournisseur, chacun avec son client, puis un qui ne dit pas comment révoquer, et un à clé. */
 const [CALENDAR, SHEETS, PLAIN, KEYED] = [1, 2, 3, 4].map(() => `t${hex(4)}`)
