@@ -36,7 +36,10 @@ export function privateToOrganisation(path: string): PlatformError {
  * Change l'accès général d'un nœud (AC-b13) : `input` validé par `generalAccessSchema` ; le nœud lu par
  * `findNode` ; la gestion exigée, et l'administrateur pour `manage` ; un nœud d'un espace personnel
  * refusé. `organisation` pose la règle de toute l'organisation au niveau demandé (`read` par défaut) ou
- * change son niveau ; `restricted` la retire. Déjà tel : rien d'écrit (`changed: false`).
+ * change son niveau ; `restricted` retire la règle propre du nœud, et celle d'un dossier au-dessus continue de l'ouvrir :
+ * pour le fermer sous un dossier ouvert, `{ path: "ventes/devis", access: "organisation", level: "none" }`. Un contenu
+ * de Tout le monde reste lu par tous, `none` compris : il se ferme en changeant d'espace. Déjà tel : rien d'écrit
+ * (`changed: false`).
  */
 export async function setGeneralAccess(
   db: PlatformDb,
