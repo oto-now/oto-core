@@ -11,7 +11,7 @@ import { inTransaction, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { preferredLanguage } from "../language"
 import type { Tx } from "../sql"
-import { connectionUrl } from "./connect-link"
+import { connectionUrl } from "./connect-url"
 import { pendingTerms } from "./hosted-terms-pending"
 import { termsContent, type HostedTerms, type HostedTermsText } from "./hosted-terms-declaration"
 

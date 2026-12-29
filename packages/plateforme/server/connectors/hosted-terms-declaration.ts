@@ -2,7 +2,7 @@
 // l'hôte l'écrit (`registerConnectors`, `hostedTerms`), en français et en anglais, avec sa version et ses cases ; le
 // paquet n'en contient aucun. Contrôlée ici, au montage ; l'accord se juge dans `hosted-terms.ts`. Module à part : la
 // déclaration des connecteurs ne lit ni la base ni le registre des connexions.
-import { CatalogRegistrationError } from "../catalog/erp"
+import { CatalogRegistrationError } from "../catalog/registration-error"
 import { isJsonObject } from "../json"
 import type { ConnectorDefinition } from "./definition"
 

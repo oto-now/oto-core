@@ -1,7 +1,7 @@
 // Le rappel montré à qui partage un compte personnel (`droits-d-acces.md` § Rappel avant un partage) : l'hôte l'écrit par
 // connecteur (`registerConnectors`, `sharingNotices`), en français et en anglais ; le paquet n'en contient aucun. Contrôlé
 // ici, au montage ; `setAccountRule` ne pose la règle qu'une fois le rappel confirmé, par quelque porte qu'elle vienne.
-import { CatalogRegistrationError } from "../catalog/erp"
+import { CatalogRegistrationError } from "../catalog/registration-error"
 import { PlatformError } from "../errors"
 import { isJsonObject } from "../json"
 import type { ConnectorDefinition } from "./definition"

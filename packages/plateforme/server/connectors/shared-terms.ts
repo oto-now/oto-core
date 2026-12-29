@@ -8,7 +8,7 @@ import type { CallAccount } from "../calls"
 import type { PlatformDb } from "../db"
 import { inTransaction, PlatformError } from "../errors"
 import type { Identity } from "../identity"
-import { connectionUrl } from "./connect-link"
+import { connectionUrl } from "./connect-url"
 import { termsLapsed } from "./hosted-terms"
 import type { HostedTerms } from "./hosted-terms-declaration"
 

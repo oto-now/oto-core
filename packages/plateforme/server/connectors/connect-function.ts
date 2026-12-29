@@ -8,7 +8,8 @@ import type { FunctionContext, FunctionOutput } from "../catalog/define"
 import { namedConnector } from "../private-connectors/served"
 import { openAccesses, requestedAccess } from "./accesses"
 import { connectorAccounts, type ConnectorAccount } from "./accounts"
-import { actionSentence, parseSpace, planConnection, spaceParam, type ConnectionPlan } from "./connect-link"
+import { actionSentence, planConnection, type ConnectionPlan } from "./connect-link"
+import { parseSpace, spaceParam } from "./connect-url"
 
 /** Le compte est-il celui de l'espace du plan : le sien, celui de l'organisation, ou celui de l'équipe nommée. */
 function inSpace(account: ConnectorAccount, plan: ConnectionPlan, userId: string): boolean {

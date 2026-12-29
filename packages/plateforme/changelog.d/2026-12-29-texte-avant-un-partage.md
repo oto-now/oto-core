@@ -1,6 +1,6 @@
 ### Assistants
 - MCP: when the person of a hosted account has a text to accept, the answer of each call on that account gives the page to accept it on. The call runs as usual.
-- LinkedIn: from an account shared with you at the write level, you can prepare recruiting projects and job postings, once the host's connector has these functions. Publishing one is a sensitive function.
+- LinkedIn: from an account shared with you at the write level, you can prepare recruiting projects and job postings, once the host's connector has them. Publishing one is sensitive.
 
 ### Hosts
 - Server, API, Admin MCP, screen: a personal hosted account whose person has not accepted the current `hostedTerms` is not shared with anyone new, nor at a higher level: `forbidden`, reason `terms_required`, with the page in `details.url`. Shares in place keep serving, and can be lowered or removed.
