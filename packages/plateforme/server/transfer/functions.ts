@@ -36,6 +36,7 @@ function section(title: string, items: readonly string[]): string[] {
 function exportText(url: string, nodes: number, format: string, report: ExportReport): string {
   return [
     `Exported ${nodes} node(s) as ${format}. Give this address to node.import_tree on the other platform (it downloads it itself; valid 1 hour, readable several times): ${url}`,
+    ...(report.unreadable > 0 ? [`Incomplete: ${report.unreadable} content(s) under these roots were left out, because you cannot read them. Tell the user; someone who reads them can export them.`] : []),
     ...section("Links outside the export, left as they are", report.orphans.map((orphan) => `${orphan.from} → ${orphan.to}`)),
     ...section("Left out", report.skipped.map((skipped) => `${skipped.path}: ${skipped.reason}`)),
     ...section("Attached files not carried (only their mention travels; a zip carries none)", report.files.map((file) => `${file.from}: ${file.name}`)),
@@ -67,6 +68,7 @@ async function runExport(context: FunctionContext, args: { paths: string[]; form
     roots: pivot.roots,
     orphans: report.orphans,
     skipped: report.skipped,
+    unreadable: report.unreadable,
     files: pivot.files?.length ?? 0,
     files_left: report.files,
   }

@@ -36,12 +36,23 @@ export type ExportReport = {
   skipped: { path: string; reason: string }[]
   /** Un fichier joint ou une image jointe qui ne voyage pas (absent du stockage, ou un export ZIP) : sa mention seule. */
   files: { from: string; name: string }[]
+  /**
+   * Contenus sous les racines que la personne ne lit pas, avec ce qui est sous eux : un nombre, jamais un titre ni un
+   * chemin. Le Privé des autres personnes n'y compte pas, où qu'il soit rangé :
+   * nul ne s'attend à l'emporter, et rien ne dit qu'il existe.
+   */
+  unreadable: number
 }
 
 type Collected = { pivot: TreePivot; report: ExportReport }
 
 /** Les descendants vivants d'une racine que la personne lit, chacun sous un parent gardé, un parent avant ses enfants. */
 export async function readableSubtree(db: PlatformDb, identity: Identity, root: NodeRow): Promise<NodeRow[]> {
+  return (await splitSubtree(db, identity, root)).subtree
+}
+
+/** `readableSubtree`, et le nombre de descendants laissés parce qu'on ne les lit pas (`ExportReport.unreadable`). */
+async function splitSubtree(db: PlatformDb, identity: Identity, root: NodeRow): Promise<{ subtree: NodeRow[]; unreadable: number }> {
   const rows = await inTransaction(db, "export: subtree", (sql) => sql<NodeRow[]>`
     select ${sql(NODE_SQL_COLUMNS)}
       from platform.nodes
@@ -56,7 +67,9 @@ export async function readableSubtree(db: PlatformDb, identity: Identity, root: 
       subtree.push(row)
     }
   }
-  return subtree
+  // Une page Privée rangée sous un dossier partagé n'y compte pas : le nombre dirait qu'elle existe.
+  const unreadable = rows.filter((row) => !kept.has(row.id) && (row.owner_kind === "org" || row.owner_kind === "team") && !row.path.startsWith("private/")).length
+  return { subtree, unreadable }
 }
 
 /** Les chemins que citent les textes d'un bloc : ses liens `[[…]]` et le chemin d'un bloc de référence. */
@@ -144,12 +157,13 @@ export async function collectTree(
   const twice = names.find((name, index) => names.indexOf(name) !== index)
   if (twice) throw new PlatformError("invalid_arguments", `Two roots end with ${twice}: export them in two calls, or export their common parent.`)
 
-  const report: ExportReport = { orphans: [], skipped: [], files: [] }
+  const report: ExportReport = { orphans: [], skipped: [], files: [], unreadable: 0 }
   const nodes: PivotNode[] = []
   const sources = new Map<string, NodeRow>()
   const rootPaths = roots.map((root) => root.node.path)
   for (const root of roots) {
-    const subtree = await readableSubtree(db, identity, root.node)
+    const { subtree, unreadable } = await splitSubtree(db, identity, root.node)
+    report.unreadable += unreadable
     if (nodes.length + subtree.length > TREE_NODES_MAX) {
       throw new PlatformError("too_large", `This export holds more than ${TREE_NODES_MAX} nodes: export fewer roots, or the folders under them one by one.`)
     }
