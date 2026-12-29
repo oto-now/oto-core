@@ -189,6 +189,10 @@ ADDED.push("terms_texts_select_none", "terms_agreements_select_none")
 // fonctions au rôle du serveur.
 ADDED.push("connector_sends_select_own")
 
+// La trace des partages d'un compte supprimé (`20261229170300`) : une lecture fermée (`false`), écrite par déclencheur, lue par
+// `oto-platform agreements read` sur la connexion d'administration.
+ADDED.push("account_share_proofs_select_none")
+
 /** Portée plateforme : les seules policies où `is_staff()` reste (HN-E01S08-3). */
 const PLATFORM_SCOPE = [
   "admin_journal_insert_staff",

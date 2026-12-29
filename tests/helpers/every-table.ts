@@ -69,6 +69,10 @@ export async function seedEveryTable(fx: SqlFixtures, org: SqlReferenceOrg, staf
   await admin`
     insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks, locale)
     values (${claire.id}, ${claire.email}, ${org.org.id}, 'mail', ${version}, '{read}', 'fr')`
+  // La trace d'un partage d'un compte supprimé : elle lui survit aussi, aussi longtemps que cet accord.
+  await admin`
+    insert into platform.account_share_proofs (org_id, owner_user_id, connector, account_id, action, subject_kind, level, at)
+    values (${org.org.id}, ${claire.id}, 'mail', gen_random_uuid(), 'set', 'org', 'read', now())`
   await admin`
     insert into platform.sim_outbox (org_id, account_id, connector, function, payload, created_by)
     values (${org.org.id}, ${account}, 'mail', 'mail.create_draft', ${admin.json({ to: "x@example.invalid" })}, ${claire.id})`

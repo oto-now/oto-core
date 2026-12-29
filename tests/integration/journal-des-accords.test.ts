@@ -388,7 +388,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(read.agreements).toEqual([JSON.parse(JSON.stringify(line))])
     const { title, text, checks, button } = terms("v1")
     expect(read.texts).toMatchObject([{ connector: CONNECTOR, version: "v1", content: { title, text, checks, button } }])
-    expect((await traces())[0]).toEqual({ user_id: staff.id, target: "terms_agreements", args: { by: ["person"], agreements: [line.id] } })
+    expect((await traces())[0]).toEqual({ user_id: staff.id, target: "terms_agreements", args: { by: ["person"], agreements: [line.id], shares: 0 } })
     for (const found of [{ person: lea.id }, { org: door.o.org.slug }, { org: door.o.org.id }]) expect((await readAgreements(door.admin, { by: staff.email, connector: CONNECTOR, ...found })).agreements).toHaveLength(1)
     expect((await readAgreements(door.admin, { by: staff.email, person: ada.email })).agreements).toEqual([])
     const count = (await traces()).length

@@ -183,6 +183,7 @@ export const LEFT = {
   hosted_link_requests: 'jetons à usage unique, une heure',
   connector_sends: 'les envois faits depuis un compte personnel, que seules les personnes concernées peuvent lire',
   terms_agreements: 'la preuve des accords donnés avant de brancher un compte : elle porte l’adresse d’une personne, et l’équipe de l’instance la garde jusqu’à son terme',
+  account_share_proofs: 'la trace des partages d’un compte supprimé, que l’équipe de l’instance garde avec l’accord de sa personne',
   upload_tickets: 'jetons à usage unique, quinze minutes',
   pseudonym_orgs: 'le sel de la pseudonymisation, un secret',
   ctx: 'les codes des conversations, qui ne servent plus',

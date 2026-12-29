@@ -37,7 +37,8 @@ async function orgIdOf(sql, org) {
 
 /**
  * Le service : les accords d'une personne, d'une organisation ou des deux, du plus ancien au plus récent, et le texte
- * exact de leurs versions ; la lecture tracée, même vide.
+ * exact de leurs versions ; les partages des comptes de ces personnes pour ces connecteurs (`shares`), en service ou
+ * supprimés ; la lecture tracée, même vide.
  * @param {import('postgres').Sql} db
  * @param {{ by: string, person?: string, org?: string, connector?: string }} request
  */
@@ -57,9 +58,20 @@ export async function readAgreements(db, { by, person, org, connector }) {
       select t.connector, t.version, t.content, t.archived_at from platform.terms_texts t
        where exists (select 1 from platform.terms_agreements g where g.id = any (${agreements.map((row) => row.id)}::uuid[]) and g.connector = t.connector and g.version = t.version)
        order by t.connector, t.archived_at`
-    const args = { by: [...(person === undefined ? [] : ['person']), ...(org === undefined ? [] : ['org'])], agreements: agreements.map((row) => row.id) }
+    // Un compte en service : son journal des partages ; un compte supprimé : la trace gardée avec l'accord.
+    const shares = await sql`
+      with held as (select distinct g.user_id, g.org_id, g.connector from platform.terms_agreements g where g.id = any (${agreements.map((row) => row.id)}::uuid[])),
+      seen as (
+        select a.org_id, a.owner_user_id, a.connector, e.account_id, e.action, e.subject_kind, e.subject_id, e.level, e.previous_level, e.actor_user_id, e.at, false as account_deleted
+          from platform.account_share_events e join platform.accounts a on a.id = e.account_id and a.owner_kind = 'user'
+        union all
+        select p.org_id, p.owner_user_id, p.connector, p.account_id, p.action, p.subject_kind, p.subject_id, p.level, p.previous_level, p.actor_user_id, p.at, true
+          from platform.account_share_proofs p)
+      select s.* from seen s join held h on h.org_id = s.org_id and h.user_id = s.owner_user_id and h.connector = s.connector
+       order by s.at, s.account_id`
+    const args = { by: [...(person === undefined ? [] : ['person']), ...(org === undefined ? [] : ['org'])], agreements: agreements.map((row) => row.id), shares: shares.length }
     await traceReading(sql, { staff, op: 'read', args, started })
-    return { agreements: [...agreements], texts: [...texts] }
+    return { agreements: [...agreements], texts: [...texts], shares: [...shares] }
   })
 }
 

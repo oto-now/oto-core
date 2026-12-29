@@ -1078,6 +1078,7 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   tiers et par personne qui le tient, et relit le droit de l'appelant ; la forme à neuf arguments l'appelle et n'admet que
   la personne qui tient le compte ; `purge_connector_sends` et `forget_user` à jour. Additive : aucune ligne réécrite, le paquet d'avant
   marche avec. À appliquer avant le code.
+- `20261229170300_platform_trace_des_partages.sql` (connecteurs et comptes, § Trace des partages) : `account_share_proofs`, les partages d'un compte personnel supprimé dont la personne a un accord, copiés par le déclencheur `accounts_keep_shares` ; `purge_terms_agreements` et `forget_user`, re-versionnées. Additive ; le code d'avant marche avec elle, sauf `org export`, qui refuse une table inconnue.
 
 ## Installer sur un hôte neuf
 

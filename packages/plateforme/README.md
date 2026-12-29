@@ -808,7 +808,8 @@ registerConnectors([messagerie.connector], {
   branché. `oto-platform journal purge`, dans votre tâche planifiée, efface à terme, sans option de plus. Pour lire :
   `oto-platform agreements read --by <email de l'équipe plateforme> --person <email ou id>` (ou `--org <slug ou id>`), tracé au
   journal de l'équipe plateforme. Dites cette durée aux personnes. Base : migrations `20261229134500_platform_texte_accepte.sql`
-  puis `20261229135000_platform_journal_des_accords.sql`, à appliquer avant le code.
+  puis `20261229135000_platform_journal_des_accords.sql`, à appliquer avant le code. Un compte supprimé laisse la trace de ses
+  partages, gardée aussi longtemps que l'accord et lue par la même commande (`shares`) : `20261229170300_platform_trace_des_partages.sql`.
 - **Jamais partagé** : `accountsNeverShared: true` dans la description (`{ ...messagerie.connector, accountsNeverShared:
   true }`) rend ses comptes strictement personnels : ni compte d'équipe ni d'organisation, aucune règle d'accès, et seule
   la personne du compte s'en sert, même si une règle existe déjà. Chaque fonction sensible dit alors si elle

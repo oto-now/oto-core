@@ -236,6 +236,17 @@ Proposé le 28/12/2026, en attente de décision. La preuve de l'accord se garde 
 - **Nombre restant** : `oto-platform agreements count --by <email> --connector <nom> --version <version>`, à l'équipe plateforme seule, tracé de même : les comptes branchés du connecteur, et ceux qui servent sans accord à cette version, toutes organisations réunies, sans nom ni identifiant. La version se donne : l'application la déclare dans son code, la base ne la connaît qu'au premier accord (`version_known`).
 - **Transfert vers un autre hôte** : ni les accords ni les textes ne partent avec l'export ; l'hôte qui les a recueillis les garde.
 
+### Trace des partages
+
+Proposé le 29/12/2026, en attente de décision. Qui a reçu un compte branché sous un accord, à quel niveau, quand, et quand le partage a pris fin, se garde aussi longtemps que cet accord (`account_share_proofs`, migration `20261229170300`).
+
+- **Compte en service** : le journal des partages (`account_share_events`, [droits d'accès](droits-d-acces.md) § Partage d'un compte de connecteur), inchangé.
+- **Compte supprimé** : ses lignes se copient avant qu'il parte (`accounts_keep_shares`), si sa personne a encore un accord pour ce connecteur dans cette organisation ; un partage encore posé y prend fin à cette date. Sans accord, rien ne se garde.
+- **Durée** : la trace part avec le dernier de ces accords (`purge_terms_agreements`), donc cinq ans après le débranchement.
+- **`forget_user`** : la personne oubliée n'y reste ni comme bénéficiaire ni comme auteur ; le geste, le niveau et la date restent. Celle qui tenait le compte y garde son identifiant, comme dans son accord.
+- **`org delete`** la laisse, comme l'accord ; **`org export`** la laisse aussi, avec sa raison.
+- **Lecture** : `oto-platform agreements read`, clé `shares`, comptes en service (`account_deleted` faux) et supprimés ; aucune session.
+
 ### Dire si une fonction envoie
 
 Proposé le 29/12/2026, en attente de décision. Deux clés, jamais ensemble, sur une fonction sensible (`send-declaration.ts`).
@@ -706,3 +717,4 @@ Décidé par Alexis le 21/10 (chantier « fichier », étape 1 ; `connectors : d
 - 2026-12-29 : `sends`, une fonction sensible dit si elle envoie, exigé d'un connecteur aux comptes jamais partagés ; un numéro compte pour un destinataire quelle que soit son écriture ; `send.target` facultatif ; une valeur illisible n'arrête plus la liste — proposé, en attente de décision.
 - 2026-12-29 : `sameNumberAs`, une lecture d'avant l'accord compare un numéro à un argument de l'appel — proposé, à décider.
 - 2026-12-29 : un numéro non comparé se lit en tête du récapitulatif, et l'appel ne court que sur son `confirm_token` — proposé, à décider.
+- 2026-12-29 : la trace des partages d'un compte supprimé, gardée aussi longtemps que l'accord de sa personne, sans la personne oubliée — proposé, en attente de décision.

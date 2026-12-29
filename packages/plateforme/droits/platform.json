@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261229170000_platform_envois_d_un_compte_partage",
+  "derniere_migration": "20261229170300_platform_trace_des_partages",
   "roles": [
     "PUBLIC",
     "anon",
@@ -26,6 +26,9 @@
       }
     },
     "platform.account_share_events": {
+      "authenticated": ["SELECT"]
+    },
+    "platform.account_share_proofs": {
       "authenticated": ["SELECT"]
     },
     "platform.accounts": {
@@ -734,6 +737,7 @@
     "platform.account_token(uuid)": {
       "authenticated": ["EXECUTE"]
     },
+    "platform.accounts_keep_shares()": {},
     "platform.accounts_release_hosted()": {},
     "platform.accounts_reset_terms()": {},
     "platform.accounts_settle_terms()": {},
