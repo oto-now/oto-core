@@ -9,7 +9,7 @@
 // sans s'en servir ; `GET admin/accounts/unshared` : les comptes des autres pour les connecteurs dont les comptes ne se
 // partagent jamais, que l'administrateur voit et débranche (`…/disable`). Adaptateur mince : la validation, les droits et l'écriture sont dans `createAccount`,
 // `updateAccount`, `disableAccount`, `enableAccount`, `setAccountSecret`, `probeAccount`, `listAccountShareJournal`,
-// `setAccountRule`, `removeAccountRule`, `listDepartedAccounts`, `listUnsharedAccounts` et `deleteAccount`. Un compte
+// `setAccountRule`, `removeAccountRule`, `departedAccountsView`, `listUnsharedAccounts` et `deleteAccount`. Un compte
 // personnel se crée toujours au nom de l'appelant (E04-S01 N15). Le secret arrive sous la clé `secret` du corps, que le
 // journal masque entière ; la réponse ne le rend jamais.
 import { createAccountSchema, setAccountRuleSchema } from "../../schemas"
@@ -17,7 +17,7 @@ import { listAccountShareJournal } from "../../server/account-share-journal"
 import { setAccountSecret } from "../../server/connectors/account-secret"
 import { disableAccount, enableAccount, updateAccount } from "../../server/connectors/account-changes"
 import { createAccount } from "../../server/connectors/accounts"
-import { deleteAccount, listDepartedAccounts } from "../../server/connectors/departed-accounts"
+import { deleteAccount, departedAccountsView } from "../../server/connectors/departed-accounts"
 import { listUnsharedAccounts } from "../../server/connectors/unshared-accounts"
 import { probeAccount } from "../../server/connectors/probe"
 import { clip, MAX_TARGET_CHARS } from "../../server/journal"
@@ -130,12 +130,12 @@ export const accountRuleRemovalRoute: Route = {
   },
 }
 
-/** Les comptes personnels des membres partis, avec leurs partages, pour l'administrateur : `{ accounts }`. */
+/** Les comptes personnels des membres partis, avec leurs partages, pour l'administrateur : `{ accounts, withheld? }`. */
 export const departedAccountsRoute: Route = {
   params: 2,
   fixed: { 0: "accounts", 1: "departed" },
   async handle({ db, identity }) {
-    return { status: 200, data: { accounts: await listDepartedAccounts(db, identity) } }
+    return { status: 200, data: await departedAccountsView(db, identity) }
   },
 }
 

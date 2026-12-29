@@ -187,6 +187,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const staff = { ...identity, closedConnectors: [CONNECTOR] }
     expect(await listUnsharedAccounts(db, staff)).toEqual([])
     expect((await refusalOf(disableAccount(db, staff, { account_id: account.id }))).details?.reason).toBe("closed_to_platform_team")
+    const sharing = await refusalOf(setAccountRule(db, staff, { accountId: account.id, subject: { kind: "org" }, level: "read" }))
+    expect([sharing.code, sharing.message.includes(account.label)]).toEqual(["not_found", false])
     expect(await statusOf(account.id)).toBe("active")
   })
 

@@ -504,6 +504,9 @@ export type DepartedAccountView = {
   shares: { ruleId: string; subject: { kind: "org" | "team" | "user"; name: string }; level: AccountLevelName }[]
 }
 
+/** `withheld` : il existe des comptes que l'appelant, de l'équipe plateforme, ne voit pas, d'un connecteur qui lui est fermé. */
+export type DepartedAccountsView = { accounts: DepartedAccountView[]; withheld?: true }
+
 /**
  * Le compte d'un autre pour un connecteur dont les comptes ne se partagent jamais, tel que le voit l'administrateur, qui le
  * débranche sans le lire ni s'en servir (`GET admin/accounts/unshared`) : ni secret, ni réglages, ni description, ni

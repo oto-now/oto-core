@@ -153,7 +153,7 @@ export type { ActivationGesture } from "./connectors/activations"
 export { activateConnector, activateConnectorGesture, deactivateConnector, deactivationImpact, deactivationImpacts, listConnectorsForOrg } from "./connectors/activations"
 export { disableAccount, enableAccount, updateAccount } from "./connectors/account-changes"
 export { createAccount, listOrgAccounts, listOwnAccounts } from "./connectors/accounts"
-export { deleteAccount, listDepartedAccounts } from "./connectors/departed-accounts"
+export { deleteAccount, departedAccountsView, listDepartedAccounts } from "./connectors/departed-accounts"
 export { listUnsharedAccounts } from "./connectors/unshared-accounts"
 export { disconnectAccount, withdrawAuthorization } from "./connectors/disconnect"
 // Ce qui révoque avant une suppression d'opérateur (`/operator`), hors de toute requête.

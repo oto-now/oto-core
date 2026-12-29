@@ -304,6 +304,15 @@ describe("departedAccountCleanup: the personal account of a former member (decid
     expect([cleanup("ada", "claire", false), cleanup("ada", "ventes", true), cleanup("ada", "org", true)]).toEqual([false, false, false])
   })
 
+  it("should close it to the platform team on a connector closed to them, their own account excepted, whatever the seat", () => {
+    const { connector } = account("claire").account
+    const closed = (who: Person, connectors: string[]) =>
+      departedAccountCleanup(callerOf({ ...identityOf(who, { hasOpenGrant: true }), closedConnectors: connectors }), { ...account("claire").account, ownerLeft: true })
+    expect([closed("s", [connector]), closed("t", [connector]), closed("s", ["another"]), closed("claire", [connector])]).toEqual([false, false, true, false])
+    const own = { ...account("claire").account, owner: { kind: "user" as const, teamId: null, userId: identityOf("s").user.id }, ownerLeft: true }
+    expect(departedAccountCleanup(callerOf({ ...identityOf("s", { hasOpenGrant: true }), closedConnectors: [connector] }), own)).toBe(true)
+  })
+
   it("should leave the administrator's level on the account unchanged: no use, no sharing", () => {
     expect(accountLevel("ada", "claire")).toBe(0)
   })

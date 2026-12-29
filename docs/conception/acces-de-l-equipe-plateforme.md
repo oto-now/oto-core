@@ -1,7 +1,7 @@
 # Accès de l'équipe plateforme
 
 - **Statut** : proposé
-- **Dernière révision** : 2026-12-25
+- **Dernière révision** : 2026-12-29
 
 ## Résumé
 
@@ -72,6 +72,9 @@ ni pour qui a quitté l'équipe. Un accès sans place ne met personne dans cette
 - Aucune exception, invitation d'un administrateur du client comprise.
 - Le niveau sur le compte vaut 0, dans le service (`accountLevelOf`) comme en base (`account_level_of`, que lisent
   `account_secret` et `account_token`) : assistant, écran, administration et tâche différée passent tous par lui.
+- Le compte personnel d'un membre parti suit la même règle : l'équipe plateforme ne le voit pas, ne le supprime pas, ne lit
+  ni ne retire ses partages (`departedAccountCleanup`, en base `may_clean_departed_account`). La liste lui dit qu'il existe
+  des comptes non montrés (`withheld`), sans connecteur, personne ni nombre ; l'administrateur du client les voit et les gère.
 - **Quitter l'équipe ne rouvre rien** : `former_platform_staff` garde qui en est parti, par un déclencheur, et la fermeture le
   suit. `oto-platform access leave` retire la personne, clôt ses accès et liste les places qu'elle garde chez
   des clients et dans les organisations de l'équipe. La migration retrouve les anciens qui ont tenu ou accordé un accès ;
@@ -117,3 +120,4 @@ Aucun.
 - 2026-12-25 : motif et 7 jours, accès d'avant arrêtés 7 jours après leur datation sauf renouvellement, aucune place chez un
   client pour l'équipe plateforme de son propre chef, aucun compte Google sans exception, seul le premier administrateur
   nommé par elle — décidé par Alexis.
+- 2026-12-29 : la fermeture vaut pour le compte personnel d'un membre parti (migration `20261229153000`).

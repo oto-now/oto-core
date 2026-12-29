@@ -4,7 +4,7 @@
 // ce compte reste celui d'`accountLevelOf`. Le droit se décide ici, avant la requête (`mayCleanDepartedAccount`) ; la
 // base le relit sous verrou à la suppression (`platform.delete_departed_account`), seule suppression d'un compte sous
 // une session. Tant qu'il n'est pas supprimé, le compte revient à la personne si elle revient.
-import type { DepartedAccountView } from "../../schemas"
+import type { DepartedAccountsView, DepartedAccountView } from "../../schemas"
 import { ACCOUNT_LEVELS, accountLevel, mayCleanDepartedAccount } from "../access"
 import type { PlatformDb } from "../db"
 import { changedMeanwhile, inTransaction, PlatformError } from "../errors"
@@ -15,8 +15,9 @@ import type { InOperation } from "../rules"
 import { accountOwner, accountRows, type AccountRow } from "./account-rows"
 import { accessOf, accountStatus } from "./accounts"
 import { canRevoke, consentAccountOf, eraseConsentAccount, refuseHeldGrant } from "./disconnect"
+import { closedToStaff, isClosedToCaller } from "./staff-closed"
 
-const isDeparted = (identity: Identity, row: AccountRow) => mayCleanDepartedAccount(identity, { id: row.id, owner: accountOwner(row), ownerLeft: row.owner_left })
+const isDeparted = (identity: Identity, row: AccountRow) => mayCleanDepartedAccount(identity, { id: row.id, connector: row.connector, owner: accountOwner(row), ownerLeft: row.owner_left })
 
 /** Les partages d'un compte tels que les sert la liste : les équipes, les personnes, puis toute l'organisation. */
 function sharesOf(identity: Identity, named: NamedAccountRules | undefined): DepartedAccountView["shares"] {
@@ -29,13 +30,16 @@ function sharesOf(identity: Identity, named: NamedAccountRules | undefined): Dep
  * Les comptes personnels des membres partis de l'organisation (`GET admin/accounts/departed`, `admin_connector
  * departed_accounts`), désactivés compris, triés par libellé, chacun avec ses partages : à l'administrateur seul
  * (`forbidden` sinon). Ni secret, ni réglages, ni le nom de l'ancien propriétaire, que l'annuaire ne garde plus.
+ * `withheld`, à un membre de l'équipe plateforme : il en existe d'un connecteur qui lui est fermé (`staff-closed.ts`), sans
+ * dire lequel, à qui, ni combien.
  */
-export async function listDepartedAccounts(db: PlatformDb, identity: Identity): Promise<DepartedAccountView[]> {
+export async function departedAccountsView(db: PlatformDb, identity: Identity): Promise<DepartedAccountsView> {
   requireAdmin(identity, "see the accounts of former members")
   return inTransaction(db, "listDepartedAccounts", async (sql) => {
-    const rows = (await accountRows(sql, identity.org.id)).filter((row) => isDeparted(identity, row))
+    const left = (await accountRows(sql, identity.org.id)).filter((row) => row.owner_left)
+    const rows = left.filter((row) => isDeparted(identity, row))
     const named = await namedAccountRules({ db, sql }, identity, rows.map((row) => row.id))
-    return rows
+    const accounts = rows
       .map((row): DepartedAccountView => ({
         id: row.id,
         label: row.label,
@@ -46,13 +50,18 @@ export async function listDepartedAccounts(db: PlatformDb, identity: Identity): 
         shares: sharesOf(identity, named.get(row.id)),
       }))
       .sort((a, b) => a.label.localeCompare(b.label, "fr"))
+    return { accounts, ...(rows.length < left.length ? { withheld: true as const } : {}) }
   })
 }
+
+/** Les comptes de `departedAccountsView`, seuls. */
+export const listDepartedAccounts = async (db: PlatformDb, identity: Identity): Promise<DepartedAccountView[]> => (await departedAccountsView(db, identity)).accounts
 
 /**
  * Le compte à supprimer, s'il est le compte personnel d'un membre parti et que l'appelant administre l'organisation.
  * Sinon, le refus que rend aujourd'hui un geste sur un compte : inconnu ou invisible (niveau 0), `not_found`, comme le
- * compte d'un membre présent ; d'un membre parti, à un autre qu'un administrateur, `forbidden` ; tout autre compte visible,
+ * compte d'un membre présent ; d'un connecteur fermé à l'équipe plateforme, `forbidden`, comme tout geste sur un tel compte ;
+ * d'un membre parti, à un autre qu'un administrateur, `forbidden` ; tout autre compte visible,
  * `forbidden` : aucun autre compte ne se supprime sous une session.
  */
 async function departedAccount({ db, sql }: InOperation, identity: Identity, id: string): Promise<AccountRow> {
@@ -60,7 +69,7 @@ async function departedAccount({ db, sql }: InOperation, identity: Identity, id:
   const [row] = await accountRows(sql, identity.org.id, { id })
   if (!row) throw unknownAccount()
   if (isDeparted(identity, row)) return row
-  if ((await accountLevel(db, identity, row.id)) === ACCOUNT_LEVELS.none) throw unknownAccount()
+  if ((await accountLevel(db, identity, row.id)) === ACCOUNT_LEVELS.none) throw isClosedToCaller(identity, row.connector) ? closedToStaff(identity, row.connector) : unknownAccount()
   if (row.owner_left) requireAdmin(identity, "delete the account of a former member")
   throw new PlatformError("forbidden", `Account « ${row.label} » cannot be deleted: only the personal account of a former member is, by an administrator. Disable it instead.`)
 }

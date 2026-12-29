@@ -1068,6 +1068,11 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   `forget_provider_grant(compte, raison)`. Additive, aucune ligne réécrite ; **elle s'applique avant que le nouveau code
   serve** : sans elle, aucun consentement ne se range. Un paquet plus ancien marche avec, mais n'écrit pas l'empreinte.
   5 s d'attente d'un verrou au plus. Rien pour `forget_user` : la colonne part avec sa ligne. Rollback dans le fichier.
+- `20261229153000_platform_depart_et_connecteur_ferme.sql` (accès de l'équipe plateforme, § Les connecteurs fermés) :
+  `may_clean_departed_account` et `delete_departed_account` remplacées, même signature et mêmes droits. Le droit sur le compte
+  personnel d'un membre parti ne vaut pas, pour qui est ou a été de l'équipe plateforme, sur un connecteur qui lui est fermé
+  (`closed_connectors_for`), son propre compte excepté ; l'administrateur de l'organisation le garde. Aucune table, colonne,
+  policy ni ligne ; avant ou après le code. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261229150000_platform_deconnexion_des_comptes",
+  "derniere_migration": "20261229153000_platform_depart_et_connecteur_ferme",
   "roles": [
     "PUBLIC",
     "anon",
