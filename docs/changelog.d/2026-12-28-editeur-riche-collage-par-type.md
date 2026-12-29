@@ -1,0 +1,4 @@
+## [2026-12-28] — Éditeur riche : un bloc collé garde les clés de son type, un appel coupé se recolle dans sa page
+**Quoi :** des blocs copiés dans la même vue reviennent entiers, un appel d'outil compris. Venus d'ailleurs, chacun est refait des clés que son type porte ; un appel d'outil, une ligne de tableau ou un type inconnu n'est pas collé, et l'annonce le dit. Couper un appel d'outil dit où il se recolle. Un HTML collé se lit par ses seules balises.
+**Pourquoi :** une coupe suivie d'un collage perdait l'appel d'outil d'une procédure sans le dire.
+**Fichiers :** `packages/plateforme/ui/noeud/editeur-riche/{blocs-colles,presse-papiers,selection-de-blocs,collage,schema,libelles}.ts`, `vue.tsx`, `tests/unit/ui-editeur-riche-collage.test.ts`, `tests/editeur-riche/presse-papiers.spec.ts`, `docs/conception/editeur-de-blocs.md`.

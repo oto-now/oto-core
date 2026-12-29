@@ -367,7 +367,7 @@ async function seedRows(fx: LocalFixtures, admin: TestSql, of: { b: Place; peopl
   // L'objet d'un fichier supprimé de B, en file de suppression (`20261222165359`). Daté de demain : la base est partagée, et la
   // purge d'une autre suite vide la file de ce qui y est à son début.
   await admin`insert into platform.file_removals (file_id, org_id, queued_at) values (gen_random_uuid(), ${b.id}, now() + interval '1 day')`
-  // Un jeton de confirmation déjà pris (`20261229133000`) : des empreintes, sans organisation ni personne ; aucune session ne le lit.
+  // Un jeton de confirmation déjà pris (`20261229133900`) : des empreintes, sans organisation ni personne ; aucune session ne le lit.
   await admin`insert into platform.confirmation_uses (token_digest, call_digest) values (encode(sha256(gen_random_uuid()::text::bytea), 'hex'), encode(sha256(gen_random_uuid()::text::bytea), 'hex'))`
   // Un accord donné avant un branchement par la personne de B, et le texte de sa version (`20261229135000`) : aucune session ne
   // les lit, celle de cette personne comprise.

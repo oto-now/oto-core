@@ -5,6 +5,7 @@
 // une citation ; une clôture de trois accents graves un bloc de code. Le texte de chaque bloc se lit par `lecture.ts`,
 // le seul lecteur du markdown en ligne. Un HTML collé, lui, se lit par le schéma (`schema.ts`, `parseHTML`).
 import { Fragment, Slice, type Schema } from "@tiptap/pm/model"
+import { fenceLanguage } from "../../../schemas/blocks-words"
 import { avecForme, type BlocEdite } from "../editeur/modele"
 import { noeudDuBloc } from "./document"
 
@@ -53,7 +54,7 @@ export function blocsDuTexteColle(texte: string): BlocEdite[] {
       } else code.lignes.push(ligne)
     } else if (ligne.startsWith("```")) {
       finir()
-      code = { langage: ligne.slice(3).trim(), lignes: [] }
+      code = { langage: fenceLanguage(ligne.slice(3)), lignes: [] }
     } else if (ligne.trim() === "") finir()
     else lignes.push(ligne)
   }

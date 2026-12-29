@@ -40,6 +40,13 @@ export const EDITEUR_RICHE = {
   nouveauLien: "Nouveau lien",
   texteRefuse: "Le texte d'un lien ne peut pas être vide.",
   cheminRefuse: "Le chemin d'une page ne peut pas être vide.",
+  /** La coupe et le collage de blocs que le presse-papiers ne porte pas partout (`blocs-colles.ts`). */
+  appelCoupe: "Un appel d'outil a été coupé : il ne se recolle que dans cette page, tant qu'elle reste ouverte.",
+  blocsNonColles: (nombre: number) =>
+    nombre === 1
+      ? "Un bloc n'a pas été collé : il ne se recolle que dans sa page d'origine, tant qu'elle reste ouverte."
+      : `${nombre} blocs n'ont pas été collés : ils ne se recollent que dans leur page d'origine, tant qu'elle reste ouverte.`,
+  vueNonCollee: "Le contenu cité a été collé sans ses réglages d'affichage.",
   /** La poignée d'un bloc (étape 5), nommée comme dans l'éditeur actuel. */
   actionsSurLeBloc: (mots: string) => `Actions sur ce bloc — ${mots}`,
 } as const
