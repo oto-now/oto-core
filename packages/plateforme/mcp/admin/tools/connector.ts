@@ -290,6 +290,7 @@ export const CONNECTOR_OPS: OpTable = {
       "invalid_arguments: A rule naming the owner of the personal account « <label> » would change nothing: its owner manages it whatever the rules.",
       "forbidden: Using account « <label> » is reserved to <who>.",
       "forbidden: Account « <label> » cannot be shared: accounts of <connector> are personal, and only their owner uses them.",
+      "forbidden: Only the person of account « <label> » can share it: it is their own account at <connector>.",
     ],
     run: addAccountRule,
   },

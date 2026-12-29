@@ -55,6 +55,7 @@ import { changedMeanwhile, inTransaction, invalidInput, isPlatformError, Platfor
 import type { Identity } from "./identity"
 import { parseId, requireAdmin, type Mutation } from "./members"
 import type { Tx } from "./sql"
+import { ownerOnlyShareRefusal, sharedByOwnerOnly } from "./connectors/owner-only-share"
 
 type NodeRef = { id: string; path: string; title: string }
 
@@ -341,7 +342,8 @@ function accountRulesChanged(label: string): string {
  * (`mayCleanDepartedAccount`), pour en lire et en retirer les partages, jamais pour s'en servir. `share` : la gestion,
  * pour poser une règle ; un compte jamais partagé (`accountsNeverShared`) la refuse avant tout calcul de niveau
  * (`never_shared`), à sa personne comme à l'administrateur, qui sait que le compte existe (`listUnsharedAccounts`) ; à un
- * autre membre, il reste inconnu.
+ * autre membre, il reste inconnu. `share` refuse aussi le compte personnel hébergé d'une autre personne (`owner_only_share`), même
+ * à qui le gère par une règle ; sans la gestion, le refus reste celui du niveau.
  */
 export async function readAccount({ db, sql }: InOperation, identity: Identity, accountId: string, needed: AccountLevel | "cleanup" | "share") {
   const unknownAccount = () => new PlatformError("not_found", `Unknown account ${accountId}.`)
@@ -350,6 +352,11 @@ export async function readAccount({ db, sql }: InOperation, identity: Identity, 
   const { kind, teamId, userId } = accountOwner(row)
   const owner: Owner = { kind, teamId, userId }
   if (needed === "share" && accountsNeverShared(row.connector) && (isOrgAdmin(identity) || (kind === "user" && userId === identity.user.id))) throw neverSharedRefusal(row)
+  if (needed === "share" && kind === "user" && userId !== identity.user.id && !row.owner_left && sharedByOwnerOnly(row.connector)) {
+    // Le refus du niveau d'abord : qui ne gère pas le compte n'en apprend rien de plus.
+    await readAccount({ db, sql }, identity, accountId, ACCOUNT_LEVELS.manage)
+    throw ownerOnlyShareRefusal(row)
+  }
   const departed = needed === "cleanup" && mayCleanDepartedAccount(identity, { id: row.id, owner, ownerLeft: row.owner_left })
   const level = departed
     ? await accountLevel(db, identity, row.id)
