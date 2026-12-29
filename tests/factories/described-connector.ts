@@ -218,6 +218,8 @@ export function memoryMark(initial: AccountMark | null = null, who = "team Vente
 
 /** L'application OAuth de test d'un connecteur à consentement : identifiant et secret tirés par le test. */
 export const TEST_APPLICATION = { clientId: "client-test", clientSecret: "secret-test" }
+/** La même, pour un connecteur qui déclare sa révocation. */
+export const REVOCABLE_APPLICATION = { ...TEST_APPLICATION, revocationGroup: "project-test" }
 
 /**
  * Le connecteur décrit de test sous le consentement d'une personne (`oauth2_user`), de la forme que rend la fabrique :
@@ -240,6 +242,27 @@ export function consentConnector(name = "crm"): ConnectorView {
       expiresInDefault: 3600,
       identity: { function: `${name}.get_company`, path: "email" },
     },
+  }
+}
+
+/** L'adresse de révocation et la page du tiers du connecteur de test qui sait révoquer. */
+export const REVOKE_URL = "https://login.crm.example.test/revoke"
+export const MANAGE_URL = "https://my.crm.example.test/connections"
+
+/**
+ * Le connecteur à consentement de test qui déclare sa révocation, l'identifiant stable du compte (`sub`) lu avec son
+ * adresse au service d'identité du fournisseur.
+ */
+export function revocableConsentConnector(name = "crm"): ConnectorView {
+  const base = consentConnector(name)
+  return {
+    ...base,
+    auth: {
+      ...base.auth,
+      kind: "oauth2_user",
+      identity: { url: "https://id.crm.example.test/v1/userinfo", path: "email", scopes: ["openid", "email"], subject: "sub" },
+      revoke: { url: REVOKE_URL, token: "refresh_token", clientAuth: "none", manageUrl: MANAGE_URL },
+    } as ConnectorView["auth"],
   }
 }
 

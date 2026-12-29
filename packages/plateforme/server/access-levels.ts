@@ -416,7 +416,7 @@ export function accountLevelOf(caller: Caller, facts: AccountFacts): AccountLeve
   const { account } = facts
   if (account.orgId !== caller.orgId) return ACCOUNT_LEVELS.none
   if (ownsPersonalAccount(caller, account.owner)) return ACCOUNT_LEVELS.manage
-  if (caller.closedConnectors?.has(account.connector)) return ACCOUNT_LEVELS.none
+  if (closedTo(caller, account)) return ACCOUNT_LEVELS.none
   // Un compte jamais partagé : hors de sa personne, ni règle, ni équipe, ni administration n'ouvre rien.
   if (account.neverShared) return ACCOUNT_LEVELS.none
   if (account.owner.kind !== "user" && caller.isOrgAdmin) return ACCOUNT_LEVELS.manage
@@ -430,19 +430,25 @@ export function accountLevelOf(caller: Caller, facts: AccountFacts): AccountLeve
   return byOrg > byOwner ? byOrg : byOwner
 }
 
+/** Un compte du client d'un connecteur fermé à l'appelant (`closedConnectors`) ; le sien ne l'est jamais. */
+function closedTo(caller: Caller, account: Pick<AccountFact, "owner" | "connector">): boolean {
+  return !ownsPersonalAccount(caller, account.owner) && caller.closedConnectors?.has(account.connector) === true
+}
+
 /**
  * Le compte personnel d'une personne qui n'est plus membre de l'organisation (`ownerLeft`, lu par `accountRows`) : son
  * administrateur le supprime ou retire ses partages, sans jamais s'en servir (décidé par Alexis le 15/12/2026).
  * L'administrateur, c'est celui de l'organisation ou l'équipe plateforme sous un accès en cours (`isOrgAdmin`, décidé
- * par Alexis le 18/12/2026) ; jamais un accès révoqué ni un membre simple. Un droit à part du niveau, qui n'en donne
+ * par Alexis le 18/12/2026) ; jamais un accès révoqué, un membre simple, ni un membre de l'équipe plateforme sur un
+ * connecteur qui lui est fermé (`closedTo`, comme le niveau). Un droit à part du niveau, qui n'en donne
  * aucun : `accountLevelOf` ne change pas, et l'administrateur garde sur ce compte le niveau que lui donnent les règles
  * posées avant le départ (0 sans elles, la lecture par une règle d'organisation). Ce niveau, le sien comme celui de
  * quiconque, ne permet plus de s'en servir : l'appel refuse le compte (`named_owner_left`), et le test, le secret, le
  * libellé ou l'état aussi (`managedAccount`), même à une règle de gestion. Le compte d'un membre présent reste hors de
  * sa portée.
  */
-export function departedAccountCleanup(caller: Caller, account: Omit<AccountFact, "connector"> & { ownerLeft: boolean }): boolean {
-  return caller.isOrgAdmin && account.orgId === caller.orgId && account.owner.kind === "user" && account.ownerLeft
+export function departedAccountCleanup(caller: Caller, account: AccountFact & { ownerLeft: boolean }): boolean {
+  return caller.isOrgAdmin && account.orgId === caller.orgId && account.owner.kind === "user" && account.ownerLeft && !closedTo(caller, account)
 }
 
 /**
@@ -450,7 +456,7 @@ export function departedAccountCleanup(caller: Caller, account: Omit<AccountFact
  * administrateur, sur le compte personnel d'une personne qui n'est plus membre (`ownerLeft`, lu par `accountRows`).
  * Précondition : le compte lu dans l'organisation de l'identité. Servi par `access.ts`.
  */
-export function mayCleanDepartedAccount(identity: Identity, account: { id: string; owner: Owner; ownerLeft: boolean }): boolean {
+export function mayCleanDepartedAccount(identity: Identity, account: Omit<AccountFact, "orgId"> & { ownerLeft: boolean }): boolean {
   return departedAccountCleanup(callerOf(identity), { ...account, orgId: identity.org.id })
 }
 

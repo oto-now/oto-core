@@ -48,6 +48,7 @@ import {
 import { namedAccountRules } from "./account-rule-names"
 import { accountsNeverShared } from "./catalog/connector-source"
 import { accountOwner, accountRows, departedAccountRefusal, neverSharedRefusal } from "./connectors/account-rows"
+import { isClosedToCaller } from "./connectors/staff-closed"
 import type { PlatformDb } from "./db"
 import { leadNames, memberDirectory, ruleSubjects, teamsWithLeads } from "./directory"
 import { refuseOwnerTeamBelowOrg, teamPeople } from "./team-people"
@@ -351,13 +352,13 @@ export async function readAccount({ db, sql }: InOperation, identity: Identity, 
   if (!row) throw unknownAccount()
   const { kind, teamId, userId } = accountOwner(row)
   const owner: Owner = { kind, teamId, userId }
-  if (needed === "share" && accountsNeverShared(row.connector) && (isOrgAdmin(identity) || (kind === "user" && userId === identity.user.id))) throw neverSharedRefusal(row)
+  if (needed === "share" && accountsNeverShared(row.connector) && ((isOrgAdmin(identity) && !isClosedToCaller(identity, row.connector)) || (kind === "user" && userId === identity.user.id))) throw neverSharedRefusal(row)
   if (needed === "share" && kind === "user" && userId !== identity.user.id && !row.owner_left && sharedByOwnerOnly(row.connector)) {
     // Le refus du niveau d'abord : qui ne gère pas le compte n'en apprend rien de plus.
     await readAccount({ db, sql }, identity, accountId, ACCOUNT_LEVELS.manage)
     throw ownerOnlyShareRefusal(row)
   }
-  const departed = needed === "cleanup" && mayCleanDepartedAccount(identity, { id: row.id, owner, ownerLeft: row.owner_left })
+  const departed = needed === "cleanup" && mayCleanDepartedAccount(identity, { id: row.id, connector: row.connector, owner, ownerLeft: row.owner_left })
   const level = departed
     ? await accountLevel(db, identity, row.id)
     : await requireAccountLevel(db, identity, { id: row.id, label: row.label }, typeof needed === "string" ? ACCOUNT_LEVELS.manage : needed).catch((refusal: unknown) => {

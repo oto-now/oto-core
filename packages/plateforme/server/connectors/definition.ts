@@ -24,8 +24,14 @@ export const HOST_CONSENT_CONNECTOR = "host_api"
 /** Son libellé dans la liste `platform.connectors`, commune aux organisations ; le compte porte le titre de l'API. */
 export const HOST_CONSENT_CONNECTOR_LABEL = "Host API"
 
-/** L'application OAuth d'un connecteur `oauth2_user`, fournie par l'hôte (jamais lue de l'environnement par le paquet). */
-export type OAuthApplication = { readonly clientId: string; readonly clientSecret: string }
+/**
+ * L'application OAuth d'un connecteur `oauth2_user`, fournie par l'hôte (jamais lue de l'environnement par le paquet).
+ * `name` : le nom sous lequel le tiers la montre à la personne, rendu à la déconnexion pour qu'elle l'y retrouve.
+ * `provider` : le nom du tiers chez qui l'autorisation se retire (« Google »), quand le libellé du connecteur en nomme un
+ * service (« Google Agenda ») ; le libellé sans lui. `revocationGroup` : ce que le tiers révoque d'un coup, exigé dès que le connecteur déclare `revoke` ; chez Google, le
+ * projet Cloud, dont tous les clients tombent ensemble. Le même pour toutes les applications de ce groupe.
+ */
+export type OAuthApplication = { readonly clientId: string; readonly clientSecret: string; readonly name?: string; readonly provider?: string; readonly revocationGroup?: string }
 
 export type ConnectorFunctionClass = "read" | "write" | "sensitive"
 
@@ -149,11 +155,19 @@ export type ConnectorServiceAccountScopes =
  * Qui a consenti, lu juste après le consentement : la valeur non vide au chemin `path` de la réponse nomme le compte.
  * Soit `function`, une lecture du connecteur sans argument requis, appelée avec `{}` ; soit `url`, une adresse complète
  * `https` fixe (le service d'identité commun d'un fournisseur), lue en `GET` avec le jeton d'accès, et `scopes`, les
- * droits qu'elle exige, que le consentement demande aussi.
+ * droits qu'elle exige, que le consentement demande aussi. `subject` : dans la même réponse, le chemin de l'identifiant
+ * stable du compte chez le tiers (`sub`), jamais son adresse, qui peut changer de compte ; exigé avec `revoke`.
  */
-export type ConnectorConsentIdentity =
+export type ConnectorConsentIdentity = { readonly subject?: string } & (
   | { readonly function: string; readonly path: string; readonly url?: never; readonly scopes?: never }
   | { readonly url: string; readonly path: string; readonly scopes: readonly string[]; readonly function?: never }
+)
+
+/**
+ * La révocation d'un consentement chez le tiers (RFC 7009) : son adresse `https` fixe, le jeton qu'elle prend, où va le
+ * client (`none` : il n'est pas envoyé), et la page `https` où la personne retire elle-même l'autorisation.
+ */
+export type ConnectorRevocation = { readonly url: string; readonly token: "refresh_token" | "access_token"; readonly clientAuth: "body" | "basic" | "none"; readonly manageUrl?: string }
 
 /**
  * Le consentement d'une personne (code d'autorisation, OAuth 2.0), de la forme que rend la fabrique. L'application OAuth
@@ -169,7 +183,7 @@ export type ConnectorOAuthUser = {
   /** L'indicateur de ressource (RFC 8707), posé à l'autorisation, à l'échange du code et à chaque renouvellement. */
   readonly resource?: string
   readonly expiresInDefault?: number
-  readonly identity: ConnectorConsentIdentity
+  readonly identity: ConnectorConsentIdentity; readonly revoke?: ConnectorRevocation
   readonly fromToken?: readonly string[]
   readonly prefix?: string
 } & ConnectorTokenEndpoint &

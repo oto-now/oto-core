@@ -47,6 +47,7 @@ const NOT_INSERTED: Record<string, string> = {
   token_expires_at: BY_THE_SERVER,
   token_obtained_at: BY_THE_SERVER,
   granted_scopes: BY_THE_SERVER,
+  provider_grant: BY_THE_SERVER,
 }
 
 /** Colonnes que `platform_server` modifie, et lui seul : `authenticated` ne modifie aucune colonne d'un compte. */
@@ -69,6 +70,8 @@ const UPDATED_BY_SERVER = [
   "terms_accepted_at",
   // Les accords sous lesquels il est branché (`20261229135000`), écrits avec lui.
   "terms_agreements",
+  // L'empreinte de l'autorisation chez le tiers (`20261229150000`), écrite avec les jetons du consentement.
+  "provider_grant",
   // Renommer et décrire un compte (`updateAccount`, `20261114120000`) : le service décide qui le gère, puis écrit.
   "label",
   "description",
@@ -81,6 +84,7 @@ const NOT_READ: Record<string, string> = {
   linked_id: "read only through platform.account_linked_id, at the call",
   linked_at: "goes with linked_id",
   terms_agreements: "the lines of a journal no session reads (terms_agreements), read by the server role alone",
+  provider_grant: "tells that two accounts hold the same authorization: read only by platform.account_disconnection, under platform_server",
 }
 
 /** Colonnes qu'`authenticated` ne peut ni insérer, ni lire, ni modifier : la clé de l'hôte atteint tout compte rattaché. */

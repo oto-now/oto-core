@@ -58,8 +58,8 @@ export {
   hostSeatsSyncSchema,
   disableAccountSchema,
 } from "./connectors"
-export type { AccountChange, AccountMode, AccountSecretInput, ConnectAccessChoice, ConnectionStepView, ConnectorApplicationInput, ConnectorConnectArgs, ConnectorProbeInput, HostedTermsAcceptance, HostedTermsView } from "./connectors"
-export type { ConnectorSeat, ConnectorSeatRemoval, ConnectorSeats, DepartedAccountView, HostedRelease, HostSeatsPreview, HostSeatsSync, OrgConnectorApplication, OrgConnectorSeats, SendsPage, SendView, SpendRefusal, UnsharedAccountView } from "./connectors"
+export type { AccountChange, AccountDisconnection, AuthorizationWithdrawal, AccountMode, AccountSecretInput, ConnectAccessChoice, ConnectionStepView, ConsentNotice, ConnectorApplicationInput, ConnectorConnectArgs, ConnectorProbeInput, HostedTermsAcceptance, HostedTermsView } from "./connectors"
+export type { ConnectorSeat, ConnectorSeatRemoval, ConnectorSeats, DepartedAccountsView, DepartedAccountView, HostedRelease, HostSeatsPreview, HostSeatsSync, OrgConnectorApplication, OrgConnectorSeats, SendsPage, SendView, SpendRefusal, UnsharedAccountView } from "./connectors"
 export { createTeamSchema, equipesSearchSchema, teamMemberSchema, teamRoleSchema, updateMemberSchema, updateTeamSchema } from "./teams"
 export { teamFromFolderSchema, type TeamFromFolderArgs, type TeamFromFolderImpact, type TeamFromFolderInput } from "./team-from-folder"
 export { BROKEN_LINKS_MAX, teamSharesArgsSchema } from "./team-shares"

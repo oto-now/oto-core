@@ -14,7 +14,8 @@ import { ownerNames } from "../directory"
 import { invalidInput, isPlatformError, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { connectorScopeFor } from "../private-connectors/served"
-import { accountAccess } from "./accesses"
+import type { ConnectorScope } from "../catalog/connector-source"
+import { accountAccess, openAccesses } from "./accesses"
 import { connectorForms } from "./account-secret"
 import { accountOwner } from "./account-rows"
 import { accountView, managedAccount } from "./accounts"
@@ -38,12 +39,13 @@ export async function connectionStep(db: PlatformDb, identity: Identity, input: 
   const parsed = connectionPageSchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
   if (parsed.data.account_id) return accountKeyStep(db, identity, { ...parsed.data, account_id: parsed.data.account_id })
-  const { connector, access, space, activate } = parsed.data
+  const { connector, activate } = parsed.data
   const where = { db, identity, origin: options.origin }
   const scope = await connectorScopeFor(db, identity, connector)
-  // Un connecteur à plusieurs accès, sans accès nommé : la personne choisit, jamais un accès pris à sa place.
+  const { access, space } = openRequest(scope, parsed.data)
+  // Un connecteur à plusieurs accès ouverts, sans accès nommé : la personne choisit, jamais un accès pris à sa place.
   const choices = access || activate ? [] : accessChoices(connector, null, scope)
-  if (choices.length > 0) return chooseAccessStep(where, connector, choices, space)
+  if (choices.length > 1) return chooseAccessStep(where, connector, choices, space)
   const plan = await planConnection(where, { connector, access, ...(space ? { space: parseSpace(space) } : {}) })
   const base = { connector: plan.connector, label: plan.label, space: spaceParam(plan.space) }
   const accessName = plan.access?.name ?? null
@@ -59,7 +61,7 @@ export async function connectionStep(db: PlatformDb, identity: Identity, input: 
   if (plan.gesture === "oauth" || plan.gesture === "hosted_link") {
     const elsewhere = plan.gesture === "hosted_link" ? await hostedLinkedElsewhere(db, identity, plan.connector) : []
     const asked = plan.gesture === "hosted_link" && plan.access ? await termsToAccept(db, identity, plan.access) : null
-    return { kind: "authorize", gesture: plan.gesture, ...base, ...(accessName ? { access: accessName } : {}), ...(elsewhere.length > 0 ? { elsewhere } : {}), ...(asked ? { terms: asked.terms } : {}), ...(asked?.connected ? { connected: true as const } : {}), ...offered }
+    return { kind: "authorize", gesture: plan.gesture, ...base, ...(accessName ? { access: accessName } : {}), ...(plan.access?.consentNotice ? { consentNotice: plan.access.consentNotice } : {}), ...(elsewhere.length > 0 ? { elsewhere } : {}), ...(asked ? { terms: asked.terms } : {}), ...(asked?.connected ? { connected: true as const } : {}), ...offered }
   }
   const form = connectorForms(plan.connector, scope.declared(plan.connector)).find((candidate) => (candidate.access?.name ?? null) === accessName) ?? null
   return {
@@ -72,6 +74,19 @@ export async function connectionStep(db: PlatformDb, identity: Identity, input: 
     mode: creatableModes(plan.connector)[0] ?? "reel",
     form,
   }
+}
+
+/**
+ * L'accès et l'espace que l'adresse nomme, sauf si l'accès attend une application OAuth que l'hôte n'a pas fournie alors
+ * qu'un autre est ouvert (`openAccesses`) : un lien déjà envoyé mène alors aux accès ouverts, comme un lien qui ne nomme
+ * rien. L'espace s'écarte avec l'accès : choisi pour lui (« me » pour un consentement), un autre peut ne pas l'admettre.
+ */
+function openRequest(scope: ConnectorScope, { connector, access, space }: ConnectionPageInput): Pick<ConnectionPageInput, "access" | "space"> {
+  const declared = scope.declared(connector)
+  const named = declared?.accesses.find((candidate) => candidate.name === access)
+  if (!declared || !named) return { access, space }
+  const open = openAccesses(declared, scope.secretOrigin(connector) === null)
+  return open.length > 0 && !open.includes(named) ? {} : { access, space }
 }
 
 /** Les accès offerts, chacun avec l'espace que l'adresse nomme, que son lien garde ; sans espace nommé, chaque accès prend le sien. */

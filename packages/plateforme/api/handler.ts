@@ -57,6 +57,7 @@ import {
   departedAccountsRoute,
   unsharedAccountsRoute,
 } from "./admin/accounts"
+import { accountDisconnectionRoute, authorizationWithdrawalRoute } from "./admin/account-disconnection"
 import { activationRoute, connectorApplicationRemovalRoute, connectorApplicationRoute, connectorProbeRoute, connectorSeatAssignmentRoute, connectorSeatRemovalRoute, connectorSeatsRoute, deactivationRoute } from "./admin/connectors"
 import { flagRoute } from "./admin/flags"
 import { openEntryRoute, orgRoute } from "./admin/org"
@@ -142,8 +143,9 @@ export const RESOURCES: Record<string, ResourceRoutes> = {
   feedback: feedbackRoutes,
   // Tableau de bord (E08-S03) : `admin/org`, `admin/open-entry`, `admin/connectors/<nom>/activation`,
   // `admin/connectors/<nom>/probe` (sonde à blanc), `admin/accounts`, `admin/accounts/<id>` (libellé, description),
-  // `admin/accounts/<id>/disable`, `…/enable`, `…/secret`, `…/probe`, `admin/accounts/<id>/share-journal` (lecture),
-  // `admin/account-rules` et `admin/account-rules/<id>` (le partage d'un compte, pour qui le gère), `admin/flags`,
+  // `admin/accounts/<id>/disable`, `…/enable`, `…/secret`, `…/probe`, `…/disconnection`, `…/provider-revocation`,
+  // `admin/accounts/<id>/share-journal` (lecture), `admin/account-rules` et `admin/account-rules/<id>` (le partage d'un
+  // compte, pour qui le gère), `admin/flags`,
   // `admin/connector-seats/<nom>[/<personne>]` (les sièges d'un connecteur à clé de l'hôte),
   // `admin/connector-applications/<clé>` (l'application OAuth d'un connecteur privé), `admin/accounts/departed`
   // (lecture) et `DELETE admin/accounts/<id>` (les comptes personnels des membres partis), `admin/accounts/unshared`
@@ -155,15 +157,14 @@ export const RESOURCES: Record<string, ResourceRoutes> = {
       activationRoute,
       connectorProbeRoute,
       accountCreationRoute,
-      accountDisablingRoute,
-      accountEnablingRoute,
-      accountSecretRoute,
-      accountProbeRoute,
+      accountDisablingRoute, accountEnablingRoute,
+      accountSecretRoute, accountProbeRoute,
+      authorizationWithdrawalRoute,
       accountRuleSettingRoute,
       connectorSeatAssignmentRoute,
       connectorApplicationRoute,
     ],
-    DELETE: [deactivationRoute, accountRuleRemovalRoute, connectorSeatRemovalRoute, connectorApplicationRemovalRoute, accountDeletionRoute],
+    DELETE: [deactivationRoute, accountRuleRemovalRoute, connectorSeatRemovalRoute, connectorApplicationRemovalRoute, accountDeletionRoute, accountDisconnectionRoute],
   },
   tables: tablesRoutes,
   profile: profileRoutes,

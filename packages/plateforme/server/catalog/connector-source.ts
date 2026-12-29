@@ -3,6 +3,7 @@
 // l'origine de retour commune de leurs consentements, lue par le consentement (`connectors/consent.ts`). Module à
 // part, sans import à l'exécution, comme `erp-source.ts` : logée dans `declaration.ts`, qui lit le registre pour
 // valider, elle ferait s'importer registre et déclaration.
+import type { ConsentNotice } from "../../schemas/connectors"
 import type { PreparedAuth } from "../connectors/auth"
 import type { ConnectorDefinition, ConnectorView, HostCredentialReader, HostedLinkProvider, OAuthApplication } from "../connectors/definition"
 import type { PreparedFunction } from "../connectors/engine"
@@ -17,7 +18,8 @@ import type { CatalogFunction } from "./define"
  * l'application OAuth que l'hôte a fournie (`application`, `null` sans elle) ; `null` toutes deux pour une autre
  * authentification. Le lecteur des champs `holder: host` (`hostCredentials`) et le port du branchement hébergé d'un
  * connecteur à `accountIdentity` (`hostedLinks`), et le texte à accepter avant lui (`hostedTerms`), fournis par l'hôte ;
- * `null` sans eux.
+ * `null` sans eux. Le texte que la personne lit avant son consentement (`consentNotice`), fourni par l'hôte pour un accès
+ * `oauth2_user` ; `null` sinon.
  */
 export type DeclaredAccess = {
   name: string | null
@@ -30,6 +32,7 @@ export type DeclaredAccess = {
   hostCredentials: HostCredentialReader | null
   hostedLinks: HostedLinkProvider | null
   hostedTerms: HostedTerms | null
+  consentNotice: ConsentNotice | null
 }
 
 /**

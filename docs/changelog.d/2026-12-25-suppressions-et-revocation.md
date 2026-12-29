@@ -1,0 +1,4 @@
+## [2026-12-25] — Révoquer chez le tiers avant de supprimer une organisation ou d'oublier une personne
+**Quoi :** `deleteOrganization` et `forgetPerson` (`/operator`), gestes d'opérateur, révoquent les autorisations dont les derniers comptes partent, puis effacent, avec une trace en nombres au journal de l'équipe plateforme ; sans confirmation du tiers, rien ne s'efface et la commande se relance ; `oto-platform org delete` refuse tant qu'un compte tient une autorisation, sauf `--accept-unrevoked`. Les notes de version de la déconnexion passent dans `changelog.d`.
+**Pourquoi :** ces deux suppressions effaçaient les comptes en laissant l'autorisation vivante chez le tiers.
+**Fichiers :** `cli/operator.mjs`, `server/connectors/doomed-grants.ts`, `disconnect.ts`, `cli/live-grants.mjs`, `cli/person-forget.mjs`, `cli/org-delete.mjs`.

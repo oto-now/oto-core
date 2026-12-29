@@ -1,7 +1,7 @@
 # Connexion menée par l'agent
 
 - **Statut** : proposé
-- **Dernière révision** : 2026-12-22 (un connecteur privé dont l'application OAuth manque)
+- **Dernière révision** : 2026-12-24 (le texte lu avant de partir chez le tiers)
 
 ## Résumé
 
@@ -122,6 +122,10 @@ une adresse relative.
   geste chez le tiers. Le retour revient sur la page, avec son issue.
 - Compte hébergé déjà branché ici, sans accord au texte courant de l'hôte : la page montre le texte et « Accepter », qui
   n'enregistre que l'accord (`POST hosted-link/terms`) ; le navigateur ne part pas chez le tiers.
+- Avant ce bouton, quand l'accès le donne (`ConsentNotice`) : ce qui est lu, ce qui est modifié (« Rien. » sinon), pourquoi, à
+  qui vont les données, et la politique de confidentialité. Le même texte (`TexteAvantLeDepart`) se lit à chaque départ :
+  cette page, la fiche d'ajout et le détail d'un compte à reconnecter ; la liste des connecteurs, où il ne tient pas, mène
+  alors au détail. Un accès sans ce texte garde la seule phrase de la page.
 - Compte hébergé déjà relié dans une autre organisation de la personne : la page le dit avant le clic (« Votre compte X
   est déjà utilisé dans ORG. Le bouton le relie aussi à cette organisation. », « Relier mon compte X ») ; seul ce `POST`
   le relie. Toute organisation hors de la courante où le compte est relié compte (`hostedLinkedElsewhere`, sur

@@ -17,6 +17,7 @@ import { PartageALAjout, SANS_PARTAGE, type PartageDeLAjout } from "./partage-a-
 import { garderLePartage, oublierLePartage, stockageDisponible } from "./partage-au-retour"
 import { PiedDeLaFiche } from "./pied-de-la-fiche"
 import { PremierPartage, type Accord } from "./premier-partage"
+import { TexteAvantLeDepart } from "./texte-avant-le-depart"
 
 
 /** À qui le partage choisi s'adresse, en un nom : « Nadia Roux », « Nadia Roux et 2 autres ». */
@@ -89,6 +90,7 @@ export function ConnexionChezLeTiers({ outil, ici, sujets, moi, administre, annu
       )}
       {partageChoisi && !stockageDisponible() && <p className="oto-caption">Ce navigateur ne gardera pas ce partage pendant la connexion : vous le poserez au retour, dans le détail.</p>}
       <FonctionsDuConnecteur titre="Ce que votre assistant IA pourra faire" fonctions={outil.fonctions} />
+      <TexteAvantLeDepart notice={outil.formulaire?.consentNotice} />
       <p className="oto-caption min-w-0">{`Vous autorisez chez ${outil.libelle}, puis vous revenez ici. Le connecteur reste à vous, à votre nom.`}</p>
       <PiedDeLaFiche>
         <Button type="button" variant="ghost" onClick={annuler}>

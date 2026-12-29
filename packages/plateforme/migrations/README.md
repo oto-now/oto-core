@@ -32,7 +32,7 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   s'installe sur Supabase comme sur un Postgres nu (job `bare-postgres`) : ni `moddatetime` (le Postgres
   managé de Scaleway la refuse), ni table `auth.users`, ni clé vers elle ; `updated_at` avance par
   `platform.set_updated_at()` ; l'email et le nom d'une personne sont des copies, dans `members`,
-  `platform_staff` et `platform_grants` ; une personne s'oublie par `platform.forget_user(id)`. Aucun
+  `platform_staff` et `platform_grants` ; une personne s'oublie par `forgetPerson` (`/operator`), qui appelle `platform.forget_user(id)`. Aucun
   privilège à `service_role` : l'outillage passe par la connexion d'administration, le serveur par
   `platform_app` ; `supabase_auth_admin` reçoit le hook d'inscription, dans un bloc qui vérifie d'abord
   que le rôle existe.
@@ -1060,6 +1060,19 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
 - `20261229143000_platform_liste_des_envois.sql` (connecteurs et comptes, § Liste des envois) : `target_ciphertext` et
   `message_ciphertext` sur `connector_sends`, lus par le rôle du serveur seul ; `note_send` ; `purge_connector_sends`
   passe de deux à quatre-vingt-dix jours. Additive, à appliquer avant le code.
+- `20261229150000_platform_deconnexion_des_comptes.sql` (connecteurs et comptes, § Déconnecter et supprimer) : colonne
+  `accounts.provider_grant`, l'empreinte de l'autorisation donnée chez le tiers, nulle pour tout compte existant, écrite
+  sous `platform_server`, lue par aucun rôle client ; index partiel. Trois fonctions `security definer` réservées à
+  `platform_server`, chacune jugeant l'appelant (`auth.uid()`) : `account_disconnection(compte)` (ce qu'il faut pour
+  révoquer, et si un autre compte tient à la même autorisation), `delete_disconnected_account(compte)` et
+  `forget_provider_grant(compte, raison)`. Additive, aucune ligne réécrite ; **elle s'applique avant que le nouveau code
+  serve** : sans elle, aucun consentement ne se range. Un paquet plus ancien marche avec, mais n'écrit pas l'empreinte.
+  5 s d'attente d'un verrou au plus. Rien pour `forget_user` : la colonne part avec sa ligne. Rollback dans le fichier.
+- `20261229153000_platform_depart_et_connecteur_ferme.sql` (accès de l'équipe plateforme, § Les connecteurs fermés) :
+  `may_clean_departed_account` et `delete_departed_account` remplacées, même signature et mêmes droits. Le droit sur le compte
+  personnel d'un membre parti ne vaut pas, pour qui est ou a été de l'équipe plateforme, sur un connecteur qui lui est fermé
+  (`closed_connectors_for`), son propre compte excepté ; l'administrateur de l'organisation le garde. Aucune table, colonne,
+  policy ni ligne ; avant ou après le code. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 
@@ -1546,9 +1559,10 @@ l'historique.
 ## Supprimer une personne
 
 Aucune clé ne lie plus `platform` aux comptes de Supabase Auth : supprimer un compte depuis le
-tableau de bord de Supabase laisse ses lignes. L'outillage l'oublie d'abord, par le rôle
-d'administration de la base (sur Supabase, la clé de service), puis supprime le compte :
-`select platform.forget_user('<id>');` supprime ce que les clés supprimaient en cascade
+tableau de bord de Supabase laisse ses lignes. L'hôte l'oublie d'abord par `forgetPerson` (`/operator`, README du
+paquet), sur la connexion d'administration de la base, puis supprime le compte. `forgetPerson` appelle
+`platform.forget_user`, **jamais lancée à la main** : elle effacerait les comptes personnels sans révoquer leurs
+autorisations chez les tiers, ni laisser de trace. Elle supprime ce que les clés supprimaient en cascade
 (appartenances, équipes, règles nominatives, comptes personnels, `ctx`, accès et équipe plateforme),
 met à nul ce qu'elles mettaient à nul (auteurs, responsable, journal), et supprime tout nœud dont la
 personne est propriétaire, avec ce qui est dessous (fiche D19, option A). Un nœud d'un autre
@@ -1556,7 +1570,7 @@ propriétaire, une équipe ou une autre personne, rangé sous l'un des siens arr
 chemins nommés) : la personne, ou un administrateur, le déplace d'abord. Rangé pendant l'oubli, il
 l'arrête aussi : la suppression l'épargne et la clé `nodes_parent_id_fkey` refuse (`23503`) ; les
 nœuds que la personne possède sont verrouillés le temps de l'oubli. Les tests (`createFixtures`) et
-`pnpm test:cleanup` le font.
+`pnpm test:cleanup` l'appellent directement, sur des personnes d'essai.
 
 Ce qui reste après l'oubli : ses accords donnés avant de brancher un compte (`terms_agreements`), avec
 son identifiant et son adresse, jusqu'à cinq ans après le débranchement, que l'oubli date ; trente jours

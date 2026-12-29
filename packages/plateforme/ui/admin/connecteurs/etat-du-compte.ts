@@ -126,6 +126,12 @@ function causeDeLaReprise(outdated: AccountView["outdated"], parCle: boolean): s
   return "La connexion au service est à refaire."
 }
 
+/**
+ * La précision d'un compte à connecter ou à reconnecter quand l'hôte n'a pas l'application OAuth de l'outil
+ * (`formulaire.ready`) : personne ne peut le faire, ni la personne ni qui elle solliciterait, donc aucun geste.
+ */
+const CONNEXION_INDISPONIBLE = "La connexion à cet outil n'est pas disponible pour le moment."
+
 function aReconnecter(compte: AccountView, formulaire: ConnectorAccountForm | undefined, aMoi: boolean): EtatDuCompte {
   const connexion = connexionDe(formulaire)
   const reconnectable = connexion === "consentement" || (connexion === "branchement" && formulaire?.hosted?.ready === true)
@@ -133,12 +139,11 @@ function aReconnecter(compte: AccountView, formulaire: ConnectorAccountForm | un
   // Un compte à clé ne se reconnecte pas chez le tiers : il se répare par une clé neuve, que pose qui le gère.
   const parCle = connexion === "saisie" && compte.mode === "reel" && formulaire !== undefined
   const gere = compte.viewerLevel === "manage"
+  const base = { code: "a_reconnecter", mot: "À reconnecter", point: "failed", demandeUnGeste: true } as const
+  if (formulaire?.ready === false) return { ...base, precision: CONNEXION_INDISPONIBLE, geste: null }
   return {
-    code: "a_reconnecter",
-    mot: "À reconnecter",
+    ...base,
     precision: aMoi || (parCle && gere) ? causeDeLaReprise(compte.outdated, parCle) : `Demandez à ${qui} de le reconnecter.`,
-    point: "failed",
-    demandeUnGeste: true,
     geste: parCle ? (gere ? "remplacer" : null) : aMoi && reconnectable ? "reconnecter" : null,
   }
 }
@@ -169,7 +174,9 @@ function aTerminer(compte: AccountView, formulaire: ConnectorAccountForm | undef
   const connexion = connexionDe(formulaire)
   const base = { code: "a_terminer", mot: "À terminer", point: "review", demandeUnGeste: true } as const
   if (connexion === "consentement") {
-    return jamaisConnecte(compte) ? { ...base, precision: "Pas encore connecté au service.", geste: droits.aMoi ? "connecter" : null } : null
+    if (!jamaisConnecte(compte)) return null
+    if (formulaire?.ready === false) return { ...base, precision: CONNEXION_INDISPONIBLE, geste: null }
+    return { ...base, precision: "Pas encore connecté au service.", geste: droits.aMoi ? "connecter" : null }
   }
   // Un connecteur sans formulaire (simulé, ou servi par la clé de l'hôte) ou sans champ de secret n'attend aucune clé ;
   // un compte branché naît connecté.

@@ -84,7 +84,7 @@ function faconsDeLOutil(outil: string, ouvertes: readonly FaconOuverte[]): Facon
  * Les outils que la personne peut ajouter, un par connecteur, par nom : ceux dont un propriétaire lui est ouvert,
  * d'après la règle de la création que le service rend (`accountOwnerChoices` : le compte personnel pour tout membre,
  * l'organisation pour qui administre, une équipe pour qui administre ou la dirige). Un outil à consentement ou à compte
- * rattaché ne se connecte que pour soi, et seulement si l'hôte a fourni son port. Un connecteur à plusieurs accès donne
+ * rattaché ne se connecte que pour soi, et seulement si l'hôte a fourni son application OAuth ou son port. Un connecteur à plusieurs accès donne
  * un outil et ses façons (`facons`), une par accès qui a un formulaire et un propriétaire ouvert, soi d'abord :
  * « Connecter mon compte » pour un accès à consentement, la saisie de sa clé pour un autre.
  */
@@ -94,6 +94,7 @@ export function outilsAAjouter(connecteurs: readonly OrgConnector[], formulaires
   const faconDe = (formulaire: ConnectorAccountForm | null): FaconOuverte[] => {
     const facon = formulaire ? connexionDe(formulaire) : "sans_cle"
     if (facon === "branchement" && formulaire?.hosted?.ready !== true) return []
+    if (formulaire?.ready === false) return []
     const admis = formulaire ? formulaire.ownerKinds : SANS_FORMULAIRE
     const proprietaires = ORDRE.filter((genre) => admis.includes(genre) && ouvert(genre) && (genre === "user" || !chezLeTiersDe(facon)))
     if (proprietaires.length === 0) return []

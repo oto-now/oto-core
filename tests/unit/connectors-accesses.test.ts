@@ -21,6 +21,7 @@ import type { Fetch } from "../../packages/plateforme/server/connectors/http"
 import { authorizationAddress } from "../../packages/plateforme/server/connectors/oauth-user"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import {
+  consentConnector,
   describedConnector,
   KEY_OR_SIGN_IN,
   keyOrSignInConnector,
@@ -336,6 +337,32 @@ describe("a connector with several accesses: the choice of access", () => {
     expect(accessChoices("crm", KEY_OR_SIGN_IN.signIn).map((access) => access.name)).toEqual([KEY_OR_SIGN_IN.key])
     registerConnectors([describedConnector()])
     expect(accessChoices("crm")).toEqual([])
+  })
+
+  it("should leave out the sign-in of a shared connector whose OAuth application the host does not give, and take the access left", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    verdict(keyOrSignInConnector(), false)
+    const { key, signIn } = KEY_OR_SIGN_IN
+    expect(accessChoices("crm").map((access) => access.name)).toEqual([key])
+    expect(connectAccess("crm")?.name).toBe(key)
+    expect(connectAccess("crm", key)?.name).toBe(key)
+    const closed = await refusal(() => connectAccess("crm", signIn))
+    expect([closed.code, closed.message]).toEqual([
+      "not_enabled",
+      "Connecting Crm needs the OAuth application of this application, which is not configured. Ask whoever runs this application to configure it.",
+    ])
+    expect((await refusal(() => connectAccess("crm", "other"))).message).toBe("Crm has no access other (key (Key of the organization)).")
+    expect(connectorAccountForms().map((form) => [form.access?.name, form.ready])).toEqual(expect.arrayContaining([[signIn, false], [key, undefined]]))
+    // Avec son application, rien ne change : les deux accès, le consentement d'abord.
+    verdict(keyOrSignInConnector())
+    expect([accessChoices("crm").length, connectAccess("crm")?.name, connectorAccountForms().some((form) => "ready" in form)]).toEqual([2, signIn, false])
+  })
+
+  it("should refuse to connect a connector that opens by a sign-in alone, without its OAuth application", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    verdict(consentConnector(), false)
+    expect((await refusal(() => connectAccess("crm"))).code).toBe("not_enabled")
+    expect(connectorAccountForms().map((form) => form.ready)).toEqual([false])
   })
 
   it("should name the other accesses in a refusal without account, never in one that keeps its account's access", () => {

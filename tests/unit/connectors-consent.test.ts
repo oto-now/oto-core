@@ -15,12 +15,15 @@ import type { ConnectorView } from "../../packages/plateforme/server/connectors/
 import { executeDescribed } from "../../packages/plateforme/server/connectors/engine"
 import type { Fetch } from "../../packages/plateforme/server/connectors/http"
 import { authorizationAddress, exchangeCode, GRANTED_SCOPES_MAX } from "../../packages/plateforme/server/connectors/oauth-user"
+import { providerGrant } from "../../packages/plateforme/server/connectors/provider-grant"
+import { connectorAccountForms } from "../../packages/plateforme/server/connectors/account-secret"
+import { revokeAtProvider } from "../../packages/plateforme/server/connectors/revocation"
 import { ACCESS_TOKEN_MAX } from "../../packages/plateforme/server/connectors/token-endpoint"
 import { connectorConsentRedirectUri } from "../../packages/plateforme/server/connectors/consent-return"
 import { CatalogRegistrationError } from "../../packages/plateforme/server/catalog/erp"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import { SECRET_FIELD_MAX } from "../../packages/plateforme/schemas/connectors"
-import { consentConnector, leveledConsentConnector, memoryConsent, memoryTokens, TEST_APPLICATION } from "../factories/described-connector"
+import { consentConnector, leveledConsentConnector, memoryConsent, memoryTokens, REVOCABLE_APPLICATION, REVOKE_URL, revocableConsentConnector, TEST_APPLICATION } from "../factories/described-connector"
 import { loggedText } from "../helpers/logs"
 
 const token = () => `t_${randomBytes(12).toString("hex")}`
@@ -134,6 +137,75 @@ describe("oauth2_user declaration", () => {
     ["a resource that is not a text", consentVariant({ resource: 42 as unknown as string }), "crm: auth oauth2_user: resource must be a fixed https:// address, a host and a path only: no userinfo, query, fragment, template, space or backslash."],
   ])("should refuse %s by name", (_case, definition, message) => {
     expect(registrationProblem(definition, { crm: TEST_APPLICATION })).toBe(message)
+  })
+
+  const IDENTITY = { url: "https://id.crm.example.test/v1/userinfo", path: "email", scopes: ["email"], subject: "sub" }
+  it("should say on its form that a consent can be withdrawn from here, only when the description declares it", () => {
+    const said = (definition: ConnectorView) => {
+      registerConnectors([definition], { oauthApplications: { [definition.name]: REVOCABLE_APPLICATION } })
+      return connectorAccountForms().map((form) => form.revocable)
+    }
+    expect([said(revocableConsentConnector()), said(consentConnector())]).toEqual([[true], [undefined]])
+  })
+
+  const REVOKE = { url: REVOKE_URL, token: "refresh_token", clientAuth: "none" }
+  it.each([
+    ["without the stable identifier", { ...IDENTITY, subject: undefined }, REVOKE, "crm: auth oauth2_user: revoke needs identity subject, the stable identifier of the account at the provider."],
+    ["with an empty identifier path", { ...IDENTITY, subject: "" }, REVOKE, "crm: auth oauth2_user: identity subject must be the path of a stable identifier."],
+    ["without an address", IDENTITY, { ...REVOKE, url: undefined }, "crm: auth oauth2_user: revoke needs a url."],
+    ["at a plain http address", IDENTITY, { ...REVOKE, url: "http://login.crm.example.test/revoke" }, "crm: revoke url must start with https:// or with a url setting."],
+    ["with a plain http page", IDENTITY, { ...REVOKE, manageUrl: "http://my.crm.example.test" }, "crm: revoke manageUrl must start with https:// or with a url setting."],
+    ["of an unknown token", IDENTITY, { ...REVOKE, token: "id_token" }, "crm: auth oauth2_user: revoke needs token refresh_token or access_token."],
+    ["with an unknown client placement", IDENTITY, { ...REVOKE, clientAuth: "query" }, "crm: auth oauth2_user: revoke needs clientAuth body, basic or none."],
+    ["with an unknown key", IDENTITY, { ...REVOKE, method: "GET" }, "crm: auth oauth2_user: revoke does not take method."],
+  ])("should refuse a revocation %s", (_case, identity, revoke, message) => {
+    const definition = consentVariant({ identity, revoke } as unknown as Parameters<typeof consentVariant>[0])
+    expect(registrationProblem(definition, { crm: REVOCABLE_APPLICATION })).toBe(message)
+  })
+
+  it.each([["absent", {}], ["empty", { revocationGroup: "" }]])("should refuse the application of a revocation whose group is %s", (_case, group) => {
+    expect(registrationProblem(revocableConsentConnector(), { crm: { ...TEST_APPLICATION, ...group } })).toBe(
+      "OAuth application for crm needs a non-empty revocationGroup: what the provider revokes in one go (for Google, the Cloud project), the same for every application of that group.",
+    )
+  })
+
+  it("should call an unexpected failure unconfirmed, its name alone in the log", async () => {
+    const said = vi.spyOn(console, "error").mockImplementation(() => {})
+    const revoke = { address: { template: REVOKE_URL }, token: "refresh_token", clientAuth: "basic", manageUrl: null } as const
+    const application = { ...TEST_APPLICATION, get clientSecret(): string { throw new RangeError("t-1") } }
+    expect(await revokeAtProvider({ definition: revocableConsentConnector(), revoke, application, accountId: "a" }, "t-1", async () => new Response("{}"))).toBe(false)
+    expect(said.mock.calls).toEqual([["[platform] revocation: unexpected failure", "RangeError"]])
+    said.mockRestore()
+  })
+
+  it("should take a revocation with its identifier, and place the client where it says", async () => {
+    expect(() => registerConnectors([revocableConsentConnector()], { oauthApplications: { crm: { ...REVOCABLE_APPLICATION, name: "Acme" } } })).not.toThrow()
+    const { clientId, clientSecret } = TEST_APPLICATION
+    const basic = `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}`
+    const cases = [
+      ["none", "token=t-1", null],
+      ["body", `token=t-1&client_id=${clientId}&client_secret=${clientSecret}`, null],
+      ["basic", "token=t-1", basic],
+    ] as const
+    for (const [clientAuth, body, authorization] of cases) {
+      const sent: RequestInit[] = []
+      const send: Fetch = async (_address, init) => {
+        sent.push(init)
+        return new Response("{}", { status: 200 })
+      }
+      const revoke = { address: { template: REVOKE_URL }, token: "refresh_token", clientAuth, manageUrl: null } as const
+      expect(await revokeAtProvider({ definition: revocableConsentConnector(), revoke, application: TEST_APPLICATION, accountId: "a" }, "t-1", send)).toBe(true)
+      expect([sent[0].body, new Headers(sent[0].headers).get("authorization")]).toEqual([body, authorization])
+    }
+  })
+
+  it("should give one fingerprint per address, group and identifier, whatever the client, and none without a declared revocation", () => {
+    const revoke = { address: { template: REVOKE_URL }, token: "refresh_token", clientAuth: "none", manageUrl: null } as const
+    const one = providerGrant(revoke, REVOCABLE_APPLICATION, "42")
+    expect(providerGrant({ ...revoke, manageUrl: "https://my.crm.example.test" }, { ...REVOCABLE_APPLICATION, clientId: "other", clientSecret: "next" }, "42")).toBe(one)
+    const others = [providerGrant(revoke, REVOCABLE_APPLICATION, "43"), providerGrant(revoke, { ...REVOCABLE_APPLICATION, revocationGroup: "other" }, "42"), providerGrant({ ...revoke, address: { template: "https://x.test/revoke" } }, REVOCABLE_APPLICATION, "42")]
+    expect(new Set([one, ...others]).size).toBe(4)
+    expect(providerGrant(null, REVOCABLE_APPLICATION, "42")).toBeNull()
   })
 
   it("should refuse an OAuth application for an unknown connector, or an empty one", () => {
@@ -320,7 +392,7 @@ describe("oauth2_user with access levels and an identity address", () => {
       ["offline_access", "contacts.read"],
       null,
       {},
-      { function: "crm.get_company", path: "email" },
+      { function: "crm.get_company", path: "email", subject: null },
       "crm.get_company",
     ])
   })

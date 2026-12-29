@@ -504,6 +504,9 @@ export type DepartedAccountView = {
   shares: { ruleId: string; subject: { kind: "org" | "team" | "user"; name: string }; level: AccountLevelName }[]
 }
 
+/** `withheld` : il existe des comptes que l'appelant, de l'équipe plateforme, ne voit pas, d'un connecteur qui lui est fermé. */
+export type DepartedAccountsView = { accounts: DepartedAccountView[]; withheld?: true }
+
 /**
  * Le compte d'un autre pour un connecteur dont les comptes ne se partagent jamais, tel que le voit l'administrateur, qui le
  * débranche sans le lire ni s'en servir (`GET admin/accounts/unshared`) : ni secret, ni réglages, ni description, ni
@@ -523,6 +526,23 @@ export type UnsharedAccountView = {
 }
 
 /**
+ * Un compte déconnecté et supprimé (`DELETE admin/accounts/<id>/disconnection`) : le tiers, le nom sous lequel il montre
+ * l'application (`null` : l'hôte ne l'a pas dit) et la page où retirer soi-même l'autorisation. Rien d'autre : ni l'issue
+ * chez le tiers, ni si un autre compte tient à la même autorisation.
+ */
+export type AccountDisconnection = { provider: string; application: string | null; manageUrl?: string }
+
+/** L'autorisation retirée chez le tiers par son titulaire (`POST admin/accounts/<id>/provider-revocation`), si le tiers l'a confirmé. */
+export type AuthorizationWithdrawal = { provider: string; confirmed: boolean; manageUrl?: string }
+
+/**
+ * Ce que la personne lit avant de partir donner son consentement chez un tiers, écrit par l'hôte dans la langue de ses
+ * écrans (`ConnectorOptions.consentNotices`) : ce qui est lu, ce qui est modifié (`null` : rien), pourquoi, à qui les
+ * données vont, et la politique de confidentialité.
+ */
+export type ConsentNotice = { reads: string; changes: string | null; purpose: string; recipients: string; privacyUrl: string }
+
+/**
  * Le formulaire d'un compte d'un connecteur réel déclaré, tiré de sa déclaration (`connectorAccountForms`) : les
  * champs du secret (saisie masquée pour un champ `secret`), puis les réglages. L'écran Connecteurs le lit pour créer un
  * compte réel et pour en saisir le secret, ou, pour un connecteur à consentement, pour proposer « Connecter mon compte ».
@@ -536,6 +556,11 @@ export type ConnectorAccountForm = {
   /** Vrai pour un connecteur `oauth2_user` : ni champ ni réglage, chacun y connecte son compte par son consentement. */
   consent?: boolean
   /**
+   * `false` pour le consentement d'un connecteur partagé dont l'hôte n'a pas fourni l'application OAuth : personne ne peut
+   * s'y connecter, l'écran ne le propose pas. Absent pour tout autre.
+   */
+  ready?: false
+  /**
    * Pour un connecteur privé à consentement, l'état de l'application OAuth qu'un administrateur enregistre ; absent pour
    * tout autre. `missing` (jamais enregistrée) et `stale` (à ressaisir) : personne ne peut s'y connecter pour l'instant.
    */
@@ -545,6 +570,13 @@ export type ConnectorAccountForm = {
    * `ready` quand l'hôte a fourni le port du branchement.
    */
   hosted?: { ready: boolean }
+  /**
+   * Vrai quand le consentement se retire chez le tiers depuis ici (`withdrawAuthorization`) ; absent pour tout autre, dont
+   * un connecteur privé : l'écran ne propose pas un retrait qui serait refusé.
+   */
+  revocable?: true
+  /** Ce qui se lit avant le départ, pour un consentement dont l'hôte a donné le texte ; absent sans lui. */
+  consentNotice?: ConsentNotice
   /** Les propriétaires admis, d'après les `modes` de la déclaration : `byo_user` → `user`, `byo_org` → `org` et `team`. */
   ownerKinds: ("org" | "team" | "user")[]
   /** Le connecteur déclare une sonde : la sonde à blanc et « Tester » sont disponibles ; `balance` : elle lit un solde. */
@@ -620,6 +652,8 @@ export type ConnectionStepView =
       space: string
       access?: string
       application?: { state: "missing" | "stale"; url: string; administrators: { name: string }[] }
+      /** Ce qui se lit avant le bouton, pour un consentement dont l'hôte a donné le texte. */
+      consentNotice?: ConsentNotice
       /** Les autres organisations où le compte hébergé est déjà relié : leur nom, `null` quand la personne ne le lit plus. */
       elsewhere?: (string | null)[]
       /** Le texte à accepter avant de partir ; absent : rien à accepter, ou version courante déjà acceptée. */

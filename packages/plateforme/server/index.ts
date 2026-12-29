@@ -153,8 +153,11 @@ export type { ActivationGesture } from "./connectors/activations"
 export { activateConnector, activateConnectorGesture, deactivateConnector, deactivationImpact, deactivationImpacts, listConnectorsForOrg } from "./connectors/activations"
 export { disableAccount, enableAccount, updateAccount } from "./connectors/account-changes"
 export { createAccount, listOrgAccounts, listOwnAccounts } from "./connectors/accounts"
-export { deleteAccount, listDepartedAccounts } from "./connectors/departed-accounts"
+export { deleteAccount, departedAccountsView, listDepartedAccounts } from "./connectors/departed-accounts"
 export { listUnsharedAccounts } from "./connectors/unshared-accounts"
+export { disconnectAccount, withdrawAuthorization } from "./connectors/disconnect"
+// Ce qui révoque avant une suppression d'opérateur (`/operator`), hors de toute requête.
+export { revokingAuthorizations } from "./connectors/doomed-grants"
 export { accountOwnerChoices } from "./connectors/creation-right"
 // Les sièges désignés d'un connecteur à clé de l'hôte (`host_seats_max`) : les lister, désigner une personne, retirer sa
 // désignation, ce qui désactive ses comptes du connecteur et rend les identifiants à supprimer chez le tiers ; les

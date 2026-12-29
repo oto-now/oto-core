@@ -169,7 +169,7 @@ describe("a declared session_login", () => {
   })
 
   it("should be refused to a connector of an organisation, when it is saved and when its version is loaded, and admitted for a shared one", () => {
-    const given = { application: null, hostCredentials: null, hostedLinks: null, hostedTerms: null }
+    const given = { application: null, hostCredentials: null, hostedLinks: null, hostedTerms: null, consentNotice: null }
     const said = "crm: auth session_login is only for shared connectors, never for a connector of an organisation."
     expect(declarationProblem(sessionConnector(), new Set())).toBe(said)
     expect(() => declared(sessionConnector(), new Set(), new Set(), { ...given, guarded: true })).toThrow(said)

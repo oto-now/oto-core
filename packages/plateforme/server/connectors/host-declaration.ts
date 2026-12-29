@@ -7,8 +7,10 @@
 import type { PrivateApplication } from "../catalog/connector-source"
 import { CatalogRegistrationError } from "../catalog/erp"
 import { isJsonObject } from "../json"
+import type { ConsentNotice } from "../../schemas/connectors"
 import { isLinkOrigin } from "../../schemas/link-origin"
 import { isConsentBinding, PRIVATE_KEY } from "../private-connectors/binding"
+import { checkedConsentNotices } from "./consent-notice"
 import type { ConnectorAccessFields, ConnectorDefinition, ConnectorFunctionDefinition, ConnectorView, HostCredentialReader, HostedLinkProvider, OAuthApplication } from "./definition"
 import { checkedHostedTerms, type HostedTerms } from "./hosted-terms-declaration"
 import type { HostSendLimits } from "./send-declaration"
@@ -93,6 +95,12 @@ export type HostOptions = {
    */
   sendLimits?: Readonly<Record<string, HostSendLimits>>
   /**
+   * Ce que la personne lit avant de donner son consentement chez le tiers, par connecteur `oauth2_user` : ce qui est lu, ce
+   * qui est modifié (`null` : rien), pourquoi, à qui les données vont, et l'adresse `https` de la politique de
+   * confidentialité, dans la langue des écrans. Sans lui, l'écran garde son texte général.
+   */
+  consentNotices?: Readonly<Record<string, ConsentNotice>>
+  /**
    * L'origine de retour commune des consentements (`https://app.example.com`), pour un hôte dont chaque organisation a
    * son adresse : le tiers renvoie tout consentement à un connecteur de l'instance à `<origine>/api/platform/connector-consent/return`, la seule
    * adresse de retour à déclarer par application OAuth, d'où le navigateur repart vers l'adresse de l'organisation
@@ -123,8 +131,8 @@ export function consentReturnOriginProblem(value: unknown): string | null {
     : "consentReturnOrigin must be an origin, such as https://app.example.com: a scheme https (http on the local machine only), a host, an optional port, nothing else."
 }
 
-/** Ce que l'hôte fournit à un connecteur : son application OAuth, le lecteur de ses champs, le port de son branchement et le texte à accepter avant. */
-export type HostGiven = { application: OAuthApplication | null; hostCredentials: HostCredentialReader | null; hostedLinks: HostedLinkProvider | null; hostedTerms: HostedTerms | null }
+/** Ce que l'hôte fournit à un connecteur : son application OAuth, le lecteur de ses champs, le port de son branchement et le texte à accepter avant, le texte d'avant consentement. */
+export type HostGiven = { application: OAuthApplication | null; hostCredentials: HostCredentialReader | null; hostedLinks: HostedLinkProvider | null; hostedTerms: HostedTerms | null; consentNotice: ConsentNotice | null }
 
 /**
  * Les accès d'une définition que `registerConnectors` n'a pas encore contrôlée : ceux de `accesses`, ou le connecteur
@@ -137,7 +145,7 @@ const accessesOf = (definition: ConnectorDefinition | undefined): readonly Parti
  * Les lecteurs des champs de l'hôte, les ports du branchement hébergé et les textes à accepter avant lui, contrôlés : chacun d'un connecteur déclaré qui
  * déclare un champ `holder: host` (un lecteur, une fonction) ou une `accountIdentity` (un port, ses trois méthodes).
  */
-export function checkedHostGifts(definitions: readonly ConnectorDefinition[], options: HostOptions): { readers: Map<string, HostCredentialReader>; ports: Map<string, HostedLinkProvider>; terms: Map<string, HostedTerms> } {
+export function checkedHostGifts(definitions: readonly ConnectorDefinition[], options: HostOptions): { readers: Map<string, HostCredentialReader>; ports: Map<string, HostedLinkProvider>; terms: Map<string, HostedTerms>; notices: Map<string, ConsentNotice> } {
   const readers = new Map<string, HostCredentialReader>()
   for (const [name, reader] of Object.entries(options.hostCredentials ?? {})) {
     const definition = definitions.find((candidate) => candidate.name === name)
@@ -155,7 +163,8 @@ export function checkedHostGifts(definitions: readonly ConnectorDefinition[], op
     }
     ports.set(name, port)
   }
-  return { readers, ports, terms: checkedHostedTerms(definitions, ports.keys(), options.hostedTerms) }
+  const consents = (name: string) => accessesOf(definitions.find((candidate) => candidate.name === name)).some((access) => access.auth?.kind === "oauth2_user")
+  return { readers, ports, terms: checkedHostedTerms(definitions, ports.keys(), options.hostedTerms), notices: checkedConsentNotices(consents, options.consentNotices) }
 }
 
 const filled = (value: unknown): value is string => typeof value === "string" && value.trim() !== ""
@@ -178,7 +187,7 @@ export function checkedPrivateApplications(given: HostOptions["privateOauthAppli
 
 /**
  * Les applications OAuth contrôlées : chacune d'un connecteur déclaré dont un accès est `oauth2_user`, identifiant et
- * secret non vides.
+ * secret non vides, nom et tiers non vides s'ils sont donnés ; `revocationGroup` exigé quand un accès déclare `revoke`.
  */
 export function checkedApplications(definitions: readonly ConnectorDefinition[], given: Readonly<Record<string, OAuthApplication>> | undefined): Map<string, OAuthApplication> {
   const applications = new Map<string, OAuthApplication>()
@@ -189,7 +198,14 @@ export function checkedApplications(definitions: readonly ConnectorDefinition[],
     }
     const complete = isJsonObject(application) && filled(application.clientId) && filled(application.clientSecret)
     if (!complete) throw new CatalogRegistrationError(`OAuth application for ${name} needs a non-empty clientId and clientSecret.`)
-    applications.set(name, { clientId: application.clientId, clientSecret: application.clientSecret })
+    const empty = (["name", "provider"] as const).find((key) => application[key] !== undefined && !filled(application[key]))
+    if (empty) throw new CatalogRegistrationError(`OAuth application for ${name}: ${empty} must not be empty.`)
+    const { clientId, clientSecret, name: shown, provider, revocationGroup } = application
+    const revokes = accessesOf(definition).some((access) => access.auth?.kind === "oauth2_user" && "revoke" in access.auth && access.auth.revoke !== undefined)
+    if ((revokes || revocationGroup !== undefined) && !filled(revocationGroup)) {
+      throw new CatalogRegistrationError(`OAuth application for ${name} needs a non-empty revocationGroup: what the provider revokes in one go (for Google, the Cloud project), the same for every application of that group.`)
+    }
+    applications.set(name, { clientId, clientSecret, ...(shown !== undefined ? { name: shown } : {}), ...(provider !== undefined ? { provider } : {}), ...(revocationGroup !== undefined ? { revocationGroup } : {}) })
   }
   return applications
 }

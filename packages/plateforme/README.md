@@ -17,6 +17,7 @@ sans étape de build, sous licence MIT.
 | `server/` | `@otomata_tech/oto_platform/server` | Services : la seule porte d'écriture (Zod → droits → écriture → journal) |
 | `migrations/` | `@otomata_tech/oto_platform/migrations/*` | SQL du schéma `platform`, additif, copié par l'application hôte |
 | `cli/` | commande `oto-platform` | Copie et contrôle des migrations dans l'application hôte ; préparation d'une base (`db prepare`) ; bundle du widget avec les vues de l'ERP (`widgets build`) ; purge du journal (`journal purge`) ; lecture des accords donnés avant un branchement et leur compte (`agreements read`, `agreements count`) ; purge des fichiers en transit échus (`transit purge`) ; email groupé des commentaires (`comments notify`) ; suppression, export et import d'une organisation (`org delete`, `org export`, `org import`) ; purge d'une version de connecteur privé (`private-connector purge-version`) |
+| `cli/operator.mjs` | `@otomata_tech/oto_platform/operator` | Gestes d'un opérateur, dans un script de l'hôte qui déclare ses connecteurs : supprimer une organisation, oublier une personne, en révoquant leurs autorisations chez les tiers (`deleteOrganization`, `forgetPerson`) |
 | `widgets/` | `@otomata_tech/oto_platform/widgets` | Widget routeur dans la conversation (sources construites par Vite) ; l'export ne porte que les types d'une vue de l'ERP (`ErpView`, `ErpViewProps`) |
 
 ## Règle de dépendance entre faces
@@ -420,12 +421,18 @@ d'identité de l'hôte dans une version prochaine, qui en portera le guide compl
 3. Les migrations, comme sur Supabase (section « Migrations ») : `migrations sync`, puis
    `supabase db push --db-url '<url>?sslmode=require'` ou le workflow de l'hôte.
 
-Une personne se supprime par l'outillage : `select platform.forget_user('<id>');`, par le rôle
-d'administration de la base (sur Supabase, la clé de service), retire ce qui lui appartient dans
-`platform` (appartenances, accès, espace personnel) et efface son identifiant des lignes qu'elle a
-écrites, avant la suppression de son compte chez l'émetteur ; ses accords donnés avant de brancher un compte restent
-jusqu'à cinq ans après le débranchement ; ses limites sont dans
-`migrations/README.md` (« Supprimer une personne »).
+Une personne se supprime par `forgetPerson({ person, by, yes: true, authorizations: revokingAuthorizations })` de
+`/operator` (`revokingAuthorizations` vient de `/server`), avant la suppression de son compte chez l'émetteur, depuis un
+script de l'hôte qui appelle `registerConnectors`, avec `PLATFORM_ADMIN_DATABASE_URL` et `PLATFORM_VAULT_KEY` dans son
+environnement, jamais depuis le processus qui répond aux clients. Il révoque chez les tiers les autorisations de ses
+comptes, retire ce qui lui appartient dans `platform` (appartenances, accès, espace personnel), efface son identifiant
+des lignes qu'elle a écrites, et l'écrit sans la nommer au journal de l'équipe plateforme, au nom de `by`, l'email d'un
+membre de cette équipe. Sans `yes`, il compte et n'écrit rien. Si un tiers ne confirme pas, rien n'est effacé et le code
+est 1 : relancez-le, ou passez `acceptUnrevoked` si le tiers refuse encore. Au journal, une ligne « commencé » sans issue
+veut dire que des autorisations ont peut-être déjà été révoquées : relancez-le aussi. **Ne lancez jamais `platform.forget_user` à
+la main** : elle efface les comptes sans rien révoquer ni laisser de trace. Ses accords donnés avant de brancher un
+compte restent jusqu'à cinq ans après le débranchement. Ses limites sont dans `migrations/README.md`
+(« Supprimer une personne »). `deleteOrganization({ org, by, yes: true, authorizations })` fait de même pour `org delete`.
 
 ## Fonctions métier
 
@@ -849,7 +856,8 @@ registerConnectors([messagerie.connector], {
 - **Suppression d'une organisation** : `pnpm exec oto-platform org delete --org <slug>` (URL dans
   `PLATFORM_ADMIN_DATABASE_URL`) compte ce qui partirait ; `--yes --by <email>` (un membre de l'équipe plateforme) supprime ses objets du stockage
   (les cinq variables `PLATFORM_STORAGE_*`, ou `--without-storage`), puis toutes ses lignes ; ses lignes du journal de
-  l'équipe plateforme restent, anonymisées, et les accords donnés avant un branchement restent tels quels jusqu'à leur terme, comptés à part. Relancez la même commande après un échec.
+  l'équipe plateforme restent, anonymisées, et les accords donnés avant un branchement restent tels quels jusqu'à leur terme, comptés à part. Relancez la même commande après un échec,
+  ou quand le journal montre une ligne « commencé » sans issue : des autorisations ont peut-être déjà été révoquées chez les tiers.
 - **Export complet d'une organisation** : `pnpm exec oto-platform org export --org <slug> --out <dossier> --by <email>
   --public-key <clé.asc> --contact <votre adresse>` écrit `organisation.tar.gpg`, ses données et ses fichiers joints en JSON lisible sans oto,
   chiffrés vers la clé publique OpenPGP du destinataire, qui l'ouvre par `gpg -d organisation.tar.gpg | tar x`. Les

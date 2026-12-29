@@ -7,7 +7,7 @@ import { createAccountSchema, orgSlugSchema, type DepartedAccountView } from "..
 import { isOrgAdmin } from "../../../server/access"
 import { ownerWords, pickAccount } from "../../../server/admin/context"
 import { listOrgAccounts } from "../../../server/connectors/accounts"
-import { deleteAccount, listDepartedAccounts } from "../../../server/connectors/departed-accounts"
+import { deleteAccount, departedAccountsView, listDepartedAccounts } from "../../../server/connectors/departed-accounts"
 import { listLines, nothingWas, targetOf, type AdminOutput, type OpCall, type OpTable } from "../ops"
 
 /** Le refus de deux comptes de même libellé, commun aux opérations qui nomment un compte. */
@@ -37,21 +37,27 @@ function shareWords(share: DepartedAccountView["shares"][number]): string {
 
 const sharesText = (shares: DepartedAccountView["shares"]) => (shares.length === 0 ? "not shared" : `shared with ${shares.map(shareWords).join(", ")}`)
 
+/** Il existe des comptes que l'équipe plateforme ne voit pas : la règle seule, ni connecteur, ni personne, ni nombre. */
+const WITHHELD = "Some accounts of former members are not shown: their connector is closed to the platform team. An administrator of the organisation sees and manages them from their own session."
+
 async function departedAccounts(call: OpCall): Promise<AdminOutput> {
   const identity = targetOf(call)
-  const accounts = await listDepartedAccounts(call.deps.db, identity)
-  if (accounts.length === 0) return { text: `${identity.org.slug} has no account of a former member.`, data: { accounts: [] }, target: null, nextActions: [] }
+  const data = await departedAccountsView(call.deps.db, identity)
+  const { accounts, withheld } = data
+  const more = withheld ? [WITHHELD] : []
+  if (accounts.length === 0) return { text: withheld ? WITHHELD : `${identity.org.slug} has no account of a former member.`, data, target: null, nextActions: [] }
   const head = `Personal accounts of former members of ${identity.org.slug}: they serve no one. You may remove their shares or delete them, never use them; until deleted, each comes back to its owner if they rejoin.`
   const line = (account: DepartedAccountView) => `- ${account.label} · ${account.connector} · ${account.status} · ${sharesText(account.shares)}`
-  const text = [head, ...listLines(accounts, line)].join("\n")
-  return { text, data: { accounts }, target: null, nextActions: ["admin_connector remove_account_rule", "admin_connector delete_account"] }
+  const text = [head, ...listLines(accounts, line), ...more].join("\n")
+  return { text, data, target: null, nextActions: ["admin_connector remove_account_rule", "admin_connector delete_account"] }
 }
 
 async function deleteAccountOp(call: OpCall): Promise<AdminOutput> {
   const { db } = call.deps
   const identity = targetOf(call)
-  const words = { one: "account of a former member", many: "Accounts of former members" }
-  const account = pickAccount(await listDepartedAccounts(db, identity), identity, { label: String(call.input.account) }, { owner: () => FORMER_MEMBER, words })
+  const { accounts, withheld } = await departedAccountsView(db, identity)
+  const words = { one: "account of a former member", many: withheld ? "Accounts of former members you may delete, those of a connector closed to the platform team left out" : "Accounts of former members" }
+  const account = pickAccount(accounts, identity, { label: String(call.input.account) }, { owner: () => FORMER_MEMBER, words })
   const output = { data: { accounts: [account] }, target: `account:${account.label}` }
   if (call.input.confirm !== true) {
     const head = `About to delete account ${account.label} (${account.connector}) of a former member, with its key and its shares (${sharesText(account.shares)}): it will not come back if its owner rejoins.`

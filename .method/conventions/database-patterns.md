@@ -215,7 +215,8 @@ tout autre verrou, clé `node_id`), 7501 quota des fichiers joints d'une organis
 d'envoi, dépôt par lien et duplication, avant de sommer `files.size`, clé `org_id`), 7601 limites comptées d'une
 organisation (invitation, équipe, connecteur, avant de compter, clé `org_id`, `server/limits.ts`), 7701 échanges de
 jeton d'un compte (un seul à la fois, tenu pendant la demande au tiers, bornée à 12 s, clé `account_id`,
-`server/connectors/token-store.ts`), 7901 suppression et retour d'un membre sérialisés (`delete_departed_account` et le
+`server/connectors/token-store.ts`), 7702 autorisation donnée chez un tiers (consentement et déconnexion, prise avant 7701,
+clé `provider_grant`, `server/connectors/provider-grant.ts`), 7901 suppression et retour d'un membre sérialisés (`delete_departed_account` et le
 déclencheur `members_entry_serialized`, clé `org_id:user_id`), 8001 garde d'un fichier en transit avec copie (une seule à la
 fois, tenue pendant la copie, bornée à 25 s, clé `file_id`, `server/files/keep-slots.ts`). Un verrou pris dans un déclencheur de ligne
 vient après le verrou de la ligne écrite : deux écritures qui se croisent peuvent s'interbloquer,

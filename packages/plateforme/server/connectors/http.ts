@@ -411,12 +411,7 @@ export async function requestFile(api: ConnectorApi, request: ApiRequest, fetche
  * en `GET`, sous le délai du tiers, sans redirection ni rythme : hors 2xx, son statut seul, le corps jamais lu ; sinon le
  * fichier borné à `maxBytes`. Ni l'adresse ni les en-têtes ne sont journalisés.
  */
-export async function requestDownload(
-  api: ConnectorApi,
-  target: { url: string; headers: Readonly<Record<string, string>> },
-  fetcher: Fetch,
-  reading: FileReading,
-): Promise<{ status: number; file: FileAnswer | null }> {
+export async function requestDownload(api: ConnectorApi, target: { url: string; headers: Readonly<Record<string, string>> }, fetcher: Fetch, reading: FileReading): Promise<{ status: number; file: FileAnswer | null }> {
   const answer = await deliver(api, target.url, { method: "GET", headers: target.headers }, { fetcher, interrupted: reading.interrupted })
   if (!answer.ok) {
     await answer.body?.cancel().catch(() => undefined)
@@ -439,6 +434,16 @@ export async function requestSignIn(api: ConnectorApi, request: ApiRequest, fetc
   // Un corps coupé ne change rien au statut déjà lu.
   answer.body?.cancel().catch(() => undefined)
   return { status: answer.status, value: null }
+}
+
+/**
+ * Une révocation au point de révocation d'un tiers (RFC 7009, `revocation.ts`) : un seul envoi, dont ne se lit que le
+ * statut ; le corps, qui ne dit rien de plus, n'est ni lu ni journalisé.
+ */
+export async function requestRevocation(api: ConnectorApi, request: ApiRequest, fetcher: Fetch): Promise<number> {
+  const answer = await send(api, request, fetcher)
+  await answer.body?.cancel().catch(() => undefined)
+  return answer.status
 }
 
 /**

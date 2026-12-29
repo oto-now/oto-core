@@ -76,7 +76,7 @@ export const EXPORTED = [
     columns: cols('id org_id connector owner_kind owner_team_id owner_user_id label status mode created_at updated_at settings status_reason description access created_by'),
     excluded: {
       ...left(WHY.secret, 'secret_ciphertext secret_fields secret_updated_at secret_origin token_ciphertext token_expires_at token_obtained_at'),
-      ...left(WHY.third, 'granted_scopes linked_id linked_at'),
+      ...left(WHY.third, 'granted_scopes linked_id linked_at provider_grant'),
       ...left(WHY.technical, 'health'),
       ...left(WHY.agreement, 'terms_version terms_accepted_at terms_agreements'),
     },

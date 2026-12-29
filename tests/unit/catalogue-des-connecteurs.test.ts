@@ -42,6 +42,14 @@ describe("outilsAAjouter", () => {
     expect(outilsAAjouter(marques, FORMULAIRES, MEMBRE).filter((outil) => outil.jamaisPartage).map((outil) => outil.connecteur)).toEqual(["messagerie"])
   })
 
+  it("should not offer a sign-in nobody can complete, and keep the tool only by its other ways", () => {
+    const cle = { access: { name: "key", label: "Clé" }, ownerKinds: ["user" as const] }
+    const compte = { access: { name: "oauth", label: "Compte" }, consent: true, ready: false as const, ownerKinds: ["user" as const] }
+    const formulaires = [formulaire("crm", cle), formulaire("crm", compte), formulaire("microsoft", { consent: true, ready: false, ownerKinds: ["user"] })]
+    const outils = outilsAAjouter([connecteur("crm", "Crm Pro"), connecteur("microsoft", "Microsoft 365")], formulaires, MEMBRE)
+    expect(outils.map((outil) => [outil.libelle, outil.facon, outil.facons?.map((facon) => facon.acces.nom)])).toEqual([["Crm Pro", "saisie", ["key"]]])
+  })
+
   it("should give a member the tools that admit a personal account, by name, a team lead the teams' too, and an administrator the organisation's", () => {
     const lus = (choix: AccountOwnerChoices) => outilsAAjouter(CONNECTEURS, FORMULAIRES, choix).map((outil) => [outil.libelle, outil.facon, outil.proprietaires, outil.bloquePar !== null])
     expect({ membre: lus(MEMBRE), responsable: lus(RESPONSABLE), administrateur: lus(ADMINISTRATEUR) }).toEqual({

@@ -1,7 +1,7 @@
 // Le libellé d'un compte connecté, tiré du nom que rend le tiers (`consentLabel`) : une ligne, sans caractère de contrôle ni
 // marque invisible, 80 caractères au plus, le connecteur toujours lisible. Pur.
 import { describe, expect, it } from "vitest"
-import { consentLabel, plainName } from "../../packages/plateforme/server/connectors/consent"
+import { consentLabel, plainName } from "../../packages/plateforme/server/connectors/consent-label"
 
 describe("the label of an account named by the third party", () => {
   it("should keep an ordinary name as it is, accents and joiners included", () => {

@@ -64,7 +64,7 @@ async function readToken(sql: Tx, accountId: string, opened: OpenedSecret): Prom
  * réessaie (`withExchangePlace`). Le verrou pris, `idle_in_transaction_session_timeout` borne la transaction à `boundMs`
  * (`exchangeBoundMs`), pour que la base coupe un échange qui ne finit pas et rende son verrou.
  */
-async function lockExchanges(sql: Tx, accountId: string, boundMs: number): Promise<boolean> {
+export async function lockExchanges(sql: Tx, accountId: string, boundMs: number): Promise<boolean> {
   const [{ locked }] = await sql<{ locked: boolean }[]>`
     select pg_catalog.pg_try_advisory_xact_lock(${TOKEN_EXCHANGE_LOCK}, pg_catalog.hashtext(${accountId}::text)) as locked`
   if (locked) await sql`select pg_catalog.set_config('idle_in_transaction_session_timeout', ${`${Math.ceil(boundMs)}ms`}, true)`

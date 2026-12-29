@@ -69,6 +69,7 @@ export async function hostConsentFlow(imported: ImportedHost): Promise<ConsentFl
     refresh: "refresh_token",
     exchange: null,
     expiresInDefault: null,
+    revoke: null,
   }
 }
 
@@ -88,7 +89,7 @@ export async function consentAccessFor(imported: ImportedHost): Promise<ConsentA
     origin: null,
     // `fetch` lu à l'appel : l'émetteur de l'instance est une adresse de sa configuration, jamais une saisie.
     fetcher: () => (address, init) => fetch(address, init),
-    accountLabel: async () => imported.title.slice(0, 80).toWellFormed(),
+    consented: async () => ({ label: imported.title.slice(0, 80).toWellFormed(), providerGrant: null }),
     settings: { resource: imported.resource },
     single: true,
     keep: async (sql) => {

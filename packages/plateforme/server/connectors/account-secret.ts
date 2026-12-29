@@ -21,7 +21,7 @@ import { applicationIn, connectorApplicationStates, openConnectorApplication, ty
 import { isConsentBinding } from "../private-connectors/binding"
 import { connectorScopeFor, servedPrivateConnectors } from "../private-connectors/served"
 import type { Tx } from "../sql"
-import { accountAccess } from "./accesses"
+import { accountAccess, applicationMissing, lacksApplication } from "./accesses"
 import { formOwnerKinds } from "./account-owners"
 import { takenBackGuard } from "./account-changes"
 import type { AccountOwner } from "./account-rows"
@@ -30,7 +30,7 @@ import { requiredFields, type AccountCredential, type ConsentApplication, type C
 import { accountMode } from "./modes"
 import { accountMarker, keyRefuser, type CredentialUse, type MarkRemedy } from "./account-marker"
 import type { ConnectWhere } from "./connect-link"
-import { applicationMissing, applicationUnavailable, reconnectRefuser, reconnectSaid } from "./consent-accounts"
+import { applicationUnavailable, reconnectRefuser, reconnectSaid } from "./consent-accounts"
 import { accountFieldNames, hostFieldsOf, readHostFields } from "./host-fields"
 import { linkedIdOf } from "./linked-id"
 import { forgetAfterEntry, requireUnmarkedSession } from "./session-login"
@@ -168,35 +168,37 @@ export async function setAccountSecret(db: PlatformDb, identity: Identity, input
  * base, sans rôle exigé : aucun secret n'y figure. Les connecteurs privés d'une organisation : `orgConnectorAccountForms`.
  */
 export function connectorAccountForms(): ConnectorAccountForm[] {
-  return declaredConnectors().flatMap((declared) => connectorForms(declared.definition.name, declared))
+  return declaredConnectors().flatMap((declared) => {
+    const closed = declared.accesses.filter(lacksApplication).map(({ name }) => name)
+    return connectorForms(declared.definition.name, declared).map((form) => (closed.includes(form.access?.name ?? null) ? { ...form, ready: false as const } : form))
+  })
 }
 
 /**
  * Les formulaires de `connectorAccountForms`, et ceux des connecteurs privés servis à l'organisation de `identity`, sous
  * leur clé : ce que l'écran Connecteurs d'une organisation montre. Un privé à consentement dit aussi l'état de son
- * application OAuth (`application`) : seule `ready` laisse quelqu'un s'y connecter.
+ * application OAuth (`application`) : seule `ready` laisse quelqu'un s'y connecter ; il ne révoque jamais (`consentOf`), donc sans `revocable`.
  */
 export async function orgConnectorAccountForms(db: PlatformDb, identity: Identity): Promise<ConnectorAccountForm[]> {
   const served = await servedPrivateConnectors(db, identity)
   const applications = await connectorApplicationStates(db, identity, served.filter((item) => isConsentBinding(item.origin)))
   const formsOf = ({ key, connector }: (typeof served)[number]) => {
     const application = applications.get(key)
-    return connectorForms(key, connector).map((form) => ({ ...form, ...(application ? { application } : {}) }))
+    return connectorForms(key, connector).map((form) => ({ ...form, revocable: undefined, ...(application ? { application } : {}) }))
   }
   return [...connectorAccountForms(), ...served.flatMap(formsOf)]
 }
 
 /** Les formulaires d'un connecteur déclaré, nommé `connector` (son nom, ou la clé d'un connecteur privé), un par accès. */
 export function connectorForms(connector: string, declared: DeclaredConnector | null): ConnectorAccountForm[] {
-  return (declared?.accesses ?? []).flatMap(({ name, label: accessLabel, definition, auth, hostedLinks, probe }) => {
+  return (declared?.accesses ?? []).flatMap(({ name, label: accessLabel, definition, auth, hostedLinks, probe, consentNotice }) => {
       const ownerKinds = formOwnerKinds(definition)
       if (ownerKinds.length === 0) return []
       return [
         {
-          connector,
-          label: definition.label,
+          connector, label: definition.label,
           ...(name !== null && accessLabel !== null ? { access: { name, label: accessLabel } } : {}),
-          consent: definition.auth.kind === "oauth2_user",
+          consent: definition.auth.kind === "oauth2_user", ...(consentNotice ? { consentNotice } : {}), ...(auth.kind === "user_consent" && auth.revoke !== null ? { revocable: true as const } : {}),
           ...(definition.accountIdentity ? { hosted: { ready: hostedLinks !== null } } : {}),
           ownerKinds,
           // La sonde à blanc refuse un mot de passe (`probe.ts`), et l'écran l'essaierait à chaque sortie de champ.

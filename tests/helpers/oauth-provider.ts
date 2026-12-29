@@ -12,7 +12,11 @@ export type ProviderAnswer = { status: number; body: unknown }
 export type ProviderOptions = {
   /** L'application que l'adresse du jeton reconnaît. */
   application: { clientId: string; clientSecret: string }
+  /** Un second client du même groupe : une révocation emporte aussi ses jetons. */
+  second?: { clientId: string; clientSecret: string }
   tokenUrl: string
+  /** L'adresse où une autorisation se révoque entière, tous ses jetons d'un coup ; absente : 401 comme toute adresse sans jeton. */
+  revokeUrl?: string
   /** Ce que le tiers rend au porteur d'un jeton d'accès valide ; `undefined` : 404. */
   resources: (url: string, who: string) => unknown
   /** Les droits que rend l'adresse du jeton. */
@@ -42,7 +46,8 @@ export function oauthProvider(options: ProviderOptions) {
   }
 
   const token = (form: URLSearchParams): ProviderAnswer => {
-    if (form.get("client_id") !== application.clientId || form.get("client_secret") !== application.clientSecret) return { status: 401, body: { error: "invalid_client" } }
+    const known = [application, options.second].some((client) => client && form.get("client_id") === client.clientId && form.get("client_secret") === client.clientSecret)
+    if (!known) return { status: 401, body: { error: "invalid_client" } }
     if (form.get("grant_type") === "authorization_code") {
       const code = codes.get(form.get("code") ?? "")
       codes.delete(form.get("code") ?? "")
@@ -56,8 +61,17 @@ export function oauthProvider(options: ProviderOptions) {
     return issue(who)
   }
 
+  const revoke = (form: URLSearchParams): ProviderAnswer => {
+    const token = form.get("token") ?? ""
+    const who = refresh.get(token) ?? access.get(token)
+    if (who === undefined) return { status: 400, body: { error: "invalid_token" } }
+    for (const kept of [access, refresh]) for (const [key, owner] of kept) if (owner === who) kept.delete(key)
+    return { status: 200, body: {} }
+  }
+
   const answer = (request: ProviderRequest): ProviderAnswer => {
     sent.push(request)
+    if (options.revokeUrl !== undefined && request.url === options.revokeUrl) return revoke(new URLSearchParams(request.body))
     if (request.url === options.tokenUrl) return token(new URLSearchParams(request.body))
     const who = access.get((request.authorization ?? "").replace(/^Bearer /, ""))
     if (!who || unauthorizedOnce) {
