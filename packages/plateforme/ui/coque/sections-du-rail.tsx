@@ -36,7 +36,7 @@ import { useRailFolds, type RailFolds } from "./use-rail-folds"
 
 /** Où se range ce qu'on crée à la racine d'une section : le haut de l'arbre, le dossier de l'équipe, l'espace de la personne. */
 function racineDe(section: SectionCle, handle: string | null): string | null {
-  if (section.cle !== PERSO) return section.cle
+  if (section.cle !== PERSO) return section.dossier ?? section.cle
   return handle === null ? null : `${PERSO}/${handle}`
 }
 

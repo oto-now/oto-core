@@ -46,6 +46,7 @@ async function refuseStructure(db: PlatformDb, identity: Identity, node: NodeRow
     space: "a personal space",
     context: "a Contexte",
     team: "the folder of a team",
+    holder: "a folder that holds the folder of a team",
   }
   throw new PlatformError("invalid_arguments", `${node.path} cannot be duplicated: it is ${what[structure.kind]}. Duplicate the pages inside it instead.`)
 }

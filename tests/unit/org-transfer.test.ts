@@ -324,7 +324,8 @@ describe("TABLES (carte des tables)", () => {
         .filter((target) => names.indexOf(target) === -1 || names.indexOf(target) > names.indexOf(spec.name))
         .map((target) => `${spec.name} -> ${target}`),
     )
-    expect(late).toEqual([])
+    // Le dossier d'une équipe s'insère après elle, dont il est le contenu : sa clé ne se vérifie qu'à la fin de la transaction (#445).
+    expect(late).toEqual(["teams -> nodes"])
   })
 })
 
@@ -481,6 +482,20 @@ describe("planImport, every person present", () => {
   it("should leave closed invitations and the one for a member's address (AC13, HN-E09S04-13)", () => {
     expect(plan.rows.invitations.map((row) => row.email)).toEqual(["new@example.test"])
     expect(plan.closedInvitations).toBe(5)
+  })
+
+  it("should give a team its folder under its new id, and refuse an import that would leave the folder behind (#445)", () => {
+    const placed = (folder: string) => {
+      const file = exportDoc(ids, { formerMember: true })
+      file.tables.teams = file.tables.teams.map((row) => (row.id === ids.ventes ? { ...row, root_node_id: folder } : row))
+      return () => planImport(file, { people: samePeople(file), org: TARGET, now: NOW })
+    }
+    const imported = placed(ids.liens)().rows
+    const folder = imported.nodes.find((row) => row.id === imported.teams[0].root_node_id)
+    expect(folder?.path).toBe(doc.tables.nodes.find((row) => row.id === ids.liens)?.path)
+    expect(folder?.id).not.toBe(ids.liens)
+    // L'espace de Carol, absente de la cible, part avec elle.
+    expect(placed(ids.carolSpace)).toThrow("Le dossier de l'équipe ventes")
   })
 
   it("should carry the teams of an imported invitation under its new id, and leave those of a closed one with it", () => {

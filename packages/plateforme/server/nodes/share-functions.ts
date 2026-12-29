@@ -277,7 +277,6 @@ function withPassNotice(context: FunctionContext, view: NodeRulesView, { subject
 
 /** L'équipe dont `path` est le dossier (`teams.root_node_id`), et ses membres ; `null` pour tout autre nœud. */
 async function teamFolderAt(context: FunctionContext, path: string): Promise<{ id: string; name: string; members: Set<string> } | null> {
-  if (path.includes("/")) return null
   return inTransaction(context.db, "node.share: team folder", async (sql) => {
     const [team] = await sql<{ id: string; name: string }[]>`
       select t.id, t.name from platform.teams t join platform.nodes f on f.id = t.root_node_id

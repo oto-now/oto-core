@@ -20,6 +20,7 @@ export function teamViews(identity: Identity, roster: { teams: RosterTeam[]; mem
     id: team.id,
     slug: team.slug,
     name: team.name,
+    folder: team.folder,
     leadName:
       leadNames(
         roster.memberships.filter((link) => link.teamId === team.id && link.role === "lead").map((link) => link.userId),

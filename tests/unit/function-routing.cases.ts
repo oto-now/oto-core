@@ -106,6 +106,7 @@ export const FUNCTION_ROUTING_CASES: FunctionRoutingCase[] = [
     ["les réponses au formulaire Typeform", "typeform.list_responses"],
     ["compte les lignes du tableau par statut", "table.aggregate"],
     ["crée une équipe", "team.create"],
+    ["transforme ce dossier en équipe", "team.from_folder"],
     ["déplace la page dans un autre dossier", "node.move"],
   ]),
   ...written("negative", [

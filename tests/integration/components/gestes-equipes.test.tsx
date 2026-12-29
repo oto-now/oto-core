@@ -39,8 +39,8 @@ const MEMBRES: MemberView[] = [
 ]
 
 const EQUIPES: TeamView[] = [
-  { id: SUPPORT, slug: "support", name: "Support", leadName: null, members: [{ userId: CLAIRE, name: "Claire Morel", email: "claire@demo.test", role: "member" }] },
-  { id: VENTES, slug: "ventes", name: "Ventes", leadName: "Claire Morel", members: [{ userId: CLAIRE, name: "Claire Morel", email: "claire@demo.test", role: "lead" }] },
+  { id: SUPPORT, slug: "support", name: "Support", folder: "support", leadName: null, members: [{ userId: CLAIRE, name: "Claire Morel", email: "claire@demo.test", role: "member" }] },
+  { id: VENTES, slug: "ventes", name: "Ventes", folder: "ventes", leadName: "Claire Morel", members: [{ userId: CLAIRE, name: "Claire Morel", email: "claire@demo.test", role: "lead" }] },
 ]
 
 const EN_ATTENTE = { id: INVITATION, email: "new@demo.test", role: "member" as const, teamIds: [], invitedBy: ADA, expiresAt: "2026-10-01T10:00:00Z" }
@@ -682,7 +682,7 @@ describe("focus after a gesture that takes its trigger away (AC20, accessibility
 
   it("should give both triggers of the checkbox menu the rounded border of a list of choices, the menu unchanged (E05-S11, AC-21)", () => {
     const ACHATS = "7c2e4b1a-5d6f-4a7b-8c9d-0e1f2a3b4c5d"
-    const achats: TeamView = { id: ACHATS, slug: "achats", name: "Achats", leadName: null, members: [] }
+    const achats: TeamView = { id: ACHATS, slug: "achats", name: "Achats", folder: "achats", leadName: null, members: [] }
     const claireEnTrois = { ...MEMBRES[1], teams: [{ id: ACHATS, name: "Achats", role: "member" as const }, ...MEMBRES[1].teams] }
     rendre({ membres: { data: [MEMBRES[0], claireEnTrois] }, equipes: { data: [achats, ...EQUIPES] } })
 
@@ -698,7 +698,7 @@ describe("focus after a gesture that takes its trigger away (AC20, accessibility
   it("should give the focus to the people table once a team unchecked from « +n » leaves the person two teams, the « +n » leaving", async () => {
     fetchMock.mockResolvedValue(reponse(200, { data: {} }))
     const ACHATS = "7c2e4b1a-5d6f-4a7b-8c9d-0e1f2a3b4c5d"
-    const achats: TeamView = { id: ACHATS, slug: "achats", name: "Achats", leadName: null, members: [] }
+    const achats: TeamView = { id: ACHATS, slug: "achats", name: "Achats", folder: "achats", leadName: null, members: [] }
     const claireEnTrois = { ...MEMBRES[1], teams: [{ id: ACHATS, name: "Achats", role: "member" as const }, ...MEMBRES[1].teams] }
     const vue = rendre({ membres: { data: [MEMBRES[0], claireEnTrois] }, equipes: { data: [achats, ...EQUIPES] } })
 

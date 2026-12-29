@@ -111,6 +111,23 @@ const SCENARIOS: { name: string; rules: RuleSpec[] }[] = [
   },
 ]
 
+/** Les règles autour d'une équipe rangée en profondeur : au-dessus de son dossier (sans effet dedans), dessus, dessous. */
+const DEEP_TEAM: { name: string; rules: RuleSpec[] }[] = [
+  { name: "team in place, no rule", rules: [] },
+  {
+    name: "team in place, rules above, on and under its folder",
+    rules: [
+      { node: "guide", org: true, level: "write" },
+      { node: "ventes", team: "support", level: "manage" },
+      { node: "ventes", user: "marc", level: "write" },
+      { node: "ventes/devis", org: true, level: "read" },
+      { node: "ventes/devis", user: "lea", level: "none" },
+      { node: "ventes/devis/modele", team: "ventes", level: "write" },
+      { node: "ventes/devis/modele", user: "claire", level: "none" },
+    ],
+  },
+]
+
 describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_REASON})`, () => {
   let seed: SeededData
   let ref: ReferenceOrgSql
@@ -141,17 +158,22 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
   }
 
 
+  /** La session de chaque personne, son identité (ses équipes) relue de la base. */
+  async function openSessions(): Promise<void> {
+    for (const who of WHO) {
+      const person = ref.people[who]
+      const db = asCaller(person.id, person.email)
+      sessions.set(who, { db, identity: await resolveIdentity(db, ref.org.host, { userId: person.id, email: person.email }) })
+    }
+  }
+
   beforeAll(async () => {
     seed = seedWithAdmin()
     ref = await seedReferenceOrg(seed)
     nodes = (await seed.admin<{ id: string; path: string }[]>`select id, path from platform.nodes where org_id = ${ref.org.id} order by path`).map(
       (row) => ({ id: row.id, name: row.path }),
     )
-    for (const who of WHO) {
-      const person = ref.people[who]
-      const db = asCaller(person.id, person.email)
-      sessions.set(who, { db, identity: await resolveIdentity(db, ref.org.host, { userId: person.id, email: person.email }) })
-    }
+    await openSessions()
   }, SETUP_TIMEOUT)
 
   afterAll(async () => {
@@ -168,6 +190,33 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
         const ids = await ref.addRules(scenario.rules)
         try {
           for (const personGaps of await Promise.all(WHO.map((who) => gapsOf(scenario.name, who)))) gaps.push(...personGaps)
+        } finally {
+          if (ids.length > 0) await seed.admin`delete from platform.access_rules where id in ${seed.admin(ids)}`
+        }
+      }
+      expect(gaps).toEqual([])
+    },
+    PARITY_TIMEOUT,
+  )
+
+  // Le plancher : la profondeur du dossier de l'équipe pour ce qu'il contient, 1 ailleurs (#445). Un contenu de l'équipe
+  // rangé hors de son dossier (`ventes/zone`, passé à elle) et un contenu d'une autre rangé dessous comptent comme avant.
+  it(
+    "should agree on a team whose folder lies deeper, for every couple",
+    async () => {
+      const [team] = await seed.admin<{ id: string }[]>`
+        insert into platform.teams (org_id, slug, name, root_node_id)
+        select org_id, 'devis_france', 'Devis France', id from platform.nodes where org_id = ${ref.org.id} and path = 'ventes/devis' returning id`
+      await seed.admin`
+        update platform.nodes set owner_kind = 'team', owner_team_id = ${team.id}
+         where org_id = ${ref.org.id} and path in ('ventes/devis', 'ventes/devis/modele', 'ventes/zone')`
+      await seed.admin`insert into platform.team_members (team_id, user_id, role) values (${team.id}, ${ref.people.paul.id}, 'member')`
+      await openSessions()
+      const gaps: string[] = []
+      for (const scenario of [...DEEP_TEAM, ...SCENARIOS]) {
+        const ids = await ref.addRules(scenario.rules)
+        try {
+          for (const personGaps of await Promise.all(WHO.map((who) => gapsOf(`deep, ${scenario.name}`, who)))) gaps.push(...personGaps)
         } finally {
           if (ids.length > 0) await seed.admin`delete from platform.access_rules where id in ${seed.admin(ids)}`
         }

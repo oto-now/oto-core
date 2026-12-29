@@ -282,6 +282,11 @@ describe.skipIf(!sqlConfigured || accountFieldsPending)(
         values (${source.id}, 'mail', 'org', 'Coffre', 'simule', ${cipher})`
       await fx.makeStaff(staff.id)
       await fx.grantPlatformAccess(source.id, staff.id, e2e.id)
+      // Une équipe dont le dossier n'est pas à l'adresse de son slug (#445) : l'export le porte, l'import le retrouve.
+      const atelier = await fx.createNode(source.id, { parentId: conseil, path: "conseil/atelier", title: "Atelier" })
+      const [surPlace] = await admin<{ id: string }[]>`
+        insert into platform.teams (org_id, slug, name, root_node_id) values (${source.id}, 'atelier_france', 'Atelier France', ${atelier}) returning id`
+      await admin`update platform.nodes set owner_kind = 'team', owner_team_id = ${surPlace.id} where id = ${atelier}`
       await addJournal({ ventes, grille, account })
       // Une invitation en attente, importée (AC13) ; le filtre des invitations closes est prouvé par
       // `planImport` en unitaire.
@@ -508,6 +513,16 @@ describe.skipIf(!sqlConfigured || accountFieldsPending)(
       expect(links.find((row) => row.target_path === "conseil/grille_tarifaire")?.target_node_id).toBe(grille?.id)
       expect(links.find((row) => row.target_path === `private/${qHandle}`)?.target_node_id).toBe(node(copyDoc, `private/${qHandle}`)?.id)
       expect(blocks.find((row) => row.key === "P-099")).toMatchObject({ claimed_by: "agent-test", claimed_by_user: e2e.id, lease_until: expect.any(String) })
+    })
+
+    it("should import a team in place on its own folder, not at the address of its slug (#445)", async () => {
+      const team = await one(admin<{ id: string; folder: string; own: boolean }[]>`
+        select t.id, n.path as folder, n.owner_team_id = t.id as own from platform.teams t join platform.nodes n on n.id = t.root_node_id
+         where t.org_id = ${copy.id} and t.slug = 'atelier_france'`, "atelier_france")
+      expect(team).toMatchObject({ folder: "conseil/atelier", own: true })
+      const under = await admin<{ path: string; own: boolean }[]>`
+        select path, owner_team_id = ${team.id} as own from platform.nodes where org_id = ${copy.id} and (starts_with(path, 'atelier_france') or starts_with(path, 'conseil/atelier')) order by path`
+      expect(under.map((row) => ({ ...row }))).toEqual([{ path: "conseil/atelier", own: true }, { path: "conseil/atelier/contexte", own: true }])
     })
 
     it("AC7 — should publish the imported draft by the administration connection: revision + 1, draft blocks published", async () => {
