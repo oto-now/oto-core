@@ -97,7 +97,7 @@ Base locale, données inventées, un seul processus ; en production, la distance
 
 ### Dates et auteur d'origine
 
-Un arbre importé porte la date et l'auteur de l'import. Quand un espace entier est repris d'une autre plateforme, un suivi dans le temps devient faux. L'import d'un administrateur garde donc ce que la source en disait, à part (`server/nodes/origins.ts`, `20261228043000`).
+Un arbre importé porte la date et l'auteur de l'import. Quand un espace entier est repris d'une autre plateforme, un suivi dans le temps devient faux. L'import d'un administrateur garde donc ce que la source en disait, à part (`server/nodes/origins.ts`, `20261229101500`).
 
 - **Dans le format** : version 2 du pivot. Un nœud et une ligne de tableau portent un `origin` facultatif `{ created_at, updated_at, created_by, updated_by }`, chaque champ facultatif, un au moins. Dates ISO 8601 avec fuseau, jamais à venir, la modification jamais avant la création. Auteurs : le nom affiché, 200 caractères au plus, gardé sous une seule écriture (accents composés, une espace entre deux mots) ; « @ », un caractère de contrôle ou un caractère invisible le font refuser. Une valeur fausse refuse tout le fichier avant la première écriture, avec son champ. Une source en version 1 qui porte un `origin` est refusée. L'import lit les deux versions ; l'export écrit la version 1, sans origine.
 - **Ordre des pages** : celui de `nodes`. L'import crée les pages dans cet ordre, et une page créée se range au bout de ses sœurs : aucun champ de position.

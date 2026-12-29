@@ -320,7 +320,7 @@ async function seedRows(fx: LocalFixtures, admin: TestSql, of: { b: Place; peopl
   await admin`insert into platform.node_shares (org_id, node_id, created_by) values (${b.id}, ${table}, ${people.b.id})`
   // Une vue du tableau de B à l'écran (1.4.13) : une ligne par page, personne et jour.
   await admin`insert into platform.node_views (org_id, node_id, user_id) values (${b.id}, ${table}, ${people.b.id})`
-  // L'origine du tableau de B et de ses lignes, reprises d'une autre plateforme (`20261228043000`) : écrite par les fonctions de l'import seules.
+  // L'origine du tableau de B et de ses lignes, reprises d'une autre plateforme (`20261229101500`) : écrite par les fonctions de l'import seules.
   await admin`insert into platform.node_origins (node_id, created_at, created_by, revision) values (${table}, now(), 'Ancien outil de B', 1)`
   await admin`
     insert into platform.row_origins (block_id, created_at, created_by, revision)

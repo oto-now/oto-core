@@ -59,13 +59,13 @@ describe.skipIf(!ready || privatePending)(privateFolderSuite(ready ? SUITE : `${
         { name: "connector_activations_delete_admin" },
         // La lecture fermée de la file des objets à retirer du stockage (`20261222165359`), comme celle du lexique.
         { name: "file_removals_select_none" },
-        // Les trois tables de l'équipe plateforme (`20261229100000`), qu'aucune session ne lit.
+        // Les trois tables de l'équipe plateforme (`20261229101500`), qu'aucune session ne lit.
         { name: "former_platform_staff_select_none" },
         { name: "lexicon_select_none" },
         { name: "node_views_delete_expired" },
         { name: "orgs_delete_admin" },
         { name: "platform_orgs_select_none" },
-        // Le second facteur exigé (`20261228203000`), que `second_factor_since` seule lit.
+        // Le second facteur exigé (`20261229101500`), que `second_factor_since` seule lit.
         { name: "second_factor_orgs_select_none" },
         { name: "staff_closed_connectors_select_none" },
         // La lecture fermée du grand livre de la clé de l'hôte (`20261217105132`), comme celle du lexique.

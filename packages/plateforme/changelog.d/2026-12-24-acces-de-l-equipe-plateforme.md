@@ -1,6 +1,0 @@
-### Hosts
-- Migration `20261229100000`. A platform access now ends after 7 days and is renewed; accesses already open keep no end date until you run `oto-platform access date`. `oto-platform access open` reopens an ended access.
-- Breaking, admin MCP: `reason` is required on `admin_org create` and `admin_org grant_access`; `admin_email` is optional on `create` and no longer accepts yourself nor a platform team colleague. Mark the organisations of your own team first with `oto-platform access own-org`.
-- The platform team can no longer use, list or manage the Google accounts of an organisation, a private connector that reaches Google included, even when one of its administrators invited them; nor can someone who has left the team. `oto-platform access leave` removes a colleague, closes their accesses and lists the seats they keep.
-- In the organisation of a client, the platform team only invites or promotes its first administrator, one at a time; anyone else is refused, in the database too: ask an administrator of that organisation. It neither removes nor demotes the last administrator who is not of the team.
-- The admin journal can be read by the platform team only, in the database too.
