@@ -255,6 +255,9 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     // Ce que la notice et le manifeste disent des secrets, et la clé écrite dans une page, comptée sans être située.
     const said = "Les secrets enregistrés par oto n’y sont pas ; ceux écrits dans vos contenus y sont, changez-les."
     expect(files["LISEZ-MOI.md"].toString()).toContain(said)
+    // Les fichiers que l'export laisse (temporaires, envoi inachevé) sont annoncés.
+    expect(manifest.laisse.fichiers).toMatch(/^Les fichiers temporaires.*n’est pas allé au bout\.$/)
+    expect(files["LISEZ-MOI.md"].toString()).toContain(`- ${manifest.laisse.fichiers}`)
     expect(manifest.secrets).toEqual({ avis: said, formes_reconnues_dans_les_contenus: 2 })
     expect([printed.join("\n"), JSON.stringify(manifest), files["LISEZ-MOI.md"].toString()].filter((text) => text.includes(WRITTEN_KEY))).toEqual([])
   })
