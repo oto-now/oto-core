@@ -126,6 +126,29 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
       expect((await transfer(closed, "ada", everyone.path, "org")).outcome).toEqual({ changed: 1 })
     })
 
+    it("should keep the folder of a team and its Contexte with the team, for its lead and the administrator, and let a Contexte be given back to its parent", async () => {
+      // Une organisation à soi : le Contexte de Ventes y perd un instant son équipe.
+      const own = await seedReferenceOrg(seed)
+      const [context] = await seed.admin<{ id: string }[]>`select id from platform.nodes where org_id = ${own.org.id} and path = 'ventes/contexte'`
+      const refusals = [
+        await transfer(own, "claire", "ventes", `user:${own.people.claire.email}`),
+        await transfer(own, "ada", "ventes", "org"),
+        await transfer(own, "ada", "ventes", "team:support"),
+        await transfer(own, "ada", "ventes", "inherit"),
+        await transfer(own, "ada", "ventes/contexte", "org"),
+        await transfer(own, "claire", "ventes/contexte", `user:${own.people.claire.email}`),
+      ]
+      expect(refusals.map((refusal) => refusal.outcome)).toEqual([
+        ...Array(4).fill({ code: "invalid_arguments", message: "The owner of ventes cannot change: it is the folder of team Ventes; transfer the pages inside it instead." }),
+        ...Array(2).fill({ code: "invalid_arguments", message: "The owner of ventes/contexte cannot change: a Contexte belongs to the space it describes." }),
+      ])
+      expect(refusals.flatMap((refusal) => refusal.writes)).toEqual([])
+
+      await seed.admin`update platform.nodes set owner_kind = 'org', owner_team_id = null, owner_user_id = null where id = ${context.id}`
+      expect((await transfer(own, "ada", "ventes/contexte", "inherit")).outcome).toEqual({ changed: 1 })
+      expect((await ownerColumns(context.id)).owner_team_id).toBe(own.id(TEAMS.ventes.id))
+    })
+
     it("should refuse giving a node back to a parent its manager does not write, and let whoever writes the parent", async () => {
       // Une page de Support rangée sous `ventes` : Paul la gère (responsable de Support) sans écrire dans Ventes.
       const [refused, given] = [await page(closed, { kind: "team", team: "support" }), await page(closed, { kind: "team", team: "support" })]

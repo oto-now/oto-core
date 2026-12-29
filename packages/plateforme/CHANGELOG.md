@@ -99,6 +99,7 @@ Version 1.0.0 describes the whole package; each later version lists what it chan
 - `SupervisedOrg` is now `SupervisedDetails | WithheldOrg`: to a caller without a second factor, an organisation that requires it is only named. Check `withheld` before reading its figures.
 - `PLATFORM_STAFF_SECOND_FACTOR=1` demands it from the platform team wherever it enters: organisations, admin MCP, cell status. Off by default. Have every member of the team enrol, with backup codes, and sign in again before you turn it on; remove it and restart to lift it without signing in. Call `checkStaffSecondFactor()` when your host starts: it throws on any other value, or without the claim.
 - Migrations: part 6 of `20261229101500_v3_6_0.sql` (written as `20261228203000_platform_second_facteur_exige.sql`) adds `second_factor_orgs`, `second_factor_since` and `set_second_factor`: without it, every request fails. Do not turn the requirement on for any organisation until every instance serves this version.
+- `transferOwner` and `changeSpace` refuse the folder of a team (reason `team_folder`) and a Contexte (reason `context`): they keep their space. A Contexte may only go back to its parent (`inherit`). No migration.
 
 ## 3.5.0 — 2026-12-22
 

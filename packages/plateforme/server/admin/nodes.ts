@@ -26,6 +26,7 @@ import { memberDirectory } from "../directory"
 import { changedMeanwhile, inTransaction, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { findNode, parentPath, type NodeRow } from "../nodes/lookup"
+import { structureOf } from "../nodes/move"
 import { heirsIn, refuseDestination, sameSpaceHeirs, unmanagedRefusal } from "../nodes/space-pass"
 import { ownerOf, refuseOthersPrivateSpace } from "../nodes/view"
 import { readRef, resolveRef, type ResolvedRef } from "./context"
@@ -85,6 +86,18 @@ function refuseStructure(path: string): void {
   if (/^private\/[^/]+$/.test(path)) throw new PlatformError("invalid_arguments", `The owner of ${path} cannot change: it is a personal space.`)
 }
 
+/**
+ * Le dossier d'une équipe et un Contexte gardent leur espace : l'équipe y lit ses pages et son Contexte, et un transfert les
+ * lui retirerait avec tout ce qui le suit. Reste permis ce qui remet un Contexte à sa place : le rendre à son parent
+ * (`inherit`).
+ */
+async function refuseTeamStructure(db: PlatformDb, identity: Identity, node: NodeRow, asked: ResolvedRef): Promise<void> {
+  const structure = await structureOf(db, identity, node)
+  const cannot = (why: string, reason: string) => new PlatformError("invalid_arguments", `The owner of ${node.path} cannot change: ${why}`, { reason })
+  if (structure?.kind === "context" && asked.kind !== "inherit") throw cannot("a Contexte belongs to the space it describes.", "context")
+  if (structure?.kind === "team") throw cannot(`it is the folder of team ${structure.team}; transfer the pages inside it instead.`, "team_folder")
+}
+
 /** Le propriétaire explicite demandé : `null` pour `inherit`, qui écrit celui du parent (H52). */
 function explicitOwner(ref: ResolvedRef): Owner | null {
   if (ref.kind === "inherit") return null
@@ -102,7 +115,7 @@ function sameOwner(node: NodeRow, owner: Owner | null): boolean {
  * Les refus dans l'ordre d'AC4, avant toute écriture : `owner` mal formé, racine, nœud inconnu ou
  * invisible (H68 : un espace personnel est introuvable pour l'administrateur, H61, H66), `private` ou un
  * espace personnel, gestion, nœud du Privé d'une autre personne (`refuseOthersPrivateSpace`), équipe ou personne
- * inconnue, espace qui le reçoit sans l'écriture ; puis ce qui change.
+ * inconnue, dossier d'une équipe ou Contexte, espace qui le reçoit sans l'écriture ; puis ce qui change.
  */
 async function decide(db: PlatformDb, identity: Identity, input: TransferInput): Promise<Decided> {
   const ref = readRef(ownerRefSchema, input.owner)
@@ -121,6 +134,7 @@ async function decide(db: PlatformDb, identity: Identity, input: TransferInput):
   const [current, inherited] = await Promise.all([ownerOf(db, node.id), owner ? null : ownerOf(db, parent.id)])
   const unchanged = sameOwner(node, owner ?? inherited)
   // Le même propriétaire ne change pas d'espace : rien à juger, rien à écrire.
+  if (!unchanged) await refuseTeamStructure(db, identity, node, resolved)
   if (!unchanged) await refuseDestination(db, identity, node, { resolved, parent: parent.path })
   const [before, after, levels] = await Promise.all([ownerDescription(db, identity, current), ownerDescription(db, identity, owner ?? inherited), sameSpaceHeirs(db, identity, node)])
   const { heirs } = levels

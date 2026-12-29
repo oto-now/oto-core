@@ -145,6 +145,6 @@ export const CHANGEMENT_D_ESPACE = {
     forbidden:
       "Ce changement d'espace vous est refusé : il faut gérer ce contenu et chacune de ses sous-pages du même espace, et pouvoir écrire dans l'espace choisi.",
     not_found: "Ce contenu ou cet espace n'existe plus ou ne vous est plus partagé.",
-    invalid_arguments: "Ce contenu ne change pas d'espace : la racine, Privé et un espace personnel restent à leur place.",
+    invalid_arguments: "Ce contenu ne change pas d'espace : la racine, Privé, un espace personnel, le dossier d'une équipe et un Contexte gardent le leur.",
   },
 } as const
