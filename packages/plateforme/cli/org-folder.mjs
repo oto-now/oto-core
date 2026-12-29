@@ -115,7 +115,7 @@ const ABOUT = {
   sim_outbox: 'les envois simulés',
   feedback: 'les retours envoyés',
   usage_ledger: 'le relevé de consommation des connecteurs, sans montant',
-  node_views: 'les consultations : le total par jour des pages que trois personnes au moins ont lues, sans dire qui',
+  node_views: 'les consultations : le total par page et par jour, si trois personnes au moins l’ont lue ce jour-là, sans dire qui',
   journal: 'le journal des appels',
 }
 

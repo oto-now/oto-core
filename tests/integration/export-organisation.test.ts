@@ -121,14 +121,15 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     await admin`update platform.private_connector_applications set client_secret_ciphertext = ${`v2:${SECRET_WORD}`} where org_id = ${a.org.id}`
     await admin`update platform.host_apis set refused_address = ${`https://${SECRET_WORD}.example.test`}, etag = ${SECRET_WORD}, address = 'https://api.example.test/openapi.json', document = '{"openapi": "3.1.0"}'::jsonb, version = '1', served_at = now() where org_id = ${a.org.id}`
     // Le relevé : un appel d'Ada par son compte personnel, arrêté, et un appel de Léa en cours. Les consultations : une page partagée lue par trois
-    // personnes, une par deux, et une page privée lue par trois. Les retours : ceux d'Ada, dans les deux organisations.
+    // personnes un jour et par deux un autre, une page lue par trois à des jours différents, une page privée lue par trois. Les retours : ceux d'Ada, dans les deux organisations.
     await admin`
       insert into platform.usage_ledger (call_id, org_id, user_id, account_id, connector, function, unit, worst, quantity, state, settled_from, expires_at, settled_at, client_key_bypassed)
       values (gen_random_uuid(), ${a.org.id}, ${a.people.ada.id}, ${ada.account}, 'mail', 'mail.ada', 'requests', 71234, 3, 'settled', 'worst_case', now(), now(), true),
              (gen_random_uuid(), ${a.org.id}, ${a.people.lea.id}, ${ada.account}, 'mail', 'mail.lea', 'requests', 71234, 71234, 'held', null, now() + interval '1 hour', null, false)`
     await admin`
       insert into platform.node_views (org_id, node_id, user_id, day, views)
-      values (${a.org.id}, ${page}, ${a.people.ada.id}, '2026-03-02', 4), (${a.org.id}, ${page}, ${a.people.lea.id}, '2026-03-02', 5), (${a.org.id}, ${a.nodes.faq}, ${a.people.ada.id}, '2026-03-02', 6), (${a.org.id}, ${a.nodes.faq}, ${a.people.lea.id}, '2026-03-03', 7),
+      values (${a.org.id}, ${page}, ${a.people.ada.id}, '2026-03-02', 4), (${a.org.id}, ${page}, ${a.people.lea.id}, '2026-03-02', 5), (${a.org.id}, ${a.nodes.faq}, ${a.people.ada.id}, '2026-03-02', 6), (${a.org.id}, ${a.nodes.faq}, ${a.people.lea.id}, '2026-03-03', 7), (${a.org.id}, ${a.nodes.faq}, ${a.people.claire.id}, '2026-03-04', 8),
+             (${a.org.id}, ${page}, ${a.people.claire.id}, '2026-03-02', 1), (${a.org.id}, ${page}, ${a.people.claire.id}, '2026-03-05', 1), (${a.org.id}, ${page}, ${a.people.lea.id}, '2026-03-05', 1),
              (${a.org.id}, ${ada.nodes[0]}, ${a.people.ada.id}, '2026-03-02', 6), (${a.org.id}, ${ada.nodes[0]}, ${a.people.lea.id}, '2026-03-02', 6), (${a.org.id}, ${ada.nodes[0]}, ${a.people.claire.id}, '2026-03-02', 6)`
     await admin`insert into platform.feedback (org_id, user_id, type, text, number) values (${a.org.id}, ${a.people.ada.id}, 'gap', ${PRIVATE_WORD}, 0), (${b.org.id}, ${a.people.ada.id}, 'gap', ${OTHER_WORD}, 0)`
     for (const id of ada.files) objects.set(`${a.org.id}/${id}`, Buffer.from(PRIVATE_WORD))
@@ -253,9 +254,8 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     expect(of("mail.create_draft")?.account_id).toEqual(expect.any(String))
     expect(files["donnees/usage_ledger.jsonl"].toString()).not.toContain("71234")
     const views = rowsIn(files, "node_views")
-    expect(views.filter((row) => row.day === "2026-03-02")).toEqual([{ org_id: a.org.id, node_id: page, day: "2026-03-02", views: 9 }])
-    // Ni la page que deux personnes seulement ont lue, ni la page privée, même lue par trois.
-    expect([...new Set(views.map((row) => row.node_id))]).toEqual([page])
+    expect(views).toEqual([{ org_id: a.org.id, node_id: page, day: "2026-03-02", views: 10 }])
+    // Ni le jour où deux personnes seulement ont lu cette page, ni la page que trois ont lue des jours différents, ni la page privée.
     expect(manifestIn(files).lignes.node_views).toBe(views.length)
   })
 

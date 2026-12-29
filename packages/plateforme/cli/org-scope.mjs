@@ -90,12 +90,13 @@ function followed(/** @type {Sql} */ sql, /** @type {string} */ column, /** @typ
   return sql`${at} in (select f.id from ${sql(`platform.${kind}`)} f where f.node_id = any(${scope.nodes}::uuid[]))`
 }
 
-/** Assez de personnes différentes pour qu'aucune ne se reconnaisse dans un total (`GROUPED`). */
+/** Assez de personnes différentes dans chaque total pour qu'aucune ne s'y reconnaisse (`GROUPED`). */
 function enoughPeople(/** @type {Sql} */ sql, /** @type {ExportedTable} */ table, /** @type {Scope} */ scope) {
-  const { each, atLeast } = GROUPED[table.name]
-  return sql`and t.${sql(each)} in (
-    select v.${sql(each)} from ${sql(`platform.${table.name}`)} v where v.org_id = ${scope.org}
-     group by v.${sql(each)} having count(distinct v.user_id) >= ${atLeast})`
+  const { by, atLeast } = GROUPED[table.name]
+  const group = (/** @type {string} */ from) => by.map((column) => sql`${sql(from)}.${sql(column)}`).reduce((list, one) => sql`${list}, ${one}`)
+  return sql`and (${group('t')}) in (
+    select ${group('v')} from ${sql(`platform.${table.name}`)} v where v.org_id = ${scope.org}
+     group by ${group('v')} having count(distinct v.user_id) >= ${atLeast})`
 }
 
 /** L'adresse d'une page dans l'export. `id`, `path` : ses colonnes. */

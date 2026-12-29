@@ -145,7 +145,7 @@ export const EXPORTED = [
     refs: { org_id: 'orgs', account_id: 'accounts' },
     load: { left: 'l’instance d’arrivée n’a rien servi de ce passé' },
   }),
-  // Les consultations, additionnées par page et par jour, des seules pages que plusieurs personnes ont lues (`GROUPED`).
+  // Les consultations, additionnées par page et par jour, des seuls jours où plusieurs personnes l'ont lue (`GROUPED`).
   table('node_views', {
     key: ['org_id', 'node_id', 'user_id', 'day'],
     columns: cols('org_id node_id day views'),
@@ -162,11 +162,11 @@ export const EXPORTED = [
 export const ONLY = { files: { column: 'status', value: 'ready' } }
 
 /**
- * Les tables dont seul un total part : une ligne par groupe, et seulement pour ce (`each`) que `atLeast` personnes
- * différentes ont lu : moins nombreuses, elles se reconnaîtraient.
- * @type {Record<string, { by: string[], sum: string, each: string, atLeast: number }>}
+ * Les tables dont seul un total part : une ligne par groupe, et seulement si `atLeast` personnes différentes y sont
+ * additionnées : moins nombreuses, elles se reconnaîtraient.
+ * @type {Record<string, { by: string[], sum: string, atLeast: number }>}
  */
-export const GROUPED = { node_views: { by: ['org_id', 'node_id', 'day'], sum: 'views', each: 'node_id', atLeast: 3 } }
+export const GROUPED = { node_views: { by: ['org_id', 'node_id', 'day'], sum: 'views', atLeast: 3 } }
 
 /** Les tables d'une organisation que l'export laisse, et pourquoi. @type {Record<string, string>} */
 export const LEFT = {
