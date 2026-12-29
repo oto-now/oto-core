@@ -85,6 +85,7 @@
     "@types/react-dom": "^19",
     "@vitejs/plugin-react": "^4",
     "aws4fetch": "1.0.20",
+    "esbuild": "0.28.1",
     "eslint": "^9",
     "eslint-config-next": "^16.4.6",
     "eslint-plugin-import": "^2.32.0",
