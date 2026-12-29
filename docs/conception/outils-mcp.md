@@ -91,7 +91,7 @@ Une ligne par appel, écrite après la réponse ([journal et retours](journal-et
 
 - E03-S01 N2 : les refus d'un non-membre ne sont pas journalisés : la porte rend son refus sans ligne, le journal n'admettant que les membres de l'organisation.
 - E03-S01 N4 : `journal.error` s'écrit `<code>: <message>`, coupé à 500 caractères (`journalError`) aux deux portes, jamais au milieu d'une paire de substitution.
-- E03-S01 N5 : toute valeur dont la clé contient `secret`, `token`, `passw`, `authorization`, `apikey` ou `privatekey` (sans casse, sans `-` ni `_`) est masquée ; une clé `key` seule ne l'est pas (clé métier des lignes). E03-S01 N29 : le masquage descend de six niveaux, un par objet ou tableau traversé (`MASK_DEPTH`) ; au-delà, la valeur est gardée telle quelle et le parcours reste borné.
+- E03-S01 N5 : toute valeur dont la clé contient `secret`, `token`, `passw`, `authorization`, `apikey` ou `privatekey` (sans casse, sans `-` ni `_`) est masquée ; une clé `key` seule ne l'est pas (clé métier des lignes). E03-S01 N29 : le masquage couvre toute la demande, un niveau par objet ou tableau traversé (`MASK_DEPTH`, `cli/secret-args.mjs`) ; plus bas que soixante-quatre niveaux, l'objet entier est masqué, et le parcours reste borné.
 - E03-S01 N19 : jeton sans email : le refus du non-membre ne nomme ni la personne ni son email ; « user <sub> » sert de nom de repli à un membre sans nom ni email (bloc personne, annuaire).
 - E03-S01 N31 : aucune chaîne du journal ni aucun nom servi au host ne porte une moitié de paire de substitution : toute coupe passe par `clip`, et ce que le host envoie est rendu bien formé (U+FFFD).
 

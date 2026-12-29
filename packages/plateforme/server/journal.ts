@@ -6,9 +6,10 @@
 // Repris de la maquette (`mcp-test/src/proto/services/journal.ts` l. 10-49) : arguments bornés à
 // 2 ko, signature de l'`initialize` lue dans le corps, écriture qui n'échoue jamais, `is_error`
 // posé sur chaque ligne. Retiré : la colonne `client_name` (→ `host`, H29). Repris d'Oto
-// (`oto_mcp/calllog.py`) : masquage par nom de clé, à profondeur bornée ; retiré : HMAC corrélable
+// (`oto_mcp/calllog.py`) : masquage par nom de clé, à tous les niveaux (`cli/secret-args.mjs`) ; retiré : HMAC corrélable
 // et `run_id`.
 import { createHash } from "node:crypto"
+import { MASKED, maskSecretArgs } from "../cli/secret-args.mjs"
 import type { StaffCaller } from "./admin/context"
 import type { Database, Json } from "./database"
 import type { PlatformDb } from "./db"
@@ -24,19 +25,6 @@ export type JournalEntry = Database["platform"]["Tables"]["journal"]["Insert"]
 /** Arguments stockés : 2 ko suffisent à relire un appel ; la taille réelle va dans `args_chars`. */
 export const MAX_LOGGED_ARGS_CHARS = 2048
 
-/**
- * Profondeur des clés contrôlées, un niveau par objet ou tableau traversé, comme Oto
- * (`_masque_en_profondeur`) : au-delà, une valeur est gardée telle quelle (N29), et la lecture la
- * montre en texte coupé, ses clés secrètes masquées (E05-S05).
- */
-export const MASK_DEPTH = 6
-const MASKED = "[masked]"
-// Nom de clé comparé sans casse, sans `-` ni `_` (N5) : `api_key`, `x-api-key`, `passwd` et
-// `private_key` compris. `key` seul n'y est pas : c'est la clé métier des lignes de tableau.
-const SECRET_KEY = /secret|token|passw|authorization|apikey|privatekey/
-// `source_url` d'`upload.link` (E10-S02, AC-f14) : l'adresse d'un fichier, parfois signée, jamais gardée au journal.
-// Nom normalisé comparé en entier : `resource_url` ou `datasource_url` restent lisibles.
-const MASKED_NAMES: ReadonlySet<string> = new Set(["sourceurl"])
 const MAX_SIGNATURE_CHARS = 200
 /** `journal.error` : « <code>: <message> » coupé à 500 caractères (N4), aux deux portes et à la lecture (E05-S05). */
 export const MAX_ERROR_CHARS = 500
@@ -90,29 +78,6 @@ export function wellFormed<T>(value: T): T {
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key.toWellFormed(), wellFormed(item)])) as T
 }
 
-function isSecretKey(key: string): boolean {
-  const name = key.toLowerCase().replace(/[-_]/g, "")
-  return SECRET_KEY.test(name) || MASKED_NAMES.has(name)
-}
-
-function masked(value: unknown, depth: number): unknown {
-  if (depth === 0 || value === null || typeof value !== "object") return value
-  if (Array.isArray(value)) return value.map((item) => masked(item, depth - 1))
-  return Object.fromEntries(
-    Object.entries(value).map(([key, item]) => [key, isSecretKey(key) ? MASKED : masked(item, depth - 1)]),
-  )
-}
-
-/**
- * Les valeurs secrètes masquées (H07) sur `depth` niveaux, six par défaut : la fonction même de
- * `loggedArgs`, rejouée à la lecture du journal (E05-S05) pour les lignes écrites hors de
- * `writeJournal` (script Démo, import), et sans borne sur ce que la lecture montre en texte au-delà
- * de six niveaux (HN-E05S05-20) ; aucune seconde liste de clés.
- */
-export function maskSecretArgs(args: unknown, depth = MASK_DEPTH): unknown {
-  return masked(args, depth)
-}
-
 /**
  * L'argument qui porte la demande d'une personne en ses mots, par outil (nom sans préfixe) : la phrase de `context`,
  * souvent son premier message recopié, et les mots cherchés par `find`. Jamais gardé : le journal se lit par
@@ -133,7 +98,7 @@ export function withoutRequest(tool: string | null, args: unknown): unknown {
 }
 
 /**
- * Les arguments tels que journalisés : valeurs secrètes masquées, puis 2 048 caractères sérialisés
+ * Les arguments tels que journalisés : valeurs dont le nom indique un secret masquées à tous les niveaux, puis 2 048 caractères sérialisés
  * au plus ; au-delà, `{ _truncated: true, head: <2 048 premiers caractères> }`. Aucune moitié de
  * paire de substitution ne passe (N31) : la sérialisation échappe celles du host, que la relecture
  * rendrait telles quelles.
@@ -178,6 +143,16 @@ function withoutDefinition(params: unknown): unknown {
   return { ...fingerprintedFields(fields, reduced), ...(args === undefined ? {} : { arguments: kept }) }
 }
 
+/** La taille d'arguments écrits en JSON ; trop imbriqués pour s'écrire (la pile s'épuise), celle de ce que la ligne en garde. */
+export function sizeOf(args: unknown): number {
+  try {
+    return JSON.stringify(args).length
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error
+    return JSON.stringify(maskSecretArgs(args)).length
+  }
+}
+
 /**
  * Le début de la ligne d'une requête d'un membre (H07) : qui, quoi, arguments masqués et bornés, et leur taille réelle.
  * Commun à la porte MCP et à l'appel d'une fonction par le serveur de l'hôte (`callFunction`).
@@ -189,7 +164,7 @@ export function openedEntry(identity: Identity, request: { method: string; param
     user_agent: request.userAgent,
     method: request.method,
     args: loggedArgs(withoutDefinition(withoutConfirmToken(request.params ?? {}))),
-    args_chars: JSON.stringify(request.params ?? {}).length,
+    args_chars: sizeOf(request.params ?? {}),
   }
 }
 

@@ -3,6 +3,7 @@
 // moitié de paire de substitution (N31), signatures de l'`initialize` ; sans base, ce que l'écrivain
 // et la lecture du dernier `initialize` décident avant elle.
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { MASK_DEPTH } from "../../packages/plateforme/cli/secret-args.mjs"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
 import type { Identity } from "../../packages/plateforme/server/identity"
 import {
@@ -89,6 +90,23 @@ describe("loggedArgs (AC16, N5)", () => {
       function: "table.write",
       arguments: { rows: [{ key: "r1", set: { contact: { token: "[masked]", name: "Jo" } } }], credentials: { password: "[masked]" } },
     })
+  })
+
+  /** `value` sous `levels` niveaux, objets et tableaux mêlés. */
+  const nested = (value: unknown, levels: number) => Array.from({ length: levels }).reduce<unknown>((inner, _, rank) => (rank % 2 ? [inner] : { a: inner }), value)
+
+  it.each([1, 6, 7, 20, MASK_DEPTH - 1])("should mask at every level, objects and arrays mixed: %i above the key", (levels) => {
+    expect(loggedArgs(nested({ password: "p", note: "n" }, levels))).toEqual(nested({ password: "[masked]", note: "n" }, levels))
+    // Coupés, les arguments ont été masqués avant.
+    const long = JSON.stringify(loggedArgs({ deep: nested({ password: "p-deep" }, levels), text: "x".repeat(3000) }))
+    expect([long.includes("_truncated"), long.includes("[masked]"), long.includes("p-deep")]).toEqual([true, true, false])
+  })
+
+  it("should mask whole what lies deeper than the levels it reads, and still write the line of 20,000 levels", () => {
+    expect(loggedArgs(nested({ note: "n" }, MASK_DEPTH))).toEqual(nested("[masked]", MASK_DEPTH))
+    const entry = openedEntry(IDENTITY, { method: "api", params: { function: "erp.read", arguments: nested({ note: "n" }, 20_000) }, userAgent: null })
+    expect(JSON.stringify(entry.args)).toContain("[masked]")
+    expect(entry.args_chars).toBeGreaterThan(0)
   })
 
   it("should cut beyond 2,048 characters after masking, keeping the head", () => {
