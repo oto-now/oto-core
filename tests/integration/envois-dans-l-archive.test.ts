@@ -153,6 +153,9 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     // Exporté, mais dit incomplet à l'opérateur, dans la notice et au manifeste ; l'essai à blanc le dit avant.
     expect([code, printed]).toEqual([1, expect.stringContaining("org export : incomplet, 1 envoi(s) sans leur destinataire")])
     expect([notice, JSON.parse(files["manifeste.json"].toString()).destinataires_illisibles]).toEqual([expect.stringContaining("1 envoi(s) de la liste n’ont pas leur destinataire"), 1])
+    expect(printed).toContain("À faire : ne pas remettre cette archive, incomplète ; l’effacer, puis recommencer.")
+    expect(printed).toContain("effacez cette archive, vérifiez que PLATFORM_VAULT_KEY")
+    expect(printed).not.toContain("remettre l’archive et effacer")
     expect(await run("claire", { dryRun: true })).toMatchObject({ code: 1, printed: expect.stringContaining("destinataires illisibles : 1 envoi(s)") })
     expect(sends).toMatchObject([{ compte: null, compte_absent: "plus partagé avec vous", destinataire: null, destinataire_illisible: true }])
     expect(Object.keys(sends?.[0] ?? {}).filter((name) => !(name in SENDS_FIELDS))).toEqual([])

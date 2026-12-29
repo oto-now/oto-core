@@ -31,6 +31,13 @@ export const SENDS_FIELDS = {
   par: ['texte', 'Nom de la personne qui a envoyé, quand c’en est une autre ; absent sinon.'],
 }
 
+/** Les champs que seule l'archive d'une personne porte. @type {Record<string, Record<string, [FieldType, string]>>} */
+export const PRIVATE_FIELDS = {
+  journal: {
+    args: ['objet', 'Ce que la personne, ou son assistant, a demandé, tel que le service l’a gardé ; `_truncated` : une demande trop longue, dont le contenu n’est pas donné ; `_withheld` : une demande dont le contenu n’a pas été gardé ; vide si la personne n’est plus membre, si l’application a fait l’appel en son nom ou si rien n’est gardé.'],
+  },
+}
+
 /** Table, champ : son type et sa phrase, les champs dans l'ordre de la carte. @type {Record<string, Record<string, [FieldType, string]>>} */
 export const FIELDS = {
   ...CONTENT_FIELDS,

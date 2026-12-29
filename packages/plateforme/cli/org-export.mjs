@@ -101,8 +101,10 @@ function guardClear(/** @type {string} */ dir) {
 async function contentFor(/** @type {Sql} */ sql, /** @type {Org} */ org, /** @type {string | null} */ person) {
   const { shared, spaces, left } = await splitScopes(sql, org.id)
   if (person === null) return { name: 'organisation', kind: /** @type {const} */ ('organisation'), scope: shared, tables: organisationTables(org), left }
-  const scope = spaces.get(person)
-  if (!scope) throw new OrgExportRefusal('--private-space : cet espace privé n’existe plus')
+  const space = spaces.get(person)
+  if (!space) throw new OrgExportRefusal('--private-space : cet espace privé n’existe plus')
+  const [{ member }] = await sql`select exists (select 1 from platform.members where org_id = ${org.id} and user_id = ${person}) as member`
+  const scope = { ...space, member }
   return { name: `prive-${person}`, kind: /** @type {const} */ ('espace-prive'), scope, tables: PRIVATE_TABLES, left }
 }
 
@@ -146,6 +148,7 @@ async function exportFolder({ sql, objects, hosted, sealer }, { org, dir, person
   const about = {
     kind,
     person,
+    member: scope.member === true,
     contact,
     org: { id: org.id, slug: org.slug, name: org.name },
     snapshot: at,
@@ -160,13 +163,15 @@ async function exportFolder({ sql, objects, hosted, sealer }, { org, dir, person
 }
 
 /** @param {Awaited<ReturnType<typeof exportFolder>>} report @param {{ out: string, fingerprint: string, person: string | null }} to */
-function reportLines({ archive, sha256, rows, files, secretShapes, left, unknown }, { out, fingerprint, person }) {
+function reportLines({ archive, sha256, rows, files, secretShapes, left, unknown, unreadable }, { out, fingerprint, person }) {
   return [
     `org export : une archive dans ${out}, chiffrée vers la clé ${fingerprint} ; le clair est effacé.`,
     `  ${archive} : ${rows} ligne(s), ${files} fichier(s) joint(s), ${secretShapes} forme(s) de secret dans les contenus ; SHA-256 ${sha256}`,
     ...(person ? ['  un espace privé : à remettre à sa personne, à elle seule'] : [leftLine(left)]),
     ...(unknown ? [HOSTED_UNKNOWN] : []),
-    'À faire : remettre l’archive et effacer cette copie dès la remise confirmée, sept jours au plus.',
+    unreadable > 0
+      ? 'À faire : ne pas remettre cette archive, incomplète ; l’effacer, puis recommencer.'
+      : 'À faire : remettre l’archive et effacer cette copie dès la remise confirmée, sept jours au plus.',
   ]
 }
 
@@ -266,7 +271,7 @@ export async function orgExportCommand({ dbUrl, request, withoutStorage, env, pr
     for (const line of lines) print(line)
     if (missing === 0 && unreadable === 0) return 0
     if (missing > 0) printError(`org export : incomplet, ${missing} fichier(s) joint(s) absent(s) du stockage, nommés dans la notice et au manifeste.`)
-    if (unreadable > 0) printError(`org export : incomplet, ${unreadable} envoi(s) sans leur destinataire, illisible avec cette clé du coffre : vérifiez que PLATFORM_VAULT_KEY est celle de l'instance, puis recommencez.`)
+    if (unreadable > 0) printError(`org export : incomplet, ${unreadable} envoi(s) sans leur destinataire, illisible avec cette clé du coffre : ${request.dryRun ? '' : 'effacez cette archive, '}vérifiez que PLATFORM_VAULT_KEY est celle de l'instance, puis recommencez.`)
     return 1
   } catch (error) {
     printError(mask(`org export : ${error?.message ?? error}`, secrets))
