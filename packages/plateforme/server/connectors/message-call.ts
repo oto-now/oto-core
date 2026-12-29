@@ -8,7 +8,7 @@
 // de page. Le contenu d'un fichier ou du message n'est jamais rendu, journalisé ni cité dans une erreur.
 import { PlatformError } from "../errors"
 import { isJsonObject } from "../json"
-import type { CallerBytes } from "../files/caller-file"
+import { boundedFiles, transitIds } from "./bounded-files"
 import type { ConnectorFunctionDefinition } from "./definition"
 import { drawBoundary } from "./boundary"
 import { composeMessage, splitAddress, type MessageValues } from "./message-compose"
@@ -48,50 +48,6 @@ function headerRefusal(fn: ConnectorFunctionDefinition, given: readonly [Message
   return new PlatformError("invalid_arguments", message, { refusal: "message_address" })
 }
 
-/** Le refus d'une pièce jointe que l'appelant ne peut pas envoyer, sans changer les autres erreurs. */
-function missingAttachment(fn: ConnectorFunctionDefinition, error: unknown): never {
-  if (!(error instanceof PlatformError) || error.code !== "not_found") throw error
-  const argument = fn.request.message?.attachments ?? "attachments"
-  throw new PlatformError("not_found", `${fn.name}: ${argument} names no file you can send: neither a transit file of yours (unknown, expired or already sent) nor a file on a page you read. Nothing was sent.`)
-}
-
-/** Le refus d'un total de pièces jointes au-delà de la borne, à une seule place pour les tailles et les octets lus. */
-function attachmentsTooLarge(fn: ConnectorFunctionDefinition, bound: number): never {
-  throw new PlatformError("too_large", `${fn.name}: the attachments are over ${bound} bytes in all. Nothing was sent.`, { refusal: "file_too_large" })
-}
-
-/**
- * Les pièces jointes sous l'identité de l'appelant : toutes leurs tailles connues d'abord, sans octet lu, puis leur
- * total ; seulement ensuite leurs octets, dont le total réellement lu reste contrôlé. Un fichier qu'il ne peut pas
- * envoyer refuse l'appel.
- */
-async function attachedFiles(fn: ConnectorFunctionDefinition, ids: readonly string[], files: TransitFiles | undefined, bound: number): Promise<CallerBytes[]> {
-  if (ids.length === 0) return []
-  if (!files) {
-    console.error(`[platform] connector ${fn.connector}: ${fn.name} called without the transit files of the caller`)
-    throw new PlatformError("internal", "Internal error.")
-  }
-  const sizes: number[] = []
-  for (const id of ids) {
-    try {
-      sizes.push(await files.size(id))
-    } catch (error) {
-      missingAttachment(fn, error)
-    }
-  }
-  if (sizes.reduce((total, size) => total + size, 0) > bound) attachmentsTooLarge(fn, bound)
-  const read: CallerBytes[] = []
-  for (const id of ids) {
-    try {
-      read.push(await files.read(id))
-    } catch (error) {
-      missingAttachment(fn, error)
-    }
-  }
-  if (read.reduce((total, file) => total + file.bytes.length, 0) > bound) attachmentsTooLarge(fn, bound)
-  return read
-}
-
 /**
  * Le message d'une fonction qui en compose un (`request.message`), refusé ou composé avant tout envoi ; `null` pour une
  * autre. Les frontières se tirent au hasard (`drawBoundary`, que les tests remplacent par module).
@@ -111,7 +67,7 @@ export async function messageFor(fn: ConnectorFunctionDefinition, files: Transit
     const found = value(field)
     return typeof found === "string" ? found : undefined
   }
-  const read = await attachedFiles(fn, list("attachments") ?? [], files, message.maxBytes ?? 0)
+  const read = await boundedFiles(fn, { argument: message.attachments ?? "attachments", named: "the attachments", bound: message.maxBytes ?? 0 }, list("attachments") ?? [], files)
   const values: MessageValues = {
     to: list("to"),
     cc: list("cc"),
@@ -124,7 +80,7 @@ export async function messageFor(fn: ConnectorFunctionDefinition, files: Transit
   }
   const composed = composeMessage(values, read, drawBoundary)
   const raw = Buffer.from(composed, "utf8").toString("base64url")
-  return { raw, sent: [...new Set(read.filter((file) => !file.attached).map((file) => file.id))] }
+  return { raw, sent: transitIds(read) }
 }
 
 /**

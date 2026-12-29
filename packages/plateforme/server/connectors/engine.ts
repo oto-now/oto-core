@@ -25,6 +25,7 @@ import { runFileOutput } from "./file-output"
 import { lostAnswer, requestJson, type ApiRequest, type ConnectorApi, type Fetch, type Resign } from "./http"
 import { declaredLevels, refuseUnserved } from "./levels"
 import { metered, type RequestMeter } from "./request-meter"
+import { inlineFilesFor, type InlineSent } from "./inline-files"
 import { messageFor, withMessage, type SentMessage } from "./message-call"
 import { pathArgument } from "./path-argument"
 import { consumeSent, uploadOf, type TransitFiles, type Upload } from "./multipart"
@@ -199,9 +200,9 @@ function buildRequest(
   prepared: PreparedFunction,
   args: Record<string, unknown>,
   signature: Signature,
-  sending: { accountId: string; headers: Record<string, string>; querySettings: [string, string][]; upload: Upload | null; message: SentMessage | null },
+  sending: { accountId: string; headers: Record<string, string>; querySettings: [string, string][]; upload: Upload | null; message: SentMessage | null; inline: InlineSent | null },
 ): ApiRequest {
-  const { accountId, upload, message } = sending
+  const { accountId, upload, message, inline } = sending
   const { connector, fn } = prepared
   const spec = fn.request
   const placed = (argument: string): unknown => placedValue(fn, args, argument)
@@ -230,24 +231,24 @@ function buildRequest(
   }
   query.push(...signature.query)
   if (upload) return { method: spec.method, path, query, headers, raw: upload.body, pacingKey: accountId }
-  const body = builtBody(fn, args, placed)
+  const body = builtBody(fn, inline ? { ...args, ...inline.values } : args)
   return { method: spec.method, path, query, headers, body: message && spec.message ? withMessage(body, spec.message.at, message.raw) : listedBody(fn, body), pacingKey: accountId }
 }
 
 /**
  * Le corps JSON construit : l'argument entier (`body-argument.ts`), l'objet validé tel quel, que la déclaration exige
  * requis et objet strict ; sinon la table (`body-table.ts`), la constante puis chaque argument donné à son chemin,
- * emboîté ou non ; `undefined` sans corps.
+ * emboîté ou non ; `undefined` sans corps. Un fichier encodé dans le corps (`inline-files.ts`) y a déjà pris la place de son argument.
  */
-function builtBody(fn: ConnectorFunctionDefinition, args: Record<string, unknown>, placed: (argument: string) => unknown): unknown {
+function builtBody(fn: ConnectorFunctionDefinition, args: Record<string, unknown>): unknown {
   const spec = fn.request
   const whole = bodyArgument(spec)
   if (whole !== null) {
-    if (!isJsonObject(args[whole])) throw new PlatformError("invalid_arguments", `${servedName(fn)}: argument ${whole} is required.`)
+    if (!isJsonObject(args[whole]) && spec.inlineFiles === undefined) throw new PlatformError("invalid_arguments", `${servedName(fn)}: argument ${whole} is required.`)
     return args[whole]
   }
   const withBody = Object.keys(bodyTable(spec)).length > 0 || spec.constants?.body !== undefined
-  return withBody ? tableBody(spec, args, placed) : undefined
+  return withBody ? tableBody(spec, args, (argument) => placedValue(fn, args, argument)) : undefined
 }
 
 /** Le curseur de la page suivante, `null` à la dernière page (`more` faux, ou `next` absent ou vide). */
@@ -278,7 +279,7 @@ export function pageCount(fn: ConnectorFunctionDefinition, args: Record<string, 
  * (`address-guard.ts`) ; un échange (`oauth2_client_credentials`, `oauth2_refresh_token`, `oauth2_jwt_bearer`) rejoue une fois un 401 sur un jeton neuf, sauf un jeton d'échange obtenu depuis moins d'une minute (`resign`). État du
  * compte : un refus de la table qui marque le compte pose sa marque, un appel réussi la lève (`credential.mark`), sauf
  * quand l'appelant la décide (`settlesMark`). Fichiers (`request.files`, et les pièces jointes d'un message construit,
- * `request.message.attachments`) : lus avant tout envoi, consommés après un
+ * `request.message.attachments`, et ceux encodés dans un corps JSON, `request.inlineFiles`) : lus avant tout envoi, consommés après un
  * appel réussi seulement, jamais après un refus ni un envoi ambigu (délai, panne, 5xx). `read` : la lecture de chaque
  * réponse, JSON à défaut (le fichier d'une sortie `output.file`, `file-output.ts`, lu dans le même appel).
  */
@@ -300,6 +301,7 @@ export async function executeDescribed(
   runChecks(fn, args)
   const upload = await uploadFor(fn, call, args)
   const message = await messageFor(fn, call.files, args)
+  const inline = await inlineFilesFor(fn, call.files, args)
   // `fetch` lu à l'appel, jamais au chargement : l'hôte (et un test) peut le remplacer, sauf pour une fonction gardée.
   const fetcherFor = (guarded: boolean): Fetch => (prepared.guarded ? guardedFetch() : (call.fetcher ?? (guarded ? guardedFetch() : (input, init) => fetch(input, init))))
   const identity = connector.accountIdentity && credential.linkedId !== undefined ? { name: connector.accountIdentity.name, value: credential.linkedId } : undefined
@@ -318,7 +320,7 @@ export async function executeDescribed(
       let signature: Signature = { headers: {}, query: [] }
       const built = (signed: Signature) => {
         signature = signed
-        return buildRequest(prepared, pageArgs, signature, { accountId: call.accountId, ...fromSettings, upload, message })
+        return buildRequest(prepared, pageArgs, signature, { accountId: call.accountId, ...fromSettings, upload, message, inline })
       }
       // Après un 401, une signature neuve, ou aucune (`null`) : le 401 se rend tel quel.
       const resign: Resign | undefined = renewsOnUnauthorized(prepared.auth) ? async () => resignature(signer).then((signed) => signed && built(signed)) : undefined
@@ -337,7 +339,7 @@ export async function executeDescribed(
   } catch (error) {
     throw await markedRefusal(credential.mark, error, `connector ${connector.name}: account ${call.accountId}`)
   }
-  if (call.files) await consumeSent(call.files, [...(upload?.sent ?? []), ...(message?.sent ?? [])], `connector ${connector.name}: ${fn.name}`)
+  if (call.files) await consumeSent(call.files, [...(upload?.sent ?? []), ...(message?.sent ?? []), ...(inline?.sent ?? [])], `connector ${connector.name}: ${fn.name}`)
   // Le premier appel réussi lève la marque du compte ; une levée qui échoue ne rend jamais l'appel en échec.
   const mark = credential.mark
   if (mark && !call.settlesMark) await settleMark(mark, null, `connector ${connector.name}: account ${call.accountId}`)

@@ -164,7 +164,7 @@ function authorLabel(/** @type {DigestLine} */ line) {
  * @param {string} path
  * @param {string} threadId
  */
-function threadUrl(origin, path, threadId) {
+export function threadUrl(origin, path, threadId) {
   const url = new URL(`/n/${path.split('/').map(encodeURIComponent).join('/')}`, origin)
   url.searchParams.set(THREAD_PARAM, threadId)
   return url.href

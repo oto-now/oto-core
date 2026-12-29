@@ -33,6 +33,7 @@ export declare function recipientsOf(comment: NotifiedComment): string[]
 export declare function isDue(lastSentAt: Date | null, now: Date): boolean
 export declare function dueBefore(now: Date): Date
 export declare function linkOrigin(hosts: readonly string[]): string | null
+export declare function threadUrl(origin: string, path: string, threadId: string): string
 export declare function excerpt(text: string): string
 export type DigestLine = {
   title: string

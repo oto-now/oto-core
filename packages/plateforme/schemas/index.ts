@@ -327,6 +327,7 @@ export {
 } from "./comments"
 export type {
   CommentAddArgs,
+  CommentListArgs,
   CommentAnchor,
   CommentThreadStatus,
   CommentThreadView,

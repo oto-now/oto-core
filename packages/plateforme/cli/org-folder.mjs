@@ -2,7 +2,7 @@
  * Le dossier d'un export d'organisation : ses noms, son manifeste et sa notice, partagés par `org export`, qui l'écrit,
  * et `org import`, qui le lit. Un seul format, une seule version.
  */
-import { organisationHostedNote, personSendsNote } from './hosted-sends.mjs'
+import { organisationHostedNote, personSendsNote, unreadableNote } from './hosted-sends.mjs'
 import { EXPORTED, INSIDE, LEFT } from './org-map.mjs'
 
 export const FORMAT = 'oto-organisation'
@@ -11,6 +11,8 @@ export const FORMAT_VERSION = 1
 export const MANIFEST = 'manifeste.json'
 export const NOTICE = 'LISEZ-MOI.md'
 export const PEOPLE = 'personnes.jsonl'
+/** La description des champs, écrite par `org-format.mjs`. */
+export const CHAMPS = 'CHAMPS.md'
 /** Les envois d'une personne depuis des comptes hébergés, dans son archive seule. */
 export const SENDS = 'envois.jsonl'
 /** @param {string} table */
@@ -48,7 +50,7 @@ const USAGE_NOTE =
  * @property {string} contact  où écrire à l'équipe de l'instance
  * @property {{ nodes: number, accounts: number, feedback: number }} left
  * @property {import('./hosted-sends.mjs').HostedConnector[]} hosted  les connecteurs à comptes hébergés que l'hôte a ouverts
- * @property {string[] | null} sends  la liste des envois d'une personne ; `null` : aucune
+ * @property {import('./hosted-sends.mjs').SendsList | null} sends  la liste des envois d'une personne ; `null` : aucune
  */
 
 /** Les colonnes laissées de chaque table écrite, ce qui est retiré à l'intérieur des autres, et leur raison. */
@@ -68,7 +70,7 @@ export function manifestOf(contents) {
     ...(whole ? {} : { personne: contents.person }),
     lignes: contents.rows,
     personnes: contents.people,
-    ...(contents.sends ? { envois: contents.sends.length } : {}),
+    ...(contents.sends ? { envois: contents.sends.lines.length, destinataires_illisibles: contents.sends.unreadable } : {}),
     secrets: { avis: SECRETS_NOTE, formes_reconnues_dans_les_contenus: contents.secretShapes },
     ...(whole
       ? {
@@ -90,7 +92,7 @@ export function manifestOf(contents) {
 }
 
 /** Ce que chaque table contient, pour un lecteur qui ne connaît pas oto. @type {Record<string, string>} */
-const ABOUT = {
+export const ABOUT = {
   orgs: 'l’organisation et ses réglages',
   org_domains: 'ses adresses',
   second_factor_orgs: 'l’exigence du second facteur',
@@ -105,7 +107,7 @@ const ABOUT = {
   accounts: 'les comptes de connecteur, sans leur clé',
   nodes: 'les pages, dossiers, procédures et tableaux (titre, adresse, propriétaire), corbeille comprise',
   node_origins: 'dates et auteurs d’origine des pages reprises d’un autre outil',
-  files: 'les fichiers joints : nom, type, page ; leurs octets sont dans fichiers/<id>',
+  files: 'les fichiers joints : nom, type, page ; leurs octets sont dans `fichiers/<id>`',
   node_drafts: 'les brouillons en cours',
   blocks: 'le contenu des pages et les lignes des tableaux (type « row »)',
   row_origins: 'dates et auteurs d’origine des lignes reprises',
@@ -121,15 +123,15 @@ const ABOUT = {
   connector_seats: 'les places des connecteurs',
   invitations: 'les invitations',
   invitation_teams: 'les équipes de chaque invitation',
-  platform_grants: 'les accès donnés à l’équipe de l’instance',
+  platform_grants: 'les accès à l’organisation ouverts dans l’application à l’équipe qui exploite le service ; l’administration technique du serveur et de la base n’y figure pas',
   sim_outbox: 'les envois simulés',
   feedback: 'les retours envoyés',
   usage_ledger: 'le relevé de consommation des connecteurs, sans montant',
   node_views: 'les consultations : le total par page et par jour, si trois personnes au moins l’ont lue ce jour-là, sans dire qui',
-  journal: 'le journal des appels',
+  journal: 'le journal des appels, aussi loin que le service le garde, sans le contenu des demandes ni des réponses',
 }
 
-const SENDS_ABOUT =
+export const SENDS_ABOUT =
   'les envois faits depuis vos comptes reliés, par vous ou par une personne à qui vous les avez partagés (« par »), et les vôtres depuis un compte partagé avec vous'
 
 /** Les fichiers joints que le stockage n'a plus, nommés en tête de la notice : leur ligne est là, pas leur contenu. */
@@ -152,18 +154,19 @@ export function noticeOf(contents) {
         `- ${FILES_NOTE}`,
         ...Object.entries(LEFT).map(([name, reason]) => `- \`${name}\` : ${reason}.`),
       ]
-    : ['- Le contenu partagé de l’organisation : il est dans l’export de l’organisation.', `- ${FILES_NOTE}`]
+    : ['- Le contenu partagé de l’organisation : il est dans l’export de l’organisation.', '- Vos favoris : les contenus que vous avez placés en tête de votre menu, visibles de vous seul.', `- ${FILES_NOTE}`]
   return `${[
     `# ${contents.org.name} : ${whole ? 'export de l’organisation' : 'export d’un espace privé'}`,
     `Vos données telles qu’elles étaient le ${contents.snapshot}, à un seul et même instant.${whole ? '' : ' Ce dossier se remet à sa personne, à elle seule.'}`,
     `**${SECRETS_NOTE}** Les fichiers joints ne sont pas examinés : ils peuvent en porter aussi.`,
     ADDRESS_NOTE,
     ...(sends ? [personSendsNote(contents.hosted, contents.contact)] : []),
+    ...(sends && sends.unreadable > 0 ? ['## Destinataires manquants', unreadableNote(sends.unreadable)] : []),
     ...missingLines(contents),
     '## Lire ce dossier',
-    'Chaque fichier de `donnees/` porte une table : une ligne, un enregistrement, au format JSON (UTF-8). Un éditeur de texte les ouvre, et la plupart des outils de données les lisent. Les dates sont en temps universel.',
+    'Chaque fichier de `donnees/` porte une table : une ligne, un enregistrement, au format JSON (UTF-8). Un éditeur de texte les ouvre, et la plupart des outils de données les lisent. Les dates sont en temps universel. `CHAMPS.md` explique chaque champ de chaque fichier.',
     '`personnes.jsonl` donne le nom et l’adresse derrière chaque identifiant de personne ; une personne partie n’a que son identifiant. `fichiers/` porte les fichiers joints, nommés par leur identifiant : leur vrai nom est dans `donnees/files.jsonl`. `manifeste.json` donne le nombre de lignes et l’empreinte SHA-256 de chaque fichier.',
-    [...Object.entries(contents.rows).map(([name, count]) => `- \`${tableFile(name)}\` : ${ABOUT[name]} (${count})`), ...(sends ? [`- \`${SENDS}\` : ${SENDS_ABOUT} (${sends.length})`] : [])].join('\n'),
+    [...Object.entries(contents.rows).map(([name, count]) => `- \`${tableFile(name)}\` : ${ABOUT[name]} (${count})`), ...(sends ? [`- \`${SENDS}\` : ${SENDS_ABOUT} (${sends.lines.length})`] : [])].join('\n'),
     '## Ce qui n’y est pas',
     absent.join('\n'),
     ...(whole ? [JOURNAL_NOTE, USAGE_NOTE] : []),

@@ -16,6 +16,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { openSealer } from "../../packages/plateforme/cli/org-archive.mjs"
 import { STARTED_KEY, startedMethod } from "../../packages/plateforme/server/journal-marks"
 import { orgExportCommand } from "../../packages/plateforme/cli/org-export.mjs"
+import { FIELDS, PEOPLE_FIELDS } from "../../packages/plateforme/cli/org-fields.mjs"
+import { fieldsDocument } from "../../packages/plateforme/cli/org-format.mjs"
 import { EXPORTED, LEFT } from "../../packages/plateforme/cli/org-map.mjs"
 import { effectiveOwners, splitScopes } from "../../packages/plateforme/cli/org-scope.mjs"
 import { ORG_TABLES } from "../../packages/plateforme/cli/org-tables.mjs"
@@ -130,10 +132,11 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     await admin`update platform.accounts set secret_ciphertext = ${SECRET_WORD}, secret_origin = ${SECRET_WORD}, token_ciphertext = ${SECRET_WORD}, linked_id = ${SECRET_WORD} || left(id::text, 8), granted_scopes = ${[SECRET_WORD]}, provider_grant = ${SECRET_WORD} where org_id = ${a.org.id}`
     await admin`update platform.private_connector_applications set client_secret_ciphertext = ${`v2:${SECRET_WORD}`} where org_id = ${a.org.id}`
     await admin`update platform.host_apis set refused_address = ${`https://${SECRET_WORD}.example.test`}, etag = ${SECRET_WORD}, address = 'https://api.example.test/openapi.json', document = '{"openapi": "3.1.0"}'::jsonb, version = '1', served_at = now() where org_id = ${a.org.id}`
-    // Un envoi et un accord pour chaque compte, partagé ou personnel : destinataire, message, adresse et texte portent le mot des secrets.
+    // Un envoi et un accord pour chaque compte, partagé ou personnel : empreinte, message, adresse et texte portent le mot des secrets. Le
+    // destinataire est nul : illisible, il rendrait l'archive incomplète (`envois-dans-l-archive.test.ts`).
     await admin`
       insert into platform.connector_sends (id, org_id, user_id, account_id, connector, linked_id, function, kind, target_digest, target_ciphertext, message_ciphertext, reserved_at)
-      select gen_random_uuid(), org_id, coalesce(owner_user_id, ${a.people.claire.id}), id, connector, ${SECRET_WORD}, 'mail.send', 'reply', ${SECRET_WORD}, ${SECRET_WORD}, ${SECRET_WORD}, now() from platform.accounts where org_id = ${a.org.id}`
+      select gen_random_uuid(), org_id, coalesce(owner_user_id, ${a.people.claire.id}), id, connector, ${SECRET_WORD}, 'mail.send', 'reply', ${SECRET_WORD}, null, ${SECRET_WORD}, now() from platform.accounts where org_id = ${a.org.id}`
     await admin`insert into platform.terms_texts (connector, version, content) values ('mail', ${SECRET_WORD}, ${admin.json({ text: SECRET_WORD })}) on conflict do nothing`
     await admin`
       with g as (insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks, locale)
@@ -270,6 +273,26 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     expect([printed.join("\n"), JSON.stringify(manifest), files["LISEZ-MOI.md"].toString()].filter((text) => text.includes(WRITTEN_KEY))).toEqual([])
   })
 
+  it("should describe every field it writes, under the type the database gives it", async () => {
+    const files = filesOf(key.open(path.join((await run()).out, "organisation.tar.gpg")))
+    const written = Object.keys(manifestIn(files).lignes)
+    const { version } = JSON.parse(fs.readFileSync("packages/plateforme/package.json", "utf8")) as { version: string }
+    expect(files["CHAMPS.md"].toString()).toBe(fieldsDocument({ tables: written, sends: false, kind: "organisation", version, snapshot: manifestIn(files).instantane }))
+    // Chaque ligne écrite porte exactement les champs décrits, dans leur ordre.
+    for (const table of written) for (const row of rowsIn(files, table)) expect({ table, fields: Object.keys(row) }).toEqual({ table, fields: Object.keys(FIELDS[table]) })
+    for (const line of files["personnes.jsonl"].toString().trim().split("\n")) expect(Object.keys(JSON.parse(line) as Record<string, unknown>)).toEqual(Object.keys(PEOPLE_FIELDS))
+    const columns = await fx.admin<{ table: string; name: string; type: string }[]>`
+      select c.relname as table, a.attname as name, format_type(a.atttypid, null) as type
+        from pg_attribute a join pg_class c on c.oid = a.attrelid where c.relnamespace = 'platform'::regnamespace and c.relkind = 'r' and a.attnum > 0`
+    const READ: Record<string, string[]> = {
+      uuid: ["identifiant"], text: ["texte"], integer: ["nombre"], bigint: ["nombre"], numeric: ["nombre"], "double precision": ["nombre"], boolean: ["vrai ou faux"],
+      "timestamp with time zone": ["date et heure"], date: ["jour"], jsonb: ["objet", "liste"], "uuid[]": ["liste"], "text[]": ["liste"],
+    }
+    const typeOf = new Map(columns.map((column) => [`${column.table}.${column.name}`, column.type]))
+    const wrong = EXPORTED.flatMap((table) => table.columns.filter((column) => !READ[typeOf.get(`${table.name}.${column}`) ?? ""]?.includes(FIELDS[table.name][column][0])).map((column) => `${table.name}.${column}`))
+    expect(wrong).toEqual([])
+  })
+
   it("should give the usage statement without amounts, personal accounts nor what the instance estimated, and views as totals without a person", async () => {
     const { out } = await run()
     const files = filesOf(key.open(path.join(out, "organisation.tar.gpg")))
@@ -328,7 +351,7 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
       "Les arguments n’y sont pas, car ils peuvent citer un contenu privé.",
       "Une page partagée sans avoir changé d’adresse garde les lectures du temps où elle était privée : rien ne date ce partage.",
       "`connector_sends` : les envois faits depuis un compte personnel, que seules les personnes concernées peuvent lire.",
-      "`terms_agreements` : la preuve des accords donnés avant de brancher un compte",
+      "`terms_agreements` : la preuve des accords donnés avant de relier un compte ou une clé : elle contient l’adresse de la personne et son identifiant, le texte accepté, les cases cochées, la langue et les dates. L’éditeur du service la garde comme preuve, pendant la durée indiquée dans sa politique de confidentialité ; la personne peut en demander une copie",
       "Il ne porte aucun montant : vos factures se téléchargent à part.",
     ]) expect(notice).toContain(said)
     expect(notice.trimEnd().split("\n").at(-1)).toBe("Ce dossier contient des données personnelles : noms, adresses, activité de vos membres. Gardez-le en lieu sûr et limitez qui peut l’ouvrir. Vos factures se téléchargent à part. Une question, ou un manque : contact@example.test.")

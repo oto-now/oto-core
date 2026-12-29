@@ -336,6 +336,8 @@ async function seedRows(fx: LocalFixtures, admin: TestSql, of: { b: Place; peopl
     admin<{ id: string }[]>`insert into platform.comments (org_id, thread_id, author, text) values (${b.id}, ${thread.id}, ${people.b.id}, 'Tournée du lundi à revoir.') returning id`,
     "comment of B insert",
   )
+  // Ce que l'assistant d'une personne de B a lu de ce fil (`20261229191500`).
+  await admin`insert into platform.comment_assistant_reads (thread_id, user_id, org_id, last_comment_at) values (${thread.id}, ${people.b.id}, ${b.id}, now())`
   // L'état de l'email groupé des commentaires de B (`20261112090000`) : écrit par la commande de l'hôte, jamais sous une session.
   await admin`insert into platform.comment_mails (org_id, user_id, sent_at) values (${b.id}, ${people.b.id}, now())`
   await admin`insert into platform.comment_mail_items (comment_id, user_id, org_id, sent_at) values (${comment.id}, ${people.b.id}, ${b.id}, now())`

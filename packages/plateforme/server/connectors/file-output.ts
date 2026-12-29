@@ -15,6 +15,7 @@ import { CONTENT_MISMATCH } from "../files/content"
 import { requireStore } from "../files/service"
 import { isJsonObject } from "../json"
 import type { ConnectorDefinition, ConnectorFileOutput, ConnectorFunctionDefinition } from "./definition"
+import { decoded, elementWithin, withinProblem } from "./file-encoded"
 import { FILE_NAME_ARGUMENT, FILE_NAME_AT_END, fileNameProblem, nameOf, type NamingAnswer } from "./file-name"
 import { wholeBodyRefusal } from "./error-table"
 import { executeDescribed, nonEmpty, valueAt, type DescribedCall, type Exchange, type PreparedFunction } from "./engine"
@@ -26,7 +27,7 @@ import { asUtf8, fallbackEncodingProblem } from "./text-encoding"
 import { inDoubt, withDoubt } from "./write-doubt"
 
 const OUTPUT_KEYS = ["items", "strip", "projection", "schema", "file"]
-const FILE_KEYS = ["from", "path", "auth", "origin", "types", "name", "maxBytes", "fallbackEncoding"]
+const FILE_KEYS = ["from", "within", "path", "auth", "origin", "types", "name", "maxBytes", "fallbackEncoding"]
 const NAME_KEYS = ["header", "path", "template"]
 const SHAPING_KEYS = ["items", "strip", "projection", "schema"]
 const FROMS = ["body", "url", "base64", "base64url", "json", "text"]
@@ -76,9 +77,9 @@ function nameProblem(fn: ConnectorFunctionDefinition, at: string, file: Record<s
 }
 
 /**
- * Les quatorze refus codés de la règle 17, jugés avant les autres et dans cet ordre, le message finissant par son code :
+ * Les quinze refus codés de la règle 17, jugés avant les autres et dans cet ordre, le message finissant par son code :
  * `output.file` seul (`file_output_not_alone`) ; `auth` avec `url` seulement (`file_auth_not_url`) ;
- * `origin` sous `auth: account` seulement (`file_origin_not_account`) et bien formée (`file_origin_malformed`) ; pour `from: text`,
+ * `origin` sous `auth: account` seulement (`file_origin_not_account`) et bien formée (`file_origin_malformed`) ; `within` avec `base64` et `base64url` seulement (`file_within_source`) ; pour `from: text`,
  * des types de texte seulement, `text/*` ou `application/json` (`file_text_types`), 4 Mo au plus (`file_text_max_bytes`) ;
  * hors `from: json`, les cinq de l'argument `{file_name}` qui finit le gabarit du nom (`fileNameProblem`) ; pour
  * `from: json`, sans `types` (`file_json_types`), nommé par son gabarit seul, fini par `.json` (`file_json_name`), 4 Mo
@@ -92,6 +93,8 @@ function codedProblem(fn: ConnectorFunctionDefinition, at: string, output: Recor
     if (file.auth !== "account") return `${at} origin is for auth account only (file_origin_not_account).`
     if (typeof file.origin !== "string" || !ORIGIN.test(file.origin)) return `${at} origin must be https:// and one exact host name, lowercase, without port or path (file_origin_malformed).`
   }
+  const withinFault = withinProblem(at, file)
+  if (withinFault) return withinFault
   if (file.from === "text") {
     const declared = isJsonObject(file.types) ? Object.values(file.types).flatMap((mimes) => (Array.isArray(mimes) ? mimes : [])) : []
     if (!declared.every(textType)) return `${at} from text declares types of text only, text/* or application/json (file_text_types).`
@@ -110,7 +113,7 @@ function codedProblem(fn: ConnectorFunctionDefinition, at: string, output: Recor
 /**
  * Le problème de la sortie d'une fonction ; `null` : aucun. Toute clé d'`output` hors de celles que le paquet exécute est
  * refusée, jamais ignorée : un paquet qui ignorerait `file` rendrait l'adresse signée. Puis `output.file`, comme la règle
- * 17 de la fabrique : ses quatorze refus codés d'abord (`codedProblem`), puis ni pagination, ni travail asynchrone ni
+ * 17 de la fabrique : ses quinze refus codés d'abord (`codedProblem`), puis ni pagination, ni travail asynchrone ni
  * relève ; `path` exigé avec `url`, `base64` et `base64url`, facultatif avec `json` et `text`, refusé avec `body` ; `header` avec
  * `body` ou `url`, `name.path` hors `body` ; gabarit sur les arguments requis, fini par une extension déclarée ou par `{file_name}` ; extensions et
  * types MIME bien formés, jamais un type qu'un navigateur rend (sauf `text/html` pour `txt`, `typesProblem`) ; `maxBytes` de 1 à 50 Mo ; `expect` refusé avec `body` ; `fallbackEncoding` avec `body` et des types de texte seulement.
@@ -210,20 +213,6 @@ function refusalsOf(prepared: PreparedFunction, file: ConnectorFileOutput) {
 /** Ni absente, ni nulle, ni vide : un champ qui porte un fichier. */
 const given = (value: unknown): boolean => value !== undefined && value !== null && value !== ""
 
-// Une seule classe répétée, jamais un groupe : un groupe répété déborde la pile sur un champ de plusieurs mégaoctets.
-const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/
-const BASE64URL = /^[A-Za-z0-9_-]*={0,2}$/
-
-/** Les octets d'un champ encodé, lu strictement (alphabet, longueur, remplissage) ; `null` s'il ne l'est pas. */
-function decoded(value: unknown, encoding: "base64" | "base64url"): Uint8Array | null {
-  if (typeof value !== "string") return null
-  if (encoding === "base64") return value.length % 4 === 0 && BASE64.test(value) ? new Uint8Array(Buffer.from(value, "base64")) : null
-  const bare = value.replace(/=+$/, "")
-  // Un remplissage, s'il y en a un, complète la longueur à un multiple de 4 ; un reste d'un caractère ne code rien.
-  if (!BASE64URL.test(value) || bare.length % 4 === 1 || (bare.length !== value.length && value.length % 4 !== 0)) return null
-  return new Uint8Array(Buffer.from(bare, "base64url"))
-}
-
 /** L'adresse rendue par le tiers, lue ; `null` si elle ne se lit pas. */
 function addressOf(value: string): URL | null {
   try {
@@ -299,7 +288,7 @@ const encodedSize = (bytes: number) => 4 * Math.ceil(bytes / 3)
  * joués), puis l'adresse au chemin `path`, téléchargée par le transport gardé (`https`, hôte public, aucune
  * redirection), sans authentification, ou, sous `auth: account`, avec celle du compte vers l'origine de l'adresse de
  * base seulement, ou, si elle est déclarée, vers `origin` seulement. `base64`, `base64url` : la réponse JSON lue jusqu'à la taille encodée de `maxBytes` au-delà des 4 Mo
- * d'une réponse ordinaire, le champ décodé strictement. `json` : la réponse JSON (4 Mo au plus, sinon `file_too_large` ;
+ * d'une réponse ordinaire, le champ, lu depuis l'élément que désigne `within` s'il est déclaré, décodé strictement. `json` : la réponse JSON (4 Mo au plus, sinon `file_too_large` ;
  * illisible, `file_unreadable`), ses `expect` joués, entière ou sa branche au chemin `path`, écrite par `JSON.stringify`
  * et bornée par `maxBytes`, nommée par son gabarit, sans contrôle du type annoncé. `text` : la réponse JSON lue comme pour
  * `json`, entière ou sa branche au chemin `path`, qui doit être une chaîne (absente, nulle ou vide : `file_missing` ;
@@ -347,7 +336,9 @@ async function readFile(prepared: PreparedFunction, file: ConnectorFileOutput, a
   const bound = file.from === "url" ? undefined : { maxBytes: MAX_ANSWER_BYTES + encodedSize(max), tooLarge: fail.tooLarge }
   const json = await requestJson(api, request, fetcher, { resign, bound })
   exchange.expect(json)
-  const value = valueAt(json, path)
+  const start = elementWithin(json, file.within ?? [])
+  if ("missing" in start) throw fail.missing(start.missing)
+  const value = valueAt(start.element, path)
   if (!given(value)) throw fail.missing(`${path} is empty`)
   if (file.from === "url") {
     if (typeof value !== "string") throw fail.unreadable("a file address that is not text")

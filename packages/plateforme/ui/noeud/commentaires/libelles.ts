@@ -50,6 +50,8 @@ export const FIL = {
   repondre: "Répondre",
   enAttente: "en attente d'un assistant",
   enAttenteAide: "Ce fil attend le prochain assistant d'une personne qui peut modifier la page. Rien ne se passe tant que personne n'ouvre de conversation.",
+  luParLAssistant: "Lu par votre assistant",
+  luParLAssistantAide: "Le texte de ce fil a été transmis à votre assistant. Cette mention n'est montrée qu'à vous.",
   citation: (texte: string) => `« ${texte} »`,
 } as const
 

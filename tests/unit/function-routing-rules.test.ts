@@ -2,15 +2,17 @@
 // Les règles d'ordre du classement des fonctions (`routage-et-recherche.md` § Classement des fonctions) : les fonctions que
 // la personne peut appeler devant celles d'un connecteur sans compte, une « à connecter » seulement quand elle répond
 // nettement mieux, ou quand rien d'utilisable ne répond ; une demande qui nomme un objet natif met les fonctions du paquet en
-// tête ; une question ne met que des lectures en tête ; à score égal, la lecture avant l'écriture ; une seule fonction par
+// tête ; une question ou une lecture à l'impératif classe lecture, écriture, sensible ; à score égal, la lecture avant l'écriture ; une seule fonction par
 // nom proche. Le cas de l'issue de test du 26/11/2026 est rejoué sur
 // les définitions de `@otomata_tech/connectors` (version épinglée) : Brevo seul branché, quatre connecteurs sans compte.
 import * as connectorsLibrary from "@otomata_tech/connectors"
 import * as z from "zod/v4"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { readingRatio } from "../helpers/temps-lineaire"
 import { defineFunction, type CatalogFunction } from "../../packages/plateforme/server/catalog/define"
 import { rankFunctions, usableFirst } from "../../packages/plateforme/server/catalog/ranking"
 import { assistantFunctions, needsAccount } from "../../packages/plateforme/server/catalog/registry"
+import { isReadRequest, requestKind } from "../../packages/plateforme/server/routing"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import type { ConnectorDefinition } from "../../packages/plateforme/server/connectors/definition"
 import { hintLines, proposedFunctions } from "../../packages/plateforme/server/context/hints"
@@ -45,6 +47,114 @@ describe("rankFunctions: order without accounts", () => {
       question: ["crm.invoice_totals", "crm.send_invoices"],
       close: ["crm.get_user"],
     })
+  })
+})
+
+describe("isReadRequest", () => {
+  it.each([
+    "Ouvre la maison 99999",
+    "Lis-moi le texte du message du propriétaire",
+    "Lis le calendrier.",
+    "Lire le calendrier de la maison",
+    "Ouvre le fichier rapport.pdf",
+    "Montre les factures en retard",
+    "Affiche l’agenda de demain",
+    "Liste tous les clients",
+    "Liste-moi les réservations de 10:30",
+    "Donne moi le solde du compte",
+    "Regarde la fiche sans la modifier",
+  ])("should take %s for a read", (phrase) => {
+    expect(isReadRequest(phrase)).toBe(true)
+  })
+
+  it.each([
+    // Une écriture suit : conjonction, ponctuation, impératif à pronom.
+    "Lis le calendrier de la maison, bloque une nuit",
+    "Lis le calendrier et bloque une nuit",
+    "Lis le mail puis archive-le",
+    "Lis le mail ensuite archive",
+    "Lis le mail; archive",
+    "Lis le mail : réponds que c'est bon",
+    "Lis le mail - réponds que c'est bon",
+    "Lis le mail\nArchive",
+    "Lis le mail. Archive",
+    "Lis le mail ! Archive",
+    "Lis le mail archive-le",
+    "Lis le mail mais réponds",
+    "Ouvre le message pour y répondre",
+    "Regarde si la page existe sinon crée la page",
+    "Lis le mail then archive",
+    "Lis le mail and archive",
+    // Une création ou un droit accordé, sous un verbe de lecture.
+    "Ouvre un ticket",
+    "Ouvre-moi un compte",
+    "Ouvre la page à l'équipe Ventes",
+    "Ouvre l’accès au dossier",
+    "Donne-moi accès au dossier",
+    "Donne-moi les droits du dossier",
+    // Un nom, une négation, un autre verbe, un verbe anglais.
+    "Liste de diffusion ajouter Paul",
+    "Affiche publicitaire créer",
+    "Ne lis pas le mail",
+    "N'ouvre pas la page",
+    "Envoie la facture",
+    "Donne la facture",
+    "Lisbonne",
+    "Read the invoices",
+    "",
+  ])("should not take %j for a read", (phrase) => {
+    expect(isReadRequest(phrase)).toBe(false)
+  })
+
+  it("should leave requestKind unchanged for an imperative read", () => {
+    expect(requestKind("Ouvre la maison 99999")).toBe("action")
+  })
+
+  it("should read a hostile phrase in linear time", () => {
+    const size = 100_000
+    for (const [head, unit] of [["lis ", "a"], ["lis ", "a-"], ["lis ", " "], ["ouvre ", "a-la-"]]) {
+      const phrase = (chars: number) => (head + unit.repeat(chars)).slice(0, chars)
+      expect(readingRatio(isReadRequest, phrase(size / 4), phrase(size)).linear, unit).toBe(true)
+    }
+  })
+})
+
+describe("rankFunctions: reads before writes and sensitive functions", () => {
+  const catalog = [
+    fn("crm.read_invoices", "Reads the invoices for the customer.", "read"),
+    fn("crm.update_invoices", "Updates invoices.", "write"),
+    fn("crm.send_invoices", "Sends invoices.", "sensitive"),
+  ]
+  const ranked = (phrase: string) => rankFunctions(catalog, phrase, 5)
+  const scoreCatalog = [
+    fn("aa.invoices", "Invoices.", "read"),
+    fn("bb.invoices", "Invoices.", "write"),
+    fn("cc.invoices", "Invoices.", "sensitive"),
+  ]
+  const scoreRanked = (phrase: string) => rankFunctions(scoreCatalog, phrase, 5, new Set(["bb.invoices", "cc.invoices"]))
+
+  it("should put a read first for an imperative request, ahead of better-scored writes", () => {
+    const results = ranked("Lis invoices")
+    expect(names(results)).toEqual(["crm.read_invoices", "crm.update_invoices", "crm.send_invoices"])
+    expect(results[1].score).toBeGreaterThan(results[0].score)
+    expect(results[2].score).toBeGreaterThan(results[0].score)
+  })
+
+  it("should order reads, writes, then sensitive functions for a question", () => {
+    expect(names(ranked("invoices ?"))).toEqual(["crm.read_invoices", "crm.update_invoices", "crm.send_invoices"])
+  })
+
+  it("should order reads, writes, then sensitive functions for an imperative request", () => {
+    expect(names(ranked("Montre-moi invoices"))).toEqual(["crm.read_invoices", "crm.update_invoices", "crm.send_invoices"])
+  })
+
+  it("should keep score order for a chained phrase and a write request", () => {
+    for (const phrase of ["Lis invoices et", "Read invoices", "Send invoices"]) {
+      const results = scoreRanked(phrase)
+      expect(names(results)).toEqual(["bb.invoices", "cc.invoices", "aa.invoices"])
+      const scores = results.map((result) => result.score)
+      expect(scores).toEqual([...scores].sort((a, b) => b - a))
+    }
   })
 })
 

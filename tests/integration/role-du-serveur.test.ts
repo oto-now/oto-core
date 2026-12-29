@@ -167,6 +167,8 @@ const UPDATED_BY_AUTHENTICATED: Record<string, string[]> = {
   blocks: ["position", "type", "text", "data", "key", "provenance", "revision", "claimed_by", "claimed_by_user", "lease_until", "updated_by"],
   // Les commentaires d'une page (`20261112090000`) : l'état d'un fil, le texte d'un commentaire par son auteur.
   comment_threads: ["status", "resolved_by", "resolved_at"],
+  // Ce que l'assistant de l'appelant a lu d'un fil : sa seule ligne (`20261229191500`).
+  comment_assistant_reads: ["last_comment_at", "read_at"],
   comments: ["text", "mentions", "edited_at", "to_assistant"],
   connector_activations: ["org_id", "connector", "state", "activated_by", "closed_by", "created_at", "updated_at"],
   ctx: ["contexts"],

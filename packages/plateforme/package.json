@@ -42,6 +42,7 @@
     "./api": "./api/index.ts",
     "./server": "./server/index.ts",
     "./operator": "./cli/operator.mjs",
+    "./export-format": "./cli/org-format.mjs",
     "./migrations/*": "./migrations/*",
     "./droits/*": "./droits/*",
     "./widgets": "./widgets/index.ts",

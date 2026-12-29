@@ -12,7 +12,7 @@
 // mot se compte sur les fonctions reçues. Le libellé et la description du connecteur n'y entrent pas : mesurés, ils ne
 // changeaient aucun verdict du jeu (`tests/unit/function-routing.cases.ts`) et doublaient le temps du calcul.
 import { normalizeTitle } from "../../schemas"
-import { applyBonuses, blendScore, requestKind, type Components, type RequestKind } from "../routing"
+import { applyBonuses, blendScore, isReadRequest, requestKind, type Components, type RequestKind } from "../routing"
 import type { CatalogFunction } from "./define"
 
 /**
@@ -308,7 +308,9 @@ export type RankedFunction = { fn: CatalogFunction; score: number; missing: Miss
 
 type Scored = { fn: CatalogFunction; score: number }
 
-/** Une lecture passe devant une écriture : 0 pour une lecture, 1 sinon. */
+/** Pour une question ou une lecture à l'impératif : lecture, écriture, puis fonction sensible. */
+const classRank = (fn: CatalogFunction) => (fn.class === "read" ? 0 : fn.class === "write" ? 1 : 2)
+/** Hors ce classement, à score égal, une lecture passe devant le reste. */
 const writeRank = (fn: CatalogFunction) => (fn.class === "read" ? 0 : 1)
 /** Une fonction du paquet passe devant les autres : 0 pour une fonction native, 1 pour celle d'un connecteur ou de l'ERP. */
 const nativeRank = (fn: CatalogFunction) => (fn.origin === "paquet" ? 0 : 1)
@@ -349,8 +351,9 @@ function distinctNames(ranked: readonly Scored[]): Scored[] {
  * bonus d'usage (`USAGE_BONUS` du routage : son nom parmi `used`, les cibles récentes de la personne, `usedPaths`) et
  * celui du genre de la demande, plafonné à 1 ; seules celles qui atteignent `FUNCTION_THRESHOLD`, une par nom
  * (`nameKey`). Ordre : pour une demande qui nomme un objet natif (`nativeObjectNamed`), les fonctions du paquet d'abord ;
- * puis, pour une question (`requestKind` « data » ou « how »), les lectures d'abord ; puis par score décroissant ; à score
- * égal, la lecture avant l'écriture, puis le nom, pour un ordre stable.
+ * puis, pour une question (`requestKind` « data » ou « how ») ou une lecture à l'impératif (`isReadRequest`), les lectures,
+ * les écritures puis les fonctions sensibles d'abord ; puis par score décroissant ; à score égal, la lecture avant l'écriture,
+ * puis le nom, pour un ordre stable.
  */
 export function rankFunctions(
   functions: readonly CatalogFunction[],
@@ -361,7 +364,7 @@ export function rankFunctions(
   const prepared = functions.map((fn) => ({ fn, prepared: prepare(fn) }))
   const query = readQuery(phrase, prepared.map((entry) => entry.prepared), lexiconOf(prepared))
   if (query.lexemes.length === 0) return []
-  const question = query.kind === "data" || query.kind === "how"
+  const readsFirst = query.kind === "data" || query.kind === "how" || isReadRequest(phrase)
   const native = nativeObjectNamed(phrase, functions)
   return distinctNames(
     prepared
@@ -373,7 +376,7 @@ export function rankFunctions(
       .sort(
         (a, b) =>
           (native ? nativeRank(a.fn) - nativeRank(b.fn) : 0) ||
-          (question ? writeRank(a.fn) - writeRank(b.fn) : 0) ||
+          (readsFirst ? classRank(a.fn) - classRank(b.fn) : 0) ||
           b.score - a.score ||
           writeRank(a.fn) - writeRank(b.fn) ||
           a.fn.name.localeCompare(b.fn.name),

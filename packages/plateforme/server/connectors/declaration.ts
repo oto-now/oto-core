@@ -22,6 +22,7 @@ import { keylessAccessesProblem } from "./keyless"
 import { bodyArgumentProblem } from "./body-argument"
 import { bodyListProblem } from "./body-list"
 import { pathSlashesProblem } from "./path-argument"
+import { inlineFilesProblem } from "./inline-files-declaration"
 import { messageProblem } from "./message-declaration"
 import { bodyArguments, bodyTableProblem, bodyTableShaped } from "./body-table"
 import { HOST_CONSENT_CONNECTOR, type ConnectorDefinition, type ConnectorFunctionDefinition, type ConnectorView, type OAuthApplication } from "./definition"
@@ -131,7 +132,7 @@ function requestProblem(definition: ConnectorView, fn: ConnectorFunctionDefiniti
     return `${fn.name}: request needs a method (GET, POST, PUT, PATCH, DELETE) and a path starting with /.`
   }
   const shaped = isJsonObject(spec.query) && (bodyTableShaped(spec.body) || typeof spec.body === "string") && isJsonObject(spec.headers) && Array.isArray(spec.pathParams)
-  const shape = shaped ? (bodyArgumentProblem(fn) ?? bodyTableProblem(fn) ?? bodyListProblem(fn) ?? messageProblem(fn) ?? pathSlashesProblem(fn)) : `${fn.name}: request needs pathParams, query, body (a map, or the argument that is the whole body) and headers.`
+  const shape = shaped ? (bodyArgumentProblem(fn) ?? bodyTableProblem(fn) ?? bodyListProblem(fn) ?? messageProblem(fn) ?? inlineFilesProblem(fn) ?? pathSlashesProblem(fn)) : `${fn.name}: request needs pathParams, query, body (a map, or the argument that is the whole body) and headers.`
   if (shape) return shape
   const properties = isJsonObject(fn.schema.properties) ? fn.schema.properties : {}
   const inPath = [...spec.path.matchAll(/\{([^{}]+)\}/g)].map((match) => match[1])
@@ -326,7 +327,7 @@ export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<
   })
   const problemOfProbe = probeProblem(definition) ?? firstAccessProblem(prepared, ({ access, auth }) => identityProblem(access.view, auth))
   if (problemOfProbe) throw new CatalogRegistrationError(problemOfProbe)
-  const hosted = { hostCredentials: given.hostCredentials, hostedLinks: given.hostedLinks }
+  const hosted = { hostCredentials: given.hostCredentials, hostedLinks: given.hostedLinks, agreement: null }
   const accesses = prepared.map(({ access: { name, label, view }, auth, probe, identity }): DeclaredAccess => {
     const consent = auth.kind === "user_consent"
     const read = consent && "url" in auth.identity ? { ...identityAddress(view, auth, auth.identity.url), ...(given.guarded ? { guarded: true as const } : {}) } : identity
@@ -337,7 +338,6 @@ export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<
       identity: read,
       application: consent ? given.application : null,
       ...hosted,
-      agreement: null,
     }
   })
   return { definition, accesses, functions }

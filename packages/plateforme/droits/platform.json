@@ -156,6 +156,23 @@
         }
       }
     },
+    "platform.comment_assistant_reads": {
+      "authenticated": ["SELECT"],
+      "colonnes": {
+        "authenticated": {
+          "INSERT": [
+            "last_comment_at",
+            "org_id",
+            "thread_id",
+            "user_id"
+          ],
+          "UPDATE": [
+            "last_comment_at",
+            "read_at"
+          ]
+        }
+      }
+    },
     "platform.comment_mail_items": {
       "authenticated": ["SELECT"]
     },

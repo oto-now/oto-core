@@ -1115,6 +1115,7 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   et par contenu, lue, ajoutée et retirée par elle seule, sur un contenu qu'elle lit ; elle part avec la personne ou le
   contenu (cascades). Additive, aucune ligne réécrite : le paquet précédent marche avec, sauf `org export`, qui refuse une
   table inconnue. **Elle s'applique avant que le nouveau code serve** : sans elle, l'arbre du rail ne se lit pas. Rien à relancer avant. Rollback dans le fichier.
+- `20261229191500_platform_commentaires_lus_par_l_assistant.sql` (commentaires, § Ce que l'assistant a lu) : `comment_assistant_reads`, ce que l'assistant de chacun a reçu d'un fil, lu et écrit par la personne seule. Additive, à appliquer avant le code qui la lit ; le code d'avant marche avec elle, sauf `org export`, qui refuse une table inconnue.
 
 - `20261229192000_platform_accord_avant_tout_branchement.sql` (connecteurs et comptes, § Texte à accepter et § Journal des
   accords) : `connector_consents.terms_agreement_id`, `accounts.shares_unconfirmed_at` et `terms_texts.wording`, nulles ; les
