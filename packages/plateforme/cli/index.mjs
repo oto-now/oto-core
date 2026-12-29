@@ -62,7 +62,7 @@ const COMMANDS = {
   storage: { check: ['origin'] },
   comments: { notify: ['db-url'] },
   origins: { forget: ['db-url', 'org', 'yes'] },
-  agreements: { read: ['db-url', 'by', 'person', 'org', 'connector'] },
+  agreements: { read: ['db-url', 'by', 'person', 'org', 'connector'], count: ['db-url', 'by', 'connector', 'version'] },
   org: { delete: ['db-url', 'org', 'by', 'yes', 'without-storage'] },
   access: { open: ['db-url', 'org', 'email', 'reason', 'by', 'yes'], date: ['db-url', 'by', 'yes'], leave: ['db-url', 'email', 'by', 'yes'], 'own-org': ['db-url', 'org', 'by', 'yes'], count: ['db-url'] },
   'private-connector': { 'purge-version': ['db-url', 'org', 'namespace', 'version', 'place', 'by', 'yes'] },
@@ -111,7 +111,10 @@ function parse(argv, env) {
   if (values.tags !== undefined && !values.tags.split(',').every((tag) => tag.trim())) throw new UsageError(`l'option « --tags » attend des étiquettes séparées par des virgules`)
   if (command === 'accounts' && subcommand === 'secret' && !values.account) throw new UsageError('« accounts secret » attend --account <id>')
   if (command === 'origins' && !values.org) throw new UsageError('« origins forget » attend --org <slug>')
-  if (command === 'agreements' && (!values.by || !(values.person || values.org))) throw new UsageError('« agreements read » attend --by <email>, et --person <email ou id> ou --org <slug ou id>')
+  if (command === 'agreements' && subcommand === 'count' && (!values.by || !values.connector || values.version?.length !== 1)) {
+    throw new UsageError('« agreements count » attend --by <email>, --connector <nom> et --version <version courante>, une fois')
+  }
+  if (command === 'agreements' && subcommand === 'read' && (!values.by || !(values.person || values.org))) throw new UsageError('« agreements read » attend --by <email>, et --person <email ou id> ou --org <slug ou id>')
   if (command === 'org' && !values.org) throw new UsageError('« org delete » attend --org <slug>')
   if (command === 'org' && values.yes && !values.by) throw new UsageError('« org delete --yes » attend --by <email>')
   if (command === 'access' && subcommand === 'open' && (!values.org || !values.email || !values.reason?.trim())) throw new UsageError('« access open » attend --org <slug>, --email <collègue> et --reason <motif>')
@@ -220,6 +223,11 @@ export async function run(argv) {
       print: (line) => console.log(line),
       printError: (line) => console.error(line),
     })
+  }
+  if (options.command === 'agreements' && options.subcommand === 'count') {
+    const { agreementsCountCommand } = await import('./agreements-count.mjs')
+    const { dbUrl, by, connector, version } = options
+    return agreementsCountCommand({ dbUrl, by, connector, version: version[0], print: (line) => console.log(line), printError: (line) => console.error(line) })
   }
   if (options.command === 'agreements') {
     // Chargé à la demande, comme `db prepare` : le pilote Postgres ne sert qu'ici.

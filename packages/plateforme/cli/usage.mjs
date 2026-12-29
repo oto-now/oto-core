@@ -15,6 +15,7 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
         oto-platform comments notify [--db-url <url>]
         oto-platform origins forget [--db-url <url>] --org <slug> [--yes] < nom.txt
         oto-platform agreements read [--db-url <url>] --by <email> [--person <email ou id>] [--org <slug ou id>] [--connector <nom>]
+        oto-platform agreements count [--db-url <url>] --by <email> --connector <nom> --version <version>
         oto-platform org delete [--db-url <url>] --org <slug> [--yes --by <email>] [--without-storage]
         oto-platform access open [--db-url <url>] --org <slug> --email <collègue> --reason <motif> [--yes --by <email>]
         oto-platform access date [--db-url <url>] [--yes --by <email>]
@@ -25,7 +26,7 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
         oto-platform grants check [--strict]
 
   Adresse de la base (migrations apply, db prepare, accounts secret, accounts reseal, journal purge,
-  transit purge, comments notify, origins forget, agreements read, org delete, access, private-connector purge-version)
+  transit purge, comments notify, origins forget, agreements read, agreements count, org delete, access, private-connector purge-version)
     Celle d'un rôle d'administration, lue dans PLATFORM_ADMIN_DATABASE_URL, mot de passe compris ; ou
     --db-url <url> SANS mot de passe, celui-ci dans PGPASSWORD (un argument se lit dans ps et l'historique
     du shell). --db-url à mot de passe (admin:…@, vide compris, ou ?password=) : refusé. Les deux, ou
@@ -158,6 +159,13 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
     --person     la personne, par son adresse au moment de l'accord ou son identifiant
     --org        l'organisation, supprimée comprise, par son slug ou son identifiant ; --person ou --org, une au moins
     --connector  un seul connecteur
+
+  agreements count [--db-url <url>] --by <email> --connector <nom> --version <version>
+    Compte, pour l'équipe plateforme seule, les comptes branchés d'un connecteur, toutes organisations réunies, et
+    ceux qui servent sans accord à cette version du texte : { connector, version, connected, without_agreement,
+    version_known }, sans nom ni identifiant. Tracé au journal de l'équipe plateforme au nom de --by.
+    --version  la version courante, celle que l'application déclare (hostedTerms) ; version_known à false : personne
+               ne l'a encore acceptée, vérifiez la saisie
 
   org delete [--db-url <url>] --org <slug> [--yes --by <email>] [--without-storage]
     Supprime une organisation : toutes ses lignes de platform, et ses objets du stockage (sous <org_id>/).

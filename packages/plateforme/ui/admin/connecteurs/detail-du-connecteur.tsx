@@ -20,6 +20,7 @@ import { LogoDOrganisation } from "../../marque/logo-d-organisation"
 import { EtiquetteDeLigne } from "../../noeud/partage-visuel"
 import { pasUneInterdiction, questionDeDesactivationDuCompte } from "../textes"
 import { AjoutePar } from "./ajoute-par"
+import { TexteAAccepter } from "./texte-a-accepter"
 import { BlocageDeLOutil, DeblocageDeLOutil } from "./blocage-de-l-outil"
 import { ConnexionParConsentement } from "./connexion-par-consentement"
 import { ANCRE_DE_L_ETAT, ANCRE_DU_PARTAGE, connexionDe, echecDuDernierTest, estAMoi, etatDuCompte, type BloqueurDeLOutil as Blocage, type EtatDuCompte } from "./etat-du-compte"
@@ -342,6 +343,7 @@ export function DetailDuConnecteur({ compte, formulaire, outil, logo, fonctions,
     <TiroirDeConversation titre={titre} fermer={fermer} taille="lg">
       <div className="flex flex-col gap-4">
         {gere && !aRemplacer ? <ModificationDuConnecteur compte={{ id: compte.id, label: compte.label, description: compte.description }} avant={presentation} /> : presentation}
+        {compte.termsPending && <TexteAAccepter connecteur={compte.connector} outil={outil} />}
         <Etat compte={compte} formulaire={formulaire} etat={etat} ici={ici} />
         <Acces
           compte={compte}

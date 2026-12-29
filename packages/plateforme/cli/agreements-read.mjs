@@ -12,8 +12,16 @@ import { findTarget, OrgDeleteRefusal, SLUG, staffOf } from './org-delete.mjs'
 import { sslOption } from './ssl-option.mjs'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
-/** La ligne de la lecture au journal de l'équipe plateforme. */
-const READING = { method: 'cli', tool: 'agreements', op: 'read', target: 'terms_agreements' }
+
+/**
+ * La ligne d'une lecture au journal de l'équipe plateforme (`agreements read`, `agreements count`), dans sa transaction.
+ * @param {import('postgres').TransactionSql} sql
+ * @param {{ staff: string, op: 'read' | 'count', args: import('postgres').JSONValue, started: number }} reading
+ */
+export async function traceReading(sql, { staff, op, args, started }) {
+  const line = { user_id: staff, method: 'cli', tool: 'agreements', op, target: 'terms_agreements', args: sql.json(args), duration_ms: Date.now() - started }
+  await sql`insert into platform.admin_journal ${sql(line)}`
+}
 
 /**
  * L'identifiant de l'organisation cherchée, par son slug, supprimée comprise (`findTarget`), ou donné tel quel.
@@ -50,7 +58,7 @@ export async function readAgreements(db, { by, person, org, connector }) {
        where exists (select 1 from platform.terms_agreements g where g.id = any (${agreements.map((row) => row.id)}::uuid[]) and g.connector = t.connector and g.version = t.version)
        order by t.connector, t.archived_at`
     const args = { by: [...(person === undefined ? [] : ['person']), ...(org === undefined ? [] : ['org'])], agreements: agreements.map((row) => row.id) }
-    await sql`insert into platform.admin_journal ${sql({ user_id: staff, ...READING, args: sql.json(args), duration_ms: Date.now() - started })}`
+    await traceReading(sql, { staff, op: 'read', args, started })
     return { agreements: [...agreements], texts: [...texts] }
   })
 }

@@ -240,6 +240,9 @@ export const hostedLinkSchema = z
   .strict()
 export type HostedLinkInput = z.input<typeof hostedLinkSchema>
 
+/** L'accord au texte de l'hôte pour ses propres comptes déjà branchés (`acceptHostedTerms`, `POST hosted-link/terms`) : aucun compte ne s'y nomme. */
+export const hostedTermsAgreementSchema = z.object({ connector: connectorNameSchema, terms: hostedTermsAcceptanceSchema }).strict()
+
 /**
  * Le retour du branchement hébergé (`GET hosted-link/callback`) : la demande, que le paquet a mise dans l'adresse de
  * retour ; le reste de la query (l'indice du tiers) est lu à part, sous liste blanche.
@@ -437,6 +440,8 @@ export type AccountView = {
   outdated?: "mode" | "origin"
   /** `true` : le compte ne se partage jamais (`OrgConnector.accountsNeverShared`), seule sa personne s'en sert. Absent sinon. */
   neverShared?: true
+  /** `true` : le compte de l'appelant sert sans accord à la version courante du texte de l'hôte, à accepter sur la page de connexion. Absent sinon, et sur le compte d'un autre. */
+  termsPending?: true
   /** La raison d'un état `error` : un consentement à reconnecter. */
   statusReason?: string | null
   /** La marque du compte, sa raison et sa date : la clé refusée ou les crédits épuisés ; `null` : aucune. */
@@ -589,6 +594,8 @@ export type ConnectionStepView =
       elsewhere?: (string | null)[]
       /** Le texte à accepter avant de partir ; absent : rien à accepter, ou version courante déjà acceptée. */
       terms?: HostedTermsView
+      /** Le compte de la personne est déjà branché et sert : le texte s'accepte sans repasser chez le tiers (`POST hosted-link/terms`). */
+      connected?: true
       others?: ConnectAccessChoice[]
     }
   | {

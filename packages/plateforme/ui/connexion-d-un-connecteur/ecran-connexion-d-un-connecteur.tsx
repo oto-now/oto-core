@@ -95,10 +95,10 @@ function Autorisation({ etape, retour }: { etape: Extract<EtapeAffichee, { kind:
   const libelle = consentement ? MOTS.autoriser(etape.label) : ailleurs ? MOTS.relier(etape.label) : MOTS.brancher(etape.label)
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-sm text-ink">{consentement ? MOTS.consentement(etape.label) : MOTS.branchement(etape.label)}</p>
-      {ailleurs && <p className="text-sm text-ink">{MOTS.ailleurs(etape.label, ailleurs)}</p>}
+      <p className="text-sm text-ink">{consentement ? MOTS.consentement(etape.label) : etape.connected ? MOTS.dejaBranche(etape.label) : MOTS.branchement(etape.label)}</p>
+      {ailleurs && !etape.connected && <p className="text-sm text-ink">{MOTS.ailleurs(etape.label, ailleurs)}</p>}
       {etape.terms ? (
-        <AccordDuTexte key={etape.terms.version} texte={etape.terms} connecteur={etape.connector} libelle={libelle} retour={retour} />
+        <AccordDuTexte key={etape.terms.version} texte={etape.terms} connecteur={etape.connector} libelle={libelle} retour={retour} {...(etape.connected ? { branche: { outil: etape.label } } : {})} />
       ) : (
         <div>
           <ConnexionParConsentement

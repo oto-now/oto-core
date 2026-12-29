@@ -16,7 +16,7 @@ sans étape de build, sous licence MIT.
 | `api/` | `@otomata_tech/oto_platform/api` | Route handlers `/api/platform/*` : adaptateurs des services |
 | `server/` | `@otomata_tech/oto_platform/server` | Services : la seule porte d'écriture (Zod → droits → écriture → journal) |
 | `migrations/` | `@otomata_tech/oto_platform/migrations/*` | SQL du schéma `platform`, additif, copié par l'application hôte |
-| `cli/` | commande `oto-platform` | Copie et contrôle des migrations dans l'application hôte ; préparation d'une base (`db prepare`) ; bundle du widget avec les vues de l'ERP (`widgets build`) ; purge du journal (`journal purge`) ; lecture des accords donnés avant un branchement (`agreements read`) ; purge des fichiers en transit échus (`transit purge`) ; email groupé des commentaires (`comments notify`) ; suppression d'une organisation (`org delete`) ; purge d'une version de connecteur privé (`private-connector purge-version`) |
+| `cli/` | commande `oto-platform` | Copie et contrôle des migrations dans l'application hôte ; préparation d'une base (`db prepare`) ; bundle du widget avec les vues de l'ERP (`widgets build`) ; purge du journal (`journal purge`) ; lecture des accords donnés avant un branchement et leur compte (`agreements read`, `agreements count`) ; purge des fichiers en transit échus (`transit purge`) ; email groupé des commentaires (`comments notify`) ; suppression d'une organisation (`org delete`) ; purge d'une version de connecteur privé (`private-connector purge-version`) |
 | `widgets/` | `@otomata_tech/oto_platform/widgets` | Widget routeur dans la conversation (sources construites par Vite) ; l'export ne porte que les types d'une vue de l'ERP (`ErpView`, `ErpViewProps`) |
 
 ## Règle de dépendance entre faces
@@ -754,9 +754,12 @@ registerConnectors([messagerie.connector], {
   title?: { fr, en }, text: { fr, en }, checks: [{ id: "read", label: { fr, en } }], button?: { fr, en } } }` ; sans lui,
   `registerConnectors` lève et **l'application ne démarre pas**. `startHostedLink` attend `terms: { version, checks }`, la
   version courante et toutes les cases, sinon `forbidden`, raison `terms_required`, avec l'adresse de la page de connexion
-  du paquet, qui montre le texte. Si vous avez votre propre écran, menez-y (`details.url`). Un compte déjà branché
-  continue de servir ; l'accord se redemande à la reconnexion et à la réactivation (`enableAccount(db, identity, input, { origin })`,
-  l'origine servant à bâtir cette adresse).
+  du paquet, qui montre le texte. Si vous avez votre propre écran, menez-y (`details.url`). Une
+  réactivation l'exige aussi (`enableAccount(db, identity, input, { origin })`, l'origine servant à bâtir cette adresse).
+- **Comptes déjà branchés** : ils continuent de servir sans l'accord à la version courante. L'écran Connecteurs le rappelle à
+  leur personne (`AccountView.termsPending`), qui accepte sur la page de connexion sans rien reconnecter
+  (`acceptHostedTerms(db, identity, { connector, terms }, { origin })`, ou `POST /api/platform/hosted-link/terms`), pour ses
+  seuls comptes. Combien restent : `oto-platform agreements count --by <email> --connector messagerie --version 2026-12`.
 - **Changez `version` à chaque changement d'un mot ou d'une case** : le paquet garde le texte exact de chaque version au
   premier accord donné, et refuse tout branchement (`not_enabled`, `terms_changed`) sous une version gardée dont le texte
   diffère.

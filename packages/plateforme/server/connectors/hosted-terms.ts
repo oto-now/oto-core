@@ -12,46 +12,51 @@ import type { Identity } from "../identity"
 import { preferredLanguage } from "../language"
 import type { Tx } from "../sql"
 import { connectionUrl } from "./connect-link"
+import { pendingTerms } from "./hosted-terms-pending"
 import { termsContent, type HostedTerms, type HostedTermsText } from "./hosted-terms-declaration"
 
 /** Un accord déjà gardé, que porte un compte de la personne : sa ligne, et sa date telle que la base l'écrit. */
-type KeptAgreement = { id: string; acceptedAt: string }
+export type KeptAgreement = { id: string; acceptedAt: string }
 /** Ce sous quoi un branchement part : un accord déjà gardé (`kept`), ou les cases que la personne vient de cocher. */
 export type TermsAcceptance = { kept: KeptAgreement; checks?: undefined } | { kept?: undefined; checks: string[] }
 
 /** Un connecteur et le texte qu'il exige. */
 type WithTerms = DeclaredAccess & { hostedTerms: HostedTerms }
 
-/** L'accord à la version courante que porte déjà un compte de la personne, dans cette organisation ; sinon `null`. */
-async function carried(db: PlatformDb, identity: Identity, connector: string, version: string): Promise<KeptAgreement | null> {
-  const [row] = await inTransaction(
-    db,
-    "hostedTerms: accounts",
-    (sql) => sql<KeptAgreement[]>`
-      select terms_agreements[cardinality(terms_agreements)] as id, terms_accepted_at::text as "acceptedAt" from platform.accounts
-       where org_id = ${identity.org.id} and connector = ${connector} and owner_kind = 'user' and owner_user_id = ${identity.user.id}
-         and terms_version = ${version} and cardinality(terms_agreements) > 0
-       order by terms_accepted_at desc limit 1`,
-    "server",
-  )
+/** L'accord à cette version que porte déjà un compte de la personne, dans cette organisation, sous le rôle du serveur ; sinon `null`. */
+export async function carriedAgreement(sql: Tx, identity: Identity, connector: string, version: string): Promise<KeptAgreement | null> {
+  const [row] = await sql<KeptAgreement[]>`
+    select terms_agreements[cardinality(terms_agreements)] as id, terms_accepted_at::text as "acceptedAt" from platform.accounts
+     where org_id = ${identity.org.id} and connector = ${connector} and owner_kind = 'user' and owner_user_id = ${identity.user.id}
+       and terms_version = ${version} and cardinality(terms_agreements) > 0
+     order by terms_accepted_at desc limit 1`
   return row ?? null
 }
 
+const carried = (db: PlatformDb, identity: Identity, connector: string, version: string) =>
+  inTransaction(db, "hostedTerms: accounts", (sql) => carriedAgreement(sql, identity, connector, version), "server")
+
 /**
  * Le texte que la page de connexion montre à la personne, dans sa langue (`preferredLanguage` : le français, sinon
- * l'anglais) ; `null` : rien à accepter, faute de texte ou parce que son compte porte déjà la version courante.
+ * l'anglais) ; `null` : rien à accepter, faute de texte ou parce que son compte porte déjà la version courante. `connected` :
+ * un compte à elle sert déjà sans cet accord ; elle l'accepte sans reconnecter (`acceptHostedTerms`). Un compte à
+ * reconnecter (`error`) passe, lui, par le départ, qui prend l'accord avec lui.
  */
-export async function termsToAccept(db: PlatformDb, identity: Identity, declared: DeclaredAccess): Promise<HostedTermsView | null> {
+export async function termsToAccept(db: PlatformDb, identity: Identity, declared: DeclaredAccess): Promise<{ terms: HostedTermsView; connected: boolean } | null> {
   const terms = declared.hostedTerms
-  if (!terms || (await carried(db, identity, declared.definition.name, terms.version))) return null
+  if (!terms) return null
+  const { name } = declared.definition
+  const connected = (await pendingTerms(db, identity, [name])).some((account) => account.status === "active")
+  if (!connected && (await carried(db, identity, name, terms.version))) return null
   const said = (text: HostedTermsText) => text[preferredLanguage(identity) === "fr" ? "fr" : "en"]
-  return {
+  const view = {
     version: terms.version,
     ...(terms.title ? { title: said(terms.title) } : {}),
     text: said(terms.text),
     checks: terms.checks.map(({ id, label }) => ({ id, label: said(label) })),
     ...(terms.button ? { button: said(terms.button) } : {}),
   }
+  return { terms: view, connected }
 }
 
 /** Le refus faute d'accord à la version courante, avec l'adresse de la page où lire le texte, jamais un lien du tiers. */

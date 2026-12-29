@@ -369,6 +369,15 @@ describe("EcranConnecteurs, the detail of a connector", () => {
     expect(detail.getByRole("group", { name: "État" })).toHaveFocus()
   })
 
+  it("should remind the person that a text is to accept, in the list and in the detail, the account still said to serve", () => {
+    rendre({ accounts: [{ ...BANQUE, termsPending: true }] }, { vue: { compte: BANQUE.id } })
+    expect(ligneDe("Banque").getByText(/Un texte est à accepter\.$/)).toBeInTheDocument()
+    const detail = detailDe(BANQUE)
+    expect(detail.getByText("Votre compte continue de servir, et vous n'aurez rien à reconnecter.")).toBeInTheDocument()
+    expect(detail.getByRole("link", { name: "Lire et accepter" })).toHaveAttribute("href", `/connect/${BANQUE.connector}?space=me`)
+    expect(detail.getByRole("button", { name: /^Désactiver/ })).toBeInTheDocument()
+  })
+
   it("should enable a disabled account again without a question, keeping its key form, and say a refusal by its reason", async () => {
     fetchMock.mockImplementation(async () => reponse(200, { data: { account: BANQUE } }))
     rendre({ accounts: [{ ...BANQUE, status: "disabled" }] }, { vue: { compte: BANQUE.id } })

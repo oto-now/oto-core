@@ -120,6 +120,8 @@ une adresse relative.
   clic envoie un `POST` de même origine (`connector-consent` ou `hosted-link`, origine contrôlée par
   `requireSameOrigin`), qui pose la demande, puis le navigateur part chez le tiers. Le parcours reste un clic, puis le
   geste chez le tiers. Le retour revient sur la page, avec son issue.
+- Compte hébergé déjà branché ici, sans accord au texte courant de l'hôte : la page montre le texte et « Accepter », qui
+  n'enregistre que l'accord (`POST hosted-link/terms`) ; le navigateur ne part pas chez le tiers.
 - Compte hébergé déjà relié dans une autre organisation de la personne : la page le dit avant le clic (« Votre compte X
   est déjà utilisé dans ORG. Le bouton le relie aussi à cette organisation. », « Relier mon compte X ») ; seul ce `POST`
   le relie. Toute organisation hors de la courante où le compte est relié compte (`hostedLinkedElsewhere`, sur

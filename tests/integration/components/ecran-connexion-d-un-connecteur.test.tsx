@@ -177,6 +177,31 @@ describe("EcranConnexionDUnConnecteur, the text to accept before leaving for the
     expect(relier).toBeDisabled()
   })
 
+  it("should take the agreement of an account already connected in place, saying it keeps serving, and leave for no third party", async () => {
+    const assign = vi.fn()
+    vi.stubGlobal("location", { ...window.location, assign })
+    const branche = { data: { ...etape({ ...TEXTE, button: "Relier" }).data, connected: true as const } }
+    fetchMock.mockResolvedValueOnce(reponse(403, { error: { code: "forbidden", message: "…", details: { reason: "terms_required", url: "https://acme.example.test/connect/reseau" } } }))
+    fetchMock.mockResolvedValueOnce(reponse(200, { data: { version: "v1" } }))
+    render(<EcranConnexionDUnConnecteur outil="reseau" resultat={branche} reessayer={ICI} />)
+    expect(screen.getByText("Votre compte Réseau Pro est déjà connecté et continue de servir. Lisez ce texte et acceptez-le : vous n'aurez rien à reconnecter.")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /Relier|Connecter/ })).toBeNull()
+    const accepter = screen.getByRole("button", { name: "Accepter" })
+    expect(accepter).toBeDisabled()
+    for (const une of screen.getAllByRole("checkbox")) {
+      expect(une).not.toBeChecked()
+      fireEvent.click(une)
+    }
+    fireEvent.click(accepter)
+    expect(await screen.findByText("Ce texte vient de changer. Rechargez la page pour lire le nouveau.")).toBeInTheDocument()
+    fireEvent.click(accepter)
+    expect(await screen.findByText("Votre accord est enregistré.")).toBeInTheDocument()
+    expect(screen.getByText("Votre compte Réseau Pro reste connecté.")).toBeInTheDocument()
+    const [url, init] = fetchMock.mock.calls[1]
+    expect([url, JSON.parse(String(init?.body))]).toEqual(["/api/platform/hosted-link/terms", { connector: "reseau", terms: { version: "v1", checks: ["mien", "lu"] } }])
+    expect(assign).not.toHaveBeenCalled()
+  })
+
   it("should go to the page of the text when the departure asks for it, and show no text without one", async () => {
     const assign = vi.fn()
     vi.stubGlobal("location", { ...window.location, assign })
