@@ -1,0 +1,4 @@
+## [2026-12-29] — Compte hébergé : une demande de branchement se ferme au cinquième retour refusé
+**Quoi :** une demande de branchement hébergé échoit à son cinquième retour refusé pour son compte (`expired`) ; la personne la recommence. Une panne du tiers, un connecteur fermé, un siège absent ou une limite ne comptent pas. Migration `20261229161500_platform_retours_d_un_branchement.sql` : `hosted_link_requests.return_count`, `take_hosted_return` et `settle_hosted_return`, réservées au rôle du serveur.
+**Pourquoi :** un nombre d'essais borné par demande.
+**Fichiers :** `packages/plateforme/migrations/20261229161500_platform_retours_d_un_branchement.sql` et sa copie `supabase/migrations/`, `packages/plateforme/server/connectors/{hosted-link,hosted-refusals}.ts`, `docs/conception/connecteurs-et-comptes.md`, `tests/integration/{comptes-rattaches,role-du-serveur}.test.ts`.

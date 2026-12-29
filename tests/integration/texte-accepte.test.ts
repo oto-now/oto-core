@@ -177,6 +177,13 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect((await account("lea")).terms_version).toBe("v1")
   })
 
+  it("should not count a return refused for want of the acceptance, however many come back", async () => {
+    await start("lea", agreed("v1"))
+    await door.admin`update platform.hosted_link_requests set terms_version = null, terms_accepted_at = null, terms_agreement_id = null where connector = ${CONNECTOR}`
+    for (let n = 0; n < 6; n += 1) expect(await back("lea", "acc-early")).toEqual(["failed", "terms_required"])
+    expect(await door.admin`select return_count, expires_at > now() as open from platform.hosted_link_requests where connector = ${CONNECTOR}`).toEqual([{ return_count: 0, open: true }])
+  })
+
   it("should give the assistant the address of the page, where the text is shown in the person's language, never a link of the third party", async () => {
     const { db, identity } = door.people.lea
     const answer = await callFunction(db, identity, { function: "connector.connect", arguments: { connector: CONNECTOR } }, { origin: door.origin })
