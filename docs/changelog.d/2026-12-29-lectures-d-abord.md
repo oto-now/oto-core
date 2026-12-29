@@ -1,0 +1,4 @@
+## [2026-12-29] — Lectures d'abord pour une lecture demandée à l'impératif
+**Quoi :** `rankFunctions` range les lectures, puis les écritures, puis les fonctions sensibles, avant le score, pour une question comme pour une lecture à l'impératif (`isReadRequest`, `server/routing.ts`). Une phrase qui enchaîne, crée ou accorde un droit garde l'ordre par score. `requestKind`, `data_question` et le choix de la procédure servie ne changent pas.
+**Pourquoi :** « Ouvre la maison 99999 » pouvait proposer une écriture ou une fonction sensible avant la bonne lecture, et rien ne rangeait une fonction sensible après une écriture.
+**Fichiers :** `packages/plateforme/server/{routing.ts,catalog/ranking.ts}`, `tests/unit/function-routing-rules.test.ts`, `docs/conception/routage-et-recherche.md`, `packages/plateforme/changelog.d/2026-12-29-lectures-d-abord.md`.
