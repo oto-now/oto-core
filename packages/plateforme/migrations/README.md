@@ -1018,6 +1018,9 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   accordée. Fonctions `read_confirmation`, `claim_confirmation` et `settle_confirmation` (`security definer`,
   `platform_server` seul). Additive : le paquet précédent marche avec, sans y écrire. À appliquer AVANT le paquet : sans
   elle, toute fonction sensible demandée par un assistant échoue, sans rien exécuter. Rollback dans le fichier.
+- `20261229133500_platform_fichiers_droit_d_ecriture.sql` (fichiers et stockage) : `files_insert_member` demande l'écriture sur
+  le nœud pour y joindre un fichier, comme `files_delete_member` pour l'en retirer ; un fichier en transit ne change pas.
+  Additive : le paquet précédent marche avec. Rien à relancer avant ni après. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

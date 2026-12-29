@@ -253,6 +253,8 @@ const ROLE_REQUIRED: Record<string, string> = {
   links_select_level: "the outgoing links of a node read, the incoming links filtered by nodeLevels (server/nodes/link-lines.ts), the links of the Contextes read: node_level_for >= 1",
   files_select_member:
     "readableFile (server/files/service.ts): node_level_for >= 1, in the trash too (20261021140000: the purge goes through purge_trash and erase_team_trash); its author (pendingFile, a transit file)",
+  files_insert_member:
+    "requestFileUpload, storeFile through its callers (server/files/service.ts), keepCopy (server/files/keep.ts), carryFiles (server/transfer/files.ts): node_level_for >= 2 on the node of an attached file (20261229133500); a transit file, its author",
   files_delete_member:
     "confirmObject (server/files/service.ts), a pending row of the wrong size, and undoCreation (server/uploads-write.ts), the files of the page just created: node_level_for >= 2 on the node of an attached file; expireTransitFile (server/files/transit.ts): the author of a transit file (20261021170000: the abandoned uploads go through purge_pending_files)",
   node_shares_select_member:
