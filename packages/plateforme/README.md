@@ -16,7 +16,7 @@ sans étape de build, sous licence MIT.
 | `api/` | `@otomata_tech/oto_platform/api` | Route handlers `/api/platform/*` : adaptateurs des services |
 | `server/` | `@otomata_tech/oto_platform/server` | Services : la seule porte d'écriture (Zod → droits → écriture → journal) |
 | `migrations/` | `@otomata_tech/oto_platform/migrations/*` | SQL du schéma `platform`, additif, copié par l'application hôte |
-| `cli/` | commande `oto-platform` | Copie et contrôle des migrations dans l'application hôte ; préparation d'une base (`db prepare`) ; bundle du widget avec les vues de l'ERP (`widgets build`) ; purge du journal (`journal purge`) ; purge des fichiers en transit échus (`transit purge`) ; email groupé des commentaires (`comments notify`) ; suppression d'une organisation (`org delete`) ; purge d'une version de connecteur privé (`private-connector purge-version`) |
+| `cli/` | commande `oto-platform` | Copie et contrôle des migrations dans l'application hôte ; préparation d'une base (`db prepare`) ; bundle du widget avec les vues de l'ERP (`widgets build`) ; purge du journal (`journal purge`) ; purge des fichiers en transit échus (`transit purge`) ; email groupé des commentaires (`comments notify`) ; suppression, export et import d'une organisation (`org delete`, `org export`, `org import`) ; purge d'une version de connecteur privé (`private-connector purge-version`) |
 | `widgets/` | `@otomata_tech/oto_platform/widgets` | Widget routeur dans la conversation (sources construites par Vite) ; l'export ne porte que les types d'une vue de l'ERP (`ErpView`, `ErpViewProps`) |
 
 ## Règle de dépendance entre faces
@@ -398,7 +398,7 @@ d'identité de l'hôte dans une version prochaine, qui en portera le guide compl
    `--db-url <url>` sans mot de passe, celui-ci dans `PGPASSWORD` (`.pgpass` n'est pas lu) : un
    argument se lit dans `ps` et dans l'historique du shell. Une `--db-url` qui porte un mot de passe
    (`admin:…@`, vide compris, ou `?password=`) est refusée, comme les deux adresses à la fois ou aucune
-   (code 2) ; de même pour `accounts secret`, `accounts reseal`, `journal purge`, `transit purge` et `org delete`.
+   (code 2) ; de même pour `accounts secret`, `accounts reseal`, `journal purge`, `transit purge` et `org …`.
 
    Elle crée les rôles `anon` et `authenticated`, le schéma `auth` réduit à `uid()`, `jwt()` et
    `role()` (lus dans `request.jwt.claims`), le schéma `extensions` et ses trois extensions, et le
@@ -779,6 +779,16 @@ registerConnectors([messagerie.connector], {
   `PLATFORM_ADMIN_DATABASE_URL`) compte ce qui partirait ; `--yes --by <email>` (un membre de l'équipe plateforme) supprime ses objets du stockage
   (les cinq variables `PLATFORM_STORAGE_*`, ou `--without-storage`), puis toutes ses lignes ; ses lignes du journal de
   l'équipe plateforme restent, anonymisées. Relancez la même commande après un échec.
+- **Export complet d'une organisation** : `pnpm exec oto-platform org export --org <slug> --out <dossier> --by <email>
+  --public-key <clé.asc>` écrit `organisation.tar.gpg`, ses données et ses fichiers joints en JSON lisible sans oto,
+  chiffrés vers la clé publique OpenPGP du destinataire, qui l'ouvre par `gpg -d organisation.tar.gpg | tar x`. Les
+  espaces privés et les comptes personnels n'y sont pas, ni aucun secret enregistré par oto ; ceux qu'une personne a
+  écrits dans une page y sont. `--dry-run` compte. `--private-spaces` ajoute une archive par personne, à lui remettre à
+  elle seule. À lancer sur une machine de confiance au disque chiffré, avec `tar` et `gpg`.
+- **Import d'une organisation** : `pnpm exec oto-platform org import --in <dossier déchiffré> --org <slug> --prefix
+  <préfixe>` vérifie l'export et dit ce qui viendrait ; `--yes --by <email>` crée l'organisation, sous de nouveaux
+  identifiants. Les personnes déjà connues de l'instance y retrouvent leur place ; liens publics, connecteurs et
+  comptes arrivent fermés. Prévoir environ 600 Mo de mémoire pour 200 000 blocs.
 - **Purge d'une version de connecteur privé** (un secret écrit par erreur dans une définition) : `pnpm exec oto-platform
   private-connector purge-version --org <slug> --namespace <custom_…> --version <n>` dit ce qui serait purgé ;
   `--yes --by <email>` remplace son document, et celui de ses copies au même contenu, par un tombeau vide et l'écrit au journal de l'équipe plateforme. La version

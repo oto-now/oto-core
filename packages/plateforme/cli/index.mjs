@@ -4,7 +4,7 @@
  * bundle du widget avec les vues de l'ERP (story widgets-dans-la-conversation), secret et réglages d'un
  * compte réel de connecteur et rechiffrement du coffre après une rotation (connecteurs-et-comptes), purge du journal et des retours au-delà de la rétention de l'hôte
  * (pseudonymisation), purge des fichiers en transit échus (fichiers-et-stockage), email groupé des commentaires
- * (parcours 5.4), suppression d'une organisation (administration-et-cellule), contrôle des droits du paquet en base
+ * (parcours 5.4), suppression, export et import d'une organisation (administration-et-cellule), contrôle des droits du paquet en base
  * (base-et-portabilite, `grants check`, codes propres : `grants-check.mjs`).
  *
  * `run(argv)` rend le code de sortie : 0 succès, 1 copie ou migration refusée, préparation, build, envoi ou suppression
@@ -51,6 +51,9 @@ const OPTIONS = {
   'private-spaces': { type: 'boolean' },
   request: { type: 'string' },
   'public-key': { type: 'string' },
+  in: { type: 'string' },
+  prefix: { type: 'string' },
+  name: { type: 'string' },
   help: { type: 'boolean', short: 'h' },
 }
 // Options de chaque sous-commande : celle d'une autre y est une option inconnue.
@@ -67,6 +70,7 @@ const COMMANDS = {
   org: {
     delete: ['db-url', 'org', 'by', 'yes', 'without-storage'],
     export: ['db-url', 'org', 'out', 'by', 'public-key', 'reason', 'request', 'private-spaces', 'dry-run', 'without-storage'],
+    import: ['db-url', 'in', 'org', 'prefix', 'name', 'by', 'yes', 'without-storage'],
   },
   access: { open: ['db-url', 'org', 'email', 'reason', 'by', 'yes'], date: ['db-url', 'by', 'yes'], leave: ['db-url', 'email', 'by', 'yes'], 'own-org': ['db-url', 'org', 'by', 'yes'], count: ['db-url'] },
   'private-connector': { 'purge-version': ['db-url', 'org', 'namespace', 'version', 'place', 'by', 'yes'] },
@@ -117,6 +121,7 @@ function parse(argv, env) {
   if (command === 'origins' && !values.org) throw new UsageError('« origins forget » attend --org <slug>')
   if (command === 'org' && !values.org) throw new UsageError(`« org ${subcommand} » attend --org <slug>`)
   if (command === 'org' && values.yes && !values.by) throw new UsageError(`« org ${subcommand} --yes » attend --by <email>`)
+  if (command === 'org' && subcommand === 'import' && (!values.in || !values.prefix)) throw new UsageError('« org import » attend --in <dossier> et --prefix <préfixe>')
   if (command === 'access' && subcommand === 'open' && (!values.org || !values.email || !values.reason?.trim())) throw new UsageError('« access open » attend --org <slug>, --email <collègue> et --reason <motif>')
   if (command === 'access' && subcommand === 'leave' && !values.email) throw new UsageError('« access leave » attend --email <collègue qui part>')
   if (command === 'access' && subcommand === 'own-org' && !values.org) throw new UsageError('« access own-org » attend --org <slug>')
@@ -134,7 +139,7 @@ function parse(argv, env) {
   return { command, subcommand, ...values, dbUrl: address.url }
 }
 
-/** Les commandes d'une organisation, chargées à la demande comme `db prepare` : le pilote Postgres et le client du stockage ne servent qu'ici. */
+/** Les trois commandes d'une organisation, chargées à la demande comme `db prepare` : le pilote Postgres et le client du stockage ne servent qu'ici. */
 async function runOrg(options) {
   const { org: slug, by, out, reason, request, 'public-key': publicKey } = options
   const common = {
@@ -148,6 +153,10 @@ async function runOrg(options) {
     const { orgExportCommand } = await import('./org-export.mjs')
     const privateSpaces = options['private-spaces'] === true
     return orgExportCommand({ ...common, request: { slug, out, by, reason, request, publicKey, privateSpaces, dryRun: options['dry-run'] === true } })
+  }
+  if (options.subcommand === 'import') {
+    const { orgImportCommand } = await import('./org-import.mjs')
+    return orgImportCommand({ ...common, request: { dir: options.in, slug, prefix: options.prefix, name: options.name, by, apply: options.yes === true } })
   }
   const { orgDeleteCommand } = await import('./org-delete.mjs')
   return orgDeleteCommand({ ...common, org: slug, by, yes: options.yes === true })
