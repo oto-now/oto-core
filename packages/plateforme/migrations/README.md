@@ -1005,19 +1005,33 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
      colonne par colonne. Aucune adresse ni aucun droit ne change. S'arrête sans rien écrire si une équipe n'a
      pas son dossier à l'adresse de son slug. Additive : le paquet précédent marche avec. **Elle s'applique avant que le nouveau
      code serve.** Rien à relancer avant. Rollback dans le fichier.
-- `20261229130000_platform_equipe_sur_place.sql` (nœuds et arbre, #445) : un dossier de Tout le monde devient une équipe
-  sur place, à tout niveau. `team_from_folder` (nouvelle, réservée à l'administrateur) crée l'équipe, son Contexte, et
-  passe le dossier et ses descendants contigus à l'équipe, sans changer une adresse. `node_level_of` et `teams_tree_sync`
-  re-versionnées, mêmes signatures, mêmes privilèges : les règles d'une équipe se comptent depuis son dossier. Aucun droit
-  ne change pour les équipes existantes. Additive : le paquet précédent marche avec. **Elle s'applique avant que le
-  nouveau code serve.** Rien à relancer avant. Rollback dans le fichier ; une équipe déjà née d'un dossier
-  profond y compterait de nouveau les règles des dossiers du dessus.
-- `20261229133000_platform_usage_unique_des_accords.sql` (connecteurs et comptes, § Usage unique d'une confirmation) : table
-  `confirmation_uses`, une ligne par jeton de confirmation pris : deux empreintes, un état et des dates, sans personne ni
-  organisation (rien pour `forget_user`), lecture fermée (`confirmation_uses_select_none`, `false`), aucune écriture
-  accordée. Fonctions `read_confirmation`, `claim_confirmation` et `settle_confirmation` (`security definer`,
-  `platform_server` seul). Additive : le paquet précédent marche avec, sans y écrire. À appliquer AVANT le paquet : sans
-  elle, toute fonction sensible demandée par un assistant échoue, sans rien exécuter. Rollback dans le fichier.
+- `20261229133900_v3_7_0.sql` (version 3.7.0 ; un seul fichier de migration par version publiée, fiche D124) : les
+  trois migrations ajoutées depuis 3.6.0, écrites une par chantier pendant le développement puis réunies avant le tag,
+  au contenu identique, dans l'ordre de leurs horodatages (`scripts/reunir-migrations.mjs`) ; une bannière nomme le
+  fichier d'origine de chaque partie, et chaque partie garde son retour arrière à sa fin (aucune ligne changée ; une
+  ajoutée, en tête du fichier : `SET LOCAL lock_timeout = '5s'`) : pour défaire, les parties dans l'ordre inverse. Aucune
+  version publiée ne portait les trois fichiers d'origine (§ « Hôtes qui avaient appliqué une migration de la 3.7.0 »).
+  **Elle s'applique avant que le nouveau code serve**, après `20261229101500_v3_6_0.sql` : sans elle, toute fonction sensible
+  demandée par un assistant échoue, sans rien exécuter. Rien à compter ni à réparer avant. Le paquet 3.6.0 marche sur la
+  base migrée, et aucune ligne existante n'est réécrite. Elle tient un instant, jusqu'à sa validation, `files` (ses lectures aussi). Si une
+  autre transaction lui fait attendre ce verrou 5 s, elle échoue sans rien écrire et se relance ; par `psql`, toujours avec
+  `--single-transaction`.
+  1. `20261229130000_platform_equipe_sur_place.sql` (nœuds et arbre, #445) : un dossier de Tout le monde devient une équipe
+     sur place, à tout niveau. `team_from_folder` (nouvelle, réservée à l'administrateur) crée l'équipe, son Contexte, et
+     passe le dossier et ses descendants contigus à l'équipe, sans changer une adresse. `node_level_of` et `teams_tree_sync`
+     re-versionnées, mêmes signatures, mêmes privilèges : les règles d'une équipe se comptent depuis son dossier. Aucun droit
+     ne change pour les équipes existantes. Additive : le paquet précédent marche avec. **Elle s'applique avant que le
+     nouveau code serve.** Rien à relancer avant. Rollback dans le fichier ; une équipe déjà née d'un dossier
+     profond y compterait de nouveau les règles des dossiers du dessus.
+  2. `20261229133000_platform_usage_unique_des_accords.sql` (connecteurs et comptes, § Usage unique d'une confirmation) : table
+     `confirmation_uses`, une ligne par jeton de confirmation pris : deux empreintes, un état et des dates, sans personne ni
+     organisation (rien pour `forget_user`), lecture fermée (`confirmation_uses_select_none`, `false`), aucune écriture
+     accordée. Fonctions `read_confirmation`, `claim_confirmation` et `settle_confirmation` (`security definer`,
+     `platform_server` seul). Additive : le paquet précédent marche avec, sans y écrire. À appliquer AVANT le paquet : sans
+     elle, toute fonction sensible demandée par un assistant échoue, sans rien exécuter. Rollback dans le fichier.
+  3. `20261229133500_platform_fichiers_droit_d_ecriture.sql` (fichiers et stockage) : `files_insert_member` demande l'écriture sur
+     le nœud pour y joindre un fichier, comme `files_delete_member` pour l'en retirer ; un fichier en transit ne change pas.
+     Additive : le paquet précédent marche avec. Rien à relancer avant ni après. Rollback dans le fichier.
 
 - `20261229134000_platform_debranchement_d_un_compte.sql` (droits d'accès, § Compte jamais partagé) : la fonction
   `platform.disconnect_account(uuid)`, `security definer`, réservée au rôle du serveur : un administrateur de
@@ -1488,6 +1502,29 @@ fichiers, `DB_URL` posée comme au § « marquer la ligne de base V1 appliquée 
   fichier d'origine manque (sa bannière le nomme), puis le cas précédent.
 
 Les copies des neuf dans `supabase/migrations/` de l'hôte se suppriment : `migrations sync` ajoute, il ne retire rien.
+
+## Hôtes qui avaient appliqué une migration de la 3.7.0
+
+Les trois fichiers d'origine de `20261229133900_v3_7_0.sql` (`20261229130000`, `20261229133000`, `20261229133500`) n'ont été publiés par
+aucune version : seule une base de développement, une base d'essai d'un hôte qui épinglait un commit de `main`, ou une base
+de test, a pu en appliquer. Comme pour la 3.6.0 (§ « Hôtes qui avaient appliqué une migration de la 3.6.0 »), par qui exploite la
+base, jamais par la CI, à la racine d'un dépôt dont `supabase/migrations/` porte `20261229133900_v3_7_0.sql` et plus aucun des
+trois fichiers, `DB_URL` posée comme au § « marquer la ligne de base V1 appliquée » :
+
+- **Base locale de test** : `pnpm db:local --reset` la recrée, rien d'autre.
+- **Les trois appliquées** (`supabase migration list` les montre côté base) : seul l'historique change.
+
+  ```bash
+  npx supabase migration repair --db-url "$DB_URL" --status reverted 20261229130000 20261229133000 20261229133500
+  npx supabase migration repair --db-url "$DB_URL" --status applied 20261229133900
+  npx supabase migration list --db-url "$DB_URL"
+  npx supabase db push --db-url "$DB_URL" --dry-run   # « Remote database is up to date »
+  ```
+
+- **Une partie seulement** : appliquer d'abord, à la main et dans l'ordre, les parties du fichier de version dont le
+  fichier d'origine manque (sa bannière le nomme), puis le cas précédent.
+
+Les copies des trois dans `supabase/migrations/` de l'hôte se suppriment : `migrations sync` ajoute, il ne retire rien.
 
 ## Hôtes dont la base porte une migration plus récente que celles d'une version
 

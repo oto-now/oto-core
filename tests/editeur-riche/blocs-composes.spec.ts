@@ -21,7 +21,8 @@ async function finDuBloc(page: Page, rang: number) {
     const editeur = (globalThis.document.querySelector(".oto-editeur-riche-texte") as HTMLElement & { editor: Editor }).editor
     let position = 0
     for (let un = 0; un <= rang; un++) position += editeur.state.doc.child(un).nodeSize
-    editeur.commands.focus()
+    // Tout de suite : `commands.focus()` attend l'image suivante, et la touche qui suit partait encore dans une cellule.
+    editeur.view.focus()
     editeur.commands.setTextSelection(position - 1)
   }, rang)
 }
@@ -108,8 +109,14 @@ test("replie et déplie la section d'un titre, gardée au rechargement", async (
 
 test("règle un conflit dans son panneau : les deux versions, puis le texte final enregistré", async ({ page }) => {
   await finDuBloc(page, 3)
-  await page.keyboard.type(" Ma version.")
-  await page.getByRole("button", { name: "… sur le bloc du curseur" }).click()
+  // D'une seule tâche : sur une machine lente, le texte partait (1 200 ms) avant l'écriture venue d'ailleurs, et rien n'était en conflit.
+  await page.evaluate(() => {
+    const { view } = (globalThis.document.querySelector(".oto-editeur-riche-texte") as HTMLElement & { editor: Editor }).editor
+    view.dispatch(view.state.tr.insertText(" Ma version."))
+    const geste = [...globalThis.document.querySelectorAll("button")].find((bouton) => bouton.textContent === "… sur le bloc du curseur")
+    if (!geste) throw new Error("geste du banc introuvable")
+    geste.click()
+  })
   await expect(page.getByText("Ce bloc a changé pendant que vous écriviez.", { exact: false })).toBeVisible(POLL)
   await expect(page.getByLabel("Votre texte, non enregistré")).toHaveValue(/Ma version\.$/)
   await expect(page.getByLabel("Version enregistrée")).toHaveValue(/relu par l'assistant/)

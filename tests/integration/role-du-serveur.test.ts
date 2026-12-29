@@ -91,7 +91,7 @@ const CALLABLE: Record<string, string> = {
   "platform.staff_org_overview(timestamp with time zone)": "read (platform team): counts only",
   "platform.sweep_node_views(uuid)": "a member sweeps the views older than 90 days (recordNodeView), delay fixed in the base; nothing affirmed",
   "platform.team_from_folder(uuid,uuid,text,text,boolean,uuid[])":
-    "the administrator turns a folder of the organisation into a team (teamFromFolder, 20261229130000): role, folder and contents read in the base under lock; the name and the reading kept are their decision, the contents judged only refuse a change; nothing affirmed",
+    "the administrator turns a folder of the organisation into a team (teamFromFolder, 20261229133900): role, folder and contents read in the base under lock; the name and the reading kept are their decision, the contents judged only refuse a change; nothing affirmed",
   "platform.update_my_profile(uuid,jsonb)": "the person's own profile",
   "platform.usage_authorship(uuid,timestamp with time zone,uuid[],integer)": "read (administrator)",
   "platform.usage_published_weeks(uuid,timestamp with time zone,uuid[])": "read (administrator)",

@@ -1,3 +1,17 @@
+-- Version 3.7.0 du paquet (un seul fichier de migration par version publiée, database-patterns.md § Règles) :
+-- les 3 migrations ajoutées depuis la version précédente, réunies au contenu identique, dans l'ordre
+-- de leurs horodatages, chacune précédée d'une bannière qui nomme son fichier d'origine. Aucune ligne des parties
+-- n'est changée ; une est ajoutée ci-dessous, le plafond d'attente.
+
+-- Au-delà de 5 s d'attente d'un verrou (`files`, partie 3), la migration échoue sans rien écrire, plutôt qu'attendre derrière
+-- une longue transaction en bloquant les autres ; elle se relance. Pour cette transaction seule : la CLI applique
+-- chaque fichier dans la sienne.
+SET LOCAL lock_timeout = '5s';
+
+-- ====================================================================================================
+-- Partie 1 sur 3 : écrite en 20261229130000_platform_equipe_sur_place.sql.
+-- ====================================================================================================
+
 -- Migration : platform_equipe_sur_place
 -- Description : un dossier de Tout le monde devient une équipe sur place, à tout niveau (`noeuds-et-arbre.md`, #445).
 -- `team_from_folder` crée l'équipe sur ce dossier et lui passe ses contenus, sans changer une adresse ;
@@ -250,3 +264,149 @@ grant execute on function platform.team_from_folder(uuid, uuid, text, text, bool
 -- Rollback : rejouer `node_level_of` (`20261229100000`) et `teams_tree_sync` (ligne de base), puis
 --   drop function platform.team_from_folder(uuid, uuid, text, text, boolean, uuid[]);
 -- Une équipe déjà créée sur place garde son dossier ; ses règles se comptent alors depuis le premier niveau.
+
+-- ====================================================================================================
+-- Partie 2 sur 3 : écrite en 20261229133000_platform_usage_unique_des_accords.sql.
+-- ====================================================================================================
+
+-- L'usage unique d'un jeton de confirmation (connecteurs et comptes, § H86) : une fonction sensible ne court qu'une fois
+-- sur un jeton. La prise s'inscrit ici juste avant l'exécution, puis son issue ; un jeton déjà pris ne relance rien, et la
+-- réponse dit ce qu'il est devenu. Des empreintes, un état et des dates : ni jeton, ni argument, ni texte, ni personne,
+-- ni organisation. Une ligne vit une heure, bien plus que son jeton (dix minutes) ; les lignes échues partent à la
+-- prise suivante, comme les travaux effacés au passage de leur ménage. Additive : le paquet de la version précédente
+-- marche avec, sans y écrire. Un seul bloc ROLLBACK en fin de fichier.
+
+-- 1. La table. `token_digest` : l'empreinte du jeton, la clé qui rend la prise unique. `call_digest` : l'empreinte signée de
+--    l'appel (personne, organisation, fonction, équipe, compte, arguments), pour reconnaître un appel identique.
+--    `state` : `running` (pris, sans issue inscrite), `queued` (mis en file), `done` (a couru), `refused` (refus certain,
+--    rien n'est fait), `unknown` (l'action a pu aboutir).
+CREATE TABLE platform.confirmation_uses (
+    token_digest text NOT NULL,
+    call_digest text NOT NULL,
+    state text DEFAULT 'running'::text NOT NULL,
+    claimed_at timestamp with time zone DEFAULT now() NOT NULL,
+    settled_at timestamp with time zone,
+    expires_at timestamp with time zone DEFAULT (now() + '01:00:00'::interval) NOT NULL,
+    CONSTRAINT confirmation_uses_digests_check CHECK (((token_digest ~ '^[0-9a-f]{64}$'::text) AND (call_digest ~ '^[0-9a-f]{64}$'::text))),
+    CONSTRAINT confirmation_uses_state_check CHECK ((((state = 'running'::text) AND (settled_at IS NULL)) OR ((state = ANY (ARRAY['queued'::text, 'done'::text, 'refused'::text, 'unknown'::text])) AND (settled_at IS NOT NULL))))
+);
+
+COMMENT ON TABLE platform.confirmation_uses IS 'Jetons de confirmation déjà pris : une empreinte, un état et des dates, une heure au plus. Touchée par ses fonctions, au rôle du serveur seul.';
+
+ALTER TABLE ONLY platform.confirmation_uses
+    ADD CONSTRAINT confirmation_uses_pkey PRIMARY KEY (token_digest);
+
+CREATE INDEX idx_confirmation_uses_call_digest_claimed_at ON platform.confirmation_uses USING btree (call_digest, claimed_at);
+
+CREATE INDEX idx_confirmation_uses_expires_at ON platform.confirmation_uses USING btree (expires_at);
+
+ALTER TABLE platform.confirmation_uses ENABLE ROW LEVEL SECURITY;
+
+-- Une lecture fermée, comme celle du grand livre (`usage_ledger_select_none`) : une session n'y voit aucune ligne et n'y
+-- écrit pas ; seules les fonctions ci-dessous la touchent.
+DROP POLICY IF EXISTS confirmation_uses_select_none ON platform.confirmation_uses;
+CREATE POLICY confirmation_uses_select_none ON platform.confirmation_uses FOR SELECT TO authenticated USING (false);
+
+REVOKE ALL ON TABLE platform.confirmation_uses FROM PUBLIC, anon, authenticated, platform_server;
+GRANT SELECT ON TABLE platform.confirmation_uses TO authenticated;
+
+-- 2. `read_confirmation` : l'usage de ce jeton pour cet appel (`same` vrai), et le dernier autre appel identique qui a pu
+--    aboutir (`same` faux) ; aucune ligne sans l'un ni l'autre. Un usage sans issue depuis dix minutes se lit `unknown` : le processus
+--    qui le tenait a pu tomber pendant l'appel.
+CREATE FUNCTION platform.read_confirmation(p_token text, p_call text) RETURNS TABLE(same boolean, token_digest text, state text, claimed_at timestamp with time zone)
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select u.token_digest is not distinct from p_token,
+         u.token_digest,
+         case when u.state = 'running' and u.claimed_at < pg_catalog.now() - interval '10 minutes' then 'unknown' else u.state end,
+         u.claimed_at
+    from platform.confirmation_uses u
+   where u.call_digest = p_call and u.expires_at > pg_catalog.now()
+     and (u.token_digest is not distinct from p_token
+       or u.token_digest = (
+         select last.token_digest from platform.confirmation_uses last
+          where last.call_digest = p_call and last.state <> 'refused' and last.expires_at > pg_catalog.now()
+            and last.token_digest is distinct from p_token
+          order by last.claimed_at desc, last.token_digest limit 1))
+$$;
+
+-- 3. `claim_confirmation` : prend le jeton. Vrai pour une seule transaction. Faux quand le jeton est déjà pris, ou quand un
+--    appel identique a été confirmé depuis le récapitulatif : `p_prior` est l'empreinte de celui que le récapitulatif
+--    disait (nulle : aucun). Le verrou sur l'appel met ses prises en file. Les lignes échues partent d'abord.
+CREATE FUNCTION platform.claim_confirmation(p_token text, p_call text, p_prior text) RETURNS boolean
+    LANGUAGE plpgsql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+declare
+  v_last text;
+  v_claimed integer;
+begin
+  perform pg_catalog.pg_advisory_xact_lock(8001, pg_catalog.hashtext(p_call));
+  delete from platform.confirmation_uses u
+   where u.token_digest in (
+     select old.token_digest from platform.confirmation_uses old
+      where old.expires_at <= pg_catalog.now() order by old.expires_at limit 500 for update skip locked);
+  select u.token_digest into v_last from platform.confirmation_uses u
+   where u.call_digest = p_call and u.state <> 'refused' and u.expires_at > pg_catalog.now()
+   order by u.claimed_at desc, u.token_digest limit 1;
+  if v_last is not null and v_last is distinct from p_prior then
+    return false;
+  end if;
+  -- L'heure de l'horloge, pas celle du début de la transaction, qui a pu attendre le verrou.
+  insert into platform.confirmation_uses (token_digest, call_digest, claimed_at, expires_at)
+  values (p_token, p_call, pg_catalog.clock_timestamp(), pg_catalog.clock_timestamp() + interval '1 hour')
+  on conflict (token_digest) do nothing;
+  get diagnostics v_claimed = row_count;
+  return v_claimed = 1;
+end
+$$;
+
+-- 4. `settle_confirmation` : l'issue d'un usage, inscrite une fois.
+CREATE FUNCTION platform.settle_confirmation(p_token text, p_state text) RETURNS void
+    LANGUAGE sql SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  update platform.confirmation_uses u set state = p_state, settled_at = pg_catalog.clock_timestamp()
+   where u.token_digest = p_token and u.state = 'running'
+$$;
+
+REVOKE ALL ON FUNCTION platform.read_confirmation(p_token text, p_call text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION platform.read_confirmation(p_token text, p_call text) TO platform_server;
+REVOKE ALL ON FUNCTION platform.claim_confirmation(p_token text, p_call text, p_prior text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION platform.claim_confirmation(p_token text, p_call text, p_prior text) TO platform_server;
+REVOKE ALL ON FUNCTION platform.settle_confirmation(p_token text, p_state text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION platform.settle_confirmation(p_token text, p_state text) TO platform_server;
+
+-- ROLLBACK: (jamais exécuté depuis le paquet ; avec le paquet de la version précédente, qui n'appelle pas ces fonctions)
+--   drop function platform.settle_confirmation(text, text) ; drop function platform.claim_confirmation(text, text, text) ;
+--   drop function platform.read_confirmation(text, text) ; drop table platform.confirmation_uses.
+
+-- ====================================================================================================
+-- Partie 3 sur 3 : écrite en 20261229133500_platform_fichiers_droit_d_ecriture.sql.
+-- ====================================================================================================
+
+-- Migration : platform_fichiers_droit_d_ecriture
+-- Description : une ligne `files` jointe à un nœud s'insère avec l'écriture sur ce nœud (`fichiers-et-stockage.md`), comme
+-- sa suppression la demande déjà. Le service l'exige avant chaque envoi ; la base le redit, dans la transaction qui insère.
+-- Un fichier en transit (sans nœud) ne change pas.
+-- Additive au sens de FR-INST-04 : une policy remplacée, dans `platform` ; le paquet précédent marche avec, ses envois
+-- demandant déjà l'écriture. Portable : Supabase comme Postgres nu.
+
+drop policy if exists files_insert_member on platform.files;
+create policy files_insert_member on platform.files for insert to authenticated with check (
+  created_by = (select auth.uid())
+  and status = 'pending'
+  and org_id in (select platform.member_orgs())
+  and (
+    (node_id is null and expires_at is not null)
+    or exists (
+      select 1 from platform.nodes n
+       where n.id = files.node_id and n.org_id = files.org_id
+         and platform.node_level_for(n.org_id, n.lpath, n.owner_kind, n.owner_team_id, n.owner_user_id) >= 2
+      offset 0
+    )
+  )
+);
+
+-- Rollback : rejouer `files_insert_member` telle que l'écrit `20261019090000_platform_fichiers_en_transit.sql`.

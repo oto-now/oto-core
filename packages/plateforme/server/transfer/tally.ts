@@ -106,8 +106,8 @@ const countArgsSchema = z.strictObject({
 
 /** Les liens cassés, comptés par le contrôle ; sans compte quand le temps l'arrête : la réponse dit de le lancer. */
 async function brokenLinks(context: FunctionContext, path: string): Promise<{ count: number | null; line: string }> {
-  const { findings, next } = await checkTree(context.db, context.identity, path)
-  if (next !== null) return { count: null, line: "Broken links not counted, the tree is too large for one call: node.check finds them, call after call." }
+  const { findings, next, partial } = await checkTree(context.db, context.identity, path)
+  if (next !== null || partial.length > 0) return { count: null, line: "Broken links not counted, the tree is too large for one call: node.check finds them, call after call." }
   const count = findings.filter((finding) => finding.link).length
   return { count, line: count === 0 ? "No broken link." : `${formatCount(count)} broken link(s): node.check names them.` }
 }

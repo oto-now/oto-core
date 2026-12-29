@@ -86,7 +86,7 @@ test("copie une sélection en markdown d'oto et en blocs, qu'un recollage rend t
   await expect.poll(async () => (await stockes(page)).filter((type) => type === "simple_table").length, POLL).toBe(avant + 1)
 })
 
-test("un bloc qui appelle un outil ne se recolle pas, d'où que viennent les blocs", async ({ page }) => {
+test("un bloc qui appelle un outil, venu d'ailleurs, ne se colle pas", async ({ page }) => {
   const appels = async () => (await stockes(page)).filter((type) => type === "call").length
   const avant = await appels()
   await finDuBloc(page, 0, true)
@@ -202,4 +202,34 @@ test("une sélection de blocs copiée l'annonce, et porte ses blocs", async ({ p
   })
   await expect(page.getByText("2 blocs copiés en markdown.")).toBeVisible()
   expect((JSON.parse(blocsCopies) as { type: string }[]).map((bloc) => bloc.type)).toEqual(["callout", "heading"])
+})
+
+test("un appel coupé se dit, et se recolle entier dans la même page", async ({ page }) => {
+  await page.addInitScript(() => {
+    const bloc = (rang: number, type: string, text: string | null, data: Record<string, unknown>) => ({ id: `00000000-0000-4000-8000-00000000000${rang}`, ref: `b${rang}`, revision: 1, key: null, type, text, data })
+    ;(window as unknown as { blocsDuBanc: unknown }).blocsDuBanc = [bloc(1, "paragraph", "Un", {}), bloc(2, "call", null, { function: "crm.lire", args: { x: 1 } }), bloc(3, "paragraph", "Deux", {})]
+  })
+  await page.reload()
+  await expect(documentDe(page)).toBeVisible({ timeout: 30_000 })
+  const appels = () => page.evaluate(() => window.banc.blocs.filter((bloc) => bloc.type === "call").map((bloc) => JSON.stringify(bloc.data)))
+  const avant = await appels()
+  expect(avant.length).toBeGreaterThan(0)
+  const presse = await page.evaluate(() => {
+    const editeur = (document.querySelector(".oto-editeur-riche-texte") as HTMLElement & { editor: Editor }).editor
+    let place = -1
+    editeur.state.doc.forEach((noeud, position) => {
+      if (place < 0 && noeud.attrs.type === "call") place = position
+    })
+    editeur.view.focus()
+    editeur.commands.setNodeSelection(place)
+    const transfert = new DataTransfer()
+    const evenement = new ClipboardEvent("cut", { clipboardData: transfert, bubbles: true, cancelable: true })
+    Object.defineProperty(evenement, "clipboardData", { value: transfert })
+    editeur.view.dom.dispatchEvent(evenement)
+    return Object.fromEntries([...transfert.types].map((type) => [type, transfert.getData(type)]))
+  })
+  await expect(page.getByText(/Un appel d'outil a été coupé/).first()).toBeVisible()
+  await expect.poll(async () => (await appels()).length, POLL).toBe(avant.length - 1)
+  await coller(page, presse)
+  await expect.poll(appels, POLL).toEqual(avant)
 })

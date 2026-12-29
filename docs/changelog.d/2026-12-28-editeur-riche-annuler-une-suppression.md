@@ -1,0 +1,4 @@
+## [2026-12-28] — Éditeur riche : « Annuler » après une suppression enregistrée, et la phrase d'un bloc gardé
+**Quoi :** dans l'éditeur riche (option de l'hôte `editeurRiche`), un bloc que « Annuler » ramène après sa suppression enregistrée prend l'identité du bloc réinséré et n'est écrit qu'une fois. « Ce bloc a été modifié pendant que vous le supprimiez : il est gardé. » s'efface après dix secondes, comme l'annonce d'un geste.
+**Pourquoi :** le bloc revenu gardait un `id` que le service ne connaissait plus : il était supprimé puis réinséré à chaque enregistrement, et une écriture d'un assistant dedans apparaissait en double. La phrase, elle, restait à l'écran. Deux défauts vus à la relecture de l'éditeur riche.
+**Fichiers :** `packages/plateforme/ui/noeud/editeur-riche/{adoption.ts,vue.tsx}`, `docs/conception/editeur-de-blocs.md`, `tests/unit/ui-editeur-riche-synchronisation.test.ts`, `tests/editeur-riche/parite-blocs.spec.ts`.

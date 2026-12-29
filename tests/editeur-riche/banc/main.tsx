@@ -13,13 +13,15 @@ import { FournisseurDHistorique } from "../../../packages/plateforme/ui/noeud/hi
 import { FileDOperations, useFileDOperations } from "../../../packages/plateforme/ui/noeud/editeur/file-d-operations"
 import { VeilleDeLaPage } from "../../../packages/plateforme/ui/noeud/veille-de-la-page"
 import { ContexteDeRafraichissement } from "../../../packages/plateforme/ui/hote/rafraichir"
+import type { BlocDExemple } from "./page-d-exemple"
 import { CHEMIN_DE_LA_PAGE, ServiceSimule } from "./service-simule"
 import "./banc.css"
 
 /** `?editeur=actuel` : la même page dans l'éditeur actuel, pour comparer les deux. */
 const EDITEUR_ACTUEL = new URLSearchParams(window.location.search).get("editeur") === "actuel"
 
-const service = new ServiceSimule()
+// Une spec peut servir sa propre page : ses blocs, posés avant le chargement du banc (`ouvrir-sans-ecrire.spec.ts`).
+const service = new ServiceSimule((window as { blocsDuBanc?: BlocDExemple[] }).blocsDuBanc)
 service.brancher()
 // Les specs lisent le service : les blocs stockés et le journal.
 Object.assign(window, { banc: service })

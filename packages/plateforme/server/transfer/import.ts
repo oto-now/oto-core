@@ -132,13 +132,14 @@ async function reserve(run: Run, node: PlanNode): Promise<void> {
 }
 
 /**
- * Le corps d'une page ou d'une procédure : ses fichiers joints d'abord, puis tout son texte en une écriture. Une procédure
+ * Le corps d'une page ou d'une procédure : ses fichiers joints d'abord (`carryFiles`, qui exige l'écriture sur la page), puis
+ * tout son texte en une écriture. Une procédure
  * dont la publication est refusée (une fonction que ce catalogue n'a pas) garde son texte en brouillon, à corriger à
  * l'écran ou par l'assistant, plutôt que de disparaître de l'import.
  */
 async function writeBody(run: Run, node: PlanNode, destination: string, target: { node: NodeRow; created: boolean }): Promise<void> {
   const { db, identity } = run.context
-  const carried = node.files ? await carryFiles(run.context, target.node.id, node.markdown, node.files) : { markdown: node.markdown, failed: [] }
+  const carried = node.files ? await carryFiles(run.context, { id: target.node.id, path: destination }, node.markdown, node.files) : { markdown: node.markdown, failed: [] }
   for (const file of carried.failed) run.report.refused.push({ path: `${destination} (file ${file.name})`, reason: file.reason })
   const chunks = await chunksOf(run, { ...node, markdown: carried.markdown }, destination)
   if (chunks.length === 0) return
