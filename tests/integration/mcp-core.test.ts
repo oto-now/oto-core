@@ -424,7 +424,7 @@ describe.skipIf(!sqlConfigured)(
       const journal = (userAgent: string) =>
         admin`select method, tool, ctx, host, user_agent, is_error from platform.journal where org_id = ${orgA.id} and user_agent = ${userAgent} order by id`
 
-      it("should initialize with the server identity and journal the client signature after the response (AC9, AC18)", async () => {
+      it("should initialize with the server identity and journal the client signature by the end of the deferred task (AC9, AC18)", async () => {
         const userAgent = `http-init-${hex(4)}`
         const { response, message, tasks } = await post(initialize({ name: "claude-ai", version: "0.1.0" }), { userAgent })
         expect(response.status).toBe(200)
@@ -433,7 +433,8 @@ describe.skipIf(!sqlConfigured)(
           capabilities: { tools: {}, prompts: {} },
           instructions: expect.stringContaining(`${orgA.prefix}_context first`),
         })
-        expect(await journal(userAgent)).toEqual([])
+        // La ligne s'écrit dès qu'elle est posée (`liveJournal`) : la lire ici, avant la tâche, dépendrait de l'instant.
+        expect(tasks).toHaveLength(1)
 
         for (const task of tasks) await task()
         expect(await journal(userAgent)).toEqual([
