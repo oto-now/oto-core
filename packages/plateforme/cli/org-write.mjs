@@ -3,16 +3,15 @@
  * curseur, un fichier joint à la fois. Dossiers en 700, fichiers en 600, l'empreinte de chacun prise en l'écrivant.
  */
 import { createHash } from 'node:crypto'
-import { readFileSync } from 'node:fs'
 import { mkdir, open } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+// Importé, jamais lu sur le disque : un hôte emballe la CLI en un seul module, loin de ce fichier.
+import packageJson from '../package.json' with { type: 'json' }
 import { CHAMPS, MANIFEST, manifestOf, NOTICE, noticeOf, objectFile, PEOPLE, SENDS, tableFile } from './org-folder.mjs'
 import { fieldsDocument } from './org-format.mjs'
 import { tableLines } from './org-scope.mjs'
 import { maskSecretArgs } from './secret-args.mjs'
 import { countSecretShapes } from './secret-shapes.mjs'
-
-const PACKAGE_VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
 
 /** Lignes lues à la fois. */
 const PAGE = 1000
@@ -119,7 +118,7 @@ export async function writeFolder({ sql, objects }, { dir, tables, scope }, abou
     else contents.missing.push({ id, name })
   }
   await put(NOTICE, [noticeOf(contents)])
-  await put(CHAMPS, [fieldsDocument({ tables: tables.map((table) => table.name), sends: Boolean(contents.sends), kind: contents.kind, version: PACKAGE_VERSION, snapshot: contents.snapshot })])
+  await put(CHAMPS, [fieldsDocument({ tables: tables.map((table) => table.name), sends: Boolean(contents.sends), kind: contents.kind, version: packageJson.version, snapshot: contents.snapshot })])
   await writeSealed(join(dir, MANIFEST), [`${JSON.stringify(manifestOf(contents), null, 2)}\n`])
   return contents
 }
