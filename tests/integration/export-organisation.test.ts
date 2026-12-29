@@ -16,7 +16,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { openSealer } from "../../packages/plateforme/cli/org-archive.mjs"
 import { STARTED_KEY, startedMethod } from "../../packages/plateforme/server/journal-marks"
 import { orgExportCommand } from "../../packages/plateforme/cli/org-export.mjs"
-import { FIELDS, PEOPLE_FIELDS } from "../../packages/plateforme/cli/org-fields.mjs"
+import { FIELDS, PEOPLE_FIELDS, PRIVATE_FIELDS } from "../../packages/plateforme/cli/org-fields.mjs"
 import { fieldsDocument } from "../../packages/plateforme/cli/org-format.mjs"
 import { EXPORTED, LEFT } from "../../packages/plateforme/cli/org-map.mjs"
 import { effectiveOwners, splitScopes } from "../../packages/plateforme/cli/org-scope.mjs"
@@ -424,14 +424,14 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     expect(fs.readdirSync(out)).toEqual([path.basename(mine)])
     expect(() => key.open(mine)).toThrow()
     const files = filesOf(adaKey.open(mine))
-    // Le mot témoin est dans chaque table qui suit une page, dans chaque fichier joint, dans le retour qu'elle a envoyé, et dans ses envois : le nom de son compte.
+    // Le mot témoin est dans chaque table qui suit une page, dans chaque fichier joint, dans le retour qu'elle a envoyé, dans ce qu'elle a demandé, et dans ses envois : le nom de son compte.
     expect(found(files, PRIVATE_WORD).sort()).toEqual(
-      [...["accounts", "blocks", "comments", "feedback", "files", "node_drafts", "node_origins", "node_versions", "nodes", "row_origins", "sim_outbox"].map((table) => `donnees/${table}.jsonl`), ...ada.files.map((id) => `fichiers/${id}`), "envois.jsonl"].sort(),
+      [...["accounts", "blocks", "comments", "feedback", "files", "journal", "node_drafts", "node_origins", "node_versions", "nodes", "row_origins", "sim_outbox"].map((table) => `donnees/${table}.jsonl`), ...ada.files.map((id) => `fichiers/${id}`), "envois.jsonl"].sort(),
     )
     expect(manifestIn(files)).toMatchObject({ contenu: "espace-prive", personne: a.people.ada.id })
-    // Ses retours, et eux seuls ; ni consultation, ni relevé, ni journal ; rien de l'autre organisation, dont elle est membre aussi.
+    // Ses retours, et eux seuls ; ni consultation, ni relevé ; rien de l'autre organisation, dont elle est membre aussi.
     expect(rowsIn(files, "feedback").map((row) => row.user_id)).toEqual([a.people.ada.id])
-    expect(["node_views", "usage_ledger", "journal"].filter((table) => `donnees/${table}.jsonl` in files)).toEqual([])
+    expect(["node_views", "usage_ledger"].filter((table) => `donnees/${table}.jsonl` in files)).toEqual([])
     expect({ other: found(files, OTHER_WORD), secret: found(files, SECRET_WORD) }).toEqual({ other: [], secret: [] })
     // Rien du Privé de Léa, adresses comprises : ni sa page, ni le dossier où la page d'Ada est rangée, ni le lien qui y mène.
     expect(found(files, LEA_WORD)).toEqual([])
@@ -441,6 +441,57 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     expect(rowsIn(files, "nodes").find((row) => row.id === guest)).toMatchObject({ parent_id: null, path: "visite" })
     expect(rowsIn(files, "nodes").find((row) => row.id === ada.nodes[0])).toMatchObject({ path: `ventes/coffre_${PRIVATE_WORD.toLowerCase()}` })
     expect((await exportLines()).at(-1)?.args).toMatchObject({ phase: "fin", personne: a.people.ada.id })
+  })
+
+  it("should give a member the content of their own requests, in their archive alone, and none of it once they have left", async () => {
+    const OWN = `Demande${hex(6)}`
+    const HERS = `Autre${hex(6)}`
+    const ADDED = `Ajout${hex(6)}`
+    const line = (user: string, org: string, tool: string, args: Record<string, unknown> | null) => ({ org_id: org, user_id: user, method: "tools/call", tool, target: "mail.search", args: args && fx.admin.json(args as never), error: `invalid_arguments: ${ADDED}`, user_agent: ADDED })
+    const me = a.people.ada.id
+    const lines = [
+      line(me, a.org.id, "t_call", { function: "mail.search", arguments: { query: OWN, _kept: true }, _outcome: ADDED, _lent_by: ADDED, _cost: ADDED, _refused: ADDED }),
+      line(me, a.org.id, "t_context", { phrase: ADDED, ctx: "ABCD-EFGHJ" }),
+      line(me, a.org.id, "find", { query: ADDED, limit: 3 }),
+      line(me, a.org.id, "t_find", { _truncated: true, head: ADDED }),
+      line(me, a.org.id, "t_write", { _truncated: true, head: `{"path":"${OWN}` }),
+      line(me, a.org.id, "t_write", { _withheld: true }),
+      line(me, a.org.id, "t_write", null),
+      line(a.people.lea.id, a.org.id, "t_call", { function: "mail.search", arguments: { query: HERS } }),
+      line(me, b.org.id, "t_call", { function: "mail.search", arguments: { query: HERS } }),
+    ]
+    for (const row of lines) await fx.admin`insert into platform.journal ${fx.admin(row)}`
+    const own = async () => {
+      const { code, out, printed } = await run(adaRequest())
+      expect({ code, printed: printed.join() }).toMatchObject({ code: 0 })
+      return filesOf(adaKey.open(path.join(out, `prive-${me}.tar.gpg`)))
+    }
+    const files = await own()
+    const journal = rowsIn(files, "journal")
+    expect(new Set(journal.map((row) => `${row.org_id} ${row.user_id}`))).toEqual(new Set([`${a.org.id} ${me}`]))
+    expect(journal.slice(-7).map((row) => row.args)).toEqual([
+      { function: "mail.search", arguments: { query: OWN, _kept: true } }, { ctx: "ABCD-EFGHJ" }, { limit: 3 }, null, { _truncated: true, head: `{"path":"${OWN}` }, { _withheld: true }, null,
+    ])
+    expect(Object.keys(journal[0])).toEqual([...Object.keys(FIELDS.journal), ...Object.keys(PRIVATE_FIELDS.journal)])
+    expect({ hers: found(files, HERS), added: found(files, ADDED) }).toEqual({ hers: [], added: [] })
+    expect(files["LISEZ-MOI.md"].toString()).toContain("Le champ `args` donne ce que vous, ou votre assistant, avez demandé")
+    expect(manifestIn(files).colonnes_laissees.journal).not.toHaveProperty("args")
+    // L'archive de l'organisation porte les mêmes lignes, sans ce qui a été demandé.
+    const whole = filesOf(key.open(path.join((await run()).out, "organisation.tar.gpg")))
+    expect([OWN, HERS, ADDED].map((word) => found(whole, word))).toEqual([[], [], []])
+    // Partie, une personne garde ses lignes, sans leur contenu : il peut reprendre celui de l'organisation, qu'elle ne lit plus.
+    const [member] = await fx.admin`select * from platform.members where org_id = ${a.org.id} and user_id = ${me}`
+    await fx.admin`delete from platform.members where org_id = ${a.org.id} and user_id = ${me}`
+    try {
+      await fx.admin`insert into platform.invitations (org_id, email, role, token_hash, invited_by, expires_at, accepted_at, accepted_by) values (${a.org.id}, ${a.people.ada.email}, 'member', ${hex(32)}, ${a.people.claire.id}, now(), now(), ${me})`
+      const gone = await own()
+      expect(rowsIn(gone, "journal").filter((row) => row.args !== null)).toEqual([])
+      expect(rowsIn(gone, "journal")).toHaveLength(journal.length)
+      expect(found(gone, OWN)).toEqual([])
+      expect(gone["LISEZ-MOI.md"].toString()).toContain("Vous n’êtes plus membre de l’organisation")
+    } finally {
+      await fx.admin`insert into platform.members ${fx.admin(member as never)}`
+    }
   })
 
   it("should refuse an address that does not name exactly one owner of a private space here, and leave nothing", async () => {

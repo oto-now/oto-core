@@ -101,8 +101,10 @@ function guardClear(/** @type {string} */ dir) {
 async function contentFor(/** @type {Sql} */ sql, /** @type {Org} */ org, /** @type {string | null} */ person) {
   const { shared, spaces, left } = await splitScopes(sql, org.id)
   if (person === null) return { name: 'organisation', kind: /** @type {const} */ ('organisation'), scope: shared, tables: organisationTables(org), left }
-  const scope = spaces.get(person)
-  if (!scope) throw new OrgExportRefusal('--private-space : cet espace privé n’existe plus')
+  const space = spaces.get(person)
+  if (!space) throw new OrgExportRefusal('--private-space : cet espace privé n’existe plus')
+  const [{ member }] = await sql`select exists (select 1 from platform.members where org_id = ${org.id} and user_id = ${person}) as member`
+  const scope = { ...space, member }
   return { name: `prive-${person}`, kind: /** @type {const} */ ('espace-prive'), scope, tables: PRIVATE_TABLES, left }
 }
 
@@ -141,6 +143,7 @@ async function exportFolder({ sql, objects, hosted, sealer }, { org, dir, person
   const about = {
     kind,
     person,
+    member: scope.member === true,
     contact,
     org: { id: org.id, slug: org.slug, name: org.name },
     snapshot: at,

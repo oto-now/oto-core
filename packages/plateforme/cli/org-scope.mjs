@@ -16,9 +16,9 @@ export class OrgExportRefusal extends Error {}
 
 /**
  * @typedef {import('postgres').Sql} Sql
- * @typedef {{ org: string, nodes: string[], accounts: string[], person: string | null, addresses: Record<string, string>, known: string[] }} Scope
+ * @typedef {{ org: string, nodes: string[], accounts: string[], person: string | null, member?: boolean, addresses: Record<string, string>, known: string[] }} Scope
  *   les pages et les comptes dont le contenu part, la personne d'un espace privé, les pages dont l'adresse change dans
- *   l'export (`org-addresses.mjs`), et celles dont le nom peut se dire
+ *   l'export (`org-addresses.mjs`), et celles dont le nom peut se dire ; `member` : la personne est encore membre
  * @typedef {import('./org-map.mjs').ExportedTable} ExportedTable
  */
 
@@ -41,6 +41,9 @@ export function effectiveOwners(sql, org) {
       from platform.nodes n left join climb c on c.id = n.id and c.owner_kind is not null
      where n.org_id = ${org}`
 }
+
+/** Les tables dont une personne reçoit ses propres lignes, qui ne suivent aucun contenu. */
+const OWN_LINES = ['feedback', 'journal']
 
 /** À qui est un contenu : `null` pour l'organisation ou une équipe, une personne pour le Privé ; sinon, l'export s'arrête. */
 function personOf(/** @type {{ owner: string | null, person: string | null }} */ { owner, person }, /** @type {string} */ what) {
@@ -128,7 +131,7 @@ const NARROWED = {
 
 /**
  * Les lignes d'une table qui partent. Une ligne qui suit un contenu part si chaque contenu qu'elle désigne part, et si
- * elle en désigne un : sans aucun, rien ne dit à qui elle est. Des retours, une personne n'a que les siens.
+ * elle en désigne un : sans aucun, rien ne dit à qui elle est. Des retours et du journal, une personne n'a que ses lignes.
  * @param {Sql} sql
  * @param {ExportedTable} table
  * @param {Scope} scope
@@ -143,7 +146,7 @@ export function rowsWhere(sql, table, scope) {
     ${only ? sql`and t.${sql(only.column)} = ${only.value}` : sql``}
     ${NARROWED[table.name]?.(sql, scope) ?? sql``}
     ${table.name in GROUPED ? enoughPeople(sql, table, scope) : sql``}
-    ${table.name === 'feedback' && scope.person ? sql`and t.user_id = ${scope.person}` : sql``}
+    ${OWN_LINES.includes(table.name) && scope.person ? sql`and t.user_id = ${scope.person}` : sql``}
     ${kept.length > 0 ? sql`and ${kept.reduce((all, one) => sql`${all} and ${one}`)} and (${some.reduce((all, one) => sql`${all} or ${one}`)})` : sql``}`
 }
 
@@ -171,7 +174,22 @@ function journalColumns(sql, scope) {
         select j.target from platform.journal j
          where j.org_id = ${scope.org} and not j.is_error and ${finished(sql, 'j')} and j.tool ~ '(^|_)call$' and j.target ~ '^[a-z0-9_]+[.][a-z0-9_.]+$'
       ) then t.target end)`,
+    ...(scope.person ? { args: ownRequest(sql, scope) } : {}),
   }
+}
+
+/**
+ * Ce qu'une personne a demandé, dans son archive seulement : les arguments de ses propres lignes, que l'écran
+ * « Usage » lui montre tant qu'elle est membre ; ici, sur toute la durée gardée. Partie, elle ne lit plus rien de l'organisation : ses lignes restent, sans
+ * eux. Sans ce que le serveur ajoute à une ligne (clés `_…` : l'effet, le prêteur du compte, le coût), ni la phrase de
+ * `context` et les mots de `find`, qu'une ancienne ligne porte encore et que l'écran tait (`withoutRequest`).
+ */
+function ownRequest(/** @type {Sql} */ sql, /** @type {Scope} */ scope) {
+  if (!scope.member) return sql`null::jsonb`
+  const request = sql`(case substring(t.tool from '(?:^|_)(context|find)$') when 'context' then 'phrase' when 'find' then 'query' end)`
+  return sql`(case when jsonb_typeof(t.args) = 'object' and not (t.args ? '_truncated' and ${request} is not null) then (
+      select coalesce(jsonb_object_agg(a.key, a.value), '{}'::jsonb) from jsonb_each(t.args) a
+       where (a.key !~ '^_' or a.key in ('_truncated', '_withheld')) and a.key is distinct from ${request}) end)`
 }
 
 /**
@@ -228,7 +246,8 @@ export function tableLines(sql, table, scope) {
     if (table.cut.includes(column)) return sql`case when t.${sql(column)} = any(${scope[table.refs[column] === 'accounts' ? 'accounts' : 'nodes']}::uuid[]) then t.${sql(column)} end as ${sql(column)}`
     return sql`t.${sql(column)}`
   })
-  if ('called' in judged) values.push(sql`${judged.called} as called`)
+  // Écrites en plus des colonnes de la table : la fonction appelée, et la demande de la personne dans son archive.
+  for (const added of ['called', 'args']) if (added in judged) values.push(sql`${/** @type {any} */ (judged)[added]} as ${sql(added)}`)
   const order = [...(table.columns.includes('ts') ? ['ts'] : []), ...table.key].map((column) => sql`t.${sql(column)}`)
   return sql`
     select to_json(r)::text as line
@@ -253,8 +272,8 @@ export async function countLines(sql, tables, scope) {
   return counts
 }
 
-/** Les tables d'un dossier privé : celles qui suivent un contenu, sans les consultations, et les retours de sa personne. */
-export const PRIVATE_TABLES = EXPORTED.filter((table) => table.name === 'feedback' || (Object.keys(table.follows).length > 0 && !(table.name in GROUPED)))
+/** Les tables d'un dossier privé : celles qui suivent un contenu, sans les consultations, les retours et le journal de sa personne. */
+export const PRIVATE_TABLES = EXPORTED.filter((table) => OWN_LINES.includes(table.name) || (Object.keys(table.follows).length > 0 && !(table.name in GROUPED)))
 
 /**
  * Les tables du dossier de l'organisation. Les retours n'y sont que si l'organisation les montre à ses administrateurs

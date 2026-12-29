@@ -38,6 +38,7 @@ const WHY = {
   technical: 'état technique du serveur',
   conversation: 'code d’une conversation, qui ne sert plus',
   content: 'peut citer un contenu que son lecteur n’ouvre pas',
+  request: 'le contenu d’une demande, qui peut citer un contenu que son lecteur n’ouvre pas : dans l’archive de sa personne seulement',
   size: 'taille d’une demande ou d’une réponse, qui renseigne sur un contenu que son lecteur n’ouvre pas',
   personal: 'peut désigner le compte personnel de quelqu’un',
   device: 'appareil ou logiciel d’une personne',
@@ -159,7 +160,7 @@ export const EXPORTED = [
     load: { left: 'les consultations restent celles de l’instance d’origine' },
   }),
   // Le journal des appels : `tool` et `called` ne sont que des noms que le serveur connaît ; `target` ne reste que si elle désigne une page exportée (`org-scope.mjs`).
-  table('journal', { columns: cols('ts org_id user_id team_id method tool target is_error duration_ms'), excluded: { ...left(WHY.computed, 'id'), ...left(WHY.conversation, 'ctx'), ...left(WHY.content, 'args error'), ...left(WHY.size, 'args_chars result_chars'), ...left(WHY.personal, 'account_id'), ...left(WHY.device, 'host user_agent') }, people: ['user_id'], refs: { org_id: 'orgs', team_id: 'teams' }, load: { left: JOURNAL } }),
+  table('journal', { columns: cols('ts org_id user_id team_id method tool target is_error duration_ms'), excluded: { ...left(WHY.computed, 'id'), ...left(WHY.conversation, 'ctx'), ...left(WHY.request, 'args'), ...left(WHY.content, 'error'), ...left(WHY.size, 'args_chars result_chars'), ...left(WHY.personal, 'account_id'), ...left(WHY.device, 'host user_agent') }, people: ['user_id'], refs: { org_id: 'orgs', team_id: 'teams' }, load: { left: JOURNAL } }),
 ]
 
 /** Ce que l'export retire à l'intérieur d'une colonne (`provenanceOf`, `org-scope.mjs`), et pourquoi. @type {Record<string, Record<string, string>>} */
