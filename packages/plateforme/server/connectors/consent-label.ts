@@ -16,3 +16,14 @@ export function consentLabel(who: string, connector: string): string {
   const suffix = ` (${connector})`
   return `${cut(plainName(who), 80 - suffix.length)}${suffix}`.toWellFormed()
 }
+
+/**
+ * L'inverse de `consentLabel` quand le tiers a rendu une adresse électronique : l'adresse sous laquelle la personne a
+ * consenti, ou `null` (libellé changé, coupé, ou un nom qui n'est pas une adresse). Une aide à l'écran, jamais une preuve :
+ * le titulaire peut récrire son libellé.
+ */
+export function consentedAs(label: string, connector: string): string | null {
+  const suffix = ` (${connector})`
+  const who = label.endsWith(suffix) ? label.slice(0, -suffix.length) : ""
+  return /^[^\s@…]+@[^\s@…]+\.[^\s@…]+$/.test(who) ? who : null
+}

@@ -140,6 +140,17 @@ Le paquet porte un connecteur simulé, `mail`, les fonctions natives `table.*` e
 - **Impossible à révoquer d'ici** (clé du coffre absente ou autre, connecteur non déclaré par ce processus, application absente) : la raison est dite et rien n'est supprimé, sauf `acceptUnrevoked`, qui révoque ce qui peut l'être et compte le reste. `oto-platform org delete`, qui ne connaît aucun connecteur, refuse de même dès qu'une autorisation est tenue (`--accept-unrevoked`). Un compte reconnecté entre la révocation et l'effacement annule la suppression en base, à relancer.
 - **Limite** : un code échangé pendant que le tiers révoque peut donner un compte dont le jeton est déjà mort ; son premier appel le passe à reconnecter.
 
+### Fichiers choisis par la personne
+
+Un droit qui n'ouvre que les fichiers choisis par la personne (`drive.file` chez Google, le connecteur `google_drive_files`) demande le sélecteur du tiers, dans le navigateur. Le côté serveur existe, sans écran ; il ne connaît aucun tiers.
+
+- **Configuration** (`filePickers` de `registerConnectors`, `file-picker.ts`), par connecteur `oauth2_user` dont l'hôte fournit l'application : `clientId`, `apiKey`, `appId`, publics par nature, les droits attendus (`scopes`, hors ceux de l'identité), et deux lectures du connecteur : `list`, la liste paginée des fichiers ouverts et la place de leurs champs, `check`, la lecture d'un fichier par son identifiant. Contrôlée à la déclaration ; une clé de trop ou le secret du client y est refusé. Sans elle, rien ne se sert.
+- **Page** (`filePickerStep`) : les comptes de la personne connectée, les siens seuls, leur état, et la configuration publique. Rien ne part chez le tiers. `email` se lit dans le libellé donné par le consentement, `null` s'il a changé : une aide, jamais une preuve.
+- **Porte** : `GET connector-files?account=&cursor=` rend une page des fichiers ouverts ; `POST connector-files/check` rend, parmi 50 identifiants au plus, ceux que le compte ouvre. Un 404 vaut « pas ouvert » ; tout autre refus fait échouer le contrôle entier.
+- **Le jeton du compte ne sort jamais** : le navigateur demande le sien au tiers, court, pour le sélecteur seul. Un choix fait sous un autre compte se voit au contrôle.
+- **Jamais sur un droit complet** : un sélecteur branché sur un connecteur qui ouvre tout l'espace de fichiers (`google_drive`, droit `drive`) listerait tous les fichiers de la personne, et le contrôle accepterait un fichier jamais choisi. Le moteur ne connaît pas le sens d'un droit : l'hôte écrit ceux qu'il attend (`scopes`), et la déclaration refuse un connecteur qui peut en demander un autre, à n'importe quel niveau d'accès.
+- **Droits** : le titulaire seul. Le compte d'un autre, partagé compris, répond comme un compte inconnu. Le journal garde le compte et le nombre d'identifiants, jamais un identifiant ni un nom de fichier.
+
 ### Compte de service (`oauth2_jwt_bearer`)
 
 Le format de `connectors` (`docs/conception/compte.md` § Le compte de service, commit 75dc512 ; RFC 7523) : un compte sans personne qui consente, ouvert par une clé privée qui signe une assertion, échangée contre un jeton d'accès (Google, pour Search Console ou Analytics). Exécuté par `server/connectors/service-account.ts`.
@@ -717,6 +728,7 @@ Décidé par Alexis le 21/10 (chantier « fichier », étape 1 ; `connectors : d
 - 2026-12-28 : le journal des accords, à part du compte, cinq ans après le débranchement ; `hostedTerms` exigé avec `hostedLinks` ; l'accord redemandé à la réactivation — proposé, en attente de décision.
 - 2026-12-28 : un compte déjà branché accepte le texte sans se reconnecter, avec un rappel et sans coupure (remplace l'accord à la seule reconnexion) — proposé, en attente de décision.
 - 2026-12-28 : lecture de l'HTML bornée pour toute une demande d'accord ; commentaires conditionnels et cadres montrés ; l'objet du message cité quand l'organisation pseudonymise ; `notFound` après une lecture qui a trouvé l'objet — proposé, à décider.
+- 2026-12-28 : le côté serveur du choix des fichiers par la personne (`filePickers`, `filePickerStep`, `connector-files`) : le navigateur demande lui-même un jeton court au tiers, celui du compte ne sort pas du coffre ; l'écran suivra.
 - 2026-12-28 : une lecture faite avant l'accord admet le coût `per: request` seul, et entre au grand livre de la clé de l'hôte ; `require: null` refusé — proposé, à décider.
 - 2026-12-29 : `send` et `sendLimits`, les plafonds d'envoi d'un compte hébergé, réglables par l'hôte ; pas d'envoi dans une organisation qui pseudonymise — proposé, en attente de décision.
 - 2026-12-29 : la liste des envois d'un compte hébergé, que l'API ne rend qu'à la personne qui le tient — proposé, en attente de décision ; sa garde de quatre-vingt-dix jours — décidée.

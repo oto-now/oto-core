@@ -7,6 +7,7 @@ import type { ConsentNotice } from "../../schemas/connectors"
 import type { PreparedAuth } from "../connectors/auth"
 import type { ConnectorDefinition, ConnectorView, HostCredentialReader, HostedLinkProvider, OAuthApplication } from "../connectors/definition"
 import type { PreparedFunction } from "../connectors/engine"
+import type { FilePicker } from "../connectors/file-picker"
 import type { HostedTerms } from "../connectors/hosted-terms-declaration"
 import type { SharingNotice } from "../connectors/sharing-notice"
 import type { CatalogFunction } from "./define"
@@ -39,13 +40,15 @@ export type DeclaredAccess = {
 /**
  * Un connecteur déclaré : sa définition telle que l'hôte l'a passée, ses accès (un seul, sans nom, ou chacun de ceux
  * de `accesses`, dans leur ordre) et ses fonctions au contrat du catalogue, communes à ses accès. `sharingNotice` : le
- * rappel de l'hôte à confirmer avant de partager un compte ; absent d'un connecteur privé.
+ * rappel de l'hôte à confirmer avant de partager un compte ; absent d'un connecteur privé. `filePicker` : le
+ * sélecteur de fichiers que l'hôte lui donne ; absent, rien n'en est servi.
  */
 export type DeclaredConnector = {
   definition: ConnectorDefinition
   accesses: readonly DeclaredAccess[]
   functions: readonly CatalogFunction[]
   sharingNotice?: SharingNotice | null
+  filePicker?: FilePicker
 }
 
 /**

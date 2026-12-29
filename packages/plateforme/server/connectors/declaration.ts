@@ -33,6 +33,7 @@ import type { PreparedFunction } from "./engine"
 import { backgroundProblem } from "./background-declaration"
 import { asyncProblem, costProblem, functionKeysProblem } from "./cost-declaration"
 import { fileOutputProblem } from "./file-output"
+import { withFilePickers } from "./file-picker"
 import { accountIdentityProblem, baseAddressProblem, checkedApplications, checkedHostGifts, checkedPrivateApplications, consentReturnOriginProblem, FIELD_NAME, functionHostProblem, holderProblem, type HostGiven, type HostOptions } from "./host-declaration"
 import { filesProblem } from "./multipart"
 import { declaredLevels, functionScopesProblem, type AccessLevels } from "./levels"
@@ -41,7 +42,7 @@ import { presentationProblem } from "./presentation-declaration"
 import { identityProblem, probeProblem } from "./probe-declaration"
 import { functionSendProblem, sendLimitsProblem, withHostSendLimits } from "./send-declaration"
 import { checkedSharingNotices } from "./sharing-notice"
-import { withServerOnly, type ServerOnlyOption } from "./server-only"
+import { withServerOnly } from "./server-only"
 import { ownSessionProblem } from "./session-login"
 import { signalProblem } from "./signal-declaration"
 import { baseAddress, headersProblem, querySettingsProblem, settingProblem } from "./settings"
@@ -350,11 +351,6 @@ export type ConnectorOptions = HostOptions & {
    */
   oauthApplications?: Readonly<Record<string, OAuthApplication>>
   /**
-   * Les fonctions réservées au serveur de l'hôte, par connecteur : `"all"`, ou les noms servis de certaines
-   * (`<connecteur>.<f>`, `<connecteur>_act.<f>`). `callFunction` les court ; l'assistant ne les voit jamais.
-   */
-  serverOnly?: ServerOnlyOption
-  /**
    * Le déclencheur des travaux en tâche de fond (`jobs/trigger.ts`) : `"process"`, un processus à part qui boucle sur
    * `runJobs`. Sans lui, une fonction longue (`background`) est déclarée, et refusée à la mise en file.
    */
@@ -381,7 +377,7 @@ export type ConnectorOptions = HostOptions & {
  * `options.privateOauthApplications` : l'application OAuth de connecteurs privés, par clé interne ;
  * `options.hostCredentials` : le lecteur des champs `holder: host` ; `options.hostedLinks` :
  * le port du branchement hébergé d'un connecteur à `accountIdentity` ; `options.hostedTerms` : le texte à accepter avant ; `options.consentNotices` : ce que la personne lit avant son consentement ; `options.sharingNotices` : le rappel à confirmer avant de partager un compte ; `options.sendLimits` : les plafonds d'envoi que l'hôte change ; `options.serverOnly` : les fonctions réservées au
- * serveur de l'hôte (`server-only.ts`) ; `options.backgroundRunner` : le déclencheur des travaux en tâche de fond ; tous
+ * serveur de l'hôte (`server-only.ts`) ; `options.filePickers` : le sélecteur de fichiers d'un connecteur (`file-picker.ts`) ; `options.backgroundRunner` : le déclencheur des travaux en tâche de fond ; tous
  * fournis par l'hôte. Au premier refus, `CatalogRegistrationError` et rien n'est déclaré ;
  * sinon la liste remplace toute la déclaration précédente (un rechargement à chaud ne double rien).
  */
@@ -400,7 +396,7 @@ export function registerConnectors(definitions: readonly ConnectorDefinition[], 
   const gift = (name: string): HostGiven => ({ application: applications.get(name) ?? null, hostCredentials: readers.get(name) ?? null, hostedLinks: ports.get(name) ?? null, hostedTerms: terms.get(name) ?? null, consentNotice: notices.get(name) ?? null })
   const connectors = withHostSendLimits(definitions, options.sendLimits).map((definition) => ({ ...declared(definition, reserved, seen, gift(definition.name)), sharingNotice: reminders.get(definition.name) ?? null }))
   declareBackgroundRunner(options.backgroundRunner)
-  replaceDeclaredConnectors(withServerOnly(connectors, options.serverOnly), options.consentReturnOrigin ?? null, privateApplications)
+  replaceDeclaredConnectors(withFilePickers(withServerOnly(connectors, options.serverOnly), options.filePickers), options.consentReturnOrigin ?? null, privateApplications)
 }
 
 /**

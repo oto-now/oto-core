@@ -59,6 +59,8 @@ export {
   disableAccountSchema,
 } from "./connectors"
 export type { AccountChange, AccountDisconnection, AuthorizationWithdrawal, AccountMode, AccountSecretInput, ConnectAccessChoice, ConnectionStepView, ConsentNotice, ConnectorApplicationInput, ConnectorConnectArgs, ConnectorProbeInput, HostedTermsAcceptance, HostedTermsView } from "./connectors"
+export { PICKED_FILES_MAX } from "./picked-files"
+export type { FilePickerAccount, FilePickerStepView, PickedFile, PickedFilesCheck, PickedFilesPage } from "./picked-files"
 export type { ConnectorSeat, ConnectorSeatRemoval, ConnectorSeats, DepartedAccountsView, DepartedAccountView, HostedRelease, HostSeatsPreview, HostSeatsSync, OrgConnectorApplication, OrgConnectorSeats, SendsPage, SendView, SpendRefusal, UnsharedAccountView } from "./connectors"
 export { createTeamSchema, equipesSearchSchema, teamMemberSchema, teamRoleSchema, updateMemberSchema, updateTeamSchema } from "./teams"
 export { teamFromFolderSchema, type TeamFromFolderArgs, type TeamFromFolderImpact, type TeamFromFolderInput } from "./team-from-folder"
