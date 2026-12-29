@@ -5,6 +5,11 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 
+// Sous Windows, le `gpg` livré avec Git prend `C:\…` pour un chemin relatif : le dossier temporaire, d'où viennent tous les
+// chemins qu'il reçoit, s'y dit depuis le dossier courant.
+export const WINDOWS = process.platform === "win32"
+if (WINDOWS) process.env.TEMP = path.relative(process.cwd(), os.tmpdir())
+
 export function openpgpKey() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "pgp-"))
   const gpg = (...args: string[]) => execFileSync("gpg", ["--homedir", home, "--batch", "--quiet", "--pinentry-mode", "loopback", "--passphrase", "", ...args], { stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 30 })
@@ -32,5 +37,5 @@ export function openpgpKey() {
 /** Chaque fichier d'un dossier, par son chemin, avec ses octets. */
 export function filesOf(dir: string): Record<string, Buffer> {
   const names = fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile())
-  return Object.fromEntries(names.map((entry) => [path.relative(dir, path.join(entry.parentPath, entry.name)), fs.readFileSync(path.join(entry.parentPath, entry.name))]))
+  return Object.fromEntries(names.map((entry) => [path.relative(dir, path.join(entry.parentPath, entry.name)).replaceAll(path.sep, "/"), fs.readFileSync(path.join(entry.parentPath, entry.name))]))
 }

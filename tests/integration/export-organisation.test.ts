@@ -21,7 +21,7 @@ import { effectiveOwners, splitScopes } from "../../packages/plateforme/cli/org-
 import { ORG_TABLES } from "../../packages/plateforme/cli/org-tables.mjs"
 import { forgetAgreementsOf } from "../helpers/accords"
 import { seedEveryTable } from "../helpers/every-table"
-import { filesOf, openpgpKey } from "../helpers/openpgp"
+import { filesOf, openpgpKey, WINDOWS } from "../helpers/openpgp"
 import { pendingMigrations, pendingReason, privateFolderPending, privateFolderSuite } from "../helpers/pending-migrations"
 import { platformTables } from "../helpers/platform-tables"
 import { hex } from "../helpers/plateforme"
@@ -205,7 +205,7 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     const { code, printed, out } = await run()
     expect({ code, printed: printed.slice(1, -2) }).toMatchObject({ code: 0, printed: [expect.stringMatching(/^ {2}organisation\.tar\.gpg : \d+ ligne/)] })
     expect(fs.readdirSync(out)).toEqual(["organisation.tar.gpg"])
-    expect({ dir: fs.statSync(out).mode & 0o777, file: fs.statSync(path.join(out, "organisation.tar.gpg")).mode & 0o777, left: fs.existsSync(`${out}.partiel`) }).toEqual({ dir: 0o700, file: 0o600, left: false })
+    expect({ dir: fs.statSync(out).mode & 0o777, file: fs.statSync(path.join(out, "organisation.tar.gpg")).mode & 0o777, left: fs.existsSync(`${out}.partiel`) }).toEqual({ dir: WINDOWS ? expect.any(Number) : 0o700, file: WINDOWS ? expect.any(Number) : 0o600, left: false })
     const files = filesOf(key.open(path.join(out, "organisation.tar.gpg")))
 
     // Rien de privé, aucun secret, rien de l'autre organisation ; un mot présent, pour que la recherche ait un sens.
@@ -486,7 +486,7 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
   it("should read the output path once normalised, and erase only the folder it created", async () => {
     const out = path.join(work, hex(6))
     fs.mkdirSync(`${out}.partiel`)
-    expect((await run({ out: `${out}/` })).printed.join()).toContain(`${out}.partiel existe déjà`)
+    expect((await run({ out: `${out}/` })).printed.join()).toContain(`${path.resolve(out)}.partiel existe déjà`)
     // Le dossier de quelqu'un d'autre, apparu une fois la demande vérifiée.
     fs.rmdirSync(`${out}.partiel`)
     const racing = ((url: string, options: postgres.Options<Record<string, never>>) => {
@@ -499,7 +499,8 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     fs.rmSync(`${out}.partiel`, { recursive: true })
   })
 
-  it("should erase the clear content when stopped by a signal, from the keyboard included", async () => {
+  // Windows n'a pas de signaux : le processus y est tué sans rien pouvoir effacer.
+  it.skipIf(WINDOWS)("should erase the clear content when stopped by a signal, from the keyboard included", async () => {
     // Un stockage qui ne répond pas : la commande attend, le dossier clair sur le disque.
     const asked: (() => void)[] = []
     const server = createServer(() => asked.forEach((tell) => tell()))
