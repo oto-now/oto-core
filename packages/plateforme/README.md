@@ -794,7 +794,7 @@ registerConnectors([messagerie.connector], {
   retirée de la cible et du message d'erreur.
 - **Contenu des fichiers** : `registerDataPolicy({ fileContents: "metadata" })` (ou une fonction de l'organisation)
   fait refuser `read {file}` à l'assistant (`file_contents_withheld`) ; nom, taille et type restent servis.
-- **Rétention** : migration `20261019100000_platform_retention.sql`, puis, de votre tâche planifiée, sur la connexion
+- **Rétention** : migration `20261019100000_platform_retention.sql`, puis, de votre tâche planifiée, chaque nuit, sur la connexion
   d'administration : `pnpm exec oto-platform journal purge --journal-days 365 --feedback-days 730 --usage-months 12`,
   l'URL dans `PLATFORM_ADMIN_DATABASE_URL` (journal et journal de l'équipe plateforme ; tickets `feedback` ; détail du
   grand livre de votre clé, migration `20261217105132`). Sans durée, rien n'est purgé.
@@ -877,7 +877,9 @@ registerConnectors([messagerie.connector], {
 
 Les noms, courriels, téléphones et adresses des personnes que vous déclarez partent vers l'assistant en jetons
 (`client#7k2m9q4x1b3nd`) : résultats et refus des outils MCP, prompts, MCP admin. Le journal et les retours les
-gardent pseudonymisés à l'écriture. Les écrans, l'API et `callFunction` restent en clair.
+gardent pseudonymisés à l'écriture. Les écrans, l'API et `callFunction` restent en clair. L'accord d'un envoi se donne
+alors sur des jetons : montrez le vrai destinataire à la personne hors de l'assistant, ou n'ouvrez pas de messagerie à
+envoi direct.
 
 - **Clé** : `PLATFORM_PSEUDONYM_KEY`, 32 octets en base64 (`openssl rand -base64 32`), dans l'environnement serveur
   seulement. Absente, mal écrite ou changée (chaque organisation garde un témoin de la clé), tout appel MCP d'une

@@ -3,7 +3,8 @@
 // destinataires, copie et copie cachée comprises, l'objet, les pièces jointes, puis le texte entier. Rien n'est omis en
 // silence : une partie qui ne se lit pas refuse le tout. Sans lui, la personne approuverait un identifiant de brouillon.
 import { asText, isJsonObject } from "../json"
-import { htmlLines } from "./confirm-html"
+import { htmlLines, squeezed } from "./confirm-html"
+import type { HtmlBudget } from "./confirm-html-page"
 import { block, oneLine, Unreadable } from "./confirm-lines"
 
 /** Au plus, les parties d'un message : au-delà, refusé, jamais montré en partie. */
@@ -19,7 +20,9 @@ function headersOf(part: Record<string, unknown>): Map<string, string[]> {
   for (const header of Array.isArray(part.headers) ? part.headers : []) {
     if (!isJsonObject(header) || typeof header.name !== "string" || typeof header.value !== "string") throw new Unreadable("a header has no name or value")
     const name = header.name.toLowerCase()
-    headers.set(name, [...(headers.get(name) ?? []), header.value])
+    const values = headers.get(name)
+    if (values) values.push(header.value)
+    else headers.set(name, [header.value])
   }
   return headers
 }
@@ -34,6 +37,7 @@ function leaves(root: Record<string, unknown>): Part[] {
     if (!isJsonObject(part) || typeof part.mimeType !== "string") throw new Unreadable("a part has no type")
     const type = part.mimeType.toLowerCase()
     const parts = Array.isArray(part.parts) ? part.parts : []
+    if (parts.length > PARTS_MAX) throw new Unreadable(`it has more than ${PARTS_MAX} parts`)
     if (type.startsWith("multipart/") || (parts.length > 0 && !type.startsWith("message/"))) waiting.push(...[...parts].reverse())
     else found.push({ type, name: typeof part.filename === "string" ? part.filename : "", headers: headersOf(part), body: isJsonObject(part.body) ? part.body : {} })
   }
@@ -57,15 +61,16 @@ function textOf({ type, headers, body }: Part): string {
 }
 
 /** Le corps : chaque texte entier, puis chaque version HTML (`confirm-html.ts`). */
-function bodyLines(texts: readonly Part[]): string[] {
+function bodyLines(texts: readonly Part[], budget: HtmlBudget): string[] {
   const plain = texts.filter((part) => part.type !== "text/html").map(textOf)
+  const said = new Set(plain.map(squeezed))
   const lines = plain.flatMap((text) => (text.trim() === "" ? [] : block("Text", text)))
-  for (const part of texts.filter((one) => one.type === "text/html")) lines.push(...htmlLines(textOf(part), "Text of the HTML version, which most readers display", plain))
+  for (const part of texts.filter((one) => one.type === "text/html")) for (const line of htmlLines(textOf(part), "Text of the HTML version, which most readers display", budget, said)) lines.push(line)
   return lines.length > 0 ? lines : ["Text: none"]
 }
 
 /** Un message mis en lignes, entier ; lève `Unreadable` dès qu'une partie ne peut pas être montrée. */
-export function mailLines(message: unknown): string[] {
+export function mailLines(message: unknown, budget: HtmlBudget): string[] {
   if (!isJsonObject(message) || typeof message.mimeType !== "string") throw new Unreadable("it is not a message with its parts")
   const headers = headersOf(message)
   if (headers.size === 0) throw new Unreadable("its headers were not given")
@@ -78,6 +83,11 @@ export function mailLines(message: unknown): string[] {
     ...ALWAYS.map((name) => `${name}: ${named(name).join(", ") || "none"}`),
     ...(attached.length === 0 ? ["Attachments: none"] : [`Attachments (${attached.length}):`]),
     ...attached.map(({ name, type, body }) => `- ${oneLine(name) || "(no name)"}, ${oneLine(type)}, ${typeof body.size === "number" ? `${asText(body.size)} bytes` : "size not given"}`),
-    ...bodyLines(texts),
+    ...bodyLines(texts, budget),
   ]
+}
+
+/** L'objet d'un message, sur une ligne ; `undefined` : aucun. */
+export function mailSubject(message: unknown): string | undefined {
+  return isJsonObject(message) ? headersOf(message).get("subject")?.map(oneLine).find((value) => value !== "") : undefined
 }

@@ -124,7 +124,8 @@ async function summaryWithReads({ fn, byAccess, sibling }: ServedFunction, templ
     throw new PlatformError("internal", "Internal error.")
   })
   const call = keyless ? keylessCall(context.identity) : describedCall(prepared[0].prepared, context)
-  return { ...summary, text: `${summary.text}${await readBeforeConfirm(fn, prepared, call, args)}`, source: readSource(prepared, args) }
+  const { text, subject } = await readBeforeConfirm(fn, prepared, call, args)
+  return { ...summary, text: `${summary.text}${text}`, source: { place: readSource(prepared, args), ...(subject === undefined ? {} : { subject }) } }
 }
 
 /**

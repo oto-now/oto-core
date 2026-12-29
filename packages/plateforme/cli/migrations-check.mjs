@@ -9,7 +9,8 @@
  * qu'une migration remette une dépendance à Supabase ou à une extension que l'hôte refuse (E01-S09) :
  * clé ou lecture vers `auth.users`, extension hors de `pg_trgm`, `unaccent` et `ltree` ; et qu'une
  * fonction pose un paramètre de `pg_trgm` avant que la session ait chargé sa bibliothèque ; et qu'une fonction
- * redéfinie donne `EXECUTE` à un rôle qu'elle n'avait pas (`migrations-execute-grants.mjs`, suivi de fichier en fichier).
+ * redéfinie donne `EXECUTE` à un rôle qu'elle n'avait pas (`migrations-execute-grants.mjs`, suivi de fichier en fichier) ;
+ * et que deux migrations portent le même numéro : l'outil de migration de l'hôte n'en appliquerait qu'une.
  * Seule exception au retrait d'un index : un index unique remplacé, dans le même fichier, par un index unique plus large
  * (`uniqueIndexTracker`), qui admet toute ligne qu'admettait l'ancien.
  *
@@ -386,6 +387,21 @@ function checkSql(sql, { pgTrgmLoadedBefore = false, grants, indexes = uniqueInd
   return underRetraits(errors, mentions, tags).sort((a, b) => a.line - b.line)
 }
 
+/** Le numéro d'une migration (`20260101000000_nom.sql`) ; `null` : un fichier qui n'en porte pas. */
+const versionOf = (file) => /^(\d+)_/.exec(basename(file))?.[1] ?? null
+
+/** Le nom de la première migration qui porte déjà le numéro de `file`, fichier par fichier ; `undefined` : aucune. */
+function versionTracker() {
+  const seen = new Map()
+  return (file) => {
+    const version = versionOf(file)
+    if (version === null) return undefined
+    const first = seen.get(version)
+    if (first === undefined) seen.set(version, basename(file))
+    return first
+  }
+}
+
 /**
  * `tags` : la liste explicite des étiquettes d'oto-core (`--tags`) ; sans elle, celles du dépôt git qui contient chaque
  * fichier (`listTags`, lue seulement pour un fichier qui déclare un retrait). `json` : un seul objet JSON sur stdout.
@@ -400,12 +416,16 @@ export function checkMigrations({ files, tags = null, json = false, listTags = g
   // Les fichiers dans l'ordre où ils s'appliquent (`sqlFiles` les trie) : le droit d'une fonction est celui d'avant.
   const grants = executeGrantTracker()
   const indexes = uniqueIndexTracker()
+  const usedBy = versionTracker()
   const results = files.map((file) => {
     // Un checkout Windows (core.autocrlf) écrit les `.sql` en CRLF : le contrôle lit les fins de ligne en LF.
     const sql = readFileSync(file, 'utf8').replaceAll('\r\n', '\n')
     const pgTrgmLoadedBefore = PG_TRGM_LOADED_BEFORE.includes(basename(file))
     const mentions = retraitMentions(sql)
-    return { file, mentions, errors: checkSql(sql, { pgTrgmLoadedBefore, grants, indexes, mentions, tags: () => tagsOf(file) }) }
+    const errors = checkSql(sql, { pgTrgmLoadedBefore, grants, indexes, mentions, tags: () => tagsOf(file) })
+    const other = usedBy(file)
+    if (other !== undefined) errors.unshift({ line: 1, rule: 'version-already-used', detail: `le numéro est déjà celui de ${other}` })
+    return { file, mentions, errors }
   })
   return printResults(results, { json })
 }

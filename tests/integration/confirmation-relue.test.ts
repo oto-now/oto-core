@@ -180,7 +180,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 60_000 }, () => {
       expect(masked).toBeDefined()
       expect(JSON.stringify(asked)).not.toContain("ada@example.invalid")
       expect(asked.text).toContain("recipients possibly included, are replaced by pseudonyms: this is a setting of the organisation.")
-      expect(asked.text).toContain(`can be checked before approving in Crm, draft_id ${id}.`)
+      expect(asked.text).toContain(`can be checked before approving in Crm, draft_id ${id}, message "Quote 42".`)
       // Le vrai destinataire change, le texte masqué reste le même : l'accord est redemandé.
       to("ada@elsewhere.invalid")
       const changed = await run("send_draft", { draft_id: id }, asked.data.confirm_token)
@@ -191,7 +191,14 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 60_000 }, () => {
       expect(service.writes()).toHaveLength(1)
       // Un identifiant que la porte remplacerait n'est pas cité ; un récapitulatif sans rien de masqué ne dit rien.
       service.answers.set("/drafts/ada%40example.invalid", { body: { message: { payload: draftPayload("Hello") } } })
-      expect((await run("send_draft", { draft_id: "ada@example.invalid" })).text).toContain("can be checked before approving in the service itself.")
+      expect((await run("send_draft", { draft_id: "ada@example.invalid" })).text).toContain("can be checked before approving in the service itself, message \"Quote 42\".")
+      // L'objet n'est cité que tel que la porte le montre.
+      const named = draftPayload("Hello")
+      named.headers = [{ name: "To", value: "x" }, { name: "Subject", value: "Contract of Ada Lovelace" }]
+      service.answers.set(`/drafts/${id}`, { body: { id, message: { payload: named } } })
+      const titled = await run("send_draft", { draft_id: id })
+      expect(titled.text).toContain(`draft_id ${id}, message "Contract of ${masked}".`)
+      expect(JSON.stringify(titled)).not.toContain("Lovelace")
       to("undisclosed")
       expect((await run("send_draft", { draft_id: id })).text).not.toContain("pseudonyms")
     } finally {

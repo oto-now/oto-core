@@ -4,10 +4,17 @@
 // sa façon une liste vide, un champ absent ou une réponse incomplète.
 import { asText, isJsonObject } from "../json"
 import { htmlLines } from "./confirm-html"
+import type { HtmlBudget } from "./confirm-html-page"
 import { block, oneLine, Unreadable } from "./confirm-lines"
-import { mailLines } from "./confirm-mail"
+import { mailLines, mailSubject } from "./confirm-mail"
 import type { ConnectorConfirmField } from "./definition"
 import { valueAt } from "./value-at"
+
+/** Éléments d'une liste montrée ; au-delà, elle ne tiendrait pas dans un récapitulatif. */
+const ITEMS_MAX = 10_000
+const tooMany = (list: readonly unknown[]): void => {
+  if (list.length > ITEMS_MAX) throw new Unreadable(`its list has more than ${ITEMS_MAX} items`)
+}
 
 /** Champs par ligne d'une liste d'objets. */
 const FIELDS_MAX = 10
@@ -29,6 +36,7 @@ function rowLines({ label, fields, more }: Extract<ConnectorConfirmField, { kind
   if (absent(value)) return null
   if (!Array.isArray(value)) throw new Unreadable("it is not a list")
   if (value.length === 0) return [`${label}: none`]
+  tooMany(value)
   const rows = value.map((row: unknown) => {
     if (!isJsonObject(row)) throw new Unreadable("a line of the list is not an object")
     const values = fields.map((path) => valueAt(row, path))
@@ -39,25 +47,35 @@ function rowLines({ label, fields, more }: Extract<ConnectorConfirmField, { kind
 }
 
 /** Un texte entier, vide compris ; en HTML, lu comme la version HTML d'un message. */
-function textLines({ label, html }: Extract<ConnectorConfirmField, { kind: "text" }>, value: unknown): string[] {
+function textLines({ label, html }: Extract<ConnectorConfirmField, { kind: "text" }>, value: unknown, budget: HtmlBudget): string[] {
   if (typeof value !== "string") throw new Unreadable("it is not a text")
-  if (html) return htmlLines(value, label)
+  if (html) return htmlLines(value, label, budget)
   return value.trim() === "" ? [`${label}: none`] : block(label, value)
 }
 
 /** Les lignes d'un champ lu dans `answer` ; `null` : absent chez le service. Lève `Unreadable` quand il ne peut pas être montré entier. */
-export function fieldLines(field: ConnectorConfirmField, value: unknown, answer: unknown): string[] | null {
+export function fieldLines(field: ConnectorConfirmField, value: unknown, answer: unknown, budget: HtmlBudget): string[] | null {
   if (field.kind === "rows") return rowLines(field, value, answer)
-  if (field.kind === "text") return value === undefined || value === null ? null : textLines(field, value)
+  if (field.kind === "text") return value === undefined || value === null ? null : textLines(field, value, budget)
   if (absent(value)) return null
-  if (field.kind === "mail") return [`${field.label}:`, ...mailLines(value)]
+  if (field.kind === "mail") return [`${field.label}:`, ...mailLines(value, budget)]
   if (field.kind === "list") {
     if (!Array.isArray(value)) throw new Unreadable("it is not a list")
     return [`${field.label}: ${value.length === 0 ? field.empty : field.filled}`]
   }
   const values = Array.isArray(value) ? value : [value]
+  tooMany(values)
   if (!values.every(isScalar)) throw new Unreadable("it is not a simple value")
   return [`${field.label}: ${values.map((one) => oneLine(asText(one))).join(", ") || "none"}`]
+}
+
+/** Longueur d'un objet cité pour retrouver un message : au-delà, il n'est pas cité, il se lit au récapitulatif. */
+const SUBJECT_MAX = 200
+
+/** L'objet que donne un champ lu, pour retrouver le contenu chez le service : celui d'un message, ou un champ `value` nommé `subject`. */
+export function subjectOf(name: string, field: ConnectorConfirmField, value: unknown): string | undefined {
+  const subject = field.kind === "mail" ? mailSubject(value) : field.kind === "value" && name === "subject" && isScalar(value) ? oneLine(asText(value)) : undefined
+  return subject && subject.length <= SUBJECT_MAX ? subject : undefined
 }
 
 export const onlyKeys = (value: unknown, keys: readonly string[]): value is Record<string, unknown> => isJsonObject(value) && Object.keys(value).every((key) => keys.includes(key))

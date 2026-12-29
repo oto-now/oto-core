@@ -12,15 +12,19 @@ import { checkTokens, designatedText } from "../server/pseudonym/arguments"
 import { resolvedPath, type TokenInputs } from "../server/pseudonym/inputs"
 import type { Pseudonymizer } from "../server/pseudonym/service"
 import type { ToolOutput } from "../server/tool-output"
+import { MAX_RESULT_CHARS, summaryTooLong } from "./result"
 import type { ToolKey } from "./tools"
 
 /**
  * Ce que dit un récapitulatif où la porte a remplacé des noms ou des adresses : l'appel n'est pas refusé, la personne sait que
  * les destinataires peuvent en être, et où les vérifier. `source` n'est cité que si la porte n'y remplace rien. L'accord, lui,
- * est lié au récapitulatif en clair (`confirm-use.ts`), composé avant la porte.
+ * est lié au récapitulatif en clair (`confirm-use.ts`), composé avant la porte. L'objet du message, plus facile à retrouver
+ * qu'un identifiant, est cité tel que `text`, le récapitulatif masqué, le montre déjà ; sinon, il ne l'est pas.
  */
-function maskedSummary(gate: Pseudonymizer, source: string | undefined): string {
-  const where = source !== undefined && gate.text(source) === source ? source : "the service itself"
+function maskedSummary(gate: Pseudonymizer, text: string, source: ToolOutput["source"]): string {
+  const subject = source?.subject === undefined ? undefined : gate.text(source.subject)
+  const cited = subject !== undefined && text.includes(subject) ? `, message ${JSON.stringify(subject)}` : ""
+  const where = `${source !== undefined && gate.text(source.place) === source.place ? source.place : "the service itself"}${cited}`
   return `Some names, addresses or numbers above, recipients possibly included, are replaced by pseudonyms: this is a setting of the organisation. Tell the user so when you show this. The real ones can be checked before approving in ${where}.`
 }
 
@@ -31,10 +35,12 @@ function maskedSummary(gate: Pseudonymizer, source: string | undefined): string 
 export function gatedOutput(gate: Pseudonymizer | null, output: ToolOutput): ToolOutput {
   if (!gate) return output
   if (output.media) throw pseudonymizedBytes(null)
+  // Trop long pour être servi : refusé avant d'y chercher des noms.
+  if (output.whole && output.text.length > MAX_RESULT_CHARS) throw summaryTooLong()
   const text = gate.text(output.text)
   return {
     ...output,
-    text: output.whole && text !== output.text ? `${text}\n\n${maskedSummary(gate, output.source)}` : text,
+    text: output.whole && text !== output.text ? `${text}\n\n${maskedSummary(gate, text, output.source)}` : text,
     ...(output.data ? { data: gate.json(output.data) } : {}),
     ...(output.continuation ? { continuation: gate.text(output.continuation) } : {}),
   }

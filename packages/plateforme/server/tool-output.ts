@@ -83,7 +83,7 @@ export type ToolOutput = {
   /** Vrai pour ce qu'une personne doit approuver : servi entier, ou refusé ; jamais coupé à 45 000 caractères. */
   whole?: true
   /** Où retrouver chez le service ce que montre un récapitulatif (`FunctionSummary.source`) ; la porte seule le dit, quand elle masque. */
-  source?: string
+  source?: { place: string; subject?: string }
   /** Le fichier lui-même, que seul `formatResult` met en forme, après le texte (`read {file}` d'une image ou d'un PDF). */
   media?: ToolMedia
 }

@@ -4,7 +4,8 @@
 // parcours par `call`, contre un faux service local, est joué dans `tests/integration/confirmation-relue.test.ts`.
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { compileJsonArguments } from "../../packages/plateforme/server/catalog/arguments"
-import { mailLines } from "../../packages/plateforme/server/connectors/confirm-mail"
+import { HtmlBudget } from "../../packages/plateforme/server/connectors/confirm-html-page"
+import { mailLines as linesOf } from "../../packages/plateforme/server/connectors/confirm-mail"
 import { CONFIRM_READS_MS, confirmReadsProblem, readBeforeConfirm } from "../../packages/plateforme/server/connectors/confirm-read"
 import { functionApi } from "../../packages/plateforme/server/connectors/catalog-function"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
@@ -19,6 +20,7 @@ afterEach(() => {
   registerConnectors([])
 })
 
+const mailLines = (message: unknown) => linesOf(message, new HtmlBudget())
 const alone = (...parts: MailPart[]): MailPart => ({ ...draftPayload("x"), parts })
 
 describe("mail shown before approval", () => {
@@ -80,14 +82,12 @@ describe("mail shown before approval", () => {
   it("should show the texts of images and fields, and end a comment where a browser ends it", () => {
     const shown = (html: string) => mailLines(alone(textPart("text/html", html))).slice(6).join("\n")
     expect(shown('<img alt="Sale &amp; more"><input value="Pay now"><button value="1">Go</button>')).toBe(
-      ["Text of the HTML version, which most readers display:", "```text", "Go", "```", "Texts of images and fields in the HTML version:", "```text", "Sale & more\nPay now\n1", "```"].join("\n"),
+      ["Text of the HTML version, which most readers display:", "```text", "Go", "```", "Texts of images, links and fields in the HTML version:", "```text", "Sale & more\nPay now\n1", "```"].join("\n"),
     )
     for (const end of ["-->", "--!>"]) expect(shown(`a<!-- note ${end}<b>b</b>`), end).toContain("\nab\n")
     expect(shown("a<!-->b")).toContain("\nab\n")
     // Une page sans texte le dit, quoi que dise l'autre version.
     expect(mailLines(alone(textPart("text/plain", "Hello"), textPart("text/html", '<img src="cid:1">')))).toContain("Text of the HTML version, which most readers display: none")
-    // L'imbrication n'a pas de borne.
-    expect(shown(`${"<div>".repeat(20_000)}deep`)).toContain("\ndeep\n")
   })
 
   it("should keep the content inside its fence and each header on one line, and say invisible characters", () => {
@@ -141,7 +141,7 @@ describe("reads before approval", () => {
       const prepared: PreparedFunction = { connector: view, fn: target, api: { ...api, errors }, address: { template: "https://crm.example.test/v2" }, auth: { kind: "none" }, cursorArgument: null }
       const call = { ...keylessCall({ org: { id: "o" } } as Identity), fetcher: async () => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } }) }
       const one = { read: { ...read, arguments: { user_id: { value: "u-1" } }, notFound: declared ? ("empty" as const) : undefined }, prepared, schema: compileJsonArguments(target.schema) }
-      return readBeforeConfirm(send, [one], call, {})
+      return (await readBeforeConfirm(send, [one], call, {})).text
     }
     const none = "Earlier conversation: none, this is the first message to this contact"
     expect(await history(404, {})).toContain(none)
@@ -165,7 +165,7 @@ describe("reads before approval", () => {
     const shown = async (what: keyof typeof LISTED_SHOWS, body: unknown) => {
       const call = { ...keylessCall({ org: { id: "o" } } as Identity), fetcher: async () => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }) }
       const read = { function: target.name, arguments: { draft_id: { argument: "draft_id" }, format: { value: "full" } }, show: LISTED_SHOWS[what] }
-      return (await readBeforeConfirm(send, [{ read, prepared, schema: compileJsonArguments(target.schema) }], call, { draft_id: "d-1" })).split("\n").slice(3)
+      return (await readBeforeConfirm(send, [{ read, prepared, schema: compileJsonArguments(target.schema) }], call, { draft_id: "d-1" })).text.split("\n").slice(3)
     }
     // Les exemples de la documentation publique de Microsoft Graph.
     const megan = { emailAddress: { name: "Megan Bowen", address: "MeganB@contoso.com" } }
@@ -205,6 +205,8 @@ describe("reads before approval", () => {
     expect(definition.functions.map((fn) => confirmReadsProblem(definition, fn))).toEqual(definition.functions.map(() => null))
     expect(problem([first, second, { ...third, notFound: "empty" }])).toBeNull()
     for (const listed of Object.values(LISTED_SHOWS)) expect(problem([{ ...first, show: listed }])).toBeNull()
+    const byArgument = { ...third, arguments: { user_id: { argument: "chat_id" } }, notFound: "empty" }
+    expect(problem([first, byArgument])).toBeNull()
     const show = first.show
     const cases: [unknown, RegExp][] = [
       [[], /lists 1 to 3 reads/],
@@ -229,6 +231,7 @@ describe("reads before approval", () => {
       [[{ ...first, show: { user: { kind: "text", path: "a", label: "A", html: false } } }], /html is true or absent/],
       [[{ ...first, show: { user: { kind: "text", path: "a", label: "A" } } }, second], /names no required value field/],
       [[{ ...first, notFound: "empty" }], /notFound is "empty", for a read that shows lists only/],
+      [[byArgument], /notFound follows a read that found the same object/],
       [[first, second, { ...third, notFound: true }], /notFound is "empty"/],
       [[first, second, { ...third, notFound: "empty", require: first.require }], /shows lists only and checks nothing/],
     ]

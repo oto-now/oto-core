@@ -10,7 +10,8 @@ export class Unreadable extends Error {}
 /** Une valeur du service sur une seule ligne : un saut de ligne ne peut pas imiter une ligne du récapitulatif. */
 export function oneLine(value: string): string {
   const { text, removed } = withoutInvisible(value)
-  return `${text.replace(/\s*[\n\r\u0085\u2028\u2029]+\s*/g, " / ").trim()}${removed > 0 ? ` (${removed} invisible characters not shown)` : ""}`
+  const line = text.split(/[\n\r\u0085\u2028\u2029]+/).map((part) => part.trim()).filter((part) => part !== "").join(" / ")
+  return `${line}${removed > 0 ? ` (${removed} invisible characters not shown)` : ""}`
 }
 
 /** Un texte entier dans sa clôture, que son contenu ne peut pas fermer. */
