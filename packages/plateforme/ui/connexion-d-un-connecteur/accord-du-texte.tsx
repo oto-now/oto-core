@@ -11,6 +11,7 @@ import { Checkbox, CheckboxGroup } from "../ds/react/checkbox"
 import { Alert } from "../ds/react/primitives"
 import { AcceptationDuCompteBranche } from "./acceptation-du-compte-branche"
 import { CONNEXION_D_UN_CONNECTEUR as MOTS } from "./libelles"
+import { TexteAvecLiens } from "./texte-avec-liens"
 
 type AccordDuTexteProps = { texte: HostedTermsView; connecteur: string; libelle: string; retour: string; branche?: { outil: string } }
 
@@ -30,7 +31,7 @@ export function AccordDuTexte({ texte, connecteur, libelle, retour, branche }: A
   return (
     <div className="flex flex-col gap-4">
       {texte.title && <h3 lang={texte.locale} className="oto-group-title">{texte.title}</h3>}
-      <p lang={texte.locale} className="whitespace-pre-line text-sm text-ink">{texte.text}</p>
+      <p lang={texte.locale} className="whitespace-pre-line text-sm text-ink"><TexteAvecLiens texte={texte.text} /></p>
       <CheckboxGroup legend={MOTS.accord} hint={MOTS.aCocher}>
         {texte.checks.map((une) => (
           <Checkbox key={une.id} label={une.label} checked={cochees.includes(une.id)} onChange={(evenement) => cocher(une.id, evenement.currentTarget.checked)} />
