@@ -17,7 +17,7 @@ sans étape de build, sous licence MIT.
 | `server/` | `@otomata_tech/oto_platform/server` | Services : la seule porte d'écriture (Zod → droits → écriture → journal) |
 | `migrations/` | `@otomata_tech/oto_platform/migrations/*` | SQL du schéma `platform`, additif, copié par l'application hôte |
 | `cli/` | commande `oto-platform` | Copie et contrôle des migrations dans l'application hôte ; préparation d'une base (`db prepare`) ; bundle du widget avec les vues de l'ERP (`widgets build`) ; purge du journal (`journal purge`) ; lecture des accords donnés avant un branchement et leur compte (`agreements read`, `agreements count`) ; purge des fichiers en transit échus (`transit purge`) ; email groupé des commentaires (`comments notify`) ; suppression, export et import d'une organisation (`org delete`, `org export`, `org import`) ; purge d'une version de connecteur privé (`private-connector purge-version`) |
-| `cli/operator.mjs` | `@otomata_tech/oto_platform/operator` | Gestes d'un opérateur, dans un script de l'hôte qui déclare ses connecteurs : supprimer une organisation, oublier une personne, en révoquant leurs autorisations chez les tiers (`deleteOrganization`, `forgetPerson`) |
+| `cli/operator.mjs` | `@otomata_tech/oto_platform/operator` | Gestes d'un opérateur, dans un script de l'hôte qui déclare ses connecteurs : supprimer une organisation, oublier une personne, en révoquant leurs autorisations chez les tiers (`deleteOrganization`, `forgetPerson`) ; exporter une organisation ou une personne avec la liste de ses envois (`exportOrganization`) |
 | `widgets/` | `@otomata_tech/oto_platform/widgets` | Widget routeur dans la conversation (sources construites par Vite) ; l'export ne porte que les types d'une vue de l'ERP (`ErpView`, `ErpViewProps`) |
 
 ## Règle de dépendance entre faces
@@ -722,6 +722,34 @@ registerConnectors([microsoft.connector], {
   `return_to` (un chemin de votre application ; l'écran Connecteurs par défaut) avec `?consent=connected&account=…`
   ou `?consent=failed&reason=<code>`.
 - **Écran** : le vôtre ; l'écran Connecteurs du paquet n'en porte que le bouton par défaut « Connecter mon compte ».
+- **Fichiers choisis** : pour un droit limité aux fichiers que la personne choisit dans le sélecteur du tiers, passez
+  `filePickers` à `registerConnectors`, par connecteur : `clientId`, `apiKey` et `appId`, qui vont au navigateur
+  (restreignez la clé à vos adresses chez le tiers ; jamais le secret du client), et les deux lectures du connecteur qui
+  listent les fichiers ouverts et en relisent un :
+
+  ```ts
+  filePickers: {
+    google_drive_files: {
+      clientId, apiKey, appId,
+      // The rights the connector asks for, those of the identity left out: one more, at any access level, is refused at start.
+      scopes: ["https://www.googleapis.com/auth/drive.file"],
+      list: {
+        function: "google_drive_files.list_files",
+        input: { query: "trashed = false" },
+        fields: { id: "id", name: "name", mimeType: "mimeType", modifiedAt: "modifiedTime" },
+      },
+      check: { function: "google_drive_files.get_file", argument: "file_id" },
+    },
+  }
+  ```
+
+  `filePickerStep(db, identity, { connector })` (face `server`) rend ce que votre page montre ;
+  `GET /api/platform/connector-files?account=&cursor=` les fichiers ouverts ; `POST /api/platform/connector-files/check`
+  (`{ account, ids }`, 50 au plus) ceux d'un choix que le compte ouvre vraiment. Ne donnez pas de sélecteur à un
+  connecteur dont le droit ouvre tout l'espace de fichiers (`google_drive`, droit `drive`) : la liste rendrait tous les
+  fichiers de la personne, et le contrôle accepterait un fichier jamais choisi. Le
+  paquet ne connaît pas le sens d'un droit : écrivez dans `scopes` ceux que vous attendez, et un connecteur qui peut en
+  demander un autre est refusé au démarrage.
 - **Connecteur privé** : son application OAuth n'est pas la vôtre. Un administrateur de l'organisation la crée chez le
   tiers et l'enregistre à l'écran Connecteurs, si votre page lui passe `applications` (« Écran Connecteurs », plus bas) ;
   rien n'est à passer à `registerConnectors`. Chaque connecteur privé a sa propre adresse de retour, terminée par sa clé,
@@ -923,6 +951,11 @@ registerConnectors(definitions, {
   l'équipe plateforme s'en souvient : vérifiez l'empreinte avec le destinataire, par un canal déjà connu. **Condition** : une
   machine de confiance au disque chiffré, avec `tar` et `gpg` ; un arrêt forcé du programme ou de la machine peut y
   laisser du clair. Les fichiers joints ne sont pas examinés : ils peuvent porter un secret.
+  **Comptes hébergés** (`hostedLinks`) : la commande ne connaît pas vos connecteurs. Appelez `exportOrganization({ org, out, by,
+  publicKey, contact, reason, request, privateSpace, hosted: exportedSends })` de `/operator` (`exportedSends` vient de `/server`),
+  depuis un script qui appelle `registerConnectors`, avec `PLATFORM_ADMIN_DATABASE_URL` et `PLATFORM_VAULT_KEY`. L'archive d'une
+  personne porte alors ses envois des quatre-vingt-dix derniers jours ; la commande seule la refuse. `contact` est aussi l'adresse où
+  une personne demande la copie de ses accords.
 - **Import d'une organisation** : `pnpm exec oto-platform org import --in <dossier déchiffré> --org <slug> --prefix
   <préfixe>` vérifie l'export et dit ce qui viendrait, avec chaque personne rapprochée et son rôle, les
   règles de gestion et d'écriture, et chaque connecteur privé avec ses hôtes, cherchés dans le DNS ; `--yes --by <email>`

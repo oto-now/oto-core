@@ -14,6 +14,8 @@ import { checkedAgreement, checkedAgreementDetails, checkedSharesKeep, type Agre
 import type { ConnectorDefinition, ConnectorFunctionDefinition, ConnectorView, HostCredentialReader, OAuthApplication } from "./definition"
 import type { HostedLinkProvider } from "./hosted-link-provider"
 import { accessesOf } from "./definition-accesses"
+import type { FilePickersOption } from "./file-picker"
+import type { ServerOnlyOption } from "./server-only"
 import type { SharingNotice } from "./sharing-notice"
 import type { HostSendLimits } from "./send-declaration"
 import { addressProblem, citesIdentity, type AddressSpec } from "./settings"
@@ -73,7 +75,7 @@ export function functionHostProblem(definition: ConnectorDefinition, fn: Connect
   return null
 }
 
-/** Ce que l'hôte passe à `registerConnectors` pour ses champs et ses comptes rattachés. */
+/** Ce que l'hôte passe à `registerConnectors` pour ses champs, ses comptes rattachés, ses consentements, ses fonctions réservées et ses sélecteurs de fichiers. */
 export type HostOptions = {
   /**
    * Le lecteur des champs `holder: host` de chaque connecteur qui en déclare, par nom de connecteur : appelé à chaque
@@ -129,6 +131,17 @@ export type HostOptions = {
    * autre ne la reçoit pas. Le connecteur reste celui de sa seule organisation.
    */
   privateOauthApplications?: Readonly<Record<string, PrivateApplication>>
+  /**
+   * Les fonctions réservées au serveur de l'hôte, par connecteur : `"all"`, ou les noms servis de certaines
+   * (`<connecteur>.<f>`, `<connecteur>_act.<f>`). `callFunction` les court ; l'assistant ne les voit jamais.
+   */
+  serverOnly?: ServerOnlyOption
+  /**
+   * Le sélecteur de fichiers du tiers, par connecteur `oauth2_user` : ce que la page du choix des fichiers donne au
+   * navigateur (public, jamais le secret du client), et les deux lectures du connecteur qui listent les fichiers ouverts et
+   * en relisent un. Sans lui, `filePickerStep` et `connector-files` ne servent rien pour ce connecteur.
+   */
+  filePickers?: FilePickersOption
 }
 
 /**

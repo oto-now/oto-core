@@ -15,7 +15,7 @@ const ACCOUNT_MODES = ["simule", "sandbox", "reel"] as const
 
 const ACCOUNT_OWNER_KINDS = ["org", "team", "user"] as const
 
-const connectorNameSchema = z
+export const connectorNameSchema = z
   .string()
   .trim()
   .regex(CONNECTOR_NAME_PATTERN, "Connector: lowercase letters, digits and _, starting with a letter, 40 characters max, e.g. mail")

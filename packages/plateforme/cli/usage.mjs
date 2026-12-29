@@ -222,6 +222,7 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
     --contact          adresse email de votre équipe, écrite dans la notice : où le destinataire pose ses questions
     --private-space    fait, à la place de celle de l'organisation, l'archive de l'espace privé d'une personne,
                        désignée par son adresse : ses pages, ses comptes sans clé, les retours qu'elle a envoyés.
+                       Refusé si elle a des envois ou un compte hébergé : exportOrganization (/operator) les rend.
                        --public-key est alors SA clé, à remettre à elle seule ; exige --reason, --request et --by.
                        Une clé qui a déjà servi pour une autre personne ou une autre organisation est refusée,
                        sous-clés comprises, tant que le journal de l'équipe plateforme en garde la trace
