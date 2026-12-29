@@ -11,7 +11,7 @@ import { DOTTED_PATH } from "./probe-declaration"
 const COST_KEYS = ["per", "quantity", "items", "times", "weights", "unit", "settle", "units"]
 const COST_UNIT_KEYS = ["unit", "worst", "settle"]
 const ASYNC_KEYS = ["collect", "jobId", "withinMs", "noDeadline"]
-const REQUEST_KEYS = ["method", "path", "pathParams", "pathSlashes", "query", "querySettings", "body", "bodyList", "headers", "files", "multipart", "message", "constants", "encode"]
+const REQUEST_KEYS = ["method", "path", "pathParams", "pathSlashes", "query", "querySettings", "body", "bodyList", "headers", "files", "multipart", "message", "inlineFiles", "constants", "encode"]
 const FUNCTION_KEYS = ["name", "connector", "class", "act", "scopes", "description", "schema", "examples", "refusals", "checks", "expect", "request", "pagination", "output", "timeoutMs", "async", "background", "cost", "freeRead", "send", "sends", "confirm", "requires"]
 /**
  * Ce qu'une fonction peut exiger de ce paquet (`requires`), et qu'aucune clé de fonction ne dit : une clé emboîtée dans

@@ -81,7 +81,7 @@ function describedCall(prepared: PreparedFunction, context: FunctionContext): De
 /** Les fichiers en transit de l'appelant, quand la fonction en envoie ou en rend, et le relevé d'un travail en tâche de fond. */
 function transit(prepared: PreparedFunction, context: FunctionContext): Pick<DescribedCall, "files" | "answered"> {
   const { request, output } = prepared.fn
-  const files = request.files !== undefined || request.message?.attachments !== undefined || output?.file !== undefined
+  const files = request.files !== undefined || request.message?.attachments !== undefined || request.inlineFiles !== undefined || output?.file !== undefined
   return { ...(files ? { files: callerTransitFiles(context, prepared.fn.name) } : {}), ...(context.answered ? { answered: context.answered } : {}) }
 }
 

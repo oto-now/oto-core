@@ -26,7 +26,7 @@ describe("displayArgs (AC8)", () => {
   })
 
   it("should turn a value beyond six levels into cut text, its secret keys masked, and show the cut head of stored truncated arguments", () => {
-    // Au septième niveau, une clé secrète que l'écrivain garde (N29) est masquée avant la conversion en texte.
+    // Au septième niveau, une clé secrète est masquée avant la conversion en texte.
     const seventh = { secret_key: "s-7", deeper: { password: "p-8" }, note: "x".repeat(400) }
     const deep = { a: { b: { c: { d: { e: { password: "p", f: seventh } } } } } }
     const shown = JSON.stringify({ secret_key: "[masked]", deeper: { password: "[masked]" }, note: "x".repeat(400) })

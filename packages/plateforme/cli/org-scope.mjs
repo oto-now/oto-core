@@ -180,16 +180,19 @@ function journalColumns(sql, scope) {
 
 /**
  * Ce qu'une personne a demandé, dans son archive seulement : les arguments de ses propres lignes, que l'écran
- * « Usage » lui montre tant qu'elle est membre ; ici, sur toute la durée gardée. Partie, elle ne lit plus rien de l'organisation : ses lignes restent, sans
- * eux. Sans ce que le serveur ajoute à une ligne (clés `_…` : l'effet, le prêteur du compte, le coût), ni la phrase de
- * `context` et les mots de `find`, qu'une ancienne ligne porte encore et que l'écran tait (`withoutRequest`).
+ * « Usage » lui montre tant qu'elle est membre ; ici, sur toute la durée gardée. Partie, elle ne lit plus rien de
+ * l'organisation : ses lignes restent, sans eux. Un appel que le serveur de l'hôte a fait en son nom (`callFunction`) garde
+ * sa ligne, sans eux : elle ne l'a pas écrit et l'écran ne le montre pas. Sans ce que le serveur ajoute à une ligne (clés
+ * `_…` : l'effet, le prêteur du compte, le coût), ni le code de la conversation, ni la phrase de `context` et les mots de
+ * `find`, qu'une ancienne ligne porte encore et que l'écran tait (`withoutRequest`), ni le début d'une demande coupée.
+ * `org-write.mjs` y rejoue le masquage du serveur (`secret-args.mjs`).
  */
 function ownRequest(/** @type {Sql} */ sql, /** @type {Scope} */ scope) {
   if (!scope.member) return sql`null::jsonb`
   const request = sql`(case substring(t.tool from '(?:^|_)(context|find)$') when 'context' then 'phrase' when 'find' then 'query' end)`
-  return sql`(case when jsonb_typeof(t.args) = 'object' and not (t.args ? '_truncated' and ${request} is not null) then (
+  return sql`(case when jsonb_typeof(t.args) = 'object' and not (t.tool = 'call' and t.method in ('api', 'api:started')) then (
       select coalesce(jsonb_object_agg(a.key, a.value), '{}'::jsonb) from jsonb_each(t.args) a
-       where (a.key !~ '^_' or a.key in ('_truncated', '_withheld')) and a.key is distinct from ${request}) end)`
+       where case when t.args ? '_truncated' then a.key = '_truncated' else (a.key !~ '^_' or a.key = '_withheld') and a.key <> 'ctx' and a.key is distinct from ${request} end) end)`
 }
 
 /**

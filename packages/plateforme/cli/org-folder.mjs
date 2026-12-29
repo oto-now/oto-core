@@ -2,7 +2,7 @@
  * Le dossier d'un export d'organisation : ses noms, son manifeste et sa notice, partagés par `org export`, qui l'écrit,
  * et `org import`, qui le lit. Un seul format, une seule version.
  */
-import { organisationHostedNote, personSendsNote } from './hosted-sends.mjs'
+import { organisationHostedNote, personSendsNote, unreadableNote } from './hosted-sends.mjs'
 import { PRIVATE_FIELDS } from './org-fields.mjs'
 import { EXPORTED, INSIDE, LEFT } from './org-map.mjs'
 
@@ -25,7 +25,7 @@ export const objectFile = (id) => `fichiers/${id}`
 export const SECRETS_NOTE = 'Les secrets enregistrés par oto n’y sont pas ; ceux écrits dans vos contenus y sont, changez-les.'
 
 const ADDRESS_NOTE =
-  'L’adresse d’une page ne dit que des dossiers de cet export : celle d’une page rangée sous un dossier qui n’y est pas commence après lui. Une adresse qu’une personne a écrite, dans une page, un commentaire ou un retour, y reste telle que ses lecteurs la voient.'
+  'L’adresse d’une page ne dit que des dossiers de cet export : celle d’une page rangée sous un dossier qui n’y est pas commence après lui. Une adresse qu’une personne a écrite, dans une page, un commentaire, un retour ou une demande, y reste telle que ses lecteurs la voient.'
 
 /** Les fichiers que la carte ne prend pas (`ONLY`, et ceux qui ne sont dans aucune page), dits au manifeste et dans la notice. */
 const FILES_NOTE = 'Les fichiers temporaires, déposés pour un envoi sans être rangés dans une page, et les fichiers dont l’envoi n’est pas allé au bout.'
@@ -37,7 +37,7 @@ const JOURNAL_NOTE =
 const ownJournalNote = (member) =>
   `\`${tableFile('journal')}\` porte vos propres appels, aussi loin que le service les garde. ${
     member
-      ? 'Le champ `args` donne ce que vous, ou votre assistant, avez demandé, tel que le service l’a gardé : au-delà de 2 048 caractères, la demande est coupée ; les secrets reconnus et les données personnelles masquées n’y sont pas ; la phrase qui ouvre une conversation et les mots d’une recherche ne sont pas gardés. Une demande peut reprendre un contenu de l’organisation et des données d’autres personnes : destinataires, messages, fiches. Ne la transmettez pas sans y penser.'
+      ? 'Le champ `args` donne ce que vous, ou votre assistant, avez demandé, tel que le service l’a gardé. Une demande de plus de 2 048 caractères n’y est pas : `_truncated` le dit. À la place d’une valeur, `[masked]` : son nom indique un secret, ou elle est trop imbriquée ; `[personal]` : une donnée personnelle ; `[withheld]` : une valeur que le service n’a pas gardée ; `[unknown]` et `[unreadable]` : un nom que le service ne connaît pas, ou qui n’avait pas la forme attendue. Nous avons retiré la phrase qui ouvre une conversation, les mots d’une recherche, le code de la conversation, et ce que le service ajoute à une ligne : l’effet de l’appel, la personne qui a partagé le compte, le coût, le travail lancé et le motif d’un refus. Les appels que l’application a faits en votre nom y sont, sans leur contenu. Une demande peut reprendre un contenu de l’organisation et des données d’autres personnes : destinataires, messages, fiches. Ne la transmettez pas sans y penser.'
       : 'Vous n’êtes plus membre de l’organisation : le contenu de vos demandes, qui peut reprendre le sien, n’y est pas.'
   } Les réponses reçues ne sont pas gardées.`
 
@@ -60,23 +60,23 @@ const USAGE_NOTE =
  * @property {string} contact  où écrire à l'équipe de l'instance
  * @property {{ nodes: number, accounts: number, feedback: number }} left
  * @property {import('./hosted-sends.mjs').HostedConnector[]} hosted  les connecteurs à comptes hébergés que l'hôte a ouverts
- * @property {string[] | null} sends  la liste des envois d'une personne ; `null` : aucune
+ * @property {import('./hosted-sends.mjs').SendsList | null} sends  la liste des envois d'une personne ; `null` : aucune
  */
 
 /**
  * Ce qu'une archive laisse d'une table, à l'intérieur de ses colonnes compris, et pourquoi. L'archive d'une personne porte
- * des champs que l'autre laisse (`PRIVATE_FIELDS`).
- * @param {import('./org-map.mjs').ExportedTable} table @param {Contents['kind']} [kind]
+ * des champs que l'autre laisse (`PRIVATE_FIELDS`), vides, donc laissés, si elle n'est plus membre.
+ * @param {import('./org-map.mjs').ExportedTable} table @param {Contents['kind']} [kind] @param {boolean} [member]
  * @returns {Record<string, string>}
  */
-export function leftOf(table, kind) {
-  const own = kind === 'espace-prive' ? (PRIVATE_FIELDS[table.name] ?? {}) : {}
+export function leftOf(table, kind, member = true) {
+  const own = kind === 'espace-prive' && member ? (PRIVATE_FIELDS[table.name] ?? {}) : {}
   return Object.fromEntries(Object.entries({ ...table.excluded, ...INSIDE[table.name] }).filter(([name]) => !(name in own)))
 }
 
 /** Les colonnes laissées de chaque table écrite. */
-function leftColumns(/** @type {Contents} */ { rows, kind }) {
-  const all = EXPORTED.filter((table) => table.name in rows).map((table) => /** @type {const} */ ([table.name, leftOf(table, kind)]))
+function leftColumns(/** @type {Contents} */ { rows, kind, member }) {
+  const all = EXPORTED.filter((table) => table.name in rows).map((table) => /** @type {const} */ ([table.name, leftOf(table, kind, member)]))
   return Object.fromEntries(all.filter(([, left]) => Object.keys(left).length > 0))
 }
 
@@ -92,7 +92,7 @@ export function manifestOf(contents) {
     ...(whole ? {} : { personne: contents.person }),
     lignes: contents.rows,
     personnes: contents.people,
-    ...(contents.sends ? { envois: contents.sends.length } : {}),
+    ...(contents.sends ? { envois: contents.sends.lines.length, destinataires_illisibles: contents.sends.unreadable } : {}),
     secrets: { avis: SECRETS_NOTE, formes_reconnues_dans_les_contenus: contents.secretShapes },
     ...(whole
       ? {
@@ -183,11 +183,12 @@ export function noticeOf(contents) {
     `**${SECRETS_NOTE}** Les fichiers joints ne sont pas examinés : ils peuvent en porter aussi.`,
     ADDRESS_NOTE,
     ...(sends ? [personSendsNote(contents.hosted, contents.contact)] : []),
+    ...(sends && sends.unreadable > 0 ? ['## Destinataires manquants', unreadableNote(sends.unreadable)] : []),
     ...missingLines(contents),
     '## Lire ce dossier',
     'Chaque fichier de `donnees/` porte une table : une ligne, un enregistrement, au format JSON (UTF-8). Un éditeur de texte les ouvre, et la plupart des outils de données les lisent. Les dates sont en temps universel. `CHAMPS.md` explique chaque champ de chaque fichier.',
     '`personnes.jsonl` donne le nom et l’adresse derrière chaque identifiant de personne ; une personne partie n’a que son identifiant. `fichiers/` porte les fichiers joints, nommés par leur identifiant : leur vrai nom est dans `donnees/files.jsonl`. `manifeste.json` donne le nombre de lignes et l’empreinte SHA-256 de chaque fichier.',
-    [...Object.entries(contents.rows).map(([name, count]) => `- \`${tableFile(name)}\` : ${ABOUT[name]} (${count})`), ...(sends ? [`- \`${SENDS}\` : ${SENDS_ABOUT} (${sends.length})`] : [])].join('\n'),
+    [...Object.entries(contents.rows).map(([name, count]) => `- \`${tableFile(name)}\` : ${ABOUT[name]} (${count})`), ...(sends ? [`- \`${SENDS}\` : ${SENDS_ABOUT} (${sends.lines.length})`] : [])].join('\n'),
     '## Ce qui n’y est pas',
     absent.join('\n'),
     ...(whole ? [JOURNAL_NOTE, USAGE_NOTE] : [ownJournalNote(contents.member)]),

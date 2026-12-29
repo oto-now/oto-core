@@ -38,7 +38,7 @@ const WHY = {
   technical: 'état technique du serveur',
   conversation: 'code d’une conversation, qui ne sert plus',
   content: 'peut citer un contenu que son lecteur n’ouvre pas',
-  request: 'le contenu d’une demande, qui peut citer un contenu que son lecteur n’ouvre pas : dans l’archive de sa personne seulement',
+  request: 'le contenu d’une demande, qui peut citer un contenu que son lecteur n’ouvre pas : dans l’archive de sa personne seulement, tant qu’elle est membre',
   size: 'taille d’une demande ou d’une réponse, qui renseigne sur un contenu que son lecteur n’ouvre pas',
   personal: 'peut désigner le compte personnel de quelqu’un',
   device: 'appareil ou logiciel d’une personne',

@@ -132,10 +132,11 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     await admin`update platform.accounts set secret_ciphertext = ${SECRET_WORD}, secret_origin = ${SECRET_WORD}, token_ciphertext = ${SECRET_WORD}, linked_id = ${SECRET_WORD} || left(id::text, 8), granted_scopes = ${[SECRET_WORD]}, provider_grant = ${SECRET_WORD} where org_id = ${a.org.id}`
     await admin`update platform.private_connector_applications set client_secret_ciphertext = ${`v2:${SECRET_WORD}`} where org_id = ${a.org.id}`
     await admin`update platform.host_apis set refused_address = ${`https://${SECRET_WORD}.example.test`}, etag = ${SECRET_WORD}, address = 'https://api.example.test/openapi.json', document = '{"openapi": "3.1.0"}'::jsonb, version = '1', served_at = now() where org_id = ${a.org.id}`
-    // Un envoi et un accord pour chaque compte, partagé ou personnel : destinataire, message, adresse et texte portent le mot des secrets.
+    // Un envoi et un accord pour chaque compte, partagé ou personnel : empreinte, message, adresse et texte portent le mot des secrets. Le
+    // destinataire est nul : illisible, il rendrait l'archive incomplète (`envois-dans-l-archive.test.ts`).
     await admin`
       insert into platform.connector_sends (id, org_id, user_id, account_id, connector, linked_id, function, kind, target_digest, target_ciphertext, message_ciphertext, reserved_at)
-      select gen_random_uuid(), org_id, coalesce(owner_user_id, ${a.people.claire.id}), id, connector, ${SECRET_WORD}, 'mail.send', 'reply', ${SECRET_WORD}, ${SECRET_WORD}, ${SECRET_WORD}, now() from platform.accounts where org_id = ${a.org.id}`
+      select gen_random_uuid(), org_id, coalesce(owner_user_id, ${a.people.claire.id}), id, connector, ${SECRET_WORD}, 'mail.send', 'reply', ${SECRET_WORD}, null, ${SECRET_WORD}, now() from platform.accounts where org_id = ${a.org.id}`
     await admin`insert into platform.terms_texts (connector, version, content) values ('mail', ${SECRET_WORD}, ${admin.json({ text: SECRET_WORD })}) on conflict do nothing`
     await admin`
       with g as (insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks, locale)
@@ -456,6 +457,12 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
       line(me, a.org.id, "t_find", { _truncated: true, head: ADDED }),
       line(me, a.org.id, "t_write", { _truncated: true, head: `{"path":"${OWN}` }),
       line(me, a.org.id, "t_write", { _withheld: true }),
+      // Même masquage que l'écran, à tous les niveaux.
+      line(me, a.org.id, "t_call", { function: "mail.search", arguments: { a: [{ b: { c: { d: { password: ADDED, note: OWN } } } }] } }),
+      // Un appel du serveur de l'hôte en son nom (`callFunction`), et un geste de l'écran.
+      { ...line(me, a.org.id, "call", { function: "mail.search", arguments: { query: ADDED } }), method: "api" },
+      { ...line(me, a.org.id, "call", { function: "mail.search", arguments: { query: ADDED }, [STARTED_KEY]: hex(8) }), method: startedMethod("api") },
+      { ...line(me, a.org.id, "comment.create", { text: OWN }), method: "api" },
       line(me, a.org.id, "t_write", null),
       line(a.people.lea.id, a.org.id, "t_call", { function: "mail.search", arguments: { query: HERS } }),
       line(me, b.org.id, "t_call", { function: "mail.search", arguments: { query: HERS } }),
@@ -469,8 +476,9 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     const files = await own()
     const journal = rowsIn(files, "journal")
     expect(new Set(journal.map((row) => `${row.org_id} ${row.user_id}`))).toEqual(new Set([`${a.org.id} ${me}`]))
-    expect(journal.slice(-7).map((row) => row.args)).toEqual([
-      { function: "mail.search", arguments: { query: OWN, _kept: true } }, { ctx: "ABCD-EFGHJ" }, { limit: 3 }, null, { _truncated: true, head: `{"path":"${OWN}` }, { _withheld: true }, null,
+    expect(journal.slice(-lines.filter((row) => row.user_id === me && row.org_id === a.org.id).length).map((row) => row.args)).toEqual([
+      { function: "mail.search", arguments: { query: OWN, _kept: true } }, {}, { limit: 3 }, { _truncated: true }, { _truncated: true }, { _withheld: true },
+      { function: "mail.search", arguments: { a: [{ b: { c: { d: { password: "[masked]", note: OWN } } } }] } }, null, null, { text: OWN }, null,
     ])
     expect(Object.keys(journal[0])).toEqual([...Object.keys(FIELDS.journal), ...Object.keys(PRIVATE_FIELDS.journal)])
     expect({ hers: found(files, HERS), added: found(files, ADDED) }).toEqual({ hers: [], added: [] })
@@ -488,6 +496,7 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
       expect(rowsIn(gone, "journal").filter((row) => row.args !== null)).toEqual([])
       expect(rowsIn(gone, "journal")).toHaveLength(journal.length)
       expect(found(gone, OWN)).toEqual([])
+      expect(manifestIn(gone).colonnes_laissees.journal).toHaveProperty("args")
       expect(gone["LISEZ-MOI.md"].toString()).toContain("Vous n’êtes plus membre de l’organisation")
     } finally {
       await fx.admin`insert into platform.members ${fx.admin(member as never)}`

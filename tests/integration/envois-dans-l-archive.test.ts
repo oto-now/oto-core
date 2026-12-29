@@ -125,6 +125,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect({ code: lea.code, printed: lea.printed, sends: lea.sends }).toMatchObject({ code: 0, sends: [{ ...line("chat-de-claire"), par: claire }, line("chat-de-lea")] })
     expect(Object.keys(lea.sends?.[1] ?? {})).toEqual(["date", "connecteur", "compte", "action", "destinataire", "resultat"])
     expect(lea.notice).toContain(`\n\n${LISTED("Alpha Chat")}\n\n`)
+    expect([lea.notice.includes("Destinataires manquants"), JSON.parse(lea.files["manifeste.json"].toString()).destinataires_illisibles]).toEqual([false, 0])
     expect(lea.notice).toMatch(/- `envois\.jsonl` : .*\(2\)/)
     expect(lea.notice).toContain("- Vos favoris : ")
     // `CHAMPS.md` décrit chaque champ écrit, et ne parle de ce fichier que s'il est là.
@@ -148,7 +149,14 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     await send("claire", "chat-de-claire")
     await door.admin`delete from platform.access_rules where account_id = ${account}`
     await door.admin`update platform.connector_sends set target_ciphertext = 'garbage-value' where connector = ${CONNECTOR}`
-    const { sends, whole } = await run("claire")
+    const { code, printed, notice, files, sends, whole } = await run("claire")
+    // Exporté, mais dit incomplet à l'opérateur, dans la notice et au manifeste ; l'essai à blanc le dit avant.
+    expect([code, printed]).toEqual([1, expect.stringContaining("org export : incomplet, 1 envoi(s) sans leur destinataire")])
+    expect([notice, JSON.parse(files["manifeste.json"].toString()).destinataires_illisibles]).toEqual([expect.stringContaining("1 envoi(s) de la liste n’ont pas leur destinataire"), 1])
+    expect(printed).toContain("À faire : ne pas remettre cette archive, incomplète ; l’effacer, puis recommencer.")
+    expect(printed).toContain("effacez cette archive, vérifiez que PLATFORM_VAULT_KEY")
+    expect(printed).not.toContain("remettre l’archive et effacer")
+    expect(await run("claire", { dryRun: true })).toMatchObject({ code: 1, printed: expect.stringContaining("destinataires illisibles : 1 envoi(s)") })
     expect(sends).toMatchObject([{ compte: null, compte_absent: "plus partagé avec vous", destinataire: null, destinataire_illisible: true }])
     expect(Object.keys(sends?.[0] ?? {}).filter((name) => !(name in SENDS_FIELDS))).toEqual([])
     expect([whole.includes("Compte de Lea"), whole.includes("garbage-value")]).toEqual([false, false])
