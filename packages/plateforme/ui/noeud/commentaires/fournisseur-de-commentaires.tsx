@@ -2,7 +2,7 @@
 
 // L'état des commentaires d'une page (parcours 5.4), partagé par le panneau des commentaires, le bouton de l'en-tête et les bulles
 // des blocs du document : les fils lus (d'abord ceux que la page de l'hôte a lancés sans les attendre, avant de compter la
-// visite, sinon `GET comments?path=` ; puis `GET comments?path=` à chaque relecture), le fil
+// visite, sinon `GET comments?path=` ; puis `GET comments?path=` à chaque relecture, la veille de la page ouverte comprise), le fil
 // ouvert, le nouveau fil en cours d'écriture, l'onglet et l'ouverture du panneau, le focus à rendre après un geste. Il
 // reçoit l'écran déjà rendu par le serveur (`portage-ecrans.md § 2`). Sans lui, la bulle d'un bloc ne saurait ni
 // compter ses fils ni ouvrir le panneau, que l'en-tête ouvre aussi.
@@ -10,10 +10,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { COMMENT_THREAD_PARAM, type CommentThreadStatus, type CommentThreadView, type NodeCommentsView } from "../../../schemas/comments"
 import { messageDErreur } from "../../api/messages"
 import type { Resultat } from "../../api/resultat"
+import { useTourDeVeille } from "../tour-de-veille"
 import { lireLesFils } from "./api"
 import { ContexteDesCommentaires, filsNonLus, FOCUS, type Brouillon, type Commentaires, type LectureDesFils } from "./contexte"
 import { allerAuBloc, surlignerLePassage } from "./passage"
 import { CommenterLaSelection } from "./selection"
+import { filsEnSaisie, fondreLesFils } from "./veille-des-fils"
 
 /** Le panneau tient à droite du texte : la fenêtre atteint le palier `--bp-lg` que déclare la racine `.oto`. */
 function panneauALaPlace(): boolean {
@@ -47,7 +49,8 @@ async function lire(chemin: string, servie: Promise<Resultat<NodeCommentsView>> 
 
 /**
  * La lecture des fils du nœud : au montage (celle que la page a servie, s'il y en a une), à chaque publication
- * (`revision`), et sur demande (`relire`).
+ * (`revision`), sur demande (`relire`), et à chaque tour de veille : un commentaire ne change pas la révision de la page,
+ * ceux d'un assistant ou d'un collègue n'apparaissaient qu'après un rechargement à la main.
  */
 function useLectureDesFils(chemin: string, revision: number, servie: Promise<Resultat<NodeCommentsView>> | undefined, surPremiereLecture: (vue: NodeCommentsView) => void) {
   const [lecture, setLecture] = useState<LectureDesFils>({ phase: "chargement" })
@@ -74,7 +77,29 @@ function useLectureDesFils(chemin: string, revision: number, servie: Promise<Res
     setLecture({ phase: "chargement" })
     setTour((avant) => avant + 1)
   }, [])
-  return { lecture, setLecture, relire }
+  // Un geste de la personne pendant une lecture de fond la périme : elle est partie avant lui et l'effacerait.
+  const gestes = useRef(0)
+  const parGeste = useCallback((changer: (avant: LectureDesFils) => LectureDesFils) => {
+    gestes.current += 1
+    setLecture(changer)
+  }, [])
+  const chemins = useRef(chemin)
+  useEffect(() => {
+    chemins.current = chemin
+  }, [chemin])
+  const veiller = useCallback(async () => {
+    const depart = gestes.current
+    const lue = await lireLesFils(chemin)
+    // Un échec se tait : le tour suivant réessaie. La première lecture, ou celle demandée, dit la sienne.
+    if (lue.erreur || gestes.current !== depart || chemins.current !== chemin) return
+    setLecture((avant) => {
+      if (avant.phase !== "lue") return avant
+      const vue = fondreLesFils(avant.vue, lue.data, filsEnSaisie())
+      return vue === avant.vue ? avant : { phase: "lue", vue }
+    })
+  }, [chemin])
+  useTourDeVeille(veiller)
+  return { lecture, parGeste, relire }
 }
 
 type FournisseurProps = {
@@ -113,12 +138,18 @@ export function FournisseurDeCommentaires({ chemin, revision, blocsPublies, fils
     demanderLeFocus(FOCUS.fil(demande.id))
     if (demande.block !== null) allerAuBloc(demande.block)
   }, [])
-  const { lecture, setLecture, relire } = useLectureDesFils(chemin, revision, filsServis, surPremiereLecture)
+  const { lecture, parGeste, relire } = useLectureDesFils(chemin, revision, filsServis, surPremiereLecture)
   const publies = useMemo(() => new Set(blocsPublies), [blocsPublies])
   const fils = lecture.phase === "lue" ? lecture.vue.threads : null
   const filActif = fils?.find((fil) => fil.id === actif) ?? null
   const blocActif = brouillon ? brouillon.bloc : (filActif?.block ?? null)
   const citationActive = brouillon ? brouillon.citation : (filActif?.quote ?? null)
+
+  // Le fil ouvert, résolu ailleurs pendant que l'on lit les ouverts, n'est plus le fil ouvert (comme après sa propre coche).
+  const resoluAilleurs = onglet === "open" && filActif?.status === "resolved"
+  useEffect(() => {
+    if (resoluAilleurs) setActif(null)
+  }, [resoluAilleurs])
 
   // Le passage du fil ouvert, ou du nouveau fil, surligné dans son bloc ; effacé quand l'écran part.
   useEffect(() => {
@@ -152,20 +183,20 @@ export function FournisseurDeCommentaires({ chemin, revision, blocsPublies, fils
   )
   const adopter = useCallback(
     (fil: CommentThreadView, cle?: string) => {
-      setLecture((avant) => (avant.phase === "lue" ? { phase: "lue", vue: { ...avant.vue, threads: avecLeFil(avant.vue.threads, fil) } } : avant))
+      parGeste((avant) => (avant.phase === "lue" ? { phase: "lue", vue: { ...avant.vue, threads: avecLeFil(avant.vue.threads, fil) } } : avant))
       // Un fil résolu quitte l'onglet « Ouverts » : il n'est plus le fil ouvert, son passage n'est plus surligné.
       if (fil.status === "resolved") setActif((avant) => (avant === fil.id ? null : avant))
       if (cle !== undefined) demanderLeFocus(cle)
     },
-    [setLecture],
+    [parGeste],
   )
   const retirer = useCallback(
     (id: string) => {
-      setLecture((avant) => (avant.phase === "lue" ? { phase: "lue", vue: { ...avant.vue, threads: avant.vue.threads.filter((fil) => fil.id !== id) } } : avant))
+      parGeste((avant) => (avant.phase === "lue" ? { phase: "lue", vue: { ...avant.vue, threads: avant.vue.threads.filter((fil) => fil.id !== id) } } : avant))
       setActif((avant) => (avant === id ? null : avant))
       demanderLeFocus(FOCUS.liste)
     },
-    [setLecture],
+    [parGeste],
   )
 
   const valeur = useMemo<Commentaires>(
