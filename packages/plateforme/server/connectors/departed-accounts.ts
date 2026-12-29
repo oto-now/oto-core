@@ -14,7 +14,7 @@ import { namedAccountRules, type NamedAccountRules } from "../account-rule-names
 import type { InOperation } from "../rules"
 import { accountOwner, accountRows, type AccountRow } from "./account-rows"
 import { accessOf, accountStatus } from "./accounts"
-import { consentAccountOf, eraseConsentAccount } from "./disconnect"
+import { consentAccountOf, eraseConsentAccount, refuseHeldGrant } from "./disconnect"
 
 const isDeparted = (identity: Identity, row: AccountRow) => mayCleanDepartedAccount(identity, { id: row.id, owner: accountOwner(row), ownerLeft: row.owner_left })
 
@@ -78,7 +78,8 @@ async function notDeleted(sql: InOperation["sql"], identity: Identity, before: A
  * son secret, ses règles et son journal des partages (cascade) : à l'administrateur de l'organisation, décidé avant la
  * requête (`departedAccount`), puis relu sous verrou par `platform.delete_departed_account`. Le propriétaire revenu
  * entre-temps : `forbidden`. L'autorisation d'un consentement est révoquée chez le tiers avec le dernier compte qui y tient
- * (`eraseConsentAccount`), sans que la réponse en dise rien. Rend le compte supprimé.
+ * (`eraseConsentAccount`), sans que la réponse en dise rien ; tenue ici sans pouvoir être révoquée : `not_enabled`. Rend le
+ * compte supprimé.
  */
 export async function deleteAccount(db: PlatformDb, identity: Identity, accountId: unknown): Promise<{ id: string; label: string }> {
   const id = parseId(accountId, "account")
@@ -91,6 +92,12 @@ export async function deleteAccount(db: PlatformDb, identity: Identity, accountI
   if (account?.revocation) {
     const lost = () => changedMeanwhile("deleteAccount", id, `Account « ${row.label} » changed meanwhile. Reload it and retry.`)
     await eraseConsentAccount(db, identity, { id, account, service: "deleteAccount", lost, remove })
-  } else await inTransaction(db, "deleteAccount", remove)
+  } else {
+    const erase = async (sql: InOperation["sql"]) => {
+      if (account) await refuseHeldGrant(sql, id, account)
+      await remove(sql)
+    }
+    await inTransaction(db, "deleteAccount", erase, "server")
+  }
   return { id: row.id, label: row.label }
 }

@@ -362,6 +362,38 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(await runs(lea, CALENDAR)).toBe("done")
   })
 
+  it("should erase nothing from a process that does not declare the connector while the account holds an authorization, whether it is shared or not, then finish from one that does", async () => {
+    const undeclared = () => registerConnectors([consentConnector(PLAIN), describedConnector(KEYED)], { oauthApplications: { [PLAIN]: APPLICATION } })
+    const who = `p-${hex(4)}@contoso.test`
+    const id = await connect(lea, CALENDAR, who)
+    const former = await connect(claire, CALENDAR, `q-${hex(4)}@contoso.test`)
+    try {
+      undeclared()
+      const alone = await disconnect(lea, id)
+      expect(alone).toMatchObject({ status: 403, body: { error: { code: "not_enabled", details: { reason: "revocation_unavailable" } } } })
+      register()
+      const other = await connect(elsewhere, SHEETS, who)
+      undeclared()
+      expect(await disconnect(lea, id)).toEqual(alone)
+      await removeMember(ada.db, ada.identity, claire.identity.user.id)
+      await expect(deleteAccount(ada.db, ada.identity, former)).rejects.toMatchObject({ code: "not_enabled" })
+      expect([await exists(id), await exists(former), await exists(other), revocations()]).toEqual([true, true, true, []])
+
+      // Sans empreinte, rien n'est tenu : le compte part, comme avant.
+      const old = await fx.createAccount(there.org.id, { ownerKind: "user", ownerUserId: elsewhere.identity.user.id, connector: CALENDAR, label: "Old" })
+      await admin`update platform.accounts set mode = 'reel' where id = ${old}`
+      expect([(await disconnect(elsewhere, old)).status, await exists(old)]).toEqual([200, false])
+
+      register()
+      await deleteAccount(ada.db, ada.identity, former)
+      expect([(await disconnect(lea, id)).body.data, (await disconnect(elsewhere, other)).body.data]).toEqual([SAID, SAID])
+      expect([await exists(id), await exists(former), await exists(other), revocations().length]).toEqual([false, false, false, 2])
+    } finally {
+      register()
+      await fx.addMember(here.org.id, claire.identity.user.id, {})
+    }
+  })
+
   it("should revoke with the account of a former member too, the last one only, the answer unchanged", async () => {
     const who = `p-${hex(4)}@contoso.test`
     const other = await connect(lea, SHEETS, who)

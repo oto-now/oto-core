@@ -32,7 +32,7 @@ export type ConsentAccount = { said: AccountDisconnection; revocation: Revocatio
 
 /**
  * Ce qu'est le consentement d'un compte lu, ou `null` si son accès n'en est pas un. Un accès qui n'est plus déclaré se
- * déconnecte quand même, sans rien demander au tiers : un secret ne reste pas faute de déclaration. Un connecteur privé ne
+ * déconnecte quand même, sans rien demander au tiers, s'il ne tient aucune autorisation (`heldHere`). Un connecteur privé ne
  * révoque pas : ses adresses et l'identifiant qu'il lit sont ceux que l'organisation a écrits, qui pourraient viser
  * l'autorisation d'un autre.
  */
@@ -133,12 +133,34 @@ export function revokeAndRemove(session: GrantSession, { id, account, service, l
 }
 
 /**
- * Efface un compte à consentement pour son appelant (`revokeAndRemove`). Dure au moins `ERASURE_FLOOR_MS` quand le
- * connecteur sait révoquer, révocation ou non ; l'issue ne va qu'au log.
+ * Le refus d'effacer un compte qui tient une autorisation que ce processus ne sait pas révoquer (connecteur non déclaré,
+ * ou déclaré sans révocation) : ses jetons sont le seul moyen de la retirer, un processus qui le déclare finira le geste.
+ * Le même qu'un autre compte y tienne ou non : la réponse ne dit pas qu'il existe.
+ */
+const heldHere = (provider: string) =>
+  new PlatformError(
+    "not_enabled",
+    `This account still holds an authorization at ${provider} that this server cannot withdraw: ${provider} is not available here at the moment. Nothing was deleted. Retry later, or disable the account and ask whoever runs this application.`,
+    { reason: "revocation_unavailable" },
+  )
+
+/** Refuse (`heldHere`) l'effacement d'un compte sans révocation d'ici, s'il tient une autorisation ; un compte hébergé, jamais lu, passe. */
+export async function refuseHeldGrant(sql: Tx, id: string, account: ConsentAccount): Promise<void> {
+  if (account.revocation === null && (await readDisconnection(sql, id))?.provider_grant) throw heldHere(account.said.provider)
+}
+
+/**
+ * Efface un compte à consentement pour son appelant (`revokeAndRemove`), sauf s'il tient une autorisation que ce processus
+ * ne sait pas révoquer (`heldHere`). Dure au moins `ERASURE_FLOOR_MS` quand le connecteur sait révoquer, révocation ou
+ * non ; l'issue ne va qu'au log.
  */
 export async function eraseConsentAccount(db: PlatformDb, identity: Identity, erasure: Erasure): Promise<void> {
   const { id, account, service } = erasure
-  const [outcome] = await Promise.all([revokeAndRemove(callerGrants(db), erasure), account.revocation ? new Promise((done) => setTimeout(done, ERASURE_FLOOR_MS)) : null])
+  const remove: Erasure["remove"] = async (sql, answer, opened) => {
+    if (!account.revocation && opened.provider_grant !== null) throw heldHere(account.said.provider)
+    await erasure.remove(sql, answer, opened)
+  }
+  const [outcome] = await Promise.all([revokeAndRemove(callerGrants(db), { ...erasure, remove }), account.revocation ? new Promise((done) => setTimeout(done, ERASURE_FLOOR_MS)) : null])
   console.warn(`[platform] ${service}: account ${id} erased by ${identity.user.id}, revocation at the provider ${outcome}`)
 }
 
@@ -150,8 +172,8 @@ const notAConsent = (label: string) =>
  * Déconnecte et supprime un compte à consentement (`DELETE admin/accounts/<id>/disconnection`), avec ses jetons, ses
  * partages et leur journal : à qui le gère (`managedAccount`). La réponse nomme le tiers, l'application qu'il montre et la
  * page où retirer l'autorisation ; la même dans tous les cas. Refus : inconnu ou invisible (`not_found`), non géré ou
- * compte d'un membre parti (`forbidden`), compte sans consentement (`invalid_arguments`), compte changé entre-temps
- * (`conflict`).
+ * compte d'un membre parti (`forbidden`), compte sans consentement (`invalid_arguments`), autorisation que ce processus ne
+ * sait pas révoquer (`not_enabled`), compte changé entre-temps (`conflict`).
  */
 export async function disconnectAccount(db: PlatformDb, identity: Identity, accountId: unknown): Promise<AccountDisconnection> {
   const id = parseId(accountId, "account")
