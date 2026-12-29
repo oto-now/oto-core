@@ -311,6 +311,35 @@ describe("Partager, adding someone (AC-b5)", () => {
     fireEvent.change(champ, { target: { value: "zzz" } })
     expect(panneau().getByText("Aucune personne ni équipe de ce nom.")).toBeInTheDocument()
   })
+
+  it("should list who can be added on a click in the field, before any typing, and close on Escape, on a click elsewhere or on Tab, the panel still open", async () => {
+    repondre(() => reponse(201, { data: { rule: {} } }))
+    const { panneau } = ouvrir()
+    const champ = panneau().getByRole("combobox", { name: "Ajouter une personne ou une équipe" })
+    fireEvent.focus(champ)
+    expect([champ.getAttribute("aria-expanded"), panneau().queryByRole("listbox")]).toEqual(["false", null])
+    const noms = () => panneau().queryAllByRole("option").map((option) => option.id && (option.textContent ?? ""))
+    fireEvent.click(champ)
+    expect(champ).toHaveAttribute("aria-expanded", "true")
+    expect(noms()).toEqual([expect.stringContaining("Équipe Conseil"), expect.stringContaining("Nora Écoffier")])
+    // Rien n'est surligné : Entrée ne choisit personne.
+    fireEvent.keyDown(champ, { key: "Enter" })
+    expect(appels().filter(({ methode }) => methode === "POST")).toEqual([])
+    // `false` : l'événement est arrêté, Échap ne ferme pas le panneau.
+    expect(fireEvent.keyDown(champ, { key: "Escape" })).toBe(false)
+    expect(noms()).toEqual([])
+    fireEvent.click(champ)
+    fireEvent.click(document.body)
+    expect(noms()).toEqual([])
+    fireEvent.keyDown(champ, { key: "ArrowDown" })
+    expect(champ).toHaveAttribute("aria-activedescendant", panneau().getByRole("option", { name: "Équipe Conseil" }).id)
+    expect(fireEvent.keyDown(champ, { key: "Tab" })).toBe(true)
+    expect(noms()).toEqual([])
+    fireEvent.click(champ)
+    fireEvent.click(panneau().getByRole("option", { name: "Nora Écoffier" }))
+    await waitFor(() => expect(envoye().corps).toEqual({ path: "ventes/modele_relance", subject: { kind: "user", id: NORA }, level: "read" }))
+    await waitFor(() => expect(noms()).toEqual([]))
+  })
 })
 
 // 2026-12-18 (décidé par JB, issue #415) : partager un contenu de son Privé avec toute une équipe propose d'abord « Passer
