@@ -1,6 +1,6 @@
 // @vitest-environment node
 // Le compte d'un membre parti, pour un connecteur fermé à l'équipe plateforme (`acces-de-l-equipe-plateforme.md` § Les
-// connecteurs fermés ; migration 20261229153000), sur une vraie base et par chaque porte (services, API, `admin_connector`,
+// connecteurs fermés ; migration 20261229170900), sur une vraie base et par chaque porte (services, API, `admin_connector`,
 // session en base) : ni listé, ni supprimé, ni départagé par l'équipe plateforme, sous un accès ou à une place
 // d'administrateur ; la liste dit qu'il en existe, sans rien nommer. Contre-épreuves : l'administrateur de l'organisation
 // garde tout ; l'équipe garde les autres connecteurs, et son propre compte.
@@ -20,7 +20,7 @@ import { refusalOf } from "../helpers/porte-d-un-connecteur"
 import { createLocalFixtures, type LocalFixtures } from "../helpers/session-locale"
 import { SQL_SKIP_REASON, sqlConfigured, type SqlReferenceOrg, type SqlUser } from "../helpers/sql"
 
-const VERSION = "20261229153000"
+const VERSION = "20261229170900"
 const pending = (await pendingMigrations()).includes(VERSION)
 const [CLOSED, OPEN] = ["gmail", "mail"]
 /** Un connecteur ouvert à l'équipe, aux comptes hébergés. */

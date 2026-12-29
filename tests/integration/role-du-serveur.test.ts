@@ -191,12 +191,12 @@ const UPDATED_BY_SERVER_ONLY: Record<string, string[]> = {
     "token_obtained_at",
     "status_reason",
     "granted_scopes",
-    // Le texte accepté avant un branchement hébergé (`20261229134500`), repris de la demande à la liaison.
+    // Le texte accepté avant un branchement hébergé (`20261229170900`), repris de la demande à la liaison.
     "terms_version",
     "terms_accepted_at",
-    // Les accords sous lesquels le compte est branché (`20261229135000`), écrits avec lui.
+    // Les accords sous lesquels le compte est branché (`20261229170900`), écrits avec lui.
     "terms_agreements",
-    // L'empreinte de l'autorisation chez le tiers (`20261229150000`), écrite avec les jetons du consentement.
+    // L'empreinte de l'autorisation chez le tiers (`20261229170900`), écrite avec les jetons du consentement.
     "provider_grant",
     "label",
     "description",

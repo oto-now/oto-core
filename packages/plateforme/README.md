@@ -797,8 +797,8 @@ registerConnectors([messagerie.connector], {
   numéro écrit avec son indicatif compte pour un, avec ou sans espaces, `+33…` ou `0033…`.
   Il faut un compte hébergé (`accountIdentity`) et la clé du coffre ; ses comptes se partagent ou non (`accountsNeverShared`).
   Un compte partagé n'a qu'un décompte, commun à toutes les personnes qui s'en servent et à celle qui le tient. Atteint : `rate_limited`, raison `send_limit`, avec
-  `details.retry_at`. Base : migrations `20261229135500_platform_plafonds_d_envoi.sql` et
-  `20261229170000_platform_envois_d_un_compte_partage.sql`, à appliquer avant le code ;
+  `details.retry_at`. Base : migrations `20261229170900_v4_0_0.sql` et
+  `20261229170900_v4_0_0.sql`, à appliquer avant le code ;
   `oto-platform journal purge` retire les lignes à leur terme.
 - **Liste des envois** : chaque personne lit ses envois, de son compte ou de celui qu'on lui partage, et ceux que d'autres ont faits depuis
   le sien, avec leur nom (`by`), dans le détail du connecteur et par
@@ -806,7 +806,7 @@ registerConnectors([messagerie.connector], {
   envoi depuis un compte prêté dit que la personne du compte le voit. Contenu : date, compte, fonction, destinataire,
   identifiant du message, issue, jamais le texte. Une valeur illisible (clé du coffre changée sans `accounts reseal`) est
   `null`, et `unreadable` la nomme (`target`, `messageId`). Gardés 90 jours : passez `journal purge` chaque jour. Base : migration
-  `20261229143000_platform_liste_des_envois.sql`, puis `20261229170500_platform_envois_lus_par_le_titulaire.sql`, à appliquer avant le code.
+  `20261229170900_v4_0_0.sql`, puis `20261229170900_v4_0_0.sql`, à appliquer avant le code.
 - **Changez `version` à chaque changement d'un mot ou d'une case** : le paquet garde le texte exact de chaque version au
   premier accord donné, et refuse tout branchement (`not_enabled`, `terms_changed`) sous une version gardée dont le texte
   diffère.
@@ -816,15 +816,15 @@ registerConnectors([messagerie.connector], {
   compris : la dernière ligne de chaque bénéficiaire à la date d'`accepted_at` donne ceux qui étaient en place, leur niveau et leur date. Ils durent autant ; une personne oubliée y est dite « personne effacée » (`subject`, `actor`), ses
   dates gardées. `oto-platform journal purge`, dans votre tâche planifiée, efface à terme, sans option de plus. Pour lire :
   `oto-platform agreements read --by <email de l'équipe plateforme> --person <email ou id>` (ou `--org <slug ou id>`), tracé au
-  journal de l'équipe plateforme. Dites cette durée aux personnes. Base : migrations `20261229134500_platform_texte_accepte.sql`
-  puis `20261229135000_platform_journal_des_accords.sql`, à appliquer avant le code. Un compte supprimé laisse la trace de ses
-  partages, gardée aussi longtemps que l'accord et lue par la même commande (`shares`) : `20261229170300_platform_trace_des_partages.sql`.
+  journal de l'équipe plateforme. Dites cette durée aux personnes. Base : migrations `20261229170900_v4_0_0.sql`
+  puis `20261229170900_v4_0_0.sql`, à appliquer avant le code. Un compte supprimé laisse la trace de ses
+  partages, gardée aussi longtemps que l'accord et lue par la même commande (`shares`) : `20261229170900_v4_0_0.sql`.
 - **Jamais partagé** : `accountsNeverShared: true` dans la description (`{ ...messagerie.connector, accountsNeverShared:
   true }`) rend ses comptes strictement personnels : ni compte d'équipe ni d'organisation, aucune règle d'accès, et seule
   la personne du compte s'en sert, même si une règle existe déjà. Chaque fonction sensible dit alors si elle
   envoie (« Dire si une fonction envoie »). Un administrateur voit que le compte existe
   (`listUnsharedAccounts`) et peut le débrancher (`disableAccount`). Refusée avec le mode `byo_org`. Base : migration
-  `20261229134000_platform_debranchement_d_un_compte.sql`, à appliquer avant le code. Écrite dans votre code, cette clé
+  `20261229170900_v4_0_0.sql`, à appliquer avant le code. Écrite dans votre code, cette clé
   exige la version du paquet dont le CHANGELOG l'annonce : un paquet plus ancien l'ignore sans le dire.
 - **Base** : migration `20261017090000_platform_comptes_rattaches.sql`.
 

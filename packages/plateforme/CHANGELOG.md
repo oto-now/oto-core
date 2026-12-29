@@ -19,6 +19,117 @@ Version 1.0.0 describes the whole package; each later version lists what it chan
 
 ## Unreleased
 
+## 4.0.0 — 2026-12-29
+
+### Assistants
+- A connector can declare that its accounts are never shared: only the person who connected one uses it, and a rule on it is refused with the reason `never_shared`.
+- Admin MCP: `admin_connector` gains `unshared_accounts`, the accounts of other members that are never shared, and `disable_account` disables one of them.
+- Enabling a hosted account is refused (`terms_required`, with the address of the page) while the person has not accepted the current version of the text.
+- Admin MCP: `disable_account` on another person's account says it is not a ban, and how to prevent a new connection.
+- The summary of a message to send also shows what only some versions of Outlook display, frames, and the titles of links and fields.
+- A message whose HTML is too large or too complex to be read is refused, and the refusal says what to do.
+- In an organisation that pseudonymizes, a summary to approve also cites the subject of the message, as masked above.
+- The summary of a message to send lists every address of its HTML version, and the texts of its images and fields.
+- In an organisation that pseudonymizes, a summary to approve says that names in it are replaced, and where to check the real ones.
+- A call served by a hosted account now needs its owner to hold a seat when the host sells seats for that connector: without one, it is refused and names the administrators to ask.
+- Connecting an account may require the person to accept a text of the application first. The assistant receives the address of the connection page, never a link of the third party.
+- In an organisation that masks people, any connector function that says it sends to someone is refused, with or without limits: send from the service itself.
+- Before a send from an account another person shared, the summary says that this person can see what is sent with it.
+- A request to connect a hosted account closes at its fifth refused return; the person starts again.
+- A call whose phone number could not be compared with the service's runs only with the confirm_token of its summary; confirm: true is refused (number_not_compared).
+- A direct message from a hosted account has limits per account: a reached one is refused before approval and before anything is sent, with the time to call again (`rate_limited`, `send_limit`).
+- A direct message from a hosted account is refused in an organisation that masks people: the real recipient cannot be shown. Send it from the service itself.
+- The sending limits of a hosted account are shared by everyone who uses it. On someone else's account, the refusal says so, with the time to call again.
+- MCP: when the person of a hosted account has a text to accept, the answer of each call on that account gives the page to accept it on. The call runs as usual.
+- LinkedIn: from an account shared with you at the write level, you can prepare recruiting projects and job postings, once the host's connector has them. Publishing one is sensitive.
+
+### Hosts
+- Breaking: Server: `hostedLinks` without `hostedTerms` for the same connector makes `registerConnectors` throw: **before upgrading, declare `hostedTerms` for each of these connectors, or the application does not start.**
+- Migrations: **apply `20261229170900_v4_0_0.sql` before the new code serves**: without it no consent is stored, no hosted account can be connected nor send, and `journal purge` fails. It is the only migration of this version, after `20261229133900_v3_7_0.sql` (`oto-platform migrations sync|check`, or `migrations apply`); its 11 parts were written as 11 files during development, published by no version. Nothing to count or repair before, no existing row is changed. It waits 5 s at most for a lock on `platform.accounts`, then fails without writing: run it again. Export no organisation between the migration and the new code: `org export` of 3.7.0 refuses the migrated database.
+- Server: a host with `hostedLinks` also sets `PLATFORM_VAULT_KEY`, runs `oto-platform journal purge` every day, and, where you sell seats, designates everyone who uses a hosted account.
+- Install: going back to 3.7.0 needs no change to the database. Terms, send limits, notices before a share, seats on each call and accounts never shared then stop applying: go back to the connector definitions of before too, and close the hosted connectors that send (`hostCredentials` returning `null`). `org export` of 3.7.0 refuses this database, and its `journal purge` leaves agreements and sends in place. Accounts connected meanwhile must reconnect once back on 4.0.0. See `migrations/README.md`.
+- UI: the detail of a connector connected at the provider offers « Déconnecter et supprimer » to who manages it, and « Retirer tous les accès » to its holder when the connector can revoke (`ConnectorAccountForm.revocable`). After a deletion, everyone reads the same sentence, which never tells whether the provider account serves elsewhere.
+- UI: before leaving to authorize a connector, the person reads what is read, what is changed, why and who receives the data (`consentNotice` of an access), on the connection page, in the add sheet and in the detail of an account to reconnect. A connector without it keeps its screens.
+- API: `DELETE admin/accounts/<id>/disconnection` (`disconnectAccount`) erases a consent's account and revokes its authorization at the provider with the last account that holds it; `POST admin/accounts/<id>/provider-revocation` (`withdrawAuthorization`) lets its owner withdraw the whole authorization.
+- Server: an `oauth2_user` description declares `auth.revoke` and `identity.subject`; `OAuthApplication` takes a `name`, and a `revocationGroup` (what the provider revokes in one go; for Google, the Cloud project), required with `auth.revoke`.
+- Server: `deleteOrganization` and `forgetPerson`, from the new entry `@otomata_tech/oto_platform/operator`, take `revokingAuthorizations` of `/server`; they delete an organisation or forget a person after revoking, at the provider, the authorizations no remaining account holds; run them from an operator's script that calls `registerConnectors`, with `PLATFORM_ADMIN_DATABASE_URL` and `PLATFORM_VAULT_KEY`, never from the process that answers clients. Both need `by`, the email of a platform staff member, and write one `admin_journal` line with counts only. When the provider does not confirm, nothing is deleted and the exit code is 1: run it again, or pass `acceptUnrevoked`. Never call `platform.forget_user` by hand: it revokes nothing.
+- CLI: `oto-platform org delete --yes` refuses when an account still holds an authorization it cannot revoke; use `deleteOrganization`, or `--accept-unrevoked` to leave it alive at the provider.
+- Connectors: a sign-in whose OAuth application the host does not give is no longer offered, in the Connectors screen, on the connection page or by the assistant. The other ways to connect stay.
+- Server: a hosted account already connected keeps serving without the current text accepted. Its person accepts on the connection page, without reconnecting.
+- Server: new `acceptHostedTerms` and `POST hosted-link/terms`, for the caller's own accounts only. Accepting the same version twice writes nothing more.
+- UI: Connectors reminds the person that a text is to accept (`AccountView.termsPending`). No gesture is removed.
+- CLI: `oto-platform agreements count` gives the platform team the number of connected accounts without the agreement, naming no one.
+- Server: `disconnectAccount` and `deleteAccount` refuse (`not_enabled`, reason `revocation_unavailable`) an account that holds an authorization at a provider when this process does not declare how to revoke it; nothing is deleted. Before retiring for good a connector that declares `auth.revoke`, withdraw the authorizations of its accounts.
+- Server: `accountsNeverShared: true` in a connector definition: no organisation or team account, no access rule, stored rules stop serving. Refused with the mode `byo_org`.
+- Server: `listUnsharedAccounts` and `GET admin/accounts/unshared` list these accounts to an organisation administrator, who may disable them.
+- Migrations, in `20261229170900_v4_0_0.sql`: only adds a function.
+- Server: a described function may carry `requires`, the guarantees this package must honour to serve it. An unknown one refuses the declaration.
+- Server: `hostedTerms` takes an optional `title` and `button`, in French and English.
+- Server: a changed text under the same version connects no one (`not_enabled`, `terms_changed`). Give each change a new version.
+- Server: `enableAccount` takes `{ origin }`, used for the address in a `terms_required` refusal.
+- Migrations, in `20261229170900_v4_0_0.sql`: adds two tables, two columns and their triggers.
+- Server: an acceptance carries `locale`, the language the text was shown in (`fr` or `en`), next to `version` and `checks`. Missing or unknown, it is refused.
+- Data kept: one line per agreement, with the person's id and email, and that language, five years after the disconnection, even once the person or organisation is deleted.
+- CLI: `oto-platform agreements read` gives these lines to the platform team, and traces it. `journal purge` erases them at their term.
+- Server: `notFound: "empty"` is accepted only on a read that follows one that found the same object.
+- CLI: `migrations check` refuses two migrations that carry the same number (`version-already-used`).
+- README: show the real recipients outside the assistant when pseudonymization is on; run `journal purge` every night.
+- Server: a read of `confirm.reads` may declare the cost `per: request` without unit. On the host's key it enters the usage ledger like any call of that function. A billed cost is still refused.
+- Server: a sensitive function of a described connector accepts `confirm.reads`, one to three `GET` reads of the same connector made before the summary and again before the call: what they show is part of what the user approves, and a condition (`require`) refuses the call, trusted callers included. A version of the package before this one refuses nothing and ignores the key: raise the package before a connector declares it.
+- Server: `confirm.reads` shows two more kinds of field: `rows`, a list of objects line by line (`fields`, `more`), and `text`, a whole text (`html: true` for HTML). An incomplete list refuses the call.
+- Install: new dependency `parse5` 8.1.1 (MIT), the HTML parser, with `entities` 9 (BSD-2-Clause, Node 20.19 at least). ES module, server only.
+- Server: a read of `confirm.reads` that shows lists only accepts `notFound: "empty"`: a 404 of the service is then an empty list.
+- README: after an outside effect, a function throws a failure or `may_be_done: true`, never a named refusal.
+- Server: `registerOrgLimits`' `read` is also called on every call served by a hosted account of a connector with seats: keep it fast. The current `host_seats_max` applies to each call. When `read` fails, or answers without the connector's key, the call is refused and says to retry. Without `registerOrgLimits`, nothing changes. Before upgrading, check that everyone who uses such an account is designated: an account linked before seats were sold is refused without a designation. No migration.
+- Server: `hostedTerms` in `registerConnectors`, a versioned text in French and English with one to ten boxes, for a connector with an `accountIdentity`.
+- Server: without it accepted, `startHostedLink` and `POST hosted-link` refuse with the reason `terms_required` and the address of the page in `details.url`.
+- Server: a connected account keeps serving when the version changes; the text is asked again on reconnection.
+- Migrations, in `20261229170900_v4_0_0.sql`: adds nullable columns; without it no hosted connection starts.
+- Server: `registerConnectors` takes `consentNotices`, by `oauth2_user` connector: what a person reads before their consent (`reads`, `changes` or `null`, `purpose`, `recipients`, `privacyUrl`), in the language of your screens. Served as `consentNotice` by `connectorAccountForms` and the `authorize` step of `connectionStep`.
+- Server: `OAuthApplication` takes `provider`, the name of the third party where the authorization is withdrawn ("Google"), returned by `disconnectAccount` and `withdrawAuthorization` in place of the connector's label.
+- `EcranEquipes` takes `actionSurUnMembre`: one gesture of the host in the « ⋯ » menu of another member, for administrators. The host brings its texts (`{nom}` becomes the member's name) and a Server Action that decides alone who may run it; the screen asks, waits, then says the answer. Without the prop, nothing changes.
+- UI: a click in « Ajouter une personne ou une équipe » (sharing of a page or a connector, seats) lists who can be added before any typing.
+- Server: on a connector closed to the platform team, its members neither see, delete nor unshare the personal account of a former member; an administrator of the organisation does. `departedAccountsView` returns `{ accounts, withheld? }`, as `GET admin/accounts/departed` does: `withheld` says that some accounts are not shown. `listDepartedAccounts` keeps its shape.
+- UI: a file dropped anywhere on a page being written (margin, title, below the text) joins it after the nearest block above, no longer only when dropped exactly on a block.
+- Server: a sensitive function says whether it sends: `send` (with limits), `sends: true` (without) or `sends: false` (nothing to anyone), never two. `sends: true` is refused where people are masked, on any connector.
+- Server: with `accountsNeverShared: true`, each sensitive function needs one of them, and a hosted account does not take `sends: true`. Otherwise `registerConnectors` throws and says what to write.
+- Server: `send.target` is optional, except for a kind with `perTargetPerDay`, given by the connector or by your `sendLimits`.
+- Server: under `perTargetPerDay`, a phone number written with its country code (`+33…`, `0033…`) counts once, however it is spaced.
+- API: a send whose recipient or message id cannot be decrypted no longer fails `connector-sends`: the value is `null` and `unreadable` names it.
+- Pressing Escape several times while a file is being imported no longer closes its dialog, which hid the answer of an import still running. `Dialog` takes `retenu`: while it is true, Escape, the backdrop and the close button do nothing.
+- Server, API: a send listed without its account carries `unshared` when the account belonged to someone else and is no longer shared with the reader. The Connectors screen says so.
+- API, screen: the person who holds a hosted account also reads the sends others made from it, with their name (`SendView.by`). The person who borrows it only reads their own. Neither administrators nor the platform team read any.
+- CLI: `oto-platform org export` leaves out the agreements given before connecting an account and the sends of a hosted account.
+- Migrations: `20261229170900_v4_0_0.sql` also adds `hosted_link_requests.return_count`, `platform.take_hosted_return` and `platform.settle_hosted_return`, server role only. Additive; without it, every return of a hosted link fails.
+- Server: a function with `send` can declare `messageId`, the path of the message id in the answer. `listSends` and `GET connector-sends/<connector>?cursor=` return the sends of the calling person, never the text.
+- UI: the detail of a hosted account that sends has an "Envois" section; the API returns it only to the person who holds the account (`AccountView.sends`).
+- Migrations, in `20261229170900_v4_0_0.sql`: adds two sealed columns and one function, and keeps sends 90 days instead of 2.
+- CLI: `accounts reseal` also covers the recipient and the message id of sends. Run `journal purge` daily to erase sends at 90 days.
+- Server: a condition of `confirm.reads` can be `{ path, sameNumberAs, message }`: the phone number the service gives must be that of a required text argument, before approval and again before the call. When the call or the service gives no readable number (an internal `…@lid` id included), nothing is refused and the summary says the number was not compared. A package that knows `confirm.reads` but not this condition refuses the connector at startup; one that knows neither is stopped by `requires: ["confirm.reads"]`.
+- Server: when a `sameNumberAs` condition could not compare the two numbers, the summary starts with `Number not compared: <argument> <value>.` and the call runs only with the `confirm_token` of that summary. `callFunction` with `confirm: true` is refused (`needs_confirmation`, reason `number_not_compared`); without `PLATFORM_VAULT_KEY` there is no token, so such a call never runs. Numbers that match: `confirm: true` still runs the call.
+- Server, API, Admin MCP: only the person of a personal hosted account (`accountIdentity`) can share it or change a share. Someone who manages it through a rule gets `forbidden`, reason `owner_only_share`, and can still remove a share. Other connectors are unchanged.
+- Documentation: how to read, in the `shares` of `oto-platform agreements read`, which shares were in place at the date of an agreement, with who received them, the level and the date.
+- CLI: `oto-platform agreements read` says “erased person” (`subject`, `actor`, in `fr` and `en`) for a person forgotten since a share. The line keeps its dates.
+- Server: a described function can declare `send`, and its connector `sendLimits`. `registerConnectors` takes `sendLimits` to change any value at startup. Both need `accountIdentity`, `accountsNeverShared: true` and the vault key.
+- Server: a function with `send` is refused where people are masked (`forbidden`, `pseudonymized_recipient`), through `callFunction` too. Other functions do not change.
+- Migrations, in `20261229170900_v4_0_0.sql`: adds one table and three functions, and replaces `forget_user`.
+- CLI: `journal purge` also removes sends at their term, with no option.
+- Server: `send` and `sendLimits` need `accountIdentity` and the vault key, not `accountsNeverShared`. An account that can be shared has one count, whoever sends.
+- Server: a hosted connector with `sendLimits`, yours included, needs `send` or `sends: false` on each sensitive function and does not take `sends: true`. Otherwise `registerConnectors` throws and says what to write.
+- API: `connector-sends` returns the sends a person made, from their own account or one shared with them. `AccountView.sends` marks both.
+- Migrations, in `20261229170900_v4_0_0.sql`: adds one column and one form of `reserve_send`, and replaces `purge_connector_sends` and `forget_user`.
+- Server: `registerConnectors` takes `sharingNotices`, a text per connector to confirm before a personal account is shared. `{name}` stands for who receives the share.
+- Server, API: with a notice, `setAccountRule` and `POST admin/account-rules` throw `needs_confirmation` (`details.reason` `sharing_notice`, `details.notice` in `fr` and `en`) unless `confirm: true` comes with a new rule or a higher level.
+- Admin MCP: `add_account_rule` returns that notice and changes nothing until `confirm: true`.
+- UI: the Connectors screen shows the notice with "Partager" and "Annuler".
+- Server: `deleteOrganization` and `forgetPerson` write a started line (`cli:started`) in `platform.admin_journal` before the provider is asked to revoke anything; when it cannot be written, nothing is revoked nor deleted. A failed run ends it with an error line, even when nothing was revoked.
+- Server, API, Admin MCP, screen: a personal hosted account whose person has not accepted the current `hostedTerms` is not shared with anyone new, nor at a higher level: `forbidden`, reason `terms_required`, with the page in `details.url`. Shares in place keep serving, and can be lowered or removed.
+- UI: the page of the text says, for an account already shared, that accepting confirms its shares.
+- Server: `setAccountRule` takes `{ origin }`, the public address that page is on, like `enableAccount`.
+- Server: `hostedTerms` takes `sharesKeep`, the sensitive functions that a person the account is shared with keeps until its owner accepts. The others are refused to them, with reason `owner_terms_required`. Without `sharesKeep`, a share keeps them all. It holds back sensitive functions only: the new reads and writes of a connector, such as preparing recruiting projects and job postings, open to these people at the level of their share.
+- Migrations, in `20261229170900_v4_0_0.sql`: When a personal account connected under an agreement is deleted, its share history is kept in `account_share_proofs` as long as that agreement. Until the package is updated, `org export` refuses the unknown table.
+- CLI: `oto-platform agreements read` also returns `shares`, the history of who received the accounts of these people. `org delete` counts what it leaves.
+
 ## 3.7.0 — 2026-12-29
 
 ### Assistants
