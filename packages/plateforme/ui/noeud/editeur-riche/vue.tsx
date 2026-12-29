@@ -158,7 +158,7 @@ export function VueDuDocument(props: VueDuDocumentProps) {
     // Le collage d'une image et le dépôt d'un fichier passent par les fichiers de la vue (`presse-papiers.ts`).
     gestes.collage.current = {
       joindre: (fichier, rang, image) => fichiersEtCadres.joindreLeFichier(fichier, { rang, remplacer: false }, image),
-      annoncer: (message) => annoncer.current(message, false),
+      annoncer: (message, annulable = false) => annoncer.current(message, annulable),
     }
   })
   const [gestesComposes] = useState(() =>
