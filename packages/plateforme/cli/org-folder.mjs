@@ -18,6 +18,9 @@ export const objectFile = (id) => `fichiers/${id}`
 /** Ce que le manifeste et la notice disent des secrets, mot pour mot. */
 export const SECRETS_NOTE = 'Les secrets enregistrés par oto n’y sont pas ; ceux écrits dans vos contenus y sont, changez-les.'
 
+const ADDRESS_NOTE =
+  'L’adresse d’une page ne dit que des dossiers de cet export : celle d’une page rangée sous un dossier qui n’y est pas commence après lui. Une adresse écrite dans le texte d’une page y reste telle que ses lecteurs la voient.'
+
 const JOURNAL_NOTE =
   'Les journaux disent la date, la personne, l’outil, la fonction, la réussite et la durée. Les arguments n’y sont pas, car ils peuvent citer un contenu privé. Ni les textes d’erreur, ni l’appareil n’y sont ; la page visée n’y est que si elle est dans cet export.'
 
@@ -138,7 +141,8 @@ export function noticeOf(contents) {
   return `${[
     `# ${contents.org.name} : ${whole ? 'export de l’organisation' : 'export d’un espace privé'}`,
     `Vos données telles qu’elles étaient le ${contents.snapshot}, à un seul et même instant.${whole ? '' : ' Ce dossier se remet à sa personne, à elle seule.'}`,
-    `**${SECRETS_NOTE}**`,
+    `**${SECRETS_NOTE}** Les fichiers joints ne sont pas examinés : ils peuvent en porter aussi.`,
+    ADDRESS_NOTE,
     ...missingLines(contents),
     '## Lire ce dossier',
     'Chaque fichier de `donnees/` porte une table : une ligne, un enregistrement, au format JSON (UTF-8). Un éditeur de texte les ouvre, et la plupart des outils de données les lisent. Les dates sont en temps universel.',

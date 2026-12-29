@@ -30,6 +30,8 @@ const name = (suite: string) => privateFolderSuite(sqlConfigured ? suite : `${su
 const PRIVATE_WORD = "Zyrtopaline"
 const SECRET_WORD = "Quarvexion"
 const OTHER_WORD = "Bolmifrange"
+/** Le mot témoin du Privé de Léa. */
+const LEA_WORD = "Grimolane"
 /** Une clé de forme connue, inventée, écrite par une personne dans une page partagée. */
 const WRITTEN_KEY = `sk_live_${"a1B2".repeat(6)}`
 
@@ -54,6 +56,9 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
   let a: SqlReferenceOrg
   let b: SqlReferenceOrg
   let ada: Awaited<ReturnType<typeof seedPrivateSpace>>
+  let lea: Awaited<ReturnType<typeof seedPrivateSpace>>
+  /** Une page d'Ada rangée sous le dossier privé de Léa. */
+  let guest: string
   let page: string
   let attached: string
   let otherIds: string[]
@@ -103,7 +108,10 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     b = await fx.buildReferenceOrg(a.people)
     ;({ page, file: attached } = await seedEveryTable(fx, a, staff))
     const other = await seedEveryTable(fx, b, staff, OTHER_WORD)
+    lea = await seedPrivateSpace(fx, a, { who: "lea", word: LEA_WORD })
+    guest = await fx.createNode(a.org.id, { parentId: lea.nodes[1], path: `ventes/coffre_${LEA_WORD.toLowerCase()}/dessous/visite`, title: "Visite", summary: "Visite.", ownerKind: "user", ownerUserId: a.people.ada.id })
     ada = await seedPrivateSpace(fx, a, { who: "ada", word: PRIVATE_WORD, faq: `Une clé oubliée :\n${WRITTEN_KEY}` })
+    await fx.publishBlocks(ada.nodes[0], [{ type: "paragraph", text: PRIVATE_WORD }], { links: [{ block: 0, path: `ventes/coffre_${LEA_WORD.toLowerCase()}/dessous` }] })
     await seedPrivateSpace(fx, b, { who: "ada", word: OTHER_WORD })
     // Un mot témoin dans chaque secret que oto enregistre.
     await admin`update platform.accounts set secret_ciphertext = ${SECRET_WORD}, secret_origin = ${SECRET_WORD}, token_ciphertext = ${SECRET_WORD}, linked_id = ${SECRET_WORD} || left(id::text, 8), granted_scopes = ${[SECRET_WORD]} where org_id = ${a.org.id}`
@@ -120,6 +128,7 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
       values (${a.org.id}, ${page}, ${a.people.ada.id}, '2026-03-02', 4), (${a.org.id}, ${page}, ${a.people.lea.id}, '2026-03-02', 5), (${a.org.id}, ${ada.nodes[0]}, ${a.people.ada.id}, '2026-03-02', 6)`
     await admin`insert into platform.feedback (org_id, user_id, type, text, number) values (${a.org.id}, ${a.people.ada.id}, 'gap', ${PRIVATE_WORD}, 0), (${b.org.id}, ${a.people.ada.id}, 'gap', ${OTHER_WORD}, 0)`
     for (const id of ada.files) objects.set(`${a.org.id}/${id}`, Buffer.from(PRIVATE_WORD))
+    for (const id of lea.files) objects.set(`${a.org.id}/${id}`, Buffer.from(LEA_WORD))
     objects.set(`${a.org.id}/${attached}`, Buffer.from([0, 1, 255]))
     objects.set(`${b.org.id}/${other.file}`, Buffer.from(OTHER_WORD))
     // Tout identifiant que porte une ligne de B et aucune de A, hors des personnes.
@@ -181,8 +190,7 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
 
     // Rien de privé, aucun secret, rien de l'autre organisation ; un mot présent, pour que la recherche ait un sens.
     expect(found(files, "Offre tarifaire")).toContain("donnees/nodes.jsonl")
-    // L'adresse d'un lien reste telle que les lecteurs de la page partagée la voient ; aucune page privée n'y est nommée.
-    expect({ private: found(files, PRIVATE_WORD), secret: found(files, SECRET_WORD), other: found(files, OTHER_WORD) }).toEqual({ private: [], secret: [], other: [] })
+    expect({ private: [...found(files, PRIVATE_WORD), ...found(files, LEA_WORD)], secret: found(files, SECRET_WORD), other: found(files, OTHER_WORD) }).toEqual({ private: [], secret: [], other: [] })
     const whole = Object.values(files).map((bytes) => bytes.toString("latin1")).join("\n")
     expect(otherIds.length).toBeGreaterThan(30)
     expect(otherIds.filter((id) => whole.includes(id))).toEqual([])
@@ -197,7 +205,7 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     const sealed = Object.fromEntries(Object.entries(files).filter(([file]) => file !== "manifeste.json").map(([file, bytes]) => [file, { sha256: createHash("sha256").update(bytes).digest("hex"), octets: bytes.length }]))
     expect(manifest.fichiers).toEqual(sealed)
     // Les espaces privés sont comptés, sans nom : celui de chaque membre et celui d'Ada.
-    expect(manifest.laisse).toMatchObject({ espaces_prives: 5, comptes_personnels: 1, retours_non_montres: 2 })
+    expect(manifest.laisse).toMatchObject({ espaces_prives: 5, comptes_personnels: 2, retours_non_montres: 2 })
     const [independent] = await fx.admin<{ nodes: number; blocks: number; journal: number }[]>`
       select (select count(*)::int from platform.nodes where org_id = ${a.org.id} and owner_kind <> 'user') as nodes,
              (select count(*)::int from platform.blocks x join platform.nodes n on n.id = x.node_id where n.org_id = ${a.org.id} and n.owner_kind <> 'user') as blocks,
@@ -209,10 +217,15 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
 
     // Fichier joint, références coupées, journaux, personnes.
     expect(files[`fichiers/${attached}`]).toEqual(Buffer.from([0, 1, 255]))
-    expect(rowsIn(files, "nodes").find((row) => row.id === ada.shared)).toMatchObject({ parent_id: null, title: "Page partagée" })
-    expect(rowsIn(files, "links").filter((row) => row.source_node_id === a.nodes.faq)).toEqual([expect.objectContaining({ target_node_id: null })])
+    expect(rowsIn(files, "nodes").find((row) => row.id === ada.shared)).toMatchObject({ parent_id: null, path: "partagee_2", title: "Page partagée" })
+    // Une adresse ne dit que des dossiers exportés : la fin suit, le lien et le journal la reprennent, l'ancienne adresse d'une page sortie du Privé n'y est pas.
+    expect(rowsIn(files, "nodes").filter((row) => String(row.path).startsWith("partagee")).map((row) => row.path).sort()).toEqual(["partagee", "partagee/suite", "partagee_2", "partagee_2/suite"])
+    expect(rowsIn(files, "links").filter((row) => row.source_node_id === ada.shared).map((row) => row.target_path)).toEqual(["partagee_2/suite"])
+    expect(rowsIn(files, "links").filter((row) => row.source_node_id === a.nodes.faq)).toEqual([])
+    expect(rowsIn(files, "nodes").find((row) => row.id === ada.moved)).toMatchObject({ path: "ventes/sortie_ada" })
+    expect(rowsIn(files, "node_aliases").map((row) => row.old_path)).toEqual(["support/offre"])
     const journal = rowsIn(files, "journal")
-    expect(journal.filter((row) => row.target !== null).map((row) => row.target)).toEqual([])
+    expect(journal.filter((row) => row.target !== null).map((row) => row.target).sort()).toEqual(["partagee", "partagee_2", "ventes/sortie_ada", "ventes/sortie_lea"])
     expect(Object.keys(journal[0]).sort()).toEqual(["called", "duration_ms", "is_error", "method", "org_id", "target", "team_id", "tool", "ts", "user_id"])
     const people = files["personnes.jsonl"].toString().trim().split("\n").map((line) => JSON.parse(line))
     expect(people.find((person) => person.id === a.people.ada.id)).toEqual({ id: a.people.ada.id, membre: true, nom: "Ada Martin", adresse: a.people.ada.email })
@@ -245,7 +258,7 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     const notice = filesOf(key.open(path.join(out, "organisation.tar.gpg")))["LISEZ-MOI.md"].toString()
     for (const said of [
       "Un éditeur de texte les ouvre, et la plupart des outils de données les lisent.",
-      "Les espaces privés (5) et les comptes personnels (1) : ils appartiennent à l’usage de chaque personne, qui peut demander le sien à contact@example.test.",
+      "Les espaces privés (5) et les comptes personnels (2) : ils appartiennent à l’usage de chaque personne, qui peut demander le sien à contact@example.test.",
       "2 retour(s) envoyé(s) à l’équipe d’oto, que vos administrateurs ne voient pas. Chaque personne peut demander les siens.",
       "Les arguments n’y sont pas, car ils peuvent citer un contenu privé.",
       "Il ne porte aucun montant : vos factures se téléchargent à part.",
@@ -258,12 +271,12 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     await fx.admin`update platform.nodes set created_at = now() - interval '2 days' where id = ${page}`
     await fx.admin`update platform.node_aliases set created_at = now() - interval '1 day' where node_id = ${page}`
     const at = (days: number) => new Date(Date.now() - days * 86_400_000)
-    const lines: [Date, string | null][] = [[at(0.5), "ventes/offre"], [at(1.5), "ventes/offre"], [at(0.5), "ventes/offre_ancienne"], [at(1.5), "ventes/offre_ancienne"], [at(0.5), "mail.create_draft"], [at(0.5), "custom_erp.lire"], [at(0.5), "prenom.nom"]]
+    const lines: [Date, string | null][] = [[at(0.5), "ventes/offre"], [at(1.5), "ventes/offre"], [at(0.5), "support/offre"], [at(1.5), "support/offre"], [at(0.5), "mail.create_draft"], [at(0.5), "custom_erp.lire"], [at(0.5), "prenom.nom"]]
     const tool = `t_${hex(3)}`
     for (const [ts, target] of lines) await fx.admin`insert into platform.journal (ts, org_id, user_id, method, tool, target) values (${ts}, ${a.org.id}, ${a.people.lea.id}, 'tools/call', ${tool}, ${target})`
     const { out } = await run()
     const kept = rowsIn(filesOf(key.open(path.join(out, "organisation.tar.gpg"))), "journal").filter((row) => row.tool === tool)
-    expect(kept.map((row) => row.target).filter(Boolean).sort()).toEqual(["ventes/offre", "ventes/offre_ancienne"])
+    expect(kept.map((row) => row.target).filter(Boolean).sort()).toEqual(["ventes/offre", "ventes/offre"])
     expect(kept.map((row) => row.called).filter(Boolean).sort()).toEqual(["custom_erp.lire", "mail.create_draft"])
   })
 
@@ -317,13 +330,19 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     const files = filesOf(adaKey.open(mine))
     // Le mot témoin est dans chaque table qui suit une page, dans chaque fichier joint, et dans le retour qu'elle a envoyé.
     expect(found(files, PRIVATE_WORD).sort()).toEqual(
-      [...["accounts", "blocks", "comments", "feedback", "files", "node_aliases", "node_drafts", "node_origins", "node_versions", "nodes", "row_origins", "sim_outbox"].map((table) => `donnees/${table}.jsonl`), ...ada.files.map((id) => `fichiers/${id}`)].sort(),
+      [...["accounts", "blocks", "comments", "feedback", "files", "node_drafts", "node_origins", "node_versions", "nodes", "row_origins", "sim_outbox"].map((table) => `donnees/${table}.jsonl`), ...ada.files.map((id) => `fichiers/${id}`)].sort(),
     )
     expect(manifestIn(files)).toMatchObject({ contenu: "espace-prive", personne: a.people.ada.id })
     // Ses retours, et eux seuls ; ni consultation, ni relevé, ni journal ; rien de l'autre organisation, dont elle est membre aussi.
     expect(rowsIn(files, "feedback").map((row) => row.user_id)).toEqual([a.people.ada.id])
     expect(["node_views", "usage_ledger", "journal", "admin_journal"].filter((table) => `donnees/${table}.jsonl` in files)).toEqual([])
     expect({ other: found(files, OTHER_WORD), secret: found(files, SECRET_WORD) }).toEqual({ other: [], secret: [] })
+    // Rien du Privé de Léa, adresses comprises : ni sa page, ni le dossier où la page d'Ada est rangée, ni le lien qui y mène.
+    expect(found(files, LEA_WORD)).toEqual([])
+    const whole = Object.values(files).map((bytes) => bytes.toString("latin1")).join("\n")
+    expect([...lea.nodes, ...lea.files, lea.account].filter((id) => whole.includes(id))).toEqual([])
+    expect(rowsIn(files, "nodes").find((row) => row.id === guest)).toMatchObject({ parent_id: null, path: "visite" })
+    expect(rowsIn(files, "nodes").find((row) => row.id === ada.nodes[0])).toMatchObject({ path: `ventes/coffre_${PRIVATE_WORD.toLowerCase()}` })
     expect((await exportLines()).at(-1)?.args).toMatchObject({ phase: "fin", personne: a.people.ada.id })
   })
 

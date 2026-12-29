@@ -22,7 +22,7 @@ export async function seedEveryTable(fx: SqlFixtures, org: SqlReferenceOrg, staf
   await admin`insert into platform.node_origins (node_id, created_by, revision) values (${page}, ${marked("Une personne")}, 1)`
   await admin`insert into platform.row_origins (block_id, created_by, revision) values (${blockIds[0]}, ${marked("Une personne")}, 1)`
   await admin`select * from platform.open_draft(${page})`
-  await admin`insert into platform.node_aliases (org_id, old_path, node_id) values (${org.org.id}, 'ventes/offre_ancienne', ${page})`
+  await admin`insert into platform.node_aliases (org_id, old_path, node_id) values (${org.org.id}, 'support/offre', ${page})`
   await admin`insert into platform.second_factor_orgs (org_id) values (${org.org.id})`
   await admin`insert into platform.platform_orgs (org_id) values (${org.org.id})`
   await admin`insert into platform.node_shares (org_id, node_id, created_by) values (${org.org.id}, ${page}, ${claire.id})`

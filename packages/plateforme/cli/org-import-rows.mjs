@@ -159,9 +159,10 @@ export function rowLoader({ folder, ids, held, people, connectors, org }) {
 export function arrangeNodes(nodes) {
   const root = nodes.find(({ row }) => row.path === 'guide' && row.parent_id === null)
   if (!root) throw new OrgImportRefusal('nodes : la racine de l’organisation manque')
-  const taken = new Set(nodes.map(({ row }) => row.path))
   const children = Map.groupBy(nodes.filter((node) => node !== root), ({ row }) => row.parent_id ?? null)
   const cut = children.get(null) ?? []
+  // L'export lui a donné une adresse libre ; un dossier retouché peut en porter une déjà prise.
+  const taken = new Set(nodes.filter((node) => !cut.includes(node)).map(({ row }) => row.path))
   for (const node of cut) {
     const segment = String(node.row.path).split('/').at(-1)
     let path = segment

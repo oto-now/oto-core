@@ -4,6 +4,7 @@
  * commande : `platform.node_owner` filtre par les organisations de l'appelant et ne rend rien sur une connexion
  * d'administration, ce qui ferait passer le Privé pour du partagé.
  */
+import { exportedAddresses } from './org-addresses.mjs'
 import { EXPORTED, GROUPED, ONLY } from './org-map.mjs'
 import { orgRowsWhere } from './org-tables.mjs'
 
@@ -15,8 +16,9 @@ export class OrgExportRefusal extends Error {}
 
 /**
  * @typedef {import('postgres').Sql} Sql
- * @typedef {{ org: string, nodes: string[], accounts: string[], person: string | null }} Scope  les pages et les comptes dont le
- *   contenu part, et la personne d'un espace privé
+ * @typedef {{ org: string, nodes: string[], accounts: string[], person: string | null, addresses: Record<string, string>, known: string[] }} Scope
+ *   les pages et les comptes dont le contenu part, la personne d'un espace privé, les pages dont l'adresse change dans
+ *   l'export (`org-addresses.mjs`), et celles dont le nom peut se dire
  * @typedef {import('./org-map.mjs').ExportedTable} ExportedTable
  */
 
@@ -24,7 +26,7 @@ export class OrgExportRefusal extends Error {}
  * Le propriétaire effectif de chaque page : le sien, ou celui de l'ancêtre le plus proche qui en porte un.
  * @param {Sql} sql
  * @param {string} org
- * @returns {Promise<{ id: string, owner: string | null, person: string | null }[]>}
+ * @returns {Promise<{ id: string, parent_id: string | null, path: string, owner: string | null, person: string | null }[]>}
  */
 export function effectiveOwners(sql, org) {
   return sql`
@@ -35,7 +37,7 @@ export function effectiveOwners(sql, org) {
         from climb c join platform.nodes p on p.id = c.parent_id and p.org_id = ${org}
        where c.owner_kind is null and c.hops < ${MAX_DEPTH}
     )
-    select n.id, c.owner_kind as owner, c.owner_user_id as person
+    select n.id, n.parent_id, n.path, c.owner_kind as owner, c.owner_user_id as person
       from platform.nodes n left join climb c on c.id = n.id and c.owner_kind is not null
      where n.org_id = ${org}`
 }
@@ -58,7 +60,7 @@ export async function splitScopes(sql, org) {
     nodes: { what: 'une page', rows: await effectiveOwners(sql, org) },
     accounts: { what: 'un compte', rows: await sql`select id, owner_kind as owner, owner_user_id as person from platform.accounts where org_id = ${org}` },
   }
-  const empty = (/** @type {string | null} */ person = null) => ({ org, person, nodes: /** @type {string[]} */ ([]), accounts: /** @type {string[]} */ ([]) })
+  const empty = (/** @type {string | null} */ person = null) => ({ org, person, nodes: /** @type {string[]} */ ([]), accounts: /** @type {string[]} */ ([]), addresses: {}, known: /** @type {string[]} */ ([]) })
   const shared = empty()
   const spaces = new Map()
   const people = { nodes: new Set(), accounts: 0 }
@@ -72,6 +74,11 @@ export async function splitScopes(sql, org) {
       if (person && kind === 'accounts') people.accounts += 1
     }
   }
+  // Une personne connaît les dossiers partagés au-dessus de ses pages, jamais le dossier privé d'une autre.
+  for (const scope of [shared, ...spaces.values()]) {
+    scope.known = scope === shared ? shared.nodes : [...shared.nodes, ...scope.nodes]
+    scope.addresses = exportedAddresses(owned.nodes.rows, new Set(scope.known))
+  }
   return { shared, spaces, left: { nodes: people.nodes.size, accounts: people.accounts } }
 }
 
@@ -81,6 +88,27 @@ function followed(/** @type {Sql} */ sql, /** @type {string} */ column, /** @typ
   if (kind === 'nodes') return sql`${at} = any(${scope.nodes}::uuid[])`
   if (kind === 'accounts') return sql`${at} = any(${scope.accounts}::uuid[])`
   return sql`${at} in (select f.id from ${sql(`platform.${kind}`)} f where f.node_id = any(${scope.nodes}::uuid[]))`
+}
+
+/** L'adresse d'une page dans l'export. `id`, `path` : ses colonnes. */
+const addressOf = (/** @type {Sql} */ sql, /** @type {Scope} */ scope, /** @type {any} */ id, /** @type {any} */ path) => sql`coalesce(${sql.json(scope.addresses)}::jsonb ->> ${id}::text, ${path})`
+
+/**
+ * Ce que deux tables d'adresses demandent de plus. Un lien mène quelque part, et une seule fois par bloc : celui d'une
+ * adresse ancienne et celui de la nouvelle donnent la même ligne. Une ancienne adresse ne nomme que des dossiers dont
+ * l'adresse entière se dit, et la page par son nom d'aujourd'hui : rien d'autre ne dit si elle était alors privée.
+ * @type {Record<string, (sql: Sql, scope: Scope) => any>}
+ */
+const ADDRESSED = {
+  links: (sql) => sql`and t.target_node_id is not null and not exists (
+      select 1 from platform.links o where o.source_block_id = t.source_block_id and o.target_node_id = t.target_node_id
+         and o.target_key is not distinct from t.target_key and o.id < t.id)`,
+  node_aliases: (sql, scope) => sql`and exists (
+      select 1 from platform.nodes n where n.id = t.node_id
+         and regexp_replace(n.path, '^.*/', '') = regexp_replace(t.old_path, '^.*/', ''))
+    and (t.old_path !~ '/' or exists (
+      select 1 from platform.nodes p where p.org_id = t.org_id and p.path = regexp_replace(t.old_path, '/[^/]*$', '')
+         and p.id = any(${scope.known}::uuid[]) and not ${sql.json(scope.addresses)}::jsonb ? p.id::text))`,
 }
 
 /**
@@ -98,6 +126,7 @@ export function rowsWhere(sql, table, scope) {
   return sql`
     ${orgRowsWhere(sql, /** @type {any} */ (table), scope.org)}
     ${only ? sql`and t.${sql(only.column)} = ${only.value}` : sql``}
+    ${ADDRESSED[table.name]?.(sql, scope) ?? sql``}
     ${table.name === 'feedback' && scope.person ? sql`and t.user_id = ${scope.person}` : sql``}
     ${kept.length > 0 ? sql`and ${kept.reduce((all, one) => sql`${all} and ${one}`)} and (${some.reduce((all, one) => sql`${all} or ${one}`)})` : sql``}`
 }
@@ -107,19 +136,20 @@ const OTO_NAMESPACES = ['comment', 'connector', 'export', 'file', 'member', 'nod
 
 /**
  * Les deux colonnes jugées des journaux. `target` : ne reste que si elle désignait, à la date de la ligne, une page
- * exportée et elle seule (son adresse, ou une ancienne) ; une phrase cherchée, une page privée ou effacée n'y est pas.
+ * exportée et elle seule (son adresse, ou une ancienne), sous l'adresse que l'export lui donne ; une phrase cherchée, une
+ * page privée ou effacée n'y est pas.
  * `called` : la fonction appelée, si son espace est connu ; un texte saisi à la même forme n'y passe pas.
  * @param {Sql} sql
  * @param {Scope} scope
  */
 function journalColumns(sql, scope) {
   return {
-    target: sql`(select t.target from (
-        select min(a.since) as since, count(*) as holders, bool_and(a.id = any(${scope.nodes}::uuid[])) as kept
-          from (select n.id, coalesce((select max(m.created_at) from platform.node_aliases m where m.node_id = n.id), n.created_at) as since
+    target: sql`(select ${addressOf(sql, scope, sql`held.id`, sql`held.path`)} from (
+        select min(a.id::text) as id, min(a.path) as path, min(a.since) as since, count(*) as holders, bool_and(a.id = any(${scope.nodes}::uuid[])) as kept
+          from (select n.id, n.path, coalesce((select max(m.created_at) from platform.node_aliases m where m.node_id = n.id), n.created_at) as since
                   from platform.nodes n where n.org_id = ${scope.org} and n.path = t.target
                 union all
-                select o.node_id, o.created_at from platform.node_aliases o where o.org_id = ${scope.org} and o.old_path = t.target) a
+                select o.node_id, m.path, o.created_at from platform.node_aliases o join platform.nodes m on m.id = o.node_id where o.org_id = ${scope.org} and o.old_path = t.target) a
       ) held where held.holders = 1 and held.kept and t.ts >= held.since)`,
     called: sql`(case when t.target ~ '^[a-z0-9_]+[.][a-z0-9_.]+$' and (
         split_part(t.target, '.', 1) = any(${OTO_NAMESPACES}::text[])
@@ -154,6 +184,8 @@ export function tableLines(sql, table, scope) {
   if (table.name in GROUPED) return groupedLines(sql, table, scope)
   const judged = /journal$/.test(table.name) ? journalColumns(sql, scope) : table.name === 'usage_ledger' ? { quantity: settledQuantity(sql) } : {}
   const values = table.columns.map((column) => {
+    if (table.name === 'nodes' && column === 'path') return sql`${addressOf(sql, scope, sql`t.id`, sql`t.path`)} as path`
+    if (column === 'target_path') return sql`${addressOf(sql, scope, sql`t.target_node_id`, sql`(select n.path from platform.nodes n where n.id = t.target_node_id)`)} as target_path`
     if (column in judged) return sql`${/** @type {any} */ (judged)[column]} as ${sql(column)}`
     if (table.cut.includes(column)) return sql`case when t.${sql(column)} = any(${scope[table.refs[column] === 'accounts' ? 'accounts' : 'nodes']}::uuid[]) then t.${sql(column)} end as ${sql(column)}`
     return sql`t.${sql(column)}`
