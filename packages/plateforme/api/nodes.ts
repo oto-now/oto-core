@@ -25,6 +25,7 @@
 // rien écrire et son écriture tout ou rien (`rule-sets-impact.ts`, `rule-sets.ts`), pour « Aligner » et « Annuler ».
 // Les lectures d'un nœud (`nodes`, `view`, `links`, `export`, `revision`) le prennent par son chemin ou par son
 // identifiant stable (`nodeAddress`) ; un identifiant inconnu ou illisible est refusé comme un chemin inconnu (H68).
+// `POST nodes/favorite` : garder un contenu dans ses favoris, ou l'en retirer ; privé, sans ligne de journal.
 // `GET nodes/space` et `POST nodes/space` : « Changer d'espace » (décidé par JB le 17/12/2026), son aperçu et le passage,
 // aux règles du transfert (`space-change.ts`).
 // `GET nodes/team` et `POST nodes/team` : « Transformer en équipe » (#445), l'aperçu de qui gagne ou perd l'accès et le
@@ -32,6 +33,7 @@
 import { generalAccessSchema, moveNodeSchema, nodePathBodySchema, nodeRulesBodySchema, nodeSpaceSchema, placeNodeSchema, teamFromFolderSchema, writeNodeBodySchema } from "../schemas"
 import type { NodeHead } from "../schemas/search"
 import { setGeneralAccess } from "../server/general-access"
+import { setNodeFavorite } from "../server/node-favorites"
 import { duplicateNode } from "../server/nodes/duplicate"
 import { exportNode } from "../server/nodes/export"
 import { moveImpact } from "../server/nodes/move-impact"
@@ -250,6 +252,15 @@ export const nodesRoutes: ResourceRoutes = {
       async handle({ db, identity, body }) {
         const { data, target, teamId } = await setGeneralAccess(db, identity, body)
         return { status: 200, data, journal: { target, teamId } }
+      },
+    },
+    {
+      // Les favoris ne se voient que de la personne : le journal, lu par qui administre, ne les dit pas.
+      params: 1,
+      fixed: { 0: "favorite" },
+      journaled: false,
+      async handle({ db, identity, body }) {
+        return { status: 200, data: await setNodeFavorite(db, identity, body) }
       },
     },
     restoreRoute,

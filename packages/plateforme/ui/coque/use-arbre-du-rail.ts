@@ -18,7 +18,7 @@ type ArbreDuRail = DonneesDuRail["arbre"]
 type ArbreLu = NonNullable<ArbreDuRail["data"]>
 /** Ce que le layout sert au rail et que ses relectures remplacent : l'arbre, les équipes et celles de la personne. */
 type LectureDuRail = Pick<DonneesDuRail, "arbre" | "equipes" | "equipesDeLaPersonne">
-type Relu = ArbreLu & { teams?: unknown; memberOf?: unknown }
+type Relu = Omit<ArbreLu, "favorites"> & { favorites?: unknown; teams?: unknown; memberOf?: unknown }
 
 /** L'événement de la fenêtre qui demande au rail de relire son arbre : les gestes sont montés hors du rail (la page). */
 const RELIRE_LE_RAIL = "oto:relire-le-rail"
@@ -58,8 +58,9 @@ async function lireLArbre(): Promise<Relu | null> {
  * ne se relisent que si l'hôte les a servies : sans elles, le rail d'avant, à toute relecture.
  */
 function apresRelecture(avant: LectureDuRail, relu: Relu): LectureDuRail {
+  const favoris = estUneListe(relu.favorites, estUnSlug) ? relu.favorites : avant.arbre.data?.favorites
   return {
-    arbre: { data: { tree: relu.tree, truncated: relu.truncated } },
+    arbre: { data: { tree: relu.tree, truncated: relu.truncated, ...(favoris ? { favorites: favoris } : {}) } },
     equipes: estUneListe(relu.teams, estUneEquipe) ? { data: relu.teams.map(({ slug, name, folder }) => ({ slug, name, folder })) } : avant.equipes,
     equipesDeLaPersonne: avant.equipesDeLaPersonne !== undefined && estUneListe(relu.memberOf, estUnSlug) ? relu.memberOf : avant.equipesDeLaPersonne,
   }

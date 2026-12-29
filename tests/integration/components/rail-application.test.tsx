@@ -209,7 +209,7 @@ describe("RailApplication zones (AC-a3)", () => {
     const accueil = within(rail).getByRole("link", { name: "Démo" })
     const ordre = [
       accueil,
-      within(rail).getByRole("searchbox", { name: "Rechercher" }),
+      within(rail).getByRole("button", { name: "Rechercher" }),
       // Le titre d'une section est dans son bouton de pli (E05-S13, AC-12).
       within(rail).getByRole("button", { name: "Replier Tout le monde" }),
       within(rail).getByRole("link", { name: "Contexte · Tout le monde" }),
@@ -335,13 +335,13 @@ describe("RailApplication menus (AC-a4)", () => {
     fireEvent.click(menu().getByRole("menuitem", { name: "Conditions et mentions légales" }))
     expect(hote.naviguer).toHaveBeenLastCalledWith("/legal")
 
-    fireEvent.click(within(rail).getByRole("searchbox", { name: "Rechercher" }))
+    fireEvent.click(within(rail).getByRole("button", { name: "Rechercher" }))
     const allerA = within(within(screen.getByRole("dialog", { name: "Palette de commandes" })).getByRole("group", { name: "Aller à" }))
     expect(allerA.getByRole("option", { name: "Conditions et mentions légales" })).toBeInTheDocument()
     cleanup()
 
     monter({ administre: false })
-    fireEvent.click(screen.getByRole("searchbox", { name: "Rechercher" }))
+    fireEvent.click(screen.getByRole("button", { name: "Rechercher" }))
     expect(within(screen.getByRole("dialog", { name: "Palette de commandes" })).queryByRole("option", { name: "Conditions et mentions légales" })).toBeNull()
   })
 
@@ -349,12 +349,12 @@ describe("RailApplication menus (AC-a4)", () => {
   // propose sous « Aller à ».
   it("should offer « Contexte » in the palette under « Aller à » only when the host gives its address", () => {
     let rail = monter()
-    fireEvent.click(within(rail).getByRole("searchbox", { name: "Rechercher" }))
+    fireEvent.click(within(rail).getByRole("button", { name: "Rechercher" }))
     expect(within(within(screen.getByRole("dialog", { name: "Palette de commandes" })).getByRole("group", { name: "Aller à" })).queryByRole("option", { name: "Contexte" })).toBeNull()
     cleanup()
 
     rail = monter({ adresses: { ...ADRESSES, contexte: "/context" } })
-    fireEvent.click(within(rail).getByRole("searchbox", { name: "Rechercher" }))
+    fireEvent.click(within(rail).getByRole("button", { name: "Rechercher" }))
     const allerA = within(within(screen.getByRole("dialog", { name: "Palette de commandes" })).getByRole("group", { name: "Aller à" }))
     fireEvent.click(allerA.getByRole("option", { name: "Contexte" }))
     expect(hote.naviguer).toHaveBeenCalledWith("/context")
@@ -534,7 +534,8 @@ describe("RailApplication menus (AC-a4)", () => {
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" })
     fireEvent.click(within(rail).getByRole("button", { name: "Autres actions sur Conseil" }))
 
-    expect(itemsDuMenu()).toEqual(["Déplacer", "Dupliquer", "Télécharger fichier texte (.md)", "Supprimer"])
+    // Conseil a un sous-contenu : il peut s'afficher seul. Les favoris, cet hôte ne les sert pas.
+    expect(itemsDuMenu()).toEqual(["N'afficher que ce dossier", "Déplacer", "Dupliquer", "Télécharger fichier texte (.md)", "Supprimer"])
   })
 })
 
@@ -755,7 +756,7 @@ describe("RailApplication, moving from the rail (E05-S10, AC-b7)", () => {
   it("should offer « Déplacer » in the « ⋯ » of a line, towards the choice of the header's « Déplacer », confirmed on the preview", async () => {
     const appels = simulerLAPI(impact({ gained: [membre("Bob", 0, 2)], totals: { gained: 1, lost: 0, changed: 0 } }), { data: { path: "ventes/conseil", moves: [] } })
     const rail = monter()
-    choisirAuClavier(within(rail).getByRole("button", { name: "Autres actions sur Conseil" }), 0)
+    choisirAuClavier(within(rail).getByRole("button", { name: "Autres actions sur Conseil" }), 1)
 
     const choix = within(screen.getByRole("dialog", { name: "Déplacer « Conseil »" }))
     choisirDansLaListe(choix.getByRole("combobox", { name: "Nouveau parent" }), "Ventes (ventes)")
@@ -780,7 +781,7 @@ describe("RailApplication, moving from the rail (E05-S10, AC-b7)", () => {
     const appels = simulerLAPI(proposee, { data: { path: "ventes/conseil", moves: [] } }, proposee, { data: { path: "ventes/conseil", moves: [] } }, proposee)
     const rail = monter()
     const deplacer = () => {
-      choisirAuClavier(within(rail).getByRole("button", { name: "Autres actions sur Conseil" }), 0)
+      choisirAuClavier(within(rail).getByRole("button", { name: "Autres actions sur Conseil" }), 1)
       const choix = within(screen.getByRole("dialog", { name: "Déplacer « Conseil »" }))
       choisirDansLaListe(choix.getByRole("combobox", { name: "Nouveau parent" }), "Ventes (ventes)")
       fireEvent.click(choix.getByRole("button", { name: "Déplacer ici" }))
@@ -959,7 +960,7 @@ describe("RailApplication, ordering siblings (E05-S10, b2, AC-b9)", () => {
     expect(itemsDuMenu()).toEqual(["Déplacer", "Descendre", "Dupliquer", "Télécharger fichier texte (.md)", "Supprimer"])
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" })
 
-    choisirAuClavier(screen.getByRole("button", { name: "Autres actions sur Conseil" }), 1)
+    choisirAuClavier(screen.getByRole("button", { name: "Autres actions sur Conseil" }), 2)
     await waitFor(() => expect(appels).toHaveLength(1))
     expect(appels[0].corps).toEqual({ path: "conseil", after: null })
 
@@ -1196,7 +1197,7 @@ describe("RailApplication search (AC-a7)", () => {
     const trouve = { path: "ventes/qualifier", kind: "procedure", title: "Qualifier un prospect", snippet: "Appliquer la **grille** tarifaire à chaque prospect avant le premier rendez-vous" }
     const appels = simulerLAPI({ data: { matches: [trouve], more: 0 } })
     const rail = monter()
-    fireEvent.click(within(rail).getByRole("searchbox", { name: "Rechercher" }))
+    fireEvent.click(within(rail).getByRole("button", { name: "Rechercher" }))
     const palette = within(screen.getByRole("dialog", { name: "Palette de commandes" }))
     fireEvent.click(palette.getByRole("option", { name: "Accueil" }))
     expect(hote.naviguer).toHaveBeenCalledWith("/")
@@ -1530,7 +1531,7 @@ describe("the coque (E05-S11, lot e ; E11-S05)", () => {
         fireEvent.click(within(rail).getByRole("button", { name: "Créer dans Ventes" }))
         const dansLaCreation = traceDans(within(screen.getByRole("menu")).getByRole("menuitem", { name: creation }))
         fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" })
-        fireEvent.click(within(rail).getByRole("searchbox", { name: "Rechercher" }))
+        fireEvent.click(within(rail).getByRole("button", { name: "Rechercher" }))
         const dansLaPalette = traceDans(within(screen.getByRole("group", { name: groupe })).getByRole("option", { name: titre }))
         cleanup()
         render(<NavigateurDArbre resultat={{ data: [{ chemin, titre, nature: navigateur }] }} hrefDuNoeud={(n) => `/n/${n.chemin}`} Lien={Lien} />)

@@ -14,7 +14,7 @@ import { EXPORTED } from "../../packages/plateforme/cli/org-map.mjs"
 import { countOrgRows } from "../../packages/plateforme/cli/org-tables.mjs"
 import { forgetAgreementsOf } from "../helpers/accords"
 import { seedEveryTable } from "../helpers/every-table"
-import { filesOf, openpgpKey } from "../helpers/openpgp"
+import { filesOf, openpgpKey, WINDOWS } from "../helpers/openpgp"
 import { privateFolderPending, privateFolderSuite } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
 import { erpDefinition } from "../helpers/private-connectors"
@@ -357,9 +357,20 @@ describe.skipIf(!sqlConfigured)(name("organisation import"), () => {
     expect(await refusal(sized((files) => void (files["donnees/blocks.jsonl"].octets = long + 200_000), ["donnees/blocks.jsonl", long + 200_000]))).toBe("donnees/blocks.jsonl : une ligne est trop longue, 67108864 octets au plus")
   })
 
-  it("should refuse a folder altered, linked elsewhere, or naming a file the format does not know", async () => {
+  it("should refuse a folder altered, or naming a file the format does not know", async () => {
     const altered = forged((rows) => rows("blocks", (row) => ({ ...row, text: "autre" })), false)
     expect(await refusal(altered)).toBe("donnees/blocks.jsonl n'est pas celui du manifeste : dossier abîmé ou modifié")
+    const climbing = forged((_rows, dir) => {
+      const file = path.join(dir, "manifeste.json")
+      const manifest = JSON.parse(fs.readFileSync(file, "utf8"))
+      manifest.fichiers["fichiers/../../secret"] = { sha256: "", octets: 0 }
+      fs.writeFileSync(file, JSON.stringify(manifest))
+    })
+    expect(await refusal(climbing)).toBe("manifeste.json nomme un fichier que le format ne connaît pas")
+  })
+
+  // Sous Windows, créer un lien symbolique demande un droit d'administrateur.
+  it.skipIf(WINDOWS)("should refuse a folder linked elsewhere", async () => {
     const linked = forged((_rows, dir) => {
       const file = path.join(dir, "donnees/teams.jsonl")
       fs.renameSync(file, path.join(dir, "ailleurs"))
@@ -371,13 +382,6 @@ describe.skipIf(!sqlConfigured)(name("organisation import"), () => {
       fs.symlinkSync(path.join(dir, "ailleurs"), path.join(dir, "fichiers"))
     })
     expect(await refusal(folder)).toBe("--in : fichiers manque ou n'est pas un dossier")
-    const climbing = forged((_rows, dir) => {
-      const file = path.join(dir, "manifeste.json")
-      const manifest = JSON.parse(fs.readFileSync(file, "utf8"))
-      manifest.fichiers["fichiers/../../secret"] = { sha256: "", octets: 0 }
-      fs.writeFileSync(file, JSON.stringify(manifest))
-    })
-    expect(await refusal(climbing)).toBe("manifeste.json nomme un fichier que le format ne connaît pas")
   })
 
   it("should refuse a row that points at another organisation, carries private content, or ranges pages in a loop, and undo what was sent", async () => {

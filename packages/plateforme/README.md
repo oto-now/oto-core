@@ -128,7 +128,7 @@ Pour une application Next 15 (App Router) sur Supabase.
      illisible est refusé comme un chemin inconnu (`not_found`). L'arbre, la recherche, l'accueil et les liens rendent
      l'`id` de chaque nœud.
    - `GET nodes/tree` : l'arbre visible de la personne, chaque nœud avec `level` (1 lire, 2 écrire, 3 gérer). `?root=<chemin>`
-     sert le sous-arbre de ce nœud (une racine illisible ou inconnue : `not_found`) ; `?include=rules,file,links` ajoute à
+     sert le sous-arbre de ce nœud ; sans elle, `favorites` porte les chemins des favoris de l'appelant (une racine illisible ou inconnue : `not_found`) ; `?include=rules,file,links` ajoute à
      la demande les règles propres du nœud (`{ general, teams: [{ id, name, level }], people }`, sans nom de personne,
      `null` sans règle propre), le fichier d'une page réduite à un bloc `file` publié (`{ id, name, mime, size }`) et les
      liens sortants publiés d'une procédure vers les nœuds lus (`[{ id, path }]`, `null` hors d'une procédure) ;
@@ -165,6 +165,8 @@ Pour une application Next 15 (App Router) sur Supabase.
      d'accès (`TeamFromFolderImpact`), le geste rend `{ team: { id, slug, name, folder, contents } }`. En processus :
      `folderTeamImpact`, `teamFromFolder`.
    - `POST nodes/position` `{ path, after }` : range un nœud juste après un frère (`null` : en tête).
+   - `POST nodes/favorite` `{ path, favorite }` : garde le nœud dans les favoris de l'appelant, ou l'en retire (100 au plus,
+     `conflict` au-delà). Privé : aucune ligne de journal. En processus : `setNodeFavorite`.
    - `POST nodes/duplicate` `{ path }` : copie le nœud et son sous-arbre, juste après lui, et rend l'`id` de la copie ; les fichiers joints
      que ses blocs publiés citent sont copiés sous des identifiants neufs (objets copiés dans le bucket).
    - `POST nodes/access` `{ path, access, level? }` : accès général, `organisation` (niveau `read`,

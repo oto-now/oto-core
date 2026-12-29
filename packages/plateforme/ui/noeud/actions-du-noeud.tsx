@@ -1,7 +1,7 @@
 "use client"
 
 // La droite de la rangée d'en-tête d'un contenu (refonte #218, maquette validée, décisions de JB du 27/11 sur l'historique
-// et du 03/12 sur l'ordre) : Historique des versions, Commentaires, Liens, puis « Partager » et « ⋯ » (« Plus d'actions »). Le menu « ⋯ » porte,
+// et du 03/12 sur l'ordre) : Historique des versions, Commentaires, Liens, l'étoile des favoris, puis « Partager » et « ⋯ » (« Plus d'actions »). Le menu « ⋯ » porte,
 // chacun seulement si son droit l'offre : « Télécharger en .md » ou « en .csv » (un contenu publié), « Transformer en
 // procédure » ou « en page » (qui écrit une page ou une procédure, depuis PR #176), et pour qui écrit un tableau
 // « Importer un fichier… » et « Réglages du tableau… », qui ouvrent leur dialogue, puis pour qui gère le contenu
@@ -36,6 +36,7 @@ import { ReglagesDuTableau } from "../tableau/options-du-tableau"
 import { ChangementDEspace, type EspacePropose } from "./changement-d-espace"
 import { BoutonDesCommentaires } from "./commentaires/bouton-des-commentaires"
 import { EquipeSurPlace } from "./equipe-sur-place"
+import { EtoileDuNoeud } from "./etoile-du-noeud"
 import { useTransformation } from "./genre-du-noeud"
 import { useHistorique } from "./historique-du-noeud"
 import { ACTIONS, CHANGEMENT_D_ESPACE } from "./libelles"
@@ -52,6 +53,8 @@ export type EspaceModifiable = { titre: string; espaces: readonly EspacePropose[
 
 export type ActionsDuNoeudProps = {
   chemin: string
+  /** Le titre montré, que nomme l'étoile des favoris ; absent, son chemin. */
+  titre?: string
   /** Un contenu publié se télécharge, et a un historique : son format, nul jamais publié. */
   telechargement: "md" | "csv" | null
   genre: GenreModifiable | null
@@ -171,7 +174,7 @@ function useEntreesEtroites(telechargement: "md" | "csv" | null) {
   }
 }
 
-function Rangee({ chemin, telechargement, tableau, espace, equipe, liens, partage, transformer, issue }: RangeeProps) {
+function Rangee({ chemin, titre = chemin, telechargement, tableau, espace, equipe, liens, partage, transformer, issue }: RangeeProps) {
   const { entree: telecharger, refus } = useTelechargement(chemin, telechargement)
   const [dialogue, setDialogue] = useState<"import" | "reglages" | "espace" | "equipe" | null>(null)
   const rafraichir = useRafraichir()
@@ -191,6 +194,7 @@ function Rangee({ chemin, telechargement, tableau, espace, equipe, liens, partag
       {telechargement !== null && <BoutonDHistorique />}
       <BoutonDesCommentaires />
       <ContexteDesLiens.Provider value={etroites.contexte}>{liens}</ContexteDesLiens.Provider>
+      <EtoileDuNoeud chemin={chemin} nom={titre} />
       {partage}
       {items.length > 0 && (
         <DropdownMenu

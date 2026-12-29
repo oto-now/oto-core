@@ -113,8 +113,8 @@ describe.skipIf(!sqlConfigured)(portable("GET /api/platform/nodes/tree (E11-S20)
     expect(chemins(lu.body.data.tree)).toContain("support/faq")
     expect(chemins(lu.body.data.tree)).not.toContain("ventes/devis")
     expect(lu.body.data.truncated).toBe(false)
-    // Sans `include=teams`, ni équipes ni appartenances.
-    expect(Object.keys(lu.body.data).sort()).toEqual(["tree", "truncated"])
+    // Sans `include=teams`, ni équipes ni appartenances ; les favoris suivent toujours l'arbre entier.
+    expect(Object.keys(lu.body.data).sort()).toEqual(["favorites", "tree", "truncated"])
   })
 
   it("should serve with include=teams the teams of the organisation by name, their slug, name and folder only, and the caller's", async () => {

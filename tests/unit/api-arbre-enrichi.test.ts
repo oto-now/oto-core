@@ -139,8 +139,11 @@ describe.skipIf(!sqlConfigured)(portable("GET nodes/tree?root="), { timeout: NET
     expect(lu.body.data.tree[0]).toEqual(entier.body.data.tree[0].children.find((noeud: TreeNode) => noeud.path === "ventes"))
   })
 
-  it("should serve the whole tree under the root path", async () => {
-    expect(await lire("lea", "nodes/tree?root=guide")).toEqual(await lire("lea", "nodes/tree"))
+  it("should serve the whole tree under the root path, without the favorites the menu reads with the whole tree", async () => {
+    const entier = await lire("lea", "nodes/tree")
+    const { favorites, ...sansFavoris } = entier.body.data
+    expect(favorites).toEqual([])
+    expect(await lire("lea", "nodes/tree?root=guide")).toEqual({ status: entier.status, body: { data: sansFavoris } })
   })
 
   it("should refuse an unreadable root exactly as an unknown one, and a malformed one as invalid", async () => {
@@ -239,7 +242,7 @@ describe.skipIf(!sqlConfigured)(portable("GET nodes/tree: SQL statements"), { ti
     const grand = await instructions()
 
     expect(grand).toEqual(petit)
-    // Sans partie : les nœuds, puis les faits des niveaux. Les parties : les équipes nommées, les fichiers, les liens.
+    // Sans partie : les nœuds, avec les favoris de la personne, puis les faits des niveaux. Les parties : les équipes nommées, les fichiers, les liens.
     expect(petit).toEqual({ sans: 2, avec: 5 })
   })
 })

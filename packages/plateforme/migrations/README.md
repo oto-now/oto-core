@@ -1085,6 +1085,10 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   marche avec. À appliquer avant le code.
 - `20261229170300_platform_trace_des_partages.sql` (connecteurs et comptes, § Trace des partages) : `account_share_proofs`, les partages d'un compte personnel supprimé dont la personne a un accord, copiés par le déclencheur `accounts_keep_shares` ; `purge_terms_agreements` et `forget_user`, re-versionnées. Additive ; le code d'avant marche avec elle, sauf `org export`, qui refuse une table inconnue.
 - `20261229170500_platform_envois_lus_par_le_titulaire.sql` (connecteurs et comptes, § Liste des envois) : la personne qui tient un compte hébergé lit les envois faits depuis lui par une autre (`connector_sends_select_holder`) ; `holder_user_id` lisible au rôle du serveur. Additive ; le code d'avant marche avec elle.
+- `20261229191000_platform_favoris.sql` (écrans et coque, § Rail et menus) : table `node_favorites`, une ligne par personne
+  et par contenu, lue, ajoutée et retirée par elle seule, sur un contenu qu'elle lit ; elle part avec la personne ou le
+  contenu (cascades). Additive, aucune ligne réécrite : le paquet précédent marche avec. **Elle s'applique avant que le
+  nouveau code serve** : sans elle, l'arbre du rail ne se lit pas. Rien à relancer avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

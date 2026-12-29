@@ -175,6 +175,29 @@ export const SECTIONS_INVITEES = {
   invite: (equipe: string) => `Vous n'êtes pas membre de ${equipe} : vous y voyez ce qu'elle partage avec vous.`,
 } as const
 
+/** Les favoris de la personne : en tête du rail et de la palette, au « ⋯ » d'une ligne, et l'étoile de la page. */
+export const FAVORIS = {
+  titre: "Favoris",
+  ajouter: "Ajouter aux favoris",
+  retirer: "Retirer des favoris",
+  /** Le nom de l'étoile, qui ne change pas : son état se dit par `aria-pressed`. */
+  etoile: "Favori",
+  isoler: "N'afficher que ce dossier",
+  isolerLe: (nom: string) => `N'afficher que « ${nom} »`,
+  actions: (nom: string) => `Actions du favori ${nom}`,
+  autres: (nombre: number) => (nombre > 1 ? `Voir les ${nombre} autres` : "Voir l'autre"),
+  moins: "Voir moins",
+  ajoute: (nom: string) => `« ${nom} » est dans vos favoris.`,
+  retire: (nom: string) => `« ${nom} » n'est plus dans vos favoris.`,
+  refus: { conflict: "Vous avez 100 favoris, le maximum : retirez-en un d'abord." },
+} as const
+
+/** Le rail réduit à un contenu et ce qu'il contient. */
+export const DOSSIER_SEUL = {
+  toutAfficher: "Tout afficher",
+  annonce: (nom: string) => `Le menu n'affiche que « ${nom} ».`,
+} as const
+
 /** Les gestes du « ⋯ » d'une ligne (E05-S10, partie b2) : « Dupliquer » (AC-b10), « Supprimer » (AC-b11). */
 export const GESTES_DU_RAIL = {
   dupliquer: "Dupliquer",
