@@ -9,7 +9,7 @@ import { mailLines as linesOf } from "../../packages/plateforme/server/connector
 import { CONFIRM_READS_MS, confirmReadsProblem, readBeforeConfirm } from "../../packages/plateforme/server/connectors/confirm-read"
 import { functionApi } from "../../packages/plateforme/server/connectors/catalog-function"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
-import type { ConnectorFunctionDefinition } from "../../packages/plateforme/server/connectors/definition"
+import type { ConnectorFunctionCost, ConnectorFunctionDefinition } from "../../packages/plateforme/server/connectors/definition"
 import type { PreparedFunction } from "../../packages/plateforme/server/connectors/engine"
 import { keylessCall } from "../../packages/plateforme/server/connectors/keyless"
 import type { Identity } from "../../packages/plateforme/server/identity"
@@ -221,6 +221,7 @@ describe("reads before approval", () => {
       [[{ ...first, show: { user: { ...show.user, optional: true } } }, second], /names no required value field of an earlier read/],
       [[first, { ...second, show }], /is the name of an earlier field/],
       [[{ ...first, require: [{ path: "is_group", equals: false }] }], /require lists/],
+      [[{ ...first, require: null }], /require lists/],
       [[{ ...first, require: undefined, show: {} }], /shows and checks nothing/],
       [[{ ...first, show: { user: { kind: "html", path: "a", label: "A" } } }], /needs kind/],
       [[{ ...first, show: { user: { kind: "list", path: "a", label: "A" } } }], /needs empty and filled/],
@@ -237,8 +238,19 @@ describe("reads before approval", () => {
     ]
     for (const [reads, why] of cases) expect(problem(reads), String(why)).toMatch(why)
     expect(problem([first], { class: "write" })).toMatch(/for a sensitive function/)
-    const costly = { ...definition, functions: definition.functions.map((fn) => (fn.name === "crm.get_chat" ? { ...fn, cost: { per: "request" as const } } : fn)) }
-    expect(confirmReadsProblem(costly, chat)).toMatch(/without cost/)
-    expect(() => registerConnectors([costly])).toThrow(/without cost/)
+    const costing = (cost: ConnectorFunctionCost) => ({ ...definition, functions: definition.functions.map((fn) => (fn.name === "crm.get_chat" ? { ...fn, cost } : fn)) })
+    // Un coût qui ne fait que compter l'appel est admis ; tout ce qui se facture ne l'est pas.
+    expect(confirmReadsProblem(costing({ per: "request" }), chat)).toBeNull()
+    expect(() => registerConnectors([costing({ per: "request" })])).not.toThrow()
+    const billed: ConnectorFunctionCost[] = [
+      { per: "request", unit: "credits" },
+      { per: "request", unit: "credits", quantity: 2 },
+      { per: "request", units: [{ unit: "input_tokens", worst: 10 }] },
+      { per: "page" },
+      { per: "page", unit: "credits" },
+      { per: "item", items: "ids", unit: "credits" },
+    ]
+    for (const cost of billed) expect(confirmReadsProblem(costing(cost), chat), JSON.stringify(cost)).toMatch(/without billed cost/)
+    expect(() => registerConnectors([costing({ per: "request", unit: "credits" })])).toThrow(/without billed cost/)
   })
 })

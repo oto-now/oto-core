@@ -13,7 +13,7 @@ import { backgroundTraits, servedDescription } from "./background-declaration"
 import { spendsOnCall } from "./cost"
 import type { ConnectorDefinition, ConnectorFunctionDefinition, ConnectorView } from "./definition"
 import { describedSummary, runDescribed, type DescribedCall, type PreparedFunction } from "./engine"
-import { readBeforeConfirm, readSource, type PreparedRead } from "./confirm-read"
+import { readBeforeConfirm, readSource, type CountedRead, type PreparedRead } from "./confirm-read"
 import { errorTable } from "./error-table"
 import { keylessCall } from "./keyless"
 import { ledgeredRun } from "./ledger"
@@ -109,6 +109,15 @@ type ServedFunction = {
   sibling: (name: string) => Pick<ServedFunction, "fn" | "byAccess" | "schema"> | undefined
 }
 
+/**
+ * Court un appel de la fonction préparée, inscrit au grand livre quand il sort sur la clé de l'hôte : réservé, puis réglé.
+ * Servi par l'hôte alors que le client avait son propre compte sous le niveau exigé, ou en erreur : la ligne le dit (`bypassMarked`).
+ */
+function counted({ connector: view, fn, api }: PreparedFunction, context: FunctionContext, { accountId }: DescribedCall): CountedRead {
+  const clientKeyBypassed = context.account?.clientKeyBypassed === true
+  return (args, run) => ledgeredRun({ identity: context.identity, accountId, view, fn, timeoutMs: api.timeoutMs, clientKeyBypassed }, args, run)
+}
+
 /** Le récapitulatif d'une fonction décrite, suivi de ce que ses lectures (`confirm.reads`) trouvent chez le service. */
 async function summaryWithReads({ fn, byAccess, sibling }: ServedFunction, template: string, context: FunctionContext, args: Record<string, unknown>): Promise<FunctionSummary> {
   const summary = describedSummary(template, args)
@@ -124,7 +133,8 @@ async function summaryWithReads({ fn, byAccess, sibling }: ServedFunction, templ
     throw new PlatformError("internal", "Internal error.")
   })
   const call = keyless ? keylessCall(context.identity) : describedCall(prepared[0].prepared, context)
-  const { text, subject } = await readBeforeConfirm(fn, prepared, call, args)
+  const inscribed = keyless ? prepared : prepared.map((one) => ({ ...one, counted: counted(one.prepared, context, call) }))
+  const { text, subject } = await readBeforeConfirm(fn, inscribed, call, args)
   return { ...summary, text: `${summary.text}${text}`, source: { place: readSource(prepared, args), ...(subject === undefined ? {} : { subject }) } }
 }
 
@@ -157,17 +167,7 @@ export function catalogFunction(served: ServedFunction): CatalogFunction {
       if (keyless?.auth.kind === "none") return runDescribed(keyless, { ...keylessCall(context.identity), ...transit(keyless, context) }, args)
       const prepared = preparedFor(byAccess, fn, context)
       const call = describedCall(prepared, context)
-      // Sur la clé de l'hôte, une fonction qui déclare un coût est réservée, puis réglée au grand livre.
-      // Servi par l'hôte alors que le client avait son propre compte sous le niveau exigé, ou en erreur : la ligne le dit (`bypassMarked`).
-      const ledger = {
-        identity: context.identity,
-        accountId: call.accountId,
-        view: prepared.connector,
-        fn,
-        timeoutMs: prepared.api.timeoutMs,
-        clientKeyBypassed: context.account?.clientKeyBypassed === true,
-      }
-      return ledgeredRun(ledger, args, (meter) => runDescribed(prepared, { ...call, ...(meter ? { meter } : {}) }, args))
+      return counted(prepared, context, call)(args, (meter) => runDescribed(prepared, { ...call, ...(meter ? { meter } : {}) }, args))
     },
     summarize: fn.class === "sensitive" && summary !== undefined ? (context, args: Record<string, unknown>) => summaryWithReads(served, summary, context, args) : undefined,
     ...(fn.confirm?.reads ? { readsBeforeConfirm: true as const } : {}),

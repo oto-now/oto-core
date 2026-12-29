@@ -522,7 +522,7 @@ export type ConnectorConfirmSource = { readonly argument: string } | { readonly 
 
 /**
  * Une lecture faite avant de demander l'accord : `function`, une lecture `GET` du même connecteur (son nom qualifié), sans
- * coût, fichier ni travail long ; ses `arguments` ; `require`, les valeurs exigées de sa réponse, chacune avec la phrase qui
+ * coût facturé, fichier ni travail long ; ses `arguments` ; `require`, les valeurs exigées de sa réponse, chacune avec la phrase qui
  * refuse l'appel ; `show`, ses champs montrés, nommés une fois par fonction. `notFound: "empty"` : le service répond 404
  * quand il n'a rien à lister, et ce statut vaut une liste vide ; pour une lecture qui ne montre que des champs `list`.
  */

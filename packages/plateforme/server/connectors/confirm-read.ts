@@ -9,16 +9,24 @@ import { asText, isJsonObject } from "../json"
 import { absent, fieldLines, fieldProblem, isScalar, isText, onlyKeys, subjectOf } from "./confirm-fields"
 import { HtmlBudget } from "./confirm-html-page"
 import { oneLine, Unreadable } from "./confirm-lines"
+import { countsCallOnly } from "./cost"
 import type { ConnectorConfirmField, ConnectorConfirmRead, ConnectorDefinition, ConnectorFunctionDefinition } from "./definition"
 import { executeDescribed, type DescribedCall, type PreparedFunction } from "./engine"
+import type { RequestMeter } from "./request-meter"
 import { valueAt } from "./value-at"
 
 /** Lectures par fonction, et la durée de toutes ensemble. */
 export const CONFIRM_READS_MAX = 3
 export const CONFIRM_READS_MS = 20_000
 
-/** Une lecture prête : sa déclaration, la fonction préparée pour l'accès du compte, son schéma. */
-export type PreparedRead = { read: ConnectorConfirmRead; prepared: PreparedFunction; schema: JsonSchemaArguments }
+/** Court une lecture inscrite au grand livre de la clé de l'hôte, comme tout appel de la même fonction (`ledgeredRun`). */
+export type CountedRead = <T>(args: Record<string, unknown>, run: (meter: RequestMeter | undefined) => Promise<T>) => Promise<T>
+
+/**
+ * Une lecture prête : sa déclaration, la fonction préparée pour l'accès du compte, son schéma. `counted` : absent d'un
+ * connecteur sans clé, où rien ne se compte.
+ */
+export type PreparedRead = { read: ConnectorConfirmRead; prepared: PreparedFunction; schema: JsonSchemaArguments; counted?: CountedRead }
 
 const NOT_ASKED = "Nothing was done, and this call cannot be approved"
 
@@ -82,9 +90,10 @@ function emptyOnNotFound(prepared: PreparedFunction): PreparedFunction {
 }
 
 /** La réponse d'une lecture ; `null` : un 404 déclaré vide. */
-async function answerOf({ read, prepared }: PreparedRead, call: DescribedCall, given: Record<string, unknown>): Promise<{ answer: unknown } | null> {
+async function answerOf({ read, prepared, counted }: PreparedRead, call: DescribedCall, given: Record<string, unknown>): Promise<{ answer: unknown } | null> {
+  const run = (meter?: RequestMeter) => executeDescribed(read.notFound ? emptyOnNotFound(prepared) : prepared, { ...call, ...(meter ? { meter } : {}) }, given)
   try {
-    const { answers } = await executeDescribed(read.notFound ? emptyOnNotFound(prepared) : prepared, call, given)
+    const { answers } = await (counted ? counted(given, run) : run())
     return { answer: answers[0] }
   } catch (error) {
     if (isPlatformError(error) && error.details?.refusal === EMPTY) return null
@@ -141,9 +150,9 @@ function sourceProblem(fn: ConnectorFunctionDefinition, from: unknown, earlier: 
   return "value" in from && isScalar(from.value) ? null : "comes from {argument}, {field} or {value}"
 }
 
-/** Une lecture que le moteur peut faire seul, sans coût ni effet : `GET`, sans coût, fichier, travail long ni soumission. */
+/** Une lecture que le moteur peut faire seul, sans rien facturer ni effet : `GET`, sans fichier, travail long ni soumission. */
 const readable = (fn: ConnectorFunctionDefinition): boolean =>
-  fn.class === "read" && !fn.act && fn.request?.method === "GET" && fn.cost === undefined && fn.background === undefined && fn.async === undefined && fn.output?.file === undefined
+  fn.class === "read" && !fn.act && fn.request?.method === "GET" && countsCallOnly(fn) && fn.background === undefined && fn.async === undefined && fn.output?.file === undefined
 
 /**
  * Le problème de `notFound` : la lecture ne montre que des listes, sans condition, et suit une lecture qui a trouvé l'objet,
@@ -177,7 +186,7 @@ export function confirmReadsProblem(definition: Pick<ConnectorDefinition, "funct
     const here = `${at}.reads[${index}]`
     if (!onlyKeys(read, ["function", "arguments", "require", "show", "notFound"]) || !isJsonObject(read.arguments) || !isJsonObject(read.show)) return `${here} needs function, arguments and show, and may have require and notFound.`
     const target = definition.functions.find((candidate) => candidate.name === read.function)
-    if (!target || !readable(target)) return `${here}: ${String(read.function)} is not a read of this connector sent by GET, without cost, file, background or async.`
+    if (!target || !readable(target)) return `${here}: ${String(read.function)} is not a read of this connector sent by GET, without billed cost, file, background or async.`
     for (const [name, from] of Object.entries(read.arguments)) {
       const problem = isJsonObject(target.schema.properties) && Object.hasOwn(target.schema.properties, name) ? sourceProblem(fn, from, earlier) : "is not an argument of the read"
       if (problem) return `${here}: argument ${name} ${problem}.`
@@ -185,7 +194,7 @@ export function confirmReadsProblem(definition: Pick<ConnectorDefinition, "funct
     const required = Array.isArray(target.schema.required) ? target.schema.required : []
     const missing = required.find((name) => !Object.hasOwn(read.arguments as object, String(name)))
     if (missing !== undefined) return `${here}: argument ${String(missing)} of ${target.name} is required.`
-    const conditions = read.require ?? []
+    const conditions = read.require === undefined ? [] : read.require
     if (!Array.isArray(conditions) || !conditions.every((one) => onlyKeys(one, ["path", "equals", "message"]) && isText(one.path) && isScalar(one.equals) && isText(one.message))) return `${here}: require lists {path, equals, message}.`
     if (Object.keys(read.show).length === 0 && conditions.length === 0) return `${here} shows and checks nothing.`
     const empty = notFoundProblem(read, conditions.length > 0, known)
