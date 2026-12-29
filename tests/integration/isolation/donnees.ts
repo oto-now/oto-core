@@ -60,7 +60,7 @@ const PARENTS: Readonly<Record<string, { table: string; column: string }>> = {
  * personne ; les connecteurs de l'hôte, lus par tous (prise des connecteurs) ; les identifiants libérés en attente de
  * suppression chez le tiers, lus par le rôle du serveur seul (sièges des connecteurs).
  */
-const WITHOUT_ORG: readonly string[] = ["platform_staff", "identities", "connectors", "hosted_releases", "staff_closed_connectors", "former_platform_staff", "confirmation_uses"]
+const WITHOUT_ORG: readonly string[] = ["platform_staff", "identities", "connectors", "hosted_releases", "staff_closed_connectors", "former_platform_staff", "confirmation_uses", "terms_texts"]
 
 export type Place = { id: string; slug: string; prefix: string; name: string; host: string; domains: string }
 export type Who = "a" | "b" | "c" | "p"
@@ -367,8 +367,16 @@ async function seedRows(fx: LocalFixtures, admin: TestSql, of: { b: Place; peopl
   // L'objet d'un fichier supprimé de B, en file de suppression (`20261222165359`). Daté de demain : la base est partagée, et la
   // purge d'une autre suite vide la file de ce qui y est à son début.
   await admin`insert into platform.file_removals (file_id, org_id, queued_at) values (gen_random_uuid(), ${b.id}, now() + interval '1 day')`
-  // Un jeton de confirmation déjà pris (`20261229133000`) : des empreintes, sans organisation ni personne ; aucune session ne le lit.
+  // Un jeton de confirmation déjà pris (`20261229133900`) : des empreintes, sans organisation ni personne ; aucune session ne le lit.
   await admin`insert into platform.confirmation_uses (token_digest, call_digest) values (encode(sha256(gen_random_uuid()::text::bytea), 'hex'), encode(sha256(gen_random_uuid()::text::bytea), 'hex'))`
+  // Un accord donné avant un branchement par la personne de B, et le texte de sa version (`20261229135000`) : aucune session ne
+  // les lit, celle de cette personne comprise.
+  await admin`insert into platform.terms_texts (connector, version, content) values ('mail', 'isolation', '{}'::jsonb) on conflict do nothing`
+  await admin`insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks, locale) values (${people.b.id}, 'b@example.invalid', ${b.id}, 'mail', 'isolation', '{read}', 'fr')`
+  // Un envoi de la personne de B depuis un compte hébergé (`20261229135500`) : une session ne le rend qu'à elle.
+  await admin`
+    insert into platform.connector_sends (id, org_id, user_id, account_id, connector, linked_id, function, kind, target_digest, reserved_at)
+    values (gen_random_uuid(), ${b.id}, ${people.b.id}, gen_random_uuid(), 'mail', ${hex(8)}, 'mail.send', 'reply', 'x', now())`
   // Un travail en tâche de fond de B (`20261022230000`) : écrit par le serveur seul, son résultat chiffré (un chiffré
   // factice ici : aucune session ne l'ouvre). Fini, jamais en file : la base est partagée, et `runJobs` réclame le
   // plus ancien travail en file de toute la table, celui d'un autre test compris.

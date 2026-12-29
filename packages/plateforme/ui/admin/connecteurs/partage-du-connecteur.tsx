@@ -37,6 +37,7 @@ import { PremierPartage, type Accord } from "./premier-partage"
 
 const REFUS: MessagesDuGeste = {
   forbidden: "Seule une personne qui gère ce connecteur peut le partager.",
+  owner_only_share: "Seule la personne de ce compte peut le partager. Vous pouvez en retirer un partage.",
   not_found: "Ce connecteur n'existe plus ou ne vous est plus visible. Rechargez la page.",
   invalid_arguments: "Ce partage n'a pas pu être enregistré. Rechargez la page, puis recommencez.",
 }

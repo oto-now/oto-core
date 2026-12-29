@@ -39,6 +39,7 @@ const WHY = {
   conversation: 'code d’une conversation, qui ne sert plus',
   content: 'peut citer un contenu que son lecteur n’ouvre pas',
   device: 'appareil ou logiciel d’une personne',
+  agreement: 'l’accord qu’une personne a donné avant de brancher ce compte, gardé par l’équipe de l’instance',
 }
 
 /** @param {string} reason @param {string} names */
@@ -77,6 +78,7 @@ export const EXPORTED = [
       ...left(WHY.secret, 'secret_ciphertext secret_fields secret_updated_at secret_origin token_ciphertext token_expires_at token_obtained_at'),
       ...left(WHY.third, 'granted_scopes linked_id linked_at'),
       ...left(WHY.technical, 'health'),
+      ...left(WHY.agreement, 'terms_version terms_accepted_at terms_agreements'),
     },
     follows: { id: 'accounts' },
     people: ['owner_user_id', 'created_by'],
@@ -179,6 +181,8 @@ export const LEFT = {
   admin_journal: 'les gestes de l’équipe de l’instance, que la base ne montre qu’à elle',
   connector_consents: 'jetons à usage unique, dix minutes',
   hosted_link_requests: 'jetons à usage unique, une heure',
+  connector_sends: 'les envois faits depuis un compte personnel, que seule la personne qui le tient peut lire',
+  terms_agreements: 'la preuve des accords donnés avant de brancher un compte : elle porte l’adresse d’une personne, et l’équipe de l’instance la garde jusqu’à son terme',
   upload_tickets: 'jetons à usage unique, quinze minutes',
   pseudonym_orgs: 'le sel de la pseudonymisation, un secret',
   ctx: 'les codes des conversations, qui ne servent plus',

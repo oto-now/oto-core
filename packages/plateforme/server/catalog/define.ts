@@ -36,7 +36,7 @@ export type FunctionContext = {
   account?: ResolvedAccount
   /**
    * Le compte résolu ouvert : ses champs déchiffrés, ses réglages et son jeton, par `runCall` pour un compte réel d'un
-   * connecteur réel, et pour `run` seul (jamais `summarize`) : le connecteur les pose dans sa requête au tiers, jamais
+   * connecteur réel, et pour `run` seul, ou pour `summarize` d'une fonction qui lit avant l'accord (`readsBeforeConfirm`) : le connecteur les pose dans sa requête au tiers, jamais
    * dans un texte, un log ou une erreur.
    */
   credential?: AccountCredential
@@ -70,9 +70,14 @@ export type CatalogBackground = {
 
 /**
  * Récapitulatif d'une fonction sensible, montré avant l'accord : texte et données en champs (H26). `settled` : il répond
- * déjà à l'appel (une définition refusée) et rien n'attend un accord ; `call` le rend comme un résultat, sans jeton.
+ * déjà à l'appel (une définition refusée) et rien n'attend un accord ; `call` le rend comme un résultat, sans jeton. `source` : où
+ * retrouver ce qu'il montre chez le service, dit quand l'organisation masque des noms. `notCompared` : les arguments dont le
+ * numéro n'a pas pu être comparé à celui du service ; l'appel ne court alors que sur l'accord donné à ce récapitulatif (`confirm-use.ts`).
  */
-export type FunctionSummary = { text: string; data?: Record<string, unknown>; settled?: true }
+export type FunctionSummary = { text: string; data?: Record<string, unknown>; settled?: true; source?: SummarySource; notCompared?: readonly string[] }
+
+/** Où retrouver chez le service ce que montre un récapitulatif : `place` (« Mail, draft_id d-1 »), et l'objet du message, en clair. */
+export type SummarySource = { place: string; subject?: string }
 
 export type FunctionOutput = {
   text: string
@@ -169,6 +174,11 @@ export type CatalogFunction = {
   run: (context: FunctionContext, args: never) => Promise<FunctionOutput>
   /** Fonctions sensibles : récapitulatif nominatif montré avant l'accord, sans rien exécuter. */
   summarize?: (context: FunctionContext, args: never) => Promise<FunctionSummary>
+  /**
+   * Une fonction décrite qui lit chez le service avant de demander l'accord (`confirm.reads`) : `summarize` reçoit alors le
+   * secret du compte, et court aussi pour un appelant de confiance, à qui une condition non tenue refuse l'appel.
+   */
+  readsBeforeConfirm?: true
   checkArgs?: CheckArgs
 }
 

@@ -56,6 +56,7 @@ export const ADMIN_OPS = {
     "remove_seat",
     "departed_accounts",
     "delete_account",
+    "unshared_accounts",
   ],
   admin_journal: ["help", "conversations", "conversation", "admin_log"],
   admin_feedback: ["help", "list", "set_state"],

@@ -24,7 +24,7 @@ import { nomDuConnecteur, type Nommage, type OutilAAjouter, type ProprietaireDuC
 import { chargeDeLaSaisie, ChampsDuCompte, saisieDeDepart, type SaisieDesChamps } from "./champs-du-compte"
 import { FonctionsDuConnecteur } from "./fonctions-du-connecteur"
 import { PiedDeLaFiche } from "./pied-de-la-fiche"
-import { actionsParClasse, nomDe, REFUS_DE_L_OUVERTURE } from "./libelles-des-partages"
+import { actionsParClasse, JAMAIS_PARTAGE, nomDe, REFUS_DE_L_OUVERTURE } from "./libelles-des-partages"
 import { partageDeDepart, PartageALAjout, poserLePartage, proprietaireCree, proprietaireDuPartage, proprietairesDe, type PartageDeLAjout } from "./partage-a-l-ajout"
 import { estNomPris, NOM_PRIS, refusDuConnecteur } from "./refus-des-connecteurs"
 import { AnnonceDeLEssai, essaiRate, useEssaiDeLaCle } from "./test-de-connexion"
@@ -263,7 +263,8 @@ export function FormulaireDAjout({ outil, equipes, nomPropose, nommage, bloque, 
         {formulaire && !sonde && <p className="oto-caption">Pas de test automatique pour cet outil : essayez-le dans votre assistant IA.</p>}
         {!formulaire && <p className="oto-caption">Aucune clé à saisir pour cet outil.</p>}
         {nomDemande && <NomEtDescription nomPropose={nomPropose} nom={nom} suitLePartage={nommage !== undefined} erreur={erreurDuNom} description={(nom ? nom.deja : outil.miens.length) > 0} />}
-        {!sansPartage && (
+        {!sansPartage && outil.jamaisPartage && <p className="oto-caption">{JAMAIS_PARTAGE}</p>}
+        {!sansPartage && !outil.jamaisPartage && (
           <PartageALAjout
             partage={partage}
             changer={setPartage}

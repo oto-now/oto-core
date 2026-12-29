@@ -232,10 +232,14 @@ describe("ImportDeFichier — a markdown file (AC-a3)", () => {
     fireEvent.click(bouton("Fermer"))
     fireEvent.click(bouton(IMPORT.annuler))
     expect(fermer).not.toHaveBeenCalled()
+    // Chrome ferme le dialogue après quelques Échap, même refusés : la touche s'arrête avant lui. `false` : refusée.
+    expect(fireEvent.keyDown(document.body, { key: "Escape" })).toBe(false)
+    expect(fireEvent.keyDown(document.body, { key: "Tab" })).toBe(true)
     await act(async () => {
       repondre(reponse(403, { error: { code: "forbidden", message: "refused" } }))
     })
     await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy())
+    expect(fireEvent.keyDown(document.body, { key: "Escape" })).toBe(true)
     fireEvent(dialogue, new Event("cancel"))
     expect(fermer).toHaveBeenCalledTimes(1)
   })

@@ -4,8 +4,10 @@
 // à elle se relie sans lui) ; `GET hosted-link/callback?request=<demande>` est l'adresse de retour que le paquet donne
 // au tiers : la route fait lier le compte puis renvoie à l'écran de départ, `?hosted=connected&account=<libellé>` ou
 // `?hosted=failed&reason=<raison>` (`deadlock` pour un interblocage, la raison du refus, `details.refusal`, sinon son
-// code). Adaptateur mince : `startHostedLink` et `linkHostedAccount` décident. Le retour, un `GET`, laisse sa ligne de
+// code) ; `POST hosted-link/terms` prend l'accord au texte de l'hôte pour un compte déjà branché, sans le reconnecter.
+// Adaptateur mince : `startHostedLink`, `linkHostedAccount` et `acceptHostedTerms` décident. Le retour, un `GET`, laisse sa ligne de
 // journal comme une mutation (il crée ou relie un compte), sans arguments : l'indice du tiers n'y va pas.
+import { acceptHostedTerms } from "../server/connectors/hosted-terms-acceptance"
 import { linkHostedAccount, startHostedLink } from "../server/connectors/hosted-link"
 import { returnAddress } from "../server/connectors/return-address"
 import { isDeadlockConflict, isPlatformError } from "../server/errors"
@@ -14,15 +16,26 @@ import { returnOf } from "./connector-consent"
 import type { ResourceRoutes } from "./handler"
 
 export const hostedLinkRoutes: ResourceRoutes = {
-  POST: {
-    params: 0,
-    target: ({ db, identity, body }) => connectorNamed(db, identity, body),
-    async handle({ db, identity, body, origin }) {
-      const { url } = await startHostedLink(db, identity, body, { origin })
-      const connector = (body as { connector: string }).connector
-      return { status: 200, data: { url }, journal: { target: connector } }
+  POST: [
+    {
+      params: 0,
+      target: ({ db, identity, body }) => connectorNamed(db, identity, body),
+      async handle({ db, identity, body, origin }) {
+        const { url } = await startHostedLink(db, identity, body, { origin })
+        const connector = (body as { connector: string }).connector
+        return { status: 200, data: { url }, journal: { target: connector } }
+      },
     },
-  },
+    {
+      params: 1,
+      fixed: { 0: "terms" },
+      target: ({ db, identity, body }) => connectorNamed(db, identity, body),
+      async handle({ db, identity, body, origin }) {
+        const data = await acceptHostedTerms(db, identity, body, { origin })
+        return { status: 200, data, journal: { target: (body as { connector: string }).connector } }
+      },
+    },
+  ],
   GET: {
     params: 1,
     fixed: { 0: "callback" },

@@ -19,6 +19,7 @@ import { commentsRoutes, commentThreadsRoutes } from "./comments"
 import { connectorConsentRoutes, consentReturnResponse, isConsentReturnRoute } from "./connector-consent"
 import { feedbackRoutes } from "./feedback"
 import { fileAddressRoute, filesRoutes } from "./files"
+import { connectorSendsRoutes } from "./connector-sends"
 import { hostedLinkRoutes } from "./hosted-link"
 import { connectorLogoResponse, isConnectorLogoRoute } from "./connector-logo"
 import { fileHtmlResponse, isFileHtmlRoute } from "./files-html"
@@ -54,6 +55,7 @@ import {
   accountShareJournalRoute,
   accountUpdateRoute,
   departedAccountsRoute,
+  unsharedAccountsRoute,
 } from "./admin/accounts"
 import { activationRoute, connectorApplicationRemovalRoute, connectorApplicationRoute, connectorProbeRoute, connectorSeatAssignmentRoute, connectorSeatRemovalRoute, connectorSeatsRoute, deactivationRoute } from "./admin/connectors"
 import { flagRoute } from "./admin/flags"
@@ -144,10 +146,10 @@ export const RESOURCES: Record<string, ResourceRoutes> = {
   // `admin/account-rules` et `admin/account-rules/<id>` (le partage d'un compte, pour qui le gère), `admin/flags`,
   // `admin/connector-seats/<nom>[/<personne>]` (les sièges d'un connecteur à clé de l'hôte),
   // `admin/connector-applications/<clé>` (l'application OAuth d'un connecteur privé), `admin/accounts/departed`
-  // (lecture) et `DELETE admin/accounts/<id>` (les comptes personnels des membres partis), départagées par leurs
-  // segments fixes.
+  // (lecture) et `DELETE admin/accounts/<id>` (les comptes personnels des membres partis), `admin/accounts/unshared`
+  // (lecture : les comptes jamais partagés des autres), départagées par leurs segments fixes.
   admin: {
-    GET: [accountShareJournalRoute, connectorSeatsRoute, departedAccountsRoute],
+    GET: [accountShareJournalRoute, connectorSeatsRoute, departedAccountsRoute, unsharedAccountsRoute],
     PATCH: [orgRoute, flagRoute, openEntryRoute, accountUpdateRoute],
     POST: [
       activationRoute,
@@ -180,6 +182,8 @@ export const RESOURCES: Record<string, ResourceRoutes> = {
   "connector-consent": connectorConsentRoutes,
   // Le branchement hébergé d'un compte à un connecteur à `accountIdentity` : son départ, et l'adresse de retour du tiers.
   "hosted-link": hostedLinkRoutes,
+  // Les envois d'une personne depuis ses comptes hébergés : l'API ne les rend qu'à elle.
+  "connector-sends": connectorSendsRoutes,
   // Les commentaires d'une page (parcours 5.4) : les fils d'un nœud et leurs commentaires, puis l'état d'un fil.
   comments: commentsRoutes,
   "comment-threads": commentThreadsRoutes,

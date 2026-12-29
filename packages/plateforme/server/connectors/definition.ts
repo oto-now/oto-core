@@ -502,6 +502,70 @@ export type ConnectorAsyncJob = {
   readonly noDeadline?: true
 }
 
+/**
+ * Un champ lu avant l'accord, au chemin pointé `path` de la réponse, montré sous `label` : `value`, une valeur simple ou une
+ * liste de valeurs simples ; `mail`, un message de courrier (ses en-têtes et l'arbre de ses parties), montré entier ;
+ * `list`, une liste dont on ne dit que si elle est vide (`empty`) ou non (`filled`), en deux phrases ;
+ * `rows`, une liste d'objets, une ligne par élément avec ses champs `fields`, `more` nommant la clé de premier niveau dont la
+ * présence dit la liste incomplète, et refuse ; `text`, un texte entier, lu comme du HTML si `html`. Absent chez le
+ * service, il refuse l'appel ; `optional`, il se dit non donné par le service.
+ */
+export type ConnectorConfirmField = { readonly path: string; readonly label: string; readonly optional?: true } & (
+  | { readonly kind: "value" | "mail"; readonly empty?: never; readonly filled?: never }
+  | { readonly kind: "list"; readonly empty: string; readonly filled: string }
+  | { readonly kind: "rows"; readonly fields: readonly string[]; readonly more?: string; readonly empty?: never; readonly filled?: never }
+  | { readonly kind: "text"; readonly html?: true; readonly empty?: never; readonly filled?: never }
+)
+
+/** D'où vient un argument d'une lecture : un argument requis de la fonction, un champ déjà lu, ou une constante. */
+export type ConnectorConfirmSource = { readonly argument: string } | { readonly field: string } | { readonly value: string | number | boolean }
+
+/**
+ * Ce qu'une lecture faite avant l'accord exige de sa réponse, au chemin pointé `path`, et la phrase qui refuse l'appel :
+ * `equals`, la valeur exacte, absente comprise dans le refus ; ou `sameNumberAs`, l'argument de l'appel (un texte requis) dont
+ * la valeur doit être le même numéro de téléphone, comparé quand les deux en donnent un (`sameNumber`), et sinon dit non comparé en tête du
+ * récapitulatif, dont le jeton seul vaut alors accord. Jamais les deux.
+ */
+export type ConnectorConfirmCondition = { readonly path: string; readonly message: string } & (
+  | { readonly equals: string | number | boolean; readonly sameNumberAs?: never }
+  | { readonly sameNumberAs: string; readonly equals?: never }
+)
+
+/**
+ * Une lecture faite avant de demander l'accord : `function`, une lecture `GET` du même connecteur (son nom qualifié), sans
+ * coût facturé, fichier ni travail long ; ses `arguments` ; `require`, les valeurs exigées de sa réponse, chacune avec la phrase qui
+ * refuse l'appel ; `show`, ses champs montrés, nommés une fois par fonction. `notFound: "empty"` : le service répond 404
+ * quand il n'a rien à lister, et ce statut vaut une liste vide ; pour une lecture qui ne montre que des champs `list`.
+ */
+export type ConnectorConfirmRead = {
+  readonly function: string
+  readonly arguments: Readonly<Record<string, ConnectorConfirmSource>>
+  readonly require?: readonly ConnectorConfirmCondition[]
+  readonly show: Readonly<Record<string, ConnectorConfirmField>>
+  readonly notFound?: "empty"
+}
+
+/**
+ * Les plafonds d'une sorte d'envoi, par compte hébergé, sur vingt-quatre heures glissantes : `perDay`, tous destinataires
+ * réunis (0 ferme la sorte) ; `perTargetPerDay`, vers un même destinataire ; `afterLinkMs`, l'attente après chaque
+ * branchement ou reconnexion du compte chez le tiers.
+ */
+export type ConnectorSendLimit = { readonly perDay: number; readonly perTargetPerDay?: number; readonly afterLinkMs?: number }
+
+/**
+ * Les plafonds d'envoi d'un connecteur (`connecteurs-et-comptes.md` § Plafonds d'envoi) : `intervalMs`, l'écart entre deux
+ * envois du compte, toutes sortes réunies ; `kinds`, une entrée par sorte que nomment ses fonctions (`send.kind`). L'hôte
+ * change chaque valeur au démarrage (`registerConnectors`, `sendLimits`).
+ */
+export type ConnectorSendLimits = { readonly intervalMs?: number; readonly kinds: { readonly [kind: string]: ConnectorSendLimit } }
+
+/**
+ * Un envoi direct depuis le compte hébergé d'une personne : sa sorte, plafonnée par `sendLimits`, et `target`, l'argument
+ * qui nomme la conversation ou le destinataire (un texte requis), exigé quand sa sorte a un `perTargetPerDay`. Un appel est un envoi. `messageId` : le chemin pointé de
+ * l'identifiant du message dans la réponse, gardé dans la liste des envois de la personne.
+ */
+export type ConnectorSend = { readonly kind: string; readonly target?: string; readonly messageId?: string }
+
 export type ConnectorFunctionDefinition = {
   /** `<connecteur>.<fonction>`. */
   readonly name: string
@@ -546,12 +610,26 @@ export type ConnectorFunctionDefinition = {
    * lui ni chez nous. `read` l'exécute (`runsByRead`) ; absente, la fonction ne court que par `call`.
    */
   readonly freeRead?: true
+  /** Présente sur une fonction sensible qui envoie vers une messagerie hébergée : chaque appel se plafonne (`send-limits.ts`). */
+  readonly send?: ConnectorSend
+  /**
+   * Sans plafond : `true`, la fonction sensible envoie à quelqu'un, donc jamais dans une organisation qui pseudonymise ;
+   * `false`, elle n'envoie rien à personne. Jamais avec `send`. Chaque fonction sensible d'un connecteur
+   * `accountsNeverShared` porte `send` ou `sends` (`functionSendProblem`).
+   */
+  readonly sends?: boolean
   /**
    * La confirmation d'une fonction sensible : le gabarit du récapitulatif, avec des `{argument}` ; ou `by: "host"`, les
    * deux temps de l'API elle-même (profil hôte de la lib, règle 26 de la fabrique), réservés aux fonctions de l'API d'un
-   * hôte (`host-api/`) et refusés par `registerConnectors`.
+   * hôte (`host-api/`) et refusés par `registerConnectors`. `reads` : ce que le moteur lit chez le service avant de demander
+   * l'accord, trois lectures au plus, dans l'ordre (`confirm-read.ts`).
    */
-  readonly confirm?: { readonly summary: string; readonly by?: never } | { readonly by: "host"; readonly summary?: never }
+  readonly confirm?: { readonly summary: string; readonly reads?: readonly ConnectorConfirmRead[]; readonly by?: never } | { readonly by: "host"; readonly summary?: never; readonly reads?: never }
+  /**
+   * Ce que le paquet doit savoir tenir pour servir la fonction, posé par la fabrique du dépôt `connectors` : `confirm.reads`,
+   * `accountsNeverShared`. Une valeur que le paquet ne tient pas refuse la fonction (`functionKeysProblem`).
+   */
+  readonly requires?: readonly string[]
 }
 
 /**
@@ -608,6 +686,14 @@ type ConnectorShared = {
   readonly baseUrls?: ConnectorUrlsBySetting
   /** Présente pour un compte rattaché chez un tiers qui héberge les comptes de ses utilisateurs. */
   readonly accountIdentity?: ConnectorAccountIdentity
+  /**
+   * `true` : chaque compte de ce connecteur est personnel et ne se partage jamais (`droits-d-acces.md` § Compte jamais
+   * partagé). Ni compte d'équipe ni d'organisation, aucune règle d'accès posée sur un compte, et à l'appel la seule
+   * personne à qui est le compte, une règle déjà en base comprise. Absente : le partage reste ouvert.
+   */
+  readonly accountsNeverShared?: true
+  /** Présents si et seulement si une fonction déclare `send`. */
+  readonly sendLimits?: ConnectorSendLimits
   readonly settings?: readonly ConnectorSetting[]
   readonly timeoutMs: number
   readonly queryArrays?: "repeat" | "brackets" | "comma"

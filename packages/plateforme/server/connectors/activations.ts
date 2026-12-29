@@ -11,7 +11,7 @@
 import { connectorRefSchema, type DeactivationImpact, type OrgConnector } from "../../schemas"
 import { ACCESS_LEVELS, accountLevels, administratorNames, isOrgAdmin, nodeLevels, type AccessLevel, type AccountLevel } from "../access"
 import type { CatalogFunction } from "../catalog/define"
-import { declaredConnector, type ConnectorScope } from "../catalog/connector-source"
+import { accountsNeverShared, declaredConnector, type ConnectorScope } from "../catalog/connector-source"
 import { ACT_SUFFIX, catalogFunctions, instanceScope, NATIVE_CONNECTOR } from "../catalog/registry"
 import type { PlatformDb } from "../db"
 import { memberDirectory, type DirectoryEntry } from "../directory"
@@ -140,6 +140,7 @@ function connectorView(
     functions: functions.map((fn) => ({ name: fn.name, class: fn.class })).sort((a, b) => a.name.localeCompare(b.name)),
     closedBy: closed && row !== null ? closer(row.closed_by) : null,
     accountModes: creatableModes(connector),
+    ...(accountsNeverShared(connector) ? { accountsNeverShared: true as const } : {}),
   }
 }
 

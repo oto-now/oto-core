@@ -61,6 +61,15 @@ export async function seedEveryTable(fx: SqlFixtures, org: SqlReferenceOrg, staf
     insert into platform.hosted_link_requests (org_id, user_id, connector, kind, expires_at)
     values (${org.org.id}, ${claire.id}, 'mail', 'create', ${inMinutes(30)})`
   await admin`
+    insert into platform.connector_sends (id, org_id, user_id, account_id, connector, linked_id, function, kind, target_digest, reserved_at)
+    values (gen_random_uuid(), ${org.org.id}, ${claire.id}, ${account}, 'mail', 'linked', 'mail.send', 'reply', 'x', now())`
+  // Un accord donné avant un branchement : il survit à l'organisation, la suite l'efface (`forgetAgreementsOf`).
+  const version = `t${hex(4)}`
+  await admin`insert into platform.terms_texts (connector, version, content) values ('mail', ${version}, '{}'::jsonb)`
+  await admin`
+    insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks, locale)
+    values (${claire.id}, ${claire.email}, ${org.org.id}, 'mail', ${version}, '{read}', 'fr')`
+  await admin`
     insert into platform.sim_outbox (org_id, account_id, connector, function, payload, created_by)
     values (${org.org.id}, ${account}, 'mail', 'mail.create_draft', ${admin.json({ to: "x@example.invalid" })}, ${claire.id})`
   // Un travail en tâche de fond (fonctions longues) : écrit par le serveur seul, son résultat chiffré (factice ici).

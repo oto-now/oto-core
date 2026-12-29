@@ -22,7 +22,8 @@ import { storeTransitFile } from "../../packages/plateforme/server/files/transit
 import { callFunction } from "../../packages/plateforme/server/function-call"
 import { resolveIdentity, type Identity } from "../../packages/plateforme/server/identity"
 import { runJobs } from "../../packages/plateforme/server/jobs/runner"
-import { describedConnector } from "../factories/described-connector"
+import { registerOrgLimits } from "../../packages/plateforme/server/limits"
+import { describedConnector, fakeHostedLinks, HOSTED_TERMS, hostedConnector } from "../factories/described-connector"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
 import { createSqlFixtures, SQL_SKIP_REASON, sqlConfigured, testAdminSql, type SqlFixtures, type SqlReferenceOrg } from "../helpers/sql"
@@ -422,5 +423,38 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const [line] = (await journalOf(waiting)).filter((one) => one.method === "job")
     expect(line.args._cost).toBeUndefined()
     expect(line.error).toContain("internal: Job")
+  })
+
+  it("should check the seat of a hosted account again when its job runs, and send nothing once the seat is gone", async () => {
+    // Le même nom de connecteur, à compte rattaché et à sièges ; les cas suivants redéclarent le leur (`beforeEach`).
+    const hosted = hostedConnector(CONNECTOR)
+    const functions = hosted.functions.map((fn) => (fn.name === `${CONNECTOR}.get_company` ? { ...fn, background: true as const, timeoutMs: 10_000 } : fn))
+    registerConnectors([{ ...hosted, functions }], { hostCredentials: { [CONNECTOR]: () => ({ api_key: "k" }) }, hostedLinks: { [CONNECTOR]: fakeHostedLinks().port }, hostedTerms: { [CONNECTOR]: HOSTED_TERMS }, backgroundRunner: "process" })
+    let max = 1
+    registerOrgLimits({ read: () => ({ host_seats_max: { [CONNECTOR]: max } }) })
+    const [linked] = await fx.admin<{ id: string; label: string }[]>`
+      insert into platform.accounts (org_id, connector, owner_kind, owner_user_id, label, mode, status, linked_id)
+      values (${o.org.id}, ${CONNECTOR}, 'user', ${o.people.claire.id}, ${`Rattaché ${hex(3)}`}, 'reel', 'active', ${`acc-${hex(4)}`}) returning id, label`
+    try {
+      await fx.admin`insert into platform.connector_seats (org_id, connector, user_id) values (${o.org.id}, ${CONNECTOR}, ${o.people.claire.id})`
+      const queue = async () => queued(await call(claire, { function: `${CONNECTOR}.get_company`, arguments: {}, account: linked.label }))
+      await queue()
+      await runJobs({ limit: 5 })
+      expect(sent).toHaveLength(1)
+      // Le plafond passe à 0 entre la mise en file et l'exécution.
+      const job = await queue()
+      max = 0
+      await runJobs({ limit: 5 })
+      expect(sent).toHaveLength(1)
+      expect((await jobRow(job)).state).not.toBe("queued")
+      const refused = await refusal(readJob(claire, job))
+      expect([refused.code, refused.message]).toEqual(["forbidden", expect.stringContaining("You have no seat for Hosted Crm")])
+    } finally {
+      registerOrgLimits(null)
+      await fx.admin`delete from platform.accounts where id = ${linked.id}`
+      // Un compte rattaché supprimé laisse son identifiant à supprimer chez le tiers.
+      await fx.admin`delete from platform.hosted_releases where connector = ${CONNECTOR}`
+      await fx.admin`delete from platform.connector_seats where org_id = ${o.org.id} and connector = ${CONNECTOR}`
+    }
   })
 })

@@ -10,6 +10,8 @@ import { isJsonObject } from "../json"
 import { isLinkOrigin } from "../../schemas/link-origin"
 import { isConsentBinding, PRIVATE_KEY } from "../private-connectors/binding"
 import type { ConnectorAccessFields, ConnectorDefinition, ConnectorFunctionDefinition, ConnectorView, HostCredentialReader, HostedLinkProvider, OAuthApplication } from "./definition"
+import { checkedHostedTerms, type HostedTerms } from "./hosted-terms-declaration"
+import type { HostSendLimits } from "./send-declaration"
 import { addressProblem, citesIdentity, type AddressSpec } from "./settings"
 
 const HOLDERS = ["account", "host"]
@@ -80,6 +82,17 @@ export type HostOptions = {
    */
   hostedLinks?: Readonly<Record<string, HostedLinkProvider>>
   /**
+   * Le texte à accepter avant le branchement hébergé d'un connecteur à `accountIdentity`, par nom de connecteur : écrit
+   * par l'hôte, en français et en anglais. Exigé avec `hostedLinks` : sans lui, la déclaration est refusée. Sans l'accord
+   * à sa version courante, aucun lien du tiers n'est créé.
+   */
+  hostedTerms?: Readonly<Record<string, HostedTerms>>
+  /**
+   * Les plafonds d'envoi que l'hôte change, par nom de connecteur, sans nouvelle version du connecteur : chaque valeur
+   * donnée remplace celle de sa déclaration (`sendLimits`), les autres restent.
+   */
+  sendLimits?: Readonly<Record<string, HostSendLimits>>
+  /**
    * L'origine de retour commune des consentements (`https://app.example.com`), pour un hôte dont chaque organisation a
    * son adresse : le tiers renvoie tout consentement à un connecteur de l'instance à `<origine>/api/platform/connector-consent/return`, la seule
    * adresse de retour à déclarer par application OAuth, d'où le navigateur repart vers l'adresse de l'organisation
@@ -110,8 +123,8 @@ export function consentReturnOriginProblem(value: unknown): string | null {
     : "consentReturnOrigin must be an origin, such as https://app.example.com: a scheme https (http on the local machine only), a host, an optional port, nothing else."
 }
 
-/** Ce que l'hôte fournit à un connecteur : son application OAuth, le lecteur de ses champs, le port de son branchement. */
-export type HostGiven = { application: OAuthApplication | null; hostCredentials: HostCredentialReader | null; hostedLinks: HostedLinkProvider | null }
+/** Ce que l'hôte fournit à un connecteur : son application OAuth, le lecteur de ses champs, le port de son branchement et le texte à accepter avant. */
+export type HostGiven = { application: OAuthApplication | null; hostCredentials: HostCredentialReader | null; hostedLinks: HostedLinkProvider | null; hostedTerms: HostedTerms | null }
 
 /**
  * Les accès d'une définition que `registerConnectors` n'a pas encore contrôlée : ceux de `accesses`, ou le connecteur
@@ -121,10 +134,10 @@ const accessesOf = (definition: ConnectorDefinition | undefined): readonly Parti
   definition === undefined ? [] : Array.isArray(definition.accesses) ? definition.accesses : [definition]
 
 /**
- * Les lecteurs des champs de l'hôte et les ports du branchement hébergé, contrôlés : chacun d'un connecteur déclaré qui
+ * Les lecteurs des champs de l'hôte, les ports du branchement hébergé et les textes à accepter avant lui, contrôlés : chacun d'un connecteur déclaré qui
  * déclare un champ `holder: host` (un lecteur, une fonction) ou une `accountIdentity` (un port, ses trois méthodes).
  */
-export function checkedHostGifts(definitions: readonly ConnectorDefinition[], options: HostOptions): { readers: Map<string, HostCredentialReader>; ports: Map<string, HostedLinkProvider> } {
+export function checkedHostGifts(definitions: readonly ConnectorDefinition[], options: HostOptions): { readers: Map<string, HostCredentialReader>; ports: Map<string, HostedLinkProvider>; terms: Map<string, HostedTerms> } {
   const readers = new Map<string, HostCredentialReader>()
   for (const [name, reader] of Object.entries(options.hostCredentials ?? {})) {
     const definition = definitions.find((candidate) => candidate.name === name)
@@ -142,7 +155,7 @@ export function checkedHostGifts(definitions: readonly ConnectorDefinition[], op
     }
     ports.set(name, port)
   }
-  return { readers, ports }
+  return { readers, ports, terms: checkedHostedTerms(definitions, ports.keys(), options.hostedTerms) }
 }
 
 const filled = (value: unknown): value is string => typeof value === "string" && value.trim() !== ""

@@ -26,6 +26,9 @@ export const PARTAGE = {
   ajouter: "Ajouter une personne ou une équipe",
   suggestions: "Personnes et équipes",
   rienTrouve: "Aucune personne ni équipe de ce nom.",
+  /** La liste ouverte sans saisie : tout le monde est déjà ajouté ; ou elle ne montre pas tout. */
+  plusPersonne: "Personne d'autre à ajouter.",
+  taperUnNom: "Tapez un nom pour trouver les autres.",
   equipe: (nom: string) => `Équipe ${nom}`,
   vous: "vous",
   accesDe: (nom: string) => `Accès de ${nom}`,

@@ -16,7 +16,7 @@ sans étape de build, sous licence MIT.
 | `api/` | `@otomata_tech/oto_platform/api` | Route handlers `/api/platform/*` : adaptateurs des services |
 | `server/` | `@otomata_tech/oto_platform/server` | Services : la seule porte d'écriture (Zod → droits → écriture → journal) |
 | `migrations/` | `@otomata_tech/oto_platform/migrations/*` | SQL du schéma `platform`, additif, copié par l'application hôte |
-| `cli/` | commande `oto-platform` | Copie et contrôle des migrations dans l'application hôte ; préparation d'une base (`db prepare`) ; bundle du widget avec les vues de l'ERP (`widgets build`) ; purge du journal (`journal purge`) ; purge des fichiers en transit échus (`transit purge`) ; email groupé des commentaires (`comments notify`) ; suppression, export et import d'une organisation (`org delete`, `org export`, `org import`) ; purge d'une version de connecteur privé (`private-connector purge-version`) |
+| `cli/` | commande `oto-platform` | Copie et contrôle des migrations dans l'application hôte ; préparation d'une base (`db prepare`) ; bundle du widget avec les vues de l'ERP (`widgets build`) ; purge du journal (`journal purge`) ; lecture des accords donnés avant un branchement et leur compte (`agreements read`, `agreements count`) ; purge des fichiers en transit échus (`transit purge`) ; email groupé des commentaires (`comments notify`) ; suppression, export et import d'une organisation (`org delete`, `org export`, `org import`) ; purge d'une version de connecteur privé (`private-connector purge-version`) |
 | `widgets/` | `@otomata_tech/oto_platform/widgets` | Widget routeur dans la conversation (sources construites par Vite) ; l'export ne porte que les types d'une vue de l'ERP (`ErpView`, `ErpViewProps`) |
 
 ## Règle de dépendance entre faces
@@ -423,7 +423,8 @@ d'identité de l'hôte dans une version prochaine, qui en portera le guide compl
 Une personne se supprime par l'outillage : `select platform.forget_user('<id>');`, par le rôle
 d'administration de la base (sur Supabase, la clé de service), retire ce qui lui appartient dans
 `platform` (appartenances, accès, espace personnel) et efface son identifiant des lignes qu'elle a
-écrites, avant la suppression de son compte chez l'émetteur ; ses limites sont dans
+écrites, avant la suppression de son compte chez l'émetteur ; ses accords donnés avant de brancher un compte restent
+jusqu'à cinq ans après le débranchement ; ses limites sont dans
 `migrations/README.md` (« Supprimer une personne »).
 
 ## Fonctions métier
@@ -458,6 +459,10 @@ les fonctions natives, sans outil de plus. Un besoin nouveau devient une fonctio
   rend autre chose, rien ne court. Il ne cite donc ni l'heure ni un compteur qui change sans que le geste change, et n'a
   aucun effet. Il est montré entier, ou l'appel est refusé au-delà de 45 000 caractères. `next` ne cite que des
   fonctions du catalogue ; une fonction sensible n'y est jamais proposée.
+- **Après un effet au dehors** : un refus nommé (`PlatformError` autre que `internal` et `upstream_error`) dit que rien n'a été fait, et le
+  jeton redevient utilisable. Une fois qu'elle a pu agir (un envoi parti, une écriture reçue), une fonction lève donc une
+  panne (toute autre erreur, ou `internal`), ou un refus qui porte `may_be_done: true` dans ses précisions : le jeton reste
+  pris, et l'assistant sait que l'action a pu aboutir. Les contrôles qui refusent passent avant l'effet.
 - **Refus** : une liste mal déclarée lève `CatalogRegistrationError` au chargement de la route, et
   rien n'est inscrit.
 - **Exécution sous le jeton de l'appelant** : `run(ctx, args)` reçoit des arguments validés et
@@ -745,6 +750,61 @@ registerConnectors([messagerie.connector], {
   l'organisation apporte sa propre clé ne passe pas par ce lecteur.
 - **Appel** : la personne n'a pas à nommer son compte rattaché, son appel le prend ; elle peut le partager comme
   tout compte personnel (qui le reçoit le nomme dans `account`).
+- **Texte à accepter, obligatoire** : chaque connecteur de `hostedLinks` exige son `hostedTerms: { messagerie: { version: "2026-12",
+  title?: { fr, en }, text: { fr, en }, checks: [{ id: "read", label: { fr, en } }], button?: { fr, en } } }` ; sans lui,
+  `registerConnectors` lève et **l'application ne démarre pas**. `startHostedLink` attend `terms: { version, locale, checks }`, la
+  version courante et toutes les cases, sinon `forbidden`, raison `terms_required`, avec l'adresse de la page de connexion
+  du paquet, qui montre le texte. Si vous avez votre propre écran, menez-y (`details.url`). Une
+  réactivation l'exige aussi (`enableAccount(db, identity, input, { origin })`, l'origine servant à bâtir cette adresse).
+- **Comptes déjà branchés** : ils continuent de servir sans l'accord à la version courante. L'écran Connecteurs le rappelle à
+  leur personne (`AccountView.termsPending`), qui accepte sur la page de connexion sans rien reconnecter
+  (`acceptHostedTerms(db, identity, { connector, terms }, { origin })`, ou `POST /api/platform/hosted-link/terms`), pour ses
+  seuls comptes. Combien restent : `oto-platform agreements count --by <email> --connector messagerie --version 2026-12`.
+- **Dire si une fonction envoie** : une fonction sensible porte `send: { kind, target?, messageId? }` (envoi plafonné, depuis
+  un compte hébergé jamais partagé), `sends: true` (elle envoie à quelqu'un, sans plafond) ou `sends: false` (elle n'envoie
+  rien à personne) ; jamais deux. Avec `accountsNeverShared: true`, chaque fonction sensible doit en porter une, et un compte
+  hébergé n'admet pas `sends: true` : sinon `registerConnectors` lève et **l'application ne démarre pas**, avec ce qu'il faut
+  écrire. Une organisation qui pseudonymise refuse `send` et `sends: true` (`forbidden`, raison `pseudonymized_recipient`),
+  comptes partagés compris. Sans marque, un connecteur aux comptes partagés ne change pas. Version à exiger : celle dont le
+  CHANGELOG annonce `sends` ; un paquet plus ancien refuse la fonction au démarrage (`unknown key sends`).
+- **Comparer un numéro avant l'accord** : une lecture d'avant l'accord (`confirm.reads`) peut exiger que le numéro rendu par
+  le service soit celui d'un argument de l'appel : `require: [{ path, sameNumberAs, message }]`. Deux numéros lisibles et
+  différents refusent l'appel. Si l'un des deux manque ou n'est pas un numéro (`…@lid`), le récapitulatif commence par dire
+  que le numéro n'est pas comparé, et l'appel ne court qu'avec le `confirm_token` de ce récapitulatif. `callFunction` avec
+  `confirm: true` lève alors `needs_confirmation` (raison `number_not_compared`) : montrez à la personne le récapitulatif et
+  dites-lui de passer par son assistant ou par le service. Sans `PLATFORM_VAULT_KEY`, aucun jeton n'existe et un tel appel ne
+  part jamais, par l'assistant non plus : posez la clé avant de déclarer une fonction qui compare un numéro.
+- **Plafonds d'envoi** : un connecteur dont des fonctions envoient des messages directs (`send`) porte ses plafonds
+  (`sendLimits`), par compte hébergé et sur vingt-quatre heures glissantes. Changez-les au démarrage, valeur par valeur :
+  `registerConnectors(definitions, { sendLimits: { messagerie: { intervalMs: 20_000, kinds: { reply: { perDay: 50,
+  perTargetPerDay: 20 }, new_conversation: { perDay: 3, afterLinkMs: 86_400_000 } } } } })` ; `perDay: 0` ferme une sorte.
+  `perTargetPerDay` exige que la fonction nomme son destinataire (`send.target`), aussi quand c'est vous qui l'ajoutez. Un
+  numéro écrit avec son indicatif compte pour un, avec ou sans espaces, `+33…` ou `0033…`.
+  Il faut `accountsNeverShared: true` et la clé du coffre. Atteint : `rate_limited`, raison `send_limit`, avec
+  `details.retry_at`. Base : migration `20261229135500_platform_plafonds_d_envoi.sql`, à appliquer avant le code ;
+  `oto-platform journal purge` retire les lignes à leur terme.
+- **Liste des envois** : la personne qui tient le compte lit ses envois dans le détail de son connecteur et par
+  `GET /api/platform/connector-sends/<connecteur>?cursor=…` (`listSends`) ; l'API ne la rend qu'à la personne qui tient le
+  compte : date, compte, fonction, destinataire,
+  identifiant du message, issue, jamais le texte. Une valeur illisible (clé du coffre changée sans `accounts reseal`) est
+  `null`, et `unreadable` la nomme (`target`, `messageId`). Gardés 90 jours : passez `journal purge` chaque jour. Base : migration
+  `20261229143000_platform_liste_des_envois.sql`, à appliquer avant le code.
+- **Changez `version` à chaque changement d'un mot ou d'une case** : le paquet garde le texte exact de chaque version au
+  premier accord donné, et refuse tout branchement (`not_enabled`, `terms_changed`) sous une version gardée dont le texte
+  diffère.
+- **Preuve des accords** : une ligne par accord (personne, adresse, organisation, connecteur, version, cases, langue affichée, dates), gardée
+  cinq ans après le débranchement, même si la personne ou l'organisation est supprimée ; trente jours si rien n'a été
+  branché. `oto-platform journal purge`, dans votre tâche planifiée, efface à terme, sans option de plus. Pour lire :
+  `oto-platform agreements read --by <email de l'équipe plateforme> --person <email ou id>` (ou `--org <slug ou id>`), tracé au
+  journal de l'équipe plateforme. Dites cette durée aux personnes. Base : migrations `20261229134500_platform_texte_accepte.sql`
+  puis `20261229135000_platform_journal_des_accords.sql`, à appliquer avant le code.
+- **Jamais partagé** : `accountsNeverShared: true` dans la description (`{ ...messagerie.connector, accountsNeverShared:
+  true }`) rend ses comptes strictement personnels : ni compte d'équipe ni d'organisation, aucune règle d'accès, et seule
+  la personne du compte s'en sert, même si une règle existe déjà. Chaque fonction sensible dit alors si elle
+  envoie (« Dire si une fonction envoie »). Un administrateur voit que le compte existe
+  (`listUnsharedAccounts`) et peut le débrancher (`disableAccount`). Refusée avec le mode `byo_org`. Base : migration
+  `20261229134000_platform_debranchement_d_un_compte.sql`, à appliquer avant le code. Écrite dans votre code, cette clé
+  exige la version du paquet dont le CHANGELOG l'annonce : un paquet plus ancien l'ignore sans le dire.
 - **Base** : migration `20261017090000_platform_comptes_rattaches.sql`.
 
 - **Sonde** : `probeAccount(db, identity, { account_id })` joue la sonde du connecteur (`probe`) sur un compte, pour
@@ -765,7 +825,7 @@ registerConnectors([messagerie.connector], {
   retirée de la cible et du message d'erreur.
 - **Contenu des fichiers** : `registerDataPolicy({ fileContents: "metadata" })` (ou une fonction de l'organisation)
   fait refuser `read {file}` à l'assistant (`file_contents_withheld`) ; nom, taille et type restent servis.
-- **Rétention** : migration `20261019100000_platform_retention.sql`, puis, de votre tâche planifiée, sur la connexion
+- **Rétention** : migration `20261019100000_platform_retention.sql`, puis, de votre tâche planifiée, chaque nuit, sur la connexion
   d'administration : `pnpm exec oto-platform journal purge --journal-days 365 --feedback-days 730 --usage-months 12`,
   l'URL dans `PLATFORM_ADMIN_DATABASE_URL` (journal et journal de l'équipe plateforme ; tickets `feedback` ; détail du
   grand livre de votre clé, migration `20261217105132`). Sans durée, rien n'est purgé.
@@ -789,7 +849,7 @@ registerConnectors([messagerie.connector], {
 - **Suppression d'une organisation** : `pnpm exec oto-platform org delete --org <slug>` (URL dans
   `PLATFORM_ADMIN_DATABASE_URL`) compte ce qui partirait ; `--yes --by <email>` (un membre de l'équipe plateforme) supprime ses objets du stockage
   (les cinq variables `PLATFORM_STORAGE_*`, ou `--without-storage`), puis toutes ses lignes ; ses lignes du journal de
-  l'équipe plateforme restent, anonymisées. Relancez la même commande après un échec.
+  l'équipe plateforme restent, anonymisées, et les accords donnés avant un branchement restent tels quels jusqu'à leur terme, comptés à part. Relancez la même commande après un échec.
 - **Export complet d'une organisation** : `pnpm exec oto-platform org export --org <slug> --out <dossier> --by <email>
   --public-key <clé.asc> --contact <votre adresse>` écrit `organisation.tar.gpg`, ses données et ses fichiers joints en JSON lisible sans oto,
   chiffrés vers la clé publique OpenPGP du destinataire, qui l'ouvre par `gpg -d organisation.tar.gpg | tar x`. Les
@@ -864,7 +924,10 @@ registerConnectors([messagerie.connector], {
 
 Les noms, courriels, téléphones et adresses des personnes que vous déclarez partent vers l'assistant en jetons
 (`client#7k2m9q4x1b3nd`) : résultats et refus des outils MCP, prompts, MCP admin. Le journal et les retours les
-gardent pseudonymisés à l'écriture. Les écrans, l'API et `callFunction` restent en clair.
+gardent pseudonymisés à l'écriture. Les écrans, l'API et `callFunction` restent en clair. Une fonction qui porte un
+plafond d'envoi (`send`, un message direct depuis un compte hébergé) y est refusée (`forbidden`, raison
+`pseudonymized_recipient`), `callFunction` compris : la personne envoie depuis le service lui-même. L'accord des autres
+envois se donne sur des jetons ; le récapitulatif dit où vérifier le vrai destinataire.
 
 - **Clé** : `PLATFORM_PSEUDONYM_KEY`, 32 octets en base64 (`openssl rand -base64 32`), dans l'environnement serveur
   seulement. Absente, mal écrite ou changée (chaque organisation garde un témoin de la clé), tout appel MCP d'une
@@ -994,7 +1057,8 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
   désigner : `assignConnectorSeat`, `admin/connector-seats/<connecteur>`, l'écran Connecteurs ou, pour l'équipe plateforme,
   `admin_connector assign_seat` du MCP admin ; `removeConnectorSeat` désactive ses
   comptes du connecteur et rend les identifiants à supprimer chez le tiers, `releasedLinkedIds` ; seule une personne
-  désignée, parmi les `max` premières, branche, relie au retour ou réactive un compte de ce connecteur, sinon
+  désignée, parmi les `max` premières, branche, relie au retour ou réactive un compte de ce connecteur, et chaque appel
+  servi par son compte le vérifie (le plafond est relu chez l'hôte à chaque appel de ce connecteur : `read` doit être rapide), sinon
   `forbidden`, `details: { reason: "seat_required", administrators }` ; une clé qui nomme un
   autre connecteur refuse comme une valeur hors schéma : un hôte qui pose `host_seats_max` appelle donc
   `registerConnectors` avant, au même chargement, sinon chaque geste bridé de l'organisation refuse en `internal` ;

@@ -31,7 +31,8 @@ import type { OrgLimits } from "../../packages/plateforme/schemas"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
 import { resolveIdentity, type Identity } from "../../packages/plateforme/server/identity"
-import { describedConnector, fakeHostedLinks, hostedConnector } from "../factories/described-connector"
+import { describedConnector, fakeHostedLinks, HOSTED_TERMS, hostedConnector } from "../factories/described-connector"
+import { forgetAgreements, giveAgreement } from "../helpers/accords"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
 import { createLocalFixtures, type LocalFixtures } from "../helpers/session-locale"
@@ -139,6 +140,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     registerConnectors([hostedConnector(CONNECTOR), describedConnector(KEYED)], {
       hostCredentials: { [CONNECTOR]: () => ({ api_key: KEY }) },
       hostedLinks: { [CONNECTOR]: fakeHostedLinks().port },
+      hostedTerms: { [CONNECTOR]: HOSTED_TERMS },
     })
     fx = createLocalFixtures()
     await fx.admin`insert into platform.connectors (name, label) values (${CONNECTOR}, 'Hosted Crm'), (${KEYED}, 'Crm')`
@@ -164,6 +166,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     try {
       // Les identifiants que la suppression des organisations de test a mis en attente de suppression chez le tiers.
       await admin`delete from platform.hosted_releases where connector in ${admin([CONNECTOR, KEYED])}`
+      await forgetAgreements(admin, CONNECTOR)
       await admin`delete from platform.connectors where name in ${admin([CONNECTOR, KEYED])}`
     } finally {
       await admin.end({ timeout: 5 })
@@ -370,6 +373,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     await link(o.org.id, claire, other)
     for (const person of [lea, claire]) await removeConnectorSeat(ada().db, ada().identity, { connector: CONNECTOR, userId: person.id })
     const [{ id }] = await fx.admin<{ id: string }[]>`select id from platform.accounts where org_id = ${o.org.id} and linked_id = ${linked}`
+    await giveAgreement(fx.admin, id)
     const hers = as(lea)
     await fx.admin`insert into platform.connector_activations (org_id, connector) values (${o.org.id}, ${CONNECTOR}) on conflict do nothing`
 

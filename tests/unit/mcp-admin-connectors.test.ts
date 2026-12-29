@@ -14,7 +14,7 @@ import { defineErpFunction, registerFunctions } from "../../packages/plateforme/
 import { catalogFunctions } from "../../packages/plateforme/server/catalog/registry"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import { listAccountRules } from "../../packages/plateforme/server/rules"
-import { describedConnector } from "../factories/described-connector"
+import { asNeverShared, describedConnector, hostedConnector } from "../factories/described-connector"
 import { adminTree, codes, connectAdminMcp, NODES, ORGS, PERSONS, TEAMS, type AdminPerson } from "../helpers/mcp-admin"
 import { seedAdminFixture, type AdminFixtureSql } from "../helpers/mcp-admin-sql"
 import type { Row, Tables } from "../helpers/simulated-db"
@@ -482,6 +482,70 @@ describe.skipIf(!sqlConfigured)(portable("admin_connector of the admin MCP (E08-
         `No account of a former member labelled Mail Direction in ${acme}. Accounts of former members: none.`,
       )
       expect(await statusOf(accountId(3))).toBe("active")
+    })
+  })
+
+  describe("admin_connector add_account_rule on the personal hosted account of another person", () => {
+    it("should set nothing, even for an administrator whom a rule lets manage it", async () => {
+      registerConnectors([hostedConnector("personal")])
+      await seed.admin`insert into platform.connectors (name, label) values ('personal', 'Hosted Crm') on conflict do nothing`
+      const [{ id }] = await seed.admin<{ id: string }[]>`
+        insert into platform.accounts (org_id, connector, owner_kind, owner_user_id, label, mode)
+        values (${admin.orgs.acme.id}, 'personal', 'user', ${admin.persons.claire.id}, 'Compte de Claire', 'reel') returning id`
+      undo.push(() => seed.admin`delete from platform.accounts where id = ${id}`)
+      await seed.admin`insert into platform.access_rules (org_id, account_id, subject_org, level) values (${admin.orgs.acme.id}, ${id}, true, 'manage')`
+      const { connector } = await session()
+      expect((await connector({ op: "add_account_rule", account: "Compte de Claire", subject: "team:conseil", level: "read" })).text).toBe(
+        "Only the person of account « Compte de Claire » can share it: it is their own account at Hosted Crm.",
+      )
+      expect(await seed.admin`select 1 from platform.access_rules where account_id = ${id}`).toHaveLength(1)
+    })
+  })
+
+  describe("admin_connector accounts that are never shared", () => {
+    const NEVER = "never"
+    /** Le compte de Claire pour un connecteur dont les comptes ne se partagent jamais, une règle ancienne posée dessus. */
+    async function neverShared(): Promise<string> {
+      registerConnectors([asNeverShared(hostedConnector(NEVER))])
+      await seed.admin`insert into platform.connectors (name, label) values (${NEVER}, 'Hosted Crm') on conflict do nothing`
+      const [{ id }] = await seed.admin<{ id: string }[]>`
+        insert into platform.accounts (org_id, connector, owner_kind, owner_user_id, label, mode)
+        values (${admin.orgs.acme.id}, ${NEVER}, 'user', ${admin.persons.claire.id}, 'Compte de Claire', 'reel') returning id`
+      undo.push(() => seed.admin`delete from platform.accounts where id = ${id}`)
+      return id
+    }
+
+    it("should list them with their owner and state only, refuse a rule on one, and disable it in two steps, never listing its rules, saying it is not a ban", async () => {
+      const NOT_A_BAN = "This is not a ban: its owner can connect it again. To prevent it, remove their seat (a connector with seats), block never for the organisation (deactivate) or remove the member. Their session stays open at never."
+      const id = await neverShared()
+      const { connector } = await session()
+      const acme = admin.orgs.acme.slug
+      const listed = await connector({ op: "unshared_accounts" })
+      expect(listed.text).toBe(
+        [
+          `Accounts of other members of ${acme} that are never shared: only their owner uses them. You may disable them, never use, read or share them.`,
+          "- Compte de Claire · never · personal, Claire Morel · active",
+        ].join("\n"),
+      )
+      expect((await connector({ op: "accounts" })).text).not.toContain("Compte de Claire")
+      expect((await connector({ op: "account_rules", account: "Compte de Claire" })).text).toMatch(/^No account labelled Compte de Claire/)
+      expect((await connector({ op: "add_account_rule", account: "Compte de Claire", subject: "org", level: "read" })).text).toBe(
+        "Account « Compte de Claire » cannot be shared: accounts of Hosted Crm are personal, and only their owner uses them. No access rule can be set on it; each person connects their own account.",
+      )
+      expect(await seed.admin`select 1 from platform.access_rules where account_id = ${id}`).toHaveLength(0)
+      expect((await connector({ op: "disable_account", account: "compte de claire" })).text).toBe(
+        [
+          `About to disable account Compte de Claire (never, personal, Claire Morel): calls that resolve to it fail from now on. Its secret is kept: only its owner can enable it again from the dashboard's Connectors screen. ${NOT_A_BAN}`,
+          NOTHING("disabled"),
+        ].join("\n"),
+      )
+      expect((await connector({ op: "disable_account", account: "Compte de Claire", confirm: true })).text).toBe(`Account Compte de Claire disabled. ${NOT_A_BAN}`)
+      expect(await seed.admin`select status from platform.accounts where id = ${id}`).toEqual([{ status: "disabled" }])
+    })
+
+    it("should say there is none when no connector declares it", async () => {
+      const { connector } = await session()
+      expect((await connector({ op: "unshared_accounts" })).text).toBe(`${admin.orgs.acme.slug} has no account of another member that is never shared.`)
     })
   })
 

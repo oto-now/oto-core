@@ -23,6 +23,9 @@ const CONCURRENCY = 8
 /** La ligne « organisation supprimée » du journal admin. */
 const DELETION = { method: 'cli', tool: 'org', op: 'delete' }
 
+/** Les tables dont les lignes de l'organisation restent après elle, jusqu'à leur terme. */
+const KEPT = new Set(ORG_TABLES.filter((table) => table.fate === 'kept').map((table) => table.name))
+
 /** Un refus dit à l'opérateur : rien n'est écrit. */
 export class OrgDeleteRefusal extends Error {}
 
@@ -42,7 +45,7 @@ export class OrgDeleteRefusal extends Error {}
  * @param {string} slug
  * @returns {Promise<Target>}
  */
-async function findTarget(sql, slug) {
+export async function findTarget(sql, slug) {
   const [org] = await sql`select id, slug, name from platform.orgs where slug = ${slug}`
   if (org) return { state: 'present', org }
   const [line] = await sql`
@@ -167,7 +170,7 @@ async function deleteRows(sql, { org, staff, started }) {
     // La file des objets à retirer n'a pas de clé vers `orgs`, et la cascade vient d'y mettre les fichiers : le stockage de
     // l'organisation se vide par son préfixe, avant et après cette transaction (`sweepObjects`).
     await tx`delete from platform.file_removals where org_id = ${org.id}`
-    const left = Object.entries(await countOrgRows(tx, org.id)).filter(([, count]) => count > 0)
+    const left = Object.entries(await countOrgRows(tx, org.id)).filter(([name, count]) => count > 0 && !KEPT.has(name))
     if (left.length > 0) throw new Error(`lignes restantes après la suppression, rien n'est supprimé : ${left.map(([name, count]) => `${name} ${count}`).join(', ')}`)
     const line = { user_id: staff, ...DELETION, target: `org:${org.slug}`, args: tx.json({ org_id: org.id }), duration_ms: Date.now() - started }
     await tx`insert into platform.admin_journal ${tx(line)}`
@@ -227,6 +230,7 @@ export function reportLines(report) {
     head,
     ...tables,
     `  admin_journal : ${report.anonymized} ligne(s) ${applied ? 'anonymisée(s), et la ligne « organisation supprimée »' : 'à anonymiser'}`,
+    `  terms_agreements : ${rows.terms_agreements} accord(s) donné(s) avant un branchement ${applied ? 'gardé(s)' : 'à garder'}, avec l'adresse e-mail de leur personne, jusqu'à cinq ans après le débranchement (${applied ? 'écrit à cette date' : 'écrit à la date de la suppression'} pour un compte encore branché)`,
     `  stockage : ${report.objects} objet(s) sous ${org.id}/ et ${TRANSIT_PREFIX}${org.id}/${applied ? ' supprimé(s)' : ''}`,
     `  personnes membres de cette seule organisation : ${report.people} (gardées dans identities ; forget_user pour les oublier)`,
   ]

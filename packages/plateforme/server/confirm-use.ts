@@ -3,7 +3,8 @@
 // juste avant l'exécution (`platform.confirmation_uses` : des empreintes, un état et des dates), puis son issue s'inscrit ;
 // un jeton pris ne relance rien, et le refus dit ce que l'on sait de son appel. Sans ce module, un même jeton ferait partir
 // deux fois le même envoi. Un appelant de confiance (`callFunction`, l'exécutant des travaux) et un hôte sans clé gardent
-// `confirm: true`, sans jeton ni prise.
+// `confirm: true`, sans jeton ni prise, sauf quand un numéro n'a pas pu être comparé : rien ne prouve alors qu'une personne
+// a lu le récapitulatif qui le dit, et rien ne court.
 import { createHash } from "node:crypto"
 import type { FunctionOrigin, FunctionSummary } from "./catalog/define"
 import { callDigest, issueToken, tokenVerdict, warnKeyless, type ConfirmBinding } from "./confirm-token"
@@ -22,10 +23,13 @@ export type Agreement = { token: string; call: string; prior: string | null }
 /** Ce que montre un récapitulatif : son texte entier, et `served`, ce qui l'accompagne en champs (équipe, compte). */
 export type Shown = { summary: FunctionSummary; text: string; served: Record<string, unknown> }
 
-/** La décision du premier ou du second temps ; `token` : celui du récapitulatif à servir, nul sans clé ou hors de la porte MCP. */
+/**
+ * La décision du premier ou du second temps ; `token` : celui du récapitulatif à servir, nul sans clé ou hors de la porte MCP ;
+ * `blocked` : la consigne à servir quand `confirm: true` ne fera pas courir cet appel, nul sinon.
+ */
 export type Decision =
   | { confirmed: true; agreement: Agreement | null }
-  | { confirmed: false; summary: FunctionSummary; text: string; token: string | null; earlier: { state: UseState; at: string } | null }
+  | { confirmed: false; summary: FunctionSummary; text: string; token: string | null; earlier: { state: UseState; at: string } | null; blocked: string | null }
 
 const digestOf = (token: string): string => createHash("sha256").update(token, "utf8").digest("hex")
 
@@ -69,15 +73,36 @@ async function readUses(db: PlatformDb, token: string | null, call: string): Pro
   return { own: uses.find((use) => use.same) ?? null, prior: uses.find((use) => !use.same) ?? null }
 }
 
+/** Ce qu'il faut faire d'un appel dont un numéro n'est pas comparé, là où `confirm: true` vaut accord. */
+const WITHOUT_TOKEN = {
+  keyless: "This application gives no confirm_token, because its PLATFORM_VAULT_KEY is not set: the user does it in the service itself, or whoever runs the application sets that key.",
+  server: "The application's own server gets no confirm_token: the user's assistant calls the function without confirm, shows the summary, then calls again with its confirm_token; or the user does it in the service itself.",
+}
+
+/** La consigne d'un tel récapitulatif : `confirm: true` ne le confirme pas. */
+const blockedUntil = (how: string): string => `Nothing was done. Show this to the user, and do not call again with confirm: true: it is refused while a number is not compared. ${how}`
+
+/** Le refus d'un accord par `confirm: true` quand un numéro n'est pas comparé : seul vaut celui donné au récapitulatif qui le dit. */
+function notCompared(names: readonly string[], how: string): PlatformError {
+  return new PlatformError(
+    "needs_confirmation",
+    `Nothing was done: the number in ${names.join(", ")} could not be compared with the one of the service, so confirm: true is not enough; the user approves the summary that says so. ${how}`,
+    { reason: "number_not_compared", arguments: names },
+  )
+}
+
 /**
  * La décision de `call` sur une fonction sensible. Hors de la porte MCP (`byToken` faux) et sans clé, `confirm: true` vaut
  * accord. Sur la porte MCP d'un hôte qui a posé sa clé, seul vaut accord le jeton d'un récapitulatif qui montrerait encore
  * la même chose ; `true`, un jeton échu, retouché, d'un autre appel, ou dont l'appel a été refusé avant d'agir, rendent un
  * récapitulatif et un jeton neufs. Lève `conflict` (`confirm_token_used`) sur un jeton pris, avant de recalculer un
- * récapitulatif que l'appel fait a pu rendre impossible. `show` compose le récapitulatif.
+ * récapitulatif que l'appel fait a pu rendre impossible. `show` compose le récapitulatif ; `reads` : il lit chez le service et
+ * peut refuser l'appel, donc court aussi quand `confirm: true` vaut accord ; un numéro qu'il n'a pas pu comparer
+ * (`notCompared`) refuse alors l'appel (`number_not_compared`), sauf `accepted` : l'accord a déjà été jugé, l'appel vient d'un
+ * jeton pris ou de la file.
  */
 export async function decide(
-  { db, byToken }: { db: PlatformDb; byToken: boolean },
+  { db, byToken, reads, accepted }: { db: PlatformDb; byToken: boolean; reads: boolean; accepted: boolean },
   confirm: boolean | string | undefined,
   binding: ConfirmBinding,
   show: () => Promise<Shown>,
@@ -85,21 +110,47 @@ export async function decide(
   const call = byToken ? callDigest(binding) : null
   if (call === null) {
     if (byToken) warnKeyless()
-    if (confirm === true) return { confirmed: true, agreement: null }
+    // Lue seulement quand un numéro n'est pas comparé : ailleurs, rien ici n'a besoin de la clé.
+    const how = () => WITHOUT_TOKEN[byToken || callDigest(binding) === null ? "keyless" : "server"]
+    if (confirm === true) {
+      const unread = reads ? (await show()).summary.notCompared : undefined
+      if (unread && !accepted) throw notCompared(unread, how())
+      return { confirmed: true, agreement: null }
+    }
     const { summary, text } = await show()
-    return { confirmed: false, summary, text, token: null, earlier: null }
+    return { confirmed: false, summary, text, token: null, earlier: null, blocked: summary.notCompared ? blockedUntil(how()) : null }
   }
   const given = typeof confirm === "string" ? { value: confirm, digest: digestOf(confirm) } : null
   const { own, prior } = await readUses(db, given?.digest ?? null, call)
   if (own && own.state !== "refused") throw alreadyUsed(own)
   const { summary, text, served } = await show()
   const earlier = prior ? { state: prior.state, at: prior.claimed_at.toISOString() } : null
-  if (summary.settled) return { confirmed: false, summary, text, token: null, earlier: null }
+  if (summary.settled) return { confirmed: false, summary, text, token: null, earlier: null, blocked: null }
   const whole = prior ? `${text}\n${earlierLine(prior)}` : text
   const shown = { text: whole, data: summary.data ?? {}, served }
   const verdict = given && !own ? tokenVerdict(given.value, call, shown) : null
   if (given && verdict === "valid") return { confirmed: true, agreement: { token: given.digest, call, prior: prior?.token_digest ?? null } }
-  return { confirmed: false, summary, text: verdict === "changed" ? `${CHANGED}\n\n${whole}` : whole, token: issueToken(call, shown), earlier }
+  return { confirmed: false, summary, text: verdict === "changed" ? `${CHANGED}\n\n${whole}` : whole, token: issueToken(call, shown), earlier, blocked: null }
+}
+
+const NOTHING_SENT = "Nothing was sent. Show this to the user and ask for explicit approval, then call again with confirm: true."
+
+/** La consigne d'un récapitulatif qui porte son jeton : le même appel, `confirm` posé au jeton. */
+function nothingSentUntil(token: string): string {
+  return `Nothing was sent. Show this to the user and ask for explicit approval, then call again with the same arguments and confirm: "${token}".`
+}
+
+/**
+ * Récapitulatif d'une fonction sensible appelée sans accord (H86, N1) : un résultat, pas une erreur,
+ * et rien d'exécuté ; `token`, le jeton qui le confirme, dit dans sa consigne ; `earlier`, l'appel identique déjà confirmé.
+ */
+export function confirmationRequest({ text, summary, token, earlier, blocked }: Extract<Decision, { confirmed: false }>) {
+  return {
+    text: [text, "", token ? nothingSentUntil(token) : (blocked ?? NOTHING_SENT)].join("\n"),
+    summary: summary.data ?? {},
+    ...(earlier ? { already_confirmed: earlier } : {}),
+    ...(token ? { confirm_token: token } : {}),
+  }
 }
 
 /** Prend le jeton, une seule fois quel que soit le nombre d'appels et de processus ; lève sans rien exécuter sinon. */
@@ -124,7 +175,7 @@ async function settle(db: PlatformDb, token: string, state: Exclude<UseState, "r
  * Vrai pour un refus certain : un refus nommé, sans doute sur l'écriture (`write-doubt.ts`). Une panne laisse le doute, et
  * un `upstream_error` aussi hors du moteur des connecteurs, seul à distinguer un refus du tiers d'une réponse perdue.
  */
-function refusedForSure(error: unknown, origin: FunctionOrigin): boolean {
+export function refusedForSure(error: unknown, origin: FunctionOrigin): boolean {
   if (!isPlatformError(error) || error.code === "internal" || error.details?.may_be_done === true) return false
   return error.code !== "upstream_error" || origin === "connecteur"
 }

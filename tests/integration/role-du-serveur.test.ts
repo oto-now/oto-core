@@ -91,7 +91,7 @@ const CALLABLE: Record<string, string> = {
   "platform.staff_org_overview(timestamp with time zone)": "read (platform team): counts only",
   "platform.sweep_node_views(uuid)": "a member sweeps the views older than 90 days (recordNodeView), delay fixed in the base; nothing affirmed",
   "platform.team_from_folder(uuid,uuid,text,text,boolean,uuid[])":
-    "the administrator turns a folder of the organisation into a team (teamFromFolder, 20261229130000): role, folder and contents read in the base under lock; the name and the reading kept are their decision, the contents judged only refuse a change; nothing affirmed",
+    "the administrator turns a folder of the organisation into a team (teamFromFolder, 20261229133900): role, folder and contents read in the base under lock; the name and the reading kept are their decision, the contents judged only refuse a change; nothing affirmed",
   "platform.update_my_profile(uuid,jsonb)": "the person's own profile",
   "platform.usage_authorship(uuid,timestamp with time zone,uuid[],integer)": "read (administrator)",
   "platform.usage_published_weeks(uuid,timestamp with time zone,uuid[])": "read (administrator)",
@@ -123,7 +123,13 @@ const RESERVED: Record<string, string> = {
   "platform.pending_hosted_releases(text)": "the released ids of every organisation, judged on accounts no caller can all see, for the host's server (pendingHostedReleases)",
   "platform.keep_hosted_account(uuid)": "the reactivation of a linked account, decided by the server (enableAccount, keepConsent)",
   "platform.settle_hosted_release(text,text)": "the deletion at the third party done by the host's server, without a caller (settleHostedRelease)",
+  "platform.disconnect_account(uuid)": "the declaration of the connector (accountsNeverShared), which the base does not know: the server alone says that an administrator may disable this account of another member (disableAccount)",
   "platform.release_seat_accounts(uuid,uuid,text)": "the release of ids at the third party, judged on accounts of other organisations the caller cannot see (removeConnectorSeat)",
+  "platform.archive_terms_text(text,text,jsonb)": "the text declared by the host (hostedTerms), kept as proof",
+  "platform.record_terms_agreement(uuid,text,text,text[],text,text)": "the agreement judged by the server against the text declared by the host, and the verified address of the person",
+  "platform.reserve_send(uuid,uuid,text,text,text[],bigint,bigint,integer,integer)": "the limits declared by the connector and the host",
+  "platform.note_send(uuid,text,text)": "the recipient and the message id, sealed by the host",
+  "platform.settle_send(uuid,text)": "the outcome read in the answer of the third party",
   "platform.signup_org(text,text,text,text[])": "the addresses given by the host",
   // Le grand livre de la clé de l'hôte (`20261217105132`) : en session du serveur sans personne seule (42501 sinon).
   "platform.hold_usage(uuid,uuid,uuid,uuid,text,text,text[],numeric[],integer)": "the person, the account and the worst case of a call, decided by the server",
@@ -180,6 +186,11 @@ const UPDATED_BY_SERVER_ONLY: Record<string, string[]> = {
     "token_obtained_at",
     "status_reason",
     "granted_scopes",
+    // Le texte accepté avant un branchement hébergé (`20261229134500`), repris de la demande à la liaison.
+    "terms_version",
+    "terms_accepted_at",
+    // Les accords sous lesquels le compte est branché (`20261229135000`), écrits avec lui.
+    "terms_agreements",
     "label",
     "description",
   ],

@@ -6,6 +6,7 @@
 import { connectorLogoAddress, normalizeTitle, type AccountLevelName, type AccountView, type ConnectorAccountForm, type OrgConnector } from "../../../schemas"
 import { connexionDe, estAMoi, etatDuCompte, faconDuCompte, formulaireDuCompte, sansAcces, type BloqueurDeLOutil, type EtatDuCompte } from "./etat-du-compte"
 import { NIVEAUX_DU_COMPTE } from "./libelles-des-partages"
+import { TEXTE_A_ACCEPTER } from "./texte-a-accepter"
 
 /**
  * Les partages d'un compte, tels que `listAccountRules` les rend : les règles des équipes et des personnes, nommées, et à
@@ -82,9 +83,12 @@ export function adresseDeLaVue(ici: string, vue: VueDesConnecteurs): string {
   return requete ? `${ici}?${requete}` : ici
 }
 
-/** Les comptes dont la page lit les partages : ceux de la personne, que la liste résume, et le compte ouvert s'il le gère. */
+/**
+ * Les comptes dont la page lit les partages : ceux de la personne, que la liste résume, et le compte ouvert s'il le gère ;
+ * jamais un compte qui ne se partage pas (`neverShared`), dont aucune règle ne sert.
+ */
 export function comptesAuxPartagesLus(comptes: readonly AccountView[], moi: string, ouvert: string | null): AccountView[] {
-  return comptes.filter((compte) => compte.viewerLevel === "manage" && (estAMoi(compte, moi) || compte.id === ouvert))
+  return comptes.filter((compte) => compte.viewerLevel === "manage" && !compte.neverShared && (estAMoi(compte, moi) || compte.id === ouvert))
 }
 
 /** Le libellé lisible d'un connecteur : celui de sa déclaration, à défaut son nom technique. */
@@ -121,6 +125,12 @@ export type LigneDeConnecteur = {
 }
 
 const LIBELLES_DES_GESTES = { saisir: "Saisir la clé", remplacer: "Remplacer la clé", connecter: "Connecter", reconnecter: "Reconnecter" } as const
+
+/** La précision de la ligne, et le rappel d'un texte à accepter (`termsPending`), qui ne change ni l'état ni le geste. */
+function precisionDe(etat: EtatDuCompte, compte: AccountView): string | null {
+  const precision = etat.precisionCourte ?? etat.precision
+  return compte.termsPending ? [precision, TEXTE_A_ACCEPTER].filter(Boolean).join(" ") : precision
+}
 
 function gesteDe(etat: EtatDuCompte, compte: AccountView, formulaire: ConnectorAccountForm | undefined): GesteDeLigne | null {
   if (!etat.geste) return null
@@ -177,7 +187,7 @@ export function lignesDesConnecteurs({ comptes, connecteurs, formulaires, partag
         description: compte.description,
         facon: faconDuCompte(formulaire),
         ...accesDe(compte, moi, partages[compte.id]),
-        etat: { mot: etat.mot, precision: etat.precisionCourte ?? etat.precision, point: etat.point },
+        etat: { mot: etat.mot, precision: precisionDe(etat, compte), point: etat.point },
         desactive: eteint(etat),
         geste: gesteDe(etat, compte, formulaire),
         ouverture: adresseDeLaVue(ici, { filtre: vue.filtre, q: vue.q, compte: compte.id }),

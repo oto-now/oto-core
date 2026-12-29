@@ -60,6 +60,10 @@ function dataFields(data: Record<string, unknown> | undefined): Record<string, u
   return null
 }
 
+/** Le refus d'un récapitulatif à approuver qui ne tient pas dans un résultat : jamais coupé. */
+export const summaryTooLong = (): PlatformError =>
+  new PlatformError("too_large", "Nothing was sent: the summary of this call is too long to be shown whole, so it cannot be approved. Shorten its content, or split it into several calls.", { reason: "summary_too_long" })
+
 /**
  * `content` = `[{ type: "text", text }]` et `structuredContent` = `{ ...data, view, text, next_actions }`,
  * le même texte dans les deux. `next_actions` ne propose jamais une fonction sensible. Au-delà de
@@ -81,7 +85,7 @@ export function formatResult(output: ToolOutput, isSensitive: (name: string) => 
   if (output.whole) {
     const alone = { data_omitted: true, text: output.text, next_actions: nextActions }
     if (JSON.stringify(alone).length <= MAX_RESULT_CHARS) return { content: [{ type: "text", text: output.text }], structuredContent: alone }
-    throw new PlatformError("too_large", "Nothing was sent: the summary of this call is too long to be shown whole, so it cannot be approved. Shorten its content, or split it into several calls.", { reason: "summary_too_long" })
+    throw summaryTooLong()
   }
   const notice = `\n\n[Result cut at 45,000 characters. ${output.continuation ?? DEFAULT_CONTINUATION}]`
   const frame = JSON.stringify({ ...data, text: notice, next_actions: nextActions, truncated: true }).length

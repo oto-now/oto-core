@@ -31,6 +31,7 @@ import {
   ACCESS_LEVELS,
   ACCOUNT_LEVELS,
   accountLevel,
+  isOrgAdmin,
   mayCleanDepartedAccount,
   nodeLevel,
   nodeLevels,
@@ -45,7 +46,8 @@ import {
   type Owner,
 } from "./access"
 import { namedAccountRules } from "./account-rule-names"
-import { accountOwner, accountRows, departedAccountRefusal } from "./connectors/account-rows"
+import { accountsNeverShared } from "./catalog/connector-source"
+import { accountOwner, accountRows, departedAccountRefusal, neverSharedRefusal } from "./connectors/account-rows"
 import type { PlatformDb } from "./db"
 import { leadNames, memberDirectory, ruleSubjects, teamsWithLeads } from "./directory"
 import { refuseOwnerTeamBelowOrg, teamPeople } from "./team-people"
@@ -53,6 +55,7 @@ import { changedMeanwhile, inTransaction, invalidInput, isPlatformError, Platfor
 import type { Identity } from "./identity"
 import { parseId, requireAdmin, type Mutation } from "./members"
 import type { Tx } from "./sql"
+import { ownerOnlyShareRefusal, sharedByOwnerOnly } from "./connectors/owner-only-share"
 
 type NodeRef = { id: string; path: string; title: string }
 
@@ -336,18 +339,28 @@ function accountRulesChanged(label: string): string {
  * Le compte de l'organisation et son propriétaire (H67) ; le niveau `needed` exigé de l'appelant, sinon le
  * refus d'`access.ts`. Un compte invisible (niveau 0) répond comme un identifiant inconnu, sans son libellé (H68).
  * `cleanup` : la gestion, ou, sans elle, le droit de l'administrateur sur le compte personnel d'un membre parti
- * (`mayCleanDepartedAccount`), pour en lire et en retirer les partages, jamais pour s'en servir.
+ * (`mayCleanDepartedAccount`), pour en lire et en retirer les partages, jamais pour s'en servir. `share` : la gestion,
+ * pour poser une règle ; un compte jamais partagé (`accountsNeverShared`) la refuse avant tout calcul de niveau
+ * (`never_shared`), à sa personne comme à l'administrateur, qui sait que le compte existe (`listUnsharedAccounts`) ; à un
+ * autre membre, il reste inconnu. `share` refuse aussi le compte personnel hébergé d'une autre personne (`owner_only_share`), même
+ * à qui le gère par une règle ; sans la gestion, le refus reste celui du niveau.
  */
-export async function readAccount({ db, sql }: InOperation, identity: Identity, accountId: string, needed: AccountLevel | "cleanup") {
+export async function readAccount({ db, sql }: InOperation, identity: Identity, accountId: string, needed: AccountLevel | "cleanup" | "share") {
   const unknownAccount = () => new PlatformError("not_found", `Unknown account ${accountId}.`)
   const [row] = await accountRows(sql, identity.org.id, { id: accountId })
   if (!row) throw unknownAccount()
   const { kind, teamId, userId } = accountOwner(row)
   const owner: Owner = { kind, teamId, userId }
+  if (needed === "share" && accountsNeverShared(row.connector) && (isOrgAdmin(identity) || (kind === "user" && userId === identity.user.id))) throw neverSharedRefusal(row)
+  if (needed === "share" && kind === "user" && userId !== identity.user.id && !row.owner_left && sharedByOwnerOnly(row.connector)) {
+    // Le refus du niveau d'abord : qui ne gère pas le compte n'en apprend rien de plus.
+    await readAccount({ db, sql }, identity, accountId, ACCOUNT_LEVELS.manage)
+    throw ownerOnlyShareRefusal(row)
+  }
   const departed = needed === "cleanup" && mayCleanDepartedAccount(identity, { id: row.id, owner, ownerLeft: row.owner_left })
   const level = departed
     ? await accountLevel(db, identity, row.id)
-    : await requireAccountLevel(db, identity, { id: row.id, label: row.label }, needed === "cleanup" ? ACCOUNT_LEVELS.manage : needed).catch((refusal: unknown) => {
+    : await requireAccountLevel(db, identity, { id: row.id, label: row.label }, typeof needed === "string" ? ACCOUNT_LEVELS.manage : needed).catch((refusal: unknown) => {
         throw isPlatformError(refusal) && refusal.code === "not_found" ? unknownAccount() : refusal
       })
   return { id: row.id, label: row.label, owner, ownerLeft: row.owner_left, level, teamId: kind === "team" ? teamId : null }
@@ -376,7 +389,8 @@ export async function listAccountRules(db: PlatformDb, identity: Identity, accou
  * personnel est refusée (`invalid_arguments`, `details.reason` `owner_subject`) : elle ne changerait rien. Toute règle sur
  * le compte personnel d'une personne partie de l'organisation (`owner_left`) est refusée (`forbidden`), quel que soit le
  * niveau de l'appelant, comme les autres gestes sur ce compte (`managedAccount`) : son administrateur en retire les
- * partages (`removeAccountRule`) ou le supprime. Le journal des partages en garde la trace (déclencheur).
+ * partages (`removeAccountRule`) ou le supprime. Aucune règle ne se pose ni ne change sur un compte d'un connecteur dont
+ * les comptes ne se partagent jamais (`forbidden`, `never_shared`) ; une règle ancienne se retire. Le journal des partages en garde la trace (déclencheur).
  */
 export async function setAccountRule(
   db: PlatformDb,
@@ -387,7 +401,7 @@ export async function setAccountRule(
   if (!parsed.success) throw invalidInput(parsed.error)
   const { subject, level } = parsed.data
   return inTransaction(db, "setAccountRule", async (sql) => {
-    const account = await readAccount({ db, sql }, identity, parsed.data.accountId, ACCOUNT_LEVELS.manage)
+    const account = await readAccount({ db, sql }, identity, parsed.data.accountId, "share")
     if (account.ownerLeft) throw departedAccountRefusal("Sharing", account.label)
     if (account.owner.kind === "user" && subject.kind === "user" && subject.id === account.owner.userId) throw ownerRuleRefusal(account.label)
     if (level === "manage") requireAdmin(identity, "grant the manage level")

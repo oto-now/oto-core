@@ -14,10 +14,11 @@ import { connectorAccountForms } from "../../packages/plateforme/server/connecto
 import { registerConnectors, type ConnectorOptions } from "../../packages/plateforme/server/connectors/declaration"
 import type { ConnectorView } from "../../packages/plateforme/server/connectors/definition"
 import { readHostFields } from "../../packages/plateforme/server/connectors/host-fields"
-import { chooseHostedCandidate, hostedCandidates, hostedCreatedAt, hostedRefusal } from "../../packages/plateforme/server/connectors/hosted-link"
+import { chooseHostedCandidate, hostedCandidates, hostedCreatedAt } from "../../packages/plateforme/server/connectors/hosted-link"
+import { hostedRefusal } from "../../packages/plateforme/server/connectors/hosted-refusals"
 import type { Fetch } from "../../packages/plateforme/server/connectors/http"
 import { PlatformError } from "../../packages/plateforme/server/errors"
-import { consentConnector, describedConnector, fakeHostedLinks, hostedConnector, leveledConsentConnector, memoryTokens } from "../factories/described-connector"
+import { consentConnector, describedConnector, fakeHostedLinks, HOSTED_TERMS, hostedConnector, leveledConsentConnector, memoryTokens } from "../factories/described-connector"
 import { loggedText } from "../helpers/logs"
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
@@ -49,7 +50,7 @@ describe("declaring host fields, account identity and act", () => {
   it("should declare a hosted connector with the host's reader and port, and keep them for the call and the link", () => {
     const reader = () => ({ api_key: key() })
     const { port } = fakeHostedLinks()
-    registerConnectors([hostedConnector()], { hostCredentials: { crm: reader }, hostedLinks: { crm: port } })
+    registerConnectors([hostedConnector()], { hostCredentials: { crm: reader }, hostedLinks: { crm: port }, hostedTerms: { crm: HOSTED_TERMS } })
     const declared = declaredConnector("crm")?.accesses[0]
     expect([declared?.hostCredentials, declared?.hostedLinks, catalogFunctions().filter((fn) => fn.connector === "crm")]).toEqual([reader, port, expect.any(Array)])
     expect(catalogFunctions().filter((fn) => fn.connector === "crm")).toHaveLength(6)
@@ -104,7 +105,7 @@ describe("the account form of a connector where each person connects their own",
   // l'écran lui offre « Connecter mon compte », que la 1.8.0 avait retiré avec le formulaire des connecteurs `platform`.
   it("should give a platform-only hosted connector a personal form, ready when the host gives its port", () => {
     const { port } = fakeHostedLinks()
-    registerConnectors([hostedConnector()], { hostCredentials: { crm: () => ({ api_key: key() }) }, hostedLinks: { crm: port } })
+    registerConnectors([hostedConnector()], { hostCredentials: { crm: () => ({ api_key: key() }) }, hostedLinks: { crm: port }, hostedTerms: { crm: HOSTED_TERMS } })
     const form = connectorAccountForms().find((candidate) => candidate.connector === "crm")
     expect(form).toMatchObject({ consent: false, hosted: { ready: true }, ownerKinds: ["user"], fields: [] })
   })

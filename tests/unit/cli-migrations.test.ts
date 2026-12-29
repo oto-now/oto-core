@@ -87,6 +87,17 @@ describe("oto-platform migrations check", () => {
     expect({ status: script.status, stdout: script.stdout, stderr: script.stderr }).toEqual(result)
   })
 
+  it("should refuse two migrations that carry the same number", () => {
+    const from = tempDir("numbers-")
+    const names = ["20260101000000_a.sql", "20260101000000_b.sql", "20260102000000_c.sql"]
+    const [a, b, c] = names.map((name) => path.join(from, name))
+    for (const file of [a, b, c]) fs.writeFileSync(file, "select 1;\n")
+    const result = cli(["migrations", "check", "--file", a, "--file", b, "--file", c])
+    expect(result.status).toBe(1)
+    expect(result.stdout).toBe(`${b}:1 version-already-used — le numéro est déjà celui de 20260101000000_a.sql\n`)
+    expect(cli(["migrations", "check", "--file", a, "--file", c]).status).toBe(0)
+  })
+
   it("should check every shipped migration without --file", () => {
     const shipped = fs.readdirSync(packageMigrations).filter((f) => f.endsWith(".sql"))
     const result = cli(["migrations", "check"], tempDir("host-"))

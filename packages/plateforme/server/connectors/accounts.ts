@@ -26,7 +26,7 @@ import {
   type ProbeFailureCode,
 } from "../../schemas"
 import { ACCOUNT_LEVELS, accountLevel, accountLevels, administrators, describeOwner, type AccountLevel } from "../access"
-import type { ConnectorScope } from "../catalog/connector-source"
+import { accountsNeverShared, declaredConnector, type ConnectorScope } from "../catalog/connector-source"
 import type { PlatformDb } from "../db"
 import { leadNames, leadWord, memberDirectory, ownerNames, ownerView, teamsWithLeads } from "../directory"
 import { fromDatabaseError, inTransaction, invalidInput, isUniqueViolation, PlatformError } from "../errors"
@@ -42,6 +42,7 @@ import { openConnectorForAccount, requireActivable } from "./activations"
 import { closedConnector } from "./adoption"
 import { mayCreateAccountFor } from "./creation-right"
 import { keepDeclaredConnector } from "./declaration"
+import { pendingTerms } from "./hosted-terms-pending"
 import { accountMode, creatableModes, isSimulatedConnector, modeLabel } from "./modes"
 import { closedToStaff, isClosedToCaller } from "./staff-closed"
 
@@ -310,6 +311,7 @@ export function accountView(row: AccountRow, level: AccountLevel, names: Readonl
     mode: accountMode(row.mode),
     status: accountStatus(row.status),
     ...(outdated ? { outdated } : {}),
+    ...(accountsNeverShared(row.connector) ? { neverShared: true as const } : {}),
     secret: { fields: row.secret_fields, updatedAt: row.secret_updated_at },
     settings: row.settings,
     statusReason: row.status_reason,
@@ -346,7 +348,8 @@ export async function listOwnAccounts(db: PlatformDb, identity: Identity): Promi
 /**
  * La vue des comptes lus que l'appelant voit (niveau 1 au moins, `accountLevels` en un lot), triée par libellé. L'annuaire
  * ne se lit que si un compte personnel est visible : il nomme sa personne. La vue de l'organisation, une fois pour tous,
- * que si l'un est d'un connecteur privé.
+ * que si l'un est d'un connecteur privé. Un compte de l'appelant dont l'accord au texte de l'hôte est à donner le dit
+ * (`termsPending`), et celui dont les envois se lisent aussi (`sends`) ; celui d'un autre, jamais.
  */
 async function visibleViews(db: PlatformDb, identity: Identity, rows: AccountRow[]): Promise<AccountView[]> {
   const levels = await accountLevels(db, identity, rows.map((row) => row.id))
@@ -356,7 +359,12 @@ async function visibleViews(db: PlatformDb, identity: Identity, rows: AccountRow
   })
   const names = await ownerNames(db, identity.org.id, visible.map(({ row }) => row))
   const scope = await connectorScopeFor(db, identity, ...visible.map(({ row }) => row.connector))
-  return visible.map(({ row, level }) => accountView(row, level, names, scope.secretOrigin(row.connector))).sort((a, b) => a.label.localeCompare(b.label, "fr"))
+  const own = visible.filter(({ row }) => row.owner_kind === "user" && row.owner_user_id === identity.user.id)
+  const pending = new Set((await pendingTerms(db, identity, own.map(({ row }) => row.connector))).map((account) => account.id))
+  const sending = new Set(own.flatMap(({ row }) => (declaredConnector(row.connector)?.definition.sendLimits ? [row.id] : [])))
+  return visible
+    .map(({ row, level }) => ({ ...accountView(row, level, names, scope.secretOrigin(row.connector)), ...(pending.has(row.id) ? { termsPending: true as const } : {}), ...(sending.has(row.id) ? { sends: true as const } : {}) }))
+    .sort((a, b) => a.label.localeCompare(b.label, "fr"))
 }
 
 /**

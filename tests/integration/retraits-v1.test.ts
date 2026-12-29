@@ -56,7 +56,7 @@ describe.skipIf(!ready || privatePending)(privateFolderSuite(ready ? SUITE : `${
       // nom à `false`, `check:migrations` refusant un `drop` sans recréation ; la prochaine ligne de base les omettra.
       policies: [
         { name: "accounts_delete_admin" },
-        // La lecture fermée des jetons de confirmation déjà pris (`20261229133000`).
+        // La lecture fermée des jetons de confirmation déjà pris (`20261229133900`).
         { name: "confirmation_uses_select_none" },
         { name: "connector_activations_delete_admin" },
         // La lecture fermée de la file des objets à retirer du stockage (`20261222165359`), comme celle du lexique.
@@ -70,6 +70,9 @@ describe.skipIf(!ready || privatePending)(privateFolderSuite(ready ? SUITE : `${
         // Le second facteur exigé (`20261229101500`), que `second_factor_since` seule lit.
         { name: "second_factor_orgs_select_none" },
         { name: "staff_closed_connectors_select_none" },
+        // Les lectures fermées du journal des accords et de ses textes (`20261229135000`).
+        { name: "terms_agreements_select_none" },
+        { name: "terms_texts_select_none" },
         // La lecture fermée du grand livre de la clé de l'hôte (`20261217105132`), comme celle du lexique.
         { name: "usage_ledger_select_none" },
       ],

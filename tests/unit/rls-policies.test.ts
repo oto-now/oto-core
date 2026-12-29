@@ -179,9 +179,15 @@ ADDED.push("second_factor_orgs_select_none")
 // Les organisations de l'équipe plateforme et les connecteurs qui lui sont fermés et ses anciens (`20261229101500`) : trois lectures fermées,
 // écrites par l'outillage et la migration seuls.
 ADDED.push("platform_orgs_select_none", "former_platform_staff_select_none", "staff_closed_connectors_select_none")
-// Les jetons de confirmation déjà pris (`20261229133000`) : une lecture fermée (`false`) ; ses trois fonctions, au rôle du serveur,
+// Les jetons de confirmation déjà pris (`20261229133900`) : une lecture fermée (`false`) ; ses trois fonctions, au rôle du serveur,
 // la touchent seules.
 ADDED.push("confirmation_uses_select_none")
+// Le journal des accords donnés avant un branchement et ses textes (`20261229135000`) : deux lectures fermées (`false`) ;
+// écrits par ses fonctions au rôle du serveur, lus par `oto-platform agreements read` sur la connexion d'administration.
+ADDED.push("terms_texts_select_none", "terms_agreements_select_none")
+// Les envois depuis un compte hébergé (`20261229135500`) : une session ne lit que ceux de sa personne ; écrits par ses
+// fonctions au rôle du serveur.
+ADDED.push("connector_sends_select_own")
 
 /** Portée plateforme : les seules policies où `is_staff()` reste (HN-E01S08-3). */
 const PLATFORM_SCOPE = [
@@ -253,6 +259,8 @@ const ROLE_REQUIRED: Record<string, string> = {
   links_select_level: "the outgoing links of a node read, the incoming links filtered by nodeLevels (server/nodes/link-lines.ts), the links of the Contextes read: node_level_for >= 1",
   files_select_member:
     "readableFile (server/files/service.ts): node_level_for >= 1, in the trash too (20261021140000: the purge goes through purge_trash and erase_team_trash); its author (pendingFile, a transit file)",
+  files_insert_member:
+    "requestFileUpload, storeFile through its callers (server/files/service.ts), keepCopy (server/files/keep.ts), carryFiles (server/transfer/files.ts): node_level_for >= 2 on the node of an attached file (20261229133900); a transit file, its author",
   files_delete_member:
     "confirmObject (server/files/service.ts), a pending row of the wrong size, and undoCreation (server/uploads-write.ts), the files of the page just created: node_level_for >= 2 on the node of an attached file; expireTransitFile (server/files/transit.ts): the author of a transit file (20261021170000: the abandoned uploads go through purge_pending_files)",
   node_shares_select_member:
