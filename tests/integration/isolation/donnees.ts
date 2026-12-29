@@ -371,15 +371,15 @@ async function seedRows(fx: LocalFixtures, admin: TestSql, of: { b: Place; peopl
   await admin`insert into platform.file_removals (file_id, org_id, queued_at) values (gen_random_uuid(), ${b.id}, now() + interval '1 day')`
   // Un jeton de confirmation déjà pris (`20261229133900`) : des empreintes, sans organisation ni personne ; aucune session ne le lit.
   await admin`insert into platform.confirmation_uses (token_digest, call_digest) values (encode(sha256(gen_random_uuid()::text::bytea), 'hex'), encode(sha256(gen_random_uuid()::text::bytea), 'hex'))`
-  // Un accord donné avant un branchement par la personne de B, et le texte de sa version (`20261229135000`) : aucune session ne
+  // Un accord donné avant un branchement par la personne de B, et le texte de sa version (`20261229170900`) : aucune session ne
   // les lit, celle de cette personne comprise.
   await admin`insert into platform.terms_texts (connector, version, content) values ('mail', 'isolation', '{}'::jsonb) on conflict do nothing`
   await admin`insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks, locale) values (${people.b.id}, 'b@example.invalid', ${b.id}, 'mail', 'isolation', '{read}', 'fr')`
-  // La trace d'un partage d'un compte supprimé de cette personne (`20261229170300`) : aucune session ne la lit non plus.
+  // La trace d'un partage d'un compte supprimé de cette personne (`20261229170900`) : aucune session ne la lit non plus.
   await admin`
     insert into platform.account_share_proofs (org_id, owner_user_id, connector, account_id, action, subject_kind, level, at)
     values (${b.id}, ${people.b.id}, 'mail', gen_random_uuid(), 'set', 'org', 'read', now())`
-  // Un envoi de la personne de B depuis un compte hébergé (`20261229135500`) : une session ne le rend qu'à elle.
+  // Un envoi de la personne de B depuis un compte hébergé (`20261229170900`) : une session ne le rend qu'à elle.
   await admin`
     insert into platform.connector_sends (id, org_id, user_id, account_id, connector, linked_id, function, kind, target_digest, reserved_at)
     values (gen_random_uuid(), ${b.id}, ${people.b.id}, gen_random_uuid(), 'mail', ${hex(8)}, 'mail.send', 'reply', 'x', now())`

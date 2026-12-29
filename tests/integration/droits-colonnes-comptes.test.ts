@@ -65,12 +65,12 @@ const UPDATED_BY_SERVER = [
   // La date d'obtention du jeton (`20261217105132`), écrite avec lui.
   "token_obtained_at",
   "granted_scopes",
-  // Le texte accepté avant un branchement hébergé (`20261229134500`), repris de la demande à la liaison.
+  // Le texte accepté avant un branchement hébergé (`20261229170900`), repris de la demande à la liaison.
   "terms_version",
   "terms_accepted_at",
-  // Les accords sous lesquels il est branché (`20261229135000`), écrits avec lui.
+  // Les accords sous lesquels il est branché (`20261229170900`), écrits avec lui.
   "terms_agreements",
-  // L'empreinte de l'autorisation chez le tiers (`20261229150000`), écrite avec les jetons du consentement.
+  // L'empreinte de l'autorisation chez le tiers (`20261229170900`), écrite avec les jetons du consentement.
   "provider_grant",
   // Renommer et décrire un compte (`updateAccount`, `20261114120000`) : le service décide qui le gère, puis écrit.
   "label",
