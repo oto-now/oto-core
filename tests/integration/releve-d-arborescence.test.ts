@@ -101,7 +101,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
 
   it("should read every row of a long table in node.check", async () => {
     const checked = await nodeCheck.run(context("ada"), { path: root } as never)
-    expect(checked.data?.problems).toEqual([`${root}/long: links to base/absente, which does not exist`])
+    expect(checked.data?.problems).toEqual([`${root}/long: links to base/absente, which does not exist or that you cannot read`])
   })
 
   it("should check a large tree call after call, each problem said once", async () => {
@@ -146,6 +146,16 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     expect(checked.data?.partial).toContain(`${path}: reading stopped at 2,000 problems after its first 5,000 rows, the others are not checked.`)
     expect((await count("ada", path)).data?.broken_links).toBeNull()
     expect(checked.text).not.toContain("Nothing to fix")
+  })
+
+  it("should say the same thing of a link to nothing and of a link to a content the caller cannot read", async () => {
+    const path = `${parent}/liens`
+    const hidden = `${parent}/cachee`
+    await writeNodeLazily(people.ada.db, people.ada.identity, { path: hidden, kind: "page", title: "Cachée", summary: "Privée.", space: "private" }, { kind: "agent", ctx: null })
+    await writeNodeLazily(people.ada.db, people.ada.identity, { path, kind: "page", title: "Liens", summary: "Deux liens.", space: "everyone", ops: [{ op: "insert_after", text: `Voir [[${hidden}]] et [[${parent}/nulle_part]].` }] }, { kind: "agent", ctx: null })
+    const said = async (person: "ada" | "claire") => (await nodeCheck.run(context(person), { path } as never)).data?.problems
+    const line = (target: string) => `${path}: links to ${target}, which does not exist or that you cannot read`
+    expect({ ada: await said("ada"), claire: await said("claire") }).toEqual({ ada: [line(`${parent}/nulle_part`)], claire: [line(hidden), line(`${parent}/nulle_part`)] })
   })
 
   it("should count the attached files of the tree with their bytes, and nothing a person cannot read", async () => {

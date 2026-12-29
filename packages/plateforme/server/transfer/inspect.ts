@@ -1,13 +1,14 @@
 // L'inventaire et le contrôle d'une arborescence (1.4.3), derrière `call`, sans outil ajouté (ADR-002) : `node.tree` liste
 // ce qu'on lit sous une racine (chemin, genre, titre, publié ou non, révision), page par page ; `node.check` y cherche ce
-// qui casse un usage : un lien `[[…]]` vers un chemin qui n'existe pas, un bloc `call` que la publication refuserait
-// aujourd'hui, une cellule qui vaut un chemin inconnu, un outil nommé avec le préfixe d'une autre organisation. L'import
+// qui casse un usage : un lien `[[…]]` vers un chemin qui n'existe pas ou qu'on ne lit pas, un bloc `call` que la
+// publication refuserait aujourd'hui, une cellule qui vaut un chemin inconnu, un outil nommé avec le préfixe d'une autre organisation. L'import
 // d'une arborescence le lance sur ce qu'il a importé. Les droits sont ceux de la lecture (`readableSubtree`) : rien de ce
-// qu'on ne lit pas n'est listé ni contrôlé, et un lien vers un contenu qu'on ne voit pas compte comme un lien qui tient.
+// qu'on ne lit pas n'est listé ni contrôlé, et un lien vers un contenu qu'on ne voit pas se dit comme un lien sans cible.
 // Sans lui, inventorier un dossier demandait un export et un script, et un import ne se vérifiait qu'à la main.
 import * as z from "zod/v4"
 import { JOURNAL_PATH } from "../../schemas/journal"
 import { NODE_PATH_PATTERN, nodePathSchema } from "../../schemas/nodes"
+import { ACCESS_LEVELS, nodeLevels } from "../access"
 import { defineFunction, type FunctionContext, type FunctionOutput } from "../catalog/define"
 import type { PlatformDb } from "../db"
 import { inTransaction, PlatformError } from "../errors"
@@ -89,18 +90,20 @@ async function runTree(context: FunctionContext, args: z.infer<typeof treeArgsSc
   return { text: [head, ...lines, ...tail].join("\n"), data }
 }
 
-/** Les chemins qui existent, rangés ou anciens chemins d'un contenu déplacé, parmi ceux qu'on demande. */
-async function existingPaths(db: PlatformDb, identity: Identity, paths: readonly string[]): Promise<Set<string>> {
-  const existing = new Set<string>()
+/** Les chemins qui mènent à un contenu que l'appelant lit, à sa place ou par un ancien chemin ; un contenu de niveau 0 vaut absent (H68). */
+async function readablePaths(db: PlatformDb, identity: Identity, paths: readonly string[]): Promise<Set<string>> {
+  const readable = new Set<string>()
   for (let from = 0; from < paths.length; from += PATHS_PER_READ) {
     const asked = paths.slice(from, from + PATHS_PER_READ)
-    const rows = await inTransaction(db, "check: paths", (sql) => sql<{ path: string }[]>`
-      select path from platform.nodes where org_id = ${identity.org.id} and deleted_at is null and path in ${sql(asked)}
+    const rows = await inTransaction(db, "check: paths", (sql) => sql<{ path: string; id: string }[]>`
+      select path, id from platform.nodes where org_id = ${identity.org.id} and deleted_at is null and path in ${sql(asked)}
       union
-      select old_path as path from platform.node_aliases where org_id = ${identity.org.id} and old_path in ${sql(asked)}`)
-    for (const row of rows) existing.add(row.path)
+      select a.old_path as path, n.id from platform.node_aliases a join platform.nodes n on n.id = a.node_id
+       where a.org_id = ${identity.org.id} and n.deleted_at is null and a.old_path in ${sql(asked)}`)
+    const levels = await nodeLevels(db, identity, [...new Set(rows.map((row) => row.id))])
+    for (const row of rows) if ((levels.get(row.id) ?? ACCESS_LEVELS.none) > ACCESS_LEVELS.none) readable.add(row.path)
   }
-  return existing
+  return readable
 }
 
 const RESERVED: ReadonlySet<string> = new Set([JOURNAL_PATH, FUNCTIONS_PATH, HELP_PATH])
@@ -127,7 +130,7 @@ type Finding = { path: string; problem: string; link?: true }
 
 /**
  * Ce qu'un contrôle a relevé, à mémoire bornée : les chemins cités attendent d'être vérifiés par lots de
- * `PATHS_PER_READ`, seuls ceux qui n'existent pas restent, et `FINDINGS_MAX` problèmes au plus.
+ * `PATHS_PER_READ`, seuls ceux qui ne mènent à rien de lisible restent, et `FINDINGS_MAX` problèmes au plus.
  */
 function findingsLedger(db: PlatformDb, identity: Identity) {
   let findings: Finding[] = []
@@ -157,8 +160,8 @@ function findingsLedger(db: PlatformDb, identity: Identity) {
     /** Vérifie les chemins en attente, dès qu'il y en a un lot, ou tous avec `all`. */
     async verify({ all }: { all: boolean }) {
       if (cited.size === 0 || (!all && cited.size < PATHS_PER_READ)) return
-      const existing = await existingPaths(db, identity, [...cited.keys()])
-      for (const [path, sources] of cited) if (!existing.has(path)) for (const source of sources) miss(path, source)
+      const readable = await readablePaths(db, identity, [...cited.keys()])
+      for (const [path, sources] of cited) if (!readable.has(path)) for (const source of sources) miss(path, source)
       cited.clear()
     },
     /** Retire ce qu'un nœud a donné : il sera relu en entier par l'appel suivant. */
@@ -172,7 +175,7 @@ function findingsLedger(db: PlatformDb, identity: Identity) {
       trimmed = false
     },
     done: () => ({
-      findings: [...findings, ...[...missing].flatMap(([path, sources]) => [...sources].map((source): Finding => ({ path: source, problem: `links to ${path}, which does not exist`, link: true })))],
+      findings: [...findings, ...[...missing].flatMap(([path, sources]) => [...sources].map((source): Finding => ({ path: source, problem: `links to ${path}, which does not exist or that you cannot read`, link: true })))],
       trimmed,
     }),
   }
@@ -322,7 +325,7 @@ export const nodeCheck = defineFunction({
   class: "read",
   origin: "paquet",
   description:
-    "Checks a root and everything under it that you can read: links [[…]] to a path that does not exist, call blocks of a procedure that publication would refuse now (unknown function or table), table cells naming a path that does not exist, tools named with another organisation's prefix, a procedure under a procedure. One line per problem, with its path; a large tree answers continue_from: call again with it; a table too large for one call is read in part, and partial says how far. Use it after an import, a reorganisation or before relying on a folder. In French: vérifier, contrôler, liens cassés.",
+    "Checks a root and everything under it that you can read: links [[…]] to a path that does not exist or that you cannot read, call blocks of a procedure that publication would refuse now (unknown function or table), table cells naming a path that does not exist, tools named with another organisation's prefix, a procedure under a procedure. One line per problem, with its path; a large tree answers continue_from: call again with it; a table too large for one call is read in part, and partial says how far. Use it after an import, a reorganisation or before relying on a folder. In French: vérifier, contrôler, liens cassés.",
   schema: checkArgsSchema,
   examples: [{ path: "csm_sav/sav" }],
   refusals: ["An unknown root, or one you cannot read."],
