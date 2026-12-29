@@ -260,6 +260,7 @@ export const EXPORTS = {
  */
 export const IMPORT = {
   entree: "Importer un fichier…",
+  ouverture: "Ouverture…",
   titre: "Importer un fichier",
   titreDans: (nom: string) => `Importer dans « ${nom} »`,
   zone: "Déposez un fichier ici, ou choisissez-le",

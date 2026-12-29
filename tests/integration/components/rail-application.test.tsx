@@ -563,7 +563,8 @@ describe("RailApplication, files (E10-S01, AC-a3, AC-a5, AC-b1, AC-b6)", () => {
     fireEvent.click(within(rail).getByRole("button", { name: "Ajouter dans Conseil" }))
     fireEvent.click(menu().getByRole("menuitem", { name: "Importer un fichier…" }))
     expect(screen.getByRole("dialog", { name: "Importer un fichier" })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "Annuler" }))
+    // Le dialogue se charge à son ouverture : son attente porte le même titre.
+    fireEvent.click(await screen.findByRole("button", { name: "Annuler" }))
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
 
     const ligne = within(rail).getByRole("link", { name: "Conseil" })
