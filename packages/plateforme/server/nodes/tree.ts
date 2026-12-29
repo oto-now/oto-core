@@ -45,7 +45,13 @@ export function asMember(identity: Identity): Identity {
   return { ...identity, member: { ...identity.member, role: "member" }, isStaff: false, hasOpenGrant: false }
 }
 
-type TreeRow = { id: string; path: string; title: string; kind: string; status: string; position: number }
+type TreeRow = { id: string; path: string; title: string; kind: string; status: string; position: number; favorite_at: number | null }
+
+/** Les favoris parmi les nœuds servis, dans l'ordre de leur ajout. */
+function favoritePaths(rows: TreeRow[]): string[] {
+  const kept = rows.flatMap((row) => (row.favorite_at === null ? [] : [{ path: row.path, at: row.favorite_at }]))
+  return kept.sort((a, b) => a.at - b.at).map((row) => row.path)
+}
 
 /** Le niveau servi d'un nœud visible : 1, 2 ou 3. */
 function servedLevel(level: AccessLevel): TreeNode["level"] {
@@ -86,24 +92,33 @@ async function treeTeams(db: PlatformDb, identity: Identity): Promise<TreeTeams>
  * au-delà, `truncated`. Visible : au niveau de lecture de la personne comme membre (`asMember`) ; `level` : celui de
  * l'identité réelle. `query` (`GET nodes/tree`) : `root`, le sous-arbre de ce nœud, seul en tête, refusé comme un chemin
  * inconnu s'il n'est pas visible (H68) ; `include`, les parties `rules`, `file` et `links` (`treeParts`), et `teams`, à
- * côté de l'arbre (`treeTeams`).
+ * côté de l'arbre (`treeTeams`). Sans `root`, `favorites` : les chemins des favoris de la personne présents dans l'arbre
+ * servi, dans l'ordre de leur ajout ; un favori qu'elle ne lit plus n'y est pas ; absents
+ * pour l'équipe plateforme entrée par un accès, qui n'est pas membre et n'en garde pas.
  */
-export async function visibleTree(db: PlatformDb, identity: Identity, query: unknown = {}): Promise<{ tree: TreeNode[]; truncated: boolean } & Partial<TreeTeams>> {
+export async function visibleTree(db: PlatformDb, identity: Identity, query: unknown = {}): Promise<{ tree: TreeNode[]; truncated: boolean; favorites?: string[] } & Partial<TreeTeams>> {
   const { root, parts } = treeQuery(query)
   const under = subtreeOf(root)
   // Les nœuds de l'organisation (du sous-arbre), en une lecture : la face SQL n'a pas la coupe de `max_rows` (N48) ; puis
-  // leurs niveaux, dans la même transaction (E05-S10, partie c). Le sous-arbre en paramètre, sans fragment : une instruction.
+  // leurs niveaux, dans la même transaction (E05-S10, partie c). Les favoris de la personne viennent avec les nœuds : aucune
+  // lecture de plus par affichage. Le sous-arbre en paramètre, sans fragment : une instruction.
   const { rows, access } = await inTransaction(db, "nodes: tree", async (sql) => {
     const read = await sql<TreeRow[]>`
-      select id, path, title, kind, status, position from platform.nodes where org_id = ${identity.org.id}
-         and (${under?.root ?? null}::text is null or path = ${under?.root ?? null} or starts_with(path, ${under?.prefix ?? null}))`
+      select n.id, n.path, n.title, n.kind, n.status, n.position, extract(epoch from f.created_at)::float8 as favorite_at
+        from platform.nodes n
+        left join platform.node_favorites f on f.org_id = n.org_id and f.user_id = ${identity.user.id} and f.node_id = n.id
+       where n.org_id = ${identity.org.id}
+         and (${under?.root ?? null}::text is null or n.path = ${under?.root ?? null} or starts_with(n.path, ${under?.prefix ?? null}))`
     return { rows: read, access: await treeAccess(db, identity, read.map((row) => row.id), { member: asMember(identity) }) }
   })
   // Un filtre de liste compare le niveau de membre à 1 seulement (`security-patterns.md § Droits dans le service`).
   const visible = rows.filter((row) => (access.get(row.id)?.visible ?? ACCESS_LEVELS.none) >= ACCESS_LEVELS.read).sort(comparePaths)
   if (root !== undefined && !visible.some((row) => row.path === root)) throw unknownScreenPath(root)
   const kept = visible.slice(0, TREE_MAX)
-  const [added, teams] = await Promise.all([treeParts(db, identity, { kept, access }, parts), parts.has("teams") ? treeTeams(db, identity) : undefined])
+  const [added, teams] = await Promise.all([
+    treeParts(db, identity, { kept, access }, parts),
+    parts.has("teams") ? treeTeams(db, identity) : undefined,
+  ])
   const byPath = new Map<string, TreeNode>(kept.map((row) => [row.path, treeNode(row, access.get(row.id)?.level ?? ACCESS_LEVELS.none, added)]))
   const tree: TreeNode[] = []
   for (const row of kept) {
@@ -116,5 +131,6 @@ export async function visibleTree(db: PlatformDb, identity: Identity, query: unk
     else tree.push(node)
   }
   orderSiblings(tree, new Map(kept.map((row) => [row.path, row.position])))
-  return { tree, truncated: visible.length > TREE_MAX, ...teams }
+  const favorites = root === undefined && !identity.viaGrant ? favoritePaths(kept) : undefined
+  return { tree, truncated: visible.length > TREE_MAX, ...(favorites ? { favorites } : {}), ...teams }
 }

@@ -1031,6 +1031,49 @@ export type Database = {
           },
         ]
       }
+      node_favorites: {
+        Row: {
+          created_at: string
+          node_id: string
+          org_id: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          node_id: string
+          org_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          node_id?: string
+          org_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "node_favorites_member_fkey"
+            columns: ["org_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "members"
+            referencedColumns: ["org_id", "user_id"]
+          },
+          {
+            foreignKeyName: "node_favorites_node_id_fkey"
+            columns: ["node_id"]
+            isOneToOne: false
+            referencedRelation: "nodes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "node_favorites_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "orgs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       node_shares: {
         Row: {
           created_at: string

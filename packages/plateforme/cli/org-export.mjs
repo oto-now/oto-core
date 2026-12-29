@@ -14,6 +14,7 @@ import { mkdir, rename } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import postgres from 'postgres'
 import { mask, urlPassword } from './masking.mjs'
+import { HOSTED_UNKNOWN, holdsHosted, sendsOf } from './hosted-sends.mjs'
 import { openSealer } from './org-archive.mjs'
 import { commandStore, SLUG, staffOf } from './org-delete.mjs'
 import { privateOwner, refuseReusedKey } from './org-recipient.mjs'
@@ -32,6 +33,7 @@ const SIGNALS = /** @type {const} */ (['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT']
  * @typedef {{ slug: string, out?: string, by?: string, publicKey?: string, reason?: string, request?: string,
  *   contact?: string, privateSpace?: string, dryRun: boolean }} ExportRequest
  * @typedef {{ id: string, slug: string, name: string, flags: any }} Org
+ * @typedef {import('./hosted-sends.mjs').HostedSends} HostedSends
  */
 
 /** @param {Sql} sql @param {string} slug @returns {Promise<Org>} */
@@ -109,15 +111,18 @@ async function contentFor(/** @type {Sql} */ sql, /** @type {Org} */ org, /** @t
  * @param {Sql} sql
  * @param {Org} org
  * @param {string | null} person
+ * @param {HostedSends | null} hosted
  */
-async function dryRun(sql, org, person) {
+async function dryRun(sql, org, person, hosted) {
   const { scope, tables, left } = await contentFor(sql, org, person)
   const rows = await countLines(sql, tables, scope)
+  const sends = person ? await sendsOf(sql, hosted, { org: org.id, person }) : null
   const [{ bytes }] = await sql`select coalesce(sum(size), 0)::float8 as bytes from platform.files where status = 'ready' and node_id = any(${scope.nodes}::uuid[])`
   return [
     `org export : ${org.slug}, ${person ? 'un espace privé, ' : ''}essai à blanc, rien n'est écrit sur le disque :`,
     ...Object.entries(rows).map(([name, count]) => `  ${name} : ${count} ligne(s)`),
     `  fichiers joints : ${rows.files}, ${bytes} octet(s)`,
+    ...(sends ? [`  envois : ${sends.length} ligne(s)`] : []),
     ...(person ? [] : [leftLine(left)]),
   ]
 }
@@ -127,10 +132,10 @@ const sum = (/** @type {Record<string, number>} */ counts) => Object.values(coun
 
 /**
  * L'export : le dossier clair écrit, chiffré, puis effacé.
- * @param {{ sql: Sql, objects: import('./org-write.mjs').Objects | null, sealer: Awaited<ReturnType<typeof openSealer>> }} deps
+ * @param {{ sql: Sql, objects: import('./org-write.mjs').Objects | null, hosted: HostedSends | null, sealer: Awaited<ReturnType<typeof openSealer>> }} deps
  * @param {{ org: Org, dir: string, person: string | null, contact: string }} what
  */
-async function exportFolder({ sql, objects, sealer }, { org, dir, person, contact }) {
+async function exportFolder({ sql, objects, hosted, sealer }, { org, dir, person, contact }) {
   const { name, kind, scope, tables, left } = await contentFor(sql, org, person)
   const [{ at, feedback }] = await sql`select to_json(now()) #>> '{}' as at, (select count(*)::int from platform.feedback where org_id = ${org.id}) as feedback`
   const about = {
@@ -140,19 +145,22 @@ async function exportFolder({ sql, objects, sealer }, { org, dir, person, contac
     org: { id: org.id, slug: org.slug, name: org.name },
     snapshot: at,
     left: { ...left, feedback: tables.some((table) => table.name === 'feedback') ? 0 : feedback },
+    hosted: hosted?.connectors() ?? [],
+    sends: person ? await sendsOf(sql, hosted, { org: org.id, person }) : null,
   }
   const clear = join(dir, 'clair')
   const { rows, missing, secretShapes } = await writeFolder({ sql, objects }, { dir: clear, tables, scope }, about)
   const archive = `${name}.tar.gpg`
-  return { archive, sha256: await sealer.seal(clear, join(dir, archive)), rows: sum(rows), files: rows.files - missing.length, missing: missing.length, secretShapes, left }
+  return { archive, sha256: await sealer.seal(clear, join(dir, archive)), rows: sum(rows), files: rows.files - missing.length, missing: missing.length, secretShapes, left, unknown: person === null && hosted === null && (await holdsHosted(sql, { org: org.id, person })) }
 }
 
 /** @param {Awaited<ReturnType<typeof exportFolder>>} report @param {{ out: string, fingerprint: string, person: string | null }} to */
-function reportLines({ archive, sha256, rows, files, secretShapes, left }, { out, fingerprint, person }) {
+function reportLines({ archive, sha256, rows, files, secretShapes, left, unknown }, { out, fingerprint, person }) {
   return [
     `org export : une archive dans ${out}, chiffrée vers la clé ${fingerprint} ; le clair est effacé.`,
     `  ${archive} : ${rows} ligne(s), ${files} fichier(s) joint(s), ${secretShapes} forme(s) de secret dans les contenus ; SHA-256 ${sha256}`,
     ...(person ? ['  un espace privé : à remettre à sa personne, à elle seule'] : [leftLine(left)]),
+    ...(unknown ? [HOSTED_UNKNOWN] : []),
     'À faire : remettre l’archive et effacer cette copie dès la remise confirmée, sept jours au plus.',
   ]
 }
@@ -160,10 +168,10 @@ function reportLines({ archive, sha256, rows, files, secretShapes, left }, { out
 /**
  * Le service, une fois la demande vérifiée. `open` ouvre une connexion : celle du journal se ferme avant que celle de
  * la lecture s'ouvre. Rend les lignes à dire et les fichiers joints manquants.
- * @param {{ open: () => Sql, objects: import('./org-write.mjs').Objects | null }} deps
+ * @param {{ open: () => Sql, objects: import('./org-write.mjs').Objects | null, hosted: HostedSends | null }} deps
  * @param {ExportRequest} request
  */
-export async function exportOrg({ open, objects }, request) {
+export async function exportOrg({ open, objects, hosted }, request) {
   const started = Date.now()
   const using = async (/** @type {(sql: Sql) => Promise<any>} */ run) => {
     const sql = open()
@@ -199,7 +207,7 @@ export async function exportOrg({ open, objects }, request) {
 
   if (request.dryRun) {
     const person = request.privateSpace === undefined ? null : await begin([])
-    return { lines: await reading((sql, org) => dryRun(sql, org, person)), missing: 0 }
+    return { lines: await reading((sql, org) => dryRun(sql, org, person, hosted)), missing: 0 }
   }
   const out = resolve(/** @type {string} */ (request.out))
   const dir = `${out}.partiel`
@@ -210,7 +218,7 @@ export async function exportOrg({ open, objects }, request) {
     await guard.create()
     const report = await reading(async (sql, org) => {
       if (!objects) await refuseFiles(sql, org)
-      return exportFolder({ sql, objects, sealer }, { org, dir, person, contact: /** @type {string} */ (request.contact) })
+      return exportFolder({ sql, objects, hosted, sealer }, { org, dir, person, contact: /** @type {string} */ (request.contact) })
     })
     await using(async (sql) => {
       const org = await findOrg(sql, request.slug)
@@ -235,20 +243,21 @@ async function refuseFiles(/** @type {Sql} */ sql, /** @type {Org} */ org) {
 }
 
 /**
- * La commande. `connect` : le client postgres.js ; `store` : le bucket, à la place de celui des variables (tests).
+ * La commande. `connect` : le client postgres.js ; `store` : le bucket, à la place de celui des variables (tests) ; `hosted` : ce qui lit les
+ * comptes hébergés, que l'hôte passe par `exportOrganization` (`operator.mjs`) ; la commande seule ne l'a pas.
  * Rend le code de sortie : 0 exporté ou compté ; 1 refusé, en échec, ou exporté sans un fichier joint que le stockage
  * n'a plus.
  * @param {{ dbUrl: string, request: ExportRequest, withoutStorage: boolean, env: Record<string, string | undefined>,
  *   print: (line: string) => void, printError: (line: string) => void, connect?: typeof postgres,
- *   store?: import('./org-write.mjs').Objects | null }} options
+ *   store?: import('./org-write.mjs').Objects | null, hosted?: HostedSends | null }} options
  */
-export async function orgExportCommand({ dbUrl, request, withoutStorage, env, print, printError, connect = postgres, store }) {
+export async function orgExportCommand({ dbUrl, request, withoutStorage, env, print, printError, connect = postgres, store, hosted = null }) {
   const secrets = [urlPassword(dbUrl), env.PLATFORM_STORAGE_SECRET_ACCESS_KEY, env.PLATFORM_STORAGE_ACCESS_KEY_ID]
   try {
     checkRequest(request)
     const objects = store !== undefined ? store : request.dryRun ? null : commandStore(env, withoutStorage)
     const open = () => connect(dbUrl, { max: 1, ...sslOption(dbUrl), connection: { application_name: 'oto-platform org export', TimeZone: 'UTC' } })
-    const { lines, missing } = await exportOrg({ open, objects }, request)
+    const { lines, missing } = await exportOrg({ open, objects, hosted }, request)
     for (const line of lines) print(line)
     if (missing === 0) return 0
     printError(`org export : incomplet, ${missing} fichier(s) joint(s) absent(s) du stockage, nommés dans la notice et au manifeste.`)

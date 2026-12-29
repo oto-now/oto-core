@@ -17,6 +17,7 @@ import { brandRoutes } from "./brand"
 import { cellRoutes } from "./cell"
 import { commentsRoutes, commentThreadsRoutes } from "./comments"
 import { connectorConsentRoutes, consentReturnResponse, isConsentReturnRoute } from "./connector-consent"
+import { connectorFilesRoutes } from "./connector-files"
 import { feedbackRoutes } from "./feedback"
 import { fileAddressRoute, filesRoutes } from "./files"
 import { connectorSendsRoutes } from "./connector-sends"
@@ -113,7 +114,10 @@ type Route = {
   handle: (context: RouteContext) => Promise<RouteResult>
   /** Cible journalisée quand le service échoue : celle de la requête validée, sinon `null`. */
   target?: (request: { params: string[]; body: unknown; db: PlatformDb; identity: Identity }) => string | null | Promise<string | null>
-  /** Une lecture (`GET`) qui écrit pourtant : sa ligne de journal part comme celle d'une mutation. */
+  /**
+   * Sans elle, une mutation se journalise et une lecture non. `true` : une lecture (`GET`) qui écrit pourtant. `false` :
+   * un geste privé, que le journal lu par qui administre ne doit pas dire (les favoris).
+   */
   journaled?: boolean
   /**
    * Liste blanche des arguments journalisés, tirée de l'adresse, du corps et, servie, de la réponse, au lieu du corps
@@ -181,6 +185,8 @@ export const RESOURCES: Record<string, ResourceRoutes> = {
   "transit-files": transitFilesRoutes,
   // Le consentement d'une personne à un connecteur `oauth2_user` : son départ, et l'adresse de retour du tiers.
   "connector-consent": connectorConsentRoutes,
+  // Les fichiers qu'une personne ouvre à l'application dans le sélecteur d'un tiers : les siens, et le contrôle d'un choix.
+  "connector-files": connectorFilesRoutes,
   // Le branchement hébergé d'un compte à un connecteur à `accountIdentity` : son départ, et l'adresse de retour du tiers.
   "hosted-link": hostedLinkRoutes,
   // Les envois d'une personne depuis ses comptes hébergés : l'API ne les rend qu'à elle.
@@ -386,7 +392,7 @@ export async function handlePlateforme(request: Request, options: PlatformReques
     const links = await requestLinks(options, key, identity.org)
     const context = { db, identity, request, origin, linkOrigin: links.origin, ...(links.params ? { linkParams: links.params } : {}), defer: options.defer }
     const called = { method, tool: match.tool, identity, started, userAgent: request.headers.get("user-agent") }
-    const journals = MUTATIONS.has(method) || match.route.journaled === true
+    const journals = match.route.journaled ?? MUTATIONS.has(method)
     let mark: string | undefined
     const begin = async (body: Json | undefined, target: string | null) => {
       mark = await startGesture(db, startedLine(body, target, called))

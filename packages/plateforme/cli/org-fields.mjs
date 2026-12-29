@@ -18,6 +18,19 @@ export const PEOPLE_FIELDS = {
   adresse: ['texte', 'Adresse e-mail de la personne ; vide si elle n’est pas connue, par exemple pour une personne partie.'],
 }
 
+/** Les champs d'`envois.jsonl` (`server/connectors/exported-sends.ts`). @type {Record<string, [FieldType, string]>} */
+export const SENDS_FIELDS = {
+  date: ['date et heure', 'Moment de l’envoi.'],
+  connecteur: ['texte', 'Nom du service par lequel l’envoi est passé.'],
+  compte: ['texte', 'Nom du compte utilisé ; vide si ce compte n’est plus visible de la personne.'],
+  compte_absent: ['texte', 'Raison d’un compte vide : « supprimé » ou « plus partagé avec vous » ; absent quand le compte est nommé.'],
+  action: ['texte', 'Nom technique de l’action faite.'],
+  destinataire: ['texte', 'Destinataire de l’envoi, tel que le service le désigne ; vide s’il n’est pas connu.'],
+  destinataire_illisible: ['vrai ou faux', 'Indication vraie quand le destinataire est enregistré mais ne peut plus être lu ; absent sinon.'],
+  resultat: ['texte', 'Résultat de l’envoi : « envoyé », « refusé » ou « issue inconnue ».'],
+  par: ['texte', 'Nom de la personne qui a envoyé, quand c’en est une autre ; absent sinon.'],
+}
+
 /** Table, champ : son type et sa phrase, les champs dans l'ordre de la carte. @type {Record<string, Record<string, [FieldType, string]>>} */
 export const FIELDS = {
   ...CONTENT_FIELDS,

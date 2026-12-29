@@ -4,7 +4,7 @@
 // plusieurs niveaux et un mot témoin dans tout ce qui le suit et dans chaque secret ; une organisation B, pleine d'un
 // autre mot témoin, dont les personnes sont aussi celles de A. L'archive s'ouvre comme le fera son destinataire, par
 // `gpg` et `tar`, et chaque octet du dossier est relu. Suite portable : le job `bare-postgres` la joue.
-import { createHash } from "node:crypto"
+import { createHash, randomBytes } from "node:crypto"
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -12,7 +12,7 @@ import { spawn } from "node:child_process"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
 import postgres from "postgres"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { openSealer } from "../../packages/plateforme/cli/org-archive.mjs"
 import { STARTED_KEY, startedMethod } from "../../packages/plateforme/server/journal-marks"
 import { orgExportCommand } from "../../packages/plateforme/cli/org-export.mjs"
@@ -21,9 +21,10 @@ import { fieldsDocument } from "../../packages/plateforme/cli/org-format.mjs"
 import { EXPORTED, LEFT } from "../../packages/plateforme/cli/org-map.mjs"
 import { effectiveOwners, splitScopes } from "../../packages/plateforme/cli/org-scope.mjs"
 import { ORG_TABLES } from "../../packages/plateforme/cli/org-tables.mjs"
+import { exportedSends } from "../../packages/plateforme/server/connectors/exported-sends"
 import { forgetAgreementsOf } from "../helpers/accords"
 import { seedEveryTable } from "../helpers/every-table"
-import { filesOf, openpgpKey } from "../helpers/openpgp"
+import { filesOf, openpgpKey, WINDOWS } from "../helpers/openpgp"
 import { pendingMigrations, pendingReason, privateFolderPending, privateFolderSuite } from "../helpers/pending-migrations"
 import { platformTables } from "../helpers/platform-tables"
 import { hex } from "../helpers/plateforme"
@@ -91,6 +92,8 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
       printError: (line) => printed.push(line),
       connect,
       store,
+      // Comme un script de l'hôte (`exportOrganization`) : la commande seule refuse l'archive d'une personne qui a des envois.
+      hosted: exportedSends,
     })
     return { code, printed, out }
   }
@@ -108,6 +111,9 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
       select to_json(ts) #>> '{}' as ts, user_id, args from platform.admin_journal where org_id = ${a.org.id} and method = 'cli' and op = 'export' order by id`
 
   beforeAll(async () => {
+    vi.stubEnv("PLATFORM_VAULT_KEY", randomBytes(32).toString("base64"))
+    // Les envois semés portent un chiffré illisible : chaque lecture le dit au log.
+    vi.spyOn(console, "error").mockImplementation(() => {})
     ;[key, adaKey, leaKey] = [openpgpKey(), openpgpKey(), openpgpKey()]
     fx = createSqlFixtures()
     const { admin } = fx
@@ -169,6 +175,8 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
   afterAll(async () => {
     for (const pair of [key, adaKey, leaKey]) pair?.close()
     fs.rmSync(work, { recursive: true, force: true })
+    vi.unstubAllEnvs()
+    vi.restoreAllMocks()
     if (fx) await forgetAgreementsOf(fx.admin, [a, b].filter(Boolean).map((org) => org.org.id))
     await fx?.cleanup()
   }, SETUP_TIMEOUT)
@@ -207,7 +215,7 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     const { code, printed, out } = await run()
     expect({ code, printed: printed.slice(1, -2) }).toMatchObject({ code: 0, printed: [expect.stringMatching(/^ {2}organisation\.tar\.gpg : \d+ ligne/)] })
     expect(fs.readdirSync(out)).toEqual(["organisation.tar.gpg"])
-    expect({ dir: fs.statSync(out).mode & 0o777, file: fs.statSync(path.join(out, "organisation.tar.gpg")).mode & 0o777, left: fs.existsSync(`${out}.partiel`) }).toEqual({ dir: 0o700, file: 0o600, left: false })
+    expect({ dir: fs.statSync(out).mode & 0o777, file: fs.statSync(path.join(out, "organisation.tar.gpg")).mode & 0o777, left: fs.existsSync(`${out}.partiel`) }).toEqual({ dir: WINDOWS ? expect.any(Number) : 0o700, file: WINDOWS ? expect.any(Number) : 0o600, left: false })
     const files = filesOf(key.open(path.join(out, "organisation.tar.gpg")))
 
     // Rien de privé, aucun secret, rien de l'autre organisation ; un mot présent, pour que la recherche ait un sens.
@@ -268,7 +276,7 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     const files = filesOf(key.open(path.join((await run()).out, "organisation.tar.gpg")))
     const written = Object.keys(manifestIn(files).lignes)
     const { version } = JSON.parse(fs.readFileSync("packages/plateforme/package.json", "utf8")) as { version: string }
-    expect(files["CHAMPS.md"].toString()).toBe(fieldsDocument({ tables: written, kind: "organisation", version, snapshot: manifestIn(files).instantane }))
+    expect(files["CHAMPS.md"].toString()).toBe(fieldsDocument({ tables: written, sends: false, kind: "organisation", version, snapshot: manifestIn(files).instantane }))
     // Chaque ligne écrite porte exactement les champs décrits, dans leur ordre.
     for (const table of written) for (const row of rowsIn(files, table)) expect({ table, fields: Object.keys(row) }).toEqual({ table, fields: Object.keys(FIELDS[table]) })
     for (const line of files["personnes.jsonl"].toString().trim().split("\n")) expect(Object.keys(JSON.parse(line) as Record<string, unknown>)).toEqual(Object.keys(PEOPLE_FIELDS))
@@ -416,9 +424,9 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     expect(fs.readdirSync(out)).toEqual([path.basename(mine)])
     expect(() => key.open(mine)).toThrow()
     const files = filesOf(adaKey.open(mine))
-    // Le mot témoin est dans chaque table qui suit une page, dans chaque fichier joint, et dans le retour qu'elle a envoyé.
+    // Le mot témoin est dans chaque table qui suit une page, dans chaque fichier joint, dans le retour qu'elle a envoyé, et dans ses envois : le nom de son compte.
     expect(found(files, PRIVATE_WORD).sort()).toEqual(
-      [...["accounts", "blocks", "comments", "feedback", "files", "node_drafts", "node_origins", "node_versions", "nodes", "row_origins", "sim_outbox"].map((table) => `donnees/${table}.jsonl`), ...ada.files.map((id) => `fichiers/${id}`)].sort(),
+      [...["accounts", "blocks", "comments", "feedback", "files", "node_drafts", "node_origins", "node_versions", "nodes", "row_origins", "sim_outbox"].map((table) => `donnees/${table}.jsonl`), ...ada.files.map((id) => `fichiers/${id}`), "envois.jsonl"].sort(),
     )
     expect(manifestIn(files)).toMatchObject({ contenu: "espace-prive", personne: a.people.ada.id })
     // Ses retours, et eux seuls ; ni consultation, ni relevé, ni journal ; rien de l'autre organisation, dont elle est membre aussi.
@@ -508,7 +516,7 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
   it("should read the output path once normalised, and erase only the folder it created", async () => {
     const out = path.join(work, hex(6))
     fs.mkdirSync(`${out}.partiel`)
-    expect((await run({ out: `${out}/` })).printed.join()).toContain(`${out}.partiel existe déjà`)
+    expect((await run({ out: `${out}/` })).printed.join()).toContain(`${path.resolve(out)}.partiel existe déjà`)
     // Le dossier de quelqu'un d'autre, apparu une fois la demande vérifiée.
     fs.rmdirSync(`${out}.partiel`)
     const racing = ((url: string, options: postgres.Options<Record<string, never>>) => {
@@ -521,7 +529,8 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     fs.rmSync(`${out}.partiel`, { recursive: true })
   })
 
-  it("should erase the clear content when stopped by a signal, from the keyboard included", async () => {
+  // Windows n'a pas de signaux : le processus y est tué sans rien pouvoir effacer.
+  it.skipIf(WINDOWS)("should erase the clear content when stopped by a signal, from the keyboard included", async () => {
     // Un stockage qui ne répond pas : la commande attend, le dossier clair sur le disque.
     const asked: (() => void)[] = []
     const server = createServer(() => asked.forEach((tell) => tell()))

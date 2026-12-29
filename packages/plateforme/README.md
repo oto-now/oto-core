@@ -17,7 +17,7 @@ sans étape de build, sous licence MIT.
 | `server/` | `@otomata_tech/oto_platform/server` | Services : la seule porte d'écriture (Zod → droits → écriture → journal) |
 | `migrations/` | `@otomata_tech/oto_platform/migrations/*` | SQL du schéma `platform`, additif, copié par l'application hôte |
 | `cli/` | commande `oto-platform` | Copie et contrôle des migrations dans l'application hôte ; préparation d'une base (`db prepare`) ; bundle du widget avec les vues de l'ERP (`widgets build`) ; purge du journal (`journal purge`) ; lecture des accords donnés avant un branchement et leur compte (`agreements read`, `agreements count`) ; purge des fichiers en transit échus (`transit purge`) ; email groupé des commentaires (`comments notify`) ; suppression, export et import d'une organisation (`org delete`, `org export`, `org import`) ; purge d'une version de connecteur privé (`private-connector purge-version`) |
-| `cli/operator.mjs` | `@otomata_tech/oto_platform/operator` | Gestes d'un opérateur, dans un script de l'hôte qui déclare ses connecteurs : supprimer une organisation, oublier une personne, en révoquant leurs autorisations chez les tiers (`deleteOrganization`, `forgetPerson`) |
+| `cli/operator.mjs` | `@otomata_tech/oto_platform/operator` | Gestes d'un opérateur, dans un script de l'hôte qui déclare ses connecteurs : supprimer une organisation, oublier une personne, en révoquant leurs autorisations chez les tiers (`deleteOrganization`, `forgetPerson`) ; exporter une organisation ou une personne avec la liste de ses envois (`exportOrganization`) |
 | `widgets/` | `@otomata_tech/oto_platform/widgets` | Widget routeur dans la conversation (sources construites par Vite) ; l'export ne porte que les types d'une vue de l'ERP (`ErpView`, `ErpViewProps`) |
 
 ## Règle de dépendance entre faces
@@ -128,7 +128,7 @@ Pour une application Next 15 (App Router) sur Supabase.
      illisible est refusé comme un chemin inconnu (`not_found`). L'arbre, la recherche, l'accueil et les liens rendent
      l'`id` de chaque nœud.
    - `GET nodes/tree` : l'arbre visible de la personne, chaque nœud avec `level` (1 lire, 2 écrire, 3 gérer). `?root=<chemin>`
-     sert le sous-arbre de ce nœud (une racine illisible ou inconnue : `not_found`) ; `?include=rules,file,links` ajoute à
+     sert le sous-arbre de ce nœud ; sans elle, `favorites` porte les chemins des favoris de l'appelant (une racine illisible ou inconnue : `not_found`) ; `?include=rules,file,links` ajoute à
      la demande les règles propres du nœud (`{ general, teams: [{ id, name, level }], people }`, sans nom de personne,
      `null` sans règle propre), le fichier d'une page réduite à un bloc `file` publié (`{ id, name, mime, size }`) et les
      liens sortants publiés d'une procédure vers les nœuds lus (`[{ id, path }]`, `null` hors d'une procédure) ;
@@ -165,6 +165,8 @@ Pour une application Next 15 (App Router) sur Supabase.
      d'accès (`TeamFromFolderImpact`), le geste rend `{ team: { id, slug, name, folder, contents } }`. En processus :
      `folderTeamImpact`, `teamFromFolder`.
    - `POST nodes/position` `{ path, after }` : range un nœud juste après un frère (`null` : en tête).
+   - `POST nodes/favorite` `{ path, favorite }` : garde le nœud dans les favoris de l'appelant, ou l'en retire (100 au plus,
+     `conflict` au-delà). Privé : aucune ligne de journal. En processus : `setNodeFavorite`.
    - `POST nodes/duplicate` `{ path }` : copie le nœud et son sous-arbre, juste après lui, et rend l'`id` de la copie ; les fichiers joints
      que ses blocs publiés citent sont copiés sous des identifiants neufs (objets copiés dans le bucket).
    - `POST nodes/access` `{ path, access, level? }` : accès général, `organisation` (niveau `read`,
@@ -407,7 +409,9 @@ d'identité de l'hôte dans une version prochaine, qui en portera le guide compl
    `--db-url <url>` sans mot de passe, celui-ci dans `PGPASSWORD` (`.pgpass` n'est pas lu) : un
    argument se lit dans `ps` et dans l'historique du shell. Une `--db-url` qui porte un mot de passe
    (`admin:…@`, vide compris, ou `?password=`) est refusée, comme les deux adresses à la fois ou aucune
-   (code 2) ; de même pour `accounts secret`, `accounts reseal`, `journal purge`, `transit purge` et `org …`.
+   (code 2) ; de même pour `accounts secret`, `accounts reseal`, `transit purge` et `org …`. `journal purge` et
+   `comments notify` lisent d'abord `PLATFORM_DATABASE_URL`, la connexion du serveur (« Rétention » et « Email groupé
+   des commentaires », plus bas).
 
    Elle crée les rôles `anon` et `authenticated`, le schéma `auth` réduit à `uid()`, `jwt()` et
    `role()` (lus dans `request.jwt.claims`), le schéma `extensions` et ses trois extensions, et le
@@ -718,6 +722,34 @@ registerConnectors([microsoft.connector], {
   `return_to` (un chemin de votre application ; l'écran Connecteurs par défaut) avec `?consent=connected&account=…`
   ou `?consent=failed&reason=<code>`.
 - **Écran** : le vôtre ; l'écran Connecteurs du paquet n'en porte que le bouton par défaut « Connecter mon compte ».
+- **Fichiers choisis** : pour un droit limité aux fichiers que la personne choisit dans le sélecteur du tiers, passez
+  `filePickers` à `registerConnectors`, par connecteur : `clientId`, `apiKey` et `appId`, qui vont au navigateur
+  (restreignez la clé à vos adresses chez le tiers ; jamais le secret du client), et les deux lectures du connecteur qui
+  listent les fichiers ouverts et en relisent un :
+
+  ```ts
+  filePickers: {
+    google_drive_files: {
+      clientId, apiKey, appId,
+      // The rights the connector asks for, those of the identity left out: one more, at any access level, is refused at start.
+      scopes: ["https://www.googleapis.com/auth/drive.file"],
+      list: {
+        function: "google_drive_files.list_files",
+        input: { query: "trashed = false" },
+        fields: { id: "id", name: "name", mimeType: "mimeType", modifiedAt: "modifiedTime" },
+      },
+      check: { function: "google_drive_files.get_file", argument: "file_id" },
+    },
+  }
+  ```
+
+  `filePickerStep(db, identity, { connector })` (face `server`) rend ce que votre page montre ;
+  `GET /api/platform/connector-files?account=&cursor=` les fichiers ouverts ; `POST /api/platform/connector-files/check`
+  (`{ account, ids }`, 50 au plus) ceux d'un choix que le compte ouvre vraiment. Ne donnez pas de sélecteur à un
+  connecteur dont le droit ouvre tout l'espace de fichiers (`google_drive`, droit `drive`) : la liste rendrait tous les
+  fichiers de la personne, et le contrôle accepterait un fichier jamais choisi. Le
+  paquet ne connaît pas le sens d'un droit : écrivez dans `scopes` ceux que vous attendez, et un connecteur qui peut en
+  demander un autre est refusé au démarrage.
 - **Connecteur privé** : son application OAuth n'est pas la vôtre. Un administrateur de l'organisation la crée chez le
   tiers et l'enregistre à l'écran Connecteurs, si votre page lui passe `applications` (« Écran Connecteurs », plus bas) ;
   rien n'est à passer à `registerConnectors`. Chaque connecteur privé a sa propre adresse de retour, terminée par sa clé,
@@ -846,10 +878,17 @@ registerConnectors([messagerie.connector], {
   retirée de la cible et du message d'erreur.
 - **Contenu des fichiers** : `registerDataPolicy({ fileContents: "metadata" })` (ou une fonction de l'organisation)
   fait refuser `read {file}` à l'assistant (`file_contents_withheld`) ; nom, taille et type restent servis.
-- **Rétention** : migration `20261019100000_platform_retention.sql`, puis, de votre tâche planifiée, chaque nuit, sur la connexion
-  d'administration : `pnpm exec oto-platform journal purge --journal-days 365 --feedback-days 730 --usage-months 12`,
-  l'URL dans `PLATFORM_ADMIN_DATABASE_URL` (journal et journal de l'équipe plateforme ; tickets `feedback` ; détail du
-  grand livre de votre clé, migration `20261217105132`). Sans durée, rien n'est purgé.
+- **Rétention** : de votre tâche planifiée, chaque nuit, sur la connexion du serveur :
+  `pnpm exec oto-platform journal purge --journal-days 365 --feedback-days 730 --usage-months 12`, l'URL dans
+  `PLATFORM_DATABASE_URL`, celle de l'application (journal et journal de l'équipe plateforme ; tickets `feedback` ;
+  détail du grand livre de votre clé). La tâche devient `platform_server` sans personne et n'exécute que
+  `platform.purge_retention` et `platform.purge_at_term` (migration `20261229190000`) ; la première refuse une durée inférieure à 12 mois : 365 jours pour le
+  journal et les retours, 12 mois pour le grand livre (`22023`, « below the server floor »). Une rétention plus courte
+  passe par la connexion du propriétaire (`PLATFORM_ADMIN_DATABASE_URL` sans `PLATFORM_DATABASE_URL` dans
+  l'environnement de la tâche), qui joue `purge_expired` et `purge_usage` sans plancher. Sans `PLATFORM_DATABASE_URL`,
+  `PLATFORM_ADMIN_DATABASE_URL` (ou `--db-url`) reste admise, dépréciée, avec un avertissement ; avec les deux, la
+  première sert et la commande dit que l'autre n'est plus lue. Sans durée, rien n'est purgé. Chaque passage efface aussi,
+  sous les deux connexions, les accords et les envois arrivés à leur terme.
 - **Fichiers en transit échus et objets à retirer** : migration `20261222165359`, puis, de votre tâche planifiée, toutes les 15 minutes par exemple, sur la connexion
   d'administration : `pnpm exec oto-platform transit purge`, avec `PLATFORM_ADMIN_DATABASE_URL` et les cinq variables
   `PLATFORM_STORAGE_*`. Elle retire, pour toutes les organisations, les fichiers en transit échus et les traces
@@ -861,9 +900,9 @@ registerConnectors([messagerie.connector], {
   **Bucket versionné** : la migration `20261229101500` prépare un préfixe propre aux fichiers en transit, `transit/`, où
   une règle d'expiration de 2 jours, anciennes versions comprises, les fera partir sans toucher aux autres fichiers.
   Cette version le lit et n'y écrit pas encore : posez la règle avant celle qui y écrira.
-- **Email groupé des commentaires** : de votre tâche planifiée, chaque heure, sur la connexion d'administration :
-  `pnpm exec oto-platform comments notify`, avec `PLATFORM_ADMIN_DATABASE_URL`, `PLATFORM_SMTP_URL` et
-  `PLATFORM_MAIL_FROM` dans son environnement, dans les deux modes (Supabase et OIDC). Une personne reçoit au plus un
+- **Email groupé des commentaires** : de votre tâche planifiée, chaque heure, sur la connexion du serveur :
+  `pnpm exec oto-platform comments notify`, avec `PLATFORM_DATABASE_URL`, `PLATFORM_SMTP_URL` et
+  `PLATFORM_MAIL_FROM` dans son environnement (rôle et compatibilité comme pour « Rétention »), dans les deux modes (Supabase et OIDC). Une personne reçoit au plus un
   email par heure, qui réunit les commentaires qui la concernent sur les pages qu'elle lit. Sans relais, la commande le
   dit et sort à 0, et l'écran n'annonce aucun email. Aux couleurs de l'hôte, `PLATFORM_MAIL_*` (« Invitations »
   plus haut), posées dans le même environnement.
@@ -882,6 +921,11 @@ registerConnectors([messagerie.connector], {
   l'équipe plateforme s'en souvient : vérifiez l'empreinte avec le destinataire, par un canal déjà connu. **Condition** : une
   machine de confiance au disque chiffré, avec `tar` et `gpg` ; un arrêt forcé du programme ou de la machine peut y
   laisser du clair. Les fichiers joints ne sont pas examinés : ils peuvent porter un secret.
+  **Comptes hébergés** (`hostedLinks`) : la commande ne connaît pas vos connecteurs. Appelez `exportOrganization({ org, out, by,
+  publicKey, contact, reason, request, privateSpace, hosted: exportedSends })` de `/operator` (`exportedSends` vient de `/server`),
+  depuis un script qui appelle `registerConnectors`, avec `PLATFORM_ADMIN_DATABASE_URL` et `PLATFORM_VAULT_KEY`. L'archive d'une
+  personne porte alors ses envois des quatre-vingt-dix derniers jours ; la commande seule la refuse. `contact` est aussi l'adresse où
+  une personne demande la copie de ses accords.
 - **Import d'une organisation** : `pnpm exec oto-platform org import --in <dossier déchiffré> --org <slug> --prefix
   <préfixe>` vérifie l'export et dit ce qui viendrait, avec chaque personne rapprochée et son rôle, les
   règles de gestion et d'écriture, et chaque connecteur privé avec ses hôtes, cherchés dans le DNS ; `--yes --by <email>`

@@ -290,7 +290,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? name : `${name} (${SQL_SKIP_REAS
       const users = ["api", "mcp", "server"].flatMap((folder) =>
         readdirSync(join(root, folder), { recursive: true, encoding: "utf8" })
           .filter((file) => file.endsWith(".ts") && /admitted: true/.test(readFileSync(join(root, folder, file), "utf8")))
-          .map((file) => `${folder}/${file}`),
+          .map((file) => `${folder}/${file.replaceAll("\\", "/")}`),
       )
       expect(users.sort()).toEqual(["server/jobs/runner.ts", "server/uploads.ts"])
     })
@@ -328,7 +328,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? name : `${name} (${SQL_SKIP_REAS
       const root = join(process.cwd(), "packages/plateforme")
       const callers = readdirSync(join(root, "server"), { recursive: true, encoding: "utf8" })
         .filter((file) => file.endsWith(".ts") && /\benqueueJob\(/.test(readFileSync(join(root, "server", file), "utf8")))
-      expect(callers.sort()).toEqual(["calls.ts", "jobs/queue.ts"])
+      expect(callers.map((file) => file.replaceAll("\\", "/")).sort()).toEqual(["calls.ts", "jobs/queue.ts"])
     })
   })
 
@@ -389,7 +389,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? name : `${name} (${SQL_SKIP_REAS
       // Une lecture de plus de l'équipe plateforme : la juger aussi, ou dire ici pourquoi non.
       const root = join(process.cwd(), "packages/plateforme/server")
       const reading = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((file) => file.endsWith(".ts") && /select[^`]*platform\.is_staff\(\)|exists \(select 1 from platform\.platform_staff where user_id/.test(readFileSync(join(root, file), "utf8")))
-      expect(reading.sort()).toEqual(["admin/context.ts", "cell.ts", "identity.ts"])
+      expect(reading.map((file) => file.replaceAll("\\", "/")).sort()).toEqual(["admin/context.ts", "cell.ts", "identity.ts"])
       for (const file of reading) expect(readFileSync(join(root, file), "utf8")).toMatch(/refuseStaffWithoutSecondFactor\(/)
     })
   })

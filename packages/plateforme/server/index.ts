@@ -110,6 +110,7 @@ export { homeContents } from "./home-contents"
 // Le bloc « Commentaires » de l'accueil : les fils ouverts destinés à la personne.
 export { homeComments } from "./comments/followed"
 export { listComments } from "./comments/threads"
+export { NODE_FAVORITES_MAX, setNodeFavorite } from "./node-favorites"
 export { recordNodeView } from "./node-views"
 export { describeTeamDeletion } from "./teams"
 export type { TeamDeletion } from "./teams"
@@ -184,6 +185,7 @@ export { connectorAccountForms, orgConnectorAccountForms, setAccountSecret } fro
 export { registerConnectors } from "./connectors/declaration"
 export type { ConnectorOptions } from "./connectors/declaration"
 export type { ServerOnlyOption } from "./connectors/server-only"
+export type { FilePicker, FilePickersOption } from "./connectors/file-picker"
 export type {
   ConnectorAccountIdentity,
   ConnectorAsyncJob,
@@ -211,12 +213,17 @@ export type { PrivateApplication } from "./catalog/connector-source"
 export { removeConnectorApplication, setConnectorApplication } from "./private-connectors/application"
 export { orgConnectorApplications } from "./private-connectors/application-view"
 export { connectionStep } from "./connectors/connect-page"
+// Ce que montre la page du choix des fichiers d'un connecteur dont l'hôte a donné le sélecteur (`filePickers`) ; ses
+// lectures passent par la porte (`connector-files`).
+export { filePickerStep } from "./connectors/picked-files"
 // Le branchement hébergé d'un compte à un connecteur à `accountIdentity` : son départ pour la personne connectée
 // (l'adresse où l'envoyer), et l'adresse de retour que le paquet donne au tiers par le port `hostedLinks`.
 export type { HostedTerms, HostedTermsText } from "./connectors/hosted-terms-declaration"
 export type { SharingNotice } from "./connectors/sharing-notice"
 export type { HostSendLimits } from "./connectors/send-declaration"
 export { listSends } from "./connectors/sends"
+// Ce que l'export d'un opérateur lit des comptes hébergés (`/operator`), hors de toute requête.
+export { exportedSends } from "./connectors/exported-sends"
 export { acceptHostedTerms } from "./connectors/hosted-terms-acceptance"
 export { HOSTED_LINK_CALLBACK_PATH, hostedLinkReturnUrl, startHostedLink } from "./connectors/hosted-link"
 // Ce que coûte un appel d'une fonction décrite, en fonctions pures : pire cas, quantité à régler (une unité, ou une

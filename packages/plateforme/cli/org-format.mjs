@@ -3,8 +3,8 @@
  * (`org-fields.mjs`) : l'entrée `/export-format` du paquet, qu'une application publie pour la version qu'elle sert, et le
  * fichier `CHAMPS.md` de chaque archive. Aucune donnée, aucune connexion.
  */
-import { ABOUT, PEOPLE, tableFile } from './org-folder.mjs'
-import { FIELDS, PEOPLE_FIELDS } from './org-fields.mjs'
+import { ABOUT, PEOPLE, SENDS, SENDS_ABOUT, tableFile } from './org-folder.mjs'
+import { FIELDS, PEOPLE_FIELDS, SENDS_FIELDS } from './org-fields.mjs'
 import { EXPORTED, INSIDE, LEFT } from './org-map.mjs'
 import { PRIVATE_TABLES } from './org-scope.mjs'
 
@@ -22,19 +22,21 @@ const whereOf = (/** @type {string} */ name) => {
 
 /** Comment lire les fichiers : formats et normes, pour la page de l'hôte comme pour l'archive. */
 const READING = [
-  'Les fichiers de `donnees/` et `personnes.jsonl` sont au format JSON Lines, en UTF-8 : une ligne, un objet JSON. Les dates suivent la norme ISO 8601, en temps universel. Un champ vide vaut `null`. Un identifiant relie un fichier à un autre. Les fichiers joints gardent leur format d’origine. L’archive est un fichier `tar` chiffré au format OpenPGP, qui s’ouvre avec GnuPG.',
+  'Les fichiers de `donnees/`, `personnes.jsonl` et `envois.jsonl` sont au format JSON Lines, en UTF-8 : une ligne, un objet JSON. Les dates suivent la norme ISO 8601, en temps universel. Un champ vide vaut `null`. Un identifiant relie un fichier à un autre. Les fichiers joints gardent leur format d’origine. L’archive est un fichier `tar` chiffré au format OpenPGP, qui s’ouvre avec GnuPG.',
   'Les champs déclarés secrets ne sont pas exportés. Un secret écrit par une personne dans une page, un fichier ou un réglage part avec l’archive.',
 ]
 
 const PEOPLE_FORMAT = { file: PEOPLE, about: 'le nom et l’adresse, quand ils sont connus, derrière chaque identifiant de personne', where: BOTH, fields: fieldsOf(PEOPLE_FIELDS), left: [] }
+
+const SENDS_FORMAT = { file: SENDS, about: SENDS_ABOUT, where: 'Archive d’une personne, si elle a de tels envois ou un compte relié', fields: fieldsOf(SENDS_FIELDS), left: [] }
 
 /** @param {Record<string, [string, string]>} described @returns {Field[]} */
 function fieldsOf(described) {
   return Object.entries(described).map(([name, [type, text]]) => ({ name, type, text }))
 }
 
-/** @param {string[]} [tables] les tables à décrire ; toutes sans lui @returns {FileFormat[]} */
-function filesOf(tables) {
+/** @param {string[]} [tables] les tables à décrire ; toutes sans lui @param {boolean} [sends] avec la liste des envois @returns {FileFormat[]} */
+function filesOf(tables, sends = true) {
   const held = EXPORTED.filter((table) => tables === undefined || tables.includes(table.name))
   return [
     ...held.map((table) => ({
@@ -45,6 +47,7 @@ function filesOf(tables) {
       left: Object.entries({ ...table.excluded, ...INSIDE[table.name] }).map(([name, reason]) => ({ name, reason })),
     })),
     PEOPLE_FORMAT,
+    ...(sends ? [SENDS_FORMAT] : []),
   ]
 }
 
@@ -56,10 +59,10 @@ const cell = (/** @type {string} */ text) => text.replaceAll('|', '\\|')
 
 /**
  * `CHAMPS.md` : les champs des fichiers d'un dossier.
- * @param {{ tables: string[], kind: 'organisation' | 'espace-prive', version: string, snapshot: string }} folder
+ * @param {{ tables: string[], sends: boolean, kind: 'organisation' | 'espace-prive', version: string, snapshot: string }} folder
  */
-export function fieldsDocument({ tables, kind, version, snapshot }) {
-  const files = filesOf(tables).map(({ file, about, fields, left }) =>
+export function fieldsDocument({ tables, sends, kind, version, snapshot }) {
+  const files = filesOf(tables, sends).map(({ file, about, fields, left }) =>
     [
       `## \`${file}\``,
       `${about[0].toUpperCase()}${about.slice(1)}.`,

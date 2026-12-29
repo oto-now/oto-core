@@ -13,6 +13,7 @@ import type { HostedTerms } from "../../packages/plateforme/server/connectors/ho
 import type { AccountMark, AccountMarkReason } from "../../packages/plateforme/schemas"
 import { unlockedExclusive, type AccountMarker, type ConsentCredential, type StoredToken, type TokenStore } from "../../packages/plateforme/server/connectors/auth"
 import type { ConnectorAuth, ConnectorDefinition, ConnectorFunctionDefinition, ConnectorView, HostedLinkProvider } from "../../packages/plateforme/server/connectors/definition"
+import type { FilePicker } from "../../packages/plateforme/server/connectors/file-picker"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 
 const ID = { type: "string", pattern: "^[a-z0-9_-]{1,40}$" }
@@ -651,5 +652,17 @@ export function fileConnector(name = "crm"): ConnectorView {
         maxBytes: 32,
       }),
     ],
+  }
+}
+
+/** Un sélecteur de fichiers de test sur le connecteur à consentement : ses contacts y tiennent lieu de fichiers. */
+export function filePickerOf(name = "crm"): FilePicker {
+  return {
+    clientId: "client-test",
+    apiKey: "browser-key-test",
+    appId: "123456789",
+    scopes: ["offline_access", "contacts.read"],
+    list: { function: `${name}.list_contacts`, input: { limit: 2 }, fields: { id: "id", name: "name", mimeType: "kind", modifiedAt: "meta.updated" } },
+    check: { function: `${name}.get_contact`, argument: "contact_id" },
   }
 }

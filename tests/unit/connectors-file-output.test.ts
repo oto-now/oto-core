@@ -224,6 +224,13 @@ describe("a file returned by a third party", () => {
     expect(state.kept[0]?.name).toBe("réunion du 21.wav")
   })
 
+  it("should keep an encoded file of more than 10 MB", async () => {
+    const bytes = Buffer.concat([Buffer.from("%PDF-1.7 "), Buffer.alloc(12 * 1024 * 1024, "a")])
+    api(json({ export: { data: bytes.toString("base64") } }))
+    await run("crm.get_export", { export_id: 1 })
+    expect(state.kept[0]?.bytes.byteLength).toBe(bytes.length)
+  })
+
   it("should decode base64url strictly, padded or not", async () => {
     api(json({ data: Buffer.from("%PDF-1.7 ok?>").toString("base64url") }))
     const output = await run("crm.get_attachment", { attachment_id: 5 })

@@ -21,7 +21,7 @@ import { AnimatedIcon, type Glyphe } from "../ds/react/icon"
 import type { RailTreeNode } from "../ds/react/rail-tree"
 import { useHote } from "../hote/navigation"
 import { useGlisserDansLeRail, type GlisserDuRail } from "./deplacement-dans-le-rail"
-import { aDesFichiers, DeposerSurLeRail } from "./import-de-fichier"
+import { aDesFichiers, DeposerSurLeRail } from "./fichier-lache"
 import type { Zone } from "./freres"
 import { useDeplierAuClic, type DepliageDuRail } from "./use-depliage-du-rail"
 

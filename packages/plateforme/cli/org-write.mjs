@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { mkdir, open } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { CHAMPS, MANIFEST, manifestOf, NOTICE, noticeOf, objectFile, PEOPLE, tableFile } from './org-folder.mjs'
+import { CHAMPS, MANIFEST, manifestOf, NOTICE, noticeOf, objectFile, PEOPLE, SENDS, tableFile } from './org-folder.mjs'
 import { fieldsDocument } from './org-format.mjs'
 import { tableLines } from './org-scope.mjs'
 import { countSecretShapes } from './secret-shapes.mjs'
@@ -103,13 +103,14 @@ export async function writeFolder({ sql, objects }, { dir, tables, scope }, abou
   const named = await peopleLines(sql, scope.org, people)
   contents.people = named.length
   await put(PEOPLE, named)
+  if (about.sends) await put(SENDS, about.sends.map((line) => `${line}\n`))
   for (const { id, name } of attached) {
     const bytes = objects ? await objects.read(`${scope.org}/${id}`) : null
     if (bytes) await put(objectFile(id), [bytes])
     else contents.missing.push({ id, name })
   }
   await put(NOTICE, [noticeOf(contents)])
-  await put(CHAMPS, [fieldsDocument({ tables: tables.map((table) => table.name), kind: contents.kind, version: PACKAGE_VERSION, snapshot: contents.snapshot })])
+  await put(CHAMPS, [fieldsDocument({ tables: tables.map((table) => table.name), sends: Boolean(contents.sends), kind: contents.kind, version: PACKAGE_VERSION, snapshot: contents.snapshot })])
   await writeSealed(join(dir, MANIFEST), [`${JSON.stringify(manifestOf(contents), null, 2)}\n`])
   return contents
 }

@@ -2,6 +2,7 @@
  * Le dossier d'un export d'organisation : ses noms, son manifeste et sa notice, partagés par `org export`, qui l'écrit,
  * et `org import`, qui le lit. Un seul format, une seule version.
  */
+import { organisationHostedNote, personSendsNote } from './hosted-sends.mjs'
 import { EXPORTED, INSIDE, LEFT } from './org-map.mjs'
 
 export const FORMAT = 'oto-organisation'
@@ -12,6 +13,8 @@ export const NOTICE = 'LISEZ-MOI.md'
 export const PEOPLE = 'personnes.jsonl'
 /** La description des champs, écrite par `org-format.mjs`. */
 export const CHAMPS = 'CHAMPS.md'
+/** Les envois d'une personne depuis des comptes hébergés, dans son archive seule. */
+export const SENDS = 'envois.jsonl'
 /** @param {string} table */
 export const tableFile = (table) => `donnees/${table}.jsonl`
 /** @param {string} id */
@@ -30,7 +33,7 @@ const JOURNAL_NOTE =
   'Le journal dit la date, la personne, l’outil, la fonction, la réussite et la durée. Une méthode qui finit par « :started » est un appel commencé dont la fin n’est pas connue. Les arguments n’y sont pas, car ils peuvent citer un contenu privé. Ni les textes d’erreur, ni l’appareil n’y sont ; la page visée n’y est que si elle est dans cet export. Une page partagée sans avoir changé d’adresse garde les lectures du temps où elle était privée : rien ne date ce partage.'
 
 const USAGE_NOTE =
-  'Le relevé de consommation dit la date, la personne, le connecteur, la fonction, l’unité, la quantité et l’état. Il ne porte aucun montant : vos factures se téléchargent à part. Un appel encore en cours n’a pas de quantité ; un compte personnel n’y est pas désigné.'
+  'Le relevé de consommation nomme, pour chaque appel, la personne, le connecteur, la fonction et la date. Il ne dit ni le destinataire ni le contenu. Seuls y sont les appels servis par une clé de l’instance et comptés, avec l’unité, la quantité et l’état. Il ne porte aucun montant : vos factures se téléchargent à part. Un appel encore en cours n’a pas de quantité ; un compte personnel n’y est pas désigné.'
 
 /**
  * @typedef {{ sha256: string, octets: number }} Sealed
@@ -46,6 +49,8 @@ const USAGE_NOTE =
  * @property {number} secretShapes
  * @property {string} contact  où écrire à l'équipe de l'instance
  * @property {{ nodes: number, accounts: number, feedback: number }} left
+ * @property {import('./hosted-sends.mjs').HostedConnector[]} hosted  les connecteurs à comptes hébergés que l'hôte a ouverts
+ * @property {string[] | null} sends  la liste des envois d'une personne ; `null` : aucune
  */
 
 /** Les colonnes laissées de chaque table écrite, ce qui est retiré à l'intérieur des autres, et leur raison. */
@@ -65,6 +70,7 @@ export function manifestOf(contents) {
     ...(whole ? {} : { personne: contents.person }),
     lignes: contents.rows,
     personnes: contents.people,
+    ...(contents.sends ? { envois: contents.sends.length } : {}),
     secrets: { avis: SECRETS_NOTE, formes_reconnues_dans_les_contenus: contents.secretShapes },
     ...(whole
       ? {
@@ -125,6 +131,9 @@ export const ABOUT = {
   journal: 'le journal des appels, aussi loin que le service le garde, sans le contenu des demandes ni des réponses',
 }
 
+export const SENDS_ABOUT =
+  'les envois faits depuis vos comptes reliés, par vous ou par une personne à qui vous les avez partagés (« par »), et les vôtres depuis un compte partagé avec vous'
+
 /** Les fichiers joints que le stockage n'a plus, nommés en tête de la notice : leur ligne est là, pas leur contenu. */
 function missingLines(/** @type {Contents} */ { missing }) {
   if (missing.length === 0) return []
@@ -135,25 +144,28 @@ function missingLines(/** @type {Contents} */ { missing }) {
 /** @param {Contents} contents */
 export function noticeOf(contents) {
   const whole = contents.kind === 'organisation'
-  const { left } = contents
+  const { left, sends } = contents
+  const hostedNote = whole ? organisationHostedNote(contents.hosted) : null
   const absent = whole
     ? [
         `- Les espaces privés (${left.nodes}) et les comptes personnels (${left.accounts}) : ils appartiennent à l’usage de chaque personne, qui peut demander le sien à ${contents.contact}.`,
         ...(left.feedback > 0 ? [`- ${left.feedback} retour(s) envoyé(s) à l’équipe d’oto, que vos administrateurs ne voient pas. Chaque personne peut demander les siens.`] : []),
+        ...(hostedNote ? [`- ${hostedNote}`] : []),
         `- ${FILES_NOTE}`,
         ...Object.entries(LEFT).map(([name, reason]) => `- \`${name}\` : ${reason}.`),
       ]
-    : ['- Le contenu partagé de l’organisation : il est dans l’export de l’organisation.', `- ${FILES_NOTE}`]
+    : ['- Le contenu partagé de l’organisation : il est dans l’export de l’organisation.', '- Vos favoris : les contenus que vous avez placés en tête de votre menu, visibles de vous seul.', `- ${FILES_NOTE}`]
   return `${[
     `# ${contents.org.name} : ${whole ? 'export de l’organisation' : 'export d’un espace privé'}`,
     `Vos données telles qu’elles étaient le ${contents.snapshot}, à un seul et même instant.${whole ? '' : ' Ce dossier se remet à sa personne, à elle seule.'}`,
     `**${SECRETS_NOTE}** Les fichiers joints ne sont pas examinés : ils peuvent en porter aussi.`,
     ADDRESS_NOTE,
+    ...(sends ? [personSendsNote(contents.hosted, contents.contact)] : []),
     ...missingLines(contents),
     '## Lire ce dossier',
     'Chaque fichier de `donnees/` porte une table : une ligne, un enregistrement, au format JSON (UTF-8). Un éditeur de texte les ouvre, et la plupart des outils de données les lisent. Les dates sont en temps universel. `CHAMPS.md` explique chaque champ de chaque fichier.',
     '`personnes.jsonl` donne le nom et l’adresse derrière chaque identifiant de personne ; une personne partie n’a que son identifiant. `fichiers/` porte les fichiers joints, nommés par leur identifiant : leur vrai nom est dans `donnees/files.jsonl`. `manifeste.json` donne le nombre de lignes et l’empreinte SHA-256 de chaque fichier.',
-    Object.entries(contents.rows).map(([name, count]) => `- \`${tableFile(name)}\` : ${ABOUT[name]} (${count})`).join('\n'),
+    [...Object.entries(contents.rows).map(([name, count]) => `- \`${tableFile(name)}\` : ${ABOUT[name]} (${count})`), ...(sends ? [`- \`${SENDS}\` : ${SENDS_ABOUT} (${sends.length})`] : [])].join('\n'),
     '## Ce qui n’y est pas',
     absent.join('\n'),
     ...(whole ? [JOURNAL_NOTE, USAGE_NOTE] : []),
