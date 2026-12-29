@@ -5,6 +5,7 @@
 // sans la clé du coffre ou sans la déclaration ; un connecteur privé, un compte sans empreinte et un compte à clé ne sont
 // jamais révoqués. Deux organisations, deux clients d'un même groupe, un fournisseur simulé, aucun réseau.
 import { randomBytes } from "crypto"
+import postgres from "postgres"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { handlePlateforme } from "@otomata_tech/oto_platform/api"
 import { callFunction, revokingAuthorizations } from "@otomata_tech/oto_platform/server"
@@ -20,6 +21,7 @@ import type { PlatformDb } from "../../packages/plateforme/server/db"
 import { memoryFileStore } from "../../packages/plateforme/server/files/memory"
 import { resolveIdentity, type Identity } from "../../packages/plateforme/server/identity"
 import { describedConnector, REVOKE_URL, REVOCABLE_APPLICATION, revocableConsentConnector } from "../factories/described-connector"
+import { outcomes } from "../helpers/issues-du-journal"
 import { oauthProvider } from "../helpers/oauth-provider"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
@@ -94,8 +96,14 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     vi.stubGlobal("fetch", (async (address, init) => (address === REVOKE_URL ? answer(String(init.body)) : null) ?? provider.fetcher(address, init)) satisfies Fetch)
   /** Les lignes que l'équipe plateforme lit au journal d'administration pour ces gestes, les plus anciennes d'abord. */
   const traces = async (tool: string) =>
-    admin<{ user_id: string; org_id: string | null; target: string | null; args: unknown; is_error: boolean; error: string | null }[]>`
-      select user_id, org_id, target, args, is_error, error from platform.admin_journal where method = 'cli' and tool = ${tool} and user_id = ${staff.id} order by id`
+    outcomes(await admin<{ user_id: string; org_id: string | null; target: string | null; args: unknown; is_error: boolean; error: string | null }[]>`
+      select user_id, org_id, target, args, is_error, error from platform.admin_journal where method = 'cli' and tool = ${tool} and user_id = ${staff.id} order by id`)
+  /** Les lignes « commencé » de ces gestes, chacune avec le nombre de lignes qui l'achèvent. */
+  const started = async (tool: string) =>
+    admin<{ org_id: string | null; target: string | null; keys: string[]; ends: number }[]>`
+      select j.org_id, j.target, array(select jsonb_object_keys(j.args)) as keys,
+             (select count(*)::int from platform.admin_journal f where f.method = 'cli' and f.args ->> '_started' = j.args ->> '_started') as ends
+        from platform.admin_journal j where j.method = 'cli:started' and j.tool = ${tool} and j.user_id = ${staff.id} order by j.id`
   const outcome = (confirmed: number, kept: number, alive: number) => expect.stringContaining(`${confirmed} révoquée(s), ${kept} gardée(s) (un compte qui reste y tient), ${alive} laissée(s) vivante(s)`)
 
   beforeAll(async () => {
@@ -252,6 +260,45 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     for (const told of [id, email ?? "?", who, here.org.id, here.org.slug]) expect(JSON.stringify([lines, row]) + read.text.split("\n").find((line) => line.includes("person"))).not.toContain(told)
     // La personne ne peut pas être oubliée en son propre nom : la ligne la nommerait.
     expect(await forget({ ...lea, identity: { ...lea.identity, user: { ...lea.identity.user, id: staff.id } } })).toBe(1)
+  })
+
+  it("should write a started line before the provider is asked, ended by the outcome, and ask nothing when it cannot be written", async () => {
+    await connect(lea, CALENDAR)
+    const target = `org:${here.org.slug}`
+    const [orgs, people] = [(await started("org")).length, (await started("person")).length]
+    const seen: { org: unknown[]; person: unknown[] }[] = []
+    vi.stubGlobal("fetch", (async (address, init) => {
+      if (address === REVOKE_URL) seen.push({ org: (await started("org")).slice(orgs), person: (await started("person")).slice(people) })
+      return address === REVOKE_URL ? new Response("down", { status: 503 }) : provider.fetcher(address, init)
+    }) satisfies Fetch)
+
+    const unjournaled = ((url: string, options: postgres.Options<Record<string, never>>) =>
+      new Proxy(postgres(url, options), {
+        apply(sql, self, args) {
+          if (Array.isArray(args[0]) && args[0].join("?").includes("insert into platform.admin_journal")) return Promise.reject(new Error("journal down"))
+          return Reflect.apply(sql, self, args)
+        },
+      })) as unknown as typeof postgres
+    const command = { dbUrl: process.env.PLATFORM_ADMIN_DATABASE_URL ?? "", org: here.org.slug, by: staff.email, yes: true, withoutStorage: true, env: {}, authorizations: revokingAuthorizations, ...said }
+    expect(await orgDeleteCommand({ ...command, connect: unjournaled })).toBe(1)
+    expect(printed.at(-1)).toContain("rien n'est révoqué ni supprimé")
+    expect([seen, await orgExists(here), await runs(lea, CALENDAR)]).toEqual([[], true, "done"])
+
+    expect([await deleteHere(), await forget(lea)]).toEqual([1, 1])
+    const open = { org_id: null, keys: ["_started"], ends: 0 }
+    expect(seen[0]).toEqual({ org: [{ ...open, target }], person: [] })
+    expect(seen.at(-1)).toEqual({ org: [{ ...open, target, ends: 1 }], person: [{ ...open, target: null }] })
+    expect((await started("person")).slice(people)).toEqual([{ ...open, target: null, ends: 1 }])
+    expect((await traces("person")).at(-1)).toMatchObject({ args: { revoked: 0, kept: 0, left: 1, unmarked: 0 }, is_error: true })
+  })
+
+  it("should read a deletion that nothing ended as started, end unknown", async () => {
+    await connect(lea, CALENDAR)
+    const interrupted = { ...revokingAuthorizations, revoke: () => Promise.reject(new Error("stopped")) }
+    expect(await forget(lea, { authorizations: interrupted })).toBe(1)
+    const deps = { db: fx.as(staff), caller: { userId: staff.id, email: staff.email }, origin: "https://admin.example.invalid" } satisfies AdminDeps
+    const read = await JOURNAL_OPS.admin_log.run({ deps, identity: null, input: { email: staff.email, days: 1 }, ctx: "" })
+    expect((read.data as { rows: unknown[] }).rows[0]).toMatchObject({ tool: "person", target: null, is_error: null, unfinished: true })
   })
 
   it("should revoke once when two deletions that share an authorization run together", async () => {

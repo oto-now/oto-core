@@ -10,7 +10,7 @@
  * l'URL ni des clés du stockage n'est jamais écrit. TLS sauf `sslmode` écrit dans l'URL (`ssl-option.mjs`).
  */
 import postgres from 'postgres'
-import { blockedProblem, deleteAccounts, grantTrace, outcomeLine, surveyLines, tracedOnFailure, unconfirmedProblem, WITHOUT_CONNECTORS } from './live-grants.mjs'
+import { blockedProblem, deleteAccounts, grantTrace, outcomeLine, startedDeletion, surveyLines, tracedOnFailure, unconfirmedProblem, WITHOUT_CONNECTORS } from './live-grants.mjs'
 import { mask, urlPassword } from './masking.mjs'
 import { countOrgRows, ORG_TABLES } from './org-tables.mjs'
 import { sslOption } from './ssl-option.mjs'
@@ -157,7 +157,7 @@ export async function sweepObjects(store, orgId) {
  * l'organisation supprimés (les cascades emportent le reste), le contrôle qu'aucune table de la carte ne garde une
  * ligne, la ligne « organisation supprimée ». Les tables rattachées à leur parent suivent sa clé étrangère.
  * @param {import('postgres').Sql} sql
- * @param {{ org: Org, staff: string, started: number, acceptUnrevoked: boolean, trace: ReturnType<typeof grantTrace> }} deletion
+ * @param {{ org: Org, staff: string, started: number, acceptUnrevoked: boolean, trace: ReturnType<typeof grantTrace> & { _started?: string } }} deletion
  */
 async function deleteRows(sql, { org, staff, started, acceptUnrevoked, trace }) {
   return sql.begin(async (tx) => {
@@ -213,10 +213,12 @@ export async function deleteOrg({ sql, store, announce = () => {}, authorization
   if (problem) throw new OrgDeleteRefusal(problem)
   // Un stockage qui ne répond pas arrête tout avant la révocation, qui ne se reprend pas.
   if (store) await orgKeys(store, org.id)
+  const line = { user_id: staff, ...DELETION, target: `org:${org.slug}` }
+  const mark = await startedDeletion(sql, line, survey)
   const outcome = await authorizations.revoke(sql, { orgId: org.id }, acceptUnrevoked)
   announce([`org delete : ${outcomeLine(outcome)}`])
-  const trace = grantTrace(outcome, survey)
-  const { before, deletedRows } = await tracedOnFailure(sql, { user_id: staff, ...DELETION, target: `org:${org.slug}` }, trace, async () => {
+  const trace = { ...grantTrace(outcome, survey), ...mark }
+  const { before, deletedRows } = await tracedOnFailure(sql, line, trace, async () => {
     const unconfirmed = unconfirmedProblem(outcome, acceptUnrevoked)
     if (unconfirmed) throw new OrgDeleteRefusal(unconfirmed)
     const before = await sweepObjects(store, org.id)

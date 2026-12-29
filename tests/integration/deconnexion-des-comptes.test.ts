@@ -196,6 +196,19 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     for (const secret of [...provider.issued(), who, one.provider_grant ?? "?"]) expect(everything).not.toContain(secret)
   })
 
+  it("should have its started line in the journal before the provider is asked, for both gestures", async () => {
+    const kept = await connect(lea, CALENDAR, `a-${hex(4)}@contoso.test`)
+    const gone = await connect(claire, CALENDAR, `b-${hex(4)}@contoso.test`)
+    const seen: unknown[] = []
+    revocationAnswers(async () => {
+      seen.push(...(await admin`select tool, target from platform.journal where method = 'api:started' and target = any(${[kept, gone]}::text[]) order by id`))
+      return new Response("{}")
+    })
+    expect([(await withdraw(lea, kept)).status, seen.splice(0)]).toEqual([200, [{ tool: "POST admin/accounts/provider-revocation", target: kept }]])
+    expect((await disconnect(claire, gone)).status).toBe(200)
+    expect(seen).toContainEqual({ tool: "DELETE admin/accounts/disconnection", target: gone })
+  })
+
   it("should not count an account of another person at the provider, nor one that holds no token any more", async () => {
     const mine = await connect(lea, CALENDAR, `a-${hex(4)}@contoso.test`)
     await connect(elsewhere, CALENDAR, `b-${hex(4)}@contoso.test`)

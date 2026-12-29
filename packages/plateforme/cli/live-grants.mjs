@@ -6,6 +6,7 @@
  * l'a pas (`WITHOUT_CONNECTORS`) et refuse. Sans ce module, une suppression laisserait en silence une autorisation
  * vivante chez le tiers.
  */
+import { randomBytes } from 'node:crypto'
 
 /**
  * @typedef {{ orgId: string } | { personId: string }} Doomed  de qui les comptes partent
@@ -82,20 +83,39 @@ export const unconfirmedProblem = ({ left }, accepted) =>
 export const grantTrace = ({ confirmed, kept, left }, { unmarked }) => ({ revoked: confirmed, kept, left, unmarked })
 
 /**
+ * La ligne « commencé » d'une suppression qui va demander des révocations, écrite et attendue avant la première : elle ne
+ * s'écrit pas, rien ne part. Rend le repère que `trace` porte jusqu'à la ligne qui l'achève, sous les conventions de
+ * `server/journal-marks.ts` (`:started`, `_started`), que le serveur seul peut importer ; vide sans autorisation tenue.
+ * @param {import('postgres').Sql} sql
+ * @param {{ user_id: string, method: string, tool: string, op: string, target?: string }} line
+ * @param {GrantSurvey} survey
+ * @returns {Promise<{ _started?: string }>}
+ */
+export async function startedDeletion(sql, line, { held }) {
+  if (held === 0) return {}
+  const mark = { _started: randomBytes(12).toString('hex') }
+  await sql`insert into platform.admin_journal ${sql({ ...line, method: `${line.method}:started`, args: sql.json(mark) })}`.catch((error) => {
+    throw new Error(`rien n'est révoqué ni supprimé : la ligne « commencé » ne s'écrit pas au journal de l'équipe plateforme (${error?.message ?? error})`)
+  })
+  return mark
+}
+
+/**
  * `run`, la suite d'une révocation ; en échec, ce qui a été révoqué, et qui ne se reprend pas, laisse sa ligne au journal
- * de l'équipe plateforme avant que l'échec remonte. Rien de révoqué : aucune ligne.
+ * de l'équipe plateforme avant que l'échec remonte ; une ligne « commencé » (`startedDeletion`) est achevée de même. Ni
+ * l'une ni l'autre : aucune ligne.
  * @template T
  * @param {import('postgres').Sql} sql
  * @param {{ user_id: string, method: string, tool: string, op: string, target?: string }} line
- * @param {ReturnType<typeof grantTrace>} trace
+ * @param {ReturnType<typeof grantTrace> & { _started?: string }} trace
  * @param {() => Promise<T>} run
  */
 export async function tracedOnFailure(sql, line, trace, run) {
   try {
     return await run()
   } catch (error) {
-    if (trace.revoked > 0) {
-      const failed = { ...line, args: sql.json(trace), is_error: true, error: 'authorizations revoked, deletion not finished: run it again' }
+    if (trace.revoked > 0 || trace._started) {
+      const failed = { ...line, args: sql.json(trace), is_error: true, error: trace.revoked > 0 ? 'authorizations revoked, deletion not finished: run it again' : 'deletion not finished: run it again' }
       await sql`insert into platform.admin_journal ${sql(failed)}`.catch((untraced) => {
         throw new Error(`${error?.message ?? error} ; et la trace n'a pas pu s'écrire au journal : ${untraced?.message ?? untraced}`)
       })

@@ -3,11 +3,11 @@
  * `platform.forget_user`, sur la connexion d'administration, précédé de leur révocation. L'oubli se joue d'abord en
  * entier dans une transaction annulée : ce que la base refuserait (un nœud d'un autre propriétaire sous les siens) l'est
  * avant toute révocation. Une ligne du journal de l'équipe plateforme dit qui l'a lancé et des nombres, sans la personne
- * oubliée. Lancé par `operator.mjs`, qui reçoit de quoi révoquer. Sans ce module,
+ * oubliée ; une autre, « commencé », la précède quand une autorisation est tenue. Lancé par `operator.mjs`, qui reçoit de quoi révoquer. Sans ce module,
  * `forget_user` lancé à la main effacerait les comptes en laissant vivre leurs autorisations.
  */
 import postgres from 'postgres'
-import { blockedProblem, deleteAccounts, grantTrace, outcomeLine, surveyLines, tracedOnFailure, unconfirmedProblem } from './live-grants.mjs'
+import { blockedProblem, deleteAccounts, grantTrace, outcomeLine, startedDeletion, surveyLines, tracedOnFailure, unconfirmedProblem } from './live-grants.mjs'
 import { mask, urlPassword } from './masking.mjs'
 import { staffOf } from './org-delete.mjs'
 import { sslOption } from './ssl-option.mjs'
@@ -63,10 +63,11 @@ export async function personForgetCommand({ dbUrl, person, by, yes, acceptUnrevo
     }
     const problem = blockedProblem(survey, acceptUnrevoked)
     if (problem) throw new Error(problem)
+    const line = { user_id: staff, ...FORGETTING }
+    const mark = await startedDeletion(sql, line, survey)
     const outcome = await authorizations.revoke(sql, { personId: person }, acceptUnrevoked)
     print(`person forget : ${outcomeLine(outcome)}`)
-    const line = { user_id: staff, ...FORGETTING }
-    const trace = grantTrace(outcome, survey)
+    const trace = { ...grantTrace(outcome, survey), ...mark }
     await tracedOnFailure(sql, line, trace, async () => {
       const unconfirmed = unconfirmedProblem(outcome, acceptUnrevoked)
       if (unconfirmed) throw new Error(unconfirmed)

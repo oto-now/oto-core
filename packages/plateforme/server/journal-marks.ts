@@ -14,8 +14,8 @@ export const STARTED_KEY = "_started"
 /** La `method` de la ligne « commencé » d'une porte qui écrit `method`. */
 export const startedMethod = (method: string): string => `${method}:started`
 
-/** Les `method` des lignes « commencé », toutes portes comprises. */
-export const STARTED_METHODS: readonly string[] = ["tools/call", "api"].map(startedMethod)
+/** Les `method` des lignes « commencé », toutes portes comprises ; `cli` : un geste d'opérateur (`cli/live-grants.mjs`). */
+export const STARTED_METHODS: readonly string[] = ["tools/call", "api", "cli"].map(startedMethod)
 
 /** Un repère neuf : assez long pour ne jamais se deviner ni se répéter. */
 export const newMark = (): string => randomBytes(12).toString("hex")
