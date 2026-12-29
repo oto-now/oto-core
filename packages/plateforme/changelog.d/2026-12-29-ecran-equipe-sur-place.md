@@ -1,0 +1,3 @@
+### Hosts
+- Turning a folder into a team is closed by default: `PLATFORM_TEAM_FROM_FOLDER=1` opens it, for the screen, the API and assistants (`team.from_folder`) at once. Open it only once this version is settled: the previous code would count the rules set above such a team again, and would share a parent folder on the web with its pages. Restart to apply; closing it again leaves existing teams as they are.
+- `EcranDeNoeud` takes `offreEquipe`: pass `offersTeamFromFolder(identity)` to show « Transformer en équipe… » in the menu of a page of Everyone; without it the entry stays hidden. New routes behind it: `GET` and `POST /api/platform/nodes/team`.
