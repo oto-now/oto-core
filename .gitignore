@@ -69,3 +69,4 @@ tsconfig.tsbuildinfo
 # build, CI et npm pack), livré dans le paquet publié, jamais commité
 packages/plateforme/mcp/widgets/generated.ts
 packages/plateforme/server/files/readers/worker/generated.ts
+packages/plateforme/cli/private-connector-check.generated.mjs

@@ -54,4 +54,13 @@ describe("oto-platform org export and org import, without a base", { timeout: 60
       server.close()
     }
   })
+
+  it("should check a private connector with the sources of today, brought together in one script (pnpm widgets:build)", async () => {
+    const { workerDigest } = (await import("../../packages/plateforme/widgets/build.mjs")) as { workerDigest: (files: string[]) => string }
+    // Le chemin en variable : le fichier n'existe qu'une fois le paquet construit, le contrôle des types ne le lit pas.
+    const file = "../../packages/plateforme/cli/private-connector-check.generated.mjs"
+    const { CHECK_INPUTS } = (await import(/* @vite-ignore */ file)) as { CHECK_INPUTS: { files: string[]; digest: string } }
+    expect(CHECK_INPUTS.files).toEqual(expect.arrayContaining(["package.json", "server/private-connectors/validation.ts", "server/connectors/address-guard.ts"]))
+    expect(workerDigest(CHECK_INPUTS.files), "the private connector check is stale: run pnpm widgets:build").toBe(CHECK_INPUTS.digest)
+  })
 })
