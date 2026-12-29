@@ -19,7 +19,7 @@ Version 1.0.0 describes the whole package; each later version lists what it chan
 
 ## Unreleased
 
-## 5.0.0 — 2026-12-29
+## 5.0.0 — 2026-12-30
 
 ### Assistants
 - `comment.list` with `under: true` now returns one line per thread instead of the whole threads: pass `full: true` to get them whole.
@@ -41,7 +41,9 @@ Version 1.0.0 describes the whole package; each later version lists what it chan
 - Install: going back to 4.0.0 needs no change to the database. The two scheduled tasks then need `PLATFORM_ADMIN_DATABASE_URL` again, `org export` of 4.0.0 refuses this database, and its `grants check` exits with 3. Favorites and what assistants read are kept, unseen. See `migrations/README.md`.
 - CLI: with `PLATFORM_DATABASE_URL` (role `platform_app`), `journal purge` and `comments notify` run each transaction as `platform_server` without a person, and call only the functions granted for them. TLS is required off the local machine, as for the server; a transaction pooler is fine; a lock is waited for 8 s at most.
 - CLI: under the server role, `journal purge` refuses `--journal-days` or `--feedback-days` under 365 and `--usage-months` under 12 (`22023`, "retention below the server floor"). A shorter retention runs on the owner's connection, in a task without `PLATFORM_DATABASE_URL`.
-- CLI: `comments notify` no longer stops when an organisation, a member or a comment is deleted during its run: the next organisations get their email in the same run.
+- CLI: `comments notify` no longer stops when an organisation, a member or a comment is deleted during its run: the next organisations get their email in the same run. When an email left but none of its comments could be marked as sent, the command says so on stderr.
+- CLI: a host can bundle the command line in one module, away from the package: every command loads there, except `migrations`, `db prepare`, `grants check` and `widgets build`, which read the files of the package.
+- CLI: `journal purge` runs the journal, the ledger, and the agreements with the sends in three transactions: one that fails (code 1) does not undo those before it.
 - Server: `exportOrganization`, from `/operator`, takes `exportedSends` of `/server` and exports like `oto-platform org export`. The archive of one person (`privateSpace`) then holds `envois.jsonl`, the sends of the last ninety days the screen shows them, without the text. Call it from a script that declares your connectors, with `PLATFORM_ADMIN_DATABASE_URL` and `PLATFORM_VAULT_KEY`.
 - Server: `exportOrganization` counts the sends whose recipient cannot be decrypted, says so in the output, the notice and the manifest, and exits with 1, in a dry run too. Check `PLATFORM_VAULT_KEY`, then run it again.
 - CLI: the notice of an organisation's archive says what the usage statement names. With `exportOrganization`, it also says that the agreements and the sends of hosted accounts are left out, naming only the connectors you give a `hostedLinks` port.
