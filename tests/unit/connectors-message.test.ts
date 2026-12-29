@@ -31,7 +31,14 @@ import { isJsonObject } from "../../packages/plateforme/server/json"
 import { memoryTokens } from "../factories/described-connector"
 import { readingRatio } from "../helpers/temps-lineaire"
 
-const state = vi.hoisted(() => ({ boundaries: [] as string[], drawn: 0, consumed: [] as string[] }))
+const state = vi.hoisted(() => ({
+  boundaries: [] as string[],
+  drawn: 0,
+  consumed: [] as string[],
+  reads: [] as unknown[],
+  sizes: [] as unknown[],
+  announced: {} as Record<string, number>,
+}))
 
 vi.mock("../../packages/plateforme/server/connectors/boundary", () => ({
   drawBoundary: () => {
@@ -43,7 +50,24 @@ vi.mock("../../packages/plateforme/server/connectors/boundary", () => ({
 }))
 
 vi.mock("../../packages/plateforme/server/files/caller-file", () => ({
+  callerFile: async (_db: unknown, _identity: unknown, id: unknown) => {
+    state.sizes.push(id)
+    const known = typeof id === "string" ? id : undefined
+    const stored = known !== undefined && Object.hasOwn(messageStore, known) ? messageStore[known] : undefined
+    if (known === undefined || !stored) throw new PlatformError("not_found", "Unknown file.")
+    const size = new TextEncoder().encode(stored.text).length
+    return {
+      id: known,
+      name: stored.name,
+      size: state.announced[known] ?? size,
+      mime: stored.type,
+      node_id: stored.page === true ? "page" : null,
+      expires_at: null,
+      transit_object: stored.page !== true,
+    }
+  },
   readCallerBytes: async (_db: unknown, _identity: unknown, id: unknown) => {
+    state.reads.push(id)
     const stored = typeof id === "string" && Object.hasOwn(messageStore, id) ? messageStore[id] : undefined
     if (!stored) throw new PlatformError("not_found", "Unknown file.")
     const bytes = new TextEncoder().encode(stored.text)
@@ -58,6 +82,7 @@ vi.mock("../../packages/plateforme/server/files/transit", () => ({
 }))
 
 const BASE = "https://api.example.test/v1"
+const REPORT_SIZE = new TextEncoder().encode(messageStore["t-report"].text).length
 
 type Sent = { url: URL; method: string | undefined; headers: Record<string, string>; body: unknown }
 
@@ -118,10 +143,25 @@ const CALL_REFUSALS = {
   file_too_large: { code: "too_large", refusal: "file_too_large" },
 } as const
 
+function registerMessageWithBound(bound: number): ConnectorFunctionDefinition {
+  const [createDraft, ...rest] = connector.functions
+  const changed: ConnectorFunctionDefinition = {
+    ...createDraft,
+    request: { ...createDraft.request, message: { ...createDraft.request.message, maxBytes: bound } },
+  }
+  registerConnectors([{ ...connector, functions: [changed, ...rest] }])
+  return changed
+}
+
+const attachmentInput = (attachments: string[]) => ({ to: ["someone@example.test"], subject: "Report", attachments })
+
 beforeEach(() => {
   state.boundaries = []
   state.drawn = 0
   state.consumed = []
+  state.reads = []
+  state.sizes = []
+  state.announced = {}
 })
 
 afterEach(() => {
@@ -192,6 +232,56 @@ describe("the shared built-message cases", () => {
     await refusal(call(createDraft, { to: ["someone@example.test"], subject: "Secret subject", text: "Secret text", attachments: ["t-report"] }))
     const text = logged.flatMap((spy) => spy.mock.calls.map((one) => one.map(String).join(" "))).join("\n")
     expect(text).not.toMatch(/Secret|report|PDF/)
+    expect(state.consumed).toEqual([])
+  })
+})
+
+describe("the size of built-message attachments", () => {
+  it("should refuse an announced total beyond the bound without reading any bytes", async () => {
+    const fn = registerMessageWithBound(REPORT_SIZE - 1)
+    const { fetcher } = recorder()
+    const error = await refusal(call(fn, attachmentInput(["t-report"])))
+    expect({ code: error.code, refusal: error.details?.refusal }).toEqual({ code: "too_large", refusal: "file_too_large" })
+    expect(error.message).toBe(`${fn.name}: the attachments are over ${REPORT_SIZE - 1} bytes in all. Nothing was sent.`)
+    expect(state.sizes).toEqual(["t-report"])
+    expect(state.reads).toEqual([])
+    expect(fetcher).not.toHaveBeenCalled()
+    expect(state.consumed).toEqual([])
+  })
+
+  it("should refuse bytes read beyond the bound when the announced total is just below it", async () => {
+    const fn = registerMessageWithBound(REPORT_SIZE - 1)
+    state.announced["t-report"] = REPORT_SIZE - 2
+    const { fetcher } = recorder()
+    const error = await refusal(call(fn, attachmentInput(["t-report"])))
+    expect({ code: error.code, refusal: error.details?.refusal }).toEqual({ code: "too_large", refusal: "file_too_large" })
+    expect(error.message).toBe(`${fn.name}: the attachments are over ${REPORT_SIZE - 1} bytes in all. Nothing was sent.`)
+    expect(state.sizes).toEqual(["t-report"])
+    expect(state.reads).toEqual(["t-report"])
+    expect(fetcher).not.toHaveBeenCalled()
+    expect(state.consumed).toEqual([])
+  })
+
+  it("should accept a total equal to the bound", async () => {
+    const fn = registerMessageWithBound(REPORT_SIZE)
+    state.boundaries = ["b-size"]
+    const { fetcher } = recorder()
+    expect(await call(fn, attachmentInput(["t-report"]))).toEqual({ refused: null })
+    expect(state.sizes).toEqual(["t-report"])
+    expect(state.reads).toEqual(["t-report"])
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    expect(state.consumed).toEqual(["t-report"])
+  })
+
+  it("should prefer an unknown attachment after an announced total beyond the bound", async () => {
+    const fn = registerMessageWithBound(1)
+    const { fetcher } = recorder()
+    const error = await refusal(call(fn, attachmentInput(["t-report", "t-gone"])))
+    expect({ code: error.code, refusal: error.details?.refusal }).toEqual({ code: "not_found", refusal: undefined })
+    expect(error.message).toBe(`${fn.name}: attachments names no file you can send: neither a transit file of yours (unknown, expired or already sent) nor a file on a page you read. Nothing was sent.`)
+    expect(state.sizes).toEqual(["t-report", "t-gone"])
+    expect(state.reads).toEqual([])
+    expect(fetcher).not.toHaveBeenCalled()
     expect(state.consumed).toEqual([])
   })
 })
