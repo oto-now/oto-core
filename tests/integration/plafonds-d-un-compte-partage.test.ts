@@ -20,7 +20,7 @@ import { hex } from "../helpers/plateforme"
 import { connectorDoor, refusalOf, type Caller, type ConnectorDoor } from "../helpers/porte-d-un-connecteur"
 import { SQL_SKIP_REASON, sqlConfigured } from "../helpers/sql"
 
-const VERSION = "20261229170000"
+const VERSION = "20261229170500"
 const pending = (await pendingMigrations()).includes(VERSION)
 const CONNECTOR = `t${hex(4)}`
 const SUITE = "the send limits of a shared hosted account"
@@ -261,15 +261,56 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(await settle("claire")).toMatchObject([{ done: true }])
   })
 
-  it("should list a send to the person who made it, and mark the account for those who can send from it", async () => {
+  it("should list a send to the person who made it and to the one who holds the account, with the name of who sent, and mark the account for those who can send from it", async () => {
     await share("claire")
     await share("paul", "write")
     await send("claire", "chat-ada")
     const listed = async (caller: Caller) => (await listSends(door.people[caller].db, door.people[caller].identity, CONNECTOR)).sends
     expect(await listed("claire")).toMatchObject([{ account: { id: account }, target: "chat-ada", messageId: "m-1", result: "sent" }])
+    expect((await listed("claire"))[0]).not.toHaveProperty("by")
+    expect(await listed("lea")).toMatchObject([{ account: { id: account }, target: "chat-ada", messageId: "m-1", result: "sent", by: { name: door.people.claire.identity.user.name } }])
+    // Ni l'administrateur, ni une autre personne à qui le compte est partagé, par le service comme dans la base au rôle du serveur ; ni l'équipe plateforme.
+    const staff = await door.fx.createUser({ fullName: "Sol Équipe" })
+    await door.fx.makeStaff(staff.id)
     for (const other of ["ada", "paul"] as const) expect(await listed(other), other).toEqual([])
+    for (const db of [door.people.ada.db, door.people.paul.db, door.fx.as(staff as never)]) {
+      expect(await db.tx((sql) => sql`select id from platform.connector_sends where connector = ${CONNECTOR}`, "server")).toHaveLength(0)
+    }
+    // La personne qui emprunte ne lit que les siens.
+    await send("lea", "chat-bob")
+    expect((await listed("claire")).map((one) => one.target)).toEqual(["chat-ada"])
+    expect((await listed("lea")).map((one) => [one.target, one.by?.name])).toEqual([["chat-bob", undefined], ["chat-ada", door.people.claire.identity.user.name]])
+    // Le partage retiré : chacune garde ce qu'elle lisait.
+    await unshare("claire")
+    expect([(await listed("lea")).length, (await listed("claire")).length]).toEqual([2, 1])
     const marked = async (caller: Caller) => (await listOrgAccounts(door.people[caller].db, door.people[caller].identity)).find((one) => one.id === account)?.sends
+    await share("claire")
     expect([await marked("lea"), await marked("claire"), await marked("paul"), await marked("ada")]).toEqual([true, true, undefined, undefined])
+  })
+
+  it("should list a send to the holder without a name once the person who sent is forgotten", async () => {
+    const gone = await door.fx.createUser({ fullName: "Partie Loin" })
+    await share("claire")
+    await send("claire", "chat-ada")
+    await door.admin`update platform.connector_sends set user_id = ${gone.id} where connector = ${CONNECTOR}`
+    const listed = async () => (await listSends(door.people.lea.db, door.people.lea.identity, CONNECTOR)).sends
+    expect(await listed()).toMatchObject([{ target: "chat-ada", by: { name: null } }])
+    await door.admin`select platform.forget_user(${gone.id})`
+    expect(await listed()).toMatchObject([{ target: null, messageId: null, by: { name: null } }])
+  })
+
+  it("should say before approval that the holder can see a send made with their account, and nothing of it on one's own", async () => {
+    await share("claire")
+    const summary = async (caller: Caller, name = "reply") => {
+      const { db, identity } = door.people[caller]
+      const asked = await callFunction(db, identity, { function: `${CONNECTOR}_act.${name}`, arguments: { chat_id: "c-1", text: "Hello" }, account }, { origin: door.origin })
+      expect(asked.status).toBe("needs_confirmation")
+      return JSON.stringify(asked)
+    }
+    const line = `This account belongs to ${door.people.lea.identity.user.name}, who can see what you send with it.`
+    expect(await summary("claire")).toContain(line)
+    expect(await summary("lea")).not.toContain("who can see what you send")
+    expect(sentTo).toEqual([])
   })
 
   it("should keep the count of the account for 24 hours when the person who sent is forgotten, without them, and erase all when the holder is", async () => {

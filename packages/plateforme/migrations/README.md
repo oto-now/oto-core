@@ -1079,6 +1079,7 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   la personne qui tient le compte ; `purge_connector_sends` et `forget_user` à jour. Additive : aucune ligne réécrite, le paquet d'avant
   marche avec. À appliquer avant le code.
 - `20261229170300_platform_trace_des_partages.sql` (connecteurs et comptes, § Trace des partages) : `account_share_proofs`, les partages d'un compte personnel supprimé dont la personne a un accord, copiés par le déclencheur `accounts_keep_shares` ; `purge_terms_agreements` et `forget_user`, re-versionnées. Additive ; le code d'avant marche avec elle, sauf `org export`, qui refuse une table inconnue.
+- `20261229170500_platform_envois_lus_par_le_titulaire.sql` (connecteurs et comptes, § Liste des envois) : la personne qui tient un compte hébergé lit les envois faits depuis lui par une autre (`connector_sends_select_holder`) ; `holder_user_id` lisible au rôle du serveur. Additive ; le code d'avant marche avec elle.
 
 ## Installer sur un hôte neuf
 

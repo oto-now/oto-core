@@ -471,10 +471,11 @@ export type AccountView = {
 export const SENDS_KEPT_DAYS = 90
 
 /**
- * Un envoi depuis un compte hébergé, que l'API ne rend qu'à la personne qui l'a fait ; jamais son texte. `account` : `null`
+ * Un envoi depuis un compte hébergé, que l'API rend à la personne qui l'a fait et à celle qui tenait le compte ; jamais son texte. `account` : `null`
  * s'il est supprimé ; `target` : la conversation ou le destinataire, tel que l'appel l'a nommé, `null` si la fonction n'en
  * nomme pas ; `messageId` : `null` si le service ne l'a pas donné ; `unreadable` : ce qui est gardé mais ne se déchiffre plus,
- * alors `null` lui aussi, absent sinon ; `result` : envoyé, refusé, ou d'issue inconnue (il a pu partir).
+ * alors `null` lui aussi, absent sinon ; `by` : qui a envoyé, quand ce n'est pas la personne qui lit (`name` : `null` si elle
+ * n'est plus membre), absent de ses propres envois ; `result` : envoyé, refusé, ou d'issue inconnue (il a pu partir).
  */
 export type SendView = {
   id: string
@@ -485,6 +486,7 @@ export type SendView = {
   messageId: string | null
   result: "sent" | "refused" | "uncertain"
   unreadable?: ("target" | "messageId")[]
+  by?: { name: string | null }
 }
 
 export type SendsPage = { sends: SendView[]; nextCursor: string | null }

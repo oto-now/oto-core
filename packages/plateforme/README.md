@@ -795,11 +795,13 @@ registerConnectors([messagerie.connector], {
   `details.retry_at`. Base : migrations `20261229135500_platform_plafonds_d_envoi.sql` et
   `20261229170000_platform_envois_d_un_compte_partage.sql`, à appliquer avant le code ;
   `oto-platform journal purge` retire les lignes à leur terme.
-- **Liste des envois** : chaque personne lit ses envois, de son compte ou de celui qu'on lui partage, dans le détail du connecteur et par
-  `GET /api/platform/connector-sends/<connecteur>?cursor=…` (`listSends`) ; l'API ne la rend qu'à elle : date, compte, fonction, destinataire,
+- **Liste des envois** : chaque personne lit ses envois, de son compte ou de celui qu'on lui partage, et ceux que d'autres ont faits depuis
+  le sien, avec leur nom (`by`), dans le détail du connecteur et par
+  `GET /api/platform/connector-sends/<connecteur>?cursor=…` (`listSends`) ; ni administrateur ni équipe plateforme ne la lit. Le récapitulatif d'un
+  envoi depuis un compte prêté dit que la personne du compte le voit. Contenu : date, compte, fonction, destinataire,
   identifiant du message, issue, jamais le texte. Une valeur illisible (clé du coffre changée sans `accounts reseal`) est
   `null`, et `unreadable` la nomme (`target`, `messageId`). Gardés 90 jours : passez `journal purge` chaque jour. Base : migration
-  `20261229143000_platform_liste_des_envois.sql`, à appliquer avant le code.
+  `20261229143000_platform_liste_des_envois.sql`, puis `20261229170500_platform_envois_lus_par_le_titulaire.sql`, à appliquer avant le code.
 - **Changez `version` à chaque changement d'un mot ou d'une case** : le paquet garde le texte exact de chaque version au
   premier accord donné, et refuse tout branchement (`not_enabled`, `terms_changed`) sous une version gardée dont le texte
   diffère.

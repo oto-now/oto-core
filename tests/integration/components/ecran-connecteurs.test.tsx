@@ -1926,6 +1926,22 @@ describe("EcranConnecteurs, the sends of a hosted account", () => {
     ])
   })
 
+  it("should say who reads the list of an account that can be shared, and name the person who sent from it", async () => {
+    const PARTAGEABLE: AccountView = { ...LE_MIEN, neverShared: undefined }
+    rendre({ accounts: [PARTAGEABLE] }, { vue: { compte: PARTAGEABLE.id } })
+    const section = within(detailDe(PARTAGEABLE).getByRole("heading", { name: "Envois" }).closest("section") ?? document.body)
+    expect(section.getByText(/sans leur texte\. Visible de vous et, si le compte vous a été partagé, de la personne qui le tient\. Chaque ligne s'efface après 90 jours\./)).toBeInTheDocument()
+    expect(section.queryByText(/visible de vous seul/)).toBeNull()
+    fetchMock.mockResolvedValueOnce(reponse(200, { data: { sends: [envoi("a", { by: { name: "Paul Durand" } }), envoi("b", { by: { name: null } }), envoi("c")], nextCursor: null } }))
+    fireEvent.click(section.getByRole("button", { name: "Voir les envois" }))
+    await waitFor(() => expect(section.getAllByRole("listitem")).toHaveLength(3))
+    expect(section.getAllByRole("listitem").map((ligne) => ligne.textContent)).toEqual([
+      expect.stringMatching(/ · reply vers c-1 · par Paul Durand · Envoyé · message m-1$/),
+      expect.stringMatching(/ · reply vers c-1 · par une personne qui n'est plus membre · Envoyé · message m-1$/),
+      expect.stringMatching(/ · reply vers c-1 · Envoyé · message m-1$/),
+    ])
+  })
+
   it("should show no such section for an account that does not say it", () => {
     rendre({ accounts: [BANQUE] }, { vue: { compte: BANQUE.id } })
     expect(detailDe(BANQUE).queryByRole("heading", { name: "Envois" })).toBeNull()

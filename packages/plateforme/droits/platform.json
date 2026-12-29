@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261229170300_platform_trace_des_partages",
+  "derniere_migration": "20261229170500_platform_envois_lus_par_le_titulaire",
   "roles": [
     "PUBLIC",
     "anon",
@@ -278,6 +278,7 @@
         },
         "platform_server": {
           "SELECT": [
+            "holder_user_id",
             "message_ciphertext",
             "target_ciphertext"
           ]

@@ -32,6 +32,15 @@ type Wall = { refusal: "closed" | "after_link" | "per_day" | "per_target" | "int
 /** L'appel passe par le compte personnel d'une autre personne, qui le lui a partagé. */
 const isLent = ({ account, identity }: FunctionContext): boolean => account?.owner.kind === "user" && account.owner.userId !== identity.user.id
 
+/**
+ * Sur le compte d'une autre personne, ce que dit le récapitulatif avant l'accord : elle lit cet envoi dans sa liste
+ * (`sends.ts`). `null` : la fonction n'envoie pas, ou le compte est à l'appelant.
+ */
+export function holderReadsLine({ context, fn }: SendCall): string | null {
+  const name = context.account?.ownerName
+  return fn.send && isLent(context) && name !== undefined ? `This account belongs to ${name}, who can see what you send with it.` : null
+}
+
 function sendOf({ context, connector, fn, args }: SendCall): Send | null {
   const { send } = fn
   if (!send) return null
