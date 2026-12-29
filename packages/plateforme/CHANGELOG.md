@@ -101,6 +101,7 @@ Version 1.0.0 describes the whole package; each later version lists what it chan
 - API, screen: the person who holds a hosted account also reads the sends others made from it, with their name (`SendView.by`). The person who borrows it only reads their own. Neither administrators nor the platform team read any.
 - CLI: `oto-platform org export` leaves out the agreements given before connecting an account and the sends of a hosted account.
 - Migrations: `20261229170900_v4_0_0.sql` also adds `hosted_link_requests.return_count`, `platform.take_hosted_return` and `platform.settle_hosted_return`, server role only. Additive; without it, every return of a hosted link fails.
+- UI: an `https://` address in the text of `hostedTerms` is a link, opened in a new tab. An address in the label of a check stays plain text.
 - Server: a function with `send` can declare `messageId`, the path of the message id in the answer. `listSends` and `GET connector-sends/<connector>?cursor=` return the sends of the calling person, never the text.
 - UI: the detail of a hosted account that sends has an "Envois" section; the API returns it only to the person who holds the account (`AccountView.sends`).
 - Migrations, in `20261229170900_v4_0_0.sql`: adds two sealed columns and one function, and keeps sends 90 days instead of 2.
