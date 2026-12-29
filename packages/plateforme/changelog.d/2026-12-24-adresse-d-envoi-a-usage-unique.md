@@ -1,5 +1,0 @@
-### Hosts
-- Storage: **before upgrading, allow the `if-none-match` header in the CORS rules of the bucket**, next to `content-type`: without it, browsers block every upload. The current version is not affected by this rule. The rule: `{ "CORSRules": [{ "AllowedOrigins": ["https://<each address of the application>"], "AllowedMethods": ["PUT", "GET"], "AllowedHeaders": ["content-type", "if-none-match"] }] }`. Then check it from the new version, before it serves: `oto-platform storage check --origin https://<address>`. The storage must support conditional writes on a presigned `PUT`; checked on Scaleway Object Storage and Supabase Storage.
-- API: an upload address works once. `POST files` and `POST transit-files` answer `if-none-match` in `upload.headers`: send every header they give, as they are. A second send answers 412 from the storage.
-- CLI: `storage check --origin <url>` tells whether the storage takes uploads from the browser and lets an upload address work once; it sends a few bytes under `controle/`, then removes them.
-- CLI: `transit purge` keeps the entry of a removed object for 10 minutes and removes the object again at each pass.
