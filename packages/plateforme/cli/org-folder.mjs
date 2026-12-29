@@ -21,6 +21,9 @@ export const SECRETS_NOTE = 'Les secrets enregistrés par oto n’y sont pas ; c
 const ADDRESS_NOTE =
   'L’adresse d’une page ne dit que des dossiers de cet export : celle d’une page rangée sous un dossier qui n’y est pas commence après lui. Une adresse qu’une personne a écrite, dans une page, un commentaire ou un retour, y reste telle que ses lecteurs la voient.'
 
+/** Les fichiers que la carte ne prend pas (`ONLY`, et ceux qui ne sont dans aucune page), dits au manifeste et dans la notice. */
+const FILES_NOTE = 'Les fichiers temporaires, déposés pour un envoi sans être rangés dans une page, et les fichiers dont l’envoi n’est pas allé au bout.'
+
 const JOURNAL_NOTE =
   'Le journal dit la date, la personne, l’outil, la fonction, la réussite et la durée. Une méthode qui finit par « :started » est un appel commencé dont la fin n’est pas connue. Les arguments n’y sont pas, car ils peuvent citer un contenu privé. Ni les textes d’erreur, ni l’appareil n’y sont ; la page visée n’y est que si elle est dans cet export. Une page partagée sans avoir changé d’adresse garde les lectures du temps où elle était privée : rien ne date ce partage.'
 
@@ -67,6 +70,7 @@ export function manifestOf(contents) {
             espaces_prives: contents.left.nodes,
             comptes_personnels: contents.left.accounts,
             retours_non_montres: contents.left.feedback,
+            fichiers: FILES_NOTE,
             tables: LEFT,
           },
           journal: JOURNAL_NOTE,
@@ -134,9 +138,10 @@ export function noticeOf(contents) {
     ? [
         `- Les espaces privés (${left.nodes}) et les comptes personnels (${left.accounts}) : ils appartiennent à l’usage de chaque personne, qui peut demander le sien à ${contents.contact}.`,
         ...(left.feedback > 0 ? [`- ${left.feedback} retour(s) envoyé(s) à l’équipe d’oto, que vos administrateurs ne voient pas. Chaque personne peut demander les siens.`] : []),
+        `- ${FILES_NOTE}`,
         ...Object.entries(LEFT).map(([name, reason]) => `- \`${name}\` : ${reason}.`),
       ]
-    : ['- Le contenu partagé de l’organisation : il est dans l’export de l’organisation.']
+    : ['- Le contenu partagé de l’organisation : il est dans l’export de l’organisation.', `- ${FILES_NOTE}`]
   return `${[
     `# ${contents.org.name} : ${whole ? 'export de l’organisation' : 'export d’un espace privé'}`,
     `Vos données telles qu’elles étaient le ${contents.snapshot}, à un seul et même instant.${whole ? '' : ' Ce dossier se remet à sa personne, à elle seule.'}`,
