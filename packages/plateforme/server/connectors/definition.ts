@@ -585,6 +585,11 @@ export type ConnectorFunctionDefinition = {
    * l'accord, trois lectures au plus, dans l'ordre (`confirm-read.ts`).
    */
   readonly confirm?: { readonly summary: string; readonly reads?: readonly ConnectorConfirmRead[]; readonly by?: never } | { readonly by: "host"; readonly summary?: never; readonly reads?: never }
+  /**
+   * Ce que le paquet doit savoir tenir pour servir la fonction, posé par la fabrique du dépôt `connectors` : `confirm.reads`,
+   * `accountsNeverShared`. Une valeur que le paquet ne tient pas refuse la fonction (`functionKeysProblem`).
+   */
+  readonly requires?: readonly string[]
 }
 
 /**

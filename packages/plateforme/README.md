@@ -773,7 +773,8 @@ registerConnectors([messagerie.connector], {
   true }`) rend ses comptes strictement personnels : ni compte d'équipe ni d'organisation, aucune règle d'accès, et seule
   la personne du compte s'en sert, même si une règle existe déjà. Un administrateur voit que le compte existe
   (`listUnsharedAccounts`) et peut le débrancher (`disableAccount`). Refusée avec le mode `byo_org`. Base : migration
-  `20261229134000_platform_debranchement_d_un_compte.sql`, à appliquer avant le code.
+  `20261229134000_platform_debranchement_d_un_compte.sql`, à appliquer avant le code. Écrite dans votre code, cette clé
+  exige la version du paquet dont le CHANGELOG l'annonce : un paquet plus ancien l'ignore sans le dire.
 - **Base** : migration `20261017090000_platform_comptes_rattaches.sql`.
 
 - **Sonde** : `probeAccount(db, identity, { account_id })` joue la sonde du connecteur (`probe`) sur un compte, pour

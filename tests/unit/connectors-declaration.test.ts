@@ -363,6 +363,8 @@ describe("registerConnectors", () => {
       () => [withFunction("get_company", (fn) => ({ ...fn, timeoutMs: 120_000, background: false }) as unknown as ConnectorFunctionDefinition)],
       "crm.get_company: background is true or absent.",
     ],
+    ["a requirement this package does not honour", () => [withFunction("get_contact", (fn) => ({ ...fn, requires: ["confirm.reads", "later.feature"] }))], 'crm.get_contact: requires "later.feature", which this package does not honour: the function is refused, not run without it.'],
+    ["an empty list of requirements", () => [withFunction("get_contact", (fn) => ({ ...fn, requires: [] }))], "crm.get_contact: requires lists what the host must honour, or is absent."],
     ["an unknown key on a function", () => [withFunction("get_contact", (fn) => ({ ...fn, retries: 3 }) as ConnectorFunctionDefinition)], "crm.get_contact: unknown key retries: this package does not execute it, so the function is refused, not run otherwise."],
     ...(
       [
