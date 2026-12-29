@@ -258,7 +258,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
 
   it("should import a zip, a folder's page read from <folder>.md or <folder>/index.md, .md as pages, .csv as tables, links within the zip following", async () => {
     const zip = zipSync({
-      "Base/Fiches.md": strToU8("---\ntitle: Les fiches\nsummary: Toutes les fiches.\n---\n\nVoir [[fiches/garantie]]."),
+      "Base/Fiches.md": strToU8("---\ntitle: Les fiches\nsummary: Toutes les fiches.\n---\n\nVoir [[fiches/garantie]], [la garantie](Fiches/Garantie.md#duree), [les clients](Proc%C3%A9dures/Clients.csv) et [une page](Fiches/Perdue.md)."),
       "Base/Fiches/Garantie.md": strToU8("# Garantie\n\nDeux ans."),
       "Base/Procédures/index.md": strToU8("# Procédures\n\nLes procédures."),
       "Base/Procédures/Clients.csv": strToU8("Nom;Ville\nAcme;Lyon\nBeta;Nantes\n"),
@@ -270,7 +270,10 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     const base = `support/zip_${root}/base`
     expect(output.data?.created).toEqual([base, `${base}/fiches`, `${base}/procedures`, `${base}/fiches/garantie`, `${base}/procedures/clients`])
     expect(String(output.text)).toContain("Base/photo.png")
-    expect((await texts(`${base}/fiches`)).join("\n")).toContain(`[[${base}/fiches/garantie]]`)
+    expect((await texts(`${base}/fiches`)).join("\n")).toContain(`Voir [[${base}/fiches/garantie]], [[${base}/fiches/garantie|la garantie]], [[${base}/procedures/clients|les clients]] et [une page](Fiches/Perdue.md).`)
+    // Un fichier absent du ZIP se dit au rapport, puis à `node.check`.
+    expect(String(output.text)).toContain("Links to files that are not in the zip, left as they are: Base/Fiches.md -> Fiches/Perdue.md.")
+    expect((await nodeCheck.run(context(), { path: base } as never)).data?.problems).toEqual([`${base}/fiches: links to the file Fiches/Perdue.md, which is not a page of this workspace: write [[path|label]]`])
     expect(await texts(`${base}/procedures`)).toEqual(["Les procédures."])
     const clients = await tableOf(`${base}/procedures/clients`)
     expect(clients.rows.map((row) => row.set.ville)).toEqual(["Lyon", "Nantes"])
