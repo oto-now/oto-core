@@ -58,7 +58,10 @@ export function isResource(value: unknown): value is string {
   }
 }
 /** Qui a consenti : une fonction du connecteur, ou une adresse complète lue avec le jeton, et ses droits. */
-export type ConsentIdentity = { function: string; path: string } | { url: string; path: string; scopes: string[] }
+export type ConsentIdentity = { subject: string | null } & ({ function: string; path: string } | { url: string; path: string; scopes: string[] })
+
+/** La révocation déclarée, prête pour l'envoi (`revocation.ts`) ; `manageUrl` : la page du tiers où la personne retire l'autorisation. */
+export type ConsentRevocation = { address: AddressSpec; token: "refresh_token" | "access_token"; clientAuth: "body" | "basic" | "none"; manageUrl: string | null }
 
 /**
  * Le parcours d'un consentement, prêt pour l'appel : ses adresses, ses scopes, ses paramètres, son renouvellement. Celui
@@ -91,6 +94,8 @@ export type ConsentFlow = {
   refresh: "refresh_token" | "exchange" | "none"
   exchange: { grantType: string; tokenParam: string } | null
   expiresInDefault: number | null
+  /** Comment révoquer l'autorisation chez le tiers ; `null` : la description ne le dit pas. */
+  revoke: ConsentRevocation | null
 }
 
 /** Le consentement déclaré, prêt pour l'appel : son parcours, et l'identité à lire. */
@@ -131,12 +136,39 @@ function scopesOf(head: string, auth: Record<string, unknown>): Pick<UserConsent
 function identityOf(definition: ConnectorView, head: string, identity: unknown): ConsentIdentity | string {
   const missing = `${head} needs identity {function, path} or {url, path, scopes}: what names who consented.`
   if (!isJsonObject(identity) || typeof identity.path !== "string" || !identity.path) return missing
-  if (identity.url === undefined) return typeof identity.function === "string" && identity.scopes === undefined ? { function: identity.function, path: identity.path } : missing
+  if (identity.subject !== undefined && (typeof identity.subject !== "string" || !identity.subject)) return `${head}: identity subject must be the path of a stable identifier.`
+  const subject = identity.subject ?? null
+  if (identity.url === undefined) return typeof identity.function === "string" && identity.scopes === undefined ? { function: identity.function, path: identity.path, subject } : missing
   if (identity.function !== undefined || typeof identity.url !== "string") return `${head}: identity takes a function or a url, not both.`
   const badAddress = addressProblem(`${definition.name}: identity url`, { template: identity.url }, [])
   if (badAddress) return badAddress
   if (!isScopeList(identity.scopes, true)) return `${head}: identity url needs the scopes it requires, a non-empty list without spaces.`
-  return { url: identity.url, path: identity.path, scopes: [...identity.scopes] }
+  return { url: identity.url, path: identity.path, scopes: [...identity.scopes], subject }
+}
+
+const REVOKE_KEYS = ["url", "token", "clientAuth", "manageUrl"]
+
+/**
+ * La révocation déclarée (`revoke`), ou le problème : des adresses `https` fixes, contrôlées comme celle du jeton, et
+ * l'identifiant stable de l'identité (`identity.subject`), sans lequel rien ne dirait qu'un autre compte tient à la même
+ * autorisation.
+ */
+function revocationOf(definition: ConnectorView, head: string, auth: Record<string, unknown>, identity: ConsentIdentity): Pick<ConsentFlow, "revoke"> | string {
+  const { revoke } = auth
+  if (revoke === undefined) return { revoke: null }
+  if (!isJsonObject(revoke) || typeof revoke.url !== "string") return `${head}: revoke needs a url.`
+  const unknown = Object.keys(revoke).find((key) => !REVOKE_KEYS.includes(key))
+  if (unknown !== undefined) return `${head}: revoke does not take ${unknown}.`
+  const { url, token, clientAuth, manageUrl } = revoke
+  if (token !== "refresh_token" && token !== "access_token") return `${head}: revoke needs token refresh_token or access_token.`
+  if (clientAuth !== "body" && clientAuth !== "basic" && clientAuth !== "none") return `${head}: revoke needs clientAuth body, basic or none.`
+  if (manageUrl !== undefined && typeof manageUrl !== "string") return `${head}: revoke manageUrl must be an address.`
+  const badAddress =
+    addressProblem(`${definition.name}: revoke url`, { template: url }, []) ??
+    (manageUrl === undefined ? null : addressProblem(`${definition.name}: revoke manageUrl`, { template: manageUrl }, []))
+  if (badAddress) return badAddress
+  if (identity.subject === null) return `${head}: revoke needs identity subject, the stable identifier of the account at the provider.`
+  return { revoke: { address: { template: url }, token, clientAuth, manageUrl: manageUrl ?? null } }
 }
 
 /**
@@ -175,6 +207,8 @@ export function prepareUserConsent(definition: ConnectorView, auth: Record<strin
   if (typeof identity === "string") return identity
   const refresh = refreshOf(head, auth)
   if (typeof refresh === "string") return refresh
+  const revocation = revocationOf(definition, head, auth, identity)
+  if (typeof revocation === "string") return revocation
   const prefix = tokenPrefix(head, auth)
   if (typeof prefix === "string") return prefix
   return {
@@ -189,6 +223,7 @@ export function prepareUserConsent(definition: ConnectorView, auth: Record<strin
     resource: (resource as string | undefined) ?? null,
     ...refresh,
     expiresInDefault: expires ?? null,
+    ...revocation,
     identity,
     prefix: prefix.prefix,
   }

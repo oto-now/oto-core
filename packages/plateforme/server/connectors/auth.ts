@@ -54,7 +54,7 @@ const AUTH_KEYS: Readonly<Record<string, readonly string[]>> = {
     "pkce",
     "resource",
     "expiresInDefault",
-    "identity",
+    "identity", "revoke",
     "fromToken",
     "refresh",
     "rotates",

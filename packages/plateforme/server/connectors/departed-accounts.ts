@@ -14,6 +14,7 @@ import { namedAccountRules, type NamedAccountRules } from "../account-rule-names
 import type { InOperation } from "../rules"
 import { accountOwner, accountRows, type AccountRow } from "./account-rows"
 import { accessOf, accountStatus } from "./accounts"
+import { consentAccountOf, eraseConsentAccount } from "./disconnect"
 
 const isDeparted = (identity: Identity, row: AccountRow) => mayCleanDepartedAccount(identity, { id: row.id, owner: accountOwner(row), ownerLeft: row.owner_left })
 
@@ -76,14 +77,20 @@ async function notDeleted(sql: InOperation["sql"], identity: Identity, before: A
  * Supprime le compte personnel d'un membre parti (`DELETE admin/accounts/<id>`, `admin_connector delete_account`), avec
  * son secret, ses règles et son journal des partages (cascade) : à l'administrateur de l'organisation, décidé avant la
  * requête (`departedAccount`), puis relu sous verrou par `platform.delete_departed_account`. Le propriétaire revenu
- * entre-temps : `forbidden`. Rend le compte supprimé.
+ * entre-temps : `forbidden`. L'autorisation d'un consentement est révoquée chez le tiers avec le dernier compte qui y tient
+ * (`eraseConsentAccount`), sans que la réponse en dise rien. Rend le compte supprimé.
  */
 export async function deleteAccount(db: PlatformDb, identity: Identity, accountId: unknown): Promise<{ id: string; label: string }> {
   const id = parseId(accountId, "account")
-  return inTransaction(db, "deleteAccount", async (sql) => {
-    const row = await departedAccount({ db, sql }, identity, id)
+  const row = await inTransaction(db, "deleteAccount: account", (sql) => departedAccount({ db, sql }, identity, id))
+  const remove = async (sql: InOperation["sql"]) => {
     const [{ deleted }] = await sql<{ deleted: boolean }[]>`select platform.delete_departed_account(${id}) as deleted`
     if (!deleted) throw await notDeleted(sql, identity, row)
-    return { id: row.id, label: row.label }
-  })
+  }
+  const account = row.mode === "reel" ? await consentAccountOf(db, identity, row) : null
+  if (account?.revocation) {
+    const lost = () => changedMeanwhile("deleteAccount", id, `Account « ${row.label} » changed meanwhile. Reload it and retry.`)
+    await eraseConsentAccount(db, identity, { id, account, service: "deleteAccount", lost, remove })
+  } else await inTransaction(db, "deleteAccount", remove)
+  return { id: row.id, label: row.label }
 }

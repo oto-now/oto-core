@@ -67,6 +67,7 @@ rejoue sur chaque lot, et les règles d'une valeur de tableau (`tables.ts` : `is
   qui n'administre pas, et l'administrateur sur le compte personnel d'un membre parti, qu'il voit
   (`GET admin/accounts/departed`) et supprime (`DELETE admin/accounts/<id>`) sans s'en servir. `GET admin/accounts/unshared`
   rend à l'administrateur les comptes jamais partagés des autres membres, qu'il débranche par `POST admin/accounts/<id>/disable`.
+  `DELETE admin/accounts/<id>/disconnection` déconnecte et supprime un compte à consentement, pour qui le gère ; `POST admin/accounts/<id>/provider-revocation` retire toute l'autorisation chez le tiers, pour son titulaire.
   `GET nodes/export` et `GET tables/export`
   rendent `{filename, content}`, des lectures sans ligne de journal (D138) ; `GET nodes/tree` rend l'arbre
   visible de la personne (`visibleTree`, `{tree, truncated}`), celui que le layout de l'hôte passe au rail,

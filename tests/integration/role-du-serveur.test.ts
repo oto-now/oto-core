@@ -130,6 +130,9 @@ const RESERVED: Record<string, string> = {
   "platform.reserve_send(uuid,uuid,text,text,text[],bigint,bigint,integer,integer)": "the limits declared by the connector and the host",
   "platform.note_send(uuid,text,text)": "the recipient and the message id, sealed by the host",
   "platform.settle_send(uuid,text)": "the outcome read in the answer of the third party",
+  "platform.account_disconnection(uuid)": "the ciphertexts of an account and whether another one, in any organisation, holds the same authorization, which the caller must never learn (disconnectAccount)",
+  "platform.delete_disconnected_account(uuid)": "the deletion of an account whose authorization the server has just dealt with at the third party (disconnectAccount)",
+  "platform.forget_provider_grant(uuid,text)": "the revocation confirmed by the third party, on every account that held the authorization (withdrawAuthorization)",
   "platform.signup_org(text,text,text,text[])": "the addresses given by the host",
   // Le grand livre de la clé de l'hôte (`20261217105132`) : en session du serveur sans personne seule (42501 sinon).
   "platform.hold_usage(uuid,uuid,uuid,uuid,text,text,text[],numeric[],integer)": "the person, the account and the worst case of a call, decided by the server",
@@ -191,6 +194,8 @@ const UPDATED_BY_SERVER_ONLY: Record<string, string[]> = {
     "terms_accepted_at",
     // Les accords sous lesquels le compte est branché (`20261229135000`), écrits avec lui.
     "terms_agreements",
+    // L'empreinte de l'autorisation chez le tiers (`20261229150000`), écrite avec les jetons du consentement.
+    "provider_grant",
     "label",
     "description",
   ],

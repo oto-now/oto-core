@@ -1060,6 +1060,14 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
 - `20261229143000_platform_liste_des_envois.sql` (connecteurs et comptes, § Liste des envois) : `target_ciphertext` et
   `message_ciphertext` sur `connector_sends`, lus par le rôle du serveur seul ; `note_send` ; `purge_connector_sends`
   passe de deux à quatre-vingt-dix jours. Additive, à appliquer avant le code.
+- `20261229150000_platform_deconnexion_des_comptes.sql` (connecteurs et comptes, § Déconnecter et supprimer) : colonne
+  `accounts.provider_grant`, l'empreinte de l'autorisation donnée chez le tiers, nulle pour tout compte existant, écrite
+  sous `platform_server`, lue par aucun rôle client ; index partiel. Trois fonctions `security definer` réservées à
+  `platform_server`, chacune jugeant l'appelant (`auth.uid()`) : `account_disconnection(compte)` (ce qu'il faut pour
+  révoquer, et si un autre compte tient à la même autorisation), `delete_disconnected_account(compte)` et
+  `forget_provider_grant(compte, raison)`. Additive, aucune ligne réécrite ; **elle s'applique avant que le nouveau code
+  serve** : sans elle, aucun consentement ne se range. Un paquet plus ancien marche avec, mais n'écrit pas l'empreinte.
+  5 s d'attente d'un verrou au plus. Rien pour `forget_user` : la colonne part avec sa ligne. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

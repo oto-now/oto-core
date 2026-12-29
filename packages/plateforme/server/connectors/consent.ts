@@ -21,7 +21,6 @@ import type { PlatformDb } from "../db"
 import { fromDatabaseError, invalidInput, isUniqueViolation, PlatformError } from "../errors"
 import { hostConsentAccess } from "../host-api/consent-access"
 import type { Identity } from "../identity"
-import { cut } from "../journal"
 import { openConnectorApplication } from "../private-connectors/application"
 import { PRIVATE_KEY } from "../private-connectors/binding"
 import { connectorScopeFor } from "../private-connectors/served"
@@ -34,19 +33,20 @@ import { guardedFetch } from "./address-guard"
 import { unlockedExclusive, type AccountCredential, type ConsentApplication, type StoredToken } from "./auth"
 import type { ConnectWhere } from "./connect-link"
 import { applicationMissing, applicationUnavailable } from "./consent-accounts"
+import { consentLabel, plainName } from "./consent-label"
+import { CONSENT_DEFAULT_RETURN } from "./return-address"
 import { connectorConsentRedirectUri, returnKeyOf, stateHash } from "./consent-return"
 import { keepDeclaredConnector } from "./declaration"
 import { HOST_CONSENT_CONNECTOR, type ConnectorView } from "./definition"
 import { executeDescribed, valueAt, type PreparedFunction } from "./engine"
 import type { Fetch } from "./http"
 import { authorizationAddress, exchangeCode, type ConsentFlow, type ConsentTokens, type UserConsentAuth } from "./oauth-user"
+import { providerGrant, waitProviderGrant } from "./provider-grant"
 import { consentVerifier, encryptCredential, encryptToken } from "./vault"
 import { barrierIn, closedConnector, requireUsableConnector, type ConnectorBarrier } from "./adoption"
 import { keepHostedAccount, reactivationRefusal, takesBack } from "./account-changes"
 import { seatRequired } from "./seat-guard"
 
-/** L'écran où revenir quand le départ n'en nomme pas : l'écran Connecteurs du paquet. */
-export const CONSENT_DEFAULT_RETURN = "/admin/connectors"
 /** Durée d'une demande de consentement. */
 const CONSENT_TTL_MINUTES = 10
 
@@ -56,8 +56,8 @@ const challengeOf = (verifier: string) => createHash("sha256").update(verifier, 
  * Ce qui se consent : le connecteur (`connector`, le nom que la base écrit et cherche : la clé d'un connecteur privé, dont
  * la `definition` porte l'espace lisible) et son accès (`name`, `null` pour un connecteur à un seul accès), son parcours,
  * son application OAuth, la liaison servie d'un connecteur privé (`origin`, `null` pour tout autre), par où partent ses
- * demandes (`fetcher` : le transport gardé d'un connecteur privé), et ce que le retour range. `accountLabel` : le libellé du compte, lu chez le tiers avec les jetons
- * neufs ; `settings` : les réglages rangés sur le compte ; `single` : un seul compte par personne pour ce connecteur, que
+ * demandes (`fetcher` : le transport gardé d'un connecteur privé), et ce que le retour range. `consented` : le libellé du compte et
+ * l'empreinte de l'autorisation (`provider-grant.ts` ; `null` : rien à révoquer), lus chez le tiers en une fois avec les jetons neufs ; `settings` : les réglages rangés sur le compte ; `single` : un seul compte par personne pour ce connecteur, que
  * la reconnexion reprend quel que soit son libellé ; `keep` : ajoute le connecteur à `platform.connectors` avant la
  * première ligne qui le cite. Un accès déclaré (`declaredConsent`), ou l'API de l'hôte de l'organisation
  * (`host-api/consent-access.ts`).
@@ -70,11 +70,14 @@ export type ConsentAccess = {
   application: ConsentApplication
   origin: string | null
   fetcher: () => Fetch
-  accountLabel: (tokens: ConsentTokens, pacingKey: string) => Promise<string>
+  consented: (tokens: ConsentTokens, pacingKey: string) => Promise<Consented>
   settings: Record<string, string>
   single: boolean
   keep: (sql: Tx) => Promise<void>
 }
+
+/** Ce qu'un consentement donne au compte : son libellé, et l'empreinte de l'autorisation chez le tiers. */
+type Consented = { label: string; providerGrant: string | null }
 
 /** Ce que le départ d'un consentement à un connecteur privé a retenu : la liaison servie et le client envoyé au tiers. */
 type StartedWith = { origin: string; clientId: string }
@@ -121,6 +124,8 @@ async function declaredConsent(where: ConnectWhere, name: string, access: string
   const definition = declared.definition
   const application = origin === null ? declared.application : await privateApplication(where, { key: name, origin, label: definition.label }, started)
   if (!application) throw applicationMissing(definition.label)
+  // Un connecteur privé ne révoque jamais : il n'a pas d'empreinte, quoi que dise sa définition.
+  const revoke = origin === null ? auth.revoke : null
   return {
     connector: name,
     definition,
@@ -129,7 +134,10 @@ async function declaredConsent(where: ConnectWhere, name: string, access: string
     application,
     origin,
     fetcher: origin === null ? hostFetcher : () => guardedFetch(),
-    accountLabel: async (tokens, pacingKey) => consentLabel(await consentingIdentity({ definition, auth, application, identity }, tokens, pacingKey), definition.name),
+    consented: async (tokens, pacingKey) => {
+      const { who, subject } = await consentingIdentity({ definition, auth, application, identity }, tokens, pacingKey)
+      return { label: consentLabel(who, definition.name), providerGrant: providerGrant(revoke, application, subject) }
+    },
     settings: {},
     single: false,
     keep: (sql) => keepDeclaredConnector(sql, name, scope),
@@ -263,36 +271,24 @@ function freshCredential(tokens: ConsentTokens, application: ConsentApplication,
 
 /**
  * Qui a consenti : la valeur non vide au chemin `identity.path` de la réponse de la fonction d'identité, ou de l'adresse
- * d'identité (un `GET` avec le jeton neuf, préparé comme une fonction : `declaration.ts`).
+ * d'identité (un `GET` avec le jeton neuf, préparé comme une fonction : `declaration.ts`) ; et, dans la même réponse,
+ * l'identifiant stable de son compte s'il est déclaré (`identity.subject`), que le tiers doit alors rendre.
  */
 async function consentingIdentity(
   connector: { definition: ConnectorView; auth: UserConsentAuth; application: ConsentApplication; identity: PreparedFunction },
   tokens: ConsentTokens,
   pacingKey: string,
-): Promise<string> {
+): Promise<{ who: string; subject: string | null }> {
   const { definition, auth } = connector
   const credential = freshCredential(tokens, connector.application, definition.label)
   const { answers } = await executeDescribed(connector.identity, { credential, accountId: pacingKey }, {})
   const who = valueAt(answers[0], auth.identity.path)
   const said = typeof who === "string" || typeof who === "number" ? plainName(String(who)) : ""
-  if (said) return said
-  console.error(`[platform] connector ${definition.name}: identity answer without ${auth.identity.path}`)
+  const given = auth.identity.subject === null ? null : valueAt(answers[0], auth.identity.subject)
+  const subject = typeof given === "string" || typeof given === "number" ? String(given) : ""
+  if (said && (subject || auth.identity.subject === null)) return { who: said, subject: subject || null }
+  console.error(`[platform] connector ${definition.name}: identity answer without ${said ? auth.identity.subject : auth.identity.path}`)
   throw new PlatformError("upstream_error", `${definition.label} did not say who connected. Nothing was saved; retry later.`)
-}
-
-/**
- * Ce qui ne s'écrit pas dans un nom d'une ligne : les blancs, les sauts de ligne et les caractères de contrôle, et les
- * marques invisibles de sens d'écriture ou de largeur nulle ; les deux liants (U+200C, U+200D) servent à des noms et restent.
- */
-const NOT_IN_A_NAME = /(?:(?![\u200c\u200d])[\s\p{Cc}\p{Cf}\p{Zl}\p{Zp}])+/gu
-
-/** Le nom qu'a rendu le tiers, sur une ligne et sans caractère de contrôle : il se lit à l'écran, au journal et par l'assistant. */
-export const plainName = (name: string): string => name.replace(NOT_IN_A_NAME, " ").trim()
-
-/** Le libellé du compte d'un consentement : qui a consenti (`plainName`), puis le connecteur ; 80 caractères au plus. */
-export function consentLabel(who: string, connector: string): string {
-  const suffix = ` (${connector})`
-  return `${cut(plainName(who), 80 - suffix.length)}${suffix}`.toWellFormed()
 }
 
 /**
@@ -316,9 +312,10 @@ export function consentLabel(who: string, connector: string): string {
 async function keepConsent(
   db: PlatformDb,
   identity: Identity,
-  consent: { connector: ConsentAccess; label: string; tokens: ConsentTokens; scopes: string[] },
+  consent: { connector: ConsentAccess; consented: Consented; tokens: ConsentTokens; scopes: string[] },
 ): Promise<AccountSummary> {
-  const { connector, label, tokens, scopes } = consent
+  const { connector, tokens, scopes } = consent
+  const { label, providerGrant: grant } = consent.consented
   const name = connector.connector
   const access = connector.name
   const orgId = identity.org.id
@@ -329,6 +326,8 @@ async function keepConsent(
   // elles, s'arrête avant toute écriture quand il en a besoin (`limits`) ; le second les a.
   const write = (scope: LimitScope | null) => db
     .tx(async (sql): Promise<{ barrier: ConnectorBarrier } | { seatless: true } | { changed: true } | { limits: "needed" } | AccountSummary> => {
+      // Avant toute lecture : une déconnexion en cours sur la même autorisation compte ce compte, ou finit avant qu'il ne s'écrive.
+      if (grant !== null) await waitProviderGrant(sql, grant)
       // Bloqué depuis le départ : ni compte ni jeton.
       const barrier = await barrierIn(sql, orgId, name)
       if (barrier) return { barrier }
@@ -359,7 +358,7 @@ async function keepConsent(
       const written = await sql`
         update platform.accounts
            set secret_ciphertext = ${encryptCredential(id, fields)}, secret_fields = ${Object.keys(fields)}::text[], secret_updated_at = now(),
-               secret_origin = ${connector.origin},
+               secret_origin = ${connector.origin}, provider_grant = ${grant},
                token_ciphertext = ${encryptToken(id, tokens.accessToken)}, token_expires_at = ${tokens.expiresAt}, token_obtained_at = now(),
                granted_scopes = ${scopes}::text[], settings = case when ${connector.single} then ${sql.json(connector.settings)} else settings end,
                label = case when ${connector.single} then ${label} else label end, status = 'active', status_reason = null
@@ -442,7 +441,7 @@ export async function completeConnectorConsent(
     const pacingKey = `consent:${stateHash(state)}`
     const call = { definition: connector.definition, auth: connector.auth, application: connector.application, pacingKey, fetcher: connector.fetcher() }
     const tokens = await exchangeCode(call, { code, redirectUri: connectorConsentRedirectUri(options.origin, options.privateKey), verifier: consentVerifier(state) })
-    const account = await keepConsent(db, identity, { connector, label: await connector.accountLabel(tokens, pacingKey), tokens, scopes: tokens.scopes ?? connector.auth.scopes })
+    const account = await keepConsent(db, identity, { connector, consented: await connector.consented(tokens, pacingKey), tokens, scopes: tokens.scopes ?? connector.auth.scopes })
     return { account, returnTo: pending.returnTo }
   } catch (error) {
     if (error instanceof PlatformError) throw new PlatformError(error.code, error.message, { ...error.details, returnTo: pending.returnTo })

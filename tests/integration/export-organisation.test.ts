@@ -50,7 +50,7 @@ describe.skipIf(!sqlConfigured)(name("organisation export: the map against the d
     expect([...EXPORTED.map((table) => table.name), ...Object.keys(LEFT)].sort()).toEqual(ORG_TABLES.map((table) => table.name).sort())
     const placed = Object.fromEntries(EXPORTED.map((table) => [table.name, { columns: [...table.columns, ...Object.keys(table.excluded)].sort(), key: [...table.key].sort() }]))
     expect(placed).toEqual(Object.fromEntries(EXPORTED.map(({ name: table }) => [table, { columns: [...tables[table].columns].sort(), key: [...tables[table].primaryKey].sort() }])))
-    const secret = /ciphertext|hash|token|secret|salt|linked_id|scopes|^terms_|^(?:args|error|ctx|host|user_agent)$/
+    const secret = /ciphertext|hash|token|secret|salt|linked_id|scopes|provider_grant|^terms_|^(?:args|error|ctx|host|user_agent)$/
     expect(EXPORTED.flatMap((table) => table.columns.filter((column) => secret.test(column) && !(table.name === "org_domains" && column === "host")).map((column) => `${table.name}.${column}`))).toEqual([])
   })
 })
@@ -121,7 +121,7 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     await fx.publishBlocks(ada.nodes[0], [{ type: "paragraph", text: PRIVATE_WORD }], { links: [{ block: 0, path: `ventes/coffre_${LEA_WORD.toLowerCase()}/dessous` }] })
     await seedPrivateSpace(fx, b, { who: "ada", word: OTHER_WORD })
     // Un mot témoin dans chaque secret que oto enregistre.
-    await admin`update platform.accounts set secret_ciphertext = ${SECRET_WORD}, secret_origin = ${SECRET_WORD}, token_ciphertext = ${SECRET_WORD}, linked_id = ${SECRET_WORD} || left(id::text, 8), granted_scopes = ${[SECRET_WORD]} where org_id = ${a.org.id}`
+    await admin`update platform.accounts set secret_ciphertext = ${SECRET_WORD}, secret_origin = ${SECRET_WORD}, token_ciphertext = ${SECRET_WORD}, linked_id = ${SECRET_WORD} || left(id::text, 8), granted_scopes = ${[SECRET_WORD]}, provider_grant = ${SECRET_WORD} where org_id = ${a.org.id}`
     await admin`update platform.private_connector_applications set client_secret_ciphertext = ${`v2:${SECRET_WORD}`} where org_id = ${a.org.id}`
     await admin`update platform.host_apis set refused_address = ${`https://${SECRET_WORD}.example.test`}, etag = ${SECRET_WORD}, address = 'https://api.example.test/openapi.json', document = '{"openapi": "3.1.0"}'::jsonb, version = '1', served_at = now() where org_id = ${a.org.id}`
     // Un envoi et un accord pour chaque compte, partagé ou personnel : destinataire, message, adresse et texte portent le mot des secrets.

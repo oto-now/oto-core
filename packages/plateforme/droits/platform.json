@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261229143000_platform_liste_des_envois",
+  "derniere_migration": "20261229150000_platform_deconnexion_des_comptes",
   "roles": [
     "PUBLIC",
     "anon",
@@ -77,6 +77,7 @@
             "description",
             "granted_scopes",
             "label",
+            "provider_grant",
             "secret_ciphertext",
             "secret_fields",
             "secret_origin",
@@ -716,6 +717,9 @@
     "platform.accept_invitations()": {
       "authenticated": ["EXECUTE"]
     },
+    "platform.account_disconnection(uuid)": {
+      "platform_server": ["EXECUTE"]
+    },
     "platform.account_level_of(uuid,uuid)": {},
     "platform.account_linked_id(uuid)": {
       "authenticated": ["EXECUTE"]
@@ -778,6 +782,9 @@
     "platform.delete_departed_account(uuid)": {
       "authenticated": ["EXECUTE"]
     },
+    "platform.delete_disconnected_account(uuid)": {
+      "platform_server": ["EXECUTE"]
+    },
     "platform.discard_draft(uuid,timestamp with time zone)": {
       "authenticated": ["EXECUTE"]
     },
@@ -806,6 +813,9 @@
       "PUBLIC": ["EXECUTE"]
     },
     "platform.forget_account_probe(uuid)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.forget_provider_grant(uuid,text)": {
       "platform_server": ["EXECUTE"]
     },
     "platform.forget_user(uuid)": {},

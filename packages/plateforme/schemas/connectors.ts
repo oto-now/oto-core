@@ -523,6 +523,16 @@ export type UnsharedAccountView = {
 }
 
 /**
+ * Un compte déconnecté et supprimé (`DELETE admin/accounts/<id>/disconnection`) : le tiers, le nom sous lequel il montre
+ * l'application (`null` : l'hôte ne l'a pas dit) et la page où retirer soi-même l'autorisation. Rien d'autre : ni l'issue
+ * chez le tiers, ni si un autre compte tient à la même autorisation.
+ */
+export type AccountDisconnection = { provider: string; application: string | null; manageUrl?: string }
+
+/** L'autorisation retirée chez le tiers par son titulaire (`POST admin/accounts/<id>/provider-revocation`), si le tiers l'a confirmé. */
+export type AuthorizationWithdrawal = { provider: string; confirmed: boolean; manageUrl?: string }
+
+/**
  * Le formulaire d'un compte d'un connecteur réel déclaré, tiré de sa déclaration (`connectorAccountForms`) : les
  * champs du secret (saisie masquée pour un champ `secret`), puis les réglages. L'écran Connecteurs le lit pour créer un
  * compte réel et pour en saisir le secret, ou, pour un connecteur à consentement, pour proposer « Connecter mon compte ».

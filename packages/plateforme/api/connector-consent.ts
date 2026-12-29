@@ -11,7 +11,8 @@
 // Adaptateur mince : `startConnectorConsent`, `consentReturnTarget` et `completeConnectorConsent` décident.
 // Le retour, un `GET`, laisse sa ligne de journal comme une mutation (il crée ou reconnecte un compte), sans arguments :
 // ni code ni `state` n'y vont.
-import { CONSENT_DEFAULT_RETURN, completeConnectorConsent, startConnectorConsent } from "../server/connectors/consent"
+import { completeConnectorConsent, startConnectorConsent } from "../server/connectors/consent"
+import { CONSENT_DEFAULT_RETURN } from "../server/connectors/return-address"
 import { consentReturnTarget, PRIVATE_CALLBACK, PRIVATE_RETURN } from "../server/connectors/consent-return"
 import { consentReturnOrigin } from "../server/catalog/connector-source"
 import { returnAddress } from "../server/connectors/return-address"

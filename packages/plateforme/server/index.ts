@@ -155,6 +155,7 @@ export { disableAccount, enableAccount, updateAccount } from "./connectors/accou
 export { createAccount, listOrgAccounts, listOwnAccounts } from "./connectors/accounts"
 export { deleteAccount, listDepartedAccounts } from "./connectors/departed-accounts"
 export { listUnsharedAccounts } from "./connectors/unshared-accounts"
+export { disconnectAccount, withdrawAuthorization } from "./connectors/disconnect"
 export { accountOwnerChoices } from "./connectors/creation-right"
 // Les sièges désignés d'un connecteur à clé de l'hôte (`host_seats_max`) : les lister, désigner une personne, retirer sa
 // désignation, ce qui désactive ses comptes du connecteur et rend les identifiants à supprimer chez le tiers ; les

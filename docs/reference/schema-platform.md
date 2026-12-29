@@ -290,7 +290,7 @@ de `tests/integration/role-du-serveur.test.ts`, chacune avec le service qui s'en
 d'`authenticated` dont il hérite, pris par `platform_app` seul) reçoit en plus ce qui écrit un fait venu
 d'un tiers ou du serveur : les fonctions marquées ci-dessus et, sur `accounts`, la mise à jour de
 `status`, `status_reason`, `settings`, `secret_ciphertext`, `secret_fields`, `secret_updated_at`, `secret_origin`,
-`token_ciphertext`, `token_expires_at` et `granted_scopes`. `authenticated` ne modifie aucune colonne
+`token_ciphertext`, `token_expires_at`, `granted_scopes` et `provider_grant`. `authenticated` ne modifie aucune colonne
 d'`accounts` ni de `files`, et n'insère d'un compte que `org_id`, `connector`, `owner_kind`,
 `owner_team_id`, `owner_user_id`, `label` et `mode`. Depuis `20261021110000`, `authenticated` n'insère d'un nœud
 que ce qu'écrit `insertNode` (`org_id`, `parent_id`, `path`, `kind`, `title`, `summary`, `created_by`, `updated_by`,
