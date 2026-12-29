@@ -124,7 +124,7 @@
   },
   "devDependencies": {
     "@modelcontextprotocol/ext-apps": "1.7.5",
-    "@otomata_tech/connectors": "github:oto-now/connectors#b38d8a30424ffd901b8f4eff040c076ca50aca93&path:/ts",
+    "@otomata_tech/connectors": "github:oto-now/connectors#fd60c13cb7f93c18a476880f8edf645147528834&path:/ts",
     "@tailwindcss/postcss": "4.2.1",
     "@tiptap/react": "3.35.2",
     "@vitejs/plugin-react": "4.7.0",
