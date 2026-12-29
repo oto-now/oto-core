@@ -1,2 +1,0 @@
-### Hosts
-- Server: a condition of `confirm.reads` can be `{ path, sameNumberAs, message }`: the phone number the service gives must be that of a required text argument, before approval and again before the call. When the call or the service gives no readable number (an internal `…@lid` id included), nothing is refused and the summary says the number was not compared. A package that knows `confirm.reads` but not this condition refuses the connector at startup; one that knows neither is stopped by `requires: ["confirm.reads"]`.
