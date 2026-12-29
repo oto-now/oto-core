@@ -19,6 +19,7 @@ import { keylessCall } from "./keyless"
 import { ledgeredRun } from "./ledger"
 import { callerTransitFiles } from "./multipart"
 import type { UserConsentAuth } from "./oauth-user"
+import { limitedSend, refuseSend } from "./send-limits"
 
 /** Le tiers d'une fonction : le délai de la fonction s'il en déclare un, sinon celui du connecteur ; sa table d'erreurs ; si elle écrit. */
 export function functionApi(definition: ConnectorView, fn: ConnectorFunctionDefinition): PreparedFunction["api"] {
@@ -167,9 +168,17 @@ export function catalogFunction(served: ServedFunction): CatalogFunction {
       if (keyless?.auth.kind === "none") return runDescribed(keyless, { ...keylessCall(context.identity), ...transit(keyless, context) }, args)
       const prepared = preparedFor(byAccess, fn, context)
       const call = describedCall(prepared, context)
-      return counted(prepared, context, call)(args, (meter) => runDescribed(prepared, { ...call, ...(meter ? { meter } : {}) }, args))
+      // Un envoi depuis un compte hébergé prend sa place sous les plafonds avant tout, et l'inscrit.
+      return limitedSend({ context, connector, fn, args }, () => counted(prepared, context, call)(args, (meter) => runDescribed(prepared, { ...call, ...(meter ? { meter } : {}) }, args)))
     },
-    summarize: fn.class === "sensitive" && summary !== undefined ? (context, args: Record<string, unknown>) => summaryWithReads(served, summary, context, args) : undefined,
+    summarize:
+      fn.class === "sensitive" && summary !== undefined
+        ? async (context, args: Record<string, unknown>) => {
+            // Un envoi que le compte ne peut pas faire se refuse avant toute lecture chez le tiers et avant de demander l'accord.
+            await refuseSend({ context, connector, fn, args })
+            return summaryWithReads(served, summary, context, args)
+          }
+        : undefined,
     ...(fn.confirm?.reads ? { readsBeforeConfirm: true as const } : {}),
   }
 }

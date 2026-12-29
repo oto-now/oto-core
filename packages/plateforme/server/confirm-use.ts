@@ -128,7 +128,7 @@ async function settle(db: PlatformDb, token: string, state: Exclude<UseState, "r
  * Vrai pour un refus certain : un refus nommé, sans doute sur l'écriture (`write-doubt.ts`). Une panne laisse le doute, et
  * un `upstream_error` aussi hors du moteur des connecteurs, seul à distinguer un refus du tiers d'une réponse perdue.
  */
-function refusedForSure(error: unknown, origin: FunctionOrigin): boolean {
+export function refusedForSure(error: unknown, origin: FunctionOrigin): boolean {
   if (!isPlatformError(error) || error.code === "internal" || error.details?.may_be_done === true) return false
   return error.code !== "upstream_error" || origin === "connecteur"
 }

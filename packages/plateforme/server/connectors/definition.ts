@@ -534,6 +534,26 @@ export type ConnectorConfirmRead = {
   readonly notFound?: "empty"
 }
 
+/**
+ * Les plafonds d'une sorte d'envoi, par compte hébergé, sur vingt-quatre heures glissantes : `perDay`, tous destinataires
+ * réunis (0 ferme la sorte) ; `perTargetPerDay`, vers un même destinataire ; `afterLinkMs`, l'attente après chaque
+ * branchement ou reconnexion du compte chez le tiers.
+ */
+export type ConnectorSendLimit = { readonly perDay: number; readonly perTargetPerDay?: number; readonly afterLinkMs?: number }
+
+/**
+ * Les plafonds d'envoi d'un connecteur (`connecteurs-et-comptes.md` § Plafonds d'envoi) : `intervalMs`, l'écart entre deux
+ * envois du compte, toutes sortes réunies ; `kinds`, une entrée par sorte que nomment ses fonctions (`send.kind`). L'hôte
+ * change chaque valeur au démarrage (`registerConnectors`, `sendLimits`).
+ */
+export type ConnectorSendLimits = { readonly intervalMs?: number; readonly kinds: { readonly [kind: string]: ConnectorSendLimit } }
+
+/**
+ * Un envoi direct depuis le compte hébergé d'une personne : sa sorte, plafonnée par `sendLimits`, et `target`, l'argument
+ * qui nomme la conversation ou le destinataire (un texte requis). Un appel est un envoi.
+ */
+export type ConnectorSend = { readonly kind: string; readonly target: string }
+
 export type ConnectorFunctionDefinition = {
   /** `<connecteur>.<fonction>`. */
   readonly name: string
@@ -578,6 +598,8 @@ export type ConnectorFunctionDefinition = {
    * lui ni chez nous. `read` l'exécute (`runsByRead`) ; absente, la fonction ne court que par `call`.
    */
   readonly freeRead?: true
+  /** Présente sur une fonction sensible qui envoie vers une messagerie hébergée : chaque appel se plafonne (`send-limits.ts`). */
+  readonly send?: ConnectorSend
   /**
    * La confirmation d'une fonction sensible : le gabarit du récapitulatif, avec des `{argument}` ; ou `by: "host"`, les
    * deux temps de l'API elle-même (profil hôte de la lib, règle 26 de la fabrique), réservés aux fonctions de l'API d'un
@@ -652,6 +674,8 @@ type ConnectorShared = {
    * personne à qui est le compte, une règle déjà en base comprise. Absente : le partage reste ouvert.
    */
   readonly accountsNeverShared?: true
+  /** Présents si et seulement si une fonction déclare `send`. */
+  readonly sendLimits?: ConnectorSendLimits
   readonly settings?: readonly ConnectorSetting[]
   readonly timeoutMs: number
   readonly queryArrays?: "repeat" | "brackets" | "comma"

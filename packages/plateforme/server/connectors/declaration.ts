@@ -39,6 +39,7 @@ import { declaredLevels, functionScopesProblem, type AccessLevels } from "./leve
 import { stripProblem } from "./output"
 import { presentationProblem } from "./presentation-declaration"
 import { identityProblem, probeProblem } from "./probe-declaration"
+import { functionSendProblem, sendLimitsProblem, withHostSendLimits } from "./send-declaration"
 import { withServerOnly, type ServerOnlyOption } from "./server-only"
 import { ownSessionProblem } from "./session-login"
 import { signalProblem } from "./signal-declaration"
@@ -279,7 +280,7 @@ export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<
   const views = accessViews(definition)
   const prepared: PreparedAccess[] = views.map((access) => ({ access, auth: preparedAccess(access), probe: null, identity: null }))
   const kinds = prepared.map(({ auth }) => auth.kind)
-  const together = keylessAccessesProblem(definition.name, kinds) ?? ownSessionProblem(definition.name, kinds, given.guarded === true) ?? levelsProblem(definition, prepared) ?? firstAccessProblem(prepared, ({ access }) => neverSharedProblem(access.view))
+  const together = keylessAccessesProblem(definition.name, kinds) ?? ownSessionProblem(definition.name, kinds, given.guarded === true) ?? levelsProblem(definition, prepared) ?? firstAccessProblem(prepared, ({ access }) => neverSharedProblem(access.view)) ?? sendLimitsProblem(definition)
   if (together) throw new CatalogRegistrationError(together)
   const address = baseAddress(definition)
   if (!address) throw new CatalogRegistrationError(`${definition.name}: needs baseUrl or baseUrls, not both.`)
@@ -302,6 +303,7 @@ export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<
       backgroundProblem(definition, fn) ??
       costProblem(fn) ??
       asyncProblem(definition, fn) ??
+      functionSendProblem(definition, fn) ??
       filesProblem(fn) ??
       fileOutputProblem(definition, fn) ??
       stripProblem(fn)
@@ -378,7 +380,7 @@ export type ConnectorOptions = HostOptions & {
  * connecteur `oauth2_user` ; `options.consentReturnOrigin` : l'origine de retour commune des consentements ;
  * `options.privateOauthApplications` : l'application OAuth de connecteurs privés, par clé interne ;
  * `options.hostCredentials` : le lecteur des champs `holder: host` ; `options.hostedLinks` :
- * le port du branchement hébergé d'un connecteur à `accountIdentity` ; `options.hostedTerms` : le texte à accepter avant ; `options.serverOnly` : les fonctions réservées au
+ * le port du branchement hébergé d'un connecteur à `accountIdentity` ; `options.hostedTerms` : le texte à accepter avant ; `options.sendLimits` : les plafonds d'envoi que l'hôte change ; `options.serverOnly` : les fonctions réservées au
  * serveur de l'hôte (`server-only.ts`) ; `options.backgroundRunner` : le déclencheur des travaux en tâche de fond ; tous
  * fournis par l'hôte. Au premier refus, `CatalogRegistrationError` et rien n'est déclaré ;
  * sinon la liste remplace toute la déclaration précédente (un rechargement à chaud ne double rien).
@@ -395,7 +397,7 @@ export function registerConnectors(definitions: readonly ConnectorDefinition[], 
   if (optionProblem) throw new CatalogRegistrationError(optionProblem)
   const { readers, ports, terms } = checkedHostGifts(definitions, options)
   const gift = (name: string): HostGiven => ({ application: applications.get(name) ?? null, hostCredentials: readers.get(name) ?? null, hostedLinks: ports.get(name) ?? null, hostedTerms: terms.get(name) ?? null })
-  const connectors = definitions.map((definition) => declared(definition, reserved, seen, gift(definition.name)))
+  const connectors = withHostSendLimits(definitions, options.sendLimits).map((definition) => declared(definition, reserved, seen, gift(definition.name)))
   declareBackgroundRunner(options.backgroundRunner)
   replaceDeclaredConnectors(withServerOnly(connectors, options.serverOnly), options.consentReturnOrigin ?? null, privateApplications)
 }

@@ -127,6 +127,8 @@ const RESERVED: Record<string, string> = {
   "platform.release_seat_accounts(uuid,uuid,text)": "the release of ids at the third party, judged on accounts of other organisations the caller cannot see (removeConnectorSeat)",
   "platform.archive_terms_text(text,text,jsonb)": "the text declared by the host (hostedTerms), kept as proof",
   "platform.record_terms_agreement(uuid,text,text,text[],text,text)": "the agreement judged by the server against the text declared by the host, and the verified address of the person",
+  "platform.reserve_send(uuid,uuid,text,text,text[],bigint,bigint,integer,integer)": "the limits declared by the connector and the host",
+  "platform.settle_send(uuid,text)": "the outcome read in the answer of the third party",
   "platform.signup_org(text,text,text,text[])": "the addresses given by the host",
   // Le grand livre de la clé de l'hôte (`20261217105132`) : en session du serveur sans personne seule (42501 sinon).
   "platform.hold_usage(uuid,uuid,uuid,uuid,text,text,text[],numeric[],integer)": "the person, the account and the worst case of a call, decided by the server",

@@ -760,6 +760,13 @@ registerConnectors([messagerie.connector], {
   leur personne (`AccountView.termsPending`), qui accepte sur la page de connexion sans rien reconnecter
   (`acceptHostedTerms(db, identity, { connector, terms }, { origin })`, ou `POST /api/platform/hosted-link/terms`), pour ses
   seuls comptes. Combien restent : `oto-platform agreements count --by <email> --connector messagerie --version 2026-12`.
+- **Plafonds d'envoi** : un connecteur dont des fonctions envoient des messages directs (`send`) porte ses plafonds
+  (`sendLimits`), par compte hébergé et sur vingt-quatre heures glissantes. Changez-les au démarrage, valeur par valeur :
+  `registerConnectors(definitions, { sendLimits: { messagerie: { intervalMs: 20_000, kinds: { reply: { perDay: 50,
+  perTargetPerDay: 20 }, new_conversation: { perDay: 3, afterLinkMs: 86_400_000 } } } } })` ; `perDay: 0` ferme une sorte.
+  Il faut `accountsNeverShared: true` et la clé du coffre. Atteint : `rate_limited`, raison `send_limit`, avec
+  `details.retry_at`. Base : migration `20261229135500_platform_plafonds_d_envoi.sql`, à appliquer avant le code ;
+  `oto-platform journal purge` retire les lignes à leur terme.
 - **Changez `version` à chaque changement d'un mot ou d'une case** : le paquet garde le texte exact de chaque version au
   premier accord donné, et refuse tout branchement (`not_enabled`, `terms_changed`) sous une version gardée dont le texte
   diffère.
@@ -878,9 +885,10 @@ registerConnectors([messagerie.connector], {
 
 Les noms, courriels, téléphones et adresses des personnes que vous déclarez partent vers l'assistant en jetons
 (`client#7k2m9q4x1b3nd`) : résultats et refus des outils MCP, prompts, MCP admin. Le journal et les retours les
-gardent pseudonymisés à l'écriture. Les écrans, l'API et `callFunction` restent en clair. L'accord d'un envoi se donne
-alors sur des jetons : montrez le vrai destinataire à la personne hors de l'assistant, ou n'ouvrez pas de messagerie à
-envoi direct.
+gardent pseudonymisés à l'écriture. Les écrans, l'API et `callFunction` restent en clair. Une fonction qui porte un
+plafond d'envoi (`send`, un message direct depuis un compte hébergé) y est refusée (`forbidden`, raison
+`pseudonymized_recipient`), `callFunction` compris : la personne envoie depuis le service lui-même. L'accord des autres
+envois se donne sur des jetons ; le récapitulatif dit où vérifier le vrai destinataire.
 
 - **Clé** : `PLATFORM_PSEUDONYM_KEY`, 32 octets en base64 (`openssl rand -base64 32`), dans l'environnement serveur
   seulement. Absente, mal écrite ou changée (chaque organisation garde un témoin de la clé), tout appel MCP d'une

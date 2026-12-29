@@ -1,0 +1,115 @@
+// Les plafonds d'envoi d'un compte hébergé, à l'appel (`connecteurs-et-comptes.md` § Plafonds d'envoi) : une fonction qui
+// déclare `send` se juge avant de demander l'accord (`refuseSend`), puis prend sa place juste avant de partir
+// (`limitedSend`), sous un verrou en base, et inscrit son issue. Un envoi dont l'issue est inconnue garde sa place ; un
+// refus certain la rend. Une organisation qui pseudonymise n'envoie pas : l'accord porterait sur un destinataire masqué.
+// Sans ce module, rien ne bornerait ce qu'un assistant envoie au nom d'une personne.
+import { randomUUID } from "node:crypto"
+import { refusedForSure } from "../confirm-use"
+import type { FunctionContext } from "../catalog/define"
+import { inTransaction, isPlatformError, PlatformError } from "../errors"
+import { pseudonymizerFor } from "../pseudonym/service"
+import type { Tx } from "../sql"
+import type { ConnectorDefinition, ConnectorFunctionDefinition, ConnectorSend, ConnectorSendLimit } from "./definition"
+import { sendDigests } from "./vault"
+
+/** Un appel d'une fonction décrite : qui, par quel compte (`context`), la fonction et ses arguments admis. */
+export type SendCall = { context: FunctionContext; connector: ConnectorDefinition; fn: ConnectorFunctionDefinition; args: Record<string, unknown> }
+
+type SendState = "sent" | "refused" | "uncertain"
+
+/** Un envoi prêt à juger : sa sorte et ses plafonds, son compte, son destinataire. */
+type Send = { send: ConnectorSend; limit: ConnectorSendLimit; intervalMs: number; accountId: string; target: string }
+
+/** Ce que la base rend d'un plafond atteint. */
+type Wall = { refusal: "closed" | "after_link" | "per_day" | "per_target" | "interval"; retry_at: Date | null }
+
+function sendOf({ context, connector, fn, args }: SendCall): Send | null {
+  const { send } = fn
+  if (!send) return null
+  const limit = connector.sendLimits?.kinds[send.kind]
+  const target = args[send.target]
+  if (!limit || !context.account || typeof target !== "string") {
+    console.error(`[platform] call: ${fn.name} sends without its limit, its account or its target`)
+    throw new PlatformError("internal", "Internal error.")
+  }
+  return { send, limit, intervalMs: connector.sendLimits?.intervalMs ?? 0, accountId: context.account.id, target: target.trim() }
+}
+
+/** Refuse l'envoi d'une organisation qui pseudonymise ; une porte en panne lève aussi, et rien ne part. */
+async function refusePseudonymized({ context, connector }: SendCall): Promise<void> {
+  if ((await pseudonymizerFor(context.db, context.identity.org.id)) === null) return
+  throw new PlatformError(
+    "forbidden",
+    `Nothing was sent: ${context.identity.org.name} replaces people's names and numbers with tokens in this conversation, so the real recipient cannot be shown here for approval. Tell the user to send this message from ${connector.label} itself.`,
+    { reason: "pseudonymized_recipient" },
+  )
+}
+
+/** « 24 hours », « 20 seconds ». */
+function duration(ms: number): string {
+  const [unit, size] = ms % 3_600_000 === 0 ? ["hour", 3_600_000] : ms % 60_000 === 0 ? ["minute", 60_000] : ["second", 1_000]
+  const count = ms / Number(size)
+  return `${count} ${unit}${count === 1 ? "" : "s"}`
+}
+
+/** « 2026-12-30 14:02:31 UTC », à la seconde suivante : rappeler à cette heure passe. */
+const moment = (date: Date): string => `${new Date(Math.ceil(date.getTime() / 1000) * 1000).toISOString().slice(0, 19).replace("T", " ")} UTC`
+
+/** Le refus d'un plafond : lequel, et l'heure de reprise. */
+function limitRefusal({ send, limit, intervalMs }: Send, { refusal, retry_at }: Wall): PlatformError {
+  const kind = `« ${send.kind.replaceAll("_", " ")} »`
+  const said: Record<Wall["refusal"], string> = {
+    closed: `${kind} sends are closed on this application`,
+    after_link: `${kind} sends open ${duration(limit.afterLinkMs ?? 0)} after this account is connected or reconnected`,
+    per_day: `this account has reached its limit of ${limit.perDay} ${kind} sends in 24 hours`,
+    per_target: `this account has reached its limit of ${limit.perTargetPerDay} ${kind} sends to the same recipient in 24 hours`,
+    interval: `this account waits ${duration(intervalMs)} between two sends`,
+  }
+  const again = retry_at ? `The next one can go from ${moment(retry_at)}: call again then, not before.` : "Do not call again: tell the user."
+  return new PlatformError("rate_limited", `Nothing was sent: ${said[refusal]}. ${again}`, { reason: "send_limit", limit: refusal, ...(retry_at ? { retry_at: retry_at.toISOString() } : {}) })
+}
+
+/** Juge les plafonds, et réserve l'envoi sous `id` s'il est donné ; lève le refus d'un plafond atteint. */
+async function judged(sql: Tx, call: SendCall, send: Send, id: string | null): Promise<void> {
+  const { limit, accountId } = send
+  const digests = sendDigests(`${call.fn.connector}/${send.target}`)
+  const [wall] = await sql<Wall[]>`
+    select refusal, retry_at from platform.reserve_send(${id}::uuid, ${accountId}::uuid, ${call.fn.name}, ${send.send.kind}, ${digests}::text[],
+      ${send.intervalMs}::bigint, ${limit.afterLinkMs ?? 0}::bigint, ${limit.perDay}::integer, ${limit.perTargetPerDay ?? null}::integer)`
+  if (wall) throw limitRefusal(send, wall)
+}
+
+/** Avant l'accord : refuse un envoi que l'organisation ou les plafonds arrêteraient. Rien pour une fonction qui n'envoie pas. */
+export async function refuseSend(call: SendCall): Promise<void> {
+  const send = sendOf(call)
+  if (!send) return
+  await refusePseudonymized(call)
+  await inTransaction(call.context.db, "send: judge limits", (sql) => judged(sql, call, send, null), "server")
+}
+
+/** Inscrit l'issue ; en panne, l'appel garde la sienne, et l'envoi reste d'issue inconnue : il compte. */
+async function settle(call: SendCall, id: string, state: SendState): Promise<void> {
+  try {
+    await inTransaction(call.context.db, "send: settle", (sql) => sql`select platform.settle_send(${id}::uuid, ${state})`, "server")
+  } catch (error) {
+    console.error(`[platform] send: the outcome of ${call.fn.name} was not recorded`, isPlatformError(error) ? error.code : error)
+  }
+}
+
+/** Court `run` à sa place sous les plafonds, prise avant et inscrite après ; tel quel pour une fonction qui n'envoie pas. */
+export async function limitedSend<T>(call: SendCall, run: () => Promise<T>): Promise<T> {
+  const send = sendOf(call)
+  if (!send) return run()
+  await refusePseudonymized(call)
+  const id = randomUUID()
+  await inTransaction(call.context.db, "send: reserve", (sql) => judged(sql, call, send, id), "server")
+  let output: T
+  try {
+    output = await run()
+  } catch (error) {
+    await settle(call, id, refusedForSure(error, "connecteur") ? "refused" : "uncertain")
+    throw error
+  }
+  await settle(call, id, "sent")
+  return output
+}

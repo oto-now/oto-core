@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261229135000_platform_journal_des_accords",
+  "derniere_migration": "20261229135500_platform_plafonds_d_envoi",
   "roles": [
     "PUBLIC",
     "anon",
@@ -251,6 +251,24 @@
             "assigned_by",
             "connector",
             "org_id",
+            "user_id"
+          ]
+        }
+      }
+    },
+    "platform.connector_sends": {
+      "colonnes": {
+        "authenticated": {
+          "SELECT": [
+            "account_id",
+            "connector",
+            "function",
+            "id",
+            "kind",
+            "org_id",
+            "reserved_at",
+            "settled_at",
+            "state",
             "user_id"
           ]
         }
@@ -969,6 +987,7 @@
     "platform.publish_node(uuid,integer,timestamp with time zone,jsonb)": {
       "authenticated": ["EXECUTE"]
     },
+    "platform.purge_connector_sends()": {},
     "platform.purge_expired(integer,integer)": {},
     "platform.purge_pending_files(uuid)": {
       "authenticated": ["EXECUTE"]
@@ -1009,6 +1028,9 @@
     "platform.release_usage(uuid)": {
       "platform_server": ["EXECUTE"]
     },
+    "platform.reserve_send(uuid,uuid,text,text,text[],bigint,bigint,integer,integer)": {
+      "platform_server": ["EXECUTE"]
+    },
     "platform.route_candidates(uuid,text,text,integer)": {
       "authenticated": ["EXECUTE"]
     },
@@ -1027,6 +1049,9 @@
       "platform_server": ["EXECUTE"]
     },
     "platform.settle_hosted_release(text,text)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.settle_send(uuid,text)": {
       "platform_server": ["EXECUTE"]
     },
     "platform.settle_terms_agreements(uuid[])": {},

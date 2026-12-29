@@ -107,6 +107,9 @@ describe.skipIf(!sqlConfigured || privatePending)(name(SUITE), () => {
     await admin`
       insert into platform.hosted_link_requests (org_id, user_id, connector, kind, expires_at)
       values (${org.org.id}, ${claire.id}, 'mail', 'create', ${inMinutes(30)})`
+    await admin`
+      insert into platform.connector_sends (id, org_id, user_id, account_id, connector, linked_id, function, kind, target_digest, reserved_at)
+      values (gen_random_uuid(), ${org.org.id}, ${claire.id}, ${account}, 'mail', 'linked', 'mail.send', 'reply', 'x', now())`
     // Un accord donné avant un branchement : lui seul survit à l'organisation, jusqu'à son terme.
     await admin`insert into platform.terms_texts (connector, version, content) values ('mail', ${TERMS_VERSION}, '{}'::jsonb) on conflict do nothing`
     await admin`

@@ -249,7 +249,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const printed: string[] = []
     const print = (text: string) => printed.push(text)
     expect(await purgeCommand({ dbUrl: process.env.PLATFORM_ADMIN_DATABASE_URL ?? "", journalDays: "36500", print, printError: print })).toBe(0)
-    expect(printed.at(-1)).toMatch(/^journal purge : \d+ accord\(s\) effacé\(s\), cinq ans après le débranchement ; \d+ sans branchement, après 30 jours\.$/)
+    expect(printed.at(-2)).toMatch(/^journal purge : \d+ accord\(s\) effacé\(s\), cinq ans après le débranchement ; \d+ sans branchement, après 30 jours\.$/)
     expect((await lines()).map((row) => row.id)).toEqual([recent])
     // Le compte resté débranché ne porte plus d'accord : le réactiver demande le texte.
     expect(await account("lea")).toMatchObject({ terms_agreements: [], terms_version: null })

@@ -1040,6 +1040,9 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   jours sans branchement ; `journal purge`) et `settle_terms_agreements` (interne). Additive : aucune ligne réécrite ; le paquet d'avant marche avec, sans y écrire ;
   ce paquet sans elle : aucun branchement hébergé, `journal purge` et la réactivation d'un compte hébergé en échec. **À appliquer
   avant le code.** Rollback dans le fichier ; il efface les preuves gardées.
+- `20261229135500_platform_plafonds_d_envoi.sql` (connecteurs et comptes, § Plafonds d'envoi) : table `connector_sends`,
+  une ligne par envoi depuis un compte hébergé, réservée avant l'appel au tiers ; `reserve_send`, `settle_send`,
+  `purge_connector_sends` ; `forget_user` retire celles de la personne. Additive, à appliquer avant le code.
 
 ## Installer sur un hôte neuf
 

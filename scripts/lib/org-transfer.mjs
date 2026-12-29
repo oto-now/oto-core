@@ -289,7 +289,9 @@ NEVER_EXPORTED.push('usage_ledger')
 // administrateur qui la reprend d'une source ; l'import d'une organisation n'en est pas une.
 // Le journal des accords donnés avant un branchement (`terms_agreements`, `terms_texts`) : la preuve reste chez l'hôte qui l'a
 // recueillie, jusqu'à son terme ; sur l'hôte cible, un compte se rebranche et l'accord s'y donne de nouveau.
-NEVER_EXPORTED.push('second_factor_orgs', 'platform_orgs', 'former_platform_staff', 'staff_closed_connectors', 'file_removals', 'confirmation_uses', 'node_origins', 'row_origins', 'terms_agreements', 'terms_texts')
+// Les envois depuis un compte hébergé (`connector_sends`) : à la personne, sous la clé de la source ; un compte se rebranche
+// sur l'hôte cible, et ses plafonds y repartent de son branchement.
+NEVER_EXPORTED.push('second_factor_orgs', 'platform_orgs', 'former_platform_staff', 'staff_closed_connectors', 'file_removals', 'confirmation_uses', 'node_origins', 'row_origins', 'terms_agreements', 'terms_texts', 'connector_sends')
 
 /** @param {string} name */
 function tableSpec(name) {

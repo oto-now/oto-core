@@ -5,7 +5,7 @@
 // les refus du coffre en erreurs du paquet. Pas de Supabase Vault : le paquet reste portable sur un Postgres nu (ADR-012).
 // Rotation : un chiffré se lit sous la clé courante ou sous `PLATFORM_VAULT_KEY_PREVIOUS` ; tout chiffrement et toute
 // empreinte (HMAC) se font sous la clé courante seule. Aucune empreinte n'est durable : un jeton de confirmation vit dix
-// minutes et l'empreinte de son appel une heure, une preuve PKCE le temps d'un consentement, l'empreinte d'un travail le temps qu'il court. Un travail identique
+// minutes et l'empreinte de son appel une heure, celle d'un destinataire sert vingt-quatre heures aux plafonds d'envoi, une preuve PKCE le temps d'un consentement, l'empreinte d'un travail le temps qu'il court. Un travail identique
 // en cours au moment de la bascule n'est plus dédoublonné une fois : son empreinte se recalcule sous la nouvelle clé.
 import { createHmac } from "node:crypto"
 import { open, openCredential, parseVaultKey, readVaultKeys, seal, sealCredential, TOKEN_COLUMN, VAULT_KEY_VARIABLE, VaultError } from "../../cli/vault.mjs"
@@ -141,4 +141,12 @@ export function decryptApplicationSecret(connectorId: string, ciphertext: string
  */
 export function jobDigest(text: string, env: Env = process.env): string {
   return createHmac("sha256", vaultKey(env)).update(`job/${text}`, "utf8").digest("base64url")
+}
+
+/**
+ * Les empreintes d'un destinataire d'envoi (`send-limits.ts`) par la clé de l'hôte (HMAC-SHA-256, préfixe `send/`), sous la
+ * clé courante d'abord, puis sous la précédente : une rotation n'oublie pas les envois des dernières vingt-quatre heures.
+ */
+export function sendDigests(text: string, env: Env = process.env): string[] {
+  return decryptionKeys(env).map((key) => createHmac("sha256", key).update(`send/${text}`, "utf8").digest("base64url"))
 }

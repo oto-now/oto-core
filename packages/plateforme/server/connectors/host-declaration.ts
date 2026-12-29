@@ -11,6 +11,7 @@ import { isLinkOrigin } from "../../schemas/link-origin"
 import { isConsentBinding, PRIVATE_KEY } from "../private-connectors/binding"
 import type { ConnectorAccessFields, ConnectorDefinition, ConnectorFunctionDefinition, ConnectorView, HostCredentialReader, HostedLinkProvider, OAuthApplication } from "./definition"
 import { checkedHostedTerms, type HostedTerms } from "./hosted-terms-declaration"
+import type { HostSendLimits } from "./send-declaration"
 import { addressProblem, citesIdentity, type AddressSpec } from "./settings"
 
 const HOLDERS = ["account", "host"]
@@ -86,6 +87,11 @@ export type HostOptions = {
    * à sa version courante, aucun lien du tiers n'est créé.
    */
   hostedTerms?: Readonly<Record<string, HostedTerms>>
+  /**
+   * Les plafonds d'envoi que l'hôte change, par nom de connecteur, sans nouvelle version du connecteur : chaque valeur
+   * donnée remplace celle de sa déclaration (`sendLimits`), les autres restent.
+   */
+  sendLimits?: Readonly<Record<string, HostSendLimits>>
   /**
    * L'origine de retour commune des consentements (`https://app.example.com`), pour un hôte dont chaque organisation a
    * son adresse : le tiers renvoie tout consentement à un connecteur de l'instance à `<origine>/api/platform/connector-consent/return`, la seule
