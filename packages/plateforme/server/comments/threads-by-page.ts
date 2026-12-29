@@ -20,7 +20,8 @@ type UnderRow = { id: string; node_id: string; path: string; kind: string; open:
 
 /**
  * Les fils du nœud au chemin donné, et avec `under` des nœuds hors corbeille qu'il range à tout niveau, dans un état (`null` :
- * tous), sur les seules pages que l'appelant lit : `READ_PAGE_ROWS` lus au plus (`capped`), dans l'ordre des chemins. Le nœud du
+ * tous), sur les seules pages que l'appelant lit (la règle de lecture de `comment_threads` écarte les autres avant la limite,
+ * `nodeDecisions` revérifie) : `READ_PAGE_ROWS` lus au plus (`capped`), dans l'ordre des chemins. Le nœud du
  * chemin se lit comme pour `listComments` (`not_found` sinon). Une lecture, sans ligne de journal.
  */
 export async function threadsUnder(

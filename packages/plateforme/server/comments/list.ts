@@ -16,7 +16,7 @@ import { loadBlocks } from "../nodes/store"
 import { ownerOf } from "../nodes/view"
 import { MAX_DATA_CHARS, MAX_RESULT_CHARS } from "../tool-output"
 import { recordAssistantReads } from "./assistant-reads"
-import { followedThreads, LISTED_THREADS, type FollowedThread } from "./followed"
+import { LISTED_THREADS, readFollowed, type FollowedThread } from "./followed"
 import { blockRefs, callOf, handedShort, NOT_PAGE_CONTENT, threadLink, threadShort, threadText, waitingCount, type ServedThreads } from "./served"
 import type { CommentedNode } from "./threads"
 import { threadsByPage, threadsUnder, type ListedThread, type PageThreads } from "./threads-by-page"
@@ -68,19 +68,19 @@ function decode(token: string, print: string): { asOf: string; place: Place } {
 const isUnread = (thread: FollowedThread) => thread.others.some((comment) => comment.unseen)
 
 /**
- * Sans chemin, « lis mes nouveaux commentaires » : les fils ouverts destinés à la personne (`followedThreads`, la règle de
+ * Sans chemin, « lis mes nouveaux commentaires » : les fils ouverts destinés à la personne (`readFollowed`, la règle de
  * son accueil et de l'email groupé), les non lus d'abord, puis du dernier commentaire d'un autre le plus récent au plus
  * ancien. L'ordre ne dépend pas de ce que son assistant a reçu : lire une partie ne déplace pas la suivante.
  */
 async function selectMine({ db, identity }: FunctionContext, args: CommentListArgs): Promise<Selection> {
-  const followed = await followedThreads(db, identity, null, { limit: LISTED_THREADS, writtenSince: args.since ?? null })
+  const { threads: followed, capped } = await readFollowed(db, identity, null, { limit: LISTED_THREADS, writtenSince: args.since ?? null })
   const kept = args.awaiting_reply ? followed.filter((thread) => thread.awaiting) : followed
   return {
     listed: kept.map(({ id, node, ...thread }) => ({ id, node, place: ["", Number(!isUnread({ id, node, ...thread })), -(Date.parse(thread.others.at(-1)?.at ?? "") || 0), id] })),
     path: null,
     about: `meant for the user on all pages${args.awaiting_reply ? ", waiting for their reply" : ""}`,
     unread: kept.filter(isUnread).length,
-    capped: followed.length === LISTED_THREADS,
+    capped,
   }
 }
 
