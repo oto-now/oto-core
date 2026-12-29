@@ -53,6 +53,7 @@ Version 1.0.0 describes the whole package; each later version lists what it chan
 - Server: a described function can send files encoded in its JSON body (`request.inlineFiles`), after a text in the same list when it declares `first`. Such a function was refused at declaration until now.
 - Server: a described function can render a file encoded in an element of a list whose place the third party does not fix (`output.file.within`, with `base64` and `base64url`).
 - Server: masking in the journal is extended to the whole request.
+- Server: `callFunction` refuses arguments nested deeper than 32 levels (`too_large`), as the MCP and the API already do. No limit on their size.
 - API: `assistantReadAt` on each thread of `GET comments` and of the home, for the caller only. A thread read by the assistant stays unread for the person.
 - API: `POST nodes/favorite` `{ path, favorite }`, without a journal line. `GET nodes/tree` without `root` also answers `favorites`, the paths of the caller's favorites.
 - UI: a comment thread says "Lu par votre assistant" and when, on its page and on the home.

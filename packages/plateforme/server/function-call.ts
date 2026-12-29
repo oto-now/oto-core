@@ -13,6 +13,7 @@ import { loadOpenConnectors } from "./connectors/activations"
 import type { PlatformDb } from "./db"
 import { isPlatformError } from "./errors"
 import type { Identity } from "./identity"
+import { jsonShapeRefusal } from "./json"
 import { functionNamed } from "./journal-names"
 import { refusalOf } from "./journal-refusal"
 import { clip, failedEntry, MAX_TARGET_CHARS, openedEntry, servedEntry, writeJournal, type JournalEntry } from "./journal"
@@ -77,20 +78,24 @@ function failureOf(error: unknown): { code: string; message: string } {
 /**
  * Court une fonction du catalogue pour la personne de `identity`, avec les contrôles et le journal de `<p>_call`
  * (voir l'en-tête). Les connecteurs actifs de l'organisation sont relus à chaque appel. Lève le refus du service qui
- * le décide (`not_found`, `not_enabled`, `invalid_arguments`, `forbidden`, `ambiguous_team`, `ambiguous_account`…),
+ * le décide (`too_large` au-delà de 32 niveaux d'imbrication, `not_found`, `not_enabled`, `invalid_arguments`, `forbidden`, `ambiguous_team`, `ambiguous_account`…),
  * après l'avoir journalisé.
  */
 export async function callFunction(db: PlatformDb, identity: Identity, input: FunctionCallInput, options: FunctionCallOptions): Promise<FunctionCallResult> {
   const started = Date.now()
+  // La profondeur d'abord, comme aux autres portes : au-delà, l'appel est refusé et sa ligne ne porte ni les arguments ni leur taille.
+  const misshapen = jsonShapeRefusal(input, "Arguments", { sizes: false })
   const entry: Marked<JournalEntry> = {
-    ...openedEntry(identity, { method: HOST_CALL_JOURNAL.method, params: input, userAgent: options.userAgent ?? null }),
+    ...openedEntry(identity, { method: HOST_CALL_JOURNAL.method, params: misshapen ? {} : input, userAgent: options.userAgent ?? null }),
+    ...(misshapen ? { args_chars: null } : {}),
     tool: HOST_CALL_JOURNAL.tool,
     // La fonction demandée, posée avant les contrôles : un appel refusé la garde (E03-S04, N7).
     target: clip(input.function.trim(), MAX_TARGET_CHARS),
   }
   const served = { ctx: null, host: null }
-  const trace: CallTrace = { refusal: refusalOf(input, CALL_FIELDS, functionNamed(input.function), "function") }
+  const trace: CallTrace = { refusal: refusalOf(misshapen ? {} : input, CALL_FIELDS, functionNamed(input.function), "function") }
   try {
+    if (misshapen) throw misshapen
     const output = await runCall(
       {
         db,
