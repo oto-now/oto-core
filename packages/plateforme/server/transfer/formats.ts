@@ -22,6 +22,7 @@ import { PlatformError } from "../errors"
 import { formatCount } from "../nodes/document"
 import { SEGMENT_MAX, UNTITLED_SEGMENT } from "../nodes/segments"
 import type { Pace } from "../pace"
+import { fileResolver, rewriteFileLinks } from "./file-links"
 import { attachedFileId } from "./files"
 import { IMPORT_CELLS_MAX, IMPORT_PAGE_LINES_MAX, linesOf, piecesOf, readCsvText, readingPace, readPageText, type Content } from "./read-texts"
 import { zipEntries } from "./zip"
@@ -197,6 +198,8 @@ async function zipPlan(bytes: Uint8Array): Promise<ImportPlan> {
   if (files.size === 0) throw new PlatformError("invalid_arguments", "The zip holds no .md nor .csv file.")
   const notes = ignored.length > 0 ? [`Ignored files, neither .md nor .csv: ${ignored.slice(0, 20).join(", ")}${ignored.length > 20 ? ` and ${ignored.length - 20} more` : ""}.`] : []
   const folders = foldersOf(files.keys())
+  const fileNodes = new Map<string, string>()
+  const folderNodes = new Map<string, string>()
   const pages = new Map<string, { name: string; fileName: string }>()
   const fromIndex = new Set<string>()
   const pathOf = (parts: readonly string[]) => parts.map(segment).join("/")
@@ -204,9 +207,14 @@ async function zipPlan(bytes: Uint8Array): Promise<ImportPlan> {
   const ordered = [...files.keys()].sort((a, b) => Number(/(^|\/)index\.md$/i.test(a)) - Number(/(^|\/)index\.md$/i.test(b)) || a.localeCompare(b))
   for (const name of ordered) {
     const parts = name.split("/")
+    for (let end = 1; end < parts.length; end++) {
+      const folder = parts.slice(0, end).join("/")
+      if (!folderNodes.has(folder)) folderNodes.set(folder, pathOf(parts.slice(0, end)))
+    }
     const fileName = parts[parts.length - 1]
     const isIndex = /^index\.md$/i.test(fileName) && parts.length > 1
     const path = isIndex ? pathOf(parts.slice(0, -1)) : pathOf([...parts.slice(0, -1), fileBaseName(fileName)])
+    fileNodes.set(name, path)
     if (pages.has(path)) {
       notes.push(isIndex ? `${name} ignored: ${parts.slice(0, -1).join("/")}.md already holds the page of that folder.` : `${name} ignored: another file gives the same path ${path}.`)
       continue
@@ -228,6 +236,17 @@ async function zipPlan(bytes: Uint8Array): Promise<ImportPlan> {
   }
   const sorted = nodes.sort((a, b) => a.path.split("/").length - b.path.split("/").length || a.path.localeCompare(b.path))
   if (fromIndex.size > 0 && notes.length === 0) notes.push(`${fromIndex.size} folder page(s) read from index.md.`)
+  // Un lien vers un fichier du ZIP devient un `[[chemin]]` du plan, que l'écriture recolle ; les absents sont dits.
+  const resolver = fileResolver(fileNodes, folderNodes)
+  const missing: string[] = []
+  let absent = 0
+  for (const node of sorted) {
+    const source = pages.get(node.path)?.name
+    if (source === undefined || node.markdown === "") continue
+    node.markdown = rewriteFileLinks(node.markdown, resolver(source), (target) => void (absent++ < 20 && missing.push(`${source} -> ${target.slice(0, 200)}`)))
+    await reading.pace.step()
+  }
+  if (absent > 0) notes.push(`Links to files that are not in the zip, left as they are: ${missing.join(", ")}${absent > 20 ? ` and ${absent - 20} more` : ""}.`)
   const paths = new Set(sorted.map((node) => node.path))
   const roots = [...new Set(sorted.map((node) => node.path.split("/")[0]))]
   return { nodes: sorted, roots, relink: relinkWithin(paths, roots), notes }

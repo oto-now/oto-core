@@ -1094,6 +1094,23 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
      marche avec. À appliquer avant le code.
   10. `20261229170300_platform_trace_des_partages.sql` (connecteurs et comptes, § Trace des partages) : `account_share_proofs`, les partages d'un compte personnel supprimé dont la personne a un accord, copiés par le déclencheur `accounts_keep_shares` ; `purge_terms_agreements` et `forget_user`, re-versionnées. Additive ; le code d'avant marche avec elle, sauf `org export`, qui refuse une table inconnue.
   11. `20261229170500_platform_envois_lus_par_le_titulaire.sql` (connecteurs et comptes, § Liste des envois) : la personne qui tient un compte hébergé lit les envois faits depuis lui par une autre (`connector_sends_select_holder`) ; `holder_user_id` lisible au rôle du serveur. Additive ; le code d'avant marche avec elle.
+- `20261229190000_platform_taches_sous_le_role_du_serveur.sql` (base et portabilité, § Port de base ; les tâches
+  planifiées du paquet hors de l'URL du propriétaire) : neuf fonctions `security definer`, `search_path` vide, accordées
+  au rôle du serveur seul, en session sans personne (une transaction qui porte une personne lève 42501), par lesquelles
+  `oto-platform journal purge` et `oto-platform comments notify` tournent sous `platform_server` sur la connexion du
+  serveur (`PLATFORM_DATABASE_URL`). `purge_retention(jours du journal, jours des retours, mois du grand livre)` appelle
+  `purge_expired` et `purge_usage` ; `purge_at_term()`, dans une seconde transaction, `purge_terms_agreements` et
+  `purge_connector_sends` (à chaque passage, sans durée) ; ces quatre fonctions restent exécutables par aucun rôle de
+  session ; `purge_retention` refuse une durée inférieure
+  à 12 mois (365 jours, 12 mois ; `22023`), la connexion du propriétaire gardant `purge_expired` et `purge_usage` sans
+  plancher. `comment_digest_pending()`,
+  `comment_digest_members(organisations, personnes)`, `comment_digest_readers(nœuds, personnes)` et
+  `comment_digest_orgs(organisations)`, en lecture (`stable`), rendent ce que la commande lisait sous le propriétaire ;
+  `comment_digest_claim`, `comment_digest_failed` et `comment_digest_mark` n'écrivent que `comment_mails`,
+  `comment_mail_items` et la ligne `cli` · `comments` · `notify` d'un échec au journal de l'équipe plateforme ; une
+  organisation, un membre ou un commentaire supprimé au même instant n'y écrit rien, sans arrêter le passage. Additif ;
+  aucune table, colonne, policy ni index. Le paquet sans elle échoue sur ces deux commandes seules ; un paquet plus ancien
+  avec elle ne les appelle pas. Rien à relancer avant. Rollback dans le fichier.
 - `20261229191000_platform_favoris.sql` (écrans et coque, § Rail et menus) : table `node_favorites`, une ligne par personne
   et par contenu, lue, ajoutée et retirée par elle seule, sur un contenu qu'elle lit ; elle part avec la personne ou le
   contenu (cascades). Additive, aucune ligne réécrite : le paquet précédent marche avec, sauf `org export`, qui refuse une

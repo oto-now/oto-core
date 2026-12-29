@@ -17,10 +17,12 @@ import type { Identity } from "../identity"
 import { formatCount } from "../nodes/document"
 import { findNode, type NodeRow } from "../nodes/lookup"
 import { loadBlocks } from "../nodes/store"
+import { isJsonObject } from "../json"
 import { FUNCTIONS_PATH } from "../reserved-paths"
 import { rowPages } from "../tables/rows"
 import { MAX_DATA_CHARS } from "../tool-output"
 import { citedPaths, readableSubtree } from "./collect"
+import { fileLinkTargets } from "./file-links"
 import { toolPrefixesIn } from "./links"
 
 /** Nœuds par page de `node.tree`, au plus. */
@@ -116,9 +118,12 @@ function foreignPrefixes(text: string, prefix: string): string[] {
   return toolPrefixesIn(text).filter((one) => one !== prefix)
 }
 
+/** Les blocs où un lien Markdown n'est que du texte. */
+const NOT_PROSE: ReadonlySet<string> = new Set(["code", "mermaid", "call", "row"])
+
 /** Les textes d'un bloc : son texte, et les textes de ses éléments de liste. */
 function blockTexts(block: { text: string | null; data: Record<string, unknown> }): string[] {
-  const items = Array.isArray(block.data.items) ? block.data.items.flatMap((item: unknown) => (typeof item === "string" ? [item] : [])) : []
+  const items = Array.isArray(block.data.items) ? block.data.items.flatMap((item: unknown) => (typeof item === "string" ? [item] : isJsonObject(item) && typeof item.text === "string" ? [item.text] : [])) : []
   return [...(block.text ? [block.text] : []), ...items]
 }
 
@@ -217,6 +222,8 @@ async function readNode(db: PlatformDb, identity: Identity, node: NodeRow, { led
       read(blockTexts(block))
       for (const path of citedPaths({ type: block.type, text: block.text, data: block.data, key: null })) cite(path)
     }
+    // Un lien écrit dans du code n'en est pas un.
+    for (const target of fileLinkTargets(blocks.filter((block) => !NOT_PROSE.has(block.type)).flatMap(blockTexts))) ledger.add({ path: node.path, problem: `links to the file ${target}, which is not a page of this workspace: write [[path|label]]` })
     if (node.kind === "procedure") {
       // Importé à l'appel : le contrôle des procédures relit le registre du catalogue, qui importe ce module (`write-lazy.ts`).
       const { checkProcedureBlocks } = await import("../procedures-check")
