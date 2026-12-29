@@ -70,9 +70,10 @@ export type CatalogBackground = {
 
 /**
  * Récapitulatif d'une fonction sensible, montré avant l'accord : texte et données en champs (H26). `settled` : il répond
- * déjà à l'appel (une définition refusée) et rien n'attend un accord ; `call` le rend comme un résultat, sans jeton.
+ * déjà à l'appel (une définition refusée) et rien n'attend un accord ; `call` le rend comme un résultat, sans jeton. `source` : où
+ * retrouver ce qu'il montre chez le service (« Mail, draft_id d-1 »), dit quand l'organisation masque des noms.
  */
-export type FunctionSummary = { text: string; data?: Record<string, unknown>; settled?: true }
+export type FunctionSummary = { text: string; data?: Record<string, unknown>; settled?: true; source?: string }
 
 export type FunctionOutput = {
   text: string

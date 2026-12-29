@@ -13,7 +13,7 @@ import { backgroundTraits, servedDescription } from "./background-declaration"
 import { spendsOnCall } from "./cost"
 import type { ConnectorDefinition, ConnectorFunctionDefinition, ConnectorView } from "./definition"
 import { describedSummary, runDescribed, type DescribedCall, type PreparedFunction } from "./engine"
-import { readBeforeConfirm, type PreparedRead } from "./confirm-read"
+import { readBeforeConfirm, readSource, type PreparedRead } from "./confirm-read"
 import { errorTable } from "./error-table"
 import { keylessCall } from "./keyless"
 import { ledgeredRun } from "./ledger"
@@ -124,7 +124,7 @@ async function summaryWithReads({ fn, byAccess, sibling }: ServedFunction, templ
     throw new PlatformError("internal", "Internal error.")
   })
   const call = keyless ? keylessCall(context.identity) : describedCall(prepared[0].prepared, context)
-  return { ...summary, text: `${summary.text}${await readBeforeConfirm(fn, prepared, call, args)}` }
+  return { ...summary, text: `${summary.text}${await readBeforeConfirm(fn, prepared, call, args)}`, source: readSource(prepared, args) }
 }
 
 /**

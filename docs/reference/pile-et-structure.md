@@ -17,6 +17,7 @@ Versions exactes et règles de montée : `.method/conventions/tech-stack.md`.
 | `postgres` (postgres.js) | 3.4.9 exacte | Pilote du serveur, de la CLI, de l'outillage et des tests |
 | `@modelcontextprotocol/sdk`, `jose` | 1.32.1, 6.2.12 exactes | Serveur MCP sur route handler (`mcp/transport.ts`), vérification des jetons |
 | `nodemailer` | 10.0.10 exacte | Invitations envoyées par la plateforme en mode OIDC |
+| `parse5` | 8.1.1 exacte | HTML d'un message lu avant de demander l'accord (`server/connectors/confirm-html.ts`) |
 | `@supabase/supabase-js`, `@supabase/ssr` | 2.x, 0.x | Hôte en mode Supabase : session web, lien magique, consentement OAuth |
 | `oauth4webapi` | 3.8.8 exacte | Hôte en mode OIDC : connexion web chez l'émetteur |
 | `@phosphor-icons/react` | 2.x | Icônes des écrans du paquet |

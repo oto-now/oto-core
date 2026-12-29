@@ -10,6 +10,7 @@ import { loadOpenConnectors } from "../../packages/plateforme/server/connectors/
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import { callFunction } from "../../packages/plateforme/server/function-call"
 import { resolveIdentity, type Identity } from "../../packages/plateforme/server/identity"
+import { registerSensitiveEntities } from "../../packages/plateforme/server/pseudonym/declaration"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
 import { draftPayload, fakeService, readingConnector } from "../factories/confirm-reads"
 import { connectDeps, type McpSession } from "../helpers/mcp"
@@ -148,6 +149,54 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 60_000 }, () => {
     expect(partial.text).toContain("Public identifier: not given by the service\nEarlier conversation: yes")
     chat(id, { is_group: false, user_id: `u-${id}` }, { public_identifier: "ada-l" })
     expect((await run("send_message", { chat_id: id, text: "Hello" })).text).toContain("the service did not give Contact.")
+  })
+
+  it("should take a declared 404 for an empty list, and stop when the service fails", async () => {
+    const id = hex(4)
+    chat(id, { is_group: false, user_id: `u-${id}` })
+    service.answers.set(`/users/u-${id}/chat`, { status: 404, body: {} })
+    const asked = await run("send_message", { chat_id: id, text: "Hello" })
+    expect(asked.text).toContain("Earlier conversation: none, this is the first message to this contact")
+    service.answers.set(`/users/u-${id}/chat`, { status: 500, body: {} })
+    const failed = await run("send_message", { chat_id: id, text: "Hello" }, asked.data.confirm_token)
+    expect([failed.isError, failed.text]).toEqual([true, expect.stringContaining(`${CONNECTOR}.find_chat, read first, failed.`)])
+    expect(service.writes()).toEqual([])
+  })
+
+  it("should say when the organisation masks names, and bind the approval to the real ones", async () => {
+    vi.stubEnv("PLATFORM_PSEUDONYM_KEY", randomBytes(32).toString("base64"))
+    const person = { lastName: "Lovelace", firstNames: "Ada", emails: ["ada@example.invalid", "ada@elsewhere.invalid"] }
+    registerSensitiveEntities([{ kind: "client", list: async () => [{ id: "c-1", values: person }], read: async () => person }])
+    try {
+      const id = `d-${hex(4)}`
+      const to = (address: string) => {
+        const payload = draftPayload("Hello")
+        payload.headers = [{ name: "To", value: address }, { name: "Subject", value: "Quote 42" }]
+        service.answers.set(`/drafts/${id}`, { body: { id, message: { payload } } })
+      }
+      to("ada@example.invalid")
+      const asked = await run("send_draft", { draft_id: id })
+      const masked = /^To: (client#\S+)$/m.exec(asked.text)?.[1]
+      expect(masked).toBeDefined()
+      expect(JSON.stringify(asked)).not.toContain("ada@example.invalid")
+      expect(asked.text).toContain("recipients possibly included, are replaced by pseudonyms: this is a setting of the organisation.")
+      expect(asked.text).toContain(`can be checked before approving in Crm, draft_id ${id}.`)
+      // Le vrai destinataire change, le texte masqué reste le même : l'accord est redemandé.
+      to("ada@elsewhere.invalid")
+      const changed = await run("send_draft", { draft_id: id }, asked.data.confirm_token)
+      expect(changed.text).toMatch(/^Nothing was run: what this call would do has changed/)
+      expect(changed.text).toContain(`To: ${masked}\n`)
+      expect(service.writes()).toEqual([])
+      expect((await run("send_draft", { draft_id: id }, changed.data.confirm_token)).isError).toBe(false)
+      expect(service.writes()).toHaveLength(1)
+      // Un identifiant que la porte remplacerait n'est pas cité ; un récapitulatif sans rien de masqué ne dit rien.
+      service.answers.set("/drafts/ada%40example.invalid", { body: { message: { payload: draftPayload("Hello") } } })
+      expect((await run("send_draft", { draft_id: "ada@example.invalid" })).text).toContain("can be checked before approving in the service itself.")
+      to("undisclosed")
+      expect((await run("send_draft", { draft_id: id })).text).not.toContain("pseudonyms")
+    } finally {
+      registerSensitiveEntities(null)
+    }
   })
 
   it("should refuse a group with the declared sentence, and a conversation that does not say", async () => {

@@ -15,15 +15,26 @@ import type { ToolOutput } from "../server/tool-output"
 import type { ToolKey } from "./tools"
 
 /**
+ * Ce que dit un récapitulatif où la porte a remplacé des noms ou des adresses : l'appel n'est pas refusé, la personne sait que
+ * les destinataires peuvent en être, et où les vérifier. `source` n'est cité que si la porte n'y remplace rien. L'accord, lui,
+ * est lié au récapitulatif en clair (`confirm-use.ts`), composé avant la porte.
+ */
+function maskedSummary(gate: Pseudonymizer, source: string | undefined): string {
+  const where = source !== undefined && gate.text(source) === source ? source : "the service itself"
+  return `Some names, addresses or numbers above, recipients possibly included, are replaced by pseudonyms: this is a setting of the organisation. Tell the user so when you show this. The real ones can be checked before approving in ${where}.`
+}
+
+/**
  * Le résultat d'un outil tel qu'il part : texte, données et suite pseudonymisés ; le reste (journal, vue) intact. Un
  * fichier en octets (`media`) ne se pseudonymise pas : `read` le refuse avant de le lire, et la porte le refuse encore.
  */
 export function gatedOutput(gate: Pseudonymizer | null, output: ToolOutput): ToolOutput {
   if (!gate) return output
   if (output.media) throw pseudonymizedBytes(null)
+  const text = gate.text(output.text)
   return {
     ...output,
-    text: gate.text(output.text),
+    text: output.whole && text !== output.text ? `${text}\n\n${maskedSummary(gate, output.source)}` : text,
     ...(output.data ? { data: gate.json(output.data) } : {}),
     ...(output.continuation ? { continuation: gate.text(output.continuation) } : {}),
   }

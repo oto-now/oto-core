@@ -458,6 +458,10 @@ les fonctions natives, sans outil de plus. Un besoin nouveau devient une fonctio
   rend autre chose, rien ne court. Il ne cite donc ni l'heure ni un compteur qui change sans que le geste change, et n'a
   aucun effet. Il est montré entier, ou l'appel est refusé au-delà de 45 000 caractères. `next` ne cite que des
   fonctions du catalogue ; une fonction sensible n'y est jamais proposée.
+- **Après un effet au dehors** : un refus nommé (`PlatformError` autre que `internal` et `upstream_error`) dit que rien n'a été fait, et le
+  jeton redevient utilisable. Une fois qu'elle a pu agir (un envoi parti, une écriture reçue), une fonction lève donc une
+  panne (toute autre erreur, ou `internal`), ou un refus qui porte `may_be_done: true` dans ses précisions : le jeton reste
+  pris, et l'assistant sait que l'action a pu aboutir. Les contrôles qui refusent passent avant l'effet.
 - **Refus** : une liste mal déclarée lève `CatalogRegistrationError` au chargement de la route, et
   rien n'est inscrit.
 - **Exécution sous le jeton de l'appelant** : `run(ctx, args)` reçoit des arguments validés et

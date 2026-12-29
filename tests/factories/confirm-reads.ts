@@ -48,6 +48,7 @@ export function readingConnector(name: string): ConnectorDefinition {
           {
             function: `${name}.find_chat`, arguments: { user_id: { field: "user" } },
             show: { history: { kind: "list", path: "data", label: "Earlier conversation", empty: "none, this is the first message to this contact", filled: "yes", optional: true } },
+            notFound: "empty",
           },
         ],
       },

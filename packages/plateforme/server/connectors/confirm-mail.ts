@@ -2,31 +2,15 @@
 // (`headers`, `parts`, `body.data` en base64url), mis en lignes pour la personne qui approuve : l'expéditeur, tous les
 // destinataires, copie et copie cachée comprises, l'objet, les pièces jointes, puis le texte entier. Rien n'est omis en
 // silence : une partie qui ne se lit pas refuse le tout. Sans lui, la personne approuverait un identifiant de brouillon.
-import { fenceFor } from "../../schemas/blocks-render"
 import { asText, isJsonObject } from "../json"
-import { withoutInvisible } from "../files/readers/invisible"
-
-/** Un contenu qui ne peut pas être montré : ce qui manque, dit après « could not be shown whole: ». */
-export class Unreadable extends Error {}
+import { htmlLines } from "./confirm-html"
+import { block, oneLine, Unreadable } from "./confirm-lines"
 
 /** Au plus, les parties d'un message : au-delà, refusé, jamais montré en partie. */
 const PARTS_MAX = 200
 /** Les en-têtes montrés, toujours ; les autres seulement quand le message les porte. */
 const ALWAYS = ["To", "Cc", "Bcc", "Subject"]
 const WHEN_PRESENT = ["From", "Sender", "Reply-To"]
-
-/** Une valeur du service sur une seule ligne : un saut de ligne ne peut pas imiter une ligne du récapitulatif. */
-export function oneLine(value: string): string {
-  const { text, removed } = withoutInvisible(value)
-  return `${text.replace(/\s*[\n\r\u0085\u2028\u2029]+\s*/g, " / ").trim()}${removed > 0 ? ` (${removed} invisible characters not shown)` : ""}`
-}
-
-/** Un texte entier dans sa clôture, que son contenu ne peut pas fermer. */
-function block(title: string, text: string): string[] {
-  const { text: visible, removed } = withoutInvisible(text.replace(/\r\n?/g, "\n"))
-  const fence = fenceFor(visible)
-  return [`${title}${removed > 0 ? `, ${removed} invisible characters not shown` : ""}:`, `${fence}text`, visible, fence]
-}
 
 type Part = { type: string; name: string; headers: ReadonlyMap<string, string[]>; body: Record<string, unknown> }
 
@@ -72,64 +56,11 @@ function textOf({ type, headers, body }: Part): string {
   throw new Unreadable(`its ${type} text is in an encoding that cannot be read`)
 }
 
-const ENTITIES: Readonly<Record<string, string>> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " }
-const HIDDEN = ["style", "script", "title"]
-const BREAKS = /^\/?(?:br|p|div|tr|li|ul|ol|h[1-6]|table|blockquote|hr)$/
-
-function decoded(text: string): string {
-  return text.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]+));/gi, (whole, decimal?: string, hexa?: string, name?: string) => {
-    if (name) return ENTITIES[name.toLowerCase()] ?? whole
-    const code = decimal ? Number(decimal) : Number.parseInt(hexa ?? "", 16)
-    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole
-  })
-}
-
-/**
- * Le texte d'un corps HTML, balises retirées, et ses adresses (`href`, `src`). Un texte que le style cacherait est montré.
- * Une balise ou un bloc qui ne se ferme pas reste dans le texte : rien ne disparaît.
- */
-function htmlText(html: string): { text: string; links: string[] } {
-  const lower = html.toLowerCase()
-  const out: string[] = []
-  const links = new Set<string>()
-  let at = 0
-  while (at < html.length) {
-    const open = html.indexOf("<", at)
-    const comment = open >= 0 && html.startsWith("<!--", open)
-    const close = open < 0 ? -1 : html.indexOf(comment ? "-->" : ">", open)
-    if (close < 0) break
-    out.push(html.slice(at, open))
-    at = close + (comment ? 3 : 1)
-    if (comment) continue
-    const tag = html.slice(open + 1, close)
-    const name = /^\/?[a-z0-9]+/i.exec(tag)?.[0].toLowerCase() ?? ""
-    if (name === "") out.push(tag.startsWith("!") || tag.startsWith("?") ? "" : `<${tag}>`)
-    if (BREAKS.test(name)) out.push("\n")
-    for (const [, double, single, bare] of tag.matchAll(/\b(?:href|src)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi)) links.add(decoded(double ?? single ?? bare ?? ""))
-    if (!HIDDEN.includes(name)) continue
-    const end = lower.indexOf(`</${name}`, at)
-    if (end < 0) break
-    at = end
-  }
-  out.push(html.slice(at))
-  const text = decoded(out.join("")).replace(/[^\S\n]+/g, " ").replace(/ ?\n ?/g, "\n").replace(/\n{3,}/g, "\n\n").trim()
-  return { text, links: [...links].filter((link) => link !== "") }
-}
-
-const squeezed = (text: string): string => withoutInvisible(text).text.replace(/\s+/g, "")
-
-/** Le corps : chaque texte entier ; une version HTML qui dit la même chose que le texte se dit en une ligne. */
+/** Le corps : chaque texte entier, puis chaque version HTML (`confirm-html.ts`). */
 function bodyLines(texts: readonly Part[]): string[] {
   const plain = texts.filter((part) => part.type !== "text/html").map(textOf)
   const lines = plain.flatMap((text) => (text.trim() === "" ? [] : block("Text", text)))
-  for (const part of texts.filter((one) => one.type === "text/html")) {
-    const { text, links } = htmlText(textOf(part))
-    const same = plain.some((one) => squeezed(one) === squeezed(text))
-    if (same && text !== "") lines.push("HTML version: the same text.")
-    else if (text !== "") lines.push(...block("Text of the HTML version, which most readers display", text))
-    const unseen = links.filter((link) => !text.includes(link))
-    if (unseen.length > 0) lines.push(...block("Addresses in the HTML version", unseen.map(oneLine).join("\n")))
-  }
+  for (const part of texts.filter((one) => one.type === "text/html")) lines.push(...htmlLines(textOf(part), "Text of the HTML version, which most readers display", plain))
   return lines.length > 0 ? lines : ["Text: none"]
 }
 

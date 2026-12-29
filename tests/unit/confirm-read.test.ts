@@ -45,11 +45,49 @@ describe("mail shown before approval", () => {
     const lines = mailLines(alone(textPart("text/plain", "Pay 100"), textPart("text/html", html)))
     expect(lines.slice(lines.indexOf("Text:"))).toEqual([
       "Text:", "```text", "Pay 100", "```",
-      "Text of the HTML version, which most readers display:", "```text", "Pay 200 &euro;!\nhiddenhere 1 < 2", "```",
+      "Text of the HTML version, which most readers display:", "```text", "Pay 200 €!\nhiddenhere 1 < 2", "```",
       "Addresses in the HTML version:", "```text", "https://pay.example.invalid/?a=1&b=2", "```",
     ])
     // Un bloc qui ne se ferme pas ne fait rien disparaître.
     expect(mailLines(alone(textPart("text/html", "Hi <style>never closed"))).join("\n")).toContain("never closed")
+  })
+
+  it("should show every address of the HTML version, whatever the text displays", () => {
+    const addresses = (html: string) => {
+      const lines = mailLines(alone(textPart("text/html", html)))
+      const at = lines.indexOf("Addresses in the HTML version:")
+      return at < 0 ? [] : lines[at + 2].split("\n")
+    }
+    const cases: [string, string, string[]][] = [
+      ["a link whose text is an address", '<a href="https://b.example/x">https://b.example/x and https://a.example</a>', ["https://b.example/x"]],
+      ["href, unquoted, in capitals, over two lines", "<A\nHREF=https://a.example/?a=1&amp;b=2>x</A>", ["https://a.example/?a=1&b=2"]],
+      ["href, > in an earlier attribute", '<a title="1 > 0" href="https://a.example">x</a>', ["https://a.example"]],
+      ["href, broken by white space", '<a href=" https://a.exa\n\tmple ">x</a>', ["https://a.example"]],
+      ["src", '<img src="https://a.example/i.png">', ["https://a.example/i.png"]],
+      ["action and formaction", '<form action="https://a.example"><button formaction="https://b.example">x</button></form>', ["https://a.example", "https://b.example"]],
+      ["background", '<table background="https://a.example"><td background="https://b.example">x</table>', ["https://a.example", "https://b.example"]],
+      ["srcset", '<img srcset="https://a.example/1,2.png 1x, https://b.example/i.png 2x,https://c.example">', ["https://a.example/1,2.png", "https://b.example/i.png", "https://c.example"]],
+      ["url() in an attribute", `<p style="background:url( 'https://a.example/(1)' ), URL(https://b.example)">x</p>`, ["https://a.example/(1)", "https://b.example"]],
+      ["url() in a style, comments apart", '<style>/* url(https://no.example) */ p{background:u\\72l("https://a.example/\\69")} @import "https://b.example";</style>', ["https://a.example/i", "https://b.example"]],
+      ["a vector image", '<svg><a xlink:href="https://a.example"><rect fill="url(https://b.example)"/></a></svg>', ["https://a.example", "https://b.example"]],
+      ["a refresh and a template", '<meta http-equiv="Refresh" content="0;url=https://a.example"><template><a href="https://b.example">x</a></template>', ["0;url=https://a.example", "https://b.example"]],
+      ["the same address twice", '<a href="https://a.example">x</a><a href="https://a.example">y</a>', ["https://a.example"]],
+      ["no address", "<p>https://a.example</p>", []],
+    ]
+    for (const [name, html, expected] of cases) expect(addresses(html), name).toEqual(expected)
+  })
+
+  it("should show the texts of images and fields, and end a comment where a browser ends it", () => {
+    const shown = (html: string) => mailLines(alone(textPart("text/html", html))).slice(6).join("\n")
+    expect(shown('<img alt="Sale &amp; more"><input value="Pay now"><button value="1">Go</button>')).toBe(
+      ["Text of the HTML version, which most readers display:", "```text", "Go", "```", "Texts of images and fields in the HTML version:", "```text", "Sale & more\nPay now\n1", "```"].join("\n"),
+    )
+    for (const end of ["-->", "--!>"]) expect(shown(`a<!-- note ${end}<b>b</b>`), end).toContain("\nab\n")
+    expect(shown("a<!-->b")).toContain("\nab\n")
+    // Une page sans texte le dit, quoi que dise l'autre version.
+    expect(mailLines(alone(textPart("text/plain", "Hello"), textPart("text/html", '<img src="cid:1">')))).toContain("Text of the HTML version, which most readers display: none")
+    // L'imbrication n'a pas de borne.
+    expect(shown(`${"<div>".repeat(20_000)}deep`)).toContain("\ndeep\n")
   })
 
   it("should keep the content inside its fence and each header on one line, and say invisible characters", () => {
@@ -91,6 +129,34 @@ describe("reads before approval", () => {
     await refused
   })
 
+  it("should take a declared 404 for an empty list, and stop on any other failure", async () => {
+    const connector = readingConnector("crm")
+    const [, send] = connector.functions
+    const target = connector.functions[5]
+    const read = send.confirm?.reads?.[2]
+    if (!read) throw new Error("no read declared")
+    const view = connector as PreparedFunction["connector"]
+    const api = functionApi(view, target)
+    const history = async (status: number, body: unknown, errors: PreparedFunction["api"]["errors"] = api.errors, declared = true) => {
+      const prepared: PreparedFunction = { connector: view, fn: target, api: { ...api, errors }, address: { template: "https://crm.example.test/v2" }, auth: { kind: "none" }, cursorArgument: null }
+      const call = { ...keylessCall({ org: { id: "o" } } as Identity), fetcher: async () => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } }) }
+      const one = { read: { ...read, arguments: { user_id: { value: "u-1" } }, notFound: declared ? ("empty" as const) : undefined }, prepared, schema: compileJsonArguments(target.schema) }
+      return readBeforeConfirm(send, [one], call, {})
+    }
+    const none = "Earlier conversation: none, this is the first message to this contact"
+    expect(await history(404, {})).toContain(none)
+    expect(await history(404, {}, [{ status: 404, code: "not_found", message: "No such chat." }])).toContain(none)
+    expect(await history(200, { data: [] })).toContain(none)
+    const failed = { details: { reason: "confirm_read_failed" } }
+    await expect(history(404, {}, api.errors, false)).rejects.toMatchObject(failed)
+    for (const status of [400, 401, 403, 410, 500, 503]) await expect(history(status, {}), String(status)).rejects.toMatchObject(failed)
+    // Un 404 que son corps nomme, ou qui marque le compte, garde son sens.
+    const named = { status: 404, code: "not_found" as const, message: "Unknown workspace.", refusal: "unknown_workspace", body: (answer: unknown) => (answer as { error?: string }).error === "workspace" }
+    await expect(history(404, { error: "workspace" }, [named])).rejects.toThrow("Unknown workspace.")
+    expect(await history(404, { error: "chat" }, [named])).toContain(none)
+    await expect(history(404, {}, [{ status: 404, code: "credential_rejected", message: "Key refused." }])).rejects.toThrow("Key refused.")
+  })
+
   it("should refuse a declaration it would not run as written", () => {
     const definition = readingConnector("crm")
     const chat = definition.functions[1]
@@ -98,6 +164,7 @@ describe("reads before approval", () => {
     const problem = (reads: unknown, fn: Partial<ConnectorFunctionDefinition> = {}) =>
       confirmReadsProblem(definition, { ...chat, ...fn, confirm: { summary: "S", reads } } as unknown as ConnectorFunctionDefinition)
     expect(definition.functions.map((fn) => confirmReadsProblem(definition, fn))).toEqual(definition.functions.map(() => null))
+    expect(problem([first, second, { ...third, notFound: "empty" }])).toBeNull()
     const show = first.show
     const cases: [unknown, RegExp][] = [
       [[], /lists 1 to 3 reads/],
@@ -115,6 +182,9 @@ describe("reads before approval", () => {
       [[{ ...first, require: undefined, show: {} }], /shows and checks nothing/],
       [[{ ...first, show: { user: { kind: "html", path: "a", label: "A" } } }], /needs kind/],
       [[{ ...first, show: { user: { kind: "list", path: "a", label: "A" } } }], /needs empty and filled/],
+      [[{ ...first, notFound: "empty" }], /notFound is "empty", for a read that shows lists only/],
+      [[first, second, { ...third, notFound: true }], /notFound is "empty"/],
+      [[first, second, { ...third, notFound: "empty", require: first.require }], /shows lists only and checks nothing/],
     ]
     for (const [reads, why] of cases) expect(problem(reads), String(why)).toMatch(why)
     expect(problem([first], { class: "write" })).toMatch(/for a sensitive function/)

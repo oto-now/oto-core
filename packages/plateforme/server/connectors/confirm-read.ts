@@ -6,7 +6,8 @@
 import { checkArguments, type JsonSchemaArguments } from "../catalog/arguments"
 import { isPlatformError, PlatformError } from "../errors"
 import { asText, isJsonObject } from "../json"
-import { mailLines, oneLine, Unreadable } from "./confirm-mail"
+import { oneLine, Unreadable } from "./confirm-lines"
+import { mailLines } from "./confirm-mail"
 import type { ConnectorConfirmField, ConnectorConfirmRead, ConnectorDefinition, ConnectorFunctionDefinition } from "./definition"
 import { executeDescribed, type DescribedCall, type PreparedFunction } from "./engine"
 import { valueAt } from "./value-at"
@@ -75,16 +76,41 @@ function readFailure(read: ConnectorConfirmRead, error: unknown): unknown {
   return new PlatformError(error.code, `${NOT_ASKED}: ${read.function}, read first, failed. ${error.message}`, { ...error.details, reason: "confirm_read_failed" })
 }
 
+/** Le refus que rend le 404 d'une lecture `notFound: "empty"` : son nom ne sort jamais d'ici. */
+const EMPTY = "confirm_read_empty"
+
+/**
+ * La fonction d'une lecture qui prend un 404 pour une liste vide : une ligne de plus à sa table d'erreurs, avant celle du
+ * 404 sans condition. Un 404 que son corps nomme, ou qui marque le compte, garde son sens et bloque.
+ */
+function emptyOnNotFound(prepared: PreparedFunction): PreparedFunction {
+  const { errors } = prepared.api
+  const at = errors.findIndex(({ status, body }) => body === undefined && (typeof status === "number" ? status === 404 : status.includes(404)))
+  if (at >= 0 && errors[at].code !== "not_found") return prepared
+  const row = { status: 404, code: "not_found" as const, message: "Nothing to list.", refusal: EMPTY }
+  const place = at < 0 ? errors.length : at
+  return { ...prepared, api: { ...prepared.api, errors: [...errors.slice(0, place), row, ...errors.slice(place)] } }
+}
+
+/** La réponse d'une lecture ; `null` : un 404 déclaré vide. */
+async function answerOf({ read, prepared }: PreparedRead, call: DescribedCall, given: Record<string, unknown>): Promise<{ answer: unknown } | null> {
+  try {
+    const { answers } = await executeDescribed(read.notFound ? emptyOnNotFound(prepared) : prepared, call, given)
+    return { answer: answers[0] }
+  } catch (error) {
+    if (isPlatformError(error) && error.details?.refusal === EMPTY) return null
+    throw readFailure(read, error)
+  }
+}
+
 async function readAll(fn: ConnectorFunctionDefinition, reads: readonly PreparedRead[], call: DescribedCall, args: Record<string, unknown>): Promise<string[]> {
   const kept = new Map<string, unknown>()
   const lines: string[] = []
   // L'une après l'autre : une lecture peut prendre pour argument un champ de la précédente.
   for (const one of reads) {
     const given = readArguments(one, args, kept)
-    const { answers } = await executeDescribed(one.prepared, call, given).catch((error: unknown) => {
-      throw readFailure(one.read, error)
-    })
-    lines.push(...shownFields(fn, one, answers[0], kept))
+    const got = await answerOf(one, call, given)
+    lines.push(...(got ? shownFields(fn, one, got.answer, kept) : Object.values(one.read.show).map((field) => `${field.label}: ${field.empty}`)))
   }
   return lines
 }
@@ -105,6 +131,12 @@ export async function readBeforeConfirm(fn: ConnectorFunctionDefinition, reads: 
   } finally {
     clearTimeout(timer)
   }
+}
+
+/** Où retrouver chez le service ce que les lectures montrent : son nom, et les arguments de l'appel qui désignent ce contenu. */
+export function readSource(reads: readonly PreparedRead[], args: Record<string, unknown>): string {
+  const names = new Set(reads.flatMap(({ read }) => Object.values(read.arguments).flatMap((from) => ("argument" in from ? [from.argument] : []))))
+  return [reads[0].prepared.connector.label, ...[...names].map((name) => `${name} ${oneLine(asText(args[name]))}`)].join(", ")
 }
 
 const onlyKeys = (value: unknown, keys: readonly string[]): value is Record<string, unknown> => isJsonObject(value) && Object.keys(value).every((key) => keys.includes(key))
@@ -146,7 +178,7 @@ export function confirmReadsProblem(definition: Pick<ConnectorDefinition, "funct
   const earlier = new Map<string, ConnectorConfirmField>()
   for (const [index, read] of (reads as unknown[]).entries()) {
     const here = `${at}.reads[${index}]`
-    if (!onlyKeys(read, ["function", "arguments", "require", "show"]) || !isJsonObject(read.arguments) || !isJsonObject(read.show)) return `${here} needs function, arguments and show, and may have require.`
+    if (!onlyKeys(read, ["function", "arguments", "require", "show", "notFound"]) || !isJsonObject(read.arguments) || !isJsonObject(read.show)) return `${here} needs function, arguments and show, and may have require and notFound.`
     const target = definition.functions.find((candidate) => candidate.name === read.function)
     if (!target || !readable(target)) return `${here}: ${String(read.function)} is not a read of this connector sent by GET, without cost, file, background or async.`
     for (const [name, from] of Object.entries(read.arguments)) {
@@ -159,6 +191,7 @@ export function confirmReadsProblem(definition: Pick<ConnectorDefinition, "funct
     const conditions = read.require ?? []
     if (!Array.isArray(conditions) || !conditions.every((one) => onlyKeys(one, ["path", "equals", "message"]) && isText(one.path) && isScalar(one.equals) && isText(one.message))) return `${here}: require lists {path, equals, message}.`
     if (Object.keys(read.show).length === 0 && conditions.length === 0) return `${here} shows and checks nothing.`
+    if (read.notFound !== undefined && !(read.notFound === "empty" && conditions.length === 0 && Object.values(read.show).every((field) => isJsonObject(field) && field.kind === "list"))) return `${here}: notFound is "empty", for a read that shows lists only and checks nothing.`
     for (const [name, field] of Object.entries(read.show)) {
       const problem = earlier.has(name) ? "is the name of an earlier field" : fieldProblem(field)
       if (problem) return `${here}: show.${name} ${problem}.`

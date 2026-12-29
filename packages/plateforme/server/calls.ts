@@ -381,7 +381,7 @@ export async function runCall(deps: CallDeps, input: CallInput): Promise<CallOut
       // Le récapitulatif répond déjà : rien à confirmer, donc aucun jeton.
       if (decided.summary.settled) return { text: decided.summary.text, data: { ...data, result: decided.summary.data ?? {} }, nextActions: [], ...journal, confirmed: false }
       const { text, ...asked } = confirmationRequest(decided)
-      return { text, data: { ...data, status: "needs_confirmation", ...asked }, nextActions: [], ...journal, confirmed: false, whole: true }
+      return { text, data: { ...data, status: "needs_confirmation", ...asked }, nextActions: [], ...journal, confirmed: false, whole: true, ...(decided.summary.source ? { source: decided.summary.source } : {}) }
     }
     agreement = decided.agreement
   }
