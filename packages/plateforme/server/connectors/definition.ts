@@ -550,10 +550,10 @@ export type ConnectorSendLimits = { readonly intervalMs?: number; readonly kinds
 
 /**
  * Un envoi direct depuis le compte hébergé d'une personne : sa sorte, plafonnée par `sendLimits`, et `target`, l'argument
- * qui nomme la conversation ou le destinataire (un texte requis). Un appel est un envoi. `messageId` : le chemin pointé de
+ * qui nomme la conversation ou le destinataire (un texte requis), exigé quand sa sorte a un `perTargetPerDay`. Un appel est un envoi. `messageId` : le chemin pointé de
  * l'identifiant du message dans la réponse, gardé dans la liste des envois de la personne.
  */
-export type ConnectorSend = { readonly kind: string; readonly target: string; readonly messageId?: string }
+export type ConnectorSend = { readonly kind: string; readonly target?: string; readonly messageId?: string }
 
 export type ConnectorFunctionDefinition = {
   /** `<connecteur>.<fonction>`. */
@@ -601,6 +601,12 @@ export type ConnectorFunctionDefinition = {
   readonly freeRead?: true
   /** Présente sur une fonction sensible qui envoie vers une messagerie hébergée : chaque appel se plafonne (`send-limits.ts`). */
   readonly send?: ConnectorSend
+  /**
+   * Sans plafond : `true`, la fonction sensible envoie à quelqu'un, donc jamais dans une organisation qui pseudonymise ;
+   * `false`, elle n'envoie rien à personne. Jamais avec `send`. Chaque fonction sensible d'un connecteur
+   * `accountsNeverShared` porte `send` ou `sends` (`functionSendProblem`).
+   */
+  readonly sends?: boolean
   /**
    * La confirmation d'une fonction sensible : le gabarit du récapitulatif, avec des `{argument}` ; ou `by: "host"`, les
    * deux temps de l'API elle-même (profil hôte de la lib, règle 26 de la fabrique), réservés aux fonctions de l'API d'un

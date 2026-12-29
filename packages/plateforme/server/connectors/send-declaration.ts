@@ -1,5 +1,5 @@
 // La déclaration des plafonds d'envoi (`connecteurs-et-comptes.md` § Plafonds d'envoi) : ce que le connecteur en dit
-// (`sendLimits`, `send` de chaque fonction qui envoie), ce que l'hôte en change au démarrage, et leurs contrôles. Lu par
+// (`sendLimits`, `send` ou `sends` de chaque fonction sensible), ce que l'hôte en change au démarrage, et leurs contrôles. Lu par
 // `declaration.ts` ; sans lui, un plafond mal écrit laisserait partir des envois sans borne.
 import { CatalogRegistrationError } from "../catalog/erp"
 import { isJsonObject } from "../json"
@@ -61,16 +61,42 @@ export function sendLimitsProblem(definition: ConnectorDefinition): string | nul
   return limitsProblem(head, definition.sendLimits ?? {}, kinds, true)
 }
 
+/**
+ * Le problème de la marque `sends`, ou de son absence ; `null` : aucun. Sur un connecteur dont les comptes ne se partagent
+ * jamais, une fonction sensible sans marque est refusée : un envoi oublié partirait sans plafond. Avec un compte hébergé, un
+ * envoi se déclare par `send`, plafonné ; `sends: true` y contournerait les plafonds.
+ */
+function sendsProblem(definition: ConnectorDefinition, fn: ConnectorFunctionDefinition): string | null {
+  const sends: unknown = fn.sends
+  const personal = definition.accountsNeverShared === true
+  const limited = personal && definition.accountIdentity !== undefined
+  const asked = limited ? "send: {kind, target} with its limits" : "sends: true"
+  if (sends === undefined) {
+    if (!personal || fn.class !== "sensitive" || fn.send !== undefined) return null
+    return `${fn.name}: the accounts of ${definition.name} are never shared, so each sensitive function says whether it sends: ${asked} if it sends something to someone, or sends: false if it sends nothing to anyone.`
+  }
+  if (typeof sends !== "boolean") return `${fn.name}: sends is true or false.`
+  if (fn.send !== undefined) return `${fn.name}: sends does not go with send, which already says that the function sends: drop sends.`
+  if (fn.class !== "sensitive") return `${fn.name}: sends is for a sensitive function: a send is confirmed, and any other function sends nothing.`
+  return sends && limited ? `${fn.name}: sends: true has no limits: a hosted account that is never shared needs ${asked}.` : null
+}
+
 /** Le problème de l'envoi d'une fonction ; `null` : aucun, ou une fonction qui n'envoie pas. */
 export function functionSendProblem(definition: ConnectorDefinition, fn: ConnectorFunctionDefinition): string | null {
+  const marked = sendsProblem(definition, fn)
+  if (marked) return marked
   const send: unknown = fn.send
   if (send === undefined) return null
   const head = `${fn.name}: send`
-  if (!isJsonObject(send) || unknownKey(send, ["kind", "target", "messageId"]) !== undefined) return `${head} must be {kind, target, messageId?}.`
+  if (!isJsonObject(send) || unknownKey(send, ["kind", "target", "messageId"]) !== undefined) return `${head} must be {kind, target?, messageId?}.`
   if (typeof send.kind !== "string" || !KIND.test(send.kind)) return `${head}.kind must be lowercase ASCII letters, digits and _, starting with a letter, 40 characters at most.`
   if (send.messageId !== undefined && (typeof send.messageId !== "string" || !MESSAGE_PATH.test(send.messageId))) return `${head}.messageId must be a dotted path in the answer, like data.id.`
   if (fn.class !== "sensitive") return `${head} needs a sensitive function: a send is confirmed.`
   if (fn.pagination !== undefined || fn.background !== undefined) return `${head} does not go with pagination nor background: one call is one send.`
+  if (send.target === undefined) {
+    const perTarget = definition.sendLimits?.kinds[send.kind]?.perTargetPerDay
+    return perTarget === undefined ? null : `${head}.target is missing: the kind ${send.kind} has a limit per recipient (perTargetPerDay, in the connector or in the host's sendLimits), which needs the argument that names the recipient.`
+  }
   const properties = isJsonObject(fn.schema.properties) ? fn.schema.properties : {}
   const target = typeof send.target === "string" && Object.hasOwn(properties, send.target) ? properties[send.target] : undefined
   const required = Array.isArray(fn.schema.required) && fn.schema.required.includes(send.target)

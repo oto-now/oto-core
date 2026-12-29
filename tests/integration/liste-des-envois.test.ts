@@ -12,6 +12,7 @@ import { disableAccount } from "../../packages/plateforme/server/connectors/acco
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import { listSends } from "../../packages/plateforme/server/connectors/sends"
 import { callFunction } from "../../packages/plateforme/server/function-call"
+import type { ConnectorView } from "../../packages/plateforme/server/connectors/definition"
 import { sendingConnector } from "../factories/sending-connector"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
@@ -32,6 +33,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
 
   const send = (to: string) =>
     callFunction(door.people.lea.db, door.people.lea.identity, { function: `${CONNECTOR}_act.reply`, arguments: { chat_id: to, text: TEXT }, confirm: true }, { origin: door.origin })
+  const declareSending = () => registerConnectors([sendingConnector(CONNECTOR)], { hostCredentials: { [CONNECTOR]: () => ({ api_key: "k" }) }, sendLimits: { [CONNECTOR]: { intervalMs: 0 } } })
   const listed = (caller: Caller, cursor?: string) => listSends(door.people[caller].db, door.people[caller].identity, CONNECTOR, cursor)
   /** `count` envois passés de Lea, le plus récent il y a `days` jours, à une microseconde l'un de l'autre. */
   const past = (count: number, days: number) =>
@@ -42,7 +44,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
 
   beforeAll(async () => {
     vi.stubEnv("PLATFORM_VAULT_KEY", randomBytes(32).toString("base64"))
-    registerConnectors([sendingConnector(CONNECTOR)], { hostCredentials: { [CONNECTOR]: () => ({ api_key: "k" }) }, sendLimits: { [CONNECTOR]: { intervalMs: 0 } } })
+    declareSending()
     door = await connectorDoor(CONNECTOR, "Hosted Chat")
   }, 180_000)
   afterAll(async () => {
@@ -150,6 +152,49 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     await age(SENDS_KEPT_DAYS + 1)
     await door.admin`select platform.purge_connector_sends()`
     expect(await rows()).toHaveLength(0)
+  })
+
+  it("should show a send whose recipient or message id cannot be read any more, say which, and keep the page and the log without a value", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {})
+    for (const to of ["chat-ada", "chat-bob", "chat-carol"]) await send(to)
+    const [carol, bob, ada] = (await listed("lea")).sends
+    // Le chiffré d'une autre ligne, puis un format inconnu.
+    await door.admin`update platform.connector_sends set target_ciphertext = (select target_ciphertext from platform.connector_sends where id = ${ada.id}) where id = ${bob.id}`
+    await door.admin`update platform.connector_sends set message_ciphertext = 'garbage-value' where id = ${carol.id}`
+    log.mockClear()
+    expect((await listed("lea")).sends).toEqual([{ ...carol, messageId: null, unreadable: ["messageId"] }, { ...bob, target: null, unreadable: ["target"] }, ada])
+    expect(log.mock.calls.map((call) => call.length)).toEqual([1, 1])
+    const said = log.mock.calls.flat().join("\n")
+    expect(said).toContain(`target_ciphertext of send ${bob.id} unreadable`)
+    expect(said).toContain(`message_ciphertext of send ${carol.id} unreadable`)
+    for (const value of ["chat-", "m-1", "garbage-value"]) expect(said).not.toContain(value)
+    // Une clé changée sans rechiffrer : tout se liste encore, rien ne se devine ; sans clé du tout, l'hôte est en panne.
+    const key = process.env.PLATFORM_VAULT_KEY
+    try {
+      vi.stubEnv("PLATFORM_VAULT_KEY", randomBytes(32).toString("base64"))
+      expect((await listed("lea")).sends.map((one) => [one.target, one.messageId, one.unreadable, one.result])).toEqual(Array.from({ length: 3 }, () => [null, null, ["target", "messageId"], "sent"]))
+      vi.stubEnv("PLATFORM_VAULT_KEY", "")
+      await expect(listed("lea")).rejects.toThrow()
+    } finally {
+      vi.stubEnv("PLATFORM_VAULT_KEY", key)
+    }
+  })
+
+  it("should list a send of a function that names no recipient without one, limited all the same", async () => {
+    const base = sendingConnector(CONNECTOR)
+    const functions = base.functions.map((fn) => (fn.name === `${CONNECTOR}.reply` ? { ...fn, send: { kind: "reply", messageId: "id" } } : fn))
+    const unnamed: ConnectorView = { ...base, functions, sendLimits: { kinds: { ...base.sendLimits?.kinds, reply: { perDay: 2 } } } }
+    registerConnectors([unnamed], { hostCredentials: { [CONNECTOR]: () => ({ api_key: "k" }) } })
+    try {
+      await send("chat-ada")
+      await send("chat-bob")
+      expect((await refusalOf(send("chat-carol"))).details).toMatchObject({ reason: "send_limit", limit: "per_day" })
+      const { sends } = await listed("lea")
+      expect(sends.map((one) => [one.target, one.messageId, one.unreadable])).toEqual([[null, "m-1", undefined], [null, "m-1", undefined]])
+      expect(JSON.stringify(await door.admin`select * from platform.connector_sends where connector = ${CONNECTOR}`)).not.toContain("chat-")
+    } finally {
+      declareSending()
+    }
   })
 
   it("should note a send of the caller only, and never change what is noted", async () => {

@@ -426,6 +426,12 @@ export function hostedConnector(name = "crm"): ConnectorView {
   }
 }
 
+/** `connector`, ses comptes jamais partagés : chaque fonction sensible, sans marque, dit alors qu'elle n'envoie rien à personne. */
+export function asNeverShared(connector: ConnectorView): ConnectorView {
+  const functions = connector.functions.map((fn) => (fn.class === "sensitive" && fn.send === undefined && fn.sends === undefined ? { ...fn, sends: false } : fn))
+  return { ...connector, accountsNeverShared: true, functions }
+}
+
 /** Un compte de la clé de test : son identifiant, sa date de création chez le tiers, sa sonde. */
 export type FakeHostedAccount = { id: string; createdAt: string | null; probe: "alive" | "dead" | "unavailable" | "throws"; who?: string }
 

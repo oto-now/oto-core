@@ -2,7 +2,8 @@
 
 // « Envois » d'un compte hébergé, dans son détail (`AccountView.sends`), que l'API ne rend qu'à la personne qui le tient : ce qui est
 // parti de ses comptes de cet outil, lu à la demande par `GET /api/platform/connector-sends/<connecteur>`, page par page.
-// Chaque ligne dit quand, quelle fonction, vers qui, l'issue et l'identifiant du message ; jamais le texte, que rien ne garde.
+// Chaque ligne dit quand, quelle fonction, vers qui, l'issue et l'identifiant du message ; jamais le texte, que rien ne garde ; une valeur qui
+// ne se déchiffre plus se dit illisible.
 import { useState } from "react"
 import { SENDS_KEPT_DAYS, type AccountView, type SendsPage, type SendView } from "../../../schemas"
 import { appelerPlateforme } from "../../api/client"
@@ -14,11 +15,13 @@ const ISSUES: Record<SendView["result"], string> = { sent: "Envoyé", refused: "
 
 /** « 29 décembre 2026 à 09:12 · reply vers c-1 · Envoyé · message m-1 », et le compte quand ce n'est pas celui du détail. */
 export function ligneDEnvoi(envoi: SendView, compte: Pick<AccountView, "id">): string {
+  const illisible = (champ: "target" | "messageId") => envoi.unreadable?.includes(champ) === true
   const parties = [
     dateEtHeureLisibles(envoi.at) ?? envoi.at,
     `${envoi.function.split(".").at(-1)}${envoi.target === null ? "" : ` vers ${envoi.target}`}`,
+    illisible("target") ? "destinataire illisible" : null,
     ISSUES[envoi.result],
-    envoi.messageId === null ? null : `message ${envoi.messageId}`,
+    illisible("messageId") ? "identifiant du message illisible" : envoi.messageId === null ? null : `message ${envoi.messageId}`,
     envoi.account === null ? "compte supprimé" : envoi.account.id === compte.id ? null : `compte ${envoi.account.label}`,
   ]
   return parties.filter(Boolean).join(" · ")

@@ -760,17 +760,27 @@ registerConnectors([messagerie.connector], {
   leur personne (`AccountView.termsPending`), qui accepte sur la page de connexion sans rien reconnecter
   (`acceptHostedTerms(db, identity, { connector, terms }, { origin })`, ou `POST /api/platform/hosted-link/terms`), pour ses
   seuls comptes. Combien restent : `oto-platform agreements count --by <email> --connector messagerie --version 2026-12`.
+- **Dire si une fonction envoie** : une fonction sensible porte `send: { kind, target?, messageId? }` (envoi plafonné, depuis
+  un compte hébergé jamais partagé), `sends: true` (elle envoie à quelqu'un, sans plafond) ou `sends: false` (elle n'envoie
+  rien à personne) ; jamais deux. Avec `accountsNeverShared: true`, chaque fonction sensible doit en porter une, et un compte
+  hébergé n'admet pas `sends: true` : sinon `registerConnectors` lève et **l'application ne démarre pas**, avec ce qu'il faut
+  écrire. Une organisation qui pseudonymise refuse `send` et `sends: true` (`forbidden`, raison `pseudonymized_recipient`),
+  comptes partagés compris. Sans marque, un connecteur aux comptes partagés ne change pas. Version à exiger : celle dont le
+  CHANGELOG annonce `sends` ; un paquet plus ancien refuse la fonction au démarrage (`unknown key sends`).
 - **Plafonds d'envoi** : un connecteur dont des fonctions envoient des messages directs (`send`) porte ses plafonds
   (`sendLimits`), par compte hébergé et sur vingt-quatre heures glissantes. Changez-les au démarrage, valeur par valeur :
   `registerConnectors(definitions, { sendLimits: { messagerie: { intervalMs: 20_000, kinds: { reply: { perDay: 50,
   perTargetPerDay: 20 }, new_conversation: { perDay: 3, afterLinkMs: 86_400_000 } } } } })` ; `perDay: 0` ferme une sorte.
+  `perTargetPerDay` exige que la fonction nomme son destinataire (`send.target`), aussi quand c'est vous qui l'ajoutez. Un
+  numéro écrit avec son indicatif compte pour un, avec ou sans espaces, `+33…` ou `0033…`.
   Il faut `accountsNeverShared: true` et la clé du coffre. Atteint : `rate_limited`, raison `send_limit`, avec
   `details.retry_at`. Base : migration `20261229135500_platform_plafonds_d_envoi.sql`, à appliquer avant le code ;
   `oto-platform journal purge` retire les lignes à leur terme.
 - **Liste des envois** : la personne qui tient le compte lit ses envois dans le détail de son connecteur et par
   `GET /api/platform/connector-sends/<connecteur>?cursor=…` (`listSends`) ; l'API ne la rend qu'à la personne qui tient le
   compte : date, compte, fonction, destinataire,
-  identifiant du message, issue, jamais le texte. Gardés 90 jours : passez `journal purge` chaque jour. Base : migration
+  identifiant du message, issue, jamais le texte. Une valeur illisible (clé du coffre changée sans `accounts reseal`) est
+  `null`, et `unreadable` la nomme (`target`, `messageId`). Gardés 90 jours : passez `journal purge` chaque jour. Base : migration
   `20261229143000_platform_liste_des_envois.sql`, à appliquer avant le code.
 - **Changez `version` à chaque changement d'un mot ou d'une case** : le paquet garde le texte exact de chaque version au
   premier accord donné, et refuse tout branchement (`not_enabled`, `terms_changed`) sous une version gardée dont le texte
@@ -783,7 +793,8 @@ registerConnectors([messagerie.connector], {
   puis `20261229135000_platform_journal_des_accords.sql`, à appliquer avant le code.
 - **Jamais partagé** : `accountsNeverShared: true` dans la description (`{ ...messagerie.connector, accountsNeverShared:
   true }`) rend ses comptes strictement personnels : ni compte d'équipe ni d'organisation, aucune règle d'accès, et seule
-  la personne du compte s'en sert, même si une règle existe déjà. Un administrateur voit que le compte existe
+  la personne du compte s'en sert, même si une règle existe déjà. Chaque fonction sensible dit alors si elle
+  envoie (« Dire si une fonction envoie »). Un administrateur voit que le compte existe
   (`listUnsharedAccounts`) et peut le débrancher (`disableAccount`). Refusée avec le mode `byo_org`. Base : migration
   `20261229134000_platform_debranchement_d_un_compte.sql`, à appliquer avant le code. Écrite dans votre code, cette clé
   exige la version du paquet dont le CHANGELOG l'annonce : un paquet plus ancien l'ignore sans le dire.

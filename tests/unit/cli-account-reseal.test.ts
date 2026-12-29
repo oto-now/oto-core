@@ -127,8 +127,8 @@ describe("oto-platform accounts reseal", () => {
     const [target, message] = done.writes.map((query) => String(query.values[0]))
     expect([decryptSendText(send, "target_ciphertext", target, now), decryptSendText(send, "message_ciphertext", message, now)]).toEqual(["c-1", "m-1"])
     const logged = vi.spyOn(console, "error").mockImplementation(() => {})
-    expect(() => decryptSendText(randomUUID(), "target_ciphertext", target, now)).toThrow("Internal error.")
-    expect(() => decryptSendText(send, "message_ciphertext", target, now)).toThrow("Internal error.")
+    expect(decryptSendText(randomUUID(), "target_ciphertext", target, now)).toBeNull()
+    expect(decryptSendText(send, "message_ciphertext", target, now)).toBeNull()
     logged.mockRestore()
   })
 

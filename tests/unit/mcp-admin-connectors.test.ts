@@ -14,7 +14,7 @@ import { defineErpFunction, registerFunctions } from "../../packages/plateforme/
 import { catalogFunctions } from "../../packages/plateforme/server/catalog/registry"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import { listAccountRules } from "../../packages/plateforme/server/rules"
-import { describedConnector, hostedConnector } from "../factories/described-connector"
+import { asNeverShared, describedConnector, hostedConnector } from "../factories/described-connector"
 import { adminTree, codes, connectAdminMcp, NODES, ORGS, PERSONS, TEAMS, type AdminPerson } from "../helpers/mcp-admin"
 import { seedAdminFixture, type AdminFixtureSql } from "../helpers/mcp-admin-sql"
 import type { Row, Tables } from "../helpers/simulated-db"
@@ -489,7 +489,7 @@ describe.skipIf(!sqlConfigured)(portable("admin_connector of the admin MCP (E08-
     const NEVER = "never"
     /** Le compte de Claire pour un connecteur dont les comptes ne se partagent jamais, une règle ancienne posée dessus. */
     async function neverShared(): Promise<string> {
-      registerConnectors([{ ...hostedConnector(NEVER), accountsNeverShared: true }])
+      registerConnectors([asNeverShared(hostedConnector(NEVER))])
       await seed.admin`insert into platform.connectors (name, label) values (${NEVER}, 'Hosted Crm') on conflict do nothing`
       const [{ id }] = await seed.admin<{ id: string }[]>`
         insert into platform.accounts (org_id, connector, owner_kind, owner_user_id, label, mode)

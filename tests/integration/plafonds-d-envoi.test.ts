@@ -138,6 +138,18 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect((await refused("lea", "reply", "c-3")).message).toContain("this account has reached its limit of 50 « reply » sends in 24 hours.")
   })
 
+  it("should count one recipient for a phone number however it is written, and leave any other id as it is", async () => {
+    register({ intervalMs: 0, kinds: { reply: { perTargetPerDay: 1 } } })
+    await connect("lea")
+    expect((await send("lea", "reply", "+33 6 12 34 56 78")).status).toBe("done")
+    for (const same of ["+33612345678", "0033612345678", "00 33 6-12-34-56-78", "(+33) 6.12.34.56.78"]) expect((await refused("lea", "reply", same)).details, same).toMatchObject({ limit: "per_target" })
+    // Un autre numéro, un numéro national, des chiffres sans préfixe, un identifiant : chacun compte pour soi.
+    for (const other of ["+33612345679", "06 12 34 56 78", "0612345678", "33612345678", "33612345678@chat.example.net", "c-1", "c 1"]) expect((await send("lea", "reply", other)).status, other).toBe("done")
+    expect((await refused("lea", "reply", "c-1")).details).toMatchObject({ limit: "per_target" })
+    // Le service reçoit le numéro tel que l'appel l'a écrit.
+    expect(sentTo[0]).toBe("+33 6 12 34 56 78")
+  })
+
   it("should let one of two simultaneous sends go when one place is left", async () => {
     register({ intervalMs: 0 })
     await connect("lea")
@@ -261,7 +273,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
       }
       expect(await refused("lea", "reply")).toMatchObject({ code: "internal", details: { reason: "pseudonymization_unavailable" } })
       expect([sentTo, await rows()]).toEqual([[], []])
-      // Une fonction sans plafond ne change pas : elle demande l'accord.
+      // Une fonction qui n'envoie rien ne change pas : elle demande l'accord.
       enabled = () => true
       const other = await call({ label: "Fees", lines: [{ debit: "15.00" }, { credit: "15" }] }, undefined, "post_entry")
       expect(other.data.status).toBe("needs_confirmation")

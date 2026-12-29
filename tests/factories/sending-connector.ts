@@ -2,7 +2,7 @@
 // personne. Trois premiers messages par jour, fermés vingt-quatre heures après le branchement ; cinquante réponses, vingt
 // par conversation ; vingt secondes entre deux envois.
 import type { ConnectorFunctionDefinition, ConnectorSendLimits, ConnectorView } from "../../packages/plateforme/server/connectors/definition"
-import { hostedConnector } from "./described-connector"
+import { asNeverShared, hostedConnector } from "./described-connector"
 
 export const DAY_MS = 86_400_000
 export const SEND_LIMITS: ConnectorSendLimits = { intervalMs: 20_000, kinds: { new_conversation: { perDay: 3, afterLinkMs: DAY_MS }, reply: { perDay: 50, perTargetPerDay: 20 } } }
@@ -23,11 +23,10 @@ export function sendingConnector(name = "messagerie"): ConnectorView {
     request: { method: "POST", path, pathParams: [], query: {}, body: { to: target, text: "text" }, headers: {} },
     confirm: { summary: `Send "{text}" to {${target}}.` },
   })
-  return {
+  return asNeverShared({
     ...base,
     label: "Hosted Chat",
-    accountsNeverShared: true,
     sendLimits: SEND_LIMITS,
     functions: [...base.functions, sending("reply", "reply", "chat_id", "/messages"), sending("start", "new_conversation", "person_id", "/chats")],
-  }
+  })
 }

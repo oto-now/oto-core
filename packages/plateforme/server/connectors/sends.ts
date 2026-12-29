@@ -29,15 +29,22 @@ function decodeCursor(value: string): Cursor | null {
   }
 }
 
-const viewOf = (row: SendRow): SendView => ({
-  id: row.id,
-  at: row.at,
-  account: row.account_id === null || row.label === null ? null : { id: row.account_id, label: row.label },
-  function: row.function,
-  target: row.target_ciphertext === null ? null : decryptSendText(row.id, "target_ciphertext", row.target_ciphertext),
-  messageId: row.message_ciphertext === null ? null : decryptSendText(row.id, "message_ciphertext", row.message_ciphertext),
-  result: row.state,
-})
+/** Un envoi tel que la personne le lit. Un chiffré illisible ne cache que sa valeur, nommée dans `unreadable` : la ligne et la page restent. */
+function viewOf(row: SendRow): SendView {
+  const target = row.target_ciphertext === null ? null : decryptSendText(row.id, "target_ciphertext", row.target_ciphertext)
+  const messageId = row.message_ciphertext === null ? null : decryptSendText(row.id, "message_ciphertext", row.message_ciphertext)
+  const unreadable = [...(row.target_ciphertext !== null && target === null ? ["target" as const] : []), ...(row.message_ciphertext !== null && messageId === null ? ["messageId" as const] : [])]
+  return {
+    id: row.id,
+    at: row.at,
+    account: row.account_id === null || row.label === null ? null : { id: row.account_id, label: row.label },
+    function: row.function,
+    target,
+    messageId,
+    result: row.state,
+    ...(unreadable.length > 0 ? { unreadable } : {}),
+  }
+}
 
 /** Une page des envois de l'appelant par ce connecteur, dans cette organisation, du plus récent au plus ancien ; un connecteur sans envoi rend une liste vide. */
 export async function listSends(db: PlatformDb, identity: Identity, connector: string, cursor?: string): Promise<SendsPage> {

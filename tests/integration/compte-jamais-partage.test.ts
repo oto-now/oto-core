@@ -15,7 +15,7 @@ import { listUnsharedAccounts } from "../../packages/plateforme/server/connector
 import { callFunction } from "../../packages/plateforme/server/function-call"
 import { removeMember } from "../../packages/plateforme/server/members"
 import { listAccountRules, removeAccountRule, setAccountRule } from "../../packages/plateforme/server/rules"
-import { fakeHostedLinks, HOSTED_TERMS, hostedConnector } from "../factories/described-connector"
+import { asNeverShared, fakeHostedLinks, HOSTED_TERMS, hostedConnector } from "../factories/described-connector"
 import { giveAgreement } from "../helpers/accords"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
@@ -37,7 +37,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
 
   /** `marked` : la description déclare que ses comptes ne se partagent jamais ; sans elle, le partage d'aujourd'hui. */
   const register = (marked: boolean) =>
-    registerConnectors([{ ...hostedConnector(CONNECTOR), ...(marked ? { accountsNeverShared: true as const } : {}) }], {
+    registerConnectors([marked ? asNeverShared(hostedConnector(CONNECTOR)) : hostedConnector(CONNECTOR)], {
       hostCredentials: { [CONNECTOR]: () => ({ api_key: "k" }) },
       hostedLinks: { [CONNECTOR]: fake.port },
       hostedTerms: { [CONNECTOR]: HOSTED_TERMS },

@@ -165,7 +165,7 @@ export function catalogFunction(served: ServedFunction): CatalogFunction {
     run: (context, args: Record<string, unknown>) => {
       // Sans clé : l'accès unique, sur un credential vide, sans compte (`runCall` n'en résout aucun).
       const keyless = byAccess.get(null)
-      if (keyless?.auth.kind === "none") return runDescribed(keyless, { ...keylessCall(context.identity), ...transit(keyless, context) }, args)
+      if (keyless?.auth.kind === "none") return limitedSend({ context, connector, fn, args }, () => runDescribed(keyless, { ...keylessCall(context.identity), ...transit(keyless, context) }, args))
       const prepared = preparedFor(byAccess, fn, context)
       const call = describedCall(prepared, context)
       // Un envoi depuis un compte hébergé prend sa place sous les plafonds avant tout, et l'inscrit.

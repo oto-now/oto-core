@@ -102,7 +102,9 @@ export function encryptJobText(subject: string, column: string, text: string, en
 
 /** Le texte d'un travail ; illisible (autre clé, autre travail, autre colonne), panne de l'hôte, sans le chiffré au log. */
 export function decryptJobText(subject: string, column: string, ciphertext: string, env: Env = process.env): string {
-  return openedText({ what: "job", subject, column }, ciphertext, env)
+  const text = openedText({ what: "job", subject, column }, ciphertext, env)
+  if (text === null) throw new PlatformError("internal", "Internal error.")
+  return text
 }
 
 /** Le chiffré d'un texte d'un envoi (`connector_sends`) : son destinataire ou l'identifiant du message, lié à sa ligne et à `column`. */
@@ -110,21 +112,22 @@ export function encryptSendText(sendId: string, column: SendColumn, text: string
   return seal(vaultKey(env), sendId, column, text)
 }
 
-/** Le texte d'un envoi ; illisible, panne de l'hôte, sans le chiffré au log. */
-export function decryptSendText(sendId: string, column: SendColumn, ciphertext: string, env: Env = process.env): string {
+/** Le texte d'un envoi ; `null` : illisible, dit au log sans le chiffré. Sans clé de coffre, panne de l'hôte. */
+export function decryptSendText(sendId: string, column: SendColumn, ciphertext: string, env: Env = process.env): string | null {
   return openedText({ what: "send", subject: sendId, column }, ciphertext, env)
 }
 
 type SendColumn = "target_ciphertext" | "message_ciphertext"
 
-function openedText({ what, subject, column }: { what: "job" | "send"; subject: string; column: string }, ciphertext: string, env: Env): string {
+/** Le texte en clair ; `null` : illisible, avec une ligne au log qui nomme la ligne et la colonne, jamais une valeur. */
+function openedText({ what, subject, column }: { what: "job" | "send"; subject: string; column: string }, ciphertext: string, env: Env): string | null {
   const keys = decryptionKeys(env)
   try {
     return open(keys, subject, column, ciphertext).text
   } catch (error) {
     if (!(error instanceof VaultError)) throw error
     console.error(`[platform] vault: ${column} of ${what} ${subject} unreadable (another key, another ${what} or an unknown format)`)
-    throw new PlatformError("internal", "Internal error.")
+    return null
   }
 }
 

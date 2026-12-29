@@ -12,7 +12,7 @@ import { disableAccount, enableAccount } from "../../packages/plateforme/server/
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import type { HostedTerms } from "../../packages/plateforme/server/connectors/hosted-terms-declaration"
 import { removeMember } from "../../packages/plateforme/server/members"
-import { fakeHostedLinks, hostedConnector } from "../factories/described-connector"
+import { asNeverShared, fakeHostedLinks, hostedConnector } from "../factories/described-connector"
 import { forgetAgreements } from "../helpers/accords"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
@@ -43,7 +43,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   let staff: { id: string; email: string }
 
   const register = (given: HostedTerms) =>
-    registerConnectors([{ ...hostedConnector(CONNECTOR), accountsNeverShared: true as const }], {
+    registerConnectors([asNeverShared(hostedConnector(CONNECTOR))], {
       hostCredentials: { [CONNECTOR]: () => ({ api_key: "k" }) },
       hostedLinks: { [CONNECTOR]: fake.port },
       hostedTerms: { [CONNECTOR]: given },

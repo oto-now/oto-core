@@ -1835,6 +1835,20 @@ describe("EcranConnecteurs, the sends of a hosted account", () => {
     expect(envois().map((un) => un.url)).toEqual([`/api/platform/connector-sends/${LE_MIEN.connector}`, `/api/platform/connector-sends/${LE_MIEN.connector}?cursor=abc%3D`])
   })
 
+  it("should say a recipient or a message id that cannot be read, and name no recipient when there is none", async () => {
+    rendre({ accounts: [LE_MIEN] }, { vue: { compte: LE_MIEN.id } })
+    const section = within(detailDe(LE_MIEN).getByRole("heading", { name: "Envois" }).closest("section") ?? document.body)
+    const sends = [envoi("a", { target: null, unreadable: ["target"] }), envoi("b", { messageId: null, unreadable: ["messageId"] }), envoi("c", { target: null })]
+    fetchMock.mockResolvedValueOnce(reponse(200, { data: { sends, nextCursor: null } }))
+    fireEvent.click(section.getByRole("button", { name: "Voir les envois" }))
+    await waitFor(() => expect(section.getAllByRole("listitem")).toHaveLength(3))
+    expect(section.getAllByRole("listitem").map((ligne) => ligne.textContent)).toEqual([
+      expect.stringMatching(/ · reply · destinataire illisible · Envoyé · message m-1$/),
+      expect.stringMatching(/ · reply vers c-1 · Envoyé · identifiant du message illisible$/),
+      expect.stringMatching(/ · reply · Envoyé · message m-1$/),
+    ])
+  })
+
   it("should show no such section for an account that does not say it", () => {
     rendre({ accounts: [BANQUE] }, { vue: { compte: BANQUE.id } })
     expect(detailDe(BANQUE).queryByRole("heading", { name: "Envois" })).toBeNull()
