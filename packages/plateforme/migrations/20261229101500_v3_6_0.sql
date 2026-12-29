@@ -11,7 +11,12 @@ SET LOCAL lock_timeout = '5s';
 
 -- Les deux tables que lit tout calcul de droits, verrouillées ensemble avant la première partie : prises plus loin, l'une
 -- après l'autre, elles pouvaient croiser une lecture en cours (interblocage). Les lectures attendent la fin du fichier.
-LOCK TABLE platform.members, platform.platform_grants IN ACCESS EXCLUSIVE MODE;
+-- Dans un bloc `do` : `supabase db push` n'ouvre pas de transaction explicite, et `lock table` seul s'y refuse (25P01).
+do $$
+begin
+  lock table platform.members, platform.platform_grants in access exclusive mode;
+end;
+$$;
 
 -- ====================================================================================================
 -- Partie 1 sur 9 : écrite en 20261224113000_platform_adresse_des_fichiers_en_transit.sql.
