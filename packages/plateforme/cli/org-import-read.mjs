@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto'
 import { constants } from 'node:fs'
 import { lstat, open } from 'node:fs/promises'
 import { join } from 'node:path'
-import { FORMAT, FORMAT_VERSION, MANIFEST, NOTICE, objectFile, PEOPLE, tableFile } from './org-folder.mjs'
+import { CHAMPS, FORMAT, FORMAT_VERSION, MANIFEST, NOTICE, objectFile, PEOPLE, tableFile } from './org-folder.mjs'
 import { EXPORTED } from './org-map.mjs'
 
 export const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/
@@ -39,7 +39,7 @@ async function openPlain(/** @type {string} */ dir, /** @type {string} */ name) 
 
 /** Le nom est de ceux que le format connaît. */
 function known(/** @type {string} */ name) {
-  if (name === NOTICE || name === PEOPLE || EXPORTED.some((table) => name === tableFile(table.name))) return true
+  if (name === NOTICE || name === CHAMPS || name === PEOPLE || EXPORTED.some((table) => name === tableFile(table.name))) return true
   const id = name.slice('fichiers/'.length)
   return name === objectFile(id) && UUID.test(id)
 }

@@ -42,7 +42,7 @@ const either = (/** @type {readonly HostedConnector[]} */ connectors) => {
 export function personSendsNote(connectors, contact) {
   // Des envois restés d'un connecteur que l'hôte n'ouvre plus : la liste est là, sans le nommer.
   const names = either(connectors.filter(({ listed }) => listed)) || 'reliés'
-  return `Cette archive contient la liste des envois faits par votre assistant avec vos comptes ${names} depuis 90 jours : date, compte, action, résultat et destinataire, sans le texte des messages. Elle ne contient pas les accords que vous avez donnés avant de relier un compte : pour en recevoir une copie, écrivez à ${contact}.`
+  return `Cette archive contient la liste des envois faits depuis 90 jours avec vos comptes ${names}, par votre assistant ou par celui d’une personne à qui vous les avez partagés, et de ceux que votre assistant a faits avec un compte partagé avec vous : date, compte, action, résultat, destinataire et, si ce n’est pas vous, auteur, sans le texte des messages. Elle ne contient pas les accords que vous avez donnés avant de relier un compte : pour en recevoir une copie, écrivez à ${contact}.`
 }
 
 /** @type {typeof import('./hosted-sends.mjs').organisationHostedNote} */

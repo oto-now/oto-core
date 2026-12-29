@@ -10,6 +10,7 @@ import path from "node:path"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { exportOrganization } from "../../packages/plateforme/cli/operator.mjs"
 import { orgExportCommand } from "../../packages/plateforme/cli/org-export.mjs"
+import { SENDS_FIELDS } from "../../packages/plateforme/cli/org-fields.mjs"
 import { SENDS_KEPT_DAYS } from "../../packages/plateforme/schemas"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import { exportedSends } from "../../packages/plateforme/server/connectors/exported-sends"
@@ -33,7 +34,7 @@ const SUITE = "the sends of a person in their archive"
 const suite = !sqlConfigured ? `${SUITE} (${SQL_SKIP_REASON})` : pending ? `${SUITE} (${pendingReason([VERSION])})` : SUITE
 const TEXT = `secret text ${hex(6)}`
 const LISTED = (names: string) =>
-  `Cette archive contient la liste des envois faits par votre assistant avec vos comptes ${names} depuis 90 jours : date, compte, action, résultat et destinataire, sans le texte des messages. Elle ne contient pas les accords que vous avez donnés avant de relier un compte : pour en recevoir une copie, écrivez à contact@example.test.`
+  `Cette archive contient la liste des envois faits depuis 90 jours avec vos comptes ${names}, par votre assistant ou par celui d’une personne à qui vous les avez partagés, et de ceux que votre assistant a faits avec un compte partagé avec vous : date, compte, action, résultat, destinataire et, si ce n’est pas vous, auteur, sans le texte des messages. Elle ne contient pas les accords que vous avez donnés avant de relier un compte : pour en recevoir une copie, écrivez à contact@example.test.`
 const KEPT = (names: string, sends = ", et la liste de leurs envois,") =>
   `- Les accords donnés par vos membres avant de relier un compte ${names}${sends} ne sont pas dans cette archive : chaque personne peut demander les siens.\n`
 
@@ -125,6 +126,10 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(Object.keys(lea.sends?.[1] ?? {})).toEqual(["date", "connecteur", "compte", "action", "destinataire", "resultat"])
     expect(lea.notice).toContain(`\n\n${LISTED("Alpha Chat")}\n\n`)
     expect(lea.notice).toMatch(/- `envois\.jsonl` : .*\(2\)/)
+    expect(lea.notice).toContain("- Vos favoris : ")
+    // `CHAMPS.md` décrit chaque champ écrit, et ne parle de ce fichier que s'il est là.
+    const undescribed = (rows: Record<string, unknown>[] = []) => rows.flatMap(Object.keys).filter((name) => !(name in SENDS_FIELDS))
+    expect([undescribed(lea.sends), lea.files["CHAMPS.md"].includes("## `envois.jsonl`")]).toEqual([[], true])
     const manifest = JSON.parse(lea.files["manifeste.json"].toString())
     expect([manifest.envois, manifest.fichiers["envois.jsonl"].octets]).toEqual([2, lea.files["envois.jsonl"].length])
 
@@ -134,7 +139,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(colleague.whole).not.toContain("chat-de-lea")
     // L'administrateur, sans envoi ni compte : ni liste, ni notice.
     const admin = await run("ada")
-    expect([admin.code, admin.sends, admin.notice.includes("envois faits par"), admin.whole.includes("chat-de-")]).toEqual([0, undefined, false, false])
+    expect(admin.files["CHAMPS.md"].includes("## `envois.jsonl`")).toBe(false)
+    expect([admin.code, admin.sends, admin.notice.includes("la liste des envois faits"), admin.whole.includes("chat-de-")]).toEqual([0, undefined, false, false])
   })
 
   it("should mask an account no longer shared as the screen does, and say a recipient that cannot be read", async () => {
@@ -144,6 +150,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     await door.admin`update platform.connector_sends set target_ciphertext = 'garbage-value' where connector = ${CONNECTOR}`
     const { sends, whole } = await run("claire")
     expect(sends).toMatchObject([{ compte: null, compte_absent: "plus partagé avec vous", destinataire: null, destinataire_illisible: true }])
+    expect(Object.keys(sends?.[0] ?? {}).filter((name) => !(name in SENDS_FIELDS))).toEqual([])
     expect([whole.includes("Compte de Lea"), whole.includes("garbage-value")]).toEqual([false, false])
     await door.admin`delete from platform.accounts where id = ${account}`
     expect((await run("lea")).sends).toMatchObject([{ compte: null, compte_absent: "supprimé" }])
@@ -182,7 +189,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     declare([PLAIN])
     // Un compte d'un connecteur sans plafond ouvert : aucune liste.
     const closed = await run("lea")
-    expect([closed.sends, closed.notice.includes("envois faits par")]).toEqual([undefined, false])
+    expect([closed.sends, closed.notice.includes("la liste des envois faits")]).toEqual([undefined, false])
     expect((await run(null)).notice).toContain(KEPT("Gamma Chat", ""))
     // Un envoi d'un connecteur fermé depuis : la liste reste due, sans le nommer dans la notice.
     await past(1, 1)
