@@ -139,7 +139,7 @@ describe("EcranConnexionDUnConnecteur, a connector with several accesses", () =>
 })
 
 describe("EcranConnexionDUnConnecteur, the text to accept before leaving for the third party", () => {
-  const TEXTE = { version: "v1", text: "Première ligne.\nSeconde ligne.", checks: [{ id: "mien", label: "C'est mon compte" }, { id: "lu", label: "J'ai lu" }] }
+  const TEXTE = { version: "v1", locale: "en" as const, text: "Première ligne.\nSeconde ligne.", checks: [{ id: "mien", label: "C'est mon compte" }, { id: "lu", label: "J'ai lu" }] }
   const ICI = "/connect/reseau?space=me"
   const etape = (terms?: typeof TEXTE & { title?: string; button?: string }) => ({ data: { kind: "authorize" as const, gesture: "hosted_link" as const, connector: "reseau", label: "Réseau Pro", space: "me", ...(terms ? { terms } : {}) } })
   const bouton = () => screen.getByRole("button", { name: "Connecter mon compte Réseau Pro" })
@@ -158,7 +158,7 @@ describe("EcranConnexionDUnConnecteur, the text to accept before leaving for the
     fireEvent.click(bouton())
     await waitFor(() => expect(assign).toHaveBeenCalledWith("https://link.example.test/auth/abc"))
     const [url, init] = fetchMock.mock.calls[0]
-    expect([url, JSON.parse(String(init?.body))]).toEqual(["/api/platform/hosted-link", { connector: "reseau", return_to: ICI, terms: { version: "v1", checks: ["mien", "lu"] } }])
+    expect([url, JSON.parse(String(init?.body))]).toEqual(["/api/platform/hosted-link", { connector: "reseau", return_to: ICI, terms: { version: "v1", locale: "en", checks: ["mien", "lu"] } }])
   })
 
   it("should show the title and the button of the host, no box ticked in advance, and close the button again when one is unticked", () => {
@@ -198,7 +198,7 @@ describe("EcranConnexionDUnConnecteur, the text to accept before leaving for the
     expect(await screen.findByText("Votre accord est enregistré.")).toBeInTheDocument()
     expect(screen.getByText("Votre compte Réseau Pro reste connecté.")).toBeInTheDocument()
     const [url, init] = fetchMock.mock.calls[1]
-    expect([url, JSON.parse(String(init?.body))]).toEqual(["/api/platform/hosted-link/terms", { connector: "reseau", terms: { version: "v1", checks: ["mien", "lu"] } }])
+    expect([url, JSON.parse(String(init?.body))]).toEqual(["/api/platform/hosted-link/terms", { connector: "reseau", terms: { version: "v1", locale: "en", checks: ["mien", "lu"] } }])
     expect(assign).not.toHaveBeenCalled()
   })
 

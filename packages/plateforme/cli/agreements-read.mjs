@@ -49,7 +49,7 @@ export async function readAgreements(db, { by, person, org, connector }) {
     const userId = person !== undefined && UUID.test(person) ? person : null
     const email = person !== undefined && userId === null ? person.trim().toLowerCase() : null
     const agreements = await sql`
-      select id, user_id, user_email, org_id, connector, version, checks, accepted_at, disconnected_at from platform.terms_agreements
+      select id, user_id, user_email, org_id, connector, version, checks, locale, accepted_at, disconnected_at from platform.terms_agreements
        where (${orgId}::uuid is null or org_id = ${orgId}::uuid) and (${userId}::uuid is null or user_id = ${userId}::uuid)
          and (${email}::text is null or lower(user_email) = ${email}::text) and (${connector ?? null}::text is null or connector = ${connector ?? null}::text)
        order by accepted_at, id`

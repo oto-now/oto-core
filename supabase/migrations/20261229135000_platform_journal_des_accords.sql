@@ -4,7 +4,7 @@
 -- 1. `terms_texts` : le texte exact de chaque version (deux langues, titre, bouton, cases), rangé au premier accord ;
 --    jamais modifié. `archive_terms_text` rend faux si la version est déjà rangée sous un autre texte.
 -- 2. `terms_agreements` : une ligne par accord donné. La personne (identifiant, adresse), l'organisation, le connecteur,
---    la version, les cases, la date ; rien du compte. Seule `disconnected_at` change. Aucune clé vers la personne,
+--    la version, les cases, la langue affichée, la date ; rien du compte. Seule `disconnected_at` change. Aucune clé vers la personne,
 --    l'organisation ni le connecteur : leur suppression n'emporte aucune ligne.
 -- 3. Le lien est du côté du compte : `accounts.terms_agreements`, les accords sous lesquels il est branché, le dernier
 --    en fin de liste ; `hosted_link_requests.terms_agreement_id`, celui d'une demande.
@@ -42,10 +42,12 @@ CREATE TABLE platform.terms_agreements (
     connector text NOT NULL,
     version text NOT NULL,
     checks text[] NOT NULL,
+    locale text NOT NULL,
     accepted_at timestamp with time zone DEFAULT now() NOT NULL,
     disconnected_at timestamp with time zone,
     CONSTRAINT terms_agreements_checks_check CHECK ((cardinality(checks) > 0)),
-    CONSTRAINT terms_agreements_email_check CHECK ((user_email <> ''::text))
+    CONSTRAINT terms_agreements_email_check CHECK ((user_email <> ''::text)),
+    CONSTRAINT terms_agreements_locale_check CHECK ((locale = ANY (ARRAY['fr'::text, 'en'::text])))
 );
 
 COMMENT ON TABLE platform.terms_agreements IS 'Une ligne par accord donné avant un branchement hébergé, sans rien du compte. Seule la date du débranchement change. Survit au compte, à la personne et à l''organisation ; effacée cinq ans après le débranchement. Aucune session ne la lit.';
@@ -205,7 +207,7 @@ REVOKE ALL ON FUNCTION platform.purge_terms_agreements() FROM PUBLIC, anon, auth
 
 -- Écrit l'accord de la personne connectée, pour une organisation dont elle est membre, et rend son identifiant. Les lignes
 -- échues partent d'abord.
-CREATE FUNCTION platform.record_terms_agreement(p_org uuid, p_connector text, p_version text, p_checks text[], p_email text) RETURNS uuid
+CREATE FUNCTION platform.record_terms_agreement(p_org uuid, p_connector text, p_version text, p_checks text[], p_locale text, p_email text) RETURNS uuid
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO ''
     AS $$
@@ -216,20 +218,20 @@ begin
     raise exception 'organisation not reachable' using errcode = '42501';
   end if;
   perform platform.purge_terms_agreements();
-  insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks)
-  values ((select auth.uid()), p_email, p_org, p_connector, p_version, p_checks)
+  insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks, locale)
+  values ((select auth.uid()), p_email, p_org, p_connector, p_version, p_checks, p_locale)
   returning id into v_id;
   return v_id;
 end
 $$;
 
-REVOKE ALL ON FUNCTION platform.record_terms_agreement(p_org uuid, p_connector text, p_version text, p_checks text[], p_email text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION platform.record_terms_agreement(p_org uuid, p_connector text, p_version text, p_checks text[], p_email text) TO platform_server;
+REVOKE ALL ON FUNCTION platform.record_terms_agreement(p_org uuid, p_connector text, p_version text, p_checks text[], p_locale text, p_email text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION platform.record_terms_agreement(p_org uuid, p_connector text, p_version text, p_checks text[], p_locale text, p_email text) TO platform_server;
 
 -- ROLLBACK: (jamais exécuté depuis le paquet ; efface les preuves gardées : les exporter d'abord)
 --   drop trigger accounts_settle_terms on platform.accounts ; drop trigger accounts_reset_terms on platform.accounts ;
 --   drop function platform.accounts_settle_terms() ; drop function platform.accounts_reset_terms() ;
---   drop function platform.record_terms_agreement(uuid, text, text, text[], text) ; drop function platform.purge_terms_agreements() ;
+--   drop function platform.record_terms_agreement(uuid, text, text, text[], text, text) ; drop function platform.purge_terms_agreements() ;
 --   drop function platform.archive_terms_text(text, text, jsonb) ; drop function platform.settle_terms_agreements(uuid[]) ;
 --   alter table platform.accounts drop column terms_agreements ;
 --   alter table platform.hosted_link_requests drop column terms_agreement_id ;

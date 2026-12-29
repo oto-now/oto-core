@@ -19,7 +19,7 @@ export function AccordDuTexte({ texte, connecteur, libelle, retour, branche }: A
   const [accepte, setAccepte] = useState(false)
   const complet = texte.checks.every((une) => cochees.includes(une.id))
   const cocher = (id: string, oui: boolean) => setCochees((avant) => (oui ? [...avant, id] : avant.filter((une) => une !== id)))
-  const accord = { version: texte.version, checks: [...cochees] }
+  const accord = { version: texte.version, locale: texte.locale, checks: [...cochees] }
   if (branche && accepte) {
     return (
       <Alert tone="ok" title={MOTS.accordEnregistre}>
@@ -29,8 +29,8 @@ export function AccordDuTexte({ texte, connecteur, libelle, retour, branche }: A
   }
   return (
     <div className="flex flex-col gap-4">
-      {texte.title && <h3 className="oto-group-title">{texte.title}</h3>}
-      <p className="whitespace-pre-line text-sm text-ink">{texte.text}</p>
+      {texte.title && <h3 lang={texte.locale} className="oto-group-title">{texte.title}</h3>}
+      <p lang={texte.locale} className="whitespace-pre-line text-sm text-ink">{texte.text}</p>
       <CheckboxGroup legend={MOTS.accord} hint={MOTS.aCocher}>
         {texte.checks.map((une) => (
           <Checkbox key={une.id} label={une.label} checked={cochees.includes(une.id)} onChange={(evenement) => cocher(une.id, evenement.currentTarget.checked)} />

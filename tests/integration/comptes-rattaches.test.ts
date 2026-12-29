@@ -447,7 +447,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
       label: LABEL,
       space: "me",
       elsewhere: [o.org.name],
-      terms: { version: "test-1", text: "Texte", checks: [{ id: "read", label: "J'ai lu" }] },
+      terms: { version: "test-1", locale: "fr", text: "Texte", checks: [{ id: "read", label: "J'ai lu" }] },
     })
     expect([await requestsIn(o2), fake.calls.length, (await linkedRows(id)).length]).toEqual([before, 0, 1])
     // Le relier ne se fait que par le POST du bouton, de la même origine : d'une autre, refusé sans rien relier.

@@ -223,12 +223,18 @@ export const connectorConsentReturnSchema = z.object({
   error: z.string().max(200).optional(),
 })
 
-/** L'accord de la personne au texte d'un connecteur : la version qu'elle a lue, et les cases qu'elle a cochées, par leur `id`. */
-const hostedTermsAcceptanceSchema = z.object({ version: z.string().min(1).max(40), checks: z.array(z.string().max(40)).max(10) }).strict()
+/** Les langues d'un texte de l'hôte (`hostedTerms`). */
+const hostedTermsLocaleSchema = z.enum(["fr", "en"])
+export type HostedTermsLocale = z.infer<typeof hostedTermsLocaleSchema>
+
+/** L'accord de la personne au texte d'un connecteur : la version qu'elle a lue, la langue où il s'est affiché, et les cases qu'elle a cochées, par leur `id`. */
+const hostedTermsAcceptanceSchema = z
+  .object({ version: z.string().min(1).max(40), locale: hostedTermsLocaleSchema, checks: z.array(z.string().max(40)).max(10) })
+  .strict()
 export type HostedTermsAcceptance = z.input<typeof hostedTermsAcceptanceSchema>
 
-/** Le texte à accepter avant un branchement hébergé, dans la langue de la personne (`termsToAccept`) ; `title` et `button` : ceux de l'hôte, s'il en donne. */
-export type HostedTermsView = { version: string; title?: string; text: string; checks: { id: string; label: string }[]; button?: string }
+/** Le texte à accepter avant un branchement hébergé, dans la langue de la personne (`termsToAccept`) ; `locale` : la langue de ces mots, que l'accord renvoie ; `title` et `button` : ceux de l'hôte, s'il en donne. */
+export type HostedTermsView = { version: string; locale: HostedTermsLocale; title?: string; text: string; checks: { id: string; label: string }[]; button?: string }
 
 /**
  * Le branchement hébergé du compte d'une personne à un connecteur à `accountIdentity` (`startHostedLink`,

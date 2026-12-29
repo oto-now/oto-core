@@ -28,7 +28,7 @@ const terms = (version: string): HostedTerms => ({
     { id: "read", label: { fr: "J'ai lu", en: "I have read" } },
   ],
 })
-const agreed = (version: string, checks = ["own_account", "read"]) => ({ connector: CONNECTOR, terms: { version, checks } })
+const agreed = (version: string, checks = ["own_account", "read"]) => ({ connector: CONNECTOR, terms: { version, locale: "fr", checks } })
 const suite = !sqlConfigured ? `accepted terms (${SQL_SKIP_REASON})` : pending ? `accepted terms (${pendingReason([VERSION])})` : "the text to accept before a hosted connection"
 
 type Kept = { terms_version: string | null; terms_accepted_at: Date | null }
@@ -114,7 +114,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
         },
       ])
     }
-    expect((await start("lea", { connector: CONNECTOR, terms: { version: "v1", checks: ["own_account", "read"], accepted_at: "2020-01-01" } })).error?.code).toBe("invalid_arguments")
+    expect((await start("lea", { connector: CONNECTOR, terms: { version: "v1", locale: "fr", checks: ["own_account", "read"], accepted_at: "2020-01-01" } })).error?.code).toBe("invalid_arguments")
     expect(await requests("lea")).toHaveLength(0)
     expect(fake.calls).toEqual([])
   })
@@ -185,9 +185,9 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(fake.calls).toEqual([])
     expect(await requests("lea")).toHaveLength(0)
     const checks = (language: "fr" | "en") => terms("v1").checks.map(({ id, label }) => ({ id, label: label[language] }))
-    expect(await termsShown("lea")).toEqual({ version: "v1", text: "Texte v1", checks: checks("fr") })
+    expect(await termsShown("lea")).toEqual({ version: "v1", locale: "fr", text: "Texte v1", checks: checks("fr") })
     const inEnglish = { ...identity, member: { ...identity.member, profile: { ...identity.member.profile, language: "en" } } }
-    expect(await connectionStep(db, inEnglish, { connector: CONNECTOR, space: "me" }, { origin: door.origin })).toMatchObject({ terms: { version: "v1", text: "Text v1", checks: checks("en") } })
+    expect(await connectionStep(db, inEnglish, { connector: CONNECTOR, space: "me" }, { origin: door.origin })).toMatchObject({ terms: { version: "v1", locale: "en", text: "Text v1", checks: checks("en") } })
   })
 
   it("should not enable a linked account whose agreement is not of the current version, or that has none, and give the address of the page", async () => {

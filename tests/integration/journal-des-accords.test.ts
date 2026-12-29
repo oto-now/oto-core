@@ -6,6 +6,7 @@
 // l'équipe plateforme seule, tracée. L'organisation supprimée : `suppression-organisation.test.ts`. Port faux, aucun réseau.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { agreementsReadCommand, readAgreements } from "../../packages/plateforme/cli/agreements-read.mjs"
+import { deleteOrg } from "../../packages/plateforme/cli/org-delete.mjs"
 import { purgeCommand } from "../../packages/plateforme/cli/purge.mjs"
 import { disableAccount, enableAccount } from "../../packages/plateforme/server/connectors/account-changes"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
@@ -31,10 +32,10 @@ const terms = (version: string, text = "Texte\n\nsur deux « lignes »"): Hosted
   ],
   button: { fr: "Relier mon compte", en: "Connect my account" },
 })
-const agreed = (version: string) => ({ connector: CONNECTOR, terms: { version, checks: ["read", "own_account"] } })
+const agreed = (version: string) => ({ connector: CONNECTOR, terms: { version, locale: "en", checks: ["read", "own_account"] } })
 const suite = !sqlConfigured ? `journal of agreements (${SQL_SKIP_REASON})` : pending ? `journal of agreements (${pendingReason([VERSION])})` : "the journal of agreements given before a hosted connection"
 
-type Line = { id: string; user_id: string; user_email: string; org_id: string; connector: string; version: string; checks: string[]; accepted_at: Date; disconnected_at: Date | null }
+type Line = { id: string; user_id: string; user_email: string; org_id: string; connector: string; version: string; checks: string[]; locale: string; accepted_at: Date; disconnected_at: Date | null }
 
 describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   let door: ConnectorDoor
@@ -102,6 +103,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
       connector: CONNECTOR,
       version: "v1",
       checks: ["own_account", "read"],
+      locale: "en",
       accepted_at: expect.any(Date),
       disconnected_at: null,
     })
@@ -121,7 +123,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   it("should let no one rewrite a line or a text, the database administrator included, but the date of the disconnection", async () => {
     await connect("lea")
     const [{ id }] = await lines()
-    for (const change of [{ version: "v9" }, { user_email: "x@example.invalid" }, { checks: ["read"] }, { accepted_at: new Date(0) }]) {
+    for (const change of [{ version: "v9" }, { user_email: "x@example.invalid" }, { checks: ["read"] }, { locale: "fr" }, { accepted_at: new Date(0) }]) {
       expect(await codeOf(door.admin`update platform.terms_agreements set ${door.admin(change)} where id = ${id}`)).toBe("42501")
     }
     expect(await codeOf(door.admin`update platform.terms_texts set content = '{}'::jsonb where connector = ${CONNECTOR}`)).toBe("42501")
@@ -192,7 +194,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const id = await connect("claire")
     // L'accord et le compte d'une personne jetable, que rien d'autre ne tient.
     const [copy] = await door.admin<{ id: string }[]>`
-      insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks) values (${user.id}, ${user.email}, ${door.o.org.id}, ${CONNECTOR}, 'v1', '{read}') returning id`
+      insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks, locale) values (${user.id}, ${user.email}, ${door.o.org.id}, ${CONNECTOR}, 'v1', '{read}', 'en') returning id`
     await door.admin`
       insert into platform.accounts (org_id, connector, owner_kind, owner_user_id, label, mode, linked_id, terms_version, terms_accepted_at, terms_agreements)
       values (${door.o.org.id}, ${CONNECTOR}, 'user', ${user.id}, 'Compte jetable', 'reel', 'acc-gone', 'v1', now(), array[${copy.id}]::uuid[])`
@@ -235,8 +237,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const [{ id: line }] = await lines()
     const never = async (ago: string) =>
       (await door.admin<{ id: string }[]>`
-        insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks, accepted_at)
-        values (${door.o.people.paul.id}, 'p@example.invalid', ${door.o.org.id}, ${CONNECTOR}, 'v1', '{read}', now() - ${ago}::interval) returning id`)[0].id
+        insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks, locale, accepted_at)
+        values (${door.o.people.paul.id}, 'p@example.invalid', ${door.o.org.id}, ${CONNECTOR}, 'v1', '{read}', 'fr', now() - ${ago}::interval) returning id`)[0].id
     const recent = await never("29 days")
     await never("31 days")
     await endedAgo(line, "4 years 364 days")
@@ -264,11 +266,96 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     await door.admin`update platform.accounts set terms_agreements = '{}' where connector = ${CONNECTOR}`
     await door.admin`delete from platform.terms_agreements where id = ${id}`
     const [old] = await door.admin<{ id: string }[]>`
-      insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks, accepted_at)
-      values (${door.o.people.lea.id}, 'l@example.invalid', ${door.o.org.id}, ${CONNECTOR}, 'v1', '{read}', now() - interval '9 years') returning id`
+      insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks, locale, accepted_at)
+      values (${door.o.people.lea.id}, 'l@example.invalid', ${door.o.org.id}, ${CONNECTOR}, 'v1', '{read}', 'fr', now() - interval '9 years') returning id`
     await door.admin`update platform.accounts set terms_agreements = array[${old.id}]::uuid[] where connector = ${CONNECTOR}`
     await purge()
     expect((await lines()).map((line) => line.id)).toEqual([old.id])
+  })
+
+  it("should refuse an acceptance without the language shown, or in another one, and never store one", async () => {
+    for (const locale of [undefined, "de", "FR", ""]) {
+      expect((await start("lea", { connector: CONNECTOR, terms: { version: "v1", locale, checks: ["read", "own_account"] } })).error).toMatchObject({ code: "invalid_arguments", message: expect.stringContaining("locale") })
+    }
+    expect([await lines(), fake.calls]).toEqual([[], []])
+    await start("lea", agreed("v1"))
+    for (const locale of ["de", null]) {
+      const stored = door.admin`
+        insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks, locale)
+        values (${door.o.people.lea.id}, 'l@example.invalid', ${door.o.org.id}, ${CONNECTOR}, 'v1', '{read}', ${locale})`
+      expect(await codeOf(stored)).toBe(locale ? "23514" : "23502")
+    }
+  })
+
+  /** L'accord vieilli de quarante jours, sans passer par les déclencheurs : lui seul ne se réécrit pas. */
+  const aged = (id: string) =>
+    door.admin.begin(async (tx) => {
+      await tx`set local session_replication_role = replica`
+      await tx`update platform.terms_agreements set accepted_at = now() - interval '40 days' where id = ${id}`
+    })
+  /** Le compte et la personne d'une organisation jetable, sous un accord : ce que sa suppression emporte. */
+  const elsewhere = async (orgId: string, user: { id: string; email: string }) => {
+    const [line] = await door.admin<{ id: string }[]>`
+      insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks, locale)
+      values (${user.id}, ${user.email}, ${orgId}, ${CONNECTOR}, 'v1', '{read}', 'fr') returning id`
+    await door.admin`
+      insert into platform.accounts (org_id, connector, owner_kind, owner_user_id, label, mode, linked_id, terms_version, terms_accepted_at, terms_agreements)
+      values (${orgId}, ${CONNECTOR}, 'user', ${user.id}, 'Compte jetable', 'reel', ${`acc-${hex(4)}`}, 'v1', now(), array[${line.id}]::uuid[])`
+    return line.id
+  }
+  const own = async () => (await account("claire")).terms_agreements[0]
+  const off = (id: string) => door.admin`update platform.accounts set status = 'disabled' where id = ${id}`
+  const drop = (id: string) => door.admin`delete from platform.accounts where id = ${id}`
+  const replaced = (id: string, by: string | null) => door.admin`update platform.accounts set linked_id = ${by} where id = ${id}`
+
+  it.each<[string, (id: string) => Promise<string>]>([
+    ["disabled", async (id) => { const line = await own(); await off(id); return line }],
+    ["disabled by an administrator", async (id) => { const line = await own(); await door.gate("ada", `admin/accounts/${id}/disable`, {}); return line }],
+    ["deleted", async (id) => { const line = await own(); await drop(id); return line }],
+    ["disabled, then deleted", async (id) => { const line = await own(); await off(id); await drop(id); return line }],
+    ["enabled again, then deleted", async (id) => { const line = await own(); await off(id); await door.admin`update platform.accounts set status = 'active' where id = ${id}`; await drop(id); return line }],
+    ["replaced by another id", async (id) => { const line = await own(); await replaced(id, "acc-other"); return line }],
+    ["without an id any more", async (id) => { const line = await own(); await replaced(id, null); return line }],
+    ["replaced, then deleted", async (id) => { const line = await own(); await replaced(id, "acc-other"); await drop(id); return line }],
+    ["disabled, then replaced", async (id) => { const line = await own(); await off(id); await replaced(id, "acc-other"); return line }],
+    ["agreed to in place, then deleted", async (id) => {
+      register(terms("v2"))
+      expect((await door.gate("claire", "hosted-link/terms", agreed("v2"))).status).toBe(200)
+      const line = (await account("claire")).terms_agreements[1]
+      await drop(id)
+      return line
+    }],
+    ["of a member who left", async () => {
+      const line = await own()
+      await removeMember(door.people.ada.db, door.people.ada.identity, door.o.people.claire.id)
+      await door.fx.addMember(door.o.org.id, door.o.people.claire.id, { role: "member" })
+      return line
+    }],
+    ["of a person deleted from the platform", async () => {
+      const user = await door.fx.createUser({ fullName: "Partie Demain" })
+      const line = await elsewhere(door.o.org.id, user)
+      await door.admin`select platform.forget_user(${user.id})`
+      return line
+    }],
+    ["of an organisation deleted", async () => {
+      const o = await door.fx.buildReferenceOrg()
+      const line = await elsewhere(o.org.id, o.people.lea)
+      await deleteOrg({ sql: door.admin, store: null }, { slug: o.org.slug, by: staff.email, apply: true })
+      expect(await door.admin`select 1 from platform.orgs where id = ${o.org.id}`).toHaveLength(0)
+      return line
+    }],
+  ])("should never apply the thirty days to the agreement of an account that was connected, now %s: five years", async (_, then) => {
+    const line = await then(await connect("claire"))
+    await aged(line)
+    await purge()
+    const kept = (await lines()).find((row) => row.id === line)
+    expect([kept?.id, kept?.disconnected_at]).toEqual([line, expect.any(Date)])
+    await endedAgo(line, "4 years 364 days")
+    await purge()
+    expect((await lines()).map((row) => row.id)).toContain(line)
+    await endedAgo(line, "5 years 1 day")
+    await purge()
+    expect((await lines()).map((row) => row.id)).not.toContain(line)
   })
 
   it("should let neither the person, nor an administrator, nor a session of the platform team read or write the journal", async () => {
@@ -282,7 +369,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
         expect(await codeOf(db.tx((sql) => sql`update platform.terms_agreements set disconnected_at = now()`, role))).toBe("42501")
         expect(await codeOf(db.tx((sql) => sql`select * from platform.purge_terms_agreements()`, role))).toBe("42501")
       }
-      expect(await codeOf(db.tx((sql) => sql`select platform.record_terms_agreement(${door.o.org.id}, ${CONNECTOR}, 'v1', '{read}', 'x@example.invalid')`))).toBe("42501")
+      expect(await codeOf(db.tx((sql) => sql`select platform.record_terms_agreement(${door.o.org.id}, ${CONNECTOR}, 'v1', '{read}', 'fr', 'x@example.invalid')`))).toBe("42501")
       expect(await codeOf(db.tx((sql) => sql`select terms_agreements from platform.accounts`))).toBe("42501")
     }
   })

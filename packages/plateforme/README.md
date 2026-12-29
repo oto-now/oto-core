@@ -752,7 +752,7 @@ registerConnectors([messagerie.connector], {
   tout compte personnel (qui le reçoit le nomme dans `account`).
 - **Texte à accepter, obligatoire** : chaque connecteur de `hostedLinks` exige son `hostedTerms: { messagerie: { version: "2026-12",
   title?: { fr, en }, text: { fr, en }, checks: [{ id: "read", label: { fr, en } }], button?: { fr, en } } }` ; sans lui,
-  `registerConnectors` lève et **l'application ne démarre pas**. `startHostedLink` attend `terms: { version, checks }`, la
+  `registerConnectors` lève et **l'application ne démarre pas**. `startHostedLink` attend `terms: { version, locale, checks }`, la
   version courante et toutes les cases, sinon `forbidden`, raison `terms_required`, avec l'adresse de la page de connexion
   du paquet, qui montre le texte. Si vous avez votre propre écran, menez-y (`details.url`). Une
   réactivation l'exige aussi (`enableAccount(db, identity, input, { origin })`, l'origine servant à bâtir cette adresse).
@@ -763,7 +763,7 @@ registerConnectors([messagerie.connector], {
 - **Changez `version` à chaque changement d'un mot ou d'une case** : le paquet garde le texte exact de chaque version au
   premier accord donné, et refuse tout branchement (`not_enabled`, `terms_changed`) sous une version gardée dont le texte
   diffère.
-- **Preuve des accords** : une ligne par accord (personne, adresse, organisation, connecteur, version, cases, dates), gardée
+- **Preuve des accords** : une ligne par accord (personne, adresse, organisation, connecteur, version, cases, langue affichée, dates), gardée
   cinq ans après le débranchement, même si la personne ou l'organisation est supprimée ; trente jours si rien n'a été
   branché. `oto-platform journal purge`, dans votre tâche planifiée, efface à terme, sans option de plus. Pour lire :
   `oto-platform agreements read --by <email de l'équipe plateforme> --person <email ou id>` (ou `--org <slug ou id>`), tracé au

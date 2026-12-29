@@ -372,7 +372,7 @@ async function seedRows(fx: LocalFixtures, admin: TestSql, of: { b: Place; peopl
   // Un accord donné avant un branchement par la personne de B, et le texte de sa version (`20261229135000`) : aucune session ne
   // les lit, celle de cette personne comprise.
   await admin`insert into platform.terms_texts (connector, version, content) values ('mail', 'isolation', '{}'::jsonb) on conflict do nothing`
-  await admin`insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks) values (${people.b.id}, 'b@example.invalid', ${b.id}, 'mail', 'isolation', '{read}')`
+  await admin`insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks, locale) values (${people.b.id}, 'b@example.invalid', ${b.id}, 'mail', 'isolation', '{read}', 'fr')`
   // Un travail en tâche de fond de B (`20261022230000`) : écrit par le serveur seul, son résultat chiffré (un chiffré
   // factice ici : aucune session ne l'ouvre). Fini, jamais en file : la base est partagée, et `runJobs` réclame le
   // plus ancien travail en file de toute la table, celui d'un autre test compris.

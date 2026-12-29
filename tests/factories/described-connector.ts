@@ -465,7 +465,7 @@ export function fakeHostedLinks(accounts: FakeHostedAccount[] = []) {
 
 /** Le texte de test à accepter avant un branchement hébergé, exigé avec `hostedLinks`, et l'accord d'une personne qui coche tout. */
 export const HOSTED_TERMS: HostedTerms = { version: "test-1", text: { fr: "Texte", en: "Text" }, checks: [{ id: "read", label: { fr: "J'ai lu", en: "I have read" } }] }
-export const HOSTED_ACCEPTED = { version: "test-1", checks: ["read"] }
+export const HOSTED_ACCEPTED = { version: "test-1", locale: "fr" as const, checks: ["read"] }
 
 /**
  * Le connecteur de test avec un lot payant : `submit_enrichment` coûte à l'élément (`contacts` × `fields`, en `fields`),

@@ -44,8 +44,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
       values (${door.o.org.id}, ${CONNECTOR}, 'user', ${door.o.people[caller].id}, ${`Compte ${linkedId}`}, 'reel', ${linkedId}, now()) returning id`)[0].id
   const accept = (caller: Caller, body: unknown = accepting()) => door.gate(caller, "hosted-link/terms", body)
   const lines = () =>
-    door.admin<{ id: string; user_id: string; user_email: string; org_id: string; version: string; checks: string[]; accepted_at: Date; disconnected_at: Date | null }[]>`
-      select id, user_id, user_email, org_id, version, checks, accepted_at, disconnected_at from platform.terms_agreements where connector = ${CONNECTOR} order by accepted_at, id`
+    door.admin<{ id: string; user_id: string; user_email: string; org_id: string; version: string; checks: string[]; locale: string; accepted_at: Date; disconnected_at: Date | null }[]>`
+      select id, user_id, user_email, org_id, version, checks, locale, accepted_at, disconnected_at from platform.terms_agreements where connector = ${CONNECTOR} order by accepted_at, id`
   const account = async (id: string) => (await door.admin`select status, linked_id, terms_version, terms_accepted_at, terms_agreements from platform.accounts where id = ${id}`)[0]
   const serves = async (caller: Caller) => (await callFunction(door.people[caller].db, door.people[caller].identity, { function: `${CONNECTOR}.list_contacts` }, { origin: door.origin })).status
   const reminded = async (caller: Caller, list = listOwnAccounts) => (await list(door.people[caller].db, door.people[caller].identity)).filter((view) => view.connector === CONNECTOR && view.termsPending).map((view) => view.id)
@@ -95,7 +95,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const { lea } = door.o.people
     const [line, ...others] = await lines()
     expect([line, others]).toEqual([
-      { id: expect.any(String), user_id: lea.id, user_email: lea.email, org_id: door.o.org.id, version: V1, checks: HOSTED_ACCEPTED.checks, accepted_at: expect.any(Date), disconnected_at: null },
+      { id: expect.any(String), user_id: lea.id, user_email: lea.email, org_id: door.o.org.id, version: V1, checks: HOSTED_ACCEPTED.checks, locale: "fr", accepted_at: expect.any(Date), disconnected_at: null },
       [],
     ])
     expect(await account(id)).toEqual({ status: "active", linked_id: "acc-lea", terms_version: V1, terms_accepted_at: line.accepted_at, terms_agreements: [line.id] })
@@ -121,11 +121,11 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
 
   it("should refuse a missing box or another version, with the address of the page, and write nothing", async () => {
     const id = await connected("lea")
-    for (const terms of [{ version: V1, checks: [] }, { version: "test-0", checks: HOSTED_ACCEPTED.checks }]) {
+    for (const terms of [{ version: V1, locale: "fr", checks: [] }, { version: "test-0", locale: "fr", checks: HOSTED_ACCEPTED.checks }]) {
       const refused = await accept("lea", accepting(terms))
       expect([refused.status, refused.error?.details]).toEqual([403, { reason: "terms_required", refusal: "terms_required", version: V1, url: `${door.origin}/connect/${CONNECTOR}?space=me` }])
     }
-    expect((await accept("lea", { connector: CONNECTOR })).error?.code).toBe("invalid_arguments")
+    for (const terms of [undefined, { version: V1, checks: HOSTED_ACCEPTED.checks }, { ...HOSTED_ACCEPTED, locale: "de" }]) expect((await accept("lea", accepting(terms ?? null))).error?.code).toBe("invalid_arguments")
     expect([await lines(), (await account(id)).terms_version, await serves("lea")]).toEqual([[], null, "done"])
   })
 
@@ -142,6 +142,9 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect((await accept("lea")).status).toBe(200)
     const [first] = await lines()
     expect(await lines()).toHaveLength(1)
+    // La même version dans l'autre langue : la première ligne reste telle quelle.
+    expect((await accept("lea", accepting({ ...HOSTED_ACCEPTED, locale: "en" }))).status).toBe(200)
+    expect([await lines(), first.locale]).toEqual([[first], "fr"])
     const second = await connected("lea", "acc-second")
     expect(await reminded("lea")).toEqual([second])
     expect((await accept("lea")).status).toBe(200)

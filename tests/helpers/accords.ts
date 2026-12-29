@@ -12,8 +12,8 @@ export async function giveAgreement(admin: TestSql, accountId: string, terms: Ho
     select connector, ${terms.version}, ${admin.json({ text: terms.text, checks: terms.checks.map(({ id, label }) => ({ id, label })) })} from platform.accounts where id = ${accountId}
     on conflict do nothing`
   const [{ id }] = await admin<{ id: string }[]>`
-    insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks)
-    select owner_user_id, 'test@example.invalid', org_id, connector, ${terms.version}, ${terms.checks.map((check) => check.id)}::text[] from platform.accounts where id = ${accountId}
+    insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks, locale)
+    select owner_user_id, 'test@example.invalid', org_id, connector, ${terms.version}, ${terms.checks.map((check) => check.id)}::text[], 'fr' from platform.accounts where id = ${accountId}
     returning id`
   await admin`update platform.accounts set terms_version = ${terms.version}, terms_accepted_at = now(), terms_agreements = array[${id}]::uuid[] where id = ${accountId}`
   return id

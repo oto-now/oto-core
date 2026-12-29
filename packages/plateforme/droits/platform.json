@@ -998,7 +998,7 @@
     "platform.record_account_probe(uuid,boolean,text,text,jsonb)": {
       "platform_server": ["EXECUTE"]
     },
-    "platform.record_terms_agreement(uuid,text,text,text[],text)": {
+    "platform.record_terms_agreement(uuid,text,text,text[],text,text)": {
       "platform_server": ["EXECUTE"]
     },
     "platform.release_orphan_hosted_accounts()": {},

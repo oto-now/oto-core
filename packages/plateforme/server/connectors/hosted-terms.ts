@@ -4,7 +4,7 @@
 // (`platform.terms_agreements`, § Journal des accords), avec le texte exact de sa version, dans la transaction de la
 // demande ; la demande, puis le compte, y renvoient. Un compte déjà branché sous une autre version continue de servir :
 // l'accord se redemande à la reconnexion et à la réactivation. Module à part, pour garder `hosted-link.ts` à sa taille.
-import type { HostedTermsView } from "../../schemas/connectors"
+import type { HostedTermsAcceptance, HostedTermsLocale, HostedTermsView } from "../../schemas/connectors"
 import type { DeclaredAccess } from "../catalog/connector-source"
 import type { PlatformDb } from "../db"
 import { inTransaction, PlatformError } from "../errors"
@@ -17,8 +17,8 @@ import { termsContent, type HostedTerms, type HostedTermsText } from "./hosted-t
 
 /** Un accord déjà gardé, que porte un compte de la personne : sa ligne, et sa date telle que la base l'écrit. */
 export type KeptAgreement = { id: string; acceptedAt: string }
-/** Ce sous quoi un branchement part : un accord déjà gardé (`kept`), ou les cases que la personne vient de cocher. */
-export type TermsAcceptance = { kept: KeptAgreement; checks?: undefined } | { kept?: undefined; checks: string[] }
+/** Ce sous quoi un branchement part : un accord déjà gardé (`kept`), ou les cases que la personne vient de cocher et la langue du texte affiché. */
+export type TermsAcceptance = { kept: KeptAgreement; checks?: undefined } | { kept?: undefined; checks: string[]; locale: HostedTermsLocale }
 
 /** Un connecteur et le texte qu'il exige. */
 type WithTerms = DeclaredAccess & { hostedTerms: HostedTerms }
@@ -48,9 +48,11 @@ export async function termsToAccept(db: PlatformDb, identity: Identity, declared
   const { name } = declared.definition
   const connected = (await pendingTerms(db, identity, [name])).some((account) => account.status === "active")
   if (!connected && (await carried(db, identity, name, terms.version))) return null
-  const said = (text: HostedTermsText) => text[preferredLanguage(identity) === "fr" ? "fr" : "en"]
+  const locale: HostedTermsLocale = preferredLanguage(identity) === "fr" ? "fr" : "en"
+  const said = (text: HostedTermsText) => text[locale]
   const view = {
     version: terms.version,
+    locale,
     ...(terms.title ? { title: said(terms.title) } : {}),
     text: said(terms.text),
     checks: terms.checks.map(({ id, label }) => ({ id, label: said(label) })),
@@ -78,10 +80,10 @@ export function termsRequired(origin: string | undefined, { name, label }: { nam
 export async function requireTerms(
   where: { db: PlatformDb; identity: Identity; origin: string },
   declared: WithTerms,
-  given: { version: string; checks: string[] } | undefined,
+  given: HostedTermsAcceptance | undefined,
 ): Promise<TermsAcceptance> {
   const { definition, hostedTerms: terms } = declared
-  if (given && given.version === terms.version && terms.checks.every((check) => given.checks.includes(check.id))) return { checks: terms.checks.map((check) => check.id) }
+  if (given && given.version === terms.version && terms.checks.every((check) => given.checks.includes(check.id))) return { checks: terms.checks.map((check) => check.id), locale: given.locale }
   const kept = given ? null : await carried(where.db, where.identity, definition.name, terms.version)
   if (kept) return { kept }
   throw termsRequired(where.origin, definition, terms)
@@ -106,7 +108,7 @@ export async function agreementOf(sql: Tx, identity: Identity, declared: WithTer
   }
   if (acceptance.kept) return acceptance.kept.id
   const [{ id }] = await sql<{ id: string }[]>`
-    select platform.record_terms_agreement(${identity.org.id}::uuid, ${definition.name}, ${terms.version}, ${acceptance.checks}::text[], ${identity.user.email}) as id`
+    select platform.record_terms_agreement(${identity.org.id}::uuid, ${definition.name}, ${terms.version}, ${acceptance.checks}::text[], ${acceptance.locale}, ${identity.user.email}) as id`
   return id
 }
 

@@ -110,8 +110,8 @@ describe.skipIf(!sqlConfigured || privatePending)(name(SUITE), () => {
     // Un accord donné avant un branchement : lui seul survit à l'organisation, jusqu'à son terme.
     await admin`insert into platform.terms_texts (connector, version, content) values ('mail', ${TERMS_VERSION}, '{}'::jsonb) on conflict do nothing`
     await admin`
-      insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks)
-      values (${claire.id}, ${claire.email}, ${org.org.id}, 'mail', ${TERMS_VERSION}, '{read}')`
+      insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks, locale)
+      values (${claire.id}, ${claire.email}, ${org.org.id}, 'mail', ${TERMS_VERSION}, '{read}', 'fr')`
     await admin`
       insert into platform.sim_outbox (org_id, account_id, connector, function, payload, created_by)
       values (${org.org.id}, ${account}, 'mail', 'mail.create_draft', ${admin.json({ to: "x@example.invalid" })}, ${claire.id})`
