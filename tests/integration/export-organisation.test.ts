@@ -342,7 +342,7 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
       "Les arguments n’y sont pas, car ils peuvent citer un contenu privé.",
       "Une page partagée sans avoir changé d’adresse garde les lectures du temps où elle était privée : rien ne date ce partage.",
       "`connector_sends` : les envois faits depuis un compte personnel, que seules les personnes concernées peuvent lire.",
-      "`terms_agreements` : la preuve des accords donnés avant de brancher un compte",
+      "`terms_agreements` : la preuve des accords donnés avant de relier un compte ou une clé : elle contient l’adresse de la personne et son identifiant, le texte accepté, les cases cochées, la langue et les dates. L’éditeur du service la garde comme preuve, pendant la durée indiquée dans sa politique de confidentialité ; la personne peut en demander une copie",
       "Il ne porte aucun montant : vos factures se téléchargent à part.",
     ]) expect(notice).toContain(said)
     expect(notice.trimEnd().split("\n").at(-1)).toBe("Ce dossier contient des données personnelles : noms, adresses, activité de vos membres. Gardez-le en lieu sûr et limitez qui peut l’ouvrir. Vos factures se téléchargent à part. Une question, ou un manque : contact@example.test.")

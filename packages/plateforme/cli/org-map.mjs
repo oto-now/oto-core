@@ -41,7 +41,7 @@ const WHY = {
   size: 'taille d’une demande ou d’une réponse, qui renseigne sur un contenu que son lecteur n’ouvre pas',
   personal: 'peut désigner le compte personnel de quelqu’un',
   device: 'appareil ou logiciel d’une personne',
-  agreement: 'accord donné par une personne avant de relier son compte ; elle seule peut en demander une copie',
+  agreement: 'accord donné par une personne avant de relier son compte ou une clé ; cette personne peut en demander une copie',
 }
 
 /** @param {string} reason @param {string} names */
@@ -184,7 +184,7 @@ export const LEFT = {
   connector_consents: 'jetons à usage unique, dix minutes',
   hosted_link_requests: 'jetons à usage unique, une heure',
   connector_sends: 'les envois faits depuis un compte personnel, que seules les personnes concernées peuvent lire',
-  terms_agreements: 'la preuve des accords donnés avant de brancher un compte : elle porte l’adresse d’une personne, et l’équipe qui exploite le service la garde jusqu’à son terme',
+  terms_agreements: 'la preuve des accords donnés avant de relier un compte ou une clé : elle contient l’adresse de la personne et son identifiant, le texte accepté, les cases cochées, la langue et les dates. L’éditeur du service la garde comme preuve, pendant la durée indiquée dans sa politique de confidentialité ; la personne peut en demander une copie',
   account_share_proofs: 'la trace des partages d’un compte supprimé, que l’équipe qui exploite le service garde avec l’accord de sa personne',
   upload_tickets: 'jetons à usage unique, quinze minutes',
   pseudonym_orgs: 'le sel de la pseudonymisation, un secret',
