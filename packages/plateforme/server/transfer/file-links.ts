@@ -47,8 +47,9 @@ function closings(line: string): Map<number, number> {
 
 /**
  * La cible d'un `(…)` et la position qui suit sa parenthèse : `<cible>`, ou une cible sans blanc aux parenthèses
- * équilibrées, puis un titre facultatif entre guillemets. Une lecture s'arrête au `[` ou au `<` suivant : deux liens ne
- * relisent jamais la même suite.
+ * équilibrées, puis un titre facultatif entre guillemets. Une cible sans chevrons s'arrête au crochet suivant, ouvrant ou
+ * fermant, une cible entre chevrons au `<` suivant, un titre à son guillemet : une suite n'est relue que par un nombre fixe
+ * de liens. Un nom de fichier à crochets s'écrit entre chevrons ou encodé.
  */
 function destination(line: string, from: number): { end: number; raw: string } | null {
   let at = from
@@ -58,7 +59,7 @@ function destination(line: string, from: number): { end: number; raw: string } |
     if (line[at] !== ">") return null
     raw = line.slice(from + 1, at++)
   } else {
-    for (let depth = 0; at < line.length && line[at] !== "[" && !/\s/.test(line[at]); at++) {
+    for (let depth = 0; at < line.length && line[at] !== "[" && line[at] !== "]" && !/\s/.test(line[at]); at++) {
       if (line[at] === "(") depth++
       else if (line[at] === ")" && depth-- === 0) break
     }

@@ -131,14 +131,34 @@ describe("file links in node.check", () => {
 })
 
 describe("hostile Markdown", () => {
-  it("should read million-character bracket lines in linear time", () => {
-    const timeOf = (text: string) => { const start = performance.now(); rewriteFileLinks(text, () => null, () => {}); return performance.now() - start }
-    for (const hostile of [(size: number) => "[".repeat(size), (size: number) => "[a](".repeat(size / 4), (size: number) => "[a](<".repeat(size / 5), (size: number) => `[a](x "`.repeat(size / 7), (size: number) => "[[a".repeat(size / 3), (size: number) => `[a](${"(".repeat(size)}`]) {
-      timeOf(hostile(250_000))
-      const quarter = Math.min(timeOf(hostile(250_000)), timeOf(hostile(250_000)))
-      const whole = Math.min(timeOf(hostile(1_000_000)), timeOf(hostile(1_000_000)))
-      expect(whole < 1_000 || whole / quarter < 10, `${whole.toFixed(0)} ms`).toBe(true)
+  /** `count` fois la suite `end`, précédée d'autant de crochets ouvrants qu'elle en ferme : `size` caractères environ. */
+  const nested = (end: string) => (size: number) => {
+    const count = size / (end.length + 1)
+    return `${"[".repeat(count)}a${end.repeat(count)}`
+  }
+  const repeated = (part: string) => (size: number) => part.repeat(size / part.length)
+  const hostile: Record<string, (size: number) => string> = {
+    ...Object.fromEntries(["[", "[a](", "[a](<", '[a](x "', "[[a"].map((part) => [`repeated ${part}`, repeated(part)])),
+    ...Object.fromEntries(["](", "](x", "](<", "](<x", '](x "', "](x '", "](x ", "](()"].map((end) => [`nested ${end}`, nested(end)])),
+    "one open target": (size) => `[a](${"(".repeat(size)}`,
+    "closed brackets, then a long target": (size) => `${"[".repeat(size / 3)}a${"]".repeat(size / 3)}(${"x".repeat(size / 3)}`,
+  }
+
+  it.each(Object.entries(hostile))("should read a million-character line in linear time: %s", (_, textOf) => {
+    const timeOf = (text: string) => {
+      const start = performance.now()
+      rewriteFileLinks(text, () => null, () => {})
+      return performance.now() - start
     }
+    timeOf(textOf(250_000))
+    const quarter = Math.min(timeOf(textOf(250_000)), timeOf(textOf(250_000)))
+    const whole = Math.min(timeOf(textOf(1_000_000)), timeOf(textOf(1_000_000)))
+    expect(whole < 1_000 || whole / quarter < 10, `${whole.toFixed(0)} ms`).toBe(true)
+  })
+
+  it("should read a file name with brackets between angle brackets or encoded only, and leave a malformed line as written", () => {
+    const read = (text: string) => rewriteFileLinks(text, (target) => (target === "a[1].md" ? "p/a" : null), () => {})
+    expect([read("[t](<a[1].md>)"), read("[t](a%5B1%5D.md)"), read("[t](a[1].md)")]).toEqual(["[[p/a|t]]", "[[p/a|t]]", "[t](a[1].md)"])
     const malformed = "[a](".repeat(1_000)
     expect(rewriteFileLinks(malformed, () => "path", () => {})).toBe(malformed)
   })
