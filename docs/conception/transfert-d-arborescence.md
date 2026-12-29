@@ -127,7 +127,7 @@ Un arbre importé porte la date et l'auteur de l'import. Quand un espace entier 
 - L'export ne contient que ce que la personne lit ; l'import écrit par `writeNode` et `table.write`, sous les droits de la personne à la destination, chaque refus décidé par le service.
 - L'URL d'export est une capacité : quiconque la tient lit l'export pendant une heure. Elle n'est pas journalisée (le journal ne garde d'un résultat que des nombres) ; `source_url` est masquée au journal par son nom ([dépôt par lien](depot-par-lien.md)).
 - Le téléchargement d'une adresse choisie par l'appelant passe par les gardes de `fetchSource` ; un fichier joint n'est lu qu'après la vérification de lecture sur sa page, et un fichier d'une autre organisation répond `not_found`.
-- Un ZIP n'est décompressé que pour ses `.md` et `.csv`, 100 Mo au plus en tout, comptés à la taille qu'il déclare (chaque tampon a cette taille) : une bombe de décompression est refusée (`too_large`) avant de remplir la mémoire.
+- Un ZIP n'est décompressé que pour ses `.md` et `.csv`, après contrôle de ce qu'il annonce (`server/transfer/zip.ts`) : 65 535 entrées, toutes comptées, 4 000 `.md` et `.csv`, 100 dossiers l'un dans l'autre, 2 048 caractères par chemin, 100 Mo de texte en tout, aucun octet partagé entre deux fichiers. Chacun se décompresse dans la taille qu'il déclare ; un autre compte refuse l'archive, et un texte n'est jamais coupé. Les nœuds, dossiers compris, se comptent avant la lecture des textes.
 - Le curseur `continue_from` est forgeable : une place qu'il retient n'est reprise que si elle est un enfant direct du parent, et toute écriture repasse par les droits.
 
 ## Écart avec le code
@@ -153,3 +153,4 @@ Aucune à ce jour.
 - 2026-12-28 : sans `space`, un arbre importé sous un dossier de Tout le monde va dans le Privé de son auteur, et la réponse le dit ; `space: "everyone"` l'ouvre à l'organisation — décidé par JB (source : #468).
 - 2026-12-28 : dates et auteur d'origine dans deux tables à part, `take_over` réservé à un administrateur, dits « d'origine » à l'écran — décidé par JB, accord d'Alexis pour la migration (source : #472).
 - 2026-12-28 : une page réimportée réutilise ses fichiers déjà joints de même nom et de mêmes octets — proposé, à valider à la revue.
+- 2026-12-29 : bornes d'un ZIP contrôlées avant de le décompresser, dossiers relevés en une passe — proposé, à valider à la revue.
