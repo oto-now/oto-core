@@ -182,6 +182,12 @@ ADDED.push("platform_orgs_select_none", "former_platform_staff_select_none", "st
 // Les jetons de confirmation déjà pris (`20261229133900`) : une lecture fermée (`false`) ; ses trois fonctions, au rôle du serveur,
 // la touchent seules.
 ADDED.push("confirmation_uses_select_none")
+// Le journal des accords donnés avant un branchement et ses textes (`20261229135000`) : deux lectures fermées (`false`) ;
+// écrits par ses fonctions au rôle du serveur, lus par `oto-platform agreements read` sur la connexion d'administration.
+ADDED.push("terms_texts_select_none", "terms_agreements_select_none")
+// Les envois depuis un compte hébergé (`20261229135500`) : une session ne lit que ceux de sa personne ; écrits par ses
+// fonctions au rôle du serveur.
+ADDED.push("connector_sends_select_own")
 
 /** Portée plateforme : les seules policies où `is_staff()` reste (HN-E01S08-3). */
 const PLATFORM_SCOPE = [

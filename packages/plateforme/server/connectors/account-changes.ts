@@ -5,6 +5,7 @@
 import { disableAccountSchema, type AccountView } from "../../schemas"
 import { updateAccountSchema } from "../../schemas/connectors"
 import { ACCOUNT_LEVELS } from "../access"
+import { declaredConnector } from "../catalog/connector-source"
 import type { PlatformDb } from "../db"
 import { fromDatabaseError, inTransaction, invalidInput, isUniqueViolation, PlatformError } from "../errors"
 import type { Identity } from "../identity"
@@ -17,6 +18,8 @@ import { accountOwner, accountRows, type AccountRow } from "./account-rows"
 import { accountView, labelTaken, managedAccount, summary, type AccountSummary } from "./accounts"
 import { openConnectorForAccount } from "./activations"
 import { closedConnector } from "./adoption"
+import { termsLapsed, termsRequired } from "./hosted-terms"
+import { disconnectUnsharedAccount } from "./unshared-accounts"
 import { holdsSeatIn, seatRequired, seatsMaxIn } from "./seat-guard"
 
 /**
@@ -24,7 +27,8 @@ import { holdsSeatIn, seatRequired, seatsMaxIn } from "./seat-guard"
  * administrateur d'un compte d'organisation, propriétaire d'un compte personnel), décidé avant
  * l'écriture. Inconnu ou invisible (niveau 0) : `not_found`. Déjà désactivé : rien n'est écrit. Une
  * écriture qui ne rend aucune ligne après la décision est un conflit (HN-E01S07-6). L'état d'un compte ne s'écrit
- * que sous le rôle du serveur.
+ * que sous le rôle du serveur. Un compte jamais partagé d'un autre, que l'administrateur ne gère pas mais débranche :
+ * `disconnectUnsharedAccount`.
  */
 export async function disableAccount(
   db: PlatformDb,
@@ -34,6 +38,8 @@ export async function disableAccount(
   const parsed = disableAccountSchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
   const id = parsed.data.account_id
+  const unshared = await disconnectUnsharedAccount(db, identity, id)
+  if (unshared) return { ...summary(unshared), status: "disabled" }
   const row = await managedAccount(db, identity, id, { service: "disableAccount", gesture: "Disabling" })
   if (row.status !== "disabled") {
     const updated = await inTransaction(
@@ -217,9 +223,11 @@ export async function capacityGuard(sql: Tx, capacity: PersonalCapacity): Promis
  * (`forbidden`), pas désactivé (`conflict`, `not_disabled`), sans siège valide (`forbidden`, `seat_required`), source de
  * limites qui répond sans `host_seats_max` pour un connecteur à sièges, pour un compte relié chez le tiers (`internal`,
  * rien n'est écrit ; un compte jamais relié se réactive). Un compte relié sort de la file des identifiants à supprimer
- * chez le tiers (`keepHostedAccount`). Écrit sous le rôle du serveur.
+ * chez le tiers (`keepHostedAccount`). Un compte relié dont l'accord gardé n'est pas à la version courante du texte de
+ * l'hôte, ou qui n'en garde aucun, ne se réactive pas (`forbidden`, `terms_required`) : sa personne accepte le texte et
+ * reconnecte, à l'adresse que donne le refus (`details.url`, bâtie sur `options.origin`). Écrit sous le rôle du serveur.
  */
-export async function enableAccount(db: PlatformDb, identity: Identity, input: unknown): Promise<AccountView> {
+export async function enableAccount(db: PlatformDb, identity: Identity, input: unknown, options: { origin?: string } = {}): Promise<AccountView> {
   const parsed = disableAccountSchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
   const id = parsed.data.account_id
@@ -230,6 +238,7 @@ export async function enableAccount(db: PlatformDb, identity: Identity, input: u
   const owner = accountOwner(row)
   const scope: LimitScope = { db, identity, limits: await orgLimits(identity.org) }
   const connectors = await connectorScopeFor(db, identity, row.connector)
+  const terms = declaredConnector(row.connector)?.accesses[0].hostedTerms ?? null
   const enabled = await inTransaction(
     db,
     "enableAccount: accounts update",
@@ -237,6 +246,7 @@ export async function enableAccount(db: PlatformDb, identity: Identity, input: u
       const opened = await openConnectorForAccount(sql, identity, row.connector, connectors)
       if (opened !== "open") return opened
       if ((await reactivationRefusal(sql, scope, { id, connector: row.connector, owner, served: connectors.secretOrigin(row.connector) })) === "seatless") return { seatless: true as const }
+      if (terms && (await termsLapsed(sql, id, terms))) return { lapsed: terms }
       await keepHostedAccount(sql, id)
       return sql`update platform.accounts set status = 'active' where id = ${id} and status = 'disabled' returning id`
     },
@@ -244,6 +254,7 @@ export async function enableAccount(db: PlatformDb, identity: Identity, input: u
   )
   if (typeof enabled === "string") throw await closedConnector(db, identity, row.connector, enabled)
   if ("seatless" in enabled) throw await seatRequired(db, identity, row.connector)
+  if ("lapsed" in enabled) throw termsRequired(options.origin, { name: row.connector, label: declaredConnector(row.connector)?.definition.label ?? row.connector }, enabled.lapsed)
   // Aucune ligne après la décision : le compte a changé entre la lecture et l'écriture.
   if (enabled.length === 0) {
     console.error(`[platform] enableAccount: no row written for account ${id}`)

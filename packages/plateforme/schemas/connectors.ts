@@ -223,13 +223,31 @@ export const connectorConsentReturnSchema = z.object({
   error: z.string().max(200).optional(),
 })
 
+/** Les langues d'un texte de l'hôte (`hostedTerms`). */
+const hostedTermsLocaleSchema = z.enum(["fr", "en"])
+export type HostedTermsLocale = z.infer<typeof hostedTermsLocaleSchema>
+
+/** L'accord de la personne au texte d'un connecteur : la version qu'elle a lue, la langue où il s'est affiché, et les cases qu'elle a cochées, par leur `id`. */
+const hostedTermsAcceptanceSchema = z
+  .object({ version: z.string().min(1).max(40), locale: hostedTermsLocaleSchema, checks: z.array(z.string().max(40)).max(10) })
+  .strict()
+export type HostedTermsAcceptance = z.input<typeof hostedTermsAcceptanceSchema>
+
+/** Le texte à accepter avant un branchement hébergé, dans la langue de la personne (`termsToAccept`) ; `locale` : la langue de ces mots, que l'accord renvoie ; `title` et `button` : ceux de l'hôte, s'il en donne. */
+export type HostedTermsView = { version: string; locale: HostedTermsLocale; title?: string; text: string; checks: { id: string; label: string }[]; button?: string }
+
 /**
  * Le branchement hébergé du compte d'une personne à un connecteur à `accountIdentity` (`startHostedLink`,
  * `POST hosted-link`) : le connecteur et l'écran de l'hôte où revenir, sans accès (un compte rattaché ne se sert qu'à
- * un connecteur à un seul accès).
+ * un connecteur à un seul accès) ; `terms`, l'accord au texte que l'hôte déclare pour lui.
  */
-export const hostedLinkSchema = z.object({ connector: connectorNameSchema, return_to: returnPathSchema.optional() }).strict()
+export const hostedLinkSchema = z
+  .object({ connector: connectorNameSchema, return_to: returnPathSchema.optional(), terms: hostedTermsAcceptanceSchema.optional() })
+  .strict()
 export type HostedLinkInput = z.input<typeof hostedLinkSchema>
+
+/** L'accord au texte de l'hôte pour ses propres comptes déjà branchés (`acceptHostedTerms`, `POST hosted-link/terms`) : aucun compte ne s'y nomme. */
+export const hostedTermsAgreementSchema = z.object({ connector: connectorNameSchema, terms: hostedTermsAcceptanceSchema }).strict()
 
 /**
  * Le retour du branchement hébergé (`GET hosted-link/callback`) : la demande, que le paquet a mise dans l'adresse de
@@ -325,6 +343,8 @@ export type OrgConnector = {
    * connecteur simulé (`mail`), `["reel"]` pour tout autre ; un autre mode est refusé (`unavailable_in_v1`).
    */
   accountModes: AccountMode[]
+  /** `true` : ses comptes sont personnels et ne se partagent jamais ; l'écran ne propose aucun partage. Absent sinon. */
+  accountsNeverShared?: true
 }
 
 /**
@@ -424,6 +444,12 @@ export type AccountView = {
    * chacun), le compte est à remplacer ; `origin` : une adresse a changé, la clé est à ressaisir ou le compte à reconnecter.
    */
   outdated?: "mode" | "origin"
+  /** `true` : le compte ne se partage jamais (`OrgConnector.accountsNeverShared`), seule sa personne s'en sert. Absent sinon. */
+  neverShared?: true
+  /** `true` : le compte de l'appelant sert sans accord à la version courante du texte de l'hôte, à accepter sur la page de connexion. Absent sinon, et sur le compte d'un autre. */
+  termsPending?: true
+  /** `true` : le compte est celui de l'appelant et son connecteur envoie des messages directs ; ses envois se lisent (`GET connector-sends/<connecteur>`). Absent sinon. */
+  sends?: true
   /** La raison d'un état `error` : un consentement à reconnecter. */
   statusReason?: string | null
   /** La marque du compte, sa raison et sa date : la clé refusée ou les crédits épuisés ; `null` : aucune. */
@@ -438,6 +464,28 @@ export type AccountView = {
    */
   lastProbe: AccountProbe | null
 }
+
+/** La garde d'un envoi dans la liste de sa personne, en jours : `purge_connector_sends` efface au-delà. */
+export const SENDS_KEPT_DAYS = 90
+
+/**
+ * Un envoi depuis un compte hébergé, que l'API ne rend qu'à la personne qui tient le compte ; jamais son texte. `account` : `null`
+ * s'il est supprimé ; `target` : la conversation ou le destinataire, tel que l'appel l'a nommé, `null` si la fonction n'en
+ * nomme pas ; `messageId` : `null` si le service ne l'a pas donné ; `unreadable` : ce qui est gardé mais ne se déchiffre plus,
+ * alors `null` lui aussi, absent sinon ; `result` : envoyé, refusé, ou d'issue inconnue (il a pu partir).
+ */
+export type SendView = {
+  id: string
+  at: string
+  account: { id: string; label: string } | null
+  function: string
+  target: string | null
+  messageId: string | null
+  result: "sent" | "refused" | "uncertain"
+  unreadable?: ("target" | "messageId")[]
+}
+
+export type SendsPage = { sends: SendView[]; nextCursor: string | null }
 
 /**
  * Le compte personnel d'un membre parti, tel que le voit l'administrateur, qui le supprime ou en retire les partages sans
@@ -454,6 +502,24 @@ export type DepartedAccountView = {
   status: AccountView["status"]
   ownerLeft: true
   shares: { ruleId: string; subject: { kind: "org" | "team" | "user"; name: string }; level: AccountLevelName }[]
+}
+
+/**
+ * Le compte d'un autre pour un connecteur dont les comptes ne se partagent jamais, tel que le voit l'administrateur, qui le
+ * débranche sans le lire ni s'en servir (`GET admin/accounts/unshared`) : ni secret, ni réglages, ni description, ni
+ * partages. `owner` : la personne (`name`, son nom dans l'annuaire) ; un compte d'équipe ou d'organisation créé avant la
+ * marque, qui ne sert plus à personne, dit son genre et le nom de l'équipe.
+ */
+export type UnsharedAccountView = {
+  id: string
+  label: string
+  connector: string
+  /** L'accès qui ouvre le compte, pour un connecteur à plusieurs accès ; absent pour un connecteur à un seul. */
+  access?: string
+  status: AccountView["status"]
+  owner: { kind: "org" | "team" | "user"; name: string | null }
+  /** La date de création du compte (ISO 8601). */
+  createdAt: string
 }
 
 /**
@@ -556,6 +622,10 @@ export type ConnectionStepView =
       application?: { state: "missing" | "stale"; url: string; administrators: { name: string }[] }
       /** Les autres organisations où le compte hébergé est déjà relié : leur nom, `null` quand la personne ne le lit plus. */
       elsewhere?: (string | null)[]
+      /** Le texte à accepter avant de partir ; absent : rien à accepter, ou version courante déjà acceptée. */
+      terms?: HostedTermsView
+      /** Le compte de la personne est déjà branché et sert : le texte s'accepte sans repasser chez le tiers (`POST hosted-link/terms`). */
+      connected?: true
       others?: ConnectAccessChoice[]
     }
   | {

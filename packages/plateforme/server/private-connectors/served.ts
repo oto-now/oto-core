@@ -39,7 +39,7 @@ const kept = new Map<string, Map<string, Kept>>()
  * L'application OAuth d'un connecteur privé est celle de son organisation, ou celle que l'hôte lui fournit, lue à chaque usage (`application.ts`) : gardée
  * ici avec la version, une application remplacée ou retirée continuerait de servir sur les autres processus.
  */
-const GUARDED = { application: null, hostCredentials: null, hostedLinks: null, guarded: true as const }
+const GUARDED = { application: null, hostCredentials: null, hostedLinks: null, hostedTerms: null, guarded: true as const }
 
 /** L'adresse de `addressesOf` vers laquelle un secret ne part jamais : le logo, lu sans secret (et jamais lu pour un connecteur privé). */
 const UNBOUND_PLACES = new Set(["connector.logo_domain"])

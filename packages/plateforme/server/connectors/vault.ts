@@ -5,7 +5,7 @@
 // les refus du coffre en erreurs du paquet. Pas de Supabase Vault : le paquet reste portable sur un Postgres nu (ADR-012).
 // Rotation : un chiffré se lit sous la clé courante ou sous `PLATFORM_VAULT_KEY_PREVIOUS` ; tout chiffrement et toute
 // empreinte (HMAC) se font sous la clé courante seule. Aucune empreinte n'est durable : un jeton de confirmation vit dix
-// minutes et l'empreinte de son appel une heure, une preuve PKCE le temps d'un consentement, l'empreinte d'un travail le temps qu'il court. Un travail identique
+// minutes et l'empreinte de son appel une heure, celle d'un destinataire sert vingt-quatre heures aux plafonds d'envoi, une preuve PKCE le temps d'un consentement, l'empreinte d'un travail le temps qu'il court. Un travail identique
 // en cours au moment de la bascule n'est plus dédoublonné une fois : son empreinte se recalcule sous la nouvelle clé.
 import { createHmac } from "node:crypto"
 import { open, openCredential, parseVaultKey, readVaultKeys, seal, sealCredential, TOKEN_COLUMN, VAULT_KEY_VARIABLE, VaultError } from "../../cli/vault.mjs"
@@ -102,13 +102,32 @@ export function encryptJobText(subject: string, column: string, text: string, en
 
 /** Le texte d'un travail ; illisible (autre clé, autre travail, autre colonne), panne de l'hôte, sans le chiffré au log. */
 export function decryptJobText(subject: string, column: string, ciphertext: string, env: Env = process.env): string {
+  const text = openedText({ what: "job", subject, column }, ciphertext, env)
+  if (text === null) throw new PlatformError("internal", "Internal error.")
+  return text
+}
+
+/** Le chiffré d'un texte d'un envoi (`connector_sends`) : son destinataire ou l'identifiant du message, lié à sa ligne et à `column`. */
+export function encryptSendText(sendId: string, column: SendColumn, text: string, env: Env = process.env): string {
+  return seal(vaultKey(env), sendId, column, text)
+}
+
+/** Le texte d'un envoi ; `null` : illisible, dit au log sans le chiffré. Sans clé de coffre, panne de l'hôte. */
+export function decryptSendText(sendId: string, column: SendColumn, ciphertext: string, env: Env = process.env): string | null {
+  return openedText({ what: "send", subject: sendId, column }, ciphertext, env)
+}
+
+type SendColumn = "target_ciphertext" | "message_ciphertext"
+
+/** Le texte en clair ; `null` : illisible, avec une ligne au log qui nomme la ligne et la colonne, jamais une valeur. */
+function openedText({ what, subject, column }: { what: "job" | "send"; subject: string; column: string }, ciphertext: string, env: Env): string | null {
   const keys = decryptionKeys(env)
   try {
     return open(keys, subject, column, ciphertext).text
   } catch (error) {
     if (!(error instanceof VaultError)) throw error
-    console.error(`[platform] vault: ${column} of job ${subject} unreadable (another key, another job or an unknown format)`)
-    throw new PlatformError("internal", "Internal error.")
+    console.error(`[platform] vault: ${column} of ${what} ${subject} unreadable (another key, another ${what} or an unknown format)`)
+    return null
   }
 }
 
@@ -141,4 +160,12 @@ export function decryptApplicationSecret(connectorId: string, ciphertext: string
  */
 export function jobDigest(text: string, env: Env = process.env): string {
   return createHmac("sha256", vaultKey(env)).update(`job/${text}`, "utf8").digest("base64url")
+}
+
+/**
+ * Les empreintes d'un destinataire d'envoi (`send-limits.ts`) par la clé de l'hôte (HMAC-SHA-256, préfixe `send/`), sous la
+ * clé courante d'abord, puis sous la précédente : une rotation n'oublie pas les envois des dernières vingt-quatre heures.
+ */
+export function sendDigests(text: string, env: Env = process.env): string[] {
+  return decryptionKeys(env).map((key) => createHmac("sha256", key).update(`send/${text}`, "utf8").digest("base64url"))
 }

@@ -23,6 +23,16 @@ export const CONNEXION_D_UN_CONNECTEUR = {
   relier: (outil: string) => `Relier mon compte ${outil}`,
   /** Une organisation où le compte est relié, dont la personne ne lit plus le nom (elle l'a quittée). */
   autreOrganisation: "une autre organisation",
+  /** Le texte de l'hôte à accepter avant de partir chez le tiers. */
+  accord: "Votre accord",
+  aCocher: "Cochez chaque case pour continuer.",
+  /** Le compte déjà branché, qui sert sans l'accord au texte courant : accepter ne reconnecte rien. */
+  dejaBranche: (outil: string) => `Votre compte ${outil} est déjà connecté et continue de servir. Lisez ce texte et acceptez-le : vous n'aurez rien à reconnecter.`,
+  accepter: "Accepter",
+  accordEnregistre: "Votre accord est enregistré.",
+  rienAReconnecter: (outil: string) => `Votre compte ${outil} reste connecté.`,
+  texteRemplace: "Ce texte vient de changer. Rechargez la page pour lire le nouveau.",
+  plusDeCompte: "Votre compte n'est plus connecté : il n'y a rien à accepter. Rechargez la page.",
   reessayer: "Réessayer",
   cle: (outil: string) => `Collez la clé de ${outil} ; elle part chiffrée, et ne se réaffiche jamais.`,
   cleDuCompte: (outil: string, compte: string) =>

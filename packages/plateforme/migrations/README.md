@@ -1033,6 +1033,34 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
      le nœud pour y joindre un fichier, comme `files_delete_member` pour l'en retirer ; un fichier en transit ne change pas.
      Additive : le paquet précédent marche avec. Rien à relancer avant ni après. Rollback dans le fichier.
 
+- `20261229134000_platform_debranchement_d_un_compte.sql` (droits d'accès, § Compte jamais partagé) : la fonction
+  `platform.disconnect_account(uuid)`, `security definer`, réservée au rôle du serveur : un administrateur de
+  l'organisation du compte le passe à `disabled` sans le lire ni le gérer ; rend `false` à tout autre. Le service ne l'appelle que pour un connecteur `accountsNeverShared`. Additive : aucune table,
+  colonne ni ligne changée ; le paquet d'avant ne l'appelle pas ; ce paquet sans elle : le débranchement par un
+  administrateur échoue sans rien écrire, le reste marche. **À appliquer avant le code.** Rollback dans le fichier.
+
+- `20261229134500_platform_texte_accepte.sql` (connecteurs et comptes, § Texte à accepter) : `terms_version` et
+  `terms_accepted_at` sur `hosted_link_requests` et sur `accounts`, ensemble ou aucune (deux contraintes) ; écrites sous
+  le rôle du serveur seul, celles du compte lues par `authenticated`. Additive : colonnes nulles, aucune ligne réécrite,
+  `link_hosted_account` inchangée ; le paquet d'avant les ignore ; ce paquet sans elle : aucun branchement hébergé ne part
+  ni n'aboutit, même sans texte déclaré, et aucun compte n'est lié. **À appliquer avant le code.** Rollback dans le fichier.
+
+- `20261229135000_platform_journal_des_accords.sql` (connecteurs et comptes, § Journal des accords) : tables
+  `terms_texts` (le texte exact d'une version, jamais modifié) et `terms_agreements` (une ligne par accord donné, sans clé
+  vers la personne, l'organisation ni le connecteur : aucune cascade), lectures fermées (`false`) ;
+  `accounts.terms_agreements` et `hosted_link_requests.terms_agreement_id`, au rôle du serveur seul. Les déclencheurs
+  `accounts_settle_terms` et `accounts_reset_terms` datent le débranchement, quelle que soit la voie. Fonctions
+  `archive_terms_text` et `record_terms_agreement` (`platform_server` seul), `purge_terms_agreements` (cinq ans, trente
+  jours sans branchement ; `journal purge`) et `settle_terms_agreements` (interne). Additive : aucune ligne réécrite ; le paquet d'avant marche avec, sans y écrire ;
+  ce paquet sans elle : aucun branchement hébergé, `journal purge` et la réactivation d'un compte hébergé en échec. **À appliquer
+  avant le code.** Rollback dans le fichier ; il efface les preuves gardées.
+- `20261229135500_platform_plafonds_d_envoi.sql` (connecteurs et comptes, § Plafonds d'envoi) : table `connector_sends`,
+  une ligne par envoi depuis un compte hébergé, réservée avant l'appel au tiers ; `reserve_send`, `settle_send`,
+  `purge_connector_sends` ; `forget_user` retire celles de la personne. Additive, à appliquer avant le code.
+- `20261229143000_platform_liste_des_envois.sql` (connecteurs et comptes, § Liste des envois) : `target_ciphertext` et
+  `message_ciphertext` sur `connector_sends`, lus par le rôle du serveur seul ; `note_send` ; `purge_connector_sends`
+  passe de deux à quatre-vingt-dix jours. Additive, à appliquer avant le code.
+
 ## Installer sur un hôte neuf
 
 1. Sur un Postgres sans Supabase (Postgres managé de Scaleway, Postgres nu), une fois, par un rôle
@@ -1530,7 +1558,10 @@ l'arrête aussi : la suppression l'épargne et la clé `nodes_parent_id_fkey` re
 nœuds que la personne possède sont verrouillés le temps de l'oubli. Les tests (`createFixtures`) et
 `pnpm test:cleanup` le font.
 
-Ce qui reste après l'oubli : l'adresse de la personne là où elle est une donnée et non une
+Ce qui reste après l'oubli : ses accords donnés avant de brancher un compte (`terms_agreements`), avec
+son identifiant et son adresse, jusqu'à cinq ans après le débranchement, que l'oubli date ; trente jours
+pour un accord qui n'a rien branché. `journal purge` les efface à leur terme ; `oto-platform agreements
+read --by <email> --person <id>` les liste. Reste aussi l'adresse de la personne là où elle est une donnée et non une
 référence : dans `invitations.email` (ses invitations, acceptées ou non), dans les cibles du
 journal (`journal.target` : une invitation, un changement de membre, d'équipe ou de profil nomme la
 personne par son email) et dans le journal admin. Un effacement complet au titre du droit à

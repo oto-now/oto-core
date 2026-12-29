@@ -7,7 +7,7 @@
 import { createCipheriv, randomBytes, randomUUID } from "crypto"
 import { describe, expect, it, vi } from "vitest"
 import { resealCommand } from "../../packages/plateforme/cli/account-reseal.mjs"
-import { decryptApplicationSecret, decryptCredential, decryptJobText, decryptToken, encryptApplicationSecret, encryptCredential, encryptJobText, encryptToken } from "../../packages/plateforme/server/connectors/vault"
+import { decryptApplicationSecret, decryptCredential, decryptJobText, decryptSendText, decryptToken, encryptApplicationSecret, encryptCredential, encryptJobText, encryptSendText, encryptToken } from "../../packages/plateforme/server/connectors/vault"
 
 type Sent = { text: string; values: unknown[] }
 
@@ -23,7 +23,7 @@ function sealV1(base64Key: string, account: string, value: string): string {
   return ["v1", iv.toString("base64url"), cipher.getAuthTag().toString("base64url"), sealed.toString("base64url")].join(":")
 }
 
-type Rows = { accounts: object[]; jobs: object[]; applications?: object[] }
+type Rows = { accounts: object[]; jobs: object[]; applications?: object[]; sends?: object[] }
 
 /** Un client postgres.js simulé : les comptes, les travaux, les applications OAuth des connecteurs privés ; chaque mise à jour rend une ligne, sauf celles de `stale`. */
 function fakeClient(rows: Rows, stale: string[] = []) {
@@ -35,6 +35,7 @@ function fakeClient(rows: Rows, stale: string[] = []) {
       if (text.includes("from platform.accounts")) return rows.accounts
       if (text.includes("from platform.jobs")) return rows.jobs
       if (text.includes("from platform.private_connector_applications")) return rows.applications ?? []
+      if (text.includes("from platform.connector_sends")) return rows.sends ?? []
       const id = String(values[1])
       return stale.includes(id) ? [] : [{ id }]
     },
@@ -112,6 +113,22 @@ describe("oto-platform accounts reseal", () => {
     const logged = vi.spyOn(console, "error").mockImplementation(() => {})
     expect(() => decryptApplicationSecret(other, String(written), { PLATFORM_VAULT_KEY: after })).toThrow("Internal error.")
     expect(JSON.stringify(logged.mock.calls)).not.toContain(clientSecret)
+    logged.mockRestore()
+  })
+
+  it("should reseal the recipient and the message of a send, each bound to its line and column", async () => {
+    const [before, after] = [key(), key()]
+    const send = randomUUID()
+    const old = { PLATFORM_VAULT_KEY: before }
+    const row = { id: send, target_ciphertext: encryptSendText(send, "target_ciphertext", "c-1", old), message_ciphertext: encryptSendText(send, "message_ciphertext", "m-1", old) }
+    const done = await run({ env: { PLATFORM_VAULT_KEY: after, PLATFORM_VAULT_KEY_PREVIOUS: before }, rows: { accounts: [], jobs: [], sends: [row] }, yes: true })
+    expect([done.code, done.writes.length]).toEqual([0, 2])
+    const now = { PLATFORM_VAULT_KEY: after }
+    const [target, message] = done.writes.map((query) => String(query.values[0]))
+    expect([decryptSendText(send, "target_ciphertext", target, now), decryptSendText(send, "message_ciphertext", message, now)]).toEqual(["c-1", "m-1"])
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {})
+    expect(decryptSendText(randomUUID(), "target_ciphertext", target, now)).toBeNull()
+    expect(decryptSendText(send, "message_ciphertext", target, now)).toBeNull()
     logged.mockRestore()
   })
 

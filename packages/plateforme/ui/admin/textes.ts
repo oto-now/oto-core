@@ -42,6 +42,14 @@ export function questionDeDesactivationDuCompte(libelle: string): string {
   return `Désactiver « ${libelle} » ? Aucun assistant ne pourra plus s'en servir, dès maintenant. Vous pourrez le réactiver.`
 }
 
+/**
+ * Ce que débrancher le compte d'une autre personne ne fait pas (`droits-d-acces.md` § Compte jamais partagé) : ni
+ * l'empêcher de le reconnecter, ni fermer sa session chez le service.
+ */
+export function pasUneInterdiction(outil: string): string {
+  return `Ce n'est pas une interdiction : cette personne peut le reconnecter. Pour l'en empêcher, retirez-lui son siège ${outil} s'il en faut un, bloquez ${outil} pour l'organisation, ou retirez-la de l'organisation. Sa session reste ouverte chez ${outil}.`
+}
+
 /** Les drapeaux écrits entre la lecture de la page et le geste (AC8). */
 export const MESSAGES_DES_DRAPEAUX: MessagesDuGeste = {
   conflict: "Les drapeaux ont changé entre-temps : rechargez la page, puis recommencez.",

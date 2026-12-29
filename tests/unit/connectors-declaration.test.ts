@@ -164,6 +164,18 @@ describe("registerConnectors", () => {
       () => [{ ...describedConnector(), modes: ["byo_user", "byo_team"] } as unknown as ConnectorView],
       'crm: mode "byo_team" is unknown: platform, byo_user, byo_org.',
     ],
+    // `accountsNeverShared` : un connecteur qui admet un compte commun, ou qu'aucune personne n'ouvre, le contredit.
+    ["accountsNeverShared false", () => [{ ...describedConnector(), modes: ["byo_user"], accountsNeverShared: false } as unknown as ConnectorView], "crm: accountsNeverShared is true, or absent."],
+    [
+      "accounts never shared with organisation accounts",
+      () => [{ ...describedConnector(), modes: ["byo_user", "byo_org"], accountsNeverShared: true }],
+      "crm: accountsNeverShared does not go with the mode byo_org: an account is always one person's own.",
+    ],
+    [
+      "accounts never shared that no person opens",
+      () => [{ ...describedConnector(), modes: ["platform"], accountsNeverShared: true }],
+      "crm: accountsNeverShared needs an access each person opens for themselves: byo_user, oauth2_user or accountIdentity.",
+    ],
     ["a mode twice", () => [{ ...describedConnector(), modes: ["byo_org", "byo_org"] }], "crm: modes lists a mode twice."],
     ["an http address", () => [{ ...describedConnector(), baseUrl: "http://crm.example.test" }], "crm: baseUrl must start with https:// or with a url setting."],
     [
@@ -351,6 +363,8 @@ describe("registerConnectors", () => {
       () => [withFunction("get_company", (fn) => ({ ...fn, timeoutMs: 120_000, background: false }) as unknown as ConnectorFunctionDefinition)],
       "crm.get_company: background is true or absent.",
     ],
+    ["a requirement this package does not honour", () => [withFunction("get_contact", (fn) => ({ ...fn, requires: ["confirm.reads", "later.feature"] }))], 'crm.get_contact: requires "later.feature", which this package does not honour: the function is refused, not run without it.'],
+    ["an empty list of requirements", () => [withFunction("get_contact", (fn) => ({ ...fn, requires: [] }))], "crm.get_contact: requires lists what the host must honour, or is absent."],
     ["an unknown key on a function", () => [withFunction("get_contact", (fn) => ({ ...fn, retries: 3 }) as ConnectorFunctionDefinition)], "crm.get_contact: unknown key retries: this package does not execute it, so the function is refused, not run otherwise."],
     ...(
       [

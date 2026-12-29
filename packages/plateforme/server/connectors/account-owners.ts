@@ -25,6 +25,20 @@ export function modesProblem(definition: ConnectorView): string | null {
   return null
 }
 
+/**
+ * Le problème de la marque `accountsNeverShared` d'un accès : `true` seul, et un accès que chaque personne ouvre pour
+ * elle-même. Un accès qui admet un compte d'organisation ou d'équipe (`byo_org`), ou qu'aucune personne n'ouvre (la clé
+ * de l'hôte seule, sans clé), contredit la marque : la déclaration est refusée, jamais réduite en silence. `null` : aucun.
+ */
+export function neverSharedProblem(definition: ConnectorView): string | null {
+  const mark: unknown = definition.accountsNeverShared
+  if (mark === undefined) return null
+  const head = `${definition.name}: accountsNeverShared`
+  if (mark !== true) return `${head} is true, or absent.`
+  if (definition.modes.includes("byo_org")) return `${head} does not go with the mode byo_org: an account is always one person's own.`
+  return formOwnerKinds(definition).includes("user") ? null : `${head} needs an access each person opens for themselves: byo_user, oauth2_user or accountIdentity.`
+}
+
 const ordered = (kinds: ReadonlySet<OwnerKind>): OwnerKind[] => OWNER_ORDER.filter((kind) => kinds.has(kind))
 
 /** Les propriétaires des modes où le compte apporte sa clé : `byo_user` → `user`, `byo_org` → `org` et `team`. */
@@ -53,14 +67,15 @@ export function formOwnerKinds(definition: ConnectorView): OwnerKind[] {
 /**
  * Les propriétaires qu'un compte admet à sa création (`createAccount`) : ceux des modes où le compte apporte sa clé,
  * plus, pour `platform` sur un connecteur dont l'hôte fournit tous les champs (aucun à saisir, aucun consentement), un
- * compte d'organisation ou d'équipe, qui ouvre la clé de l'hôte sans rien saisir. Le compte d'une personne sur un
+ * compte d'organisation ou d'équipe, qui ouvre la clé de l'hôte sans rien saisir, sauf quand ses comptes ne se partagent
+ * jamais (`accountsNeverShared`). Le compte d'une personne sur un
  * connecteur `platform` où chacun connecte le sien ne naît que de son consentement ou de son branchement, jamais ici.
  */
 export function admittedOwnerKinds(definition: ConnectorView): OwnerKind[] {
   if (definition.auth.kind === "none") return []
   const kinds = ownKeyOwnerKinds(definition)
   const hostKeyOnly = definition.auth.kind !== "oauth2_user" && accountFieldNames(definition).length === 0
-  if (definition.modes.includes("platform") && hostKeyOnly) ["org", "team"].forEach((kind) => kinds.add(kind as OwnerKind))
+  if (definition.modes.includes("platform") && hostKeyOnly && definition.accountsNeverShared !== true) ["org", "team"].forEach((kind) => kinds.add(kind as OwnerKind))
   return ordered(kinds)
 }
 
@@ -69,6 +84,12 @@ export function requireAdmittedOwner(definition: ConnectorView, ownerKind: Owner
   const admitted = admittedOwnerKinds(definition)
   if (admitted.includes(ownerKind)) return
   const words: Record<OwnerKind, string> = { org: "organisation", team: "team", user: "personal" }
+  if (definition.accountsNeverShared && ownerKind !== "user") {
+    throw new PlatformError("invalid_arguments", `Accounts of ${definition.label} are personal and never shared: a ${words[ownerKind]} account is not available. Each person connects their own.`, {
+      reason: "owner_kind",
+      admitted,
+    })
+  }
   const allowed = admitted.length > 0 ? `only ${admitted.map((kind) => words[kind]).join(" or ")} accounts` : "no account created by hand"
   throw new PlatformError("invalid_arguments", `${definition.label} admits ${allowed}: a ${words[ownerKind]} account is not available.`, {
     reason: "owner_kind",

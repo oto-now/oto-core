@@ -16,7 +16,7 @@
 // § Écran Connecteurs). L'écran masque un geste, le service le décide.
 import type { ReactNode } from "react"
 import { Plug } from "@phosphor-icons/react/dist/ssr/Plug"
-import type { AccountOwnerChoices, AccountView, ConnectorAccountForm, DeactivationImpact, OrgConnector, OrgConnectorApplication, OrgConnectorSeats, OrgLimitsView } from "../../../schemas"
+import type { AccountOwnerChoices, AccountView, ConnectorAccountForm, DeactivationImpact, OrgConnector, OrgConnectorApplication, OrgConnectorSeats, OrgLimitsView, UnsharedAccountView } from "../../../schemas"
 import type { Resultat } from "../../api/resultat"
 import { ErreurDeLecture } from "../../components/erreur-de-lecture"
 import { Island, IslandBody } from "../../ds/react/island"
@@ -28,6 +28,7 @@ import type { FilDeLEcran, LienDeLAdministration } from "../types"
 import { ApplicationDuConnecteur } from "./application-du-connecteur"
 import { AjoutDUnConnecteur } from "./ajout-d-un-connecteur"
 import { outilsAAjouter, type CompteExistant, type MonConnecteur } from "./catalogue-des-connecteurs"
+import { ComptesJamaisPartages } from "./comptes-jamais-partages"
 import { DetailDuConnecteur } from "./detail-du-connecteur"
 import { estAMoi, etatDuCompte, fonctionne, formulaireDuCompte, sansAcces } from "./etat-du-compte"
 import { adresseDeLaVue, bloquePar, fonctionsDe, libelleDuConnecteur, lignesDesConnecteurs, logoDe, type PartagesDuCompte, type VueDesConnecteurs } from "./lignes-des-connecteurs"
@@ -69,6 +70,11 @@ export type DonneesDesConnecteurs = {
    * non : vide pour qui n'administre pas. Absente : aucun îlot, et personne ne peut l'enregistrer.
    */
   applications?: OrgConnectorApplication[]
+  /**
+   * Pour qui administre : les comptes des autres pour les connecteurs dont les comptes ne se partagent jamais
+   * (`listUnsharedAccounts`), qu'il voit et débranche. Absents, ou vides : pas de bloc.
+   */
+  jamaisPartages?: UnsharedAccountView[]
 }
 
 /**
@@ -127,6 +133,7 @@ const ECHECS_DU_CONSENTEMENT: Readonly<Record<string, string>> = {
   ambiguous_candidates: "Plusieurs comptes pourraient correspondre à cette demande ; rien n'a été rangé. Recommencez dans quelques minutes.",
   forbidden: "Ce connecteur ne peut pas être connecté par vous.",
   seat_required: SANS_SIEGE,
+  terms_required: "Un texte est à accepter avant de connecter ce compte ; rien n'a été rangé. Recommencez.",
   // Un connecteur privé : son application OAuth, ou ses adresses, ont bougé avant ou pendant la connexion.
   ...APPLICATION_EN_ATTENTE,
   application_changed: "L'application OAuth de cet outil a été remplacée pendant la connexion ; rien n'a été rangé. Recommencez.",
@@ -312,6 +319,12 @@ function Applications({ donnees }: { donnees: DonneesDesConnecteurs }) {
   return (donnees.applications ?? []).map((application) => <ApplicationDuConnecteur key={application.connector} application={application} />)
 }
 
+/** Les comptes jamais partagés des autres, pour qui administre ; rien sans aucun. */
+function JamaisPartages({ donnees }: { donnees: DonneesDesConnecteurs }) {
+  const comptes = (donnees.jamaisPartages ?? []).map((compte) => ({ ...compte, outil: donnees.connectors.find((candidat) => candidat.connector === compte.connector)?.label ?? compte.connector }))
+  return comptes.length > 0 ? <ComptesJamaisPartages comptes={comptes} /> : null
+}
+
 // `data-entete-empile`, posé sur la phrase : elle passe sous le titre, et sous 640 px le titre, la phrase et le bouton
 // s'empilent (variante opt-in de `product.css`, sans effet avec un fil d'Ariane).
 /**
@@ -339,6 +352,7 @@ export function EcranConnecteurs({ resultat, moi, vue, Lien, ici, consentement }
         <div className="flex flex-col gap-6">
           <Liste donnees={lu} moi={moi} vue={vue} ici={ici} />
           <Sieges donnees={lu} />
+          <JamaisPartages donnees={lu} />
           <Applications donnees={lu} />
           <Detail donnees={lu} moi={moi} vue={vue} ici={ici} />
         </div>

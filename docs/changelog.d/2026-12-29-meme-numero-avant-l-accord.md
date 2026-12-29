@@ -1,0 +1,4 @@
+## [2026-12-29] — Connecteurs : comparer un numéro à un argument avant l'accord
+**Quoi :** une condition de `confirm.reads` peut nommer un argument de l'appel, `{ path, sameNumberAs, message }` : si l'appel et le service donnent chacun un numéro et qu'ils diffèrent, l'appel est refusé, avant l'accord et de nouveau avant d'exécuter. Si l'un des deux n'en donne pas (identifiant interne `…@lid` compris), l'appel n'est pas refusé et le récapitulatif dit que le numéro n'est pas comparé. Un essai fixe aussi qu'une relecture limitée par le service (429) n'envoie rien et laisse l'accord valable jusqu'à son heure.
+**Pourquoi :** une conversation nommée par un identifiant peut être avec un autre numéro que celui que la personne approuve.
+**Fichiers :** `packages/plateforme/server/connectors/{confirm-read,phone-number,definition}.ts`, `docs/conception/connecteurs-et-comptes.md`, `tests/unit/{confirm-read,phone-number}.test.ts`, `tests/integration/confirmation-relue.test.ts`

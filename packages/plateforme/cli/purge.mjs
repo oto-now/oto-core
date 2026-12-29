@@ -3,7 +3,9 @@
  * dépasse la durée de rétention de l'hôte (`pseudonymisation.md` § Les quatre primitives), par la fonction
  * `platform.purge_expired`, et du grand livre de la clé de l'hôte le détail réglé au-delà de sa durée de conservation, en
  * mois après le mois facturé (`connecteurs-et-comptes.md` § Grand livre de la clé de l'hôte, Conservation), par
- * `platform.purge_usage`, sur une connexion d'administration. L'hôte la lance de sa tâche planifiée ; les durées sont les
+ * `platform.purge_usage`, sur une connexion d'administration. Chaque passage efface aussi, sans option, les accords donnés
+ * avant un branchement arrivés à leur terme (`platform.purge_terms_agreements`, § Journal des accords), et les envois
+ * depuis un compte hébergé (`platform.purge_connector_sends`, § Plafonds d'envoi). L'hôte la lance de sa tâche planifiée ; les durées sont les
  * siennes, pour toutes ses organisations. Sans durée pour une table, elle reste telle quelle. Rien du mot de passe de
  * l'URL n'est jamais écrit. TLS sauf `sslmode` écrit dans l'URL (`ssl-option.mjs`).
  */
@@ -70,6 +72,10 @@ export async function purgeCommand({ dbUrl, journalDays, feedbackDays, usageMont
       const [row] = await sql`select platform.purge_usage(${usage}::integer) as purged`
       print(`journal purge : ${row.purged} ligne(s) réglée(s) du grand livre retirée(s), au-delà de ${usage} mois après le mois facturé.`)
     }
+    const [terms] = await sql`select disconnected, never_connected from platform.purge_terms_agreements()`
+    print(`journal purge : ${terms.disconnected} accord(s) effacé(s), cinq ans après le débranchement ; ${terms.never_connected} sans branchement, après 30 jours.`)
+    const [sends] = await sql`select platform.purge_connector_sends() as purged`
+    print(`journal purge : ${sends.purged} envoi(s) depuis un compte hébergé retiré(s), à leur terme.`)
     return 0
   } catch (error) {
     printError(mask(`journal purge : ${error?.message ?? error}`, secrets))

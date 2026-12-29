@@ -21,11 +21,12 @@ import { accountView, managedAccount } from "./accounts"
 import { accessChoices, accountSpace, connectorLabel, parseSpace, planConnection, spaceParam, type ConnectWhere } from "./connect-link"
 import { accountFieldNames } from "./host-fields"
 import { hostedLinkedElsewhere } from "./hosted-link"
+import { termsToAccept } from "./hosted-terms"
 import { creatableModes } from "./modes"
 
 /**
  * L'étape de la page pour la personne connectée : `authorize` (le bouton qui démarre le consentement ou le branchement,
- * et les autres organisations où son compte hébergé est déjà relié), `key` (le formulaire du compte, l'espace posé),
+ * les autres organisations où son compte hébergé est déjà relié, et le texte de l'hôte à accepter avant), `key` (le formulaire du compte, l'espace posé),
  * `activate` (un administrateur confirme l'activation), `ask_admin` (l'adresse à transmettre, les administrateurs
  * nommés). Lecture seule. Refus : saisie invalide (`invalid_arguments`), connecteur inconnu ou natif, espace non permis
  * (`forbidden`, nommé), équipe inconnue (`not_found`). Avec `account_id` : l'étape `account_key` (`accountKeyStep`).
@@ -57,7 +58,8 @@ export async function connectionStep(db: PlatformDb, identity: Identity, input: 
   if (plan.gesture === "admin_activation") return { kind: "activate", ...base }
   if (plan.gesture === "oauth" || plan.gesture === "hosted_link") {
     const elsewhere = plan.gesture === "hosted_link" ? await hostedLinkedElsewhere(db, identity, plan.connector) : []
-    return { kind: "authorize", gesture: plan.gesture, ...base, ...(accessName ? { access: accessName } : {}), ...(elsewhere.length > 0 ? { elsewhere } : {}), ...offered }
+    const asked = plan.gesture === "hosted_link" && plan.access ? await termsToAccept(db, identity, plan.access) : null
+    return { kind: "authorize", gesture: plan.gesture, ...base, ...(accessName ? { access: accessName } : {}), ...(elsewhere.length > 0 ? { elsewhere } : {}), ...(asked ? { terms: asked.terms } : {}), ...(asked?.connected ? { connected: true as const } : {}), ...offered }
   }
   const form = connectorForms(plan.connector, scope.declared(plan.connector)).find((candidate) => (candidate.access?.name ?? null) === accessName) ?? null
   return {

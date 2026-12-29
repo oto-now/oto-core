@@ -12,7 +12,12 @@ const COST_KEYS = ["per", "quantity", "items", "times", "weights", "unit", "sett
 const COST_UNIT_KEYS = ["unit", "worst", "settle"]
 const ASYNC_KEYS = ["collect", "jobId", "withinMs", "noDeadline"]
 const REQUEST_KEYS = ["method", "path", "pathParams", "pathSlashes", "query", "querySettings", "body", "bodyList", "headers", "files", "multipart", "message", "constants", "encode"]
-const FUNCTION_KEYS = ["name", "connector", "class", "act", "scopes", "description", "schema", "examples", "refusals", "checks", "expect", "request", "pagination", "output", "timeoutMs", "async", "background", "cost", "freeRead", "confirm"]
+const FUNCTION_KEYS = ["name", "connector", "class", "act", "scopes", "description", "schema", "examples", "refusals", "checks", "expect", "request", "pagination", "output", "timeoutMs", "async", "background", "cost", "freeRead", "send", "sends", "confirm", "requires"]
+/**
+ * Ce qu'une fonction peut exiger de ce paquet (`requires`), et qu'aucune clé de fonction ne dit : une clé emboîtée dans
+ * `confirm`, une marque du connecteur. Une valeur n'entre ici qu'avec le code qui la tient.
+ */
+const HONOURED = ["confirm.reads", "accountsNeverShared"]
 /** Le délai de relève : des secondes entières dans la description (`within_s`), d'une seconde à un jour. */
 const COLLECT_MIN_MS = 1_000
 const COLLECT_MAX_MS = 86_400_000
@@ -200,7 +205,16 @@ export function functionKeysProblem(fn: ConnectorFunctionDefinition): string | n
   const request: unknown = fn.request
   const unknownInRequest = isJsonObject(request) ? Object.keys(request).find((key) => !REQUEST_KEYS.includes(key)) : undefined
   if (unknownInRequest !== undefined) return `${fn.name}: unknown request key ${unknownInRequest}: this package does not execute it, so the function is refused, not sent without it.`
-  return freeReadProblem(fn)
+  return requiresProblem(fn) ?? freeReadProblem(fn)
+}
+
+/** Une exigence que ce paquet ne tient pas refuse la fonction : elle partirait sans la garantie que sa description promet. */
+function requiresProblem(fn: ConnectorFunctionDefinition): string | null {
+  const requires: unknown = fn.requires
+  if (requires === undefined) return null
+  if (!Array.isArray(requires) || requires.length === 0) return `${fn.name}: requires lists what the host must honour, or is absent.`
+  const unknown = requires.find((one) => !HONOURED.includes(one))
+  return unknown === undefined ? null : `${fn.name}: requires ${JSON.stringify(unknown)}, which this package does not honour: the function is refused, not run without it.`
 }
 
 /**

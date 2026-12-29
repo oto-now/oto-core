@@ -262,6 +262,8 @@ describe("vueDesConnecteurs", () => {
     expect(ids(null)).toEqual([mien.id])
     expect(ids(gere.id)).toEqual([mien.id, gere.id])
     expect(ids(lu.id)).toEqual([mien.id])
+    // Un compte jamais partagé : ses règles, sans effet, ne se lisent pas.
+    expect(comptesAuxPartagesLus([{ ...mien, neverShared: true }], MOI, mien.id)).toEqual([])
   })
 })
 

@@ -93,6 +93,14 @@ export function spendsOnCall(fn: ConnectorFunctionDefinition): boolean {
 }
 
 /**
+ * Vrai pour un coût qui ne fait que compter l'appel, ou sans coût : `{ per: "request" }` et rien d'autre. Une unité, des
+ * pages, des éléments ou une quantité relue disent ce que le service facture.
+ */
+export function countsCallOnly(fn: ConnectorFunctionDefinition): boolean {
+  return fn.cost === undefined || (fn.cost.per === "request" && Object.keys(fn.cost).length === 1)
+}
+
+/**
  * Le pire cas d'un appel, sur ses arguments validés : `request` et `page`, les requêtes qu'il peut envoyer (une, ou les
  * pages d'une lecture avec `all_pages`), fois `quantity` ; `item`, la taille de `items` fois celle de `times` (une sans `times`), ou la
  * somme des poids des valeurs que liste chaque élément (`weights`). `null` pour une fonction sans coût ;

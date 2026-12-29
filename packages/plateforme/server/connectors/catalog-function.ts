@@ -5,7 +5,7 @@
 // fonction redirait le compte et l'accès de l'appel.
 import type { JsonSchemaArguments } from "../catalog/arguments"
 import { declaredConnector } from "../catalog/connector-source"
-import type { CatalogFunction, FunctionContext } from "../catalog/define"
+import type { CatalogFunction, FunctionContext, FunctionSummary } from "../catalog/define"
 import { servedName } from "../catalog/registry"
 import { PlatformError } from "../errors"
 import { accountAccess, type AccessView } from "./accesses"
@@ -13,11 +13,13 @@ import { backgroundTraits, servedDescription } from "./background-declaration"
 import { spendsOnCall } from "./cost"
 import type { ConnectorDefinition, ConnectorFunctionDefinition, ConnectorView } from "./definition"
 import { describedSummary, runDescribed, type DescribedCall, type PreparedFunction } from "./engine"
+import { notComparedLine, readBeforeConfirm, readSource, type CountedRead, type PreparedRead } from "./confirm-read"
 import { errorTable } from "./error-table"
 import { keylessCall } from "./keyless"
 import { ledgeredRun } from "./ledger"
 import { callerTransitFiles } from "./multipart"
 import type { UserConsentAuth } from "./oauth-user"
+import { limitedSend, refuseSend } from "./send-limits"
 
 /** Le tiers d'une fonction : le délai de la fonction s'il en déclare un, sinon celui du connecteur ; sa table d'erreurs ; si elle écrit. */
 export function functionApi(definition: ConnectorView, fn: ConnectorFunctionDefinition): PreparedFunction["api"] {
@@ -104,13 +106,50 @@ type ServedFunction = {
   byAccess: ReadonlyMap<string | null, PreparedFunction>
   schema: JsonSchemaArguments
   refusals: string[]
+  /** Une fonction du même connecteur, telle que sa déclaration l'a préparée : ce que lit `confirm.reads`. */
+  sibling: (name: string) => Pick<ServedFunction, "fn" | "byAccess" | "schema"> | undefined
+}
+
+/**
+ * Court un appel de la fonction préparée, inscrit au grand livre quand il sort sur la clé de l'hôte : réservé, puis réglé.
+ * Servi par l'hôte alors que le client avait son propre compte sous le niveau exigé, ou en erreur : la ligne le dit (`bypassMarked`).
+ */
+function counted({ connector: view, fn, api }: PreparedFunction, context: FunctionContext, { accountId }: DescribedCall): CountedRead {
+  const clientKeyBypassed = context.account?.clientKeyBypassed === true
+  return (args, run) => ledgeredRun({ identity: context.identity, accountId, view, fn, timeoutMs: api.timeoutMs, clientKeyBypassed }, args, run)
+}
+
+/** Le récapitulatif d'une fonction décrite, suivi de ce que ses lectures (`confirm.reads`) trouvent chez le service ; en tête, tout numéro qu'elles n'ont pas pu comparer. */
+async function summaryWithReads({ fn, byAccess, sibling }: ServedFunction, template: string, context: FunctionContext, args: Record<string, unknown>): Promise<FunctionSummary> {
+  const summary = describedSummary(template, args)
+  const reads = fn.confirm?.reads
+  if (!reads) return summary
+  const keyless = byAccess.get(null)?.auth.kind === "none"
+  const access = keyless ? null : (context.account?.access ?? null)
+  const prepared = reads.map((read): PreparedRead => {
+    const target = sibling(read.function)
+    const one = target?.byAccess.get(access)
+    if (target && one) return { read, prepared: one, schema: target.schema }
+    console.error(`[platform] call: ${fn.name} reads ${read.function} first, which is not prepared for the access of the account`)
+    throw new PlatformError("internal", "Internal error.")
+  })
+  const call = keyless ? keylessCall(context.identity) : describedCall(prepared[0].prepared, context)
+  const inscribed = keyless ? prepared : prepared.map((one) => ({ ...one, counted: counted(one.prepared, context, call) }))
+  const { text, subject, notCompared } = await readBeforeConfirm(fn, inscribed, call, args)
+  return {
+    ...summary,
+    text: [...notCompared.map((name) => notComparedLine(name, args)), `${summary.text}${text}`].join("\n"),
+    source: { place: readSource(prepared, args), ...(subject === undefined ? {} : { subject }) },
+    ...(notCompared.length > 0 ? { notCompared } : {}),
+  }
 }
 
 /**
  * Une fonction décrite au contrat du catalogue : origine `connecteur`, exemples sans titre, exécution par le moteur,
  * préparée pour chaque accès du connecteur (`byAccess`), courue par celui du compte de l'appel.
  */
-export function catalogFunction({ connector, fn, byAccess, schema, refusals }: ServedFunction): CatalogFunction {
+export function catalogFunction(served: ServedFunction): CatalogFunction {
+  const { connector, fn, byAccess, schema, refusals } = served
   const summary = fn.confirm?.summary
   return {
     // Une fonction qui engage ou détruit est servie sous `<connecteur>_act.<fonction>` ; `connector` reste le connecteur.
@@ -131,21 +170,22 @@ export function catalogFunction({ connector, fn, byAccess, schema, refusals }: S
     run: (context, args: Record<string, unknown>) => {
       // Sans clé : l'accès unique, sur un credential vide, sans compte (`runCall` n'en résout aucun).
       const keyless = byAccess.get(null)
-      if (keyless?.auth.kind === "none") return runDescribed(keyless, { ...keylessCall(context.identity), ...transit(keyless, context) }, args)
+      if (keyless?.auth.kind === "none") return limitedSend({ context, connector, fn, args }, () => runDescribed(keyless, { ...keylessCall(context.identity), ...transit(keyless, context) }, args))
       const prepared = preparedFor(byAccess, fn, context)
       const call = describedCall(prepared, context)
-      // Sur la clé de l'hôte, une fonction qui déclare un coût est réservée, puis réglée au grand livre.
-      // Servi par l'hôte alors que le client avait son propre compte sous le niveau exigé, ou en erreur : la ligne le dit (`bypassMarked`).
-      const ledger = {
-        identity: context.identity,
-        accountId: call.accountId,
-        view: prepared.connector,
-        fn,
-        timeoutMs: prepared.api.timeoutMs,
-        clientKeyBypassed: context.account?.clientKeyBypassed === true,
-      }
-      return ledgeredRun(ledger, args, (meter) => runDescribed(prepared, { ...call, ...(meter ? { meter } : {}) }, args))
+      // Un envoi depuis un compte hébergé prend sa place sous les plafonds avant tout, et l'inscrit.
+      return limitedSend({ context, connector, fn, args }, (answered) =>
+        counted(prepared, context, call)(args, (meter) => runDescribed(prepared, { ...call, ...(answered ? { answered } : {}), ...(meter ? { meter } : {}) }, args)),
+      )
     },
-    summarize: fn.class === "sensitive" && summary !== undefined ? async (_context, args: Record<string, unknown>) => describedSummary(summary, args) : undefined,
+    summarize:
+      fn.class === "sensitive" && summary !== undefined
+        ? async (context, args: Record<string, unknown>) => {
+            // Un envoi que le compte ne peut pas faire se refuse avant toute lecture chez le tiers et avant de demander l'accord.
+            await refuseSend({ context, connector, fn, args })
+            return summaryWithReads(served, summary, context, args)
+          }
+        : undefined,
+    ...(fn.confirm?.reads ? { readsBeforeConfirm: true as const } : {}),
   }
 }

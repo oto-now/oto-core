@@ -12,6 +12,7 @@ import { orgExportCommand } from "../../packages/plateforme/cli/org-export.mjs"
 import { importLines, importOrg } from "../../packages/plateforme/cli/org-import.mjs"
 import { EXPORTED } from "../../packages/plateforme/cli/org-map.mjs"
 import { countOrgRows } from "../../packages/plateforme/cli/org-tables.mjs"
+import { forgetAgreementsOf } from "../helpers/accords"
 import { seedEveryTable } from "../helpers/every-table"
 import { filesOf, openpgpKey } from "../helpers/openpgp"
 import { privateFolderPending, privateFolderSuite } from "../helpers/pending-migrations"
@@ -143,6 +144,7 @@ describe.skipIf(!sqlConfigured)(name("organisation import"), () => {
     key?.close()
     secondKey?.close()
     fs.rmSync(work, { recursive: true, force: true })
+    if (fx && a) await forgetAgreementsOf(fx.admin, [a.org.id])
     await fx?.cleanup()
   }, SETUP_TIMEOUT)
 
@@ -205,6 +207,16 @@ describe.skipIf(!sqlConfigured)(name("organisation import"), () => {
     expect(cutNode).toMatchObject({ parent_id: null })
     expect(after[`fichiers/${report.ids.get(attached)}`]).toEqual(before[`fichiers/${attached}`])
     expect(importLines(report).join("\n")).not.toMatch(/Offre tarifaire|example\.invalid/)
+  })
+
+  it("should bring neither an agreement nor a send, even from a folder that writes one on an account", async () => {
+    const dir = forged((rows) => rows("accounts", (row) => ({ ...row, terms_version: "2026-01", terms_accepted_at: "2026-01-02T03:04:05Z", terms_agreements: [a.people.claire.id], linked_id: "tiers" })))
+    for (const folder of [source, dir]) {
+      const { report } = await bring(folder)
+      const accounts = await fx.admin<Row[]>`select distinct status, terms_version, terms_accepted_at, terms_agreements, linked_id from platform.accounts where org_id = ${report.org.id}`
+      expect([...accounts]).toEqual([{ status: "disabled", terms_version: null, terms_accepted_at: null, terms_agreements: [], linked_id: null }])
+      expect(await countOrgRows(fx.admin, report.org.id)).toMatchObject({ connector_sends: 0, terms_agreements: 0, hosted_link_requests: 0 })
+    }
   })
 
   it("should check everything and write nothing without --yes", async () => {

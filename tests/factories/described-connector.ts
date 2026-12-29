@@ -9,6 +9,7 @@
 // quantité relue et travail asynchrone ; à dépôt d'un fichier en transit en corps multipart (`uploadConnector`) ; à
 // fonctions qui rendent un fichier (`fileConnector`), par adresse, par corps et en base64 ; et à deux accès
 // (`twoAccessConnector`), le compte de service d'une organisation ou le consentement d'une personne.
+import type { HostedTerms } from "../../packages/plateforme/server/connectors/hosted-terms-declaration"
 import type { AccountMark, AccountMarkReason } from "../../packages/plateforme/schemas"
 import { unlockedExclusive, type AccountMarker, type ConsentCredential, type StoredToken, type TokenStore } from "../../packages/plateforme/server/connectors/auth"
 import type { ConnectorAuth, ConnectorDefinition, ConnectorFunctionDefinition, ConnectorView, HostedLinkProvider } from "../../packages/plateforme/server/connectors/definition"
@@ -425,6 +426,12 @@ export function hostedConnector(name = "crm"): ConnectorView {
   }
 }
 
+/** `connector`, ses comptes jamais partagés : chaque fonction sensible, sans marque, dit alors qu'elle n'envoie rien à personne. */
+export function asNeverShared(connector: ConnectorView): ConnectorView {
+  const functions = connector.functions.map((fn) => (fn.class === "sensitive" && fn.send === undefined && fn.sends === undefined ? { ...fn, sends: false } : fn))
+  return { ...connector, accountsNeverShared: true, functions }
+}
+
 /** Un compte de la clé de test : son identifiant, sa date de création chez le tiers, sa sonde. */
 export type FakeHostedAccount = { id: string; createdAt: string | null; probe: "alive" | "dead" | "unavailable" | "throws"; who?: string }
 
@@ -461,6 +468,10 @@ export function fakeHostedLinks(accounts: FakeHostedAccount[] = []) {
   }
   return { port, calls, state }
 }
+
+/** Le texte de test à accepter avant un branchement hébergé, exigé avec `hostedLinks`, et l'accord d'une personne qui coche tout. */
+export const HOSTED_TERMS: HostedTerms = { version: "test-1", text: { fr: "Texte", en: "Text" }, checks: [{ id: "read", label: { fr: "J'ai lu", en: "I have read" } }] }
+export const HOSTED_ACCEPTED = { version: "test-1", locale: "fr" as const, checks: ["read"] }
 
 /**
  * Le connecteur de test avec un lot payant : `submit_enrichment` coûte à l'élément (`contacts` × `fields`, en `fields`),

@@ -4,7 +4,7 @@
  * bundle du widget avec les vues de l'ERP (story widgets-dans-la-conversation), secret et réglages d'un
  * compte réel de connecteur et rechiffrement du coffre après une rotation (connecteurs-et-comptes), purge du journal et des retours au-delà de la rétention de l'hôte
  * (pseudonymisation), purge des fichiers en transit échus (fichiers-et-stockage), email groupé des commentaires
- * (parcours 5.4), suppression, export et import d'une organisation (administration-et-cellule), contrôle des droits du paquet en base
+ * (parcours 5.4), lecture du journal des accords (connecteurs-et-comptes), suppression, export et import d'une organisation (administration-et-cellule), contrôle des droits du paquet en base
  * (base-et-portabilite, `grants check`, codes propres : `grants-check.mjs`).
  *
  * `run(argv)` rend le code de sortie : 0 succès, 1 copie ou migration refusée, préparation, build, envoi ou suppression
@@ -40,6 +40,8 @@ const OPTIONS = {
   by: { type: 'string' },
   email: { type: 'string' },
   reason: { type: 'string' },
+  person: { type: 'string' },
+  connector: { type: 'string' },
   yes: { type: 'boolean' },
   'without-storage': { type: 'boolean' },
   namespace: { type: 'string' },
@@ -69,6 +71,7 @@ const COMMANDS = {
   storage: { check: ['origin'] },
   comments: { notify: ['db-url'] },
   origins: { forget: ['db-url', 'org', 'yes'] },
+  agreements: { read: ['db-url', 'by', 'person', 'org', 'connector'], count: ['db-url', 'by', 'connector', 'version'] },
   org: {
     delete: ['db-url', 'org', 'by', 'yes', 'without-storage'],
     export: ['db-url', 'org', 'out', 'by', 'public-key', 'reason', 'request', 'contact', 'private-space', 'dry-run', 'without-storage'],
@@ -121,6 +124,10 @@ function parse(argv, env) {
   if (values.tags !== undefined && !values.tags.split(',').every((tag) => tag.trim())) throw new UsageError(`l'option « --tags » attend des étiquettes séparées par des virgules`)
   if (command === 'accounts' && subcommand === 'secret' && !values.account) throw new UsageError('« accounts secret » attend --account <id>')
   if (command === 'origins' && !values.org) throw new UsageError('« origins forget » attend --org <slug>')
+  if (command === 'agreements' && subcommand === 'count' && (!values.by || !values.connector || values.version?.length !== 1)) {
+    throw new UsageError('« agreements count » attend --by <email>, --connector <nom> et --version <version courante>, une fois')
+  }
+  if (command === 'agreements' && subcommand === 'read' && (!values.by || !(values.person || values.org))) throw new UsageError('« agreements read » attend --by <email>, et --person <email ou id> ou --org <slug ou id>')
   if (command === 'org' && !values.org) throw new UsageError(`« org ${subcommand} » attend --org <slug>`)
   if (command === 'org' && values.yes && !values.by) throw new UsageError(`« org ${subcommand} --yes » attend --by <email>`)
   if (command === 'org' && subcommand === 'import' && (!values.in || !values.prefix)) throw new UsageError('« org import » attend --in <dossier> et --prefix <préfixe>')
@@ -252,6 +259,17 @@ export async function run(argv) {
       print: (line) => console.log(line),
       printError: (line) => console.error(line),
     })
+  }
+  if (options.command === 'agreements' && options.subcommand === 'count') {
+    const { agreementsCountCommand } = await import('./agreements-count.mjs')
+    const { dbUrl, by, connector, version } = options
+    return agreementsCountCommand({ dbUrl, by, connector, version: version[0], print: (line) => console.log(line), printError: (line) => console.error(line) })
+  }
+  if (options.command === 'agreements') {
+    // Chargé à la demande, comme `db prepare` : le pilote Postgres ne sert qu'ici.
+    const { agreementsReadCommand } = await import('./agreements-read.mjs')
+    const { dbUrl, by, person, org, connector } = options
+    return agreementsReadCommand({ dbUrl, by, person, org, connector, print: (line) => console.log(line), printError: (line) => console.error(line) })
   }
   if (options.command === 'org') return runOrg(options)
   if (options.command === 'access') {

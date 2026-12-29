@@ -3,6 +3,7 @@
 // Module de base, que lisent `accounts.ts` et ses voisins comme `rules.ts` : il n'importe aucun service, pour ne fermer
 // aucun cycle d'import avec le catalogue.
 import type { Owner } from "../access"
+import { declaredConnector } from "../catalog/connector-source"
 import { PlatformError } from "../errors"
 import type { Tx } from "../sql"
 
@@ -85,5 +86,18 @@ export function departedAccountRefusal(gesture: string, label: string): Platform
   return new PlatformError(
     "forbidden",
     `${gesture} « ${label} » is not possible: it is the personal account of a former member, which nobody uses any more. An administrator deletes it or removes its shares.`,
+  )
+}
+
+/**
+ * Le refus d'une règle d'accès sur un compte dont le connecteur déclare que ses comptes ne se partagent jamais
+ * (`accountsNeverShared`, `droits-d-acces.md` § Compte jamais partagé) : `forbidden`, `details.reason` `never_shared`.
+ */
+export function neverSharedRefusal(account: { label: string; connector: string }): PlatformError {
+  const tool = declaredConnector(account.connector)?.definition.label ?? account.connector
+  return new PlatformError(
+    "forbidden",
+    `Account « ${account.label} » cannot be shared: accounts of ${tool} are personal, and only their owner uses them. No access rule can be set on it; each person connects their own account.`,
+    { reason: "never_shared" },
   )
 }

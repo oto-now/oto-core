@@ -8,9 +8,11 @@
 // ses objets, laisse B identique, anonymise le journal admin de A et y ajoute la ligne « organisation supprimée » ; une
 // relance ne repasse que sur le stockage. Suite portable : le job `bare-postgres` la joue.
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { readAgreements } from "../../packages/plateforme/cli/agreements-read.mjs"
 import { deleteOrg, orgDeleteCommand } from "../../packages/plateforme/cli/org-delete.mjs"
 import { countOrgRows, NOT_DELETED, ORG_TABLES } from "../../packages/plateforme/cli/org-tables.mjs"
 import { memoryFileStore, type MemoryFileStore } from "../../packages/plateforme/server/files/memory"
+import { forgetAgreementsOf } from "../helpers/accords"
 import { pendingMigrations, pendingReason, privateFolderPending, privateFolderSuite } from "../helpers/pending-migrations"
 import { seedEveryTable } from "../helpers/every-table"
 import { platformTables } from "../helpers/platform-tables"
@@ -30,6 +32,7 @@ describe.skipIf(!sqlConfigured)(name(`${SUITE}: the map against the database`), 
     ctx.skip(pending.length > 0, pendingReason(pending))
     const tables = await platformTables()
     expect(Object.keys(tables).sort()).toEqual([...ORG_TABLES.map((table) => table.name), ...Object.keys(NOT_DELETED)].sort())
+    expect(ORG_TABLES.filter((table) => table.fate !== "deleted").map((table) => [table.name, table.fate])).toEqual([["admin_journal", "anonymized"], ["terms_agreements", "kept"]])
     const withOrgId = Object.keys(tables).filter((table) => tables[table].columns.includes("org_id"))
     expect(withOrgId.sort()).toEqual(ORG_TABLES.filter((table) => !table.parent && table.name !== "orgs").map((table) => table.name).sort())
     const fx = createSqlFixtures()
@@ -87,7 +90,9 @@ describe.skipIf(!sqlConfigured || privatePending)(name(SUITE), () => {
   }, SETUP_TIMEOUT)
 
   afterAll(async () => {
-    await fx?.cleanup()
+    if (!fx) return
+    await forgetAgreementsOf(fx.admin, [a, b].filter(Boolean).map((org) => org.org.id))
+    await fx.cleanup()
   }, SETUP_TIMEOUT)
 
   it("should count every table and the objects, and write nothing, without --yes", async () => {
@@ -173,7 +178,8 @@ describe.skipIf(!sqlConfigured || privatePending)(name(SUITE), () => {
       again: true,
     })
     expect(printed).toContain(`  stockage : 2 objet(s) sous ${a.org.id}/ et transit/${a.org.id}/ supprimé(s)`)
-    expect(Object.entries(await counts(a)).filter(([, count]) => count > 0)).toEqual([])
+    expect(Object.entries(await counts(a)).filter(([, count]) => count > 0)).toEqual([["terms_agreements", 1]])
+    expect(printed.find((line) => line.startsWith("  terms_agreements :"))).toMatch(/^  terms_agreements : 1 accord\(s\) .* gardé\(s\), .* jusqu'à cinq ans après le débranchement/)
     expect({ a: objectsOf(a), b: objectsOf(b), bRows: await counts(b) }).toEqual({ a: [], b: bObjects, bRows })
 
     const kept = await adminLines(adminLinesA.map((line) => line.id))
@@ -198,6 +204,11 @@ describe.skipIf(!sqlConfigured || privatePending)(name(SUITE), () => {
       again: { state: "deleted", orgId: a.org.id, applied: true, objects: 0 },
     })
     expect({ objects: objectsOf(a), lines: (await deletionLines(a)).length, bRows: await counts(b) }).toEqual({ objects: [], lines: 1, bRows })
+  })
+
+  it("should still let the platform team read the agreements of a deleted organisation, by its slug", async () => {
+    const read = await readAgreements(fx.admin, { by: staff.email, org: a.org.slug })
+    expect(read.agreements.map((row) => [row.org_id, row.user_email])).toEqual([[a.org.id, a.people.claire.email]])
   })
 
   it("should refuse a deletion line that names an organisation still there", async () => {

@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261229133900_v3_7_0",
+  "derniere_migration": "20261229143000_platform_liste_des_envois",
   "roles": [
     "PUBLIC",
     "anon",
@@ -62,12 +62,17 @@
             "settings",
             "status",
             "status_reason",
+            "terms_accepted_at",
+            "terms_version",
             "token_expires_at",
             "token_obtained_at",
             "updated_at"
           ]
         },
         "platform_server": {
+          "SELECT": [
+            "terms_agreements"
+          ],
           "UPDATE": [
             "description",
             "granted_scopes",
@@ -79,6 +84,9 @@
             "settings",
             "status",
             "status_reason",
+            "terms_accepted_at",
+            "terms_agreements",
+            "terms_version",
             "token_ciphertext",
             "token_expires_at",
             "token_obtained_at"
@@ -248,6 +256,30 @@
         }
       }
     },
+    "platform.connector_sends": {
+      "colonnes": {
+        "authenticated": {
+          "SELECT": [
+            "account_id",
+            "connector",
+            "function",
+            "id",
+            "kind",
+            "org_id",
+            "reserved_at",
+            "settled_at",
+            "state",
+            "user_id"
+          ]
+        },
+        "platform_server": {
+          "SELECT": [
+            "message_ciphertext",
+            "target_ciphertext"
+          ]
+        }
+      }
+    },
     "platform.connectors": {
       "authenticated": ["SELECT"]
     },
@@ -319,6 +351,13 @@
             "org_id",
             "return_to",
             "user_id"
+          ]
+        },
+        "platform_server": {
+          "INSERT": [
+            "terms_accepted_at",
+            "terms_agreement_id",
+            "terms_version"
           ]
         }
       }
@@ -624,6 +663,12 @@
         }
       }
     },
+    "platform.terms_agreements": {
+      "authenticated": ["SELECT"]
+    },
+    "platform.terms_texts": {
+      "authenticated": ["SELECT"]
+    },
     "platform.upload_tickets": {
       "authenticated": ["DELETE", "SELECT"],
       "colonnes": {
@@ -686,9 +731,14 @@
       "authenticated": ["EXECUTE"]
     },
     "platform.accounts_release_hosted()": {},
+    "platform.accounts_reset_terms()": {},
+    "platform.accounts_settle_terms()": {},
     "platform.accounts_update_guard()": {},
     "platform.applied_migrations()": {
       "authenticated": ["EXECUTE"]
+    },
+    "platform.archive_terms_text(text,text,jsonb)": {
+      "platform_server": ["EXECUTE"]
     },
     "platform.block_search_text(text,text,jsonb,text)": {
       "authenticated": ["EXECUTE"]
@@ -730,6 +780,9 @@
     },
     "platform.discard_draft(uuid,timestamp with time zone)": {
       "authenticated": ["EXECUTE"]
+    },
+    "platform.disconnect_account(uuid)": {
+      "platform_server": ["EXECUTE"]
     },
     "platform.duplicate_subtree(uuid,uuid[],text,text,double precision)": {
       "authenticated": ["EXECUTE"]
@@ -878,6 +931,9 @@
     "platform.norm_words(text)": {
       "authenticated": ["EXECUTE"]
     },
+    "platform.note_send(uuid,text,text)": {
+      "platform_server": ["EXECUTE"]
+    },
     "platform.oauth_clients_activity()": {},
     "platform.oauth_pending_resource(text)": {
       "authenticated": ["EXECUTE"]
@@ -940,10 +996,12 @@
     "platform.publish_node(uuid,integer,timestamp with time zone,jsonb)": {
       "authenticated": ["EXECUTE"]
     },
+    "platform.purge_connector_sends()": {},
     "platform.purge_expired(integer,integer)": {},
     "platform.purge_pending_files(uuid)": {
       "authenticated": ["EXECUTE"]
     },
+    "platform.purge_terms_agreements()": {},
     "platform.purge_transit_files(uuid)": {
       "platform_server": ["EXECUTE"]
     },
@@ -968,12 +1026,18 @@
     "platform.record_account_probe(uuid,boolean,text,text,jsonb)": {
       "platform_server": ["EXECUTE"]
     },
+    "platform.record_terms_agreement(uuid,text,text,text[],text,text)": {
+      "platform_server": ["EXECUTE"]
+    },
     "platform.release_orphan_hosted_accounts()": {},
     "platform.release_seat_accounts(uuid,uuid,text)": {
       "platform_server": ["EXECUTE"]
     },
     "platform.release_seat_holder(uuid,uuid,text)": {},
     "platform.release_usage(uuid)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.reserve_send(uuid,uuid,text,text,text[],bigint,bigint,integer,integer)": {
       "platform_server": ["EXECUTE"]
     },
     "platform.route_candidates(uuid,text,text,integer)": {
@@ -996,6 +1060,10 @@
     "platform.settle_hosted_release(text,text)": {
       "platform_server": ["EXECUTE"]
     },
+    "platform.settle_send(uuid,text)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.settle_terms_agreements(uuid[])": {},
     "platform.settle_usage(uuid,text[],numeric[],text[])": {
       "platform_server": ["EXECUTE"]
     },
@@ -1049,6 +1117,7 @@
     "platform.teams_root_sync()": {},
     "platform.teams_tree_cleanup()": {},
     "platform.teams_tree_sync()": {},
+    "platform.terms_proof_is_final()": {},
     "platform.trim_host_seats(uuid,text,integer)": {
       "platform_server": ["EXECUTE"]
     },

@@ -16,7 +16,7 @@ import { backgroundRunnerProblem, declareBackgroundRunner, type BackgroundRunner
 import { isJsonObject } from "../json"
 import type { Tx } from "../sql"
 import { accessesProblem, accessProblem, accessViews, type AccessView } from "./accesses"
-import { modesProblem } from "./account-owners"
+import { modesProblem, neverSharedProblem } from "./account-owners"
 import { authHeader, prepareAuth, RUN_AUTH_KINDS, type PreparedAuth } from "./auth"
 import { keylessAccessesProblem } from "./keyless"
 import { bodyArgumentProblem } from "./body-argument"
@@ -26,6 +26,8 @@ import { messageProblem } from "./message-declaration"
 import { bodyArguments, bodyTableProblem, bodyTableShaped } from "./body-table"
 import { HOST_CONSENT_CONNECTOR, type ConnectorDefinition, type ConnectorFunctionDefinition, type ConnectorView, type OAuthApplication } from "./definition"
 import { catalogFunction, functionApi, identityAddress, refusalLines } from "./catalog-function"
+import { cursorArgument } from "./pagination-declaration"
+import { confirmReadsProblem } from "./confirm-read"
 import { expectationProblem } from "./expectations"
 import type { PreparedFunction } from "./engine"
 import { backgroundProblem } from "./background-declaration"
@@ -37,6 +39,7 @@ import { declaredLevels, functionScopesProblem, type AccessLevels } from "./leve
 import { stripProblem } from "./output"
 import { presentationProblem } from "./presentation-declaration"
 import { identityProblem, probeProblem } from "./probe-declaration"
+import { functionSendProblem, sendLimitsProblem, withHostSendLimits } from "./send-declaration"
 import { withServerOnly, type ServerOnlyOption } from "./server-only"
 import { ownSessionProblem } from "./session-login"
 import { signalProblem } from "./signal-declaration"
@@ -150,21 +153,6 @@ function requestProblem(definition: ConnectorView, fn: ConnectorFunctionDefiniti
     if (types.includes("array") && definition.queryArrays === undefined) return `${fn.name}: list argument ${argument} in the query needs the connector's queryArrays.`
   }
   return null
-}
-
-/**
- * L'argument qui porte le curseur (`requestParam`, un argument de la fonction, comme la fabrique l'exige), placé en
- * query ou en corps, emboîté ou non (`body-table.ts`) ; ou le problème.
- */
-function cursorArgument(fn: ConnectorFunctionDefinition): string | null | { problem: string } {
-  const pagination = fn.pagination
-  if (pagination === undefined) return null
-  if (!["cursor", "page"].includes(pagination.kind) || typeof pagination.next !== "string" || !isPositiveInteger(pagination.maxPages)) {
-    return { problem: `${fn.name}: pagination needs kind cursor or page, next and a positive maxPages.` }
-  }
-  const argument = pagination.requestParam
-  const placed = Object.values(fn.request.query).includes(argument) || bodyArguments(fn.request).includes(argument)
-  return placed ? argument : { problem: `${fn.name}: pagination requestParam ${argument} is not an argument placed in the query or the body.` }
 }
 
 /**
@@ -292,13 +280,14 @@ export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<
   const views = accessViews(definition)
   const prepared: PreparedAccess[] = views.map((access) => ({ access, auth: preparedAccess(access), probe: null, identity: null }))
   const kinds = prepared.map(({ auth }) => auth.kind)
-  const together = keylessAccessesProblem(definition.name, kinds) ?? ownSessionProblem(definition.name, kinds, given.guarded === true) ?? levelsProblem(definition, prepared)
+  const together = keylessAccessesProblem(definition.name, kinds) ?? ownSessionProblem(definition.name, kinds, given.guarded === true) ?? levelsProblem(definition, prepared) ?? firstAccessProblem(prepared, ({ access }) => neverSharedProblem(access.view)) ?? sendLimitsProblem(definition)
   if (together) throw new CatalogRegistrationError(together)
   const address = baseAddress(definition)
   if (!address) throw new CatalogRegistrationError(`${definition.name}: needs baseUrl or baseUrls, not both.`)
   const addressFault = baseAddressProblem(definition, address) ?? headersProblem(definition)
   if (addressFault) throw new CatalogRegistrationError(addressFault)
   seen.add(definition.name)
+  const served = new Map<string, { fn: ConnectorFunctionDefinition; byAccess: Map<string | null, PreparedFunction>; schema: JsonSchemaArguments }>()
   const functions = definition.functions.map((fn) => {
     const schema = compiledFunction(definition, fn, seen, compile)
     if (typeof schema === "string") throw new CatalogRegistrationError(schema)
@@ -308,11 +297,13 @@ export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<
       firstAccessProblem(prepared, ({ access, auth }) => requestProblem(access.view, fn, auth) ?? querySettingsProblem(access.view, fn, auth.kind === "query" ? auth.param : null)) ??
       (typeof cursor === "object" && cursor !== null ? cursor.problem : null) ??
       controlsProblem(fn) ??
+      confirmReadsProblem(definition, fn) ??
       firstAccessProblem(prepared, ({ auth }) => functionScopesProblem(fn, levelsOf(auth))) ??
       functionTimeoutProblem(definition, fn) ??
       backgroundProblem(definition, fn) ??
       costProblem(fn) ??
       asyncProblem(definition, fn) ??
+      functionSendProblem(definition, fn) ??
       filesProblem(fn) ??
       fileOutputProblem(definition, fn) ??
       stripProblem(fn)
@@ -327,10 +318,12 @@ export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<
       if (fn.name === definition.probe?.function) access.probe = one
       if (auth.kind === "user_consent" && "function" in auth.identity && fn.name === auth.identity.function) access.identity = one
     }
-    return catalogFunction({ connector: definition, fn, byAccess, schema, refusals: refusalLines(definition, views, fn, given.key) })
+    served.set(fn.name, { fn, byAccess, schema })
+    return catalogFunction({ connector: definition, fn, byAccess, schema, refusals: refusalLines(definition, views, fn, given.key), sibling: (name) => served.get(name) })
   })
   const problemOfProbe = probeProblem(definition) ?? firstAccessProblem(prepared, ({ access, auth }) => identityProblem(access.view, auth))
   if (problemOfProbe) throw new CatalogRegistrationError(problemOfProbe)
+  const hosted = { hostCredentials: given.hostCredentials, hostedLinks: given.hostedLinks, hostedTerms: given.hostedTerms }
   const accesses = prepared.map(({ access, auth, probe, identity }): DeclaredAccess => {
     const consent = auth.kind === "user_consent"
     const read = consent && "url" in auth.identity ? { ...identityAddress(access.view, auth, auth.identity.url), ...(given.guarded ? { guarded: true as const } : {}) } : identity
@@ -342,8 +335,7 @@ export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<
       probe,
       identity: read,
       application: consent ? given.application : null,
-      hostCredentials: given.hostCredentials,
-      hostedLinks: given.hostedLinks,
+      ...hosted,
     }
   })
   return { definition, accesses, functions }
@@ -388,7 +380,7 @@ export type ConnectorOptions = HostOptions & {
  * connecteur `oauth2_user` ; `options.consentReturnOrigin` : l'origine de retour commune des consentements ;
  * `options.privateOauthApplications` : l'application OAuth de connecteurs privés, par clé interne ;
  * `options.hostCredentials` : le lecteur des champs `holder: host` ; `options.hostedLinks` :
- * le port du branchement hébergé d'un connecteur à `accountIdentity` ; `options.serverOnly` : les fonctions réservées au
+ * le port du branchement hébergé d'un connecteur à `accountIdentity` ; `options.hostedTerms` : le texte à accepter avant ; `options.sendLimits` : les plafonds d'envoi que l'hôte change ; `options.serverOnly` : les fonctions réservées au
  * serveur de l'hôte (`server-only.ts`) ; `options.backgroundRunner` : le déclencheur des travaux en tâche de fond ; tous
  * fournis par l'hôte. Au premier refus, `CatalogRegistrationError` et rien n'est déclaré ;
  * sinon la liste remplace toute la déclaration précédente (un rechargement à chaud ne double rien).
@@ -403,9 +395,9 @@ export function registerConnectors(definitions: readonly ConnectorDefinition[], 
   const privateApplications = checkedPrivateApplications(options.privateOauthApplications)
   const optionProblem = backgroundRunnerProblem(options.backgroundRunner) ?? consentReturnOriginProblem(options.consentReturnOrigin)
   if (optionProblem) throw new CatalogRegistrationError(optionProblem)
-  const { readers, ports } = checkedHostGifts(definitions, options)
-  const gift = (name: string): HostGiven => ({ application: applications.get(name) ?? null, hostCredentials: readers.get(name) ?? null, hostedLinks: ports.get(name) ?? null })
-  const connectors = definitions.map((definition) => declared(definition, reserved, seen, gift(definition.name)))
+  const { readers, ports, terms } = checkedHostGifts(definitions, options)
+  const gift = (name: string): HostGiven => ({ application: applications.get(name) ?? null, hostCredentials: readers.get(name) ?? null, hostedLinks: ports.get(name) ?? null, hostedTerms: terms.get(name) ?? null })
+  const connectors = withHostSendLimits(definitions, options.sendLimits).map((definition) => declared(definition, reserved, seen, gift(definition.name)))
   declareBackgroundRunner(options.backgroundRunner)
   replaceDeclaredConnectors(withServerOnly(connectors, options.serverOnly), options.consentReturnOrigin ?? null, privateApplications)
 }

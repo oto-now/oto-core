@@ -31,6 +31,7 @@ import {
   type Owner,
   type RuleFact,
 } from "./access-levels"
+import { accountsNeverShared } from "./catalog/connector-source"
 import type { PlatformDb } from "./db"
 import { fromDatabaseError, inTransaction, PlatformError } from "./errors"
 import type { Tx } from "./sql"
@@ -174,7 +175,8 @@ type AccountRuleRow = RuleRow & { account_id: string }
 
 /**
  * Chaque compte lisible de `accountIds` dans l'organisation, avec ses règles : deux lectures, parties
- * ensemble, une transaction.
+ * ensemble, une transaction. Un compte d'un connecteur dont les comptes ne se partagent jamais porte `neverShared`, lu
+ * de la déclaration à chaque appel.
  */
 export async function readAccountFacts(
   db: PlatformDb,
@@ -194,7 +196,7 @@ export async function readAccountFacts(
   )
   for (const row of accounts) {
     facts.set(row.id, {
-      account: { id: row.id, orgId: row.org_id, owner: ownerOf(row), connector: row.connector },
+      account: { id: row.id, orgId: row.org_id, owner: ownerOf(row), connector: row.connector, ...(accountsNeverShared(row.connector) ? { neverShared: true as const } : {}) },
       rules: rules.filter((rule) => rule.account_id === row.id).map((rule): AccountRuleFact => ({ ...ruleFact(row.id, rule), level: accountLevelRank(rule.level) })),
     })
   }

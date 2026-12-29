@@ -20,11 +20,13 @@ import { ACCOUNT_HOMONYMS, DEPARTED_ACCOUNT_OPS, ruleAccount } from "./departed-
 import { HOST_API_OPS } from "./host-api"
 import { PRIVATE_CONNECTOR_OPS } from "./private-connector"
 import { SEAT_OPS } from "./seats"
+import { namedAccount, notABan, UNSHARED_ACCOUNT_OPS, type NamedAccount } from "./unshared-accounts"
 
 /** Chemins de procédures nommés au plus par le récapitulatif d'une désactivation (AC9). */
 const PROCEDURES_NAMED = 10
 const ACCOUNT_DEFAULTS =
   "Without a rule, members read an organisation account, its team uses a team account up to its sensitive functions, its owner manages a personal one. A sensitive function needs the level sensitive, above write."
+const NEVER_SHARED = "This account is never shared: only its owner uses it. A rule listed here has no effect; it can only be removed."
 const AFTER_ACCOUNT_RULES = ["admin_connector account_rules"]
 
 /**
@@ -126,18 +128,21 @@ async function createAccountOp(call: OpCall): Promise<AdminOutput> {
   return { text, data: { accounts: [{ label: created.label, connector: created.connector, owner: owned, mode: created.mode, status: "active" }] }, target: `account:${created.label}`, nextActions: AFTER_ACCOUNT_RULES }
 }
 
+/** Le compte à désactiver, tel que l'opération le rend : un compte jamais partagé d'un autre ne dit que son propriétaire et son état. */
+const disablingData = ({ id, label, connector, owner, status, view }: NamedAccount) => (view ? accountData(view) : { id, label, connector, owner, status })
+
 async function disable(call: OpCall): Promise<AdminOutput> {
   const { db } = call.deps
   const identity = targetOf(call)
-  const account = await findAccount(db, identity, { label: String(call.input.account) })
-  const output = { data: { accounts: [accountData(account)] }, target: `account:${account.label}` }
+  const account = await namedAccount(call)
+  const output = { data: { accounts: [disablingData(account)] }, target: `account:${account.label}` }
   if (account.status === "disabled") return { ...output, text: `Account ${account.label} is already disabled; nothing changed.`, nextActions: ["admin_connector accounts"] }
   if (call.input.confirm !== true) {
-    const head = `About to disable account ${account.label} (${account.connector}, ${ownerWords(account.owner)}): calls that resolve to it fail from now on. Its secret is kept: whoever manages it can enable it again from the dashboard's Connectors screen.`
+    const head = `About to disable account ${account.label} (${account.connector}, ${account.owner}): calls that resolve to it fail from now on. Its secret is kept: ${account.view ? "whoever manages it" : "only its owner"} can enable it again from the dashboard's Connectors screen.${notABan(account, identity.user.id)}`
     return { ...output, text: [head, nothingWas("disabled")].join("\n"), nextActions: [] }
   }
   await disableAccount(db, identity, { account_id: account.id })
-  return { ...output, text: `Account ${account.label} disabled.`, data: { accounts: [{ ...accountData(account), status: "disabled" }] }, nextActions: ["admin_connector accounts"] }
+  return { ...output, text: `Account ${account.label} disabled.${notABan(account, identity.user.id)}`, data: { accounts: [{ ...disablingData(account), status: "disabled" }] }, nextActions: ["admin_connector accounts"] }
 }
 
 async function accountRules(call: OpCall): Promise<AdminOutput> {
@@ -146,16 +151,18 @@ async function accountRules(call: OpCall): Promise<AdminOutput> {
   const account = await findAccount(db, identity, { label: String(call.input.account) })
   const view = await listAccountRules(db, identity, account.id)
   const owner = await ownerDescription(db, identity, view.owner)
-  const served = await rulesOutput(db, identity, { target: `account ${view.label}`, rules: view.rules, general: view.general, closing: `Owner: ${owner}. ${ACCOUNT_DEFAULTS}` })
+  const closing = account.neverShared ? NEVER_SHARED : ACCOUNT_DEFAULTS
+  const served = await rulesOutput(db, identity, { target: `account ${view.label}`, rules: view.rules, general: view.general, closing: `Owner: ${owner}. ${closing}` })
   return { text: served.text, data: { account: view.label, owner, rules: served.rules }, target: `account:${view.label}`, nextActions: ["admin_connector add_account_rule"] }
 }
 
 async function addAccountRule(call: OpCall): Promise<AdminOutput> {
   const { db } = call.deps
   const identity = targetOf(call)
-  const account = await findAccount(db, identity, { label: String(call.input.account) })
+  const account = await namedAccount(call)
   const subject = await readAccountSubject(db, identity, call.input.subject)
-  const previous = accountRuleOf(await listAccountRules(db, identity, account.id), subject.subject)?.level ?? null
+  // Un compte jamais partagé d'un autre : ses règles ne se lisent pas, et `setAccountRule` refuse la nouvelle.
+  const previous = account.unshared ? null : accountRuleOf(await listAccountRules(db, identity, account.id), subject.subject)?.level ?? null
   const set = await setAccountRule(db, identity, { accountId: account.id, subject: subject.subject, level: call.input.level })
   const { level } = set.data
   const text = ruleSetText(subject, { level, scope: `account ${account.label}`, previous })
@@ -255,7 +262,7 @@ export const CONNECTOR_OPS: OpTable = {
     schema: z.object({ ...onAccount, confirm: z.boolean().optional() }),
     org: "target",
     twoStep: true,
-    summary: "Disables an account: calls that resolve to it fail from now on; its secret is kept and whoever manages it can enable it again on the dashboard.",
+    summary: "Disables an account: calls that resolve to it fail from now on; its secret is kept and whoever manages it can enable it again on the dashboard. An administrator also disables the account of another member that is never shared (unshared_accounts); only its owner enables it again.",
     example: { org: "acme", account: "Mail Ventes" },
     refusals: [unknownAccount, homonyms],
     run: disable,
@@ -282,6 +289,7 @@ export const CONNECTOR_OPS: OpTable = {
       "invalid_arguments: subject must be org, team:<slug> or user:<email>.",
       "invalid_arguments: A rule naming the owner of the personal account « <label> » would change nothing: its owner manages it whatever the rules.",
       "forbidden: Using account « <label> » is reserved to <who>.",
+      "forbidden: Account « <label> » cannot be shared: accounts of <connector> are personal, and only their owner uses them.",
     ],
     run: addAccountRule,
   },
@@ -302,4 +310,6 @@ export const CONNECTOR_OPS: OpTable = {
   ...SEAT_OPS,
   // Les comptes personnels des membres partis, ajoutés en dernier pour la même raison.
   ...DEPARTED_ACCOUNT_OPS,
+  // Les comptes jamais partagés des autres, ajoutés en dernier pour la même raison.
+  ...UNSHARED_ACCOUNT_OPS,
 }

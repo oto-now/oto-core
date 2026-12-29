@@ -19,6 +19,7 @@ import { orgExportCommand } from "../../packages/plateforme/cli/org-export.mjs"
 import { EXPORTED, LEFT } from "../../packages/plateforme/cli/org-map.mjs"
 import { effectiveOwners, splitScopes } from "../../packages/plateforme/cli/org-scope.mjs"
 import { ORG_TABLES } from "../../packages/plateforme/cli/org-tables.mjs"
+import { forgetAgreementsOf } from "../helpers/accords"
 import { seedEveryTable } from "../helpers/every-table"
 import { filesOf, openpgpKey } from "../helpers/openpgp"
 import { pendingMigrations, pendingReason, privateFolderPending, privateFolderSuite } from "../helpers/pending-migrations"
@@ -49,7 +50,7 @@ describe.skipIf(!sqlConfigured)(name("organisation export: the map against the d
     expect([...EXPORTED.map((table) => table.name), ...Object.keys(LEFT)].sort()).toEqual(ORG_TABLES.map((table) => table.name).sort())
     const placed = Object.fromEntries(EXPORTED.map((table) => [table.name, { columns: [...table.columns, ...Object.keys(table.excluded)].sort(), key: [...table.key].sort() }]))
     expect(placed).toEqual(Object.fromEntries(EXPORTED.map(({ name: table }) => [table, { columns: [...tables[table].columns].sort(), key: [...tables[table].primaryKey].sort() }])))
-    const secret = /ciphertext|hash|token|secret|salt|linked_id|scopes|^(?:args|error|ctx|host|user_agent)$/
+    const secret = /ciphertext|hash|token|secret|salt|linked_id|scopes|^terms_|^(?:args|error|ctx|host|user_agent)$/
     expect(EXPORTED.flatMap((table) => table.columns.filter((column) => secret.test(column) && !(table.name === "org_domains" && column === "host")).map((column) => `${table.name}.${column}`))).toEqual([])
   })
 })
@@ -66,6 +67,8 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
   let page: string
   let attached: string
   let otherIds: string[]
+  /** Les envois et les accords de A : aucun identifiant ne sort. */
+  let neverIds: string[]
   /** La clé de l'organisation, celle d'Ada, celle de Léa. */
   let key: ReturnType<typeof openpgpKey>
   let adaKey: ReturnType<typeof openpgpKey>
@@ -121,6 +124,16 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     await admin`update platform.accounts set secret_ciphertext = ${SECRET_WORD}, secret_origin = ${SECRET_WORD}, token_ciphertext = ${SECRET_WORD}, linked_id = ${SECRET_WORD} || left(id::text, 8), granted_scopes = ${[SECRET_WORD]} where org_id = ${a.org.id}`
     await admin`update platform.private_connector_applications set client_secret_ciphertext = ${`v2:${SECRET_WORD}`} where org_id = ${a.org.id}`
     await admin`update platform.host_apis set refused_address = ${`https://${SECRET_WORD}.example.test`}, etag = ${SECRET_WORD}, address = 'https://api.example.test/openapi.json', document = '{"openapi": "3.1.0"}'::jsonb, version = '1', served_at = now() where org_id = ${a.org.id}`
+    // Un envoi et un accord pour chaque compte, partagé ou personnel : destinataire, message, adresse et texte portent le mot des secrets.
+    await admin`
+      insert into platform.connector_sends (id, org_id, user_id, account_id, connector, linked_id, function, kind, target_digest, target_ciphertext, message_ciphertext, reserved_at)
+      select gen_random_uuid(), org_id, coalesce(owner_user_id, ${a.people.claire.id}), id, connector, ${SECRET_WORD}, 'mail.send', 'reply', ${SECRET_WORD}, ${SECRET_WORD}, ${SECRET_WORD}, now() from platform.accounts where org_id = ${a.org.id}`
+    await admin`insert into platform.terms_texts (connector, version, content) values ('mail', ${SECRET_WORD}, ${admin.json({ text: SECRET_WORD })}) on conflict do nothing`
+    await admin`
+      with g as (insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks, locale)
+        select ${a.people.ada.id}, ${`${SECRET_WORD}@example.invalid`}, ${a.org.id}, 'mail', ${SECRET_WORD}, ${[SECRET_WORD]}::text[], 'fr' returning id)
+      update platform.accounts set terms_version = ${SECRET_WORD}, terms_accepted_at = now(), terms_agreements = array[g.id] from g where org_id = ${a.org.id}`
+    neverIds = (await admin<{ id: string }[]>`select id from platform.connector_sends where org_id = ${a.org.id} union all select id from platform.terms_agreements where org_id = ${a.org.id}`).map((row) => row.id)
     // Le relevé : un appel d'Ada par son compte personnel, arrêté, et un appel de Léa en cours. Les consultations : une page partagée lue par trois
     // personnes un jour et par deux un autre, une page lue par trois à des jours différents, une page privée lue par trois. Les retours : ceux d'Ada, dans les deux organisations.
     await admin`
@@ -154,6 +167,7 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
   afterAll(async () => {
     for (const pair of [key, adaKey, leaKey]) pair?.close()
     fs.rmSync(work, { recursive: true, force: true })
+    if (fx) await forgetAgreementsOf(fx.admin, [a, b].filter(Boolean).map((org) => org.org.id))
     await fx?.cleanup()
   }, SETUP_TIMEOUT)
 
@@ -200,6 +214,7 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     const whole = Object.values(files).map((bytes) => bytes.toString("latin1")).join("\n")
     expect(otherIds.length).toBeGreaterThan(30)
     expect(otherIds.filter((id) => whole.includes(id))).toEqual([])
+    expect({ seeded: neverIds.length > 3, told: neverIds.filter((id) => whole.includes(id)) }).toEqual({ seeded: true, told: [] })
     expect([...ada.nodes, ...ada.files, ada.account].filter((id) => whole.includes(id))).toEqual([])
 
     // Les comptes du manifeste, chaque empreinte, et une ligne par table hors de celles que le Privé vide.
@@ -301,6 +316,8 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
       "2 retour(s) envoyé(s) à l’équipe d’oto, que vos administrateurs ne voient pas. Chaque personne peut demander les siens.",
       "Les arguments n’y sont pas, car ils peuvent citer un contenu privé.",
       "Une page partagée sans avoir changé d’adresse garde les lectures du temps où elle était privée : rien ne date ce partage.",
+      "`connector_sends` : les envois faits depuis un compte personnel, que seule la personne qui le tient peut lire.",
+      "`terms_agreements` : la preuve des accords donnés avant de brancher un compte",
       "Il ne porte aucun montant : vos factures se téléchargent à part.",
     ]) expect(notice).toContain(said)
     expect(notice.trimEnd().split("\n").at(-1)).toBe("Ce dossier contient des données personnelles : noms, adresses, activité de vos membres. Gardez-le en lieu sûr et limitez qui peut l’ouvrir. Vos factures se téléchargent à part. Une question, ou un manque : contact@example.test.")
@@ -386,7 +403,8 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     // Rien du Privé de Léa, adresses comprises : ni sa page, ni le dossier où la page d'Ada est rangée, ni le lien qui y mène.
     expect(found(files, LEA_WORD)).toEqual([])
     const whole = Object.values(files).map((bytes) => bytes.toString("latin1")).join("\n")
-    expect([...lea.nodes, ...lea.files, lea.account].filter((id) => whole.includes(id))).toEqual([])
+    expect([...lea.nodes, ...lea.files, lea.account, ...neverIds].filter((id) => whole.includes(id))).toEqual([])
+    expect(manifestIn(files).colonnes_laissees.accounts).toHaveProperty("terms_agreements")
     expect(rowsIn(files, "nodes").find((row) => row.id === guest)).toMatchObject({ parent_id: null, path: "visite" })
     expect(rowsIn(files, "nodes").find((row) => row.id === ada.nodes[0])).toMatchObject({ path: `ventes/coffre_${PRIVATE_WORD.toLowerCase()}` })
     expect((await exportLines()).at(-1)?.args).toMatchObject({ phase: "fin", personne: a.people.ada.id })

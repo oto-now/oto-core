@@ -120,6 +120,8 @@ une adresse relative.
   clic envoie un `POST` de même origine (`connector-consent` ou `hosted-link`, origine contrôlée par
   `requireSameOrigin`), qui pose la demande, puis le navigateur part chez le tiers. Le parcours reste un clic, puis le
   geste chez le tiers. Le retour revient sur la page, avec son issue.
+- Compte hébergé déjà branché ici, sans accord au texte courant de l'hôte : la page montre le texte et « Accepter », qui
+  n'enregistre que l'accord (`POST hosted-link/terms`) ; le navigateur ne part pas chez le tiers.
 - Compte hébergé déjà relié dans une autre organisation de la personne : la page le dit avant le clic (« Votre compte X
   est déjà utilisé dans ORG. Le bouton le relie aussi à cette organisation. », « Relier mon compte X ») ; seul ce `POST`
   le relie. Toute organisation hors de la courante où le compte est relié compte (`hostedLinkedElsewhere`, sur
@@ -193,6 +195,8 @@ pas : l'adresse va à une personne.
   activation passent chacun par un `POST` de même origine sous session (l'activation, réservée aux administrateurs par
   sa route).
 - L'issue du retour ne reprend aucun texte de l'adresse : raison par liste blanche, succès sans nom de compte.
+- Un texte à accepter avant un branchement ([connecteurs et comptes](connecteurs-et-comptes.md) § Texte à accepter, proposé) se lit et s'accepte sur
+  cette page seule : l'assistant n'en reçoit que l'adresse, et ne peut pas accepter à la place de la personne.
 - `administrators` ne porte que des noms.
 - Le retour du tiers ne peut ramener que sur un chemin local (`return_to` validé par le parcours de consentement).
 

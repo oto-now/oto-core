@@ -30,7 +30,7 @@ Trois obstacles l'en empêchaient :
 
 | Face | Ce qu'elle tire au chargement |
 |---|---|
-| `server` | `postgres`, `zod`, `@otomata_tech/connectors`, `jose`, `ajv`, `aws4fetch`, `fflate`, `nodemailer`, modules de Node |
+| `server` | `postgres`, `zod`, `@otomata_tech/connectors`, `jose`, `ajv`, `aws4fetch`, `fflate`, `nodemailer`, `parse5`, modules de Node |
 | `mcp` | `server`, `@modelcontextprotocol/sdk` (son `McpServer` et son transport Streamable HTTP Web Standard, `mcp/transport.ts`), le bundle du widget généré à l'empaquetage (`mcp/widgets/generated.ts`) |
 | `api` | `server`, `mcp` (noms des outils) |
 | `schemas` | `zod` |

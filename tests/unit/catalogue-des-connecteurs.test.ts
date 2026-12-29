@@ -37,6 +37,11 @@ const RESPONSABLE: AccountOwnerChoices = { user: true, org: false, teams: [EQUIP
 const ADMINISTRATEUR: AccountOwnerChoices = { user: true, org: true, teams: [EQUIPE] }
 
 describe("outilsAAjouter", () => {
+  it("should say which tools have accounts that are never shared", () => {
+    const marques = CONNECTEURS.map((un) => (un.connector === "messagerie" ? { ...un, accountsNeverShared: true as const } : un))
+    expect(outilsAAjouter(marques, FORMULAIRES, MEMBRE).filter((outil) => outil.jamaisPartage).map((outil) => outil.connecteur)).toEqual(["messagerie"])
+  })
+
   it("should give a member the tools that admit a personal account, by name, a team lead the teams' too, and an administrator the organisation's", () => {
     const lus = (choix: AccountOwnerChoices) => outilsAAjouter(CONNECTEURS, FORMULAIRES, choix).map((outil) => [outil.libelle, outil.facon, outil.proprietaires, outil.bloquePar !== null])
     expect({ membre: lus(MEMBRE), responsable: lus(RESPONSABLE), administrateur: lus(ADMINISTRATEUR) }).toEqual({

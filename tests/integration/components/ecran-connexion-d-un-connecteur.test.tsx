@@ -137,3 +137,85 @@ describe("EcranConnexionDUnConnecteur, a connector with several accesses", () =>
     ])
   })
 })
+
+describe("EcranConnexionDUnConnecteur, the text to accept before leaving for the third party", () => {
+  const TEXTE = { version: "v1", locale: "en" as const, text: "Première ligne.\nSeconde ligne.", checks: [{ id: "mien", label: "C'est mon compte" }, { id: "lu", label: "J'ai lu" }] }
+  const ICI = "/connect/reseau?space=me"
+  const etape = (terms?: typeof TEXTE & { title?: string; button?: string }) => ({ data: { kind: "authorize" as const, gesture: "hosted_link" as const, connector: "reseau", label: "Réseau Pro", space: "me", ...(terms ? { terms } : {}) } })
+  const bouton = () => screen.getByRole("button", { name: "Connecter mon compte Réseau Pro" })
+
+  it("should show the text and its boxes, keep the button closed until every box is ticked, and send the version with them", async () => {
+    const assign = vi.fn()
+    vi.stubGlobal("location", { ...window.location, assign })
+    fetchMock.mockResolvedValue(reponse(200, { data: { url: "https://link.example.test/auth/abc" } }))
+    render(<EcranConnexionDUnConnecteur outil="reseau" resultat={etape(TEXTE)} reessayer={ICI} />)
+    expect(screen.getByText(/Première ligne\.\s+Seconde ligne\./)).toBeInTheDocument()
+    expect(bouton()).toBeDisabled()
+    fireEvent.click(screen.getByRole("checkbox", { name: "C'est mon compte" }))
+    expect(bouton()).toBeDisabled()
+    fireEvent.click(screen.getByRole("checkbox", { name: "J'ai lu" }))
+    expect(bouton()).toBeEnabled()
+    fireEvent.click(bouton())
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("https://link.example.test/auth/abc"))
+    const [url, init] = fetchMock.mock.calls[0]
+    expect([url, JSON.parse(String(init?.body))]).toEqual(["/api/platform/hosted-link", { connector: "reseau", return_to: ICI, terms: { version: "v1", locale: "en", checks: ["mien", "lu"] } }])
+  })
+
+  it("should show the title and the button of the host, no box ticked in advance, and close the button again when one is unticked", () => {
+    render(<EcranConnexionDUnConnecteur outil="reseau" resultat={etape({ ...TEXTE, title: "Relier votre compte", button: "Relier" })} reessayer={ICI} />)
+    expect(screen.getByRole("heading", { name: "Relier votre compte" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Connecter mon compte Réseau Pro" })).toBeNull()
+    const relier = screen.getByRole("button", { name: "Relier" })
+    const cases = screen.getAllByRole("checkbox")
+    expect(cases.map((une) => (une as HTMLInputElement).checked)).toEqual([false, false])
+    expect(relier).toBeDisabled()
+    fireEvent.click(relier)
+    expect(fetchMock).not.toHaveBeenCalled()
+    for (const une of cases) fireEvent.click(une)
+    expect(relier).toBeEnabled()
+    fireEvent.click(cases[0])
+    expect(relier).toBeDisabled()
+  })
+
+  it("should take the agreement of an account already connected in place, saying it keeps serving, and leave for no third party", async () => {
+    const assign = vi.fn()
+    vi.stubGlobal("location", { ...window.location, assign })
+    const branche = { data: { ...etape({ ...TEXTE, button: "Relier" }).data, connected: true as const } }
+    fetchMock.mockResolvedValueOnce(reponse(403, { error: { code: "forbidden", message: "…", details: { reason: "terms_required", url: "https://acme.example.test/connect/reseau" } } }))
+    fetchMock.mockResolvedValueOnce(reponse(200, { data: { version: "v1" } }))
+    render(<EcranConnexionDUnConnecteur outil="reseau" resultat={branche} reessayer={ICI} />)
+    expect(screen.getByText("Votre compte Réseau Pro est déjà connecté et continue de servir. Lisez ce texte et acceptez-le : vous n'aurez rien à reconnecter.")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /Relier|Connecter/ })).toBeNull()
+    const accepter = screen.getByRole("button", { name: "Accepter" })
+    expect(accepter).toBeDisabled()
+    for (const une of screen.getAllByRole("checkbox")) {
+      expect(une).not.toBeChecked()
+      fireEvent.click(une)
+    }
+    fireEvent.click(accepter)
+    expect(await screen.findByText("Ce texte vient de changer. Rechargez la page pour lire le nouveau.")).toBeInTheDocument()
+    fireEvent.click(accepter)
+    expect(await screen.findByText("Votre accord est enregistré.")).toBeInTheDocument()
+    expect(screen.getByText("Votre compte Réseau Pro reste connecté.")).toBeInTheDocument()
+    const [url, init] = fetchMock.mock.calls[1]
+    expect([url, JSON.parse(String(init?.body))]).toEqual(["/api/platform/hosted-link/terms", { connector: "reseau", terms: { version: "v1", locale: "en", checks: ["mien", "lu"] } }])
+    expect(assign).not.toHaveBeenCalled()
+  })
+
+  it("should go to the page of the text when the departure asks for it, and show no text without one", async () => {
+    const assign = vi.fn()
+    vi.stubGlobal("location", { ...window.location, assign })
+    const page = "https://acme.example.test/connect/reseau?space=me"
+    fetchMock.mockResolvedValue(reponse(403, { error: { code: "forbidden", message: "…", details: { reason: "terms_required", url: page } } }))
+    render(<EcranConnexionDUnConnecteur outil="reseau" resultat={etape()} reessayer={ICI} />)
+    expect(screen.queryByRole("checkbox")).toBeNull()
+    fireEvent.click(bouton())
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(page))
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("should say at the return that the text was missing", () => {
+    render(<EcranConnexionDUnConnecteur outil="reseau" issue={{ issue: "failed", raison: "terms_required" }} reessayer={ICI} />)
+    expect(screen.getByText("Un texte est à accepter avant de connecter ce compte ; rien n'a été rangé. Recommencez.")).toBeInTheDocument()
+  })
+})

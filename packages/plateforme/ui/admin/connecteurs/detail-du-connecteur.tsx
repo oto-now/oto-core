@@ -2,7 +2,7 @@
 // son nom, puis l'outil et la façon de s'y connecter, avec le crayon de « Modifier le nom » pour qui le gère, et la bande
 // d'état, avec ses gestes (« Remplacer la clé », « Tester », « Reconnecter »). Puis qui peut s'en servir (pour qui le
 // gère, le champ d'ajout et la liste, comme à l'ajout, le journal des partages en lien à droite du titre), comment s'en
-// servir pour qui le reçoit en partage, ce que l'assistant peut y faire (les groupes que son niveau ouvre), et à part, en
+// servir pour qui le reçoit en partage, les envois d'un compte hébergé à qui le tient, ce que l'assistant peut y faire (les groupes que son niveau ouvre), et à part, en
 // bas, « Arrêter » : désactiver ou réactiver le connecteur, et pour un administrateur bloquer ou débloquer son outil pour
 // toute l'organisation.
 // Rendu par le serveur : les gestes sont des îlots clients qui ne reçoivent que des données. Le tiroir est celui du
@@ -18,40 +18,23 @@ import { dateLisible } from "../../format/dates"
 import { TiroirDeConversation } from "../../journal/tiroir-de-conversation"
 import { LogoDOrganisation } from "../../marque/logo-d-organisation"
 import { EtiquetteDeLigne } from "../../noeud/partage-visuel"
-import { questionDeDesactivationDuCompte } from "../textes"
+import { pasUneInterdiction, questionDeDesactivationDuCompte } from "../textes"
 import { AjoutePar } from "./ajoute-par"
+import { Section } from "./section-du-detail"
+import { TexteAAccepter } from "./texte-a-accepter"
 import { BlocageDeLOutil, DeblocageDeLOutil } from "./blocage-de-l-outil"
 import { ConnexionParConsentement } from "./connexion-par-consentement"
 import { ANCRE_DE_L_ETAT, ANCRE_DU_PARTAGE, connexionDe, echecDuDernierTest, estAMoi, etatDuCompte, type BloqueurDeLOutil as Blocage, type EtatDuCompte } from "./etat-du-compte"
 import { classesDuNiveau, FonctionsDuConnecteur } from "./fonctions-du-connecteur"
+import { EnvoisDuCompte } from "./envois-du-compte"
 import { JournalDesPartages } from "./journal-des-partages"
-import { actionsParClasse, NIVEAUX_DU_COMPTE, nomDe, TON_DU_NIVEAU } from "./libelles-des-partages"
+import { actionsParClasse, JAMAIS_PARTAGE, NIVEAUX_DU_COMPTE, nomDe, TON_DU_NIVEAU } from "./libelles-des-partages"
 import { partagesVusDuProprietaire, type PartagesDuCompte } from "./lignes-des-connecteurs"
 import { ModificationDuConnecteur } from "./modification-du-connecteur"
 import { PartageDuConnecteur } from "./partage-du-connecteur"
-import { REFUS_DE_LA_REACTIVATION } from "./refus-des-connecteurs"
+import { pageDuTexte, REFUS_DE_LA_REACTIVATION } from "./refus-des-connecteurs"
 import { SaisieDuCompte } from "./saisie-du-compte"
 import { DetailDuTest, TestDuConnecteur } from "./test-de-connexion"
-
-type SectionProps = { titre: string; children: ReactNode; zone?: boolean; id?: string; aside?: ReactNode }
-
-/** Une section du détail ; `aside` : un geste discret à droite du titre ; `id` : le titre reçoit le focus d'un repli. */
-function Section({ titre, children, zone = false, id, aside }: SectionProps) {
-  return (
-    <>
-      <hr className="oto-separator" data-orientation="horizontal" />
-      <section className={`flex flex-col gap-3 ${zone ? "rounded-lg bg-desk p-4" : ""}`}>
-        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-2">
-          <h3 id={id} tabIndex={id ? -1 : undefined} className="oto-section-title">
-            {titre}
-          </h3>
-          {aside}
-        </div>
-        {children}
-      </section>
-    </>
-  )
-}
 
 type Detail = { compte: AccountView; formulaire: ConnectorAccountForm | undefined; etat: EtatDuCompte; ici: string }
 
@@ -157,15 +140,17 @@ type AccesProps = { compte: AccountView; partages: PartagesDuCompte | undefined;
 
 /**
  * Qui peut s'en servir : pour qui le gère, `partager` (le champ et la liste, `PartageDuConnecteur`), sinon le
- * propriétaire, puis les partages lus pour qui gère ; pour les autres, leur propre niveau.
+ * propriétaire, puis les partages lus pour qui gère ; pour les autres, leur propre niveau. Un compte qui ne se partage
+ * jamais (`neverShared`) le dit, sans champ d'ajout ni journal.
  */
 function Acces({ compte, partages, moi, nomDeMoi, partager }: AccesProps) {
   const gere = compte.viewerLevel === "manage"
   const aMoi = estAMoi(compte, moi)
   const partage = partages !== undefined && (partages.general !== null || partages.rules.length > 0)
   return (
-    <Section titre="Qui peut s'en servir" id={ANCRE_DU_PARTAGE} aside={gere && <JournalDesPartages compte={compte} />}>
+    <Section titre="Qui peut s'en servir" id={ANCRE_DU_PARTAGE} aside={gere && !compte.neverShared && <JournalDesPartages compte={compte} />}>
       {partager ?? <LignesDAcces compte={compte} partages={partages} moi={moi} nomDeMoi={nomDeMoi} />}
+      {compte.neverShared && <p className="oto-caption">{JAMAIS_PARTAGE}</p>}
       {!partager && gere && aMoi && partage && <p className="oto-caption">Ceux avec qui vous le partagez s&apos;en servent en le nommant ; leur assistant y agit en votre nom.</p>}
       {!gere && <p className="oto-caption">{`Géré par ${gestionnaire(compte.owner)}.`}</p>}
     </Section>
@@ -248,10 +233,10 @@ function Ligne({ titre, texte, children }: { titre: string; texte: string; child
 /** Ce qu'un administrateur lit et fait de l'outil d'un connecteur : son blocage pour toute l'organisation. */
 export type GouvernanceDeLOutil = { impact: DeactivationImpact | undefined; actif: boolean }
 
-type ArreterProps = { compte: AccountView; outil: string; bloquePar: Blocage; gouvernance: GouvernanceDeLOutil | undefined }
+type ArreterProps = { compte: AccountView; moi: string; outil: string; bloquePar: Blocage; gouvernance: GouvernanceDeLOutil | undefined }
 
 /** « Arrêter », à part, en bas : le connecteur pour qui le gère, son outil pour un administrateur. */
-function Arreter({ compte, outil, bloquePar, gouvernance }: ArreterProps) {
+function Arreter({ compte, moi, outil, bloquePar, gouvernance }: ArreterProps) {
   const gere = compte.viewerLevel === "manage"
   if (!gere && !gouvernance) return null
   const ressource = `admin/accounts/${encodeURIComponent(compte.id)}`
@@ -263,14 +248,14 @@ function Arreter({ compte, outil, bloquePar, gouvernance }: ArreterProps) {
             libelle="Désactiver"
             nomAccessible={`Désactiver ${compte.label}`}
             requete={{ methode: "POST", ressource: `${ressource}/disable`, corps: {} }}
-            confirmation={{ question: questionDeDesactivationDuCompte(compte.label), libelleConfirmer: "Désactiver" }}
+            confirmation={{ question: [questionDeDesactivationDuCompte(compte.label), ...(compte.owner.kind === "user" && !estAMoi(compte, moi) ? [pasUneInterdiction(outil)] : [])].join(" "), libelleConfirmer: "Désactiver" }}
             ancre={ANCRE_DE_L_ETAT}
           />
         </Ligne>
       )}
       {gere && compte.status === "disabled" && (
         <Ligne titre="Réactiver ce connecteur" texte="Les assistants s'en servent de nouveau, avec sa clé ou sa connexion.">
-          <ActionPlateforme libelle="Réactiver" nomAccessible={`Réactiver ${compte.label}`} requete={{ methode: "POST", ressource: `${ressource}/enable`, corps: {} }} messages={REFUS_DE_LA_REACTIVATION} ancre={ANCRE_DE_L_ETAT} />
+          <ActionPlateforme libelle="Réactiver" nomAccessible={`Réactiver ${compte.label}`} requete={{ methode: "POST", ressource: `${ressource}/enable`, corps: {} }} messages={REFUS_DE_LA_REACTIVATION} pageDuRefus={pageDuTexte} ancre={ANCRE_DE_L_ETAT} />
         </Ligne>
       )}
       {gouvernance && bloquePar === null && (
@@ -340,6 +325,7 @@ export function DetailDuConnecteur({ compte, formulaire, outil, logo, fonctions,
     <TiroirDeConversation titre={titre} fermer={fermer} taille="lg">
       <div className="flex flex-col gap-4">
         {gere && !aRemplacer ? <ModificationDuConnecteur compte={{ id: compte.id, label: compte.label, description: compte.description }} avant={presentation} /> : presentation}
+        {compte.termsPending && <TexteAAccepter connecteur={compte.connector} outil={outil} />}
         <Etat compte={compte} formulaire={formulaire} etat={etat} ici={ici} />
         <Acces
           compte={compte}
@@ -347,7 +333,7 @@ export function DetailDuConnecteur({ compte, formulaire, outil, logo, fonctions,
           moi={moi}
           nomDeMoi={nomDe(sujets, moi)}
           partager={
-            gere && partages && !aRemplacer ? (
+            gere && partages && !compte.neverShared && !aRemplacer ? (
               <PartageDuConnecteur
                 compte={{ id: compte.id, label: compte.label, owner: compte.owner }}
                 partages={partages}
@@ -362,9 +348,14 @@ export function DetailDuConnecteur({ compte, formulaire, outil, logo, fonctions,
           }
         />
         {recu && <CommentVousEnServir compte={compte} formulaire={formulaire} />}
+        {compte.sends && (
+          <Section titre="Envois">
+            <EnvoisDuCompte compte={{ id: compte.id, connector: compte.connector }} />
+          </Section>
+        )}
         <hr className="oto-separator" data-orientation="horizontal" />
         <FonctionsDuConnecteur titre="Ce que votre assistant IA peut faire" fonctions={fonctions} classes={classesDuNiveau(compte.viewerLevel)} pied={!gere && !eteint && <NiveauAManquer compte={compte} />} />
-        <Arreter compte={compte} outil={outil} bloquePar={bloquePar} gouvernance={gouvernance} />
+        <Arreter compte={compte} moi={moi} outil={outil} bloquePar={bloquePar} gouvernance={gouvernance} />
       </div>
     </TiroirDeConversation>
   )
