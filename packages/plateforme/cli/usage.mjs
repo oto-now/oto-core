@@ -15,7 +15,7 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
         oto-platform comments notify [--db-url <url>]
         oto-platform origins forget [--db-url <url>] --org <slug> [--yes] < nom.txt
         oto-platform org delete [--db-url <url>] --org <slug> [--yes --by <email>] [--without-storage]
-        oto-platform org export [--db-url <url>] --org <slug> --out <dossier> --by <email> --public-key <fichier> [--reason <motif>] [--request <référence>] [--private-spaces] [--dry-run] [--without-storage]
+        oto-platform org export [--db-url <url>] --org <slug> --out <dossier> --by <email> --public-key <fichier> --contact <adresse> [--reason <motif>] [--request <référence>] [--private-space <email>] [--dry-run] [--without-storage]
         oto-platform org import [--db-url <url>] --in <dossier> --org <slug> --prefix <préfixe> [--name <nom>] [--yes --by <email>] [--without-storage]
         oto-platform access open [--db-url <url>] --org <slug> --email <collègue> --reason <motif> [--yes --by <email>]
         oto-platform access date [--db-url <url>] [--yes --by <email>]
@@ -167,13 +167,13 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
     --without-storage  hôte sans stockage ; refusé si les variables sont posées ou si l'organisation
                        porte un fichier joint
 
-  org export [--db-url <url>] --org <slug> --out <dossier> --by <email> --public-key <fichier> [--reason <motif>] [--request <référence>] [--private-spaces] [--dry-run] [--without-storage]
+  org export [--db-url <url>] --org <slug> --out <dossier> --by <email> --public-key <fichier> --contact <adresse> [--reason <motif>] [--request <référence>] [--private-space <email>] [--dry-run] [--without-storage]
     Rend à une organisation ses données et ses réglages, lus dans un seul instantané de la base, avec ses fichiers
     joints : une archive tar chiffrée vers la clé publique qu'elle a donnée, qu'elle ouvre avec un logiciel OpenPGP
     courant. Aucun secret enregistré par oto n'y est ; le Privé et les comptes personnels de chacun restent, seul leur
     nombre est dit. Une ligne au journal de l'équipe plateforme est écrite avant toute lecture. Le clair n'est sur le
     disque que le temps de chiffrer : lancer la commande sur une machine au disque chiffré, qui a tar et gpg. Un
-    fichier joint absent du stockage est nommé au manifeste (code 1). Le stockage se lit dans PLATFORM_STORAGE_*.
+    fichier joint absent du stockage est nommé dans la notice et au manifeste (code 1). Le stockage se lit dans PLATFORM_STORAGE_*.
     --db-url           adresse de la base sans mot de passe (Adresse de la base, ci-dessus)
     --org              slug de l'organisation
     --out              dossier à créer ; rien n'est écrasé
@@ -181,9 +181,14 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
     --public-key       clé publique OpenPGP du destinataire (fichier .asc ou .gpg) ; vérifier son empreinte avec lui
     --reason           motif, écrit au journal
     --request          référence de la demande, écrite au journal
-    --private-spaces   ajoute une archive par personne avec son espace privé, à lui remettre à elle seule ;
-                       exige --reason, --request et --by
-    --dry-run          compte et n'écrit rien sur le disque ; --out, --by et --public-key ne servent pas
+    --contact          adresse email de votre équipe, écrite dans la notice : où le destinataire pose ses questions
+    --private-space    fait, à la place de celle de l'organisation, l'archive de l'espace privé d'une personne,
+                       désignée par son adresse : ses pages, ses comptes sans clé, les retours qu'elle a envoyés.
+                       --public-key est alors SA clé, à remettre à elle seule ; exige --reason, --request et --by.
+                       Une clé qui a déjà servi pour un autre destinataire est refusée, sous-clés comprises, tant
+                       que le journal de l'équipe plateforme en garde la trace
+    --dry-run          compte et n'écrit rien sur le disque ; --out, --public-key et --contact ne servent pas, ni --by
+                       sans --private-space
     --without-storage  hôte sans stockage ; refusé si l'organisation porte un fichier joint
 
   org import [--db-url <url>] --in <dossier> --org <slug> --prefix <préfixe> [--name <nom>] [--yes --by <email>] [--without-storage]

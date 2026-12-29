@@ -19,7 +19,10 @@ export const objectFile = (id) => `fichiers/${id}`
 export const SECRETS_NOTE = 'Les secrets enregistrés par oto n’y sont pas ; ceux écrits dans vos contenus y sont, changez-les.'
 
 const JOURNAL_NOTE =
-  'Les journaux disent la date, la personne, l’outil, la fonction, la réussite et la durée. Ni les arguments, ni les textes d’erreur, ni l’appareil n’y sont ; la page visée n’y est que si elle est dans cet export.'
+  'Les journaux disent la date, la personne, l’outil, la fonction, la réussite et la durée. Les arguments n’y sont pas, car ils peuvent citer un contenu privé. Ni les textes d’erreur, ni l’appareil n’y sont ; la page visée n’y est que si elle est dans cet export.'
+
+const USAGE_NOTE =
+  'Le relevé de consommation dit la date, la personne, le connecteur, la fonction, l’unité, la quantité et l’état. Il ne porte aucun montant : vos factures se téléchargent à part. Un appel encore en cours n’a pas de quantité ; un compte personnel n’y est pas désigné.'
 
 /**
  * @typedef {{ sha256: string, octets: number }} Sealed
@@ -31,8 +34,9 @@ const JOURNAL_NOTE =
  * @property {Record<string, number>} rows
  * @property {number} people
  * @property {Record<string, Sealed>} files
- * @property {string[]} missing  les fichiers joints que le stockage n'a pas rendus
+ * @property {{ id: string, name: string }[]} missing  les fichiers joints que le stockage n'a pas rendus
  * @property {number} secretShapes
+ * @property {string} contact  où écrire à l'équipe de l'instance
  * @property {{ nodes: number, accounts: number, feedback: number }} left
  */
 
@@ -63,10 +67,11 @@ export function manifestOf(contents) {
             tables: LEFT,
           },
           journaux: JOURNAL_NOTE,
+          consommation: USAGE_NOTE,
         }
       : {}),
     colonnes_laissees: leftColumns(contents),
-    fichiers_absents_du_stockage: contents.missing,
+    fichiers_absents_du_stockage: contents.missing.map(({ id }) => id),
     fichiers: contents.files,
   }
 }
@@ -106,8 +111,17 @@ const ABOUT = {
   platform_grants: 'les accès donnés à l’équipe de l’instance',
   sim_outbox: 'les envois simulés',
   feedback: 'les retours envoyés',
+  usage_ledger: 'le relevé de consommation des connecteurs, sans montant',
+  node_views: 'les consultations : le total par page et par jour, sans dire qui',
   journal: 'le journal des appels',
   admin_journal: 'le journal d’administration',
+}
+
+/** Les fichiers joints que le stockage n'a plus, nommés en tête de la notice : leur ligne est là, pas leur contenu. */
+function missingLines(/** @type {Contents} */ { missing }) {
+  if (missing.length === 0) return []
+  const plain = (/** @type {string} */ name) => name.replace(/[\s`]+/g, ' ')
+  return ['## Fichiers joints manquants', `Cet export est incomplet : ${missing.length} fichier(s) joint(s) manquent, leur contenu n’est plus dans notre stockage.`, missing.map(({ id, name }) => `- \`${plain(name)}\` (${id})`).join('\n')]
 }
 
 /** @param {Contents} contents */
@@ -116,8 +130,8 @@ export function noticeOf(contents) {
   const { left } = contents
   const absent = whole
     ? [
-        `- Les espaces privés (${left.nodes}) et les comptes personnels (${left.accounts}) : ils sont à leurs personnes.`,
-        ...(left.feedback > 0 ? [`- ${left.feedback} retour(s) envoyé(s) à l’équipe de l’instance, que vos administrateurs ne voient pas.`] : []),
+        `- Les espaces privés (${left.nodes}) et les comptes personnels (${left.accounts}) : ils appartiennent à l’usage de chaque personne, qui peut demander le sien à ${contents.contact}.`,
+        ...(left.feedback > 0 ? [`- ${left.feedback} retour(s) envoyé(s) à l’équipe d’oto, que vos administrateurs ne voient pas. Chaque personne peut demander les siens.`] : []),
         ...Object.entries(LEFT).map(([name, reason]) => `- \`${name}\` : ${reason}.`),
       ]
     : ['- Le contenu partagé de l’organisation : il est dans l’export de l’organisation.']
@@ -125,13 +139,16 @@ export function noticeOf(contents) {
     `# ${contents.org.name} : ${whole ? 'export de l’organisation' : 'export d’un espace privé'}`,
     `Vos données telles qu’elles étaient le ${contents.snapshot}, à un seul et même instant.${whole ? '' : ' Ce dossier se remet à sa personne, à elle seule.'}`,
     `**${SECRETS_NOTE}**`,
+    ...missingLines(contents),
     '## Lire ce dossier',
-    'Chaque fichier de `donnees/` porte une table : une ligne, un enregistrement, au format JSON (UTF-8). Un tableur, un éditeur de texte ou n’importe quel langage les ouvre. Les dates sont en temps universel.',
+    'Chaque fichier de `donnees/` porte une table : une ligne, un enregistrement, au format JSON (UTF-8). Un éditeur de texte les ouvre, et la plupart des outils de données les lisent. Les dates sont en temps universel.',
     '`personnes.jsonl` donne le nom et l’adresse derrière chaque identifiant de personne ; une personne partie n’a que son identifiant. `fichiers/` porte les fichiers joints, nommés par leur identifiant : leur vrai nom est dans `donnees/files.jsonl`. `manifeste.json` donne le nombre de lignes et l’empreinte SHA-256 de chaque fichier.',
     Object.entries(contents.rows).map(([name, count]) => `- \`${tableFile(name)}\` : ${ABOUT[name]} (${count})`).join('\n'),
     '## Ce qui n’y est pas',
     absent.join('\n'),
-    ...(whole ? [JOURNAL_NOTE] : []),
-    ...(contents.missing.length > 0 ? [`${contents.missing.length} fichier(s) joint(s) manquent, absents du stockage : leurs identifiants sont dans le manifeste.`] : []),
+    ...(whole ? [JOURNAL_NOTE, USAGE_NOTE] : []),
+    whole
+      ? `Ce dossier contient des données personnelles : noms, adresses, activité de vos membres. Gardez-le en lieu sûr et limitez qui peut l’ouvrir. Vos factures se téléchargent à part. Une question, ou un manque : ${contents.contact}.`
+      : `Ce dossier contient des données personnelles. Gardez-le en lieu sûr. Une question, ou un manque : ${contents.contact}.`,
   ].join('\n\n')}\n`
 }

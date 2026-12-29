@@ -54,13 +54,15 @@ export async function openSealer(keyFile) {
   try {
     await output('tar', ['--version'])
     await output('gpg', ['--version'])
-    const listed = (await output('gpg', [...gpg, '--with-colons', '--show-keys', keyFile], [0, 2])).split('\n').map((line) => line.split(':'))
+    const listed = (await output('gpg', [...gpg, '--with-colons', '--with-keygrip', '--show-keys', keyFile], [0, 2])).split('\n').map((line) => line.split(':'))
     if (listed.some(([type]) => type === 'sec' || type === 'ssb')) throw new OrgExportRefusal('--public-key porte une clé privée : elle ne doit jamais venir ici, donnez la clé publique')
     const usable = listed.filter(([type, validity]) => (type === 'pub' || type === 'sub') && !['e', 'r', 'd', 'i'].includes(validity))
     const recipients = usable.filter((fields) => /e/.test(fields[11] ?? '')).map((fields) => fields[4])
     if (listed.filter(([type]) => type === 'pub').length !== 1 || recipients.length === 0) throw new OrgExportRefusal('--public-key : une seule clé publique OpenPGP attendue, en cours de validité et qui chiffre')
     const fingerprint = listed.find(([type]) => type === 'fpr')?.[9] ?? ''
-    return { fingerprint, close, seal: (/** @type {string} */ dir, /** @type {string} */ archive) => seal({ gpg, keyFile, recipients }, dir, archive) }
+    // L'empreinte de la clé et de chaque sous-clé, et celle de leur matière (`grp`), que garde une sous-clé rattachée à une autre clé.
+    const keys = listed.filter(([type, , , , , , , , , value]) => (type === 'fpr' || type === 'grp') && value).map((fields) => fields[9])
+    return { fingerprint, keys, close, seal: (/** @type {string} */ dir, /** @type {string} */ archive) => seal({ gpg, keyFile, recipients }, dir, archive) }
   } catch (error) {
     await close()
     throw error

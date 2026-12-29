@@ -33,11 +33,11 @@ describe("oto-platform org export and org import, without a base", { timeout: 60
   })
 
   it("should refuse before any connection an export without a recipient, over an existing folder, or of private spaces without a reason (code 1)", () => {
-    const full = ["--org", "acme", "--by", "staff@example.invalid", "--public-key", path.join(dir, "cle.asc")]
-    expect([cli(["export", "--org", "acme", "--out", path.join(dir, "neuf")]), cli(["export", ...full, "--out", dir]), cli(["export", "--org", "acme", "--dry-run", "--private-spaces"])]).toEqual([
-      [1, "org export : attend --out <dossier>, --by <email> et --public-key <fichier>, ou --dry-run"],
+    const full = ["--org", "acme", "--contact", "contact@example.invalid", "--by", "staff@example.invalid", "--public-key", path.join(dir, "cle.asc")]
+    expect([cli(["export", "--org", "acme", "--out", path.join(dir, "neuf")]), cli(["export", ...full, "--out", dir]), cli(["export", "--org", "acme", "--dry-run", "--private-space", "ada@example.invalid"])]).toEqual([
+      [1, "org export : attend --out <dossier>, --by <email>, --public-key <fichier> et --contact <adresse>, ou --dry-run"],
       [1, `org export : ${dir} existe déjà : rien ne s’écrase`],
-      [1, "org export : --private-spaces attend --reason <motif>, --request <référence de la demande> et --by <email>"],
+      [1, "org export : --private-space attend l’adresse d’une personne, --reason <motif>, --request <référence de la demande> et --by <email>"],
     ])
   })
 

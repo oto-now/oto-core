@@ -48,7 +48,8 @@ const OPTIONS = {
   origin: { type: 'string', multiple: true },
   strict: { type: 'boolean' },
   'dry-run': { type: 'boolean' },
-  'private-spaces': { type: 'boolean' },
+  'private-space': { type: 'string' },
+  contact: { type: 'string' },
   request: { type: 'string' },
   'public-key': { type: 'string' },
   in: { type: 'string' },
@@ -69,7 +70,7 @@ const COMMANDS = {
   origins: { forget: ['db-url', 'org', 'yes'] },
   org: {
     delete: ['db-url', 'org', 'by', 'yes', 'without-storage'],
-    export: ['db-url', 'org', 'out', 'by', 'public-key', 'reason', 'request', 'private-spaces', 'dry-run', 'without-storage'],
+    export: ['db-url', 'org', 'out', 'by', 'public-key', 'reason', 'request', 'contact', 'private-space', 'dry-run', 'without-storage'],
     import: ['db-url', 'in', 'org', 'prefix', 'name', 'by', 'yes', 'without-storage'],
   },
   access: { open: ['db-url', 'org', 'email', 'reason', 'by', 'yes'], date: ['db-url', 'by', 'yes'], leave: ['db-url', 'email', 'by', 'yes'], 'own-org': ['db-url', 'org', 'by', 'yes'], count: ['db-url'] },
@@ -151,8 +152,7 @@ async function runOrg(options) {
   }
   if (options.subcommand === 'export') {
     const { orgExportCommand } = await import('./org-export.mjs')
-    const privateSpaces = options['private-spaces'] === true
-    return orgExportCommand({ ...common, request: { slug, out, by, reason, request, publicKey, privateSpaces, dryRun: options['dry-run'] === true } })
+    return orgExportCommand({ ...common, request: { slug, out, by, reason, request, publicKey, contact: options.contact, privateSpace: options['private-space'], dryRun: options['dry-run'] === true } })
   }
   if (options.subcommand === 'import') {
     const { orgImportCommand } = await import('./org-import.mjs')

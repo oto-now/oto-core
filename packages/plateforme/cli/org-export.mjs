@@ -6,8 +6,8 @@
  * L'ordre tient la promesse : la clé publique vérifiée, puis une ligne au journal d'administration, écrite et validée
  * par une connexion à part ; ensuite seulement la lecture s'ouvre, une transaction `repeatable read read only`, un seul
  * instantané. Le dossier clair s'écrit sous `<out>.partiel`, devient une archive chiffrée, relue, et disparaît ; un
- * échec ou une interruption l'efface. Le Privé des personnes n'y est jamais ; `--private-spaces` en fait, à côté, une
- * archive par personne. `--by` nomme quelqu'un et ne le prouve pas : une trace, pas un contrôle d'accès.
+ * échec ou une interruption l'efface. Une exécution fait une archive, pour un destinataire : celle de l'organisation, où
+ * le Privé des personnes n'est jamais, ou, par `--private-space`, celle d'une seule personne, vers sa propre clé. `--by` nomme quelqu'un et ne le prouve pas : une trace, pas un contrôle d'accès.
  */
 import { existsSync, rmSync } from 'node:fs'
 import { mkdir, rename } from 'node:fs/promises'
@@ -16,18 +16,20 @@ import postgres from 'postgres'
 import { mask, urlPassword } from './masking.mjs'
 import { openSealer } from './org-archive.mjs'
 import { commandStore, SLUG, staffOf } from './org-delete.mjs'
+import { privateOwner, refuseReusedKey } from './org-recipient.mjs'
 import { countLines, organisationTables, OrgExportRefusal, PRIVATE_TABLES, splitScopes } from './org-scope.mjs'
 import { writeFolder } from './org-write.mjs'
 import { sslOption } from './ssl-option.mjs'
 import { STORAGE_VARIABLES } from './storage.mjs'
 
 const SNAPSHOT = 'isolation level repeatable read read only'
+const CONTACT = /^[^\s@<>()[\]`]+@[^\s@<>()[\]`]+\.[a-z]{2,}$/i
 const SIGNALS = /** @type {const} */ (['SIGINT', 'SIGTERM', 'SIGHUP'])
 
 /**
  * @typedef {import('postgres').Sql} Sql
  * @typedef {{ slug: string, out?: string, by?: string, publicKey?: string, reason?: string, request?: string,
- *   privateSpaces: boolean, dryRun: boolean }} ExportRequest
+ *   contact?: string, privateSpace?: string, dryRun: boolean }} ExportRequest
  * @typedef {{ id: string, slug: string, name: string, flags: any }} Org
  */
 
@@ -41,13 +43,15 @@ async function findOrg(sql, slug) {
 /**
  * Une ligne au journal d'administration : l'auteur, le motif, la référence et des nombres, jamais un contenu.
  * @param {Sql} sql
- * @param {{ org: Org, staff: string, request: ExportRequest, phase: 'debut' | 'fin', counts?: Record<string, number>, started: number }} line
+ * @param {{ org: Org, staff: string, request: ExportRequest, phase: 'debut' | 'fin', person: string | null, keys: string[],
+ *   counts?: Record<string, number>, started: number }} line
  */
-async function writeJournal(sql, { org, staff, request, phase, counts = {}, started }) {
+async function writeJournal(sql, { org, staff, request, phase, person, keys, counts = {}, started }) {
   const args = {
     phase,
     essai: request.dryRun,
-    espaces_prives: request.privateSpaces,
+    personne: person,
+    cles: keys,
     motif: request.reason ?? null,
     demande: request.request ?? null,
     ...counts,
@@ -58,11 +62,14 @@ async function writeJournal(sql, { org, staff, request, phase, counts = {}, star
 /** Ce que la demande doit porter, dit avant toute connexion. */
 function checkRequest(/** @type {ExportRequest} */ request) {
   if (!SLUG.test(request.slug)) throw new OrgExportRefusal(`--org attend le slug d'une organisation (« ${request.slug.slice(0, 40)} »)`)
-  if (request.privateSpaces && !(request.reason?.trim() && request.request?.trim() && request.by?.trim())) {
-    throw new OrgExportRefusal('--private-spaces attend --reason <motif>, --request <référence de la demande> et --by <email>')
+  if (request.privateSpace !== undefined && !(request.privateSpace.trim() && request.reason?.trim() && request.request?.trim() && request.by?.trim())) {
+    throw new OrgExportRefusal('--private-space attend l’adresse d’une personne, --reason <motif>, --request <référence de la demande> et --by <email>')
   }
   if (request.dryRun) return
-  if (!request.out || !request.by?.trim() || !request.publicKey) throw new OrgExportRefusal('attend --out <dossier>, --by <email> et --public-key <fichier>, ou --dry-run')
+  if (!request.out || !request.by?.trim() || !request.publicKey || !request.contact) {
+    throw new OrgExportRefusal('attend --out <dossier>, --by <email>, --public-key <fichier> et --contact <adresse>, ou --dry-run')
+  }
+  if (!CONTACT.test(request.contact)) throw new OrgExportRefusal('--contact attend une adresse email, celle où le destinataire écrira')
   for (const path of [request.out, `${request.out}.partiel`]) {
     if (existsSync(path)) throw new OrgExportRefusal(`${path} existe déjà : ${path === request.out ? 'rien ne s’écrase' : 'un export interrompu y a laissé des données en clair, effacez-le'}`)
   }
@@ -79,60 +86,64 @@ function guardClear(/** @type {string} */ dir) {
   return { erase, release: () => SIGNALS.forEach((signal) => process.off(signal, stop)) }
 }
 
+/** Ce que porte l'archive d'un destinataire : l'organisation, ou une personne dont l'espace privé existe encore dans l'instantané. */
+async function contentFor(/** @type {Sql} */ sql, /** @type {Org} */ org, /** @type {string | null} */ person) {
+  const { shared, spaces, left } = await splitScopes(sql, org.id)
+  if (person === null) return { name: 'organisation', kind: /** @type {const} */ ('organisation'), scope: shared, tables: organisationTables(org), left }
+  const scope = spaces.get(person)
+  if (!scope) throw new OrgExportRefusal('--private-space : cet espace privé n’existe plus')
+  return { name: `prive-${person}`, kind: /** @type {const} */ ('espace-prive'), scope, tables: PRIVATE_TABLES, left }
+}
+
 /**
  * L'essai à blanc : des nombres, rien sur le disque, aucun fichier joint lu.
  * @param {Sql} sql
  * @param {Org} org
- * @param {boolean} privateSpaces
+ * @param {string | null} person
  */
-async function dryRun(sql, org, privateSpaces) {
-  const { shared, spaces, left } = await splitScopes(sql, org.id)
-  const rows = await countLines(sql, organisationTables(org), shared)
-  const [{ bytes }] = await sql`select coalesce(sum(size), 0)::float8 as bytes from platform.files where status = 'ready' and node_id = any(${shared.nodes}::uuid[])`
-  const lines = [
-    `org export : ${org.slug}, essai à blanc, rien n'est écrit sur le disque :`,
+async function dryRun(sql, org, person) {
+  const { scope, tables, left } = await contentFor(sql, org, person)
+  const rows = await countLines(sql, tables, scope)
+  const [{ bytes }] = await sql`select coalesce(sum(size), 0)::float8 as bytes from platform.files where status = 'ready' and node_id = any(${scope.nodes}::uuid[])`
+  return [
+    `org export : ${org.slug}, ${person ? 'un espace privé, ' : ''}essai à blanc, rien n'est écrit sur le disque :`,
     ...Object.entries(rows).map(([name, count]) => `  ${name} : ${count} ligne(s)`),
     `  fichiers joints : ${rows.files}, ${bytes} octet(s)`,
-    `  laissés : ${left.nodes} espace(s) privé(s), ${left.accounts} compte(s) personnel(s)`,
+    ...(person ? [] : [leftLine(left)]),
   ]
-  if (!privateSpaces) return lines
-  let total = 0
-  for (const scope of spaces.values()) total += sum(await countLines(sql, PRIVATE_TABLES, scope))
-  return [...lines, `  avec --private-spaces : ${spaces.size} archive(s) de plus, une par personne, ${total} ligne(s)`]
 }
 
+const leftLine = (/** @type {{ nodes: number, accounts: number }} */ left) => `  laissés : ${left.nodes} espace(s) privé(s), ${left.accounts} compte(s) personnel(s)`
 const sum = (/** @type {Record<string, number>} */ counts) => Object.values(counts).reduce((total, count) => total + count, 0)
 
 /**
- * L'export : les dossiers clairs, l'un après l'autre, chacun chiffré et effacé avant le suivant.
+ * L'export : le dossier clair écrit, chiffré, puis effacé.
  * @param {{ sql: Sql, objects: import('./org-write.mjs').Objects | null, sealer: Awaited<ReturnType<typeof openSealer>> }} deps
- * @param {{ org: Org, dir: string, privateSpaces: boolean }} what
+ * @param {{ org: Org, dir: string, person: string | null, contact: string }} what
  */
-async function exportFolders({ sql, objects, sealer }, { org, dir, privateSpaces }) {
-  const { shared, spaces, left } = await splitScopes(sql, org.id)
-  const tables = organisationTables(org)
+async function exportFolder({ sql, objects, sealer }, { org, dir, person, contact }) {
+  const { name, kind, scope, tables, left } = await contentFor(sql, org, person)
   const [{ at, feedback }] = await sql`select to_json(now()) #>> '{}' as at, (select count(*)::int from platform.feedback where org_id = ${org.id}) as feedback`
-  const about = { org: { id: org.id, slug: org.slug, name: org.name }, snapshot: at, left: { ...left, feedback: tables.some((table) => table.name === 'feedback') ? 0 : feedback } }
-  const jobs = [
-    { name: 'organisation', kind: /** @type {const} */ ('organisation'), person: null, scope: shared, tables },
-    ...(privateSpaces ? [...spaces].map(([person, scope]) => ({ name: `prive-${person}`, kind: /** @type {const} */ ('espace-prive'), person, scope, tables: PRIVATE_TABLES })) : []),
-  ]
-  const archives = []
-  for (const job of jobs) {
-    const clear = join(dir, 'clair')
-    const contents = await writeFolder({ sql, objects }, { dir: clear, tables: job.tables, scope: job.scope }, { ...about, kind: job.kind, person: job.person })
-    const sha256 = await sealer.seal(clear, join(dir, `${job.name}.tar.gpg`))
-    archives.push({ name: `${job.name}.tar.gpg`, sha256, rows: contents.rows, missing: contents.missing, secretShapes: contents.secretShapes })
+  const about = {
+    kind,
+    person,
+    contact,
+    org: { id: org.id, slug: org.slug, name: org.name },
+    snapshot: at,
+    left: { ...left, feedback: tables.some((table) => table.name === 'feedback') ? 0 : feedback },
   }
-  return { archives, left }
+  const clear = join(dir, 'clair')
+  const { rows, missing, secretShapes } = await writeFolder({ sql, objects }, { dir: clear, tables, scope }, about)
+  const archive = `${name}.tar.gpg`
+  return { archive, sha256: await sealer.seal(clear, join(dir, archive)), rows: sum(rows), files: rows.files - missing.length, missing: missing.length, secretShapes, left }
 }
 
-/** @param {Awaited<ReturnType<typeof exportFolders>>} report @param {string} out @param {string} fingerprint */
-function reportLines({ archives, left }, out, fingerprint) {
+/** @param {Awaited<ReturnType<typeof exportFolder>>} report @param {{ out: string, fingerprint: string, person: string | null }} to */
+function reportLines({ archive, sha256, rows, files, secretShapes, left }, { out, fingerprint, person }) {
   return [
-    `org export : ${archives.length} archive(s) dans ${out}, chiffrée(s) vers la clé ${fingerprint} ; le clair est effacé.`,
-    ...archives.map(({ name, sha256, rows, missing, secretShapes }) => `  ${name} : ${sum(rows)} ligne(s), ${rows.files - missing.length} fichier(s) joint(s), ${secretShapes} forme(s) de secret dans les contenus ; SHA-256 ${sha256}`),
-    `  laissés : ${left.nodes} espace(s) privé(s), ${left.accounts} compte(s) personnel(s)`,
+    `org export : une archive dans ${out}, chiffrée vers la clé ${fingerprint} ; le clair est effacé.`,
+    `  ${archive} : ${rows} ligne(s), ${files} fichier(s) joint(s), ${secretShapes} forme(s) de secret dans les contenus ; SHA-256 ${sha256}`,
+    ...(person ? ['  un espace privé : à remettre à sa personne, à elle seule'] : [leftLine(left)]),
     'À faire : remettre l’archive et effacer cette copie dès la remise confirmée, sept jours au plus.',
   ]
 }
@@ -155,32 +166,43 @@ export async function exportOrg({ open, objects }, request) {
   }
   const reading = (/** @type {(sql: Sql, org: Org) => Promise<any>} */ run) =>
     using((sql) => sql.begin(SNAPSHOT, async (tx) => run(/** @type {any} */ (tx), await findOrg(/** @type {any} */ (tx), request.slug))))
-  const journalled = !request.dryRun || request.privateSpaces
-  const line = (/** @type {'debut' | 'fin'} */ phase, /** @type {Record<string, number> | undefined} */ counts) =>
-    using(async (sql) => {
-      const org = await findOrg(sql, request.slug)
-      await writeJournal(sql, { org, staff: await staffOf(sql, request.by ?? ''), request, phase, counts, started })
-    })
+  /** La ligne du début, et la personne dont l'espace part : l'adresse et la clé jugées dans la même transaction, une commande à la fois. */
+  const begin = (/** @type {string[]} */ keys) =>
+    using((sql) =>
+      sql.begin(async (transaction) => {
+        const tx = /** @type {any} */ (transaction)
+        await tx`select pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('oto-platform org export', 0))`
+        const org = await findOrg(tx, request.slug)
+        const staff = await staffOf(tx, request.by ?? '')
+        const person = request.privateSpace === undefined ? null : await privateOwner(tx, org.id, request.privateSpace)
+        if (keys.length > 0) await refuseReusedKey(tx, keys, person)
+        await writeJournal(tx, { org, staff, request, phase: 'debut', person, keys, started })
+        return person
+      }),
+    )
 
   if (request.dryRun) {
-    if (journalled) await line('debut')
-    return { lines: await reading((sql, org) => dryRun(sql, org, request.privateSpaces)), missing: 0 }
+    const person = request.privateSpace === undefined ? null : await begin([])
+    return { lines: await reading((sql, org) => dryRun(sql, org, person)), missing: 0 }
   }
   const out = resolve(/** @type {string} */ (request.out))
   const dir = `${out}.partiel`
   const sealer = await openSealer(/** @type {string} */ (request.publicKey))
   const guard = guardClear(dir)
   try {
-    await line('debut')
+    const person = await begin(sealer.keys)
     await mkdir(dir, { mode: 0o700 })
     const report = await reading(async (sql, org) => {
       if (!objects) await refuseFiles(sql, org)
-      return exportFolders({ sql, objects, sealer }, { org, dir, privateSpaces: request.privateSpaces })
+      return exportFolder({ sql, objects, sealer }, { org, dir, person, contact: /** @type {string} */ (request.contact) })
     })
-    const missing = report.archives.reduce((/** @type {number} */ total, /** @type {any} */ archive) => total + archive.missing.length, 0)
-    await line('fin', { archives: report.archives.length, lignes: report.archives.reduce((/** @type {number} */ total, /** @type {any} */ archive) => total + sum(archive.rows), 0), fichiers_absents: missing })
+    await using(async (sql) => {
+      const org = await findOrg(sql, request.slug)
+      const counts = { lignes: report.rows, fichiers_absents: report.missing }
+      await writeJournal(sql, { org, staff: await staffOf(sql, request.by ?? ''), request, phase: 'fin', person, keys: sealer.keys, counts, started })
+    })
     await rename(dir, out)
-    return { lines: reportLines(report, out, sealer.fingerprint), missing }
+    return { lines: reportLines(report, { out, fingerprint: sealer.fingerprint, person }), missing: report.missing }
   } catch (error) {
     guard.erase()
     throw error
@@ -213,7 +235,7 @@ export async function orgExportCommand({ dbUrl, request, withoutStorage, env, pr
     const { lines, missing } = await exportOrg({ open, objects }, request)
     for (const line of lines) print(line)
     if (missing === 0) return 0
-    printError(`org export : incomplet, ${missing} fichier(s) joint(s) absent(s) du stockage, nommés au manifeste.`)
+    printError(`org export : incomplet, ${missing} fichier(s) joint(s) absent(s) du stockage, nommés dans la notice et au manifeste.`)
     return 1
   } catch (error) {
     printError(mask(`org export : ${error?.message ?? error}`, secrets))

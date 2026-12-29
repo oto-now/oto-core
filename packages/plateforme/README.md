@@ -780,11 +780,12 @@ registerConnectors([messagerie.connector], {
   (les cinq variables `PLATFORM_STORAGE_*`, ou `--without-storage`), puis toutes ses lignes ; ses lignes du journal de
   l'équipe plateforme restent, anonymisées. Relancez la même commande après un échec.
 - **Export complet d'une organisation** : `pnpm exec oto-platform org export --org <slug> --out <dossier> --by <email>
-  --public-key <clé.asc>` écrit `organisation.tar.gpg`, ses données et ses fichiers joints en JSON lisible sans oto,
+  --public-key <clé.asc> --contact <votre adresse>` écrit `organisation.tar.gpg`, ses données et ses fichiers joints en JSON lisible sans oto,
   chiffrés vers la clé publique OpenPGP du destinataire, qui l'ouvre par `gpg -d organisation.tar.gpg | tar x`. Les
   espaces privés et les comptes personnels n'y sont pas, ni aucun secret enregistré par oto ; ceux qu'une personne a
-  écrits dans une page y sont. `--dry-run` compte. `--private-spaces` ajoute une archive par personne, à lui remettre à
-  elle seule. À lancer sur une machine de confiance au disque chiffré, avec `tar` et `gpg`.
+  écrits dans une page y sont. `--dry-run` compte. L'archive d'un espace privé se fait à part, une personne à la fois :
+  `--private-space <son email> --public-key <SA clé> --reason <motif> --request <référence>`, à lui remettre à elle
+  seule ; une clé qui a servi pour un autre destinataire est refusée. À lancer sur une machine de confiance au disque chiffré, avec `tar` et `gpg`.
 - **Import d'une organisation** : `pnpm exec oto-platform org import --in <dossier déchiffré> --org <slug> --prefix
   <préfixe>` vérifie l'export et dit ce qui viendrait ; `--yes --by <email>` crée l'organisation, sous de nouveaux
   identifiants. Les personnes déjà connues de l'instance y retrouvent leur place ; liens publics, connecteurs et

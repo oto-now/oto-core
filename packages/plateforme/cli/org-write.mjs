@@ -83,7 +83,7 @@ export async function writeFolder({ sql, objects }, { dir, tables, scope }, abou
       for (const { line } of page) {
         const row = JSON.parse(line)
         for (const person of peopleOf(table, row)) people.add(person)
-        if (table.name === 'files') attached.push(row.id)
+        if (table.name === 'files') attached.push({ id: row.id, name: row.name })
         // Un retour à la ligne échappé finit par une lettre, qui cacherait le début d'une clé.
         contents.secretShapes += countSecretShapes(line.replace(/\\[bfnrt]/g, ' '))
       }
@@ -98,10 +98,10 @@ export async function writeFolder({ sql, objects }, { dir, tables, scope }, abou
   const named = await peopleLines(sql, scope.org, people)
   contents.people = named.length
   await put(PEOPLE, named)
-  for (const id of attached) {
+  for (const { id, name } of attached) {
     const bytes = objects ? await objects.read(`${scope.org}/${id}`) : null
     if (bytes) await put(objectFile(id), [bytes])
-    else contents.missing.push(id)
+    else contents.missing.push({ id, name })
   }
   await put(NOTICE, [noticeOf(contents)])
   await writeSealed(join(dir, MANIFEST), [`${JSON.stringify(manifestOf(contents), null, 2)}\n`])

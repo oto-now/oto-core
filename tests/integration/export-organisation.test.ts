@@ -10,6 +10,7 @@ import os from "node:os"
 import path from "node:path"
 import postgres from "postgres"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { openSealer } from "../../packages/plateforme/cli/org-archive.mjs"
 import { orgExportCommand } from "../../packages/plateforme/cli/org-export.mjs"
 import { EXPORTED, LEFT } from "../../packages/plateforme/cli/org-map.mjs"
 import { effectiveOwners, splitScopes } from "../../packages/plateforme/cli/org-scope.mjs"
@@ -56,7 +57,10 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
   let page: string
   let attached: string
   let otherIds: string[]
+  /** La clé de l'organisation, celle d'Ada, celle de Léa. */
   let key: ReturnType<typeof openpgpKey>
+  let adaKey: ReturnType<typeof openpgpKey>
+  let leaKey: ReturnType<typeof openpgpKey>
   const objects = new Map<string, Buffer>()
   const store = { read: async (id: string) => objects.get(id) ?? null }
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "exp-"))
@@ -66,7 +70,7 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     const out = path.join(work, hex(6))
     const code = await orgExportCommand({
       dbUrl: process.env.PLATFORM_ADMIN_DATABASE_URL ?? "",
-      request: { slug: a.org.slug, out, by: staff.email, publicKey: key.publicKey, privateSpaces: false, dryRun: false, ...request },
+      request: { slug: a.org.slug, out, by: staff.email, publicKey: key.publicKey, contact: "contact@example.test", dryRun: false, ...request },
       withoutStorage: false,
       env: {},
       print: (line) => printed.push(line),
@@ -83,12 +87,14 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
   /** Où un mot apparaît, quelle que soit sa casse : noms et octets des fichiers. */
   const found = (files: Record<string, Buffer>, word: string) =>
     Object.entries(files).filter(([file, bytes]) => `${file}\n${bytes.toString("latin1")}`.toLowerCase().includes(word.toLowerCase())).map(([file]) => file)
+  /** La demande de l'espace privé d'Ada, vers sa clé. */
+  const adaRequest = () => ({ privateSpace: a.people.ada.email, publicKey: adaKey.publicKey, reason: "Demande", request: "Courrier 12" })
   const exportLines = () =>
     fx.admin<{ ts: string; user_id: string; args: Record<string, unknown> }[]>`
       select to_json(ts) #>> '{}' as ts, user_id, args from platform.admin_journal where org_id = ${a.org.id} and method = 'cli' and op = 'export' order by id`
 
   beforeAll(async () => {
-    key = openpgpKey()
+    ;[key, adaKey, leaKey] = [openpgpKey(), openpgpKey(), openpgpKey()]
     fx = createSqlFixtures()
     const { admin } = fx
     staff = await fx.createUser({ fullName: "Sol Équipe" })
@@ -103,6 +109,16 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     await admin`update platform.accounts set secret_ciphertext = ${SECRET_WORD}, secret_origin = ${SECRET_WORD}, token_ciphertext = ${SECRET_WORD}, linked_id = ${SECRET_WORD} || left(id::text, 8), granted_scopes = ${[SECRET_WORD]} where org_id = ${a.org.id}`
     await admin`update platform.private_connector_applications set client_secret_ciphertext = ${`v2:${SECRET_WORD}`} where org_id = ${a.org.id}`
     await admin`update platform.host_apis set refused_address = ${`https://${SECRET_WORD}.example.test`}, etag = ${SECRET_WORD}, address = 'https://api.example.test/openapi.json', document = '{"openapi": "3.1.0"}'::jsonb, version = '1', served_at = now() where org_id = ${a.org.id}`
+    // Le relevé : un appel d'Ada par son compte personnel, arrêté, et un appel de Léa en cours. Les consultations : une page partagée lue par deux
+    // personnes, une page privée. Les retours : ceux d'Ada, dans les deux organisations.
+    await admin`
+      insert into platform.usage_ledger (call_id, org_id, user_id, account_id, connector, function, unit, worst, quantity, state, settled_from, expires_at, settled_at, client_key_bypassed)
+      values (gen_random_uuid(), ${a.org.id}, ${a.people.ada.id}, ${ada.account}, 'mail', 'mail.ada', 'requests', 71234, 3, 'settled', 'worst_case', now(), now(), true),
+             (gen_random_uuid(), ${a.org.id}, ${a.people.lea.id}, ${ada.account}, 'mail', 'mail.lea', 'requests', 71234, 71234, 'held', null, now() + interval '1 hour', null, false)`
+    await admin`
+      insert into platform.node_views (org_id, node_id, user_id, day, views)
+      values (${a.org.id}, ${page}, ${a.people.ada.id}, '2026-03-02', 4), (${a.org.id}, ${page}, ${a.people.lea.id}, '2026-03-02', 5), (${a.org.id}, ${ada.nodes[0]}, ${a.people.ada.id}, '2026-03-02', 6)`
+    await admin`insert into platform.feedback (org_id, user_id, type, text, number) values (${a.org.id}, ${a.people.ada.id}, 'gap', ${PRIVATE_WORD}, 0), (${b.org.id}, ${a.people.ada.id}, 'gap', ${OTHER_WORD}, 0)`
     for (const id of ada.files) objects.set(`${a.org.id}/${id}`, Buffer.from(PRIVATE_WORD))
     objects.set(`${a.org.id}/${attached}`, Buffer.from([0, 1, 255]))
     objects.set(`${b.org.id}/${other.file}`, Buffer.from(OTHER_WORD))
@@ -121,7 +137,7 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
   }, SETUP_TIMEOUT)
 
   afterAll(async () => {
-    key?.close()
+    for (const pair of [key, adaKey, leaKey]) pair?.close()
     fs.rmSync(work, { recursive: true, force: true })
     await fx?.cleanup()
   }, SETUP_TIMEOUT)
@@ -181,7 +197,7 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     const sealed = Object.fromEntries(Object.entries(files).filter(([file]) => file !== "manifeste.json").map(([file, bytes]) => [file, { sha256: createHash("sha256").update(bytes).digest("hex"), octets: bytes.length }]))
     expect(manifest.fichiers).toEqual(sealed)
     // Les espaces privés sont comptés, sans nom : celui de chaque membre et celui d'Ada.
-    expect(manifest.laisse).toMatchObject({ espaces_prives: 5, comptes_personnels: 1, retours_non_montres: 1 })
+    expect(manifest.laisse).toMatchObject({ espaces_prives: 5, comptes_personnels: 1, retours_non_montres: 2 })
     const [independent] = await fx.admin<{ nodes: number; blocks: number; journal: number }[]>`
       select (select count(*)::int from platform.nodes where org_id = ${a.org.id} and owner_kind <> 'user') as nodes,
              (select count(*)::int from platform.blocks x join platform.nodes n on n.id = x.node_id where n.org_id = ${a.org.id} and n.owner_kind <> 'user') as blocks,
@@ -207,6 +223,35 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     expect(files["LISEZ-MOI.md"].toString()).toContain(said)
     expect(manifest.secrets).toEqual({ avis: said, formes_reconnues_dans_les_contenus: 2 })
     expect([printed.join("\n"), JSON.stringify(manifest), files["LISEZ-MOI.md"].toString()].filter((text) => text.includes(WRITTEN_KEY))).toEqual([])
+  })
+
+  it("should give the usage statement without amounts, personal accounts nor what the instance estimated, and views as totals without a person", async () => {
+    const { out } = await run()
+    const files = filesOf(key.open(path.join(out, "organisation.tar.gpg")))
+    const usage = rowsIn(files, "usage_ledger")
+    const of = (called: string) => usage.find((row) => row.function === called)
+    expect(of("mail.ada")).toEqual({ held_at: expect.any(String), settled_at: expect.any(String), org_id: a.org.id, user_id: a.people.ada.id, account_id: null, connector: "mail", function: "mail.ada", unit: "requests", quantity: 3, state: "settled" })
+    expect(of("mail.lea")).toMatchObject({ user_id: a.people.lea.id, account_id: null, quantity: null, state: "held" })
+    // Un compte partagé reste désigné.
+    expect(of("mail.create_draft")?.account_id).toEqual(expect.any(String))
+    expect(files["donnees/usage_ledger.jsonl"].toString()).not.toContain("71234")
+    const views = rowsIn(files, "node_views")
+    expect(views.filter((row) => row.day === "2026-03-02")).toEqual([{ org_id: a.org.id, node_id: page, day: "2026-03-02", views: 9 }])
+    expect(manifestIn(files).lignes.node_views).toBe(views.length)
+  })
+
+  it("should say in the notice, word for word, what is not there, who to ask, and what the folder holds", async () => {
+    const { out } = await run()
+    const notice = filesOf(key.open(path.join(out, "organisation.tar.gpg")))["LISEZ-MOI.md"].toString()
+    for (const said of [
+      "Un éditeur de texte les ouvre, et la plupart des outils de données les lisent.",
+      "Les espaces privés (5) et les comptes personnels (1) : ils appartiennent à l’usage de chaque personne, qui peut demander le sien à contact@example.test.",
+      "2 retour(s) envoyé(s) à l’équipe d’oto, que vos administrateurs ne voient pas. Chaque personne peut demander les siens.",
+      "Les arguments n’y sont pas, car ils peuvent citer un contenu privé.",
+      "Il ne porte aucun montant : vos factures se téléchargent à part.",
+    ]) expect(notice).toContain(said)
+    expect(notice.trimEnd().split("\n").at(-1)).toBe("Ce dossier contient des données personnelles : noms, adresses, activité de vos membres. Gardez-le en lieu sûr et limitez qui peut l’ouvrir. Vos factures se téléchargent à part. Une question, ou un manque : contact@example.test.")
+    expect(notice).not.toContain("Fichiers joints manquants")
   })
 
   it("should keep a journal target only when it named an exported page at the time, and a called function only in a known namespace", async () => {
@@ -243,8 +288,8 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     const manifest = manifestIn(filesOf(key.open(path.join(out, "organisation.tar.gpg"))))
     expect(Date.parse(first.ts)).toBeLessThan(Date.parse(manifest.instantane))
     expect({ first, last }).toMatchObject({
-      first: { user_id: staff.id, args: { phase: "debut", essai: false, espaces_prives: false, motif: "Fin de contrat", demande: "Courrier 12" } },
-      last: { args: { phase: "fin", archives: 1, fichiers_absents: 0 } },
+      first: { user_id: staff.id, args: { phase: "debut", essai: false, personne: null, cles: expect.any(Array), motif: "Fin de contrat", demande: "Courrier 12" } },
+      last: { args: { phase: "fin", fichiers_absents: 0 } },
     })
   })
 
@@ -252,39 +297,77 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     const never = (() => {
       throw new Error("connected")
     }) as unknown as typeof postgres
-    const full = { privateSpaces: true, reason: "Demande", request: "Courrier 12" }
+    const full = { privateSpace: "ada@example.test", reason: "Demande", request: "Courrier 12" }
     const said = async (request: Record<string, unknown>) => (await run(request, never)).printed.join()
-    const attend = "org export : --private-spaces attend --reason <motif>, --request <référence de la demande> et --by <email>"
-    expect(await Promise.all([{ ...full, reason: " " }, { ...full, request: undefined }, { ...full, by: undefined, dryRun: true }].map(said))).toEqual([attend, attend, attend])
-    expect(await said({ publicKey: undefined })).toBe("org export : attend --out <dossier>, --by <email> et --public-key <fichier>, ou --dry-run")
+    const attend = "org export : --private-space attend l’adresse d’une personne, --reason <motif>, --request <référence de la demande> et --by <email>"
+    expect(await Promise.all([{ ...full, reason: " " }, { ...full, request: undefined }, { ...full, by: undefined, dryRun: true }, { ...full, privateSpace: " " }].map(said))).toEqual([attend, attend, attend, attend])
+    const needed = "org export : attend --out <dossier>, --by <email>, --public-key <fichier> et --contact <adresse>, ou --dry-run"
+    expect([await said({ publicKey: undefined }), await said({ contact: undefined })]).toEqual([needed, needed])
+    expect(await said({ contact: "écrivez-nous" })).toContain("--contact attend une adresse email")
     expect(await said({ publicKey: key.privateKey })).toContain("--public-key porte une clé privée")
     expect(await said({ out: work })).toContain("existe déjà")
   })
 
-  it("should put each person's private content in an archive of their own, and the organisation's archive stays without it", async () => {
-    const { code, out } = await run({ privateSpaces: true, reason: "Demande", request: "Courrier 12" })
-    const mine = `prive-${a.people.ada.id}.tar.gpg`
-    expect(code).toBe(0)
-    expect(fs.readdirSync(out).sort()).toEqual(["organisation.tar.gpg", ...Object.values(a.people).map((person) => `prive-${person.id}.tar.gpg`)].sort())
-    const files = filesOf(key.open(path.join(out, mine)))
-    expect(found(filesOf(key.open(path.join(out, "organisation.tar.gpg"))), PRIVATE_WORD)).toEqual([])
-    // Le mot témoin est dans chaque table qui suit une page, et dans chaque fichier joint.
+  it("should make the archive of one private space alone, that the organisation's key does not open", async () => {
+    const { code, out, printed } = await run(adaRequest())
+    expect({ code, printed: printed.join() }).toMatchObject({ code: 0 })
+    const mine = path.join(out, `prive-${a.people.ada.id}.tar.gpg`)
+    expect(fs.readdirSync(out)).toEqual([path.basename(mine)])
+    expect(() => key.open(mine)).toThrow()
+    const files = filesOf(adaKey.open(mine))
+    // Le mot témoin est dans chaque table qui suit une page, dans chaque fichier joint, et dans le retour qu'elle a envoyé.
     expect(found(files, PRIVATE_WORD).sort()).toEqual(
-      [...["accounts", "blocks", "comments", "files", "node_aliases", "node_drafts", "node_origins", "node_versions", "nodes", "row_origins", "sim_outbox"].map((table) => `donnees/${table}.jsonl`), ...ada.files.map((id) => `fichiers/${id}`)].sort(),
+      [...["accounts", "blocks", "comments", "feedback", "files", "node_aliases", "node_drafts", "node_origins", "node_versions", "nodes", "row_origins", "sim_outbox"].map((table) => `donnees/${table}.jsonl`), ...ada.files.map((id) => `fichiers/${id}`)].sort(),
     )
     expect(manifestIn(files)).toMatchObject({ contenu: "espace-prive", personne: a.people.ada.id })
-    expect(found(filesOf(key.open(path.join(out, `prive-${a.people.lea.id}.tar.gpg`))), PRIVATE_WORD)).toEqual([])
+    // Ses retours, et eux seuls ; ni consultation, ni relevé, ni journal ; rien de l'autre organisation, dont elle est membre aussi.
+    expect(rowsIn(files, "feedback").map((row) => row.user_id)).toEqual([a.people.ada.id])
+    expect(["node_views", "usage_ledger", "journal", "admin_journal"].filter((table) => `donnees/${table}.jsonl` in files)).toEqual([])
+    expect({ other: found(files, OTHER_WORD), secret: found(files, SECRET_WORD) }).toEqual({ other: [], secret: [] })
+    expect((await exportLines()).at(-1)?.args).toMatchObject({ phase: "fin", personne: a.people.ada.id })
+  })
+
+  it("should refuse an address that does not name exactly one owner of a private space here, and leave nothing", async () => {
+    const before = await exportLines()
+    const refused = "org export : --private-space : cette adresse ne désigne pas exactement un propriétaire d'espace privé de cette organisation"
+    const said = async (privateSpace: string) => (await run({ ...adaRequest(), privateSpace })).printed
+    expect(await said("inconnue@example.invalid")).toEqual([refused])
+    // Membre de l'équipe plateforme, sans espace ici ; puis une adresse que deux personnes de l'organisation portent.
+    expect(await said(staff.email)).toEqual([refused])
+    await fx.admin`update platform.members set email = ${a.people.ada.email} where org_id = ${a.org.id} and user_id = ${a.people.lea.id}`
+    try {
+      expect(await said(a.people.ada.email)).toEqual([refused])
+    } finally {
+      await fx.admin`update platform.members set email = ${a.people.lea.email} where org_id = ${a.org.id} and user_id = ${a.people.lea.id}`
+    }
+    expect(await exportLines()).toEqual(before)
+  })
+
+  it("should refuse a key already used for another recipient, even one that only shares a subkey", async () => {
+    const reused = "org export : --public-key : cette clé, ou une de ses sous-clés, a déjà servi pour un autre destinataire ; chaque personne donne la sienne, et l'organisation une autre"
+    const lea = { ...adaRequest(), privateSpace: a.people.lea.email }
+    expect([(await run()).code, (await run(adaRequest())).code]).toEqual([0, 0])
+    expect((await run({ ...adaRequest(), publicKey: key.publicKey })).printed).toEqual([reused])
+    expect((await run({ ...lea, publicKey: adaKey.publicKey })).printed).toEqual([reused])
+    expect((await run({ publicKey: adaKey.publicKey })).printed).toEqual([reused])
+    // La sous-clé seule de Léa, employée ailleurs, sous une clé principale inconnue ici.
+    const { keys } = await openSealer(leaKey.publicKey).then(async (sealer) => (await sealer.close(), sealer))
+    expect(keys).toHaveLength(4)
+    await fx.admin`insert into platform.admin_journal (org_id, user_id, method, tool, op, target, args) values (${b.org.id}, ${staff.id}, 'cli', 'org', 'export', 'org:b', ${fx.admin.json({ phase: "debut", personne: null, cles: keys.slice(-1) })})`
+    expect((await run({ ...lea, publicKey: leaKey.publicKey })).printed).toEqual([reused])
+    // La même personne redemande le sien avec sa clé.
+    expect((await run(adaRequest())).code).toBe(0)
   })
 
   it("should only count on a dry run, on the journal when it touches private spaces", async () => {
     const before = (await exportLines()).length
     const plain = await run({ dryRun: true, out: undefined, by: undefined, publicKey: undefined })
     expect({ code: plain.code, lines: (await exportLines()).length }).toEqual({ code: 0, lines: before })
-    const touched = await run({ dryRun: true, privateSpaces: true, reason: "Demande", request: "Courrier 12" })
-    expect({ code: touched.code, lines: (await exportLines()).length, last: touched.printed.at(-1), out: fs.existsSync(touched.out) }).toEqual({
+    const touched = await run({ dryRun: true, ...adaRequest(), publicKey: undefined })
+    expect({ code: touched.code, lines: (await exportLines()).length, first: touched.printed[0], out: fs.existsSync(touched.out) }).toEqual({
       code: 0,
       lines: before + 1,
-      last: expect.stringMatching(/^ {2}avec --private-spaces : 5 archive\(s\) de plus, une par personne, \d+ ligne\(s\)$/),
+      first: `org export : ${a.org.slug}, un espace privé, essai à blanc, rien n'est écrit sur le disque :`,
       out: false,
     })
     expect([...plain.printed, ...touched.printed].join("\n")).not.toContain(PRIVATE_WORD)
@@ -295,8 +378,11 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     const bytes = objects.get(id) as Buffer
     objects.delete(id)
     const partial = await run()
-    expect({ code: partial.code, last: partial.printed.at(-1) }).toEqual({ code: 1, last: "org export : incomplet, 1 fichier(s) joint(s) absent(s) du stockage, nommés au manifeste." })
-    expect(manifestIn(filesOf(key.open(path.join(partial.out, "organisation.tar.gpg")))).fichiers_absents_du_stockage).toEqual([attached])
+    expect({ code: partial.code, last: partial.printed.at(-1) }).toEqual({ code: 1, last: "org export : incomplet, 1 fichier(s) joint(s) absent(s) du stockage, nommés dans la notice et au manifeste." })
+    const incomplete = filesOf(key.open(path.join(partial.out, "organisation.tar.gpg")))
+    expect(manifestIn(incomplete).fichiers_absents_du_stockage).toEqual([attached])
+    const [{ name: lost }] = await fx.admin<{ name: string }[]>`select name from platform.files where id = ${attached}`
+    expect(incomplete["LISEZ-MOI.md"].toString()).toContain(`Cet export est incomplet : 1 fichier(s) joint(s) manquent, leur contenu n’est plus dans notre stockage.\n\n- \`${lost}\` (${attached})`)
     objects.set(id, bytes)
     const read = store.read
     store.read = () => Promise.reject(new Error("storage GET answered HTTP 500"))

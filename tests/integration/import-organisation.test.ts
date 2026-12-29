@@ -56,7 +56,7 @@ describe.skipIf(!sqlConfigured)(name("organisation import"), () => {
     const out = path.join(work, hex(6))
     const said: string[] = []
     const say = (line: string) => void said.push(line)
-    const request = { slug, out, by: staff.email, publicKey: key.publicKey, privateSpaces: false, dryRun: false }
+    const request = { slug, out, by: staff.email, publicKey: key.publicKey, contact: "contact@example.test", dryRun: false }
     const code = await orgExportCommand({ dbUrl: process.env.PLATFORM_ADMIN_DATABASE_URL ?? "", request, withoutStorage: false, env: {}, print: say, printError: say, store })
     if (code !== 0) throw new Error(said.join("\n"))
     return key.open(path.join(out, "organisation.tar.gpg"))
