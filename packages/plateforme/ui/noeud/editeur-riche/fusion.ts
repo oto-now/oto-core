@@ -8,7 +8,8 @@
 // - un bloc que personne n'a touché ici prend la version relue ; un bloc relu qui montre déjà ce que le document montre
 //   ne prend que sa révision ;
 // - un bloc touché ici et changé ailleurs passe en conflit, supprimé ailleurs aussi ; il reste tel quel dans le document ;
-// - un bloc supprimé ici et changé ailleurs reparaît, relu, comme dans l'éditeur actuel (`EDITEUR.blocGarde`) ;
+// - un bloc supprimé ici et changé ailleurs reparaît, relu, comme dans l'éditeur actuel (`EDITEUR.blocGarde`) ; un bloc
+//   déjà en conflit que l'édition de texte efface aussi (`leverLesEffaces`) ;
 // - un bloc écrit ailleurs entre après le bloc qui le précède dans la page relue ;
 // - l'ordre relu s'applique si l'ordre n'a pas changé ici ; sinon l'ordre d'ici reste, et la différence le renverra.
 //
@@ -304,4 +305,28 @@ export function fusionner(etat: EditorState, base: ReadonlyMap<string, Tenu>, se
   garderLaSelection(etat, tr, decalages)
   tr.setMeta(META_EXTERNE, true).setMeta("addToHistory", false)
   return { base: plan.base, conflits: plan.conflits, gardes: plan.gardes, transaction: tr }
+}
+
+/** Les conflits dont le bloc n'est plus dans le document. */
+export const conflitsEffaces = (doc: Noeud, conflits: ReadonlyMap<string, ConflitDuBloc>) => [...conflits.values()].filter(({ id }) => trouver(doc, id) === null)
+
+/**
+ * Les conflits des blocs que l'édition de texte a effacés (Retour arrière à leur début, une coupe), levés : aucun de leurs
+ * gestes ne retrouverait le bloc, et rien ne partirait plus. La version enregistrée reparaît à sa place, comme celle d'un
+ * bloc supprimé ici et changé ailleurs ; un bloc supprimé ailleurs aussi s'en va.
+ */
+export function leverLesEffaces(etat: EditorState, base: ReadonlyMap<string, Tenu>, conflits: ReadonlyMap<string, ConflitDuBloc>): Omit<Fusion, "gardes"> {
+  const suite = { base: new Map(base), conflits: new Map(conflits) }
+  const { tr } = etat
+  for (const { id, servi } of conflitsEffaces(etat.doc, conflits)) {
+    suite.conflits.delete(id)
+    if (!servi) {
+      suite.base.delete(id)
+      continue
+    }
+    const noeud = noeudDuBloc(servi, etat.schema)
+    suite.base.set(id, { bloc: servi, noeud })
+    tr.insert(placeDInsertion(tr.doc, [...base.keys()], id), noeud)
+  }
+  return { ...suite, transaction: tr.docChanged ? tr.setMeta(META_EXTERNE, true).setMeta("addToHistory", false) : null }
 }

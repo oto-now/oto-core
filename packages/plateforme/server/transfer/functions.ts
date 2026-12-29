@@ -24,7 +24,7 @@ import { exportKey, purgeExpiredExports, treeFetchDeps } from "./files"
 import { detectFormat, importPlan, pivotZip } from "./formats"
 import { idsAt } from "./arrival"
 import { fittedData, incompleteLine } from "./import-report"
-import { checkTree, findingLine } from "./inspect"
+import { CHECK_BUDGET_MS, checkTree, findingLine } from "./inspect"
 import { reportLines, runImport, type ImportReport } from "./import"
 import { tableLine, tallyLine, tallyOfPlan, type Tally } from "./tally"
 
@@ -116,15 +116,22 @@ const CHECK_AFTER_MS_MAX = 20_000
 
 /**
  * Le contrôle de ce qui est arrivé, une fois l'import fini (`node.check`) : ses problèmes, et ce qui l'a empêché (une racine
- * que rien n'a créée, un arbre trop grand) ; quand l'import a pris trop de temps, la consigne de le lancer, sans le lancer.
+ * que rien n'a créée, un arbre trop grand) ; toutes les racines tiennent dans le temps d'un contrôle ; quand l'import a pris trop de temps, la consigne de le lancer, sans le lancer.
  */
 async function checkImported(context: FunctionContext, run: { roots: readonly string[]; elapsedMs: number }): Promise<{ problems: string[]; notes: string[] }> {
   if (run.elapsedMs > CHECK_AFTER_MS_MAX) return { problems: [], notes: [`Not checked in this call (time): call node.check on ${run.roots.join(", ")}.`] }
   const problems: string[] = []
   const notes: string[] = []
+  const started = Date.now()
   for (const root of run.roots) {
-    await checkTree(context.db, context.identity, root).then(
-      ({ findings, total, next }) => {
+    const budgetMs = CHECK_BUDGET_MS - (Date.now() - started)
+    if (budgetMs <= 0) {
+      notes.push(`Not checked in this call (time): call node.check on ${root}.`)
+      continue
+    }
+    await checkTree(context.db, context.identity, root, { budgetMs }).then(
+      ({ findings, total, next, partial }) => {
+        notes.push(...partial)
         problems.push(...findings.map(findingLine))
         if (next !== null) notes.push(`${root}: ${next} of ${total} nodes checked in this call (time): call node.check on it with continue_from ${next} for the others.`)
       },

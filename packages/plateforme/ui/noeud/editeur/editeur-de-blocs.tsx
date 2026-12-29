@@ -46,6 +46,7 @@ import type { Rangee } from "./modele"
 import { estLaPageVide } from "./page-vide"
 import type { LiensDesBlocs } from "./champ-de-bloc"
 import { DialogueDesFichiers } from "./choix-au-depot"
+import { rangSous, useDepotSurLaPage } from "./depot-sur-la-page"
 import type { Depot } from "./envoi-de-fichier"
 import type { Rectangle } from "./pointeur-de-la-selection"
 import { usePlisDeLEditeur } from "./plis-de-l-editeur"
@@ -141,6 +142,12 @@ export function EditeurDeBlocs(props: EditeurDeBlocsProps) {
   const [menuOuvert, setMenuOuvert] = useState<string | null>(null)
   const fermerLeMenu = () => setMenuOuvert(null)
   const selection = useSelectionDeBlocs({ modele: editeur.modele, actions: editeur.actions, fermerLeMenu })
+  // Un fichier lâché hors d'un bloc se joint au bloc le plus proche au-dessus ; le premier seul, comme sur un bloc (HN-E10S02-40).
+  useDepotSurLaPage(editeur.racine, ([fichier], y) => {
+    const rangees = Array.from(editeur.racine.current?.querySelectorAll<HTMLElement>("[data-cle]") ?? [])
+    const cle = rangees[rangSous(rangees.map((rangee) => rangee.getBoundingClientRect()), y)]?.dataset.cle
+    if (cle !== undefined && envois.conflit === null) editeur.actions.deposerUnFichierDansLaPage(cle, fichier)
+  })
   const glisser = useGlisser({ racine: editeur.racine, poser: selection.poser, deposer: selection.deposer, groupe: selection.groupe, revenir: selection.revenir })
   // Le même objet d'un rendu à l'autre : une rangée qui le reçoit n'est rendue à nouveau que pour son propre bloc.
   const { prefixeDesPages, cibles, liens: lecture } = props
