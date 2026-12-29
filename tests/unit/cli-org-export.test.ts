@@ -4,9 +4,12 @@
 // (`tests/integration/export-organisation.test.ts`, `import-organisation.test.ts`).
 import { spawnSync } from "child_process"
 import { mkdtempSync, rmSync } from "fs"
+import { createServer } from "http"
+import type { AddressInfo } from "net"
 import { tmpdir } from "os"
 import path from "path"
 import { afterAll, describe, expect, it } from "vitest"
+import { bucketObjects } from "../../packages/plateforme/cli/storage.mjs"
 
 const bin = path.resolve(__dirname, "../../packages/plateforme/cli/bin.mjs")
 const dir = mkdtempSync(path.join(tmpdir(), "org-export-"))
@@ -36,5 +39,19 @@ describe("oto-platform org export and org import, without a base", { timeout: 60
       [1, `org export : ${dir} existe déjà : rien ne s’écrase`],
       [1, "org export : --private-spaces attend --reason <motif>, --request <référence de la demande> et --by <email>"],
     ])
+  })
+
+  it("should tell an object missing from the storage from one the key may not read, which stops the export", async () => {
+    const server = createServer((request, response) => response.writeHead(request.url?.endsWith("/absent") ? 404 : 403).end())
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
+    const endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    const at = bucketObjects({ endpoint, bucket: "b", region: "r", accessKeyId: "k", secretAccessKey: "s" })
+    if (!("store" in at)) throw new Error(at.problem)
+    try {
+      expect(await at.store.read("org/absent")).toBeNull()
+      await expect(at.store.read("org/refuse")).rejects.toThrow("HTTP 403")
+    } finally {
+      server.close()
+    }
   })
 })

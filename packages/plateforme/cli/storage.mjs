@@ -146,7 +146,8 @@ export async function removeObject(client, base, key) {
 }
 
 /**
- * Les octets d'un objet, `null` s'il n'est pas au stockage (404 ; 403, que rend un bucket dont la clé ne liste pas).
+ * Les octets d'un objet, `null` s'il n'est pas au stockage (404). Un accès refusé (403) échoue : un
+ * bucket dont la clé ne liste pas le rend aussi pour un objet absent, et rien ne départage les deux.
  * @param {AwsClient} client
  * @param {string} base  l'adresse du bucket (`bucketBase`)
  * @param {string} key
@@ -156,7 +157,8 @@ async function readObject(client, base, key) {
   const answer = await client.fetch(`${base}/${key}`, { signal: AbortSignal.timeout(TRANSFER_TIMEOUT_MS) })
   if (answer.ok) return new Uint8Array(await answer.arrayBuffer())
   await answer.body?.cancel()
-  if (answer.status === 404 || answer.status === 403) return null
+  if (answer.status === 404) return null
+  if (answer.status === 403) throw new Error('storage GET answered HTTP 403: the key may not read this object, or may not list the bucket to tell a missing one')
   throw storageFailure('GET', answer.status)
 }
 
