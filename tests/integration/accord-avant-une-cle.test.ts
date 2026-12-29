@@ -215,15 +215,20 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
 
   describe("an agreement given before the digest", () => {
     const words = (text: { fr: string; en: string }) => ({ title: { fr: "Relier Crm", en: "Connect Crm" }, text, checks: AGREEMENT.checks, button: AGREEMENT.button })
-    const old = async (content: object) => {
-      await door.admin`insert into platform.terms_texts (connector, version, content) values (${CONNECTOR}, 'v-old', ${door.admin.json(content as never)})`
-      await door.admin`insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks, locale) values (${idOf("lea")}, 'l@example.invalid', ${door.o.org.id}, ${CONNECTOR}, 'v-old', '{read}', 'fr')`
+    const old = async (content: object, version: string = AGREEMENT.version) => {
+      await door.admin`insert into platform.terms_texts (connector, version, content) values (${CONNECTOR}, ${version}, ${door.admin.json(content as never)})`
+      await door.admin`insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks, locale) values (${idOf("lea")}, 'l@example.invalid', ${door.o.org.id}, ${CONNECTOR}, ${version}, '{read}', 'fr')`
     }
     const TEXT = { fr: "Texte. Conditions : https://crm.example.test/old", en: "Text. Terms: https://crm.example.test/old" }
 
-    it("should serve when its archived text is the current one, the address apart", async () => {
+    it("should serve when its version and its archived text are the current ones, the address apart", async () => {
       await old(words(TEXT))
       expect((await create("lea")).status).toBe(200)
+    })
+
+    it("should not serve under another version of the host, the same words included", async () => {
+      await old(words(TEXT), "v-old")
+      expect(said(await create("lea"))).toEqual([403, "terms_required"])
     })
 
     it.each<[string, object]>([

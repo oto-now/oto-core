@@ -241,7 +241,7 @@ Proposé le 29/12/2026, en attente de décision. L'hôte déclare un seul texte,
 
 - La version gardée est `<version de l'hôte>+<empreinte>` : le SHA-256 entier de tout ce que la personne lit, dans les deux langues, nom du service, adresse et précisions compris. Un mot changé sans nouvelle version se redemande donc.
 - Une seconde empreinte, sans l'adresse des conditions (`terms_texts.wording`), décide de redemander : une adresse corrigée ne redemande rien.
-- Un accord d'avant l'empreinte vaut quand le texte rangé est le texte composé courant, l'adresse mise à part (`terms_text_matches`).
+- Un accord d'avant l'empreinte vaut quand il porte la version courante de l'hôte et que le texte rangé est le texte composé courant, l'adresse mise à part (`terms_text_matches`).
 
 **Écran**
 

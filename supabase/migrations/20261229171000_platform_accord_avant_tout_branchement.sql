@@ -10,7 +10,7 @@
 --    caractères. `terms_texts.wording` : l'empreinte du même texte sans l'adresse des conditions, nulle pour un texte d'avant ;
 --    `archive_terms_text` à quatre paramètres la range, celle à trois reste pour le paquet d'avant.
 -- 5. `terms_text_matches` : le texte rangé d'une version vaut-il le texte courant, l'adresse des conditions mise à part ? Un
---    texte à empreinte : même version d'hôte et même empreinte sans l'adresse. Un texte d'avant : les mêmes mots.
+--    texte à empreinte : même version d'hôte et même empreinte sans l'adresse. Un texte d'avant : même version et mêmes mots.
 -- 6. `own_terms_agreement` : l'accord de la personne connectée au texte courant, dans une organisation dont elle est membre.
 --    Le serveur ne lit pas `terms_agreements` ; il n'apprend rien d'une autre personne.
 -- 7. `attach_terms_agreement` : range sur un compte l'accord de la personne connectée, jamais celui d'une autre, ni sur le
@@ -167,6 +167,10 @@ begin
   end if;
   if v_text.wording is not null then
     return v_text.wording = p_wording and pg_catalog.split_part(v_text.version, '+', 1) = p_host_version;
+  end if;
+  -- Un texte d'avant l'empreinte porte la version de l'hôte telle quelle : une autre version redemande, mêmes mots compris.
+  if v_text.version is distinct from p_host_version then
+    return false;
   end if;
   if pg_catalog.jsonb_typeof(p_template) is distinct from 'object' or v_text.content - 'text' is distinct from p_template - 'text' then
     return false;
