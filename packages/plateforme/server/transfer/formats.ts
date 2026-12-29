@@ -3,7 +3,7 @@
 // à côté de lui ou dans `<dossier>/index.md`), un `.md` seul, un CSV seul. Et l'inverse pour l'export d'une personne :
 // le pivot rendu en ZIP. Fonctions pures, sans base : `import.ts` exécute le plan sous les droits de l'appelant. Sans lui,
 // chaque format aurait son import, et un lien ne se recollerait pas de la même façon.
-import { strFromU8, strToU8, unzipSync, zipSync } from "fflate"
+import { strFromU8, strToU8, zipSync } from "fflate"
 import { readPageMarkdown, renderBlocks } from "../../schemas/blocks-render"
 import { detectSeparator, fileBaseName, fileExtension, parseCsv, toCsv } from "../../schemas/csv"
 import { splitFrontmatter } from "../../schemas/frontmatter"
@@ -21,6 +21,7 @@ import type { TableHeader } from "../../schemas/tables"
 import { PlatformError } from "../errors"
 import { SEGMENT_MAX, UNTITLED_SEGMENT } from "../nodes/segments"
 import { attachedFileId } from "./files"
+import { zipEntries } from "./zip"
 
 /** Un nœud à importer, son chemin relatif à la destination : `sav`, `sav/fiches/garantie`. */
 export type PlanNode = {
@@ -53,9 +54,6 @@ export type ImportPlan = {
   /** Ce que la lecture a laissé, dit au rapport. */
   notes: string[]
 }
-
-/** Octets au plus des `.md` et `.csv` d'un ZIP une fois décompressés. */
-const TREE_UNZIPPED_BYTES_MAX = 100 * 1024 * 1024
 
 const EXTENSIONS: Record<string, Exclude<TreeImportFormat, "auto">> = { json: "json", zip: "zip", md: "md", markdown: "md", csv: "csv" }
 
@@ -146,58 +144,36 @@ function pivotPlan(bytes: Uint8Array): ImportPlan {
   return { nodes, roots: pivot.roots.map((root) => root.name), relink, notes: [], ...(pivot.source.prefix ? { sourcePrefix: pivot.source.prefix } : {}) }
 }
 
-/** Le nom d'une entrée de ZIP, barres obliques normalisées ; `null` pour un dossier ou un fichier caché (`.git/…`, `__MACOSX/…`). */
-function entryName(name: string): string | null {
-  const clean = name.replace(/\\/g, "/").replace(/^\.?\//, "")
-  if (clean.endsWith("/") || clean.startsWith("__MACOSX/") || clean.split("/").some((part) => part.startsWith("."))) return null
-  return clean
-}
+/** Le refus d'un ZIP de plus de `TREE_NODES_MAX` nœuds. */
+const tooManyNodes = () => new PlatformError("too_large", `The zip gives more than ${TREE_NODES_MAX} nodes: split it.`)
 
-const isText = (name: string) => ["md", "markdown", "csv"].includes(fileExtension(name))
-
-/**
- * Les fichiers d'un ZIP, par chemin ; les dossiers et ce qui n'est ni `.md` ni `.csv` sont ignorés, et dits. Seuls les
- * `.md` et `.csv` sont décompressés, sous `TREE_UNZIPPED_BYTES_MAX` en tout, comptés à la taille que le ZIP déclare (le
- * tampon de chaque fichier a cette taille) : un ZIP de 25 Mo qui se décompresserait en gigaoctets ne remplit pas la mémoire.
- */
-function zipEntries(bytes: Uint8Array): { files: Map<string, Uint8Array>; ignored: string[] } {
-  const ignored: string[] = []
-  let unzipped = 0
-  const wanted = (file: { name: string; originalSize: number }): boolean => {
-    const name = entryName(file.name)
-    if (name === null) return false
-    if (!isText(name)) {
-      ignored.push(name)
-      return false
+/** Les dossiers d'un ZIP, leur chemin et le premier nom que les fichiers leur donnent, en une passe. Chacun est un nœud. */
+function foldersOf(files: Iterable<string>): Map<string, string> {
+  const titles = new Map<string, string>()
+  for (const file of files) {
+    let path = ""
+    for (const name of file.split("/").slice(0, -1)) {
+      path = path === "" ? segment(name) : `${path}/${segment(name)}`
+      if (titles.has(path)) continue
+      if (titles.size === TREE_NODES_MAX) throw tooManyNodes()
+      titles.set(path, name)
     }
-    unzipped += file.originalSize
-    return unzipped <= TREE_UNZIPPED_BYTES_MAX
   }
-  let entries: Record<string, Uint8Array>
-  try {
-    entries = unzipSync(bytes, { filter: wanted })
-  } catch {
-    throw new PlatformError("invalid_arguments", "The source is not a readable zip file.")
-  }
-  if (unzipped > TREE_UNZIPPED_BYTES_MAX) throw new PlatformError("too_large", `The .md and .csv files of the zip make more than ${TREE_UNZIPPED_BYTES_MAX / (1024 * 1024)} MB once unzipped: split it.`)
-  const files = new Map<string, Uint8Array>()
-  for (const [name, content] of Object.entries(entries)) {
-    const clean = entryName(name)
-    if (clean !== null) files.set(clean, content)
-  }
-  return { files, ignored }
+  return titles
 }
 
 /**
  * Un ZIP ou un dossier : un sous-dossier est un nœud parent, un `.md` une page, un `.csv` un tableau. La page d'un
  * dossier est `<dossier>.md` à côté de lui, sinon `<dossier>/index.md` ; les deux présents, le premier l'emporte et le
- * rapport le dit. Un dossier sans page devient une page vide titrée d'après lui.
+ * rapport le dit. Un dossier sans page devient une page vide titrée d'après lui. Les nœuds se comptent avant qu'un seul
+ * texte ne se lise.
  */
 function zipPlan(bytes: Uint8Array): ImportPlan {
   const { files, ignored } = zipEntries(bytes)
   if (files.size === 0) throw new PlatformError("invalid_arguments", "The zip holds no .md nor .csv file.")
   const notes = ignored.length > 0 ? [`Ignored files, neither .md nor .csv: ${ignored.slice(0, 20).join(", ")}${ignored.length > 20 ? ` and ${ignored.length - 20} more` : ""}.`] : []
-  const nodes = new Map<string, PlanNode>()
+  const folders = foldersOf(files.keys())
+  const pages = new Map<string, { name: string; fileName: string }>()
   const fromIndex = new Set<string>()
   const pathOf = (parts: readonly string[]) => parts.map(segment).join("/")
   // D'abord les fichiers ordinaires, puis les `index.md`, qui ne prennent une page que si `<dossier>.md` manque.
@@ -207,27 +183,25 @@ function zipPlan(bytes: Uint8Array): ImportPlan {
     const fileName = parts[parts.length - 1]
     const isIndex = /^index\.md$/i.test(fileName) && parts.length > 1
     const path = isIndex ? pathOf(parts.slice(0, -1)) : pathOf([...parts.slice(0, -1), fileBaseName(fileName)])
-    if (nodes.has(path)) {
+    if (pages.has(path)) {
       notes.push(isIndex ? `${name} ignored: ${parts.slice(0, -1).join("/")}.md already holds the page of that folder.` : `${name} ignored: another file gives the same path ${path}.`)
       continue
     }
-    const content = text(files.get(name) ?? new Uint8Array())
-    nodes.set(path, fileExtension(fileName) === "csv" ? csvNode(path, content, fileName) : markdownNode(path, content, fileName))
+    pages.set(path, { name, fileName })
     if (isIndex) fromIndex.add(path)
   }
   // Un dossier sans page : une page vide titrée d'après lui, pour que ses enfants aient un parent.
-  for (const path of [...nodes.keys()]) {
-    const parts = path.split("/")
-    for (let depth = 1; depth < parts.length; depth++) {
-      const parent = parts.slice(0, depth).join("/")
-      if (nodes.has(parent)) continue
-      const folder = [...files.keys()].map((name) => name.split("/")).find((names) => names.length > depth && pathOf(names.slice(0, depth)) === parent)
-      const title = (folder ? folder[depth - 1] : parts[depth - 1]).slice(0, 200)
-      nodes.set(parent, { path: parent, kind: "page", title, summary: `Le dossier ${title}.`.slice(0, 200), markdown: "" })
-    }
+  const bare = [...folders].filter(([path]) => !pages.has(path))
+  if (pages.size + bare.length > TREE_NODES_MAX) throw tooManyNodes()
+  const nodes = [...pages].map(([path, { name, fileName }]) => {
+    const content = text(files.get(name) ?? new Uint8Array())
+    return fileExtension(fileName) === "csv" ? csvNode(path, content, fileName) : markdownNode(path, content, fileName)
+  })
+  for (const [path, name] of bare) {
+    const title = name.slice(0, 200)
+    nodes.push({ path, kind: "page", title, summary: `Le dossier ${title}.`.slice(0, 200), markdown: "" })
   }
-  const sorted = [...nodes.values()].sort((a, b) => a.path.split("/").length - b.path.split("/").length || a.path.localeCompare(b.path))
-  if (sorted.length > TREE_NODES_MAX) throw new PlatformError("too_large", `The zip gives more than ${TREE_NODES_MAX} nodes: split it.`)
+  const sorted = nodes.sort((a, b) => a.path.split("/").length - b.path.split("/").length || a.path.localeCompare(b.path))
   if (fromIndex.size > 0 && notes.length === 0) notes.push(`${fromIndex.size} folder page(s) read from index.md.`)
   const paths = new Set(sorted.map((node) => node.path))
   const roots = [...new Set(sorted.map((node) => node.path.split("/")[0]))]
