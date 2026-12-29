@@ -58,7 +58,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      # Une pull request de version change `version` entre sa base (le point où elle part) et son dernier commit ;
+      # Une pull request de version change `version` entre le point où elle part (calculé par le script) et son dernier commit ;
       # changer une dépendance du paquet ne publie rien. Avant le tag : une seule migration depuis le tag précédent,
       # accord de la version et du CHANGELOG, tag encore libre.
       - name: Version change and content checks
@@ -66,11 +66,10 @@ jobs:
         env:
           PR: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
         run: |
           git fetch --no-tags origin "refs/pull/$PR/head"
-          node scripts/ci/version-publiable.mjs --ref "$MERGE_SHA" --base "$BASE_SHA" --head "$HEAD_SHA"
+          node scripts/ci/version-publiable.mjs --ref "$MERGE_SHA" --head "$HEAD_SHA"
       # La dernière revue de chaque approbateur (hors simples commentaires) est une approbation, posée sur le dernier
       # commit de la pull request : une approbation antérieure à un push ne couvre pas ce qui est publié.
       # Contournement : Alexis (`BYPASSERS`) qui fusionne sans approbation (exception des administrateurs de la règle
