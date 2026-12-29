@@ -218,6 +218,8 @@ export type { HostedTerms, HostedTermsText } from "./connectors/hosted-terms-dec
 export type { SharingNotice } from "./connectors/sharing-notice"
 export type { HostSendLimits } from "./connectors/send-declaration"
 export { listSends } from "./connectors/sends"
+// Ce que l'export d'un opérateur lit des comptes hébergés (`/operator`), hors de toute requête.
+export { exportedSends } from "./connectors/exported-sends"
 export { acceptHostedTerms } from "./connectors/hosted-terms-acceptance"
 export { HOSTED_LINK_CALLBACK_PATH, hostedLinkReturnUrl, startHostedLink } from "./connectors/hosted-link"
 // Ce que coûte un appel d'une fonction décrite, en fonctions pures : pire cas, quantité à régler (une unité, ou une
