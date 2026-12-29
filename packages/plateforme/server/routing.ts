@@ -240,6 +240,39 @@ const INTERROGATIVE = new RegExp(
   `^(?:(?:combien|lesquels|lesquelles|lequel|laquelle|qui|quel|quelle|quels|quelles|où|quand|pourquoi|est-ce que|y a-t-il)${BOUNDARY}|est-ce qu')`,
 )
 
+// Une lecture à l'impératif, liste fermée. Dans le doute, la phrase n'en est pas une et garde l'ordre par score : une
+// écriture prise pour une lecture passerait derrière les lectures, et pourrait sortir des trois fonctions proposées.
+const DETERMINERS = ["le", "la", "les", "mon", "ma", "mes", "ton", "ta", "tes", "son", "sa", "ses", "nos", "notre", "vos", "votre", "leur", "leurs", "ce", "cet", "cette", "ces", "tout", "toute", "tous", "toutes"]
+const READ_REQUEST = new RegExp(
+  `^(?:(?:lis|lire|consulte|regarde)(?:[- ]moi)?${BOUNDARY}` +
+    // Aussi des noms (« liste de diffusion », « affiche », « montre ») : « moi » ou un déterminant en fait des verbes.
+    `|(?:liste|montre|affiche)(?:[- ]moi${BOUNDARY}| (?:l'|(?:${DETERMINERS.join("|")})${BOUNDARY}))` +
+    `|(?:ouvre(?:[- ]moi)?|donne[- ]moi)${BOUNDARY})`,
+)
+// « Ouvre un ticket » crée ; « ouvre la page à l'équipe », « donne-moi accès au dossier » accordent un droit.
+const OPEN_OR_GIVE = /^(?:ouvre|donne)[- ]/
+const CREATES_OR_GRANTS = /[ -](?:un|une|des|de nouveaux|de nouvelles|à|au|aux|accès|droits?|autorisations?|permissions?|partages?)(?![\p{L}\p{N}])|'accès|'autorisation/u
+// Une suite possible : une conjonction, une ponctuation entre deux propositions, un impératif à pronom (« archive-le »).
+const FOLLOW_UP = new RegExp(
+  [
+    String.raw`(?:^|[^\p{L}\p{N}])(?:et|puis|ensuite|enfin|mais|sinon|alors|pour|afin|avant|après|and|then)(?![\p{L}\p{N}])`,
+    String.raw`[,;\n&+→…]|:(?=\s|$)|\s[-–—]\s|[.!?]\s+\S`,
+    String.raw`\p{L}-(?:le|la|les|lui|leur|y|en)(?![\p{L}\p{N}-])`,
+  ].join("|"),
+  "u",
+)
+
+/**
+ * Une demande de lecture à l'impératif, et rien d'autre (« Ouvre la maison 99999 », « Lis-moi le message ») : elle range
+ * les fonctions comme une question (`rankFunctions`), sans changer `requestKind`. Lue comme lui : après `trim`, sans casse
+ * et l'apostrophe typographique ramenée à `'`. Une phrase qui enchaîne, crée ou accorde un droit n'en est pas une.
+ */
+export function isReadRequest(phrase: string): boolean {
+  const text = phrase.trim().toLowerCase().replace(/’/g, "'")
+  if (!READ_REQUEST.test(text) || FOLLOW_UP.test(text)) return false
+  return !(OPEN_OR_GIVE.test(text) && CREATES_OR_GRANTS.test(text))
+}
+
 /**
  * Après `trim`, sans casse et l'apostrophe typographique ramenée à `'` : `how` quand la phrase commence
  * par « comment », `edit` par un verbe d'édition (après une formule de demande au besoin), `request` par une
