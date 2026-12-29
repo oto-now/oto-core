@@ -13,7 +13,7 @@ import { backgroundTraits, servedDescription } from "./background-declaration"
 import { spendsOnCall } from "./cost"
 import type { ConnectorDefinition, ConnectorFunctionDefinition, ConnectorView } from "./definition"
 import { describedSummary, runDescribed, type DescribedCall, type PreparedFunction } from "./engine"
-import { readBeforeConfirm, readSource, type CountedRead, type PreparedRead } from "./confirm-read"
+import { notComparedLine, readBeforeConfirm, readSource, type CountedRead, type PreparedRead } from "./confirm-read"
 import { errorTable } from "./error-table"
 import { keylessCall } from "./keyless"
 import { ledgeredRun } from "./ledger"
@@ -119,7 +119,7 @@ function counted({ connector: view, fn, api }: PreparedFunction, context: Functi
   return (args, run) => ledgeredRun({ identity: context.identity, accountId, view, fn, timeoutMs: api.timeoutMs, clientKeyBypassed }, args, run)
 }
 
-/** Le récapitulatif d'une fonction décrite, suivi de ce que ses lectures (`confirm.reads`) trouvent chez le service. */
+/** Le récapitulatif d'une fonction décrite, suivi de ce que ses lectures (`confirm.reads`) trouvent chez le service ; en tête, tout numéro qu'elles n'ont pas pu comparer. */
 async function summaryWithReads({ fn, byAccess, sibling }: ServedFunction, template: string, context: FunctionContext, args: Record<string, unknown>): Promise<FunctionSummary> {
   const summary = describedSummary(template, args)
   const reads = fn.confirm?.reads
@@ -135,8 +135,13 @@ async function summaryWithReads({ fn, byAccess, sibling }: ServedFunction, templ
   })
   const call = keyless ? keylessCall(context.identity) : describedCall(prepared[0].prepared, context)
   const inscribed = keyless ? prepared : prepared.map((one) => ({ ...one, counted: counted(one.prepared, context, call) }))
-  const { text, subject } = await readBeforeConfirm(fn, inscribed, call, args)
-  return { ...summary, text: `${summary.text}${text}`, source: { place: readSource(prepared, args), ...(subject === undefined ? {} : { subject }) } }
+  const { text, subject, notCompared } = await readBeforeConfirm(fn, inscribed, call, args)
+  return {
+    ...summary,
+    text: [...notCompared.map((name) => notComparedLine(name, args)), `${summary.text}${text}`].join("\n"),
+    source: { place: readSource(prepared, args), ...(subject === undefined ? {} : { subject }) },
+    ...(notCompared.length > 0 ? { notCompared } : {}),
+  }
 }
 
 /**

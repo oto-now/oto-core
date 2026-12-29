@@ -71,9 +71,10 @@ export type CatalogBackground = {
 /**
  * Récapitulatif d'une fonction sensible, montré avant l'accord : texte et données en champs (H26). `settled` : il répond
  * déjà à l'appel (une définition refusée) et rien n'attend un accord ; `call` le rend comme un résultat, sans jeton. `source` : où
- * retrouver ce qu'il montre chez le service, dit quand l'organisation masque des noms.
+ * retrouver ce qu'il montre chez le service, dit quand l'organisation masque des noms. `notCompared` : les arguments dont le
+ * numéro n'a pas pu être comparé à celui du service ; l'appel ne court alors que sur l'accord donné à ce récapitulatif (`confirm-use.ts`).
  */
-export type FunctionSummary = { text: string; data?: Record<string, unknown>; settled?: true; source?: SummarySource }
+export type FunctionSummary = { text: string; data?: Record<string, unknown>; settled?: true; source?: SummarySource; notCompared?: readonly string[] }
 
 /** Où retrouver chez le service ce que montre un récapitulatif : `place` (« Mail, draft_id d-1 »), et l'objet du message, en clair. */
 export type SummarySource = { place: string; subject?: string }

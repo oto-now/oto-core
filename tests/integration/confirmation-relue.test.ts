@@ -239,14 +239,14 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 60_000 }, () => {
     expect((await to("+33 6 12 34 56 78", asked.data.confirm_token)).isError).toBe(true)
     expect(service.writes()).toEqual([])
     // Sans numéro d'un côté, rien n'est refusé, et la personne lit qu'il n'est pas comparé, sans la valeur du service.
-    const line = "\nto: number not compared, the call or the service did not give one\nConversation: Ada"
+    const line = (number: string) => `Number not compared: to ${number}. The call or the service gives no readable number: check the recipient before approving.\nSend to ${number}:\nHello\n`
     expect(asked.text).not.toContain("not compared")
     const internal = await to("33612345678901@lid")
-    expect([internal.data.status, internal.text]).toEqual(["needs_confirmation", expect.stringContaining(line)])
+    expect([internal.data.status, internal.text]).toEqual(["needs_confirmation", expect.stringContaining(line("33612345678901@lid"))])
     for (const none of [undefined, null, "", "ada-l", { id: "33612345679" }, "33612345679012@lid"]) {
       contact(none)
       const unread = await to("+33612345678")
-      expect([unread.data.status, unread.text], String(none)).toEqual(["needs_confirmation", expect.stringContaining(line)])
+      expect([unread.data.status, unread.text], String(none)).toEqual(["needs_confirmation", expect.stringContaining(line("+33612345678"))])
       expect(unread.text).not.toContain("33612345679")
     }
     // Approuvé sans comparaison, il ne part pas si le service donne ensuite un autre numéro.

@@ -1,0 +1,4 @@
+## [2026-12-29] — Connecteurs : un numéro non comparé demande l'accord donné au récapitulatif
+**Quoi :** quand une condition `sameNumberAs` n'a pas pu comparer les deux numéros, le récapitulatif commence par le dire, avec le numéro de l'appel, et l'appel ne court qu'avec le `confirm_token` de ce récapitulatif. `confirm: true` est refusé (`needs_confirmation`, raison `number_not_compared`) pour `callFunction` comme sur un hôte sans clé de coffre, où aucun jeton n'existe. Deux numéros égaux ou différents : inchangé.
+**Pourquoi :** `confirm: true` ne prouve pas qu'une personne a lu que le numéro n'est pas comparé.
+**Fichiers :** `packages/plateforme/server/{confirm-use,calls}.ts`, `packages/plateforme/server/catalog/define.ts`, `packages/plateforme/server/connectors/{confirm-read,catalog-function}.ts`, `packages/plateforme/README.md`, `docs/conception/connecteurs-et-comptes.md`, `tests/integration/{numero-non-compare,confirmation-relue}.test.ts`

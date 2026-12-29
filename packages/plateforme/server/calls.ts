@@ -17,7 +17,7 @@ import type { ReadNodeInput } from "../schemas"
 import { ERP_VIEW_PREFIX } from "../schemas/views"
 import { argumentNames, checkArguments } from "./catalog/arguments"
 import type { CatalogFunction, FunctionContext, FunctionSummary } from "./catalog/define"
-import { decide, runOnce, type Agreement, type Decision, type UseState } from "./confirm-use"
+import { confirmationRequest, decide, runOnce, type Agreement, type UseState } from "./confirm-use"
 import { allValues, personalValues } from "./catalog/personal"
 import { orgAssistantFunctions } from "./catalog/org-catalog"
 import { admittedAs, fieldsReason, withFunction, type Refusal } from "./journal-refusal"
@@ -140,13 +140,8 @@ export type CallDeps = {
    * travaux, appelants de confiance qui gardent `confirm: true`.
    */
   confirmByToken?: boolean
-}
-
-const NOTHING_SENT = "Nothing was sent. Show this to the user and ask for explicit approval, then call again with confirm: true."
-
-/** La consigne d'un récapitulatif qui porte son jeton : le même appel, `confirm` posé au jeton. */
-function nothingSentUntil(token: string): string {
-  return `Nothing was sent. Show this to the user and ask for explicit approval, then call again with the same arguments and confirm: "${token}".`
+  /** L'accord a déjà été donné au récapitulatif, par le jeton qui met l'appel en file : un numéro non comparé ne l'arrête plus. */
+  accepted?: true
 }
 
 /**
@@ -265,19 +260,6 @@ function shownText(summary: FunctionSummary, team: RunningTeam | null, account: 
 }
 
 /**
- * Récapitulatif d'une fonction sensible appelée sans accord (H86, N1) : un résultat, pas une erreur,
- * et rien d'exécuté ; `token`, le jeton qui le confirme, dit dans sa consigne ; `earlier`, l'appel identique déjà confirmé.
- */
-function confirmationRequest({ text, summary, token, earlier }: Extract<Decision, { confirmed: false }>) {
-  return {
-    text: [text, "", token ? nothingSentUntil(token) : NOTHING_SENT].join("\n"),
-    summary: summary.data ?? {},
-    ...(earlier ? { already_confirmed: earlier } : {}),
-    ...(token ? { confirm_token: token } : {}),
-  }
-}
-
-/**
  * Le refus d'une fonction inconnue. Appelée sous son nom simple, une fonction de connecteur qui engage ou détruit est
  * nommée sous son nom servi, `<connecteur>_act.<fonction>` ; elle ne court jamais sous l'autre.
  */
@@ -369,7 +351,8 @@ export async function runCall(deps: CallDeps, input: CallInput): Promise<CallOut
   let agreement: Agreement | null = null
   if (fn.class === "sensitive") {
     const binding = { userId: identity.user.id, orgId: identity.org.id, function: fn.name, teamId: team?.id ?? null, accountId: account?.id ?? null, args }
-    const decided = await decide({ db, byToken: deps.confirmByToken === true, reads: fn.readsBeforeConfirm === true }, input.confirm, binding, async () => {
+    const door = { db, byToken: deps.confirmByToken === true, reads: fn.readsBeforeConfirm === true, accepted: deps.accepted === true || deps.job !== undefined }
+    const decided = await decide(door, input.confirm, binding, async () => {
       // Le secret du compte, pour les seules lectures que la fonction fait chez le service avant l'accord.
       const reader = fn.readsBeforeConfirm ? await openCredential?.() : undefined
       const summary = await summaryOf(fn, { ...context, credential: reader }, args).catch(rethrowMarked(trace, reader))
@@ -390,7 +373,7 @@ export async function runCall(deps: CallDeps, input: CallInput): Promise<CallOut
   if (agreement && fn.background && !deps.job) {
     const trusted: CallInput = { ...input, confirm: true, ...(team ? { team: team.slug } : {}), ...(account ? { account: account.id } : {}) }
     if (isGesture(fn)) await deps.begin?.()
-    return runOnce({ db, origin: fn.origin }, agreement, "queued", () => runCall({ ...deps, functions, confirmByToken: false, begin: undefined }, trusted))
+    return runOnce({ db, origin: fn.origin }, agreement, "queued", () => runCall({ ...deps, functions, confirmByToken: false, accepted: true, begin: undefined }, trusted))
   }
   // Une fonction longue se met en file, après les mêmes contrôles ; seul l'exécutant la court (`deps.job`).
   if (fn.background && !deps.job) {

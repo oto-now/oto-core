@@ -523,7 +523,8 @@ export type ConnectorConfirmSource = { readonly argument: string } | { readonly 
 /**
  * Ce qu'une lecture faite avant l'accord exige de sa réponse, au chemin pointé `path`, et la phrase qui refuse l'appel :
  * `equals`, la valeur exacte, absente comprise dans le refus ; ou `sameNumberAs`, l'argument de l'appel (un texte requis) dont
- * la valeur doit être le même numéro de téléphone, comparé quand les deux en donnent un (`sameNumber`), et sinon dit non comparé au récapitulatif. Jamais les deux.
+ * la valeur doit être le même numéro de téléphone, comparé quand les deux en donnent un (`sameNumber`), et sinon dit non comparé en tête du
+ * récapitulatif, dont le jeton seul vaut alors accord. Jamais les deux.
  */
 export type ConnectorConfirmCondition = { readonly path: string; readonly message: string } & (
   | { readonly equals: string | number | boolean; readonly sameNumberAs?: never }
