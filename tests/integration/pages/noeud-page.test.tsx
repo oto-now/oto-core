@@ -238,6 +238,17 @@ describe("/n/[...chemin] page reads (AC9, AC19, AC22)", () => {
     const niveaux = libellesDesChoix(ouvrirLePartage().getByRole("combobox", { name: "Accès de Équipe Ventes" }))
     expect(niveaux.includes("Accès complet - Responsable")).toBe(gestion)
   })
+
+  it.each([
+    ["an administrator", "admin", true],
+    ["a member", "member", false],
+  ] as const)("should offer « Transformer en équipe… » on a page of Tout le monde to %s only (#445)", async (_cas, role, propose) => {
+    vi.mocked(getPlatformIdentitySafely).mockResolvedValue(connecte(role))
+    vi.mocked(loadNode).mockResolvedValue(vueDuNoeud({ path: "projets", title: "Projets", level: 3, owner: { kind: "org" } }))
+    await monter(await page(["projets"]))
+    fireEvent.click(screen.getByRole("button", { name: "Plus d'actions" }))
+    expect(screen.queryByRole("menuitem", { name: "Transformer en équipe…" }) !== null).toBe(propose)
+  })
 })
 
 describe("/n/[...chemin] page not found and failures (AC6, AC7)", () => {

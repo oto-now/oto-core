@@ -159,6 +159,10 @@ Pour une application Next 15 (App Router) sur Supabase.
    - `GET nodes/space?path=&space=` et `POST nodes/space` `{ path, space }` : « Changer d'espace », vers `everyone`,
      `team:<slug>` ou `private` (le Privé de l'appelant), aux règles d'un transfert ; l'aperçu rend `{ path, unchanged,
      viewers, gained, heirs }`, le geste `{ path, changed }`. En processus : `spaceChangeImpact`, `changeSpace`.
+   - `GET nodes/team?folder=&name=&organisation_reads=true|false` et `POST nodes/team` `{ folder, name?, organisation_reads? }` :
+     « Transformer en équipe », d'une page de Tout le monde, à l'administrateur ; l'aperçu dit qui gagne, perd ou change
+     d'accès (`TeamFromFolderImpact`), le geste rend `{ team: { id, slug, name, folder, contents } }`. En processus :
+     `folderTeamImpact`, `teamFromFolder`.
    - `POST nodes/position` `{ path, after }` : range un nœud juste après un frère (`null` : en tête).
    - `POST nodes/duplicate` `{ path }` : copie le nœud et son sous-arbre, juste après lui, et rend l'`id` de la copie ; les fichiers joints
      que ses blocs publiés citent sont copiés sous des identifiants neufs (objets copiés dans le bucket).
@@ -376,7 +380,8 @@ Une seule coque est visible, quel que soit le niveau choisi :
 
 3. **Un écran seul** dans une page de l'ERP (la grille d'un tableau dans une fiche client) : l'écran
    exporté (`TableauDuNoeud`, `EcranDeNoeud`…), sous une `CoquilleOto`, avec ses données lues par la
-   page ; ses liens reçoivent le lien de l'hôte par props (`Lien`, `hrefDuChemin`).
+   page ; ses liens reçoivent le lien de l'hôte par props (`Lien`, `hrefDuChemin`). `EcranDeNoeud` prend
+   `administre={isOrgAdmin(identity)}`, qui montre « Transformer en équipe… » dans le « ⋯ ».
 
 ## Installer sur un Postgres sans Supabase
 

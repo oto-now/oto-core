@@ -13,6 +13,7 @@ import {
 } from "@otomata_tech/oto_platform/schemas"
 import {
   fileView,
+  isOrgAdmin,
   isPlatformError,
   lastConnections,
   listComments,
@@ -330,6 +331,7 @@ export default async function NoeudPage({ params, searchParams }: Parametres) {
     <EcranDeNoeud
       {...commun}
       nomOrganisation={identity.org.name}
+      administre={isOrgAdmin(identity)}
       handle={identity.member.profile.handle ?? null}
       noeud={lu.noeud}
       arbre={lu.arbre}

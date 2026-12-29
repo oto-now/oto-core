@@ -23,7 +23,7 @@ import { ScreenHeader } from "../ds/react/screen-header"
 import { Tooltip } from "../ds/react/tooltip"
 import { proprietaire } from "../equipes/libelles"
 import { dateLisible, ilYA } from "../format/dates"
-import { dossierDeLEquipe, TOUT_LE_MONDE } from "../arbre/depuis-l-arbre"
+import { dossierDeLEquipe, PERSO, RACINE, TOUT_LE_MONDE } from "../arbre/depuis-l-arbre"
 import type { EquipeDeLArbre } from "../arbre/types"
 import { ActionsDuNoeud, type EspaceModifiable, type GenreModifiable, type TableauModifiable } from "./actions-du-noeud"
 import { ResumeModifiable, TitreModifiable } from "./en-tete-modifiable"
@@ -50,6 +50,8 @@ type EnTeteDuNoeudProps = {
   partage?: ReactNode
   /** Le bouton « Liens » et son popover (D1), rendus par l'écran. */
   liens?: ReactNode
+  /** La personne administre l'organisation : « Transformer en équipe… » au « ⋯ ». */
+  administre: boolean
 }
 
 /**
@@ -125,7 +127,16 @@ function espaceModifiable(vue: NodeView, titre: string, equipes: Equipes | null)
   return { titre, espaces }
 }
 
-export function EnTeteDuNoeud({ vue, titre, arbre, equipes, handle, prefixeDesPages, modifiable, partage, liens }: EnTeteDuNoeudProps) {
+/**
+ * « Transformer en équipe… » (#445), pour qui administre : une page de Tout le monde, hors de la racine et du dossier d'une
+ * équipe, ce que le service refuse par nature ; le reste (un lien public, « contexte » pris, le nom) se dit dans le dialogue.
+ */
+function transformableEnEquipe(vue: NodeView, equipes: Equipes | null, administre: boolean): boolean {
+  const fixe = vue.path === RACINE || vue.path === PERSO || (equipes ?? []).some((equipe) => dossierDeLEquipe(equipe) === vue.path)
+  return administre && vue.kind === "page" && vue.owner.kind === "org" && !fixe
+}
+
+export function EnTeteDuNoeud({ vue, titre, arbre, equipes, handle, prefixeDesPages, modifiable, partage, liens, administre }: EnTeteDuNoeudProps) {
   // L'espace écrit sur le nœud, pas la section de son chemin (décidé avec JB le 03/11).
   const espace = espaceDuNoeud(vue.owner)
   // Un nœud jamais publié n'a rien à télécharger ni d'historique (HN-E11S05-9).
@@ -148,6 +159,7 @@ export function EnTeteDuNoeud({ vue, titre, arbre, equipes, handle, prefixeDesPa
             genre={genreModifiable(vue, titre, arbre, modifiable)}
             tableau={tableauModifiable(vue, modifiable)}
             espace={espaceModifiable(vue, titre, equipes)}
+            equipe={transformableEnEquipe(vue, equipes, administre) ? vue.title : null}
             liens={liens}
             partage={accesDuPartage}
           />
