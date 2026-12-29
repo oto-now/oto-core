@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261229130000_platform_equipe_sur_place",
+  "derniere_migration": "20261229133000_platform_usage_unique_des_accords",
   "roles": [
     "PUBLIC",
     "anon",
@@ -190,6 +190,9 @@
           ]
         }
       }
+    },
+    "platform.confirmation_uses": {
+      "authenticated": ["SELECT"]
     },
     "platform.connector_activations": {
       "authenticated": ["INSERT", "SELECT", "UPDATE"]
@@ -694,6 +697,9 @@
     "platform.blocks_lock_draft()": {},
     "platform.blocks_write_guard()": {},
     "platform.bump_rules_version()": {},
+    "platform.claim_confirmation(text,text,text)": {
+      "platform_server": ["EXECUTE"]
+    },
     "platform.claim_jobs(integer)": {
       "platform_server": ["EXECUTE"]
     },
@@ -950,6 +956,9 @@
     "platform.purge_usage(integer)": {},
     "platform.queue_hosted_releases(text,text[],text)": {},
     "platform.reaches_google(text)": {},
+    "platform.read_confirmation(text,text)": {
+      "platform_server": ["EXECUTE"]
+    },
     "platform.read_usage(uuid,date)": {
       "platform_server": ["EXECUTE"]
     },
@@ -981,6 +990,9 @@
       "platform_server": ["EXECUTE"]
     },
     "platform.set_updated_at()": {},
+    "platform.settle_confirmation(text,text)": {
+      "platform_server": ["EXECUTE"]
+    },
     "platform.settle_hosted_release(text,text)": {
       "platform_server": ["EXECUTE"]
     },

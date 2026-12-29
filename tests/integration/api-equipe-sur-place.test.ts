@@ -52,8 +52,9 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     return { status: response.status, body: await response.json() }
   }
 
+  // Les issues seules : un geste inscrit aussi, avant de partir, une ligne « commencé » (`api:started`).
   const journal = () => seed.admin<{ tool: string; target: string | null; team_id: string | null; is_error: boolean }[]>`
-    select tool, target, team_id, is_error from platform.journal where org_id = ${ref.org.id} and tool like '%nodes/team' order by id`
+    select tool, target, team_id, is_error from platform.journal where org_id = ${ref.org.id} and method = 'api' and tool like '%nodes/team' order by id`
   const teams = () => seed.admin<{ slug: string }[]>`select slug from platform.teams where org_id = ${ref.org.id} order by slug`
 
   it("should preview the team for each value of organisation_reads, refuse any other value, and write neither a team nor a journal line", async () => {

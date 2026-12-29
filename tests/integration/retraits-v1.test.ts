@@ -56,6 +56,8 @@ describe.skipIf(!ready || privatePending)(privateFolderSuite(ready ? SUITE : `${
       // nom à `false`, `check:migrations` refusant un `drop` sans recréation ; la prochaine ligne de base les omettra.
       policies: [
         { name: "accounts_delete_admin" },
+        // La lecture fermée des jetons de confirmation déjà pris (`20261229133000`).
+        { name: "confirmation_uses_select_none" },
         { name: "connector_activations_delete_admin" },
         // La lecture fermée de la file des objets à retirer du stockage (`20261222165359`), comme celle du lexique.
         { name: "file_removals_select_none" },

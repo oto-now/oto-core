@@ -6,25 +6,29 @@ import { strToU8, zipSync } from "fflate"
 import { describe, expect, it } from "vitest"
 import { TREE_IMPORT_BYTES_MAX, TREE_NODES_MAX } from "../../packages/plateforme/schemas/tree-transfer"
 import { importPlan } from "../../packages/plateforme/server/transfer/formats"
+import type { Content } from "../../packages/plateforme/server/transfer/read-texts"
 import { ZIP_DEPTH_MAX, ZIP_ENTRIES_MAX, ZIP_NAME_MAX, ZIP_TEXTS_MAX, zipEntries } from "../../packages/plateforme/server/transfer/zip"
 import { deflated, rawZip, type RawEntry } from "../helpers/xlsx"
 
 const PAGE = strToU8("# Une page\n\nSon texte.")
 const planOf = (bytes: Uint8Array) => importPlan("zip", bytes, "archive.zip")
 const named = (names: readonly string[]) => zipSync(Object.fromEntries(names.map((name) => [name, name.endsWith("/") ? new Uint8Array() : PAGE])))
+/** Les octets d'un contenu, d'un tenant. */
+async function bytesOf(content: Content): Promise<Buffer> {
+  const pieces: Uint8Array[] = []
+  for await (const piece of content) pieces.push(piece)
+  return Buffer.concat(pieces)
+}
 const pages = (count: number, nameOf: (index: number) => string) => named(Array.from({ length: count }, (_, index) => nameOf(index)))
 
 /** Le refus d'une archive, et le meilleur temps de trois passages : une machine chargée en ralentit un, pas les trois. */
-function refusal(bytes: Uint8Array): { code: string; message: string; ms: number } {
-  const runs = [1, 2, 3].map(() => {
+async function refusal(bytes: Uint8Array): Promise<{ code: string; message: string; ms: number }> {
+  const runs: { code: string; message: string; ms: number }[] = []
+  while (runs.length < 3) {
     const from = performance.now()
-    try {
-      planOf(bytes)
-    } catch (error) {
-      return { ...(error as { code: string }), message: (error as Error).message, ms: performance.now() - from }
-    }
-    throw new Error("the archive was accepted")
-  })
+    const error: unknown = await planOf(bytes).then(() => new Error("the archive was accepted"), (refused: unknown) => refused)
+    runs.push({ ...(error as { code: string }), message: (error as Error).message, ms: performance.now() - from })
+  }
   return runs.reduce((best, run) => (run.ms < best.ms ? run : best))
 }
 
@@ -63,8 +67,8 @@ function asZip64(bytes: Uint8Array): Uint8Array {
 describe("importPlan on a zip", () => {
   const usual = named(["Base/index.md", "Base/Fiches.md", "Base/Fiches/Prix d'été.md", "Base/Fiches/index.md", "Base/Sans page/Note.markdown", "Base/Sans page/plan.png", "Base/.DS_Store", "__MACOSX/Base/._Fiches.md", "Base/vide/"])
 
-  it("should give the nodes sorted, each folder without a page titled after it, hidden files left out in silence", () => {
-    const plan = planOf(usual)
+  it("should give the nodes sorted, each folder without a page titled after it, hidden files left out in silence", async () => {
+    const plan = await planOf(usual)
     expect(plan.nodes.map(({ path, title }) => [path, title])).toEqual([
       ["base", "Une page"],
       ["base/fiches", "Une page"],
@@ -78,82 +82,84 @@ describe("importPlan on a zip", () => {
     ])
   })
 
-  it("should title a folder spelled several ways after the first file of the archive", () => {
-    expect(planOf(named(["Été/b.md", "ete/a.md"])).nodes.map(({ path, title }) => [path, title])).toEqual([["ete", "Été"], ["ete/a", "Une page"], ["ete/b", "Une page"]])
+  it("should title a folder spelled several ways after the first file of the archive", async () => {
+    expect((await planOf(named(["Été/b.md", "ete/a.md"]))).nodes.map(({ path, title }) => [path, title])).toEqual([["ete", "Été"], ["ete/a", "Une page"], ["ete/b", "Une page"]])
   })
 
-  it("should read a ZIP64 archive as the same archive without the extension", () => {
-    const [plan, plan64] = [planOf(usual), planOf(asZip64(usual))]
+  it("should read a ZIP64 archive as the same archive without the extension", async () => {
+    const [plan, plan64] = await Promise.all([planOf(usual), planOf(asZip64(usual))])
     expect([plan64.nodes, plan64.notes]).toEqual([plan.nodes, plan.notes])
   })
 
-  it("should read a name without the UTF-8 mark byte by byte, a stored file and an empty one", () => {
+  it("should read a name without the UTF-8 mark byte by byte, a stored file and an empty one", async () => {
     const { files } = zipEntries(rawZip([{ name: "é.md", data: PAGE, method: 0, declaredSize: PAGE.length, flags: 0 }, deflated("b.md", ""), { name: "c.md", data: new Uint8Array(), method: 0, declaredSize: 0 }]))
-    expect([...files].map(([name, content]) => [name, content.length])).toEqual([["Ã©.md", PAGE.length], ["b.md", 0], ["c.md", 0]])
+    expect(await Promise.all([...files].map(async ([name, content]) => [name, (await bytesOf(content)).length]))).toEqual([["Ã©.md", PAGE.length], ["b.md", 0], ["c.md", 0]])
   })
 
-  it("should keep the last of two entries of the same name", () => {
-    expect([...zipEntries(rawZip([deflated("a.md", "un"), deflated("a.md", "deux")])).files.values()].map((content) => Buffer.from(content).toString())).toEqual(["deux"])
+  it("should keep the last of two entries of the same name", async () => {
+    const { files } = zipEntries(rawZip([deflated("a.md", "un"), deflated("a.md", "deux")]))
+    expect(await Promise.all([...files.values()].map(async (content) => (await bytesOf(content)).toString()))).toEqual(["deux"])
   })
 })
 
 describe("the bounds of a zip to import", () => {
-  it("should accept as many entries as the bound, attachments and folders counted", () => {
+  it("should accept as many entries as the bound, attachments and folders counted", async () => {
     const entries = Array.from({ length: ZIP_ENTRIES_MAX - 1 }, (_, index): RawEntry => ({ name: `i/${index}.png`, data: new Uint8Array(), method: 0, declaredSize: 0 }))
-    expect(planOf(rawZip([...entries, deflated("a.md", "# A")])).nodes.map((node) => node.path)).toEqual(["a"])
+    expect((await planOf(rawZip([...entries, deflated("a.md", "# A")]))).nodes.map((node) => node.path)).toEqual(["a"])
   })
 
-  it("should refuse more entries than the bound, before unzipping", () => {
+  it("should refuse more entries than the bound, before unzipping", async () => {
     const bytes = emptyEntries(100_000, 90)
     expect(bytes.length).toBeLessThan(TREE_IMPORT_BYTES_MAX)
-    const { code, message, ms } = refusal(bytes)
+    const { code, message, ms } = await refusal(bytes)
     expect([code, message]).toEqual(["too_large", "The zip holds more than 65,535 files and folders: split it. Nothing was imported."])
     expect(ms).toBeLessThan(1_000)
   })
 
-  it("should accept as many nodes as the bound, and refuse one more, folders counted", () => {
-    expect(planOf(pages(TREE_NODES_MAX - 1, (index) => `d/${index}.md`)).nodes).toHaveLength(TREE_NODES_MAX)
-    expect(refusal(pages(TREE_NODES_MAX, (index) => `d/${index}.md`))).toMatchObject({ code: "too_large", message: "The zip gives more than 2000 nodes: split it." })
+  it("should accept as many nodes as the bound, and refuse one more, folders counted", async () => {
+    expect((await planOf(pages(TREE_NODES_MAX - 1, (index) => `d/${index}.md`))).nodes).toHaveLength(TREE_NODES_MAX)
+    expect(await refusal(pages(TREE_NODES_MAX, (index) => `d/${index}.md`))).toMatchObject({ code: "too_large", message: "The zip gives more than 2000 nodes: split it." })
   })
 
-  it("should refuse more folders than the bound, one file in each", () => {
-    const { code, message, ms } = refusal(pages(ZIP_TEXTS_MAX, (index) => `d${index}/x.md`))
+  it("should refuse more folders than the bound, one file in each", async () => {
+    const { code, message, ms } = await refusal(pages(ZIP_TEXTS_MAX, (index) => `d${index}/x.md`))
     expect([code, message]).toEqual(["too_large", "The zip gives more than 2000 nodes: split it."])
     expect(ms).toBeLessThan(1_000)
   })
 
-  it("should refuse more text files than the bound", () => {
-    expect(refusal(pages(ZIP_TEXTS_MAX + 1, (index) => `${index}.md`))).toMatchObject({ code: "too_large", message: "The zip holds more than 4000 .md and .csv files: split it. Nothing was imported." })
+  it("should refuse more text files than the bound", async () => {
+    expect(await refusal(pages(ZIP_TEXTS_MAX + 1, (index) => `${index}.md`))).toMatchObject({ code: "too_large", message: "The zip holds more than 4000 .md and .csv files: split it. Nothing was imported." })
   })
 
-  it("should accept folders one inside the other up to the bound, and refuse one more", () => {
-    expect(planOf(named([`${"a/".repeat(ZIP_DEPTH_MAX)}x.md`])).nodes).toHaveLength(ZIP_DEPTH_MAX + 1)
-    const { code, message, ms } = refusal(pages(300, (index) => `${"a/".repeat(1_000)}${index}.md`))
+  it("should accept folders one inside the other up to the bound, and refuse one more", async () => {
+    expect((await planOf(named([`${"a/".repeat(ZIP_DEPTH_MAX)}x.md`]))).nodes).toHaveLength(ZIP_DEPTH_MAX + 1)
+    const { code, message, ms } = await refusal(pages(300, (index) => `${"a/".repeat(1_000)}${index}.md`))
     expect([code, message]).toEqual(["too_large", "The zip holds more than 100 folders one inside the other: move the inner ones up, or split it. Nothing was imported."])
     expect(ms).toBeLessThan(1_000)
   })
 
-  it("should refuse a path longer than the bound", () => {
-    expect(refusal(named([`${"a".repeat(ZIP_NAME_MAX)}.md`]))).toMatchObject({ code: "too_large", message: expect.stringContaining("over 2048 characters: shorten its names") })
+  it("should refuse a path longer than the bound", async () => {
+    expect(await refusal(named([`${"a".repeat(ZIP_NAME_MAX)}.md`]))).toMatchObject({ code: "too_large", message: expect.stringContaining("over 2048 characters: shorten its names") })
   })
 
-  it("should refuse entries that share their bytes", () => {
-    const { code, message, ms } = refusal(onSameBytes(rawZip(Array.from({ length: ZIP_TEXTS_MAX }, (_, index) => deflated(`${String(index).padStart(4, "0")}.md`, PAGE)))))
+  it("should refuse entries that share their bytes", async () => {
+    const { code, message, ms } = await refusal(onSameBytes(rawZip(Array.from({ length: ZIP_TEXTS_MAX }, (_, index) => deflated(`${String(index).padStart(4, "0")}.md`, PAGE)))))
     expect([code, message]).toEqual(["invalid_arguments", "The source is not a readable zip file: some of its files overlap. Nothing was imported: make the zip again from the files."])
     expect(ms).toBeLessThan(1_000)
   })
 
-  it.each([1, PAGE.length - 1, PAGE.length + 1])("should refuse a file that does not have the %i bytes it declares, never cut it", (declaredSize) => {
+  it.each([1, PAGE.length - 1, PAGE.length + 1])("should refuse a file that does not have the %i bytes it declares, never cut it", async (declaredSize) => {
     for (const entry of [{ ...deflated("a.md", PAGE), declaredSize }, { name: "a.md", data: PAGE, method: 0 as const, declaredSize }]) {
-      expect(refusal(rawZip([entry]))).toMatchObject({ code: "invalid_arguments", message: expect.stringMatching(/^The source is not a readable zip file: one of its files .+ make the zip again from the files\.$/) })
+      expect(await refusal(rawZip([entry]))).toMatchObject({ code: "invalid_arguments", message: expect.stringMatching(/^The source is not a readable zip file: one of its files .+ make the zip again from the files\.$/) })
     }
   })
 
-  it("should refuse a protected archive, a cut one and one whose list of files is damaged", () => {
+  it("should refuse a protected archive, a cut one and one whose list of files is damaged", async () => {
     const whole = rawZip([deflated("a.md", PAGE), deflated("b.md", PAGE)])
     const miscounted = Uint8Array.from(whole)
     miscounted[miscounted.length - 14] = 3
-    expect([rawZip([{ ...deflated("a.md", PAGE), flags: 0x801 }]), miscounted, whole.subarray(0, 60), strToU8("pas un zip")].map((bytes) => refusal(bytes).message.replace(/ Nothing was imported.*$/, ""))).toEqual([
+    const refusals = await Promise.all([rawZip([{ ...deflated("a.md", PAGE), flags: 0x801 }]), miscounted, whole.subarray(0, 60), strToU8("pas un zip")].map(refusal))
+    expect(refusals.map(({ message }) => message.replace(/ Nothing was imported.*$/, ""))).toEqual([
       "The source is not a readable zip file: it is protected by a password.",
       "The source is not a readable zip file: its list of files is damaged.",
       "The source is not a readable zip file.",

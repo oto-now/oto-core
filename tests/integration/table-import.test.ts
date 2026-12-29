@@ -139,6 +139,7 @@ describe.skipIf(!sqlConfigured)(portable("table.import and POST tables/import on
     expect(await refusal({ table: CLIENTS, csv: `nom\n${"x".repeat(40_000)}` })).toBe(
       "csv is 40,004 characters; 40,000 at most per call: send it in pieces of about 20,000 characters, each starting with the header line.",
     )
+    expect(await refusal({ table: "ventes/trop_large", csv: "a;".repeat(15_000), create: { title: "Large", summary: "Trop de colonnes." } })).toMatch(/^15,001 columns; 100 at most: /)
     // Une cellule trop longue ne se coupe pas en morceaux : sa consigne est la sienne.
     expect(await refusal({ table: PROSPECTS.path, csv: `Entreprise\n${"x".repeat(10_001)}` })).toBe(
       "line 2: a cell of more than 10,000 characters; 10,000 at most: shorten that cell; a long text belongs in a page, whose path the cell can hold.",

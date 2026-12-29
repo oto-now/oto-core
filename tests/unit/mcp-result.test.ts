@@ -110,6 +110,14 @@ describe("formatResult (AC20)", () => {
     expect(log).toHaveBeenCalledOnce()
   })
 
+  // Ce qu'une personne approuve se lit entier : les données d'abord omises, puis un refus, jamais une coupe.
+  it("should serve a summary to approve whole or refuse it, never cut", () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const text = "y".repeat(30_000)
+    expect(formatResult({ text, data: { arguments: "z".repeat(18_000) }, whole: true }, notSensitive)).toEqual({ content: [{ type: "text", text }], structuredContent: { data_omitted: true, text, next_actions: [] } })
+    expect(() => formatResult({ text: "y".repeat(46_000), whole: true }, notSensitive)).toThrow(expect.objectContaining({ code: "too_large", message: expect.stringContaining("so it cannot be approved") }))
+  })
+
   // Story widgets-dans-la-conversation : la vue vit avec les données qu'elle rend.
   it("should serve the widget's view beside the data, and drop it with data over 20,000 characters", () => {
     vi.spyOn(console, "error").mockImplementation(() => {})

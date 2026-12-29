@@ -31,6 +31,8 @@ export const NOT_DELETED = {
   former_platform_staff: "qui a quitté l'équipe plateforme, sans organisation ; l'oublier est forget_user",
   staff_closed_connectors: "les connecteurs dont les comptes d'un client sont fermés à l'équipe plateforme, sans organisation",
   connectors: "la liste des connecteurs de l'hôte, sans organisation",
+  confirmation_uses:
+    "les jetons de confirmation déjà pris : des empreintes, un état et des dates, sans personne ni organisation, effacés après une heure",
   hosted_releases:
     "les identifiants chez le tiers libérés, en attente de suppression chez le tiers par l'hôte : ceux des comptes de l'organisation supprimée y entrent, et y restent jusqu'à leur suppression chez le tiers",
 }

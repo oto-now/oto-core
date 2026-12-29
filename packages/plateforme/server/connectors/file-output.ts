@@ -417,8 +417,8 @@ export async function runFileOutput(prepared: PreparedFunction, call: DescribedC
       // Le tiers a rendu autre chose : rien dans les arguments de l'appelant n'est à corriger.
       const refusal = error instanceof PlatformError && error.details?.reason === CONTENT_MISMATCH ? refusalsOf(prepared, file).content(name) : null
       if (!prepared.api.writes) throw refusal ?? error
-      // La fonction qui écrit a déjà agi : ni ce refus, ni une panne du rangement ne la fait rejouer.
-      throw refusal ? withDoubt(refusal) : inDoubt(`${fn.name}: ${connector.label} gave the file, which could not be kept`)
+      // La fonction qui écrit a déjà agi : ni ce refus (`refusalsOf` le dit), ni une panne du rangement ne la fait rejouer.
+      throw refusal ?? inDoubt(`${fn.name}: ${connector.label} gave the file, which could not be kept`)
     })
     return keptOutput(fn, kept, files.route)
   } catch (error) {

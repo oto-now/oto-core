@@ -17,7 +17,7 @@ import type { ReadNodeInput } from "../schemas"
 import { ERP_VIEW_PREFIX } from "../schemas/views"
 import { argumentNames, checkArguments } from "./catalog/arguments"
 import type { CatalogFunction, FunctionContext, FunctionSummary } from "./catalog/define"
-import { confirmation } from "./confirm-token"
+import { decide, runOnce, type Agreement, type Decision, type UseState } from "./confirm-use"
 import { allValues, personalValues } from "./catalog/personal"
 import { orgAssistantFunctions } from "./catalog/org-catalog"
 import { admittedAs, fieldsReason, withFunction, type Refusal } from "./journal-refusal"
@@ -83,10 +83,11 @@ export type CallAccount = { id: string; label: string; mode: ResolvedAccount["mo
  * Données en champs d'un `call` (F7) : la fonction, l'équipe, le compte d'une fonction de connecteur, puis le résultat
  * de l'exécution, le récapitulatif d'une fonction sensible appelée sans `confirm` (H86), où rien n'a couru, ou le
  * travail d'une fonction longue mis en file (`fonctions-longues.md`), à relever par `job.read`. `confirm_token` : le jeton
- * qui confirme ce récapitulatif sur la porte MCP, quand l'hôte a posé la clé de son coffre.
+ * qui confirme ce récapitulatif sur la porte MCP, quand l'hôte a posé la clé de son coffre ; `already_confirmed` : un appel
+ * identique confirmé dans l'heure, et ce qu'il est devenu.
  */
 export type CallData = { function: string; team: CallTeam | null; account?: CallAccount } & (
-  | { status: "needs_confirmation"; summary: Record<string, unknown>; confirm_token?: string }
+  | { status: "needs_confirmation"; summary: Record<string, unknown>; already_confirmed?: { state: UseState; at: string }; confirm_token?: string }
   | { status: "queued"; job: string; retry_after_s: number }
   | { status?: never; result: Record<string, unknown> }
 )
@@ -135,7 +136,7 @@ export type CallDeps = {
   job?: { beforeSend(): Promise<void>; answered(answers: readonly unknown[]): void }
   /**
    * Vrai sur la porte MCP : une fonction sensible n'y court que sur le `confirm_token` de son récapitulatif quand l'hôte a
-   * posé la clé de son coffre (`confirm-token.ts`). Faux pour le serveur de l'hôte (`callFunction`) et l'exécutant des
+   * posé la clé de son coffre, une fois par jeton (`confirm-use.ts`). Faux pour le serveur de l'hôte (`callFunction`) et l'exécutant des
    * travaux, appelants de confiance qui gardent `confirm: true`.
    */
   confirmByToken?: boolean
@@ -256,18 +257,24 @@ async function summaryOf(fn: CatalogFunction, context: FunctionContext, args: Re
   return fn.summarize(context, args as never)
 }
 
+/** Le texte montré avant l'accord : le récapitulatif, l'équipe, puis à qui est le compte d'une autre personne. */
+function shownText(summary: FunctionSummary, team: RunningTeam | null, account: CallAccount | undefined): string {
+  // Le compte d'une autre personne se dit avant l'accord : l'utilisateur sait au nom de qui il agirait.
+  const lent = account ? lender(account.owner) : null
+  return [summary.text, ...(team ? [`Team: ${team.name}`] : []), ...(account && lent ? [lentLine(account.label, lent.name)] : [])].join("\n")
+}
+
 /**
  * Récapitulatif d'une fonction sensible appelée sans accord (H86, N1) : un résultat, pas une erreur,
- * et rien d'exécuté ; `served.token`, le jeton qui le confirme, dit dans sa consigne.
+ * et rien d'exécuté ; `token`, le jeton qui le confirme, dit dans sa consigne ; `earlier`, l'appel identique déjà confirmé.
  */
-function confirmationRequest(
-  summary: FunctionSummary,
-  served: { team: RunningTeam | null; account: CallAccount | undefined; token: string | null },
-) {
-  // Le compte d'une autre personne se dit avant l'accord : l'utilisateur sait au nom de qui il agirait.
-  const lent = served.account ? lender(served.account.owner) : null
-  const text = [summary.text, ...(served.team ? [`Team: ${served.team.name}`] : []), ...(served.account && lent ? [lentLine(served.account.label, lent.name)] : []), "", served.token ? nothingSentUntil(served.token) : NOTHING_SENT].join("\n")
-  return { text, summary: summary.data ?? {}, ...(served.token ? { confirm_token: served.token } : {}) }
+function confirmationRequest({ text, summary, token, earlier }: Extract<Decision, { confirmed: false }>) {
+  return {
+    text: [text, "", token ? nothingSentUntil(token) : NOTHING_SENT].join("\n"),
+    summary: summary.data ?? {},
+    ...(earlier ? { already_confirmed: earlier } : {}),
+    ...(token ? { confirm_token: token } : {}),
+  }
 }
 
 /**
@@ -352,18 +359,30 @@ export async function runCall(deps: CallDeps, input: CallInput): Promise<CallOut
     ...(deps.job ? { answered: deps.job.answered } : {}),
   }
   const journal = { target: fn.name, teamId: trace.teamId, accountId: trace.accountId, lentBy: trace.lentBy, personal: trace.personal }
+  let agreement: Agreement | null = null
   if (fn.class === "sensitive") {
     const binding = { userId: identity.user.id, orgId: identity.org.id, function: fn.name, teamId: team?.id ?? null, accountId: account?.id ?? null, args }
-    const decided = confirmation(input.confirm, binding, { byToken: deps.confirmByToken === true })
+    const decided = await decide({ db, byToken: deps.confirmByToken === true }, input.confirm, binding, async () => {
+      const summary = await summaryOf(fn, context, args)
+      return { summary, text: shownText(summary, team, data.account), served: data }
+    })
     // Ce que la ligne de journal garde en `confirm` : l'accord, jamais le jeton envoyé.
     trace.confirmed = decided.confirmed
     if (!decided.confirmed) {
-      const summary = await summaryOf(fn, context, args)
+      const { summary } = decided
       // Le récapitulatif répond déjà : rien à confirmer, donc aucun jeton.
       if (summary.settled) return { text: summary.text, data: { ...data, result: summary.data ?? {} }, nextActions: [], ...journal, confirmed: false }
-      const { text, ...asked } = confirmationRequest(summary, { team, account: data.account, token: decided.token })
-      return { text, data: { ...data, status: "needs_confirmation", ...asked }, nextActions: [], ...journal, confirmed: false }
+      const { text, ...asked } = confirmationRequest(decided)
+      return { text, data: { ...data, status: "needs_confirmation", ...asked }, nextActions: [], ...journal, confirmed: false, whole: true }
     }
+    agreement = decided.agreement
+  }
+  // Une fonction longue confirmée par un jeton : le jeton pris, l'appel se met en file comme celui d'un appelant de
+  // confiance, sur l'équipe et le compte du récapitulatif. Inscrit avant la prise, comme plus bas : sans sa ligne, rien n'est pris.
+  if (agreement && fn.background && !deps.job) {
+    const trusted: CallInput = { ...input, confirm: true, ...(team ? { team: team.slug } : {}), ...(account ? { account: account.id } : {}) }
+    if (isGesture(fn)) await deps.begin?.()
+    return runOnce({ db, origin: fn.origin }, agreement, "queued", () => runCall({ ...deps, functions, confirmByToken: false, begin: undefined }, trusted))
   }
   // Une fonction longue se met en file, après les mêmes contrôles ; seul l'exécutant la court (`deps.job`).
   if (fn.background && !deps.job) {
@@ -386,7 +405,7 @@ export async function runCall(deps: CallDeps, input: CallInput): Promise<CallOut
   // Un travail en tâche de fond : marqué envoyé juste avant l'appel ; un bail perdu lève, et rien ne part.
   await deps.job?.beforeSend()
   // Arguments validés par `fn.schema` : le type commun du catalogue les efface en `never`.
-  const ran = await fn.run({ ...context, credential }, args as never).catch((error: unknown) => {
+  const ran = await runOnce({ db, origin: fn.origin }, agreement, "done", () => fn.run({ ...context, credential }, args as never)).catch((error: unknown) => {
     // Un refus qui a marqué le compte le dit à la ligne de l'échec.
     const marked = markOutcome(credential)
     if (Object.keys(marked).length > 0) trace.outcome = marked

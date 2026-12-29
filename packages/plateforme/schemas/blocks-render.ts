@@ -411,20 +411,21 @@ function splitPart(part: string, max: number): string[] {
   return pieces
 }
 
-/** Les morceaux d'un corps (AC-a3) : `max` caractères au plus, coupés à une ligne vide hors d'une clôture. */
+/**
+ * Les morceaux d'un corps (AC-a3) : `max` caractères au plus, coupés à une ligne vide hors d'une clôture. La longueur du
+ * morceau en cours s'additionne : chaque caractère se compte une fois.
+ */
 function chunksOf(lines: readonly string[], max: number): string[] {
-  const chunks: string[] = []
-  let current = ""
+  const chunks: string[][] = []
+  let length = 0
   for (const part of partsOf(lines).flatMap((one) => (chars(one) > max ? splitPart(one, max) : [one]))) {
-    const joined = current === "" ? part : `${current}\n\n${part}`
-    if (chars(joined) <= max) current = joined
-    else {
-      chunks.push(current)
-      current = part
-    }
+    const added = chars(part)
+    const fits = length > 0 && length + 2 + added <= max
+    if (fits) chunks[chunks.length - 1].push(part)
+    else chunks.push([part])
+    length = fits ? length + 2 + added : added
   }
-  if (current !== "") chunks.push(current)
-  return chunks
+  return chunks.map((parts) => parts.join("\n\n")).filter((chunk) => chunk !== "")
 }
 
 /** Un fichier `.md` lu pour devenir une page (AC-a3) : son titre, son résumé, les morceaux de son corps. */

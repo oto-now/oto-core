@@ -179,6 +179,9 @@ ADDED.push("second_factor_orgs_select_none")
 // Les organisations de l'équipe plateforme et les connecteurs qui lui sont fermés et ses anciens (`20261229101500`) : trois lectures fermées,
 // écrites par l'outillage et la migration seuls.
 ADDED.push("platform_orgs_select_none", "former_platform_staff_select_none", "staff_closed_connectors_select_none")
+// Les jetons de confirmation déjà pris (`20261229133000`) : une lecture fermée (`false`) ; ses trois fonctions, au rôle du serveur,
+// la touchent seules.
+ADDED.push("confirmation_uses_select_none")
 
 /** Portée plateforme : les seules policies où `is_staff()` reste (HN-E01S08-3). */
 const PLATFORM_SCOPE = [

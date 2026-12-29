@@ -128,8 +128,8 @@ describe.skipIf(!sqlConfigured || privatePending)(
       })
     })
 
-    it("should summarize a draft without sending it, the body cut at 300 characters (AC18)", async () => {
-      const body = `${"a".repeat(300)}bcd`
+    it("should summarize a draft without sending it, its body whole (AC18)", async () => {
+      const body = `${"a".repeat(3000)}bcd`
       const id = await draft("claire", undefined, body)
       const context = await as("claire")
       expect(await summary(context, id)).toEqual({
@@ -137,7 +137,7 @@ describe.skipIf(!sqlConfigured || privatePending)(
           `About to send draft ${id}:`,
           `To: ${TO}`,
           `Subject: ${SUBJECT}`,
-          `Body: ${"a".repeat(300)}…`,
+          `Body: ${body}`,
           "Account: « Mail Ventes » (simulated: nothing will leave the server)",
         ].join("\n"),
         data: { draft_id: id, to: TO, subject: SUBJECT, account: { label: "Mail Ventes", mode: "simule" } },
@@ -146,12 +146,9 @@ describe.skipIf(!sqlConfigured || privatePending)(
     })
 
     // supabase-patterns.md § Error Handling : une moitié de paire ferait refuser tout le corps.
-    it("should keep a draft whose text holds half of a surrogate pair, and never cut the summary inside an emoji", async () => {
+    it("should keep a draft whose text holds half of a surrogate pair, repaired", async () => {
       const lone = await draft("claire", undefined, `Bonjour \ud83d Sophie`)
       expect((await outbox(lone)).payload).toMatchObject({ body: "Bonjour � Sophie" })
-      const emoji = await draft("claire", undefined, `${"a".repeat(299)}😀bcd`)
-      const { text } = await summary(await as("claire"), emoji)
-      expect(text).toContain(`Body: ${"a".repeat(299)}…\n`)
     })
 
     it("should send a draft once, in the name of the caller, then refuse a second send (AC18)", async () => {
