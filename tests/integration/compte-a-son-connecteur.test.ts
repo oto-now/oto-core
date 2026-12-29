@@ -13,7 +13,7 @@ import { hex } from "../helpers/plateforme"
 import { connectorDoor, type ConnectorDoor } from "../helpers/porte-d-un-connecteur"
 import { SQL_SKIP_REASON, sqlConfigured } from "../helpers/sql"
 
-const VERSION = "20261229135000"
+const VERSION = "20261229170900"
 const pending = (await pendingMigrations()).includes(VERSION)
 const [A, B] = [`a${hex(4)}`, `b${hex(4)}`]
 const suite = !sqlConfigured ? `one account, one connector (${SQL_SKIP_REASON})` : pending ? `one account, one connector (${pendingReason([VERSION])})` : "a hosted account serves its own connector only"

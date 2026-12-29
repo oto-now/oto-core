@@ -55,7 +55,7 @@ describe.skipIf(!ready || privatePending)(privateFolderSuite(ready ? SUITE : `${
       // (`20261019140000_platform_suppressions.sql`, et les vues des pages depuis `20261021150000`) restent sous leur
       // nom à `false`, `check:migrations` refusant un `drop` sans recréation ; la prochaine ligne de base les omettra.
       policies: [
-        // La lecture fermée de la trace des partages d'un compte supprimé (`20261229170300`).
+        // La lecture fermée de la trace des partages d'un compte supprimé (`20261229170900`).
         { name: "account_share_proofs_select_none" },
         { name: "accounts_delete_admin" },
         // La lecture fermée des jetons de confirmation déjà pris (`20261229133900`).
@@ -72,7 +72,7 @@ describe.skipIf(!ready || privatePending)(privateFolderSuite(ready ? SUITE : `${
         // Le second facteur exigé (`20261229101500`), que `second_factor_since` seule lit.
         { name: "second_factor_orgs_select_none" },
         { name: "staff_closed_connectors_select_none" },
-        // Les lectures fermées du journal des accords et de ses textes (`20261229135000`).
+        // Les lectures fermées du journal des accords et de ses textes (`20261229170900`).
         { name: "terms_agreements_select_none" },
         { name: "terms_texts_select_none" },
         // La lecture fermée du grand livre de la clé de l'hôte (`20261217105132`), comme celle du lexique.

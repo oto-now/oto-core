@@ -28,7 +28,7 @@ import { hex } from "../helpers/plateforme"
 import { createLocalFixtures, type LocalFixtures } from "../helpers/session-locale"
 import { SQL_SKIP_REASON, sqlConfigured, testAdminSql, type SqlReferenceOrg, type SqlUser, type TestSql } from "../helpers/sql"
 
-const VERSION = "20261229150000"
+const VERSION = "20261229170900"
 const pending = (await pendingMigrations()).includes(VERSION)
 /** Deux connecteurs du même groupe chez le même fournisseur, chacun avec son client, et un à clé. */
 const [CALENDAR, SHEETS, KEYED] = [1, 2, 3].map(() => `t${hex(4)}`)

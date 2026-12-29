@@ -3,7 +3,7 @@
 -- 1. `account_is_connected` : la seule règle de « branché » : pas désactivé, et un secret, un jeton ou un identifiant chez le
 --    tiers. Lue par le débranchement, par la purge et par `account_connected`, qui la rend au serveur pour un compte.
 -- 2. `settle_terms_agreements`, `accounts_settle_terms` et `purge_terms_agreements`, re-versionnées à signature identique (la
---    dernière : corps de 20261229170300) sur cette règle. Le déclencheur ne date ni n'efface rien tant qu'un compte ne passe
+--    dernière : corps de 20261229170900) sur cette règle. Le déclencheur ne date ni n'efface rien tant qu'un compte ne passe
 --    pas de branché à débranché, ou l'inverse, et garde ses accords : un jeton renouvelé ne verrouille aucun accord.
 -- 3. `connector_consents.terms_agreement_id` : l'accord sous lequel part un consentement, comme `hosted_link_requests`.
 -- 4. La version gardée porte l'empreinte du texte (`<version de l'hôte>+<SHA-256>`) : les deux contraintes passent de 40 à 120
@@ -258,7 +258,7 @@ GRANT EXECUTE ON FUNCTION platform.attach_terms_agreement(p_account uuid, p_agre
 --   drop function platform.attach_terms_agreement(uuid, uuid, boolean, boolean) ; drop function platform.own_terms_agreement(uuid, text, text, text, jsonb) ;
 --   drop function platform.terms_text_matches(text, text, text, text, jsonb) ; drop function platform.archive_terms_text(text, text, jsonb, text) ;
 --   drop function platform.account_connected(uuid) ;
---   settle_terms_agreements, accounts_settle_terms et son déclencheur : reprendre leurs corps de 20261229135000 ;
---   purge_terms_agreements, celui de 20261229170300 ; drop function platform.account_is_connected(text, text, text, text) ;
+--   settle_terms_agreements, accounts_settle_terms et son déclencheur : reprendre leurs corps de 20261229170900 ;
+--   purge_terms_agreements, celui de 20261229170900 ; drop function platform.account_is_connected(text, text, text, text) ;
 --   alter table platform.terms_texts drop column wording ; alter table platform.accounts drop column shares_unconfirmed_at ;
 --   alter table platform.connector_consents drop column terms_agreement_id ; remettre les deux contraintes à 40 caractères.

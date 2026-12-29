@@ -13,7 +13,7 @@ import { hex } from "../helpers/plateforme"
 import { connectorDoor, type Caller, type ConnectorDoor } from "../helpers/porte-d-un-connecteur"
 import { codeOf, SQL_SKIP_REASON, sqlConfigured } from "../helpers/sql"
 
-const VERSION = "20261229170300"
+const VERSION = "20261229170900"
 const pending = (await pendingMigrations()).includes(VERSION)
 const CONNECTOR = `t${hex(4)}`
 const SUITE = "the trace of the shares of an account connected under an agreement"
