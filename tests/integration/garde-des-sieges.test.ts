@@ -11,9 +11,10 @@
 import { randomBytes } from "crypto"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { handlePlateforme } from "@otomata_tech/oto_platform/api"
-import { assignConnectorSeat, enableAccount, registerOrgLimits, removeConnectorSeat } from "@otomata_tech/oto_platform/server"
+import { assignConnectorSeat, callFunction, enableAccount, registerOrgLimits, removeConnectorSeat, setAccountRule } from "@otomata_tech/oto_platform/server"
 import type { OrgLimits } from "../../packages/plateforme/schemas"
 import { reactivationRefusal } from "../../packages/plateforme/server/connectors/account-changes"
+import { probeAccount } from "../../packages/plateforme/server/connectors/probe"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import { startHostedLink } from "../../packages/plateforme/server/connectors/hosted-link"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
@@ -372,6 +373,111 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     // Parmi les premières désignations : réactivé.
     seats(o, 2)
     expect((await enable()).status).toBe("active")
+  })
+
+  /** Un compte actif de `caller`, relié chez le tiers, posé comme le ferait le branchement. */
+  const linkedAccount = async (caller: Caller): Promise<{ id: string; label: string }> => {
+    const [row] = await admin<{ id: string; label: string }[]>`
+      insert into platform.accounts (org_id, connector, owner_kind, owner_user_id, label, mode, status, linked_id)
+      values (${o.org.id}, ${CONNECTOR}, 'user', ${o.people[caller].id}, ${`Compte ${hex(4)}`}, 'reel', 'active', ${`${caller}-${hex(4)}`})
+      returning id, label`
+    return row
+  }
+  /** Le tiers de l'appel : ce qui y est envoyé. */
+  const thirdParty = () => {
+    const sent: string[] = []
+    vi.stubGlobal("fetch", async (url: string | URL | Request) => {
+      sent.push(String(url instanceof Request ? url.url : url))
+      return new Response(JSON.stringify({ id: "1", data: [] }), { status: 200, headers: { "content-type": "application/json" } })
+    })
+    return sent
+  }
+
+  it("should refuse a call without a valid seat before anything is sent, at the ceiling read from the host, and serve it again with one", async () => {
+    const sent = thirdParty()
+    try {
+      const account = await linkedAccount("lea")
+      const lea = person("lea")
+      const call = (fn: string, args: Record<string, unknown> = {}) => callFunction(lea.db, lea.identity, { function: `${CONNECTOR}${fn}`, arguments: args }, { origin: origin(o) })
+      const company = () => call(".get_company")
+
+      // Sans siège : refusé, la fonction sensible comprise, avant son récapitulatif.
+      seats(o, 2)
+      const refused = await refusal(company())
+      expect([refused.code, refused.details?.reason, refused.details?.administrators]).toEqual(["forbidden", "seat_required", [{ name: expect.any(String) }]])
+      expect(refused.message).toMatch(new RegExp(`^You have no seat for ${LABEL} in ${o.org.name}: ask .* to assign you one\\.$`))
+      const sensitive = await refusal(call("_act.post_entry", { label: "Fees", lines: [{ debit: "15.00" }, { credit: "15" }] }))
+      expect(sensitive.details?.reason).toBe("seat_required")
+      expect(sent).toEqual([])
+
+      // Désignée après Claire : servie dans le plafond, refusée dès qu'il baisse, sans mise au plafond ; puis à 0.
+      await designate("claire", o, "2026-01-01T00:00:00Z")
+      await designate("lea", o, "2026-01-02T00:00:00Z")
+      expect((await company()).status).toBe("done")
+      expect(sent).toHaveLength(1)
+      for (const max of [1, 0]) {
+        seats(o, max)
+        expect((await refusal(company())).details?.reason).toBe("seat_required")
+      }
+      expect(await accountsOf("lea")).toMatchObject([{ id: account.id, status: "active" }])
+      expect(sent).toHaveLength(1)
+      seats(o, 2)
+      expect((await company()).status).toBe("done")
+
+      // La source sans la clé du connecteur : refusé en `internal`. Sans source : pas de sièges, servi.
+      // La source en panne, de même. Le refus dit de réessayer, pas de demander un siège.
+      const failing = () => {
+        throw new Error("secret of the host")
+      }
+      for (const read of [() => null, failing]) {
+        registerOrgLimits({ read })
+        const unread = await refusal(company())
+        expect([unread.code, unread.details, unread.message]).toEqual(["internal", { reason: "seat_unread" }, `The seats for ${LABEL} could not be checked: nothing was sent. Retry in a moment.`])
+      }
+      expect(sent).toHaveLength(2)
+      await admin`delete from platform.connector_seats where connector = ${CONNECTOR}`
+      registerOrgLimits(null)
+      expect((await company()).status).toBe("done")
+      expect(sent).toHaveLength(3)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("should not reach the third party to test the account of a person without a seat, saying why", async () => {
+    seats(o, 1)
+    const account = await linkedAccount("lea")
+    const lea = person("lea")
+    const sent = thirdParty()
+    try {
+      const probe = await probeAccount(lea.db, lea.identity, { account_id: account.id }, { origin: origin(o) })
+      expect(probe).toMatchObject({ healthy: false, reason: expect.stringMatching(/^You have no seat for /) })
+      expect(sent).toEqual([])
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("should ask for the seat of the account's owner, not of the person she shared it with", async () => {
+    const sent = thirdParty()
+    try {
+      const account = await linkedAccount("lea")
+      seats(o, 1)
+      await setAccountRule(person("lea").db, person("lea").identity, { accountId: account.id, subject: { kind: "user", id: o.people.claire.id }, level: "read" })
+      const claire = person("claire")
+      const company = () => callFunction(claire.db, claire.identity, { function: `${CONNECTOR}.get_company`, arguments: {}, account: account.id }, { origin: origin(o) })
+      // Claire tient un siège, Léa non.
+      await designate("claire")
+      const refused = await refusal(company())
+      expect([refused.code, refused.details?.reason]).toEqual(["forbidden", "seat_required"])
+      expect(refused.message).toMatch(new RegExp(`^The owner of account « ${account.label} » has no seat for ${LABEL} in `))
+      expect(sent).toEqual([])
+      await admin`delete from platform.connector_seats where connector = ${CONNECTOR}`
+      await designate("lea")
+      expect((await company()).status).toBe("done")
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it("should refuse to relink a disabled account beyond the host's limit of accounts per person, leaving it disabled, and relink it under the limit", async () => {

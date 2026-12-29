@@ -982,7 +982,8 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
   désigner : `assignConnectorSeat`, `admin/connector-seats/<connecteur>`, l'écran Connecteurs ou, pour l'équipe plateforme,
   `admin_connector assign_seat` du MCP admin ; `removeConnectorSeat` désactive ses
   comptes du connecteur et rend les identifiants à supprimer chez le tiers, `releasedLinkedIds` ; seule une personne
-  désignée, parmi les `max` premières, branche, relie au retour ou réactive un compte de ce connecteur, sinon
+  désignée, parmi les `max` premières, branche, relie au retour ou réactive un compte de ce connecteur, et chaque appel
+  servi par son compte le vérifie (le plafond est relu chez l'hôte à chaque appel de ce connecteur : `read` doit être rapide), sinon
   `forbidden`, `details: { reason: "seat_required", administrators }` ; une clé qui nomme un
   autre connecteur refuse comme une valeur hors schéma : un hôte qui pose `host_seats_max` appelle donc
   `registerConnectors` avant, au même chargement, sinon chaque geste bridé de l'organisation refuse en `internal` ;

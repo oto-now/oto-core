@@ -32,6 +32,7 @@ import { accountMarker, keyRefuser, type CredentialUse, type MarkRemedy } from "
 import type { ConnectWhere } from "./connect-link"
 import { applicationMissing, applicationUnavailable, reconnectRefuser, reconnectSaid } from "./consent-accounts"
 import { accountFieldNames, hostFieldsOf, readHostFields } from "./host-fields"
+import { linkedIdOf } from "./linked-id"
 import { forgetAfterEntry, requireUnmarkedSession } from "./session-login"
 import { accountSettings, settingValueProblem } from "./settings"
 import { tokenStore, type OpenedSecret } from "./token-store"
@@ -328,7 +329,8 @@ export type CredentialSender = { connector: string; origin: string | null; scope
  * qui n'en retient pas, ou un que la déclaration ne porte plus ; un compte sans secret, ou sans un champ qu'exige l'authentification ; un réglage
  * manquant ou devenu invalide ; un compte `oauth2_user` sans consentement, ou sans l'application OAuth de l'hôte ; un
  * champ de l'hôte qu'il n'a pas fourni ; un compte d'un connecteur à `accountIdentity` sans identifiant chez le tiers
- * (`linked_id`), ou dont l'identifiant ne suit plus le motif. Un compte sans secret mène à la saisie de sa clé
+ * (`linked_id`), ou dont l'identifiant ne suit plus le motif ; un compte rattaché d'un connecteur à sièges dont la
+ * propriétaire ne tient pas un siège valide (`forbidden`, `seat_required`, `seat-guard.ts`). Un compte sans secret mène à la saisie de sa clé
  * (`accountKeyRefusal`, `reason: no_account`, geste `key`) ; un consentement ou un compte rattaché à reconnecter, à son
  * geste (`connectRefusal`). Les champs de l'hôte (`holder: host`) se lisent à
  * l'ouverture et s'ajoutent à ceux du compte ; l'identifiant va à l'adresse de base, jamais à un argument. Un compte
@@ -387,7 +389,7 @@ export async function liveCredential(where: ConnectWhere, account: CallAccount, 
   // Un compte sans champ à lui (tous fournis par l'hôte) n'a pas de secret : il n'en exige pas.
   if (!row.secret && !hostKey) throw await remedy.refuseKey("no_account", `Account « ${account.label} » has no secret yet.`)
   readHostFields(declared, identity.org)
-  const linkedId = declared.definition.accountIdentity ? await linkedIdOf(db, account, declared, remedy.refuse) : undefined
+  const linkedId = declared.definition.accountIdentity ? await linkedIdOf(where, account, declared, remedy.refuse) : undefined
   const checked = accountSettings(declared.definition, row.settings)
   if ("problem" in checked) {
     throw new PlatformError("not_enabled", `The ${checked.problem.label} setting of account « ${account.label} » ${checked.problem.reason}. Ask ${await who()} to set it.`)
@@ -408,26 +410,4 @@ export async function liveCredential(where: ConnectWhere, account: CallAccount, 
     const tokens = tokenStore(db, { accountId: account.id, privateOrgId: origin === null ? null : identity.org.id }, { fields, version, origin }, { reopen: (cipher) => fieldsOf(declared, decryptCredential(account.id, cipher)) })
     return { fields: { ...fields, ...readHostFields(declared, identity.org) }, settings: checked.settings, tokens, mark, ...(linkedId !== undefined ? { linkedId } : {}) }
   }
-}
-
-/**
- * L'identifiant chez le tiers du compte d'un connecteur à `accountIdentity` (`linked_id`), lu par
- * `platform.account_linked_id` (jamais accordé en lecture à `authenticated`) et recontrôlé contre le motif déclaré.
- * Aucun : le compte n'est pas branché (`not_enabled`, « connect your account ») ; hors motif : à reconnecter.
- */
-async function linkedIdOf(db: PlatformDb, account: CallAccount, declared: DeclaredAccess, refuse: MarkRemedy["refuse"]): Promise<string> {
-  const accountIdentity = declared.definition.accountIdentity
-  if (!accountIdentity) {
-    console.error(`[platform] liveCredential: ${declared.definition.name} has no accountIdentity`)
-    throw new PlatformError("internal", "Internal error.")
-  }
-  const [row] = await inTransaction(db, "liveCredential: account_linked_id", (sql) => sql<{ linked_id: string | null }[]>`
-    select platform.account_linked_id(${account.id}) as linked_id`)
-  const label = declared.definition.label
-  if (!row?.linked_id) throw await refuse(`Account « ${account.label} » is not connected to ${label} yet.`)
-  if (!new RegExp(accountIdentity.pattern).test(row.linked_id)) {
-    console.error(`[platform] connector ${declared.definition.name}: account ${account.id} has a linked id out of its pattern`)
-    throw await refuse(`Account « ${account.label} » must be connected again to ${label}.`)
-  }
-  return row.linked_id
 }
