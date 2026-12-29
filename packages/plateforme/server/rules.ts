@@ -46,12 +46,12 @@ import {
   type Owner,
 } from "./access"
 import { namedAccountRules } from "./account-rule-names"
-import { accountsNeverShared, sharingNoticeOf } from "./catalog/connector-source"
+import { accountsNeverShared } from "./catalog/connector-source"
 import { accountOwner, accountRows, departedAccountRefusal, neverSharedRefusal } from "./connectors/account-rows"
+import { askBeforeSharing } from "./connectors/share-checks"
 import { isClosedToCaller } from "./connectors/staff-closed"
-import { sharingNoticeRefusal, type NoticeSubject } from "./connectors/sharing-notice"
 import type { PlatformDb } from "./db"
-import { leadNames, memberDirectory, memberDirectoryIn, ruleSubjects, teamsWithLeads } from "./directory"
+import { leadNames, memberDirectory, ruleSubjects, teamsWithLeads } from "./directory"
 import { refuseOwnerTeamBelowOrg, teamPeople } from "./team-people"
 import { changedMeanwhile, inTransaction, invalidInput, isPlatformError, PlatformError } from "./errors"
 import type { Identity } from "./identity"
@@ -381,28 +381,6 @@ export async function listAccountRules(db: PlatformDb, identity: Identity, accou
     const named = (await namedAccountRules({ db, sql }, identity, [account.id])).get(account.id)
     return { id: account.id, label: account.label, owner: account.owner, viewerLevel: account.level, rules: named?.rules ?? [], general: named?.general ?? null }
   })
-}
-
-/** Le bénéficiaire d'une règle, nommé pour le rappel. */
-async function noticeSubject(sql: Tx, identity: Identity, subject: AccountRuleSubject): Promise<NoticeSubject> {
-  if (subject.kind === "org") return { kind: "org" }
-  if (subject.kind === "team") {
-    const [team] = await sql<{ name: string }[]>`select name from platform.teams where id = ${subject.id} and org_id = ${identity.org.id}`
-    return { kind: "team", name: team?.name ?? subject.id }
-  }
-  const person = (await memberDirectoryIn(sql, identity.org.id)).find((member) => member.userId === subject.id)
-  return { kind: "user", name: person?.name ?? subject.id }
-}
-
-/** Le rappel de l'hôte avant une règle qui ouvre un compte personnel, ou l'ouvre davantage : un refus à confirmer. Baisser un niveau n'en demande pas. */
-async function askBeforeSharing(sql: Tx, identity: Identity, account: { id: string; connector: string }, { subject, level }: { subject: AccountRuleSubject; level: AccountLevelName }): Promise<void> {
-  const notice = sharingNoticeOf(account.connector)
-  if (!notice) return
-  const [rule] = await sql<{ level: AccountLevelName }[]>`
-    select level from platform.access_rules
-     where account_id = ${account.id}
-       and ${subject.kind === "org" ? sql`subject_org` : subject.kind === "team" ? sql`subject_team_id = ${subject.id}` : sql`subject_user_id = ${subject.id}`}`
-  if (ACCOUNT_LEVELS[level] > ACCOUNT_LEVELS[rule?.level ?? "none"]) throw sharingNoticeRefusal(notice, await noticeSubject(sql, identity, subject))
 }
 
 /**
