@@ -22,7 +22,8 @@ const UNNAMED_AUTHOR = 'Un membre'
 
 /**
  * Les commentaires qui peuvent encore prévenir quelqu'un, du plus ancien au plus récent : ceux d'un fil ouvert, sur une
- * page hors corbeille (un commentaire supprimé n'a plus de ligne). Avec chacun, ce que `recipientsOf` lit : s'il ouvre
+ * page hors corbeille (un commentaire supprimé n'a plus de ligne), écrits dans l'organisation. Un commentaire plus ancien
+ * que son organisation est venu d'ailleurs (`org import` la date de son arrivée) : il ne prévient personne. Avec chacun, ce que `recipientsOf` lit : s'il ouvre
  * son fil, les auteurs qui le précèdent, et les faits de `managersOf` : le propriétaire effectif de la page (porté par
  * elle ou par son ancêtre le plus proche, comme `platform.node_owner`, que cette connexion sans personne ne peut pas
  * appeler), les administrateurs, les responsables de l'équipe propriétaire, et les membres qu'une règle « Accès
@@ -48,6 +49,7 @@ function readComments(sql) {
                         and (r.subject_user_id = m.user_id or r.subject_org
                              or exists (select 1 from platform.team_members tm where tm.team_id = r.subject_team_id and tm.user_id = m.user_id))), '{}') as full_access
       from platform.comments c
+      join platform.orgs g on g.id = c.org_id and c.created_at >= g.created_at
       join platform.comment_threads t on t.id = c.thread_id and t.status = 'open'
       join platform.nodes n on n.id = t.node_id and n.org_id = t.org_id and n.deleted_at is null
       left join lateral (select a.owner_kind, a.owner_team_id, a.owner_user_id from platform.nodes a
