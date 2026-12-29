@@ -10,10 +10,14 @@ import { inTransaction, isPlatformError, PlatformError } from "../errors"
 import { pseudonymizerFor } from "../pseudonym/service"
 import type { Tx } from "../sql"
 import type { ConnectorDefinition, ConnectorFunctionDefinition, ConnectorSend, ConnectorSendLimit } from "./definition"
-import { sendDigests } from "./vault"
+import { valueAt } from "./value-at"
+import { encryptSendText, sendDigests } from "./vault"
 
 /** Un appel d'une fonction décrite : qui, par quel compte (`context`), la fonction et ses arguments admis. */
 export type SendCall = { context: FunctionContext; connector: ConnectorDefinition; fn: ConnectorFunctionDefinition; args: Record<string, unknown> }
+
+/** Au-delà, ce n'est pas un identifiant : rien ne s'en garde. */
+const MESSAGE_ID_MAX = 500
 
 type SendState = "sent" | "refused" | "uncertain"
 
@@ -77,6 +81,8 @@ async function judged(sql: Tx, call: SendCall, send: Send, id: string | null): P
     select refusal, retry_at from platform.reserve_send(${id}::uuid, ${accountId}::uuid, ${call.fn.name}, ${send.send.kind}, ${digests}::text[],
       ${send.intervalMs}::bigint, ${limit.afterLinkMs ?? 0}::bigint, ${limit.perDay}::integer, ${limit.perTargetPerDay ?? null}::integer)`
   if (wall) throw limitRefusal(send, wall)
+  // Le destinataire, chiffré, dans la transaction qui réserve : la liste de la personne (`sends.ts`) le montre, envoi incertain compris.
+  if (id !== null) await sql`select platform.note_send(${id}::uuid, ${encryptSendText(id, "target_ciphertext", send.target)}, null)`
 }
 
 /** Avant l'accord : refuse un envoi que l'organisation ou les plafonds arrêteraient. Rien pour une fonction qui n'envoie pas. */
@@ -87,29 +93,50 @@ export async function refuseSend(call: SendCall): Promise<void> {
   await inTransaction(call.context.db, "send: judge limits", (sql) => judged(sql, call, send, null), "server")
 }
 
-/** Inscrit l'issue ; en panne, l'appel garde la sienne, et l'envoi reste d'issue inconnue : il compte. */
-async function settle(call: SendCall, id: string, state: SendState): Promise<void> {
+/** L'identifiant du message que donne la réponse, au chemin déclaré ; `null` : aucun. */
+function messageIdOf(send: ConnectorSend, answer: unknown): string | null {
+  const value = send.messageId === undefined ? undefined : valueAt(answer, send.messageId)
+  const text = typeof value === "string" || typeof value === "number" ? String(value).trim() : ""
+  return text === "" || text.length > MESSAGE_ID_MAX ? null : text
+}
+
+/** Inscrit l'issue, et l'identifiant du message ; en panne, l'appel garde la sienne, et l'envoi reste d'issue inconnue : il compte. */
+async function settle(call: SendCall, id: string, state: SendState, messageId: string | null): Promise<void> {
   try {
-    await inTransaction(call.context.db, "send: settle", (sql) => sql`select platform.settle_send(${id}::uuid, ${state})`, "server")
+    await inTransaction(
+      call.context.db,
+      "send: settle",
+      async (sql) => {
+        await sql`select platform.settle_send(${id}::uuid, ${state})`
+        if (messageId !== null) await sql`select platform.note_send(${id}::uuid, null, ${encryptSendText(id, "message_ciphertext", messageId)})`
+      },
+      "server",
+    )
   } catch (error) {
     console.error(`[platform] send: the outcome of ${call.fn.name} was not recorded`, isPlatformError(error) ? error.code : error)
   }
 }
 
-/** Court `run` à sa place sous les plafonds, prise avant et inscrite après ; tel quel pour une fonction qui n'envoie pas. */
-export async function limitedSend<T>(call: SendCall, run: () => Promise<T>): Promise<T> {
+/**
+ * Court `run` à sa place sous les plafonds, prise avant et inscrite après ; tel quel pour une fonction qui n'envoie pas.
+ * `run` reçoit de quoi rendre la réponse du tiers (`DescribedCall.answered`), où se lit l'identifiant du message.
+ */
+export async function limitedSend<T>(call: SendCall, run: (answered?: (answers: readonly unknown[]) => void) => Promise<T>): Promise<T> {
   const send = sendOf(call)
   if (!send) return run()
   await refusePseudonymized(call)
   const id = randomUUID()
   await inTransaction(call.context.db, "send: reserve", (sql) => judged(sql, call, send, id), "server")
+  let messageId: string | null = null
   let output: T
   try {
-    output = await run()
+    output = await run(([answer]) => {
+      messageId = messageIdOf(send.send, answer)
+    })
   } catch (error) {
-    await settle(call, id, refusedForSure(error, "connecteur") ? "refused" : "uncertain")
+    await settle(call, id, refusedForSure(error, "connecteur") ? "refused" : "uncertain", messageId)
     throw error
   }
-  await settle(call, id, "sent")
+  await settle(call, id, "sent", messageId)
   return output
 }

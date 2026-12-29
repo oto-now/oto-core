@@ -169,7 +169,9 @@ export function catalogFunction(served: ServedFunction): CatalogFunction {
       const prepared = preparedFor(byAccess, fn, context)
       const call = describedCall(prepared, context)
       // Un envoi depuis un compte hébergé prend sa place sous les plafonds avant tout, et l'inscrit.
-      return limitedSend({ context, connector, fn, args }, () => counted(prepared, context, call)(args, (meter) => runDescribed(prepared, { ...call, ...(meter ? { meter } : {}) }, args)))
+      return limitedSend({ context, connector, fn, args }, (answered) =>
+        counted(prepared, context, call)(args, (meter) => runDescribed(prepared, { ...call, ...(answered ? { answered } : {}), ...(meter ? { meter } : {}) }, args)),
+      )
     },
     summarize:
       fn.class === "sensitive" && summary !== undefined

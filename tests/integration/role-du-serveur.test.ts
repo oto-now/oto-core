@@ -128,6 +128,7 @@ const RESERVED: Record<string, string> = {
   "platform.archive_terms_text(text,text,jsonb)": "the text declared by the host (hostedTerms), kept as proof",
   "platform.record_terms_agreement(uuid,text,text,text[],text,text)": "the agreement judged by the server against the text declared by the host, and the verified address of the person",
   "platform.reserve_send(uuid,uuid,text,text,text[],bigint,bigint,integer,integer)": "the limits declared by the connector and the host",
+  "platform.note_send(uuid,text,text)": "the recipient and the message id, sealed by the host",
   "platform.settle_send(uuid,text)": "the outcome read in the answer of the third party",
   "platform.signup_org(text,text,text,text[])": "the addresses given by the host",
   // Le grand livre de la clé de l'hôte (`20261217105132`) : en session du serveur sans personne seule (42501 sinon).

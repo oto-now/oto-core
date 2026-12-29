@@ -42,6 +42,7 @@ describe("registerConnectors, sendLimits", () => {
     ["limits without a send", { functions: sendingConnector().functions.filter((fn) => !fn.send) }, "messagerie: sendLimits needs at least one function with send."],
     ["a target the schema does not require", withSend({ kind: "reply", target: "person_id" }), 'messagerie.reply: send.target "person_id" must be a required text argument.'],
     ["a key of send this package does not read", withSend({ kind: "reply", target: "chat_id", batch: true }), "messagerie.reply: send must be {kind, target"],
+    ["a message id that is no path", withSend({ kind: "reply", target: "chat_id", messageId: "data..id" }), "messagerie.reply: send.messageId must be a dotted path in the answer, like data.id."],
     ["a send that is not confirmed", withSend({ kind: "reply", target: "chat_id" }, { class: "write" }), "messagerie.reply: send needs a sensitive function: a send is confirmed."],
   ])("should refuse %s, and declare nothing", (_, changes, message) => {
     expect(() => declare(changes as Partial<ConnectorView>)).toThrow(message)

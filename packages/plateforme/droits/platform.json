@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261229135500_platform_plafonds_d_envoi",
+  "derniere_migration": "20261229143000_platform_liste_des_envois",
   "roles": [
     "PUBLIC",
     "anon",
@@ -270,6 +270,12 @@
             "settled_at",
             "state",
             "user_id"
+          ]
+        },
+        "platform_server": {
+          "SELECT": [
+            "message_ciphertext",
+            "target_ciphertext"
           ]
         }
       }
@@ -924,6 +930,9 @@
     },
     "platform.norm_words(text)": {
       "authenticated": ["EXECUTE"]
+    },
+    "platform.note_send(uuid,text,text)": {
+      "platform_server": ["EXECUTE"]
     },
     "platform.oauth_clients_activity()": {},
     "platform.oauth_pending_resource(text)": {

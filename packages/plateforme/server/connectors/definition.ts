@@ -550,9 +550,10 @@ export type ConnectorSendLimits = { readonly intervalMs?: number; readonly kinds
 
 /**
  * Un envoi direct depuis le compte hébergé d'une personne : sa sorte, plafonnée par `sendLimits`, et `target`, l'argument
- * qui nomme la conversation ou le destinataire (un texte requis). Un appel est un envoi.
+ * qui nomme la conversation ou le destinataire (un texte requis). Un appel est un envoi. `messageId` : le chemin pointé de
+ * l'identifiant du message dans la réponse, gardé dans la liste des envois de la personne.
  */
-export type ConnectorSend = { readonly kind: string; readonly target: string }
+export type ConnectorSend = { readonly kind: string; readonly target: string; readonly messageId?: string }
 
 export type ConnectorFunctionDefinition = {
   /** `<connecteur>.<fonction>`. */

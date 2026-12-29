@@ -19,7 +19,7 @@ export function sendingConnector(name = "messagerie"): ConnectorView {
     schema: { type: "object", additionalProperties: false, required: [target, "text"], properties: { [target]: { ...text, personal: true }, text: { ...text, personal: true } } },
     examples: [{ title: "One message", input: { [target]: "c-1", text: "Hello" } }],
     refusals: [{ code: "unknown_target", when: 404, message: "No such conversation or person." }],
-    send: { kind, target },
+    send: { kind, target, messageId: "id" },
     request: { method: "POST", path, pathParams: [], query: {}, body: { to: target, text: "text" }, headers: {} },
     confirm: { summary: `Send "{text}" to {${target}}.` },
   })

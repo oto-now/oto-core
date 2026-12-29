@@ -1,0 +1,62 @@
+// La liste des envois d'une personne depuis ses comptes hébergés (`connecteurs-et-comptes.md` § Liste des envois) : date,
+// compte, fonction, destinataire, identifiant du message, issue ; jamais le texte, que rien ne garde. Lue par
+// `GET connector-sends/<connecteur>` et par l'écran Connecteurs. La base ne rend que les lignes de l'appelant : ni un
+// administrateur, ni son équipe ne lisent celles d'un autre. Sans elle, une personne ne verrait pas ce qui part en son nom.
+import type { SendsPage, SendView } from "../../schemas"
+import type { PlatformDb } from "../db"
+import { inTransaction } from "../errors"
+import { INSTANT } from "../feedback"
+import type { Identity } from "../identity"
+import { decryptSendText } from "./vault"
+
+const PAGE = 50
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+
+type SendRow = { id: string; at: string; account_id: string | null; label: string | null; function: string; state: SendView["result"]; target_ciphertext: string | null; message_ciphertext: string | null }
+type Cursor = { at: string; id: string }
+
+const encodeCursor = (row: SendRow): string => Buffer.from(JSON.stringify([row.at, row.id])).toString("base64url")
+
+/** Un curseur illisible : la liste repart du début (`api-patterns.md § Pagination`). */
+function decodeCursor(value: string): Cursor | null {
+  try {
+    const parts: unknown = JSON.parse(Buffer.from(value, "base64url").toString("utf8"))
+    if (!Array.isArray(parts) || parts.length !== 2) return null
+    const [at, id] = parts
+    return typeof at === "string" && INSTANT.test(at) && typeof id === "string" && UUID.test(id) ? { at, id } : null
+  } catch {
+    return null
+  }
+}
+
+const viewOf = (row: SendRow): SendView => ({
+  id: row.id,
+  at: row.at,
+  account: row.account_id === null || row.label === null ? null : { id: row.account_id, label: row.label },
+  function: row.function,
+  target: row.target_ciphertext === null ? null : decryptSendText(row.id, "target_ciphertext", row.target_ciphertext),
+  messageId: row.message_ciphertext === null ? null : decryptSendText(row.id, "message_ciphertext", row.message_ciphertext),
+  result: row.state,
+})
+
+/** Une page des envois de l'appelant par ce connecteur, dans cette organisation, du plus récent au plus ancien ; un connecteur sans envoi rend une liste vide. */
+export async function listSends(db: PlatformDb, identity: Identity, connector: string, cursor?: string): Promise<SendsPage> {
+  const after = cursor === undefined ? null : decodeCursor(cursor)
+  const rows = await inTransaction(
+    db,
+    "listSends: connector_sends",
+    (sql) => sql<SendRow[]>`
+      select s.id, to_char(s.reserved_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at, a.id as account_id, a.label,
+             s.function, s.state, s.target_ciphertext, s.message_ciphertext
+        from platform.connector_sends s
+        left join platform.accounts a on a.id = s.account_id and a.org_id = s.org_id
+       where s.org_id = ${identity.org.id} and s.user_id = ${identity.user.id} and s.connector = ${connector}
+         ${after ? sql`and (s.reserved_at, s.id) < (${after.at}::text::timestamptz, ${after.id}::uuid)` : sql``}
+       order by s.reserved_at desc, s.id desc
+       limit ${PAGE + 1}`,
+    "server",
+  )
+  const shown = rows.slice(0, PAGE)
+  const last = shown.at(-1)
+  return { sends: shown.map(viewOf), nextCursor: rows.length > PAGE && last ? encodeCursor(last) : null }
+}

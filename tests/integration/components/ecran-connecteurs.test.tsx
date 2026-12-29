@@ -1811,6 +1811,36 @@ describe("EcranConnecteurs, the seats of a service paid by the application", () 
   })
 })
 
+describe("EcranConnecteurs, the sends of a hosted account", () => {
+  const LE_MIEN: AccountView = { ...BANQUE, id: "6b2f3c1d-4e5a-4b6c-8d7e-9f0a1b2c3d61", label: "Ma messagerie", neverShared: true, sends: true }
+  const envoi = (id: string, plus: object = {}) => ({ id, at: "2026-12-29T09:12:00.000000Z", account: { id: LE_MIEN.id, label: LE_MIEN.label }, function: "messagerie.reply", target: "c-1", messageId: "m-1", result: "sent", ...plus })
+
+  it("should read them on request, page by page, and say each outcome", async () => {
+    rendre({ accounts: [LE_MIEN] }, { vue: { compte: LE_MIEN.id } })
+    const section = within(detailDe(LE_MIEN).getByRole("heading", { name: "Envois" }).closest("section") ?? document.body)
+    expect(section.getByText(/sans leur texte\. Liste visible de vous seul dans le Service ; chaque ligne s'efface après 90 jours\./)).toBeInTheDocument()
+    expect(envois()).toEqual([])
+    fetchMock.mockResolvedValueOnce(reponse(200, { data: { sends: [envoi("a"), envoi("b", { result: "uncertain", messageId: null, account: null })], nextCursor: "abc=" } }))
+    fireEvent.click(section.getByRole("button", { name: "Voir les envois" }))
+    const lignes = () => section.getAllByRole("listitem").map((ligne) => ligne.textContent)
+    await waitFor(() => expect(lignes()).toHaveLength(2))
+    expect(lignes()).toEqual([
+      expect.stringMatching(/^29 décembre 2026 à \d\d:12 · reply vers c-1 · Envoyé · message m-1$/),
+      expect.stringMatching(/ · reply vers c-1 · Issue inconnue : il a pu partir · compte supprimé$/),
+    ])
+    fetchMock.mockResolvedValueOnce(reponse(200, { data: { sends: [envoi("c", { result: "refused", messageId: null })], nextCursor: null } }))
+    fireEvent.click(section.getByRole("button", { name: "Voir plus" }))
+    await waitFor(() => expect(lignes()).toHaveLength(3))
+    expect(section.queryByRole("button")).toBeNull()
+    expect(envois().map((un) => un.url)).toEqual([`/api/platform/connector-sends/${LE_MIEN.connector}`, `/api/platform/connector-sends/${LE_MIEN.connector}?cursor=abc%3D`])
+  })
+
+  it("should show no such section for an account that does not say it", () => {
+    rendre({ accounts: [BANQUE] }, { vue: { compte: BANQUE.id } })
+    expect(detailDe(BANQUE).queryByRole("heading", { name: "Envois" })).toBeNull()
+  })
+})
+
 describe("EcranConnecteurs, a tool whose accounts are never shared", () => {
   const RESEAU: OrgConnector = { ...CRM, connector: "reseau", label: "Réseau Pro", accountsNeverShared: true }
   const FORMULAIRE: ConnectorAccountForm = { connector: "reseau", label: "Réseau Pro", hosted: { ready: true }, ownerKinds: ["user"], probe: { available: false, balance: false }, fields: [], settings: [] }

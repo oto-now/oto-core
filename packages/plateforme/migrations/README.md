@@ -1043,6 +1043,9 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
 - `20261229135500_platform_plafonds_d_envoi.sql` (connecteurs et comptes, § Plafonds d'envoi) : table `connector_sends`,
   une ligne par envoi depuis un compte hébergé, réservée avant l'appel au tiers ; `reserve_send`, `settle_send`,
   `purge_connector_sends` ; `forget_user` retire celles de la personne. Additive, à appliquer avant le code.
+- `20261229143000_platform_liste_des_envois.sql` (connecteurs et comptes, § Liste des envois) : `target_ciphertext` et
+  `message_ciphertext` sur `connector_sends`, lus par le rôle du serveur seul ; `note_send` ; `purge_connector_sends`
+  passe de deux à quatre-vingt-dix jours. Additive, à appliquer avant le code.
 
 ## Installer sur un hôte neuf
 

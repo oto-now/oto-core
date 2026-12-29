@@ -448,6 +448,8 @@ export type AccountView = {
   neverShared?: true
   /** `true` : le compte de l'appelant sert sans accord à la version courante du texte de l'hôte, à accepter sur la page de connexion. Absent sinon, et sur le compte d'un autre. */
   termsPending?: true
+  /** `true` : le compte est celui de l'appelant et son connecteur envoie des messages directs ; ses envois se lisent (`GET connector-sends/<connecteur>`). Absent sinon. */
+  sends?: true
   /** La raison d'un état `error` : un consentement à reconnecter. */
   statusReason?: string | null
   /** La marque du compte, sa raison et sa date : la clé refusée ou les crédits épuisés ; `null` : aucune. */
@@ -462,6 +464,26 @@ export type AccountView = {
    */
   lastProbe: AccountProbe | null
 }
+
+/** La garde d'un envoi dans la liste de sa personne, en jours : `purge_connector_sends` efface au-delà. */
+export const SENDS_KEPT_DAYS = 90
+
+/**
+ * Un envoi depuis un compte hébergé, que l'API ne rend qu'à la personne qui tient le compte ; jamais son texte. `account` : `null`
+ * s'il est supprimé ; `target` : la conversation ou le destinataire, tel que l'appel l'a nommé ; `messageId` : `null` si le
+ * service ne l'a pas donné ; `result` : envoyé, refusé, ou d'issue inconnue (il a pu partir).
+ */
+export type SendView = {
+  id: string
+  at: string
+  account: { id: string; label: string } | null
+  function: string
+  target: string | null
+  messageId: string | null
+  result: "sent" | "refused" | "uncertain"
+}
+
+export type SendsPage = { sends: SendView[]; nextCursor: string | null }
 
 /**
  * Le compte personnel d'un membre parti, tel que le voit l'administrateur, qui le supprime ou en retire les partages sans

@@ -59,7 +59,7 @@ export {
   disableAccountSchema,
 } from "./connectors"
 export type { AccountChange, AccountMode, AccountSecretInput, ConnectAccessChoice, ConnectionStepView, ConnectorApplicationInput, ConnectorConnectArgs, ConnectorProbeInput, HostedTermsAcceptance, HostedTermsView } from "./connectors"
-export type { ConnectorSeat, ConnectorSeatRemoval, ConnectorSeats, DepartedAccountView, HostedRelease, HostSeatsPreview, HostSeatsSync, OrgConnectorApplication, OrgConnectorSeats, SpendRefusal, UnsharedAccountView } from "./connectors"
+export type { ConnectorSeat, ConnectorSeatRemoval, ConnectorSeats, DepartedAccountView, HostedRelease, HostSeatsPreview, HostSeatsSync, OrgConnectorApplication, OrgConnectorSeats, SendsPage, SendView, SpendRefusal, UnsharedAccountView } from "./connectors"
 export { createTeamSchema, equipesSearchSchema, teamMemberSchema, teamRoleSchema, updateMemberSchema, updateTeamSchema } from "./teams"
 export { teamFromFolderSchema, type TeamFromFolderArgs, type TeamFromFolderImpact, type TeamFromFolderInput } from "./team-from-folder"
 export { BROKEN_LINKS_MAX, teamSharesArgsSchema } from "./team-shares"
@@ -169,7 +169,7 @@ export { nodeVersionParamSchema } from "./nodes"
 // Tableau de bord (E08-S03) : réglages de l'organisation, impact d'une désactivation, comptes.
 export { orgSettingsFormSchema } from "./admin"
 export type { OrgSettingsForm, OrgView } from "./admin"
-export { connectorLogoAddress, PROBE_FAILURE_CODES } from "./connectors"
+export { connectorLogoAddress, PROBE_FAILURE_CODES, SENDS_KEPT_DAYS } from "./connectors"
 export type {
   AccountHealth,
   AccountMark,

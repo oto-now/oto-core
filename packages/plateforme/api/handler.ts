@@ -19,6 +19,7 @@ import { commentsRoutes, commentThreadsRoutes } from "./comments"
 import { connectorConsentRoutes, consentReturnResponse, isConsentReturnRoute } from "./connector-consent"
 import { feedbackRoutes } from "./feedback"
 import { fileAddressRoute, filesRoutes } from "./files"
+import { connectorSendsRoutes } from "./connector-sends"
 import { hostedLinkRoutes } from "./hosted-link"
 import { connectorLogoResponse, isConnectorLogoRoute } from "./connector-logo"
 import { fileHtmlResponse, isFileHtmlRoute } from "./files-html"
@@ -181,6 +182,8 @@ export const RESOURCES: Record<string, ResourceRoutes> = {
   "connector-consent": connectorConsentRoutes,
   // Le branchement hébergé d'un compte à un connecteur à `accountIdentity` : son départ, et l'adresse de retour du tiers.
   "hosted-link": hostedLinkRoutes,
+  // Les envois d'une personne depuis ses comptes hébergés : l'API ne les rend qu'à elle.
+  "connector-sends": connectorSendsRoutes,
   // Les commentaires d'une page (parcours 5.4) : les fils d'un nœud et leurs commentaires, puis l'état d'un fil.
   comments: commentsRoutes,
   "comment-threads": commentThreadsRoutes,

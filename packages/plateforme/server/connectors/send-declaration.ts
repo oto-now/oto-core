@@ -9,6 +9,7 @@ import type { ConnectorDefinition, ConnectorFunctionDefinition, ConnectorSendLim
 export type HostSendLimits = { readonly intervalMs?: number; readonly kinds?: { readonly [kind: string]: Partial<ConnectorSendLimit> } }
 
 const KIND = /^[a-z][a-z0-9_]{0,39}$/
+const MESSAGE_PATH = /^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$/
 const COUNT_MAX = 10_000
 const INTERVAL_MAX_MS = 3_600_000
 const AFTER_LINK_MAX_MS = 30 * 24 * 3_600_000
@@ -65,8 +66,9 @@ export function functionSendProblem(definition: ConnectorDefinition, fn: Connect
   const send: unknown = fn.send
   if (send === undefined) return null
   const head = `${fn.name}: send`
-  if (!isJsonObject(send) || unknownKey(send, ["kind", "target"]) !== undefined) return `${head} must be {kind, target}.`
+  if (!isJsonObject(send) || unknownKey(send, ["kind", "target", "messageId"]) !== undefined) return `${head} must be {kind, target, messageId?}.`
   if (typeof send.kind !== "string" || !KIND.test(send.kind)) return `${head}.kind must be lowercase ASCII letters, digits and _, starting with a letter, 40 characters at most.`
+  if (send.messageId !== undefined && (typeof send.messageId !== "string" || !MESSAGE_PATH.test(send.messageId))) return `${head}.messageId must be a dotted path in the answer, like data.id.`
   if (fn.class !== "sensitive") return `${head} needs a sensitive function: a send is confirmed.`
   if (fn.pagination !== undefined || fn.background !== undefined) return `${head} does not go with pagination nor background: one call is one send.`
   const properties = isJsonObject(fn.schema.properties) ? fn.schema.properties : {}

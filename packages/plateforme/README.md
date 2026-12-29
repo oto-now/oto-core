@@ -767,6 +767,11 @@ registerConnectors([messagerie.connector], {
   Il faut `accountsNeverShared: true` et la clé du coffre. Atteint : `rate_limited`, raison `send_limit`, avec
   `details.retry_at`. Base : migration `20261229135500_platform_plafonds_d_envoi.sql`, à appliquer avant le code ;
   `oto-platform journal purge` retire les lignes à leur terme.
+- **Liste des envois** : la personne qui tient le compte lit ses envois dans le détail de son connecteur et par
+  `GET /api/platform/connector-sends/<connecteur>?cursor=…` (`listSends`) ; l'API ne la rend qu'à la personne qui tient le
+  compte : date, compte, fonction, destinataire,
+  identifiant du message, issue, jamais le texte. Gardés 90 jours : passez `journal purge` chaque jour. Base : migration
+  `20261229143000_platform_liste_des_envois.sql`, à appliquer avant le code.
 - **Changez `version` à chaque changement d'un mot ou d'une case** : le paquet garde le texte exact de chaque version au
   premier accord donné, et refuse tout branchement (`not_enabled`, `terms_changed`) sous une version gardée dont le texte
   diffère.
