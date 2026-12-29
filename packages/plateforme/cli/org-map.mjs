@@ -78,7 +78,7 @@ export const EXPORTED = [
       ...left(WHY.secret, 'secret_ciphertext secret_fields secret_updated_at secret_origin token_ciphertext token_expires_at token_obtained_at'),
       ...left(WHY.third, 'granted_scopes linked_id linked_at provider_grant'),
       ...left(WHY.technical, 'health'),
-      ...left(WHY.agreement, 'terms_version terms_accepted_at terms_agreements'),
+      ...left(WHY.agreement, 'terms_version terms_accepted_at terms_agreements shares_unconfirmed_at'),
     },
     follows: { id: 'accounts' },
     people: ['owner_user_id', 'created_by'],

@@ -36,6 +36,7 @@ const NOT_INSERTED: Record<string, string> = {
   terms_version: "written by linkHostedAccount under platform_server, from the request of the person who accepted the text",
   terms_accepted_at: "goes with terms_version",
   terms_agreements: "goes with terms_version",
+  shares_unconfirmed_at: "written only by platform.attach_terms_agreement, with the agreement it attaches",
   status: BY_THE_SERVER,
   status_reason: BY_THE_SERVER,
   settings: BY_THE_SERVER,
@@ -84,6 +85,7 @@ const NOT_READ: Record<string, string> = {
   linked_id: "read only through platform.account_linked_id, at the call",
   linked_at: "goes with linked_id",
   terms_agreements: "the lines of a journal no session reads (terms_agreements), read by the server role alone",
+  shares_unconfirmed_at: "goes with terms_agreements",
   provider_grant: "tells that two accounts hold the same authorization: read only by platform.account_disconnection, under platform_server",
 }
 
