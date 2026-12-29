@@ -142,3 +142,13 @@ export function operationsDuDocument(doc: Noeud, servis: readonly BlocEdite[]): 
   const { operations, retenus } = differenceDuDocument(doc, servis)
   return { operations: operations.map((une) => une.operation), retenus }
 }
+
+/** La structure du document a changé : un bloc ajouté, retiré, déplacé ou changé de forme. */
+export function structureChangee(avant: Noeud, apres: Noeud): boolean {
+  if (avant.childCount !== apres.childCount) return true
+  for (let rang = 0; rang < avant.childCount; rang++) {
+    const [un, autre] = [avant.child(rang), apres.child(rang)]
+    if (un.type !== autre.type || un.attrs.id !== autre.attrs.id || un.attrs.type !== autre.attrs.type) return true
+  }
+  return false
+}

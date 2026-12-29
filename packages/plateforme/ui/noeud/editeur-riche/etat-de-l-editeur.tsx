@@ -4,6 +4,7 @@
 // (« Réessayer », « Recharger la page », « Copier mon texte »), le panneau de conflit de chaque bloc changé ou supprimé
 // ailleurs (`ConflitDeBloc` : votre texte, la version enregistrée, le texte final, ses trois gestes), et le message d'un
 // bloc que le contrôle retient, avec « Annuler les modifications du bloc ».
+import { useSyncExternalStore } from "react"
 import type { Editor } from "@tiptap/core"
 import type { BlockView } from "../../../schemas"
 import { Button } from "../../ds/react/primitives"
@@ -55,7 +56,12 @@ function AlerteDuRefus({ alerte, relancer, texteDeLaPage }: { alerte: EtatDeLaSy
 
 /** Le panneau de conflit de l'éditeur actuel, ses trois gestes rendus à la synchronisation pour ce bloc. */
 function PanneauDeConflit({ conflit, numero, synchronisation, gestes }: { conflit: EtatDeLaSynchronisation["conflits"][number]; numero: number; synchronisation: SynchronisationDuDocument; gestes: Gestes }) {
-  const local = synchronisation.local(conflit.id)
+  // Le texte du document à chaque frappe : la personne lit ce qu'« Abandonner mon texte » jettera. Seul ce panneau se redessine.
+  const lireLeTexte = () => {
+    const local = synchronisation.local(conflit.id)
+    return local ? texteDe(local) : ""
+  }
+  const texte = useSyncExternalStore(synchronisation.suivreLesTextes, lireLeTexte, lireLeTexte)
   const propres: Partial<Gestes> = {
     enregistrerLeTexteFinal: (texte) => synchronisation.enregistrerLeTexteFinal(conflit.id, texte),
     reinsererMonTexte: () => synchronisation.reinsererMonTexte(conflit.id),
@@ -66,7 +72,7 @@ function PanneauDeConflit({ conflit, numero, synchronisation, gestes }: { confli
   const version = conflit.servi ? ({ ...conflit.servi, ref: conflit.servi.ref ?? "", position: 0, provenance: {} } as BlockView) : null
   return (
     <ContexteDesGestes.Provider value={duConflit}>
-      <ConflitDeBloc conflit={{ cle: conflit.id, nature: conflit.nature, texte: local ? texteDe(local) : "", version, encore: conflit.encore, annonce: numero, erreur: null, envoi: false }} />
+      <ConflitDeBloc conflit={{ cle: conflit.id, nature: conflit.nature, texte, version, encore: conflit.encore, annonce: numero, erreur: null, envoi: false }} />
     </ContexteDesGestes.Provider>
   )
 }

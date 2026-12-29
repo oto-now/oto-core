@@ -1,8 +1,8 @@
 // Le presse-papiers de l'éditeur riche (étape 4), comme l'éditeur actuel (E10-S01, E10-S02, E10-S06) :
 // - copier ou couper écrit le markdown d'oto de la sélection en `text/plain` (`renderBlocks`, `texteDuContenu`), et ses
 //   blocs en `MIME_DES_BLOCS` : recollés dans une page d'oto, un tableau, une image ou un fichier reviennent tels quels,
-//   sans leur identité (le serveur leur en donne une neuve) ; un bloc qui appelle un outil (`call`) ne se recolle pas, d'où
-//   que viennent les blocs : rien ne le montre dans le texte copié (`BLOCS_ECARTES_AU_COLLAGE`) ;
+//   sans leur identité (le serveur leur en donne une neuve) ; un bloc qui appelle un outil (`call`) ne se recolle que dans
+//   la vue où il a été copié, ailleurs le collage l'écarte et le dit (`blocs-colles.ts`) ;
 // - un tableur collé dans un Texte vide devient un tableau simple (`tableauColle`) ;
 // - un texte collé au-delà d'`OP_TEXT_MAX` caractères est refusé, l'annonce dit d'importer un fichier .md ;
 // - Ctrl+Maj+V (⌘⇧V) colle le texte brut : chaque ligne en Texte, rien n'est lu en markdown, quelle que soit sa longueur ;
@@ -18,14 +18,16 @@ import { nombreLisible } from "../../format/nombres"
 import { avecTableau, tableauColle } from "../editeur/blocs-de-page"
 import type { BlocEdite } from "../editeur/modele"
 import { MARKDOWN_DANS_L_EDITEUR } from "../libelles"
+import { blocsColles, htmlSansContexte } from "./blocs-colles"
 import { blocDuNoeud, noeudDuBloc } from "./document"
 import { texteDuContenu } from "./ecriture"
+import { EDITEUR_RICHE } from "./libelles"
 
 /** Le type des blocs copiés d'une page d'oto : leur JSON, sans identité. */
 export const MIME_DES_BLOCS = "application/x-oto-blocs+json"
 
 /** Ce que le collage demande à la vue : joindre un fichier après le bloc de rang `rang` (`image` : collée), et dire un refus. */
-export type GestesDuCollage = { joindre: (fichier: File, rang: number, image: boolean) => void; annoncer: (message: string) => void }
+export type GestesDuCollage = { joindre: (fichier: File, rang: number, image: boolean) => void; annoncer: (message: string, annulable?: boolean) => void }
 
 /** Les blocs d'un morceau du document, sans identité ; un bloc ouvert (coupé par la sélection) garde ce qui en est pris. */
 export function blocsDuMorceau(morceau: Slice): BlocEdite[] {
@@ -45,8 +47,23 @@ export function markdownDuMorceau(morceau: Slice): string {
   return renderBlocks(blocsDuMorceau(morceau))
 }
 
+/** Les derniers blocs copiés de chaque vue, tels qu'écrits au presse-papiers : recollés dans la même, ils reviennent entiers. */
+const COPIES = new WeakMap<EditorView, string>()
+
+/** Écrit ces blocs au presse-papiers, et les retient pour cette vue. */
+export function poserLesBlocs(vue: EditorView, presse: DataTransfer, blocs: readonly BlocEdite[]): void {
+  const donnees = JSON.stringify(blocs)
+  presse.setData(MIME_DES_BLOCS, donnees)
+  COPIES.set(vue, donnees)
+}
+
+/** Dit qu'un appel d'outil coupé ne se recolle que dans cette page : ailleurs, la coupe le perdrait en silence. */
+export function direUnAppelCoupe(blocs: readonly BlocEdite[], annoncer: GestesDuCollage["annoncer"]): void {
+  if (blocs.some((bloc) => bloc.type === "call")) annoncer(EDITEUR_RICHE.appelCoupe, true)
+}
+
 /** Copier ou couper : le markdown, le HTML de ProseMirror et les blocs ; `false` sans presse-papiers (ProseMirror le fait). */
-export function copierLeMorceau(vue: EditorView, evenement: ClipboardEvent, couper: boolean): boolean {
+export function copierLeMorceau(vue: EditorView, evenement: ClipboardEvent, couper: boolean, annoncer?: GestesDuCollage["annoncer"]): boolean {
   const { selection } = vue.state
   if (selection.empty || !evenement.clipboardData) return false
   const morceau = selection.content()
@@ -55,27 +72,13 @@ export function copierLeMorceau(vue: EditorView, evenement: ClipboardEvent, coup
   evenement.clipboardData.clearData()
   evenement.clipboardData.setData("text/html", dom.innerHTML)
   evenement.clipboardData.setData("text/plain", text)
-  evenement.clipboardData.setData(MIME_DES_BLOCS, JSON.stringify(blocsDuMorceau(morceau)))
-  if (couper && vue.editable) vue.dispatch(vue.state.tr.deleteSelection().scrollIntoView().setMeta("uiEvent", "cut"))
-  return true
-}
-
-/** Les blocs écartés d'un collage de blocs d'oto, quelle que soit leur page : un bloc qui appelle un outil. */
-export const BLOCS_ECARTES_AU_COLLAGE: ReadonlySet<string> = new Set(["call"])
-
-/** Les blocs lus d'un presse-papiers d'oto, sans ceux qu'un collage écarte ; `null` si ce n'en est pas un. */
-function blocsColles(donnees: string): BlocEdite[] | null {
-  if (donnees === "") return null
-  try {
-    const lus: unknown = JSON.parse(donnees)
-    if (!Array.isArray(lus)) return null
-    const blocs = lus.filter(
-      (un): un is BlocEdite => typeof un === "object" && un !== null && typeof (un as { type?: unknown }).type === "string" && !BLOCS_ECARTES_AU_COLLAGE.has((un as { type: string }).type),
-    )
-    return blocs.map(({ type, text, data }) => ({ type, text: typeof text === "string" ? text : null, data: typeof data === "object" && data !== null ? data : {}, key: null }))
-  } catch {
-    return null
+  const blocs = blocsDuMorceau(morceau)
+  poserLesBlocs(vue, evenement.clipboardData, blocs)
+  if (couper && vue.editable) {
+    vue.dispatch(vue.state.tr.deleteSelection().scrollIntoView().setMeta("uiEvent", "cut"))
+    if (annoncer) direUnAppelCoupe(blocs, annoncer)
   }
+  return true
 }
 
 /** Un morceau de blocs collés : le premier et le dernier ouverts quand ce sont des Textes, pour se fondre où ils arrivent. */
@@ -120,11 +123,15 @@ export function coller(vue: EditorView, evenement: ClipboardEvent, brut: boolean
     vue.dispatch(vue.state.tr.replaceSelection(morceauBrut(texte, vue.state.schema)).scrollIntoView().setMeta("uiEvent", "paste"))
     return true
   }
-  const blocs = blocsColles(donnees.getData(MIME_DES_BLOCS))
-  if (blocs && blocs.length > 0) {
+  const colles = blocsColles(donnees.getData(MIME_DES_BLOCS), COPIES.get(vue))
+  if (colles && (colles.blocs.length > 0 || colles.ecartes > 0)) {
     evenement.preventDefault()
-    const morceau = morceauDesNoeuds(blocs.map((bloc) => noeudDuBloc(bloc, vue.state.schema)))
-    vue.dispatch(vue.state.tr.replaceSelection(morceau).scrollIntoView().setMeta("uiEvent", "paste"))
+    if (colles.blocs.length > 0) {
+      const morceau = morceauDesNoeuds(colles.blocs.map((bloc) => noeudDuBloc(bloc, vue.state.schema)))
+      vue.dispatch(vue.state.tr.replaceSelection(morceau).scrollIntoView().setMeta("uiEvent", "paste"))
+    }
+    if (colles.ecartes > 0) gestes.annoncer(EDITEUR_RICHE.blocsNonColles(colles.ecartes))
+    else if (colles.vueRetiree) gestes.annoncer(EDITEUR_RICHE.vueNonCollee)
     return true
   }
   if (chars(texte) > OP_TEXT_MAX) {
@@ -163,6 +170,7 @@ export function pressePapiers(gestes: { current: GestesDuCollage | null }): Plug
   return new Plugin({
     props: {
       clipboardTextSerializer: (morceau) => markdownDuMorceau(morceau),
+      transformPastedHTML: htmlSansContexte,
       handleKeyDown(_vue, evenement) {
         brut = collageBrut(evenement)
         return false
@@ -177,7 +185,7 @@ export function pressePapiers(gestes: { current: GestesDuCollage | null }): Plug
       },
       handleDOMEvents: {
         copy: (vue, evenement) => copierLeMorceau(vue, evenement, false),
-        cut: (vue, evenement) => copierLeMorceau(vue, evenement, true),
+        cut: (vue, evenement) => copierLeMorceau(vue, evenement, true, (message, annulable) => gestes.current?.annoncer(message, annulable)),
       },
     },
   })

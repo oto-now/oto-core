@@ -415,8 +415,8 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     expect(checked.data?.problems).toEqual([
       `${lieu}: names tools of another organisation (zzz_…): write read, write, find, call without prefix`,
       `${lieu}/principale/etape: a procedure under the procedure ${lieu}/principale: write its steps in a page under it, linked from the main procedure, then trash this one`,
-      `${lieu}: links to ${lieu}/absente, which does not exist`,
-      `${lieu}/index: links to ${lieu}/perdue, which does not exist`,
+      `${lieu}: links to ${lieu}/absente, which does not exist or that you cannot read`,
+      `${lieu}/index: links to ${lieu}/perdue, which does not exist or that you cannot read`,
     ])
     expect((await nodeCheck.run(context(), { path: root } as never)).data?.problems).toEqual([])
   })

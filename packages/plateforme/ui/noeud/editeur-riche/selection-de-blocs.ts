@@ -13,7 +13,7 @@ import { nombreLisible } from "../../format/nombres"
 import { EDITEUR, SELECTION } from "../libelles"
 import { avecLeursSections, deplacer, deplacerDUnRang, markdownDes, positionDuBloc, rangDe, supprimer } from "./gestes-des-blocs"
 import { blocDuNoeud } from "./document"
-import { MIME_DES_BLOCS } from "./presse-papiers"
+import { direUnAppelCoupe, poserLesBlocs } from "./presse-papiers"
 
 /** Les blocs sélectionnés, par la position de leur début (suivie à travers chaque transaction), et l'ancre de Maj. */
 export type SelectionDeBlocs = { positions: readonly number[]; ancre: number }
@@ -95,8 +95,10 @@ function copier(vue: EditorView, evenement: ClipboardEvent, annoncer: (message: 
   }
   evenement.clipboardData.setData("text/plain", markdownDes(vue.state.doc, rangs))
   // Ses blocs aussi, pour qu'un tableau, une image ou un fichier recollés dans oto reviennent tels quels (`presse-papiers.ts`).
-  evenement.clipboardData.setData(MIME_DES_BLOCS, JSON.stringify(rangs.map((rang) => blocDuNoeud(vue.state.doc.child(rang), true))))
+  const blocs = rangs.map((rang) => blocDuNoeud(vue.state.doc.child(rang), true))
+  poserLesBlocs(vue, evenement.clipboardData, blocs)
   annoncer(SELECTION.copies(rangs.length))
+  if (evenement.type === "cut") direUnAppelCoupe(blocs, annoncer)
   return true
 }
 
