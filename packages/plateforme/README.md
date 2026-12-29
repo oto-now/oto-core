@@ -384,7 +384,7 @@ Une seule coque est visible, quel que soit le niveau choisi :
 3. **Un écran seul** dans une page de l'ERP (la grille d'un tableau dans une fiche client) : l'écran
    exporté (`TableauDuNoeud`, `EcranDeNoeud`…), sous une `CoquilleOto`, avec ses données lues par la
    page ; ses liens reçoivent le lien de l'hôte par props (`Lien`, `hrefDuChemin`). `EcranDeNoeud` prend
-   `administre={isOrgAdmin(identity)}`, qui montre « Transformer en équipe… » dans le « ⋯ ».
+   `offreEquipe={offersTeamFromFolder(identity)}`, qui montre « Transformer en équipe… » dans le « ⋯ ».
 
 ## Installer sur un Postgres sans Supabase
 
