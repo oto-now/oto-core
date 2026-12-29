@@ -16,7 +16,7 @@ sans étape de build, sous licence MIT.
 | `api/` | `@otomata_tech/oto_platform/api` | Route handlers `/api/platform/*` : adaptateurs des services |
 | `server/` | `@otomata_tech/oto_platform/server` | Services : la seule porte d'écriture (Zod → droits → écriture → journal) |
 | `migrations/` | `@otomata_tech/oto_platform/migrations/*` | SQL du schéma `platform`, additif, copié par l'application hôte |
-| `cli/` | commande `oto-platform` | Copie et contrôle des migrations dans l'application hôte ; préparation d'une base (`db prepare`) ; bundle du widget avec les vues de l'ERP (`widgets build`) ; purge du journal (`journal purge`) ; purge des fichiers en transit échus (`transit purge`) ; email groupé des commentaires (`comments notify`) ; suppression d'une organisation (`org delete`) ; purge d'une version de connecteur privé (`private-connector purge-version`) |
+| `cli/` | commande `oto-platform` | Copie et contrôle des migrations dans l'application hôte ; préparation d'une base (`db prepare`) ; bundle du widget avec les vues de l'ERP (`widgets build`) ; purge du journal (`journal purge`) ; lecture des accords donnés avant un branchement (`agreements read`) ; purge des fichiers en transit échus (`transit purge`) ; email groupé des commentaires (`comments notify`) ; suppression d'une organisation (`org delete`) ; purge d'une version de connecteur privé (`private-connector purge-version`) |
 | `widgets/` | `@otomata_tech/oto_platform/widgets` | Widget routeur dans la conversation (sources construites par Vite) ; l'export ne porte que les types d'une vue de l'ERP (`ErpView`, `ErpViewProps`) |
 
 ## Règle de dépendance entre faces
@@ -423,7 +423,8 @@ d'identité de l'hôte dans une version prochaine, qui en portera le guide compl
 Une personne se supprime par l'outillage : `select platform.forget_user('<id>');`, par le rôle
 d'administration de la base (sur Supabase, la clé de service), retire ce qui lui appartient dans
 `platform` (appartenances, accès, espace personnel) et efface son identifiant des lignes qu'elle a
-écrites, avant la suppression de son compte chez l'émetteur ; ses limites sont dans
+écrites, avant la suppression de son compte chez l'émetteur ; ses accords donnés avant de brancher un compte restent
+jusqu'à cinq ans après le débranchement ; ses limites sont dans
 `migrations/README.md` (« Supprimer une personne »).
 
 ## Fonctions métier
@@ -749,13 +750,22 @@ registerConnectors([messagerie.connector], {
   l'organisation apporte sa propre clé ne passe pas par ce lecteur.
 - **Appel** : la personne n'a pas à nommer son compte rattaché, son appel le prend ; elle peut le partager comme
   tout compte personnel (qui le reçoit le nomme dans `account`).
-- **Texte à accepter** : `hostedTerms: { messagerie: { version: "2026-12", text: { fr, en }, checks: [{ id: "read", label: { fr,
-  en } }] } }`, à côté de `hostedLinks`, exige l'accord de la personne avant tout lien : `startHostedLink` attend `terms: {
-  version, checks }`, la version courante et toutes les cases, sinon `forbidden`, raison `terms_required`, avec l'adresse de
-  la page de connexion du paquet, qui montre le texte. Si vous avez votre propre écran, menez-y (`details.url`). Changez
-  `version` à chaque changement du texte ou des cases ; un compte déjà branché continue de servir, l'accord se redemande à
-  la reconnexion. La version et la date se gardent avec le compte ; gardez vous-même vos textes. Base : migration
-  `20261229134500_platform_texte_accepte.sql`, à appliquer avant le code.
+- **Texte à accepter, obligatoire** : chaque connecteur de `hostedLinks` exige son `hostedTerms: { messagerie: { version: "2026-12",
+  title?: { fr, en }, text: { fr, en }, checks: [{ id: "read", label: { fr, en } }], button?: { fr, en } } }` ; sans lui,
+  `registerConnectors` lève et **l'application ne démarre pas**. `startHostedLink` attend `terms: { version, checks }`, la
+  version courante et toutes les cases, sinon `forbidden`, raison `terms_required`, avec l'adresse de la page de connexion
+  du paquet, qui montre le texte. Si vous avez votre propre écran, menez-y (`details.url`). Un compte déjà branché
+  continue de servir ; l'accord se redemande à la reconnexion et à la réactivation (`enableAccount(db, identity, input, { origin })`,
+  l'origine servant à bâtir cette adresse).
+- **Changez `version` à chaque changement d'un mot ou d'une case** : le paquet garde le texte exact de chaque version au
+  premier accord donné, et refuse tout branchement (`not_enabled`, `terms_changed`) sous une version gardée dont le texte
+  diffère.
+- **Preuve des accords** : une ligne par accord (personne, adresse, organisation, connecteur, version, cases, dates), gardée
+  cinq ans après le débranchement, même si la personne ou l'organisation est supprimée ; trente jours si rien n'a été
+  branché. `oto-platform journal purge`, dans votre tâche planifiée, efface à terme, sans option de plus. Pour lire :
+  `oto-platform agreements read --by <email de l'équipe plateforme> --person <email ou id>` (ou `--org <slug ou id>`), tracé au
+  journal de l'équipe plateforme. Dites cette durée aux personnes. Base : migrations `20261229134500_platform_texte_accepte.sql`
+  puis `20261229135000_platform_journal_des_accords.sql`, à appliquer avant le code.
 - **Jamais partagé** : `accountsNeverShared: true` dans la description (`{ ...messagerie.connector, accountsNeverShared:
   true }`) rend ses comptes strictement personnels : ni compte d'équipe ni d'organisation, aucune règle d'accès, et seule
   la personne du compte s'en sert, même si une règle existe déjà. Un administrateur voit que le compte existe
@@ -805,7 +815,7 @@ registerConnectors([messagerie.connector], {
 - **Suppression d'une organisation** : `pnpm exec oto-platform org delete --org <slug>` (URL dans
   `PLATFORM_ADMIN_DATABASE_URL`) compte ce qui partirait ; `--yes --by <email>` (un membre de l'équipe plateforme) supprime ses objets du stockage
   (les cinq variables `PLATFORM_STORAGE_*`, ou `--without-storage`), puis toutes ses lignes ; ses lignes du journal de
-  l'équipe plateforme restent, anonymisées. Relancez la même commande après un échec.
+  l'équipe plateforme restent, anonymisées, et les accords donnés avant un branchement restent tels quels jusqu'à leur terme, comptés à part. Relancez la même commande après un échec.
 - **Purge d'une version de connecteur privé** (un secret écrit par erreur dans une définition) : `pnpm exec oto-platform
   private-connector purge-version --org <slug> --namespace <custom_…> --version <n>` dit ce qui serait purgé ;
   `--yes --by <email>` remplace son document, et celui de ses copies au même contenu, par un tombeau vide et l'écrit au journal de l'équipe plateforme. La version

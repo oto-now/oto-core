@@ -58,6 +58,13 @@ export const REFUS_DE_LA_REACTIVATION: MessagesDuGeste = {
 export const CONNEXION_NON_CONFIGUREE = "La connexion à ce service n'est pas configurée sur cette application."
 export const ECHEC_DU_TIERS = "Le service tiers n'a pas pu terminer la connexion. Réessayez plus tard."
 
+/** La page où lire et accepter le texte de l'hôte, quand le départ ou la réactivation refuse faute d'accord (`terms_required`). */
+export const pageDuTexte = (erreur: ErreurPlateforme): string | null =>
+  erreur.code === "forbidden" && erreur.raison === "terms_required" && typeof erreur.details?.url === "string" ? erreur.details.url : null
+
+/** Le texte à accepter a changé sans version neuve (`terms_changed`) : l'accord ne se garderait pas, rien ne part. */
+export const TEXTE_CHANGE = "Le texte à accepter a changé sans nouvelle version sur cette application : rien n'a été enregistré. Signalez-le à l'équipe qui la gère."
+
 /** Un service que l'application n'ouvre pas à l'organisation (`host_closed`) : au départ d'une connexion, à l'attribution d'un siège. */
 export const SERVICE_NON_OUVERT = "Ce service n'est pas ouvert à votre organisation sur cette application. Demandez-le à l'équipe qui la gère."
 

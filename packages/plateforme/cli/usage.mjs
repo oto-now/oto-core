@@ -14,6 +14,7 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
         oto-platform storage check --origin <url> [--origin <url> …]
         oto-platform comments notify [--db-url <url>]
         oto-platform origins forget [--db-url <url>] --org <slug> [--yes] < nom.txt
+        oto-platform agreements read [--db-url <url>] --by <email> [--person <email ou id>] [--org <slug ou id>] [--connector <nom>]
         oto-platform org delete [--db-url <url>] --org <slug> [--yes --by <email>] [--without-storage]
         oto-platform access open [--db-url <url>] --org <slug> --email <collègue> --reason <motif> [--yes --by <email>]
         oto-platform access date [--db-url <url>] [--yes --by <email>]
@@ -24,7 +25,7 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
         oto-platform grants check [--strict]
 
   Adresse de la base (migrations apply, db prepare, accounts secret, accounts reseal, journal purge,
-  transit purge, comments notify, origins forget, org delete, access, private-connector purge-version)
+  transit purge, comments notify, origins forget, agreements read, org delete, access, private-connector purge-version)
     Celle d'un rôle d'administration, lue dans PLATFORM_ADMIN_DATABASE_URL, mot de passe compris ; ou
     --db-url <url> SANS mot de passe, celui-ci dans PGPASSWORD (un argument se lit dans ps et l'historique
     du shell). --db-url à mot de passe (admin:…@, vide compris, ou ?password=) : refusé. Les deux, ou
@@ -102,7 +103,9 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
     plateforme plus anciennes que --journal-days, les retours (feedback) plus anciens que
     --feedback-days, et le détail réglé du grand livre de la clé de l'hôte au-delà de --usage-months
     mois après le mois facturé (une réservation en cours reste) ; une table sans durée reste telle
-    quelle. À lancer par la tâche planifiée de l'hôte. Rend le nombre de lignes retirées.
+    quelle. Efface aussi, à chaque passage, les accords donnés avant un branchement : cinq ans après le
+    débranchement, 30 jours pour un accord qui n'a rien branché. À lancer par la tâche planifiée de l'hôte.
+    Rend le nombre de lignes retirées.
     --db-url         adresse de la base sans mot de passe (Adresse de la base, ci-dessus)
     --journal-days   rétention du journal, en jours (1 à 36 500)
     --feedback-days  rétention des retours, en jours (1 à 36 500)
@@ -146,6 +149,16 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
     des accents ignorées. Sans --yes, compte et nomme les contenus, et n'écrit rien. Les dates restent. Un
     nouvel import de la même source remettrait le nom : le retirer aussi à la source.
 
+  agreements read [--db-url <url>] --by <email> [--person <email ou id>] [--org <slug ou id>] [--connector <nom>]
+    Lit le journal des accords donnés avant de brancher un compte, pour l'équipe plateforme seule : un objet
+    JSON, { agreements, texts }, les accords (personne, organisation, connecteur, version, cases, dates) et le
+    texte exact de chacune de leurs versions. La lecture s'écrit au journal de l'équipe plateforme au nom de
+    --by, avant toute sortie, sans adresse de la personne cherchée.
+    --by         email d'un membre de l'équipe plateforme (platform_staff)
+    --person     la personne, par son adresse au moment de l'accord ou son identifiant
+    --org        l'organisation, supprimée comprise, par son slug ou son identifiant ; --person ou --org, une au moins
+    --connector  un seul connecteur
+
   org delete [--db-url <url>] --org <slug> [--yes --by <email>] [--without-storage]
     Supprime une organisation : toutes ses lignes de platform, et ses objets du stockage (sous <org_id>/).
     Affiche d'abord le relevé du mois en cours du grand livre de la clé de l'hôte (réglé et réservations
@@ -154,7 +167,8 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
     Sans --yes, compte ce qui serait supprimé, table par table, et n'écrit rien. Avec --yes : le stockage
     d'abord, puis la base en une transaction ; les lignes de l'organisation dans le journal de l'équipe
     plateforme restent, arguments, cible, erreur et code de session vidés, et une ligne « organisation
-    supprimée » s'y ajoute au nom de --by. Relancée après un échec, elle reprend ; après une suppression
+    supprimée » s'y ajoute au nom de --by ; les accords donnés avant un branchement restent (agreements read)
+    jusqu'à cinq ans après le débranchement, et sont comptés. Relancée après un échec, elle reprend ; après une suppression
     complète, elle dit « déjà supprimée » et repasse sur le stockage. Le stockage se lit dans
     PLATFORM_STORAGE_ENDPOINT, _BUCKET, _REGION, _ACCESS_KEY_ID et _SECRET_ACCESS_KEY.
     --db-url           adresse de la base sans mot de passe (Adresse de la base, ci-dessus)

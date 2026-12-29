@@ -15,7 +15,8 @@ import { listUnsharedAccounts } from "../../packages/plateforme/server/connector
 import { callFunction } from "../../packages/plateforme/server/function-call"
 import { removeMember } from "../../packages/plateforme/server/members"
 import { listAccountRules, removeAccountRule, setAccountRule } from "../../packages/plateforme/server/rules"
-import { fakeHostedLinks, hostedConnector } from "../factories/described-connector"
+import { fakeHostedLinks, HOSTED_TERMS, hostedConnector } from "../factories/described-connector"
+import { giveAgreement } from "../helpers/accords"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
 import { connectorDoor, refusalOf, type Caller, type ConnectorDoor } from "../helpers/porte-d-un-connecteur"
@@ -39,6 +40,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     registerConnectors([{ ...hostedConnector(CONNECTOR), ...(marked ? { accountsNeverShared: true as const } : {}) }], {
       hostCredentials: { [CONNECTOR]: () => ({ api_key: "k" }) },
       hostedLinks: { [CONNECTOR]: fake.port },
+      hostedTerms: { [CONNECTOR]: HOSTED_TERMS },
     })
 
   /** Le compte de la personne, relié chez le tiers, tel que la liaison l'écrit. */
@@ -47,6 +49,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const [{ id }] = await door.admin<{ id: string }[]>`
       insert into platform.accounts (org_id, connector, owner_kind, owner_user_id, label, mode, linked_id, linked_at)
       values (${door.o.org.id}, ${CONNECTOR}, 'user', ${door.o.people[caller].id}, ${label}, 'reel', ${linkedId}, now()) returning id`
+    await giveAgreement(door.admin, id)
     return { id, label, linkedId }
   }
   const statusOf = async (id: string) => (await door.admin<{ status: string }[]>`select status from platform.accounts where id = ${id}`)[0]?.status

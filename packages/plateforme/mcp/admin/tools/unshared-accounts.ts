@@ -29,6 +29,14 @@ export async function namedAccount(call: OpCall): Promise<NamedAccount> {
   return pickAccount([...visible, ...unshared], identity, { label: String(call.input.account) }, { owner: (account) => account.owner })
 }
 
+/** Ce que débrancher le compte d'une autre personne ne fait pas ; vide pour le sien, celui d'une équipe ou de l'organisation. */
+export function notABan({ view, unshared, connector }: NamedAccount, callerId: string): string {
+  const someoneElses = view ? view.owner.kind === "user" && view.owner.userId !== callerId : unshared.owner.kind === "user"
+  return someoneElses
+    ? ` This is not a ban: its owner can connect it again. To prevent it, remove their seat (a connector with seats), block ${connector} for the organisation (deactivate) or remove the member. Their session stays open at ${connector}.`
+    : ""
+}
+
 async function unsharedAccounts(call: OpCall): Promise<AdminOutput> {
   const identity = targetOf(call)
   const accounts = await listUnsharedAccounts(call.deps.db, identity)

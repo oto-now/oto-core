@@ -13,7 +13,7 @@ import type { HostedTermsAcceptance } from "../../../schemas"
 import { messageDErreur, type MessagesDuGeste } from "../../api/messages"
 import { Icon } from "../../ds/react/icon"
 import { Alert, Button } from "../../ds/react/primitives"
-import { APPLICATION_EN_ATTENTE, CONNEXION_NON_CONFIGUREE, ECHEC_DU_TIERS, refusDuConnecteur, SANS_SIEGE, SERVICE_NON_OUVERT, siegeRequis } from "./refus-des-connecteurs"
+import { APPLICATION_EN_ATTENTE, CONNEXION_NON_CONFIGUREE, ECHEC_DU_TIERS, pageDuTexte, refusDuConnecteur, SANS_SIEGE, SERVICE_NON_OUVERT, siegeRequis, TEXTE_CHANGE } from "./refus-des-connecteurs"
 
 /**
  * Ce que le départ dit de ses refus nommés (`startConnectorConsent`, `startHostedLink`) : l'hôte qui ne donne pas sa clé
@@ -26,6 +26,7 @@ const PROPRES_DU_DEPART: MessagesDuGeste = {
   host_closed: SERVICE_NON_OUVERT,
   seat_required: SANS_SIEGE,
   ...APPLICATION_EN_ATTENTE,
+  terms_changed: TEXTE_CHANGE,
   not_enabled: CONNEXION_NON_CONFIGUREE,
   upstream_error: ECHEC_DU_TIERS,
 }
@@ -69,10 +70,6 @@ type ConnexionProps = {
   /** Le bouton attend : l'accord n'est pas complet. */
   bloque?: boolean
 }
-
-/** La page où lire et accepter le texte de l'hôte, quand le départ refuse faute d'accord (`terms_required`). */
-const pageDuTexte = (erreur: ErreurPlateforme): string | null =>
-  erreur.code === "forbidden" && erreur.raison === "terms_required" && typeof erreur.details?.url === "string" ? erreur.details.url : null
 
 export function ConnexionParConsentement({ ressource, connecteur, acces, libelle, nomAccessible, retour, avantDePartir, apresUnEchec, variante = "secondary", dansLePied = false, accord, bloque = false }: ConnexionProps) {
   const [enCours, setEnCours] = useState(false)

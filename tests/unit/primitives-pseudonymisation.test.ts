@@ -236,7 +236,7 @@ describe("journal purge command", () => {
     ])
   })
 
-  it("should take --usage-months on the command line, and call no purge but the one asked", async () => {
+  it("should take --usage-months on the command line, and call no purge but the one asked and that of the agreements at their term", async () => {
     const run = spawnSync(process.execPath, [path.resolve(__dirname, "../../packages/plateforme/cli/bin.mjs"), "journal", "purge", "--usage-months", "12"], {
       encoding: "utf8",
       env: { ...process.env, PLATFORM_ADMIN_DATABASE_URL: undefined },
@@ -247,6 +247,7 @@ describe("journal purge command", () => {
     const sql = Object.assign(
       async (strings: TemplateStringsArray) => {
         queries.push(strings.join("?"))
+        if (strings.join("").includes("purge_terms_agreements")) return [{ disconnected: 2, never_connected: 1 }]
         return [strings.join("").includes("purge_usage") ? { purged: 3 } : { journal: 0, admin_journal: 0, feedback: 0 }]
       },
       { end: async () => {} },
@@ -255,8 +256,8 @@ describe("journal purge command", () => {
     const connect = (() => sql) as unknown as typeof postgres
     expect(await purgeCommand({ dbUrl: "postgresql://admin@db.test/postgres", usageMonths: "12", print: (line) => printed.push(line), printError: (line) => printed.push(line), connect })).toBe(0)
     expect({ queries, printed }).toEqual({
-      queries: ["select platform.purge_usage(?::integer) as purged"],
-      printed: ["journal purge : 3 ligne(s) réglée(s) du grand livre retirée(s), au-delà de 12 mois après le mois facturé."],
+      queries: ["select platform.purge_usage(?::integer) as purged", "select disconnected, never_connected from platform.purge_terms_agreements()"],
+      printed: ["journal purge : 3 ligne(s) réglée(s) du grand livre retirée(s), au-delà de 12 mois après le mois facturé.", "journal purge : 2 accord(s) effacé(s), cinq ans après le débranchement ; 1 sans branchement, après 30 jours."],
     })
   })
 })

@@ -82,7 +82,8 @@ export type HostOptions = {
   hostedLinks?: Readonly<Record<string, HostedLinkProvider>>
   /**
    * Le texte à accepter avant le branchement hébergé d'un connecteur à `accountIdentity`, par nom de connecteur : écrit
-   * par l'hôte, en français et en anglais. Sans l'accord à sa version courante, aucun lien du tiers n'est créé.
+   * par l'hôte, en français et en anglais. Exigé avec `hostedLinks` : sans lui, la déclaration est refusée. Sans l'accord
+   * à sa version courante, aucun lien du tiers n'est créé.
    */
   hostedTerms?: Readonly<Record<string, HostedTerms>>
   /**
@@ -148,7 +149,7 @@ export function checkedHostGifts(definitions: readonly ConnectorDefinition[], op
     }
     ports.set(name, port)
   }
-  return { readers, ports, terms: checkedHostedTerms(definitions, options.hostedTerms) }
+  return { readers, ports, terms: checkedHostedTerms(definitions, ports.keys(), options.hostedTerms) }
 }
 
 const filled = (value: unknown): value is string => typeof value === "string" && value.trim() !== ""

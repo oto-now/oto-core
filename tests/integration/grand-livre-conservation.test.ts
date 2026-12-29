@@ -123,8 +123,10 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(await units(o.org.id)).toEqual(["a_old", "b_kept"])
     expect(await purgeCommand({ ...base, usageMonths: "12" })).toBe(0)
     expect(await units(o.org.id)).toEqual(["b_kept"])
-    expect(printed).toHaveLength(2)
-    expect(printed[0]).toMatch(/^journal purge : \d+ ligne\(s\) du journal, \d+ du journal de l'équipe plateforme, \d+ retour\(s\) retirés\.$/)
-    expect(printed[1]).toMatch(/^journal purge : [1-9]\d* ligne\(s\) réglée\(s\) du grand livre retirée\(s\), au-delà de 12 mois après le mois facturé\.$/)
+    // Chaque passage dit aussi la purge à terme fixe, sans option : les accords.
+    const asked = printed.filter((line) => !/accord\(s\) effacé\(s\)/.test(line))
+    expect([asked.length, printed.length]).toEqual([2, 4])
+    expect(asked[0]).toMatch(/^journal purge : \d+ ligne\(s\) du journal, \d+ du journal de l'équipe plateforme, \d+ retour\(s\) retirés\.$/)
+    expect(asked[1]).toMatch(/^journal purge : [1-9]\d* ligne\(s\) réglée\(s\) du grand livre retirée\(s\), au-delà de 12 mois après le mois facturé\.$/)
   })
 })

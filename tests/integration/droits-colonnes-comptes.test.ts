@@ -35,6 +35,7 @@ const NOT_INSERTED: Record<string, string> = {
   description: "a new account has none: set afterwards by whoever manages it (updateAccount), under platform_server",
   terms_version: "written by linkHostedAccount under platform_server, from the request of the person who accepted the text",
   terms_accepted_at: "goes with terms_version",
+  terms_agreements: "goes with terms_version",
   status: BY_THE_SERVER,
   status_reason: BY_THE_SERVER,
   settings: BY_THE_SERVER,
@@ -66,6 +67,8 @@ const UPDATED_BY_SERVER = [
   // Le texte accepté avant un branchement hébergé (`20261229134500`), repris de la demande à la liaison.
   "terms_version",
   "terms_accepted_at",
+  // Les accords sous lesquels il est branché (`20261229135000`), écrits avec lui.
+  "terms_agreements",
   // Renommer et décrire un compte (`updateAccount`, `20261114120000`) : le service décide qui le gère, puis écrit.
   "label",
   "description",
@@ -77,6 +80,7 @@ const NOT_READ: Record<string, string> = {
   token_ciphertext: "a ciphertext, read only by the engine's own query",
   linked_id: "read only through platform.account_linked_id, at the call",
   linked_at: "goes with linked_id",
+  terms_agreements: "the lines of a journal no session reads (terms_agreements), read by the server role alone",
 }
 
 /** Colonnes qu'`authenticated` ne peut ni insérer, ni lire, ni modifier : la clé de l'hôte atteint tout compte rattaché. */

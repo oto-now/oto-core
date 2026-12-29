@@ -20,7 +20,7 @@ import { ACCOUNT_HOMONYMS, DEPARTED_ACCOUNT_OPS, ruleAccount } from "./departed-
 import { HOST_API_OPS } from "./host-api"
 import { PRIVATE_CONNECTOR_OPS } from "./private-connector"
 import { SEAT_OPS } from "./seats"
-import { namedAccount, UNSHARED_ACCOUNT_OPS, type NamedAccount } from "./unshared-accounts"
+import { namedAccount, notABan, UNSHARED_ACCOUNT_OPS, type NamedAccount } from "./unshared-accounts"
 
 /** Chemins de procédures nommés au plus par le récapitulatif d'une désactivation (AC9). */
 const PROCEDURES_NAMED = 10
@@ -138,11 +138,11 @@ async function disable(call: OpCall): Promise<AdminOutput> {
   const output = { data: { accounts: [disablingData(account)] }, target: `account:${account.label}` }
   if (account.status === "disabled") return { ...output, text: `Account ${account.label} is already disabled; nothing changed.`, nextActions: ["admin_connector accounts"] }
   if (call.input.confirm !== true) {
-    const head = `About to disable account ${account.label} (${account.connector}, ${account.owner}): calls that resolve to it fail from now on. Its secret is kept: ${account.view ? "whoever manages it" : "only its owner"} can enable it again from the dashboard's Connectors screen.`
+    const head = `About to disable account ${account.label} (${account.connector}, ${account.owner}): calls that resolve to it fail from now on. Its secret is kept: ${account.view ? "whoever manages it" : "only its owner"} can enable it again from the dashboard's Connectors screen.${notABan(account, identity.user.id)}`
     return { ...output, text: [head, nothingWas("disabled")].join("\n"), nextActions: [] }
   }
   await disableAccount(db, identity, { account_id: account.id })
-  return { ...output, text: `Account ${account.label} disabled.`, data: { accounts: [{ ...disablingData(account), status: "disabled" }] }, nextActions: ["admin_connector accounts"] }
+  return { ...output, text: `Account ${account.label} disabled.${notABan(account, identity.user.id)}`, data: { accounts: [{ ...disablingData(account), status: "disabled" }] }, nextActions: ["admin_connector accounts"] }
 }
 
 async function accountRules(call: OpCall): Promise<AdminOutput> {

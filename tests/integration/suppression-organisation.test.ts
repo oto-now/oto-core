@@ -9,6 +9,7 @@
 // relance ne repasse que sur le stockage. Suite portable : le job `bare-postgres` la joue.
 import { randomBytes } from "crypto"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { readAgreements } from "../../packages/plateforme/cli/agreements-read.mjs"
 import { deleteOrg, orgDeleteCommand } from "../../packages/plateforme/cli/org-delete.mjs"
 import { countOrgRows, NOT_DELETED, ORG_TABLES } from "../../packages/plateforme/cli/org-tables.mjs"
 import { memoryFileStore, type MemoryFileStore } from "../../packages/plateforme/server/files/memory"
@@ -56,6 +57,7 @@ describe.skipIf(!sqlConfigured || privatePending)(name(SUITE), () => {
   let sole: SqlUser
   let store: MemoryFileStore
   let adminLinesA: AdminLine[]
+  const TERMS_VERSION = `t${hex(4)}`
   const fileIds: Record<"a" | "b", string> = { a: "", b: "" }
 
   /** Une ligne dans chaque table de la carte pour l'organisation. */
@@ -105,6 +107,11 @@ describe.skipIf(!sqlConfigured || privatePending)(name(SUITE), () => {
     await admin`
       insert into platform.hosted_link_requests (org_id, user_id, connector, kind, expires_at)
       values (${org.org.id}, ${claire.id}, 'mail', 'create', ${inMinutes(30)})`
+    // Un accord donné avant un branchement : lui seul survit à l'organisation, jusqu'à son terme.
+    await admin`insert into platform.terms_texts (connector, version, content) values ('mail', ${TERMS_VERSION}, '{}'::jsonb) on conflict do nothing`
+    await admin`
+      insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks)
+      values (${claire.id}, ${claire.email}, ${org.org.id}, 'mail', ${TERMS_VERSION}, '{read}')`
     await admin`
       insert into platform.sim_outbox (org_id, account_id, connector, function, payload, created_by)
       values (${org.org.id}, ${account}, 'mail', 'mail.create_draft', ${admin.json({ to: "x@example.invalid" })}, ${claire.id})`
@@ -174,7 +181,10 @@ describe.skipIf(!sqlConfigured || privatePending)(name(SUITE), () => {
   }, SETUP_TIMEOUT)
 
   afterAll(async () => {
-    await fx?.cleanup()
+    if (!fx) return
+    await fx.admin`delete from platform.terms_agreements where version = ${TERMS_VERSION}`
+    await fx.admin`delete from platform.terms_texts where version = ${TERMS_VERSION}`
+    await fx.cleanup()
   }, SETUP_TIMEOUT)
 
   it("should count every table and the objects, and write nothing, without --yes", async () => {
@@ -260,7 +270,8 @@ describe.skipIf(!sqlConfigured || privatePending)(name(SUITE), () => {
       again: true,
     })
     expect(printed).toContain(`  stockage : 2 objet(s) sous ${a.org.id}/ et transit/${a.org.id}/ supprimé(s)`)
-    expect(Object.entries(await counts(a)).filter(([, count]) => count > 0)).toEqual([])
+    expect(Object.entries(await counts(a)).filter(([, count]) => count > 0)).toEqual([["terms_agreements", 1]])
+    expect(printed.find((line) => line.startsWith("  terms_agreements :"))).toMatch(/^  terms_agreements : 1 accord\(s\) .* gardé\(s\), .* jusqu'à cinq ans après le débranchement/)
     expect({ a: objectsOf(a), b: objectsOf(b), bRows: await counts(b) }).toEqual({ a: [], b: bObjects, bRows })
 
     const kept = await adminLines(adminLinesA.map((line) => line.id))
@@ -285,6 +296,11 @@ describe.skipIf(!sqlConfigured || privatePending)(name(SUITE), () => {
       again: { state: "deleted", orgId: a.org.id, applied: true, objects: 0 },
     })
     expect({ objects: objectsOf(a), lines: (await deletionLines(a)).length, bRows: await counts(b) }).toEqual({ objects: [], lines: 1, bRows })
+  })
+
+  it("should still let the platform team read the agreements of a deleted organisation, by its slug", async () => {
+    const read = await readAgreements(fx.admin, { by: staff.email, org: a.org.slug })
+    expect(read.agreements.map((row) => [row.org_id, row.user_email])).toEqual([[a.org.id, a.people.claire.email]])
   })
 
   it("should refuse a deletion line that names an organisation still there", async () => {

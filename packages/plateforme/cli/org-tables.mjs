@@ -10,8 +10,8 @@
  * @typedef {object} OrgTable
  * @property {string} name
  * @property {{ table: string, column: string } | null} parent  rattachement d'une table sans `org_id`
- * @property {'deleted' | 'anonymized'} fate  supprimée (cascade depuis `orgs` ; `file_removals`, sans clé, par la
- *   commande), ou anonymisée et gardée
+ * @property {'deleted' | 'anonymized' | 'kept'} fate  supprimée (cascade depuis `orgs` ; `file_removals`, sans clé, par la
+ *   commande), anonymisée et gardée, ou gardée telle quelle jusqu'à son terme
  */
 
 /** @returns {OrgTable} */
@@ -69,6 +69,8 @@ export const ORG_TABLES = [
   deleted('pseudonym_orgs'),
   // Décision d'Alexis : la trace de l'équipe plateforme reste, sans ce qui nomme le contenu de l'organisation.
   { name: 'admin_journal', parent: null, fate: 'anonymized' },
+  // La preuve des accords donnés avant un branchement : elle survit à l'organisation, cinq ans après le débranchement.
+  { name: 'terms_agreements', parent: null, fate: 'kept' },
 ]
 
 /** Les tables de `platform` qui ne tiennent aucune organisation, et pourquoi la suppression les laisse. */
@@ -81,6 +83,7 @@ export const NOT_DELETED = {
   connectors: "la liste des connecteurs de l'hôte, sans organisation",
   confirmation_uses:
     "les jetons de confirmation déjà pris : des empreintes, un état et des dates, sans personne ni organisation, effacés après une heure",
+  terms_texts: "le texte exact des versions acceptées avant un branchement, sans personne ni organisation",
   hosted_releases:
     "les identifiants chez le tiers libérés, en attente de suppression chez le tiers par l'hôte : ceux des comptes de l'organisation supprimée y entrent, et y restent jusqu'à leur suppression chez le tiers",
 }

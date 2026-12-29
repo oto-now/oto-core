@@ -498,7 +498,8 @@ describe.skipIf(!sqlConfigured)(portable("admin_connector of the admin MCP (E08-
       return id
     }
 
-    it("should list them with their owner and state only, refuse a rule on one, and disable it in two steps, never listing its rules", async () => {
+    it("should list them with their owner and state only, refuse a rule on one, and disable it in two steps, never listing its rules, saying it is not a ban", async () => {
+      const NOT_A_BAN = "This is not a ban: its owner can connect it again. To prevent it, remove their seat (a connector with seats), block never for the organisation (deactivate) or remove the member. Their session stays open at never."
       const id = await neverShared()
       const { connector } = await session()
       const acme = admin.orgs.acme.slug
@@ -517,11 +518,11 @@ describe.skipIf(!sqlConfigured)(portable("admin_connector of the admin MCP (E08-
       expect(await seed.admin`select 1 from platform.access_rules where account_id = ${id}`).toHaveLength(0)
       expect((await connector({ op: "disable_account", account: "compte de claire" })).text).toBe(
         [
-          "About to disable account Compte de Claire (never, personal, Claire Morel): calls that resolve to it fail from now on. Its secret is kept: only its owner can enable it again from the dashboard's Connectors screen.",
+          `About to disable account Compte de Claire (never, personal, Claire Morel): calls that resolve to it fail from now on. Its secret is kept: only its owner can enable it again from the dashboard's Connectors screen. ${NOT_A_BAN}`,
           NOTHING("disabled"),
         ].join("\n"),
       )
-      expect((await connector({ op: "disable_account", account: "Compte de Claire", confirm: true })).text).toBe("Account Compte de Claire disabled.")
+      expect((await connector({ op: "disable_account", account: "Compte de Claire", confirm: true })).text).toBe(`Account Compte de Claire disabled. ${NOT_A_BAN}`)
       expect(await seed.admin`select status from platform.accounts where id = ${id}`).toEqual([{ status: "disabled" }])
     })
 

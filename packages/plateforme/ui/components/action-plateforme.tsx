@@ -15,7 +15,7 @@
 // nommée de la liste, jamais laissé à `<body>`, le `Button` du DS. Retiré : le `Dialog` modal et son piège à
 // focus, les glyphes du DS. La question elle-même est `useConfirmationEnLigne` (E05-S04).
 import { useEffect, useRef, useState } from "react"
-import { appelerPlateforme } from "../api/client"
+import { appelerPlateforme, type ErreurPlateforme } from "../api/client"
 import { messageDErreur, type MessagesDuGeste } from "../api/messages"
 import { useRafraichir } from "../hote/rafraichir"
 import { Button } from "../ds/react/primitives"
@@ -40,6 +40,8 @@ type ActionPlateformeProps = {
   ancre: string
   /** Phrases propres au geste, par raison ou par code (elles nomment l'organisation, la personne). */
   messages?: MessagesDuGeste
+  /** La page où un refus mène au lieu de se dire (un texte à accepter d'abord) ; `null` : il se dit sous le geste. */
+  pageDuRefus?: (erreur: ErreurPlateforme) => string | null
   /**
    * Nom accessible du bouton de départ, plusieurs lignes portant le même libellé : il commence par le
    * libellé visible (WCAG 2.5.3) et nomme la cible.
@@ -49,7 +51,7 @@ type ActionPlateformeProps = {
   taille?: "sm" | "md"
 }
 
-export function ActionPlateforme({ libelle, requete, confirmation, ancre, messages, nomAccessible, taille = "md" }: ActionPlateformeProps) {
+export function ActionPlateforme({ libelle, requete, confirmation, ancre, messages, pageDuRefus, nomAccessible, taille = "md" }: ActionPlateformeProps) {
   const rafraichir = useRafraichir()
   const [envoi, setEnvoi] = useState(false)
   const [erreur, setErreur] = useState("")
@@ -78,6 +80,8 @@ export function ActionPlateforme({ libelle, requete, confirmation, ancre, messag
     setErreur("")
     setEnvoi(true)
     const reponse = await appelerPlateforme<unknown>(requete)
+    const page = reponse.erreur ? (pageDuRefus?.(reponse.erreur) ?? null) : null
+    if (page) return window.location.assign(page)
     enCours.current = false
     setEnvoi(false)
     if (reponse.erreur && reponse.erreur.code !== "not_found") {

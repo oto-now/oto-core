@@ -22,7 +22,8 @@ import { CONSENT_DEFAULT_RETURN, consentLabel } from "./consent"
 import { keepDeclaredConnector } from "./declaration"
 import type { ConnectorAccountIdentity, HostedLinkProvider } from "./definition"
 import { hostedRefusal, isHostedRefusal, type HostedRefusal } from "./hosted-refusals"
-import { keepTerms, requireTerms } from "./hosted-terms"
+import { agreementOf, keepTerms, requireTerms } from "./hosted-terms"
+import type { HostedTerms } from "./hosted-terms-declaration"
 import { readHostFields } from "./host-fields"
 import { returnAddress } from "./return-address"
 import { barrierIn, closedConnector, requireUsableConnector } from "./adoption"
@@ -46,14 +47,15 @@ export function hostedLinkReturnUrl(origin: string, requestId: string): string {
  * Un connecteur à compte rattaché déclaré (toujours à un seul accès, `accesses.ts`), son accès et son port ; sinon le
  * refus nommé.
  */
-type HostedConnector = DeclaredAccess & { identityOf: ConnectorAccountIdentity; port: HostedLinkProvider }
+type HostedConnector = DeclaredAccess & { identityOf: ConnectorAccountIdentity; port: HostedLinkProvider; hostedTerms: HostedTerms }
 
 function hostedConnector(name: string, org: IdentityOrg): HostedConnector {
   const found = declaredConnector(name)
   const identityOf = found?.definition.accountIdentity
   if (!found || !identityOf) throw new PlatformError("invalid_arguments", `Connector ${name} does not connect an account hosted by a third party.`)
   const declared = singleAccess(found)
-  if (!declared.hostedLinks) {
+  // Un port va toujours avec un texte à accepter (`checkedHostedTerms`).
+  if (!declared.hostedLinks || !declared.hostedTerms) {
     console.error(`[platform] connector ${name}: no hostedLinks given to registerConnectors`)
     throw new PlatformError(
       "not_enabled",
@@ -63,7 +65,7 @@ function hostedConnector(name: string, org: IdentityOrg): HostedConnector {
   // Les champs de l'hôte sont exigés au branchement comme à l'appel : un compte lié qu'aucun appel ne pourrait servir
   // ne se branche pas.
   readHostFields(declared, org)
-  return { ...declared, identityOf, port: declared.hostedLinks }
+  return { ...declared, identityOf, port: declared.hostedLinks, hostedTerms: declared.hostedTerms }
 }
 
 /** Un identifiant chez le tiers admis : la liste blanche de `linked_id` et le motif de la description. */
@@ -295,10 +297,11 @@ export async function startHostedLink(db: PlatformDb, identity: Identity, input:
   const kind = plan !== null && "reconnect" in plan ? "reconnect" : "create"
   const posted = await inTransaction(db, "startHostedLink: hosted_link_requests", async (sql) => {
     await keepDeclaredConnector(sql, name)
+    const agreement = await agreementOf(sql, identity, connector, terms)
     const [row] = await sql<PostedRequest[]>`
-      insert into platform.hosted_link_requests (org_id, user_id, connector, kind, return_to, expires_at, terms_version, terms_accepted_at)
+      insert into platform.hosted_link_requests (org_id, user_id, connector, kind, return_to, expires_at, terms_agreement_id, terms_version, terms_accepted_at)
       values (${identity.org.id}, ${identity.user.id}, ${name}, ${kind}, ${parsed.data.return_to ?? null}, now() + make_interval(mins => ${HOSTED_LINK_TTL_MINUTES}),
-              ${terms?.version ?? null}, ${terms ? sql`coalesce(${terms.acceptedAt}::timestamptz, now())` : null})
+              ${agreement}, ${connector.hostedTerms.version}, coalesce(${terms.kept?.acceptedAt ?? null}::timestamptz, now()))
       returning id, created_at, expires_at`
     return row
   }, "server")
@@ -326,7 +329,7 @@ export async function startHostedLink(db: PlatformDb, identity: Identity, input:
 }
 
 /** Une demande de branchement lue au retour. */
-type PendingRequest = { connector: string; return_to: string | null; created_at: Date; terms_version: string | null; expires: boolean; consumed: boolean }
+type PendingRequest = { connector: string; return_to: string | null; created_at: Date; terms_agreement_id: string | null; expires: boolean; consumed: boolean }
 
 /** Les comptes de la clé, tels que le port les liste : leur forme contrôlée, les identifiants hors motif écartés. */
 async function listedAccounts(connector: HostedConnector): Promise<HostedListed[]> {
@@ -357,7 +360,7 @@ async function listedAccounts(connector: HostedConnector): Promise<HostedListed[
  * aussi sur un refus postérieur à la lecture de la demande (`details.returnTo`). Refus : `not_found` (demande inconnue,
  * d'une autre personne ou consommée ; `no_candidate`), `invalid_arguments` (indice hors liste blanche ; `expired`),
  * `not_enabled` (`candidates_dead`, port ou champ de l'hôte absent), `conflict` (`ambiguous_candidates`, libellé pris),
- * `forbidden` (dont `terms_required` : demande sans accord alors que l'hôte déclare un texte ; `seat_required` : sans siège valide d'un connecteur à sièges, lu à l'écriture sous verrou),
+ * `forbidden` (dont `terms_required` : demande sans accord gardé ; `seat_required` : sans siège valide d'un connecteur à sièges, lu à l'écriture sous verrou),
  * `internal` (source de limites qui répond sans `host_seats_max` pour un connecteur à sièges, avant l'écriture),
  * `upstream_error` ; `not_enabled` (`closed`) : connecteur bloqué depuis le départ, avant tout appel au tiers et
  * encore à l'écriture. Rien n'est rangé sur un refus, et la demande reste ouverte.
@@ -366,7 +369,7 @@ export async function linkHostedAccount(db: PlatformDb, identity: Identity, quer
   const parsed = hostedLinkReturnSchema.safeParse(query)
   if (!parsed.success) throw hostedRefusal("not_found", "")
   const [pending] = await inTransaction(db, "linkHostedAccount: hosted_link_requests", (sql) => sql<PendingRequest[]>`
-    select connector, return_to, created_at, terms_version, expires_at <= now() as expires, consumed_at is not null as consumed
+    select connector, return_to, created_at, terms_agreement_id, expires_at <= now() as expires, consumed_at is not null as consumed
       from platform.hosted_link_requests
      where id = ${parsed.data.request} and org_id = ${identity.org.id} and user_id = ${identity.user.id}`)
   if (!pending || pending.consumed) throw hostedRefusal("not_found", "")
@@ -378,9 +381,9 @@ export async function linkHostedAccount(db: PlatformDb, identity: Identity, quer
     // Un connecteur bloqué entre le départ et le retour : refusé avant tout appel au tiers (`closed`).
     await requireUsableConnector(db, identity, pending.connector)
     const label = connector.definition.label
-    // Une demande partie avant que l'hôte déclare un texte : rien n'est lié. Une version changée depuis le départ : celle
+    // Une demande partie sans accord gardé, sous un paquet d'avant : rien n'est lié. Une version changée depuis le départ : celle
     // que la personne a acceptée est gardée, la nouvelle se demande à la reconnexion.
-    if (connector.hostedTerms && pending.terms_version === null) throw hostedRefusal("terms_required", label)
+    if (pending.terms_agreement_id === null) throw hostedRefusal("terms_required", label)
     const hint = query[connector.identityOf.name]
     if (hint !== undefined && !acceptedId(connector, hint)) throw hostedRefusal("invalid_arguments", label)
     const listed = await listedAccounts(connector)

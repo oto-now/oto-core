@@ -66,8 +66,8 @@ export const accountEnablingRoute: Route = {
   params: 3,
   fixed: { 0: "accounts", 2: "enable" },
   target: ({ params }) => idOrNull(params[1]),
-  async handle({ db, identity, params }) {
-    const account = await enableAccount(db, identity, { account_id: params[1] })
+  async handle({ db, identity, params, origin }) {
+    const account = await enableAccount(db, identity, { account_id: params[1] }, { origin })
     return { status: 200, data: { account }, journal: { target: account.id } }
   },
 }

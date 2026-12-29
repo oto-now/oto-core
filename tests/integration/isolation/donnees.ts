@@ -60,7 +60,7 @@ const PARENTS: Readonly<Record<string, { table: string; column: string }>> = {
  * personne ; les connecteurs de l'hôte, lus par tous (prise des connecteurs) ; les identifiants libérés en attente de
  * suppression chez le tiers, lus par le rôle du serveur seul (sièges des connecteurs).
  */
-const WITHOUT_ORG: readonly string[] = ["platform_staff", "identities", "connectors", "hosted_releases", "staff_closed_connectors", "former_platform_staff", "confirmation_uses"]
+const WITHOUT_ORG: readonly string[] = ["platform_staff", "identities", "connectors", "hosted_releases", "staff_closed_connectors", "former_platform_staff", "confirmation_uses", "terms_texts"]
 
 export type Place = { id: string; slug: string; prefix: string; name: string; host: string; domains: string }
 export type Who = "a" | "b" | "c" | "p"
@@ -369,6 +369,10 @@ async function seedRows(fx: LocalFixtures, admin: TestSql, of: { b: Place; peopl
   await admin`insert into platform.file_removals (file_id, org_id, queued_at) values (gen_random_uuid(), ${b.id}, now() + interval '1 day')`
   // Un jeton de confirmation déjà pris (`20261229133000`) : des empreintes, sans organisation ni personne ; aucune session ne le lit.
   await admin`insert into platform.confirmation_uses (token_digest, call_digest) values (encode(sha256(gen_random_uuid()::text::bytea), 'hex'), encode(sha256(gen_random_uuid()::text::bytea), 'hex'))`
+  // Un accord donné avant un branchement par la personne de B, et le texte de sa version (`20261229135000`) : aucune session ne
+  // les lit, celle de cette personne comprise.
+  await admin`insert into platform.terms_texts (connector, version, content) values ('mail', 'isolation', '{}'::jsonb) on conflict do nothing`
+  await admin`insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks) values (${people.b.id}, 'b@example.invalid', ${b.id}, 'mail', 'isolation', '{read}')`
   // Un travail en tâche de fond de B (`20261022230000`) : écrit par le serveur seul, son résultat chiffré (un chiffré
   // factice ici : aucune session ne l'ouvre). Fini, jamais en file : la base est partagée, et `runJobs` réclame le
   // plus ancien travail en file de toute la table, celui d'un autre test compris.

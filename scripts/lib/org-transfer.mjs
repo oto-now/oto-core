@@ -84,7 +84,7 @@ export const TABLES = [
     notPrivate: 'connector',
     // Le secret, ce qui en dit l'état, le jeton d'un échange ou d'un consentement et ses droits accordés ne quittent
     // jamais la base : un compte importé se reconnecte par qui le gère.
-    excluded: ['secret_ciphertext', 'secret_fields', 'secret_updated_at', 'secret_origin', 'token_ciphertext', 'token_expires_at', 'token_obtained_at', 'granted_scopes', 'linked_id', 'linked_at', 'terms_version', 'terms_accepted_at'],
+    excluded: ['secret_ciphertext', 'secret_fields', 'secret_updated_at', 'secret_origin', 'token_ciphertext', 'token_expires_at', 'token_obtained_at', 'granted_scopes', 'linked_id', 'linked_at', 'terms_version', 'terms_accepted_at', 'terms_agreements'],
     refs: { org_id: 'orgs', owner_team_id: 'teams' },
     // Qui a ajouté le compte, absent de la cible : nul, jamais prêté à l'auteur par défaut, qui ne l'a pas ajouté.
     people: { owner_user_id: 'sauter', created_by: 'null' },
@@ -283,12 +283,13 @@ NEVER_EXPORTED.push('usage_ledger')
 // L'exigence d'un second facteur (`second_factor_orgs`) : l'hôte cible peut ne pas savoir le prouver ; `org-export` le dit.
 // L'équipe plateforme de l'hôte source : ses propres organisations (`platform_orgs`) et les connecteurs qui lui sont fermés
 // (`staff_closed_connectors`), que l'outillage et la migration de l'hôte cible posent.
-NEVER_EXPORTED.push('second_factor_orgs', 'platform_orgs', 'former_platform_staff', 'staff_closed_connectors')
 // La file des objets à retirer du stockage (`file_removals`) : des clés du bucket de la source, que sa purge vide. Et les jetons
 // de confirmation déjà pris (`confirmation_uses`) : une heure, signés par la clé de la source, sans organisation.
 // L'origine d'un contenu repris d'une autre plateforme (`node_origins`, `row_origins`) : écrite par le serveur seul, pour un
 // administrateur qui la reprend d'une source ; l'import d'une organisation n'en est pas une.
-NEVER_EXPORTED.push('file_removals', 'confirmation_uses', 'node_origins', 'row_origins')
+// Le journal des accords donnés avant un branchement (`terms_agreements`, `terms_texts`) : la preuve reste chez l'hôte qui l'a
+// recueillie, jusqu'à son terme ; sur l'hôte cible, un compte se rebranche et l'accord s'y donne de nouveau.
+NEVER_EXPORTED.push('second_factor_orgs', 'platform_orgs', 'former_platform_staff', 'staff_closed_connectors', 'file_removals', 'confirmation_uses', 'node_origins', 'row_origins', 'terms_agreements', 'terms_texts')
 
 /** @param {string} name */
 function tableSpec(name) {

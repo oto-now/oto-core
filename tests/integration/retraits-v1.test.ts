@@ -70,6 +70,9 @@ describe.skipIf(!ready || privatePending)(privateFolderSuite(ready ? SUITE : `${
         // Le second facteur exigé (`20261229101500`), que `second_factor_since` seule lit.
         { name: "second_factor_orgs_select_none" },
         { name: "staff_closed_connectors_select_none" },
+        // Les lectures fermées du journal des accords et de ses textes (`20261229135000`).
+        { name: "terms_agreements_select_none" },
+        { name: "terms_texts_select_none" },
         // La lecture fermée du grand livre de la clé de l'hôte (`20261217105132`), comme celle du lexique.
         { name: "usage_ledger_select_none" },
       ],

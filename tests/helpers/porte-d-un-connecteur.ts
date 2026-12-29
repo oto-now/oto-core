@@ -5,6 +5,7 @@ import { handlePlateforme } from "@otomata_tech/oto_platform/api"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import { resolveIdentity, type Identity } from "../../packages/plateforme/server/identity"
+import { forgetAgreements } from "./accords"
 import { createLocalFixtures, type LocalFixtures } from "./session-locale"
 import { testAdminSql, type SqlReferenceOrg, type TestSql } from "./sql"
 
@@ -70,6 +71,7 @@ export async function connectorDoor(connector: string, label: string): Promise<C
       try {
         await fx.cleanup()
         await admin`delete from platform.hosted_releases where connector = ${connector}`
+        await forgetAgreements(admin, connector)
         await admin`delete from platform.connectors where name = ${connector}`
       } finally {
         await admin.end({ timeout: 5 })

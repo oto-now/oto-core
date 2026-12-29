@@ -21,7 +21,8 @@ import type { PlatformDb } from "../../packages/plateforme/server/db"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import { resolveIdentity, type Identity } from "../../packages/plateforme/server/identity"
 import { orgLimits } from "../../packages/plateforme/server/limits"
-import { fakeHostedLinks, hostedConnector } from "../factories/described-connector"
+import { fakeHostedLinks, HOSTED_ACCEPTED, HOSTED_TERMS, hostedConnector } from "../factories/described-connector"
+import { forgetAgreements, giveAgreement } from "../helpers/accords"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
 import { createLocalFixtures, type LocalFixtures } from "../helpers/session-locale"
@@ -89,7 +90,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   }
 
   async function start(caller: Caller, org = o): Promise<{ status: number; url: string; error?: { code: string; message: string } }> {
-    const response = await gate(caller, org, "hosted-link", { connector: CONNECTOR })
+    const response = await gate(caller, org, "hosted-link", { connector: CONNECTOR, terms: HOSTED_ACCEPTED })
     const answer = (await response.json()) as { data?: { url: string }; error?: { code: string; message: string } }
     return { status: response.status, url: answer.data?.url ?? "", error: answer.error }
   }
@@ -145,6 +146,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     try {
       await fx?.cleanup()
       await admin`delete from platform.hosted_releases where connector = ${CONNECTOR}`
+      await forgetAgreements(admin, CONNECTOR)
       await admin`delete from platform.connectors where name = ${CONNECTOR}`
     } finally {
       await admin?.end({ timeout: 5 })
@@ -154,7 +156,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   beforeEach(async () => {
     fake = fakeHostedLinks()
     // L'hôte déclare le connecteur avant de poser ses sièges (README : `registerConnectors` d'abord).
-    registerConnectors([hostedConnector(CONNECTOR)], { hostCredentials: { [CONNECTOR]: () => ({ api_key: KEY }) }, hostedLinks: { [CONNECTOR]: fake.port } })
+    registerConnectors([hostedConnector(CONNECTOR)], { hostCredentials: { [CONNECTOR]: () => ({ api_key: KEY }) }, hostedLinks: { [CONNECTOR]: fake.port }, hostedTerms: { [CONNECTOR]: HOSTED_TERMS } })
     limits.clear()
     registerOrgLimits({ read: ({ id }) => limits.get(id) ?? null })
     vi.spyOn(console, "error").mockImplementation(() => {})
@@ -173,7 +175,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const { status, url, error } = await start("lea")
     expect([status, url, error?.code]).toEqual([403, "", "forbidden"])
     const lea = person("lea")
-    const refused = await refusal(startHostedLink(lea.db, lea.identity, { connector: CONNECTOR }, { origin: origin(o) }))
+    const refused = await refusal(startHostedLink(lea.db, lea.identity, { connector: CONNECTOR, terms: HOSTED_ACCEPTED }, { origin: origin(o) }))
     expect(refused.code).toBe("forbidden")
     expect(refused.details).toEqual({ reason: "seat_required", refusal: "seat_required", administrators: [{ name: expect.any(String) }] })
     expect(refused.message).toMatch(new RegExp(`^You have no seat for ${LABEL} in ${o.org.name}: ask the administrators of ${o.org.name} \\(.+\\) to assign you one\\.$`))
@@ -327,6 +329,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
       insert into platform.accounts (org_id, connector, owner_kind, owner_user_id, label, mode, status, status_reason, linked_id)
       values (${o.org.id}, ${CONNECTOR}, 'user', ${o.people.lea.id}, ${`Compte ${hex(4)}`}, 'reel', 'disabled', 'seat_removed', ${linkedId})
       returning id`
+    await giveAgreement(admin, account.id)
     const lea = person("lea")
 
     const refused = await refusal(enableAccount(lea.db, lea.identity, { account_id: account.id }))
@@ -352,6 +355,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
       insert into platform.accounts (org_id, connector, owner_kind, owner_user_id, label, mode, status, linked_id)
       values (${o.org.id}, ${CONNECTOR}, 'user', ${o.people.lea.id}, ${`Compte ${hex(4)}`}, 'reel', 'active', ${`lea-${hex(4)}`})
       returning id`
+    await giveAgreement(admin, account.id)
     const ada = person("ada")
     await removeConnectorSeat(ada.db, ada.identity, { connector: CONNECTOR, userId: o.people.lea.id })
     const state = async () => (await accountsOf("lea")).map((row) => [row.status, row.status_reason])

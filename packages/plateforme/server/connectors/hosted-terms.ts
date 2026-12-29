@@ -1,8 +1,9 @@
 // L'accord au texte de l'hôte avant de brancher un compte rattaché (`connecteurs-et-comptes.md` § Texte à accepter ; sa
 // déclaration : `hosted-terms-declaration.ts`). Le départ (`startHostedLink`), seul endroit où naît un lien du tiers,
-// exige l'acceptation de la version courante, toutes cases cochées ; la version et sa date se gardent avec la demande,
-// puis avec le compte, les demandes étant effacées. Un compte déjà branché sous une autre version continue de servir :
-// l'accord se redemande à la reconnexion. Module à part, pour garder `hosted-link.ts` à sa taille.
+// exige l'acceptation de la version courante, toutes cases cochées. L'accord donné s'écrit au journal des accords
+// (`platform.terms_agreements`, § Journal des accords), avec le texte exact de sa version, dans la transaction de la
+// demande ; la demande, puis le compte, y renvoient. Un compte déjà branché sous une autre version continue de servir :
+// l'accord se redemande à la reconnexion et à la réactivation. Module à part, pour garder `hosted-link.ts` à sa taille.
 import type { HostedTermsView } from "../../schemas/connectors"
 import type { DeclaredAccess } from "../catalog/connector-source"
 import type { PlatformDb } from "../db"
@@ -11,17 +12,29 @@ import type { Identity } from "../identity"
 import { preferredLanguage } from "../language"
 import type { Tx } from "../sql"
 import { connectionUrl } from "./connect-link"
+import { termsContent, type HostedTerms, type HostedTermsText } from "./hosted-terms-declaration"
 
-/** Une acceptation gardée : sa version, et sa date telle que la base l'écrit (`null` : maintenant, à l'écriture). */
-export type TermsAcceptance = { version: string; acceptedAt: string | null }
+/** Un accord déjà gardé, que porte un compte de la personne : sa ligne, et sa date telle que la base l'écrit. */
+type KeptAgreement = { id: string; acceptedAt: string }
+/** Ce sous quoi un branchement part : un accord déjà gardé (`kept`), ou les cases que la personne vient de cocher. */
+export type TermsAcceptance = { kept: KeptAgreement; checks?: undefined } | { kept?: undefined; checks: string[] }
 
-/** L'acceptation de la version courante que porte déjà le compte de la personne, dans cette organisation ; sinon `null`. */
-async function carried(db: PlatformDb, identity: Identity, connector: string, version: string): Promise<TermsAcceptance | null> {
-  const [row] = await inTransaction(db, "hostedTerms: accounts", (sql) => sql<{ accepted_at: string }[]>`
-    select terms_accepted_at::text as accepted_at from platform.accounts
-     where org_id = ${identity.org.id} and connector = ${connector} and owner_kind = 'user' and owner_user_id = ${identity.user.id} and terms_version = ${version}
-     order by terms_accepted_at desc limit 1`)
-  return row ? { version, acceptedAt: row.accepted_at } : null
+/** Un connecteur et le texte qu'il exige. */
+type WithTerms = DeclaredAccess & { hostedTerms: HostedTerms }
+
+/** L'accord à la version courante que porte déjà un compte de la personne, dans cette organisation ; sinon `null`. */
+async function carried(db: PlatformDb, identity: Identity, connector: string, version: string): Promise<KeptAgreement | null> {
+  const [row] = await inTransaction(
+    db,
+    "hostedTerms: accounts",
+    (sql) => sql<KeptAgreement[]>`
+      select terms_agreements[cardinality(terms_agreements)] as id, terms_accepted_at::text as "acceptedAt" from platform.accounts
+       where org_id = ${identity.org.id} and connector = ${connector} and owner_kind = 'user' and owner_user_id = ${identity.user.id}
+         and terms_version = ${version} and cardinality(terms_agreements) > 0
+       order by terms_accepted_at desc limit 1`,
+    "server",
+  )
+  return row ?? null
 }
 
 /**
@@ -31,47 +44,85 @@ async function carried(db: PlatformDb, identity: Identity, connector: string, ve
 export async function termsToAccept(db: PlatformDb, identity: Identity, declared: DeclaredAccess): Promise<HostedTermsView | null> {
   const terms = declared.hostedTerms
   if (!terms || (await carried(db, identity, declared.definition.name, terms.version))) return null
-  const language = preferredLanguage(identity) === "fr" ? "fr" : "en"
-  return { version: terms.version, text: terms.text[language], checks: terms.checks.map(({ id, label }) => ({ id, label: label[language] })) }
+  const said = (text: HostedTermsText) => text[preferredLanguage(identity) === "fr" ? "fr" : "en"]
+  return {
+    version: terms.version,
+    ...(terms.title ? { title: said(terms.title) } : {}),
+    text: said(terms.text),
+    checks: terms.checks.map(({ id, label }) => ({ id, label: said(label) })),
+    ...(terms.button ? { button: said(terms.button) } : {}),
+  }
 }
 
-/**
- * L'acceptation sous laquelle un branchement part, avant toute demande posée et tout appel au tiers : celle que donne la
- * saisie (la version courante et toutes ses cases), sinon celle que porte déjà le compte de la personne pour cette même
- * version, sa date gardée ; `null` pour un connecteur sans texte. Sinon `forbidden`, raison `terms_required`, avec
- * l'adresse de la page où lire le texte (`details.url`), jamais un lien du tiers. Un accord donné à un connecteur sans
- * texte est refusé (`invalid_arguments`) : la page qui l'envoie n'est plus à jour.
- */
-export async function requireTerms(
-  where: { db: PlatformDb; identity: Identity; origin: string },
-  declared: DeclaredAccess,
-  given: { version: string; checks: string[] } | undefined,
-): Promise<TermsAcceptance | null> {
-  const { name, label } = declared.definition
-  const terms = declared.hostedTerms
-  if (!terms) {
-    if (given) throw new PlatformError("invalid_arguments", `${label} has no text to accept. Reload the page and connect the account again.`)
-    return null
-  }
-  if (given && given.version === terms.version && terms.checks.every((check) => given.checks.includes(check.id))) return { version: terms.version, acceptedAt: null }
-  const kept = given ? null : await carried(where.db, where.identity, name, terms.version)
-  if (kept) return kept
-  const url = connectionUrl(where.origin, name, { kind: "user" })
-  throw new PlatformError("forbidden", `Connecting a ${label} account requires reading a text and accepting each of its boxes, in its current version (${terms.version}). Only the person does it, on this page: ${url}`, {
+/** Le refus faute d'accord à la version courante, avec l'adresse de la page où lire le texte, jamais un lien du tiers. */
+export function termsRequired(origin: string | undefined, { name, label }: { name: string; label: string }, { version }: HostedTerms): PlatformError {
+  const url = connectionUrl(origin, name, { kind: "user" })
+  return new PlatformError("forbidden", `Connecting a ${label} account requires reading a text and accepting each of its boxes, in its current version (${version}). Only the person does it, on this page: ${url}`, {
     reason: "terms_required",
     refusal: "terms_required",
-    version: terms.version,
+    version,
     url,
   })
 }
 
 /**
- * Garde avec le compte lié l'acceptation de sa demande, dans la transaction de la liaison. Une demande sans acceptation
- * (un connecteur sans texte) laisse celle que le compte porte.
+ * L'acceptation sous laquelle un branchement part, avant toute demande posée et tout appel au tiers : celle que donne la
+ * saisie (la version courante et toutes ses cases), sinon celle que porte déjà le compte de la personne pour cette même
+ * version. Sinon `forbidden`, raison `terms_required` (`termsRequired`).
  */
+export async function requireTerms(
+  where: { db: PlatformDb; identity: Identity; origin: string },
+  declared: WithTerms,
+  given: { version: string; checks: string[] } | undefined,
+): Promise<TermsAcceptance> {
+  const { definition, hostedTerms: terms } = declared
+  if (given && given.version === terms.version && terms.checks.every((check) => given.checks.includes(check.id))) return { checks: terms.checks.map((check) => check.id) }
+  const kept = given ? null : await carried(where.db, where.identity, definition.name, terms.version)
+  if (kept) return { kept }
+  throw termsRequired(where.origin, definition, terms)
+}
+
+/**
+ * La ligne du journal des accords d'un branchement, dans la transaction de sa demande : une neuve pour un accord que la
+ * personne vient de donner, celle qu'elle a déjà sinon. Le texte exact de la version y est rangé la première fois ; une
+ * version déjà rangée sous un autre texte refuse le branchement (`not_enabled`, `terms_changed`) : la preuve gardée ne
+ * dirait plus ce que la personne a lu. L'hôte donne alors une version neuve à son texte.
+ */
+export async function agreementOf(sql: Tx, identity: Identity, declared: WithTerms, acceptance: TermsAcceptance): Promise<string> {
+  const { definition, hostedTerms: terms } = declared
+  const [{ same }] = await sql<{ same: boolean }[]>`select platform.archive_terms_text(${definition.name}, ${terms.version}, ${sql.json(termsContent(terms))}) as same`
+  if (!same) {
+    console.error(`[platform] connector ${definition.name}: hostedTerms ${terms.version} is already archived with another text; give the changed text a new version`)
+    throw new PlatformError(
+      "not_enabled",
+      `The text to accept before connecting a ${definition.label} account changed without a new version (${terms.version}). Nothing was saved. Ask whoever runs this application to give it a new version.`,
+      { reason: "terms_changed" },
+    )
+  }
+  if (acceptance.kept) return acceptance.kept.id
+  const [{ id }] = await sql<{ id: string }[]>`
+    select platform.record_terms_agreement(${identity.org.id}::uuid, ${definition.name}, ${terms.version}, ${acceptance.checks}::text[], ${identity.user.email}) as id`
+  return id
+}
+
+/** Garde avec le compte lié l'accord de sa demande, le dernier de sa liste, dans la transaction de la liaison. */
 export async function keepTerms(sql: Tx, requestId: string, accountId: string): Promise<void> {
   await sql`
-    update platform.accounts a set terms_version = r.terms_version, terms_accepted_at = r.terms_accepted_at
+    update platform.accounts a
+       set terms_version = r.terms_version, terms_accepted_at = r.terms_accepted_at,
+           terms_agreements = array_append(array_remove(a.terms_agreements, r.terms_agreement_id), r.terms_agreement_id)
       from platform.hosted_link_requests r
-     where r.id = ${requestId}::uuid and r.terms_version is not null and a.id = ${accountId}::uuid`
+     where r.id = ${requestId}::uuid and a.id = ${accountId}::uuid`
+}
+
+/**
+ * Vrai pour un compte relié chez le tiers dont l'accord gardé n'est pas à la version courante, ou qui n'en garde aucun (branché
+ * avant qu'un texte existe, ou accord effacé à son terme). Un compte jamais relié n'est pas concerné. Lu dans la
+ * transaction de la réactivation, sous le rôle du serveur.
+ */
+export async function termsLapsed(sql: Tx, accountId: string, terms: HostedTerms): Promise<boolean> {
+  const [row] = await sql<{ lapsed: boolean }[]>`
+    select platform.account_linked_id(id) is not null and (terms_version is distinct from ${terms.version} or cardinality(terms_agreements) = 0) as lapsed
+      from platform.accounts where id = ${accountId}::uuid`
+  return row?.lapsed ?? false
 }

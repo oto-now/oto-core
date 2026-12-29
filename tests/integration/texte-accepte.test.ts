@@ -5,17 +5,19 @@
 // compte ; un compte déjà branché continue de servir quand la version change, et l'accord se redemande à la reconnexion ;
 // l'assistant reçoit l'adresse de la page, jamais un lien du tiers. Le port est faux, `fetch` remplacé : aucun réseau.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { disableAccount } from "../../packages/plateforme/server/connectors/account-changes"
 import { connectionStep } from "../../packages/plateforme/server/connectors/connect-page"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import type { HostedTerms } from "../../packages/plateforme/server/connectors/hosted-terms-declaration"
 import { callFunction } from "../../packages/plateforme/server/function-call"
 import { fakeHostedLinks, hostedConnector } from "../factories/described-connector"
+import { forgetAgreements } from "../helpers/accords"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
 import { connectorDoor, type Caller, type ConnectorDoor } from "../helpers/porte-d-un-connecteur"
 import { codeOf, SQL_SKIP_REASON, sqlConfigured } from "../helpers/sql"
 
-const VERSION = "20261229134500"
+const VERSION = "20261229135000"
 const pending = (await pendingMigrations()).includes(VERSION)
 const CONNECTOR = `t${hex(4)}`
 const terms = (version: string): HostedTerms => ({
@@ -35,11 +37,11 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   let door: ConnectorDoor
   let fake: ReturnType<typeof fakeHostedLinks>
 
-  const register = (given: HostedTerms | null) =>
+  const register = (given: HostedTerms) =>
     registerConnectors([hostedConnector(CONNECTOR)], {
       hostCredentials: { [CONNECTOR]: () => ({ api_key: "k" }) },
       hostedLinks: { [CONNECTOR]: fake.port },
-      ...(given ? { hostedTerms: { [CONNECTOR]: given } } : {}),
+      hostedTerms: { [CONNECTOR]: given },
     })
   const start = (caller: Caller, body: unknown = { connector: CONNECTOR }) => door.gate(caller, "hosted-link", body)
   const requests = (caller: Caller) =>
@@ -59,6 +61,14 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const { location } = await door.gate(caller, `hosted-link/callback?request=${request.id}&account_id=${id}`)
     return [location?.searchParams.get("hosted"), location?.searchParams.get("reason") ?? null]
   }
+  /** Un compte branché avant qu'un texte existe : relié, sans aucun accord. */
+  async function before(caller: Caller, linkedId: string): Promise<string> {
+    const [{ id }] = await door.admin<{ id: string }[]>`
+      insert into platform.accounts (org_id, connector, owner_kind, owner_user_id, label, mode, linked_id, linked_at)
+      values (${door.o.org.id}, ${CONNECTOR}, 'user', ${door.o.people[caller].id}, ${`Compte de ${caller}`}, 'reel', ${linkedId}, now()) returning id`
+    fake.state.accounts = [{ id: linkedId, createdAt: null, probe: "alive", who: caller }]
+    return id
+  }
   const step = (caller: Caller) => {
     const { db, identity } = door.people[caller]
     return connectionStep(db, identity, { connector: CONNECTOR, space: "me" }, { origin: door.origin })
@@ -70,7 +80,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
 
   beforeAll(async () => {
     fake = fakeHostedLinks()
-    register(null)
+    register(terms("v1"))
     door = await connectorDoor(CONNECTOR, "Hosted Crm")
   }, 180_000)
   afterAll(async () => {
@@ -84,6 +94,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     vi.spyOn(console, "error").mockImplementation(() => {})
     await door.admin`delete from platform.accounts where connector = ${CONNECTOR}`
     await door.admin`delete from platform.hosted_link_requests where connector = ${CONNECTOR}`
+    await forgetAgreements(door.admin, CONNECTOR)
   })
   afterEach(() => {
     vi.unstubAllGlobals()
@@ -145,11 +156,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   })
 
   it("should not relink a living account of the person without the acceptance either", async () => {
-    register(null)
-    await start("claire")
-    expect(await back("claire", "acc-claire")).toEqual(["connected", null])
-    expect(await account("claire")).toMatchObject({ terms_version: null, terms_accepted_at: null })
-    register(terms("v1"))
+    // Un compte branché avant qu'un texte existe : aucun accord gardé, et il sert.
+    await before("claire", "acc-claire")
     fake.calls.length = 0
     expect((await start("claire")).error?.details?.reason).toBe("terms_required")
     expect(fake.calls).toEqual([])
@@ -158,9 +166,9 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   })
 
   it("should link nothing from a request started before the text, and keep the version accepted at the start when it changes before the return", async () => {
-    register(null)
-    await start("lea")
-    register(terms("v1"))
+    // Une demande partie sous un paquet d'avant : sans accord gardé.
+    await start("lea", agreed("v1"))
+    await door.admin`update platform.hosted_link_requests set terms_version = null, terms_accepted_at = null, terms_agreement_id = null where connector = ${CONNECTOR}`
     expect(await back("lea", "acc-early")).toEqual(["failed", "terms_required"])
     expect(await account("lea")).toBeUndefined()
     await start("lea", agreed("v1"))
@@ -182,12 +190,28 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(await connectionStep(db, inEnglish, { connector: CONNECTOR, space: "me" }, { origin: door.origin })).toMatchObject({ terms: { version: "v1", text: "Text v1", checks: checks("en") } })
   })
 
-  it("should ask nothing for a connector without a text, and refuse an acceptance sent for it", async () => {
-    register(null)
-    expect(await termsShown("paul")).toBeUndefined()
-    expect((await start("paul", agreed("v1"))).error?.code).toBe("invalid_arguments")
-    expect((await start("paul")).data?.url).toBe(fake.state.url)
-    expect((await requests("paul"))[0]).toMatchObject({ terms_version: null, terms_accepted_at: null })
+  it("should not enable a linked account whose agreement is not of the current version, or that has none, and give the address of the page", async () => {
+    const { db, identity } = door.people.lea
+    const serves = async () => (await callFunction(db, identity, { function: `${CONNECTOR}.list_contacts` }, { origin: door.origin })).status
+    const enable = (id: string) => door.gate("lea", `admin/accounts/${id}/enable`, {})
+    const id = await before("lea", "acc-lea")
+    expect(await serves()).toBe("done")
+    const asks = async () => {
+      await disableAccount(db, identity, { account_id: id })
+      const refused = await enable(id)
+      expect([refused.status, refused.error?.details]).toEqual([403, { reason: "terms_required", refusal: "terms_required", version: expect.any(String), url: `${door.origin}/connect/${CONNECTOR}?space=me` }])
+      expect((await account("lea")).status).toBe("disabled")
+    }
+    await asks()
+    // La personne accepte sur la page : son compte, vivant chez le tiers, est relié et resservi.
+    fake.state.accounts = [{ id: "acc-lea", createdAt: null, probe: "alive", who: "lea" }]
+    expect((await start("lea", agreed("v1"))).status).toBe(200)
+    expect(await serves()).toBe("done")
+    await disableAccount(db, identity, { account_id: id })
+    expect((await enable(id)).status).toBe(200)
+    register(terms("v2"))
+    expect(await serves()).toBe("done")
+    await asks()
   })
 
   it("should let no session write an acceptance itself", async () => {

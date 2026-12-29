@@ -125,6 +125,8 @@ const RESERVED: Record<string, string> = {
   "platform.settle_hosted_release(text,text)": "the deletion at the third party done by the host's server, without a caller (settleHostedRelease)",
   "platform.disconnect_account(uuid)": "the declaration of the connector (accountsNeverShared), which the base does not know: the server alone says that an administrator may disable this account of another member (disableAccount)",
   "platform.release_seat_accounts(uuid,uuid,text)": "the release of ids at the third party, judged on accounts of other organisations the caller cannot see (removeConnectorSeat)",
+  "platform.archive_terms_text(text,text,jsonb)": "the text declared by the host (hostedTerms), kept as proof",
+  "platform.record_terms_agreement(uuid,text,text,text[],text)": "the agreement judged by the server against the text declared by the host, and the verified address of the person",
   "platform.signup_org(text,text,text,text[])": "the addresses given by the host",
   // Le grand livre de la clé de l'hôte (`20261217105132`) : en session du serveur sans personne seule (42501 sinon).
   "platform.hold_usage(uuid,uuid,uuid,uuid,text,text,text[],numeric[],integer)": "the person, the account and the worst case of a call, decided by the server",
@@ -184,6 +186,8 @@ const UPDATED_BY_SERVER_ONLY: Record<string, string[]> = {
     // Le texte accepté avant un branchement hébergé (`20261229134500`), repris de la demande à la liaison.
     "terms_version",
     "terms_accepted_at",
+    // Les accords sous lesquels le compte est branché (`20261229135000`), écrits avec lui.
+    "terms_agreements",
     "label",
     "description",
   ],

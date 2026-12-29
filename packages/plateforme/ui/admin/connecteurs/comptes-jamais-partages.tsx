@@ -10,6 +10,7 @@ import { Row, RowList } from "../../ds/react/row-list"
 import { pluriel } from "../../equipes/libelles"
 import { dateLisible } from "../../format/dates"
 import { Ilot } from "../ilot"
+import { pasUneInterdiction } from "../textes"
 
 const ANCRE = "comptes-jamais-partages"
 
@@ -38,7 +39,7 @@ function LigneDeCompte({ compte, outil }: { compte: UnsharedAccountView; outil: 
             libelle="Débrancher"
             nomAccessible={`Débrancher le compte ${outil} de ${qui}`}
             requete={{ methode: "POST", ressource: `admin/accounts/${encodeURIComponent(compte.id)}/disable`, corps: {} }}
-            confirmation={{ question: `Débrancher le compte ${outil} de ${qui} ? Son assistant IA ne s'en servira plus tant que cette personne ne l'aura pas reconnecté.`, libelleConfirmer: "Débrancher" }}
+            confirmation={{ question: `Débrancher le compte ${outil} de ${qui} ? Son assistant IA ne s'en servira plus. ${pasUneInterdiction(outil)}`, libelleConfirmer: "Débrancher" }}
             ancre={ANCRE}
             taille="sm"
           />

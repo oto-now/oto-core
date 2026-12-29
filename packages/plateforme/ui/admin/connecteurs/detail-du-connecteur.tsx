@@ -18,7 +18,7 @@ import { dateLisible } from "../../format/dates"
 import { TiroirDeConversation } from "../../journal/tiroir-de-conversation"
 import { LogoDOrganisation } from "../../marque/logo-d-organisation"
 import { EtiquetteDeLigne } from "../../noeud/partage-visuel"
-import { questionDeDesactivationDuCompte } from "../textes"
+import { pasUneInterdiction, questionDeDesactivationDuCompte } from "../textes"
 import { AjoutePar } from "./ajoute-par"
 import { BlocageDeLOutil, DeblocageDeLOutil } from "./blocage-de-l-outil"
 import { ConnexionParConsentement } from "./connexion-par-consentement"
@@ -29,7 +29,7 @@ import { actionsParClasse, JAMAIS_PARTAGE, NIVEAUX_DU_COMPTE, nomDe, TON_DU_NIVE
 import { partagesVusDuProprietaire, type PartagesDuCompte } from "./lignes-des-connecteurs"
 import { ModificationDuConnecteur } from "./modification-du-connecteur"
 import { PartageDuConnecteur } from "./partage-du-connecteur"
-import { REFUS_DE_LA_REACTIVATION } from "./refus-des-connecteurs"
+import { pageDuTexte, REFUS_DE_LA_REACTIVATION } from "./refus-des-connecteurs"
 import { SaisieDuCompte } from "./saisie-du-compte"
 import { DetailDuTest, TestDuConnecteur } from "./test-de-connexion"
 
@@ -250,10 +250,10 @@ function Ligne({ titre, texte, children }: { titre: string; texte: string; child
 /** Ce qu'un administrateur lit et fait de l'outil d'un connecteur : son blocage pour toute l'organisation. */
 export type GouvernanceDeLOutil = { impact: DeactivationImpact | undefined; actif: boolean }
 
-type ArreterProps = { compte: AccountView; outil: string; bloquePar: Blocage; gouvernance: GouvernanceDeLOutil | undefined }
+type ArreterProps = { compte: AccountView; moi: string; outil: string; bloquePar: Blocage; gouvernance: GouvernanceDeLOutil | undefined }
 
 /** « Arrêter », à part, en bas : le connecteur pour qui le gère, son outil pour un administrateur. */
-function Arreter({ compte, outil, bloquePar, gouvernance }: ArreterProps) {
+function Arreter({ compte, moi, outil, bloquePar, gouvernance }: ArreterProps) {
   const gere = compte.viewerLevel === "manage"
   if (!gere && !gouvernance) return null
   const ressource = `admin/accounts/${encodeURIComponent(compte.id)}`
@@ -265,14 +265,14 @@ function Arreter({ compte, outil, bloquePar, gouvernance }: ArreterProps) {
             libelle="Désactiver"
             nomAccessible={`Désactiver ${compte.label}`}
             requete={{ methode: "POST", ressource: `${ressource}/disable`, corps: {} }}
-            confirmation={{ question: questionDeDesactivationDuCompte(compte.label), libelleConfirmer: "Désactiver" }}
+            confirmation={{ question: [questionDeDesactivationDuCompte(compte.label), ...(compte.owner.kind === "user" && !estAMoi(compte, moi) ? [pasUneInterdiction(outil)] : [])].join(" "), libelleConfirmer: "Désactiver" }}
             ancre={ANCRE_DE_L_ETAT}
           />
         </Ligne>
       )}
       {gere && compte.status === "disabled" && (
         <Ligne titre="Réactiver ce connecteur" texte="Les assistants s'en servent de nouveau, avec sa clé ou sa connexion.">
-          <ActionPlateforme libelle="Réactiver" nomAccessible={`Réactiver ${compte.label}`} requete={{ methode: "POST", ressource: `${ressource}/enable`, corps: {} }} messages={REFUS_DE_LA_REACTIVATION} ancre={ANCRE_DE_L_ETAT} />
+          <ActionPlateforme libelle="Réactiver" nomAccessible={`Réactiver ${compte.label}`} requete={{ methode: "POST", ressource: `${ressource}/enable`, corps: {} }} messages={REFUS_DE_LA_REACTIVATION} pageDuRefus={pageDuTexte} ancre={ANCRE_DE_L_ETAT} />
         </Ligne>
       )}
       {gouvernance && bloquePar === null && (
@@ -366,7 +366,7 @@ export function DetailDuConnecteur({ compte, formulaire, outil, logo, fonctions,
         {recu && <CommentVousEnServir compte={compte} formulaire={formulaire} />}
         <hr className="oto-separator" data-orientation="horizontal" />
         <FonctionsDuConnecteur titre="Ce que votre assistant IA peut faire" fonctions={fonctions} classes={classesDuNiveau(compte.viewerLevel)} pied={!gere && !eteint && <NiveauAManquer compte={compte} />} />
-        <Arreter compte={compte} outil={outil} bloquePar={bloquePar} gouvernance={gouvernance} />
+        <Arreter compte={compte} moi={moi} outil={outil} bloquePar={bloquePar} gouvernance={gouvernance} />
       </div>
     </TiroirDeConversation>
   )

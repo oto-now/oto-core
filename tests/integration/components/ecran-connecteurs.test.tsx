@@ -390,6 +390,15 @@ describe("EcranConnecteurs, the detail of a connector", () => {
     fireEvent.click(detail.getByRole("button", { name: "Réactiver Banque" }))
     expect(await detail.findByText("Aucun siège ne vous est attribué pour ce service dans cette organisation. Demandez-en un à un administrateur.")).toBeInTheDocument()
     expect(detail.queryByText(/Une erreur est survenue/)).toBeNull()
+
+    // Un texte à accepter d'abord : on va à sa page, rien ne se dit ici.
+    const assign = vi.fn()
+    vi.stubGlobal("location", { ...window.location, assign })
+    const page = "https://acme.example.test/connect/banque?space=me"
+    fetchMock.mockImplementation(async () => reponse(403, { error: { code: "forbidden", details: { reason: "terms_required", refusal: "terms_required", url: page } } }))
+    fireEvent.click(detail.getByRole("button", { name: "Réactiver Banque" }))
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(page))
+    expect(detail.queryByText(/Aucun siège ne vous est attribué|Une erreur est survenue/)).toBeNull()
   })
 
   it("should test a connector for who manages it, say a failed test and too many tests, and offer no test under that level", async () => {
@@ -1828,6 +1837,7 @@ describe("EcranConnecteurs, a tool whose accounts are never shared", () => {
     expect(ilot.getByText("Connecté")).toBeInTheDocument()
     fireEvent.click(ilot.getByRole("button", { name: "Débrancher le compte Réseau Pro de Paul Durand" }))
     expect(envois()).toEqual([])
+    expect(ilot.getByText(/Ce n'est pas une interdiction : cette personne peut le reconnecter\. Pour l'en empêcher, retirez-lui son siège Réseau Pro s'il en faut un, bloquez Réseau Pro pour l'organisation, ou retirez-la de l'organisation\. Sa session reste ouverte chez Réseau Pro\./)).toBeInTheDocument()
     fireEvent.click(ilot.getByRole("button", { name: "Débrancher" }))
     await waitFor(() => expect(rafraichir).toHaveBeenCalled())
     expect(envois()).toEqual([{ url: `/api/platform/admin/accounts/${id}/disable`, methode: "POST", corps: {} }])

@@ -1031,6 +1031,16 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   `link_hosted_account` inchangée ; le paquet d'avant les ignore ; ce paquet sans elle : aucun branchement hébergé ne part
   ni n'aboutit, même sans texte déclaré, et aucun compte n'est lié. **À appliquer avant le code.** Rollback dans le fichier.
 
+- `20261229135000_platform_journal_des_accords.sql` (connecteurs et comptes, § Journal des accords) : tables
+  `terms_texts` (le texte exact d'une version, jamais modifié) et `terms_agreements` (une ligne par accord donné, sans clé
+  vers la personne, l'organisation ni le connecteur : aucune cascade), lectures fermées (`false`) ;
+  `accounts.terms_agreements` et `hosted_link_requests.terms_agreement_id`, au rôle du serveur seul. Les déclencheurs
+  `accounts_settle_terms` et `accounts_reset_terms` datent le débranchement, quelle que soit la voie. Fonctions
+  `archive_terms_text` et `record_terms_agreement` (`platform_server` seul), `purge_terms_agreements` (cinq ans, trente
+  jours sans branchement ; `journal purge`) et `settle_terms_agreements` (interne). Additive : aucune ligne réécrite ; le paquet d'avant marche avec, sans y écrire ;
+  ce paquet sans elle : aucun branchement hébergé, `journal purge` et la réactivation d'un compte hébergé en échec. **À appliquer
+  avant le code.** Rollback dans le fichier ; il efface les preuves gardées.
+
 ## Installer sur un hôte neuf
 
 1. Sur un Postgres sans Supabase (Postgres managé de Scaleway, Postgres nu), une fois, par un rôle
@@ -1505,7 +1515,10 @@ l'arrête aussi : la suppression l'épargne et la clé `nodes_parent_id_fkey` re
 nœuds que la personne possède sont verrouillés le temps de l'oubli. Les tests (`createFixtures`) et
 `pnpm test:cleanup` le font.
 
-Ce qui reste après l'oubli : l'adresse de la personne là où elle est une donnée et non une
+Ce qui reste après l'oubli : ses accords donnés avant de brancher un compte (`terms_agreements`), avec
+son identifiant et son adresse, jusqu'à cinq ans après le débranchement, que l'oubli date ; trente jours
+pour un accord qui n'a rien branché. `journal purge` les efface à leur terme ; `oto-platform agreements
+read --by <email> --person <id>` les liste. Reste aussi l'adresse de la personne là où elle est une donnée et non une
 référence : dans `invitations.email` (ses invitations, acceptées ou non), dans les cibles du
 journal (`journal.target` : une invitation, un changement de membre, d'équipe ou de profil nomme la
 personne par son email) et dans le journal admin. Un effacement complet au titre du droit à

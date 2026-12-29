@@ -141,7 +141,7 @@ describe("EcranConnexionDUnConnecteur, a connector with several accesses", () =>
 describe("EcranConnexionDUnConnecteur, the text to accept before leaving for the third party", () => {
   const TEXTE = { version: "v1", text: "Première ligne.\nSeconde ligne.", checks: [{ id: "mien", label: "C'est mon compte" }, { id: "lu", label: "J'ai lu" }] }
   const ICI = "/connect/reseau?space=me"
-  const etape = (terms?: typeof TEXTE) => ({ data: { kind: "authorize" as const, gesture: "hosted_link" as const, connector: "reseau", label: "Réseau Pro", space: "me", ...(terms ? { terms } : {}) } })
+  const etape = (terms?: typeof TEXTE & { title?: string; button?: string }) => ({ data: { kind: "authorize" as const, gesture: "hosted_link" as const, connector: "reseau", label: "Réseau Pro", space: "me", ...(terms ? { terms } : {}) } })
   const bouton = () => screen.getByRole("button", { name: "Connecter mon compte Réseau Pro" })
 
   it("should show the text and its boxes, keep the button closed until every box is ticked, and send the version with them", async () => {
@@ -159,6 +159,22 @@ describe("EcranConnexionDUnConnecteur, the text to accept before leaving for the
     await waitFor(() => expect(assign).toHaveBeenCalledWith("https://link.example.test/auth/abc"))
     const [url, init] = fetchMock.mock.calls[0]
     expect([url, JSON.parse(String(init?.body))]).toEqual(["/api/platform/hosted-link", { connector: "reseau", return_to: ICI, terms: { version: "v1", checks: ["mien", "lu"] } }])
+  })
+
+  it("should show the title and the button of the host, no box ticked in advance, and close the button again when one is unticked", () => {
+    render(<EcranConnexionDUnConnecteur outil="reseau" resultat={etape({ ...TEXTE, title: "Relier votre compte", button: "Relier" })} reessayer={ICI} />)
+    expect(screen.getByRole("heading", { name: "Relier votre compte" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Connecter mon compte Réseau Pro" })).toBeNull()
+    const relier = screen.getByRole("button", { name: "Relier" })
+    const cases = screen.getAllByRole("checkbox")
+    expect(cases.map((une) => (une as HTMLInputElement).checked)).toEqual([false, false])
+    expect(relier).toBeDisabled()
+    fireEvent.click(relier)
+    expect(fetchMock).not.toHaveBeenCalled()
+    for (const une of cases) fireEvent.click(une)
+    expect(relier).toBeEnabled()
+    fireEvent.click(cases[0])
+    expect(relier).toBeDisabled()
   })
 
   it("should go to the page of the text when the departure asks for it, and show no text without one", async () => {
