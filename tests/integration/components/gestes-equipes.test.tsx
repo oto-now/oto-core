@@ -348,7 +348,7 @@ describe("member gestures (AC6 to AC9)", () => {
       rendre({ actionSurUnMembre: action })
       confirmer()
       const inconnue = within(await screen.findByRole("dialog", { name: GESTE }))
-      expect(inconnue.getByRole("alert")).toHaveTextContent("Nous ne savons pas si le geste a abouti. Recommencez pour le terminer.")
+      expect(inconnue.getByRole("alert")).toHaveTextContent("Nous ne savons pas si le geste a abouti pour Claire Morel. Refaites-le depuis son menu : s'il était commencé, il se terminera.")
     })
 
     it("should say a known obstacle instead of the question, and run nothing", () => {

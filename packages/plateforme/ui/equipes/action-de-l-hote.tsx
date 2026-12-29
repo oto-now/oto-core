@@ -31,7 +31,7 @@ export type ActionSurUnMembre = {
 
 const SANS_REPONSE: Omit<ReponseDeLAction, "titre"> = {
   etat: "reprendre",
-  message: "Nous ne savons pas si le geste a abouti. Recommencez pour le terminer.",
+  message: "Nous ne savons pas si le geste a abouti pour {nom}. Refaites-le depuis son menu : s'il était commencé, il se terminera.",
 }
 
 /** Remplacé par découpe : un nom qui porte « $& » ou « {nom} » reste tel quel. */
