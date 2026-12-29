@@ -131,6 +131,16 @@ describe.skipIf(!sqlConfigured)(portable("callFunction on a real database"), { t
     ])
   })
 
+  it("should refuse arguments of more than 32 levels as the other doors do, run nothing, and journal the refusal without them", async () => {
+    const nested = (levels: number): Record<string, unknown> => Array.from({ length: levels }).reduce<Record<string, unknown>>((inner) => ({ a: inner }), { note: "n" })
+    for (const levels of [32, 20_000]) {
+      await expect(call(ref.identityOf("claire"), { function: "mail.create_draft", arguments: nested(levels) })).rejects.toMatchObject({ code: "too_large", message: "Arguments: more than 32 levels of nested objects or arrays." })
+    }
+    expect(await outbox()).toHaveLength(1)
+    const refused = { method: "api", tool: "call", target: "mail.create_draft", is_error: true, error: "too_large: Arguments: more than 32 levels of nested objects or arrays.", args: { _refusal: "before" } }
+    expect(await journal()).toEqual([expect.objectContaining(refused), expect.objectContaining(refused)])
+  })
+
   // Le serveur de l'hôte est un appelant de confiance : `confirm: true` y vaut accord, la clé du coffre posée ou non.
   it("should answer a sensitive function without confirm with its summary and run nothing, then run it with confirm: true, the vault key set", async () => {
     vi.stubEnv("PLATFORM_VAULT_KEY", randomBytes(32).toString("base64"))
