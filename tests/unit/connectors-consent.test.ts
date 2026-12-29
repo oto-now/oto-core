@@ -16,6 +16,7 @@ import { executeDescribed } from "../../packages/plateforme/server/connectors/en
 import type { Fetch } from "../../packages/plateforme/server/connectors/http"
 import { authorizationAddress, exchangeCode, GRANTED_SCOPES_MAX } from "../../packages/plateforme/server/connectors/oauth-user"
 import { providerGrant } from "../../packages/plateforme/server/connectors/provider-grant"
+import { connectorAccountForms } from "../../packages/plateforme/server/connectors/account-secret"
 import { revokeAtProvider } from "../../packages/plateforme/server/connectors/revocation"
 import { ACCESS_TOKEN_MAX } from "../../packages/plateforme/server/connectors/token-endpoint"
 import { connectorConsentRedirectUri } from "../../packages/plateforme/server/connectors/consent-return"
@@ -139,6 +140,14 @@ describe("oauth2_user declaration", () => {
   })
 
   const IDENTITY = { url: "https://id.crm.example.test/v1/userinfo", path: "email", scopes: ["email"], subject: "sub" }
+  it("should say on its form that a consent can be withdrawn from here, only when the description declares it", () => {
+    const said = (definition: ConnectorView) => {
+      registerConnectors([definition], { oauthApplications: { [definition.name]: REVOCABLE_APPLICATION } })
+      return connectorAccountForms().map((form) => form.revocable)
+    }
+    expect([said(revocableConsentConnector()), said(consentConnector())]).toEqual([[true], [undefined]])
+  })
+
   const REVOKE = { url: REVOKE_URL, token: "refresh_token", clientAuth: "none" }
   it.each([
     ["without the stable identifier", { ...IDENTITY, subject: undefined }, REVOKE, "crm: auth oauth2_user: revoke needs identity subject, the stable identifier of the account at the provider."],

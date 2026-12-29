@@ -1,7 +1,7 @@
 import type { AnchorHTMLAttributes } from "react"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import type { AccountView, ConnectorAccountForm, OrgConnector } from "@otomata_tech/oto_platform/schemas"
+import type { AccountView, ConnectorAccountForm, ConsentNotice, OrgConnector } from "@otomata_tech/oto_platform/schemas"
 import {
   ContexteDeLHote,
   ContexteDeRafraichissement,
@@ -62,6 +62,11 @@ const FORMULAIRE_CRM: ConnectorAccountForm = {
   settings: [{ name: "region", label: "Région", type: "choice", choices: ["us", "eu"], default: "us" }],
 }
 const FORMULAIRE_MS: ConnectorAccountForm = { connector: "microsoft", label: "Microsoft 365", consent: true, ownerKinds: ["user"], probe: { available: false, balance: false }, fields: [], settings: [] }
+
+/** Ce que la personne lit avant de partir chez le tiers, tel que le serveur le donne. */
+const NOTICE: ConsentNotice = { reads: "Vos rendez-vous.", changes: "Les rendez-vous que vous demandez.", purpose: "Préparer votre journée.", recipients: "L'assistant IA que vous utilisez.", privacyUrl: "https://acme.example.test/confidentialite" }
+/** Les couples « rubrique, texte » du texte d'avant le départ, dans l'ordre lu. */
+const noticeLue = (dans: ReturnType<typeof within>) => dans.getAllByRole("term").map((terme: HTMLElement) => [terme.textContent, terme.nextElementSibling?.textContent])
 
 const A_LEA: AccountView["owner"] = { kind: "user", userId: LEA, userName: "Léa Bernard" }
 const A_PAUL: AccountView["owner"] = { kind: "user", userId: PAUL, userName: "Paul Durand" }
@@ -241,6 +246,23 @@ describe("EcranConnecteurs, the list", () => {
     expect(naviguer).not.toHaveBeenCalled()
     fireEvent.click(agenda.getByText("À reconnecter"))
     expect(naviguer).toHaveBeenCalledWith(`${ICI}?connector=${AGENDA.id}`)
+  })
+
+  it("should lead from the line to the detail when a text is to be read before leaving, and show it there above the same button, only while there is something to connect", () => {
+    const monAgenda: AccountView = { ...AGENDA, owner: A_LEA, label: "Mon agenda", status: "error", viewerLevel: "manage" }
+    const formulaires = [{ ...FORMULAIRE_MS, consentNotice: { ...NOTICE, changes: null } }]
+    rendre({ accounts: [monAgenda], formulaires })
+    expect(ligneDe("Mon agenda").queryByRole("button")).toBeNull()
+    expect(ligneDe("Mon agenda").getByRole("link", { name: "Reconnecter de Mon agenda" })).toHaveAttribute("href", `${ICI}?connector=${monAgenda.id}`)
+    cleanup()
+    rendre({ accounts: [monAgenda], formulaires }, { vue: { compte: monAgenda.id } })
+    const detail = detailDe(monAgenda)
+    expect(noticeLue(detail)).toEqual([["Ce qui est lu", "Vos rendez-vous."], ["Ce qui est modifié", "Rien."], ["Pourquoi", "Préparer votre journée."], ["À qui vont les données", "L'assistant IA que vous utilisez."]])
+    const lien = detail.getByRole("link", { name: "Politique de confidentialité" })
+    expect(lien.compareDocumentPosition(detail.getByRole("button", { name: "Reconnecter" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    cleanup()
+    rendre({ accounts: [{ ...monAgenda, status: "active" }], formulaires }, { vue: { compte: monAgenda.id } })
+    expect(detailDe(monAgenda).queryAllByRole("term")).toEqual([])
   })
 
   it("should teach the empty page in three steps, offer to add a connector once, and open the sheet of a tool from its logo, the same for an administrator", () => {
@@ -782,6 +804,19 @@ describe("EcranConnecteurs, adding a connector", () => {
     expect(envois()).toEqual([{ url: "/api/platform/connector-consent", methode: "POST", corps: { connector: "microsoft", return_to: ICI } }])
     fireEvent.click(fenetre.getByRole("button", { name: "Tous les outils" }))
     expect(fenetre.getByRole("heading", { name: "Choisir un outil" })).toHaveFocus()
+  })
+
+  it("should show in the sheet of a tool what its access reads, changes, why and who receives the data, and nothing for a tool without that text", () => {
+    rendre({ connectors: [CRM, MS], formulaires: [FORMULAIRE_CRM, { ...FORMULAIRE_MS, consentNotice: NOTICE }] })
+    const fenetre = ouvrirLaFenetre()
+    fireEvent.click(fenetre.getByRole("button", { name: "Microsoft 365" }))
+    expect(noticeLue(fenetre)).toEqual([["Ce qui est lu", NOTICE.reads], ["Ce qui est modifié", NOTICE.changes], ["Pourquoi", NOTICE.purpose], ["À qui vont les données", NOTICE.recipients]])
+    expect(fenetre.getByRole("link", { name: "Politique de confidentialité" })).toHaveAttribute("href", NOTICE.privacyUrl)
+    cleanup()
+    rendre({ connectors: [CRM, MS] })
+    const sans = ouvrirLaFenetre()
+    fireEvent.click(sans.getByRole("button", { name: "Microsoft 365" }))
+    expect(sans.queryAllByRole("term")).toEqual([])
   })
 
   it("should say each named refusal of the departure to the third party, never the generic sentence", async () => {

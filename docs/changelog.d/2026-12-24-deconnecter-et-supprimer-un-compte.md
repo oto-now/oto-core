@@ -1,0 +1,4 @@
+## [2026-12-24] — « Déconnecter et supprimer » un connecteur, et retirer tous les accès donnés
+**Quoi :** dans « Arrêter », qui gère un connecteur connecté chez le tiers peut le déconnecter et le supprimer ; son titulaire peut aussi retirer d'un coup tous les accès donnés à l'application, quand le connecteur sait les révoquer. L'issue se lit dans la fenêtre de confirmation. Celle d'une suppression est la même phrase pour tous : l'écran ne dit jamais, même au titulaire, qu'un autre outil, une autre organisation ou une autre personne se sert du même compte chez le tiers.
+**Pourquoi :** « Désactiver » garde la connexion ; rien ne permettait de l'effacer.
+**Fichiers :** `packages/plateforme/schemas/connectors.ts`, `packages/plateforme/ui/admin/connecteurs/{deconnexion-du-compte,gestes-d-arret,detail-du-connecteur}.tsx`, `tests/integration/components/deconnexion-du-compte.test.tsx`.

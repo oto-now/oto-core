@@ -10,31 +10,29 @@
 // ouvert). L'écran masque un geste, le service le décide : rien de ce qui est réservé à qui gère le compte ne s'offre
 // sous le niveau `manage`, rien de la gouvernance de l'outil à qui n'administre pas.
 import type { ReactNode } from "react"
-import type { AccountView, ConnectorAccountForm, DeactivationImpact, OrgConnector } from "../../../schemas"
-import { ActionPlateforme } from "../../components/action-plateforme"
+import type { AccountView, ConnectorAccountForm, OrgConnector } from "../../../schemas"
 import { Avatar } from "../../ds/react/primitives"
 import type { SujetsDeRegle } from "../../equipes/types"
 import { dateLisible } from "../../format/dates"
 import { TiroirDeConversation } from "../../journal/tiroir-de-conversation"
 import { LogoDOrganisation } from "../../marque/logo-d-organisation"
 import { EtiquetteDeLigne } from "../../noeud/partage-visuel"
-import { pasUneInterdiction, questionDeDesactivationDuCompte } from "../textes"
 import { AjoutePar } from "./ajoute-par"
 import { Section } from "./section-du-detail"
 import { TexteAAccepter } from "./texte-a-accepter"
-import { BlocageDeLOutil, DeblocageDeLOutil } from "./blocage-de-l-outil"
 import { ConnexionParConsentement } from "./connexion-par-consentement"
 import { ANCRE_DE_L_ETAT, ANCRE_DU_PARTAGE, connexionDe, echecDuDernierTest, estAMoi, etatDuCompte, type BloqueurDeLOutil as Blocage, type EtatDuCompte } from "./etat-du-compte"
 import { classesDuNiveau, FonctionsDuConnecteur } from "./fonctions-du-connecteur"
 import { EnvoisDuCompte } from "./envois-du-compte"
+import { GestesDArret, type GouvernanceDeLOutil } from "./gestes-d-arret"
 import { JournalDesPartages } from "./journal-des-partages"
 import { actionsParClasse, JAMAIS_PARTAGE, NIVEAUX_DU_COMPTE, nomDe, TON_DU_NIVEAU } from "./libelles-des-partages"
 import { partagesVusDuProprietaire, type PartagesDuCompte } from "./lignes-des-connecteurs"
 import { ModificationDuConnecteur } from "./modification-du-connecteur"
 import { PartageDuConnecteur } from "./partage-du-connecteur"
-import { pageDuTexte, REFUS_DE_LA_REACTIVATION } from "./refus-des-connecteurs"
 import { SaisieDuCompte } from "./saisie-du-compte"
 import { DetailDuTest, TestDuConnecteur } from "./test-de-connexion"
+import { TexteAvantLeDepart } from "./texte-avant-le-depart"
 
 type Detail = { compte: AccountView; formulaire: ConnectorAccountForm | undefined; etat: EtatDuCompte; ici: string }
 
@@ -67,17 +65,20 @@ function Etat({ compte, formulaire, etat, ici }: Detail) {
       {etat.precision && !surSaLigne && <span className="oto-caption">{`· ${etat.precision.charAt(0).toLowerCase()}${etat.precision.slice(1)}`}</span>}
     </p>
   )
+  // Le texte d'avant le départ se lit d'abord : le bouton passe alors dessous.
+  const notice = chezLeTiers ? formulaire?.consentNotice : undefined
+  const depart = chezLeTiers && (
+    <ConnexionParConsentement
+      ressource={connexionDe(formulaire) === "branchement" ? "hosted-link" : "connector-consent"}
+      connecteur={compte.connector}
+      acces={compte.access}
+      libelle={etat.geste === "connecter" ? "Connecter" : "Reconnecter"}
+      retour={ici}
+    />
+  )
   const gestes = (
     <>
-      {chezLeTiers && (
-        <ConnexionParConsentement
-          ressource={connexionDe(formulaire) === "branchement" ? "hosted-link" : "connector-consent"}
-          connecteur={compte.connector}
-          acces={compte.access}
-          libelle={etat.geste === "connecter" ? "Connecter" : "Reconnecter"}
-          retour={ici}
-        />
-      )}
+      {!notice && depart}
       {gereUnReel && formulaire.probe.available && etat.code !== "a_terminer" && <TestDuConnecteur compte={{ id: compte.id, label: compte.label }} />}
     </>
   )
@@ -92,6 +93,8 @@ function Etat({ compte, formulaire, etat, ici }: Detail) {
           {gestes}
         </div>
       )}
+      <TexteAvantLeDepart notice={notice} />
+      {notice && <div>{depart}</div>}
       {etat.precision && surSaLigne && <p className="oto-caption">{etat.precision}</p>}
       {echec && <DetailDuTest raison={echec} />}
       {gereUnReel && !formulaire.probe.available && connexionDe(formulaire) === "saisie" && <p className="oto-caption">Pas de test automatique pour cet outil : essayez-le dans votre assistant IA.</p>}
@@ -218,60 +221,6 @@ function contexte(compte: AccountView, formulaire: ConnectorAccountForm | undefi
   return `${outil} · ${compteDe}, ${date ? `connecté le ${date}` : "pas encore connecté"}`
 }
 
-function Ligne({ titre, texte, children }: { titre: string; texte: string; children: ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <div className="flex min-w-0 flex-col">
-        <span className="text-sm font-semibold text-ink">{titre}</span>
-        <span className="oto-caption">{texte}</span>
-      </div>
-      {children}
-    </div>
-  )
-}
-
-/** Ce qu'un administrateur lit et fait de l'outil d'un connecteur : son blocage pour toute l'organisation. */
-export type GouvernanceDeLOutil = { impact: DeactivationImpact | undefined; actif: boolean }
-
-type ArreterProps = { compte: AccountView; moi: string; outil: string; bloquePar: Blocage; gouvernance: GouvernanceDeLOutil | undefined }
-
-/** « Arrêter », à part, en bas : le connecteur pour qui le gère, son outil pour un administrateur. */
-function Arreter({ compte, moi, outil, bloquePar, gouvernance }: ArreterProps) {
-  const gere = compte.viewerLevel === "manage"
-  if (!gere && !gouvernance) return null
-  const ressource = `admin/accounts/${encodeURIComponent(compte.id)}`
-  return (
-    <Section titre="Arrêter" zone>
-      {gere && compte.status !== "disabled" && (
-        <Ligne titre="Désactiver ce connecteur" texte="Plus aucun assistant ne s'en sert. Vous pourrez le réactiver.">
-          <ActionPlateforme
-            libelle="Désactiver"
-            nomAccessible={`Désactiver ${compte.label}`}
-            requete={{ methode: "POST", ressource: `${ressource}/disable`, corps: {} }}
-            confirmation={{ question: [questionDeDesactivationDuCompte(compte.label), ...(compte.owner.kind === "user" && !estAMoi(compte, moi) ? [pasUneInterdiction(outil)] : [])].join(" "), libelleConfirmer: "Désactiver" }}
-            ancre={ANCRE_DE_L_ETAT}
-          />
-        </Ligne>
-      )}
-      {gere && compte.status === "disabled" && (
-        <Ligne titre="Réactiver ce connecteur" texte="Les assistants s'en servent de nouveau, avec sa clé ou sa connexion.">
-          <ActionPlateforme libelle="Réactiver" nomAccessible={`Réactiver ${compte.label}`} requete={{ methode: "POST", ressource: `${ressource}/enable`, corps: {} }} messages={REFUS_DE_LA_REACTIVATION} pageDuRefus={pageDuTexte} ancre={ANCRE_DE_L_ETAT} />
-        </Ligne>
-      )}
-      {gouvernance && bloquePar === null && (
-        <Ligne titre={`Bloquer ${outil} pour l'organisation`} texte={`Tous les connecteurs ${outil} de l'organisation cessent de répondre.`}>
-          <BlocageDeLOutil connecteur={compte.connector} outil={outil} impact={gouvernance.impact} actif={gouvernance.actif} presentation="bouton" ancre={ANCRE_DE_L_ETAT} />
-        </Ligne>
-      )}
-      {gouvernance && bloquePar !== null && (
-        <Ligne titre={`Débloquer ${outil} pour l'organisation`} texte="Ses connecteurs repartent tels quels.">
-          <DeblocageDeLOutil connecteur={compte.connector} outil={outil} ancre={ANCRE_DE_L_ETAT} />
-        </Ligne>
-      )}
-    </Section>
-  )
-}
-
 type DetailDuConnecteurProps = {
   compte: AccountView
   /** Le formulaire de son connecteur, quand l'hôte le déclare réel. */
@@ -355,7 +304,11 @@ export function DetailDuConnecteur({ compte, formulaire, outil, logo, fonctions,
         )}
         <hr className="oto-separator" data-orientation="horizontal" />
         <FonctionsDuConnecteur titre="Ce que votre assistant IA peut faire" fonctions={fonctions} classes={classesDuNiveau(compte.viewerLevel)} pied={!gere && !eteint && <NiveauAManquer compte={compte} />} />
-        <Arreter compte={compte} moi={moi} outil={outil} bloquePar={bloquePar} gouvernance={gouvernance} />
+        {(gere || gouvernance) && (
+          <Section titre="Arrêter" zone>
+            <GestesDArret compte={compte} formulaire={formulaire} outil={outil} moi={moi} partages={partages} fermer={fermer} bloquePar={bloquePar} gouvernance={gouvernance} />
+          </Section>
+        )}
       </div>
     </TiroirDeConversation>
   )

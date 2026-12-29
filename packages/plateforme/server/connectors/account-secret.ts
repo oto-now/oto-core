@@ -174,14 +174,14 @@ export function connectorAccountForms(): ConnectorAccountForm[] {
 /**
  * Les formulaires de `connectorAccountForms`, et ceux des connecteurs privés servis à l'organisation de `identity`, sous
  * leur clé : ce que l'écran Connecteurs d'une organisation montre. Un privé à consentement dit aussi l'état de son
- * application OAuth (`application`) : seule `ready` laisse quelqu'un s'y connecter.
+ * application OAuth (`application`) : seule `ready` laisse quelqu'un s'y connecter ; il ne révoque jamais (`consentOf`), donc sans `revocable`.
  */
 export async function orgConnectorAccountForms(db: PlatformDb, identity: Identity): Promise<ConnectorAccountForm[]> {
   const served = await servedPrivateConnectors(db, identity)
   const applications = await connectorApplicationStates(db, identity, served.filter((item) => isConsentBinding(item.origin)))
   const formsOf = ({ key, connector }: (typeof served)[number]) => {
     const application = applications.get(key)
-    return connectorForms(key, connector).map((form) => ({ ...form, ...(application ? { application } : {}) }))
+    return connectorForms(key, connector).map((form) => ({ ...form, revocable: undefined, ...(application ? { application } : {}) }))
   }
   return [...connectorAccountForms(), ...served.flatMap(formsOf)]
 }
@@ -196,8 +196,7 @@ export function connectorForms(connector: string, declared: DeclaredConnector | 
           connector,
           label: definition.label,
           ...(name !== null && accessLabel !== null ? { access: { name, label: accessLabel } } : {}),
-          consent: definition.auth.kind === "oauth2_user",
-          ...(consentNotice ? { consentNotice } : {}),
+          consent: definition.auth.kind === "oauth2_user", ...(consentNotice ? { consentNotice } : {}), ...(auth.kind === "user_consent" && auth.revoke !== null ? { revocable: true as const } : {}),
           ...(definition.accountIdentity ? { hosted: { ready: hostedLinks !== null } } : {}),
           ownerKinds,
           // La sonde à blanc refuse un mot de passe (`probe.ts`), et l'écran l'essaierait à chaque sortie de champ.

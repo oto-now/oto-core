@@ -18,6 +18,8 @@ const PAR_RAISON = new Map<string, string>([
   ["conflict/slug_taken", "Une autre équipe de l'organisation utilise déjà le chemin de ce nom : choisissez-en un autre."],
   ["conflict/team_owns_objects", "L'équipe possède encore des nœuds ou des comptes : transférez-les ou supprimez-les avant."],
   ["forbidden/never_shared", "Ce connecteur est personnel : il ne se partage pas. Chacun connecte son propre compte."],
+  // Un compte à effacer dont l'autorisation chez le tiers ne peut pas être retirée d'ici : tout est resté en place.
+  ["not_enabled/revocation_unavailable", "Ce compte ne peut pas être déconnecté d'ici pour le moment. Rien n'a été supprimé ; vous pouvez le désactiver."],
   ["invalid_arguments/reserved_slug", "Ce nom est réservé : choisissez-en un autre."],
 ])
 
