@@ -3,11 +3,15 @@
  * curseur, un fichier joint à la fois. Dossiers en 700, fichiers en 600, l'empreinte de chacun prise en l'écrivant.
  */
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { mkdir, open } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { MANIFEST, manifestOf, NOTICE, noticeOf, objectFile, PEOPLE, tableFile } from './org-folder.mjs'
+import { CHAMPS, MANIFEST, manifestOf, NOTICE, noticeOf, objectFile, PEOPLE, SENDS, tableFile } from './org-folder.mjs'
+import { fieldsDocument } from './org-format.mjs'
 import { tableLines } from './org-scope.mjs'
 import { countSecretShapes } from './secret-shapes.mjs'
+
+const PACKAGE_VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
 
 /** Lignes lues à la fois. */
 const PAGE = 1000
@@ -42,9 +46,10 @@ async function writeSealed(path, chunks) {
   return { sha256: hash.digest('hex'), octets }
 }
 
-/** Les personnes que nomme une ligne : ses colonnes de personne, l'auteur d'une cellule, une mention. */
+/** Les personnes que nomme une ligne : ses colonnes de personne, qui a reçu un partage, l'auteur d'une cellule, une mention. */
 function* peopleOf(/** @type {ExportedTable} */ table, /** @type {any} */ row) {
   for (const column of table.people) if (row[column]) yield row[column]
+  if (table.name === 'account_share_events' && row.subject_kind === 'user' && row.subject_id) yield row.subject_id
   for (const cell of Object.values(row.provenance ?? {})) if (typeof (/** @type {any} */ (cell)?.by) === 'string') yield /** @type {any} */ (cell).by
   if (Array.isArray(row.mentions)) for (const person of row.mentions) if (typeof person === 'string') yield person
 }
@@ -98,12 +103,14 @@ export async function writeFolder({ sql, objects }, { dir, tables, scope }, abou
   const named = await peopleLines(sql, scope.org, people)
   contents.people = named.length
   await put(PEOPLE, named)
+  if (about.sends) await put(SENDS, about.sends.map((line) => `${line}\n`))
   for (const { id, name } of attached) {
     const bytes = objects ? await objects.read(`${scope.org}/${id}`) : null
     if (bytes) await put(objectFile(id), [bytes])
     else contents.missing.push({ id, name })
   }
   await put(NOTICE, [noticeOf(contents)])
+  await put(CHAMPS, [fieldsDocument({ tables: tables.map((table) => table.name), sends: Boolean(contents.sends), kind: contents.kind, version: PACKAGE_VERSION, snapshot: contents.snapshot })])
   await writeSealed(join(dir, MANIFEST), [`${JSON.stringify(manifestOf(contents), null, 2)}\n`])
   return contents
 }

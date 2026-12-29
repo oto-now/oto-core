@@ -130,7 +130,10 @@
   /* Le pouce des barres teinté du texte du rail (`oto.css`), sombre de jour comme de nuit : celui de `--ink` s'y perdait (décidé par JB le 03/12/2026). */
   --scroll-thumb: var(--rail-scroll-thumb);
   --scroll-thumb-hover: var(--rail-scroll-thumb-hover);
-  padding: var(--space-3) var(--space-2-5);
+  /* La ligne de l'arbre et des favoris (décidé par JB le 28/12/2026) : 24 px, le plancher d'une cible au pointeur ; au doigt, `--touch` et un chevron plus au large (plus bas). */
+  --rail-line: 24px;
+  --rail-chevron-pad: var(--space-1);
+  padding: var(--space-2);
   gap: var(--space-0-5);
   overflow: visible;    /* les infobulles du mode réduit doivent sortir */
   /* Le référent de la poignée de largeur, sur son bord droit. */
@@ -145,8 +148,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-0-5);
-  margin-inline: calc(var(--space-2-5) * -1);
-  padding-inline: var(--space-2-5);
+  margin-inline: calc(var(--space-2) * -1);
+  padding-inline: var(--space-2);
   /* Le blanc sous la recherche, posé sur le conteneur de défilement, pas sur la première section, que chaque consommateur devrait réécrire. */
   padding-block-start: var(--space-1);
 }
@@ -232,20 +235,16 @@
 .oto-rail-foot {
   flex: none;
   margin-block-start: var(--space-2);
-  padding-block-start: var(--space-2-5);
+  padding-block-start: var(--space-1);
   border-block-start: 1px solid var(--rail-bd);
   /* Le pied est le bloc de référence de ce qui s'y pose en absolu : sans lui, une surface flottante sans enveloppe irait se poser en haut de la page. */
   position: relative;
 }
 
-/* ── la ligne de compte, le bouton du menu personnel dans le pied : un rembourrage pour l'avatar, un survol plus léger que `--rail-hover` (elle n'est pas un nœud actif) ; le nom au corps du bloc de l'organisation, les deux bouts du rail se répondent. */
+/* ── la ligne de compte, le bouton du menu personnel dans le pied : un survol plus léger que `--rail-hover` (elle n'est pas un nœud actif). */
 .oto-rail-item[data-variant="account"] {
-  padding: var(--space-2);
+  padding: var(--space-1) var(--space-2);
   border-radius: var(--r-btn);
-  padding-inline-end: var(--space-3);
-}
-.oto-rail-item[data-variant="account"] > .oto-rail-label {
-  font-size: var(--fs-base);
 }
 .oto-rail-item[data-variant="account"][aria-expanded="true"] { background: var(--rail-hover); }
 .oto-rail-item[data-variant="account"]:hover {
@@ -270,7 +269,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  margin-block: var(--space-4) var(--space-1);
+  margin-block: var(--space-2) 0;
   padding-inline-end: var(--space-1);
   min-inline-size: 0;
 }
@@ -279,6 +278,7 @@
   min-inline-size: 0;
   margin: 0;
   padding-block: 0;
+  font-size: var(--fs-xs);
   line-height: 20px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -326,7 +326,14 @@
   padding: 0;
 }
 /* la profondeur se lit dans l'imbrication réelle des listes, pas dans une variable à tenir à jour */
-.oto-rail-tree .oto-rail-tree { padding-inline-start: var(--space-4); }
+.oto-rail-tree .oto-rail-tree { padding-inline-start: 14px; }
+
+/* L'arbre et les favoris en lignes serrées : la hauteur, puis le glyphe d'un cran sous celui du reste du rail. */
+:is(.oto-rail-tree, .oto-rail-favorites) .oto-rail-item {
+  min-block-size: var(--rail-line);
+  padding-block: 2px;
+}
+:is(.oto-rail-tree, .oto-rail-favorites) .oto-rail-item > .oto-icon svg { inline-size: 13px; block-size: 13px; }
 
 .oto-rail-row {
   display: flex;
@@ -378,8 +385,8 @@
 }
 
 /* La bascule prend le rembourrage et la colonne du chevron, le lien repart de zéro avec son glyphe ; une feuille de l'arbre décale son lien d'autant, pour qu'une branche et une feuille sœurs restent alignées. */
-.oto-rail-tree { --rail-chevron-col: calc(var(--space-2) + 14px + var(--space-2)); }
-.oto-rail-row[data-branch] { gap: var(--space-2); }
+.oto-rail-tree { --rail-chevron-col: calc(var(--rail-chevron-pad) + 14px + var(--rail-chevron-pad)); }
+.oto-rail-row[data-branch] { gap: var(--rail-chevron-pad); }
 .oto-rail-tree .oto-rail-row:not([data-branch]) > .oto-rail-item { padding-inline-start: var(--rail-chevron-col); --rail-glyphe-x: var(--rail-chevron-col); }
 /* L'abscisse du glyphe dans le lien, d'où part le repère d'un dépôt entre deux lignes (`product.css`) : au début du lien d'une branche, après la colonne vide d'une feuille. */
 .oto-rail-row[data-branch] > .oto-rail-item { --rail-glyphe-x: 0px; }
@@ -409,7 +416,7 @@
   inline-size: auto;
   /* le chevron se cale au début de sa colonne, pas centré dans un carré */
   justify-items: start;
-  padding-inline-start: var(--space-2);
+  padding-inline-start: var(--rail-chevron-pad);
 }
 .oto-rail-row[data-branch] > .oto-rail-item {
   padding-inline-start: 0;
@@ -511,12 +518,10 @@
 .oto-rail-item[data-variant="org"] {
   flex: 1;
   min-inline-size: 0;
-  gap: var(--space-2-5);
-  padding: var(--space-1-5) var(--space-2);
+  padding: var(--space-1) var(--space-1-5);
   color: var(--rail-brand);
 }
 .oto-rail-item[data-variant="org"] > .oto-rail-label {
-  font-size: var(--fs-md);
   font-weight: var(--fw-bold);
 }
 .oto-rail-item[data-variant="org"][aria-current] {
@@ -528,6 +533,55 @@
 .oto-rail-org > .oto-icon-btn { flex: none; color: var(--rail-mute); }
 .oto-rail-org > .oto-icon-btn:hover,
 .oto-rail-org > .oto-icon-btn[aria-expanded="true"] { background: var(--rail-hover); color: var(--rail-fg); }
+
+/* ── les favoris, en tête du rail : sans titre, un filet les sépare de l'arbre ; leurs lignes n'ont pas la colonne du chevron. */
+.oto-rail-favorites {
+  flex: none;
+  padding-block-end: var(--space-1-5);
+  border-block-end: 1px solid var(--rail-bd);
+}
+.oto-rail-favorites > ul { list-style: none; margin: 0; padding: 0; }
+.oto-rail-reste {
+  min-block-size: var(--rail-line);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--r-btn);
+  background: none;
+  color: var(--rail-mute);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+  transition: var(--tr-colors);
+}
+.oto-rail-reste:hover { color: var(--rail-fg); }
+.oto-rail-reste:focus-visible { color: var(--rail-fg); outline: none; box-shadow: var(--focus-ring); }
+
+/* ── le dossier affiché seul : la flèche qui rend tout le rail, le nom du dossier, son « + ». */
+.oto-rail-only {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--space-0-5);
+  min-block-size: var(--ctrl-h-sm);
+  margin-block-end: var(--space-0-5);
+}
+.oto-rail-only > .oto-icon-btn { flex: none; color: var(--rail-mute); }
+.oto-rail-only > .oto-icon-btn:hover,
+.oto-rail-only > .oto-icon-btn[aria-expanded="true"] { background: var(--rail-hover); color: var(--rail-fg); }
+.oto-rail-only-name {
+  flex: 1;
+  min-inline-size: 0;
+  padding: var(--space-0-5) var(--space-2);
+  border-radius: var(--r-btn);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--rail-fg);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  transition: var(--tr-colors);
+}
+.oto-rail-only-name:hover { background: var(--rail-hover); }
+.oto-rail-only-name[aria-current] { background: var(--rail-on-bg); color: var(--rail-on-fg); }
 
 /* La recherche du rail : l'anneau est reporté sur la pilule entière (`:focus-within`), l'objet qu'on voit, la seule forme de `outline: none` admise ; sans lui le champ disparaissait de la navigation au clavier. */
 
@@ -707,9 +761,14 @@
   }
 }
 
-/* ── < 768, l'écran d'un téléphone : les lignes du tiroir prennent la hauteur d'un doigt, l'inspecteur et le contenu se resserrent. */
+/* ── au doigt, quelle que soit la largeur (une tablette), et < 768 : les lignes du rail prennent la hauteur d'un doigt, le chevron sa largeur. */
+@media (max-width: 767px), (pointer: coarse) {
+  .oto-rail { --rail-line: var(--touch); --rail-chevron-pad: var(--space-2); }
+  .oto-rail-item, .oto-rail-only { min-block-size: var(--touch); }
+}
+
+/* ── < 768, l'écran d'un téléphone : l'inspecteur et le contenu se resserrent. */
 @media (max-width: 767px) {
-  .oto-rail-item { min-block-size: var(--touch); }
   .oto-inspector { inline-size: min(var(--inspector-w), calc(100vw - var(--inset) * 2)); }
   .oto-content { padding: var(--space-3); }
   .oto-desk { --menu-pad: var(--space-3); --menu-left: var(--space-3); }

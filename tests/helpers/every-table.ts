@@ -27,6 +27,7 @@ export async function seedEveryTable(fx: SqlFixtures, org: SqlReferenceOrg, staf
   await admin`insert into platform.platform_orgs (org_id) values (${org.org.id})`
   await admin`insert into platform.node_shares (org_id, node_id, created_by) values (${org.org.id}, ${page}, ${claire.id})`
   await admin`insert into platform.node_views (org_id, node_id, user_id) values (${org.org.id}, ${page}, ${claire.id})`
+  await admin`insert into platform.node_favorites (org_id, user_id, node_id) values (${org.org.id}, ${claire.id}, ${page})`
   const [thread] = await admin<{ id: string }[]>`insert into platform.comment_threads (org_id, node_id, created_by) values (${org.org.id}, ${page}, ${claire.id}) returning id`
   const [comment] = await admin<{ id: string }[]>`insert into platform.comments (org_id, thread_id, author, text) values (${org.org.id}, ${thread.id}, ${lea.id}, ${marked("Le tarif est-il à jour ?")}) returning id`
   await admin`insert into platform.comment_assistant_reads (thread_id, user_id, org_id, last_comment_at) values (${thread.id}, ${claire.id}, ${org.org.id}, now())`

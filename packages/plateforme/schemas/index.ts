@@ -59,6 +59,8 @@ export {
   disableAccountSchema,
 } from "./connectors"
 export type { AccountChange, AccountDisconnection, AuthorizationWithdrawal, AccountMode, AccountSecretInput, ConnectAccessChoice, ConnectionStepView, ConsentNotice, ConnectorApplicationInput, ConnectorConnectArgs, ConnectorProbeInput, HostedTermsAcceptance, HostedTermsView } from "./connectors"
+export { PICKED_FILES_MAX } from "./picked-files"
+export type { FilePickerAccount, FilePickerStepView, PickedFile, PickedFilesCheck, PickedFilesPage } from "./picked-files"
 export type { ConnectorSeat, ConnectorSeatRemoval, ConnectorSeats, DepartedAccountsView, DepartedAccountView, HostedRelease, HostSeatsPreview, HostSeatsSync, OrgConnectorApplication, OrgConnectorSeats, SendsPage, SendView, SpendRefusal, UnsharedAccountView } from "./connectors"
 export { createTeamSchema, equipesSearchSchema, teamMemberSchema, teamRoleSchema, updateMemberSchema, updateTeamSchema } from "./teams"
 export { teamFromFolderSchema, type TeamFromFolderArgs, type TeamFromFolderImpact, type TeamFromFolderInput } from "./team-from-folder"
@@ -254,8 +256,8 @@ export type {
   ShareView,
   TrashItem,
 } from "./node-gestures"
-export type { NodeSpaceInput, PublicTable, SpaceChangeImpact, SpacePass } from "./node-gestures"
-export { nodeSpaceSchema, PUBLIC_TABLE_ROWS_MAX } from "./node-gestures"
+export type { NodeFavoriteInput, NodeSpaceInput, PublicTable, SpaceChangeImpact, SpacePass } from "./node-gestures"
+export { nodeFavoriteSchema, nodeSpaceSchema, PUBLIC_TABLE_ROWS_MAX } from "./node-gestures"
 export { nodeAccessArgsSchema, nodePublicLinkArgsSchema, nodeShareArgsSchema } from "./share-functions"
 export type { NodePublicLinkArgs, NodeShareArgs } from "./share-functions"
 // E10-S01 : Markdown et CSV. Le fichier d'une page (export et import), la lecture, la déduction, le contrôle et
@@ -298,8 +300,9 @@ export type { HostSeatState, LimitState, OrgLimits, OrgLimitsView } from "./limi
 // E10-S02 (lot f, ADR-018) : le dépôt par lien à usage unique. Entrée d'`upload.link`, jeton, bornes, adresses.
 export { MODES_OF, UPLOAD_BYTES_MAX, UPLOAD_FORM_ROUTE, UPLOAD_KINDS, UPLOAD_MODES, UPLOAD_RULE, UPLOAD_TOKEN_PATTERN, UPLOAD_TTL_MINUTES, UPLOADS_ROUTE, uploadLinkSchema } from "./uploads"
 export type { UploadDone, UploadFormView, UploadKind, UploadLinkArgs, UploadMode } from "./uploads"
-// L'origine d'un lien vers l'hôte appelé, sans base : `https` hors du poste local, jamais `x-forwarded-proto`. Le middleware
-// de l'hôte la lit (Edge, sans la face server) ; `trustedRequestOrigin` (face server) y ajoute la confiance dans l'hôte.
+// L'origine d'un lien vers l'hôte appelé, sans base : `https` hors du poste local, jamais `x-forwarded-proto`. Le proxy
+// de l'hôte (son middleware sous Next 15) la lit sans la face server ; `trustedRequestOrigin` (face server) y ajoute
+// la confiance dans l'hôte.
 export { linkOrigin } from "./link-origin"
 // Les commentaires d'une page : saisies, bornes et vues d'un fil.
 export {

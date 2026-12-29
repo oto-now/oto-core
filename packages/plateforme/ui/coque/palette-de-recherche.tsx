@@ -1,20 +1,22 @@
 "use client"
 
 // Porté d'oto-frontend (src/components/coque/palette-de-recherche.tsx) : ce que « Rechercher » et ⌘K
-// ouvrent — les écrans fixes sous « Aller à », puis l'arbre du rail aplati et groupé par NATURE (on
+// ouvrent — les favoris, les écrans fixes sous « Aller à », puis l'arbre du rail aplati et groupé par NATURE (on
 // cherche « la page des garanties », pas « ce qu'il y a dans Ventes »), recherche floue sur les noms,
 // sans requête ; un choix ouvre sa destination. Changé : la palette cherche aussi dans le CONTENU, par
 // le service de `find` (`GET /api/platform/search`, AC-a7) : les pages trouvées s'ajoutent sous « Dans
 // le contenu », avec leur extrait. Retiré : exécutions, agents, connecteurs de la coquille d'Oto.
 import { useRechercheDeContenus, type RechercheDeContenus } from "../api/use-recherche-de-contenus"
-import { natureDuGenre, titreDeContexte } from "../arbre/depuis-l-arbre"
-import type { NatureDeNoeud, NoeudDArbre, SectionCle } from "../arbre/types"
+import { natureDuGenre } from "../arbre/depuis-l-arbre"
+import type { NatureDeNoeud, SectionCle } from "../arbre/types"
 import { CommandPalette, type Command } from "../ds/react/command-palette"
 import { AnimatedIcon } from "../ds/react/icon"
 import { useHote } from "../hote/navigation"
 import { GLYPHES } from "./arbre-du-rail"
 import type { EcranPermis } from "./ecrans"
-import { PALETTE } from "./libelles"
+import { useFavoris } from "./favoris"
+import { FAVORIS, PALETTE } from "./libelles"
+import { enUneLigne, lignesDesSections, type LigneDeLArbre } from "./lignes"
 
 /** Les rubriques de l'arbre, dans l'ordre où elles sortent : la palette groupe les commandes consécutives. */
 const NATURES: readonly { nature: NatureDeNoeud; groupe: string }[] = [
@@ -34,15 +36,6 @@ function extraitCourt(extrait: string | null): string | undefined {
   return texte.length > EXTRAIT_MAX ? `${texte.slice(0, EXTRAIT_MAX - 1).trimEnd()}…` : texte
 }
 
-type Ligne = { chemin: string; titre: string; nature: NatureDeNoeud }
-
-function aplatir(noeuds: readonly NoeudDArbre[], section: string): Ligne[] {
-  return noeuds.flatMap((noeud) => [
-    { chemin: noeud.chemin, titre: noeud.nature === "contexte" ? titreDeContexte(section) : noeud.titre, nature: noeud.nature },
-    ...aplatir(noeud.enfants ?? [], section),
-  ])
-}
-
 function statutDe(resultat: RechercheDeContenus): string | undefined {
   if (resultat.etat === "en-cours") return PALETTE.recherche
   if (resultat.etat === "en-panne") return PALETTE.rechercheEnPanne
@@ -50,13 +43,17 @@ function statutDe(resultat: RechercheDeContenus): string | undefined {
   return undefined
 }
 
-type Sources = { ecrans: readonly EcranPermis[]; sections: readonly SectionCle[] | null; prefixe: string; resultat: RechercheDeContenus; naviguer: (adresse: string) => void }
+type Sources = { ecrans: readonly EcranPermis[]; sections: readonly SectionCle[] | null; prefixe: string; favoris: readonly string[]; resultat: RechercheDeContenus; naviguer: (adresse: string) => void }
 
-function commandesDe({ ecrans, sections, prefixe, resultat, naviguer }: Sources): Command[] {
-  const lignes = (sections ?? []).flatMap((section) => aplatir(section.noeuds, section.titre))
+function commandesDe({ ecrans, sections, prefixe, favoris, resultat, naviguer }: Sources): Command[] {
+  const lignes = lignesDesSections(sections ?? [])
+  const commandeDe = (ligne: LigneDeLArbre, group: string): Command => ({ id: `noeud:${ligne.chemin}`, label: ligne.titre, group, icon: <AnimatedIcon as={GLYPHES[ligne.nature]} size="xs" />, onSelect: () => naviguer(`${prefixe}${ligne.chemin}`) })
+  // Un favori sort une fois, en tête, avec son emplacement : deux favoris du même nom se distinguent.
+  const gardes = favoris.flatMap((chemin) => lignes.find((ligne) => ligne.chemin === chemin) ?? [])
+  const enTete = gardes.map((ligne) => ({ ...commandeDe(ligne, FAVORIS.titre), meta: enUneLigne(ligne.lieu) }))
   const allerA = ecrans.map((ecran) => ({ id: `ecran:${ecran.adresse}`, label: ecran.libelle, group: PALETTE.allerA, icon: <AnimatedIcon as={ecran.glyphe} size="xs" />, onSelect: () => naviguer(ecran.adresse) }))
   const parNature = NATURES.flatMap(({ nature, groupe }) =>
-    lignes.filter((ligne) => ligne.nature === nature).map((ligne) => ({ id: `noeud:${ligne.chemin}`, label: ligne.titre, group: groupe, icon: <AnimatedIcon as={GLYPHES[nature]} size="xs" />, onSelect: () => naviguer(`${prefixe}${ligne.chemin}`) })),
+    lignes.filter((ligne) => ligne.nature === nature && !gardes.includes(ligne)).map((ligne) => commandeDe(ligne, groupe)),
   )
   const trouves = resultat.etat === "lue" ? resultat.trouves : []
   const dansLeContenu = trouves.map((trouve) => ({
@@ -69,7 +66,7 @@ function commandesDe({ ecrans, sections, prefixe, resultat, naviguer }: Sources)
     found: true,
     onSelect: () => naviguer(`${prefixe}${trouve.path}`),
   }))
-  return [...allerA, ...parNature, ...dansLeContenu]
+  return [...enTete, ...allerA, ...parNature, ...dansLeContenu]
 }
 
 type PaletteProps = { open: boolean; onClose: () => void; ecrans: readonly EcranPermis[]; sections: readonly SectionCle[] | null; prefixe: string }
@@ -78,13 +75,14 @@ type PaletteProps = { open: boolean; onClose: () => void; ecrans: readonly Ecran
 export function PaletteDeRecherche({ open, onClose, ecrans, sections, prefixe }: PaletteProps) {
   const { naviguer } = useHote()
   const { resultat, chercher } = useRechercheDeContenus()
+  const favoris = useFavoris()?.favoris ?? []
   return (
     <CommandPalette
       open={open}
       onClose={onClose}
       placeholder={PALETTE.placeholder}
       emptyText={sections === null ? PALETTE.arbreAbsent : PALETTE.rienTrouve}
-      commands={commandesDe({ ecrans, sections, prefixe, resultat, naviguer })}
+      commands={commandesDe({ ecrans, sections, prefixe, favoris, resultat, naviguer })}
       onQueryChange={chercher}
       status={statutDe(resultat)}
     />

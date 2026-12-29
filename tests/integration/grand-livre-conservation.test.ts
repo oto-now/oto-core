@@ -114,11 +114,11 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(await units(o.org.id)).toEqual(["a_old"])
   })
 
-  it("should purge the ledger by journal purge --usage-months, and leave it without the option", async () => {
+  it("should purge the ledger by journal purge --usage-months under the server role, and leave it without the option", async () => {
     await settled(mine(), "a_old", 12, "-1 second")
     await settled(mine(), "b_kept", 12, "0")
     const printed: string[] = []
-    const base = { dbUrl: process.env.PLATFORM_ADMIN_DATABASE_URL ?? "", print: (line: string) => printed.push(line), printError: (line: string) => printed.push(line) }
+    const base = { dbUrl: process.env.PLATFORM_DATABASE_URL ?? "", role: "server" as const, print: (line: string) => printed.push(line), printError: (line: string) => printed.push(line) }
     expect(await purgeCommand({ ...base, journalDays: "36500" })).toBe(0)
     expect(await units(o.org.id)).toEqual(["a_old", "b_kept"])
     expect(await purgeCommand({ ...base, usageMonths: "12" })).toBe(0)

@@ -1,0 +1,5 @@
+## [2026-12-29] — src/middleware.ts devient src/proxy.ts
+**Quoi :** `src/middleware.ts` est renommé en `src/proxy.ts`, et son export `middleware` devient `proxy` ; il tourne sous Node et non plus sur Edge. Règles, `matcher` et assertions des tests inchangés. Les commentaires et documents qui le disaient sur Edge sont corrigés, et le guide d'installation dit quoi faire chez un hôte.
+**Pourquoi :** Next 16 déprécie `middleware.ts` et le signale à chaque build.
+**À appliquer :** rien pour prendre la version ; un hôte sous Next 16 renomme le sien quand il veut (`docs/exploitation/installer-un-hote.md`).
+**Fichiers :** `src/proxy.ts`, `src/lib/plateforme/{oidc-client,oidc-session}.ts`, `packages/plateforme/schemas/{index,link-origin}.ts`, `tests/unit/{middleware,e05s10d-middleware}.test.ts`, `tests/integration/oidc-flow.test.ts`, `README.md`, `docs/conception/identite-et-connexion.md`, `docs/exploitation/installer-un-hote.md`, `docs/reference/pile-et-structure.md`, `.method/conventions/{_index,auth-patterns,coding-standards,component-registry,tech-stack}.md`.

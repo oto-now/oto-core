@@ -5,7 +5,7 @@
 import { NextRequest } from "next/server"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createServerClient } from "@supabase/ssr"
-import { middleware } from "@/middleware"
+import { proxy } from "@/proxy"
 
 const session = vi.hoisted((): { user: { id: string } | null } => ({ user: null }))
 
@@ -28,7 +28,7 @@ afterEach(() => {
 
 describe("middleware in front of a public link (AC-d2, AC-d6)", () => {
   it.each([`/p/${JETON}/ventes/tarifs`, "/p/inconnu"])("should let %s through without a session, never indexed, reading no session", async (chemin) => {
-    const response = await middleware(requete(chemin))
+    const response = await proxy(requete(chemin))
 
     expect(response.headers.get("location")).toBeNull()
     expect(response.headers.get("x-middleware-next")).toBe("1")
@@ -38,7 +38,7 @@ describe("middleware in front of a public link (AC-d2, AC-d6)", () => {
 
   // Seul le préfixe `/p/` s'ouvre : un chemin voisin reste derrière la connexion.
   it.each(["/p", "/pages", "/n/p/x"])("should still send %s to the login without a session", async (chemin) => {
-    const response = await middleware(requete(chemin))
+    const response = await proxy(requete(chemin))
 
     expect(response.status).toBe(307)
     expect(response.headers.get("location")).toBe(`${ORIGIN}/login?redirect=${encodeURIComponent(chemin)}`)
@@ -48,7 +48,7 @@ describe("middleware in front of a public link (AC-d2, AC-d6)", () => {
   // Un voisin encodé ne passe pas non plus : `%2e%2e` se résout avant le middleware (`/admin`), `%70` et `%2F`
   // restent encodés et ne commencent pas par `/p/`.
   it.each(["/p/%2e%2e/admin", "/%70/x", "/p%2Fx"])("should still send the encoded neighbour %s to the login without a session", async (chemin) => {
-    const response = await middleware(requete(chemin))
+    const response = await proxy(requete(chemin))
 
     expect(response.status).toBe(307)
     expect(response.headers.get("location")?.startsWith(`${ORIGIN}/login?redirect=`)).toBe(true)

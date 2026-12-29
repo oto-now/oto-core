@@ -12,21 +12,28 @@
 // autre, ou « Déplacer » de son « ⋯ » (AC-b7). Retiré : sections de partages reçus, badges d'exécutions.
 // E10-S01 : le « ⋯ » d'une ligne télécharge son contenu (`.md` ou `.csv` selon son genre), un Contexte compris, qui
 // n'a que ce geste (AC-a5, AC-b6) ; un fichier lâché sur une ligne ouvre l'import sous elle (AC-a3, AC-b1).
+// 28/12/2026 (décidé par JB) : les favoris de la personne ouvrent les sections, et un contenu qui en a d'autres dessous
+// peut s'afficher seul (`dossier-seul.tsx`), les sections et les favoris cachés.
 import { useEffect, useId, useMemo } from "react"
-import type { NodeKind, TreeNode } from "../../schemas"
+import type { TreeNode } from "../../schemas"
 import { ARBRE_VIDE, PERSO, sectionsDeLArbre, titresParChemin } from "../arbre/depuis-l-arbre"
 import type { NoeudDArbre, SectionCle } from "../arbre/types"
 import { Alert } from "../ds/react/primitives"
 import { RailSection } from "../ds/react/rail"
+import type { MenuItem } from "../ds/react/overlays"
 import { RailTree, type RailTreeNode } from "../ds/react/rail-tree"
 import { ARBRE_TRONQUE } from "../noeud/libelles"
 import { LigneDuRail, versArbreDuRail } from "./arbre-du-rail"
 import { useArbreAvecLesCreations, useMenuDeCreation, type CibleDeCreation, type MenuDeCreation } from "./creation-dans-le-rail"
-import { GlisserDansLeRail, useDeplacementDansLeRail, type DeplacementDansLeRail } from "./deplacement-dans-le-rail"
+import { GlisserDansLeRail, useDeplacementDansLeRail } from "./deplacement-dans-le-rail"
+import { BarreDuDossier, useDossierSeul } from "./dossier-seul"
+import { useAnnonceDesFavoris, useFavoris, useGesteDeFavori } from "./favoris"
+import { FavorisDuRail, itemsDuFavori } from "./favoris-du-rail"
 import { aplatir } from "./freres"
-import { useGestesDuRail, type GestesDuRail } from "./gestes-du-rail"
-import { DeposerSurLeRail } from "./import-de-fichier"
-import { SECTIONS_INVITEES } from "./libelles"
+import { useGestesDuRail } from "./gestes-du-rail"
+import { DeposerSurLeRail } from "./fichier-lache"
+import { DOSSIER_SEUL, SECTIONS_INVITEES } from "./libelles"
+import { lignesDesSections, type LigneDeLArbre } from "./lignes"
 import { MenuDeLEquipe } from "./menu-de-l-equipe"
 import { MenuDeToutLeMonde } from "./menu-de-tout-le-monde"
 import { useAdresseCourante } from "./noeud-ouvert"
@@ -60,22 +67,25 @@ function pliDeLAdresse(sections: readonly SectionCle[], prefixe: string, adresse
   return section ? cleDuPliDe(section) : null
 }
 
+/** Le « + » et le « ⋯ » de chaque ligne, les mêmes dans une section et dans un dossier affiché seul. */
+type MenusDesLignes = {
+  addItems: (ligne: RailTreeNode) => MenuItem[] | undefined
+  moreItems: (ligne: RailTreeNode) => MenuItem[] | undefined
+}
+
 type SectionProps = {
   section: SectionCle
   handle: string | null
   prefixe: string
   plis: RailFolds
   creation: MenuDeCreation
-  gestes: GestesDuRail
+  menus: MenusDesLignes
   depliage: DepliageDuRail
-  deplacement: DeplacementDansLeRail
-  /** Le genre de chaque nœud visible, par chemin : son téléchargement (E10-S01). */
-  genres: ReadonlyMap<string, NodeKind>
   /** La personne administre l'organisation : le « ⋯ » d'une équipe propose aussi de la supprimer, Tout le monde a le sien. */
   administre: boolean
 }
 
-function SectionDuRail({ section, handle, prefixe, plis, creation, gestes, depliage, deplacement, genres, administre }: SectionProps) {
+function SectionDuRail({ section, handle, prefixe, plis, creation, menus, depliage, administre }: SectionProps) {
   const chemin = useAdresseCourante(prefixe)
   const idDeLArbre = useId()
   const cleDuPli = cleDuPliDe(section)
@@ -85,18 +95,6 @@ function SectionDuRail({ section, handle, prefixe, plis, creation, gestes, depli
   const alaRacine: CibleDeCreation | null = racine === null || section.invite ? null : { nom: section.titre, parent: racine }
   const itemsDeLaRacine = alaRacine === null ? undefined : creation.itemsPour(alaRacine)
   const lignes = versArbreDuRail(section.noeuds, { prefixe, chemin, section: section.titre, depliage })
-
-  // Chaque ligne crée sous elle, Contexte compris (fiche D110 a) ; le titre de la section, à la racine de l'espace.
-  const addItems = (ligne: RailTreeNode) => creation.itemsPour({ nom: ligne.label, parent: ligne.id, sousUneProcedure: genres.get(ligne.id) === "procedure" })
-  // Le « ⋯ » d'une ligne qui se déplace (AC-b8) : « Déplacer », « Monter », « Descendre » (AC-b7, AC-b9), puis
-  // « Dupliquer », le téléchargement et « Supprimer » (AC-b10, AC-b11, E10-S01). Plus de « Renommer » : le titre
-  // s'écrit dans la page (AC-a1). Un Contexte n'a que « Télécharger en .md » (HN-E10S01-24) ; une ligne sans genre
-  // connu, aucun « ⋯ ».
-  const moreItems = (ligne: RailTreeNode) => {
-    const cible = { chemin: ligne.id, nom: ligne.label, genre: genres.get(ligne.id) }
-    if (!deplacement.arbre.mobile(ligne.id)) return cible.genre === undefined ? undefined : gestes.exportPour(cible)
-    return [...deplacement.itemsPour(cible), ...gestes.itemsPour(cible)]
-  }
 
   return (
     <>
@@ -111,20 +109,23 @@ function SectionDuRail({ section, handle, prefixe, plis, creation, gestes, depli
       />
       {section.invite && <p className="oto-sr-only">{SECTIONS_INVITEES.invite(section.titre)}</p>}
       {/* La liste porte le nom de sa section, comme le navigateur d'arbre qu'elle remplace. */}
-      <RailTree as={LigneDuRail} id={idDeLArbre} hidden={replie} aria-label={section.titre} nodes={lignes} addItems={addItems} moreItems={moreItems} />
+      <RailTree as={LigneDuRail} id={idDeLArbre} hidden={replie} aria-label={section.titre} nodes={lignes} {...menus} />
     </>
   )
 }
 
-type ListeProps = Omit<SectionProps, "section" | "plis" | "creation" | "gestes" | "depliage" | "deplacement" | "genres"> & {
+type ListeProps = Omit<SectionProps, "section" | "plis" | "creation" | "menus" | "depliage"> & {
   sections: SectionCle[]
   arbre: TreeNode[]
   equipes: EquipeDuRail[]
   /** Un nœud créé, montré avant la relecture de l'arbre (AC-c2). */
   montrer: (noeud: TreeNode) => void
+  /** Les lignes des sections, et les favoris que sert l'arbre (absents : ni favoris, ni « Ajouter aux favoris »). */
+  lignes: LigneDeLArbre[]
+  favoris?: string[]
 }
 
-function ListeDesSections({ sections, arbre, equipes, handle, prefixe, montrer, administre }: ListeProps) {
+function ListeDesSections({ sections, arbre, equipes, handle, prefixe, montrer, administre, lignes, favoris: servis }: ListeProps) {
   const chemin = useAdresseCourante(prefixe)
   const plis = useRailFolds()
   // La section de la page ouverte se déplie à chaque navigation, d'où qu'elle vienne (adresse ouverte, rechargement,
@@ -144,6 +145,48 @@ function ListeDesSections({ sections, arbre, equipes, handle, prefixe, montrer, 
   const genres = useMemo(() => new Map(aplatir(arbre).map((noeud) => [noeud.path, noeud.kind])), [arbre])
   const titres = useMemo(() => titresParChemin(arbre), [arbre])
   const deposer = (chemin: string, fichier: File) => creation.deposer({ nom: titres.get(chemin) ?? chemin, parent: chemin }, fichier)
+  const favoris = useFavoris()?.favoris ?? servis ?? []
+  const geste = useGesteDeFavori()
+  const garder = servis === undefined ? undefined : geste.garder
+  const dossier = useDossierSeul(arbre, prefixe)
+  const seule = lignes.find((ligne) => ligne.chemin === dossier.chemin)
+  /** La section et les ancêtres d'une ligne dépliés, pour qu'elle puisse prendre le focus. */
+  const deplierJusqua = (depuis: LigneDeLArbre) => {
+    const pli = pliDeLAdresse(sections, prefixe, `${prefixe}${depuis.chemin}`)
+    if (pli !== null) unfold(pli)
+    for (const ancetre of lignes.filter((ligne) => depuis.chemin.startsWith(`${ligne.chemin}/`))) depliage.basculer(ancetre.chemin, true)
+  }
+  /** Tout le rail, la ligne du dossier dépliée jusqu'à elle : elle reprend le focus. */
+  const toutAfficher = (depuis: LigneDeLArbre) => {
+    deplierJusqua(depuis)
+    dossier.toutAfficher()
+  }
+  const favorisMontres = favoris.flatMap((garde) => lignes.find((ligne) => ligne.chemin === garde) ?? [])
+  const retirer = (ligne: LigneDeLArbre) => {
+    // Le dernier emporte la section : sa ligne de l'arbre prend le focus.
+    if (favorisMontres.length === 1) deplierJusqua(ligne)
+    void geste.garder({ chemin: ligne.chemin, nom: ligne.titre }, false)
+  }
+  const menus: MenusDesLignes = {
+    // Chaque ligne crée sous elle, Contexte compris (fiche D110 a) ; le titre de la section, à la racine de l'espace.
+    addItems: (ligne) => creation.itemsPour({ nom: ligne.label, parent: ligne.id, sousUneProcedure: genres.get(ligne.id) === "procedure" }),
+    // Le « ⋯ » d'une ligne : ses favoris et « N'afficher que ce dossier », puis, si elle se déplace (AC-b8), « Déplacer »,
+    // « Monter », « Descendre » (AC-b7, AC-b9), « Dupliquer », le téléchargement et « Supprimer » (AC-b10, AC-b11,
+    // E10-S01). Plus de « Renommer » : le titre s'écrit dans la page (AC-a1). Un Contexte n'a, de ces gestes, que
+    // « Télécharger en .md » (HN-E10S01-24) ; une ligne sans genre connu, aucun « ⋯ ».
+    moreItems: (ligne) => {
+      const cible = { chemin: ligne.id, nom: ligne.label, genre: genres.get(ligne.id) }
+      const mobile = deplacement.arbre.mobile(ligne.id)
+      if (!mobile && cible.genre === undefined) return undefined
+      const enTete = itemsDuFavori({
+        favori: favoris.includes(ligne.id),
+        garder: garder && ((favori) => void garder(cible, favori)),
+        isoler: ligne.children?.length ? () => dossier.isoler(ligne.id) : undefined,
+      })
+      const suite = mobile ? [...deplacement.itemsPour(cible), ...gestes.itemsPour(cible)] : gestes.exportPour(cible)
+      return enTete.length > 0 ? [...enTete, { separator: true }, ...suite] : suite
+    },
+  }
   const idDesInvitees = useId()
   const invitees = sections.filter((section) => section.invite)
   const rendre = (section: SectionCle) => (
@@ -154,29 +197,41 @@ function ListeDesSections({ sections, arbre, equipes, handle, prefixe, montrer, 
       prefixe={prefixe}
       plis={plis}
       creation={creation}
-      gestes={gestes}
+      menus={menus}
       depliage={depliage}
-      deplacement={deplacement}
-      genres={genres}
       administre={administre}
     />
   )
+  const toutesLesSections = (
+    <>
+      {sections.filter((section) => !section.invite).map(rendre)}
+      {invitees.length > 0 && (
+        // Un groupe nommé par son intertitre : ni pli, ni « + », ni survol ; il coiffe les sections, il n'en est pas une.
+        <div role="group" aria-labelledby={idDesInvitees}>
+          <p id={idDesInvitees} className="oto-rail-group">
+            {SECTIONS_INVITEES.titre}
+          </p>
+          {invitees.map(rendre)}
+        </div>
+      )}
+    </>
+  )
   return (
     <DeplierAuClic.Provider value={depliage.deplier}>
+      {seule ? (
+        <BarreDuDossier key={seule.chemin} ligne={seule} prefixe={prefixe} addItems={menus.addItems({ id: seule.chemin, label: seule.titre })} toutAfficher={() => toutAfficher(seule)} prendreLeFocus={dossier.parGeste} />
+      ) : (
+        <FavorisDuRail lignes={favorisMontres} prefixe={prefixe} retirer={retirer} isoler={dossier.isoler} />
+      )}
       <DeposerSurLeRail.Provider value={deposer}>
         <GlisserDansLeRail.Provider value={deplacement.glisser}>
-          {sections.filter((section) => !section.invite).map(rendre)}
-          {invitees.length > 0 && (
-            // Un groupe nommé par son intertitre : ni pli, ni « + », ni survol ; il coiffe les sections, il n'en est pas une.
-            <div role="group" aria-labelledby={idDesInvitees}>
-              <p id={idDesInvitees} className="oto-rail-group">
-                {SECTIONS_INVITEES.titre}
-              </p>
-              {invitees.map(rendre)}
-            </div>
-          )}
+          {seule ? <RailTree as={LigneDuRail} aria-label={seule.titre} nodes={versArbreDuRail(seule.noeud.enfants ?? [], { prefixe, chemin, section: seule.section, depliage })} {...menus} /> : toutesLesSections}
         </GlisserDansLeRail.Provider>
       </DeposerSurLeRail.Provider>
+      <p role="status" className="oto-sr-only">
+        {seule && dossier.parGeste ? DOSSIER_SEUL.annonce(seule.titre) : geste.annonce}
+      </p>
+      {geste.refus && <Alert tone="fail">{geste.refus}</Alert>}
       {creation.retour}
       {gestes.retour}
       {deplacement.retour}
@@ -193,6 +248,8 @@ export type SectionsDuRailProps = {
   prefixe: string
   /** L'arbre coupé à 5 000 nœuds (`visibleTree`), dit sous les sections. */
   tronque?: boolean
+  /** Les chemins des favoris de la personne (`favorites` de `visibleTree`) ; absents, ni favoris ni « Ajouter aux favoris ». */
+  favoris?: string[]
   /** `isOrgAdmin` de l'identité : le « ⋯ » d'une équipe propose de la supprimer, Tout le monde règle ses droits ; absent, non. */
   administre?: boolean
   /** Les slugs des équipes de la personne : les autres équipes, après « Privé », sous « Partagé avec vous » ; absents, le rail d'avant. */
@@ -200,15 +257,18 @@ export type SectionsDuRailProps = {
 }
 
 /** Les sections de l'arbre : Tout le monde, une par équipe, Perso ; chacune ouverte par son Contexte. */
-export function SectionsDuRail({ arbre: servi, equipes, handle, prefixe, tronque = false, administre = false, equipesDeLaPersonne }: SectionsDuRailProps) {
+export function SectionsDuRail({ arbre: servi, equipes, handle, prefixe, tronque = false, administre = false, equipesDeLaPersonne, favoris }: SectionsDuRailProps) {
   const { montre: arbre, ajouter } = useArbreAvecLesCreations(servi)
-  const sections = sectionsDeLArbre(arbre, equipes, handle, equipesDeLaPersonne)
+  const sections = useMemo(() => sectionsDeLArbre(arbre, equipes, handle, equipesDeLaPersonne), [arbre, equipes, handle, equipesDeLaPersonne])
+  const lignes = useMemo(() => lignesDesSections(sections), [sections])
+  const chemins = useMemo(() => new Set(lignes.map((ligne) => ligne.chemin)), [lignes])
+  useAnnonceDesFavoris(favoris, chemins)
   // Un rail muet se lit comme un chargement sans fin (`first-team.tsx` d'oto-frontend) : une ligne le dit,
   // dans la classe des titres, qui lit les jetons du rail et s'efface quand il se réduit.
   if (sections.length === 0) return <p className="oto-rail-group">{ARBRE_VIDE}</p>
   return (
     <>
-      <ListeDesSections sections={sections} arbre={arbre} equipes={equipes} handle={handle} prefixe={prefixe} montrer={ajouter} administre={administre} />
+      <ListeDesSections sections={sections} arbre={arbre} equipes={equipes} handle={handle} prefixe={prefixe} montrer={ajouter} administre={administre} lignes={lignes} favoris={favoris} />
       {tronque && <Alert tone="review">{ARBRE_TRONQUE}</Alert>}
     </>
   )

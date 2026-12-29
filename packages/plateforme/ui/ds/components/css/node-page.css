@@ -6,6 +6,10 @@
 .oto-btn.oto-node-action { position: relative; padding-inline: var(--space-2); color: var(--mute); }
 .oto-btn.oto-node-action:hover:not(:disabled) { color: var(--ink); }
 .oto-btn.oto-node-action[aria-expanded="true"] { background: var(--hair); color: var(--ink); }
+/* L'étoile d'un favori, pleine, à l'accent ; son contour à l'accent de texte la détache du bureau dans les neuf teintes. */
+.oto .oto-node-star[aria-pressed="true"] { background: none; color: var(--primary); }
+.oto .oto-node-star[aria-pressed="true"]:hover { background: var(--hair); }
+.oto-node-star[aria-pressed="true"] svg { stroke: var(--primary-text); stroke-width: 12; }
 /* Un fil est non lu pour la personne : une pastille à l'accent, sur le glyphe ; le nom du bouton le dit aussi (jamais la couleur seule). L'accent (`--primary`) sur `--hair` ou le bureau tient 3:1 au moins, un élément d'interface (mesure de `blocks.css`, `.oto-bulle-compte`). */
 .oto-btn.oto-node-action[data-non-lu]::after {
   content: "";

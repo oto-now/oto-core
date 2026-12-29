@@ -50,7 +50,8 @@ export type EquipeDuRail = EquipeDeLArbre
 export type DonneesDuRail = {
   /** Le nom affiché et le logo de l'organisation (marque, E09-S01) ; `null` quand l'identité n'a pas été lue. */
   entreprise: { nom: string; logo: string | null } | null
-  arbre: Resultat<{ tree: TreeNode[]; truncated: boolean }>
+  /** `visibleTree` tel quel ; `favorites`, les chemins des favoris de la personne : absents, ni favoris ni étoile. */
+  arbre: Resultat<{ tree: TreeNode[]; truncated: boolean; favorites?: string[] }>
   equipes: Resultat<EquipeDuRail[]>
   /** L'espace de la personne, `private/<handle>` ; `null` sans profil. */
   handle: string | null

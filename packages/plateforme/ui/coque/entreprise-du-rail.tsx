@@ -9,6 +9,7 @@
 // adresse, où la session se reprend ; « Créer une organisation » la suit quand l'hôte donne sa page d'inscription, et
 // garde alors le bouton avec une seule organisation, sans quoi l'entrée n'aurait plus de place. Le logo de l'organisation
 // remplace le mark (E09-S01). Retiré : TanStack Query, le menu de l'entreprise.
+import type { ReactNode } from "react"
 import { CaretUpDown } from "@phosphor-icons/react/dist/csr/CaretUpDown"
 import { Plus } from "@phosphor-icons/react/dist/csr/Plus"
 import { AnimatedIcon } from "../ds/react/icon"
@@ -31,6 +32,8 @@ export type EntrepriseDuRailProps = {
   administre?: boolean
   /** Les organisations de la personne ; « Changer d'espace » ne se montre qu'à partir de deux qui ont une adresse. */
   organisations?: PersonOrganisation[]
+  /** La recherche, au bout de la ligne ; absente, rien. */
+  recherche?: ReactNode
 }
 
 /**
@@ -60,10 +63,10 @@ function menuDesEspaces(bascule: readonly PersonOrganisation[], inscription: str
 }
 
 /** Le bloc de l'organisation, lien vers l'accueil, et « Changer d'espace » à sa droite. */
-export function EntrepriseDuRail({ entreprise, adresses, organisations }: EntrepriseDuRailProps) {
+export function EntrepriseDuRail({ entreprise, adresses, organisations, recherche }: EntrepriseDuRailProps) {
   const { Lien, chemin, naviguer } = useHote()
   const nom = entreprise?.nom || "Oto"
-  const logo = entreprise ? <LogoDOrganisation nom={entreprise.nom} logo={entreprise.logo} taille={24} /> : <OtoMark size={24} />
+  const logo = entreprise ? <LogoDOrganisation nom={entreprise.nom} logo={entreprise.logo} taille={20} /> : <OtoMark size={20} />
   const joignables = (organisations ?? []).filter((organisation) => organisation.current || (organisation.href !== undefined ? organisation.href : organisation.host))
   const menu = menuDesEspaces(joignables.length > 1 ? joignables : [], adresses.inscription, naviguer)
   const { accueil } = adresses
@@ -87,6 +90,7 @@ export function EntrepriseDuRail({ entreprise, adresses, organisations }: Entrep
           items={menu}
         />
       )}
+      {recherche}
     </div>
   )
 }

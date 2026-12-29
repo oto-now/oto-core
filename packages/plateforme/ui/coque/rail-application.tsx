@@ -14,7 +14,8 @@
 // équipes et celles de la personne, relues avec lui. #221 : la ligne
 // « Accueil » part, le bloc de l'organisation y mène ; « Rechercher » suit ce bloc, hors de la zone qui défile ; le pied
 // porte « Connecteurs » (revenu le 03/12/2026, décidé par JB), puis la personne et son menu, où sont descendus les écrans
-// de l'organisation.
+// de l'organisation. 28/12/2026 (décidé par JB) : « Rechercher » se réduit à une loupe sur la ligne de l'organisation ; les
+// favoris de la personne ouvrent les sections, et un dossier peut s'y afficher seul.
 import { useCallback, useId, useRef, useState } from "react"
 import { List } from "@phosphor-icons/react/dist/csr/List"
 import { ErreurDeLecture } from "../components/erreur-de-lecture"
@@ -48,7 +49,7 @@ function ArbreDuRail({ arbre, equipes, handle, prefixe, enPanne, administre, equ
   if (equipes.error !== undefined) return <ErreurDeLecture titre={RAIL.arbreEnPanne} message={equipes.error} />
   return (
     <>
-      <SectionsDuRail arbre={arbre.data.tree} equipes={equipes.data} handle={handle} prefixe={prefixe} tronque={arbre.data.truncated} administre={administre} equipesDeLaPersonne={equipesDeLaPersonne} />
+      <SectionsDuRail arbre={arbre.data.tree} equipes={equipes.data} handle={handle} prefixe={prefixe} tronque={arbre.data.truncated} favoris={arbre.data.favorites} administre={administre} equipesDeLaPersonne={equipesDeLaPersonne} />
       <p role="status" className={enPanne ? "oto-rail-group" : "oto-sr-only"}>
         {enPanne ? RAIL.arbreNonActualise : ""}
       </p>
@@ -97,8 +98,7 @@ export function RailApplication({ entreprise, arbre: servi, equipes: equipesServ
         <AnimatedIcon as={List} size="sm" />
       </IconButton>
       <Rail id={idDuRail} open={tiroir.ouvert} onClose={tiroir.fermer}>
-        <EntrepriseDuRail entreprise={entreprise} adresses={adresses} organisations={organisations} />
-        <RechercheDuRail arbre={lu} handle={handle} adresses={adresses} administre={administre} />
+        <EntrepriseDuRail entreprise={entreprise} adresses={adresses} organisations={organisations} recherche={<RechercheDuRail compact arbre={lu} handle={handle} adresses={adresses} administre={administre} />} />
         <RailScroll>
           <ArbreDuRail arbre={arbre} equipes={equipes} handle={handle} prefixe={adresses.pages} enPanne={enPanne} administre={administre} equipesDeLaPersonne={equipesDeLaPersonne} />
         </RailScroll>

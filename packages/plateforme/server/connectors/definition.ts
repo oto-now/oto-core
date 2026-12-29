@@ -7,6 +7,9 @@
 // `credential`, `modes`) ou par plusieurs (`accesses`, à leur place) : chaque compte retient le sien. Aucun secret ici :
 // `auth` nomme des champs de `credential`, les valeurs viennent du compte à l'appel ; celles d'un consentement
 // (`oauth2_user`) viennent de la personne qui a consenti et de l'application OAuth de l'hôte.
+import type { ConnectorFileOutput } from "./file-output-type"
+
+export type { ConnectorFileOutput }
 
 /**
  * Qui sert un compte du connecteur, comme la fabrique l'écrit : `byo_user`, la clé d'une personne (un compte personnel) ;
@@ -398,30 +401,6 @@ export type ConnectorPagination = {
   readonly next: string
   readonly more?: string
   readonly maxPages: number
-}
-
-/**
- * Le fichier que rend une fonction (`connecteurs-et-comptes.md` § Fichiers rendus par un tiers), rangé en fichier en
- * transit de l'appelant, dont seul l'identifiant revient à l'assistant. `from` : où sont les octets, le corps de la
- * réponse (`body`), une adresse que porte la réponse JSON au chemin `path`, téléchargée aussitôt (`url`), un champ
- * encodé (`base64`, `base64url`), ou la réponse JSON elle-même, ou sa branche au chemin `path` facultatif, écrite en
- * JSON (`json`). `auth` (`url` seulement) : `account`, l'authentification du compte, vers l'origine de l'adresse de base
- * seulement ; `none` par défaut. `origin` (sous `account` seulement) : l'unique origine qui reçoit cette authentification
- * au téléchargement, à la place de celle de l'adresse de base (un tiers qui sert ses fichiers d'un autre hôte). `types` (hors `json`, dont le type est fixe) : extension → types MIME que le tiers peut
- * annoncer, le premier celui du paquet (`FILE_TYPES`). `name` : un en-tête (`Content-Disposition` selon la RFC 6266),
- * un champ, puis le gabarit sur les arguments requis, toujours là (seul, fini par `.json`, pour `json`). `maxBytes` :
- * 50 Mo au plus, et par défaut ; 4 Mo pour `json`. `fallbackEncoding` (`body`, `txt`, `csv` et `md` seulement) : l'encodage d'un
- * texte qui n'est pas de l'UTF-8, converti avant d'être rangé ; `maxBytes` vaut alors aussi pour le texte converti.
- */
-export type ConnectorFileOutput = {
-  readonly from: "body" | "url" | "base64" | "base64url" | "json" | "text"
-  readonly path?: string
-  readonly auth?: "none" | "account"
-  readonly origin?: string
-  readonly types?: { readonly [extension: string]: readonly string[] }
-  readonly name: { readonly header?: string; readonly path?: string; readonly template: string }
-  readonly maxBytes?: number
-  readonly fallbackEncoding?: "windows-1252"
 }
 
 export type ConnectorOutput = {

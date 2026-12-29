@@ -1,0 +1,4 @@
+## [2026-12-29] — Favoris, dossier affiché seul et menu resserré
+**Quoi :** chaque personne garde ses favoris en tête du menu (étoile de la page, « ⋯ » d'une ligne), dans son compte ; « N'afficher que ce dossier » réduit le menu à un dossier, dans ce navigateur ; les lignes passent de 28 à 24 px, la recherche devient une loupe sur la ligne de l'organisation, la palette s'ouvre sur les favoris.
+**Pourquoi :** dans une organisation aux nombreux dossiers, les mêmes contenus se cherchaient chaque jour dans tout l'arbre.
+**Fichiers :** `packages/plateforme/migrations/20261229191000_platform_favoris.sql`, `packages/plateforme/server/{node-favorites,nodes/tree}.ts`, `packages/plateforme/api/{nodes,handler}.ts`, `packages/plateforme/ui/coque/{favoris,favoris-du-rail,dossier-seul,lignes,sections-du-rail}`, `packages/plateforme/ui/noeud/etoile-du-noeud.tsx`, `packages/plateforme/ui/ds/app/islands.css`.
