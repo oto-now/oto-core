@@ -1,6 +1,6 @@
 /**
- * transit purge — retire, pour toutes les organisations de l'hôte, les fichiers en transit échus et les traces
- * d'effacement passé leurs 30 jours, puis les objets du stockage de tout fichier supprimé, joint ou en transit
+ * transit purge — retire, pour toutes les organisations de l'hôte, les fichiers en transit échus, les envois de fichier
+ * vers une page jamais confirmés au bout de 24 heures et les traces d'effacement passé leurs 30 jours, puis les objets du stockage de tout fichier supprimé, joint ou en transit
  * (`fichiers-et-stockage.md` § Fichier en transit ; § Durée de vie, duplication, purge), et les exports d'arborescence
  * échus (`expired-exports.mjs`). Sans elle, un fichier
  * échu ne part qu'à l'entrée en transit suivante de son organisation (`purge_transit_objects`), et jamais dans une
@@ -18,6 +18,13 @@ import { exportsPrefix, removeExpiredExports } from './expired-exports.mjs'
 import { mask, urlPassword } from './masking.mjs'
 import { sslOption } from './ssl-option.mjs'
 import { bucketObjects, STORAGE_VARIABLES, storageConfig, TRANSIT_PREFIX } from './storage.mjs'
+
+/**
+ * Un envoi vers une page jamais confirmé (`pending`) part après ce délai, le même que celui d'un fichier en transit. Une
+ * demande d'envoi de l'organisation l'emporte dès une heure (`purge_pending_files`) ; sans elle, il restait. Rien ne le
+ * cite ni ne le lit : un bloc ne s'écrit qu'une fois le fichier `ready`.
+ */
+const UNCONFIRMED = '24 hours'
 
 /** Entrées de la file lues, puis supprimées du stockage ensemble, comme `org delete`. */
 const BATCH = 8
@@ -58,7 +65,7 @@ function keysOf(entry) {
 
 /**
  * @typedef {{ list(prefix: string): Promise<string[]>, remove(key: string): Promise<void> }} Bucket
- * @typedef {{ files: number, traces: number, objects: number, exports: number, refused: string[], unlisted: string[], stopped: 'queue' | 'exports' | null }} TransitPurgeReport
+ * @typedef {{ files: number, unconfirmed: number, traces: number, objects: number, exports: number, refused: string[], unlisted: string[], stopped: 'queue' | 'exports' | null }} TransitPurgeReport
  */
 
 /**
@@ -173,19 +180,20 @@ async function purgeExports({ sql, store, only }) {
  * @returns {Promise<TransitPurgeReport>}
  */
 export async function purgeTransit({ sql, store, from = randomUUID(), only }) {
-  const { files, traces, started } = await sql.begin(async (tx) => {
+  const { files, unconfirmed, traces, started } = await sql.begin(async (tx) => {
     const bound = only === undefined ? tx`` : tx`and org_id in ${tx(only)}`
     // La file lue d'abord : sans sa migration, la transaction échoue ici et ne supprime aucune ligne.
     const [queue] = await tx`select now()::text as started from (select count(*) from platform.file_removals) as waiting`
     const erased = await tx`delete from platform.erased_files where keep_until <= now() ${bound}`
     // Le prédicat de `purge_transit_files`, pour toutes les organisations ; `pending` compris (un envoi jamais confirmé).
     const expired = await tx`delete from platform.files where node_id is null and expires_at <= now() ${bound}`
-    return { files: expired.count, traces: erased.count, started: queue.started }
+    const abandoned = await tx`delete from platform.files where node_id is not null and status = 'pending' and created_at <= now() - ${UNCONFIRMED}::interval ${bound}`
+    return { files: expired.count, unconfirmed: abandoned.count, traces: erased.count, started: queue.started }
   })
   const drained = await drainRemovals({ sql, store, only }, started, from)
-  if (drained.stopped) return { files, traces, objects: drained.objects, exports: 0, refused: drained.refused, unlisted: [], stopped: 'queue' }
+  if (drained.stopped) return { files, unconfirmed, traces, objects: drained.objects, exports: 0, refused: drained.refused, unlisted: [], stopped: 'queue' }
   const { exports, refused, unlisted, stopped } = await purgeExports({ sql, store, only })
-  return { files, traces, objects: drained.objects, exports, refused: [...drained.refused, ...refused], unlisted, stopped: stopped ? 'exports' : null }
+  return { files, unconfirmed, traces, objects: drained.objects, exports, refused: [...drained.refused, ...refused], unlisted, stopped: stopped ? 'exports' : null }
 }
 
 /**
@@ -222,7 +230,7 @@ export async function transitPurgeCommand({ dbUrl, env, print, printError, conne
   const sql = connect(dbUrl, { max: 1, ...sslOption(dbUrl), connection: { application_name: 'oto-platform transit purge' } })
   try {
     const report = await purgeTransit({ sql, store: bucket, only })
-    print(`transit purge : ${report.files} fichier(s) en transit échu(s) retiré(s), ${report.traces} trace(s) d'effacement de plus de 30 jours, ${report.objects} objet(s) de fichiers supprimés partis du stockage, ${report.exports} export(s) échu(s) retiré(s).`)
+    print(`transit purge : ${report.files} fichier(s) en transit échu(s) retiré(s), ${report.unconfirmed} envoi(s) de fichier jamais confirmé(s), ${report.traces} trace(s) d'effacement de plus de 30 jours, ${report.objects} objet(s) de fichiers supprimés partis du stockage, ${report.exports} export(s) échu(s) retiré(s).`)
     if (report.unlisted.length > 0) printError(`transit purge : exports que le stockage a refusé de lister, repris à la passe suivante : ${report.unlisted.join(', ')}${report.stopped === 'exports' ? ` ; purge des exports arrêtée après ${REFUSED_IN_A_ROW_MAX} refus de suite, les autres organisations attendent la passe suivante` : ''}`)
     if (report.refused.length === 0) return report.unlisted.length === 0 ? 0 : 1
     printError(`transit purge : ${report.refused.length} objet(s) que le stockage a refusé de supprimer, repris à la passe suivante : ${report.refused.join(', ')}${report.stopped === 'queue' ? ` ; passe arrêtée après ${REFUSED_IN_A_ROW_MAX} lots de suite entièrement refusés, le reste de la file et les exports attendent la suivante` : ''}`)
