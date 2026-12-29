@@ -70,7 +70,7 @@ Avant, déplacer une base d'une organisation à l'autre passait par l'assistant,
 - **Aucune borne** : la base compte, aucune ligne n'est chargée, un tableau de plus de 5 000 lignes compris. `node.count` rend aussi le nombre de liens cassés, sauf quand le contrôle d'un grand arbre ne tient pas dans un appel, ce que la réponse dit.
 - `node.count` compte la racine elle-même et ce que la personne lit : un écart peut venir d'un contenu qu'elle ne voit pas, d'un nœud refusé ou de pages déjà là, que le rapport d'import nomme.
 - Un Contexte compte comme une page. Un fichier cité par deux pages y compte deux fois : l'import en fait deux copies.
-- `node.check` lit toutes les lignes d'un tableau, page par page, et un arbre de toute taille : il rend la main après 30 s, avec `continue_from`. `node.tree` n'a plus de borne non plus.
+- `node.check` lit toutes les lignes d'un tableau, page par page, et un arbre de toute taille : il rend la main après 30 s ou à 2 000 problèmes, avec `continue_from`. Les chemins cités se vérifient par lots, pour une mémoire bornée. Le temps se regarde à chaque page de lignes : un tableau commencé en cours d'appel se relit en entier par le suivant, et celui qui ne tient pas dans un appel à lui seul est lu en partie, ce que la réponse dit (`partial`, avec le nombre de lignes lues). `node.tree` n'a plus de borne non plus.
 - **Hors du relevé** : les sommes de colonnes et l'empreinte des fichiers. Une cellule changée sans être vidée ne s'y voit pas.
 
 ### Grands volumes : mesures du 24/12/2026
