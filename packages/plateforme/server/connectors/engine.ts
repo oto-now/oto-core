@@ -32,7 +32,7 @@ import { consumeSent, uploadOf, type TransitFiles, type Upload } from "./multipa
 import { shaped } from "./output"
 import { serviceAccountLevel } from "./service-account"
 import { watchSession } from "./session-transport"
-import { connectorHeaders, resolveAddress, type AddressSpec } from "./settings"
+import { connectorHeaders, querySettingPairs, resolveAddress, type AddressSpec } from "./settings"
 import { valueAt } from "./value-at"
 import { withDoubt } from "./write-doubt"
 
@@ -192,7 +192,7 @@ async function uploadFor(fn: ConnectorFunctionDefinition, call: DescribedCall, a
 
 /**
  * La requête d'une page, composée des seuls arguments donnés ; l'authentification en dernier, rien ne la remplace ;
- * `sending` : le compte (clé du rythme), pour une fonction qui compose un message, ce message, posé au corps à `at`
+ * `sending` : le compte (clé du rythme), les en-têtes et les paires de query pris de ses réglages, pour une fonction qui compose un message, ce message, posé au corps à `at`
  * (`message-call.ts`), et, pour une fonction qui envoie des fichiers, le corps multipart déjà encodé,
  * à la place du corps JSON.
  */
@@ -200,7 +200,7 @@ function buildRequest(
   prepared: PreparedFunction,
   args: Record<string, unknown>,
   signature: Signature,
-  sending: { accountId: string; headers: Record<string, string>; upload: Upload | null; message: SentMessage | null },
+  sending: { accountId: string; headers: Record<string, string>; querySettings: [string, string][]; upload: Upload | null; message: SentMessage | null },
 ): ApiRequest {
   const { accountId, upload, message } = sending
   const { connector, fn } = prepared
@@ -215,7 +215,7 @@ function buildRequest(
   for (const [name, value] of Object.entries(spec.constants?.headers ?? {})) setHeader(name, value)
   for (const [name, argument] of Object.entries(spec.headers)) if (args[argument] !== undefined) setHeader(name, asText(placed(argument)))
   for (const [name, value] of Object.entries(signature.headers)) setHeader(name, value)
-  const query: [string, string][] = Object.entries(spec.constants?.query ?? {}).map(([name, value]) => [name, String(value)])
+  const query: [string, string][] = [...Object.entries(spec.constants?.query ?? {}).map(([name, value]): [string, string] => [name, String(value)]), ...sending.querySettings]
   for (const [name, argument] of Object.entries(spec.query)) {
     if (args[argument] === undefined) continue
     const value = placed(argument)
@@ -305,7 +305,7 @@ export async function executeDescribed(
   const fetcherFor = (guarded: boolean): Fetch => (prepared.guarded ? guardedFetch() : (call.fetcher ?? (guarded ? guardedFetch() : (input, init) => fetch(input, init))))
   const identity = connector.accountIdentity && credential.linkedId !== undefined ? { name: connector.accountIdentity.name, value: credential.linkedId } : undefined
   const address = resolveAddress(prepared.address, credential.settings, connector.settings ?? [], identity)
-  const headers = connectorHeaders(connector, credential.settings)
+  const fromSettings = { headers: connectorHeaders(connector, credential.settings), querySettings: querySettingPairs(connector, fn, credential.settings) }
   const api: ConnectorApi = { ...prepared.api, baseUrl: address.url }
   const signer: Signer = { auth: prepared.auth, definition: connector, credential, accountId: call.accountId, fetcherFor, base: address }
   const pagination = fn.pagination
@@ -319,7 +319,7 @@ export async function executeDescribed(
       let signature: Signature = { headers: {}, query: [] }
       const built = (signed: Signature) => {
         signature = signed
-        return buildRequest(prepared, pageArgs, signature, { accountId: call.accountId, headers, upload, message })
+        return buildRequest(prepared, pageArgs, signature, { accountId: call.accountId, ...fromSettings, upload, message })
       }
       // Après un 401, une signature neuve, ou aucune (`null`) : le 401 se rend tel quel.
       const resign: Resign | undefined = renewsOnUnauthorized(prepared.auth) ? async () => resignature(signer).then((signed) => signed && built(signed)) : undefined

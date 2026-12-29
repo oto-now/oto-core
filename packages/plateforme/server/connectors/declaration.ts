@@ -40,7 +40,7 @@ import { identityProblem, probeProblem } from "./probe-declaration"
 import { withServerOnly, type ServerOnlyOption } from "./server-only"
 import { ownSessionProblem } from "./session-login"
 import { signalProblem } from "./signal-declaration"
-import { baseAddress, headersProblem, settingProblem } from "./settings"
+import { baseAddress, headersProblem, querySettingsProblem, settingProblem } from "./settings"
 
 /** La contrainte de `platform.connectors.name`. */
 const CONNECTOR_NAME = /^[a-z][a-z0-9_]{0,39}$/
@@ -305,7 +305,7 @@ export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<
     const cursor = cursorArgument(fn)
     const later =
       functionKeysProblem(fn) ??
-      firstAccessProblem(prepared, ({ access, auth }) => requestProblem(access.view, fn, auth)) ??
+      firstAccessProblem(prepared, ({ access, auth }) => requestProblem(access.view, fn, auth) ?? querySettingsProblem(access.view, fn, auth.kind === "query" ? auth.param : null)) ??
       (typeof cursor === "object" && cursor !== null ? cursor.problem : null) ??
       controlsProblem(fn) ??
       firstAccessProblem(prepared, ({ auth }) => functionScopesProblem(fn, levelsOf(auth))) ??
