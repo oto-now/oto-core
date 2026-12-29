@@ -62,14 +62,30 @@ export function accessProblem(access: AccessView, problem: string | null): strin
 /** Vrai pour un connecteur déclaré à plusieurs accès. */
 export const hasAccesses = (declared: DeclaredConnector): boolean => declared.definition.accesses !== undefined
 
-/** La phrase qui nomme les accès d'un connecteur : « service_account (Service account of the organization), … ». */
-const accessList = (declared: DeclaredConnector): string => declared.accesses.map((access) => `${access.name} (${access.label})`).join(", ")
+/** Le refus d'un connecteur `oauth2_user` dont l'hôte n'a pas fourni l'application OAuth (`registerConnectors`). */
+export function applicationMissing(label: string): PlatformError {
+  console.error(`[platform] connector ${label}: no OAuth application given to registerConnectors`)
+  return new PlatformError("not_enabled", `Connecting ${label} needs the OAuth application of this application, which is not configured. Ask whoever runs this application to configure it.`)
+}
+
+/**
+ * Vrai pour l'accès à consentement d'un connecteur partagé dont l'hôte n'a pas fourni l'application OAuth : personne ne
+ * peut s'y connecter. Un connecteur privé tient la sienne en base (`applicationGap`) : ne pas la juger ici.
+ */
+export const lacksApplication = (access: DeclaredAccess): boolean => access.auth.kind === "user_consent" && access.application === null
+
+/** Les accès par lesquels quelqu'un peut se connecter : tous, sauf ceux d'un connecteur partagé sans leur application. */
+export const openAccesses = (declared: DeclaredConnector, shared: boolean): DeclaredAccess[] => declared.accesses.filter((access) => !shared || !lacksApplication(access))
+
+/** La phrase qui nomme des accès d'un connecteur : « service_account (Service account of the organization), … ». */
+const accessList = (accesses: readonly DeclaredAccess[]): string => accesses.map((access) => `${access.name} (${access.label})`).join(", ")
 
 /**
  * L'accès qu'une saisie nomme (création d'un compte, consentement, sonde à blanc) : exigé et déclaré pour un connecteur
  * à plusieurs accès, refusé pour un connecteur à un seul ; jamais un accès par défaut (`invalid_arguments`, `access`).
+ * `offered` : ceux que le refus nomme (`openAccesses`), à défaut tous.
  */
-export function requestedAccess(declared: DeclaredConnector, given: string | undefined): DeclaredAccess {
+export function requestedAccess(declared: DeclaredConnector, given: string | undefined, offered: readonly DeclaredAccess[] = declared.accesses): DeclaredAccess {
   const { name, label } = declared.definition
   if (!hasAccesses(declared)) {
     if (given !== undefined) throw new PlatformError("invalid_arguments", `${label} opens by a single access: access is not given.`, { reason: "access" })
@@ -78,7 +94,7 @@ export function requestedAccess(declared: DeclaredConnector, given: string | und
   const found = given === undefined ? null : declared.accesses.find((access) => access.name === given)
   if (found) return found
   const said = given === undefined ? `${label} opens by several accesses: name one` : `${label} has no access ${given}`
-  throw new PlatformError("invalid_arguments", `${said} (${accessList(declared)}).`, { reason: "access", connector: name, accesses: declared.accesses.map((access) => access.name) })
+  throw new PlatformError("invalid_arguments", `${said} (${accessList(offered)}).`, { reason: "access", connector: name, accesses: offered.map((access) => access.name) })
 }
 
 /**
@@ -95,7 +111,7 @@ export function accountAccess(declared: DeclaredConnector, account: { label: str
   console.error(`[platform] connector ${name}: an account retains access ${wanted ?? "none"}, which the declaration does not match`)
   const said =
     wanted === null
-      ? `Account « ${account.label} » does not say by which access it opens, and ${label} opens by several (${accessList(declared)})`
+      ? `Account « ${account.label} » does not say by which access it opens, and ${label} opens by several (${accessList(declared.accesses)})`
       : `Account « ${account.label} » opens by access ${wanted}, which ${label} no longer declares`
   throw new PlatformError("not_enabled", `${said}. Connect another account of ${label}.`, { reason: "access" })
 }

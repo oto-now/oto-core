@@ -21,7 +21,7 @@ import { applicationIn, connectorApplicationStates, openConnectorApplication, ty
 import { isConsentBinding } from "../private-connectors/binding"
 import { connectorScopeFor, servedPrivateConnectors } from "../private-connectors/served"
 import type { Tx } from "../sql"
-import { accountAccess } from "./accesses"
+import { accountAccess, applicationMissing, lacksApplication } from "./accesses"
 import { formOwnerKinds } from "./account-owners"
 import { takenBackGuard } from "./account-changes"
 import type { AccountOwner } from "./account-rows"
@@ -30,7 +30,7 @@ import { requiredFields, type AccountCredential, type ConsentApplication, type C
 import { accountMode } from "./modes"
 import { accountMarker, keyRefuser, type CredentialUse, type MarkRemedy } from "./account-marker"
 import type { ConnectWhere } from "./connect-link"
-import { applicationMissing, applicationUnavailable, reconnectRefuser, reconnectSaid } from "./consent-accounts"
+import { applicationUnavailable, reconnectRefuser, reconnectSaid } from "./consent-accounts"
 import { accountFieldNames, hostFieldsOf, readHostFields } from "./host-fields"
 import { linkedIdOf } from "./linked-id"
 import { forgetAfterEntry, requireUnmarkedSession } from "./session-login"
@@ -168,7 +168,10 @@ export async function setAccountSecret(db: PlatformDb, identity: Identity, input
  * base, sans rôle exigé : aucun secret n'y figure. Les connecteurs privés d'une organisation : `orgConnectorAccountForms`.
  */
 export function connectorAccountForms(): ConnectorAccountForm[] {
-  return declaredConnectors().flatMap((declared) => connectorForms(declared.definition.name, declared))
+  return declaredConnectors().flatMap((declared) => {
+    const closed = declared.accesses.filter(lacksApplication).map(({ name }) => name)
+    return connectorForms(declared.definition.name, declared).map((form) => (closed.includes(form.access?.name ?? null) ? { ...form, ready: false as const } : form))
+  })
 }
 
 /**
@@ -193,8 +196,7 @@ export function connectorForms(connector: string, declared: DeclaredConnector | 
       if (ownerKinds.length === 0) return []
       return [
         {
-          connector,
-          label: definition.label,
+          connector, label: definition.label,
           ...(name !== null && accessLabel !== null ? { access: { name, label: accessLabel } } : {}),
           consent: definition.auth.kind === "oauth2_user", ...(consentNotice ? { consentNotice } : {}), ...(auth.kind === "user_consent" && auth.revoke !== null ? { revocable: true as const } : {}),
           ...(definition.accountIdentity ? { hosted: { ready: hostedLinks !== null } } : {}),

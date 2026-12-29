@@ -19,7 +19,7 @@ import type { Identity } from "../identity"
 import { orgLimits } from "../limits"
 import { applicationGap, type ApplicationGap } from "../private-connectors/application"
 import { connectorScopeFor } from "../private-connectors/served"
-import { hasAccesses, requestedAccess } from "./accesses"
+import { applicationMissing, hasAccesses, lacksApplication, openAccesses, requestedAccess } from "./accesses"
 import { admittedOwnerKinds, formOwnerKinds, type OwnerKind } from "./account-owners"
 import type { AccountOwner } from "./account-rows"
 import { requireActivable } from "./activations"
@@ -102,16 +102,19 @@ export function connectionUrl(
 }
 
 /**
- * L'accès par lequel se connecter : celui que la saisie nomme (refusé nommément s'il n'existe pas), sinon le seul, sinon
- * celui à consentement (un seul geste chez le tiers), sinon le premier déclaré. `null` : un connecteur non déclaré
- * (simulé), qui n'a ni clé ni consentement.
+ * L'accès par lequel se connecter, parmi ceux qui sont ouverts (`openAccesses`) : celui que la saisie nomme (refusé
+ * nommément s'il n'existe pas), sinon celui à consentement (un seul geste chez le tiers), sinon le premier déclaré.
+ * Aucun, ou celui que la saisie nomme sans son application OAuth : refusé (`applicationMissing`), jamais une adresse où
+ * personne ne pourrait se connecter. `null` : un connecteur non déclaré (simulé), qui n'a ni clé ni consentement.
  */
 export function connectAccess(connector: string, access?: string | null, scope: ConnectorScope = instanceScope): DeclaredAccess | null {
   const declared = scope.declared(connector)
   if (!declared) return null
-  if (access) return requestedAccess(declared, access)
-  if (declared.accesses.length === 1) return declared.accesses[0]
-  return declared.accesses.find((candidate) => candidate.auth.kind === "user_consent") ?? declared.accesses[0]
+  const shared = scope.secretOrigin(connector) === null
+  const open = openAccesses(declared, shared)
+  const chosen = access ? requestedAccess(declared, access, open) : (open.find((candidate) => candidate.auth.kind === "user_consent") ?? open.at(0))
+  if (!chosen || (shared && lacksApplication(chosen))) throw applicationMissing(declared.definition.label)
+  return chosen
 }
 
 /** Le geste d'un accès quand le connecteur est ouvert : consentement, branchement hébergé, sinon la saisie d'un compte. */
@@ -124,14 +127,14 @@ export function gestureOf(connector: string, access: DeclaredAccess | null): Exc
 
 /**
  * Les accès d'un connecteur à plusieurs accès offerts au choix, chacun avec le geste qui l'ouvre quand le connecteur
- * est ouvert, sauf `except` (celui que l'adresse nomme déjà) : la page
+ * est ouvert, sauf `except` (celui que l'adresse nomme déjà) et ceux où personne ne peut se connecter (`openAccesses`) : la page
  * les propose à côté de son geste, et le refus d'un appel sans compte les nomme. Vide pour un connecteur à un seul accès
  * ou non déclaré. Rien n'en est cru : l'accès choisi revient par l'adresse, revérifié (`connectAccess`).
  */
 export function accessChoices(connector: string, except: string | null = null, scope: ConnectorScope = instanceScope): ConnectAccessChoice[] {
   const declared = scope.declared(connector)
   if (!declared || !hasAccesses(declared)) return []
-  return declared.accesses.flatMap((access) =>
+  return openAccesses(declared, scope.secretOrigin(connector) === null).flatMap((access) =>
     access.name === null || access.label === null || access.name === except ? [] : [{ name: access.name, label: access.label, gesture: gestureOf(connector, access) }],
   )
 }

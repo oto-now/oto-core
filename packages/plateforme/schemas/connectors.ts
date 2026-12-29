@@ -553,6 +553,11 @@ export type ConnectorAccountForm = {
   /** Vrai pour un connecteur `oauth2_user` : ni champ ni réglage, chacun y connecte son compte par son consentement. */
   consent?: boolean
   /**
+   * `false` pour le consentement d'un connecteur partagé dont l'hôte n'a pas fourni l'application OAuth : personne ne peut
+   * s'y connecter, l'écran ne le propose pas. Absent pour tout autre.
+   */
+  ready?: false
+  /**
    * Pour un connecteur privé à consentement, l'état de l'application OAuth qu'un administrateur enregistre ; absent pour
    * tout autre. `missing` (jamais enregistrée) et `stale` (à ressaisir) : personne ne peut s'y connecter pour l'instant.
    */

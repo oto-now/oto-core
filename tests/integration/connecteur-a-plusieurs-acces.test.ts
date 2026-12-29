@@ -190,6 +190,30 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(tier.sent).toEqual([])
   })
 
+  it("should never send anyone to a sign-in whose OAuth application the host does not give", async () => {
+    registerConnectors([twoAccessConnector(CONNECTOR)])
+    try {
+      const [ada, lea] = [person("ada"), person("lea")]
+      const step = (query: Record<string, string>) => connectionStep(ada.db, ada.identity, { connector: CONNECTOR, ...query }, { origin: origin() })
+      const direct = await step({})
+      expect([direct.kind, "access" in direct ? direct.access : null, "others" in direct]).toEqual(["key", { name: SERVICE, label: "Service account of the organization" }, false])
+      // Un lien déjà envoyé vers cette connexion mène à l'accès ouvert.
+      expect(await step({ access: SIGN_IN })).toEqual(direct)
+      // Un vrai lien porte aussi l'espace de cette connexion (« me »), que la clé de l'organisation n'admet pas : il
+      // s'écarte avec elle. L'administrateur arrive sur la clé, un membre sur la page qui dit à qui la demander.
+      expect(await step({ access: SIGN_IN, space: "me" })).toEqual(direct)
+      const asked = await connectionStep(lea.db, lea.identity, { connector: CONNECTOR, access: SIGN_IN, space: "me" }, { origin: origin() })
+      expect([asked.kind, "space" in asked ? asked.space : null, "administrators" in asked ? asked.administrators?.length : 0]).toEqual(["ask_admin", "org", 1])
+      const refused = await refusal(callFunction(lea.db, lea.identity, { function: `${CONNECTOR}.list_contacts` }, { origin: origin() }))
+      expect([refused.code, refused.details?.gesture, refused.details?.access]).toEqual(["not_enabled", "key", SERVICE])
+      expect(refused.message).not.toContain(SIGN_IN)
+      const connect = await callFunction(ada.db, ada.identity, { function: "connector.connect", arguments: { connector: CONNECTOR } }, { origin: origin() })
+      expect(connect).toMatchObject({ result: { gesture: "key", access: SERVICE } })
+    } finally {
+      register()
+    }
+  })
+
   it("should create an account of the organisation by the service account, retain its access, take its key and sign a call by an exchanged assertion", async () => {
     const ada = person("ada")
     const label = `Crm ${hex(3)}`

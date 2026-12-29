@@ -65,6 +65,34 @@ describe("etatDuCompte, an account its private connector no longer serves, or wh
   })
 })
 
+describe("etatDuCompte, a sign-in whose OAuth application the host does not give", () => {
+  const FERME: ConnectorAccountForm = { ...CONSENTEMENT, ready: false }
+  const jamais = { fields: [], updatedAt: null }
+  const refus = { reason: "credential_rejected", at: "2026-11-05T09:00:00.000Z" } as const
+  const dit = (champs: Partial<AccountView>) => {
+    const { mot, precision, geste } = etatDuCompte(compte({ connector: "microsoft", ...champs }), FERME, MOI)
+    return [mot, precision, geste]
+  }
+  const INDISPONIBLE = "La connexion à cet outil n'est pas disponible pour le moment."
+
+  it("should offer no gesture on an account to reconnect, its owner's or another's", () => {
+    expect(dit({ owner: A_MOI, status: "error" })).toEqual(["À reconnecter", INDISPONIBLE, null])
+    expect(dit({ owner: A_MOI, mark: refus })).toEqual(["À reconnecter", INDISPONIBLE, null])
+    expect(dit({ owner: A_PAUL, status: "error", viewerLevel: "read" })).toEqual(["À reconnecter", INDISPONIBLE, null])
+  })
+
+  it("should offer no gesture on an account never connected, its owner's or another's", () => {
+    expect(dit({ owner: A_MOI, secret: jamais })).toEqual(["À terminer", INDISPONIBLE, null])
+    expect(dit({ owner: A_PAUL, secret: jamais, viewerLevel: "read" })).toEqual(["À terminer", INDISPONIBLE, null])
+  })
+
+  it("should leave as it is an account that has nothing to repair", () => {
+    const sain = { at: "2026-11-03T09:00:00.000Z", healthy: true, code: null, reason: null, balance: null }
+    expect(dit({ owner: A_MOI, lastProbe: sain })).toEqual(["Connecté", "Testé le 3 novembre 2026.", null])
+    expect(dit({ owner: A_MOI })).toEqual(["Non testé", null, null])
+  })
+})
+
 describe("etatDuCompte", () => {
   it("should say each state in one word, with the gesture that repairs it for whoever may make it, and none for the others", () => {
     const marque = { reason: "credential_rejected", at: "2026-11-05T09:00:00.000Z" } as const
