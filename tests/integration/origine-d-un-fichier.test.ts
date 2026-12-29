@@ -198,7 +198,7 @@ describe.skipIf(!sqlConfigured || pending)(sqlConfigured && !pending ? SUITE : `
     expect(await rowOf(file.id)).toMatchObject({ origin_kind: "function", origin_function: "3cx.recording", origin_by: null })
   })
 
-  // L'import d'une organisation (`scripts/org-import.mjs`, par la connexion d'administration) reprend l'origine de la source.
+  // L'import d'une organisation (`cli/org-import.mjs`, par la connexion d'administration) reprend l'origine de la source.
   it("should keep an origin already dated, with its author, as the import of an organisation writes it", async () => {
     const [imported] = await fx.admin<{ id: string }[]>`
       insert into platform.files (org_id, node_id, name, mime, size, status, created_by, expires_at, origin_kind, origin_function, origin_by, origin_at)

@@ -44,7 +44,7 @@ Texte complet : `.method/conventions/testing-strategy.md`. La fiche suffit pour 
 - La console se lit par `loggedText` (`tests/helpers/logs.ts`), jamais par `JSON.stringify(<espion>.mock.calls)`. § Anti-patterns
 - Une aide de `tests/helpers/` qui enveloppe une face de `PlatformDb` a, dans le même diff, un test de cette face par `then` et par `execute`. § Anti-patterns
 - Un test qui affirme des microsecondes les sème en texte converti dans la requête (`${"…Z"}::text::timestamptz`). § Anti-patterns
-- Démo ne se vide jamais par un script écrit à la main sans `pnpm org:export` avant, tables lues dans `docs/reference/schema-platform.md` (`org_domains` = adresses), et son adresse vérifiée après. § Base de test
+- Démo ne se vide jamais par un script écrit à la main sans `oto-platform org export` avant, tables lues dans `docs/reference/schema-platform.md` (`org_domains` = adresses), et son adresse vérifiée après. § Base de test
 - Une clause facultative d'un service mesuré par un budget de requêtes passe par un paramètre nul, jamais par un fragment `sql` ; un plafond ne se relève pas pour un fragment. § Anti-patterns
 - Un membre inséré sans `profile.handle` (outillage, Démo) reçoit son handle de la base et son espace privé (`ensure_private_space`) : `private/<handle>` et son Contexte existent après l'ajout. § Base de test
 - Aucun projet Supabase distant n'est une base de test : le poste tourne par défaut sur son Postgres (`PLATFORM_TEST_DB=external` réservé aux jobs de CI), et les suites propres à Supabase (`scripts/sauts-toleres.txt`) et les suites mixtes dans le job `supabase-local` de la CI, sur un Supabase jetable, rouge sur tout test sauté. § Base de test locale

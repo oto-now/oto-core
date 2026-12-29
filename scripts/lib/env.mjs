@@ -1,11 +1,11 @@
 /**
  * env — variables et clients des scripts d'outillage : `pnpm demo:seed` (E01-S05),
- * `pnpm org:export` et `pnpm org:import` (E09-S04), `pnpm oauth:clients` (E02-S04),
+ * `pnpm oauth:clients` (E02-S04),
  * `pnpm platform:staff`, `pnpm test:cleanup` ; et ce qu'un script imprime d'une erreur : son message,
  * le code d'une erreur de la base ou d'Auth, les valeurs secrètes masquées (M15b-1 : lus par plusieurs
- * scripts, ils vivaient dans le script Démo et dans la carte de l'export-import). Aussi l'identifiant
+ * scripts). Aussi l'identifiant
  * interne (`UUID`) et le mode OIDC des scripts à comptes (`oidcMode`), lus par `demo:seed`,
- * `platform:staff` et l'export-import (E11-S14 : trois copies, une par script).
+ * `platform:staff` (E11-S14).
  *
  * Deux accès (E01-S10, AC-f4) : `platform` par la connexion d'administration
  * (`PLATFORM_ADMIN_DATABASE_URL`, `adminSql`), jamais par la clé secrète sur le Data API ; les comptes
@@ -170,17 +170,4 @@ export function adminSql(values) {
 export async function jsonRows(sql, columns, from) {
   const rows = await sql`select (select to_json(r) from (select ${columns}) r) as row ${from}`
   return rows.map(({ row }) => row)
-}
-
-/**
- * `"a", "b"` : des noms de colonne d'une liste fermée (la carte de l'export-import), chacun par
- * `sql(nom)`. `sql(tableau)` prend sa forme du dernier mot SQL qui le précède (`select`, `in`,
- * `values`…) : après `order by` ou dans un `insert … select`, elle dépendrait du reste de la requête,
- * jusqu'à rendre des valeurs au lieu de noms.
- * @param {import('postgres').Sql} sql
- * @param {readonly string[]} names  un nom au moins
- * @returns {import('postgres').PendingQuery<any>}
- */
-export function identifiers(sql, names) {
-  return names.slice(1).reduce((list, name) => sql`${list}, ${sql(name)}`, sql`${sql(names[0])}`)
 }

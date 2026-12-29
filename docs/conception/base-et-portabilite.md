@@ -90,7 +90,7 @@ Un hôte n'est pas toujours un projet Supabase : un client a déjà son fourniss
 ### Couplage à Supabase borné (ADR-012 § 4 et § 5)
 
 - Ne changent pas : le schéma `platform` additif, copié et appliqué par l'hôte (ADR-006) ; les six outils (ADR-002) ; l'organisation par l'adresse et l'appartenance revérifiée à chaque appel (ADR-004 § 1 et 2) ; rien de réservé au Cloud de Supabase (ADR-005 § 3) (ADR-012 § 4).
-- Ce qui reste propre à Supabase est nommé et ne grandit pas (ADR-012 § 5) : les sessions `@supabase/ssr` de l'hôte en mode Supabase ; le lien magique de l'invitation (`server/invitations.ts`) ; le hook d'inscription ; la vérification par défaut du jeton sur la JWKS du projet ; dans l'outillage, la lecture des personnes par l'API d'administration de Supabase Auth (`org:export`) et les réglages d'un projet (`auth:settings`, `data-api:close`). Règles et contrôles : `supabase-patterns.md § Couplage à Supabase`.
+- Ce qui reste propre à Supabase est nommé et ne grandit pas (ADR-012 § 5) : les sessions `@supabase/ssr` de l'hôte en mode Supabase ; le lien magique de l'invitation (`server/invitations.ts`) ; le hook d'inscription ; la vérification par défaut du jeton sur la JWKS du projet ; dans l'outillage, la lecture des personnes par l'API d'administration de Supabase Auth (`platform:staff`) et les réglages d'un projet (`auth:settings`, `data-api:close`). Règles et contrôles : `supabase-patterns.md § Couplage à Supabase`.
 - Le paquet lit le schéma `auth` de Supabase par deux fonctions seulement : `oauth_pending_resource` (l'organisation visée par la demande en attente de l'appelant) et `oauth_clients_activity` (activité des clients OAuth, outillage seul) (D10).
 - `platform` est retiré des schémas exposés par le Data API d'un projet Supabase, par `pnpm data-api:close` (API de gestion, différentiel puis `--apply`, relecture), après le déploiement du paquet qui n'y passe plus (D80).
 
@@ -128,7 +128,7 @@ Un hôte n'est pas toujours un projet Supabase : un client a déjà son fourniss
 
 - `prepare: true` sur le pooler en mode transaction n'est pas mesuré ; les quatre lectures de `personInOrg` ne sont pas réunies (M60). `extra_float_digits = 3` n'est pas posé dans `server/sql.ts` (M100).
 - Le serveur OAuth d'un émetteur tiers se mesure encore sur chaque host.
-- Mode sans Supabase de `org:export`, `org:import`, `test:cleanup` et `oauth:clients` absent (M85).
+- Mode sans Supabase de `test:cleanup` et `oauth:clients` absent (M85).
 
 ## Questions ouvertes
 

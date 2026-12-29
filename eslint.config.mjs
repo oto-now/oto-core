@@ -45,6 +45,8 @@ const eslintConfig = [
       "packages/plateforme/mcp/widgets/generated.ts",
       // Script du worker des lecteurs, assemblé par le même script.
       "packages/plateforme/server/files/readers/worker/generated.ts",
+      // Contrôle des connecteurs privés de `org import`, assemblé par le même script.
+      "packages/plateforme/cli/private-connector-check.generated.mjs",
     ],
   },
   ...nextVitals,

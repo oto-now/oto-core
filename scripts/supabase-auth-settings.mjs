@@ -19,8 +19,8 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { readOptions } from './lib/args.mjs'
 import { envFileTexts, maskValues, messageOf, missingVariables, resolveVariables } from './lib/env.mjs'
-import { readOptions } from './lib/org-transfer-args.mjs'
 
 /** @typedef {(url: string, init?: RequestInit) => Promise<Response>} FetchLike */
 /** @typedef {{ log: (line: string) => void, error: (line: string) => void }} Output */

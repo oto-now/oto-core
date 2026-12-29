@@ -1,78 +1,34 @@
 /**
- * La carte des tables d'une organisation pour sa suppression (`administration-et-cellule.md` § Suppression d'une
- * organisation) : chaque table de `platform` qui tient l'organisation, par `org_id` (`id` pour `orgs`) ou par sa ligne
- * parente, avec ce que la suppression en fait ; les autres tables, avec la raison qui les laisse. La suite
- * `tests/integration/suppression-organisation.test.ts` confronte la carte au catalogue de la base et sème une ligne
- * dans chaque table : une table ajoutée à `platform` y échoue tant qu'elle n'est pas rangée ici.
+ * Les tables d'une organisation pour sa suppression (`administration-et-cellule.md` § Suppression d'une organisation),
+ * tirées de la carte commune (`org-map.mjs`) : chaque table de `platform` qui tient l'organisation, par `org_id` (`id`
+ * pour `orgs`) ou par sa ligne parente, avec ce que la suppression en fait ; les autres tables, avec la raison qui les
+ * laisse. La suite `tests/integration/suppression-organisation.test.ts` confronte la carte au catalogue de la base et
+ * sème une ligne dans chaque table : une table ajoutée à `platform` y échoue tant qu'elle n'est pas rangée.
  */
+import { EXPORTED, LEFT } from './org-map.mjs'
 
 /**
  * @typedef {object} OrgTable
  * @property {string} name
  * @property {{ table: string, column: string } | null} parent  rattachement d'une table sans `org_id`
  * @property {'deleted' | 'anonymized' | 'kept'} fate  supprimée (cascade depuis `orgs` ; `file_removals`, sans clé, par la
- *   commande), anonymisée et gardée, ou gardée telle quelle jusqu'à son terme
+ *   commande), anonymisée et gardée, ou gardée telle quelle jusqu'à son terme (`OUTLIVING`)
  */
 
-/** @returns {OrgTable} */
-const deleted = (name, parent = null) => ({ name, parent, fate: 'deleted' })
+/**
+ * Les tables dont les lignes restent après l'organisation. `admin_journal`, décision d'Alexis : la trace de l'équipe
+ * plateforme reste, sans ce qui nomme le contenu de l'organisation. `terms_agreements` : la preuve des accords donnés
+ * avant un branchement survit à l'organisation, cinq ans après le débranchement.
+ * @type {Record<string, 'anonymized' | 'kept'>}
+ */
+const OUTLIVING = { admin_journal: 'anonymized', terms_agreements: 'kept' }
 
-/** Dans l'ordre du compte rendu : l'organisation et ses personnes, le contenu, les connecteurs, le journal. */
-export const ORG_TABLES = [
-  deleted('orgs'),
-  deleted('org_domains'),
-  deleted('members'),
-  deleted('member_exclusions'),
-  deleted('invitations'),
-  deleted('invitation_teams', { table: 'invitations', column: 'invitation_id' }),
-  deleted('teams'),
-  deleted('team_members', { table: 'teams', column: 'team_id' }),
-  deleted('platform_grants'),
-  deleted('second_factor_orgs'),
-  deleted('platform_orgs'),
-  deleted('nodes'),
-  deleted('node_drafts', { table: 'nodes', column: 'node_id' }),
-  deleted('node_versions', { table: 'nodes', column: 'node_id' }),
-  deleted('blocks'),
-  deleted('node_origins', { table: 'nodes', column: 'node_id' }),
-  deleted('row_origins', { table: 'blocks', column: 'block_id' }),
-  deleted('node_aliases'),
-  deleted('links'),
-  deleted('node_shares'),
-  deleted('files'),
-  deleted('erased_files'),
-  deleted('file_removals'),
-  deleted('upload_tickets'),
-  deleted('node_views'),
-  deleted('comment_threads'),
-  deleted('comments'),
-  deleted('comment_mails'),
-  deleted('comment_mail_items'),
-  deleted('lexicon'),
-  deleted('accounts'),
-  deleted('access_rules'),
-  deleted('account_share_events'),
-  deleted('connector_activations'),
-  deleted('connector_seats'),
-  deleted('host_apis'),
-  deleted('private_connectors'),
-  deleted('private_connector_versions'),
-  deleted('private_connector_applications'),
-  deleted('connector_consents'),
-  deleted('hosted_link_requests'),
-  deleted('connector_sends'),
-  deleted('sim_outbox'),
-  deleted('jobs'),
-  deleted('usage_ledger'),
-  deleted('ctx'),
-  deleted('journal'),
-  deleted('feedback'),
-  deleted('pseudonym_orgs'),
-  // Décision d'Alexis : la trace de l'équipe plateforme reste, sans ce qui nomme le contenu de l'organisation.
-  { name: 'admin_journal', parent: null, fate: 'anonymized' },
-  // La preuve des accords donnés avant un branchement : elle survit à l'organisation, cinq ans après le débranchement.
-  { name: 'terms_agreements', parent: null, fate: 'kept' },
-]
+/** @type {OrgTable[]} */
+export const ORG_TABLES = [...EXPORTED, ...Object.keys(LEFT).map((name) => ({ name, parent: null }))].map(({ name, parent }) => ({
+  name,
+  parent,
+  fate: OUTLIVING[name] ?? 'deleted',
+}))
 
 /** Les tables de `platform` qui ne tiennent aucune organisation, et pourquoi la suppression les laisse. */
 export const NOT_DELETED = {

@@ -13,7 +13,6 @@
 // appelé. Organisations de référence jetables. Suite portable.
 import { randomBytes } from "node:crypto"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { orgRowsSql, TABLES } from "../../scripts/lib/org-transfer.mjs"
 import type { AdminDeps } from "../../packages/plateforme/mcp/admin/ops"
 import { CONNECTOR_OPS } from "../../packages/plateforme/mcp/admin/tools/connector"
 import type { CatalogFunction } from "../../packages/plateforme/server/catalog/define"
@@ -292,32 +291,6 @@ describe.skipIf(!sqlConfigured || pending.length > 0)(suite, { timeout: 120_000 
     } finally {
       await removePrivateConnector(staff.db, staff.identity, broken)
     }
-  })
-
-  it("should leave the accounts and activations of a private connector, and what names its accounts, out of the export of the organisation", async () => {
-    // Une ligne du journal qui nomme le compte de l'ERP, et une autre sans compte, qui reste exportée.
-    await fx.admin`insert into platform.journal (org_id, user_id, method, tool, account_id) values
-      (${o.org.id}, ${o.people.ada.id}, 'tools/call', 'call', ${accountId}), (${o.org.id}, ${o.people.ada.id}, 'tools/call', 'call', null)`
-    const journal = TABLES.find((spec) => spec.name === "journal")
-    if (!journal) throw new Error("no journal in the map")
-    const [{ kept }] = await fx.admin<{ kept: number }[]>`select count(*)::int as kept from platform.journal where ${orgRowsSql(fx.admin, journal, o.org.id)} and account_id is null`
-    expect(kept).toBeGreaterThan(0)
-    const privateAccounts = await fx.admin<{ id: string }[]>`select id from platform.accounts where org_id = ${o.org.id} and connector ~ '^custom_[0-9a-f]{8}$'`
-    expect(privateAccounts.map((row) => row.id)).toContain(accountId)
-    const [{ activations }] = await fx.admin<{ activations: number }[]>`select count(*)::int as activations from platform.connector_activations where org_id = ${o.org.id} and connector = ${key}`
-    expect(activations).toBe(1)
-    const leaks: string[] = []
-    for (const spec of TABLES) {
-      const columns = ["connector", "account_id", "id"].filter((column) => spec.columns.includes(column))
-      if (!columns.includes("connector") && !columns.includes("account_id")) continue
-      const rows = await fx.admin<Record<string, unknown>[]>`select ${fx.admin(columns)} from ${fx.admin(`platform.${spec.name}`)} where ${orgRowsSql(fx.admin, spec, o.org.id)}`
-      const privateIds = new Set(privateAccounts.map((row) => row.id))
-      for (const row of rows) {
-        const named = (typeof row.connector === "string" && /^custom_[0-9a-f]{8}$/.test(row.connector)) || privateIds.has(String(row.account_id)) || (spec.name === "accounts" && privateIds.has(String(row.id)))
-        if (named) leaks.push(spec.name)
-      }
-    }
-    expect(leaks).toEqual([])
   })
 
   it("should take the declared namespace wherever a session names the connector, resolved in its own organisation only", async () => {
