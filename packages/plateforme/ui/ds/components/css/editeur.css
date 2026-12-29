@@ -403,6 +403,13 @@
   background-color: transparent;
 }
 
+/* Un fichier survole la page : le document montre qu'il le reçoit, comme la zone de dépôt (`oto-filedrop`). */
+.oto-node-document [data-depot] {
+  border-radius: var(--r-card);
+  outline: 1px dashed var(--primary);
+  outline-offset: var(--space-2);
+}
+
 /* Le rectangle tiré depuis la marge (AC-a5) : le contour et un voile du fond d'Oto ; le pointeur passe au travers. */
 .oto-rectangle-de-selection {
   position: absolute;

@@ -304,6 +304,27 @@ describe("EditeurDeBlocs — a file (AC-b2)", () => {
     expect(screen.getByText(tailleLisible(12_800))).toBeInTheDocument()
   })
 
+  it("should take a PDF dropped beside the blocks, anywhere in the page's main, and leave the one dropped outside it to the browser", async () => {
+    simulerLeStockage()
+    render(
+      <>
+        <main>
+          <h1>Relance</h1>
+          <Editeur />
+        </main>
+        <nav>Rail</nav>
+      </>,
+    )
+    const pdf = new File([new Uint8Array(12_800)], "rapport.pdf", { type: "application/pdf" })
+    expect(deposer(screen.getByRole("navigation"), pdf)).toBe(false)
+    let accepte = false
+    await act(async () => {
+      accepte = deposer(screen.getByRole("heading", { name: "Relance" }), pdf)
+    })
+    expect(accepte).toBe(true)
+    await waitFor(() => expect(EnvoiSimule.envois).toHaveLength(1))
+  })
+
   it("should offer « Voir » for html, md, pdf, txt and csv files only, and never render nor run a file in the page", async () => {
     simulerLeStockage()
     const noms = ["page.html", "notes.md", "rapport.pdf", "lisez.txt", "ventes.csv", "devis.docx", "archive.zip"]
