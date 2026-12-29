@@ -197,7 +197,7 @@ describe.skipIf(!sqlConfigured)(
         expect(caller).toEqual({ uid: ref.people.claire.id, email: ref.people.claire.email, name: ref.people.claire.name })
       })
 
-      /** T, de l'équipe plateforme : les connecteurs dont les comptes du client lui sont fermés (`20261229100000`). */
+      /** T, de l'équipe plateforme : les connecteurs dont les comptes du client lui sont fermés (`20261229101500`). */
       const CLOSED_TO_STAFF = ["gmail", "google_calendar", "google_docs", "google_drive", "google_search_console", "google_sheets", "google_slides"]
 
       it("should give the identity and the teams that resolveIdentity resolves on the base (identityOf, teamOf)", async () => {

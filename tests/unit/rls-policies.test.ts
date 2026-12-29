@@ -171,12 +171,12 @@ ADDED.push("usage_ledger_select_none")
 // La file des objets à retirer du stockage (`20261222165359`) : une lecture fermée (`false`), comme le grand livre ; écrite par le
 // déclencheur `files_queue_removal` seul, vidée par `oto-platform transit purge` sur la connexion d'administration.
 ADDED.push("file_removals_select_none")
-// L'origine d'un contenu repris (`20261228043000`) : lue avec son contenu, jamais écrite par une session (`take_over_node` et
+// L'origine d'un contenu repris (`20261229101500`) : lue avec son contenu, jamais écrite par une session (`take_over_node` et
 // `take_over_rows`, `security definer`, au rôle du serveur, pour un administrateur).
 ADDED.push("node_origins_select_reader", "row_origins_select_reader")
-// Le second facteur exigé (`20261228203000`) : une lecture fermée, `second_factor_since` répond.
+// Le second facteur exigé (`20261229101500`) : une lecture fermée, `second_factor_since` répond.
 ADDED.push("second_factor_orgs_select_none")
-// Les organisations de l'équipe plateforme et les connecteurs qui lui sont fermés et ses anciens (`20261229100000`) : trois lectures fermées,
+// Les organisations de l'équipe plateforme et les connecteurs qui lui sont fermés et ses anciens (`20261229101500`) : trois lectures fermées,
 // écrites par l'outillage et la migration seuls.
 ADDED.push("platform_orgs_select_none", "former_platform_staff_select_none", "staff_closed_connectors_select_none")
 

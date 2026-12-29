@@ -26,7 +26,7 @@ vi.mock("../../packages/plateforme/server/files/store", async (importOriginal) =
 }))
 
 const VERSION = "20261021140000"
-const KEPT_VERSION = "20261225084500"
+const KEPT_VERSION = "20261229101500"
 const missing = await pendingMigrations()
 const pending = [VERSION, KEPT_VERSION].some((version) => missing.includes(version))
 

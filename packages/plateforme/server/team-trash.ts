@@ -31,7 +31,7 @@ export async function trashedNodesCount(sql: Tx, identity: Identity, team: TeamR
 /**
  * Efface les pages de l'équipe à la corbeille, sous-pages comprises, et rend les identifiants de leurs fichiers ; une
  * page Privée passe à la corbeille de sa propriétaire, sans que rien le dise à l'administrateur. Par la fonction
- * `security definer` `erase_team_trash` (`20261021140000`, `20261225084500`), comme la purge de la corbeille : ce qu'elle efface ne
+ * `security definer` `erase_team_trash` (`20261021140000`, `20261229101500`), comme la purge de la corbeille : ce qu'elle efface ne
  * dépend pas de ce que l'appelant lit (la base cache un fichier à qui ne lit pas son nœud). Elle exige l'administrateur,
  * comme `deleteTeam`, et lit le dossier de l'équipe dans l'organisation.
  */
