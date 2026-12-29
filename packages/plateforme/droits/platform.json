@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261229153000_platform_depart_et_connecteur_ferme",
+  "derniere_migration": "20261229170000_platform_envois_d_un_compte_partage",
   "roles": [
     "PUBLIC",
     "anon",
@@ -1048,6 +1048,9 @@
       "platform_server": ["EXECUTE"]
     },
     "platform.reserve_send(uuid,uuid,text,text,text[],bigint,bigint,integer,integer)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.reserve_send(uuid,uuid,text,text,text[],bigint,bigint,integer,integer,boolean)": {
       "platform_server": ["EXECUTE"]
     },
     "platform.route_candidates(uuid,text,text,integer)": {

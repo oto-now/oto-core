@@ -629,7 +629,7 @@ export type ConnectorFunctionDefinition = {
   /**
    * Sans plafond : `true`, la fonction sensible envoie à quelqu'un, donc jamais dans une organisation qui pseudonymise ;
    * `false`, elle n'envoie rien à personne. Jamais avec `send`. Chaque fonction sensible d'un connecteur
-   * `accountsNeverShared` porte `send` ou `sends` (`functionSendProblem`).
+   * `accountsNeverShared`, ou hébergé avec `sendLimits`, porte `send` ou `sends` (`functionSendProblem`).
    */
   readonly sends?: boolean
   /**

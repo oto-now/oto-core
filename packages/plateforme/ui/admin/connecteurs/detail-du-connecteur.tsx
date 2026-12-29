@@ -299,7 +299,7 @@ export function DetailDuConnecteur({ compte, formulaire, outil, logo, fonctions,
         {recu && <CommentVousEnServir compte={compte} formulaire={formulaire} />}
         {compte.sends && (
           <Section titre="Envois">
-            <EnvoisDuCompte compte={{ id: compte.id, connector: compte.connector }} />
+            <EnvoisDuCompte compte={{ id: compte.id, connector: compte.connector }} leMien={estAMoi(compte, moi)} />
           </Section>
         )}
         <hr className="oto-separator" data-orientation="horizontal" />

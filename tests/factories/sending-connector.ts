@@ -7,6 +7,11 @@ import { asNeverShared, hostedConnector } from "./described-connector"
 export const DAY_MS = 86_400_000
 export const SEND_LIMITS: ConnectorSendLimits = { intervalMs: 20_000, kinds: { new_conversation: { perDay: 3, afterLinkMs: DAY_MS }, reply: { perDay: 50, perTargetPerDay: 20 } } }
 
+/** Le même, dont les comptes se partagent : `accountsNeverShared` absent. */
+export function sharedSendingConnector(name = "messagerie"): ConnectorView {
+  return { ...sendingConnector(name), accountsNeverShared: undefined }
+}
+
 export function sendingConnector(name = "messagerie"): ConnectorView {
   const base = hostedConnector(name)
   const text = { type: "string", minLength: 1 }

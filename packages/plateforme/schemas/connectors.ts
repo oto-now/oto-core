@@ -448,7 +448,7 @@ export type AccountView = {
   neverShared?: true
   /** `true` : le compte de l'appelant sert sans accord à la version courante du texte de l'hôte, à accepter sur la page de connexion. Absent sinon, et sur le compte d'un autre. */
   termsPending?: true
-  /** `true` : le compte est celui de l'appelant et son connecteur envoie des messages directs ; ses envois se lisent (`GET connector-sends/<connecteur>`). Absent sinon. */
+  /** `true` : l'appelant peut envoyer des messages directs depuis ce compte personnel, le sien ou celui qu'on lui partage ; ses envois se lisent (`GET connector-sends/<connecteur>`). Absent sinon. */
   sends?: true
   /** La raison d'un état `error` : un consentement à reconnecter. */
   statusReason?: string | null
@@ -469,7 +469,7 @@ export type AccountView = {
 export const SENDS_KEPT_DAYS = 90
 
 /**
- * Un envoi depuis un compte hébergé, que l'API ne rend qu'à la personne qui tient le compte ; jamais son texte. `account` : `null`
+ * Un envoi depuis un compte hébergé, que l'API ne rend qu'à la personne qui l'a fait ; jamais son texte. `account` : `null`
  * s'il est supprimé ; `target` : la conversation ou le destinataire, tel que l'appel l'a nommé, `null` si la fonction n'en
  * nomme pas ; `messageId` : `null` si le service ne l'a pas donné ; `unreadable` : ce qui est gardé mais ne se déchiffre plus,
  * alors `null` lui aussi, absent sinon ; `result` : envoyé, refusé, ou d'issue inconnue (il a pu partir).

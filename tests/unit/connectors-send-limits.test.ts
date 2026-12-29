@@ -5,7 +5,7 @@ import type { ConnectorView } from "../../packages/plateforme/server/connectors/
 import type { HostSendLimits } from "../../packages/plateforme/server/connectors/send-declaration"
 import { sendDigests } from "../../packages/plateforme/server/connectors/vault"
 import { asNeverShared, describedConnector, hostedConnector } from "../factories/described-connector"
-import { DAY_MS, SEND_LIMITS, sendingConnector } from "../factories/sending-connector"
+import { DAY_MS, SEND_LIMITS, sendingConnector, sharedSendingConnector } from "../factories/sending-connector"
 
 // Les plafonds d'envoi à la déclaration : ceux du connecteur, ce que l'hôte en change, et chaque écriture fautive refusée
 // en la nommant ; rien n'est alors déclaré.
@@ -42,7 +42,7 @@ describe("registerConnectors, sendLimits", () => {
     ["a kind nothing sends", { sendLimits: { kinds: { ...SEND_LIMITS.kinds, poke: { perDay: 1 } } } }, 'messagerie: sendLimits: no function sends the kind "poke".'],
     ["a limit that is not a count", { sendLimits: { kinds: { ...SEND_LIMITS.kinds, reply: { perDay: 1.5 } } } }, "messagerie: sendLimits.kinds.reply: perDay must be an integer from 0 to 10000."],
     ["an unknown key", { sendLimits: { ...SEND_LIMITS, perHour: 3 } }, "messagerie: sendLimits: unknown key perHour."],
-    ["accounts that can be shared", { accountsNeverShared: undefined }, "messagerie: send needs accountIdentity and accountsNeverShared: true"],
+    ["accounts that are not hosted", { accountIdentity: undefined, auth: describedConnector().auth, baseUrl: describedConnector().baseUrl, modes: ["byo_user"] }, "messagerie: send needs accountIdentity: sends are counted per hosted account."],
     ["limits without a send", { functions: sendingConnector().functions.filter((fn) => !fn.send) }, "messagerie: sendLimits needs at least one function with send."],
     ["a target the schema does not require", withSend({ kind: "reply", target: "person_id" }), 'messagerie.reply: send.target "person_id" must be a required text argument.'],
     ["a key of send this package does not read", withSend({ kind: "reply", target: "chat_id", batch: true }), "messagerie.reply: send must be {kind, target"],
@@ -104,7 +104,22 @@ describe("registerConnectors, sends", () => {
     for (const good of [hosted, personal, post(personal, { sends: true }), sendingConnector("crm")]) expect(() => register(good)).not.toThrow()
   })
 
-  it("should ask nothing of a function that is not sensitive, nor of a connector whose accounts can be shared", () => {
+  it("should take a hosted connector with sendLimits whose accounts can be shared, and ask the same marks of its sensitive functions", () => {
+    const shared = sharedSendingConnector("crm")
+    expect(() => register(shared)).not.toThrow()
+    expect(declaredConnector("crm")?.definition).toMatchObject({ sendLimits: SEND_LIMITS })
+    expect(declaredConnector("crm")?.definition.accountsNeverShared).toBeUndefined()
+    registerConnectors([])
+    const asked = "crm.post_entry: crm has sendLimits, so each sensitive function says whether it sends: send: {kind, target} with its limits if it sends something to someone, or sends: false if it sends nothing to anyone."
+    expect(() => register(post(shared, { sends: undefined }))).toThrow(asked)
+    expect(() => register(post(shared, { sends: true }))).toThrow("crm.post_entry: sends: true has no limits: a hosted account with sendLimits needs send: {kind, target} with its limits.")
+    // Les plafonds que donne l'hôte seul demandent la même chose.
+    const bare = { ...post(shared, { sends: undefined }), sendLimits: undefined }
+    expect(() => registerConnectors([bare], { sendLimits: { crm: SEND_LIMITS } })).toThrow(asked)
+    expect(declaredConnector("crm")).toBeNull()
+  })
+
+  it("should ask nothing of a function that is not sensitive, nor of a connector without sendLimits whose accounts can be shared", () => {
     expect(hosted.functions.filter((fn) => fn.class !== "sensitive").every((fn) => fn.sends === undefined)).toBe(true)
     for (const sends of [undefined, true, false]) {
       expect(() => register(post(describedConnector(), { sends }))).not.toThrow()

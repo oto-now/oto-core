@@ -1,4 +1,4 @@
-// La liste des envois d'une personne depuis ses comptes hébergés (`connecteurs-et-comptes.md` § Liste des envois) : date,
+// La liste des envois d'une personne depuis un compte hébergé, le sien ou celui qu'on lui partage (`connecteurs-et-comptes.md` § Liste des envois) : date,
 // compte, fonction, destinataire, identifiant du message, issue ; jamais le texte, que rien ne garde. Lue par
 // `GET connector-sends/<connecteur>` et par l'écran Connecteurs. La base ne rend que les lignes de l'appelant : ni un
 // administrateur, ni son équipe ne lisent celles d'un autre. Sans elle, une personne ne verrait pas ce qui part en son nom.

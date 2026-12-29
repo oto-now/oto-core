@@ -1073,6 +1073,11 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   personnel d'un membre parti ne vaut pas, pour qui est ou a été de l'équipe plateforme, sur un connecteur qui lui est fermé
   (`closed_connectors_for`), son propre compte excepté ; l'administrateur de l'organisation le garde. Aucune table, colonne,
   policy ni ligne ; avant ou après le code. Rollback dans le fichier.
+- `20261229170000_platform_envois_d_un_compte_partage.sql` (connecteurs et comptes, § Plafonds d'envoi) : `holder_user_id`
+  sur `connector_sends`, `user_id` peut se vider ; `reserve_send` à dix arguments (`p_shared`), qui compte par compte du
+  tiers et par personne qui le tient, et relit le droit de l'appelant ; la forme à neuf arguments l'appelle et n'admet que
+  la personne qui tient le compte ; `purge_connector_sends` et `forget_user` à jour. Additive : aucune ligne réécrite, le paquet d'avant
+  marche avec. À appliquer avant le code.
 
 ## Installer sur un hôte neuf
 

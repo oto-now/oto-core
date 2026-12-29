@@ -1,7 +1,7 @@
 "use client"
 
-// « Envois » d'un compte hébergé, dans son détail (`AccountView.sends`), que l'API ne rend qu'à la personne qui le tient : ce qui est
-// parti de ses comptes de cet outil, lu à la demande par `GET /api/platform/connector-sends/<connecteur>`, page par page.
+// « Envois » d'un compte hébergé, dans son détail (`AccountView.sends`), que l'API ne rend qu'à la personne qui a envoyé : ce qu'elle a
+// fait partir par cet outil, lu à la demande par `GET /api/platform/connector-sends/<connecteur>`, page par page.
 // Chaque ligne dit quand, quelle fonction, vers qui, l'issue et l'identifiant du message ; jamais le texte, que rien ne garde ; une valeur qui
 // ne se déchiffre plus se dit illisible.
 import { useState } from "react"
@@ -29,7 +29,8 @@ export function ligneDEnvoi(envoi: SendView, compte: Pick<AccountView, "id">): s
 
 type Lecture = { envois: SendView[]; suite: string | null; lu: boolean; enCours: boolean; erreur: string | null }
 
-export function EnvoisDuCompte({ compte }: { compte: Pick<AccountView, "id" | "connector"> }) {
+/** `leMien` : le compte est celui de la personne, pas celui qu'on lui partage. */
+export function EnvoisDuCompte({ compte, leMien }: { compte: Pick<AccountView, "id" | "connector">; leMien: boolean }) {
   const [lecture, setLecture] = useState<Lecture>({ envois: [], suite: null, lu: false, enCours: false, erreur: null })
   const { envois, suite, lu, enCours, erreur } = lecture
 
@@ -48,7 +49,7 @@ export function EnvoisDuCompte({ compte }: { compte: Pick<AccountView, "id" | "c
 
   return (
     <>
-      <p className="oto-caption">{`Les messages que votre assistant IA a envoyés, ou essayé d'envoyer, depuis votre compte, sans leur texte. Liste visible de vous seul dans le Service ; chaque ligne s'efface après ${SENDS_KEPT_DAYS} jours.`}</p>
+      <p className="oto-caption">{`Les messages que votre assistant IA a envoyés, ou essayé d'envoyer, depuis ${leMien ? "votre" : "ce"} compte, sans leur texte. Liste visible de vous seul dans le Service ; chaque ligne s'efface après ${SENDS_KEPT_DAYS} jours.`}</p>
       {envois.length > 0 && (
         <ul className="flex flex-col gap-1" aria-label="Envois">
           {envois.map((envoi) => (

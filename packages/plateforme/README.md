@@ -768,11 +768,11 @@ registerConnectors([messagerie.connector], {
   (`acceptHostedTerms(db, identity, { connector, terms }, { origin })`, ou `POST /api/platform/hosted-link/terms`), pour ses
   seuls comptes. Combien restent : `oto-platform agreements count --by <email> --connector messagerie --version 2026-12`.
 - **Dire si une fonction envoie** : une fonction sensible porte `send: { kind, target?, messageId? }` (envoi plafonné, depuis
-  un compte hébergé jamais partagé), `sends: true` (elle envoie à quelqu'un, sans plafond) ou `sends: false` (elle n'envoie
-  rien à personne) ; jamais deux. Avec `accountsNeverShared: true`, chaque fonction sensible doit en porter une, et un compte
-  hébergé n'admet pas `sends: true` : sinon `registerConnectors` lève et **l'application ne démarre pas**, avec ce qu'il faut
+  un compte hébergé, partageable ou non), `sends: true` (elle envoie à quelqu'un, sans plafond) ou `sends: false` (elle n'envoie
+  rien à personne) ; jamais deux. Avec `accountsNeverShared: true`, ou un compte hébergé et `sendLimits` (les vôtres
+  compris), chaque fonction sensible doit en porter une, et un compte hébergé n'admet alors pas `sends: true` : sinon `registerConnectors` lève et **l'application ne démarre pas**, avec ce qu'il faut
   écrire. Une organisation qui pseudonymise refuse `send` et `sends: true` (`forbidden`, raison `pseudonymized_recipient`),
-  comptes partagés compris. Sans marque, un connecteur aux comptes partagés ne change pas. Version à exiger : celle dont le
+  comptes partagés compris. Sans marque ni `sendLimits`, un connecteur aux comptes partagés ne change pas. Version à exiger : celle dont le
   CHANGELOG annonce `sends` ; un paquet plus ancien refuse la fonction au démarrage (`unknown key sends`).
 - **Comparer un numéro avant l'accord** : une lecture d'avant l'accord (`confirm.reads`) peut exiger que le numéro rendu par
   le service soit celui d'un argument de l'appel : `require: [{ path, sameNumberAs, message }]`. Deux numéros lisibles et
@@ -787,12 +787,13 @@ registerConnectors([messagerie.connector], {
   perTargetPerDay: 20 }, new_conversation: { perDay: 3, afterLinkMs: 86_400_000 } } } } })` ; `perDay: 0` ferme une sorte.
   `perTargetPerDay` exige que la fonction nomme son destinataire (`send.target`), aussi quand c'est vous qui l'ajoutez. Un
   numéro écrit avec son indicatif compte pour un, avec ou sans espaces, `+33…` ou `0033…`.
-  Il faut `accountsNeverShared: true` et la clé du coffre. Atteint : `rate_limited`, raison `send_limit`, avec
-  `details.retry_at`. Base : migration `20261229135500_platform_plafonds_d_envoi.sql`, à appliquer avant le code ;
+  Il faut un compte hébergé (`accountIdentity`) et la clé du coffre ; ses comptes se partagent ou non (`accountsNeverShared`).
+  Un compte partagé n'a qu'un décompte, commun à toutes les personnes qui s'en servent et à celle qui le tient. Atteint : `rate_limited`, raison `send_limit`, avec
+  `details.retry_at`. Base : migrations `20261229135500_platform_plafonds_d_envoi.sql` et
+  `20261229170000_platform_envois_d_un_compte_partage.sql`, à appliquer avant le code ;
   `oto-platform journal purge` retire les lignes à leur terme.
-- **Liste des envois** : la personne qui tient le compte lit ses envois dans le détail de son connecteur et par
-  `GET /api/platform/connector-sends/<connecteur>?cursor=…` (`listSends`) ; l'API ne la rend qu'à la personne qui tient le
-  compte : date, compte, fonction, destinataire,
+- **Liste des envois** : chaque personne lit ses envois, de son compte ou de celui qu'on lui partage, dans le détail du connecteur et par
+  `GET /api/platform/connector-sends/<connecteur>?cursor=…` (`listSends`) ; l'API ne la rend qu'à elle : date, compte, fonction, destinataire,
   identifiant du message, issue, jamais le texte. Une valeur illisible (clé du coffre changée sans `accounts reseal`) est
   `null`, et `unreadable` la nomme (`target`, `messageId`). Gardés 90 jours : passez `journal purge` chaque jour. Base : migration
   `20261229143000_platform_liste_des_envois.sql`, à appliquer avant le code.

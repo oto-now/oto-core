@@ -349,7 +349,8 @@ export async function listOwnAccounts(db: PlatformDb, identity: Identity): Promi
  * La vue des comptes lus que l'appelant voit (niveau 1 au moins, `accountLevels` en un lot), triée par libellé. L'annuaire
  * ne se lit que si un compte personnel est visible : il nomme sa personne. La vue de l'organisation, une fois pour tous,
  * que si l'un est d'un connecteur privé. Un compte de l'appelant dont l'accord au texte de l'hôte est à donner le dit
- * (`termsPending`), et celui dont les envois se lisent aussi (`sends`) ; celui d'un autre, jamais.
+ * (`termsPending`) ; celui d'un autre, jamais. Un compte personnel dont il peut envoyer, le sien ou celui qu'on
+ * lui partage à ce niveau, dit que ses envois se lisent (`sends`).
  */
 async function visibleViews(db: PlatformDb, identity: Identity, rows: AccountRow[]): Promise<AccountView[]> {
   const levels = await accountLevels(db, identity, rows.map((row) => row.id))
@@ -361,7 +362,9 @@ async function visibleViews(db: PlatformDb, identity: Identity, rows: AccountRow
   const scope = await connectorScopeFor(db, identity, ...visible.map(({ row }) => row.connector))
   const own = visible.filter(({ row }) => row.owner_kind === "user" && row.owner_user_id === identity.user.id)
   const pending = new Set((await pendingTerms(db, identity, own.map(({ row }) => row.connector))).map((account) => account.id))
-  const sending = new Set(own.flatMap(({ row }) => (declaredConnector(row.connector)?.definition.sendLimits ? [row.id] : [])))
+  const sending = new Set(
+    visible.flatMap(({ row, level }) => (row.owner_kind === "user" && level >= ACCOUNT_LEVELS.sensitive && declaredConnector(row.connector)?.definition.sendLimits ? [row.id] : [])),
+  )
   return visible
     .map(({ row, level }) => ({ ...accountView(row, level, names, scope.secretOrigin(row.connector)), ...(pending.has(row.id) ? { termsPending: true as const } : {}), ...(sending.has(row.id) ? { sends: true as const } : {}) }))
     .sort((a, b) => a.label.localeCompare(b.label, "fr"))

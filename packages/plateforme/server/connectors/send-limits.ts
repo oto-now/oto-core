@@ -23,11 +23,14 @@ const MESSAGE_ID_MAX = 500
 
 type SendState = "sent" | "refused" | "uncertain"
 
-/** Un envoi prêt à juger : sa sorte et ses plafonds, son compte, son destinataire (`null` : la fonction n'en nomme pas). */
-type Send = { send: ConnectorSend; limit: ConnectorSendLimit; intervalMs: number; accountId: string; target: string | null }
+/** Un envoi prêt à juger : sa sorte et ses plafonds, son compte (`lent` : celui d'une autre personne), son destinataire (`null` : la fonction n'en nomme pas). */
+type Send = { send: ConnectorSend; limit: ConnectorSendLimit; intervalMs: number; accountId: string; lent: boolean; target: string | null }
 
 /** Ce que la base rend d'un plafond atteint. */
 type Wall = { refusal: "closed" | "after_link" | "per_day" | "per_target" | "interval"; retry_at: Date | null }
+
+/** L'appel passe par le compte personnel d'une autre personne, qui le lui a partagé. */
+const isLent = ({ account, identity }: FunctionContext): boolean => account?.owner.kind === "user" && account.owner.userId !== identity.user.id
 
 function sendOf({ context, connector, fn, args }: SendCall): Send | null {
   const { send } = fn
@@ -38,7 +41,7 @@ function sendOf({ context, connector, fn, args }: SendCall): Send | null {
     console.error(`[platform] call: ${fn.name} sends without its limit, its account or its target`)
     throw new PlatformError("internal", "Internal error.")
   }
-  return { send, limit, intervalMs: connector.sendLimits?.intervalMs ?? 0, accountId: context.account.id, target: target?.trim() ?? null }
+  return { send, limit, intervalMs: connector.sendLimits?.intervalMs ?? 0, accountId: context.account.id, lent: isLent(context), target: target?.trim() ?? null }
 }
 
 /** Refuse l'envoi d'une organisation qui pseudonymise ; une porte en panne lève aussi, et rien ne part. */
@@ -61,14 +64,19 @@ function duration(ms: number): string {
 /** « 2026-12-30 14:02:31 UTC », à la seconde suivante : rappeler à cette heure passe. */
 const moment = (date: Date): string => `${new Date(Math.ceil(date.getTime() / 1000) * 1000).toISOString().slice(0, 19).replace("T", " ")} UTC`
 
-/** Le refus d'un plafond : lequel, et l'heure de reprise. */
-function limitRefusal({ send, limit, intervalMs }: Send, { refusal, retry_at }: Wall): PlatformError {
+/**
+ * Le refus d'un plafond : lequel, et l'heure de reprise. Sur le compte d'une autre personne, un plafond du jour se dit commun
+ * à qui s'en sert, sans dire qui a envoyé ni combien.
+ */
+function limitRefusal({ send, limit, intervalMs, lent }: Send, { refusal, retry_at }: Wall): PlatformError {
   const kind = `« ${send.kind.replaceAll("_", " ")} »`
   const said: Record<Wall["refusal"], string> = {
     closed: `${kind} sends are closed on this application`,
     after_link: `${kind} sends open ${duration(limit.afterLinkMs ?? 0)} after this account is connected or reconnected`,
-    per_day: `this account has reached its limit of ${limit.perDay} ${kind} sends in 24 hours`,
-    per_target: `this account has reached its limit of ${limit.perTargetPerDay} ${kind} sends to the same recipient in 24 hours`,
+    per_day: lent ? "this account has reached its daily sending limit, which is shared by everyone who uses it" : `this account has reached its limit of ${limit.perDay} ${kind} sends in 24 hours`,
+    per_target: lent
+      ? "this account has reached its daily sending limit to this recipient, which is shared by everyone who uses it"
+      : `this account has reached its limit of ${limit.perTargetPerDay} ${kind} sends to the same recipient in 24 hours`,
     interval: `this account waits ${duration(intervalMs)} between two sends`,
   }
   const again = retry_at ? `The next one can go from ${moment(retry_at)}: call again then, not before.` : "Do not call again: tell the user."
@@ -85,13 +93,17 @@ function recipient(connector: string, target: string | null): string {
   return `${connector}/${number === null ? target : `+${number}`}`
 }
 
-/** Juge les plafonds, et réserve l'envoi sous `id` s'il est donné ; lève le refus d'un plafond atteint. */
+/**
+ * Juge les plafonds, et réserve l'envoi sous `id` s'il est donné ; lève le refus d'un plafond atteint. La base relit le droit
+ * de l'appelant sur le compte ; celui d'un connecteur `accountsNeverShared` n'y sert qu'à la personne qui le tient.
+ */
 async function judged(sql: Tx, call: SendCall, send: Send, id: string | null): Promise<void> {
   const { limit, accountId } = send
   const digests = sendDigests(recipient(call.fn.connector, send.target))
   const [wall] = await sql<Wall[]>`
     select refusal, retry_at from platform.reserve_send(${id}::uuid, ${accountId}::uuid, ${call.fn.name}, ${send.send.kind}, ${digests}::text[],
-      ${send.intervalMs}::bigint, ${limit.afterLinkMs ?? 0}::bigint, ${limit.perDay}::integer, ${limit.perTargetPerDay ?? null}::integer)`
+      ${send.intervalMs}::bigint, ${limit.afterLinkMs ?? 0}::bigint, ${limit.perDay}::integer, ${limit.perTargetPerDay ?? null}::integer,
+      ${call.connector.accountsNeverShared !== true}::boolean)`
   if (wall) throw limitRefusal(send, wall)
   // Le destinataire, chiffré, dans la transaction qui réserve : la liste de la personne (`sends.ts`) le montre, envoi incertain compris.
   if (id !== null && send.target !== null) await sql`select platform.note_send(${id}::uuid, ${encryptSendText(id, "target_ciphertext", send.target)}, null)`
