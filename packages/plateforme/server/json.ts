@@ -47,21 +47,22 @@ const count = (n: number) => n.toLocaleString("en-US")
  * Le refus `too_large` d'une valeur plus profonde que `JSON_DEPTH_MAX` objets ou tableaux, qui porte un tableau de plus
  * de `JSON_ARRAY_MAX` éléments ou plus de `JSON_VALUES_MAX` valeurs en tout, rendu et non levé, `null` sinon ; `what`
  * la nomme (« Request body »). Rendu : un serveur MCP le journalise avant de le lever, la porte de l'API le lève aussitôt.
+ * `sizes` à faux ne juge que la profondeur : l'entrée vient du serveur de l'hôte, qui répond de sa taille (`callFunction`).
  * Parcours itératif, arrêté à la première borne passée : ni la pile ni le temps ne dépendent de ce qui suit.
  */
-export function jsonShapeRefusal(value: unknown, what: string): PlatformError | null {
+export function jsonShapeRefusal(value: unknown, what: string, { sizes = true }: { sizes?: boolean } = {}): PlatformError | null {
   const pending: [unknown, number][] = [[value, 1]]
   let values = 1
   for (let next = pending.pop(); next; next = pending.pop()) {
     const [current, depth] = next
     if (typeof current !== "object" || current === null) continue
     if (depth > JSON_DEPTH_MAX) return new PlatformError("too_large", `${what}: more than ${JSON_DEPTH_MAX} levels of nested objects or arrays.`)
-    if (Array.isArray(current) && current.length > JSON_ARRAY_MAX) {
+    if (sizes && Array.isArray(current) && current.length > JSON_ARRAY_MAX) {
       return new PlatformError("too_large", `${what}: an array of more than ${count(JSON_ARRAY_MAX)} items.`)
     }
     const children = Array.isArray(current) ? current : Object.values(current)
     values += children.length
-    if (values > JSON_VALUES_MAX) return new PlatformError("too_large", `${what}: more than ${count(JSON_VALUES_MAX)} values.`)
+    if (sizes && values > JSON_VALUES_MAX) return new PlatformError("too_large", `${what}: more than ${count(JSON_VALUES_MAX)} values.`)
     for (const child of children) pending.push([child, depth + 1])
   }
   return null
