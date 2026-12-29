@@ -22,7 +22,7 @@ const ADDRESS_NOTE =
   'L’adresse d’une page ne dit que des dossiers de cet export : celle d’une page rangée sous un dossier qui n’y est pas commence après lui. Une adresse écrite dans le texte d’une page y reste telle que ses lecteurs la voient.'
 
 const JOURNAL_NOTE =
-  'Les journaux disent la date, la personne, l’outil, la fonction, la réussite et la durée. Les arguments n’y sont pas, car ils peuvent citer un contenu privé. Ni les textes d’erreur, ni l’appareil n’y sont ; la page visée n’y est que si elle est dans cet export.'
+  'Le journal dit la date, la personne, l’outil, la fonction, la réussite et la durée. Les arguments n’y sont pas, car ils peuvent citer un contenu privé. Ni les textes d’erreur, ni l’appareil n’y sont ; la page visée n’y est que si elle est dans cet export.'
 
 const USAGE_NOTE =
   'Le relevé de consommation dit la date, la personne, le connecteur, la fonction, l’unité, la quantité et l’état. Il ne porte aucun montant : vos factures se téléchargent à part. Un appel encore en cours n’a pas de quantité ; un compte personnel n’y est pas désigné.'
@@ -69,7 +69,7 @@ export function manifestOf(contents) {
             retours_non_montres: contents.left.feedback,
             tables: LEFT,
           },
-          journaux: JOURNAL_NOTE,
+          journal: JOURNAL_NOTE,
           consommation: USAGE_NOTE,
         }
       : {}),
@@ -115,9 +115,8 @@ const ABOUT = {
   sim_outbox: 'les envois simulés',
   feedback: 'les retours envoyés',
   usage_ledger: 'le relevé de consommation des connecteurs, sans montant',
-  node_views: 'les consultations : le total par page et par jour, sans dire qui',
+  node_views: 'les consultations : le total par jour des pages que trois personnes au moins ont lues, sans dire qui',
   journal: 'le journal des appels',
-  admin_journal: 'le journal d’administration',
 }
 
 /** Les fichiers joints que le stockage n'a plus, nommés en tête de la notice : leur ligne est là, pas leur contenu. */

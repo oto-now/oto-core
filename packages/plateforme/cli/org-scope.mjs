@@ -90,6 +90,14 @@ function followed(/** @type {Sql} */ sql, /** @type {string} */ column, /** @typ
   return sql`${at} in (select f.id from ${sql(`platform.${kind}`)} f where f.node_id = any(${scope.nodes}::uuid[]))`
 }
 
+/** Assez de personnes différentes pour qu'aucune ne se reconnaisse dans un total (`GROUPED`). */
+function enoughPeople(/** @type {Sql} */ sql, /** @type {ExportedTable} */ table, /** @type {Scope} */ scope) {
+  const { each, atLeast } = GROUPED[table.name]
+  return sql`and t.${sql(each)} in (
+    select v.${sql(each)} from ${sql(`platform.${table.name}`)} v where v.org_id = ${scope.org}
+     group by v.${sql(each)} having count(distinct v.user_id) >= ${atLeast})`
+}
+
 /** L'adresse d'une page dans l'export. `id`, `path` : ses colonnes. */
 const addressOf = (/** @type {Sql} */ sql, /** @type {Scope} */ scope, /** @type {any} */ id, /** @type {any} */ path) => sql`coalesce(${sql.json(scope.addresses)}::jsonb ->> ${id}::text, ${path})`
 
@@ -127,18 +135,16 @@ export function rowsWhere(sql, table, scope) {
     ${orgRowsWhere(sql, /** @type {any} */ (table), scope.org)}
     ${only ? sql`and t.${sql(only.column)} = ${only.value}` : sql``}
     ${ADDRESSED[table.name]?.(sql, scope) ?? sql``}
+    ${table.name in GROUPED ? enoughPeople(sql, table, scope) : sql``}
     ${table.name === 'feedback' && scope.person ? sql`and t.user_id = ${scope.person}` : sql``}
     ${kept.length > 0 ? sql`and ${kept.reduce((all, one) => sql`${all} and ${one}`)} and (${some.reduce((all, one) => sql`${all} or ${one}`)})` : sql``}`
 }
 
-/** Les espaces de fonctions d'oto que `call` et `write` nomment, à côté des connecteurs de l'instance et de l'organisation. */
-const OTO_NAMESPACES = ['comment', 'connector', 'export', 'file', 'member', 'node', 'table', 'team', 'upload', 'write']
-
 /**
- * Les deux colonnes jugées des journaux. `target` : ne reste que si elle désignait, à la date de la ligne, une page
- * exportée et elle seule (son adresse, ou une ancienne), sous l'adresse que l'export lui donne ; une phrase cherchée, une
- * page privée ou effacée n'y est pas.
- * `called` : la fonction appelée, si son espace est connu ; un texte saisi à la même forme n'y passe pas.
+ * Les colonnes jugées du journal. `tool` et `called` (la fonction appelée) : un nom que le serveur connaît, et un appel
+ * servi le prouve, comme `existingFunctions` ; un texte saisi à la place d'un nom n'a jamais été servi. `target` : ne reste
+ * que si elle désignait, à la date de la ligne, une page exportée et elle seule (son adresse, ou une ancienne), sous
+ * l'adresse que l'export lui donne ; une phrase cherchée, une page privée ou effacée n'y est pas.
  * @param {Sql} sql
  * @param {Scope} scope
  */
@@ -151,10 +157,10 @@ function journalColumns(sql, scope) {
                 union all
                 select o.node_id, m.path, o.created_at from platform.node_aliases o join platform.nodes m on m.id = o.node_id where o.org_id = ${scope.org} and o.old_path = t.target) a
       ) held where held.holders = 1 and held.kept and t.ts >= held.since)`,
-    called: sql`(case when t.target ~ '^[a-z0-9_]+[.][a-z0-9_.]+$' and (
-        split_part(t.target, '.', 1) = any(${OTO_NAMESPACES}::text[])
-        or exists (select 1 from platform.connectors c where c.name = split_part(t.target, '.', 1))
-        or exists (select 1 from platform.private_connectors p where p.org_id = ${scope.org} and split_part(t.target, '.', 1) in (p.name, p.namespace))
+    tool: sql`(case when t.tool in (select j.tool from platform.journal j where j.org_id = ${scope.org} and not j.is_error) then t.tool end)`,
+    called: sql`(case when t.tool ~ '(^|_)(call|read|write)$' and t.target in (
+        select j.target from platform.journal j
+         where j.org_id = ${scope.org} and not j.is_error and j.tool ~ '(^|_)call$' and j.target ~ '^[a-z0-9_]+[.][a-z0-9_.]+$'
       ) then t.target end)`,
   }
 }
@@ -182,7 +188,7 @@ function groupedLines(/** @type {Sql} */ sql, /** @type {ExportedTable} */ table
  */
 export function tableLines(sql, table, scope) {
   if (table.name in GROUPED) return groupedLines(sql, table, scope)
-  const judged = /journal$/.test(table.name) ? journalColumns(sql, scope) : table.name === 'usage_ledger' ? { quantity: settledQuantity(sql) } : {}
+  const judged = table.name === 'journal' ? journalColumns(sql, scope) : table.name === 'usage_ledger' ? { quantity: settledQuantity(sql) } : {}
   const values = table.columns.map((column) => {
     if (table.name === 'nodes' && column === 'path') return sql`${addressOf(sql, scope, sql`t.id`, sql`t.path`)} as path`
     if (column === 'target_path') return sql`${addressOf(sql, scope, sql`t.target_node_id`, sql`(select n.path from platform.nodes n where n.id = t.target_node_id)`)} as target_path`

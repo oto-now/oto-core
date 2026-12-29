@@ -145,7 +145,7 @@ export const EXPORTED = [
     refs: { org_id: 'orgs', account_id: 'accounts' },
     load: { left: 'l’instance d’arrivée n’a rien servi de ce passé' },
   }),
-  // Les consultations, additionnées par page et par jour (`GROUPED`).
+  // Les consultations, additionnées par page et par jour, des seules pages que plusieurs personnes ont lues (`GROUPED`).
   table('node_views', {
     key: ['org_id', 'node_id', 'user_id', 'day'],
     columns: cols('org_id node_id day views'),
@@ -154,19 +154,23 @@ export const EXPORTED = [
     refs: { org_id: 'orgs', node_id: 'nodes' },
     load: { left: 'les consultations restent celles de l’instance d’origine' },
   }),
-  // Les deux journaux : `target` ne reste que si elle désigne une page exportée, `called` nomme la fonction appelée (`org-scope.mjs`).
+  // Le journal des appels : `tool` et `called` ne sont que des noms que le serveur connaît ; `target` ne reste que si elle désigne une page exportée (`org-scope.mjs`).
   table('journal', { columns: cols('ts org_id user_id team_id method tool target is_error duration_ms'), excluded: { ...left(WHY.computed, 'id'), ...left(WHY.conversation, 'ctx'), ...left(WHY.content, 'args error account_id args_chars result_chars'), ...left(WHY.device, 'host user_agent') }, people: ['user_id'], refs: { org_id: 'orgs', team_id: 'teams' }, load: { left: JOURNAL } }),
-  table('admin_journal', { columns: cols('ts org_id user_id method tool op target is_error duration_ms'), excluded: { ...left(WHY.computed, 'id'), ...left(WHY.conversation, 'ctx'), ...left(WHY.content, 'args error args_chars result_chars'), ...left(WHY.device, 'host user_agent') }, people: ['user_id'], refs: { org_id: 'orgs' }, load: { left: JOURNAL } }),
 ]
 
 /** Seules les lignes où la colonne vaut cette valeur s'exportent. @type {Record<string, { column: string, value: string }>} */
 export const ONLY = { files: { column: 'status', value: 'ready' } }
 
-/** Les tables dont seul un total part : une ligne par groupe. @type {Record<string, { by: string[], sum: string }>} */
-export const GROUPED = { node_views: { by: ['org_id', 'node_id', 'day'], sum: 'views' } }
+/**
+ * Les tables dont seul un total part : une ligne par groupe, et seulement pour ce (`each`) que `atLeast` personnes
+ * différentes ont lu : moins nombreuses, elles se reconnaîtraient.
+ * @type {Record<string, { by: string[], sum: string, each: string, atLeast: number }>}
+ */
+export const GROUPED = { node_views: { by: ['org_id', 'node_id', 'day'], sum: 'views', each: 'node_id', atLeast: 3 } }
 
 /** Les tables d'une organisation que l'export laisse, et pourquoi. @type {Record<string, string>} */
 export const LEFT = {
+  admin_journal: 'les gestes de l’équipe de l’instance, que la base ne montre qu’à elle',
   connector_consents: 'jetons à usage unique, dix minutes',
   hosted_link_requests: 'jetons à usage unique, une heure',
   upload_tickets: 'jetons à usage unique, quinze minutes',
