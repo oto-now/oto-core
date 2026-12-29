@@ -15,10 +15,10 @@ export const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/
 /** Taille du manifeste au plus. */
 const MANIFEST_MAX = 100_000_000
 /**
- * Octets au plus : d'une table, d'une de ses lignes (une version de page y tient entière), d'un fichier joint (`FILE_MAX_BYTES`
+ * Octets au plus : d'une table, des pages (leur table se tient en mémoire, pour les ranger parents d'abord), d'une ligne (une version de page y tient entière), d'un fichier joint (`FILE_MAX_BYTES`
  * de `schemas/files.ts`), du dossier.
  */
-const LIMITS = { table: 2_000_000_000, line: 67_108_864, object: 52_428_800, folder: 20_000_000_000 }
+const LIMITS = { table: 2_000_000_000, nodes: 268_435_456, line: 67_108_864, object: 52_428_800, folder: 20_000_000_000 }
 const NEWLINE = 10
 /** Lignes, et caractères, d'une page au plus. */
 const PAGE = { lines: 1000, chars: 8_000_000 }
@@ -50,7 +50,7 @@ async function checkSizes(/** @type {string} */ dir, /** @type {Record<string, a
   for (const [name, seal] of Object.entries(seals)) {
     const octets = seal?.octets
     if (!Number.isSafeInteger(octets) || octets < 0) throw new OrgImportRefusal(`${MANIFEST} : la taille de ${name} n'en est pas une`)
-    const most = name.startsWith('fichiers/') ? LIMITS.object : LIMITS.table
+    const most = name.startsWith('fichiers/') ? LIMITS.object : name === tableFile('nodes') ? LIMITS.nodes : LIMITS.table
     if (octets > most) throw new OrgImportRefusal(`${name} est trop gros : ${most} octets au plus`)
     total += octets
   }
