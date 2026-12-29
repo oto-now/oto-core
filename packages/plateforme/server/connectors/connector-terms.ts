@@ -4,14 +4,16 @@
 import { isJsonObject } from "../json"
 
 /**
- * Les conditions du service : leur adresse et le jour où elle a été relue (AAAA-MM-JJ), ou leur absence (`open_data` : une
- * donnée ouverte ; `no_terms` : le service n'en publie pas). La forme et les refus sont ceux de la bibliothèque des
- * connecteurs partagés ; une adresse encore à trancher n'est ni l'une ni l'autre, et le connecteur n'a alors pas de `terms`.
+ * Les conditions du service : leur adresse et le jour où elle a été relue (AAAA-MM-JJ), ou pourquoi il n'y en a pas (`open_data` : une
+ * donnée ouverte ; `no_terms` : le service n'en publie pas ; `not_found` : la page n'a pas été trouvée, ce qui ne dit pas que
+ * le service n'en a pas). La forme et les refus sont ceux de la bibliothèque des connecteurs partagés.
  */
 export type ConnectorTerms =
   | { readonly url: string; readonly checkedOn: string; readonly none?: never }
-  | { readonly none: "open_data" | "no_terms"; readonly url?: never; readonly checkedOn?: never }
+  | { readonly none: "open_data" | "no_terms" | "not_found"; readonly url?: never; readonly checkedOn?: never }
 
+/** Les raisons de n'avoir aucune adresse : l'écran montre alors le texte sans lien. */
+const WITHOUT_ADDRESS = ["open_data", "no_terms", "not_found"] as const
 const URL_MAX = 300
 const HOST_MAX = 253
 /** Les caractères d'une adresse, sans blanc, ni barre inverse, ni accent : un autre s'écrit `%XX`. Un fragment est exclu. */
@@ -36,11 +38,11 @@ export function connectorTermsProblem({ name, terms }: { name: string; terms?: u
   if (terms === undefined) return null
   if (isJsonObject(terms)) {
     const keys = Object.keys(terms).sort().join(",")
-    if (keys === "none" && (terms.none === "open_data" || terms.none === "no_terms")) return null
+    if (keys === "none" && (WITHOUT_ADDRESS as readonly unknown[]).includes(terms.none)) return null
     if (keys === "checkedOn,url") {
       if (termsDomain(terms.url) === null) return `${name}: terms.url must be an https address of 1 to ${URL_MAX} characters, on a domain in plain lowercase letters, without credentials, port, fragment or tracking parameter.`
       return isDay(terms.checkedOn) ? null : `${name}: terms.checkedOn must be a date (YYYY-MM-DD).`
     }
   }
-  return `${name}: terms must be { url, checkedOn } or { none: "open_data" | "no_terms" }.`
+  return `${name}: terms must be { url, checkedOn } or { none: "open_data" | "no_terms" | "not_found" }.`
 }

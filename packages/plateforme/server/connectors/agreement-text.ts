@@ -53,13 +53,13 @@ export function composedAgreement(agreement: Agreement, definition: ConnectorDef
   const { name, label: service, terms } = definition
   if (terms === undefined) {
     throw new CatalogRegistrationError(
-      `Connector ${name} has no terms: with an agreement, each connector a person connects declares the address of its service's terms (terms: { url, checkedOn }), or that there is none (terms: { none: "open_data" | "no_terms" }).`,
+      `Connector ${name} has no terms: with an agreement, each connector a person connects declares the address of its service's terms (terms: { url, checkedOn }), or why there is none (terms: { none: "open_data" | "no_terms" | "not_found" }).`,
     )
   }
   if (/[{}]/.test(service)) throw new CatalogRegistrationError(`Connector ${name}: its label must not contain { or }, which mark what the agreement replaces.`)
   const url = terms.url ?? null
   if (url === null && !(agreement.textWithoutTerms && agreement.checksWithoutTerms)) {
-    throw new CatalogRegistrationError(`agreement needs textWithoutTerms and checksWithoutTerms: the service of ${name} has no terms to link to.`)
+    throw new CatalogRegistrationError(`agreement needs textWithoutTerms and checksWithoutTerms: ${name} has no address of terms to link to.`)
   }
   const words = ({ fr, en }: AgreementWords): AgreementWords => ({ fr: fr.replaceAll("{service}", () => service), en: en.replaceAll("{service}", () => service) })
   const checks = (url === null ? agreement.checksWithoutTerms : agreement.checks) ?? agreement.checks

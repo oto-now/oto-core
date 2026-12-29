@@ -219,8 +219,8 @@ Proposé le 29/12/2026, en attente de décision. L'hôte déclare un seul texte,
 
 **Conditions du service**
 
-- La définition d'un connecteur porte `terms: { url, checkedOn }`, l'adresse des conditions et le jour de sa relecture, ou `terms: { none: "open_data" | "no_terms" }`. La forme et les refus sont ceux de la bibliothèque des connecteurs partagés.
-- Avec `agreement`, un connecteur qui demande une clé, un consentement ou un compte et n'a pas de `terms` lève au démarrage, connecteur nommé. Une adresse encore à trancher n'est jamais traitée comme « sans conditions ».
+- La définition d'un connecteur porte `terms: { url, checkedOn }`, l'adresse des conditions et le jour de sa relecture, ou `terms: { none: "open_data" | "no_terms" | "not_found" }`. La forme et les refus sont ceux de la bibliothèque des connecteurs partagés.
+- Avec `agreement`, un connecteur qui demande une clé, un consentement ou un compte et n'a pas de `terms` lève au démarrage, connecteur nommé. Une page introuvable se déclare (`not_found`) : le texte se montre alors sans lien, et ne dit jamais que le service n'a pas de conditions.
 - L'adresse est en `https`, sans identifiants, port, fragment ni paramètre de suivi, sur un domaine en lettres latines simples, 300 caractères au plus. Le serveur ne l'ouvre jamais. L'écran en fait un lien et montre le domaine à côté.
 
 **Qui accepte, et une seule fois**

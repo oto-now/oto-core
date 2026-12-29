@@ -48,7 +48,9 @@ describe("the agreement of the host, at the declaration", () => {
     declare({ ...AGREEMENT, ...WITHOUT }, [crm(TERMS), { ...describedConnector("open"), label: "Open $& Data", terms: { none: "open_data" } }])
     expect(agreementOf("crm").content).toEqual({ title: both("Relier Crm", "Connect Crm"), text: both(`Texte. Conditions : ${TERMS.url}`, `Text. Terms: ${TERMS.url}`), checks: AGREEMENT.checks, button: AGREEMENT.button, service: "Crm", terms: TERMS.url, details: null })
     expect(agreementOf("open").content).toMatchObject({ title: { fr: "Relier Open $& Data" }, text: WITHOUT.textWithoutTerms, checks: WITHOUT.checksWithoutTerms, terms: null })
-    expect(() => declare(AGREEMENT, [crm({ none: "no_terms" })])).toThrow("agreement needs textWithoutTerms and checksWithoutTerms: the service of crm has no terms to link to.")
+    declare({ ...AGREEMENT, ...WITHOUT }, [crm({ none: "not_found" })])
+    expect(agreementOf("crm").content).toMatchObject({ text: WITHOUT.textWithoutTerms, checks: WITHOUT.checksWithoutTerms, terms: null })
+    expect(() => declare(AGREEMENT, [crm({ none: "no_terms" })])).toThrow("agreement needs textWithoutTerms and checksWithoutTerms: crm has no address of terms to link to.")
   })
 
   it("should compose a whole text of a host, its sentence on the terms and its box shorter for a service without any", () => {
@@ -138,6 +140,7 @@ const TERMS_ACCEPTED: [string, unknown][] = [
   ["three hundred characters", on(`https://www.example.com/${"a".repeat(276)}`)],
   ["open data", { none: "open_data" }],
   ["no terms", { none: "no_terms" }],
+  ["terms not found", { none: "not_found" }],
 ]
 const TERMS_REFUSED: [string, unknown][] = [
   ["empty", {}],
@@ -146,7 +149,7 @@ const TERMS_REFUSED: [string, unknown][] = [
   ["address and none", { ...on(PAGE), none: "no_terms" }],
   ["unknown key", { ...on(PAGE), title: "Terms" }],
   ["address not a text", on(3)],
-  ["none unknown", { none: "not_found" }],
+  ["none unknown", { none: "to_be_read" }],
   ["too long", on(`https://www.example.com/${"a".repeat(277)}`)],
   ["space", on("https://www.example.com/our terms")],
   ["accent", on("https://www.example.com/conditions-générales")],

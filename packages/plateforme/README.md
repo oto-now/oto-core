@@ -831,8 +831,8 @@ registerConnectors(definitions, {
 })
 ```
 
-- **Conditions du service** : chaque connecteur ainsi branché porte `terms: { url, checkedOn }`, ou `terms: { none: "open_data" }` ou
-  `{ none: "no_terms" }`. Les connecteurs partagés les reçoivent de leur bibliothèque ; ajoutez-les aux vôtres
+- **Conditions du service** : chaque connecteur ainsi branché porte `terms: { url, checkedOn }`, ou `terms: { none: "open_data" }`,
+  `{ none: "no_terms" }` ou `{ none: "not_found" }` (page introuvable : le texte se montre sans lien). Les connecteurs partagés les reçoivent de leur bibliothèque ; ajoutez-les aux vôtres
   (`{ ...definition, terms }`). Sans elles, **l'application ne démarre pas**, et l'erreur nomme le connecteur.
 - **Session web** : seule la personne accepte. Les routes qui branchent refusent le jeton d'un assistant (`web_session_required`).
   Avec `PLATFORM_OIDC_ISSUER`, posez `PLATFORM_OIDC_CLIENT_ID`, le client de votre connexion web : sans lui, ou si vos jetons ne
