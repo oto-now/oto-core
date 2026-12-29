@@ -1116,6 +1116,7 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   contenu (cascades). Additive, aucune ligne réécrite : le paquet précédent marche avec, sauf `org export`, qui refuse une
   table inconnue. **Elle s'applique avant que le nouveau code serve** : sans elle, l'arbre du rail ne se lit pas. Rien à relancer avant. Rollback dans le fichier.
 - `20261229191500_platform_commentaires_lus_par_l_assistant.sql` (commentaires, § Ce que l'assistant a lu) : `comment_assistant_reads`, ce que l'assistant de chacun a reçu d'un fil, lu et écrit par la personne seule. Additive, à appliquer avant le code qui la lit ; le code d'avant marche avec elle, sauf `org export`, qui refuse une table inconnue.
+- `20261229193000_platform_email_sans_ce_que_l_assistant_a_lu.sql` (commentaires, § L'email groupé) : fonction `comment_digest_assistant_reads(commentaires)`, les personnes dont l'assistant a lu chaque commentaire tel qu'il est écrit, au rôle du serveur seul, en session sans personne. Additive, à appliquer avant le code qui l'appelle ; le code d'avant marche avec elle. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

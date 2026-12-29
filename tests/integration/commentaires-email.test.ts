@@ -11,7 +11,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { resolveIdentity, type Identity, type PlatformDb } from "@otomata_tech/oto_platform/server"
 import { commentsNotifyCommand, notifyComments } from "../../packages/plateforme/cli/comments-notify.mjs"
 import { connectTask, taskSession } from "../../packages/plateforme/cli/server-task.mjs"
-import { deleteComment } from "../../packages/plateforme/server/comments/comments"
+import { deleteComment, editComment } from "../../packages/plateforme/server/comments/comments"
+import { recordAssistantReads } from "../../packages/plateforme/server/comments/assistant-reads"
 import { homeComments } from "../../packages/plateforme/server/comments/followed"
 import { listComments, postComment, setThreadStatus } from "../../packages/plateforme/server/comments/threads"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
@@ -19,7 +20,7 @@ import { hex } from "../helpers/plateforme"
 import { createLocalFixtures, type LocalFixtures } from "../helpers/session-locale"
 import { SQL_SKIP_REASON, sqlConfigured, type SqlReferenceOrg } from "../helpers/sql"
 
-const VERSION = "20261113180000"
+const VERSION = "20261229193000"
 const pending = (await pendingMigrations()).includes(VERSION)
 
 const NETWORK_TIMEOUT = 60_000
@@ -236,6 +237,33 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     expect(to(mails, "lea")).toHaveLength(1)
     expect(to(mails, "lea")[0].text).toContain("Une réponse neuve.")
     expect(mails.map((mail) => mail.text).join()).not.toContain("Un commentaire repris.")
+  })
+
+  it("should leave out what the person's own assistant has read, unless it mentions her or was edited since, and send no email without a line", async () => {
+    await fresh()
+    const p = await page("Suivi de l'offre")
+    const read = async (who: Who) => recordAssistantReads(session(who).db, session(who).identity, (await listComments(session(who).db, session(who).identity, p.path)).threads)
+    await post("marc", { path: p.path, text: "Un premier point." })
+    // Lu par l'assistant de Léa, que ce fil ne concerne pas : Claire le reçoit quand même.
+    await read("lea")
+    expect(to((await pass(new Date())).mails, "claire").map((mail) => mail.text.includes("Un premier point."))).toEqual([true])
+
+    await fresh()
+    const seen = await post("marc", { path: p.path, text: "Un deuxième point." })
+    await read("claire")
+    const now = new Date()
+    expect((await pass(now)).mails).toEqual([])
+    expect(await stateOf("claire")).toEqual({ items: [], mailed: false })
+
+    // Modifié depuis cette lecture : à relire, donc à envoyer ; une mention part même lue.
+    await editComment(session("marc").db, session("marc").identity, seen.comment, { text: "Un deuxième point, corrigé." })
+    const named = await post("lea", { path: p.path, text: `@${o.people.claire.name} ton avis ?` })
+    await post("lea", { path: p.path, text: "Un troisième point." })
+    await read("claire")
+    await editComment(session("marc").db, session("marc").identity, seen.comment, { text: "Un deuxième point, corrigé deux fois." })
+    const { mails } = await pass(now)
+    expect(to(mails, "claire").map((mail) => ["corrigé deux fois", "ton avis ?", "Un troisième point"].map((text) => mail.text.includes(text)))).toEqual([[true, true, false]])
+    expect((await stateOf("claire")).items).toEqual([seen.comment, named.comment].sort())
   })
 
   it("should send nothing of a page to a person who no longer reads it (AC3)", async () => {

@@ -150,6 +150,7 @@ const RESERVED: Record<string, string> = {
   "platform.comment_digest_pending()": "read for the scheduled task only: the open comments of every organisation (comments notify)",
   "platform.comment_digest_members(uuid[],uuid[])": "read for the scheduled task only: the address, name and last email of members (comments notify)",
   "platform.comment_digest_readers(uuid[],uuid[])": "read for the scheduled task only: who still reads which page (comments notify)",
+  "platform.comment_digest_assistant_reads(uuid[])": "read for the scheduled task only: whose assistant has read which comment (comments notify)",
   "platform.comment_digest_orgs(uuid[])": "read for the scheduled task only: the name, logo and addresses of organisations (comments notify)",
   "platform.comment_digest_claim(uuid,uuid,timestamp with time zone,timestamp with time zone)": "the hour of the email, decided by the scheduled task",
   "platform.comment_digest_failed(uuid,uuid,timestamp with time zone,timestamp with time zone,text,integer)": "the failure of the relay, seen by the scheduled task",
