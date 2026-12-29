@@ -27,7 +27,7 @@ async function summarize(context: FunctionContext, args: TeamFromFolderArgs): Pr
     `${impact.contents === 0 ? "It holds nothing else of Tout le monde" : `${contentsWord(impact.contents)} under it ${impact.contents === 1 ? "goes" : "go"} to the team`}${impact.kept > 0 ? `; ${contentsWord(impact.kept)} of another space (private pages, another team) ${impact.kept === 1 ? "keeps its own" : "keep their own"}` : ""}.`,
     impact.lead ? `${impact.lead} leads the team; the other members are added afterwards (member.set_teams).` : "The team starts with no member; add them afterwards (member.set_teams).",
     impact.organisationReads
-      ? "The whole organisation keeps reading it (organisation_reads: false reserves it to the team and to the people and teams its rules name)."
+      ? `The whole organisation keeps reading it${totals.gained > 0 ? ", including people a rule above kept out" : ""} (organisation_reads: false reserves it to the team and to the people and teams its rules name).`
       : `The whole organisation stops reading it: only the team, the administrators and the people and teams its rules name keep access.${stillOpen(impact.stillOpen)}`,
     "Rules set on the folders above it no longer count inside it.",
     totals.lost > 0 ? `Lose access: ${people(impact.lost, totals.lost)}.` : "Nobody loses access.",

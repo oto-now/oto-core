@@ -273,6 +273,15 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "folder turned into a team" : `f
     expect([FOLDER, `${FOLDER}/plans`, `${FOLDER}/plans/detail`].map((one) => levels.get(idOf(one))?.level ?? 0)).toEqual([0, 2, 2])
   })
 
+  it("should say that keeping the organisation reading includes people a rule above kept out", async () => {
+    const summary = async (rules?: RuleSpec[]) => {
+      const { db, identity } = await session(await fresh(rules), "ada")
+      return (await teamFromFolderFunction.summarize?.({ db, identity } as never, { folder: FOLDER, organisation_reads: true } as never))?.text
+    }
+    expect(await summary()).toContain("The whole organisation keeps reading it, including people a rule above kept out (")
+    expect(await summary([{ node: "commun", org: true, level: "write" }])).toContain("The whole organisation keeps reading it (")
+  })
+
   it("should hold the folder in place at any level, and the folders above it", async () => {
     const ref = await fresh()
     const { db, identity: early } = await session(ref, "ada")
