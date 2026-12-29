@@ -10,6 +10,7 @@
 import type { MemberView, OpenEntry, ReglagesDesListes, TeamView } from "../../schemas"
 import type { Resultat } from "../api/resultat"
 import { ErreurDeLecture } from "../components/erreur-de-lecture"
+import type { ActionSurUnMembre } from "./action-de-l-hote"
 import { EntreeSansInvitation } from "./entree-sans-invitation"
 import { lignesDesPersonnes, type InvitationsLues } from "./lignes-des-personnes"
 import { OutilsDesPersonnes } from "./outils-des-personnes"
@@ -32,6 +33,8 @@ export type OngletMembresProps = {
   adresseAvec: (reglages: Partial<ReglagesDesListes>) => string
   /** L'entrée sans invitation, pour qui administre ; absente : aucun réglage montré. */
   entreeSansInvitation?: OpenEntry
+  /** Le geste de l'hôte sur un membre ; absent : aucun. */
+  actionSurUnMembre?: ActionSurUnMembre
 }
 
 /** « /teams?tab=members&order=desc » : le chemin et ses paramètres, auxquels la recherche ajoute `q`. */
@@ -81,6 +84,7 @@ export function OngletMembres(props: OngletMembresProps) {
         sens={reglages.order}
         adresses={{ asc: adresseAvec({ ...reglages, order: "asc" }), desc: adresseAvec({ ...reglages, order: "desc" }), sansFiltre: adresseAvec({ order: reglages.order }) }}
         filtrePose={reglages.q !== "" || reglages.filter !== undefined}
+        actionDeLHote={props.actionSurUnMembre}
         ancre={ANCRE_DES_PERSONNES}
       />
       {props.entreeSansInvitation && <EntreeSansInvitation reglage={props.entreeSansInvitation} nomOrganisation={nomOrganisation} />}

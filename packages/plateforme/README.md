@@ -1179,6 +1179,15 @@ Par défaut, on rejoint une organisation par une invitation. Dans un ERP dont le
 - **Plafond** : `members_max` de `registerOrgLimits` s'applique ; atteint, `resolveIdentity` lève `forbidden` avec `details.reason: "limit"`. L'hôte le traite comme un `not_member` (l'hôte de référence : `src/lib/plateforme/session.ts`) ; la porte MCP le sert elle-même.
 - **Mode Supabase** : garder « Confirm email » ; une inscription ouverte à tous donne un compte vérifié à quiconque possède une adresse du domaine, ce qui est le but.
 
+## Une action de l'hôte sur un membre
+
+Un hôte qui tient lui-même les comptes (son émetteur OIDC) peut ajouter un geste au menu « ⋯ » d'un membre, dans « Équipes & accès ».
+
+- **Monter** : la page de l'écran passe `actionSurUnMembre` (`ActionSurUnMembre`) à `EcranEquipes`. Ses textes sont des chaînes, où `{nom}` devient le nom du membre ; `executer` est une Server Action, qui reçoit l'identifiant du membre et rend une `ReponseDeLAction` (`fait`, `refus` ou `reprendre`, un titre, un message, un lien facultatif). Sans la prop, le menu ne change pas.
+- **Qui la voit** : un administrateur, sur les autres membres, jamais sur sa propre ligne. Ce n'est qu'un affichage : **la Server Action vérifie seule la session, l'appartenance et le droit**, le paquet ne contrôle rien pour elle.
+- **Obstacle** : `obstacle` (la même forme que la réponse) se dit à la place de la question, quand la page sait déjà que le geste sera refusé. L'action le vérifie de nouveau.
+- **Ce que l'écran tient** : la question reste ouverte et inerte pendant l'envoi, puis laisse la place à la réponse ; sans réponse, il dit qu'on ne sait pas si le geste a abouti. Il faut donc que l'action, refaite, termine un geste commencé.
+
 ## Outils d'administration de l'hôte
 
 L'hôte ajoute au MCP admin de l'équipe plateforme (`/api/mcp-admin`) ses propres outils `admin_<objet>`,
