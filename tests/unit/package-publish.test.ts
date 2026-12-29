@@ -178,7 +178,7 @@ describe("publish workflow (AC9)", () => {
 
     const steps = [
       "ref: ${{ github.event.pull_request.merge_commit_sha }}",
-      'node scripts/ci/version-publiable.mjs --ref "$MERGE_SHA" --base "$BASE_SHA" --head "$HEAD_SHA"',
+      'node scripts/ci/version-publiable.mjs --ref "$MERGE_SHA" --head "$HEAD_SHA"',
       '"repos/$GITHUB_REPOSITORY/pulls/$PR/reviews"',
       '$2 != "COMMENTED"',
       'if [ "$last" = "APPROVED $HEAD_SHA" ]',
@@ -240,7 +240,7 @@ describe("publish workflow (AC9)", () => {
     const version = ci.split("\n  version:")[1].split("\n  packed-host-build:")[0]
     expect(version).toContain("if: github.event_name == 'pull_request'")
     expect(version).toContain("fetch-depth: 0")
-    expect(version).toContain('run: node scripts/ci/version-publiable.mjs --ref "$GITHUB_SHA" --base "$BASE_SHA" --head "$HEAD_SHA"')
+    expect(version).toContain('run: node scripts/ci/version-publiable.mjs --ref "$GITHUB_SHA" --head "$HEAD_SHA"')
   })
 })
 

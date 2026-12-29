@@ -1,0 +1,4 @@
+## [2026-12-29] — Contrôle de version : le point de départ d'une pull request est calculé
+**Quoi :** `scripts/ci/version-publiable.mjs` ne reçoit plus `--base` ; avec `--head`, il part de `git merge-base <ref>^1 <head>`. `ci.yml` et `publish.yml` ne passent plus `pull_request.base.sha`.
+**Pourquoi :** cette base annoncée par GitHub reste en arrière quand la branche visée avance : après la 3.6.0, le job « Version pull request » refusait (« le tag v3.6.0 existe déjà ») des pull requests qui contenaient `main` sans monter la version. Aucune étiquette ni publication n'était en jeu : le refus arrête le job avant le tag.
+**Fichiers :** `scripts/ci/version-publiable.mjs`, `.github/workflows/{ci,publish}.yml`, `tests/unit/{version-publiable,package-publish}.test.ts`, `docs/conception/distribution-du-paquet.md`.
