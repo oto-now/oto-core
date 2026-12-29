@@ -428,7 +428,8 @@ environnement, jamais depuis le processus qui répond aux clients. Il révoque c
 comptes, retire ce qui lui appartient dans `platform` (appartenances, accès, espace personnel), efface son identifiant
 des lignes qu'elle a écrites, et l'écrit sans la nommer au journal de l'équipe plateforme, au nom de `by`, l'email d'un
 membre de cette équipe. Sans `yes`, il compte et n'écrit rien. Si un tiers ne confirme pas, rien n'est effacé et le code
-est 1 : relancez-le, ou passez `acceptUnrevoked` si le tiers refuse encore. **Ne lancez jamais `platform.forget_user` à
+est 1 : relancez-le, ou passez `acceptUnrevoked` si le tiers refuse encore. Au journal, une ligne « commencé » sans issue
+veut dire que des autorisations ont peut-être déjà été révoquées : relancez-le aussi. **Ne lancez jamais `platform.forget_user` à
 la main** : elle efface les comptes sans rien révoquer ni laisser de trace. Ses accords donnés avant de brancher un
 compte restent jusqu'à cinq ans après le débranchement. Ses limites sont dans `migrations/README.md`
 (« Supprimer une personne »). `deleteOrganization({ org, by, yes: true, authorizations })` fait de même pour `org delete`.
@@ -855,7 +856,8 @@ registerConnectors([messagerie.connector], {
 - **Suppression d'une organisation** : `pnpm exec oto-platform org delete --org <slug>` (URL dans
   `PLATFORM_ADMIN_DATABASE_URL`) compte ce qui partirait ; `--yes --by <email>` (un membre de l'équipe plateforme) supprime ses objets du stockage
   (les cinq variables `PLATFORM_STORAGE_*`, ou `--without-storage`), puis toutes ses lignes ; ses lignes du journal de
-  l'équipe plateforme restent, anonymisées, et les accords donnés avant un branchement restent tels quels jusqu'à leur terme, comptés à part. Relancez la même commande après un échec.
+  l'équipe plateforme restent, anonymisées, et les accords donnés avant un branchement restent tels quels jusqu'à leur terme, comptés à part. Relancez la même commande après un échec,
+  ou quand le journal montre une ligne « commencé » sans issue : des autorisations ont peut-être déjà été révoquées chez les tiers.
 - **Export complet d'une organisation** : `pnpm exec oto-platform org export --org <slug> --out <dossier> --by <email>
   --public-key <clé.asc> --contact <votre adresse>` écrit `organisation.tar.gpg`, ses données et ses fichiers joints en JSON lisible sans oto,
   chiffrés vers la clé publique OpenPGP du destinataire, qui l'ouvre par `gpg -d organisation.tar.gpg | tar x`. Les
