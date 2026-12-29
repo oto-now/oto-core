@@ -3,7 +3,7 @@
 // base est ici le sujet, testing-strategy.md § Budget de tests). Deux organisations jetables, A
 // (l'organisation de référence d'E01-S04) et B, ont chacune au moins une ligne dans chaque table de
 // `platform`, posée par la connexion d'administration. Les tables, leurs clés et le rattachement d'une
-// table sans `org_id` viennent de la carte de l'export-import (`TABLES`, `scripts/lib/org-transfer.mjs`),
+// table sans `org_id` viennent de la carte des tables d'une organisation (`EXPORTED`, `cli/org-map.mjs`),
 // où une table ajoutée à `platform` entre avec sa migration (database-patterns.md § Migrations) : ce test
 // la parcourt alors, et échoue tant qu'aucune ligne n'y est posée ici. Personnes : Marc (membre simple de
 // A, sans équipe), Bea (membre de B), S0 (équipe plateforme, sans accès à A), SA (équipe plateforme, accès
@@ -12,9 +12,9 @@
 // carte nomme ses tables par des chaînes. Suite portable depuis E01-S10 f2 (plus de PostgREST ni de
 // Supabase Auth) : le job `bare-postgres` la joue.
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { EXPORTED } from "../../packages/plateforme/cli/org-map.mjs"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
 import { withAnonSession, type Tx } from "../../packages/plateforme/server/sql"
-import { TABLES } from "../../scripts/lib/org-transfer.mjs"
 import { ctxCode, hex, type TestOrg } from "../helpers/plateforme"
 import { createSqlFixtures, SQL_SKIP_REASON, sqlConfigured, type SqlFixtures, type SqlReferenceOrg, type SqlUser, type TestSql } from "../helpers/sql"
 import { privateFolderPending, privateFolderSuite } from "../helpers/pending-migrations"
@@ -38,6 +38,10 @@ const ADMIN_OR_LEAD = ["invitation_teams"]
 /** Tables sans écriture accordée à `authenticated` : rien à tenter (AC4). */
 const SELECT_ONLY = ["links", "node_aliases", "node_versions"]
 
+/** Les tables exportées que cette suite ne sème pas : aucune session n'y écrit, ou une autre suite en prouve l'isolement. */
+const ELSEWHERE = ["account_share_events", "connector_seats", "host_apis", "member_exclusions", "node_origins", "private_connector_applications", "private_connector_versions", "private_connectors", "row_origins", "second_factor_orgs"]
+const TABLES = EXPORTED.filter((table) => !ELSEWHERE.includes(table.name))
+
 type Who = "marc" | "bea" | "s0" | "sa" | "x"
 type Spec = (typeof TABLES)[number]
 type Row = Record<string, unknown>
@@ -49,7 +53,7 @@ type Keys = Record<string, string[] | string>
 type Reader = { admin: TestSql } | { db: PlatformDb } | "anon"
 
 /**
- * Les lignes de l'organisation dans une table, filtrées comme l'export (`orgRowsSql` de la carte) : par
+ * Les lignes de l'organisation dans une table, rattachées comme la carte le dit : par
  * `org_id` (`id` pour `orgs`), ou par la ligne parente parmi les identifiants de `scope`, lus d'avance
  * par la connexion d'administration (sous la session, une sous-requête sur la table parente serait
  * elle-même filtrée par la RLS et cacherait une fuite de la table lue).

@@ -21,7 +21,8 @@ import {
   storeTransitFile,
   TRANSIT_HOURS,
 } from "../../packages/plateforme/server/files/transit"
-import { orgRowsSql, TABLES } from "../../scripts/lib/org-transfer.mjs"
+import { EXPORTED } from "../../packages/plateforme/cli/org-map.mjs"
+import { rowsWhere, splitScopes } from "../../packages/plateforme/cli/org-scope.mjs"
 import { pendingMigrations } from "../helpers/pending-migrations"
 import { createSqlFixtures, SQL_SKIP_REASON, sqlConfigured, type SqlFixtures, type SqlReferenceOrg } from "../helpers/sql"
 
@@ -255,9 +256,10 @@ describe.skipIf(!sqlConfigured || pending)(sqlConfigured && !pending ? SUITE : `
       insert into platform.files (org_id, node_id, name, mime, size, status, created_by)
       values (${o.org.id}, ${node}, 'joint.pdf', 'application/pdf', 3, 'ready', ${o.people.lea.id}) returning id`
     const { id: transit } = await deposit("lea", "transit.pdf", "%PDF-")
-    const spec = TABLES.find((table) => table.name === "files")
-    if (!spec) throw new Error("files is not in the transfer map")
-    const exported = (await fx.admin<{ id: string }[]>`select id from platform.files where ${orgRowsSql(fx.admin, spec, o.org.id)}`).map((row) => row.id)
+    const files = EXPORTED.find((table) => table.name === "files")
+    if (!files) throw new Error("files is not on the map")
+    const { shared } = await splitScopes(fx.admin, o.org.id)
+    const exported = (await fx.admin<{ id: string }[]>`select id from platform.files t where ${rowsWhere(fx.admin, files, shared)}`).map((row) => row.id)
     expect({ attached: exported.includes(attached.id), transit: exported.includes(transit) }).toEqual({ attached: true, transit: false })
   })
 

@@ -3,7 +3,6 @@
 // équipe (AC-22, fiche D128 point 13) — `team_members.role` seule source, lu par `node_level_of` et par
 // l'identité dont dérivent les droits du service —, et les résumés générés des Contextes (AC-18, AC-19 ;
 // textes par portée de D128). Sautée, la version nommée, tant que la migration n'est pas appliquée à la base.
-import { randomUUID } from "crypto"
 import fs from "fs"
 import path from "path"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
@@ -13,8 +12,6 @@ import { invitationOptions } from "../../packages/plateforme/server/invitations"
 import { journalScope } from "../../packages/plateforme/server/journal-read"
 import { listNodeRules } from "../../packages/plateforme/server/rules"
 import { addTeamMember, listTeams, removeTeamMember, setTeamMemberRole } from "../../packages/plateforme/server/teams"
-import { planImport } from "../../scripts/lib/org-transfer-plan.mjs"
-import { writePlan } from "../../scripts/org-import.mjs"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex, type ReferencePerson } from "../helpers/plateforme"
 import { createSqlFixtures, spyDb, SQL_SKIP_REASON, sqlConfigured, sqlNodeLevel, writesOf, type SqlFixtures, type SqlReferenceOrg } from "../helpers/sql"
@@ -144,40 +141,6 @@ describe.skipIf(!sqlConfigured || pending)(NAME, { timeout: 60_000 }, () => {
     it("should say not_found for a person outside the team", async () => {
       const refusal = await setTeamMemberRole(db("ada"), await identity("ada"), { teamId: o.teams.ventes, userId: o.people.marc.id }, { role: "lead" }).catch((error: unknown) => error)
       expect(refusal).toMatchObject({ code: "not_found" })
-    })
-  })
-
-  describe("an old export carrying teams.lead_user_id (AC-25)", () => {
-    it("should import its lead as a team_members lead, the column left null", async () => {
-      // Un fichier d'avant E05-S13 : Marc responsable par `lead_user_id`, membre de l'équipe par son rôle.
-      const source = { org: randomUUID(), team: randomUUID() }
-      const slug = `t${hex(4)}`
-      const at = new Date().toISOString()
-      const people = [o.people.lea, o.people.marc]
-      const doc = {
-        format: "oto-platform-org-export",
-        version: 1,
-        exported_at: at,
-        source: { host: "legacy.example.invalid", org: { id: source.org, slug: "ancien", prefix: "ancien", name: "Ancien export" } },
-        people: people.map((person) => ({ id: person.id, email: person.email })),
-        tables: {
-          orgs: [{ id: source.org, slug: "ancien", prefix: "ancien", name: "Ancien export", created_at: at, updated_at: at }],
-          teams: [{ id: source.team, org_id: source.org, slug: "ventes", name: "Ventes", lead_user_id: o.people.marc.id, created_at: at }],
-          members: people.map((person, index) => ({
-            org_id: source.org, user_id: person.id, role: index === 0 ? "admin" : "member", profile: { handle: `${person.handle}${hex(2)}` }, created_at: at,
-          })),
-          team_members: people.map((person) => ({ team_id: source.team, user_id: person.id, role: "member", created_at: at })),
-        },
-      }
-      const plan = planImport(doc, { people: new Map(people.map((person) => [person.id, person.id])), org: { slug, prefix: slug } })
-      await writePlan(fx.admin, plan, { slug, domains: [] })
-      const [{ id }] = await fx.admin<{ id: string }[]>`select id from platform.orgs where slug = ${slug}`
-      fx.trackOrg(id)
-
-      const teams = await fx.admin<{ lead_user_id: string | null; leads: string[] }[]>`
-        select t.lead_user_id, array(select tm.user_id from platform.team_members tm where tm.team_id = t.id and tm.role = 'lead') as leads
-          from platform.teams t where t.org_id = ${id}`
-      expect(teams).toEqual([{ lead_user_id: null, leads: [o.people.marc.id] }])
     })
   })
 

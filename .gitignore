@@ -62,8 +62,8 @@ tsconfig.tsbuildinfo
 # Contrôle pré-public (ADR-010 § 4) : noms de clients réels lus par `pnpm check:public`, jamais commités
 .public-denylist
 
-# Export d'une organisation (`pnpm org:export`, E09-S04) : emails et contenu d'un client, jamais commités
-*.org-export.json
+# Export d'une organisation (`oto-platform org export`) : emails et contenu d'un client, jamais commités
+*.tar.gpg
 
 # Bundle du widget routeur, construit par packages/plateforme/widgets/build.mjs (type-check s'il manque,
 # build, CI et npm pack), livré dans le paquet publié, jamais commité

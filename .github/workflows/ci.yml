@@ -333,7 +333,6 @@ jobs:
             tests/unit/server-oauth.test.ts
             tests/integration/demo-seed.test.ts
             tests/integration/test-cleanup.test.ts
-            tests/integration/org-transfer.test.ts
             tests/integration/role-plateforme.test.ts
             tests/integration/droits-du-paquet.test.ts
           )
