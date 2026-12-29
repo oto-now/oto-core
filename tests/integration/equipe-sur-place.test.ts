@@ -202,6 +202,9 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "folder turned into a team" : `f
     expect(await tried(FOLDER)).toMatchObject({ reason: "context_taken", message: expect.stringContaining("in the trash") })
     await seed.admin`update platform.nodes set deleted_at = null where org_id = ${ref.org.id} and path = ${`${FOLDER}/contexte`}`
     expect((await tried(FOLDER))?.reason).toBe("context_taken")
+    // Renommée, la page garde `contexte` comme ancien chemin : le refus demeure, et ne conseille pas de la renommer.
+    await seed.admin`update platform.nodes set path = ${`${FOLDER}/ancien_contexte`} where org_id = ${ref.org.id} and path = ${`${FOLDER}/contexte`}`
+    expect(await tried(FOLDER)).toMatchObject({ reason: "context_taken", message: expect.stringContaining("former path of another page. Erase that page for good") })
     await seed.admin`update platform.nodes set deleted_at = now() where org_id = ${ref.org.id} and starts_with(path, ${FOLDER})`
     expect((await tried(FOLDER))?.code).toBe("not_found")
   })

@@ -19,6 +19,7 @@ const IMPACT: TeamFromFolderImpact = {
   contents: 3,
   kept: 1,
   organisationReads: true,
+  stillOpen: 0,
   lead: "Ada Blin",
   gained: [],
   lost: [],
@@ -28,6 +29,7 @@ const IMPACT: TeamFromFolderImpact = {
 const FERME: TeamFromFolderImpact = {
   ...IMPACT,
   organisationReads: false,
+  stillOpen: 2,
   changed: [{ userId: "u4", name: "Marc Petit", before: 3, after: 3 }],
   gained: [{ userId: "u5", name: "Zoé Lam", before: 0, after: 1 }],
   lost: [
@@ -177,6 +179,7 @@ describe("« Transformer en équipe… », the dialog", () => {
     expect(geste()).toBeDisabled()
     expect(await dialogue.findByText("Gagnent l'accès : Zoé Lam (Peut lire).")).toBeInTheDocument()
     expect(dialogue.getByText("Perdent l'accès : Paul Roy, Léa Roux (Peut modifier → Peut lire ; des contenus rangés dessous) et 3 autres.")).toBeInTheDocument()
+    expect(dialogue.getByText("2 contenus rangés dessous restent ouverts à toute l'organisation, par leurs propres réglages : changez-les dans « Partager ».")).toBeInTheDocument()
     expect(dialogue.getByText("Leur accès change : Marc Petit (des contenus rangés dessous).")).toBeInTheDocument()
     expect(demandes().map((demande) => demande.organisation_reads)).toEqual(["true", "false"])
   })
@@ -238,6 +241,7 @@ describe("« Transformer en équipe… », the dialog", () => {
     ["team_folder", /déjà celle d'une équipe/],
     ["context_taken", /« contexte » sous cette page, déjà prise/],
     ["public_link", /publiée sur le web.*désactivez d'abord son lien/],
+    ["public_link_above", /page au-dessus est publiée sur le web avec ses sous-contenus/],
     ["opens_other_space", /contenus d'une autre équipe.*décochez/],
   ])("should say the refusal %s in French, with a way to read again", async (reason, phrase) => {
     simuler(() => refus("invalid_arguments", reason))

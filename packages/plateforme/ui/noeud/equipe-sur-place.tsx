@@ -55,7 +55,7 @@ function Recapitulatif({ impact }: { impact: TeamFromFolderImpact }) {
     impact.lead ? EQUIPE_SUR_PLACE.responsable(impact.lead) : EQUIPE_SUR_PLACE.sansMembre,
     EQUIPE_SUR_PLACE.droitsAuDessus,
   ]
-  const acces = [...(impact.totals.lost === 0 ? [EQUIPE_SUR_PLACE.personneNePerd] : []), ...phrasesDesAcces(impact)]
+  const acces = [...(impact.totals.lost === 0 ? [EQUIPE_SUR_PLACE.personneNePerd] : []), ...phrasesDesAcces(impact), ...(impact.stillOpen > 0 ? [EQUIPE_SUR_PLACE.encoreOuverts(impact.stillOpen)] : [])]
   return (
     <>
       <Liste titre={EQUIPE_SUR_PLACE.ceQuiChange} lignes={faits} />

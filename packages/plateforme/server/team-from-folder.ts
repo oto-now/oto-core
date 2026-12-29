@@ -62,9 +62,9 @@ async function refuseState(db: PlatformDb, identity: Identity, node: NodeRow): P
   if (state.folder_of) throw cannot(`it is already the folder of team ${state.folder_of}.`, "team_folder")
   if (node.owner_kind === "team") throw cannot(`it already belongs to team ${state.owner_team ?? "another team"}.`, "other_space")
   if (node.owner_kind !== "org") throw cannot("it is a private page; pass it into Tout le monde first (node.move with space).", "other_space")
-  if (state.context === "live") throw cannot(`the team needs ${context} for its Contexte, and a page is already there. Rename that page first.`, "context_taken")
-  if (state.context === "trash") throw cannot(`the team needs ${context} for its Contexte, and a page in the trash holds that path. Restore and rename it, or erase it first.`, "context_taken")
-  if (state.context === "alias") throw cannot(`the team needs ${context} for its Contexte, and it is the former path of another page.`, "context_taken")
+  if (state.context === "live") throw cannot(`the team needs ${context} for its Contexte, and a page is already there. Erase that page for good (a renamed or moved page keeps its former path); duplicate it first to keep its content.`, "context_taken")
+  if (state.context === "trash") throw cannot(`the team needs ${context} for its Contexte, and a page in the trash holds that path. Erase that page for good (a renamed or moved page keeps its former path); duplicate it first to keep its content.`, "context_taken")
+  if (state.context === "alias") throw cannot(`the team needs ${context} for its Contexte, and it is the former path of another page. Erase that page for good (a renamed or moved page keeps its former path); duplicate it first to keep its content.`, "context_taken")
   if (state.shared === node.path) throw cannot("it is shared on the web, which the folder of a team never is. Turn its public link off first.", "public_link")
   if (state.shared) throw cannot(`${state.shared} is shared on the web with the pages under it. Turn that public link off, or stop including the pages under it, first.`, "public_link_above")
 }
