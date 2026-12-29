@@ -1094,28 +1094,39 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
      marche avec. À appliquer avant le code.
   10. `20261229170300_platform_trace_des_partages.sql` (connecteurs et comptes, § Trace des partages) : `account_share_proofs`, les partages d'un compte personnel supprimé dont la personne a un accord, copiés par le déclencheur `accounts_keep_shares` ; `purge_terms_agreements` et `forget_user`, re-versionnées. Additive ; le code d'avant marche avec elle, sauf `org export`, qui refuse une table inconnue.
   11. `20261229170500_platform_envois_lus_par_le_titulaire.sql` (connecteurs et comptes, § Liste des envois) : la personne qui tient un compte hébergé lit les envois faits depuis lui par une autre (`connector_sends_select_holder`) ; `holder_user_id` lisible au rôle du serveur. Additive ; le code d'avant marche avec elle.
-- `20261229190000_platform_taches_sous_le_role_du_serveur.sql` (base et portabilité, § Port de base ; les tâches
-  planifiées du paquet hors de l'URL du propriétaire) : neuf fonctions `security definer`, `search_path` vide, accordées
-  au rôle du serveur seul, en session sans personne (une transaction qui porte une personne lève 42501), par lesquelles
-  `oto-platform journal purge` et `oto-platform comments notify` tournent sous `platform_server` sur la connexion du
-  serveur (`PLATFORM_DATABASE_URL`). `purge_retention(jours du journal, jours des retours, mois du grand livre)` appelle
-  `purge_expired` et `purge_usage` ; `purge_at_term()`, dans une seconde transaction, `purge_terms_agreements` et
-  `purge_connector_sends` (à chaque passage, sans durée) ; ces quatre fonctions restent exécutables par aucun rôle de
-  session ; `purge_retention` refuse une durée inférieure
-  à 12 mois (365 jours, 12 mois ; `22023`), la connexion du propriétaire gardant `purge_expired` et `purge_usage` sans
-  plancher. `comment_digest_pending()`,
-  `comment_digest_members(organisations, personnes)`, `comment_digest_readers(nœuds, personnes)` et
-  `comment_digest_orgs(organisations)`, en lecture (`stable`), rendent ce que la commande lisait sous le propriétaire ;
-  `comment_digest_claim`, `comment_digest_failed` et `comment_digest_mark` n'écrivent que `comment_mails`,
-  `comment_mail_items` et la ligne `cli` · `comments` · `notify` d'un échec au journal de l'équipe plateforme ; une
-  organisation, un membre ou un commentaire supprimé au même instant n'y écrit rien, sans arrêter le passage. Additif ;
-  aucune table, colonne, policy ni index. Le paquet sans elle échoue sur ces deux commandes seules ; un paquet plus ancien
-  avec elle ne les appelle pas. Rien à relancer avant. Rollback dans le fichier.
-- `20261229191000_platform_favoris.sql` (écrans et coque, § Rail et menus) : table `node_favorites`, une ligne par personne
-  et par contenu, lue, ajoutée et retirée par elle seule, sur un contenu qu'elle lit ; elle part avec la personne ou le
-  contenu (cascades). Additive, aucune ligne réécrite : le paquet précédent marche avec, sauf `org export`, qui refuse une
-  table inconnue. **Elle s'applique avant que le nouveau code serve** : sans elle, l'arbre du rail ne se lit pas. Rien à relancer avant. Rollback dans le fichier.
-- `20261229191500_platform_commentaires_lus_par_l_assistant.sql` (commentaires, § Ce que l'assistant a lu) : `comment_assistant_reads`, ce que l'assistant de chacun a reçu d'un fil, lu et écrit par la personne seule. Additive, à appliquer avant le code qui la lit ; le code d'avant marche avec elle, sauf `org export`, qui refuse une table inconnue.
+- `20261229191900_v5_0_0.sql` (version 5.0.0 ; un seul fichier de migration par version publiée, fiche D124) : les
+  trois migrations ajoutées depuis la 4.0.0, réunies par `scripts/reunir-migrations.mjs`, au contenu identique, dans l'ordre de
+  leurs horodatages, une bannière avant chacune ; une ligne est ajoutée en tête, `SET LOCAL lock_timeout = '5s'`. Aucune
+  version publiée ne portait les trois fichiers d'origine (§ « Hôtes qui avaient appliqué une migration de la 5.0.0 »).
+  **Elle s'applique avant que le nouveau code serve**, après `20261229170900_v4_0_0.sql` : sans elle, ni l'arbre du rail ni les
+  commentaires ne se lisent, et `journal purge` et `comments notify` échouent. Rien à compter ni à réparer avant, aucune ligne
+  existante réécrite. Le paquet 4.0.0 marche sur la base migrée, à trois réserves près (§ « Revenir de la 5.0.0 au paquet
+  4.0.0 »). Elle fait attendre un instant, jusqu'à sa validation, les écritures sur `orgs`, `nodes`, `members` et
+  `comment_threads`, pas leurs lectures. Si une autre transaction lui fait attendre un verrou 5 s, elle échoue sans rien
+  écrire et se relance ; par `psql`, toujours avec `--single-transaction`. Entre la migration et la mise en service du nouveau
+  code, `org export` du paquet 4.0.0 refuse la base : aucun export d'organisation dans cet intervalle.
+  1. `20261229190000_platform_taches_sous_le_role_du_serveur.sql` (base et portabilité, § Port de base ; les tâches
+     planifiées du paquet hors de l'URL du propriétaire) : neuf fonctions `security definer`, `search_path` vide, accordées
+     au rôle du serveur seul, en session sans personne (une transaction qui porte une personne lève 42501), par lesquelles
+     `oto-platform journal purge` et `oto-platform comments notify` tournent sous `platform_server` sur la connexion du
+     serveur (`PLATFORM_DATABASE_URL`). `purge_retention(jours du journal, jours des retours, mois du grand livre)` appelle
+     `purge_expired` et `purge_usage` ; `purge_at_term()`, dans une seconde transaction, `purge_terms_agreements` et
+     `purge_connector_sends` (à chaque passage, sans durée) ; ces quatre fonctions restent exécutables par aucun rôle de
+     session ; `purge_retention` refuse une durée inférieure
+     à 12 mois (365 jours, 12 mois ; `22023`), la connexion du propriétaire gardant `purge_expired` et `purge_usage` sans
+     plancher. `comment_digest_pending()`,
+     `comment_digest_members(organisations, personnes)`, `comment_digest_readers(nœuds, personnes)` et
+     `comment_digest_orgs(organisations)`, en lecture (`stable`), rendent ce que la commande lisait sous le propriétaire ;
+     `comment_digest_claim`, `comment_digest_failed` et `comment_digest_mark` n'écrivent que `comment_mails`,
+     `comment_mail_items` et la ligne `cli` · `comments` · `notify` d'un échec au journal de l'équipe plateforme ; une
+     organisation, un membre ou un commentaire supprimé au même instant n'y écrit rien, sans arrêter le passage. Additif ;
+     aucune table, colonne, policy ni index. Le paquet sans elle échoue sur ces deux commandes seules ; un paquet plus ancien
+     avec elle ne les appelle pas. Rien à relancer avant. Rollback dans le fichier.
+  2. `20261229191000_platform_favoris.sql` (écrans et coque, § Rail et menus) : table `node_favorites`, une ligne par personne
+     et par contenu, lue, ajoutée et retirée par elle seule, sur un contenu qu'elle lit ; elle part avec la personne ou le
+     contenu (cascades). Additive, aucune ligne réécrite : le paquet précédent marche avec, sauf `org export`, qui refuse une
+     table inconnue. **Elle s'applique avant que le nouveau code serve** : sans elle, l'arbre du rail ne se lit pas. Rien à relancer avant. Rollback dans le fichier.
+  3. `20261229191500_platform_commentaires_lus_par_l_assistant.sql` (commentaires, § Ce que l'assistant a lu) : `comment_assistant_reads`, ce que l'assistant de chacun a reçu d'un fil, lu et écrit par la personne seule. Additive, à appliquer avant le code qui la lit ; le code d'avant marche avec elle, sauf `org export`, qui refuse une table inconnue.
 
 ## Installer sur un hôte neuf
 
@@ -1603,6 +1614,44 @@ racine d'un dépôt dont `supabase/migrations/` porte `20261229170900_v4_0_0.sql
   fichier d'origine manque (sa bannière le nomme), puis le cas précédent.
 
 Les copies des onze dans `supabase/migrations/` de l'hôte se suppriment : `migrations sync` ajoute, il ne retire rien.
+
+## Hôtes qui avaient appliqué une migration de la 5.0.0
+
+Les trois fichiers d'origine de `20261229191900_v5_0_0.sql` (`20261229190000`, `20261229191000` et `20261229191500`) n'ont été publiés par
+aucune version : seule une base de développement, une base d'essai d'un hôte qui épinglait un commit de `main`, ou une base de
+test, a pu en appliquer. Comme pour la 4.0.0 (§ « Hôtes qui avaient appliqué une migration de la 4.0.0 »), par qui exploite la
+base, jamais par la CI, à la racine d'un dépôt dont `supabase/migrations/` porte `20261229191900_v5_0_0.sql` et plus aucun des
+trois fichiers :
+
+- **Base locale de test** : `pnpm db:local --reset` la recrée, rien d'autre.
+- **Les trois appliquées** : seul l'historique change.
+
+  ```bash
+  npx supabase migration repair --db-url "$DB_URL" --status reverted 20261229190000 20261229191000 20261229191500
+  npx supabase migration repair --db-url "$DB_URL" --status applied 20261229191900
+  npx supabase migration list --db-url "$DB_URL"
+  npx supabase db push --db-url "$DB_URL" --dry-run   # « Remote database is up to date »
+  ```
+
+- **Une partie seulement** : appliquer d'abord, à la main et dans l'ordre, les parties du fichier de version dont le
+  fichier d'origine manque (sa bannière le nomme), puis le cas précédent.
+
+Les copies des trois dans `supabase/migrations/` de l'hôte se suppriment : `migrations sync` ajoute, il ne retire rien.
+
+## Revenir de la 5.0.0 au paquet 4.0.0
+
+La base reste migrée, rien n'est à défaire. Le paquet 4.0.0 y marche, à trois réserves près, chacune avec son geste :
+
+- **`journal purge` et `comments notify` y exigent la connexion d'administration.** *Geste, dans la même livraison que le
+  retour* : remettre `PLATFORM_ADMIN_DATABASE_URL` dans l'environnement des deux tâches si elle en a été retirée, et ne l'en
+  retirer qu'une fois le retour exclu.
+- **`org export` y refuse la base**, sans rien lire (« la base n'est pas celle que ce paquet connaît »), `org import` y refuse
+  une archive écrite par la 5.0.0, et `grants check` sort en code 3, base plus récente. *Geste* : exporter et importer depuis une
+  installation du paquet 5.0.0 ; retirer `grants check` des étapes qui bloquent une livraison le temps du retour, et ne jouer
+  aucun SQL qu'il propose.
+- **Il ne montre ni les favoris, ni ce que l'assistant a lu**, et les descriptions de connecteurs qui portent
+  `request.inlineFiles` ou `output.file.within` y sont refusées au démarrage. *Geste* : remettre la version des connecteurs que l'application
+  épinglait avant la 5.0.0, et retirer `filePickers` de `registerConnectors`. Les favoris gardés reviennent avec la 5.0.0.
 
 ## Revenir de la 4.0.0 au paquet 3.7.0
 
