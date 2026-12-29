@@ -130,10 +130,11 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     await admin`update platform.accounts set secret_ciphertext = ${SECRET_WORD}, secret_origin = ${SECRET_WORD}, token_ciphertext = ${SECRET_WORD}, linked_id = ${SECRET_WORD} || left(id::text, 8), granted_scopes = ${[SECRET_WORD]}, provider_grant = ${SECRET_WORD} where org_id = ${a.org.id}`
     await admin`update platform.private_connector_applications set client_secret_ciphertext = ${`v2:${SECRET_WORD}`} where org_id = ${a.org.id}`
     await admin`update platform.host_apis set refused_address = ${`https://${SECRET_WORD}.example.test`}, etag = ${SECRET_WORD}, address = 'https://api.example.test/openapi.json', document = '{"openapi": "3.1.0"}'::jsonb, version = '1', served_at = now() where org_id = ${a.org.id}`
-    // Un envoi et un accord pour chaque compte, partagé ou personnel : destinataire, message, adresse et texte portent le mot des secrets.
+    // Un envoi et un accord pour chaque compte, partagé ou personnel : empreinte, message, adresse et texte portent le mot des secrets. Le
+    // destinataire est nul : illisible, il rendrait l'archive incomplète (`envois-dans-l-archive.test.ts`).
     await admin`
       insert into platform.connector_sends (id, org_id, user_id, account_id, connector, linked_id, function, kind, target_digest, target_ciphertext, message_ciphertext, reserved_at)
-      select gen_random_uuid(), org_id, coalesce(owner_user_id, ${a.people.claire.id}), id, connector, ${SECRET_WORD}, 'mail.send', 'reply', ${SECRET_WORD}, ${SECRET_WORD}, ${SECRET_WORD}, now() from platform.accounts where org_id = ${a.org.id}`
+      select gen_random_uuid(), org_id, coalesce(owner_user_id, ${a.people.claire.id}), id, connector, ${SECRET_WORD}, 'mail.send', 'reply', ${SECRET_WORD}, null, ${SECRET_WORD}, now() from platform.accounts where org_id = ${a.org.id}`
     await admin`insert into platform.terms_texts (connector, version, content) values ('mail', ${SECRET_WORD}, ${admin.json({ text: SECRET_WORD })}) on conflict do nothing`
     await admin`
       with g as (insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks, locale)
