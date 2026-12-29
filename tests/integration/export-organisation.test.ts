@@ -259,6 +259,22 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     expect(manifestIn(files).lignes.node_views).toBe(views.length)
   })
 
+  it("should leave the conversation and the software out of what tells who wrote, and keep a column that bears their name", async () => {
+    const said = (word: string) => ({ origin: "agent", by: a.people.claire.id, at: "2026-03-02T10:00:00Z", ctx: `code${word}`, host: `logiciel${word}` })
+    const kept = { origin: "agent", by: a.people.claire.id, at: "2026-03-02T10:00:00Z" }
+    const table = await fx.createNode(a.org.id, { parentId: a.nodes.ventes, path: `ventes/t${hex(4)}`, kind: "table", title: "Suivi", summary: "Suivi." })
+    await fx.admin`insert into platform.blocks (org_id, node_id, state, type, key, data, provenance) values (${a.org.id}, ${table}, 'published', 'row', 'k', '{"ctx": "a", "nom": "b"}'::jsonb, ${fx.admin.json({ ctx: said("Un"), nom: { ...said("Deux"), worker: "agent-1" } })})`
+    await fx.admin`update platform.blocks set provenance = ${fx.admin.json(said("Trois"))} where node_id = ${page}`
+    await fx.admin`update platform.node_versions set blocks = (select jsonb_agg(b || ${fx.admin.json({ provenance: said("Quatre") })}::jsonb) from jsonb_array_elements(blocks) b) where node_id = ${page}`
+    const files = filesOf(key.open(path.join((await run()).out, "organisation.tar.gpg")))
+    expect([...found(files, "codeUn"), ...found(files, "codeDeux"), ...found(files, "codeTrois"), ...found(files, "codeQuatre"), ...found(files, "logiciel")].filter((file) => file.startsWith("donnees/"))).toEqual([])
+    expect(rowsIn(files, "blocks").find((row) => row.node_id === table)?.provenance).toEqual({ ctx: kept, nom: { ...kept, worker: "agent-1" } })
+    expect(rowsIn(files, "blocks").filter((row) => row.node_id === page).map((row) => row.provenance)).toEqual(expect.arrayContaining([kept]))
+    const [version] = rowsIn(files, "node_versions").filter((row) => row.node_id === page)
+    expect((version.blocks as { text: string; provenance: unknown }[]).map((block) => [block.text, block.provenance])).toEqual([["Premier paragraphe publié.", kept], ["Second.", kept]])
+    expect(manifestIn(files).colonnes_laissees.node_versions).toHaveProperty(["blocks.provenance.ctx"])
+  })
+
   it("should say in the notice, word for word, what is not there, who to ask, and what the folder holds", async () => {
     const { out } = await run()
     const notice = filesOf(key.open(path.join(out, "organisation.tar.gpg")))["LISEZ-MOI.md"].toString()
@@ -267,6 +283,7 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
       "Les espaces privés (5) et les comptes personnels (2) : ils appartiennent à l’usage de chaque personne, qui peut demander le sien à contact@example.test.",
       "2 retour(s) envoyé(s) à l’équipe d’oto, que vos administrateurs ne voient pas. Chaque personne peut demander les siens.",
       "Les arguments n’y sont pas, car ils peuvent citer un contenu privé.",
+      "Une page partagée sans avoir changé d’adresse garde les lectures du temps où elle était privée : rien ne date ce partage.",
       "Il ne porte aucun montant : vos factures se téléchargent à part.",
     ]) expect(notice).toContain(said)
     expect(notice.trimEnd().split("\n").at(-1)).toBe("Ce dossier contient des données personnelles : noms, adresses, activité de vos membres. Gardez-le en lieu sûr et limitez qui peut l’ouvrir. Vos factures se téléchargent à part. Une question, ou un manque : contact@example.test.")

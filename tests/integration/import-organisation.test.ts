@@ -42,7 +42,9 @@ describe.skipIf(!sqlConfigured)(name("organisation import"), () => {
   let attached: string
   /** Une page au texte et aux nombres que JSON peut écrire de plusieurs façons. */
   let odd: string
+  /** La clé de l'organisation d'origine, et celle de l'organisation importée. */
   let key: ReturnType<typeof openpgpKey>
+  let secondKey: ReturnType<typeof openpgpKey>
   let source: string
   const objects = new Map<string, Uint8Array>()
   const store = {
@@ -53,14 +55,14 @@ describe.skipIf(!sqlConfigured)(name("organisation import"), () => {
   }
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "imp-"))
 
-  async function exported(slug: string): Promise<string> {
+  async function exported(slug: string, pair = key): Promise<string> {
     const out = path.join(work, hex(6))
     const said: string[] = []
     const say = (line: string) => void said.push(line)
-    const request = { slug, out, by: staff.email, publicKey: key.publicKey, contact: "contact@example.test", dryRun: false }
+    const request = { slug, out, by: staff.email, publicKey: pair.publicKey, contact: "contact@example.test", dryRun: false }
     const code = await orgExportCommand({ dbUrl: process.env.PLATFORM_ADMIN_DATABASE_URL ?? "", request, withoutStorage: false, env: {}, print: say, printError: say, store })
     if (code !== 0) throw new Error(said.join("\n"))
-    return key.open(path.join(out, "organisation.tar.gpg"))
+    return pair.open(path.join(out, "organisation.tar.gpg"))
   }
   async function bring(dir: string, apply = true, slug = `t${hex(4)}`, admins: string[] = []) {
     const report = await importOrg({ sql: fx.admin, store }, { dir, slug, prefix: slug, by: staff.email, apply, admins })
@@ -94,7 +96,7 @@ describe.skipIf(!sqlConfigured)(name("organisation import"), () => {
   const rowsIn = (files: Record<string, Buffer>, table: string): Row[] => files[`donnees/${table}.jsonl`].toString().split("\n").filter(Boolean).map((line) => JSON.parse(line))
 
   beforeAll(async () => {
-    key = openpgpKey()
+    ;[key, secondKey] = [openpgpKey(), openpgpKey()]
     fx = createSqlFixtures()
     staff = await fx.createUser({ fullName: "Sol Équipe" })
     await fx.makeStaff(staff.id)
@@ -110,6 +112,7 @@ describe.skipIf(!sqlConfigured)(name("organisation import"), () => {
     // Un lien désactivé depuis longtemps ; une mention de Marc, qui n'est pas de l'instance, et de Claire, qui en est.
     await fx.admin`insert into platform.node_shares (org_id, node_id, created_by, revoked_at) values (${a.org.id}, ${a.nodes.faq}, ${a.people.claire.id}, '2026-02-03T04:05:06Z')`
     await fx.admin`update platform.comments set mentions = ${[a.people.marc.id, a.people.claire.id]}::uuid[] where org_id = ${a.org.id}`
+    await fx.admin`update platform.blocks set provenance = ${fx.admin.json({ origin: "agent", by: a.people.claire.id, at: "2026-03-02T10:00:00Z", ctx: "abc", host: "logiciel" })} where org_id = ${a.org.id} and type = 'paragraph'`
     odd = await fx.createNode(a.org.id, { parentId: a.nodes.support, path: "support/nombres", title: "Nombres" })
     const { blockIds } = await fx.publishBlocks(odd, [{ type: "paragraph", text: "Une ligne\u2028et sa suite." }])
     await fx.admin`update platform.blocks set data = jsonb_build_object('grand', 12345678901234567890, 'exact', 1.50, ${odd}::text, ${`voir ${odd}`}::text) where id = ${blockIds[0]}`
@@ -118,6 +121,7 @@ describe.skipIf(!sqlConfigured)(name("organisation import"), () => {
 
   afterAll(async () => {
     key?.close()
+    secondKey?.close()
     fs.rmSync(work, { recursive: true, force: true })
     await fx?.cleanup()
   }, SETUP_TIMEOUT)
@@ -142,7 +146,7 @@ describe.skipIf(!sqlConfigured)(name("organisation import"), () => {
     expect(spaces.map((node) => node.path)).toEqual(["ada", "claire", "lea", "paul"].map((who) => `private/${a.people[who as "ada"].handle}`).sort())
 
     // Réexportée : les mêmes lignes, l'identifiant de l'une pour celui de l'autre.
-    const [before, after] = [filesOf(source), filesOf(await exported(slug))]
+    const [before, after] = [filesOf(source), filesOf(await exported(slug, secondKey))]
     const marc = a.people.marc.id
     const [cutNode] = rowsIn(before, "nodes").filter((row) => row.id === ada.shared)
     for (const table of EXPORTED.filter((spec) => !spec.load.left)) {

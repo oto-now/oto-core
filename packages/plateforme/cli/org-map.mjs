@@ -158,6 +158,12 @@ export const EXPORTED = [
   table('journal', { columns: cols('ts org_id user_id team_id method tool target is_error duration_ms'), excluded: { ...left(WHY.computed, 'id'), ...left(WHY.conversation, 'ctx'), ...left(WHY.content, 'args error account_id args_chars result_chars'), ...left(WHY.device, 'host user_agent') }, people: ['user_id'], refs: { org_id: 'orgs', team_id: 'teams' }, load: { left: JOURNAL } }),
 ]
 
+/** Ce que l'export retire à l'intérieur d'une colonne (`provenanceOf`, `org-scope.mjs`), et pourquoi. @type {Record<string, Record<string, string>>} */
+export const INSIDE = {
+  blocks: { 'provenance.ctx': WHY.conversation, 'provenance.host': WHY.device },
+  node_versions: { 'blocks.provenance.ctx': WHY.conversation, 'blocks.provenance.host': WHY.device },
+}
+
 /** Seules les lignes où la colonne vaut cette valeur s'exportent. @type {Record<string, { column: string, value: string }>} */
 export const ONLY = { files: { column: 'status', value: 'ready' } }
 

@@ -166,6 +166,29 @@ function journalColumns(sql, scope) {
   }
 }
 
+/**
+ * Une provenance sans le code de la conversation (`ctx`) ni le logiciel employé (`host`), que l'écran ne montre pas ou
+ * qui disent l'appareil d'une personne : à plat pour un bloc, colonne par colonne pour une ligne de tableau. Une colonne
+ * nommée `ctx` ou `host` reste : sa valeur est un objet, jamais un texte.
+ */
+const provenanceOf = (/** @type {Sql} */ sql, /** @type {any} */ value) => sql`(
+  select coalesce(jsonb_object_agg(p.key, case when jsonb_typeof(p.value) = 'object' then p.value - 'ctx' - 'host' else p.value end), '{}'::jsonb)
+    from jsonb_each(${value}) p where p.key not in ('ctx', 'host') or jsonb_typeof(p.value) = 'object')`
+
+/** Les blocs recopiés par une version, chacun avec sa provenance ainsi réduite. */
+const versionBlocks = (/** @type {Sql} */ sql) => sql`(
+  select coalesce(jsonb_agg(case when jsonb_typeof(b.value -> 'provenance') = 'object'
+           then jsonb_set(b.value, '{provenance}', ${provenanceOf(sql, sql`b.value -> 'provenance'`)}) else b.value end order by b.rank), '[]'::jsonb)
+    from jsonb_array_elements(t.blocks) with ordinality as b(value, rank))`
+
+/** Les colonnes que l'export ne rend pas telles quelles, table par table. @type {Record<string, (sql: Sql, scope: Scope) => Record<string, any>>} */
+const JUDGED = {
+  journal: journalColumns,
+  usage_ledger: (sql) => ({ quantity: settledQuantity(sql) }),
+  blocks: (sql) => ({ provenance: provenanceOf(sql, sql`t.provenance`) }),
+  node_versions: (sql) => ({ blocks: versionBlocks(sql) }),
+}
+
 /** La quantité d'un appel en cours est la réserve que l'instance a prise, pas une consommation : elle n'est pas dite. */
 const settledQuantity = (/** @type {Sql} */ sql) => sql`(case when t.state = 'settled' then t.quantity end)`
 
@@ -189,7 +212,7 @@ function groupedLines(/** @type {Sql} */ sql, /** @type {ExportedTable} */ table
  */
 export function tableLines(sql, table, scope) {
   if (table.name in GROUPED) return groupedLines(sql, table, scope)
-  const judged = table.name === 'journal' ? journalColumns(sql, scope) : table.name === 'usage_ledger' ? { quantity: settledQuantity(sql) } : {}
+  const judged = JUDGED[table.name]?.(sql, scope) ?? {}
   const values = table.columns.map((column) => {
     if (table.name === 'nodes' && column === 'path') return sql`${addressOf(sql, scope, sql`t.id`, sql`t.path`)} as path`
     if (column === 'target_path') return sql`${addressOf(sql, scope, sql`t.target_node_id`, sql`(select n.path from platform.nodes n where n.id = t.target_node_id)`)} as target_path`

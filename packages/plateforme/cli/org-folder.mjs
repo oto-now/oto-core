@@ -2,7 +2,7 @@
  * Le dossier d'un export d'organisation : ses noms, son manifeste et sa notice, partagés par `org export`, qui l'écrit,
  * et `org import`, qui le lit. Un seul format, une seule version.
  */
-import { EXPORTED, LEFT } from './org-map.mjs'
+import { EXPORTED, INSIDE, LEFT } from './org-map.mjs'
 
 export const FORMAT = 'oto-organisation'
 export const FORMAT_VERSION = 1
@@ -22,7 +22,7 @@ const ADDRESS_NOTE =
   'L’adresse d’une page ne dit que des dossiers de cet export : celle d’une page rangée sous un dossier qui n’y est pas commence après lui. Une adresse qu’une personne a écrite, dans une page, un commentaire ou un retour, y reste telle que ses lecteurs la voient.'
 
 const JOURNAL_NOTE =
-  'Le journal dit la date, la personne, l’outil, la fonction, la réussite et la durée. Les arguments n’y sont pas, car ils peuvent citer un contenu privé. Ni les textes d’erreur, ni l’appareil n’y sont ; la page visée n’y est que si elle est dans cet export.'
+  'Le journal dit la date, la personne, l’outil, la fonction, la réussite et la durée. Les arguments n’y sont pas, car ils peuvent citer un contenu privé. Ni les textes d’erreur, ni l’appareil n’y sont ; la page visée n’y est que si elle est dans cet export. Une page partagée sans avoir changé d’adresse garde les lectures du temps où elle était privée : rien ne date ce partage.'
 
 const USAGE_NOTE =
   'Le relevé de consommation dit la date, la personne, le connecteur, la fonction, l’unité, la quantité et l’état. Il ne porte aucun montant : vos factures se téléchargent à part. Un appel encore en cours n’a pas de quantité ; un compte personnel n’y est pas désigné.'
@@ -43,9 +43,9 @@ const USAGE_NOTE =
  * @property {{ nodes: number, accounts: number, feedback: number }} left
  */
 
-/** Les colonnes laissées de chaque table écrite, et leur raison. */
+/** Les colonnes laissées de chaque table écrite, ce qui est retiré à l'intérieur des autres, et leur raison. */
 function leftColumns(/** @type {Contents} */ { rows }) {
-  return Object.fromEntries(EXPORTED.filter((table) => table.name in rows && Object.keys(table.excluded).length > 0).map((table) => [table.name, table.excluded]))
+  return Object.fromEntries(EXPORTED.filter((table) => table.name in rows && (Object.keys(table.excluded).length > 0 || table.name in INSIDE)).map((table) => [table.name, { ...table.excluded, ...INSIDE[table.name] }]))
 }
 
 /** @param {Contents} contents */
