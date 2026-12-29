@@ -505,12 +505,16 @@ export type ConnectorAsyncJob = {
 /**
  * Un champ lu avant l'accord, au chemin pointé `path` de la réponse, montré sous `label` : `value`, une valeur simple ou une
  * liste de valeurs simples ; `mail`, un message de courrier (ses en-têtes et l'arbre de ses parties), montré entier ;
- * `list`, une liste dont on ne dit que si elle est vide (`empty`) ou non (`filled`), en deux phrases. Absent chez le
+ * `list`, une liste dont on ne dit que si elle est vide (`empty`) ou non (`filled`), en deux phrases ;
+ * `rows`, une liste d'objets, une ligne par élément avec ses champs `fields`, `more` nommant la clé de premier niveau dont la
+ * présence dit la liste incomplète, et refuse ; `text`, un texte entier, lu comme du HTML si `html`. Absent chez le
  * service, il refuse l'appel ; `optional`, il se dit non donné par le service.
  */
 export type ConnectorConfirmField = { readonly path: string; readonly label: string; readonly optional?: true } & (
   | { readonly kind: "value" | "mail"; readonly empty?: never; readonly filled?: never }
   | { readonly kind: "list"; readonly empty: string; readonly filled: string }
+  | { readonly kind: "rows"; readonly fields: readonly string[]; readonly more?: string; readonly empty?: never; readonly filled?: never }
+  | { readonly kind: "text"; readonly html?: true; readonly empty?: never; readonly filled?: never }
 )
 
 /** D'où vient un argument d'une lecture : un argument requis de la fonction, un champ déjà lu, ou une constante. */

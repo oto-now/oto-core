@@ -6,8 +6,8 @@
 import { checkArguments, type JsonSchemaArguments } from "../catalog/arguments"
 import { isPlatformError, PlatformError } from "../errors"
 import { asText, isJsonObject } from "../json"
+import { absent, fieldLines, fieldProblem, isScalar, isText, onlyKeys } from "./confirm-fields"
 import { oneLine, Unreadable } from "./confirm-lines"
-import { mailLines } from "./confirm-mail"
 import type { ConnectorConfirmField, ConnectorConfirmRead, ConnectorDefinition, ConnectorFunctionDefinition } from "./definition"
 import { executeDescribed, type DescribedCall, type PreparedFunction } from "./engine"
 import { valueAt } from "./value-at"
@@ -19,23 +19,7 @@ export const CONFIRM_READS_MS = 20_000
 /** Une lecture prête : sa déclaration, la fonction préparée pour l'accès du compte, son schéma. */
 export type PreparedRead = { read: ConnectorConfirmRead; prepared: PreparedFunction; schema: JsonSchemaArguments }
 
-const isScalar = (value: unknown): value is string | number | boolean => ["string", "number", "boolean"].includes(typeof value)
-const absent = (value: unknown): boolean => value === undefined || value === null || (typeof value === "string" && value.trim() === "")
-
 const NOT_ASKED = "Nothing was done, and this call cannot be approved"
-
-/** Les lignes d'un champ lu ; `null` : absent chez le service. Lève `Unreadable` quand il ne peut pas être montré entier. */
-function fieldLines(field: ConnectorConfirmField, value: unknown): string[] | null {
-  if (absent(value)) return null
-  if (field.kind === "mail") return [`${field.label}:`, ...mailLines(value)]
-  if (field.kind === "list") {
-    if (!Array.isArray(value)) throw new Unreadable("it is not a list")
-    return [`${field.label}: ${value.length === 0 ? field.empty : field.filled}`]
-  }
-  const values = Array.isArray(value) ? value : [value]
-  if (!values.every(isScalar)) throw new Unreadable("it is not a simple value")
-  return [`${field.label}: ${values.map((one) => oneLine(asText(one))).join(", ") || "none"}`]
-}
 
 /** Les champs déclarés d'une réponse, en lignes, après ses conditions ; ce que les lectures suivantes en reprennent va dans `kept`. */
 function shownFields(fn: ConnectorFunctionDefinition, { read }: PreparedRead, answer: unknown, kept: Map<string, unknown>): string[] {
@@ -49,7 +33,7 @@ function shownFields(fn: ConnectorFunctionDefinition, { read }: PreparedRead, an
     kept.set(name, value)
     let lines: string[] | null
     try {
-      lines = fieldLines(field, value)
+      lines = fieldLines(field, value, answer)
     } catch (error) {
       if (!(error instanceof Unreadable)) throw error
       throw new PlatformError("upstream_error", `${NOT_ASKED}: ${field.label} could not be shown whole: ${error.message}.`, { reason: "confirm_read_unreadable" })
@@ -137,17 +121,6 @@ export async function readBeforeConfirm(fn: ConnectorFunctionDefinition, reads: 
 export function readSource(reads: readonly PreparedRead[], args: Record<string, unknown>): string {
   const names = new Set(reads.flatMap(({ read }) => Object.values(read.arguments).flatMap((from) => ("argument" in from ? [from.argument] : []))))
   return [reads[0].prepared.connector.label, ...[...names].map((name) => `${name} ${oneLine(asText(args[name]))}`)].join(", ")
-}
-
-const onlyKeys = (value: unknown, keys: readonly string[]): value is Record<string, unknown> => isJsonObject(value) && Object.keys(value).every((key) => keys.includes(key))
-const isText = (value: unknown): value is string => typeof value === "string" && value.trim() !== ""
-
-function fieldProblem(field: unknown): string | null {
-  const kind = isJsonObject(field) ? field.kind : undefined
-  const keys = ["kind", "path", "label", "optional", ...(kind === "list" ? ["empty", "filled"] : [])]
-  if (!onlyKeys(field, keys) || !["value", "mail", "list"].includes(String(kind)) || !isText(field.path) || !isText(field.label)) return "needs kind (value, mail or list), path and label, and no other key"
-  if (field.optional !== undefined && field.optional !== true) return "optional is true or absent"
-  return kind === "list" && !(isText(field.empty) && isText(field.filled)) ? "needs empty and filled, the two sentences of a list" : null
 }
 
 /** D'où vient un argument d'une lecture : un argument requis de la fonction, un champ `value` obligatoire déjà lu, ou une constante. */

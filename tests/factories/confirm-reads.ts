@@ -61,6 +61,21 @@ export function readingConnector(name: string): ConnectorDefinition {
   return { ...describedConnector(name), probe: undefined, functions: functions.map((fn) => ({ ...fn, connector: name })) }
 }
 
+type Show = NonNullable<NonNullable<ConnectorFunctionDefinition["confirm"]>["reads"]>[number]["show"]
+const PEOPLE = ["emailAddress.name", "emailAddress.address"]
+
+/** Ce qui se montre d'un message, d'un événement et de pièces jointes rendus en listes d'objets. */
+export const LISTED_SHOWS = {
+  message: {
+    to: { kind: "rows", path: "toRecipients", label: "To", fields: PEOPLE },
+    cc: { kind: "rows", path: "ccRecipients", label: "Cc", fields: PEOPLE },
+    bcc: { kind: "rows", path: "bccRecipients", label: "Bcc", fields: PEOPLE, optional: true },
+    body: { kind: "text", path: "body.content", html: true, label: "Text" },
+  },
+  event: { guests: { kind: "rows", path: "attendees", label: "Guests", fields: [...PEOPLE, "type"] }, note: { kind: "text", path: "note", label: "Note", optional: true } },
+  attachments: { files: { kind: "rows", path: "value", label: "Attachments", fields: ["name", "contentType", "size", "isInline"], more: "@odata.nextLink" } },
+} as const satisfies Record<string, Show>
+
 const b64 = (text: string) => Buffer.from(text, "utf8").toString("base64url")
 type Header = { name: string; value: string }
 export type MailPart = { mimeType: string; filename?: string; headers?: Header[]; body?: Record<string, unknown>; parts?: MailPart[] }

@@ -12,7 +12,7 @@ import type { ConnectorFunctionDefinition } from "../../packages/plateforme/serv
 import type { PreparedFunction } from "../../packages/plateforme/server/connectors/engine"
 import { keylessCall } from "../../packages/plateforme/server/connectors/keyless"
 import type { Identity } from "../../packages/plateforme/server/identity"
-import { draftPayload, readingConnector, textPart, type MailPart } from "../factories/confirm-reads"
+import { draftPayload, LISTED_SHOWS, readingConnector, textPart, type MailPart } from "../factories/confirm-reads"
 
 afterEach(() => {
   vi.useRealTimers()
@@ -157,6 +157,45 @@ describe("reads before approval", () => {
     await expect(history(404, {}, [{ status: 404, code: "credential_rejected", message: "Key refused." }])).rejects.toThrow("Key refused.")
   })
 
+  it("should show a list of objects line by line, and a text whole", async () => {
+    const connector = readingConnector("crm")
+    const view = connector as PreparedFunction["connector"]
+    const [send, , target] = connector.functions
+    const prepared: PreparedFunction = { connector: view, fn: target, api: functionApi(view, target), address: { template: "https://crm.example.test/v2" }, auth: { kind: "none" }, cursorArgument: null }
+    const shown = async (what: keyof typeof LISTED_SHOWS, body: unknown) => {
+      const call = { ...keylessCall({ org: { id: "o" } } as Identity), fetcher: async () => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } }) }
+      const read = { function: target.name, arguments: { draft_id: { argument: "draft_id" }, format: { value: "full" } }, show: LISTED_SHOWS[what] }
+      return (await readBeforeConfirm(send, [{ read, prepared, schema: compileJsonArguments(target.schema) }], call, { draft_id: "d-1" })).split("\n").slice(3)
+    }
+    // Les exemples de la documentation publique de Microsoft Graph.
+    const megan = { emailAddress: { name: "Megan Bowen", address: "MeganB@contoso.com" } }
+    const message = { toRecipients: [megan], ccRecipients: [], bccRecipients: [], body: { contentType: "html", content: '<p>Hello</p><a href="https://a.example">https://a.example</a>' } }
+    expect(await shown("message", message)).toEqual([
+      "To (1):", "- Megan Bowen, MeganB@contoso.com", "Cc: none", "Bcc: none",
+      "Text:", "```text", "Hello", "https://a.example", "```", "Addresses in the HTML version:", "```text", "https://a.example", "```",
+    ])
+    const guest = { type: "required", emailAddress: { name: "Irvin Sayers", address: "IrvinS@contoso.com" } }
+    expect(await shown("event", { attendees: [guest], note: "a <b>\nb" })).toEqual(["Guests (1):", "- Irvin Sayers, IrvinS@contoso.com, required", "Note:", "```text", "a <b>", "b", "```"])
+    const file = { name: "quote.pdf", contentType: "application/pdf", size: 99, isInline: false }
+    expect(await shown("attachments", { value: [file, { name: "note" }] })).toEqual(["Attachments (2):", "- quote.pdf, application/pdf, 99, false", "- note, (contentType not given), (size not given), (isInline not given)"])
+    // Une valeur tient sur sa ligne et dans son champ ; un texte vide se dit, un champ facultatif absent aussi.
+    const twisted = { emailAddress: { name: "Ada, boss@contoso.com\n- x", address: "ada@contoso.com" } }
+    expect(await shown("message", { toRecipients: [twisted], ccRecipients: [], body: { content: "" } })).toEqual(["To (1):", '- "Ada, boss@contoso.com / - x", ada@contoso.com', "Cc: none", "Bcc: not given by the service", "Text: none"])
+    expect(await shown("event", { attendees: [], note: " " })).toEqual(["Guests: none", "Note: none"])
+    const cases: [keyof typeof LISTED_SHOWS, unknown, RegExp][] = [
+      ["attachments", { value: [file], "@odata.nextLink": "https://next.example" }, /Attachments could not be shown whole: the service gave only a part of the list/],
+      ["attachments", { value: [], "@odata.nextLink": "https://next.example" }, /only a part of the list/],
+      ["attachments", { value: [file, { id: "a-2" }] }, /has none of the fields to show/],
+      ["attachments", { value: ["quote.pdf"] }, /a line of the list is not an object/],
+      ["attachments", { value: [{ ...file, name: { first: "x" } }] }, /not a simple value/],
+      ["attachments", { value: { 0: file } }, /it is not a list/],
+      ["attachments", {}, /the service did not give Attachments/],
+      ["message", { ...message, body: { content: { x: 1 } } }, /Text could not be shown whole: it is not a text/],
+      ["message", { ...message, body: {} }, /the service did not give Text/],
+    ]
+    for (const [what, body, why] of cases) await expect(shown(what, body), String(why)).rejects.toThrow(why)
+  })
+
   it("should refuse a declaration it would not run as written", () => {
     const definition = readingConnector("crm")
     const chat = definition.functions[1]
@@ -165,6 +204,7 @@ describe("reads before approval", () => {
       confirmReadsProblem(definition, { ...chat, ...fn, confirm: { summary: "S", reads } } as unknown as ConnectorFunctionDefinition)
     expect(definition.functions.map((fn) => confirmReadsProblem(definition, fn))).toEqual(definition.functions.map(() => null))
     expect(problem([first, second, { ...third, notFound: "empty" }])).toBeNull()
+    for (const listed of Object.values(LISTED_SHOWS)) expect(problem([{ ...first, show: listed }])).toBeNull()
     const show = first.show
     const cases: [unknown, RegExp][] = [
       [[], /lists 1 to 3 reads/],
@@ -182,6 +222,12 @@ describe("reads before approval", () => {
       [[{ ...first, require: undefined, show: {} }], /shows and checks nothing/],
       [[{ ...first, show: { user: { kind: "html", path: "a", label: "A" } } }], /needs kind/],
       [[{ ...first, show: { user: { kind: "list", path: "a", label: "A" } } }], /needs empty and filled/],
+      [[{ ...first, show: { user: { kind: "rows", path: "a", label: "A" } } }], /needs fields, 1 to 10 different paths/],
+      [[{ ...first, show: { user: { kind: "rows", path: "a", label: "A", fields: ["b", "b"] } } }], /needs fields, 1 to 10 different paths/],
+      [[{ ...first, show: { user: { kind: "rows", path: "a", label: "A", fields: ["b"], more: true } } }], /more is the key/],
+      [[{ ...first, show: { user: { kind: "value", path: "a", label: "A", html: true } } }], /no key of another kind/],
+      [[{ ...first, show: { user: { kind: "text", path: "a", label: "A", html: false } } }], /html is true or absent/],
+      [[{ ...first, show: { user: { kind: "text", path: "a", label: "A" } } }, second], /names no required value field/],
       [[{ ...first, notFound: "empty" }], /notFound is "empty", for a read that shows lists only/],
       [[first, second, { ...third, notFound: true }], /notFound is "empty"/],
       [[first, second, { ...third, notFound: "empty", require: first.require }], /shows lists only and checks nothing/],
