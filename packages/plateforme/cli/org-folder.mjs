@@ -2,7 +2,7 @@
  * Le dossier d'un export d'organisation : ses noms, son manifeste et sa notice, partagés par `org export`, qui l'écrit,
  * et `org import`, qui le lit. Un seul format, une seule version.
  */
-import { organisationHostedNote, personSendsNote } from './hosted-sends.mjs'
+import { organisationHostedNote, personSendsNote, unreadableNote } from './hosted-sends.mjs'
 import { EXPORTED, INSIDE, LEFT } from './org-map.mjs'
 
 export const FORMAT = 'oto-organisation'
@@ -50,7 +50,7 @@ const USAGE_NOTE =
  * @property {string} contact  où écrire à l'équipe de l'instance
  * @property {{ nodes: number, accounts: number, feedback: number }} left
  * @property {import('./hosted-sends.mjs').HostedConnector[]} hosted  les connecteurs à comptes hébergés que l'hôte a ouverts
- * @property {string[] | null} sends  la liste des envois d'une personne ; `null` : aucune
+ * @property {import('./hosted-sends.mjs').SendsList | null} sends  la liste des envois d'une personne ; `null` : aucune
  */
 
 /** Les colonnes laissées de chaque table écrite, ce qui est retiré à l'intérieur des autres, et leur raison. */
@@ -70,7 +70,7 @@ export function manifestOf(contents) {
     ...(whole ? {} : { personne: contents.person }),
     lignes: contents.rows,
     personnes: contents.people,
-    ...(contents.sends ? { envois: contents.sends.length } : {}),
+    ...(contents.sends ? { envois: contents.sends.lines.length, destinataires_illisibles: contents.sends.unreadable } : {}),
     secrets: { avis: SECRETS_NOTE, formes_reconnues_dans_les_contenus: contents.secretShapes },
     ...(whole
       ? {
@@ -161,11 +161,12 @@ export function noticeOf(contents) {
     `**${SECRETS_NOTE}** Les fichiers joints ne sont pas examinés : ils peuvent en porter aussi.`,
     ADDRESS_NOTE,
     ...(sends ? [personSendsNote(contents.hosted, contents.contact)] : []),
+    ...(sends && sends.unreadable > 0 ? ['## Destinataires manquants', unreadableNote(sends.unreadable)] : []),
     ...missingLines(contents),
     '## Lire ce dossier',
     'Chaque fichier de `donnees/` porte une table : une ligne, un enregistrement, au format JSON (UTF-8). Un éditeur de texte les ouvre, et la plupart des outils de données les lisent. Les dates sont en temps universel. `CHAMPS.md` explique chaque champ de chaque fichier.',
     '`personnes.jsonl` donne le nom et l’adresse derrière chaque identifiant de personne ; une personne partie n’a que son identifiant. `fichiers/` porte les fichiers joints, nommés par leur identifiant : leur vrai nom est dans `donnees/files.jsonl`. `manifeste.json` donne le nombre de lignes et l’empreinte SHA-256 de chaque fichier.',
-    [...Object.entries(contents.rows).map(([name, count]) => `- \`${tableFile(name)}\` : ${ABOUT[name]} (${count})`), ...(sends ? [`- \`${SENDS}\` : ${SENDS_ABOUT} (${sends.length})`] : [])].join('\n'),
+    [...Object.entries(contents.rows).map(([name, count]) => `- \`${tableFile(name)}\` : ${ABOUT[name]} (${count})`), ...(sends ? [`- \`${SENDS}\` : ${SENDS_ABOUT} (${sends.lines.length})`] : [])].join('\n'),
     '## Ce qui n’y est pas',
     absent.join('\n'),
     ...(whole ? [JOURNAL_NOTE, USAGE_NOTE] : []),

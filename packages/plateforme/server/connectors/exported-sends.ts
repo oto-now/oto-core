@@ -60,6 +60,7 @@ export const exportedSends: HostedSends = {
              exists (select 1 from platform.accounts a where a.org_id = ${org} and a.owner_user_id = ${person} and a.linked_id is not null and a.connector = any(${limited}::text[])) as linked`
     const reader = await readerOf(db, org, person, connectors)
     const lines: string[] = []
+    let unreadable = 0
     for (const connector of connectors) {
       let cursor: string | undefined
       do {
@@ -67,9 +68,10 @@ export const exportedSends: HostedSends = {
         // Un hôte qui ne passe pas la purge garde des lignes plus vieilles : l'archive tient ce que sa notice dit.
         const kept = page.sends.filter((send) => send.at >= since)
         lines.push(...kept.map((send) => lineOf(connector, send)))
+        unreadable += kept.filter((send) => send.unreadable?.includes("target")).length
         cursor = kept.length === page.sends.length ? (page.nextCursor ?? undefined) : undefined
       } while (cursor !== undefined)
     }
-    return lines.length > 0 || linked ? lines : null
+    return lines.length > 0 || linked ? { lines, unreadable } : null
   },
 }

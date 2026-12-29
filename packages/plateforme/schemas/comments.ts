@@ -72,6 +72,9 @@ export const COMMENT_LIST_STATUSES = [...COMMENT_THREAD_STATUSES, "all"] as cons
 export const COMMENT_THREADS_SHORT = 50
 export const COMMENT_THREADS_WHOLE = 20
 
+/** Une date ISO que la base sait comparer : l'an 0 et avant n'y ont pas d'écriture. Aucun commentaire n'est d'avant 2000. */
+export const sinceSchema = z.iso.datetime({ offset: true }).refine((value) => Date.parse(value) >= Date.UTC(2000, 0, 1), { message: "Give a date from the year 2000 on" })
+
 /**
  * `comment.list` : les fils d'un nœud, ouverts par défaut ; avec `under`, ceux des pages qu'il range ; sans `path`, les fils
  * ouverts destinés à l'appelant, toutes pages confondues. Une page seule rend ses fils entiers, les deux autres une ligne
@@ -82,10 +85,9 @@ export const commentListArgsSchema = z
     path: commentedPath.optional().describe("Path of the commented page, procedure or table, e.g. ventes/devis. Leave it out for the open threads meant for the user on all pages, the unread ones first."),
     status: z.enum(COMMENT_LIST_STATUSES).default("open").describe("open (default): the threads still to handle; resolved; or all."),
     under: z.boolean().default(false).describe("true: the threads of this page and of every page under it that the user reads, grouped by page; false (default): this page only."),
-    since: z.iso
-      .datetime({ offset: true })
+    since: sinceSchema
       .optional()
-      .describe("Only the threads with a comment written since this date and time, those of the user's own assistant aside, e.g. 2026-12-29T08:00:00Z. Give back the one the previous answer names to get only what is new."),
+      .describe("Only the threads with a comment written or edited since this date and time, those of the user's own assistant aside, e.g. 2026-12-29T08:00:00Z. Give back the one the previous answer names to get only what is new."),
     awaiting_reply: z.boolean().default(false).describe("Without a path only. true: only the threads whose last comment is by someone else than the user or their assistant."),
     full: z.boolean().optional().describe("true: every comment of each thread; false: one line per thread with its last comment. Default: true for one page, false otherwise."),
     cursor: z.string().min(1).max(2000).optional().describe("The next_cursor of the previous answer, with the same other arguments."),

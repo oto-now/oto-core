@@ -33,7 +33,7 @@ import { BLOCK_SQL_COLUMNS, docBlock, loadBlocks } from "../nodes/store"
 import { memberNames, ownerOf, teamOf } from "../nodes/view"
 import type { InOperation } from "../rules"
 import type { Tx } from "../sql"
-import { assistantReadAt } from "./assistant-reads"
+import { assistantReadAt, writtenAt } from "./assistant-reads"
 import { unreadBy } from "./followed"
 import { addressesAssistant, readersOf, readMentions } from "./mentions"
 
@@ -69,7 +69,7 @@ type CommentRow = {
   via_assistant: boolean
   /** Le commentaire suit la dernière visite de la page par l'appelant (`node_views.last_at`), ou il ne l'a jamais visitée. */
   unseen: boolean
-  /** Quand l'assistant de l'appelant a reçu ce commentaire (`comment_assistant_reads`), nul sinon. */
+  /** Quand l'assistant de l'appelant a reçu ce commentaire tel qu'il est écrit (`comment_assistant_reads`), nul sinon. */
   assistant_read_at: string | null
   /** Les faits de `managersOf` pour l'appelant (la même valeur sur chaque ligne) : le propriétaire effectif de la page, s'il mène son équipe, s'il y a l'Accès complet. */
   owner_kind: string | null
@@ -162,7 +162,7 @@ export async function threadViews({ db, sql }: InOperation, identity: Identity, 
     sql<CommentRow[]>`
       select c.id, c.thread_id, c.author, c.text, c.mentions::text[] as mentions, to_json(c.created_at) as created_at, to_json(c.edited_at) as edited_at,
              c.to_assistant, c.via_assistant, (s.seen_at is null or c.created_at > s.seen_at) as unseen,
-             case when c.created_at <= r.last_comment_at then to_json(r.read_at) end as assistant_read_at,
+             case when ${writtenAt(sql, "c")} <= r.last_comment_at then to_json(r.read_at) end as assistant_read_at,
              l.owner_kind, l.owner_user, coalesce(l.led, false) as led, coalesce(fa.full_access, false) as full_access
         from platform.comments c
         left join platform.comment_assistant_reads r on r.thread_id = c.thread_id and r.user_id = ${me}

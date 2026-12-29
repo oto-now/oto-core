@@ -14,7 +14,7 @@ import { inTransaction } from "../errors"
 import type { Identity } from "../identity"
 import { cut } from "../journal"
 import { memberNames } from "../nodes/view"
-import { assistantReadAt, writtenAfter } from "./assistant-reads"
+import { assistantReadAt, writtenAfter, writtenAt } from "./assistant-reads"
 
 /** Fils lus au plus, les plus récemment ouverts, avant la règle et le filtre de lecture. */
 const FOLLOWED_THREADS = 200
@@ -135,7 +135,7 @@ export async function readFollowed(db: PlatformDb, identity: Identity, since: st
            c.author, c.mentions::text[] as mentions, c.text, c.via_assistant, to_json(c.created_at) #>> '{}' as at,
            (f.seen_at is null or c.created_at > f.seen_at) as unseen,
            coalesce(c.created_at > ${since}::text::timestamptz, false) as fresh,
-           case when c.created_at <= r.last_comment_at then to_json(r.read_at) #>> '{}' end as assistant_read_at,
+           case when ${writtenAt(sql, "c")} <= r.last_comment_at then to_json(r.read_at) #>> '{}' end as assistant_read_at,
            (select count(*) from followed) >= ${within.limit} as capped
       from followed f
       join platform.comments c on c.thread_id = f.id

@@ -1,6 +1,6 @@
 -- Ce que l'assistant d'une personne a lu des commentaires (`docs/conception/commentaires.md` § Ce que l'assistant a lu).
--- `comment_assistant_reads` : une ligne par fil et par personne, la date du dernier commentaire d'un autre transmis à son
--- assistant, et l'heure de cette transmission. Sans elle, la personne ne sait pas ce que son assistant a déjà lu, et
+-- `comment_assistant_reads` : une ligne par fil et par personne, la date de la dernière écriture d'un autre (création ou
+-- modification d'un commentaire) transmise à son assistant, et l'heure de cette transmission. Sans elle, la personne ne sait pas ce que son assistant a déjà lu, et
 -- `comment.list` sans chemin resservirait toujours les mêmes fils.
 --
 -- Chacun lit et écrit ses seules lignes, sur un fil qu'il lit (`comment_threads_select_reader` s'applique dans la
@@ -18,7 +18,7 @@ CREATE TABLE platform.comment_assistant_reads (
     read_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
-COMMENT ON TABLE platform.comment_assistant_reads IS 'Les commentaires transmis à l''assistant d''une personne : par fil, la date du dernier commentaire d''un autre transmis et l''heure de la transmission. Lue et écrite par la personne seule.';
+COMMENT ON TABLE platform.comment_assistant_reads IS 'Les commentaires transmis à l''assistant d''une personne : par fil, la date de la dernière écriture d''un autre transmise et l''heure de la transmission. Lue et écrite par la personne seule.';
 
 ALTER TABLE ONLY platform.comment_assistant_reads
     ADD CONSTRAINT comment_assistant_reads_pkey PRIMARY KEY (thread_id, user_id);

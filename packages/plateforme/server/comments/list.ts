@@ -5,10 +5,10 @@
 // dans l'ordre, et non par un rang qu'un fil résolu ou lu décalerait. Sans ce module, un assistant qui relève les
 // commentaires relirait tout à chaque fois, page par page.
 import * as z from "zod/v4"
-import { COMMENT_THREADS_SHORT, COMMENT_THREADS_WHOLE, type CommentListArgs, type CommentThreadView } from "../../schemas/comments"
+import { COMMENT_THREADS_SHORT, COMMENT_THREADS_WHOLE, sinceSchema, type CommentListArgs, type CommentThreadView } from "../../schemas/comments"
 import { ACCESS_LEVELS, describeOwner } from "../access"
 import type { FunctionContext, FunctionOutput } from "../catalog/define"
-import { PlatformError } from "../errors"
+import { PlatformError, READ_PAGE_ROWS } from "../errors"
 import type { DocBlock } from "../nodes/document"
 import { plural } from "../nodes/op-kit"
 import { fingerprint } from "../nodes/read-format"
@@ -17,7 +17,7 @@ import { ownerOf } from "../nodes/view"
 import { MAX_DATA_CHARS, MAX_RESULT_CHARS } from "../tool-output"
 import { recordAssistantReads } from "./assistant-reads"
 import { LISTED_THREADS, readFollowed, type FollowedThread } from "./followed"
-import { blockRefs, callOf, handedShort, NOT_PAGE_CONTENT, threadLink, threadShort, threadText, waitingCount, type ServedThreads } from "./served"
+import { ASKS, blockRefs, callOf, handedShort, NOT_PAGE_CONTENT, threadLink, threadShort, threadText, waitingCount, type ServedThreads } from "./served"
 import type { CommentedNode } from "./threads"
 import { threadsByPage, threadsUnder, type ListedThread, type PageThreads } from "./threads-by-page"
 
@@ -33,12 +33,12 @@ const OTHER_LIST = "This cursor belongs to another list (path, status, under, si
 /** La place d'un fil dans l'ordre servi, du premier au dernier : sa page (vide sans chemin), son rang, sa date en négatif, son identifiant. */
 type Place = readonly [page: string, rank: number, date: number, id: string]
 
-const cursorSchema = z.tuple([z.string(), z.iso.datetime(), z.string(), z.number(), z.number(), z.string()])
+const cursorSchema = z.tuple([z.string(), sinceSchema, z.string(), z.number(), z.number(), z.string()])
 
 type Listed = ListedThread & { place: Place }
 
-/** Ce que la liste sert et ce qu'elle dit d'elle-même. */
-type Selection = { listed: Listed[]; path: string | null; about: string; unread: number | null; capped: boolean }
+/** Ce que la liste sert et ce qu'elle dit d'elle-même ; `limit` : combien de fils au plus la lecture a parcourus, `capped` : elle l'a atteint. */
+type Selection = { listed: Listed[]; path: string | null; about: string; unread: number | null; limit: number; capped: boolean }
 
 function byPlace(a: Place, b: Place): number {
   if (a[0] !== b[0]) return a[0] < b[0] ? -1 : 1
@@ -80,6 +80,7 @@ async function selectMine({ db, identity }: FunctionContext, args: CommentListAr
     path: null,
     about: `meant for the user on all pages${args.awaiting_reply ? ", waiting for their reply" : ""}`,
     unread: kept.filter(isUnread).length,
+    limit: LISTED_THREADS,
     capped,
   }
 }
@@ -92,6 +93,7 @@ async function selectUnder({ db, identity }: FunctionContext, path: string, args
     path: found.path,
     about: args.under ? `under ${found.path}, on the pages the user reads` : `on ${found.path}`,
     unread: null,
+    limit: READ_PAGE_ROWS,
     capped: found.capped,
   }
 }
@@ -145,13 +147,15 @@ export async function handed(context: FunctionContext, threads: readonly Comment
 }
 
 /** `comment.list`, dans ses trois portées. */
-export async function listThreads(context: FunctionContext, args: CommentListArgs): Promise<FunctionOutput> {
+export async function listThreads(context: FunctionContext, asked: CommentListArgs): Promise<FunctionOutput> {
+  // En temps universel : la base ne connaît pas tous les décalages qu'une date ISO peut porter.
+  const args = asked.since === undefined ? asked : { ...asked, since: new Date(asked.since).toISOString() }
   const { db, identity, origin } = context
   const now = new Date(Date.now() - OVERLAP_MS).toISOString()
   const { cursor, ...request } = args
   const onePage = args.path !== undefined && !args.under
   const whole = args.full ?? onePage
-  const { listed, path, about, unread, capped } = args.path === undefined ? await selectMine(context, args) : await selectUnder(context, args.path, args)
+  const { listed, path, about, unread, limit, capped } = args.path === undefined ? await selectMine(context, args) : await selectUnder(context, args.path, args)
   const print = fingerprint(JSON.stringify([identity.user.id, path, args.status, args.under, args.since ?? null, args.awaiting_reply, whole]))
   const resumed = cursor === undefined ? null : decode(cursor, print)
   const after = resumed?.place ?? null
@@ -171,7 +175,8 @@ export async function listThreads(context: FunctionContext, args: CommentListArg
   const head =
     listed.length === 0
       ? `No ${which}comment thread ${about}${since}.`
-      : `${after === null ? "" : "Continued: "}${count} ${which}comment ${plural(listed.length, "thread")} ${about}${since}${states.length > 0 ? ` (${states.join(", ")})` : ""}, ${NOT_PAGE_CONTENT}`
+      : `${after === null ? "" : "Continued: "}${count} ${which}comment ${plural(listed.length, "thread")} ${about}${since}${states.length > 0 ? ` (${states.join(", ")})` : ""}, ${NOT_PAGE_CONTENT} ${ASKS}`
+  const beyond = capped ? [`Only ${limit} threads were looked at, others may be missing here: narrow the list with ${path === null ? "since or a path" : "since or a deeper path"}.`] : []
   const call = (args: Record<string, unknown>) => callOf(identity.org.prefix, "comment.list", args)
 
   /** La réponse qui sert les `n` premiers candidats. */
@@ -182,6 +187,7 @@ export async function listThreads(context: FunctionContext, args: CommentListArg
     const line = (page: Ready, thread: CommentThreadView) => (page.served ? threadText(thread, page.served) : threadShort(thread, threadLink(thread, page.node.path, origin)))
     const text = [
       head,
+      ...beyond,
       ...pages.flatMap((page) => [...(onePage ? [] : [`On ${page.node.path}:`]), ...page.threads.map((thread) => line(page, thread))]),
       ...(next === null ? [] : [`… and ${left.length - n} more: the same call with "cursor": "${next}".`]),
       ...(whole || pages.length === 0 ? [] : [`Whole threads of a page, with the calls to reply and resolve: ${call({ path: "<page>" })}, or the same call with "full": true.`]),
@@ -193,6 +199,7 @@ export async function listThreads(context: FunctionContext, args: CommentListArg
       ...(path === null ? {} : { path }),
       threads_total: listed.length,
       threads_shown: threads.length,
+      ...(capped ? { capped } : {}),
       ...(unread === null ? {} : { unread }),
       ...(waiting === null ? {} : { waiting_assistant: waiting }),
       as_of: asOf,
@@ -222,19 +229,34 @@ function fits({ text, data }: { text: string; data: Record<string, unknown> }): 
   return fields <= MAX_DATA_CHARS - MARGIN && fields + JSON.stringify(text).length <= MAX_RESULT_CHARS - MARGIN
 }
 
-/**
- * Un fil seul plus long qu'une réponse : ses derniers commentaires, et combien le précèdent, à lire sur la page. Il ne
- * compte pas comme lu par l'assistant : le début ne lui a pas été transmis.
- */
+/** Un fil d'une liste, seul et plus long qu'une réponse (`lastComments`). */
 function longThread(output: Answer, ready: readonly Ready[]): Answer {
   const [thread] = output.threads
   const served = ready.find((page) => page.threads.includes(thread))?.served
-  if (!served) return output
+  return served ? lastComments(output, thread, served) : output
+}
+
+/**
+ * Le fil qu'une réponse d'écriture rend après `before` : en entier, et noté comme lu par l'assistant ; trop long, ses
+ * derniers commentaires, sans être noté.
+ */
+export async function handWhole(context: FunctionContext, thread: CommentThreadView, served: ServedThreads, { before, data }: { before: string; data: Record<string, unknown> }): Promise<{ text: string; data: Record<string, unknown> }> {
+  const whole: Answer = { text: `${before}${threadText(thread, served)}`, data, threads: [thread] }
+  const output = fits(whole) ? whole : lastComments(whole, thread, served)
+  await handed(context, output.threads)
+  return { text: output.text, data: output.data }
+}
+
+/**
+ * Un fil plus long qu'une réponse : ses derniers commentaires, et combien le précèdent, à lire sur la page. Il ne compte
+ * pas comme lu par l'assistant : le début ne lui a pas été transmis.
+ */
+function lastComments(output: Answer, thread: CommentThreadView, served: ServedThreads): Answer {
   const before = threadText(thread, served)
   for (let skipped = 1; skipped < thread.comments.length; skipped++) {
     const shown = `(${skipped} earlier ${plural(skipped, "comment")} not served here: this thread is longer than one answer, the page shows it whole)\n${threadText({ ...thread, comments: thread.comments.slice(skipped) }, served)}`
     const shorter = { ...output, threads: [], text: output.text.replace(before, () => shown) }
     if (fits(shorter)) return shorter
   }
-  return output
+  return { ...output, threads: [] }
 }

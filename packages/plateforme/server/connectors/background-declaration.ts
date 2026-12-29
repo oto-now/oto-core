@@ -43,7 +43,7 @@ export function backgroundTraits(fn: ConnectorFunctionDefinition): { background:
   return {
     background: {
       timeoutMs,
-      files: [...Object.values(fn.request.files ?? {}), ...(fn.request.message?.attachments === undefined ? [] : [fn.request.message.attachments])],
+      files: [...Object.values(fn.request.files ?? {}), ...(fn.request.message?.attachments === undefined ? [] : [fn.request.message.attachments]), ...Object.keys(fn.request.inlineFiles ?? {})],
       worst: (args) => costOf(fn, args),
       settled: (args, answers) => settledQuantity(fn, args, answers),
     },

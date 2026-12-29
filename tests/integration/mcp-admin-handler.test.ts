@@ -188,11 +188,12 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
   })
 
   describe("POST /api/mcp-admin by a platform team member (AC5, AC22)", () => {
-    it("should initialize the admin server and journal the client signature after the response", async () => {
+    it("should initialize the admin server and journal the client signature by the end of the deferred task", async () => {
       const { response, text, tasks } = await call(post({ bearer: await tokenOf("sam") }))
       expect(response.status).toBe(200)
       expect(text).toContain('"serverInfo":{"name":"oto-platform-admin","title":"Platform admin","version":"1.1.0"}')
-      expect(await journalOf("sam")).toEqual([])
+      // La ligne s'écrit dès qu'elle est posée (`liveJournal`) : la lire ici, avant la tâche, dépendrait de l'instant.
+      expect(tasks).toHaveLength(1)
       for (const task of tasks) await task()
       expect(await journalOf("sam")).toEqual([
         expect.objectContaining({ method: "initialize", host: "claude-ai@0.1.0", user_id: PERSONS.sam.id, org_id: null, is_error: false }),

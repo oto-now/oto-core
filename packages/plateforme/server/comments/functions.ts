@@ -16,8 +16,7 @@ import { PlatformError } from "../errors"
 import { resolveBlockRef } from "../nodes/document"
 import { loadBlocks } from "../nodes/store"
 import { deleteComment, deletionPreview, editComment } from "./comments"
-import { handed, listThreads, servedThreads } from "./list"
-import { threadText } from "./served"
+import { handWhole, listThreads, servedThreads } from "./list"
 import { commentedNode, postComment, setThreadStatus, type CommentedNode } from "./threads"
 
 /** Caractères d'un commentaire cités au plus par le récapitulatif de `comment.delete`. */
@@ -56,11 +55,12 @@ async function add(context: FunctionContext, args: CommentAddArgs): Promise<Func
   const block = args.block === undefined ? undefined : await blockOf(context, node, args.block)
   const { data, teamId } = await postComment(db, identity, { path: node.path, thread: args.thread, block, quote: args.quote, text: args.text }, "assistant")
   const served = await servedThreads(context, node, [data.thread])
-  await handed(context, [data.thread])
   const done = data.created ? `Comment thread ${data.thread.id} opened on ${node.path}.` : `Reply added to thread ${data.thread.id} of ${node.path}.`
   return {
-    text: `${done}\n\n${threadText(data.thread, served)}`,
-    data: { path: node.path, thread: data.thread.id, comment: data.comment, created: data.created, waiting_assistant: data.thread.waitingAssistant },
+    ...(await handWhole(context, data.thread, served, {
+      before: `${done}\n\n`,
+      data: { path: node.path, thread: data.thread.id, comment: data.comment, created: data.created, waiting_assistant: data.thread.waitingAssistant },
+    })),
     teamId,
   }
 }
