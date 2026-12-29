@@ -4,7 +4,8 @@
 // son client de base, puis, au moment que chaque porte choisit, l'identité par l'adresse ; le contrôle d'origine d'une
 // mutation et la réponse d'erreur en JSON. Sans lui, les portes recopieraient la séquence, la phrase du refus, le
 // contrôle d'origine et la forme de l'erreur (`coding-standards.md § DRY`).
-import { makeVerifyToken, verifiedCaller, type VerifyToken } from "../mcp/auth"
+import { makeVerifyToken, tokenHolder, verifiedCaller, type TokenHolder, type VerifyToken } from "../mcp/auth"
+import { declaredConnectors } from "../server/catalog/connector-source"
 import { createPlatformDb, type PlatformDb } from "../server/db"
 import type { Caller } from "../server/sql"
 import { HTTP_STATUS, isPlatformError, PlatformError } from "../server/errors"
@@ -21,9 +22,24 @@ export type SessionOptions = {
 
 /**
  * Le client de base de l'appelant vérifié, et l'email qu'en lit l'identité ; `caller`, l'appelant lui-même, dont
- * l'inscription ouvre un second client une fois son identité créée (E12-S01).
+ * l'inscription ouvre un second client une fois son identité créée (E12-S01) ; `holder` : à qui le jeton a été
+ * émis, sa session web ou un assistant.
  */
-export type VerifiedSession = { db: PlatformDb; email: string; caller: Caller }
+export type VerifiedSession = { db: PlatformDb; email: string; caller: Caller; holder: TokenHolder }
+
+/**
+ * Réserve une route qui prend un accord de la personne, ou qui l'exige (`webSession`), à sa session web : `forbidden`, raison
+ * `web_session_required`, pour le jeton d'un assistant ; et, dès que l'hôte déclare un texte à accepter, pour un jeton dont
+ * nul ne dit à qui il a été émis.
+ */
+export function requireWebSession(holder: TokenHolder): void {
+  if (holder === "web") return
+  if (holder === "unknown") {
+    if (!declaredConnectors().some(({ accesses }) => accesses.some((access) => access.agreement !== null))) return
+    console.error("[platform] api: a declared agreement needs to know the web session: set PLATFORM_OIDC_CLIENT_ID to the client of the web sign-in, and have the issuer name the client in its tokens (client_id or azp)")
+  }
+  throw new PlatformError("forbidden", "Only the person does this, from their own web session. Nothing was saved. Give them the address of the page.", { reason: "web_session_required" })
+}
 
 /** Le refus d'une requête sans jeton ou au jeton refusé : `forbidden`, que chaque porte sert en 401. */
 export function authenticationRequired(): PlatformError {
@@ -37,9 +53,10 @@ export function authenticationRequired(): PlatformError {
 export async function verifiedSession(request: Request, options: SessionOptions): Promise<VerifiedSession | null> {
   if (!options.accessToken) return null
   const verifyToken = options.verifyToken ?? makeVerifyToken()
-  const caller = verifiedCaller((await verifyToken(request, options.accessToken))?.extra)
-  if (!caller) return null
-  return { db: createPlatformDb({ caller }), email: caller.email ?? "", caller }
+  const verified = await verifyToken(request, options.accessToken)
+  const caller = verifiedCaller(verified?.extra)
+  if (!verified || !caller) return null
+  return { db: createPlatformDb({ caller }), email: caller.email ?? "", caller, holder: tokenHolder(verified) }
 }
 
 /**

@@ -49,7 +49,8 @@ import { namedAccountRules } from "./account-rule-names"
 import { accountsNeverShared } from "./catalog/connector-source"
 import { accountOwner, accountRows, departedAccountRefusal, neverSharedRefusal } from "./connectors/account-rows"
 import { checkOpening } from "./connectors/share-checks"
-import { termsBeforeSharing, type TermsOrigin } from "./connectors/shared-terms"
+import type { TermsOrigin } from "./connectors/agreement"
+import { termsBeforeSharing } from "./connectors/agreement-sharing"
 import { isClosedToCaller } from "./connectors/staff-closed"
 import type { PlatformDb } from "./db"
 import { leadNames, memberDirectory, ruleSubjects, teamsWithLeads } from "./directory"
@@ -395,7 +396,7 @@ export async function listAccountRules(db: PlatformDb, identity: Identity, accou
  * partages (`removeAccountRule`) ou le supprime. Aucune règle ne se pose ni ne change sur un compte d'un connecteur dont
  * les comptes ne se partagent jamais (`forbidden`, `never_shared`) ; une règle ancienne se retire. Un compte personnel dont
  * le connecteur a un rappel (`sharingNotices` de l'hôte) ne s'ouvre davantage qu'avec `confirm: true`, et, sous un texte à
- * accepter (`hostedTerms`), qu'une fois sa version courante acceptée par sa personne (`terms_required`, avec l'adresse de la
+ * accepter (`agreement`), qu'une fois sa version courante acceptée par sa personne (`terms_required`, avec l'adresse de la
  * page, bâtie sur `options.origin`) ; baisser un niveau reste possible. Le journal des partages en garde la trace (déclencheur).
  */
 export async function setAccountRule(

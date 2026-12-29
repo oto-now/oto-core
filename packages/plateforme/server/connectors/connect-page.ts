@@ -23,8 +23,7 @@ import { accessChoices, accountSpace, connectorLabel, planConnection, type Conne
 import { parseSpace, spaceParam } from "./connect-url"
 import { accountFieldNames } from "./host-fields"
 import { hostedLinkedElsewhere } from "./hosted-link"
-import { termsToAccept } from "./hosted-terms"
-import { sharesOwn } from "./shared-terms"
+import { accountTermsToAccept, termsToAccept } from "./agreement-view"
 import { creatableModes } from "./modes"
 
 /**
@@ -40,7 +39,7 @@ import { creatableModes } from "./modes"
 export async function connectionStep(db: PlatformDb, identity: Identity, input: unknown, options: { origin: string }): Promise<ConnectionStepView> {
   const parsed = connectionPageSchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
-  if (parsed.data.account_id) return accountKeyStep(db, identity, { ...parsed.data, account_id: parsed.data.account_id })
+  if (parsed.data.account_id) return accountKeyStep(db, identity, options.origin, { ...parsed.data, account_id: parsed.data.account_id })
   const { connector, activate } = parsed.data
   const where = { db, identity, origin: options.origin }
   const scope = await connectorScopeFor(db, identity, connector)
@@ -60,16 +59,17 @@ export async function connectionStep(db: PlatformDb, identity: Identity, input: 
   }
   if (!plan.byCaller) return { kind: "ask_admin", ...base, url: plan.url, administrators: plan.administrators, ...offered }
   if (plan.gesture === "admin_activation") return { kind: "activate", ...base }
+  // Le texte de l'hôte à accepter avant ce geste, clé, consentement ou branchement ; rien quand la personne l'a déjà fait.
+  const asked = plan.access ? await termsToAccept(db, identity, plan.access) : {}
   if (plan.gesture === "oauth" || plan.gesture === "hosted_link") {
     const elsewhere = plan.gesture === "hosted_link" ? await hostedLinkedElsewhere(db, identity, plan.connector) : []
-    const asked = plan.gesture === "hosted_link" && plan.access ? await termsToAccept(db, identity, plan.access) : null
-    const shared = asked?.connected === true && (await sharesOwn(db, identity, plan.connector))
-    return { kind: "authorize", gesture: plan.gesture, ...base, ...(accessName ? { access: accessName } : {}), ...(plan.access?.consentNotice ? { consentNotice: plan.access.consentNotice } : {}), ...(elsewhere.length > 0 ? { elsewhere } : {}), ...(asked ? { terms: asked.terms } : {}), ...(asked?.connected ? { connected: true as const } : {}), ...(shared ? { shared: true as const } : {}), ...offered }
+    return { kind: "authorize", gesture: plan.gesture, ...base, ...(accessName ? { access: accessName } : {}), ...(elsewhere.length > 0 ? { elsewhere } : {}), ...asked, ...offered }
   }
   const form = connectorForms(plan.connector, scope.declared(plan.connector)).find((candidate) => (candidate.access?.name ?? null) === accessName) ?? null
   return {
     kind: "key",
     ...base,
+    ...asked,
     ...offered,
     ...(form?.access ? { access: form.access } : {}),
     owner: plan.space.kind,
@@ -125,9 +125,10 @@ async function chooseAccessStep(where: ConnectWhere, connector: string, choices:
  * La saisie de la clé d'un compte existant (`account_key`) : réservée à qui le gère (`managedAccount` : inconnu ou
  * invisible, `not_found` ; non géré, `forbidden`, qui dit qui le gère). L'adresse est revérifiée contre le compte : son
  * connecteur, son accès et son espace, refusés nommément s'ils ne sont pas les siens (`invalid_arguments`) ; un compte
- * qui ne prend pas de clé (consentement, clé de l'hôte seule) aussi. L'envoi passe par `setAccountSecret`, qui revérifie.
+ * qui ne prend pas de clé (consentement, clé de l'hôte seule) aussi ; le compte personnel d'une autre personne, dont manque
+ * l'accord au texte de l'hôte, aussi (`owner_terms_required`). L'envoi passe par `setAccountSecret`, qui revérifie.
  */
-async function accountKeyStep(db: PlatformDb, identity: Identity, input: ConnectionPageInput & { account_id: string }): Promise<ConnectionStepView> {
+async function accountKeyStep(db: PlatformDb, identity: Identity, origin: string, input: ConnectionPageInput & { account_id: string }): Promise<ConnectionStepView> {
   const row = await managedAccount(db, identity, input.account_id, { service: "connectionStep", gesture: "Setting the key of" })
   const scope = await connectorScopeFor(db, identity, row.connector)
   const label = connectorLabel(input.connector, scope)
@@ -149,6 +150,7 @@ async function accountKeyStep(db: PlatformDb, identity: Identity, input: Connect
     console.error(`[platform] connectionStep: no account form for ${row.connector} (access ${row.access ?? "none"})`)
     throw new PlatformError("internal", "Internal error.")
   }
+  const asked = await accountTermsToAccept({ db, identity, origin }, access, row)
   const names = await ownerNames(db, identity.org.id, [row])
-  return { kind: "account_key", connector: row.connector, label, space: spaceParam(space), account: accountView(row, ACCOUNT_LEVELS.manage, names, scope.secretOrigin(row.connector)), form }
+  return { kind: "account_key", ...asked, connector: row.connector, label, space: spaceParam(space), account: accountView(row, ACCOUNT_LEVELS.manage, names, scope.secretOrigin(row.connector)), form }
 }

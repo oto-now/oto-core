@@ -20,9 +20,9 @@ import { labelTaken, summary, type AccountSummary } from "./accounts"
 import { singleAccess } from "./accesses"
 import { consentLabel } from "./consent-label"
 import { keepDeclaredConnector } from "./declaration"
-import type { ConnectorAccountIdentity, HostedLinkProvider } from "./definition"
-import { agreementOf, keepTerms, requireTerms } from "./hosted-terms"
-import type { HostedTerms } from "./hosted-terms-declaration"
+import type { ConnectorAccountIdentity } from "./definition"
+import type { HostedLinkProvider } from "./hosted-link-provider"
+import { agreementIn, attachAgreement, requireAgreement, type AgreementAsk } from "./agreement"
 import { readHostFields } from "./host-fields"
 import { hostedRefusal, isHostedRefusal, settleHostedReturn, takeHostedReturn, type HostedRefusal } from "./hosted-refusals"
 import { CONSENT_DEFAULT_RETURN, returnAddress } from "./return-address"
@@ -47,15 +47,15 @@ export function hostedLinkReturnUrl(origin: string, requestId: string): string {
  * Un connecteur à compte rattaché déclaré (toujours à un seul accès, `accesses.ts`), son accès et son port ; sinon le
  * refus nommé.
  */
-type HostedConnector = DeclaredAccess & { identityOf: ConnectorAccountIdentity; port: HostedLinkProvider; hostedTerms: HostedTerms }
+type HostedConnector = DeclaredAccess & { identityOf: ConnectorAccountIdentity; port: HostedLinkProvider; ask: AgreementAsk }
 
 function hostedConnector(name: string, org: IdentityOrg): HostedConnector {
   const found = declaredConnector(name)
   const identityOf = found?.definition.accountIdentity
   if (!found || !identityOf) throw new PlatformError("invalid_arguments", `Connector ${name} does not connect an account hosted by a third party.`)
   const declared = singleAccess(found)
-  // Un port va toujours avec un texte à accepter (`checkedHostedTerms`).
-  if (!declared.hostedLinks || !declared.hostedTerms) {
+  // Un port va toujours avec un texte à accepter (`withAgreements`).
+  if (!declared.hostedLinks || !declared.agreement) {
     console.error(`[platform] connector ${name}: no hostedLinks given to registerConnectors`)
     throw new PlatformError(
       "not_enabled",
@@ -65,7 +65,7 @@ function hostedConnector(name: string, org: IdentityOrg): HostedConnector {
   // Les champs de l'hôte sont exigés au branchement comme à l'appel : un compte lié qu'aucun appel ne pourrait servir
   // ne se branche pas.
   readHostFields(declared, org)
-  return { ...declared, identityOf, port: declared.hostedLinks, hostedTerms: declared.hostedTerms }
+  return { ...declared, identityOf, port: declared.hostedLinks, ask: { name, label: declared.definition.label, agreement: declared.agreement } }
 }
 
 /** Un identifiant chez le tiers admis : la liste blanche de `linked_id` et le motif de la description. */
@@ -163,15 +163,15 @@ const myHostedAccounts = (sql: Tx, connector: string) =>
   sql<MyHosted[]>`select org_id, account_id, linked_id, status from platform.my_hosted_accounts(${connector})`
 
 /** Une demande posée : son identifiant, sa date et son échéance, posées par la base. */
-type PostedRequest = { id: string; created_at: Date; expires_at: Date }
+type PostedRequest = { id: string; created_at: Date; expires_at: Date; terms_agreement_id: string }
 
 /**
- * Ce qu'une liaison écrit : la demande, l'identifiant chez le tiers et sa date, qui il est, le plafond de sièges, et les
+ * Ce qu'une liaison écrit : la demande, l'accord sous lequel elle est partie, l'identifiant chez le tiers et sa date, qui il est, le plafond de sièges, et les
  * capacités de l'hôte pour un compte personnel, lues hors de la transaction comme toute capacité, une seule fois avec le
  * plafond de sièges (`personalSeating`). `named` : l'identifiant est celui que porte l'adresse de retour ; la
  * demande ouverte d'une autre personne ne le refuse pas.
  */
-type Linking = { requestId: string; id: string; createdAt: Date | null; who: string; seatsMax: number | null; named: boolean; capacity: PersonalCapacity }
+type Linking = { requestId: string; agreementId: string; id: string; createdAt: Date | null; who: string; seatsMax: number | null; named: boolean; capacity: PersonalCapacity }
 
 /**
  * Lie l'identifiant sur le compte personnel de la personne, par `platform.link_hosted_account`, qui refait les gardes
@@ -207,7 +207,7 @@ async function link(db: PlatformDb, identity: Identity, connector: HostedConnect
       }
       if (outcome?.account_id) {
         await sql`select platform.forget_account_probe(${outcome.account_id}::uuid)`
-        await keepTerms(sql, linking.requestId, outcome.account_id)
+        await attachAgreement(sql, outcome.account_id, linking.agreementId, { replaces: true })
       }
       const [written] = outcome?.account_id ? await accountRows(sql, identity.org.id, { id: outcome.account_id }) : []
       if (!written) {
@@ -276,7 +276,7 @@ export async function hostedLinkedElsewhere(db: PlatformDb, identity: Identity, 
  * port ou champ de l'hôte absent, connecteur bloqué par un administrateur (`not_enabled`, `closed`), personne sans siège
  * valide d'un connecteur à sièges (`forbidden`, `seat_required`, avant toute demande posée et tout appel au tiers, relien
  * direct compris), texte de l'hôte non accepté dans sa version courante (`forbidden`, `terms_required`, avec l'adresse de
- * la page où l'accepter, au même moment, `requireTerms`), source de limites qui répond sans `host_seats_max` pour un connecteur à sièges (`internal`, au même
+ * la page où l'accepter, au même moment, `requireAgreement`), source de limites qui répond sans `host_seats_max` pour un connecteur à sièges (`internal`, au même
  * moment, `personalSeating`), panne du tiers ou adresse qui n'est pas `https` (`upstream_error`).
  */
 export async function startHostedLink(db: PlatformDb, identity: Identity, input: unknown, options: { origin: string }): Promise<{ url: string }> {
@@ -287,7 +287,7 @@ export async function startHostedLink(db: PlatformDb, identity: Identity, input:
   await requireUsableConnector(db, identity, name)
   const { capacity, seatsMax } = await personalSeating(db, identity, name)
   await requireSeat(db, identity, name, seatsMax)
-  const terms = await requireTerms({ db, identity, origin: options.origin }, connector, parsed.data.terms)
+  const terms = await requireAgreement({ db, identity }, connector.ask, parsed.data.terms, { origin: options.origin, space: { kind: "user" } })
   const returnTo = parsed.data.return_to ?? CONSENT_DEFAULT_RETURN
   const owned = await inTransaction(db, "startHostedLink: my_hosted_accounts", async (sql) => {
     await sql`delete from platform.hosted_link_requests where org_id = ${identity.org.id} and expires_at < now()`
@@ -297,16 +297,16 @@ export async function startHostedLink(db: PlatformDb, identity: Identity, input:
   const kind = plan !== null && "reconnect" in plan ? "reconnect" : "create"
   const posted = await inTransaction(db, "startHostedLink: hosted_link_requests", async (sql) => {
     await keepDeclaredConnector(sql, name)
-    const agreement = await agreementOf(sql, identity, connector, terms)
+    const agreement = await agreementIn(sql, identity, connector.ask, terms)
     const [row] = await sql<PostedRequest[]>`
       insert into platform.hosted_link_requests (org_id, user_id, connector, kind, return_to, expires_at, terms_agreement_id, terms_version, terms_accepted_at)
       values (${identity.org.id}, ${identity.user.id}, ${name}, ${kind}, ${parsed.data.return_to ?? null}, now() + make_interval(mins => ${HOSTED_LINK_TTL_MINUTES}),
-              ${agreement}, ${connector.hostedTerms.version}, coalesce(${terms.kept?.acceptedAt ?? null}::timestamptz, now()))
-      returning id, created_at, expires_at`
+              ${agreement.id}, ${agreement.version}, ${agreement.acceptedAt}::timestamptz)
+      returning id, created_at, expires_at, terms_agreement_id`
     return row
   }, "server")
   if (plan !== null && "relink" in plan) {
-    const account = await link(db, identity, connector, { requestId: posted.id, id: plan.relink, createdAt: null, who: plan.who, seatsMax, named: false, capacity })
+    const account = await link(db, identity, connector, { requestId: posted.id, agreementId: posted.terms_agreement_id, id: plan.relink, createdAt: null, who: plan.who, seatsMax, named: false, capacity })
     return { url: returnAddress(options.origin, returnTo, { hosted: "connected", account: account.label }) }
   }
   try {
@@ -407,7 +407,7 @@ export async function linkHostedAccount(db: PlatformDb, identity: Identity, quer
     if ("refusal" in chosen) throw hostedRefusal(chosen.refusal, label)
     const createdAt = ownership.mine.has(chosen.account.id) ? null : chosen.account.createdAt
     const { capacity, seatsMax } = await personalSeating(db, identity, name)
-    const account = await link(db, identity, connector, { requestId: parsed.data.request, id: chosen.account.id, createdAt, who: chosen.label, seatsMax, named: hint !== undefined, capacity })
+    const account = await link(db, identity, connector, { requestId: parsed.data.request, agreementId: pending.terms_agreement_id, id: chosen.account.id, createdAt, who: chosen.label, seatsMax, named: hint !== undefined, capacity })
     return { account, returnTo }
   } catch (error) {
     if (taken) await settleHostedReturn(db, parsed.data.request, error)

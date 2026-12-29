@@ -4,9 +4,9 @@
 // réseau (`listAccounts`, le contrat de `HostedLinkProvider`). Au branchement comme à l'appel. Ports faux, aucun réseau.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
-import type { HostedLinkProvider } from "../../packages/plateforme/server/connectors/definition"
+import type { HostedLinkProvider } from "../../packages/plateforme/server/connectors/hosted-link-provider"
 import { callFunction } from "../../packages/plateforme/server/function-call"
-import { HOSTED_ACCEPTED, HOSTED_TERMS, hostedConnector } from "../factories/described-connector"
+import { accepted, AGREEMENT, hostedConnector } from "../factories/described-connector"
 import { forgetAgreements } from "../helpers/accords"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
@@ -30,7 +30,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     probe: async (id) => (accounts.some((account) => account.id === id && account.network === network) ? { state: "alive", label: `lea ${network}` } : { state: "dead" }),
   })
   const linkedOf = async (connector: string) => (await door.admin<{ linked_id: string }[]>`select linked_id from platform.accounts where connector = ${connector}`).map((row) => row.linked_id)
-  const start = (connector: string) => door.gate("lea", "hosted-link", { connector, terms: HOSTED_ACCEPTED })
+  const start = (connector: string) => door.gate("lea", "hosted-link", { connector, terms: accepted(connector) })
   async function back(connector: string, id: string) {
     const [request] = await door.admin<{ id: string }[]>`select id from platform.hosted_link_requests where connector = ${connector} order by created_at desc limit 1`
     const { location } = await door.gate("lea", `hosted-link/callback?request=${request.id}&account_id=${id}`)
@@ -43,7 +43,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
 
   beforeAll(async () => {
     const both = <T,>(value: (name: string) => T) => ({ [A]: value(A), [B]: value(B) })
-    registerConnectors([hostedConnector(A), hostedConnector(B)], { hostCredentials: both(() => () => ({ api_key: "one-key" })), hostedLinks: both(portOf), hostedTerms: both(() => HOSTED_TERMS) })
+    registerConnectors([hostedConnector(A), hostedConnector(B)], { hostCredentials: both(() => () => ({ api_key: "one-key" })), hostedLinks: both(portOf), agreement: AGREEMENT })
     door = await connectorDoor(A, "Network A")
     await door.admin`insert into platform.connectors (name, label) values (${B}, 'Network B')`
     await door.fx.addActivation(door.o.org.id, B)

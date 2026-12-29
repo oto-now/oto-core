@@ -167,7 +167,7 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
     Compte, pour l'équipe plateforme seule, les comptes branchés d'un connecteur, toutes organisations réunies, et
     ceux qui servent sans accord à cette version du texte : { connector, version, connected, without_agreement,
     version_known }, sans nom ni identifiant. Tracé au journal de l'équipe plateforme au nom de --by.
-    --version  la version courante, celle que l'application déclare (hostedTerms) ; version_known à false : personne
+    --version  la version courante, celle que l'application déclare (agreement.version) ; version_known à false : personne
                ne l'a encore acceptée, vérifiez la saisie
 
   org delete [--db-url <url>] --org <slug> [--yes --by <email>] [--without-storage] [--accept-unrevoked]

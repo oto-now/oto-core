@@ -12,7 +12,8 @@ type LocalIssuer = { issuer: TestIssuer; verify: VerifyToken }
 
 /**
  * `createSqlFixtures()`, plus `sessionFor(user)` (un jeton d'une heure, claims `sub`, `email` et
- * `user_metadata.full_name` comme ceux d'une session de Supabase Auth) et `verifyToken`, qui n'admet que
+ * `user_metadata.full_name` comme ceux d'une session de Supabase Auth ; `client` : le jeton d'un client que la personne a
+ * autorisé, un assistant) et `verifyToken`, qui n'admet que
  * les jetons de cette fabrique. L'émetteur est créé au premier usage. `cleanup()` : celui de
  * `createSqlFixtures`, dont `forget_user` retire aussi les lignes `identities` que les portes ont posées.
  */
@@ -25,9 +26,9 @@ export function createLocalFixtures() {
     return local
   }
 
-  async function sessionFor(user: { id: string; email: string; name?: string | null }): Promise<{ accessToken: string }> {
+  async function sessionFor(user: { id: string; email: string; name?: string | null }, client?: string): Promise<{ accessToken: string }> {
     const { issuer } = await localIssuer()
-    const accessToken = await issuer.sign({ sub: user.id, email: user.email, user_metadata: user.name ? { full_name: user.name } : {} })
+    const accessToken = await issuer.sign({ sub: user.id, email: user.email, user_metadata: user.name ? { full_name: user.name } : {}, ...(client ? { client_id: client } : {}) })
     return { accessToken }
   }
 

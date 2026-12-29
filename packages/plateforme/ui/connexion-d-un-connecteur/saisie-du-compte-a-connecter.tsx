@@ -11,6 +11,7 @@ import { FormulaireDAjout } from "../admin/connecteurs/formulaire-d-ajout"
 import { FormulaireDeLaCle } from "../admin/connecteurs/saisie-du-compte"
 import { connexionDe } from "../admin/connecteurs/etat-du-compte"
 import { Alert } from "../ds/react/primitives"
+import { AccordDuTexte } from "./accord-du-texte"
 import { CONNEXION_D_UN_CONNECTEUR as MOTS } from "./libelles"
 
 type Saisie = Extract<ConnectionStepView, { kind: "key" }>
@@ -44,22 +45,33 @@ export function SaisieDuCompteAConnecter({ etape }: { etape: Saisie }) {
   }
   const equipes = etape.team ? [{ id: etape.team.id, name: etape.team.name }] : []
   return (
-    <>
-      {etape.form && etape.form.fields.length > 0 && <p className="text-sm text-ink">{MOTS.cle(etape.label)}</p>}
-      <FormulaireDAjout
-        outil={outil}
-        equipes={equipes}
-        equipe={etape.team?.id}
-        nomPropose={etape.label}
-        bloque={false}
-        sujets={{ equipes: [], personnes: [] }}
-        moi=""
-        administre={false}
-        sansPartage
-        annuler={() => window.history.back()}
-        apresAjout={() => setConnecte(etape.label)}
-      />
-    </>
+    <AccordDuTexte
+      key={etape.terms?.version}
+      terms={etape.terms}
+      connected={etape.connected}
+      connecteur={etape.connector}
+      outil={etape.label}
+      suiteApresLAccord
+      suite={(accord) => (
+        <>
+          {etape.form && etape.form.fields.length > 0 && <p className="text-sm text-ink">{MOTS.cle(etape.label)}</p>}
+          <FormulaireDAjout
+            accord={accord}
+            outil={outil}
+            equipes={equipes}
+            equipe={etape.team?.id}
+            nomPropose={etape.label}
+            bloque={false}
+            sujets={{ equipes: [], personnes: [] }}
+            moi=""
+            administre={false}
+            sansPartage
+            annuler={() => window.history.back()}
+            apresAjout={() => setConnecte(etape.label)}
+          />
+        </>
+      )}
+    />
   )
 }
 
@@ -76,9 +88,20 @@ export function SaisieDeLaCleDuCompte({ etape }: { etape: CleDuCompte }) {
     )
   }
   return (
-    <>
-      <p className="text-sm text-ink">{MOTS.cleDuCompte(etape.label, etape.account.label)}</p>
-      <FormulaireDeLaCle compte={etape.account} formulaire={etape.form} enregistre={() => setEnregistre(true)} annule={() => window.history.back()} />
-    </>
+    <AccordDuTexte
+      key={etape.terms?.version}
+      terms={etape.terms}
+      connected={etape.connected}
+      connecteur={etape.connector}
+      outil={etape.label}
+      compte={etape.account.id}
+      suiteApresLAccord
+      suite={(accord) => (
+        <>
+          <p className="text-sm text-ink">{MOTS.cleDuCompte(etape.label, etape.account.label)}</p>
+          <FormulaireDeLaCle accord={accord} compte={etape.account} formulaire={etape.form} enregistre={() => setEnregistre(true)} annule={() => window.history.back()} />
+        </>
+      )}
+    />
   )
 }

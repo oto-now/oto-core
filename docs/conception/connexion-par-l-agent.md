@@ -120,12 +120,13 @@ une adresse relative.
   clic envoie un `POST` de même origine (`connector-consent` ou `hosted-link`, origine contrôlée par
   `requireSameOrigin`), qui pose la demande, puis le navigateur part chez le tiers. Le parcours reste un clic, puis le
   geste chez le tiers. Le retour revient sur la page, avec son issue.
-- Compte hébergé déjà branché ici, sans accord au texte courant de l'hôte : la page montre le texte et « Accepter », qui
-  n'enregistre que l'accord (`POST hosted-link/terms`) ; le navigateur ne part pas chez le tiers.
-- Avant ce bouton, quand l'accès le donne (`ConsentNotice`) : ce qui est lu, ce qui est modifié (« Rien. » sinon), pourquoi, à
-  qui vont les données, et la politique de confidentialité. Le même texte (`TexteAvantLeDepart`) se lit à chaque départ :
-  cette page, la fiche d'ajout et le détail d'un compte à reconnecter ; la liste des connecteurs, où il ne tient pas, mène
-  alors au détail. Un accès sans ce texte garde la seule phrase de la page.
+- Avant ce bouton, et avant la saisie d'une clé : le texte de l'hôte, un lien vers les conditions du service avec son domaine, ce que
+  l'hôte y ajoute pour un consentement (ce qui est lu, ce qui est modifié, « Rien. » sinon, pourquoi, à qui vont les données, la
+  politique de confidentialité), puis ses cases ([connecteurs et comptes](connecteurs-et-comptes.md) § Texte à accepter). Déjà accepté,
+  ou sans texte déclaré : rien de plus. L'ajout, « Reconnecter » et « Réactiver » de l'écran Connecteurs mènent à cette page quand le
+  texte reste à accepter.
+- Compte déjà branché, sans accord au texte courant : « Accepter » n'enregistre que l'accord (`POST hosted-link/terms`), sans repartir
+  chez le tiers ni ressaisir la clé.
 - Compte hébergé déjà relié dans une autre organisation de la personne : la page le dit avant le clic (« Votre compte X
   est déjà utilisé dans ORG. Le bouton le relie aussi à cette organisation. », « Relier mon compte X ») ; seul ce `POST`
   le relie. Toute organisation hors de la courante où le compte est relié compte (`hostedLinkedElsewhere`, sur
@@ -200,7 +201,7 @@ pas : l'adresse va à une personne.
   sa route).
 - L'issue du retour ne reprend aucun texte de l'adresse : raison par liste blanche, succès sans nom de compte.
 - Un texte à accepter avant un branchement ([connecteurs et comptes](connecteurs-et-comptes.md) § Texte à accepter, proposé) se lit et s'accepte sur
-  cette page seule : l'assistant n'en reçoit que l'adresse, et ne peut pas accepter à la place de la personne.
+  cette page seule, avant une clé, un consentement ou un compte rattaché : l'assistant n'en reçoit que l'adresse, et ne peut pas accepter à la place de la personne.
 - `administrators` ne porte que des noms.
 - Le retour du tiers ne peut ramener que sur un chemin local (`return_to` validé par le parcours de consentement).
 

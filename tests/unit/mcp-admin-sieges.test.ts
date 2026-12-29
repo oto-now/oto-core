@@ -10,7 +10,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { OrgLimits } from "../../packages/plateforme/schemas"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import { registerOrgLimits } from "../../packages/plateforme/server/limits"
-import { fakeHostedLinks, HOSTED_TERMS, hostedConnector } from "../factories/described-connector"
+import { fakeHostedLinks, AGREEMENT, hostedConnector } from "../factories/described-connector"
 import { connectAdminMcp, type AdminPerson } from "../helpers/mcp-admin"
 import { seedAdminFixture, type AdminFixtureSql } from "../helpers/mcp-admin-sql"
 import { hex } from "../helpers/plateforme"
@@ -68,7 +68,7 @@ describe.skipIf(!sqlConfigured)(portable("admin_connector seats of the admin MCP
 
   beforeEach(() => {
     vi.spyOn(console, "error").mockImplementation(() => {})
-    registerConnectors([hostedConnector(CONNECTOR)], { hostCredentials: { [CONNECTOR]: () => ({ api_key: KEY }) }, hostedLinks: { [CONNECTOR]: fakeHostedLinks().port }, hostedTerms: { [CONNECTOR]: HOSTED_TERMS } })
+    registerConnectors([hostedConnector(CONNECTOR)], { hostCredentials: { [CONNECTOR]: () => ({ api_key: KEY }) }, hostedLinks: { [CONNECTOR]: fakeHostedLinks().port }, agreement: AGREEMENT })
   })
 
   afterEach(async () => {

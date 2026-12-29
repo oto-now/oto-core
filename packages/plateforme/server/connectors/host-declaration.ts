@@ -5,14 +5,15 @@
 // de retour commune de leurs consentements. Lu par `declaration.ts` seule :
 // module à part pour garder la déclaration à sa taille ; il n'en importe rien.
 import type { PrivateApplication } from "../catalog/connector-source"
-import { CatalogRegistrationError } from "../catalog/erp"
+import { CatalogRegistrationError } from "../catalog/registration-error"
 import { isJsonObject } from "../json"
-import type { ConsentNotice } from "../../schemas/connectors"
+import type { AgreementDetails } from "../../schemas/agreement"
 import { isLinkOrigin } from "../../schemas/link-origin"
 import { isConsentBinding, PRIVATE_KEY } from "../private-connectors/binding"
-import { checkedConsentNotices } from "./consent-notice"
-import type { ConnectorAccessFields, ConnectorDefinition, ConnectorFunctionDefinition, ConnectorView, HostCredentialReader, HostedLinkProvider, OAuthApplication } from "./definition"
-import { checkedHostedTerms, type HostedTerms } from "./hosted-terms-declaration"
+import { checkedAgreement, checkedAgreementDetails, checkedSharesKeep, type Agreement } from "./agreement-declaration"
+import type { ConnectorDefinition, ConnectorFunctionDefinition, ConnectorView, HostCredentialReader, OAuthApplication } from "./definition"
+import type { HostedLinkProvider } from "./hosted-link-provider"
+import { accessesOf } from "./definition-accesses"
 import type { SharingNotice } from "./sharing-notice"
 import type { HostSendLimits } from "./send-declaration"
 import { addressProblem, citesIdentity, type AddressSpec } from "./settings"
@@ -85,11 +86,23 @@ export type HostOptions = {
    */
   hostedLinks?: Readonly<Record<string, HostedLinkProvider>>
   /**
-   * Le texte à accepter avant le branchement hébergé d'un connecteur à `accountIdentity`, par nom de connecteur : écrit
-   * par l'hôte, en français et en anglais. Exigé avec `hostedLinks` : sans lui, la déclaration est refusée. Sans l'accord
-   * à sa version courante, aucun lien du tiers n'est créé.
+   * Le texte que chaque personne accepte avant de brancher un connecteur, par une clé, un consentement ou un compte rattaché :
+   * un seul, écrit par l'hôte en français et en anglais, le nom du service et l'adresse de ses conditions à leurs repères
+   * (`{service}`, `{terms}`). Chaque connecteur ainsi branché déclare alors ses `terms`, sans quoi la déclaration est refusée.
+   * Exigé avec `hostedLinks`. Sans lui, rien n'est demandé.
    */
-  hostedTerms?: Readonly<Record<string, HostedTerms>>
+  agreement?: Agreement
+  /**
+   * Ce que ce texte ajoute pour un connecteur `oauth2_user`, par nom de connecteur : ce qui est lu, ce qui est modifié
+   * (`null` : rien), pourquoi, à qui les données vont, et l'adresse `https` de la politique de confidentialité, dans la langue
+   * des écrans. Exige `agreement`.
+   */
+  agreementDetails?: Readonly<Record<string, AgreementDetails>>
+  /**
+   * Les fonctions sensibles, par leur nom court, que garde qui emprunte un compte rattaché tant que sa personne n'a pas
+   * accepté le texte courant et confirmé ses partages, par nom de connecteur ; absent : toutes. Exige `agreement`.
+   */
+  sharesKeep?: Readonly<Record<string, readonly string[]>>
   /**
    * Le rappel à confirmer avant de partager un compte personnel, par nom de connecteur : écrit par l'hôte, en français et
    * en anglais. Avec lui, l'écran, l'API et le MCP d'administration ne posent la règle qu'une fois confirmée.
@@ -100,12 +113,6 @@ export type HostOptions = {
    * donnée remplace celle de sa déclaration (`sendLimits`), les autres restent.
    */
   sendLimits?: Readonly<Record<string, HostSendLimits>>
-  /**
-   * Ce que la personne lit avant de donner son consentement chez le tiers, par connecteur `oauth2_user` : ce qui est lu, ce
-   * qui est modifié (`null` : rien), pourquoi, à qui les données vont, et l'adresse `https` de la politique de
-   * confidentialité, dans la langue des écrans. Sans lui, l'écran garde son texte général.
-   */
-  consentNotices?: Readonly<Record<string, ConsentNotice>>
   /**
    * L'origine de retour commune des consentements (`https://app.example.com`), pour un hôte dont chaque organisation a
    * son adresse : le tiers renvoie tout consentement à un connecteur de l'instance à `<origine>/api/platform/connector-consent/return`, la seule
@@ -137,21 +144,17 @@ export function consentReturnOriginProblem(value: unknown): string | null {
     : "consentReturnOrigin must be an origin, such as https://app.example.com: a scheme https (http on the local machine only), a host, an optional port, nothing else."
 }
 
-/** Ce que l'hôte fournit à un connecteur : son application OAuth, le lecteur de ses champs, le port de son branchement et le texte à accepter avant, le texte d'avant consentement. */
-export type HostGiven = { application: OAuthApplication | null; hostCredentials: HostCredentialReader | null; hostedLinks: HostedLinkProvider | null; hostedTerms: HostedTerms | null; consentNotice: ConsentNotice | null }
+/** Ce que l'hôte fournit à un connecteur : son application OAuth, le lecteur de ses champs, le port de son branchement. */
+export type HostGiven = { application: OAuthApplication | null; hostCredentials: HostCredentialReader | null; hostedLinks: HostedLinkProvider | null }
+
+/** Ce que l'hôte donne pour le texte à accepter, contrôlé ; composé par connecteur une fois les définitions contrôlées (`withAgreements`). */
+export type GivenAgreement = { agreement: Agreement | null; details: Map<string, AgreementDetails>; sharesKeep: Map<string, readonly string[]> }
 
 /**
- * Les accès d'une définition que `registerConnectors` n'a pas encore contrôlée : ceux de `accesses`, ou le connecteur
- * lui-même ; un dû de l'hôte vaut pour le connecteur, quel que soit l'accès qui le lit.
- */
-const accessesOf = (definition: ConnectorDefinition | undefined): readonly Partial<ConnectorAccessFields>[] =>
-  definition === undefined ? [] : Array.isArray(definition.accesses) ? definition.accesses : [definition]
-
-/**
- * Les lecteurs des champs de l'hôte, les ports du branchement hébergé et les textes à accepter avant lui, contrôlés : chacun d'un connecteur déclaré qui
+ * Les lecteurs des champs de l'hôte, les ports du branchement hébergé et le texte à accepter, contrôlés : chaque lecteur et chaque port d'un connecteur déclaré qui
  * déclare un champ `holder: host` (un lecteur, une fonction) ou une `accountIdentity` (un port, ses trois méthodes).
  */
-export function checkedHostGifts(definitions: readonly ConnectorDefinition[], options: HostOptions): { readers: Map<string, HostCredentialReader>; ports: Map<string, HostedLinkProvider>; terms: Map<string, HostedTerms>; notices: Map<string, ConsentNotice> } {
+export function checkedHostGifts(definitions: readonly ConnectorDefinition[], options: HostOptions): { readers: Map<string, HostCredentialReader>; ports: Map<string, HostedLinkProvider>; asked: GivenAgreement } {
   const readers = new Map<string, HostCredentialReader>()
   for (const [name, reader] of Object.entries(options.hostCredentials ?? {})) {
     const definition = definitions.find((candidate) => candidate.name === name)
@@ -169,8 +172,8 @@ export function checkedHostGifts(definitions: readonly ConnectorDefinition[], op
     }
     ports.set(name, port)
   }
-  const consents = (name: string) => accessesOf(definitions.find((candidate) => candidate.name === name)).some((access) => access.auth?.kind === "oauth2_user")
-  return { readers, ports, terms: checkedHostedTerms(definitions, ports.keys(), options.hostedTerms), notices: checkedConsentNotices(consents, options.consentNotices) }
+  const asked = { agreement: checkedAgreement(options.agreement), details: checkedAgreementDetails(definitions, options.agreementDetails), sharesKeep: checkedSharesKeep(definitions, options.sharesKeep) }
+  return { readers, ports, asked }
 }
 
 const filled = (value: unknown): value is string => typeof value === "string" && value.trim() !== ""

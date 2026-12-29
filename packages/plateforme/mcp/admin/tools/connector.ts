@@ -115,13 +115,18 @@ async function accounts(call: OpCall): Promise<AdminOutput> {
   return { ...output, text: listLines(shown, line).join("\n"), data: { accounts: shown.map(accountData) } }
 }
 
+/** L'adresse de l'organisation, pour la page du texte à accepter : celle du MCP d'administration peut être une autre. */
+const accountOrigin = async (call: OpCall, missing: string) => invitationLink(call.deps.origin, await orgHosts(call.deps.db, targetOf(call).org.id), missing)
+
 async function createAccountOp(call: OpCall): Promise<AdminOutput> {
   const { db } = call.deps
   const identity = targetOf(call)
   const owner = await resolveRef(db, identity, readRef(accountOwnerRefSchema, call.input.owner))
   const team = owner.kind === "team" ? { owner_kind: "team", team_id: owner.team.id } : { owner_kind: "org" }
   const { account: label, mode } = call.input
-  const created = await createAccount(db, identity, { connector: await connectorOf(call), label, mode, ...team })
+  // Le texte de l'hôte ne s'accepte jamais ici : le refus (`terms_required`) donne la page où la personne le lit.
+  const origin = () => accountOrigin(call, `Creating account ${label} first requires accepting a text, on an address ${identity.org.slug} does not have.`)
+  const created = await createAccount(db, identity, { connector: await connectorOf(call), label, mode, ...team }, { origin })
   const owned = await ownerDescription(db, identity, created.owner)
   const after =
     created.mode === "simule"
@@ -167,8 +172,7 @@ async function addAccountRule(call: OpCall): Promise<AdminOutput> {
   // Un compte jamais partagé d'un autre : ses règles ne se lisent pas, et `setAccountRule` refuse la nouvelle.
   const previous = account.unshared ? null : accountRuleOf(await listAccountRules(db, identity, account.id), subject.subject)?.level ?? null
   const wanted = { accountId: account.id, subject: subject.subject, level: call.input.level, confirm: call.input.confirm }
-  // L'adresse de l'organisation, pour la page du texte à accepter : celle du MCP d'administration peut être une autre.
-  const origin = async () => invitationLink(call.deps.origin, await orgHosts(db, identity.org.id), `Sharing account ${account.label} first requires accepting a text, on an address ${identity.org.slug} does not have.`)
+  const origin = () => accountOrigin(call, `Sharing account ${account.label} first requires accepting a text, on an address ${identity.org.slug} does not have.`)
   const set = await setAccountRule(db, identity, wanted, { origin }).catch((refusal: unknown) => {
     if (isPlatformError(refusal) && refusal.code === "needs_confirmation") return refusal
     throw refusal
@@ -265,6 +269,7 @@ export const CONNECTOR_OPS: OpTable = {
       "unavailable_in_v1: a live account of a simulated connector, or a sandbox account.",
       "invalid_arguments: a simulated account of a live connector: create it with mode reel.",
       "conflict: An account labelled <label> already exists for the same owner in <org>.",
+      "forbidden (terms_required): Connecting a <connector> account requires reading a text; only the person accepts it, on the page given.",
       unknownConnector,
     ],
     run: createAccountOp,

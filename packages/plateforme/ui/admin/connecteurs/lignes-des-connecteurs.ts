@@ -96,7 +96,7 @@ export function libelleDuConnecteur(connecteur: string, formulaires: readonly Co
   return formulaires.find((formulaire) => formulaire.connector === connecteur)?.label ?? connecteur
 }
 
-/** Le geste d'une ligne : un lien vers le détail, où se saisit la clé ou se lit le texte d'avant le départ, ou la connexion chez le tiers. */
+/** Le geste d'une ligne : un lien vers le détail, où se saisit la clé, ou la connexion chez le tiers. */
 type GesteDeLigne =
   | { genre: "detail"; libelle: string }
   | { genre: "connexion"; libelle: string; ressource: "connector-consent" | "hosted-link"; connecteur: string; acces?: string }
@@ -136,8 +136,6 @@ function gesteDe(etat: EtatDuCompte, compte: AccountView, formulaire: ConnectorA
   if (!etat.geste) return null
   const libelle = LIBELLES_DES_GESTES[etat.geste]
   if (etat.geste === "saisir" || etat.geste === "remplacer") return { genre: "detail", libelle }
-  // Le texte d'avant le départ ne tient pas dans une ligne : le détail le montre, au-dessus du même bouton.
-  if (formulaire?.consentNotice) return { genre: "detail", libelle }
   const ressource = connexionDe(formulaire) === "branchement" ? "hosted-link" : "connector-consent"
   return { genre: "connexion", libelle, ressource, connecteur: compte.connector, ...(compte.access !== undefined ? { acces: compte.access } : {}) }
 }

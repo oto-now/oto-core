@@ -121,7 +121,7 @@ Le paquet porte un connecteur simulé, `mail`, les fonctions natives `table.*` e
 
 ### Avant le départ
 
-`registerConnectors(…, { consentNotices })` : par connecteur `oauth2_user`, ce que la personne lit avant de partir chez le tiers, `{ reads, changes, purpose, recipients, privacyUrl }`. Écrit par l'hôte, dans la langue de ses écrans : lui seul sait à qui vont les données et où se lit sa politique de confidentialité. Tout ou rien : un champ vide ou de plus de 500 caractères, une clé inconnue, une adresse autre que `https`, un connecteur sans consentement arrêtent la déclaration ; `changes: null` dit que rien n'est modifié. Servi (`consentNotice`) au formulaire de l'accès à consentement (`connectorAccountForms`) et à l'étape `authorize` de la page de connexion, jamais pour une clé ni pour un connecteur privé. Sans lui, l'écran garde son texte général.
+Le texte de l'hôte s'accepte avant de partir chez le tiers, comme avant toute clé (§ Texte à accepter). Pour un connecteur `oauth2_user`, `agreementDetails` y ajoute ce qui est lu, ce qui est modifié, pourquoi, à qui vont les données et l'adresse de la politique de confidentialité.
 
 ### Déconnecter et supprimer
 
@@ -207,36 +207,74 @@ Décidé par Alexis le 16/10, priorité haute, écrit le 17/10 (issue « Compte 
 
 ### Texte à accepter
 
-Proposé le 28/12/2026, en attente de décision. L'hôte déclare, pour un connecteur à compte rattaché, le texte à accepter avant le branchement (`registerConnectors`, `hostedTerms`). Le paquet n'en contient aucun.
+Proposé le 29/12/2026, en attente de décision. L'hôte déclare un seul texte, que chaque personne accepte avant de brancher n'importe quel connecteur : une clé, un consentement, un compte rattaché (`registerConnectors`, `agreement`). Le paquet n'en contient aucun.
 
-- **Obligatoire** : un port `hostedLinks` sans `hostedTerms` lève `CatalogRegistrationError` au démarrage, connecteur nommé. Un connecteur à `accountIdentity` déclaré sans port ne branche aucun compte et ne demande rien.
-- **Déclaration** : `hostedTerms: { <connecteur>: { version, title?: { fr, en }, text: { fr, en }, checks: [{ id, label: { fr, en } }], button?: { fr, en } } }`. Une version (1 à 40 caractères), un texte simple dans les deux langues, une à dix cases ; un titre et un libellé de bouton, facultatifs. Un texte incomplet, ou pour un connecteur sans `accountIdentity`, est refusé de même. L'hôte change la version à chaque changement d'un mot ou d'une case.
-- **Départ** : `startHostedLink`, seul endroit où naît un lien du tiers, exige `terms: { version, locale, checks }`, la version courante et toutes les cases. Sinon `forbidden`, raison `terms_required`, avec l'adresse de la page de connexion (`details.url`), avant toute demande posée et tout appel au tiers ; le reliage direct d'un identifiant déjà à la personne n'y échappe pas.
-- **Écran** : la page de connexion (`/connect/<connecteur>?space=me`) montre le titre, le texte et ses cases, dans la langue du profil ; une adresse `https://` citée par le texte y est un lien, pas celle d'une case ; aucune case n'est cochée d'avance, et le bouton ne s'ouvre que toutes cochées. C'est le seul écran qui le montre : l'écran Connecteurs (ajout, « Reconnecter », « Réactiver ») y mène quand le service le demande.
-- **Assistant** : `connector.connect` et les refus d'un appel donnent l'adresse de cette page, jamais un lien du tiers.
-- **Compte déjà branché, sans accord à la version courante** (branché avant qu'un texte existe, ou version changée) : il continue de servir, sans coupure. Sa personne accepte depuis la même page, sans rien reconnecter (`acceptHostedTerms`, `POST hosted-link/terms`) : la même écriture au journal, la version courante et toutes les cases vérifiées par le serveur, aucun appel au tiers. La saisie ne nomme aucun compte : chacun n'accepte que pour les siens, administrateur et équipe plateforme compris (`forbidden`, `no_connected_account`). Accepter deux fois la même version, même dans une autre langue, n'écrit rien de plus.
-- **Rappel** : la liste et le détail de l'écran Connecteurs le disent à cette personne seule (`termsPending`), avec le lien de la page ; aucun geste n'est retiré. Un administrateur ne le lit pas : `agreements count` donne le nombre, à l'équipe plateforme.
-- **Assistant, compte à soi** : chaque réponse d'un appel de sa personne (résultat, récapitulatif, mise en file) finit par une ligne avec l'adresse de la page (`termsOfCall`), sans rien bloquer. Qui emprunte le compte ne la reçoit pas.
-- **Compte partagé** (proposé le 29/12/2026) : sans cet accord, aucun partage nouveau, ni d'un niveau plus haut (`setAccountRule`, `forbidden`, raison `terms_required`, `details.url`) ; baisser un niveau et retirer un partage restent possibles. Un partage en place continue de servir.
-- **Ce qu'un partage en place garde** : `sharesKeep`, facultatif, nomme les fonctions sensibles qu'une personne à qui le compte est partagé garde sans cet accord. Toute autre fonction sensible du connecteur, même ajoutée plus tard, lui est refusée avant le récapitulatif (`forbidden`, raison `owner_terms_required`, qui nomme la personne du compte). Celle-ci accepte, et le partage prend tout son niveau, ce que la page du texte dit avant l'accord ; ou elle le retire. Les lectures et les écritures ne changent pas. Absent, le partage garde tout ; une liste vide ferme toutes les fonctions sensibles. Un nom qui n'est pas une fonction sensible du connecteur est refusé au démarrage. La liste ne se lit pas dans le texte et n'entre pas dans la preuve.
-- **Accord exigé avant** : un branchement neuf, une reconnexion chez le tiers (un compte en erreur) et une réactivation (`enableAccount`) demandent l'accord d'abord ; à version égale, il ne se redemande pas.
-- **Entre le départ et le retour** : une demande partie sans accord gardé ne lie rien (`terms_required`). Une version changée entre-temps : le compte garde celle que la personne a acceptée.
-- **Par organisation** : le compte d'une autre organisation ne dispense pas de l'accord.
+**Déclaration**
+
+- `agreement: { version, title, text, checks: [{ id, label }], button }`, chaque mot en `fr` et `en`. `{service}`, le nom du connecteur, se lit dans le titre ou le texte ; `{terms}`, l'adresse des conditions du service, une fois dans le texte. Un autre repère, un texte incomplet ou une version avec `+` lève `CatalogRegistrationError` au démarrage.
+- `textWithoutTerms` et `checksWithoutTerms`, ensemble, pour un service sans conditions.
+- `agreementDetails: { <connecteur>: { reads, changes, purpose, recipients, privacyUrl } }`, facultatif, pour un connecteur `oauth2_user` seul, dans la langue des écrans de l'hôte ; `changes: null` dit que rien n'est modifié.
+- `sharesKeep: { <connecteur>: [<fonction>] }`, facultatif (« Compte rattaché partagé », plus bas). Il ne se lit pas dans le texte et n'entre pas dans la preuve.
+- Sans `agreement`, rien n'est demandé, sauf `hostedLinks`, qui l'exige : l'application ne démarre pas sans lui. `agreementDetails` et `sharesKeep` l'exigent aussi.
+
+**Conditions du service**
+
+- La définition d'un connecteur porte `terms: { url, checkedOn }`, l'adresse des conditions et le jour de sa relecture, ou `terms: { none: "open_data" | "no_terms" }`. La forme et les refus sont ceux de la bibliothèque des connecteurs partagés.
+- Avec `agreement`, un connecteur qui demande une clé, un consentement ou un compte et n'a pas de `terms` lève au démarrage, connecteur nommé. Une adresse encore à trancher n'est jamais traitée comme « sans conditions ».
+- L'adresse est en `https`, sans identifiants, port, fragment ni paramètre de suivi, sur un domaine en lettres latines simples, 300 caractères au plus. Le serveur ne l'ouvre jamais. L'écran en fait un lien et montre le domaine à côté.
+
+**Qui accepte, et une seule fois**
+
+- La personne qui branche, une fois par organisation et par connecteur tant que le texte ne change pas. Un connecteur à plusieurs accès n'a qu'un texte.
+- Elle n'accepte que par sa session web : aucun geste d'un assistant ne vaut accord. Les routes qui branchent (`POST admin/accounts`, `…/secret`, `…/enable`, `connector-consent`, `hosted-link`, `hosted-link/terms`) refusent le jeton d'un client qu'elle a autorisé (`forbidden`, raison `web_session_required`). Chez Supabase Auth, ce jeton nomme son client. Chez un autre émetteur, l'hôte nomme le client de sa connexion web (`PLATFORM_OIDC_CLIENT_ID`), comparé à `client_id`, sinon à `azp` ; l'audience ne les sépare pas. Quand rien ne dit à qui le jeton a été émis, un texte déclaré suffit à refuser, et la cause s'écrit au log du serveur.
+- Une autre personne qui remplace la clé d'un compte accepte à son tour : son accord remplace le précédent sur le compte, et celui-ci prend sa date de débranchement dans la même transaction. Un réglage changé, ou un compte réactivé, n'en détache aucun.
+- Le compte personnel d'une autre personne, que l'on gère : l'accord exigé est celui de cette personne (`owner_terms_required`), et nul ne l'accepte pour elle.
+
+**Où il est exigé**
+
+- `createAccount`, `setAccountSecret`, `startConnectorConsent`, `startHostedLink`, `enableAccount` : avant toute écriture et tout appel au tiers. La saisie porte `terms: { version, locale, checks }`, la version affichée et toutes les cases, ou l'accord déjà gardé sert. Sinon `forbidden`, raison `terms_required`, avec l'adresse de la page de connexion (`details.url`). Une version affichée qui n'est plus la courante est refusée de même ; la courante n'est jamais enregistrée à sa place.
+- Poser une valeur l'exige, réglages compris. Retirer ne l'exige jamais : vider une clé, désactiver, supprimer, baisser ou retirer un partage.
+- Un consentement part avec son accord (`connector_consents.terms_agreement_id`), un branchement hébergé aussi (`hosted_link_requests.terms_agreement_id`). Une demande partie sans lui est refusée au retour, avant l'échange du code. Un texte changé entre-temps : le compte garde celui que la personne a accepté.
+- Rien n'est demandé à un appel, pour un connecteur sans clé ou que la seule clé de l'hôte ouvre, pour un compte simulé, pour un connecteur privé, ni à la commande de l'opérateur (`account-secret`).
+
+**Version et empreinte**
+
+- La version gardée est `<version de l'hôte>+<empreinte>` : le SHA-256 entier de tout ce que la personne lit, dans les deux langues, nom du service, adresse et précisions compris. Un mot changé sans nouvelle version se redemande donc.
+- Une seconde empreinte, sans l'adresse des conditions (`terms_texts.wording`), décide de redemander : une adresse corrigée ne redemande rien.
+- Un accord d'avant l'empreinte vaut quand le texte rangé est le texte composé courant, l'adresse mise à part (`terms_text_matches`).
+
+**Écran**
+
+- La page de connexion (`/connect/<connecteur>`) montre le texte dans la langue du profil, puis ses cases ; aucune n'est cochée d'avance, et la saisie de la clé ou le départ ne s'ouvre que toutes cochées. C'est le seul écran qui le montre : l'ajout, « Reconnecter » et « Réactiver » de l'écran Connecteurs y mènent. L'assistant n'en donne que l'adresse.
+
+**Comptes en place**
+
+- Aucun n'est coupé, et rien ne s'ajoute à leurs réponses, sauf la ligne d'un compte rattaché : chaque réponse d'un appel de sa personne finit par l'adresse de la page (`termsOfCall`). Qui l'emprunte ne la reçoit pas.
+- La liste et le détail de l'écran Connecteurs le rappellent à la personne du compte seule (`termsPending`). Elle accepte sur la même page sans rien rebrancher (`acceptAgreement`, `POST hosted-link/terms`), pour ses comptes de ce connecteur, ou pour un compte d'équipe ou d'organisation qu'elle gère, nommé (`account_id`). Accepter deux fois n'écrit rien de plus.
+
+**Compte rattaché partagé**
+
+- Sans l'accord de sa personne au texte courant, aucun partage nouveau ni d'un niveau plus haut (`setAccountRule`, `terms_required`).
+- Quand elle accepte, la page montre à part les partages en place et une case propre (`confirm_shares`) : l'accord seul ne les confirme pas (`accounts.shares_unconfirmed_at`). D'ici là, ils continuent, mais ne gardent que les fonctions sensibles que nomme `sharesKeep`, les autres étant refusées à qui emprunte le compte, avant le récapitulatif (`owner_terms_required`). Lectures et écritures ne changent pas. Sans `sharesKeep`, ils gardent tout ; une liste vide ferme toutes les fonctions sensibles.
+
+**Écarté** : un texte par connecteur ; l'adresse des conditions dans la configuration de l'hôte ; un accord à chaque appel.
 
 ### Journal des accords
 
-Proposé le 28/12/2026, en attente de décision. La preuve de l'accord se garde à part du compte, et lui survit (`terms_agreements`, `terms_texts`, migration `20261229135000`).
+Proposé le 28/12/2026, en attente de décision. La preuve de l'accord se garde à part du compte, et lui survit (`terms_agreements`, `terms_texts`, migrations `20261229135000` et `20261229171000`).
 
-- **Une ligne par accord donné** : la personne (identifiant, adresse e-mail à cette date), l'organisation, le connecteur, la version, les cases cochées, la langue où le texte s'est affiché (`locale`, `fr` ou `en`), la date, et la date du débranchement. Rien du compte : ni identifiant, ni libellé, ni numéro, ni message. Aucune ligne n'est écrasée ; un déclencheur refuse toute modification hors de la date du débranchement. Un accord repris à version égale n'écrit rien, dans une autre langue non plus. L'écran envoie la langue qu'il a affichée ; absente ou autre, la saisie est refusée.
-- **Le lien est du côté du compte** : `accounts.terms_agreements`, les accords sous lesquels il est branché, le dernier en fin de liste, que seul le rôle du serveur lit et écrit ; `hosted_link_requests.terms_agreement_id` pour une demande.
-- **Le texte exact** de chaque version (titre, texte, cases, bouton, dans les deux langues) se range au premier accord donné. Une version déjà rangée sous un autre texte refuse le branchement (`not_enabled`, `terms_changed`), avant tout appel au tiers ; rien n'est écrasé. Au branchement et non au démarrage : la déclaration des connecteurs ne lit pas la base, une base muette ou un mot changé ne doit pas arrêter toute l'application, et c'est là, dans la transaction qui écrit l'accord, que la preuve serait faussée.
+- **Une ligne par accord donné** : la personne (identifiant, adresse e-mail à cette date), l'organisation, le connecteur, la version, les cases cochées, la langue où le texte s'est affiché (`locale`, `fr` ou `en`), la date, et la date du débranchement. Rien du compte : ni identifiant, ni libellé, ni numéro, ni message. Aucune ligne n'est écrasée ; un déclencheur refuse toute modification hors de la date du débranchement. Un accord repris au même texte n'écrit rien, dans une autre langue non plus. L'écran envoie la langue qu'il a affichée ; absente ou autre, la saisie est refusée.
+- **Le lien est du côté du compte** : `accounts.terms_agreements`, les accords sous lesquels il est branché, le dernier en fin de liste ; `hosted_link_requests.terms_agreement_id` et `connector_consents.terms_agreement_id` pour une demande. Il ne s'y range qu'à l'écriture d'une clé, d'un jeton ou d'un identifiant, à la réactivation, ou à l'accord donné pour un compte déjà branché (`attach_terms_agreement`, l'accord de l'appelant seul).
+- **Recherche** : le serveur ne lit pas `terms_agreements`. `own_terms_agreement` ne rend que l'accord de la personne connectée, dans une organisation dont elle est membre. À moins d'un jour de son effacement, un accord ne se retrouve plus.
+- **Le texte exact** de chaque version (titre, texte, cases, bouton, service, adresse, précisions) se range au premier accord donné. Rangée sous un autre texte, elle refuse le branchement (`internal`) et rien n'est écrasé : l'empreinte ne le permet pas.
+- **Branché** : pas désactivé, avec une clé, un jeton ou un identifiant chez le tiers (`account_is_connected`, seule règle). La base ne date ni n'efface qu'au passage de branché à débranché, ou l'inverse, et quand les accords du compte changent : un jeton renouvelé ne verrouille aucun accord.
 - **Date du débranchement**, écrite par la base et non par chaque service, donc par toute voie : la personne, un administrateur, un siège retiré, un membre parti ou retiré, le compte supprimé, la personne oubliée, l'organisation supprimée, un autre compte du tiers mis à la place. Un accord que portent plusieurs comptes de la personne attend le dernier. Un compte en erreur (session à reconnecter) reste branché. Le compte relié aussi dans une autre organisation y a son propre accord ; le premier ne change pas.
 - **Réactivé** : le compte reste sous les mêmes accords ; leur date s'efface, et s'écrira de nouveau au débranchement suivant. L'interruption ne se garde pas ; le terme se compte du dernier débranchement.
 - **Durée** : cinq ans après le débranchement, puis effacement. Trente jours pour un accord dont le branchement n'a jamais abouti ; un accord sous lequel un compte a été branché suit toujours les cinq ans, quoi que deviennent ce compte, sa personne ou l'organisation : sans compte branché, il n'y a rien à prouver, et trente jours laissent le temps de comprendre un échec signalé. Les textes, sans personne, restent.
 - **Effacement** : `platform.purge_terms_agreements`, appelée à chaque passage d'`oto-platform journal purge` (la tâche planifiée de l'hôte) et au passage à chaque accord neuf. Un compte resté désactivé perd alors son accord : le réactiver demande le texte.
 - **Suppressions** : `forget_user` et `org delete` laissent ces lignes jusqu'à leur terme, avec l'identifiant et l'adresse ; aucune clé ne les lie à la personne, à l'organisation ni au connecteur. `org delete` les compte dans son compte rendu, à part. `platform.forget_user` ne rend rien : `agreements read --person <id>` dit ce qui reste.
 - **Lecture** : l'équipe plateforme seule, par `oto-platform agreements read --by <email> --person … | --org …`, sur la connexion d'administration ; chaque lecture, même vide, s'écrit au journal de l'équipe plateforme, avec les identifiants des lignes lues et sans l'adresse cherchée. Aucun écran, aucune porte ; ni la personne ni l'administrateur ne les lisent sous leur session.
-- **Nombre restant** : `oto-platform agreements count --by <email> --connector <nom> --version <version>`, à l'équipe plateforme seule, tracé de même : les comptes branchés du connecteur, et ceux qui servent sans accord à cette version, toutes organisations réunies, sans nom ni identifiant. La version se donne : l'application la déclare dans son code, la base ne la connaît qu'au premier accord (`version_known`).
+- **Nombre restant** : `oto-platform agreements count --by <email> --connector <nom> --version <version>`, à l'équipe plateforme seule, tracé de même : les comptes réels branchés du connecteur, et ceux qui servent sans accord à cette version de l'hôte, toutes organisations réunies, sans nom ni identifiant. La version se donne : l'application la déclare dans son code, la base ne la connaît qu'au premier accord (`version_known`).
 - **Transfert vers un autre hôte** : ni les accords ni les textes ne partent avec l'export ; l'hôte qui les a recueillis les garde.
 
 ### Trace des partages
@@ -712,8 +750,8 @@ Décidé par Alexis le 21/10 (chantier « fichier », étape 1 ; `connectors : d
 - 2026-12-28 : le récapitulatif montre davantage du message : HTML lu par `parse5`, toutes ses adresses, textes `alt` et `value` ; `notFound: "empty"` pour une liste ; ce qu'il dit quand l'organisation pseudonymise — proposé, à décider.
 - 2026-12-28 : deux genres de champ de plus avant l'accord, `rows` (une liste d'objets, ligne par ligne) et `text` (un texte entier, HTML ou non), pour un service qui rend ses destinataires en liste d'objets — proposé, à décider.
 - 2026-12-28 : `accountsNeverShared`, des comptes qui ne se partagent jamais — proposé, en attente de décision.
-- 2026-12-28 : `hostedTerms`, un texte de l'hôte à accepter avant de brancher un compte rattaché — proposé, en attente de décision.
-- 2026-12-28 : le journal des accords, à part du compte, cinq ans après le débranchement ; `hostedTerms` exigé avec `hostedLinks` ; l'accord redemandé à la réactivation — proposé, en attente de décision.
+- 2026-12-28 : un texte de l'hôte à accepter avant de brancher un compte rattaché — proposé, remplacé le 29/12/2026.
+- 2026-12-28 : le journal des accords, à part du compte, cinq ans après le débranchement ; le texte exigé avec `hostedLinks` ; l'accord redemandé à la réactivation — proposé, en attente de décision.
 - 2026-12-28 : un compte déjà branché accepte le texte sans se reconnecter, avec un rappel et sans coupure (remplace l'accord à la seule reconnexion) — proposé, en attente de décision.
 - 2026-12-28 : lecture de l'HTML bornée pour toute une demande d'accord ; commentaires conditionnels et cadres montrés ; l'objet du message cité quand l'organisation pseudonymise ; `notFound` après une lecture qui a trouvé l'objet — proposé, à décider.
 - 2026-12-28 : une lecture faite avant l'accord admet le coût `per: request` seul, et entre au grand livre de la clé de l'hôte ; `require: null` refusé — proposé, à décider.
@@ -725,3 +763,4 @@ Décidé par Alexis le 21/10 (chantier « fichier », étape 1 ; `connectors : d
 - 2026-12-29 : sans l'accord à la version courante, un compte hébergé ne s'ouvre pas davantage, l'assistant rappelle le texte à sa personne, et `sharesKeep` nomme les fonctions sensibles qu'un partage en place garde — proposé, en attente de décision.
 - 2026-12-29 : la trace des partages d'un compte supprimé, gardée aussi longtemps que l'accord de sa personne, sans la personne oubliée — proposé, en attente de décision.
 - 2026-12-29 : la personne qui tient un compte hébergé lit les envois qu'une autre a faits depuis lui, avec son nom, et le récapitulatif le dit avant l'accord — proposé, en attente de décision.
+- 2026-12-29 : un seul texte de l'hôte avant tout branchement, clé et consentement compris (`agreement`, qui remplace `hostedTerms` et `consentNotices`) ; l'adresse des conditions dans la définition du connecteur ; la version porte l'empreinte du texte ; les partages en place se confirment à part — proposé, en attente de décision.

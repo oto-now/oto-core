@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Le texte à accepter avant de brancher un compte rattaché (`hostedTerms`, `connecteurs-et-comptes.md` § Texte à
+// Le texte à accepter avant de brancher un compte rattaché (`agreement`, `connecteurs-et-comptes.md` § Texte à
 // accepter), sur une vraie base et par la vraie porte : sans l'accord à la version courante, toutes cases cochées, ni
 // demande posée ni appel au tiers, reliage direct compris ; la version et la date gardées avec la demande, puis avec le
 // compte ; un compte déjà branché continue de servir quand la version change, et l'accord se redemande à la reconnexion ;
@@ -8,9 +8,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { disableAccount } from "../../packages/plateforme/server/connectors/account-changes"
 import { connectionStep } from "../../packages/plateforme/server/connectors/connect-page"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
-import type { HostedTerms } from "../../packages/plateforme/server/connectors/hosted-terms-declaration"
+import type { Agreement } from "../../packages/plateforme/server/connectors/agreement-declaration"
 import { callFunction } from "../../packages/plateforme/server/function-call"
-import { fakeHostedLinks, hostedConnector } from "../factories/described-connector"
+import { fakeHostedLinks, hostedConnector, TERMS, versionFor } from "../factories/described-connector"
 import { forgetAgreements } from "../helpers/accords"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
@@ -20,15 +20,19 @@ import { codeOf, SQL_SKIP_REASON, sqlConfigured } from "../helpers/sql"
 const VERSION = "20261229135000"
 const pending = (await pendingMigrations()).includes(VERSION)
 const CONNECTOR = `t${hex(4)}`
-const terms = (version: string): HostedTerms => ({
+const terms = (version: string): Agreement => ({
   version,
-  text: { fr: `Texte ${version}`, en: `Text ${version}` },
+  title: { fr: "Relier {service}", en: "Connect {service}" },
+  text: { fr: `Texte ${version} {terms}`, en: `Text ${version} {terms}` },
+  button: { fr: "Relier", en: "Connect" },
   checks: [
     { id: "own_account", label: { fr: "C'est mon compte", en: "This is my account" } },
     { id: "read", label: { fr: "J'ai lu", en: "I have read" } },
   ],
 })
-const agreed = (version: string, checks = ["own_account", "read"]) => ({ connector: CONNECTOR, terms: { version, locale: "fr", checks } })
+/** La version composée, telle que l'écran la montre. */
+const composed = (version: string) => versionFor(terms(version), hostedConnector(CONNECTOR))
+const agreed = (version: string, checks = ["own_account", "read"]) => ({ connector: CONNECTOR, terms: { version: composed(version), locale: "fr", checks } })
 const suite = !sqlConfigured ? `accepted terms (${SQL_SKIP_REASON})` : pending ? `accepted terms (${pendingReason([VERSION])})` : "the text to accept before a hosted connection"
 
 type Kept = { terms_version: string | null; terms_accepted_at: Date | null }
@@ -37,11 +41,11 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   let door: ConnectorDoor
   let fake: ReturnType<typeof fakeHostedLinks>
 
-  const register = (given: HostedTerms) =>
+  const register = (given: Agreement) =>
     registerConnectors([hostedConnector(CONNECTOR)], {
       hostCredentials: { [CONNECTOR]: () => ({ api_key: "k" }) },
       hostedLinks: { [CONNECTOR]: fake.port },
-      hostedTerms: { [CONNECTOR]: given },
+      agreement: given,
     })
   const start = (caller: Caller, body: unknown = { connector: CONNECTOR }) => door.gate(caller, "hosted-link", body)
   const requests = (caller: Caller) =>
@@ -109,12 +113,12 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
         403,
         {
           code: "forbidden",
-          message: `Connecting a Hosted Crm account requires reading a text and accepting each of its boxes, in its current version (v1). Only the person does it, on this page: ${url}`,
-          details: { reason: "terms_required", refusal: "terms_required", version: "v1", url },
+          message: `Connecting a Hosted Crm account requires reading a text and accepting each of its boxes, in its current version. Nothing was saved. Only the person does it, on this page: ${url}`,
+          details: { reason: "terms_required", refusal: "terms_required", version: composed("v1"), url },
         },
       ])
     }
-    expect((await start("lea", { connector: CONNECTOR, terms: { version: "v1", locale: "fr", checks: ["own_account", "read"], accepted_at: "2020-01-01" } })).error?.code).toBe("invalid_arguments")
+    expect((await start("lea", { connector: CONNECTOR, terms: { ...agreed("v1").terms, accepted_at: "2020-01-01" } })).error?.code).toBe("invalid_arguments")
     expect(await requests("lea")).toHaveLength(0)
     expect(fake.calls).toEqual([])
   })
@@ -123,11 +127,11 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const before = Date.now()
     expect((await start("lea", agreed("v1"))).data?.url).toBe(fake.state.url)
     const [request] = await requests("lea")
-    expect(request.terms_version).toBe("v1")
+    expect(request.terms_version).toBe(composed("v1"))
     expect(Math.abs((request.terms_accepted_at?.getTime() ?? 0) - before)).toBeLessThan(60_000)
     expect(await back("lea", "acc-lea")).toEqual(["connected", null])
     await door.admin`delete from platform.hosted_link_requests where connector = ${CONNECTOR}`
-    expect(await account("lea")).toMatchObject({ linked_id: "acc-lea", status: "active", terms_version: "v1", terms_accepted_at: request.terms_accepted_at })
+    expect(await account("lea")).toMatchObject({ linked_id: "acc-lea", status: "active", terms_version: composed("v1"), terms_accepted_at: request.terms_accepted_at })
   })
 
   it("should ask again on a reconnection only when the version changed, a connected account serving meanwhile", async () => {
@@ -139,12 +143,12 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(await termsShown("lea")).toBeUndefined()
     expect((await start("lea")).data?.url).toBe(fake.state.url)
     const [again] = await requests("lea")
-    expect([again.kind, again.terms_version, again.terms_accepted_at]).toEqual(["reconnect", "v1", first.terms_accepted_at])
+    expect([again.kind, again.terms_version, again.terms_accepted_at]).toEqual(["reconnect", composed("v1"), first.terms_accepted_at])
 
     register(terms("v2"))
     const { db, identity } = door.people.lea
     expect((await callFunction(db, identity, { function: `${CONNECTOR}.list_contacts` }, { origin: door.origin })).status).toBe("done")
-    expect(await termsShown("lea")).toMatchObject({ version: "v2" })
+    expect(await termsShown("lea")).toMatchObject({ version: composed("v2") })
     fake.calls.length = 0
     expect((await start("lea")).error?.details?.reason).toBe("terms_required")
     expect((await start("lea", agreed("v1"))).error?.details?.reason).toBe("terms_required")
@@ -152,7 +156,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     // Un identifiant vivant se relie sans le tiers : l'accord neuf remplace l'ancien sur le même compte.
     fake.state.accounts = [{ id: "acc-lea", createdAt: null, probe: "alive", who: "lea" }]
     expect((await start("lea", agreed("v2"))).status).toBe(200)
-    expect(await account("lea")).toMatchObject({ id: first.id, terms_version: "v2" })
+    expect(await account("lea")).toMatchObject({ id: first.id, terms_version: composed("v2") })
   })
 
   it("should not relink a living account of the person without the acceptance either", async () => {
@@ -162,7 +166,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect((await start("claire")).error?.details?.reason).toBe("terms_required")
     expect(fake.calls).toEqual([])
     expect((await start("claire", agreed("v1"))).status).toBe(200)
-    expect(await account("claire")).toMatchObject({ terms_version: "v1" })
+    expect(await account("claire")).toMatchObject({ terms_version: composed("v1") })
   })
 
   it("should link nothing from a request started before the text, and keep the version accepted at the start when it changes before the return", async () => {
@@ -174,7 +178,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     await start("lea", agreed("v1"))
     register(terms("v2"))
     expect(await back("lea", "acc-lea")).toEqual(["connected", null])
-    expect((await account("lea")).terms_version).toBe("v1")
+    expect((await account("lea")).terms_version).toBe(composed("v1"))
   })
 
   it("should not count a return refused for want of the acceptance, however many come back", async () => {
@@ -192,9 +196,9 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(fake.calls).toEqual([])
     expect(await requests("lea")).toHaveLength(0)
     const checks = (language: "fr" | "en") => terms("v1").checks.map(({ id, label }) => ({ id, label: label[language] }))
-    expect(await termsShown("lea")).toEqual({ version: "v1", locale: "fr", text: "Texte v1", checks: checks("fr") })
+    expect(await termsShown("lea")).toEqual({ version: composed("v1"), locale: "fr", title: "Relier Hosted Crm", text: `Texte v1 ${TERMS.url}`, checks: checks("fr"), button: "Relier", terms: { url: TERMS.url, domain: "crm.example.test" } })
     const inEnglish = { ...identity, member: { ...identity.member, profile: { ...identity.member.profile, language: "en" } } }
-    expect(await connectionStep(db, inEnglish, { connector: CONNECTOR, space: "me" }, { origin: door.origin })).toMatchObject({ terms: { version: "v1", locale: "en", text: "Text v1", checks: checks("en") } })
+    expect(await connectionStep(db, inEnglish, { connector: CONNECTOR, space: "me" }, { origin: door.origin })).toMatchObject({ terms: { version: composed("v1"), locale: "en", text: `Text v1 ${TERMS.url}`, checks: checks("en") } })
   })
 
   it("should not enable a linked account whose agreement is not of the current version, or that has none, and give the address of the page", async () => {

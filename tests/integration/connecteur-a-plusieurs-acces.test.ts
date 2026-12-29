@@ -18,7 +18,7 @@ import type { Fetch } from "../../packages/plateforme/server/connectors/http"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import { resolveIdentity, type Identity } from "../../packages/plateforme/server/identity"
-import { SERVICE_ACCOUNT_TOKEN_URL, TEST_APPLICATION, TWO_ACCESSES, twoAccessConnector } from "../factories/described-connector"
+import { AGREEMENT, agreementOf, SERVICE_ACCOUNT_TOKEN_URL, TERMS, TEST_APPLICATION, TWO_ACCESSES, twoAccessConnector } from "../factories/described-connector"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
 import { createLocalFixtures, type LocalFixtures } from "../helpers/session-locale"
@@ -175,11 +175,12 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     // Les autres accès offerts à côté du geste d'un accès gardent aussi l'espace nommé.
     expect(await step(lea, { access: SIGN_IN, space: "me" })).toMatchObject({ kind: "authorize", space: "me", others: [{ ...service, space: "me" }] })
     expect(await step(lea, { access: SIGN_IN })).toEqual({ kind: "authorize", gesture: "oauth", connector: CONNECTOR, label: "Crm", space: "me", access: SIGN_IN, others: [service] })
-    // Le texte que l'hôte donne à lire avant le départ : à l'étape du consentement, à elle seule.
-    const consentNotice = { reads: "Vos contacts.", changes: null, purpose: "Répondre.", recipients: "Votre assistant.", privacyUrl: "https://acme.example.test/privacy" }
-    registerConnectors([twoAccessConnector(CONNECTOR)], { oauthApplications: { [CONNECTOR]: TEST_APPLICATION }, consentNotices: { [CONNECTOR]: consentNotice } })
-    expect(await step(lea, { access: SIGN_IN })).toEqual({ kind: "authorize", gesture: "oauth", connector: CONNECTOR, label: "Crm", space: "me", access: SIGN_IN, consentNotice, others: [service] })
-    expect(await step(ada, { access: SERVICE })).toMatchObject({ kind: "key", form: expect.not.objectContaining({ consentNotice: expect.anything() }) })
+    // Le texte à accepter vaut pour le connecteur, quel que soit l'accès, avec les précisions de l'hôte.
+    const details = { reads: "Vos contacts.", changes: null, purpose: "Répondre.", recipients: "Votre assistant.", privacyUrl: "https://acme.example.test/privacy" }
+    registerConnectors([{ ...twoAccessConnector(CONNECTOR), terms: TERMS }], { oauthApplications: { [CONNECTOR]: TEST_APPLICATION }, agreement: AGREEMENT, agreementDetails: { [CONNECTOR]: details } })
+    const terms = expect.objectContaining({ version: agreementOf(CONNECTOR).version, details })
+    expect(await step(lea, { access: SIGN_IN })).toEqual({ kind: "authorize", gesture: "oauth", connector: CONNECTOR, label: "Crm", space: "me", access: SIGN_IN, terms, others: [service] })
+    expect(await step(ada, { access: SERVICE })).toMatchObject({ kind: "key", terms })
     register()
     const key = await step(ada, { access: SERVICE })
     const asked = await step(lea, { access: SERVICE })

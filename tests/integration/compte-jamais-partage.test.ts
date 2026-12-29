@@ -15,7 +15,7 @@ import { listUnsharedAccounts } from "../../packages/plateforme/server/connector
 import { callFunction } from "../../packages/plateforme/server/function-call"
 import { removeMember } from "../../packages/plateforme/server/members"
 import { listAccountRules, removeAccountRule, setAccountRule } from "../../packages/plateforme/server/rules"
-import { asNeverShared, fakeHostedLinks, HOSTED_TERMS, hostedConnector } from "../factories/described-connector"
+import { asNeverShared, fakeHostedLinks, AGREEMENT, hostedConnector } from "../factories/described-connector"
 import { giveAgreement } from "../helpers/accords"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
@@ -40,7 +40,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     registerConnectors([marked ? asNeverShared(hostedConnector(CONNECTOR)) : hostedConnector(CONNECTOR)], {
       hostCredentials: { [CONNECTOR]: () => ({ api_key: "k" }) },
       hostedLinks: { [CONNECTOR]: fake.port },
-      hostedTerms: { [CONNECTOR]: HOSTED_TERMS },
+      agreement: AGREEMENT,
     })
 
   /** Le compte de la personne, relié chez le tiers, tel que la liaison l'écrit. */

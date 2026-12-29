@@ -9,10 +9,14 @@
 // quantité relue et travail asynchrone ; à dépôt d'un fichier en transit en corps multipart (`uploadConnector`) ; à
 // fonctions qui rendent un fichier (`fileConnector`), par adresse, par corps et en base64 ; et à deux accès
 // (`twoAccessConnector`), le compte de service d'une organisation ou le consentement d'une personne.
-import type { HostedTerms } from "../../packages/plateforme/server/connectors/hosted-terms-declaration"
+import { declaredConnector } from "../../packages/plateforme/server/catalog/connector-source"
+import { askOf } from "../../packages/plateforme/server/connectors/agreement"
+import type { Agreement } from "../../packages/plateforme/server/connectors/agreement-declaration"
+import { composedAgreement } from "../../packages/plateforme/server/connectors/agreement-text"
 import type { AccountMark, AccountMarkReason } from "../../packages/plateforme/schemas"
 import { unlockedExclusive, type AccountMarker, type ConsentCredential, type StoredToken, type TokenStore } from "../../packages/plateforme/server/connectors/auth"
-import type { ConnectorAuth, ConnectorDefinition, ConnectorFunctionDefinition, ConnectorView, HostedLinkProvider } from "../../packages/plateforme/server/connectors/definition"
+import type { ConnectorAuth, ConnectorDefinition, ConnectorFunctionDefinition, ConnectorView } from "../../packages/plateforme/server/connectors/definition"
+import type { HostedLinkProvider } from "../../packages/plateforme/server/connectors/hosted-link-provider"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 
 const ID = { type: "string", pattern: "^[a-z0-9_-]{1,40}$" }
@@ -441,6 +445,7 @@ export function hostedConnector(name = "crm"): ConnectorView {
   return {
     ...described,
     label: "Hosted Crm",
+    terms: TERMS,
     baseUrl: "https://crm.example.test/v2/{account_id}",
     auth: { kind: "api_key", in: "header", name: "X-Api-Key", key: "api_key" },
     credential: [{ name: "api_key", label: "API key", secret: true, holder: "host" }],
@@ -492,9 +497,29 @@ export function fakeHostedLinks(accounts: FakeHostedAccount[] = []) {
   return { port, calls, state }
 }
 
-/** Le texte de test à accepter avant un branchement hébergé, exigé avec `hostedLinks`, et l'accord d'une personne qui coche tout. */
-export const HOSTED_TERMS: HostedTerms = { version: "test-1", text: { fr: "Texte", en: "Text" }, checks: [{ id: "read", label: { fr: "J'ai lu", en: "I have read" } }] }
-export const HOSTED_ACCEPTED = { version: "test-1", locale: "fr" as const, checks: ["read"] }
+/** Le texte de test à accepter avant tout branchement, et les conditions fictives d'un service. */
+export const AGREEMENT: Agreement = {
+  version: "test-1",
+  title: { fr: "Relier {service}", en: "Connect {service}" },
+  text: { fr: "Texte. Conditions : {terms}", en: "Text. Terms: {terms}" },
+  checks: [{ id: "read", label: { fr: "J'ai lu", en: "I have read" } }],
+  button: { fr: "Relier", en: "Connect" },
+}
+export const TERMS = { url: "https://crm.example.test/terms", checkedOn: "2026-12-01" } as const
+
+/** Le texte composé d'un connecteur déclaré. */
+export function agreementOf(connector: string) {
+  const ask = askOf(declaredConnector(connector))
+  if (!ask) throw new Error(`${connector} asks for no agreement`)
+  return ask.agreement
+}
+/** La version composée d'un texte pour ce connecteur, déclaré ou non. */
+export const versionFor = (agreement: Agreement, connector: ConnectorDefinition) => composedAgreement(agreement, connector, { details: null, sharesKeep: null }).version
+/** L'accord d'une personne qui coche tout, à la version qui s'affiche alors. */
+export function accepted(connector: string, locale: "fr" | "en" = "fr") {
+  const { version, content } = agreementOf(connector)
+  return { version, locale, checks: content.checks.map((check) => check.id) }
+}
 
 /**
  * Le connecteur de test avec un lot payant : `submit_enrichment` coûte à l'élément (`contacts` × `fields`, en `fields`),

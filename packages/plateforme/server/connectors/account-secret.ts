@@ -24,8 +24,10 @@ import type { Tx } from "../sql"
 import { accountAccess, applicationMissing, lacksApplication } from "./accesses"
 import { formOwnerKinds } from "./account-owners"
 import { takenBackGuard } from "./account-changes"
-import type { AccountOwner } from "./account-rows"
+import { accountOwner, type AccountOwner } from "./account-rows"
 import { managedAccount, refuseLinkedId, summary, type AccountSummary } from "./accounts"
+import { accessAsk, agreementIn, attachAgreement, requireAccountAgreement } from "./agreement"
+import { agreementsDue } from "./agreement-pending"
 import { requiredFields, type AccountCredential, type ConsentApplication, type ConsentCredential } from "./auth"
 import { accountMode } from "./modes"
 import { accountMarker, keyRefuser, type CredentialUse, type MarkRemedy } from "./account-marker"
@@ -71,6 +73,9 @@ function fieldsOf(declared: DeclaredAccess, opened: OpenedCredential): Record<st
   return { [requiredFields(declared.auth).at(-1) ?? declared.definition.credential[0].name]: opened.single }
 }
 
+/** Une valeur saisie, et non un effacement (`null` ou vide : `mergeCredential`). */
+const isPosed = (value: string | null) => value !== null && value !== ""
+
 /** Les réglages saisis, contrôlés contre la déclaration ; une adresse perd son `/` final. */
 export function checkedSettings(declared: DeclaredAccess, given: Record<string, string | null>): Record<string, string | null> {
   const settings = declared.definition.settings ?? []
@@ -101,9 +106,11 @@ export function checkedSettings(declared: DeclaredAccess, given: Record<string, 
  * l'ancienne connexion avait laissé (un état `error`, sa raison, des droits accordés) s'efface avec lui : une clé posée
  * sur le compte d'un consentement révolu resterait sinon en erreur pour toujours. Ce compte, mis de côté, n'était pas
  * compté : il le redevient, sous les capacités de l'hôte comme un compte de plus (`takenBackGuard`, `forbidden`) ;
- * désactivé, sa réactivation les contrôle.
+ * désactivé, sa réactivation les contrôle. Une valeur posée, réglage compris, exige l'accord au texte de l'hôte, s'il en
+ * déclare un (`requireAccountAgreement` : `forbidden`, `terms_required` avec l'adresse de la page, bâtie sur `options.origin`,
+ * ou `owner_terms_required`) ; un champ de secret le range sur le compte, à la place de celui d'une autre personne.
  */
-export async function setAccountSecret(db: PlatformDb, identity: Identity, input: unknown): Promise<AccountSummary> {
+export async function setAccountSecret(db: PlatformDb, identity: Identity, input: unknown, options: { origin?: string } = {}): Promise<AccountSummary> {
   refuseLinkedId(input, isJsonObject(input) && isJsonObject(input.input) ? input.input : null)
   const parsed = accountSecretSchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
@@ -123,6 +130,10 @@ export async function setAccountSecret(db: PlatformDb, identity: Identity, input
   const unknown = Object.keys(secret).find((name) => !fieldNames.includes(name))
   if (unknown !== undefined) throw new PlatformError("invalid_arguments", `Unknown field ${unknown} of ${row.connector}: its fields are ${fieldNames.join(", ")}.`)
   const settings = checkedSettings(declared, parsed.data.input.settings ?? {})
+  // Effacer n'exige jamais d'accord ; poser une valeur l'exige, réglages compris.
+  const posed = { secret: Object.values(secret).some(isPosed), settings: Object.values(settings).some(isPosed) }
+  const ask = posed.secret || posed.settings ? accessAsk(declared) : null
+  const acceptance = ask && (await requireAccountAgreement({ db, identity, origin: options.origin }, ask, { ...row, owner: accountOwner(row), keyed: true }, parsed.data.input.terms))
   const current = await secretRow(db, "setAccountSecret", id)
   // Un secret posé pour une autre origine ne part jamais vers la nouvelle : il ne se fusionne pas.
   const sameOrigin = origin === null || current?.secret_origin === origin
@@ -146,7 +157,12 @@ export async function setAccountSecret(db: PlatformDb, identity: Identity, input
              granted_scopes = case when ${sameOrigin} then granted_scopes else null end
        where id = ${id} and secret_updated_at is not distinct from ${version}::text::timestamptz
        returning id`
-    if (written.length > 0) await forgetAfterEntry(sql, id, declared.auth, secret)
+    if (written.length === 0) return written
+    await forgetAfterEntry(sql, id, declared.auth, secret)
+    if (ask && acceptance) {
+      const agreement = await agreementIn(sql, identity, ask, acceptance)
+      if (posed.secret) await attachAgreement(sql, id, agreement.id, { replaces: true })
+    }
     return written
   }, "server")
   // Aucune ligne après la décision : une autre saisie a été écrite depuis la lecture qui fonde la fusion.
@@ -177,7 +193,8 @@ export function connectorAccountForms(): ConnectorAccountForm[] {
 /**
  * Les formulaires de `connectorAccountForms`, et ceux des connecteurs privés servis à l'organisation de `identity`, sous
  * leur clé : ce que l'écran Connecteurs d'une organisation montre. Un privé à consentement dit aussi l'état de son
- * application OAuth (`application`) : seule `ready` laisse quelqu'un s'y connecter ; il ne révoque jamais (`consentOf`), donc sans `revocable`.
+ * application OAuth (`application`) : seule `ready` laisse quelqu'un s'y connecter. `agreement` : le connecteur dont la personne
+ * n'a pas encore accepté le texte (`agreementsDue`). Un connecteur privé ne révoque jamais (`consentOf`) : sans `revocable`.
  */
 export async function orgConnectorAccountForms(db: PlatformDb, identity: Identity): Promise<ConnectorAccountForm[]> {
   const served = await servedPrivateConnectors(db, identity)
@@ -186,19 +203,21 @@ export async function orgConnectorAccountForms(db: PlatformDb, identity: Identit
     const application = applications.get(key)
     return connectorForms(key, connector).map((form) => ({ ...form, revocable: undefined, ...(application ? { application } : {}) }))
   }
-  return [...connectorAccountForms(), ...served.flatMap(formsOf)]
+  const due = await agreementsDue(db, identity)
+  const forms = connectorAccountForms().map((form) => (due.has(form.connector) ? { ...form, agreement: true as const } : form))
+  return [...forms, ...served.flatMap(formsOf)]
 }
 
 /** Les formulaires d'un connecteur déclaré, nommé `connector` (son nom, ou la clé d'un connecteur privé), un par accès. */
 export function connectorForms(connector: string, declared: DeclaredConnector | null): ConnectorAccountForm[] {
-  return (declared?.accesses ?? []).flatMap(({ name, label: accessLabel, definition, auth, hostedLinks, probe, consentNotice }) => {
+  return (declared?.accesses ?? []).flatMap(({ name, label: accessLabel, definition, auth, hostedLinks, probe }) => {
       const ownerKinds = formOwnerKinds(definition)
       if (ownerKinds.length === 0) return []
       return [
         {
           connector, label: definition.label,
           ...(name !== null && accessLabel !== null ? { access: { name, label: accessLabel } } : {}),
-          consent: definition.auth.kind === "oauth2_user", ...(consentNotice ? { consentNotice } : {}), ...(auth.kind === "user_consent" && auth.revoke !== null ? { revocable: true as const } : {}),
+          consent: definition.auth.kind === "oauth2_user", ...(auth.kind === "user_consent" && auth.revoke !== null ? { revocable: true as const } : {}),
           ...(definition.accountIdentity ? { hosted: { ready: hostedLinks !== null } } : {}),
           ownerKinds,
           // La sonde à blanc refuse un mot de passe (`probe.ts`), et l'écran l'essaierait à chaque sortie de champ.

@@ -84,13 +84,13 @@ describe("connection page of a connector", () => {
   })
 
   it("should say what is read, changed, why and to whom the data goes above the consent button, and only its own sentence without that text", async () => {
-    const consentNotice = { reads: "Les fichiers que vous choisissez.", changes: null, purpose: "Répondre à vos demandes.", recipients: "L'assistant IA que vous utilisez.", privacyUrl: "https://acme.example.test/confidentialite" }
-    vi.mocked(connectionStep).mockResolvedValue({ kind: "authorize", gesture: "oauth", connector: "crm", label: "Crm", space: "me", consentNotice })
+    const details = { reads: "Les fichiers que vous choisissez.", changes: null, purpose: "Répondre à vos demandes.", recipients: "L'assistant IA que vous utilisez.", privacyUrl: "https://acme.example.test/confidentialite" }
+    vi.mocked(connectionStep).mockResolvedValue({ kind: "authorize", gesture: "oauth", connector: "crm", label: "Crm", space: "me", terms: { version: "v1", locale: "fr", title: "Relier Crm", text: "Texte", checks: [{ id: "lu", label: "J'ai lu" }], button: "Relier", details } })
     await montrer({ space: "me" })
-    expect(screen.getAllByRole("definition").map((texte) => texte.textContent)).toEqual([consentNotice.reads, "Rien.", consentNotice.purpose, consentNotice.recipients])
+    expect(screen.getAllByRole("definition").map((texte) => texte.textContent)).toEqual([details.reads, "Rien.", details.purpose, details.recipients])
     const lien = screen.getByRole("link", { name: "Politique de confidentialité" })
-    expect(lien.getAttribute("href")).toBe(consentNotice.privacyUrl)
-    expect(lien.compareDocumentPosition(screen.getByRole("button", { name: "Autoriser Crm" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(lien.getAttribute("href")).toBe(details.privacyUrl)
+    expect(lien.compareDocumentPosition(screen.getByRole("button", { name: "Relier" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     cleanup()
     vi.mocked(connectionStep).mockResolvedValue({ kind: "authorize", gesture: "oauth", connector: "crm", label: "Crm", space: "me" })
     await montrer({ space: "me" })

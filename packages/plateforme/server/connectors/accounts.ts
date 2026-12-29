@@ -42,7 +42,8 @@ import { openConnectorForAccount, requireActivable } from "./activations"
 import { closedConnector } from "./adoption"
 import { mayCreateAccountFor } from "./creation-right"
 import { keepDeclaredConnector } from "./declaration"
-import { pendingTerms } from "./hosted-terms-pending"
+import { accessAsk, agreementIn, requireAgreement, spaceOf, type TermsOrigin } from "./agreement"
+import { pendingTerms } from "./agreement-pending"
 import { accountMode, creatableModes, isSimulatedConnector, modeLabel } from "./modes"
 import { closedToStaff, isClosedToCaller } from "./staff-closed"
 
@@ -242,10 +243,11 @@ export function labelTaken(label: string, orgName: string): PlatformError {
  * (`linked_id`) n'est jamais une saisie. Pour un connecteur à plusieurs accès, `access` nomme celui du compte, exigé,
  * jamais un accès à consentement, et le compte le retient (`accounts.access`) ; refusé pour un connecteur à un seul
  * (`creationAccess`). Écrit sous le rôle du serveur, qui tient la liste des connecteurs
- * (`keepDeclaredConnector`) ; l'état prend sa valeur par défaut, actif : `authenticated` n'insère que ce que la
+ * (`keepDeclaredConnector`). Le texte de l'hôte, s'il en déclare un, est accepté avant (`forbidden`, `terms_required`, avec
+ * l'adresse de la page, bâtie sur `options.origin`), sauf pour un compte simulé ou qu'ouvre la seule clé de l'hôte ; l'état prend sa valeur par défaut, actif : `authenticated` n'insère que ce que la
  * personne fournit.
  */
-export async function createAccount(db: PlatformDb, identity: Identity, input: unknown): Promise<AccountSummary> {
+export async function createAccount(db: PlatformDb, identity: Identity, input: unknown, options: { origin?: TermsOrigin } = {}): Promise<AccountSummary> {
   refuseLinkedId(input)
   const parsed = createAccountSchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
@@ -259,6 +261,11 @@ export async function createAccount(db: PlatformDb, identity: Identity, input: u
   const scope: LimitScope = { db, identity, limits: await orgLimits(identity.org) }
   const teamId = account.owner_kind === "team" ? (account.team_id ?? null) : null
   const userId = account.owner_kind === "user" ? identity.user.id : null
+  const ask = access && accountMode(account.mode) !== "simule" ? accessAsk(access) : null
+  const terms = ask && {
+    ask,
+    acceptance: await requireAgreement({ db, identity }, ask, account.terms, async () => ({ origin: options.origin, space: await spaceOf(db, identity, { kind: account.owner_kind, teamId }), access: access?.name })),
+  }
   // Une moitié de paire de substitution ne s'écrit jamais telle quelle : U+FFFD.
   const label = account.label.toWellFormed()
   const orgId = identity.org.id
@@ -272,6 +279,8 @@ export async function createAccount(db: PlatformDb, identity: Identity, input: u
         insert into platform.accounts (org_id, connector, owner_kind, owner_team_id, owner_user_id, label, mode, access)
         values (${orgId}, ${account.connector}, ${account.owner_kind}, ${teamId}, ${userId}, ${label}, ${account.mode}, ${access?.name ?? null})
         returning id`
+      // Le compte n'a encore ni clé ni jeton : l'accord s'écrit sans s'y ranger, et la pose de sa clé l'y range (`setAccountSecret`).
+      if (terms) await agreementIn(sql, identity, terms.ask, terms.acceptance)
       const [written] = await accountRows(sql, orgId, { id: created.id })
       // Relue dans la transaction qui l'écrit, la ligne ne manque que si sa lecture la refuse : une panne,
       // annulée avec l'insertion, jamais un succès sans compte (M32, revue de d1).

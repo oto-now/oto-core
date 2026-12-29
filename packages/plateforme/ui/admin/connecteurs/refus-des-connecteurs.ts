@@ -25,7 +25,17 @@ const PLAFONDS: Readonly<Record<string, string>> = {
   account_owner_kinds: "L'offre de l'organisation n'admet pas ce propriétaire pour un connecteur.",
 }
 
+/** Le compte personnel d'une autre personne, qui n'a pas accepté le texte de l'hôte (`owner_terms_required`) : nul n'accepte pour elle. */
+export const ACCORD_DE_SA_PERSONNE = "Ce connecteur est à une autre personne : elle doit d'abord accepter elle-même le texte à jour. Rien n'a été enregistré."
+
+/** Une clé, un compte ou une réactivation refusés faute de l'accord au texte de l'hôte. */
+export const REFUS_FAUTE_D_ACCORD: MessagesDuGeste = {
+  terms_required: "Un texte est à accepter d'abord, ou vient de changer. Rien n'a été enregistré. Rechargez la page pour le lire.",
+  owner_terms_required: ACCORD_DE_SA_PERSONNE,
+}
+
 const PROPRES: MessagesDuGeste = {
+  ...REFUS_FAUTE_D_ACCORD,
   owner_kind: "Cet outil n'admet pas ce propriétaire.",
   not_disabled: "Ce connecteur est déjà actif. Rechargez la page.",
   no_probe: "Pas de test automatique pour cet outil.",
@@ -64,9 +74,6 @@ export const pageDuTexte = (erreur: ErreurPlateforme): string | null =>
 
 /** Un partage refusé faute de l'accord au texte de l'hôte (`terms_required`), par le détail et par l'ajout. */
 export const TEXTE_AVANT_UN_PARTAGE = "Un texte est à accepter avant de partager ce compte davantage. Rien n'a été partagé ; votre compte reste connecté."
-
-/** Le texte à accepter a changé sans version neuve (`terms_changed`) : l'accord ne se garderait pas, rien ne part. */
-export const TEXTE_CHANGE = "Le texte à accepter a changé sans nouvelle version sur cette application : rien n'a été enregistré. Signalez-le à l'équipe qui la gère."
 
 /** Un service que l'application n'ouvre pas à l'organisation (`host_closed`) : au départ d'une connexion, à l'attribution d'un siège. */
 export const SERVICE_NON_OUVERT = "Ce service n'est pas ouvert à votre organisation sur cette application. Demandez-le à l'équipe qui la gère."

@@ -3,6 +3,7 @@
 // `connector.logo_domain` du format de `connectors`). Contrôlés à la déclaration (`registerConnectors`) : sans ce module,
 // une description vide ou démesurée serait servie telle quelle avec chaque contrat, et un logo qui n'est pas une image
 // PNG, ou un domaine mal formé, irait jusqu'à l'écran.
+import { connectorTermsProblem } from "./connector-terms"
 import type { ConnectorDefinition } from "./definition"
 
 /** La description d'un connecteur, plus longue que celle d'une fonction (1 000). */
@@ -36,7 +37,7 @@ export function declaredLogoBytes(logo: unknown): Uint8Array | null {
  */
 const LOGO_DOMAIN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/
 
-/** Le problème de la description, du logo ou du domaine d'un connecteur, tous facultatifs ; `null` : aucun. */
+/** Le problème de la description, du logo, du domaine ou des conditions (`terms`) d'un connecteur, tous facultatifs ; `null` : aucun. */
 export function presentationProblem(definition: ConnectorDefinition): string | null {
   const { name, description, logo, logoDomain } = definition
   if (description !== undefined && (typeof description !== "string" || !description.trim() || description.length > CONNECTOR_DESCRIPTION_MAX)) {
@@ -46,5 +47,5 @@ export function presentationProblem(definition: ConnectorDefinition): string | n
   if (logoDomain !== undefined && (typeof logoDomain !== "string" || !LOGO_DOMAIN.test(logoDomain))) {
     return `${name}: logoDomain must be a lowercase domain name, without scheme, port or path (example.com).`
   }
-  return null
+  return connectorTermsProblem(definition)
 }

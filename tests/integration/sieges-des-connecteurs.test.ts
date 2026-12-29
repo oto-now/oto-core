@@ -31,7 +31,7 @@ import type { OrgLimits } from "../../packages/plateforme/schemas"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
 import { resolveIdentity, type Identity } from "../../packages/plateforme/server/identity"
-import { describedConnector, fakeHostedLinks, HOSTED_TERMS, hostedConnector } from "../factories/described-connector"
+import { AGREEMENT, describedConnector, fakeHostedLinks, hostedConnector, TERMS } from "../factories/described-connector"
 import { forgetAgreements, giveAgreement } from "../helpers/accords"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
@@ -137,10 +137,10 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
        where org_id = ${orgId} and connector = ${CONNECTOR} and linked_id is not null order by linked_id`
 
   beforeAll(async () => {
-    registerConnectors([hostedConnector(CONNECTOR), describedConnector(KEYED)], {
+    registerConnectors([hostedConnector(CONNECTOR), { ...describedConnector(KEYED), terms: TERMS }], {
       hostCredentials: { [CONNECTOR]: () => ({ api_key: KEY }) },
       hostedLinks: { [CONNECTOR]: fakeHostedLinks().port },
-      hostedTerms: { [CONNECTOR]: HOSTED_TERMS },
+      agreement: AGREEMENT,
     })
     fx = createLocalFixtures()
     await fx.admin`insert into platform.connectors (name, label) values (${CONNECTOR}, 'Hosted Crm'), (${KEYED}, 'Crm')`

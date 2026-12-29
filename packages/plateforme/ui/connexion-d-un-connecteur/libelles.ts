@@ -23,13 +23,19 @@ export const CONNEXION_D_UN_CONNECTEUR = {
   relier: (outil: string) => `Relier mon compte ${outil}`,
   /** Une organisation où le compte est relié, dont la personne ne lit plus le nom (elle l'a quittée). */
   autreOrganisation: "une autre organisation",
-  /** Le texte de l'hôte à accepter avant de partir chez le tiers. */
+  /** Le texte de l'hôte à accepter avant de brancher. */
   accord: "Votre accord",
   aCocher: "Cochez chaque case pour continuer.",
   /** Le compte déjà branché, qui sert sans l'accord au texte courant : accepter ne reconnecte rien. */
   dejaBranche: (outil: string) => `Votre compte ${outil} est déjà connecté et continue de servir. Lisez ce texte et acceptez-le : vous n'aurez rien à reconnecter.`,
-  /** Le même, déjà partagé : l'accord vaut pour ces partages. */
-  dejaPartage: "Ce compte est partagé : en acceptant, vous confirmez ses partages. Pour en retirer un, ouvrez ce compte dans Connecteurs avant d'accepter.",
+  /** Le même, déjà partagé : ses partages, et la case qui les confirme, à part de l'accord. */
+  partages: "Ses partages en place",
+  partage: (compte: string, qui: string, niveau: string) => `${compte} · ${qui} · ${niveau}`,
+  touteLOrganisation: "Toute l'organisation",
+  equipe: (nom: string) => `Équipe ${nom}`,
+  plusMembre: "Une personne qui n'est plus membre",
+  confirmerLesPartages: "Je confirme ces partages.",
+  partagesNonConfirmes: "Sans cette case, votre accord s'enregistre, mais ces personnes ne gardent qu'une partie des actions et vous ne pouvez pas partager davantage. Pour retirer un partage, ouvrez ce compte dans Connecteurs.",
   accepter: "Accepter",
   accordEnregistre: "Votre accord est enregistré.",
   rienAReconnecter: (outil: string) => `Votre compte ${outil} reste connecté.`,

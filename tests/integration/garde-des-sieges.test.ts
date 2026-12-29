@@ -21,7 +21,7 @@ import type { PlatformDb } from "../../packages/plateforme/server/db"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import { resolveIdentity, type Identity } from "../../packages/plateforme/server/identity"
 import { orgLimits } from "../../packages/plateforme/server/limits"
-import { fakeHostedLinks, HOSTED_ACCEPTED, HOSTED_TERMS, hostedConnector } from "../factories/described-connector"
+import { fakeHostedLinks, accepted, AGREEMENT, hostedConnector } from "../factories/described-connector"
 import { forgetAgreements, giveAgreement } from "../helpers/accords"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
@@ -90,7 +90,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   }
 
   async function start(caller: Caller, org = o): Promise<{ status: number; url: string; error?: { code: string; message: string } }> {
-    const response = await gate(caller, org, "hosted-link", { connector: CONNECTOR, terms: HOSTED_ACCEPTED })
+    const response = await gate(caller, org, "hosted-link", { connector: CONNECTOR, terms: accepted(CONNECTOR) })
     const answer = (await response.json()) as { data?: { url: string }; error?: { code: string; message: string } }
     return { status: response.status, url: answer.data?.url ?? "", error: answer.error }
   }
@@ -156,7 +156,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   beforeEach(async () => {
     fake = fakeHostedLinks()
     // L'hôte déclare le connecteur avant de poser ses sièges (README : `registerConnectors` d'abord).
-    registerConnectors([hostedConnector(CONNECTOR)], { hostCredentials: { [CONNECTOR]: () => ({ api_key: KEY }) }, hostedLinks: { [CONNECTOR]: fake.port }, hostedTerms: { [CONNECTOR]: HOSTED_TERMS } })
+    registerConnectors([hostedConnector(CONNECTOR)], { hostCredentials: { [CONNECTOR]: () => ({ api_key: KEY }) }, hostedLinks: { [CONNECTOR]: fake.port }, agreement: AGREEMENT })
     limits.clear()
     registerOrgLimits({ read: ({ id }) => limits.get(id) ?? null })
     vi.spyOn(console, "error").mockImplementation(() => {})
@@ -175,7 +175,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const { status, url, error } = await start("lea")
     expect([status, url, error?.code]).toEqual([403, "", "forbidden"])
     const lea = person("lea")
-    const refused = await refusal(startHostedLink(lea.db, lea.identity, { connector: CONNECTOR, terms: HOSTED_ACCEPTED }, { origin: origin(o) }))
+    const refused = await refusal(startHostedLink(lea.db, lea.identity, { connector: CONNECTOR, terms: accepted(CONNECTOR) }, { origin: origin(o) }))
     expect(refused.code).toBe("forbidden")
     expect(refused.details).toEqual({ reason: "seat_required", refusal: "seat_required", administrators: [{ name: expect.any(String) }] })
     expect(refused.message).toMatch(new RegExp(`^You have no seat for ${LABEL} in ${o.org.name}: ask the administrators of ${o.org.name} \\(.+\\) to assign you one\\.$`))

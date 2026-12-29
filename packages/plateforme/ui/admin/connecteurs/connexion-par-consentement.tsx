@@ -9,11 +9,11 @@
 import { useState } from "react"
 import { ArrowSquareOut } from "@phosphor-icons/react/dist/csr/ArrowSquareOut"
 import { appelerPlateforme, type ErreurPlateforme } from "../../api/client"
-import type { HostedTermsAcceptance } from "../../../schemas"
+import type { AgreementAcceptance } from "../../../schemas"
 import { messageDErreur, type MessagesDuGeste } from "../../api/messages"
 import { Icon } from "../../ds/react/icon"
 import { Alert, Button } from "../../ds/react/primitives"
-import { APPLICATION_EN_ATTENTE, CONNEXION_NON_CONFIGUREE, ECHEC_DU_TIERS, pageDuTexte, refusDuConnecteur, SANS_SIEGE, SERVICE_NON_OUVERT, siegeRequis, TEXTE_CHANGE } from "./refus-des-connecteurs"
+import { APPLICATION_EN_ATTENTE, CONNEXION_NON_CONFIGUREE, ECHEC_DU_TIERS, pageDuTexte, refusDuConnecteur, SANS_SIEGE, SERVICE_NON_OUVERT, siegeRequis } from "./refus-des-connecteurs"
 
 /**
  * Ce que le départ dit de ses refus nommés (`startConnectorConsent`, `startHostedLink`) : l'hôte qui ne donne pas sa clé
@@ -26,7 +26,6 @@ const PROPRES_DU_DEPART: MessagesDuGeste = {
   host_closed: SERVICE_NON_OUVERT,
   seat_required: SANS_SIEGE,
   ...APPLICATION_EN_ATTENTE,
-  terms_changed: TEXTE_CHANGE,
   not_enabled: CONNEXION_NON_CONFIGUREE,
   upstream_error: ECHEC_DU_TIERS,
 }
@@ -66,7 +65,7 @@ type ConnexionProps = {
    */
   dansLePied?: boolean
   /** L'accord au texte de l'hôte, donné sur la page de connexion (`AccordDuTexte`) : envoyé avec le départ. */
-  accord?: HostedTermsAcceptance
+  accord?: AgreementAcceptance
   /** Le bouton attend : l'accord n'est pas complet. */
   bloque?: boolean
 }

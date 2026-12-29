@@ -11,19 +11,23 @@
 import { useRef, useState, type ReactNode } from "react"
 import { Key } from "@phosphor-icons/react/dist/csr/Key"
 import { FormProvider, useForm } from "react-hook-form"
-import { accountSecretInputSchema, type AccountView, type ConnectorAccountForm } from "../../../schemas"
+import { accountSecretInputSchema, type AccountView, type AgreementAcceptance, type ConnectorAccountForm } from "../../../schemas"
 import { appelerPlateforme } from "../../api/client"
 import { messageDErreur } from "../../api/messages"
 import { Icon } from "../../ds/react/icon"
 import { Alert, Button } from "../../ds/react/primitives"
 import { useRafraichir } from "../../hote/rafraichir"
 import { chargeDeLaSaisie, ChampsDuCompte, saisieDeDepart, type SaisieDesChamps } from "./champs-du-compte"
+import { REFUS_FAUTE_D_ACCORD } from "./refus-des-connecteurs"
+import { pageDeLAccord } from "./texte-a-accepter"
 
 const RIEN_A_ENREGISTRER = "Rien à enregistrer : saisissez un champ, cochez « Effacer » ou changez un réglage."
 
 type SaisieProps = { compte: AccountView; formulaire: ConnectorAccountForm }
 
 type FormulaireDeLaCleProps = SaisieProps & {
+  /** L'accord au texte de l'hôte, donné sur la page de connexion : envoyé avec la clé. */
+  accord?: AgreementAcceptance
   /** Après l'enregistrement, avec l'annonce du succès. */
   enregistre: (annonce: string) => void
   /** « Annuler ». */
@@ -31,7 +35,7 @@ type FormulaireDeLaCleProps = SaisieProps & {
 }
 
 /** Le formulaire de la clé et des réglages d'un compte, envoyé à `POST admin/accounts/<id>/secret`. */
-export function FormulaireDeLaCle({ compte, formulaire, enregistre, annule }: FormulaireDeLaCleProps) {
+export function FormulaireDeLaCle({ accord, compte, formulaire, enregistre, annule }: FormulaireDeLaCleProps) {
   const form = useForm<SaisieDesChamps>({ mode: "onBlur", values: saisieDeDepart(formulaire, compte) })
   const { errors, isSubmitting } = form.formState
 
@@ -41,9 +45,9 @@ export function FormulaireDeLaCle({ compte, formulaire, enregistre, annule }: Fo
       form.setError("root", { type: "client", message: charge ? "Une valeur est trop longue." : RIEN_A_ENREGISTRER })
       return
     }
-    const reponse = await appelerPlateforme({ methode: "POST", ressource: `admin/accounts/${encodeURIComponent(compte.id)}/secret`, corps: charge })
+    const reponse = await appelerPlateforme({ methode: "POST", ressource: `admin/accounts/${encodeURIComponent(compte.id)}/secret`, corps: { ...charge, ...(accord ? { terms: accord } : {}) } })
     if (reponse.erreur) {
-      form.setError("root", { type: "server", message: messageDErreur(reponse.erreur) })
+      form.setError("root", { type: "server", message: messageDErreur(reponse.erreur, REFUS_FAUTE_D_ACCORD) })
       return
     }
     enregistre(`Clé et réglages de « ${compte.label} » enregistrés.`)
@@ -83,6 +87,8 @@ type SaisieDuCompteProps = SaisieProps & {
  * la saisie, ouverte sous la rangée.
  */
 export function SaisieDuCompte({ compte, formulaire, libelle, ouverte, etat, gestes }: SaisieDuCompteProps) {
+  // Le texte de l'hôte s'accepte d'abord : la page de connexion le montre, et prend la clé avec l'accord.
+  const accordDAbord = formulaire.agreement === true
   const rafraichir = useRafraichir()
   const [ouvert, setOuvert] = useState(ouverte)
   const [annonce, setAnnonce] = useState("")
@@ -102,14 +108,22 @@ export function SaisieDuCompte({ compte, formulaire, libelle, ouverte, etat, ges
           <p role="status" className="oto-caption">
             {annonce}
           </p>
-          <Button ref={bouton} type="button" variant="secondary" iconStart={<Icon as={Key} size="xs" />} aria-expanded={ouvert} onClick={() => setOuvert(!ouvert)}>
-            {libelle}
-            <span className="oto-sr-only">{` de ${compte.label}`}</span>
-          </Button>
+          {accordDAbord ? (
+            <a href={pageDeLAccord(compte.connector, { acces: compte.access, compte: compte.id })} className="oto-btn anim-host" data-variant="secondary" data-size="md">
+              <Icon as={Key} size="xs" />
+              {libelle}
+              <span className="oto-sr-only">{` de ${compte.label}`}</span>
+            </a>
+          ) : (
+            <Button ref={bouton} type="button" variant="secondary" iconStart={<Icon as={Key} size="xs" />} aria-expanded={ouvert} onClick={() => setOuvert(!ouvert)}>
+              {libelle}
+              <span className="oto-sr-only">{` de ${compte.label}`}</span>
+            </Button>
+          )}
           {gestes}
         </div>
       </div>
-      {ouvert && (
+      {ouvert && !accordDAbord && (
         <FormulaireDeLaCle
           compte={compte}
           formulaire={formulaire}

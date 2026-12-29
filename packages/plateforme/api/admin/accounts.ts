@@ -34,8 +34,9 @@ export const accountCreationRoute: Route = {
     const parsed = createAccountSchema.safeParse(body)
     return parsed.success ? clip(parsed.data.label, MAX_TARGET_CHARS) : null
   },
-  async handle({ db, identity, body }) {
-    const account = await createAccount(db, identity, body)
+  webSession: true,
+  async handle({ db, identity, body, origin }) {
+    const account = await createAccount(db, identity, body, { origin })
     return { status: 200, data: { account }, journal: { target: account.label, teamId: account.owner.teamId } }
   },
 }
@@ -66,6 +67,7 @@ export const accountEnablingRoute: Route = {
   params: 3,
   fixed: { 0: "accounts", 2: "enable" },
   target: ({ params }) => idOrNull(params[1]),
+  webSession: true,
   async handle({ db, identity, params, origin }) {
     const account = await enableAccount(db, identity, { account_id: params[1] }, { origin })
     return { status: 200, data: { account }, journal: { target: account.id } }
@@ -87,8 +89,9 @@ export const accountSecretRoute: Route = {
   params: 3,
   fixed: { 0: "accounts", 2: "secret" },
   target: ({ params }) => idOrNull(params[1]),
-  async handle({ db, identity, params, body }) {
-    const account = await setAccountSecret(db, identity, { account_id: params[1], input: body })
+  webSession: true,
+  async handle({ db, identity, params, body, origin }) {
+    const account = await setAccountSecret(db, identity, { account_id: params[1], input: body }, { origin })
     return { status: 200, data: { account }, journal: { target: account.id, teamId: account.owner.teamId } }
   },
 }

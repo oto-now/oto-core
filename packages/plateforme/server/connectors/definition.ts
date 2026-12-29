@@ -7,6 +7,7 @@
 // `credential`, `modes`) ou par plusieurs (`accesses`, à leur place) : chaque compte retient le sien. Aucun secret ici :
 // `auth` nomme des champs de `credential`, les valeurs viennent du compte à l'appel ; celles d'un consentement
 // (`oauth2_user`) viennent de la personne qui a consenti et de l'application OAuth de l'hôte.
+import type { ConnectorTerms } from "./connector-terms"
 
 /**
  * Qui sert un compte du connecteur, comme la fabrique l'écrit : `byo_user`, la clé d'une personne (un compte personnel) ;
@@ -72,27 +73,6 @@ export type HostCredentialContext = { readonly org: { readonly id: string; reado
  * d'un compte sont refusés, nommément.
  */
 export type HostCredentialReader = (context: HostCredentialContext) => Record<string, string> | null
-
-/**
- * Le port du branchement hébergé d'un connecteur à `accountIdentity`, que l'hôte fournit à `registerConnectors`
- * (`hostedLinks`) : le paquet n'appelle le tiers que par lui. L'hôte le construit avec sa clé ; aucun champ de l'hôte ni
- * aucun secret n'y passe par le paquet. `createLink` : l'adresse du lien d'authentification hébergée du tiers, pour
- * une demande (`requestId`), à créer ou à reconnecter (`linkedId`, contrôlé par le paquet), revenant à `returnUrl`
- * (construite par le paquet) avant `expiresAt`. `listAccounts` : les comptes de la clé chez le tiers, toutes pages, du
- * bon fournisseur seulement, `createdAt` en ISO 8601 ou `null`. `probe` : la session d'un compte, vivante (avec le nom
- * de son titulaire), morte ou indisponible. Une méthode qui lève vaut `upstream_error`.
- */
-export interface HostedLinkProvider {
-  createLink(input: {
-    requestId: string
-    kind: "create" | "reconnect"
-    linkedId?: string
-    returnUrl: string
-    expiresAt: Date
-  }): Promise<{ url: string }>
-  listAccounts(): Promise<Array<{ id: string; createdAt: string | null }>>
-  probe(id: string): Promise<{ state: "alive"; label: string } | { state: "dead" } | { state: "unavailable" }>
-}
 
 /**
  * Un réglage non secret d'un compte, saisi par qui le connecte et gardé en clair : `choice`, une valeur d'une liste
@@ -691,6 +671,12 @@ type ConnectorShared = {
    * réseau ; à défaut, le favicon de `logoDomain`.
    */
   readonly logo?: string
+  /**
+   * Les conditions du service (`connector.terms` du format) : leur adresse, que cite le texte à accepter avant de le brancher,
+   * et le jour où elle a été relue ; ou leur absence. Exigées dès que l'hôte déclare `agreement`, d'un connecteur qu'une
+   * personne branche.
+   */
+  readonly terms?: ConnectorTerms
   /**
    * Racine `https://` des chemins, sans `/` final ; gabarit possible sur les réglages (`https://{domain}.example.net`) et
    * sur l'identité du compte, après l'hôte (`https://api.example.com/v2/{account_id}`).

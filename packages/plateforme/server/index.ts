@@ -197,9 +197,9 @@ export type {
   ConnectorProbeBalance,
   HostCredentialContext,
   HostCredentialReader,
-  HostedLinkProvider,
   OAuthApplication,
 } from "./connectors/definition"
+export type { HostedLinkProvider } from "./connectors/hosted-link-provider"
 // Le consentement d'une personne à un connecteur `oauth2_user` : son départ pour la personne connectée (l'adresse
 // d'autorisation où l'envoyer), et l'adresse de retour à déclarer chez le tiers, servie par la porte du paquet.
 export { startConnectorConsent } from "./connectors/consent"
@@ -213,11 +213,14 @@ export { orgConnectorApplications } from "./private-connectors/application-view"
 export { connectionStep } from "./connectors/connect-page"
 // Le branchement hébergé d'un compte à un connecteur à `accountIdentity` : son départ pour la personne connectée
 // (l'adresse où l'envoyer), et l'adresse de retour que le paquet donne au tiers par le port `hostedLinks`.
-export type { HostedTerms, HostedTermsText } from "./connectors/hosted-terms-declaration"
+// Le texte à accepter avant de brancher un connecteur (`agreement` de `registerConnectors`), les conditions de son service
+// (`terms` d'une définition), et l'accord sans rien rebrancher.
+export type { Agreement, AgreementCheck, AgreementWords } from "./connectors/agreement-declaration"
+export type { ConnectorTerms } from "./connectors/connector-terms"
 export type { SharingNotice } from "./connectors/sharing-notice"
 export type { HostSendLimits } from "./connectors/send-declaration"
 export { listSends } from "./connectors/sends"
-export { acceptHostedTerms } from "./connectors/hosted-terms-acceptance"
+export { acceptAgreement } from "./connectors/agreement-acceptance"
 export { HOSTED_LINK_CALLBACK_PATH, hostedLinkReturnUrl, startHostedLink } from "./connectors/hosted-link"
 // Ce que coûte un appel d'une fonction décrite, en fonctions pures : pire cas, quantité à régler (une unité, ou une
 // valeur par unité), relève d'un travail asynchrone ; les unités facturées des fonctions d'un connecteur déclaré, pour

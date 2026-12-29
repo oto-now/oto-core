@@ -760,21 +760,14 @@ registerConnectors([messagerie.connector], {
 - **Rappel avant un partage** : `sharingNotices: { messagerie: { person: { fr, en }, group: { fr, en } } }`, `{name}` dans chaque
   texte. Ouvrir un compte personnel à quelqu'un demande alors une confirmation, à l'écran, par l'API et par le MCP
   d'administration : `setAccountRule` lève `needs_confirmation` (raison `sharing_notice`, `details.notice`) sans `confirm: true`.
-- **Texte à accepter, obligatoire** : chaque connecteur de `hostedLinks` exige son `hostedTerms: { messagerie: { version: "2026-12",
-  title?: { fr, en }, text: { fr, en }, checks: [{ id: "read", label: { fr, en } }], button?: { fr, en } } }` ; sans lui,
-  `registerConnectors` lève et **l'application ne démarre pas**. `startHostedLink` attend `terms: { version, locale, checks }`, la
-  version courante et toutes les cases, sinon `forbidden`, raison `terms_required`, avec l'adresse de la page de connexion
-  du paquet, qui montre le texte. Si vous avez votre propre écran, menez-y (`details.url`). Une
-  réactivation l'exige aussi (`enableAccount(db, identity, input, { origin })`, l'origine servant à bâtir cette adresse).
-- **Comptes déjà branchés** : ils continuent de servir sans l'accord à la version courante. L'écran Connecteurs le rappelle à
-  leur personne (`AccountView.termsPending`), qui accepte sur la page de connexion sans rien reconnecter
-  (`acceptHostedTerms(db, identity, { connector, terms }, { origin })`, ou `POST /api/platform/hosted-link/terms`), pour ses
-  seuls comptes. Combien restent : `oto-platform agreements count --by <email> --connector messagerie --version 2026-12`.
-- **Partager un compte sous un texte** : sans l'accord de sa personne à la version courante, un compte ne s'ouvre ni à quelqu'un de
-  plus, ni davantage (`setAccountRule(db, identity, input, { origin })` lève `forbidden`, raison `terms_required`, avec l'adresse
-  de la page). Les partages en place continuent. `sharesKeep: ["reply"]`, dans `hostedTerms`, nomme les fonctions sensibles qu'ils
-  gardent d'ici là ; les autres sont refusées à qui emprunte le compte (`owner_terms_required`). Sans `sharesKeep`, ils les gardent
-  toutes, celles d'une nouvelle version du connecteur comprises : donnez-le quand elle en ajoute.
+- **Texte à accepter, obligatoire avec `hostedLinks`** : `agreement`, ci-dessous (§ Texte à accepter avant tout branchement). Sans
+  lui, `registerConnectors` lève et **l'application ne démarre pas**.
+- **Partager un compte rattaché sous ce texte** : sans l'accord de sa personne au texte courant, un compte ne s'ouvre ni à quelqu'un
+  de plus, ni davantage (`setAccountRule(db, identity, input, { origin })` lève `forbidden`, raison `terms_required`, avec l'adresse
+  de la page). Les partages en place continuent. Ils se confirment à part, par une case propre de la page ou par `confirm_shares: true`.
+  `sharesKeep: { messagerie: ["reply"] }`, à côté d'`agreement`, nomme les fonctions sensibles qu'ils gardent d'ici là ; les autres sont
+  refusées à qui emprunte le compte (`owner_terms_required`). Sans `sharesKeep`, ils les gardent toutes, celles d'une nouvelle
+  version du connecteur comprises : donnez-le quand elle en ajoute.
 - **Dire si une fonction envoie** : une fonction sensible porte `send: { kind, target?, messageId? }` (envoi plafonné, depuis
   un compte hébergé, partageable ou non), `sends: true` (elle envoie à quelqu'un, sans plafond) ou `sends: false` (elle n'envoie
   rien à personne) ; jamais deux. Avec `accountsNeverShared: true`, ou un compte hébergé et `sendLimits` (les vôtres
@@ -807,18 +800,6 @@ registerConnectors([messagerie.connector], {
   identifiant du message, issue, jamais le texte. Une valeur illisible (clé du coffre changée sans `accounts reseal`) est
   `null`, et `unreadable` la nomme (`target`, `messageId`). Gardés 90 jours : passez `journal purge` chaque jour. Base : migration
   `20261229143000_platform_liste_des_envois.sql`, puis `20261229170500_platform_envois_lus_par_le_titulaire.sql`, à appliquer avant le code.
-- **Changez `version` à chaque changement d'un mot ou d'une case** : le paquet garde le texte exact de chaque version au
-  premier accord donné, et refuse tout branchement (`not_enabled`, `terms_changed`) sous une version gardée dont le texte
-  diffère.
-- **Preuve des accords** : une ligne par accord (personne, adresse, organisation, connecteur, version, cases, langue affichée, dates), gardée
-  cinq ans après le débranchement, même si la personne ou l'organisation est supprimée ; trente jours si rien n'a été
-  branché. Les partages lus avec elle (`shares`) commencent au premier, avant l'accord
-  compris : la dernière ligne de chaque bénéficiaire à la date d'`accepted_at` donne ceux qui étaient en place, leur niveau et leur date. Ils durent autant ; une personne oubliée y est dite « personne effacée » (`subject`, `actor`), ses
-  dates gardées. `oto-platform journal purge`, dans votre tâche planifiée, efface à terme, sans option de plus. Pour lire :
-  `oto-platform agreements read --by <email de l'équipe plateforme> --person <email ou id>` (ou `--org <slug ou id>`), tracé au
-  journal de l'équipe plateforme. Dites cette durée aux personnes. Base : migrations `20261229134500_platform_texte_accepte.sql`
-  puis `20261229135000_platform_journal_des_accords.sql`, à appliquer avant le code. Un compte supprimé laisse la trace de ses
-  partages, gardée aussi longtemps que l'accord et lue par la même commande (`shares`) : `20261229170300_platform_trace_des_partages.sql`.
 - **Jamais partagé** : `accountsNeverShared: true` dans la description (`{ ...messagerie.connector, accountsNeverShared:
   true }`) rend ses comptes strictement personnels : ni compte d'équipe ni d'organisation, aucune règle d'accès, et seule
   la personne du compte s'en sert, même si une règle existe déjà. Chaque fonction sensible dit alors si elle
@@ -827,6 +808,55 @@ registerConnectors([messagerie.connector], {
   `20261229134000_platform_debranchement_d_un_compte.sql`, à appliquer avant le code. Écrite dans votre code, cette clé
   exige la version du paquet dont le CHANGELOG l'annonce : un paquet plus ancien l'ignore sans le dire.
 - **Base** : migration `20261017090000_platform_comptes_rattaches.sql`.
+
+### Texte à accepter avant tout branchement
+
+Un seul texte, le vôtre, que chaque personne accepte avant de brancher un connecteur par une clé, un consentement ou un compte
+rattaché. Facultatif sans `hostedLinks` ; sans lui, rien n'est demandé.
+
+```ts
+registerConnectors(definitions, {
+  agreement: {
+    version: "2027-01", // 1 à 40 caractères, sans « + »
+    title: { fr: "Relier {service}", en: "Connect {service}" },
+    text: { fr: "… Conditions du service : {terms}", en: "… Service terms: {terms}" },
+    checks: [{ id: "read", label: { fr: "…", en: "…" } }],
+    button: { fr: "Relier", en: "Connect" },
+    // Ensemble, dès qu'un connecteur branché déclare `terms: { none: … }`.
+    textWithoutTerms: { fr: "…", en: "…" },
+    checksWithoutTerms: [{ id: "read", label: { fr: "…", en: "…" } }],
+  },
+  // Facultatif, connecteur `oauth2_user` seul : ce qui s'ajoute au texte, dans la langue de vos écrans.
+  agreementDetails: { calendrier: { reads: "…", changes: null, purpose: "…", recipients: "…", privacyUrl: "https://…" } },
+})
+```
+
+- **Conditions du service** : chaque connecteur ainsi branché porte `terms: { url, checkedOn }`, ou `terms: { none: "open_data" }` ou
+  `{ none: "no_terms" }`. Les connecteurs partagés les reçoivent de leur bibliothèque ; ajoutez-les aux vôtres
+  (`{ ...definition, terms }`). Sans elles, **l'application ne démarre pas**, et l'erreur nomme le connecteur.
+- **Session web** : seule la personne accepte. Les routes qui branchent refusent le jeton d'un assistant (`web_session_required`).
+  Avec `PLATFORM_OIDC_ISSUER`, posez `PLATFORM_OIDC_CLIENT_ID`, le client de votre connexion web : sans lui, ou si vos jetons ne
+  portent ni `client_id` ni `azp`, **ces routes refusent tout le monde** dès qu'un texte est déclaré, et le log le dit. Il en va de même
+  d'un `verifyToken` à vous dont l'`extra` ne dit pas l'émetteur (`iss`, `issuer_kind`).
+- **Où** : `createAccount`, `setAccountSecret`, `startConnectorConsent`, `startHostedLink` prennent `terms: { version, locale, checks }`, la
+  version affichée, empreinte comprise ; `enableAccount` et eux lisent aussi l'accord déjà donné. Sinon `forbidden`, raison
+  `terms_required`, avec l'adresse de la page de connexion du paquet, qui montre le texte. Si vous avez votre propre écran, menez-y
+  (`details.url`). Passez `{ origin }`, dont se bâtit cette adresse. Vider une clé, désactiver, supprimer ou baisser un partage ne demandent rien.
+- **Changer un mot** redemande l'accord, même à `version` égale : le paquet y ajoute l'empreinte du texte. Une adresse de conditions
+  corrigée ne redemande rien.
+- **Comptes déjà branchés** : ils continuent de servir. L'écran Connecteurs le rappelle à leur personne (`AccountView.termsPending`), qui
+  accepte sur la page de connexion sans rien rebrancher (`acceptAgreement(db, identity, { connector, terms, account_id?, confirm_shares? },
+  { origin })`, ou `POST /api/platform/hosted-link/terms`). Combien restent : `oto-platform agreements count --by <email> --connector messagerie
+  --version 2027-01`, votre version, sans l'empreinte.
+- **Preuve des accords** : une ligne par accord (personne, adresse, organisation, connecteur, version, cases, langue affichée, dates), gardée
+  cinq ans après le débranchement, même si la personne ou l'organisation est supprimée ; trente jours si rien n'a été
+  branché. Les partages lus avec elle (`shares`) commencent au premier, avant l'accord
+  compris : la dernière ligne de chaque bénéficiaire à la date d'`accepted_at` donne ceux qui étaient en place, leur niveau et leur date. Ils durent autant ; une personne oubliée y est dite « personne effacée » (`subject`, `actor`), ses
+  dates gardées. `oto-platform journal purge`, dans votre tâche planifiée, efface à terme, sans option de plus. Pour lire :
+  `oto-platform agreements read --by <email de l'équipe plateforme> --person <email ou id>` (ou `--org <slug ou id>`), tracé au
+  journal de l'équipe plateforme. Dites cette durée aux personnes. Base : migrations `20261229134500_platform_texte_accepte.sql`
+  puis `20261229135000_platform_journal_des_accords.sql` et `20261229171000_platform_accord_avant_tout_branchement.sql`, à appliquer avant le code. Un compte supprimé laisse la trace de ses
+  partages, gardée aussi longtemps que l'accord et lue par la même commande (`shares`) : `20261229170300_platform_trace_des_partages.sql`.
 
 - **Sonde** : `probeAccount(db, identity, { account_id })` joue la sonde du connecteur (`probe`) sur un compte, pour
   qui le gère, un compte désactivé compris, et rend `{ at, healthy, code, reason, balance }`, gardé sur le compte

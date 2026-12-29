@@ -24,6 +24,7 @@ import { DeblocageDeLOutil } from "./blocage-de-l-outil"
 import { ANCRE_DU_CATALOGUE, CatalogueDeLAjout, type GouvernanceDesOutils } from "./catalogue-de-l-ajout"
 import type { CompteExistant, FaconDeLOutil, Nommage, OutilAAjouter } from "./catalogue-des-connecteurs"
 import { ConnexionChezLeTiers } from "./connexion-chez-le-tiers"
+import { AccordAvantLAjout } from "./accord-avant-l-ajout"
 import { FormulaireDAjout } from "./formulaire-d-ajout"
 import { PlaceDuPied } from "./pied-de-la-fiche"
 import { connexionEnAttente, titreDeLApplication } from "./refus-des-connecteurs"
@@ -176,7 +177,9 @@ function OutilChoisi({ outil: lOutil, equipes, nommage, ici, gouvernance, sujets
       {/* Une instance par façon : une clé saisie, un essai ou un partage choisis pour une façon ne partent jamais par une autre. */}
       <Fragment key={outil.acces?.nom}>
         {/* À adopter, ou sans application OAuth, rien ne s'ajoute : ce que l'outil ferait, et « Annuler ». */}
-        {chezLeTiers && !bloque && !attente ? (
+        {outil.formulaire?.agreement && !bloque && !attente ? (
+          <AccordAvantLAjout outil={outil} annuler={retour} />
+        ) : chezLeTiers && !bloque && !attente ? (
           <ConnexionChezLeTiers outil={outil} ici={ici} sujets={sujets} moi={moi} administre={gouvernance !== undefined} annuler={retour} signalerLEnvoi={setEnEnvoi} />
         ) : (
           <FormulaireDAjout

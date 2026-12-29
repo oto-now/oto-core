@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { AccountView, ConnectorAccountForm } from "@otomata_tech/oto_platform/schemas"
+import type { AccountView, AgreementView, ConnectorAccountForm } from "@otomata_tech/oto_platform/schemas"
 import { ContexteDeRafraichissement, EcranConnexionDUnConnecteur } from "@otomata_tech/oto_platform/ui"
 
 // La page de connexion d'un connecteur, à l'étape de la clé d'un compte existant (`account_key`) : l'adresse d'une clé
@@ -139,10 +139,18 @@ describe("EcranConnexionDUnConnecteur, a connector with several accesses", () =>
 })
 
 describe("EcranConnexionDUnConnecteur, the text to accept before leaving for the third party", () => {
-  const TEXTE = { version: "v1", locale: "en" as const, text: "Première ligne.\nSeconde ligne.", checks: [{ id: "mien", label: "C'est mon compte" }, { id: "lu", label: "J'ai lu" }] }
+  const TEXTE: AgreementView = {
+    version: "v1",
+    locale: "en",
+    title: "Relier votre compte",
+    text: "Première ligne.\nSeconde ligne.",
+    checks: [{ id: "mien", label: "C'est mon compte" }, { id: "lu", label: "J'ai lu" }],
+    button: "Relier",
+  }
   const ICI = "/connect/reseau?space=me"
-  const etape = (terms?: typeof TEXTE & { title?: string; button?: string }) => ({ data: { kind: "authorize" as const, gesture: "hosted_link" as const, connector: "reseau", label: "Réseau Pro", space: "me", ...(terms ? { terms } : {}) } })
-  const bouton = () => screen.getByRole("button", { name: "Connecter mon compte Réseau Pro" })
+  const etape = (terms?: AgreementView) => ({ data: { kind: "authorize" as const, gesture: "hosted_link" as const, connector: "reseau", label: "Réseau Pro", space: "me", ...(terms ? { terms } : {}) } })
+  const bouton = () => screen.getByRole("button", { name: "Relier" })
+  const toutCocher = () => TEXTE.checks.forEach(({ label }) => fireEvent.click(screen.getByRole("checkbox", { name: label })))
 
   it("should show the text and its boxes, keep the button closed until every box is ticked, and send the version with them", async () => {
     const assign = vi.fn()
@@ -161,18 +169,19 @@ describe("EcranConnexionDUnConnecteur, the text to accept before leaving for the
     expect([url, JSON.parse(String(init?.body))]).toEqual(["/api/platform/hosted-link", { connector: "reseau", return_to: ICI, terms: { version: "v1", locale: "en", checks: ["mien", "lu"] } }])
   })
 
-  it("should turn each https address of the text into a link, the punctuation after it left out, every word unchanged", () => {
-    const text = "Lisez https://exemple.test/conditions?langue=fr.\nPuis (https://exemple.test/regles), jamais http://exemple.test/a."
-    const { container } = render(<EcranConnexionDUnConnecteur outil="reseau" resultat={etape({ ...TEXTE, text })} reessayer={ICI} />)
+  it("should turn the address of the service's terms alone into a link, its domain beside it, every word unchanged", () => {
+    const url = "https://exemple.test/conditions?langue=fr"
+    const text = `Lisez (${url}).\nJamais https://exemple.test/ailleurs.`
+    const { container } = render(<EcranConnexionDUnConnecteur outil="reseau" resultat={etape({ ...TEXTE, text, terms: { url, domain: "exemple.test" } })} reessayer={ICI} />)
     const paragraph = container.querySelector("p[lang]")
     expect([...(paragraph?.querySelectorAll("a") ?? [])].map((link) => [link.getAttribute("href"), link.textContent, link.target, link.rel])).toEqual(
-      ["https://exemple.test/conditions?langue=fr", "https://exemple.test/regles"].map((address) => [address, address, "_blank", "noopener noreferrer"]),
+      [[url, url, "_blank", "noopener noreferrer"]],
     )
-    expect(paragraph?.textContent).toBe(text)
+    expect(paragraph?.textContent).toBe(text.replace(url, `${url} [exemple.test]`))
   })
 
   it("should show the title and the button of the host, no box ticked in advance, and close the button again when one is unticked", () => {
-    render(<EcranConnexionDUnConnecteur outil="reseau" resultat={etape({ ...TEXTE, title: "Relier votre compte", button: "Relier" })} reessayer={ICI} />)
+    render(<EcranConnexionDUnConnecteur outil="reseau" resultat={etape(TEXTE)} reessayer={ICI} />)
     expect(screen.getByRole("heading", { name: "Relier votre compte" })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Connecter mon compte Réseau Pro" })).toBeNull()
     const relier = screen.getByRole("button", { name: "Relier" })
@@ -190,7 +199,7 @@ describe("EcranConnexionDUnConnecteur, the text to accept before leaving for the
   it("should take the agreement of an account already connected in place, saying it keeps serving, and leave for no third party", async () => {
     const assign = vi.fn()
     vi.stubGlobal("location", { ...window.location, assign })
-    const branche = { data: { ...etape({ ...TEXTE, button: "Relier" }).data, connected: true as const } }
+    const branche = { data: { ...etape(TEXTE).data, connected: true as const } }
     fetchMock.mockResolvedValueOnce(reponse(403, { error: { code: "forbidden", message: "…", details: { reason: "terms_required", url: "https://acme.example.test/connect/reseau" } } }))
     fetchMock.mockResolvedValueOnce(reponse(200, { data: { version: "v1" } }))
     render(<EcranConnexionDUnConnecteur outil="reseau" resultat={branche} reessayer={ICI} />)
@@ -212,14 +221,47 @@ describe("EcranConnexionDUnConnecteur, the text to accept before leaving for the
     expect(assign).not.toHaveBeenCalled()
   })
 
-  it("should say, before the agreement, that it confirms the shares of an account already shared, and only then", () => {
-    const branche = { data: { ...etape(TEXTE).data, connected: true as const, shared: true as const } }
+  it("should show the shares of an account already shared apart, with a box of their own that the agreement does not need", async () => {
+    const partages = [{ account: "Mon réseau", subject: "team" as const, name: "Ventes", level: "read" as const }, { account: "Mon réseau", subject: "org" as const, name: null, level: "write" as const }]
+    const branche = { data: { ...etape(TEXTE).data, connected: true as const, shares: partages } }
+    fetchMock.mockImplementation(async () => reponse(200, { data: { version: "v1" } }))
+    const accepter = () => fireEvent.click(screen.getByRole("button", { name: "Accepter" }))
+    const envoye = (rang: number) => JSON.parse(String(fetchMock.mock.calls[rang][1]?.body))
     render(<EcranConnexionDUnConnecteur outil="reseau" resultat={branche} reessayer={ICI} />)
-    const PHRASE = /^Ce compte est partagé : en acceptant, vous confirmez ses partages\. Pour en retirer un/
-    expect(screen.getByText(PHRASE)).toBeInTheDocument()
+    const liste = within(screen.getByRole("list", { name: "Ses partages en place" }))
+    expect(liste.getAllByRole("listitem").map((un) => un.textContent)).toEqual([expect.stringMatching(/^Mon réseau · Équipe Ventes · /), expect.stringMatching(/^Mon réseau · Toute l'organisation · /)])
+    const confirmation = () => screen.getByRole("checkbox", { name: "Je confirme ces partages." })
+    expect(confirmation()).not.toBeChecked()
+    toutCocher()
+    accepter()
+    expect(await screen.findByText("Votre accord est enregistré.")).toBeInTheDocument()
+    expect(envoye(0)).toEqual({ connector: "reseau", terms: { version: "v1", locale: "en", checks: ["mien", "lu"] } })
     cleanup()
-    render(<EcranConnexionDUnConnecteur outil="reseau" resultat={{ data: { ...branche.data, shared: undefined } }} reessayer={ICI} />)
-    expect(screen.queryByText(PHRASE)).toBeNull()
+    render(<EcranConnexionDUnConnecteur outil="reseau" resultat={branche} reessayer={ICI} />)
+    // La case des partages ne remplace aucune case du texte.
+    fireEvent.click(confirmation())
+    expect(screen.getByRole("button", { name: "Accepter" })).toBeDisabled()
+    toutCocher()
+    accepter()
+    expect(await screen.findByText("Votre accord est enregistré.")).toBeInTheDocument()
+    expect(envoye(1)).toMatchObject({ confirm_shares: true })
+    cleanup()
+    render(<EcranConnexionDUnConnecteur outil="reseau" resultat={{ data: { ...etape(TEXTE).data, connected: true as const } }} reessayer={ICI} />)
+    expect(screen.queryByRole("checkbox", { name: "Je confirme ces partages." })).toBeNull()
+  })
+
+  it("should show the key form only once every box is ticked, and send the agreement with the key", async () => {
+    fetchMock.mockResolvedValue(reponse(200, { data: { account: { id: COMPTE.id } } }))
+    render(<EcranConnexionDUnConnecteur outil="crm" resultat={{ data: { kind: "account_key", connector: "crm", label: "Crm Pro", space: "org", account: COMPTE, form: FORMULAIRE, terms: TEXTE } }} reessayer="/connect/crm" />)
+    expect(screen.queryByLabelText("Clé d'API")).toBeNull()
+    fireEvent.click(screen.getByRole("checkbox", { name: "J'ai lu" }))
+    expect(screen.queryByLabelText("Clé d'API")).toBeNull()
+    fireEvent.click(screen.getByRole("checkbox", { name: "C'est mon compte" }))
+    fireEvent.change(screen.getByLabelText("Clé d'API"), { target: { value: "n3uve" } })
+    fireEvent.click(screen.getByRole("button", { name: "Enregistrer" }))
+    expect(await screen.findByText("La clé de « Crm Ventes » est enregistrée.")).toBeInTheDocument()
+    const [url, init] = fetchMock.mock.calls[0]
+    expect([url, JSON.parse(String(init?.body))]).toEqual([`/api/platform/admin/accounts/${COMPTE.id}/secret`, { secret: { api_key: "n3uve" }, terms: { version: "v1", locale: "en", checks: ["lu", "mien"] } }])
   })
 
   it("should go to the page of the text when the departure asks for it, and show no text without one", async () => {
@@ -229,7 +271,7 @@ describe("EcranConnexionDUnConnecteur, the text to accept before leaving for the
     fetchMock.mockResolvedValue(reponse(403, { error: { code: "forbidden", message: "…", details: { reason: "terms_required", url: page } } }))
     render(<EcranConnexionDUnConnecteur outil="reseau" resultat={etape()} reessayer={ICI} />)
     expect(screen.queryByRole("checkbox")).toBeNull()
-    fireEvent.click(bouton())
+    fireEvent.click(screen.getByRole("button", { name: "Connecter mon compte Réseau Pro" }))
     await waitFor(() => expect(assign).toHaveBeenCalledWith(page))
     expect(screen.queryByRole("alert")).toBeNull()
   })
