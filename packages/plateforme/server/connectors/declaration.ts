@@ -324,18 +324,17 @@ export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<
   const problemOfProbe = probeProblem(definition) ?? firstAccessProblem(prepared, ({ access, auth }) => identityProblem(access.view, auth))
   if (problemOfProbe) throw new CatalogRegistrationError(problemOfProbe)
   const hosted = { hostCredentials: given.hostCredentials, hostedLinks: given.hostedLinks, hostedTerms: given.hostedTerms }
-  const accesses = prepared.map(({ access, auth, probe, identity }): DeclaredAccess => {
+  const accesses = prepared.map(({ access: { name, label, view }, auth, probe, identity }): DeclaredAccess => {
     const consent = auth.kind === "user_consent"
-    const read = consent && "url" in auth.identity ? { ...identityAddress(access.view, auth, auth.identity.url), ...(given.guarded ? { guarded: true as const } : {}) } : identity
+    const read = consent && "url" in auth.identity ? { ...identityAddress(view, auth, auth.identity.url), ...(given.guarded ? { guarded: true as const } : {}) } : identity
     return {
-      name: access.name,
-      label: access.label,
-      definition: access.view,
+      ...{ name, label, definition: view },
       auth,
       probe,
       identity: read,
       application: consent ? given.application : null,
       ...hosted,
+      consentNotice: consent ? given.consentNotice : null,
     }
   })
   return { definition, accesses, functions }
@@ -380,7 +379,7 @@ export type ConnectorOptions = HostOptions & {
  * connecteur `oauth2_user` ; `options.consentReturnOrigin` : l'origine de retour commune des consentements ;
  * `options.privateOauthApplications` : l'application OAuth de connecteurs privés, par clé interne ;
  * `options.hostCredentials` : le lecteur des champs `holder: host` ; `options.hostedLinks` :
- * le port du branchement hébergé d'un connecteur à `accountIdentity` ; `options.hostedTerms` : le texte à accepter avant ; `options.sendLimits` : les plafonds d'envoi que l'hôte change ; `options.serverOnly` : les fonctions réservées au
+ * le port du branchement hébergé d'un connecteur à `accountIdentity` ; `options.hostedTerms` : le texte à accepter avant ; `options.consentNotices` : ce que la personne lit avant son consentement ; `options.sendLimits` : les plafonds d'envoi que l'hôte change ; `options.serverOnly` : les fonctions réservées au
  * serveur de l'hôte (`server-only.ts`) ; `options.backgroundRunner` : le déclencheur des travaux en tâche de fond ; tous
  * fournis par l'hôte. Au premier refus, `CatalogRegistrationError` et rien n'est déclaré ;
  * sinon la liste remplace toute la déclaration précédente (un rechargement à chaud ne double rien).
@@ -395,8 +394,8 @@ export function registerConnectors(definitions: readonly ConnectorDefinition[], 
   const privateApplications = checkedPrivateApplications(options.privateOauthApplications)
   const optionProblem = backgroundRunnerProblem(options.backgroundRunner) ?? consentReturnOriginProblem(options.consentReturnOrigin)
   if (optionProblem) throw new CatalogRegistrationError(optionProblem)
-  const { readers, ports, terms } = checkedHostGifts(definitions, options)
-  const gift = (name: string): HostGiven => ({ application: applications.get(name) ?? null, hostCredentials: readers.get(name) ?? null, hostedLinks: ports.get(name) ?? null, hostedTerms: terms.get(name) ?? null })
+  const { readers, ports, terms, notices } = checkedHostGifts(definitions, options)
+  const gift = (name: string): HostGiven => ({ application: applications.get(name) ?? null, hostCredentials: readers.get(name) ?? null, hostedLinks: ports.get(name) ?? null, hostedTerms: terms.get(name) ?? null, consentNotice: notices.get(name) ?? null })
   const connectors = withHostSendLimits(definitions, options.sendLimits).map((definition) => declared(definition, reserved, seen, gift(definition.name)))
   declareBackgroundRunner(options.backgroundRunner)
   replaceDeclaredConnectors(withServerOnly(connectors, options.serverOnly), options.consentReturnOrigin ?? null, privateApplications)

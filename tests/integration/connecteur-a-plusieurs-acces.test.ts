@@ -175,6 +175,12 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     // Les autres accès offerts à côté du geste d'un accès gardent aussi l'espace nommé.
     expect(await step(lea, { access: SIGN_IN, space: "me" })).toMatchObject({ kind: "authorize", space: "me", others: [{ ...service, space: "me" }] })
     expect(await step(lea, { access: SIGN_IN })).toEqual({ kind: "authorize", gesture: "oauth", connector: CONNECTOR, label: "Crm", space: "me", access: SIGN_IN, others: [service] })
+    // Le texte que l'hôte donne à lire avant le départ : à l'étape du consentement, à elle seule.
+    const consentNotice = { reads: "Vos contacts.", changes: null, purpose: "Répondre.", recipients: "Votre assistant.", privacyUrl: "https://acme.example.test/privacy" }
+    registerConnectors([twoAccessConnector(CONNECTOR)], { oauthApplications: { [CONNECTOR]: TEST_APPLICATION }, consentNotices: { [CONNECTOR]: consentNotice } })
+    expect(await step(lea, { access: SIGN_IN })).toEqual({ kind: "authorize", gesture: "oauth", connector: CONNECTOR, label: "Crm", space: "me", access: SIGN_IN, consentNotice, others: [service] })
+    expect(await step(ada, { access: SERVICE })).toMatchObject({ kind: "key", form: expect.not.objectContaining({ consentNotice: expect.anything() }) })
+    register()
     const key = await step(ada, { access: SERVICE })
     const asked = await step(lea, { access: SERVICE })
     expect([key.kind, "space" in key ? key.space : null, "others" in key ? key.others : null, asked.kind, "others" in asked ? asked.others : null]).toEqual(["key", "org", [signIn], "ask_admin", [signIn]])

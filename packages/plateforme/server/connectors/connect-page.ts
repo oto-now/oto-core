@@ -59,7 +59,7 @@ export async function connectionStep(db: PlatformDb, identity: Identity, input: 
   if (plan.gesture === "oauth" || plan.gesture === "hosted_link") {
     const elsewhere = plan.gesture === "hosted_link" ? await hostedLinkedElsewhere(db, identity, plan.connector) : []
     const asked = plan.gesture === "hosted_link" && plan.access ? await termsToAccept(db, identity, plan.access) : null
-    return { kind: "authorize", gesture: plan.gesture, ...base, ...(accessName ? { access: accessName } : {}), ...(elsewhere.length > 0 ? { elsewhere } : {}), ...(asked ? { terms: asked.terms } : {}), ...(asked?.connected ? { connected: true as const } : {}), ...offered }
+    return { kind: "authorize", gesture: plan.gesture, ...base, ...(accessName ? { access: accessName } : {}), ...(plan.access?.consentNotice ? { consentNotice: plan.access.consentNotice } : {}), ...(elsewhere.length > 0 ? { elsewhere } : {}), ...(asked ? { terms: asked.terms } : {}), ...(asked?.connected ? { connected: true as const } : {}), ...offered }
   }
   const form = connectorForms(plan.connector, scope.declared(plan.connector)).find((candidate) => (candidate.access?.name ?? null) === accessName) ?? null
   return {

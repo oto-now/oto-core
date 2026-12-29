@@ -188,7 +188,7 @@ export async function orgConnectorAccountForms(db: PlatformDb, identity: Identit
 
 /** Les formulaires d'un connecteur déclaré, nommé `connector` (son nom, ou la clé d'un connecteur privé), un par accès. */
 export function connectorForms(connector: string, declared: DeclaredConnector | null): ConnectorAccountForm[] {
-  return (declared?.accesses ?? []).flatMap(({ name, label: accessLabel, definition, auth, hostedLinks, probe }) => {
+  return (declared?.accesses ?? []).flatMap(({ name, label: accessLabel, definition, auth, hostedLinks, probe, consentNotice }) => {
       const ownerKinds = formOwnerKinds(definition)
       if (ownerKinds.length === 0) return []
       return [
@@ -197,6 +197,7 @@ export function connectorForms(connector: string, declared: DeclaredConnector | 
           label: definition.label,
           ...(name !== null && accessLabel !== null ? { access: { name, label: accessLabel } } : {}),
           consent: definition.auth.kind === "oauth2_user",
+          ...(consentNotice ? { consentNotice } : {}),
           ...(definition.accountIdentity ? { hosted: { ready: hostedLinks !== null } } : {}),
           ownerKinds,
           // La sonde à blanc refuse un mot de passe (`probe.ts`), et l'écran l'essaierait à chaque sortie de champ.

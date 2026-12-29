@@ -533,6 +533,13 @@ export type AccountDisconnection = { provider: string; application: string | nul
 export type AuthorizationWithdrawal = { provider: string; confirmed: boolean; manageUrl?: string }
 
 /**
+ * Ce que la personne lit avant de partir donner son consentement chez un tiers, écrit par l'hôte dans la langue de ses
+ * écrans (`ConnectorOptions.consentNotices`) : ce qui est lu, ce qui est modifié (`null` : rien), pourquoi, à qui les
+ * données vont, et la politique de confidentialité.
+ */
+export type ConsentNotice = { reads: string; changes: string | null; purpose: string; recipients: string; privacyUrl: string }
+
+/**
  * Le formulaire d'un compte d'un connecteur réel déclaré, tiré de sa déclaration (`connectorAccountForms`) : les
  * champs du secret (saisie masquée pour un champ `secret`), puis les réglages. L'écran Connecteurs le lit pour créer un
  * compte réel et pour en saisir le secret, ou, pour un connecteur à consentement, pour proposer « Connecter mon compte ».
@@ -555,6 +562,8 @@ export type ConnectorAccountForm = {
    * `ready` quand l'hôte a fourni le port du branchement.
    */
   hosted?: { ready: boolean }
+  /** Ce qui se lit avant le départ, pour un consentement dont l'hôte a donné le texte ; absent sans lui. */
+  consentNotice?: ConsentNotice
   /** Les propriétaires admis, d'après les `modes` de la déclaration : `byo_user` → `user`, `byo_org` → `org` et `team`. */
   ownerKinds: ("org" | "team" | "user")[]
   /** Le connecteur déclare une sonde : la sonde à blanc et « Tester » sont disponibles ; `balance` : elle lit un solde. */
@@ -630,6 +639,8 @@ export type ConnectionStepView =
       space: string
       access?: string
       application?: { state: "missing" | "stale"; url: string; administrators: { name: string }[] }
+      /** Ce qui se lit avant le bouton, pour un consentement dont l'hôte a donné le texte. */
+      consentNotice?: ConsentNotice
       /** Les autres organisations où le compte hébergé est déjà relié : leur nom, `null` quand la personne ne le lit plus. */
       elsewhere?: (string | null)[]
       /** Le texte à accepter avant de partir ; absent : rien à accepter, ou version courante déjà acceptée. */
