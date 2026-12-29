@@ -45,6 +45,11 @@ export function personSendsNote(connectors, contact) {
   return `Cette archive contient la liste des envois faits depuis 90 jours avec vos comptes ${names}, par votre assistant ou par celui d’une personne à qui vous les avez partagés, et de ceux que votre assistant a faits avec un compte partagé avec vous : date, compte, action, résultat, destinataire et, si ce n’est pas vous, auteur, sans le texte des messages. Elle ne contient pas les accords que vous avez donnés avant de relier un compte : pour en recevoir une copie, écrivez à ${contact}.`
 }
 
+/** @type {typeof import('./hosted-sends.mjs').unreadableNote} */
+export function unreadableNote(unreadable) {
+  return `Cet export est incomplet : ${unreadable} envoi(s) de la liste n’ont pas leur destinataire, que nous n’avons pas pu lire. Ils portent « destinataire_illisible ».`
+}
+
 /** @type {typeof import('./hosted-sends.mjs').organisationHostedNote} */
 export function organisationHostedNote(connectors) {
   if (connectors.length === 0) return null

@@ -10,6 +10,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { handlePlateforme } from "@otomata_tech/oto_platform/api"
 import { activateConnector, deactivateConnector, disableAccount, filePickerStep, setAccountRule, updateAccount } from "@otomata_tech/oto_platform/server"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
+import type { ConnectorView } from "../../packages/plateforme/server/connectors/definition"
 import type { Fetch } from "../../packages/plateforme/server/connectors/http"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
 import { isPlatformError } from "../../packages/plateforme/server/errors"
@@ -31,6 +32,12 @@ const OPENED = [
   { id: "f-3", name: "Sans date.txt" },
 ]
 
+/** Le tiers dit aussi par un 403 qu'un fichier n'est pas ouvert à l'application. */
+const withClosedRow = (connector: ConnectorView): ConnectorView => ({
+  ...connector,
+  errors: [{ status: 403, code: "not_found", message: "Not opened.", retryable: false, body: { path: "error.reason", equals: ["notOpened"] } }, ...connector.errors],
+})
+
 type Person = { db: PlatformDb; identity: Identity; token: string; host: string }
 type Answer = { status: number; body: { data?: unknown; error?: { code: string; message: string; details?: Record<string, unknown> } } }
 
@@ -46,7 +53,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "the files a person opens to the
   const savedKey = process.env.PLATFORM_VAULT_KEY
 
   const register = (filePickers = { [FILES]: filePickerOf(FILES) }) =>
-    registerConnectors([revocableConsentConnector(FILES), revocableConsentConnector(PLAIN)], {
+    registerConnectors([withClosedRow(revocableConsentConnector(FILES)), revocableConsentConnector(PLAIN)], {
       oauthApplications: { [FILES]: REVOCABLE_APPLICATION, [PLAIN]: REVOCABLE_APPLICATION },
       filePickers,
     })
@@ -244,6 +251,17 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "the files a person opens to the
       expect(answer.body.error?.code).toBe(code)
       expect(JSON.stringify(answer)).not.toContain("Plan secret")
     }
+  })
+
+  it("should call a file closed on a 403 the connector names so, and fail the whole check on any other 403", async () => {
+    const id = await connect(lea, FILES)
+    const forbid = (reason: string) =>
+      vi.stubGlobal("fetch", (async (address, init) =>
+        address === `${API}/f-2` ? new Response(JSON.stringify({ error: { reason } }), { status: 403, headers: { "content-type": "application/json" } }) : provider.fetcher(address, init)) satisfies Fetch)
+    forbid("notOpened")
+    expect(await check(lea, id, ["f-1", "f-2"])).toEqual({ status: 200, body: { data: { accessible: ["f-1"] } } })
+    forbid("domainPolicy")
+    expect((await check(lea, id, ["f-1", "f-2"])).body.error?.code).toBe("upstream_error")
   })
 
   it("should serve nothing when the host gave no picker, nor for a blocked connector", async () => {

@@ -103,7 +103,7 @@ export async function writeFolder({ sql, objects }, { dir, tables, scope }, abou
   const named = await peopleLines(sql, scope.org, people)
   contents.people = named.length
   await put(PEOPLE, named)
-  if (about.sends) await put(SENDS, about.sends.map((line) => `${line}\n`))
+  if (about.sends) await put(SENDS, about.sends.lines.map((line) => `${line}\n`))
   for (const { id, name } of attached) {
     const bytes = objects ? await objects.read(`${scope.org}/${id}`) : null
     if (bytes) await put(objectFile(id), [bytes])

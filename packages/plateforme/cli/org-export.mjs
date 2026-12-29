@@ -118,16 +118,21 @@ async function dryRun(sql, org, person, hosted) {
   const rows = await countLines(sql, tables, scope)
   const sends = person ? await sendsOf(sql, hosted, { org: org.id, person }) : null
   const [{ bytes }] = await sql`select coalesce(sum(size), 0)::float8 as bytes from platform.files where status = 'ready' and node_id = any(${scope.nodes}::uuid[])`
-  return [
+  const lines = [
     `org export : ${org.slug}, ${person ? 'un espace privé, ' : ''}essai à blanc, rien n'est écrit sur le disque :`,
     ...Object.entries(rows).map(([name, count]) => `  ${name} : ${count} ligne(s)`),
     `  fichiers joints : ${rows.files}, ${bytes} octet(s)`,
-    ...(sends ? [`  envois : ${sends.length} ligne(s)`] : []),
+    ...(sends ? [`  envois : ${sends.lines.length} ligne(s)`] : []),
+    ...(sends && sends.unreadable > 0 ? [unreadableLine(sends.unreadable)] : []),
     ...(person ? [] : [leftLine(left)]),
   ]
+  return { lines, unreadable: sends?.unreadable ?? 0 }
 }
 
 const leftLine = (/** @type {{ nodes: number, accounts: number }} */ left) => `  laissés : ${left.nodes} espace(s) privé(s), ${left.accounts} compte(s) personnel(s)`
+/** Presque toujours une clé de coffre qui n'est pas celle de l'instance : l'opérateur la corrige et recommence, avant de remettre quoi que ce soit. */
+const unreadableLine = (/** @type {number} */ unreadable) =>
+  `  destinataires illisibles : ${unreadable} envoi(s) ; vérifiez que PLATFORM_VAULT_KEY est la clé de l'instance, puis recommencez`
 const sum = (/** @type {Record<string, number>} */ counts) => Object.values(counts).reduce((total, count) => total + count, 0)
 
 /**
@@ -151,7 +156,7 @@ async function exportFolder({ sql, objects, hosted, sealer }, { org, dir, person
   const clear = join(dir, 'clair')
   const { rows, missing, secretShapes } = await writeFolder({ sql, objects }, { dir: clear, tables, scope }, about)
   const archive = `${name}.tar.gpg`
-  return { archive, sha256: await sealer.seal(clear, join(dir, archive)), rows: sum(rows), files: rows.files - missing.length, missing: missing.length, secretShapes, left, unknown: person === null && hosted === null && (await holdsHosted(sql, { org: org.id, person })) }
+  return { archive, sha256: await sealer.seal(clear, join(dir, archive)), rows: sum(rows), files: rows.files - missing.length, missing: missing.length, unreadable: about.sends?.unreadable ?? 0, secretShapes, left, unknown: person === null && hosted === null && (await holdsHosted(sql, { org: org.id, person })) }
 }
 
 /** @param {Awaited<ReturnType<typeof exportFolder>>} report @param {{ out: string, fingerprint: string, person: string | null }} to */
@@ -207,7 +212,7 @@ export async function exportOrg({ open, objects, hosted }, request) {
 
   if (request.dryRun) {
     const person = request.privateSpace === undefined ? null : await begin([])
-    return { lines: await reading((sql, org) => dryRun(sql, org, person, hosted)), missing: 0 }
+    return { ...(await reading((sql, org) => dryRun(sql, org, person, hosted))), missing: 0 }
   }
   const out = resolve(/** @type {string} */ (request.out))
   const dir = `${out}.partiel`
@@ -222,11 +227,11 @@ export async function exportOrg({ open, objects, hosted }, request) {
     })
     await using(async (sql) => {
       const org = await findOrg(sql, request.slug)
-      const counts = { lignes: report.rows, fichiers_absents: report.missing }
+      const counts = { lignes: report.rows, fichiers_absents: report.missing, ...(report.unreadable > 0 ? { destinataires_illisibles: report.unreadable } : {}) }
       await writeJournal(sql, { org, staff: await staffOf(sql, request.by ?? ''), request, phase: 'fin', person, keys: sealer.keys, counts, started })
     })
     await rename(dir, out)
-    return { lines: reportLines(report, { out, fingerprint: sealer.fingerprint, person }), missing: report.missing }
+    return { lines: reportLines(report, { out, fingerprint: sealer.fingerprint, person }), missing: report.missing, unreadable: report.unreadable }
   } catch (error) {
     guard.erase()
     throw error
@@ -245,8 +250,8 @@ async function refuseFiles(/** @type {Sql} */ sql, /** @type {Org} */ org) {
 /**
  * La commande. `connect` : le client postgres.js ; `store` : le bucket, à la place de celui des variables (tests) ; `hosted` : ce qui lit les
  * comptes hébergés, que l'hôte passe par `exportOrganization` (`operator.mjs`) ; la commande seule ne l'a pas.
- * Rend le code de sortie : 0 exporté ou compté ; 1 refusé, en échec, ou exporté sans un fichier joint que le stockage
- * n'a plus.
+ * Rend le code de sortie : 0 exporté ou compté ; 1 refusé, en échec, compté ou exporté avec un destinataire illisible, ou
+ * exporté sans un fichier joint que le stockage n'a plus.
  * @param {{ dbUrl: string, request: ExportRequest, withoutStorage: boolean, env: Record<string, string | undefined>,
  *   print: (line: string) => void, printError: (line: string) => void, connect?: typeof postgres,
  *   store?: import('./org-write.mjs').Objects | null, hosted?: HostedSends | null }} options
@@ -257,10 +262,11 @@ export async function orgExportCommand({ dbUrl, request, withoutStorage, env, pr
     checkRequest(request)
     const objects = store !== undefined ? store : request.dryRun ? null : commandStore(env, withoutStorage)
     const open = () => connect(dbUrl, { max: 1, ...sslOption(dbUrl), connection: { application_name: 'oto-platform org export', TimeZone: 'UTC' } })
-    const { lines, missing } = await exportOrg({ open, objects, hosted }, request)
+    const { lines, missing, unreadable } = await exportOrg({ open, objects, hosted }, request)
     for (const line of lines) print(line)
-    if (missing === 0) return 0
-    printError(`org export : incomplet, ${missing} fichier(s) joint(s) absent(s) du stockage, nommés dans la notice et au manifeste.`)
+    if (missing === 0 && unreadable === 0) return 0
+    if (missing > 0) printError(`org export : incomplet, ${missing} fichier(s) joint(s) absent(s) du stockage, nommés dans la notice et au manifeste.`)
+    if (unreadable > 0) printError(`org export : incomplet, ${unreadable} envoi(s) sans leur destinataire, illisible avec cette clé du coffre : vérifiez que PLATFORM_VAULT_KEY est celle de l'instance, puis recommencez.`)
     return 1
   } catch (error) {
     printError(mask(`org export : ${error?.message ?? error}`, secrets))
