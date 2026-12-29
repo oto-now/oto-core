@@ -172,7 +172,8 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
     joints : une archive tar chiffrée vers la clé publique qu'elle a donnée, qu'elle ouvre avec un logiciel OpenPGP
     courant. Aucun secret enregistré par oto n'y est ; le Privé et les comptes personnels de chacun restent, seul leur
     nombre est dit. Une ligne au journal de l'équipe plateforme est écrite avant toute lecture. Le clair n'est sur le
-    disque que le temps de chiffrer : lancer la commande sur une machine au disque chiffré, qui a tar et gpg. Un
+    disque que le temps de chiffrer, sauf arrêt forcé du programme ou de la machine : le disque de la machine DOIT
+    être chiffré, et elle doit avoir tar et gpg. Une base que ce paquet ne connaît pas en entier est refusée. Un
     fichier joint absent du stockage est nommé dans la notice et au manifeste (code 1). Le stockage se lit dans PLATFORM_STORAGE_*.
     --db-url           adresse de la base sans mot de passe (Adresse de la base, ci-dessus)
     --org              slug de l'organisation

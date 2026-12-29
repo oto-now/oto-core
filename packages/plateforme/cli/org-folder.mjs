@@ -19,7 +19,7 @@ export const objectFile = (id) => `fichiers/${id}`
 export const SECRETS_NOTE = 'Les secrets enregistrés par oto n’y sont pas ; ceux écrits dans vos contenus y sont, changez-les.'
 
 const ADDRESS_NOTE =
-  'L’adresse d’une page ne dit que des dossiers de cet export : celle d’une page rangée sous un dossier qui n’y est pas commence après lui. Une adresse écrite dans le texte d’une page y reste telle que ses lecteurs la voient.'
+  'L’adresse d’une page ne dit que des dossiers de cet export : celle d’une page rangée sous un dossier qui n’y est pas commence après lui. Une adresse qu’une personne a écrite, dans une page, un commentaire ou un retour, y reste telle que ses lecteurs la voient.'
 
 const JOURNAL_NOTE =
   'Le journal dit la date, la personne, l’outil, la fonction, la réussite et la durée. Les arguments n’y sont pas, car ils peuvent citer un contenu privé. Ni les textes d’erreur, ni l’appareil n’y sont ; la page visée n’y est que si elle est dans cet export.'

@@ -785,11 +785,14 @@ registerConnectors([messagerie.connector], {
   espaces privés et les comptes personnels n'y sont pas, ni aucun secret enregistré par oto ; ceux qu'une personne a
   écrits dans une page y sont. `--dry-run` compte. L'archive d'un espace privé se fait à part, une personne à la fois :
   `--private-space <son email> --public-key <SA clé> --reason <motif> --request <référence>`, à lui remettre à elle
-  seule ; une clé qui a servi pour un autre destinataire est refusée. À lancer sur une machine de confiance au disque chiffré, avec `tar` et `gpg`.
+  seule ; une clé qui a servi pour un autre destinataire est refusée. **Condition** : une
+  machine de confiance au disque chiffré, avec `tar` et `gpg` ; un arrêt forcé du programme ou de la machine peut y
+  laisser du clair. Les fichiers joints ne sont pas examinés : ils peuvent porter un secret.
 - **Import d'une organisation** : `pnpm exec oto-platform org import --in <dossier déchiffré> --org <slug> --prefix
-  <préfixe>` vérifie l'export et dit ce qui viendrait ; `--yes --by <email>` crée l'organisation, sous de nouveaux
-  identifiants. Les personnes déjà connues de l'instance y retrouvent leur place ; liens publics, connecteurs et
-  comptes arrivent fermés. Prévoir environ 600 Mo de mémoire pour 200 000 blocs.
+  <préfixe>` vérifie l'export et dit ce qui viendrait, avec chaque personne rapprochée et son rôle ; `--yes --by <email>`
+  crée l'organisation, sous de nouveaux identifiants. Les personnes déjà connues de l'instance y entrent simples
+  membres, sauf celles que `--admin <email>` nomme ; ni lien public, ni compte connecté, ni accès de l'équipe de
+  l'instance n'est repris. Prévoir environ 600 Mo de mémoire pour 200 000 blocs.
 - **Purge d'une version de connecteur privé** (un secret écrit par erreur dans une définition) : `pnpm exec oto-platform
   private-connector purge-version --org <slug> --namespace <custom_…> --version <n>` dit ce qui serait purgé ;
   `--yes --by <email>` remplace son document, et celui de ses copies au même contenu, par un tombeau vide et l'écrit au journal de l'équipe plateforme. La version
