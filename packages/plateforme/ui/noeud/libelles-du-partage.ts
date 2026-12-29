@@ -116,6 +116,7 @@ export const PARTAGE_WEB = {
 export const REFUS_DU_PARTAGE_WEB = {
   invalid_arguments:
     "Ce contenu ne se partage pas sur le web : la racine, Privé, un espace personnel, un Contexte et le dossier d'une équipe restent dans l'organisation. Partagez une page qu'ils contiennent.",
+  holds_team: "Une équipe est rangée sous cette page : son lien public ne peut pas inclure les sous-contenus. Partagez la page seule, ou les pages voulues une à une.",
   forbidden: "Vous ne pouvez pas partager ce contenu sur le web : il faut l'accès complet, et un contenu du Privé d'une autre personne ne se partage que par elle.",
   conflict: "Le lien a changé pendant votre geste : fermez puis rouvrez « Partager ».",
 } as const

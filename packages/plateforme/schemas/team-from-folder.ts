@@ -28,6 +28,8 @@ export type TeamFromFolderImpact = {
   contents: number
   kept: number
   organisationReads: boolean
+  /** Sans la lecture gardée : les contenus passés à l'équipe que leurs propres règles laissent ouverts à toute l'organisation. */
+  stillOpen: number
   /** La personne qui mènera l'équipe : l'appelant, sauf entré par un accès plateforme. */
   lead: string | null
   gained: AccessChange[]

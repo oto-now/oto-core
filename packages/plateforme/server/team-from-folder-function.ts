@@ -16,6 +16,9 @@ function people(changes: readonly AccessChange[], total: number): string {
 
 const contentsWord = (count: number) => `${formatCount(count)} ${count === 1 ? "content" : "contents"}`
 
+/** Les contenus que leurs propres règles laissent ouverts : le geste ne retire que la règle du dossier. */
+const stillOpen = (count: number) => (count === 0 ? "" : ` ${contentsWord(count)} under it ${count === 1 ? "stays" : "stay"} open to the whole organisation by ${count === 1 ? "its" : "their"} own rules: change ${count === 1 ? "it" : "them"} with node.share.`)
+
 async function summarize(context: FunctionContext, args: TeamFromFolderArgs): Promise<FunctionSummary> {
   const impact = await folderTeamImpact(context.db, context.identity, args)
   const { folder, team, totals } = impact
@@ -25,7 +28,7 @@ async function summarize(context: FunctionContext, args: TeamFromFolderArgs): Pr
     impact.lead ? `${impact.lead} leads the team; the other members are added afterwards (member.set_teams).` : "The team starts with no member; add them afterwards (member.set_teams).",
     impact.organisationReads
       ? "The whole organisation keeps reading it (organisation_reads: false reserves it to the team and to the people and teams its rules name)."
-      : "The whole organisation stops reading it: only the team, the administrators and the people and teams its rules name keep access.",
+      : `The whole organisation stops reading it: only the team, the administrators and the people and teams its rules name keep access.${stillOpen(impact.stillOpen)}`,
     "Rules set on the folders above it no longer count inside it.",
     totals.lost > 0 ? `Lose access: ${people(impact.lost, totals.lost)}.` : "Nobody loses access.",
     ...(totals.gained > 0 ? [`Gain access: ${people(impact.gained, totals.gained)}.`] : []),
@@ -40,6 +43,7 @@ async function summarize(context: FunctionContext, args: TeamFromFolderArgs): Pr
       contents: impact.contents,
       kept: impact.kept,
       organisation_reads: impact.organisationReads,
+      still_open: impact.stillOpen,
       lead: impact.lead,
       gained: named(impact.gained),
       lost: named(impact.lost),
@@ -71,7 +75,7 @@ export const teamFromFolderFunction = defineFunction({
   refusals: [
     "Not an administrator.",
     "Not a folder of Tout le monde: the root, private, a Contexte, a table, a procedure, a private page, a content or the folder of a team.",
-    "A page already at <folder>/contexte, in the trash or not, or a folder shared on the web.",
+    "A page already at <folder>/contexte, in the trash or not, or a folder shared on the web, by its own link or by one above it that includes the pages under it.",
     "A reserved name, or the name of another team; the organisation at its teams limit.",
   ],
   next: ["member.set_teams", "node.share"],

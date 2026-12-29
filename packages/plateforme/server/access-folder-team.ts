@@ -13,9 +13,10 @@ const TEAM_TO_BE = "00000000-0000-0000-0000-000000000000"
 
 /**
  * Le niveau de chaque membre, avant et après, sur le dossier et chacun des contenus rangés dessous ; `opened`, ceux d'un
- * autre espace que la lecture gardée ouvrirait à un membre qui ne les lit pas.
+ * autre espace que la lecture gardée ouvrirait à un membre qui ne les lit pas ; `stillOpen`, ceux de l'équipe que toute
+ * l'organisation lit après, le dossier à part.
  */
-export type FolderTeamLevels = { people: { userId: string; levels: Map<string, LevelPair> }[]; opened: string[] }
+export type FolderTeamLevels = { people: { userId: string; levels: Map<string, LevelPair> }[]; opened: string[]; stillOpen: string[] }
 
 /**
  * Ce que changerait un dossier de Tout le monde devenu une équipe sur place (#445) : pour chaque membre de
@@ -55,5 +56,6 @@ export async function folderTeamLevels(
   const anyone: Caller = { userId: "", orgId: identity.org.id, isOrgAdmin: false, teamIds: new Set(), ledTeamIds: new Set() }
   const opens = (pair: LevelPair | undefined) => pair?.before === ACCESS_LEVELS.none && pair.after > ACCESS_LEVELS.none
   const opened = pairs.filter(({ id, before, after }) => !taken.has(id) && [...people.map((one) => one.levels.get(id)), { before: nodeLevelOf(anyone, before), after: nodeLevelOf(anyone, after) }].some(opens))
-  return { people, opened: opened.map(({ id }) => id) }
+  const stillOpen = pairs.filter(({ id, after }) => id !== change.folderId && taken.has(id) && nodeLevelOf(anyone, after) > ACCESS_LEVELS.none)
+  return { people, opened: opened.map(({ id }) => id), stillOpen: stillOpen.map(({ id }) => id) }
 }

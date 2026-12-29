@@ -23,7 +23,7 @@ import { checkName, setSoleLead, unreservedSlug } from "./teams"
 /** Personnes nommées au plus par liste de l'aperçu ; le total dit le reste. */
 const LISTED = 20
 
-type Decided = { args: TeamFromFolderArgs; node: NodeRow; name: string; slug: string; heirs: string[]; below: string[]; kept: number; people: FolderTeamLevels["people"] }
+type Decided = { args: TeamFromFolderArgs; node: NodeRow; name: string; slug: string; heirs: string[]; below: string[]; kept: number; people: FolderTeamLevels["people"]; stillOpen: number }
 
 /** Une équipe née d'un dossier : `contents`, les contenus passés à l'équipe, le dossier compris. */
 export type FolderTeam = { id: string; slug: string; name: string; folder: string; contents: number }
@@ -43,18 +43,21 @@ function refuseKind(node: NodeRow): void {
 
 /**
  * Ce que dit la base du nœud : l'équipe qui le possède ou dont il est le dossier, le Contexte qui prendrait la place d'une
- * page (corbeille et anciens chemins compris, comme `checkTeamPath`), un lien public (`refuseUnshareable` le refuserait).
+ * page (corbeille et anciens chemins compris, comme `checkTeamPath`), un lien public, le sien ou celui d'un dossier du dessus avec ses sous-contenus (`refuseUnshareable` le refuserait).
  */
 async function refuseState(db: PlatformDb, identity: Identity, node: NodeRow): Promise<void> {
   const cannot = (why: string, reason: string) => refused(`${node.path} cannot become a team: ${why}`, reason)
   const context = teamContextPath({ folder: node.path })
-  const [state] = await inTransaction(db, "team from folder: state", (sql) => sql<{ owner_team: string | null; folder_of: string | null; context: "live" | "trash" | "alias" | null; shared: boolean }[]>`
+  const [state] = await inTransaction(db, "team from folder: state", (sql) => sql<{ owner_team: string | null; folder_of: string | null; context: "live" | "trash" | "alias" | null; shared: string | null }[]>`
     select (select t.name from platform.teams t where t.id = ${node.owner_team_id ?? null}::uuid) as owner_team,
            (select t.name from platform.teams t where t.root_node_id = ${node.id}) as folder_of,
            coalesce((select case when n.deleted_at is null then 'live' else 'trash' end from platform.nodes n
                       where n.org_id = ${identity.org.id} and n.path = ${context}),
                     (select 'alias' from platform.node_aliases a where a.org_id = ${identity.org.id} and a.old_path = ${context})) as context,
-           exists (select 1 from platform.node_shares s where s.node_id = ${node.id} and s.revoked_at is null) as shared`)
+           (select a.path from platform.node_shares s join platform.nodes a on a.id = s.node_id
+             where s.org_id = ${identity.org.id} and s.revoked_at is null and a.org_id = ${identity.org.id}
+               and (a.id = ${node.id} or (s.include_children and starts_with(${node.path}, a.path || '/')))
+             order by a.path desc limit 1) as shared`)
   if (!state) throw new PlatformError("internal", "Internal error.")
   if (state.folder_of) throw cannot(`it is already the folder of team ${state.folder_of}.`, "team_folder")
   if (node.owner_kind === "team") throw cannot(`it already belongs to team ${state.owner_team ?? "another team"}.`, "other_space")
@@ -62,7 +65,8 @@ async function refuseState(db: PlatformDb, identity: Identity, node: NodeRow): P
   if (state.context === "live") throw cannot(`the team needs ${context} for its Contexte, and a page is already there. Rename that page first.`, "context_taken")
   if (state.context === "trash") throw cannot(`the team needs ${context} for its Contexte, and a page in the trash holds that path. Restore and rename it, or erase it first.`, "context_taken")
   if (state.context === "alias") throw cannot(`the team needs ${context} for its Contexte, and it is the former path of another page.`, "context_taken")
-  if (state.shared) throw cannot("it is shared on the web, which the folder of a team never is. Turn its public link off first.", "public_link")
+  if (state.shared === node.path) throw cannot("it is shared on the web, which the folder of a team never is. Turn its public link off first.", "public_link")
+  if (state.shared) throw cannot(`${state.shared} is shared on the web with the pages under it. Turn that public link off, or stop including the pages under it, first.`, "public_link_above")
 }
 
 /**
@@ -91,7 +95,7 @@ async function decide(db: PlatformDb, identity: Identity, input: unknown): Promi
     return { heirs: await heirsIn(sql, identity.org.id, node), below: under.filter((row) => row.live).map((row) => row.id), total: under.length }
   })
   const leadId = identity.viaGrant ? null : identity.user.id
-  const { people, opened } = await folderTeamLevels(db, identity, { folderId: node.id, heirs, below, orgReads: args.organisation_reads, leadId })
+  const { people, opened, stillOpen } = await folderTeamLevels(db, identity, { folderId: node.id, heirs, below, orgReads: args.organisation_reads, leadId })
   if (opened.length > 0) {
     const contents = opened.length === 1 ? "1 content" : `${opened.length} contents`
     throw refused(
@@ -99,12 +103,12 @@ async function decide(db: PlatformDb, identity: Identity, input: unknown): Promi
       "opens_other_space",
     )
   }
-  return { args, node, name, slug, heirs, below, kept: total - heirs.length, people }
+  return { args, node, name, slug, heirs, below, kept: total - heirs.length, people, stillOpen: stillOpen.length }
 }
 
 /** L'aperçu : les refus du geste d'abord, puis qui gagne, perd ou change d'accès au dossier et à ses contenus. */
 export async function folderTeamImpact(db: PlatformDb, identity: Identity, input: unknown): Promise<TeamFromFolderImpact> {
-  const { args, node, name, slug, heirs, kept, people } = await decide(db, identity, input)
+  const { args, node, name, slug, heirs, kept, people, stillOpen } = await decide(db, identity, input)
   const directory = await memberDirectory(db, identity.org.id)
   const names = new Map(directory.map((person) => [person.userId, person.name]))
   const none: { before: AccessLevel; after: AccessLevel } = { before: ACCESS_LEVELS.none, after: ACCESS_LEVELS.none }
@@ -125,6 +129,7 @@ export async function folderTeamImpact(db: PlatformDb, identity: Identity, input
     contents: heirs.length,
     kept,
     organisationReads: args.organisation_reads,
+    stillOpen: args.organisation_reads ? 0 : stillOpen,
     lead: identity.viaGrant ? null : (names.get(identity.user.id) ?? null),
     gained: gained.slice(0, LISTED),
     lost: lost.slice(0, LISTED),

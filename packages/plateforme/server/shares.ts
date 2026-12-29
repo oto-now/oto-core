@@ -81,9 +81,12 @@ async function managedNode(db: PlatformDb, identity: Identity, path: string): Pr
  * couvrent des équipes ou des espaces entiers ; un contenu de l'espace « Privé » d'une autre personne,
  * que seul son propriétaire publie. Rend le propriétaire effectif du nœud, que la suite relit.
  */
-async function refuseUnshareable(db: PlatformDb, identity: Identity, node: NodeRow): Promise<Owner | null> {
+async function refuseUnshareable(db: PlatformDb, identity: Identity, node: NodeRow, withChildren: boolean): Promise<Owner | null> {
   const structure = await structureOf(db, identity, node)
-  // Un dossier qui range celui d'une équipe se partage : ses sous-contenus se servent au niveau de qui partage.
+  // Un dossier qui range celui d'une équipe se partage seul : avec ses sous-contenus, son lien servirait ceux de l'équipe.
+  if (structure?.kind === "holder" && withChildren) {
+    throw new PlatformError("invalid_arguments", `${node.path} cannot be shared on the web with the pages under it: team ${structure.team} lives there, at ${structure.folder}. Share it alone, or share the pages inside it.`, { reason: "holds_team" })
+  }
   if (structure && structure.kind !== "holder") {
     const reasons: Record<typeof structure.kind, string> = {
       root: "it is the root of the tree.",
@@ -120,7 +123,7 @@ export async function shareNode(db: PlatformDb, identity: Identity, input: unkno
   const parsed = shareNodeSchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
   const node = await managedNode(db, identity, parsed.data.path)
-  const teamId = teamOf(await refuseUnshareable(db, identity, node))
+  const teamId = teamOf(await refuseUnshareable(db, identity, node, parsed.data.include_children === true))
   const wanted = parsed.data.include_children
   const { row, created } = await inTransaction(db, "shares: save", async (sql) => {
     const current = await activeShare(sql, identity.org.id, node.id)

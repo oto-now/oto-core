@@ -215,6 +215,47 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "folder turned into a team" : `f
     expect([await call("claire", FOLDER), await call("ada", "ventes"), await call("ada", "ventes/devis"), await call("ada", "private/ada"), await call("ada", "guide")]).toEqual(["42501", "22023", "22023", "22023", "22023"])
   })
 
+  it("should keep a team off a public link set above it, before and after, in the service and in the database", async () => {
+    const ref = await fresh([])
+    const ada = await session(ref, "ada")
+    const args = { folder: FOLDER, organisation_reads: false }
+    const nodes = new Map((await placed(ref)).map((node) => [node.path, node.id]))
+    const direct = async () =>
+      (await failureOf(ada.db.tx((sql) => sql`select * from platform.team_from_folder(${ref.org.id}, ${nodes.get(FOLDER) ?? null}, 'atelier', 'Atelier', false, array(select id from platform.nodes where org_id = ${ref.org.id}))`)))?.code
+    await shareNode(ada.db, ada.identity, { path: "commun", include_children: true })
+    expect(await refusalOf(folderTeamImpact(ada.db, ada.identity, args))).toMatchObject({ reason: "public_link_above", message: expect.stringContaining("commun is shared on the web") })
+    expect(await direct()).toBe("22023")
+
+    // Le lien de « commun » seul ne sert rien de ce qu'il range : le geste passe, puis ses sous-contenus ne s'y ajoutent plus.
+    await shareNode(ada.db, ada.identity, { path: "commun", include_children: false })
+    await teamFromFolder(ada.db, ada.identity, args)
+    const after = await session(ref, "ada")
+    const share = (include_children?: boolean) => refusalOf(shareNode(after.db, after.identity, { path: "commun", ...(include_children === undefined ? {} : { include_children }) }))
+    expect(await share(true)).toMatchObject({ reason: "holds_team" })
+    expect([await share(), await share(false)]).toEqual([null, null])
+    await seed.admin`update platform.node_shares set revoked_at = now() where org_id = ${ref.org.id}`
+    expect(await share(true)).toMatchObject({ reason: "holds_team" })
+    expect(await share(false)).toBeNull()
+  })
+
+  it("should count the pages their own rules leave open to the whole organisation when the folder stops being read", async () => {
+    const ref = await fresh([
+      { node: `${FOLDER}/plans`, org: true, level: "write" },
+      { node: `${FOLDER}/offre`, user: "lea", level: "none" },
+    ])
+    const { db, identity } = await session(ref, "ada")
+    // « plans » et « detail », qui en hérite ; la page de Ventes et la page Privée ne passent pas à l'équipe.
+    expect((await folderTeamImpact(db, identity, { folder: FOLDER, organisation_reads: false })).stillOpen).toBe(2)
+    const summary = await teamFromFolderFunction.summarize?.({ db, identity } as never, { folder: FOLDER, organisation_reads: false } as never)
+    expect(summary?.text).toContain("2 contents under it stay open to the whole organisation by their own rules")
+    await teamFromFolder(db, identity, { folder: FOLDER, organisation_reads: false })
+    const paul = await session(ref, "paul")
+    const nodes = new Map((await placed(ref)).map((node) => [node.path, node.id]))
+    const idOf = (one: string) => nodes.get(one) ?? ""
+    const levels = await nodeDecisions(paul.db, paul.identity, [FOLDER, `${FOLDER}/plans`, `${FOLDER}/plans/detail`].map(idOf))
+    expect([FOLDER, `${FOLDER}/plans`, `${FOLDER}/plans/detail`].map((one) => levels.get(idOf(one))?.level ?? 0)).toEqual([0, 2, 2])
+  })
+
   it("should hold the folder in place at any level, and the folders above it", async () => {
     const ref = await fresh()
     const { db, identity: early } = await session(ref, "ada")

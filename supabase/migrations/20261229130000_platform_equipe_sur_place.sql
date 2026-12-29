@@ -195,8 +195,12 @@ begin
      or exists (select 1 from platform.teams t where t.root_node_id = v_node.id) then
     raise exception '% does not become a team', v_node.path using errcode = '22023';
   end if;
-  -- Un lien public ne vaut pas pour le dossier d'une équipe (`refuseUnshareable`).
-  if exists (select 1 from platform.node_shares s where s.node_id = v_node.id and s.revoked_at is null) then
+  -- Un lien public ne vaut pas pour le dossier d'une équipe (`refuseUnshareable`) : ni le sien, ni celui d'un dossier du
+  -- dessus qui inclut ses sous-contenus.
+  if exists (select 1 from platform.node_shares s join platform.nodes a on a.id = s.node_id
+              where s.org_id = p_org and s.revoked_at is null and a.org_id = p_org
+                and a.lpath operator(extensions.@>) v_node.lpath
+                and (a.id = v_node.id or s.include_children)) then
     raise exception '% is shared on the web', v_node.path using errcode = '22023';
   end if;
   -- Un contenu rangé dessous depuis la décision n'a pas été jugé (`p_contents`), comme pour la corbeille (`trashNode`).
