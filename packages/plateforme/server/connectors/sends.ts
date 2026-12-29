@@ -4,6 +4,7 @@
 // lit aussi ceux qu'une autre a faits depuis lui, avec son nom ; celle-ci ne lit que les siens. La base ne rend rien de plus : ni à un
 // administrateur, ni à une équipe. Sans elle, une personne ne verrait pas ce qui part en son nom.
 import type { SendsPage, SendView } from "../../schemas"
+import { accountLevels } from "../access"
 import type { PlatformDb } from "../db"
 import { memberDirectory } from "../directory"
 import { inTransaction } from "../errors"
@@ -14,7 +15,7 @@ import { decryptSendText } from "./vault"
 const PAGE = 50
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 
-type SendRow = { id: string; at: string; lent: boolean; sender: string | null; account_id: string | null; label: string | null; function: string; state: SendView["result"]; target_ciphertext: string | null; message_ciphertext: string | null }
+type SendRow = { id: string; at: string; lent: boolean; borrowed: boolean; sender: string | null; account_id: string | null; label: string | null; function: string; state: SendView["result"]; target_ciphertext: string | null; message_ciphertext: string | null }
 type Cursor = { at: string; id: string }
 
 const encodeCursor = (row: SendRow): string => Buffer.from(JSON.stringify([row.at, row.id])).toString("base64url")
@@ -45,6 +46,8 @@ function viewOf(row: SendRow, names: ReadonlyMap<string, string>): SendView {
     messageId,
     result: row.state,
     ...(row.lent ? { by: { name: row.sender === null ? null : (names.get(row.sender) ?? null) } } : {}),
+    // Le compte d'une autre personne : supprimé ou non, il n'est plus partagé avec l'appelant, et rien ne lui dit lequel des deux.
+    ...(row.borrowed && row.account_id === null ? { unshared: true as const } : {}),
     ...(unreadable.length > 0 ? { unreadable } : {}),
   }
 }
@@ -58,6 +61,7 @@ export async function listSends(db: PlatformDb, identity: Identity, connector: s
     (sql) => sql<SendRow[]>`
       select s.id, to_char(s.reserved_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as at, a.id as account_id, a.label,
              s.user_id is distinct from ${identity.user.id} as lent, s.user_id as sender,
+             coalesce(s.holder_user_id, s.user_id) is distinct from ${identity.user.id} as borrowed,
              s.function, s.state, s.target_ciphertext, s.message_ciphertext
         from platform.connector_sends s
         left join platform.accounts a on a.id = s.account_id and a.org_id = s.org_id
@@ -67,7 +71,11 @@ export async function listSends(db: PlatformDb, identity: Identity, connector: s
        limit ${PAGE + 1}`,
     "server",
   )
-  const shown = rows.slice(0, PAGE)
+  const page = rows.slice(0, PAGE)
+  // Le compte d'une autre personne ne se nomme que s'il est encore partagé avec l'appelant.
+  const lentIds = [...new Set(page.flatMap((row) => (row.borrowed && row.account_id !== null ? [row.account_id] : [])))]
+  const levels = lentIds.length > 0 ? await accountLevels(db, identity, lentIds) : new Map<string, number>()
+  const shown = page.map((row) => (row.borrowed && row.account_id !== null && (levels.get(row.account_id) ?? 0) === 0 ? { ...row, account_id: null, label: null } : row))
   const last = shown.at(-1)
   const names = new Map(shown.some((row) => row.lent) ? (await memberDirectory(db, identity.org.id)).map((person) => [person.userId, person.name]) : [])
   return { sends: shown.map((row) => viewOf(row, names)), nextCursor: rows.length > PAGE && last ? encodeCursor(last) : null }

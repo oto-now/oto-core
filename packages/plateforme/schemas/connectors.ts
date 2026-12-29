@@ -487,6 +487,8 @@ export type SendView = {
   result: "sent" | "refused" | "uncertain"
   unreadable?: ("target" | "messageId")[]
   by?: { name: string | null }
+  /** Avec `account` nul : le compte était celui d'une autre personne, et n'est plus partagé avec l'appelant. Absent : son compte est supprimé. */
+  unshared?: true
 }
 
 export type SendsPage = { sends: SendView[]; nextCursor: string | null }

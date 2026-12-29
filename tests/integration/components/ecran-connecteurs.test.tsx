@@ -1951,13 +1951,14 @@ describe("EcranConnecteurs, the sends of a hosted account", () => {
     const section = within(detailDe(PARTAGEABLE).getByRole("heading", { name: "Envois" }).closest("section") ?? document.body)
     expect(section.getByText(/sans leur texte\. Visible de vous et, si le compte vous a été partagé, de la personne qui le tient\. Chaque ligne s'efface après 90 jours\./)).toBeInTheDocument()
     expect(section.queryByText(/visible de vous seul/)).toBeNull()
-    fetchMock.mockResolvedValueOnce(reponse(200, { data: { sends: [envoi("a", { by: { name: "Paul Durand" } }), envoi("b", { by: { name: null } }), envoi("c")], nextCursor: null } }))
+    fetchMock.mockResolvedValueOnce(reponse(200, { data: { sends: [envoi("a", { by: { name: "Paul Durand" } }), envoi("b", { by: { name: null } }), envoi("c"), envoi("d", { account: null, unshared: true })], nextCursor: null } }))
     fireEvent.click(section.getByRole("button", { name: "Voir les envois" }))
-    await waitFor(() => expect(section.getAllByRole("listitem")).toHaveLength(3))
+    await waitFor(() => expect(section.getAllByRole("listitem")).toHaveLength(4))
     expect(section.getAllByRole("listitem").map((ligne) => ligne.textContent)).toEqual([
       expect.stringMatching(/ · reply vers c-1 · par Paul Durand · Envoyé · message m-1$/),
       expect.stringMatching(/ · reply vers c-1 · par une personne qui n'est plus membre · Envoyé · message m-1$/),
       expect.stringMatching(/ · reply vers c-1 · Envoyé · message m-1$/),
+      expect.stringMatching(/ · message m-1 · compte qui n'est plus partagé avec vous$/),
     ])
   })
 

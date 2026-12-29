@@ -288,6 +288,20 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect([await marked("lea"), await marked("claire"), await marked("paul"), await marked("ada")]).toEqual([true, true, undefined, undefined])
   })
 
+  it("should say an account no longer shared to the person who borrowed it, deleted or not, and a deleted account to the one who held it only", async () => {
+    await share("claire")
+    await send("claire")
+    await send("lea", "c-2")
+    const lost = async (caller: Caller) => (await listSends(door.people[caller].db, door.people[caller].identity, CONNECTOR)).sends.map((one) => [one.account?.id ?? null, one.unshared])
+    expect(await lost("claire")).toEqual([[account, undefined]])
+    await unshare("claire")
+    expect(await lost("claire")).toEqual([[null, true]])
+    expect(await lost("lea")).toEqual([[account, undefined], [account, undefined]])
+    await door.admin`delete from platform.accounts where id = ${account}`
+    expect(await lost("claire")).toEqual([[null, true]])
+    expect(await lost("lea")).toEqual([[null, undefined], [null, undefined]])
+  })
+
   it("should list a send to the holder without a name once the person who sent is forgotten", async () => {
     const gone = await door.fx.createUser({ fullName: "Partie Loin" })
     await share("claire")

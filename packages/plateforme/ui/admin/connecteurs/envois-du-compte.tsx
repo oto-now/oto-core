@@ -23,7 +23,7 @@ export function ligneDEnvoi(envoi: SendView, compte: Pick<AccountView, "id">): s
     envoi.by === undefined ? null : `par ${envoi.by.name ?? "une personne qui n'est plus membre"}`,
     ISSUES[envoi.result],
     illisible("messageId") ? "identifiant du message illisible" : envoi.messageId === null ? null : `message ${envoi.messageId}`,
-    envoi.account === null ? "compte supprimé" : envoi.account.id === compte.id ? null : `compte ${envoi.account.label}`,
+    envoi.account === null ? (envoi.unshared ? "compte qui n'est plus partagé avec vous" : "compte supprimé") : envoi.account.id === compte.id ? null : `compte ${envoi.account.label}`,
   ]
   return parties.filter(Boolean).join(" · ")
 }
