@@ -565,6 +565,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     ]
     fake.calls.length = 0
     for (const hint of ["..", "a/b", "%2F", "a?b", "a#b", "x".repeat(129)]) {
+      await admin`update platform.hosted_link_requests set return_count = 0 where id = ${request.id}`
       expect(outcome(await back("lea", { request: request.id, account_id: hint }))).toEqual(["/admin/connectors", "failed", "invalid_arguments"])
     }
     expect(fake.calls).toEqual([])
@@ -621,6 +622,47 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
       [{ org_id: o.org.id, owner_user_id: o.people.lea.id }],
       [{ org_id: o2.org.id, owner_user_id: o.people.claire.id }],
     ])
+  })
+
+  it("should close a request at its fifth refused return, and leave the other requests open", async () => {
+    await start("claire")
+    await start("lea")
+    const request = await lastRequest("lea")
+    const id = accountId("lea")
+    fake.state.accounts = [{ id, createdAt: near(request, 1), probe: "alive", who: who("lea") }]
+    // Cinq retours simultanés, chacun compté avant l'appel au tiers.
+    const refused = await Promise.all(Array.from({ length: 5 }, (_, n) => back("lea", { request: request.id, account_id: accountId(`absent-${n}`) })))
+    expect(new Set(refused.map((location) => location.searchParams.get("reason")))).toEqual(new Set(["no_candidate"]))
+    fake.calls.length = 0
+    expect(outcome(await back("lea", { request: request.id, account_id: id }))).toEqual(["/admin/connectors", "failed", "expired"])
+    expect([fake.calls, await linkedRows(id)]).toEqual([[], []])
+    const [open] = await admin<{ open: boolean; return_count: number }[]>`
+      select expires_at > now() as open, return_count from platform.hosted_link_requests where id = ${(await lastRequest("claire")).id}`
+    expect(open).toEqual({ open: true, return_count: 0 })
+    // La personne recommence : une demande neuve relie.
+    expect(outcome(await connect("lea", id))).toEqual(["/admin/connectors", "connected", label("lea")])
+  })
+
+  it("should not count a return the third party could not answer, and link once it does", async () => {
+    await start("lea")
+    const request = await lastRequest("lea")
+    const id = accountId("lea")
+    fake.state.accounts = [{ id, createdAt: near(request, 1), probe: "unavailable" }]
+    for (let n = 0; n < 6; n += 1) expect(outcome(await back("lea", { request: request.id, account_id: id }))).toEqual(["/admin/connectors", "failed", "upstream_error"])
+    fake.state.accounts = [{ id, createdAt: near(request, 1), probe: "alive", who: who("lea") }]
+    expect(outcome(await back("lea", { request: request.id, account_id: id }))).toEqual(["/admin/connectors", "connected", label("lea")])
+  })
+
+  it("should count a return only for the person of the request, and never for authenticated", async () => {
+    await start("claire")
+    const claires = await lastRequest("claire")
+    const lea = person("lea", o)
+    expect(await lea.db.tx((sql) => sql`select platform.take_hosted_return(${claires.id}::uuid) as refusal`, "server")).toEqual([{ refusal: "not_found" }])
+    await lea.db.tx((sql) => sql`select platform.settle_hosted_return(${claires.id}::uuid, true)`, "server")
+    expect(await admin`select return_count from platform.hosted_link_requests where id = ${claires.id}`).toEqual([{ return_count: 0 }])
+    for (const call of ["take_hosted_return($1::uuid)", "settle_hosted_return($1::uuid, false)"]) {
+      expect(await codeOf(fx.as(o.people.claire).tx((sql) => sql.unsafe(`select platform.${call}`, [claires.id])))).toBe("42501")
+    }
   })
 
   it("should let only one of two concurrent links of the same id win", async () => {

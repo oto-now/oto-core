@@ -121,6 +121,8 @@ const RESERVED: Record<string, string> = {
   "platform.preview_host_seats(uuid,text,integer)": "the ceiling read from the host or projected by its server, previewed without a caller (previewHostSeats)",
   "platform.host_seats_usage(uuid,text)": "the seats of an organisation counted without a caller, for the host's server (hostSeatsUsage)",
   "platform.pending_hosted_releases(text)": "the released ids of every organisation, judged on accounts no caller can all see, for the host's server (pendingHostedReleases)",
+  "platform.take_hosted_return(uuid)": "the return of a hosted connection, counted by the server before it calls the third party (linkHostedAccount)",
+  "platform.settle_hosted_return(uuid,boolean)": "whether that return was refused for its account, decided by the server (linkHostedAccount)",
   "platform.keep_hosted_account(uuid)": "the reactivation of a linked account, decided by the server (enableAccount, keepConsent)",
   "platform.settle_hosted_release(text,text)": "the deletion at the third party done by the host's server, without a caller (settleHostedRelease)",
   "platform.disconnect_account(uuid)": "the declaration of the connector (accountsNeverShared), which the base does not know: the server alone says that an administrator may disable this account of another member (disableAccount)",

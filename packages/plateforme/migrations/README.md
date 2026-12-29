@@ -1073,6 +1073,11 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   personnel d'un membre parti ne vaut pas, pour qui est ou a été de l'équipe plateforme, sur un connecteur qui lui est fermé
   (`closed_connectors_for`), son propre compte excepté ; l'administrateur de l'organisation le garde. Aucune table, colonne,
   policy ni ligne ; avant ou après le code. Rollback dans le fichier.
+- `20261229161500_platform_retours_d_un_branchement.sql` (connecteurs et comptes § Compte de l'hôte et compte rattaché) :
+  `hosted_link_requests.return_count`, `take_hosted_return(demande)` et `settle_hosted_return(demande, refusé)`,
+  `security definer` accordées au rôle du serveur seul : une demande de branchement échoit à son cinquième retour refusé.
+  Additif, aucune ligne réécrite ; le paquet sans elle échoue au retour de tout branchement hébergé, le précédent ne lit
+  rien d'elle. Rien à relancer avant. Rollback dans le fichier.
 - `20261229170000_platform_envois_d_un_compte_partage.sql` (connecteurs et comptes, § Plafonds d'envoi) : `holder_user_id`
   sur `connector_sends`, `user_id` peut se vider ; `reserve_send` à dix arguments (`p_shared`), qui compte par compte du
   tiers et par personne qui le tient, et relit le droit de l'appelant ; la forme à neuf arguments l'appelle et n'admet que

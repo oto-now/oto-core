@@ -1078,6 +1078,9 @@
     "platform.settle_hosted_release(text,text)": {
       "platform_server": ["EXECUTE"]
     },
+    "platform.settle_hosted_return(uuid,boolean)": {
+      "platform_server": ["EXECUTE"]
+    },
     "platform.settle_send(uuid,text)": {
       "platform_server": ["EXECUTE"]
     },
@@ -1119,6 +1122,9 @@
       "authenticated": ["EXECUTE"]
     },
     "platform.sweep_usage()": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.take_hosted_return(uuid)": {
       "platform_server": ["EXECUTE"]
     },
     "platform.take_over_node(uuid,jsonb,boolean)": {
