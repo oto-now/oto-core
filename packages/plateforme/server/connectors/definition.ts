@@ -502,6 +502,32 @@ export type ConnectorAsyncJob = {
   readonly noDeadline?: true
 }
 
+/**
+ * Un champ lu avant l'accord, au chemin pointé `path` de la réponse, montré sous `label` : `value`, une valeur simple ou une
+ * liste de valeurs simples ; `mail`, un message de courrier (ses en-têtes et l'arbre de ses parties), montré entier ;
+ * `list`, une liste dont on ne dit que si elle est vide (`empty`) ou non (`filled`), en deux phrases. Absent chez le
+ * service, il refuse l'appel ; `optional`, il se dit non donné par le service.
+ */
+export type ConnectorConfirmField = { readonly path: string; readonly label: string; readonly optional?: true } & (
+  | { readonly kind: "value" | "mail"; readonly empty?: never; readonly filled?: never }
+  | { readonly kind: "list"; readonly empty: string; readonly filled: string }
+)
+
+/** D'où vient un argument d'une lecture : un argument requis de la fonction, un champ déjà lu, ou une constante. */
+export type ConnectorConfirmSource = { readonly argument: string } | { readonly field: string } | { readonly value: string | number | boolean }
+
+/**
+ * Une lecture faite avant de demander l'accord : `function`, une lecture `GET` du même connecteur (son nom qualifié), sans
+ * coût, fichier ni travail long ; ses `arguments` ; `require`, les valeurs exigées de sa réponse, chacune avec la phrase qui
+ * refuse l'appel ; `show`, ses champs montrés, nommés une fois par fonction.
+ */
+export type ConnectorConfirmRead = {
+  readonly function: string
+  readonly arguments: Readonly<Record<string, ConnectorConfirmSource>>
+  readonly require?: readonly { readonly path: string; readonly equals: string | number | boolean; readonly message: string }[]
+  readonly show: Readonly<Record<string, ConnectorConfirmField>>
+}
+
 export type ConnectorFunctionDefinition = {
   /** `<connecteur>.<fonction>`. */
   readonly name: string
@@ -549,9 +575,10 @@ export type ConnectorFunctionDefinition = {
   /**
    * La confirmation d'une fonction sensible : le gabarit du récapitulatif, avec des `{argument}` ; ou `by: "host"`, les
    * deux temps de l'API elle-même (profil hôte de la lib, règle 26 de la fabrique), réservés aux fonctions de l'API d'un
-   * hôte (`host-api/`) et refusés par `registerConnectors`.
+   * hôte (`host-api/`) et refusés par `registerConnectors`. `reads` : ce que le moteur lit chez le service avant de demander
+   * l'accord, trois lectures au plus, dans l'ordre (`confirm-read.ts`).
    */
-  readonly confirm?: { readonly summary: string; readonly by?: never } | { readonly by: "host"; readonly summary?: never }
+  readonly confirm?: { readonly summary: string; readonly reads?: readonly ConnectorConfirmRead[]; readonly by?: never } | { readonly by: "host"; readonly summary?: never; readonly reads?: never }
 }
 
 /**

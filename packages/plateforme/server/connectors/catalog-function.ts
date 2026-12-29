@@ -5,7 +5,7 @@
 // fonction redirait le compte et l'accès de l'appel.
 import type { JsonSchemaArguments } from "../catalog/arguments"
 import { declaredConnector } from "../catalog/connector-source"
-import type { CatalogFunction, FunctionContext } from "../catalog/define"
+import type { CatalogFunction, FunctionContext, FunctionSummary } from "../catalog/define"
 import { servedName } from "../catalog/registry"
 import { PlatformError } from "../errors"
 import { accountAccess, type AccessView } from "./accesses"
@@ -13,6 +13,7 @@ import { backgroundTraits, servedDescription } from "./background-declaration"
 import { spendsOnCall } from "./cost"
 import type { ConnectorDefinition, ConnectorFunctionDefinition, ConnectorView } from "./definition"
 import { describedSummary, runDescribed, type DescribedCall, type PreparedFunction } from "./engine"
+import { readBeforeConfirm, type PreparedRead } from "./confirm-read"
 import { errorTable } from "./error-table"
 import { keylessCall } from "./keyless"
 import { ledgeredRun } from "./ledger"
@@ -104,13 +105,34 @@ type ServedFunction = {
   byAccess: ReadonlyMap<string | null, PreparedFunction>
   schema: JsonSchemaArguments
   refusals: string[]
+  /** Une fonction du même connecteur, telle que sa déclaration l'a préparée : ce que lit `confirm.reads`. */
+  sibling: (name: string) => Pick<ServedFunction, "fn" | "byAccess" | "schema"> | undefined
+}
+
+/** Le récapitulatif d'une fonction décrite, suivi de ce que ses lectures (`confirm.reads`) trouvent chez le service. */
+async function summaryWithReads({ fn, byAccess, sibling }: ServedFunction, template: string, context: FunctionContext, args: Record<string, unknown>): Promise<FunctionSummary> {
+  const summary = describedSummary(template, args)
+  const reads = fn.confirm?.reads
+  if (!reads) return summary
+  const keyless = byAccess.get(null)?.auth.kind === "none"
+  const access = keyless ? null : (context.account?.access ?? null)
+  const prepared = reads.map((read): PreparedRead => {
+    const target = sibling(read.function)
+    const one = target?.byAccess.get(access)
+    if (target && one) return { read, prepared: one, schema: target.schema }
+    console.error(`[platform] call: ${fn.name} reads ${read.function} first, which is not prepared for the access of the account`)
+    throw new PlatformError("internal", "Internal error.")
+  })
+  const call = keyless ? keylessCall(context.identity) : describedCall(prepared[0].prepared, context)
+  return { ...summary, text: `${summary.text}${await readBeforeConfirm(fn, prepared, call, args)}` }
 }
 
 /**
  * Une fonction décrite au contrat du catalogue : origine `connecteur`, exemples sans titre, exécution par le moteur,
  * préparée pour chaque accès du connecteur (`byAccess`), courue par celui du compte de l'appel.
  */
-export function catalogFunction({ connector, fn, byAccess, schema, refusals }: ServedFunction): CatalogFunction {
+export function catalogFunction(served: ServedFunction): CatalogFunction {
+  const { connector, fn, byAccess, schema, refusals } = served
   const summary = fn.confirm?.summary
   return {
     // Une fonction qui engage ou détruit est servie sous `<connecteur>_act.<fonction>` ; `connector` reste le connecteur.
@@ -146,6 +168,7 @@ export function catalogFunction({ connector, fn, byAccess, schema, refusals }: S
       }
       return ledgeredRun(ledger, args, (meter) => runDescribed(prepared, { ...call, ...(meter ? { meter } : {}) }, args))
     },
-    summarize: fn.class === "sensitive" && summary !== undefined ? async (_context, args: Record<string, unknown>) => describedSummary(summary, args) : undefined,
+    summarize: fn.class === "sensitive" && summary !== undefined ? (context, args: Record<string, unknown>) => summaryWithReads(served, summary, context, args) : undefined,
+    ...(fn.confirm?.reads ? { readsBeforeConfirm: true as const } : {}),
   }
 }

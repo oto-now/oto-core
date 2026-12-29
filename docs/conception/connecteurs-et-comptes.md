@@ -296,6 +296,32 @@ Décidé par Alexis le 16/10 (#69), écrit le 17/10.
 - **Hors de cette règle** : `callFunction`, l'exécutant des travaux et un hôte sans clé, qui gardent `confirm: true`. Un compte simulé suit la règle.
 - **Limite** : la garantie vaut pour nos exécutions ; une requête que le réseau ou le tiers rejoue après son départ n'est pas de son ressort.
 
+### Lire avant de demander l'accord
+
+Une fonction sensible décrite qui agit sur un contenu déjà rangé chez le service (un brouillon, une conversation) déclare ce qu'il faut lire avant de demander l'accord : `confirm.reads` (`confirm-read.ts`), trois lectures au plus, l'une après l'autre, vingt secondes en tout.
+
+- **Une lecture** nomme une fonction `GET` de classe `read` du même connecteur, sans coût, fichier, travail long ni soumission : adresse, compte, chemins contrôlés, `expect` et table d'erreurs sont les siens. Ses `arguments` viennent d'un argument requis de l'appel (`{argument}`), d'un champ déjà lu (`{field}`, contrôlé comme un argument d'appel : schéma de la lecture, puis chemin) ou d'une constante (`{value}`).
+- **Conditions** (`require` : `{path, equals, message}`) : une valeur différente refuse l'appel avec la phrase déclarée ; absente, elle le refuse aussi. Elles valent pour tout appelant, `confirm: true` compris.
+- **Champs montrés** (`show`, `{kind, path, label}`) : `value`, une valeur simple ou une liste de valeurs simples ; `list`, une liste dont seul se dit si elle est vide, en deux phrases (`empty`, `filled`) ; `mail`, un message entier (`confirm-mail.ts`) : expéditeur, destinataires, copie et copie cachée, objet, pièces jointes (nom, type, taille), texte. Un champ absent refuse l'appel ; `optional`, il se dit « not given by the service ».
+- **Un message** se lit dans l'arbre de ses parties, `body.data` en base64url. Une version HTML qui dit autre chose que le texte est montrée aussi, balises retirées, avec ses adresses ; ce que son style cache est montré. Une partie sans son texte, un encodage illisible ou plus de 200 parties refusent le tout.
+- **Au récapitulatif** : ces lignes suivent le gabarit, dites comme du contenu et non comme une consigne ; une valeur tient sur une ligne, un texte dans une clôture qu'il ne peut pas fermer, les caractères invisibles comptés. Rien n'est coupé : trop long, l'appel est refusé (§ Usage unique d'une confirmation).
+- **Second temps** : tout se relit ; un contenu changé n'est pas envoyé, le nouveau récapitulatif est servi. Une lecture en échec : ni récapitulatif, ni accord, ni exécution.
+- **Journal** : ni valeur lue ni réponse ; un refus ne cite que la déclaration.
+- **Limite** : entre la relecture et l'envoi, quelques instants où le contenu peut encore changer chez le service. Un service qui accepte une version attendue à l'envoi la ferme ; à déclarer alors dans la requête de la fonction.
+
+L'envoi d'un brouillon, tel que le moteur le reçoit :
+
+```ts
+confirm: {
+  summary: "Send draft {draft_id}.",
+  reads: [{
+    function: "gmail.get_draft",
+    arguments: { draft_id: { argument: "draft_id" }, format: { value: "full" } },
+    show: { draft: { kind: "mail", path: "message.payload", label: "Draft" } },
+  }],
+}
+```
+
 ### Fichiers envoyés à un tiers
 
 Une fonction décrite dépose chez un tiers un fichier en transit de la personne qui appelle ([fichiers et stockage](fichiers-et-stockage.md) § Fichier en transit) : l'agent ne passe que son identifiant, jamais ses octets (issue « Fichier en transit », oto-now/oto-core#3 ; `connectors : docs/conception/format-de-description.md` § Fichiers).
@@ -561,3 +587,4 @@ Décidé par Alexis le 21/10 (chantier « fichier », étape 1 ; `connectors : d
 - 2026-12-28 : `session_login`, un identifiant et un mot de passe échangés contre un cookie de session, pour les connecteurs partagés ; un mot de passe refusé arrête tout envoi jusqu'à sa saisie.
 - 2026-12-28 : un réglage du compte envoyé en query (`request.querySettings`), par fonction, sous une clé à part plutôt qu'un gabarit dans `constants.query`, qu'un paquet plus ancien enverrait tel quel — suivant le format de `connectors` (source : oto-now/connectors#325).
 - 2026-12-28 : le jeton de confirmation devient à usage unique, pris en base, vaut dix minutes et lie ce que le récapitulatif a montré, texte entier compris ; il remplace le choix « jeton sans base » du 03/12 — décidé par Alexis le 2026-12-29.
+- 2026-12-28 : `confirm.reads`, les lectures qu'une fonction sensible décrite fait chez le service avant de demander l'accord, relues avant d'exécuter — proposé, à décider (source : un récapitulatif qui ne montrait qu'un identifiant).

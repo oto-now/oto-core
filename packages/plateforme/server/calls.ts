@@ -298,6 +298,13 @@ function markOutcome(credential: AccountCredential | undefined): Record<string, 
   return effect ? { [MARK_OUTCOMES[effect]]: 1 } : {}
 }
 
+/** Un refus qui a marqué le compte le dit à la ligne de l'échec. */
+const rethrowMarked = (trace: CallTrace, credential: AccountCredential | undefined) => (error: unknown): never => {
+  const marked = markOutcome(credential)
+  if (Object.keys(marked).length > 0) trace.outcome = marked
+  throw error
+}
+
 /** Le texte tel que l'assistant le lit, sous le dictionnaire de la requête. */
 const pseudonymizerOf = (dictionary: Dictionary) => (text: string): string => pseudonymizedText(dictionary, text)
 
@@ -362,16 +369,17 @@ export async function runCall(deps: CallDeps, input: CallInput): Promise<CallOut
   let agreement: Agreement | null = null
   if (fn.class === "sensitive") {
     const binding = { userId: identity.user.id, orgId: identity.org.id, function: fn.name, teamId: team?.id ?? null, accountId: account?.id ?? null, args }
-    const decided = await decide({ db, byToken: deps.confirmByToken === true }, input.confirm, binding, async () => {
-      const summary = await summaryOf(fn, context, args)
+    const decided = await decide({ db, byToken: deps.confirmByToken === true, reads: fn.readsBeforeConfirm === true }, input.confirm, binding, async () => {
+      // Le secret du compte, pour les seules lectures que la fonction fait chez le service avant l'accord.
+      const reader = fn.readsBeforeConfirm ? await openCredential?.() : undefined
+      const summary = await summaryOf(fn, { ...context, credential: reader }, args).catch(rethrowMarked(trace, reader))
       return { summary, text: shownText(summary, team, data.account), served: data }
     })
     // Ce que la ligne de journal garde en `confirm` : l'accord, jamais le jeton envoyé.
     trace.confirmed = decided.confirmed
     if (!decided.confirmed) {
-      const { summary } = decided
       // Le récapitulatif répond déjà : rien à confirmer, donc aucun jeton.
-      if (summary.settled) return { text: summary.text, data: { ...data, result: summary.data ?? {} }, nextActions: [], ...journal, confirmed: false }
+      if (decided.summary.settled) return { text: decided.summary.text, data: { ...data, result: decided.summary.data ?? {} }, nextActions: [], ...journal, confirmed: false }
       const { text, ...asked } = confirmationRequest(decided)
       return { text, data: { ...data, status: "needs_confirmation", ...asked }, nextActions: [], ...journal, confirmed: false, whole: true }
     }
@@ -405,12 +413,7 @@ export async function runCall(deps: CallDeps, input: CallInput): Promise<CallOut
   // Un travail en tâche de fond : marqué envoyé juste avant l'appel ; un bail perdu lève, et rien ne part.
   await deps.job?.beforeSend()
   // Arguments validés par `fn.schema` : le type commun du catalogue les efface en `never`.
-  const ran = await runOnce({ db, origin: fn.origin }, agreement, "done", () => fn.run({ ...context, credential }, args as never)).catch((error: unknown) => {
-    // Un refus qui a marqué le compte le dit à la ligne de l'échec.
-    const marked = markOutcome(credential)
-    if (Object.keys(marked).length > 0) trace.outcome = marked
-    throw error
-  })
+  const ran = await runOnce({ db, origin: fn.origin }, agreement, "done", () => fn.run({ ...context, credential }, args as never)).catch(rethrowMarked(trace, credential))
   // Pour l'assistant seulement (le dictionnaire ne vient que du MCP) : les champs déclarés deviennent des jetons.
   const entityFields = fn.output?.entityFields
   const output = deps.gated && deps.dictionary && entityFields ? { ...ran, ...withEntityTokens(deps.dictionary, ran, entityFields) } : ran

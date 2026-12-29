@@ -74,10 +74,11 @@ async function readUses(db: PlatformDb, token: string | null, call: string): Pro
  * accord. Sur la porte MCP d'un hôte qui a posé sa clé, seul vaut accord le jeton d'un récapitulatif qui montrerait encore
  * la même chose ; `true`, un jeton échu, retouché, d'un autre appel, ou dont l'appel a été refusé avant d'agir, rendent un
  * récapitulatif et un jeton neufs. Lève `conflict` (`confirm_token_used`) sur un jeton pris, avant de recalculer un
- * récapitulatif que l'appel fait a pu rendre impossible. `show` compose le récapitulatif.
+ * récapitulatif que l'appel fait a pu rendre impossible. `show` compose le récapitulatif ; `reads` : il lit chez le service et
+ * peut refuser l'appel, donc court aussi quand `confirm: true` vaut accord.
  */
 export async function decide(
-  { db, byToken }: { db: PlatformDb; byToken: boolean },
+  { db, byToken, reads }: { db: PlatformDb; byToken: boolean; reads: boolean },
   confirm: boolean | string | undefined,
   binding: ConfirmBinding,
   show: () => Promise<Shown>,
@@ -85,7 +86,10 @@ export async function decide(
   const call = byToken ? callDigest(binding) : null
   if (call === null) {
     if (byToken) warnKeyless()
-    if (confirm === true) return { confirmed: true, agreement: null }
+    if (confirm === true) {
+      if (reads) await show()
+      return { confirmed: true, agreement: null }
+    }
     const { summary, text } = await show()
     return { confirmed: false, summary, text, token: null, earlier: null }
   }

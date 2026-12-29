@@ -1,0 +1,2 @@
+### Hosts
+- Server: a sensitive function of a described connector accepts `confirm.reads`, one to three `GET` reads of the same connector made before the summary and again before the call: what they show is part of what the user approves, and a condition (`require`) refuses the call, trusted callers included. A version of the package before this one refuses nothing and ignores the key: raise the package before a connector declares it.
