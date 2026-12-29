@@ -70,7 +70,7 @@ function LienDeTest({ children, ...props }: { href: string; children: ReactNode 
 
 const rafraichir = vi.fn()
 
-function rendre(vue: Partial<NodeView> = {}, administre = true) {
+function rendre(vue: Partial<NodeView> = {}, offreEquipe = true) {
   const noeud = vueDuNoeud({ ...DOSSIER, ...vue })
   return render(
     <ContexteDeRafraichissement.Provider value={rafraichir}>
@@ -82,7 +82,7 @@ function rendre(vue: Partial<NodeView> = {}, administre = true) {
           equipes={{ data: [{ slug: "atelier", name: "Atelier", folder: "projets/atelier" }] }}
           handle={null}
           nomOrganisation="Démo"
-          administre={administre}
+          offreEquipe={offreEquipe}
           versionPubliee={false}
           Lien={LienDeTest}
           hrefDuChemin={(chemin) => `/n/${chemin}`}

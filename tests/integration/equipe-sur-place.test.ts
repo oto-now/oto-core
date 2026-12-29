@@ -5,7 +5,7 @@
 // aucun droit ne change pour les équipes existantes, comparées au calcul de la migration d'avant.
 import { readFileSync } from "node:fs"
 import path from "node:path"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { nodeDecisions } from "../../packages/plateforme/server/access"
 import type { FunctionContext } from "../../packages/plateforme/server/catalog/define"
 import { transferOwner } from "../../packages/plateforme/server/admin/nodes"
@@ -18,6 +18,8 @@ import { visibleTree } from "../../packages/plateforme/server/nodes/tree"
 import { shareNode } from "../../packages/plateforme/server/shares"
 import { folderTeamImpact, teamFromFolder } from "../../packages/plateforme/server/team-from-folder"
 import { teamFromFolderFunction } from "../../packages/plateforme/server/team-from-folder-function"
+import { offersTeamFromFolder } from "../../packages/plateforme/server/team-from-folder-setting"
+import { assistantFunctions } from "../../packages/plateforme/server/catalog/registry"
 import { createTeam, deleteTeam } from "../../packages/plateforme/server/teams"
 import type { Person, RuleSpec } from "../helpers/reference-org"
 import { seedReferenceOrg, type ReferenceOrgSql } from "../helpers/reference-org-sql"
@@ -49,6 +51,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "folder turned into a team" : `f
   let seed: SeededData
 
   beforeAll(() => {
+    vi.stubEnv("PLATFORM_TEAM_FROM_FOLDER", "1")
     seed = seedWithAdmin()
   })
 
@@ -280,6 +283,27 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "folder turned into a team" : `f
     }
     expect(await summary()).toContain("The whole organisation keeps reading it, including people a rule above kept out (")
     expect(await summary([{ node: "commun", org: true, level: "write" }])).toContain("The whole organisation keeps reading it (")
+  })
+
+  it("should stay closed on every door until the instance opens it, and write nothing", async () => {
+    const ref = await fresh()
+    const { db, identity } = await session(ref, "ada")
+    const before = await placed(ref)
+    for (const value of ["", "0", "true"]) {
+      vi.stubEnv("PLATFORM_TEAM_FROM_FOLDER", value)
+      try {
+        for (const act of [folderTeamImpact, teamFromFolder]) await expect(act(db, identity, { folder: FOLDER })).rejects.toMatchObject({ code: "forbidden", details: { reason: "not_open" } })
+        expect(assistantFunctions().map((fn) => fn.name)).not.toContain("team.from_folder")
+        expect(offersTeamFromFolder(identity)).toBe(false)
+      } finally {
+        vi.stubEnv("PLATFORM_TEAM_FROM_FOLDER", "1")
+      }
+    }
+    expect(await placed(ref)).toEqual(before)
+    expect(assistantFunctions().map((fn) => fn.name)).toContain("team.from_folder")
+    expect(offersTeamFromFolder(identity)).toBe(true)
+    const paul = await session(ref, "paul")
+    expect(offersTeamFromFolder(paul.identity)).toBe(false)
   })
 
   it("should hold the folder in place at any level, and the folders above it", async () => {

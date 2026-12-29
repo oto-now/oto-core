@@ -81,7 +81,8 @@ describe("registerHostSurface", () => {
     })
     expect(refusals[0]).toContain("not a function of the package: table.inconnue.")
     expect(refusals[1]).toBe("registerHostSurface: unknown capability sampling. Capabilities: prompts, resources.")
-    expect(assistantFunctions()).toHaveLength(packageFunctions().filter((fn) => !fn.staffOnly).length)
+    // `team.from_folder` : fermée tant que l'instance ne l'ouvre pas (`PLATFORM_TEAM_FROM_FOLDER`).
+    expect(assistantFunctions()).toHaveLength(packageFunctions().filter((fn) => !fn.staffOnly && fn.name !== "team.from_folder").length)
   })
 
   it("should cite in the tools only the functions served, and nothing else changes when all are", async () => {

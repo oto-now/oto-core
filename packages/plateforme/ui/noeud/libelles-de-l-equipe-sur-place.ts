@@ -34,6 +34,7 @@ export const REFUS_DE_L_EQUIPE_SUR_PLACE = {
   forbidden: "Seul un administrateur transforme une page en équipe.",
   not_found: "Cette page n'existe plus : elle a été déplacée ou supprimée.",
   conflict: "Cette page a changé pendant votre geste. Rien n'a été fait : relisez ce qui change, puis recommencez.",
+  not_open: "Transformer une page en équipe n'est pas encore ouvert ici.",
   root: NATURE,
   private: NATURE,
   context: NATURE,

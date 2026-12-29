@@ -74,8 +74,8 @@ type EcranDeNoeudProps = {
   /** Le `handle` de la personne (son profil) : son espace `private/<handle>` n'est pas un maillon du fil. */
   handle: string | null
   nomOrganisation: string
-  /** La personne administre l'organisation (`isOrgAdmin`) : « Transformer en équipe… » au « ⋯ » ; absent, jamais proposé. */
-  administre?: boolean
+  /** « Transformer en équipe… » au « ⋯ » (`offersTeamFromFolder`) ; absent, jamais proposé. */
+  offreEquipe?: boolean
   /** `?version=published` : un rédacteur lit la version publiée, sans éditeur (AC9). */
   versionPubliee: boolean
   Lien: LienDeLHote
@@ -193,7 +193,7 @@ function PageDuNoeud(props: PageDuNoeudProps) {
       modifiable={niveauDEcriture !== null && !contexte}
       partage={partage}
       liens={liens}
-      administre={props.administre ?? false}
+      offreEquipe={props.offreEquipe ?? false}
     />
   )
   const cibles = ciblesDesLiens(arbre.error === undefined ? arbre.data : null, cheminsCites(blocsAffiches(vue, versionPubliee)), contextes)

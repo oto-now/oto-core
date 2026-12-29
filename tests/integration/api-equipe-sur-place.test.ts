@@ -28,6 +28,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
   let ref: ReferenceOrgSql
 
   beforeAll(async () => {
+    vi.stubEnv("PLATFORM_TEAM_FROM_FOLDER", "1")
     seed = seedWithAdmin()
     ref = await seedReferenceOrg(seed, { nodes: ["commun", "commun/atelier", "commun/atelier/plans"].map((path) => ({ path, title: path.split("/").at(-1) ?? path })) })
   }, SETUP_TIMEOUT)

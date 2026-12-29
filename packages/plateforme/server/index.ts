@@ -77,6 +77,7 @@ export { CONSENT_PATH, consentDecision, consentPath, consentRequest } from "./oa
 export { listMembers, listPlatformAccess, removeMember, revokePlatformAccess, updateMember } from "./members"
 export { addTeamMember, createTeam, deleteTeam, listTeams, removeTeamMember, teamSlug, updateTeam } from "./teams"
 export { folderTeamImpact, teamFromFolder } from "./team-from-folder"
+export { offersTeamFromFolder } from "./team-from-folder-setting"
 export { listNodeRules, listRuledNodes, removeRule, setNodeRule } from "./rules"
 export { setNodesRules } from "./rule-sets"
 export { nodeRulesImpact } from "./rule-sets-impact"

@@ -6,7 +6,7 @@
 // négatives bruyantes sont figées ici : un changement du classement qui en gagne ou en perd une se voit au diff. Les taux
 // sont imprimés, avec le poids de `read path functions` sur ce catalogue, plan par connecteur au-delà de 45 000 caractères (AC11).
 import * as connectorsLibrary from "@otomata_tech/connectors"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { assistantFunctions } from "../../packages/plateforme/server/catalog/registry"
 import { contractNames } from "../../packages/plateforme/server/catalog/contracts"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
@@ -61,10 +61,12 @@ const rate = (found: number, total: number) => `${found}/${total} (${((100 * fou
 
 describe("function routing measure", () => {
   beforeAll(() => {
+    vi.stubEnv("PLATFORM_TEAM_FROM_FOLDER", "1")
     registerConnectors(accepted(libraryConnectors()))
   })
 
   afterAll(() => {
+    vi.unstubAllEnvs()
     registerConnectors([])
   })
 

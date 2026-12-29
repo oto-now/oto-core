@@ -18,6 +18,7 @@ import { requireAdmin, type Mutation } from "./members"
 import { findNode, ROOT_PATH, unknownNode, type NodeRow } from "./nodes/lookup"
 import { heirsIn } from "./nodes/space-pass"
 import { teamContextPath } from "./team-folder"
+import { requireTeamFromFolderOpen } from "./team-from-folder-setting"
 import { checkName, setSoleLead, unreservedSlug } from "./teams"
 
 /** Personnes nommées au plus par liste de l'aperçu ; le total dit le reste. */
@@ -79,6 +80,7 @@ async function decide(db: PlatformDb, identity: Identity, input: unknown): Promi
   const parsed = teamFromFolderSchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
   requireAdmin(identity, "turn a folder into a team")
+  requireTeamFromFolderOpen()
   const args = parsed.data
   const found = await findNode(db, identity, args.folder)
   if (!found) throw unknownNode(args.folder, identity.org.prefix)

@@ -126,6 +126,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.unstubAllEnvs()
   cleanup()
   vi.restoreAllMocks()
 })
@@ -240,9 +241,11 @@ describe("/n/[...chemin] page reads (AC9, AC19, AC22)", () => {
   })
 
   it.each([
-    ["an administrator", "admin", true],
-    ["a member", "member", false],
-  ] as const)("should offer « Transformer en équipe… » on a page of Tout le monde to %s only (#445)", async (_cas, role, propose) => {
+    ["an administrator, open", "admin", "1", true],
+    ["an administrator, closed", "admin", "", false],
+    ["a member, open", "member", "1", false],
+  ] as const)("should offer « Transformer en équipe… » on a page of Tout le monde to an administrator, where the instance opens it: %s (#445)", async (_cas, role, reglage, propose) => {
+    vi.stubEnv("PLATFORM_TEAM_FROM_FOLDER", reglage)
     vi.mocked(getPlatformIdentitySafely).mockResolvedValue(connecte(role))
     vi.mocked(loadNode).mockResolvedValue(vueDuNoeud({ path: "projets", title: "Projets", level: 3, owner: { kind: "org" } }))
     await monter(await page(["projets"]))

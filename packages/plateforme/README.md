@@ -293,6 +293,9 @@ peut alors exiger ce second facteur (`setSecondFactor`, `readSecondFactor`) : sa
 service lève l'exigence sans se connecter : c'est l'accès de secours. L'hôte appelle `checkStaffSecondFactor()` à son démarrage : toute autre
 valeur, ou l'absence du claim, le lève.
 
+`PLATFORM_TEAM_FROM_FOLDER=1`, facultative, ouvre « un dossier devient une équipe sur place » à l'écran, à l'API et aux
+assistants ; sans elle, le geste est fermé partout. À n'ouvrir qu'une fois la version stable.
+
 | Hôte | Variables | Côté émetteur |
 |---|---|---|
 | Supabase | `PLATFORM_DATABASE_URL`, en plus des variables Supabase (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`) | Réglages d'Auth reproduits (`pnpm auth:settings` : hook, serveur OAuth, adresses de retour) |
